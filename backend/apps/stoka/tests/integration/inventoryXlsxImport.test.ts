@@ -378,6 +378,41 @@ describe('inventory xlsx import', () => {
     expect(response.body.errors).toEqual([])
   })
 
+  it('ignores total rows when 合计 is in another column and the warehouse cell is empty', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    const created = await agent
+      .post('/api/inventory-import-templates')
+      .send({
+        name: '合计在产品列模板',
+        isDefault: false,
+        totalRowPolicy: 'ignore',
+        sheetProductMappings: { 土维艺: 'SKU-001' },
+        warehouseColumn: 'B',
+        quantityColumn: 'C',
+        dataStartRow: 3,
+        quantityUnit: 'ton',
+        warehouseMappings: { SHANGHAI: 'WH-001' },
+      })
+      .expect(201)
+    const workbook = new ExcelJS.Workbook()
+    const sheet = workbook.addWorksheet('土维艺')
+    sheet.addRow(['产品', '仓库', '库存'])
+    sheet.addRow(['产品', '仓库', '库存'])
+    sheet.addRow(['土维艺', 'SHANGHAI', 12])
+    sheet.addRow(['合计', null, 12])
+    const buffer = Buffer.from(await workbook.xlsx.writeBuffer())
+
+    const preview = await agent
+      .post('/api/inventories/import/preview')
+      .query({ templateId: created.body.row.id, balanceDate: '2026-09-01' })
+      .attach('file', buffer, 'total-in-product-column.xlsx')
+      .expect(200)
+
+    expect(preview.body.summary).toMatchObject({ totalRows: 1, updateRows: 1, skippedRows: 1, errorRows: 0 })
+    expect(preview.body.errors).toEqual([])
+  })
+
   it('skips explicitly ignored note sheets and fails closed on every other nonempty unexpected sheet', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)

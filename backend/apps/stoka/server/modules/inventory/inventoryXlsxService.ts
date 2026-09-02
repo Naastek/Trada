@@ -291,9 +291,23 @@ async function getMasterRows(pool: Queryable): Promise<MasterRow[]> {
   )
 }
 
+function isTotalLabelText(value: string): boolean {
+  return /^(?:合计|总计)\s*[:：]?$/.test(value.normalize('NFKC').trim())
+}
+
 function isTotalWarehouseCell(cell: ExcelJS.Cell): boolean {
-  const text = cellText(cell).normalize('NFKC').trim()
-  return /^(?:合计|总计)\s*[:：]?$/.test(text)
+  return isTotalLabelText(cellText(cell))
+}
+
+function isIgnoredTotalRow(row: ExcelJS.Row, template: InventoryImportTemplate): boolean {
+  if (template.totalRowPolicy !== 'ignore') return false
+  if (isTotalWarehouseCell(row.getCell(template.warehouseColumn))) return true
+  if (cellText(row.getCell(template.warehouseColumn))) return false
+  let found = false
+  row.eachCell({ includeEmpty: false }, (cell) => {
+    if (!found && isTotalLabelText(cellText(cell))) found = true
+  })
+  return found
 }
 
 function firstNonEmptyRowAtOrAfter(sheet: ExcelJS.Worksheet, dataStartRow: number): number | null {
@@ -461,7 +475,7 @@ async function parseTemplateWorkbook(
     }
     for (let rowNumber = template.dataStartRow; rowNumber <= sheet.rowCount; rowNumber += 1) {
       const row = sheet.getRow(rowNumber)
-      if (template.totalRowPolicy === 'ignore' && isTotalWarehouseCell(row.getCell(template.warehouseColumn))) {
+      if (isIgnoredTotalRow(row, template)) {
         skippedRows += 1
         continue
       }

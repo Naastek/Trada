@@ -13,6 +13,19 @@ function jsonResponse(body: unknown, status = 200) {
   })
 }
 
+async function findUploadDialog() {
+  return screen.findByRole('dialog', { name: '上传库存数据' })
+}
+
+async function findTemplateManager() {
+  return screen.findByRole('dialog', { name: '库存导入模板管理' })
+}
+
+async function openTemplateManager(user: ReturnType<typeof userEvent.setup>, uploadDialog: HTMLElement) {
+  await user.click(within(uploadDialog).getByRole('button', { name: '管理模板' }))
+  return findTemplateManager()
+}
+
 const data: AppData = {
   ...emptyData,
   products: [
@@ -253,9 +266,11 @@ describe('InventoryPage', () => {
 
     await user.click(screen.getByRole('button', { name: '上传库存数据' }))
 
-    const dialog = await screen.findByRole('dialog', { name: '上传库存数据' })
+    const dialog = await findUploadDialog()
     expect(within(dialog).getByLabelText('已填写库存数据文件')).toHaveAttribute('accept', '.xlsx')
     expect(within(dialog).getByRole('button', { name: '预检库存数据' })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: '管理模板' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: '库存导入模板管理' })).not.toBeInTheDocument()
   })
 
   it('inspects from the AAStar data start row so repeated headers are excluded, then includes template and balance date in preview requests', async () => {
@@ -319,16 +334,57 @@ describe('InventoryPage', () => {
     await waitFor(() => expect(templateSelect).toHaveTextContent('AAStar 货代模板'))
     await user.click(templateSelect)
     await user.click(screen.getByRole('option', { name: 'AAStar 华南模板' }))
-    await user.click(within(dialog).getByRole('button', { name: '设为默认模板' }))
+    const manager = await openTemplateManager(user, dialog)
+    await user.click(within(manager).getByRole('button', { name: '设为默认模板' }))
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining('/inventory-import-templates/TPL-SOUTH/default'),
       expect.objectContaining({ method: 'POST' }),
     ))
-    expect(within(dialog).queryByRole('button', { name: '设为默认模板' })).not.toBeInTheDocument()
-    await user.click(templateSelect)
+    expect(within(manager).queryByRole('button', { name: '设为默认模板' })).not.toBeInTheDocument()
+    await user.click(within(manager).getByRole('combobox', { name: '选择当前模板' }))
     await user.click(screen.getByRole('option', { name: 'AAStar 货代模板' }))
-    expect(within(dialog).getByRole('button', { name: '设为默认模板' })).toBeInTheDocument()
+    expect(within(manager).getByRole('button', { name: '设为默认模板' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: '上传库存数据' })).toBeInTheDocument()
+  })
+
+  it('shows the selected template mappings and total-row policy in the upload dialog', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.fn(async (url: RequestInfo | URL) => {
+      const href = String(url)
+      if (href.includes('/inventory-import-templates')) {
+        return jsonResponse({ rows: [{
+          id: 'TPL-AASTAR',
+          name: 'AAStar 货代模板',
+          isDefault: true,
+          totalRowPolicy: 'ignore',
+          sheetProductMappings: { 土维艺: 'SKU-001' },
+          ignoredSheetNames: ['说明'],
+          warehouseColumn: 'B',
+          quantityColumn: 'C',
+          dataStartRow: 3,
+          quantityUnit: 'ton',
+          warehouseMappings: { SHANGHAI: 'WH-001', 'HUANGPU\nSHEKOU': 'WH-001' },
+        }] })
+      }
+      return jsonResponse({ rows: [] })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<InventoryPage data={data} reload={async () => undefined} />)
+    await user.click(screen.getByRole('button', { name: '上传库存数据' }))
+    const dialog = await findUploadDialog()
+    await waitFor(() => expect(within(dialog).getByRole('combobox', { name: '选择导入模板' })).toHaveTextContent('AAStar 货代模板'))
+    expect(within(dialog).queryByText('忽略合计行')).not.toBeInTheDocument()
+    const manager = await openTemplateManager(user, dialog)
+    await waitFor(() => expect(within(manager).getByText('忽略合计行')).toBeInTheDocument())
+    expect(within(manager).getByText('第 3 行起 · B 仓库 · C 库存 · 吨')).toBeInTheDocument()
+    expect(within(manager).getByText('土维艺 → 土维艺起酥油')).toBeInTheDocument()
+    expect(within(manager).getByText('说明（忽略）')).toBeInTheDocument()
+    expect(within(manager).getByText('SHANGHAI → 上海仓')).toBeInTheDocument()
+    expect(within(manager).getByText('HUANGPU + SHEKOU → 上海仓')).toBeInTheDocument()
+    expect(within(manager).getByRole('button', { name: '按此规则新建模板' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: '上传库存数据' })).toBeInTheDocument()
   })
 
   it('deletes the selected import template after confirmation and keeps the remaining default', async () => {
@@ -357,7 +413,8 @@ describe('InventoryPage', () => {
     await waitFor(() => expect(templateSelect).toHaveTextContent('AAStar 货代模板'))
     await user.click(templateSelect)
     await user.click(screen.getByRole('option', { name: 'AAStar 华南模板' }))
-    await user.click(within(dialog).getByRole('button', { name: '删除模板' }))
+    const manager = await openTemplateManager(user, dialog)
+    await user.click(within(manager).getByRole('button', { name: '删除模板' }))
     const confirmDialog = await screen.findByRole('dialog', { name: '确认删除导入模板' })
     await user.click(within(confirmDialog).getByRole('button', { name: '删除模板' }))
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
@@ -365,7 +422,7 @@ describe('InventoryPage', () => {
       expect.objectContaining({ method: 'DELETE' }),
     ))
     await waitFor(() => expect(within(dialog).getByRole('combobox', { name: '选择导入模板' })).toHaveTextContent('AAStar 货代模板'))
-    expect(within(dialog).getByRole('button', { name: '删除模板' })).toBeDisabled()
+    expect(within(manager).getByRole('button', { name: '删除模板' })).toBeDisabled()
   })
 
   it('locks template selection and file inspection until template loading has completed', async () => {
@@ -449,32 +506,34 @@ describe('InventoryPage', () => {
     await waitFor(() => expect(within(dialog).getByRole('combobox', { name: '选择导入模板' })).toHaveTextContent('AAStar 货代模板'))
     await user.click(within(dialog).getByRole('combobox', { name: '选择导入模板' }))
     await user.click(screen.getByRole('button', { name: '＋ 新建导入模板' }))
-    expect(within(dialog).getByText('新建库存导入模板')).toBeInTheDocument()
-    await user.type(within(dialog).getByLabelText('模板名称'), 'AAStar 华南')
+    const manager = await findTemplateManager()
+    expect(within(manager).getByText('新建库存导入模板')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: '上传库存数据' })).toBeInTheDocument()
+    await user.type(within(manager).getByLabelText('模板名称'), 'AAStar 华南')
     await user.upload(
-      within(dialog).getByLabelText('用于识别 Sheet 的库存文件'),
+      within(manager).getByLabelText('用于识别 Sheet 的库存文件'),
       new File(['inventory'], 'aastar.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
     )
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining('/inventories/import/inspect?dataStartRow=3'),
       expect.objectContaining({ method: 'POST' }),
     ))
-    await waitFor(() => expect(dialog).toHaveTextContent(/SHEKOU/))
-    expect(within(dialog).getByRole('combobox', { name: '选择数据起始行' })).toHaveTextContent('第 3 行')
-    expect(within(dialog).getByRole('combobox', { name: '选择仓库映射：HUANGPU + SHEKOU' })).toBeInTheDocument()
+    await waitFor(() => expect(manager).toHaveTextContent(/SHEKOU/))
+    expect(within(manager).getByRole('combobox', { name: '选择数据起始行' })).toHaveTextContent('第 3 行')
+    expect(within(manager).getByRole('combobox', { name: '选择仓库映射：HUANGPU + SHEKOU' })).toBeInTheDocument()
 
-    await user.click(within(dialog).getByRole('combobox', { name: '选择Sheet「说明」对应产品或处理方式' }))
+    await user.click(within(manager).getByRole('combobox', { name: '选择Sheet「说明」对应产品或处理方式' }))
     await user.click(screen.getByRole('option', { name: '忽略此 Sheet（说明或备注）' }))
 
-    await user.click(within(dialog).getByRole('combobox', { name: '选择是否设为默认模板' }))
+    await user.click(within(manager).getByRole('combobox', { name: '选择是否设为默认模板' }))
     await user.click(screen.getByRole('option', { name: '设为默认' }))
 
-    const quantityColumn = within(dialog).getByRole('combobox', { name: '选择库存列' })
+    const quantityColumn = within(manager).getByRole('combobox', { name: '选择库存列' })
     await user.click(quantityColumn)
     await user.click(screen.getByRole('option', { name: 'B · 仓库' }))
-    expect(within(dialog).getAllByText('仓库列和库存列必须不同，且每个作为库存数据的 Sheet 都必须同时包含这两列，才能保存模板。').length).toBeGreaterThan(0)
-    await user.click(within(dialog).getByRole('button', { name: '保存模板' }))
-    expect(within(dialog).getAllByText('仓库列和库存列必须不同，且每个作为库存数据的 Sheet 都必须同时包含这两列，才能保存模板。').length).toBeGreaterThan(0)
+    expect(within(manager).getAllByText('仓库列和库存列必须不同，且每个作为库存数据的 Sheet 都必须同时包含这两列，才能保存模板。').length).toBeGreaterThan(0)
+    await user.click(within(manager).getByRole('button', { name: '保存模板' }))
+    expect(within(manager).getAllByText('仓库列和库存列必须不同，且每个作为库存数据的 Sheet 都必须同时包含这两列，才能保存模板。').length).toBeGreaterThan(0)
     expect(fetchMock).not.toHaveBeenCalledWith(
       expect.stringContaining('/api/inventory-import-templates'),
       expect.objectContaining({ method: 'POST' }),
@@ -482,11 +541,11 @@ describe('InventoryPage', () => {
     await user.click(quantityColumn)
     await user.click(screen.getByRole('option', { name: 'C · 库存' }))
 
-    const warehouseSelect = within(dialog).getByRole('combobox', { name: /选择仓库映射：/ })
+    const warehouseSelect = within(manager).getByRole('combobox', { name: /选择仓库映射：/ })
     await user.click(warehouseSelect)
     await user.click(screen.getByRole('option', { name: '上海仓' }))
-    expect(within(dialog).getByRole('button', { name: '保存模板' })).toBeEnabled()
-    await user.click(within(dialog).getByRole('button', { name: '保存模板' }))
+    expect(within(manager).getByRole('button', { name: '保存模板' })).toBeEnabled()
+    await user.click(within(manager).getByRole('button', { name: '保存模板' }))
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining('/api/inventory-import-templates'),
       expect.objectContaining({ method: 'POST' }),
@@ -497,10 +556,10 @@ describe('InventoryPage', () => {
     expect(JSON.parse(String(createCall?.[1]?.body)).sheetProductMappings).toEqual({ 土维艺: 'SKU-001' })
     expect(JSON.parse(String(createCall?.[1]?.body)).ignoredSheetNames).toEqual(['说明'])
     expect(JSON.parse(String(createCall?.[1]?.body)).isDefault).toBe(true)
-    const templateSelect = within(dialog).getByRole('combobox', { name: '选择导入模板' })
+    const templateSelect = within(manager).getByRole('combobox', { name: '选择当前模板' })
     await user.click(templateSelect)
     await user.click(screen.getByRole('option', { name: 'AAStar 货代模板' }))
-    expect(within(dialog).getByRole('button', { name: '设为默认模板' })).toBeInTheDocument()
+    expect(within(manager).getByRole('button', { name: '设为默认模板' })).toBeInTheDocument()
   })
 
   it('keeps save errors inside the create-template dialog and omits leftover mappings from the previous template', async () => {
@@ -553,16 +612,17 @@ describe('InventoryPage', () => {
       new File(['inventory'], '库存与在途明细_2026.09.01.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
     )
     await user.click(await within(dialog).findByRole('button', { name: '新建模板并补齐仓库映射' }))
-    await user.type(within(dialog).getByLabelText('模板名称'), '星双耀货代模板')
-    await waitFor(() => expect(within(dialog).getByRole('combobox', { name: '选择仓库映射：HUANGPU + SHEKOU' })).toBeInTheDocument())
+    const manager = await findTemplateManager()
+    await user.type(within(manager).getByLabelText('模板名称'), '星双耀货代模板')
+    await waitFor(() => expect(within(manager).getByRole('combobox', { name: '选择仓库映射：HUANGPU + SHEKOU' })).toBeInTheDocument())
 
     for (const sourceLabel of ['CHONGQING', 'HUANGPU + SHEKOU', 'QINGDAO']) {
-      await user.click(within(dialog).getByRole('combobox', { name: `选择仓库映射：${sourceLabel}` }))
+      await user.click(within(manager).getByRole('combobox', { name: `选择仓库映射：${sourceLabel}` }))
       await user.click(screen.getByRole('option', { name: '上海仓' }))
     }
 
-    await user.click(within(dialog).getByRole('button', { name: '保存模板' }))
-    expect(await within(dialog).findByText('模板映射包含未启用的系统主数据')).toBeInTheDocument()
+    await user.click(within(manager).getByRole('button', { name: '保存模板' }))
+    expect(await within(manager).findByText('模板映射包含未启用的系统主数据')).toBeInTheDocument()
     const createCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST' && String(init.body).includes('星双耀货代模板'))
     expect(JSON.parse(String(createCall?.[1]?.body)).warehouseMappings).toEqual({
       CHONGQING: 'WH-001',
@@ -621,9 +681,10 @@ describe('InventoryPage', () => {
     expect(within(dialog).getByText(/存在未映射的源仓库/)).toBeInTheDocument()
     await user.click(fixMappingButton)
 
-    expect(within(dialog).getByText('新建库存导入模板')).toBeInTheDocument()
+    const manager = await findTemplateManager()
+    expect(within(manager).getByText('新建库存导入模板')).toBeInTheDocument()
     expect(within(dialog).getByText('aastar.xlsx')).toBeInTheDocument()
-    await waitFor(() => expect(within(dialog).getByRole('combobox', { name: /选择仓库映射：/ })).toBeInTheDocument())
+    await waitFor(() => expect(within(manager).getByRole('combobox', { name: /选择仓库映射：/ })).toBeInTheDocument())
   })
 
   it('auto-maps HUANGPU+SHEKOU onto production merged warehouse WH-003', async () => {
@@ -686,9 +747,10 @@ describe('InventoryPage', () => {
       new File(['inventory'], 'aastar.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
     )
     await user.click(await within(dialog).findByRole('button', { name: '新建模板并补齐仓库映射' }))
-    await user.type(within(dialog).getByLabelText('模板名称'), '星双耀货代模板')
-    await waitFor(() => expect(within(dialog).getByRole('combobox', { name: '选择仓库映射：HUANGPU + SHEKOU' })).toHaveTextContent('广州黄埔/深圳蛇口仓'))
-    await user.click(within(dialog).getByRole('button', { name: '保存模板' }))
+    const manager = await findTemplateManager()
+    await user.type(within(manager).getByLabelText('模板名称'), '星双耀货代模板')
+    await waitFor(() => expect(within(manager).getByRole('combobox', { name: '选择仓库映射：HUANGPU + SHEKOU' })).toHaveTextContent('广州黄埔/深圳蛇口仓'))
+    await user.click(within(manager).getByRole('button', { name: '保存模板' }))
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining('/api/inventory-import-templates'),
       expect.objectContaining({ method: 'POST' }),
@@ -763,8 +825,9 @@ describe('InventoryPage', () => {
       new File(['inventory'], 'aastar.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
     )
     await user.click(await within(dialog).findByRole('button', { name: '新建模板并补齐仓库映射' }))
-    await waitFor(() => expect(within(dialog).getByRole('combobox', { name: '选择仓库映射：HUANGPU + SHEKOU' })).toHaveTextContent('请选择对应仓库'))
-    expect(within(dialog).getByText(/不会把一个吨数拆到多个独立仓库/)).toBeInTheDocument()
+    const manager = await findTemplateManager()
+    await waitFor(() => expect(within(manager).getByRole('combobox', { name: '选择仓库映射：HUANGPU + SHEKOU' })).toHaveTextContent('请选择对应仓库'))
+    expect(within(manager).getByText(/不会把一个吨数拆到多个独立仓库/)).toBeInTheDocument()
   })
 
   it('uses the Stoka confirmation dialog before confirming inventory XLSX import', async () => {

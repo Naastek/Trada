@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, PackageCheck, Pencil, Trash2, Upload, Warehouse } from 'lucide-react'
+import { AlertTriangle, PackageCheck, Pencil, Settings, Trash2, Upload, Warehouse } from 'lucide-react'
 import type { InventoryRow, Product, WarehouseRow, AppData } from '../../types'
 import { deleteJson, requestJson } from '../../api/client'
 import { n, ton, compactDateTime, inventoryStatusOptions, productName, formatWarehouseName, warehouseName, activeProducts, activeWarehouses, optionLabel, todayLocalDate } from '../../utils/format'
 import {
   Button,
   Checkbox,
+  Chip,
+  ChipList,
   DataTable,
+  DisplayField,
   Field,
   FileInput,
   FormActions,
@@ -78,6 +81,32 @@ function normalizedWarehouseSource(value: string) {
 
 function warehouseSourceLabel(value: string) {
   return normalizedWarehouseSource(value).replace(/\n/g, ' + ') || value
+}
+
+function totalRowPolicyLabel(policy: InventoryImportTemplate['totalRowPolicy']) {
+  switch (policy) {
+    case 'ignore':
+      return '忽略合计行'
+    case 'include':
+      return '合计行计入数据'
+    default: {
+      const exhaustive: never = policy
+      return exhaustive
+    }
+  }
+}
+
+function quantityUnitLabel(unit: InventoryImportTemplate['quantityUnit']) {
+  switch (unit) {
+    case 'ton':
+      return '吨'
+    case 'kilogram':
+      return '千克'
+    default: {
+      const exhaustive: never = unit
+      return exhaustive
+    }
+  }
 }
 
 const warehouseSourceTokenHints: Record<string, readonly string[]> = {
@@ -159,6 +188,7 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
   const [filters, setFilters] = useState<InventoryTableFilters>({ warehouseId: '', productId: '', status: '' })
   const [sort, setSort] = useState<InventoryTableSort[]>(defaultInventorySorts)
   const [showImportModal, setShowImportModal] = useState(false)
+  const [showTemplateManager, setShowTemplateManager] = useState(false)
   const [templates, setTemplates] = useState<InventoryImportTemplate[]>([])
   const [selectedTemplateId, setSelectedTemplateId] = useState('')
   const [balanceDate, setBalanceDate] = useState(todayLocalDate())
@@ -207,6 +237,27 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
   const productOptions = useMemo(() => activeProducts(data), [data])
   const productSelectOptions = useMemo(() => productOptions.map((product) => ({ value: product.id, label: product.product_name })), [productOptions])
   const selectedTemplate = templates.find((template) => template.id === selectedTemplateId) ?? null
+  const selectedTemplateSheetLabels = useMemo(() => {
+    if (!selectedTemplate) return []
+    const ignoredSheetNames = selectedTemplate.ignoredSheetNames ?? []
+    return [
+      ...Object.entries(selectedTemplate.sheetProductMappings).map(([sheetName, productId]) => {
+        const product = productOptions.find((item) => item.id === productId)
+        return `${sheetName} → ${product?.product_name ?? productId}`
+      }),
+      ...ignoredSheetNames.map((sheetName) => `${sheetName}（忽略）`),
+    ]
+  }, [productOptions, selectedTemplate])
+  const selectedTemplateWarehouseLabels = useMemo(() => {
+    if (!selectedTemplate) return []
+    return Object.entries(selectedTemplate.warehouseMappings)
+      .sort(([left], [right]) => left.localeCompare(right, 'en'))
+      .map(([source, warehouseId]) => {
+        const warehouse = warehouseOptions.find((item) => item.id === warehouseId)
+        const mappedLabel = warehouse ? formatWarehouseName(warehouse) : warehouseId || '未映射'
+        return `${warehouseSourceLabel(source)} → ${mappedLabel}`
+      })
+  }, [selectedTemplate, warehouseOptions])
 
   function inventoryImportPath(path: string) {
     const query = new URLSearchParams({ templateId: selectedTemplateId, balanceDate })
@@ -394,8 +445,22 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
     setTemplateMode('select')
     setInspectedSheets([])
     setInspectError('')
+    setShowTemplateManager(false)
     setShowImportModal(true)
     void loadTemplates(true)
+  }
+
+  function openTemplateManager() {
+    if (templatesLoadingRef.current) return
+    setTemplateMode('select')
+    setTemplateSaveError('')
+    setShowTemplateManager(true)
+  }
+
+  function closeTemplateManager() {
+    setShowTemplateManager(false)
+    setTemplateMode('select')
+    setTemplateSaveError('')
   }
 
   function startTemplateCreation() {
@@ -426,11 +491,10 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
           quantityUnit: 'ton',
           warehouseMappings: {},
         }
-    invalidateImportPreview()
-    setSelectedTemplateId('')
     setTemplateMode('create')
     setTemplateSaveError('')
     setTemplateDraft(baseDraft)
+    setShowTemplateManager(true)
     if (file) void inspectInventoryFile(file, baseDraft.dataStartRow, true, baseDraft)
   }
 
@@ -968,8 +1032,10 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
           ]}
         />
         <Message value={message} />
-        <Modal title="上传库存数据" open={showImportModal} onClose={() => setShowImportModal(false)}>
-          {templateMode === 'select' ? (
+        <Modal title="上传库存数据" open={showImportModal} onClose={() => {
+          closeTemplateManager()
+          setShowImportModal(false)
+        }}>
             <Stack>
               <FormGrid>
                 <SelectField
@@ -1001,9 +1067,14 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
                   }}
                 />
               </FormGrid>
+              <FormActions inline>
+                <Button disabled={templatesLoading} icon={<Settings size={15} aria-hidden="true" />} onClick={openTemplateManager}>
+                  管理模板
+                </Button>
+              </FormActions>
               {!selectedTemplate ? (
                 <>
-                  <FormSummary tone="errors">尚未选择导入模板。请在当前弹窗新建模板并完成规则配置后再导入。</FormSummary>
+                  <FormSummary tone="errors">尚未选择导入模板。请先管理模板并完成规则配置后再导入。</FormSummary>
                   <FormActions inline>
                     <Button disabled={templatesLoading} onClick={startTemplateCreation}>新建导入模板</Button>
                   </FormActions>
@@ -1016,22 +1087,6 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
                     <Button disabled={templatesLoading || inspectBusy} variant="primary" onClick={startTemplateCreation}>新建模板并补齐仓库映射</Button>
                   </FormActions>
                 </>
-              ) : null}
-              {selectedTemplate ? (
-                <FormActions inline>
-                  {!selectedTemplate.isDefault ? (
-                    <Button disabled={defaultTemplateBusy || templateDeleteBusy || templatesLoading} onClick={() => void setSelectedTemplateAsDefault()}>
-                      {defaultTemplateBusy ? '正在设为默认模板' : '设为默认模板'}
-                    </Button>
-                  ) : null}
-                  <Button
-                    disabled={templateDeleteBusy || defaultTemplateBusy || templatesLoading || templates.length <= 1}
-                    variant="danger"
-                    onClick={() => void deleteSelectedTemplate()}
-                  >
-                    {templateDeleteBusy ? '正在删除模板' : '删除模板'}
-                  </Button>
-                </FormActions>
               ) : null}
               <ImportForm
                 busy={importFlow.busy || inspectBusy}
@@ -1057,7 +1112,10 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
                   { label: '缺少组合', value: importFlow.preview.summary.missingSystemRows },
                   { label: '错误', value: importFlow.preview.summary.errorRows },
                 ] : null}
-                onCancel={() => setShowImportModal(false)}
+                onCancel={() => {
+                  closeTemplateManager()
+                  setShowImportModal(false)
+                }}
                 onConfirm={() => void confirmImport()}
                 onFileSelect={selectInventoryFile}
                 onPreview={(event) => {
@@ -1080,7 +1138,9 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
                 }}
               />
             </Stack>
-          ) : (
+        </Modal>
+        <Modal title="库存导入模板管理" open={showTemplateManager} onClose={closeTemplateManager}>
+          {templateMode === 'create' ? (
             <FormGrid
               onInvalid={(event) => {
                 event.preventDefault()
@@ -1188,9 +1248,99 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
                 <Button disabled={templateBusy || inspectBusy} type="submit" variant="primary">
                   {templateBusy ? '正在保存模板' : '保存模板'}
                 </Button>
-                <Button disabled={templateBusy} onClick={() => setTemplateMode('select')}>返回选择模板</Button>
+                <Button disabled={templateBusy} onClick={() => setTemplateMode('select')}>返回模板管理</Button>
               </FormActions>
             </FormGrid>
+          ) : (
+            <Stack>
+              <FormSummary>
+                <strong>当前模板规则</strong>
+                <span>规则创建后不能改写。要改映射、合计行或列配置，请按此规则新建一份模板。</span>
+              </FormSummary>
+              <FormGrid>
+                <SelectField
+                  label="当前模板"
+                  value={selectedTemplateId}
+                  onChange={(templateId) => {
+                    if (templatesLoadingRef.current) return
+                    const file = importFlow.file
+                    const nextTemplate = templates.find((template) => template.id === templateId)
+                    setSelectedTemplateId(templateId)
+                    invalidateImportPreview()
+                    if (file) void inspectInventoryFile(file, nextTemplate?.dataStartRow ?? 3, false)
+                  }}
+                  options={templates.map((template) => ({ value: template.id, label: template.name }))}
+                  emptyLabel="请选择导入模板"
+                  sortOptions={false}
+                  disabled={templatesLoading}
+                  createAction={{ label: '＋ 新建导入模板', onSelect: startTemplateCreation, disabled: templatesLoading }}
+                />
+              </FormGrid>
+              {selectedTemplate ? (
+                <>
+                  <FormGrid>
+                    <DisplayField
+                      label="合计行策略"
+                      value={totalRowPolicyLabel(selectedTemplate.totalRowPolicy)}
+                      description={selectedTemplate.totalRowPolicy === 'ignore'
+                        ? '仓库列是合计/总计，或仓库列为空且同行其它单元格整格为合计/总计时，跳过该行。'
+                        : '合计行会按普通库存行读取。'}
+                    />
+                    <DisplayField
+                      label="读取范围"
+                      value={`第 ${selectedTemplate.dataStartRow} 行起 · ${selectedTemplate.warehouseColumn} 仓库 · ${selectedTemplate.quantityColumn} 库存 · ${quantityUnitLabel(selectedTemplate.quantityUnit)}`}
+                    />
+                    <div className="field field--wide">
+                      <span>Sheet 与产品</span>
+                      {selectedTemplateSheetLabels.length ? (
+                        <ChipList>
+                          {selectedTemplateSheetLabels.map((label) => <Chip key={label}>{label}</Chip>)}
+                        </ChipList>
+                      ) : (
+                        <span>尚未配置 Sheet</span>
+                      )}
+                    </div>
+                    <div className="field field--wide">
+                      <span>仓库映射</span>
+                      {selectedTemplateWarehouseLabels.length ? (
+                        <ChipList>
+                          {selectedTemplateWarehouseLabels.map((label) => <Chip key={label}>{label}</Chip>)}
+                        </ChipList>
+                      ) : (
+                        <span>尚未配置仓库映射</span>
+                      )}
+                    </div>
+                  </FormGrid>
+                  <FormActions inline>
+                    <Button disabled={templatesLoading || inspectBusy} onClick={startTemplateCreation}>
+                      按此规则新建模板
+                    </Button>
+                    {!selectedTemplate.isDefault ? (
+                      <Button disabled={defaultTemplateBusy || templateDeleteBusy || templatesLoading} onClick={() => void setSelectedTemplateAsDefault()}>
+                        {defaultTemplateBusy ? '正在设为默认模板' : '设为默认模板'}
+                      </Button>
+                    ) : null}
+                    <Button
+                      disabled={templateDeleteBusy || defaultTemplateBusy || templatesLoading || templates.length <= 1}
+                      variant="danger"
+                      onClick={() => void deleteSelectedTemplate()}
+                    >
+                      {templateDeleteBusy ? '正在删除模板' : '删除模板'}
+                    </Button>
+                  </FormActions>
+                </>
+              ) : (
+                <>
+                  <FormSummary tone="errors">尚未选择导入模板。请新建模板并完成规则配置。</FormSummary>
+                  <FormActions inline>
+                    <Button disabled={templatesLoading} onClick={startTemplateCreation}>新建导入模板</Button>
+                  </FormActions>
+                </>
+              )}
+              <FormActions>
+                <Button onClick={closeTemplateManager}>关闭</Button>
+              </FormActions>
+            </Stack>
           )}
         </Modal>
         <Modal title="批量手动对齐库存" open={bulkAligning} onClose={() => {
