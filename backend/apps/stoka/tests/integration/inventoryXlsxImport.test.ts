@@ -4,6 +4,7 @@ import ExcelJS from 'exceljs'
 import request from 'supertest'
 import { describe, expect, it, vi } from 'vitest'
 import { createSeededTestApp } from '../fixtures/testApp'
+import { seedDatabase } from '../../server/db/seed'
 import { confirmInventoryImport } from '../../server/modules/inventory/inventoryXlsxService'
 import type { Queryable } from '../../server/shared/types'
 
@@ -27,8 +28,8 @@ const aaStarRules = {
     XIAMEN: 'WH-006',
     XINGANG: 'WH-004',
     HUANGPU: 'WH-003',
-    SHEKOU: 'WH-008',
-    'HUANGPU\nSHEKOU': null,
+    SHEKOU: 'WH-003',
+    'HUANGPU\nSHEKOU': 'WH-003',
   },
 } as const
 
@@ -255,7 +256,59 @@ describe('inventory xlsx import', () => {
     })
 
     await agent.patch(`/api/inventory-import-templates/${created.body.row.id}`).send({ name: '不允许修改' }).expect(404)
-    await agent.delete(`/api/inventory-import-templates/${created.body.row.id}`).expect(404)
+    await agent.delete(`/api/inventory-import-templates/${created.body.row.id}`).expect(200)
+    const afterDelete = await agent.get('/api/inventory-import-templates').expect(200)
+    expect(afterDelete.body.rows).toEqual([
+      expect.objectContaining({ id: 'INV-IMPORT-TPL-AASTAR', isDefault: true }),
+    ])
+  })
+
+  it('deletes a non-default template, refuses deleting the last remaining template, and does not resurrect AAStar after seed', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    const created = await agent
+      .post('/api/inventory-import-templates')
+      .send({
+        name: '可删除的货代模板',
+        isDefault: false,
+        ...aaStarRules,
+      })
+      .expect(201)
+
+    const deleted = await agent.delete(`/api/inventory-import-templates/${created.body.row.id}`).expect(200)
+    expect(deleted.body.row).toMatchObject({ id: created.body.row.id, name: '可删除的货代模板' })
+    const audit = await pool.query<{ old_value: Record<string, unknown> }>(
+      `select old_value
+       from operation_logs
+       where action_type = 'delete_inventory_import_template'
+       order by created_at desc
+       limit 1`,
+    )
+    expect(audit.rows[0].old_value).toMatchObject({ id: created.body.row.id, name: '可删除的货代模板' })
+
+    await agent.delete('/api/inventory-import-templates/INV-IMPORT-TPL-AASTAR').expect(400, {
+      message: '至少保留一份库存导入模板',
+    })
+
+    const extra = await agent
+      .post('/api/inventory-import-templates')
+      .send({
+        name: '第二份货代模板',
+        isDefault: true,
+        ...aaStarRules,
+      })
+      .expect(201)
+    await agent.delete('/api/inventory-import-templates/INV-IMPORT-TPL-AASTAR').expect(200)
+    const remaining = await agent.get('/api/inventory-import-templates').expect(200)
+    expect(remaining.body.rows).toEqual([
+      expect.objectContaining({ id: extra.body.row.id, isDefault: true }),
+    ])
+
+    await seedDatabase(pool)
+    const afterSeed = await pool.query<{ id: string }>(
+      "select id from inventory_import_templates where id = 'INV-IMPORT-TPL-AASTAR'",
+    )
+    expect(afterSeed.rows).toEqual([])
   })
 
   it('inspects every sheet column and its distinct source values before template selection', async () => {
@@ -290,11 +343,11 @@ describe('inventory xlsx import', () => {
 
     expect(response.body.summary).toMatchObject({
       totalRows: 6,
-      updateRows: 4,
+      updateRows: 6,
       zeroRows: 0,
       skippedRows: 2,
       missingSystemRows: 0,
-      errorRows: 2,
+      errorRows: 0,
     })
     expect(response.body.rows).toEqual(expect.arrayContaining([
       expect.objectContaining({
@@ -306,16 +359,23 @@ describe('inventory xlsx import', () => {
         balanceDate: '2026-09-01',
       }),
       expect.objectContaining({
+        sheetName: '土维艺',
+        warehouseName: '广州黄埔仓',
+        quantityTon: '501.000',
+      }),
+      expect.objectContaining({
         sheetName: '紫维艺',
         warehouseName: '辽宁大连仓',
         productName: '紫维艺起酥油',
         quantityTon: '6.672',
       }),
+      expect.objectContaining({
+        sheetName: '紫维艺',
+        warehouseName: '广州黄埔仓',
+        quantityTon: '120.000',
+      }),
     ]))
-    expect(response.body.errors).toEqual([
-      expect.objectContaining({ sheetName: '土维艺', rowNumber: 4, message: '源仓库值未映射到系统仓库' }),
-      expect.objectContaining({ sheetName: '紫维艺', rowNumber: 4, message: '源仓库值未映射到系统仓库' }),
-    ])
+    expect(response.body.errors).toEqual([])
   })
 
   it('skips explicitly ignored note sheets and fails closed on every other nonempty unexpected sheet', async () => {
@@ -665,6 +725,24 @@ describe('inventory xlsx import', () => {
     await agent.post('/api/inventory-import-templates').send({ ...base, ignoredSheetNames: ['说明', '说明'] }).expect(400)
     await agent.post('/api/inventory-import-templates').send({ ...base, ignoredSheetNames: [' '] }).expect(400)
     await agent.post('/api/inventory-import-templates').send({ ...base, ignoredSheetNames: ['土维艺'] }).expect(400)
+  })
+
+  it('rejects a duplicate inventory import template name', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    await createSingleSheetTemplate(agent, '重复名称模板')
+    const response = await agent.post('/api/inventory-import-templates').send({
+      name: '重复名称模板',
+      isDefault: false,
+      totalRowPolicy: 'ignore',
+      sheetProductMappings: { 土维艺: 'SKU-001' },
+      warehouseColumn: 'B',
+      quantityColumn: 'C',
+      dataStartRow: 3,
+      quantityUnit: 'ton',
+      warehouseMappings: { SHANGHAI: 'WH-001' },
+    }).expect(400)
+    expect(response.body.message).toBe('模板名称已存在，请换一个名称')
   })
 
   it('rejects on-hand below allocated plus frozen at preview and revalidates after inventory locks', async () => {

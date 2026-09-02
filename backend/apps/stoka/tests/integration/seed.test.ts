@@ -132,7 +132,9 @@ describe('seed data', () => {
       ignored_sheet_names: [],
       warehouse_mappings: expect.objectContaining({
         CHONGQING: 'WH-007',
-        'HUANGPU\nSHEKOU': null,
+        HUANGPU: 'WH-003',
+        SHEKOU: 'WH-003',
+        'HUANGPU\nSHEKOU': 'WH-003',
       }),
     })
   })
@@ -163,6 +165,35 @@ describe('seed data', () => {
       name: '用户维护的 AAStar 规则',
       is_default: false,
       warehouse_mappings: { CUSTOM: 'WH-010' },
+    })
+  })
+
+  it('repairs AAStar mappings that still point at the retired Shekou warehouse or leave combined Huangpu/Shekou unmapped', async () => {
+    const pool = await createTestPool()
+    await pool.query(
+      `update inventory_import_templates
+       set warehouse_mappings = $1
+       where id = 'INV-IMPORT-TPL-AASTAR'`,
+      [JSON.stringify({
+        CHONGQING: 'WH-007',
+        HUANGPU: 'WH-003',
+        SHEKOU: 'WH-008',
+        'HUANGPU\nSHEKOU': null,
+      })],
+    )
+
+    await seedDatabase(pool)
+
+    const template = await pool.query<{ warehouse_mappings: Record<string, string | null> }>(
+      `select warehouse_mappings
+       from inventory_import_templates
+       where id = 'INV-IMPORT-TPL-AASTAR'`,
+    )
+    expect(template.rows[0].warehouse_mappings).toMatchObject({
+      CHONGQING: 'WH-007',
+      HUANGPU: 'WH-003',
+      SHEKOU: 'WH-003',
+      'HUANGPU\nSHEKOU': 'WH-003',
     })
   })
 

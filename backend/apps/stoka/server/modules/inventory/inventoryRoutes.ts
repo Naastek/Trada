@@ -13,6 +13,7 @@ import {
 } from './inventoryXlsxService.js'
 import {
   createInventoryImportTemplate,
+  deleteInventoryImportTemplate,
   listInventoryImportTemplates,
   setDefaultInventoryImportTemplate,
 } from './inventoryImportTemplateService.js'
@@ -43,6 +44,19 @@ export function createInventoryRoutes() {
     try {
       response.json({
         row: await setDefaultInventoryImportTemplate(
+          request.pool,
+          request.currentUser?.id,
+          String(request.params.id),
+        ),
+      })
+    } catch (error) {
+      next(error)
+    }
+  })
+  router.delete('/inventory-import-templates/:id', requireAuth, writeInventory, async (request, response, next) => {
+    try {
+      response.json({
+        row: await deleteInventoryImportTemplate(
           request.pool,
           request.currentUser?.id,
           String(request.params.id),

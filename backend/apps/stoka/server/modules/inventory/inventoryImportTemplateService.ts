@@ -238,10 +238,17 @@ export async function createInventoryImportTemplate(
   const id = createId('INV-IMPORT-TPL')
 
   return withTransaction(pool, async (client) => {
+    const duplicateName = await client.query<{ id: string }>(
+      'select id from inventory_import_templates where name = $1 limit 1',
+      [name],
+    )
+    if (duplicateName.rows[0]) badRequest('模板名称已存在，请换一个名称')
     if (body.isDefault === true) {
       await client.query('update inventory_import_templates set is_default = false, updated_at = now() where is_default = true')
     }
-    const inserted = await client.query<TemplateDbRow>(
+    let inserted
+    try {
+      inserted = await client.query<TemplateDbRow>(
       `insert into inventory_import_templates
         (id, name, is_default, total_row_policy, sheet_product_mappings, ignored_sheet_names, warehouse_column,
          quantity_column, data_start_row, quantity_unit, warehouse_mappings, created_by)
@@ -263,7 +270,13 @@ export async function createInventoryImportTemplate(
         JSON.stringify(rules.warehouseMappings),
         userId ?? null,
       ],
-    )
+      )
+    } catch (error) {
+      if (typeof error === 'object' && error !== null && 'code' in error && error.code === '23505') {
+        badRequest('模板名称已存在，请换一个名称')
+      }
+      throw error
+    }
     const template = templateFromRow(inserted.rows[0])
     await logOperation(client, {
       userId,
@@ -298,5 +311,42 @@ export async function setDefaultInventoryImportTemplate(
       newValue: { isDefault: true },
     })
     return updated
+  })
+}
+
+export async function deleteInventoryImportTemplate(
+  pool: Queryable,
+  userId: string | undefined,
+  id: string,
+): Promise<InventoryImportTemplate> {
+  return withTransaction(pool, async (client) => {
+    const template = await getInventoryImportTemplate(client, id)
+    const remaining = await client.query<{ n: number }>(
+      'select count(*)::int as n from inventory_import_templates',
+    )
+    if (Number(remaining.rows[0]?.n) <= 1) badRequest('至少保留一份库存导入模板')
+    await client.query('delete from inventory_import_templates where id = $1', [id])
+    if (template.isDefault) {
+      const nextDefault = await client.query<{ id: string }>(
+        `select id
+         from inventory_import_templates
+         order by created_at desc, id
+         limit 1`,
+      )
+      if (nextDefault.rows[0]) {
+        await client.query(
+          'update inventory_import_templates set is_default = true, updated_at = now() where id = $1',
+          [nextDefault.rows[0].id],
+        )
+      }
+    }
+    await logOperation(client, {
+      userId,
+      actionType: 'delete_inventory_import_template',
+      objectType: 'inventory_import_template',
+      objectId: id,
+      oldValue: template,
+    })
+    return template
   })
 }
