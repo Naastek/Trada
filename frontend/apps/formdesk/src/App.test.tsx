@@ -3553,7 +3553,7 @@ describe('App', () => {
     expect(rawInput).toHaveAttribute('placeholder', placeholder)
   })
 
-  it('keeps multi-vehicle recognition inputs aligned with the vehicles actually added', async () => {
+  it('shows all multi-vehicle recognition slots before vehicles are added on the right', async () => {
     const { container } = render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
@@ -3561,9 +3561,10 @@ describe('App', () => {
 
     expect(screen.getByRole('button', { name: '多车模式' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.queryByLabelText('原文识别')).not.toBeInTheDocument()
-    expect(screen.getAllByLabelText(/第\d车原文识别/)).toHaveLength(1)
+    expect(screen.getAllByLabelText(/第\d车原文识别/)).toHaveLength(5)
     await userEvent.click(screen.getByRole('button', { name: '添加车辆' }))
-    expect(screen.getAllByLabelText(/第\d车原文识别/)).toHaveLength(2)
+    expect(screen.getAllByLabelText(/第\d车原文识别/)).toHaveLength(5)
+    expect(screen.getByLabelText('第2车车号')).toBeInTheDocument()
     expect(screen.queryByLabelText('第1车识别结果')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '选择第1车产品' })).not.toBeInTheDocument()
     expect(container.querySelector('.draft-top__right')).toContainElement(
@@ -3596,6 +3597,20 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: '单车模式' }))
 
     expect(screen.getByLabelText('原文识别')).toHaveValue('')
+  })
+
+  it('compacts a later multi-vehicle recognition slot into the first parsed vehicle without losing its raw text', async () => {
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
+    fireEvent.change(screen.getByLabelText('第3车原文识别'), {
+      target: { value: '车号：沪A30003\n装运数量：100件' },
+    })
+    await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
+
+    expect(screen.getByLabelText('第1车车号')).toHaveValue('沪A30003')
+    expect(screen.getByLabelText('第1车原文识别')).toHaveValue('车号：沪A30003\n装运数量：100件')
   })
 
   it('recognizes actual loaded packages as pickup values and keeps shipment quantity for delivery', async () => {
@@ -3772,7 +3787,7 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: /修改密码/i })).not.toBeInTheDocument()
   })
 
-  it('keeps the 2.0 workbench vehicle-scoped: single mode has no vehicle add action, while cargo can be added in place', async () => {
+  it('requires an explicit multi-line mode before cargo rows can be added in single or multi-vehicle mode', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
@@ -3780,6 +3795,13 @@ describe('App', () => {
     const cargoPanel = screen.getByRole('region', { name: '产品和运输信息' })
 
     expect(screen.queryByRole('button', { name: '添加车辆' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '开启多行模式' })).toHaveAttribute('aria-pressed', 'false')
+    expect(within(recognitionPanel).queryByRole('button', { name: '添加货物填写框' })).not.toBeInTheDocument()
+    expect(within(cargoPanel).queryByRole('button', { name: '添加货物' })).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: '开启多行模式' }))
+
+    expect(screen.getByRole('button', { name: '关闭多行模式' })).toHaveAttribute('aria-pressed', 'true')
     expect(within(recognitionPanel).getByRole('button', { name: '添加货物填写框' })).toBeInTheDocument()
     expect(within(cargoPanel).getByRole('button', { name: '添加货物' })).toBeInTheDocument()
 
@@ -3794,6 +3816,61 @@ describe('App', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
     expect(screen.getByRole('button', { name: '添加车辆' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '开启多行模式' })).toHaveAttribute('aria-pressed', 'false')
+    expect(within(recognitionPanel).queryByRole('button', { name: '添加货物填写框' })).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: '开启多行模式' }))
+    const multiVehicleCargoButtons = within(recognitionPanel).getAllByRole('button', { name: '添加货物填写框' })
+    expect(multiVehicleCargoButtons.length).toBeGreaterThan(1)
+    await userEvent.click(multiVehicleCargoButtons[1])
+    expect(screen.getByLabelText('第2车货物2原文识别')).toHaveValue(CARGO_RAW_INPUT_TEMPLATE_FOR_TEST)
+    expect(screen.getByLabelText('第2车货物2产品')).toBeInTheDocument()
+  })
+
+  it('writes right-side product selections into the matching raw input without replacing manual text', async () => {
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    const firstRawInput = screen.getByLabelText('原文识别')
+    fireEvent.change(firstRawInput, {
+      target: { value: '提货日期：2026/09/02\n车号：沪A10001\n产品：旧产品\n批次：MANUAL-001' },
+    })
+
+    selectChoice(screen.getByLabelText('产品'), 'product-butter')
+
+    expect(firstRawInput).toHaveValue(
+      '提货日期：2026/09/02\n车号：沪A10001\n产品：维艺起酥油\n批次：MANUAL-001',
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: '开启多行模式' }))
+    const recognitionPanel = screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement
+    await userEvent.click(within(recognitionPanel).getByRole('button', { name: '添加货物填写框' }))
+    const secondRawInput = screen.getByLabelText('第1车货物2原文识别')
+    fireEvent.change(secondRawInput, { target: { value: '批次：MANUAL-002' } })
+
+    selectChoice(screen.getByLabelText('第1车货物2产品'), 'product-butter')
+
+    expect(secondRawInput).toHaveValue('批次：MANUAL-002\n产品：维艺起酥油')
+  })
+
+  it('reuses an earlier freed vehicle slot for later cargo without reordering the remaining vehicles', async () => {
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
+    for (let index = 0; index < 4; index += 1) {
+      await userEvent.click(screen.getByRole('button', { name: '添加车辆' }))
+    }
+    await userEvent.type(screen.getByLabelText('第5车车号'), '沪A50005')
+    await userEvent.click(screen.getAllByRole('button', { name: '删除车辆' })[1])
+    expect(screen.getByLabelText('第4车车号')).toHaveValue('沪A50005')
+
+    await userEvent.click(screen.getByRole('button', { name: '开启多行模式' }))
+    await userEvent.click(screen.getAllByRole('button', { name: '添加货物' }).at(-1) as HTMLElement)
+
+    expect(screen.getByLabelText('第4车车号')).toHaveValue('沪A50005')
+    expect(screen.getByLabelText('第4车货物2产品')).toBeInTheDocument()
+    expect(screen.getByLabelText('第4车货物2原文识别')).toHaveValue(CARGO_RAW_INPUT_TEMPLATE_FOR_TEST)
   })
 
   it('recognizes two cargo inputs into the same vehicle with independent products and quantities', async () => {
@@ -3820,6 +3897,7 @@ describe('App', () => {
     await screen.findByRole('heading', { name: '制单台' })
 
     const recognitionPanel = screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement
+    await userEvent.click(screen.getByRole('button', { name: '开启多行模式' }))
     await userEvent.click(within(recognitionPanel).getByRole('button', { name: '添加货物填写框' }))
     fireEvent.change(screen.getByLabelText('原文识别'), {
       target: {
@@ -3858,6 +3936,7 @@ describe('App', () => {
 
     fireEvent.change(screen.getByLabelText('第1车货物1送货件数'), { target: { value: '77' } })
     const cargoPanel = screen.getByRole('region', { name: '产品和运输信息' })
+    await userEvent.click(screen.getByRole('button', { name: '开启多行模式' }))
     await userEvent.click(within(cargoPanel).getByRole('button', { name: '添加货物' }))
     fireEvent.change(screen.getByLabelText('第1车货物2原文识别'), {
       target: { value: '产品：起酥油\n装运数量：50件\n批次：ONLY-SECOND' },
@@ -3921,12 +4000,16 @@ describe('App', () => {
     await screen.findByRole('heading', { name: '制单台' })
 
     await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
-    await userEvent.click(screen.getByRole('button', { name: '添加车辆' }))
     fireEvent.change(screen.getByLabelText('第1车原文识别'), { target: { value: '车号：沪A10001\n装运数量：100件' } })
     fireEvent.change(screen.getByLabelText('第2车原文识别'), { target: { value: '车号：沪A10002\n装运数量：100件' } })
     await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
 
     expect(screen.getAllByText(/第[12]车/).length).toBeGreaterThanOrEqual(2)
+    await userEvent.click(screen.getByRole('button', { name: '展开第2车明细' }))
+    selectChoice(screen.getByLabelText('第2车货物1产品'), 'product-butter')
+    expect(screen.getByLabelText('第2车原文识别')).toHaveValue(
+      '车号：沪A10002\n装运数量：100件\n产品：维艺起酥油',
+    )
     await userEvent.click(screen.getByRole('button', { name: '单车模式' }))
     expect(screen.getByRole('button', { name: '多车模式' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByText('当前已有多辆车，请先删除多余车辆后再切换单车模式。')).toBeInTheDocument()
@@ -3954,6 +4037,7 @@ describe('App', () => {
     fireEvent.change(screen.getByLabelText('第1车送达仓'), { target: { value: '西安二仓' } })
     fireEvent.change(screen.getByLabelText('第1车接收人'), { target: { value: '李收货' } })
     fireEvent.change(screen.getByLabelText('第1车收货电话'), { target: { value: '13800000008' } })
+    await userEvent.click(screen.getByRole('button', { name: '开启多行模式' }))
     await userEvent.click(screen.getByRole('button', { name: '添加货物' }))
     await userEvent.click(screen.getAllByRole('button', { name: '删除货物' })[0])
 
@@ -4053,6 +4137,7 @@ describe('App', () => {
       await userEvent.type(screen.getByLabelText(label), value)
     }
 
+    await userEvent.click(screen.getByRole('button', { name: '开启多行模式' }))
     await userEvent.click(screen.getByRole('button', { name: '添加货物' }))
     selectChoice(screen.getByLabelText('第1车货物2产品'), 'product-butter')
     await waitFor(() => {
@@ -4163,6 +4248,7 @@ describe('App', () => {
       expect(screen.getByLabelText(label)).toHaveValue(value)
     }
 
+    await userEvent.click(screen.getByRole('button', { name: '开启多行模式' }))
     await userEvent.click(screen.getByRole('button', { name: '添加货物' }))
     selectChoice(screen.getByLabelText('第1车货物2产品'), 'product-butter')
     await waitFor(() => {

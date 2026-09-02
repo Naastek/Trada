@@ -56,7 +56,7 @@ import {
   todayInputValue,
 } from '../shared/draftModel'
 import { resolveDocument } from '../shared/documentResolver'
-import { getProductInternalName } from '../shared/productDisplay'
+import { getProductFormalName, getProductInternalName } from '../shared/productDisplay'
 import {
   applyAutomaticSigningLayers,
   createEmptySignatureLayers,
@@ -164,6 +164,7 @@ type DataTableColumnKind =
 type DataTableColumn = { label: string; kind: DataTableColumnKind; nowrap?: boolean }
 type RecognitionMode = 'single' | 'multi'
 type DraftVehicleGroup = { key: string; lineIndexes: number[] }
+type RecognitionVehicleGroup = DraftVehicleGroup & { isPlaceholder: boolean }
 
 const viewKeys: readonly ViewKey[] = [
   'draft',
@@ -295,11 +296,7 @@ function buildRawInputForRecognition(
       const [primaryLineIndex, ...cargoLineIndexes] = group.lineIndexes
       const primaryRawInput = rawInputs[primaryLineIndex ?? 0]?.trim() ?? ''
       const hasMultipleCargoes = cargoLineIndexes.length > 0
-      const hasRecognitionContent = group.lineIndexes.some((lineIndex, cargoIndex) => {
-        const value = rawInputs[lineIndex]?.trim() ?? ''
-
-        return Boolean(value && (cargoIndex === 0 || value !== CARGO_RAW_INPUT_TEMPLATE.trim()))
-      })
+      const hasRecognitionContent = groupHasRecognitionContent(rawInputs, group)
       const cargoBlocks = cargoLineIndexes
         .map((lineIndex, cargoIndex) => {
           const cargoRawInput = rawInputs[lineIndex]?.trim() ?? ''
@@ -319,6 +316,47 @@ function buildRawInputForRecognition(
     })
     .filter(Boolean)
     .join('\n\n')
+}
+
+function syncProductLineInRawInput(rawInput: string, productName: string): string {
+  const productLinePattern = /^([ \t]*)产品[ \t]*[：:][^\r\n]*(?=\r?$)/m
+
+  if (productLinePattern.test(rawInput)) {
+    return rawInput.replace(productLinePattern, (_match, indentation: string) => (
+      `${indentation}产品：${productName}`
+    ))
+  }
+
+  if (!productName) {
+    return rawInput
+  }
+
+  return `${rawInput}${rawInput && !rawInput.endsWith('\n') ? '\n' : ''}产品：${productName}`
+}
+
+function groupHasRecognitionContent(rawInputs: string[], group: DraftVehicleGroup): boolean {
+  return group.lineIndexes.some((lineIndex, cargoIndex) => {
+    const value = rawInputs[lineIndex]?.trim() ?? ''
+
+    return Boolean(value && (cargoIndex === 0 || value !== CARGO_RAW_INPUT_TEMPLATE.trim()))
+  })
+}
+
+function compactRecognizedRawInputs(
+  rawInputs: string[],
+  recognitionVehicleGroups: DraftVehicleGroup[],
+): string[] {
+  const activeRawInputs = recognitionVehicleGroups
+    .filter((group) => groupHasRecognitionContent(rawInputs, group))
+    .flatMap((group) => group.lineIndexes.map((lineIndex) => rawInputs[lineIndex] ?? ''))
+    .slice(0, DOCUMENT_DETAIL_LINE_COUNT)
+  const nextRawInputs = createEmptyRawInputs()
+
+  activeRawInputs.forEach((value, index) => {
+    nextRawInputs[index] = value
+  })
+
+  return nextRawInputs
 }
 
 const BLANK_PREVIEW_VALUE = '\u200b'
@@ -1213,6 +1251,7 @@ function DraftWorkbench({
 }) {
   const [rawInputs, setRawInputs] = useState<string[]>(createEmptyRawInputs)
   const [recognitionMode, setRecognitionMode] = useState<RecognitionMode>('single')
+  const [isMultiLineMode, setIsMultiLineMode] = useState(false)
   const [expandedLineItems, setExpandedLineItems] = useState<Set<number>>(() => new Set([0]))
   const [unrecognizedItems, setUnrecognizedItems] = useState<string[]>([])
   const [activePreviewField, setActivePreviewField] = useState<string | null>(null)
@@ -1276,6 +1315,21 @@ function DraftWorkbench({
     })
     return Array.from(groups.values())
   }, [draft.lineItems, recognitionMode])
+  const recognitionSlotGroups = useMemo<RecognitionVehicleGroup[]>(() => {
+    const actualGroups = vehicleGroups.map((group) => ({ ...group, isPlaceholder: false }))
+    const assignedLineIndexes = new Set(actualGroups.flatMap((group) => group.lineIndexes))
+    const placeholderGroups = draft.lineItems.flatMap((_, index) => (
+      assignedLineIndexes.has(index)
+        ? []
+        : [{ key: `recognition-slot-${index}`, lineIndexes: [index], isPlaceholder: true }]
+    ))
+
+    return [...actualGroups, ...placeholderGroups]
+      .sort((left, right) => (left.lineIndexes[0] ?? 0) - (right.lineIndexes[0] ?? 0))
+  }, [draft.lineItems, vehicleGroups])
+  const recognitionVehicleGroups = recognitionMode === 'single'
+    ? recognitionSlotGroups.filter((group) => !group.isPlaceholder)
+    : recognitionSlotGroups
   const upstreamContracts = filterContracts(bootstrap.masterData.contracts, 'upstream')
   const downstreamContracts = filterContracts(bootstrap.masterData.contracts, 'downstream')
   const selectedUpstreamCompany =
@@ -1441,6 +1495,10 @@ function DraftWorkbench({
       return
     }
 
+    if (key === 'productId') {
+      syncRawInputProduct(0, value)
+    }
+
     const linkedValues: Partial<DraftFormValues> =
       key === 'pickupWarehouseName' || key === 'originName'
         ? { pickupWarehouseName: value, originName: value }
@@ -1542,6 +1600,10 @@ function DraftWorkbench({
       return
     }
 
+    if (field === 'productId') {
+      syncRawInputProduct(index, value)
+    }
+
     const nextLineItems = [...draft.lineItems]
     const manualFlags: Partial<DraftLineItem> =
       field === 'pickupTonnage'
@@ -1606,24 +1668,49 @@ function DraftWorkbench({
     return `vehicle-${candidate}`
   }
 
-  function addCargoToVehicle(vehicleKey: string) {
-    const availableIndex = draft.lineItems.findIndex((item, index) =>
-      !item.vehicleKey && index !== 0 && !lineHasCargoContent(item) && !item.vehicleNumber && !item.driverName,
-    )
-    if (availableIndex < 0) {
+  function addCargoToVehicle(vehicleKey: string, primaryIndexOverride?: number) {
+    const group = vehicleGroups.find((candidate) => candidate.key === vehicleKey)
+    const targetSlotGroup = recognitionSlotGroups.find((candidate) => (
+      group
+        ? candidate.key === group.key
+        : candidate.key === vehicleKey && candidate.lineIndexes[0] === primaryIndexOverride
+    ))
+
+    if (!targetSlotGroup) {
+      return
+    }
+
+    const targetGroupOffset = recognitionSlotGroups.indexOf(targetSlotGroup)
+    const availableSlotGroups = recognitionSlotGroups
+      .map((candidate, index) => ({ candidate, index }))
+      .filter(({ candidate }) => {
+        if (!candidate.isPlaceholder || candidate.key === targetSlotGroup.key) {
+          return false
+        }
+
+        const lineIndex = candidate.lineIndexes[0] ?? -1
+        const item = draft.lineItems[lineIndex] ?? createEmptyLineItem()
+
+        return !item.vehicleKey &&
+          !lineHasCargoContent(item) &&
+          !item.vehicleNumber &&
+          !item.driverName &&
+          !(rawInputs[lineIndex]?.trim())
+      })
+    const availableSlotGroup = availableSlotGroups.find(({ index }) => index > targetGroupOffset)?.candidate
+      ?? availableSlotGroups[0]?.candidate
+
+    if (!availableSlotGroup) {
       onToast(`最多可维护 ${DOCUMENT_DETAIL_LINE_COUNT} 条货物，请先删除不需要的货物。`, 'error')
       return
     }
-    const primaryIndex = vehicleGroups.find((group) => group.key === vehicleKey)?.lineIndexes[0] ?? 0
+
+    const resolvedVehicleKey = group?.key ?? createVehicleKey()
+    const primaryIndex = targetSlotGroup.lineIndexes[0] ?? 0
     const primary = draft.lineItems[primaryIndex] ?? createEmptyLineItem()
-    const nextLineItems = [...draft.lineItems]
-    // Materialise the group's key on the first cargo as well. Without this,
-    // the resolver would treat the original blank-key row as a legacy vehicle
-    // and split the newly added cargo into a second delivery document.
-    nextLineItems[primaryIndex] = { ...primary, vehicleKey }
-    nextLineItems[availableIndex] = {
+    const addedCargo: DraftLineItem = {
       ...createEmptyLineItem(),
-      vehicleKey,
+      vehicleKey: resolvedVehicleKey,
       vehicleNumber: primary.vehicleNumber,
       vehicleType: primary.vehicleType,
       driverName: primary.driverName,
@@ -1638,13 +1725,57 @@ function DraftWorkbench({
       pickupNotes: primary.pickupNotes,
       deliveryNotes: primary.deliveryNotes,
     }
+    const targetEntries = [
+      ...targetSlotGroup.lineIndexes.map((lineIndex) => ({
+        item: { ...(draft.lineItems[lineIndex] ?? createEmptyLineItem()), vehicleKey: resolvedVehicleKey },
+        rawInput: rawInputs[lineIndex] ?? '',
+      })),
+      { item: addedCargo, rawInput: CARGO_RAW_INPUT_TEMPLATE },
+    ]
+    const nextEntries = recognitionSlotGroups.flatMap((candidate) => {
+      if (candidate.key === availableSlotGroup.key) {
+        return []
+      }
+
+      if (candidate.key === targetSlotGroup.key) {
+        return targetEntries
+      }
+
+      return candidate.lineIndexes.map((lineIndex) => ({
+        item: draft.lineItems[lineIndex] ?? createEmptyLineItem(),
+        rawInput: rawInputs[lineIndex] ?? '',
+      }))
+    })
+    const nextLineItems = nextEntries.map(({ item }) => item)
+    const nextRawInputs = nextEntries.map(({ rawInput }) => rawInput)
+
     onDraftChange(syncDraftFromLineItems({ ...draft, lineItems: nextLineItems }, bootstrap))
-    setRawInputs((current) => {
-      const next = [...current]
-      next[availableIndex] = CARGO_RAW_INPUT_TEMPLATE
+    setRawInputs(nextRawInputs)
+    setExpandedLineItems((current) => {
+      const expandedVehicleKeys = new Set(
+        vehicleGroups
+          .filter((candidate) => current.has(candidate.lineIndexes[0] ?? -1))
+          .map((candidate) => candidate.key),
+      )
+      expandedVehicleKeys.add(resolvedVehicleKey)
+      const next = new Set<number>()
+      const seenVehicleKeys = new Set<string>()
+
+      nextLineItems.forEach((item, index) => {
+        const key = vehicleKeyForLine(item, index, recognitionMode)
+
+        if (!key || seenVehicleKeys.has(key)) {
+          return
+        }
+
+        seenVehicleKeys.add(key)
+        if (expandedVehicleKeys.has(key)) {
+          next.add(index)
+        }
+      })
+
       return next
     })
-    setExpandedLineItems((current) => new Set([...current, primaryIndex]))
   }
 
   function removeCargoFromVehicle(vehicleKey: string, index: number) {
@@ -1729,6 +1860,28 @@ function DraftWorkbench({
     setRawInputs((current) => {
       const next = [...current]
       next[index] = value
+      return next
+    })
+  }
+
+  function syncRawInputProduct(index: number, productId: string) {
+    const product = bootstrap.masterData.products.find((candidate) => candidate.id === productId)
+    const productName = getProductFormalName(product)
+
+    if (productId && !productName) {
+      return
+    }
+
+    setRawInputs((current) => {
+      const currentRawInput = current[index] ?? ''
+      const nextRawInput = syncProductLineInRawInput(currentRawInput, productName)
+
+      if (nextRawInput === currentRawInput) {
+        return current
+      }
+
+      const next = [...current]
+      next[index] = nextRawInput
       return next
     })
   }
@@ -1936,7 +2089,7 @@ function DraftWorkbench({
       return
     }
 
-    const sourceRawInput = buildRawInputForRecognition(rawInputs, vehicleGroups, recognitionMode)
+    const sourceRawInput = buildRawInputForRecognition(rawInputs, recognitionVehicleGroups, recognitionMode)
 
     if (!sourceRawInput.trim()) {
       onToast('请先粘贴原始信息。', 'error')
@@ -1945,6 +2098,7 @@ function DraftWorkbench({
 
     const result = recognizeDraftFromRawInput(bootstrap, createRecognitionBaseDraft(), sourceRawInput)
     onDraftChange(syncDraftFromLineItems(applyVehicleKeys(result.draftValues, recognitionMode), bootstrap))
+    setRawInputs(compactRecognizedRawInputs(rawInputs, recognitionVehicleGroups))
     setUnrecognizedItems(result.warnings)
     const totalCount = result.stats.recognizedCount
     const unmatchedCount = Math.max(totalCount - result.stats.matchedCount, 0)
@@ -1964,6 +2118,7 @@ function DraftWorkbench({
       return
     }
 
+    setIsMultiLineMode(false)
     setRecognitionMode(nextMode)
     if (nextMode === 'multi') onDraftChange(syncDraftFromLineItems(applyVehicleKeys(draft, nextMode), bootstrap))
   }
@@ -2134,6 +2289,7 @@ function DraftWorkbench({
         })),
       ])
       setRawInputs(createEmptyRawInputs())
+      setIsMultiLineMode(false)
       setUnrecognizedItems([])
       onDraftReset()
       onRawInputDirtyChange(false)
@@ -2244,7 +2400,11 @@ function DraftWorkbench({
                           <Button className="cargo-row__remove" disabled={group.lineIndexes.length <= 1} icon={<Trash2 aria-hidden="true" size={14} />} onClick={() => removeCargoFromVehicle(group.key, lineIndex)}>删除货物</Button>
                         </div>
                       })}
-                      <Button icon={<Plus aria-hidden="true" size={14} />} onClick={() => addCargoToVehicle(group.key)}>添加货物</Button>
+                      {isMultiLineMode ? (
+                        <Button icon={<Plus aria-hidden="true" size={14} />} onClick={() => addCargoToVehicle(group.key)}>
+                          添加货物
+                        </Button>
+                      ) : null}
                     </div>
                     {recognitionMode === 'multi' ? <Button className="line-item__remove-vehicle" icon={<Trash2 aria-hidden="true" size={14} />} onClick={() => removeVehicle(group.key)}>删除车辆</Button> : null}
                   </div>
@@ -2323,6 +2483,16 @@ function DraftWorkbench({
                   </div>
                   <div className="recognition-action-stack">
                     <Button
+                      aria-pressed={isMultiLineMode}
+                      className="recognition-multiline-toggle"
+                      icon={isMultiLineMode
+                        ? <Minus aria-hidden="true" size={14} />
+                        : <Plus aria-hidden="true" size={14} />}
+                      onClick={() => setIsMultiLineMode((current) => !current)}
+                    >
+                      {isMultiLineMode ? '关闭多行模式' : '开启多行模式'}
+                    </Button>
+                    <Button
                       icon={<Copy aria-hidden="true" size={14} />}
                       onClick={() => void handleCopyRawInputTemplate(RAW_INPUT_TEMPLATES[recognitionMode])}
                     >
@@ -2336,17 +2506,20 @@ function DraftWorkbench({
               ) : null}
             </div>
             <div className="multi-recognition-list">
-              {vehicleGroups.map((group, vehicleOffset) => {
+              {recognitionVehicleGroups.map((group, vehicleOffset) => {
                 const vehicleIndex = vehicleOffset + 1
+                const visibleLineIndexes = isMultiLineMode
+                  ? group.lineIndexes
+                  : group.lineIndexes.slice(0, 1)
 
                 return (
                   <article className="multi-recognition-card" key={group.key}>
                     <div className="multi-recognition-card__header">
                       <strong>第{vehicleIndex}车</strong>
-                      <span>{group.lineIndexes.length} 条货物</span>
+                      <span>{group.isPlaceholder ? '待粘贴车辆信息' : `${group.lineIndexes.length} 条货物`}</span>
                     </div>
                     <div className="recognition-cargo-inputs">
-                      {group.lineIndexes.map((lineIndex, cargoIndex) => {
+                      {visibleLineIndexes.map((lineIndex, cargoIndex) => {
                         const isPrimaryInput = cargoIndex === 0
                         const ariaLabel = recognitionMode === 'single' && vehicleIndex === 1 && isPrimaryInput
                           ? '原文识别'
@@ -2369,8 +2542,11 @@ function DraftWorkbench({
                         )
                       })}
                     </div>
-                    {!isReadOnly ? (
-                      <Button icon={<Plus aria-hidden="true" size={14} />} onClick={() => addCargoToVehicle(group.key)}>
+                    {!isReadOnly && isMultiLineMode ? (
+                      <Button
+                        icon={<Plus aria-hidden="true" size={14} />}
+                        onClick={() => addCargoToVehicle(group.key, group.lineIndexes[0])}
+                      >
                         添加货物填写框
                       </Button>
                     ) : null}
