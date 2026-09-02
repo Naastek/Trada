@@ -622,9 +622,9 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
       status: existing.status,
       hasRecord: true,
     })
-    const warehouseById = new Map(data.warehouses.map((warehouse) => [warehouse.id, warehouse]))
+    const warehouseById = new Map(warehouseOptions.map((warehouse) => [warehouse.id, warehouse]))
     const listedPairs = new Set<string>()
-    const listedWarehouseRows = data.warehouses.flatMap((warehouse) =>
+    const listedWarehouseRows = warehouseOptions.flatMap((warehouse) =>
       productOptions.flatMap((product) => {
         const pairKey = `${warehouse.id}:${product.id}`
         listedPairs.add(pairKey)
@@ -659,7 +659,7 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
         ),
       )
     return [...listedWarehouseRows, ...leftoverProductRows]
-  }, [data.inventories, data.products, data.warehouses, productOptions])
+  }, [data.inventories, data.products, productOptions, warehouseOptions])
 
   const visibleInventoryRows = useMemo(
     () => filterAndSortInventoryRows(inventoryRows, { filters, sort }),

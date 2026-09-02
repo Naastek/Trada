@@ -103,7 +103,7 @@ describe('InventoryPage', () => {
     expect(screen.queryByRole('dialog', { name: /库存记录/ })).not.toBeInTheDocument()
   })
 
-  it('lists inventory for warehouses in master data and ignores leftover rows for deleted warehouses', () => {
+  it('lists inventory for active warehouses and ignores rows for inactive or deleted warehouses', () => {
     render(
       <InventoryPage
         data={{
@@ -119,9 +119,27 @@ describe('InventoryPage', () => {
               warehouse_type: '星双耀港口大仓',
               status: 'active',
             },
+            {
+              id: 'WH-INACTIVE',
+              warehouse_code: '99-INACTIVE',
+              warehouse_name: '停用示例仓',
+              port_name: '停用示例港',
+              region: '未分区',
+              warehouse_type: '星双耀港口大仓',
+              status: 'inactive',
+            },
           ],
           inventories: [
             data.inventories[0],
+            {
+              ...data.inventories[0],
+              id: 'INV-INACTIVE',
+              warehouse_id: 'WH-INACTIVE',
+              warehouse_name: '停用示例仓',
+              on_hand_qty_ton: '8.000',
+              available_qty_ton: '8.000',
+              allocated_qty_ton: '0.000',
+            },
             {
               ...data.inventories[0],
               id: 'INV-DELETED',
@@ -139,6 +157,7 @@ describe('InventoryPage', () => {
 
     expect(screen.getByRole('row', { name: /上海仓.*土维艺起酥油/ })).toBeInTheDocument()
     expect(screen.getByRole('row', { name: /广州黄埔\/深圳蛇口仓.*土维艺起酥油/ })).toBeInTheDocument()
+    expect(screen.queryByText('停用示例仓')).not.toBeInTheDocument()
     expect(screen.queryByText('深圳蛇口仓')).not.toBeInTheDocument()
   })
 
