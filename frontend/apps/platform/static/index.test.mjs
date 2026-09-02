@@ -103,6 +103,18 @@ test('root page shows an authenticated app switcher and keeps the login fallback
   assert.doesNotMatch(html, /password/i)
 })
 
+test('Trada launcher shows the shared calendar platform version', async () => {
+  const { TRADA_RELEASE_VERSION } = await tsImport(
+    '../../../../packages/shared/src/releaseVersions.ts',
+    import.meta.url,
+  )
+  assert.match(html, new RegExp(`aria-label="版本 ${escapeRegExp(TRADA_RELEASE_VERSION)}"`))
+  assert.match(
+    html,
+    new RegExp(`class="launcher-version"[^>]*>${escapeRegExp(TRADA_RELEASE_VERSION)}<`),
+  )
+})
+
 test('root switcher revalidates stale sessions before navigation and reacts to shared revocation', () => {
   assert.match(html, /SESSION_REVOKED_STORAGE_KEY/)
   assert.match(html, /window\.addEventListener\('storage'/)
@@ -221,7 +233,7 @@ test('app sidebars expose a C-mode app switch menu above the account footer', ()
 
   // Seal adopts the shared AppShell: the app-switch-above-footer chrome is centralized in @trada/ui/shell,
   // so the structural assertion moves to the shared component and Seal is checked for correct adoption.
-  assert.match(uiShell, /\{nav\}[\s\S]*<AppSwitchMenu options=\{appSwitchOptions\}[\s\S]*<div className="sidebar-footer">/)
+  assert.match(uiShell, /\{nav\}[\s\S]*<AppSwitchMenu options=\{appSwitchOptions\}[\s\S]*<div className="sidebar-end">[\s\S]*<div className="sidebar-footer">[\s\S]*<SidebarReleaseVersion/)
   assert.match(sealApp, /<AppShell/)
   assert.match(sealApp, /brand=\{\{ title: 'Seal'/)
   assert.match(sealApp, /appSwitchOptions=\{APP_SWITCH_OPTIONS\}/)

@@ -42,6 +42,17 @@ test('shared mobile menu styles make disabled actions visibly non-interactive', 
   assert.match(source, /\.mobile-menu__item:disabled\s*\{[^}]*cursor:\s*not-allowed;[^}]*opacity:/s)
 })
 
+test('shared shell owns the calendar version under the desktop user footer', async () => {
+  const source = await readFile(shellUrl, 'utf8')
+  const css = await readFile(shellCssUrl, 'utf8')
+
+  assert.match(source, /export function SidebarReleaseVersion\(/)
+  assert.match(source, /className="sidebar-version"/)
+  assert.match(source, /<div className="sidebar-end">/)
+  assert.match(source, /<SidebarReleaseVersion collapsed=\{collapsed\} version=\{version\} \/>/)
+  assert.match(css, /\.sidebar-version\s*\{[^}]*font-size:\s*11px;/s)
+})
+
 test('shared shell owns the default desktop brand row and collapsed alignment', async () => {
   const source = await readFile(shellCssUrl, 'utf8')
 

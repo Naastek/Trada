@@ -176,16 +176,34 @@ export interface AppShellMobileConfig {
   closeLabel?: string
 }
 
+/** Date-style release version at the bottom of the desktop sidebar. Hidden when collapsed. */
+export function SidebarReleaseVersion({
+  collapsed = false,
+  version,
+}: {
+  collapsed?: boolean
+  version: string
+}) {
+  if (collapsed || !version.trim()) return null
+
+  return (
+    <p aria-label={`版本 ${version}`} className="sidebar-version">
+      {version}
+    </p>
+  )
+}
+
 /**
  * Shared application shell chrome: the invariant `app-shell` wrapper, fixed mobile
- * header, desktop sidebar (brand + collapse + nav slot + app switcher + footer slot)
- * and the scrollable `main-content`. App-specific structure stays in the caller's
- * slots — `nav` (flat list / nav groups / multiple navs), `footer` (session/user
- * display), `mobile.menu` (mobile nav content) and `children` (page content). The
- * desktop `nav` root consumes `nav-list`; the `footer` uses a user-detail `div`
- * followed by shared `IconButton` actions so the shell can keep bottom alignment,
- * collapsed behavior and action geometry consistent. The component holds NO
- * business / routing / permission / API logic.
+ * header, desktop sidebar (brand + collapse + nav slot + app switcher + footer slot
+ * + calendar version) and the scrollable `main-content`. App-specific structure stays
+ * in the caller's slots — `nav` (flat list / nav groups / multiple navs), `footer`
+ * (session/user display), `mobile.menu` (mobile nav content) and `children` (page
+ * content). The desktop `nav` root consumes `nav-list`; the `footer` uses a
+ * user-detail `div` followed by shared `IconButton` actions so the shell can keep
+ * bottom alignment, collapsed behavior and action geometry consistent. The date-style
+ * `version` is owned by this shell and hidden when the sidebar is collapsed. The
+ * component holds NO business / routing / permission / API logic.
  *
  * Main content region contract: AppShell owns scrolling only and adds no padding.
  * Page content spacing is owned by `Page`'s `.workspace` via foundation tokens
@@ -200,6 +218,7 @@ export function AppShell({
   nav,
   appSwitchOptions,
   footer,
+  version,
   mobile,
   overlay,
   collapsedModifier = 'app-shell--sidebar-collapsed',
@@ -217,6 +236,8 @@ export function AppShell({
   nav: ReactNode
   appSwitchOptions: readonly AppSwitchMenuOption[]
   footer: ReactNode
+  /** Calendar version (`YYYY.MM.DD`) rendered under the user footer. */
+  version: string
   mobile: AppShellMobileConfig
   /** Desktop collapse button labels; omit to use the shared defaults (收起导航/展开导航). */
   collapseLabel?: string
@@ -276,7 +297,10 @@ export function AppShell({
         </div>
         {nav}
         <AppSwitchMenu options={appSwitchOptions} collapsed={collapsed} />
-        <div className="sidebar-footer">{footer}</div>
+        <div className="sidebar-end">
+          <div className="sidebar-footer">{footer}</div>
+          <SidebarReleaseVersion collapsed={collapsed} version={version} />
+        </div>
       </aside>
       <main className={mainClassName}>{children}</main>
       {overlay}

@@ -35,6 +35,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { appSwitchOptionsFor } from "@trada/ui/appSwitch";
+import { getAppReleaseVersion } from "@trada/shared/releaseVersions";
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from "@trada/shared/runtimeTopology";
 import {
   AccessDeniedScreen,
@@ -802,6 +803,7 @@ export default function App() {
       appSwitchOptions={appSwitchOptionsFor("richer")}
       brand={{ title: "Richer", subtitle: "管理会计" }}
       collapsed={collapsed}
+      version={getAppReleaseVersion("richer")}
       footer={
         <>
           <div>

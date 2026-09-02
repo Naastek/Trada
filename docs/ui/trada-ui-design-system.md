@@ -152,12 +152,13 @@ Richer 是管理会计工作台，把采销业务事实、执行与成本、对�
 - 折叠侧栏宽度：`72px`。
 - 桌面端侧栏必须支持折叠，但默认不支持拖拽调节宽度。
 - 折叠控件必须放在侧栏品牌区同一行，使用 `PanelLeftClose` / `PanelLeftOpen` 或同语义图标，并提供 `aria-label` 或 `title`。
-- 折叠时只保留图标和必要的图标按钮；文字、软件切换详情和用户详情隐藏。
+- 折叠时只保留图标和必要的图标按钮；文字、软件切换详情、用户详情和日期型版本号隐藏。
 - 桌面端侧栏固定在左侧，内容区使用 `grid-template-columns: var(--sidebar-width) minmax(0, 1fr)`。
 - 侧栏导航 active 状态必须使用共享 `.nav-item--active`（或兼容的 `.nav-item.active` / `.nav-item.is-active`）视觉；左侧高亮条、active 背景和文字色由 `@trada/ui/styles/shell.css` 统一控制，各应用不要本地重写。
 - `AppShell` 的桌面 `nav` slot 根节点必须带共享 `nav-list`，以统一占满剩余高度、滚动和底部区定位；应用只可附加业务分组 class，不得用父级高特异性选择器重写 `.nav-item` 的背景、文字色或 active 状态。
 - 同一侧栏内的业务分组必须使用一致的标题、间距和分隔语法；不得只为某个分组增加缩进、左侧竖线或标题强调，把静态分组伪装成可展开的树形父级。确需树形导航时必须先在 `@trada/ui` 定义共享组件、展开/收起交互和无障碍契约，再迁移所有适用调用方。
 - `AppShell` 的桌面 `footer` slot 使用统一的“用户信息 `div` + `IconButton` 动作”结构：姓名/角色留在左侧，退出等通用动作只显示共享图标按钮；错误与重试放在内容区状态或 overlay，不得把文字退出按钮和错误信息塞进用户信息列。折叠时由共享 shell 隐藏用户详情并保留必要图标按钮。
+- 侧栏底部在用户信息下方显示当前软件的日期型版本号（`YYYY.MM.DD`）。版本文案由共享 `SidebarReleaseVersion` 渲染，数据来自 `@trada/shared/releaseVersions`；运行中 App 必须传入 `getAppReleaseVersion('<app-key>')`，不得手写本地版本文案。PassAuth 未走 `AppShell`，但仍须使用同一共享组件。折叠时隐藏版本号。Trada 应用切换器显示平台版本 `TRADA_RELEASE_VERSION`。新 App 在 `runtimeEnabled=true` 前可回退到平台版本。
 - `AppSwitchMenu` 的 summary、浮层菜单、菜单选项、当前项样式由 `@trada/ui/styles/shell.css` 统一控制；各应用只允许用本地样式调整它在侧栏里的布局位置，例如 `margin-top: auto`，不要复制 `.sidebar-app-switch__menu` 等内部视觉规则。
 - 小屏断点统一使用 `1023px`。小屏隐藏桌面侧栏，使用顶部移动菜单。
 - 移动菜单为顶部 sticky header，不把完整侧栏改成页面顶部全宽列表。
@@ -522,6 +523,7 @@ Stoka 用户客户范围属于 Stoka 本地业务权限。它可以显示在 Sto
 - 小屏 `1023px` 以下隐藏桌面侧栏，并显示顶部移动菜单。
 - 小屏移动菜单中仍可切换 `FormDesk / 制单`、`Stoka / 计划`、`Seal / 用印`、`Expenses / 报销`、`Richer / 管理会计`、`PassAuth / 账号`。
 - 七个运行中 App 和 Trada 应用切换器都有显式 SVG favicon 与规范标题；七 App 图形可区分，颜色、画布和圆角一致，覆盖清单从 manifest 自动派生。
+- 七个运行中 App 的桌面侧栏底部显示日期型版本号；Trada 应用切换器显示平台版本。覆盖清单从 `@trada/shared/releaseVersions` 派生。
 - 页面没有重复入口、主题切换或无必要页脚控件。
 - 所有应用只使用共享松石绿主题，不存在 `data-theme` 分支或账号级主题存储。
 - 圆角符合 `8px` 面板、`6px` 控件的规则。

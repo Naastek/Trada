@@ -10,12 +10,13 @@ import {
 import { getTradaApp } from '@trada/shared/appManifest'
 import { MODULE_KEYS, type ModuleKey } from '@trada/shared/moduleAccess'
 import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
+import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { Button, IconButton } from '@trada/ui/controls'
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import { Page, Panel } from '@trada/ui/surfaces'
-import { AppSwitchMenu, MobileMenuLogoutAction, SidebarCollapseButton, useMobileNavigationDisclosure } from '@trada/ui/shell'
+import { AppSwitchMenu, MobileMenuLogoutAction, SidebarCollapseButton, SidebarReleaseVersion, useMobileNavigationDisclosure } from '@trada/ui/shell'
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
@@ -44,6 +45,7 @@ const MODULES: Array<{ key: ModuleKey; label: string; href: string }> = MODULE_K
 })
 
 const PLATFORM_SWITCH_OPTIONS = appSwitchOptionsFor('passauth')
+const PASSAUTH_RELEASE_VERSION = getAppReleaseVersion('passauth')
 
 function accountStatusLabel(status: CurrentAccount['status']) {
   return status === 'active' ? '启用' : '停用'
@@ -121,14 +123,17 @@ function PassAuthSidebar({ account, collapsed, loggingOut, view, onLogout, onTog
 
       <AppSwitchMenu options={PLATFORM_SWITCH_OPTIONS} collapsed={collapsed} />
 
-      <div className="passauth-sidebar-footer">
-        <div>
-          <strong>{accountDisplayName(account)}</strong>
-          <span>
-            {account.username} · {accountRoleLabel(account)}
-          </span>
+      <div className="passauth-sidebar-end">
+        <div className="passauth-sidebar-footer">
+          <div>
+            <strong>{accountDisplayName(account)}</strong>
+            <span>
+              {account.username} · {accountRoleLabel(account)}
+            </span>
+          </div>
+          <IconButton disabled={loggingOut} icon={<LogOut aria-hidden="true" size={16} />} label="退出登录" light={false} onClick={onLogout} />
         </div>
-        <IconButton disabled={loggingOut} icon={<LogOut aria-hidden="true" size={16} />} label="退出登录" light={false} onClick={onLogout} />
+        <SidebarReleaseVersion collapsed={collapsed} version={PASSAUTH_RELEASE_VERSION} />
       </div>
     </aside>
   )

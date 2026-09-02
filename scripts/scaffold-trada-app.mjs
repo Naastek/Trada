@@ -1212,12 +1212,14 @@ function appendAggregateScript(scripts, name, command) {
   scripts[name] = `${current} && ${command}`
 }
 
-function renderFrontendApp({ label }) {
+function renderFrontendApp({ key, label }) {
   return `import { useEffect, useState } from 'react'
+import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { AppShell } from '@trada/ui/shell'
 import { EmptyState } from '@trada/ui/states'
 import { Page } from '@trada/ui/surfaces'
 
+const APP_KEY = ${tsString(key)}
 const APP_LABEL = ${tsString(label)}
 const NAVIGATION = [{ view: 'overview', label: '概览' }] as const
 type View = (typeof NAVIGATION)[number]['view']
@@ -1257,6 +1259,7 @@ export default function App() {
       brand={{ title: APP_LABEL, subtitle: '待接入业务能力' }}
       collapsed={collapsed}
       footer={<span>尚未接入 PassAuth</span>}
+      version={getAppReleaseVersion(APP_KEY)}
       mobile={{
         menuOpen,
         onToggleMenu: () => setMenuOpen((value) => !value),
@@ -1430,7 +1433,7 @@ import './styles.css'
 
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)
 `],
-    [`frontend/apps/${key}/src/App.tsx`, renderFrontendApp({ label })],
+    [`frontend/apps/${key}/src/App.tsx`, renderFrontendApp({ key, label })],
     [`frontend/apps/${key}/src/styles.css`, `.scaffold-nav { display: grid; gap: 6px; }
 .scaffold-nav__item { width: 100%; min-height: 36px; padding: 9px 10px; border: 0; border-radius: 7px; color: inherit; background: transparent; font: inherit; text-align: left; cursor: pointer; }
 .scaffold-nav__item--active { color: var(--color-sidebar-active-text, #dcefce); background: var(--color-sidebar-hover, rgba(205, 231, 196, .16)); }

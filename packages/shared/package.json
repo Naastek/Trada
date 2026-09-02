@@ -37,6 +37,10 @@
     "./runtimeTopology": {
       "types": "./dist/runtimeTopology.d.ts",
       "default": "./dist/runtimeTopology.js"
+    },
+    "./releaseVersions": {
+      "types": "./dist/releaseVersions.d.ts",
+      "default": "./dist/releaseVersions.js"
     }
   },
   "files": ["dist"]

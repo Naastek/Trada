@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { act, render as renderWithTestingLibrary, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_LOGIN_PATH, TRADA_PUBLIC_ROOT_PATH } from '@trada/shared/runtimeTopology'
 import { Modal, useConfirmDialog } from '@trada/ui/surfaces'
 import { AppShell } from '@trada/ui/shell'
@@ -131,6 +132,7 @@ function SharedMobileNavigationHarness() {
       brand={{ title: '测试应用', subtitle: '移动导航' }}
       collapsed={false}
       footer={<span>测试用户</span>}
+      version="2026.09.02"
       mobile={{
         menuOpen,
         onToggleMenu: () => setMenuOpen((current) => !current),
@@ -2025,6 +2027,7 @@ describe('PassAuth UI', () => {
     )
     expect(await within(roleLabelRegion).findByText('已保存 3 项角色文字')).toBeInTheDocument()
     expect(within(screen.getByRole('complementary', { name: /^PassAuth 侧边栏$/i })).getByText('admin · PassAuth 管理员')).toBeInTheDocument()
+    expect(within(screen.getByRole('complementary', { name: /^PassAuth 侧边栏$/i })).getByLabelText(`版本 ${getAppReleaseVersion('passauth')}`)).toBeInTheDocument()
 
     expect(operatorFormDeskInput).toHaveValue('制单主管')
   })

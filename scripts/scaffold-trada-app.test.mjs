@@ -359,6 +359,8 @@ test('write creates disabled split workspaces, shared shell primitives, merged s
     const appSource = await readFile(path.join(root, 'frontend/apps/ledger/src/App.tsx'), 'utf8')
     assert.match(appSource, /@trada\/ui\/shell/)
     assert.match(appSource, /<AppShell/)
+    assert.match(appSource, /getAppReleaseVersion/)
+    assert.match(appSource, /version=\{getAppReleaseVersion\(APP_KEY\)\}/)
     assert.match(appSource, /@trada\/ui\/surfaces/)
     assert.match(appSource, /<Page/)
     assert.match(appSource, /@trada\/ui\/states/)
