@@ -141,6 +141,7 @@ async function purgeLegacySoftDeletedOperationalRows(pool: Queryable): Promise<v
      )`,
   )
   await pool.query("delete from customer_plans where status in ('cancelled', 'deleted')")
+  await pool.query("delete from actual_pickups where status in ('cancelled', 'deleted')")
   await pool.query(
     `delete from allocations
      where source_type = 'shipment'

@@ -754,6 +754,59 @@ describe('master data api', () => {
     )).resolves.toMatchObject({ rowCount: 0 })
   })
 
+  it('permanently deletes a warehouse only referenced by deleted customer orders', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    const productId = 'SKU-DELETED-ORDER-WAREHOUSE'
+    const customerId = 'CUST-DELETED-ORDER-WAREHOUSE'
+    const warehouseId = 'WH-DELETED-ORDER-WAREHOUSE'
+    const orderId = 'ORDER-DELETED-ORDER-WAREHOUSE'
+
+    await agent
+      .post('/api/products')
+      .send({ id: productId, productCode: productId, productName: '已删订单 SKU', boxWeightKg: 16 })
+      .expect(201)
+    await agent
+      .post('/api/customers/guided')
+      .send({
+        id: customerId,
+        customerCode: customerId,
+        customerName: '已删订单客户',
+        acceptedProducts: [{ productId }],
+      })
+      .expect(201)
+    await agent
+      .post('/api/warehouses')
+      .send({
+        id: warehouseId,
+        warehouseCode: warehouseId,
+        portName: '已删订单港',
+      })
+      .expect(201)
+    await agent
+      .post('/api/customer-orders')
+      .send({
+        id: orderId,
+        customerId,
+        warehouseId,
+        productId,
+        outboundDate: '2026-06-20',
+        qtyTon: 16,
+      })
+      .expect(201)
+    await agent.delete(`/api/customer-orders/${orderId}`).expect(200)
+
+    const response = await agent.delete(`/api/warehouses/${warehouseId}`)
+    expect(response.status).toBe(200)
+    expect(response.body.message).not.toBe('服务器错误')
+
+    await expect(pool.query('select 1 from warehouses where id = $1', [warehouseId]))
+      .resolves.toMatchObject({ rowCount: 0 })
+    await expect(pool.query('select 1 from actual_pickups where id = $1', [orderId]))
+      .resolves.toMatchObject({ rowCount: 0 })
+  })
+
   it('blocks product and warehouse deletion when business records still reference them', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
@@ -783,5 +836,35 @@ describe('master data api', () => {
     expect(productResponse.body.message).toContain('产品已有业务记录')
     const warehouseResponse = await agent.delete('/api/warehouses/WH-001').expect(400)
     expect(warehouseResponse.body.message).toContain('仓库已有业务记录')
+  })
+
+  it('blocks warehouse deletion when posted customer orders still reference it', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await agent
+      .post('/api/warehouses')
+      .send({
+        id: 'WH-ORDER-BLOCK',
+        warehouseCode: 'WH-ORDER-BLOCK',
+        portName: '在用订单港',
+      })
+      .expect(201)
+    await agent
+      .post('/api/customer-orders')
+      .send({
+        id: 'ORDER-WAREHOUSE-BLOCK',
+        customerId: 'CUST-001',
+        warehouseId: 'WH-ORDER-BLOCK',
+        productId: 'SKU-001',
+        outboundDate: '2026-06-20',
+        qtyTon: 16,
+      })
+      .expect(201)
+
+    const response = await agent.delete('/api/warehouses/WH-ORDER-BLOCK').expect(400)
+    expect(response.body.message).toContain('仓库已有业务记录')
+    expect(response.body.message).toContain('客户订单')
+    expect(response.body.message).not.toBe('服务器错误')
   })
 })

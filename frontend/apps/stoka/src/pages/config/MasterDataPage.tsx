@@ -205,7 +205,7 @@ function MasterDataPage({
     setMessage('')
     const confirmed = await confirm({
       title: '确认删除仓库',
-      message: '确认删除这个仓库？',
+      message: '确认删除这个仓库？如果已有客户计划、客户订单、库存或船期安排，系统会拒绝删除。',
       confirmLabel: '删除仓库',
     })
     if (!confirmed) return

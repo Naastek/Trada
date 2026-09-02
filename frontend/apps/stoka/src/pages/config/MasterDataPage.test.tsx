@@ -60,4 +60,8 @@ describe('MasterDataPage', () => {
     expect(screen.getByRole('heading', { name: '我方仓库 / 港口列表' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '产品规格列表' })).not.toBeInTheDocument()
   })
+
+  it('warns that live business records will block warehouse deletion', () => {
+    expect(masterDataSource).toContain('如果已有客户计划、客户订单、库存或船期安排，系统会拒绝删除。')
+  })
 })
