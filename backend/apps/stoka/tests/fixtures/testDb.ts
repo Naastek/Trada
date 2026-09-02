@@ -34,12 +34,12 @@ async function createTestDatabase(seed: boolean) {
   openPools.add(pool)
   await applySchema(adapterPool as Queryable)
   if (seed) {
-    await seedDatabase(adapterPool as Queryable, TEST_ONLY_SEED_OPTIONS)
+    await seedDatabase(adapterPool as Queryable & TransactionCapable, TEST_ONLY_SEED_OPTIONS)
   }
   return { db, pool }
 }
 
-export async function createTestPool(seed = true): Promise<Queryable> {
+export async function createTestPool(seed = true): Promise<Queryable & TransactionCapable> {
   return (await createTestDatabase(seed)).pool
 }
 

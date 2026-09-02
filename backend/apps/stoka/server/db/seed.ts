@@ -4,7 +4,7 @@ import { createPool } from './client.js'
 import { applySchema } from './migrate.js'
 import { env } from '../env.js'
 import { hashPassword } from '../modules/auth/password.js'
-import type { Queryable } from '../shared/types.js'
+import type { Queryable, TransactionCapable } from '../shared/types.js'
 
 type SeedOptions = {
   adminPassword?: string
@@ -29,6 +29,7 @@ const productCustomerBindings = [
 
 const productBindingSeedMigration = 'initial_customer_product_bindings_warehouse_first_2026_05_07'
 const splitTemplateSeedMigration = 'initial_customer_plan_split_templates_warehouse_first_2026_05_07'
+const operatorManagedMasterDataSeedMigration = 'initial_operator_managed_master_data_2026_09_02'
 
 const warehouses = [
   ['WH-006', '01-XM', '福建厦门仓', '福建厦门', '未分区', '星双耀港口大仓'],
@@ -39,7 +40,6 @@ const warehouses = [
   ['WH-005', '06-QD', '山东青岛仓', '山东青岛', '未分区', '星双耀港口大仓'],
   ['WH-003', '07-GZHP', '广州黄埔/深圳蛇口仓', '广州黄埔/深圳蛇口', '未分区', '星双耀港口大仓'],
   ['WH-009', '09-DL', '辽宁大连仓', '辽宁大连', '未分区', '星双耀港口大仓'],
-  ['WH-010', '10-NJ', '江苏南京仓', '江苏南京', '未分区', '星双耀港口大仓'],
 ] as const
 
 const aaStarInventoryImportTemplate = {
@@ -63,9 +63,7 @@ const aaStarInventoryImportTemplate = {
     WUHAN: 'WH-002',
     XIAMEN: 'WH-006',
     XINGANG: 'WH-004',
-    // AAStar workbook aliases for the ordinary Huangpu/Shekou warehouse.
-    HUANGPU: 'WH-003',
-    SHEKOU: 'WH-003',
+    // AAStar exposes Huangpu/Shekou as one combined source value.
     'HUANGPU\nSHEKOU': 'WH-003',
   },
 } as const
@@ -201,6 +199,25 @@ async function markSeedDataMigration(pool: Queryable, migrationName: string): Pr
   )
 }
 
+async function withSeedTransaction<T>(pool: Queryable & TransactionCapable, work: (client: Queryable) => Promise<T>): Promise<T> {
+  const client = await pool.connect()
+  try {
+    await client.query('begin')
+    const result = await work(client)
+    await client.query('commit')
+    return result
+  } catch (error) {
+    try {
+      await client.query('rollback')
+    } catch {
+      // Preserve the original seed or commit error; rollback failure is secondary.
+    }
+    throw error
+  } finally {
+    client.release()
+  }
+}
+
 async function seedProducts(pool: Queryable): Promise<void> {
   for (const product of products) {
     await pool.query(
@@ -253,6 +270,31 @@ async function seedWarehouses(pool: Queryable): Promise<void> {
   }
 }
 
+async function seedOperatorManagedMasterData(pool: Queryable & TransactionCapable): Promise<void> {
+  await withSeedTransaction(pool, async (client) => {
+    if (await hasSeedDataMigration(client, operatorManagedMasterDataSeedMigration)) return
+
+    // Schema migrations may legitimately pre-populate parameters, and auth
+    // profiles can be provisioned before business seed data. Neither makes an
+    // otherwise fresh operator-managed catalogue an existing one.
+    const existingState = await client.query(
+      `select 1 from seed_data_migrations
+       union all select 1 from products
+       union all select 1 from customers
+       union all select 1 from warehouses
+       union all select 1 from inventory_import_templates
+       limit 1`,
+    )
+    if (!existingState.rowCount) {
+      await seedProducts(client)
+      await seedCustomers(client)
+      await seedWarehouses(client)
+      await seedInventoryImportTemplates(client)
+    }
+    await markSeedDataMigration(client, operatorManagedMasterDataSeedMigration)
+  })
+}
+
 async function seedParameters(pool: Queryable): Promise<void> {
   for (const parameter of defaultParameters) {
     // Seed only inserts defaults for missing keys and refreshes the cosmetic
@@ -300,48 +342,11 @@ async function seedDefaultSplitTemplates(pool: Queryable): Promise<void> {
   await markSeedDataMigration(pool, splitTemplateSeedMigration)
 }
 
-function jsonValue<T>(value: T | string): T {
-  return (typeof value === 'string' ? JSON.parse(value) : value) as T
-}
-
-async function repairAaStarDeadWarehouseMappings(pool: Queryable): Promise<void> {
-  const template = await pool.query<{ warehouse_mappings: Record<string, string | null> | string }>(
-    `select warehouse_mappings
-     from inventory_import_templates
-     where id = $1`,
-    [aaStarInventoryImportTemplate.id],
-  )
-  if (!template.rows[0]) return
-  const activeWarehouses = await pool.query<{ id: string }>("select id from warehouses where status = 'active'")
-  const activeIds = new Set(activeWarehouses.rows.map((row) => row.id))
-  if (!activeIds.has('WH-003')) return
-  const mappings = { ...jsonValue(template.rows[0].warehouse_mappings) }
-  let changed = false
-  for (const sourceKey of ['HUANGPU', 'SHEKOU', 'HUANGPU\nSHEKOU'] as const) {
-    if (!(sourceKey in mappings)) continue
-    const current = mappings[sourceKey]
-    const broken = current === null || current === 'WH-008' || (typeof current === 'string' && !activeIds.has(current))
-    if (!broken || current === 'WH-003') continue
-    mappings[sourceKey] = 'WH-003'
-    changed = true
-  }
-  if (!changed) return
-  await pool.query(
-    `update inventory_import_templates
-     set warehouse_mappings = $1, updated_at = now()
-     where id = $2`,
-    [JSON.stringify(mappings), aaStarInventoryImportTemplate.id],
-  )
-}
-
 async function seedInventoryImportTemplates(pool: Queryable): Promise<void> {
   const existing = await pool.query('select 1 from inventory_import_templates where id = $1', [
     aaStarInventoryImportTemplate.id,
   ])
-  if (existing.rowCount && existing.rowCount > 0) {
-    await repairAaStarDeadWarehouseMappings(pool)
-    return
-  }
+  if (existing.rowCount && existing.rowCount > 0) return
   const hasAnyTemplate = await pool.query('select 1 from inventory_import_templates limit 1')
   if (hasAnyTemplate.rowCount && hasAnyTemplate.rowCount > 0) return
   await pool.query(
@@ -366,33 +371,33 @@ async function seedInventoryImportTemplates(pool: Queryable): Promise<void> {
   )
 }
 
-export async function seedDatabase(pool: Queryable = createPool(), options: SeedOptions = {}): Promise<void> {
+export async function seedDatabase(pool: Queryable & TransactionCapable = createPool(), options: SeedOptions = {}): Promise<void> {
   await applySchema(pool)
   const platformAuthMode = parsePlatformAuthMode(options.platformAuthMode ?? env.PLATFORM_AUTH_MODE)
   const shouldSeedLegacyAdmin = platformAuthMode !== 'required'
   await ensureSeedDataMigrationsTable(pool)
   const existingAdmin = await pool.query("select 1 from users where username = 'admin'")
+  let initialAdminPasswordHash: string | null = null
   if (shouldSeedLegacyAdmin && existingAdmin.rowCount === 0) {
     const initialPassword = options.adminPassword ?? env.INITIAL_ADMIN_PASSWORD
     if (!initialPassword) {
       throw new Error('INITIAL_ADMIN_PASSWORD is required for first bridge-mode seed')
     }
-    const passwordHash = await hashPassword(initialPassword)
+    initialAdminPasswordHash = await hashPassword(initialPassword)
+  }
+  await seedOperatorManagedMasterData(pool)
+  if (initialAdminPasswordHash) {
     await pool.query(
       `insert into users (id, username, display_name, role, password_hash, status)
        values ('USER-ADMIN', 'admin', '管理员', 'admin', $1, 'active')`,
-      [passwordHash],
+      [initialAdminPasswordHash],
     )
   }
   await ensureManagedStokaUsers(pool, options)
   await markManagedStokaUserRolesMigrationComplete(pool)
-  await seedProducts(pool)
-  await seedCustomers(pool)
-  await seedWarehouses(pool)
   await seedProductCustomerBindings(pool)
   await seedParameters(pool)
   await seedDefaultSplitTemplates(pool)
-  await seedInventoryImportTemplates(pool)
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

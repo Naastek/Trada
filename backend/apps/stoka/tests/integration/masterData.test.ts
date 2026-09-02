@@ -598,6 +598,12 @@ describe('master data api', () => {
     const agent = await loginAdmin(app)
 
     await pool.query(
+      `insert into warehouses
+        (id, warehouse_code, warehouse_name, port_name, region, warehouse_type, status)
+       values
+        ('WH-DELETE', '99-DELETE', '待删除仓', '待删除港口', '未分区', '星双耀港口大仓', 'active')`,
+    )
+    await pool.query(
       `insert into calculation_runs (id, created_at)
        values ('RUN-MASTER-HISTORY', '2026-06-01T00:00:00.000Z')`,
     )
@@ -618,8 +624,8 @@ describe('master data api', () => {
          'customer_product', 'CUST-002::SKU-002', '正新鸡排', '紫维艺起酥油',
          'CUST-002', 'WH-006', 'SKU-002', 10, 0, 10, 0, 0, 0, 'missing'),
         ('COV-HIST-WAREHOUSE', 'RUN-MASTER-HISTORY', 'iso_week_linear', 'this_week', '本周', '2026-06-01', '2026-06-07',
-         'warehouse_product', 'WH-010::SKU-002', '江苏南京仓', '紫维艺起酥油',
-         null, 'WH-010', 'SKU-002', 8, 0, 8, 0, 0, 0, 'missing')`,
+         'warehouse_product', 'WH-DELETE::SKU-002', '待删除仓', '紫维艺起酥油',
+         null, 'WH-DELETE', 'SKU-002', 8, 0, 8, 0, 0, 0, 'missing')`,
     )
     await pool.query(
       `insert into warehouse_replenishment_requirements
@@ -632,7 +638,7 @@ describe('master data api', () => {
          '2026-06-01', '2026-06-07', 12, 0, 12, 'auto', 'open'),
         ('WRR-HIST-CUSTOMER', 'RUN-MASTER-HISTORY', 'iso_week_linear', 'CUST-002', 'WH-006', 'SKU-002',
          '2026-06-01', '2026-06-07', 10, 0, 10, 'auto', 'open'),
-        ('WRR-HIST-WAREHOUSE', 'RUN-MASTER-HISTORY', 'iso_week_linear', 'CUST-001', 'WH-010', 'SKU-002',
+        ('WRR-HIST-WAREHOUSE', 'RUN-MASTER-HISTORY', 'iso_week_linear', 'CUST-001', 'WH-DELETE', 'SKU-002',
          '2026-06-01', '2026-06-07', 8, 0, 8, 'auto', 'open')`,
     )
     await pool.query(
@@ -641,12 +647,12 @@ describe('master data api', () => {
          safety_stock_qty_ton, balance_date, source)
        values
         ('IS-HIST-PRODUCT', 'WH-001', 'SKU-001', 1, 0, 0, 0, '2026-06-01', 'manual'),
-        ('IS-HIST-WAREHOUSE', 'WH-010', 'SKU-002', 1, 0, 0, 0, '2026-06-01', 'manual')`,
+        ('IS-HIST-WAREHOUSE', 'WH-DELETE', 'SKU-002', 1, 0, 0, 0, '2026-06-01', 'manual')`,
     )
 
     await agent.delete('/api/products/SKU-001').expect(200)
     await agent.delete('/api/customers/CUST-002').expect(200)
-    await agent.delete('/api/warehouses/WH-010').expect(200)
+    await agent.delete('/api/warehouses/WH-DELETE').expect(200)
 
     const [products, customers, warehouses] = await Promise.all([
       agent.get('/api/products').expect(200),
@@ -656,30 +662,30 @@ describe('master data api', () => {
 
     expect(products.body.rows.some((row: { id: string }) => row.id === 'SKU-001')).toBe(false)
     expect(customers.body.rows.some((row: { id: string }) => row.id === 'CUST-002')).toBe(false)
-    expect(warehouses.body.rows.some((row: { id: string }) => row.id === 'WH-010')).toBe(false)
+    expect(warehouses.body.rows.some((row: { id: string }) => row.id === 'WH-DELETE')).toBe(false)
 
     await expect(pool.query("select 1 from products where id = 'SKU-001'")).resolves.toMatchObject({ rowCount: 0 })
     await expect(pool.query("select 1 from customers where id = 'CUST-002'")).resolves.toMatchObject({ rowCount: 0 })
-    await expect(pool.query("select 1 from warehouses where id = 'WH-010'")).resolves.toMatchObject({ rowCount: 0 })
+    await expect(pool.query("select 1 from warehouses where id = 'WH-DELETE'")).resolves.toMatchObject({ rowCount: 0 })
     await expect(
       pool.query(
         `select 1
          from coverage_period_cells
-         where product_id = 'SKU-001' or customer_id = 'CUST-002' or warehouse_id = 'WH-010'`,
+         where product_id = 'SKU-001' or customer_id = 'CUST-002' or warehouse_id = 'WH-DELETE'`,
       ),
     ).resolves.toMatchObject({ rowCount: 0 })
     await expect(
       pool.query(
         `select 1
          from warehouse_replenishment_requirements
-         where product_id = 'SKU-001' or customer_id = 'CUST-002' or warehouse_id = 'WH-010'`,
+         where product_id = 'SKU-001' or customer_id = 'CUST-002' or warehouse_id = 'WH-DELETE'`,
       ),
     ).resolves.toMatchObject({ rowCount: 0 })
     await expect(
       pool.query(
         `select 1
          from inventory_snapshots
-         where product_id = 'SKU-001' or warehouse_id = 'WH-010'`,
+         where product_id = 'SKU-001' or warehouse_id = 'WH-DELETE'`,
       ),
     ).resolves.toMatchObject({ rowCount: 0 })
   })

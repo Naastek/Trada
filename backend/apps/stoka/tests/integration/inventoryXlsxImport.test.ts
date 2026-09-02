@@ -27,8 +27,6 @@ const aaStarRules = {
     WUHAN: 'WH-002',
     XIAMEN: 'WH-006',
     XINGANG: 'WH-004',
-    HUANGPU: 'WH-003',
-    SHEKOU: 'WH-003',
     'HUANGPU\nSHEKOU': 'WH-003',
   },
 } as const

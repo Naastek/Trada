@@ -9,6 +9,7 @@ import {
 } from '../fixtures/testCredentials'
 import { seedDatabase } from '../../server/db/seed'
 import { hashPassword, verifyPassword } from '../../server/modules/auth/password'
+import type { Queryable, TransactionCapable } from '../../server/shared/types'
 
 async function listTypeScriptFiles(directoryUrl: URL): Promise<string[]> {
   const directory = fileURLToPath(directoryUrl)
@@ -105,7 +106,6 @@ describe('seed data', () => {
       '山东青岛',
       '广州黄埔/深圳蛇口',
       '辽宁大连',
-      '江苏南京',
     ])
     expect(warehouses.rows.map((row) => row.warehouse_name)).toContain('广州黄埔/深圳蛇口仓')
     expect(warehouses.rows.map((row) => row.port_name)).not.toContain('深圳蛇口')
@@ -133,11 +133,11 @@ describe('seed data', () => {
       ignored_sheet_names: [],
       warehouse_mappings: expect.objectContaining({
         CHONGQING: 'WH-007',
-        HUANGPU: 'WH-003',
-        SHEKOU: 'WH-003',
         'HUANGPU\nSHEKOU': 'WH-003',
       }),
     })
+    expect(inventoryImportTemplate.rows[0].warehouse_mappings).not.toHaveProperty('HUANGPU')
+    expect(inventoryImportTemplate.rows[0].warehouse_mappings).not.toHaveProperty('SHEKOU')
   })
 
   it('does not overwrite an existing AAStar inventory import template when seed runs again', async () => {
@@ -148,7 +148,7 @@ describe('seed data', () => {
            is_default = false,
            warehouse_mappings = $1
        where id = 'INV-IMPORT-TPL-AASTAR'`,
-      [JSON.stringify({ CUSTOM: 'WH-010' })],
+      [JSON.stringify({ CUSTOM: 'WH-009' })],
     )
 
     await seedDatabase(pool)
@@ -165,11 +165,11 @@ describe('seed data', () => {
     expect(template.rows[0]).toEqual({
       name: '用户维护的 AAStar 规则',
       is_default: false,
-      warehouse_mappings: { CUSTOM: 'WH-010' },
+      warehouse_mappings: { CUSTOM: 'WH-009' },
     })
   })
 
-  it('repairs AAStar mappings that still point at a deleted warehouse or leave Huangpu/Shekou aliases unmapped', async () => {
+  it('does not rewrite user-maintained AAStar warehouse mappings on later seed runs', async () => {
     const pool = await createTestPool()
     await pool.query(
       `update inventory_import_templates
@@ -177,9 +177,7 @@ describe('seed data', () => {
        where id = 'INV-IMPORT-TPL-AASTAR'`,
       [JSON.stringify({
         CHONGQING: 'WH-007',
-        HUANGPU: 'WH-003',
-        SHEKOU: 'WH-008',
-        'HUANGPU\nSHEKOU': null,
+        'HUANGPU\nSHEKOU': 'WH-009',
       })],
     )
 
@@ -190,11 +188,9 @@ describe('seed data', () => {
        from inventory_import_templates
        where id = 'INV-IMPORT-TPL-AASTAR'`,
     )
-    expect(template.rows[0].warehouse_mappings).toMatchObject({
+    expect(template.rows[0].warehouse_mappings).toEqual({
       CHONGQING: 'WH-007',
-      HUANGPU: 'WH-003',
-      SHEKOU: 'WH-003',
-      'HUANGPU\nSHEKOU': 'WH-003',
+      'HUANGPU\nSHEKOU': 'WH-009',
     })
   })
 
@@ -248,6 +244,81 @@ describe('seed data', () => {
       warehouse_name: '广州黄埔/深圳蛇口仓',
       port_name: '广州黄埔/深圳蛇口',
     })
+  })
+
+  it('does not recreate user-deleted operator-managed master data on later seed runs', async () => {
+    const pool = await createTestPool()
+    await pool.query(
+      "delete from seed_data_migrations where migration_name = 'initial_operator_managed_master_data_2026_09_02'",
+    )
+    await pool.query("delete from product_customer_bindings where id = 'PCB-SKU-002-CUST-002'")
+    await pool.query("delete from customer_plan_split_templates where customer_id = 'CUST-002'")
+    await pool.query("delete from products where id = 'SKU-002'")
+    await pool.query("delete from customers where id = 'CUST-002'")
+    await pool.query("delete from warehouses where id = 'WH-009'")
+
+    await seedDatabase(pool)
+
+    expect((await pool.query("select id from products where id = 'SKU-002'")).rows).toEqual([])
+    expect((await pool.query("select id from customers where id = 'CUST-002'")).rows).toEqual([])
+    expect((await pool.query("select id from warehouses where id = 'WH-009'")).rows).toEqual([])
+    expect((await pool.query(
+      "select migration_name from seed_data_migrations where migration_name = 'initial_operator_managed_master_data_2026_09_02'",
+    )).rowCount).toBe(1)
+  })
+
+  it('does not mistake an initialized database with all operator-managed master data deleted for a fresh database', async () => {
+    const pool = await createTestPool()
+    await pool.query('delete from inventory_import_templates')
+    await pool.query('delete from product_customer_bindings')
+    await pool.query('delete from customer_plan_split_templates')
+    await pool.query('delete from products')
+    await pool.query('delete from customers')
+    await pool.query('delete from warehouses')
+
+    await seedDatabase(pool)
+
+    expect((await pool.query('select id from products')).rows).toEqual([])
+    expect((await pool.query('select id from customers')).rows).toEqual([])
+    expect((await pool.query('select id from warehouses')).rows).toEqual([])
+    expect((await pool.query('select id from inventory_import_templates')).rows).toEqual([])
+  })
+
+  it('rolls back instead of committing when fresh operator-managed initialization fails', async () => {
+    const pool = await createTestPool(false)
+    const connect = pool.connect.bind(pool)
+    const transactionQueries: Array<{ sql: string; values?: unknown[] }> = []
+    const failingPool = {
+      query: pool.query.bind(pool),
+      connect: async () => {
+        const client = await connect()
+        const query = client.query.bind(client)
+        return {
+          query: ((sql: string, values?: unknown[]) => {
+            transactionQueries.push({ sql: sql.trim().replace(/\s+/g, ' '), values })
+            if (sql.includes('insert into warehouses')) throw new Error('simulated warehouse seed failure')
+            return query(sql, values)
+          }) as Queryable['query'],
+          release: client.release.bind(client),
+        }
+      },
+    } as Queryable & TransactionCapable
+
+    await expect(seedDatabase(failingPool, {
+      compatibleUserPasswords: {},
+      platformAuthMode: 'required',
+    })).rejects.toThrow('simulated warehouse seed failure')
+
+    // pg-mem does not implement transactional rollback, so this regression
+    // locks the transaction orchestration. The real-PostgreSQL acceptance
+    // probe verifies that the writes themselves are rolled back.
+    expect(transactionQueries[0]?.sql).toBe('begin')
+    expect(transactionQueries.map(({ sql }) => sql)).toContain('rollback')
+    expect(transactionQueries.map(({ sql }) => sql)).not.toContain('commit')
+    expect(transactionQueries.some(({ sql, values }) => (
+      sql.includes('insert into seed_data_migrations')
+      && values?.includes('initial_operator_managed_master_data_2026_09_02')
+    ))).toBe(false)
   })
 
   it('does not overwrite admin-tuned parameter values when seed runs again', async () => {

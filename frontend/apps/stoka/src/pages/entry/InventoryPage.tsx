@@ -937,7 +937,7 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
           label="筛选仓库"
           value={filters.warehouseId}
           onChange={(warehouseId) => setFilters((prev) => ({ ...prev, warehouseId }))}
-          options={data.warehouses.map((row) => ({ value: row.id, label: formatWarehouseName(row) }))}
+          options={warehouseOptions.map((row) => ({ value: row.id, label: formatWarehouseName(row) }))}
           allLabel="全部仓库"
         />
       ),

@@ -103,7 +103,9 @@ describe('InventoryPage', () => {
     expect(screen.queryByRole('dialog', { name: /库存记录/ })).not.toBeInTheDocument()
   })
 
-  it('lists inventory for active warehouses and ignores rows for inactive or deleted warehouses', () => {
+  it('lists and filters inventory by active warehouses while ignoring inactive or deleted warehouses', async () => {
+    const user = userEvent.setup()
+
     render(
       <InventoryPage
         data={{
@@ -159,6 +161,15 @@ describe('InventoryPage', () => {
     expect(screen.getByRole('row', { name: /广州黄埔\/深圳蛇口仓.*土维艺起酥油/ })).toBeInTheDocument()
     expect(screen.queryByText('停用示例仓')).not.toBeInTheDocument()
     expect(screen.queryByText('深圳蛇口仓')).not.toBeInTheDocument()
+
+    const table = screen.getByRole('table')
+    const warehouseHeader = within(table).getByRole('columnheader', { name: /仓库/ })
+    await user.click(within(warehouseHeader).getByRole('button', { name: '仓库筛选' }))
+    const warehouseFilter = screen.getByRole('listbox', { name: '筛选仓库' })
+    expect(within(warehouseFilter).getByRole('option', { name: '上海仓' })).toBeInTheDocument()
+    expect(within(warehouseFilter).getByRole('option', { name: '广州黄埔/深圳蛇口仓' })).toBeInTheDocument()
+    expect(within(warehouseFilter).queryByRole('option', { name: '停用示例仓' })).not.toBeInTheDocument()
+    expect(within(warehouseFilter).queryByRole('option', { name: '深圳蛇口仓' })).not.toBeInTheDocument()
   })
 
   it('opens inventory filters from their column filter buttons and makes every data column sortable', async () => {
