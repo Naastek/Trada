@@ -7,6 +7,8 @@ import { createCustomerPlan, deleteCustomerPlan, updateCustomerPlan } from '../c
 import { logOperation } from '../operationLog/operationLogService.js'
 import {
   FEISHU_BITABLE_SOURCE,
+  requiredOrderFieldLabels,
+  requiredPlanFieldLabels,
   type FeishuBitableSyncSummary,
   type MappingIssue,
   parseFieldMapping,
@@ -19,6 +21,7 @@ import {
   recordProbeResult,
   recordSyncResult,
   resolveFeishuBitableClient,
+  resolveStoredBitableAppToken,
   runtimeWithStoredCredentials,
 } from './feishuBitableSettings.js'
 
@@ -28,12 +31,11 @@ function canAccessCustomer(scope: Scope, customerId: string): boolean {
   return !scope.restricted || scope.customerIds.includes(customerId)
 }
 
-function configuredTables(settings: Awaited<ReturnType<typeof ensureSettingsRow>>) {
-  const appToken = settings.bitable_app_token?.trim() ?? ''
-  if (!appToken) badRequest('请先填写多维表格 App Token')
+function configuredTables(settings: Awaited<ReturnType<typeof ensureSettingsRow>>, appToken: string) {
+  if (!appToken) badRequest('请先粘贴飞书表格链接')
   const planTableId = settings.plan_table_id?.trim() || null
   const orderTableId = settings.order_table_id?.trim() || null
-  if (!planTableId && !orderTableId) badRequest('请先填写计划表或订单表 ID')
+  if (!planTableId && !orderTableId) badRequest('请先选择计划表或订单表')
   return {
     appToken,
     planTableId,
@@ -49,13 +51,14 @@ export async function probeFeishuBitable(pool: Queryable, runtime: FeishuBitable
     badRequest('未配置 Stoka 飞书应用凭据。请在系统设置「连接飞书多维表格」填写 App ID 和 App Secret。')
   }
   const appToken = settings.bitable_app_token?.trim() ?? ''
-  if (!appToken) badRequest('请先填写多维表格 App Token')
+  if (!appToken) badRequest('请先粘贴飞书表格链接')
   const client = resolveFeishuBitableClient(resolved)
   try {
-    const tables = await client.listTables(appToken)
+    const resolvedAppToken = await resolveStoredBitableAppToken(pool, resolved, settings)
+    const tables = await client.listTables(resolvedAppToken)
     const discovered = []
     for (const table of tables) {
-      const fields = await client.listFields(appToken, table.tableId)
+      const fields = await client.listFields(resolvedAppToken, table.tableId)
       discovered.push({
         tableId: table.tableId,
         tableName: table.tableName,
@@ -66,7 +69,6 @@ export async function probeFeishuBitable(pool: Queryable, runtime: FeishuBitable
       status: resolved.mode === 'mock' ? 'pending_verification' : 'connected',
       tables: discovered,
     })
-    return configuredTables(settings)
   } catch (error) {
     const message = error instanceof Error ? error.message : '飞书多维表格探测失败'
     await recordProbeResult(pool, { status: 'failed', error: message })
@@ -181,8 +183,9 @@ export async function syncFeishuBitable(
   if (!credentialsConfigured(resolved)) {
     badRequest('未配置 Stoka 飞书应用凭据。请在系统设置「连接飞书多维表格」填写 App ID 和 App Secret。')
   }
-  const configured = configuredTables(settings)
   const client = resolveFeishuBitableClient(resolved)
+  const appToken = await resolveStoredBitableAppToken(pool, resolved, settings)
+  const configured = configuredTables(settings, appToken)
   const scope = user ? await getCustomerScope(pool, user) : { restricted: false, customerIds: [] }
   const userId = user?.id
   const issues: MappingIssue[] = []
@@ -196,6 +199,12 @@ export async function syncFeishuBitable(
   const seenOrderIds = new Set<string>()
   const syncPlans = options.syncPlans !== false && Boolean(configured.planTableId)
   const syncOrders = options.syncOrders !== false && Boolean(configured.orderTableId)
+  if (syncPlans && requiredPlanFieldLabels(configured.mapping.plans).some((label) => !label)) {
+    badRequest('请先试连接，再在「计划列映射」中用下拉选择飞书列')
+  }
+  if (syncOrders && requiredOrderFieldLabels(configured.mapping.orders).some((label) => !label)) {
+    badRequest('请先试连接，再在「订单列映射」中用下拉选择飞书列')
+  }
 
   try {
     if (syncPlans && configured.planTableId) {

@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
   capabilityStatusForTable,
+  DEFAULT_PLAN_FIELD_MAPPING,
   maskSecret,
   overallCapabilityStatus,
+  parseFeishuBitableLocator,
   parseFieldMapping,
+  storedBitableToken,
+  unmappedRequiredFieldLabels,
 } from './feishuBitableContract.js'
 
 describe('feishu bitable contract honesty', () => {
@@ -86,9 +90,38 @@ describe('feishu bitable contract honesty', () => {
     })).toBe('unconfigured')
   })
 
-  it('masks secrets and fills default field labels', () => {
+  it('does not invent Feishu column names until the user maps them', () => {
     expect(maskSecret('cli_a1b2c3d4e5f6')).toBe('cl****f6')
-    expect(parseFieldMapping(null).plans.customer).toBe('客户')
+    expect(parseFieldMapping(null).plans.customer).toBe('')
     expect(parseFieldMapping({ plans: { customer: ' 客户名称 ' } }).plans.customer).toBe('客户名称')
+    expect(parseFieldMapping({ plans: { customer: ' 客户名称 ' } }).plans.product).toBe('')
+  })
+
+  it('parses knowledge-base wiki URLs and standalone /base/ URLs', () => {
+    const wiki = parseFeishuBitableLocator('https://ytbkvvs8wb.feishu.cn/wiki/NsbRwiSVRiMzAtkaJ89cO6USnCd?table=tbl8NOB3B3GXfIZP&view=vew2hxfvGF')
+    expect(wiki).toMatchObject({
+      kind: 'wiki',
+      wikiNodeToken: 'NsbRwiSVRiMzAtkaJ89cO6USnCd',
+      tableId: 'tbl8NOB3B3GXfIZP',
+      appToken: null,
+    })
+    expect(storedBitableToken(wiki)).toBe('NsbRwiSVRiMzAtkaJ89cO6USnCd')
+
+    const base = parseFeishuBitableLocator('https://example.feishu.cn/base/bascnAppToken123?table=tblPlans')
+    expect(base).toMatchObject({
+      kind: 'base',
+      appToken: 'bascnAppToken123',
+      tableId: 'tblPlans',
+    })
+    expect(storedBitableToken(base)).toBe('bascnAppToken123')
+  })
+
+  it('reports unmapped Stoka fields by title instead of inventing Feishu column names', () => {
+    expect(unmappedRequiredFieldLabels(
+      { customer: '', product: 'SKU' },
+      ['customer', 'product'],
+      DEFAULT_PLAN_FIELD_MAPPING,
+      ['SKU', '开始日'],
+    )).toEqual(['客户'])
   })
 })

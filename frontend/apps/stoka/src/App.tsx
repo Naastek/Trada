@@ -249,12 +249,12 @@ function StokaWorkspace({
     if (view === 'full_matrix') {
       setWorkbenchSubview('matrix')
     }
-    replaceSearchParams({ section: null })
+    replaceSearchParams({ section: null, panel: null })
     setActiveView(view)
   }
 
   function openFeishuConnectionSettings() {
-    replaceSearchParams({ view: 'settings', section: 'feishu' })
+    replaceSearchParams({ view: 'settings', section: 'feishu', panel: null })
     setActiveView('settings')
   }
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('stoka:sidebar') === 'collapsed')

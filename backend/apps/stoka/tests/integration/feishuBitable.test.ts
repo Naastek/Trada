@@ -5,6 +5,7 @@ import { createApp } from '../../server/createApp'
 import type { FeishuBitableClient } from '../../server/modules/feishuBitable/feishuBitableClient'
 import {
   MOCK_BITABLE_APP_TOKEN,
+  MOCK_FIELD_MAPPING,
   MOCK_ORDER_RECORD_ID,
   MOCK_ORDER_TABLE_ID,
   MOCK_PLAN_RECORD_ID,
@@ -36,6 +37,7 @@ async function saveMockSettings(agent: ReturnType<typeof request.agent>) {
     bitableAppToken: MOCK_BITABLE_APP_TOKEN,
     planTableId: MOCK_PLAN_TABLE_ID,
     orderTableId: MOCK_ORDER_TABLE_ID,
+    mapping: MOCK_FIELD_MAPPING,
   }).expect(200)
 }
 
@@ -157,6 +159,7 @@ describe('Stoka Feishu Bitable connector', () => {
     await agent.put('/api/feishu-bitable/settings').send({
       bitableAppToken: MOCK_BITABLE_APP_TOKEN,
       planTableId: MOCK_PLAN_TABLE_ID,
+      mapping: { plans: MOCK_FIELD_MAPPING.plans },
     }).expect(200)
 
     const synced = await agent.post('/api/feishu-bitable/sync').expect(200)
@@ -249,5 +252,32 @@ describe('Stoka Feishu Bitable connector', () => {
     )
     expect(JSON.stringify(logs.rows)).not.toContain(secret)
     expect(JSON.stringify(logs.rows)).toMatch(/appSecretConfigured/)
+  })
+
+  it('accepts a knowledge-base wiki URL and extracts the table id', async () => {
+    const { app, pool } = await createFeishuApp()
+    const agent = await login(app, 'admin', TEST_ONLY_PASSWORDS.admin)
+
+    const saved = await agent.put('/api/feishu-bitable/settings').send({
+      bitableAppToken: 'https://ytbkvvs8wb.feishu.cn/wiki/NsbRwiSVRiMzAtkaJ89cO6USnCd?table=tbl8NOB3B3GXfIZP&view=vew2hxfvGF',
+    }).expect(200)
+
+    expect(saved.body.tables.plans.tableId).toBe('tbl8NOB3B3GXfIZP')
+    expect(saved.body.bitableAppTokenMasked).toBe('Ns****Cd')
+
+    const stored = await pool.query<{ bitable_app_token: string | null; plan_table_id: string | null }>(
+      'select bitable_app_token, plan_table_id from feishu_bitable_settings where id = $1',
+      ['default'],
+    )
+    expect(stored.rows[0]).toEqual({
+      bitable_app_token: 'NsbRwiSVRiMzAtkaJ89cO6USnCd',
+      plan_table_id: 'tbl8NOB3B3GXfIZP',
+    })
+
+    const probed = await agent.post('/api/feishu-bitable/probe').expect(200)
+    expect(probed.body.discoveredTables).toEqual(expect.arrayContaining([
+      expect.objectContaining({ tableId: MOCK_PLAN_TABLE_ID, fieldNames: expect.arrayContaining(['客户', '产品']) }),
+    ]))
+    expect(probed.body.mapping.plans.customer).toBe('')
   })
 })

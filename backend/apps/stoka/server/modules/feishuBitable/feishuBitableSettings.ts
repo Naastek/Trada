@@ -12,14 +12,21 @@ import {
   type FeishuBitablePublicStatus,
   type FeishuBitableSyncSummary,
   type TableCapability,
+  DEFAULT_ORDER_FIELD_MAPPING,
+  DEFAULT_PLAN_FIELD_MAPPING,
   FEISHU_BITABLE_SETTING_ID,
+  REQUIRED_ORDER_FIELD_KEYS,
+  REQUIRED_PLAN_FIELD_KEYS,
   capabilityStatusForTable,
   mappingCompleteForTable,
   maskSecret,
   overallCapabilityStatus,
+  parseFeishuBitableLocator,
   parseFieldMapping,
   requiredOrderFieldLabels,
   requiredPlanFieldLabels,
+  storedBitableToken,
+  unmappedRequiredFieldLabels,
 } from './feishuBitableContract.js'
 import { createMockFeishuBitableClient } from './feishuBitableMockFixture.js'
 
@@ -178,6 +185,8 @@ function tableCapability(input: {
   lastError: string | null
 }): TableCapability {
   const discovered = input.discovered.find((table) => table.tableId === input.tableId) ?? null
+  const requiredKeys = input.kind === 'plans' ? REQUIRED_PLAN_FIELD_KEYS : REQUIRED_ORDER_FIELD_KEYS
+  const titles = input.kind === 'plans' ? DEFAULT_PLAN_FIELD_MAPPING : DEFAULT_ORDER_FIELD_MAPPING
   const requiredLabels = input.kind === 'plans'
     ? requiredPlanFieldLabels(input.mapping.plans)
     : requiredOrderFieldLabels(input.mapping.orders)
@@ -187,7 +196,12 @@ function tableCapability(input: {
     tableId: input.tableId,
     tableName: discovered?.tableName ?? null,
     fieldMappingComplete: mappingComplete,
-    missingFieldLabels: discovered ? requiredLabels.filter((label) => !discovered.fieldNames.includes(label)) : requiredLabels,
+    missingFieldLabels: unmappedRequiredFieldLabels(
+      input.kind === 'plans' ? input.mapping.plans : input.mapping.orders,
+      requiredKeys,
+      titles,
+      discovered?.fieldNames ?? null,
+    ),
     lastReadAt: input.lastReadAt,
     lastReadRecordCount: input.lastReadRecordCount,
     lastError: input.lastError,
@@ -237,7 +251,7 @@ export function publicStatus(runtime: FeishuBitableRuntime, row: SettingsRow | n
     notes.push('当前为本地 Mock，不是真实飞书接入。界面不得显示为已接入。')
   }
   if (!row?.bitable_app_token?.trim()) {
-    notes.push('尚未填写多维表格 App Token。可从飞书表格地址栏 /base/<AppToken> 复制。')
+    notes.push('尚未粘贴飞书表格链接。打开表格后复制浏览器地址栏整段即可，知识库 /wiki/ 链接也可以。')
   }
   return {
     capabilityStatus: overallCapabilityStatus({ plans, orders }),
@@ -286,15 +300,26 @@ export async function saveBitableSettings(
   const appSecret = input.appSecret === undefined || String(input.appSecret ?? '').trim() === ''
     ? current?.app_secret ?? null
     : String(input.appSecret).trim()
+  const bitableLocator = parseFeishuBitableLocator(
+    input.bitableAppToken === undefined ? current?.bitable_app_token ?? null : input.bitableAppToken,
+  )
+  const planLocator = parseFeishuBitableLocator(
+    input.planTableId === undefined ? current?.plan_table_id ?? null : input.planTableId,
+  )
+  const orderLocator = parseFeishuBitableLocator(
+    input.orderTableId === undefined ? current?.order_table_id ?? null : input.orderTableId,
+  )
   const bitableAppToken = input.bitableAppToken === undefined
     ? current?.bitable_app_token ?? null
-    : optionalText(input.bitableAppToken)
+    : storedBitableToken(bitableLocator) ?? optionalText(input.bitableAppToken)
   const planTableId = input.planTableId === undefined
     ? current?.plan_table_id ?? null
-    : optionalText(input.planTableId)
+    : planLocator.tableId ?? optionalText(input.planTableId)
   const orderTableId = input.orderTableId === undefined
     ? current?.order_table_id ?? null
-    : optionalText(input.orderTableId)
+    : orderLocator.tableId ?? optionalText(input.orderTableId)
+  const resolvedPlanTableId = planTableId || (input.bitableAppToken === undefined ? null : bitableLocator.tableId)
+  const resolvedOrderTableId = orderTableId
   const mapping = input.mapping === undefined
     ? parseFieldMapping(current?.field_mapping_json)
     : parseFieldMapping(input.mapping)
@@ -311,7 +336,7 @@ export async function saveBitableSettings(
          updated_at = now()
      where id = $1
      returning *`,
-    [FEISHU_BITABLE_SETTING_ID, appId, appSecret, bitableAppToken, planTableId, orderTableId, JSON.stringify(mapping), userId ?? null],
+    [FEISHU_BITABLE_SETTING_ID, appId, appSecret, bitableAppToken, resolvedPlanTableId, resolvedOrderTableId, JSON.stringify(mapping), userId ?? null],
   )
   const row = updated.rows[0]
   if (!row) badRequest('飞书多维表格配置不存在')
@@ -332,12 +357,35 @@ export async function saveBitableSettings(
       appIdMasked: maskSecret(appId),
       appSecretConfigured: Boolean(appSecret?.trim()),
       bitableAppTokenMasked: maskSecret(bitableAppToken),
-      planTableId,
-      orderTableId,
+      planTableId: resolvedPlanTableId,
+      orderTableId: resolvedOrderTableId,
       mapping,
     },
   })
   return row
+}
+
+export async function resolveStoredBitableAppToken(
+  pool: Queryable,
+  runtime: FeishuBitableRuntime,
+  settings: SettingsRow,
+): Promise<string> {
+  const locator = parseFeishuBitableLocator(settings.bitable_app_token)
+  const stored = storedBitableToken(locator)
+  if (!stored) badRequest('请先粘贴飞书表格链接')
+  if (locator.kind !== 'wiki') return stored
+  if (runtime.mode === 'mock') return stored
+  const client = resolveFeishuBitableClient(runtime)
+  const appToken = await client.resolveWikiBitableAppToken(stored)
+  if (appToken !== settings.bitable_app_token) {
+    await pool.query(
+      `update feishu_bitable_settings
+       set bitable_app_token = $2, updated_at = now()
+       where id = $1`,
+      [FEISHU_BITABLE_SETTING_ID, appToken],
+    )
+  }
+  return appToken
 }
 
 export async function recordProbeResult(
@@ -357,7 +405,12 @@ export async function recordProbeResult(
          last_probe_tables_json = $4::jsonb,
          updated_at = now()
      where id = $1`,
-    [FEISHU_BITABLE_SETTING_ID, input.status, input.error ?? null, JSON.stringify(input.tables ?? [])],
+    [
+      FEISHU_BITABLE_SETTING_ID,
+      input.status,
+      input.error ?? null,
+      JSON.stringify(input.tables ?? []),
+    ],
   )
 }
 

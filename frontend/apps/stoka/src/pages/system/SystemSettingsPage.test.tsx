@@ -153,22 +153,33 @@ describe('SystemSettingsPage', () => {
   })
 
   it('documents Feishu connection fields and scrolls to them from section=feishu', async () => {
+    const user = userEvent.setup()
     const scrollIntoView = vi.fn()
     HTMLElement.prototype.scrollIntoView = scrollIntoView
     window.history.replaceState(null, '', '?view=settings&section=feishu')
 
     renderSettings()
 
+    expect(document.getElementById('stoka-settings-feishu')).not.toBeNull()
+    expect(scrollIntoView).toHaveBeenCalled()
+    expect(await screen.findByRole('button', { name: '配置应用凭证' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '配置多维表格' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '配置计划列映射' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '试连接' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '配置应用凭证' }))
     expect(await screen.findByLabelText(/App ID/)).toBeInTheDocument()
     expect(screen.getByText(/从「凭证与基础信息」复制/)).toBeInTheDocument()
     expect(screen.getByLabelText(/App Secret/)).toBeInTheDocument()
-    expect(screen.getByLabelText(/多维表格 App Token/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '配置多维表格' }))
+    expect(await screen.findByLabelText(/飞书表格链接/)).toBeInTheDocument()
     expect(screen.getByLabelText(/计划表 ID/)).toBeInTheDocument()
     expect(screen.getByLabelText(/订单表 ID/)).toBeInTheDocument()
-    expect(screen.getByLabelText(/计划列 · 客户/)).toBeInTheDocument()
-    expect(screen.getByLabelText(/订单列 · 港口大仓/)).toBeInTheDocument()
-    expect(document.getElementById('stoka-settings-feishu')).not.toBeNull()
-    expect(scrollIntoView).toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: '配置计划列映射' }))
+    expect(await screen.findByText(/不要手工填写列名/)).toBeInTheDocument()
+    expect(screen.queryByLabelText(/计划列 · 客户/)).not.toBeInTheDocument()
   })
 
   it('keeps shipment timing defaults out of system settings because they live on the shipment page', () => {

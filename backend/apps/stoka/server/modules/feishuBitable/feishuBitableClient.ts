@@ -2,6 +2,7 @@ export type FeishuBitableClient = {
   listTables(appToken: string): Promise<Array<{ tableId: string; tableName: string }>>
   listFields(appToken: string, tableId: string): Promise<Array<{ fieldId: string; fieldName: string; type: string }>>
   listRecords(appToken: string, tableId: string): Promise<Array<{ recordId: string; fields: Record<string, unknown> }>>
+  resolveWikiBitableAppToken(wikiNodeToken: string): Promise<string>
 }
 
 type TokenCache = {
@@ -62,6 +63,23 @@ export function createLiveFeishuBitableClient(options: {
   }
 
   return {
+    async resolveWikiBitableAppToken(wikiNodeToken) {
+      const token = wikiNodeToken.trim()
+      if (!token) throw new Error('知识库节点 token 缺失')
+      try {
+        const data = await feishuGet(`/open-apis/wiki/v2/spaces/get_node?token=${encodeURIComponent(token)}`)
+        const node = jsonObject(data.node)
+        if (String(node.obj_type ?? '') !== 'bitable') {
+          throw new Error(`该知识库链接不是多维表格（当前类型：${String(node.obj_type ?? '未知')}）。请打开具体的多维表格页面再复制链接。`)
+        }
+        return requiredString(node.obj_token, '多维表格 app_token')
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        if (message.includes('不是多维表格') || message.includes('app_token')) throw error
+        throw new Error(`无法从知识库链接识别多维表格。请给 Stoka 应用开通「查看知识空间节点信息」，发布后把应用加到该表格的文档应用。${message}`)
+      }
+    },
+
     async listTables(appToken) {
       const data = await feishuGet(`/open-apis/bitable/v1/apps/${encodeURIComponent(appToken)}/tables?page_size=100`)
       const items = Array.isArray(data.items) ? data.items : []

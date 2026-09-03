@@ -1,8 +1,9 @@
 import { env } from '../server/env.js'
 import { createPool } from '../server/db/client.js'
 import {
+  DEFAULT_ORDER_FIELD_MAPPING,
+  DEFAULT_PLAN_FIELD_MAPPING,
   FEISHU_BITABLE_SETTING_ID,
-  parseFieldMapping,
 } from '../server/modules/feishuBitable/feishuBitableContract.js'
 import {
   MOCK_BITABLE_APP_TOKEN,
@@ -18,7 +19,12 @@ async function main() {
   }
 
   const pool = createPool()
-  const mapping = parseFieldMapping(null)
+  // Local mock tables use these Chinese headers; this mapping is the equivalent of
+  // the user picking those columns from the post-probe dropdowns.
+  const mapping = {
+    plans: { ...DEFAULT_PLAN_FIELD_MAPPING },
+    orders: { ...DEFAULT_ORDER_FIELD_MAPPING },
+  }
   await pool.query(
     `insert into feishu_bitable_settings (id, bitable_app_token, plan_table_id, order_table_id, field_mapping_json)
      values ($1, $2, $3, $4, $5::jsonb)

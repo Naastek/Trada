@@ -131,10 +131,14 @@ export type FeishuBitableSyncSummary = {
   mappingIssues: MappingIssue[]
 }
 
+function emptyKeyedMapping<K extends string>(keys: readonly K[]): Record<K, string> {
+  return Object.fromEntries(keys.map((key) => [key, ''])) as Record<K, string>
+}
+
 export function emptyFieldMapping(): BitableFieldMapping {
   return {
-    plans: { ...DEFAULT_PLAN_FIELD_MAPPING },
-    orders: { ...DEFAULT_ORDER_FIELD_MAPPING },
+    plans: emptyKeyedMapping(PLAN_FIELD_KEYS),
+    orders: emptyKeyedMapping(ORDER_FIELD_KEYS),
   }
 }
 
@@ -144,7 +148,6 @@ export function normalizeFieldLabel(value: unknown): string {
 
 function mappingFromUnknown(
   value: unknown,
-  defaults: Record<string, string>,
   keys: readonly string[],
 ): Record<string, string> {
   const source = value && typeof value === 'object' && !Array.isArray(value)
@@ -152,8 +155,7 @@ function mappingFromUnknown(
     : {}
   const mapping: Record<string, string> = {}
   for (const key of keys) {
-    const label = normalizeFieldLabel(source[key])
-    mapping[key] = label || defaults[key]
+    mapping[key] = normalizeFieldLabel(source[key])
   }
   return mapping
 }
@@ -163,17 +165,106 @@ export function parseFieldMapping(value: unknown): BitableFieldMapping {
     ? value as { plans?: unknown; orders?: unknown }
     : {}
   return {
-    plans: mappingFromUnknown(source.plans, DEFAULT_PLAN_FIELD_MAPPING, PLAN_FIELD_KEYS) as PlanFieldMapping,
-    orders: mappingFromUnknown(source.orders, DEFAULT_ORDER_FIELD_MAPPING, ORDER_FIELD_KEYS) as OrderFieldMapping,
+    plans: mappingFromUnknown(source.plans, PLAN_FIELD_KEYS) as PlanFieldMapping,
+    orders: mappingFromUnknown(source.orders, ORDER_FIELD_KEYS) as OrderFieldMapping,
   }
 }
 
+export function unmappedRequiredFieldLabels(
+  mapping: Record<string, string>,
+  requiredKeys: readonly string[],
+  titles: Record<string, string>,
+  availableFieldNames: string[] | null,
+): string[] {
+  return requiredKeys.flatMap((key) => {
+    const selected = String(mapping[key] ?? '').trim()
+    if (!selected) return [titles[key] ?? key]
+    if (!availableFieldNames) return [selected]
+    return availableFieldNames.includes(selected) ? [] : [selected]
+  })
+}
+
 export function requiredPlanFieldLabels(mapping: PlanFieldMapping): string[] {
-  return REQUIRED_PLAN_FIELD_KEYS.map((key) => mapping[key]).filter(Boolean)
+  return REQUIRED_PLAN_FIELD_KEYS.map((key) => mapping[key])
 }
 
 export function requiredOrderFieldLabels(mapping: OrderFieldMapping): string[] {
-  return REQUIRED_ORDER_FIELD_KEYS.map((key) => mapping[key]).filter(Boolean)
+  return REQUIRED_ORDER_FIELD_KEYS.map((key) => mapping[key])
+}
+
+export type FeishuBitableLocatorKind = 'empty' | 'wiki' | 'base' | 'token'
+
+export type FeishuBitableLocator = {
+  kind: FeishuBitableLocatorKind
+  input: string
+  appToken: string | null
+  wikiNodeToken: string | null
+  tableId: string | null
+}
+
+function emptyLocator(input = ''): FeishuBitableLocator {
+  return { kind: 'empty', input, appToken: null, wikiNodeToken: null, tableId: null }
+}
+
+function pathToken(segments: string[], key: 'wiki' | 'base'): string | null {
+  const index = segments.indexOf(key)
+  const token = index >= 0 ? segments[index + 1] : ''
+  return token?.trim() || null
+}
+
+function parseUrlLike(value: string): URL | null {
+  try {
+    return new URL(value)
+  } catch {
+    if (!/feishu\.cn|larkoffice\.com|larksuite\.com/i.test(value)) return null
+    try {
+      return new URL(value.startsWith('http') ? value : `https://${value.replace(/^\/+/, '')}`)
+    } catch {
+      return null
+    }
+  }
+}
+
+export function parseFeishuBitableLocator(value: unknown): FeishuBitableLocator {
+  const input = String(value ?? '').trim()
+  if (!input) return emptyLocator()
+  const url = parseUrlLike(input)
+  if (url) {
+    const tableId = url.searchParams.get('table')?.trim() || null
+    const segments = url.pathname.split('/').filter(Boolean)
+    const wikiNodeToken = pathToken(segments, 'wiki')
+    if (wikiNodeToken) {
+      return { kind: 'wiki', input, appToken: null, wikiNodeToken, tableId }
+    }
+    const appToken = pathToken(segments, 'base')
+    if (appToken) {
+      return { kind: 'base', input, appToken, wikiNodeToken: null, tableId }
+    }
+  }
+  const tableMatch = input.match(/[?&]table=([A-Za-z0-9]+)/i)
+  return {
+    kind: 'token',
+    input,
+    appToken: input.split(/[?#]/)[0]?.trim() || null,
+    wikiNodeToken: null,
+    tableId: tableMatch?.[1] ?? null,
+  }
+}
+
+export function storedBitableToken(locator: FeishuBitableLocator): string | null {
+  switch (locator.kind) {
+    case 'empty':
+      return null
+    case 'wiki':
+      return locator.wikiNodeToken
+    case 'base':
+    case 'token':
+      return locator.appToken
+    default: {
+      const exhaustive: never = locator.kind
+      return exhaustive
+    }
+  }
 }
 
 export function missingMappedFields(requiredLabels: string[], availableFieldNames: string[]): string[] {

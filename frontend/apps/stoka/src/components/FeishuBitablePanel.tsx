@@ -1,20 +1,49 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { RefreshCw, Save, Settings2, Unplug } from 'lucide-react'
 import { EmptyState, ErrorState, LoadingState, PermissionGate } from '@trada/ui/states'
 import { postJson, putJson, requestErrorMessage, requestJson } from '../api/client'
 import { dispatchToast } from './toastEvents'
-import { Button, FieldFrame, FormActions, FormGrid, Panel, Stack } from './Primitives'
+import { Button, FieldFrame, FormActions, FormGrid, Modal, ModalActions, Panel, Stack } from './Primitives'
 import {
+  constrainMappingToFieldNames,
   displayFeishuCapability,
   fallbackUnconfiguredStatus,
   FEISHU_CAPABILITY_LABELS,
+  fieldNamesForTable,
   isFeishuBitablePublicStatus,
+  mappingHasSelection,
+  mappingSelectionComplete,
+  mappingSummary,
   ORDER_MAPPING_FIELDS,
+  parseFeishuBitableLocator,
   PLAN_MAPPING_FIELDS,
   type FeishuBitablePublicStatus,
 } from '../feishuBitable'
-import { openFeishuBitableSettings } from '../settingsQuery'
+import {
+  buildFeishuSettingsDraft,
+  FEISHU_SETTINGS_DRAFT_SAVE_DELAY_MS,
+  feishuSettingsDraftSections,
+  panelHasFeishuDraft,
+  readFeishuSettingsDraft,
+  writeFeishuSettingsDraft,
+} from '../feishuBitableDraft'
+import {
+  closeFeishuSettingsPanel,
+  openFeishuBitableSettings,
+  openFeishuSettingsPanel,
+  readFeishuSettingsPanel,
+  type FeishuSettingsPanel,
+} from '../settingsQuery'
+
+function fieldSelectOptions(fieldNames: string[]) {
+  return fieldNames.map((name) => ({ value: name, label: name }))
+}
+
+function mappingSelectValue(stored: string | undefined, fieldNames: string[]): string {
+  const value = stored?.trim() ?? ''
+  return fieldNames.includes(value) ? value : ''
+}
 
 function tableOptions(status: FeishuBitablePublicStatus | null, currentId: string) {
   const discovered = status?.discoveredTables ?? []
@@ -65,6 +94,7 @@ function HelpSelect({
   onChange,
   options,
   emptyLabel,
+  required = false,
 }: {
   label: string
   description: string
@@ -72,9 +102,10 @@ function HelpSelect({
   onChange: (value: string) => void
   options: Array<{ value: string; label: string }>
   emptyLabel: string
+  required?: boolean
 }) {
   return (
-    <FieldFrame label={label} description={description}>
+    <FieldFrame label={label} description={description} highlight={required && !value ? 'required' : false}>
       <ChoiceSelectControl
         ariaLabel={label}
         label={label}
@@ -82,6 +113,7 @@ function HelpSelect({
         onSelectedValuesChange={(values) => onChange(values[0] ?? '')}
         options={options}
         allLabel={emptyLabel}
+        required={required}
         sortOptions={false}
       />
     </FieldFrame>
@@ -133,16 +165,45 @@ function StatusSummary({
   )
 }
 
+function SettingsEditorRow({
+  title,
+  summary,
+  hasDraft,
+  actionLabel,
+  onOpen,
+}: {
+  title: string
+  summary: string
+  hasDraft: boolean
+  actionLabel: string
+  onOpen: () => void
+}) {
+  return (
+    <section className="setting-row setting-row--wide">
+      <span>
+        <strong>{title}</strong>
+        <small>
+          {summary}
+          {hasDraft ? ' · 有未完成草稿' : ''}
+        </small>
+      </span>
+      <Button icon={<Settings2 size={15} />} onClick={onOpen}>{actionLabel}</Button>
+    </section>
+  )
+}
+
 export function FeishuBitablePanel({
   variant,
   canManage = false,
   canSync = false,
+  draftOwnerId = '',
   onSynced,
   onOpenSettings,
 }: {
   variant: 'workspace' | 'settings'
   canManage?: boolean
   canSync?: boolean
+  draftOwnerId?: string
   onSynced?: () => Promise<void>
   onOpenSettings?: () => void
 }) {
@@ -157,19 +218,36 @@ export function FeishuBitablePanel({
   const [orderTableId, setOrderTableId] = useState('')
   const [planMapping, setPlanMapping] = useState<Record<string, string>>({})
   const [orderMapping, setOrderMapping] = useState<Record<string, string>>({})
+  const [panel, setPanel] = useState<FeishuSettingsPanel | null>(() => (
+    variant === 'settings' && canManage ? readFeishuSettingsPanel() : null
+  ))
+  const [draftSavedAt, setDraftSavedAt] = useState('')
+  const persistReadyRef = useRef(false)
+  const formRef = useRef({ appId, bitableAppToken, planTableId, orderTableId, planMapping, orderMapping })
+  const persistDraftNowRef = useRef<() => void>(() => undefined)
 
-  function applyStatus(next: FeishuBitablePublicStatus) {
+  formRef.current = { appId, bitableAppToken, planTableId, orderTableId, planMapping, orderMapping }
+
+  const applyStatus = useCallback((next: FeishuBitablePublicStatus, draft = variant === 'settings' ? readFeishuSettingsDraft(draftOwnerId) : null) => {
+    const nextPlanTableId = draft?.planTableId ?? next.tables.plans.tableId ?? ''
+    const nextOrderTableId = draft?.orderTableId ?? next.tables.orders.tableId ?? ''
+    const planFields = fieldNamesForTable(next, nextPlanTableId)
+    const orderFields = fieldNamesForTable(next, nextOrderTableId)
+    const nextPlanMapping = draft?.planMapping ?? next.mapping.plans
+    const nextOrderMapping = draft?.orderMapping ?? next.mapping.orders
     setStatus(next)
-    setAppId(next.appId ?? '')
-    setPlanTableId(next.tables.plans.tableId ?? '')
-    setOrderTableId(next.tables.orders.tableId ?? '')
-    setPlanMapping({ ...next.mapping.plans })
-    setOrderMapping({ ...next.mapping.orders })
-    if (!next.bitableAppTokenConfigured) setBitableAppToken('')
+    setAppId(draft?.appId ?? next.appId ?? '')
+    setPlanTableId(nextPlanTableId)
+    setOrderTableId(nextOrderTableId)
+    setPlanMapping(planFields.length ? constrainMappingToFieldNames(nextPlanMapping, planFields, PLAN_MAPPING_FIELDS) : { ...nextPlanMapping })
+    setOrderMapping(orderFields.length ? constrainMappingToFieldNames(nextOrderMapping, orderFields, ORDER_MAPPING_FIELDS) : { ...nextOrderMapping })
+    setBitableAppToken(draft?.bitableAppToken ?? '')
     setAppSecret('')
-  }
+    setDraftSavedAt(draft?.updatedAt ?? '')
+  }, [draftOwnerId, variant])
 
   const loadStatus = useCallback(async () => {
+    persistReadyRef.current = false
     setLoading(true)
     setError('')
     try {
@@ -183,41 +261,203 @@ export function FeishuBitablePanel({
       setStatus(null)
       setError(requestErrorMessage(loadError, '无法读取飞书多维表格接入状态'))
     } finally {
+      persistReadyRef.current = true
       setLoading(false)
     }
-  }, [])
+  }, [applyStatus])
 
   useEffect(() => {
     void loadStatus()
   }, [loadStatus])
 
+  const liveDraft = useMemo(() => {
+    if (!status) return null
+    return buildFeishuSettingsDraft({
+      status,
+      appId,
+      bitableAppToken,
+      planTableId,
+      orderTableId,
+      planMapping,
+      orderMapping,
+    })
+  }, [appId, bitableAppToken, orderMapping, orderTableId, planMapping, planTableId, status])
+
+  const draftSections = feishuSettingsDraftSections(liveDraft)
+
+  const persistDraftNow = useCallback(() => {
+    if (variant !== 'settings' || !canManage || !draftOwnerId || !status || !persistReadyRef.current) return
+    const next = buildFeishuSettingsDraft({
+      status,
+      ...formRef.current,
+    })
+    writeFeishuSettingsDraft(draftOwnerId, next)
+    setDraftSavedAt(next?.updatedAt ?? '')
+  }, [canManage, draftOwnerId, status, variant])
+  persistDraftNowRef.current = persistDraftNow
+
+  useEffect(() => {
+    if (variant !== 'settings' || !canManage || !draftOwnerId || !status || !persistReadyRef.current) return
+    const handle = window.setTimeout(() => {
+      persistDraftNow()
+    }, FEISHU_SETTINGS_DRAFT_SAVE_DELAY_MS)
+    return () => window.clearTimeout(handle)
+  }, [canManage, draftOwnerId, liveDraft, persistDraftNow, status, variant])
+
+  useEffect(() => () => {
+    persistDraftNowRef.current()
+  }, [])
+
   const planOptions = useMemo(() => tableOptions(status, planTableId), [planTableId, status])
   const orderOptions = useMemo(() => tableOptions(status, orderTableId), [orderTableId, status])
+  const planFieldNames = useMemo(() => fieldNamesForTable(status, planTableId), [planTableId, status])
+  const orderFieldNames = useMemo(() => fieldNamesForTable(status, orderTableId), [orderTableId, status])
+
+  function applyBitableLink(raw: string) {
+    const locator = parseFeishuBitableLocator(raw)
+    setBitableAppToken(raw)
+    if (locator.tableId) setPlanTableId((current) => current || locator.tableId || '')
+  }
+
+  function applyTableId(raw: string, kind: 'plan' | 'order') {
+    const locator = parseFeishuBitableLocator(raw)
+    const tableId = locator.tableId ?? raw.trim()
+    if (kind === 'plan') setPlanTableId(tableId)
+    else setOrderTableId(tableId)
+    if ((locator.kind === 'wiki' || locator.kind === 'base') && !bitableAppToken.trim()) {
+      setBitableAppToken(raw)
+    }
+  }
+
+  function selectPlanTable(tableId: string) {
+    setPlanTableId(tableId)
+    const fieldNames = fieldNamesForTable(status, tableId)
+    setPlanMapping((current) => constrainMappingToFieldNames(current, fieldNames, PLAN_MAPPING_FIELDS))
+  }
+
+  function selectOrderTable(tableId: string) {
+    setOrderTableId(tableId)
+    const fieldNames = fieldNamesForTable(status, tableId)
+    setOrderMapping((current) => constrainMappingToFieldNames(current, fieldNames, ORDER_MAPPING_FIELDS))
+  }
 
   function jumpToSettings() {
     openFeishuBitableSettings()
     onOpenSettings?.()
   }
 
-  async function saveSettings() {
+  function openPanel(next: FeishuSettingsPanel) {
+    openFeishuSettingsPanel(next)
+    setPanel(next)
+  }
+
+  function handleClosePanel() {
+    persistDraftNow()
+    closeFeishuSettingsPanel()
+    setPanel(null)
+  }
+
+  function discardPanelDraft(nextPanel: FeishuSettingsPanel) {
+    if (!status) return
+    if (nextPanel === 'credentials') {
+      setAppId(status.appId ?? '')
+      setAppSecret('')
+      return
+    }
+    if (nextPanel === 'tables') {
+      setBitableAppToken('')
+      setPlanTableId(status.tables.plans.tableId ?? '')
+      setOrderTableId(status.tables.orders.tableId ?? '')
+      return
+    }
+    if (nextPanel === 'plan-mapping') {
+      setPlanMapping({ ...status.mapping.plans })
+      return
+    }
+    setOrderMapping({ ...status.mapping.orders })
+  }
+
+  async function savePanel(nextPanel: FeishuSettingsPanel) {
     setBusy(true)
     try {
-      const payload = await putJson<unknown>('/api/feishu-bitable/settings', {
-        appId: appId.trim(),
-        appSecret: appSecret.trim() || undefined,
-        bitableAppToken: bitableAppToken.trim() || undefined,
-        planTableId,
-        orderTableId,
-        mapping: { plans: planMapping, orders: orderMapping },
-      })
-      if (!isFeishuBitablePublicStatus(payload)) throw new Error('保存后未返回真实接入状态')
-      applyStatus(payload)
-      dispatchToast('飞书多维表格配置已保存。', 'success')
+      const payload = nextPanel === 'credentials'
+        ? { appId: appId.trim(), appSecret: appSecret.trim() || undefined }
+        : nextPanel === 'tables'
+          ? {
+              bitableAppToken: bitableAppToken.trim() || undefined,
+              planTableId,
+              orderTableId,
+            }
+          : nextPanel === 'plan-mapping'
+            ? { mapping: { plans: planMapping, orders: status?.mapping.orders ?? {} } }
+            : { mapping: { plans: status?.mapping.plans ?? {}, orders: orderMapping } }
+      const saved = await putJson<unknown>('/api/feishu-bitable/settings', payload)
+      if (!isFeishuBitablePublicStatus(saved)) throw new Error('保存后未返回真实接入状态')
+      persistReadyRef.current = false
+      const remaining = nextPanel === 'credentials'
+        ? buildFeishuSettingsDraft({
+            status: saved,
+            appId: saved.appId ?? '',
+            bitableAppToken,
+            planTableId,
+            orderTableId,
+            planMapping,
+            orderMapping,
+          })
+        : nextPanel === 'tables'
+          ? buildFeishuSettingsDraft({
+              status: saved,
+              appId,
+              bitableAppToken: '',
+              planTableId: saved.tables.plans.tableId ?? '',
+              orderTableId: saved.tables.orders.tableId ?? '',
+              planMapping,
+              orderMapping,
+            })
+          : nextPanel === 'plan-mapping'
+            ? buildFeishuSettingsDraft({
+                status: saved,
+                appId,
+                bitableAppToken,
+                planTableId,
+                orderTableId,
+                planMapping: { ...saved.mapping.plans },
+                orderMapping,
+              })
+            : buildFeishuSettingsDraft({
+                status: saved,
+                appId,
+                bitableAppToken,
+                planTableId,
+                orderTableId,
+                planMapping,
+                orderMapping: { ...saved.mapping.orders },
+              })
+      writeFeishuSettingsDraft(draftOwnerId, remaining)
+      applyStatus(saved, remaining)
+      persistReadyRef.current = true
+      dispatchToast(
+        nextPanel === 'credentials'
+          ? '飞书应用凭证已保存。'
+          : nextPanel === 'tables'
+            ? '飞书多维表格已保存。'
+            : nextPanel === 'plan-mapping'
+              ? '计划列映射已保存。'
+              : '订单列映射已保存。',
+        'success',
+      )
+      return true
     } catch (saveError) {
       dispatchToast(requestErrorMessage(saveError, '保存飞书配置失败'), 'error')
+      return false
     } finally {
       setBusy(false)
     }
+  }
+
+  async function saveTablesAndProbe() {
+    if (!await savePanel('tables')) return
+    await probe()
   }
 
   async function probe() {
@@ -225,8 +465,11 @@ export function FeishuBitablePanel({
     try {
       const payload = await postJson<unknown>('/api/feishu-bitable/probe', {})
       if (!isFeishuBitablePublicStatus(payload)) throw new Error('探测后未返回真实接入状态')
-      applyStatus(payload)
-      dispatchToast(payload.mode === 'mock' ? '已读取本地 Mock 表结构，仍不是真实飞书接入。' : '已探测多维表格字段。', payload.mode === 'mock' ? 'info' : 'success')
+      persistReadyRef.current = false
+      const remaining = readFeishuSettingsDraft(draftOwnerId)
+      applyStatus(payload, remaining)
+      persistReadyRef.current = true
+      dispatchToast(payload.mode === 'mock' ? '已读取本地 Mock 表结构，仍不是真实飞书接入。' : '试连接成功，已读取飞书表头。', payload.mode === 'mock' ? 'info' : 'success')
     } catch (probeError) {
       dispatchToast(requestErrorMessage(probeError, '探测飞书多维表格失败'), 'error')
       await loadStatus()
@@ -240,7 +483,9 @@ export function FeishuBitablePanel({
     try {
       const payload = await postJson<{ status?: unknown; summary?: FeishuBitablePublicStatus['lastSyncSummary'] }>('/api/feishu-bitable/sync', {})
       if (!isFeishuBitablePublicStatus(payload.status)) throw new Error('同步后未返回真实接入状态')
-      applyStatus(payload.status)
+      persistReadyRef.current = false
+      applyStatus(payload.status, readFeishuSettingsDraft(draftOwnerId))
+      persistReadyRef.current = true
       const issues = payload.summary?.mappingIssues ?? payload.status.lastSyncSummary?.mappingIssues ?? []
       if (issues.length) {
         dispatchToast(`同步完成，但有 ${issues.length} 条记录未能写入。`, 'error')
@@ -258,8 +503,215 @@ export function FeishuBitablePanel({
 
   const title = variant === 'settings' ? '连接飞书多维表格' : '飞书计划与订单'
   const titleHint = variant === 'settings'
-    ? '在本页填写 Stoka 自己的飞书应用和表格。不要使用 Seal 或 Expenses 的凭据。Mock 只能显示待验证。'
+    ? '先填应用凭证和表格链接，点「试连接」读取飞书表头，再用下拉匹配列。不要手工填写列名，也不要使用 Seal 或 Expenses 的凭据。'
     : '计划和订单从飞书多维表格同步。连接配置在系统设置中维护；预留库存百分比在计划列表中调节。'
+  const credentialsSummary = status?.appId
+    ? `App ID ${status.appIdMasked}${status.appSecretConfigured ? ' · Secret 已保存' : ' · 尚未保存 Secret'}`
+    : '尚未填写 Stoka 专用 App ID / App Secret'
+  const tablesSummary = [
+    status?.bitableAppTokenMasked ? `表格 ${status.bitableAppTokenMasked}` : '未贴表格链接',
+    `计划表 ${status?.tables.plans.tableName || status?.tables.plans.tableId || '未配置'}`,
+    `订单表 ${status?.tables.orders.tableName || status?.tables.orders.tableId || '未配置'}`,
+  ].join(' · ')
+  const planMappingSummary = planFieldNames.length
+    ? mappingHasSelection(planMapping, PLAN_MAPPING_FIELDS)
+      ? `从飞书列选择：${mappingSummary(planMapping, PLAN_MAPPING_FIELDS)}`
+      : '已读取飞书列，请从下拉选择匹配'
+    : '请先试连接，再从下拉选择飞书列'
+  const orderMappingSummary = orderFieldNames.length
+    ? mappingHasSelection(orderMapping, ORDER_MAPPING_FIELDS)
+      ? `从飞书列选择：${mappingSummary(orderMapping, ORDER_MAPPING_FIELDS)}`
+      : '已读取飞书列，请从下拉选择匹配'
+    : '请先试连接，再从下拉选择飞书列'
+  const canSavePlanMapping = mappingSelectionComplete(planMapping, PLAN_MAPPING_FIELDS, planFieldNames)
+  const canSaveOrderMapping = mappingSelectionComplete(orderMapping, ORDER_MAPPING_FIELDS, orderFieldNames)
+
+  const editorModal = variant === 'settings' && canManage && panel && status ? (
+    <Modal
+      open
+      title={
+        panel === 'credentials'
+          ? '配置飞书应用凭证'
+          : panel === 'tables'
+            ? '配置多维表格'
+            : panel === 'plan-mapping'
+              ? '配置计划列映射'
+              : '配置订单列映射'
+      }
+      onClose={handleClosePanel}
+    >
+      <Stack compact>
+        {panel === 'credentials' ? (
+          <>
+            <p>打开飞书开放平台 → 企业自建应用 → 凭证与基础信息。必须是 Stoka 专用应用。</p>
+            <FormGrid>
+              <HelpInput
+                label="App ID"
+                description="从「凭证与基础信息」复制，形如 cli_。不要填写 Seal 或 Expenses 的 App ID。"
+                value={appId}
+                placeholder="cli_..."
+                autoComplete="off"
+                onChange={setAppId}
+              />
+              <HelpInput
+                label="App Secret"
+                description="同一页复制。保存后不再回显明文；留空表示保持已保存的密钥。App Secret 不会写入自动保存的草稿。"
+                value={appSecret}
+                placeholder={status.appSecretConfigured ? '已保存；留空保持不变' : '从凭证与基础信息复制'}
+                type="password"
+                autoComplete="new-password"
+                onChange={setAppSecret}
+              />
+            </FormGrid>
+          </>
+        ) : null}
+        {panel === 'tables' ? (
+          <>
+            <p>打开飞书表格，复制浏览器地址栏整段链接粘贴即可。知识库 /wiki/ 和独立表格 /base/ 都可以，不用自己从地址里抠 token。</p>
+            <FormGrid>
+              <HelpInput
+                label="飞书表格链接"
+                description="整段粘贴即可，例如 https://xxx.feishu.cn/wiki/... 或 /base/... 。把 Stoka 应用加为该表格的文档应用后再试连接。"
+                value={bitableAppToken}
+                placeholder={status.bitableAppTokenMasked ? `已保存 ${status.bitableAppTokenMasked}` : '粘贴飞书表格完整链接'}
+                autoComplete="off"
+                onChange={applyBitableLink}
+              />
+              <HelpInput
+                label="计划表 ID"
+                description="链接里带 table= 时会自动填入。试连接成功后也可以从下拉选择。"
+                value={planTableId}
+                placeholder="tbl..."
+                autoComplete="off"
+                onChange={(value) => applyTableId(value, 'plan')}
+              />
+              <HelpInput
+                label="订单表 ID"
+                description="计划和订单如果是同一文档里的两张表，试连接后从下拉选另一张。只同步计划时可留空。"
+                value={orderTableId}
+                placeholder="tbl..."
+                autoComplete="off"
+                onChange={(value) => applyTableId(value, 'order')}
+              />
+              {planOptions.length > 0 ? (
+                <HelpSelect
+                  label="从试连接结果选择计划表"
+                  description="试连接成功后，用这里选择计划表。仍以文本框中的 ID 为准。"
+                  value={planTableId}
+                  onChange={selectPlanTable}
+                  options={planOptions}
+                  emptyLabel="未选择"
+                />
+              ) : null}
+              {orderOptions.length > 0 ? (
+                <HelpSelect
+                  label="从试连接结果选择订单表"
+                  description="试连接成功后，用这里选择订单表。"
+                  value={orderTableId}
+                  onChange={selectOrderTable}
+                  options={orderOptions}
+                  emptyLabel="未选择"
+                />
+              ) : null}
+            </FormGrid>
+          </>
+        ) : null}
+        {panel === 'plan-mapping' ? (
+          <>
+            {planFieldNames.length === 0 ? (
+              <>
+                <p>不要手工填写列名。请先保存表格链接并点「试连接」，系统读取飞书表头后，再从下拉选择对应哪一列。</p>
+                <FormActions inline>
+                  <Button onClick={() => openPanel('tables')}>去配置多维表格</Button>
+                  <Button disabled={busy} icon={<Unplug size={15} />} onClick={() => void probe()}>试连接</Button>
+                </FormActions>
+              </>
+            ) : (
+              <>
+                <p>试连接已读到飞书计划表列名。请为每一项选择对应的飞书列，不要手工填写。</p>
+                <FormGrid>
+                  {PLAN_MAPPING_FIELDS.map((field) => (
+                    <HelpSelect
+                      key={`plan-${field.key}`}
+                      label={`计划列 · ${field.title}`}
+                      description={field.help}
+                      value={mappingSelectValue(planMapping[field.key], planFieldNames)}
+                      onChange={(value) => setPlanMapping((current) => ({ ...current, [field.key]: value }))}
+                      options={fieldSelectOptions(planFieldNames)}
+                      emptyLabel="请选择飞书列"
+                      required={field.required}
+                    />
+                  ))}
+                </FormGrid>
+              </>
+            )}
+          </>
+        ) : null}
+        {panel === 'order-mapping' ? (
+          <>
+            {orderFieldNames.length === 0 ? (
+              <>
+                <p>不要手工填写列名。请先保存表格链接并点「试连接」，再从下拉选择订单表对应列。</p>
+                <FormActions inline>
+                  <Button onClick={() => openPanel('tables')}>去配置多维表格</Button>
+                  <Button disabled={busy} icon={<Unplug size={15} />} onClick={() => void probe()}>试连接</Button>
+                </FormActions>
+              </>
+            ) : (
+              <>
+                <p>试连接已读到飞书订单表列名。请为每一项选择对应的飞书列，不要手工填写。</p>
+                <FormGrid>
+                  {ORDER_MAPPING_FIELDS.map((field) => (
+                    <HelpSelect
+                      key={`order-${field.key}`}
+                      label={`订单列 · ${field.title}`}
+                      description={field.help}
+                      value={mappingSelectValue(orderMapping[field.key], orderFieldNames)}
+                      onChange={(value) => setOrderMapping((current) => ({ ...current, [field.key]: value }))}
+                      options={fieldSelectOptions(orderFieldNames)}
+                      emptyLabel="请选择飞书列"
+                      required={field.required}
+                    />
+                  ))}
+                </FormGrid>
+              </>
+            )}
+          </>
+        ) : null}
+        <p className="muted">
+          {panelHasFeishuDraft(panel, draftSections)
+            ? `未完成草稿已自动保存${draftSavedAt ? `，最近保存 ${draftSavedAt.slice(0, 19).replace('T', ' ')}` : ''}。关闭弹窗后可继续编辑。`
+            : '未完成内容会自动保存为草稿。App Secret 不会写入草稿。'}
+        </p>
+        <ModalActions>
+          {panelHasFeishuDraft(panel, draftSections) ? (
+            <Button onClick={() => discardPanelDraft(panel)}>放弃草稿</Button>
+          ) : null}
+          <Button
+            icon={<Save size={15} />}
+            disabled={
+              busy
+              || (panel === 'plan-mapping' && !canSavePlanMapping)
+              || (panel === 'order-mapping' && !canSaveOrderMapping)
+            }
+            variant="primary"
+            onClick={() => void savePanel(panel)}
+          >
+            {panel === 'credentials'
+              ? '保存应用凭证'
+              : panel === 'tables'
+                ? '保存表格'
+                : panel === 'plan-mapping'
+                  ? '保存计划列映射'
+                  : '保存订单列映射'}
+          </Button>
+          {panel === 'tables' ? (
+            <Button disabled={busy} icon={<Unplug size={15} />} onClick={() => void saveTablesAndProbe()}>保存并试连接</Button>
+          ) : null}
+        </ModalActions>
+      </Stack>
+    </Modal>
+  ) : null
 
   return (
     <Panel title={title} titleHint={titleHint}>
@@ -292,110 +744,47 @@ export function FeishuBitablePanel({
                 allowed={canManage}
                 fallback={<p>只有管理员且具备业务参数维护权限才能保存飞书连接。当前可查看接入状态。</p>}
               >
-                <Stack compact>
-                  <p>1. 飞书应用凭证：打开飞书开放平台 → 企业自建应用 → 凭证与基础信息。必须是 Stoka 专用应用。</p>
-                  <FormGrid>
-                    <HelpInput
-                      label="App ID"
-                      description="从「凭证与基础信息」复制，形如 cli_。不要填写 Seal 或 Expenses 的 App ID。"
-                      value={appId}
-                      placeholder="cli_..."
-                      autoComplete="off"
-                      onChange={setAppId}
-                    />
-                    <HelpInput
-                      label="App Secret"
-                      description="同一页复制。保存后不再回显明文；留空表示保持已保存的密钥。"
-                      value={appSecret}
-                      placeholder={status.appSecretConfigured ? '已保存；留空保持不变' : '从凭证与基础信息复制'}
-                      type="password"
-                      autoComplete="new-password"
-                      onChange={setAppSecret}
-                    />
-                  </FormGrid>
-                  <p>2. 多维表格：打开飞书表格，从地址栏复制。格式 https://xxx.feishu.cn/base/&lt;AppToken&gt;?table=&lt;TableId&gt;。</p>
-                  <FormGrid>
-                    <HelpInput
-                      label="多维表格 App Token"
-                      description="地址栏 /base/ 后面那一段，形如 bascn...。把 Stoka 应用添加为该表格的文档应用后再填。"
-                      value={bitableAppToken}
-                      placeholder={status.bitableAppTokenMasked ? `已保存 ${status.bitableAppTokenMasked}` : 'bascn...'}
-                      autoComplete="off"
-                      onChange={setBitableAppToken}
-                    />
-                    <HelpInput
-                      label="计划表 ID"
-                      description="地址栏 table= 后面那一段，形如 tbl...。可先手动粘贴，探测成功后也能从下拉选择。"
-                      value={planTableId}
-                      placeholder="tbl..."
-                      autoComplete="off"
-                      onChange={setPlanTableId}
-                    />
-                    <HelpInput
-                      label="订单表 ID"
-                      description="地址栏 table= 后面那一段，形如 tbl...。只同步计划时可留空。"
-                      value={orderTableId}
-                      placeholder="tbl..."
-                      autoComplete="off"
-                      onChange={setOrderTableId}
-                    />
-                    {planOptions.length > 0 ? (
-                      <HelpSelect
-                        label="从探测结果选择计划表"
-                        description="探测表格后，可用这里回填计划表 ID。仍以文本框中的 ID 为准。"
-                        value={planTableId}
-                        onChange={setPlanTableId}
-                        options={planOptions}
-                        emptyLabel="未选择"
-                      />
-                    ) : null}
-                    {orderOptions.length > 0 ? (
-                      <HelpSelect
-                        label="从探测结果选择订单表"
-                        description="探测表格后，可用这里回填订单表 ID。仍以文本框中的 ID 为准。"
-                        value={orderTableId}
-                        onChange={setOrderTableId}
-                        options={orderOptions}
-                        emptyLabel="未选择"
-                      />
-                    ) : null}
-                  </FormGrid>
-                  <p>3. 计划列名映射：填写飞书计划表表头原文，不要填 Stoka 字段英文名。</p>
-                  <FormGrid>
-                    {PLAN_MAPPING_FIELDS.map((field) => (
-                      <HelpInput
-                        key={`plan-${field.key}`}
-                        label={`计划列 · ${field.title}`}
-                        description={field.help}
-                        value={planMapping[field.key] ?? ''}
-                        onChange={(value) => setPlanMapping((current) => ({ ...current, [field.key]: value }))}
-                      />
-                    ))}
-                  </FormGrid>
-                  <p>4. 订单列名映射：填写飞书订单表表头原文。</p>
-                  <FormGrid>
-                    {ORDER_MAPPING_FIELDS.map((field) => (
-                      <HelpInput
-                        key={`order-${field.key}`}
-                        label={`订单列 · ${field.title}`}
-                        description={field.help}
-                        value={orderMapping[field.key] ?? ''}
-                        onChange={(value) => setOrderMapping((current) => ({ ...current, [field.key]: value }))}
-                      />
-                    ))}
-                  </FormGrid>
-                </Stack>
+                <div className="settings-grid settings-grid--single">
+                  <SettingsEditorRow
+                    title="应用凭证"
+                    summary={credentialsSummary}
+                    hasDraft={draftSections.credentials}
+                    actionLabel="配置应用凭证"
+                    onOpen={() => openPanel('credentials')}
+                  />
+                  <SettingsEditorRow
+                    title="多维表格"
+                    summary={tablesSummary}
+                    hasDraft={draftSections.tables}
+                    actionLabel="配置多维表格"
+                    onOpen={() => openPanel('tables')}
+                  />
+                  <SettingsEditorRow
+                    title="计划列映射"
+                    summary={planMappingSummary}
+                    hasDraft={draftSections.planMapping}
+                    actionLabel="配置计划列映射"
+                    onOpen={() => openPanel('plan-mapping')}
+                  />
+                  <SettingsEditorRow
+                    title="订单列映射"
+                    summary={orderMappingSummary}
+                    hasDraft={draftSections.orderMapping}
+                    actionLabel="配置订单列映射"
+                    onOpen={() => openPanel('order-mapping')}
+                  />
+                </div>
               </PermissionGate>
               <FormActions inline>
                 <Button icon={<RefreshCw size={15} />} disabled={busy} onClick={() => void loadStatus()}>刷新状态</Button>
-                {canManage ? <Button icon={<Save size={15} />} disabled={busy} onClick={() => void saveSettings()}>保存连接</Button> : null}
-                {canManage ? <Button icon={<Unplug size={15} />} disabled={busy} onClick={() => void probe()}>探测表格</Button> : null}
+                {canManage ? <Button icon={<Unplug size={15} />} disabled={busy} onClick={() => void probe()}>试连接</Button> : null}
                 {canSync ? <Button icon={<RefreshCw size={15} />} variant="primary" disabled={busy} onClick={() => void sync()}>同步计划和订单</Button> : null}
               </FormActions>
             </>
           ) : null}
         </Stack>
       ) : null}
+      {editorModal}
     </Panel>
   )
 }

@@ -147,7 +147,7 @@ export function SystemSettingsPage({
           </Section>
         </div>
         <div id={FEISHU_SETTINGS_ELEMENT_ID} className="settings-section settings-section--feishu" data-settings-section="feishu">
-          <FeishuBitablePanel variant="settings" canManage={canManageParameters} canSync={canManageParameters} />
+          <FeishuBitablePanel variant="settings" canManage={canManageParameters} canSync={canManageParameters} draftOwnerId={user.id} />
         </div>
         <div className="settings-section settings-section--guide" data-settings-section="guide">
           <StokaOperationGuideEntry />

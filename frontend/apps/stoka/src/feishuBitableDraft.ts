@@ -1,0 +1,197 @@
+import {
+  mappingsEqual,
+  ORDER_MAPPING_FIELDS,
+  PLAN_MAPPING_FIELDS,
+  type FeishuBitablePublicStatus,
+} from './feishuBitable'
+import { type FeishuSettingsPanel } from './settingsQuery'
+
+export const FEISHU_SETTINGS_DRAFT_SAVE_DELAY_MS = 300
+
+const FORBIDDEN_DRAFT_KEYS = ['appsecret', 'app_secret', 'secret', 'verificationtoken'] as const
+
+export type FeishuBitableSettingsDraft = {
+  appId?: string
+  bitableAppToken?: string
+  planTableId?: string
+  orderTableId?: string
+  planMapping?: Record<string, string>
+  orderMapping?: Record<string, string>
+  updatedAt: string
+}
+
+export type FeishuSettingsDraftSections = {
+  credentials: boolean
+  tables: boolean
+  planMapping: boolean
+  orderMapping: boolean
+}
+
+export function feishuSettingsDraftStorageKey(userId: string) {
+  return `stoka:feishu-bitable-draft:${userId}`
+}
+
+function isForbiddenDraftKey(key: string) {
+  return FORBIDDEN_DRAFT_KEYS.includes(key.toLowerCase().replaceAll('-', '_') as typeof FORBIDDEN_DRAFT_KEYS[number])
+}
+
+function optionalText(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  return trimmed || undefined
+}
+
+function optionalMapping(value: unknown): Record<string, string> | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const mapping = Object.fromEntries(
+    Object.entries(value as Record<string, unknown>)
+      .filter(([key]) => !isForbiddenDraftKey(key))
+      .map(([key, entry]) => [key, String(entry ?? '').trim()]),
+  )
+  return Object.keys(mapping).length > 0 ? mapping : undefined
+}
+
+export function sanitizeFeishuSettingsDraft(value: unknown): FeishuBitableSettingsDraft | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const row = value as Record<string, unknown>
+  const draft: FeishuBitableSettingsDraft = {
+    updatedAt: typeof row.updatedAt === 'string' && row.updatedAt.trim() ? row.updatedAt : new Date().toISOString(),
+  }
+  const appId = optionalText(row.appId)
+  if (appId) draft.appId = appId
+  const bitableAppToken = optionalText(row.bitableAppToken)
+  if (bitableAppToken) draft.bitableAppToken = bitableAppToken
+  const planTableId = optionalText(row.planTableId)
+  if (planTableId) draft.planTableId = planTableId
+  const orderTableId = optionalText(row.orderTableId)
+  if (orderTableId) draft.orderTableId = orderTableId
+  const planMapping = optionalMapping(row.planMapping)
+  if (planMapping) draft.planMapping = planMapping
+  const orderMapping = optionalMapping(row.orderMapping)
+  if (orderMapping) draft.orderMapping = orderMapping
+  return feishuSettingsDraftHasContent(draft) ? draft : null
+}
+
+export function feishuSettingsDraftHasContent(draft: FeishuBitableSettingsDraft | null | undefined) {
+  if (!draft) return false
+  return Boolean(
+    draft.appId
+    || draft.bitableAppToken
+    || draft.planTableId
+    || draft.orderTableId
+    || draft.planMapping
+    || draft.orderMapping,
+  )
+}
+
+export function feishuSettingsDraftSections(draft: FeishuBitableSettingsDraft | null | undefined): FeishuSettingsDraftSections {
+  return {
+    credentials: Boolean(draft?.appId),
+    tables: Boolean(draft?.bitableAppToken || draft?.planTableId || draft?.orderTableId),
+    planMapping: Boolean(draft?.planMapping),
+    orderMapping: Boolean(draft?.orderMapping),
+  }
+}
+
+export function panelHasFeishuDraft(panel: FeishuSettingsPanel, sections: FeishuSettingsDraftSections) {
+  switch (panel) {
+    case 'credentials':
+      return sections.credentials
+    case 'tables':
+      return sections.tables
+    case 'plan-mapping':
+      return sections.planMapping
+    case 'order-mapping':
+      return sections.orderMapping
+    default: {
+      const exhaustive: never = panel
+      return exhaustive
+    }
+  }
+}
+
+export function omitFeishuDraftSection(
+  draft: FeishuBitableSettingsDraft | null,
+  panel: FeishuSettingsPanel,
+): FeishuBitableSettingsDraft | null {
+  if (!draft) return null
+  const next = { ...draft }
+  switch (panel) {
+    case 'credentials':
+      delete next.appId
+      break
+    case 'tables':
+      delete next.bitableAppToken
+      delete next.planTableId
+      delete next.orderTableId
+      break
+    case 'plan-mapping':
+      delete next.planMapping
+      break
+    case 'order-mapping':
+      delete next.orderMapping
+      break
+    default: {
+      const exhaustive: never = panel
+      return exhaustive
+    }
+  }
+  return sanitizeFeishuSettingsDraft(next)
+}
+
+export function buildFeishuSettingsDraft(input: {
+  status: FeishuBitablePublicStatus
+  appId: string
+  bitableAppToken: string
+  planTableId: string
+  orderTableId: string
+  planMapping: Record<string, string>
+  orderMapping: Record<string, string>
+}): FeishuBitableSettingsDraft | null {
+  const draft: FeishuBitableSettingsDraft = { updatedAt: new Date().toISOString() }
+  if (input.appId.trim() !== (input.status.appId ?? '').trim()) {
+    draft.appId = input.appId.trim()
+  }
+  if (input.bitableAppToken.trim()) {
+    draft.bitableAppToken = input.bitableAppToken.trim()
+  }
+  if (input.planTableId.trim() !== (input.status.tables.plans.tableId ?? '').trim()) {
+    draft.planTableId = input.planTableId.trim()
+  }
+  if (input.orderTableId.trim() !== (input.status.tables.orders.tableId ?? '').trim()) {
+    draft.orderTableId = input.orderTableId.trim()
+  }
+  if (!mappingsEqual(input.planMapping, input.status.mapping.plans, PLAN_MAPPING_FIELDS)) {
+    draft.planMapping = { ...input.planMapping }
+  }
+  if (!mappingsEqual(input.orderMapping, input.status.mapping.orders, ORDER_MAPPING_FIELDS)) {
+    draft.orderMapping = { ...input.orderMapping }
+  }
+  return sanitizeFeishuSettingsDraft(draft)
+}
+
+export function readFeishuSettingsDraft(userId: string): FeishuBitableSettingsDraft | null {
+  if (!userId.trim()) return null
+  try {
+    const raw = window.localStorage.getItem(feishuSettingsDraftStorageKey(userId))
+    if (!raw) return null
+    return sanitizeFeishuSettingsDraft(JSON.parse(raw) as unknown)
+  } catch {
+    return null
+  }
+}
+
+export function writeFeishuSettingsDraft(userId: string, draft: FeishuBitableSettingsDraft | null) {
+  if (!userId.trim()) return
+  const key = feishuSettingsDraftStorageKey(userId)
+  const sanitized = sanitizeFeishuSettingsDraft(draft)
+  try {
+    if (!sanitized) {
+      window.localStorage.removeItem(key)
+      return
+    }
+    window.localStorage.setItem(key, JSON.stringify(sanitized))
+  } catch {
+    // Ignore quota or privacy-mode failures; the in-memory form still keeps the current session.
+  }
+}

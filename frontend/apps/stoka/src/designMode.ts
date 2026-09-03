@@ -1,6 +1,6 @@
 import type { AppData, User, WarehouseInventoryOverview } from './types'
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
-import { fallbackUnconfiguredStatus } from './feishuBitable'
+import { fallbackUnconfiguredStatus, ORDER_MAPPING_FIELDS, PLAN_MAPPING_FIELDS } from './feishuBitable'
 
 type DesignModeEnv = {
   DEV?: boolean
@@ -935,11 +935,42 @@ export function createStokaDesignModeFetch(): typeof fetch {
     }
 
     if (pathname === '/api/feishu-bitable/probe' && method === 'POST') {
+      const unconfigured = fallbackUnconfiguredStatus()
       return jsonResponse({
-        ...fallbackUnconfiguredStatus(),
+        ...unconfigured,
         mode: 'mock',
         capabilityStatus: 'pending_verification',
         credentialsConfigured: true,
+        tables: {
+          plans: {
+            ...unconfigured.tables.plans,
+            configured: true,
+            tableId: 'tblDesignPlans',
+            tableName: '设计模式计划表',
+            capabilityStatus: 'pending_verification',
+          },
+          orders: {
+            ...unconfigured.tables.orders,
+            configured: true,
+            tableId: 'tblDesignOrders',
+            tableName: '设计模式订单表',
+            capabilityStatus: 'pending_verification',
+          },
+        },
+        discoveredTables: [
+          {
+            tableId: 'tblDesignPlans',
+            tableName: '设计模式计划表',
+            fieldNames: PLAN_MAPPING_FIELDS.map((field) => field.title),
+          },
+          {
+            tableId: 'tblDesignOrders',
+            tableName: '设计模式订单表',
+            fieldNames: ORDER_MAPPING_FIELDS.map((field) => field.title),
+          },
+        ],
+        lastProbeAt: now,
+        lastProbeStatus: 'pending_verification',
         notes: ['当前为本地设计模式 Mock，不是真实飞书接入。界面不得显示为已接入。'],
       })
     }

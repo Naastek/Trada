@@ -99,6 +99,16 @@ describe('Stoka Design Mode', () => {
       mode: 'mock',
     })
     expect(status.notes.join('\n')).toMatch(/不是真实飞书接入/)
+
+    const probed = await designFetch('/api/feishu-bitable/probe', { method: 'POST' }).then((response) => response.json())
+    expect(probed.capabilityStatus).toBe('pending_verification')
+    expect(probed.mapping.plans.customer ?? '').toBe('')
+    expect(probed.discoveredTables).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        tableId: 'tblDesignPlans',
+        fieldNames: expect.arrayContaining(['客户', '产品']),
+      }),
+    ]))
   })
 
   it('serves the spreadsheet template fixture with its binary content and MIME type', async () => {

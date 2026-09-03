@@ -7,6 +7,10 @@ export const MOCK_ORDER_TABLE_ID = 'tblStokaOrdersMock'
 
 export const MOCK_PLAN_RECORD_ID = 'rec-stoka-plan-tastien-001'
 export const MOCK_ORDER_RECORD_ID = 'rec-stoka-order-tastien-001'
+export const MOCK_FIELD_MAPPING = {
+  plans: { ...DEFAULT_PLAN_FIELD_MAPPING },
+  orders: { ...DEFAULT_ORDER_FIELD_MAPPING },
+}
 
 export function createMockFeishuBitableClient(): FeishuBitableClient {
   const planFields = Object.values(DEFAULT_PLAN_FIELD_MAPPING).map((fieldName, index) => ({
@@ -21,6 +25,9 @@ export function createMockFeishuBitableClient(): FeishuBitableClient {
   }))
 
   return {
+    async resolveWikiBitableAppToken() {
+      return MOCK_BITABLE_APP_TOKEN
+    },
     async listTables() {
       return [
         { tableId: MOCK_PLAN_TABLE_ID, tableName: '客户计划' },
