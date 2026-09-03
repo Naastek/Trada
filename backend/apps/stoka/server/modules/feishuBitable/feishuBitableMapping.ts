@@ -93,6 +93,33 @@ export function parseFeishuDate(value: unknown): string | null {
   return parseDateOnly(text)
 }
 
+export function parsePlanMonthRange(value: unknown): { start: string; end: string } | null {
+  if (value === undefined || value === null || value === '') return null
+  const standardDate = parseFeishuDate(value)
+  let year: number
+  let month: number
+
+  if (standardDate) {
+    year = Number(standardDate.slice(0, 4))
+    month = Number(standardDate.slice(5, 7))
+  } else {
+    const text = unwrapFeishuText(value)
+    const match = /^(\d{4})[-/.年](\d{1,2})月?$/.exec(text) ?? /^(\d{4})(\d{2})$/.exec(text)
+    if (!match) return null
+    year = Number(match[1])
+    month = Number(match[2])
+  }
+
+  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12 || year < 2000 || year > 2100) {
+    return null
+  }
+
+  const start = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-01`
+  const lastDayDate = new Date(Date.UTC(year, month, 0))
+  const end = lastDayDate.toISOString().slice(0, 10)
+  return { start, end }
+}
+
 function matchIdentity<T extends MasterIdentity>(value: string, rows: T[], label: string): T {
   const text = normalizedIdentity(value)
   if (!text) throw new Error(`缺少${label}`)
@@ -174,7 +201,11 @@ export async function mapPlanRecords(
   records: Array<{ recordId: string; fields: Record<string, unknown> }>,
   mapping: PlanFieldMapping,
 ): Promise<{ drafts: MappedPlanDraft[]; issues: MappingIssue[] }> {
-  const [customers, products] = await Promise.all([loadCustomers(pool), loadProducts(pool)])
+  const [customers, products, warehouses] = await Promise.all([
+    loadCustomers(pool),
+    loadProducts(pool),
+    loadWarehouses(pool),
+  ])
   const drafts: MappedPlanDraft[] = []
   const issues: MappingIssue[] = []
 
@@ -182,12 +213,41 @@ export async function mapPlanRecords(
     try {
       const customerText = unwrapFeishuText(fieldValue(record.fields, mapping.customer))
       const productText = unwrapFeishuText(fieldValue(record.fields, mapping.product))
-      const start = parseFeishuDate(fieldValue(record.fields, mapping.planStartDate))
-      const end = parseFeishuDate(fieldValue(record.fields, mapping.planEndDate))
-      if (!start) throw new Error('计划开始日期无效')
+
+      let start: string | null = null
+      let end: string | null = null
+      const dateVal = mapping.planDate ? fieldValue(record.fields, mapping.planDate) : undefined
+      if (dateVal !== undefined && dateVal !== null && dateVal !== '') {
+        const monthRange = parsePlanMonthRange(dateVal)
+        if (monthRange) {
+          start = monthRange.start
+          end = monthRange.end
+        }
+      }
+      if (!start || !end) {
+        const rawStart = mapping.planStartDate ? fieldValue(record.fields, mapping.planStartDate) : undefined
+        const rawEnd = mapping.planEndDate ? fieldValue(record.fields, mapping.planEndDate) : undefined
+        start = parseFeishuDate(rawStart)
+        end = parseFeishuDate(rawEnd)
+        if (start && !end) {
+          const monthRange = parsePlanMonthRange(start)
+          if (monthRange) end = monthRange.end
+        }
+      }
+      if (!start) throw new Error('计划月份或开始日期无效')
       if (!end) throw new Error('计划结束日期无效')
+
       const customer = matchIdentity(customerText, customers, '客户')
-      const product = matchIdentity(productText, products, '产品')
+
+      let product: ProductMaster | null = null
+      const mappedProductId = mapping.productMapping?.[productText]
+      if (mappedProductId) {
+        product = products.find((p) => p.id === mappedProductId || p.code === mappedProductId || p.name === mappedProductId) ?? null
+      }
+      if (!product) {
+        product = matchIdentity(productText, products, '产品')
+      }
+
       const qtyText = unwrapFeishuText(fieldValue(record.fields, mapping.totalQtyTon))
       const boxText = unwrapFeishuText(fieldValue(record.fields, mapping.totalBoxQty))
       if (!qtyText && !boxText) throw new Error('请填写计划总量吨或计划总箱数')
@@ -197,13 +257,25 @@ export async function mapPlanRecords(
         '计划总量',
         '计划总箱数',
       )
-      const templateName = unwrapFeishuText(fieldValue(record.fields, mapping.templateName)) || null
-      const template = await loadTemplateLines(pool, customer.id, templateName)
-      const distributed = distributeBoxesByRatio(
-        quantity.boxQty,
-        template.lines.map((line) => ({ key: line.warehouseId, ratioPct: line.splitRatioPct })),
-      ).filter((line) => line.boxes > 0)
-      if (distributed.length === 0) throw new Error('分摊后没有任何大仓拆分')
+
+      let splits: Array<{ warehouseId: string; splitBoxQty: number }> = []
+      const warehouseVal = mapping.warehouse ? fieldValue(record.fields, mapping.warehouse) : undefined
+      const warehouseText = warehouseVal !== undefined && warehouseVal !== null ? unwrapFeishuText(warehouseVal) : ''
+
+      if (warehouseText) {
+        const warehouse = matchIdentity(warehouseText, warehouses, '港口大仓')
+        splits = [{ warehouseId: warehouse.id, splitBoxQty: quantity.boxQty }]
+      } else {
+        const templateName = unwrapFeishuText(fieldValue(record.fields, mapping.templateName)) || null
+        const template = await loadTemplateLines(pool, customer.id, templateName)
+        const distributed = distributeBoxesByRatio(
+          quantity.boxQty,
+          template.lines.map((line) => ({ key: line.warehouseId, ratioPct: line.splitRatioPct })),
+        ).filter((line) => line.boxes > 0)
+        if (distributed.length === 0) throw new Error('分摊后没有任何大仓拆分')
+        splits = distributed.map((line) => ({ warehouseId: line.key, splitBoxQty: line.boxes }))
+      }
+
       drafts.push({
         recordId: record.recordId,
         customerId: customer.id,
@@ -212,7 +284,7 @@ export async function mapPlanRecords(
         planEndDate: end,
         totalQtyTon: quantity.qtyTon,
         totalBoxQty: quantity.boxQty,
-        splits: distributed.map((line) => ({ warehouseId: line.key, splitBoxQty: line.boxes })),
+        splits,
       })
     } catch (error) {
       const message = error instanceof HttpError || error instanceof Error ? error.message : '计划记录无法映射'
@@ -239,7 +311,15 @@ export async function mapOrderRecords(
   for (const record of records) {
     try {
       const customer = matchIdentity(unwrapFeishuText(fieldValue(record.fields, mapping.customer)), customers, '客户')
-      const product = matchIdentity(unwrapFeishuText(fieldValue(record.fields, mapping.product)), products, '产品')
+      const productText = unwrapFeishuText(fieldValue(record.fields, mapping.product))
+      let product: ProductMaster | null = null
+      const mappedProductId = mapping.productMapping?.[productText]
+      if (mappedProductId) {
+        product = products.find((p) => p.id === mappedProductId || p.code === mappedProductId || p.name === mappedProductId) ?? null
+      }
+      if (!product) {
+        product = matchIdentity(productText, products, '产品')
+      }
       const warehouse = matchIdentity(unwrapFeishuText(fieldValue(record.fields, mapping.warehouse)), warehouses, '港口大仓')
       const outboundDate = parseFeishuDate(fieldValue(record.fields, mapping.outboundDate))
       if (!outboundDate) throw new Error('出货日期无效')

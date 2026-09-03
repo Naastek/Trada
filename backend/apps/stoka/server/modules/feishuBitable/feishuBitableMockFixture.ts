@@ -16,12 +16,14 @@ export function createMockFeishuBitableClient(): FeishuBitableClient {
   const planFields = Object.values(DEFAULT_PLAN_FIELD_MAPPING).map((fieldName, index) => ({
     fieldId: `fld-plan-${index}`,
     fieldName,
-    type: 'text',
+    type: fieldName === DEFAULT_PLAN_FIELD_MAPPING.product ? 'singleSelect' : 'text',
+    options: fieldName === DEFAULT_PLAN_FIELD_MAPPING.product ? ['土维艺起酥油'] : undefined,
   }))
   const orderFields = Object.values(DEFAULT_ORDER_FIELD_MAPPING).map((fieldName, index) => ({
     fieldId: `fld-order-${index}`,
     fieldName,
-    type: 'text',
+    type: fieldName === DEFAULT_ORDER_FIELD_MAPPING.product ? 'singleSelect' : 'text',
+    options: fieldName === DEFAULT_ORDER_FIELD_MAPPING.product ? ['土维艺起酥油'] : undefined,
   }))
 
   return {
@@ -46,6 +48,8 @@ export function createMockFeishuBitableClient(): FeishuBitableClient {
           fields: {
             [DEFAULT_PLAN_FIELD_MAPPING.customer]: '塔斯汀',
             [DEFAULT_PLAN_FIELD_MAPPING.product]: '土维艺起酥油',
+            [DEFAULT_PLAN_FIELD_MAPPING.planDate]: '2026-10-01',
+            [DEFAULT_PLAN_FIELD_MAPPING.warehouse]: '上海仓',
             [DEFAULT_PLAN_FIELD_MAPPING.planStartDate]: '2026-10-01',
             [DEFAULT_PLAN_FIELD_MAPPING.planEndDate]: '2026-10-31',
             [DEFAULT_PLAN_FIELD_MAPPING.totalQtyTon]: 16,

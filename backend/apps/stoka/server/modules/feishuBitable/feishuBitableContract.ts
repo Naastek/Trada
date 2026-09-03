@@ -10,10 +10,12 @@ export type BitableMode = (typeof BITABLE_MODES)[number]
 export const PLAN_FIELD_KEYS = [
   'customer',
   'product',
-  'planStartDate',
-  'planEndDate',
+  'planDate',
+  'warehouse',
   'totalQtyTon',
   'totalBoxQty',
+  'planStartDate',
+  'planEndDate',
   'templateName',
 ] as const
 export type PlanFieldKey = (typeof PLAN_FIELD_KEYS)[number]
@@ -29,16 +31,18 @@ export const ORDER_FIELD_KEYS = [
 ] as const
 export type OrderFieldKey = (typeof ORDER_FIELD_KEYS)[number]
 
-export const REQUIRED_PLAN_FIELD_KEYS = ['customer', 'product', 'planStartDate', 'planEndDate'] as const
+export const REQUIRED_PLAN_FIELD_KEYS = ['customer', 'product', 'planDate', 'warehouse', 'totalQtyTon'] as const
 export const REQUIRED_ORDER_FIELD_KEYS = ['customer', 'warehouse', 'product', 'outboundDate'] as const
 
 export const DEFAULT_PLAN_FIELD_MAPPING: Record<PlanFieldKey, string> = {
   customer: '客户',
   product: '产品',
+  planDate: '月份',
+  warehouse: '仓库',
+  totalQtyTon: '数量（吨）',
+  totalBoxQty: '计划总箱数',
   planStartDate: '计划开始日期',
   planEndDate: '计划结束日期',
-  totalQtyTon: '计划总量吨',
-  totalBoxQty: '计划总箱数',
   templateName: '分摊模板',
 }
 
@@ -52,8 +56,14 @@ export const DEFAULT_ORDER_FIELD_MAPPING: Record<OrderFieldKey, string> = {
   remark: '备注',
 }
 
-export type PlanFieldMapping = Record<PlanFieldKey, string>
-export type OrderFieldMapping = Record<OrderFieldKey, string>
+export type ProductMapping = Record<string, string>
+
+export type PlanFieldMapping = Record<PlanFieldKey, string> & {
+  productMapping?: ProductMapping
+}
+export type OrderFieldMapping = Record<OrderFieldKey, string> & {
+  productMapping?: ProductMapping
+}
 
 export type BitableFieldMapping = {
   plans: PlanFieldMapping
@@ -69,12 +79,20 @@ export type FeishuBitableField = {
   fieldId: string
   fieldName: string
   type: string
+  options?: string[]
 }
 
 export type FeishuBitableTable = {
   tableId: string
   tableName: string
   fields: FeishuBitableField[]
+}
+
+export type DiscoveredTable = {
+  tableId: string
+  tableName: string
+  fieldNames: string[]
+  fields?: FeishuBitableField[]
 }
 
 export type MappingIssue = {
@@ -110,7 +128,7 @@ export type FeishuBitablePublicStatus = {
     plans: TableCapability
     orders: TableCapability
   }
-  discoveredTables: Array<{ tableId: string; tableName: string; fieldNames: string[] }>
+  discoveredTables: DiscoveredTable[]
   lastProbeAt: string | null
   lastProbeStatus: string | null
   lastProbeError: string | null
@@ -137,8 +155,14 @@ function emptyKeyedMapping<K extends string>(keys: readonly K[]): Record<K, stri
 
 export function emptyFieldMapping(): BitableFieldMapping {
   return {
-    plans: emptyKeyedMapping(PLAN_FIELD_KEYS),
-    orders: emptyKeyedMapping(ORDER_FIELD_KEYS),
+    plans: {
+      ...emptyKeyedMapping(PLAN_FIELD_KEYS),
+      productMapping: {},
+    },
+    orders: {
+      ...emptyKeyedMapping(ORDER_FIELD_KEYS),
+      productMapping: {},
+    },
   }
 }
 
@@ -160,32 +184,115 @@ function mappingFromUnknown(
   return mapping
 }
 
+function productMappingFromUnknown(value: unknown): ProductMapping {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const mapping: ProductMapping = {}
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    const key = String(k ?? '').trim()
+    const targetId = String(v ?? '').trim()
+    if (key && targetId) {
+      mapping[key] = targetId
+    }
+  }
+  return mapping
+}
+
 export function parseFieldMapping(value: unknown): BitableFieldMapping {
   const source = value && typeof value === 'object' && !Array.isArray(value)
     ? value as { plans?: unknown; orders?: unknown }
     : {}
+  const plansObj = source.plans && typeof source.plans === 'object' && !Array.isArray(source.plans)
+    ? source.plans as Record<string, unknown>
+    : {}
+  const ordersObj = source.orders && typeof source.orders === 'object' && !Array.isArray(source.orders)
+    ? source.orders as Record<string, unknown>
+    : {}
+
   return {
-    plans: mappingFromUnknown(source.plans, PLAN_FIELD_KEYS) as PlanFieldMapping,
-    orders: mappingFromUnknown(source.orders, ORDER_FIELD_KEYS) as OrderFieldMapping,
+    plans: {
+      ...mappingFromUnknown(plansObj, PLAN_FIELD_KEYS),
+      productMapping: productMappingFromUnknown(plansObj.productMapping),
+    } as PlanFieldMapping,
+    orders: {
+      ...mappingFromUnknown(ordersObj, ORDER_FIELD_KEYS),
+      productMapping: productMappingFromUnknown(ordersObj.productMapping),
+    } as OrderFieldMapping,
   }
 }
 
 export function unmappedRequiredFieldLabels(
-  mapping: Record<string, string>,
+  mapping: Record<string, unknown>,
   requiredKeys: readonly string[],
   titles: Record<string, string>,
   availableFieldNames: string[] | null,
 ): string[] {
   return requiredKeys.flatMap((key) => {
-    const selected = String(mapping[key] ?? '').trim()
+    const rawVal = mapping[key]
+    const selected = typeof rawVal === 'string' ? rawVal.trim() : ''
     if (!selected) return [titles[key] ?? key]
     if (!availableFieldNames) return [selected]
     return availableFieldNames.includes(selected) ? [] : [selected]
   })
 }
 
+export function unmappedRequiredPlanFieldLabels(
+  mapping: PlanFieldMapping,
+  availableFieldNames: string[] | null,
+): string[] {
+  const missing: string[] = []
+
+  const hasCustomer = mapping.customer?.trim()
+  if (!hasCustomer) missing.push(DEFAULT_PLAN_FIELD_MAPPING.customer)
+  else if (availableFieldNames && !availableFieldNames.includes(hasCustomer)) missing.push(hasCustomer)
+
+  const hasProduct = mapping.product?.trim()
+  if (!hasProduct) missing.push(DEFAULT_PLAN_FIELD_MAPPING.product)
+  else if (availableFieldNames && !availableFieldNames.includes(hasProduct)) missing.push(hasProduct)
+
+  const hasPlanDate = mapping.planDate?.trim()
+  const hasStartDate = mapping.planStartDate?.trim()
+  if (!hasPlanDate && !hasStartDate) {
+    missing.push(DEFAULT_PLAN_FIELD_MAPPING.planDate)
+  } else if (hasPlanDate) {
+    if (availableFieldNames && !availableFieldNames.includes(hasPlanDate)) missing.push(hasPlanDate)
+  } else if (hasStartDate) {
+    if (availableFieldNames && !availableFieldNames.includes(hasStartDate)) missing.push(hasStartDate)
+  }
+
+  const hasWarehouse = mapping.warehouse?.trim()
+  const hasTemplate = mapping.templateName?.trim()
+  if (!hasWarehouse && !hasTemplate) {
+    missing.push(DEFAULT_PLAN_FIELD_MAPPING.warehouse)
+  } else if (hasWarehouse) {
+    if (availableFieldNames && !availableFieldNames.includes(hasWarehouse)) missing.push(hasWarehouse)
+  } else if (hasTemplate) {
+    if (availableFieldNames && !availableFieldNames.includes(hasTemplate)) missing.push(hasTemplate)
+  }
+
+  const hasQty = mapping.totalQtyTon?.trim()
+  const hasBoxes = mapping.totalBoxQty?.trim()
+  if (!hasQty && !hasBoxes) {
+    missing.push(DEFAULT_PLAN_FIELD_MAPPING.totalQtyTon)
+  } else if (hasQty) {
+    if (availableFieldNames && !availableFieldNames.includes(hasQty)) missing.push(hasQty)
+  } else if (hasBoxes) {
+    if (availableFieldNames && !availableFieldNames.includes(hasBoxes)) missing.push(hasBoxes)
+  }
+
+  return missing
+}
+
 export function requiredPlanFieldLabels(mapping: PlanFieldMapping): string[] {
-  return REQUIRED_PLAN_FIELD_KEYS.map((key) => mapping[key])
+  const labels: string[] = []
+  if (mapping.customer?.trim()) labels.push(mapping.customer.trim())
+  if (mapping.product?.trim()) labels.push(mapping.product.trim())
+  if (mapping.planDate?.trim()) labels.push(mapping.planDate.trim())
+  else if (mapping.planStartDate?.trim()) labels.push(mapping.planStartDate.trim())
+  if (mapping.warehouse?.trim()) labels.push(mapping.warehouse.trim())
+  else if (mapping.templateName?.trim()) labels.push(mapping.templateName.trim())
+  if (mapping.totalQtyTon?.trim()) labels.push(mapping.totalQtyTon.trim())
+  else if (mapping.totalBoxQty?.trim()) labels.push(mapping.totalBoxQty.trim())
+  return labels
 }
 
 export function requiredOrderFieldLabels(mapping: OrderFieldMapping): string[] {

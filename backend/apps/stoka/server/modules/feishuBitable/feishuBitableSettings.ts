@@ -18,15 +18,13 @@ import {
   REQUIRED_ORDER_FIELD_KEYS,
   REQUIRED_PLAN_FIELD_KEYS,
   capabilityStatusForTable,
-  mappingCompleteForTable,
   maskSecret,
   overallCapabilityStatus,
   parseFeishuBitableLocator,
   parseFieldMapping,
-  requiredOrderFieldLabels,
-  requiredPlanFieldLabels,
   storedBitableToken,
   unmappedRequiredFieldLabels,
+  unmappedRequiredPlanFieldLabels,
 } from './feishuBitableContract.js'
 import { createMockFeishuBitableClient } from './feishuBitableMockFixture.js'
 
@@ -118,7 +116,18 @@ function discoveredTables(value: unknown): DiscoveredTable[] {
     const fieldNames = Array.isArray(row.fieldNames)
       ? row.fieldNames.map((name) => String(name ?? '').trim()).filter(Boolean)
       : []
-    return tableId ? [{ tableId, tableName, fieldNames }] : []
+    const rawFields = Array.isArray(row.fields) ? row.fields : []
+    const fields = rawFields.map((f) => {
+      const obj = f && typeof f === 'object' ? (f as Record<string, unknown>) : {}
+      const rawOpts = Array.isArray(obj.options) ? obj.options : []
+      return {
+        fieldId: String(obj.fieldId ?? ''),
+        fieldName: String(obj.fieldName ?? ''),
+        type: String(obj.type ?? ''),
+        options: rawOpts.map((o) => String(o ?? '').trim()).filter(Boolean),
+      }
+    })
+    return tableId ? [{ tableId, tableName, fieldNames, fields: fields.length > 0 ? fields : undefined }] : []
   })
 }
 
@@ -195,21 +204,21 @@ function tableCapability(input: {
   const discovered = input.discovered.find((table) => table.tableId === input.tableId) ?? null
   const requiredKeys = input.kind === 'plans' ? REQUIRED_PLAN_FIELD_KEYS : REQUIRED_ORDER_FIELD_KEYS
   const titles = input.kind === 'plans' ? DEFAULT_PLAN_FIELD_MAPPING : DEFAULT_ORDER_FIELD_MAPPING
-  const requiredLabels = input.kind === 'plans'
-    ? requiredPlanFieldLabels(input.mapping.plans)
-    : requiredOrderFieldLabels(input.mapping.orders)
-  const mappingComplete = mappingCompleteForTable(requiredLabels, discovered?.fieldNames ?? null)
+  const missingFieldLabels = input.kind === 'plans'
+    ? unmappedRequiredPlanFieldLabels(input.mapping.plans, discovered?.fieldNames ?? null)
+    : unmappedRequiredFieldLabels(
+        input.mapping.orders,
+        requiredKeys,
+        titles,
+        discovered?.fieldNames ?? null,
+      )
+  const mappingComplete = Boolean(input.tableId) && missingFieldLabels.length === 0
   return {
     configured: Boolean(input.tableId),
     tableId: input.tableId,
     tableName: discovered?.tableName ?? null,
     fieldMappingComplete: mappingComplete,
-    missingFieldLabels: unmappedRequiredFieldLabels(
-      input.kind === 'plans' ? input.mapping.plans : input.mapping.orders,
-      requiredKeys,
-      titles,
-      discovered?.fieldNames ?? null,
-    ),
+    missingFieldLabels,
     lastReadAt: input.lastReadAt,
     lastReadRecordCount: input.lastReadRecordCount,
     lastError: input.lastError,

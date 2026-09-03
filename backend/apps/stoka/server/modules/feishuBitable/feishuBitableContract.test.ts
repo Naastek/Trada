@@ -124,4 +124,20 @@ describe('feishu bitable contract honesty', () => {
       ['SKU', '开始日'],
     )).toEqual(['客户'])
   })
+
+  it('supports productMapping and planDate/warehouse in unmappedRequiredPlanFieldLabels', () => {
+    const mapping = parseFieldMapping({
+      plans: {
+        customer: '客户',
+        product: '产品',
+        planDate: '月份',
+        warehouse: '仓库',
+        totalQtyTon: '数量（吨）',
+        productMapping: {
+          起酥油: 'SKU-001',
+        },
+      },
+    })
+    expect(mapping.plans.productMapping).toEqual({ 起酥油: 'SKU-001' })
+  })
 })

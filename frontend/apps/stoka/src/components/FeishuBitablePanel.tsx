@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { RefreshCw, Save, Settings2, Unplug } from 'lucide-react'
 import { EmptyState, ErrorState, LoadingState, PermissionGate } from '@trada/ui/states'
-import { postJson, putJson, requestErrorMessage, requestJson } from '../api/client'
+import { postJson, putJson, requestErrorMessage, requestJson, rows } from '../api/client'
 import { dispatchToast } from './toastEvents'
 import { Button, FieldFrame, FormActions, FormGrid, Modal, ModalActions, Panel, Stack } from './Primitives'
 import {
@@ -11,6 +11,7 @@ import {
   fallbackUnconfiguredStatus,
   FEISHU_CAPABILITY_LABELS,
   fieldNamesForTable,
+  fieldOptionsForTable,
   isFeishuBitablePublicStatus,
   mappingHasSelection,
   mappingSelectionComplete,
@@ -35,6 +36,7 @@ import {
   readFeishuSettingsPanel,
   type FeishuSettingsPanel,
 } from '../settingsQuery'
+import type { Product } from '../types'
 
 function fieldSelectOptions(fieldNames: string[]) {
   return fieldNames.map((name) => ({ value: name, label: name }))
@@ -139,10 +141,10 @@ function StatusSummary({
       </p>
       <p>
         计划表：{status.tables.plans.tableName || status.tables.plans.tableId || '未配置'}
-        {status.tables.plans.missingFieldLabels.length ? `，缺列 ${status.tables.plans.missingFieldLabels.join('、')}` : ''}
+        {(status.tables.plans.missingFieldLabels ?? []).length ? `，缺列 ${status.tables.plans.missingFieldLabels.join('、')}` : ''}
         {' · '}
         订单表：{status.tables.orders.tableName || status.tables.orders.tableId || '未配置'}
-        {status.tables.orders.missingFieldLabels.length ? `，缺列 ${status.tables.orders.missingFieldLabels.join('、')}` : ''}
+        {(status.tables.orders.missingFieldLabels ?? []).length ? `，缺列 ${status.tables.orders.missingFieldLabels.join('、')}` : ''}
       </p>
       <p>
         上次探测：{status.lastProbeAt || '尚未探测'}
@@ -217,16 +219,33 @@ export function FeishuBitablePanel({
   const [planTableId, setPlanTableId] = useState('')
   const [orderTableId, setOrderTableId] = useState('')
   const [planMapping, setPlanMapping] = useState<Record<string, string>>({})
+  const [planProductMapping, setPlanProductMapping] = useState<Record<string, string>>({})
   const [orderMapping, setOrderMapping] = useState<Record<string, string>>({})
+  const [products, setProducts] = useState<Product[]>([])
   const [panel, setPanel] = useState<FeishuSettingsPanel | null>(() => (
     variant === 'settings' && canManage ? readFeishuSettingsPanel() : null
   ))
   const [draftSavedAt, setDraftSavedAt] = useState('')
   const persistReadyRef = useRef(false)
-  const formRef = useRef({ appId, bitableAppToken, planTableId, orderTableId, planMapping, orderMapping })
+  const formRef = useRef({ appId, bitableAppToken, planTableId, orderTableId, planMapping, planProductMapping, orderMapping })
   const persistDraftNowRef = useRef<() => void>(() => undefined)
 
-  formRef.current = { appId, bitableAppToken, planTableId, orderTableId, planMapping, orderMapping }
+  formRef.current = { appId, bitableAppToken, planTableId, orderTableId, planMapping, planProductMapping, orderMapping }
+
+  useEffect(() => {
+    let active = true
+    rows<Product>('/api/products')
+      .then((data) => {
+        if (!active) return
+        setProducts(Array.isArray(data) ? data : [])
+      })
+      .catch(() => {
+        // Silently ignore
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   const applyStatus = useCallback((next: FeishuBitablePublicStatus, draft = variant === 'settings' ? readFeishuSettingsDraft(draftOwnerId) : null) => {
     const nextPlanTableId = draft?.planTableId ?? next.tables.plans.tableId ?? ''
@@ -234,12 +253,14 @@ export function FeishuBitablePanel({
     const planFields = fieldNamesForTable(next, nextPlanTableId)
     const orderFields = fieldNamesForTable(next, nextOrderTableId)
     const nextPlanMapping = draft?.planMapping ?? next.mapping.plans
+    const nextPlanProductMapping = draft?.planProductMapping ?? next.mapping.plans.productMapping ?? {}
     const nextOrderMapping = draft?.orderMapping ?? next.mapping.orders
     setStatus(next)
     setAppId(draft?.appId ?? next.appId ?? '')
     setPlanTableId(nextPlanTableId)
     setOrderTableId(nextOrderTableId)
     setPlanMapping(planFields.length ? constrainMappingToFieldNames(nextPlanMapping, planFields, PLAN_MAPPING_FIELDS) : { ...nextPlanMapping })
+    setPlanProductMapping({ ...nextPlanProductMapping })
     setOrderMapping(orderFields.length ? constrainMappingToFieldNames(nextOrderMapping, orderFields, ORDER_MAPPING_FIELDS) : { ...nextOrderMapping })
     setBitableAppToken(draft?.bitableAppToken ?? '')
     setAppSecret('')
@@ -279,9 +300,40 @@ export function FeishuBitablePanel({
       planTableId,
       orderTableId,
       planMapping,
+      planProductMapping,
       orderMapping,
     })
-  }, [appId, bitableAppToken, orderMapping, orderTableId, planMapping, planTableId, status])
+  }, [appId, bitableAppToken, orderMapping, orderTableId, planMapping, planProductMapping, planTableId, status])
+
+  const discoveredProductOptions = useMemo(() => {
+    const selectedField = planMapping.product?.trim()
+    const options = selectedField ? fieldOptionsForTable(status, planTableId, selectedField) : []
+    const fromMapping = Object.keys(planProductMapping)
+    return Array.from(new Set([...options, ...fromMapping])).filter(Boolean)
+  }, [planMapping.product, status, planTableId, planProductMapping])
+
+  const autoMatchedProductId = useCallback((optionName: string): string => {
+    const direct = planProductMapping[optionName]
+    if (direct) return direct
+    const normalized = optionName.normalize('NFKC').trim().replace(/\s+/g, '').toLowerCase()
+    const list = Array.isArray(products) ? products : []
+    const found = list.find((p) => {
+      const pName = (p.product_name || '').normalize('NFKC').trim().replace(/\s+/g, '').toLowerCase()
+      const pCode = (p.product_code || '').normalize('NFKC').trim().replace(/\s+/g, '').toLowerCase()
+      return pName === normalized || pCode === normalized || pName.includes(normalized) || normalized.includes(pName)
+    })
+    return found?.id ?? ''
+  }, [planProductMapping, products])
+
+  const stokaProductSelectOptions = useMemo(() => {
+    const list = Array.isArray(products) ? products : []
+    return list
+      .filter((p) => p && p.status === 'active')
+      .map((p) => ({
+        value: p.id,
+        label: `${p.product_name}（${p.product_code} · ${p.box_weight_kg}kg/箱）`,
+      }))
+  }, [products])
 
   const draftSections = feishuSettingsDraftSections(liveDraft)
 
@@ -371,7 +423,10 @@ export function FeishuBitablePanel({
       return
     }
     if (nextPanel === 'plan-mapping') {
-      setPlanMapping({ ...status.mapping.plans })
+      const resetPlans = status.mapping.plans
+      const planFields = fieldNamesForTable(status, planTableId)
+      setPlanMapping(planFields.length ? constrainMappingToFieldNames(resetPlans, planFields, PLAN_MAPPING_FIELDS) : { ...resetPlans })
+      setPlanProductMapping({ ...(resetPlans.productMapping ?? {}) })
       return
     }
     setOrderMapping({ ...status.mapping.orders })
@@ -380,61 +435,84 @@ export function FeishuBitablePanel({
   async function savePanel(nextPanel: FeishuSettingsPanel) {
     setBusy(true)
     try {
-      const payload = nextPanel === 'credentials'
-        ? { appId: appId.trim(), appSecret: appSecret.trim() || undefined }
-        : nextPanel === 'tables'
-          ? {
-              bitableAppToken: bitableAppToken.trim() || undefined,
-              planTableId,
-              orderTableId,
-            }
-          : nextPanel === 'plan-mapping'
-            ? { mapping: { plans: planMapping, orders: status?.mapping.orders ?? {} } }
-            : { mapping: { plans: status?.mapping.plans ?? {}, orders: orderMapping } }
+      let payload: Record<string, unknown>
+      if (nextPanel === 'credentials') {
+        payload = { appId: appId.trim(), appSecret: appSecret.trim() || undefined }
+      } else if (nextPanel === 'tables') {
+        payload = {
+          bitableAppToken: bitableAppToken.trim() || undefined,
+          planTableId,
+          orderTableId,
+        }
+      } else if (nextPanel === 'plan-mapping') {
+        const finalProductMapping = { ...planProductMapping }
+        for (const opt of discoveredProductOptions) {
+          if (!finalProductMapping[opt]) {
+            const autoId = autoMatchedProductId(opt)
+            if (autoId) finalProductMapping[opt] = autoId
+          }
+        }
+        payload = {
+          mapping: {
+            plans: {
+              ...planMapping,
+              productMapping: finalProductMapping,
+            },
+            orders: status?.mapping.orders ?? {},
+          },
+        }
+      } else {
+        payload = { mapping: { plans: status?.mapping.plans ?? {}, orders: orderMapping } }
+      }
       const saved = await putJson<unknown>('/api/feishu-bitable/settings', payload)
       if (!isFeishuBitablePublicStatus(saved)) throw new Error('保存后未返回真实接入状态')
+      const publicSaved: FeishuBitablePublicStatus = saved
       persistReadyRef.current = false
       const remaining = nextPanel === 'credentials'
         ? buildFeishuSettingsDraft({
-            status: saved,
-            appId: saved.appId ?? '',
+            status: publicSaved,
+            appId: publicSaved.appId ?? '',
             bitableAppToken,
             planTableId,
             orderTableId,
             planMapping,
+            planProductMapping,
             orderMapping,
           })
         : nextPanel === 'tables'
           ? buildFeishuSettingsDraft({
-              status: saved,
+              status: publicSaved,
               appId,
               bitableAppToken: '',
-              planTableId: saved.tables.plans.tableId ?? '',
-              orderTableId: saved.tables.orders.tableId ?? '',
+              planTableId: publicSaved.tables.plans.tableId ?? '',
+              orderTableId: publicSaved.tables.orders.tableId ?? '',
               planMapping,
+              planProductMapping,
               orderMapping,
             })
           : nextPanel === 'plan-mapping'
             ? buildFeishuSettingsDraft({
-                status: saved,
+                status: publicSaved,
                 appId,
                 bitableAppToken,
                 planTableId,
                 orderTableId,
-                planMapping: { ...saved.mapping.plans },
+                planMapping: { ...publicSaved.mapping.plans },
+                planProductMapping: { ...(publicSaved.mapping.plans.productMapping ?? {}) },
                 orderMapping,
               })
             : buildFeishuSettingsDraft({
-                status: saved,
+                status: publicSaved,
                 appId,
                 bitableAppToken,
                 planTableId,
                 orderTableId,
                 planMapping,
-                orderMapping: { ...saved.mapping.orders },
+                planProductMapping,
+                orderMapping: { ...publicSaved.mapping.orders },
               })
       writeFeishuSettingsDraft(draftOwnerId, remaining)
-      applyStatus(saved, remaining)
+      applyStatus(publicSaved, remaining)
       persistReadyRef.current = true
       dispatchToast(
         nextPanel === 'credentials'
@@ -643,6 +721,32 @@ export function FeishuBitablePanel({
                     />
                   ))}
                 </FormGrid>
+                {discoveredProductOptions.length > 0 ? (
+                  <div style={{ marginTop: '1rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
+                    <p style={{ fontWeight: 600, marginBottom: '0.25rem' }}>产品对应与箱数自动对齐</p>
+                    <p className="muted" style={{ fontSize: '0.875rem', marginBottom: '0.75rem' }}>
+                      系统已读取飞书「{planMapping.product || '产品'}」列中的产品选项。请为每个飞书选项选择 Stoka 产品，系统将根据产品单箱重量自动对齐箱数。
+                    </p>
+                    <FormGrid>
+                      {discoveredProductOptions.map((optName) => (
+                        <HelpSelect
+                          key={`prod-opt-${optName}`}
+                          label={`飞书选项：${optName}`}
+                          description="对应到 Stoka 产品管理中的产品（含单箱重量）"
+                          value={planProductMapping[optName] ?? autoMatchedProductId(optName)}
+                          onChange={(val) => setPlanProductMapping((current) => ({ ...current, [optName]: val }))}
+                          options={stokaProductSelectOptions}
+                          emptyLabel="请选择 Stoka 产品"
+                          required
+                        />
+                      ))}
+                    </FormGrid>
+                  </div>
+                ) : planMapping.product ? (
+                  <p className="muted" style={{ fontSize: '0.875rem', marginTop: '0.75rem' }}>
+                    未在飞书表中探测到预设产品选项。若飞书单元格中的产品名称或编码与 Stoka 产品一致，系统将在同步时自动识别并对齐箱数。
+                  </p>
+                ) : null}
               </>
             )}
           </>

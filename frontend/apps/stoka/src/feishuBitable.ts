@@ -1,6 +1,20 @@
 export const FEISHU_CAPABILITY_STATUSES = ['unconfigured', 'pending_verification', 'connected'] as const
 export type FeishuCapabilityStatus = (typeof FEISHU_CAPABILITY_STATUSES)[number]
 
+export type FeishuBitableField = {
+  fieldId: string
+  fieldName: string
+  type: string
+  options?: string[]
+}
+
+export type DiscoveredTable = {
+  tableId: string
+  tableName: string
+  fieldNames: string[]
+  fields?: FeishuBitableField[]
+}
+
 export type FeishuBitablePublicStatus = {
   capabilityStatus: FeishuCapabilityStatus
   mode: 'live' | 'mock'
@@ -11,14 +25,14 @@ export type FeishuBitablePublicStatus = {
   bitableAppTokenConfigured: boolean
   bitableAppTokenMasked: string | null
   mapping: {
-    plans: Record<string, string>
-    orders: Record<string, string>
+    plans: Record<string, string> & { productMapping?: Record<string, string> }
+    orders: Record<string, string> & { productMapping?: Record<string, string> }
   }
   tables: {
     plans: FeishuTableCapability
     orders: FeishuTableCapability
   }
-  discoveredTables: Array<{ tableId: string; tableName: string; fieldNames: string[] }>
+  discoveredTables: DiscoveredTable[]
   lastProbeAt: string | null
   lastProbeStatus: string | null
   lastProbeError: string | null
@@ -57,12 +71,10 @@ export const FEISHU_CAPABILITY_LABELS: Record<FeishuCapabilityStatus, string> = 
 
 export const PLAN_MAPPING_FIELDS = [
   { key: 'customer', title: '客户', required: true, help: '试连接后从飞书计划表实际列名中选择。单元格值匹配 Stoka 客户名称、编码或 ID。' },
-  { key: 'product', title: '产品', required: true, help: '试连接后从下拉选择。单元格值匹配 Stoka 产品名称、编码或 ID。' },
-  { key: 'planStartDate', title: '计划开始日期', required: true, help: '试连接后从下拉选择日期列。' },
-  { key: 'planEndDate', title: '计划结束日期', required: true, help: '试连接后从下拉选择日期列。' },
-  { key: 'totalQtyTon', title: '计划总量吨', required: false, help: '与计划总箱数至少选一列。' },
-  { key: 'totalBoxQty', title: '计划总箱数', required: false, help: '与计划总量吨至少选一列。' },
-  { key: 'templateName', title: '分摊模板', required: false, help: '可选。客户有多份模板时需要。' },
+  { key: 'product', title: '产品', required: true, help: '试连接后从下拉选择。选择后可在下方映射飞书产品选项到 Stoka 产品。' },
+  { key: 'planDate', title: '计划月份', required: true, help: '试连接后从下拉选择日期/月份列。系统自动识别整月（首日为开始、末日为结束）。' },
+  { key: 'warehouse', title: '港口大仓', required: true, help: '试连接后从下拉选择。已填好分摊数据的港口大仓。' },
+  { key: 'totalQtyTon', title: '计划总量吨', required: true, help: '试连接后从下拉选择数量吨数列。系统将根据产品箱重自动对齐箱数。' },
 ] as const
 
 export const ORDER_MAPPING_FIELDS = [
@@ -172,6 +184,18 @@ export function fieldNamesForTable(
 ): string[] {
   if (!status || !tableId) return []
   return status.discoveredTables.find((table) => table.tableId === tableId)?.fieldNames ?? []
+}
+
+export function fieldOptionsForTable(
+  status: FeishuBitablePublicStatus | null,
+  tableId: string,
+  fieldName: string,
+): string[] {
+  if (!status || !tableId || !fieldName) return []
+  const table = status.discoveredTables.find((item) => item.tableId === tableId)
+  if (!table || !table.fields) return []
+  const field = table.fields.find((f) => f.fieldName === fieldName)
+  return field?.options ?? []
 }
 
 export function mappingWithDefaults(

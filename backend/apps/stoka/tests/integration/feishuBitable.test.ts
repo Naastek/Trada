@@ -289,4 +289,90 @@ describe('Stoka Feishu Bitable connector', () => {
     ]))
     expect(probed.body.mapping.plans.customer).toBe('')
   })
+
+  it('syncs plans using single month date column, direct warehouse allocation and productMapping', async () => {
+    const customRecordId = 'rec-plan-direct-warehouse-001'
+    const client: FeishuBitableClient = {
+      ...createMockFeishuBitableClient(),
+      async listRecords(_appToken, tableId) {
+        if (tableId !== MOCK_PLAN_TABLE_ID) return createMockFeishuBitableClient().listRecords(_appToken, tableId)
+        return [{
+          recordId: customRecordId,
+          fields: {
+            客户列: '塔斯汀',
+            月份列: '2026-11-01',
+            产品选项: '飞书酥油别名',
+            大仓列: '上海仓',
+            数量吨: 32,
+          },
+        }]
+      },
+    }
+    const { app, pool } = await createFeishuApp(client)
+    const agent = await login(app, 'admin', TEST_ONLY_PASSWORDS.admin)
+
+    await agent.put('/api/feishu-bitable/settings').send({
+      bitableAppToken: MOCK_BITABLE_APP_TOKEN,
+      planTableId: MOCK_PLAN_TABLE_ID,
+      mapping: {
+        plans: {
+          customer: '客户列',
+          planDate: '月份列',
+          product: '产品选项',
+          warehouse: '大仓列',
+          totalQtyTon: '数量吨',
+          productMapping: {
+            飞书酥油别名: '土维艺起酥油',
+          },
+        },
+        orders: {},
+      },
+    }).expect(200)
+
+    const synced = await agent.post('/api/feishu-bitable/sync').expect(200)
+    expect(synced.body.summary).toMatchObject({
+      plansRead: 1,
+      plansUpserted: 1,
+      mappingIssues: [],
+    })
+
+    const planRows = await pool.query<{
+      feishu_record_id: string
+      plan_start_date: string | Date
+      plan_end_date: string | Date
+      total_qty_ton: string
+      total_box_qty: number
+    }>(
+      `select feishu_record_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty
+       from customer_plans
+       where feishu_record_id = $1`,
+      [customRecordId],
+    )
+    expect(planRows.rows).toHaveLength(1)
+    const plan = planRows.rows[0]
+    const startDateStr = typeof plan.plan_start_date === 'string'
+      ? plan.plan_start_date.slice(0, 10)
+      : plan.plan_start_date.toISOString().slice(0, 10)
+    const endDateStr = typeof plan.plan_end_date === 'string'
+      ? plan.plan_end_date.slice(0, 10)
+      : plan.plan_end_date.toISOString().slice(0, 10)
+    expect(startDateStr).toBe('2026-11-01')
+    expect(endDateStr).toBe('2026-11-30')
+    expect(Number(plan.total_qty_ton)).toBe(32)
+    // 32 ton * 1000 kg/ton / 16 kg/box = 2000 boxes
+    expect(plan.total_box_qty).toBe(2000)
+
+    const splitRows = await pool.query<{
+      warehouse_id: string
+      split_box_qty: number
+    }>(
+      `select s.warehouse_id, s.split_box_qty
+       from customer_plan_splits s
+       join customer_plans p on p.id = s.plan_id
+       where p.feishu_record_id = $1`,
+      [customRecordId],
+    )
+    expect(splitRows.rows).toHaveLength(1)
+    expect(splitRows.rows[0].split_box_qty).toBe(2000)
+  })
 })

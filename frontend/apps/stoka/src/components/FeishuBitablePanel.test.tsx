@@ -47,6 +47,9 @@ function publicStatus(overrides: Partial<FeishuBitablePublicStatus> = {}): Feish
 function mockStatus(status: FeishuBitablePublicStatus = publicStatus()) {
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input)
+    if (path.includes('/api/products')) {
+      return new Response(JSON.stringify({ rows: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
     if (path === '/api/feishu-bitable/settings' && init?.method === 'PUT') {
       return new Response(JSON.stringify(status), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }
@@ -172,5 +175,56 @@ describe('FeishuBitablePanel settings editors', () => {
     await user.click(customerSelect)
     expect(await screen.findByRole('option', { name: '客户名称' })).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: '客户' })).not.toBeInTheDocument()
+  })
+
+  it('renders discovered product options and allows mapping them to Stoka products', async () => {
+    const user = userEvent.setup()
+    const base = publicStatus()
+    const probed = {
+      ...base,
+      tables: {
+        plans: {
+          ...base.tables.plans,
+          tableId: 'tblPlans',
+          tableName: '客户计划',
+        },
+        orders: {
+          ...base.tables.orders,
+          tableId: null,
+          tableName: null,
+        },
+      },
+      mapping: {
+        plans: { customer: '客户名称', product: '产品名称', planDate: '月份', warehouse: '仓库', totalQtyTon: '数量' },
+        orders: {},
+      },
+      discoveredTables: [{
+        tableId: 'tblPlans',
+        tableName: '客户计划',
+        fieldNames: ['客户名称', '产品名称', '月份', '仓库', '数量'],
+        fields: [
+          { fieldId: 'fld-p', fieldName: '产品名称', type: 'singleSelect', options: ['土维艺起酥油', '未匹配产品'] },
+        ],
+      }],
+    }
+
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input)
+      if (path.includes('/api/products')) {
+        return new Response(JSON.stringify({
+          rows: [
+            { id: 'prod-001', product_name: '土维艺起酥油', product_code: 'TWY-01', box_weight_kg: '16.00', status: 'active' },
+          ],
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      return new Response(JSON.stringify(probed), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+
+    render(<FeishuBitablePanel variant="settings" canManage draftOwnerId={ownerId} />)
+
+    await user.click(await screen.findByRole('button', { name: '配置计划列映射' }))
+    const dialog = await screen.findByRole('dialog', { name: '配置计划列映射' })
+    expect(within(dialog).getByText(/产品对应与箱数自动对齐/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/飞书选项：土维艺起酥油/)).toBeInTheDocument()
   })
 })

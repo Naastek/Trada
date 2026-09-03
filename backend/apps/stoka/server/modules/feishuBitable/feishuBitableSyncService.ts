@@ -8,7 +8,7 @@ import { logOperation } from '../operationLog/operationLogService.js'
 import {
   FEISHU_BITABLE_SOURCE,
   requiredOrderFieldLabels,
-  requiredPlanFieldLabels,
+  unmappedRequiredPlanFieldLabels,
   type FeishuBitableSyncSummary,
   type MappingIssue,
   parseFieldMapping,
@@ -59,10 +59,34 @@ export async function probeFeishuBitable(pool: Queryable, runtime: FeishuBitable
     const discovered = []
     for (const table of tables) {
       const fields = await client.listFields(resolvedAppToken, table.tableId)
+      const fieldOptionMap = new Map<string, Set<string>>()
+      for (const field of fields) {
+        fieldOptionMap.set(field.fieldName, new Set(field.options ?? []))
+      }
+      try {
+        const sampleRecords = await client.listRecords(resolvedAppToken, table.tableId)
+        for (const record of sampleRecords.slice(0, 100)) {
+          for (const [key, val] of Object.entries(record.fields)) {
+            const str = typeof val === 'string' ? val.trim() : typeof val === 'object' && val && 'text' in val ? String((val as Record<string, unknown>).text ?? '').trim() : ''
+            if (str && str.length < 50 && fieldOptionMap.has(key)) {
+              fieldOptionMap.get(key)!.add(str)
+            }
+          }
+        }
+      } catch {
+        // Sample records are optional
+      }
+
       discovered.push({
         tableId: table.tableId,
         tableName: table.tableName,
         fieldNames: fields.map((field) => field.fieldName),
+        fields: fields.map((field) => ({
+          fieldId: field.fieldId,
+          fieldName: field.fieldName,
+          type: field.type,
+          options: Array.from(fieldOptionMap.get(field.fieldName) ?? []),
+        })),
       })
     }
     await recordProbeResult(pool, {
@@ -199,7 +223,7 @@ export async function syncFeishuBitable(
   const seenOrderIds = new Set<string>()
   const syncPlans = options.syncPlans !== false && Boolean(configured.planTableId)
   const syncOrders = options.syncOrders !== false && Boolean(configured.orderTableId)
-  if (syncPlans && requiredPlanFieldLabels(configured.mapping.plans).some((label) => !label)) {
+  if (syncPlans && unmappedRequiredPlanFieldLabels(configured.mapping.plans, null).length > 0) {
     badRequest('请先试连接，再在「计划列映射」中用下拉选择飞书列')
   }
   if (syncOrders && requiredOrderFieldLabels(configured.mapping.orders).some((label) => !label)) {

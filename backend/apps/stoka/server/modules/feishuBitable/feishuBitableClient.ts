@@ -1,6 +1,6 @@
 export type FeishuBitableClient = {
   listTables(appToken: string): Promise<Array<{ tableId: string; tableName: string }>>
-  listFields(appToken: string, tableId: string): Promise<Array<{ fieldId: string; fieldName: string; type: string }>>
+  listFields(appToken: string, tableId: string): Promise<Array<{ fieldId: string; fieldName: string; type: string; options?: string[] }>>
   listRecords(appToken: string, tableId: string): Promise<Array<{ recordId: string; fields: Record<string, unknown> }>>
   resolveWikiBitableAppToken(wikiNodeToken: string): Promise<string>
 }
@@ -99,10 +99,16 @@ export function createLiveFeishuBitableClient(options: {
       const items = Array.isArray(data.items) ? data.items : []
       return items.map((item) => {
         const row = jsonObject(item)
+        const property = row.property && typeof row.property === 'object' ? (row.property as Record<string, unknown>) : null
+        const rawOptions = property && Array.isArray(property.options) ? property.options : []
+        const options = rawOptions
+          .map((opt) => (opt && typeof opt === 'object' && 'name' in opt ? String(opt.name).trim() : ''))
+          .filter(Boolean)
         return {
           fieldId: String(row.field_id ?? row.fieldId ?? ''),
           fieldName: requiredString(row.field_name ?? row.fieldName, '多维表格字段名'),
           type: String(row.type ?? 'unknown'),
+          options,
         }
       })
     },

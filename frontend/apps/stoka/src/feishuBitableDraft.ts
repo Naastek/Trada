@@ -16,7 +16,9 @@ export type FeishuBitableSettingsDraft = {
   planTableId?: string
   orderTableId?: string
   planMapping?: Record<string, string>
+  planProductMapping?: Record<string, string>
   orderMapping?: Record<string, string>
+  orderProductMapping?: Record<string, string>
   updatedAt: string
 }
 
@@ -67,8 +69,12 @@ export function sanitizeFeishuSettingsDraft(value: unknown): FeishuBitableSettin
   if (orderTableId) draft.orderTableId = orderTableId
   const planMapping = optionalMapping(row.planMapping)
   if (planMapping) draft.planMapping = planMapping
+  const planProductMapping = optionalMapping(row.planProductMapping)
+  if (planProductMapping) draft.planProductMapping = planProductMapping
   const orderMapping = optionalMapping(row.orderMapping)
   if (orderMapping) draft.orderMapping = orderMapping
+  const orderProductMapping = optionalMapping(row.orderProductMapping)
+  if (orderProductMapping) draft.orderProductMapping = orderProductMapping
   return feishuSettingsDraftHasContent(draft) ? draft : null
 }
 
@@ -80,7 +86,9 @@ export function feishuSettingsDraftHasContent(draft: FeishuBitableSettingsDraft 
     || draft.planTableId
     || draft.orderTableId
     || draft.planMapping
-    || draft.orderMapping,
+    || draft.planProductMapping
+    || draft.orderMapping
+    || draft.orderProductMapping,
   )
 }
 
@@ -88,8 +96,8 @@ export function feishuSettingsDraftSections(draft: FeishuBitableSettingsDraft | 
   return {
     credentials: Boolean(draft?.appId),
     tables: Boolean(draft?.bitableAppToken || draft?.planTableId || draft?.orderTableId),
-    planMapping: Boolean(draft?.planMapping),
-    orderMapping: Boolean(draft?.orderMapping),
+    planMapping: Boolean(draft?.planMapping || draft?.planProductMapping),
+    orderMapping: Boolean(draft?.orderMapping || draft?.orderProductMapping),
   }
 }
 
@@ -127,9 +135,11 @@ export function omitFeishuDraftSection(
       break
     case 'plan-mapping':
       delete next.planMapping
+      delete next.planProductMapping
       break
     case 'order-mapping':
       delete next.orderMapping
+      delete next.orderProductMapping
       break
     default: {
       const exhaustive: never = panel
@@ -146,7 +156,9 @@ export function buildFeishuSettingsDraft(input: {
   planTableId: string
   orderTableId: string
   planMapping: Record<string, string>
+  planProductMapping?: Record<string, string>
   orderMapping: Record<string, string>
+  orderProductMapping?: Record<string, string>
 }): FeishuBitableSettingsDraft | null {
   const draft: FeishuBitableSettingsDraft = { updatedAt: new Date().toISOString() }
   if (input.appId.trim() !== (input.status.appId ?? '').trim()) {
@@ -164,8 +176,14 @@ export function buildFeishuSettingsDraft(input: {
   if (!mappingsEqual(input.planMapping, input.status.mapping.plans, PLAN_MAPPING_FIELDS)) {
     draft.planMapping = { ...input.planMapping }
   }
+  if (input.planProductMapping && JSON.stringify(input.planProductMapping) !== JSON.stringify(input.status.mapping.plans.productMapping ?? {})) {
+    draft.planProductMapping = { ...input.planProductMapping }
+  }
   if (!mappingsEqual(input.orderMapping, input.status.mapping.orders, ORDER_MAPPING_FIELDS)) {
     draft.orderMapping = { ...input.orderMapping }
+  }
+  if (input.orderProductMapping && JSON.stringify(input.orderProductMapping) !== JSON.stringify(input.status.mapping.orders.productMapping ?? {})) {
+    draft.orderProductMapping = { ...input.orderProductMapping }
   }
   return sanitizeFeishuSettingsDraft(draft)
 }
