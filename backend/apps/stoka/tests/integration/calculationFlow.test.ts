@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
+import { insertCurrentWeeklyShipmentFixture } from '../fixtures/weeklyShipments'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import type { Queryable, TransactionCapable, TransactionClient } from '../../server/shared/types'
@@ -345,7 +346,7 @@ describe('calculation flow', () => {
   })
 
   it('calculates shortage from customer plan demand with current and ship schedule', async () => {
-    const { app } = await createSeededTestApp()
+    const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
     await agent
@@ -364,24 +365,19 @@ describe('calculation flow', () => {
 
     await agent
       .post('/api/inventories')
-      .send({ id: 'INV-HN-001', warehouseId: 'WH-003', productId: 'SKU-001', onHandQtyTon: 300 })
+      .send({ id: 'INV-HN-001', warehouseId: 'WH-003', productId: 'SKU-001', onHandQtyTon: 300, balanceDate: '2026-06-01' })
       .expect(201)
-
-    await agent
-      .post('/api/shipments')
-      .send({
-        id: 'SHIP-HN-001',
-        shipmentCode: 'SHIP-HN-001',
-        productId: 'SKU-001',
-        quantityTon: 100,
-        destinationPort: '南沙港',
-        targetWarehouseId: 'WH-003',
-        eta: '2026-06-08',
-        customsDays: 1,
-        ciqDays: 0,
-        portToWarehouseDays: 1,
-      })
-      .expect(201)
+    await insertCurrentWeeklyShipmentFixture(pool, {
+      snapshotId: 'SCHEDULE-HN-001',
+      lineId: 'SCHEDULE-LINE-HN-001',
+      productId: 'SKU-001',
+      warehouseId: 'WH-003',
+      quantityTon: 100,
+      scheduleYear: 2026,
+      scheduleWeek: 24,
+      availableDate: '2026-06-14',
+      snapshotDate: '2026-06-01',
+    })
 
     await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
     const result = await agent.get('/api/shortage-worklist?customerId=CUST-001&productId=SKU-001').expect(200)
@@ -781,14 +777,13 @@ describe('calculation flow', () => {
     ).toEqual([{ warehouseId: 'WH-001', quantityTon: 105 }])
   })
 
-  it('creates runway, overstock, shipment delay alerts and replenishment requirements during calculation', async () => {
+  it('creates runway, overstock and replenishment requirements', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
     await agent.patch('/api/parameters/alert_runway_warning_days').send({ value: 14 }).expect(200)
     await agent.patch('/api/parameters/alert_runway_critical_days').send({ value: 7 }).expect(200)
     await agent.patch('/api/parameters/overstock_dos_threshold_days').send({ value: 50 }).expect(200)
-    await agent.patch('/api/parameters/shipment_delay_warn_days').send({ value: 5 }).expect(200)
     await agent.patch('/api/parameters/demand_consumption_lookback_days').send({ value: 30 }).expect(200)
 
     await agent
@@ -798,19 +793,6 @@ describe('calculation flow', () => {
     await agent
       .post('/api/inventories')
       .send({ id: 'INV-OVERSTOCK', warehouseId: 'WH-003', productId: 'SKU-001', onHandQtyTon: 600 })
-      .expect(201)
-    await agent
-      .post('/api/shipments')
-      .send({
-        id: 'SHIP-DELAY-ALERT',
-        shipmentCode: 'SHIP-DELAY-ALERT',
-        productId: 'SKU-001',
-        quantityTon: 400,
-        targetWarehouseId: 'WH-001',
-        eta: '2026-04-01',
-        customsDays: 1,
-        portToWarehouseDays: 1,
-      })
       .expect(201)
     await agent
       .post('/api/customer-orders')
@@ -852,8 +834,6 @@ describe('calculation flow', () => {
       row.alert_type === 'inventory_runway' && row.risk_level === 'P0',
     )).toBe(true)
     expect(alerts.body.rows.some((row: { alert_type: string }) => row.alert_type === 'overstock')).toBe(true)
-    expect(alerts.body.rows.some((row: { alert_type: string }) => row.alert_type === 'shipment_delay')).toBe(true)
-
     const requirements = await pool.query<{ demand_id: string; source: string }>(
       'select demand_id, source from warehouse_replenishment_requirements',
     )

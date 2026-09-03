@@ -21,5 +21,17 @@ The business date as of which every quantity in one confirmed inventory import i
 _Avoid_: Upload Time, File Modification Date
 
 **Inventory Import Preview**:
-The validated, non-writing interpretation of one workbook under one Inventory Import Template and Inventory Balance Date. Confirmation is allowed only while the file, template, and date still match that preview.
+The validated, non-writing interpretation of the C-column current-stock portion of one “库存与在途明细” workbook under one Inventory Import Template and Inventory Balance Date. It is shown together with the weekly-arrival preview; confirmation is allowed only while the file, template, dates, and rules still match that preview.
 _Avoid_: Dry Run Result detached from its inputs
+
+**Inventory and Transit Workspace**:
+The single operational workspace for current physical stock and future weekly arrivals. The historical inventory and shipment URLs both resolve here, but neither creates a separate data flow.
+_Avoid_: Separate Inventory Screen and Shipment Screen
+
+**Weekly Arrival Snapshot**:
+A complete dated statement of forecast arrivals by Product, destination Warehouse and ISO Week. A later confirmed snapshot replaces the current forecast; earlier snapshots remain history.
+_Avoid_: Vessel, Inventory Receipt
+
+**Weekly Arrival**:
+A positive tonnage expected at one Warehouse for one Product in one ISO Week. It becomes available for forecast fulfillment on that week's Sunday, without additional transport or clearance days.
+_Avoid_: Customs Completion, Actual Stock Movement

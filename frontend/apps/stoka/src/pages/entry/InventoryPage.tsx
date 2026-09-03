@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, PackageCheck, Pencil, Settings, Trash2, Upload, Warehouse } from 'lucide-react'
 import type { InventoryRow, Product, WarehouseRow, AppData } from '../../types'
 import { deleteJson, requestJson } from '../../api/client'
-import { n, ton, compactDateTime, inventoryStatusOptions, productName, formatWarehouseName, warehouseName, activeProducts, activeWarehouses, optionLabel, todayLocalDate } from '../../utils/format'
+import { n, ton, compactDateTime, displayDate, inventoryStatusOptions, productName, formatWarehouseName, warehouseName, activeProducts, activeWarehouses, optionLabel, todayLocalDate } from '../../utils/format'
 import {
   Button,
   Checkbox,
@@ -37,6 +37,8 @@ import { Badge } from '../../components/Badge'
 import { useConfirmDialog } from '@trada/ui/surfaces'
 import { parseNumeric12Scale3Text } from '../../businessInputValidation'
 import { pruneSelection, toggleAllSelection, toggleSelection } from '../../demandBulkSelection'
+import { InventoryTransitImportModal } from './InventoryTransitImportModal'
+import { TransitSchedulePanel } from './TransitSchedulePanel'
 
 function scrollToSection(id: string) {
   document.getElementById(id)?.scrollIntoView?.({ block: 'start' })
@@ -160,7 +162,21 @@ function columnOptionLabel(column: InspectedSheet['columns'][number]) {
   return `${column.column} · ${column.header || '未命名列'}`
 }
 
-export function InventoryPage({ data, reload, canEdit = true }: { data: AppData; reload: () => Promise<void>; canEdit?: boolean }) {
+export function InventoryPage({
+  data,
+  reload,
+  canEdit = true,
+  canReadInventory = true,
+  canReadTransit = true,
+  canUploadInventoryTransit = false,
+}: {
+  data: AppData
+  reload: () => Promise<void>
+  canEdit?: boolean
+  canReadInventory?: boolean
+  canReadTransit?: boolean
+  canUploadInventoryTransit?: boolean
+}) {
   type InventoryImportSummary = {
     totalRows: number
     updateRows: number
@@ -180,6 +196,7 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
     on_hand_qty_ton: string
     available_qty_ton: string
     allocated_qty_ton: string
+    balance_date: string | null
     update_time: string
     status: string
     hasRecord: boolean
@@ -188,6 +205,7 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
   const [filters, setFilters] = useState<InventoryTableFilters>({ warehouseId: '', productId: '', status: '' })
   const [sort, setSort] = useState<InventoryTableSort[]>(defaultInventorySorts)
   const [showImportModal, setShowImportModal] = useState(false)
+  const [showInventoryTransitImport, setShowInventoryTransitImport] = useState(false)
   const [showTemplateManager, setShowTemplateManager] = useState(false)
   const [templates, setTemplates] = useState<InventoryImportTemplate[]>([])
   const [selectedTemplateId, setSelectedTemplateId] = useState('')
@@ -437,24 +455,12 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
     }
   }
 
-  function openInventoryImport() {
-    selectedImportFileRef.current = null
-    importFlow.reset()
-    setBalanceDate(todayLocalDate())
-    setSelectedTemplateId('')
-    setTemplateMode('select')
-    setInspectedSheets([])
-    setInspectError('')
-    setShowTemplateManager(false)
-    setShowImportModal(true)
-    void loadTemplates(true)
-  }
-
   function openTemplateManager() {
     if (templatesLoadingRef.current) return
     setTemplateMode('select')
     setTemplateSaveError('')
     setShowTemplateManager(true)
+    void loadTemplates()
   }
 
   function closeTemplateManager() {
@@ -618,6 +624,7 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
       on_hand_qty_ton: existing.on_hand_qty_ton,
       available_qty_ton: String(existing.available_qty_ton),
       allocated_qty_ton: existing.allocated_qty_ton,
+      balance_date: existing.balance_date ?? null,
       update_time: existing.update_time,
       status: existing.status,
       hasRecord: true,
@@ -640,6 +647,7 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
             on_hand_qty_ton: '0',
             available_qty_ton: '0',
             allocated_qty_ton: '0',
+            balance_date: null,
             update_time: '',
             status: 'normal',
             hasRecord: false,
@@ -963,6 +971,7 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
     { key: 'onHand', title: '库存余量', width: 'quantity', sortField: 'onHand', render: (row) => ton(row.on_hand_qty_ton) },
     { key: 'allocated', title: '已分配', width: 'quantity', sortField: 'allocated', render: (row) => ton(row.allocated_qty_ton) },
     { key: 'available', title: '未分配', width: 'quantity', sortField: 'available', render: (row) => ton(row.available_qty_ton) },
+    { key: 'balanceDate', title: '库存快照日期', width: 'date', render: (row) => displayDate(row.balance_date) },
     { key: 'updated', title: '更新', width: 'date', sortField: 'updated', render: (row) => compactDateTime(String(row.update_time)) },
     {
       key: 'status',
@@ -999,9 +1008,16 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
 
   return (
     <Page
-      title="库存录入"
+      title="库存与在途"
+      action={canUploadInventoryTransit || canEdit ? (
+        <PageActions>
+          {canUploadInventoryTransit ? <Button icon={<Upload size={15} />} variant="primary" onClick={() => setShowInventoryTransitImport(true)}>上传库存与在途</Button> : null}
+          {canEdit ? <Button icon={<Settings size={15} />} onClick={openTemplateManager}>管理导入模板</Button> : null}
+        </PageActions>
+      ) : undefined}
     >
       <Stack>
+        {canReadInventory ? <>
         <SummaryStrip
           label="库存录入概览"
           items={[
@@ -1426,14 +1442,6 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
             hint={canEdit ? undefined : '当前账号仅可查看库存，不能修改'}
             actions={(
               <PageActions>
-                {canEdit ? (
-                  <Button
-                    icon={<Upload size={15} />}
-                    onClick={openInventoryImport}
-                  >
-                    上传库存数据
-                  </Button>
-                ) : null}
                 <Button
                   disabled={!hasInventoryControls}
                   onClick={() => {
@@ -1475,6 +1483,14 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
           />
           </Panel>
         </div>
+        </> : null}
+        <TransitSchedulePanel data={data} canRead={canReadTransit} />
+        <InventoryTransitImportModal
+          open={showInventoryTransitImport}
+          onClose={() => setShowInventoryTransitImport(false)}
+          onCompleted={setMessage}
+          reload={reload}
+        />
         {confirmDialog}
       </Stack>
     </Page>

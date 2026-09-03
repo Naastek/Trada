@@ -86,6 +86,7 @@ const STOKA_ROLE_LABELS: Record<string, string> = {
 const PLAN_MODEL_VIEWS = new Set(['coverage_board', 'full_matrix', 'warehouse_inventory', 'shortage_worklist', 'sku_trend', 'demands', 'outbound_registration'])
 const INTERNAL_DRILLDOWN_VIEWS = new Set(['sku_trend'])
 const INVENTORY_WRITE_ROLES = new Set(['admin', 'sales_assistant', 'upstream_china'])
+const SHIPMENT_WRITE_ROLES = new Set(['admin', 'sales_assistant', 'upstream_singapore'])
 
 const WORKBENCH_SUBVIEWS: Array<{ id: WorkbenchSubview; label: string }> = [
   { id: 'overview', label: '总览' },
@@ -111,6 +112,22 @@ function canRenderActiveView(viewId: string, user: User) {
 
 function canWriteInventory(user: User) {
   return hasStokaPermission(user, 'entry.inventory.write', [...INVENTORY_WRITE_ROLES])
+}
+
+function canReadInventory(user: User) {
+  return hasStokaPermission(user, 'entry.inventory.read', ['admin', 'sales_assistant', 'upstream_china', 'key_account'])
+}
+
+function canReadTransit(user: User) {
+  return hasStokaPermission(user, 'entry.shipments.read', ['admin', 'sales_assistant', 'upstream_singapore', 'key_account'])
+}
+
+function canWriteTransit(user: User) {
+  return hasStokaPermission(user, 'entry.shipments.write', [...SHIPMENT_WRITE_ROLES])
+}
+
+function canUploadInventoryTransit(user: User) {
+  return canWriteInventory(user) && canWriteTransit(user)
 }
 
 function removePassAuthDebugQuery() {
@@ -261,14 +278,15 @@ function StokaWorkspace({
         .filter((group) => group.items.length > 0),
     [user],
   )
+  const activeWorkspaceView = activeView === 'shipments' ? 'inventory' : activeView
   const activeViewLabel = useMemo(
     () => {
-      if (activeView === 'sku_trend') return 'SKU 时间线'
-      return visibleNavGroups.flatMap((group) => group.items).find((item) => item.id === activeView)?.label ?? '全盘透视'
+      if (activeWorkspaceView === 'sku_trend') return 'SKU 时间线'
+      return visibleNavGroups.flatMap((group) => group.items).find((item) => item.id === activeWorkspaceView)?.label ?? '全盘透视'
     },
-    [activeView, visibleNavGroups],
+    [activeWorkspaceView, visibleNavGroups],
   )
-  const activeNavView = activeView === 'sku_trend' ? 'full_matrix' : activeView
+  const activeNavView = activeWorkspaceView === 'sku_trend' ? 'full_matrix' : activeWorkspaceView
   const canOpenInventoryTimeline = canAccessView('full_matrix', user)
 
   useEffect(() => {
@@ -566,7 +584,7 @@ function StokaWorkspace({
       case 'outbound_registration':
         return <OutboundRegistrationPage data={data} reload={reload} user={user} planModel={planModel} canEdit={hasStokaPermission(user, 'entry.outbound_registration.write')} />
       case 'inventory':
-        return <InventoryPage data={data} reload={reload} canEdit={canWriteInventory(user)} />
+        return <InventoryPage data={data} reload={reload} canEdit={canWriteInventory(user)} canReadInventory={canReadInventory(user)} canReadTransit={canReadTransit(user)} canUploadInventoryTransit={canUploadInventoryTransit(user)} />
       case 'sku_trend':
         return (
           <InventoryTimelinePage
@@ -581,10 +599,10 @@ function StokaWorkspace({
           <ShipmentPage
             data={data}
             reload={reload}
-            initialContext={analysisContext}
-            canEdit={hasStokaPermission(user, 'entry.shipments.write', ['admin', 'sales_assistant', 'upstream_singapore'])}
-            canEnterInventory={canWriteInventory(user)}
-            canManageParameters={hasStokaPermission(user, 'system.parameters.manage')}
+            canEdit={canWriteInventory(user)}
+            canReadInventory={canReadInventory(user)}
+            canReadTransit={canReadTransit(user)}
+            canUploadInventoryTransit={canUploadInventoryTransit(user)}
           />
         )
       case 'products':

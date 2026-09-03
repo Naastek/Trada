@@ -16,6 +16,7 @@ export type XlsxImportPreview<Summary> = {
 
 type BoundPreview<Summary> = {
   file: File
+  bindingKey: string
   requestId: number
   preview: XlsxImportPreview<Summary>
 }
@@ -26,21 +27,28 @@ export function useXlsxImport<Summary extends { errorRows: number }>({
   previewErrorFallback,
   confirmErrorFallback,
   onMessage,
+  buildFormData,
+  bindingKey = '',
 }: {
   previewEndpoint: () => string
   confirmEndpoint: () => string
   previewErrorFallback: string
   confirmErrorFallback: string
   onMessage: (message: string) => void
+  /** Extra multipart fields that are part of the server-issued preview token. */
+  buildFormData?: (file: File) => FormData
+  /** Any non-file input that invalidates a preview token. */
+  bindingKey?: string
 }) {
   const [file, setFile] = useState<File | null>(null)
   const [boundPreview, setBoundPreview] = useState<BoundPreview<Summary> | null>(null)
   const [busy, setBusy] = useState(false)
   const selectedFileRef = useRef<File | null>(null)
   const previewRequestIdRef = useRef(0)
-  const preview = boundPreview?.file === file ? boundPreview.preview : null
+  const preview = boundPreview?.file === file && boundPreview.bindingKey === bindingKey ? boundPreview.preview : null
 
   function formData(sourceFile: File) {
+    if (buildFormData) return buildFormData(sourceFile)
     const body = new FormData()
     body.append('file', sourceFile)
     return body
@@ -77,7 +85,7 @@ export function useXlsxImport<Summary extends { errorRows: number }>({
         body: formData(previewFile),
       })
       if (selectedFileRef.current === previewFile && previewRequestIdRef.current === requestId) {
-        setBoundPreview({ file: previewFile, requestId, preview: nextPreview })
+        setBoundPreview({ file: previewFile, bindingKey, requestId, preview: nextPreview })
       }
     } catch (error) {
       if (selectedFileRef.current === previewFile && previewRequestIdRef.current === requestId) {
@@ -91,7 +99,7 @@ export function useXlsxImport<Summary extends { errorRows: number }>({
   }
 
   async function runConfirm<Result>(): Promise<Result | null> {
-    if (!file || !boundPreview || boundPreview.file !== file || boundPreview.preview.summary.errorRows > 0) return null
+    if (!file || !boundPreview || boundPreview.file !== file || boundPreview.bindingKey !== bindingKey || boundPreview.preview.summary.errorRows > 0) return null
     onMessage('')
     setBusy(true)
     try {

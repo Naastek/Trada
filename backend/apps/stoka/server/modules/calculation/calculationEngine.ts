@@ -21,7 +21,6 @@ const defaultAlertParams: AlertParams = {
   runwayWarningDays: 14,
   runwayCriticalDays: 7,
   overstockDosThresholdDays: 60,
-  shipmentDelayWarnDays: 5,
 }
 
 export function calculateCurrentAvailableInventory(input: {
@@ -249,26 +248,6 @@ export function detectInventoryAlerts(
   return alerts
 }
 
-export function detectShipmentDelayAlerts(
-  shipments: ShipmentInput[],
-  today: string,
-  params: AlertParams,
-): AlertOutput[] {
-  return shipments
-    .filter((shipment) => daysBetween(shipment.expectedAvailableDate, today) >= params.shipmentDelayWarnDays)
-    .map((shipment) => ({
-      alertType: 'shipment_delay',
-      riskLevel: 'P1' as const,
-      customerId: null,
-      warehouseId: shipment.warehouseId,
-      productId: shipment.productId,
-      affectedQtyTon: shipment.quantityTon,
-      affectedDate: shipment.expectedAvailableDate,
-      reason: '船期安排最快可用日已超过预警阈值',
-      suggestedAction: '确认船期安排到港、清关或 CIQ 发证延误',
-    }))
-}
-
 export function calculateAllocationPlan(input: CalculationInput): CalculationResult {
   const allocations: AllocationOutput[] = []
   const shortages: ShortageOutput[] = []
@@ -447,7 +426,6 @@ export function calculateAllocationPlan(input: CalculationInput): CalculationRes
     alerts: [
       ...alerts,
       ...detectInventoryAlerts(runways, params),
-      ...detectShipmentDelayAlerts(input.shipments, input.today, params),
     ],
     replenishmentRequirements: [...replenishmentRequirementBuckets.values()],
   }

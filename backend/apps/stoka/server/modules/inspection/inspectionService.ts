@@ -1,8 +1,8 @@
+import { weeklyShipmentSupplySql } from '../shipment/shipmentScheduleSupply.js'
 import { addDays, dateOnly, daysBetween, endOfIsoWeek, getIsoWeek, isDateOnly, startOfIsoWeek, today as currentDate } from '../../shared/dates.js'
 import { badRequest } from '../../shared/errors.js'
 import {
   enteredShipmentArrivalPredicate,
-  pendingShipmentArrivalPredicate,
 } from '../shared/shipmentArrival.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
 import type { Queryable } from '../../shared/types.js'
@@ -598,11 +598,10 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
               coalesce(s.expected_warehouse_date, s.expected_available_date) as date,
               s.quantity_ton, s.eta, s.expected_warehouse_date, s.expected_available_date,
               s.status, s.remark, s.updated_at
-       from shipments s
+       from ${weeklyShipmentSupplySql()} s
        where ($1::text is null or s.product_id = $1)
          ${inboundScopeClause}
          and s.status not in ('cancelled', 'deleted')
-         and ${pendingShipmentArrivalPredicate('s')}
          and ($4::text is null or s.target_warehouse_id = $4)
        union all
        select s.id, s.shipment_code,
@@ -618,8 +617,9 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
          ${enteredShipmentDateClause}
          and ($4::text is null or s.target_warehouse_id = $4)
      )
-     select id, shipment_code, date, quantity_ton, eta, expected_warehouse_date,
-            expected_available_date, status, remark, updated_at
+     select id, shipment_code, to_char(date, 'YYYY-MM-DD') as date, quantity_ton, to_char(eta, 'YYYY-MM-DD') as eta,
+            to_char(expected_warehouse_date, 'YYYY-MM-DD') as expected_warehouse_date,
+            to_char(expected_available_date, 'YYYY-MM-DD') as expected_available_date, status, remark, updated_at
      from scoped_shipments
      where date >= $2
        and date <= $3
@@ -677,18 +677,9 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
            where ($1::text is null or ship.product_id = $1)
              ${fallbackInboundProductScope ? `and ${fallbackInboundProductScope}` : ''}
              and ship.status not in ('cancelled', 'deleted')
-             and (
-               (
-                 ${pendingShipmentArrivalPredicate('ship')}
-                 and coalesce(ship.expected_warehouse_date, ship.expected_available_date) >= $2
-                 and coalesce(ship.expected_warehouse_date, ship.expected_available_date) < $3
-               )
-               or (
-                 ${enteredShipmentArrivalPredicate('ship')}
-                 and coalesce(entry_snap.balance_date, ship.inventory_entered_at::date) >= $2
-                 and coalesce(entry_snap.balance_date, ship.inventory_entered_at::date) < $3
-               )
-             )
+             and ${enteredShipmentArrivalPredicate('ship')}
+             and coalesce(entry_snap.balance_date, ship.inventory_entered_at::date) >= $2
+             and coalesce(entry_snap.balance_date, ship.inventory_entered_at::date) < $3
              and ($4::text is null or ship.target_warehouse_id = $4)
          ), 0) as inbound_qty,
          coalesce((
@@ -848,14 +839,15 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
   )
 
   const shipments = await pool.query<FullMatrixDetailShipmentRow>(
-    `select id, shipment_code, quantity_ton, eta, expected_warehouse_date, expected_available_date,
-            coalesce(expected_warehouse_date, expected_available_date) as inbound_date,
+    `select id, shipment_code, quantity_ton, to_char(eta, 'YYYY-MM-DD') as eta,
+            to_char(expected_warehouse_date, 'YYYY-MM-DD') as expected_warehouse_date,
+            to_char(expected_available_date, 'YYYY-MM-DD') as expected_available_date,
+            to_char(coalesce(expected_warehouse_date, expected_available_date), 'YYYY-MM-DD') as inbound_date,
             status, remark, updated_at
-     from shipments
+     from ${weeklyShipmentSupplySql()} shipments
      where product_id = $1
        and target_warehouse_id = $2
        and status not in ('cancelled', 'deleted')
-       and ${pendingShipmentArrivalPredicate('shipments')}
        and coalesce(expected_warehouse_date, expected_available_date) >= $3
        and coalesce(expected_warehouse_date, expected_available_date) <= $4
      order by coalesce(expected_warehouse_date, expected_available_date), shipment_code, id`,
@@ -1041,13 +1033,12 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
             sh.target_warehouse_id as "warehouseId",
             w.warehouse_code as "warehouseCode",
             w.warehouse_name as "warehouseName",
-            coalesce(sh.expected_warehouse_date, sh.expected_available_date) as event_date,
+            to_char(coalesce(sh.expected_warehouse_date, sh.expected_available_date), 'YYYY-MM-DD') as event_date,
             coalesce(sum(sh.quantity_ton), 0) as qty
-     from shipments sh
+     from ${weeklyShipmentSupplySql()} sh
      join products p on p.id = sh.product_id
      join warehouses w on w.id = sh.target_warehouse_id
      where sh.status not in ('cancelled', 'deleted')
-       and ${pendingShipmentArrivalPredicate('sh')}
        and p.status = 'active'
        and w.status = 'active'
        and coalesce(sh.expected_warehouse_date, sh.expected_available_date) >= $1

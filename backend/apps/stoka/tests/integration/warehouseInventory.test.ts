@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
+import { insertCurrentWeeklyShipmentFixture } from '../fixtures/weeklyShipments'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import { createSeededTestApp } from '../fixtures/testApp'
@@ -376,6 +377,17 @@ describe('warehouse inventory overview', () => {
            inventory_entry_snapshot_id = 'IS-HISTORY-SHIP'
        where id = 'SHIP-ENTERED'`,
     )
+    await insertCurrentWeeklyShipmentFixture(pool, {
+      snapshotId: 'SCHEDULE-HISTORY-EXPECTED',
+      lineId: 'SCHEDULE-LINE-HISTORY-EXPECTED',
+      productId: 'SKU-001',
+      warehouseId: 'WH-001',
+      quantityTon: 12,
+      scheduleYear: 2026,
+      scheduleWeek: 23,
+      availableDate: '2026-06-07',
+      snapshotDate: '2026-06-01',
+    })
     await pool.query(
       `insert into operation_logs
         (id, user_id, action_type, object_type, object_id, new_value, reason, created_at)
@@ -417,15 +429,15 @@ describe('warehouse inventory overview', () => {
       }),
       expect.objectContaining({
         kind: 'expected',
-        source: 'shipment:SHIP-EXPECTED',
-        shipmentId: 'SHIP-EXPECTED',
-        shipmentCode: 'SHIP-EXPECTED',
+        source: 'shipment:SCHEDULE-LINE-HISTORY-EXPECTED',
+        shipmentId: 'SCHEDULE-LINE-HISTORY-EXPECTED',
+        shipmentCode: '2026-W23',
         qtyTon: '12.000',
       }),
     ]))
     expect(history.body.points
       .filter((point: { kind: string }) => point.kind === 'expected')
-      .map((point: { shipmentId: string }) => point.shipmentId)).toEqual(['SHIP-EXPECTED'])
+      .map((point: { shipmentId: string }) => point.shipmentId)).toEqual(['SCHEDULE-LINE-HISTORY-EXPECTED'])
   })
 
   it('filters inventory history by the current user customer scope', async () => {
@@ -518,27 +530,27 @@ describe('warehouse inventory overview', () => {
 
     await admin
       .post('/api/inventories')
-      .send({ id: 'INV-OVERVIEW-SCOPE-REQ', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 10 })
+      .send({ id: 'INV-OVERVIEW-SCOPE-REQ', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 10, balanceDate: '2026-06-01' })
       .expect(201)
     await admin
       .post('/api/inventories')
-      .send({ id: 'INV-OVERVIEW-SCOPE-SUB', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 20 })
+      .send({ id: 'INV-OVERVIEW-SCOPE-SUB', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 20, balanceDate: '2026-06-01' })
       .expect(201)
     await admin
       .post('/api/inventories')
-      .send({ id: 'INV-OVERVIEW-SCOPE-OUT', warehouseId: 'WH-001', productId: 'SKU-SCOPE-OUT', onHandQtyTon: 999 })
+      .send({ id: 'INV-OVERVIEW-SCOPE-OUT', warehouseId: 'WH-001', productId: 'SKU-SCOPE-OUT', onHandQtyTon: 999, balanceDate: '2026-06-01' })
       .expect(201)
-    await admin
-      .post('/api/shipments')
-      .send({
-        id: 'SHIP-OVERVIEW-SCOPE-OUT',
-        shipmentCode: 'SHIP-OVERVIEW-SCOPE-OUT',
-        productId: 'SKU-SCOPE-OUT',
-        quantityTon: 888,
-        targetWarehouseId: 'WH-001',
-        eta: '2026-06-01',
-      })
-      .expect(201)
+    await insertCurrentWeeklyShipmentFixture(pool, {
+      snapshotId: 'SCHEDULE-OVERVIEW-SCOPE-OUT',
+      lineId: 'SCHEDULE-LINE-OVERVIEW-SCOPE-OUT',
+      productId: 'SKU-SCOPE-OUT',
+      warehouseId: 'WH-001',
+      quantityTon: 888,
+      scheduleYear: 2026,
+      scheduleWeek: 23,
+      availableDate: '2026-06-07',
+      snapshotDate: '2026-06-01',
+    })
 
     const overview = await jessie
       .get('/api/warehouse-inventory/overview?today=2026-06-09&horizonDays=60')

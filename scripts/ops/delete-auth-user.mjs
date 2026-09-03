@@ -72,6 +72,8 @@ const STOKA_USER_REFERENCE_CONTRACT = Object.freeze([
   'public.platform_session_reauth_blocks.stoka_user_id:NO:NO ACTION',
   'public.restore_jobs.requested_by:YES:NO ACTION',
   'public.shipment_import_mappings.updated_by:YES:NO ACTION',
+  'public.shipment_schedule_previews.actor_id:NO:CASCADE',
+  'public.shipment_schedule_snapshots.confirmed_by:YES:NO ACTION',
   'public.shipments.inventory_entered_by:YES:NO ACTION',
   'public.shipments.inventory_reminder_notified_by:YES:NO ACTION',
   'public.user_customer_scopes.user_id:NO:CASCADE',
@@ -95,6 +97,8 @@ const STOKA_ERASURE_SUMMARY_KEYS = Object.freeze([
   'platform_session_reauth_blocks',
   'restore_jobs_requested_by',
   'shipment_import_mappings_updated_by',
+  'shipment_schedule_previews',
+  'shipment_schedule_snapshots_confirmed_by',
   'shipments_inventory_entered_by',
   'shipments_inventory_reminder_notified_by',
   'shortages_owner',
@@ -6072,24 +6076,24 @@ export function assertStokaErasureSummary(summary, { requireErased = false } = {
 function stokaOperationLogPredicate(authExpr) {
   return `(
     user_id in (select id from target)
-    or trada_jsonb_contains_identity(old_value, ${authExpr})
-    or trada_jsonb_contains_identity(new_value, ${authExpr})
+    or pg_temp.trada_jsonb_contains_identity(old_value, ${authExpr})
+    or pg_temp.trada_jsonb_contains_identity(new_value, ${authExpr})
     or strpos(coalesce(reason, ''), ${authExpr}) > 0
-    or trada_jsonb_contains_identity(old_value, (select id from target limit 1))
-    or trada_jsonb_contains_identity(new_value, (select id from target limit 1))
+    or pg_temp.trada_jsonb_contains_identity(old_value, (select id from target limit 1))
+    or pg_temp.trada_jsonb_contains_identity(new_value, (select id from target limit 1))
     or strpos(coalesce(reason, ''), (select id from target limit 1)) > 0
     or exists (
       select 1 from target
       where (
         target.username <> '' and (
-          trada_jsonb_contains_identity(operation_logs.old_value, target.username)
-          or trada_jsonb_contains_identity(operation_logs.new_value, target.username)
+          pg_temp.trada_jsonb_contains_identity(operation_logs.old_value, target.username)
+          or pg_temp.trada_jsonb_contains_identity(operation_logs.new_value, target.username)
           or strpos(coalesce(operation_logs.reason, ''), target.username) > 0
         )
       ) or (
         target.display_name <> '' and (
-          trada_jsonb_contains_identity(operation_logs.old_value, target.display_name)
-          or trada_jsonb_contains_identity(operation_logs.new_value, target.display_name)
+          pg_temp.trada_jsonb_contains_identity(operation_logs.old_value, target.display_name)
+          or pg_temp.trada_jsonb_contains_identity(operation_logs.new_value, target.display_name)
           or strpos(coalesce(operation_logs.reason, ''), target.display_name) > 0
         )
       )
@@ -6126,6 +6130,8 @@ function stokaTargetSnapshotExpression(authExpr) {
       'inventory_import_templates', ${stokaJsonRows('inventory_import_templates', 'created_by in (select id from target)')},
       'inventory_snapshots', ${stokaJsonRows('inventory_snapshots', 'operator_id in (select id from target)')},
       'shipment_import_mappings', ${stokaJsonRows('shipment_import_mappings', 'updated_by in (select id from target)')},
+      'shipment_schedule_previews', ${stokaJsonRows('shipment_schedule_previews', 'actor_id in (select id from target)', 'token_hash')},
+      'shipment_schedule_snapshots', ${stokaJsonRows('shipment_schedule_snapshots', 'confirmed_by in (select id from target)')},
       'shipments', ${stokaJsonRows('shipments', 'inventory_reminder_notified_by in (select id from target) or inventory_entered_by in (select id from target)')},
       'calculation_runs', ${stokaJsonRows('calculation_runs', 'triggered_by in (select id from target)')},
       'allocations', ${stokaJsonRows('allocations', 'adjusted_by in (select id from target)')},
@@ -6168,6 +6174,8 @@ union all select 'inventory_import_previews', count(*)::bigint from inventory_im
 union all select 'inventory_import_templates_created_by', count(*)::bigint from inventory_import_templates where created_by in (select id from target)
 union all select 'inventory_snapshots_operator_id', count(*)::bigint from inventory_snapshots where operator_id in (select id from target)
 union all select 'shipment_import_mappings_updated_by', count(*)::bigint from shipment_import_mappings where updated_by in (select id from target)
+union all select 'shipment_schedule_previews', count(*)::bigint from shipment_schedule_previews where actor_id in (select id from target)
+union all select 'shipment_schedule_snapshots_confirmed_by', count(*)::bigint from shipment_schedule_snapshots where confirmed_by in (select id from target)
 union all select 'shipments_inventory_reminder_notified_by', count(*)::bigint from shipments where inventory_reminder_notified_by in (select id from target)
 union all select 'shipments_inventory_entered_by', count(*)::bigint from shipments where inventory_entered_by in (select id from target)
 union all select 'calculation_runs_triggered_by', count(*)::bigint from calculation_runs where triggered_by in (select id from target)
@@ -6199,13 +6207,13 @@ begin
     when 'object' then
       select coalesce(bool_or(
         strpos(entry.key, identity_text) > 0
-        or trada_jsonb_contains_identity(entry.value, identity_text)
+        or pg_temp.trada_jsonb_contains_identity(entry.value, identity_text)
       ), false) into contains_identity
       from jsonb_each(input_value) as entry;
       return contains_identity;
     when 'array' then
       select coalesce(bool_or(
-        trada_jsonb_contains_identity(item.value, identity_text)
+        pg_temp.trada_jsonb_contains_identity(item.value, identity_text)
       ), false) into contains_identity
       from jsonb_array_elements(input_value) as item;
       return contains_identity;
@@ -6271,7 +6279,7 @@ begin
     when 'object' then
       select coalesce(
         jsonb_object_agg(
-          trada_scrub_identity_text(
+          pg_temp.trada_scrub_identity_text(
             entry.key,
             target_auth_user_id,
             target_pseudonym,
@@ -6279,7 +6287,7 @@ begin
             target_username,
             target_display_name
           ),
-          trada_scrub_identity_jsonb(
+          pg_temp.trada_scrub_identity_jsonb(
             entry.value,
             target_auth_user_id,
             target_pseudonym,
@@ -6295,7 +6303,7 @@ begin
     when 'array' then
       select coalesce(
         jsonb_agg(
-          trada_scrub_identity_jsonb(
+          pg_temp.trada_scrub_identity_jsonb(
             item.value,
             target_auth_user_id,
             target_pseudonym,
@@ -6309,7 +6317,7 @@ begin
       from jsonb_array_elements(input_value) with ordinality as item(value, ordinality);
       return scrubbed;
     when 'string' then
-      return to_jsonb(trada_scrub_identity_text(
+      return to_jsonb(pg_temp.trada_scrub_identity_text(
         input_value #>> '{}',
         target_auth_user_id,
         target_pseudonym,
@@ -6337,7 +6345,7 @@ updated as (
         when operation_logs.user_id = target.id then null
         else operation_logs.user_id
       end,
-      old_value = trada_scrub_identity_jsonb(
+      old_value = pg_temp.trada_scrub_identity_jsonb(
         old_value,
         current_setting('trada.auth_user_id'),
         current_setting('trada.pseudonym_auth_user_id'),
@@ -6345,7 +6353,7 @@ updated as (
         target.username,
         target.display_name
       ),
-      new_value = trada_scrub_identity_jsonb(
+      new_value = pg_temp.trada_scrub_identity_jsonb(
         new_value,
         current_setting('trada.auth_user_id'),
         current_setting('trada.pseudonym_auth_user_id'),
@@ -6353,7 +6361,7 @@ updated as (
         target.username,
         target.display_name
       ),
-      reason = trada_scrub_identity_text(
+      reason = pg_temp.trada_scrub_identity_text(
         reason,
         current_setting('trada.auth_user_id'),
         current_setting('trada.pseudonym_auth_user_id'),
@@ -6363,23 +6371,23 @@ updated as (
       )
   from target
   where operation_logs.user_id = target.id
-     or trada_jsonb_contains_identity(operation_logs.old_value, current_setting('trada.auth_user_id'))
-     or trada_jsonb_contains_identity(operation_logs.new_value, current_setting('trada.auth_user_id'))
+     or pg_temp.trada_jsonb_contains_identity(operation_logs.old_value, current_setting('trada.auth_user_id'))
+     or pg_temp.trada_jsonb_contains_identity(operation_logs.new_value, current_setting('trada.auth_user_id'))
      or strpos(coalesce(operation_logs.reason, ''), current_setting('trada.auth_user_id')) > 0
-     or trada_jsonb_contains_identity(operation_logs.old_value, target.id)
-     or trada_jsonb_contains_identity(operation_logs.new_value, target.id)
+     or pg_temp.trada_jsonb_contains_identity(operation_logs.old_value, target.id)
+     or pg_temp.trada_jsonb_contains_identity(operation_logs.new_value, target.id)
      or strpos(coalesce(operation_logs.reason, ''), target.id) > 0
      or (
        target.username <> '' and (
-         trada_jsonb_contains_identity(operation_logs.old_value, target.username)
-         or trada_jsonb_contains_identity(operation_logs.new_value, target.username)
+         pg_temp.trada_jsonb_contains_identity(operation_logs.old_value, target.username)
+         or pg_temp.trada_jsonb_contains_identity(operation_logs.new_value, target.username)
          or strpos(coalesce(operation_logs.reason, ''), target.username) > 0
        )
      )
      or (
        target.display_name <> '' and (
-         trada_jsonb_contains_identity(operation_logs.old_value, target.display_name)
-         or trada_jsonb_contains_identity(operation_logs.new_value, target.display_name)
+         pg_temp.trada_jsonb_contains_identity(operation_logs.old_value, target.display_name)
+         or pg_temp.trada_jsonb_contains_identity(operation_logs.new_value, target.display_name)
          or strpos(coalesce(operation_logs.reason, ''), target.display_name) > 0
        )
      )
@@ -6389,7 +6397,7 @@ select 'operation_logs', count(*)::bigint from updated;
 
 with updated as (
   update operation_logs
-  set old_value = trada_scrub_identity_jsonb(
+  set old_value = pg_temp.trada_scrub_identity_jsonb(
         old_value,
         current_setting('trada.auth_user_id'),
         current_setting('trada.pseudonym_auth_user_id'),
@@ -6397,7 +6405,7 @@ with updated as (
         null,
         null
       ),
-      new_value = trada_scrub_identity_jsonb(
+      new_value = pg_temp.trada_scrub_identity_jsonb(
         new_value,
         current_setting('trada.auth_user_id'),
         current_setting('trada.pseudonym_auth_user_id'),
@@ -6405,7 +6413,7 @@ with updated as (
         null,
         null
       ),
-      reason = trada_scrub_identity_text(
+      reason = pg_temp.trada_scrub_identity_text(
         reason,
         current_setting('trada.auth_user_id'),
         current_setting('trada.pseudonym_auth_user_id'),
@@ -6413,8 +6421,8 @@ with updated as (
         null,
         null
       )
-  where trada_jsonb_contains_identity(old_value, current_setting('trada.auth_user_id'))
-     or trada_jsonb_contains_identity(new_value, current_setting('trada.auth_user_id'))
+  where pg_temp.trada_jsonb_contains_identity(old_value, current_setting('trada.auth_user_id'))
+     or pg_temp.trada_jsonb_contains_identity(new_value, current_setting('trada.auth_user_id'))
      or strpos(coalesce(reason, ''), current_setting('trada.auth_user_id')) > 0
   returning 1
 )
@@ -6534,6 +6542,23 @@ updated as (
   returning 1
 )
 select 'shipment_import_mappings_updated_by', count(*)::bigint from updated;
+
+with target as (select id from users where auth_user_id = current_setting('trada.auth_user_id')),
+deleted as (
+  delete from shipment_schedule_previews
+  where actor_id in (select id from target)
+  returning 1
+)
+select 'shipment_schedule_previews', count(*)::bigint from deleted;
+
+with target as (select id from users where auth_user_id = current_setting('trada.auth_user_id')),
+updated as (
+  update shipment_schedule_snapshots
+  set confirmed_by = null
+  where confirmed_by in (select id from target)
+  returning 1
+)
+select 'shipment_schedule_snapshots_confirmed_by', count(*)::bigint from updated;
 
 with target as (select id from users where auth_user_id = current_setting('trada.auth_user_id')),
 updated as (
@@ -6670,6 +6695,8 @@ begin
     union all select 1 from inventory_import_templates where created_by in (select id from target)
     union all select 1 from inventory_snapshots where operator_id in (select id from target)
     union all select 1 from shipment_import_mappings where updated_by in (select id from target)
+    union all select 1 from shipment_schedule_previews where actor_id in (select id from target)
+    union all select 1 from shipment_schedule_snapshots where confirmed_by in (select id from target)
     union all select 1 from shipments where inventory_reminder_notified_by in (select id from target) or inventory_entered_by in (select id from target)
     union all select 1 from calculation_runs where triggered_by in (select id from target)
     union all select 1 from allocations where adjusted_by in (select id from target)

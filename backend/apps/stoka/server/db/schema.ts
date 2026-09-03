@@ -411,6 +411,85 @@ export const inventoryImportPreviews = pgTable(
   ],
 )
 
+/** Immutable weekly-arrival workbook snapshots. Only one snapshot can supply the
+ * forecast at a time; earlier snapshots remain auditable history. */
+export const shipmentScheduleSnapshots = pgTable(
+  'shipment_schedule_snapshots',
+  {
+    id: text('id').primaryKey(),
+    snapshotDate: date('snapshot_date').notNull(),
+    scheduleYear: integer('schedule_year').notNull(),
+    // A snapshot preserves the template evidence even after an administrator
+    // deletes that editable inventory-template definition.
+    templateId: text('template_id').notNull(),
+    templateName: text('template_name').notNull(),
+    templateRules: jsonb('template_rules').notNull(),
+    fileSha256: text('file_sha256').notNull(),
+    isCurrent: boolean('is_current').notNull().default(false),
+    confirmedBy: text('confirmed_by').references(() => users.id),
+    confirmedAt: timestamp('confirmed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('uniq_shipment_schedule_current_snapshot').on(table.isCurrent).where(sql`${table.isCurrent}`),
+    index('idx_shipment_schedule_snapshots_date').on(table.snapshotDate.desc(), table.confirmedAt.desc()),
+    check('chk_shipment_schedule_snapshot_year', sql`${table.scheduleYear} between 2000 and 2100`),
+  ],
+)
+
+export const shipmentScheduleLines = pgTable(
+  'shipment_schedule_lines',
+  {
+    id: text('id').primaryKey(),
+    snapshotId: text('snapshot_id')
+      .notNull()
+      .references(() => shipmentScheduleSnapshots.id),
+    productId: text('product_id')
+      .notNull()
+      .references(() => products.id),
+    targetWarehouseId: text('target_warehouse_id')
+      .notNull()
+      .references(() => warehouses.id),
+    quantityTon: numeric('quantity_ton', { precision: 12, scale: 3 }).notNull(),
+    scheduleYear: integer('schedule_year').notNull(),
+    scheduleWeek: integer('schedule_week').notNull(),
+    availableDate: date('available_date').notNull(),
+    sheetName: text('sheet_name').notNull(),
+    rowNumber: integer('row_number').notNull(),
+    columnName: text('column_name').notNull(),
+  },
+  (table) => [
+    unique().on(table.snapshotId, table.productId, table.targetWarehouseId, table.scheduleYear, table.scheduleWeek),
+    index('idx_shipment_schedule_lines_available').on(table.snapshotId, table.availableDate, table.productId, table.targetWarehouseId),
+    check('chk_shipment_schedule_line_quantity', sql`${table.quantityTon} > 0`),
+    check('chk_shipment_schedule_line_week', sql`${table.scheduleWeek} between 1 and 53`),
+    check('chk_shipment_schedule_line_year', sql`${table.scheduleYear} between 2000 and 2100`),
+    check('chk_shipment_schedule_line_sunday', sql`extract(isodow from ${table.availableDate}) = 7`),
+  ],
+)
+
+/** One-use preview receipts bind a confirmation to the exact workbook, template,
+ * requested date/year and the snapshot that was current during preflight. */
+export const shipmentSchedulePreviews = pgTable(
+  'shipment_schedule_previews',
+  {
+    tokenHash: text('token_hash').primaryKey(),
+    actorId: text('actor_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    fileSha256: text('file_sha256').notNull(),
+    templateId: text('template_id')
+      .notNull()
+      .references(() => inventoryImportTemplates.id, { onDelete: 'cascade' }),
+    templateRuleDigest: text('template_rule_digest').notNull(),
+    snapshotDate: date('snapshot_date').notNull(),
+    scheduleYear: integer('schedule_year').notNull(),
+    currentSnapshotId: text('current_snapshot_id').references(() => shipmentScheduleSnapshots.id),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('idx_shipment_schedule_previews_expires_at').on(table.expiresAt)],
+)
+
 export const shipments = pgTable(
   'shipments',
   {

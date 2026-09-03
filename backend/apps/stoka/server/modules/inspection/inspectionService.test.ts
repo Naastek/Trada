@@ -2,13 +2,35 @@ import { newDb } from 'pg-mem'
 import { describe, expect, it } from 'vitest'
 
 import { schemaSql } from '../../db/schemaSql'
+import { insertCurrentWeeklyShipmentFixture } from '../../../tests/fixtures/weeklyShipments'
 import { getFullMatrix, getSkuTrend } from './inspectionService'
 
 async function createTestPool() {
   const db = newDb({ autoCreateForeignKeyIndices: true })
+  db.public.registerFunction({
+    name: 'to_char',
+    args: ['date', 'text'] as never,
+    returns: 'text' as never,
+    implementation: (value: Date, format: string) => {
+      if (format !== 'YYYY-MM-DD') throw new Error('Unsupported test date format')
+      return value.toISOString().slice(0, 10)
+    },
+  })
   db.public.none(schemaSql)
   const { Pool } = db.adapters.createPg()
   const pool = new Pool()
+
+  await pool.query(
+    `insert into users (id, username, display_name, role, password_hash)
+     values ('USER-ADMIN', 'admin', '管理员', 'admin', 'fixture')`,
+  )
+  await pool.query(
+    `insert into inventory_import_templates
+       (id, name, is_default, total_row_policy, sheet_product_mappings,
+        warehouse_column, quantity_column, data_start_row, quantity_unit, warehouse_mappings)
+     values ('INV-IMPORT-TPL-AASTAR', 'fixture inventory template', true, 'ignore', '{}'::jsonb,
+       'B', 'C', 3, 'ton', '{}'::jsonb)`,
+  )
 
   await pool.query(
     `insert into customers (id, customer_code, customer_name)
@@ -62,6 +84,17 @@ async function createTestPool() {
         expected_warehouse_date, expected_available_date, status)
      values ('SHIP-1', 'SHIP-001', 'PROD-1', 80, '上海', 'WH-SH', '2026-06-18', '2026-06-18', 'planned')`,
   )
+  await insertCurrentWeeklyShipmentFixture(pool, {
+    snapshotId: 'SCHEDULE-SNAPSHOT-1',
+    lineId: 'SCHEDULE-LINE-1',
+    productId: 'PROD-1',
+    warehouseId: 'WH-SH',
+    quantityTon: 80,
+    scheduleYear: 2026,
+    scheduleWeek: 25,
+    availableDate: '2026-06-21',
+    snapshotDate: '2026-06-12',
+  })
   await pool.query(
     `insert into inventory_snapshots
        (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, balance_date, snapshot_at, source)
@@ -79,10 +112,9 @@ async function addSkuTrendContributorRows(pool: Awaited<ReturnType<typeof create
      values ('ORDER-CUST-2', 'CUST-2', 'WH-SH', 'PROD-1', '2026-06-17', 70, 7000, 'posted', 'manual')`,
   )
   await pool.query(
-    `insert into shipments
-       (id, shipment_code, product_id, quantity_ton, destination_port, target_warehouse_id,
-        expected_warehouse_date, expected_available_date, status)
-     values ('SHIP-2', 'SHIP-002', 'PROD-1', 20, '上海', 'WH-SH', '2026-06-18', '2026-06-18', 'planned')`,
+    `update shipment_schedule_lines
+     set quantity_ton = 100
+     where id = 'SCHEDULE-LINE-1'`,
   )
 }
 
@@ -136,7 +168,7 @@ describe('getFullMatrix', () => {
       status: 'missing',
       riskLevel: 'P1',
     })
-    expect(cell.inboundEvents).toEqual([{ date: '2026-06-18', qtyTon: '80.000' }])
+    expect(cell.inboundEvents).toEqual([{ date: '2026-06-21', qtyTon: '80.000' }])
   })
 })
 
@@ -194,7 +226,7 @@ describe('getSkuTrend', () => {
       productId: 'PROD-1',
       warehouseId: 'WH-SH',
       from: '2026-06-17',
-      to: '2026-06-18',
+      to: '2026-06-21',
       today: '2026-06-17',
       planModel: 'iso_week_linear',
     })
@@ -220,11 +252,10 @@ describe('getSkuTrend', () => {
       }),
     ])
 
-    const inboundDay = trend.points.find((point) => point.date === '2026-06-18')
+    const inboundDay = trend.points.find((point) => point.date === '2026-06-21')
     expect(inboundDay).toMatchObject({ inboundQtyTon: '100.000' })
     expect(inboundDay?.inboundShipments).toEqual([
-      expect.objectContaining({ id: 'SHIP-1', shipmentCode: 'SHIP-001', qtyTon: '80.000' }),
-      expect.objectContaining({ id: 'SHIP-2', shipmentCode: 'SHIP-002', qtyTon: '20.000' }),
+      expect.objectContaining({ id: 'SCHEDULE-LINE-1', shipmentCode: '2026-W25', qtyTon: '100.000' }),
     ])
   })
 
@@ -354,18 +385,20 @@ describe('getSkuTrend', () => {
          ('INV-OUT-ALL', 'WH-SH', 'PROD-OUT', 999, 999, 0, 0, 0, 'normal')`,
     )
     await pool.query(
-      `insert into shipments
-         (id, shipment_code, product_id, quantity_ton, destination_port, target_warehouse_id,
-          expected_warehouse_date, expected_available_date, status)
+      `insert into shipment_schedule_lines
+         (id, snapshot_id, product_id, target_warehouse_id, quantity_ton, schedule_year, schedule_week,
+          available_date, sheet_name, row_number, column_name)
        values
-         ('SHIP-SUB-ALL', 'SHIP-SUB-ALL', 'PROD-SUB', 7, '上海', 'WH-SH', '2026-06-18', '2026-06-18', 'planned'),
-         ('SHIP-OUT-ALL', 'SHIP-OUT-ALL', 'PROD-OUT', 300, '上海', 'WH-SH', '2026-06-18', '2026-06-18', 'planned')`,
+         ('SCHEDULE-LINE-SUB-ALL', 'SCHEDULE-SNAPSHOT-1', 'PROD-SUB', 'WH-SH', 7, 2026, 25,
+          '2026-06-21', '紫维艺', 3, 'D'),
+         ('SCHEDULE-LINE-OUT-ALL', 'SCHEDULE-SNAPSHOT-1', 'PROD-OUT', 'WH-SH', 300, 2026, 25,
+          '2026-06-21', '紫维艺', 4, 'D')`,
     )
 
     const trend = await getSkuTrend(pool, {
       warehouseId: 'WH-SH',
       from: '2026-06-17',
-      to: '2026-06-18',
+      to: '2026-06-21',
       today: '2026-06-17',
       customerIds: 'CUST-1',
       planModel: 'iso_week_linear',
@@ -373,13 +406,13 @@ describe('getSkuTrend', () => {
 
     expect(trend.productId).toBeNull()
     expect(trend.openingInventoryQtyTon).toBe('70.000')
-    const inboundDay = trend.points.find((point) => point.date === '2026-06-18')
+    const inboundDay = trend.points.find((point) => point.date === '2026-06-21')
     expect(inboundDay).toMatchObject({ inboundQtyTon: '87.000' })
     expect(inboundDay?.inboundShipments.map((shipment) => shipment.id).sort()).toEqual([
-      'SHIP-1',
-      'SHIP-SUB-ALL',
+      'SCHEDULE-LINE-1',
+      'SCHEDULE-LINE-SUB-ALL',
     ])
-    expect(inboundDay?.inboundShipments.some((shipment) => shipment.id === 'SHIP-OUT-ALL')).toBe(false)
+    expect(inboundDay?.inboundShipments.some((shipment) => shipment.id === 'SCHEDULE-LINE-OUT-ALL')).toBe(false)
   })
 
   it('backs out entered shipments and shows their inbound event in fallback trends without opening snapshots', async () => {

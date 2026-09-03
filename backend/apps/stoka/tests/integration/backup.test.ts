@@ -738,6 +738,8 @@ describe('backup api', () => {
     'inventories',
     'inventory_snapshots',
     'shipments',
+    'shipment_schedule_snapshots',
+    'shipment_schedule_lines',
     'shipment_import_mapping_revisions',
     'shipment_import_mappings',
     'calculation_runs',
@@ -1886,7 +1888,21 @@ describe('backup api', () => {
       .toBe(0)
   })
 
-  it('preserves current templates when restoring a schemaVersion 3 backup created before templates existed', async () => {
+  it('rejects a backup missing weekly arrival facts instead of silently clearing them', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    const backup = await agent.post('/api/backups').send({}).expect(201)
+    const payload = JSON.parse(await readFile(backup.body.row.filePath, 'utf8')) as {
+      tables: Record<string, unknown[]>
+    }
+    delete payload.tables.shipment_schedule_snapshots
+    delete payload.tables.shipment_schedule_lines
+    const response = await agent.post('/api/backups/import')
+      .attach('file', Buffer.from(JSON.stringify(payload)), 'before-weekly-arrivals.json').expect(400)
+    expect(response.body.message).toContain('备份不包含周度到货快照')
+  })
+
+  it('preserves current templates when a backup with weekly tables omits template configuration', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
     const backup = await agent.post('/api/backups').send({}).expect(201)

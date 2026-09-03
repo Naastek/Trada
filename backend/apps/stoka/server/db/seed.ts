@@ -112,17 +112,11 @@ const managedStokaUsers = [
 ] as const
 
 const defaultParameters = [
-  ['arrival_delay_days', 0, '可能延迟到港天数', 'time'],
-  ['customs_inspection_days', 0, '海关抽检查验天数', 'time'],
-  ['customs_days', 7, '清关时间天数', 'time'],
-  ['ciq_days', 0, 'CIQ 发证过程天数', 'time'],
-  ['port_to_warehouse_days', 3, '港口运输入仓天数', 'time'],
   ['safety_stock_ratio', 10, '默认安全库存比例', 'inventory'],
   ['planning_buffer_pct', 120, '计划安全库存放大比例', 'inventory'],
   ['alert_runway_warning_days', 14, '库存见底预警天数 (P1)', 'alert'],
   ['alert_runway_critical_days', 7, '库存见底紧急天数 (P0)', 'alert'],
   ['overstock_dos_threshold_days', 60, '压仓 DOS 阈值', 'alert'],
-  ['shipment_delay_warn_days', 5, '船期安排延误预警天数', 'alert'],
   ['risk_lead_p0_days', 7, '风险 P0 提前天数', 'alert'],
   ['risk_lead_p1_days', 14, '风险 P1 提前天数', 'alert'],
   ['risk_lead_p2_days', 30, '风险 P2 提前天数', 'alert'],

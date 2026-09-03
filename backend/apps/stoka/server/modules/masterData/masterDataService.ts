@@ -323,7 +323,7 @@ async function deleteProductPermanently(
          (select count(*)::int from customer_plans where product_id = $1 and status not in ('cancelled', 'deleted')) as customer_plan_count,
          (select count(*)::int from actual_pickups where product_id = $1 and status not in ('cancelled', 'deleted')) as actual_pickup_count,
          (select count(*)::int from inventories where product_id = $1) as inventory_count,
-         (select count(*)::int from shipments where product_id = $1 and status not in ('cancelled', 'deleted')) as shipment_count`,
+         ((select count(*)::int from shipments where product_id = $1 and status not in ('cancelled', 'deleted')) + (select count(*)::int from shipment_schedule_lines where product_id = $1)) as shipment_count`,
       [id],
     )
     const counts = usage.rows[0]
@@ -723,7 +723,7 @@ export async function deleteWarehouse(pool: Queryable, userId: string | undefine
          (select count(*)::int from customer_plan_splits where warehouse_id = $1) as customer_plan_count,
          (select count(*)::int from actual_pickups where warehouse_id = $1 and status not in ('cancelled', 'deleted')) as actual_pickup_count,
          (select count(*)::int from inventories where warehouse_id = $1) as inventory_count,
-         (select count(*)::int from shipments where target_warehouse_id = $1 and status not in ('cancelled', 'deleted')) as shipment_count`,
+         ((select count(*)::int from shipments where target_warehouse_id = $1 and status not in ('cancelled', 'deleted')) + (select count(*)::int from shipment_schedule_lines where target_warehouse_id = $1)) as shipment_count`,
       [id],
     )
     const counts = usage.rows[0]

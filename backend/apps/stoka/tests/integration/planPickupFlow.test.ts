@@ -4,6 +4,7 @@ import ExcelJS from 'exceljs'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import { createSeededTestApp } from '../fixtures/testApp'
+import { insertCurrentWeeklyShipmentFixture } from '../fixtures/weeklyShipments'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
@@ -542,24 +543,15 @@ describe('customer plan and customer order flow', () => {
     )
   })
 
-  it('uses already-warehoused shipments in the non-blocking customer order coverage estimate', async () => {
-    const { app } = await createSeededTestApp()
+  it('uses a Sunday weekly arrival in the non-blocking customer order coverage estimate', async () => {
+    const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
-    await agent
-      .post('/api/shipments')
-      .send({
-        id: 'SHIP-PICKUP-FEASIBLE',
-        shipmentCode: 'SHIP-PICKUP-FEASIBLE',
-        productId: 'SKU-001',
-        quantityTon: '16.000',
-        targetWarehouseId: 'WH-001',
-        eta: '2026-06-01',
-        customsDays: 1,
-        ciqDays: 1,
-        portToWarehouseDays: 1,
-      })
-      .expect(201)
+    await insertCurrentWeeklyShipmentFixture(pool, {
+      snapshotId: 'SHIP-SNAPSHOT-PICKUP-FEASIBLE', lineId: 'SHIP-LINE-PICKUP-FEASIBLE',
+      productId: 'SKU-001', warehouseId: 'WH-001', quantityTon: 16,
+      scheduleYear: 2026, scheduleWeek: 23, availableDate: '2026-06-07', snapshotDate: '2026-06-01',
+    })
 
     const feasibility = await agent
       .post('/api/customer-orders/feasibility')
@@ -576,40 +568,18 @@ describe('customer plan and customer order flow', () => {
     expect(feasibility.body.availableQtyTon).toBe('16.000')
   })
 
-  it('does not double-count shipments already entered into inventory in customer order feasibility', async () => {
+  it('does not double-count a weekly arrival already included in the inventory balance', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
-    await agent
-      .post('/api/shipments')
-      .send({
-        id: 'SHIP-PICKUP-ENTERED',
-        shipmentCode: 'SHIP-PICKUP-ENTERED',
-        productId: 'SKU-001',
-        quantityTon: '16.000',
-        targetWarehouseId: 'WH-001',
-        eta: '2026-06-01',
-        customsDays: 1,
-        ciqDays: 1,
-        portToWarehouseDays: 1,
-      })
-      .expect(201)
-
-    await agent.post('/api/shipments/SHIP-PICKUP-ENTERED/enter-inventory').send({}).expect(200)
-    await pool.query(
-      `update shipments
-       set inventory_entered_at = null
-       where id = 'SHIP-PICKUP-ENTERED'`,
-    )
-
-    const markerOnlyShipment = await pool.query(
-      `select inventory_entered_at, inventory_entry_snapshot_id
-       from shipments
-       where id = 'SHIP-PICKUP-ENTERED'`,
-    )
-    expect(markerOnlyShipment.rows[0]).toMatchObject({
-      inventory_entered_at: null,
-      inventory_entry_snapshot_id: expect.any(String),
+    await agent.post('/api/inventories').send({
+      id: 'INV-PICKUP-WEEKLY-BALANCE', warehouseId: 'WH-001', productId: 'SKU-001',
+      onHandQtyTon: '16.000', balanceDate: '2026-06-07',
+    }).expect(201)
+    await insertCurrentWeeklyShipmentFixture(pool, {
+      snapshotId: 'SHIP-SNAPSHOT-PICKUP-BALANCED', lineId: 'SHIP-LINE-PICKUP-BALANCED',
+      productId: 'SKU-001', warehouseId: 'WH-001', quantityTon: 16,
+      scheduleYear: 2026, scheduleWeek: 23, availableDate: '2026-06-07', snapshotDate: '2026-06-01',
     })
 
     const feasibility = await agent
@@ -628,28 +598,6 @@ describe('customer plan and customer order flow', () => {
     expect(feasibility.body.currentStockQtyTon).toBe('16.000')
     expect(feasibility.body.inboundBeforeOutboundQtyTon).toBe('0.000')
     expect(feasibility.body.shortageQtyTon).toBe('8.000')
-  })
-
-  it('calculates customs and CIQ dates with holidays and makeup workdays', async () => {
-    const { app } = await createSeededTestApp()
-    const agent = await loginAdmin(app)
-
-    await agent.post('/api/business-calendar').send({ date: '2026-06-02', kind: 'holiday', name: '测试节假日' }).expect(201)
-    await agent.post('/api/business-calendar').send({ date: '2026-06-06', kind: 'makeup_workday', name: '测试调休' }).expect(201)
-
-    const response = await agent
-      .post('/api/shipments/calculate-dates')
-      .send({
-        eta: '2026-06-01',
-        customsDays: 2,
-        ciqDays: 1,
-        portToWarehouseDays: 1,
-      })
-      .expect(200)
-
-    expect(response.body.expectedCustomsCompleteDate).toBe('2026-06-04')
-    expect(response.body.expectedCiqCertificationDate).toBe('2026-06-05')
-    expect(response.body.expectedWarehouseDate).toBe('2026-06-06')
   })
 
   it('returns SKU trend points for plan, buffered plan, customer orders and forecast inventory balance', async () => {

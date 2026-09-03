@@ -692,6 +692,9 @@ function parseBackupPayload(raw: string): BackupPayload {
   for (const table of backupTables) {
     const rows = parsed.tables[table]
     if (rows === undefined) {
+      if (table === 'shipment_schedule_snapshots' || table === 'shipment_schedule_lines') {
+        throw new HttpError(400, '备份不包含周度到货快照，请使用更新后的完整 Stoka 备份')
+      }
       if (preserveExistingRowsWhenMissingBackupTableSet.has(table)) {
         continue
       }
@@ -1180,6 +1183,10 @@ async function restoreBackup(
       const calculation = await withRestoreBusinessTransaction(pool, async (client) => {
         phase = 'data_restore'
         const columnsByTable = await readBackupTableColumns(client)
+        // Pending confirmations are tied to the state being replaced, including
+        // snapshot and template references. Revoke them before deleting parents.
+        await client.query('delete from shipment_schedule_previews')
+        await client.query('delete from inventory_import_previews')
         for (const table of [...backupTables].reverse()) {
           if (preserveExistingRowsWhenMissingBackupTableSet.has(table) && payload.tables[table] === undefined) {
             continue
@@ -1190,7 +1197,6 @@ async function restoreBackup(
         }
         // Preview records authorize only a pending import. They are intentionally
         // not business backup data and must not survive a restored data state.
-        await client.query('delete from inventory_import_previews')
         for (const table of backupTables) {
           const rows = payload.tables[table] ?? []
           for (const row of rows) {

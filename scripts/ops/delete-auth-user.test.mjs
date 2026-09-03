@@ -5712,6 +5712,8 @@ test('Stoka SQL clears all user references before deleting the profile', () => {
   assert.match(summarySql, /'inventory_import_templates_created_by'.*from inventory_import_templates/s)
   assert.match(summarySql, /inventory_snapshots_operator_id/)
   assert.match(summarySql, /shipment_import_mappings_updated_by/)
+  assert.match(summarySql, /shipment_schedule_previews/)
+  assert.match(summarySql, /shipment_schedule_snapshots_confirmed_by/)
   assert.match(summarySql, /shipments_inventory_entered_by/)
   assert.match(summarySql, /platform_account_id = :'auth_user_id'/)
   assert.match(summarySql, /platform_session_reauth_blocks/)
@@ -5724,6 +5726,10 @@ test('Stoka SQL clears all user references before deleting the profile', () => {
   assert.match(applySql, /union all select 1 from inventory_import_templates where created_by in \(select id from target\)/)
   assert.match(applySql, /update inventory_snapshots\s+set operator_id = null/)
   assert.match(applySql, /update shipment_import_mappings\s+set updated_by = null/)
+  assert.match(applySql, /delete from shipment_schedule_previews\s+where actor_id in \(select id from target\)/)
+  assert.match(applySql, /update shipment_schedule_snapshots\s+set confirmed_by = null/)
+  assert.match(applySql, /union all select 1 from shipment_schedule_previews where actor_id in \(select id from target\)/)
+  assert.match(applySql, /union all select 1 from shipment_schedule_snapshots where confirmed_by in \(select id from target\)/)
   assert.match(applySql, /update shipments\s+set inventory_reminder_notified_by = null,\s+inventory_entered_by = null/)
   assert.match(applySql, /update calculation_runs\s+set triggered_by = null/)
   assert.match(applySql, /update allocations\s+set adjusted_by = null/)
@@ -5753,6 +5759,8 @@ test('Stoka SQL clears all user references before deleting the profile', () => {
     'inventory_import_templates',
     'inventory_snapshots',
     'shipment_import_mappings',
+    'shipment_schedule_previews',
+    'shipment_schedule_snapshots',
     'shipments',
     'shortages',
     'alerts',
@@ -5760,6 +5768,13 @@ test('Stoka SQL clears all user references before deleting the profile', () => {
   ]) {
     assert.match(snapshotSql, new RegExp(ownershipTable))
   }
+})
+
+test('Stoka identity helpers always resolve in the PostgreSQL temporary schema', () => {
+  const sql = [buildStokaSummarySql(targetAuthUserId), buildStokaTargetSnapshotSql(targetAuthUserId), buildStokaApplySql(targetAuthUserId)].join('\n')
+  assert.doesNotMatch(sql, /(?<![\w.])trada_(?:jsonb_contains_identity|scrub_identity_text|scrub_identity_jsonb)\(/)
+  assert.match(sql, /pg_temp\.trada_jsonb_contains_identity\(/)
+  assert.match(sql, /pg_temp\.trada_scrub_identity_jsonb\(/)
 })
 
 test('Stoka SQL can render a quoted auth id literal for psql command execution', () => {
@@ -5839,6 +5854,8 @@ test('Stoka erasure summary is an executable complete-contract zero-residual gat
     'platform_session_reauth_blocks',
     'restore_jobs_requested_by',
     'shipment_import_mappings_updated_by',
+    'shipment_schedule_previews',
+    'shipment_schedule_snapshots_confirmed_by',
     'shipments_inventory_entered_by',
     'shipments_inventory_reminder_notified_by',
     'shortages_owner',
@@ -5854,6 +5871,12 @@ test('Stoka erasure summary is an executable complete-contract zero-residual gat
     () => assertStokaErasureSummary({ ...zeroSummary, operation_logs: 1 }, { requireErased: true }),
     /residual ownership.*operation_logs/i,
   )
+  for (const key of ['shipment_schedule_previews', 'shipment_schedule_snapshots_confirmed_by']) {
+    assert.throws(
+      () => assertStokaErasureSummary({ ...zeroSummary, [key]: 1 }, { requireErased: true }),
+      new RegExp(`residual ownership.*${key}`, 'i'),
+    )
+  }
   const { users: _users, ...incomplete } = zeroSummary
   assert.throws(
     () => assertStokaErasureSummary(incomplete),
@@ -5864,6 +5887,7 @@ test('Stoka erasure summary is an executable complete-contract zero-residual gat
 test('Stoka operation-log SQL scrubs nested name-only JSON without breaking quotes or backslashes', async () => {
   const { DataType, newDb } = await import('pg-mem')
   const memory = newDb({ noAstCoverageCheck: true })
+  const temporaryFunctions = memory.createSchema('pg_temp')
   const pseudonym = pseudonymizedAuthUserId(targetAuthUserId)
   const username = 'only"name\\user'
   const displayName = 'Only "Display" \\ Folder'
@@ -5904,7 +5928,7 @@ test('Stoka operation-log SQL scrubs nested name-only JSON without breaking quot
     }
     return typeof value === 'string' && value.includes(identity)
   }
-  memory.public.registerFunction({
+  temporaryFunctions.registerFunction({
     name: 'trada_jsonb_contains_identity',
     args: [DataType.jsonb, DataType.text],
     returns: DataType.bool,
@@ -5923,14 +5947,14 @@ test('Stoka operation-log SQL scrubs nested name-only JSON without breaking quot
     returns: DataType.integer,
     implementation: (value, needle) => value.indexOf(needle) + 1,
   })
-  memory.public.registerFunction({
+  temporaryFunctions.registerFunction({
     name: 'trada_scrub_identity_text',
     args: Array(6).fill(DataType.text),
     returns: DataType.text,
     allowNullArguments: true,
     implementation: scrubText,
   })
-  memory.public.registerFunction({
+  temporaryFunctions.registerFunction({
     name: 'trada_scrub_identity_jsonb',
     args: [DataType.jsonb, ...Array(5).fill(DataType.text)],
     returns: DataType.jsonb,

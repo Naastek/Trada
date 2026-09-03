@@ -1,3 +1,4 @@
+import { weeklyShipmentSupplySql } from '../shipment/shipmentScheduleSupply.js'
 import { createId } from '../../shared/ids.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
 import { isDateOnly, today } from '../../shared/dates.js'
@@ -16,7 +17,6 @@ import { getConsumptionRates } from '../inventory/inventoryService.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import { refreshCoveragePeriodCells } from '../coverage/coverageService.js'
-import { pendingShipmentArrivalPredicate } from '../shared/shipmentArrival.js'
 import { isExplicitUnsupportedAdvisoryLockError } from '../shared/advisoryLocks.js'
 import { calculateAllocationPlan } from './calculationEngine.js'
 import type { AlertParams, CustomerOrderInput, DemandInput, InventoryInput, ShipmentInput } from './calculationTypes.js'
@@ -62,7 +62,6 @@ async function getAlertParams(pool: Queryable): Promise<AlertParams> {
     runwayWarningDays: await getParameterNumber(pool, 'alert_runway_warning_days', 14),
     runwayCriticalDays: await getParameterNumber(pool, 'alert_runway_critical_days', 7),
     overstockDosThresholdDays: await getParameterNumber(pool, 'overstock_dos_threshold_days', 60),
-    shipmentDelayWarnDays: await getParameterNumber(pool, 'shipment_delay_warn_days', 5),
   }
 }
 
@@ -265,12 +264,11 @@ export async function runCalculation(pool: Queryable, options: RunCalculationOpt
     )
     const shipments = await client.query<ShipmentInput & { quantity_ton: string; expectedAvailableDate: unknown }>(
       `select s.id, s.target_warehouse_id as "warehouseId", s.product_id as "productId",
-              s.quantity_ton, coalesce(s.expected_warehouse_date, s.expected_available_date) as "expectedAvailableDate", s.eta
-       from shipments s
+              s.quantity_ton, to_char(coalesce(s.expected_warehouse_date, s.expected_available_date), 'YYYY-MM-DD') as "expectedAvailableDate", s.eta
+       from ${weeklyShipmentSupplySql()} s
        join products p on p.id = s.product_id and p.status = 'active'
        join warehouses w on w.id = s.target_warehouse_id and w.status = 'active'
-       where s.status not in ('cancelled', 'deleted')
-         and ${pendingShipmentArrivalPredicate('s')}`,
+       where s.status not in ('cancelled', 'deleted')`,
     )
     const customerOrders = await listOrderCoverageOrders(client, { today: runDate })
     const lookbackDays = await getParameterNumber(client, 'demand_consumption_lookback_days', 30)

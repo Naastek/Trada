@@ -1,4 +1,4 @@
-import { Boxes, ClipboardList, Cog, FileClock, Home, Package, Search, Ship, Table2, Truck, Users, Warehouse } from 'lucide-react'
+import { Boxes, ClipboardList, Cog, FileClock, Home, Package, Search, Table2, Truck, Users, Warehouse } from 'lucide-react'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { readAllowedSearchParam } from '@trada/shared/navigationState'
 import { User } from './types'
@@ -9,6 +9,8 @@ export type NavItem = {
   adminOnly?: boolean
   roles?: string[]
   permissionKey?: string
+  /** An explicit grant for any listed key exposes a composite workspace. */
+  permissionKeysAny?: string[]
 }
 
 export type NavGroup = {
@@ -27,10 +29,9 @@ export const navGroups: NavGroup[] = [
   {
     label: '数据录入',
     items: [
-      { id: 'inventory', label: '库存录入', icon: Warehouse, roles: ['admin', 'sales_assistant', 'upstream_china', 'key_account'], permissionKey: 'entry.inventory.read' },
+      { id: 'inventory', label: '库存与在途', icon: Warehouse, roles: ['admin', 'sales_assistant', 'upstream_china', 'upstream_singapore', 'key_account'], permissionKeysAny: ['entry.inventory.read', 'entry.shipments.read'] },
       { id: 'demands', label: '计划录入', icon: ClipboardList, roles: ['admin', 'planner', 'sales_assistant', 'key_account'], permissionKey: 'entry.demands.read' },
       { id: 'outbound_registration', label: '订单录入', icon: Truck, roles: ['admin', 'planner', 'sales_assistant', 'key_account'], permissionKey: 'entry.outbound_registration.read' },
-      { id: 'shipments', label: '船期安排', icon: Ship, roles: ['admin', 'sales_assistant', 'upstream_singapore', 'key_account'], permissionKey: 'entry.shipments.read' },
     ],
   },
   {
@@ -48,7 +49,7 @@ export const navGroups: NavGroup[] = [
 export const defaultActiveView = 'full_matrix'
 export function defaultActiveViewForRole(role: string) {
   if (role === 'upstream_china') return 'inventory'
-  if (role === 'upstream_singapore') return 'shipments'
+  if (role === 'upstream_singapore') return 'inventory'
   return defaultActiveView
 }
 export const APP_SWITCH_OPTIONS = appSwitchOptionsFor('stoka')
@@ -57,6 +58,7 @@ const legacyWorkbenchViews = new Set(['coverage_board', 'warehouse_inventory'])
 const legacyViewReplacements = new Map([['master', 'products']])
 const urlViewIds = [
   ...navGroups.flatMap((group) => group.items.map((item) => item.id)),
+  'shipments',
   'sku_trend',
   ...legacyViewReplacements.keys(),
   ...legacyWorkbenchViews,
@@ -103,6 +105,10 @@ export function canAccessNavItem(item: NavItem, input: NavigationUserInput) {
     return false
   }
 
+  if (item.permissionKeysAny && explicitPermissionKeys(user)) {
+    return item.permissionKeysAny.some((permissionKey) => hasStokaPermission(user, permissionKey, item.roles ?? ['admin']))
+  }
+
   if (item.permissionKey && explicitPermissionKeys(user)) {
     return hasStokaPermission(user, item.permissionKey, item.roles ?? ['admin'])
   }
@@ -113,6 +119,7 @@ export function canAccessNavItem(item: NavItem, input: NavigationUserInput) {
 export function canAccessView(viewId: string, input: NavigationUserInput, options?: NavigationOptions) {
   const user = navigationUser(input)
   if (viewId === 'component_demo') return allowsInternalDemo(options)
+  if (viewId === 'shipments') return canAccessView('inventory', user, options)
   return navGroups.some((group) => group.items.some((item) => item.id === viewId && canAccessNavItem(item, user)))
 }
 

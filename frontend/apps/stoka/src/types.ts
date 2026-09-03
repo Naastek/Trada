@@ -209,33 +209,30 @@ export type InventoryRow = {
 
 export type ShipmentRow = {
   id: string
-  shipment_code: string
-  booking_no?: string | null
-  vessel_name?: string | null
-  etd?: string | null
+  snapshot_id: string
   product_id: string
-  quantity_ton: string
-  origin: string | null
-  destination_port: string
   target_warehouse_id: string
-  eta: string | null
-  arrival_delay_days: number
-  customs_inspection_days: number
-  customs_days: number
-  ciq_days: number
-  expected_arrival_date: string | null
-  expected_customs_inspection_complete_date: string | null
-  expected_customs_complete_date: string | null
-  expected_ciq_certification_date: string | null
-  expected_warehouse_date: string | null
-  port_to_warehouse_days: number
-  expected_available_date: string
-  inventory_reminder_notified_at: string | null
-  inventory_reminder_notified_by: string | null
-  remark: string | null
-  updated_at: string
+  quantity_ton: string | number
+  schedule_year: number
+  schedule_week: number
+  available_date: string
   product_name: string
   warehouse_name: string
+  snapshot_date: string
+  /** @deprecated Legacy milestone display only; weekly snapshots never populate these fields. */
+  shipment_code?: string
+  eta?: string | null
+  expected_arrival_date?: string | null
+  expected_customs_inspection_complete_date?: string | null
+  expected_customs_complete_date?: string | null
+  expected_ciq_certification_date?: string | null
+  expected_warehouse_date?: string | null
+  expected_available_date?: string | null
+  arrival_delay_days?: number
+  customs_inspection_days?: number
+  customs_days?: number
+  ciq_days?: number
+  port_to_warehouse_days?: number
 }
 
 export type WarehouseInventoryCustomer = {

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
+import { insertCurrentWeeklyShipmentFixture } from '../fixtures/weeklyShipments'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import { createSeededTestApp } from '../fixtures/testApp'
@@ -193,6 +194,7 @@ describe('full matrix inspection', () => {
         onHandQtyTon: 200,
         allocatedQtyTon: 10,
         frozenQtyTon: 5,
+        balanceDate: '2026-06-01',
       })
       .expect(201)
 
@@ -201,6 +203,17 @@ describe('full matrix inspection', () => {
        (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, remark)
        values ('PICK-FULL-MATRIX-DETAIL', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-02', '50.000', 50, 'posted', '门店补货')`,
     )
+    await insertCurrentWeeklyShipmentFixture(pool, {
+      snapshotId: 'SCHEDULE-FULL-MATRIX-DETAIL',
+      lineId: 'SCHEDULE-LINE-FULL-MATRIX-DETAIL',
+      productId: 'SKU-001',
+      warehouseId: 'WH-001',
+      quantityTon: 80,
+      scheduleYear: 2026,
+      scheduleWeek: 23,
+      availableDate: '2026-06-07',
+      snapshotDate: '2026-06-01',
+    })
     await pool.query(
       `insert into shipments
        (id, shipment_code, product_id, quantity_ton, destination_port, target_warehouse_id,
@@ -245,13 +258,14 @@ describe('full matrix inspection', () => {
     ])
     expect(response.body.shipments).toEqual([
       expect.objectContaining({
-        id: 'SHIP-FULL-MATRIX-DETAIL',
-        shipmentCode: 'SHIP-DETAIL-001',
-        inboundDate: '2026-06-05',
+        id: 'SCHEDULE-LINE-FULL-MATRIX-DETAIL',
+        shipmentCode: '2026-W23',
+        inboundDate: '2026-06-07',
         quantityTon: '80.000',
-        remark: '已订舱',
+        remark: null,
       }),
     ])
+    expect(response.body.shipments.map((shipment: { id: string }) => shipment.id)).not.toContain('SHIP-FULL-MATRIX-DETAIL')
   })
 
   it('rejects full matrix details for products the customer does not supply', async () => {

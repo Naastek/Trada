@@ -24,6 +24,17 @@ async function createTestDatabase(seed: boolean) {
     returns: 'timestamptz' as never,
     implementation: () => new Date(),
   })
+  // pg-mem lacks PostgreSQL's date-only formatting. Production queries format
+  // DATE columns before the pg driver can turn them into timezone-sensitive JS Dates.
+  db.public.registerFunction({
+    name: 'to_char',
+    args: ['date', 'text'] as never,
+    returns: 'text' as never,
+    implementation: (value: Date, format: string) => {
+      if (format !== 'YYYY-MM-DD') throw new Error('Unsupported test date format')
+      return value.toISOString().slice(0, 10)
+    },
+  })
   const { Pool } = db.adapters.createPg()
   const adapterPool = new Pool()
   const pool: TestPool = {

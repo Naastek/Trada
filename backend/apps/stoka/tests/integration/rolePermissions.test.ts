@@ -11,10 +11,6 @@ async function login(app: Parameters<typeof request.agent>[0], username: string,
   return agent
 }
 
-function dateText(value: unknown) {
-  return value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10)
-}
-
 describe('Stoka role permissions', () => {
   it('keeps customer-scope management out of the planner default role', () => {
     expect(defaultPermissionKeysForRole('planner')).not.toContain('system.customer_scope.manage')
@@ -26,7 +22,7 @@ describe('Stoka role permissions', () => {
 
     await pool.query("update users set role = 'upstream_china' where username = 'jessie'")
     await jessie.get('/api/inventory-import-templates').expect(200)
-    await jessie.get('/api/shipments/template').expect(403)
+    await jessie.get('/api/shipments/import/templates').expect(403)
 
     await pool.query("update users set role = 'sales_assistant' where username = 'jessie'")
     await jessie.get('/api/inventory-import-templates').expect(200)
@@ -42,114 +38,28 @@ describe('Stoka role permissions', () => {
     const jessie = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
 
     await pool.query("update users set role = 'upstream_singapore' where username = 'jessie'")
-    await jessie.get('/api/shipments/template').expect(200)
+    await jessie.get('/api/shipments/import/templates').expect(200)
     await jessie.get('/api/inventory-import-templates').expect(403)
 
     await pool.query("update users set role = 'sales_assistant' where username = 'jessie'")
-    await jessie.get('/api/shipments/template').expect(200)
+    await jessie.get('/api/shipments/import/templates').expect(200)
 
     for (const role of ['planner', 'key_account', 'upstream_china', 'dashboard_viewer']) {
       await pool.query('update users set role = $1 where username = $2', [role, 'jessie'])
-      await jessie.get('/api/shipments/template').expect(403)
+      await jessie.get('/api/shipments/import/templates').expect(403)
     }
   })
 
-  it('keeps shipment inventory entry under inventory write roles instead of shipment planner roles', async () => {
+  it('retires direct shipment stock mutations for every business role', async () => {
     const { app, pool } = await createSeededTestApp()
-    const admin = await login(app, 'admin', TEST_ONLY_PASSWORDS.admin)
     const jessie = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
-
-    await admin
-      .post('/api/inventories')
-      .send({
-        id: 'INV-SHIPMENT-PERMISSION',
-        warehouseId: 'WH-001',
-        productId: 'SKU-001',
-        onHandQtyTon: '10.000',
-        balanceDate: '2026-06-01',
-      })
-      .expect(201)
-    await admin
-      .post('/api/shipments')
-      .send({
-        id: 'SHIP-INVENTORY-PERMISSION',
-        shipmentCode: 'SHIP-INVENTORY-PERMISSION',
-        productId: 'SKU-001',
-        quantityTon: '5.000',
-        targetWarehouseId: 'WH-001',
-        eta: '2026-06-01',
-        customsDays: 0,
-        customsInspectionDays: 0,
-        ciqDays: 0,
-        portToWarehouseDays: 0,
-      })
-      .expect(201)
-
-    await pool.query("update users set role = 'upstream_singapore' where username = 'jessie'")
-    await jessie.post('/api/shipments/SHIP-INVENTORY-PERMISSION/enter-inventory').send({}).expect(403)
-
-    await pool.query("update users set role = 'upstream_china' where username = 'jessie'")
-    const entered = await jessie
-      .post('/api/shipments/SHIP-INVENTORY-PERMISSION/enter-inventory')
-      .send({
-        eta: '2030-01-01',
-        expectedWarehouseDate: '2030-01-05',
-        arrivalDelayDays: 99,
-        remark: 'should not be editable from inventory action',
-      })
-      .expect(200)
-    expect(entered.body.row).toBeUndefined()
-    expect(entered.body.shipment).toMatchObject({
-      shipmentId: 'SHIP-INVENTORY-PERMISSION',
-      inventoryEntered: true,
-      inventoryEnteredBy: 'USER-JESSIE',
-      inventoryEntrySnapshotId: expect.any(String),
-    })
-    expect(entered.body.shipment.inventoryEnteredAt).toEqual(expect.any(String))
-    for (const schedulingField of [
-      'shipment_code',
-      'product_id',
-      'quantity_ton',
-      'target_warehouse_id',
-      'eta',
-      'arrival_delay_days',
-      'expected_warehouse_date',
-      'expected_available_date',
-      'remark',
-    ]) {
-      expect(entered.body.shipment).not.toHaveProperty(schedulingField)
-      expect(entered.body).not.toHaveProperty(schedulingField)
+    const before = await pool.query('select id, on_hand_qty_ton from inventories order by id')
+    for (const role of ['admin', 'upstream_singapore', 'upstream_china', 'sales_assistant', 'key_account']) {
+      await pool.query('update users set role = $1 where username = $2', [role, 'jessie'])
+      await jessie.post('/api/shipments/LEGACY/enter-inventory').send({}).expect(404)
+      await jessie.post('/api/shipments/LEGACY/undo-inventory-entry').send({}).expect(404)
     }
-
-    const afterEnter = await pool.query<{
-      eta: string
-      expected_warehouse_date: string
-      arrival_delay_days: number
-      remark: string | null
-    }>(
-      `select eta, expected_warehouse_date, arrival_delay_days, remark
-       from shipments
-       where id = 'SHIP-INVENTORY-PERMISSION'`,
-    )
-    expect(dateText(afterEnter.rows[0].eta)).toBe('2026-06-01')
-    expect(dateText(afterEnter.rows[0].expected_warehouse_date)).toBe('2026-06-01')
-    expect(afterEnter.rows[0].arrival_delay_days).toBe(0)
-    expect(afterEnter.rows[0].remark).toBeNull()
-
-    await pool.query("update users set role = 'upstream_singapore' where username = 'jessie'")
-    await jessie.post('/api/shipments/SHIP-INVENTORY-PERMISSION/undo-inventory-entry').send({}).expect(403)
-
-    await pool.query("update users set role = 'upstream_china' where username = 'jessie'")
-    const undone = await jessie.post('/api/shipments/SHIP-INVENTORY-PERMISSION/undo-inventory-entry').send({}).expect(200)
-    expect(undone.body.row).toBeUndefined()
-    expect(undone.body.shipment).toMatchObject({
-      shipmentId: 'SHIP-INVENTORY-PERMISSION',
-      inventoryEntered: false,
-      inventoryEnteredAt: null,
-      inventoryEnteredBy: null,
-      inventoryEntrySnapshotId: null,
-    })
-    expect(undone.body.shipment).not.toHaveProperty('eta')
+    expect((await pool.query('select id, on_hand_qty_ton from inventories order by id')).rows).toEqual(before.rows)
   })
 
   it('lets planners, sales assistants and KA write customer plans without granting upstream accounts access', async () => {

@@ -1,6 +1,7 @@
 import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
 import { badRequest } from '../../shared/errors.js'
-import { requireAuth, requirePermission } from '../auth/permissions.js'
+import { requireAllPermissions, requireAuth, requirePermission } from '../auth/permissions.js'
+import { confirmInventoryTransitImport, previewInventoryTransitImport } from './inventoryTransitImportService.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import { normalizeBulkIds, requiredBulkRows } from '../shared/bulkInput.js'
 import { createXlsxUpload, requireUploadedXlsx } from '../shared/xlsxImportTransport.js'
@@ -23,6 +24,27 @@ export function createInventoryRoutes() {
   const upload = createXlsxUpload()
   const readInventory = requirePermission('entry.inventory.read')
   const writeInventory = requirePermission('entry.inventory.write')
+  const writeInventoryTransit = [requireAuth, requireAllPermissions('entry.inventory.write', 'entry.shipments.write')]
+
+  router.get('/inventory-transit/import/templates', ...writeInventoryTransit, async (request, response, next) => {
+    try { response.json({ rows: await listInventoryImportTemplates(request.pool) }) } catch (error) { next(error) }
+  })
+  router.post('/inventory-transit/import/preview', ...writeInventoryTransit, upload.single('file'), async (request, response, next) => {
+    try {
+      const file = requireUploadedXlsx(request, response, '请上传库存与在途明细文件')
+      if (!file) return
+      response.json(await previewInventoryTransitImport(request.pool, request.currentUser?.id, file, request.body ?? {}))
+    } catch (error) { next(error) }
+  })
+  router.post('/inventory-transit/import/confirm', ...writeInventoryTransit, upload.single('file'), async (request, response, next) => {
+    try {
+      const file = requireUploadedXlsx(request, response, '请上传库存与在途明细文件')
+      if (!file) return
+      response.json(await withAutomaticCalculation(request, (client) => confirmInventoryTransitImport(client, request.currentUser?.id, file, {
+        ...request.body, confirmationToken: request.get('X-Import-Preview-Token'),
+      })))
+    } catch (error) { next(error) }
+  })
 
   router.get('/inventory-import-templates', requireAuth, writeInventory, async (request, response, next) => {
     try {
@@ -79,7 +101,7 @@ export function createInventoryRoutes() {
                 i.frozen_qty_ton,
                 i.safety_stock_qty_ton,
                 i.expiry_date,
-                i.balance_date,
+                to_char(i.balance_date, 'YYYY-MM-DD') as balance_date,
                 i.update_source,
                 i.update_time,
                 i.status,

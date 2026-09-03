@@ -1,3 +1,4 @@
+import { weeklyShipmentSupplySql } from '../shipment/shipmentScheduleSupply.js'
 import { dateOnly, today } from '../../shared/dates.js'
 import { badRequest, notFound } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
@@ -5,7 +6,6 @@ import { toFixedTon, toNumber } from '../../shared/numbers.js'
 import { isTransactionCapablePool } from '../../shared/transactions.js'
 import { requiredCalendarDate } from '../shared/inputValidation.js'
 import { resolveProductQuantity } from '../shared/productQuantity.js'
-import { pendingShipmentArrivalPredicate } from '../shared/shipmentArrival.js'
 import type { Queryable } from '../../shared/types.js'
 import {
   assertCustomerProductBinding,
@@ -176,11 +176,10 @@ async function getActualPickupFeasibilityForResolved(pool: Queryable, resolved: 
   )
   const inbound = await pool.query<{ qty: string }>(
     `select coalesce(sum(quantity_ton), 0) as qty
-     from shipments
+     from ${weeklyShipmentSupplySql()} shipments
      where target_warehouse_id = $1
        and product_id = $2
        and status not in ('cancelled', 'deleted')
-       and ${pendingShipmentArrivalPredicate('shipments')}
        and coalesce(expected_warehouse_date, expected_available_date) <= $3`,
     [resolved.warehouseId, resolved.productId, resolved.outboundDate],
   )

@@ -407,7 +407,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '库存录入' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '库存与在途' })).toBeInTheDocument()
     expect(requests).not.toContain('/api/operation-logs')
     expect(requests).not.toContain('/api/backups')
 
@@ -1235,7 +1235,7 @@ describe('App account management', () => {
     expect(screen.getByRole('heading', { name: 'Stoka 操作指南' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '业务参数' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '备份管理' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '库存录入' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '库存与在途' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '系统设置' })).toBeInTheDocument()
   })
 
@@ -1265,8 +1265,8 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '库存录入' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '库存录入' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '库存与在途' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '库存与在途' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '全盘透视' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '系统设置' })).not.toBeInTheDocument()
   })
@@ -2101,9 +2101,10 @@ describe('App account management', () => {
     expect(within(suggestionPanel).queryByText('风险')).not.toBeInTheDocument()
     expect(within(suggestionPanel).queryByText('P1')).not.toBeInTheDocument()
 
-    await user.click(within(suggestionPanel).getByRole('button', { name: /船期安排/ }))
-    expect(await screen.findByRole('heading', { name: '船期安排' })).toBeInTheDocument()
-    expect(screen.getByText('目标仓：WH-1')).toBeInTheDocument()
+    await user.click(within(suggestionPanel).getByRole('button', { name: '库存与在途' }))
+    expect(await screen.findByRole('heading', { name: '库存与在途' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '周度到港' })).toBeInTheDocument()
+    expect(screen.getByText(/暂无周度到港数据/)).toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalledWith(
       '/api/shortage-worklist/SHORT-1',
       expect.objectContaining({ method: 'PATCH' }),
@@ -2165,14 +2166,14 @@ describe('App account management', () => {
     expect(await screen.findByRole('heading', { name: '补货队列' })).toBeInTheDocument()
     const mainNav = screen.getByRole('navigation', { name: '主导航' })
     expect(within(mainNav).getByRole('button', { name: '补货队列' })).toBeInTheDocument()
-    expect(within(mainNav).getByRole('button', { name: '船期安排' })).toBeInTheDocument()
+    expect(within(mainNav).getByRole('button', { name: '库存与在途' })).toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '供货总览' })).not.toBeInTheDocument()
     expect(await screen.findByText('土维艺起酥油')).toBeInTheDocument()
 
     await userEvent.click(screen.getByText('土维艺起酥油'))
     const suggestionPanel = (await screen.findByRole('heading', { name: /安排建议：塔斯汀/ })).closest('section') as HTMLElement
     expect(within(suggestionPanel).queryByRole('button', { name: 'SKU 时间线' })).not.toBeInTheDocument()
-    expect(within(suggestionPanel).getByRole('button', { name: '船期安排' })).toBeInTheDocument()
+    expect(within(suggestionPanel).getByRole('button', { name: '库存与在途' })).toBeInTheDocument()
 
     const priorityTable = screen.getByRole('table', { name: '补货优先级' })
     await userEvent.click(within(priorityTable).getByRole('button', { name: '客户筛选' }))
@@ -2205,31 +2206,17 @@ describe('App account management', () => {
       if (url === '/api/shipments') {
         return jsonResponse({
           rows: [{
-            id: 'SHIP-ROLE-001',
-            shipment_code: 'SHIP-ROLE-001',
+            id: 'SHIPLINE-ROLE-001',
+            snapshot_id: 'SHIPSNAP-ROLE-001',
             product_id: 'SKU-001',
-            quantity_ton: '16.000',
-            origin: null,
-            destination_port: '上海',
             target_warehouse_id: 'WH-001',
-            eta: '2026-06-01',
-            arrival_delay_days: 0,
-            customs_inspection_days: 0,
-            customs_days: 1,
-            ciq_days: 1,
-            expected_arrival_date: '2026-06-01',
-            expected_customs_inspection_complete_date: '2026-06-01',
-            expected_customs_complete_date: '2026-06-02',
-            expected_ciq_certification_date: '2026-06-03',
-            expected_warehouse_date: '2026-06-04',
-            port_to_warehouse_days: 1,
-            expected_available_date: '2026-06-04',
-            inventory_reminder_notified_at: null,
-            inventory_reminder_notified_by: null,
-            remark: null,
-            updated_at: '2026-06-01T00:00:00.000Z',
+            quantity_ton: '16.000',
+            schedule_year: 2026,
+            schedule_week: 23,
+            available_date: '2026-06-07',
             product_name: '土维艺起酥油',
             warehouse_name: '上海仓',
+            snapshot_date: '2026-06-01',
           }],
         })
       }
@@ -2239,15 +2226,13 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '船期安排' })).toBeInTheDocument()
-    const shipmentRow = screen.getByRole('row', { name: /SHIP-ROLE-001/ })
-    expect(screen.getByRole('button', { name: '新增船期安排' })).toBeInTheDocument()
-    await userEvent.click(within(shipmentRow).getByText('土维艺起酥油'))
-    const actionMenu = await screen.findByRole('dialog', { name: '船期 SHIP-ROLE-001 操作' })
-    expect(within(actionMenu).getByRole('button', { name: '编辑' })).toBeInTheDocument()
-    expect(within(actionMenu).getByRole('button', { name: '删除' })).toBeInTheDocument()
-    expect(within(shipmentRow).queryByRole('button', { name: '直接录入库存' })).not.toBeInTheDocument()
-    expect(within(shipmentRow).queryByRole('button', { name: '撤销录入' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '库存与在途' })).toBeInTheDocument()
+    expect(within(screen.getByRole('banner')).getByText('库存与在途')).toBeInTheDocument()
+    expect(within(screen.getByRole('navigation', { name: '主导航' })).getByRole('button', { name: '库存与在途' })).toHaveClass('nav-item--active')
+    expect(screen.getByRole('row', { name: /土维艺起酥油.*2026 年第 23 周/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '上传库存与在途' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新增船期安排' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '直接录入库存' })).not.toBeInTheDocument()
   })
 
   it('shows a session expired modal with a login link when an api call returns 401', async () => {

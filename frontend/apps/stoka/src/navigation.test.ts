@@ -97,10 +97,9 @@ describe('Stoka navigation', () => {
     const dataEntryGroup = navGroups.find((group) => group.label === '数据录入')
 
     expect(dataEntryGroup?.items.map((item) => item.label)).toEqual([
-      '库存录入',
+      '库存与在途',
       '计划录入',
       '订单录入',
-      '船期安排',
     ])
   })
 
@@ -119,12 +118,12 @@ describe('Stoka navigation', () => {
     expect(canAccessView('warehouse_inventory', 'upstream_china')).toBe(false)
     expect(canAccessView('shortage_worklist', 'upstream_china')).toBe(false)
     expect(canAccessView('inventory', 'upstream_china')).toBe(true)
-    expect(canAccessView('shipments', 'upstream_china')).toBe(false)
+    expect(canAccessView('shipments', 'upstream_china')).toBe(true)
 
     expect(canAccessView('coverage_board', 'upstream_singapore')).toBe(false)
     expect(canAccessView('warehouse_inventory', 'upstream_singapore')).toBe(false)
     expect(canAccessView('shortage_worklist', 'upstream_singapore')).toBe(true)
-    expect(canAccessView('inventory', 'upstream_singapore')).toBe(false)
+    expect(canAccessView('inventory', 'upstream_singapore')).toBe(true)
     expect(canAccessView('shipments', 'upstream_singapore')).toBe(true)
   })
 

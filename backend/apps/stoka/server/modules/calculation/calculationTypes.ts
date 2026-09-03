@@ -88,7 +88,6 @@ export type AlertParams = {
   runwayWarningDays: number
   runwayCriticalDays: number
   overstockDosThresholdDays: number
-  shipmentDelayWarnDays: number
 }
 
 export type ReplenishmentRequirementOutput = {

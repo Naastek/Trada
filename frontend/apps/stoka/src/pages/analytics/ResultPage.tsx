@@ -606,7 +606,7 @@ export function ResultPage({
                   清除筛选
                 </Button>
                 {canOpenShipmentsFromWorklist ? (
-                  <Button icon={<Ship size={15} />} onClick={() => onOpenShipments()}>船期安排</Button>
+                  <Button icon={<Ship size={15} />} onClick={() => onOpenShipments()}>库存与在途</Button>
                 ) : null}
               </PageActions>
             )}
@@ -647,7 +647,7 @@ export function ResultPage({
                     <Button icon={<BarChart3 size={15} />} onClick={() => onOpenTrend({ ...selected, from: filters.from, to: filters.to })}>SKU 时间线</Button>
                   ) : null}
                   {canOpenShipmentsFromWorklist ? (
-                    <Button icon={<Ship size={15} />} onClick={() => onOpenShipments({ ...selected, from: filters.from, to: filters.to })}>船期安排</Button>
+                    <Button icon={<Ship size={15} />} onClick={() => onOpenShipments({ ...selected, from: filters.from, to: filters.to })}>库存与在途</Button>
                   ) : null}
                 </PageActions>
               )}

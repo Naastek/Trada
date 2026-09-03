@@ -27,7 +27,7 @@ const importRoutes = [
   },
   {
     path: '/api/shipments/import',
-    missingFileMessage: '请上传已填写船期安排数据文件',
+    missingFileMessage: '请上传每周在途快照文件',
   },
   {
     path: '/api/customer-orders/import?customerId=CUST-001',
@@ -62,6 +62,18 @@ async function aaStarInventoryWorkbook() {
   purple.addRow(['说明', '仓库', '库存'])
   purple.addRow(['说明', '仓库', '库存'])
   purple.addRow(['库存', 'DALIAN', 1])
+  return Buffer.from(await workbook.xlsx.writeBuffer())
+}
+
+async function weeklyShipmentWorkbook() {
+  const workbook = new ExcelJS.Workbook()
+  const warehouses = ['CHONGQING', 'DALIAN', 'QINGDAO', 'SHANGHAI', 'WUHAN', 'XIAMEN', 'XINGANG', 'HUANGPU\nSHEKOU']
+  for (const sheetName of ['土维艺', '紫维艺']) {
+    const sheet = workbook.addWorksheet(sheetName)
+    sheet.addRow(['产品', '仓库', '库存（忽略）', '在途'])
+    sheet.addRow(['产品', '仓库', '库存（忽略）', 36])
+    warehouses.forEach((warehouse, index) => sheet.addRow([null, warehouse, 999, index === 0 ? 20 : 0]))
+  }
   return Buffer.from(await workbook.xlsx.writeBuffer())
 }
 
@@ -134,17 +146,24 @@ describe('xlsx import route transport', () => {
       .expect(200)
     expectConfirmed(inventoryResponse)
 
-    const shipment = await workbookBuffer('船期安排', [
-      '船期编号', '到港港口', '目标仓库', '产品名称', '数量吨', '预计到港日期',
-      '可能延迟到港天数', '海关抽检查验天数', '清关时间天数', 'CIQ 发证过程天数', '港口运输入仓天数', '备注',
-    ], [[
-      '', '上海', '上海仓', '土维艺起酥油', 20, '2026-08-10', 0, 0, 1, 1, 1, 'transport callback shipment',
-    ]])
-    const shipmentResponse = await agent
-      .post('/api/shipments/import/confirm')
+    const shipment = await weeklyShipmentWorkbook()
+    const shipmentPreview = await agent
+      .post('/api/shipments/import/preview')
+      .field('templateId', 'INV-IMPORT-TPL-AASTAR')
+      .field('snapshotDate', '2026-09-01')
+      .field('scheduleYear', '2026')
       .attach('file', shipment, 'shipment.xlsx')
       .expect(200)
-    expectConfirmed(shipmentResponse)
+    const shipmentResponse = await agent
+      .post('/api/shipments/import/confirm')
+      .field('templateId', 'INV-IMPORT-TPL-AASTAR')
+      .field('snapshotDate', '2026-09-01')
+      .field('scheduleYear', '2026')
+      .set('X-Import-Preview-Token', shipmentPreview.body.confirmationToken)
+      .attach('file', shipment, 'shipment.xlsx')
+      .expect(200)
+    expect(shipmentResponse.body).toMatchObject({ importedRows: 2, totalQuantityTon: '40.000' })
+    expect(shipmentResponse.body.calculation.calculationRunId).toEqual(expect.any(String))
 
     const customerOrder = await workbookBuffer('客户订单', ['客户', '仓库名称', 'SKU 名称', '出货日期', '订单吨数', '备注'], [[
       '塔斯汀', '上海仓', '土维艺起酥油', '20260508', 1.6, 'transport callback order',

@@ -257,6 +257,63 @@ CREATE TABLE IF NOT EXISTS inventory_snapshots (
   UNIQUE(warehouse_id, product_id, snapshot_at)
 );
 
+CREATE TABLE IF NOT EXISTS shipment_schedule_snapshots (
+  id text PRIMARY KEY,
+  snapshot_date date NOT NULL,
+  schedule_year integer NOT NULL,
+  template_id text NOT NULL,
+  template_name text NOT NULL,
+  template_rules jsonb NOT NULL,
+  file_sha256 text NOT NULL,
+  is_current boolean NOT NULL DEFAULT false,
+  confirmed_by text REFERENCES users(id),
+  confirmed_at timestamptz NOT NULL DEFAULT now(),
+  CHECK(schedule_year BETWEEN 2000 AND 2100)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uniq_shipment_schedule_current_snapshot
+  ON shipment_schedule_snapshots (is_current) WHERE is_current;
+CREATE INDEX IF NOT EXISTS idx_shipment_schedule_snapshots_date
+  ON shipment_schedule_snapshots (snapshot_date DESC, confirmed_at DESC);
+
+CREATE TABLE IF NOT EXISTS shipment_schedule_lines (
+  id text PRIMARY KEY,
+  snapshot_id text NOT NULL REFERENCES shipment_schedule_snapshots(id),
+  product_id text NOT NULL REFERENCES products(id),
+  target_warehouse_id text NOT NULL REFERENCES warehouses(id),
+  quantity_ton numeric(12,3) NOT NULL,
+  schedule_year integer NOT NULL,
+  schedule_week integer NOT NULL,
+  available_date date NOT NULL,
+  sheet_name text NOT NULL,
+  row_number integer NOT NULL,
+  column_name text NOT NULL,
+  UNIQUE(snapshot_id, product_id, target_warehouse_id, schedule_year, schedule_week),
+  CHECK(quantity_ton > 0),
+  CHECK(schedule_week BETWEEN 1 AND 53),
+  CHECK(schedule_year BETWEEN 2000 AND 2100),
+  CHECK(extract(isodow FROM available_date) = 7)
+);
+
+CREATE INDEX IF NOT EXISTS idx_shipment_schedule_lines_available
+  ON shipment_schedule_lines (snapshot_id, available_date, product_id, target_warehouse_id);
+
+CREATE TABLE IF NOT EXISTS shipment_schedule_previews (
+  token_hash text PRIMARY KEY,
+  actor_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  file_sha256 text NOT NULL,
+  template_id text NOT NULL REFERENCES inventory_import_templates(id) ON DELETE CASCADE,
+  template_rule_digest text NOT NULL,
+  snapshot_date date NOT NULL,
+  schedule_year integer NOT NULL,
+  current_snapshot_id text REFERENCES shipment_schedule_snapshots(id),
+  expires_at timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_shipment_schedule_previews_expires_at
+  ON shipment_schedule_previews (expires_at);
+
 CREATE TABLE IF NOT EXISTS shipments (
   id text PRIMARY KEY,
   shipment_code text NOT NULL UNIQUE,

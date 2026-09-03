@@ -9,7 +9,6 @@ const params = {
   runwayWarningDays: 14,
   runwayCriticalDays: 7,
   overstockDosThresholdDays: 50,
-  shipmentDelayWarnDays: 5,
 }
 
 describe('customer plan calculation helpers', () => {

@@ -1,6 +1,6 @@
+import { weeklyShipmentSupplySql } from '../shipment/shipmentScheduleSupply.js'
 import { addDays, dateOnly, isDateOnly, startOfIsoWeek, today as currentDate } from '../../shared/dates.js'
 import { badRequest } from '../../shared/errors.js'
-import { pendingShipmentArrivalPredicate } from '../shared/shipmentArrival.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
 import type { Queryable } from '../../shared/types.js'
 import { expandPlanSupplyDemands, listPlanSupplyInputs, parsePlanModel, planModelLabel } from '../customerPlan/customerPlanService.js'
@@ -403,12 +403,11 @@ export async function getWarehouseInventoryOverview(
               s.target_warehouse_id as warehouse_id,
               s.product_id,
               s.quantity_ton,
-              coalesce(s.expected_warehouse_date, s.expected_available_date) as available_date
-       from shipments s
+              to_char(coalesce(s.expected_warehouse_date, s.expected_available_date), 'YYYY-MM-DD') as available_date
+       from ${weeklyShipmentSupplySql()} s
        join products p on p.id = s.product_id and p.status = 'active'
        join warehouses w on w.id = s.target_warehouse_id and w.status = 'active'
        where s.status not in ('cancelled', 'deleted')
-         and ${pendingShipmentArrivalPredicate('s')}
          and coalesce(s.expected_warehouse_date, s.expected_available_date) <= $1
        order by available_date, s.product_id, s.id`,
       [horizonEnd],
@@ -852,15 +851,14 @@ export async function getWarehouseInventoryHistory(
             s.product_id,
             p.product_name,
             s.quantity_ton,
-            s.expected_warehouse_date,
-            s.expected_available_date,
+            to_char(s.expected_warehouse_date, 'YYYY-MM-DD') as expected_warehouse_date,
+            to_char(s.expected_available_date, 'YYYY-MM-DD') as expected_available_date,
             s.updated_at
-     from shipments s
+     from ${weeklyShipmentSupplySql()} s
      join products p on p.id = s.product_id
      where s.target_warehouse_id = $1
        and ($2::text is null or s.product_id = $2)
        and s.status not in ('cancelled', 'deleted')
-       and ${pendingShipmentArrivalPredicate('s')}
        and coalesce(s.expected_warehouse_date, s.expected_available_date) is not null
        ${expectedScopeFilter}
      order by coalesce(s.expected_warehouse_date, s.expected_available_date), s.shipment_code, s.id`,

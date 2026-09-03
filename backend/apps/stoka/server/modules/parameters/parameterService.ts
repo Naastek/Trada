@@ -1,20 +1,24 @@
 import { badRequest } from '../../shared/errors.js'
 import type { Queryable } from '../../shared/types.js'
 import { logOperation } from '../operationLog/operationLogService.js'
-import { planningBufferPercent, supplyCycleDay } from '../shared/inputValidation.js'
+import { planningBufferPercent } from '../shared/inputValidation.js'
 
-const integerDayParameterKeys = new Set([
+const retiredParameterKeys = [
   'arrival_delay_days',
   'customs_inspection_days',
   'customs_days',
   'ciq_days',
   'port_to_warehouse_days',
-])
+  'shipment_delay_warn_days',
+  'planning_horizon_days',
+  'safety_stock_days',
+  'shipment_delay_alert_days',
+] as const
+const retiredParameterKeySet = new Set<string>(retiredParameterKeys)
 const boundedDayParameterKeys = new Set([
   'alert_runway_warning_days',
   'alert_runway_critical_days',
   'overstock_dos_threshold_days',
-  'shipment_delay_warn_days',
   'risk_lead_p0_days',
   'risk_lead_p1_days',
   'risk_lead_p2_days',
@@ -23,19 +27,8 @@ const boundedDayParameterKeys = new Set([
 const riskLeadKeys = ['risk_lead_p0_days', 'risk_lead_p1_days', 'risk_lead_p2_days'] as const
 const nonNegativeNumberParameterKeys = new Set(['safety_stock_ratio'])
 const booleanParameterKeys = new Set<string>()
-// Migrations retired these settings from the active UI, but seed must not
-// delete values that may have been recreated or retained by an operator.
-const retiredParameterKeys = [
-  'planning_horizon_days',
-  'safety_stock_days',
-  'shipment_delay_alert_days',
-] as const
-
 function validatedParameterValue(key: string, value: unknown) {
   const parsed = Number(value)
-  if (integerDayParameterKeys.has(key)) {
-    return supplyCycleDay(value, '周期参数')
-  }
   if (boundedDayParameterKeys.has(key)) {
     if (!Number.isInteger(parsed) || parsed < 1 || parsed > 365) {
       badRequest('周期参数必须是 1-365 的整数')
@@ -100,7 +93,6 @@ export async function listParameters(pool: Queryable) {
   const result = await pool.query(`
     select *
     from parameters
-    where key not in ($1, $2, $3)
     order by
       case category
         when 'time' then 1
@@ -108,17 +100,9 @@ export async function listParameters(pool: Queryable) {
         when 'alert' then 3
         else 4
       end,
-      case key
-        when 'arrival_delay_days' then 1
-        when 'customs_inspection_days' then 2
-        when 'customs_days' then 3
-        when 'ciq_days' then 4
-        when 'port_to_warehouse_days' then 5
-        else 100
-      end,
       key
-  `, [...retiredParameterKeys])
-  return result.rows
+  `)
+  return result.rows.filter((row) => !retiredParameterKeySet.has(row.key))
 }
 
 export async function updateParameter(
@@ -127,6 +111,9 @@ export async function updateParameter(
   key: string,
   value: unknown,
 ) {
+  if (retiredParameterKeySet.has(key)) {
+    badRequest('参数已停用')
+  }
   const nextValue = validatedParameterValue(key, value)
   await assertParameterRelationships(pool, key, nextValue)
   const old = await pool.query('select * from parameters where key = $1', [key])

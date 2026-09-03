@@ -55,7 +55,7 @@ describe('seed data', () => {
        order by table_name`,
     )
     const parameterLabels = await pool.query(
-      "select key, label, value_json from parameters where key in ('arrival_delay_days', 'safety_stock_ratio') order by key",
+      "select key, label, value_json from parameters where key = 'safety_stock_ratio'",
     )
     const users = await pool.query("select count(*)::int as count from users where username = 'admin'")
     const inventoryImportTemplate = await pool.query<{
@@ -121,10 +121,7 @@ describe('seed data', () => {
       { customer_id: 'CUST-002', template_name: '正新默认模板', ratio_sum: 100 },
     ])
     expect(legacyTables.rows).toEqual([])
-    expect(parameterLabels.rows).toEqual([
-      { key: 'arrival_delay_days', label: '可能延迟到港天数', value_json: 0 },
-      { key: 'safety_stock_ratio', label: '默认安全库存比例', value_json: 10 },
-    ])
+    expect(parameterLabels.rows).toEqual([{ key: 'safety_stock_ratio', label: '默认安全库存比例', value_json: 10 }])
     expect(users.rows[0].count).toBe(1)
     expect(inventoryImportTemplate.rows[0]).toMatchObject({
       id: 'INV-IMPORT-TPL-AASTAR',
@@ -346,31 +343,31 @@ describe('seed data', () => {
     expect(byKey.safety_stock_ratio.label).toBe('默认安全库存比例')
   })
 
-  it('re-inserts a missing default parameter on a later seed run without touching tuned values', async () => {
+  it('re-inserts a missing active default parameter on a later seed run without touching tuned values', async () => {
     const pool = await createTestPool()
 
     await pool.query("update parameters set value_json = '15' where key = 'safety_stock_ratio'")
-    await pool.query("delete from parameters where key = 'customs_days'")
+    await pool.query("delete from parameters where key = 'overstock_dos_threshold_days'")
 
     await seedDatabase(pool)
 
     const reinserted = await pool.query<{ value_json: unknown }>(
-      "select value_json from parameters where key = 'customs_days'",
+      "select value_json from parameters where key = 'overstock_dos_threshold_days'",
     )
     const preserved = await pool.query<{ value_json: unknown }>(
       "select value_json from parameters where key = 'safety_stock_ratio'",
     )
 
     expect(reinserted.rowCount).toBe(1)
-    expect(Number(reinserted.rows[0].value_json)).toBe(7)
+    expect(Number(reinserted.rows[0].value_json)).toBe(60)
     expect(Number(preserved.rows[0].value_json)).toBe(15)
   })
 
-  it('preserves user-created retired parameter keys on later seed runs', async () => {
+  it('preserves historical retired timing parameter values without recreating deleted defaults', async () => {
     const pool = await createTestPool()
     await pool.query(
       `insert into parameters (key, value_json, label, category)
-       values ('planning_horizon_days', '93', '用户保留的旧参数', 'custom')`,
+       values ('customs_days', '93', '历史清关时间', 'time')`,
     )
 
     await seedDatabase(pool)
@@ -378,14 +375,14 @@ describe('seed data', () => {
     const retained = await pool.query(
       `select key, value_json, label, category
        from parameters
-       where key = 'planning_horizon_days'`,
+       where key = 'customs_days'`,
     )
     expect(retained.rows).toEqual([
       {
-        key: 'planning_horizon_days',
+        key: 'customs_days',
         value_json: 93,
-        label: '用户保留的旧参数',
-        category: 'custom',
+        label: '历史清关时间',
+        category: 'time',
       },
     ])
   })

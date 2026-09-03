@@ -14,7 +14,7 @@ import {
   User,
   WarehouseRow,
 } from '../types'
-import { canAccessView } from '../navigation'
+import { canAccessView, hasStokaPermission } from '../navigation'
 import { requestErrorMessage, rows } from '../api/client'
 
 export function useAppData({ user }: { user: User }) {
@@ -31,8 +31,10 @@ export function useAppData({ user }: { user: User }) {
       canAccessView('demands', user) ||
       canAccessView('outbound_registration', user) ||
       canAccessView('customer_workbench', user)
-    const readsInventory = canAccessView('inventory', user) || readsBroadWorkbench
-    const readsShipments = canAccessView('shipments', user) || readsBroadWorkbench
+    // Inventory and transit are protected business data. Workbench access may
+    // use aggregate endpoints, but never authorizes either raw data request.
+    const readsInventory = hasStokaPermission(user, 'entry.inventory.read', ['admin', 'sales_assistant', 'upstream_china', 'key_account'])
+    const readsShipments = hasStokaPermission(user, 'entry.shipments.read', ['admin', 'sales_assistant', 'upstream_singapore', 'key_account'])
     const [
       products,
       customers,
