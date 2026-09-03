@@ -5711,6 +5711,8 @@ test('Stoka SQL clears all user references before deleting the profile', () => {
   assert.match(summarySql, /'inventory_import_previews'.*from inventory_import_previews/s)
   assert.match(summarySql, /'inventory_import_templates_created_by'.*from inventory_import_templates/s)
   assert.match(summarySql, /inventory_snapshots_operator_id/)
+  assert.match(summarySql, /feishu_bitable_settings_updated_by/)
+  assert.match(summarySql, /feishu_bitable_sync_runs_triggered_by/)
   assert.match(summarySql, /shipment_import_mappings_updated_by/)
   assert.match(summarySql, /shipment_schedule_previews/)
   assert.match(summarySql, /shipment_schedule_snapshots_confirmed_by/)
@@ -5724,7 +5726,11 @@ test('Stoka SQL clears all user references before deleting the profile', () => {
   assert.match(applySql, /update inventory_import_templates\s+set created_by = null/)
   assert.match(applySql, /union all select 1 from inventory_import_previews where actor_id in \(select id from target\)/)
   assert.match(applySql, /union all select 1 from inventory_import_templates where created_by in \(select id from target\)/)
+  assert.match(applySql, /union all select 1 from feishu_bitable_settings where updated_by in \(select id from target\)/)
+  assert.match(applySql, /union all select 1 from feishu_bitable_sync_runs where triggered_by in \(select id from target\)/)
   assert.match(applySql, /update inventory_snapshots\s+set operator_id = null/)
+  assert.match(applySql, /update feishu_bitable_settings\s+set updated_by = null/)
+  assert.match(applySql, /update feishu_bitable_sync_runs\s+set triggered_by = null/)
   assert.match(applySql, /update shipment_import_mappings\s+set updated_by = null/)
   assert.match(applySql, /delete from shipment_schedule_previews\s+where actor_id in \(select id from target\)/)
   assert.match(applySql, /update shipment_schedule_snapshots\s+set confirmed_by = null/)
@@ -5758,6 +5764,8 @@ test('Stoka SQL clears all user references before deleting the profile', () => {
     'inventory_import_previews',
     'inventory_import_templates',
     'inventory_snapshots',
+    'feishu_bitable_settings',
+    'feishu_bitable_sync_runs',
     'shipment_import_mappings',
     'shipment_schedule_previews',
     'shipment_schedule_snapshots',
@@ -5847,6 +5855,8 @@ test('Stoka erasure summary is an executable complete-contract zero-residual gat
     'calculation_runs_triggered_by',
     'customer_plan_split_templates_created_by',
     'customer_plans_created_by',
+    'feishu_bitable_settings_updated_by',
+    'feishu_bitable_sync_runs_triggered_by',
     'inventory_import_previews',
     'inventory_import_templates_created_by',
     'inventory_snapshots_operator_id',
