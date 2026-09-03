@@ -1,5 +1,6 @@
 import { RUNTIME_ENABLED_APPS } from './appManifest.js';
-/** Semver shown as `vX.Y.Z`. Bump the changed App, then raise Trada in the same change. */
+/** Semver shown as `vX.Y.Z`. Bump the changed App, then raise Trada in the same change.
+ *  Also update packages/shared/test/releaseVersionSnapshot.json and the launcher HTML. */
 export const RELEASE_VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 export const TRADA_RELEASE_VERSION = '1.0.0';
 export const APP_RELEASE_VERSIONS = {

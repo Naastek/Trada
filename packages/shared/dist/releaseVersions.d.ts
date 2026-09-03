@@ -1,5 +1,6 @@
 import { type RuntimeEnabledAppKey } from './appManifest.js';
-/** Semver shown as `vX.Y.Z`. Bump the changed App, then raise Trada in the same change. */
+/** Semver shown as `vX.Y.Z`. Bump the changed App, then raise Trada in the same change.
+ *  Also update packages/shared/test/releaseVersionSnapshot.json and the launcher HTML. */
 export declare const RELEASE_VERSION_PATTERN: RegExp;
 export type ReleaseVersionTuple = readonly [major: number, minor: number, patch: number];
 export declare const TRADA_RELEASE_VERSION = "1.0.0";
