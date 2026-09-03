@@ -5,7 +5,7 @@
 ## Public entry points
 
 - `appSwitch`: manifest-backed switch entries for all runtime-enabled apps, with explicit presentation metadata and ordering.
-- `shell`, `layout`, and `surfaces`: shared AppShell, navigation, page, card, and modal primitives. AppShell owns the date-style sidebar version (`YYYY.MM.DD`) under the user footer.
+- `shell`, `layout`, and `surfaces`: shared AppShell, navigation, page, card, and modal primitives. AppShell owns the app sub-version (`vX.Y.Z`) above the software switch.
 - `form`, `controls`, `checkbox`, and `choiceSelect`: generic inputs, buttons, shared checkbox/switch controls, derived-value display fields, and custom selectors.
 - `table`: shared empty-body presentation plus ordinary operational-table column geometry; it does not own business rows, filtering, sorting, permissions, or data fetching.
 - `scrollArea`: interactive shared scroll surface; scrollbar visual tokens remain owned by `styles/foundation.css`.

@@ -42,14 +42,21 @@ test('shared mobile menu styles make disabled actions visibly non-interactive', 
   assert.match(source, /\.mobile-menu__item:disabled\s*\{[^}]*cursor:\s*not-allowed;[^}]*opacity:/s)
 })
 
-test('shared shell owns the calendar version under the desktop user footer', async () => {
+test('shared shell owns the app sub-version above the desktop software switch', async () => {
   const source = await readFile(shellUrl, 'utf8')
   const css = await readFile(shellCssUrl, 'utf8')
 
   assert.match(source, /export function SidebarReleaseVersion\(/)
   assert.match(source, /className="sidebar-version"/)
-  assert.match(source, /<div className="sidebar-end">/)
-  assert.match(source, /<SidebarReleaseVersion collapsed=\{collapsed\} version=\{version\} \/>/)
+  assert.match(source, /formatAppReleaseVersionLabel/)
+  assert.match(source, /<div className="sidebar-switch-cluster">/)
+  assert.match(source, /<SidebarReleaseVersion version=\{version\} \/>/)
+  assert.match(
+    source,
+    /<div className="sidebar-switch-cluster">[\s\S]*<SidebarReleaseVersion version=\{version\} \/>[\s\S]*<AppSwitchMenu options=\{appSwitchOptions\} \/>/,
+  )
+  assert.doesNotMatch(source, /sidebar-end[\s\S]*SidebarReleaseVersion/)
+  assert.match(css, /\.sidebar-switch-cluster\s*\{[^}]*display:\s*grid;/s)
   assert.match(css, /\.sidebar-version\s*\{[^}]*font-size:\s*11px;/s)
 })
 
@@ -66,6 +73,6 @@ test('shared shell owns the default desktop brand row and collapsed alignment', 
   )
   assert.match(
     source,
-    /\.app-shell--sidebar-collapsed \.brand-block,\s*\.app-shell--sidebar-collapsed \.sidebar-footer div\s*\{[^}]*display:\s*none;/s,
+    /\.app-shell--sidebar-collapsed \.brand-block,\s*\.app-shell--sidebar-collapsed \.sidebar-footer div,\s*\.app-shell--sidebar-collapsed \.sidebar-switch-cluster\s*\{[^}]*display:\s*none;/s,
   )
 })

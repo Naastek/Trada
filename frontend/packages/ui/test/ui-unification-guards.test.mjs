@@ -23,6 +23,7 @@ const shellSelectors = [
   '.mobile-header',
   '.sidebar-footer',
   '.sidebar-version',
+  '.sidebar-switch-cluster',
   '.sidebar-end',
   '.app-shell--sidebar-collapsed',
 ]

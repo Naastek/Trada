@@ -1,5 +1,10 @@
 import { FormEvent, useState } from 'react'
 import { LogIn } from 'lucide-react'
+import {
+  formatAppReleaseVersionLabel,
+  formatTradaReleaseVersionLabel,
+  TRADA_RELEASE_VERSION,
+} from '@trada/shared/releaseVersions'
 import { Button } from '@trada/ui/controls'
 
 import { getCurrentAccount, login, type CurrentAccount } from '../api'
@@ -82,6 +87,12 @@ export function Login({ onAuthenticated }: LoginProps) {
             type="password"
           />
         </label>
+        <p
+          aria-label={`Trada 版本 ${formatAppReleaseVersionLabel(TRADA_RELEASE_VERSION)}`}
+          className="login-version"
+        >
+          {formatTradaReleaseVersionLabel()}
+        </p>
         {showDestinationSelector ? (
           <fieldset className="login-destination-group" role="radiogroup">
             <legend>登录后打开</legend>

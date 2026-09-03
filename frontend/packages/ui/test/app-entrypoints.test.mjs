@@ -85,17 +85,17 @@ test('the normative design system defines manifest-driven browser identity gover
   assert.match(designSystem, /packages\/shared\/src\/app-manifest\.json/)
   assert.match(designSystem, /禁止手写固定数量的应用数组/)
   assert.match(designSystem, /frontend\/packages\/ui\/test\/app-entrypoints\.test\.mjs/)
-  assert.match(designSystem, /日期型版本号/)
+  assert.match(designSystem, /子版本号/)
   assert.match(designSystem, /@trada\/shared\/releaseVersions/)
 })
 
-test('every runtime-enabled App shows the shared calendar version in the desktop sidebar', () => {
+test('every runtime-enabled App shows the shared app sub-version in the desktop sidebar', () => {
   for (const app of runtimeEnabledApps) {
     const source = readFrontendSource(app)
     assert.match(
       source,
       /from ['"]@trada\/shared\/releaseVersions['"]/,
-      `${app.key} must read its release version from the shared CalVer source`,
+      `${app.key} must read its release version from the shared semver source`,
     )
     assert.match(
       source,
@@ -104,6 +104,7 @@ test('every runtime-enabled App shows the shared calendar version in the desktop
     )
     if (app.key === 'passauth') {
       assert.match(source, /SidebarReleaseVersion/, `${app.key} must render the shared sidebar version component`)
+      assert.match(source, /sidebar-switch-cluster/, `${app.key} must place the app sub-version above the software switch`)
       assert.doesNotMatch(source, /className="sidebar-version"/, `${app.key} must not hand-write sidebar version markup`)
     } else {
       assert.match(source, /version=\{getAppReleaseVersion\(/, `${app.key} must pass version into AppShell`)

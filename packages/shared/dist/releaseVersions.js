@@ -1,29 +1,54 @@
 import { RUNTIME_ENABLED_APPS } from './appManifest.js';
-/** Date-style CalVer shown in the desktop sidebar. Bump the matching app (or Trada) on a user-visible release. */
-export const RELEASE_VERSION_PATTERN = /^(\d{4})\.(\d{2})\.(\d{2})$/;
-export const TRADA_RELEASE_VERSION = '2026.09.02';
+/** Semver shown as `vX.Y.Z`. Bump the changed App, then raise Trada in the same change. */
+export const RELEASE_VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+export const TRADA_RELEASE_VERSION = '1.0.0';
 export const APP_RELEASE_VERSIONS = {
-    passauth: '2026.09.02',
-    formdesk: '2026.09.02',
-    stoka: '2026.09.02',
-    seal: '2026.09.02',
-    expenses: '2026.09.02',
-    richer: '2026.09.02',
-    calculator: '2026.09.02',
+    passauth: '1.0.0',
+    formdesk: '1.0.0',
+    stoka: '1.0.0',
+    seal: '1.0.0',
+    expenses: '1.0.0',
+    richer: '1.0.0',
+    calculator: '1.0.0',
 };
-export function isReleaseVersion(value) {
+export function parseReleaseVersion(value) {
     const match = RELEASE_VERSION_PATTERN.exec(value);
     if (!match)
-        return false;
-    const year = Number(match[1]);
-    const month = Number(match[2]);
-    const day = Number(match[3]);
-    const date = new Date(Date.UTC(year, month - 1, day));
-    return date.getUTCFullYear() === year && date.getUTCMonth() + 1 === month && date.getUTCDate() === day;
+        return null;
+    return [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+export function isReleaseVersion(value) {
+    return parseReleaseVersion(value) !== null;
+}
+export function compareReleaseVersions(left, right) {
+    const leftParts = parseReleaseVersion(left);
+    const rightParts = parseReleaseVersion(right);
+    if (!leftParts || !rightParts) {
+        throw new Error(`Invalid release version comparison: ${left} vs ${right}`);
+    }
+    if (leftParts[0] !== rightParts[0])
+        return leftParts[0] < rightParts[0] ? -1 : 1;
+    if (leftParts[1] !== rightParts[1])
+        return leftParts[1] < rightParts[1] ? -1 : 1;
+    if (leftParts[2] !== rightParts[2])
+        return leftParts[2] < rightParts[2] ? -1 : 1;
+    return 0;
+}
+export function formatAppReleaseVersionLabel(version) {
+    return `v${version}`;
+}
+export function formatTradaReleaseVersionLabel(version = TRADA_RELEASE_VERSION) {
+    return `Trada ${formatAppReleaseVersionLabel(version)}`;
 }
 export function getAppReleaseVersion(key) {
     const runtimeApp = RUNTIME_ENABLED_APPS.find((app) => app.key === key);
     if (!runtimeApp)
         return TRADA_RELEASE_VERSION;
     return APP_RELEASE_VERSIONS[runtimeApp.key];
+}
+export function getReleaseVersionState() {
+    return {
+        trada: TRADA_RELEASE_VERSION,
+        apps: { ...APP_RELEASE_VERSIONS },
+    };
 }

@@ -282,6 +282,16 @@ label {
   width: min(680px, calc(100vw - 32px));
 }
 
+.login-version {
+  margin: 0;
+  color: #607069;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+}
+
 .module-launcher-shell {
   justify-items: center;
   align-content: center;
@@ -489,6 +499,7 @@ label {
 }
 
 .passauth-layout--sidebar-collapsed .passauth-sidebar-brand,
+.passauth-layout--sidebar-collapsed .sidebar-switch-cluster,
 .passauth-layout--sidebar-collapsed .sidebar-app-switch,
 .passauth-layout--sidebar-collapsed .passauth-sidebar-footer div {
   display: none;

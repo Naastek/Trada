@@ -121,7 +121,12 @@ function PassAuthSidebar({ account, collapsed, loggingOut, view, onLogout, onTog
         ) : null}
       </nav>
 
-      <AppSwitchMenu options={PLATFORM_SWITCH_OPTIONS} collapsed={collapsed} />
+      {collapsed ? null : (
+        <div className="sidebar-switch-cluster">
+          <SidebarReleaseVersion version={PASSAUTH_RELEASE_VERSION} />
+          <AppSwitchMenu options={PLATFORM_SWITCH_OPTIONS} />
+        </div>
+      )}
 
       <div className="passauth-sidebar-end">
         <div className="passauth-sidebar-footer">
@@ -133,7 +138,6 @@ function PassAuthSidebar({ account, collapsed, loggingOut, view, onLogout, onTog
           </div>
           <IconButton disabled={loggingOut} icon={<LogOut aria-hidden="true" size={16} />} label="退出登录" light={false} onClick={onLogout} />
         </div>
-        <SidebarReleaseVersion collapsed={collapsed} version={PASSAUTH_RELEASE_VERSION} />
       </div>
     </aside>
   )

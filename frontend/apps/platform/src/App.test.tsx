@@ -7,7 +7,7 @@ import { useState } from 'react'
 import { act, render as renderWithTestingLibrary, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
+import { getAppReleaseVersion, formatAppReleaseVersionLabel, formatTradaReleaseVersionLabel, TRADA_RELEASE_VERSION } from '@trada/shared/releaseVersions'
 import { TRADA_LOGIN_PATH, TRADA_PUBLIC_ROOT_PATH } from '@trada/shared/runtimeTopology'
 import { Modal, useConfirmDialog } from '@trada/ui/surfaces'
 import { AppShell } from '@trada/ui/shell'
@@ -132,7 +132,7 @@ function SharedMobileNavigationHarness() {
       brand={{ title: '测试应用', subtitle: '移动导航' }}
       collapsed={false}
       footer={<span>测试用户</span>}
-      version="2026.09.02"
+      version="1.0.0"
       mobile={{
         menuOpen,
         onToggleMenu: () => setMenuOpen((current) => !current),
@@ -1429,6 +1429,30 @@ describe('PassAuth UI', () => {
     expect(within(destinationGroup).getByRole('radio', { name: /管理会计/i })).toBeInTheDocument()
   })
 
+  it('shows the Trada platform version on login above the software destination picker', async () => {
+    window.history.replaceState(null, '', TRADA_LOGIN_PATH)
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === '/trada/passauth/api/auth/me') {
+        return jsonResponse({ account: null })
+      }
+
+      throw new Error(`Unexpected request: ${String(input)}`)
+    }))
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: /^登录$/i })).toBeInTheDocument()
+    const version = screen.getByLabelText(`Trada 版本 ${formatAppReleaseVersionLabel(TRADA_RELEASE_VERSION)}`)
+    const destinationGroup = screen.getByRole('radiogroup', { name: /登录后打开/i })
+
+    expect(version).toHaveTextContent(formatTradaReleaseVersionLabel())
+    expect(version.compareDocumentPosition(destinationGroup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeGreaterThan(0)
+    expect(screen.queryByLabelText(`版本 ${formatAppReleaseVersionLabel(getAppReleaseVersion('passauth'))}`)).not.toBeInTheDocument()
+    expect(loginSource).toContain('TRADA_RELEASE_VERSION')
+    expect(loginSource).toContain('formatTradaReleaseVersionLabel')
+    expect(loginSource).not.toContain('getAppReleaseVersion')
+  })
+
   it('keeps every App available when the login entry comes from PassAuth', async () => {
     window.history.replaceState(null, '', '/trada/login?next=/trada/passauth/')
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
@@ -2027,7 +2051,7 @@ describe('PassAuth UI', () => {
     )
     expect(await within(roleLabelRegion).findByText('已保存 3 项角色文字')).toBeInTheDocument()
     expect(within(screen.getByRole('complementary', { name: /^PassAuth 侧边栏$/i })).getByText('admin · PassAuth 管理员')).toBeInTheDocument()
-    expect(within(screen.getByRole('complementary', { name: /^PassAuth 侧边栏$/i })).getByLabelText(`版本 ${getAppReleaseVersion('passauth')}`)).toBeInTheDocument()
+    expect(within(screen.getByRole('complementary', { name: /^PassAuth 侧边栏$/i })).getByLabelText(`版本 ${formatAppReleaseVersionLabel(getAppReleaseVersion('passauth'))}`)).toBeInTheDocument()
 
     expect(operatorFormDeskInput).toHaveValue('制单主管')
   })
@@ -3342,6 +3366,20 @@ describe('PassAuth UI', () => {
     expect(appStyles).toContain('display: flex;\n  flex-direction: column;')
     expect(appStyles).not.toContain('grid-template-rows: auto auto minmax(0, 1fr) auto auto;')
     expect(appStyles).not.toContain('.sidebar-app-switch__menu {')
+  })
+
+  it('shows the PassAuth sub-version above the software switch', async () => {
+    mockFetchForAdmin()
+    render(<App />)
+
+    const sidebar = await screen.findByRole('complementary', { name: /^PassAuth 侧边栏$/i })
+    const version = within(sidebar).getByLabelText(`版本 ${formatAppReleaseVersionLabel(getAppReleaseVersion('passauth'))}`)
+    const switchLabel = within(sidebar).getByText('切换软件')
+
+    expect(version).toHaveTextContent(formatAppReleaseVersionLabel(getAppReleaseVersion('passauth')))
+    expect(version.compareDocumentPosition(switchLabel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeGreaterThan(0)
+    expect(within(sidebar).queryByText(formatTradaReleaseVersionLabel())).not.toBeInTheDocument()
+    expect(appSource).toContain('sidebar-switch-cluster')
   })
 
   it('uses shared motion for account drawers, shared modals and floating menus', () => {

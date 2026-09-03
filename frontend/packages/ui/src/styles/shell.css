@@ -59,7 +59,8 @@
 }
 
 .app-shell--sidebar-collapsed .brand-block,
-.app-shell--sidebar-collapsed .sidebar-footer div {
+.app-shell--sidebar-collapsed .sidebar-footer div,
+.app-shell--sidebar-collapsed .sidebar-switch-cluster {
   display: none;
 }
 
@@ -163,12 +164,24 @@
   background: var(--color-sidebar-active-bar);
 }
 
+.sidebar-switch-cluster {
+  display: grid;
+  gap: 6px;
+  padding-top: 12px;
+  border-top: 1px solid color-mix(in srgb, var(--color-sidebar-text) 13%, transparent);
+}
+
 .sidebar-app-switch {
   width: 100%;
   display: grid;
   position: relative;
   padding-top: 12px;
   border-top: 1px solid color-mix(in srgb, var(--color-sidebar-text) 13%, transparent);
+}
+
+.sidebar-switch-cluster .sidebar-app-switch {
+  padding-top: 0;
+  border-top: none;
 }
 
 .sidebar-app-switch__label {
@@ -312,11 +325,11 @@
 
 .sidebar-version {
   margin: 0;
-  padding: 0 8px 2px;
+  padding: 0 8px;
   color: var(--color-sidebar-muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.04em;
   line-height: 1.2;
   white-space: nowrap;
 }

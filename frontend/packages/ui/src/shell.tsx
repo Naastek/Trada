@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, LogOut, Menu, X } from 'lucide-react'
+import { formatAppReleaseVersionLabel } from '@trada/shared/releaseVersions'
 import type { TradaAppSwitchOption } from './appSwitch'
 import { Button, IconButton } from './controls'
 
@@ -176,7 +177,7 @@ export interface AppShellMobileConfig {
   closeLabel?: string
 }
 
-/** Date-style release version at the bottom of the desktop sidebar. Hidden when collapsed. */
+/** App sub-version (`vX.Y.Z`) shown above the software switch. Hidden when collapsed. */
 export function SidebarReleaseVersion({
   collapsed = false,
   version,
@@ -186,24 +187,26 @@ export function SidebarReleaseVersion({
 }) {
   if (collapsed || !version.trim()) return null
 
+  const label = formatAppReleaseVersionLabel(version)
   return (
-    <p aria-label={`版本 ${version}`} className="sidebar-version">
-      {version}
+    <p aria-label={`版本 ${label}`} className="sidebar-version">
+      {label}
     </p>
   )
 }
 
 /**
  * Shared application shell chrome: the invariant `app-shell` wrapper, fixed mobile
- * header, desktop sidebar (brand + collapse + nav slot + app switcher + footer slot
- * + calendar version) and the scrollable `main-content`. App-specific structure stays
- * in the caller's slots — `nav` (flat list / nav groups / multiple navs), `footer`
- * (session/user display), `mobile.menu` (mobile nav content) and `children` (page
- * content). The desktop `nav` root consumes `nav-list`; the `footer` uses a
+ * header, desktop sidebar (brand + collapse + nav slot + app sub-version + app
+ * switcher + footer slot) and the scrollable `main-content`. App-specific structure
+ * stays in the caller's slots — `nav` (flat list / nav groups / multiple navs),
+ * `footer` (session/user display), `mobile.menu` (mobile nav content) and `children`
+ * (page content). The desktop `nav` root consumes `nav-list`; the `footer` uses a
  * user-detail `div` followed by shared `IconButton` actions so the shell can keep
- * bottom alignment, collapsed behavior and action geometry consistent. The date-style
- * `version` is owned by this shell and hidden when the sidebar is collapsed. The
- * component holds NO business / routing / permission / API logic.
+ * bottom alignment, collapsed behavior and action geometry consistent. The app
+ * sub-version is owned by this shell, rendered above the software switch, and hidden
+ * when the sidebar is collapsed. The component holds NO business / routing /
+ * permission / API logic.
  *
  * Main content region contract: AppShell owns scrolling only and adds no padding.
  * Page content spacing is owned by `Page`'s `.workspace` via foundation tokens
@@ -236,7 +239,7 @@ export function AppShell({
   nav: ReactNode
   appSwitchOptions: readonly AppSwitchMenuOption[]
   footer: ReactNode
-  /** Calendar version (`YYYY.MM.DD`) rendered under the user footer. */
+  /** App sub-version (`X.Y.Z`) rendered above the software switch as `vX.Y.Z`. */
   version: string
   mobile: AppShellMobileConfig
   /** Desktop collapse button labels; omit to use the shared defaults (收起导航/展开导航). */
@@ -296,10 +299,14 @@ export function AppShell({
           />
         </div>
         {nav}
-        <AppSwitchMenu options={appSwitchOptions} collapsed={collapsed} />
+        {collapsed ? null : (
+          <div className="sidebar-switch-cluster">
+            <SidebarReleaseVersion version={version} />
+            <AppSwitchMenu options={appSwitchOptions} />
+          </div>
+        )}
         <div className="sidebar-end">
           <div className="sidebar-footer">{footer}</div>
-          <SidebarReleaseVersion collapsed={collapsed} version={version} />
         </div>
       </aside>
       <main className={mainClassName}>{children}</main>

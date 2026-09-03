@@ -158,10 +158,11 @@ h1 {
 }
 
 .launcher-version {
-  margin: 8px 0 0;
+  margin: -4px 0 0;
   color: var(--muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+  font-weight: 700;
   letter-spacing: 0.02em;
   line-height: 1.2;
 }
