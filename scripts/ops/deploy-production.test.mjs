@@ -735,6 +735,41 @@ test('forward-only schema gate accepts only additive SQLite DDL and appended add
   }
 })
 
+test('forward-only schema gate refines constraints only on tables created in the same pending release', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-pending-constraints-'))
+  const create = 'CREATE TABLE "new_snapshots" ("id" text PRIMARY KEY, "actor_id" text); ALTER TABLE "new_snapshots" ADD CONSTRAINT "new_actor_fk" FOREIGN KEY ("actor_id") REFERENCES "users"("id");'
+  const drop = 'ALTER TABLE "new_snapshots" DROP CONSTRAINT "new_actor_fk";'
+  try {
+    for (const scenario of ['pending', 'already-applied', 'cascade', 'unknown', 'old-table', 'repeat-drop', 'data-write', 'column-drop', 'mixed-action', 'mixed-column-action']) {
+      const previous = path.join(root, scenario, 'previous')
+      const release = path.join(root, scenario, 'release')
+      await writeSchemaFixture(previous)
+      await writeSchemaFixture(release)
+      const migration = 'backend/apps/stoka/drizzle/0002_snapshots.sql'
+      await writeFile(path.join(release, migration), create)
+      if (scenario === 'already-applied') await writeFile(path.join(previous, migration), create)
+      let next = drop + ' ALTER TABLE "new_snapshots" ADD CONSTRAINT "new_id_check" CHECK ("id" <> \'\');'
+      if (scenario === 'cascade') next = drop.replace(';', ' CASCADE;')
+      if (scenario === 'unknown') next = drop.replace('new_actor_fk', 'unknown_fk')
+      if (scenario === 'old-table') next = 'CREATE TABLE IF NOT EXISTS "users" ("id" text); ALTER TABLE "users" ADD CONSTRAINT "new_actor_fk" CHECK ("id" <> \'\'); ALTER TABLE "users" DROP CONSTRAINT "new_actor_fk";'
+      if (scenario === 'repeat-drop') next = drop + drop
+      if (scenario === 'data-write') next = drop + ' DELETE FROM "new_snapshots";'
+      if (scenario === 'column-drop') next = drop + ' ALTER TABLE "new_snapshots" DROP COLUMN "actor_id";'
+      if (scenario === 'mixed-action') next = 'ALTER TABLE "new_snapshots" ADD CONSTRAINT "safe" CHECK ("actor_id" <> \'\'), DROP COLUMN "actor_id";'
+      if (scenario === 'mixed-column-action') next = 'ALTER TABLE "users" ADD COLUMN "safe" text, DROP COLUMN "id";'
+      await writeFile(path.join(release, 'backend/apps/stoka/drizzle/0003_refine.sql'), next)
+      const result = spawnSync(process.execPath, [forwardSchemaScript, previous, release], { encoding: 'utf8' })
+      if (scenario === 'pending') assert.equal(result.status, 0, result.stderr)
+      else {
+        assert.notEqual(result.status, 0, scenario)
+        assert.match(result.stderr, /unsafe|destructive/i, scenario)
+      }
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('forward-only schema gate allows only the audited FormDesk subject-stamp unique index on the existing table', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'trada-forward-schema-formdesk-subject-stamp-index-'))
   const previous = path.join(root, 'previous')
