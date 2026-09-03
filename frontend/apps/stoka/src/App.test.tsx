@@ -1016,8 +1016,8 @@ describe('App account management', () => {
     expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
     const mainNav = screen.getByRole('navigation', { name: '主导航' })
 
-    expect(within(mainNav).queryByRole('button', { name: '计划录入' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: '计划录入' })).not.toBeInTheDocument()
+    expect(within(mainNav).queryByRole('button', { name: '计划与订单' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '计划与订单' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '操作客户' })).not.toBeInTheDocument()
   })
 
@@ -3170,7 +3170,7 @@ describe('App account management', () => {
 
     const { container } = render(<App />)
 
-    expect(await screen.findByRole('heading', { level: 1, name: '计划录入' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: '计划与订单' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '操作客户' })).not.toBeInTheDocument()
     const customerContextBar = container.querySelector('.customer-context-bar')
     const headerActions = container.querySelector('.workspace-header .page-actions')
@@ -3180,6 +3180,24 @@ describe('App account management', () => {
     expect(screen.queryByRole('heading', { level: 2, name: '新增计划' })).not.toBeInTheDocument()
     expect(headerActions).not.toBeNull()
     expect(within(headerActions as HTMLElement).getByRole('button', { name: /管理分摊模板/ })).toBeInTheDocument()
+  })
+
+  it('opens the unified plan and order workspace from the legacy order bookmark', async () => {
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'outbound_registration')
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      if (url === '/api/me') return jsonResponse({ user: adminUser })
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { level: 1, name: '计划与订单' })).toBeInTheDocument()
+    expect(within(screen.getByRole('navigation', { name: '主导航' })).getByRole('button', { name: '计划与订单' })).toHaveClass('nav-item--active')
+    expect(screen.getByRole('heading', { name: '已保存计划' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '客户订单记录' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '订单录入' })).not.toBeInTheDocument()
   })
 
   it('explains customer plan product as the preferred SKU with accepted substitute coverage', async () => {
@@ -3305,7 +3323,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { level: 1, name: '计划录入' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: '计划与订单' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '新增计划' }))
     expect(screen.getByRole('dialog', { name: '新增计划' })).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: '选择需求首选 SKU' })).toBeInTheDocument()

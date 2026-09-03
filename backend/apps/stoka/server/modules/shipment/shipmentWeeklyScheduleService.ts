@@ -219,13 +219,13 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer, options: ImportOpt
   for (const sheetName of expectedSheets) {
     const worksheet = workbook.getWorksheet(sheetName)
     if (!worksheet) {
-      errors.push({ sheetName, rowNumber: 0, column: '', message: '缺少模板要求的产品 Sheet，不能确认部分船期快照' })
+      errors.push({ sheetName, rowNumber: 0, column: '', message: '缺少模板要求的产品工作表，不能确认部分船期快照' })
       continue
     }
     const productId = template.sheetProductMappings[sheetName]
     const product = productById.get(productId)
     if (!product) {
-      errors.push({ sheetName, rowNumber: 0, column: '', message: 'Sheet 映射的产品不存在或已停用' })
+      errors.push({ sheetName, rowNumber: 0, column: '', message: '工作表映射的产品不存在或已停用' })
       continue
     }
     const weekColumns: Array<{ index: number; name: string; week: number; scheduleYear: number; availableDate: string }> = []
@@ -239,7 +239,7 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer, options: ImportOpt
         continue
       }
       if (!/^(?:[1-9]|[1-4]\d|5[0-3])$/.test(raw)) {
-        errors.push({ sheetName, rowNumber: 2, column: columnName(index), message: '第 2 行从 D 列起只能填写 1-53 的 ISO 周数' })
+        errors.push({ sheetName, rowNumber: 2, column: columnName(index), message: '第 2 行的周数表头只能填写 1-53 的自然周数' })
         continue
       }
       const week = Number(raw)
@@ -256,7 +256,7 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer, options: ImportOpt
       }
       const availableDate = isoSunday(columnYear, week)
       if (!availableDate) {
-        errors.push({ sheetName, rowNumber: 2, column: columnName(index), message: `年度 ${columnYear} 不存在第 ${week} 个 ISO 周` })
+        errors.push({ sheetName, rowNumber: 2, column: columnName(index), message: `年度 ${columnYear} 不存在第 ${week} 周` })
         continue
       }
       weekColumns.push({ index, name: columnName(index), week, scheduleYear: columnYear, availableDate })
@@ -272,7 +272,7 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer, options: ImportOpt
       const hasScheduleValue = Array.from({ length: Math.max(worksheet.columnCount - 3, 0) }, (_, index) => index + 4)
         .some((index) => cellText(row.getCell(index)) !== '')
       if (!sourceWarehouse) {
-        if (hasScheduleValue) errors.push({ sheetName, rowNumber, column: 'B', message: '有到港量的行必须填写 B 列港口仓库' })
+        if (hasScheduleValue) errors.push({ sheetName, rowNumber, column: 'B', message: '有到港量的行必须填写港口仓库' })
         continue
       }
       for (const header of blankWeekHeaderColumns) {
@@ -285,12 +285,12 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer, options: ImportOpt
       const warehouseId = template.warehouseMappings[normalized]
       const warehouse = warehouseId ? warehouseById.get(warehouseId) : undefined
       if (!warehouseId || !warehouse) {
-        errors.push({ sheetName, rowNumber, column: 'B', message: 'B 列仓库未映射到启用的港口仓库' })
+        errors.push({ sheetName, rowNumber, column: 'B', message: '填写的港口仓库未映射到启用的港口仓库' })
         continue
       }
       hasValidWarehouseRow = true
       if (seenWarehouseRows.has(warehouseId)) {
-        errors.push({ sheetName, rowNumber, column: 'B', message: '同一产品 Sheet 内不能重复映射到同一个港口仓库' })
+        errors.push({ sheetName, rowNumber, column: 'B', message: '同一产品工作表内不能重复映射到同一个港口仓库' })
         continue
       }
       seenWarehouseRows.add(warehouseId)
@@ -326,14 +326,14 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer, options: ImportOpt
       }
     }
     if (!hasValidWarehouseRow) {
-      errors.push({ sheetName, rowNumber: 0, column: 'B', message: '产品 Sheet 至少需要一条已映射的港口仓库行' })
+      errors.push({ sheetName, rowNumber: 0, column: 'B', message: '产品工作表至少需要一条已映射的港口仓库行' })
     }
   }
   for (const worksheet of workbook.worksheets) {
     if (mappedSheetSet.has(worksheet.name) || ignoredSheetSet.has(worksheet.name)) continue
     const nonEmpty = worksheet.rowCount > 0 && Array.from({ length: worksheet.rowCount }, (_, index) => index + 1)
       .some((rowNumber) => worksheet.getRow(rowNumber).cellCount > 0)
-    if (nonEmpty) errors.push({ sheetName: worksheet.name, rowNumber: 0, column: '', message: '存在未配置且未忽略的非空 Sheet，不能静默遗漏船期事实' })
+    if (nonEmpty) errors.push({ sheetName: worksheet.name, rowNumber: 0, column: '', message: '存在未配置且未忽略的非空工作表，不能静默遗漏船期事实' })
   }
   const duplicateKeys = new Set<string>()
   for (const row of rows) {

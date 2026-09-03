@@ -257,7 +257,7 @@ function CustomerPreferenceSettings({
         <section className="setting-row setting-row--wide">
           <span>
             <strong>默认客户</strong>
-            <small>进入计划录入和客户订单时默认打开这个客户。</small>
+            <small>进入计划与订单时默认打开这个客户。</small>
           </span>
           <div className="settings-customer-preference-control">
             <ChoiceSelectControl

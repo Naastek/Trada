@@ -3,6 +3,7 @@ import { ServerCog, ShieldCheck, SlidersHorizontal, UserPlus, X } from 'lucide-r
 import { getTradaApp } from '@trada/shared/appManifest'
 import { MODULE_KEYS, type ModuleGrant, type ModuleKey } from '@trada/shared/moduleAccess'
 import { evaluatePassword } from '@trada/shared/passwordPolicy'
+import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, IconButton } from '@trada/ui/controls'
 import { Checkbox } from '@trada/ui/checkbox'
 import { SearchField, SelectField } from '@trada/ui/form'
@@ -996,8 +997,8 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
           value={usernameFilter}
           onValueChange={setUsernameFilter}
         />
-        <SelectField ariaLabel="状态" label="状态" options={[{ value: 'all', label: '全部状态' }, { value: 'active', label: '启用' }, { value: 'disabled', label: '停用' }]} sortOptions={false} value={statusFilter} onChange={(value) => setStatusFilter(value as StatusFilter)} />
-        <SelectField ariaLabel="模块访问" label="模块访问" options={[{ value: 'all', label: '全部模块' }, ...MODULE_OPTIONS.map((module) => ({ value: module.key, label: `已开通 ${module.label}` }))]} sortOptions={false} value={moduleFilter} onChange={(value) => setModuleFilter(value as ModuleFilter)} />
+        <ChoiceSelectControl ariaLabel="状态" label="状态" options={[{ value: 'all', label: '全部状态' }, { value: 'active', label: '启用' }, { value: 'disabled', label: '停用' }]} sortOptions={false} selectedValues={[statusFilter]} onSelectedValuesChange={(values) => setStatusFilter((values[0] as StatusFilter) ?? 'all')} />
+        <ChoiceSelectControl ariaLabel="模块访问" label="模块访问" options={[{ value: 'all', label: '全部模块' }, ...MODULE_OPTIONS.map((module) => ({ value: module.key, label: `已开通 ${module.label}` }))]} sortOptions={false} selectedValues={[moduleFilter]} onSelectedValuesChange={(values) => setModuleFilter((values[0] as ModuleFilter) ?? 'all')} />
       </section>
 
       {error ? <ErrorState message={error} /> : null}

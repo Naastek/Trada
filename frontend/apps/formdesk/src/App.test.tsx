@@ -1208,7 +1208,7 @@ describe('App', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: 'FormDesk access denied' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '暂无 FormDesk 访问权限' })).toBeInTheDocument()
     expect(screen.getByText('FormDesk module access denied')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '使用 PassAuth 登录' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '登录' })).not.toBeInTheDocument()
@@ -1218,7 +1218,7 @@ describe('App', () => {
     const { container } = render(<App />)
 
     expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
-    expect(screen.getAllByText('Document Desk').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('制单').length).toBeGreaterThan(0)
     const exportButton = screen.getByRole('button', { name: '制单导出' })
     expect(container.querySelector('.draft-floating-export')).toContainElement(exportButton)
     expect(container.querySelector('.workspace-header__actions')).toBeNull()

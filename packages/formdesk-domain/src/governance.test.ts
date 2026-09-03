@@ -16,7 +16,15 @@ const allowedConsumerSourceRoots = [
   'frontend/apps/formdesk/',
   'packages/formdesk-domain/',
 ]
-const ignoredDirectories = new Set(['.git', 'coverage', 'dist', 'dist-server', 'node_modules'])
+const ignoredDirectories = new Set([
+  '.git',
+  '.codex-local',
+  '.private',
+  'coverage',
+  'dist',
+  'dist-server',
+  'node_modules',
+])
 const sourceExtensions = new Set(['.cjs', '.js', '.jsx', '.mjs', '.ts', '.tsx'])
 
 type PackageManifest = {

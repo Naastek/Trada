@@ -224,11 +224,14 @@ describe('DemandPage template workflow UI', () => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
     vi.useRealTimers()
+    window.history.replaceState(null, '', '/trada/stoka/')
   })
 
   it('shows plan-order comparison for the active customer and current plan model', async () => {
+    const user = userEvent.setup()
     render(<DemandPage data={data} reload={vi.fn(async () => undefined)} planModel="daily_linear" />)
 
+    await user.click(screen.getByRole('button', { name: '计划 vs 订单' }))
     expect(await screen.findByRole('heading', { name: '计划 vs 订单' })).toBeInTheDocument()
     expect(screen.getByText('计划 50 吨')).toBeInTheDocument()
     expect(screen.getByText('订单 12 吨')).toBeInTheDocument()
@@ -322,9 +325,8 @@ describe('DemandPage template workflow UI', () => {
     expect(screen.queryByRole('combobox', { name: '客户' })).not.toBeInTheDocument()
 
     const savedPlansHeading = screen.getByRole('heading', { name: '已保存计划' })
-    expect(savedPlansHeading).toBeInTheDocument()
-    const comparisonHeading = await screen.findByRole('heading', { name: '计划 vs 订单' })
-    expect(savedPlansHeading.compareDocumentPosition(comparisonHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const comparisonToggle = screen.getByRole('button', { name: '计划 vs 订单' })
+    expect(comparisonToggle.compareDocumentPosition(savedPlansHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.queryByRole('dialog', { name: '新增计划' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '大仓拆分' })).not.toBeInTheDocument()
 
@@ -467,14 +469,9 @@ describe('DemandPage template workflow UI', () => {
     expect(within(dialog).getByText('选择、拖拽或粘贴文件')).toBeInTheDocument()
     await user.upload(fileInput, new File(['xlsx'], 'split.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
     expect(within(dialog).getByText('split.xlsx')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '预检上传' }))
+    expect(screen.queryByRole('button', { name: '预检上传' })).not.toBeInTheDocument()
 
-    await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(
-        expect.stringContaining('/api/customer-plan-split-templates/import/preview?customerId=CUST-001'),
-        expect.objectContaining({ method: 'POST' }),
-      )
-    })
+    expect(await within(dialog).findByText('总行数：')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '确认同步' }))
     const confirmDialog = await screen.findByRole('dialog', { name: '确认同步分摊模板' })
     expect(confirmSpy).not.toHaveBeenCalled()

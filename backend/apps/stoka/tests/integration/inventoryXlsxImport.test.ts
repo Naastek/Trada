@@ -455,7 +455,7 @@ describe('inventory xlsx import', () => {
       expect.objectContaining({
         sheetName: '额外库存',
         rowNumber: 1,
-        message: '数据文件包含模板未配置的 Sheet',
+        message: '数据文件包含模板未配置的工作表',
       }),
     ])
     expect(preview.body.errors).not.toEqual(expect.arrayContaining([

@@ -138,6 +138,7 @@ describe('OutboundRegistrationPage', () => {
     vi.mocked(requestJson).mockClear()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+    window.history.replaceState(null, '', '/trada/stoka/')
   })
 
   it('uses the personal default customer before default filter customers', async () => {
@@ -195,8 +196,10 @@ describe('OutboundRegistrationPage', () => {
   })
 
   it('shows plan-order comparison beside customer orders with the selected plan model', async () => {
+    const user = userEvent.setup()
     render(<OutboundRegistrationPage data={data} reload={async () => undefined} planModel="month_start_full" />)
 
+    await user.click(screen.getByRole('button', { name: '计划 vs 订单' }))
     expect(await screen.findByRole('heading', { name: '计划 vs 订单' })).toBeInTheDocument()
     expect(screen.getByText('计划 20 吨')).toBeInTheDocument()
     expect(screen.getByText('订单 12 吨')).toBeInTheDocument()
@@ -410,7 +413,7 @@ describe('OutboundRegistrationPage', () => {
     expect(within(headerActions as HTMLElement).getByRole('button', { name: '下载订单模板' })).toBeInTheDocument()
     expect(within(headerActions as HTMLElement).getByRole('button', { name: '上传订单数据' })).toBeInTheDocument()
     expect(within(headerActions as HTMLElement).getByRole('button', { name: '新增订单' })).toHaveClass('primary-button')
-    expect(screen.getByRole('group', { name: '订单录入概览' })).toHaveClass('summary-strip--metrics')
+    expect(screen.getByRole('group', { name: '计划与订单概览' })).toHaveClass('summary-strip--metrics')
     expect(screen.getByRole('button', { name: /当前客户订单/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /近两周覆盖不足/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /本周出货/ })).toBeInTheDocument()
@@ -478,7 +481,7 @@ describe('OutboundRegistrationPage', () => {
     await user.click(within(customerGroup).getByRole('button', { name: '正新鸡排' }))
     await user.click(screen.getByRole('button', { name: '上传订单数据' }))
     await user.upload(screen.getByLabelText('已填写订单数据文件'), new File(['xlsx'], 'orders.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
-    await user.click(screen.getByRole('button', { name: '预检订单数据' }))
+    expect(screen.queryByRole('button', { name: '预检订单数据' })).not.toBeInTheDocument()
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(

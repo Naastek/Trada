@@ -49,6 +49,9 @@
   --radius-sm: 6px;
   --control-h: 34px;
   --control-h-sm: 28px;
+  /* Single row anchor height shared by Button, ChoiceSelectControl and SearchField so
+     toolbar/filter rows line up without any app-level per-control overrides. */
+  --trada-control-height: 36px;
   --trada-table-empty-state-min-height: 144px;
   --page-padding-x: clamp(24px, 2.6vw, 34px);
   --page-padding-y: 24px;
@@ -581,7 +584,7 @@ button {
 
 .choice-select-trigger {
   width: 100%;
-  min-height: 36px;
+  min-height: var(--trada-control-height, 36px);
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -739,7 +742,7 @@ button {
 }
 
 .choice-select--wrap-labels .choice-select-trigger {
-  min-height: 36px;
+  min-height: var(--trada-control-height, 36px);
   height: auto;
   padding-block: 8px;
 }
@@ -894,7 +897,7 @@ button {
 }
 
 .primary-button {
-  min-height: 34px;
+  min-height: var(--trada-control-height, 36px);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -910,7 +913,7 @@ button {
 
 .secondary-button,
 .danger-button {
-  min-height: 32px;
+  min-height: var(--trada-control-height, 36px);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -932,7 +935,7 @@ button {
 }
 
 .black-button {
-  min-height: 32px;
+  min-height: var(--trada-control-height, 36px);
   display: inline-flex;
   align-items: center;
   justify-content: center;

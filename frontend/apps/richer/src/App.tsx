@@ -35,6 +35,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { appSwitchOptionsFor } from "@trada/ui/appSwitch";
+import { ChoiceSelectControl } from "@trada/ui/choiceSelect";
 import { getAppReleaseVersion } from "@trada/shared/releaseVersions";
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from "@trada/shared/runtimeTopology";
 import {
@@ -588,7 +589,7 @@ function labelOfOwner(boot: Bootstrap, authUserId: string) {
   if (authUserId === boot.actor.authUserId) return boot.actor.displayName;
   return (
     boot.profiles.find((profile) => profile.authUserId === authUserId)
-      ?.displayName ?? authUserId
+      ?.displayName ?? "已停用账号"
   );
 }
 function errorMessage(cause: unknown) {
@@ -1446,7 +1447,7 @@ function OperationsView({ boot, onNavigateToBusinessDeal }: { boot: Bootstrap; o
         title="订单记录"
       >
         <p className="richer-guidance">“已执行数量”来自订单；支持手填或 AI 识别，暂不支持 Excel 导入。</p>
-        <div className="richer-filters"><SearchField ariaLabel="搜索订单" placeholder="搜索业务路径或订单号" value={query} onValueChange={setQuery} /><SelectField label="业务组" emptyLabel="全部业务组" options={businessPortfolioFilterOptions(boot)} value={businessPortfolioId} onChange={setBusinessPortfolioId} sortOptions={false} /></div>
+        <div className="richer-filters"><SearchField ariaLabel="搜索订单" placeholder="搜索业务路径或订单号" value={query} onValueChange={setQuery} /><ChoiceSelectControl label="业务组" allLabel="全部业务组" options={businessPortfolioFilterOptions(boot)} selectedValues={businessPortfolioId ? [businessPortfolioId] : []} onSelectedValuesChange={(values) => setBusinessPortfolioId(values[0] ?? "")} sortOptions={false} /></div>
         <ExecutionTable rows={executions} deals={boot.deals} legalContracts={boot.legalContracts} boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} />
       </Panel>
       <Panel
@@ -3141,7 +3142,7 @@ function ContractsView({
         <div className="richer-scoped-contracts__toolbar">{viewSwitch}{onNavigateToGlobalLedger ? <TextAction onClick={onNavigateToGlobalLedger}>跨业务查询全部合同</TextAction> : null}</div>
         <ContractClosureSummary status={deal.contractClosureStatus} />
         {viewMode === "calendar" ? <ContractPriceCalendar boot={scopedBoot} selectedLinkId={selectedLinkId} onSelectLink={setSelectedLinkId} onOpen={onOpen} /> : <>
-          <div className="richer-scoped-contracts__filters"><SelectField label="状态" options={[{ value: "all", label: "全部状态" }, { value: "draft", label: "草稿" }, { value: "effective", label: "生效" }, { value: "terminated", label: "已终止" }, { value: "expired", label: "已到期" }, { value: "archived", label: "已归档" }]} value={status} onChange={setStatus} sortOptions={false} /><SelectField label="方向" options={[{ value: "all", label: "全部方向" }, { value: "purchase", label: "采购合同" }, { value: "sale", label: "销售合同" }]} value={direction} onChange={setDirection} sortOptions={false} /></div>
+          <div className="richer-scoped-contracts__filters"><ChoiceSelectControl label="状态" options={[{ value: "all", label: "全部状态" }, { value: "draft", label: "草稿" }, { value: "effective", label: "生效" }, { value: "terminated", label: "已终止" }, { value: "expired", label: "已到期" }, { value: "archived", label: "已归档" }]} selectedValues={[status]} onSelectedValuesChange={(values) => setStatus(values[0] ?? "all")} sortOptions={false} /><ChoiceSelectControl label="方向" options={[{ value: "all", label: "全部方向" }, { value: "purchase", label: "采购合同" }, { value: "sale", label: "销售合同" }]} selectedValues={[direction]} onSelectedValuesChange={(values) => setDirection(values[0] ?? "all")} sortOptions={false} /></div>
           {rows.length ? <BusinessContractCards boot={boot} contracts={rows} canOpenActions={canOpenActions} activeContractId={actionMenu?.contract.id} onOpenActions={openActionMenu} /> : <EmptyState title={scopedContracts.length ? "没有匹配的合同" : "当前业务暂无合同"} message={scopedContracts.length ? "调整筛选条件。" : "新增采购或销售合同后，可建立背靠背关系。"} />}
           {menu}
         </>}
@@ -3156,10 +3157,10 @@ function ContractsView({
         {viewMode === "calendar" ? <ContractPriceCalendar boot={scopedBoot} selectedLinkId={selectedLinkId} onSelectLink={setSelectedLinkId} onOpen={onOpen} /> : <>
         <div className="richer-filters">
           {!deal ? <SearchField ariaLabel="搜索合同" placeholder="搜索合同编号、业务或相对方" value={query} onValueChange={setQuery} /> : null}
-          <SelectField label="状态" options={[{ value: "all", label: "全部状态" }, { value: "draft", label: "草稿" }, { value: "effective", label: "生效" }, { value: "terminated", label: "已终止" }, { value: "expired", label: "已到期" }, { value: "archived", label: "已归档" }]} value={status} onChange={setStatus} sortOptions={false} />
-          <SelectField label="方向" options={[{ value: "all", label: "全部方向" }, { value: "purchase", label: "上游合同" }, { value: "sale", label: "下游合同" }]} value={direction} onChange={setDirection} sortOptions={false} />
-          {!deal ? <SelectField label="业务组" options={businessPortfolioFilterOptions(boot)} emptyLabel="全部业务组" value={businessPortfolioFilter === "all" ? "" : businessPortfolioFilter} onChange={(value) => setBusinessPortfolioFilter(value || "all")} sortOptions={false} /> : null}
-          {!deal ? <SelectField label="分组方式" options={CONTRACT_GROUP_OPTIONS} value={groupBy} onChange={(value) => setGroupBy(value as ContractGroupBy)} sortOptions={false} /> : null}
+          <ChoiceSelectControl label="状态" options={[{ value: "all", label: "全部状态" }, { value: "draft", label: "草稿" }, { value: "effective", label: "生效" }, { value: "terminated", label: "已终止" }, { value: "expired", label: "已到期" }, { value: "archived", label: "已归档" }]} selectedValues={[status]} onSelectedValuesChange={(values) => setStatus(values[0] ?? "all")} sortOptions={false} />
+          <ChoiceSelectControl label="方向" options={[{ value: "all", label: "全部方向" }, { value: "purchase", label: "上游合同" }, { value: "sale", label: "下游合同" }]} selectedValues={[direction]} onSelectedValuesChange={(values) => setDirection(values[0] ?? "all")} sortOptions={false} />
+          {!deal ? <ChoiceSelectControl label="业务组" allLabel="全部业务组" options={businessPortfolioFilterOptions(boot)} selectedValues={businessPortfolioFilter === "all" ? [] : [businessPortfolioFilter]} onSelectedValuesChange={(values) => setBusinessPortfolioFilter(values[0] || "all")} sortOptions={false} /> : null}
+          {!deal ? <ChoiceSelectControl label="分组方式" options={CONTRACT_GROUP_OPTIONS} selectedValues={[groupBy]} onSelectedValuesChange={(values) => setGroupBy((values[0] as ContractGroupBy) ?? "none")} sortOptions={false} /> : null}
         </div>
         <Table label={deal ? "当前业务合同" : "合同台账"}>
           <thead><tr><th>合同编号</th>{!deal ? <th>业务</th> : null}<th>我方抬头 / 相对方</th><th>类型</th><th>背靠背关系</th><th>合同条款</th><th>履行区间</th><th>状态</th><th>合同资料链</th></tr></thead>
@@ -3265,7 +3266,7 @@ function SettlementsView({
         title="对账单周期"
         hint="应收、应付分别建期；每期可附多份资料"
       >
-        <div className="richer-filters"><SearchField ariaLabel="搜索对账" placeholder="搜索业务路径或期间" value={query} onValueChange={setQuery} /><SelectField label="业务组" emptyLabel="全部业务组" options={businessPortfolioFilterOptions(boot)} value={businessPortfolioId} onChange={setBusinessPortfolioId} sortOptions={false} /></div>
+        <div className="richer-filters"><SearchField ariaLabel="搜索对账" placeholder="搜索业务路径或期间" value={query} onValueChange={setQuery} /><ChoiceSelectControl label="业务组" allLabel="全部业务组" options={businessPortfolioFilterOptions(boot)} selectedValues={businessPortfolioId ? [businessPortfolioId] : []} onSelectedValuesChange={(values) => setBusinessPortfolioId(values[0] ?? "")} sortOptions={false} /></div>
         <Table label="结算周期">
           <thead>
             <tr>
@@ -3481,7 +3482,7 @@ function Reports({
       <Panel
         title={reporting.scope === "owner" ? "我的经营结果" : "经营结果"}
         hint="先看结果与需处理业务；详细构成按需展开。"
-        actions={<div className="richer-analysis-tools"><SelectField emptyLabel="全部客户集团" label="客户集团" options={customerOptions} value={filters.customerGroupId} onChange={(customerGroupId) => setFilters((current) => ({ ...current, customerGroupId }))} sortOptions={false} /><SelectField emptyLabel="全部月份" label="月份" options={monthOptions} value={filters.month} onChange={(month) => setFilters((current) => ({ ...current, month }))} sortOptions={false} /><SelectField emptyLabel="全部产品" label="产品" options={productOptions} value={filters.productId} onChange={(productId) => setFilters((current) => ({ ...current, productId }))} sortOptions={false} />{activeFilterLabels.length ? <TextAction onClick={() => setFilters({ customerGroupId: "", productId: "", month: "" })}>重置筛选</TextAction> : null}</div>}
+        actions={<div className="richer-analysis-tools"><ChoiceSelectControl label="客户集团" allLabel="全部客户集团" options={customerOptions} selectedValues={filters.customerGroupId ? [filters.customerGroupId] : []} onSelectedValuesChange={(values) => setFilters((current) => ({ ...current, customerGroupId: values[0] ?? "" }))} sortOptions={false} /><ChoiceSelectControl label="月份" allLabel="全部月份" options={monthOptions} selectedValues={filters.month ? [filters.month] : []} onSelectedValuesChange={(values) => setFilters((current) => ({ ...current, month: values[0] ?? "" }))} sortOptions={false} /><ChoiceSelectControl label="产品" allLabel="全部产品" options={productOptions} selectedValues={filters.productId ? [filters.productId] : []} onSelectedValuesChange={(values) => setFilters((current) => ({ ...current, productId: values[0] ?? "" }))} sortOptions={false} />{activeFilterLabels.length ? <TextAction onClick={() => setFilters({ customerGroupId: "", productId: "", month: "" })}>重置筛选</TextAction> : null}</div>}
       >
         {pending ? <LoadingState message="正在更新经营分析…" /> : null}
         {loadError ? <ErrorState message={loadError} action={<Button onClick={() => setRetryNonce((value) => value + 1)}>重试</Button>} /> : null}
@@ -3715,6 +3716,9 @@ function WorkflowModal({
   const [sharedContractDealId, setSharedContractDealId] = useState("");
   const [contractSaveStatus, setContractSaveStatus] = useState<Record<"purchase" | "sale", "idle" | "saved" | "saved_missing_attachment" | "saving">>({ purchase: "idle", sale: "idle" });
   const recognitionRequestId = useRef(0);
+  const autoRecognizeSkipRef = useRef(0);
+  const recognizeContractRef = useRef<(sourceFile?: File | null) => Promise<void>>(async () => undefined);
+  const recognizeExecutionOrderRef = useRef<(sourceFile?: File | null) => Promise<void>>(async () => undefined);
   const [recognizing, setRecognizing] = useState(false);
   const [recognitionError, setRecognitionError] = useState("");
   const [contractRecognition, setContractRecognition] = useState<ContractRecognition | null>(null);
@@ -3771,6 +3775,7 @@ function WorkflowModal({
     setCustomerGroups(boot.customerGroups);
   }, [boot.customerGroups]);
   useEffect(() => {
+    autoRecognizeSkipRef.current = 2;
     recognitionRequestId.current += 1;
     setError("");
     setFile(null);
@@ -3862,6 +3867,36 @@ function WorkflowModal({
     setRecognitionCreateTarget(null);
     setRecognitionCreateKey(null);
   }, [boot.categories, boot.deals, boot.documents, boot.legalContracts, boot.parties, boot.products, selection.kind, selection.contractDirection, selection.settlementDirection, selection.settlementStartDate, selection.settlementEndDate, selection.period, selection.deal, selection.party, selection.customerGroup, selection.businessPortfolio, selection.ownEntity, selection.category, selection.product, selection.contract, selection.contractLink, selection.executionBasis, selection.otherCost]);
+  const activeContractRecognitionFile = selection.kind === "contractRevision"
+    ? file
+    : selection.kind === "legalContract"
+      ? contractFiles[form.contractDirection as "purchase" | "sale"]
+      : null;
+  const recognitionDealId = selection.deal?.id || selection.contract?.dealId || sharedContractDealId || form.dealId;
+  useEffect(() => {
+    if (autoRecognizeSkipRef.current > 0) {
+      autoRecognizeSkipRef.current -= 1;
+      return;
+    }
+    if (!activeContractRecognitionFile) return;
+    if (selection.kind !== "legalContract" && selection.kind !== "contractRevision") return;
+    if (activeContractRecognitionFile.size > MAX_CONTRACT_RECOGNITION_FILE_BYTES) return;
+    if (!recognitionDealId) return;
+    if (!boot.capabilities.recognizeContracts || !boot.capabilities.recognizeContractFiles) return;
+    void recognizeContractRef.current(activeContractRecognitionFile);
+    // File identity and deal/document type are the auto-recognition triggers; recognizeContract reads latest form state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeContractRecognitionFile, form.contractDirection, recognitionDealId, contractDocumentTypes[form.contractDirection as "purchase" | "sale"], selection.kind, boot.capabilities.recognizeContracts, boot.capabilities.recognizeContractFiles]);
+  useEffect(() => {
+    if (autoRecognizeSkipRef.current > 0) {
+      autoRecognizeSkipRef.current -= 1;
+      return;
+    }
+    if (selection.kind !== "execution" || !executionOrderFile) return;
+    if (!form.dealId) return;
+    if (!boot.capabilities.recognizeContracts || !boot.capabilities.recognizeContractFiles) return;
+    void recognizeExecutionOrderRef.current(executionOrderFile);
+  }, [selection.kind, executionOrderFile, form.dealId, executionOrderDirection, boot.capabilities.recognizeContracts, boot.capabilities.recognizeContractFiles]);
   if (!selection.kind) return null;
   const set = (name: string) => (value: string) =>
     setForm((current) => ({ ...current, [name]: value }));
@@ -4017,10 +4052,10 @@ function WorkflowModal({
     setRecognitionIdentityTargets({ first: "ownEntity", second: "party" });
     setRecognitionIdentitySelections({ first: "", second: "" });
   };
-  const recognizeContract = async () => {
+  const recognizeContract = async (sourceFile?: File | null) => {
     const direction = form.contractDirection as "purchase" | "sale";
     const dealId = selectedContractDeal?.id || form.dealId;
-    const contractFile = contractFiles[direction];
+    const contractFile = sourceFile ?? (selection.kind === "contractRevision" ? file : contractFiles[direction]);
     const documentType = contractDocumentTypes[direction];
     setRecognitionError("");
     setRecognitionApplied(false);
@@ -4029,14 +4064,18 @@ function WorkflowModal({
       return;
     }
     if (!dealId) {
-      setRecognitionError("请先选择关联业务，再识别合同内容。");
+      setRecognitionError("请先选择关联业务，选择文件后会自动识别。");
       return;
     }
     if (!contractFile) {
       setRecognitionError(`请先上传${RECOGNITION_DOCUMENT_TYPE_LABELS[documentType]}。`);
       return;
     }
-    if (contractFile && !boot.capabilities.recognizeContractFiles) {
+    if (contractFile.size > MAX_CONTRACT_RECOGNITION_FILE_BYTES) {
+      setRecognitionError("合同识别文件不能超过 10 MB。");
+      return;
+    }
+    if (!boot.capabilities.recognizeContractFiles) {
       setRecognitionError("合同视觉输入尚未在 Richer 服务端启用，请联系管理员或稍后重试。");
       return;
     }
@@ -4066,17 +4105,18 @@ function WorkflowModal({
       if (recognitionRequestId.current === requestId) setRecognizing(false);
     }
   };
-  const recognizeExecutionOrder = async () => {
+  const recognizeExecutionOrder = async (sourceFile?: File | null) => {
+    const orderFile = sourceFile ?? executionOrderFile;
     setRecognitionError("");
     if (!boot.capabilities.recognizeContracts) {
       setRecognitionError("千问尚未在 Richer 服务端配置，请联系管理员。");
       return;
     }
     if (!form.dealId) {
-      setRecognitionError("请先选择业务，再识别订单内容。");
+      setRecognitionError("请先选择业务，选择文件后会自动识别。");
       return;
     }
-    if (!executionOrderFile) {
+    if (!orderFile) {
       setRecognitionError("请先上传订单。");
       return;
     }
@@ -4087,7 +4127,7 @@ function WorkflowModal({
     const requestId = ++recognitionRequestId.current;
     try {
       setRecognizing(true);
-      const recognition = await richerApi.recognizeContract({ dealId: form.dealId, direction: executionOrderDirection, documentType: "order", file: executionOrderFile });
+      const recognition = await richerApi.recognizeContract({ dealId: form.dealId, direction: executionOrderDirection, documentType: "order", file: orderFile });
       if (recognitionRequestId.current !== requestId) return;
       setExecutionOrderRecognition(recognition);
       setExecutionOrderAppliedFields(new Set());
@@ -4099,6 +4139,11 @@ function WorkflowModal({
       if (recognitionRequestId.current === requestId) setRecognizing(false);
     }
   };
+  /* Latest recognizers are invoked from effects and click handlers, never during render. */
+  /* eslint-disable react-hooks/refs -- assigning latest async functions for effects/click handlers */
+  recognizeContractRef.current = recognizeContract;
+  recognizeExecutionOrderRef.current = recognizeExecutionOrder;
+  /* eslint-enable react-hooks/refs */
   const applyExecutionOrderField = (fieldName: keyof typeof ORDER_RECOGNITION_FORM_FIELDS) => {
     if (!executionOrderRecognition) return;
     if (executionOrderRecognition.dealId !== form.dealId || executionOrderRecognition.direction !== executionOrderDirection) {
@@ -5000,7 +5045,7 @@ function WorkflowModal({
                   <span className={`richer-ai-capability ${boot.capabilities.recognizeContractFiles ? "is-ready" : ""}`} aria-label={`视觉输入 ${boot.capabilities.recognizeContractFiles ? "可用" : "不可用"}`}><span>视觉输入</span>{boot.capabilities.recognizeContractFiles ? <Check aria-hidden="true" size={14} strokeWidth={2.5} /> : null}</span>
                   <span className={`richer-ai-capability ${boot.capabilities.recognizeContracts ? "is-ready" : ""}`} aria-label={`${boot.contractRecognition?.model ?? "Qwen"} ${boot.capabilities.recognizeContracts ? "可用" : "不可用"}`}><span>{boot.contractRecognition?.model ?? "Qwen"}</span>{boot.capabilities.recognizeContracts ? <Check aria-hidden="true" size={14} strokeWidth={2.5} /> : null}</span>
                 </div>
-                <Button aria-label="AI 识别上传文件" disabled={recognizing || !contractFiles[form.contractDirection as "purchase" | "sale"] || !selectedContractDeal || !boot.capabilities.recognizeContracts || !boot.capabilities.recognizeContractFiles} icon={<Sparkles aria-hidden="true" size={15} />} variant="primary" onClick={() => void recognizeContract()}>{recognizing ? "正在识别…" : "识别上传文件"}</Button>
+                <Button aria-label="AI 识别上传文件" disabled={recognizing || !contractFiles[form.contractDirection as "purchase" | "sale"] || !selectedContractDeal || !boot.capabilities.recognizeContracts || !boot.capabilities.recognizeContractFiles || Boolean(contractRecognition && !recognitionError)} icon={<Sparkles aria-hidden="true" size={15} />} variant={recognitionError ? "primary" : "secondary"} onClick={() => void recognizeContract()}>{recognizing ? "正在识别…" : recognitionError ? "重新识别" : "识别上传文件"}</Button>
               </div>
               {!boot.capabilities.recognizeContracts || !boot.capabilities.recognizeContractFiles ? <p className="richer-ai-recognition__configuration">识别服务暂不可用</p> : null}
             </div>
@@ -5148,7 +5193,7 @@ function WorkflowModal({
                 }} />
               </FormGrid>
               <p className="richer-guidance">重新识别不覆盖合同；核对后提交新修订。</p>
-              <Button disabled={recognizing || !file || !selectedContractDeal || !boot.capabilities.recognizeContracts || !boot.capabilities.recognizeContractFiles} icon={<Sparkles aria-hidden="true" size={15} />} variant="primary" onClick={() => void recognizeContract()}>{recognizing ? "正在重新识别…" : "AI 重新识别"}</Button>
+              <Button disabled={recognizing || !file || !selectedContractDeal || !boot.capabilities.recognizeContracts || !boot.capabilities.recognizeContractFiles || Boolean(contractRecognition && !recognitionError)} icon={<Sparkles aria-hidden="true" size={15} />} variant={recognitionError ? "primary" : "secondary"} onClick={() => void recognizeContract()}>{recognizing ? "正在重新识别…" : recognitionError ? "重新识别" : "AI 重新识别"}</Button>
               {recognitionError ? <ErrorState title="合同重新识别失败" message={recognitionError} /> : null}
               {contractRecognition ? <div className="richer-ai-recognition__result" aria-label="现有合同重新识别结果">
                 <div className="richer-ai-recognition__summary" role="status"><div><strong>重新识别完成 · {recognizedContractEntries(contractRecognition).length} 个字段</strong><small>请填入后逐项核对下方合同内容</small></div><Button disabled={recognitionApplied} variant="primary" onClick={applyContractRecognition}>{recognitionApplied ? "已填入识别结果" : "填入识别结果"}</Button></div>
@@ -5277,7 +5322,7 @@ function WorkflowModal({
               <FileInput label="上传并识别订单（可选）" accept="application/pdf,image/png,image/jpeg" file={executionOrderFile} formats={["PDF", "PNG", "JPG"]} instruction="选择、拖拽或粘贴订单" placeholder="" onFileSelect={(nextFile) => { recognitionRequestId.current += 1; setExecutionOrderFile(nextFile); setExecutionOrderRecognition(null); setExecutionOrderAppliedFields(new Set()); setRecognitionError(""); }} />
             </FormGrid>
             <p className="richer-guidance">可填入参考号、日期和数量；文件同时归档为履约附件。</p>
-            <Button disabled={recognizing || !executionOrderFile || !form.dealId || !boot.capabilities.recognizeContracts || !boot.capabilities.recognizeContractFiles} onClick={recognizeExecutionOrder}>{recognizing ? "正在识别订单" : "AI 识别订单"}</Button>
+            <Button disabled={recognizing || !executionOrderFile || !form.dealId || !boot.capabilities.recognizeContracts || !boot.capabilities.recognizeContractFiles || Boolean(executionOrderRecognition && !recognitionError)} onClick={() => void recognizeExecutionOrder()}>{recognizing ? "正在识别订单" : recognitionError ? "重新识别订单" : "AI 识别订单"}</Button>
             {recognitionError ? <ErrorState title="订单识别失败" message={recognitionError} /> : null}
             {executionOrderRecognition ? (() => {
               const recognizedOrderFields = (Object.keys(ORDER_RECOGNITION_FORM_FIELDS) as Array<keyof typeof ORDER_RECOGNITION_FORM_FIELDS>).filter((fieldName) => executionOrderRecognition.fields[fieldName].value);

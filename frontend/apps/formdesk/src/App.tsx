@@ -1190,7 +1190,7 @@ function PassAuthRedirectScreen() {
 }
 
 function AccessDeniedScreen({ message }: { message: string }) {
-  return <SharedAccessDeniedScreen eyebrow={`${APP_NAME} 1.0`} heading="FormDesk access denied" message={message} />
+  return <SharedAccessDeniedScreen eyebrow={`${APP_NAME} 1.0`} heading="暂无 FormDesk 访问权限" message={message} />
 }
 
 function FormDeskSidebarNav({
@@ -4625,7 +4625,7 @@ export default function App() {
         setBootstrap(null)
         setDraft(null)
         setNeedsLogin(status === 401)
-        setAccessDeniedMessage(status === 401 ? '' : requestErrorMessage(error, 'FormDesk access denied'))
+        setAccessDeniedMessage(status === 401 ? '' : requestErrorMessage(error, '暂无 FormDesk 访问权限'))
       } finally {
         setLoading(false)
       }
@@ -4846,7 +4846,7 @@ export default function App() {
     <AppShell
       collapsed={sidebarCollapsed}
       onToggleCollapsed={() => setSidebarCollapsed((current) => !current)}
-      brand={{ title: APP_NAME, subtitle: 'Document Desk' }}
+      brand={{ title: APP_NAME, subtitle: '制单' }}
       brandHiddenWhenCollapsed
       collapseLabel="折叠菜单"
       expandLabel="展开菜单"

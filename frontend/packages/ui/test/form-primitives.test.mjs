@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
 
 const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
@@ -11,6 +11,34 @@ const componentCss = readFileSync(new URL('../src/styles/components.css', import
 function cssRule(css, selector) {
   const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   return css.match(new RegExp(`${escapedSelector}\\s*\\{(?<body>[^}]+)\\}`))?.groups?.body ?? ''
+}
+
+function allRuleBodies(css, selectorPattern) {
+  const bodies = []
+  const rule = new RegExp(`${selectorPattern}\\s*\\{(?<body>[^}]*)\\}`, 'g')
+  for (const match of css.matchAll(rule)) bodies.push(match.groups.body)
+  return bodies
+}
+
+function appCssFiles() {
+  const appsRoot = new URL('../../../apps/', import.meta.url)
+  const files = []
+  for (const appEntry of readdirSync(appsRoot, { withFileTypes: true })) {
+    if (!appEntry.isDirectory()) continue
+    const stylesRoot = new URL(`${appEntry.name}/src/`, appsRoot)
+    const pending = [stylesRoot]
+    while (pending.length) {
+      const directory = pending.pop()
+      let entries
+      try { entries = readdirSync(directory, { withFileTypes: true }) } catch { continue }
+      for (const entry of entries) {
+        const url = new URL(entry.name, directory)
+        if (entry.isDirectory()) pending.push(new URL(`${entry.name}/`, directory))
+        else if (entry.name.endsWith('.css')) files.push({ app: appEntry.name, path: url.pathname, css: readFileSync(url, 'utf8') })
+      }
+    }
+  }
+  return files
 }
 
 test('@trada/ui/form is exported and exposes the shared primitive set', () => {
@@ -49,7 +77,8 @@ test('ordinary search and checkbox seams are adopted without absorbing business 
   const platformIdentityManager = sourceFor('platform/src/routes/IdManager.tsx')
   const sealApp = sourceFor('seal/src/App.tsx')
   const customerCenter = sourceFor('stoka/src/pages/config/CustomerCenterPage.tsx')
-  const shipmentPage = sourceFor('stoka/src/pages/entry/ShipmentPage.tsx')
+  const inventoryPage = sourceFor('stoka/src/pages/entry/InventoryPage.tsx')
+  const transitPanel = sourceFor('stoka/src/pages/entry/TransitSchedulePanel.tsx')
   const fullMatrix = sourceFor('stoka/src/pages/workbench/FullMatrixPage.tsx')
   const formdeskApp = sourceFor('formdesk/src/App.tsx')
   const expensesRules = sourceFor('expenses/src/components/RuleWorkspace.tsx')
@@ -58,7 +87,8 @@ test('ordinary search and checkbox seams are adopted without absorbing business 
     ['PassAuth account search', platformIdentityManager],
     ['Seal draft/archive search', sealApp],
     ['Stoka customer search', customerCenter],
-    ['Stoka shipment search', shipmentPage],
+    ['Stoka inventory search', inventoryPage],
+    ['Stoka transit search', transitPanel],
   ]) {
     assert.match(appSource, /<SearchField\b/, `${name} must use the shared search seam`)
   }
@@ -287,6 +317,77 @@ test('logout errors stay below hard dialogs and every app suppresses them after 
       /\{logoutError && !sessionExpired \? \(/,
       `${app} must hide its retry banner while the session-expired hard gate is open`,
     )
+  }
+})
+
+test('shared single-row anchors (Button, ChoiceSelectControl, SearchField) share one control height token', () => {
+  const heightRuleFor = (selectorPattern) => allRuleBodies(foundationCss, selectorPattern).find((body) => /min-height/.test(body)) ?? ''
+  const primaryRule = heightRuleFor('\\.primary-button')
+  const secondaryRule = heightRuleFor('\\.secondary-button,\\s*\\.danger-button')
+  const blackRule = heightRuleFor('\\.black-button')
+  const choiceTriggerRule = heightRuleFor('\\.choice-select-trigger')
+  assert.match(foundationCss, /--trada-control-height:\s*36px;/, 'a single shared control-height token must exist so toolbar rows stay level')
+  assert.match(primaryRule, /min-height:\s*var\(--trada-control-height, 36px\)/)
+  assert.match(secondaryRule, /min-height:\s*var\(--trada-control-height, 36px\)/)
+  assert.match(blackRule, /min-height:\s*var\(--trada-control-height, 36px\)/)
+  assert.match(choiceTriggerRule, /min-height:\s*var\(--trada-control-height, 36px\)/)
+
+  const searchRule = cssRule(componentCss, '.trada-search-field')
+  const searchCompactRule = cssRule(componentCss, '.trada-search-field--compact')
+  assert.match(searchRule, /min-height:\s*var\(--trada-control-height, 36px\)/)
+  assert.match(searchCompactRule, /min-height:\s*var\(--trada-control-height, 36px\)/, 'the compact SearchField variant used in toolbars must not drift from the shared height')
+})
+
+test('.page-actions defaults to bottom alignment and no app CSS silently restores center', () => {
+  const pageActionsRule = cssRule(componentCss, '.page-actions')
+  assert.match(pageActionsRule, /align-items:\s*flex-end/, 'mixed single-row and labeled controls must bottom-align, not center-align, to stay level')
+
+  for (const { app, path, css } of appCssFiles()) {
+    for (const body of allRuleBodies(css, '[^{}]*\\.page-actions[^{}]*')) {
+      assert.doesNotMatch(
+        body,
+        /align-items:\s*center/,
+        `${app} (${path}) must not override the shared .page-actions bottom alignment back to center`,
+      )
+    }
+  }
+})
+
+test('Stoka weekly-arrival toolbar uses label-less ChoiceSelectControl and stays free of import implementation jargon', () => {
+  const transitPanel = readFileSync(new URL('../../../apps/stoka/src/pages/entry/TransitSchedulePanel.tsx', import.meta.url), 'utf8')
+  const inventoryPage = readFileSync(new URL('../../../apps/stoka/src/pages/entry/InventoryPage.tsx', import.meta.url), 'utf8')
+  const jargonPattern = /Sheet\s*名|[A-Z]\s*列(?:为|同步|起)|ISO\s*周度|每周二更新/
+
+  // TransitSchedulePanel has no data-entry form, so the whole file must stay label-less/jargon-free.
+  assert.doesNotMatch(transitPanel, /<SelectField\b/, 'Stoka weekly-arrival toolbar must use ChoiceSelectControl, not a labeled SelectField, next to SearchField/Button')
+  assert.doesNotMatch(transitPanel, jargonPattern, 'Stoka weekly-arrival panel must not expose Excel sheet/column/ISO implementation detail in the main workspace')
+  assert.match(transitPanel, /titleHint="当前快照的周度到港量/, 'Stoka weekly-arrival panel hint must stay business language, not Excel-implementation language')
+
+  // InventoryPage legitimately uses labeled SelectField inside its admin "import template" modal
+  // (mapping real Sheet/column names is the point of that tool), so only its toolbar is scoped here.
+  const toolbarStart = inventoryPage.indexOf('title="所有仓库 / 产品库存"')
+  const toolbarEnd = inventoryPage.indexOf('</PageActions>', toolbarStart)
+  assert.ok(toolbarStart >= 0 && toolbarEnd > toolbarStart, 'expected to find the Stoka inventory table toolbar')
+  const toolbar = inventoryPage.slice(toolbarStart, toolbarEnd)
+  assert.doesNotMatch(toolbar, /<SelectField\b/, 'Stoka inventory toolbar must not mix a labeled SelectField with the unlabeled SearchField')
+  assert.doesNotMatch(toolbar, jargonPattern, 'Stoka inventory toolbar must not expose Excel sheet/column/ISO implementation detail')
+})
+
+test('Platform account filters and Richer contract/order filters use label-less ChoiceSelectControl next to SearchField', () => {
+  const idManager = readFileSync(new URL('../../../apps/platform/src/routes/IdManager.tsx', import.meta.url), 'utf8')
+  const richerApp = readFileSync(new URL('../../../apps/richer/src/App.tsx', import.meta.url), 'utf8')
+
+  const filtersBarSection = idManager.slice(idManager.indexOf('className="filters-bar" aria-label="账号筛选"'), idManager.indexOf('</section>', idManager.indexOf('className="filters-bar" aria-label="账号筛选"')))
+  assert.doesNotMatch(filtersBarSection, /<SelectField\b/, 'Platform account filter row must not mix a labeled SelectField with the unlabeled SearchField')
+  assert.match(filtersBarSection, /<ChoiceSelectControl\b[\s\S]*<ChoiceSelectControl\b/, 'Platform account filter row must keep both status and module filters as ChoiceSelectControl')
+
+  for (const marker of ['richer-filters"><SearchField ariaLabel="搜索订单"', 'richer-filters"><SearchField ariaLabel="搜索对账"']) {
+    const start = richerApp.indexOf(marker)
+    assert.notEqual(start, -1, `expected to find Richer filter row: ${marker}`)
+    const rowEnd = richerApp.indexOf('</div>', start)
+    const row = richerApp.slice(start, rowEnd)
+    assert.doesNotMatch(row, /<SelectField\b/, 'Richer filter row must not mix a labeled SelectField with the unlabeled SearchField')
+    assert.match(row, /<ChoiceSelectControl\b/)
   }
 })
 

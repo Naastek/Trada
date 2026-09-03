@@ -239,6 +239,27 @@ Trada 统一只使用松石绿主题。颜色由共享 `:root` 设计 token 提�
 - 选中文件后显示完整文件名或明确数量（如 `已选择 3 个文件`）。长文件名可以自然换行，但不能用省略号隐藏；格式不支持、剪贴板无文件等失败必须给出用户可理解的反馈。
 - 详细格式、大小和业务要求放在上传框外的字段提示或错误状态中；不要把长说明塞进上传框造成拥挤和换行。
 
+### 用户可见文案：业务语言与内部话术边界（硬规则）
+
+主工作区（业务页面、面板、弹窗、Toast、表格）只使用业务语言。实现细节（Excel Sheet/列/行结构、数据库字段名、原始异常文本、内部权限 key、内部 ID）只允许出现在专门的操作指南/帮助页面或开发者文档里，不得复制进主工作区的 `Panel` `hint`、字段说明、Toast 或空态文案。
+
+不得在主工作区展示：
+
+- **导入/导出模板的实现结构**：Sheet 名、列字母（“B 列”“D 列起第 2 行”）、内部起始行号等 Excel 实现细节。业务口径要用业务语言表达，例如把“D 列起第 2 行为 ISO 周度到港量”改写为“上传文件里每个产品每周的到港量”；模板结构说明放进模板下载文件本身或专门的操作指南页，不进入主工作区的筛选栏、表头或提示文案。
+- **内部字段名、表名和权限 key**：`snake_case`/`camelCase` 技术字段、`inventory.view` 一类权限 key、内部枚举原始值。业务用户看到的必须是人类可读的 `label`；需要给管理员保留可核对的技术标识时，只能作为次要的小字信息，不能是唯一的识别方式，也不能出现在业务用户可达的页面。
+- **原始异常文本**：`error.message`、HTTP 状态码、SQL/驱动异常原文不能直接透传给用户。`catch` 分支必须把异常转换成业务语言提示；技术原文最多记录到日志或审计，不进入用户可见文案。
+- **内部 ID 兜底**：`authUserId`、其它内部 UUID 不得作为显示名缺失时的兜底文本。缺失显示名时使用业务占位符（例如“未知负责人”“待关联”），而不是把原始 ID 渲染给用户；显示名长期缺失应视为数据缺口去修，不是靠前端兜底掩盖。
+
+例外：专门的操作指南/帮助页面（当前只有 Stoka 的 `StokaOperationGuide`）允许说明 Excel 模板的 Sheet/列/行结构，因为用户需要照此准备上传文件。这类页面必须在导航中明确标注为“指南/帮助”性质，不能是用户默认停留、承担筛选和操作职责的主工作区页面。
+
+### 工具条与筛选行对齐（硬规则）
+
+工具条/筛选行内混合搜索框、下拉、按钮时，所有控件的可交互区域（输入框、下拉触发器、按钮）必须落在同一条基线上，不得因为某个控件带了可见字段标签而把整行撑成参差的两层。
+
+- `SearchField`、`Button`、`ChoiceSelectControl` 是单行锚点控件，只占一行高度；`Field`/`SelectField`（`.field` 结构）是标签在上、控件在下的双行锚点，天然更高。二者混排在同一 flex 行时，容器必须使用底部对齐（`align-items: flex-end`），不能用居中对齐——居中会让双行控件的实际输入区域比单行控件更靠下，形成截图里那种参差。`@trada/ui/layout` 的 `PageActions`（`.page-actions`）已改为默认 `flex-end`；业务本地筛选行（例如各应用自建的 `*-filters`/`*-toolbar` class）也必须使用同一对齐方式，不得局部改回 `center`。
+- 工具条/筛选行里的下拉筛选，如果不需要向用户展示可见标签文本（多数纯筛选场景属于这类），必须使用 `@trada/ui/choiceSelect` 的 `ChoiceSelectControl`（只保留 `aria-label`），不要用带可见 `label` 的 `SelectField`——这是“表格单元格、工具条和无可见字段标签的紧凑场景走 `ChoiceSelectControl`”既有规则在对齐场景下的直接应用，不是新规则。只有工具条确实需要给用户展示“产品筛选”“仓库筛选”这类标签文字时才使用 `SelectField`，且此时同一工具条内的其它控件也要接受“底部对齐、顶部不齐”的视觉结果，不能既要可见标签又要求四个控件顶部对齐。
+- 护栏：`ui-unification-guards.test.mjs` 已覆盖原生 `select`/`checkbox` 等硬约束；工具条对齐目前以人工审查 + 共享 `.page-actions` 默认值为准，后续如需要自动化护栏（例如断言工具条内控件顶部/底部差值），补在 `frontend/packages/ui/test/form-primitives.test.mjs`。
+
 ### 表格系统
 
 所有 App 的普通数据表共用以下空数据规则：
@@ -250,7 +271,8 @@ Trada 统一只使用松石绿主题。颜色由共享 `:root` 设计 token 提�
 Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSystem.tsx` 暴露的表格系统，并通过 `components/Primitives` 调用：
 
 - 标准列表使用 `DataTable`，不要在页面内手写 `data-table`、排序按钮、筛选按钮和筛选浮层。
-- 列筛选使用 `TableFilterSelect`、`TableControlSummary` 和 `TableFilterChip`；有筛选值时筛选按钮必须显示已筛选状态。
+- 列筛选使用 `TableFilterSelect`、`TableFilterNumber`、`TableFilterDateRange`、`TableControlSummary` 和 `TableFilterChip`；有筛选值时筛选按钮必须显示已筛选状态。枚举列支持单选等于和多选；数字列支持比较、范围和空值；日期列支持起止范围和空值。
+- 可加总列可在 `DataTable` 提供合计行：合计跟随当前已筛选行，固定在表格视口底部；不可加总列显示 —。不要把合计理解成未筛选的全库汇总值。
 - 表头筛选菜单必须渲染为顶层浮层，不被面板、表格容器或横向滚动区域裁切。
 - 批量选择、已选数量和批量删除等表格级动作使用 `DataTable` 的批量控制区，放在表格控制条内；页面不要再自建 `bulk-select`、`bulk-actions` 或单独的表格批量 toolbar。
 - 每个可排序数据列都应提供 `sortField`，排序状态由页面业务逻辑持有，表格系统只负责统一呈现和交互；多条件排序使用同一排序栈，并在表格控制摘要中用可拖动排序芯片调整优先级。
@@ -421,7 +443,7 @@ Seal PDF 工作区、FormDesk 文档预览等业务专用面板可以不迁移�
 
 ### 控件与导入流程
 
-- XLSX 导入：`useXlsxImport`（文件、预检、确认同步的状态和请求）+ `ImportForm`（文件选择、文件名摘要、预检统计、错误行、动作行的标准布局）。库存、计划分摊模板、船期安排、客户订单的导入弹窗都必须走这一套，流程固定为「下载模板 -> 选择文件 -> 预检 -> 确认同步」，确认动作必须有确认门槛。（当前实现在 `frontend/apps/stoka/` 和 `backend/apps/stoka/`，是 Stoka 业务流程，未上移到 `@trada/ui`。）
+- XLSX 导入：`useXlsxImport`（文件、自动预检、确认同步的状态和请求）+ `ImportForm`（文件选择、文件名摘要、预检统计、错误行、动作行的标准布局）。库存、计划分摊模板、船期安排、客户订单的导入弹窗都必须走这一套，流程固定为「下载模板 -> 选择或拖入文件后自动预检 -> 确认同步」，确认动作必须有确认门槛。预检按钮只作为失败后的重试，不能作为成功路径的必经步骤。（当前实现在 `frontend/apps/stoka/` 和 `backend/apps/stoka/`，是 Stoka 业务流程，未上移到 `@trada/ui`。）
 - 组件样例统一维护在 `frontend/apps/stoka/src/pages/workbench/ComponentDemoPage.tsx`，新增共享控件时同步补充样例。
 
 ### 动效系统
@@ -516,6 +538,28 @@ Stoka 用户客户范围属于 Stoka 本地业务权限。它可以显示在 Sto
 10. 在入口挂载共享 `ToastProvider` 并创建唯一 App adapter；瞬时反馈不得另建通知视口。
 11. 写测试锁定 shell token、移动菜单、通知入口、权限边界和关键业务操作。
 12. 接入前跑该应用测试；跨 platform/auth 或共享切换时跑相关根目录验证。完整工作流和验证矩阵见 [开发规范](../development.md)。
+
+## 已知问题清单（现状，2026-09 全库审计）
+
+以下问题来自 2026-09 一次全库 UI 审计，按 App 列出、标严重度和当前状态；不是历史策略文档，过时后应直接更新或删除对应行，不新开一份平行清单。
+
+| App | 问题 | 严重度 | 状态 |
+|---|---|---|---|
+| Stoka | 周度到港面板的 `Panel hint` 用业务文案讲了 Excel 模板的 Sheet/列/行结构（“Sheet 名是产品，B 列为到港仓库…”），暴露实现细节到主工作区 | High | 已修复——主工作区改为业务语言 `titleHint`，Sheet/列字母/ISO 口径只留在导入入口 |
+| Stoka | 同一面板的搜索框、带标签下拉、清除按钮因共享 `.page-actions` 用 `align-items: center` 而参差不齐（用户截图问题） | Medium | 已修复——共享 `.page-actions` 改为 `align-items: flex-end`；该页工具条改为无上标签的 `ChoiceSelectControl`，并在 `.panel-tools` 内沿中线对齐 |
+| Stoka | 列筛选、排序、合计行体验 | — | 已落地——库存表与周度到港表支持逐列筛选/排序，合计跟随筛选结果并固定在表底 |
+| Stoka | 上传预检自动触发 | — | 由并行任务在 `useXlsxImport` 落地，本次文档中的导入流程规则由该任务同步更新 |
+| FormDesk | 无权限页标题硬编码英文 `FormDesk access denied`，侧栏品牌副标题英文 `Document Desk`，与其它六个 App 的中文短动作规范不一致 | Low | 已修复——改为“暂无 FormDesk 访问权限”/“制单”，并同步更新 `App.test.tsx` |
+| FormDesk | 合同同步、PDF 导出、签名等多处失败路径把 `error.message` 直接展示给用户 | High | 留待后续——涉及分散在整份 `App.tsx` 的多处错误处理点，建议后续按错误码/错误文案映射表统一整理，不适合本次“小而聚焦”改动 |
+| Seal | 飞书导入失败卡片、多处 `setError(...message)` 直出后端异常原文 | High | 留待后续 |
+| Seal | 飞书配置页出现“控件 ID”“飞书用户 ID”等技术术语 | Medium | 留待后续——该页面是管理员配置页，是否简化需要产品判断，不属于本次可单方面改写的明显缺陷 |
+| Expenses | 主工作区（报销工作台、提交核对弹窗）展示 `matched_item_type_keys`、`candidate.key` 等技术 key，而非纯业务分类名 | High | 留待后续——涉及文件正被并行的“上传预检自动触发”任务修改，本次未触碰以避免冲突 |
+| Expenses | PDF 预览失败使用自定义 `role="alert"` 区块而非 `@trada/ui/states` `ErrorState` | Medium | 留待后续 |
+| Richer | 业务负责人、对账明细关联、运费下拉在缺显示名/编号时回退展示裸 `authUserId` 或截断 UUID | High | 留待后续——`App.tsx` 正被并行的“上传预检自动触发”任务修改，本次未触碰以避免冲突 |
+| Richer | 合同/业务行操作菜单手写 `role="dialog"` portal，未走共享 `Modal` | Medium | 留待后续 |
+| Platform | 账号详情页“页面/功能权限”编辑器逐行展示原始权限 `item.key`（如 `inventory.view`） | High | 留待后续——是否需要为管理员保留可核对的技术标识需要产品判断，本次不单方面移除 |
+| Platform | 账号详情抽屉手写 `role="dialog"` 而非共享 `Modal`；Stoka/FormDesk 角色选择使用原生 `<input type="radio">` | High/Medium | 留待后续——原生 `radio` 需要先在 `@trada/ui` 补齐单选组件才能统一迁移，属于新增共享组件决策，不在本次审计任务授权范围内 |
+| Calculator | 本次审计未发现明显违规 | — | — |
 
 ## 验收清单
 

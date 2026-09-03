@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, RefreshCw, Save, Upload } from 'lucide-react'
 import type { Product, WarehouseRow } from '../../types'
 import { putJson, requestJson } from '../../api/client'
@@ -207,6 +207,13 @@ export function ShipmentImportWorkspace({
   const [busy, setBusy] = useState(false)
   const [mappingBusy, setMappingBusy] = useState(false)
   const [message, setMessage] = useState('')
+  const [previewFailed, setPreviewFailed] = useState(false)
+  const previewRequestIdRef = useRef(0)
+  const fileRef = useRef<File | null>(null)
+  const scopeRef = useRef(scope)
+  const mappingRevisionRef = useRef(mappingRevision)
+  scopeRef.current = scope
+  mappingRevisionRef.current = mappingRevision
 
   const productOptions = useMemo(
     () => products.filter((product) => product.status === 'active').map((product) => ({ value: product.id, label: `${product.product_name} · ${product.product_code}` })),
@@ -253,38 +260,54 @@ export function ShipmentImportWorkspace({
   }
 
   function selectFile(next: File | null) {
+    fileRef.current = next
+    previewRequestIdRef.current += 1
     setFile(next)
     setPreview(null)
     setDrafts({})
-    setMessage(next ? '文件已选择。请先预检，再检查映射与数据问题。' : '')
+    setPreviewFailed(false)
+    if (next) {
+      void runPreview(next)
+    } else {
+      setMessage('')
+    }
   }
 
-  async function runPreview(event?: React.FormEvent) {
+  async function runPreview(nextFile = fileRef.current, event?: React.FormEvent) {
     event?.preventDefault()
-    if (!file) {
-      setMessage('请先选择 XLSX 文件。')
+    const previewFile = nextFile
+    if (!previewFile) {
+      setMessage('请先选择 Excel 文件。')
       return
     }
+    const requestId = previewRequestIdRef.current + 1
+    previewRequestIdRef.current = requestId
     setBusy(true)
     setPreview(null)
-    setMessage('正在预检文件…')
+    setPreviewFailed(false)
+    setMessage('正在核对文件…')
     try {
       const body = new FormData()
-      body.append('file', file)
-      body.append('scope', scope)
-      body.append('mappingRevision', String(mappingRevision))
+      body.append('file', previewFile)
+      body.append('scope', scopeRef.current)
+      body.append('mappingRevision', String(mappingRevisionRef.current))
       const nextPreview = await requestJson<ShipmentImportPreview>('/api/shipments/import/preview', { method: 'POST', body })
+      if (fileRef.current !== previewFile || previewRequestIdRef.current !== requestId) return
       setPreview(nextPreview)
       if (isXsyPreview(nextPreview)) {
         setMappingRevision(nextPreview.source.mappingRevision)
-        setMessage('已识别为星双耀 XSY 船期表。请处理待匹配项并重新预检后同步。')
+        setMessage('已识别为星双耀日常船期表。请处理待匹配项后即可同步。')
       } else {
-        setMessage('已按 Stoka 船期模板完成预检。')
+        setMessage('已按 Stoka 船期模板完成核对。')
       }
     } catch (error) {
+      if (fileRef.current !== previewFile || previewRequestIdRef.current !== requestId) return
+      setPreviewFailed(true)
       setMessage(error instanceof Error ? error.message : '船期安排数据预检失败')
     } finally {
-      setBusy(false)
+      if (fileRef.current === previewFile && previewRequestIdRef.current === requestId) {
+        setBusy(false)
+      }
     }
   }
 
@@ -318,9 +341,12 @@ export function ShipmentImportWorkspace({
         mappings: savableMappings,
       })
       setMappings(response.mappings ?? [])
-      setMappingRevision(response.mappingRevision ?? mappingRevision)
+      const nextRevision = response.mappingRevision ?? mappingRevision
+      setMappingRevision(nextRevision)
+      mappingRevisionRef.current = nextRevision
       setDrafts({})
-      setMessage('映射已保存。为避免使用旧映射，同步已锁定，请重新预检此文件。')
+      setMessage('映射已保存，正在按最新映射重新核对。')
+      if (fileRef.current) void runPreview(fileRef.current)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '保存 XSY 映射失败')
     } finally {
@@ -344,7 +370,7 @@ export function ShipmentImportWorkspace({
 
   async function confirm() {
     if (!file || !preview || !canConfirm) {
-      setMessage('请先完成预检，保存映射更改，并处理本次同步范围内的过期映射和阻断行。')
+      setMessage('请先完成核对，保存映射更改，并处理本次同步范围内的过期映射和阻断行。')
       return
     }
     setBusy(true)
@@ -467,7 +493,7 @@ export function ShipmentImportWorkspace({
   ] satisfies Array<DataTableColumn<Record<string, unknown>>>
 
   return (
-    <form className="shipment-import-workspace" onSubmit={(event) => void runPreview(event)}>
+    <form className="shipment-import-workspace" onSubmit={(event) => { event.preventDefault(); if (previewFailed) void runPreview() }}>
       <div className="shipment-import-workspace__body">
       {message ? <div className="shipment-import-workspace__feedback" role="status">{message}</div> : null}
       <div className="shipment-import-workspace__toolbar">
@@ -489,8 +515,8 @@ export function ShipmentImportWorkspace({
 
       <fieldset className="shipment-import-workspace__scope" disabled={busy}>
         <legend>同步范围</legend>
-        <label><input checked={scope === 'today_and_future'} name="shipment-import-scope" type="radio" value="today_and_future" onChange={() => { setScope('today_and_future'); setPreview(null) }} /> 仅同步今天及未来</label>
-        <label><input checked={scope === 'all'} name="shipment-import-scope" type="radio" value="all" onChange={() => { setScope('all'); setPreview(null) }} /> 同步全部有效记录</label>
+        <label><input checked={scope === 'today_and_future'} name="shipment-import-scope" type="radio" value="today_and_future" onChange={() => { scopeRef.current = 'today_and_future'; setScope('today_and_future'); setPreview(null); if (fileRef.current) void runPreview(fileRef.current) }} /> 仅同步今天及未来</label>
+        <label><input checked={scope === 'all'} name="shipment-import-scope" type="radio" value="all" onChange={() => { scopeRef.current = 'all'; setScope('all'); setPreview(null); if (fileRef.current) void runPreview(fileRef.current) }} /> 同步全部有效记录</label>
       </fieldset>
 
       {preview ? (
@@ -530,8 +556,8 @@ export function ShipmentImportWorkspace({
                 <Button disabled={mappingBusy || candidateMappings.length === 0} icon={<Save size={15} />} type="button" onClick={() => void saveMappings()}>保存映射</Button>
               </div>
             </div>
-            {previewIsStale ? <FormSummary tone="errors"><AlertTriangle aria-hidden="true" size={16} /> 映射已更新，当前预检使用的是旧版本。请重新预检后再同步。</FormSummary> : null}
-            {hasDirtyMappings ? <FormSummary tone="errors"><AlertTriangle aria-hidden="true" size={16} /> 映射有未保存更改。请先保存映射，再重新预检后同步。</FormSummary> : null}
+            {previewIsStale ? <FormSummary tone="errors"><AlertTriangle aria-hidden="true" size={16} /> 映射已更新，正在按新版本重新核对。</FormSummary> : null}
+            {hasDirtyMappings ? <FormSummary tone="errors"><AlertTriangle aria-hidden="true" size={16} /> 映射有未保存更改。请先保存映射，保存后会自动重新核对。</FormSummary> : null}
             <div className="shipment-import-workspace__table-region">
               <DataTable
                 ariaLabel="XSY 产品与港口映射"
@@ -568,7 +594,7 @@ export function ShipmentImportWorkspace({
       {isXsyPreview(preview) && blockingErrors === 0 && unresolvedCandidates.length > 0 ? <FormSummary>当前文件另有 {unresolvedCandidates.length} 个待匹配源值，但不在本次同步范围，不会阻断本次同步。</FormSummary> : null}
       </div>
       <FormActions>
-        <Button disabled={!file || busy} icon={<RefreshCw size={15} />} type="submit">{preview ? '重新预检船期安排数据' : '预检船期安排数据'}</Button>
+        {previewFailed ? <Button disabled={!file || busy} icon={<RefreshCw size={15} />} type="submit">重新预检</Button> : null}
         <Button disabled={!canConfirm || busy} icon={<Upload size={15} />} type="button" variant="primary" onClick={() => void confirm()}>确认同步</Button>
         <Button type="button" onClick={onClose}>取消</Button>
       </FormActions>

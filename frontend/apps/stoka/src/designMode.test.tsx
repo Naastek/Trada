@@ -74,6 +74,23 @@ describe('Stoka Design Mode', () => {
     expect(preview.rows[0]).toMatchObject({ disposition: 'out_of_scope', reason: 'historical_eta' })
   })
 
+  it('auto-precheck fixtures cover inventory transit, plan templates, and customer orders', async () => {
+    const designFetch = createStokaDesignModeFetch()
+
+    const templates = await designFetch('/api/inventory-transit/import/templates').then((response) => response.json())
+    const inventoryPreview = await designFetch('/api/inventory-transit/import/preview', { method: 'POST' }).then((response) => response.json())
+    const planPreview = await designFetch('/api/customer-plan-split-templates/import/preview', { method: 'POST' }).then((response) => response.json())
+    const orderPreview = await designFetch('/api/customer-orders/import/preview', { method: 'POST' }).then((response) => response.json())
+
+    expect(templates).toMatchObject({ rows: [{ id: 'DESIGN-INV-TPL', isDefault: true }] })
+    expect(inventoryPreview).toMatchObject({
+      summary: { updateRows: 1, arrivalRows: 1, errorRows: 0 },
+      confirmationToken: 'DESIGN-INV-TRANSIT-TOKEN',
+    })
+    expect(planPreview).toMatchObject({ summary: { templateCount: 1, errorRows: 0 } })
+    expect(orderPreview).toMatchObject({ summary: { importRows: 1, errorRows: 0 } })
+  })
+
   it('serves the spreadsheet template fixture with its binary content and MIME type', async () => {
     const response = await createStokaDesignModeFetch()('/api/shipments/template')
 
@@ -132,8 +149,8 @@ describe('Stoka Design Mode', () => {
     await userEvent.click(screen.getByRole('button', { name: '库存与在途' }))
     expect(await findLazyPageHeading('库存与在途')).toHaveClass('sr-only')
     expect((await screen.findAllByText('设计模式黄油鸡排')).length).toBeGreaterThan(0)
-    expect(screen.getByRole('columnheader', { name: '到港周' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '周日可入仓发货' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: /到港周/ })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: /周日可入仓发货/ })).toBeInTheDocument()
     expect(screen.queryByRole('columnheader', { name: 'ETD POL' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '船期默认天数设置' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'XSY 映射设置' })).not.toBeInTheDocument()

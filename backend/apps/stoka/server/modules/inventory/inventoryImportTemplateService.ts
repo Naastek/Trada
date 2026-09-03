@@ -118,27 +118,27 @@ async function validateRules(pool: Queryable, input: unknown): Promise<Inventory
   const quantityColumn = excelColumn(body.quantityColumn, '库存列')
   if (warehouseColumn === quantityColumn) badRequest('仓库列和库存列不能相同')
 
-  const rawSheetMappings = plainRecord(body.sheetProductMappings, 'Sheet 产品映射')
+  const rawSheetMappings = plainRecord(body.sheetProductMappings, '工作表产品映射')
   const sheetProductMappings: Record<string, string> = {}
   for (const [sheetName, productId] of Object.entries(rawSheetMappings)) {
     if (!sheetName || typeof productId !== 'string' || !productId.trim()) {
-      badRequest('每个 Sheet 都必须精确映射到系统产品')
+      badRequest('每个工作表都必须精确映射到系统产品')
     }
     sheetProductMappings[sheetName] = productId.trim()
   }
-  if (Object.keys(sheetProductMappings).length === 0) badRequest('至少配置一个 Sheet 产品映射')
+  if (Object.keys(sheetProductMappings).length === 0) badRequest('至少配置一个工作表产品映射')
 
   const rawIgnoredSheetNames = body.ignoredSheetNames ?? []
-  if (!Array.isArray(rawIgnoredSheetNames)) badRequest('忽略 Sheet 名称必须是数组')
+  if (!Array.isArray(rawIgnoredSheetNames)) badRequest('忽略工作表名称必须是数组')
   const ignoredSheetNames: string[] = []
   const ignoredSheetNameSet = new Set<string>()
   for (const rawSheetName of rawIgnoredSheetNames) {
     if (typeof rawSheetName !== 'string' || !rawSheetName.trim()) {
-      badRequest('忽略 Sheet 名称不能为空')
+      badRequest('忽略工作表名称不能为空')
     }
     const sheetName = rawSheetName.trim()
-    if (ignoredSheetNameSet.has(sheetName)) badRequest('忽略 Sheet 名称不能重复')
-    if (sheetName in sheetProductMappings) badRequest('同一个 Sheet 不能同时配置为产品 Sheet 和忽略 Sheet')
+    if (ignoredSheetNameSet.has(sheetName)) badRequest('忽略工作表名称不能重复')
+    if (sheetName in sheetProductMappings) badRequest('同一个工作表不能同时配置为产品工作表和忽略工作表')
     ignoredSheetNameSet.add(sheetName)
     ignoredSheetNames.push(sheetName)
   }

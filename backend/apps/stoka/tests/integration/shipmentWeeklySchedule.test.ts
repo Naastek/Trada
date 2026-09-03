@@ -132,6 +132,33 @@ describe('weekly shipment schedule snapshots', () => {
       expect.objectContaining({ sheetName: '土维艺', rowNumber: 3, column: 'B' }),
       expect.objectContaining({ sheetName: '土维艺', rowNumber: 4, column: 'E' }),
     ]))
+    for (const error of preview.errors) {
+      expect(error.message).not.toMatch(/Sheet|ISO|[A-Z] 列/)
+    }
+  })
+
+  it('rejects an out-of-range week header without naming a spreadsheet column or ISO', async () => {
+    const { pool } = await createSeededTestApp()
+    const buffer = await weeklyWorkbook(36, 10)
+    const workbook = new ExcelJS.Workbook()
+    await workbook.xlsx.load(buffer as unknown as Parameters<typeof workbook.xlsx.load>[0])
+    workbook.getWorksheet('土维艺')!.getRow(2).getCell(4).value = 99
+    workbook.getWorksheet('紫维艺')!.getRow(2).getCell(4).value = 99
+    const outOfRange = Buffer.from(await workbook.xlsx.writeBuffer())
+
+    const preview = await previewWeeklyShipmentSchedule(pool, 'USER-ADMIN', outOfRange, {
+      templateId,
+      snapshotDate: '2026-09-01',
+      scheduleYear: 2026,
+    })
+
+    expect(preview.confirmationToken).toBeUndefined()
+    expect(preview.errors).toEqual(expect.arrayContaining([
+      expect.objectContaining({ sheetName: '土维艺', rowNumber: 2, column: 'D', message: expect.stringContaining('周数表头') }),
+    ]))
+    for (const error of preview.errors) {
+      expect(error.message).not.toMatch(/Sheet|ISO|[A-Z] 列/)
+    }
   })
 
   it('rolls a valid final ISO week into next year and rejects a future snapshot date', async () => {

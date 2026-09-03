@@ -175,7 +175,11 @@
 
 .page-actions {
   display: inline-flex;
-  align-items: center;
+  /* Mixed anatomy: SelectField/ChoiceSelectField stack a visible label above
+     their control, while SearchField/Button render a single control row.
+     Bottom-aligning keeps every control's actionable edge level instead of
+     letting the taller labeled control's control row sink below the others. */
+  align-items: flex-end;
   justify-content: flex-end;
   gap: 10px;
   flex-wrap: wrap;
@@ -208,6 +212,13 @@
   position: sticky;
   z-index: var(--trada-z-table-header);
   top: 0;
+}
+
+.table-viewport > table:not(.trada-table-own-sticky-header) > tfoot {
+  background: var(--color-surface-subtle);
+  position: sticky;
+  z-index: var(--trada-z-table-header);
+  bottom: 0;
 }
 
 /* Keep an empty dataset inside its table geometry instead of attaching a
@@ -325,10 +336,13 @@
   background: var(--color-panel);
 }
 
-/* Shared search anatomy. Apps own filtering semantics, not this input chrome. */
+/* Shared search anatomy. Apps own filtering semantics, not this input chrome.
+   Uses the same --trada-control-height as Button/ChoiceSelectControl so a
+   SearchField sitting next to either in a toolbar row lines up without any
+   app-level height override. */
 .trada-search-field {
   min-width: min(260px, 100%);
-  min-height: var(--control-height, 36px);
+  min-height: var(--trada-control-height, 36px);
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -340,7 +354,7 @@
 }
 
 .trada-search-field--compact {
-  min-height: 34px;
+  min-height: var(--trada-control-height, 36px);
   width: 230px;
   min-width: min(230px, 100%);
   border-radius: 8px;
@@ -425,7 +439,7 @@
 .trada-switch--with-content {
   width: auto;
   height: auto;
-  min-height: var(--control-height, 36px);
+  min-height: var(--trada-control-height, 36px);
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -475,7 +489,7 @@
 
 .checkbox-field,
 .switch-field {
-  min-height: var(--control-height, 36px);
+  min-height: var(--trada-control-height, 36px);
   font-size: 13px;
   font-weight: 650;
 }

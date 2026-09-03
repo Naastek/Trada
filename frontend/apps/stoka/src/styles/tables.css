@@ -159,6 +159,12 @@
   z-index: 4;
 }
 
+.data-table tfoot {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+}
+
 .data-table th,
 .data-table td {
   border: 1px solid var(--color-border-medium);
@@ -559,6 +565,33 @@
   min-width: 180px;
   display: grid;
   gap: 6px;
+}
+
+.table-filter-stack {
+  min-width: 220px;
+  display: grid;
+  gap: 8px;
+}
+
+.table-filter-number-values {
+  display: grid;
+  gap: 6px;
+}
+
+.panel-tools .choice-select {
+  width: 11.5rem;
+}
+
+.data-table tfoot td,
+.data-table tfoot td:hover {
+  background: var(--color-surface-subtle);
+  color: var(--color-heading);
+  font-weight: 700;
+  box-shadow: inset 0 1px 0 var(--color-border-medium);
+}
+
+.data-table-summary-row td:first-child {
+  color: var(--color-text-secondary);
 }
 
 .table-filter-options {

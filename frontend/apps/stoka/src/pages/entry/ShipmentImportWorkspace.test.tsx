@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ShipmentImportWorkspace } from './ShipmentImportWorkspace'
@@ -51,7 +51,7 @@ describe('ShipmentImportWorkspace', () => {
     vi.unstubAllGlobals()
   })
 
-  it('invalidates an XSY preview after saving mappings and requires a re-preview before sync', async () => {
+  it('auto-previews after upload and re-previews after saving mappings without requiring a preview click', async () => {
     const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
       const href = String(url)
       if (href.includes('/api/shipments/import/mappings') && init?.method === 'PUT') {
@@ -70,7 +70,6 @@ describe('ShipmentImportWorkspace', () => {
 
     render(<ShipmentImportWorkspace products={products} warehouses={warehouses} onClose={vi.fn()} onDownloadTemplate={vi.fn()} onConfirm={vi.fn(async () => ({ ok: true }))} />)
     await user.upload(screen.getByLabelText('已填写船期安排数据文件'), new File(['xlsx'], '星双耀（2025-2026年）.xlsx'))
-    await user.click(screen.getByRole('button', { name: '预检船期安排数据' }))
 
     expect((await screen.findAllByText('XSY 2026')).length).toBeGreaterThan(1)
     expect(screen.getByRole('button', { name: '确认同步' })).toBeDisabled()
@@ -78,7 +77,9 @@ describe('ShipmentImportWorkspace', () => {
     await chooseMappingResolution(user, 'SHANGHAI', '不导入')
     await user.click(screen.getByRole('button', { name: '保存映射' }))
 
-    expect(await screen.findByText('映射已保存。为避免使用旧映射，同步已锁定，请重新预检此文件。')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/api/shipments/import/preview')).length).toBeGreaterThanOrEqual(2)
+    })
     expect(screen.getByRole('button', { name: '确认同步' })).toBeDisabled()
     expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/shipments/import/mappings'), expect.objectContaining({ method: 'PUT' }))
   })
@@ -102,7 +103,6 @@ describe('ShipmentImportWorkspace', () => {
 
     render(<ShipmentImportWorkspace products={products} warehouses={warehouses} onClose={vi.fn()} onDownloadTemplate={vi.fn()} onConfirm={vi.fn(async () => ({ ok: true }))} />)
     await user.upload(screen.getByLabelText('已填写船期安排数据文件'), new File(['xlsx'], '星双耀（2025-2026年）.xlsx'))
-    await user.click(screen.getByRole('button', { name: '预检船期安排数据' }))
 
     const issue = await screen.findByText(/仍有 1 行 Quantity \(MT\) 无法从 Directory \(2\) 回算/)
     expect(issue).toBeInTheDocument()
@@ -121,7 +121,6 @@ describe('ShipmentImportWorkspace', () => {
 
     render(<ShipmentImportWorkspace products={products} warehouses={warehouses} onClose={vi.fn()} onDownloadTemplate={vi.fn()} onConfirm={vi.fn(async () => ({ ok: true }))} />)
     await user.upload(screen.getByLabelText('已填写船期安排数据文件'), new File(['xlsx'], '星双耀（2025-2026年）.xlsx'))
-    await user.click(screen.getByRole('button', { name: '预检船期安排数据' }))
     await screen.findByRole('button', { name: '保存映射' })
     await user.click(screen.getByRole('button', { name: '保存映射' }))
 
@@ -170,7 +169,6 @@ describe('ShipmentImportWorkspace', () => {
 
     render(<ShipmentImportWorkspace products={products} warehouses={warehouses} onClose={vi.fn()} onDownloadTemplate={vi.fn()} onConfirm={vi.fn(async () => ({ ok: true }))} />)
     await user.upload(screen.getByLabelText('已填写船期安排数据文件'), new File(['xlsx'], '星双耀（2025-2026年）.xlsx'))
-    await user.click(screen.getByRole('button', { name: '预检船期安排数据' }))
 
     expect(await screen.findByText(/OLD/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '确认同步' })).toBeEnabled()
@@ -223,7 +221,6 @@ describe('ShipmentImportWorkspace', () => {
 
     render(<ShipmentImportWorkspace products={products} warehouses={warehouses} onClose={vi.fn()} onDownloadTemplate={vi.fn()} onConfirm={vi.fn(async () => ({ ok: true }))} />)
     await user.upload(screen.getByLabelText('已填写船期安排数据文件'), new File(['xlsx'], '星双耀（2025-2026年）.xlsx'))
-    await user.click(screen.getByRole('button', { name: '预检船期安排数据' }))
 
     const exceptionTable = await screen.findByRole('table', { name: 'XSY 跳过与异常队列' })
     expect(exceptionTable).toHaveTextContent('范围外')
@@ -272,7 +269,6 @@ describe('ShipmentImportWorkspace', () => {
 
     render(<ShipmentImportWorkspace products={products} warehouses={warehouses} onClose={vi.fn()} onDownloadTemplate={vi.fn()} onConfirm={vi.fn(async () => ({ ok: true }))} />)
     await user.upload(screen.getByLabelText('已填写船期安排数据文件'), new File(['xlsx'], '星双耀（2025-2026年）.xlsx'))
-    await user.click(screen.getByRole('button', { name: '预检船期安排数据' }))
     expect(screen.getByRole('button', { name: '确认同步' })).toBeEnabled()
 
     await chooseMappingResolution(user, 'CURRENT', '不导入')
@@ -301,7 +297,6 @@ describe('ShipmentImportWorkspace', () => {
 
     render(<ShipmentImportWorkspace products={products} warehouses={warehouses} onClose={vi.fn()} onDownloadTemplate={vi.fn()} onConfirm={vi.fn(async () => ({ ok: true }))} />)
     await user.upload(screen.getByLabelText('已填写船期安排数据文件'), new File(['xlsx'], '星双耀（2025-2026年）.xlsx'))
-    await user.click(screen.getByRole('button', { name: '预检船期安排数据' }))
     await chooseMappingResolution(user, 'TST', '不导入')
     await chooseMappingResolution(user, 'SHANGHAI', '不导入')
     await user.click(screen.getByRole('button', { name: '保存映射' }))

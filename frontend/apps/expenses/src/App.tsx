@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Bell, CheckCircle2, Download, FileCheck2, FileJson, FileSearch, FileUp, FolderCheck, History, Inbox, LogOut, Plus, ScanText, Save, Settings2, TriangleAlert, Workflow } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
@@ -86,6 +86,7 @@ export default function App() {
   const [testFile, setTestFile] = useState<File | null>(null)
   const [testResponse, setTestResponse] = useState<RuleTestResponse | null>(null)
   const [testingRules, setTestingRules] = useState(false)
+  const testRequestId = useRef(0)
   const [testError, setTestError] = useState('')
   const [ruleFocus, setRuleFocus] = useState<RuleFocusRequest | null>(null)
   const [ruleDraftDirty, setRuleDraftDirty] = useState(false)
@@ -247,10 +248,22 @@ export default function App() {
   async function exportRuleBackup(backup: RuleBackupSummary) {
     try { saveBlob(await downloadRuleBackup(backup.id), `规则备份-${backup.createdAt.replace(/[:.]/gu, '-')}.json`) } catch (cause) { setError(errorMessage(cause, '下载规则备份失败')) }
   }
-  async function runTest() {
-    if (!testFile) return
+  async function runTest(nextFile?: File | null) {
+    const file = nextFile === undefined ? testFile : nextFile
+    if (!file) return
+    const requestId = testRequestId.current + 1
+    testRequestId.current = requestId
     setTestingRules(true); setTestError(''); setTestResponse(null)
-    try { setTestResponse(await testRules(testFile)) } catch (cause) { setTestError(errorMessage(cause, '规则测试失败')) } finally { setTestingRules(false) }
+    try {
+      const response = await testRules(file)
+      if (testRequestId.current !== requestId) return
+      setTestResponse(response)
+    } catch (cause) {
+      if (testRequestId.current !== requestId) return
+      setTestError(errorMessage(cause, '规则测试失败'))
+    } finally {
+      if (testRequestId.current === requestId) setTestingRules(false)
+    }
   }
   function openRuleCategory(categoryName: string) {
     setRuleFocus({ categoryName, nonce: Date.now() })
@@ -353,7 +366,7 @@ export default function App() {
       {view === 'workbench' && setupStatus?.ready ? <Workbench activeBatchId={activeBatchId} categories={categories.map((category) => category.name)} currentUserName={currentUserName} readOnlyApproval={openedApproval} onActiveBatchChange={selectActiveBatch} onCloseReadOnly={() => { setOpenedApproval(null); setView('feishu-inbox') }} onDirtyChange={updateWorkbenchDraftDirty} onRefresh={loadState} /> : null}
       {view === 'feishu-inbox' ? <FeishuInboxPage isPlatformAdmin={isPlatformAdmin} openingId={openingApprovalId} onOpenApproval={openApprovalInWorkbench} /> : null}
       {view === 'rules' && isPlatformAdmin ? <RuleWorkspace categories={categories} discardRequest={ruleDiscardRequest} focusRequest={ruleFocus} itemTypes={state.item_types} onDeleteCategory={(category) => void afterRuleDraftDiscard(() => void removeCategory(category))} onDirtyChange={updateRuleDraftDirty} onEditCategory={(category) => void afterRuleDraftDiscard(() => openEditor(category))} onRefresh={loadState} /> : null}
-      {view === 'test' && isPlatformAdmin ? <RuleTestWorkspace error={testError} file={testFile} response={testResponse} state={state} testing={testingRules} onEditRule={openRuleCategory} onFileSelect={(file) => { setTestFile(file); setTestResponse(null); setTestError('') }} onRun={() => void runTest()} /> : null}
+      {view === 'test' && isPlatformAdmin ? <RuleTestWorkspace error={testError} file={testFile} response={testResponse} state={state} testing={testingRules} onEditRule={openRuleCategory} onFileSelect={(file) => { testRequestId.current += 1; setTestFile(file); setTestResponse(null); setTestError(''); if (file) void runTest(file); else setTestingRules(false) }} onRun={() => void runTest()} /> : null}
       {view === 'audit' && isPlatformAdmin ? <Panel title="变更记录" hint="最多显示最近 200 条">{auditLoading ? <LoadingState message="正在加载变更记录" /> : auditError ? <ErrorState message={auditError} action={<Button onClick={() => void loadAudit()}>重试</Button>} /> : <AuditLog entries={audit} onOpenCategory={openRuleCategory} />}</Panel> : null}
       {view === 'pdf-export-settings' && isPlatformAdmin ? <PdfExportSettingsPage onDirtyChange={updatePdfSettingsDraftDirty} /> : null}
       {view === 'feishu' ? <FeishuIntegrationPage categories={categories.map((category) => category.name)} isPlatformAdmin={isPlatformAdmin} onOpenIdentityMappings={(connectionId) => { setPreferredFeishuConnectionId(connectionId); navigateTo('feishu-identities') }} /> : null}
@@ -395,8 +408,8 @@ function RuleTestWorkspace({ state, file, response, error, testing, onFileSelect
     <div className="rule-test-entry">
       <section className="rule-test-upload" aria-labelledby="rule-test-upload-title">
         <div className="rule-test-section-heading"><span className="rule-test-section-icon"><FileUp aria-hidden="true" size={18} /></span><div><h3 id="rule-test-upload-title">上传测试发票</h3><p>支持文字型或扫描型 PDF，单个文件最大 15 MiB。</p></div></div>
-        <FileInput accept="application/pdf,.pdf" className="rule-test-file-input" disabled={testing} file={file} instruction="选择、拖拽或粘贴 PDF" label="PDF 发票" placeholder="尚未选择测试发票" onFileSelect={onFileSelect} />
-        <div className="rule-test-upload-footer"><span>{file ? <>已选择 <strong>{file.name}</strong></> : '选择文件后即可开始测试'}</span><Button disabled={!file || testing} icon={<FileSearch size={15} />} variant="primary" onClick={onRun}>{testing ? '正在识别票面' : '识别并测试规则'}</Button></div>
+        <FileInput accept="application/pdf,.pdf" className="rule-test-file-input" file={file} instruction="选择、拖拽或粘贴 PDF" label="PDF 发票" placeholder="尚未选择测试发票" onFileSelect={onFileSelect} />
+        <div className="rule-test-upload-footer"><span>{testing ? '正在识别票面' : file ? <>已选择 <strong>{file.name}</strong></> : '选择文件后将自动识别票面'}</span>{file && !testing && error && !response ? <Button icon={<FileSearch size={15} />} onClick={onRun}>重新识别</Button> : null}</div>
       </section>
 
       <aside className="rule-test-guidance" aria-label="测试说明"><h3>本次测试会检查</h3><ul><li><ScanText aria-hidden="true" size={16} /><span><strong>票面文字</strong><small>优先读取 PDF 原文，无有效文字时自动 OCR</small></span></li><li><FolderCheck aria-hidden="true" size={16} /><span><strong>当前分类规则</strong><small>按当前保存的分类文件夹和开票条目匹配</small></span></li><li><FileCheck2 aria-hidden="true" size={16} /><span><strong>分类依据</strong><small>展示命中关键词、置信度和候选分类</small></span></li></ul><p>文件名仅用于展示，不参与分类判断。</p></aside>

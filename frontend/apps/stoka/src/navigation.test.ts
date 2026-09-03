@@ -98,19 +98,58 @@ describe('Stoka navigation', () => {
 
     expect(dataEntryGroup?.items.map((item) => item.label)).toEqual([
       '库存与在途',
-      '计划录入',
-      '订单录入',
+      '计划与订单',
     ])
   })
 
-  it('limits customer plan entry to customer-plan operators', () => {
+  it('keeps customer-plan and customer-order operators in the unified demand workspace', () => {
     expect(canAccessView('demands', 'admin')).toBe(true)
     expect(canAccessView('demands', 'planner')).toBe(true)
     expect(canAccessView('demands', 'sales_assistant')).toBe(true)
     expect(canAccessView('demands', 'key_account')).toBe(true)
+    expect(canAccessView('outbound_registration', 'planner')).toBe(true)
     expect(canAccessView('demands', 'dashboard_viewer')).toBe(false)
     expect(canAccessView('demands', 'upstream_china')).toBe(false)
     expect(canAccessView('demands', 'upstream_singapore')).toBe(false)
+  })
+
+  it('lets an order-only grant open the unified workspace through the legacy order URL', () => {
+    const orderOnlyUser = {
+      id: 'USER-ORDER-ONLY',
+      username: 'order-only',
+      displayName: '只看订单',
+      role: 'key_account',
+      modulePermissions: {
+        effectivePermissionKeys: ['entry.outbound_registration.read'],
+      },
+    } as User
+
+    expect(canAccessView('demands', orderOnlyUser)).toBe(true)
+    expect(canAccessView('outbound_registration', orderOnlyUser)).toBe(true)
+  })
+
+  it('lets a plan-only grant open the unified workspace', () => {
+    const planOnlyUser = {
+      id: 'USER-PLAN-ONLY',
+      username: 'plan-only',
+      displayName: '只看计划',
+      role: 'key_account',
+      modulePermissions: {
+        effectivePermissionKeys: ['entry.demands.read'],
+      },
+    } as User
+
+    expect(canAccessView('demands', planOnlyUser)).toBe(true)
+    expect(canAccessView('outbound_registration', planOnlyUser)).toBe(true)
+  })
+
+  it('keeps outbound_registration bookmarks as a demand-workspace alias', () => {
+    window.history.replaceState(null, '', '/trada/stoka/?view=outbound_registration')
+    expect(readStoredActiveView(adminUser)).toBe('outbound_registration')
+
+    window.history.replaceState(null, '', '/trada/stoka/')
+    window.localStorage.setItem(activeViewStorageKey(adminUser), 'outbound_registration')
+    expect(readStoredActiveView(adminUser)).toBe('outbound_registration')
   })
 
   it('keeps upstream execution accounts in only their own data-entry module', () => {

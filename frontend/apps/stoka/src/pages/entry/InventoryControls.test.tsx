@@ -37,6 +37,7 @@ describe('InventoryPage stock controls', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+    window.history.replaceState(null, '', window.location.pathname)
   })
 
   it('lists and filters only active warehouses', async () => {
@@ -68,6 +69,31 @@ describe('InventoryPage stock controls', () => {
     expect(within(filter).getByRole('option', { name: '上海仓' })).toBeInTheDocument()
     expect(within(filter).getByRole('option', { name: '广州黄埔/深圳蛇口仓' })).toBeInTheDocument()
     expect(within(filter).queryByRole('option', { name: '停用示例仓' })).not.toBeInTheDocument()
+  })
+
+  it('keeps inventory totals on the filtered rows', async () => {
+    const user = userEvent.setup()
+    renderStockControls({
+      data: {
+        ...data,
+        warehouses: [
+          data.warehouses[0],
+          { id: 'WH-003', warehouse_code: '07-GZHP', warehouse_name: '广州黄埔/深圳蛇口仓', port_name: '广州黄埔/深圳蛇口', region: '华南', warehouse_type: '港口大仓', status: 'active' },
+        ],
+        inventories: [
+          data.inventories[0],
+          { ...data.inventories[0], id: 'INV-003', warehouse_id: 'WH-003', warehouse_name: '广州黄埔/深圳蛇口仓', on_hand_qty_ton: '40.000', available_qty_ton: '40.000', allocated_qty_ton: '0.000' },
+        ],
+      },
+    })
+
+    const table = screen.getByRole('table', { name: '库存表' })
+    expect(within(table).getByRole('row', { name: /筛选结果合计/ })).toHaveTextContent('140')
+    const warehouseHeader = within(table).getByRole('columnheader', { name: /仓库/ })
+    await user.click(within(warehouseHeader).getByRole('button', { name: '仓库筛选' }))
+    await user.click(screen.getByRole('option', { name: '上海仓' }))
+    expect(within(table).getByRole('row', { name: /筛选结果合计/ })).toHaveTextContent('100')
+    expect(within(table).queryByRole('row', { name: /广州黄埔/ })).not.toBeInTheDocument()
   })
 
   it('aligns an existing inventory only after confirmation', async () => {
@@ -148,8 +174,9 @@ describe('InventoryPage stock controls', () => {
     await waitFor(() => expect(within(manager).getByRole('combobox', { name: '选择当前模板' })).toHaveTextContent('AAStar 模板'))
     await user.click(within(manager).getByRole('button', { name: '按此规则新建模板' }))
     await user.type(within(manager).getByLabelText('模板名称'), '华东模板')
-    await user.upload(within(manager).getByLabelText('用于识别 Sheet 的库存文件'), new File(['xlsx'], 'inventory.xlsx'))
+    await user.upload(within(manager).getByLabelText('用于识别工作表的库存文件'), new File(['xlsx'], 'inventory.xlsx'))
     await waitFor(() => expect(within(manager).getByRole('combobox', { name: '选择仓库映射：SHANGHAI' })).toBeInTheDocument())
+    expect(within(manager).queryByText(/Sheet/)).not.toBeInTheDocument()
     await user.click(within(manager).getByRole('button', { name: '保存模板' }))
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(

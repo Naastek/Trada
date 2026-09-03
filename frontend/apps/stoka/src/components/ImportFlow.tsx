@@ -4,7 +4,7 @@ import { Button } from '@trada/ui/controls'
 import { FileInput, FormActions, FormGrid, FormSummary } from '@trada/ui/form'
 
 function importErrorText(error: ImportRowError) {
-  const sheet = error.sheetName ? `Sheet「${error.sheetName}」` : ''
+  const sheet = error.sheetName ? `工作表「${error.sheetName}」` : ''
   const row = error.rowNumber > 0 ? `第 ${error.rowNumber} 行` : ''
   const sourceWarehouse = error.sourceWarehouseValue
     ? `（来源仓库：${error.sourceWarehouseValue}）`
@@ -22,9 +22,11 @@ export function ImportForm({
   notes,
   errors,
   busy = false,
-  previewLabel,
+  busyLabel = '正在预检文件…',
+  previewLabel = '重新预检',
   onPreview,
   previewIcon,
+  showPreviewAction = false,
   confirmLabel = '确认同步',
   confirmDisabled,
   onConfirm,
@@ -40,9 +42,11 @@ export function ImportForm({
   notes?: ReactNode
   errors?: ImportRowError[] | null
   busy?: boolean
-  previewLabel: string
-  onPreview: (event: React.FormEvent) => void
+  busyLabel?: string
+  previewLabel?: string
+  onPreview?: (event: React.FormEvent) => void
   previewIcon?: ReactNode
+  showPreviewAction?: boolean
   confirmLabel?: string
   confirmDisabled: boolean
   onConfirm: () => void
@@ -51,7 +55,12 @@ export function ImportForm({
   utilityActions?: ReactNode
 }) {
   return (
-    <FormGrid onSubmit={onPreview}>
+    <FormGrid
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (showPreviewAction) onPreview?.(event)
+      }}
+    >
       <FileInput
         accept=".xlsx"
         file={file}
@@ -60,6 +69,7 @@ export function ImportForm({
         onFileSelect={onFileSelect}
       />
       {utilityActions ? <FormActions inline>{utilityActions}</FormActions> : null}
+      {busy ? <FormSummary>{busyLabel}</FormSummary> : null}
       {summary?.length ? (
         <FormSummary tone="stats">
           {summary.map((item) => (
@@ -80,9 +90,11 @@ export function ImportForm({
         </FormSummary>
       ) : null}
       <FormActions>
-        <Button disabled={!file || busy} icon={previewIcon} type="submit">
-          {previewLabel}
-        </Button>
+        {showPreviewAction ? (
+          <Button disabled={!file || busy} icon={previewIcon} type="submit">
+            {previewLabel}
+          </Button>
+        ) : null}
         <Button disabled={confirmDisabled || busy} variant="primary" onClick={onConfirm}>
           {confirmLabel}
         </Button>

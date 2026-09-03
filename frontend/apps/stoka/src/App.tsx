@@ -26,6 +26,7 @@ import { notifySessionRevoked } from '@trada/ui/sessionGuard'
 import { AppShell, MobileMenuLogoutAction, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { DEFAULT_PLAN_MODEL, normalizePlanModel, type PlanModel } from './planModel'
+import { CUSTOMER_OPERATION_ROLES } from './demandOrderWorkspace'
 
 const CoverageBoardPage = lazy(() =>
   import('./pages/workbench/CoverageBoardPage').then((module) => ({ default: module.CoverageBoardPage })),
@@ -45,17 +46,14 @@ const ResultPage = lazy(() =>
 const InventoryTimelinePage = lazy(() =>
   import('./pages/analytics/InventoryTimelinePage').then((module) => ({ default: module.InventoryTimelinePage })),
 )
-const DemandPage = lazy(() =>
-  import('./pages/entry/DemandPage').then((module) => ({ default: module.DemandPage })),
+const DemandOrderPage = lazy(() =>
+  import('./pages/entry/DemandOrderPage').then((module) => ({ default: module.DemandOrderPage })),
 )
 const InventoryPage = lazy(() =>
   import('./pages/entry/InventoryPage').then((module) => ({ default: module.InventoryPage })),
 )
 const ShipmentPage = lazy(() =>
   import('./pages/entry/ShipmentPage').then((module) => ({ default: module.ShipmentPage })),
-)
-const OutboundRegistrationPage = lazy(() =>
-  import('./pages/entry/OutboundRegistrationPage').then((module) => ({ default: module.OutboundRegistrationPage })),
 )
 const ProductPage = lazy(() =>
   import('./pages/config/MasterDataPage').then((module) => ({ default: module.ProductPage })),
@@ -278,7 +276,11 @@ function StokaWorkspace({
         .filter((group) => group.items.length > 0),
     [user],
   )
-  const activeWorkspaceView = activeView === 'shipments' ? 'inventory' : activeView
+  const activeWorkspaceView = activeView === 'shipments'
+    ? 'inventory'
+    : activeView === 'outbound_registration'
+      ? 'demands'
+      : activeView
   const activeViewLabel = useMemo(
     () => {
       if (activeWorkspaceView === 'sku_trend') return 'SKU 时间线'
@@ -580,9 +582,20 @@ function StokaWorkspace({
           />
         )
       case 'demands':
-        return <DemandPage data={data} reload={reload} user={user} planModel={planModel} canEdit={hasStokaPermission(user, 'entry.demands.write')} />
       case 'outbound_registration':
-        return <OutboundRegistrationPage data={data} reload={reload} user={user} planModel={planModel} canEdit={hasStokaPermission(user, 'entry.outbound_registration.write')} />
+        return (
+          <DemandOrderPage
+            data={data}
+            reload={reload}
+            user={user}
+            planModel={planModel}
+            canReadPlans={hasStokaPermission(user, 'entry.demands.read', [...CUSTOMER_OPERATION_ROLES])}
+            canEditPlans={hasStokaPermission(user, 'entry.demands.write', [...CUSTOMER_OPERATION_ROLES])}
+            canReadOrders={hasStokaPermission(user, 'entry.outbound_registration.read', [...CUSTOMER_OPERATION_ROLES])}
+            canEditOrders={hasStokaPermission(user, 'entry.outbound_registration.write', [...CUSTOMER_OPERATION_ROLES])}
+            initialFocus={activeView === 'outbound_registration' ? 'orders' : 'plans'}
+          />
+        )
       case 'inventory':
         return <InventoryPage data={data} reload={reload} canEdit={canWriteInventory(user)} canReadInventory={canReadInventory(user)} canReadTransit={canReadTransit(user)} canUploadInventoryTransit={canUploadInventoryTransit(user)} />
       case 'sku_trend':

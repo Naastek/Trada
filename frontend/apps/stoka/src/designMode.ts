@@ -50,6 +50,15 @@ const designAppData: AppData = {
       warehouse_type: '星双耀港口大仓',
       status: 'active',
     },
+    {
+      id: 'DESIGN-STOKA-WAREHOUSE-2',
+      warehouse_code: 'DS-WH-002',
+      warehouse_name: '武汉港仓',
+      port_name: '武汉港',
+      region: '华中',
+      warehouse_type: '星双耀港口大仓',
+      status: 'active',
+    },
   ],
   bindings: [
     {
@@ -200,6 +209,24 @@ const designAppData: AppData = {
       warehouse_name: '上海港一仓',
       product_name: '设计模式黄油鸡排',
     },
+    {
+      id: 'DESIGN-STOKA-INVENTORY-2',
+      warehouse_id: 'DESIGN-STOKA-WAREHOUSE-2',
+      product_id: 'DESIGN-STOKA-SKU',
+      on_hand_qty_ton: '70.000',
+      available_qty_ton: '60.000',
+      allocated_qty_ton: '10.000',
+      frozen_qty_ton: '0.000',
+      safety_stock_qty_ton: '20.000',
+      daily_consumption_ton: '8.000',
+      runway_days: '7.5',
+      balance_date: '2026-06-18',
+      update_source: 'design-mode',
+      update_time: now,
+      status: 'normal',
+      warehouse_name: '武汉港仓',
+      product_name: '设计模式黄油鸡排',
+    },
   ],
   shipments: [
     {
@@ -213,6 +240,19 @@ const designAppData: AppData = {
       available_date: '2026-07-05',
       product_name: '设计模式黄油鸡排',
       warehouse_name: '上海港一仓',
+      snapshot_date: '2026-06-18',
+    },
+    {
+      id: 'DESIGN-STOKA-SHIPMENT-2',
+      snapshot_id: 'DESIGN-STOKA-SHIPMENT-SNAPSHOT',
+      product_id: 'DESIGN-STOKA-SKU',
+      target_warehouse_id: 'DESIGN-STOKA-WAREHOUSE-2',
+      quantity_ton: '60.000',
+      schedule_year: 2026,
+      schedule_week: 28,
+      available_date: '2026-07-12',
+      product_name: '设计模式黄油鸡排',
+      warehouse_name: '武汉港仓',
       snapshot_date: '2026-06-18',
     },
   ],
@@ -631,9 +671,10 @@ function rowPayload(pathname: string) {
     '/api/shipments/snapshots': [{
       id: 'DESIGN-STOKA-SHIPMENT-SNAPSHOT', snapshot_date: '2026-06-18', schedule_year: 2026,
       template_id: 'DESIGN-TEMPLATE', template_name: '设计模式周度模板', is_current: true,
-      confirmed_by: 'DESIGN-STOKA-USER', confirmed_at: now, line_count: 1, total_quantity_ton: '240.000',
+      confirmed_by: 'DESIGN-STOKA-USER', confirmed_at: now, line_count: 2, total_quantity_ton: '300.000',
     }],
     '/api/shipments/import/templates': [{ id: 'DESIGN-TEMPLATE', name: '设计模式周度模板', isDefault: true }],
+    '/api/inventory-transit/import/templates': [{ id: 'DESIGN-INV-TPL', name: '设计模式货代模板', isDefault: true }],
     '/api/backups': designAppData.backups,
     '/api/operation-logs': designAppData.logs,
   }
@@ -643,6 +684,34 @@ function rowPayload(pathname: string) {
 
 function designCalculation() {
   return { calculation: { calculationRunId: 'DESIGN-STOKA-CALC' } }
+}
+
+const designInventoryTransitImportPreview = {
+  summary: {
+    totalRows: 2,
+    updateRows: 1,
+    arrivalRows: 1,
+    zeroRows: 0,
+    zeroCells: 0,
+    errorRows: 0,
+    replacedRows: 2,
+    totalInventoryTon: '1000.000',
+    totalTransitTon: '8.000',
+  },
+  errors: [],
+  confirmationToken: 'DESIGN-INV-TRANSIT-TOKEN',
+}
+
+const designPlanSplitTemplateImportPreview = {
+  summary: { totalRows: 2, templateRows: 2, templateCount: 1, overwriteTemplates: 0, errorRows: 0 },
+  errors: [],
+  confirmationToken: 'DESIGN-PLAN-TEMPLATE-TOKEN',
+}
+
+const designCustomerOrderImportPreview = {
+  summary: { totalRows: 1, importRows: 1, overwriteRows: 0, skippedRows: 0, errorRows: 0 },
+  errors: [],
+  confirmationToken: 'DESIGN-ORDER-IMPORT-TOKEN',
 }
 
 const designShipmentImportPreview = {
@@ -832,6 +901,18 @@ export function createStokaDesignModeFetch(): typeof fetch {
 
     if (pathname === '/api/shipments/import/preview' && method === 'POST') {
       return jsonResponse(designShipmentImportPreview)
+    }
+
+    if (pathname === '/api/inventory-transit/import/preview' && method === 'POST') {
+      return jsonResponse(designInventoryTransitImportPreview)
+    }
+
+    if (pathname === '/api/customer-plan-split-templates/import/preview' && method === 'POST') {
+      return jsonResponse(designPlanSplitTemplateImportPreview)
+    }
+
+    if (pathname === '/api/customer-orders/import/preview' && method === 'POST') {
+      return jsonResponse(designCustomerOrderImportPreview)
     }
 
     if (method !== 'GET') {

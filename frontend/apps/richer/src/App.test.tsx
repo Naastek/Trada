@@ -132,7 +132,6 @@ function openContractActions(contractNumber = 'PO-001') {
 function uploadContractForRecognition(fileName = 'recognition-source.pdf') {
   const source = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], fileName, { type: 'application/pdf' })
   fireEvent.change(screen.getByLabelText('合同文件'), { target: { files: [source] } })
-  fireEvent.click(screen.getByRole('button', { name: 'AI 识别上传文件' }))
 }
 function minimalRecognition(contractNumber: string) {
   const recognized = (value: string | null) => ({ value, sourceText: value, confidence: value ? 'high' as const : 'low' as const })
@@ -1176,7 +1175,6 @@ describe('Richer management accounting workspace', () => {
     expect(selectedAttachment).toHaveTextContent('已选择合同')
     expect(selectedAttachment).toHaveTextContent('recognition-source.pdf')
     expect(selectedAttachment).not.toHaveTextContent('选择、拖拽或粘贴合同')
-    fireEvent.click(screen.getByRole('button', { name: 'AI 识别上传文件' }))
 
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/contract-recognitions`, expect.objectContaining({ method: 'POST' })))
     expect(await screen.findByText('正式合同识别结果 · 16 个字段')).toBeInTheDocument()
@@ -1258,7 +1256,6 @@ describe('Richer management accounting workspace', () => {
     await screen.findByText('预估经营毛利'); openOrderEntry()
     const orderFile = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], '客户订单.pdf', { type: 'application/pdf' })
     fireEvent.change(screen.getByLabelText('上传并识别订单（可选）'), { target: { files: [orderFile] } })
-    fireEvent.click(screen.getByRole('button', { name: 'AI 识别订单' }))
 
     expect(await screen.findByText('订单识别结果 · 3 个可填字段')).toBeInTheDocument()
     const referenceResult = screen.getByLabelText('识别结果：订单参考号')
@@ -1938,7 +1935,6 @@ describe('Richer management accounting workspace', () => {
 
     const source = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], 'replacement.pdf', { type: 'application/pdf' })
     fireEvent.change(screen.getByLabelText('重新上传并识别文件（可选）'), { target: { files: [source] } })
-    fireEvent.click(screen.getByRole('button', { name: 'AI 重新识别' }))
     expect(await screen.findByText('重新识别完成 · 1 个字段')).toBeInTheDocument()
     const recognizedContractNumber = screen.getByLabelText('识别结果：合同编号')
     fireEvent.change(recognizedContractNumber, { target: { value: 'PO-001-MANUALLY-CORRECTED' } })

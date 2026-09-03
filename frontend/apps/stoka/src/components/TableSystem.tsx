@@ -2,8 +2,14 @@
 import { useCallback, useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { GripVertical, ListFilter, X } from 'lucide-react'
-import { ChoiceSelectMenu, type ChoiceSelectOption } from '@trada/ui/choiceSelect'
+import { ChoiceSelectControl, ChoiceSelectMenu, type ChoiceSelectOption } from '@trada/ui/choiceSelect'
+import { DateInput } from '@trada/ui/form'
 import { DataTableColumnGroup, TableEmptyState, type DataTableColumnSpec, type DataTableColumnWidth } from '@trada/ui/table'
+import {
+  type DateColumnFilter,
+  type NumberColumnFilter,
+  type NumberFilterOp,
+} from '../tableColumnFilters'
 import { FormulaValue } from './FormulaValue'
 import { Button, Checkbox, type CheckedState } from './Primitives'
 
@@ -30,6 +36,7 @@ export type DataTableColumn<Row extends Record<string, unknown> = Record<string,
   sortField?: string
   filterControl?: ReactNode
   filterActive?: boolean
+  footer?: ReactNode
 }
 
 export type DataTableRowClickMeta = {
@@ -259,6 +266,7 @@ export function DataTable({
   const tableControlsEnabled = controlMode ?? columns.some((column) => column.sortField || column.filterControl)
   const openFilterColumn = openFilterKey ? columns.find((column) => column.key === openFilterKey && column.filterControl) : undefined
   const hasControlBar = Boolean(controlSummary || bulkSelection)
+  const hasFooter = columns.some((column) => column.footer !== undefined)
 
   const updateFilterLayerPosition = useCallback((filterKey: string) => {
     const button = filterButtonRefs.current[filterKey]
@@ -281,6 +289,7 @@ export function DataTable({
     const handlePointerDown = (event: PointerEvent) => {
       if (shellRef.current?.contains(event.target as Node)) return
       if (filterLayerRef.current?.contains(event.target as Node)) return
+      if (event.target instanceof Element && event.target.closest('.date-input-popover, .choice-select-popover')) return
       setOpenFilterKey(null)
       setFilterLayerPosition(null)
     }
@@ -302,10 +311,6 @@ export function DataTable({
 
   const closeFilterAfterSelection = (target: EventTarget | null) => {
     if (target instanceof HTMLSelectElement) {
-      setOpenFilterKey(null)
-      setFilterLayerPosition(null)
-    }
-    if (target instanceof HTMLInputElement && target.type === 'date') {
       setOpenFilterKey(null)
       setFilterLayerPosition(null)
     }
@@ -462,6 +467,15 @@ export function DataTable({
               })
             )}
           </tbody>
+          {hasFooter ? (
+            <tfoot>
+              <tr aria-label="筛选结果合计" className="data-table-summary-row">
+                {columns.map((column) => (
+                  <td key={column.key}>{column.footer ?? '—'}</td>
+                ))}
+              </tr>
+            </tfoot>
+          ) : null}
         </table>
       </div>
       {openFilterColumn && filterLayerPosition
@@ -494,27 +508,146 @@ export function DataTable({
   )
 }
 
+type TableFilterSelectProps = {
+  label: string
+  options: ChoiceSelectOption[]
+  allLabel?: string
+} & (
+  | {
+    value: string
+    onChange: (value: string) => void
+    allowMultiSelect?: false
+  }
+  | {
+    value: readonly string[]
+    onChange: (value: string[]) => void
+    allowMultiSelect: true
+  }
+)
+
 export function TableFilterSelect({
   label,
   value,
   onChange,
   options,
   allLabel = '全部',
-}: {
-  label: string
-  value: string
-  onChange: (value: string) => void
-  options: ChoiceSelectOption[]
-  allLabel?: string
-}) {
+  allowMultiSelect = false,
+}: TableFilterSelectProps) {
+  const selectedValues = Array.isArray(value) ? [...value] : value ? [value] : []
   return (
     <ChoiceSelectMenu
       label={label}
-      selectedValues={value ? [value] : []}
-      onSelectedValuesChange={(values) => onChange(values[0] ?? '')}
+      selectedValues={selectedValues}
+      onSelectedValuesChange={(values) => {
+        if (allowMultiSelect) (onChange as (next: string[]) => void)(values)
+        else (onChange as (next: string) => void)(values[0] ?? '')
+      }}
       options={options}
       allLabel={allLabel}
+      allowMultiSelect={allowMultiSelect}
     />
+  )
+}
+
+const numberFilterOpOptions: Array<{ value: NumberFilterOp; label: string }> = [
+  { value: 'gte', label: '大于等于' },
+  { value: 'lte', label: '小于等于' },
+  { value: 'eq', label: '等于' },
+  { value: 'between', label: '介于' },
+  { value: 'empty', label: '为空' },
+]
+
+export function TableFilterNumber({
+  value,
+  onChange,
+}: {
+  value: NumberColumnFilter | null
+  onChange: (value: NumberColumnFilter | null) => void
+}) {
+  const filter = value ?? { op: 'gte' as const, value: '' }
+
+  return (
+    <div className="table-filter-stack">
+      <ChoiceSelectControl
+        label="比较方式"
+        ariaLabel="数字筛选比较方式"
+        selectedValues={[filter.op]}
+        onSelectedValuesChange={(values) => {
+          const op = (values[0] as NumberFilterOp | undefined) ?? 'gte'
+          if (op === 'empty') {
+            onChange({ op })
+            return
+          }
+          if (op === 'between') {
+            onChange({ op, min: filter.min ?? filter.value ?? '', max: filter.max ?? '' })
+            return
+          }
+          onChange({ op, value: filter.value ?? filter.min ?? '' })
+        }}
+        options={numberFilterOpOptions}
+        allLabel="大于等于"
+        sortOptions={false}
+      />
+      {filter.op === 'empty' ? null : filter.op === 'between' ? (
+        <div className="table-filter-number-values">
+          <input
+            aria-label="筛选最小值"
+            inputMode="decimal"
+            placeholder="最小值"
+            type="number"
+            value={filter.min ?? ''}
+            onChange={(event) => onChange({ op: 'between', min: event.target.value, max: filter.max ?? '' })}
+          />
+          <input
+            aria-label="筛选最大值"
+            inputMode="decimal"
+            placeholder="最大值"
+            type="number"
+            value={filter.max ?? ''}
+            onChange={(event) => onChange({ op: 'between', min: filter.min ?? '', max: event.target.value })}
+          />
+        </div>
+      ) : (
+        <input
+          aria-label="筛选数值"
+          inputMode="decimal"
+          placeholder="数值"
+          type="number"
+          value={filter.value ?? ''}
+          onChange={(event) => onChange({ op: filter.op, value: event.target.value })}
+        />
+      )}
+    </div>
+  )
+}
+
+export function TableFilterDateRange({
+  value,
+  onChange,
+}: {
+  value: DateColumnFilter | null
+  onChange: (value: DateColumnFilter | null) => void
+}) {
+  const filter = value ?? {}
+  const empty = Boolean(filter.empty)
+
+  return (
+    <div className="table-filter-date-range">
+      <Checkbox
+        ariaLabel="筛选空值"
+        checked={empty}
+        size="compact"
+        onCheckedChange={(checked) => onChange(checked ? { empty: true } : { from: '', to: '' })}
+      >
+        为空
+      </Checkbox>
+      {empty ? null : (
+        <>
+          <DateInput ariaLabel="筛选开始日期" value={filter.from ?? ''} onChange={(from) => onChange({ empty: false, from, to: filter.to ?? '' })} />
+          <DateInput ariaLabel="筛选结束日期" value={filter.to ?? ''} onChange={(to) => onChange({ empty: false, from: filter.from ?? '', to })} />
+        </>
+      )}
+    </div>
   )
 }
 
@@ -701,6 +834,8 @@ export function MatrixTable({
 export const TableSystem = {
   DataTable,
   FilterSelect: TableFilterSelect,
+  FilterNumber: TableFilterNumber,
+  FilterDateRange: TableFilterDateRange,
   ControlSummary: TableControlSummary,
   MatrixTable,
   classNames: tableSystemClassNames,

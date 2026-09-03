@@ -24,14 +24,19 @@ import {
   Panel,
   Stack,
   SummaryStrip,
+  SearchField,
   SelectField,
   TableControlSummary,
   TableFilterChip,
+  TableFilterDateRange,
+  TableFilterNumber,
   TableFilterSelect,
   useXlsxImport,
   type DataTableColumn,
 } from '../../components/Primitives'
-import { filterAndSortInventoryRows, InventorySortField, InventoryTableFilters, InventoryTableSort } from '../../inventoryTable'
+import { defaultInventorySorts, emptyInventoryFilters, filterAndSortInventoryRows, isInventoryFilterActive, type InventorySortField, type InventoryTableFilters, type InventoryTableSort } from '../../inventoryTable'
+import { inventoryTableStateUpdates, readInventoryTableState, replaceInventoryTransitSearchParams } from '../../inventoryTransitQuery'
+import { isDateFilterActive, isNumberFilterActive } from '../../tableColumnFilters'
 import { createTableSortChips, moveTableSort, nextTableSort, removeTableSort, sameTableSortStack, tableSortLabelFromColumns } from '../../tableControls'
 import { Badge } from '../../components/Badge'
 import { useConfirmDialog } from '@trada/ui/surfaces'
@@ -44,7 +49,8 @@ function scrollToSection(id: string) {
   document.getElementById(id)?.scrollIntoView?.({ block: 'start' })
 }
 
-const defaultInventorySorts: InventoryTableSort[] = [{ field: 'warehouse', direction: 'asc' }]
+const ignoredSheetSelection = '__TRADA_IGNORE_SHEET__'
+const totalRowSourcePattern = /^(?:合计|总计)\s*[:：]?$/
 
 type InventoryImportTemplate = {
   id: string
@@ -66,9 +72,6 @@ type InspectedSheet = {
 }
 
 type InventoryImportTemplateDraft = Omit<InventoryImportTemplate, 'id'>
-
-const ignoredSheetSelection = '__TRADA_IGNORE_SHEET__'
-const totalRowSourcePattern = /^(?:合计|总计)\s*[:：]?$/
 
 function normalizedWarehouseSource(value: string) {
   return value
@@ -202,8 +205,9 @@ export function InventoryPage({
     hasRecord: boolean
   }
 
-  const [filters, setFilters] = useState<InventoryTableFilters>({ warehouseId: '', productId: '', status: '' })
-  const [sort, setSort] = useState<InventoryTableSort[]>(defaultInventorySorts)
+  const initialTableState = readInventoryTableState()
+  const [filters, setFilters] = useState<InventoryTableFilters>(initialTableState.filters)
+  const [sort, setSort] = useState<InventoryTableSort[]>(initialTableState.sort)
   const [showImportModal, setShowImportModal] = useState(false)
   const [showInventoryTransitImport, setShowInventoryTransitImport] = useState(false)
   const [showTemplateManager, setShowTemplateManager] = useState(false)
@@ -250,6 +254,8 @@ export function InventoryPage({
     previewErrorFallback: '库存数据预检失败',
     confirmErrorFallback: '库存数据同步失败',
     onMessage: setMessage,
+    bindingKey: `${selectedTemplateId}:${balanceDate}`,
+    canPreview: Boolean(selectedTemplateId && balanceDate),
   })
   const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
   const productOptions = useMemo(() => activeProducts(data), [data])
@@ -280,10 +286,6 @@ export function InventoryPage({
   function inventoryImportPath(path: string) {
     const query = new URLSearchParams({ templateId: selectedTemplateId, balanceDate })
     return `${path}?${query.toString()}`
-  }
-
-  function invalidateImportPreview() {
-    if (importFlow.file) importFlow.selectFile(importFlow.file)
   }
 
   function warehouseIdForSource(sourceValue: string) {
@@ -446,7 +448,6 @@ export function InventoryPage({
     try {
       await deleteJson(`/api/inventory-import-templates/${encodeURIComponent(selectedTemplate.id)}`)
       setMessage(`已删除导入模板：${selectedTemplate.name}`)
-      invalidateImportPreview()
       await loadTemplates()
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '删除导入模板失败')
@@ -545,9 +546,9 @@ export function InventoryPage({
   const unmappedDraftWarehouseSources = draftWarehouseSources.filter((sourceValue) => !templateDraft.warehouseMappings[normalizedWarehouseSource(sourceValue)])
   const templateSaveBlockers = [
     !templateDraft.name.trim() ? '请填写模板名称。' : '',
-    !inspectedSheets.length ? '请先上传库存文件，系统才能读取 Sheet 和源仓库。' : '',
-    inspectedSheets.length && !sheetsConfigured ? '每个 Sheet 都必须选择对应产品，或标记为忽略。' : '',
-    inspectedSheets.length && !templateColumnsValid ? '仓库列和库存列必须不同，且每个作为库存数据的 Sheet 都必须同时包含这两列，才能保存模板。' : '',
+    !inspectedSheets.length ? '请先上传库存文件，系统才能读取工作表和源仓库。' : '',
+    inspectedSheets.length && !sheetsConfigured ? '每个工作表都必须选择对应产品，或标记为忽略。' : '',
+    inspectedSheets.length && !templateColumnsValid ? '仓库列和库存列必须不同，且每个作为库存数据的工作表都必须同时包含这两列，才能保存模板。' : '',
     inspectedSheets.length && templateColumnsValid && !draftWarehouseSources.length ? '当前文件没有可映射的源仓库。' : '',
     unmappedDraftWarehouseSources.length ? `存在未映射的源仓库（${unmappedDraftWarehouseSources.map(warehouseSourceLabel).join('、')}），不能保存。不会把一个吨数拆到多个独立仓库。` : '',
   ].filter(Boolean)
@@ -598,7 +599,6 @@ export function InventoryPage({
       })
       setSelectedTemplateId(template.id)
       setTemplateMode('select')
-      invalidateImportPreview()
       setMessage(`已创建导入模板：${template.name}`)
     } catch (error) {
       const message = error instanceof Error ? error.message : '创建库存导入模板失败'
@@ -673,6 +673,10 @@ export function InventoryPage({
     () => filterAndSortInventoryRows(inventoryRows, { filters, sort }),
     [filters, inventoryRows, sort],
   )
+
+  useEffect(() => {
+    replaceInventoryTransitSearchParams(inventoryTableStateUpdates(filters, sort))
+  }, [filters, sort])
   const inventoryRowByKey = useMemo(() => new Map(inventoryRows.map((row) => [row.key, row])), [inventoryRows])
   const visibleInventoryKeys = useMemo(() => visibleInventoryRows.map((row) => row.key), [visibleInventoryRows])
   const visibleInventoryKeySet = useMemo(() => new Set(visibleInventoryKeys), [visibleInventoryKeys])
@@ -686,17 +690,6 @@ export function InventoryPage({
   )
   const selectedInventoryKeySet = useMemo(() => new Set(selectedInventoryKeys), [selectedInventoryKeys])
   const allVisibleInventorySelected = visibleInventoryKeys.length > 0 && selectedVisibleInventoryKeys.length === visibleInventoryKeys.length
-  const allInventoryTotals = useMemo(
-    () => inventoryRows.reduce(
-      (summary, row) => ({
-        onHandQtyTon: summary.onHandQtyTon + n(row.on_hand_qty_ton),
-        unallocatedQtyTon: summary.unallocatedQtyTon + n(row.available_qty_ton),
-        allocatedQtyTon: summary.allocatedQtyTon + n(row.allocated_qty_ton),
-      }),
-      { onHandQtyTon: 0, unallocatedQtyTon: 0, allocatedQtyTon: 0 },
-    ),
-    [inventoryRows],
-  )
   const visibleInventoryTotals = useMemo(
     () => visibleInventoryRows.reduce(
       (summary, row) => ({
@@ -709,35 +702,48 @@ export function InventoryPage({
     [visibleInventoryRows],
   )
   const activeInventoryFilters = [
-    filters.warehouseId
+    filters.query.trim()
       ? {
-          key: 'warehouse',
-          label: `仓库：${warehouseName(data, filters.warehouseId)}`,
-          onClear: () => setFilters((prev) => ({ ...prev, warehouseId: '' })),
+          key: 'query',
+          label: `搜索：${filters.query.trim()}`,
+          onClear: () => setFilters((prev) => ({ ...prev, query: '' })),
         }
       : null,
-    filters.productId
-      ? {
-          key: 'product',
-          label: `产品：${productName(data, filters.productId)}`,
-          onClear: () => setFilters((prev) => ({ ...prev, productId: '' })),
-        }
+    ...filters.warehouseIds.map((warehouseId) => ({
+      key: `warehouse:${warehouseId}`,
+      label: `仓库：${warehouseName(data, warehouseId)}`,
+      onClear: () => setFilters((prev) => ({ ...prev, warehouseIds: prev.warehouseIds.filter((id) => id !== warehouseId) })),
+    })),
+    ...filters.productIds.map((productId) => ({
+      key: `product:${productId}`,
+      label: `产品：${productName(data, productId)}`,
+      onClear: () => setFilters((prev) => ({ ...prev, productIds: prev.productIds.filter((id) => id !== productId) })),
+    })),
+    ...filters.statuses.map((status) => ({
+      key: `status:${status}`,
+      label: `状态：${optionLabel(inventoryStatusOptions, status)}`,
+      onClear: () => setFilters((prev) => ({ ...prev, statuses: prev.statuses.filter((value) => value !== status) })),
+    })),
+    isNumberFilterActive(filters.onHand)
+      ? { key: 'onHand', label: '库存余量已筛选', onClear: () => setFilters((prev) => ({ ...prev, onHand: null })) }
       : null,
-    filters.status
-      ? {
-          key: 'status',
-          label: `状态：${optionLabel(inventoryStatusOptions, filters.status)}`,
-          onClear: () => setFilters((prev) => ({ ...prev, status: '' })),
-        }
+    isNumberFilterActive(filters.allocated)
+      ? { key: 'allocated', label: '已分配已筛选', onClear: () => setFilters((prev) => ({ ...prev, allocated: null })) }
+      : null,
+    isNumberFilterActive(filters.available)
+      ? { key: 'available', label: '未分配已筛选', onClear: () => setFilters((prev) => ({ ...prev, available: null })) }
+      : null,
+    isDateFilterActive(filters.balanceDate)
+      ? { key: 'balanceDate', label: '库存快照日期已筛选', onClear: () => setFilters((prev) => ({ ...prev, balanceDate: null })) }
+      : null,
+    isDateFilterActive(filters.updated)
+      ? { key: 'updated', label: '更新时间已筛选', onClear: () => setFilters((prev) => ({ ...prev, updated: null })) }
       : null,
   ].filter((filter): filter is TableFilterChip => Boolean(filter))
-  const hasInventoryFilters = Boolean(filters.warehouseId || filters.productId || filters.status)
-  const tableInventoryTotals = hasInventoryFilters ? visibleInventoryTotals : allInventoryTotals
+  const hasInventoryFilters = isInventoryFilterActive(filters)
+  const tableInventoryTotals = visibleInventoryTotals
   const hasInventoryControls = Boolean(
-    filters.warehouseId ||
-      filters.productId ||
-      filters.status ||
-      !sameTableSortStack(sort, defaultInventorySorts),
+    hasInventoryFilters || !sameTableSortStack(sort, defaultInventorySorts),
   )
   const inventoryAttention = useMemo(() => {
     const missingCount = visibleInventoryRows.filter((row) => !row.hasRecord).length
@@ -929,6 +935,7 @@ export function InventoryPage({
       key: 'select',
       title: '选择',
       width: 'compact-control' as const,
+      footer: '合计',
       render: (row: Record<string, unknown>) => {
         const inventory = row as unknown as InventoryDisplayRow
         return <Checkbox ariaLabel={`选择库存 ${inventory.key}`} checked={selectedInventoryKeySet.has(inventory.key)} disabled={editingBusy || bulkAligning} onCheckedChange={() => setSelectedInventoryKeys((current) => toggleSelection(current, inventory.key))} />
@@ -939,16 +946,18 @@ export function InventoryPage({
       title: '仓库',
       width: 'identity',
       sortField: 'warehouse',
-      filterActive: Boolean(filters.warehouseId),
+      filterActive: filters.warehouseIds.length > 0,
       filterControl: (
         <TableFilterSelect
           label="筛选仓库"
-          value={filters.warehouseId}
-          onChange={(warehouseId) => setFilters((prev) => ({ ...prev, warehouseId }))}
+          value={filters.warehouseIds}
+          onChange={(warehouseIds) => setFilters((prev) => ({ ...prev, warehouseIds }))}
           options={warehouseOptions.map((row) => ({ value: row.id, label: formatWarehouseName(row) }))}
           allLabel="全部仓库"
+          allowMultiSelect
         />
       ),
+      footer: canEdit ? '—' : '合计',
       render: (row) => warehouseName(data, String(row.warehouse_id)),
     },
     {
@@ -956,38 +965,97 @@ export function InventoryPage({
       title: '产品',
       width: 'identity',
       sortField: 'product',
-      filterActive: Boolean(filters.productId),
+      filterActive: filters.productIds.length > 0,
       filterControl: (
         <TableFilterSelect
           label="筛选产品"
-          value={filters.productId}
-          onChange={(productId) => setFilters((prev) => ({ ...prev, productId }))}
+          value={filters.productIds}
+          onChange={(productIds) => setFilters((prev) => ({ ...prev, productIds }))}
           options={data.products.map((row) => ({ value: row.id, label: row.product_name }))}
           allLabel="全部产品"
+          allowMultiSelect
         />
       ),
+      footer: '—',
       render: (row) => String(row.product_name),
     },
-    { key: 'onHand', title: '库存余量', width: 'quantity', sortField: 'onHand', render: (row) => ton(row.on_hand_qty_ton) },
-    { key: 'allocated', title: '已分配', width: 'quantity', sortField: 'allocated', render: (row) => ton(row.allocated_qty_ton) },
-    { key: 'available', title: '未分配', width: 'quantity', sortField: 'available', render: (row) => ton(row.available_qty_ton) },
-    { key: 'balanceDate', title: '库存快照日期', width: 'date', render: (row) => displayDate(row.balance_date) },
-    { key: 'updated', title: '更新', width: 'date', sortField: 'updated', render: (row) => compactDateTime(String(row.update_time)) },
+    {
+      key: 'onHand',
+      title: '库存余量',
+      width: 'quantity',
+      sortField: 'onHand',
+      filterActive: isNumberFilterActive(filters.onHand),
+      filterControl: (
+        <TableFilterNumber value={filters.onHand} onChange={(onHand) => setFilters((prev) => ({ ...prev, onHand }))} />
+      ),
+      footer: ton(visibleInventoryTotals.onHandQtyTon),
+      render: (row) => ton(row.on_hand_qty_ton),
+    },
+    {
+      key: 'allocated',
+      title: '已分配',
+      width: 'quantity',
+      sortField: 'allocated',
+      filterActive: isNumberFilterActive(filters.allocated),
+      filterControl: (
+        <TableFilterNumber value={filters.allocated} onChange={(allocated) => setFilters((prev) => ({ ...prev, allocated }))} />
+      ),
+      footer: ton(visibleInventoryTotals.allocatedQtyTon),
+      render: (row) => ton(row.allocated_qty_ton),
+    },
+    {
+      key: 'available',
+      title: '未分配',
+      width: 'quantity',
+      sortField: 'available',
+      filterActive: isNumberFilterActive(filters.available),
+      filterControl: (
+        <TableFilterNumber value={filters.available} onChange={(available) => setFilters((prev) => ({ ...prev, available }))} />
+      ),
+      footer: ton(visibleInventoryTotals.unallocatedQtyTon),
+      render: (row) => ton(row.available_qty_ton),
+    },
+    {
+      key: 'balanceDate',
+      title: '库存快照日期',
+      width: 'date',
+      sortField: 'balanceDate',
+      filterActive: isDateFilterActive(filters.balanceDate),
+      filterControl: (
+        <TableFilterDateRange value={filters.balanceDate} onChange={(balanceDate) => setFilters((prev) => ({ ...prev, balanceDate }))} />
+      ),
+      footer: '—',
+      render: (row) => displayDate(row.balance_date),
+    },
+    {
+      key: 'updated',
+      title: '更新',
+      width: 'date',
+      sortField: 'updated',
+      filterActive: isDateFilterActive(filters.updated),
+      filterControl: (
+        <TableFilterDateRange value={filters.updated} onChange={(updated) => setFilters((prev) => ({ ...prev, updated }))} />
+      ),
+      footer: '—',
+      render: (row) => compactDateTime(String(row.update_time)),
+    },
     {
       key: 'status',
       title: '状态',
       width: 'status',
       sortField: 'status',
-      filterActive: Boolean(filters.status),
+      filterActive: filters.statuses.length > 0,
       filterControl: (
         <TableFilterSelect
           label="筛选状态"
-          value={filters.status}
-          onChange={(status) => setFilters((prev) => ({ ...prev, status }))}
+          value={filters.statuses}
+          onChange={(statuses) => setFilters((prev) => ({ ...prev, statuses }))}
           options={inventoryStatusOptions}
           allLabel="全部状态"
+          allowMultiSelect
         />
       ),
+      footer: '—',
       render: (row) => <Badge value={String(row.status)} />,
     },
     ...(canEdit
@@ -995,6 +1063,7 @@ export function InventoryPage({
           key: 'actions',
           title: '操作',
           width: 'actions' as const,
+          footer: '—',
           render: (row: Record<string, unknown>) => (
             <IconButton
               icon={<Pencil size={15} />}
@@ -1063,7 +1132,6 @@ export function InventoryPage({
                     const file = importFlow.file
                     const nextTemplate = templates.find((template) => template.id === templateId)
                     setSelectedTemplateId(templateId)
-                    invalidateImportPreview()
                     if (file) void inspectInventoryFile(file, nextTemplate?.dataStartRow ?? 3, false)
                   }}
                   options={templates.map((template) => ({ value: template.id, label: template.name }))}
@@ -1080,7 +1148,6 @@ export function InventoryPage({
                   disabled={templatesLoading}
                   onChange={(nextDate) => {
                     setBalanceDate(nextDate)
-                    invalidateImportPreview()
                   }}
                 />
               </FormGrid>
@@ -1107,21 +1174,23 @@ export function InventoryPage({
               ) : null}
               <ImportForm
                 busy={importFlow.busy || inspectBusy}
-                confirmDisabled={!selectedTemplate || selectedTemplateHasUnmappedWarehouses || !importFlow.preview || importFlow.preview.summary.errorRows > 0 || importFlow.preview.summary.updateRows === 0}
+                busyLabel="正在核对库存数据…"
+                confirmDisabled={!selectedTemplate || selectedTemplateHasUnmappedWarehouses || !importFlow.preview || (importFlow.preview.summary?.errorRows ?? 0) > 0 || (importFlow.preview.summary?.updateRows ?? 0) === 0}
                 errors={importFlow.preview?.errors}
                 file={importFlow.file}
                 fileLabel="已填写库存数据文件"
                 filePlaceholder="请选择按模板规则填写后的 XLSX 文件"
-                previewLabel="预检库存数据"
+                previewLabel="重新预检"
+                showPreviewAction={Boolean(importFlow.file && importFlow.previewStatus === 'error')}
                 notes={(
                   <>
                     <span>模板：<strong>{selectedTemplate?.name ?? '未选择'}</strong>；更新日期：<strong>{balanceDate || '未填写'}</strong>。</span>
                     {inspectBusy ? <span>正在读取工作表和可匹配的仓库值。</span> : null}
-                    {!inspectBusy && inspectedSheets.length ? <span>已扫描 {inspectedSheets.length} 个 Sheet：{inspectedSheets.map((sheet) => sheet.sheetName).join('、')}。</span> : null}
+                    {!inspectBusy && inspectedSheets.length ? <span>已扫描 {inspectedSheets.length} 个工作表：{inspectedSheets.map((sheet) => sheet.sheetName).join('、')}。</span> : null}
                     {inspectError ? <span>{inspectError}</span> : null}
                   </>
                 )}
-                summary={importFlow.preview ? [
+                summary={importFlow.preview?.summary ? [
                   { label: '总行数', value: importFlow.preview.summary.totalRows },
                   { label: '更新', value: importFlow.preview.summary.updateRows },
                   { label: '清零', value: importFlow.preview.summary.zeroRows },
@@ -1135,24 +1204,7 @@ export function InventoryPage({
                 }}
                 onConfirm={() => void confirmImport()}
                 onFileSelect={selectInventoryFile}
-                onPreview={(event) => {
-                  if (!selectedTemplateId) {
-                    event.preventDefault()
-                    setMessage('请选择导入模板后再预检库存数据')
-                    return
-                  }
-                  if (!balanceDate) {
-                    event.preventDefault()
-                    setMessage('请选择更新日期后再预检库存数据')
-                    return
-                  }
-                  if (selectedTemplateHasUnmappedWarehouses) {
-                    event.preventDefault()
-                    setMessage('当前文件包含未映射的源仓库，请新建模板并完成仓库映射后再预检')
-                    return
-                  }
-                  void importFlow.runPreview(event)
-                }}
+                onPreview={() => void importFlow.runPreview()}
               />
             </Stack>
         </Modal>
@@ -1187,8 +1239,8 @@ export function InventoryPage({
               <FileInput
                 accept=".xlsx"
                 file={importFlow.file}
-                label="用于识别 Sheet 的库存文件"
-                placeholder="上传后读取 Sheet、列和源仓库值"
+                label="用于识别工作表的库存文件"
+                placeholder="上传后读取工作表、列和源仓库值"
                 onFileSelect={selectInventoryFile}
               />
               {inspectBusy ? <FormSummary>正在读取工作表。</FormSummary> : null}
@@ -1197,7 +1249,7 @@ export function InventoryPage({
                 <>
                   <SelectField label="仓库列" value={templateDraft.warehouseColumn} onChange={(warehouseColumn) => updateDraftColumns({ warehouseColumn, quantityColumn: templateDraft.quantityColumn, dataStartRow: templateDraft.dataStartRow, quantityUnit: templateDraft.quantityUnit })} options={inspectedColumnOptions} required sortOptions={false} />
                   <SelectField label="库存列" value={templateDraft.quantityColumn} onChange={(quantityColumn) => updateDraftColumns({ warehouseColumn: templateDraft.warehouseColumn, quantityColumn, dataStartRow: templateDraft.dataStartRow, quantityUnit: templateDraft.quantityUnit })} options={inspectedColumnOptions} required sortOptions={false} />
-                  {!templateColumnsValid ? <FormSummary tone="errors">仓库列和库存列必须不同，且每个作为库存数据的 Sheet 都必须同时包含这两列，才能保存模板。</FormSummary> : null}
+                  {!templateColumnsValid ? <FormSummary tone="errors">仓库列和库存列必须不同，且每个作为库存数据的工作表都必须同时包含这两列，才能保存模板。</FormSummary> : null}
                   <SelectField label="数据起始行" value={String(templateDraft.dataStartRow)} onChange={(dataStartRow) => {
                     const nextDataStartRow = Number(dataStartRow)
                     updateDraftColumns({ warehouseColumn: templateDraft.warehouseColumn, quantityColumn: templateDraft.quantityColumn, dataStartRow: nextDataStartRow, quantityUnit: templateDraft.quantityUnit })
@@ -1207,7 +1259,7 @@ export function InventoryPage({
                   {inspectedSheets.map((sheet) => (
                     <SelectField
                       key={sheet.sheetName}
-                      label={`Sheet「${sheet.sheetName}」对应产品或处理方式`}
+                      label={`工作表「${sheet.sheetName}」对应产品或处理方式`}
                       value={(templateDraft.ignoredSheetNames ?? []).includes(sheet.sheetName)
                         ? ignoredSheetSelection
                         : templateDraft.sheetProductMappings[sheet.sheetName] ?? ''}
@@ -1234,7 +1286,7 @@ export function InventoryPage({
                       })}
                       options={[
                         ...productSelectOptions,
-                        { value: ignoredSheetSelection, label: '忽略此 Sheet（说明或备注）' },
+                        { value: ignoredSheetSelection, label: '忽略此工作表（说明或备注）' },
                       ]}
                       emptyLabel="请选择产品或处理方式"
                       required
@@ -1259,7 +1311,7 @@ export function InventoryPage({
                   })}
                   {unmappedDraftWarehouseSources.length ? <FormSummary tone="errors">存在未映射的源仓库（{unmappedDraftWarehouseSources.map(warehouseSourceLabel).join('、')}），不能保存。不会把一个吨数拆到多个独立仓库。</FormSummary> : null}
                 </>
-              ) : <FormSummary>请先上传文件，系统会读取每个 Sheet、可选列和归一化后的源仓库值。</FormSummary>}
+              ) : <FormSummary>请先上传文件，系统会读取每个工作表、可选列和归一化后的源仓库值。</FormSummary>}
               {templateSaveError ? <FormSummary tone="errors">{templateSaveError}</FormSummary> : null}
               <FormActions>
                 <Button disabled={templateBusy || inspectBusy} type="submit" variant="primary">
@@ -1283,7 +1335,6 @@ export function InventoryPage({
                     const file = importFlow.file
                     const nextTemplate = templates.find((template) => template.id === templateId)
                     setSelectedTemplateId(templateId)
-                    invalidateImportPreview()
                     if (file) void inspectInventoryFile(file, nextTemplate?.dataStartRow ?? 3, false)
                   }}
                   options={templates.map((template) => ({ value: template.id, label: template.name }))}
@@ -1308,13 +1359,13 @@ export function InventoryPage({
                       value={`第 ${selectedTemplate.dataStartRow} 行起 · ${selectedTemplate.warehouseColumn} 仓库 · ${selectedTemplate.quantityColumn} 库存 · ${quantityUnitLabel(selectedTemplate.quantityUnit)}`}
                     />
                     <div className="field field--wide">
-                      <span>Sheet 与产品</span>
+                      <span>工作表与产品</span>
                       {selectedTemplateSheetLabels.length ? (
                         <ChipList>
                           {selectedTemplateSheetLabels.map((label) => <Chip key={label}>{label}</Chip>)}
                         </ChipList>
                       ) : (
-                        <span>尚未配置 Sheet</span>
+                        <span>尚未配置工作表</span>
                       )}
                     </div>
                     <div className="field field--wide">
@@ -1438,14 +1489,21 @@ export function InventoryPage({
         <div id="inventory-table-panel">
           <Panel
             title="所有仓库 / 产品库存"
-            titleHint={canEdit ? '库存按所选导入模板解析；模板规定 Sheet、列、仓库映射、合计行和单位，填 0 表示清零' : undefined}
+            titleHint={canEdit ? '库存按所选导入模板解析；填 0 表示清零' : undefined}
             hint={canEdit ? undefined : '当前账号仅可查看库存，不能修改'}
             actions={(
               <PageActions>
+                <SearchField
+                  ariaLabel="搜索仓库或产品"
+                  placeholder="搜索仓库 / 产品"
+                  size="compact"
+                  value={filters.query}
+                  onValueChange={(query) => setFilters((prev) => ({ ...prev, query }))}
+                />
                 <Button
                   disabled={!hasInventoryControls}
                   onClick={() => {
-                    setFilters({ warehouseId: '', productId: '', status: '' })
+                    setFilters(emptyInventoryFilters)
                     setSort(defaultInventorySorts)
                   }}
                 >
@@ -1455,6 +1513,7 @@ export function InventoryPage({
             )}
           >
           <DataTable
+            ariaLabel="库存表"
             rows={visibleInventoryRows as unknown as Record<string, unknown>[]}
             controlMode
             bulkSelection={canEdit ? {

@@ -462,7 +462,7 @@ async function parseTemplateWorkbook(
       errors.push({
         sheetName: sheet.name,
         rowNumber: firstDataRow,
-        message: '数据文件包含模板未配置的 Sheet',
+        message: '数据文件包含模板未配置的工作表',
       })
     }
   }
@@ -470,7 +470,7 @@ async function parseTemplateWorkbook(
   for (const [sheetName, productId] of Object.entries(template.sheetProductMappings)) {
     const sheet = workbook.getWorksheet(sheetName)
     if (!sheet) {
-      errors.push({ sheetName, rowNumber: 0, message: `数据文件缺少模板要求的 Sheet：${sheetName}` })
+      errors.push({ sheetName, rowNumber: 0, message: `数据文件缺少模板要求的工作表：${sheetName}` })
       continue
     }
     for (let rowNumber = template.dataStartRow; rowNumber <= sheet.rowCount; rowNumber += 1) {

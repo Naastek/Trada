@@ -75,6 +75,28 @@ describe('DataTable column controls', () => {
     expect(columns[3]).toHaveClass('trada-data-table__column--date')
   })
 
+  it('renders a sticky summary footer for the current rows', () => {
+    render(
+      <DataTable
+        ariaLabel="库存合计表"
+        rows={[
+          { id: '1', warehouse: '上海仓', quantity: '20' },
+          { id: '2', warehouse: '宁波仓', quantity: '7' },
+        ]}
+        columns={[
+          { key: 'warehouse', title: '仓库', width: 'identity', footer: '合计', render: (row) => String(row.warehouse) },
+          { key: 'quantity', title: '数量', width: 'quantity', footer: '27', render: (row) => String(row.quantity) },
+        ]}
+      />,
+    )
+
+    const table = screen.getByRole('table', { name: '库存合计表' })
+    const summary = within(table).getByRole('row', { name: /筛选结果合计/ })
+    expect(summary).toHaveTextContent('合计')
+    expect(summary).toHaveTextContent('27')
+    expect(summary.closest('tfoot')).toBeInTheDocument()
+  })
+
   it('keeps headers and renders an empty dataset in the shared table empty state', () => {
     render(
       <DataTable

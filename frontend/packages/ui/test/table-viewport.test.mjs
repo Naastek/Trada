@@ -28,6 +28,10 @@ test('shared table viewport preserves intrinsic table geometry and scrolls both 
   assert.match(css, /\.table-viewport\s*>\s*table:not\(\.trada-table-own-sticky-header\)\s*>\s*thead\s*\{[^}]*position:\s*sticky/s)
   assert.match(css, /\.table-viewport\s*>\s*table:not\(\.trada-table-own-sticky-header\)\s*>\s*thead\s*\{[^}]*z-index:\s*var\(--trada-z-table-header\)/s)
   assert.match(css, /\.table-viewport\s*>\s*table:not\(\.trada-table-own-sticky-header\)\s*>\s*thead\s*\{[^}]*top:\s*0/s)
+  assert.match(css, /\.table-viewport\s*>\s*table:not\(\.trada-table-own-sticky-header\)\s*>\s*tfoot\s*\{[^}]*background:\s*var\(--color-surface-subtle\)/s)
+  assert.match(css, /\.table-viewport\s*>\s*table:not\(\.trada-table-own-sticky-header\)\s*>\s*tfoot\s*\{[^}]*position:\s*sticky/s)
+  assert.match(css, /\.table-viewport\s*>\s*table:not\(\.trada-table-own-sticky-header\)\s*>\s*tfoot\s*\{[^}]*z-index:\s*var\(--trada-z-table-header\)/s)
+  assert.match(css, /\.table-viewport\s*>\s*table:not\(\.trada-table-own-sticky-header\)\s*>\s*tfoot\s*\{[^}]*bottom:\s*0/s)
   assert.match(foundation, /--trada-z-table-header:\s*5;/)
 })
 

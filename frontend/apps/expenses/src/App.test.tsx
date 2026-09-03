@@ -489,7 +489,7 @@ describe('Expenses app', () => {
 
     const file = new File(['pdf'], '乱码.pdf', { type: 'application/pdf' })
     fireEvent.change(screen.getByLabelText('PDF 发票'), { target: { files: [file] } })
-    fireEvent.click(screen.getByRole('button', { name: '识别并测试规则' }))
+    expect(screen.queryByRole('button', { name: '识别并测试规则' })).not.toBeInTheDocument()
 
     expect(await screen.findByText('建议归类')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '接待费' })).toBeInTheDocument()
@@ -506,8 +506,8 @@ describe('Expenses app', () => {
     const file = new File(['pdf'], '拖入测试发票.pdf', { type: 'application/pdf' })
     fireEvent.drop(screen.getByRole('button', { name: 'PDF 发票上传区' }), { dataTransfer: { files: [file] } })
 
+    expect(await screen.findByText('建议归类')).toBeInTheDocument()
     expect(screen.getAllByText('拖入测试发票.pdf')).toHaveLength(2)
-    expect(screen.getByRole('button', { name: '识别并测试规则' })).toBeEnabled()
   })
 
   it('keeps the tested file available for rerun and opens the matched category for editing', async () => {
@@ -520,7 +520,6 @@ describe('Expenses app', () => {
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: '规则测试' }))
     fireEvent.change(screen.getByLabelText('PDF 发票'), { target: { files: [new File(['pdf'], '办公用品.pdf', { type: 'application/pdf' })] } })
-    fireEvent.click(screen.getByRole('button', { name: '识别并测试规则' }))
 
     expect(await screen.findByRole('heading', { name: '办公费' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '使用当前文件重新测试' }))
@@ -540,25 +539,34 @@ describe('Expenses app', () => {
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([input]) => String(input).includes('/rules/test'))).toHaveLength(3))
   })
 
-  it('locks file selection while a rule test is in flight', async () => {
+  it('replaces the file while a rule test is in flight and discards the stale result', async () => {
     const baseFetch = vi.mocked(fetch).getMockImplementation()!
-    let resolveTest!: (value: Response) => void
-    const pendingTest = new Promise<Response>((resolve) => { resolveTest = resolve })
+    let resolveFirst!: (value: Response) => void
+    const firstTest = new Promise<Response>((resolve) => { resolveFirst = resolve })
+    let testCalls = 0
     vi.mocked(fetch).mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
-      if (String(input).includes('/rules/test') && init?.method === 'POST') return pendingTest
+      if (String(input).includes('/rules/test') && init?.method === 'POST') {
+        testCalls += 1
+        if (testCalls === 1) return firstTest
+        return response({ result: { category: '办公费', status: '已分类', confidence: '高', matched_keywords: ['办公用品'], candidates: ['办公费'], reason: '命中开票项目默认规则' }, extraction: { method: 'pdf_text', text_chars: 12, pages_processed: 1, pages_total: 1, truncated: false }, extracted_text_preview: '办公用品' })
+      }
       return baseFetch(input, init)
     })
 
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: '规则测试' }))
     fireEvent.change(screen.getByLabelText('PDF 发票'), { target: { files: [new File(['pdf'], '第一张.pdf', { type: 'application/pdf' })] } })
-    fireEvent.click(screen.getByRole('button', { name: '识别并测试规则' }))
 
-    expect(screen.getByLabelText('PDF 发票')).toBeDisabled()
-    expect(screen.getByRole('button', { name: '正在识别票面' })).toBeDisabled()
+    expect(screen.getByText('正在识别票面')).toBeInTheDocument()
+    expect(screen.getByLabelText('PDF 发票')).toBeEnabled()
 
-    await act(async () => { resolveTest(response({ result: { category: '接待费', status: '已分类', confidence: '中', matched_keywords: ['餐饮服务'], candidates: ['接待费'], reason: '命中规则' }, extraction: { method: 'pdf_text', text_chars: 8, pages_processed: 1, pages_total: 1, truncated: false }, extracted_text_preview: '餐饮服务' })) })
-    expect(await screen.findByRole('heading', { name: '接待费' })).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('PDF 发票'), { target: { files: [new File(['pdf'], '第二张.pdf', { type: 'application/pdf' })] } })
+    await act(async () => {
+      resolveFirst(response({ result: { category: '接待费', status: '已分类', confidence: '中', matched_keywords: ['餐饮服务'], candidates: ['接待费'], reason: '命中规则' }, extraction: { method: 'pdf_text', text_chars: 8, pages_processed: 1, pages_total: 1, truncated: false }, extracted_text_preview: '餐饮服务' }))
+    })
+
+    expect(await screen.findByRole('heading', { name: '办公费' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '接待费' })).not.toBeInTheDocument()
     expect(screen.getByLabelText('PDF 发票')).toBeEnabled()
   })
 
@@ -572,7 +580,6 @@ describe('Expenses app', () => {
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: '规则测试' }))
     fireEvent.change(screen.getByLabelText('PDF 发票'), { target: { files: [new File(['pdf'], '多页扫描.pdf', { type: 'application/pdf' })] } })
-    fireEvent.click(screen.getByRole('button', { name: '识别并测试规则' }))
 
     expect(await screen.findByText('需要人工核对')).toBeInTheDocument()
     expect(screen.getByRole('status').closest('article')).toHaveClass('rule-test-result--attention')

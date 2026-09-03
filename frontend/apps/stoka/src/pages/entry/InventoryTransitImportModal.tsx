@@ -58,6 +58,7 @@ export function InventoryTransitImportModal({
     confirmErrorFallback: '库存与在途数据同步失败，请重新预检。',
     onMessage: setMessage,
     bindingKey,
+    canPreview: Boolean(templateId && snapshotDate && /^\d{4}$/.test(scheduleYear)),
     buildFormData: (file) => {
       const body = new FormData()
       body.append('file', file)
@@ -127,7 +128,7 @@ export function InventoryTransitImportModal({
     <>
       <Modal className="inventory-transit-import-modal" title="上传库存与在途数据" open={open} onClose={onClose}>
         <>
-          <p className="muted">每周二上传完整 Excel：Sheet 名识别产品，B 列是到港仓库，C 列同步库存，D 列起第 2 行是 ISO 周度到港吨数；该周周日可入仓发货。</p>
+          <p className="muted">每周二上传完整 Excel。选择文件后会自动核对库存和各周到港量；核对通过后再确认，才会同时更新库存与本期在途。周日即可按到港周安排入仓发货。</p>
           {message ? <FormSummary tone="errors">{message}</FormSummary> : null}
           <ImportForm
             file={importFlow.file}
@@ -135,16 +136,11 @@ export function InventoryTransitImportModal({
             filePlaceholder="选择、拖拽或粘贴 Excel 文件"
             onFileSelect={importFlow.selectFile}
             busy={importFlow.busy}
-            previewLabel="预检库存与在途数据"
+            busyLabel="正在核对库存与在途数据…"
+            previewLabel="重新预检"
             previewIcon={<FileSpreadsheet size={15} />}
-            onPreview={(event) => {
-              if (!templateId || !snapshotDate || !/^\d{4}$/.test(scheduleYear)) {
-                event.preventDefault()
-                setMessage('请选择模板，并填写有效的快照日期与计划年份。')
-                return
-              }
-              void importFlow.runPreview(event)
-            }}
+            showPreviewAction={Boolean(importFlow.file && importFlow.previewStatus === 'error')}
+            onPreview={() => void importFlow.runPreview()}
             confirmLabel="确认同步库存与在途"
             confirmDisabled={!preview || preview.summary.errorRows > 0 || !preview.confirmationToken}
             onConfirm={() => void confirmImport()}
@@ -153,7 +149,7 @@ export function InventoryTransitImportModal({
               <>
                 <SelectField ariaLabel="导入模板" label="导入模板" value={templateId} onChange={setTemplateId} options={templateOptions} required disabled={importFlow.busy || !templates.length} sortOptions={false} />
                 <label className="field"><span>快照日期</span><DateInput ariaLabel="快照日期" value={snapshotDate} onChange={changeSnapshotDate} required disabled={importFlow.busy} /></label>
-                <label className="field"><span>计划年份</span><input aria-label="计划年份" disabled={importFlow.busy} inputMode="numeric" max={9999} min={2000} required type="number" value={scheduleYear} onChange={(event) => setScheduleYear(event.target.value)} /><small className="field__description">D2 等周数按该 ISO 年份计算，周日作为可入仓发货日期。</small></label>
+                <label className="field"><span>计划年份</span><input aria-label="计划年份" disabled={importFlow.busy} inputMode="numeric" max={9999} min={2000} required type="number" value={scheduleYear} onChange={(event) => setScheduleYear(event.target.value)} /><small className="field__description">到港周按该年计算，对应周日即可入仓发货。</small></label>
               </>
             )}
             summary={preview ? [
@@ -167,9 +163,9 @@ export function InventoryTransitImportModal({
             errors={preview?.errors.map((issue) => ({
               sheetName: issue.sheetName,
               rowNumber: issue.rowNumber,
-              message: `${issue.dataType === 'inventory' ? '库存' : '在途'}${issue.column ? ` ${issue.column} 列` : ''}：${issue.message}`,
+              message: `${issue.dataType === 'inventory' ? '库存' : '在途'}：${issue.message.replaceAll('Sheet', '工作表')}`,
             })) ?? null}
-            notes={preview && !preview.summary.errorRows ? '预检通过。确认后会同时同步库存与整期在途快照，零值也会参与替换。' : null}
+            notes={preview && !preview.summary.errorRows ? '核对通过。确认后会同时同步库存与整期在途快照，零值也会参与替换。' : null}
           />
         </>
       </Modal>
