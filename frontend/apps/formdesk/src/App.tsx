@@ -213,21 +213,15 @@ const CARGO_RAW_INPUT_TEMPLATE = `产品：
 
 本车实装*件，需要换纸箱*个`
 
-const VEHICLE_RAW_INPUT_EXAMPLE_PLACEHOLDER = `提货日期：2026/09/01
-起止地：青岛-徐州
-车号：京A12345
-车型：9.6米厢式车
-司机姓名：张三
-电话：13900000001
-身份证：110101199001010012
+const VEHICLE_RAW_INPUT_TEMPLATE = `提货日期：
+起止地：
+车号：
+车型：
+司机姓名：
+电话：
+身份证：
 
 备注：随货 COA`
-
-const CARGO_RAW_INPUT_EXAMPLE_PLACEHOLDER = `产品：维艺起酥油
-装运数量：194件
-批次：20260101 100袋；20260102 94袋
-
-本车实装194件，需要换纸箱2个`
 
 const CARGO_RAW_INPUT_LINE_PATTERN = /^(?:产品|装运数量|发运数量|运输数量|提货数量|送货数量|提货件数|送货件数|提货吨数|送货吨数|吨数|重量|件数|箱数|数量|批次)\s*[：:]/
 const CARGO_RAW_INPUT_SENTENCE_PATTERN = /^(?:本车实装|本车装)/
@@ -242,6 +236,53 @@ const RAW_INPUT_TEMPLATES: Record<RecognitionMode, string> = {
 
 function createEmptyRawInputs(): string[] {
   return Array.from({ length: DOCUMENT_DETAIL_LINE_COUNT }, () => '')
+}
+
+function isUnfilledRawInputTemplate(value: string, template: string): boolean {
+  const normalized = value.trim()
+  return !normalized || normalized === template.trim()
+}
+
+function meaningfulRawInput(value: string, template: string): string {
+  return isUnfilledRawInputTemplate(value, template) ? '' : value
+}
+
+function withDefaultRawInputTemplate(value: string, template: string): string {
+  return value.trim() ? value : template
+}
+
+function rawInputTextForCopy(value: string, template: string): string {
+  return value.trim() ? value : template
+}
+
+function applyMultiLineRawInputTemplates(
+  rawInputs: string[],
+  vehicleRawInputs: string[],
+  vehicleGroups: DraftVehicleGroup[],
+): { rawInputs: string[]; vehicleRawInputs: string[] } {
+  const nextRawInputs = [...rawInputs]
+  const nextVehicleRawInputs = [...vehicleRawInputs]
+
+  vehicleGroups.forEach((group) => {
+    const primaryLineIndex = group.lineIndexes[0]
+
+    if (primaryLineIndex === undefined) {
+      return
+    }
+
+    nextVehicleRawInputs[primaryLineIndex] = withDefaultRawInputTemplate(
+      nextVehicleRawInputs[primaryLineIndex] ?? '',
+      VEHICLE_RAW_INPUT_TEMPLATE,
+    )
+    group.lineIndexes.forEach((lineIndex) => {
+      nextRawInputs[lineIndex] = withDefaultRawInputTemplate(
+        nextRawInputs[lineIndex] ?? '',
+        CARGO_RAW_INPUT_TEMPLATE,
+      )
+    })
+  })
+
+  return { rawInputs: nextRawInputs, vehicleRawInputs: nextVehicleRawInputs }
 }
 
 function trimRawInputBoundaryLines(lines: string[]): string {
@@ -322,8 +363,8 @@ function mergeRawInputsFromMultiLine(
     }
 
     nextRawInputs[primaryLineIndex] = combineVehicleAndCargoRawInput(
-      vehicleRawInputs[primaryLineIndex] ?? '',
-      rawInputs[primaryLineIndex] ?? '',
+      meaningfulRawInput(vehicleRawInputs[primaryLineIndex] ?? '', VEHICLE_RAW_INPUT_TEMPLATE),
+      meaningfulRawInput(rawInputs[primaryLineIndex] ?? '', CARGO_RAW_INPUT_TEMPLATE),
     )
   })
 
@@ -403,27 +444,37 @@ function buildRawInputForRecognition(
   return vehicleGroups
     .map((group, vehicleIndex) => {
       const [primaryLineIndex, ...cargoLineIndexes] = group.lineIndexes
-      const primaryRawInput = rawInputs[primaryLineIndex ?? 0]?.trim() ?? ''
+      const storedPrimaryRawInput = rawInputs[primaryLineIndex ?? 0] ?? ''
+      const primaryRawInput = isMultiLineMode
+        ? meaningfulRawInput(storedPrimaryRawInput, CARGO_RAW_INPUT_TEMPLATE)
+        : storedPrimaryRawInput.trim()
       const hasMultipleCargoes = cargoLineIndexes.length > 0
-      const vehicleRawInput = vehicleRawInputs[primaryLineIndex ?? 0]?.trim() ?? ''
+      const vehicleRawInput = meaningfulRawInput(
+        vehicleRawInputs[primaryLineIndex ?? 0] ?? '',
+        VEHICLE_RAW_INPUT_TEMPLATE,
+      )
       const hasRecognitionContent = groupHasRecognitionContent(rawInputs, group, vehicleRawInputs)
       const cargoBlocks = cargoLineIndexes
         .map((lineIndex, cargoIndex) => {
-          const cargoRawInput = rawInputs[lineIndex]?.trim() ?? ''
+          const cargoRawInput = meaningfulRawInput(rawInputs[lineIndex] ?? '', CARGO_RAW_INPUT_TEMPLATE)
 
-          return [`货物${cargoIndex + 2}：`, cargoRawInput].filter(Boolean).join('\n')
+          if (!cargoRawInput) {
+            return ''
+          }
+
+          return [`货物${cargoIndex + 2}：`, cargoRawInput].join('\n')
         })
+        .filter(Boolean)
 
       if (!hasRecognitionContent) {
         return ''
       }
 
+      const primaryCargoBlock = primaryRawInput ? ['货物1：', primaryRawInput].join('\n') : ''
       const primaryBlock = isMultiLineMode
-        ? [vehicleRawInput, ['货物1：', primaryRawInput].filter(Boolean).join('\n')]
-            .filter(Boolean)
-            .join('\n\n')
+        ? [vehicleRawInput, primaryCargoBlock].filter(Boolean).join('\n\n')
         : hasMultipleCargoes
-          ? ['货物1：', primaryRawInput].filter(Boolean).join('\n')
+          ? primaryCargoBlock || primaryRawInput
           : primaryRawInput
 
       return [`第${vehicleIndex + 1}车：`, primaryBlock, ...cargoBlocks].filter(Boolean).join('\n\n')
@@ -455,11 +506,10 @@ function groupHasRecognitionContent(
 ): boolean {
   const primaryLineIndex = group.lineIndexes[0] ?? 0
 
-  return Boolean(vehicleRawInputs[primaryLineIndex]?.trim()) || group.lineIndexes.some((lineIndex, cargoIndex) => {
-    const value = rawInputs[lineIndex]?.trim() ?? ''
-
-    return Boolean(value && (cargoIndex === 0 || value !== CARGO_RAW_INPUT_TEMPLATE.trim()))
-  })
+  return Boolean(meaningfulRawInput(vehicleRawInputs[primaryLineIndex] ?? '', VEHICLE_RAW_INPUT_TEMPLATE))
+    || group.lineIndexes.some((lineIndex) => (
+      Boolean(meaningfulRawInput(rawInputs[lineIndex] ?? '', CARGO_RAW_INPUT_TEMPLATE))
+    ))
 }
 
 function compactRecognizedRawInputs(
@@ -589,6 +639,56 @@ async function copyTextToClipboard(text: string): Promise<void> {
   }
 
   throw new Error('Clipboard unavailable')
+}
+
+function RecognitionRawInputBox({
+  label,
+  ariaLabel,
+  copyAriaLabel,
+  className,
+  placeholder,
+  readOnly,
+  template,
+  value,
+  onChange,
+  onCopyTemplate,
+}: {
+  label: string
+  ariaLabel: string
+  copyAriaLabel: string
+  className: string
+  placeholder: string
+  readOnly: boolean
+  template: string
+  value: string
+  onChange: (value: string) => void
+  onCopyTemplate: (text: string) => void
+}) {
+  return (
+    <div className="recognition-cargo-input">
+      <div className="recognition-cargo-input__header">
+        <span>{label}</span>
+        {readOnly ? null : (
+          <Button
+            aria-label={copyAriaLabel}
+            className="recognition-cargo-input__copy"
+            icon={<Copy aria-hidden="true" size={14} />}
+            onClick={() => onCopyTemplate(rawInputTextForCopy(value, template))}
+          >
+            复制模板
+          </Button>
+        )}
+      </div>
+      <textarea
+        aria-label={ariaLabel}
+        className={className}
+        placeholder={placeholder}
+        readOnly={readOnly}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </div>
+  )
 }
 
 function formatCustomerName(customer: CustomerRecord | undefined): string {
@@ -1833,8 +1933,8 @@ function DraftWorkbench({
           !lineHasCargoContent(item) &&
           !item.vehicleNumber &&
           !item.driverName &&
-          !(rawInputs[lineIndex]?.trim()) &&
-          !(vehicleRawInputs[lineIndex]?.trim())
+          !meaningfulRawInput(rawInputs[lineIndex] ?? '', CARGO_RAW_INPUT_TEMPLATE) &&
+          !meaningfulRawInput(vehicleRawInputs[lineIndex] ?? '', VEHICLE_RAW_INPUT_TEMPLATE)
       })
     const availableSlotGroup = availableSlotGroups.find(({ index }) => index > targetGroupOffset)?.candidate
       ?? availableSlotGroups[0]?.candidate
@@ -2309,8 +2409,13 @@ function DraftWorkbench({
     }
 
     const separatedRawInputs = separateRawInputsForMultiLine(rawInputs, recognitionVehicleGroups)
-    setRawInputs(separatedRawInputs.rawInputs)
-    setVehicleRawInputs(separatedRawInputs.vehicleRawInputs)
+    const templatedRawInputs = applyMultiLineRawInputTemplates(
+      separatedRawInputs.rawInputs,
+      separatedRawInputs.vehicleRawInputs,
+      recognitionVehicleGroups,
+    )
+    setRawInputs(templatedRawInputs.rawInputs)
+    setVehicleRawInputs(templatedRawInputs.vehicleRawInputs)
     setIsMultiLineMode(true)
   }
 
@@ -2696,7 +2801,7 @@ function DraftWorkbench({
                       多车模式
                     </button>
                   </div>
-                  <div className="recognition-action-stack">
+                  <div className={isMultiLineMode ? 'recognition-action-stack recognition-action-stack--multiline' : 'recognition-action-stack'}>
                     <Button
                       aria-pressed={isMultiLineMode}
                       className="recognition-multiline-toggle"
@@ -2707,12 +2812,14 @@ function DraftWorkbench({
                     >
                       {isMultiLineMode ? '关闭多行模式' : '开启多行模式'}
                     </Button>
-                    <Button
-                      icon={<Copy aria-hidden="true" size={14} />}
-                      onClick={() => void handleCopyRawInputTemplate(RAW_INPUT_TEMPLATES[recognitionMode])}
-                    >
-                      复制模板
-                    </Button>
+                    {isMultiLineMode ? null : (
+                      <Button
+                        icon={<Copy aria-hidden="true" size={14} />}
+                        onClick={() => void handleCopyRawInputTemplate(RAW_INPUT_TEMPLATES[recognitionMode])}
+                      >
+                        复制模板
+                      </Button>
+                    )}
                     <Button icon={<FileText aria-hidden="true" size={14} />} onClick={handleRecognize}>
                       识别填入
                     </Button>
@@ -2734,31 +2841,33 @@ function DraftWorkbench({
                     <div className="recognition-cargo-inputs">
                       {isMultiLineMode ? (
                         <>
-                          <label className="recognition-cargo-input" key={`${group.key}-vehicle`}>
-                            <span>车辆信息</span>
-                            <textarea
-                              aria-label={`第${vehicleIndex}车车辆信息原文识别`}
-                              className="raw-input multi-recognition-card__input"
-                              placeholder={VEHICLE_RAW_INPUT_EXAMPLE_PLACEHOLDER}
-                              readOnly={isReadOnly}
-                              value={vehicleRawInputs[primaryLineIndex] ?? ''}
-                              onChange={(event) => updateVehicleRawInput(primaryLineIndex, event.target.value)}
-                            />
-                          </label>
+                          <RecognitionRawInputBox
+                            key={`${group.key}-vehicle`}
+                            ariaLabel={`第${vehicleIndex}车车辆信息原文识别`}
+                            className="raw-input multi-recognition-card__input"
+                            copyAriaLabel={`复制第${vehicleIndex}车车辆信息模板`}
+                            label="车辆信息"
+                            placeholder={VEHICLE_RAW_INPUT_TEMPLATE}
+                            readOnly={isReadOnly}
+                            template={VEHICLE_RAW_INPUT_TEMPLATE}
+                            value={vehicleRawInputs[primaryLineIndex] ?? ''}
+                            onChange={(value) => updateVehicleRawInput(primaryLineIndex, value)}
+                            onCopyTemplate={(text) => void handleCopyRawInputTemplate(text)}
+                          />
                           {group.lineIndexes.map((lineIndex, cargoIndex) => (
-                            <label className="recognition-cargo-input" key={`${group.key}-${lineIndex}`}>
-                              <span>货物 {cargoIndex + 1}</span>
-                              <textarea
-                                aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}原文识别`}
-                                className="raw-input recognition-cargo-input__textarea"
-                                placeholder={cargoIndex === 0
-                                  ? CARGO_RAW_INPUT_EXAMPLE_PLACEHOLDER
-                                  : CARGO_RAW_INPUT_TEMPLATE}
-                                readOnly={isReadOnly}
-                                value={rawInputs[lineIndex] ?? ''}
-                                onChange={(event) => updateRawInput(lineIndex, event.target.value)}
-                              />
-                            </label>
+                            <RecognitionRawInputBox
+                              key={`${group.key}-${lineIndex}`}
+                              ariaLabel={`第${vehicleIndex}车货物${cargoIndex + 1}原文识别`}
+                              className="raw-input recognition-cargo-input__textarea"
+                              copyAriaLabel={`复制第${vehicleIndex}车货物${cargoIndex + 1}模板`}
+                              label={`货物 ${cargoIndex + 1}`}
+                              placeholder={CARGO_RAW_INPUT_TEMPLATE}
+                              readOnly={isReadOnly}
+                              template={CARGO_RAW_INPUT_TEMPLATE}
+                              value={rawInputs[lineIndex] ?? ''}
+                              onChange={(value) => updateRawInput(lineIndex, value)}
+                              onCopyTemplate={(text) => void handleCopyRawInputTemplate(text)}
+                            />
                           ))}
                         </>
                       ) : (

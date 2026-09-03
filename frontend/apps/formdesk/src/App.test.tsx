@@ -28,6 +28,15 @@ const CARGO_RAW_INPUT_TEMPLATE_FOR_TEST = `产品：
 批次：；
 
 本车实装*件，需要换纸箱*个`
+const VEHICLE_RAW_INPUT_TEMPLATE_FOR_TEST = `提货日期：
+起止地：
+车号：
+车型：
+司机姓名：
+电话：
+身份证：
+
+备注：随货 COA`
 
 function render(ui: ReactElement) {
   return renderWithProviders(
@@ -1391,6 +1400,8 @@ describe('App', () => {
     expect(appStyles).toContain('grid-template-columns: minmax(0, 1fr) auto;')
     expect(appStyles).toContain('justify-self: start;')
     expect(appStyles).toContain('.recognition-action-stack')
+    expect(appStyles).toContain('.recognition-action-stack--multiline')
+    expect(appStyles).toContain('.recognition-cargo-input__copy')
     expect(appStyles).toContain('grid-template-columns: repeat(2, minmax(118px, 1fr));')
     expect(appStyles).toContain('grid-template-rows: minmax(34px, auto);')
     expect(appStyles).toContain('grid-template-columns: repeat(2, minmax(0, 1fr));')
@@ -3836,6 +3847,67 @@ describe('App', () => {
     await userEvent.click(multiVehicleCargoButtons[1])
     expect(screen.getByLabelText('第2车货物2原文识别')).toHaveValue(CARGO_RAW_INPUT_TEMPLATE_FOR_TEST)
     expect(screen.getByLabelText('第2车货物2产品')).toBeInTheDocument()
+  })
+
+  it('puts fill-in templates in multi-line boxes and copies each box separately', async () => {
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    const headerCopyButton = screen.getByRole('button', { name: '复制模板' })
+    expect(headerCopyButton.parentElement).toHaveClass('recognition-action-stack')
+
+    await userEvent.click(screen.getByRole('button', { name: '开启多行模式' }))
+
+    const recognitionPanel = screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement
+    expect(within(recognitionPanel).queryByRole('button', { name: '复制模板' })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('第1车车辆信息原文识别')).toHaveValue(VEHICLE_RAW_INPUT_TEMPLATE_FOR_TEST)
+    expect(screen.getByLabelText('第1车货物1原文识别')).toHaveValue(CARGO_RAW_INPUT_TEMPLATE_FOR_TEST)
+    expect(screen.getByLabelText('第1车车辆信息原文识别')).toHaveAttribute(
+      'placeholder',
+      VEHICLE_RAW_INPUT_TEMPLATE_FOR_TEST,
+    )
+    expect(screen.getByLabelText('第1车货物1原文识别')).toHaveAttribute(
+      'placeholder',
+      CARGO_RAW_INPUT_TEMPLATE_FOR_TEST,
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: '复制第1车车辆信息模板' }))
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(VEHICLE_RAW_INPUT_TEMPLATE_FOR_TEST)
+
+    await userEvent.click(screen.getByRole('button', { name: '复制第1车货物1模板' }))
+    expect(vi.mocked(navigator.clipboard.writeText).mock.calls.at(-1)?.[0]).toBe(CARGO_RAW_INPUT_TEMPLATE_FOR_TEST)
+
+    fireEvent.change(screen.getByLabelText('第1车车辆信息原文识别'), {
+      target: { value: '车号：沪A10001\n司机姓名：张三' },
+    })
+    await userEvent.click(screen.getByRole('button', { name: '复制第1车车辆信息模板' }))
+    expect(vi.mocked(navigator.clipboard.writeText).mock.calls.at(-1)?.[0]).toBe(
+      '车号：沪A10001\n司机姓名：张三',
+    )
+
+    await userEvent.click(within(recognitionPanel).getByRole('button', { name: '添加货物填写框' }))
+    expect(screen.getByLabelText('第1车货物2原文识别')).toHaveValue(CARGO_RAW_INPUT_TEMPLATE_FOR_TEST)
+    expect(screen.getByRole('button', { name: '复制第1车货物2模板' })).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: '关闭多行模式' }))
+    expect(screen.getByRole('button', { name: '复制模板' }).parentElement).toHaveClass('recognition-action-stack')
+    expect(screen.getByLabelText('原文识别')).toHaveValue('车号：沪A10001\n司机姓名：张三')
+  })
+
+  it('does not treat unfilled multi-line templates as pasted recognition text', async () => {
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    await userEvent.click(screen.getByRole('button', { name: '开启多行模式' }))
+    await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
+
+    expect(screen.getByText('请先粘贴原始信息。')).toBeInTheDocument()
+    expect(screen.getByLabelText('第1车车辆信息原文识别')).toHaveValue(VEHICLE_RAW_INPUT_TEMPLATE_FOR_TEST)
+    expect(screen.getByLabelText('第1车货物1原文识别')).toHaveValue(CARGO_RAW_INPUT_TEMPLATE_FOR_TEST)
+
+    await userEvent.click(screen.getByRole('button', { name: '关闭多行模式' }))
+    expect(screen.getByLabelText('原文识别')).toHaveValue('')
+    expect(screen.getByRole('button', { name: '复制模板' })).toBeInTheDocument()
   })
 
   it('writes right-side product selections into the matching raw input without replacing manual text', async () => {

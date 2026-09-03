@@ -826,6 +826,14 @@ button {
   grid-column: 1 / -1;
 }
 
+.recognition-action-stack--multiline {
+  grid-template-columns: minmax(118px, 1fr);
+}
+
+.recognition-action-stack--multiline .recognition-multiline-toggle {
+  grid-column: auto;
+}
+
 .recognition-mode-switch {
   display: inline-grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -955,10 +963,25 @@ button {
   height: 100%;
 }
 
+.recognition-cargo-input__header {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.recognition-cargo-input__header > span,
 .recognition-cargo-input > span {
   color: var(--color-text-secondary);
   font-size: 11px;
   font-weight: 750;
+}
+
+.recognition-cargo-input__copy {
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
 }
 
 .recognition-cargo-input__textarea {
@@ -2114,6 +2137,10 @@ button {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-rows: minmax(34px, auto);
   }
+
+  .recognition-action-stack--multiline {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @container draft-lines-panel (max-width: 640px) {
@@ -3061,6 +3088,12 @@ button {
     min-height: 44px;
     width: 100%;
     justify-content: center;
+  }
+
+  .recognition-cargo-input__copy.secondary-button {
+    min-height: 32px;
+    width: auto;
+    padding: 0 8px;
   }
 
   .form-grid,
