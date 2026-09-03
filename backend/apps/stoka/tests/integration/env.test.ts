@@ -437,8 +437,33 @@ describe('env', () => {
 
     vi.resetModules()
     process.env.STOKA_FEISHU_BITABLE_MODE = 'live'
-    process.env.STOKA_FEISHU_APP_ID = 'cli_short'
-    process.env.STOKA_FEISHU_APP_SECRET = 'secret-short'
+    process.env.STOKA_FEISHU_APP_ID = 'replace-me'
+    process.env.STOKA_FEISHU_APP_SECRET = 's'.repeat(32)
     await expect(import('../../server/env')).rejects.toThrow(/STOKA_FEISHU_APP_ID/)
+
+    vi.resetModules()
+    process.env.STOKA_FEISHU_APP_ID = 'invalid-no-prefix'
+    await expect(import('../../server/env')).rejects.toThrow(/STOKA_FEISHU_APP_ID/)
+
+    vi.resetModules()
+    process.env.STOKA_FEISHU_APP_ID = 'cli_a1b2c3d4e5f67890'
+    process.env.STOKA_FEISHU_APP_SECRET = 'secret-short'
+    await expect(import('../../server/env')).rejects.toThrow(/STOKA_FEISHU_APP_SECRET/)
+
+    vi.resetModules()
+    process.env.STOKA_FEISHU_APP_ID = 'cli_a1b2c3d4e5f67890'
+    process.env.STOKA_FEISHU_APP_SECRET = 's'.repeat(32)
+    await expect(import('../../server/env')).resolves.toBeDefined()
+  })
+
+  it('validates production Feishu app id requirements', async () => {
+    const { assertProductionFeishuAppId } = await import('../../server/env')
+    expect(() => assertProductionFeishuAppId('STOKA_FEISHU_APP_ID', '')).toThrow(/required/)
+    expect(() => assertProductionFeishuAppId('STOKA_FEISHU_APP_ID', '   ')).toThrow(/required/)
+    expect(() => assertProductionFeishuAppId('STOKA_FEISHU_APP_ID', 'replace-me')).toThrow(/placeholder/)
+    expect(() => assertProductionFeishuAppId('STOKA_FEISHU_APP_ID', 'test')).toThrow(/placeholder/)
+    expect(() => assertProductionFeishuAppId('STOKA_FEISHU_APP_ID', 'not_cli_id')).toThrow(/must be a valid Feishu App ID starting with 'cli_'/)
+    expect(() => assertProductionFeishuAppId('STOKA_FEISHU_APP_ID', 'cli_12')).toThrow(/at least 8 characters/)
+    expect(assertProductionFeishuAppId('STOKA_FEISHU_APP_ID', 'cli_a1b2c3d4e5f67890')).toBe('cli_a1b2c3d4e5f67890')
   })
 })

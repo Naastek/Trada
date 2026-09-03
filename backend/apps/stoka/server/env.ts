@@ -23,6 +23,32 @@ function assertStrongCompatibilityPasswords(name: string, raw: string | undefine
   }
 }
 
+export function assertProductionFeishuAppId(name: string, value: string | null | undefined): string {
+  const normalized = value?.trim() ?? ''
+
+  if (!normalized) {
+    throw new Error(`${name} is required in a production-like environment`)
+  }
+
+  const lower = normalized.toLowerCase()
+  if (
+    lower === 'change-me' ||
+    lower === 'changeme' ||
+    lower === 'replace-me' ||
+    lower === 'test' ||
+    lower === 'placeholder' ||
+    lower.startsWith('replace-with')
+  ) {
+    throw new Error(`${name} must not use a known placeholder in a production-like environment`)
+  }
+
+  if (!normalized.startsWith('cli_') || normalized.length < 8) {
+    throw new Error(`${name} must be a valid Feishu App ID starting with 'cli_' and containing at least 8 characters`)
+  }
+
+  return normalized
+}
+
 function envBoolean(defaultValue: boolean) {
   return z.preprocess((value) => {
     if (value === undefined || value === '') {
@@ -108,7 +134,7 @@ if (isProductionLikeEnvironment(parsedEnv.NODE_ENV)) {
     throw new Error('STOKA_FEISHU_BITABLE_MODE=mock is not allowed in a production-like environment')
   }
   if (feishuAppId || feishuAppSecret) {
-    assertStrongProductionSecret('STOKA_FEISHU_APP_ID', feishuAppId)
+    assertProductionFeishuAppId('STOKA_FEISHU_APP_ID', feishuAppId)
     assertStrongProductionSecret('STOKA_FEISHU_APP_SECRET', feishuAppSecret)
   }
 }

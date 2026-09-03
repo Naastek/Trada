@@ -15,6 +15,7 @@ import {
 import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import { createListeningTestServer } from '../fixtures/testApp'
 import { createTestPool } from '../fixtures/testDb'
+import { assertProductionCredentials } from '../../server/modules/feishuBitable/feishuBitableSettings'
 
 async function login(app: Parameters<typeof request.agent>[0], username: string, password: string) {
   const agent = request.agent(app)
@@ -252,6 +253,14 @@ describe('Stoka Feishu Bitable connector', () => {
     )
     expect(JSON.stringify(logs.rows)).not.toContain(secret)
     expect(JSON.stringify(logs.rows)).toMatch(/appSecretConfigured/)
+  })
+
+  it('validates production credentials against format and strength requirements', () => {
+    expect(() => assertProductionCredentials('cli_a1b2c3d4e5f67890', 'a'.repeat(32), 'production')).not.toThrow()
+    expect(() => assertProductionCredentials('not_cli', 'a'.repeat(32), 'production')).toThrow(/STOKA_FEISHU_APP_ID/)
+    expect(() => assertProductionCredentials('replace-me', 'a'.repeat(32), 'production')).toThrow(/STOKA_FEISHU_APP_ID/)
+    expect(() => assertProductionCredentials('cli_a1b2c3d4e5f67890', 'short-secret', 'production')).toThrow(/STOKA_FEISHU_APP_SECRET/)
+    expect(() => assertProductionCredentials('any', 'any', 'development')).not.toThrow()
   })
 
   it('accepts a knowledge-base wiki URL and extracts the table id', async () => {

@@ -1,5 +1,5 @@
 import { assertStrongProductionSecret, isProductionLikeEnvironment } from '@trada/shared/moduleAccess'
-import { env } from '../../env.js'
+import { assertProductionFeishuAppId, env } from '../../env.js'
 import { badRequest } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
 import type { Queryable } from '../../shared/types.js'
@@ -141,12 +141,20 @@ function optionalText(value: unknown): string | null {
   return trimmed || null
 }
 
-function assertProductionCredentials(appId: string | null, appSecret: string | null) {
-  if (!isProductionLikeEnvironment(env.NODE_ENV)) return
+export function assertProductionCredentials(
+  appId: string | null,
+  appSecret: string | null,
+  nodeEnv: string = env.NODE_ENV,
+) {
+  if (!isProductionLikeEnvironment(nodeEnv)) return
   if (!appId && !appSecret) return
   try {
-    assertStrongProductionSecret('STOKA_FEISHU_APP_ID', appId)
-    assertStrongProductionSecret('STOKA_FEISHU_APP_SECRET', appSecret)
+    if (appId) {
+      assertProductionFeishuAppId('STOKA_FEISHU_APP_ID', appId)
+    }
+    if (appSecret) {
+      assertStrongProductionSecret('STOKA_FEISHU_APP_SECRET', appSecret)
+    }
   } catch (error) {
     badRequest(error instanceof Error ? error.message : '飞书凭据不符合生产要求')
   }
