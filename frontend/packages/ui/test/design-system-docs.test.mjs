@@ -38,6 +38,8 @@ test('design-system documentation has one current source of truth', async () => 
   assert.match(designSystem, /禁止只给 `ScrollArea` 外壳设置 `max-height`/)
   assert.match(designSystem, /页面纵向节奏/)
   assert.match(designSystem, /`Page` 强制包裹内容流/)
+  assert.match(designSystem, /多余高度只能分给可编辑主体/)
+  assert.match(designSystem, /align-content: start/)
   assert.match(designSystem, /刷新定位是硬规则/)
   assert.match(designSystem, /顶层页面、业务 Tab、侧栏记录/)
   assert.match(designSystem, /URLSearchParams.*history\.replaceState/)

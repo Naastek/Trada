@@ -756,6 +756,7 @@ button {
   container: draft-raw-panel / inline-size;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
 }
 
 .draft-lines-panel {
@@ -864,13 +865,21 @@ button {
 
 .multi-recognition-list {
   min-width: 0;
+  min-height: 0;
   display: grid;
   gap: 8px;
+  align-content: start;
+  overflow: auto;
+}
+
+.multi-recognition-list:has(> :only-child) {
+  grid-template-rows: minmax(0, 1fr);
 }
 
 .multi-recognition-card {
   min-width: 0;
   display: grid;
+  align-content: start;
   gap: 6px;
   padding: 8px;
   border: 1px solid var(--color-border-subtle);
@@ -878,8 +887,16 @@ button {
   background: color-mix(in srgb, var(--color-surface) 94%, var(--color-surface-muted));
 }
 
+.multi-recognition-list:has(> :only-child) .multi-recognition-card {
+  min-height: 0;
+  height: 100%;
+  grid-template-rows: auto minmax(0, 1fr);
+  align-content: stretch;
+}
+
 .multi-recognition-card__header {
   min-width: 0;
+  align-self: start;
   display: grid;
   grid-template-columns: 64px minmax(0, 1fr);
   align-items: center;
@@ -912,12 +929,30 @@ button {
   min-width: 0;
   display: grid;
   gap: 8px;
+  align-content: start;
+}
+
+.multi-recognition-list:has(> :only-child) .recognition-cargo-inputs {
+  min-height: 0;
+  overflow: auto;
+  align-content: stretch;
+  grid-auto-rows: minmax(min-content, 1fr);
 }
 
 .recognition-cargo-input {
   min-width: 0;
   display: grid;
   gap: 5px;
+}
+
+.multi-recognition-list:has(> :only-child) .recognition-cargo-input {
+  min-height: 0;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.multi-recognition-list:has(> :only-child) .multi-recognition-card__input,
+.multi-recognition-list:has(> :only-child) .recognition-cargo-input__textarea {
+  height: 100%;
 }
 
 .recognition-cargo-input > span {

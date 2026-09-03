@@ -390,6 +390,7 @@ try {
 - 内容区 padding/rhythm 只从 foundation token 到共享组件：`.workspace` 使用 `--page-padding-*`，`.workspace-content` 使用 `--page-content-gap`，`.panel` 使用 `--panel-padding` / `--radius`，嵌套 `.stack` 使用 `--panel-gap`。应用不得 shadow `.workspace`、`.workspace-content`、`.workspace-header`、`.panel`、`.panel-heading`、`.stack`、`.main-content`、`.main-area`。
 - 单个数据卡片/面板的标题必须在卡片内部，通过共享 `Panel` 的 `title` 渲染到 `.panel-heading`。一个独立数据面板应该有内部标题；不得同时出现卡片外标题和卡片内标题。
 - `Section` 是唯一允许的“卡片外标题”模式，只用于给 >=2 个相关 `Panel` 组成的组命名。侧栏标识页面；`Section` 标识页面内部的子分组，两者语义不同。`Section` 标题为可见 `h2`，页面级 `h1` 仍由 `Page` 保持 `sr-only`。
+- 被兄弟列或等高面板撑高的 grid/flex 容器，多余高度只能分给可编辑主体（textarea、预览、表格 viewport）。标题、标签、计数不得落在 `align-content: stretch` 的 auto 行里被垂直居中，从而在卡片顶部留下空洞。应使用 `align-content: start`，或把可增长轨道写成 `auto minmax(0, 1fr)`，并给收缩链补 `min-height: 0`；多卡片列表超出时在列表上滚动，不要把空白插进卡片内部。
 
 ### 数据表格窄屏与溢出（硬规则）
 

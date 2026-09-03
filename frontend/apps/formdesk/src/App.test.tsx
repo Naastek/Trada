@@ -1427,6 +1427,17 @@ describe('App', () => {
     expect(appStyles).toContain('justify-items: center;')
   })
 
+  it('pins recognition card content to the start of a stretched draft column', () => {
+    expect(appStyles).toContain('.draft-raw-panel {\n  container: draft-raw-panel / inline-size;\n  display: grid;\n  grid-template-rows: auto minmax(0, 1fr);\n  min-height: 0;\n}')
+    expect(appStyles).toContain('.multi-recognition-list {\n  min-width: 0;\n  min-height: 0;\n  display: grid;\n  gap: 8px;\n  align-content: start;\n  overflow: auto;\n}')
+    expect(appStyles).toContain('.multi-recognition-list:has(> :only-child) {\n  grid-template-rows: minmax(0, 1fr);\n}')
+    expect(appStyles).toContain('align-content: start;')
+    expect(appStyles).toContain('.multi-recognition-list:has(> :only-child) .multi-recognition-card {\n  min-height: 0;\n  height: 100%;\n  grid-template-rows: auto minmax(0, 1fr);\n  align-content: stretch;\n}')
+    expect(appStyles).toContain('.multi-recognition-card__header {\n  min-width: 0;\n  align-self: start;')
+    expect(appStyles).toContain('grid-auto-rows: minmax(min-content, 1fr);')
+    expect(appStyles).toContain('.multi-recognition-list:has(> :only-child) .recognition-cargo-input {\n  min-height: 0;\n  grid-template-rows: auto minmax(0, 1fr);\n}')
+  })
+
   it('uses compact automatic recognition controls with a visible recognize icon', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
