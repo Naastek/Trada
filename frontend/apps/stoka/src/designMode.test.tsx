@@ -91,6 +91,16 @@ describe('Stoka Design Mode', () => {
     expect(orderPreview).toMatchObject({ summary: { importRows: 1, errorRows: 0 } })
   })
 
+  it('serves an honest Feishu Bitable fixture that is never marked connected', async () => {
+    const designFetch = createStokaDesignModeFetch()
+    const status = await designFetch('/api/feishu-bitable/status').then((response) => response.json())
+    expect(status).toMatchObject({
+      capabilityStatus: 'unconfigured',
+      mode: 'mock',
+    })
+    expect(status.notes.join('\n')).toMatch(/不是真实飞书接入/)
+  })
+
   it('serves the spreadsheet template fixture with its binary content and MIME type', async () => {
     const response = await createStokaDesignModeFetch()('/api/shipments/template')
 

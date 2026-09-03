@@ -148,3 +148,44 @@ export function allocateRoundedProductQuantities(
     }
   })
 }
+
+function scale2PercentUnits(value: string | number, label = '分摊比例'): bigint {
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(String(value).trim())
+  if (!match) badRequest(`${label}格式不正确`)
+  return BigInt(match[1]) * 100n + BigInt((match[2] ?? '').padEnd(2, '0'))
+}
+
+export function distributeBoxesByRatio<T extends { key: string; ratioPct: string | number }>(
+  totalBoxes: number,
+  ratios: T[],
+): Array<{ key: string; boxes: number }> {
+  const ratioBasisPoints = ratios.map((ratio) => scale2PercentUnits(ratio.ratioPct))
+  if (ratioBasisPoints.reduce((sum, value) => sum + value, 0n) !== 10_000n) {
+    badRequest('分摊模板比例合计必须等于 100%')
+  }
+  if (!Number.isSafeInteger(totalBoxes) || totalBoxes <= 0) {
+    return ratios.map((ratio) => ({ key: ratio.key, boxes: 0 }))
+  }
+  const denominator = 10_000n
+  const rows = ratios.map((ratio, index) => {
+    const numerator = BigInt(totalBoxes) * ratioBasisPoints[index]
+    return {
+      index,
+      key: ratio.key,
+      boxes: numerator / denominator,
+      remainder: numerator % denominator,
+    }
+  })
+  const assigned = rows.reduce((sum, row) => sum + row.boxes, 0n)
+  const remaining = Number(BigInt(totalBoxes) - assigned)
+  const order = [...rows].sort((left, right) => {
+    if (left.remainder === right.remainder) return left.index - right.index
+    return left.remainder > right.remainder ? -1 : 1
+  })
+  const incremented = new Set(order.slice(0, remaining).map((row) => row.index))
+  const result = rows.map((row) => ({ key: row.key, boxes: Number(row.boxes + (incremented.has(row.index) ? 1n : 0n)) }))
+  if (result.reduce((sum, row) => sum + row.boxes, 0) !== totalBoxes) {
+    badRequest('分摊模板箱数分配失败')
+  }
+  return result
+}

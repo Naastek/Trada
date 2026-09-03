@@ -34,6 +34,8 @@ npm --workspace ./frontend/apps/stoka run dev
 
 默认前端地址：http://127.0.0.1:5175
 
+计划和订单的主路径是飞书多维表格同步。管理员在「系统设置 → 连接飞书多维表格」（`?view=settings&section=feishu`）填写 Stoka 自己的 App ID、App Secret、表格 Token、表 ID 和列名映射，再在「计划与订单」同步。不要复用 Seal 或 Expenses 凭据。详细步骤见 `../../../docs/user/stoka-user-guide.md` 第 4.3.1 节。
+
 ## 配置
 
 前端只读取 `VITE_*` 公开变量。不要把数据库密码、session secret、内部 token 或其他服务端 secret 写入前端环境文件。

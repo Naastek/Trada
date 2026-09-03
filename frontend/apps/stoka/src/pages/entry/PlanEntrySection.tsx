@@ -716,7 +716,7 @@ export function PlanEntrySection({
           { key: 'product', title: '需求首选 SKU', width: 'identity', render: (row) => productName(data, String(row.productId)) },
           { key: 'qty', title: '计划吨数', width: 'quantity', render: (row) => ton(row.totalQtyTon) },
           { key: 'boxes', title: '箱数', width: 'quantity', render: (row) => Number(row.totalBoxQty ?? 0).toLocaleString('zh-CN') },
-          { key: 'buffer', title: '放大比例/放大后', width: 'wide-content', render: (row) => `${ton(row.totalBufferedQtyTon)} 吨 (+${ton(row.totalBufferExtraQtyTon)})` },
+          { key: 'buffer', title: '预留库存百分比 / 备货量', width: 'wide-content', render: (row) => `${Number(row.planningBufferPct ?? 0)}% · ${ton(row.totalBufferedQtyTon)} 吨 (+${ton(row.totalBufferExtraQtyTon)})` },
           { key: 'split', title: '大仓明细', width: 'wide-content', render: (row) => splitSummary(row as unknown as CustomerPlanRow) },
           { key: 'lifecycle', title: '状态', width: 'status', render: (row) => lifecycleCell(row as unknown as CustomerPlanRow) },
           { key: 'takeover', title: '订单接管', width: 'status', render: (row) => takeoverCell(row as unknown as CustomerPlanRow) },
@@ -830,7 +830,7 @@ export function PlanEntrySection({
             <FormSummary>共同修改当前表中已选择的 {bulkPlanTarget ? selectedPlanIdsFor(bulkPlanTarget).length : 0} 条计划；留空字段不会修改。</FormSummary>
             <Field label="计划开始" type="date" value={bulkPlanEditForm.planStartDate} onChange={(planStartDate) => setBulkPlanEditForm((current) => ({ ...current, planStartDate }))} />
             <Field label="计划结束" type="date" value={bulkPlanEditForm.planEndDate} onChange={(planEndDate) => setBulkPlanEditForm((current) => ({ ...current, planEndDate }))} />
-            <label className="field"><span>计划放大比例</span><input aria-label="批量修改计划放大比例" type="number" min="100" max="9999.99" step="0.01" value={bulkPlanEditForm.planningBufferPct} onChange={(event) => setBulkPlanEditForm((current) => ({ ...current, planningBufferPct: event.target.value }))} /></label>
+            <label className="field"><span>预留库存百分比</span><input aria-label="批量修改预留库存百分比" type="number" min="100" max="9999.99" step="0.01" value={bulkPlanEditForm.planningBufferPct} onChange={(event) => setBulkPlanEditForm((current) => ({ ...current, planningBufferPct: event.target.value }))} /></label>
             <FormActions><Button disabled={busy} type="submit" variant="primary">修改所选计划</Button><Button disabled={busy} onClick={() => setBulkPlanTarget(null)}>取消</Button></FormActions>
           </FormGrid>
         </Modal>
@@ -859,8 +859,8 @@ export function PlanEntrySection({
                     <input aria-label="计划总箱数" type="number" min="1" max="2147483647" step="1" value={form.totalBoxQty} onChange={(event) => setForm({ ...form, totalBoxQty: event.target.value })} />
                   </label>
                   <label className="field">
-                    <span>计划放大比例 %</span>
-                    <input required aria-label="计划放大比例 %" type="number" min="100" max="9999.99" step="0.01" value={form.planningBufferPct} onChange={(event) => setForm({ ...form, planningBufferPct: event.target.value })} />
+                    <span>预留库存百分比 %</span>
+                    <input required aria-label="预留库存百分比 %" type="number" min="100" max="9999.99" step="0.01" value={form.planningBufferPct} onChange={(event) => setForm({ ...form, planningBufferPct: event.target.value })} />
                   </label>
                   <SelectField
                     label="分摊模板"
@@ -968,8 +968,8 @@ export function PlanEntrySection({
                       <input aria-label="编辑计划总箱数" type="number" min="1" max="2147483647" step="1" value={editingPlan.form.totalBoxQty} onChange={(event) => updateEditingPlanForm({ totalBoxQty: event.target.value })} />
                     </label>
                     <label className="field">
-                      <span>编辑计划放大比例</span>
-                      <input required aria-label="编辑计划放大比例" type="number" min="100" max="9999.99" step="0.01" value={editingPlan.form.planningBufferPct} onChange={(event) => updateEditingPlanForm({ planningBufferPct: event.target.value })} />
+                      <span>编辑预留库存百分比</span>
+                      <input required aria-label="编辑预留库存百分比" type="number" min="100" max="9999.99" step="0.01" value={editingPlan.form.planningBufferPct} onChange={(event) => updateEditingPlanForm({ planningBufferPct: event.target.value })} />
                     </label>
                     <FormActions>
                       <Button disabled={!canSaveEditingPlan || busy} icon={<Save size={15} />} type="submit" variant="primary">保存计划</Button>
@@ -1031,8 +1031,8 @@ export function PlanEntrySection({
               { key: 'warehouse', title: '港口大仓', width: 'identity', render: (row) => warehouseName(data, String(row.warehouseId)) },
               { key: 'splitQty', title: '拆分吨数', width: 'quantity', render: (row) => ton(row.splitQtyTon) },
               { key: 'splitBox', title: '拆分箱数', width: 'quantity', render: (row) => Number(row.splitBoxQty ?? 0).toLocaleString('zh-CN') },
-              { key: 'bufferedQty', title: '放大后吨数', width: 'quantity', render: (row) => ton(row.bufferedQtyTon) },
-              { key: 'bufferExtra', title: '额外放大量', width: 'quantity', render: (row) => `+${ton(row.bufferExtraQtyTon)}` },
+              { key: 'bufferedQty', title: '预留后吨数', width: 'quantity', render: (row) => ton(row.bufferedQtyTon) },
+              { key: 'bufferExtra', title: '额外预留量', width: 'quantity', render: (row) => `+${ton(row.bufferExtraQtyTon)}` },
             ]}
           />
         </Modal>

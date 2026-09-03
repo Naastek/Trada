@@ -108,6 +108,7 @@ describe('SystemSettingsPage', () => {
     expect(screen.getByRole('heading', { name: '客户偏好' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '界面偏好' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '业务参数' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '连接飞书多维表格' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '备份管理' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Stoka 操作指南' })).toBeInTheDocument()
 
@@ -116,8 +117,10 @@ describe('SystemSettingsPage', () => {
     expect(Array.from(layout?.children ?? []).map((node) => (node as HTMLElement).dataset.settingsSection)).toEqual([
       'preferences',
       'admin',
+      'feishu',
       'guide',
     ])
+    expect(container.querySelector('#stoka-settings-feishu')).toBeInTheDocument()
     expect(container.querySelector('[data-settings-section="preferences"] .settings-dashboard-group')).toBeInTheDocument()
     expect(container.querySelector('[data-settings-section="admin"] .settings-dashboard-group')).toBeInTheDocument()
     expect(settingsSource).toContain('<Section className="settings-dashboard-group" title="个人偏好">')
@@ -143,7 +146,29 @@ describe('SystemSettingsPage', () => {
     renderSettings({ canManageBackups: false, canManageParameters: false })
 
     expect(screen.queryByRole('heading', { name: '业务参数' })).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '连接飞书多维表格' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '保存连接' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/App ID/)).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '备份管理' })).not.toBeInTheDocument()
+  })
+
+  it('documents Feishu connection fields and scrolls to them from section=feishu', async () => {
+    const scrollIntoView = vi.fn()
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
+    window.history.replaceState(null, '', '?view=settings&section=feishu')
+
+    renderSettings()
+
+    expect(await screen.findByLabelText(/App ID/)).toBeInTheDocument()
+    expect(screen.getByText(/从「凭证与基础信息」复制/)).toBeInTheDocument()
+    expect(screen.getByLabelText(/App Secret/)).toBeInTheDocument()
+    expect(screen.getByLabelText(/多维表格 App Token/)).toBeInTheDocument()
+    expect(screen.getByLabelText(/计划表 ID/)).toBeInTheDocument()
+    expect(screen.getByLabelText(/订单表 ID/)).toBeInTheDocument()
+    expect(screen.getByLabelText(/计划列 · 客户/)).toBeInTheDocument()
+    expect(screen.getByLabelText(/订单列 · 港口大仓/)).toBeInTheDocument()
+    expect(document.getElementById('stoka-settings-feishu')).not.toBeNull()
+    expect(scrollIntoView).toHaveBeenCalled()
   })
 
   it('keeps shipment timing defaults out of system settings because they live on the shipment page', () => {
@@ -353,7 +378,7 @@ describe('SystemSettingsPage', () => {
   it('rejects blank parameter edits before PATCH and restores the prior planning value', async () => {
     const user = userEvent.setup()
     const planningParameter = data.parameters.find((row) => row.key === 'planning_buffer_pct')
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ row: planningParameter }), {
+    const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(async () => new Response(JSON.stringify({ row: planningParameter }), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
     }))
@@ -375,7 +400,7 @@ describe('SystemSettingsPage', () => {
     await user.click(within(input.closest('tr') as HTMLElement).getByRole('button', { name: '保存' }))
 
     await waitFor(() => {
-      expect(fetchMock).not.toHaveBeenCalled()
+      expect(fetchMock.mock.calls.filter(([, init]) => String(init?.method ?? 'GET').toUpperCase() === 'PATCH')).toHaveLength(0)
     })
     expect(reload).not.toHaveBeenCalled()
     expect(input).toHaveValue('120')

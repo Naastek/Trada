@@ -51,10 +51,10 @@ export function parseNumeric6Scale2Text(
 }
 
 export function parsePlanningBufferPercentText(rawValue: string): ParsedBusinessInput<string> {
-  const parsed = parseNumeric6Scale2Text(rawValue, '计划放大比例')
+  const parsed = parseNumeric6Scale2Text(rawValue, '预留库存百分比')
   if (!parsed.ok) return parsed
   if (Number(parsed.value) < 100) {
-    return { ok: false, message: '计划放大比例不能小于 100.00' }
+    return { ok: false, message: '预留库存百分比不能小于 100.00' }
   }
   return parsed
 }

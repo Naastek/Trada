@@ -31,6 +31,7 @@ type ActualPickupRow = {
   box_qty: number
   status: string
   source: string
+  feishu_record_id?: string | null
   created_by: string | null
   created_at: unknown
   cancelled_by: string | null
@@ -73,6 +74,10 @@ function optionalText(value: unknown) {
   return text || null
 }
 
+function optionalFeishuRecordId(value: unknown) {
+  return optionalText(value)
+}
+
 async function getProduct(pool: Queryable, productId: string): Promise<ProductRow> {
   const result = await pool.query<ProductRow>(
     "select id, box_weight_kg from products where id = $1 and status = 'active'",
@@ -103,6 +108,7 @@ function pickupDto(row: ActualPickupRow) {
     coverageShortageQtyTon,
     hasCoverageRisk: coverageShortageQtyTon !== null && toNumber(coverageShortageQtyTon) > 0,
     source: row.source,
+    feishuRecordId: row.feishu_record_id ?? null,
     createdBy: row.created_by,
     createdAt: row.created_at,
     cancelledBy: row.cancelled_by,
@@ -221,8 +227,8 @@ export async function createCustomerOrder(pool: Queryable, userId: string | unde
     const id = String(input.id || createId('PICKUP'))
     const row = await client.query<ActualPickupRow>(
       `insert into actual_pickups
-        (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, created_by, remark)
-       values ($1, $2, $3, $4, $5, $6, $7, 'posted', $8, $9, $10)
+        (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id, created_by, remark)
+       values ($1, $2, $3, $4, $5, $6, $7, 'posted', $8, $9, $10, $11)
        returning *`,
       [
         id,
@@ -233,6 +239,7 @@ export async function createCustomerOrder(pool: Queryable, userId: string | unde
         toFixedTon(resolved.qtyTon),
         resolved.boxQty,
         String(input.source ?? 'manual'),
+        optionalFeishuRecordId(input.feishuRecordId),
         userId ?? null,
         optionalText(input.remark),
       ],
@@ -403,7 +410,9 @@ export async function updateCustomerOrder(
            status = 'posted',
            cancelled_by = null,
            cancelled_at = null,
-           remark = $8
+           remark = $8,
+           source = $9,
+           feishu_record_id = $10
        where id = $1
        returning *`,
       [
@@ -415,6 +424,8 @@ export async function updateCustomerOrder(
         toFixedTon(resolved.qtyTon),
         resolved.boxQty,
         optionalText(input.remark ?? current.remark),
+        String(input.source ?? current.source),
+        optionalFeishuRecordId(input.feishuRecordId !== undefined ? input.feishuRecordId : current.feishu_record_id),
       ],
     )
     const dto = pickupDto(updated.rows[0])

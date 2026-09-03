@@ -1,0 +1,273 @@
+import { parseDateOnly } from '../../shared/dates.js'
+import { HttpError } from '../../shared/errors.js'
+import type { Queryable } from '../../shared/types.js'
+import { distributeBoxesByRatio, resolveProductQuantity } from '../shared/productQuantity.js'
+import {
+  type MappingIssue,
+  type OrderFieldMapping,
+  type PlanFieldMapping,
+  normalizeFieldLabel,
+} from './feishuBitableContract.js'
+
+type MasterIdentity = {
+  id: string
+  code: string
+  name: string
+}
+
+type ProductMaster = MasterIdentity & {
+  box_weight_kg: string
+}
+
+type TemplateLine = {
+  warehouseId: string
+  splitRatioPct: string
+}
+
+export type MappedPlanDraft = {
+  recordId: string
+  customerId: string
+  productId: string
+  planStartDate: string
+  planEndDate: string
+  totalQtyTon?: string
+  totalBoxQty?: number
+  splits: Array<{ warehouseId: string; splitQtyTon?: string; splitBoxQty: number }>
+}
+
+export type MappedOrderDraft = {
+  recordId: string
+  customerId: string
+  warehouseId: string
+  productId: string
+  outboundDate: string
+  qtyTon?: string
+  boxQty?: number
+  remark: string | null
+}
+
+function normalizedIdentity(value: string): string {
+  return value.normalize('NFKC').trim().replace(/\s+/g, '')
+}
+
+function unwrapFeishuText(value: unknown): string {
+  if (value === undefined || value === null || value === '') return ''
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return String(value).trim()
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => unwrapFeishuText(item)).filter(Boolean).join('')
+  }
+  if (typeof value === 'object') {
+    const row = value as Record<string, unknown>
+    if (typeof row.text === 'string') return row.text.trim()
+    if (typeof row.name === 'string') return row.name.trim()
+    if (Array.isArray(row.text)) return unwrapFeishuText(row.text)
+  }
+  return String(value).trim()
+}
+
+function fieldValue(fields: Record<string, unknown>, label: string): unknown {
+  const expected = normalizeFieldLabel(label)
+  if (!expected) return undefined
+  if (Object.prototype.hasOwnProperty.call(fields, expected)) return fields[expected]
+  for (const [key, value] of Object.entries(fields)) {
+    if (normalizeFieldLabel(key) === expected) return value
+  }
+  return undefined
+}
+
+export function parseFeishuDate(value: unknown): string | null {
+  if (value === undefined || value === null || value === '') return null
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const millis = value > 10_000_000_000 ? value : value * 1_000
+    const parsed = new Date(millis)
+    if (Number.isNaN(parsed.valueOf())) return null
+    return parsed.toISOString().slice(0, 10)
+  }
+  const text = unwrapFeishuText(value)
+  if (/^\d{13}$/.test(text)) {
+    const parsed = new Date(Number(text))
+    if (!Number.isNaN(parsed.valueOf())) return parsed.toISOString().slice(0, 10)
+  }
+  return parseDateOnly(text)
+}
+
+function matchIdentity<T extends MasterIdentity>(value: string, rows: T[], label: string): T {
+  const text = normalizedIdentity(value)
+  if (!text) throw new Error(`缺少${label}`)
+  const matches = rows.filter((row) => [row.id, row.code, row.name].map(normalizedIdentity).includes(text))
+  if (matches.length === 1) return matches[0]
+  if (matches.length === 0) throw new Error(`${label}“${value.trim()}”无法匹配 Stoka 主数据`)
+  throw new Error(`${label}“${value.trim()}”匹配到多条主数据，请改用编码`)
+}
+
+async function loadCustomers(pool: Queryable): Promise<MasterIdentity[]> {
+  const result = await pool.query<MasterIdentity>(
+    'select id, customer_code as code, customer_name as name from customers',
+  )
+  return result.rows
+}
+
+async function loadProducts(pool: Queryable): Promise<ProductMaster[]> {
+  const result = await pool.query<ProductMaster>(
+    `select id, product_code as code, product_name as name, box_weight_kg
+     from products
+     where status = 'active'`,
+  )
+  return result.rows
+}
+
+async function loadWarehouses(pool: Queryable): Promise<MasterIdentity[]> {
+  const result = await pool.query<MasterIdentity>(
+    `select id, warehouse_code as code, warehouse_name as name
+     from warehouses
+     where status = 'active'`,
+  )
+  return result.rows
+}
+
+async function loadTemplateLines(
+  pool: Queryable,
+  customerId: string,
+  templateName: string | null,
+): Promise<{ templateName: string; lines: TemplateLine[] }> {
+  const templates = await pool.query<{ id: string; template_name: string }>(
+    `select id, template_name
+     from customer_plan_split_templates
+     where customer_id = $1
+       and status = 'active'
+     order by template_name, updated_at desc, id`,
+    [customerId],
+  )
+  if (templates.rows.length === 0) {
+    throw new Error('该客户没有可用的分摊模板，飞书计划无法拆到港口大仓')
+  }
+  const wanted = templateName?.trim() ?? ''
+  const selected = wanted
+    ? templates.rows.find((row) => row.template_name === wanted)
+    : templates.rows.length === 1
+      ? templates.rows[0]
+      : templates.rows.find((row) => row.template_name === '默认模板') ?? null
+  if (!selected) {
+    throw new Error(wanted
+      ? `分摊模板“${wanted}”不存在`
+      : '该客户有多份分摊模板，请在飞书填写「分摊模板」列')
+  }
+  const lines = await pool.query<TemplateLine>(
+    `select warehouse_id as "warehouseId", split_ratio_pct as "splitRatioPct"
+     from customer_plan_split_template_lines
+     where template_id = $1
+     order by warehouse_id`,
+    [selected.id],
+  )
+  if (lines.rows.length === 0) throw new Error(`分摊模板“${selected.template_name}”没有大仓比例`)
+  return { templateName: selected.template_name, lines: lines.rows }
+}
+
+function issue(table: MappingIssue['table'], recordId: string, message: string, field?: string): MappingIssue {
+  return field ? { table, recordId, field, message } : { table, recordId, message }
+}
+
+export async function mapPlanRecords(
+  pool: Queryable,
+  records: Array<{ recordId: string; fields: Record<string, unknown> }>,
+  mapping: PlanFieldMapping,
+): Promise<{ drafts: MappedPlanDraft[]; issues: MappingIssue[] }> {
+  const [customers, products] = await Promise.all([loadCustomers(pool), loadProducts(pool)])
+  const drafts: MappedPlanDraft[] = []
+  const issues: MappingIssue[] = []
+
+  for (const record of records) {
+    try {
+      const customerText = unwrapFeishuText(fieldValue(record.fields, mapping.customer))
+      const productText = unwrapFeishuText(fieldValue(record.fields, mapping.product))
+      const start = parseFeishuDate(fieldValue(record.fields, mapping.planStartDate))
+      const end = parseFeishuDate(fieldValue(record.fields, mapping.planEndDate))
+      if (!start) throw new Error('计划开始日期无效')
+      if (!end) throw new Error('计划结束日期无效')
+      const customer = matchIdentity(customerText, customers, '客户')
+      const product = matchIdentity(productText, products, '产品')
+      const qtyText = unwrapFeishuText(fieldValue(record.fields, mapping.totalQtyTon))
+      const boxText = unwrapFeishuText(fieldValue(record.fields, mapping.totalBoxQty))
+      if (!qtyText && !boxText) throw new Error('请填写计划总量吨或计划总箱数')
+      const quantity = resolveProductQuantity(
+        { qtyTon: qtyText || undefined, boxQty: boxText || undefined },
+        product,
+        '计划总量',
+        '计划总箱数',
+      )
+      const templateName = unwrapFeishuText(fieldValue(record.fields, mapping.templateName)) || null
+      const template = await loadTemplateLines(pool, customer.id, templateName)
+      const distributed = distributeBoxesByRatio(
+        quantity.boxQty,
+        template.lines.map((line) => ({ key: line.warehouseId, ratioPct: line.splitRatioPct })),
+      ).filter((line) => line.boxes > 0)
+      if (distributed.length === 0) throw new Error('分摊后没有任何大仓拆分')
+      drafts.push({
+        recordId: record.recordId,
+        customerId: customer.id,
+        productId: product.id,
+        planStartDate: start,
+        planEndDate: end,
+        totalQtyTon: quantity.qtyTon,
+        totalBoxQty: quantity.boxQty,
+        splits: distributed.map((line) => ({ warehouseId: line.key, splitBoxQty: line.boxes })),
+      })
+    } catch (error) {
+      const message = error instanceof HttpError || error instanceof Error ? error.message : '计划记录无法映射'
+      issues.push(issue('plans', record.recordId, message))
+    }
+  }
+
+  return { drafts, issues }
+}
+
+export async function mapOrderRecords(
+  pool: Queryable,
+  records: Array<{ recordId: string; fields: Record<string, unknown> }>,
+  mapping: OrderFieldMapping,
+): Promise<{ drafts: MappedOrderDraft[]; issues: MappingIssue[] }> {
+  const [customers, products, warehouses] = await Promise.all([
+    loadCustomers(pool),
+    loadProducts(pool),
+    loadWarehouses(pool),
+  ])
+  const drafts: MappedOrderDraft[] = []
+  const issues: MappingIssue[] = []
+
+  for (const record of records) {
+    try {
+      const customer = matchIdentity(unwrapFeishuText(fieldValue(record.fields, mapping.customer)), customers, '客户')
+      const product = matchIdentity(unwrapFeishuText(fieldValue(record.fields, mapping.product)), products, '产品')
+      const warehouse = matchIdentity(unwrapFeishuText(fieldValue(record.fields, mapping.warehouse)), warehouses, '港口大仓')
+      const outboundDate = parseFeishuDate(fieldValue(record.fields, mapping.outboundDate))
+      if (!outboundDate) throw new Error('出货日期无效')
+      const qtyText = unwrapFeishuText(fieldValue(record.fields, mapping.qtyTon))
+      const boxText = unwrapFeishuText(fieldValue(record.fields, mapping.boxQty))
+      if (!qtyText && !boxText) throw new Error('请填写订单吨数或订单箱数')
+      const quantity = resolveProductQuantity(
+        { qtyTon: qtyText || undefined, boxQty: boxText || undefined },
+        product,
+        '订单吨数',
+        '订单箱数',
+      )
+      const remark = unwrapFeishuText(fieldValue(record.fields, mapping.remark))
+      drafts.push({
+        recordId: record.recordId,
+        customerId: customer.id,
+        warehouseId: warehouse.id,
+        productId: product.id,
+        outboundDate,
+        qtyTon: quantity.qtyTon,
+        boxQty: quantity.boxQty,
+        remark: remark || null,
+      })
+    } catch (error) {
+      const message = error instanceof HttpError || error instanceof Error ? error.message : '订单记录无法映射'
+      issues.push(issue('orders', record.recordId, message))
+    }
+  }
+
+  return { drafts, issues }
+}

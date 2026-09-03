@@ -36,7 +36,7 @@ function validatedParameterValue(key: string, value: unknown) {
     return parsed
   }
   if (key === 'planning_buffer_pct') {
-    return Number(planningBufferPercent(value, '计划放大比例'))
+    return Number(planningBufferPercent(value, '预留库存百分比'))
   }
   if (nonNegativeNumberParameterKeys.has(key)) {
     if (!Number.isFinite(parsed) || parsed < 0) {

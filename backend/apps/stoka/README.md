@@ -6,6 +6,8 @@ PassAuth platform administrators always receive the effective Stoka `admin` role
 
 These business records must not move into FormDesk, Platform/PassAuth, `packages/shared`, or `packages/contracts`.
 
+Stoka owns a dedicated Feishu Bitable connector. Configure it in Stoka system settings (`?view=settings&section=feishu`); `STOKA_FEISHU_*` env vars are fallback only. Do not reuse Seal or Expenses credentials. Mock mode is development/test only; production rejects it and placeholder secrets.
+
 ## Local Run
 
 ```bash

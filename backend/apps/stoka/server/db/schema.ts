@@ -192,6 +192,7 @@ export const customerPlans = pgTable(
     totalBufferExtraQtyTon: numeric('total_buffer_extra_qty_ton', { precision: 12, scale: 3 }).notNull(),
     source: text('source').notNull().default('manual'),
     status: text('status').notNull().default('active'),
+    feishuRecordId: text('feishu_record_id'),
     createdBy: text('created_by').references(() => users.id),
     ...timestamps,
   },
@@ -203,6 +204,9 @@ export const customerPlans = pgTable(
       table.customerId,
       table.id,
     ).where(sql`${table.status} = 'active'`),
+    index('idx_customer_plans_feishu_record_id')
+      .on(table.feishuRecordId)
+      .where(sql`${table.feishuRecordId} is not null`),
   ],
 )
 
@@ -281,6 +285,7 @@ export const actualPickups = pgTable(
     boxQty: integer('box_qty').notNull(),
     status: text('status').notNull().default('posted'),
     source: text('source').notNull().default('manual'),
+    feishuRecordId: text('feishu_record_id'),
     createdBy: text('created_by').references(() => users.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     cancelledBy: text('cancelled_by').references(() => users.id),
@@ -293,6 +298,45 @@ export const actualPickups = pgTable(
       table.warehouseId,
       table.outboundDate,
     ).where(sql`${table.status} = 'posted'`),
+    index('idx_actual_pickups_feishu_record_id')
+      .on(table.feishuRecordId)
+      .where(sql`${table.feishuRecordId} is not null`),
+  ],
+)
+
+export const feishuBitableSettings = pgTable('feishu_bitable_settings', {
+  id: text('id').primaryKey(),
+  appId: text('app_id'),
+  appSecret: text('app_secret'),
+  bitableAppToken: text('bitable_app_token'),
+  planTableId: text('plan_table_id'),
+  orderTableId: text('order_table_id'),
+  fieldMappingJson: jsonb('field_mapping_json').notNull().default({}),
+  lastProbeAt: timestamp('last_probe_at', { withTimezone: true }),
+  lastProbeStatus: text('last_probe_status'),
+  lastProbeError: text('last_probe_error'),
+  lastProbeTablesJson: jsonb('last_probe_tables_json'),
+  lastSyncAt: timestamp('last_sync_at', { withTimezone: true }),
+  lastSyncStatus: text('last_sync_status'),
+  lastSyncError: text('last_sync_error'),
+  lastSyncSummaryJson: jsonb('last_sync_summary_json'),
+  updatedBy: text('updated_by').references(() => users.id),
+  ...timestamps,
+})
+
+export const feishuBitableSyncRuns = pgTable(
+  'feishu_bitable_sync_runs',
+  {
+    id: text('id').primaryKey(),
+    triggeredBy: text('triggered_by').references(() => users.id),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    status: text('status').notNull(),
+    summaryJson: jsonb('summary_json'),
+    errorMessage: text('error_message'),
+  },
+  (table) => [
+    index('idx_feishu_bitable_sync_runs_started_at').on(table.startedAt),
   ],
 )
 

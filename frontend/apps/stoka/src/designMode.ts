@@ -1,5 +1,6 @@
 import type { AppData, User, WarehouseInventoryOverview } from './types'
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
+import { fallbackUnconfiguredStatus } from './feishuBitable'
 
 type DesignModeEnv = {
   DEV?: boolean
@@ -913,6 +914,55 @@ export function createStokaDesignModeFetch(): typeof fetch {
 
     if (pathname === '/api/customer-orders/import/preview' && method === 'POST') {
       return jsonResponse(designCustomerOrderImportPreview)
+    }
+
+    if (pathname === '/api/feishu-bitable/status' && method === 'GET') {
+      return jsonResponse({
+        ...fallbackUnconfiguredStatus(),
+        mode: 'mock',
+        credentialsConfigured: true,
+        notes: ['当前为本地设计模式 Mock，不是真实飞书接入。界面不得显示为已接入。'],
+      })
+    }
+
+    if (pathname === '/api/feishu-bitable/settings' && method === 'PUT') {
+      return jsonResponse({
+        ...fallbackUnconfiguredStatus(),
+        mode: 'mock',
+        credentialsConfigured: true,
+        notes: ['当前为本地设计模式 Mock，不是真实飞书接入。界面不得显示为已接入。'],
+      })
+    }
+
+    if (pathname === '/api/feishu-bitable/probe' && method === 'POST') {
+      return jsonResponse({
+        ...fallbackUnconfiguredStatus(),
+        mode: 'mock',
+        capabilityStatus: 'pending_verification',
+        credentialsConfigured: true,
+        notes: ['当前为本地设计模式 Mock，不是真实飞书接入。界面不得显示为已接入。'],
+      })
+    }
+
+    if (pathname === '/api/feishu-bitable/sync' && method === 'POST') {
+      return jsonResponse({
+        status: {
+          ...fallbackUnconfiguredStatus(),
+          mode: 'mock',
+          capabilityStatus: 'pending_verification',
+          credentialsConfigured: true,
+          notes: ['当前为本地设计模式 Mock，不是真实飞书接入。界面不得显示为已接入。'],
+        },
+        summary: {
+          plansRead: 0,
+          plansUpserted: 0,
+          plansRemoved: 0,
+          ordersRead: 0,
+          ordersUpserted: 0,
+          ordersRemoved: 0,
+          mappingIssues: [],
+        },
+      })
     }
 
     if (method !== 'GET') {

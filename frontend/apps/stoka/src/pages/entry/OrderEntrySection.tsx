@@ -479,7 +479,7 @@ export function OrderEntrySection({
             setShowImportModal(true)
           }}
         >
-          上传订单数据
+          上传订单数据（已退役）
         </Button>
         <Button disabled={!customerId || Boolean(editingOrder)} icon={<Plus size={15} />} variant="primary" onClick={startCreate}>新增订单</Button>
       </>
@@ -514,6 +514,7 @@ export function OrderEntrySection({
             ] : null}
             notes={importFlow.preview ? (
               <>
+                <span>订单主路径已改为飞书多维表格同步。Excel 上传仅作兼容入口，新数据请在飞书维护后点「同步计划和订单」。需要改连接时点「连接飞书多维表格」跳到系统设置。</span>
                 <span>没有到货日期和订单数量的模板预留行会被忽略，不参与同步和计算。</span>
                 {importFlow.preview.summary.importRows < importFlow.preview.summary.totalRows ? (
                   <span>同一客户、仓库、SKU 和出库日期的多行会合并为一条订单。</span>

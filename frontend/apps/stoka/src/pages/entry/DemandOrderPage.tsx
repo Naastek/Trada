@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { AlertTriangle, CalendarCheck, ClipboardList, ReceiptText, Save } from 'lucide-react'
+import { AlertTriangle, CalendarCheck, ClipboardList, ReceiptText, Save, Settings2 } from 'lucide-react'
 import type { AppData, User } from '../../types'
 import { putJson } from '../../api/client'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
@@ -30,6 +30,8 @@ import {
 } from '../../demandOrderWorkspace'
 import { PlanEntrySection } from './PlanEntrySection'
 import { OrderEntrySection } from './OrderEntrySection'
+import { FeishuBitablePanel } from '../../components/FeishuBitablePanel'
+import { openFeishuBitableSettings } from '../../settingsQuery'
 
 function focusSection(focus: DemandOrderFocus) {
   scrollToSection(focus === 'orders' ? ORDER_TABLE_PANEL_ID : PLAN_TABLE_PANEL_ID)
@@ -45,6 +47,7 @@ export function DemandOrderPage({
   canReadOrders = true,
   canEditOrders = true,
   initialFocus = 'plans',
+  onOpenFeishuSettings,
 }: {
   data: AppData
   reload: () => Promise<void>
@@ -55,6 +58,7 @@ export function DemandOrderPage({
   canReadOrders?: boolean
   canEditOrders?: boolean
   initialFocus?: DemandOrderFocus
+  onOpenFeishuSettings?: () => void
 }) {
   const customerOptions = useMemo(() => activeCustomers(data), [data])
   const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
@@ -106,6 +110,11 @@ export function DemandOrderPage({
     }
   }
 
+  function jumpToFeishuSettings() {
+    openFeishuBitableSettings()
+    onOpenFeishuSettings?.()
+  }
+
   const customerFacts = [
     ...(canReadPlans ? [{ label: '分摊模板', value: `${summary.templateCount} 个` }] : []),
     ...(canReadOrders ? [{ label: '订单记录', value: `${summary.orderCount} 条` }] : []),
@@ -151,15 +160,22 @@ export function DemandOrderPage({
       : '计划录入概览'
   const headerActions = (
     <>
+      <Button icon={<Settings2 size={15} />} onClick={jumpToFeishuSettings}>连接飞书多维表格</Button>
       {planActions}
       {orderActions}
     </>
   )
 
   return (
-    <Page title="计划与订单" action={planActions || orderActions ? headerActions : undefined}>
+    <Page title="计划与订单" action={headerActions}>
       <Stack>
         <Message value={message} />
+        <FeishuBitablePanel
+          variant="workspace"
+          canSync={canEditPlans || canEditOrders}
+          onSynced={reload}
+          onOpenSettings={onOpenFeishuSettings}
+        />
         <CustomerContextBar
           currentCustomerName={selectedCustomer?.customer_name ?? ''}
           value={customerId}

@@ -65,6 +65,10 @@ const envSchema = z.object({
   BACKUP_RETENTION_DAYS: z.coerce.number().int().positive().default(30),
   BACKUP_CRON: z.string().default('0 2 * * *'),
   FRONTEND_DIST_PATH: z.string().optional(),
+  STOKA_FEISHU_APP_ID: z.string().optional(),
+  STOKA_FEISHU_APP_SECRET: z.string().optional(),
+  STOKA_FEISHU_BITABLE_MODE: z.enum(['live', 'mock']).default('live'),
+  STOKA_FEISHU_OPEN_API_BASE_URL: z.string().default('https://open.feishu.cn'),
 })
 
 const parsedEnv = envSchema.parse(process.env)
@@ -73,6 +77,9 @@ const authBridgeSecret = process.env.AUTH_BRIDGE_SECRET?.trim()
 const internalToken = process.env.TRADA_INTERNAL_TOKEN?.trim()
 const initialAdminPassword = process.env.INITIAL_ADMIN_PASSWORD?.trim()
 const platformAuthMode = process.env.PLATFORM_AUTH_MODE?.trim()
+const feishuAppId = process.env.STOKA_FEISHU_APP_ID?.trim()
+const feishuAppSecret = process.env.STOKA_FEISHU_APP_SECRET?.trim()
+const feishuBitableMode = parsedEnv.STOKA_FEISHU_BITABLE_MODE
 
 if (isProductionLikeEnvironment(parsedEnv.NODE_ENV)) {
   assertStrongProductionSecret('SESSION_SECRET', sessionSecret)
@@ -97,6 +104,13 @@ if (isProductionLikeEnvironment(parsedEnv.NODE_ENV)) {
   if (!parsedEnv.TRUST_PROXY) {
     throw new Error('TRUST_PROXY must be true in a production-like environment so secure cookies work behind TLS termination')
   }
+  if (feishuBitableMode === 'mock') {
+    throw new Error('STOKA_FEISHU_BITABLE_MODE=mock is not allowed in a production-like environment')
+  }
+  if (feishuAppId || feishuAppSecret) {
+    assertStrongProductionSecret('STOKA_FEISHU_APP_ID', feishuAppId)
+    assertStrongProductionSecret('STOKA_FEISHU_APP_SECRET', feishuAppSecret)
+  }
 }
 
 const platformAuthVerifyUrl = parsePlatformAuthVerifyUrl(
@@ -113,4 +127,6 @@ export const env = {
   TRADA_INTERNAL_TOKEN: parsedEnv.TRADA_INTERNAL_TOKEN?.trim() || 'dev-internal-token',
   PLATFORM_AUTH_VERIFY_URL: platformAuthVerifyUrl,
   COMPAT_USER_PASSWORDS_JSON: compatUserPasswordsJson,
+  STOKA_FEISHU_APP_ID: feishuAppId || undefined,
+  STOKA_FEISHU_APP_SECRET: feishuAppSecret || undefined,
 }

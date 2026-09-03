@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { DatabaseBackup, RotateCcw, Save, Upload } from 'lucide-react'
 import { AppData, BackupRow, User } from '../../types'
 import { EmptyState, ErrorState, LoadingState, PermissionGate } from '@trada/ui/states'
@@ -8,12 +8,14 @@ import { n, parameterLabel, valueText } from '../../utils/format'
 import { Button, Checkbox, ChoiceSelectControl, DataTable, FileInput, Message, Page, Panel, Section, Stack, SwitchField, TableActions, TextAction } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
 import { StokaOperationGuideEntry } from './StokaOperationGuide'
+import { FeishuBitablePanel } from '../../components/FeishuBitablePanel'
 import { parsePlanningBufferPercentText } from '../../businessInputValidation'
+import { FEISHU_SETTINGS_ELEMENT_ID, readSettingsSection } from '../../settingsQuery'
 
 const PARAMETER_CATEGORY_META: Record<string, { title: string; hint: string }> = {
   inventory: {
     title: '库存与计划',
-    hint: '影响安全库存、计划放大比例和库存消耗速率判断。',
+    hint: '影响安全库存、预留库存百分比和库存消耗速率判断。',
   },
   alert: {
     title: '预警阈值',
@@ -100,6 +102,16 @@ export function SystemSettingsPage({
   canManageParameters: boolean
   onRestoreCompleted: () => Promise<void>
 }) {
+  useLayoutEffect(() => {
+    const section = readSettingsSection()
+    if (!section) return
+    const target = section === 'feishu'
+      ? document.getElementById(FEISHU_SETTINGS_ELEMENT_ID)
+      : document.querySelector(`[data-settings-section="${section}"]`)
+    if (!(target instanceof HTMLElement)) return
+    target.scrollIntoView({ block: 'start' })
+  }, [])
+
   return (
     <Page title="系统设置">
       <div className="app-settings-layout app-settings-layout--dashboard">
@@ -133,6 +145,9 @@ export function SystemSettingsPage({
               </PermissionGate>
             </div>
           </Section>
+        </div>
+        <div id={FEISHU_SETTINGS_ELEMENT_ID} className="settings-section settings-section--feishu" data-settings-section="feishu">
+          <FeishuBitablePanel variant="settings" canManage={canManageParameters} canSync={canManageParameters} />
         </div>
         <div className="settings-section settings-section--guide" data-settings-section="guide">
           <StokaOperationGuideEntry />

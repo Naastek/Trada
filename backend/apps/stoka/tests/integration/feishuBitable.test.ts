@@ -1,0 +1,253 @@
+// @vitest-environment node
+import request from 'supertest'
+import { describe, expect, it } from 'vitest'
+import { createApp } from '../../server/createApp'
+import type { FeishuBitableClient } from '../../server/modules/feishuBitable/feishuBitableClient'
+import {
+  MOCK_BITABLE_APP_TOKEN,
+  MOCK_ORDER_RECORD_ID,
+  MOCK_ORDER_TABLE_ID,
+  MOCK_PLAN_RECORD_ID,
+  MOCK_PLAN_TABLE_ID,
+  createMockFeishuBitableClient,
+} from '../../server/modules/feishuBitable/feishuBitableMockFixture'
+import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
+import { createListeningTestServer } from '../fixtures/testApp'
+import { createTestPool } from '../fixtures/testDb'
+
+async function login(app: Parameters<typeof request.agent>[0], username: string, password: string) {
+  const agent = request.agent(app)
+  await agent.post('/api/auth/login').send({ username, password }).expect(200)
+  return agent
+}
+
+async function createFeishuApp(client: FeishuBitableClient = createMockFeishuBitableClient()) {
+  const pool = await createTestPool(true)
+  const app = await createListeningTestServer(createApp({
+    pool,
+    useMemorySession: true,
+    feishuBitableRuntime: { mode: 'mock', client },
+  }))
+  return { app, pool }
+}
+
+async function saveMockSettings(agent: ReturnType<typeof request.agent>) {
+  return agent.put('/api/feishu-bitable/settings').send({
+    bitableAppToken: MOCK_BITABLE_APP_TOKEN,
+    planTableId: MOCK_PLAN_TABLE_ID,
+    orderTableId: MOCK_ORDER_TABLE_ID,
+  }).expect(200)
+}
+
+describe('Stoka Feishu Bitable connector', () => {
+  it('reports unconfigured status without pretending the connector is live', async () => {
+    const { app } = await createFeishuApp()
+    const agent = await login(app, 'admin', TEST_ONLY_PASSWORDS.admin)
+
+    const status = await agent.get('/api/feishu-bitable/status').expect(200)
+    expect(status.body.capabilityStatus).toBe('unconfigured')
+    expect(status.body.mode).toBe('mock')
+    expect(status.body.notes.join('\n')).toMatch(/不是真实飞书接入/)
+    expect(status.body.appIdMasked).toBeNull()
+    expect(status.body.appSecretConfigured).toBe(false)
+    expect(status.body).not.toHaveProperty('appSecret')
+    expect(JSON.stringify(status.body)).not.toMatch(/cli_[a-z0-9]/i)
+  })
+
+  it('keeps mock probe and sync in pending_verification even after a successful read', async () => {
+    const { app, pool } = await createFeishuApp()
+    const agent = await login(app, 'admin', TEST_ONLY_PASSWORDS.admin)
+    await saveMockSettings(agent)
+
+    const probed = await agent.post('/api/feishu-bitable/probe').expect(200)
+    expect(probed.body.capabilityStatus).toBe('pending_verification')
+    expect(probed.body.tables.plans.fieldMappingComplete).toBe(true)
+    expect(probed.body.discoveredTables).toEqual(expect.arrayContaining([
+      expect.objectContaining({ tableId: MOCK_PLAN_TABLE_ID, tableName: '客户计划' }),
+    ]))
+
+    const synced = await agent.post('/api/feishu-bitable/sync').expect(200)
+    expect(synced.body.status.capabilityStatus).toBe('pending_verification')
+    expect(synced.body.status.mode).toBe('mock')
+    expect(synced.body.summary).toMatchObject({
+      plansRead: 1,
+      plansUpserted: 1,
+      ordersRead: 1,
+      ordersUpserted: 1,
+      mappingIssues: [],
+    })
+
+    const plans = await pool.query<{ feishu_record_id: string; planning_buffer_pct: string; total_buffered_qty_ton: string }>(
+      `select feishu_record_id, planning_buffer_pct, total_buffered_qty_ton
+       from customer_plans
+       where status <> 'deleted'`,
+    )
+    expect(plans.rows).toEqual([expect.objectContaining({
+      feishu_record_id: MOCK_PLAN_RECORD_ID,
+    })])
+    expect(Number(plans.rows[0].planning_buffer_pct)).toBe(120)
+    expect(Number(plans.rows[0].total_buffered_qty_ton)).toBeGreaterThan(16)
+
+    const orders = await pool.query<{ feishu_record_id: string; remark: string | null }>(
+      `select feishu_record_id, remark from actual_pickups where status = 'posted'`,
+    )
+    expect(orders.rows).toEqual([expect.objectContaining({
+      feishu_record_id: MOCK_ORDER_RECORD_ID,
+      remark: '本地 Mock 订单，不是真实飞书数据',
+    })])
+  })
+
+  it('upserts by feishu record id and keeps a user-edited reserve percent', async () => {
+    const { app, pool } = await createFeishuApp()
+    const agent = await login(app, 'admin', TEST_ONLY_PASSWORDS.admin)
+    await saveMockSettings(agent)
+    await agent.post('/api/feishu-bitable/sync').expect(200)
+
+    const created = await pool.query<{ id: string; total_buffered_qty_ton: string }>(
+      `select id, total_buffered_qty_ton from customer_plans where feishu_record_id = $1`,
+      [MOCK_PLAN_RECORD_ID],
+    )
+    const baselineBuffered = Number(created.rows[0].total_buffered_qty_ton)
+    await agent.patch(`/api/customer-plans/${created.rows[0].id}`).send({ planningBufferPct: '150.00' }).expect(200)
+
+    await agent.post('/api/feishu-bitable/sync').expect(200)
+    await agent.post('/api/feishu-bitable/sync').expect(200)
+
+    const plans = await pool.query<{ id: string; planning_buffer_pct: string; total_buffered_qty_ton: string }>(
+      `select id, planning_buffer_pct, total_buffered_qty_ton
+       from customer_plans
+       where status <> 'deleted'`,
+    )
+    expect(plans.rows).toHaveLength(1)
+    expect(plans.rows[0].id).toBe(created.rows[0].id)
+    expect(Number(plans.rows[0].planning_buffer_pct)).toBe(150)
+    expect(Number(plans.rows[0].total_buffered_qty_ton)).toBeGreaterThan(baselineBuffered)
+
+    const orders = await pool.query<{ count: number }>(
+      `select count(*)::int as count from actual_pickups where status = 'posted'`,
+    )
+    expect(orders.rows[0].count).toBe(1)
+
+    const logs = await pool.query<{ action_type: string }>(
+      `select action_type from operation_logs where action_type in ('feishu_bitable_sync', 'update') and object_type in ('feishu_bitable', 'feishu_bitable_settings', 'customer_plan')`,
+    )
+    expect(logs.rows.some((row) => row.action_type === 'feishu_bitable_sync')).toBe(true)
+  })
+
+  it('records mapping failures instead of writing unknown master data', async () => {
+    const client: FeishuBitableClient = {
+      ...createMockFeishuBitableClient(),
+      async listRecords(_appToken, tableId) {
+        if (tableId !== MOCK_PLAN_TABLE_ID) return createMockFeishuBitableClient().listRecords(_appToken, tableId)
+        return [{
+          recordId: 'rec-unknown-customer',
+          fields: {
+            客户: '不存在的客户',
+            产品: '土维艺起酥油',
+            计划开始日期: '2026-10-01',
+            计划结束日期: '2026-10-31',
+            计划总量吨: 16,
+            分摊模板: '默认模板',
+          },
+        }]
+      },
+    }
+    const { app, pool } = await createFeishuApp(client)
+    const agent = await login(app, 'admin', TEST_ONLY_PASSWORDS.admin)
+    await agent.put('/api/feishu-bitable/settings').send({
+      bitableAppToken: MOCK_BITABLE_APP_TOKEN,
+      planTableId: MOCK_PLAN_TABLE_ID,
+    }).expect(200)
+
+    const synced = await agent.post('/api/feishu-bitable/sync').expect(200)
+    expect(synced.body.summary.plansUpserted).toBe(0)
+    expect(synced.body.summary.ordersUpserted).toBe(0)
+    expect(synced.body.summary.mappingIssues).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        table: 'plans',
+        recordId: 'rec-unknown-customer',
+        message: expect.stringContaining('无法匹配'),
+      }),
+    ]))
+    expect(synced.body.status.lastSyncStatus).toBe('failed')
+
+    const plans = await pool.query('select id from customer_plans where status <> \'deleted\'')
+    expect(plans.rowCount).toBe(0)
+  })
+
+  it('does not overwrite a manual order that shares the business key', async () => {
+    const { app, pool } = await createFeishuApp()
+    const agent = await login(app, 'admin', TEST_ONLY_PASSWORDS.admin)
+    await agent.post('/api/customer-orders').send({
+      customerId: 'CUST-001',
+      warehouseId: 'WH-001',
+      productId: 'SKU-001',
+      outboundDate: '2026-09-10',
+      qtyTon: 1.6,
+      remark: '手工订单',
+    }).expect(201)
+    await saveMockSettings(agent)
+
+    const synced = await agent.post('/api/feishu-bitable/sync').expect(200)
+    expect(synced.body.summary.ordersUpserted).toBe(0)
+    expect(synced.body.summary.mappingIssues[0]?.message).toMatch(/不会覆盖手工或 Excel/)
+
+    const orders = await pool.query<{ source: string; remark: string | null }>(
+      `select source, remark from actual_pickups where status = 'posted'`,
+    )
+    expect(orders.rows).toEqual([expect.objectContaining({ source: 'manual', remark: '手工订单' })])
+  })
+
+  it('rejects settings and sync without the matching permissions', async () => {
+    const { app, pool } = await createFeishuApp()
+    const viewer = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
+    await pool.query("update users set role = 'dashboard_viewer' where username = 'jessie'")
+
+    await viewer.get('/api/feishu-bitable/status').expect(403)
+    await viewer.put('/api/feishu-bitable/settings').send({
+      bitableAppToken: MOCK_BITABLE_APP_TOKEN,
+    }).expect(403)
+    await viewer.post('/api/feishu-bitable/sync').expect(403)
+
+    await pool.query("update users set role = 'planner' where username = 'jessie'")
+    await viewer.get('/api/feishu-bitable/status').expect(200)
+    await viewer.put('/api/feishu-bitable/settings').send({
+      bitableAppToken: MOCK_BITABLE_APP_TOKEN,
+    }).expect(403)
+  })
+
+  it('stores app credentials from settings and never echoes the secret', async () => {
+    const { app, pool } = await createFeishuApp()
+    const agent = await login(app, 'admin', TEST_ONLY_PASSWORDS.admin)
+    const secret = 'stoka-feishu-app-secret-for-local-tests-only-32b'
+
+    const saved = await agent.put('/api/feishu-bitable/settings').send({
+      appId: 'cli_stoka_local_test_app',
+      appSecret: secret,
+      bitableAppToken: MOCK_BITABLE_APP_TOKEN,
+      planTableId: MOCK_PLAN_TABLE_ID,
+      orderTableId: MOCK_ORDER_TABLE_ID,
+    }).expect(200)
+
+    expect(saved.body.appId).toBe('cli_stoka_local_test_app')
+    expect(saved.body.appSecretConfigured).toBe(true)
+    expect(saved.body.appIdMasked).toBe('cl****pp')
+    expect(saved.body).not.toHaveProperty('appSecret')
+    expect(JSON.stringify(saved.body)).not.toContain(secret)
+
+    const stored = await pool.query<{ app_id: string | null; app_secret: string | null }>(
+      'select app_id, app_secret from feishu_bitable_settings where id = $1',
+      ['default'],
+    )
+    expect(stored.rows[0]).toEqual({
+      app_id: 'cli_stoka_local_test_app',
+      app_secret: secret,
+    })
+
+    const logs = await pool.query<{ new_value: unknown }>(
+      `select new_value from operation_logs where object_type = 'feishu_bitable_settings'`,
+    )
+    expect(JSON.stringify(logs.rows)).not.toContain(secret)
+    expect(JSON.stringify(logs.rows)).toMatch(/appSecretConfigured/)
+  })
+})

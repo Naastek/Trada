@@ -104,6 +104,7 @@ export type CustomerPlanRow = {
   totalBufferExtraQtyTon: string
   source: string
   status: string
+  feishuRecordId?: string | null
   lifecycleStatus?: PlanLifecycleStatus
   orderHorizon?: string | null
   orderedQtyTon?: string
@@ -181,6 +182,7 @@ export type ActualPickupRow = {
   coverageShortageQtyTon?: string | null
   hasCoverageRisk?: boolean
   source: string
+  feishuRecordId?: string | null
   createdBy: string | null
   createdAt: string
   cancelledBy: string | null

@@ -113,7 +113,7 @@ const managedStokaUsers = [
 
 const defaultParameters = [
   ['safety_stock_ratio', 10, '默认安全库存比例', 'inventory'],
-  ['planning_buffer_pct', 120, '计划安全库存放大比例', 'inventory'],
+  ['planning_buffer_pct', 120, '预留库存百分比', 'inventory'],
   ['alert_runway_warning_days', 14, '库存见底预警天数 (P1)', 'alert'],
   ['alert_runway_critical_days', 7, '库存见底紧急天数 (P0)', 'alert'],
   ['overstock_dos_threshold_days', 60, '压仓 DOS 阈值', 'alert'],

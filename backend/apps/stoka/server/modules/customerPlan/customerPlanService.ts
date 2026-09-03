@@ -35,6 +35,7 @@ type CustomerPlanRow = {
   total_buffer_extra_qty_ton: string
   source: string
   status: string
+  feishu_record_id: string | null
   created_by: string | null
   created_at: unknown
   updated_at: unknown
@@ -79,6 +80,7 @@ type PreparedCustomerPlan = {
     totalBufferExtraQtyTon: string
     source: string
     status: string
+    feishuRecordId: string | null
   }
   splits: PreparedCustomerPlanSplit[]
 }
@@ -94,6 +96,7 @@ type CustomerPlanDefaults = {
   planningBufferPct?: unknown
   source?: string
   status?: string
+  feishuRecordId?: string | null
   splits?: Array<Record<string, unknown>>
 }
 
@@ -212,7 +215,7 @@ async function prepareCustomerPlanInput(
   }, product, '计划总量', '计划总箱数')
   const planningBufferInput = input.planningBufferPct ?? defaults.planningBufferPct
     ?? await getParameterNumber(pool, 'planning_buffer_pct', 120)
-  const planningBufferPct = planningBufferPercent(planningBufferInput, '计划放大比例')
+  const planningBufferPct = planningBufferPercent(planningBufferInput, '预留库存百分比')
 
   const splitInput = Array.isArray(input.splits) ? input : { ...input, splits: defaults.splits ?? [] }
   const splitDrafts: Array<{
@@ -301,9 +304,16 @@ async function prepareCustomerPlanInput(
       totalBufferExtraQtyTon: scale3FromMillis(totalBufferedMillis - totalMillis, '放大总增量'),
       source: String(input.source ?? defaults.source ?? 'manual'),
       status: String(input.status ?? defaults.status ?? 'active'),
+      feishuRecordId: optionalFeishuRecordId(input.feishuRecordId ?? defaults.feishuRecordId),
     },
     splits: preparedSplits,
   }
+}
+
+function optionalFeishuRecordId(value: unknown): string | null {
+  if (value === undefined || value === null) return null
+  const text = String(value).trim()
+  return text || null
 }
 
 function planDto(row: CustomerPlanRow, splits: CustomerPlanSplitRow[]) {
@@ -320,6 +330,7 @@ function planDto(row: CustomerPlanRow, splits: CustomerPlanSplitRow[]) {
     totalBufferExtraQtyTon: toFixedTon(toNumber(row.total_buffer_extra_qty_ton)),
     source: row.source,
     status: row.status,
+    feishuRecordId: row.feishu_record_id,
     createdBy: row.created_by,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -346,8 +357,8 @@ export async function createCustomerPlan(pool: Queryable, userId: string | undef
       `insert into customer_plans
         (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton,
          total_box_qty, planning_buffer_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton,
-         source, status, created_by)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+         source, status, feishu_record_id, created_by)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
        returning *`,
       [
         payload.id,
@@ -362,6 +373,7 @@ export async function createCustomerPlan(pool: Queryable, userId: string | undef
         payload.totalBufferExtraQtyTon,
         payload.source,
         payload.status,
+        payload.feishuRecordId,
         userId ?? null,
       ],
     )
@@ -426,6 +438,7 @@ export async function updateCustomerPlan(pool: Queryable, userId: string | undef
       planningBufferPct: current.planning_buffer_pct,
       source: current.source,
       status: current.status,
+      feishuRecordId: current.feishu_record_id,
       splits: currentSplits.rows.map((split) => ({
         id: split.id,
         warehouseId: split.warehouse_id,
@@ -447,6 +460,7 @@ export async function updateCustomerPlan(pool: Queryable, userId: string | undef
            total_buffer_extra_qty_ton = $10,
            source = $11,
            status = $12,
+           feishu_record_id = $13,
            updated_at = now()
        where id = $1
        returning *`,
@@ -463,6 +477,7 @@ export async function updateCustomerPlan(pool: Queryable, userId: string | undef
         payload.totalBufferExtraQtyTon,
         payload.source,
         payload.status,
+        payload.feishuRecordId,
       ],
     )
 

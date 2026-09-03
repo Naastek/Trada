@@ -38,7 +38,7 @@ describe('business input validation', () => {
   it('enforces the planning buffer business range', () => {
     expect(parsePlanningBufferPercentText('100')).toEqual({ ok: true, value: '100.00' })
     expect(parsePlanningBufferPercentText('9999.99')).toEqual({ ok: true, value: '9999.99' })
-    expect(parsePlanningBufferPercentText('99.99')).toEqual({ ok: false, message: '计划放大比例不能小于 100.00' })
+    expect(parsePlanningBufferPercentText('99.99')).toEqual({ ok: false, message: '预留库存百分比不能小于 100.00' })
   })
 
   it('validates required and optional positive int32 fields', () => {

@@ -41,6 +41,8 @@ describe('schema', () => {
       'customer_plan_split_templates',
       'customer_plan_split_template_lines',
       'actual_pickups',
+      'feishu_bitable_settings',
+      'feishu_bitable_sync_runs',
       'inventories',
       'inventory_import_templates',
       'inventory_import_previews',
@@ -312,6 +314,8 @@ describe('schema', () => {
       'public.platform_session_reauth_blocks',
       'public.inventory_import_previews',
       'public.inventory_import_templates',
+      'public.feishu_bitable_settings',
+      'public.feishu_bitable_sync_runs',
     ]))
   })
 

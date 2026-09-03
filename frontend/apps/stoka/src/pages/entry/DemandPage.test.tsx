@@ -13,6 +13,30 @@ vi.mock('../../api/client', async (importOriginal) => {
     downloadXlsx: vi.fn(async () => undefined),
     requestJson: vi.fn(async (url: string, init?: RequestInit) => {
       if (url.startsWith('/api/plan-order-comparison')) return planOrderComparisonResponse
+      if (url.startsWith('/api/feishu-bitable')) {
+        return {
+          capabilityStatus: 'unconfigured',
+          mode: 'mock',
+          credentialsConfigured: true,
+          appIdMasked: null,
+          bitableAppTokenConfigured: false,
+          bitableAppTokenMasked: null,
+          mapping: { plans: {}, orders: {} },
+          tables: {
+            plans: { configured: false, tableId: null, tableName: null, fieldMappingComplete: false, missingFieldLabels: [], lastReadAt: null, lastReadRecordCount: null, lastError: null, capabilityStatus: 'unconfigured' },
+            orders: { configured: false, tableId: null, tableName: null, fieldMappingComplete: false, missingFieldLabels: [], lastReadAt: null, lastReadRecordCount: null, lastError: null, capabilityStatus: 'unconfigured' },
+          },
+          discoveredTables: [],
+          lastProbeAt: null,
+          lastProbeStatus: null,
+          lastProbeError: null,
+          lastSyncAt: null,
+          lastSyncStatus: null,
+          lastSyncError: null,
+          lastSyncSummary: null,
+          notes: ['当前为本地 Mock，不是真实飞书接入。'],
+        }
+      }
       return actual.requestJson(url, init)
     }),
   }
@@ -261,9 +285,9 @@ describe('DemandPage template workflow UI', () => {
     expect(screen.getByLabelText('计划总量吨')).toHaveAttribute('min', '0.001')
     expect(screen.getByLabelText('计划总量吨')).toHaveAttribute('step', '0.001')
     expect(screen.getByLabelText('计划总箱数')).toHaveAttribute('max', '2147483647')
-    expect(screen.getByLabelText('计划放大比例 %')).toHaveAttribute('min', '100')
-    expect(screen.getByLabelText('计划放大比例 %')).toHaveAttribute('max', '9999.99')
-    expect(screen.getByLabelText('计划放大比例 %')).toHaveAttribute('step', '0.01')
+    expect(screen.getByLabelText('预留库存百分比 %')).toHaveAttribute('min', '100')
+    expect(screen.getByLabelText('预留库存百分比 %')).toHaveAttribute('max', '9999.99')
+    expect(screen.getByLabelText('预留库存百分比 %')).toHaveAttribute('step', '0.01')
   })
 
   it('gives the new plan preferred SKU selector enough width for the selected SKU label', async () => {

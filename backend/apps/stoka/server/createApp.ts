@@ -58,6 +58,11 @@ import {
 } from './modules/backup/backupService.js'
 import { createOperationLogRoutes } from './modules/operationLog/operationLogRoutes.js'
 import { createPlatformAdminRoutes } from './modules/platformAdminRoutes.js'
+import { createFeishuBitableRoutes } from './modules/feishuBitable/feishuBitableRoutes.js'
+import {
+  type FeishuBitableRuntime,
+  runtimeFromEnv,
+} from './modules/feishuBitable/feishuBitableSettings.js'
 
 type CreateAppOptions = {
   authBridgeSecret?: string
@@ -77,6 +82,7 @@ type CreateAppOptions = {
   restoreMaintenanceBarrier?: RestoreMaintenanceBarrier
   runtimeEnvironment?: string
   useMemorySession?: boolean
+  feishuBitableRuntime?: Partial<FeishuBitableRuntime>
 }
 
 function bridgeAuthErrorStatus(error: unknown): number | null {
@@ -325,6 +331,7 @@ export function createApp(options: CreateAppOptions = {}) {
   app.use('/api', createInspectionRoutes())
   app.use('/api', createBackupRoutes(backupOptions, restoreMaintenanceBarrier))
   app.use('/api', createOperationLogRoutes())
+  app.use('/api', createFeishuBitableRoutes(runtimeFromEnv(options.feishuBitableRuntime)))
   app.use('/api', async (request, response) => {
     response.status(404).json({ message: '接口不存在' })
     await completeMutationRequest(request)

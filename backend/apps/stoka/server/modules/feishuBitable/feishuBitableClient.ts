@@ -1,0 +1,116 @@
+export type FeishuBitableClient = {
+  listTables(appToken: string): Promise<Array<{ tableId: string; tableName: string }>>
+  listFields(appToken: string, tableId: string): Promise<Array<{ fieldId: string; fieldName: string; type: string }>>
+  listRecords(appToken: string, tableId: string): Promise<Array<{ recordId: string; fields: Record<string, unknown> }>>
+}
+
+type TokenCache = {
+  token: string
+  expiresAtMs: number
+}
+
+function jsonObject(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+}
+
+function requiredString(value: unknown, label: string): string {
+  const text = String(value ?? '').trim()
+  if (!text) throw new Error(`${label}缺失`)
+  return text
+}
+
+export function createLiveFeishuBitableClient(options: {
+  appId: string
+  appSecret: string
+  openApiBaseUrl: string
+  fetchImpl?: typeof fetch
+}): FeishuBitableClient {
+  const fetchImpl = options.fetchImpl ?? fetch
+  const baseUrl = options.openApiBaseUrl.replace(/\/$/, '')
+  let cache: TokenCache | null = null
+
+  async function tenantAccessToken(): Promise<string> {
+    if (cache && cache.expiresAtMs > Date.now() + 30_000) return cache.token
+    const response = await fetchImpl(`${baseUrl}/open-apis/auth/v3/tenant_access_token/internal`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ app_id: options.appId, app_secret: options.appSecret }),
+    })
+    const payload = jsonObject(await response.json().catch(() => null))
+    if (!response.ok || Number(payload.code ?? 1) !== 0) {
+      throw new Error(String(payload.msg ?? payload.message ?? `飞书鉴权失败（HTTP ${response.status}）`))
+    }
+    const token = requiredString(payload.tenant_access_token, '飞书 tenant_access_token')
+    const expireSeconds = Number(payload.expire ?? 7_200)
+    cache = {
+      token,
+      expiresAtMs: Date.now() + Math.max(60, expireSeconds) * 1_000,
+    }
+    return token
+  }
+
+  async function feishuGet(path: string): Promise<Record<string, unknown>> {
+    const token = await tenantAccessToken()
+    const response = await fetchImpl(`${baseUrl}${path}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    const payload = jsonObject(await response.json().catch(() => null))
+    if (!response.ok || Number(payload.code ?? 1) !== 0) {
+      throw new Error(String(payload.msg ?? payload.message ?? `飞书接口失败（HTTP ${response.status}）`))
+    }
+    return jsonObject(payload.data)
+  }
+
+  return {
+    async listTables(appToken) {
+      const data = await feishuGet(`/open-apis/bitable/v1/apps/${encodeURIComponent(appToken)}/tables?page_size=100`)
+      const items = Array.isArray(data.items) ? data.items : []
+      return items.map((item) => {
+        const row = jsonObject(item)
+        return {
+          tableId: requiredString(row.table_id, '多维表格 table_id'),
+          tableName: String(row.name ?? row.table_id).trim() || String(row.table_id),
+        }
+      })
+    },
+
+    async listFields(appToken, tableId) {
+      const data = await feishuGet(
+        `/open-apis/bitable/v1/apps/${encodeURIComponent(appToken)}/tables/${encodeURIComponent(tableId)}/fields?page_size=100`,
+      )
+      const items = Array.isArray(data.items) ? data.items : []
+      return items.map((item) => {
+        const row = jsonObject(item)
+        return {
+          fieldId: String(row.field_id ?? row.fieldId ?? ''),
+          fieldName: requiredString(row.field_name ?? row.fieldName, '多维表格字段名'),
+          type: String(row.type ?? 'unknown'),
+        }
+      })
+    },
+
+    async listRecords(appToken, tableId) {
+      const records: Array<{ recordId: string; fields: Record<string, unknown> }> = []
+      let pageToken = ''
+      for (let page = 0; page < 200; page += 1) {
+        const query = new URLSearchParams({ page_size: '500' })
+        if (pageToken) query.set('page_token', pageToken)
+        const data = await feishuGet(
+          `/open-apis/bitable/v1/apps/${encodeURIComponent(appToken)}/tables/${encodeURIComponent(tableId)}/records?${query.toString()}`,
+        )
+        const items = Array.isArray(data.items) ? data.items : []
+        for (const item of items) {
+          const row = jsonObject(item)
+          records.push({
+            recordId: requiredString(row.record_id ?? row.id, '飞书记录 ID'),
+            fields: jsonObject(row.fields),
+          })
+        }
+        if (data.has_more !== true) break
+        pageToken = String(data.page_token ?? '')
+        if (!pageToken) break
+      }
+      return records
+    },
+  }
+}

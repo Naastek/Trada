@@ -267,6 +267,20 @@
       "when": 1788363361574,
       "tag": "0037_left_venus",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1788423246591,
+      "tag": "0038_complete_medusa",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1788425622847,
+      "tag": "0039_steep_scarlet_spider",
+      "breakpoints": true
     }
   ]
 }

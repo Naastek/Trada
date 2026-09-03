@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData, type User } from '../../types'
@@ -25,6 +25,30 @@ vi.mock('../../api/client', async (importOriginal) => {
         summary: { plannedQtyTon: '50.000', orderQtyTon: '12.000', varianceQtyTon: '-38.000', fillRatePct: 24, rowCount: 1 },
         periods: [],
         rows: [],
+      }
+      if (url.startsWith('/api/feishu-bitable')) {
+        return {
+          capabilityStatus: 'unconfigured',
+          mode: 'mock',
+          credentialsConfigured: true,
+          appIdMasked: null,
+          bitableAppTokenConfigured: false,
+          bitableAppTokenMasked: null,
+          mapping: { plans: {}, orders: {} },
+          tables: {
+            plans: { configured: false, tableId: null, tableName: null, fieldMappingComplete: false, missingFieldLabels: [], lastReadAt: null, lastReadRecordCount: null, lastError: null, capabilityStatus: 'unconfigured' },
+            orders: { configured: false, tableId: null, tableName: null, fieldMappingComplete: false, missingFieldLabels: [], lastReadAt: null, lastReadRecordCount: null, lastError: null, capabilityStatus: 'unconfigured' },
+          },
+          discoveredTables: [],
+          lastProbeAt: null,
+          lastProbeStatus: null,
+          lastProbeError: null,
+          lastSyncAt: null,
+          lastSyncStatus: null,
+          lastSyncError: null,
+          lastSyncSummary: null,
+          notes: ['当前为本地 Mock，不是真实飞书接入。'],
+        }
       }
       return actual.requestJson(url, init)
     }),
@@ -152,7 +176,7 @@ describe('DemandOrderPage workspace', () => {
     expect(screen.getByRole('button', { name: '新增计划' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '客户订单记录' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新增订单' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '上传订单数据' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '上传订单数据（已退役）' })).not.toBeInTheDocument()
   })
 
   it('hides the plan section without demand permission', () => {
@@ -197,5 +221,31 @@ describe('DemandOrderPage workspace', () => {
     } finally {
       HTMLElement.prototype.scrollIntoView = originalScrollIntoView
     }
+  })
+
+  it('jumps from the plan/order workspace to Feishu connection settings through the URL', async () => {
+    const user = userEvent.setup()
+    const replaceState = vi.spyOn(window.history, 'replaceState')
+    const onOpenFeishuSettings = vi.fn()
+
+    render(
+      <DemandOrderPage
+        data={data}
+        reload={async () => undefined}
+        onOpenFeishuSettings={onOpenFeishuSettings}
+      />,
+    )
+
+    const buttons = await screen.findAllByRole('button', { name: '连接飞书多维表格' })
+    expect(buttons.length).toBeGreaterThanOrEqual(1)
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: '连接飞书多维表格' }).length).toBeGreaterThanOrEqual(2)
+    })
+    await user.click(screen.getAllByRole('button', { name: '连接飞书多维表格' })[0])
+
+    expect(onOpenFeishuSettings).toHaveBeenCalledTimes(1)
+    expect(replaceState.mock.calls.some(([, , url]) => (
+      String(url).includes('view=settings') && String(url).includes('section=feishu')
+    ))).toBe(true)
   })
 })

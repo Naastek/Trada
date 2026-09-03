@@ -249,7 +249,13 @@ function StokaWorkspace({
     if (view === 'full_matrix') {
       setWorkbenchSubview('matrix')
     }
+    replaceSearchParams({ section: null })
     setActiveView(view)
+  }
+
+  function openFeishuConnectionSettings() {
+    replaceSearchParams({ view: 'settings', section: 'feishu' })
+    setActiveView('settings')
   }
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('stoka:sidebar') === 'collapsed')
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
@@ -594,6 +600,7 @@ function StokaWorkspace({
             canReadOrders={hasStokaPermission(user, 'entry.outbound_registration.read', [...CUSTOMER_OPERATION_ROLES])}
             canEditOrders={hasStokaPermission(user, 'entry.outbound_registration.write', [...CUSTOMER_OPERATION_ROLES])}
             initialFocus={activeView === 'outbound_registration' ? 'orders' : 'plans'}
+            onOpenFeishuSettings={openFeishuConnectionSettings}
           />
         )
       case 'inventory':

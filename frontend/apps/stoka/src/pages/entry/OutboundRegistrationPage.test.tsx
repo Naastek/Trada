@@ -13,6 +13,30 @@ vi.mock('../../api/client', async (importOriginal) => {
     downloadXlsx: vi.fn(async () => undefined),
     requestJson: vi.fn(async (url: string, init?: RequestInit) => {
       if (url.startsWith('/api/plan-order-comparison')) return planOrderComparisonResponse
+      if (url.startsWith('/api/feishu-bitable')) {
+        return {
+          capabilityStatus: 'unconfigured',
+          mode: 'mock',
+          credentialsConfigured: true,
+          appIdMasked: null,
+          bitableAppTokenConfigured: false,
+          bitableAppTokenMasked: null,
+          mapping: { plans: {}, orders: {} },
+          tables: {
+            plans: { configured: false, tableId: null, tableName: null, fieldMappingComplete: false, missingFieldLabels: [], lastReadAt: null, lastReadRecordCount: null, lastError: null, capabilityStatus: 'unconfigured' },
+            orders: { configured: false, tableId: null, tableName: null, fieldMappingComplete: false, missingFieldLabels: [], lastReadAt: null, lastReadRecordCount: null, lastError: null, capabilityStatus: 'unconfigured' },
+          },
+          discoveredTables: [],
+          lastProbeAt: null,
+          lastProbeStatus: null,
+          lastProbeError: null,
+          lastSyncAt: null,
+          lastSyncStatus: null,
+          lastSyncError: null,
+          lastSyncSummary: null,
+          notes: ['当前为本地 Mock，不是真实飞书接入。'],
+        }
+      }
       return actual.requestJson(url, init)
     }),
   }
@@ -181,7 +205,7 @@ describe('OutboundRegistrationPage', () => {
     render(<OutboundRegistrationPage data={emptyData} reload={async () => undefined} />)
 
     const downloadButton = screen.getByRole('button', { name: '下载订单模板' })
-    const uploadButton = screen.getByRole('button', { name: '上传订单数据' })
+    const uploadButton = screen.getByRole('button', { name: '上传订单数据（已退役）' })
     const createButton = screen.getByRole('button', { name: '新增订单' })
 
     expect(downloadButton).toBeDisabled()
@@ -411,7 +435,7 @@ describe('OutboundRegistrationPage', () => {
     const headerActions = container.querySelector('.workspace-header .page-actions')
     expect(headerActions).not.toBeNull()
     expect(within(headerActions as HTMLElement).getByRole('button', { name: '下载订单模板' })).toBeInTheDocument()
-    expect(within(headerActions as HTMLElement).getByRole('button', { name: '上传订单数据' })).toBeInTheDocument()
+    expect(within(headerActions as HTMLElement).getByRole('button', { name: '上传订单数据（已退役）' })).toBeInTheDocument()
     expect(within(headerActions as HTMLElement).getByRole('button', { name: '新增订单' })).toHaveClass('primary-button')
     expect(screen.getByRole('group', { name: '计划与订单概览' })).toHaveClass('summary-strip--metrics')
     expect(screen.getByRole('button', { name: /当前客户订单/ })).toBeInTheDocument()
@@ -436,7 +460,7 @@ describe('OutboundRegistrationPage', () => {
     const recordsPanel = screen.getByRole('heading', { name: '客户订单记录' }).closest('section')
     expect(recordsPanel).not.toBeNull()
     expect(within(recordsPanel as HTMLElement).queryByRole('button', { name: '下载订单模板' })).not.toBeInTheDocument()
-    expect(within(recordsPanel as HTMLElement).queryByRole('button', { name: '上传订单数据' })).not.toBeInTheDocument()
+    expect(within(recordsPanel as HTMLElement).queryByRole('button', { name: '上传订单数据（已退役）' })).not.toBeInTheDocument()
     await user.click(within(headerActions as HTMLElement).getByRole('button', { name: '下载订单模板' }))
     expect(vi.mocked(downloadXlsx)).toHaveBeenCalledWith(
       '/api/customer-orders/template?customerId=CUST-002',
@@ -479,7 +503,7 @@ describe('OutboundRegistrationPage', () => {
 
     const customerGroup = screen.getByRole('group', { name: '客户' })
     await user.click(within(customerGroup).getByRole('button', { name: '正新鸡排' }))
-    await user.click(screen.getByRole('button', { name: '上传订单数据' }))
+    await user.click(screen.getByRole('button', { name: '上传订单数据（已退役）' }))
     await user.upload(screen.getByLabelText('已填写订单数据文件'), new File(['xlsx'], 'orders.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
     expect(screen.queryByRole('button', { name: '预检订单数据' })).not.toBeInTheDocument()
 

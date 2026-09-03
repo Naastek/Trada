@@ -17,7 +17,8 @@
     "db:migrate": "tsx server/db/migrate.ts",
     "db:migrate:server": "node dist-server/server/db/migrate.js",
     "db:seed": "tsx server/db/seed.ts",
-    "db:seed:server": "node dist-server/server/db/seed.js"
+    "db:seed:server": "node dist-server/server/db/seed.js",
+    "demo:feishu-bitable": "tsx scripts/prepare-feishu-bitable-demo.ts"
   },
   "dependencies": {
     "@trada/backend-kit": "file:../../../packages/backend-kit",

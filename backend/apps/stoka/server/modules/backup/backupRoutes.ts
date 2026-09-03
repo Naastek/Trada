@@ -51,6 +51,8 @@ const optionalBackupTableSet = new Set<string>([
   'customer_plan_split_templates',
   'customer_plan_split_template_lines',
   'actual_pickups',
+  'feishu_bitable_settings',
+  'feishu_bitable_sync_runs',
   'business_calendar_days',
   'coverage_period_cells',
   'shipment_import_mapping_revisions',
@@ -756,7 +758,7 @@ function normalizeBackupRow(table: (typeof backupTables)[number], row: Record<st
       }
     }
     if (key === 'planning_buffer_pct') {
-      return { ...row, label: '计划安全库存放大比例', category: 'inventory' }
+      return { ...row, label: '预留库存百分比', category: 'inventory' }
     }
     if (key === 'ciq_days') {
       return { ...row, label: 'CIQ 发证周期', category: 'time' }
@@ -768,6 +770,16 @@ function normalizeBackupRow(table: (typeof backupTables)[number], row: Record<st
 function restoreColumnValue(table: (typeof backupTables)[number], column: string, value: unknown) {
   if (table === 'parameters' && column === 'value_json') {
     return JSON.stringify(value)
+  }
+  if (
+    (table === 'feishu_bitable_settings' && (
+      column === 'field_mapping_json'
+      || column === 'last_probe_tables_json'
+      || column === 'last_sync_summary_json'
+    ))
+    || (table === 'feishu_bitable_sync_runs' && column === 'summary_json')
+  ) {
+    return value == null ? value : JSON.stringify(value)
   }
   return value
 }
