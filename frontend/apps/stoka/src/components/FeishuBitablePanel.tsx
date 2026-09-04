@@ -765,6 +765,21 @@ export function FeishuBitablePanel({
     }
   }
 
+  const autoProbedRef = useRef(false)
+  useEffect(() => {
+    if (autoProbedRef.current || busy || loading) return
+    if (!status?.credentialsConfigured || !status?.bitableAppTokenConfigured) return
+    if (panel !== 'plan-mapping' && panel !== 'order-mapping') return
+    const currentTableId = panel === 'plan-mapping' ? planTableId : orderTableId
+    if (!currentTableId) return
+    const currentTable = status.discoveredTables?.find((t) => t.tableId === currentTableId)
+    const hasOptions = currentTable?.fields?.some((f) => (f.options?.length ?? 0) > 0)
+    if (!hasOptions) {
+      autoProbedRef.current = true
+      void probe()
+    }
+  }, [busy, loading, panel, planTableId, orderTableId, status])
+
   async function sync() {
     setBusy(true)
     try {
@@ -976,13 +991,14 @@ export function FeishuBitablePanel({
                     </FormGrid>
                   ) : (
                     <p className="muted" style={{ fontSize: '0.875rem' }}>
-                      未探测到预设客户选项。可在下方输入飞书客户名称添加映射。
+                      未读取到预设客户选项。如飞书表中包含新选项，请点击上方「刷新飞书字段与选项」，或在下方补充添加。
                     </p>
                   )}
-                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', maxWidth: '420px' }}>
+                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', maxWidth: '420px', alignItems: 'center' }}>
+                    <span className="muted" style={{ fontSize: '0.8125rem', whiteSpace: 'nowrap' }}>+ 补充映射：</span>
                     <input
                       style={{ flex: 1, padding: '0.375rem 0.625rem', fontSize: '0.875rem', borderRadius: '4px', border: '1px solid var(--border-subtle, #cbd5e1)' }}
-                      placeholder="手动添加飞书客户选项"
+                      placeholder="输入未在上方列出的飞书名称"
                       value={newPlanCustomer}
                       onChange={(e) => setNewPlanCustomer(e.target.value)}
                       onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddPlanCustomer(); } }}
@@ -1015,13 +1031,14 @@ export function FeishuBitablePanel({
                     </FormGrid>
                   ) : (
                     <p className="muted" style={{ fontSize: '0.875rem' }}>
-                      未探测到预设产品选项。可在下方输入飞书产品名称添加映射。
+                      未读取到预设产品选项。如飞书表中包含新选项，请点击上方「刷新飞书字段与选项」，或在下方补充添加。
                     </p>
                   )}
-                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', maxWidth: '420px' }}>
+                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', maxWidth: '420px', alignItems: 'center' }}>
+                    <span className="muted" style={{ fontSize: '0.8125rem', whiteSpace: 'nowrap' }}>+ 补充映射：</span>
                     <input
                       style={{ flex: 1, padding: '0.375rem 0.625rem', fontSize: '0.875rem', borderRadius: '4px', border: '1px solid var(--border-subtle, #cbd5e1)' }}
-                      placeholder="手动添加飞书产品选项"
+                      placeholder="输入未在上方列出的飞书名称"
                       value={newPlanProduct}
                       onChange={(e) => setNewPlanProduct(e.target.value)}
                       onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddPlanProduct(); } }}
@@ -1115,13 +1132,14 @@ export function FeishuBitablePanel({
                     </FormGrid>
                   ) : (
                     <p className="muted" style={{ fontSize: '0.875rem' }}>
-                      未探测到预设客户选项。可在下方输入飞书客户名称添加映射。
+                      未读取到预设客户选项。如飞书表中包含新选项，请点击上方「刷新飞书字段与选项」，或在下方补充添加。
                     </p>
                   )}
-                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', maxWidth: '420px' }}>
+                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', maxWidth: '420px', alignItems: 'center' }}>
+                    <span className="muted" style={{ fontSize: '0.8125rem', whiteSpace: 'nowrap' }}>+ 补充映射：</span>
                     <input
                       style={{ flex: 1, padding: '0.375rem 0.625rem', fontSize: '0.875rem', borderRadius: '4px', border: '1px solid var(--border-subtle, #cbd5e1)' }}
-                      placeholder="手动添加飞书客户选项"
+                      placeholder="输入未在上方列出的飞书名称"
                       value={newOrderCustomer}
                       onChange={(e) => setNewOrderCustomer(e.target.value)}
                       onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddOrderCustomer(); } }}
@@ -1163,13 +1181,14 @@ export function FeishuBitablePanel({
                     </FormGrid>
                   ) : (
                     <p className="muted" style={{ fontSize: '0.875rem' }}>
-                      未探测到预设产品选项。可在下方输入飞书产品名称添加映射。
+                      未读取到预设产品选项。如飞书表中包含新选项，请点击上方「刷新飞书字段与选项」，或在下方补充添加。
                     </p>
                   )}
-                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', maxWidth: '420px' }}>
+                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', maxWidth: '420px', alignItems: 'center' }}>
+                    <span className="muted" style={{ fontSize: '0.8125rem', whiteSpace: 'nowrap' }}>+ 补充映射：</span>
                     <input
                       style={{ flex: 1, padding: '0.375rem 0.625rem', fontSize: '0.875rem', borderRadius: '4px', border: '1px solid var(--border-subtle, #cbd5e1)' }}
-                      placeholder="手动添加飞书产品选项"
+                      placeholder="输入未在上方列出的飞书名称"
                       value={newOrderProduct}
                       onChange={(e) => setNewOrderProduct(e.target.value)}
                       onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddOrderProduct(); } }}

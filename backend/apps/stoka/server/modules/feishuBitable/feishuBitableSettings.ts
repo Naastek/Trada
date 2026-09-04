@@ -95,7 +95,7 @@ export function resolveFeishuBitableClient(runtime: FeishuBitableRuntime): Feish
   return createLiveFeishuBitableClient({
     appId: runtime.appId,
     appSecret: runtime.appSecret,
-    openApiBaseUrl: runtime.openApiBaseUrl,
+    openApiBaseUrl: runtime.openApiBaseUrl || 'https://open.feishu.cn',
   })
 }
 

@@ -23,11 +23,11 @@ function requiredString(value: unknown, label: string): string {
 export function createLiveFeishuBitableClient(options: {
   appId: string
   appSecret: string
-  openApiBaseUrl: string
+  openApiBaseUrl?: string
   fetchImpl?: typeof fetch
 }): FeishuBitableClient {
   const fetchImpl = options.fetchImpl ?? fetch
-  const baseUrl = options.openApiBaseUrl.replace(/\/$/, '')
+  const baseUrl = (options.openApiBaseUrl?.trim() || 'https://open.feishu.cn').replace(/\/$/, '')
   let cache: TokenCache | null = null
 
   async function tenantAccessToken(): Promise<string> {

@@ -123,10 +123,34 @@ export function parsePlanMonthRange(value: unknown): { start: string; end: strin
 function matchIdentity<T extends MasterIdentity>(value: string, rows: T[], label: string): T {
   const text = normalizedIdentity(value)
   if (!text) throw new Error(`缺少${label}`)
-  const matches = rows.filter((row) => [row.id, row.code, row.name].map(normalizedIdentity).includes(text))
-  if (matches.length === 1) return matches[0]
-  if (matches.length === 0) throw new Error(`${label}“${value.trim()}”无法匹配 Stoka 主数据`)
-  throw new Error(`${label}“${value.trim()}”匹配到多条主数据，请改用编码`)
+  const exactMatches = rows.filter((row) => [row.id, row.code, row.name].map(normalizedIdentity).includes(text))
+  if (exactMatches.length === 1) return exactMatches[0]
+  if (exactMatches.length > 1) throw new Error(`${label}“${value.trim()}”匹配到多条主数据，请改用编码`)
+
+  if (label.includes('仓')) {
+    const pinyinMap: Record<string, string> = {
+      'shanghai': '02-sh',
+      'chongqing': '03-cq',
+      'wuhan': '04-wh',
+      'tianjin': '05-txg',
+      'xingang': '05-txg',
+      'qingdao': '06-qd',
+      'dalian': '09-dl',
+      'xiamen': '01-xm',
+      'shekou': '07-gzhp',
+      'huangpu': '07-gzhp',
+      'guangzhou': '07-gzhp',
+    }
+    const lower = text.toLowerCase()
+    for (const [key, codePrefix] of Object.entries(pinyinMap)) {
+      if (lower.includes(key)) {
+        const found = rows.find((r) => r.code.toLowerCase().includes(codePrefix.toLowerCase()))
+        if (found) return found
+      }
+    }
+  }
+
+  throw new Error(`${label}“${value.trim()}”无法匹配 Stoka 主数据`)
 }
 
 async function loadCustomers(pool: Queryable): Promise<MasterIdentity[]> {
@@ -257,7 +281,7 @@ export async function mapPlanRecords(
 
       const qtyText = unwrapFeishuText(fieldValue(record.fields, mapping.totalQtyTon))
       const boxText = unwrapFeishuText(fieldValue(record.fields, mapping.totalBoxQty))
-      if (!qtyText && !boxText) throw new Error('请填写计划总量吨或计划总箱数')
+      if (!qtyText && !boxText) throw new Error('计划总量（吨）未填写')
       const quantity = resolveProductQuantity(
         { qtyTon: qtyText || undefined, boxQty: boxText || undefined },
         product,
@@ -340,7 +364,7 @@ export async function mapOrderRecords(
       if (!outboundDate) throw new Error('出货日期无效')
       const qtyText = unwrapFeishuText(fieldValue(record.fields, mapping.qtyTon))
       const boxText = unwrapFeishuText(fieldValue(record.fields, mapping.boxQty))
-      if (!qtyText && !boxText) throw new Error('请填写订单吨数或订单箱数')
+      if (!qtyText && !boxText) throw new Error('订单吨数未填写')
       const quantity = resolveProductQuantity(
         { qtyTon: qtyText || undefined, boxQty: boxText || undefined },
         product,
