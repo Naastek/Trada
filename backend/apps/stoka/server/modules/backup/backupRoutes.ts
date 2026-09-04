@@ -21,6 +21,7 @@ import { runCalculation } from '../calculation/calculationService.js'
 import { assertProductCatalogIntegrity } from '../masterData/masterDataService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import { isExplicitUnsupportedAdvisoryLockError } from '../shared/advisoryLocks.js'
+import { planningBufferPercent } from '../shared/inputValidation.js'
 import {
   backupTables,
   createBackup,
@@ -718,6 +719,13 @@ function parseBackupPayload(raw: string): BackupPayload {
         throw new HttpError(400, '备份文件格式不正确')
       }
       if (table === 'alerts' && row.alert_type === 'backup_failure') continue
+      if (table === 'customer_plans') {
+        if (row.amplification_pct !== undefined) planningBufferPercent(row.amplification_pct, '备份中的计划放大比例')
+        if (row.amplification_revision !== undefined && (
+          typeof row.amplification_revision !== 'number' || !Number.isInteger(row.amplification_revision)
+          || row.amplification_revision < 0 || row.amplification_revision >= 2_147_483_647
+        )) throw new HttpError(400, '备份中的计划放大版本不正确')
+      }
       safeRows.push(row)
     }
     parsed.tables[table] = safeRows

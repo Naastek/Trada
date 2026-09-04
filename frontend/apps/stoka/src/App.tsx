@@ -20,7 +20,6 @@ import { dispatchToast } from './components/toastEvents'
 import { PlanModelSelector } from './components/PlanModelSelector'
 import { StokaFeishuFloatingSync } from './components/StokaFeishuFloatingSync'
 import { PlanScenarioControl } from './components/PlanScenarioControl'
-import { usePlanScenario } from './planScenario'
 import './components/globalPlanningTools.css'
 import { ContentRefreshTransition } from './components/ContentRefreshTransition'
 import { Button } from './components/Primitives'
@@ -271,8 +270,20 @@ function StokaWorkspace({
   const logoutProgressRef = useRef({ passAuthRevoked: false, localRevoked: false })
   const logoutInFlightRef = useRef(false)
   const restoreHardGateStartedRef = useRef(Boolean(initialRestoreReloginMarker))
-  const { data, loading, loadError, reload } = useAppData({ user })
-  const { scenario, changeScenario } = usePlanScenario(data.customers)
+  const { data, loading, loadError, planLoadError, reload, refreshSharedPlans } = useAppData({ user })
+  useEffect(() => {
+    const clearRetiredScenario = () => replaceSearchParams({ planScenario: null })
+    clearRetiredScenario()
+    window.addEventListener('popstate', clearRetiredScenario)
+    return () => window.removeEventListener('popstate', clearRetiredScenario)
+  }, [])
+
+  async function applyPlanAmplifications(items: Array<{ planId: string; amplificationPct: string; expectedRevision: number }>) {
+    await requestJson('/api/plan-amplifications', { method: 'PATCH', body: JSON.stringify({ items }) })
+    dispatchToast('计划放大已保存，所有有权限的同事均可查看。', 'success')
+    // Saving has committed. A failed refresh must not invite a second write.
+    if (!await refreshSharedPlans()) dispatchToast('计划放大已保存，请重新读取以核对最新比例。', 'info')
+  }
   const sessionExpired = useSessionGuard(!loggingOut && !restoreReloginRequired)
   const visibleNavGroups = useMemo(
     () =>
@@ -603,7 +614,6 @@ function StokaWorkspace({
             canReadOrders={hasStokaPermission(user, 'entry.outbound_registration.read', [...CUSTOMER_OPERATION_ROLES])}
             canEditOrders={hasStokaPermission(user, 'entry.outbound_registration.write', [...CUSTOMER_OPERATION_ROLES])}
             initialFocus={activeView === 'outbound_registration' ? 'orders' : 'plans'}
-            planScenario={scenario}
           />
         )
       case 'inventory':
@@ -769,9 +779,10 @@ function StokaWorkspace({
         user={user}
       />
       <div className="stoka-global-tools" aria-label="全局计划工具">
-        {data.customers.length > 0 ? (
-          <PlanScenarioControl customers={data.customers} products={data.products} bindings={data.bindings}
-            plans={data.customerPlans} value={scenario} onChange={changeScenario} />
+        {(hasStokaPermission(user, 'entry.demands.read', [...CUSTOMER_OPERATION_ROLES]) || canAccessView('full_matrix', user)) ? (
+          <PlanScenarioControl customers={data.customers} products={data.products} warehouses={data.warehouses}
+            plans={data.customerPlans} canEdit={hasStokaPermission(user, 'entry.demands.write', [...CUSTOMER_OPERATION_ROLES])} onApply={applyPlanAmplifications}
+            loading={loading} loadError={loadError || planLoadError} onReload={() => { void (loadError ? reload() : refreshSharedPlans()) }} />
         ) : null}
         <StokaFeishuFloatingSync user={user} onSynced={reload} />
       </div>

@@ -1,7 +1,7 @@
 import { badRequest, notFound } from '../../shared/errors.js'
 import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
 import type { Queryable } from '../../shared/types.js'
-import { assertCanAccessCustomer, getCustomerScope, requireAuth, requirePermission } from '../auth/permissions.js'
+import { assertCanAccessCustomer, getCustomerScope, requireAnyPermission, requireAuth, requirePermission } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import { normalizeBulkIds, requireAllowedPatch } from '../shared/bulkInput.js'
 import { createXlsxUpload, requireUploadedXlsx, sendXlsx } from '../shared/xlsxImportTransport.js'
@@ -9,7 +9,8 @@ import {
   getForecastWarningsForCustomerPlan,
   getForecastWarningsForCustomerPlans,
 } from '../warehouseInventory/warehouseInventoryService.js'
-import { createCustomerPlan, deleteCustomerPlan, listCustomerPlans, updateCustomerPlan } from './customerPlanService.js'
+import { createCustomerPlan, listCustomerPlans, updateCustomerPlan } from './customerPlanService.js'
+import { applyPlanAmplifications, parsePlanAmplificationChanges } from './planAmplificationService.js'
 import {
   confirmCustomerPlanSplitTemplateImport,
   createCustomerPlanSplitTemplateWorkbook,
@@ -104,6 +105,21 @@ export function createCustomerPlanRoutes() {
   const readPlans = requirePermission('entry.demands.read')
   const writePlans = [requireAuth, requirePermission('entry.demands.write')]
 
+  router.get('/plan-amplifications', requireAuth, requireAnyPermission(
+    'entry.demands.read', 'workbench.full_matrix.read', 'workbench.sku_timeline.read',
+  ), async (request, response, next) => {
+    try {
+      response.json({ rows: await listCustomerPlans(request.pool, await customerScopedFilters(request)) })
+    } catch (error) { next(error) }
+  })
+
+  router.patch('/plan-amplifications', ...writePlans, async (request, response, next) => {
+    try {
+      const changes = parsePlanAmplificationChanges(request.body?.items)
+      response.json(await withAutomaticCalculation(request, (client) => applyPlanAmplifications(client, request.currentUser, changes)))
+    } catch (error) { next(error) }
+  })
+
   router.get('/customer-plans', requireAuth, readPlans, async (request, response, next) => {
     try {
       response.json({ rows: await listCustomerPlans(request.pool, await customerScopedFilters(request)) })
@@ -171,22 +187,8 @@ export function createCustomerPlanRoutes() {
     }
   })
 
-  router.post('/customer-plans/bulk-delete', ...writePlans, async (request, response, next) => {
-    try {
-      const ids = normalizeBulkIds(request.body?.ids, '请选择要删除的客户计划')
-      response.json(await withAutomaticCalculation(request, async (client) => {
-        for (const id of ids) {
-          await assertCurrentPlanCustomerScope(client, request, id)
-        }
-        const rows = []
-        for (const id of ids) {
-          rows.push(await deleteCustomerPlan(client, request.currentUser?.id, id))
-        }
-        return { deletedCount: rows.length, rows }
-      }))
-    } catch (error) {
-      next(error)
-    }
+  router.post('/customer-plans/bulk-delete', ...writePlans, (_request, response) => {
+    response.status(410).json({ message: '请在飞书中删除计划，再同步计划与订单；此处不再提供删除。' })
   })
 
   router.get('/customer-plan-split-templates', requireAuth, readPlans, async (request, response, next) => {
@@ -249,17 +251,8 @@ export function createCustomerPlanRoutes() {
     }
   })
 
-  router.delete('/customer-plans/:id', ...writePlans, async (request, response, next) => {
-    try {
-      response.json(await withAutomaticCalculation(request, async (client) => {
-        await assertCurrentPlanCustomerScope(client, request, String(request.params.id))
-        return {
-          row: await deleteCustomerPlan(client, request.currentUser?.id, String(request.params.id)),
-        }
-      }))
-    } catch (error) {
-      next(error)
-    }
+  router.delete('/customer-plans/:id', ...writePlans, (_request, response) => {
+    response.status(410).json({ message: '请在飞书中删除计划，再同步计划与订单；此处不再提供删除。' })
   })
 
   return router

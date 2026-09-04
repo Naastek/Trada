@@ -3,8 +3,8 @@ import { emptyData, type AppData, type User } from './types'
 import {
   buildDemandOrderSummary,
   demandOrderWorkspaceGrants,
+  formatPlanPeriod,
   isAllCustomersScope,
-  planAmplificationForSplit,
   planRowsForCustomerScope,
   preferredCustomerId,
   resolveWorkspaceCustomerId,
@@ -35,6 +35,12 @@ describe('demandOrderWorkspace', () => {
     expect(resolveWorkspaceCustomerId(customers, user, 'CUST-001')).toBe('CUST-001')
     expect(resolveWorkspaceCustomerId(customers, user, 'CUST-MISSING')).toBe('CUST-002')
     expect(resolveWorkspaceCustomerId(customers, user, null)).toBe('CUST-002')
+  })
+
+  it('uses a single-line month label only for a true calendar-month plan', () => {
+    expect(formatPlanPeriod('2026-09-01', '2026-09-30', 2026)).toBe('9月份')
+    expect(formatPlanPeriod('2025-09-01', '2025-09-30', 2026)).toBe('2025年9月份')
+    expect(formatPlanPeriod('2026-09-02', '2026-09-30', 2026)).toBe('2026/09/02 至 2026/09/30')
   })
 
   it('summarizes current plans and near-term order coverage for one customer', () => {
@@ -152,16 +158,10 @@ describe('demandOrderWorkspace', () => {
     expect(buildDemandOrderSummary(data, 'CUST-001', '2026-09-03').riskShortageQtyTon).toBe(8)
   })
 
-  it('keeps the explicit all-customer scope and calculates only the supplied remaining plan tail', () => {
+  it('keeps the explicit all-customer scope', () => {
     expect(resolveWorkspaceCustomerId(customers, user, '__all_customers__')).toBe('__all_customers__')
     expect(isAllCustomersScope('__all_customers__')).toBe(true)
     expect(planRowsForCustomerScope([{ customerId: 'CUST-001' }, { customerId: 'CUST-002' }], '__all_customers__')).toHaveLength(2)
-    expect(planAmplificationForSplit({ remainingQtyTon: '12.500' }, 'CUST-001', { 'CUST-001': '120' })).toEqual({
-      percent: 120, remainingQtyTon: 12.5, extraQtyTon: 2.5, plannedQtyTon: 15,
-    })
-    expect(planAmplificationForSplit({}, 'CUST-001', { 'CUST-001': '120' })).toMatchObject({
-      remainingQtyTon: null, extraQtyTon: null, plannedQtyTon: null,
-    })
   })
 
   it('does not grant the opposite workspace permission from a one-sided key set', () => {

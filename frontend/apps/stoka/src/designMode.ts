@@ -631,6 +631,7 @@ function rowPayload(pathname: string) {
     '/api/parameters': designAppData.parameters,
     '/api/customer-plan-split-templates': designAppData.planSplitTemplates,
     '/api/customer-plans': designAppData.customerPlans,
+    '/api/plan-amplifications': designAppData.customerPlans,
     '/api/customer-orders': designAppData.actualPickups,
     '/api/inventories': designAppData.inventories,
     '/api/shipments': designAppData.shipments,
@@ -695,6 +696,10 @@ export function createStokaDesignModeFetch(): typeof fetch {
 
     if (rows && method === 'GET') {
       return jsonResponse({ rows })
+    }
+
+    if (pathname === '/api/plan-amplifications' && method !== 'GET') {
+      return jsonResponse({ message: '设计模式只展示静态计划。请使用本地共享计划演示服务验收保存与跨账号读取。' }, 409)
     }
 
     if (pathname === '/api/coverage/overview') {

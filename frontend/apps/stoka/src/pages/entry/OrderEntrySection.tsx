@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, Check, Edit3, History, Minus, Save, Trash2, X } from 'lucide-react'
+import { AlertTriangle, Check, Edit3, History, Minus, Save, X } from 'lucide-react'
 import { ActualPickupRow, AppData, Product, User } from '../../types'
-import { deleteJson, patchJson, requestJson } from '../../api/client'
+import { patchJson, requestJson } from '../../api/client'
 import { activeWarehouses, customerProducts, displayDate, kg, n, productName, productPackageUnit, ton, warehouseName } from '../../utils/format'
 import {
   Button,
@@ -21,7 +21,6 @@ import {
   RowActions,
 } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
-import { useConfirmDialog } from '@trada/ui/surfaces'
 import { PermissionGate } from '@trada/ui/states'
 import { OperationHistoryDialog, type OperationHistoryTarget } from '../../components/OperationHistoryDialog'
 import { hasStokaPermission } from '../../navigation'
@@ -98,12 +97,12 @@ export function OrderEntrySection({
   const [busy, setBusy] = useState(false)
   const [editingOrder, setEditingOrder] = useState<EditableOrder | null>(null)
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([])
+  const [orderBatchMode, setOrderBatchMode] = useState(false)
   const [bulkEditingOrders, setBulkEditingOrders] = useState(false)
   const [bulkOrderEditForm, setBulkOrderEditForm] = useState<BulkOrderEditForm>({
     warehouseId: '', productId: '', outboundDate: '', qtyTon: '', boxQty: '', updateRemark: false, remark: '',
   })
   const [historyTarget, setHistoryTarget] = useState<OperationHistoryTarget | null>(null)
-  const { confirm, confirmDialog } = useConfirmDialog()
   const canReadOperationHistory = user
     ? hasStokaPermission(user, 'system.operation_logs.read', ['admin', 'planner'])
     : false
@@ -133,6 +132,7 @@ export function OrderEntrySection({
   useEffect(() => {
     setEditingOrder(null)
     setSelectedOrderIds([])
+    setOrderBatchMode(false)
     setBulkEditingOrders(false)
   }, [customerId])
 
@@ -142,6 +142,12 @@ export function OrderEntrySection({
       return next.length === current.length ? current : next
     })
   }, [visibleOrderIds])
+
+  useEffect(() => {
+    if (!bulkEditingOrders || selectedVisibleOrderIds.length > 0) return
+    setBulkEditingOrders(false)
+    setMessage('所选订单已在同步后消失，未应用批量修改')
+  }, [bulkEditingOrders, selectedVisibleOrderIds])
 
   function payload(value: OrderEditForm, selectedCustomerId = customerId) {
     const { boxQty, ...rest } = value
@@ -179,53 +185,6 @@ export function OrderEntrySection({
 
   function updateEditForm(patch: Partial<OrderEditForm>) {
     setEditingOrder((prev) => prev ? { ...prev, form: { ...prev.form, ...patch } } : prev)
-  }
-
-  async function deleteOrder(id: string) {
-    const confirmed = await confirm({
-      title: '确认删除订单',
-      message: '确认删除这条客户订单？',
-      confirmLabel: '删除订单',
-    })
-    if (!confirmed) return
-    setMessage('')
-    setBusy(true)
-    try {
-      await deleteJson(`/api/customer-orders/${id}`)
-      await reload()
-      setSelectedOrderIds((current) => current.filter((selectedId) => selectedId !== id))
-      setMessage('客户订单已删除')
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : '删除失败')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function bulkDeleteOrders() {
-    if (!selectedVisibleOrderIds.length) return
-    const confirmed = await confirm({
-      title: '确认批量删除',
-      message: `确认删除 ${selectedVisibleOrderIds.length} 条客户订单？`,
-      impact: ['删除后这些订单将不再参与库存预测。'],
-      confirmLabel: '删除所选订单',
-    })
-    if (!confirmed) return
-    setMessage('')
-    setBusy(true)
-    try {
-      const result = await requestJson<{ deletedCount: number }>('/api/customer-orders/bulk-delete', {
-        method: 'POST',
-        body: JSON.stringify({ ids: selectedVisibleOrderIds }),
-      })
-      await reload()
-      setSelectedOrderIds([])
-      setMessage(`已删除 ${result.deletedCount} 条客户订单`)
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : '批量删除失败')
-    } finally {
-      setBusy(false)
-    }
   }
 
   function startBulkEditOrders() {
@@ -436,15 +395,28 @@ export function OrderEntrySection({
           </FormGrid>
         </Modal>
         {historyTarget ? <OperationHistoryDialog target={historyTarget} onClose={() => setHistoryTarget(null)} /> : null}
-        {confirmDialog}
         <div id={ORDER_TABLE_PANEL_ID}>
           <Panel
             title="客户订单记录"
-            hint="订单用于预测库存波动；实际库存仍以库存录入模块同步的数据为准。不同飞书记录 ID 分别保留，同一天同一仓库可以有多笔订单。新订单请在飞书维护后同步。"
+            hint="订单用于预测库存波动，不扣减实际库存。同一天同一仓库可有多笔订单；新增和删除请在飞书完成后同步。"
           >
+          {canEdit ? (
+            <div className="plan-table-mode__actions">
+              <Button
+                disabled={Boolean(editingOrder) || bulkEditingOrders}
+                onClick={() => {
+                  setOrderBatchMode((current) => !current)
+                  if (orderBatchMode) setSelectedOrderIds([])
+                }}
+              >
+                {orderBatchMode ? '退出批量操作' : '批量操作'}
+              </Button>
+              {orderBatchMode ? <span className="plan-table-mode__hint">仅支持批量修改；订单删除请在飞书完成后同步。</span> : null}
+            </div>
+          ) : null}
           <DataTable
             rows={tableRows as unknown as Record<string, unknown>[]}
-            bulkSelection={canEdit ? {
+            bulkSelection={canEdit && orderBatchMode ? {
               selectAllLabel: '选择全部订单',
               selectedCount: selectedVisibleOrderIds.length,
               totalCount: visibleOrderIds.length,
@@ -457,13 +429,6 @@ export function OrderEntrySection({
                 icon: <Edit3 size={15} />,
                 disabled: !selectedVisibleOrderIds.length || busy || Boolean(editingOrder),
                 onClick: startBulkEditOrders,
-              }, {
-                key: 'delete-orders',
-                label: '删除所选订单',
-                icon: <Trash2 size={15} />,
-                variant: 'danger',
-                disabled: !selectedVisibleOrderIds.length || busy || Boolean(editingOrder),
-                onClick: () => void bulkDeleteOrders(),
               }],
             } : undefined}
             rowClassName={(row) => {
@@ -473,7 +438,7 @@ export function OrderEntrySection({
               return order.isExpired ? 'data-row--muted' : undefined
             }}
             columns={[
-              ...(canEdit ? [{
+              ...(canEdit && orderBatchMode ? [{
                 key: 'select',
                 title: '选择',
                 width: 'compact-control' as const,
@@ -498,20 +463,20 @@ export function OrderEntrySection({
               { key: 'remark', title: '备注', width: 'wide-content', render: (row) => editableRemark(row as unknown as OrderTableRow) },
               {
                 key: 'status',
-                title: '状态',
-                width: 'status',
+                title: '订单状态',
+                width: 'wide-content',
                 render: (row) => <Badge value={orderStatus(row as unknown as ActualPickupRow)} />,
               },
               {
                 key: 'coverage',
                 title: '订单覆盖',
-                width: 'status',
+                width: 'wide-content',
                 render: (row) => <OrderCoverageChip row={row as unknown as OrderTableRow} />,
               },
               {
                 key: 'actions',
                 title: '操作',
-                width: 'wide-actions' as const,
+                width: 'compact-control' as const,
                 render: (row: Record<string, unknown>) => {
                   const order = row as unknown as OrderTableRow
                   if (canEdit && isEditing(order)) {
@@ -536,7 +501,6 @@ export function OrderEntrySection({
                         />
                       </PermissionGate>
                       {canEdit ? <IconButton icon={<Edit3 size={14} />} label="编辑订单" onClick={() => startEdit(order)} /> : null}
-                      {canEdit ? <IconButton disabled={busy} icon={<Trash2 size={14} />} label="删除订单" onClick={() => void deleteOrder(order.id)} /> : null}
                     </RowActions>
                   )
                 },

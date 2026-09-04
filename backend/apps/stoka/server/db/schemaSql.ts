@@ -149,6 +149,8 @@ CREATE TABLE IF NOT EXISTS customer_plans (
   total_qty_ton numeric(12,3) NOT NULL,
   total_box_qty integer NOT NULL,
   planning_buffer_pct numeric(6,2) NOT NULL DEFAULT 120,
+  amplification_pct numeric(6,2) NOT NULL DEFAULT 100 CHECK (amplification_pct >= 100 AND amplification_pct <= 9999.99),
+  amplification_revision integer NOT NULL DEFAULT 0 CHECK (amplification_revision >= 0),
   total_buffered_qty_ton numeric(12,3) NOT NULL,
   total_buffer_extra_qty_ton numeric(12,3) NOT NULL,
   source text NOT NULL DEFAULT 'manual',

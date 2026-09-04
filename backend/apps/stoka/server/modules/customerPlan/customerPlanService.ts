@@ -17,6 +17,12 @@ import { assertExpectedProductPackaging } from '../shared/productPackaging.js'
 
 const postgresInt32Maximum = 2_147_483_647
 
+export function assertPlanRevisionCanAdvance(revision: number) {
+  if (!Number.isInteger(revision) || revision < 0 || revision >= postgresInt32Maximum) {
+    badRequest('计划版本已达到安全上限，无法继续修改；请联系管理员处理。')
+  }
+}
+
 type ProductRow = {
   id: string
   box_weight_kg: string
@@ -32,6 +38,8 @@ type CustomerPlanRow = {
   total_qty_ton: string
   total_box_qty: number
   planning_buffer_pct: string
+  amplification_pct: string
+  amplification_revision: number
   total_buffered_qty_ton: string
   total_buffer_extra_qty_ton: string
   source: string
@@ -332,6 +340,8 @@ function planDto(row: CustomerPlanRow, splits: CustomerPlanSplitRow[]) {
     totalQtyTon: toFixedTon(toNumber(row.total_qty_ton)),
     totalBoxQty: Number(row.total_box_qty),
     planningBufferPct: Number(row.planning_buffer_pct).toFixed(2),
+    amplificationPct: Number(row.amplification_pct).toFixed(2),
+    amplificationRevision: Number(row.amplification_revision),
     totalBufferedQtyTon: toFixedTon(toNumber(row.total_buffered_qty_ton)),
     totalBufferExtraQtyTon: toFixedTon(toNumber(row.total_buffer_extra_qty_ton)),
     source: row.source,
@@ -427,6 +437,7 @@ export async function updateCustomerPlan(pool: Queryable, userId: string | undef
     )
     const current = currentResult.rows[0]
     if (!current) notFound('客户计划不存在')
+    assertPlanRevisionCanAdvance(Number(current.amplification_revision))
 
     const currentSplits = await client.query<CustomerPlanSplitRow>(
       'select * from customer_plan_splits where plan_id = $1 order by warehouse_id',
@@ -466,6 +477,7 @@ export async function updateCustomerPlan(pool: Queryable, userId: string | undef
            source = $11,
            status = $12,
            feishu_record_id = $13,
+           amplification_revision = amplification_revision + 1,
            updated_at = now()
        where id = $1
        returning *`,
@@ -527,6 +539,11 @@ export async function updateCustomerPlan(pool: Queryable, userId: string | undef
 export async function listCustomerPlans(pool: Queryable, filters: Record<string, unknown>) {
   const clauses = ["p.status <> 'deleted'"]
   const params: unknown[] = []
+  if (Array.isArray(filters.planIds)) {
+    if (filters.planIds.length === 0) return []
+    const placeholders = filters.planIds.map((id) => { params.push(String(id)); return `$${params.length}` })
+    clauses.push(`p.id in (${placeholders.join(', ')})`)
+  }
   for (const [field, column] of [
     ['customerId', 'p.customer_id'],
     ['productId', 'p.product_id'],
@@ -671,6 +688,7 @@ export type PlanSupplyInputRow = {
   planEndDate: string
   splitQtyTon: number
   bufferedQtyTon: number
+  amplificationPct?: number
   horizon: string | null
   lifecycleStatus: PlanLifecycleStatus
   remainingStartDate: string | null
@@ -759,6 +777,7 @@ export async function listPlanSupplyInputs(
     plan_end_date: unknown
     split_qty_ton: string
     buffered_qty_ton: string
+    amplification_pct: string
     customer_name?: string
     warehouse_name?: string
     product_name?: string
@@ -772,6 +791,7 @@ export async function listPlanSupplyInputs(
             p.plan_end_date,
             s.split_qty_ton,
             s.buffered_qty_ton,
+            p.amplification_pct,
             c.customer_name,
             warehouse.warehouse_name,
             product.product_name
@@ -803,6 +823,7 @@ export async function listPlanSupplyInputs(
       splitQtyTon: toNumber(row.split_qty_ton),
       // Historical reserve fields remain stored, but never contribute to runtime demand.
       bufferedQtyTon: toNumber(row.split_qty_ton),
+      amplificationPct: toNumber(row.amplification_pct),
       horizon,
       lifecycleStatus: derivePlanLifecycleStatus(lifecycle),
       remainingStartDate: remaining?.start ?? null,
@@ -824,6 +845,7 @@ export function expandPlanSupplyDemands(
     const totalDays = daysBetween(row.planStartDate, row.planEndDate) + 1
     if (totalDays <= 0) continue
     const splitRate = row.splitQtyTon / totalDays
+    const amplifiedRate = splitRate * (row.amplificationPct ?? 100) / 100
 
     if (planModel === 'daily_linear') {
       for (let cursor = row.remainingStartDate; cursor <= row.remainingEndDate; cursor = addDays(cursor, 1)) {
@@ -836,7 +858,7 @@ export function expandPlanSupplyDemands(
           demandDate: cursor,
           weekStart: startOfIsoWeek(cursor),
           weekEnd: endOfIsoWeek(cursor),
-          bufferedQtyTon: splitRate,
+          bufferedQtyTon: amplifiedRate,
           splitQtyTon: splitRate,
         })
       }
@@ -857,7 +879,7 @@ export function expandPlanSupplyDemands(
         demandDate: cursor,
         weekStart: startOfIsoWeek(cursor),
         weekEnd,
-        bufferedQtyTon: splitRate * segmentDays,
+        bufferedQtyTon: amplifiedRate * segmentDays,
         splitQtyTon: splitRate * segmentDays,
       })
       cursor = addDays(weekEnd, 1)

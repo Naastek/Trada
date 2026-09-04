@@ -217,6 +217,8 @@ describe('DemandOrderPage order workflow UI', () => {
 
     render(<OrderWorkspace data={noCommonData} reload={async () => undefined} />)
     await user.click(within(screen.getByRole('group', { name: '客户' })).getByRole('button', { name: '全部客户' }))
+    const recordsPanel = screen.getByRole('heading', { name: '客户订单记录' }).closest('section') as HTMLElement
+    await user.click(within(recordsPanel).getByRole('button', { name: '批量操作' }))
     await user.click(screen.getByRole('checkbox', { name: '选择订单 PICKUP-001' }))
     await user.click(screen.getByRole('checkbox', { name: '选择订单 PICKUP-003' }))
     await user.click(screen.getByRole('button', { name: '修改所选订单' }))
@@ -474,17 +476,14 @@ describe('DemandOrderPage order workflow UI', () => {
     expect(within(recordsPanel as HTMLElement).queryByRole('button', { name: '订单 Excel 兼容导入' })).not.toBeInTheDocument()
   })
 
-  it('bulk deletes selected customer orders from the records table', async () => {
+  it('only exposes order selection after explicit bulk mode and never exposes local delete actions', async () => {
     const user = userEvent.setup()
     const bulkData: AppData = {
       ...data,
       actualPickups: [pickupRow, secondPickupRow],
     }
-    const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
-      const href = String(url)
-      if (href.endsWith('/api/customer-orders/bulk-delete') && init?.method === 'POST') {
-        return jsonResponse({ deletedCount: 2, rows: [] })
-      }
+    const fetchMock = vi.fn(async (url: RequestInfo | URL) => {
+      void url
       return jsonResponse({ rows: [] })
     })
     vi.stubGlobal('fetch', fetchMock)
@@ -492,23 +491,33 @@ describe('DemandOrderPage order workflow UI', () => {
 
     render(<OrderWorkspace data={bulkData} reload={reload} />)
 
-    await user.click(screen.getByRole('checkbox', { name: '选择订单 PICKUP-001' }))
-    await user.click(screen.getByRole('checkbox', { name: '选择订单 PICKUP-002' }))
-    await user.click(screen.getByRole('button', { name: '删除所选订单' }))
-    const confirmDialog = await screen.findByRole('dialog', { name: '确认批量删除' })
-    expect(within(confirmDialog).getByText('确认删除 2 条客户订单？')).toBeInTheDocument()
-    await user.click(within(confirmDialog).getByRole('button', { name: '删除所选订单' }))
+    expect(screen.queryByRole('checkbox', { name: '选择订单 PICKUP-001' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '删除所选订单' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '删除订单' })).not.toBeInTheDocument()
 
-    await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(
-        expect.stringContaining('/api/customer-orders/bulk-delete'),
-        expect.objectContaining({
-          method: 'POST',
-          body: JSON.stringify({ ids: ['PICKUP-001', 'PICKUP-002'] }),
-        }),
-      )
-    })
-    expect(reload).toHaveBeenCalledTimes(1)
+    const recordsPanel = screen.getByRole('heading', { name: '客户订单记录' }).closest('section') as HTMLElement
+    await user.click(within(recordsPanel).getByRole('button', { name: '批量操作' }))
+    await user.click(screen.getByRole('checkbox', { name: '选择订单 PICKUP-001' }))
+    expect(screen.getByRole('button', { name: '修改所选订单' })).toBeInTheDocument()
+    await user.click(within(recordsPanel).getByRole('button', { name: '退出批量操作' }))
+    expect(screen.queryByRole('checkbox', { name: '选择订单 PICKUP-001' })).not.toBeInTheDocument()
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/customer-orders/bulk-delete'))).toBe(false)
+  })
+
+  it('keeps present order selections across a refreshed array and closes a bulk edit if its source order disappears', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(<OrderWorkspace data={data} reload={async () => undefined} />)
+    const recordsPanel = screen.getByRole('heading', { name: '客户订单记录' }).closest('section') as HTMLElement
+    await user.click(within(recordsPanel).getByRole('button', { name: '批量操作' }))
+    await user.click(screen.getByRole('checkbox', { name: '选择订单 PICKUP-001' }))
+
+    rerender(<OrderWorkspace data={{ ...data, actualPickups: data.actualPickups.map((order) => ({ ...order })) }} reload={async () => undefined} />)
+    expect(screen.getByRole('checkbox', { name: '选择订单 PICKUP-001' })).toHaveAttribute('aria-checked', 'true')
+
+    await user.click(screen.getByRole('button', { name: '修改所选订单' }))
+    expect(screen.getByRole('dialog', { name: '修改所选订单' })).toBeInTheDocument()
+    rerender(<OrderWorkspace data={{ ...data, actualPickups: [] }} reload={async () => undefined} />)
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '修改所选订单' })).not.toBeInTheDocument())
   })
 
   it('bulk edits selected customer orders with one shared patch', async () => {
@@ -524,6 +533,8 @@ describe('DemandOrderPage order workflow UI', () => {
 
     render(<OrderWorkspace data={data} reload={reload} />)
 
+    const recordsPanel = screen.getByRole('heading', { name: '客户订单记录' }).closest('section') as HTMLElement
+    await user.click(within(recordsPanel).getByRole('button', { name: '批量操作' }))
     await user.click(screen.getByRole('checkbox', { name: '选择订单 PICKUP-001' }))
     await user.click(screen.getByRole('button', { name: '修改所选订单' }))
     const dialog = await screen.findByRole('dialog', { name: '修改所选订单' })

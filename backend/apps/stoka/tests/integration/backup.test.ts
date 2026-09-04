@@ -12,6 +12,7 @@ import {
   recoverStaleRunningBackups,
   runAutomaticBackupCycle,
   STALE_RUNNING_BACKUP_FAILURE_MESSAGE,
+  backupTables,
 } from '../../server/modules/backup/backupService'
 import { addDays, today } from '../../server/shared/dates'
 import type { Queryable, TransactionCapable } from '../../server/shared/types'
@@ -3333,6 +3334,42 @@ describe('backup api', () => {
     const cells = await pool.query<{ count: string }>('select count(*)::text as count from coverage_period_cells')
     expect(Number(runs.rows[0]?.count ?? 0)).toBeGreaterThan(0)
     expect(Number(cells.rows[0]?.count ?? 0)).toBeGreaterThan(0)
+  })
+
+  it('preserves shared plan amplification in backups and defaults legacy backups without rewriting original quantities', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    await agent.post('/api/customer-plans').send({ id: 'PLAN-BACKUP-AMP', customerId: 'CUST-001', productId: 'SKU-001',
+      planStartDate: today(), planEndDate: addDays(today(), 7), totalQtyTon: 16,
+      splits: [{ warehouseId: 'WH-001', splitQtyTon: 16 }] }).expect(201)
+    const tables: Record<string, Record<string, unknown>[]> = {}
+    for (const table of backupTables) tables[table] = (await pool.query(`select * from ${table}`)).rows
+    const plan = tables.customer_plans.find((row) => row.id === 'PLAN-BACKUP-AMP')!
+    const payload = { schemaVersion: 3, createdAt: new Date().toISOString(), tables }
+    for (const invalid of [99, 10000, '100.001', null, true]) {
+      plan.amplification_pct = invalid
+      await agent.post('/api/backups/import').attach('file', Buffer.from(JSON.stringify(payload)), 'invalid-amplification.json').expect(400)
+    }
+    plan.amplification_pct = '150.00'
+    plan.amplification_revision = -1
+    await agent.post('/api/backups/import').attach('file', Buffer.from(JSON.stringify(payload)), 'invalid-revision.json').expect(400)
+    plan.amplification_revision = 2_147_483_647
+    await agent.post('/api/backups/import').attach('file', Buffer.from(JSON.stringify(payload)), 'exhausted-revision.json').expect(400)
+    plan.amplification_revision = 2
+    const updated = await agent.post('/api/backups/import').attach('file', Buffer.from(JSON.stringify(payload)), 'shared-amplification.json').expect(201)
+    await agent.post(`/api/backups/${updated.body.row.id}/restore`).send({ confirmation: '确认恢复' }).expect(200)
+    let restored = (await pool.query("select amplification_pct, amplification_revision, total_qty_ton from customer_plans where id='PLAN-BACKUP-AMP'")).rows[0]
+    expect(Number(restored.amplification_pct)).toBe(150)
+    expect(restored.amplification_revision).toBe(2)
+    expect(Number(restored.total_qty_ton)).toBe(16)
+    delete plan.amplification_pct
+    delete plan.amplification_revision
+    const legacy = await agent.post('/api/backups/import').attach('file', Buffer.from(JSON.stringify(payload)), 'legacy-amplification.json').expect(201)
+    await agent.post(`/api/backups/${legacy.body.row.id}/restore`).send({ confirmation: '确认恢复' }).expect(200)
+    restored = (await pool.query("select amplification_pct, amplification_revision, total_qty_ton from customer_plans where id='PLAN-BACKUP-AMP'")).rows[0]
+    expect(Number(restored.amplification_pct)).toBe(100)
+    expect(restored.amplification_revision).toBe(0)
+    expect(Number(restored.total_qty_ton)).toBe(16)
   })
 
   it('rejects imported backups with missing tables before restore', async () => {

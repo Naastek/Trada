@@ -5,6 +5,7 @@ import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import { today } from '../../server/shared/dates'
 import { coveragePeriods } from '../../server/modules/coverage/coverageService'
+import { deleteCustomerPlan } from '../../server/modules/customerPlan/customerPlanService'
 import { createSeededTestApp } from '../fixtures/testApp'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
@@ -97,7 +98,10 @@ describe('coverage redesigned read model', () => {
       shortageQtyTon: '24.000',
     })
 
-    await agent.delete('/api/customer-plans/PLAN-CLEAR-WAREHOUSE-SKU').expect(200)
+    await agent.delete('/api/customer-plans/PLAN-CLEAR-WAREHOUSE-SKU').expect(410)
+    // Source synchronization owns deletion; keep coverage cleanup tested through that internal service.
+    await deleteCustomerPlan(pool, 'USER-ADMIN', 'PLAN-CLEAR-WAREHOUSE-SKU')
+    await agent.post('/api/calculation/run').send({}).expect(200)
 
     const activePlans = await pool.query<{ count: string }>(
       "select count(*)::text as count from customer_plans where status = 'active'",

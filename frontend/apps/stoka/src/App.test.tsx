@@ -3212,8 +3212,8 @@ describe('App account management', () => {
     expect(within(headerActions as HTMLElement).getByRole('button', { name: /管理分摊模板/ })).toBeInTheDocument()
   })
 
-  it('keeps the plan amplification control global when leaving the plan workspace', async () => {
-    window.history.replaceState(null, '', '/?view=demands&planScenario=%7B%22CUST-001%22%3A%22150%22%7D')
+  it('keeps shared plan settings global and discards obsolete personal ratios without losing other navigation state', async () => {
+    window.history.replaceState(null, '', '/?view=demands&keep=yes&planScenario=%7B%22CUST-001%22%3A%22150%22%7D#anchor')
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
       if (url === '/api/me') return jsonResponse({ user: adminUser })
@@ -3227,7 +3227,9 @@ describe('App account management', () => {
     await userEvent.setup().click(within(screen.getByRole('navigation', { name: '主导航' })).getByRole('button', { name: '系统设置' }))
     await screen.findByRole('heading', { level: 1, name: '系统设置' })
     expect(within(screen.getByLabelText('全局计划工具')).getByRole('button', { name: /计划放大/ })).toBeInTheDocument()
-    expect(JSON.parse(new URLSearchParams(window.location.search).get('planScenario') ?? '{}')).toEqual({ 'CUST-001': '150' })
+    expect(new URLSearchParams(window.location.search).has('planScenario')).toBe(false)
+    expect(new URLSearchParams(window.location.search).get('keep')).toBe('yes')
+    expect(window.location.hash).toBe('#anchor')
   })
 
   it('opens the unified plan and order workspace from the legacy order bookmark', async () => {
@@ -3331,7 +3333,7 @@ describe('App account management', () => {
         ])
       }
 
-      if (url === '/api/customer-plans') {
+      if (url === '/api/plan-amplifications') {
         return rowsResponse([
           {
             id: 'PLAN-TST',

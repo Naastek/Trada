@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { QueryResult, QueryResultRow } from 'pg'
 import { createApp } from '../../server/createApp'
 import { createCustomerOrder } from '../../server/modules/actualPickup/actualPickupService'
+import { createCustomerPlan } from '../../server/modules/customerPlan/customerPlanService'
 import type { Queryable, TransactionCapable, TransactionClient } from '../../server/shared/types'
 import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import { createSnapshotCapableTestPool } from '../fixtures/testDb'
@@ -164,7 +165,25 @@ describe('Stoka bulk mutations', () => {
     expect(events.findIndex((event) => event.startsWith('update:'))).toBeGreaterThan(1)
   })
 
-  it('updates and deletes customer plans in stable batches and returns aggregate forecast warnings', async () => {
+  it('rolls back shared amplification and its audit when automatic calculation fails', async () => {
+    const database = await createSnapshotCapableTestPool()
+    await createCustomerPlan(database.pool, 'USER-ADMIN', planPayload('PLAN-AMP-ROLLBACK'))
+    const wrapped: Queryable = { query: (text, values) => {
+      if (/insert into calculation_runs/i.test(text)) throw new Error('Injected amplification calculation failure')
+      return database.pool.query(text, values)
+    } }
+    const app = await createListeningTestServer(createApp({ pool: snapshotTransactionPool(wrapped, database.snapshot), useMemorySession: true }))
+    const agent = await loginAdmin(app)
+    const auditBefore = (await database.pool.query('select count(*)::int as count from operation_logs')).rows
+    await agent.patch('/api/plan-amplifications').send({ items: [{ planId: 'PLAN-AMP-ROLLBACK', amplificationPct: 150, expectedRevision: 0 }] }).expect(500)
+    const row = (await database.pool.query("select amplification_pct, amplification_revision from customer_plans where id='PLAN-AMP-ROLLBACK'")).rows[0]
+    expect(Number(row.amplification_pct)).toBe(100)
+    expect(row.amplification_revision).toBe(0)
+    expect((await database.pool.query('select count(*)::int as count from operation_logs')).rows).toEqual(auditBefore)
+    expect((await database.pool.query('select count(*)::int as count from calculation_runs')).rows[0].count).toBe(0)
+  })
+
+  it('updates customer plans in stable batches and retires manual bulk deletion', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
     await agent.post('/api/customer-plans').send(planPayload('PLAN-BULK-A', { totalQtyTon: '900000.000' })).expect(201)
@@ -181,11 +200,11 @@ describe('Stoka bulk mutations', () => {
 
     const deleted = await agent.post('/api/customer-plans/bulk-delete').send({
       ids: ['PLAN-BULK-B', 'PLAN-BULK-A', 'PLAN-BULK-A'],
-    }).expect(200)
-    expect(deleted.body.deletedCount).toBe(2)
+    }).expect(410)
+    expect(deleted.body.message).toContain('飞书')
     expect((await pool.query<{ count: number }>(
       "select count(*)::int as count from customer_plans where id like 'PLAN-BULK-%' and status = 'deleted'",
-    )).rows[0]?.count).toBe(2)
+    )).rows[0]?.count).toBe(0)
     await agent.post('/api/customer-plans/bulk-update').send({ ids: ['PLAN-BULK-A'], patch: {} }).expect(400)
     await agent.post('/api/customer-plans/bulk-update').send({
       ids: ['PLAN-BULK-A'], patch: { customerId: 'CUST-002' },

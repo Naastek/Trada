@@ -183,9 +183,10 @@ describe('getFullMatrix', () => {
       (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty,
        buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
       values ('SPLIT-ROUNDING', 'PLAN-ROUNDING', 'CUST-1', 'WH-SH', 'PROD-1', 0.2, 20, 0.24, 24, 0.04)`)
+    await pool.query("update customer_plans set amplification_pct = 150 where id = 'PLAN-ROUNDING'")
     const result = await getFullMatrix(pool, {
       from: '2026-06-01', to: '2026-06-01', today: '2026-06-01', grain: 'day',
-      planModel: 'daily_linear', planScenario: { 'CUST-1': '150' },
+      planModel: 'daily_linear',
     })
     expect(result.rows[0].cells['2026-06-01']).toMatchObject({
       projectedBalanceQtyTon: '0.000', status: 'covered', riskLevel: null, intraPeriodStockoutDate: null,
@@ -224,15 +225,15 @@ describe('getFullMatrix', () => {
          (select sum(on_hand_qty_ton)::text from inventories) as inventory`,
     )
 
+    await pool.query("update customer_plans set amplification_pct = 150 where id = 'PLAN-SCENARIO-SERVICE'")
     const matrix = await getFullMatrix(pool, {
       from: '2026-06-01',
       to: '2026-06-07',
       grain: 'week',
       today: '2026-06-01',
-      planScenario: { 'CUST-1': '150' },
     })
     const cell = matrix.rows[0].cells['2026-06-01']
-    expect(matrix.planScenario).toEqual({ 'CUST-1': '150.00' })
+    expect(matrix.planScenario).toEqual({})
     expect(cell).toMatchObject({
       customerOrderQtyTon: '10.000',
       plannedQtyTon: '75.000',
@@ -249,9 +250,8 @@ describe('getFullMatrix', () => {
       from: '2026-06-01',
       to: '2026-06-07',
       today: '2026-06-01',
-      planScenario: { 'CUST-1': '150' },
     })
-    expect(detail.context.planScenario).toEqual({ 'CUST-1': '150.00' })
+    expect(detail.context.planScenario).toEqual({})
     expect(detail.orders.map((order) => order.qtyTon)).toEqual(['10.000'])
     expect(detail.plans.reduce((sum, plan) => sum + Number(plan.periodPlannedQtyTon), 0)).toBe(75)
     expect(detail.plans.reduce((sum, plan) => sum + Number(plan.periodBufferedQtyTon), 0)).toBe(75)
@@ -259,12 +259,12 @@ describe('getFullMatrix', () => {
     const trend = await getSkuTrend(pool, {
       customerId: 'CUST-1', productId: 'PROD-1', warehouseId: 'WH-SH',
       from: '2026-06-01', to: '2026-06-07', today: '2026-06-01',
-      planScenario: { 'CUST-1': '150' },
     })
-    expect(trend.planScenario).toEqual({ 'CUST-1': '150.00' })
+    expect(trend.planScenario).toEqual({})
     expect(trend.points.reduce((sum, point) => sum + Number(point.plannedQtyTon), 0)).toBe(75)
     expect(trend.points.reduce((sum, point) => sum + Number(point.customerOrderQtyTon), 0)).toBe(10)
 
+    await pool.query("update customer_plans set amplification_pct = 100 where id = 'PLAN-SCENARIO-SERVICE'")
     const baseline = await getFullMatrix(pool, {
       from: '2026-06-01', to: '2026-06-07', grain: 'week', today: '2026-06-01',
     })

@@ -221,6 +221,8 @@ export const customerPlans = pgTable(
     planEndDate: date('plan_end_date').notNull(),
     totalQtyTon: numeric('total_qty_ton', { precision: 12, scale: 3 }).notNull(),
     totalBoxQty: integer('total_box_qty').notNull(),
+    amplificationPct: numeric('amplification_pct', { precision: 6, scale: 2 }).notNull().default(sql`100`),
+    amplificationRevision: integer('amplification_revision').notNull().default(0),
     planningBufferPct: numeric('planning_buffer_pct', { precision: 6, scale: 2 }).notNull().default('120'),
     totalBufferedQtyTon: numeric('total_buffered_qty_ton', { precision: 12, scale: 3 }).notNull(),
     totalBufferExtraQtyTon: numeric('total_buffer_extra_qty_ton', { precision: 12, scale: 3 }).notNull(),
@@ -231,6 +233,8 @@ export const customerPlans = pgTable(
     ...timestamps,
   },
   (table) => [
+    check('customer_plans_amplification_pct_check', sql`${table.amplificationPct} >= 100 and ${table.amplificationPct} <= 9999.99`),
+    check('customer_plans_amplification_revision_check', sql`${table.amplificationRevision} >= 0`),
     index('idx_customer_plans_active_start_window').on(
       table.planStartDate,
       table.planEndDate,

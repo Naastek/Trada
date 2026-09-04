@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   AppData,
   Binding,
@@ -16,63 +16,105 @@ import {
 } from '../types'
 import { canAccessView, hasStokaPermission } from '../navigation'
 import { requestErrorMessage, rows } from '../api/client'
+import { useAutoDataSync } from './useAutoDataSync'
+import { CUSTOMER_OPERATION_ROLES } from '../demandOrderWorkspace'
 
 export function useAppData({ user }: { user: User }) {
   const [data, setData] = useState<AppData>(emptyData)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
+  const [planLoadError, setPlanLoadError] = useState('')
+  const requestSequence = useRef(0)
+  const planRequestSequence = useRef(0)
+  const reloadInFlight = useRef(0)
+  const readsSharedPlans = hasStokaPermission(user, 'entry.demands.read', [...CUSTOMER_OPERATION_ROLES])
+    || canAccessView('full_matrix', user) || canAccessView('sku_trend', user)
 
   async function reload(options: { signal?: AbortSignal } = {}) {
+    const sequence = ++requestSequence.current
+    planRequestSequence.current += 1
+    reloadInFlight.current += 1
     const requestInit = options.signal ? { signal: options.signal } : undefined
-    setLoadError('')
-    const readsBroadWorkbench = ['coverage_board', 'warehouse_inventory', 'full_matrix', 'sku_trend']
-      .some((viewId) => canAccessView(viewId, user))
-    const readsCustomerOperations =
-      canAccessView('demands', user) ||
-      canAccessView('outbound_registration', user) ||
-      canAccessView('customer_workbench', user)
-    // Inventory and transit are protected business data. Workbench access may
-    // use aggregate endpoints, but never authorizes either raw data request.
-    const readsInventory = hasStokaPermission(user, 'entry.inventory.read', ['admin', 'sales_assistant', 'upstream_china', 'key_account'])
-    const readsShipments = hasStokaPermission(user, 'entry.shipments.read', ['admin', 'sales_assistant', 'upstream_singapore', 'key_account'])
-    const [
-      products,
-      customers,
-      warehouses,
-      bindings,
-      parameters,
-      planSplitTemplates,
-      customerPlans,
-      actualPickups,
-      inventories,
-      shipments,
-    ] = await Promise.all([
-      rows<Product>('/api/products', requestInit),
-      readsBroadWorkbench || readsCustomerOperations ? rows<Customer>('/api/customers', requestInit) : Promise.resolve([]),
-      rows<WarehouseRow>('/api/warehouses', requestInit),
-      readsCustomerOperations ? rows<Binding>('/api/product-customer-bindings', requestInit) : Promise.resolve([]),
-      rows<ParameterRow>('/api/parameters', requestInit),
-      readsCustomerOperations ? rows<CustomerPlanSplitTemplateRow>('/api/customer-plan-split-templates', requestInit) : Promise.resolve([]),
-      readsCustomerOperations ? rows<CustomerPlanRow>('/api/customer-plans', requestInit) : Promise.resolve([]),
-      readsCustomerOperations ? rows<ActualPickupRow>('/api/customer-orders', requestInit) : Promise.resolve([]),
-      readsInventory ? rows<InventoryRow>('/api/inventories', requestInit) : Promise.resolve([]),
-      readsShipments ? rows<ShipmentRow>('/api/shipments', requestInit) : Promise.resolve([]),
-    ])
-    setData({
-      products,
-      customers,
-      warehouses,
-      bindings,
-      parameters,
-      planSplitTemplates,
-      customerPlans,
-      actualPickups,
-      inventories,
-      shipments,
-      backups: [],
-      logs: [],
-    })
+    try {
+      const readsBroadWorkbench = ['coverage_board', 'warehouse_inventory', 'full_matrix', 'sku_trend']
+        .some((viewId) => canAccessView(viewId, user))
+      const readsCustomerOperations =
+        canAccessView('demands', user) ||
+        canAccessView('outbound_registration', user) ||
+        canAccessView('customer_workbench', user)
+      // Inventory and transit are protected business data. Workbench access may
+      // use aggregate endpoints, but never authorizes either raw data request.
+      const readsInventory = hasStokaPermission(user, 'entry.inventory.read', ['admin', 'sales_assistant', 'upstream_china', 'key_account'])
+      const readsShipments = hasStokaPermission(user, 'entry.shipments.read', ['admin', 'sales_assistant', 'upstream_singapore', 'key_account'])
+      const [
+        products,
+        customers,
+        warehouses,
+        bindings,
+        parameters,
+        planSplitTemplates,
+        customerPlans,
+        actualPickups,
+        inventories,
+        shipments,
+      ] = await Promise.all([
+        rows<Product>('/api/products', requestInit),
+        readsBroadWorkbench || readsCustomerOperations ? rows<Customer>('/api/customers', requestInit) : Promise.resolve([]),
+        rows<WarehouseRow>('/api/warehouses', requestInit),
+        readsCustomerOperations ? rows<Binding>('/api/product-customer-bindings', requestInit) : Promise.resolve([]),
+        rows<ParameterRow>('/api/parameters', requestInit),
+        readsCustomerOperations ? rows<CustomerPlanSplitTemplateRow>('/api/customer-plan-split-templates', requestInit) : Promise.resolve([]),
+        readsSharedPlans ? rows<CustomerPlanRow>('/api/plan-amplifications', requestInit) : Promise.resolve([]),
+        readsCustomerOperations ? rows<ActualPickupRow>('/api/customer-orders', requestInit) : Promise.resolve([]),
+        readsInventory ? rows<InventoryRow>('/api/inventories', requestInit) : Promise.resolve([]),
+        readsShipments ? rows<ShipmentRow>('/api/shipments', requestInit) : Promise.resolve([]),
+      ])
+      if (options.signal?.aborted || sequence !== requestSequence.current) return
+      setLoadError('')
+      setPlanLoadError('')
+      setData({
+        products,
+        customers,
+        warehouses,
+        bindings,
+        parameters,
+        planSplitTemplates,
+        customerPlans,
+        actualPickups,
+        inventories,
+        shipments,
+        backups: [],
+        logs: [],
+      })
+    } catch (error) {
+      if (!options.signal?.aborted && sequence === requestSequence.current) {
+        setLoadError(requestErrorMessage(error, '数据刷新失败，请重新读取。'))
+      }
+      throw error
+    } finally {
+      reloadInFlight.current -= 1
+    }
   }
+
+  async function refreshSharedPlans() {
+    if (!readsSharedPlans || reloadInFlight.current) return false
+    const sequence = ++planRequestSequence.current
+    try {
+      const plans = await rows<CustomerPlanRow>('/api/plan-amplifications')
+      if (sequence !== planRequestSequence.current) return false
+      setPlanLoadError('')
+      setData((previous) => JSON.stringify(previous.customerPlans) === JSON.stringify(plans)
+        ? previous : { ...previous, customerPlans: plans })
+      return true
+    } catch (error) {
+      if (sequence === planRequestSequence.current) setPlanLoadError(requestErrorMessage(error, '共享计划读取失败，请重新读取。'))
+      return false
+    }
+  }
+
+  // Refresh only shared plans: replacing parameter/master-data arrays would erase
+  // unrelated unsaved forms. Keep unchanged plan identities and ignore old reads.
+  useAutoDataSync(refreshSharedPlans, { enabled: !loading && readsSharedPlans })
 
   useEffect(() => {
     const controller = new AbortController()
@@ -87,10 +129,10 @@ export function useAppData({ user }: { user: User }) {
           setLoading(false)
         }
       })
-    return () => controller.abort()
+    return () => { controller.abort(); requestSequence.current += 1; planRequestSequence.current += 1 }
     // Initial bootstrap only; operational views own logs and backups independently.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  return { data, loading, loadError, reload }
+  return { data, loading, loadError, planLoadError, reload, refreshSharedPlans }
 }

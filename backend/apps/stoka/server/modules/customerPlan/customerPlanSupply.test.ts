@@ -169,6 +169,12 @@ describe('expandPlanSupplyWeeklyDemands', () => {
 })
 
 describe('expandPlanSupplyDemands', () => {
+  it.each(PLAN_MODELS)('applies a saved per-plan ratio once only to the future unclaimed tail for %s', (model) => {
+    const points = expandPlanSupplyDemands([supplyRow({ amplificationPct: 150, bufferedQtyTon: 1200,
+      horizon: '2026-06-10', remainingStartDate: '2026-06-11' })], model)
+    expect(points.reduce((sum, point) => sum + point.splitQtyTon, 0)).toBeCloseTo(1000 * 20 / 30)
+    expect(points.reduce((sum, point) => sum + point.bufferedQtyTon, 0)).toBeCloseTo(1000)
+  })
   it.each(PLAN_MODELS)('ignores legacy reserve values for the %s baseline', (model) => {
     expect(expandPlanSupplyDemands([supplyRow({ bufferedQtyTon: 1200 })], model))
       .toEqual(expandPlanSupplyDemands([supplyRow({ bufferedQtyTon: 1000 })], model))

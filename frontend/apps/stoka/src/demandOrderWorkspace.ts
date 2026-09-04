@@ -39,6 +39,31 @@ export function planRowsForCustomerScope<T extends { customerId: string }>(rows:
   return isAllCustomersScope(customerId) ? rows : rows.filter((row) => row.customerId === customerId)
 }
 
+/**
+ * A full calendar month is operationally a monthly plan, rather than two dates
+ * users need to scan. Keep non-month ranges exact and include a year outside
+ * the current planning year so historical records remain unambiguous.
+ */
+export function formatPlanPeriod(planStartDate: string, planEndDate: string, currentYear = new Date().getFullYear()) {
+  const start = new Date(`${planStartDate}T00:00:00.000Z`)
+  const end = new Date(`${planEndDate}T00:00:00.000Z`)
+  if (
+    Number.isNaN(start.getTime())
+    || Number.isNaN(end.getTime())
+    || start.getUTCDate() !== 1
+    || start.getUTCFullYear() !== end.getUTCFullYear()
+    || start.getUTCMonth() !== end.getUTCMonth()
+  ) {
+    return `${planStartDate.replaceAll('-', '/')} 至 ${planEndDate.replaceAll('-', '/')}`
+  }
+  const monthEnd = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0))
+  if (end.getTime() !== monthEnd.getTime()) {
+    return `${planStartDate.replaceAll('-', '/')} 至 ${planEndDate.replaceAll('-', '/')}`
+  }
+  const month = start.getUTCMonth() + 1
+  return start.getUTCFullYear() === currentYear ? `${month}月份` : `${start.getUTCFullYear()}年${month}月份`
+}
+
 export function bulkOrderProductOptions(
   data: AppData,
   orders: Array<Pick<ActualPickupRow, 'customerId'>>,
@@ -57,27 +82,6 @@ export function bulkOrderProductOptions(
     customerIds,
     products: customerProducts(data, firstCustomerId).filter((product) => sharedProductIds.has(product.id)),
   }
-}
-
-export type PlanAmplification = {
-  percent: number
-  extraQtyTon: number | null
-  remainingQtyTon: number | null
-  plannedQtyTon: number | null
-}
-
-export function planAmplificationForSplit(
-  split: { remainingQtyTon?: unknown },
-  customerId: string,
-  planScenario: Record<string, string> | undefined,
-): PlanAmplification {
-  const rawPercent = Number(planScenario?.[customerId] ?? 100)
-  const percent = Number.isFinite(rawPercent) && rawPercent >= 0 ? rawPercent : 100
-  const rawRemaining = split.remainingQtyTon
-  if (rawRemaining == null || rawRemaining === '') return { percent, remainingQtyTon: null, extraQtyTon: null, plannedQtyTon: null }
-  const remainingQtyTon = n(rawRemaining)
-  const extraQtyTon = Number(Math.max(0, remainingQtyTon * (percent / 100 - 1)).toFixed(6))
-  return { percent, remainingQtyTon, extraQtyTon, plannedQtyTon: remainingQtyTon + extraQtyTon }
 }
 
 export function addDays(date: string, days: number) {

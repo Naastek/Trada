@@ -23,6 +23,37 @@ function splitMigration(sql: string): string[] {
 }
 
 describe('schema', () => {
+  it('adds plan amplification with new-column-only checks matching the generated snapshot', async () => {
+    const migration = await readFile(new URL('../../drizzle/0042_confused_bastion.sql', import.meta.url), 'utf8')
+    const snapshot = JSON.parse(await readFile(new URL('../../drizzle/meta/0042_snapshot.json', import.meta.url), 'utf8'))
+    const table = snapshot.tables['public.customer_plans']
+    const statements = splitMigration(migration)
+    // Existing-table ADD CONSTRAINT is not forward-compatible. These checks only
+    // constrain newly introduced columns and must stay inline with their defaults.
+    expect(statements).toHaveLength(2)
+    for (const statement of statements) {
+      expect(statement).toMatch(/^ALTER TABLE "customer_plans" ADD COLUMN /)
+      expect(statement).toContain(' DEFAULT ')
+      expect(statement).toContain(' NOT NULL CONSTRAINT ')
+    }
+    for (const constraint of Object.values(table.checkConstraints) as Array<{ name: string; value: string }>) {
+      expect(migration).toContain(`CONSTRAINT "${constraint.name}" CHECK (${constraint.value})`)
+    }
+    expect(Number(table.columns.amplification_pct.default)).toBe(100)
+    expect(table.columns.amplification_revision.default).toBe(0)
+    const database = newDb()
+    database.public.none(`create table customer_plans (id text primary key, total_qty_ton numeric(12,3), planning_buffer_pct numeric(6,2));
+      insert into customer_plans values ('LEGACY-PLAN', 16, 120)`)
+    for (const statement of statements) database.public.none(statement)
+    // pg-mem's old primary-key index retains pre-ALTER row objects; inspect the
+    // table scan to verify default backfill instead of that emulator-only cache.
+    expect(database.public.one('select * from customer_plans')).toEqual({
+      id: 'LEGACY-PLAN', total_qty_ton: 16, planning_buffer_pct: 120, amplification_pct: 100, amplification_revision: 0,
+    })
+    database.public.none("update customer_plans set amplification_pct=150, amplification_revision=1 where id='LEGACY-PLAN'")
+    expect(() => database.public.none("update customer_plans set amplification_pct=99 where id='LEGACY-PLAN'")).toThrow()
+    expect(() => database.public.none("update customer_plans set amplification_revision=-1 where id='LEGACY-PLAN'")).toThrow()
+  })
   it('creates warehouse-first core tables and removes the old customer DC model', async () => {
     const pool = await createTestPool(false)
     const result = await pool.query<{ table_name: string }>(

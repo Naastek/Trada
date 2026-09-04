@@ -274,7 +274,7 @@ describe('InventoryTimelinePage', () => {
     expect(screen.getByRole('combobox', { name: '选择客户' })).toBeInTheDocument()
   })
 
-  it('passes the complete URL-backed plan scenario to the SKU trend and reloads when the global scenario changes', async () => {
+  it('ignores legacy URL scenarios and reloads the shared saved-plan trend on a data-change event', async () => {
     const requests: URL[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       requests.push(new URL(String(input), window.location.origin))
@@ -283,43 +283,39 @@ describe('InventoryTimelinePage', () => {
         from: '2026-06-01', to: '2026-06-08', openingInventoryQtyTon: '100.000', openingInventoryWarning: null, points: [],
       })
     })
-    const firstScenario = JSON.stringify({ 'CUST-001': '120.00', 'CUST-002': '130.00' })
-    const secondScenario = JSON.stringify({ 'CUST-001': '180.00', 'CUST-002': '140.00' })
-    window.history.replaceState(null, '', `/?planScenario=${encodeURIComponent(firstScenario)}`)
+    const legacyScenario = JSON.stringify({ 'CUST-001': '120.00', 'CUST-002': '130.00' })
+    window.history.replaceState(null, '', `/?planScenario=${encodeURIComponent(legacyScenario)}`)
     render(<InventoryTimelinePage data={data} initialContext={{ productId: 'SKU-001', from: '2026-06-01', to: '2026-06-08' }} />)
 
     await waitFor(() => expect(requests).toHaveLength(1))
-    expect(requests[0].searchParams.get('planScenario')).toBe(firstScenario)
+    expect(requests[0].searchParams.has('planScenario')).toBe(false)
 
-    window.history.replaceState(null, '', `/?planScenario=${encodeURIComponent(secondScenario)}`)
-    window.dispatchEvent(new Event('stoka:plan-amplification-change'))
+    window.dispatchEvent(new Event('stoka:data-changed'))
     await waitFor(() => expect(requests).toHaveLength(2))
-    expect(requests[1].searchParams.get('planScenario')).toBe(secondScenario)
+    expect(requests[1].searchParams.has('planScenario')).toBe(false)
   })
 
-  it('does not let a delayed old scenario trend response overwrite the newest response', async () => {
+  it('does not let a delayed pre-refresh trend response overwrite the shared-plan refresh', async () => {
     let resolveFirst: (response: Response) => void = () => {}
     let resolveSecond: (response: Response) => void = () => {}
     const firstResponse = new Promise<Response>((resolve) => { resolveFirst = resolve })
     const secondResponse = new Promise<Response>((resolve) => { resolveSecond = resolve })
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const from = new URL(String(input), window.location.origin).searchParams.get('from')
-      if (from === '2026-06-01') return firstResponse
-      if (from === '2026-06-02') return secondResponse
-      return jsonResponse({
-        productId: 'SKU-001', customerId: null, warehouseId: null,
-        from: '2026-06-01', to: '2026-06-08', openingInventoryQtyTon: '100.000', openingInventoryWarning: null, points: [],
-      })
+    let calls = 0
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls += 1
+      if (calls === 1) return firstResponse
+      if (calls === 2) return secondResponse
+      return jsonResponse({ productId: 'SKU-001', customerId: null, warehouseId: null, from: '2026-06-01', to: '2026-06-08', openingInventoryQtyTon: '100.000', openingInventoryWarning: null, points: [] })
     })
     window.history.replaceState(null, '', '/')
-    const { rerender } = render(<InventoryTimelinePage data={data} initialContext={{ productId: 'SKU-001', from: '2026-06-01', to: '2026-06-08' }} />)
-    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => new URL(String(input), window.location.origin).searchParams.get('from') === '2026-06-01')).toBe(true))
-    rerender(<InventoryTimelinePage data={data} initialContext={{ productId: 'SKU-001', from: '2026-06-02', to: '2026-06-08' }} />)
-    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => new URL(String(input), window.location.origin).searchParams.get('from') === '2026-06-02')).toBe(true))
+    render(<InventoryTimelinePage data={data} initialContext={{ productId: 'SKU-001', from: '2026-06-01', to: '2026-06-08' }} />)
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    window.dispatchEvent(new Event('stoka:data-changed'))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
 
     await act(async () => { resolveSecond(jsonResponse({
       productId: 'SKU-001', customerId: null, warehouseId: null,
-      from: '2026-06-02', to: '2026-06-08', openingInventoryQtyTon: '222.000', openingInventoryWarning: null, points: [],
+      from: '2026-06-01', to: '2026-06-08', openingInventoryQtyTon: '222.000', openingInventoryWarning: null, points: [],
     })) })
     expect(await screen.findByRole('button', { name: '期初库存，222 吨，查看明细' })).toBeInTheDocument()
     await act(async () => { resolveFirst(jsonResponse({

@@ -53,6 +53,12 @@ describe('Stoka Design Mode', () => {
     expect(globalThis.fetch).toBe(productionFetch)
   })
 
+  it('does not claim shared plan settings were saved by the static design fixture', async () => {
+    const response = await createStokaDesignModeFetch()('/api/plan-amplifications', { method: 'PATCH' })
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject({ message: expect.stringContaining('静态计划') })
+  })
+
   it('auto-precheck fixtures cover inventory transit and plan templates', async () => {
     const designFetch = createStokaDesignModeFetch()
 

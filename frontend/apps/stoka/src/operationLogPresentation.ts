@@ -118,6 +118,7 @@ const safeFields = [
   { label: '安全库存', keys: ['safetyStockQtyTon', 'safety_stock_qty_ton'] },
   { label: '拆分数量', keys: ['splitQtyTon', 'split_qty_ton'] },
   { label: '计划缓冲比例', keys: ['planningBufferPct', 'planning_buffer_pct'] },
+  { label: '计划放大比例', keys: ['amplificationPct', 'amplification_pct'] },
   { label: '每包装数值', keys: ['packageQuantity', 'package_quantity'] },
   { label: '计量单位', keys: ['measureUnit', 'measure_unit'] },
   { label: '包装单位', keys: ['packageUnit', 'package_unit'] },

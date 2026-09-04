@@ -1,7 +1,7 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { AlertTriangle, ArrowRight, BarChart3, CalendarClock, ClipboardList, TrendingDown, Warehouse } from 'lucide-react'
-import { requestErrorMessage, requestJson } from '../../api/client'
+import { requestErrorMessage, requestJson, STOKA_DATA_CHANGED_EVENT } from '../../api/client'
 import type { AppData } from '../../types'
 import { DrillDrawer } from '../../components/DrillDrawer'
 import { Button, ChoiceSelectField, DataSyncStatus, DataTable, Field, FormulaValue, MatrixTable, Page, PageActions, Panel, Section, SegmentedControl, Stack, SwitchField } from '../../components/Primitives'
@@ -9,8 +9,6 @@ import { useFloatingLayerPosition } from '../../components/floatingLayer'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import { useInspectionData } from './useInspectionData'
-import { PlanScenarioControl } from '../../components/PlanScenarioControl'
-import { usePlanScenario, type PlanScenario } from '../../planScenario'
 import { DEFAULT_PLAN_MODEL, PLAN_MODEL_LABELS, type PlanModel } from '../../planModel'
 import {
   activeProducts,
@@ -248,6 +246,10 @@ function buildQuery(params: Record<string, string | string[] | boolean>) {
     if (value) search.set(key, value)
   }
   return search.toString()
+}
+
+function calculationVersionKey({ calculationRunId, asOf }: Pick<FullMatrixResponse, 'calculationRunId' | 'asOf'>) {
+  return `${calculationRunId ?? 'none'}:${asOf ?? 'none'}`
 }
 
 function cardStatus(status: MatrixStatus): MatrixCardStatus {
@@ -530,13 +532,6 @@ export function FullMatrixPage({
   onOpenShortage: (context: FullMatrixContext) => void
   onOpenTrend: (context: FullMatrixContext) => void
 }) {
-  const { scenario, changeScenario: updateGlobalScenario } = usePlanScenario(data.customers)
-  const planScenario = Object.keys(scenario).length ? JSON.stringify(scenario) : ''
-  function changeScenario(next: PlanScenario) {
-    setSelected(null)
-    setSummaryDrawer(null)
-    updateGlobalScenario(next)
-  }
   const [from, setFrom] = useState(todayLocalDate())
   const [to, setTo] = useState(() => addDays(todayLocalDate(), 41))
   const [grain, setGrain] = useState<'week' | 'day'>('week')
@@ -550,6 +545,7 @@ export function FullMatrixPage({
   const [detailError, setDetailError] = useState('')
   const [recalculating, setRecalculating] = useState(false)
   const [recalculationError, setRecalculationError] = useState('')
+  const calculationVersionRef = useRef<string | null>(null)
   const query = useMemo(() => buildQuery({
     from,
     to,
@@ -558,14 +554,14 @@ export function FullMatrixPage({
     productIds,
     warehouseIds,
     planModel,
-    planScenario,
-  }), [from, grain, planModel, planScenario, productIds, riskOnly, to, warehouseIds])
+  }), [from, grain, planModel, productIds, riskOnly, to, warehouseIds])
   const { data: matrix, loading, error, reload, lastSyncedAt } = useInspectionData<FullMatrixResponse>(`/api/inspection/full-matrix?${query}`, emptyMatrix)
   const periods = useMemo(() => matrix.periods ?? [], [matrix.periods])
   const rows = useMemo(() => matrix.rows ?? [], [matrix.rows])
   const hasRows = rows.length > 0
   const initialMatrixLoading = loading && !hasRows
   const summary = matrix.summary ?? emptyMatrix.summary
+  const matrixVersion = calculationVersionKey(matrix)
   const lowestRow = useMemo(
     () => [...rows].sort((left, right) => n(left.lowestProjectedBalanceQtyTon) - n(right.lowestProjectedBalanceQtyTon))[0] ?? null,
     [rows],
@@ -597,12 +593,36 @@ export function FullMatrixPage({
     label: formatWarehouseName(warehouse),
   }))
 
-  useAutoDataSync(reload)
-
-  useEffect(() => {
+  const invalidateOpenDetail = useCallback(() => {
     setSelected(null)
     setSummaryDrawer(null)
-  }, [planScenario])
+    setDetail(null)
+    setDetailError('')
+  }, [])
+
+  useEffect(() => {
+    calculationVersionRef.current = matrixVersion
+  }, [matrixVersion])
+
+  const refreshSharedPlanData = useCallback(async () => {
+    const next = await reload()
+    const nextVersion = calculationVersionKey(next)
+    if (calculationVersionRef.current !== null && calculationVersionRef.current !== nextVersion) {
+      invalidateOpenDetail()
+    }
+    calculationVersionRef.current = nextVersion
+    return next
+  }, [invalidateOpenDetail, reload])
+
+  useAutoDataSync(refreshSharedPlanData)
+
+  useEffect(() => {
+    function handleDataChanged() {
+      invalidateOpenDetail()
+    }
+    window.addEventListener(STOKA_DATA_CHANGED_EVENT, handleDataChanged)
+    return () => window.removeEventListener(STOKA_DATA_CHANGED_EVENT, handleDataChanged)
+  }, [invalidateOpenDetail])
 
   async function recalculateBaseline() {
     if (!canRecalculate || recalculating) return
@@ -610,7 +630,7 @@ export function FullMatrixPage({
     setRecalculationError('')
     try {
       await requestJson('/api/calculation/run', { method: 'POST' })
-      await reload()
+      await refreshSharedPlanData()
     } catch (error) {
       setRecalculationError(requestErrorMessage(error, '重新计算失败，请重试'))
     } finally { setRecalculating(false) }
@@ -631,7 +651,6 @@ export function FullMatrixPage({
       from: selected.cell.periodStart,
       to: selected.cell.periodEnd,
       planModel,
-      planScenario,
     })
     setDetail(null)
     setDetailError('')
@@ -650,7 +669,7 @@ export function FullMatrixPage({
     return () => {
       active = false
     }
-  }, [planModel, planScenario, selected])
+  }, [planModel, selected])
 
   function firstCell(row: FullMatrixRow, matches?: (cell: FullMatrixCell) => boolean) {
     for (const period of periods) {
@@ -689,9 +708,9 @@ export function FullMatrixPage({
       error={error}
       lastSyncedAt={lastSyncedAt}
       loading={loading}
-      onRetry={() => void reload()}
+      onRetry={() => void refreshSharedPlanData()}
     />
-  ), [error, lastSyncedAt, loading, reload])
+  ), [error, lastSyncedAt, loading, refreshSharedPlanData])
 
   useEffect(() => {
     if (!embedded || !onSyncStatusChange) return
@@ -701,21 +720,15 @@ export function FullMatrixPage({
 
   const content = (
     <>
-      {!embedded ? <PlanScenarioControl customers={data.customers} products={data.products} bindings={data.bindings} plans={data.customerPlans} value={scenario} onChange={changeScenario} /> : null}
       <Stack>
         {matrix.calculationFreshness?.status === 'stale' ? (
           <div className="stoka-plan-scenario-notice" role="status">
-            <strong>正式预警需要重新计算</strong>
-            <span>计划放大已统一。当前库存预测实时计算，旧口径预警暂不展示。</span>
-            {canRecalculate ? <Button disabled={recalculating} onClick={() => void recalculateBaseline()}>{recalculating ? '正在重新计算' : '更新原始计划预警'}</Button> : <span>请联系有计算权限的同事更新。</span>}
+            <strong>计划已更新，需要刷新预警</strong>
+            <span>当前矩阵按已保存的计划放大比例计算；预警需基于同一口径重新生成。</span>
+            {canRecalculate ? <Button disabled={recalculating} onClick={() => void recalculateBaseline()}>{recalculating ? '正在更新预警' : '更新计划预警'}</Button> : <span>请联系有计算权限的同事更新。</span>}
           </div>
         ) : null}
         {recalculationError ? <ErrorState message={recalculationError} /> : null}
-        {planScenario ? <div className="stoka-plan-scenario-notice" role="status">
-          <strong>计划放大</strong> · {data.customers.filter((row) => scenario[row.id]).map((row) => `${row.customer_name} ${Number(scenario[row.id])}%`).join('、')}。
-          仅放大未接管计划尾段，订单不变；当前显示试算余量和断货风险，正式补货预警不参与此结果。
-          <Button onClick={() => changeScenario({})}>恢复原始计划</Button>
-        </div> : null}
         <section className="full-matrix-overview" aria-label="全盘透视摘要">
           <div className="full-matrix-overview__metrics">
             <button
@@ -1121,7 +1134,7 @@ export function FullMatrixPage({
             ) : null}
             <PageActions>
               <Button icon={<ClipboardList size={15} />} onClick={() => onOpenShortage(cellContext(selected.row, selected.cell))}>
-                {planScenario ? '看正式补货队列' : '看补货队列'}
+                看补货队列
               </Button>
               <Button icon={<BarChart3 size={15} />} onClick={() => onOpenTrend(cellContext(selected.row, selected.cell))}>
                 看 SKU 时间线
@@ -1161,7 +1174,7 @@ export function FullMatrixPage({
                   if (summaryContext) onOpenShortage(summaryContext.context)
                 }}
               >
-                {planScenario ? '看正式补货队列' : '看补货队列'}
+                看补货队列
               </Button>
               <Button
                 disabled={!summaryContext}

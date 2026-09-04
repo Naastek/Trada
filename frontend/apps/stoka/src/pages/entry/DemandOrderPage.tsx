@@ -51,7 +51,6 @@ export function DemandOrderPage({
   canReadOrders = true,
   canEditOrders = true,
   initialFocus = 'plans',
-  planScenario,
 }: {
   data: AppData
   reload: () => Promise<void>
@@ -63,7 +62,6 @@ export function DemandOrderPage({
   canEditOrders?: boolean
   initialFocus?: DemandOrderFocus
   onOpenFeishuSettings?: () => void
-  planScenario?: Record<string, string>
 }) {
   const customerOptions = useMemo(() => activeCustomers(data), [data])
   const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
@@ -211,7 +209,6 @@ export function DemandOrderPage({
             customerId={customerId}
             canEdit={canEditPlans}
             onHeaderActions={setPlanActions}
-            planScenario={planScenario}
           />
         ) : null}
         {canReadOrders ? (

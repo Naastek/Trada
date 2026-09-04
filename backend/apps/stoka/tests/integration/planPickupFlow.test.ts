@@ -427,7 +427,7 @@ describe('customer plan and customer order flow', () => {
     expect(Number(inventory.rows[0].on_hand_qty_ton)).toBe(8)
   })
 
-  it('updates and soft deletes customer orders', async () => {
+  it('updates customer orders but requires Feishu for deletion', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -463,16 +463,16 @@ describe('customer plan and customer order flow', () => {
       .expect(400)
     expect(stalePackaging.body.message).toContain('产品包装规格已变更')
 
-    await agent.delete('/api/customer-orders/ORDER-EDITABLE').expect(200)
+    await agent.delete('/api/customer-orders/ORDER-EDITABLE').expect(410)
     const listed = await agent.get('/api/customer-orders').expect(200)
-    expect(listed.body.rows.some((row: { id: string }) => row.id === 'ORDER-EDITABLE')).toBe(false)
+    expect(listed.body.rows.some((row: { id: string }) => row.id === 'ORDER-EDITABLE')).toBe(true)
     const retained = await pool.query<{ status: string }>(
       "select status from actual_pickups where id = 'ORDER-EDITABLE'",
     )
-    expect(retained.rows).toEqual([{ status: 'deleted' }])
+    expect(retained.rows).toEqual([{ status: 'posted' }])
   })
 
-  it('bulk deletes selected customer orders', async () => {
+  it('rejects manual bulk deletion and preserves every selected customer order', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -490,13 +490,13 @@ describe('customer plan and customer order flow', () => {
     const deleted = await agent
       .post('/api/customer-orders/bulk-delete')
       .send({ ids: ['ORDER-BULK-1', 'ORDER-BULK-2'] })
-      .expect(200)
+      .expect(410)
 
-    expect(deleted.body).toMatchObject({ deletedCount: 2 })
+    expect(deleted.body.message).toContain('飞书')
     const listed = await agent.get('/api/customer-orders').expect(200)
     const ids = listed.body.rows.map((row: { id: string }) => row.id)
-    expect(ids).not.toContain('ORDER-BULK-1')
-    expect(ids).not.toContain('ORDER-BULK-2')
+    expect(ids).toContain('ORDER-BULK-1')
+    expect(ids).toContain('ORDER-BULK-2')
     expect(ids).toContain('ORDER-BULK-KEEP')
   })
 

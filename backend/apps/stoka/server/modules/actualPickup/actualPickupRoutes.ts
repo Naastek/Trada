@@ -5,8 +5,6 @@ import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import { normalizeBulkIds, requireAllowedPatch } from '../shared/bulkInput.js'
 import type { Queryable } from '../../shared/types.js'
 import {
-  deleteCustomerOrder,
-  deleteCustomerOrders,
   getActualPickupFeasibility,
   listActualPickups,
   lockPickupBuckets,
@@ -96,21 +94,8 @@ export function createActualPickupRoutes() {
     }
   })
 
-  router.post('/customer-orders/bulk-delete', ...writeOrders, async (request, response, next) => {
-    try {
-      const ids = normalizeBulkIds(request.body?.ids, '请选择要删除的客户订单')
-      response.json(await withAutomaticCalculation(
-        request,
-        async (client) => {
-          for (const id of ids) {
-            await assertCurrentOrderCustomerScope(request, client, id)
-          }
-          return deleteCustomerOrders(client, request.currentUser?.id, ids)
-        },
-      ))
-    } catch (error) {
-      next(error)
-    }
+  router.post('/customer-orders/bulk-delete', ...writeOrders, (_request, response) => {
+    response.status(410).json({ message: '请在飞书中删除订单，再同步计划与订单；此处不再提供删除。' })
   })
 
   router.post('/customer-orders/bulk-update', ...writeOrders, async (request, response, next) => {
@@ -141,15 +126,8 @@ export function createActualPickupRoutes() {
     }
   })
 
-  router.delete('/customer-orders/:id', ...writeOrders, async (request, response, next) => {
-    try {
-      response.json(await withAutomaticCalculation(request, async (client) => {
-        await assertCurrentOrderCustomerScope(request, client, String(request.params.id))
-        return { row: await deleteCustomerOrder(client, request.currentUser?.id, String(request.params.id)) }
-      }))
-    } catch (error) {
-      next(error)
-    }
+  router.delete('/customer-orders/:id', ...writeOrders, (_request, response) => {
+    response.status(410).json({ message: '请在飞书中删除订单，再同步计划与订单；此处不再提供删除。' })
   })
 
   return router

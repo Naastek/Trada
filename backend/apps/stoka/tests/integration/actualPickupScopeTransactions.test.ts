@@ -118,18 +118,18 @@ describe('customer-order transactional customer scope', () => {
   it.each([
     ['single delete', (agent: request.SuperAgentTest) => agent.delete('/api/customer-orders/ORDER-SCOPE-DELETE-RACE')],
     ['bulk delete', (agent: request.SuperAgentTest) => agent.post('/api/customer-orders/bulk-delete').send({ ids: ['ORDER-SCOPE-DELETE-RACE'] })],
-  ])('locks and checks the current customer before %s', async (_label, requestDelete) => {
+  ])('rejects retired %s before a business transaction starts', async (_label, requestDelete) => {
     const { base, pool } = await scopedPool(async (client) => {
       await client.query("update actual_pickups set customer_id = 'CUST-002' where id = 'ORDER-SCOPE-DELETE-RACE'")
     })
     await insertOrder(base, 'ORDER-SCOPE-DELETE-RACE')
     const agent = await loginScopedUser(await createListeningTestServer(createApp({ pool, useMemorySession: true })))
 
-    await requestDelete(agent).expect(403)
+    await requestDelete(agent).expect(410)
 
     const row = await base.query<{ customer_id: string; status: string }>(
       "select customer_id, status from actual_pickups where id = 'ORDER-SCOPE-DELETE-RACE'",
     )
-    expect(row.rows[0]).toEqual({ customer_id: 'CUST-002', status: 'posted' })
+    expect(row.rows[0]).toEqual({ customer_id: 'CUST-001', status: 'posted' })
   })
 })

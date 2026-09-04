@@ -6,7 +6,6 @@ import {
   activeWarehouses,
   customerProducts,
   displayDate,
-  displayDateRange,
   n,
   optionLabel,
   planLifecycleOptions,
@@ -44,7 +43,7 @@ import { PermissionGate } from '@trada/ui/states'
 import { OperationHistoryDialog, type OperationHistoryTarget } from '../../components/OperationHistoryDialog'
 import { hasStokaPermission } from '../../navigation'
 import { PLAN_TABLE_PANEL_ID } from '../../demandOrderWorkspace'
-import { isAllCustomersScope, planAmplificationForSplit, planRowsForCustomerScope } from '../../demandOrderWorkspace'
+import { formatPlanPeriod, isAllCustomersScope, planRowsForCustomerScope } from '../../demandOrderWorkspace'
 import {
   parseNumeric12Scale3Text,
   parsePositiveInt32Text,
@@ -111,6 +110,16 @@ function currentMonthPlanPeriod() {
 function productLabel(product: Pick<Product, 'product_name' | 'product_code' | 'specification' | 'box_weight_kg' | 'package_unit'>) {
   const packageUnit = productPackageUnit(product)
   return `${product.product_name}${product.product_code ? ` / ${product.product_code}` : ''}${product.specification ? ` / ${product.specification}` : ''} / ${n(product.box_weight_kg) > 0 ? `${n(product.box_weight_kg)}kg/${packageUnit}` : '重量换算待配置'}`
+}
+
+function packagingSpecification(product: Product | undefined) {
+  if (!product) return '待配置'
+  const packageUnit = productPackageUnit(product)
+  const packageQuantity = product.package_quantity?.trim()
+  const measureUnit = product.measure_unit?.trim()
+  if (packageQuantity && measureUnit) return `${packageQuantity}${measureUnit}/${packageUnit}`
+  const packageWeightKg = n(product.box_weight_kg)
+  return packageWeightKg > 0 ? `${packageWeightKg.toLocaleString('zh-CN', { maximumFractionDigits: 3 })}kg/${packageUnit}` : '待配置'
 }
 
 function buildTemplateSplit(
@@ -209,7 +218,6 @@ export function PlanEntrySection({
   customerId,
   canEdit = true,
   onHeaderActions,
-  planScenario,
 }: {
   data: AppData
   reload: () => Promise<void>
@@ -217,7 +225,6 @@ export function PlanEntrySection({
   customerId: string
   canEdit?: boolean
   onHeaderActions?: (actions: ReactNode) => void
-  planScenario?: Record<string, string>
 }) {
   const isAllCustomers = isAllCustomersScope(customerId)
   const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
@@ -239,6 +246,7 @@ export function PlanEntrySection({
   const [forecastWarnings, setForecastWarnings] = useState<ForecastWarning[]>([])
   const [selectedCurrentPlanIds, setSelectedCurrentPlanIds] = useState<string[]>([])
   const [selectedExpiredPlanIds, setSelectedExpiredPlanIds] = useState<string[]>([])
+  const [planBatchMode, setPlanBatchMode] = useState<Record<'current' | 'expired', boolean>>({ current: false, expired: false })
   const [bulkPlanTarget, setBulkPlanTarget] = useState<'current' | 'expired' | null>(null)
   const [bulkPlanEditForm, setBulkPlanEditForm] = useState<BulkPlanEditForm>({ planStartDate: '', planEndDate: '' })
   const { confirm, confirmDialog } = useConfirmDialog()
@@ -331,6 +339,7 @@ export function PlanEntrySection({
     setShowPlanModal(false)
     setSelectedCurrentPlanIds([])
     setSelectedExpiredPlanIds([])
+    setPlanBatchMode({ current: false, expired: false })
   }, [customerId])
 
   useEffect(() => {
@@ -360,9 +369,12 @@ export function PlanEntrySection({
   }, [expiredPlanIds])
 
   useEffect(() => {
-    setSelectedCurrentPlanIds([])
-    setSelectedExpiredPlanIds([])
-  }, [data.customerPlans])
+    if (!bulkPlanTarget) return
+    const selectedIds = bulkPlanTarget === 'current' ? selectedCurrentVisiblePlanIds : selectedExpiredVisiblePlanIds
+    if (selectedIds.length > 0) return
+    setBulkPlanTarget(null)
+    setMessage('所选计划已在同步后消失，未应用批量修改')
+  }, [bulkPlanTarget, selectedCurrentVisiblePlanIds, selectedExpiredVisiblePlanIds])
 
   function applyTemplateSplit(nextTemplateId: string, shouldAdjustTotalQtyTon: boolean) {
     const result = buildTemplateSplit(
@@ -434,24 +446,6 @@ export function PlanEntrySection({
     }
   }
 
-  async function deletePlan(row: CustomerPlanRow) {
-    setMessage('')
-    const confirmed = await confirm({
-      title: '确认删除客户计划',
-      message: `确认删除 ${productName(data, row.productId)} ${displayDateRange(row.planStartDate, row.planEndDate)} 的客户计划？`,
-      impact: ['删除后该计划不再参与库存需求和缺口计算。'],
-      confirmLabel: '删除计划',
-    })
-    if (!confirmed) return
-    try {
-      await deleteJson(`/api/customer-plans/${row.id}`)
-      await reload()
-      setMessage('客户计划已删除')
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : '删除失败')
-    }
-  }
-
   function selectedPlanIdsFor(target: 'current' | 'expired') {
     return target === 'current' ? selectedCurrentVisiblePlanIds : selectedExpiredVisiblePlanIds
   }
@@ -492,30 +486,6 @@ export function PlanEntrySection({
       setMessage(`已修改 ${ids.length} 条客户计划`)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '批量修改失败')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function bulkDeletePlans(target: 'current' | 'expired') {
-    const ids = selectedPlanIdsFor(target)
-    if (!ids.length) return
-    const confirmed = await confirm({
-      title: '确认批量删除客户计划',
-      message: `确认删除 ${ids.length} 条客户计划？`,
-      impact: ['删除后这些计划不再参与库存需求和缺口计算。'],
-      confirmLabel: '删除所选计划',
-    })
-    if (!confirmed) return
-    setMessage('')
-    setBusy(true)
-    try {
-      await requestJson('/api/customer-plans/bulk-delete', { method: 'POST', body: JSON.stringify({ ids }) })
-      await reload()
-      setSelectedPlanIds(target, () => [])
-      setMessage(`已删除 ${ids.length} 条客户计划`)
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : '批量删除失败')
     } finally {
       setBusy(false)
     }
@@ -605,18 +575,23 @@ export function PlanEntrySection({
     return (
       <div className="plan-warehouse-details">
         {row.splits.map((split) => {
-          const amplification = planAmplificationForSplit(split as { remainingQtyTon?: unknown }, row.customerId, planScenario)
-          const remaining = amplification.remainingQtyTon == null ? '待确认' : ton(amplification.remainingQtyTon)
-          const extra = amplification.extraQtyTon == null ? '待确认' : `+${ton(amplification.extraQtyTon)}`
-          const planned = amplification.plannedQtyTon == null ? '待确认' : ton(amplification.plannedQtyTon)
+          const persistedPct = Number(row.amplificationPct ?? 100)
+          const amplificationPct = Number.isFinite(persistedPct) && persistedPct >= 100 ? persistedPct : 100
+          const hasRemainingQuantity = split.remainingQtyTon !== undefined && split.remainingQtyTon !== null && split.remainingQtyTon !== ''
+          const remainingQtyTon = hasRemainingQuantity ? n(split.remainingQtyTon) : null
+          const extraQtyTon = remainingQtyTon === null ? null : Number((remainingQtyTon * (amplificationPct / 100 - 1)).toFixed(6))
+          const adjustedQtyTon = remainingQtyTon === null || extraQtyTon === null ? null : remainingQtyTon + extraQtyTon
+          const remaining = remainingQtyTon === null ? '待确认' : ton(remainingQtyTon)
+          const extra = extraQtyTon === null ? '待确认' : `+${ton(extraQtyTon)}`
+          const planned = adjustedQtyTon === null ? '待确认' : ton(adjustedQtyTon)
           return (
             <div className="plan-warehouse-details__row" key={split.warehouseId}>
               <strong>{warehouseName(data, split.warehouseId)}</strong>
-              <span>原计划 {ton(split.splitQtyTon)} 吨</span>
-              <span>剩余 {remaining}{amplification.remainingQtyTon == null ? '' : ' 吨'}</span>
-              <span>放大 {amplification.percent.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}%</span>
-              <span>额外 {extra}{amplification.extraQtyTon == null ? '' : ' 吨'}</span>
-              <span>备货 {planned}{amplification.plannedQtyTon == null ? '' : ' 吨'}</span>
+              <span>原始计划 {ton(split.splitQtyTon)} 吨</span>
+              <span>剩余计划 {remaining}{remainingQtyTon === null ? '' : ' 吨'}</span>
+              <span>放大 {amplificationPct.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}%</span>
+              <span>放大新增 {extra}{extraQtyTon === null ? '' : ' 吨'}</span>
+              <span>调整后剩余 {planned}{adjustedQtyTon === null ? '' : ' 吨'}</span>
             </div>
           )
         })}
@@ -675,11 +650,27 @@ export function PlanEntrySection({
     const selectedIds = selectedPlanIdsFor(target)
     const selectedIdSet = new Set(selectedIds)
     const allSelected = visibleIds.length > 0 && selectedIds.length === visibleIds.length
+    const isBatchMode = planBatchMode[target]
     return (
-      <DataTable
+      <div className="plan-table-mode">
+        {canEdit ? (
+          <div className="plan-table-mode__actions">
+            <Button
+              disabled={Boolean(editingPlan) || Boolean(bulkPlanTarget)}
+              onClick={() => {
+                setPlanBatchMode((current) => ({ ...current, [target]: !current[target] }))
+                if (isBatchMode) setSelectedPlanIds(target, () => [])
+              }}
+            >
+              {isBatchMode ? '退出批量操作' : '批量操作'}
+            </Button>
+            {isBatchMode ? <span className="plan-table-mode__hint">仅支持批量修改；计划删除请在飞书完成后同步。</span> : null}
+          </div>
+        ) : null}
+        <DataTable
         rows={planRows as unknown as Record<string, unknown>[]}
         empty={empty}
-        bulkSelection={canEdit ? {
+        bulkSelection={canEdit && isBatchMode ? {
           selectAllLabel: target === 'current' ? '选择全部当前计划' : '选择全部历史计划',
           selectedCount: selectedIds.length,
           totalCount: visibleIds.length,
@@ -688,7 +679,6 @@ export function PlanEntrySection({
           onToggleAll: () => setSelectedPlanIds(target, (current) => toggleAllSelection(current, visibleIds)),
           actions: [
             { key: 'edit-plans', label: '修改所选计划', icon: <Edit3 size={15} />, disabled: !selectedIds.length || busy || Boolean(editingPlan), onClick: () => startBulkEditPlans(target) },
-            { key: 'delete-plans', label: '删除所选计划', icon: <Trash2 size={15} />, variant: 'danger', disabled: !selectedIds.length || busy || Boolean(editingPlan), onClick: () => void bulkDeletePlans(target) },
           ],
         } : undefined}
         rowClassName={(row) => {
@@ -696,7 +686,7 @@ export function PlanEntrySection({
           return plan.lifecycleStatus === 'expired' ? 'data-row--muted' : undefined
         }}
         columns={[
-          ...(canEdit ? [{ key: 'select', title: '选择', width: 'compact-control' as const, render: (row: Record<string, unknown>) => {
+          ...(canEdit && isBatchMode ? [{ key: 'select', title: '选择', width: 'compact-control' as const, render: (row: Record<string, unknown>) => {
             const plan = row as unknown as CustomerPlanRow
             return <Checkbox ariaLabel={`选择计划 ${plan.id}`} checked={selectedIdSet.has(plan.id)} disabled={Boolean(editingPlan) || Boolean(bulkPlanTarget)} onCheckedChange={() => setSelectedPlanIds(target, (current) => toggleSelection(current, plan.id))} />
           } }] : []),
@@ -704,14 +694,17 @@ export function PlanEntrySection({
             <div className="plan-identity-cell">
               <strong>{productName(data, String(row.productId))}</strong>
               <span>{data.customers.find((customer) => customer.id === String(row.customerId))?.customer_name ?? String(row.customerId)}</span>
-              <span>{displayDateRange(String(row.planStartDate), String(row.planEndDate))}</span>
-              <span title={`计划记录 ID：${String(row.id)}`}>计划记录 {String(row.id).length > 12 ? `${String(row.id).slice(0, 8)}…` : String(row.id)}</span>
+              <span>{formatPlanPeriod(String(row.planStartDate), String(row.planEndDate))}</span>
             </div>
           ) },
           { key: 'split', title: '大仓计划放大', width: 'wide-content', render: (row) => splitDetails(row as unknown as CustomerPlanRow) },
-          { key: 'qty', title: '计划总量', width: 'quantity', render: (row) => <div className="plan-identity-cell"><strong>{ton(row.totalQtyTon)} 吨</strong><span>{Number(row.totalBoxQty ?? 0).toLocaleString('zh-CN')} 包装</span></div> },
+          { key: 'qty', title: '计划总量', width: 'quantity', render: (row) => {
+            const product = data.products.find((productRow) => productRow.id === String(row.productId))
+            const packageUnit = productPackageUnit(product)
+            return <div className="plan-identity-cell"><strong>{ton(row.totalQtyTon)} 吨</strong><span>{Number(row.totalBoxQty ?? 0).toLocaleString('zh-CN')} {packageUnit}</span><span>包装规格 {packagingSpecification(product)}</span></div>
+          } },
           { key: 'lifecycle', title: '状态 / 订单接管', width: 'status', render: (row) => <div className="plan-identity-cell">{lifecycleCell(row as unknown as CustomerPlanRow)}{takeoverCell(row as unknown as CustomerPlanRow)}</div> },
-          { key: 'action', title: '操作', width: 'wide-actions', render: (row) => {
+          { key: 'action', title: '操作', width: 'compact-control', render: (row) => {
             const plan = row as unknown as CustomerPlanRow
             return (
               <RowActions>
@@ -727,12 +720,12 @@ export function PlanEntrySection({
                   />
                 </PermissionGate>
                 {canEdit ? <IconButton disabled={Boolean(editingPlan) || busy || Boolean(bulkPlanTarget)} icon={<Edit3 size={14} />} label="编辑计划" onClick={() => startEditPlan(plan)} /> : null}
-                {canEdit ? <IconButton disabled={busy || Boolean(bulkPlanTarget)} icon={<Trash2 size={14} />} label="删除计划" onClick={() => void deletePlan(plan)} /> : null}
               </RowActions>
             )
           } },
         ]}
-      />
+        />
+      </div>
     )
   }
 
@@ -1035,7 +1028,7 @@ export function PlanEntrySection({
           </Panel>
         ) : null}
         <div id={PLAN_TABLE_PANEL_ID}>
-          <Panel title="已保存计划" hint="直接查看每个港口大仓的原计划、剩余计划、全局计划放大和应备货量；额外备货只按未被订单接管的剩余计划计算。">
+          <Panel title="已保存计划" hint="直接查看每个大仓的原始计划、剩余计划和放大新增量；调整后剩余是预测需求，不是实际库存。删除请在飞书完成后同步。">
             {renderPlanTable(currentPlanRows, '当前客户暂无有效计划', 'current')}
           </Panel>
           {expiredPlanRows.length > 0 ? (

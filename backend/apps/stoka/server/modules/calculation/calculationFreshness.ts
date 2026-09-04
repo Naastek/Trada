@@ -3,7 +3,7 @@ import { HttpError, notFound } from '../../shared/errors.js'
 import type { Queryable } from '../../shared/types.js'
 
 // Read-model version only: historical rows and snapshots are never rewritten on read.
-export const PLAN_CALCULATION_SEMANTICS = 'original-plan-baseline-v1'
+export const PLAN_CALCULATION_SEMANTICS = 'shared-plan-amplification-v2'
 export const STALE_CALCULATION_MESSAGE = '计划计算口径已更新，历史计算结果已暂停展示，请重新计算。'
 
 export function calculationRunFreshness(run: { id: string; created_at: unknown; summary_json: unknown } | undefined) {

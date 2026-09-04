@@ -3,7 +3,6 @@ import { ArrowLeft } from 'lucide-react'
 import { requestJson } from '../../api/client'
 import { AppData } from '../../types'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
-import { usePlanScenario } from '../../planScenario'
 import { activeCustomers, activeProducts, activeWarehouses, displayDate, n, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
 import { Button, DataSyncStatus, DataTable, Field, FilterGrid, Message, Page, PageActions, Panel, SegmentedControl, SelectField, Stack, StatGrid } from '../../components/Primitives'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
@@ -281,8 +280,6 @@ export function InventoryTimelinePage({
   planModel?: PlanModel
   onBackToWorkbench?: () => void
 }) {
-  const { scenario } = usePlanScenario(data.customers)
-  const planScenario = Object.keys(scenario).length ? JSON.stringify(scenario) : ''
   const trendRequest = useRef(0)
   const defaultProductId = initialContext.productId ?? data.products.find((row) => row.status === 'active')?.id ?? ''
   const today = todayLocalDate()
@@ -447,7 +444,6 @@ export function InventoryTimelinePage({
       const params = new URLSearchParams({ productId, from, to, planModel })
       if (customerId) params.set('customerId', customerId)
       if (warehouseId) params.set('warehouseId', warehouseId)
-      if (planScenario) params.set('planScenario', planScenario)
       const response = await requestJson<TrendResponse>(`/api/inspection/sku-trend?${params}`)
       if (requestId !== trendRequest.current) return
       setTrend(normalizeTrendResponse(response))
@@ -460,7 +456,7 @@ export function InventoryTimelinePage({
     } finally {
       if (requestId === trendRequest.current) setLoading(false)
     }
-  }, [customerId, from, planModel, planScenario, productId, to, warehouseId])
+  }, [customerId, from, planModel, productId, to, warehouseId])
 
   useEffect(() => {
     if (!productId && defaultProductId) setProductId(defaultProductId)

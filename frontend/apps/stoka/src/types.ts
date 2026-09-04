@@ -109,6 +109,9 @@ export type CustomerPlanRow = {
   totalQtyTon: string
   totalBoxQty: number
   planningBufferPct: string
+  /** Shared per-plan forecast ratio; never changes source quantities. */
+  amplificationPct?: string
+  amplificationRevision?: number
   totalBufferedQtyTon: string
   totalBufferExtraQtyTon: string
   source: string

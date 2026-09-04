@@ -172,6 +172,9 @@ describe('Stoka Feishu Bitable connector', () => {
     const baselineBuffered = Number(created.rows[0].total_buffered_qty_ton)
     await agent.patch(`/api/customer-plans/${created.rows[0].id}`).send({ planningBufferPct: '150.00' }).expect(400)
     await setHistoricalPlanReserveFixture(pool, created.rows[0].id, 150)
+    await agent.patch('/api/plan-amplifications').send({ items: [{
+      planId: created.rows[0].id, amplificationPct: '160.00', expectedRevision: 0,
+    }] }).expect(200)
 
     await agent.post('/api/feishu-bitable/sync').expect(200)
     await agent.post('/api/feishu-bitable/sync').expect(200)
@@ -185,6 +188,9 @@ describe('Stoka Feishu Bitable connector', () => {
     expect(plans.rows[0].id).toBe(created.rows[0].id)
     expect(Number(plans.rows[0].planning_buffer_pct)).toBe(100)
     expect(Number(plans.rows[0].total_buffered_qty_ton)).toBe(baselineBuffered)
+    const amplification = (await pool.query('select amplification_pct, amplification_revision from customer_plans where id=$1', [created.rows[0].id])).rows[0]
+    expect(Number(amplification.amplification_pct)).toBe(160)
+    expect(amplification.amplification_revision).toBe(3)
 
     const orders = await pool.query<{ count: number }>(
       `select count(*)::int as count from actual_pickups where status = 'posted'`,

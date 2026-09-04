@@ -37,17 +37,21 @@ A positive tonnage expected at one Warehouse for one Product in one ISO Week. It
 _Avoid_: Customs Completion, Actual Stock Movement
 
 **Original Plan Baseline**:
-The persisted and formal-calculation customer-plan quantity at 100%. It is the only durable planning baseline; the retired reserve-percentage field is read only for history and is not a second demand multiplier.
+The customer-plan quantity received from its source at 100%. Amplification never changes this source quantity; the retired reserve-percentage field is read only for history and is not a second demand multiplier.
 _Avoid_: Default 120% Plan, Permanent Safety Plan
 
 **Remaining Plan Tail**:
 For one Customer, Product and Warehouse, the future part of an Original Plan that remains after posted Orders take over through their latest shipment date. Only this tail can participate in a plan-amplification scenario.
 _Avoid_: Whole Plan after an Order Exists, Order-duplicated Plan
 
-**Plan Amplification Scenario**:
-A temporary per-Customer percentage from 100.00% to 9999.99%, held in validated Stoka URL state. It applies once to each eligible Remaining Plan Tail; extra tonnage equals `remaining × (percentage - 100%) / 100%`. It never writes plans, parameters, calculation history, or audit data.
-_Avoid_: Inventory Reserve Setting, Persisted Forecast Override
+**Shared Plan Amplification**:
+A saved percentage for one Customer Plan, from 100.00% to 9999.99%, visible to every authorized colleague. It applies once to that plan's eligible Remaining Plan Tail in forecasts; extra tonnage equals `remaining × (percentage - 100%) / 100%`, without changing original plans, orders or physical inventory.
+_Avoid_: Personal Scenario, Inventory Reserve Setting, Customer-wide Multiplier
+
+**Adjusted Remaining Plan**:
+The Remaining Plan Tail plus the additional quantity from Shared Plan Amplification. It is a forecast requirement, not physical stock, a stock reservation, or a new order.
+_Avoid_: Stock on Hand, Reserved Stock
 
 **Formal Calculation Freshness**:
-The explicit indication that a derived calculation run uses the current Original Plan Baseline semantics. A run made with retired reserve semantics is stale until an authorized user explicitly recalculates; reading a scenario must not repair it automatically.
+The explicit indication that a derived calculation run uses current Shared Plan Amplification semantics. Older runs remain historical and stale until an authorized write or explicit recalculation creates a current result; reading must not repair them automatically.
 _Avoid_: Silent Recalculation, Scenario Result as Formal Warning

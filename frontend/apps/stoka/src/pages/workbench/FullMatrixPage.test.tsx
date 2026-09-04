@@ -213,7 +213,7 @@ describe('FullMatrixPage', () => {
     window.history.replaceState(null, '', '/')
   })
 
-  it('restores customer scenarios from URL and uses the same ratio in matrix and detail reads', async () => {
+  it('ignores legacy URL scenarios and reads the shared saved-plan calculation for matrix and detail', async () => {
     const user = userEvent.setup()
     const scenario = JSON.stringify({ 'CUST-001': '150.00' })
     window.history.replaceState(null, '', `/?view=full_matrix&keep=yes&planScenario=${encodeURIComponent(scenario)}#anchor`)
@@ -221,30 +221,67 @@ describe('FullMatrixPage', () => {
       jsonResponse(String(input).includes('full-matrix-detail') ? detailResponse : matrixResponse))
     render(<FullMatrixPage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
     const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
-    expect(screen.getByText(/塔斯汀 150%/)).toBeInTheDocument()
+    expect(screen.queryByText(/塔斯汀 150%/)).not.toBeInTheDocument()
     await user.click(within(table).getByRole('button', { name: /起酥油.*期初 200 吨/ }))
     await screen.findByRole('dialog', { name: /单元格明细/ })
     const requests = fetchMock.mock.calls.map(([input]) => new URL(String(input), window.location.origin))
-    expect(requests.filter((url) => url.pathname.includes('inspection/')).every((url) => url.searchParams.get('planScenario') === scenario)).toBe(true)
+    expect(requests.filter((url) => url.pathname.includes('inspection/')).every((url) => !url.searchParams.has('planScenario'))).toBe(true)
     expect(requests.some((url) => url.pathname.includes('full-matrix-detail'))).toBe(true)
   })
 
-  it('applies a customer ratio and resets it while preserving other URL state', async () => {
-    const user = userEvent.setup()
-    window.history.replaceState(null, '', '/?view=full_matrix&keep=yes#anchor')
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
+  it('refreshes shared plan data on a data-change event and closes an obsolete detail drawer', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
+      jsonResponse(String(input).includes('full-matrix-detail') ? detailResponse : matrixResponse))
     render(<FullMatrixPage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
-    await screen.findByRole('table', { name: '全盘透视矩阵' })
-    await user.click(screen.getByRole('button', { name: /计划放大/ }))
-    await user.clear(screen.getByRole('textbox', { name: '塔斯汀计划放大比例（%）' }))
-    await user.type(screen.getByRole('textbox', { name: '塔斯汀计划放大比例（%）' }), '120')
-    await user.click(screen.getByRole('button', { name: '应用计划放大' }))
-    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => new URL(String(input), window.location.origin).searchParams.has('planScenario'))).toBe(true))
-    expect(new URLSearchParams(window.location.search).get('planScenario')).toBe(JSON.stringify({ 'CUST-001': '120.00' }))
-    await user.click(screen.getByRole('button', { name: '恢复原始计划' }))
-    expect(window.location.search).toBe('?view=full_matrix&keep=yes')
-    expect(window.location.hash).toBe('#anchor')
-    expect(fetchMock.mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true)
+    const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
+    await userEvent.setup().click(within(table).getByRole('button', { name: /起酥油.*期初 200 吨/ }))
+    expect(await screen.findByRole('dialog', { name: /单元格明细/ })).toBeInTheDocument()
+
+    window.dispatchEvent(new Event('stoka:data-changed'))
+
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([input]) => String(input).includes('/api/inspection/full-matrix?')).length).toBeGreaterThanOrEqual(2))
+    expect(screen.queryByRole('dialog', { name: /单元格明细/ })).not.toBeInTheDocument()
+    expect(fetchMock.mock.calls
+      .map(([input]) => new URL(String(input), window.location.origin))
+      .filter((url) => url.pathname.includes('inspection/'))
+      .every((url) => !url.searchParams.has('planScenario'))).toBe(true)
+  })
+
+  it('keeps an open detail drawer on a routine focus refresh when the calculation version is unchanged', async () => {
+    const currentMatrix = { ...matrixResponse, calculationRunId: 'RUN-SAME', asOf: '2026-06-01T08:00:00.000Z' }
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
+      jsonResponse(String(input).includes('full-matrix-detail') ? detailResponse : currentMatrix))
+    render(<FullMatrixPage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+    const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
+    await userEvent.setup().click(within(table).getByRole('button', { name: /起酥油.*期初 200 吨/ }))
+    expect(await screen.findByRole('dialog', { name: /单元格明细/ })).toBeInTheDocument()
+
+    window.dispatchEvent(new Event('focus'))
+
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([input]) => String(input).includes('/api/inspection/full-matrix?')).length).toBeGreaterThanOrEqual(2))
+    expect(screen.getByRole('dialog', { name: /单元格明细/ })).toBeInTheDocument()
+  })
+
+  it('closes an open detail drawer on focus refresh when the calculation version changes', async () => {
+    let matrixCalls = 0
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input).includes('full-matrix-detail')) return jsonResponse(detailResponse)
+      matrixCalls += 1
+      return jsonResponse({
+        ...matrixResponse,
+        calculationRunId: matrixCalls === 1 ? 'RUN-OLD' : 'RUN-NEW',
+        asOf: matrixCalls === 1 ? '2026-06-01T08:00:00.000Z' : '2026-06-01T09:00:00.000Z',
+      })
+    })
+    render(<FullMatrixPage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+    const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
+    await userEvent.setup().click(within(table).getByRole('button', { name: /起酥油.*期初 200 吨/ }))
+    expect(await screen.findByRole('dialog', { name: /单元格明细/ })).toBeInTheDocument()
+
+    window.dispatchEvent(new Event('focus'))
+
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([input]) => String(input).includes('/api/inspection/full-matrix?')).length).toBeGreaterThanOrEqual(2))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /单元格明细/ })).not.toBeInTheDocument())
   })
 
   it('lets a calculation-capable user refresh stale original-plan alerts, then reloads the matrix', async () => {
@@ -258,8 +295,8 @@ describe('FullMatrixPage', () => {
       return jsonResponse(staleMatrix)
     })
     render(<FullMatrixPage canRecalculate data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
-    expect(await screen.findByRole('button', { name: '更新原始计划预警' })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '更新原始计划预警' }))
+    expect(await screen.findByRole('button', { name: '更新计划预警' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '更新计划预警' }))
     await waitFor(() => expect(fetchMock.mock.calls.some(([input, init]) => String(input) === '/api/calculation/run' && init?.method === 'POST')).toBe(true))
     await waitFor(() => expect(fetchMock.mock.calls.filter(([input]) => String(input).includes('/api/inspection/full-matrix')).length).toBeGreaterThanOrEqual(2))
   })
@@ -269,7 +306,7 @@ describe('FullMatrixPage', () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(staleMatrix))
     render(<FullMatrixPage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
     expect(await screen.findByText('请联系有计算权限的同事更新。')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '更新原始计划预警' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '更新计划预警' })).not.toBeInTheDocument()
     expect(fetchMock.mock.calls.some(([input]) => String(input) === '/api/calculation/run')).toBe(false)
   })
 
@@ -281,7 +318,7 @@ describe('FullMatrixPage', () => {
       return jsonResponse(staleMatrix)
     })
     render(<FullMatrixPage canRecalculate data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
-    await user.click(await screen.findByRole('button', { name: '更新原始计划预警' }))
+    await user.click(await screen.findByRole('button', { name: '更新计划预警' }))
     expect(await screen.findByText('计算服务暂不可用')).toBeInTheDocument()
   })
 

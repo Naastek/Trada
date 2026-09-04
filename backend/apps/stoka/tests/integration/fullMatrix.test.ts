@@ -321,7 +321,7 @@ describe('full matrix inspection', () => {
     expect(response.body.summary.openAlertCount).toBe(1)
   })
 
-  it('uses simulated balances instead of persisted shortages and alerts when a plan scenario is active', async () => {
+  it('rejects retired personal scenarios without hiding current shared calculation warnings', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -371,19 +371,9 @@ describe('full matrix inspection', () => {
         today: '2026-06-01',
         planScenario: JSON.stringify({ 'CUST-001': '150' }),
       })
-      .expect(200)
+      .expect(410)
 
-    expect(response.body.planScenario).toEqual({ 'CUST-001': '150.00' })
-    const row = response.body.rows.find((item: { rowKey: string }) => item.rowKey === 'SKU-001::WH-001')
-    const cell = row.cells['2026-06-01']
-    expect(cell).toMatchObject({
-      plannedQtyTon: '105.000',
-      shortageQtyTon: '0.000',
-      openAlertCount: 0,
-      riskLevel: null,
-      status: 'covered',
-    })
-    expect(response.body.summary.openAlertCount).toBe(0)
+    expect(response.body.code).toBe('STOKA_PERSONAL_PLAN_SCENARIO_RETIRED')
 
     const baseQuery = { from: '2026-06-01', to: '2026-06-07', grain: 'week', today: '2026-06-01' }
     const base = await agent.get('/api/inspection/full-matrix').query(baseQuery).expect(200)
@@ -414,7 +404,7 @@ describe('full matrix inspection', () => {
         warehouseId: 'WH-001',
         planScenario: JSON.stringify({ 'CUST-MISSING': '150' }),
       })
-      .expect(400, { message: '计划推演客户不存在' })
+      .expect(410)
 
     await admin
       .put('/api/user-preferences/customer-scope')
@@ -425,7 +415,7 @@ describe('full matrix inspection', () => {
     await planner
       .get('/api/inspection/full-matrix')
       .query({ ...matrixQuery, planScenario: JSON.stringify({ 'CUST-002': '150' }) })
-      .expect(403)
+      .expect(410)
     await planner.get('/api/inspection/full-matrix')
       .query({ ...matrixQuery, planScenario: JSON.stringify({ 'CUST-002': '100' }) }).expect(403)
 

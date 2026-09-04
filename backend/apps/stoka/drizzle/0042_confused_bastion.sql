@@ -1,0 +1,2 @@
+ALTER TABLE "customer_plans" ADD COLUMN "amplification_pct" numeric(6, 2) DEFAULT 100 NOT NULL CONSTRAINT "customer_plans_amplification_pct_check" CHECK ("customer_plans"."amplification_pct" >= 100 and "customer_plans"."amplification_pct" <= 9999.99);--> statement-breakpoint
+ALTER TABLE "customer_plans" ADD COLUMN "amplification_revision" integer DEFAULT 0 NOT NULL CONSTRAINT "customer_plans_amplification_revision_check" CHECK ("customer_plans"."amplification_revision" >= 0);
