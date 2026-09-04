@@ -69,7 +69,7 @@ function HelpInput({
   autoComplete,
 }: {
   label: string
-  description: string
+  description?: string
   value: string
   onChange: (value: string) => void
   placeholder?: string
@@ -99,7 +99,7 @@ function HelpSelect({
   required = false,
 }: {
   label: string
-  description: string
+  description?: string
   value: string
   onChange: (value: string) => void
   options: Array<{ value: string; label: string }>
@@ -229,6 +229,14 @@ export function FeishuBitablePanel({
   const [panel, setPanel] = useState<FeishuSettingsPanel | null>(() => (
     variant === 'settings' && canManage ? readFeishuSettingsPanel() : null
   ))
+  const [customPlanCustomers, setCustomPlanCustomers] = useState<string[]>([])
+  const [customPlanProducts, setCustomPlanProducts] = useState<string[]>([])
+  const [customOrderCustomers, setCustomOrderCustomers] = useState<string[]>([])
+  const [customOrderProducts, setCustomOrderProducts] = useState<string[]>([])
+  const [newPlanCustomer, setNewPlanCustomer] = useState('')
+  const [newPlanProduct, setNewPlanProduct] = useState('')
+  const [newOrderCustomer, setNewOrderCustomer] = useState('')
+  const [newOrderProduct, setNewOrderProduct] = useState('')
   const [draftSavedAt, setDraftSavedAt] = useState('')
   const persistReadyRef = useRef(false)
   const formRef = useRef({
@@ -352,8 +360,8 @@ export function FeishuBitablePanel({
     const selectedField = planMapping.product?.trim()
     const options = selectedField ? fieldOptionsForTable(status, planTableId, selectedField) : []
     const fromMapping = Object.keys(planProductMapping)
-    return Array.from(new Set([...options, ...fromMapping])).filter(Boolean)
-  }, [planMapping.product, status, planTableId, planProductMapping])
+    return Array.from(new Set([...options, ...fromMapping, ...customPlanProducts])).filter(Boolean)
+  }, [planMapping.product, status, planTableId, planProductMapping, customPlanProducts])
 
   const discoveredPlanCustomerOptions = useMemo(() => {
     const selectedField = planMapping.customer?.trim()
@@ -366,8 +374,8 @@ export function FeishuBitablePanel({
         return match ? match[1] : null
       })
       .filter(Boolean) as string[]
-    return Array.from(new Set([...options, ...fromMapping, ...fromIssues])).filter(Boolean)
-  }, [planMapping.customer, status, planTableId, planCustomerMapping])
+    return Array.from(new Set([...options, ...fromMapping, ...fromIssues, ...customPlanCustomers])).filter(Boolean)
+  }, [planMapping.customer, status, planTableId, planCustomerMapping, customPlanCustomers])
 
   const discoveredOrderCustomerOptions = useMemo(() => {
     const selectedField = orderMapping.customer?.trim()
@@ -381,16 +389,16 @@ export function FeishuBitablePanel({
         return match ? match[1] : null
       })
       .filter(Boolean) as string[]
-    return Array.from(new Set([...options, ...fromMapping, ...fromPlan, ...fromIssues])).filter(Boolean)
-  }, [orderMapping.customer, status, orderTableId, orderCustomerMapping, planCustomerMapping])
+    return Array.from(new Set([...options, ...fromMapping, ...fromPlan, ...fromIssues, ...customOrderCustomers])).filter(Boolean)
+  }, [orderMapping.customer, status, orderTableId, orderCustomerMapping, planCustomerMapping, customOrderCustomers])
 
   const discoveredOrderProductOptions = useMemo(() => {
     const selectedField = orderMapping.product?.trim()
     const options = selectedField ? fieldOptionsForTable(status, orderTableId, selectedField) : []
     const fromMapping = Object.keys(orderProductMapping)
     const fromPlan = Object.keys(planProductMapping)
-    return Array.from(new Set([...options, ...fromMapping, ...fromPlan])).filter(Boolean)
-  }, [orderMapping.product, status, orderTableId, orderProductMapping, planProductMapping])
+    return Array.from(new Set([...options, ...fromMapping, ...fromPlan, ...customOrderProducts])).filter(Boolean)
+  }, [orderMapping.product, status, orderTableId, orderProductMapping, planProductMapping, customOrderProducts])
 
   const autoMatchedProductId = useCallback((optionName: string): string => {
     const direct = planProductMapping[optionName] || orderProductMapping[optionName]
@@ -418,13 +426,65 @@ export function FeishuBitablePanel({
     return found?.id ?? ''
   }, [customers, orderCustomerMapping, planCustomerMapping])
 
+  function handleAddPlanCustomer() {
+    const trimmed = newPlanCustomer.trim()
+    if (!trimmed) return
+    if (!customPlanCustomers.includes(trimmed)) {
+      setCustomPlanCustomers((prev) => [...prev, trimmed])
+    }
+    const autoId = autoMatchedCustomerId(trimmed)
+    if (autoId && !planCustomerMapping[trimmed]) {
+      setPlanCustomerMapping((prev) => ({ ...prev, [trimmed]: autoId }))
+    }
+    setNewPlanCustomer('')
+  }
+
+  function handleAddPlanProduct() {
+    const trimmed = newPlanProduct.trim()
+    if (!trimmed) return
+    if (!customPlanProducts.includes(trimmed)) {
+      setCustomPlanProducts((prev) => [...prev, trimmed])
+    }
+    const autoId = autoMatchedProductId(trimmed)
+    if (autoId && !planProductMapping[trimmed]) {
+      setPlanProductMapping((prev) => ({ ...prev, [trimmed]: autoId }))
+    }
+    setNewPlanProduct('')
+  }
+
+  function handleAddOrderCustomer() {
+    const trimmed = newOrderCustomer.trim()
+    if (!trimmed) return
+    if (!customOrderCustomers.includes(trimmed)) {
+      setCustomOrderCustomers((prev) => [...prev, trimmed])
+    }
+    const autoId = planCustomerMapping[trimmed] || autoMatchedCustomerId(trimmed)
+    if (autoId && !orderCustomerMapping[trimmed]) {
+      setOrderCustomerMapping((prev) => ({ ...prev, [trimmed]: autoId }))
+    }
+    setNewOrderCustomer('')
+  }
+
+  function handleAddOrderProduct() {
+    const trimmed = newOrderProduct.trim()
+    if (!trimmed) return
+    if (!customOrderProducts.includes(trimmed)) {
+      setCustomOrderProducts((prev) => [...prev, trimmed])
+    }
+    const autoId = planProductMapping[trimmed] || autoMatchedProductId(trimmed)
+    if (autoId && !orderProductMapping[trimmed]) {
+      setOrderProductMapping((prev) => ({ ...prev, [trimmed]: autoId }))
+    }
+    setNewOrderProduct('')
+  }
+
   const stokaProductSelectOptions = useMemo(() => {
     const list = Array.isArray(products) ? products : []
     return list
       .filter((p) => p && p.status === 'active')
       .map((p) => ({
         value: p.id,
-        label: `${p.product_name}（${p.product_code} · ${p.box_weight_kg}kg/箱）`,
+        label: `${p.product_name}（${p.product_code}）`,
       }))
   }, [products])
 
@@ -845,28 +905,29 @@ export function FeishuBitablePanel({
         ) : null}
         {panel === 'plan-mapping' ? (
           <>
-            <div style={{ marginBottom: '1rem', padding: '0.75rem', background: 'var(--color-surface-subtle, #f8fafc)', borderRadius: '6px', border: '1px solid var(--color-border-subtle, #e2e8f0)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: planOptions.length > 1 ? '0.5rem' : '0' }}>
-                <div>
-                  <span style={{ fontWeight: 600 }}>当前映射计划表：</span>
-                  <span>{status.tables.plans.tableName || planTableId || '未指定'}</span>
-                  {planTableId ? <span className="muted" style={{ marginLeft: '0.375rem' }}>({planTableId})</span> : null}
-                </div>
+            <div style={{ marginBottom: '1rem', padding: '0.75rem 1rem', background: 'var(--color-surface-subtle, #f8fafc)', borderRadius: '6px', border: '1px solid var(--color-border-subtle, #e2e8f0)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <span style={{ fontWeight: 600 }}>当前表格：</span>
+                <span>{status.tables.plans.tableName || '客户计划表'}</span>
               </div>
-              {planOptions.length > 1 ? (
+              <Button icon={<RefreshCw size={13} />} disabled={busy} onClick={() => void probe()}>
+                刷新飞书字段与选项
+              </Button>
+            </div>
+            {planOptions.length > 1 ? (
+              <div style={{ marginBottom: '1rem' }}>
                 <HelpSelect
                   label="切换计划表"
-                  description="若飞书中包含多张表，请在此确保选择了真正的计划表"
                   value={planTableId}
                   onChange={selectPlanTable}
                   options={planOptions}
                   emptyLabel="请选择计划表"
                 />
-              ) : null}
-            </div>
+              </div>
+            ) : null}
             {planFieldNames.length === 0 ? (
               <>
-                <p>不要手工填写列名。请先保存表格链接并点「试连接」，系统读取飞书表头后，再从下拉选择对应哪一列。</p>
+                <p>未读取到飞书计划表列。请先配置多维表格链接并执行试连接。</p>
                 <FormActions inline>
                   <Button onClick={() => openPanel('tables')}>去配置多维表格</Button>
                   <Button disabled={busy} icon={<Unplug size={15} />} onClick={() => void probe()}>试连接</Button>
@@ -874,13 +935,14 @@ export function FeishuBitablePanel({
               </>
             ) : (
               <>
-                <p>试连接已读到飞书计划表列名。请为每一项选择对应的飞书列，不要手工填写。</p>
+                <div style={{ marginBottom: '0.5rem' }}>
+                  <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>字段映射</span>
+                </div>
                 <FormGrid>
                   {PLAN_MAPPING_FIELDS.map((field) => (
                     <HelpSelect
                       key={`plan-${field.key}`}
-                      label={`计划列 · ${field.title}`}
-                      description={field.help}
+                      label={field.title}
                       value={mappingSelectValue(planMapping[field.key], planFieldNames)}
                       onChange={(value) => setPlanMapping((current) => ({ ...current, [field.key]: value }))}
                       options={fieldSelectOptions(planFieldNames)}
@@ -889,18 +951,21 @@ export function FeishuBitablePanel({
                     />
                   ))}
                 </FormGrid>
-                {discoveredPlanCustomerOptions.length > 0 ? (
-                  <div style={{ marginTop: '1rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
-                    <p style={{ fontWeight: 600, marginBottom: '0.25rem' }}>客户对应映射</p>
-                    <p className="muted" style={{ fontSize: '0.875rem', marginBottom: '0.75rem' }}>
-                      系统已读取飞书「{planMapping.customer || '客户'}」列中的客户名称或选项。请为每个飞书客户选择 Stoka 客户主数据（解决“客户无法匹配”问题）。
-                    </p>
+                <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                    <div>
+                      <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>客户映射</span>
+                      <span className="muted" style={{ fontSize: '0.8125rem', marginLeft: '0.5rem' }}>
+                        匹配飞书「{planMapping.customer || '客户'}」选项至系统客户
+                      </span>
+                    </div>
+                  </div>
+                  {discoveredPlanCustomerOptions.length > 0 ? (
                     <FormGrid>
                       {discoveredPlanCustomerOptions.map((optName) => (
                         <HelpSelect
                           key={`plan-cust-opt-${optName}`}
-                          label={`飞书客户：${optName}`}
-                          description="对应到 Stoka 客户管理中的客户主数据"
+                          label={optName}
                           value={planCustomerMapping[optName] ?? autoMatchedCustomerId(optName)}
                           onChange={(val) => setPlanCustomerMapping((current) => ({ ...current, [optName]: val }))}
                           options={stokaCustomerSelectOptions}
@@ -909,24 +974,37 @@ export function FeishuBitablePanel({
                         />
                       ))}
                     </FormGrid>
-                  </div>
-                ) : planMapping.customer ? (
-                  <p className="muted" style={{ fontSize: '0.875rem', marginTop: '0.75rem' }}>
-                    未在飞书表中探测到预设客户选项。若飞书单元格中的客户名称或编码与 Stoka 客户一致，系统将在同步时自动识别。
-                  </p>
-                ) : null}
-                {discoveredProductOptions.length > 0 ? (
-                  <div style={{ marginTop: '1rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
-                    <p style={{ fontWeight: 600, marginBottom: '0.25rem' }}>产品对应与箱数自动对齐</p>
-                    <p className="muted" style={{ fontSize: '0.875rem', marginBottom: '0.75rem' }}>
-                      系统已读取飞书「{planMapping.product || '产品'}」列中的产品选项。请为每个飞书选项选择 Stoka 产品，系统将根据产品单箱重量自动对齐箱数。
+                  ) : (
+                    <p className="muted" style={{ fontSize: '0.875rem' }}>
+                      未探测到预设客户选项。可在下方输入飞书客户名称添加映射。
                     </p>
+                  )}
+                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', maxWidth: '420px' }}>
+                    <input
+                      style={{ flex: 1, padding: '0.375rem 0.625rem', fontSize: '0.875rem', borderRadius: '4px', border: '1px solid var(--border-subtle, #cbd5e1)' }}
+                      placeholder="手动添加飞书客户选项"
+                      value={newPlanCustomer}
+                      onChange={(e) => setNewPlanCustomer(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddPlanCustomer(); } }}
+                    />
+                    <Button onClick={handleAddPlanCustomer}>添加</Button>
+                  </div>
+                </div>
+                <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                    <div>
+                      <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>产品映射</span>
+                      <span className="muted" style={{ fontSize: '0.8125rem', marginLeft: '0.5rem' }}>
+                        匹配飞书「{planMapping.product || '产品'}」选项至系统产品
+                      </span>
+                    </div>
+                  </div>
+                  {discoveredProductOptions.length > 0 ? (
                     <FormGrid>
                       {discoveredProductOptions.map((optName) => (
                         <HelpSelect
                           key={`prod-opt-${optName}`}
-                          label={`飞书选项：${optName}`}
-                          description="对应到 Stoka 产品管理中的产品（含单箱重量）"
+                          label={optName}
                           value={planProductMapping[optName] ?? autoMatchedProductId(optName)}
                           onChange={(val) => setPlanProductMapping((current) => ({ ...current, [optName]: val }))}
                           options={stokaProductSelectOptions}
@@ -935,40 +1013,51 @@ export function FeishuBitablePanel({
                         />
                       ))}
                     </FormGrid>
+                  ) : (
+                    <p className="muted" style={{ fontSize: '0.875rem' }}>
+                      未探测到预设产品选项。可在下方输入飞书产品名称添加映射。
+                    </p>
+                  )}
+                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', maxWidth: '420px' }}>
+                    <input
+                      style={{ flex: 1, padding: '0.375rem 0.625rem', fontSize: '0.875rem', borderRadius: '4px', border: '1px solid var(--border-subtle, #cbd5e1)' }}
+                      placeholder="手动添加飞书产品选项"
+                      value={newPlanProduct}
+                      onChange={(e) => setNewPlanProduct(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddPlanProduct(); } }}
+                    />
+                    <Button onClick={handleAddPlanProduct}>添加</Button>
                   </div>
-                ) : planMapping.product ? (
-                  <p className="muted" style={{ fontSize: '0.875rem', marginTop: '0.75rem' }}>
-                    未在飞书表中探测到预设产品选项。若飞书单元格中的产品名称或编码与 Stoka 产品一致，系统将在同步时自动识别并对齐箱数。
-                  </p>
-                ) : null}
+                </div>
               </>
             )}
           </>
         ) : null}
         {panel === 'order-mapping' ? (
           <>
-            <div style={{ marginBottom: '1rem', padding: '0.75rem', background: 'var(--color-surface-subtle, #f8fafc)', borderRadius: '6px', border: '1px solid var(--color-border-subtle, #e2e8f0)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: orderOptions.length > 1 ? '0.5rem' : '0' }}>
-                <div>
-                  <span style={{ fontWeight: 600 }}>当前映射订单表：</span>
-                  <span>{status.tables.orders.tableName || orderTableId || '未指定'}</span>
-                  {orderTableId ? <span className="muted" style={{ marginLeft: '0.375rem' }}>({orderTableId})</span> : null}
-                </div>
+            <div style={{ marginBottom: '1rem', padding: '0.75rem 1rem', background: 'var(--color-surface-subtle, #f8fafc)', borderRadius: '6px', border: '1px solid var(--color-border-subtle, #e2e8f0)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <span style={{ fontWeight: 600 }}>当前表格：</span>
+                <span>{status.tables.orders.tableName || '客户订单表'}</span>
               </div>
-              {orderOptions.length > 1 ? (
+              <Button icon={<RefreshCw size={13} />} disabled={busy} onClick={() => void probe()}>
+                刷新飞书字段与选项
+              </Button>
+            </div>
+            {orderOptions.length > 1 ? (
+              <div style={{ marginBottom: '1rem' }}>
                 <HelpSelect
                   label="切换订单表"
-                  description="若飞书中包含多张表，请在此确保选择了真正的订单表"
                   value={orderTableId}
                   onChange={selectOrderTable}
                   options={orderOptions}
                   emptyLabel="请选择订单表"
                 />
-              ) : null}
-            </div>
+              </div>
+            ) : null}
             {orderFieldNames.length === 0 ? (
               <>
-                <p>不要手工填写列名。请先保存表格链接并在「配置多维表格」中选择订单表后点「试连接」，再从下拉选择订单表对应列。</p>
+                <p>未读取到飞书订单表列。请先配置多维表格链接并执行试连接。</p>
                 <FormActions inline>
                   <Button onClick={() => openPanel('tables')}>去配置多维表格</Button>
                   <Button disabled={busy} icon={<Unplug size={15} />} onClick={() => void probe()}>试连接</Button>
@@ -976,13 +1065,14 @@ export function FeishuBitablePanel({
               </>
             ) : (
               <>
-                <p>试连接已读到飞书订单表列名。需要映射的均为多维表格与系统共有的字段，请为每一项选择对应的飞书列。</p>
+                <div style={{ marginBottom: '0.5rem' }}>
+                  <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>字段映射</span>
+                </div>
                 <FormGrid>
                   {ORDER_MAPPING_FIELDS.map((field) => (
                     <HelpSelect
                       key={`order-${field.key}`}
-                      label={`订单列 · ${field.title}`}
-                      description={field.help}
+                      label={field.title}
                       value={mappingSelectValue(orderMapping[field.key], orderFieldNames)}
                       onChange={(value) => setOrderMapping((current) => ({ ...current, [field.key]: value }))}
                       options={fieldSelectOptions(orderFieldNames)}
@@ -991,29 +1081,30 @@ export function FeishuBitablePanel({
                     />
                   ))}
                 </FormGrid>
-                {discoveredOrderCustomerOptions.length > 0 ? (
-                  <div style={{ marginTop: '1rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem' }}>
-                      <p style={{ fontWeight: 600, margin: 0 }}>订单客户对应映射</p>
-                      {Object.keys(planCustomerMapping).length > 0 ? (
-                        <Button
-                          onClick={() => {
-                            setOrderCustomerMapping((current) => ({ ...planCustomerMapping, ...current }))
-                          }}
-                        >
-                          从计划表继承客户匹配
-                        </Button>
-                      ) : null}
+                <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                    <div>
+                      <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>客户映射</span>
+                      <span className="muted" style={{ fontSize: '0.8125rem', marginLeft: '0.5rem' }}>
+                        匹配飞书「{orderMapping.customer || '客户'}」选项至系统客户
+                      </span>
                     </div>
-                    <p className="muted" style={{ fontSize: '0.875rem', marginBottom: '0.75rem' }}>
-                      系统已从飞书订单「{orderMapping.customer || '客户'}」列中识别到客户名称或选项。请为每个选项匹配 Stoka 客户主数据。
-                    </p>
+                    {Object.keys(planCustomerMapping).length > 0 ? (
+                      <Button
+                        onClick={() => {
+                          setOrderCustomerMapping((current) => ({ ...planCustomerMapping, ...current }))
+                        }}
+                      >
+                        从计划表继承匹配
+                      </Button>
+                    ) : null}
+                  </div>
+                  {discoveredOrderCustomerOptions.length > 0 ? (
                     <FormGrid>
                       {discoveredOrderCustomerOptions.map((optName) => (
                         <HelpSelect
                           key={`order-cust-opt-${optName}`}
-                          label={`飞书订单客户：${optName}`}
-                          description="对应到 Stoka 客户管理中的客户主数据"
+                          label={optName}
                           value={orderCustomerMapping[optName] ?? autoMatchedCustomerId(optName)}
                           onChange={(val) => setOrderCustomerMapping((current) => ({ ...current, [optName]: val }))}
                           options={stokaCustomerSelectOptions}
@@ -1022,35 +1113,46 @@ export function FeishuBitablePanel({
                         />
                       ))}
                     </FormGrid>
-                  </div>
-                ) : orderMapping.customer ? (
-                  <p className="muted" style={{ fontSize: '0.875rem', marginTop: '0.75rem' }}>
-                    未在订单表中探测到预设客户选项。若飞书单元格中的客户名称或编码与 Stoka 客户一致，系统将在同步时自动识别。
-                  </p>
-                ) : null}
-                {discoveredOrderProductOptions.length > 0 ? (
-                  <div style={{ marginTop: '1rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem' }}>
-                      <p style={{ fontWeight: 600, margin: 0 }}>订单产品对应与箱数自动对齐</p>
-                      {Object.keys(planProductMapping).length > 0 ? (
-                        <Button
-                          onClick={() => {
-                            setOrderProductMapping((current) => ({ ...planProductMapping, ...current }))
-                          }}
-                        >
-                          从计划表继承产品匹配
-                        </Button>
-                      ) : null}
-                    </div>
-                    <p className="muted" style={{ fontSize: '0.875rem', marginBottom: '0.75rem' }}>
-                      系统已从飞书订单「{orderMapping.product || '产品'}」列中识别到产品选项。请为每个选项选择 Stoka 产品，系统将根据产品单箱重量自动对齐箱数。
+                  ) : (
+                    <p className="muted" style={{ fontSize: '0.875rem' }}>
+                      未探测到预设客户选项。可在下方输入飞书客户名称添加映射。
                     </p>
+                  )}
+                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', maxWidth: '420px' }}>
+                    <input
+                      style={{ flex: 1, padding: '0.375rem 0.625rem', fontSize: '0.875rem', borderRadius: '4px', border: '1px solid var(--border-subtle, #cbd5e1)' }}
+                      placeholder="手动添加飞书客户选项"
+                      value={newOrderCustomer}
+                      onChange={(e) => setNewOrderCustomer(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddOrderCustomer(); } }}
+                    />
+                    <Button onClick={handleAddOrderCustomer}>添加</Button>
+                  </div>
+                </div>
+                <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                    <div>
+                      <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>产品映射</span>
+                      <span className="muted" style={{ fontSize: '0.8125rem', marginLeft: '0.5rem' }}>
+                        匹配飞书「{orderMapping.product || '产品'}」选项至系统产品
+                      </span>
+                    </div>
+                    {Object.keys(planProductMapping).length > 0 ? (
+                      <Button
+                        onClick={() => {
+                          setOrderProductMapping((current) => ({ ...planProductMapping, ...current }))
+                        }}
+                      >
+                        从计划表继承匹配
+                      </Button>
+                    ) : null}
+                  </div>
+                  {discoveredOrderProductOptions.length > 0 ? (
                     <FormGrid>
                       {discoveredOrderProductOptions.map((optName) => (
                         <HelpSelect
                           key={`order-prod-opt-${optName}`}
-                          label={`飞书订单产品：${optName}`}
-                          description="对应到 Stoka 产品管理中的产品（含单箱重量）"
+                          label={optName}
                           value={orderProductMapping[optName] ?? autoMatchedProductId(optName)}
                           onChange={(val) => setOrderProductMapping((current) => ({ ...current, [optName]: val }))}
                           options={stokaProductSelectOptions}
@@ -1059,20 +1161,30 @@ export function FeishuBitablePanel({
                         />
                       ))}
                     </FormGrid>
+                  ) : (
+                    <p className="muted" style={{ fontSize: '0.875rem' }}>
+                      未探测到预设产品选项。可在下方输入飞书产品名称添加映射。
+                    </p>
+                  )}
+                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', maxWidth: '420px' }}>
+                    <input
+                      style={{ flex: 1, padding: '0.375rem 0.625rem', fontSize: '0.875rem', borderRadius: '4px', border: '1px solid var(--border-subtle, #cbd5e1)' }}
+                      placeholder="手动添加飞书产品选项"
+                      value={newOrderProduct}
+                      onChange={(e) => setNewOrderProduct(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddOrderProduct(); } }}
+                    />
+                    <Button onClick={handleAddOrderProduct}>添加</Button>
                   </div>
-                ) : orderMapping.product ? (
-                  <p className="muted" style={{ fontSize: '0.875rem', marginTop: '0.75rem' }}>
-                    未在订单表中探测到预设产品选项。若飞书单元格中的产品名称或编码与 Stoka 产品一致，系统将在同步时自动识别并对齐箱数。
-                  </p>
-                ) : null}
+                </div>
               </>
             )}
           </>
         ) : null}
-        <p className="muted">
+        <p className="muted" style={{ fontSize: '0.8125rem' }}>
           {panelHasFeishuDraft(panel, draftSections)
-            ? `未完成草稿已自动保存${draftSavedAt ? `，最近保存 ${draftSavedAt.slice(0, 19).replace('T', ' ')}` : ''}。关闭弹窗后可继续编辑。`
-            : '未完成内容会自动保存为草稿。App Secret 不会写入草稿。'}
+            ? `草稿已自动保存${draftSavedAt ? ` (${draftSavedAt.slice(11, 19)})` : ''}`
+            : '内容将自动保存为草稿'}
         </p>
         <ModalActions>
           {panelHasFeishuDraft(panel, draftSections) ? (

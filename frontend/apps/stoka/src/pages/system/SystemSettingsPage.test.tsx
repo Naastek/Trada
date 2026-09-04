@@ -178,8 +178,8 @@ describe('SystemSettingsPage', () => {
     expect(screen.getByLabelText(/订单表 ID/)).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '配置计划列映射' }))
-    expect(await screen.findByText(/不要手工填写列名/)).toBeInTheDocument()
-    expect(screen.queryByLabelText(/计划列 · 客户/)).not.toBeInTheDocument()
+    expect(await screen.findByText(/未读取到飞书计划表列/)).toBeInTheDocument()
+    expect(screen.queryByLabelText('客户')).not.toBeInTheDocument()
   })
 
   it('keeps shipment timing defaults out of system settings because they live on the shipment page', () => {

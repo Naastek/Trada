@@ -109,7 +109,16 @@ export function SystemSettingsPage({
       ? document.getElementById(FEISHU_SETTINGS_ELEMENT_ID)
       : document.querySelector(`[data-settings-section="${section}"]`)
     if (!(target instanceof HTMLElement)) return
-    target.scrollIntoView({ block: 'start' })
+    const container = target.closest<HTMLElement>('.main-content')
+    if (container) {
+      const containerRect = container.getBoundingClientRect()
+      const targetRect = target.getBoundingClientRect()
+      const offset = targetRect.top - containerRect.top + container.scrollTop
+      container.scrollTo({ top: offset, behavior: 'smooth' })
+    } else {
+      target.scrollIntoView?.({ block: 'nearest' })
+    }
+    window.scrollTo(0, 0)
   }, [])
 
   return (

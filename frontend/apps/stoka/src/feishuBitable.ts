@@ -72,21 +72,20 @@ export const FEISHU_CAPABILITY_LABELS: Record<FeishuCapabilityStatus, string> = 
 }
 
 export const PLAN_MAPPING_FIELDS = [
-  { key: 'customer', title: '客户', required: true, help: '试连接后从飞书计划表实际列名中选择。单元格值匹配 Stoka 客户名称、编码或 ID。' },
-  { key: 'product', title: '产品', required: true, help: '试连接后从下拉选择。选择后可在下方映射飞书产品选项到 Stoka 产品。' },
-  { key: 'planDate', title: '计划月份', required: true, help: '试连接后从下拉选择日期/月份列。系统自动识别整月（首日为开始、末日为结束）。' },
-  { key: 'warehouse', title: '港口大仓', required: true, help: '试连接后从下拉选择。已填好分摊数据的港口大仓。' },
-  { key: 'totalQtyTon', title: '计划总量吨', required: true, help: '试连接后从下拉选择数量吨数列。系统将根据产品箱重自动对齐箱数。' },
+  { key: 'customer', title: '客户', required: true, help: '' },
+  { key: 'product', title: '产品', required: true, help: '' },
+  { key: 'planDate', title: '计划月份', required: true, help: '支持日期或月份，自动按月汇总' },
+  { key: 'warehouse', title: '港口大仓', required: true, help: '' },
+  { key: 'totalQtyTon', title: '计划总量（吨）', required: true, help: '' },
 ] as const
 
 export const ORDER_MAPPING_FIELDS = [
-  { key: 'customer', title: '客户', required: true, help: '试连接后从飞书订单表实际列名中选择。' },
-  { key: 'warehouse', title: '港口大仓', required: true, help: '试连接后从下拉选择。匹配仓库名称、编码或 ID。' },
-  { key: 'product', title: '产品', required: true, help: '试连接后从下拉选择。' },
-  { key: 'outboundDate', title: '出货日期', required: true, help: '试连接后从下拉选择日期列。' },
-  { key: 'qtyTon', title: '订单吨数', required: false, help: '与订单箱数至少选一列。' },
-  { key: 'boxQty', title: '订单箱数', required: false, help: '与订单吨数至少选一列。' },
-  { key: 'remark', title: '备注', required: false, help: '可选。' },
+  { key: 'customer', title: '客户', required: true, help: '' },
+  { key: 'warehouse', title: '港口大仓', required: true, help: '' },
+  { key: 'product', title: '产品', required: true, help: '' },
+  { key: 'outboundDate', title: '出货日期', required: true, help: '' },
+  { key: 'qtyTon', title: '订单吨数', required: true, help: '' },
+  { key: 'remark', title: '备注', required: false, help: '' },
 ] as const
 
 export type FeishuBitableLocatorKind = 'empty' | 'wiki' | 'base' | 'token'

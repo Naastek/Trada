@@ -93,24 +93,42 @@ export function createLiveFeishuBitableClient(options: {
     },
 
     async listFields(appToken, tableId) {
-      const data = await feishuGet(
-        `/open-apis/bitable/v1/apps/${encodeURIComponent(appToken)}/tables/${encodeURIComponent(tableId)}/fields?page_size=100`,
-      )
-      const items = Array.isArray(data.items) ? data.items : []
-      return items.map((item) => {
-        const row = jsonObject(item)
-        const property = row.property && typeof row.property === 'object' ? (row.property as Record<string, unknown>) : null
-        const rawOptions = property && Array.isArray(property.options) ? property.options : []
-        const options = rawOptions
-          .map((opt) => (opt && typeof opt === 'object' && 'name' in opt ? String(opt.name).trim() : ''))
-          .filter(Boolean)
-        return {
-          fieldId: String(row.field_id ?? row.fieldId ?? ''),
-          fieldName: requiredString(row.field_name ?? row.fieldName, '多维表格字段名'),
-          type: String(row.type ?? 'unknown'),
-          options,
+      const fields: Array<{ fieldId: string; fieldName: string; type: string; options: string[] }> = []
+      let pageToken = ''
+      for (let page = 0; page < 20; page += 1) {
+        const query = new URLSearchParams({ page_size: '100' })
+        if (pageToken) query.set('page_token', pageToken)
+        const data = await feishuGet(
+          `/open-apis/bitable/v1/apps/${encodeURIComponent(appToken)}/tables/${encodeURIComponent(tableId)}/fields?${query.toString()}`,
+        )
+        const items = Array.isArray(data.items) ? data.items : []
+        for (const item of items) {
+          const row = jsonObject(item)
+          const property = row.property && typeof row.property === 'object' ? (row.property as Record<string, unknown>) : null
+          const rawOptions = property && Array.isArray(property.options) ? property.options : []
+          const options = rawOptions
+            .map((opt) => {
+              if (!opt) return ''
+              if (typeof opt === 'string') return opt.trim()
+              if (typeof opt === 'object') {
+                const record = opt as Record<string, unknown>
+                return String(record.name ?? record.text ?? record.value ?? '').trim()
+              }
+              return ''
+            })
+            .filter(Boolean)
+          fields.push({
+            fieldId: String(row.field_id ?? row.fieldId ?? ''),
+            fieldName: requiredString(row.field_name ?? row.fieldName, '多维表格字段名'),
+            type: String(row.type ?? 'unknown'),
+            options,
+          })
         }
-      })
+        if (data.has_more !== true) break
+        pageToken = String(data.page_token ?? '')
+        if (!pageToken) break
+      }
+      return fields
     },
 
     async listRecords(appToken, tableId) {

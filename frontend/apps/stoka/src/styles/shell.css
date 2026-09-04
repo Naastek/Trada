@@ -115,11 +115,19 @@
   }
 }
 
+@media (min-width: 1024px) {
+  html,
+  body {
+    height: 100%;
+    overflow: hidden;
+  }
+}
+
 .stoka-feishu-floating {
   position: fixed;
   top: 14px;
   right: 20px;
-  z-index: var(--trada-z-popover, 2147483000);
+  z-index: 90;
 }
 
 .stoka-feishu-floating__trigger {

@@ -94,7 +94,7 @@ describe('FeishuBitablePanel settings editors', () => {
     await waitFor(() => {
       expect(within(dialog).getByLabelText(/App ID/)).toHaveValue('cli_draft_app')
     })
-    expect(within(dialog).getByText(/未完成草稿已自动保存/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/草稿已自动保存/)).toBeInTheDocument()
   })
 
   it('auto-saves unfinished table links without writing App Secret', async () => {
@@ -163,14 +163,14 @@ describe('FeishuBitablePanel settings editors', () => {
 
     await user.click(await screen.findByRole('button', { name: '配置计划列映射' }))
     const dialog = await screen.findByRole('dialog', { name: '配置计划列映射' })
-    expect(within(dialog).getByText(/不要手工填写列名/)).toBeInTheDocument()
-    expect(within(dialog).queryByRole('combobox', { name: '计划列 · 客户' })).not.toBeInTheDocument()
-    expect(within(dialog).queryByRole('textbox', { name: /计划列 · 客户/ })).not.toBeInTheDocument()
+    expect(within(dialog).getByText(/未读取到飞书计划表列/)).toBeInTheDocument()
+    expect(within(dialog).queryByRole('combobox', { name: '客户' })).not.toBeInTheDocument()
+    expect(within(dialog).queryByRole('textbox', { name: /客户/ })).not.toBeInTheDocument()
 
     await user.click(within(dialog).getByRole('button', { name: '试连接' }))
-    const customerSelect = await screen.findByRole('combobox', { name: '计划列 · 客户' })
+    const customerSelect = await screen.findByRole('combobox', { name: '客户' })
     expect(customerSelect).toBeInTheDocument()
-    expect(within(dialog).queryByRole('textbox', { name: /计划列 · 客户/ })).not.toBeInTheDocument()
+    expect(within(dialog).queryByRole('textbox', { name: /客户/ })).not.toBeInTheDocument()
 
     await user.click(customerSelect)
     expect(await screen.findByRole('option', { name: '客户名称' })).toBeInTheDocument()
@@ -224,7 +224,7 @@ describe('FeishuBitablePanel settings editors', () => {
 
     await user.click(await screen.findByRole('button', { name: '配置计划列映射' }))
     const dialog = await screen.findByRole('dialog', { name: '配置计划列映射' })
-    expect(within(dialog).getByText(/产品对应与箱数自动对齐/)).toBeInTheDocument()
-    expect(within(dialog).getByText(/飞书选项：土维艺起酥油/)).toBeInTheDocument()
+    expect(within(dialog).getByText('产品映射')).toBeInTheDocument()
+    expect(within(dialog).getByText('土维艺起酥油')).toBeInTheDocument()
   })
 })
