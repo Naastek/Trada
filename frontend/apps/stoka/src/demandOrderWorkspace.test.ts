@@ -141,6 +141,13 @@ describe('demandOrderWorkspace', () => {
       weekCount: 1,
       weekQtyTon: 12,
     })
+    // The API returns the same group shortage on every order in that group.
+    data.actualPickups.push({ ...data.actualPickups[0], id: 'ORDER-RISK-SECOND' })
+    expect(buildDemandOrderSummary(data, 'CUST-001', '2026-09-03')).toMatchObject({
+      orderCount: 2, orderQtyTon: 24, riskCount: 2, riskShortageQtyTon: 4,
+    })
+    data.actualPickups.push({ ...data.actualPickups[0], id: 'ORDER-NEXT-DAY', outboundDate: '2026-09-04' })
+    expect(buildDemandOrderSummary(data, 'CUST-001', '2026-09-03').riskShortageQtyTon).toBe(8)
   })
 
   it('does not grant the opposite workspace permission from a one-sided key set', () => {

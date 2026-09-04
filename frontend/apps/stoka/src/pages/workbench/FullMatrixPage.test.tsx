@@ -705,6 +705,25 @@ describe('FullMatrixPage', () => {
     expect(within(drawer).getByText('期初')).toBeInTheDocument()
     expect(within(drawer).getByText('期末')).toBeInTheDocument()
     expect(within(drawer).getByText('可撑')).toBeInTheDocument()
+    // Exercise the cascade, not just the presence of the warning declaration.
+    const summaryStyle = document.createElement('style')
+    summaryStyle.textContent = [...redesignStyles.matchAll(/[^{}]*\.full-matrix-drawer-summary[^{}]*\{[^{}]*\}/g)]
+      .map(([rule]) => rule)
+      .join('\n')
+      .replaceAll('var(--color-heading)', '#1c2a25')
+      .replaceAll('var(--color-warning)', '#b06f1c')
+    document.head.appendChild(summaryStyle)
+    try {
+      const summary = drawer.querySelector('.full-matrix-drawer-summary')!
+      const opening = within(summary as HTMLElement).getByText('期初').nextElementSibling!
+      const ending = within(summary as HTMLElement).getByText('期末').nextElementSibling!
+      const runway = within(summary as HTMLElement).getByText('可撑').nextElementSibling!
+      expect(getComputedStyle(opening).color).toBe('rgb(28, 42, 37)')
+      expect(getComputedStyle(ending).color).toBe('rgb(176, 111, 28)')
+      expect(getComputedStyle(runway).color).toBe('rgb(176, 111, 28)')
+    } finally {
+      summaryStyle.remove()
+    }
     expect(within(drawer).getByText('− 80')).toBeInTheDocument()
     expect(within(drawer).getByText('− 220')).toBeInTheDocument()
     expect(within(drawer).getByText('本周期无到货 · 可安排船期补充')).toBeInTheDocument()

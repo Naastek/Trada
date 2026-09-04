@@ -53,13 +53,12 @@ describe('Stoka Design Mode', () => {
     expect(globalThis.fetch).toBe(productionFetch)
   })
 
-  it('auto-precheck fixtures cover inventory transit, plan templates, and customer orders', async () => {
+  it('auto-precheck fixtures cover inventory transit and plan templates', async () => {
     const designFetch = createStokaDesignModeFetch()
 
     const templates = await designFetch('/api/inventory-transit/import/templates').then((response) => response.json())
     const inventoryPreview = await designFetch('/api/inventory-transit/import/preview', { method: 'POST' }).then((response) => response.json())
     const planPreview = await designFetch('/api/customer-plan-split-templates/import/preview', { method: 'POST' }).then((response) => response.json())
-    const orderPreview = await designFetch('/api/customer-orders/import/preview', { method: 'POST' }).then((response) => response.json())
 
     expect(templates).toMatchObject({ rows: [{ id: 'DESIGN-INV-TPL', isDefault: true }] })
     expect(inventoryPreview).toMatchObject({
@@ -67,7 +66,6 @@ describe('Stoka Design Mode', () => {
       confirmationToken: 'DESIGN-INV-TRANSIT-TOKEN',
     })
     expect(planPreview).toMatchObject({ summary: { templateCount: 1, errorRows: 0 } })
-    expect(orderPreview).toMatchObject({ summary: { importRows: 1, errorRows: 0 } })
   })
 
   it('serves an honest Feishu Bitable fixture that is never marked connected', async () => {
@@ -91,12 +89,22 @@ describe('Stoka Design Mode', () => {
   })
 
   it('serves the spreadsheet template fixture with its binary content and MIME type', async () => {
-    const response = await createStokaDesignModeFetch()('/api/customer-orders/template')
+    const response = await createStokaDesignModeFetch()('/api/customer-plan-split-templates/template')
 
     expect(response.headers.get('Content-Type')).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     const blob = await response.blob()
     expect(blob.type).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     await expect(blob.text()).resolves.toBe('design-mode-xlsx')
+  })
+
+  it.each([
+    ['/api/customer-orders', 'POST'],
+    ['/api/customer-orders/template', 'GET'],
+    ['/api/customer-orders/import/preview', 'POST'],
+    ['/api/customer-orders/import/confirm', 'POST'],
+  ])('keeps retired order endpoint %s unavailable in design mode', async (path, method) => {
+    const response = await createStokaDesignModeFetch()(path, { method })
+    expect(response.status).toBe(410)
   })
 
   it('renders full matrix by default with workbench tabs and shipment pages without backend services', async () => {

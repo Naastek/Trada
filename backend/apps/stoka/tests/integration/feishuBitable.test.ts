@@ -2,6 +2,7 @@
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import { createApp } from '../../server/createApp'
+import { createCustomerOrder } from '../../server/modules/actualPickup/actualPickupService'
 import { listPlanSupplyInputs } from '../../server/modules/customerPlan/customerPlanService'
 import type { FeishuBitableClient } from '../../server/modules/feishuBitable/feishuBitableClient'
 import {
@@ -238,14 +239,14 @@ describe('Stoka Feishu Bitable connector', () => {
   it('creates a separate Feishu order without overwriting a manual order with the same dimensions', async () => {
     const { app, pool } = await createFeishuApp()
     const agent = await login(app, 'admin', TEST_ONLY_PASSWORDS.admin)
-    await agent.post('/api/customer-orders').send({
+    await createCustomerOrder(pool, 'USER-ADMIN', {
       customerId: 'CUST-001',
       warehouseId: 'WH-001',
       productId: 'SKU-001',
       outboundDate: '2026-09-10',
       qtyTon: 1.6,
       remark: '手工订单',
-    }).expect(201)
+    })
     await saveMockSettings(agent)
 
     const synced = await agent.post('/api/feishu-bitable/sync').expect(200)

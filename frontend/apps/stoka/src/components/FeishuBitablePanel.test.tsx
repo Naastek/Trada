@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FeishuBitablePanel } from './FeishuBitablePanel'
+import { StokaFeishuFloatingSync } from './StokaFeishuFloatingSync'
+import { publishFeishuSyncStatus } from '../feishuSyncEvents'
+import { STOKA_TOAST_EVENT } from './toastEvents'
 import { fallbackUnconfiguredStatus, type FeishuBitablePublicStatus } from '../feishuBitable'
 import { feishuSettingsDraftStorageKey, writeFeishuSettingsDraft } from '../feishuBitableDraft'
 
@@ -66,6 +69,84 @@ describe('FeishuBitablePanel settings editors', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+  })
+
+  it('rejects a malformed sync summary before announcing completion', async () => {
+    mockStatus()
+    const fetchMock = vi.mocked(fetch)
+    const original = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) => String(input) === '/api/feishu-bitable/sync'
+      ? new Response(JSON.stringify({ status: publicStatus(), summary: { mappingIssues: 'bad' } }), { status: 200 })
+      : original(input, init))
+    const onSynced = vi.fn()
+    const notify = vi.fn()
+    window.addEventListener(STOKA_TOAST_EVENT, notify)
+    try {
+      render(<FeishuBitablePanel variant="workspace" draftOwnerId={ownerId} canSync onSynced={onSynced} />)
+      await userEvent.setup().click(await screen.findByRole('button', { name: '同步计划和订单' }))
+      await waitFor(() => expect(notify).toHaveBeenCalled())
+      expect((notify.mock.calls[0][0] as CustomEvent).detail).toMatchObject({ tone: 'error', message: '同步后未返回完整的接入状态与同步结果，请重新读取状态' })
+      expect(onSynced).not.toHaveBeenCalled()
+    } finally {
+      window.removeEventListener(STOKA_TOAST_EVENT, notify)
+    }
+  })
+
+  it('replaces old panel errors and timestamp after floating sync without remounting', async () => {
+    const old = publicStatus({
+      lastSyncAt: '2026-09-04T09:18:00Z', lastSyncStatus: 'partial', lastSyncError: '25 条记录未能写入',
+      lastSyncSummary: { plansRead: 1, plansUpserted: 0, plansRemoved: 0, ordersRead: 24, ordersUpserted: 0, ordersRemoved: 0, mappingIssues: [{ table: 'orders', recordId: 'old', message: '过时错误' }] },
+    })
+    const next = publicStatus({
+      lastSyncAt: '2026-09-04T11:40:00Z', lastSyncStatus: 'success', lastSyncError: null,
+      lastSyncSummary: { plansRead: 1, plansUpserted: 1, plansRemoved: 0, ordersRead: 24, ordersUpserted: 24, ordersRemoved: 0, mappingIssues: [] },
+    })
+    mockStatus(old)
+    const fetchMock = vi.mocked(fetch)
+    const original = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) => String(input) === '/api/feishu-bitable/sync'
+      ? new Response(JSON.stringify({ status: next, summary: next.lastSyncSummary }), { status: 200 })
+      : original(input, init))
+    render(<><FeishuBitablePanel variant="settings" draftOwnerId={ownerId} /><StokaFeishuFloatingSync user={{ id: ownerId, username: 'mock', displayName: 'Mock', role: 'admin' }} /></>)
+    expect(await screen.findByText('25 条记录未能写入')).toBeVisible()
+    await userEvent.setup().click(screen.getByRole('button', { name: '同步飞书多维表格' }))
+    expect(await screen.findByText('上次同步 2026/09/04 19:40 · 北京时间')).toBeVisible()
+    expect(screen.queryByText('25 条记录未能写入')).not.toBeInTheDocument()
+    expect(screen.queryByText('过时错误')).not.toBeInTheDocument()
+  })
+
+  it('preserves an unsaved settings field when external sync publishes status', async () => {
+    mockStatus()
+    const user = userEvent.setup()
+    render(<FeishuBitablePanel variant="settings" canManage draftOwnerId={ownerId} />)
+    await user.click(await screen.findByRole('button', { name: '配置应用凭证' }))
+    const dialog = await screen.findByRole('dialog', { name: '配置飞书应用凭证' })
+    const input = within(dialog).getByLabelText(/App ID/)
+    await user.clear(input)
+    await user.type(input, 'cli_unsaved')
+    act(() => publishFeishuSyncStatus(publicStatus({ lastSyncAt: '2026-09-04T12:00:00Z', lastSyncStatus: 'success' }), ownerId))
+    expect(input).toHaveValue('cli_unsaved')
+  })
+
+  it('does not let a late initial status response replace completed sync status', async () => {
+    let resolveStatus!: (response: Response) => void
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => String(input) === '/api/feishu-bitable/status'
+      ? new Promise<Response>((resolve) => { resolveStatus = resolve })
+      : Promise.resolve(new Response(JSON.stringify({ rows: [] }), { status: 200 }))))
+    render(<FeishuBitablePanel variant="workspace" />)
+    await waitFor(() => expect(resolveStatus).toBeDefined())
+    act(() => publishFeishuSyncStatus(publicStatus({ lastSyncAt: '2026-09-04T12:00:00Z', lastSyncStatus: 'success' }), ''))
+    await act(async () => { resolveStatus(new Response(JSON.stringify(publicStatus({ lastSyncError: '过时响应', lastSyncAt: '2026-09-04T09:18:00Z' })), { status: 200 })) })
+    expect(screen.getByText('上次同步 2026/09/04 20:00 · 北京时间')).toBeVisible()
+    expect(screen.queryByText('过时响应')).not.toBeInTheDocument()
+  })
+
+  it('ignores a completed request published by a different signed-in owner', async () => {
+    mockStatus()
+    render(<FeishuBitablePanel variant="settings" draftOwnerId={ownerId} />)
+    expect(await screen.findByText('上次同步 尚未同步')).toBeVisible()
+    act(() => publishFeishuSyncStatus(publicStatus({ lastSyncAt: '2026-09-04T12:00:00Z', lastSyncStatus: 'success' }), 'previous-owner'))
+    expect(screen.getByText('上次同步 尚未同步')).toBeVisible()
   })
 
   it('keeps the summary compact and exposes every returned issue on demand', async () => {

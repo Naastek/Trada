@@ -674,12 +674,6 @@ const designPlanSplitTemplateImportPreview = {
   confirmationToken: 'DESIGN-PLAN-TEMPLATE-TOKEN',
 }
 
-const designCustomerOrderImportPreview = {
-  summary: { totalRows: 1, importRows: 1, overwriteRows: 0, skippedRows: 0, errorRows: 0 },
-  errors: [],
-  confirmationToken: 'DESIGN-ORDER-IMPORT-TOKEN',
-}
-
 export function isStokaDesignModeEnabled(env: DesignModeEnv) {
   return env.DEV === true && env.VITE_DESIGN_MODE === 'true'
 }
@@ -789,7 +783,13 @@ export function createStokaDesignModeFetch(): typeof fetch {
       })
     }
 
-    if (pathname.endsWith('/template')) {
+    if ((pathname === '/api/customer-orders' && method === 'POST')
+      || pathname === '/api/customer-orders/template'
+      || pathname.startsWith('/api/customer-orders/import/')) {
+      return jsonResponse({ message: '新订单请在飞书维护后同步，不再提供手工新增或订单文件导入。' }, 410)
+    }
+
+    if (pathname === '/api/customer-plan-split-templates/template') {
       return blobResponse()
     }
 
@@ -799,10 +799,6 @@ export function createStokaDesignModeFetch(): typeof fetch {
 
     if (pathname === '/api/customer-plan-split-templates/import/preview' && method === 'POST') {
       return jsonResponse(designPlanSplitTemplateImportPreview)
-    }
-
-    if (pathname === '/api/customer-orders/import/preview' && method === 'POST') {
-      return jsonResponse(designCustomerOrderImportPreview)
     }
 
     if (pathname === '/api/feishu-bitable/status' && method === 'GET') {

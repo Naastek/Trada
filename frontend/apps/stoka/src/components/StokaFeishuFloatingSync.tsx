@@ -2,8 +2,9 @@ import { useCallback, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { requestErrorMessage, requestJson } from '../api/client'
 import { dispatchToast } from './toastEvents'
+import { publishFeishuSyncStatus } from '../feishuSyncEvents'
 import { hasStokaPermission } from '../navigation'
-import type { FeishuBitablePublicStatus, FeishuBitableSyncSummary } from '../feishuBitable'
+import { isFeishuBitablePublicStatus, isFeishuBitableSyncSummary } from '../feishuBitable'
 import type { User } from '../types'
 
 function canSyncFeishu(user: User): boolean {
@@ -27,10 +28,14 @@ export function StokaFeishuFloatingSync({
     if (syncing) return
     setSyncing(true)
     try {
-      const response = await requestJson<{ summary: FeishuBitableSyncSummary; status: FeishuBitablePublicStatus }>(
+      const response = await requestJson<{ summary?: unknown; status?: unknown }>(
         '/api/feishu-bitable/sync',
         { method: 'POST' },
       )
+      if (!isFeishuBitablePublicStatus(response?.status) || !isFeishuBitableSyncSummary(response?.summary)) {
+        throw new Error('同步后未返回完整的接入状态与同步结果，请重新读取状态')
+      }
+      publishFeishuSyncStatus(response.status, user.id)
       const summary = response?.summary
       const issuesCount = summary?.mappingIssues?.length ?? 0
       const plansCount = summary?.plansUpserted ?? 0
@@ -53,7 +58,7 @@ export function StokaFeishuFloatingSync({
     } finally {
       setSyncing(false)
     }
-  }, [onSynced, syncing])
+  }, [onSynced, syncing, user.id])
 
   if (!canSyncFeishu(user)) return null
 

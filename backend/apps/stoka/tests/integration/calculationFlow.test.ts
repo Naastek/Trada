@@ -3,6 +3,7 @@ import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import { insertCurrentWeeklyShipmentFixture } from '../fixtures/weeklyShipments'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
+import { createCustomerOrder } from '../../server/modules/actualPickup/actualPickupService'
 import type { Queryable, TransactionCapable, TransactionClient } from '../../server/shared/types'
 import { createSeededTestApp } from '../fixtures/testApp'
 
@@ -792,26 +793,20 @@ describe('calculation flow', () => {
       .post('/api/inventories')
       .send({ id: 'INV-OVERSTOCK', warehouseId: 'WH-003', productId: 'SKU-001', onHandQtyTon: 600 })
       .expect(201)
-    await agent
-      .post('/api/customer-orders')
-      .send({
-        customerId: 'CUST-001',
-        warehouseId: 'WH-001',
-        productId: 'SKU-001',
-        outboundDate: '2026-04-30',
-        qtyTon: 480,
-      })
-      .expect(201)
-    await agent
-      .post('/api/customer-orders')
-      .send({
-        customerId: 'CUST-001',
-        warehouseId: 'WH-003',
-        productId: 'SKU-001',
-        outboundDate: '2026-04-30',
-        qtyTon: 8,
-      })
-      .expect(201)
+    await createCustomerOrder(pool, 'USER-ADMIN', {
+      customerId: 'CUST-001',
+      warehouseId: 'WH-001',
+      productId: 'SKU-001',
+      outboundDate: '2026-04-30',
+      qtyTon: 480,
+    })
+    await createCustomerOrder(pool, 'USER-ADMIN', {
+      customerId: 'CUST-001',
+      warehouseId: 'WH-003',
+      productId: 'SKU-001',
+      outboundDate: '2026-04-30',
+      qtyTon: 8,
+    })
     await agent
       .post('/api/customer-plans')
       .send({

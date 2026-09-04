@@ -259,8 +259,6 @@ export async function createCustomerOrder(pool: Queryable, userId: string | unde
   })
 }
 
-export const createActualPickup = createCustomerOrder
-
 export async function listActualPickups(pool: Queryable, filters: Record<string, unknown>) {
   const planModel = parsePlanModel(filters.planModel)
   const clauses = ["ap.status <> 'deleted'"]

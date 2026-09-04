@@ -59,6 +59,13 @@ export function buildDemandOrderSummary(data: AppData, customerId: string, today
   const currentWeekEnd = addDays(currentWeekStart, 6)
   const activeOrders = orderRows.filter((row) => !row.isExpired && row.status === 'posted')
   const riskRows = activeOrders.filter(isOrderCoverageRisk)
+  // listActualPickups joins a customer/warehouse/SKU/date alert total onto
+  // each distinct order. Sum that group fact once, but keep every order/count.
+  const shortageByGroup = new Map<string, number>()
+  for (const row of riskRows) {
+    const key = JSON.stringify([row.customerId, row.warehouseId, row.productId, row.outboundDate])
+    shortageByGroup.set(key, n(row.coverageShortageQtyTon ?? 0))
+  }
   const weekRows = activeOrders.filter((row) => row.outboundDate >= currentWeekStart && row.outboundDate <= currentWeekEnd)
 
   return {
@@ -68,7 +75,7 @@ export function buildDemandOrderSummary(data: AppData, customerId: string, today
     orderCount: orderRows.length,
     orderQtyTon: orderRows.reduce((sum, row) => sum + n(row.qtyTon), 0),
     riskCount: riskRows.length,
-    riskShortageQtyTon: riskRows.reduce((sum, row) => sum + n(row.coverageShortageQtyTon ?? 0), 0),
+    riskShortageQtyTon: [...shortageByGroup.values()].reduce((sum, quantity) => sum + quantity, 0),
     templateCount: data.planSplitTemplates.filter((row) => row.customerId === customerId && row.status === 'active').length,
     totalBufferExtraQtyTon,
     weekCount: weekRows.length,

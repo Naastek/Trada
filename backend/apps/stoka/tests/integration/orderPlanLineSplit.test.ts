@@ -2,6 +2,7 @@
 import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
+import { createCustomerOrder } from '../../server/modules/actualPickup/actualPickupService'
 import { createSeededTestApp } from '../fixtures/testApp'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
@@ -44,10 +45,9 @@ describe('order line and plan line split', () => {
       .post('/api/inventories')
       .send({ id: 'INV-SPLIT-NO-DEPLETION', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 100 })
       .expect(201)
-    await agent
-      .post('/api/customer-orders')
-      .send({ customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001', outboundDate: '2026-06-01', qtyTon: 50 })
-      .expect(201)
+    await createCustomerOrder(pool, 'USER-ADMIN', {
+      customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001', outboundDate: '2026-06-01', qtyTon: 50,
+    })
 
     await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
 
@@ -84,10 +84,9 @@ describe('order line and plan line split', () => {
       .post('/api/inventories')
       .send({ id: 'INV-SPLIT-RUSH', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 20 })
       .expect(201)
-    await agent
-      .post('/api/customer-orders')
-      .send({ customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001', outboundDate: '2026-06-08', qtyTon: 50 })
-      .expect(201)
+    await createCustomerOrder(pool, 'USER-ADMIN', {
+      customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001', outboundDate: '2026-06-08', qtyTon: 50,
+    })
 
     await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
 
@@ -159,16 +158,13 @@ describe('order line and plan line split', () => {
     const agent = await loginAdmin(app)
     await resetBusinessData(pool)
 
-    await agent
-      .post('/api/customer-orders')
-      .send({
-        customerId: 'CUST-001',
-        warehouseId: 'WH-001',
-        productId: 'SKU-001',
-        outboundDate: '2026-06-08',
-        qtyTon: 50,
-      })
-      .expect(201)
+    await createCustomerOrder(pool, 'USER-ADMIN', {
+      customerId: 'CUST-001',
+      warehouseId: 'WH-001',
+      productId: 'SKU-001',
+      outboundDate: '2026-06-08',
+      qtyTon: 50,
+    })
 
     await agent.delete('/api/product-customer-bindings/PCB-SKU-001-CUST-001').expect(200)
     await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
@@ -193,10 +189,9 @@ describe('order line and plan line split', () => {
     await resetBusinessData(pool)
 
     await createJunePlan(agent, 'PLAN-SPLIT-SUPERSEDED')
-    await agent
-      .post('/api/customer-orders')
-      .send({ customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001', outboundDate: '2026-06-30', qtyTon: 200 })
-      .expect(201)
+    await createCustomerOrder(pool, 'USER-ADMIN', {
+      customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001', outboundDate: '2026-06-30', qtyTon: 200,
+    })
 
     await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
 
@@ -228,10 +223,9 @@ describe('order line and plan line split', () => {
     await resetBusinessData(pool)
 
     await createJunePlan(agent, 'PLAN-SPLIT-CONSISTENT')
-    await agent
-      .post('/api/customer-orders')
-      .send({ customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001', outboundDate: '2026-06-10', qtyTon: 80 })
-      .expect(201)
+    await createCustomerOrder(pool, 'USER-ADMIN', {
+      customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001', outboundDate: '2026-06-10', qtyTon: 80,
+    })
 
     await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
 

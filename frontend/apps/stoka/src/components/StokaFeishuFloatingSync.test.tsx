@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { StokaFeishuFloatingSync } from './StokaFeishuFloatingSync'
 import type { User } from '../types'
+import { fallbackUnconfiguredStatus } from '../feishuBitable'
+import { STOKA_TOAST_EVENT } from './toastEvents'
 
 const adminUser: User = {
   id: 'usr_admin',
@@ -27,6 +29,25 @@ const viewerUser: User = {
 }
 
 describe('StokaFeishuFloatingSync', () => {
+  it('rejects incomplete status instead of publishing success or refreshing business data', async () => {
+    const onSynced = vi.fn()
+    const notify = vi.fn()
+    window.addEventListener(STOKA_TOAST_EVENT, notify)
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+      status: { capabilityStatus: 'connected', mode: 'live', tables: {}, mapping: {} },
+      summary: { plansRead: 0, plansUpserted: 0, plansRemoved: 0, ordersRead: 0, ordersUpserted: 0, ordersRemoved: 0, mappingIssues: [] },
+    }), { status: 200 }))
+    try {
+      render(<StokaFeishuFloatingSync user={adminUser} onSynced={onSynced} />)
+      await userEvent.setup().click(screen.getByRole('button', { name: '同步飞书多维表格' }))
+      await waitFor(() => expect(notify).toHaveBeenCalled())
+      expect((notify.mock.calls[0][0] as CustomEvent).detail).toMatchObject({ tone: 'error' })
+      expect(onSynced).not.toHaveBeenCalled()
+    } finally {
+      fetchSpy.mockRestore()
+      window.removeEventListener(STOKA_TOAST_EVENT, notify)
+    }
+  })
   it('renders floating sync button for authorized user', async () => {
     const onSynced = vi.fn()
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => ({
@@ -42,7 +63,7 @@ describe('StokaFeishuFloatingSync', () => {
           ordersRemoved: 0,
           mappingIssues: [],
         },
-        status: { capabilityStatus: 'connected', mode: 'live' },
+        status: { ...fallbackUnconfiguredStatus(), capabilityStatus: 'connected', mode: 'live' },
       }),
     } as unknown as Response))
 

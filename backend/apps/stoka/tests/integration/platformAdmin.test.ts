@@ -436,21 +436,6 @@ describe('Stoka internal platform admin routes', () => {
     const customers = await johnson.get('/api/customers').expect(200)
     expect(customers.body.rows.map((row: { id: string }) => row.id)).toEqual(['CUST-001'])
 
-    await johnson
-      .post('/api/customer-orders')
-      .send({
-        id: 'ORDER-SCOPE-BLOCKED',
-        customerId: 'CUST-002',
-        productId: 'SKU-002',
-        warehouseId: 'WH-001',
-        outboundDate: '2026-07-01',
-        quantityTon: '1.000',
-        boxQty: 63,
-      })
-      .expect(403)
-
-    await johnson.get('/api/customer-orders/template?customerId=CUST-002').expect(403)
-
     const logs = await pool.query(
       `select action_type, object_type, object_id, new_value
        from operation_logs

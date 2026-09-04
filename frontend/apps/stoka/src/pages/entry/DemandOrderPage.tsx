@@ -66,7 +66,6 @@ export function DemandOrderPage({
     resolveWorkspaceCustomerId(customerOptions, user, readDemandOrderCustomerId())
   ))
   const [planActions, setPlanActions] = useState<ReactNode>(null)
-  const [orderActions, setOrderActions] = useState<ReactNode>(null)
   const [message, setMessage] = useState('')
   const selectedCustomer = customerOptions.find((row) => row.id === customerId)
   const summary = useMemo(
@@ -162,7 +161,6 @@ export function DemandOrderPage({
     <>
       <Button icon={<Settings2 size={15} />} onClick={jumpToFeishuSettings}>连接飞书多维表格</Button>
       {planActions}
-      {orderActions}
     </>
   )
 
@@ -172,6 +170,7 @@ export function DemandOrderPage({
         <Message value={message} />
         <FeishuBitablePanel
           variant="workspace"
+          draftOwnerId={user?.id ?? ''}
           canSync={canEditPlans || canEditOrders}
           onSynced={reload}
           onOpenSettings={onOpenFeishuSettings}
@@ -223,7 +222,6 @@ export function DemandOrderPage({
             user={user}
             customerId={customerId}
             canEdit={canEditOrders}
-            onHeaderActions={setOrderActions}
           />
         ) : null}
       </Stack>

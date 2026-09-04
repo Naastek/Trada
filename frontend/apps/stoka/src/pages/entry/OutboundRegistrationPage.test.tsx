@@ -184,6 +184,14 @@ async function settlePlanOrderComparison() {
 }
 
 describe('DemandOrderPage order workflow UI', () => {
+  it('has no manual-new-order or retired spreadsheet entry even for order writers', async () => {
+    render(<OrderWorkspace data={data} reload={async () => undefined} />)
+    await settlePlanOrderComparison()
+    expect(screen.queryByRole('button', { name: '新增订单' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '下载订单模板' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '订单 Excel 兼容导入' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/多行会合并为一条/)).not.toBeInTheDocument()
+  })
   afterEach(() => {
     vi.mocked(downloadXlsx).mockClear()
     vi.mocked(requestJson).mockClear()
@@ -225,25 +233,6 @@ describe('DemandOrderPage order workflow UI', () => {
     const customerGroup = within(customerContextBar as HTMLElement).getByRole('group', { name: '客户' })
     expect(within(customerGroup).getByRole('button', { name: '正新鸡排' })).toHaveAttribute('aria-pressed', 'true')
     expect(within(customerGroup).getByRole('button', { name: '塔斯汀' })).toHaveAttribute('aria-pressed', 'false')
-  })
-
-  it('disables order import actions until a valid customer is available', async () => {
-    const user = userEvent.setup()
-    render(<OrderWorkspace data={emptyData} reload={async () => undefined} />)
-
-    const downloadButton = screen.getByRole('button', { name: '下载订单模板' })
-    const uploadButton = screen.getByRole('button', { name: '订单 Excel 兼容导入' })
-    const createButton = screen.getByRole('button', { name: '新增订单' })
-
-    expect(downloadButton).toBeDisabled()
-    expect(uploadButton).toBeDisabled()
-    expect(createButton).toBeDisabled()
-
-    await user.click(downloadButton)
-    await user.click(uploadButton)
-
-    expect(vi.mocked(downloadXlsx)).not.toHaveBeenCalled()
-    expect(screen.queryByRole('dialog', { name: '上传客户订单数据' })).not.toBeInTheDocument()
   })
 
   it('shows plan-order comparison beside customer orders with the selected plan model', async () => {
@@ -306,50 +295,6 @@ describe('DemandOrderPage order workflow UI', () => {
             outboundDate: '2026-05-12',
             qtyTon: '16.000',
             remark: '临时调整',
-          }),
-        }),
-      )
-    })
-    expect(reload).toHaveBeenCalledTimes(1)
-  })
-
-  it('adds one-off customer orders from a modal instead of inserting an editable records-table row', async () => {
-    const user = userEvent.setup()
-    const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
-      const href = String(url)
-      if (href.endsWith('/api/customer-orders') && init?.method === 'POST') {
-        return jsonResponse({ row: { ...pickupRow, id: 'PICKUP-NEW' } }, 201)
-      }
-      return jsonResponse({ rows: [] })
-    })
-    vi.stubGlobal('fetch', fetchMock)
-    const reload = vi.fn(async () => undefined)
-
-    render(<OrderWorkspace data={data} reload={reload} />)
-
-    await user.click(screen.getByRole('button', { name: '新增订单' }))
-
-    const dialog = screen.getByRole('dialog', { name: '新增客户订单' })
-    expect(screen.queryByText('新增')).not.toBeInTheDocument()
-    expect(within(dialog).getByLabelText('订单港口大仓')).toHaveTextContent('上海仓')
-    expect(within(dialog).getByLabelText('订单 SKU')).toHaveTextContent('土维艺起酥油 / 10kg/箱')
-    await user.type(within(dialog).getByLabelText('订单出货日期'), '2026-05-18')
-    await user.type(within(dialog).getByLabelText('订单吨数'), '8')
-    await user.type(within(dialog).getByLabelText('订单备注'), '临时加单')
-    await user.click(screen.getByRole('button', { name: '保存订单' }))
-
-    await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(
-        expect.stringContaining('/api/customer-orders'),
-        expect.objectContaining({
-          method: 'POST',
-          body: JSON.stringify({
-            customerId: 'CUST-001',
-            warehouseId: 'WH-001',
-            productId: 'SKU-001',
-            outboundDate: '2026-05-18',
-            qtyTon: '8.000',
-            remark: '临时加单',
           }),
         }),
       )
@@ -444,7 +389,7 @@ describe('DemandOrderPage order workflow UI', () => {
     expect(within(expiredRow).queryByText(/缺 /)).not.toBeInTheDocument()
   })
 
-  it('uses the design-system order overview and page-level template actions', async () => {
+  it('keeps the design-system order overview and customer switching without retired actions', async () => {
     const user = userEvent.setup()
     const twoCustomerData: AppData = {
       ...data,
@@ -461,9 +406,6 @@ describe('DemandOrderPage order workflow UI', () => {
 
     const headerActions = container.querySelector('.workspace-header .page-actions')
     expect(headerActions).not.toBeNull()
-    expect(within(headerActions as HTMLElement).getByRole('button', { name: '下载订单模板' })).toBeInTheDocument()
-    expect(within(headerActions as HTMLElement).getByRole('button', { name: '订单 Excel 兼容导入' })).toBeInTheDocument()
-    expect(within(headerActions as HTMLElement).getByRole('button', { name: '新增订单' })).toHaveClass('primary-button')
     expect(screen.getByRole('group', { name: '计划与订单概览' })).toHaveClass('summary-strip--metrics')
     expect(screen.getByRole('button', { name: /当前客户订单/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /近两周覆盖不足/ })).toBeInTheDocument()
@@ -488,75 +430,6 @@ describe('DemandOrderPage order workflow UI', () => {
     expect(recordsPanel).not.toBeNull()
     expect(within(recordsPanel as HTMLElement).queryByRole('button', { name: '下载订单模板' })).not.toBeInTheDocument()
     expect(within(recordsPanel as HTMLElement).queryByRole('button', { name: '订单 Excel 兼容导入' })).not.toBeInTheDocument()
-    await user.click(within(headerActions as HTMLElement).getByRole('button', { name: '下载订单模板' }))
-    expect(vi.mocked(downloadXlsx)).toHaveBeenCalledWith(
-      '/api/customer-orders/template?customerId=CUST-002',
-      'stoka-customer-order-template-CUST-002.xlsx',
-    )
-  })
-
-  it('uploads customer order data with the active customer id', async () => {
-    const user = userEvent.setup()
-    const twoCustomerData: AppData = {
-      ...data,
-      customers: [
-        ...data.customers,
-        { id: 'CUST-002', customer_code: 'CUST-002', customer_name: '正新鸡排' },
-      ],
-      bindings: [
-        ...data.bindings,
-        { id: 'PCB-002', customer_id: 'CUST-002', product_id: 'SKU-001' },
-      ],
-    }
-    const fetchMock = vi.fn(async (url: RequestInfo | URL) => {
-      const href = String(url)
-      if (href.includes('/api/customer-orders/import/preview?customerId=CUST-002')) {
-        return jsonResponse({
-          summary: { totalRows: 56, importRows: 45, overwriteRows: 0, skippedRows: 84, errorRows: 0 },
-          errors: [],
-        })
-      }
-      if (href.includes('/api/customer-orders/import/confirm?customerId=CUST-002')) {
-        return jsonResponse({
-          summary: { totalRows: 1, importRows: 1, overwriteRows: 0, skippedRows: 0, errorRows: 0 },
-        })
-      }
-      return jsonResponse({ rows: [] })
-    })
-    vi.stubGlobal('fetch', fetchMock)
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
-    const reload = vi.fn(async () => undefined)
-    render(<OrderWorkspace data={twoCustomerData} reload={reload} />)
-
-    const customerGroup = screen.getByRole('group', { name: '客户' })
-    await user.click(within(customerGroup).getByRole('button', { name: '正新鸡排' }))
-    await user.click(screen.getByRole('button', { name: '订单 Excel 兼容导入' }))
-    await user.upload(screen.getByLabelText('已填写订单数据文件'), new File(['xlsx'], 'orders.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
-    expect(screen.queryByRole('button', { name: '预检订单数据' })).not.toBeInTheDocument()
-
-    await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(
-        expect.stringContaining('/api/customer-orders/import/preview?customerId=CUST-002'),
-        expect.objectContaining({ method: 'POST' }),
-      )
-    })
-    expect(screen.getByText('有效填写行：')).toBeInTheDocument()
-    expect(screen.getByText('同步订单：')).toBeInTheDocument()
-    expect(screen.getByText('忽略预留行：')).toBeInTheDocument()
-    expect(screen.getByText('没有到货日期和订单数量的模板预留行会被忽略，不参与同步和计算。')).toBeInTheDocument()
-    expect(screen.getByText('同一客户、仓库、SKU 和出库日期的多行会合并为一条订单。')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '确认同步' }))
-    const confirmDialog = await screen.findByRole('dialog', { name: '确认同步客户订单' })
-    expect(confirmSpy).not.toHaveBeenCalled()
-    await user.click(within(confirmDialog).getByRole('button', { name: '同步订单' }))
-
-    await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(
-        expect.stringContaining('/api/customer-orders/import/confirm?customerId=CUST-002'),
-        expect.objectContaining({ method: 'POST' }),
-      )
-    })
-    expect(reload).toHaveBeenCalledTimes(1)
   })
 
   it('bulk deletes selected customer orders from the records table', async () => {

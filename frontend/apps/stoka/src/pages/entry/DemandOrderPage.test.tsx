@@ -191,7 +191,7 @@ describe('DemandOrderPage workspace', () => {
     )
 
     expect(screen.getByRole('heading', { name: '客户订单记录' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '新增订单' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新增订单' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '已保存计划' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新增计划' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '管理分摊模板' })).not.toBeInTheDocument()

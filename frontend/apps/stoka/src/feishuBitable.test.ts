@@ -22,6 +22,9 @@ describe('feishu bitable UI contract', () => {
   it('rejects incomplete payloads so the UI cannot treat them as connected', () => {
     expect(isFeishuBitablePublicStatus({ ok: true })).toBe(false)
     expect(isFeishuBitablePublicStatus({ rows: [] })).toBe(false)
+    expect(isFeishuBitablePublicStatus({ capabilityStatus: 'connected', mode: 'live', tables: {}, mapping: {} })).toBe(false)
+    expect(isFeishuBitablePublicStatus({ ...fallbackUnconfiguredStatus(), mapping: { plans: { customer: {} }, orders: {} } })).toBe(false)
+    expect(isFeishuBitablePublicStatus({ ...fallbackUnconfiguredStatus(), notes: null })).toBe(false)
     expect(isFeishuBitablePublicStatus({
       ...fallbackUnconfiguredStatus(),
       capabilityStatus: 'connected',

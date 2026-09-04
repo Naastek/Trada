@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
-import { AlertTriangle, Check, Download, Edit3, History, Minus, Plus, Save, Trash2, Upload, X } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { AlertTriangle, Check, Edit3, History, Minus, Save, Trash2, X } from 'lucide-react'
 import { ActualPickupRow, AppData, Product, User } from '../../types'
-import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
+import { deleteJson, patchJson, requestJson } from '../../api/client'
 import { activeWarehouses, customerProducts, displayDate, kg, n, productName, productPackageUnit, ton, warehouseName } from '../../utils/format'
 import {
   Button,
@@ -15,12 +15,10 @@ import {
   FormGrid,
   FormSummary,
   IconButton,
-  ImportForm,
   Message,
   Modal,
   Panel,
   RowActions,
-  useXlsxImport,
 } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
 import { useConfirmDialog } from '@trada/ui/surfaces'
@@ -41,7 +39,7 @@ type OrderEditForm = {
 }
 
 type EditableOrder = {
-  id: string | null
+  id: string
   customerId: string
   form: OrderEditForm
 }
@@ -58,14 +56,6 @@ type BulkOrderEditForm = {
 
 type OrderTableRow = ActualPickupRow
 
-type PickupImportSummary = {
-  totalRows: number
-  importRows: number
-  overwriteRows: number
-  skippedRows: number
-  errorRows: number
-}
-
 function productOptionLabel(product: Product) {
   return `${product.product_name} / ${product.specification} / ${Number(product.box_weight_kg) > 0 ? `${kg(product.box_weight_kg)}kg/${productPackageUnit(product)}` : '重量换算待配置'}`
 }
@@ -81,9 +71,9 @@ function OrderCoverageChip({ row }: { row: OrderTableRow }) {
   if (row.isExpired || row.status !== 'posted') return <span className="order-coverage-chip order-coverage-chip--na"><Minus size={13} aria-hidden="true" />无需覆盖</span>
   if (row.hasCoverageRisk) {
     return (
-      <span className="order-coverage-chip order-coverage-chip--low" title="近两周订单覆盖不足，确认调货或补充船期安排">
+      <span className="order-coverage-chip order-coverage-chip--low" title="同客户、港口大仓、SKU、出货日期的合计缺口；不是本订单单独缺口。请确认调货或补充到货安排。">
         <AlertTriangle size={13} aria-hidden="true" />
-        缺 {Number(row.coverageShortageQtyTon ?? 0).toLocaleString('zh-CN')} 吨
+        同组缺 {Number(row.coverageShortageQtyTon ?? 0).toLocaleString('zh-CN')} 吨
       </span>
     )
   }
@@ -96,27 +86,16 @@ export function OrderEntrySection({
   user,
   customerId,
   canEdit = true,
-  onHeaderActions,
 }: {
   data: AppData
   reload: () => Promise<void>
   user?: User
   customerId: string
   canEdit?: boolean
-  onHeaderActions?: (actions: ReactNode) => void
 }) {
   const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
-  const [showImportModal, setShowImportModal] = useState(false)
-  const importFlow = useXlsxImport<PickupImportSummary>({
-    previewEndpoint: () => importEndpoint('/api/customer-orders/import/preview'),
-    confirmEndpoint: () => importEndpoint('/api/customer-orders/import/confirm'),
-    previewErrorFallback: '客户订单数据预检失败',
-    confirmErrorFallback: '客户订单数据同步失败',
-    onMessage: setMessage,
-    bindingKey: customerId,
-  })
   const [editingOrder, setEditingOrder] = useState<EditableOrder | null>(null)
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([])
   const [bulkEditingOrders, setBulkEditingOrders] = useState(false)
@@ -177,15 +156,10 @@ export function OrderEntrySection({
     setMessage('')
     setBusy(true)
     try {
-      if (editingOrder.id === null) {
-        await postJson('/api/customer-orders', payload(editingOrder.form, editingOrder.customerId))
-      } else {
-        await patchJson(`/api/customer-orders/${editingOrder.id}`, payload(editingOrder.form, editingOrder.customerId))
-      }
+      await patchJson(`/api/customer-orders/${editingOrder.id}`, payload(editingOrder.form, editingOrder.customerId))
       await reload()
       setEditingOrder(null)
-      if (editingOrder.id === null) setSelectedOrderIds([])
-      setMessage(editingOrder.id === null ? '客户订单已新增' : '客户订单已更新')
+      setMessage('客户订单已更新')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '保存失败')
     } finally {
@@ -304,44 +278,6 @@ export function OrderEntrySection({
     setSelectedOrderIds((current) => toggleAllSelection(current, visibleOrderIds))
   }
 
-  function importEndpoint(path: string) {
-    if (!customerId) throw new Error('请选择客户')
-    return `${path}?customerId=${encodeURIComponent(customerId)}`
-  }
-
-  async function confirmImport() {
-    if (!importFlow.preview || importFlow.preview.summary.errorRows > 0) return
-    const confirmed = await confirm({
-      title: '确认同步客户订单',
-      message: `确认覆盖同步 ${importFlow.preview.summary.importRows} 条客户订单记录？`,
-      impact: importFlow.preview.summary.overwriteRows > 0
-        ? [`将覆盖 ${importFlow.preview.summary.overwriteRows} 条同客户、仓库、SKU 和日期的订单。`]
-        : undefined,
-      confirmLabel: '同步订单',
-    })
-    if (!confirmed) return
-    const result = await importFlow.runConfirm<{ summary: PickupImportSummary }>()
-    if (!result) return
-    await reload()
-    setSelectedOrderIds([])
-    setShowImportModal(false)
-    importFlow.reset()
-    setMessage(`客户订单数据已同步：导入 ${result.summary.importRows} 条，覆盖 ${result.summary.overwriteRows} 条`)
-  }
-
-  async function downloadTemplate() {
-    setMessage('')
-    if (!customerId) {
-      setMessage('请选择客户')
-      return
-    }
-    try {
-      await downloadXlsx(importEndpoint('/api/customer-orders/template'), `stoka-customer-order-template-${customerId}.xlsx`)
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : '下载订单模板失败')
-    }
-  }
-
   function startEdit(row: ActualPickupRow) {
     setEditingOrder({
       id: row.id,
@@ -353,27 +289,6 @@ export function OrderEntrySection({
         qtyTon: String(row.qtyTon ?? ''),
         boxQty: String(row.boxQty ?? ''),
         remark: row.remark ?? '',
-      },
-    })
-  }
-
-  function startCreate() {
-    if (!customerId) {
-      setMessage('请选择客户')
-      return
-    }
-    const products = customerProducts(data, customerId)
-    setSelectedOrderIds([])
-    setEditingOrder({
-      id: null,
-      customerId: customerId,
-      form: {
-        warehouseId: warehouseOptions[0]?.id ?? '',
-        productId: products[0]?.id ?? '',
-        outboundDate: '',
-        qtyTon: '',
-        boxQty: '',
-        remark: '',
       },
     })
   }
@@ -470,67 +385,9 @@ export function OrderEntrySection({
   }
 
 
-  const headerActions = useMemo(() => {
-    if (!canEdit) return null
-    return (
-      <>
-        <Button disabled={!customerId} icon={<Download size={15} />} onClick={() => void downloadTemplate()}>下载订单模板</Button>
-        <Button
-          disabled={!customerId}
-          icon={<Upload size={15} />}
-          onClick={() => {
-            importFlow.reset()
-            setShowImportModal(true)
-          }}
-        >
-          订单 Excel 兼容导入
-        </Button>
-        <Button disabled={!customerId || Boolean(editingOrder)} icon={<Plus size={15} />} variant="primary" onClick={startCreate}>新增订单</Button>
-      </>
-    )
-  }, [canEdit, customerId, editingOrder])
-
-  useLayoutEffect(() => {
-    onHeaderActions?.(headerActions)
-    return () => onHeaderActions?.(null)
-  }, [headerActions, onHeaderActions])
-
   return (
     <>
       <Message value={message} />
-      <Modal title="上传客户订单数据" open={showImportModal} onClose={() => setShowImportModal(false)}>
-          <ImportForm
-            busy={importFlow.busy}
-            busyLabel="正在核对订单数据…"
-            confirmDisabled={!importFlow.preview || importFlow.preview.summary.errorRows > 0 || importFlow.preview.summary.importRows === 0}
-            errors={importFlow.preview?.errors}
-            file={importFlow.file}
-            fileLabel="已填写订单数据文件"
-            filePlaceholder="请选择按客户订单模板填写后的 XLSX 文件"
-            previewLabel="重新预检"
-            showPreviewAction={Boolean(importFlow.file && importFlow.previewStatus === 'error')}
-            summary={importFlow.preview ? [
-              { label: '有效填写行', value: importFlow.preview.summary.totalRows },
-              { label: '同步订单', value: importFlow.preview.summary.importRows },
-              { label: '覆盖', value: importFlow.preview.summary.overwriteRows },
-              { label: '忽略预留行', value: importFlow.preview.summary.skippedRows },
-              { label: '错误', value: importFlow.preview.summary.errorRows },
-            ] : null}
-            notes={importFlow.preview ? (
-              <>
-                <span>订单主路径已改为飞书多维表格同步。Excel 上传仅作兼容入口，新数据请在飞书维护后点「同步计划和订单」。需要改连接时点「连接飞书多维表格」跳到系统设置。</span>
-                <span>没有到货日期和订单数量的模板预留行会被忽略，不参与同步和计算。</span>
-                {importFlow.preview.summary.importRows < importFlow.preview.summary.totalRows ? (
-                  <span>同一客户、仓库、SKU 和出库日期的多行会合并为一条订单。</span>
-                ) : null}
-              </>
-            ) : null}
-            onCancel={() => setShowImportModal(false)}
-            onConfirm={() => void confirmImport()}
-            onFileSelect={importFlow.selectFile}
-            onPreview={() => void importFlow.runPreview()}
-          />
-        </Modal>
         <Modal title="修改所选订单" open={bulkEditingOrders} onClose={() => {
           if (!busy) setBulkEditingOrders(false)
         }}>
@@ -566,57 +423,12 @@ export function OrderEntrySection({
             <FormActions><Button disabled={busy} type="submit" variant="primary">修改所选订单</Button><Button disabled={busy} onClick={() => setBulkEditingOrders(false)}>取消</Button></FormActions>
           </FormGrid>
         </Modal>
-        <Modal title="新增客户订单" open={editingOrder?.id === null} onClose={() => setEditingOrder(null)}>
-          {editingOrder?.id === null ? (
-            <FormGrid onSubmit={(event) => {
-              event.preventDefault()
-              void saveEdit()
-            }}>
-              <div className="field choice-select-field field--wide">
-                <span>港口大仓</span>
-                <ChoiceSelectControl
-                  label="港口大仓"
-                  ariaLabel="订单港口大仓"
-                  selectedValues={editingOrder.form.warehouseId ? [editingOrder.form.warehouseId] : []}
-                  onSelectedValuesChange={(values) => updateEditForm({ warehouseId: values[0] ?? '' })}
-                  options={warehouseOptions.map((warehouse) => ({ value: warehouse.id, label: warehouse.warehouse_name }))}
-                  allLabel="请选择"
-                />
-              </div>
-              <div className="field choice-select-field field--wide">
-                <span>SKU</span>
-                <ChoiceSelectControl
-                  label="SKU"
-                  ariaLabel="订单 SKU"
-                  selectedValues={editingOrder.form.productId ? [editingOrder.form.productId] : []}
-                  onSelectedValuesChange={(values) => updateEditForm({ productId: values[0] ?? '' })}
-                  options={customerProducts(data, editingOrder.customerId).map((product) => ({ value: product.id, label: productOptionLabel(product) }))}
-                  allLabel="请选择"
-                />
-              </div>
-              <Field label="订单出货日期" required type="date" value={editingOrder.form.outboundDate} onChange={(outboundDate) => updateEditForm({ outboundDate })} />
-              <label className="field">
-                <span>订单吨数</span>
-                <input required aria-label="订单吨数" type="number" min="0.001" max="999999999.999" step="0.001" value={editingOrder.form.qtyTon} onChange={(event) => updateEditForm({ qtyTon: event.target.value, boxQty: '' })} />
-              </label>
-              <label className="field">
-                <span>订单整包装数</span>
-                <input aria-label="订单整包装数" type="number" min="1" max="2147483647" step="1" value={editingOrder.form.boxQty} onChange={(event) => updateEditForm({ boxQty: event.target.value })} />
-              </label>
-              <Field label="订单备注" value={editingOrder.form.remark} onChange={(remark) => updateEditForm({ remark })} />
-              <FormActions>
-                <Button disabled={!canSaveEdit || busy} icon={<Save size={15} />} type="submit" variant="primary">保存订单</Button>
-                <Button onClick={() => setEditingOrder(null)}>取消</Button>
-              </FormActions>
-            </FormGrid>
-          ) : null}
-        </Modal>
         {historyTarget ? <OperationHistoryDialog target={historyTarget} onClose={() => setHistoryTarget(null)} /> : null}
         {confirmDialog}
         <div id={ORDER_TABLE_PANEL_ID}>
           <Panel
             title="客户订单记录"
-            hint="订单用于预测库存波动；实际库存仍以库存录入模块同步的数据为准。同一客户 / 仓库 / SKU / 出库日期的多行会合并为一条。"
+            hint="订单用于预测库存波动；实际库存仍以库存录入模块同步的数据为准。不同飞书记录 ID 分别保留，同一天同一仓库可以有多笔订单。新订单请在飞书维护后同步。"
           >
           <DataTable
             rows={tableRows as unknown as Record<string, unknown>[]}

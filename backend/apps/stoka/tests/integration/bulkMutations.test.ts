@@ -3,6 +3,7 @@ import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import type { QueryResult, QueryResultRow } from 'pg'
 import { createApp } from '../../server/createApp'
+import { createCustomerOrder } from '../../server/modules/actualPickup/actualPickupService'
 import type { Queryable, TransactionCapable, TransactionClient } from '../../server/shared/types'
 import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import { createSnapshotCapableTestPool } from '../fixtures/testDb'
@@ -109,8 +110,8 @@ describe('Stoka bulk mutations', () => {
   it('normalizes customer-order selections and rolls the entire bulk update back when scope locking finds a missing row', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
-    await agent.post('/api/customer-orders').send(orderPayload('ORDER-BULK-A')).expect(201)
-    await agent.post('/api/customer-orders').send(orderPayload('ORDER-BULK-B')).expect(201)
+    await createCustomerOrder(pool, 'USER-ADMIN', orderPayload('ORDER-BULK-A'))
+    await createCustomerOrder(pool, 'USER-ADMIN', orderPayload('ORDER-BULK-B'))
 
     await agent.post('/api/customer-orders/bulk-update').send({
       ids: ['ORDER-BULK-B', 'ORDER-BULK-A', 'ORDER-BULK-A'],
@@ -141,14 +142,14 @@ describe('Stoka bulk mutations', () => {
       useMemorySession: true,
     }))
     const agent = await loginAdmin(app)
-    await agent.post('/api/customer-orders').send({
+    await createCustomerOrder(testDatabase.pool, 'USER-ADMIN', {
       ...orderPayload('ORDER-LOCK-A'),
       warehouseId: 'WH-003',
-    }).expect(201)
-    await agent.post('/api/customer-orders').send({
+    })
+    await createCustomerOrder(testDatabase.pool, 'USER-ADMIN', {
       ...orderPayload('ORDER-LOCK-B'),
       warehouseId: 'WH-001',
-    }).expect(201)
+    })
     events.length = 0
 
     await agent.post('/api/customer-orders/bulk-update').send({

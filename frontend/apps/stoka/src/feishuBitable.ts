@@ -235,12 +235,57 @@ export function displayFeishuCapability(status: FeishuBitablePublicStatus): Feis
 }
 
 export function isFeishuBitablePublicStatus(value: unknown): value is FeishuBitablePublicStatus {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
-  const row = value as Record<string, unknown>
-  return FEISHU_CAPABILITY_STATUSES.includes(row.capabilityStatus as FeishuCapabilityStatus)
+  if (!isRecord(value)) return false
+  const row = value
+  const nullableStrings = ['appId', 'appIdMasked', 'bitableAppTokenMasked', 'lastProbeAt', 'lastProbeStatus', 'lastProbeError', 'lastSyncAt', 'lastSyncStatus', 'lastSyncError']
+  const booleans = ['credentialsConfigured', 'appSecretConfigured', 'bitableAppTokenConfigured']
+  return isCapability(row.capabilityStatus)
     && (row.mode === 'live' || row.mode === 'mock')
-    && Boolean(row.tables)
-    && Boolean(row.mapping)
+    && nullableStrings.every((key) => nullableString(row[key]))
+    && booleans.every((key) => typeof row[key] === 'boolean')
+    && stringArray(row.notes)
+    && isRecord(row.tables) && isTableCapability(row.tables.plans) && isTableCapability(row.tables.orders)
+    && isRecord(row.mapping) && isFieldMapping(row.mapping.plans) && isFieldMapping(row.mapping.orders)
+    && Array.isArray(row.discoveredTables) && row.discoveredTables.every((table) => isRecord(table)
+      && typeof table.tableId === 'string' && typeof table.tableName === 'string' && stringArray(table.fieldNames)
+      && (table.fields === undefined || (Array.isArray(table.fields) && table.fields.every((field) => isRecord(field)
+        && ['fieldId', 'fieldName', 'type'].every((key) => typeof field[key] === 'string')
+        && (field.options === undefined || stringArray(field.options))))))
+    && (row.lastSyncSummary === null || isFeishuBitableSyncSummary(row.lastSyncSummary))
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function nullableString(value: unknown): boolean { return value === null || typeof value === 'string' }
+function stringArray(value: unknown): boolean { return Array.isArray(value) && value.every((item) => typeof item === 'string') }
+function isCapability(value: unknown): boolean { return FEISHU_CAPABILITY_STATUSES.includes(value as FeishuCapabilityStatus) }
+function nonnegativeInteger(value: unknown): boolean { return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 }
+
+function isTableCapability(value: unknown): boolean {
+  return isRecord(value) && typeof value.configured === 'boolean' && typeof value.fieldMappingComplete === 'boolean'
+    && ['tableId', 'tableName', 'lastReadAt', 'lastError'].every((key) => nullableString(value[key]))
+    && stringArray(value.missingFieldLabels) && isCapability(value.capabilityStatus)
+    && (value.lastReadRecordCount === null || nonnegativeInteger(value.lastReadRecordCount))
+}
+
+function isFieldMapping(value: unknown): boolean {
+  // Unknown string dictionaries may be present in older responses; the form's
+  // explicit field allowlist excludes them from editing/saving.
+  return isRecord(value) && Object.entries(value).every(([key, item]) => {
+    if ([...PLAN_MAPPING_FIELDS, ...ORDER_MAPPING_FIELDS].some((field) => field.key === key)) return typeof item === 'string'
+    const dictionary = isRecord(item) && Object.values(item).every((target) => typeof target === 'string')
+    return ['productMapping', 'customerMapping', 'warehouseMapping'].includes(key) ? dictionary : typeof item === 'string' || dictionary
+  })
+}
+
+export function isFeishuBitableSyncSummary(value: unknown): value is FeishuBitableSyncSummary {
+  return isRecord(value)
+    && ['plansRead', 'plansUpserted', 'plansRemoved', 'ordersRead', 'ordersUpserted', 'ordersRemoved'].every((key) => nonnegativeInteger(value[key]))
+    && Array.isArray(value.mappingIssues) && value.mappingIssues.every((issue) => isRecord(issue)
+      && (issue.table === 'plans' || issue.table === 'orders') && typeof issue.message === 'string'
+      && (issue.recordId === undefined || typeof issue.recordId === 'string'))
 }
 
 export function fallbackUnconfiguredStatus(): FeishuBitablePublicStatus {

@@ -30,10 +30,6 @@ const importRoutes = [
     missingFileMessage: '请上传每周在途快照文件',
   },
   {
-    path: '/api/customer-orders/import?customerId=CUST-001',
-    missingFileMessage: '请上传已填写客户订单数据文件',
-  },
-  {
     path: '/api/customer-plan-split-templates/import?customerId=CUST-001',
     missingFileMessage: '请上传客户计划分摊模板文件',
   },
@@ -164,15 +160,6 @@ describe('xlsx import route transport', () => {
       .expect(200)
     expect(shipmentResponse.body).toMatchObject({ importedRows: 2, totalQuantityTon: '40.000' })
     expect(shipmentResponse.body.calculation.calculationRunId).toEqual(expect.any(String))
-
-    const customerOrder = await workbookBuffer('客户订单', ['客户', '仓库名称', 'SKU 名称', '出货日期', '订单吨数', '备注'], [[
-      '塔斯汀', '上海仓', '土维艺起酥油', '20260508', 1.6, 'transport callback order',
-    ]])
-    const customerOrderResponse = await agent
-      .post('/api/customer-orders/import/confirm?customerId=CUST-001')
-      .attach('file', customerOrder, 'customer-order.xlsx')
-      .expect(200)
-    expectConfirmed(customerOrderResponse)
 
     const splitTemplate = await workbookBuffer('客户计划分摊模板', ['模板名称', '仓库名称', '分摊比例%'], [[
       'transport callback template', '上海仓', 100,

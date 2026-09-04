@@ -1,5 +1,4 @@
 // @vitest-environment node
-import ExcelJS from 'exceljs'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import { createApp } from '../../server/createApp'
@@ -12,14 +11,6 @@ async function loginScopedUser(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
   await agent.post('/api/auth/login').send({ username: 'johnson', password: TEST_ONLY_PASSWORDS.compatibleUser }).expect(200)
   return agent
-}
-
-async function customerOrderWorkbook(): Promise<Buffer> {
-  const workbook = new ExcelJS.Workbook()
-  const sheet = workbook.addWorksheet('客户订单')
-  sheet.addRow(['客户', '仓库名称', 'SKU 名称', '出货日期', '订单吨数', '备注'])
-  sheet.addRow(['塔斯汀', '上海仓', '土维艺起酥油', '20260508', '1.600', '事务内校验'])
-  return Buffer.from(await workbook.xlsx.writeBuffer())
 }
 
 async function scopedPool(onBegin: (client: TransactionClient) => Promise<void>) {
@@ -59,7 +50,7 @@ async function insertOrder(pool: Queryable, id: string) {
 }
 
 describe('customer-order transactional customer scope', () => {
-  it('checks create scope on the same transaction client as the write', async () => {
+  it('does not open a write transaction for the retired manual create endpoint', async () => {
     const { base, pool } = await scopedPool(async (client) => {
       await client.query("update user_customer_scopes set customer_id = 'CUST-002' where user_id = 'USER-JOHNSON'")
     })
@@ -68,12 +59,12 @@ describe('customer-order transactional customer scope', () => {
     await agent.post('/api/customer-orders').send({
       id: 'ORDER-SCOPE-CREATE-RACE', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001',
       outboundDate: '2026-05-08', qtyTon: '1.600',
-    }).expect(403)
+    }).expect(410)
 
     expect((await base.query("select 1 from actual_pickups where id = 'ORDER-SCOPE-CREATE-RACE'")).rowCount).toBe(0)
   })
 
-  it('checks import-confirm scope inside the import transaction', async () => {
+  it('does not import customer orders through the retired XLSX confirm endpoint', async () => {
     const { base, pool } = await scopedPool(async (client) => {
       await client.query("update user_customer_scopes set customer_id = 'CUST-002' where user_id = 'USER-JOHNSON'")
     })
@@ -81,8 +72,8 @@ describe('customer-order transactional customer scope', () => {
 
     await agent
       .post('/api/customer-orders/import/confirm?customerId=CUST-001')
-      .attach('file', await customerOrderWorkbook(), 'orders.xlsx')
-      .expect(403)
+      .attach('file', Buffer.from('not processed'), 'orders.xlsx')
+      .expect(410)
 
     expect((await base.query("select 1 from actual_pickups where remark = '事务内校验'")).rowCount).toBe(0)
   })

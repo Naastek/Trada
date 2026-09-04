@@ -3,6 +3,7 @@ import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import request from 'supertest'
 import { describe, expect, it, vi } from 'vitest'
 import { createApp } from '../../server/createApp'
+import { createCustomerOrder } from '../../server/modules/actualPickup/actualPickupService'
 import type { Queryable, TransactionCapable, TransactionClient } from '../../server/shared/types'
 import { createTestPool } from '../fixtures/testDb'
 import { createListeningTestServer, createSeededTestApp } from '../fixtures/testApp'
@@ -839,17 +840,14 @@ describe('master data api', () => {
         portName: '已删订单港',
       })
       .expect(201)
-    await agent
-      .post('/api/customer-orders')
-      .send({
-        id: orderId,
-        customerId,
-        warehouseId,
-        productId,
-        outboundDate: '2026-06-20',
-        qtyTon: 16,
-      })
-      .expect(201)
+    await createCustomerOrder(pool, 'USER-ADMIN', {
+      id: orderId,
+      customerId,
+      warehouseId,
+      productId,
+      outboundDate: '2026-06-20',
+      qtyTon: 16,
+    })
     await agent.delete(`/api/customer-orders/${orderId}`).expect(200)
 
     const response = await agent.delete(`/api/warehouses/${warehouseId}`)
@@ -894,7 +892,7 @@ describe('master data api', () => {
   })
 
   it('blocks warehouse deletion when posted customer orders still reference it', async () => {
-    const { app } = await createSeededTestApp()
+    const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
     await agent
@@ -905,17 +903,14 @@ describe('master data api', () => {
         portName: '在用订单港',
       })
       .expect(201)
-    await agent
-      .post('/api/customer-orders')
-      .send({
-        id: 'ORDER-WAREHOUSE-BLOCK',
-        customerId: 'CUST-001',
-        warehouseId: 'WH-ORDER-BLOCK',
-        productId: 'SKU-001',
-        outboundDate: '2026-06-20',
-        qtyTon: 16,
-      })
-      .expect(201)
+    await createCustomerOrder(pool, 'USER-ADMIN', {
+      id: 'ORDER-WAREHOUSE-BLOCK',
+      customerId: 'CUST-001',
+      warehouseId: 'WH-ORDER-BLOCK',
+      productId: 'SKU-001',
+      outboundDate: '2026-06-20',
+      qtyTon: 16,
+    })
 
     const response = await agent.delete('/api/warehouses/WH-ORDER-BLOCK').expect(400)
     expect(response.body.message).toContain('仓库已有业务记录')

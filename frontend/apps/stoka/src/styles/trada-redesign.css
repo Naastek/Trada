@@ -3125,6 +3125,7 @@ textarea {
 
 .full-matrix-drawer-summary span {
   display: grid;
+  min-width: 0;
   gap: 6px;
 }
 
@@ -3136,14 +3137,16 @@ textarea {
 }
 
 .full-matrix-drawer-summary strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--color-heading);
   font-family: var(--font-numeric);
   font-size: 32px;
   line-height: 1;
 }
 
-.full-matrix-drawer-summary__danger,
-.full-matrix-drawer-summary__runway {
+.full-matrix-drawer-summary .full-matrix-drawer-summary__danger,
+.full-matrix-drawer-summary .full-matrix-drawer-summary__runway {
   color: var(--color-warning);
 }
 
@@ -3325,6 +3328,27 @@ textarea {
 }
 
 @media (max-width: 720px) {
+  .full-matrix-drawer-summary {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding: 16px;
+  }
+
+  .full-matrix-drawer-summary > svg {
+    display: none;
+  }
+
+  .full-matrix-drawer-summary span {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    gap: 12px;
+  }
+
+  .full-matrix-drawer-summary strong {
+    font-size: 24px;
+    text-align: right;
+  }
+
   .full-matrix-order-list__item {
     grid-template-columns: 1fr 1fr;
   }

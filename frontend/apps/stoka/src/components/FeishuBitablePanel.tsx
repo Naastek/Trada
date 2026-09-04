@@ -4,6 +4,7 @@ import { RefreshCw, Save, Settings2, Unplug } from 'lucide-react'
 import { EmptyState, ErrorState, LoadingState, PermissionGate } from '@trada/ui/states'
 import { postJson, putJson, requestErrorMessage, requestJson, rows } from '../api/client'
 import { dispatchToast } from './toastEvents'
+import { publishFeishuSyncStatus, subscribeFeishuSyncStatus } from '../feishuSyncEvents'
 import { Button, FieldFrame, FormActions, FormGrid, Modal, ModalActions, Panel, Stack } from './Primitives'
 import {
   constrainMappingToFieldNames,
@@ -13,6 +14,7 @@ import {
   fieldNamesForTable,
   fieldOptionsForTable,
   isFeishuBitablePublicStatus,
+  isFeishuBitableSyncSummary,
   mappingHasSelection,
   mappingSummary,
   ORDER_MAPPING_FIELDS,
@@ -406,6 +408,8 @@ export function FeishuBitablePanel({
   ))
   const [draftSavedAt, setDraftSavedAt] = useState('')
   const persistReadyRef = useRef(false)
+  const statusRequestRef = useRef(0)
+  const statusInitializedRef = useRef(false)
   const formRef = useRef({
     appId,
     bitableAppToken,
@@ -508,28 +512,46 @@ export function FeishuBitablePanel({
   }, [draftOwnerId, variant])
 
   const loadStatus = useCallback(async () => {
+    const requestId = ++statusRequestRef.current
     persistReadyRef.current = false
     setLoading(true)
     setError('')
     try {
       const payload = await requestJson<unknown>('/api/feishu-bitable/status')
+      if (requestId !== statusRequestRef.current) return
       if (!isFeishuBitablePublicStatus(payload)) {
         applyStatus(fallbackUnconfiguredStatus())
         return
       }
       applyStatus(payload)
+      statusInitializedRef.current = true
     } catch (loadError) {
+      if (requestId !== statusRequestRef.current) return
       setStatus(null)
       setError(requestErrorMessage(loadError, '无法读取飞书多维表格接入状态'))
     } finally {
-      persistReadyRef.current = true
-      setLoading(false)
+      if (requestId === statusRequestRef.current) {
+        persistReadyRef.current = true
+        setLoading(false)
+      }
     }
   }, [applyStatus])
 
   useEffect(() => {
     void loadStatus()
   }, [loadStatus])
+
+  useEffect(() => subscribeFeishuSyncStatus(draftOwnerId, (next) => {
+    // A completed sync supersedes an older status read. Only initialize forms
+    // once; subsequent external syncs must not replace unsaved mapping drafts.
+    statusRequestRef.current += 1
+    if (!statusInitializedRef.current) applyStatus(next)
+    else setStatus(next)
+    statusInitializedRef.current = true
+    persistReadyRef.current = true
+    setLoading(false)
+    setError('')
+  }), [applyStatus, draftOwnerId])
 
   const detectPendingMappings = useCallback(async (showToast = false) => {
     if (!canManage) return
@@ -1014,12 +1036,15 @@ export function FeishuBitablePanel({
   async function sync(table?: 'plans' | 'orders') {
     setBusy(true)
     try {
-      const payload = await postJson<{ status?: unknown; summary?: FeishuBitablePublicStatus['lastSyncSummary'] }>('/api/feishu-bitable/sync', table ? { table } : {})
-      if (!isFeishuBitablePublicStatus(payload.status)) throw new Error('同步后未返回真实接入状态')
+      const payload = await postJson<{ status?: unknown; summary?: unknown }>('/api/feishu-bitable/sync', table ? { table } : {})
+      if (!isFeishuBitablePublicStatus(payload.status) || !isFeishuBitableSyncSummary(payload.summary)) {
+        throw new Error('同步后未返回完整的接入状态与同步结果，请重新读取状态')
+      }
+      publishFeishuSyncStatus(payload.status, draftOwnerId)
       persistReadyRef.current = false
       applyStatus(payload.status, readFeishuSettingsDraft(draftOwnerId))
       persistReadyRef.current = true
-      const issues = payload.summary?.mappingIssues ?? payload.status.lastSyncSummary?.mappingIssues ?? []
+      const issues = payload.summary.mappingIssues
       if (issues.length) {
         dispatchToast(`${table === 'plans' ? '计划' : table === 'orders' ? '订单' : '计划和订单'}已刷新飞书字段与选项，但有 ${issues.length} 项同步问题，请检查列映射和新增项目。`, 'error')
       } else {
