@@ -49,6 +49,7 @@ seal_web_root="${TRADA_SEAL_WEB_ROOT:-}"
 expenses_web_root="${TRADA_EXPENSES_WEB_ROOT:-}"
 richer_web_root="${TRADA_RICHER_WEB_ROOT:-}"
 calculator_web_root="${TRADA_CALCULATOR_WEB_ROOT:-/var/www/calculator}"
+# Compatibility hints only: the remote preflight refuses surviving retired artifacts.
 fapiaorule_web_root="${TRADA_FAPIAORULE_WEB_ROOT:-}"
 passauth_env_file="${TRADA_PASSAUTH_ENV_FILE:-}"
 passauth_data_dir="${TRADA_PASSAUTH_DATA_DIR:-}"

@@ -4,6 +4,29 @@ import { allocateRoundedProductQuantities, distributeBoxesByRatio, resolveProduc
 describe('resolveProductQuantity', () => {
   const twelveKgProduct = { id: 'SKU-12KG', box_weight_kg: '12.000' }
 
+  it('accepts zero only when requested, while retaining input, weight and consistency validation', () => {
+    const resolve = (input: Parameters<typeof resolveProductQuantity>[0]) =>
+      resolveProductQuantity(input, twelveKgProduct, '计划总量', '计划箱数', { allowZero: true })
+    for (const input of [{ boxQty: 0 }, { boxQty: '0', qtyTon: '0.000' }, { qtyTon: 0 }]) {
+      expect(resolve(input)).toEqual({ boxQty: 0, qtyTon: '0.000', roundedFromBoxQty: false })
+    }
+    for (const input of [{}, { boxQty: '' }, { boxQty: -1 }, { boxQty: 0.5 }, { boxQty: false },
+      { boxQty: '2147483648' }, { boxQty: 0, qtyTon: 1 }, { boxQty: 1, qtyTon: 0 }]) {
+      expect(() => resolve(input)).toThrow()
+    }
+    expect(() => resolveProductQuantity({ boxQty: 0 }, twelveKgProduct, '订单量', '订单箱数')).toThrow()
+    expect(() => resolveProductQuantity({ boxQty: 0 }, { id: 'missing', box_weight_kg: null },
+      '计划总量', '计划箱数', { allowZero: true })).toThrow()
+    expect(() => resolveProductQuantity({ boxQty: 1 }, { id: 'tiny', box_weight_kg: '0.001' },
+      '计划总量', '计划箱数', { allowZero: true })).toThrow()
+    expect(allocateRoundedProductQuantities([0, 1, 0], twelveKgProduct, '拆分量', '拆分箱数', { allowZero: true }))
+      .toEqual([
+        { boxQty: 0, qtyTon: '0.000', roundedFromBoxQty: false },
+        { boxQty: 1, qtyTon: '0.012', roundedFromBoxQty: false },
+        { boxQty: 0, qtyTon: '0.000', roundedFromBoxQty: false },
+      ])
+  })
+
   it('uses exact box weight so 0.012 ton is exactly one 12kg box', () => {
     expect(resolveProductQuantity({ qtyTon: '0.012' }, twelveKgProduct, '订单吨数', '订单箱数')).toEqual({
       qtyTon: '0.012',

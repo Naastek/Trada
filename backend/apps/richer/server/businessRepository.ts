@@ -53,32 +53,12 @@ export type CustomerTitleInput = { customerPartyId: string; name: string; taxId?
 export type OwnEntityInput = { name: string; shortName?: string; taxId?: string; status?: OwnEntity['status'] }
 export type CreateProductInput = { name: string; categoryId: string; specification?: string }
 export type UpdateProductInput = CreateProductInput & { status: Product['status'] }
-export type DealTermsInput = {
-  taxBasis: TaxBasis
-  purchasePartyId: string
-  salePartyId: string
-  purchaseUnitPrice: string
-  saleUnitPrice: string
-  purchaseTaxRate: string
-  saleTaxRate: string
-  purchasePriceBasis: PriceBasis
-  salePriceBasis: PriceBasis
-  purchasePaymentDays?: number
-  salePaymentDays?: number
-  directCosts?: Array<{ label: string; amount: string }>
-}
 export type CreateTradeDealInput = {
-  code?: string
   productId: string
   businessPortfolioId: string
   customerGroupId?: string
   customerPartyId?: string
-  currency?: Currency
   ownerAuthUserId?: string
-  committedQuantity?: string
-  executionStartDate?: string
-  executionEndDate?: string
-  terms?: DealTermsInput
 }
 export type UpdateTradeDealInput = { businessPortfolioId?: string; customerGroupId?: string; customerPartyId?: string; productId?: string; ownerAuthUserId?: string }
 export type CreateExecutionInput = { dealId: string; purchaseContractId?: string; saleContractId?: string; purchaseExecutionBasisId?: string; saleExecutionBasisId?: string; executionDate: string; quantity: string; reference?: string; idempotencyKey: string }
@@ -204,7 +184,6 @@ export interface RicherBusinessRepository {
   updateDeal(id: string, input: UpdateTradeDealInput, actor: RicherActor): Promise<TradeDeal>
   archiveDeal(id: string, actor: RicherActor): Promise<TradeDeal>
   deleteDeal(id: string, actor: RicherActor): Promise<void>
-  addDealTerms(dealId: string, input: DealTermsInput, actor: RicherActor): Promise<TradeDeal>
   listExecutions(actor: RicherActor, dealId?: string): Promise<Execution[]>
   createExecution(input: CreateExecutionInput, actor: RicherActor): Promise<Execution>
   listFreight(actor: RicherActor): Promise<FreightOrder[]>
@@ -374,23 +353,6 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     const party = this.parties.get(id)
     if (!party || party.status !== 'active' || !party.roles.includes(role)) throw new HttpError(400, `所选往来单位不具备 ${role} 角色`)
     return party
-  }
-
-  private validateTerms(input: DealTermsInput) {
-    if (input.taxBasis !== 'tax_inclusive' && input.taxBasis !== 'tax_exclusive') throw new HttpError(400, 'taxBasis 无效')
-    if (!['delivered', 'ex_works'].includes(input.purchasePriceBasis) || !['delivered', 'ex_works'].includes(input.salePriceBasis)) throw new HttpError(400, 'priceBasis 无效')
-    this.requiredPartyRole(input.purchasePartyId, 'supplier')
-    this.requiredPartyRole(input.salePartyId, 'customer')
-    decimal(input.purchaseUnitPrice, '采购单价')
-    decimal(input.saleUnitPrice, '销售单价')
-    taxRate(input.purchaseTaxRate, '采购税点')
-    taxRate(input.saleTaxRate, '销售税点')
-    const paymentDays = [input.purchasePaymentDays ?? 0, input.salePaymentDays ?? 0]
-    if (paymentDays.some((days) => !Number.isInteger(days) || days < 0 || days > 3650)) throw new HttpError(400, '账期天数无效')
-    for (const cost of input.directCosts ?? []) {
-      cleanText(cost.label, '其他费用名称', 80)
-      decimal(cost.amount, '其他费用', false, 2)
-    }
   }
 
   private contractCommercial(input: Partial<ContractCommercialInput>, direction: 'purchase' | 'sale', current?: LegalContract) {
@@ -822,21 +784,11 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     if (!category || category.status !== 'active') throw new HttpError(400, '所选品名未归入启用的品类')
     const ownerAuthUserId = actor.role === 'sales' ? actor.authUserId : cleanText(input.ownerAuthUserId ?? actor.authUserId, '负责人')
     const now = new Date().toISOString()
-    const legacy = input.terms && input.committedQuantity && input.executionStartDate && input.executionEndDate ? (() => {
-      const committed = decimal(input.committedQuantity!, '承诺数量', true, 3)
-      const start = dateValue(input.executionStartDate!, '执行开始日期'); const end = dateValue(input.executionEndDate!, '执行结束日期')
-      if (start > end) throw new HttpError(400, '执行结束日期不能早于开始日期')
-      this.validateTerms(input.terms!)
-      const saleParty = this.requiredPartyRole(input.terms!.salePartyId, 'customer')
-      if (saleParty.customerGroupId !== customerGroup.id) throw new HttpError(400, '销售条款往来单位必须属于业务客户集团')
-      const currency = input.currency ?? 'CNY'; if (!['CNY', 'USD', 'HKD', 'EUR'].includes(currency)) throw new HttpError(400, '币种无效')
-      return { committedQuantity: committed.toString(3), executionStartDate: start, executionEndDate: end, currency, currentTermsVersion: 1, terms: [{ version: 1, taxBasis: input.terms!.taxBasis, purchasePartyId: input.terms!.purchasePartyId, salePartyId: input.terms!.salePartyId, purchaseUnitPrice: decimal(input.terms!.purchaseUnitPrice, '采购单价').toString(6), saleUnitPrice: decimal(input.terms!.saleUnitPrice, '销售单价').toString(6), purchaseTaxRate: taxRate(input.terms!.purchaseTaxRate, '采购税点'), saleTaxRate: taxRate(input.terms!.saleTaxRate, '销售税点'), purchasePriceBasis: input.terms!.purchasePriceBasis, salePriceBasis: input.terms!.salePriceBasis, purchasePaymentDays: input.terms!.purchasePaymentDays ?? 0, salePaymentDays: input.terms!.salePaymentDays ?? 0, directCosts: (input.terms!.directCosts ?? []).map((cost) => ({ id: randomUUID(), label: cleanText(cost.label, '费用名称', 80), amount: decimal(cost.amount, '其他费用', false, 2).toString(2), allocationPolicy: 'quantity' as const })), createdAt: now }] } as const
-    })() : null
     const deal: TradeDeal = {
       id: randomUUID(), code, productId: product.id, productName: product.name, category: category.name, customerGroupId: customerGroup.id, customerGroupName: customerGroup.name, customerPartyId: null, customerName: null, ownerAuthUserId,
       businessPortfolioId: portfolio.id, businessPortfolioName: portfolio.name,
-      committedQuantity: legacy?.committedQuantity ?? null, executionStartDate: legacy?.executionStartDate ?? null, executionEndDate: legacy?.executionEndDate ?? null,
-      currency: legacy?.currency ?? null, status: 'active', currentTermsVersion: legacy?.currentTermsVersion ?? 0, terms: legacy ? [...legacy.terms] : [],
+      committedQuantity: null, executionStartDate: null, executionEndDate: null,
+      currency: null, status: 'active', currentTermsVersion: 0, terms: [],
       createdAt: now, updatedAt: now,
     }
     this.deals.set(deal.id, deal)
@@ -922,31 +874,6 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     deal.status = 'closed'
     deal.updatedAt = new Date().toISOString()
     this.auditEvent('trade_deal.archived', 'trade_deal', id, actor)
-    return deal
-  }
-
-  async addDealTerms(dealId: string, input: DealTermsInput, actor: RicherActor) {
-    const deal = this.requiredDeal(dealId, actor)
-    if (deal.status === 'closed') throw new HttpError(409, '已关闭业务不能新增条款版本')
-    if (await this.isDealLocked(deal.id)) throw new HttpError(409, '已确认结算期间的业务不能直接修改条款')
-    this.validateTerms(input)
-    if (deal.customerGroupId) {
-      if (this.parties.get(input.salePartyId)?.customerGroupId !== deal.customerGroupId) throw new HttpError(400, '销售条款往来单位必须属于业务客户集团')
-    } else throw new HttpError(409, '历史业务必须先补绑客户集团，才能新增销售条款')
-    const now = new Date().toISOString()
-    const version = deal.currentTermsVersion + 1
-    deal.terms.push({
-      version, taxBasis: input.taxBasis, purchasePartyId: input.purchasePartyId, salePartyId: input.salePartyId,
-      purchaseUnitPrice: decimal(input.purchaseUnitPrice, '采购单价').toString(6), saleUnitPrice: decimal(input.saleUnitPrice, '销售单价').toString(6),
-      purchaseTaxRate: taxRate(input.purchaseTaxRate, '采购税点'), saleTaxRate: taxRate(input.saleTaxRate, '销售税点'),
-      purchasePriceBasis: input.purchasePriceBasis, salePriceBasis: input.salePriceBasis,
-      purchasePaymentDays: input.purchasePaymentDays ?? 0, salePaymentDays: input.salePaymentDays ?? 0,
-      directCosts: (input.directCosts ?? []).map((cost) => ({ id: randomUUID(), label: cleanText(cost.label, '费用名称', 80), amount: decimal(cost.amount, '其他费用', false, 2).toString(2), allocationPolicy: 'quantity' })),
-      createdAt: now,
-    })
-    deal.currentTermsVersion = version
-    deal.updatedAt = now
-    this.auditEvent('trade_deal.terms_versioned', 'trade_deal', deal.id, actor)
     return deal
   }
 

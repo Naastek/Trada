@@ -1,5 +1,5 @@
 import { badRequest } from '../../shared/errors.js'
-import { positiveNumeric12Scale3 } from './inputValidation.js'
+import { nonNegativeNumeric12Scale3, positiveNumeric12Scale3 } from './inputValidation.js'
 import { assertProductWeightConfigured } from './productPackaging.js'
 
 const gramsPerMilliton = 1_000n
@@ -39,7 +39,8 @@ function assertScale3QuantityBounds(units: bigint, quantityLabel: string) {
   }
 }
 
-function positiveBoxQty(value: unknown, boxLabel: string): number | null {
+function positiveBoxQty(value: unknown, boxLabel: string, allowZero = false): number | null {
+  if (allowZero && (value === 0 || value === '0')) return 0
   if (value === undefined || value === null || value === '') return null
   let boxes: bigint
   if (typeof value === 'number') {
@@ -64,13 +65,20 @@ export function resolveProductQuantity(
   product: ProductBoxWeight,
   quantityLabel: string,
   boxLabel: string,
+  options: { allowZero?: boolean } = {},
 ): ResolvedProductQuantity {
   const rawQtyTon = input.qtyTon ?? input.quantityTon
   const hasQtyTon = rawQtyTon !== undefined && rawQtyTon !== null && rawQtyTon !== ''
-  const boxQty = positiveBoxQty(input.boxQty, boxLabel)
-  const normalizedQtyTon = hasQtyTon ? positiveNumeric12Scale3(rawQtyTon, quantityLabel) : null
+  const boxQty = positiveBoxQty(input.boxQty, boxLabel, options.allowZero)
+  const normalizeQtyTon = options.allowZero ? nonNegativeNumeric12Scale3 : positiveNumeric12Scale3
+  const normalizedQtyTon = hasQtyTon ? normalizeQtyTon(rawQtyTon, quantityLabel) : null
   const qtyUnits = normalizedQtyTon === null ? null : scale3Units(normalizedQtyTon)
   const weightGrams = productBoxWeightGrams(product)
+
+  if (options.allowZero && (boxQty === 0 || (boxQty === null && qtyUnits === 0n))) {
+    if (qtyUnits !== null && qtyUnits !== 0n) badRequest(`${quantityLabel}与箱数不一致`)
+    return { qtyTon: '0.000', boxQty: 0, roundedFromBoxQty: false }
+  }
 
   if (boxQty !== null) {
     const exactTotalGrams = BigInt(boxQty) * weightGrams
@@ -115,11 +123,12 @@ export function allocateRoundedProductQuantities(
   product: ProductBoxWeight,
   quantityLabel: string,
   boxLabel: string,
+  options: { allowZero?: boolean } = {},
 ): ResolvedProductQuantity[] {
   if (boxQuantities.length === 0) return []
   const weightGrams = productBoxWeightGrams(product)
   const rows = boxQuantities.map((value, index) => {
-    const boxQty = positiveBoxQty(value, boxLabel)
+    const boxQty = positiveBoxQty(value, boxLabel, options.allowZero)
     if (boxQty === null) badRequest(`${boxLabel}必须是正整数`)
     const exactGrams = BigInt(boxQty) * weightGrams
     return {
@@ -132,7 +141,7 @@ export function allocateRoundedProductQuantities(
   })
   const exactTotalGrams = rows.reduce((sum, row) => sum + row.exactGrams, 0n)
   const roundedTotalUnits = roundGramsToScale3Units(exactTotalGrams)
-  assertScale3QuantityBounds(roundedTotalUnits, quantityLabel)
+  if (exactTotalGrams !== 0n || !options.allowZero) assertScale3QuantityBounds(roundedTotalUnits, quantityLabel)
   const baseTotalUnits = rows.reduce((sum, row) => sum + row.baseUnits, 0n)
   const unitsToAllocate = Number(roundedTotalUnits - baseTotalUnits)
   const allocationOrder = [...rows].sort((left, right) => {
@@ -142,7 +151,7 @@ export function allocateRoundedProductQuantities(
   const incremented = new Set(allocationOrder.slice(0, unitsToAllocate).map((row) => row.index))
   return rows.map((row) => {
     const qtyUnits = row.baseUnits + (incremented.has(row.index) ? 1n : 0n)
-    assertScale3QuantityBounds(qtyUnits, quantityLabel)
+    if (row.boxQty !== 0 || !options.allowZero) assertScale3QuantityBounds(qtyUnits, quantityLabel)
     return {
       qtyTon: formatScale3Units(qtyUnits),
       boxQty: row.boxQty,

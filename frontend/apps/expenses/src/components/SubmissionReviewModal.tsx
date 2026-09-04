@@ -70,7 +70,6 @@ export function SubmissionReviewModal({
   connections = [],
   companyOptionId,
   connectSelections,
-  nativeAccountInstanceCode,
   reimbursementPurpose,
   workflowValues,
   error,
@@ -81,7 +80,6 @@ export function SubmissionReviewModal({
   onCompanyOptionChange,
   onConnectionChange = () => undefined,
   onConnectSelectionChange,
-  onNativeAccountChange,
   onReimbursementPurposeChange,
   onWorkflowValueChange,
   onRerecognize,
@@ -97,7 +95,6 @@ export function SubmissionReviewModal({
   connections?: FeishuConnection[]
   companyOptionId: string
   connectSelections: Record<string, string>
-  nativeAccountInstanceCode: string
   reimbursementPurpose: string
   workflowValues: Record<string, string>
   error: string
@@ -108,7 +105,6 @@ export function SubmissionReviewModal({
   onCompanyOptionChange: (value: string) => void
   onConnectionChange?: (connectionId: string) => void
   onConnectSelectionChange: (selectionKey: string, value: string) => void
-  onNativeAccountChange: (value: string) => void
   onReimbursementPurposeChange: (value: string) => void
   onWorkflowValueChange: (selectionKey: string, value: string) => void
   onRerecognize: (item: BatchItem, category: string) => Promise<BatchItem>
@@ -148,7 +144,6 @@ export function SubmissionReviewModal({
   const mutationsDisabled = saving || loadingConnection || submitting
   const allReviewed = orderedItems.length > 0 && reviewedIds.size === orderedItems.length
   const requiredCompanyMissing = Boolean(preview?.companyField?.required && !companyOptionId)
-  const requiredNativeAccountMissing = Boolean(preview?.nativeAccountField?.required && !nativeAccountInstanceCode)
   const visibleWorkflowFields = preview?.workflowFields?.filter((field) => !field.visibleWhen || field.visibleWhen.values.includes(workflowValues[field.visibleWhen.selectionKey] ?? '')) ?? []
   const missingRequiredWorkflowFields = visibleWorkflowFields.filter((field) => field.required && !workflowValues[field.selectionKey])
   const requiredWorkflowMissing = missingRequiredWorkflowFields.length > 0
@@ -160,7 +155,6 @@ export function SubmissionReviewModal({
     loadingConnection ? '等待所选飞书主体加载完成' : '',
     !connectionId ? '选择本次飞书主体' : '',
     requiredCompanyMissing ? `选择${preview?.companyField?.name ?? '所属公司'}` : '',
-    requiredNativeAccountMissing ? `选择${preview?.nativeAccountField?.name ?? '收款账户'}` : '',
     ...missingRequiredWorkflowFields.map((field) => `${field.options.length ? '选择' : '填写'}${field.categories.length ? `${field.categories.join('、')}的` : ''}${field.name}`),
     ...missingRequiredConnectFields.map((field) => `选择${field.name}`),
     dirty ? '保存或撤销当前发票修改' : '',
@@ -347,7 +341,7 @@ export function SubmissionReviewModal({
           <div className="submission-review__invoice-dots" aria-label="发票复核进度">{orderedItems.map((item, index) => <button aria-label={`查看第 ${index + 1} 张发票：${item.original_filename}`} className={index === currentIndex ? 'is-current' : reviewedIds.has(item.id) ? 'is-reviewed' : ''} key={item.id} type="button" onClick={() => { if (!dirty) setCurrentIndex(index); else setLocalError('请先保存或撤销当前字段修改，再切换发票。') }}>{reviewedIds.has(item.id) ? <Check aria-hidden="true" size={12} /> : index + 1}</button>)}</div>
           <div>
             <Button disabled={dirty || mutationsDisabled || previewStatus !== 'ready' || currentTaxMissing || reviewedIds.has(currentItem.id)} icon={<Check size={14} />} onClick={confirmCurrent}>{reviewedIds.has(currentItem.id) ? '本张已核对' : currentTaxMissing ? '请先补充税额' : previewStatus === 'loading' ? '正在加载票面…' : previewStatus === 'error' ? '票面预览失败' : currentIndex === orderedItems.length - 1 ? '确认本张无误' : '确认本张并查看下一张'}</Button>
-            <Button disabled={!allReviewed || requiredCompanyMissing || requiredNativeAccountMissing || requiredWorkflowMissing || requiredConnectMissing || submitting || dirty || saving || Boolean(error) || loadingConnection || !connectionId} variant="primary" onClick={() => onSubmit([...reviewedIds])}>{submitting ? '正在提交…' : loadingConnection ? '正在切换飞书主体…' : allReviewed ? '确认并提交' : `请先核对全部 ${orderedItems.length} 张发票`}</Button>
+            <Button disabled={!allReviewed || requiredCompanyMissing || requiredWorkflowMissing || requiredConnectMissing || submitting || dirty || saving || Boolean(error) || loadingConnection || !connectionId} variant="primary" onClick={() => onSubmit([...reviewedIds])}>{submitting ? '正在提交…' : loadingConnection ? '正在切换飞书主体…' : allReviewed ? '确认并提交' : `请先核对全部 ${orderedItems.length} 张发票`}</Button>
           </div>
         </div>
       </section>
@@ -421,7 +415,6 @@ export function SubmissionReviewModal({
 
       {preview.companyField ? <section className="submission-review__connect-fields submission-review__company-field"><strong>提交信息</strong><div><SelectField disabled={mutationsDisabled} emptyLabel={preview.companyField.options.length ? `请选择${preview.companyField.name}` : `当前流程没有可选的${preview.companyField.name}`} label={preview.companyField.name} options={preview.companyField.options} required={preview.companyField.required} sortOptions={false} value={companyOptionId} wrapOptionLabels onChange={onCompanyOptionChange} />{preview.companyField.options.length === 0 ? <small>当前飞书主体的审批定义未返回可选公司，请管理员重新读取并检查审批定义。</small> : null}</div></section> : null}
 
-      {preview.nativeAccountField ? <section className="submission-review__connect-fields submission-review__native-account-field"><strong>本次收款账户</strong><div><SelectField disabled={mutationsDisabled} emptyLabel={preview.nativeAccountField.options.length ? `请选择${preview.nativeAccountField.name}` : `暂无可用的${preview.nativeAccountField.name}`} label={preview.nativeAccountField.name} options={preview.nativeAccountField.options} required={preview.nativeAccountField.required} sortOptions={false} value={nativeAccountInstanceCode} wrapOptionLabels onChange={onNativeAccountChange} />{preview.nativeAccountField.options.length === 0 ? <small>未找到本人已通过且包含收款账户的费用报销，请先在飞书完成一笔报销后重新打开本窗口。</small> : <small>账户来自本人已通过的飞书费用报销，本次选择仅用于当前提交。</small>}</div></section> : null}
 
       {visibleWorkflowFields.length ? <section className="submission-review__connect-fields submission-review__workflow-fields"><strong>{preview.connectionName}审批信息</strong>{visibleWorkflowFields.map((field) => {
         const label = field.categories.length ? `${field.categories.join('、')} · ${field.name}` : field.name

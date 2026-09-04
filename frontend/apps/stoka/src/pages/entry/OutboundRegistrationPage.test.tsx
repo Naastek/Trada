@@ -4,7 +4,34 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type ActualPickupRow, type AppData, type User } from '../../types'
 import { downloadXlsx, requestJson } from '../../api/client'
-import { OutboundRegistrationPage } from './OutboundRegistrationPage'
+import type { PlanModel } from '../../planModel'
+import { DemandOrderPage } from './DemandOrderPage'
+import { demandOrderWorkspaceGrants } from '../../demandOrderWorkspace'
+
+function OrderWorkspace({
+  data,
+  reload,
+  user,
+  planModel,
+  canEdit = true,
+}: {
+  data: AppData
+  reload: () => Promise<void>
+  user?: User
+  planModel?: PlanModel
+  canEdit?: boolean
+}) {
+  return (
+    <DemandOrderPage
+      data={data}
+      reload={reload}
+      user={user}
+      planModel={planModel}
+      initialFocus="orders"
+      {...demandOrderWorkspaceGrants(user, { canEditOrders: canEdit })}
+    />
+  )
+}
 
 vi.mock('../../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/client')>()
@@ -156,7 +183,7 @@ async function settlePlanOrderComparison() {
   })
 }
 
-describe('OutboundRegistrationPage', () => {
+describe('DemandOrderPage order workflow UI', () => {
   afterEach(() => {
     vi.mocked(downloadXlsx).mockClear()
     vi.mocked(requestJson).mockClear()
@@ -178,7 +205,7 @@ describe('OutboundRegistrationPage', () => {
       ],
     }
     const { container } = render(
-      <OutboundRegistrationPage
+      <OrderWorkspace
         data={twoCustomerData}
         reload={async () => undefined}
         user={{
@@ -202,10 +229,10 @@ describe('OutboundRegistrationPage', () => {
 
   it('disables order import actions until a valid customer is available', async () => {
     const user = userEvent.setup()
-    render(<OutboundRegistrationPage data={emptyData} reload={async () => undefined} />)
+    render(<OrderWorkspace data={emptyData} reload={async () => undefined} />)
 
     const downloadButton = screen.getByRole('button', { name: '下载订单模板' })
-    const uploadButton = screen.getByRole('button', { name: '上传订单数据（已退役）' })
+    const uploadButton = screen.getByRole('button', { name: '订单 Excel 兼容导入' })
     const createButton = screen.getByRole('button', { name: '新增订单' })
 
     expect(downloadButton).toBeDisabled()
@@ -221,7 +248,7 @@ describe('OutboundRegistrationPage', () => {
 
   it('shows plan-order comparison beside customer orders with the selected plan model', async () => {
     const user = userEvent.setup()
-    render(<OutboundRegistrationPage data={data} reload={async () => undefined} planModel="daily_linear" />)
+    render(<OrderWorkspace data={data} reload={async () => undefined} planModel="daily_linear" />)
 
     await user.click(screen.getByRole('button', { name: '计划 vs 订单' }))
     expect(await screen.findByRole('heading', { name: '计划 vs 订单' })).toBeInTheDocument()
@@ -252,7 +279,7 @@ describe('OutboundRegistrationPage', () => {
     vi.stubGlobal('fetch', fetchMock)
     const reload = vi.fn(async () => undefined)
 
-    render(<OutboundRegistrationPage data={data} reload={reload} />)
+    render(<OrderWorkspace data={data} reload={reload} />)
 
     expect(screen.queryByRole('heading', { name: '客户订单录入' })).not.toBeInTheDocument()
     expect(screen.queryByLabelText('订单吨数')).not.toBeInTheDocument()
@@ -298,7 +325,7 @@ describe('OutboundRegistrationPage', () => {
     vi.stubGlobal('fetch', fetchMock)
     const reload = vi.fn(async () => undefined)
 
-    render(<OutboundRegistrationPage data={data} reload={reload} />)
+    render(<OrderWorkspace data={data} reload={reload} />)
 
     await user.click(screen.getByRole('button', { name: '新增订单' }))
 
@@ -331,7 +358,7 @@ describe('OutboundRegistrationPage', () => {
   })
 
   it('shows saved customer order rows with expired orders muted', async () => {
-    render(<OutboundRegistrationPage data={data} reload={async () => undefined} />)
+    render(<OrderWorkspace data={data} reload={async () => undefined} />)
     await settlePlanOrderComparison()
 
     expect(screen.getByText('2026/05/05')).toBeInTheDocument()
@@ -362,7 +389,7 @@ describe('OutboundRegistrationPage', () => {
     })
     vi.stubGlobal('fetch', fetchMock)
 
-    render(<OutboundRegistrationPage data={data} reload={async () => undefined} user={keyAccountWithHistory} />)
+    render(<OrderWorkspace data={data} reload={async () => undefined} user={keyAccountWithHistory} />)
     await settlePlanOrderComparison()
     await user.click(screen.getByRole('button', { name: '查看订单历史' }))
 
@@ -375,7 +402,7 @@ describe('OutboundRegistrationPage', () => {
   })
 
   it('hides customer order history when a sales-assistant user lacks operation-log permission', async () => {
-    render(<OutboundRegistrationPage data={data} reload={async () => undefined} user={salesAssistantWithoutHistory} />)
+    render(<OrderWorkspace data={data} reload={async () => undefined} user={salesAssistantWithoutHistory} />)
     await settlePlanOrderComparison()
 
     expect(screen.queryByRole('button', { name: '查看订单历史' })).not.toBeInTheDocument()
@@ -405,7 +432,7 @@ describe('OutboundRegistrationPage', () => {
       ],
     }
 
-    render(<OutboundRegistrationPage data={coverageData} reload={async () => undefined} />)
+    render(<OrderWorkspace data={coverageData} reload={async () => undefined} />)
     await settlePlanOrderComparison()
 
     const riskChip = screen.getAllByText(/缺 30 吨/).find((node) => node.classList.contains('order-coverage-chip'))
@@ -430,12 +457,12 @@ describe('OutboundRegistrationPage', () => {
         { id: 'PCB-002', customer_id: 'CUST-002', product_id: 'SKU-001' },
       ],
     }
-    const { container } = render(<OutboundRegistrationPage data={twoCustomerData} reload={async () => undefined} />)
+    const { container } = render(<OrderWorkspace data={twoCustomerData} reload={async () => undefined} />)
 
     const headerActions = container.querySelector('.workspace-header .page-actions')
     expect(headerActions).not.toBeNull()
     expect(within(headerActions as HTMLElement).getByRole('button', { name: '下载订单模板' })).toBeInTheDocument()
-    expect(within(headerActions as HTMLElement).getByRole('button', { name: '上传订单数据（已退役）' })).toBeInTheDocument()
+    expect(within(headerActions as HTMLElement).getByRole('button', { name: '订单 Excel 兼容导入' })).toBeInTheDocument()
     expect(within(headerActions as HTMLElement).getByRole('button', { name: '新增订单' })).toHaveClass('primary-button')
     expect(screen.getByRole('group', { name: '计划与订单概览' })).toHaveClass('summary-strip--metrics')
     expect(screen.getByRole('button', { name: /当前客户订单/ })).toBeInTheDocument()
@@ -460,7 +487,7 @@ describe('OutboundRegistrationPage', () => {
     const recordsPanel = screen.getByRole('heading', { name: '客户订单记录' }).closest('section')
     expect(recordsPanel).not.toBeNull()
     expect(within(recordsPanel as HTMLElement).queryByRole('button', { name: '下载订单模板' })).not.toBeInTheDocument()
-    expect(within(recordsPanel as HTMLElement).queryByRole('button', { name: '上传订单数据（已退役）' })).not.toBeInTheDocument()
+    expect(within(recordsPanel as HTMLElement).queryByRole('button', { name: '订单 Excel 兼容导入' })).not.toBeInTheDocument()
     await user.click(within(headerActions as HTMLElement).getByRole('button', { name: '下载订单模板' }))
     expect(vi.mocked(downloadXlsx)).toHaveBeenCalledWith(
       '/api/customer-orders/template?customerId=CUST-002',
@@ -499,11 +526,11 @@ describe('OutboundRegistrationPage', () => {
     vi.stubGlobal('fetch', fetchMock)
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
     const reload = vi.fn(async () => undefined)
-    render(<OutboundRegistrationPage data={twoCustomerData} reload={reload} />)
+    render(<OrderWorkspace data={twoCustomerData} reload={reload} />)
 
     const customerGroup = screen.getByRole('group', { name: '客户' })
     await user.click(within(customerGroup).getByRole('button', { name: '正新鸡排' }))
-    await user.click(screen.getByRole('button', { name: '上传订单数据（已退役）' }))
+    await user.click(screen.getByRole('button', { name: '订单 Excel 兼容导入' }))
     await user.upload(screen.getByLabelText('已填写订单数据文件'), new File(['xlsx'], 'orders.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
     expect(screen.queryByRole('button', { name: '预检订单数据' })).not.toBeInTheDocument()
 
@@ -548,7 +575,7 @@ describe('OutboundRegistrationPage', () => {
     vi.stubGlobal('fetch', fetchMock)
     const reload = vi.fn(async () => undefined)
 
-    render(<OutboundRegistrationPage data={bulkData} reload={reload} />)
+    render(<OrderWorkspace data={bulkData} reload={reload} />)
 
     await user.click(screen.getByRole('checkbox', { name: '选择订单 PICKUP-001' }))
     await user.click(screen.getByRole('checkbox', { name: '选择订单 PICKUP-002' }))
@@ -580,7 +607,7 @@ describe('OutboundRegistrationPage', () => {
     vi.stubGlobal('fetch', fetchMock)
     const reload = vi.fn(async () => undefined)
 
-    render(<OutboundRegistrationPage data={data} reload={reload} />)
+    render(<OrderWorkspace data={data} reload={reload} />)
 
     await user.click(screen.getByRole('checkbox', { name: '选择订单 PICKUP-001' }))
     await user.click(screen.getByRole('button', { name: '修改所选订单' }))
@@ -599,7 +626,7 @@ describe('OutboundRegistrationPage', () => {
   })
 
   it('keeps the order records read-only without bulk controls', () => {
-    render(<OutboundRegistrationPage data={data} reload={async () => undefined} canEdit={false} />)
+    render(<OrderWorkspace data={data} reload={async () => undefined} canEdit={false} />)
 
     expect(screen.getByRole('heading', { name: '客户订单记录' })).toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: '选择订单 PICKUP-001' })).not.toBeInTheDocument()

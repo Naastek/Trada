@@ -101,8 +101,8 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
     setError('')
     try {
       const next = await fetchFeishuStatus(); if (sequence !== loadSequenceRef.current) return; setStatus(next); statusRef.current = next
-      const nextConnections = next.connections ?? ((next as unknown as { connection?: FeishuConnection | null }).connection ? [(next as unknown as { connection: FeishuConnection }).connection] : [])
-      const nextDrafts = next.connectionDrafts ?? ((next as unknown as { connectionDraft?: import('../api/client').FeishuConnectionDraft | null }).connectionDraft ? [(next as unknown as { connectionDraft: import('../api/client').FeishuConnectionDraft }).connectionDraft] : [])
+      const nextConnections = next.connections
+      const nextDrafts = next.connectionDrafts ?? []
       const selectedPersistedDraft = nextDrafts.some((entry) => entry.id === selectedConnectionId)
       const selectedEphemeralDraft = isPlatformAdmin
         && Boolean(selectedConnectionId)
@@ -256,9 +256,9 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
       }
     } catch (cause) { setError(message(cause)) } finally { formalSaveInFlightRef.current = false; setSaving(false) }
   }
-  const statusConnections = status?.connections ?? ((status as unknown as { connection?: FeishuConnection | null } | null)?.connection ? [(status as unknown as { connection: FeishuConnection }).connection] : [])
-  const statusIdentities = status?.identities ?? ((status as unknown as { identity?: import('../api/client').FeishuIdentity | null } | null)?.identity ? [(status as unknown as { identity: import('../api/client').FeishuIdentity }).identity] : [])
-  const statusDrafts = status?.connectionDrafts ?? ((status as unknown as { connectionDraft?: import('../api/client').FeishuConnectionDraft | null } | null)?.connectionDraft ? [(status as unknown as { connectionDraft: import('../api/client').FeishuConnectionDraft }).connectionDraft] : [])
+  const statusConnections = status?.connections ?? []
+  const statusIdentities = status?.identities ?? []
+  const statusDrafts = status?.connectionDrafts ?? []
   const draftOnlyConnections = statusDrafts.filter((entry): entry is typeof entry & { id: string } => Boolean(entry.id) && !statusConnections.some((connection) => connection.id === entry.id))
     .map((entry) => ({ ...entry, unsaved: true as const }))
   const persistedConnectionOptions = [...statusConnections, ...draftOnlyConnections.map((entry) => ({ id: entry.id, name: `${entry.name || '未命名飞书集成'}（草稿）`, enabled: entry.enabled, submitMode: entry.submitMode }))]

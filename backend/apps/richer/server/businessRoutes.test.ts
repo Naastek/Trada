@@ -81,14 +81,14 @@ describe('Richer first vertical business slice', () => {
   beforeEach(async () => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(routeTestNow); appServers = new Map(); apiSettingsStoreIds = new WeakMap(); nextApiSettingsStoreId = 0; repository = new MemoryRicherBusinessRepository(); storage = new MemoryDocumentStorage(); profiles = new MemoryProfileRepository(); await profiles.provision({ authUserId: sales.authUserId, displayName: sales.displayName, defaultRole: 'sales', targetIsPlatformAdmin: false, actor: admin }); const category = await repository.createCategory('工业原料', admin); productId = (await repository.createProduct({ name: '标准原料', categoryId: category.id }, admin)).id; ownEntityId = (await repository.createOwnEntity({ name: '集团交易主体', taxId: 'ENTITY-1' }, admin)).id; repository.audit.length = 0; await Promise.all([startAppFor(admin), startAppFor(finance), startAppFor(sales), startAppFor(otherSales)]) })
   afterEach(async () => { try { const servers = [...appServers.values()]; appServers.clear(); await Promise.all(servers.map(closeServer)) } finally { vi.useRealTimers() } })
 
-  async function createDeal() {
+  async function createDeal(includeLegacyFields = false) {
     const app = appFor(admin)
     const supplier = (await request(app).post('/api/parties').send({ name: '上游公司', taxId: 'SUP-1', roles: ['supplier'] }).expect(201)).body.party
     const customerGroup = (await request(app).post('/api/customer-groups').send({ name: '下游集团' }).expect(201)).body.customerGroup
     const businessPortfolio = (await request(app).post('/api/business-portfolios').send({ customerGroupId: customerGroup.id, name: '常规业务组' }).expect(201)).body.businessPortfolio
     const customer = (await request(app).post('/api/parties').send({ name: '下游公司', taxId: 'CUS-1', customerGroupId: customerGroup.id, roles: ['customer'] }).expect(201)).body.party
     const carrier = (await request(app).post('/api/parties').send({ name: '物流公司', taxId: 'CAR-1', roles: ['carrier'] }).expect(201)).body.party
-    const deal = (await request(app).post('/api/trade-deals').send({ productId, businessPortfolioId: businessPortfolio.id, customerGroupId: customerGroup.id, ownerAuthUserId: sales.authUserId }).expect(201)).body.tradeDeal
+    const deal = (await request(app).post('/api/trade-deals').send({ productId, businessPortfolioId: businessPortfolio.id, customerGroupId: customerGroup.id, ownerAuthUserId: sales.authUserId, ...(includeLegacyFields ? { currency: 'CNY', committedQuantity: '100.000', executionStartDate: '2026-08-01', executionEndDate: '2026-09-30', terms: { taxBasis: 'tax_inclusive' } } : {}) }).expect(201)).body.tradeDeal
     const common = { dealId: deal.id, contractStructure: 'complete' as const, ownEntityId, currency: 'CNY', quantity: '100.000', quantityUnit: '吨', taxBasis: 'tax_inclusive', paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-09-30' }
     const purchaseContract = (await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'PO-BASE', unitPrice: '80', taxRate: '9', priceBasis: 'ex_works' }).expect(201)).body.legalContract
     const saleContract = (await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: customer.id, contractNumber: 'SO-BASE', pricingMode: 'total_amount', totalAmount: '10000', taxRate: '13', priceBasis: 'delivered' }).expect(201)).body.legalContract
@@ -114,8 +114,8 @@ describe('Richer first vertical business slice', () => {
   }
 
   it('creates a Party → Deal → Execution → explainable Profit Snapshot workflow', async () => {
-    const { deal, executionPair, purchaseContract } = await createDeal()
-    expect(deal.terms).toEqual([])
+    const { deal, executionPair, purchaseContract } = await createDeal(true)
+    expect(deal).toMatchObject({ committedQuantity: null, executionStartDate: null, executionEndDate: null, currency: null, currentTermsVersion: 0, terms: [] })
     await request(appFor(sales)).post(`/api/trade-deals/${deal.id}/terms`).send({}).expect(404)
     const executionResponse = await request(appFor(sales)).post('/api/executions').set('Idempotency-Key', 'exec-1').send({ dealId: deal.id, ...executionPair, executionDate: '2026-08-05', quantity: '25', reference: 'DEL-1' }).expect(201)
     expect(executionResponse.body.execution.profitSnapshot).toMatchObject({ revenueAmount: '2500.00', purchaseCostAmount: '2000.00', allocatedDirectCostAmount: '0.00', contributionMarginAmount: '500.00' })

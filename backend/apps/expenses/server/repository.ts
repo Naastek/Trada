@@ -40,7 +40,7 @@ export interface BatchException { id: string; batch_id: string; batch_item_id: s
 export interface UploadBatchItem { id: string; kind: 'invoice' | 'itinerary'; originalFilename: string; storedPath: string; storedSizeBytes: number; mediaType: 'application/pdf' | 'image/jpeg' | 'image/png'; recognitionMethod?: RecognitionMethod; contentSha256: string; invoiceIdentity: string | null; extractedText?: string; extractedTextExcerpt: string; matchedItemTypeKeys?: string[]; classificationCategory: string; classificationStatus: 'auto' | 'confirmed' | 'exception'; amountCents?: number | null; amountVerificationStatus?: AmountVerificationStatus; invoiceType?: InvoiceType; taxAmountCents?: number | null; reimbursementPerson: string; exception?: { reason: string; candidates: string[]; matchedKeywords: string[] } }
 export interface UploadBatchAttachment { id: string; kind: 'itinerary'; originalFilename: string; storedPath: string; storedSizeBytes: number; mediaType: 'application/pdf' | 'image/jpeg' | 'image/png'; contentSha256: string }
 export interface Repository {
-  close(): void; checkHealth(): void; checkMutableBatch(batchId: string, ownerAuthUserId: string): void; customCategories(): CustomCategory[]; itemTypes(): CustomItemType[]; effectiveRules(): RuleSet; effectiveItemTypes(): RuleSet['item_types']; saveCategory(input: unknown, actor: AuditActor): CustomCategory; deleteCategory(name: string, actor: AuditActor): void; replaceCustomRules(input: unknown, actor: AuditActor): { categories: CustomCategory[]; item_types: CustomItemType[] }; saveItemType(input: unknown, actor: AuditActor): CustomItemType; moveItemTypeCategory(key: string, defaultCategory: string, actor: AuditActor): CustomItemType; deleteItemType(key: string, actor: AuditActor): void; listRuleBackups(): RuleBackupSummary[]; getRuleBackup(id: string): RuleBackup | undefined; listAudit(actions?: ReadonlySet<string>): AuditEntry[]
+  close(): void; checkHealth(): void; checkMutableBatch(batchId: string, ownerAuthUserId: string): void; customCategories(): CustomCategory[]; itemTypes(): CustomItemType[]; effectiveRules(): RuleSet; effectiveItemTypes(): RuleSet['item_types']; saveCategory(input: unknown, actor: AuditActor): CustomCategory; deleteCategory(name: string, actor: AuditActor): void; replaceCustomRules(input: unknown, actor: AuditActor): { categories: CustomCategory[]; item_types: CustomItemType[] }; saveItemType(input: unknown, actor: AuditActor): CustomItemType; deleteItemType(key: string, actor: AuditActor): void; listRuleBackups(): RuleBackupSummary[]; getRuleBackup(id: string): RuleBackup | undefined; listAudit(actions?: ReadonlySet<string>): AuditEntry[]
   reclassifyRuleAffectedInvoices(actor: AuditActor, trigger?: 'rule-change' | 'startup'): number
   recalculateOpenBatchAmounts(recognize: (text: string) => { amountCents: number | null; status: Exclude<AmountVerificationStatus, 'manual'> }, actor: AuditActor): number
   getPdfExportSettings(): PdfExportSettings; updatePdfExportSettings(input: unknown, actor: AuditActor): PdfExportSettings
@@ -668,20 +668,6 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         markRuleReclassificationPending(actor)
         writeAudit(actor, 'item_type_saved', entry.key, `保存开票项目：${entry.key}`)
         writeRuleBackup(actor, `保存开票项目：${entry.key}`)
-        db.exec('commit')
-      } catch (error) { db.exec('rollback'); throw error }
-      return entry
-    },
-    moveItemTypeCategory(key, defaultCategory, actor) {
-      let entry: CustomItemType
-      db.exec('begin immediate')
-      try {
-        assertDefaultCategory(defaultCategory)
-        entry = itemTypeMoveEntry(key, defaultCategory)
-        insertItemType(entry)
-        markRuleReclassificationPending(actor)
-        writeAudit(actor, 'item_type_moved', entry.key, `拖拽调整默认类目：${entry.key} → ${defaultCategory}`)
-        writeRuleBackup(actor, `移动开票项目：${entry.key} → ${defaultCategory}`)
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }
       return entry

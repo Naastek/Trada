@@ -1,0 +1,115 @@
+.feishu-summary {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.feishu-summary__overview,
+.feishu-summary__connection,
+.feishu-summary__table,
+.feishu-summary__counts {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.feishu-summary__overview {
+  justify-content: space-between;
+}
+
+.feishu-summary__time {
+  font-size: 12px;
+}
+
+.feishu-summary__tables {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 24px;
+}
+
+.feishu-summary__sync {
+  display: grid;
+  gap: 6px;
+  border-top: 1px solid var(--color-border-subtle);
+  padding-top: 12px;
+}
+
+.feishu-summary__error {
+  margin: 0;
+}
+
+.feishu-summary__notes p {
+  margin: 0;
+}
+
+.feishu-summary__details {
+  min-width: 0;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.feishu-summary__details > summary {
+  padding: 8px 0;
+  cursor: pointer;
+}
+
+.feishu-summary__details > summary > .muted {
+  margin-left: 12px;
+  font-size: 12px;
+}
+
+.feishu-summary__issues {
+  max-height: 320px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px 12px 12px;
+}
+
+.feishu-summary__issues h4 {
+  margin: 8px 0;
+  font-size: inherit;
+}
+
+.feishu-summary__issues ol {
+  margin: 0;
+  padding-left: 24px;
+}
+
+.feishu-summary__issues li {
+  padding: 6px 0;
+}
+
+.feishu-summary__issues small {
+  display: block;
+  font-size: 12px;
+}
+
+.feishu-summary__credentials {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin: 4px 0 8px;
+}
+
+.feishu-summary__credentials > div {
+  display: flex;
+  gap: 8px;
+}
+
+.feishu-summary__credentials dd {
+  margin: 0;
+}
+
+@media (max-width: 600px) {
+  .feishu-summary__tables {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .feishu-summary__details > summary > .muted {
+    display: block;
+    margin-left: 0;
+  }
+}

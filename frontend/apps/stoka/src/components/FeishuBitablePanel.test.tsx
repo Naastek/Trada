@@ -68,6 +68,77 @@ describe('FeishuBitablePanel settings editors', () => {
     vi.unstubAllGlobals()
   })
 
+  it('keeps the summary compact and exposes every returned issue on demand', async () => {
+    const issues = Array.from({ length: 42 }, (_, index) => ({
+      table: index < 4 ? 'plans' as const : 'orders' as const,
+      recordId: `demo-record-${index + 1}`,
+      message: `示例异常 ${index + 1}`,
+    }))
+    mockStatus(publicStatus({
+      lastProbeAt: '2026-09-04T08:42:10.234Z',
+      lastSyncAt: '2026-09-04T08:42:10.234Z',
+      lastSyncStatus: 'partial',
+      lastSyncError: '42 条记录未能写入',
+      lastSyncSummary: { plansRead: 16, plansUpserted: 12, plansRemoved: 0, ordersRead: 46, ordersUpserted: 8, ordersRemoved: 0, mappingIssues: issues },
+    }))
+    const user = userEvent.setup()
+    render(<FeishuBitablePanel variant="workspace" />)
+    expect(await screen.findByText('部分同步成功')).toBeVisible()
+    expect(screen.getByText('42 条记录未能写入')).toBeVisible()
+    expect(screen.getByText('上次同步 2026/09/04 16:42 · 北京时间')).toBeVisible()
+    expect(screen.getByText('计划：读取 16 · 写入 12 · 移除 0')).toBeVisible()
+    expect(screen.getByText('示例异常 42')).not.toBeVisible()
+    expect(screen.getByText('cli_***')).not.toBeVisible()
+    await user.click(screen.getByText('查看异常明细（42 项）'))
+    const region = screen.getByRole('region', { name: '同步异常明细' })
+    expect(within(region).getAllByRole('listitem')).toHaveLength(42)
+    expect(within(region).getByText('示例异常 42')).toBeVisible()
+    expect(within(region).getByText('飞书记录：demo-record-42')).toBeVisible()
+    await user.click(screen.getByText('查看异常明细（42 项）'))
+    expect(screen.getByText('示例异常 42')).not.toBeVisible()
+    await user.click(screen.getByText('连接详情'))
+    expect(screen.getByText('cli_***')).toBeVisible()
+  })
+
+  it('does not attach a timezone to missing or invalid timestamps', async () => {
+    mockStatus(publicStatus({ lastProbeAt: 'invalid-date' }))
+    render(<FeishuBitablePanel variant="workspace" />)
+    expect(await screen.findByText('上次探测 时间未知')).toBeVisible()
+    expect(screen.getByText('上次同步 尚未同步')).toBeVisible()
+    expect(screen.queryByText(/北京时间/)).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['success', '同步完成'], ['failed', '同步失败'], ['unexpected', '同步状态待确认'], [null, '尚未同步'],
+  ])('renders the %s sync state without treating unknown states as success', async (lastSyncStatus, label) => {
+    mockStatus(publicStatus({ lastSyncStatus, lastProbeError: '无法读取表头' }))
+    render(<FeishuBitablePanel variant="workspace" />)
+    expect(await screen.findByText(label, { exact: true })).toBeVisible()
+    expect(screen.getByText('无法读取表头')).toBeVisible()
+    expect(screen.queryByText(/查看异常明细/)).not.toBeInTheDocument()
+  })
+
+  it.each(['plans', 'orders'] as const)('uses dropdowns only in %s mapping, including when source options are empty', async (table) => {
+    const base = publicStatus()
+    const status = publicStatus({
+      tables: { ...base.tables, [table]: { ...base.tables[table], tableId: table } },
+      mapping: { ...base.mapping, [table]: { customer: '客户', product: '产品', warehouse: '仓库' } },
+      discoveredTables: [{ tableId: table, tableName: table, fieldNames: ['客户', '产品', '仓库'], fields: [] }],
+    })
+    mockStatus(status)
+    const user = userEvent.setup()
+    render(<FeishuBitablePanel variant="settings" canManage draftOwnerId={ownerId} />)
+    const title = table === 'plans' ? '配置计划列映射' : '配置订单列映射'
+    await user.click(await screen.findByRole('button', { name: title }))
+    const dialog = await screen.findByRole('dialog', { name: title })
+    expect(within(dialog).queryByRole('textbox')).not.toBeInTheDocument()
+    expect(within(dialog).queryByRole('button', { name: '添加' })).not.toBeInTheDocument()
+    expect(within(dialog).queryByText(/补充/)).not.toBeInTheDocument()
+    expect(within(dialog).getAllByText(/请.*刷新飞书字段与选项/)).toHaveLength(3)
+    await user.click(within(dialog).getByRole('combobox', { name: '客户' }))
+    expect(await screen.findByRole('option', { name: '客户' })).toBeInTheDocument()
+  })
+
   it('refreshes newly created Stoka candidates and source options when reopening mappings after sync', async () => {
     const base = publicStatus()
     let added = false

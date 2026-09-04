@@ -153,20 +153,9 @@ async function upsertOrder(
     })
     return 'updated'
   }
-  const colliding = await pool.query<{ id: string; source: string }>(
-    `select id, source
-     from actual_pickups
-     where customer_id = $1
-       and warehouse_id = $2
-       and product_id = $3
-       and outbound_date = $4
-       and status = 'posted'
-     for update`,
-    [draft.customerId, draft.warehouseId, draft.productId, draft.outboundDate],
-  )
-  if (colliding.rows[0]) {
-    throw new Error(`已存在来源为 ${colliding.rows[0].source} 的同键订单，飞书同步不会覆盖手工或 Excel 记录`)
-  }
+  // Customer/warehouse/product/date are aggregation dimensions, not identity.
+  // A distinct source record is a separate order, including alongside manual or
+  // Excel orders; only the record-ID branch above may update an existing row.
   await createCustomerOrder(pool, userId, {
     customerId: draft.customerId,
     warehouseId: draft.warehouseId,

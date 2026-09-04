@@ -216,7 +216,8 @@ async function prepareCustomerPlanInput(
   const totalQuantity = resolveProductQuantity({
     qtyTon: totalQtyInput,
     boxQty: input.totalBoxQty ?? (input.totalQtyTon === undefined ? defaults.totalBoxQty : undefined),
-  }, product, '计划总量', '计划总箱数')
+  }, product, '计划总量', '计划总箱数', { allowZero: true })
+  const allowZeroPlan = totalQuantity.boxQty === 0
   const planningBufferInput = input.planningBufferPct ?? defaults.planningBufferPct
     ?? await getParameterNumber(pool, 'planning_buffer_pct', 120)
   const planningBufferPct = planningBufferPercent(planningBufferInput, '预留库存百分比')
@@ -235,10 +236,10 @@ async function prepareCustomerPlanInput(
     await assertWarehouseActive(pool, warehouseId)
     const requestedQtyTon = split.splitQtyTon === undefined || split.splitQtyTon === null || split.splitQtyTon === ''
       ? null
-      : positiveNumeric12Scale3(split.splitQtyTon, '大仓拆分量')
+      : (allowZeroPlan ? nonNegativeNumeric12Scale3 : positiveNumeric12Scale3)(split.splitQtyTon, '大仓拆分量')
     const resolvedForBoxes = split.splitBoxQty === undefined || split.splitBoxQty === null || split.splitBoxQty === ''
-      ? resolveProductQuantity({ qtyTon: requestedQtyTon }, product, '大仓拆分量', '大仓拆分箱数')
-      : resolveProductQuantity({ boxQty: split.splitBoxQty }, product, '大仓拆分量', '大仓拆分箱数')
+      ? resolveProductQuantity({ qtyTon: requestedQtyTon }, product, '大仓拆分量', '大仓拆分箱数', { allowZero: allowZeroPlan })
+      : resolveProductQuantity({ boxQty: split.splitBoxQty }, product, '大仓拆分量', '大仓拆分箱数', { allowZero: allowZeroPlan })
     splitDrafts.push({
       id: String(split.id || createId('PLAN-SPLIT')),
       customerId,
@@ -257,6 +258,7 @@ async function prepareCustomerPlanInput(
     product,
     '大仓拆分量',
     '大仓拆分箱数',
+    { allowZero: allowZeroPlan },
   )
   splitDrafts.forEach((split, index) => {
     if (split.requestedQtyTon !== null && split.requestedQtyTon !== splitQuantities[index].qtyTon) {
@@ -269,6 +271,7 @@ async function prepareCustomerPlanInput(
     product,
     '放大后数量',
     '放大后箱数',
+    { allowZero: allowZeroPlan },
   )
   const preparedSplits: PreparedCustomerPlanSplit[] = splitDrafts.map((split, index) => {
     const splitQuantity = splitQuantities[index]
@@ -715,7 +718,7 @@ export async function listPlanSupplyInputs(
   },
 ): Promise<PlanSupplyInputRow[]> {
   const params: unknown[] = [options.today]
-  const clauses = ["p.status = 'active'", 'p.plan_end_date >= $1']
+  const clauses = ["p.status = 'active'", 'p.plan_end_date >= $1', 's.split_qty_ton > 0']
   const addFilter = (column: string, value: unknown) => {
     if (typeof value !== 'string' || value.length === 0) return
     params.push(value)

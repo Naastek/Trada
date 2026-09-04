@@ -2,6 +2,7 @@
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import { createApp } from '../../server/createApp'
+import { listPlanSupplyInputs } from '../../server/modules/customerPlan/customerPlanService'
 import type { FeishuBitableClient } from '../../server/modules/feishuBitable/feishuBitableClient'
 import {
   MOCK_BITABLE_APP_TOKEN,
@@ -43,6 +44,62 @@ async function saveMockSettings(agent: ReturnType<typeof request.agent>) {
 }
 
 describe('Stoka Feishu Bitable connector', () => {
+  it('previews and repeatedly syncs zero plans, clearing previous demand and reserve quantities', async () => {
+    let boxes = 0
+    const mock = createMockFeishuBitableClient()
+    const client: FeishuBitableClient = {
+      ...mock,
+      async listRecords(appToken, tableId) {
+        const records = await mock.listRecords(appToken, tableId)
+        return tableId === MOCK_PLAN_TABLE_ID
+          ? records.map(record => ({ ...record, fields: { ...record.fields, '数量（箱）': boxes } }))
+          : records
+      },
+    }
+    const { app, pool } = await createFeishuApp(client)
+    const agent = await login(app, 'admin', TEST_ONLY_PASSWORDS.admin)
+    await saveMockSettings(agent)
+    let planId: string | undefined
+    for (const quantity of [0, 100, 0, 0, 100]) {
+      boxes = quantity
+      const before = await pool.query('select * from customer_plans')
+      const preview = await agent.post('/api/feishu-bitable/preview').send({ table: 'plans' }).expect(200)
+      expect(preview.body.issues).toEqual([])
+      expect(preview.body.rows[0]).toMatchObject({ boxQty: quantity, qtyTon: (quantity * 0.016).toFixed(3) })
+      expect((await pool.query('select * from customer_plans')).rows).toEqual(before.rows)
+      const synced = await agent.post('/api/feishu-bitable/sync').send({ table: 'plans' }).expect(200)
+      expect(synced.body.summary).toMatchObject({ plansUpserted: 1, plansRemoved: 0, ordersUpserted: 0, mappingIssues: [] })
+      expect(synced.body.status.lastSyncStatus).toBe('success')
+      const plans = await pool.query('select * from customer_plans where feishu_record_id = $1', [MOCK_PLAN_RECORD_ID])
+      expect(plans.rows).toHaveLength(1)
+      const plan = plans.rows[0]
+      planId ??= plan.id as string
+      expect(plan.id).toBe(planId)
+      expect(Number(plan.total_box_qty)).toBe(quantity)
+      expect(Number(plan.total_qty_ton)).toBe(quantity * 0.016)
+      const splits = await pool.query('select * from customer_plan_splits where plan_id = $1', [planId])
+      expect(splits.rows).toHaveLength(1)
+      expect(Number(splits.rows[0].split_box_qty)).toBe(quantity)
+      const supply = await listPlanSupplyInputs(pool, { today: '2026-09-04' })
+      expect(supply).toHaveLength(quantity === 0 ? 0 : 1)
+      if (quantity === 0) {
+        const requirements = await pool.query(
+          'select id from warehouse_replenishment_requirements where calculation_run_id = $1',
+          [synced.body.calculation.calculationRunId],
+        )
+        expect(requirements.rows).toEqual([])
+        expect(Number(plan.total_buffered_qty_ton)).toBe(0)
+        expect(Number(plan.total_buffer_extra_qty_ton)).toBe(0)
+        expect(Number(splits.rows[0].split_qty_ton)).toBe(0)
+        expect(Number(splits.rows[0].buffered_box_qty)).toBe(0)
+        expect(Number(splits.rows[0].buffered_qty_ton)).toBe(0)
+      }
+    }
+    await agent.patch(`/api/customer-plans/${planId}`).send({
+      splits: [{ warehouseId: 'WH-001', splitBoxQty: 100 }, { warehouseId: 'WH-003', splitBoxQty: 0 }],
+    }).expect(400)
+  })
+
   it('reports unconfigured status without pretending the connector is live', async () => {
     const { app } = await createFeishuApp()
     const agent = await login(app, 'admin', TEST_ONLY_PASSWORDS.admin)
@@ -178,7 +235,7 @@ describe('Stoka Feishu Bitable connector', () => {
     expect(plans.rowCount).toBe(0)
   })
 
-  it('does not overwrite a manual order that shares the business key', async () => {
+  it('creates a separate Feishu order without overwriting a manual order with the same dimensions', async () => {
     const { app, pool } = await createFeishuApp()
     const agent = await login(app, 'admin', TEST_ONLY_PASSWORDS.admin)
     await agent.post('/api/customer-orders').send({
@@ -192,13 +249,17 @@ describe('Stoka Feishu Bitable connector', () => {
     await saveMockSettings(agent)
 
     const synced = await agent.post('/api/feishu-bitable/sync').expect(200)
-    expect(synced.body.summary.ordersUpserted).toBe(0)
-    expect(synced.body.summary.mappingIssues[0]?.message).toMatch(/不会覆盖手工或 Excel/)
+    expect(synced.body.summary.ordersUpserted).toBe(1)
+    expect(synced.body.summary.mappingIssues).toEqual([])
 
     const orders = await pool.query<{ source: string; remark: string | null }>(
       `select source, remark from actual_pickups where status = 'posted'`,
     )
-    expect(orders.rows).toEqual([expect.objectContaining({ source: 'manual', remark: '手工订单' })])
+    expect(orders.rows).toHaveLength(2)
+    expect(orders.rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ source: 'manual', remark: '手工订单' }),
+      expect.objectContaining({ source: 'feishu_bitable', remark: '本地 Mock 订单，不是真实飞书数据' }),
+    ]))
   })
 
   it('rejects settings and sync without the matching permissions', async () => {

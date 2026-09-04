@@ -605,6 +605,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     } catch (error) { next(error) }
   })
   app.get('/api/feishu/oauth/callback', async (request, response, next) => {
+    // This public callback remains registered because existing Feishu OAuth
+    // configurations use it as their redirect URI.
     try {
       const actor = requireActor(request as AuthenticatedRequest)
       if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
@@ -637,10 +639,9 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   })
   app.post('/api/feishu/identity/native-account/sync', async (request, response, next) => {
     try {
-      const actor = requireActor(request as AuthenticatedRequest)
-      if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
-      const payload = isPlainObject(request.body) ? request.body : {}
-      response.json(await options.feishuIntegration.syncNativeAccountFromSerial(payload.serialId, actor, explicitConnectionId(payload.connectionId)))
+      void response
+      requireActor(request as AuthenticatedRequest)
+      throw new HttpError(410, '飞书原生收款账户同步已退役。请把审批控件改为“报销款收款账户”多行文本，并在报销工作台维护收款账户。')
     } catch (error) { next(error) }
   })
   app.get('/api/feishu/identity-links', (request, response, next) => {
@@ -733,7 +734,6 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         feishuUserId: typeof payload.feishuUserId === 'string' ? payload.feishuUserId : '',
         accountOptionId: typeof payload.accountOptionId === 'string' ? payload.accountOptionId : '',
         accountBindingKey: typeof payload.accountBindingKey === 'string' ? payload.accountBindingKey : '',
-        nativeAccountInstanceCode: typeof payload.nativeAccountInstanceCode === 'string' && payload.nativeAccountInstanceCode.length <= 500 ? payload.nativeAccountInstanceCode : '',
         companyOptionId: typeof payload.companyOptionId === 'string' && payload.companyOptionId.length <= 500 ? payload.companyOptionId : '',
         exportDate,
         pdfExportSettings,
@@ -774,12 +774,9 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   app.delete('/api/rules/categories/:name', (request, response) => { const actor = requireRuleAdministrator(request as AuthenticatedRequest); const name = stringParam(request, 'name'); repository.deleteCategory(name, actor); finalizeRuleChange(actor); response.json({ deleted: name }) })
   app.put('/api/rules/item-types', (request, response) => { const actor = requireRuleAdministrator(request as AuthenticatedRequest); const itemType = repository.saveItemType(request.body, actor); response.json({ item_type: itemType, ...finalizeRuleChange(actor) }) })
   app.patch('/api/rules/item-types/:key/category', (request, response) => {
-    const actor = requireRuleAdministrator(request as AuthenticatedRequest)
-    const payload = isPlainObject(request.body) ? request.body : {}
-    if (typeof payload.default_category !== 'string') throw new HttpError(400, 'default_category 必须是文本')
-    const key = stringParam(request, 'key')
-    const itemType = repository.moveItemTypeCategory(key, payload.default_category, actor)
-    response.json({ item_type: itemType, ...finalizeRuleChange(actor) })
+    void response
+    requireRuleAdministrator(request as AuthenticatedRequest)
+    throw new HttpError(410, '开票项目拖拽移动已退役，请在规则工作区编辑并保存默认分类。')
   })
   app.delete('/api/rules/item-types/:key', (request, response) => { const actor = requireRuleAdministrator(request as AuthenticatedRequest); const key = stringParam(request, 'key'); repository.deleteItemType(key, actor); finalizeRuleChange(actor); response.json({ deleted: key }) })
   app.get('/api/rules/backups', (request, response) => { requireRuleAdministrator(request as AuthenticatedRequest); response.json({ backups: repository.listRuleBackups() }) })

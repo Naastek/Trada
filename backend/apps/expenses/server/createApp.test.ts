@@ -204,7 +204,7 @@ describe('Expenses API', () => {
     })
 
     const pdfExportSettingsRevision = createHash('sha256').update(JSON.stringify(repository.getPdfExportSettings())).digest('hex')
-    await request(await testServers.listen(submitApp)).post('/api/batches/batch-1/feishu/submit').send({ connectionId: 'primary', batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', reimbursementPurpose: '  用于客户拜访  ', nativeAccountInstanceCode: 'account-instance-1', companyOptionId: 'company-1', pdfExportSettingsRevision, exportDate: '2026-07-24', reviewedItemIds: ['item-1'], connectSelections: { connect1: 'instance-approved' }, workflowValues: { businessType: 'daily-expense' } }).expect(200, { status: 'submitted', instanceCode: 'instance-1', duplicate: false, localAuditPending: false })
+    await request(await testServers.listen(submitApp)).post('/api/batches/batch-1/feishu/submit').send({ connectionId: 'primary', batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', reimbursementPurpose: '  用于客户拜访  ', companyOptionId: 'company-1', pdfExportSettingsRevision, exportDate: '2026-07-24', reviewedItemIds: ['item-1'], connectSelections: { connect1: 'instance-approved' }, workflowValues: { businessType: 'daily-expense' } }).expect(200, { status: 'submitted', instanceCode: 'instance-1', duplicate: false, localAuditPending: false })
     expect(submit).toHaveBeenCalledWith('batch-1', expect.objectContaining({ authUserId: 'a-1' }), {
       batchUpdatedAt: 'v1',
       connectionId: 'primary',
@@ -213,7 +213,6 @@ describe('Expenses API', () => {
       accountOptionId: '',
       accountBindingKey: 'account-v1',
       reimbursementPurpose: '用于客户拜访',
-      nativeAccountInstanceCode: 'account-instance-1',
       companyOptionId: 'company-1',
       exportDate: '2026-07-24',
       pdfExportSettings: repository.getPdfExportSettings(),
@@ -249,16 +248,13 @@ describe('Expenses API', () => {
     expect(preview).toHaveBeenCalledWith('batch-1', expect.objectContaining({ authUserId: 'a-1' }), 'primary')
   })
 
-  it('synchronizes only the current actor native account from a Feishu serial id', async () => {
-    const syncNativeAccountFromSerial = vi.fn().mockResolvedValue({ identity: { authUserId: 'a-1', nativeAccountConfigured: true }, serialId: '202607200008', instanceCode: 'instance-1', alreadyConfigured: false })
+  it('returns a clear retirement response for the former native-account sync endpoint', async () => {
     const syncApp = createApp(repository, {
       storageDir: join(directory, 'uploads'),
-      feishuIntegration: { syncNativeAccountFromSerial } as never,
       authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
     })
 
-    await request(await testServers.listen(syncApp)).post('/api/feishu/identity/native-account/sync').send({ connectionId: 'primary', serialId: '202607200008' }).expect(200)
-    expect(syncNativeAccountFromSerial).toHaveBeenCalledWith('202607200008', expect.objectContaining({ authUserId: 'a-1' }), 'primary')
+    await request(await testServers.listen(syncApp)).post('/api/feishu/identity/native-account/sync').send({ connectionId: 'primary', serialId: '202607200008' }).expect(410, { message: '飞书原生收款账户同步已退役。请把审批控件改为“报销款收款账户”多行文本，并在报销工作台维护收款账户。' })
   })
 
   it('reads and updates only the current actor receipt account setting', async () => {
@@ -1168,13 +1164,19 @@ describe('Expenses API', () => {
     await api.post(`/api/rules/item-types/${encodeURIComponent('快递费')}/reset`).expect(404)
   })
 
+  it('returns a clear retirement response for the former item-type move endpoint', async () => {
+    const api = request(await testServers.listen(app()))
+    await api.patch(`/api/rules/item-types/${encodeURIComponent('快递费')}/category`).send({ default_category: '交通费' }).expect(410, { message: '开票项目拖拽移动已退役，请在规则工作区编辑并保存默认分类。' })
+  })
+
   it('creates, moves, deletes, and protects item types', async () => {
     const api = request(await testServers.listen(app()))
     const created = await api.put('/api/rules/item-types').send({ key: '自定义开票项目', default_category: '其他', keywords: '甲，乙、甲\n 丙', context_sensitive: true, note: 'note' }).expect(200)
     expect(created.body.item_type).toMatchObject({ key: '自定义开票项目', default_category: '其他', keywords: ['甲', '乙', '丙'], context_sensitive: true })
     expect((await api.get('/api/rules/state').expect(200)).body.item_types).toContainEqual(expect.objectContaining({ key: '自定义开票项目', is_custom: true, overridden: false }))
 
-    const moved = await api.patch(`/api/rules/item-types/${encodeURIComponent('快递费')}/category`).send({ default_category: '交通费' }).expect(200)
+    const courier = (await api.get('/api/rules/state').expect(200)).body.item_types.find((itemType: { key: string }) => itemType.key === '快递费')
+    const moved = await api.put('/api/rules/item-types').send({ ...courier, default_category: '交通费' }).expect(200)
     expect(moved.body.item_type).toMatchObject({ key: '快递费', default_category: '交通费' })
     expect((await api.get('/api/rules/state').expect(200)).body.item_types).toContainEqual(expect.objectContaining({ key: '快递费', default_category: '交通费', overridden: true }))
 
@@ -1185,7 +1187,7 @@ describe('Expenses API', () => {
 
     expect((await api.get('/api/audit').expect(200)).body.audit).toEqual(expect.arrayContaining([
       expect.objectContaining({ action: 'item_type_saved', categoryName: '自定义开票项目' }),
-      expect.objectContaining({ action: 'item_type_moved', categoryName: '快递费' }),
+      expect.objectContaining({ action: 'item_type_saved', categoryName: '快递费' }),
       expect.objectContaining({ action: 'item_type_deleted', categoryName: '自定义开票项目' }),
     ]))
   })
@@ -1231,7 +1233,8 @@ describe('Expenses API', () => {
     const api = request(await testServers.listen(app()))
     await api.put('/api/rules/categories').send({ name: '旧分类', form: '费用报销' }).expect(200)
     await api.put('/api/rules/item-types').send({ key: '自定义项目', default_category: '旧分类', keywords: ['自定义关键词'] }).expect(200)
-    await api.patch(`/api/rules/item-types/${encodeURIComponent('快递费')}/category`).send({ default_category: '旧分类' }).expect(200)
+    const courier = (await api.get('/api/rules/state').expect(200)).body.item_types.find((itemType: { key: string }) => itemType.key === '快递费')
+    await api.put('/api/rules/item-types').send({ ...courier, default_category: '旧分类' }).expect(200)
     await api.put('/api/rules/categories').send({ original_name: '旧分类', name: '新分类', form: '费用报销' }).expect(200)
     await api.put('/api/rules/categories').send({ original_name: '旧分类', name: '再新分类', form: '费用报销' }).expect(200)
     const state = await api.get('/api/rules/state').expect(200)
@@ -1282,7 +1285,7 @@ describe('Expenses API', () => {
     expect(custom.item_types.filter((itemType: { key: string }) => itemType.key === '导入项目')).toEqual([expect.objectContaining({ key: '导入项目', default_category: '导入分类' })])
     const effective = JSON.parse((await api.get('/api/rules/export/effective').expect(200)).text)
     expect(effective.item_types).toEqual(expect.arrayContaining([expect.objectContaining({ key: '导入项目', default_category: '导入分类' })]))
-    await api.patch(`/api/rules/item-types/${encodeURIComponent('导入项目')}/category`).send({ default_category: '其他' }).expect(200)
+    await api.put('/api/rules/item-types').send({ key: '导入项目', default_category: '其他', keywords: ['导入关键词'], note: '备份' }).expect(200)
     await api.post('/api/rules/import').send(custom).expect(200)
     expect((await api.get('/api/rules/state').expect(200)).body.item_types).toEqual(expect.arrayContaining([expect.objectContaining({ key: '导入项目', default_category: '导入分类' })]))
   })

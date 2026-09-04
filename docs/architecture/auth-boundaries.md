@@ -223,34 +223,22 @@ Apply 前必须先备份 FormDesk SQLite 和 Stoka PostgreSQL。
 
 ### 账号迁移 dry-run / apply 安全契约
 
-Phase 6 的账号迁移实现先只接受注入的已发现模块账号/profile 数据和现有共享账号记录，不能直接连接或扫描生产 FormDesk SQLite、Stoka PostgreSQL。发现层输出只包含迁移判断需要的最小身份字段：模块、本地 profile ID、用户名和密码哈希；现有共享账号记录只包含用户名和密码哈希。不能把电话、签章、客户权限、Stoka 角色、仓库、产品、备份权限或操作日志等业务字段写入 platform 表。
+离线迁移入口是 `scripts/ops/passauth-required-cutover.mjs`，计划由 `backend/apps/platform/server/migration/requiredCutover.ts` 生成。早期只返回计划、不执行写入的 `accountMigration.ts` 已删除；它不再是迁移入口或安全契约。
 
-Dry-run 输出固定为：
+构建 Platform 后，运维脚本提供三个显式步骤（真实环境必须先确认目标与备份，不能作为日常开发命令运行）：
 
-```ts
-type AccountMigrationDryRun = {
-  createAccounts: Array<{ username: string; sources: string[] }>
-  linkProfiles: Array<{ username: string; module: 'formdesk' | 'stoka'; profileId: string }>
-  passwordConflicts: Array<{ username: string; sources: string[] }>
-  unlinkedProfiles: Array<{ module: 'formdesk' | 'stoka'; profileId: string; reason: string }>
-}
+```bash
+node scripts/ops/passauth-required-cutover.mjs dry-run
+node scripts/ops/passauth-required-cutover.mjs manifest --backup-dir <backup-dir>
+node scripts/ops/passauth-required-cutover.mjs apply --confirmation 确认迁移 --backup-dir <backup-dir>
 ```
 
-字段含义：
+- `dry-run` 只读指定的 PassAuth / FormDesk SQLite 和 Stoka PostgreSQL，输出账号、模块关联、授权、旧管理员禁用和密码冲突摘要，不输出密码哈希。
+- `manifest` 校验已准备的三库备份并生成备份清单；它不会创建数据库备份。备份包含 PassAuth SQLite、FormDesk SQLite 和 Stoka PostgreSQL，并按脚本要求核对身份、表结构及校验和。
+- `apply` 重新读取来源并生成计划，要求精确确认文本、有效备份清单、无密码冲突和可用平台管理员。它实际写入共享账号/授权以及模块本地 `auth_user_id`，不是无副作用的预演。
+- 分阶段 checkpoint 绑定计划及备份身份；恢复执行时先检查已完成阶段有无漂移。不得用旧 dry-run、失效备份或手改 checkpoint 绕过校验。
 
-- `createAccounts`：当前共享 auth 中需要创建的账号候选；`sources` 只记录来源模块，例如 `formdesk`、`stoka`。
-- `linkProfiles`：密码哈希兼容、可写回模块本地 profile 的 `auth_user_id` 关联计划。
-- `passwordConflicts`：同一用户名在来源模块或现有共享账号之间存在不同密码哈希，必须人工处理；不能静默选择来源。`sources` 可包含 `platform`、`formdesk`、`stoka`。
-- `unlinkedProfiles`：本轮 dry-run 不能自动关联的模块 profile，例如缺少用户名、缺少密码哈希或存在密码冲突。
-
-Apply 必须基于最新 dry-run 结果，并同时满足：
-
-- 操作人显式确认文本必须等于 `确认迁移`。
-- 必须提供 FormDesk SQLite 备份路径。
-- 必须提供 Stoka PostgreSQL 备份标识。
-- `passwordConflicts` 必须为空。
-
-Phase 6 的 apply 保持最小副作用：只执行前置条件校验并返回将创建和将关联的计划，不在 platform 中持久化任何 FormDesk/Stoka 业务字段，也不直接写入模块业务库。后续阶段如果加入真实写回，仍必须沿用上述 dry-run 输出和 apply gate。
+来源路径和 PostgreSQL Compose 目录由显式环境变量提供，真实值仅保存在仓库外服务器信息目录。电话、签章、客户权限、Stoka 角色、仓库、产品、备份权限和业务操作日志始终留在模块自身，不写入共享账号表。
 
 ## 回滚和验证
 

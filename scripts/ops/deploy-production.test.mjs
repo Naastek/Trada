@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { renameSync, writeFileSync } from 'node:fs'
 import { chmod, link, lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { DatabaseSync } from 'node:sqlite'
 import os from 'node:os'
@@ -373,165 +372,6 @@ test('deployment backup directory and fsync modes reject symlinks without chmod 
     assert.match(fsync.stderr, /directory|symbolic|nofollow/i)
     assert.equal((await stat(actualDirectory)).mode & 0o777, 0o755)
     assert.deepEqual(await readdir(actualDirectory), [])
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
-})
-
-test('Fapiao retirement inventory is deterministic, private and rejects upload symlinks without copying data', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-fapiao-retirement-inventory-'))
-  const uploads = path.join(root, 'uploads')
-  const evidence = path.join(root, 'evidence')
-  const inventoryPath = path.join(evidence, 'uploads-inventory.json')
-  try {
-    await mkdir(path.join(uploads, 'nested'), { recursive: true })
-    await writeFile(path.join(uploads, 'z-last.pdf'), 'last-upload')
-    await writeFile(path.join(uploads, 'nested', 'a-first.png'), 'first-upload')
-
-    const result = spawnSync(process.execPath, [
-      deployBackupScript,
-      'inventory',
-      '--source', uploads,
-      '--destination', inventoryPath,
-    ], { cwd: process.cwd(), encoding: 'utf8' })
-
-    assert.equal(result.status, 0, result.stderr)
-    const inventory = JSON.parse(await readFile(inventoryPath, 'utf8'))
-    assert.deepEqual(inventory.entries.map((entry) => entry.path), [
-      'nested/a-first.png',
-      'z-last.pdf',
-    ])
-    assert.deepEqual(inventory.entries.map((entry) => entry.sizeBytes), [12, 11])
-    assert.ok(inventory.entries.every((entry) => /^[a-f0-9]{64}$/.test(entry.sha256)))
-    assert.equal((await stat(evidence)).mode & 0o777, 0o700)
-    assert.equal((await stat(inventoryPath)).mode & 0o777, 0o600)
-    assert.equal(await readFile(path.join(uploads, 'nested', 'a-first.png'), 'utf8'), 'first-upload')
-    assert.equal(await readFile(path.join(uploads, 'z-last.pdf'), 'utf8'), 'last-upload')
-
-    await symlink(path.join(uploads, 'z-last.pdf'), path.join(uploads, 'linked.pdf'))
-    const rejected = spawnSync(process.execPath, [
-      deployBackupScript,
-      'inventory',
-      '--source', uploads,
-      '--destination', path.join(root, 'must-not-exist', 'inventory.json'),
-    ], { cwd: process.cwd(), encoding: 'utf8' })
-    assert.notEqual(rejected.status, 0)
-    assert.match(rejected.stderr, /symbolic links/i)
-    assert.doesNotMatch(rejected.stderr, /z-last|a-first|linked\.pdf/)
-    await assert.rejects(stat(path.join(root, 'must-not-exist')), /ENOENT/)
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
-})
-
-test('Fapiao retirement manifest verifies final SQLite and upload inventory evidence', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-fapiao-retirement-manifest-'))
-  const source = path.join(root, 'source.sqlite')
-  const uploads = path.join(root, 'uploads')
-  const evidence = path.join(root, 'evidence')
-  try {
-    createSqlite(source, 'custom_rule_categories')
-    await mkdir(uploads)
-    await writeFile(path.join(uploads, 'receipt.pdf'), 'retained-upload')
-
-    for (const args of [
-      [
-        'sqlite',
-        '--source', source,
-        '--destination', path.join(evidence, 'fapiaorule.sqlite'),
-        '--database-identity', 'fapiaorule',
-        '--required-table', 'custom_rule_categories',
-      ],
-      [
-        'inventory',
-        '--source', uploads,
-        '--destination', path.join(evidence, 'uploads-inventory.json'),
-      ],
-      [
-        'retirement-manifest',
-        '--directory', evidence,
-        '--operation', 'fapiaorule-final-retirement:test-release',
-      ],
-    ]) {
-      const result = spawnSync(process.execPath, [deployBackupScript, ...args], {
-        cwd: process.cwd(),
-        encoding: 'utf8',
-      })
-      assert.equal(result.status, 0, result.stderr)
-    }
-
-    const manifest = JSON.parse(await readFile(path.join(evidence, 'backup-manifest.json'), 'utf8'))
-    assert.equal(manifest.operation, 'fapiaorule-final-retirement:test-release')
-    assert.deepEqual(Object.keys(manifest.artifacts).sort(), ['fapiaorule', 'uploadsInventory'])
-    assert.equal(manifest.artifacts.fapiaorule.quickCheck, 'ok')
-    assert.equal(manifest.artifacts.fapiaorule.schemaIdentity, 'custom_rule_categories')
-    assert.equal(manifest.artifacts.uploadsInventory.entryCount, 1)
-    for (const file of ['fapiaorule.sqlite', 'uploads-inventory.json', 'backup-manifest.json']) {
-      assert.equal((await stat(path.join(evidence, file))).mode & 0o777, 0o600)
-    }
-    assert.deepEqual(
-      (await readdir(evidence)).sort(),
-      ['backup-manifest.json', 'fapiaorule.sqlite', 'uploads-inventory.json'],
-    )
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
-})
-
-test('Fapiao retirement inventory fails closed when a nested directory changes after traversal', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-fapiao-retirement-inventory-race-'))
-  const uploads = path.join(root, 'uploads')
-  const nested = path.join(uploads, 'nested')
-  const destination = path.join(root, 'evidence', 'uploads-inventory.json')
-  try {
-    await mkdir(nested, { recursive: true })
-    await writeFile(path.join(nested, 'existing.pdf'), 'existing')
-    const { createDeterministicUploadInventory } = await import('./create-deploy-backups.mjs')
-    assert.throws(
-      () => createDeterministicUploadInventory({
-        source: uploads,
-        destination,
-        onDirectoryScanned: (_directory, relativeDirectory) => {
-          if (relativeDirectory === 'nested') {
-            writeFileSync(path.join(nested, 'added-during-scan.pdf'), 'new')
-          }
-        },
-      }),
-      /directory changed/i,
-    )
-    await assert.rejects(stat(destination), /ENOENT/)
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
-})
-
-test('Fapiao retirement inventory fails closed when the upload root changes before traversal', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-fapiao-retirement-root-race-'))
-  const uploads = path.join(root, 'uploads')
-  const originalUploads = path.join(root, 'uploads-original')
-  const replacementUploads = path.join(root, 'uploads-replacement')
-  const destination = path.join(root, 'evidence', 'uploads-inventory.json')
-  try {
-    await mkdir(uploads)
-    await mkdir(replacementUploads)
-    await writeFile(path.join(uploads, 'original.pdf'), 'original')
-    await writeFile(path.join(replacementUploads, 'replacement.pdf'), 'replacement')
-    const { createDeterministicUploadInventory } = await import('./create-deploy-backups.mjs')
-
-    assert.throws(
-      () => createDeterministicUploadInventory({
-        source: uploads,
-        destination,
-        onSourceIdentified: () => {
-          renameSync(uploads, originalUploads)
-          renameSync(replacementUploads, uploads)
-        },
-      }),
-      /directory changed identity/i,
-    )
-
-    assert.equal(await readFile(path.join(originalUploads, 'original.pdf'), 'utf8'), 'original')
-    await assert.rejects(stat(destination), /ENOENT/)
   } finally {
     await rm(root, { recursive: true, force: true })
   }
@@ -2418,7 +2258,7 @@ test('forward-only schema gate rejects column removal, applied-migration rewrite
   }
 })
 
-async function deployFixture({ legacyFapiao = true } = {}) {
+async function deployFixture({ legacyFapiao = false } = {}) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'trada-atomic-deploy-'))
   const remoteRoot = path.join(root, 'remote')
   const deployRoot = path.join(remoteRoot, '.trada-deploy')
@@ -2564,6 +2404,10 @@ printf '{"schemaVersion":1,"application":"richer"}\n' > "$destination/backup-man
 if [[ "\${1:-}" == -u ]]; then
   shift 2
 fi
+# Redirect only synthetic canonical-path probes, never write host /var paths.
+if [[ "\${1:-}" == test && "\${3:-}" == "\${TRADA_TEST_CANONICAL_FAPIAO_PATH:-unset}" ]]; then
+  exec /bin/test "$2" "$TRADA_TEST_CANONICAL_FAPIAO_FIXTURE"
+fi
 exec "$@"
 `)
   await executable(path.join(bin, 'stat'), `#!/usr/bin/env bash
@@ -2618,14 +2462,8 @@ case "\${1:-}" in
     if [[ "$mode" == sqlite ]]; then
       install -d -m 700 "$(dirname "$destination")"
       (umask 077; printf sqlite-backup > "$destination")
-    elif [[ "$mode" == inventory ]]; then
-      install -d -m 700 "$(dirname "$destination")"
-      (umask 077; printf '{"schemaVersion":1,"algorithm":"sha256","entries":[]}\n' > "$destination")
     elif [[ "$mode" == manifest ]]; then
       (umask 077; printf '{"schemaVersion":2}\n' > "$directory/backup-manifest.json")
-    elif [[ "$mode" == retirement-manifest ]]; then
-      [[ "\${TRADA_TEST_FAIL_RETIREMENT_EVIDENCE:-}" != 1 ]] || exit 92
-      (umask 077; printf '{"schemaVersion":2,"operation":"fapiaorule-final-retirement:test-release"}\n' > "$directory/backup-manifest.json")
     fi
     if [[ "\${TRADA_TEST_BACKUP_BLOCK:-}" == 1 && ! -e "$state/backup-block-consumed" ]]; then
       : > "$state/backup-block-consumed"
@@ -2658,6 +2496,7 @@ set -euo pipefail
 state="$TRADA_TEST_STATE"; command="$1"; shift || true
 printf 'systemctl:%s %s\n' "$command" "$*" >> "$state/log"
 case "$command" in
+  show) printf '%s' "\${TRADA_TEST_FAPIAO_LOAD_STATE:-not-found}" ;;
   is-enabled) service="\${1%.service}"; cat "$state/enabled-$service"; [[ "$(cat "$state/enabled-$service")" == enabled ]] ;;
   is-active) [[ "\${1:-}" == --quiet ]] && shift; service="\${1%.service}"; cat "$state/active-$service" 2>/dev/null || printf inactive; [[ -f "$state/active-$service" ]] ;;
   enable) for service in "$@"; do printf enabled > "$state/enabled-\${service%.service}"; done ;;
@@ -2769,20 +2608,6 @@ fi
 printf 'mv:%s\n' "$*" >> "$TRADA_TEST_STATE/log"
 source_candidate="\${@: -2:1}"
 target_candidate="\${@: -1}"
-if [[ "\${TRADA_TEST_FAIL_FAPIAO_STATIC_MV:-}" == 1 &&
-      "$source_candidate" == */web/fapiaorule &&
-      "$target_candidate" == */web/.fapiaorule.trada-retired-* ]]; then
-  /bin/mv "$@"
-  printf 'mv:injected-after-fapiaorule-static-side-effect\n' >> "$TRADA_TEST_STATE/log"
-  exit 85
-fi
-if [[ "\${TRADA_TEST_FAIL_FAPIAO_UNIT_MV:-}" == 1 &&
-      "$source_candidate" == */units/fapiaorule.service &&
-      "$target_candidate" == */units/.fapiaorule.service.trada-retired-* ]]; then
-  /bin/mv "$@"
-  printf 'mv:injected-after-fapiaorule-unit-side-effect\n' >> "$TRADA_TEST_STATE/log"
-  exit 84
-fi
 if [[ ! -e "$TRADA_TEST_STATE/first-live-mv-failed" ]]; then
   if [[ "\${TRADA_TEST_FAIL_AFTER_FIRST_LIVE_MV:-}" == web && "$source_candidate" == */web/passauth && "$target_candidate" == */web/.passauth.trada-old-* ]] ||
      [[ "\${TRADA_TEST_FAIL_AFTER_FIRST_LIVE_MV:-}" == unit && "$source_candidate" == */units/passauth.service && "$target_candidate" == */units/.passauth.service.trada-old-* ]]; then
@@ -3375,10 +3200,10 @@ test('remote deployment captures and rolls back every live surface on late failu
   assert.match(remote, /previous_seal_enabled_state/)
   assert.match(remote, /previous_expenses_enabled_state/)
   assert.match(remote, /previous_calculator_enabled_state/)
-  assert.match(remote, /fapiaorule_unit_retired/)
-  assert.match(remote, /fapiaorule_static_retired/)
-  assert.match(remote, /create_fapiaorule_retirement_evidence/)
-  assert.match(remote, /restore_fapiaorule_static_root/)
+  assert.doesNotMatch(remote, /fapiaorule_unit_retired/)
+  assert.doesNotMatch(remote, /fapiaorule_static_retired/)
+  assert.doesNotMatch(remote, /create_fapiaorule_retirement_evidence/)
+  assert.doesNotMatch(remote, /restore_fapiaorule_static_root/)
   assert.match(remote, /restore_web_roots/)
   assert.match(remote, /restore_systemd_units/)
   assert.match(remote, /restore_stoka_environment/)
@@ -3406,7 +3231,7 @@ test('success commits the release only after internal, edge and normal-TLS check
   assert.match(remote, /STOKA_INITIAL_ADMIN_PASSWORD/)
   assert.match(remote, /remove_legacy_stoka_initial_admin_password/)
   assert.match(remote, /systemctl enable seal/)
-  assert.match(remote, /systemctl disable --now fapiaorule/)
+  assert.doesNotMatch(remote, /systemctl disable --now fapiaorule/)
   assert.match(remote, /systemctl enable expenses/)
   assert.match(remote, /systemctl enable calculator/)
   assert.match(remote, /install-nginx-config\.sh[\s\S]*--allow-managed-location-additions/)
@@ -3428,93 +3253,77 @@ test('success commits the release only after internal, edge and normal-TLS check
   assert.ok(remote.lastIndexOf('public-calculator') < commitRelease)
 })
 
-test('first Fapiao retirement blocks traffic, stops the service, persists evidence, then retires static and unit surfaces', async () => {
-  const fixture = await deployFixture()
-  try {
-    const sqliteBefore = await readFile(fixture.fapiaoruleSqlite, 'utf8')
-    const uploadBefore = await readFile(path.join(fixture.fapiaoruleStorage, 'nested', 'receipt.pdf'), 'utf8')
-    const result = runRemote(fixture)
-    assert.equal(result.status, 0, result.stderr)
-
-    const evidenceRoot = path.join(
-      fixture.remoteRoot,
-      '.trada-deploy/backups/test-release/retirement',
-    )
-    for (const file of ['fapiaorule.sqlite', 'uploads-inventory.json', 'backup-manifest.json']) {
-      await readFile(path.join(evidenceRoot, file), 'utf8')
-    }
-    assert.equal(await readFile(fixture.fapiaoruleSqlite, 'utf8'), sqliteBefore)
-    assert.equal(
-      await readFile(path.join(fixture.fapiaoruleStorage, 'nested', 'receipt.pdf'), 'utf8'),
-      uploadBefore,
-    )
-    await assert.rejects(stat(fixture.fapiaoruleWeb), /ENOENT/)
-    await assert.rejects(
-      stat(path.join(path.dirname(fixture.fapiaoruleWeb), '.fapiaorule.trada-retired-test-release')),
-      /ENOENT/,
-    )
-
-    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
-    const maintenance = log.indexOf('nginx-install:maintenance')
-    const stop = log.indexOf('systemctl:stop fapiaorule')
-    const finalBackup = log.indexOf('/retirement/fapiaorule.sqlite')
-    const inventory = log.indexOf('/retirement/uploads-inventory.json')
-    const staticMove = log.indexOf(`${fixture.fapiaoruleWeb} ${path.dirname(fixture.fapiaoruleWeb)}/.fapiaorule.trada-retired-test-release`)
-    const unitMove = log.indexOf('/.fapiaorule.service.trada-retired-test-release')
-    assert.ok(maintenance >= 0 && maintenance < stop, log)
-    assert.ok(stop < finalBackup && finalBackup < inventory, log)
-    assert.ok(inventory < staticMove && staticMove < unitMove, log)
-  } finally {
-    await rm(fixture.root, { recursive: true, force: true })
-  }
-})
-
-test('Fapiao retirement rollback restores service and static root while retaining final evidence', async () => {
-  const fixture = await deployFixture()
-  try {
-    const before = await liveSnapshot(fixture)
-    const sqliteBefore = await readFile(fixture.fapiaoruleSqlite, 'utf8')
-    const uploadBefore = await readFile(path.join(fixture.fapiaoruleStorage, 'nested', 'receipt.pdf'), 'utf8')
-    const result = runRemote(fixture, 'late-health')
-    assert.notEqual(result.status, 0)
-    assert.deepEqual(await liveSnapshot(fixture), before)
-    assert.equal(await readFile(fixture.fapiaoruleSqlite, 'utf8'), sqliteBefore)
-    assert.equal(
-      await readFile(path.join(fixture.fapiaoruleStorage, 'nested', 'receipt.pdf'), 'utf8'),
-      uploadBefore,
-    )
-    await readFile(
-      path.join(fixture.remoteRoot, '.trada-deploy/backups/test-release/retirement/backup-manifest.json'),
-      'utf8',
-    )
-  } finally {
-    await rm(fixture.root, { recursive: true, force: true })
-  }
-})
-
-test('Fapiao retirement restores the old service and static root at every retirement failure boundary', async () => {
-  for (const [name, env] of [
-    ['evidence', { TRADA_TEST_FAIL_RETIREMENT_EVIDENCE: '1' }],
-    ['static-move', { TRADA_TEST_FAIL_FAPIAO_STATIC_MV: '1' }],
-    ['unit-move', { TRADA_TEST_FAIL_FAPIAO_UNIT_MV: '1' }],
-  ]) {
-    const fixture = await deployFixture()
+test('retired Fapiao artifacts refuse deployment without touching legacy data or current services', async () => {
+  for (const artifact of ['legacy-installation', 'sqlite', '-wal', '-shm', '-journal', 'uploads', 'dangling-link', 'loaded-service']) {
+    const fixture = await deployFixture({ legacyFapiao: artifact === 'legacy-installation' })
     try {
+      fixture.args[22] = Buffer.from(fixture.fapiaoruleWeb).toString('base64')
+      fixture.args[23] = Buffer.from(fixture.fapiaoruleSqlite).toString('base64')
+      fixture.args[24] = Buffer.from(fixture.fapiaoruleStorage).toString('base64')
+      await mkdir(path.dirname(fixture.fapiaoruleSqlite), { recursive: true })
+      let residue
+      if (artifact === 'sqlite' || artifact.startsWith('-')) {
+        residue = `${fixture.fapiaoruleSqlite}${artifact === 'sqlite' ? '' : artifact}`
+        await writeFile(residue, 'retired evidence retained')
+      } else if (artifact === 'uploads') {
+        await mkdir(fixture.fapiaoruleStorage)
+      } else if (artifact === 'dangling-link') {
+        await symlink(path.join(fixture.root, 'missing-target'), fixture.fapiaoruleSqlite)
+      }
       const before = await liveSnapshot(fixture)
-      const result = runRemote(fixture, '', env)
-      assert.notEqual(result.status, 0, name)
-      assert.deepEqual(await liveSnapshot(fixture), before, name)
+      const result = runRemote(fixture, '', artifact === 'loaded-service'
+        ? { TRADA_TEST_FAPIAO_LOAD_STATE: 'loaded' } : {})
+      assert.notEqual(result.status, 0, artifact)
+      assert.match(result.stderr, /Retired Fapiao/, artifact)
+      assert.deepEqual(await liveSnapshot(fixture), before, artifact)
+      if (residue) assert.equal(await readFile(residue, 'utf8'), 'retired evidence retained')
       const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
-      assert.match(log, /systemctl:restart fapiaorule/, name)
-      if (name === 'static-move') {
-        assert.match(log, /injected-after-fapiaorule-static-side-effect/, name)
-      }
-      if (name === 'unit-move') {
-        assert.match(log, /injected-after-fapiaorule-unit-side-effect/, name)
-      }
+      assert.doesNotMatch(log, /nginx-install:maintenance|systemctl:(restart|stop|disable|enable) /)
     } finally {
       await rm(fixture.root, { recursive: true, force: true })
     }
+  }
+})
+
+test('retired Fapiao canonical residue refuses deployment when every optional path is empty', async () => {
+  for (const canonicalPath of [
+    '/var/www/fapiaorule', '/var/lib/fapiaorule/fapiaorule.sqlite',
+    '/var/lib/fapiaorule/fapiaorule.sqlite-wal', '/var/lib/fapiaorule/fapiaorule.sqlite-shm',
+    '/var/lib/fapiaorule/fapiaorule.sqlite-journal', '/var/lib/fapiaorule/uploads',
+  ]) {
+    const fixture = await deployFixture()
+    try {
+      assert.deepEqual(fixture.args.slice(22, 25), ['', '', ''])
+      const residue = path.join(fixture.root, 'canonical-retired-residue')
+      await writeFile(residue, 'retired evidence retained')
+      const before = await liveSnapshot(fixture)
+      const result = runRemote(fixture, '', {
+        TRADA_TEST_CANONICAL_FAPIAO_PATH: canonicalPath,
+        TRADA_TEST_CANONICAL_FAPIAO_FIXTURE: residue,
+      })
+      assert.notEqual(result.status, 0, canonicalPath)
+      assert.match(result.stderr, /Retired Fapiao artifact remains/, canonicalPath)
+      assert.deepEqual(await liveSnapshot(fixture), before)
+      assert.equal(await readFile(residue, 'utf8'), 'retired evidence retained')
+      assert.doesNotMatch(await readFile(path.join(fixture.state, 'log'), 'utf8'),
+        /nginx-install:maintenance|systemctl:(restart|stop|disable|enable) /)
+    } finally {
+      await rm(fixture.root, { recursive: true, force: true })
+    }
+  }
+})
+
+test('retired Fapiao backup commands are unavailable and create no artifacts', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-retired-backup-cli-'))
+  try {
+    for (const mode of ['inventory', 'retirement-manifest']) {
+      const result = spawnSync(process.execPath, [deployBackupScript, mode, '--directory', root], { encoding: 'utf8' })
+      assert.notEqual(result.status, 0)
+      assert.match(result.stderr, /Usage:/)
+      assert.deepEqual(await readdir(root), [])
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true })
   }
 })
 
@@ -3530,30 +3339,6 @@ test('later releases need no Fapiao retirement paths after the legacy unit and s
     )
     const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
     assert.doesNotMatch(log, /fapiaorule-final-retirement|retirement\/fapiaorule\.sqlite/)
-  } finally {
-    await rm(fixture.root, { recursive: true, force: true })
-  }
-})
-
-test('unsafe Fapiao static retirement target fails before live mutation or data access', async () => {
-  const fixture = await deployFixture()
-  try {
-    const before = await liveSnapshot(fixture)
-    const sqliteBefore = await readFile(fixture.fapiaoruleSqlite, 'utf8')
-    const uploadBefore = await readFile(path.join(fixture.fapiaoruleStorage, 'nested', 'receipt.pdf'), 'utf8')
-    fixture.args[22] = Buffer.from('/').toString('base64')
-    const result = runRemote(fixture)
-    assert.notEqual(result.status, 0)
-    assert.match(result.stderr, /too broad|bounded|unsafe/i)
-    assert.deepEqual(await liveSnapshot(fixture), before)
-    assert.equal(await readFile(fixture.fapiaoruleSqlite, 'utf8'), sqliteBefore)
-    assert.equal(
-      await readFile(path.join(fixture.fapiaoruleStorage, 'nested', 'receipt.pdf'), 'utf8'),
-      uploadBefore,
-    )
-    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
-    assert.doesNotMatch(log, /nginx-install:maintenance/)
-    assert.doesNotMatch(log, /retirement\/fapiaorule\.sqlite/)
   } finally {
     await rm(fixture.root, { recursive: true, force: true })
   }
@@ -3658,7 +3443,6 @@ test('every staged web and unit swap midpoint restores untouched live surfaces',
   for (const failAt of [
     'after-passauth-swap', 'after-selector-swap', 'after-formdesk-swap', 'after-seal-swap', 'after-expenses-swap', 'after-calculator-swap',
     'after-passauth-unit-swap', 'after-formdesk-unit-swap', 'after-seal-unit-swap', 'after-expenses-unit-swap', 'after-calculator-unit-swap',
-    'after-fapiaorule-retirement',
   ]) {
     const fixture = await deployFixture()
     try {
@@ -3708,7 +3492,7 @@ test('mocked successful deployment commits current release and removes only the 
     assert.equal(after.sealEnabled, 'enabled')
     assert.equal(after.expensesEnabled, 'enabled')
     assert.equal(after.calculatorEnabled, 'enabled')
-    assert.equal(after.fapiaoruleEnabled, 'disabled')
+    assert.equal(after.fapiaoruleEnabled, 'not-found')
     assert.equal(after.fapiaoruleUnit, null)
     assert.equal(after.fapiaoruleActive, false)
     assert.equal(after.fapiaoruleStatic, null)

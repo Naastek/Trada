@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import pg, { type Pool, type PoolClient, type QueryResultRow } from 'pg'
 
-import type { BusinessPortfolioInput, ConfirmSettlementInput, ContractEvidenceDocumentInput, ContractMainDocumentInput, CreateContractAmountItemInput, CreateContractLegalEventInput, CreateContractLinkInput, CreateExecutionInput, CreateFreightInput, CreateLegalContractInput, CreateOtherCostInput, CreatePartyInput, CreateProductInput, CreateSettlementPeriodInput, CreateTradeDealInput, CustomerGroupInput, CustomerTitleInput, DealTermsInput, ExecutionBasisInput, InsertDocumentInput, OwnEntityInput, ReconcileOtherCostInput, ReviseLegalContractInput, RicherBusinessRepository, UpdateBusinessPortfolioInput, UpdateDraftLegalContractInput, UpdatePartyInput, UpdateProductInput, UpdateTradeDealInput } from './businessRepository.js'
+import type { BusinessPortfolioInput, ConfirmSettlementInput, ContractEvidenceDocumentInput, ContractMainDocumentInput, CreateContractAmountItemInput, CreateContractLegalEventInput, CreateContractLinkInput, CreateExecutionInput, CreateFreightInput, CreateLegalContractInput, CreateOtherCostInput, CreatePartyInput, CreateProductInput, CreateSettlementPeriodInput, CreateTradeDealInput, CustomerGroupInput, CustomerTitleInput, ExecutionBasisInput, InsertDocumentInput, OwnEntityInput, ReconcileOtherCostInput, ReviseLegalContractInput, RicherBusinessRepository, UpdateBusinessPortfolioInput, UpdateDraftLegalContractInput, UpdatePartyInput, UpdateProductInput, UpdateTradeDealInput } from './businessRepository.js'
 import type { AuditEvent, BusinessPortfolio, Category, ContractAmountItem, ContractLegalEvent, ContractLink, Currency, CustomerGroup, CustomerTitle, Execution, ExecutionBasis, FreightOrder, LegalContract, OtherCostEntry, OtherCostItem, OwnEntity, Party, PriceInterval, Product, ReportingFilters, ReportingSummary, RicherActor, RicherDocument, SettlementDirection, SettlementPeriod, TradeDeal } from './domain.js'
 import { assertContractExecutableOn, deriveContractLifecycle, priceIntervalAppliesOn } from './contractLifecycle.js'
 import { allocateMoneyByWeights, DecimalValue, sumDecimals } from './decimal.js'
@@ -1200,39 +1200,6 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     if (active.length !== productIds.length) throw new HttpError(400, '请选择启用的合同产品')
     return productIds
   }
-  private validateTerms(input: DealTermsInput) {
-    if (!['tax_inclusive', 'tax_exclusive'].includes(input.taxBasis)) throw new HttpError(400, 'taxBasis 无效')
-    if (!['delivered', 'ex_works'].includes(input.purchasePriceBasis) || !['delivered', 'ex_works'].includes(input.salePriceBasis)) throw new HttpError(400, 'priceBasis 无效')
-    dec(input.purchaseUnitPrice, '采购单价')
-    dec(input.saleUnitPrice, '销售单价')
-    const purchaseTaxRate = dec(input.purchaseTaxRate, '采购税点', false, 2)
-    const saleTaxRate = dec(input.saleTaxRate, '销售税点', false, 2)
-    if (purchaseTaxRate.isGreaterThan(DecimalValue.parse('100')) || saleTaxRate.isGreaterThan(DecimalValue.parse('100'))) throw new HttpError(400, '税点不能超过 100%')
-    if ([input.purchasePaymentDays ?? 0, input.salePaymentDays ?? 0].some(days => !Number.isInteger(days) || days < 0 || days > 3650)) throw new HttpError(400, '账期天数无效')
-    for (const cost of input.directCosts ?? []) {
-      required(cost.label, '其他费用名称', 80)
-      dec(cost.amount, '其他费用', false, 2)
-    }
-  }
-  private async insertTerms(client: PoolClient, dealId: string, version: number, input: DealTermsInput, actor: RicherActor) {
-    this.validateTerms(input)
-    await this.requirePartyRole(client, input.purchasePartyId, 'supplier')
-    await this.requirePartyRole(client, input.salePartyId, 'customer')
-    const header = (await client.query<{ customer_group_id: string | null; customer_party_id: string | null }>('select customer_group_id,customer_party_id from trade_deals where id=$1 for update', [dealId])).rows[0]
-    if (!header) throw new HttpError(404, '业务不存在')
-    if (header.customer_group_id) {
-      if (!(await client.query('select 1 from parties where id=$1 and customer_group_id=$2', [input.salePartyId, header.customer_group_id])).rowCount) throw new HttpError(400, '销售条款往来单位必须属于业务客户集团')
-    } else throw new HttpError(409, '历史业务必须先补绑客户集团，才能新增销售条款')
-    const termsId = randomUUID()
-    await client.query('insert into deal_terms_versions(id,deal_id,version,tax_basis,created_by_auth_user_id) values($1,$2,$3,$4,$5)', [termsId, dealId, version, input.taxBasis, actor.authUserId])
-    await client.query(
-      `insert into deal_leg_terms(id,terms_version_id,direction,party_id,unit_price,tax_rate,price_basis,payment_days) values
-      ($1,$2,'purchase',$3,$4,$5,$6,$7),($8,$2,'sale',$9,$10,$11,$12,$13)`,
-      [randomUUID(), termsId, input.purchasePartyId, dec(input.purchaseUnitPrice, '采购单价').toString(6), dec(input.purchaseTaxRate, '采购税点', false, 2).toString(2), input.purchasePriceBasis, input.purchasePaymentDays ?? 0, randomUUID(), input.salePartyId, dec(input.saleUnitPrice, '销售单价').toString(6), dec(input.saleTaxRate, '销售税点', false, 2).toString(2), input.salePriceBasis, input.salePaymentDays ?? 0]
-    )
-    for (const cost of input.directCosts ?? []) await client.query('insert into direct_costs(id,terms_version_id,label,amount) values($1,$2,$3,$4)', [randomUUID(), termsId, required(cost.label, '费用名称', 80), dec(cost.amount, '其他费用', false, 2).toString(2)])
-    return termsId
-  }
   async createDeal(input: CreateTradeDealInput, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
       const owner = actor.role === 'sales' ? actor.authUserId : required(input.ownerAuthUserId ?? actor.authUserId, '负责人')
@@ -1253,25 +1220,12 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       const product = (await client.query<{ id: string; category_id: string }>("select p.id,p.category_id from products p join categories c on c.id=p.category_id where p.id=$1 and p.status='active' and c.status='active' for update of p,c", [input.productId])).rows[0]
       if (!product) throw new HttpError(400, '请选择归入启用品类的启用品名')
       const id = randomUUID()
-      const legacy =
-        input.terms && input.committedQuantity && input.executionStartDate && input.executionEndDate
-          ? {
-              terms: input.terms,
-              quantity: dec(input.committedQuantity, '承诺数量', true, 3).toString(3),
-              start: validDate(input.executionStartDate, '执行开始日期'),
-              end: validDate(input.executionEndDate, '执行结束日期'),
-              currency: input.currency ?? 'CNY'
-            }
-          : null
-      if (legacy && legacy.start > legacy.end) throw new HttpError(400, '执行结束日期不能早于开始日期')
-      if (legacy && !['CNY', 'USD', 'HKD', 'EUR'].includes(legacy.currency)) throw new HttpError(400, '币种无效')
       try {
-        await client.query('insert into trade_deals(id,code,category_id,product_id,customer_group_id,business_portfolio_id,owner_auth_user_id,committed_quantity,execution_start_date,execution_end_date,currency,current_terms_version) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)', [id, code, product.category_id, product.id, customerGroup.id, portfolio.id, owner, legacy?.quantity ?? null, legacy?.start ?? null, legacy?.end ?? null, legacy?.currency ?? null, legacy ? 1 : 0])
+        await client.query('insert into trade_deals(id,code,category_id,product_id,customer_group_id,business_portfolio_id,owner_auth_user_id,committed_quantity,execution_start_date,execution_end_date,currency,current_terms_version) values($1,$2,$3,$4,$5,$6,$7,null,null,null,null,0)', [id, code, product.category_id, product.id, customerGroup.id, portfolio.id, owner])
       } catch (error) {
         if ((error as { code?: string }).code === '23505') throw new HttpError(409, '业务编号已存在')
         throw error
       }
-      if (legacy) await this.insertTerms(client, id, 1, legacy.terms, actor)
       await audit(client, actor, 'trade_deal.created', 'trade_deal', id)
       return (await loadDeals(client, actor, id))[0]!
     })
@@ -1358,20 +1312,6 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       await client.query("update trade_deals set status='closed',updated_at=now() where id=$1", [id])
       await audit(client, actor, 'trade_deal.archived', 'trade_deal', id)
       return (await loadDeals(client, actor, id))[0]!
-    })
-  }
-  async addDealTerms(dealId: string, input: DealTermsInput, actor: RicherActor) {
-    return withTransaction(this.pool, async client => {
-      const params = actor.role === 'sales' ? [dealId, actor.authUserId] : [dealId]
-      const deal = (await client.query<{ current_terms_version: number; status: string }>(`select current_terms_version,status from trade_deals td where id=$1${visibleSql(actor)} for update`, params)).rows[0]
-      if (!deal) throw new HttpError(404, '业务不存在')
-      if (deal.status === 'closed') throw new HttpError(409, '已关闭业务不能新增条款版本')
-      if ((await client.query('select 1 from settlement_periods where deal_id=$1 and current_revision>0 limit 1', [dealId])).rowCount) throw new HttpError(409, '已确认过结算的业务不能直接修改条款')
-      const version = deal.current_terms_version + 1
-      await this.insertTerms(client, dealId, version, input, actor)
-      await client.query('update trade_deals set current_terms_version=$2,updated_at=now() where id=$1', [dealId, version])
-      await audit(client, actor, 'trade_deal.terms_versioned', 'trade_deal', dealId)
-      return (await loadDeals(client, actor, dealId))[0]!
     })
   }
   async listExecutions(actor: RicherActor, dealId?: string) {

@@ -10,11 +10,9 @@ import {
   lstatSync,
   openSync,
   readFileSync,
-  readdirSync,
   realpathSync,
   renameSync,
   rmSync,
-  writeFileSync,
 } from 'node:fs'
 import * as sqlite from 'node:sqlite'
 import path from 'node:path'
@@ -226,223 +224,6 @@ export async function backupSqliteDatabaseOnline({
   }
 }
 
-function assertRealDirectory(directory, label) {
-  let identity
-  try {
-    identity = lstatSync(directory, { bigint: true })
-  } catch (error) {
-    throw new Error(`${label} is unavailable`, { cause: error })
-  }
-  if (!identity.isDirectory() || identity.isSymbolicLink()) {
-    throw new Error(`${label} must be a real directory, not a symbolic link`)
-  }
-  return identity
-}
-
-function hashStableUploadFile(filePath, expectedIdentity) {
-  let descriptor
-  try {
-    descriptor = openSync(filePath, constants.O_RDONLY | constants.O_NOFOLLOW)
-    const identity = fstatSync(descriptor, { bigint: true })
-    if (!identity.isFile() || identity.isSymbolicLink()) {
-      throw new Error('Fapiao upload inventory accepts only regular files')
-    }
-    if (identity.dev !== expectedIdentity.dev || identity.ino !== expectedIdentity.ino) {
-      throw new Error('Fapiao upload file changed identity during retirement inventory')
-    }
-    const contents = readFileSync(descriptor)
-    const after = fstatSync(descriptor, { bigint: true })
-    const pathAfter = lstatSync(filePath, { bigint: true })
-    if (
-      after.dev !== identity.dev || after.ino !== identity.ino ||
-      after.size !== identity.size || after.mtimeNs !== identity.mtimeNs ||
-      !pathAfter.isFile() || pathAfter.isSymbolicLink() ||
-      pathAfter.dev !== identity.dev || pathAfter.ino !== identity.ino ||
-      pathAfter.size !== identity.size || pathAfter.mtimeNs !== identity.mtimeNs
-    ) {
-      throw new Error('Fapiao upload file changed during retirement inventory')
-    }
-    return {
-      sha256: createHash('sha256').update(contents).digest('hex'),
-      sizeBytes: Number(identity.size),
-    }
-  } catch (error) {
-    if (error instanceof Error && error.message.startsWith('Fapiao upload')) throw error
-    throw new Error('Unable to read a Fapiao upload while creating retirement inventory', { cause: error })
-  } finally {
-    if (descriptor !== undefined) closeSync(descriptor)
-  }
-}
-
-export function createDeterministicUploadInventory({
-  source,
-  destination,
-  onSourceIdentified,
-  onDirectoryScanned,
-}) {
-  if (!source || !destination) {
-    throw new Error('Upload inventory requires source and destination')
-  }
-  if (onSourceIdentified !== undefined && typeof onSourceIdentified !== 'function') {
-    throw new TypeError('Upload inventory source hook must be a function')
-  }
-  if (onDirectoryScanned !== undefined && typeof onDirectoryScanned !== 'function') {
-    throw new TypeError('Upload inventory directory hook must be a function')
-  }
-  const sourceIdentity = assertRealDirectory(source, 'Fapiao upload inventory source')
-  const entries = []
-
-  const visit = (directory, relativeDirectory = '', expectedIdentity) => {
-    const directoryIdentity = assertRealDirectory(directory, 'Fapiao upload inventory directory')
-    if (
-      expectedIdentity &&
-      (directoryIdentity.dev !== expectedIdentity.dev || directoryIdentity.ino !== expectedIdentity.ino)
-    ) {
-      throw new Error('Fapiao upload directory changed identity during retirement inventory')
-    }
-    let names
-    try {
-      names = readdirSync(directory).sort()
-    } catch (error) {
-      throw new Error('Unable to read a Fapiao upload directory during retirement inventory', { cause: error })
-    }
-    for (const name of names) {
-      const absolutePath = path.join(directory, name)
-      const relativePath = relativeDirectory ? `${relativeDirectory}/${name}` : name
-      let identity
-      try {
-        identity = lstatSync(absolutePath, { bigint: true })
-      } catch (error) {
-        throw new Error('A Fapiao upload entry changed during retirement inventory', { cause: error })
-      }
-      if (identity.isSymbolicLink()) {
-        throw new Error('Fapiao upload inventory rejects symbolic links')
-      }
-      if (identity.isDirectory()) {
-        visit(absolutePath, relativePath, identity)
-        continue
-      }
-      if (!identity.isFile()) {
-        throw new Error('Fapiao upload inventory accepts only directories and regular files')
-      }
-      entries.push({ path: relativePath, ...hashStableUploadFile(absolutePath, identity) })
-    }
-    onDirectoryScanned?.(directory, relativeDirectory)
-    let directoryAfter
-    try {
-      directoryAfter = lstatSync(directory, { bigint: true })
-    } catch (error) {
-      throw new Error('Fapiao upload directory changed during retirement inventory', { cause: error })
-    }
-    if (
-      !directoryAfter.isDirectory() || directoryAfter.isSymbolicLink() ||
-      directoryAfter.dev !== directoryIdentity.dev || directoryAfter.ino !== directoryIdentity.ino ||
-      directoryAfter.size !== directoryIdentity.size ||
-      directoryAfter.mtimeNs !== directoryIdentity.mtimeNs
-    ) {
-      throw new Error('Fapiao upload directory changed during retirement inventory')
-    }
-  }
-
-  onSourceIdentified?.(source)
-  visit(source, '', sourceIdentity)
-  entries.sort((left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : 0)
-
-  const document = `${JSON.stringify({
-    schemaVersion: 1,
-    algorithm: 'sha256',
-    entries,
-  }, null, 2)}\n`
-  const directory = path.dirname(destination)
-  secureDirectory(directory)
-  if (existsSync(destination)) {
-    throw new Error('Refusing to overwrite an existing Fapiao retirement inventory')
-  }
-  const temporaryPath = path.join(directory, `.${path.basename(destination)}.${process.pid}.${randomUUID()}.tmp`)
-  let descriptor
-  try {
-    descriptor = openSync(
-      temporaryPath,
-      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
-      0o600,
-    )
-    writeFileSync(descriptor, document)
-    fchmodSync(descriptor, 0o600)
-    fsyncSync(descriptor)
-    closeSync(descriptor)
-    descriptor = undefined
-    renameSync(temporaryPath, destination)
-    fsyncPath(directory)
-  } finally {
-    if (descriptor !== undefined) closeSync(descriptor)
-    rmSync(temporaryPath, { force: true })
-  }
-  return {
-    entryCount: entries.length,
-    sha256: createHash('sha256').update(document).digest('hex'),
-    sizeBytes: Buffer.byteLength(document),
-  }
-}
-
-export function createFapiaoRetirementManifest(directory, operation) {
-  if (!operation?.trim()) {
-    throw new Error('Fapiao retirement manifest requires an operation identity')
-  }
-  secureDirectory(directory)
-  const database = verifySqliteBackupFile(
-    path.join(directory, 'fapiaorule.sqlite'),
-    'fapiaorule',
-    'custom_rule_categories',
-  )
-  const inventoryPath = path.join(directory, 'uploads-inventory.json')
-  let inventory
-  withStablePrivateRegularFile(
-    inventoryPath,
-    ({ descriptor, identity }) => {
-      const contents = readFileSync(descriptor)
-      inventory = {
-        databaseIdentity: 'fapiaorule-uploads',
-        format: 'json',
-        path: inventoryPath,
-        schemaIdentity: 'relative-path-size-sha256-v1',
-        sha256: createHash('sha256').update(contents).digest('hex'),
-        sizeBytes: Number(identity.size),
-      }
-      const parsed = JSON.parse(contents.toString('utf8'))
-      if (
-        parsed?.schemaVersion !== 1 || parsed?.algorithm !== 'sha256' ||
-        !Array.isArray(parsed?.entries)
-      ) {
-        throw new Error('Fapiao retirement upload inventory schema is invalid')
-      }
-      let previousPath = ''
-      for (const entry of parsed.entries) {
-        if (
-          typeof entry?.path !== 'string' || !entry.path ||
-          path.isAbsolute(entry.path) || entry.path.split('/').includes('..') ||
-          !Number.isSafeInteger(entry.sizeBytes) || entry.sizeBytes < 0 ||
-          !/^[a-f0-9]{64}$/.test(entry.sha256) ||
-          (previousPath && previousPath >= entry.path)
-        ) {
-          throw new Error('Fapiao retirement upload inventory entry is invalid')
-        }
-        previousPath = entry.path
-      }
-      inventory.entryCount = parsed.entries.length
-      fsyncSync(descriptor)
-    },
-    { label: 'Fapiao retirement upload inventory' },
-  )
-  return writeBackupIntegrityManifest({
-    artifacts: {
-      fapiaorule: { ...database, source: 'fapiaorule-final-retirement-sqlite' },
-      uploadsInventory: { ...inventory, source: 'fapiaorule-upload-inventory' },
-    },
-    directory,
-    operation,
-  })
-}
-
 export function createDeploymentBackupManifest(directory, operation, { optionalDatabaseIdentities = [] } = {}) {
   if (!operation?.trim()) {
     throw new Error('Deployment backup manifest requires an operation identity')
@@ -517,21 +298,6 @@ async function main() {
     return
   }
 
-  if (mode === 'inventory') {
-    const result = createDeterministicUploadInventory({
-      source: options.source,
-      destination: options.destination,
-    })
-    console.log(JSON.stringify(result))
-    return
-  }
-
-  if (mode === 'retirement-manifest') {
-    const result = createFapiaoRetirementManifest(options.directory, options.operation)
-    console.log(JSON.stringify(result.manifest))
-    return
-  }
-
   if (mode === 'fsync-directory') {
     if (!options.directory || !existsSync(options.directory)) {
       throw new Error('fsync-directory requires an existing --directory')
@@ -541,7 +307,7 @@ async function main() {
     return
   }
 
-  throw new Error('Usage: create-deploy-backups.mjs <sqlite|manifest|inventory|retirement-manifest|fsync-directory> [--key value ...]')
+  throw new Error('Usage: create-deploy-backups.mjs <sqlite|manifest|fsync-directory> [--key value ...]')
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {

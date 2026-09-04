@@ -38,7 +38,7 @@ describe('Expenses rule backups', () => {
 
     repository.saveCategory({ name: '临时分类', form: '费用报销' }, actor)
     repository.saveItemType({ key: '临时项目', default_category: '临时分类', keywords: ['临时'] }, actor)
-    repository.moveItemTypeCategory('临时项目', '交通费', actor)
+    repository.saveItemType({ key: '临时项目', default_category: '交通费', keywords: ['临时'] }, actor)
     repository.deleteItemType('临时项目', actor)
     repository.deleteCategory('临时分类', actor)
     repository.replaceCustomRules({ categories: [], item_types: [] }, actor)
@@ -47,7 +47,7 @@ describe('Expenses rule backups', () => {
       '导入前自动备份',
       '删除分类：临时分类',
       '删除开票项目：临时项目',
-      '移动开票项目：临时项目 → 交通费',
+      '保存开票项目：临时项目',
       '保存开票项目：临时项目',
       '保存分类：临时分类',
     ])

@@ -192,7 +192,7 @@ describe('FeishuIntegrationPage', () => {
       connectionDrafts: [],
       identities: [
         primaryIdentity,
-        { ...primaryIdentity, connectionId: 'guanghui', accountOptionId: '', nativeAccountConfigured: false },
+        { ...primaryIdentity, connectionId: 'guanghui', accountOptionId: '' },
       ],
       defaultConnectionId: 'primary',
     })

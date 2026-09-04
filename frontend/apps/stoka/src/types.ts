@@ -228,20 +228,6 @@ export type ShipmentRow = {
   product_name: string
   warehouse_name: string
   snapshot_date: string
-  /** @deprecated Legacy milestone display only; weekly snapshots never populate these fields. */
-  shipment_code?: string
-  eta?: string | null
-  expected_arrival_date?: string | null
-  expected_customs_inspection_complete_date?: string | null
-  expected_customs_complete_date?: string | null
-  expected_ciq_certification_date?: string | null
-  expected_warehouse_date?: string | null
-  expected_available_date?: string | null
-  arrival_delay_days?: number
-  customs_inspection_days?: number
-  customs_days?: number
-  ciq_days?: number
-  port_to_warehouse_days?: number
 }
 
 export type WarehouseInventoryCustomer = {

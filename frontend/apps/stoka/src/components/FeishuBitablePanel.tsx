@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { RefreshCw, Save, Settings2, Unplug } from 'lucide-react'
 import { EmptyState, ErrorState, LoadingState, PermissionGate } from '@trada/ui/states'
@@ -14,7 +14,6 @@ import {
   fieldOptionsForTable,
   isFeishuBitablePublicStatus,
   mappingHasSelection,
-  mappingSelectionComplete,
   mappingSummary,
   ORDER_MAPPING_FIELDS,
   parseFeishuBitableLocator,
@@ -40,6 +39,7 @@ import { DataTable } from './TableSystem'
 import type { Customer, Product, WarehouseRow } from '../types'
 import { kg, productPackageUnit } from '../utils/format'
 import { productSpecification } from '../productSpecification'
+import './feishuBitablePanel.css'
 
 type BitablePreviewRow = {
   recordId: string
@@ -231,19 +231,14 @@ function HelpSelect({
   )
 }
 
-function ManualValueAdder({ value, onChange, onAdd, placeholder }: { value: string; onChange: (value: string) => void; onAdd: () => void; placeholder: string }) {
-  return (
-    <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', maxWidth: '420px', alignItems: 'center' }}>
-      <input
-        style={{ flex: 1, padding: '0.375rem 0.625rem', fontSize: '0.875rem', borderRadius: '4px', border: '1px solid var(--border-subtle, #cbd5e1)' }}
-        placeholder={placeholder}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); onAdd() } }}
-      />
-      <Button onClick={onAdd}>添加</Button>
-    </div>
-  )
+function displayFeishuTime(value: string | null, emptyLabel: string) {
+  if (!value) return emptyLabel
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '时间未知'
+  return new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hour12: false,
+  }).format(date) + ' · 北京时间'
 }
 
 function StatusSummary({
@@ -254,45 +249,87 @@ function StatusSummary({
   extraActions?: ReactNode
 }) {
   const capability = displayFeishuCapability(status)
+  const summary = status.lastSyncSummary
+  const issues = summary?.mappingIssues ?? []
+  const syncLabels: Record<string, string> = { success: '同步完成', partial: '部分同步成功', failed: '同步失败' }
+  const syncLabel = status.lastSyncStatus
+    ? syncLabels[status.lastSyncStatus] ?? '同步状态待确认'
+    : '尚未同步'
   return (
-    <Stack compact>
-      <p>
-        接入状态：<strong>{FEISHU_CAPABILITY_LABELS[capability]}</strong>
-        {status.mode === 'mock' ? ' · 本地 Mock' : ''}
-        {status.appId ? ` · App ID ${status.appIdMasked}` : ' · 未配置 App ID'}
-        {status.appSecretConfigured ? ' · App Secret 已保存' : ' · 未保存 App Secret'}
-        {status.bitableAppTokenMasked ? ` · 表格 ${status.bitableAppTokenMasked}` : ' · 未填表格 Token'}
-      </p>
-      <p>
-        计划表：{status.tables.plans.tableName || status.tables.plans.tableId || '未配置'}
-        {(status.tables.plans.missingFieldLabels ?? []).length ? `，缺列 ${status.tables.plans.missingFieldLabels.join('、')}` : ''}
-        {' · '}
-        订单表：{status.tables.orders.tableName || status.tables.orders.tableId || '未配置'}
-        {(status.tables.orders.missingFieldLabels ?? []).length ? `，缺列 ${status.tables.orders.missingFieldLabels.join('、')}` : ''}
-      </p>
-      <p>
-        上次探测：{status.lastProbeAt || '尚未探测'}
-        {status.lastProbeError ? ` · ${status.lastProbeError}` : ''}
-        {' · '}
-        上次同步：{status.lastSyncAt || '尚未同步'}
-        {status.lastSyncStatus ? ` · ${status.lastSyncStatus}` : ''}
-        {status.lastSyncError ? ` · ${status.lastSyncError}` : ''}
-      </p>
-      {status.notes.map((note) => <p key={note}>{note}</p>)}
-      {(status.lastSyncSummary?.mappingIssues.length ?? 0) > 0 ? (
-        <ul style={{ margin: '0.5rem 0', paddingLeft: '1.25rem', fontSize: '0.875rem' }}>
-          {status.lastSyncSummary?.mappingIssues.slice(0, 10).map((issue, idx) => {
-            const tableName = issue.table === 'plans' ? '计划表' : issue.table === 'orders' ? '订单表' : issue.table
-            return (
-              <li key={`${issue.table}-${issue.recordId ?? ''}-${idx}`}>
-                <strong>{tableName}</strong> {issue.recordId ? `[${issue.recordId}]` : ''}：{issue.message}
-              </li>
-            )
-          })}
-        </ul>
+    <div className="feishu-summary">
+      <div className="feishu-summary__overview">
+        <div className="feishu-summary__connection">
+          <span className="muted">接入状态</span>
+          <strong>{FEISHU_CAPABILITY_LABELS[capability]}</strong>
+          {status.mode === 'mock' ? <span className="muted">本地 Mock</span> : null}
+        </div>
+        <span className="feishu-summary__time muted">
+          上次探测 {displayFeishuTime(status.lastProbeAt, '尚未探测')}
+        </span>
+      </div>
+      <div className="feishu-summary__tables">
+        {(['plans', 'orders'] as const).map((table) => (
+          <div key={table} className="feishu-summary__table">
+            <span className="muted">{table === 'plans' ? '计划表' : '订单表'}</span>
+            <span>{status.tables[table].tableName || status.tables[table].tableId || '未配置'}</span>
+            {(status.tables[table].missingFieldLabels ?? []).length ? (
+              <span className="muted">缺列：{status.tables[table].missingFieldLabels.join('、')}</span>
+            ) : null}
+          </div>
+        ))}
+      </div>
+      <div className="feishu-summary__sync" aria-live="polite">
+        <div className="feishu-summary__overview">
+          <strong>{syncLabel}</strong>
+          <span className="feishu-summary__time muted">上次同步 {displayFeishuTime(status.lastSyncAt, '尚未同步')}</span>
+        </div>
+        {summary ? (
+          <div className="feishu-summary__counts muted">
+            <span>计划：读取 {summary.plansRead} · 写入 {summary.plansUpserted} · 移除 {summary.plansRemoved}</span>
+            <span>订单：读取 {summary.ordersRead} · 写入 {summary.ordersUpserted} · 移除 {summary.ordersRemoved}</span>
+          </div>
+        ) : null}
+        {status.lastSyncError ? <ErrorState className="feishu-summary__error" message={status.lastSyncError} /> : null}
+      </div>
+      {issues.length ? (
+        <details className="feishu-summary__details">
+          <summary>
+            <strong>查看异常明细（{issues.length} 项）</strong>
+            <span className="muted">{(['plans', 'orders'] as const).map((table) => `${table === 'plans' ? '计划表' : '订单表'} ${issues.filter((issue) => issue.table === table).length} 项`).join(' · ')}</span>
+          </summary>
+          <div className="feishu-summary__issues" role="region" aria-label="同步异常明细" tabIndex={0}>
+            {(['plans', 'orders'] as const).map((table) => {
+              const tableIssues = issues.filter((issue) => issue.table === table)
+              if (!tableIssues.length) return null
+              return (
+                <section key={table}>
+                  <h4>{table === 'plans' ? '计划表' : '订单表'} · {tableIssues.length} 项</h4>
+                  <ol>
+                    {tableIssues.map((issue, index) => (
+                      <li key={`${issue.recordId ?? 'table'}-${index}`}>
+                        <span>{issue.message}</span>
+                        {issue.recordId ? <small className="muted">飞书记录：{issue.recordId}</small> : null}
+                      </li>
+                    ))}
+                  </ol>
+                </section>
+              )
+            })}
+          </div>
+        </details>
       ) : null}
+      {status.lastProbeError ? <ErrorState className="feishu-summary__error" title="连接探测异常" message={status.lastProbeError} /> : null}
+      {status.notes.length ? <div className="feishu-summary__notes muted">{status.notes.map((note) => <p key={note}>{note}</p>)}</div> : null}
+      <details className="feishu-summary__details">
+        <summary>连接详情</summary>
+        <dl className="feishu-summary__credentials">
+          <div><dt>App ID</dt><dd>{status.appIdMasked || '未配置'}</dd></div>
+          <div><dt>App Secret</dt><dd>{status.appSecretConfigured ? '已保存' : '未保存'}</dd></div>
+          <div><dt>表格 Token</dt><dd>{status.bitableAppTokenMasked || '未配置'}</dd></div>
+        </dl>
+      </details>
       {extraActions}
-    </Stack>
+    </div>
   )
 }
 
@@ -367,18 +404,6 @@ export function FeishuBitablePanel({
   const [panel, setPanel] = useState<FeishuSettingsPanel | null>(() => (
     variant === 'settings' && canManage ? readFeishuSettingsPanel() : null
   ))
-  const [customPlanCustomers, setCustomPlanCustomers] = useState<string[]>([])
-  const [customPlanProducts, setCustomPlanProducts] = useState<string[]>([])
-  const [customOrderCustomers, setCustomOrderCustomers] = useState<string[]>([])
-  const [customOrderProducts, setCustomOrderProducts] = useState<string[]>([])
-  const [customPlanWarehouses, setCustomPlanWarehouses] = useState<string[]>([])
-  const [customOrderWarehouses, setCustomOrderWarehouses] = useState<string[]>([])
-  const [newPlanCustomer, setNewPlanCustomer] = useState('')
-  const [newPlanProduct, setNewPlanProduct] = useState('')
-  const [newOrderCustomer, setNewOrderCustomer] = useState('')
-  const [newOrderProduct, setNewOrderProduct] = useState('')
-  const [newPlanWarehouse, setNewPlanWarehouse] = useState('')
-  const [newOrderWarehouse, setNewOrderWarehouse] = useState('')
   const [draftSavedAt, setDraftSavedAt] = useState('')
   const persistReadyRef = useRef(false)
   const formRef = useRef({
@@ -579,8 +604,8 @@ export function FeishuBitablePanel({
     const selectedField = planMapping.product?.trim()
     const options = selectedField ? fieldOptionsForTable(status, planTableId, selectedField) : []
     const fromMapping = Object.keys(planProductMapping)
-    return Array.from(new Set([...options, ...fromMapping, ...detectedPlanSourceProducts, ...customPlanProducts])).filter(Boolean)
-  }, [planMapping.product, status, planTableId, planProductMapping, detectedPlanSourceProducts, customPlanProducts])
+    return Array.from(new Set([...options, ...fromMapping, ...detectedPlanSourceProducts])).filter(Boolean)
+  }, [planMapping.product, status, planTableId, planProductMapping, detectedPlanSourceProducts])
 
   const discoveredPlanCustomerOptions = useMemo(() => {
     const selectedField = planMapping.customer?.trim()
@@ -593,8 +618,8 @@ export function FeishuBitablePanel({
         return match ? match[1] : null
       })
       .filter(Boolean) as string[]
-    return Array.from(new Set([...options, ...fromMapping, ...fromIssues, ...customPlanCustomers])).filter(Boolean)
-  }, [planMapping.customer, status, planTableId, planCustomerMapping, customPlanCustomers])
+    return Array.from(new Set([...options, ...fromMapping, ...fromIssues])).filter(Boolean)
+  }, [planMapping.customer, status, planTableId, planCustomerMapping])
 
   const discoveredOrderCustomerOptions = useMemo(() => {
     const selectedField = orderMapping.customer?.trim()
@@ -607,74 +632,30 @@ export function FeishuBitablePanel({
         return match ? match[1] : null
       })
       .filter(Boolean) as string[]
-    return Array.from(new Set([...options, ...fromMapping, ...fromIssues, ...customOrderCustomers])).filter(Boolean)
-  }, [orderMapping.customer, status, orderTableId, orderCustomerMapping, customOrderCustomers])
+    return Array.from(new Set([...options, ...fromMapping, ...fromIssues])).filter(Boolean)
+  }, [orderMapping.customer, status, orderTableId, orderCustomerMapping])
 
   const discoveredOrderProductOptions = useMemo(() => {
     const selectedField = orderMapping.product?.trim()
     const options = selectedField ? fieldOptionsForTable(status, orderTableId, selectedField) : []
     const fromMapping = Object.keys(orderProductMapping)
-    return Array.from(new Set([...options, ...fromMapping, ...detectedOrderSourceProducts, ...customOrderProducts])).filter(Boolean)
-  }, [orderMapping.product, status, orderTableId, orderProductMapping, detectedOrderSourceProducts, customOrderProducts])
+    return Array.from(new Set([...options, ...fromMapping, ...detectedOrderSourceProducts])).filter(Boolean)
+  }, [orderMapping.product, status, orderTableId, orderProductMapping, detectedOrderSourceProducts])
 
   const discoveredPlanWarehouseOptions = useMemo(() => {
     const field = planMapping.warehouse?.trim()
     return Array.from(new Set([
       ...(field ? fieldOptionsForTable(status, planTableId, field) : []),
       ...Object.keys(planWarehouseMapping),
-      ...customPlanWarehouses,
     ])).filter(Boolean)
-  }, [customPlanWarehouses, planMapping.warehouse, planTableId, planWarehouseMapping, status])
+  }, [planMapping.warehouse, planTableId, planWarehouseMapping, status])
   const discoveredOrderWarehouseOptions = useMemo(() => {
     const field = orderMapping.warehouse?.trim()
     return Array.from(new Set([
       ...(field ? fieldOptionsForTable(status, orderTableId, field) : []),
       ...Object.keys(orderWarehouseMapping),
-      ...customOrderWarehouses,
     ])).filter(Boolean)
-  }, [customOrderWarehouses, orderMapping.warehouse, orderTableId, orderWarehouseMapping, status])
-
-  function handleAddPlanCustomer() {
-    const trimmed = newPlanCustomer.trim()
-    if (!trimmed) return
-    if (!customPlanCustomers.includes(trimmed)) {
-      setCustomPlanCustomers((prev) => [...prev, trimmed])
-    }
-    setNewPlanCustomer('')
-  }
-
-  function handleAddPlanProduct() {
-    const trimmed = newPlanProduct.trim()
-    if (!trimmed) return
-    if (!customPlanProducts.includes(trimmed)) {
-      setCustomPlanProducts((prev) => [...prev, trimmed])
-    }
-    setNewPlanProduct('')
-  }
-
-  function handleAddOrderCustomer() {
-    const trimmed = newOrderCustomer.trim()
-    if (!trimmed) return
-    if (!customOrderCustomers.includes(trimmed)) {
-      setCustomOrderCustomers((prev) => [...prev, trimmed])
-    }
-    setNewOrderCustomer('')
-  }
-
-  function handleAddOrderProduct() {
-    const trimmed = newOrderProduct.trim()
-    if (!trimmed) return
-    if (!customOrderProducts.includes(trimmed)) {
-      setCustomOrderProducts((prev) => [...prev, trimmed])
-    }
-    setNewOrderProduct('')
-  }
-
-  function addManualValue(value: string, setValue: (value: string) => void, setOptions: Dispatch<SetStateAction<string[]>>) {
-    const trimmed = value.trim()
-    if (trimmed) setOptions((current) => current.includes(trimmed) ? current : [...current, trimmed])
-    setValue('')
-  }
+  }, [orderMapping.warehouse, orderTableId, orderWarehouseMapping, status])
 
   const stokaProductSelectOptions = useMemo(() => {
     const list = Array.isArray(products) ? products : []
@@ -1083,19 +1064,32 @@ export function FeishuBitablePanel({
   const orderMappingSummary = pendingOrderProductMappings.length
     ? `${orderMappingSummaryBase} · ${pendingOrderProductMappings.length} 个产品待匹配`
     : orderMappingSummaryBase
-  const valueMappingsComplete = (values: string[], mapping: Record<string, string>) => values.every((value) => Boolean(mapping[value]?.trim()))
-  const canSavePlanMapping = mappingSelectionComplete(planMapping, PLAN_MAPPING_FIELDS, planFieldNames)
-    && (
-      valueMappingsComplete(discoveredPlanCustomerOptions, planCustomerMapping)
-      && valueMappingsComplete(discoveredProductOptions, planProductMapping)
-      && valueMappingsComplete(discoveredPlanWarehouseOptions, planWarehouseMapping)
-    )
-  const canSaveOrderMapping = mappingSelectionComplete(orderMapping, ORDER_MAPPING_FIELDS, orderFieldNames)
-    && (
-      valueMappingsComplete(discoveredOrderCustomerOptions, orderCustomerMapping)
-      && valueMappingsComplete(discoveredOrderProductOptions, orderProductMapping)
-      && valueMappingsComplete(discoveredOrderWarehouseOptions, orderWarehouseMapping)
-    )
+  function mappingSaveIssues(
+    mapping: Record<string, string>,
+    fields: readonly { key: string; title: string; required?: boolean }[],
+    fieldNames: string[],
+    groups: { label: string; values: string[]; mapping: Record<string, string> }[],
+  ): string[] {
+    if (!fieldNames.length) return ['请先刷新飞书字段与选项，再选择对应列。']
+    const missingFields = fields.filter(field => field.required && !fieldNames.includes(mapping[field.key]?.trim()))
+    const issues = missingFields.length ? [`请选择必填列：${missingFields.map(field => field.title).join('、')}。`] : []
+    for (const group of groups) {
+      const missing = group.values.filter(value => !group.mapping[value]?.trim())
+      if (missing.length) issues.push(`请完成${group.label}映射：${missing.join('、')}。`)
+    }
+    return issues
+  }
+  const planSaveIssues = mappingSaveIssues(planMapping, PLAN_MAPPING_FIELDS, planFieldNames, [
+    { label: '客户', values: discoveredPlanCustomerOptions, mapping: planCustomerMapping },
+    { label: '产品', values: discoveredProductOptions, mapping: planProductMapping },
+    { label: '港口大仓', values: discoveredPlanWarehouseOptions, mapping: planWarehouseMapping },
+  ])
+  const orderSaveIssues = mappingSaveIssues(orderMapping, ORDER_MAPPING_FIELDS, orderFieldNames, [
+    { label: '客户', values: discoveredOrderCustomerOptions, mapping: orderCustomerMapping },
+    { label: '产品', values: discoveredOrderProductOptions, mapping: orderProductMapping },
+    { label: '港口大仓', values: discoveredOrderWarehouseOptions, mapping: orderWarehouseMapping },
+  ])
+  const editorSaveIssues = panel === 'plan-mapping' ? planSaveIssues : panel === 'order-mapping' ? orderSaveIssues : []
   const canPreviewPlans = canManage && Boolean(status?.tables.plans.fieldMappingComplete)
   const canPreviewOrders = canManage && Boolean(status?.tables.orders.fieldMappingComplete)
 
@@ -1267,20 +1261,9 @@ export function FeishuBitablePanel({
                     </FormGrid>
                   ) : (
                     <p className="muted" style={{ fontSize: '0.875rem' }}>
-                      未读取到预设客户选项。如飞书表中包含新选项，请点击上方「刷新飞书字段与选项」，或在下方补充添加。
+                      未读取到客户选项。请点击上方「刷新飞书字段与选项」，并检查所选飞书客户列。
                     </p>
                   )}
-                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', maxWidth: '420px', alignItems: 'center' }}>
-                    <span className="muted" style={{ fontSize: '0.8125rem', whiteSpace: 'nowrap' }}>+ 补充映射：</span>
-                    <input
-                      style={{ flex: 1, padding: '0.375rem 0.625rem', fontSize: '0.875rem', borderRadius: '4px', border: '1px solid var(--border-subtle, #cbd5e1)' }}
-                      placeholder="输入未在上方列出的飞书名称"
-                      value={newPlanCustomer}
-                      onChange={(e) => setNewPlanCustomer(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddPlanCustomer(); } }}
-                    />
-                    <Button onClick={handleAddPlanCustomer}>添加</Button>
-                  </div>
                 </div>
                 <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
@@ -1310,26 +1293,14 @@ export function FeishuBitablePanel({
                     </FormGrid>
                   ) : (
                     <p className="muted" style={{ fontSize: '0.875rem' }}>
-                      未读取到预设产品选项。如飞书表中包含新选项，请点击上方「刷新飞书字段与选项」，或在下方补充添加。
+                      未读取到产品选项。请点击上方「刷新飞书字段与选项」，并检查所选飞书产品列。
                     </p>
                   )}
-                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', maxWidth: '420px', alignItems: 'center' }}>
-                    <span className="muted" style={{ fontSize: '0.8125rem', whiteSpace: 'nowrap' }}>+ 补充映射：</span>
-                    <input
-                      style={{ flex: 1, padding: '0.375rem 0.625rem', fontSize: '0.875rem', borderRadius: '4px', border: '1px solid var(--border-subtle, #cbd5e1)' }}
-                      placeholder="输入未在上方列出的飞书名称"
-                      value={newPlanProduct}
-                      onChange={(e) => setNewPlanProduct(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddPlanProduct(); } }}
-                    />
-                    <Button onClick={handleAddPlanProduct}>添加</Button>
-                  </div>
                 </div>
                     <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
                       <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>港口大仓映射</span>
                       <span className="muted" style={{ fontSize: '0.8125rem', marginLeft: '0.5rem' }}>逐项手动选择 Stoka 港口大仓</span>
-                      {discoveredPlanWarehouseOptions.length ? <FormGrid>{discoveredPlanWarehouseOptions.map((name) => <HelpSelect key={`plan-wh-${name}`} label={name} value={planWarehouseMapping[name] ?? ''} onChange={(value) => setPlanWarehouseMapping((current) => ({ ...current, [name]: value }))} options={stokaWarehouseSelectOptions} emptyLabel="请选择 Stoka 港口大仓" required />)}</FormGrid> : <p className="muted">未读取到选项时可补充飞书中的实际仓库名称。</p>}
-                      <ManualValueAdder value={newPlanWarehouse} onChange={setNewPlanWarehouse} onAdd={() => addManualValue(newPlanWarehouse, setNewPlanWarehouse, setCustomPlanWarehouses)} placeholder="补充飞书仓库名称" />
+                      {discoveredPlanWarehouseOptions.length ? <FormGrid>{discoveredPlanWarehouseOptions.map((name) => <HelpSelect key={`plan-wh-${name}`} label={name} value={planWarehouseMapping[name] ?? ''} onChange={(value) => setPlanWarehouseMapping((current) => ({ ...current, [name]: value }))} options={stokaWarehouseSelectOptions} emptyLabel="请选择 Stoka 港口大仓" required />)}</FormGrid> : <p className="muted">未读取到仓库选项。请点击上方「刷新飞书字段与选项」，并检查所选飞书仓库列。</p>}
                     </div>
                 <p className="muted" style={{ marginTop: '1rem' }}>飞书数量按箱读取，系统根据产品管理中的每箱净重自动换算吨数。</p>
               </>
@@ -1423,20 +1394,9 @@ export function FeishuBitablePanel({
                     </FormGrid>
                   ) : (
                     <p className="muted" style={{ fontSize: '0.875rem' }}>
-                      未读取到预设客户选项。如飞书表中包含新选项，请点击上方「刷新飞书字段与选项」，或在下方补充添加。
+                      未读取到客户选项。请点击上方「刷新飞书字段与选项」，并检查所选飞书客户列。
                     </p>
                   )}
-                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', maxWidth: '420px', alignItems: 'center' }}>
-                    <span className="muted" style={{ fontSize: '0.8125rem', whiteSpace: 'nowrap' }}>+ 补充映射：</span>
-                    <input
-                      style={{ flex: 1, padding: '0.375rem 0.625rem', fontSize: '0.875rem', borderRadius: '4px', border: '1px solid var(--border-subtle, #cbd5e1)' }}
-                      placeholder="输入未在上方列出的飞书名称"
-                      value={newOrderCustomer}
-                      onChange={(e) => setNewOrderCustomer(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddOrderCustomer(); } }}
-                    />
-                    <Button onClick={handleAddOrderCustomer}>添加</Button>
-                  </div>
                 </div>
                 <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
@@ -1475,26 +1435,14 @@ export function FeishuBitablePanel({
                     </FormGrid>
                   ) : (
                     <p className="muted" style={{ fontSize: '0.875rem' }}>
-                      未读取到预设产品选项。如飞书表中包含新选项，请点击上方「刷新飞书字段与选项」，或在下方补充添加。
+                      未读取到产品选项。请点击上方「刷新飞书字段与选项」，并检查所选飞书产品列。
                     </p>
                   )}
-                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', maxWidth: '420px', alignItems: 'center' }}>
-                    <span className="muted" style={{ fontSize: '0.8125rem', whiteSpace: 'nowrap' }}>+ 补充映射：</span>
-                    <input
-                      style={{ flex: 1, padding: '0.375rem 0.625rem', fontSize: '0.875rem', borderRadius: '4px', border: '1px solid var(--border-subtle, #cbd5e1)' }}
-                      placeholder="输入未在上方列出的飞书名称"
-                      value={newOrderProduct}
-                      onChange={(e) => setNewOrderProduct(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddOrderProduct(); } }}
-                    />
-                    <Button onClick={handleAddOrderProduct}>添加</Button>
-                  </div>
                 </div>
                     <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
                       <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>港口大仓映射</span>
                       <span className="muted" style={{ fontSize: '0.8125rem', marginLeft: '0.5rem' }}>逐项手动选择 Stoka 港口大仓</span>
-                      {discoveredOrderWarehouseOptions.length ? <FormGrid>{discoveredOrderWarehouseOptions.map((name) => <HelpSelect key={`order-wh-${name}`} label={name} value={orderWarehouseMapping[name] ?? ''} onChange={(value) => setOrderWarehouseMapping((current) => ({ ...current, [name]: value }))} options={stokaWarehouseSelectOptions} emptyLabel="请选择 Stoka 港口大仓" required />)}</FormGrid> : <p className="muted">未读取到选项时可补充飞书中的实际仓库名称。</p>}
-                      <ManualValueAdder value={newOrderWarehouse} onChange={setNewOrderWarehouse} onAdd={() => addManualValue(newOrderWarehouse, setNewOrderWarehouse, setCustomOrderWarehouses)} placeholder="补充飞书仓库名称" />
+                      {discoveredOrderWarehouseOptions.length ? <FormGrid>{discoveredOrderWarehouseOptions.map((name) => <HelpSelect key={`order-wh-${name}`} label={name} value={orderWarehouseMapping[name] ?? ''} onChange={(value) => setOrderWarehouseMapping((current) => ({ ...current, [name]: value }))} options={stokaWarehouseSelectOptions} emptyLabel="请选择 Stoka 港口大仓" required />)}</FormGrid> : <p className="muted">未读取到仓库选项。请点击上方「刷新飞书字段与选项」，并检查所选飞书仓库列。</p>}
                     </div>
                 <p className="muted" style={{ marginTop: '1rem' }}>飞书数量按箱读取，系统根据产品管理中的每箱净重自动换算吨数。</p>
               </>
@@ -1506,6 +1454,9 @@ export function FeishuBitablePanel({
             ? `草稿已自动保存${draftSavedAt ? ` (${draftSavedAt.slice(11, 19)})` : ''}`
             : '内容将自动保存为草稿'}
         </p>
+        {busy ? <LoadingState message="正在处理飞书配置，请稍候。" /> : editorSaveIssues.length ? (
+          <ErrorState title="映射尚未完成，暂时无法保存" message={editorSaveIssues.join(' ')} />
+        ) : null}
         <ModalActions>
           {panelHasFeishuDraft(panel, draftSections) ? (
             <Button onClick={() => discardPanelDraft(panel)}>放弃草稿</Button>
@@ -1514,13 +1465,12 @@ export function FeishuBitablePanel({
             icon={<Save size={15} />}
             disabled={
               busy
-              || (panel === 'plan-mapping' && !canSavePlanMapping)
-              || (panel === 'order-mapping' && !canSaveOrderMapping)
+              || editorSaveIssues.length > 0
             }
             variant="primary"
             onClick={() => void savePanel(panel)}
           >
-            {panel === 'credentials'
+            {busy ? '正在处理，请稍候' : panel === 'credentials'
               ? '保存应用凭证'
               : panel === 'tables'
                 ? '保存表格'

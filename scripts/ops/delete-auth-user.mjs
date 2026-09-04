@@ -30,8 +30,8 @@ import {
 } from './backup-integrity.mjs'
 
 const APPLY_CONFIRMATION = '完全删除'
-const FAPIAO_SNAPSHOT_MAX_ATTEMPTS = 3
-const FAPIAO_SNAPSHOT_RETRY_DELAY_MS = 50
+const EXPENSES_SNAPSHOT_MAX_ATTEMPTS = 3
+const EXPENSES_SNAPSHOT_RETRY_DELAY_MS = 50
 const EXPENSES_QUARANTINE_ROOT_NAME = '.trada-account-erasure-quarantine'
 const ACCOUNT_ERASURE_TERMINAL_ROOT_NAME = '.trada-account-erasure-terminal'
 const EXPENSES_QUARANTINE_JOURNAL_NAME = 'quarantine-journal.json'
@@ -51,6 +51,7 @@ const ACCOUNT_ERASURE_CHECKPOINT_LEGACY_SCHEMA_VERSION = 1
 const ACCOUNT_ERASURE_CHECKPOINT_SCHEMA_VERSION = 2
 const ACCOUNT_ERASURE_PHASES = Object.freeze([
   'expenses',
+  // Persisted schema v1/v2 compatibility slot: retired-state validation only.
   'fapiaorule',
   'seal',
   'formdesk',
@@ -594,15 +595,6 @@ const SEAL_ERASURE_SCHEMA = Object.freeze({
   seal_feishu_events: ['id', 'connection_id', 'instance_code', 'applicant_feishu_user_id'],
 })
 
-const FAPIAO_ERASURE_SCHEMA = Object.freeze({
-  fapiaorule_audit_logs: ['id', 'actor_auth_user_id', 'actor_display_name'],
-  fapiaorule_rule_backups: ['id', 'actor_auth_user_id', 'actor_display_name'],
-  fapiaorule_settings: ['key', 'updated_by_auth_user_id'],
-  fapiaorule_batches: ['id', 'owner_auth_user_id'],
-  fapiaorule_batch_items: ['id', 'batch_id', 'stored_path'],
-  fapiaorule_exceptions: ['id', 'batch_id', 'resolved_by'],
-})
-
 function assertSqliteErasureSchema(db, databaseIdentity, contract) {
   const missing = []
   for (const [tableName, requiredColumns] of Object.entries(contract)) {
@@ -785,18 +777,6 @@ class ExpensesPostCommitCleanupRequiredError extends Error {
     this.name = 'ExpensesPostCommitCleanupRequiredError'
     this.recoveryRequired = true
     this.result = result
-  }
-}
-
-class FapiaoPostCommitCleanupRequiredError extends Error {
-  constructor(cause) {
-    super(
-      'Fapiao database committed but file cleanup requires recovery; ' +
-      'the Fapiao phase was not checkpointed and no later App phase was started',
-      { cause },
-    )
-    this.name = 'FapiaoPostCommitCleanupRequiredError'
-    this.recoveryRequired = true
   }
 }
 
@@ -1578,7 +1558,7 @@ export function purgeSealSqlite({
   }
 }
 
-function fapiaoStorageFileStatus(storageDir, storedPath) {
+function expensesStorageFileStatus(storageDir, storedPath) {
   if (typeof storedPath !== 'string' || !path.isAbsolute(storedPath)) return 'unsafe'
 
   const storageRoot = path.resolve(storageDir)
@@ -1608,222 +1588,6 @@ function fapiaoStorageFileStatus(storageDir, storedPath) {
   return entry.isSymbolicLink() ? 'removable-symlink' : 'removable'
 }
 
-function isRemovableFapiaoStorageFile(status) {
-  return status === 'removable'
-}
-
-function assertFapiaoStoragePathsSafe(storageDir, storedPaths, statuses) {
-  const unsafePaths = new Set(
-    storedPaths.filter((_storedPath, index) => statuses[index] === 'unsafe'),
-  )
-  if (!unsafePaths.size) return
-
-  throw new Error(
-    `Refusing Fapiao deletion: ${unsafePaths.size} stored file path(s) are outside or cannot be resolved under ` +
-    `the selected storage root (${path.resolve(storageDir)}). Verify the deployment layout and pass ` +
-    '--fapiaorule-storage-dir <path>.',
-  )
-}
-
-function backedUpFapiaoFileHashes(backupPath) {
-  if (!backupPath) return new Map()
-
-  const backup = new DatabaseSync(backupPath, { readOnly: true })
-  try {
-    const quickCheck = String(Object.values(backup.prepare('pragma quick_check').get() ?? {})[0] ?? '')
-    if (quickCheck !== 'ok') {
-      throw new Error(`Fapiao file backup verification failed for ${backupPath}`)
-    }
-    if (!sqliteTableExists(backup, 'fapiaorule_deleted_batch_files')) {
-      throw new Error(`Fapiao file backup is missing its required table: ${backupPath}`)
-    }
-    return new Map(
-      backup.prepare(
-        'select stored_path, content from fapiaorule_deleted_batch_files order by stored_path',
-      ).all().map((row) => [
-        row.stored_path,
-        createHash('sha256').update(row.content).digest('hex'),
-      ]),
-    )
-  } finally {
-    backup.close()
-  }
-}
-
-function assertCurrentFapiaoBatchFilesBackedUp(
-  storageDir,
-  storedPaths,
-  backupPath,
-  { allowSanitizedMarker = false } = {},
-) {
-  const fileStatuses = storedPaths.map((storedPath) => fapiaoStorageFileStatus(storageDir, storedPath))
-  assertFapiaoStoragePathsSafe(storageDir, storedPaths, fileStatuses)
-  const backupHashes = backedUpFapiaoFileHashes(backupPath)
-
-  for (const storedPath of new Set(storedPaths)) {
-    if (fapiaoStorageFileStatus(storageDir, storedPath) !== 'removable') continue
-
-    const backupHash = backupHashes.get(storedPath)
-    if (!backupHash) {
-      throw new Error(
-        `Refusing Fapiao deletion: current file was not captured in the verified deletion backup: ${storedPath}`,
-      )
-    }
-    const currentHash = createHash('sha256').update(readFileSync(storedPath)).digest('hex')
-    if (
-      currentHash !== backupHash &&
-      !(allowSanitizedMarker && currentHash === expensesTerminalMarkerHash())
-    ) {
-      throw new Error(
-        `Refusing Fapiao deletion: current file does not match the verified deletion backup: ${storedPath}`,
-      )
-    }
-  }
-
-  return backupHashes
-}
-
-function removeFapiaoBatchFiles(
-  storageDir,
-  storedPaths,
-  backupHashes,
-  { beforeStorageMutation } = {},
-) {
-  for (const storedPath of new Set(storedPaths)) {
-    const status = fapiaoStorageFileStatus(storageDir, storedPath)
-    if (status === 'missing') continue
-    if (status !== 'removable') {
-      throw new Error(
-        `Refusing Fapiao metadata deletion because a stored file is no longer a safe regular file: ${storedPath}`,
-      )
-    }
-
-    const backupHash = backupHashes.get(storedPath)
-    if (!backupHash) {
-      throw new Error(
-        `Refusing Fapiao metadata deletion because a stored file was not captured in the deletion backup: ${storedPath}`,
-      )
-    }
-    const currentHash = createHash('sha256').update(readFileSync(storedPath)).digest('hex')
-    if (currentHash !== backupHash && currentHash !== expensesTerminalMarkerHash()) {
-      throw new Error(
-        `Refusing Fapiao metadata deletion because a stored file changed after the deletion backup: ${storedPath}`,
-      )
-    }
-
-    terminallyEraseVerifiedFile({
-      beforeStorageMutation,
-      expectedHash: backupHash,
-      filePath: storedPath,
-      label: 'Fapiao managed batch file',
-      storageDir,
-    })
-    if (fapiaoStorageFileStatus(storageDir, storedPath) !== 'missing') {
-      throw new Error(`Refusing Fapiao metadata deletion because a stored file still exists: ${storedPath}`)
-    }
-  }
-
-  return []
-}
-
-export function backupFapiaoBatchFiles({ sqlitePath, storageDir = path.join(path.dirname(sqlitePath), 'uploads'), authUserId, backupPath }) {
-  const normalized = normalizeAuthUserId(authUserId)
-  const source = openSqlite(sqlitePath, {
-    databaseIdentity: 'Fapiao',
-    readOnly: true,
-    schema: FAPIAO_ERASURE_SCHEMA,
-  })
-  let storedPaths
-  try {
-    if (!sqliteTableExists(source, 'fapiaorule_batches') || !sqliteTableExists(source, 'fapiaorule_batch_items')) {
-      return null
-    }
-    storedPaths = source.prepare(
-      `select distinct stored_path
-       from fapiaorule_batch_items
-       where batch_id in (
-         select id from fapiaorule_batches where owner_auth_user_id = ?
-       )`,
-    ).all(normalized).map((row) => row.stored_path)
-  } finally {
-    source.close()
-  }
-
-  const statuses = storedPaths.map((storedPath) => fapiaoStorageFileStatus(storageDir, storedPath))
-  assertFapiaoStoragePathsSafe(storageDir, storedPaths, statuses)
-  const files = storedPaths.filter((_storedPath, index) => statuses[index] === 'removable')
-  if (!files.length) return null
-
-  withPrivateCreationUmask(() => {
-    const backup = new DatabaseSync(backupPath)
-    try {
-      backup.exec(`
-        pragma journal_mode = delete;
-        create table fapiaorule_deleted_batch_files (
-          stored_path text primary key,
-          content blob not null
-        );
-      `)
-      const insert = backup.prepare('insert into fapiaorule_deleted_batch_files (stored_path, content) values (?, ?)')
-      for (const storedPath of files) {
-        if (fapiaoStorageFileStatus(storageDir, storedPath) !== 'removable') {
-          throw new Error(`Fapiao storage file changed while backing up: ${storedPath}`)
-        }
-        insert.run(storedPath, readFileSync(storedPath))
-      }
-    } finally {
-      backup.close()
-    }
-  })
-
-  assertCreatedPrivateSingleLinkFile(backupPath, 'Fapiao file backup')
-  const verified = new DatabaseSync(backupPath, { readOnly: true })
-  let quickCheck
-  try {
-    quickCheck = String(Object.values(verified.prepare('pragma quick_check').get() ?? {})[0] ?? '')
-    const table = verified
-      .prepare("select name from sqlite_master where type = 'table' and name = 'fapiaorule_deleted_batch_files'")
-      .get()
-    const backedUpFiles = scalar(verified, 'select count(*) as value from fapiaorule_deleted_batch_files')
-    if (quickCheck !== 'ok' || !table || backedUpFiles !== files.length) {
-      throw new Error(`Fapiao file backup verification failed for ${backupPath}`)
-    }
-  } finally {
-    verified.close()
-  }
-
-  return {
-    path: backupPath,
-    sizeBytes: statSync(backupPath).size,
-    sha256: createHash('sha256').update(readFileSync(backupPath)).digest('hex'),
-    quickCheck,
-  }
-}
-
-function fapiaoOwnedStoredPaths(sqlitePath, authUserId) {
-  const normalized = normalizeAuthUserId(authUserId)
-  const db = openSqlite(sqlitePath, {
-    databaseIdentity: 'Fapiao snapshot',
-    readOnly: true,
-    schema: FAPIAO_ERASURE_SCHEMA,
-  })
-
-  try {
-    if (!sqliteTableExists(db, 'fapiaorule_batches') || !sqliteTableExists(db, 'fapiaorule_batch_items')) {
-      return []
-    }
-    return [...new Set(db.prepare(
-      `select stored_path
-       from fapiaorule_batch_items
-       where batch_id in (
-         select id from fapiaorule_batches where owner_auth_user_id = ?
-       )`,
-    ).all(normalized).map((row) => row.stored_path))].sort()
-  } finally {
-    db.close()
-  }
-}
-
 function sameStoredPathSet(left, right) {
   return left.length === right.length && left.every((storedPath, index) => storedPath === right[index])
 }
@@ -1833,243 +1597,8 @@ function snapshotAttemptPath(basePath, attempt) {
   return `${absoluteBase}.attempt-${String(attempt).padStart(2, '0')}-${randomUUID()}`
 }
 
-function waitBeforeFapiaoSnapshotRetry() {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, FAPIAO_SNAPSHOT_RETRY_DELAY_MS)
-}
-
-export function backupStableFapiaoSnapshotPair({
-  sqlitePath,
-  storageDir,
-  authUserId,
-  sqliteBackupPath,
-  fileBackupPath,
-  afterMetadataSnapshot,
-}) {
-  for (let attempt = 1; attempt <= FAPIAO_SNAPSHOT_MAX_ATTEMPTS; attempt += 1) {
-    const attemptSqliteBackupPath = snapshotAttemptPath(sqliteBackupPath, attempt)
-    const attemptFileBackupPath = snapshotAttemptPath(fileBackupPath, attempt)
-    const sqliteBackup = backupSqliteDatabase(sqlitePath, attemptSqliteBackupPath, {
-      databaseIdentity: 'fapiaorule',
-      requiredTable: 'fapiaorule_audit_logs',
-    })
-    afterMetadataSnapshot?.({ attempt, sqliteBackupPath: attemptSqliteBackupPath })
-    const fileBackup = backupFapiaoBatchFiles({
-      sqlitePath,
-      storageDir,
-      authUserId,
-      backupPath: attemptFileBackupPath,
-    })
-    // Missing metadata references need no file artifact. Re-check after the file scan so a
-    // referenced file that appears mid-snapshot keeps the pair unstable and forces a retry.
-    const metadataPaths = fapiaoOwnedStoredPaths(sqliteBackup.path, authUserId)
-      .filter((storedPath) => isRemovableFapiaoStorageFile(
-        fapiaoStorageFileStatus(storageDir, storedPath),
-      ))
-    const backedUpFilePaths = fileBackup
-      ? [...backedUpFapiaoFileHashes(fileBackup.path).keys()].sort()
-      : []
-
-    if (sameStoredPathSet(metadataPaths, backedUpFilePaths)) {
-      return { sqliteBackup, fileBackup }
-    }
-
-    // Every attempt uses a private UUID basename. An unstable attempt is retained for
-    // offline exclusive maintenance instead of mutating a final basename again.
-    if (attempt < FAPIAO_SNAPSHOT_MAX_ATTEMPTS) waitBeforeFapiaoSnapshotRetry()
-  }
-
-  throw new Error(
-    `Unable to capture a mutually consistent Fapiao metadata and file backup after ` +
-    `${FAPIAO_SNAPSHOT_MAX_ATTEMPTS} attempts; no deletion was started.`,
-  )
-}
-
-function fapiaoTargetSnapshot(db, normalized) {
-  const batches = sqliteRowsForFingerprint(
-    db,
-    'select * from fapiaorule_batches where owner_auth_user_id = ? order by id',
-    [normalized],
-  )
-  const batchIds = batches.map((row) => row.id)
-  return {
-    auditLogs: sqliteRowsForFingerprint(
-      db,
-      'select * from fapiaorule_audit_logs where actor_auth_user_id = ? order by id',
-      [normalized],
-    ),
-    ruleBackups: sqliteRowsForFingerprint(
-      db,
-      'select * from fapiaorule_rule_backups where actor_auth_user_id = ? order by id',
-      [normalized],
-    ),
-    settings: sqliteRowsForFingerprint(
-      db,
-      'select * from fapiaorule_settings where updated_by_auth_user_id = ? order by key',
-      [normalized],
-    ),
-    batches,
-    batchItems: batchIds.length
-      ? sqliteRowsForFingerprint(
-        db,
-        `select * from fapiaorule_batch_items
-         where batch_id in (${batchIds.map(() => '?').join(', ')}) order by id`,
-        batchIds,
-      )
-      : [],
-    exceptions: sqliteRowsForFingerprint(
-      db,
-      `select * from fapiaorule_exceptions
-       where resolved_by = ?${batchIds.length
-    ? ` or batch_id in (${batchIds.map(() => '?').join(', ')})`
-    : ''} order by id`,
-      [normalized, ...batchIds],
-    ),
-  }
-}
-
-function fapiaoTargetIsErased(db, normalized) {
-  return Object.values(fapiaoTargetSnapshot(db, normalized)).every((rows) => rows.length === 0)
-}
-
-function fapiaoSummaryFromSnapshot(snapshot, storageDir) {
-  const batchStoredPaths = snapshot.batchItems.map((row) => row.stored_path)
-  const fileStatuses = batchStoredPaths.map((storedPath) => fapiaoStorageFileStatus(storageDir, storedPath))
-  return {
-    auditLogs: snapshot.auditLogs.length,
-    ruleBackups: snapshot.ruleBackups.length,
-    settings: snapshot.settings.length,
-    batches: snapshot.batches.length,
-    batchItems: batchStoredPaths.length,
-    batchFiles: new Set(batchStoredPaths).size,
-    removableBatchFiles: new Set(
-      batchStoredPaths.filter((storedPath, index) => isRemovableFapiaoStorageFile(fileStatuses[index])),
-    ).size,
-    skippedBatchFiles: new Set(
-      batchStoredPaths.filter((_storedPath, index) => !isRemovableFapiaoStorageFile(fileStatuses[index])),
-    ).size,
-    unsafeBatchFiles: new Set(
-      batchStoredPaths.filter((_storedPath, index) => fileStatuses[index] === 'unsafe'),
-    ).size,
-    exceptions: snapshot.exceptions.length,
-  }
-}
-
-function inspectFapiaoDeletion(db, storageDir, normalized) {
-  const targetSnapshot = fapiaoTargetSnapshot(db, normalized)
-  const batchStoredPaths = targetSnapshot.batchItems.map((row) => row.stored_path)
-  return {
-    batchStoredPaths,
-    fileStatuses: batchStoredPaths.map((storedPath) => fapiaoStorageFileStatus(storageDir, storedPath)),
-    summary: fapiaoSummaryFromSnapshot(targetSnapshot, storageDir),
-    targetSnapshot,
-  }
-}
-
-export function purgeFapiaoSqlite({
-  sqlitePath,
-  storageDir = path.join(path.dirname(sqlitePath), 'uploads'),
-  authUserId,
-  apply = false,
-  metadataBackupPath = null,
-  fileBackupPath = null,
-  beforeStorageMutation,
-}) {
-  const normalized = normalizeAuthUserId(authUserId)
-  const pseudonym = pseudonymizedAuthUserId(normalized)
-  const db = openSqlite(sqlitePath, {
-    databaseIdentity: 'Fapiao',
-    readOnly: !apply,
-    schema: FAPIAO_ERASURE_SCHEMA,
-  })
-
-  try {
-    if (!apply) return inspectFapiaoDeletion(db, storageDir, normalized).summary
-
-    let deletion
-    let backupHashes
-    runTransaction(db, () => {
-      const backupSnapshot = readTargetBackup({
-        backupPath: metadataBackupPath,
-        databaseIdentity: 'Fapiao',
-        schema: FAPIAO_ERASURE_SCHEMA,
-        snapshot: (backup) => fapiaoTargetSnapshot(backup, normalized),
-      })
-      const liveSnapshot = fapiaoTargetSnapshot(db, normalized)
-      deletion = {
-        batchStoredPaths: backupSnapshot.batchItems.map((row) => row.stored_path),
-        summary: fapiaoSummaryFromSnapshot(backupSnapshot, storageDir),
-      }
-      const targetMatchesBackup = (
-        targetSnapshotFingerprint('fapiao-target-v1', liveSnapshot) ===
-        targetSnapshotFingerprint('fapiao-target-v1', backupSnapshot)
-      )
-      if (!targetMatchesBackup && !fapiaoTargetIsErased(db, normalized)) {
-        throw new Error('Fapiao target changed after the initial backup set; refusing account deletion')
-      }
-      const { batchStoredPaths } = deletion
-      backupHashes = assertCurrentFapiaoBatchFilesBackedUp(
-        storageDir,
-        batchStoredPaths,
-        fileBackupPath,
-        { allowSanitizedMarker: !targetMatchesBackup },
-      )
-      if (!targetMatchesBackup) return
-      db.prepare(
-        `update fapiaorule_audit_logs
-         set actor_auth_user_id = ?,
-             actor_display_name = '已删除账号'
-         where actor_auth_user_id = ?`,
-      ).run(pseudonym, normalized)
-      db.prepare(
-        `update fapiaorule_rule_backups
-         set actor_auth_user_id = ?, actor_display_name = '已删除账号'
-         where actor_auth_user_id = ?`,
-      ).run(pseudonym, normalized)
-      db.prepare(
-        `update fapiaorule_settings
-         set updated_by_auth_user_id = ? where updated_by_auth_user_id = ?`,
-      ).run(pseudonym, normalized)
-      db.prepare(
-        `update fapiaorule_exceptions
-         set resolved_by = ?
-         where resolved_by = ?
-           and batch_id not in (select id from fapiaorule_batches where owner_auth_user_id = ?)`,
-      ).run(pseudonym, normalized, normalized)
-      db.prepare(
-        `delete from fapiaorule_exceptions
-         where batch_id in (select id from fapiaorule_batches where owner_auth_user_id = ?)`,
-      ).run(normalized)
-      db.prepare(
-        `delete from fapiaorule_batch_items
-         where batch_id in (select id from fapiaorule_batches where owner_auth_user_id = ?)`,
-      ).run(normalized)
-      db.prepare('delete from fapiaorule_batches where owner_auth_user_id = ?').run(normalized)
-    })
-
-    let warnings
-    try {
-      warnings = removeFapiaoBatchFiles(
-        storageDir,
-        deletion.batchStoredPaths,
-        backupHashes,
-        { beforeStorageMutation },
-      )
-    } catch (error) {
-      throw new FapiaoPostCommitCleanupRequiredError(error)
-    }
-
-    return {
-      ...deletion.summary,
-      warnings,
-      ...(warnings.length ? { recoveryRequired: true } : {}),
-    }
-  } finally {
-    db.close()
-  }
-}
-
-function expensesStorageFileStatus(storageDir, storedPath) {
-  return fapiaoStorageFileStatus(storageDir, storedPath)
+function waitBeforeExpensesSnapshotRetry() {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, EXPENSES_SNAPSHOT_RETRY_DELAY_MS)
 }
 
 function sqliteRowsForFingerprint(db, sql, params = []) {
@@ -5427,7 +4956,7 @@ function backupStableExpensesSnapshotPair({
   sqliteBackupPath,
   fileBackupPath,
 }) {
-  for (let attempt = 1; attempt <= FAPIAO_SNAPSHOT_MAX_ATTEMPTS; attempt += 1) {
+  for (let attempt = 1; attempt <= EXPENSES_SNAPSHOT_MAX_ATTEMPTS; attempt += 1) {
     const attemptSqliteBackupPath = snapshotAttemptPath(sqliteBackupPath, attempt)
     const attemptFileBackupPath = snapshotAttemptPath(fileBackupPath, attempt)
     const sqliteBackup = backupExpensesSqliteDatabase(sqlitePath, attemptSqliteBackupPath)
@@ -5443,10 +4972,10 @@ function backupStableExpensesSnapshotPair({
     if (sameStoredPathSet(metadataPaths, backedUpPaths)) return { sqliteBackup, fileBackup }
     // Keep unstable UUID attempts untouched. They are sensitive backup evidence and may
     // only be removed later during offline exclusive maintenance.
-    if (attempt < FAPIAO_SNAPSHOT_MAX_ATTEMPTS) waitBeforeFapiaoSnapshotRetry()
+    if (attempt < EXPENSES_SNAPSHOT_MAX_ATTEMPTS) waitBeforeExpensesSnapshotRetry()
   }
   throw new Error(
-    `Unable to capture a mutually consistent Expenses metadata and file backup after ${FAPIAO_SNAPSHOT_MAX_ATTEMPTS} attempts; no deletion was started.`,
+    `Unable to capture a mutually consistent Expenses metadata and file backup after ${EXPENSES_SNAPSHOT_MAX_ATTEMPTS} attempts; no deletion was started.`,
   )
 }
 
@@ -5873,74 +5402,23 @@ export function purgeCalculatorSqlite({ sqlitePath, authUserId, apply, metadataB
   }
 }
 
-function backupFapiaoErasureAdapter({
-  options,
-  paths,
-  afterFapiaoMetadataSnapshot,
-}) {
-  if (inspectFapiaoRetirementState(options).retired) {
-    return { fapiaorule: null, fapiaoruleFiles: null }
-  }
-  if (!options.authUserId) {
-    return {
-      fapiaorule: {
-        ...backupSqliteDatabase(options.fapiaoruleSqlite, paths.fapiaorule, {
-          databaseIdentity: 'fapiaorule',
-          requiredTable: 'fapiaorule_audit_logs',
-        }),
-        databaseIdentity: 'fapiaorule', format: 'sqlite3', schemaIdentity: 'fapiaorule_audit_logs', source: 'fapiaorule-sqlite',
-      },
-      fapiaoruleFiles: null,
-    }
-  }
-  const snapshot = backupStableFapiaoSnapshotPair({
-    sqlitePath: options.fapiaoruleSqlite,
-    storageDir: options.fapiaoruleStorageDir,
-    authUserId: options.authUserId,
-    sqliteBackupPath: paths.fapiaorule,
-    fileBackupPath: paths.fapiaoruleFiles,
-    afterMetadataSnapshot: afterFapiaoMetadataSnapshot,
-  })
-  return {
-    fapiaorule: {
-      ...snapshot.sqliteBackup,
-      databaseIdentity: 'fapiaorule', format: 'sqlite3', schemaIdentity: 'fapiaorule_audit_logs', source: 'fapiaorule-sqlite',
-    },
-    fapiaoruleFiles: snapshot.fileBackup && {
-      ...snapshot.fileBackup,
-      databaseIdentity: 'fapiaorule-files', format: 'sqlite3', schemaIdentity: 'fapiaorule_deleted_batch_files', source: 'fapiaorule-storage',
-    },
-  }
-}
-
 export function inspectFapiaoRetirementState(options) {
-  const sqlitePresent = pathEntryExistsNoFollow(options.fapiaoruleSqlite)
-  const sqliteSidecarPresent = ['-wal', '-shm', '-journal']
-    .some((suffix) => pathEntryExistsNoFollow(`${options.fapiaoruleSqlite}${suffix}`))
-  const storagePresent = typeof options.fapiaoruleStorageDir === 'string' &&
-    pathEntryExistsNoFollow(options.fapiaoruleStorageDir)
-  if (!sqlitePresent && (sqliteSidecarPresent || storagePresent)) {
+  // The original installation stays protected after its env entries are removed.
+  const sqlitePaths = ['/var/lib/fapiaorule/fapiaorule.sqlite', options.fapiaoruleSqlite]
+    .filter((value) => typeof value === 'string' && value.length > 0)
+  const retiredPaths = [
+    ...sqlitePaths.flatMap((sqlitePath) => ['', '-wal', '-shm', '-journal'].map((suffix) => `${sqlitePath}${suffix}`)),
+    '/var/lib/fapiaorule/uploads', options.fapiaoruleStorageDir,
+  ].filter((value) => typeof value === 'string' && value.length > 0)
+  if (retiredPaths.some((retiredPath) => pathEntryExistsNoFollow(retiredPath))) {
     throw new Error(
-      'Retired Fapiao data is incomplete: SQLite sidecars or upload storage remain after the database was removed',
+      'Retired Fapiao artifacts remain: refuse account deletion until separate offline reconciliation',
     )
   }
   return {
-    retired: !sqlitePresent,
-    skipped: !sqlitePresent,
+    retired: true,
+    skipped: true,
   }
-}
-
-function purgeFapiaoErasureAdapter({ options, apply, backups }) {
-  const retirement = inspectFapiaoRetirementState(options)
-  if (retirement.retired) return retirement
-  return purgeFapiaoSqlite({
-    sqlitePath: options.fapiaoruleSqlite,
-    storageDir: options.fapiaoruleStorageDir,
-    authUserId: options.authUserId,
-    apply,
-    metadataBackupPath: backups?.artifacts.fapiaorule?.path ?? null,
-    fileBackupPath: backups?.artifacts.fapiaoruleFiles?.path ?? null,
-  })
 }
 
 function backupExpensesErasureAdapter({ options, paths }) {
@@ -5978,11 +5456,6 @@ const ACCOUNT_ERASURE_ADAPTERS = Object.freeze([
   {
     key: 'calculator',
     backup: backupCalculatorErasureAdapter,
-  },
-  {
-    key: 'fapiaorule',
-    backup: backupFapiaoErasureAdapter,
-    purge: purgeFapiaoErasureAdapter,
   },
   {
     key: 'expenses',
@@ -6901,6 +6374,7 @@ export function parseArgs(argv) {
     throw new Error('Usage: node scripts/ops/delete-auth-user.mjs <dry-run|apply> --auth-user-id <auth-user-id> [--platform-sqlite path] [--formdesk-sqlite path] [--seal-sqlite path] [--fapiaorule-sqlite path] [--fapiaorule-storage-dir path] [--expenses-sqlite path] [--expenses-storage-dir path] [--calculator-sqlite path]')
   }
 
+  // Legacy CLI/env paths are read-only absence checks, never mutation targets.
   const defaultFapiaoruleSqlite = defaultSqlitePath(
     'FAPIAORULE_SQLITE_PATH',
     'backend/apps/fapiaorule/data/fapiaorule.sqlite',
@@ -7072,8 +6546,9 @@ function writeDeleteAuthBackupIntegrityManifest({
 
 export function backupBeforeApply(
   options,
-  { afterFapiaoMetadataSnapshot, beforeBackupControlMutation } = {},
+  { beforeBackupControlMutation } = {},
 ) {
+  inspectFapiaoRetirementState(options)
   securePrivateDirectory(options.backupDir, {
     create: true,
     label: 'Account deletion backup directory',
@@ -7083,8 +6558,6 @@ export function backupBeforeApply(
     platform: path.join(options.backupDir, `passauth-${stamp}.sqlite`),
     formdesk: path.join(options.backupDir, `formdesk-${stamp}.sqlite`),
     seal: path.join(options.backupDir, `seal-${stamp}.sqlite`),
-    fapiaorule: path.join(options.backupDir, `fapiaorule-${stamp}.sqlite`),
-    fapiaoruleFiles: path.join(options.backupDir, `fapiaorule-batch-files-${stamp}.sqlite`),
     expenses: path.join(options.backupDir, `expenses-${stamp}.sqlite`),
     expensesFiles: path.join(options.backupDir, `expenses-batch-files-${stamp}.sqlite`),
     calculator: path.join(options.backupDir, `calculator-${stamp}.sqlite`),
@@ -7133,7 +6606,6 @@ export function backupBeforeApply(
     Object.assign(artifacts, adapter.backup({
       options,
       paths,
-      afterFapiaoMetadataSnapshot,
     }))
   }
   if (paths.stoka) {
@@ -7180,8 +6652,6 @@ const ACCOUNT_ERASURE_ARTIFACT_IDENTITIES = Object.freeze({
   platform: ['passauth', 'sqlite3', 'shared_accounts', 'passauth-sqlite'],
   formdesk: ['formdesk', 'sqlite3', 'users', 'formdesk-sqlite'],
   seal: ['seal', 'sqlite3', 'seal_profiles', 'seal-sqlite'],
-  fapiaorule: ['fapiaorule', 'sqlite3', 'fapiaorule_audit_logs', 'fapiaorule-sqlite'],
-  fapiaoruleFiles: ['fapiaorule-files', 'sqlite3', 'fapiaorule_deleted_batch_files', 'fapiaorule-storage'],
   expenses: ['expenses', 'sqlite3', 'expenses_audit_logs', 'expenses-sqlite'],
   expensesFiles: ['expenses-files', 'sqlite3', 'expenses_deleted_batch_files', 'expenses-storage'],
   calculator: ['calculator', 'sqlite3', 'calculator_saved_calculations', 'calculator-sqlite'],
@@ -7566,6 +7036,12 @@ function assertAccountErasureCheckpoint(checkpoint, options) {
       ACCOUNT_ERASURE_CHECKPOINT_NAME,
     )
   }
+  if ((Array.isArray(checkpoint.artifactKeys) &&
+    checkpoint.artifactKeys.some((key) => key === 'fapiaorule' || key === 'fapiaoruleFiles')) ||
+    checkpoint.targetFingerprints?.fapiaorule != null) {
+    throw new Error('Legacy Fapiao account-erasure checkpoint requires offline reconciliation; no App phase was resumed')
+  }
+  inspectFapiaoRetirementState(options)
   if (checkpoint.authUserId !== options.authUserId) {
     throw new Error('Account erasure checkpoint belongs to a different auth user')
   }
@@ -7613,9 +7089,8 @@ function assertAccountErasureCheckpoint(checkpoint, options) {
       ['platform', 'formdesk', 'seal', 'fapiaorule', 'expenses', 'stoka'],
       'Account erasure initial summaries',
     )
-    const fapiaoRetired = inspectFapiaoRetirementState(options).retired
     for (const key of ['platform', 'formdesk', 'seal', 'fapiaorule', 'expenses']) {
-      if (key === 'fapiaorule' && fapiaoRetired && checkpoint.targetFingerprints[key] === null) {
+      if (key === 'fapiaorule' && checkpoint.targetFingerprints[key] === null) {
         continue
       }
       if (!/^[a-f0-9]{64}$/.test(checkpoint.targetFingerprints[key] ?? '')) {
@@ -7687,12 +7162,12 @@ function validateAccountErasureBackupSet(options) {
     && options.calculatorSqlite.length > 0
     && pathEntryExistsNoFollow(options.calculatorSqlite)
   ) requiredKeys.push('calculator')
-  if (!inspectFapiaoRetirementState(options).retired) requiredKeys.push('fapiaorule')
+  inspectFapiaoRetirementState(options)
   if (options.stokaMode === 'docker') requiredKeys.push('stoka')
   for (const key of requiredKeys) {
     if (!manifest.artifacts?.[key]) throw new Error(`Account erasure backup manifest is missing ${key}`)
   }
-  const allowedKeys = new Set([...requiredKeys, 'fapiaoruleFiles', 'expensesFiles', 'calculator'])
+  const allowedKeys = new Set([...requiredKeys, 'expensesFiles', 'calculator'])
   for (const key of Object.keys(manifest.artifacts ?? {})) {
     if (!allowedKeys.has(key)) throw new Error(`Account erasure backup manifest has an unknown artifact: ${key}`)
   }
@@ -7755,11 +7230,6 @@ function sqliteBackupTargetIdentity(backups, options) {
     ['formdesk', FORMDESK_ERASURE_SCHEMA, formdeskTargetSnapshot, 'formdesk-target-v1', formdeskSummaryFromSnapshot],
     ['seal', SEAL_ERASURE_SCHEMA, sealTargetSnapshot, 'seal-target-v1', sealSummaryFromSnapshot],
   ]
-  if (backups.artifacts.fapiaorule) {
-    readers.push(['fapiaorule', FAPIAO_ERASURE_SCHEMA, fapiaoTargetSnapshot, 'fapiao-target-v1', (snapshot) => (
-      fapiaoSummaryFromSnapshot(snapshot, options.fapiaoruleStorageDir)
-    )])
-  }
   const targetFingerprints = {}
   const initialSummaries = {}
   for (const [key, schema, snapshotReader, namespace, summaryReader] of readers) {
@@ -7776,10 +7246,8 @@ function sqliteBackupTargetIdentity(backups, options) {
       db.close()
     }
   }
-  if (!backups.artifacts.fapiaorule) {
-    targetFingerprints.fapiaorule = null
-    initialSummaries.fapiaorule = { retired: true, skipped: true }
-  }
+  targetFingerprints.fapiaorule = null
+  initialSummaries.fapiaorule = { retired: true, skipped: true }
   const expenses = openExpensesSqlite(backups.artifacts.expenses.path, { readOnly: true })
   try {
     targetFingerprints.expenses = expensesTargetFingerprint(expenses, normalized)
@@ -7818,7 +7286,7 @@ function inspectAccountErasureTargets(options) {
     seal: purgeSealSqlite({
       sqlitePath: options.sealSqlite, authUserId: options.authUserId, apply: false,
     }),
-    fapiaorule: purgeFapiaoErasureAdapter({ options, apply: false }),
+    fapiaorule: inspectFapiaoRetirementState(options),
     expenses: purgeExpensesSqlite({
       allowTestPathFallback: options.allowExpensesTestPathFallback ?? false,
       beforeStorageMutation: options.beforeExpensesStorageMutation,
@@ -7848,29 +7316,6 @@ function inspectAccountErasureTargets(options) {
     }
   }
   if (options.mode === 'apply') {
-    if (!inspectFapiaoRetirementState(options).retired) {
-      const fapiao = openSqlite(options.fapiaoruleSqlite, {
-        databaseIdentity: 'Fapiao preflight',
-        readOnly: true,
-        schema: FAPIAO_ERASURE_SCHEMA,
-      })
-      try {
-        const deletion = inspectFapiaoDeletion(fapiao, options.fapiaoruleStorageDir, options.authUserId)
-        assertFapiaoStoragePathsSafe(
-          options.fapiaoruleStorageDir,
-          deletion.batchStoredPaths,
-          deletion.fileStatuses,
-        )
-        const symlinkPaths = deletion.batchStoredPaths.filter(
-          (_storedPath, index) => deletion.fileStatuses[index] === 'removable-symlink',
-        )
-        if (symlinkPaths.length) {
-          throw new Error('Refusing Fapiao deletion: a referenced batch file is a symbolic link')
-        }
-      } finally {
-        fapiao.close()
-      }
-    }
     if (result.expenses.pendingQuarantines === 0) {
       const expenses = openExpensesSqlite(options.expensesSqlite, { readOnly: true })
       try {
@@ -7947,11 +7392,8 @@ function runAccountErasurePhase(phase, { backups, checkpoint, options }) {
       options, apply: true, backups, checkpoint,
     })
   }
-  if (phase === 'fapiaorule') {
-    return ACCOUNT_ERASURE_ADAPTERS.find((adapter) => adapter.key === phase).purge({
-      options, apply: true, backups,
-    })
-  }
+  // Keep the historical checkpoint slot; never reinterpret it as an active App.
+  if (phase === 'fapiaorule') return inspectFapiaoRetirementState(options)
   if (phase === 'seal') {
     return purgeSealSqlite({
       sqlitePath: options.sealSqlite,
@@ -8060,7 +7502,6 @@ export function runCli(options) {
     }, { beforeStorageMutation: options.beforeCheckpointStorageMutation })
     try {
       backupBeforeApply(options, {
-        afterFapiaoMetadataSnapshot: options.afterFapiaoMetadataSnapshot,
         beforeBackupControlMutation: options.beforeBackupControlMutation,
       })
       backups = validateAccountErasureBackupSet(options)

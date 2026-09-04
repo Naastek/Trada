@@ -71,41 +71,6 @@ const designAppData: AppData = {
   ],
   parameters: [
     {
-      key: 'arrival_delay_days',
-      value_json: 0,
-      label: '可能延迟到港天数',
-      category: 'time',
-      updated_at: now,
-    },
-    {
-      key: 'customs_inspection_days',
-      value_json: 0,
-      label: '海关抽检查验天数',
-      category: 'time',
-      updated_at: now,
-    },
-    {
-      key: 'customs_days',
-      value_json: 2,
-      label: '清关时间天数',
-      category: 'time',
-      updated_at: now,
-    },
-    {
-      key: 'ciq_days',
-      value_json: 1,
-      label: 'CIQ 发证过程天数',
-      category: 'time',
-      updated_at: now,
-    },
-    {
-      key: 'port_to_warehouse_days',
-      value_json: 1,
-      label: '港口运输入仓天数',
-      category: 'time',
-      updated_at: now,
-    },
-    {
       key: 'design-mode-horizon',
       value_json: { weeks: 6 },
       label: '设计模式观察周期',
@@ -715,74 +680,6 @@ const designCustomerOrderImportPreview = {
   confirmationToken: 'DESIGN-ORDER-IMPORT-TOKEN',
 }
 
-const designShipmentImportPreview = {
-  summary: { totalRows: 560, importRows: 0, createRows: 0, updateRows: 0, skippedRows: 560, errorRows: 4 },
-  blockingRows: 4,
-  warningCount: 869,
-  errors: [
-    { sourceRow: 285, message: 'PRODUCT「WEI YI WHITE (SMP 41-43) BK」尚未映射到 Stoka 产品，也未标记为不导入' },
-    { sourceRow: 285, message: 'Port of Discharge「CHONGQING」尚未映射到 Stoka 仓库，也未标记为不导入' },
-    { sourceRow: 303, message: 'PRODUCT「WEI YI PURPLE (41-43)」尚未映射到 Stoka 产品，也未标记为不导入' },
-    { sourceRow: 303, message: 'Port of Discharge「CHONGQING」尚未映射到 Stoka 仓库，也未标记为不导入' },
-  ],
-  warnings: Array.from({ length: 10 }, (_, index) => ({
-    sourceRow: 378 + index,
-    message: 'Quantity (MT) 与 Directory (2) 回算结果不一致，已保留表中数值，请核对源表',
-  })),
-  source: {
-    kind: 'xsy',
-    sheetName: 'XSY 2026',
-    mappingRevision: 1,
-    businessDate: '2026-07-24',
-    formula: { recalculatedRows: 560, validRows: 560, missingRows: 0 },
-    scope: { todayOrFutureRows: 146, historicalRows: 386, invalidEtaRows: 28, blockingRows: 4 },
-    productMappings: [],
-    portMappings: [],
-  },
-  rows: [
-    {
-      sourceRow: 50,
-      bookingNo: 'GOSUSUB8102813',
-      productName: 'WEI YU GREEN (人造奶油) WHITE MARGARINE SMP 38-42',
-      eta: '2026-02-14',
-      disposition: 'out_of_scope',
-      reason: 'historical_eta',
-      issueCodes: [],
-    },
-    {
-      sourceRow: 51,
-      bookingNo: 'ID01013389',
-      productName: 'WEI YU BLUE (51-53)',
-      eta: '2026-02-13',
-      disposition: 'out_of_scope',
-      reason: 'historical_eta',
-      issueCodes: [],
-    },
-  ],
-}
-
-const designShipmentImportMappings = {
-  mappingRevision: 3,
-  mappings: [
-    {
-      kind: 'product',
-      sourceValue: 'WEI YU GREEN',
-      resolution: 'mapped',
-      targetId: 'DESIGN-STOKA-SKU',
-      targetLabel: '设计模式黄油鸡排',
-      updatedAt: '2026-07-23T08:30:00Z',
-    },
-    {
-      kind: 'port',
-      sourceValue: 'CHONGQING',
-      resolution: 'stale',
-      targetId: null,
-      targetLabel: null,
-      updatedAt: '2026-07-20T08:30:00Z',
-    },
-  ],
-}
-
 export function isStokaDesignModeEnabled(env: DesignModeEnv) {
   return env.DEV === true && env.VITE_DESIGN_MODE === 'true'
 }
@@ -894,14 +791,6 @@ export function createStokaDesignModeFetch(): typeof fetch {
 
     if (pathname.endsWith('/template')) {
       return blobResponse()
-    }
-
-    if (pathname === '/api/shipments/import/mappings' && method === 'GET') {
-      return jsonResponse(designShipmentImportMappings)
-    }
-
-    if (pathname === '/api/shipments/import/preview' && method === 'POST') {
-      return jsonResponse(designShipmentImportPreview)
     }
 
     if (pathname === '/api/inventory-transit/import/preview' && method === 'POST') {

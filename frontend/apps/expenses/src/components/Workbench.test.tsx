@@ -254,54 +254,6 @@ describe('Workbench', () => {
     expect(document.querySelector('.workbench-success')).not.toBeInTheDocument()
   })
 
-  it('submits the native receipt account selected in the final review modal', async () => {
-    const preview = {
-      batchId: batch.id,
-      batchUpdatedAt: batch.updated_at,
-      connectionId: 'primary',
-      connectionName: '广荟食品',
-      connectionRevision: 2,
-      reimbursementPerson: 'Operator',
-      totalAmountCents: 4800,
-      invoiceCount: 1,
-      summary: '报销人：Operator',
-      details: [{ category: '交通费', reimbursementType: '市内交通', amountCents: 4800, invoiceCount: 1 }],
-      submitMode: 'review' as const,
-      accountOptionId: '',
-      accountBindingKey: 'identity-v1',
-      nativeAccountField: {
-        widgetId: 'account',
-        name: '收款账户（公司员工）',
-        required: true,
-        options: [{ value: 'account-instance-1', label: '审批 #202607280003 中的收款账户' }],
-      },
-      feishuUserId: 'feishu-operator',
-      feishuUserName: '飞书操作员',
-      attachments: ['报销明细.xlsx', '报销附件.pdf'],
-      itineraryAttachments: [],
-      connectFields: [],
-    }
-    api.previewFeishuSubmission.mockResolvedValue(preview)
-    api.submitFeishuApproval.mockResolvedValue({ instanceCode: 'instance-1', status: 'submitted', duplicate: false, localAuditPending: false })
-    renderLoaded({ batch, items: [autoItem], exceptions: [] })
-    await uploadFile()
-
-    fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
-    await screen.findByRole('heading', { name: '提交前核对发票' })
-    loadReviewPreview()
-    fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
-    fireEvent.click(screen.getByRole('combobox', { name: '选择收款账户（公司员工）' }))
-    fireEvent.click(screen.getByRole('option', { name: '审批 #202607280003 中的收款账户' }))
-    fireEvent.click(screen.getByRole('button', { name: '确认并提交' }))
-
-    await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(batch.id, {
-      ...preview,
-      connectionId: 'primary',
-      nativeAccountInstanceCode: 'account-instance-1',
-      reviewedItemIds: [autoItem.id],
-    }))
-  })
-
   it('reloads the preview and pins an explicit submit-time Feishu override', async () => {
     const primaryPreview = {
       batchId: batch.id,
@@ -332,7 +284,6 @@ describe('Workbench', () => {
       connectionId: 'backup',
       connectionName: '广荟食品',
       companyField: undefined,
-      nativeAccountField: { widgetId: 'account', name: '收款账户（公司员工）', required: false, options: [{ value: 'account-1', label: '审批 #202607280003 中的收款账户' }] },
       workflowFields: [
         { widgetId: 'business-type', selectionKey: 'business-type', name: '业务类型', type: 'radioV2' as const, required: false, placement: 'topLevel' as const, categories: [], options: [{ value: 'daily', label: '日常费用' }] },
         { widgetId: 'reimbursement-method', selectionKey: 'reimbursement-method', name: '报销方式', type: 'radioV2' as const, required: false, placement: 'topLevel' as const, categories: [], options: [{ value: 'personal', label: '个人报销' }] },
@@ -357,7 +308,6 @@ describe('Workbench', () => {
     expect(await screen.findByText('飞书主体：广荟食品')).toBeInTheDocument()
     expect(screen.getByText('申请人：备用操作员')).toBeInTheDocument()
     expect(screen.queryByText('所属公司')).not.toBeInTheDocument()
-    expect(screen.getByText('收款账户（公司员工）')).toBeInTheDocument()
     expect(screen.getByText('业务类型')).toBeInTheDocument()
     expect(screen.getByText('报销方式')).toBeInTheDocument()
     loadReviewPreview()
@@ -367,7 +317,6 @@ describe('Workbench', () => {
     await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(batch.id, {
       ...backupPreview,
       connectionId: 'backup',
-      nativeAccountInstanceCode: '',
       reviewedItemIds: [autoItem.id],
       workflowValues: {},
     }))

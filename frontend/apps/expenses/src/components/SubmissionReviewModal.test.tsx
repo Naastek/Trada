@@ -73,7 +73,6 @@ function renderModal(overrides: Partial<Parameters<typeof SubmissionReviewModal>
     connections: [{ id: 'connection-1', name: '飞书费用报销', enabled: true, submitMode: 'review' }],
     companyOptionId: '',
     connectSelections: {},
-    nativeAccountInstanceCode: '',
     reimbursementPurpose: '',
     workflowValues: {},
     error: '',
@@ -83,7 +82,6 @@ function renderModal(overrides: Partial<Parameters<typeof SubmissionReviewModal>
     onConnectionChange: vi.fn(),
     onCompanyOptionChange: vi.fn(),
     onConnectSelectionChange: vi.fn(),
-    onNativeAccountChange: vi.fn(),
     onReimbursementPurposeChange: vi.fn(),
     onWorkflowValueChange: vi.fn(),
     onRerecognize: vi.fn(async (item, category) => ({ ...item, classification_category: category })),
@@ -100,30 +98,6 @@ function renderModal(overrides: Partial<Parameters<typeof SubmissionReviewModal>
 
 describe('SubmissionReviewModal', () => {
   beforeEach(() => vi.clearAllMocks())
-
-  it('requires the user to select a freshly loaded native receipt account for this submission', () => {
-    const onNativeAccountChange = vi.fn()
-    const nativeAccountPreview: FeishuPreview = {
-      ...preview,
-      connectionName: '广荟食品',
-      nativeAccountField: {
-        widgetId: 'account',
-        name: '收款账户（公司员工）',
-        required: true,
-        options: [
-          { value: 'latest-account-instance', label: '户名：张三 ｜ 账号：6222000000001234 ｜ 账户类型：个人 ｜ 地区：中国、上海市 ｜ 银行：中国工商银行 ｜ 支行：中国工商银行上海徐汇支行 ｜ 审批 #202607280003' },
-          { value: 'older-account-instance', label: '户名：张三 ｜ 账号：6222000000005678 ｜ 账户类型：个人 ｜ 地区：中国、上海市 ｜ 银行：上海银行 ｜ 支行：上海银行徐汇支行 ｜ 审批 #202607280001' },
-        ],
-      },
-    }
-    renderModal({ items: [firstItem], nativeAccountInstanceCode: '', onNativeAccountChange, preview: nativeAccountPreview })
-
-    expect(screen.getByRole('status', { name: '提交条件' })).toHaveTextContent('选择收款账户（公司员工）')
-    fireEvent.click(screen.getByRole('combobox', { name: '选择收款账户（公司员工）' }))
-    fireEvent.click(screen.getByRole('option', { name: '户名：张三 ｜ 账号：6222000000001234 ｜ 账户类型：个人 ｜ 地区：中国、上海市 ｜ 银行：中国工商银行 ｜ 支行：中国工商银行上海徐汇支行 ｜ 审批 #202607280003' }))
-
-    expect(onNativeAccountChange).toHaveBeenCalledWith('latest-account-instance')
-  })
 
   it('shows a read-only flow summary without technical ids when only one flow is available', () => {
     renderModal({ items: [firstItem] })

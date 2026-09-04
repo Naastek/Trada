@@ -151,13 +151,13 @@ function matchExplicitMapping<T extends MasterIdentity>(
   return matched
 }
 
-function resolveBoxQuantity(quantityValue: unknown, product: ProductMaster, totalLabel: string) {
+function resolveBoxQuantity(quantityValue: unknown, product: ProductMaster, totalLabel: string, allowZero = false) {
   if (productPackageUnit(product) !== '箱') {
     throw new Error(`产品包装单位为“${productPackageUnit(product)}”，当前飞书只支持以箱数同步；请先维护为“箱”`)
   }
   const boxQty = unwrapSingleFeishuValue(quantityValue, '箱数')
   if (!boxQty) throw new Error('箱数未填写')
-  return resolveProductQuantity({ boxQty }, product, totalLabel, `${totalLabel}箱数`)
+  return resolveProductQuantity({ boxQty }, product, totalLabel, `${totalLabel}箱数`, { allowZero })
 }
 
 async function loadCustomers(pool: Queryable): Promise<MasterIdentity[]> {
@@ -216,7 +216,7 @@ export async function mapPlanRecords(
         warehouses,
         '港口大仓',
       )
-      const quantity = resolveBoxQuantity(fieldValue(record.fields, mapping.quantity), product, '计划总量')
+      const quantity = resolveBoxQuantity(fieldValue(record.fields, mapping.quantity), product, '计划总量', true)
       const splits = [{ warehouseId: warehouse.id, splitBoxQty: quantity.boxQty }]
 
       drafts.push({

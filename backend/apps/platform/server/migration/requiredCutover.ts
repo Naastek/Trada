@@ -1,5 +1,6 @@
 import type { ModuleKey } from '@trada/shared/moduleAccess'
-import type { AccountMigrationModule } from './accountDiscovery.js'
+
+type AccountMigrationModule = 'formdesk' | 'stoka'
 
 export interface RequiredCutoverPlatformAccount {
   id: string

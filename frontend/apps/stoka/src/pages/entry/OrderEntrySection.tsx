@@ -483,7 +483,7 @@ export function OrderEntrySection({
             setShowImportModal(true)
           }}
         >
-          上传订单数据（已退役）
+          订单 Excel 兼容导入
         </Button>
         <Button disabled={!customerId || Boolean(editingOrder)} icon={<Plus size={15} />} variant="primary" onClick={startCreate}>新增订单</Button>
       </>

@@ -2264,9 +2264,9 @@ function DealsView({
     if (!useBusinessMap) onBusinessMapDealSelectedChange(false);
   }, [onBusinessMapDealSelectedChange, useBusinessMap]);
   if (useBusinessMap) return <BusinessMapView boot={boot} contractViewMode={contractViewMode} onContractViewModeChange={onContractViewModeChange} onOpen={onOpen} onNavigate={onNavigate} onNavigateToGlobalLedger={onNavigateToGlobalLedger} onBusinessMapDealSelectedChange={onBusinessMapDealSelectedChange} onReload={onReload} onSwitchToLedger={() => { const params = new URLSearchParams(window.location.search); params.set("layout", "ledger"); window.history.replaceState(window.history.state, "", `${window.location.pathname}?${params}${window.location.hash}`); setLayout("ledger"); }} />;
-  return <LegacyDealsView boot={boot} ledgerView={ledgerView} onLedgerViewChange={onLedgerViewChange} onNavigate={onNavigate} onOpen={onOpen} onReload={onReload} onSwitchToMap={() => { const params = new URLSearchParams(window.location.search); params.set("layout", "tree"); window.history.replaceState(window.history.state, "", `${window.location.pathname}?${params}${window.location.hash}`); setLayout("tree"); }} />;
+  return <BusinessLedgerLayout boot={boot} ledgerView={ledgerView} onLedgerViewChange={onLedgerViewChange} onNavigate={onNavigate} onOpen={onOpen} onReload={onReload} onSwitchToMap={() => { const params = new URLSearchParams(window.location.search); params.set("layout", "tree"); window.history.replaceState(window.history.state, "", `${window.location.pathname}?${params}${window.location.hash}`); setLayout("tree"); }} />;
 }
-function LegacyDealsView({
+function BusinessLedgerLayout({
   boot,
   ledgerView,
   onLedgerViewChange,

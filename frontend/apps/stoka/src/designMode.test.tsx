@@ -53,27 +53,6 @@ describe('Stoka Design Mode', () => {
     expect(globalThis.fetch).toBe(productionFetch)
   })
 
-  it('provides a readable XSY shipment import preview fixture', async () => {
-    const designFetch = createStokaDesignModeFetch()
-
-    const mappings = await designFetch('/api/shipments/import/mappings').then((response) => response.json())
-    const preview = await designFetch('/api/shipments/import/preview', { method: 'POST' }).then((response) => response.json())
-
-    expect(mappings).toMatchObject({
-      mappingRevision: 3,
-      mappings: [
-        { sourceValue: 'WEI YU GREEN', resolution: 'mapped' },
-        { sourceValue: 'CHONGQING', resolution: 'stale' },
-      ],
-    })
-    expect(preview).toMatchObject({
-      summary: { totalRows: 560, errorRows: 4 },
-      warningCount: 869,
-      source: { kind: 'xsy', businessDate: '2026-07-24' },
-    })
-    expect(preview.rows[0]).toMatchObject({ disposition: 'out_of_scope', reason: 'historical_eta' })
-  })
-
   it('auto-precheck fixtures cover inventory transit, plan templates, and customer orders', async () => {
     const designFetch = createStokaDesignModeFetch()
 
@@ -112,7 +91,7 @@ describe('Stoka Design Mode', () => {
   })
 
   it('serves the spreadsheet template fixture with its binary content and MIME type', async () => {
-    const response = await createStokaDesignModeFetch()('/api/shipments/template')
+    const response = await createStokaDesignModeFetch()('/api/customer-orders/template')
 
     expect(response.headers.get('Content-Type')).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     const blob = await response.blob()

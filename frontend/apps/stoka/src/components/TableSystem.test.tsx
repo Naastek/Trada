@@ -4,30 +4,9 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { moveTableSort, nextTableSort } from '../tableControls'
-import { DataTable, MatrixTable, TableControlSummary, TableFilterSelect } from './DataTable'
+import { DataTable, MatrixTable, TableControlSummary, TableFilterSelect } from './TableSystem'
 
 describe('DataTable column controls', () => {
-  it('exports the table design system from component entry points', async () => {
-    const dataTableModule = await import('./DataTable') as typeof import('./DataTable') & {
-      TableSystem?: { DataTable: unknown; FilterSelect: unknown; ControlSummary: unknown; MatrixTable: unknown; classNames: { table: string; filterLayer: string } }
-      tableSystemClassNames?: { table: string; filterLayer: string }
-    }
-    const primitivesModule = await import('./Primitives') as typeof import('./Primitives') & {
-      TableSystem?: { DataTable: unknown; FilterSelect: unknown; ControlSummary: unknown; MatrixTable: unknown; classNames: { table: string; filterLayer: string } }
-      tableSystemClassNames?: { table: string; filterLayer: string }
-    }
-
-    expect(dataTableModule.TableSystem?.DataTable).toBe(dataTableModule.DataTable)
-    expect(dataTableModule.TableSystem?.FilterSelect).toBe(dataTableModule.TableFilterSelect)
-    expect(dataTableModule.TableSystem?.ControlSummary).toBe(dataTableModule.TableControlSummary)
-    expect(dataTableModule.TableSystem?.MatrixTable).toBe(dataTableModule.MatrixTable)
-    expect(dataTableModule.tableSystemClassNames?.table).toBe('data-table')
-    expect(dataTableModule.tableSystemClassNames?.filterLayer).toBe('table-filter-layer')
-    expect(primitivesModule.TableSystem?.DataTable).toBe(primitivesModule.DataTable)
-    expect(primitivesModule.TableSystem?.MatrixTable).toBe(primitivesModule.MatrixTable)
-    expect(primitivesModule.tableSystemClassNames?.table).toBe('data-table')
-  })
-
   it('renders matrix tables through the table system wrapper', () => {
     const { container } = render(
       <MatrixTable wrapClassName="coverage-table-wrap" tableClassName="coverage-overview-table" ariaLabel="供货矩阵">
@@ -123,7 +102,7 @@ describe('DataTable column controls', () => {
     const unsafeColumns = [
       { key: 'warehouse', title: '仓库', width: 'identity', render: (row: Record<string, unknown>) => String(row.warehouse) },
       { key: 'quantity', title: '数量', render: (row: Record<string, unknown>) => String(row.quantity) },
-    ] as unknown as Array<import('./DataTable').DataTableColumn<Record<string, unknown>>>
+    ] as unknown as Array<import('./TableSystem').DataTableColumn<Record<string, unknown>>>
 
     expect(() => render(
       <DataTable ariaLabel="不完整列宽表" rows={[{ id: '1', warehouse: '上海仓', quantity: '20' }]} columns={unsafeColumns} />,

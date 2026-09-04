@@ -384,7 +384,6 @@ export function createExpensesDesignModeFetch(): typeof fetch {
     if (pathname === '/api/rules/categories') return respondForMethod(method, ['PUT'], () => jsonResponse({ category: designState.categories[0] }))
     if (pathname.startsWith('/api/rules/categories/')) return respondForMethod(method, ['DELETE'], () => jsonResponse({ deleted: decodeURIComponent(pathname.split('/').at(-1) ?? '') }))
     if (pathname === '/api/rules/item-types') return respondForMethod(method, ['PUT'], () => jsonResponse({ item_type: designState.item_types[0] }))
-    if (pathname.startsWith('/api/rules/item-types/') && pathname.endsWith('/category')) return respondForMethod(method, ['PATCH'], () => jsonResponse({ item_type: designState.item_types[0] }))
     if (pathname.startsWith('/api/rules/item-types/')) return respondForMethod(method, ['DELETE'], () => jsonResponse({ deleted: decodeURIComponent(pathname.split('/').at(-1) ?? '') }))
 
     if (pathname === '/api/settings/pdf-export') return respondForMethod(method, ['GET', 'PATCH'], () => jsonResponse({ can_manage: true, config: designPdfSettings }))
@@ -446,7 +445,6 @@ export function createExpensesDesignModeFetch(): typeof fetch {
     ] }))
     if (pathname === '/api/feishu/options') return respondForMethod(method, ['GET'], () => jsonResponse({ accountOptions: [], accountWidgetType: 'textarea', categoryOptions: [{ value: 'traffic', label: '交通费' }, { value: 'travel', label: '差旅费' }, { value: 'entertainment', label: '招待费' }] }))
     if (pathname === '/api/feishu/default-connection') return respondForMethod(method, ['PATCH'], () => jsonResponse({ defaultConnectionId: designConnection.id }))
-    if (pathname === '/api/feishu/identity/native-account/sync') return respondForMethod(method, ['POST'], () => jsonResponse({ identity: designIdentity, serialId: '202607200008', instanceCode: 'DESIGN-ACCOUNT-SAMPLE', alreadyConfigured: false }))
     if (pathname === '/api/feishu/connection') return respondForMethod(method, ['PUT'], () => jsonResponse({ connection: designConnection }))
     if (pathname === '/api/feishu/connection-draft') return respondForMethod(method, ['PUT'], () => jsonResponse({ draft: designDraft }))
     if (pathname.startsWith('/api/feishu/connection-draft/')) return respondForMethod(method, ['DELETE'], () => jsonResponse({ deleted: pathname.split('/').at(-1) }))

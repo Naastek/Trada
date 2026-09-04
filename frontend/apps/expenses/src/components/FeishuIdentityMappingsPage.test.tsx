@@ -60,7 +60,7 @@ describe('FeishuIdentityMappingsPage', () => {
   })
 
   it('shows that native account controls are unsupported and blocks saving the mapping', async () => {
-    vi.mocked(api.fetchFeishuIdentityLinks).mockResolvedValue({ identityLinks: [{ connectionId: 'primary', authUserId: 'trada-1', feishuUserId: 'feishu-1', feishuUserName: '飞书张三', accountOptionId: 'legacy-native-account-value', nativeAccountConfigured: true, updatedAt: '2026-07-19T08:00:00.000Z' }] })
+    vi.mocked(api.fetchFeishuIdentityLinks).mockResolvedValue({ identityLinks: [{ connectionId: 'primary', authUserId: 'trada-1', feishuUserId: 'feishu-1', feishuUserName: '飞书张三', accountOptionId: 'legacy-native-account-value', updatedAt: '2026-07-19T08:00:00.000Z' }] })
     vi.mocked(api.fetchFeishuOptions).mockResolvedValue({ accountOptions: [], accountWidgetType: 'account', categoryOptions: [] })
     render(<FeishuIdentityMappingsPage />)
 

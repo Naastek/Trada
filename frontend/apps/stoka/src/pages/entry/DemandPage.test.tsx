@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData, type User } from '../../types'
 import { downloadXlsx, requestJson } from '../../api/client'
-import { DemandPage } from './DemandPage'
+import { DemandOrderPage } from './DemandOrderPage'
 
 vi.mock('../../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/client')>()
@@ -241,7 +241,7 @@ async function settlePlanOrderComparison() {
   })
 }
 
-describe('DemandPage template workflow UI', () => {
+describe('DemandOrderPage plan workflow UI', () => {
   afterEach(() => {
     vi.mocked(downloadXlsx).mockClear()
     vi.mocked(requestJson).mockClear()
@@ -253,7 +253,7 @@ describe('DemandPage template workflow UI', () => {
 
   it('shows plan-order comparison for the active customer and current plan model', async () => {
     const user = userEvent.setup()
-    render(<DemandPage data={data} reload={vi.fn(async () => undefined)} planModel="daily_linear" />)
+    render(<DemandOrderPage data={data} reload={vi.fn(async () => undefined)} planModel="daily_linear" />)
 
     await user.click(screen.getByRole('button', { name: '计划 vs 订单' }))
     expect(await screen.findByRole('heading', { name: '计划 vs 订单' })).toBeInTheDocument()
@@ -276,7 +276,7 @@ describe('DemandPage template workflow UI', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-02-15T12:00:00+08:00'))
 
-    render(<DemandPage data={data} reload={vi.fn(async () => undefined)} />)
+    render(<DemandOrderPage data={data} reload={vi.fn(async () => undefined)} />)
     await settlePlanOrderComparison()
     fireEvent.click(screen.getByRole('button', { name: '新增计划' }))
 
@@ -291,7 +291,7 @@ describe('DemandPage template workflow UI', () => {
   })
 
   it('gives the new plan preferred SKU selector enough width for the selected SKU label', async () => {
-    render(<DemandPage data={data} reload={vi.fn(async () => undefined)} />)
+    render(<DemandOrderPage data={data} reload={vi.fn(async () => undefined)} />)
     await userEvent.click(screen.getByRole('button', { name: '新增计划' }))
 
     const skuTrigger = screen.getByRole('combobox', { name: '选择需求首选 SKU' })
@@ -302,7 +302,7 @@ describe('DemandPage template workflow UI', () => {
 
   it('uses the personal default customer before default filter customers', async () => {
     const { container } = render(
-      <DemandPage
+      <DemandOrderPage
         data={data}
         reload={vi.fn(async () => undefined)}
         user={{
@@ -326,7 +326,7 @@ describe('DemandPage template workflow UI', () => {
 
   it('uses the design-system plan-entry layout and filters saved plans to the active customer', async () => {
     const user = userEvent.setup()
-    const { container } = render(<DemandPage data={data} reload={vi.fn(async () => undefined)} />)
+    const { container } = render(<DemandOrderPage data={data} reload={vi.fn(async () => undefined)} />)
 
     expect(container.querySelector('.eyebrow')).not.toBeInTheDocument()
     expect(container.querySelector('.plan-entry-layout')).not.toBeInTheDocument()
@@ -405,7 +405,7 @@ describe('DemandPage template workflow UI', () => {
     })
     vi.stubGlobal('fetch', fetchMock)
 
-    render(<DemandPage data={data} reload={vi.fn(async () => undefined)} user={salesAssistantWithHistory} />)
+    render(<DemandOrderPage data={data} reload={vi.fn(async () => undefined)} user={salesAssistantWithHistory} />)
     await settlePlanOrderComparison()
     await user.click(screen.getByRole('button', { name: '查看计划历史' }))
 
@@ -418,7 +418,7 @@ describe('DemandPage template workflow UI', () => {
   })
 
   it('hides customer plan history when a key-account user lacks operation-log permission', async () => {
-    render(<DemandPage data={data} reload={vi.fn(async () => undefined)} user={keyAccountWithoutHistory} />)
+    render(<DemandOrderPage data={data} reload={vi.fn(async () => undefined)} user={keyAccountWithoutHistory} />)
     await settlePlanOrderComparison()
 
     expect(screen.queryByRole('button', { name: '查看计划历史' })).not.toBeInTheDocument()
@@ -447,7 +447,7 @@ describe('DemandPage template workflow UI', () => {
     })
     vi.stubGlobal('fetch', fetchMock)
     const reload = vi.fn(async () => undefined)
-    const { container } = render(<DemandPage data={data} reload={reload} />)
+    const { container } = render(<DemandOrderPage data={data} reload={reload} />)
 
     await user.click(screen.getByRole('button', { name: '新增计划' }))
     await user.type(screen.getByLabelText('计划总量吨'), '10')
@@ -484,7 +484,7 @@ describe('DemandPage template workflow UI', () => {
     vi.stubGlobal('fetch', fetchMock)
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
     const reload = vi.fn(async () => undefined)
-    render(<DemandPage data={data} reload={reload} />)
+    render(<DemandOrderPage data={data} reload={reload} />)
 
     await user.click(screen.getByRole('button', { name: '管理分摊模板' }))
     const dialog = screen.getByRole('dialog', { name: '分摊模板管理' })
@@ -512,7 +512,7 @@ describe('DemandPage template workflow UI', () => {
 
   it('applies the selected split template without a separate template split button', async () => {
     const user = userEvent.setup()
-    render(<DemandPage data={data} reload={vi.fn(async () => undefined)} />)
+    render(<DemandOrderPage data={data} reload={vi.fn(async () => undefined)} />)
 
     await user.click(screen.getByRole('button', { name: '新增计划' }))
     await user.type(screen.getByLabelText('计划总量吨'), '10')
@@ -555,7 +555,7 @@ describe('DemandPage template workflow UI', () => {
       ),
     }
 
-    render(<DemandPage data={substituteData} reload={vi.fn(async () => undefined)} />)
+    render(<DemandOrderPage data={substituteData} reload={vi.fn(async () => undefined)} />)
     await userEvent.click(screen.getByRole('button', { name: '新增计划' }))
 
     expect(screen.getByText(/备选产品 紫维艺起酥油/)).toBeInTheDocument()
@@ -571,7 +571,7 @@ describe('DemandPage template workflow UI', () => {
         box_conversion_rate: '62.5',
       })),
     }
-    render(<DemandPage data={fractionalBoxData} reload={vi.fn(async () => undefined)} />)
+    render(<DemandOrderPage data={fractionalBoxData} reload={vi.fn(async () => undefined)} />)
 
     await user.click(screen.getByRole('button', { name: '新增计划' }))
     await user.click(screen.getByRole('combobox', { name: '选择分摊模板' }))
@@ -588,7 +588,7 @@ describe('DemandPage template workflow UI', () => {
 
   it('rounds fractional boxes to whole warehouse boxes and lets tonnage follow the boxes', async () => {
     const user = userEvent.setup()
-    render(<DemandPage data={data} reload={vi.fn(async () => undefined)} />)
+    render(<DemandOrderPage data={data} reload={vi.fn(async () => undefined)} />)
 
     await user.click(screen.getByRole('button', { name: '新增计划' }))
     await user.type(screen.getByLabelText('计划总量吨'), '0.175')
@@ -621,7 +621,7 @@ describe('DemandPage template workflow UI', () => {
       })),
     }
     try {
-      render(<DemandPage data={legacyTemplateData} reload={vi.fn(async () => undefined)} />)
+      render(<DemandOrderPage data={legacyTemplateData} reload={vi.fn(async () => undefined)} />)
 
       await user.click(screen.getByRole('button', { name: '新增计划' }))
       await user.type(screen.getByLabelText('计划总量吨'), '300')
@@ -663,7 +663,7 @@ describe('DemandPage template workflow UI', () => {
       ],
     }
 
-    render(<DemandPage data={lifecycleData} reload={vi.fn(async () => undefined)} />)
+    render(<DemandOrderPage data={lifecycleData} reload={vi.fn(async () => undefined)} />)
 
     expect(screen.getByText('进行中')).toBeInTheDocument()
     expect(screen.getByText(/接管至 2026\/05\/10/)).toBeInTheDocument()
@@ -688,7 +688,7 @@ describe('DemandPage template workflow UI', () => {
     })
     vi.stubGlobal('fetch', fetchMock)
     const reload = vi.fn(async () => undefined)
-    render(<DemandPage data={data} reload={reload} />)
+    render(<DemandOrderPage data={data} reload={reload} />)
 
     await user.click(screen.getByRole('button', { name: '编辑计划' }))
     expect(screen.getByRole('dialog', { name: '编辑计划' })).toBeInTheDocument()
@@ -742,7 +742,7 @@ describe('DemandPage template workflow UI', () => {
     })
     vi.stubGlobal('fetch', fetchMock)
     const reload = vi.fn(async () => undefined)
-    render(<DemandPage data={data} reload={reload} />)
+    render(<DemandOrderPage data={data} reload={reload} />)
 
     await user.click(screen.getByRole('button', { name: '管理分摊模板' }))
     const templateRow = screen.getByRole('row', { name: /默认模板/ })
@@ -770,7 +770,7 @@ describe('DemandPage template workflow UI', () => {
     })
     vi.stubGlobal('fetch', fetchMock)
     const reload = vi.fn(async () => undefined)
-    render(<DemandPage data={data} reload={reload} />)
+    render(<DemandOrderPage data={data} reload={reload} />)
 
     await user.click(screen.getByRole('checkbox', { name: '选择计划 PLAN-001' }))
     await user.click(screen.getByRole('button', { name: '修改所选计划' }))
@@ -794,7 +794,7 @@ describe('DemandPage template workflow UI', () => {
   })
 
   it('keeps plans readable but hides write and bulk controls without write permission', () => {
-    render(<DemandPage data={data} reload={async () => undefined} canEdit={false} />)
+    render(<DemandOrderPage data={data} reload={async () => undefined} canEditPlans={false} />)
 
     expect(screen.getByRole('heading', { name: '已保存计划' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新增计划' })).not.toBeInTheDocument()

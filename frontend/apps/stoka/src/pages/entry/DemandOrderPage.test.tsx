@@ -5,8 +5,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData, type User } from '../../types'
 import { requestJson } from '../../api/client'
 import { DemandOrderPage } from './DemandOrderPage'
-import { DemandPage } from './DemandPage'
-import { OutboundRegistrationPage } from './OutboundRegistrationPage'
 import { readDemandOrderCustomerId } from '../../demandOrderQuery'
 
 vi.mock('../../api/client', async (importOriginal) => {
@@ -176,7 +174,7 @@ describe('DemandOrderPage workspace', () => {
     expect(screen.getByRole('button', { name: '新增计划' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '客户订单记录' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新增订单' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '上传订单数据（已退役）' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '订单 Excel 兼容导入' })).not.toBeInTheDocument()
   })
 
   it('hides the plan section without demand permission', () => {
@@ -199,13 +197,10 @@ describe('DemandOrderPage workspace', () => {
     expect(screen.queryByRole('button', { name: '管理分摊模板' })).not.toBeInTheDocument()
   })
 
-  it('lets legacy plan and order pages share the same workspace title', () => {
-    const { unmount } = render(<DemandPage data={data} reload={async () => undefined} />)
+  it('keeps plan and order entry in one workspace', () => {
+    render(<DemandOrderPage data={data} reload={async () => undefined} initialFocus="orders" />)
     expect(screen.getByRole('heading', { level: 1, name: '计划与订单' })).toBeInTheDocument()
-    unmount()
-    render(<OutboundRegistrationPage data={data} reload={async () => undefined} />)
-    expect(screen.getByRole('heading', { level: 1, name: '计划与订单' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: '订单录入' })).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '客户订单记录' })).toBeInTheDocument()
   })
 
   it('scrolls to the order section from the focus query', () => {

@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 
 import { drizzle } from 'drizzle-orm/node-postgres'
@@ -8,7 +9,7 @@ import request from 'supertest'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { createApp } from './createApp.js'
-import { createTestDeal } from './businessTestFactory.js'
+import { appendLegacyTestTerms, createTestDeal, type LegacyDealFixtureInput, type LegacyDealFixtureSeeder } from './businessTestFactory.js'
 import { MemoryDocumentStorage } from './documentStorage.js'
 import type { RicherActor } from './domain.js'
 import { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'
@@ -22,6 +23,56 @@ const contractPricingMigration = readFileSync(fileURLToPath(new URL('../drizzle/
 const contractProductsMigration = readFileSync(fileURLToPath(new URL('../drizzle/0025_busy_masque.sql', import.meta.url)), 'utf8')
 const businessPortfolioMigration = readFileSync(fileURLToPath(new URL('../drizzle/0027_fantastic_ender_wiggin.sql', import.meta.url)), 'utf8')
 const businessPortfolioBackfillStatements = businessPortfolioMigration.split('--> statement-breakpoint').map((statement) => statement.trim()).filter((statement) => statement.includes('legacy_portfolio_candidates'))
+
+function createPostgresLegacyFixture(pool: pg.Pool): LegacyDealFixtureSeeder {
+  const insertTerms = async (client: pg.PoolClient, dealId: string, version: number, input: LegacyDealFixtureInput['terms'], actor: RicherActor) => {
+    const termsId = randomUUID()
+    await client.query('insert into deal_terms_versions(id,deal_id,version,tax_basis,created_by_auth_user_id) values($1,$2,$3,$4,$5)', [termsId, dealId, version, input.taxBasis, actor.authUserId])
+    await client.query(
+      `insert into deal_leg_terms(id,terms_version_id,direction,party_id,unit_price,tax_rate,price_basis,payment_days) values
+      ($1,$2,'purchase',$3,$4,$5,$6,$7),($8,$2,'sale',$9,$10,$11,$12,$13)`,
+      [randomUUID(), termsId, input.purchasePartyId, input.purchaseUnitPrice, input.purchaseTaxRate, input.purchasePriceBasis, input.purchasePaymentDays ?? 0, randomUUID(), input.salePartyId, input.saleUnitPrice, input.saleTaxRate, input.salePriceBasis, input.salePaymentDays ?? 0],
+    )
+    for (const cost of input.directCosts ?? []) await client.query('insert into direct_costs(id,terms_version_id,label,amount) values($1,$2,$3,$4)', [randomUUID(), termsId, cost.label.trim(), cost.amount])
+  }
+  const append = async (dealId: string, input: LegacyDealFixtureInput['terms'], actor: RicherActor) => {
+    const client = await pool.connect()
+    try {
+      await client.query('begin')
+      const row = (await client.query<{ current_terms_version: number }>('select current_terms_version from trade_deals where id=$1 for update', [dealId])).rows[0]
+      if (!row) throw new Error('测试历史业务不存在')
+      const version = row.current_terms_version + 1
+      await insertTerms(client, dealId, version, input, actor)
+      await client.query('update trade_deals set current_terms_version=$2,updated_at=now() where id=$1', [dealId, version])
+      await client.query('commit')
+    } catch (error) {
+      await client.query('rollback')
+      throw error
+    } finally {
+      client.release()
+    }
+  }
+  return {
+    async seed(dealId, input, actor) {
+      const client = await pool.connect()
+      try {
+        await client.query('begin')
+        const row = (await client.query<{ current_terms_version: number }>('select current_terms_version from trade_deals where id=$1 for update', [dealId])).rows[0]
+        if (!row || row.current_terms_version !== 0) throw new Error('测试历史业务必须从无条款记录开始')
+        await client.query('update trade_deals set committed_quantity=$2,execution_start_date=$3,execution_end_date=$4,currency=$5 where id=$1', [dealId, input.committedQuantity, input.executionStartDate, input.executionEndDate, input.currency ?? 'CNY'])
+        await insertTerms(client, dealId, 1, input.terms, actor)
+        await client.query('update trade_deals set current_terms_version=1,updated_at=now() where id=$1', [dealId])
+        await client.query('commit')
+      } catch (error) {
+        await client.query('rollback')
+        throw error
+      } finally {
+        client.release()
+      }
+    },
+    append,
+  }
+}
 
 describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
   const pool = new pg.Pool({ connectionString: databaseUrl })
@@ -539,12 +590,13 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
 
   it('serializes idempotent writes and settlement confirmation without losing evidence', async () => {
     const repository = new PostgresRicherBusinessRepository(pool)
+    const legacyFixture = createPostgresLegacyFixture(pool)
     const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`
     const supplier = await repository.createParty({ name: `并发上游-${suffix}`, roles: ['supplier'] }, actor)
     const customer = await repository.createParty({ name: `并发下游-${suffix}`, roles: ['customer'] }, actor)
     const category = await repository.createCategory(`并发品类-${suffix}`, actor)
     const product = await repository.createProduct({ name: `并发品名-${suffix}`, categoryId: category.id }, actor)
-    const createDeal = (code: string, committedQuantity: string, directCost = '0') => createTestDeal(repository, { code: `${code}-${suffix}`, productId: product.id, customerPartyId: customer.id, ownerAuthUserId: actor.authUserId, committedQuantity, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: 'tax_inclusive', purchasePartyId: supplier.id, salePartyId: customer.id, purchaseUnitPrice: '1', saleUnitPrice: '2', purchaseTaxRate: '13', saleTaxRate: '13', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered', directCosts: [{ label: '直接费用', amount: directCost }] } }, actor)
+    const createDeal = (code: string, committedQuantity: string, directCost = '0') => createTestDeal(repository, { code: `${code}-${suffix}`, productId: product.id, customerPartyId: customer.id, ownerAuthUserId: actor.authUserId, committedQuantity, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: 'tax_inclusive', purchasePartyId: supplier.id, salePartyId: customer.id, purchaseUnitPrice: '1', saleUnitPrice: '2', purchaseTaxRate: '13', saleTaxRate: '13', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered', directCosts: [{ label: '直接费用', amount: directCost }] } }, actor, { legacyFixture })
     const createEffectiveContract = async (dealId: string, number: string) => { const contract = await repository.createLegalContract({ dealId, direction: 'sale', contractStructure: 'complete', contractNumber: number, effectiveDate: '2026-08-01', expiryDate: '2026-08-31' }, actor); await repository.insertDocument({ fileName: `${number}.pdf`, mimeType: 'application/pdf', byteSize: 10, sha256: number, storageKey: `contract-${number}-${suffix}`, linkedType: 'legal_contract', linkedId: contract.id, ownerAuthUserId: actor.authUserId, documentKind: 'main_contract' }, actor); await repository.activateLegalContract(contract.id, actor); return contract }
 
     const quantityDeal = await createDeal('QTY', '1.000')
@@ -567,7 +619,7 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
 
     const versionedDeal = await createDeal('VERSIONED', '3.000', '3.00'); const versionOne = versionedDeal.terms[0]!
     const versionOneExecution = await repository.createExecution({ dealId: versionedDeal.id, executionDate: '2026-08-03', quantity: '1', idempotencyKey: `version-1-${suffix}` }, actor)
-    await repository.addDealTerms(versionedDeal.id, { taxBasis: versionOne.taxBasis, purchasePartyId: versionOne.purchasePartyId, salePartyId: versionOne.salePartyId, purchaseUnitPrice: versionOne.purchaseUnitPrice, saleUnitPrice: versionOne.saleUnitPrice, purchaseTaxRate: '9', saleTaxRate: '13', purchasePriceBasis: versionOne.purchasePriceBasis, salePriceBasis: versionOne.salePriceBasis, directCosts: [{ label: 'v2', amount: '6.00' }] }, actor)
+    await appendLegacyTestTerms(repository, versionedDeal.id, { taxBasis: versionOne.taxBasis, purchasePartyId: versionOne.purchasePartyId, salePartyId: versionOne.salePartyId, purchaseUnitPrice: versionOne.purchaseUnitPrice, saleUnitPrice: versionOne.saleUnitPrice, purchaseTaxRate: '9', saleTaxRate: '13', purchasePriceBasis: versionOne.purchasePriceBasis, salePriceBasis: versionOne.salePriceBasis, directCosts: [{ label: 'v2', amount: '6.00' }] }, actor, { legacyFixture })
     const versionTwoExecution = await repository.createExecution({ dealId: versionedDeal.id, executionDate: '2026-08-04', quantity: '1', idempotencyKey: `version-2-${suffix}` }, actor)
     expect(versionOneExecution.profitSnapshot.allocatedDirectCostAmount).toBe('1.00')
     expect(versionTwoExecution.profitSnapshot.allocatedDirectCostAmount).toBe('2.00')
@@ -590,8 +642,8 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     const carrier = await repository.createParty({ name: `并发承运-${suffix}`, roles: ['carrier'] }, actor)
     const salesA: RicherActor = { ...actor, authUserId: `sales-a-${suffix}`, role: 'sales', isPlatformAdmin: false }
     const salesB: RicherActor = { ...actor, authUserId: `sales-b-${suffix}`, role: 'sales', isPlatformAdmin: false }
-    const ownedA = await createTestDeal(repository, { code: `OWNER-A-${suffix}`, productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId, committedQuantity: '1', executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: 'tax_inclusive', purchasePartyId: supplier.id, salePartyId: customer.id, purchaseUnitPrice: '1', saleUnitPrice: '2', purchaseTaxRate: '13', saleTaxRate: '13', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered' } }, actor)
-    const ownedB = await createTestDeal(repository, { code: `OWNER-B-${suffix}`, productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesB.authUserId, committedQuantity: '1', executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: 'tax_inclusive', purchasePartyId: supplier.id, salePartyId: customer.id, purchaseUnitPrice: '1', saleUnitPrice: '2', purchaseTaxRate: '13', saleTaxRate: '13', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered' } }, actor)
+    const ownedA = await createTestDeal(repository, { code: `OWNER-A-${suffix}`, productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId, committedQuantity: '1', executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: 'tax_inclusive', purchasePartyId: supplier.id, salePartyId: customer.id, purchaseUnitPrice: '1', saleUnitPrice: '2', purchaseTaxRate: '13', saleTaxRate: '13', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered' } }, actor, { legacyFixture })
+    const ownedB = await createTestDeal(repository, { code: `OWNER-B-${suffix}`, productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesB.authUserId, committedQuantity: '1', executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: 'tax_inclusive', purchasePartyId: supplier.id, salePartyId: customer.id, purchaseUnitPrice: '1', saleUnitPrice: '2', purchaseTaxRate: '13', saleTaxRate: '13', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered' } }, actor, { legacyFixture })
     const ownedExecutionA = await repository.createExecution({ dealId: ownedA.id, executionDate: '2026-08-10', quantity: '1', idempotencyKey: `owner-a-${suffix}` }, salesA)
     const ownedExecutionB = await repository.createExecution({ dealId: ownedB.id, executionDate: '2026-08-10', quantity: '1', idempotencyKey: `owner-b-${suffix}` }, salesB)
     await expect(repository.createFreight({ carrierPartyId: carrier.id, reference: `SHARED-${suffix}`, amount: '10.00', executionIds: [ownedExecutionA.id, ownedExecutionB.id], idempotencyKey: `shared-${suffix}` }, actor)).rejects.toMatchObject({ status: 400 })
@@ -600,10 +652,10 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     await pool.query('insert into freight_allocations(id,freight_order_id,execution_id,amount) values($1,$2,$3,$4),($5,$2,$6,$4)', [`legacy-a-${suffix}`, legacyOrderId, ownedExecutionA.id, '5.00', `legacy-b-${suffix}`, ownedExecutionB.id])
     expect((await repository.listFreight(salesA)).find((row) => row.reference === `LEGACY-${suffix}`)).toMatchObject({ amount: '5.00', allocations: [expect.objectContaining({ executionId: ownedExecutionA.id, amount: '5.00' })] })
 
-    const overflowDeal = await createTestDeal(repository, { code: `OVERFLOW-PROFIT-${suffix}`, productId: product.id, customerPartyId: customer.id, ownerAuthUserId: actor.authUserId, committedQuantity: '100000', executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: 'tax_inclusive', purchasePartyId: supplier.id, salePartyId: customer.id, purchaseUnitPrice: '1', saleUnitPrice: '999999999999', purchaseTaxRate: '13', saleTaxRate: '13', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered' } }, actor)
+    const overflowDeal = await createTestDeal(repository, { code: `OVERFLOW-PROFIT-${suffix}`, productId: product.id, customerPartyId: customer.id, ownerAuthUserId: actor.authUserId, committedQuantity: '100000', executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: 'tax_inclusive', purchasePartyId: supplier.id, salePartyId: customer.id, purchaseUnitPrice: '1', saleUnitPrice: '999999999999', purchaseTaxRate: '13', saleTaxRate: '13', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered' } }, actor, { legacyFixture })
     await expect(repository.createExecution({ dealId: overflowDeal.id, executionDate: '2026-08-11', quantity: '100000', idempotencyKey: `overflow-profit-${suffix}` }, actor)).rejects.toMatchObject({ status: 400 })
 
-    const totalDeal = await createTestDeal(repository, { code: `OVERFLOW-TOTAL-${suffix}`, productId: product.id, customerPartyId: customer.id, ownerAuthUserId: actor.authUserId, committedQuantity: '20000', executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: 'tax_inclusive', purchasePartyId: supplier.id, salePartyId: customer.id, purchaseUnitPrice: '1', saleUnitPrice: '600000000000', purchaseTaxRate: '13', saleTaxRate: '13', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered' } }, actor)
+    const totalDeal = await createTestDeal(repository, { code: `OVERFLOW-TOTAL-${suffix}`, productId: product.id, customerPartyId: customer.id, ownerAuthUserId: actor.authUserId, committedQuantity: '20000', executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: 'tax_inclusive', purchasePartyId: supplier.id, salePartyId: customer.id, purchaseUnitPrice: '1', saleUnitPrice: '600000000000', purchaseTaxRate: '13', saleTaxRate: '13', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered' } }, actor, { legacyFixture })
     await repository.createExecution({ dealId: totalDeal.id, executionDate: '2026-08-11', quantity: '10000', idempotencyKey: `overflow-total-1-${suffix}` }, actor)
     await repository.createExecution({ dealId: totalDeal.id, executionDate: '2026-08-12', quantity: '10000', idempotencyKey: `overflow-total-2-${suffix}` }, actor)
     const overflowContract = await createEffectiveContract(totalDeal.id, `SO-OVERFLOW-${suffix}`)

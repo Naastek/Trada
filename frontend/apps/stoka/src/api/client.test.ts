@@ -49,7 +49,7 @@ describe('apiUrl', () => {
 
     const { apiUrl } = await import('./client')
 
-    expect(apiUrl('/api/shipments/template')).toBe('/trada/stoka/api/shipments/template')
+    expect(apiUrl('/api/customer-orders/template')).toBe('/trada/stoka/api/customer-orders/template')
   })
 
   it('maps Stoka API routes to the configured production prefix', async () => {
@@ -58,7 +58,7 @@ describe('apiUrl', () => {
 
     const { apiUrl } = await import('./client')
 
-    expect(apiUrl('/api/shipments/template')).toBe('/trada/stoka/api/shipments/template')
+    expect(apiUrl('/api/customer-orders/template')).toBe('/trada/stoka/api/customer-orders/template')
   })
 })
 
@@ -73,9 +73,9 @@ describe('downloadXlsx', () => {
 
     const { downloadXlsx } = await import('./client')
 
-    await downloadXlsx('/api/shipments/template', 'stoka-shipment-template.xlsx')
+    await downloadXlsx('/api/customer-orders/template', 'stoka-customer-order-template.xlsx')
 
-    expect(fetchMock).toHaveBeenCalledWith('/trada/stoka/api/shipments/template', {
+    expect(fetchMock).toHaveBeenCalledWith('/trada/stoka/api/customer-orders/template', {
       credentials: 'include',
       headers: { Accept: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json' },
     })
@@ -85,7 +85,7 @@ describe('downloadXlsx', () => {
     await expect(downloadedBlob?.text()).resolves.toBe('xlsx-bytes')
     expect(clickMock).toHaveBeenCalledTimes(1)
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:template')
-    expect(document.querySelector('a[download="stoka-shipment-template.xlsx"]')).not.toBeInTheDocument()
+    expect(document.querySelector('a[download="stoka-customer-order-template.xlsx"]')).not.toBeInTheDocument()
   })
 
   it('throws a request error with the JSON message when the download fails', async () => {
@@ -96,7 +96,7 @@ describe('downloadXlsx', () => {
 
     const { downloadXlsx } = await import('./client')
 
-    await expect(downloadXlsx('/api/shipments/template', 'stoka-shipment-template.xlsx')).rejects.toMatchObject({
+    await expect(downloadXlsx('/api/customer-orders/template', 'stoka-customer-order-template.xlsx')).rejects.toMatchObject({
       message: '没有模板下载权限',
       status: 403,
     })
@@ -110,7 +110,7 @@ describe('downloadXlsx', () => {
 
     const { downloadXlsx } = await import('./client')
 
-    await expect(downloadXlsx('/api/shipments/template', 'stoka-shipment-template.xlsx')).rejects.toMatchObject({
+    await expect(downloadXlsx('/api/customer-orders/template', 'stoka-customer-order-template.xlsx')).rejects.toMatchObject({
       message: '模板生成失败',
       status: 500,
     })

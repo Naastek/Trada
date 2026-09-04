@@ -13,7 +13,9 @@ Trada is an npm workspaces monorepo with seven runtime-enabled frontend/backend 
 | Expenses | `frontend/apps/expenses` | `backend/apps/expenses` | SQLite and app-local files; invoice review, rules, reimbursement batches, Feishu expense approval, exports |
 | Richer | `frontend/apps/richer` | `backend/apps/richer` | Independent PostgreSQL and app-local files; Trade Deals, executions, freight, settlement evidence, profit projections, Richer profiles and audit |
 
-Fapiao is retired. It is not a workspace, manifest entry, technical key, grantable App, runtime service, or public route. Historical references are limited to retirement guards, rollback compatibility, and explicitly documented legacy data-erasure handling.
+| Calculator | `frontend/apps/calculator` | `backend/apps/calculator` | Independent SQLite; saved profitability calculations scoped to the authenticated account |
+
+Fapiao is retired. It is not a workspace, manifest entry, technical key, grantable App, runtime service, or public route. Historical references are limited to retired-path guards, audit evidence, and fail-closed checkpoint validation.
 
 Root scripts group the workspaces through `build:web`, `build:api`, `lint:web`, `lint:api`, `test:web`, `test:api`, and `test:ops`. `npm run verify:architecture` validates generated manifest artifacts, registered workspaces, shared-package compilation, and dependency boundaries.
 
@@ -33,7 +35,7 @@ Root scripts group the workspaces through `build:web`, `build:api`, `lint:web`, 
 
 ### `frontend/apps/stoka`
 
-- Entry points: `src/main.tsx`, `src/App.tsx`, `src/pages/StokaApp.tsx`, `src/api/client.ts`, hooks, pages, and domain-specific components.
+- Entry points: `src/main.tsx`, `src/App.tsx`, `src/api/client.ts`, hooks, pages, and domain-specific components.
 - Owns: planning, inventory, shipment, full-matrix/workbench, configuration, role/permission, log, and backup/restore UI.
 - Must not own PostgreSQL config, Drizzle migrations, backup implementation, or operation-log persistence.
 
@@ -55,6 +57,12 @@ Root scripts group the workspaces through `build:web`, `build:api`, `lint:web`, 
 - Owns: Richer access states, Parties, Trade Deals, Executions, reconciliation, freight, documents, reporting, and Richer permission presentation.
 - Must not calculate financial results in the browser or own PostgreSQL, uploads, backups, audit persistence, or authorization enforcement.
 - Is exposed through the runtime App switch for accounts with an explicit Richer grant; platform administrators retain global access.
+
+### `frontend/apps/calculator`
+
+- Entry points: `src/main.tsx`, `src/App.tsx`, and `src/api.ts`.
+- Owns: calculation inputs, result presentation, and the current account's saved calculations.
+- Receives authoritative calculation results from its own backend.
 
 All browser code reads only public `VITE_*` variables and reaches its backend through the app-local API adapter. App-specific pages and business components remain inside the owning workspace.
 
@@ -97,6 +105,12 @@ All browser code reads only public `VITE_*` variables and reaches its backend th
 - Richer business roles and owner scope remain Richer-owned. PassAuth supplies identity and App grants only.
 - Richer must not share Stoka database tables, volumes, backup roots, or business modules.
 
+### `backend/apps/calculator`
+
+- Entry points: `server/index.ts`, `server/createApp.ts`, `server/calculation.ts`, and `server/repository.ts`.
+- Runtime data: independent SQLite saved calculations, isolated by PassAuth `authUserId`.
+- Owns calculation validation and results; it has no module-local profile or business role table.
+
 ## 4. Shared and Domain Packages
 
 ### `frontend/packages/ui`
@@ -117,7 +131,7 @@ Owns only proven backend transport invariants with at least two long-lived adapt
 
 ### `packages/document-text`
 
-Owns the business-neutral server-side seam for Chinese OCR and generic PDF/image text extraction. Expenses and Richer are its two long-lived adapters. It accepts document bytes, MIME type, and processing limits and returns text plus extraction evidence; invoice classification, railway-ticket recovery, contract fields, permissions, persistence, and provider credentials remain app-local.
+Owns the business-neutral server-side seam for Chinese OCR and generic PDF/image text extraction. Expenses currently consumes it; Richer contract recognition does not use this package. It accepts document bytes, MIME type, and processing limits and returns text plus extraction evidence; invoice classification, railway-ticket recovery, contract fields, permissions, persistence, and provider credentials remain app-local.
 
 ### `packages/formdesk-domain`
 
@@ -132,7 +146,7 @@ frontend/apps/* -> packages/contracts (only established wire contracts)
 frontend/apps/formdesk -> packages/formdesk-domain
 
 backend/apps/* -> packages/backend-kit (only admitted transport seams)
-backend/apps/expenses + backend/apps/richer -> packages/document-text
+backend/apps/expenses -> packages/document-text
 backend/apps/* -> packages/shared
 backend/apps/* -> packages/contracts (only established wire contracts)
 backend/apps/formdesk -> packages/formdesk-domain

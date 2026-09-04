@@ -30,6 +30,16 @@ const orderMapping = {
 }
 
 describe('Feishu Bitable box-count mapping', () => {
+  it.each([0, '0'])('accepts explicit zero plan boxes (%j) as no demand', async (boxes) => {
+    const result = await mapPlanRecords(mappingPool(), [{
+      recordId: 'rec-zero-plan',
+      fields: { 客户: '飞书客户', 产品: '飞书产品', 月份: '2026-10', 大仓: '飞书大仓', 箱数: boxes },
+    }], planMapping)
+    expect(result.issues).toEqual([])
+    expect(result.drafts[0]).toMatchObject({ totalBoxQty: 0, totalQtyTon: '0.000',
+      splits: [{ warehouseId: 'WH-001', splitBoxQty: 0 }] })
+  })
+
   it('derives plan tons from the product master data and ignores an unselected ton column', async () => {
     const result = await mapPlanRecords(mappingPool(), [{
       recordId: 'rec-plan',

@@ -35,18 +35,16 @@ describe('Expenses API client', () => {
     expect(fetchMock).toHaveBeenCalledWith('/trada/expenses/api/feishu/connection-draft/south-draft', expect.objectContaining({ method: 'DELETE' }))
   })
 
-  it('sends item-type writes to their dedicated endpoints', async () => {
+  it('sends item-type save and delete writes to their dedicated endpoints', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ item_type: { key: '餐饮', default_category: '接待费', keywords: ['餐饮'], context_sensitive: false } }), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
-    const { deleteItemType, moveItemType, saveItemType } = await import('./client')
+    const { deleteItemType, saveItemType } = await import('./client')
 
     await saveItemType({ key: '餐饮', default_category: '接待费', keywords: '餐饮', context_sensitive: true, context_categories: ['差旅费'], note: '测试' })
-    await moveItemType('餐饮', '差旅费')
     await deleteItemType('餐饮')
 
     expect(fetchMock).toHaveBeenNthCalledWith(1, '/trada/expenses/api/rules/item-types', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ key: '餐饮', default_category: '接待费', keywords: '餐饮', context_sensitive: true, context_categories: ['差旅费'], note: '测试' }) }))
-    expect(fetchMock).toHaveBeenNthCalledWith(2, expect.stringContaining('/rules/item-types/%E9%A4%90%E9%A5%AE/category'), expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ default_category: '差旅费' }) }))
-    expect(fetchMock).toHaveBeenNthCalledWith(3, expect.stringContaining('/rules/item-types/%E9%A4%90%E9%A5%AE'), expect.objectContaining({ method: 'DELETE' }))
+    expect(fetchMock).toHaveBeenNthCalledWith(2, expect.stringContaining('/rules/item-types/%E9%A4%90%E9%A5%AE'), expect.objectContaining({ method: 'DELETE' }))
   })
 
   it('uses the batch API contract for upload, review, changes, and exception resolution', async () => {
@@ -107,14 +105,13 @@ describe('Expenses API client', () => {
     await previewFeishuSubmission('batch-1', 'finance-team')
     await submitFeishuApproval('batch-1', {
       connectionId: 'finance-team', batchUpdatedAt: '2026-07-25T00:00:00.000Z', connectionRevision: 2,
-      feishuUserId: 'feishu-user', accountOptionId: 'account-1', reimbursementPurpose: '用于客户拜访', nativeAccountInstanceCode: 'account-instance-1', companyOptionId: 'company-1', pdfExportSettingsRevision: 'pdf-v1', exportDate: '2026-07-25', reviewedItemIds: ['item-1'],
+      feishuUserId: 'feishu-user', accountOptionId: 'account-1', reimbursementPurpose: '用于客户拜访', companyOptionId: 'company-1', pdfExportSettingsRevision: 'pdf-v1', exportDate: '2026-07-25', reviewedItemIds: ['item-1'],
     })
 
     expect(fetchMock).toHaveBeenNthCalledWith(1, '/trada/expenses/api/feishu/default-connection', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ connectionId: 'finance-team' }) }))
     expect(fetchMock).toHaveBeenNthCalledWith(2, '/trada/expenses/api/feishu/options?connectionId=finance-team', expect.objectContaining({ credentials: 'include' }))
     expect(fetchMock).toHaveBeenNthCalledWith(3, '/trada/expenses/api/batches/batch-1/feishu/preview?connectionId=finance-team', expect.objectContaining({ credentials: 'include' }))
     expect(fetchMock).toHaveBeenNthCalledWith(4, '/trada/expenses/api/batches/batch-1/feishu/submit', expect.objectContaining({ method: 'POST', body: expect.stringContaining('"connectionId":"finance-team"') }))
-    expect(fetchMock).toHaveBeenNthCalledWith(4, '/trada/expenses/api/batches/batch-1/feishu/submit', expect.objectContaining({ body: expect.stringContaining('"nativeAccountInstanceCode":"account-instance-1"') }))
     expect(fetchMock).toHaveBeenNthCalledWith(4, '/trada/expenses/api/batches/batch-1/feishu/submit', expect.objectContaining({ body: expect.stringContaining('"companyOptionId":"company-1"') }))
     expect(fetchMock).toHaveBeenNthCalledWith(4, '/trada/expenses/api/batches/batch-1/feishu/submit', expect.objectContaining({ body: expect.stringContaining('"reimbursementPurpose":"用于客户拜访"') }))
   })

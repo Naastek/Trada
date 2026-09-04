@@ -39,3 +39,16 @@ npm --workspace ./backend/apps/stoka run build
 ```
 
 Full business rules are in `../../../docs/domain/stoka-rules.md`.
+
+## Isolated Feishu order-ID acceptance
+
+This development/test-only fixture uses a disposable in-memory database and synthetic Feishu records; it never connects to a real database or Feishu. `DATABASE_URL` must be unset. Run these in separate terminals from the repository root:
+
+```bash
+NODE_ENV=development node --import tsx backend/apps/stoka/scripts/preview-feishu-order-identity.ts
+STOKA_DEV_SERVER_URL=http://127.0.0.1:3198 npm --workspace ./frontend/apps/stoka run dev -- --port 5198 --strictPort
+```
+
+Open <http://127.0.0.1:5198/api/order-identity-demo/login> to enter as `identity-demo` (Mock administrator; no password). Click “同步计划和订单”; the plan is `identity-plan-zero` (0 boxes), and orders `identity-order-A` / `identity-order-B` share customer, warehouse, product and date (100 boxes each, 3.200 tons total). Repeating sync must preserve two distinct orders and the zero plan. The existing plan/order workspace is the verification UI; no new production endpoint or UI control is required.
+
+For update/deletion checks, an authenticated POST to `/api/order-identity-demo/phase/updated` changes only Mock order B to 200 boxes; `/phase/deleted` additionally removes Mock order A from the source. Then run the normal sync: expect 4.800 tons across two orders, or 3.200 tons across one order, respectively. `/phase/baseline` restores the initial Mock source. These fixture endpoints exist only in the explicitly launched script. Stop both terminal processes with Ctrl+C to clean up; all fixture business data disappears when the API process stops, and restarting resets it without touching user data.
