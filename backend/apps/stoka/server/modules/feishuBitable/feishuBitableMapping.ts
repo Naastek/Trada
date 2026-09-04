@@ -50,7 +50,7 @@ function normalizedIdentity(value: string): string {
   return value.normalize('NFKC').trim().replace(/\s+/g, '')
 }
 
-function unwrapFeishuText(value: unknown): string {
+export function unwrapFeishuText(value: unknown): string {
   if (value === undefined || value === null || value === '') return ''
   if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
     return String(value).trim()
@@ -237,7 +237,14 @@ export async function mapPlanRecords(
       if (!start) throw new Error('计划月份或开始日期无效')
       if (!end) throw new Error('计划结束日期无效')
 
-      const customer = matchIdentity(customerText, customers, '客户')
+      let customer: MasterIdentity | null = null
+      const mappedCustomerId = mapping.customerMapping?.[customerText]
+      if (mappedCustomerId) {
+        customer = customers.find((c) => c.id === mappedCustomerId || c.code === mappedCustomerId || c.name === mappedCustomerId) ?? null
+      }
+      if (!customer) {
+        customer = matchIdentity(customerText, customers, '客户')
+      }
 
       let product: ProductMaster | null = null
       const mappedProductId = mapping.productMapping?.[productText]
@@ -310,7 +317,15 @@ export async function mapOrderRecords(
 
   for (const record of records) {
     try {
-      const customer = matchIdentity(unwrapFeishuText(fieldValue(record.fields, mapping.customer)), customers, '客户')
+      const customerText = unwrapFeishuText(fieldValue(record.fields, mapping.customer))
+      let customer: MasterIdentity | null = null
+      const mappedCustomerId = mapping.customerMapping?.[customerText]
+      if (mappedCustomerId) {
+        customer = customers.find((c) => c.id === mappedCustomerId || c.code === mappedCustomerId || c.name === mappedCustomerId) ?? null
+      }
+      if (!customer) {
+        customer = matchIdentity(customerText, customers, '客户')
+      }
       const productText = unwrapFeishuText(fieldValue(record.fields, mapping.product))
       let product: ProductMaster | null = null
       const mappedProductId = mapping.productMapping?.[productText]

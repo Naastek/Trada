@@ -57,12 +57,15 @@ export const DEFAULT_ORDER_FIELD_MAPPING: Record<OrderFieldKey, string> = {
 }
 
 export type ProductMapping = Record<string, string>
+export type CustomerMapping = Record<string, string>
 
 export type PlanFieldMapping = Record<PlanFieldKey, string> & {
   productMapping?: ProductMapping
+  customerMapping?: CustomerMapping
 }
 export type OrderFieldMapping = Record<OrderFieldKey, string> & {
   productMapping?: ProductMapping
+  customerMapping?: CustomerMapping
 }
 
 export type BitableFieldMapping = {
@@ -158,10 +161,12 @@ export function emptyFieldMapping(): BitableFieldMapping {
     plans: {
       ...emptyKeyedMapping(PLAN_FIELD_KEYS),
       productMapping: {},
+      customerMapping: {},
     },
     orders: {
       ...emptyKeyedMapping(ORDER_FIELD_KEYS),
       productMapping: {},
+      customerMapping: {},
     },
   }
 }
@@ -197,6 +202,19 @@ function productMappingFromUnknown(value: unknown): ProductMapping {
   return mapping
 }
 
+function customerMappingFromUnknown(value: unknown): CustomerMapping {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const mapping: CustomerMapping = {}
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    const key = String(k ?? '').trim()
+    const targetId = String(v ?? '').trim()
+    if (key && targetId) {
+      mapping[key] = targetId
+    }
+  }
+  return mapping
+}
+
 export function parseFieldMapping(value: unknown): BitableFieldMapping {
   const source = value && typeof value === 'object' && !Array.isArray(value)
     ? value as { plans?: unknown; orders?: unknown }
@@ -212,10 +230,12 @@ export function parseFieldMapping(value: unknown): BitableFieldMapping {
     plans: {
       ...mappingFromUnknown(plansObj, PLAN_FIELD_KEYS),
       productMapping: productMappingFromUnknown(plansObj.productMapping),
+      customerMapping: customerMappingFromUnknown(plansObj.customerMapping),
     } as PlanFieldMapping,
     orders: {
       ...mappingFromUnknown(ordersObj, ORDER_FIELD_KEYS),
       productMapping: productMappingFromUnknown(ordersObj.productMapping),
+      customerMapping: customerMappingFromUnknown(ordersObj.customerMapping),
     } as OrderFieldMapping,
   }
 }

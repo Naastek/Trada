@@ -36,7 +36,7 @@ import {
   readFeishuSettingsPanel,
   type FeishuSettingsPanel,
 } from '../settingsQuery'
-import type { Product } from '../types'
+import type { Customer, Product } from '../types'
 
 function fieldSelectOptions(fieldNames: string[]) {
   return fieldNames.map((name) => ({ value: name, label: name }))
@@ -220,17 +220,43 @@ export function FeishuBitablePanel({
   const [orderTableId, setOrderTableId] = useState('')
   const [planMapping, setPlanMapping] = useState<Record<string, string>>({})
   const [planProductMapping, setPlanProductMapping] = useState<Record<string, string>>({})
+  const [planCustomerMapping, setPlanCustomerMapping] = useState<Record<string, string>>({})
   const [orderMapping, setOrderMapping] = useState<Record<string, string>>({})
+  const [orderProductMapping, setOrderProductMapping] = useState<Record<string, string>>({})
+  const [orderCustomerMapping, setOrderCustomerMapping] = useState<Record<string, string>>({})
   const [products, setProducts] = useState<Product[]>([])
+  const [customers, setCustomers] = useState<Customer[]>([])
   const [panel, setPanel] = useState<FeishuSettingsPanel | null>(() => (
     variant === 'settings' && canManage ? readFeishuSettingsPanel() : null
   ))
   const [draftSavedAt, setDraftSavedAt] = useState('')
   const persistReadyRef = useRef(false)
-  const formRef = useRef({ appId, bitableAppToken, planTableId, orderTableId, planMapping, planProductMapping, orderMapping })
+  const formRef = useRef({
+    appId,
+    bitableAppToken,
+    planTableId,
+    orderTableId,
+    planMapping,
+    planProductMapping,
+    planCustomerMapping,
+    orderMapping,
+    orderProductMapping,
+    orderCustomerMapping,
+  })
   const persistDraftNowRef = useRef<() => void>(() => undefined)
 
-  formRef.current = { appId, bitableAppToken, planTableId, orderTableId, planMapping, planProductMapping, orderMapping }
+  formRef.current = {
+    appId,
+    bitableAppToken,
+    planTableId,
+    orderTableId,
+    planMapping,
+    planProductMapping,
+    planCustomerMapping,
+    orderMapping,
+    orderProductMapping,
+    orderCustomerMapping,
+  }
 
   useEffect(() => {
     let active = true
@@ -238,6 +264,14 @@ export function FeishuBitablePanel({
       .then((data) => {
         if (!active) return
         setProducts(Array.isArray(data) ? data : [])
+      })
+      .catch(() => {
+        // Silently ignore
+      })
+    rows<Customer>('/api/customers')
+      .then((data) => {
+        if (!active) return
+        setCustomers(Array.isArray(data) ? data : [])
       })
       .catch(() => {
         // Silently ignore
@@ -254,14 +288,20 @@ export function FeishuBitablePanel({
     const orderFields = fieldNamesForTable(next, nextOrderTableId)
     const nextPlanMapping = draft?.planMapping ?? next.mapping.plans
     const nextPlanProductMapping = draft?.planProductMapping ?? next.mapping.plans.productMapping ?? {}
+    const nextPlanCustomerMapping = draft?.planCustomerMapping ?? next.mapping.plans.customerMapping ?? {}
     const nextOrderMapping = draft?.orderMapping ?? next.mapping.orders
+    const nextOrderProductMapping = draft?.orderProductMapping ?? next.mapping.orders.productMapping ?? {}
+    const nextOrderCustomerMapping = draft?.orderCustomerMapping ?? next.mapping.orders.customerMapping ?? {}
     setStatus(next)
     setAppId(draft?.appId ?? next.appId ?? '')
     setPlanTableId(nextPlanTableId)
     setOrderTableId(nextOrderTableId)
     setPlanMapping(planFields.length ? constrainMappingToFieldNames(nextPlanMapping, planFields, PLAN_MAPPING_FIELDS) : { ...nextPlanMapping })
     setPlanProductMapping({ ...nextPlanProductMapping })
+    setPlanCustomerMapping({ ...nextPlanCustomerMapping })
     setOrderMapping(orderFields.length ? constrainMappingToFieldNames(nextOrderMapping, orderFields, ORDER_MAPPING_FIELDS) : { ...nextOrderMapping })
+    setOrderProductMapping({ ...nextOrderProductMapping })
+    setOrderCustomerMapping({ ...nextOrderCustomerMapping })
     setBitableAppToken(draft?.bitableAppToken ?? '')
     setAppSecret('')
     setDraftSavedAt(draft?.updatedAt ?? '')
@@ -301,9 +341,12 @@ export function FeishuBitablePanel({
       orderTableId,
       planMapping,
       planProductMapping,
+      planCustomerMapping,
       orderMapping,
+      orderProductMapping,
+      orderCustomerMapping,
     })
-  }, [appId, bitableAppToken, orderMapping, orderTableId, planMapping, planProductMapping, planTableId, status])
+  }, [appId, bitableAppToken, orderCustomerMapping, orderMapping, orderProductMapping, orderTableId, planCustomerMapping, planMapping, planProductMapping, planTableId, status])
 
   const discoveredProductOptions = useMemo(() => {
     const selectedField = planMapping.product?.trim()
@@ -312,8 +355,45 @@ export function FeishuBitablePanel({
     return Array.from(new Set([...options, ...fromMapping])).filter(Boolean)
   }, [planMapping.product, status, planTableId, planProductMapping])
 
+  const discoveredPlanCustomerOptions = useMemo(() => {
+    const selectedField = planMapping.customer?.trim()
+    const options = selectedField ? fieldOptionsForTable(status, planTableId, selectedField) : []
+    const fromMapping = Object.keys(planCustomerMapping)
+    const fromIssues = (status?.lastSyncSummary?.mappingIssues ?? [])
+      .filter((issue) => issue.table === 'plans')
+      .map((issue) => {
+        const match = issue.message.match(/客户“([^”]+)”无法匹配/)
+        return match ? match[1] : null
+      })
+      .filter(Boolean) as string[]
+    return Array.from(new Set([...options, ...fromMapping, ...fromIssues])).filter(Boolean)
+  }, [planMapping.customer, status, planTableId, planCustomerMapping])
+
+  const discoveredOrderCustomerOptions = useMemo(() => {
+    const selectedField = orderMapping.customer?.trim()
+    const options = selectedField ? fieldOptionsForTable(status, orderTableId, selectedField) : []
+    const fromMapping = Object.keys(orderCustomerMapping)
+    const fromPlan = Object.keys(planCustomerMapping)
+    const fromIssues = (status?.lastSyncSummary?.mappingIssues ?? [])
+      .filter((issue) => issue.table === 'orders')
+      .map((issue) => {
+        const match = issue.message.match(/客户“([^”]+)”无法匹配/)
+        return match ? match[1] : null
+      })
+      .filter(Boolean) as string[]
+    return Array.from(new Set([...options, ...fromMapping, ...fromPlan, ...fromIssues])).filter(Boolean)
+  }, [orderMapping.customer, status, orderTableId, orderCustomerMapping, planCustomerMapping])
+
+  const discoveredOrderProductOptions = useMemo(() => {
+    const selectedField = orderMapping.product?.trim()
+    const options = selectedField ? fieldOptionsForTable(status, orderTableId, selectedField) : []
+    const fromMapping = Object.keys(orderProductMapping)
+    const fromPlan = Object.keys(planProductMapping)
+    return Array.from(new Set([...options, ...fromMapping, ...fromPlan])).filter(Boolean)
+  }, [orderMapping.product, status, orderTableId, orderProductMapping, planProductMapping])
+
   const autoMatchedProductId = useCallback((optionName: string): string => {
-    const direct = planProductMapping[optionName]
+    const direct = planProductMapping[optionName] || orderProductMapping[optionName]
     if (direct) return direct
     const normalized = optionName.normalize('NFKC').trim().replace(/\s+/g, '').toLowerCase()
     const list = Array.isArray(products) ? products : []
@@ -323,7 +403,20 @@ export function FeishuBitablePanel({
       return pName === normalized || pCode === normalized || pName.includes(normalized) || normalized.includes(pName)
     })
     return found?.id ?? ''
-  }, [planProductMapping, products])
+  }, [orderProductMapping, planProductMapping, products])
+
+  const autoMatchedCustomerId = useCallback((optionName: string): string => {
+    const direct = planCustomerMapping[optionName] || orderCustomerMapping[optionName]
+    if (direct) return direct
+    const normalized = optionName.normalize('NFKC').trim().replace(/\s+/g, '').toLowerCase()
+    const list = Array.isArray(customers) ? customers : []
+    const found = list.find((c) => {
+      const cName = (c.customer_name || '').normalize('NFKC').trim().replace(/\s+/g, '').toLowerCase()
+      const cCode = (c.customer_code || '').normalize('NFKC').trim().replace(/\s+/g, '').toLowerCase()
+      return cName === normalized || cCode === normalized || cName.includes(normalized) || normalized.includes(cName)
+    })
+    return found?.id ?? ''
+  }, [customers, orderCustomerMapping, planCustomerMapping])
 
   const stokaProductSelectOptions = useMemo(() => {
     const list = Array.isArray(products) ? products : []
@@ -334,6 +427,14 @@ export function FeishuBitablePanel({
         label: `${p.product_name}（${p.product_code} · ${p.box_weight_kg}kg/箱）`,
       }))
   }, [products])
+
+  const stokaCustomerSelectOptions = useMemo(() => {
+    const list = Array.isArray(customers) ? customers : []
+    return list.map((c) => ({
+      value: c.id,
+      label: `${c.customer_name}（${c.customer_code}）`,
+    }))
+  }, [customers])
 
   const draftSections = feishuSettingsDraftSections(liveDraft)
 
@@ -427,9 +528,14 @@ export function FeishuBitablePanel({
       const planFields = fieldNamesForTable(status, planTableId)
       setPlanMapping(planFields.length ? constrainMappingToFieldNames(resetPlans, planFields, PLAN_MAPPING_FIELDS) : { ...resetPlans })
       setPlanProductMapping({ ...(resetPlans.productMapping ?? {}) })
+      setPlanCustomerMapping({ ...(resetPlans.customerMapping ?? {}) })
       return
     }
-    setOrderMapping({ ...status.mapping.orders })
+    const resetOrders = status.mapping.orders
+    const orderFields = fieldNamesForTable(status, orderTableId)
+    setOrderMapping(orderFields.length ? constrainMappingToFieldNames(resetOrders, orderFields, ORDER_MAPPING_FIELDS) : { ...resetOrders })
+    setOrderProductMapping({ ...(resetOrders.productMapping ?? {}) })
+    setOrderCustomerMapping({ ...(resetOrders.customerMapping ?? {}) })
   }
 
   async function savePanel(nextPanel: FeishuSettingsPanel) {
@@ -445,6 +551,13 @@ export function FeishuBitablePanel({
           orderTableId,
         }
       } else if (nextPanel === 'plan-mapping') {
+        const finalCustomerMapping = { ...planCustomerMapping }
+        for (const opt of discoveredPlanCustomerOptions) {
+          if (!finalCustomerMapping[opt]) {
+            const autoId = autoMatchedCustomerId(opt)
+            if (autoId) finalCustomerMapping[opt] = autoId
+          }
+        }
         const finalProductMapping = { ...planProductMapping }
         for (const opt of discoveredProductOptions) {
           if (!finalProductMapping[opt]) {
@@ -457,12 +570,36 @@ export function FeishuBitablePanel({
             plans: {
               ...planMapping,
               productMapping: finalProductMapping,
+              customerMapping: finalCustomerMapping,
             },
             orders: status?.mapping.orders ?? {},
           },
         }
       } else {
-        payload = { mapping: { plans: status?.mapping.plans ?? {}, orders: orderMapping } }
+        const finalOrderCustomerMapping = { ...orderCustomerMapping }
+        for (const opt of discoveredOrderCustomerOptions) {
+          if (!finalOrderCustomerMapping[opt]) {
+            const autoId = planCustomerMapping[opt] || autoMatchedCustomerId(opt)
+            if (autoId) finalOrderCustomerMapping[opt] = autoId
+          }
+        }
+        const finalOrderProductMapping = { ...orderProductMapping }
+        for (const opt of discoveredOrderProductOptions) {
+          if (!finalOrderProductMapping[opt]) {
+            const autoId = planProductMapping[opt] || autoMatchedProductId(opt)
+            if (autoId) finalOrderProductMapping[opt] = autoId
+          }
+        }
+        payload = {
+          mapping: {
+            plans: status?.mapping.plans ?? {},
+            orders: {
+              ...orderMapping,
+              productMapping: finalOrderProductMapping,
+              customerMapping: finalOrderCustomerMapping,
+            },
+          },
+        }
       }
       const saved = await putJson<unknown>('/api/feishu-bitable/settings', payload)
       if (!isFeishuBitablePublicStatus(saved)) throw new Error('保存后未返回真实接入状态')
@@ -477,7 +614,10 @@ export function FeishuBitablePanel({
             orderTableId,
             planMapping,
             planProductMapping,
+            planCustomerMapping,
             orderMapping,
+            orderProductMapping,
+            orderCustomerMapping,
           })
         : nextPanel === 'tables'
           ? buildFeishuSettingsDraft({
@@ -488,7 +628,10 @@ export function FeishuBitablePanel({
               orderTableId: publicSaved.tables.orders.tableId ?? '',
               planMapping,
               planProductMapping,
+              planCustomerMapping,
               orderMapping,
+              orderProductMapping,
+              orderCustomerMapping,
             })
           : nextPanel === 'plan-mapping'
             ? buildFeishuSettingsDraft({
@@ -499,7 +642,10 @@ export function FeishuBitablePanel({
                 orderTableId,
                 planMapping: { ...publicSaved.mapping.plans },
                 planProductMapping: { ...(publicSaved.mapping.plans.productMapping ?? {}) },
+                planCustomerMapping: { ...(publicSaved.mapping.plans.customerMapping ?? {}) },
                 orderMapping,
+                orderProductMapping,
+                orderCustomerMapping,
               })
             : buildFeishuSettingsDraft({
                 status: publicSaved,
@@ -509,7 +655,10 @@ export function FeishuBitablePanel({
                 orderTableId,
                 planMapping,
                 planProductMapping,
+                planCustomerMapping,
                 orderMapping: { ...publicSaved.mapping.orders },
+                orderProductMapping: { ...(publicSaved.mapping.orders.productMapping ?? {}) },
+                orderCustomerMapping: { ...(publicSaved.mapping.orders.customerMapping ?? {}) },
               })
       writeFeishuSettingsDraft(draftOwnerId, remaining)
       applyStatus(publicSaved, remaining)
@@ -696,6 +845,25 @@ export function FeishuBitablePanel({
         ) : null}
         {panel === 'plan-mapping' ? (
           <>
+            <div style={{ marginBottom: '1rem', padding: '0.75rem', background: 'var(--color-surface-subtle, #f8fafc)', borderRadius: '6px', border: '1px solid var(--color-border-subtle, #e2e8f0)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: planOptions.length > 1 ? '0.5rem' : '0' }}>
+                <div>
+                  <span style={{ fontWeight: 600 }}>当前映射计划表：</span>
+                  <span>{status.tables.plans.tableName || planTableId || '未指定'}</span>
+                  {planTableId ? <span className="muted" style={{ marginLeft: '0.375rem' }}>({planTableId})</span> : null}
+                </div>
+              </div>
+              {planOptions.length > 1 ? (
+                <HelpSelect
+                  label="切换计划表"
+                  description="若飞书中包含多张表，请在此确保选择了真正的计划表"
+                  value={planTableId}
+                  onChange={selectPlanTable}
+                  options={planOptions}
+                  emptyLabel="请选择计划表"
+                />
+              ) : null}
+            </div>
             {planFieldNames.length === 0 ? (
               <>
                 <p>不要手工填写列名。请先保存表格链接并点「试连接」，系统读取飞书表头后，再从下拉选择对应哪一列。</p>
@@ -721,6 +889,32 @@ export function FeishuBitablePanel({
                     />
                   ))}
                 </FormGrid>
+                {discoveredPlanCustomerOptions.length > 0 ? (
+                  <div style={{ marginTop: '1rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
+                    <p style={{ fontWeight: 600, marginBottom: '0.25rem' }}>客户对应映射</p>
+                    <p className="muted" style={{ fontSize: '0.875rem', marginBottom: '0.75rem' }}>
+                      系统已读取飞书「{planMapping.customer || '客户'}」列中的客户名称或选项。请为每个飞书客户选择 Stoka 客户主数据（解决“客户无法匹配”问题）。
+                    </p>
+                    <FormGrid>
+                      {discoveredPlanCustomerOptions.map((optName) => (
+                        <HelpSelect
+                          key={`plan-cust-opt-${optName}`}
+                          label={`飞书客户：${optName}`}
+                          description="对应到 Stoka 客户管理中的客户主数据"
+                          value={planCustomerMapping[optName] ?? autoMatchedCustomerId(optName)}
+                          onChange={(val) => setPlanCustomerMapping((current) => ({ ...current, [optName]: val }))}
+                          options={stokaCustomerSelectOptions}
+                          emptyLabel="请选择 Stoka 客户"
+                          required
+                        />
+                      ))}
+                    </FormGrid>
+                  </div>
+                ) : planMapping.customer ? (
+                  <p className="muted" style={{ fontSize: '0.875rem', marginTop: '0.75rem' }}>
+                    未在飞书表中探测到预设客户选项。若飞书单元格中的客户名称或编码与 Stoka 客户一致，系统将在同步时自动识别。
+                  </p>
+                ) : null}
                 {discoveredProductOptions.length > 0 ? (
                   <div style={{ marginTop: '1rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
                     <p style={{ fontWeight: 600, marginBottom: '0.25rem' }}>产品对应与箱数自动对齐</p>
@@ -753,9 +947,28 @@ export function FeishuBitablePanel({
         ) : null}
         {panel === 'order-mapping' ? (
           <>
+            <div style={{ marginBottom: '1rem', padding: '0.75rem', background: 'var(--color-surface-subtle, #f8fafc)', borderRadius: '6px', border: '1px solid var(--color-border-subtle, #e2e8f0)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: orderOptions.length > 1 ? '0.5rem' : '0' }}>
+                <div>
+                  <span style={{ fontWeight: 600 }}>当前映射订单表：</span>
+                  <span>{status.tables.orders.tableName || orderTableId || '未指定'}</span>
+                  {orderTableId ? <span className="muted" style={{ marginLeft: '0.375rem' }}>({orderTableId})</span> : null}
+                </div>
+              </div>
+              {orderOptions.length > 1 ? (
+                <HelpSelect
+                  label="切换订单表"
+                  description="若飞书中包含多张表，请在此确保选择了真正的订单表"
+                  value={orderTableId}
+                  onChange={selectOrderTable}
+                  options={orderOptions}
+                  emptyLabel="请选择订单表"
+                />
+              ) : null}
+            </div>
             {orderFieldNames.length === 0 ? (
               <>
-                <p>不要手工填写列名。请先保存表格链接并点「试连接」，再从下拉选择订单表对应列。</p>
+                <p>不要手工填写列名。请先保存表格链接并在「配置多维表格」中选择订单表后点「试连接」，再从下拉选择订单表对应列。</p>
                 <FormActions inline>
                   <Button onClick={() => openPanel('tables')}>去配置多维表格</Button>
                   <Button disabled={busy} icon={<Unplug size={15} />} onClick={() => void probe()}>试连接</Button>
@@ -763,7 +976,7 @@ export function FeishuBitablePanel({
               </>
             ) : (
               <>
-                <p>试连接已读到飞书订单表列名。请为每一项选择对应的飞书列，不要手工填写。</p>
+                <p>试连接已读到飞书订单表列名。需要映射的均为多维表格与系统共有的字段，请为每一项选择对应的飞书列。</p>
                 <FormGrid>
                   {ORDER_MAPPING_FIELDS.map((field) => (
                     <HelpSelect
@@ -778,6 +991,80 @@ export function FeishuBitablePanel({
                     />
                   ))}
                 </FormGrid>
+                {discoveredOrderCustomerOptions.length > 0 ? (
+                  <div style={{ marginTop: '1rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem' }}>
+                      <p style={{ fontWeight: 600, margin: 0 }}>订单客户对应映射</p>
+                      {Object.keys(planCustomerMapping).length > 0 ? (
+                        <Button
+                          onClick={() => {
+                            setOrderCustomerMapping((current) => ({ ...planCustomerMapping, ...current }))
+                          }}
+                        >
+                          从计划表继承客户匹配
+                        </Button>
+                      ) : null}
+                    </div>
+                    <p className="muted" style={{ fontSize: '0.875rem', marginBottom: '0.75rem' }}>
+                      系统已从飞书订单「{orderMapping.customer || '客户'}」列中识别到客户名称或选项。请为每个选项匹配 Stoka 客户主数据。
+                    </p>
+                    <FormGrid>
+                      {discoveredOrderCustomerOptions.map((optName) => (
+                        <HelpSelect
+                          key={`order-cust-opt-${optName}`}
+                          label={`飞书订单客户：${optName}`}
+                          description="对应到 Stoka 客户管理中的客户主数据"
+                          value={orderCustomerMapping[optName] ?? autoMatchedCustomerId(optName)}
+                          onChange={(val) => setOrderCustomerMapping((current) => ({ ...current, [optName]: val }))}
+                          options={stokaCustomerSelectOptions}
+                          emptyLabel="请选择 Stoka 客户"
+                          required
+                        />
+                      ))}
+                    </FormGrid>
+                  </div>
+                ) : orderMapping.customer ? (
+                  <p className="muted" style={{ fontSize: '0.875rem', marginTop: '0.75rem' }}>
+                    未在订单表中探测到预设客户选项。若飞书单元格中的客户名称或编码与 Stoka 客户一致，系统将在同步时自动识别。
+                  </p>
+                ) : null}
+                {discoveredOrderProductOptions.length > 0 ? (
+                  <div style={{ marginTop: '1rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem' }}>
+                      <p style={{ fontWeight: 600, margin: 0 }}>订单产品对应与箱数自动对齐</p>
+                      {Object.keys(planProductMapping).length > 0 ? (
+                        <Button
+                          onClick={() => {
+                            setOrderProductMapping((current) => ({ ...planProductMapping, ...current }))
+                          }}
+                        >
+                          从计划表继承产品匹配
+                        </Button>
+                      ) : null}
+                    </div>
+                    <p className="muted" style={{ fontSize: '0.875rem', marginBottom: '0.75rem' }}>
+                      系统已从飞书订单「{orderMapping.product || '产品'}」列中识别到产品选项。请为每个选项选择 Stoka 产品，系统将根据产品单箱重量自动对齐箱数。
+                    </p>
+                    <FormGrid>
+                      {discoveredOrderProductOptions.map((optName) => (
+                        <HelpSelect
+                          key={`order-prod-opt-${optName}`}
+                          label={`飞书订单产品：${optName}`}
+                          description="对应到 Stoka 产品管理中的产品（含单箱重量）"
+                          value={orderProductMapping[optName] ?? autoMatchedProductId(optName)}
+                          onChange={(val) => setOrderProductMapping((current) => ({ ...current, [optName]: val }))}
+                          options={stokaProductSelectOptions}
+                          emptyLabel="请选择 Stoka 产品"
+                          required
+                        />
+                      ))}
+                    </FormGrid>
+                  </div>
+                ) : orderMapping.product ? (
+                  <p className="muted" style={{ fontSize: '0.875rem', marginTop: '0.75rem' }}>
+                    未在订单表中探测到预设产品选项。若飞书单元格中的产品名称或编码与 Stoka 产品一致，系统将在同步时自动识别并对齐箱数。
+                  </p>
+                ) : null}
               </>
             )}
           </>

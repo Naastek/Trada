@@ -17,8 +17,10 @@ export type FeishuBitableSettingsDraft = {
   orderTableId?: string
   planMapping?: Record<string, string>
   planProductMapping?: Record<string, string>
+  planCustomerMapping?: Record<string, string>
   orderMapping?: Record<string, string>
   orderProductMapping?: Record<string, string>
+  orderCustomerMapping?: Record<string, string>
   updatedAt: string
 }
 
@@ -71,10 +73,14 @@ export function sanitizeFeishuSettingsDraft(value: unknown): FeishuBitableSettin
   if (planMapping) draft.planMapping = planMapping
   const planProductMapping = optionalMapping(row.planProductMapping)
   if (planProductMapping) draft.planProductMapping = planProductMapping
+  const planCustomerMapping = optionalMapping(row.planCustomerMapping)
+  if (planCustomerMapping) draft.planCustomerMapping = planCustomerMapping
   const orderMapping = optionalMapping(row.orderMapping)
   if (orderMapping) draft.orderMapping = orderMapping
   const orderProductMapping = optionalMapping(row.orderProductMapping)
   if (orderProductMapping) draft.orderProductMapping = orderProductMapping
+  const orderCustomerMapping = optionalMapping(row.orderCustomerMapping)
+  if (orderCustomerMapping) draft.orderCustomerMapping = orderCustomerMapping
   return feishuSettingsDraftHasContent(draft) ? draft : null
 }
 
@@ -87,8 +93,10 @@ export function feishuSettingsDraftHasContent(draft: FeishuBitableSettingsDraft 
     || draft.orderTableId
     || draft.planMapping
     || draft.planProductMapping
+    || draft.planCustomerMapping
     || draft.orderMapping
-    || draft.orderProductMapping,
+    || draft.orderProductMapping
+    || draft.orderCustomerMapping,
   )
 }
 
@@ -96,8 +104,8 @@ export function feishuSettingsDraftSections(draft: FeishuBitableSettingsDraft | 
   return {
     credentials: Boolean(draft?.appId),
     tables: Boolean(draft?.bitableAppToken || draft?.planTableId || draft?.orderTableId),
-    planMapping: Boolean(draft?.planMapping || draft?.planProductMapping),
-    orderMapping: Boolean(draft?.orderMapping || draft?.orderProductMapping),
+    planMapping: Boolean(draft?.planMapping || draft?.planProductMapping || draft?.planCustomerMapping),
+    orderMapping: Boolean(draft?.orderMapping || draft?.orderProductMapping || draft?.orderCustomerMapping),
   }
 }
 
@@ -136,10 +144,12 @@ export function omitFeishuDraftSection(
     case 'plan-mapping':
       delete next.planMapping
       delete next.planProductMapping
+      delete next.planCustomerMapping
       break
     case 'order-mapping':
       delete next.orderMapping
       delete next.orderProductMapping
+      delete next.orderCustomerMapping
       break
     default: {
       const exhaustive: never = panel
@@ -157,8 +167,10 @@ export function buildFeishuSettingsDraft(input: {
   orderTableId: string
   planMapping: Record<string, string>
   planProductMapping?: Record<string, string>
+  planCustomerMapping?: Record<string, string>
   orderMapping: Record<string, string>
   orderProductMapping?: Record<string, string>
+  orderCustomerMapping?: Record<string, string>
 }): FeishuBitableSettingsDraft | null {
   const draft: FeishuBitableSettingsDraft = { updatedAt: new Date().toISOString() }
   if (input.appId.trim() !== (input.status.appId ?? '').trim()) {
@@ -179,11 +191,17 @@ export function buildFeishuSettingsDraft(input: {
   if (input.planProductMapping && JSON.stringify(input.planProductMapping) !== JSON.stringify(input.status.mapping.plans.productMapping ?? {})) {
     draft.planProductMapping = { ...input.planProductMapping }
   }
+  if (input.planCustomerMapping && JSON.stringify(input.planCustomerMapping) !== JSON.stringify(input.status.mapping.plans.customerMapping ?? {})) {
+    draft.planCustomerMapping = { ...input.planCustomerMapping }
+  }
   if (!mappingsEqual(input.orderMapping, input.status.mapping.orders, ORDER_MAPPING_FIELDS)) {
     draft.orderMapping = { ...input.orderMapping }
   }
   if (input.orderProductMapping && JSON.stringify(input.orderProductMapping) !== JSON.stringify(input.status.mapping.orders.productMapping ?? {})) {
     draft.orderProductMapping = { ...input.orderProductMapping }
+  }
+  if (input.orderCustomerMapping && JSON.stringify(input.orderCustomerMapping) !== JSON.stringify(input.status.mapping.orders.customerMapping ?? {})) {
+    draft.orderCustomerMapping = { ...input.orderCustomerMapping }
   }
   return sanitizeFeishuSettingsDraft(draft)
 }

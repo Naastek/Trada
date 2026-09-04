@@ -125,7 +125,7 @@ describe('feishu bitable contract honesty', () => {
     )).toEqual(['客户'])
   })
 
-  it('supports productMapping and planDate/warehouse in unmappedRequiredPlanFieldLabels', () => {
+  it('supports productMapping and customerMapping in plans and orders', () => {
     const mapping = parseFieldMapping({
       plans: {
         customer: '客户',
@@ -136,8 +136,24 @@ describe('feishu bitable contract honesty', () => {
         productMapping: {
           起酥油: 'SKU-001',
         },
+        customerMapping: {
+          正新: 'CUST-ZX',
+        },
+      },
+      orders: {
+        customer: '客户列',
+        product: '产品列',
+        productMapping: {
+          起酥油: 'SKU-001',
+        },
+        customerMapping: {
+          正新: 'CUST-ZX',
+        },
       },
     })
     expect(mapping.plans.productMapping).toEqual({ 起酥油: 'SKU-001' })
+    expect(mapping.plans.customerMapping).toEqual({ 正新: 'CUST-ZX' })
+    expect(mapping.orders.productMapping).toEqual({ 起酥油: 'SKU-001' })
+    expect(mapping.orders.customerMapping).toEqual({ 正新: 'CUST-ZX' })
   })
 })

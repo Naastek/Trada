@@ -13,7 +13,7 @@ import {
   type MappingIssue,
   parseFieldMapping,
 } from './feishuBitableContract.js'
-import { mapOrderRecords, mapPlanRecords } from './feishuBitableMapping.js'
+import { mapOrderRecords, mapPlanRecords, unwrapFeishuText } from './feishuBitableMapping.js'
 import {
   type FeishuBitableRuntime,
   credentialsConfigured,
@@ -67,7 +67,7 @@ export async function probeFeishuBitable(pool: Queryable, runtime: FeishuBitable
         const sampleRecords = await client.listRecords(resolvedAppToken, table.tableId)
         for (const record of sampleRecords.slice(0, 100)) {
           for (const [key, val] of Object.entries(record.fields)) {
-            const str = typeof val === 'string' ? val.trim() : typeof val === 'object' && val && 'text' in val ? String((val as Record<string, unknown>).text ?? '').trim() : ''
+            const str = unwrapFeishuText(val)
             if (str && str.length < 50 && fieldOptionMap.has(key)) {
               fieldOptionMap.get(key)!.add(str)
             }

@@ -18,6 +18,7 @@ import { useViewState } from './hooks/useViewState'
 import { PassAuthRedirectPage, AccessDeniedPage } from './pages/auth/AuthPages'
 import { dispatchToast } from './components/toastEvents'
 import { PlanModelSelector } from './components/PlanModelSelector'
+import { StokaFeishuFloatingSync } from './components/StokaFeishuFloatingSync'
 import { ContentRefreshTransition } from './components/ContentRefreshTransition'
 import { Button, Page, SegmentedControl } from './components/Primitives'
 import { IconButton } from '@trada/ui/controls'
@@ -764,6 +765,10 @@ function StokaWorkspace({
         isExiting={permissionDebugExiting}
         onExit={() => void exitPermissionDebug()}
         user={user}
+      />
+      <StokaFeishuFloatingSync
+        user={user}
+        onSynced={reload}
       />
       <ContentRefreshTransition preserveScroll={false} transitionKey={activeView}>
         <Suspense fallback={<PageLoadingFallback />}>

@@ -15,6 +15,16 @@ export type DiscoveredTable = {
   fields?: FeishuBitableField[]
 }
 
+export type FeishuBitableSyncSummary = {
+  plansRead: number
+  plansUpserted: number
+  plansRemoved: number
+  ordersRead: number
+  ordersUpserted: number
+  ordersRemoved: number
+  mappingIssues: Array<{ table: 'plans' | 'orders'; recordId?: string; message: string }>
+}
+
 export type FeishuBitablePublicStatus = {
   capabilityStatus: FeishuCapabilityStatus
   mode: 'live' | 'mock'
@@ -25,8 +35,8 @@ export type FeishuBitablePublicStatus = {
   bitableAppTokenConfigured: boolean
   bitableAppTokenMasked: string | null
   mapping: {
-    plans: Record<string, string> & { productMapping?: Record<string, string> }
-    orders: Record<string, string> & { productMapping?: Record<string, string> }
+    plans: Record<string, string> & { productMapping?: Record<string, string>; customerMapping?: Record<string, string> }
+    orders: Record<string, string> & { productMapping?: Record<string, string>; customerMapping?: Record<string, string> }
   }
   tables: {
     plans: FeishuTableCapability
@@ -39,15 +49,7 @@ export type FeishuBitablePublicStatus = {
   lastSyncAt: string | null
   lastSyncStatus: string | null
   lastSyncError: string | null
-  lastSyncSummary: {
-    plansRead: number
-    plansUpserted: number
-    plansRemoved: number
-    ordersRead: number
-    ordersUpserted: number
-    ordersRemoved: number
-    mappingIssues: Array<{ table: 'plans' | 'orders'; recordId?: string; message: string }>
-  } | null
+  lastSyncSummary: FeishuBitableSyncSummary | null
   notes: string[]
 }
 

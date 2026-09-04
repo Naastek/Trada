@@ -1,0 +1,72 @@
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import { StokaFeishuFloatingSync } from './StokaFeishuFloatingSync'
+import type { User } from '../types'
+
+const adminUser: User = {
+  id: 'usr_admin',
+  username: 'admin',
+  displayName: '管理员',
+  role: 'admin',
+  isPlatformAdmin: true,
+  customerScope: { restricted: false, customerIds: [] },
+  defaultCustomerId: null,
+  defaultPlanModel: 'iso_week_linear',
+}
+
+const viewerUser: User = {
+  id: 'usr_viewer',
+  username: 'viewer',
+  displayName: '访客',
+  role: 'dashboard_viewer',
+  isPlatformAdmin: false,
+  customerScope: { restricted: false, customerIds: [] },
+  defaultCustomerId: null,
+  defaultPlanModel: 'iso_week_linear',
+}
+
+describe('StokaFeishuFloatingSync', () => {
+  it('renders floating sync button for authorized user', async () => {
+    const onSynced = vi.fn()
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        summary: {
+          plansRead: 10,
+          plansUpserted: 10,
+          plansRemoved: 0,
+          ordersRead: 5,
+          ordersUpserted: 5,
+          ordersRemoved: 0,
+          mappingIssues: [],
+        },
+        status: { capabilityStatus: 'connected', mode: 'live' },
+      }),
+    } as unknown as Response))
+
+    const user = userEvent.setup()
+    render(<StokaFeishuFloatingSync user={adminUser} onSynced={onSynced} />)
+
+    const trigger = screen.getByRole('button', { name: '同步飞书多维表格' })
+    expect(trigger).toBeInTheDocument()
+
+    await user.click(trigger)
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        '/api/feishu-bitable/sync',
+        expect.objectContaining({ method: 'POST' }),
+      )
+      expect(onSynced).toHaveBeenCalled()
+    })
+
+    fetchSpy.mockRestore()
+  })
+
+  it('does not render for user without sync permission', () => {
+    render(<StokaFeishuFloatingSync user={viewerUser} />)
+    expect(screen.queryByRole('button', { name: /同步飞书/ })).not.toBeInTheDocument()
+  })
+})
