@@ -462,6 +462,12 @@ describe('customer plan and customer order flow', () => {
       qtyTon: '16.000',
     })
 
+    const stalePackaging = await agent
+      .patch('/api/customer-orders/ORDER-EDITABLE')
+      .send({ expectedPackageUnit: '桶', expectedPackageWeightKg: '16.000' })
+      .expect(400)
+    expect(stalePackaging.body.message).toContain('产品包装规格已变更')
+
     await agent.delete('/api/customer-orders/ORDER-EDITABLE').expect(200)
     const listed = await agent.get('/api/customer-orders').expect(200)
     expect(listed.body.rows.some((row: { id: string }) => row.id === 'ORDER-EDITABLE')).toBe(false)

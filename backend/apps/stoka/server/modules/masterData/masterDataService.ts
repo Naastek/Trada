@@ -8,6 +8,7 @@ import {
   nullablePositiveInt32,
   positiveNumeric12Scale3,
 } from '../shared/inputValidation.js'
+import { normalizeProductPackageUnit } from '../shared/productPackaging.js'
 
 const ownedWarehouseType = '星双耀港口大仓'
 const internalUnpartitionedRegion = '未分区'
@@ -57,8 +58,8 @@ function conversionRateFromWeight(boxWeightKg: number): string {
   return positiveNumeric12Scale3((1000 / boxWeightKg).toFixed(3), '箱规换算率')
 }
 
-function productSpecFromWeight(boxWeightKg: number): string {
-  return `${boxWeightKg.toFixed(3).replace(/\.?0+$/, '')}kg/箱`
+function productSpecFromWeight(boxWeightKg: number, packageUnit: string): string {
+  return `${boxWeightKg.toFixed(3).replace(/\.?0+$/, '')}kg/${packageUnit}`
 }
 
 type AcceptedProductConfig = {
@@ -190,12 +191,14 @@ export async function createProduct(pool: Queryable, userId: string | undefined,
   const fallbackRate = Number(positiveNumeric(input.boxConversionRate, 100, '箱规换算率'))
   const boxWeightText = positiveNumeric(input.boxWeightKg, (1000 / fallbackRate).toFixed(3), '单箱重量')
   const boxWeightKg = Number(boxWeightText)
+  const packageUnit = normalizeProductPackageUnit(input.packageUnit)
   const payload = {
     id,
     productCode: String(input.productCode || id),
     productName: String(input.productName),
     productFamily: String(input.productFamily ?? '默认系列'),
-    specification: String(input.specification ?? productSpecFromWeight(boxWeightKg)),
+    specification: String(input.specification ?? productSpecFromWeight(boxWeightKg, packageUnit)),
+    packageUnit,
     boxWeightKg: boxWeightText,
     boxConversionRate: conversionRateFromWeight(boxWeightKg),
     shelfLifeDays: nullablePositiveInt32(input.shelfLifeDays, '保质期天数'),
@@ -204,15 +207,16 @@ export async function createProduct(pool: Queryable, userId: string | undefined,
   }
   await pool.query(
     `insert into products
-      (id, product_code, product_name, product_family, specification, box_weight_kg,
+      (id, product_code, product_name, product_family, specification, package_unit, box_weight_kg,
        box_conversion_rate, shelf_life_days, min_production_qty, status)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
     [
       payload.id,
       payload.productCode,
       payload.productName,
       payload.productFamily,
       payload.specification,
+      payload.packageUnit,
       payload.boxWeightKg,
       payload.boxConversionRate,
       payload.shelfLifeDays,
@@ -229,21 +233,28 @@ export async function updateProduct(
   userId: string | undefined,
   id: string,
   input: Record<string, unknown>,
-) {
+): Promise<Record<string, unknown>> {
+  // Routes already provide the calculation transaction.  Service callers that
+  // do not get the same row lock and reference check as one atomic operation.
+  if (isTransactionCapablePool(pool)) {
+    return withTransaction(pool, (client) => updateProduct(client, userId, id, input))
+  }
   rejectRetiredSubstitutionFields(input)
-  const current = await pool.query<Record<string, string | number | boolean | null>>('select * from products where id = $1', [id])
+  const current = await pool.query<Record<string, string | number | boolean | null>>('select * from products where id = $1 for update', [id])
   const oldValue = current.rows[0]
   if (!oldValue) notFound('产品不存在')
 
   const fallbackWeight = Number(oldValue.box_weight_kg ?? 10)
   const boxWeightText = positiveNumeric(input.boxWeightKg, fallbackWeight, '单箱重量')
   const boxWeightKg = Number(boxWeightText)
+  const packageUnit = normalizeProductPackageUnit(input.packageUnit, String(oldValue.package_unit ?? '箱'))
   const payload = {
     id,
     productCode: String(input.productCode ?? oldValue.product_code),
     productName: String(input.productName ?? oldValue.product_name),
     productFamily: String(input.productFamily ?? oldValue.product_family),
-    specification: String(input.specification ?? oldValue.specification ?? productSpecFromWeight(boxWeightKg)),
+    specification: String(input.specification ?? oldValue.specification ?? productSpecFromWeight(boxWeightKg, packageUnit)),
+    packageUnit,
     boxWeightKg: boxWeightText,
     boxConversionRate: conversionRateFromWeight(boxWeightKg),
     shelfLifeDays:
@@ -256,17 +267,45 @@ export async function updateProduct(
         : nullableNonNegativeNumeric12Scale3(input.minProductionQty, '最小生产量'),
     status: statusValue(input.status, String(oldValue.status)),
   }
+  const packagingChanged = packageUnit !== normalizeProductPackageUnit(oldValue.package_unit, '箱')
+    || boxWeightText !== positiveNumeric12Scale3(oldValue.box_weight_kg ?? 10, '产品单箱重量')
+  if (packagingChanged) {
+    const references = await pool.query<{
+      customer_plan_count: number
+      order_count: number
+      inventory_count: number
+      shipment_count: number
+    }>(
+      `select
+         (select count(*)::int from customer_plans where product_id = $1) as customer_plan_count,
+         (select count(*)::int from actual_pickups where product_id = $1) as order_count,
+         ((select count(*)::int from inventories where product_id = $1) + (select count(*)::int from inventory_snapshots where product_id = $1)) as inventory_count,
+         ((select count(*)::int from shipments where product_id = $1) + (select count(*)::int from shipment_schedule_lines where product_id = $1)) as shipment_count`,
+      [id],
+    )
+    const usage = references.rows[0]
+    const blockers = [
+      ['客户计划', usage?.customer_plan_count],
+      ['客户订单', usage?.order_count],
+      ['库存', usage?.inventory_count],
+      ['船期安排', usage?.shipment_count],
+    ].filter(([, count]) => Number(count) > 0)
+    if (blockers.length > 0) {
+      badRequest(`产品已有业务记录，不能修改包装单位或每包装重量：${blockers.map(([label, count]) => `${label}${count}条`).join('、')}`)
+    }
+  }
   await pool.query(
     `update products
      set product_code = $2,
          product_name = $3,
          product_family = $4,
          specification = $5,
-         box_weight_kg = $6,
-         box_conversion_rate = $7,
-         shelf_life_days = $8,
-         min_production_qty = $9,
-         status = $10,
+         package_unit = $6,
+         box_weight_kg = $7,
+         box_conversion_rate = $8,
+         shelf_life_days = $9,
+         min_production_qty = $10,
+         status = $11,
          updated_at = now()
      where id = $1`,
     [
@@ -275,6 +314,7 @@ export async function updateProduct(
       payload.productName,
       payload.productFamily,
       payload.specification,
+      payload.packageUnit,
       payload.boxWeightKg,
       payload.boxConversionRate,
       payload.shelfLifeDays,

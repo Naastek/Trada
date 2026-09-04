@@ -55,10 +55,15 @@ export function box(valueTon: unknown, product: Product | undefined) {
   return Math.round(boxWeightKg > 0 ? (n(valueTon) * 1000) / boxWeightKg : 0).toLocaleString('zh-CN')
 }
 
+export function productPackageUnit(product: Pick<Product, 'package_unit'> | undefined) {
+  return product?.package_unit?.trim() || '箱'
+}
+
 export function productSpec(product: Product | undefined) {
   if (!product) return '-'
   const boxWeightKg = n(product.box_weight_kg)
-  return `${product.specification}，${kg(boxWeightKg)} kg/箱，${boxRate(boxWeightKg > 0 ? 1000 / boxWeightKg : 0)} 箱/吨`
+  const packageUnit = productPackageUnit(product)
+  return `${product.specification}，${kg(boxWeightKg)} kg/${packageUnit}，${boxRate(boxWeightKg > 0 ? 1000 / boxWeightKg : 0)} ${packageUnit}/吨`
 }
 
 export function parameterLabel(row: ParameterRow | Record<string, unknown>) {

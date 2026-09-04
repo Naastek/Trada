@@ -6,6 +6,7 @@ import { toFixedTon, toNumber } from '../../shared/numbers.js'
 import { isTransactionCapablePool } from '../../shared/transactions.js'
 import { requiredCalendarDate } from '../shared/inputValidation.js'
 import { resolveProductQuantity } from '../shared/productQuantity.js'
+import { assertExpectedProductPackaging } from '../shared/productPackaging.js'
 import type { Queryable } from '../../shared/types.js'
 import {
   assertCustomerProductBinding,
@@ -19,6 +20,7 @@ import { isExplicitUnsupportedAdvisoryLockError } from '../shared/advisoryLocks.
 type ProductRow = {
   id: string
   box_weight_kg: string
+  package_unit?: string
 }
 
 type ActualPickupRow = {
@@ -80,7 +82,7 @@ function optionalFeishuRecordId(value: unknown) {
 
 async function getProduct(pool: Queryable, productId: string): Promise<ProductRow> {
   const result = await pool.query<ProductRow>(
-    "select id, box_weight_kg from products where id = $1 and status = 'active'",
+    "select id, box_weight_kg, package_unit from products where id = $1 and status = 'active' for share",
     [productId],
   )
   const product = result.rows[0]
@@ -126,6 +128,7 @@ async function resolvePickupInput(pool: Queryable, input: Record<string, unknown
   await assertCustomerProductBinding(pool, customerId, productId)
   await assertProductActive(pool, productId)
   const product = await getProduct(pool, productId)
+  assertExpectedProductPackaging(input, product)
   const quantity = resolveProductQuantity(
     { qtyTon: input.qtyTon ?? input.quantityTon, boxQty: input.boxQty },
     product,
@@ -396,6 +399,8 @@ export async function updateCustomerOrder(
         ? undefined
         : input.qtyTon ?? input.quantityTon ?? current.qty_ton,
       boxQty: input.boxQty ?? (hasUpdatedTonQuantity ? undefined : current.box_qty),
+      expectedPackageUnit: input.expectedPackageUnit,
+      expectedPackageWeightKg: input.expectedPackageWeightKg,
     })
     await lockPickupBucket(client, resolved)
 

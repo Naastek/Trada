@@ -22,6 +22,20 @@ try {
      on conflict (id) do nothing`,
     [MOCK_BITABLE_APP_TOKEN, MOCK_PLAN_TABLE_ID, MOCK_ORDER_TABLE_ID],
   )
+  await pool.query(
+    `insert into products (id, product_code, product_name, product_family, specification,
+      package_unit, box_weight_kg, box_conversion_rate)
+     values ('DEMO-PACKAGING-BARREL', 'DEMO-PACKAGING-BARREL', '包装验收示例油（桶装）',
+       '包装验收', '20kg/桶', '桶', 20, 50)
+     on conflict (id) do nothing`,
+  )
+  await pool.query(
+    `insert into product_customer_bindings (id, product_id, customer_id)
+     select 'DEMO-PACKAGING-BARREL-CUSTOMER', 'DEMO-PACKAGING-BARREL', id
+     from customers where customer_code = 'CUST-001'
+     on conflict do nothing`,
+  )
+  console.log('包装示例：DEMO-PACKAGING-BARREL，20kg/桶。启动 mock 时设置 STOKA_FEISHU_BITABLE_MOCK_SCENARIO=packaging 可预览 50 桶 = 1 吨。')
   console.log('本地 Mock 已准备；列映射留空，由下拉手动匹配。重复运行保留已保存设置。')
 } finally {
   await (pool as unknown as { end: () => Promise<void> }).end()

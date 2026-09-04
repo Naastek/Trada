@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS products (
   product_name text NOT NULL,
   product_family text NOT NULL,
   specification text NOT NULL DEFAULT '10kg/箱',
+  package_unit text NOT NULL DEFAULT '箱',
   box_weight_kg numeric(12,3) NOT NULL DEFAULT 10,
   base_unit text NOT NULL DEFAULT 'ton',
   box_conversion_rate numeric(12,3) NOT NULL,

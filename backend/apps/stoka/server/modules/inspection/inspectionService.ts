@@ -5,6 +5,7 @@ import {
   enteredShipmentArrivalPredicate,
 } from '../shared/shipmentArrival.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
+import { planningBufferPercent } from '../shared/inputValidation.js'
 import type { Queryable } from '../../shared/types.js'
 import {
   expandPlanSupplyDemands,
@@ -172,6 +173,10 @@ type RowAccumulator = RowMeta & {
   hasRisk: boolean
 }
 
+export type PlanScenario = Record<string, string>
+
+const MAX_PLAN_SCENARIO_CUSTOMERS = 100
+
 // 周粒度下整周轧差会掩盖“出库日早于到货日”的透支；逐日走余额才能暴露这种断供
 const INTRA_PERIOD_STOCKOUT_EPSILON = 0.0005
 
@@ -197,6 +202,55 @@ function parseFilterList(value: unknown) {
 function parseBoolean(value: unknown) {
   if (value === undefined || value === null || value === '') return false
   return ['1', 'true', 'yes', 'on'].includes(String(value).toLowerCase())
+}
+
+// 推演参数只存在于本次读取中；百分比沿用计划安全库存的精确十进制边界。
+export function parsePlanScenario(value: unknown, options: { includeBaseline?: boolean } = {}): PlanScenario {
+  if (value === undefined || value === null || value === '') return {}
+
+  let candidate: unknown = value
+  if (typeof value === 'string') {
+    try {
+      candidate = JSON.parse(value)
+    } catch {
+      badRequest('计划推演参数必须是 JSON 对象')
+    }
+  }
+  if (!candidate || Array.isArray(candidate) || typeof candidate !== 'object') {
+    badRequest('计划推演参数必须是 JSON 对象')
+  }
+  const prototype = Object.getPrototypeOf(candidate)
+  if (prototype !== Object.prototype && prototype !== null) {
+    badRequest('计划推演参数必须是 JSON 对象')
+  }
+
+  const entries = Object.entries(candidate)
+  if (entries.length > MAX_PLAN_SCENARIO_CUSTOMERS) {
+    badRequest(`计划推演客户不能超过 ${MAX_PLAN_SCENARIO_CUSTOMERS} 个`)
+  }
+
+  const normalized: PlanScenario = Object.create(null) as PlanScenario
+  for (const [customerId, percent] of entries.sort(([left], [right]) => left.localeCompare(right))) {
+    if (!customerId.trim() || customerId.length > 128 || customerId !== customerId.trim()) {
+      badRequest('计划推演客户标识不正确')
+    }
+    const normalizedPercent = planningBufferPercent(percent, '计划推演比例')
+    if (options.includeBaseline || normalizedPercent !== '100.00') normalized[customerId] = normalizedPercent
+  }
+  return normalized
+}
+
+function scenarioPlanShares(
+  scenario: PlanScenario,
+  customerId: string,
+  splitShare: number,
+  bufferedShare: number,
+) {
+  const factor = Number(scenario[customerId] ?? '100.00') / 100
+  const plannedQty = splitShare * factor
+  // 已保存的安全库存增量只保留一次；推演只放大未接管的基础计划需求。
+  const bufferedQty = plannedQty + Math.max(0, bufferedShare - splitShare)
+  return { plannedQty, bufferedQty }
 }
 
 function inClause(params: unknown[], expression: string, values: string[]) {
@@ -350,10 +404,13 @@ function minRiskLevel(left: RiskLevel | null, right: RiskLevel | null): RiskLeve
   return riskRank[left] <= riskRank[right] ? left : right
 }
 
-function statusFromCell(cell: CellAccumulator): MatrixStatus {
+function statusFromCell(cell: CellAccumulator, simulatedFromBalancesOnly = false): MatrixStatus {
   // 期末余量为负即断供，优先级最高，保持与汇总“最早断货”口径一致；
   // 周期内任一日透支（如出库日早于到货日）同样按断供处理
   if (cell.projectedBalanceQty < 0 || cell.intraPeriodStockoutDate) return 'missing'
+  if (simulatedFromBalancesOnly) {
+    return cell.plannedQty > 0 || cell.customerOrderQty > 0 || cell.inboundQty > 0 ? 'covered' : 'none'
+  }
   if (cell.shortageQty > 0) {
     if (cell.shortageRiskLevel === 'P0') return 'missing'
     if (cell.shortageRiskLevel === 'P1') return 'critical'
@@ -752,6 +809,7 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
   const to = requiredDate(query.to, '结束日期')
   const planModel = parsePlanModel(query.planModel)
   const today = observationDate(query.today)
+  const planScenario = parsePlanScenario(query.planScenario)
 
   if (daysBetween(from, to) < 0) {
     badRequest('结束日期不能早于开始日期')
@@ -804,6 +862,7 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
     if (point.demandDate < from || point.demandDate > to) return []
     const row = planRowsBySplit.get(point.splitId)
     if (!row) return []
+    const scenarioShares = scenarioPlanShares(planScenario, row.customerId, point.splitQtyTon, point.bufferedQtyTon)
     return [{
       splitId: row.splitId,
       planId: row.planId,
@@ -820,8 +879,8 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
       remainingEndDate: row.remainingEndDate,
       periodStart: point.demandDate,
       periodEnd: point.demandDate,
-      periodPlannedQtyTon: toFixedTon(point.splitQtyTon),
-      periodBufferedQtyTon: toFixedTon(point.bufferedQtyTon),
+      periodPlannedQtyTon: toFixedTon(scenarioShares.plannedQty),
+      periodBufferedQtyTon: toFixedTon(scenarioShares.bufferedQty),
       splitQtyTon: toFixedTon(row.splitQtyTon),
       bufferedQtyTon: toFixedTon(row.bufferedQtyTon),
     }]
@@ -865,6 +924,7 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
       today,
       planModel,
       planModelLabel: planModelLabel(planModel),
+      planScenario,
     },
     orders: orders.rows.map((row) => ({
       id: row.id,
@@ -916,6 +976,8 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
   }
   const grain = grainText as FullMatrixGrain
   const periods = buildFullMatrixPeriods(from, to, grain)
+  const planScenario = parsePlanScenario(query.planScenario)
+  const hasPlanScenario = Object.keys(planScenario).length > 0
   const customerIds = parseFilterList(query.customerIds)
   const productIds = parseFilterList(query.productIds)
   const warehouseIds = parseFilterList(query.warehouseIds)
@@ -1152,9 +1214,10 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
         warehouseCode: warehouse.warehouse_code,
         warehouseName: warehouse.warehouse_name,
       })
-      row.cells[periodKey].plannedQty += splitShare
-      row.cells[periodKey].bufferedPlannedQty += bufferedShare
-      addDailyQty(row.dailyDemandQty, date, splitShare)
+      const scenarioShares = scenarioPlanShares(planScenario, planRow.customerId, splitShare, bufferedShare)
+      row.cells[periodKey].plannedQty += scenarioShares.plannedQty
+      row.cells[periodKey].bufferedPlannedQty += scenarioShares.bufferedQty
+      addDailyQty(row.dailyDemandQty, date, scenarioShares.plannedQty)
     },
   })
 
@@ -1176,32 +1239,35 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
     addDailyQty(row.dailyInboundQty, inboundDate, toNumber(inbound.qty))
   }
 
-  for (const shortage of shortages.rows) {
-    const periodKey = periodKeyForDate(shortage.event_date, periods)
-    if (!periodKey) continue
-    const cell = ensureRow(shortage).cells[periodKey]
-    cell.shortageQty += toNumber(shortage.qty)
-    cell.shortageRiskLevel = minRiskLevel(cell.shortageRiskLevel, normalizeRiskLevel(shortage.risk_level))
-  }
-
   const countedAlertIds = new Set<string>()
-  for (const alert of alerts.rows) {
-    const periodKey = periodKeyForDate(alert.event_date ?? from, periods)
-    if (!periodKey) continue
-    const product = productMetaById.get(alert.product_id)
-    const warehouse = warehouseMetaById.get(alert.warehouse_id)
-    if (!product || !warehouse) continue
-    const cell = ensureRow({
-      productId: product.id,
-      productCode: product.product_code,
-      productName: product.product_name,
-      warehouseId: warehouse.id,
-      warehouseCode: warehouse.warehouse_code,
-      warehouseName: warehouse.warehouse_name,
-    }).cells[periodKey]
-    cell.openAlertCount += 1
-    cell.alertRiskLevel = minRiskLevel(cell.alertRiskLevel, normalizeRiskLevel(alert.risk_level))
-    countedAlertIds.add(alert.id)
+  // 缺口和告警是持久化的基准计算结果；客户计划推演不写库，不能把基准风险伪装成推演结果。
+  if (!hasPlanScenario) {
+    for (const shortage of shortages.rows) {
+      const periodKey = periodKeyForDate(shortage.event_date, periods)
+      if (!periodKey) continue
+      const cell = ensureRow(shortage).cells[periodKey]
+      cell.shortageQty += toNumber(shortage.qty)
+      cell.shortageRiskLevel = minRiskLevel(cell.shortageRiskLevel, normalizeRiskLevel(shortage.risk_level))
+    }
+
+    for (const alert of alerts.rows) {
+      const periodKey = periodKeyForDate(alert.event_date ?? from, periods)
+      if (!periodKey) continue
+      const product = productMetaById.get(alert.product_id)
+      const warehouse = warehouseMetaById.get(alert.warehouse_id)
+      if (!product || !warehouse) continue
+      const cell = ensureRow({
+        productId: product.id,
+        productCode: product.product_code,
+        productName: product.product_name,
+        warehouseId: warehouse.id,
+        warehouseCode: warehouse.warehouse_code,
+        warehouseName: warehouse.warehouse_name,
+      }).cells[periodKey]
+      cell.openAlertCount += 1
+      cell.alertRiskLevel = minRiskLevel(cell.alertRiskLevel, normalizeRiskLevel(alert.risk_level))
+      countedAlertIds.add(alert.id)
+    }
   }
 
   const warehouseProductKeys = new Map<string, { warehouseId: string; productId: string }>()
@@ -1244,6 +1310,8 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
 
       balance += cell.inboundQty
       balance -= projectedDemandQty
+      // Do not label sub-precision floating-point residuals as scenario stockouts.
+      if (hasPlanScenario && Math.abs(balance) < INTRA_PERIOD_STOCKOUT_EPSILON) balance = 0
       cell.uncoveredPlannedQty = uncoveredPlannedQty
       cell.projectedDemandQty = projectedDemandQty
       cell.projectedBalanceQty = balance
@@ -1252,11 +1320,13 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
         : row.dailyConsumptionQty > 0
           ? balance / row.dailyConsumptionQty
           : null
-      cell.riskLevel = minRiskLevel(
-        minRiskLevel(cell.shortageRiskLevel, cell.alertRiskLevel),
-        balance < 0 || cell.intraPeriodStockoutDate ? 'P1' : null,
-      )
-      cell.status = statusFromCell(cell)
+      cell.riskLevel = hasPlanScenario
+        ? (balance < 0 || cell.intraPeriodStockoutDate ? 'P1' : null)
+        : minRiskLevel(
+          minRiskLevel(cell.shortageRiskLevel, cell.alertRiskLevel),
+          balance < 0 || cell.intraPeriodStockoutDate ? 'P1' : null,
+        )
+      cell.status = statusFromCell(cell, hasPlanScenario)
 
       if (cell.projectedBalanceQty < row.lowestProjectedBalanceQty) {
         row.lowestProjectedBalanceQty = cell.projectedBalanceQty
@@ -1304,6 +1374,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
     planModel,
     planModelLabel: planModelLabel(planModel),
     planPostingMode: 'linear',
+    planScenario,
     calculationRunId: latestRun.rows[0]?.id ?? null,
     asOf: latestRun.rows[0]?.created_at ?? null,
     filters: { customerIds, productIds, warehouseIds, riskOnly },

@@ -281,6 +281,13 @@
       "when": 1788425622847,
       "tag": "0039_steep_scarlet_spider",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1788499530388,
+      "tag": "0040_ambiguous_ser_duncan",
+      "breakpoints": true
     }
   ]
 }

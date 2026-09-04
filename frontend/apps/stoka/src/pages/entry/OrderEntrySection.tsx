@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import { AlertTriangle, Check, Download, Edit3, History, Minus, Plus, Save, Trash2, Upload, X } from 'lucide-react'
-import { ActualPickupRow, AppData, User } from '../../types'
+import { ActualPickupRow, AppData, Product, User } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
-import { activeWarehouses, customerProducts, displayDate, n, productName, ton, warehouseName } from '../../utils/format'
+import { activeWarehouses, customerProducts, displayDate, kg, n, productName, productPackageUnit, ton, warehouseName } from '../../utils/format'
 import {
   Button,
   Checkbox,
@@ -64,6 +64,10 @@ type PickupImportSummary = {
   overwriteRows: number
   skippedRows: number
   errorRows: number
+}
+
+function productOptionLabel(product: Product) {
+  return `${product.product_name} / ${product.specification} / ${kg(product.box_weight_kg)}kg/${productPackageUnit(product)}`
 }
 
 function orderStatus(row: ActualPickupRow) {
@@ -414,7 +418,7 @@ export function OrderEntrySection({
         ariaLabel="编辑 SKU"
         selectedValues={editingOrder.form.productId ? [editingOrder.form.productId] : []}
         onSelectedValuesChange={(values) => updateEditForm({ productId: values[0] ?? '' })}
-        options={customerProducts(data, editingOrder.customerId).map((product) => ({ value: product.id, label: `${product.product_name} / ${product.specification}` }))}
+        options={customerProducts(data, editingOrder.customerId).map((product) => ({ value: product.id, label: productOptionLabel(product) }))}
         allLabel="请选择"
         triggerClassName="choice-select-trigger table-input table-input--wide"
       />
@@ -442,7 +446,7 @@ export function OrderEntrySection({
     return (
       <input
         className="table-input table-input--number"
-        aria-label="编辑订单箱数"
+        aria-label="编辑订单整包装数"
         type="number"
         min="1"
         max="2147483647"
@@ -550,13 +554,13 @@ export function OrderEntrySection({
                 ariaLabel="批量修改 SKU"
                 selectedValues={bulkOrderEditForm.productId ? [bulkOrderEditForm.productId] : []}
                 onSelectedValuesChange={(values) => setBulkOrderEditForm((current) => ({ ...current, productId: values[0] ?? '' }))}
-                options={customerProducts(data, customerId).map((product) => ({ value: product.id, label: `${product.product_name} / ${product.specification}` }))}
+                options={customerProducts(data, customerId).map((product) => ({ value: product.id, label: productOptionLabel(product) }))}
                 allLabel="不修改"
               />
             </div>
             <Field label="出货日期" type="date" value={bulkOrderEditForm.outboundDate} onChange={(outboundDate) => setBulkOrderEditForm((current) => ({ ...current, outboundDate }))} />
             <label className="field"><span>订单吨数</span><input aria-label="批量修改订单吨数" type="number" min="0.001" max="999999999.999" step="0.001" value={bulkOrderEditForm.qtyTon} onChange={(event) => setBulkOrderEditForm((current) => ({ ...current, qtyTon: event.target.value }))} /></label>
-            <label className="field"><span>订单箱数</span><input aria-label="批量修改订单箱数" type="number" min="1" max="2147483647" step="1" value={bulkOrderEditForm.boxQty} onChange={(event) => setBulkOrderEditForm((current) => ({ ...current, boxQty: event.target.value }))} /></label>
+            <label className="field"><span>订单整包装数</span><input aria-label="批量修改订单整包装数" type="number" min="1" max="2147483647" step="1" value={bulkOrderEditForm.boxQty} onChange={(event) => setBulkOrderEditForm((current) => ({ ...current, boxQty: event.target.value }))} /></label>
             <CheckboxField label="修改备注" checked={bulkOrderEditForm.updateRemark} onCheckedChange={(updateRemark) => setBulkOrderEditForm((current) => ({ ...current, updateRemark: Boolean(updateRemark) }))} />
             <Field disabled={!bulkOrderEditForm.updateRemark} label="备注" value={bulkOrderEditForm.remark} onChange={(remark) => setBulkOrderEditForm((current) => ({ ...current, remark }))} />
             <FormActions><Button disabled={busy} type="submit" variant="primary">修改所选订单</Button><Button disabled={busy} onClick={() => setBulkEditingOrders(false)}>取消</Button></FormActions>
@@ -586,7 +590,7 @@ export function OrderEntrySection({
                   ariaLabel="订单 SKU"
                   selectedValues={editingOrder.form.productId ? [editingOrder.form.productId] : []}
                   onSelectedValuesChange={(values) => updateEditForm({ productId: values[0] ?? '' })}
-                  options={customerProducts(data, editingOrder.customerId).map((product) => ({ value: product.id, label: `${product.product_name} / ${product.specification}` }))}
+                  options={customerProducts(data, editingOrder.customerId).map((product) => ({ value: product.id, label: productOptionLabel(product) }))}
                   allLabel="请选择"
                 />
               </div>
@@ -596,8 +600,8 @@ export function OrderEntrySection({
                 <input required aria-label="订单吨数" type="number" min="0.001" max="999999999.999" step="0.001" value={editingOrder.form.qtyTon} onChange={(event) => updateEditForm({ qtyTon: event.target.value, boxQty: '' })} />
               </label>
               <label className="field">
-                <span>订单箱数</span>
-                <input aria-label="订单箱数" type="number" min="1" max="2147483647" step="1" value={editingOrder.form.boxQty} onChange={(event) => updateEditForm({ boxQty: event.target.value })} />
+                <span>订单整包装数</span>
+                <input aria-label="订单整包装数" type="number" min="1" max="2147483647" step="1" value={editingOrder.form.boxQty} onChange={(event) => updateEditForm({ boxQty: event.target.value })} />
               </label>
               <Field label="订单备注" value={editingOrder.form.remark} onChange={(remark) => updateEditForm({ remark })} />
               <FormActions>
@@ -665,7 +669,7 @@ export function OrderEntrySection({
               { key: 'warehouse', title: '港口大仓', width: 'identity', render: (row) => editableWarehouse(row as unknown as OrderTableRow) },
               { key: 'product', title: 'SKU', width: 'identity', render: (row) => editableProduct(row as unknown as OrderTableRow) },
               { key: 'qty', title: '订单吨数', width: 'quantity', render: (row) => editableQty(row as unknown as OrderTableRow) },
-              { key: 'boxes', title: '箱数', width: 'quantity', render: (row) => editableBoxQty(row as unknown as OrderTableRow) },
+              { key: 'boxes', title: '整包装数', width: 'quantity', render: (row) => editableBoxQty(row as unknown as OrderTableRow) },
               { key: 'remark', title: '备注', width: 'wide-content', render: (row) => editableRemark(row as unknown as OrderTableRow) },
               {
                 key: 'status',

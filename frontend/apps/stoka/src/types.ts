@@ -37,6 +37,8 @@ export type Product = {
   product_name: string
   product_family: string
   specification: string
+  /** 包装单位；旧产品未返回时按“箱”兼容。 */
+  package_unit?: string
   box_weight_kg: string
   box_conversion_rate: string
   shelf_life_days: number | null

@@ -1,10 +1,11 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData } from '../../types'
 import { ProductPage, WarehousePage } from './MasterDataPage'
+import { postJson } from '../../api/client'
 
 vi.mock('../../api/client', () => ({
   deleteJson: vi.fn(),
@@ -45,6 +46,25 @@ describe('MasterDataPage', () => {
 
     expect(screen.queryByText('同类替代')).not.toBeInTheDocument()
     expect(screen.queryByText('可替代')).not.toBeInTheDocument()
+  })
+
+  it('creates a SKU with its selected packaging unit and per-package weight', async () => {
+    const user = userEvent.setup()
+    vi.mocked(postJson).mockResolvedValueOnce({})
+    render(<ProductPage data={masterData} reload={vi.fn(async () => undefined)} />)
+
+    await user.click(screen.getByRole('button', { name: /新增产品/ }))
+    await user.type(screen.getByLabelText('产品名称'), '桶装起酥油')
+    await user.click(screen.getByRole('combobox', { name: '选择包装单位' }))
+    await user.click(await screen.findByRole('option', { name: '桶' }))
+    await user.type(screen.getByLabelText('每包装净重 kg'), '20')
+    await user.click(within(screen.getByRole('dialog', { name: '新增产品规格' })).getByRole('button', { name: '新增产品' }))
+
+    expect(postJson).toHaveBeenCalledWith('/api/products', expect.objectContaining({
+      productName: '桶装起酥油',
+      packageUnit: '桶',
+      boxWeightKg: '20.000',
+    }))
   })
 
   it('keeps product and warehouse management on separate pages', () => {

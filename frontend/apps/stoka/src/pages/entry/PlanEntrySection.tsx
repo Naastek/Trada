@@ -12,6 +12,7 @@ import {
   parameterInputText,
   planLifecycleOptions,
   productName,
+  productPackageUnit,
   todayLocalDate,
   ton,
   warehouseName,
@@ -110,8 +111,9 @@ function currentMonthPlanPeriod() {
   }
 }
 
-function productLabel(product: { product_name: string; product_code?: string; specification?: string }) {
-  return `${product.product_name}${product.product_code ? ` / ${product.product_code}` : ''}${product.specification ? ` / ${product.specification}` : ''}`
+function productLabel(product: Pick<Product, 'product_name' | 'product_code' | 'specification' | 'box_weight_kg' | 'package_unit'>) {
+  const packageUnit = productPackageUnit(product)
+  return `${product.product_name}${product.product_code ? ` / ${product.product_code}` : ''}${product.specification ? ` / ${product.specification}` : ''} / ${n(product.box_weight_kg)}kg/${packageUnit}`
 }
 
 function buildTemplateSplit(
@@ -715,7 +717,7 @@ export function PlanEntrySection({
           { key: 'period', title: '周期', width: 'date', render: (row) => displayDateRange(String(row.planStartDate), String(row.planEndDate)) },
           { key: 'product', title: '需求首选 SKU', width: 'identity', render: (row) => productName(data, String(row.productId)) },
           { key: 'qty', title: '计划吨数', width: 'quantity', render: (row) => ton(row.totalQtyTon) },
-          { key: 'boxes', title: '箱数', width: 'quantity', render: (row) => Number(row.totalBoxQty ?? 0).toLocaleString('zh-CN') },
+          { key: 'boxes', title: '整包装数', width: 'quantity', render: (row) => Number(row.totalBoxQty ?? 0).toLocaleString('zh-CN') },
           { key: 'buffer', title: '预留库存百分比 / 备货量', width: 'wide-content', render: (row) => `${Number(row.planningBufferPct ?? 0)}% · ${ton(row.totalBufferedQtyTon)} 吨 (+${ton(row.totalBufferExtraQtyTon)})` },
           { key: 'split', title: '大仓明细', width: 'wide-content', render: (row) => splitSummary(row as unknown as CustomerPlanRow) },
           { key: 'lifecycle', title: '状态', width: 'status', render: (row) => lifecycleCell(row as unknown as CustomerPlanRow) },
@@ -837,7 +839,7 @@ export function PlanEntrySection({
         <Modal className="plan-entry-modal" title="新增计划" open={showPlanModal} onClose={() => setShowPlanModal(false)}>
           <div className="plan-entry-layout plan-entry-layout--modal">
             <div className="plan-entry-form-pane">
-              <Panel title="计划信息" titleHint="每次录入一个客户的一个 SKU；选择分摊模板后会按整箱折算箱数，吨数跟随箱数调整">
+              <Panel title="计划信息" titleHint="每次录入一个客户的一个 SKU；选择分摊模板后按整包装数拆分，吨数随 SKU 包装规格换算">
                 <FormGrid onSubmit={(event) => void submit(event)}>
                   <SelectField
                     label="需求首选 SKU"
@@ -855,8 +857,8 @@ export function PlanEntrySection({
                     <input required aria-label="计划总量吨" type="number" min="0.001" max="999999999.999" step="0.001" value={form.totalQtyTon} onBlur={() => applyTemplateSplit(templateId, true)} onChange={(event) => setForm({ ...form, totalQtyTon: event.target.value, totalBoxQty: '' })} />
                   </label>
                   <label className="field">
-                    <span>计划总箱数</span>
-                    <input aria-label="计划总箱数" type="number" min="1" max="2147483647" step="1" value={form.totalBoxQty} onChange={(event) => setForm({ ...form, totalBoxQty: event.target.value })} />
+                    <span>计划总包装数</span>
+                    <input aria-label="计划总包装数" type="number" min="1" max="2147483647" step="1" value={form.totalBoxQty} onChange={(event) => setForm({ ...form, totalBoxQty: event.target.value })} />
                   </label>
                   <label className="field">
                     <span>预留库存百分比 %</span>
@@ -883,8 +885,8 @@ export function PlanEntrySection({
                     </Button>
                   </FormActions>
                   <FormSummary>
-                    总箱数：<strong>{totalBoxes > 0 ? totalBoxes.toLocaleString('zh-CN') : '-'}</strong>
-                    <span>已拆分 {ton(splitTotalQty)} 吨 / {splitTotalBoxes.toLocaleString('zh-CN')} 箱</span>
+                    总包装数：<strong>{totalBoxes > 0 ? totalBoxes.toLocaleString('zh-CN') : '-'}</strong>
+                    <span>已拆分 {ton(splitTotalQty)} 吨 / {splitTotalBoxes.toLocaleString('zh-CN')} 个整包装</span>
                   </FormSummary>
                   <FormActions>
                     <Button icon={<Plus size={15} />} type="submit" variant="primary">保存客户计划</Button>
@@ -916,10 +918,10 @@ export function PlanEntrySection({
                         }}
                       />
                     ) },
-                    { key: 'box', title: '箱数', width: 'quantity', render: (row) => (
+                    { key: 'box', title: '整包装数', width: 'quantity', render: (row) => (
                       <input
                         className="table-input table-input--number"
-                        aria-label={`${warehouseName(data, String(row.warehouseId))}拆分箱数`}
+                        aria-label={`${warehouseName(data, String(row.warehouseId))}拆分整包装数`}
                         type="number"
                         min="1"
                         max="2147483647"
@@ -964,8 +966,8 @@ export function PlanEntrySection({
                       <input required aria-label="编辑计划总量吨" type="number" min="0.001" max="999999999.999" step="0.001" value={editingPlan.form.totalQtyTon} onChange={(event) => updateEditingPlanForm({ totalQtyTon: event.target.value, totalBoxQty: '' })} />
                     </label>
                     <label className="field">
-                      <span>编辑计划总箱数</span>
-                      <input aria-label="编辑计划总箱数" type="number" min="1" max="2147483647" step="1" value={editingPlan.form.totalBoxQty} onChange={(event) => updateEditingPlanForm({ totalBoxQty: event.target.value })} />
+                      <span>编辑计划总包装数</span>
+                      <input aria-label="编辑计划总包装数" type="number" min="1" max="2147483647" step="1" value={editingPlan.form.totalBoxQty} onChange={(event) => updateEditingPlanForm({ totalBoxQty: event.target.value })} />
                     </label>
                     <label className="field">
                       <span>编辑预留库存百分比</span>
@@ -1000,13 +1002,13 @@ export function PlanEntrySection({
                           />
                         )
                       } },
-                      { key: 'box', title: '箱数', width: 'quantity', render: (row) => {
+                      { key: 'box', title: '整包装数', width: 'quantity', render: (row) => {
                         const warehouseId = String(row.warehouseId)
                         const label = warehouseName(data, warehouseId)
                         return (
                           <input
                             className="table-input table-input--number"
-                            aria-label={`编辑${label}拆分箱数`}
+                            aria-label={`编辑${label}拆分整包装数`}
                             type="number"
                             min="1"
                             max="2147483647"
@@ -1030,7 +1032,7 @@ export function PlanEntrySection({
             columns={[
               { key: 'warehouse', title: '港口大仓', width: 'identity', render: (row) => warehouseName(data, String(row.warehouseId)) },
               { key: 'splitQty', title: '拆分吨数', width: 'quantity', render: (row) => ton(row.splitQtyTon) },
-              { key: 'splitBox', title: '拆分箱数', width: 'quantity', render: (row) => Number(row.splitBoxQty ?? 0).toLocaleString('zh-CN') },
+              { key: 'splitBox', title: '拆分整包装数', width: 'quantity', render: (row) => Number(row.splitBoxQty ?? 0).toLocaleString('zh-CN') },
               { key: 'bufferedQty', title: '预留后吨数', width: 'quantity', render: (row) => ton(row.bufferedQtyTon) },
               { key: 'bufferExtra', title: '额外预留量', width: 'quantity', render: (row) => `+${ton(row.bufferExtraQtyTon)}` },
             ]}

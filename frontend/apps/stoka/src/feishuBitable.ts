@@ -39,13 +39,15 @@ export type FeishuBitablePublicStatus = {
       productMapping?: Record<string, string>
       customerMapping?: Record<string, string>
       warehouseMapping?: Record<string, string>
-      unitMapping?: Record<string, 'box' | 'kilogram' | 'ton'>
+      /** `box`、`kilogram`、`ton` 或 `package:<SKU 包装单位>`。 */
+      unitMapping?: Record<string, string>
     }
     orders: Record<string, string> & {
       productMapping?: Record<string, string>
       customerMapping?: Record<string, string>
       warehouseMapping?: Record<string, string>
-      unitMapping?: Record<string, 'box' | 'kilogram' | 'ton'>
+      /** `box`、`kilogram`、`ton` 或 `package:<SKU 包装单位>`。 */
+      unitMapping?: Record<string, string>
     }
   }
   tables: {

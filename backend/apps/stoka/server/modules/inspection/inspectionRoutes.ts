@@ -1,7 +1,8 @@
 import type { Request } from 'express'
 import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
+import { badRequest } from '../../shared/errors.js'
 import { assertCanAccessCustomer, getCustomerScope, requireAuth, requirePermission } from '../auth/permissions.js'
-import { getFullMatrix, getFullMatrixDetail, getSkuTrend } from './inspectionService.js'
+import { getFullMatrix, getFullMatrixDetail, getSkuTrend, parsePlanScenario } from './inspectionService.js'
 
 async function scopedQuery(request: Request) {
   const query: Record<string, unknown> = { ...request.query }
@@ -12,6 +13,14 @@ async function scopedQuery(request: Request) {
     const scope = await getCustomerScope(request.pool, request.currentUser)
     if (scope.restricted) query.customerIds = scope.customerIds
   }
+  const planScenario = parsePlanScenario(query.planScenario, { includeBaseline: true })
+  for (const customerId of Object.keys(planScenario)) {
+    // 与其它 inspection 客户筛选相同，先按当前用户范围拒绝越权目标。
+    await assertCanAccessCustomer(request.pool, request.currentUser, customerId)
+    const customer = await request.pool.query('select 1 from customers where id = $1', [customerId])
+    if (customer.rowCount === 0) badRequest('计划推演客户不存在')
+  }
+  query.planScenario = planScenario
   return query
 }
 

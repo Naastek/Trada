@@ -1,0 +1,1 @@
+ALTER TABLE "products" ADD COLUMN "package_unit" text DEFAULT '箱' NOT NULL;

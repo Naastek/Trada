@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import { schemaSql } from '../../db/schemaSql'
 import { insertCurrentWeeklyShipmentFixture } from '../../../tests/fixtures/weeklyShipments'
-import { getFullMatrix, getSkuTrend } from './inspectionService'
+import { getFullMatrix, getFullMatrixDetail, getSkuTrend } from './inspectionService'
 
 async function createTestPool() {
   const db = newDb({ autoCreateForeignKeyIndices: true })
@@ -169,6 +169,100 @@ describe('getFullMatrix', () => {
       riskLevel: 'P1',
     })
     expect(cell.inboundEvents).toEqual([{ date: '2026-06-21', qtyTon: '80.000' }])
+  })
+
+  it('does not report a stockout from fractional percentage rounding noise', async () => {
+    const pool = await createTestPool()
+    await pool.query('delete from actual_pickups')
+    await pool.query("update inventories set on_hand_qty_ton = 0.3, available_qty_ton = 0.3 where id = 'INV-1'")
+    await pool.query(`insert into customer_plans
+      (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
+       planning_buffer_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton)
+      values ('PLAN-ROUNDING', 'CUST-1', 'PROD-1', '2026-06-01', '2026-06-01', 0.2, 20, 120, 0.24, 0.04)`)
+    await pool.query(`insert into customer_plan_splits
+      (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty,
+       buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
+      values ('SPLIT-ROUNDING', 'PLAN-ROUNDING', 'CUST-1', 'WH-SH', 'PROD-1', 0.2, 20, 0.24, 24, 0.04)`)
+    const result = await getFullMatrix(pool, {
+      from: '2026-06-01', to: '2026-06-01', today: '2026-06-01', grain: 'day',
+      planModel: 'daily_linear', planScenario: { 'CUST-1': '150' },
+    })
+    expect(result.rows[0].cells['2026-06-01']).toMatchObject({
+      projectedBalanceQtyTon: '0.000', status: 'covered', riskLevel: null, intraPeriodStockoutDate: null,
+    })
+    expect(result.summary.earliestStockoutDate).toBeNull()
+  })
+
+  it('simulates only the uncovered plan tail and keeps the saved buffer increment separate', async () => {
+    const pool = await createTestPool()
+    await pool.query('delete from actual_pickups')
+    await pool.query('delete from shipments')
+    await pool.query("update inventories set on_hand_qty_ton = 60, available_qty_ton = 60 where id = 'INV-1'")
+    await pool.query(
+      `insert into customer_plans
+        (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
+         planning_buffer_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton)
+       values ('PLAN-SCENARIO-SERVICE', 'CUST-1', 'PROD-1', '2026-06-01', '2026-06-07', 70, 7000,
+         120, 84, 14)`,
+    )
+    await pool.query(
+      `insert into customer_plan_splits
+        (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty,
+         buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
+       values ('PLAN-SCENARIO-SERVICE-SPLIT', 'PLAN-SCENARIO-SERVICE', 'CUST-1', 'WH-SH', 'PROD-1', 70, 7000,
+         84, 8400, 14)`,
+    )
+    await pool.query(
+      `insert into actual_pickups
+        (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
+       values ('ORDER-SCENARIO-TAKEOVER', 'CUST-1', 'WH-SH', 'PROD-1', '2026-06-02', 10, 1000, 'posted', 'manual')`,
+    )
+    const before = await pool.query<{ plans: string; orders: string; inventory: string }>(
+      `select
+         (select count(*) from customer_plans)::text as plans,
+         (select count(*) from actual_pickups)::text as orders,
+         (select sum(on_hand_qty_ton)::text from inventories) as inventory`,
+    )
+
+    const matrix = await getFullMatrix(pool, {
+      from: '2026-06-01',
+      to: '2026-06-07',
+      grain: 'week',
+      today: '2026-06-01',
+      planScenario: { 'CUST-1': '150' },
+    })
+    const cell = matrix.rows[0].cells['2026-06-01']
+    expect(matrix.planScenario).toEqual({ 'CUST-1': '150.00' })
+    expect(cell).toMatchObject({
+      customerOrderQtyTon: '10.000',
+      plannedQtyTon: '75.000',
+      bufferedPlannedQtyTon: '85.000',
+      projectedBalanceQtyTon: '-25.000',
+      intraPeriodStockoutDate: '2026-06-03',
+      status: 'missing',
+    })
+
+    const detail = await getFullMatrixDetail(pool, {
+      customerId: 'CUST-1',
+      productId: 'PROD-1',
+      warehouseId: 'WH-SH',
+      from: '2026-06-01',
+      to: '2026-06-07',
+      today: '2026-06-01',
+      planScenario: { 'CUST-1': '150' },
+    })
+    expect(detail.context.planScenario).toEqual({ 'CUST-1': '150.00' })
+    expect(detail.orders.map((order) => order.qtyTon)).toEqual(['10.000'])
+    expect(detail.plans.reduce((sum, plan) => sum + Number(plan.periodPlannedQtyTon), 0)).toBe(75)
+    expect(detail.plans.reduce((sum, plan) => sum + Number(plan.periodBufferedQtyTon), 0)).toBe(85)
+
+    const after = await pool.query<{ plans: string; orders: string; inventory: string }>(
+      `select
+         (select count(*) from customer_plans)::text as plans,
+         (select count(*) from actual_pickups)::text as orders,
+         (select sum(on_hand_qty_ton)::text from inventories) as inventory`,
+    )
+    expect(after.rows).toEqual(before.rows)
   })
 })
 

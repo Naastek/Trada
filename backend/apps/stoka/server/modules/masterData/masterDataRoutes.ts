@@ -49,7 +49,7 @@ export function createMasterDataRoutes() {
   router.get('/products', requireAuth, async (request, response, next) => {
     try {
       const result = await request.pool.query(
-        `select id, product_code, product_name, product_family, specification, box_weight_kg,
+        `select id, product_code, product_name, product_family, specification, package_unit, box_weight_kg,
                 base_unit, box_conversion_rate, shelf_life_days, min_production_qty,
                 status, created_at, updated_at
          from products

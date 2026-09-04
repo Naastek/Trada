@@ -15,6 +15,11 @@ export const MOCK_FIELD_MAPPING = {
 }
 
 export function createMockFeishuBitableClient(): FeishuBitableClient {
+  // Opt-in fixture for the isolated local acceptance database; default mocks stay stable.
+  const packagingDemo = ['development', 'test'].includes(process.env.NODE_ENV ?? '')
+    && process.env.STOKA_FEISHU_BITABLE_MOCK_SCENARIO === 'packaging'
+  const packagingFields = { 产品: '包装验收示例油（桶装）', 数量: 50, 单位: '桶' }
+
   const planFields = [...Object.values(DEFAULT_PLAN_FIELD_MAPPING), MANUAL_QUANTITY_FIELD, MANUAL_UNIT_FIELD].map((fieldName, index) => ({
     fieldId: `fld-plan-${index}`,
     fieldName,
@@ -59,7 +64,17 @@ export function createMockFeishuBitableClient(): FeishuBitableClient {
             [MANUAL_UNIT_FIELD]: '箱',
             [DEFAULT_PLAN_FIELD_MAPPING.templateName]: '默认模板',
           },
-        }]
+        }, ...(packagingDemo ? [{
+          recordId: 'rec-stoka-packaging-plan-barrel',
+          fields: {
+            [DEFAULT_PLAN_FIELD_MAPPING.customer]: '塔斯汀',
+            [DEFAULT_PLAN_FIELD_MAPPING.planDate]: '2026-10-01',
+            [DEFAULT_PLAN_FIELD_MAPPING.warehouse]: '上海仓',
+            [DEFAULT_PLAN_FIELD_MAPPING.planStartDate]: '2026-10-01',
+            [DEFAULT_PLAN_FIELD_MAPPING.planEndDate]: '2026-10-31',
+            ...packagingFields,
+          },
+        }] : [])]
       }
       if (tableId === MOCK_ORDER_TABLE_ID) {
         return [{
@@ -74,7 +89,15 @@ export function createMockFeishuBitableClient(): FeishuBitableClient {
             [MANUAL_UNIT_FIELD]: '箱',
             [DEFAULT_ORDER_FIELD_MAPPING.remark]: '本地 Mock 订单，不是真实飞书数据',
           },
-        }]
+        }, ...(packagingDemo ? [{
+          recordId: 'rec-stoka-packaging-order-barrel',
+          fields: {
+            [DEFAULT_ORDER_FIELD_MAPPING.customer]: '塔斯汀',
+            [DEFAULT_ORDER_FIELD_MAPPING.warehouse]: '上海仓',
+            [DEFAULT_ORDER_FIELD_MAPPING.outboundDate]: '2026-09-10',
+            ...packagingFields,
+          },
+        }] : [])]
       }
       throw new Error(`本地 Mock 不包含表格 ${tableId}`)
     },

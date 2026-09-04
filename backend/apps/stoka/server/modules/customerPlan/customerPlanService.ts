@@ -14,12 +14,14 @@ import { logOperation } from '../operationLog/operationLogService.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
 import { nonNegativeNumeric12Scale3, planningBufferPercent, positiveNumeric12Scale3, requiredCalendarDate } from '../shared/inputValidation.js'
 import { allocateRoundedProductQuantities, resolveProductQuantity } from '../shared/productQuantity.js'
+import { assertExpectedProductPackaging } from '../shared/productPackaging.js'
 
 const postgresInt32Maximum = 2_147_483_647
 
 type ProductRow = {
   id: string
   box_weight_kg: string
+  package_unit?: string
 }
 
 type CustomerPlanRow = {
@@ -97,6 +99,8 @@ type CustomerPlanDefaults = {
   source?: string
   status?: string
   feishuRecordId?: string | null
+  expectedPackageUnit?: unknown
+  expectedPackageWeightKg?: unknown
   splits?: Array<Record<string, unknown>>
 }
 
@@ -150,7 +154,7 @@ async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => 
 
 async function getProduct(pool: Queryable, productId: string): Promise<ProductRow> {
   const result = await pool.query<ProductRow>(
-    "select id, box_weight_kg from products where id = $1 and status = 'active'",
+    "select id, box_weight_kg, package_unit from products where id = $1 and status = 'active' for share",
     [productId],
   )
   const product = result.rows[0]
@@ -206,6 +210,7 @@ async function prepareCustomerPlanInput(
   await assertProductActive(pool, productId)
   await assertCustomerProductBinding(pool, customerId, productId)
   const product = await getProduct(pool, productId)
+  assertExpectedProductPackaging(input, product)
   const totalQtyInput = input.totalBoxQty !== undefined && input.totalQtyTon === undefined
     ? undefined
     : input.totalQtyTon ?? defaults.totalQtyTon

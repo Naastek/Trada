@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Edit3, Plus, Trash2 } from 'lucide-react'
 import { OWNED_WAREHOUSE_TYPE, Product, WarehouseRow, AppData } from '../../types'
 import { postJson, patchJson, deleteJson } from '../../api/client'
-import { n, numberInputText, kg, boxRate, activeStatusOptions, productSupplyStatusOptions, warehouseNameFromPort, formatWarehouseName, formatWarehouseType } from '../../utils/format'
+import { n, numberInputText, kg, boxRate, activeStatusOptions, productSupplyStatusOptions, warehouseNameFromPort, formatWarehouseName, formatWarehouseType, productPackageUnit } from '../../utils/format'
 import {
   Button,
   ChoiceSelectControl,
@@ -25,6 +25,27 @@ import { useConfirmDialog } from '@trada/ui/surfaces'
 import { parseNumeric12Scale3Text, parseOptionalPositiveInt32Text } from '../../businessInputValidation'
 type MasterDataSection = 'products' | 'warehouses'
 
+const PACKAGE_UNIT_OPTIONS = [
+  { value: '箱', label: '箱' },
+  { value: '桶', label: '桶' },
+  { value: '袋', label: '袋' },
+  { value: '托盘', label: '托盘' },
+  { value: '车', label: '车' },
+  { value: '__custom__', label: '其他单位…' },
+]
+
+function productPackageUnitForm(row?: Product) {
+  const packageUnit = productPackageUnit(row)
+  return {
+    packageUnit: PACKAGE_UNIT_OPTIONS.some((option) => option.value === packageUnit) ? packageUnit : '__custom__',
+    customPackageUnit: PACKAGE_UNIT_OPTIONS.some((option) => option.value === packageUnit) ? '' : packageUnit,
+  }
+}
+
+function resolvedPackageUnit(product: { packageUnit: string; customPackageUnit: string }) {
+  return product.packageUnit === '__custom__' ? product.customPackageUnit.trim() : product.packageUnit
+}
+
 function MasterDataPage({
   data,
   reload,
@@ -40,6 +61,8 @@ function MasterDataPage({
     productName: string
     productFamily: string
     specification: string
+    packageUnit: string
+    customPackageUnit: string
     boxWeightKg: string
     shelfLifeDays: string
     minProductionQty: string
@@ -62,6 +85,8 @@ function MasterDataPage({
     productName: '',
     productFamily: '起酥油系列',
     specification: '',
+    packageUnit: '箱',
+    customPackageUnit: '',
     boxWeightKg: '',
     shelfLifeDays: '',
     minProductionQty: '',
@@ -95,6 +120,7 @@ function MasterDataPage({
             productName: row.product_name,
             productFamily: row.product_family,
             specification: row.specification,
+            ...productPackageUnitForm(row),
             boxWeightKg: numberInputText(row.box_weight_kg),
             shelfLifeDays: row.shelf_life_days ? String(row.shelf_life_days) : '',
             minProductionQty: row.min_production_qty ? numberInputText(row.min_production_qty) : '',
@@ -102,7 +128,13 @@ function MasterDataPage({
           }
         : blankProduct,
     )
-    if (!row) setShowProductModal(true)
+    setShowProductModal(true)
+  }
+
+  function closeProductModal() {
+    setShowProductModal(false)
+    setEditingProductId(null)
+    setProduct(blankProduct)
   }
 
   function openWarehouse(row?: WarehouseRow) {
@@ -128,7 +160,9 @@ function MasterDataPage({
     setMessage('')
     try {
       if (!product.productName.trim()) throw new Error('请填写产品名称')
-      const boxWeight = parseNumeric12Scale3Text(product.boxWeightKg, '单箱重量', false)
+      const packageUnit = resolvedPackageUnit(product)
+      if (!packageUnit) throw new Error('请填写包装单位')
+      const boxWeight = parseNumeric12Scale3Text(product.boxWeightKg, '每包装净重', false)
       if (!boxWeight.ok) throw new Error(boxWeight.message)
       const shelfLife = parseOptionalPositiveInt32Text(product.shelfLifeDays, '保质期天数')
       if (!shelfLife.ok) throw new Error(shelfLife.message)
@@ -137,10 +171,16 @@ function MasterDataPage({
         : { ok: true as const, value: null }
       if (!minProduction.ok) throw new Error(minProduction.message)
       const payload = {
-        ...product,
+        id: product.id,
+        productCode: product.productCode,
+        productName: product.productName,
+        productFamily: product.productFamily,
+        specification: product.specification,
+        packageUnit,
         boxWeightKg: boxWeight.value,
         shelfLifeDays: shelfLife.value,
         minProductionQty: minProduction.value,
+        status: product.status,
       }
       if (editingProductId) {
         await patchJson(`/api/products/${editingProductId}`, payload)
@@ -148,8 +188,7 @@ function MasterDataPage({
         await postJson('/api/products', payload)
       }
       await reload()
-      setShowProductModal(false)
-      setEditingProductId(null)
+      closeProductModal()
       setMessage(editingProductId ? '产品规格已更新' : '产品已新增')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '保存失败')
@@ -222,24 +261,26 @@ function MasterDataPage({
     <Page title={section === 'products' ? '产品管理' : '仓库管理'}>
       <Stack>
         <Message value={message} />
-        {section === 'products' ? <Modal title={editingProductId ? '编辑产品规格' : '新增产品规格'} open={showProductModal} onClose={() => setShowProductModal(false)}>
+        {section === 'products' ? <Modal title={editingProductId ? '编辑产品规格' : '新增产品规格'} open={showProductModal} onClose={closeProductModal}>
           <FormGrid variant="compact" onSubmit={(event) => void saveProduct(event)}>
               <Field label="产品名称" required value={product.productName} onChange={(productName) => setProduct({ ...product, productName })} />
               <Field label="产品系列" value={product.productFamily} onChange={(productFamily) => setProduct({ ...product, productFamily })} />
-              <Field label="规格" value={product.specification} onChange={(specification) => setProduct({ ...product, specification })} placeholder="16kg/箱" />
+              <Field label="规格说明" value={product.specification} onChange={(specification) => setProduct({ ...product, specification })} placeholder={`例如：16kg/${resolvedPackageUnit(product) || '箱'}`} />
+              <SelectField label="包装单位" value={product.packageUnit} onChange={(packageUnit) => setProduct({ ...product, packageUnit })} options={PACKAGE_UNIT_OPTIONS} sortOptions={false} />
+              {product.packageUnit === '__custom__' ? <Field label="自定义包装单位" required value={product.customPackageUnit} onChange={(customPackageUnit) => setProduct({ ...product, customPackageUnit })} placeholder="例如：罐" /> : null}
               <label className="field">
-                <span>单箱重量 kg</span>
-                <input required aria-label="单箱重量 kg" type="number" min="0.001" max="999999999.999" step="0.001" value={product.boxWeightKg} onChange={(event) => setProduct({ ...product, boxWeightKg: event.target.value })} />
+                <span>每包装净重 kg</span>
+                <input required aria-label="每包装净重 kg" type="number" min="0.001" max="999999999.999" step="0.001" value={product.boxWeightKg} onChange={(event) => setProduct({ ...product, boxWeightKg: event.target.value })} />
               </label>
               <label className="field">
                 <span>保质期天数</span>
                 <input aria-label="保质期天数" type="number" min="1" max="2147483647" step="1" value={product.shelfLifeDays} onChange={(event) => setProduct({ ...product, shelfLifeDays: event.target.value })} />
               </label>
               <SelectField label="供应情况" value={product.status} onChange={(status) => setProduct({ ...product, status })} options={productSupplyStatusOptions} />
-              <FormSummary>系统换算：<strong>{n(product.boxWeightKg) > 0 ? boxRate(1000 / n(product.boxWeightKg)) : '-'}</strong> 箱/吨</FormSummary>
+              <FormSummary>系统换算：<strong>{n(product.boxWeightKg) > 0 ? boxRate(1000 / n(product.boxWeightKg)) : '-'}</strong> {resolvedPackageUnit(product) || '包装单位'}/吨。每个 SKU 必须单独维护固定净重；“车”只有固定装载重量时才可用于自动换算。</FormSummary>
               <FormActions>
                 <Button type="submit" variant="primary">{editingProductId ? '保存产品' : '新增产品'}</Button>
-                <Button onClick={() => setShowProductModal(false)}>取消</Button>
+                <Button onClick={closeProductModal}>取消</Button>
               </FormActions>
             </FormGrid>
         </Modal> : null}
@@ -264,7 +305,7 @@ function MasterDataPage({
         {confirmDialog}
         {section === 'products' ? <Panel
           title="产品规格列表"
-          hint="箱数换算由单箱重量自动计算"
+          hint="按 SKU 的包装单位与每包装净重自动换算；不同包装规格请建立不同 SKU"
           actions={<Button icon={<Plus size={15} />} variant="primary" onClick={() => openProduct()}>新增产品</Button>}
         >
           <DataTable rows={data.products as unknown as Record<string, unknown>[]} columns={[
@@ -274,13 +315,25 @@ function MasterDataPage({
             { key: 'family', title: '系列', width: 'content', render: (row) => editingProductId === row.id ? (
               <input className="table-input" value={product.productFamily} onChange={(event) => setProduct({ ...product, productFamily: event.target.value })} />
             ) : String(row.product_family) },
-            { key: 'spec', title: '规格', width: 'content', render: (row) => editingProductId === row.id ? (
+            { key: 'spec', title: '规格说明', width: 'content', render: (row) => editingProductId === row.id ? (
               <input className="table-input" value={product.specification} onChange={(event) => setProduct({ ...product, specification: event.target.value })} />
             ) : String(row.specification) },
-            { key: 'weight', title: '单箱重量 kg', width: 'quantity', render: (row) => editingProductId === row.id ? (
+            { key: 'unit', title: '包装单位', width: 'content', render: (row) => editingProductId === row.id ? (
+              <ChoiceSelectControl
+                label="包装单位"
+                ariaLabel="编辑包装单位"
+                selectedValues={product.packageUnit ? [product.packageUnit] : []}
+                onSelectedValuesChange={(values) => setProduct({ ...product, packageUnit: values[0] ?? product.packageUnit })}
+                options={PACKAGE_UNIT_OPTIONS}
+                allLabel="请选择"
+                sortOptions={false}
+                triggerClassName="choice-select-trigger table-input"
+              />
+            ) : productPackageUnit(row as unknown as Product) },
+            { key: 'weight', title: '每包装净重 kg', width: 'quantity', render: (row) => editingProductId === row.id ? (
               <input className="table-input table-input--number" required type="number" min="0.001" max="999999999.999" step="0.001" value={product.boxWeightKg} onChange={(event) => setProduct({ ...product, boxWeightKg: event.target.value })} />
             ) : kg(row.box_weight_kg) },
-            { key: 'rate', title: '箱/吨', width: 'quantity', render: (row) => editingProductId === row.id ? (n(product.boxWeightKg) > 0 ? boxRate(1000 / n(product.boxWeightKg)) : '-') : (n(row.box_weight_kg) > 0 ? boxRate(1000 / n(row.box_weight_kg)) : '-') },
+            { key: 'rate', title: '包装单位/吨', width: 'quantity', render: (row) => editingProductId === row.id ? (n(product.boxWeightKg) > 0 ? boxRate(1000 / n(product.boxWeightKg)) : '-') : (n(row.box_weight_kg) > 0 ? boxRate(1000 / n(row.box_weight_kg)) : '-') },
             { key: 'shelf', title: '保质期', width: 'quantity', render: (row) => editingProductId === row.id ? (
               <input className="table-input table-input--number" type="number" min="1" max="2147483647" step="1" value={product.shelfLifeDays} onChange={(event) => setProduct({ ...product, shelfLifeDays: event.target.value })} />
             ) : row.shelf_life_days ? `${row.shelf_life_days} 天` : '-' },

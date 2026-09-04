@@ -318,6 +318,124 @@ describe('full matrix inspection', () => {
     expect(response.body.summary.openAlertCount).toBe(1)
   })
 
+  it('uses simulated balances instead of persisted shortages and alerts when a plan scenario is active', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await pool.query('delete from actual_pickups')
+    await pool.query('delete from shipments')
+    await pool.query('delete from inventories')
+    await pool.query('delete from customer_plans')
+    await pool.query('delete from shortages')
+    await pool.query('delete from alerts')
+    await pool.query("insert into calculation_runs (id, created_at) values ('RUN-FULL-MATRIX-SCENARIO', '2026-06-01T00:00:00Z')")
+    await agent
+      .post('/api/customer-plans')
+      .send({
+        id: 'PLAN-FULL-MATRIX-SCENARIO-RISK',
+        customerId: 'CUST-001',
+        productId: 'SKU-001',
+        planStartDate: '2026-06-01',
+        planEndDate: '2026-06-07',
+        totalQtyTon: 70,
+        planningBufferPct: 100,
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 70 }],
+      })
+      .expect(201)
+    await agent
+      .post('/api/inventories')
+      .send({ id: 'INV-FULL-MATRIX-SCENARIO-RISK', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 500 })
+      .expect(201)
+    await pool.query(
+      `insert into shortages
+        (id, calculation_run_id, demand_id, customer_id, warehouse_id, product_id, demand_date,
+         required_qty_ton, allocated_qty_ton, shortage_qty_ton, reason, risk_level, suggested_action, status, plan_model)
+       values ('SHORTAGE-FULL-MATRIX-BASE', 'RUN-FULL-MATRIX-SCENARIO', 'DEMAND-FULL-MATRIX-BASE', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-01',
+         99, 0, 99, '基准计算缺口', 'P0', '无需用于推演', 'open', 'iso_week_linear')`,
+    )
+    await pool.query(
+      `insert into alerts
+        (id, alert_type, risk_level, customer_id, warehouse_id, product_id, affected_qty_ton, affected_date, reason, suggested_action, status, plan_model)
+       values ('ALERT-FULL-MATRIX-BASE', 'inventory_runway', 'P0', 'CUST-001', 'WH-001', 'SKU-001', 99, '2026-06-01', '基准计算告警', '无需用于推演', 'open', 'iso_week_linear')`,
+    )
+
+    const response = await agent
+      .get('/api/inspection/full-matrix')
+      .query({
+        from: '2026-06-01',
+        to: '2026-06-07',
+        grain: 'week',
+        today: '2026-06-01',
+        planScenario: JSON.stringify({ 'CUST-001': '150' }),
+      })
+      .expect(200)
+
+    expect(response.body.planScenario).toEqual({ 'CUST-001': '150.00' })
+    const row = response.body.rows.find((item: { rowKey: string }) => item.rowKey === 'SKU-001::WH-001')
+    const cell = row.cells['2026-06-01']
+    expect(cell).toMatchObject({
+      plannedQtyTon: '105.000',
+      shortageQtyTon: '0.000',
+      openAlertCount: 0,
+      riskLevel: null,
+      status: 'covered',
+    })
+    expect(response.body.summary.openAlertCount).toBe(0)
+
+    const baseQuery = { from: '2026-06-01', to: '2026-06-07', grain: 'week', today: '2026-06-01' }
+    const base = await agent.get('/api/inspection/full-matrix').query(baseQuery).expect(200)
+    const restored = await agent.get('/api/inspection/full-matrix')
+      .query({ ...baseQuery, planScenario: JSON.stringify({ 'CUST-001': '100' }) }).expect(200)
+    expect(base.body.summary.openAlertCount).toBeGreaterThan(0)
+    expect(restored.body).toEqual(base.body)
+  })
+
+  it('validates plan scenario input and rejects scenario customers outside the current customer scope', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const admin = await loginAdmin(app)
+    const matrixQuery = { from: '2026-06-01', to: '2026-06-07', grain: 'week', today: '2026-06-01' }
+
+    await admin
+      .get('/api/inspection/full-matrix')
+      .query({ ...matrixQuery, planScenario: JSON.stringify(['CUST-001']) })
+      .expect(400, { message: '计划推演参数必须是 JSON 对象' })
+    await admin
+      .get('/api/inspection/full-matrix')
+      .query({ ...matrixQuery, planScenario: JSON.stringify({ 'CUST-001': '99.99' }) })
+      .expect(400, { message: '计划推演比例不能小于 100.00' })
+    await admin
+      .get('/api/inspection/full-matrix-detail')
+      .query({
+        ...matrixQuery,
+        productId: 'SKU-001',
+        warehouseId: 'WH-001',
+        planScenario: JSON.stringify({ 'CUST-MISSING': '150' }),
+      })
+      .expect(400, { message: '计划推演客户不存在' })
+
+    await admin
+      .put('/api/user-preferences/customer-scope')
+      .send({ userId: 'USER-JESSIE', customerIds: ['CUST-001'] })
+      .expect(200)
+    const planner = request.agent(app)
+    await planner.post('/api/auth/login').send({ username: 'jessie', password: TEST_ONLY_PASSWORDS.compatibleUser }).expect(200)
+    await planner
+      .get('/api/inspection/full-matrix')
+      .query({ ...matrixQuery, planScenario: JSON.stringify({ 'CUST-002': '150' }) })
+      .expect(403)
+    await planner.get('/api/inspection/full-matrix')
+      .query({ ...matrixQuery, planScenario: JSON.stringify({ 'CUST-002': '100' }) }).expect(403)
+
+
+    // GET 推演不触发业务写入，也不会为越权尝试留下计划或订单副作用。
+    const counts = await pool.query<{ plans: string; orders: string }>(
+      `select (select count(*) from customer_plans)::text as plans,
+              (select count(*) from actual_pickups)::text as orders`,
+    )
+    expect(Number(String(counts.rows[0].plans).replace(/[()]/g, ''))).toBe(0)
+    expect(Number(String(counts.rows[0].orders).replace(/[()]/g, ''))).toBe(0)
+  })
+
   it('rejects ranges that are too wide for the selected grain', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)

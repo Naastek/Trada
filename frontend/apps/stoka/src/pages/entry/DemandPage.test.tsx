@@ -284,7 +284,7 @@ describe('DemandPage template workflow UI', () => {
     expect(screen.getByLabelText('计划结束')).toHaveValue('2026-02-28')
     expect(screen.getByLabelText('计划总量吨')).toHaveAttribute('min', '0.001')
     expect(screen.getByLabelText('计划总量吨')).toHaveAttribute('step', '0.001')
-    expect(screen.getByLabelText('计划总箱数')).toHaveAttribute('max', '2147483647')
+    expect(screen.getByLabelText('计划总包装数')).toHaveAttribute('max', '2147483647')
     expect(screen.getByLabelText('预留库存百分比 %')).toHaveAttribute('min', '100')
     expect(screen.getByLabelText('预留库存百分比 %')).toHaveAttribute('max', '9999.99')
     expect(screen.getByLabelText('预留库存百分比 %')).toHaveAttribute('step', '0.01')
@@ -523,9 +523,9 @@ describe('DemandPage template workflow UI', () => {
 
     await waitFor(() => {
       expect(within(splitPanel).getByLabelText('上海仓拆分吨数')).toHaveValue(6)
-      expect(within(splitPanel).getByLabelText('上海仓拆分箱数')).toHaveValue(600)
+      expect(within(splitPanel).getByLabelText('上海仓拆分整包装数')).toHaveValue(600)
       expect(within(splitPanel).getByLabelText('广州仓拆分吨数')).toHaveValue(4)
-      expect(within(splitPanel).getByLabelText('广州仓拆分箱数')).toHaveValue(400)
+      expect(within(splitPanel).getByLabelText('广州仓拆分整包装数')).toHaveValue(400)
     })
     expect(screen.queryByRole('button', { name: '模板分摊' })).not.toBeInTheDocument()
   })
@@ -631,8 +631,8 @@ describe('DemandPage template workflow UI', () => {
       await waitFor(() => expect(toastMessages).toContain('分摊模板比例合计必须等于 100%，请重新导入模板'))
       expect(screen.getByRole('dialog', { name: '新增计划' })).toBeInTheDocument()
       expect(screen.getByLabelText('计划总量吨')).toHaveValue(300)
-      expect(screen.getByLabelText('上海仓拆分箱数')).toHaveValue(null)
-      expect(screen.getByLabelText('广州仓拆分箱数')).toHaveValue(null)
+      expect(screen.getByLabelText('上海仓拆分整包装数')).toHaveValue(null)
+      expect(screen.getByLabelText('广州仓拆分整包装数')).toHaveValue(null)
     } finally {
       window.removeEventListener('stoka:toast', onToast)
     }

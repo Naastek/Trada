@@ -13,6 +13,8 @@ export type FeishuPreviewRow = {
   warehouseId: string
   qtyTon: string
   boxQty: number
+  packageUnit: string
+  packageWeightKg: string
   planStartDate?: string
   planEndDate?: string
   outboundDate?: string
@@ -53,14 +55,16 @@ export async function previewFeishuBitable(pool: Queryable, runtime: FeishuBitab
     for (const draft of mapped.drafts) {
       rows.push({ recordId: draft.recordId, ...source(draft.recordId), customerId: draft.customerId,
         productId: draft.productId, warehouseId: draft.splits[0]?.warehouseId ?? '',
-        qtyTon: draft.totalQtyTon!, boxQty: draft.totalBoxQty!, planStartDate: draft.planStartDate, planEndDate: draft.planEndDate })
+        qtyTon: draft.totalQtyTon!, boxQty: draft.totalBoxQty!, packageUnit: draft.packageUnit,
+        packageWeightKg: draft.packageWeightKg, planStartDate: draft.planStartDate, planEndDate: draft.planEndDate })
     }
   } else {
     const mapped = await mapOrderRecords(pool, records, mapping.orders)
     issues = mapped.issues
     for (const draft of mapped.drafts) {
       rows.push({ recordId: draft.recordId, ...source(draft.recordId), customerId: draft.customerId,
-        productId: draft.productId, warehouseId: draft.warehouseId, qtyTon: draft.qtyTon!, boxQty: draft.boxQty!, outboundDate: draft.outboundDate })
+        productId: draft.productId, warehouseId: draft.warehouseId, qtyTon: draft.qtyTon!, boxQty: draft.boxQty!,
+        packageUnit: draft.packageUnit, packageWeightKg: draft.packageWeightKg, outboundDate: draft.outboundDate })
     }
   }
   return { table, mode: resolved.mode, recordsRead: records.length, validCount: rows.length,

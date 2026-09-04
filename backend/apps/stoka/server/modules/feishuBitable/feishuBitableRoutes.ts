@@ -15,6 +15,7 @@ import {
   saveBitableSettings,
 } from './feishuBitableSettings.js'
 import { probeFeishuBitable, syncFeishuBitable } from './feishuBitableSyncService.js'
+import { detectFeishuProductMappings } from './feishuBitableDetection.js'
 import { previewFeishuBitable } from './feishuBitablePreview.js'
 
 export function createFeishuBitableRoutes(runtime: FeishuBitableRuntime) {
@@ -58,6 +59,14 @@ export function createFeishuBitableRoutes(runtime: FeishuBitableRuntime) {
     try {
       await probeFeishuBitable(request.pool, runtime)
       response.json(await getPublicStatus(request.pool, runtime))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.post('/feishu-bitable/detect-mappings', ...manageSettings, async (request, response, next) => {
+    try {
+      response.json(await detectFeishuProductMappings(request.pool, runtime))
     } catch (error) {
       next(error)
     }

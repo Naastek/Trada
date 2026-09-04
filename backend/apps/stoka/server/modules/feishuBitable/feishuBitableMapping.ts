@@ -3,6 +3,7 @@ import { HttpError, badRequest } from '../../shared/errors.js'
 import type { Queryable } from '../../shared/types.js'
 import { distributeBoxesByRatio, resolveProductQuantity } from '../shared/productQuantity.js'
 import { positiveNumeric12Scale3 } from '../shared/inputValidation.js'
+import { packageQuantityLabel, productPackageUnit } from '../shared/productPackaging.js'
 import {
   type MappingIssue,
   type OrderFieldMapping,
@@ -19,6 +20,7 @@ type MasterIdentity = {
 
 type ProductMaster = MasterIdentity & {
   box_weight_kg: string
+  package_unit?: string
 }
 
 type TemplateLine = {
@@ -34,6 +36,8 @@ export type MappedPlanDraft = {
   planEndDate: string
   totalQtyTon?: string
   totalBoxQty?: number
+  packageUnit: string
+  packageWeightKg: string
   splits: Array<{ warehouseId: string; splitQtyTon?: string; splitBoxQty: number }>
 }
 
@@ -45,6 +49,8 @@ export type MappedOrderDraft = {
   outboundDate: string
   qtyTon?: string
   boxQty?: number
+  packageUnit: string
+  packageWeightKg: string
   remark: string | null
 }
 
@@ -217,7 +223,6 @@ function resolveManualQuantity(
   unitMapping: Record<string, string> | undefined,
   product: ProductMaster,
   totalLabel: string,
-  boxLabel: string,
 ) {
   const quantityText = unwrapSingleFeishuValue(quantityValue, '数量')
   if (!quantityText) throw new Error('数量未填写')
@@ -225,19 +230,31 @@ function resolveManualQuantity(
   if (!unitText) throw new Error('单位未填写')
   const unit = unitMapping?.[unitText]
   if (!unit) throw new Error(`单位“${unitText}”尚未在设置中手动匹配`)
+  const packageUnit = productPackageUnit(product)
+  const packageLabel = packageQuantityLabel(totalLabel, product)
   if (unit === 'box') {
-    return resolveProductQuantity({ boxQty: quantityText }, product, totalLabel, boxLabel)
+    if (packageUnit !== '箱') {
+      throw new Error(`单位“${unitText}”只适用于包装单位为“箱”的产品；当前产品包装单位为“${packageUnit}”`)
+    }
+    return resolveProductQuantity({ boxQty: quantityText }, product, totalLabel, packageLabel)
+  }
+  if (unit.startsWith('package:')) {
+    const mappedPackageUnit = unit.slice('package:'.length).normalize('NFKC').trim()
+    if (!mappedPackageUnit || mappedPackageUnit !== packageUnit) {
+      throw new Error(`单位“${unitText}”映射的包装单位“${mappedPackageUnit || '未填写'}”与产品包装单位“${packageUnit}”不一致`)
+    }
+    return resolveProductQuantity({ boxQty: quantityText }, product, totalLabel, packageLabel)
   }
   if (unit === 'kilogram') {
     return resolveProductQuantity(
       { qtyTon: kilogramsToTons(quantityText, '数量（千克）') },
       product,
       totalLabel,
-      boxLabel,
+      packageLabel,
     )
   }
   if (unit === 'ton') {
-    return resolveProductQuantity({ qtyTon: quantityText }, product, totalLabel, boxLabel)
+    return resolveProductQuantity({ qtyTon: quantityText }, product, totalLabel, packageLabel)
   }
   throw new Error(`单位“${unitText}”映射到不支持的单位“${unit}”`)
 }
@@ -251,7 +268,7 @@ async function loadCustomers(pool: Queryable): Promise<MasterIdentity[]> {
 
 async function loadProducts(pool: Queryable): Promise<ProductMaster[]> {
   const result = await pool.query<ProductMaster>(
-    `select id, product_code as code, product_name as name, box_weight_kg
+    `select id, product_code as code, product_name as name, box_weight_kg, package_unit
      from products
      where status = 'active'`,
   )
@@ -380,6 +397,9 @@ export async function mapPlanRecords(
       const qtyText = unwrapFeishuText(fieldValue(record.fields, mapping.totalQtyTon))
       const boxText = unwrapFeishuText(fieldValue(record.fields, mapping.totalBoxQty))
       if (!manualQuantityUnit && !qtyText && !boxText) throw new Error('计划总量（吨）未填写')
+      if (!manualQuantityUnit && boxText && productPackageUnit(product) !== '箱') {
+        throw new Error('旧计划箱数字段只适用于包装单位为“箱”的产品；请改用数量和单位列')
+      }
       const quantity = manualQuantityUnit
         ? resolveManualQuantity(
             fieldValue(record.fields, mapping.quantity ?? ''),
@@ -387,13 +407,12 @@ export async function mapPlanRecords(
             mapping.unitMapping,
             product,
             '计划总量',
-            '计划总箱数',
           )
         : resolveProductQuantity(
             { qtyTon: qtyText || undefined, boxQty: boxText || undefined },
             product,
             '计划总量',
-            '计划总箱数',
+            packageQuantityLabel('计划总量', product),
           )
 
       let splits: Array<{ warehouseId: string; splitBoxQty: number }> = []
@@ -430,6 +449,8 @@ export async function mapPlanRecords(
         planEndDate: end,
         totalQtyTon: quantity.qtyTon,
         totalBoxQty: quantity.boxQty,
+        packageUnit: productPackageUnit(product),
+        packageWeightKg: String(product.box_weight_kg),
         splits,
       })
     } catch (error) {
@@ -491,6 +512,9 @@ export async function mapOrderRecords(
       const qtyText = unwrapFeishuText(fieldValue(record.fields, mapping.qtyTon))
       const boxText = unwrapFeishuText(fieldValue(record.fields, mapping.boxQty))
       if (!manualQuantityUnit && !qtyText && !boxText) throw new Error('订单吨数未填写')
+      if (!manualQuantityUnit && boxText && productPackageUnit(product) !== '箱') {
+        throw new Error('旧订单箱数字段只适用于包装单位为“箱”的产品；请改用数量和单位列')
+      }
       const quantity = manualQuantityUnit
         ? resolveManualQuantity(
             fieldValue(record.fields, mapping.quantity ?? ''),
@@ -498,13 +522,12 @@ export async function mapOrderRecords(
             mapping.unitMapping,
             product,
             '订单吨数',
-            '订单箱数',
           )
         : resolveProductQuantity(
             { qtyTon: qtyText || undefined, boxQty: boxText || undefined },
             product,
             '订单吨数',
-            '订单箱数',
+            packageQuantityLabel('订单吨数', product),
           )
       const remark = unwrapFeishuText(fieldValue(record.fields, mapping.remark))
       drafts.push({
@@ -515,6 +538,8 @@ export async function mapOrderRecords(
         outboundDate,
         qtyTon: quantity.qtyTon,
         boxQty: quantity.boxQty,
+        packageUnit: productPackageUnit(product),
+        packageWeightKg: String(product.box_weight_kg),
         remark: remark || null,
       })
     } catch (error) {

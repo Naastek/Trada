@@ -87,6 +87,55 @@ describe('master data api', () => {
     }).expect(400, { message: '箱规换算率必须大于 0' })
   })
 
+  it('stores an SKU package unit separately from the compatible box quantity columns', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    const created = await agent
+      .post('/api/products')
+      .send({ id: 'SKU-BARREL', productCode: 'SKU-BARREL', productName: '桶装起酥油', boxWeightKg: '20.000', packageUnit: '桶' })
+      .expect(201)
+    expect(created.body.row).toMatchObject({ packageUnit: '桶', specification: '20kg/桶', boxWeightKg: '20.000' })
+
+    const listed = await agent.get('/api/products').expect(200)
+    expect(listed.body.rows.find((row: { id: string }) => row.id === 'SKU-BARREL')).toMatchObject({ package_unit: '桶' })
+
+    for (const packageUnit of ['kg', '公斤', '千克', '吨', '桶\u0001', '包装单位超过十二个字符限制']) {
+      await agent
+        .post('/api/products')
+        .send({ id: `SKU-PACKAGE-${packageUnit.length}`, productCode: `SKU-PACKAGE-${packageUnit.length}`, productName: '无效包装单位', boxWeightKg: 16, packageUnit })
+        .expect(400)
+    }
+  })
+
+  it('does not reinterpret referenced business records when an SKU package unit or weight changes', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    await agent
+      .post('/api/products')
+      .send({ id: 'SKU-PACKAGE-LOCK', productCode: 'SKU-PACKAGE-LOCK', productName: '包装冻结 SKU', boxWeightKg: 16 })
+      .expect(201)
+    await agent
+      .post('/api/product-customer-bindings')
+      .send({ productId: 'SKU-PACKAGE-LOCK', customerId: 'CUST-001' })
+      .expect(201)
+    await agent
+      .post('/api/customer-plans')
+      .send({
+        id: 'PLAN-PACKAGE-LOCK', customerId: 'CUST-001', productId: 'SKU-PACKAGE-LOCK',
+        planStartDate: '2026-06-01', planEndDate: '2026-06-01', totalQtyTon: 16,
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 16 }],
+      })
+      .expect(201)
+
+    const packageUpdate = await agent.patch('/api/products/SKU-PACKAGE-LOCK').send({ packageUnit: '桶' }).expect(400)
+    expect(packageUpdate.body.message).toContain('不能修改包装单位或每包装重量')
+    await agent.patch('/api/products/SKU-PACKAGE-LOCK').send({ boxWeightKg: 20 }).expect(400)
+    expect((await pool.query<{ package_unit: string; box_weight_kg: string | number }>(
+      "select package_unit, box_weight_kg from products where id = 'SKU-PACKAGE-LOCK'",
+    )).rows[0]).toMatchObject({ package_unit: '箱', box_weight_kg: 16 })
+  })
+
   it('does not reconnect a real pg-style transaction client across master data and calculation', async () => {
     const underlyingPool = await createTestPool()
     const productionLike = poolReturningPgStyleClient(underlyingPool)

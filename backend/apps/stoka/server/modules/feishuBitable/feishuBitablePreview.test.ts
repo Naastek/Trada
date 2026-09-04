@@ -32,7 +32,7 @@ describe('Feishu read-only conversion preview',()=>{
     const result=await previewFeishuBitable(pool,{mode:'mock',openApiBaseUrl:'',client},'plans')
     expect(client.listRecords).toHaveBeenCalledWith('baseResolved','plans')
     expect(result).toMatchObject({recordsRead:2,validCount:1,mode:'mock',truncated:false})
-    expect(result.rows[0]).toMatchObject({recordId:'sample-1',sourceQuantity:'1000',sourceUnit:'箱',qtyTon:'16.000',boxQty:1000})
+    expect(result.rows[0]).toMatchObject({recordId:'sample-1',sourceQuantity:'1000',sourceUnit:'箱',qtyTon:'16.000',boxQty:1000,packageUnit:'箱',packageWeightKg:'16'})
     expect(result.issues).toHaveLength(1)
     expect(query.mock.calls.every(([sql])=>/^select /i.test(sql.trim()))).toBe(true)
   })

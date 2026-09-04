@@ -37,6 +37,7 @@ export const products = pgTable('products', {
   productName: text('product_name').notNull(),
   productFamily: text('product_family').notNull(),
   specification: text('specification').notNull().default('10kg/箱'),
+  packageUnit: text('package_unit').notNull().default('箱'),
   boxWeightKg: numeric('box_weight_kg', { precision: 12, scale: 3 }).notNull().default('10'),
   baseUnit: text('base_unit').notNull().default('ton'),
   boxConversionRate: numeric('box_conversion_rate', { precision: 12, scale: 3 }).notNull(),

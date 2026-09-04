@@ -210,6 +210,39 @@ const detailResponse = {
 describe('FullMatrixPage', () => {
   afterEach(() => {
     vi.restoreAllMocks()
+    window.history.replaceState(null, '', '/')
+  })
+
+  it('restores customer scenarios from URL and uses the same ratio in matrix and detail reads', async () => {
+    const user = userEvent.setup()
+    const scenario = JSON.stringify({ 'CUST-001': '150.00' })
+    window.history.replaceState(null, '', `/?view=full_matrix&keep=yes&planScenario=${encodeURIComponent(scenario)}#anchor`)
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
+      jsonResponse(String(input).includes('full-matrix-detail') ? detailResponse : matrixResponse))
+    render(<FullMatrixPage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+    const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
+    expect(screen.getByText(/塔斯汀 150%/)).toBeInTheDocument()
+    await user.click(within(table).getByRole('button', { name: /起酥油.*期初 200 吨/ }))
+    await screen.findByRole('dialog', { name: /单元格明细/ })
+    const requests = fetchMock.mock.calls.map(([input]) => new URL(String(input), window.location.origin))
+    expect(requests.filter((url) => url.pathname.includes('inspection/')).every((url) => url.searchParams.get('planScenario') === scenario)).toBe(true)
+    expect(requests.some((url) => url.pathname.includes('full-matrix-detail'))).toBe(true)
+  })
+
+  it('applies a customer ratio and resets it while preserving other URL state', async () => {
+    const user = userEvent.setup()
+    window.history.replaceState(null, '', '/?view=full_matrix&keep=yes#anchor')
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
+    render(<FullMatrixPage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+    await screen.findByRole('table', { name: '全盘透视矩阵' })
+    await user.click(screen.getByRole('button', { name: /计划试算/ }))
+    await user.click(screen.getByRole('button', { name: '应用到库存试算' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => new URL(String(input), window.location.origin).searchParams.has('planScenario'))).toBe(true))
+    expect(new URLSearchParams(window.location.search).get('planScenario')).toBe(JSON.stringify({ 'CUST-001': '120.00' }))
+    await user.click(screen.getByRole('button', { name: '恢复原始计划' }))
+    expect(window.location.search).toBe('?view=full_matrix&keep=yes')
+    expect(window.location.hash).toBe('#anchor')
+    expect(fetchMock.mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true)
   })
 
   it('uses sync status instead of the page refresh button', async () => {

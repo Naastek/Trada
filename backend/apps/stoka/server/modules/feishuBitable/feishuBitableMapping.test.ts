@@ -25,6 +25,17 @@ function manualMappingPool() {
   } as unknown as Queryable
 }
 
+function barrelProductManualMappingPool() {
+  return {
+    query: async (sql: string) => {
+      if (sql.includes('from customers')) return { rows: [{ id: 'CUST-001', code: 'CUSTOMER-01', name: '客户主数据' }] }
+      if (sql.includes('from products')) return { rows: [{ id: 'PROD-BARREL', code: 'PRODUCT-BARREL', name: '桶装产品', box_weight_kg: '16', package_unit: '桶' }] }
+      if (sql.includes('from warehouses')) return { rows: [{ id: 'WH-001', code: 'WAREHOUSE-01', name: '仓库主数据' }] }
+      return { rows: [] }
+    },
+  } as unknown as Queryable
+}
+
 const manualPlanMapping = {
   customer: '客户',
   product: '产品',
@@ -288,6 +299,46 @@ describe('feishu bitable field parsing', () => {
     })])
   })
 
+  it('converts a custom Feishu package unit only when it exactly matches the selected SKU package unit', async () => {
+    const mapping = {
+      ...manualOrderMapping,
+      productMapping: { 飞书产品: 'PROD-BARREL' },
+      unitMapping: { 桶: 'package:桶', 箱: 'box' },
+    }
+    const fields = { 客户: '飞书客户', 产品: '飞书产品', 大仓: '飞书大仓', 出货日期: '2026-10-12', 数量: 100, 单位: '桶' }
+    const mapped = await mapOrderRecords(barrelProductManualMappingPool(), [{ recordId: 'rec-barrel', fields }], mapping)
+    expect(mapped.issues).toEqual([])
+    expect(mapped.drafts[0]).toMatchObject({ qtyTon: '1.600', boxQty: 100, packageUnit: '桶', packageWeightKg: '16' })
+
+    const wrongSourceUnit = await mapOrderRecords(barrelProductManualMappingPool(), [{
+      recordId: 'rec-barrel-box', fields: { ...fields, 单位: '箱' },
+    }], mapping)
+    expect(wrongSourceUnit.issues[0]?.message).toContain('只适用于包装单位为“箱”')
+
+    const wrongPackageTarget = await mapOrderRecords(barrelProductManualMappingPool(), [{
+      recordId: 'rec-wrong-package', fields,
+    }], { ...mapping, unitMapping: { 桶: 'package:车' } })
+    expect(wrongPackageTarget.issues[0]?.message).toContain('与产品包装单位“桶”不一致')
+  })
+
+  it('keeps legacy box columns box-only while allowing legacy ton-only rows for another package unit', async () => {
+    const mapping = {
+      customer: '客户', product: '产品', warehouse: '大仓', outboundDate: '出货日期',
+      qtyTon: '吨数', boxQty: '箱数', remark: '',
+    }
+    const base = { 客户: '客户主数据', 产品: '桶装产品', 大仓: '仓库主数据', 出货日期: '2026-10-12' }
+    const legacyBoxes = await mapOrderRecords(barrelProductManualMappingPool(), [{
+      recordId: 'rec-legacy-box', fields: { ...base, 箱数: 100 },
+    }], mapping)
+    expect(legacyBoxes.issues[0]?.message).toContain('旧订单箱数字段只适用于包装单位为“箱”')
+
+    const legacyTon = await mapOrderRecords(barrelProductManualMappingPool(), [{
+      recordId: 'rec-legacy-ton', fields: { ...base, 吨数: '1.600' },
+    }], mapping)
+    expect(legacyTon.issues).toEqual([])
+    expect(legacyTon.drafts[0]).toMatchObject({ qtyTon: '1.600', boxQty: 100, packageUnit: '桶' })
+  })
+
   it('converts mapped kilograms and tons without float rounding', async () => {
     const mapped = await mapOrderRecords(manualMappingPool(), [
       {
@@ -357,7 +408,7 @@ describe('feishu bitable field parsing', () => {
     const invalidQuantity = await mapOrderRecords(manualMappingPool(), [{
       recordId: 'rec-fractional-box', fields: { ...baseFields, 数量: '100.5' },
     }], manualOrderMapping)
-    expect(invalidQuantity.issues[0]?.message).toContain('订单箱数必须是正整数')
+    expect(invalidQuantity.issues[0]?.message).toContain('必须是正整数')
 
     const multiUnit = await mapOrderRecords(manualMappingPool(), [{
       recordId: 'rec-many-units', fields: { ...baseFields, 单位: [{ text: '箱' }, { text: '吨' }] },
