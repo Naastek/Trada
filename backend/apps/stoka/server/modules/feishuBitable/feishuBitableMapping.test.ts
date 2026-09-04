@@ -148,4 +148,60 @@ describe('feishu bitable field parsing', () => {
     expect(mappedOrder.drafts[0].customerId).toBe('CUST-001')
     expect(mappedOrder.drafts[0].productId).toBe('PROD-001')
   })
+
+  it('automatically matches master data by prefix when unique', async () => {
+    const mockPool = {
+      query: async (sql: string) => {
+        if (sql.includes('from customers')) {
+          return {
+            rows: [
+              { id: 'CUST-002', code: 'ZX-CHICKEN', name: '正新鸡排' },
+            ],
+          }
+        }
+        if (sql.includes('from products')) {
+          return {
+            rows: [
+              { id: 'PROD-001', code: 'OIL-001', name: '土维艺起酥油', box_weight_kg: '20' },
+            ],
+          }
+        }
+        if (sql.includes('from warehouses')) {
+          return {
+            rows: [
+              { id: 'WH-002', code: '03-cq', name: '重庆仓' },
+            ],
+          }
+        }
+        return { rows: [] }
+      },
+    } as unknown as Queryable
+
+    const planRecords = [
+      {
+        recordId: 'rec-prefix-001',
+        fields: {
+          '计划 ID': 'PLAN20260903009',
+          '客户': '正新',
+          '产品': '土维艺起酥油',
+          '月份': '2026-09',
+          '仓库': 'CHONGQING',
+          '数量（吨）': 15,
+        },
+      },
+    ]
+
+    const mapped = await mapPlanRecords(mockPool, planRecords, {
+      customer: '客户',
+      product: '产品',
+      planDate: '月份',
+      warehouse: '仓库',
+      totalQtyTon: '数量（吨）',
+    })
+
+    expect(mapped.issues).toEqual([])
+    expect(mapped.drafts.length).toBe(1)
+    expect(mapped.drafts[0].customerId).toBe('CUST-002')
+    expect(mapped.drafts[0].splits[0].warehouseId).toBe('WH-002')
+  })
 })

@@ -156,10 +156,15 @@ function StatusSummary({
       </p>
       {status.notes.map((note) => <p key={note}>{note}</p>)}
       {(status.lastSyncSummary?.mappingIssues.length ?? 0) > 0 ? (
-        <ul>
-          {status.lastSyncSummary?.mappingIssues.slice(0, 8).map((issue) => (
-            <li key={`${issue.table}-${issue.recordId ?? issue.message}`}>{issue.table} {issue.recordId ?? ''}：{issue.message}</li>
-          ))}
+        <ul style={{ margin: '0.5rem 0', paddingLeft: '1.25rem', fontSize: '0.875rem' }}>
+          {status.lastSyncSummary?.mappingIssues.slice(0, 10).map((issue, idx) => {
+            const tableName = issue.table === 'plans' ? '计划表' : issue.table === 'orders' ? '订单表' : issue.table
+            return (
+              <li key={`${issue.table}-${issue.recordId ?? ''}-${idx}`}>
+                <strong>{tableName}</strong> {issue.recordId ? `[${issue.recordId}]` : ''}：{issue.message}
+              </li>
+            )
+          })}
         </ul>
       ) : null}
       {extraActions}

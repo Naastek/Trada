@@ -150,6 +150,16 @@ function matchIdentity<T extends MasterIdentity>(value: string, rows: T[], label
     }
   }
 
+  const prefixMatches = rows.filter((row) => {
+    const rowName = normalizedIdentity(row.name)
+    const rowCode = normalizedIdentity(row.code)
+    return rowName.startsWith(text) || text.startsWith(rowName) || rowCode.startsWith(text) || text.startsWith(rowCode)
+  })
+  if (prefixMatches.length === 1) return prefixMatches[0]
+  if (prefixMatches.length > 1) {
+    throw new Error(`${label}“${value.trim()}”匹配到多条主数据，请改用编码或在设置中配置映射`)
+  }
+
   throw new Error(`${label}“${value.trim()}”无法匹配 Stoka 主数据`)
 }
 
@@ -319,7 +329,11 @@ export async function mapPlanRecords(
       })
     } catch (error) {
       const message = error instanceof HttpError || error instanceof Error ? error.message : '计划记录无法映射'
-      issues.push(issue('plans', record.recordId, message))
+      const planId = unwrapFeishuText(record.fields['计划 ID'] || record.fields['planId'] || '')
+      const custName = unwrapFeishuText(fieldValue(record.fields, mapping.customer))
+      const tag = [planId, custName].filter(Boolean).join(' ')
+      const recordIdentifier = tag ? `${tag} (${record.recordId})` : record.recordId
+      issues.push(issue('plans', recordIdentifier, message))
     }
   }
 
@@ -384,7 +398,11 @@ export async function mapOrderRecords(
       })
     } catch (error) {
       const message = error instanceof HttpError || error instanceof Error ? error.message : '订单记录无法映射'
-      issues.push(issue('orders', record.recordId, message))
+      const orderId = unwrapFeishuText(record.fields['订单 ID'] || record.fields['orderId'] || '')
+      const custName = unwrapFeishuText(fieldValue(record.fields, mapping.customer))
+      const tag = [orderId, custName].filter(Boolean).join(' ')
+      const recordIdentifier = tag ? `${tag} (${record.recordId})` : record.recordId
+      issues.push(issue('orders', recordIdentifier, message))
     }
   }
 
