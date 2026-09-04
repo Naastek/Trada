@@ -1,25 +1,29 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Download } from 'lucide-react'
-import { operationActorLabel, type OperationLogRow } from '../../types'
-import { fetchOperationLogs, requestErrorMessage } from '../../api/client'
+import type { OperationLogRow } from '../../types'
+import { fetchOperationLogActors, fetchOperationLogs, requestErrorMessage, type OperationLogActor } from '../../api/client'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
-import { Button, Page, Panel } from '../../components/Primitives'
-import { OperationLogTable } from '../../components/OperationLogTable'
+import { Button, ChoiceSelectControl, DataTable, Page, Panel, type DataTableColumn } from '../../components/Primitives'
+import { operationLogActionLabel, operationLogActorDisplay, operationLogChangeSummary, operationLogModuleLabel, operationLogObjectSummary, operationLogReason } from '../../operationLogPresentation'
 
 function csvCell(value: unknown) {
-  return `"${String(value ?? '').replace(/"/g, '""')}"`
+  const text = String(value ?? '')
+  const safeText = /^[=+\-@]/.test(text.trimStart()) ? `'${text}` : text
+  return `"${safeText.replace(/"/g, '""')}"`
 }
 
 function downloadOperationLogs(logs: OperationLogRow[]) {
   const rows = [
-    ['时间', '操作人', '动作', '对象类型', '对象 ID', '原因'],
+    ['时间', '操作人', '模块', '动作', '对象', '对象编号', '变更内容', '原因'],
     ...logs.map((row) => [
       row.created_at.slice(0, 19).replace('T', ' '),
-      operationActorLabel(row),
-      row.action_type,
-      row.object_type,
+      operationLogActorDisplay(row),
+      operationLogModuleLabel(row.object_type),
+      operationLogActionLabel(row.action_type),
+      operationLogObjectSummary(row),
       row.object_id,
-      row.reason ?? '-',
+      operationLogChangeSummary(row),
+      operationLogReason(row.reason),
     ]),
   ]
   const csv = rows.map((row) => row.map(csvCell).join(',')).join('\n')
@@ -34,6 +38,8 @@ function downloadOperationLogs(logs: OperationLogRow[]) {
 
 export function LogsPage() {
   const [logs, setLogs] = useState<OperationLogRow[]>([])
+  const [actors, setActors] = useState<OperationLogActor[]>([])
+  const [actorKey, setActorKey] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const controllerRef = useRef<AbortController | null>(null)
@@ -45,7 +51,17 @@ export function LogsPage() {
     setLoading(true)
     setError('')
     try {
-      setLogs(await fetchOperationLogs(undefined, controller.signal))
+      setLogs([])
+      const [nextLogs, nextActors] = await Promise.all([
+        fetchOperationLogs(actorKey ? { actor: actorKey } : undefined, controller.signal),
+        fetchOperationLogActors(controller.signal),
+      ])
+      if (actorKey && !nextActors.some((actor) => actor.key === actorKey)) {
+        setActorKey('')
+        return
+      }
+      setLogs(nextLogs)
+      setActors(nextActors)
     } catch (loadError) {
       if (!controller.signal.aborted) {
         setError(requestErrorMessage(loadError, '操作日志加载失败'))
@@ -55,19 +71,48 @@ export function LogsPage() {
         setLoading(false)
       }
     }
-  }, [])
+  }, [actorKey])
 
   useEffect(() => {
     void load()
     return () => controllerRef.current?.abort()
   }, [load])
 
+  const actorOptions = actors.map((actor) => ({ value: actor.key, label: actor.label }))
+  const columns = [
+    { key: 'time', title: '时间', width: 'date', render: (row) => <span className="operation-time-cell">{String(row.created_at).slice(0, 19).replace('T', ' ')}</span> },
+    { key: 'actor', title: '操作人', width: 'identity', render: (row) => <strong>{operationLogActorDisplay(row as unknown as OperationLogRow)}</strong> },
+    { key: 'module', title: '模块', width: 'identity', render: (row) => <strong title={String(row.object_type)}>{operationLogModuleLabel(String(row.object_type))}</strong> },
+    { key: 'action', title: '动作', width: 'status', render: (row) => <span className="operation-action-chip" title={String(row.action_type)}>{operationLogActionLabel(String(row.action_type))}</span> },
+    { key: 'object', title: '对象', width: 'identity', render: (row) => <span className="operation-object-cell"><strong>{operationLogObjectSummary(row as unknown as OperationLogRow)}</strong><small>{String(row.object_id)}</small></span> },
+    { key: 'change', title: '变更内容', width: 'wide-content', render: (row) => <span className="operation-reason-cell">{operationLogChangeSummary(row as unknown as OperationLogRow)}</span> },
+    { key: 'reason', title: '原因', width: 'wide-content', render: (row) => <span className="operation-reason-cell">{operationLogReason((row as unknown as OperationLogRow).reason)}</span> },
+  ] satisfies Array<DataTableColumn<Record<string, unknown>>>
+
   return (
     <Page
       title="操作日志"
       action={<Button disabled={logs.length === 0} variant="primary" icon={<Download size={15} />} onClick={() => downloadOperationLogs(logs)}>导出日志</Button>}
     >
-      <Panel title="当前账号可访问范围内最近 300 条" titleHint="按发生时间倒序展示，保留操作语义、对象和原因。">
+      <Panel
+        title="当前账号可访问范围内最近 300 条"
+        titleHint="按操作人筛选，查看所属模块和修改内容。"
+        actions={(
+          <>
+            <span className="muted">操作人</span>
+            <ChoiceSelectControl
+              ariaLabel="按操作人筛选"
+              label="操作人"
+              allLabel="全部操作人"
+              disabled={loading}
+              onSelectedValuesChange={(values) => setActorKey(values[0] ?? '')}
+              options={actorOptions}
+              selectedValues={actorKey ? [actorKey] : []}
+              sortOptions={false}
+            />
+          </>
+        )}
+      >
         {loading ? <LoadingState message="操作日志加载中..." /> : null}
         {error ? (
           <ErrorState
@@ -76,8 +121,8 @@ export function LogsPage() {
             action={<Button onClick={() => void load()}>重试加载操作日志</Button>}
           />
         ) : null}
-        {!loading && !error && logs.length === 0 ? <EmptyState title="暂无操作日志" /> : null}
-        {!loading && !error && logs.length > 0 ? <OperationLogTable logs={logs} /> : null}
+        {!loading && !error && logs.length === 0 ? <EmptyState title={actorKey ? '该操作人暂无操作日志' : '暂无操作日志'} /> : null}
+        {!loading && !error && logs.length > 0 ? <DataTable ariaLabel="操作日志" rows={logs as unknown as Record<string, unknown>[]} columns={columns} /> : null}
       </Panel>
     </Page>
   )

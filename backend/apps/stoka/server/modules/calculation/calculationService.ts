@@ -98,7 +98,7 @@ async function listInvalidCustomerPlanSplits(pool: Queryable, asOf: string) {
             s.warehouse_id,
             s.product_id,
             p.plan_start_date,
-            s.buffered_qty_ton,
+            s.split_qty_ton as buffered_qty_ton,
             case
               when c.id is null then '客户不存在'
               when product.id is null or product.status <> 'active' then '产品已停用'

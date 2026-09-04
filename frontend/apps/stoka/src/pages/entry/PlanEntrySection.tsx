@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
-import { AlertTriangle, Download, Edit3, History, ListTree, Plus, Save, Settings, Trash2, Upload, X } from 'lucide-react'
+import { AlertTriangle, Download, Edit3, History, Plus, Save, Settings, Trash2, Upload, X } from 'lucide-react'
 import { AppData, CustomerPlanBulkSaveResponse, CustomerPlanRow, CustomerPlanSaveResponse, CustomerPlanSplitTemplateRow, ForecastWarning, Product, User } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
 import {
@@ -9,7 +9,6 @@ import {
   displayDateRange,
   n,
   optionLabel,
-  parameterInputText,
   planLifecycleOptions,
   productName,
   productPackageUnit,
@@ -45,9 +44,9 @@ import { PermissionGate } from '@trada/ui/states'
 import { OperationHistoryDialog, type OperationHistoryTarget } from '../../components/OperationHistoryDialog'
 import { hasStokaPermission } from '../../navigation'
 import { PLAN_TABLE_PANEL_ID } from '../../demandOrderWorkspace'
+import { isAllCustomersScope, planAmplificationForSplit, planRowsForCustomerScope } from '../../demandOrderWorkspace'
 import {
   parseNumeric12Scale3Text,
-  parsePlanningBufferPercentText,
   parsePositiveInt32Text,
 } from '../../businessInputValidation'
 import {
@@ -64,7 +63,6 @@ type PlanForm = {
   planEndDate: string
   totalQtyTon: string
   totalBoxQty: string
-  planningBufferPct: string
 }
 
 type SplitForm = {
@@ -83,7 +81,6 @@ type EditablePlan = {
 type BulkPlanEditForm = {
   planStartDate: string
   planEndDate: string
-  planningBufferPct: string
 }
 
 type TemplateImportSummary = {
@@ -212,6 +209,7 @@ export function PlanEntrySection({
   customerId,
   canEdit = true,
   onHeaderActions,
+  planScenario,
 }: {
   data: AppData
   reload: () => Promise<void>
@@ -219,7 +217,9 @@ export function PlanEntrySection({
   customerId: string
   canEdit?: boolean
   onHeaderActions?: (actions: ReactNode) => void
+  planScenario?: Record<string, string>
 }) {
+  const isAllCustomers = isAllCustomersScope(customerId)
   const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
   const productOptions = useMemo(() => customerProducts(data, customerId), [data, customerId])
   const [form, setForm] = useState<PlanForm>(() => ({
@@ -227,7 +227,6 @@ export function PlanEntrySection({
     ...currentMonthPlanPeriod(),
     totalQtyTon: '',
     totalBoxQty: '',
-    planningBufferPct: parameterInputText(data, 'planning_buffer_pct', 120),
   }))
   const [splits, setSplits] = useState<SplitForm[]>([])
   const [templateId, setTemplateId] = useState('')
@@ -235,14 +234,13 @@ export function PlanEntrySection({
   const [showPlanModal, setShowPlanModal] = useState(false)
   const [showTemplateManager, setShowTemplateManager] = useState(false)
   const [editingPlan, setEditingPlan] = useState<EditablePlan | null>(null)
-  const [detailPlan, setDetailPlan] = useState<CustomerPlanRow | null>(null)
   const [historyTarget, setHistoryTarget] = useState<OperationHistoryTarget | null>(null)
   const [busy, setBusy] = useState(false)
   const [forecastWarnings, setForecastWarnings] = useState<ForecastWarning[]>([])
   const [selectedCurrentPlanIds, setSelectedCurrentPlanIds] = useState<string[]>([])
   const [selectedExpiredPlanIds, setSelectedExpiredPlanIds] = useState<string[]>([])
   const [bulkPlanTarget, setBulkPlanTarget] = useState<'current' | 'expired' | null>(null)
-  const [bulkPlanEditForm, setBulkPlanEditForm] = useState<BulkPlanEditForm>({ planStartDate: '', planEndDate: '', planningBufferPct: '' })
+  const [bulkPlanEditForm, setBulkPlanEditForm] = useState<BulkPlanEditForm>({ planStartDate: '', planEndDate: '' })
   const { confirm, confirmDialog } = useConfirmDialog()
   const canReadOperationHistory = user
     ? hasStokaPermission(user, 'system.operation_logs.read', ['admin', 'planner'])
@@ -298,7 +296,7 @@ export function PlanEntrySection({
     [data.planSplitTemplates, customerId],
   )
   const customerPlanRows = useMemo(
-    () => data.customerPlans.filter((row) => row.customerId === customerId),
+    () => planRowsForCustomerScope(data.customerPlans, customerId),
     [customerId, data.customerPlans],
   )
   const currentPlanRows = useMemo(
@@ -313,7 +311,6 @@ export function PlanEntrySection({
       .sort((left, right) => `${right.planStartDate}${right.createdAt}`.localeCompare(`${left.planStartDate}${left.createdAt}`)),
     [customerPlanRows],
   )
-  const totalBufferExtra = currentPlanRows.reduce((sum, row) => sum + n(row.totalBufferExtraQtyTon), 0)
   const currentPlanIds = useMemo(() => currentPlanRows.map((row) => row.id), [currentPlanRows])
   const expiredPlanIds = useMemo(() => expiredPlanRows.map((row) => row.id), [expiredPlanRows])
   const currentPlanIdSet = useMemo(() => new Set(currentPlanIds), [currentPlanIds])
@@ -326,13 +323,11 @@ export function PlanEntrySection({
     editingPlan.form.planStartDate &&
     editingPlan.form.planEndDate &&
     n(editingPlan.form.totalQtyTon) > 0 &&
-    n(editingPlan.form.planningBufferPct) >= 100 &&
     editingPlan.splits.some((split) => split.warehouseId && n(split.splitQtyTon) > 0),
   ) : false
 
   useEffect(() => {
     setEditingPlan(null)
-    setDetailPlan(null)
     setShowPlanModal(false)
     setSelectedCurrentPlanIds([])
     setSelectedExpiredPlanIds([])
@@ -421,18 +416,12 @@ export function PlanEntrySection({
   async function submit(event: React.FormEvent) {
     event.preventDefault()
     setMessage('')
-    const planningBuffer = parsePlanningBufferPercentText(form.planningBufferPct)
-    if (!planningBuffer.ok) {
-      setMessage(planningBuffer.message)
-      return
-    }
     try {
       const quantities = preparePlanQuantities(form, splits, boxWeightKg)
       const result = await postJson<CustomerPlanSaveResponse>('/api/customer-plans', {
         customerId,
         ...form,
         ...quantities,
-        planningBufferPct: planningBuffer.value,
       })
       setForecastWarnings(result.forecastWarnings ?? [])
       await reload()
@@ -474,7 +463,7 @@ export function PlanEntrySection({
 
   function startBulkEditPlans(target: 'current' | 'expired') {
     if (!selectedPlanIdsFor(target).length) return
-    setBulkPlanEditForm({ planStartDate: '', planEndDate: '', planningBufferPct: '' })
+    setBulkPlanEditForm({ planStartDate: '', planEndDate: '' })
     setBulkPlanTarget(target)
   }
 
@@ -485,14 +474,6 @@ export function PlanEntrySection({
     const patch: Record<string, string> = {}
     if (bulkPlanEditForm.planStartDate) patch.planStartDate = bulkPlanEditForm.planStartDate
     if (bulkPlanEditForm.planEndDate) patch.planEndDate = bulkPlanEditForm.planEndDate
-    if (bulkPlanEditForm.planningBufferPct) {
-      const parsedBuffer = parsePlanningBufferPercentText(bulkPlanEditForm.planningBufferPct)
-      if (!parsedBuffer.ok) {
-        setMessage(parsedBuffer.message)
-        return
-      }
-      patch.planningBufferPct = parsedBuffer.value
-    }
     if (!Object.keys(patch).length) {
       setMessage('请至少填写一项需要修改的计划字段')
       return
@@ -551,7 +532,6 @@ export function PlanEntrySection({
         planEndDate: row.planEndDate,
         totalQtyTon: String(row.totalQtyTon ?? ''),
         totalBoxQty: String(row.totalBoxQty ?? ''),
-        planningBufferPct: String(row.planningBufferPct ?? ''),
       },
       splits: warehouseOptions.map((warehouse) => ({
         warehouseId: warehouse.id,
@@ -578,11 +558,6 @@ export function PlanEntrySection({
   async function saveEditingPlan() {
     if (!editingPlan) return
     setMessage('')
-    const planningBuffer = parsePlanningBufferPercentText(editingPlan.form.planningBufferPct)
-    if (!planningBuffer.ok) {
-      setMessage(planningBuffer.message)
-      return
-    }
     const editingProduct = data.products.find((row) => row.id === editingPlan.form.productId)
     const editingBoxWeightKg = String(editingProduct?.box_weight_kg ?? '')
     setBusy(true)
@@ -592,7 +567,6 @@ export function PlanEntrySection({
         customerId: editingPlan.customerId,
         ...editingPlan.form,
         ...quantities,
-        planningBufferPct: planningBuffer.value,
       })
       setForecastWarnings(result.forecastWarnings ?? [])
       await reload()
@@ -626,14 +600,26 @@ export function PlanEntrySection({
     )
   }
 
-  function splitSummary(row: CustomerPlanRow) {
-    if (row.splits.length === 0) return <span className="muted">未拆分</span>
-    const splitQtyTon = row.splits.reduce((sum, split) => sum + n(split.splitQtyTon), 0)
+  function splitDetails(row: CustomerPlanRow) {
+    if (row.splits.length === 0) return <span className="muted">尚未拆分到大仓</span>
     return (
-      <div className="plan-split-summary">
-        <strong>{row.splits.length} 个大仓</strong>
-        <span>拆分 {ton(splitQtyTon)} 吨 · 放大 +{ton(row.totalBufferExtraQtyTon)} 吨</span>
-        <TextAction icon={<ListTree size={13} />} onClick={() => setDetailPlan(row)}>查看明细</TextAction>
+      <div className="plan-warehouse-details">
+        {row.splits.map((split) => {
+          const amplification = planAmplificationForSplit(split as { remainingQtyTon?: unknown }, row.customerId, planScenario)
+          const remaining = amplification.remainingQtyTon == null ? '待确认' : ton(amplification.remainingQtyTon)
+          const extra = amplification.extraQtyTon == null ? '待确认' : `+${ton(amplification.extraQtyTon)}`
+          const planned = amplification.plannedQtyTon == null ? '待确认' : ton(amplification.plannedQtyTon)
+          return (
+            <div className="plan-warehouse-details__row" key={split.warehouseId}>
+              <strong>{warehouseName(data, split.warehouseId)}</strong>
+              <span>原计划 {ton(split.splitQtyTon)} 吨</span>
+              <span>剩余 {remaining}{amplification.remainingQtyTon == null ? '' : ' 吨'}</span>
+              <span>放大 {amplification.percent.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}%</span>
+              <span>额外 {extra}{amplification.extraQtyTon == null ? '' : ' 吨'}</span>
+              <span>备货 {planned}{amplification.plannedQtyTon == null ? '' : ' 吨'}</span>
+            </div>
+          )
+        })}
       </div>
     )
   }
@@ -714,14 +700,17 @@ export function PlanEntrySection({
             const plan = row as unknown as CustomerPlanRow
             return <Checkbox ariaLabel={`选择计划 ${plan.id}`} checked={selectedIdSet.has(plan.id)} disabled={Boolean(editingPlan) || Boolean(bulkPlanTarget)} onCheckedChange={() => setSelectedPlanIds(target, (current) => toggleSelection(current, plan.id))} />
           } }] : []),
-          { key: 'period', title: '周期', width: 'date', render: (row) => displayDateRange(String(row.planStartDate), String(row.planEndDate)) },
-          { key: 'product', title: '需求首选 SKU', width: 'identity', render: (row) => productName(data, String(row.productId)) },
-          { key: 'qty', title: '计划吨数', width: 'quantity', render: (row) => ton(row.totalQtyTon) },
-          { key: 'boxes', title: '整包装数', width: 'quantity', render: (row) => Number(row.totalBoxQty ?? 0).toLocaleString('zh-CN') },
-          { key: 'buffer', title: '预留库存百分比 / 备货量', width: 'wide-content', render: (row) => `${Number(row.planningBufferPct ?? 0)}% · ${ton(row.totalBufferedQtyTon)} 吨 (+${ton(row.totalBufferExtraQtyTon)})` },
-          { key: 'split', title: '大仓明细', width: 'wide-content', render: (row) => splitSummary(row as unknown as CustomerPlanRow) },
-          { key: 'lifecycle', title: '状态', width: 'status', render: (row) => lifecycleCell(row as unknown as CustomerPlanRow) },
-          { key: 'takeover', title: '订单接管', width: 'status', render: (row) => takeoverCell(row as unknown as CustomerPlanRow) },
+          { key: 'plan', title: '已保存计划', width: 'identity', render: (row) => (
+            <div className="plan-identity-cell">
+              <strong>{productName(data, String(row.productId))}</strong>
+              <span>{data.customers.find((customer) => customer.id === String(row.customerId))?.customer_name ?? String(row.customerId)}</span>
+              <span>{displayDateRange(String(row.planStartDate), String(row.planEndDate))}</span>
+              <span title={`计划记录 ID：${String(row.id)}`}>计划记录 {String(row.id).length > 12 ? `${String(row.id).slice(0, 8)}…` : String(row.id)}</span>
+            </div>
+          ) },
+          { key: 'split', title: '大仓计划放大', width: 'wide-content', render: (row) => splitDetails(row as unknown as CustomerPlanRow) },
+          { key: 'qty', title: '计划总量', width: 'quantity', render: (row) => <div className="plan-identity-cell"><strong>{ton(row.totalQtyTon)} 吨</strong><span>{Number(row.totalBoxQty ?? 0).toLocaleString('zh-CN')} 包装</span></div> },
+          { key: 'lifecycle', title: '状态 / 订单接管', width: 'status', render: (row) => <div className="plan-identity-cell">{lifecycleCell(row as unknown as CustomerPlanRow)}{takeoverCell(row as unknown as CustomerPlanRow)}</div> },
           { key: 'action', title: '操作', width: 'wide-actions', render: (row) => {
             const plan = row as unknown as CustomerPlanRow
             return (
@@ -748,7 +737,7 @@ export function PlanEntrySection({
   }
 
   const headerActions = useMemo(() => {
-    if (!canEdit) return null
+    if (!canEdit || isAllCustomers) return null
     return (
       <>
         <Button
@@ -763,7 +752,7 @@ export function PlanEntrySection({
         <Button icon={<Plus size={15} />} variant="primary" onClick={() => setShowPlanModal(true)}>新增计划</Button>
       </>
     )
-  }, [canEdit])
+  }, [canEdit, isAllCustomers])
 
   useLayoutEffect(() => {
     onHeaderActions?.(headerActions)
@@ -832,7 +821,6 @@ export function PlanEntrySection({
             <FormSummary>共同修改当前表中已选择的 {bulkPlanTarget ? selectedPlanIdsFor(bulkPlanTarget).length : 0} 条计划；留空字段不会修改。</FormSummary>
             <Field label="计划开始" type="date" value={bulkPlanEditForm.planStartDate} onChange={(planStartDate) => setBulkPlanEditForm((current) => ({ ...current, planStartDate }))} />
             <Field label="计划结束" type="date" value={bulkPlanEditForm.planEndDate} onChange={(planEndDate) => setBulkPlanEditForm((current) => ({ ...current, planEndDate }))} />
-            <label className="field"><span>预留库存百分比</span><input aria-label="批量修改预留库存百分比" type="number" min="100" max="9999.99" step="0.01" value={bulkPlanEditForm.planningBufferPct} onChange={(event) => setBulkPlanEditForm((current) => ({ ...current, planningBufferPct: event.target.value }))} /></label>
             <FormActions><Button disabled={busy} type="submit" variant="primary">修改所选计划</Button><Button disabled={busy} onClick={() => setBulkPlanTarget(null)}>取消</Button></FormActions>
           </FormGrid>
         </Modal>
@@ -859,10 +847,6 @@ export function PlanEntrySection({
                   <label className="field">
                     <span>计划总包装数</span>
                     <input aria-label="计划总包装数" type="number" min="1" max="2147483647" step="1" value={form.totalBoxQty} onChange={(event) => setForm({ ...form, totalBoxQty: event.target.value })} />
-                  </label>
-                  <label className="field">
-                    <span>预留库存百分比 %</span>
-                    <input required aria-label="预留库存百分比 %" type="number" min="100" max="9999.99" step="0.01" value={form.planningBufferPct} onChange={(event) => setForm({ ...form, planningBufferPct: event.target.value })} />
                   </label>
                   <SelectField
                     label="分摊模板"
@@ -969,10 +953,6 @@ export function PlanEntrySection({
                       <span>编辑计划总包装数</span>
                       <input aria-label="编辑计划总包装数" type="number" min="1" max="2147483647" step="1" value={editingPlan.form.totalBoxQty} onChange={(event) => updateEditingPlanForm({ totalBoxQty: event.target.value })} />
                     </label>
-                    <label className="field">
-                      <span>编辑预留库存百分比</span>
-                      <input required aria-label="编辑预留库存百分比" type="number" min="100" max="9999.99" step="0.01" value={editingPlan.form.planningBufferPct} onChange={(event) => updateEditingPlanForm({ planningBufferPct: event.target.value })} />
-                    </label>
                     <FormActions>
                       <Button disabled={!canSaveEditingPlan || busy} icon={<Save size={15} />} type="submit" variant="primary">保存计划</Button>
                       <Button onClick={() => setEditingPlan(null)}>取消</Button>
@@ -1025,19 +1005,6 @@ export function PlanEntrySection({
             </div>
           ) : null}
         </Modal>
-        <Modal title="大仓明细" open={Boolean(detailPlan)} onClose={() => setDetailPlan(null)}>
-          <DataTable
-            rows={(detailPlan?.splits ?? []) as unknown as Record<string, unknown>[]}
-            empty="当前计划暂无大仓拆分"
-            columns={[
-              { key: 'warehouse', title: '港口大仓', width: 'identity', render: (row) => warehouseName(data, String(row.warehouseId)) },
-              { key: 'splitQty', title: '拆分吨数', width: 'quantity', render: (row) => ton(row.splitQtyTon) },
-              { key: 'splitBox', title: '拆分整包装数', width: 'quantity', render: (row) => Number(row.splitBoxQty ?? 0).toLocaleString('zh-CN') },
-              { key: 'bufferedQty', title: '预留后吨数', width: 'quantity', render: (row) => ton(row.bufferedQtyTon) },
-              { key: 'bufferExtra', title: '额外预留量', width: 'quantity', render: (row) => `+${ton(row.bufferExtraQtyTon)}` },
-            ]}
-          />
-        </Modal>
         {historyTarget ? <OperationHistoryDialog target={historyTarget} onClose={() => setHistoryTarget(null)} /> : null}
         {confirmDialog}
         {forecastWarnings.length > 0 ? (
@@ -1068,7 +1035,7 @@ export function PlanEntrySection({
           </Panel>
         ) : null}
         <div id={PLAN_TABLE_PANEL_ID}>
-          <Panel title="已保存计划" hint={`总放大量 ${ton(totalBufferExtra)} 吨`}>
+          <Panel title="已保存计划" hint="直接查看每个港口大仓的原计划、剩余计划、全局计划放大和应备货量；额外备货只按未被订单接管的剩余计划计算。">
             {renderPlanTable(currentPlanRows, '当前客户暂无有效计划', 'current')}
           </Panel>
           {expiredPlanRows.length > 0 ? (

@@ -374,7 +374,7 @@ function CustomerPreferenceSettings({
 
 function BusinessParameterSettings({ data, reload }: { data: AppData; reload: () => Promise<void> }) {
   const parameters = useMemo(
-    () => data.parameters.filter((row) => row.category !== 'time'),
+    () => data.parameters.filter((row) => row.category !== 'time' && row.key !== 'planning_buffer_pct'),
     [data.parameters],
   )
   const [values, setValues] = useState<Record<string, string>>({})

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
-import { RefreshCw, Save, Settings2, Unplug } from 'lucide-react'
+import { MotionSurface } from '@trada/ui/motion'
+import { AlertTriangle, ChevronDown, RefreshCw, Save, Settings2, Table2, Unplug } from 'lucide-react'
 import { EmptyState, ErrorState, LoadingState, PermissionGate } from '@trada/ui/states'
 import { postJson, putJson, requestErrorMessage, requestJson, rows } from '../api/client'
 import { dispatchToast } from './toastEvents'
@@ -42,6 +43,7 @@ import type { Customer, Product, WarehouseRow } from '../types'
 import { kg, productPackageUnit } from '../utils/format'
 import { productSpecification } from '../productSpecification'
 import './feishuBitablePanel.css'
+import './feishuWorkspace.css'
 
 type BitablePreviewRow = {
   recordId: string
@@ -335,6 +337,95 @@ function StatusSummary({
   )
 }
 
+function workspaceIssues(status: FeishuBitablePublicStatus) {
+  const configuredTables = (['plans', 'orders'] as const).filter((table) => status.tables[table].configured)
+  const issues = (status.lastSyncSummary?.mappingIssues ?? []).filter((issue) => status.tables[issue.table].configured)
+  const missingFields = configuredTables.flatMap((table) => status.tables[table].missingFieldLabels ?? [])
+  const incompleteMappings = configuredTables.filter((table) => !status.tables[table].fieldMappingComplete)
+  const tableReadErrors = configuredTables.filter((table) => Boolean(status.tables[table].lastError))
+  return {
+    count: issues.length + missingFields.length + incompleteMappings.length + tableReadErrors.length + Number(Boolean(status.lastSyncError)) + Number(Boolean(status.lastProbeError)),
+    label: issues.length || missingFields.length || incompleteMappings.length || tableReadErrors.length || status.lastSyncError || status.lastProbeError
+      ? '需要处理'
+      : '状态正常',
+  }
+}
+
+function WorkspaceFeishuStrip({
+  status,
+  busy,
+  canPreviewPlans,
+  canPreviewOrders,
+  previewingTable,
+  onOpenSettings,
+  onRefresh,
+  onPreview,
+}: {
+  status: FeishuBitablePublicStatus
+  busy: boolean
+  canPreviewPlans: boolean
+  canPreviewOrders: boolean
+  previewingTable: 'plans' | 'orders' | null
+  onOpenSettings: () => void
+  onRefresh: () => void
+  onPreview: (table: 'plans' | 'orders') => void
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const capability = displayFeishuCapability(status)
+  const issues = workspaceIssues(status)
+  const syncLabels: Record<string, string> = { success: '同步完成', partial: '部分同步成功', failed: '同步失败' }
+  const syncLabel = status.lastSyncStatus ? syncLabels[status.lastSyncStatus] ?? '同步状态待确认' : '尚未同步'
+  const connectionLabel = !status.credentialsConfigured || !status.bitableAppTokenConfigured
+    ? '连接未配置'
+    : !(['plans', 'orders'] as const).some((table) => status.tables[table].configured)
+      ? '尚未选择计划或订单表'
+      : FEISHU_CAPABILITY_LABELS[capability]
+
+  return (
+    <MotionSurface as="section" className={`feishu-workspace ${expanded ? 'is-expanded' : ''}`} variant="notice">
+      <div className="feishu-workspace__bar">
+        <button
+          aria-controls="feishu-workspace-detail"
+          aria-expanded={expanded}
+          className="feishu-workspace__toggle"
+          onClick={() => setExpanded((value) => !value)}
+          type="button"
+        >
+          <span className="feishu-workspace__icon" aria-hidden="true"><Table2 size={16} /></span>
+          <span className="feishu-workspace__copy">
+            <strong>飞书计划与订单</strong>
+            <span className="feishu-workspace__status" role="status" aria-atomic="true">
+              {connectionLabel}{status.mode === 'mock' ? ' · 本地 Mock' : ''} · {syncLabel}
+            </span>
+          </span>
+          {issues.count ? (
+            <span className="feishu-workspace__badge feishu-workspace__badge--alert" title="展开查看飞书连接或映射异常">
+              <AlertTriangle size={14} aria-hidden="true" />
+              <span>{issues.label} · {issues.count} 项</span>
+            </span>
+          ) : null}
+          <ChevronDown className="feishu-workspace__chevron" size={16} aria-hidden="true" />
+        </button>
+        <Button className="feishu-workspace__settings" icon={<Settings2 size={15} />} onClick={onOpenSettings}>连接飞书多维表格</Button>
+      </div>
+      {expanded ? (
+        <div id="feishu-workspace-detail" className="feishu-workspace__detail">
+          <StatusSummary
+            status={status}
+            extraActions={(
+              <FormActions inline>
+                <Button icon={<RefreshCw size={15} />} disabled={busy} onClick={onRefresh}>重新读取状态</Button>
+                {canPreviewPlans ? <Button disabled={previewingTable !== null} onClick={() => onPreview('plans')}>{previewingTable === 'plans' ? '正在预览…' : '预览计划换算'}</Button> : null}
+                {canPreviewOrders ? <Button disabled={previewingTable !== null} onClick={() => onPreview('orders')}>{previewingTable === 'orders' ? '正在预览…' : '预览订单换算'}</Button> : null}
+              </FormActions>
+            )}
+          />
+        </div>
+      ) : null}
+    </MotionSurface>
+  )
+}
+
 function SettingsEditorRow({
   title,
   summary,
@@ -369,6 +460,7 @@ export function FeishuBitablePanel({
   draftOwnerId = '',
   onSynced,
   onOpenSettings,
+  inPlaceSettings = false,
 }: {
   variant: 'workspace' | 'settings'
   canManage?: boolean
@@ -376,6 +468,8 @@ export function FeishuBitablePanel({
   draftOwnerId?: string
   onSynced?: () => Promise<void>
   onOpenSettings?: () => void
+  /** Settings is rendered inside a workspace Modal; never mutate its background URL. */
+  inPlaceSettings?: boolean
 }) {
   const [status, setStatus] = useState<FeishuBitablePublicStatus | null>(null)
   const [loading, setLoading] = useState(true)
@@ -404,7 +498,7 @@ export function FeishuBitablePanel({
   const [mappingDetectionError, setMappingDetectionError] = useState('')
   const [detectingMappings, setDetectingMappings] = useState(false)
   const [panel, setPanel] = useState<FeishuSettingsPanel | null>(() => (
-    variant === 'settings' && canManage ? readFeishuSettingsPanel() : null
+    variant === 'settings' && canManage && !inPlaceSettings ? readFeishuSettingsPanel() : null
   ))
   const [draftSavedAt, setDraftSavedAt] = useState('')
   const persistReadyRef = useRef(false)
@@ -787,8 +881,13 @@ export function FeishuBitablePanel({
   }
 
   function jumpToSettings() {
+    // The workspace supplies an in-place settings modal. Keep URL navigation as
+    // a fallback for older callers which have not supplied that workspace action.
+    if (onOpenSettings) {
+      onOpenSettings()
+      return
+    }
     openFeishuBitableSettings()
-    onOpenSettings?.()
   }
 
   function openPanel(next: FeishuSettingsPanel) {
@@ -796,13 +895,13 @@ export function FeishuBitablePanel({
       void loadStatus()
       void refreshMasterData().catch(error => dispatchToast(requestErrorMessage(error, '无法刷新 Stoka 客户、产品和仓库，请重试'), 'error'))
     }
-    openFeishuSettingsPanel(next)
+    if (!inPlaceSettings) openFeishuSettingsPanel(next)
     setPanel(next)
   }
 
   function handleClosePanel() {
     persistDraftNow()
-    closeFeishuSettingsPanel()
+    if (!inPlaceSettings) closeFeishuSettingsPanel()
     setPanel(null)
   }
 
@@ -1064,7 +1163,7 @@ export function FeishuBitablePanel({
   const title = variant === 'settings' ? '连接飞书多维表格' : '飞书计划与订单'
   const titleHint = variant === 'settings'
     ? '先填应用凭证和表格链接，点「试连接」读取飞书表头，再用下拉匹配列。不要手工填写列名，也不要使用 Seal 或 Expenses 的凭据。'
-    : '每次同步会先刷新飞书字段与选项；新增客户、产品和仓库需在系统设置中手动匹配。计划和订单从飞书多维表格同步。连接配置在系统设置中维护；预留库存百分比在计划列表中调节。'
+    : '每次同步会先刷新飞书字段与选项；新增客户、产品和仓库需在系统设置中手动匹配。计划和订单从飞书多维表格同步；计划放大由全局计划放大控件统一管理。'
   const credentialsSummary = status?.appId
     ? `App ID ${status.appIdMasked}${status.appSecretConfigured ? ' · Secret 已保存' : ' · 尚未保存 Secret'}`
     : '尚未填写 Stoka 专用 App ID / App Secret'
@@ -1544,6 +1643,41 @@ export function FeishuBitablePanel({
     </Modal>
   ) : null
 
+  if (variant === 'workspace') {
+    return (
+      <>
+        {loading ? <LoadingState message="正在读取飞书接入状态" /> : null}
+        {!loading && error ? (
+          <MotionSurface as="section" aria-label="飞书计划与订单" className="feishu-workspace feishu-workspace--state" variant="notice">
+            <ErrorState
+              title="无法确认飞书接入状态"
+              message={error}
+              action={<Button icon={<RefreshCw size={15} />} onClick={() => void loadStatus()}>重新读取</Button>}
+            />
+          </MotionSurface>
+        ) : null}
+        {!loading && !error && !status ? (
+          <MotionSurface as="section" aria-label="飞书计划与订单" className="feishu-workspace feishu-workspace--state" variant="notice">
+            <EmptyState title="尚未读取到接入状态" message="保存配置或重新读取后才能判断是否已接入。" />
+          </MotionSurface>
+        ) : null}
+        {!loading && !error && status ? (
+          <WorkspaceFeishuStrip
+            busy={busy}
+            canPreviewOrders={canPreviewOrders}
+            canPreviewPlans={canPreviewPlans}
+            onOpenSettings={jumpToSettings}
+            onPreview={(table) => void previewConversion(table)}
+            onRefresh={() => void loadStatus()}
+            previewingTable={previewingTable}
+            status={status}
+          />
+        ) : null}
+        {previewModal}
+      </>
+    )
+  }
+
   return (
     <Panel title={title} titleHint={titleHint}>
       {loading ? <LoadingState message="正在读取飞书接入状态" /> : null}
@@ -1561,15 +1695,6 @@ export function FeishuBitablePanel({
         <Stack compact>
           <StatusSummary
             status={status}
-            extraActions={variant === 'workspace' ? (
-              <FormActions inline>
-                <Button icon={<RefreshCw size={15} />} disabled={busy} onClick={() => void loadStatus()}>刷新状态</Button>
-                <Button icon={<Settings2 size={15} />} onClick={jumpToSettings}>连接飞书多维表格</Button>
-                {canPreviewPlans ? <Button disabled={previewingTable !== null} onClick={() => void previewConversion('plans')}>{previewingTable === 'plans' ? '正在预览…' : '预览计划换算'}</Button> : null}
-                {canPreviewOrders ? <Button disabled={previewingTable !== null} onClick={() => void previewConversion('orders')}>{previewingTable === 'orders' ? '正在预览…' : '预览订单换算'}</Button> : null}
-                {canSync ? <Button icon={<RefreshCw size={15} />} variant="primary" disabled={busy} onClick={() => void sync()}>同步计划和订单</Button> : null}
-              </FormActions>
-            ) : null}
           />
           {variant === 'settings' ? (
             <>

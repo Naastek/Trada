@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
+import { PLAN_CALCULATION_SEMANTICS } from '../../server/modules/calculation/calculationFreshness'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import { today } from '../../server/shared/dates'
@@ -125,6 +126,9 @@ describe('coverage redesigned read model', () => {
          ('RUN-STALE-WAREHOUSE-SKU', '2026-06-01T00:00:00.000Z'),
          ('RUN-LATEST-EMPTY-DEMAND', '2026-06-05T00:00:00.000Z')`,
     )
+    await pool.query("update calculation_runs set summary_json = $1 where id = 'RUN-LATEST-EMPTY-DEMAND'", [
+      JSON.stringify({ planCalculationSemantics: PLAN_CALCULATION_SEMANTICS }),
+    ])
     await pool.query(
       `insert into warehouse_replenishment_requirements
         (id, calculation_run_id, customer_id, warehouse_id, product_id,

@@ -305,6 +305,31 @@ describe('owned operational reads and logout', () => {
     )
   })
 
+  it('loads the current actor choices and encodes an actor filter', async () => {
+    vi.stubEnv('VITE_API_BASE_PATH', '/api')
+    vi.resetModules()
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ rows: [] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { fetchOperationLogActors, fetchOperationLogs } = await import('./client')
+
+    await fetchOperationLogActors()
+    await fetchOperationLogs({ actor: 'platform:AUTH / 001' })
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      '/api/operation-logs/actors',
+      expect.objectContaining({ credentials: 'include' }),
+    )
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      '/api/operation-logs?actor=platform%3AAUTH+%2F+001',
+      expect.objectContaining({ credentials: 'include' }),
+    )
+  })
+
   it('rejects PassAuth logout failures instead of reporting success', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ message: 'PassAuth 退出失败' }), {
       status: 503,

@@ -11,7 +11,6 @@ import {
   assertWarehouseActive,
 } from '../masterData/masterDataService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
-import { getParameterNumber } from '../parameters/parameterService.js'
 import { nonNegativeNumeric12Scale3, planningBufferPercent, positiveNumeric12Scale3, requiredCalendarDate } from '../shared/inputValidation.js'
 import { allocateRoundedProductQuantities, resolveProductQuantity } from '../shared/productQuantity.js'
 import { assertExpectedProductPackaging } from '../shared/productPackaging.js'
@@ -95,7 +94,6 @@ type CustomerPlanDefaults = {
   planEndDate?: unknown
   totalQtyTon?: unknown
   totalBoxQty?: unknown
-  planningBufferPct?: unknown
   source?: string
   status?: string
   feishuRecordId?: string | null
@@ -218,9 +216,10 @@ async function prepareCustomerPlanInput(
     boxQty: input.totalBoxQty ?? (input.totalQtyTon === undefined ? defaults.totalBoxQty : undefined),
   }, product, '计划总量', '计划总箱数', { allowZero: true })
   const allowZeroPlan = totalQuantity.boxQty === 0
-  const planningBufferInput = input.planningBufferPct ?? defaults.planningBufferPct
-    ?? await getParameterNumber(pool, 'planning_buffer_pct', 120)
-  const planningBufferPct = planningBufferPercent(planningBufferInput, '预留库存百分比')
+  if (input.planningBufferPct !== undefined && planningBufferPercent(input.planningBufferPct, '计划比例') !== '100.00') {
+    badRequest('旧预留库存比例已停用，请使用右上角计划放大；保存计划仅接受 100%')
+  }
+  const planningBufferPct = '100.00'
 
   const splitInput = Array.isArray(input.splits) ? input : { ...input, splits: defaults.splits ?? [] }
   const splitDrafts: Array<{
@@ -442,7 +441,6 @@ export async function updateCustomerPlan(pool: Queryable, userId: string | undef
       planEndDate: current.plan_end_date,
       totalQtyTon: current.total_qty_ton,
       totalBoxQty: current.total_box_qty,
-      planningBufferPct: current.planning_buffer_pct,
       source: current.source,
       status: current.status,
       feishuRecordId: current.feishu_record_id,
@@ -554,12 +552,14 @@ export async function listCustomerPlans(pool: Queryable, filters: Record<string,
     params,
   )
   if (plans.rows.length === 0) return []
+  const planIds = plans.rows.map((row) => row.id)
+  const planPlaceholders = planIds.map((_, index) => `$${index + 1}`).join(', ')
   const splitResult = await pool.query<CustomerPlanSplitRow>(
     `select *
      from customer_plan_splits
-     where plan_id = any($1)
+     where plan_id in (${planPlaceholders})
      order by plan_id, warehouse_id`,
-    [plans.rows.map((row) => row.id)],
+    planIds,
   )
   const splitsByPlan = new Map<string, CustomerPlanSplitRow[]>()
   for (const split of splitResult.rows) {
@@ -580,9 +580,9 @@ export async function listCustomerPlans(pool: Queryable, filters: Record<string,
       and ap.status = 'posted'
       and ap.outbound_date >= p.plan_start_date
       and ap.outbound_date <= p.plan_end_date
-     where p.id = any($1)
+     where p.id in (${planPlaceholders})
      group by p.id`,
-    [plans.rows.map((row) => row.id)],
+    planIds,
   )
   const orderedByPlan = new Map(orderedTotals.rows.map((row) => [row.plan_id, toNumber(row.ordered_qty)]))
   return plans.rows.map((row) => {
@@ -608,8 +608,22 @@ export async function listCustomerPlans(pool: Queryable, filters: Record<string,
       comparisonBaseline += toNumber(split.split_qty_ton) * (comparisonDays / totalDays)
     })
     const orderedQty = orderedByPlan.get(row.id) ?? 0
+    const dto = planDto(row, splits)
     return {
-      ...planDto(row, splits),
+      ...dto,
+      splits: dto.splits.map((split, index) => {
+        const remaining = derivePlanRemainingWindow({
+          planStartDate, planEndDate, today: asOf, horizon: splitHorizons[index],
+        })
+        return {
+          ...split,
+          remainingStartDate: remaining?.start ?? null,
+          remainingEndDate: remaining?.end ?? null,
+          remainingQtyTon: toFixedTon(remaining && totalDays > 0
+            ? toNumber(split.splitQtyTon) * (daysBetween(remaining.start, remaining.end) + 1) / totalDays
+            : 0),
+        }
+      }),
       lifecycleStatus: derivePlanLifecycleStatus({ planStartDate, planEndDate, horizon: orderHorizon, today: asOf }),
       orderHorizon,
       orderedQtyTon: toFixedTon(orderedQty),
@@ -787,7 +801,8 @@ export async function listPlanSupplyInputs(
       planStartDate,
       planEndDate,
       splitQtyTon: toNumber(row.split_qty_ton),
-      bufferedQtyTon: toNumber(row.buffered_qty_ton),
+      // Historical reserve fields remain stored, but never contribute to runtime demand.
+      bufferedQtyTon: toNumber(row.split_qty_ton),
       horizon,
       lifecycleStatus: derivePlanLifecycleStatus(lifecycle),
       remainingStartDate: remaining?.start ?? null,
@@ -808,7 +823,6 @@ export function expandPlanSupplyDemands(
     if (!row.remainingStartDate || !row.remainingEndDate) continue
     const totalDays = daysBetween(row.planStartDate, row.planEndDate) + 1
     if (totalDays <= 0) continue
-    const bufferedRate = row.bufferedQtyTon / totalDays
     const splitRate = row.splitQtyTon / totalDays
 
     if (planModel === 'daily_linear') {
@@ -822,7 +836,7 @@ export function expandPlanSupplyDemands(
           demandDate: cursor,
           weekStart: startOfIsoWeek(cursor),
           weekEnd: endOfIsoWeek(cursor),
-          bufferedQtyTon: bufferedRate,
+          bufferedQtyTon: splitRate,
           splitQtyTon: splitRate,
         })
       }
@@ -843,7 +857,7 @@ export function expandPlanSupplyDemands(
         demandDate: cursor,
         weekStart: startOfIsoWeek(cursor),
         weekEnd,
-        bufferedQtyTon: bufferedRate * segmentDays,
+        bufferedQtyTon: splitRate * segmentDays,
         splitQtyTon: splitRate * segmentDays,
       })
       cursor = addDays(weekEnd, 1)

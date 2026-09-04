@@ -13,6 +13,7 @@ import {
   type PlanModel,
 } from '../customerPlan/customerPlanService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
+import { PLAN_CALCULATION_SEMANTICS, assertCurrentCalculation, calculationRunFreshness } from '../calculation/calculationFreshness.js'
 
 export type CoverageLens = 'customer_product' | 'warehouse_product' | 'customer_warehouse'
 export type CoverageStatus = 'covered' | 'warning' | 'risk' | 'critical' | 'missing' | 'none'
@@ -509,7 +510,9 @@ export async function refreshCoveragePeriodCells(pool: Queryable, calculationRun
     }
   }
   const summary = summarizeCells(cellsByModel.get(DEFAULT_PLAN_MODEL) ?? [])
-  await pool.query('update calculation_runs set summary_json = $2 where id = $1', [calculationRunId, JSON.stringify(summary)])
+  await pool.query('update calculation_runs set summary_json = $2 where id = $1', [calculationRunId, JSON.stringify({
+    ...summary, planCalculationSemantics: PLAN_CALCULATION_SEMANTICS,
+  })])
   return { periods, cells: cellsByModel.get(DEFAULT_PLAN_MODEL) ?? [], cellsByModel: Object.fromEntries(cellsByModel), summary }
 }
 
@@ -1040,7 +1043,16 @@ export async function getCalculationHistory(pool: Queryable) {
     pinned: boolean
     summary_json: unknown
   }>('select id, created_at, pinned, summary_json from calculation_runs order by created_at desc limit 50')
-  return { rows: result.rows.map((row) => ({ id: row.id, createdAt: row.created_at, pinned: row.pinned, summary: row.summary_json })) }
+  return { rows: result.rows.map((row) => {
+    const summary = row.summary_json
+    const semantics = summary && typeof summary === 'object' && 'planCalculationSemantics' in summary
+      ? summary.planCalculationSemantics : null
+    return {
+      id: row.id, createdAt: row.created_at, pinned: row.pinned, summary,
+      planCalculationSemantics: typeof semantics === 'string' ? semantics : null,
+      calculationFreshness: calculationRunFreshness(row),
+    }
+  }) }
 }
 
 export async function getCalculationHistoryDiff(pool: Queryable, baselineId: unknown, targetId: unknown, planModelInput?: unknown) {
@@ -1052,6 +1064,8 @@ export async function getCalculationHistoryDiff(pool: Queryable, baselineId: unk
     ? baselineId
     : (await pool.query<{ id: string }>('select id from calculation_runs where id <> $1 order by created_at desc limit 1', [target])).rows[0]?.id
   if (!target || !baseline) badRequest('至少需要两个计算批次才能比较')
+  await assertCurrentCalculation(pool, baseline)
+  await assertCurrentCalculation(pool, target)
   type DiffCellRow = {
     row_key: string
     row_label_primary: string

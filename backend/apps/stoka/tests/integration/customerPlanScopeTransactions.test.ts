@@ -49,7 +49,7 @@ function planPayload(id: string) {
     planStartDate: '2026-06-20',
     planEndDate: '2026-06-20',
     totalQtyTon: '16.000',
-    planningBufferPct: '120.00',
+    planningBufferPct: '100.00',
     splits: [{ warehouseId: 'WH-001', splitQtyTon: '16.000' }],
   }
 }

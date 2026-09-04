@@ -86,8 +86,8 @@ async function upsertPlan(
   userId: string | undefined,
   draft: Awaited<ReturnType<typeof mapPlanRecords>>['drafts'][number],
 ): Promise<'created' | 'updated'> {
-  const existing = await pool.query<{ id: string; planning_buffer_pct: string }>(
-    `select id, planning_buffer_pct
+  const existing = await pool.query<{ id: string }>(
+    `select id
      from customer_plans
      where feishu_record_id = $1
        and status <> 'deleted'
@@ -111,10 +111,7 @@ async function upsertPlan(
     feishuRecordId: draft.recordId,
   }
   if (existing.rows[0]) {
-    await updateCustomerPlan(pool, userId, existing.rows[0].id, {
-      ...payload,
-      planningBufferPct: existing.rows[0].planning_buffer_pct,
-    })
+    await updateCustomerPlan(pool, userId, existing.rows[0].id, payload)
     return 'updated'
   }
   await createCustomerPlan(pool, userId, payload)

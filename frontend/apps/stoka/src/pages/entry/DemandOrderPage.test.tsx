@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData, type User } from '../../types'
@@ -218,9 +218,8 @@ describe('DemandOrderPage workspace', () => {
     }
   })
 
-  it('jumps from the plan/order workspace to Feishu connection settings through the URL', async () => {
+  it('opens Feishu connection settings in a modal without navigating away', async () => {
     const user = userEvent.setup()
-    const replaceState = vi.spyOn(window.history, 'replaceState')
     const onOpenFeishuSettings = vi.fn()
 
     render(
@@ -231,16 +230,20 @@ describe('DemandOrderPage workspace', () => {
       />,
     )
 
-    const buttons = await screen.findAllByRole('button', { name: '连接飞书多维表格' })
-    expect(buttons.length).toBeGreaterThanOrEqual(1)
-    await waitFor(() => {
-      expect(screen.getAllByRole('button', { name: '连接飞书多维表格' }).length).toBeGreaterThanOrEqual(2)
-    })
-    await user.click(screen.getAllByRole('button', { name: '连接飞书多维表格' })[0])
+    await user.click(await screen.findByRole('button', { name: '连接飞书多维表格' }))
 
-    expect(onOpenFeishuSettings).toHaveBeenCalledTimes(1)
-    expect(replaceState.mock.calls.some(([, , url]) => (
-      String(url).includes('view=settings') && String(url).includes('section=feishu')
-    ))).toBe(true)
+    expect(screen.getByRole('dialog', { name: '飞书计划与订单设置' })).toBeInTheDocument()
+    expect(onOpenFeishuSettings).not.toHaveBeenCalled()
+  })
+
+  it('shows all authorized customers in both plan and order tables without saving that selection as default', async () => {
+    const user = userEvent.setup()
+    render(<DemandOrderPage data={data} reload={async () => undefined} />)
+    await user.click(within(screen.getByRole('group', { name: '客户' })).getByRole('button', { name: '全部客户' }))
+
+    expect(readDemandOrderCustomerId()).toBe('__all_customers__')
+    expect(screen.getAllByText('塔斯汀').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getAllByText('正新鸡排').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getByRole('button', { name: '设为默认客户' })).toBeDisabled()
   })
 })

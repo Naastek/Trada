@@ -90,7 +90,7 @@ function planPayload(
     planStartDate,
     planEndDate,
     totalQtyTon,
-    planningBufferPct: '120.00',
+    planningBufferPct: '100.00',
     splits: [{ warehouseId: 'WH-001', splitQtyTon: totalQtyTon }],
   }
 }
@@ -172,7 +172,7 @@ describe('Stoka bulk mutations', () => {
 
     const updated = await agent.post('/api/customer-plans/bulk-update?today=2026-06-09').send({
       ids: ['PLAN-BULK-B', 'PLAN-BULK-A', 'PLAN-BULK-A'],
-      patch: { planningBufferPct: '125.00' },
+      patch: { planEndDate: '2026-06-30' },
     }).expect(200)
     expect(updated.body.updatedCount).toBe(2)
     expect(updated.body.rows.map((row: { id: string }) => row.id)).toEqual(['PLAN-BULK-A', 'PLAN-BULK-B'])

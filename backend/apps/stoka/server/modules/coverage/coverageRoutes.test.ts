@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 
 import { schemaSql } from '../../db/schemaSql'
 import { createListeningTestServer } from '../../../tests/fixtures/testApp'
+import { PLAN_CALCULATION_SEMANTICS } from '../calculation/calculationFreshness'
 import { createCoverageRoutes } from './coverageRoutes'
 
 async function createTestApp() {
@@ -44,7 +45,10 @@ async function createTestApp() {
        (id, warehouse_code, warehouse_name, port_name, region, warehouse_type, status)
      values ('WH-1', 'WH001', '华南仓', '黄埔', '华南', '星双耀港口大仓', 'active')`,
   )
-  await pool.query("insert into calculation_runs (id, triggered_by) values ('RUN-1', 'USER-PLANNER')")
+  await pool.query(
+    "insert into calculation_runs (id, triggered_by, summary_json) values ('RUN-1', 'USER-PLANNER', $1::jsonb)",
+    [JSON.stringify({ planCalculationSemantics: PLAN_CALCULATION_SEMANTICS })],
+  )
   await pool.query(
     `insert into shortages
        (id, calculation_run_id, demand_id, customer_id, warehouse_id, product_id, demand_date,
@@ -59,6 +63,21 @@ async function createTestApp() {
 }
 
 describe('Stoka coverage routes', () => {
+  it('rejects historical calculation reads and edits without changing shortage records', async () => {
+    const { pool, server } = await createTestApp()
+    await pool.query("update calculation_runs set summary_json = '{}'::jsonb where id = 'RUN-1'")
+    const before = await pool.query("select owner, status from shortages where id = 'SHORT-1'")
+
+    await request(server).get('/api/coverage/overview?asOf=2026-05-04').expect(409)
+    await request(server).patch('/api/shortage-worklist/SHORT-1')
+      .send({ owner: 'Ada', status: 'in_progress' }).expect(409)
+
+    const after = await pool.query("select owner, status from shortages where id = 'SHORT-1'")
+    expect(after.rows).toEqual(before.rows)
+    const logs = await pool.query("select id from operation_logs where object_id = 'SHORT-1'")
+    expect(logs.rows).toHaveLength(0)
+  })
+
   it('defaults the coverage overview to warehouse SKU rows', async () => {
     const { pool, server } = await createTestApp()
 

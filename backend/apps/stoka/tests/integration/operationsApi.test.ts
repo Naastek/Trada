@@ -127,6 +127,69 @@ describe('operations api', () => {
     expect(injectionAttempt.body).toEqual({ message: '操作日志对象不存在' })
   })
 
+  it('filters logs by stable local, PassAuth and system actor keys and returns disambiguated actor options', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const admin = await loginAdmin(app)
+    await pool.query(
+      `insert into operation_logs (id, user_id, action_type, object_type, object_id, new_value)
+       values
+         ('LOG-ACTOR-LOCAL', 'USER-LIANGPAN', 'update', 'user_preference', 'USER-LIANGPAN', null),
+         ('LOG-ACTOR-PLATFORM', null, 'platform_role_update', 'user', 'USER-UNMAPPED',
+          '{"platformActor":{"source":"passauth","actorAuthUserId":"AUTH-UNMAPPED","actorUsername":"platform-admin","actorDisplayName":"PassAuth 管理员","stokaUserId":null}}'),
+         ('LOG-ACTOR-SYSTEM', null, 'automatic_calculation', 'calculation_run', 'RUN-SYSTEM', null)`,
+    )
+
+    const actors = await admin.get('/api/operation-logs/actors').expect(200)
+    expect(actors.body.rows).toEqual(expect.arrayContaining([
+      { key: 'user:USER-LIANGPAN', kind: 'user', label: '梁潘 (@liangpan)' },
+      { key: 'platform:AUTH-UNMAPPED', kind: 'platform', label: 'PassAuth 管理员 (@platform-admin)' },
+      { key: 'system', kind: 'system', label: '系统' },
+    ]))
+
+    const local = await admin.get('/api/operation-logs').query({ actor: 'user:USER-LIANGPAN' }).expect(200)
+    expect(local.body.rows.map((row: { id: string }) => row.id)).toContain('LOG-ACTOR-LOCAL')
+    expect(local.body.rows.map((row: { id: string }) => row.id)).not.toContain('LOG-ACTOR-PLATFORM')
+
+    const platform = await admin.get('/api/operation-logs').query({ actor: 'platform:AUTH-UNMAPPED' }).expect(200)
+    expect(platform.body.rows.map((row: { id: string }) => row.id)).toEqual(['LOG-ACTOR-PLATFORM'])
+
+    const system = await admin.get('/api/operation-logs').query({ actor: 'system' }).expect(200)
+    expect(system.body.rows.map((row: { id: string }) => row.id)).toContain('LOG-ACTOR-SYSTEM')
+    expect(system.body.rows.map((row: { id: string }) => row.id)).not.toContain('LOG-ACTOR-PLATFORM')
+
+    await admin.get('/api/operation-logs').query({ actor: 'user:' }).expect(400, { message: '操作人筛选格式不正确' })
+    await admin.get('/api/operation-logs').query({ actor: 'untrusted:USER-ADMIN' }).expect(400, { message: '操作人筛选格式不正确' })
+  })
+
+  it('applies actor filtering before the 300-row feed limit and keeps historical actor options', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const admin = await loginAdmin(app)
+    await pool.query(
+      `insert into operation_logs (id, user_id, action_type, object_type, object_id, created_at)
+       values ('LOG-ACTOR-OLDER', 'USER-LIANGPAN', 'update', 'user_preference', 'USER-LIANGPAN', '2026-01-01T00:00:00.000Z')`,
+    )
+    const values: string[] = []
+    const params: string[] = []
+    for (let index = 0; index < 301; index += 1) {
+      const offset = params.length
+      values.push(`($${offset + 1}, $${offset + 2}, $${offset + 3}, $${offset + 4}, $${offset + 5}, $${offset + 6})`)
+      params.push(`LOG-ACTOR-NEWER-${index}`, 'USER-ADMIN', 'update', 'user_preference', 'USER-ADMIN', '2026-07-01T00:00:00.000Z')
+    }
+    await pool.query(
+      `insert into operation_logs (id, user_id, action_type, object_type, object_id, created_at)
+       values ${values.join(', ')}`,
+      params,
+    )
+
+    const filtered = await admin.get('/api/operation-logs').query({ actor: 'user:USER-LIANGPAN' }).expect(200)
+    expect(filtered.body.rows.map((row: { id: string }) => row.id)).toContain('LOG-ACTOR-OLDER')
+
+    const actors = await admin.get('/api/operation-logs/actors').expect(200)
+    expect(actors.body.rows).toEqual(expect.arrayContaining([
+      { key: 'user:USER-LIANGPAN', kind: 'user', label: '梁潘 (@liangpan)' },
+    ]))
+  })
+
   it('allows a scoped planner to read plan and order logs for an allowed customer', async () => {
     const { app, pool } = await createSeededTestApp()
     await seedScopedOperationLogObjects(pool)
@@ -160,6 +223,27 @@ describe('operations api', () => {
       'LOG-ORDER-IN',
       'LOG-PLAN-IN',
     ])
+  })
+
+  it('does not expose out-of-scope actors or their logs to a scoped planner', async () => {
+    const { app, pool } = await createSeededTestApp()
+    await seedScopedOperationLogObjects(pool)
+    await pool.query(
+      `insert into operation_logs (id, user_id, action_type, object_type, object_id)
+       values
+         ('LOG-ACTOR-SCOPE-IN', 'USER-LIANGPAN', 'update', 'customer_plan', 'PLAN-LOG-IN'),
+         ('LOG-ACTOR-SCOPE-OUT', 'USER-ADMIN', 'update', 'customer_plan', 'PLAN-LOG-OUT')`,
+    )
+    const planner = await login(app, 'liangpan', TEST_ONLY_PASSWORDS.compatibleUser)
+
+    const actors = await planner.get('/api/operation-logs/actors').expect(200)
+    expect(actors.body.rows).toEqual(expect.arrayContaining([
+      { key: 'user:USER-LIANGPAN', kind: 'user', label: '梁潘 (@liangpan)' },
+    ]))
+    expect(actors.body.rows.map((row: { key: string }) => row.key)).not.toContain('user:USER-ADMIN')
+
+    const outOfScopeActor = await planner.get('/api/operation-logs').query({ actor: 'user:USER-ADMIN' }).expect(200)
+    expect(outOfScopeActor.body.rows).toEqual([])
   })
 
   it('fails closed when a restricted operation-log feed resolves no customer ids', async () => {

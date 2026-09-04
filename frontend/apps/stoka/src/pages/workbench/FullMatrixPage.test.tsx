@@ -235,16 +235,54 @@ describe('FullMatrixPage', () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
     render(<FullMatrixPage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
     await screen.findByRole('table', { name: '全盘透视矩阵' })
-    await user.click(screen.getByRole('button', { name: /计划试算/ }))
-    await user.clear(screen.getByRole('textbox', { name: '塔斯汀试算比例（%）' }))
-    await user.type(screen.getByRole('textbox', { name: '塔斯汀试算比例（%）' }), '120')
-    await user.click(screen.getByRole('button', { name: '应用到库存试算' }))
+    await user.click(screen.getByRole('button', { name: /计划放大/ }))
+    await user.clear(screen.getByRole('textbox', { name: '塔斯汀计划放大比例（%）' }))
+    await user.type(screen.getByRole('textbox', { name: '塔斯汀计划放大比例（%）' }), '120')
+    await user.click(screen.getByRole('button', { name: '应用计划放大' }))
     await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => new URL(String(input), window.location.origin).searchParams.has('planScenario'))).toBe(true))
     expect(new URLSearchParams(window.location.search).get('planScenario')).toBe(JSON.stringify({ 'CUST-001': '120.00' }))
     await user.click(screen.getByRole('button', { name: '恢复原始计划' }))
     expect(window.location.search).toBe('?view=full_matrix&keep=yes')
     expect(window.location.hash).toBe('#anchor')
     expect(fetchMock.mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true)
+  })
+
+  it('lets a calculation-capable user refresh stale original-plan alerts, then reloads the matrix', async () => {
+    const user = userEvent.setup()
+    const staleMatrix = { ...matrixResponse, calculationFreshness: { status: 'stale' as const, message: '原始计划已变更' } }
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      if (String(input) === '/api/calculation/run') {
+        expect(init).toMatchObject({ method: 'POST' })
+        return jsonResponse({ calculationRunId: 'RUN-001' })
+      }
+      return jsonResponse(staleMatrix)
+    })
+    render(<FullMatrixPage canRecalculate data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+    expect(await screen.findByRole('button', { name: '更新原始计划预警' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '更新原始计划预警' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([input, init]) => String(input) === '/api/calculation/run' && init?.method === 'POST')).toBe(true))
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([input]) => String(input).includes('/api/inspection/full-matrix')).length).toBeGreaterThanOrEqual(2))
+  })
+
+  it('shows the stale-plan permission hint without posting a recalculation for users without permission', async () => {
+    const staleMatrix = { ...matrixResponse, calculationFreshness: { status: 'stale' as const, message: '原始计划已变更' } }
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(staleMatrix))
+    render(<FullMatrixPage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+    expect(await screen.findByText('请联系有计算权限的同事更新。')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '更新原始计划预警' })).not.toBeInTheDocument()
+    expect(fetchMock.mock.calls.some(([input]) => String(input) === '/api/calculation/run')).toBe(false)
+  })
+
+  it('keeps a recalculation failure visible instead of claiming stale alerts were refreshed', async () => {
+    const user = userEvent.setup()
+    const staleMatrix = { ...matrixResponse, calculationFreshness: { status: 'stale' as const, message: '原始计划已变更' } }
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input) === '/api/calculation/run') return new Response(JSON.stringify({ message: '计算服务暂不可用' }), { status: 500, headers: { 'Content-Type': 'application/json' } })
+      return jsonResponse(staleMatrix)
+    })
+    render(<FullMatrixPage canRecalculate data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+    await user.click(await screen.findByRole('button', { name: '更新原始计划预警' }))
+    expect(await screen.findByText('计算服务暂不可用')).toBeInTheDocument()
   })
 
   it('uses sync status instead of the page refresh button', async () => {

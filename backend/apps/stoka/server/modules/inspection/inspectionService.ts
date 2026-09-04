@@ -16,6 +16,7 @@ import {
   type PlanSupplyInputRow,
 } from '../customerPlan/customerPlanService.js'
 import { getConsumptionRate } from '../inventory/inventoryService.js'
+import { getCalculationFreshness } from '../calculation/calculationFreshness.js'
 
 type SkuTrendOrderContributorRow = {
   id: string
@@ -204,7 +205,7 @@ function parseBoolean(value: unknown) {
   return ['1', 'true', 'yes', 'on'].includes(String(value).toLowerCase())
 }
 
-// 推演参数只存在于本次读取中；百分比沿用计划安全库存的精确十进制边界。
+// 推演参数只存在于本次读取中；使用 100% 原计划基准和精确十进制百分比边界。
 export function parsePlanScenario(value: unknown, options: { includeBaseline?: boolean } = {}): PlanScenario {
   if (value === undefined || value === null || value === '') return {}
 
@@ -244,12 +245,11 @@ function scenarioPlanShares(
   scenario: PlanScenario,
   customerId: string,
   splitShare: number,
-  bufferedShare: number,
 ) {
   const factor = Number(scenario[customerId] ?? '100.00') / 100
   const plannedQty = splitShare * factor
-  // 已保存的安全库存增量只保留一次；推演只放大未接管的基础计划需求。
-  const bufferedQty = plannedQty + Math.max(0, bufferedShare - splitShare)
+  // 客户倍率是唯一放大来源，不叠加历史预留；订单接管已在剩余时间窗处理。
+  const bufferedQty = plannedQty
   return { plannedQty, bufferedQty }
 }
 
@@ -494,6 +494,7 @@ function dateRange(from: string, to: string) {
 }
 
 export async function getSkuTrend(pool: Queryable, query: Record<string, unknown>) {
+  const planScenario = parsePlanScenario(query.planScenario)
   const productId = query.productId ? String(query.productId) : null
   const from = requiredDate(query.from, '开始日期')
   const to = requiredDate(query.to, '结束日期')
@@ -577,9 +578,10 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
     planModel,
     from,
     to,
-    add: (_row, date, splitShare, bufferedShare) => {
-      plannedByDate.set(date, (plannedByDate.get(date) ?? 0) + splitShare)
-      bufferedByDate.set(date, (bufferedByDate.get(date) ?? 0) + bufferedShare)
+    add: (row, date, splitShare) => {
+      const shares = scenarioPlanShares(planScenario, row.customerId, splitShare)
+      plannedByDate.set(date, (plannedByDate.get(date) ?? 0) + shares.plannedQty)
+      bufferedByDate.set(date, (bufferedByDate.get(date) ?? 0) + shares.bufferedQty)
     },
   })
 
@@ -793,6 +795,7 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
     from,
     to,
     openingInventoryQtyTon: toFixedTon(openingInventoryQty),
+    planScenario,
     openingInventoryWarning: !hasCompleteOpeningSnapshot
       ? '当前时间段没有期初库存快照，库存余量以当前库存倒推，仅供参考'
       : null,
@@ -862,7 +865,7 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
     if (point.demandDate < from || point.demandDate > to) return []
     const row = planRowsBySplit.get(point.splitId)
     if (!row) return []
-    const scenarioShares = scenarioPlanShares(planScenario, row.customerId, point.splitQtyTon, point.bufferedQtyTon)
+    const scenarioShares = scenarioPlanShares(planScenario, row.customerId, point.splitQtyTon)
     return [{
       splitId: row.splitId,
       planId: row.planId,
@@ -978,6 +981,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
   const periods = buildFullMatrixPeriods(from, to, grain)
   const planScenario = parsePlanScenario(query.planScenario)
   const hasPlanScenario = Object.keys(planScenario).length > 0
+  const calculationFreshness = await getCalculationFreshness(pool)
   const customerIds = parseFilterList(query.customerIds)
   const productIds = parseFilterList(query.productIds)
   const warehouseIds = parseFilterList(query.warehouseIds)
@@ -1200,7 +1204,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
     planModel,
     from,
     to,
-    add: (planRow, date, splitShare, bufferedShare) => {
+    add: (planRow, date, splitShare) => {
       const periodKey = periodKeyForDate(date, periods)
       if (!periodKey) return
       const product = productMetaById.get(planRow.productId)
@@ -1214,7 +1218,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
         warehouseCode: warehouse.warehouse_code,
         warehouseName: warehouse.warehouse_name,
       })
-      const scenarioShares = scenarioPlanShares(planScenario, planRow.customerId, splitShare, bufferedShare)
+      const scenarioShares = scenarioPlanShares(planScenario, planRow.customerId, splitShare)
       row.cells[periodKey].plannedQty += scenarioShares.plannedQty
       row.cells[periodKey].bufferedPlannedQty += scenarioShares.bufferedQty
       addDailyQty(row.dailyDemandQty, date, scenarioShares.plannedQty)
@@ -1241,7 +1245,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
 
   const countedAlertIds = new Set<string>()
   // 缺口和告警是持久化的基准计算结果；客户计划推演不写库，不能把基准风险伪装成推演结果。
-  if (!hasPlanScenario) {
+  if (!hasPlanScenario && calculationFreshness.status !== 'stale') {
     for (const shortage of shortages.rows) {
       const periodKey = periodKeyForDate(shortage.event_date, periods)
       if (!periodKey) continue
@@ -1358,9 +1362,6 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
 
   const dimensionFiltered = productIds.length > 0 || warehouseIds.length > 0
   const visibleRows = dimensionFiltered ? filteredRows : filteredRows.slice(0, 300)
-  const latestRun = await pool.query<{ id: string; created_at: unknown }>(
-    'select id, created_at from calculation_runs order by created_at desc limit 1',
-  )
   const openAlertCount = countedAlertIds.size
   const lowestProjected = visibleRows.reduce<number | null>((lowest, row) => {
     if (lowest === null) return row.lowestProjectedBalanceQty
@@ -1375,8 +1376,9 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
     planModelLabel: planModelLabel(planModel),
     planPostingMode: 'linear',
     planScenario,
-    calculationRunId: latestRun.rows[0]?.id ?? null,
-    asOf: latestRun.rows[0]?.created_at ?? null,
+    calculationRunId: calculationFreshness.calculationRunId,
+    asOf: calculationFreshness.asOf,
+    calculationFreshness,
     filters: { customerIds, productIds, warehouseIds, riskOnly },
     periods,
     summary: {

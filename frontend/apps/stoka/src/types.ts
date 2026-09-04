@@ -91,6 +91,8 @@ export type CustomerPlanSplitRow = {
   warehouseId: string
   splitQtyTon: string
   splitBoxQty: number
+  /** Original, unamplified future tail after this warehouse's order takeover. */
+  remainingQtyTon?: string
   bufferedQtyTon: string
   bufferedBoxQty: number
   bufferExtraQtyTon: string
@@ -350,6 +352,7 @@ export type OperationLogRow = {
   id: string
   username: string | null
   display_name: string | null
+  old_value?: unknown
   new_value?: unknown
   action_type: string
   object_type: string

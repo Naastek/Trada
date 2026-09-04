@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FeishuBitablePanel } from './FeishuBitablePanel'
 import { StokaFeishuFloatingSync } from './StokaFeishuFloatingSync'
 import { publishFeishuSyncStatus } from '../feishuSyncEvents'
-import { STOKA_TOAST_EVENT } from './toastEvents'
 import { fallbackUnconfiguredStatus, type FeishuBitablePublicStatus } from '../feishuBitable'
 import { feishuSettingsDraftStorageKey, writeFeishuSettingsDraft } from '../feishuBitableDraft'
 
@@ -71,25 +70,68 @@ describe('FeishuBitablePanel settings editors', () => {
     vi.unstubAllGlobals()
   })
 
-  it('rejects a malformed sync summary before announcing completion', async () => {
+  it('keeps workspace collapsed, delegates settings to the supplied callback, and does not duplicate global sync', async () => {
     mockStatus()
-    const fetchMock = vi.mocked(fetch)
-    const original = fetchMock.getMockImplementation()!
-    fetchMock.mockImplementation(async (input, init) => String(input) === '/api/feishu-bitable/sync'
-      ? new Response(JSON.stringify({ status: publicStatus(), summary: { mappingIssues: 'bad' } }), { status: 200 })
-      : original(input, init))
-    const onSynced = vi.fn()
-    const notify = vi.fn()
-    window.addEventListener(STOKA_TOAST_EVENT, notify)
-    try {
-      render(<FeishuBitablePanel variant="workspace" draftOwnerId={ownerId} canSync onSynced={onSynced} />)
-      await userEvent.setup().click(await screen.findByRole('button', { name: '同步计划和订单' }))
-      await waitFor(() => expect(notify).toHaveBeenCalled())
-      expect((notify.mock.calls[0][0] as CustomEvent).detail).toMatchObject({ tone: 'error', message: '同步后未返回完整的接入状态与同步结果，请重新读取状态' })
-      expect(onSynced).not.toHaveBeenCalled()
-    } finally {
-      window.removeEventListener(STOKA_TOAST_EVENT, notify)
-    }
+    const onOpenSettings = vi.fn()
+    window.history.replaceState(null, '', '?view=entry&customerId=customer-1')
+    render(<FeishuBitablePanel variant="workspace" draftOwnerId={ownerId} canSync onOpenSettings={onOpenSettings} />)
+    const toggle = await screen.findByRole('button', { name: /飞书计划与订单/ })
+    expect(screen.queryByRole('heading', { name: '飞书计划与订单' })).not.toBeInTheDocument()
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: '同步计划和订单' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '重新读取状态' })).not.toBeInTheDocument()
+    await userEvent.setup().click(toggle)
+    expect(screen.getByRole('button', { name: '重新读取状态' })).toBeVisible()
+    await userEvent.setup().click(screen.getByRole('button', { name: '连接飞书多维表格' }))
+    expect(onOpenSettings).toHaveBeenCalledOnce()
+    expect(window.location.search).toBe('?view=entry&customerId=customer-1')
+  })
+
+  it.each(['plans', 'orders'] as const)('does not flag a healthy %s-only connection as an exception', async (configuredTable) => {
+    const base = publicStatus({
+      capabilityStatus: 'connected',
+      credentialsConfigured: true,
+      bitableAppTokenConfigured: true,
+      tables: {
+        ...fallbackUnconfiguredStatus().tables,
+        [configuredTable]: {
+          ...fallbackUnconfiguredStatus().tables[configuredTable],
+          configured: true,
+          fieldMappingComplete: true,
+          tableId: configuredTable,
+          tableName: configuredTable === 'plans' ? '计划表' : '订单表',
+        },
+      },
+    })
+    mockStatus(base)
+    render(<FeishuBitablePanel variant="workspace" />)
+    expect(await screen.findByText(/已接入 · 尚未同步/)).toBeVisible()
+    expect(screen.queryByText(/需要处理/)).not.toBeInTheDocument()
+  })
+
+  it('shows an unconfigured connection state without manufacturing a mapping exception', async () => {
+    mockStatus(fallbackUnconfiguredStatus())
+    render(<FeishuBitablePanel variant="workspace" />)
+    expect(await screen.findByText(/连接未配置 · 尚未同步/)).toBeVisible()
+    expect(screen.queryByText(/需要处理/)).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['配置应用凭证', '配置飞书应用凭证'],
+    ['配置多维表格', '配置多维表格'],
+    ['配置计划列映射', '配置计划列映射'],
+    ['配置订单列映射', '配置订单列映射'],
+  ])('keeps the workspace URL while opening and closing embedded %s', async (triggerLabel, dialogLabel) => {
+    mockStatus()
+    const user = userEvent.setup()
+    window.history.replaceState(null, '', '?view=entry&customerId=customer-1')
+    render(<FeishuBitablePanel variant="settings" canManage draftOwnerId={ownerId} inPlaceSettings />)
+    await user.click(await screen.findByRole('button', { name: triggerLabel }))
+    expect(await screen.findByRole('dialog', { name: dialogLabel })).toBeVisible()
+    expect(window.location.search).toBe('?view=entry&customerId=customer-1')
+    await user.click(screen.getByRole('button', { name: '关闭弹窗' }))
+    expect(screen.queryByRole('dialog', { name: dialogLabel })).not.toBeInTheDocument()
+    expect(window.location.search).toBe('?view=entry&customerId=customer-1')
   })
 
   it('replaces old panel errors and timestamp after floating sync without remounting', async () => {
@@ -137,6 +179,7 @@ describe('FeishuBitablePanel settings editors', () => {
     await waitFor(() => expect(resolveStatus).toBeDefined())
     act(() => publishFeishuSyncStatus(publicStatus({ lastSyncAt: '2026-09-04T12:00:00Z', lastSyncStatus: 'success' }), ''))
     await act(async () => { resolveStatus(new Response(JSON.stringify(publicStatus({ lastSyncError: '过时响应', lastSyncAt: '2026-09-04T09:18:00Z' })), { status: 200 })) })
+    await userEvent.setup().click(screen.getByRole('button', { name: /飞书计划与订单/ }))
     expect(screen.getByText('上次同步 2026/09/04 20:00 · 北京时间')).toBeVisible()
     expect(screen.queryByText('过时响应')).not.toBeInTheDocument()
   })
@@ -164,7 +207,10 @@ describe('FeishuBitablePanel settings editors', () => {
     }))
     const user = userEvent.setup()
     render(<FeishuBitablePanel variant="workspace" />)
-    expect(await screen.findByText('部分同步成功')).toBeVisible()
+    expect(await screen.findByText(/需要处理 · \d+ 项/)).toBeVisible()
+    expect(screen.queryByText('42 条记录未能写入')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /飞书计划与订单/ }))
+    expect(screen.getByText('部分同步成功')).toBeVisible()
     expect(screen.getByText('42 条记录未能写入')).toBeVisible()
     expect(screen.getByText('上次同步 2026/09/04 16:42 · 北京时间')).toBeVisible()
     expect(screen.getByText('计划：读取 16 · 写入 12 · 移除 0')).toBeVisible()
@@ -184,6 +230,7 @@ describe('FeishuBitablePanel settings editors', () => {
   it('does not attach a timezone to missing or invalid timestamps', async () => {
     mockStatus(publicStatus({ lastProbeAt: 'invalid-date' }))
     render(<FeishuBitablePanel variant="workspace" />)
+    await userEvent.setup().click(await screen.findByRole('button', { name: /飞书计划与订单/ }))
     expect(await screen.findByText('上次探测 时间未知')).toBeVisible()
     expect(screen.getByText('上次同步 尚未同步')).toBeVisible()
     expect(screen.queryByText(/北京时间/)).not.toBeInTheDocument()
@@ -194,6 +241,7 @@ describe('FeishuBitablePanel settings editors', () => {
   ])('renders the %s sync state without treating unknown states as success', async (lastSyncStatus, label) => {
     mockStatus(publicStatus({ lastSyncStatus, lastProbeError: '无法读取表头' }))
     render(<FeishuBitablePanel variant="workspace" />)
+    await userEvent.setup().click(await screen.findByRole('button', { name: /飞书计划与订单/ }))
     expect(await screen.findByText(label, { exact: true })).toBeVisible()
     expect(screen.getByText('无法读取表头')).toBeVisible()
     expect(screen.queryByText(/查看异常明细/)).not.toBeInTheDocument()

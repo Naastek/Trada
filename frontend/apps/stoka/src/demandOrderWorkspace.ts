@@ -1,6 +1,7 @@
-import type { AppData, User } from './types'
+import type { ActualPickupRow, AppData, Product, User } from './types'
 import { hasStokaPermission } from './navigation'
-import { n } from './utils/format'
+import { customerProducts, n } from './utils/format'
+import { ALL_CUSTOMERS_VALUE } from './demandOrderQuery'
 
 export const CUSTOMER_OPERATION_ROLES = ['admin', 'planner', 'sales_assistant', 'key_account'] as const
 
@@ -25,8 +26,58 @@ export function resolveWorkspaceCustomerId(
   user: User | undefined,
   urlCustomerId: string | null,
 ) {
+  if (urlCustomerId === ALL_CUSTOMERS_VALUE) return ALL_CUSTOMERS_VALUE
   if (urlCustomerId && customers.some((row) => row.id === urlCustomerId)) return urlCustomerId
   return preferredCustomerId(customers, user)
+}
+
+export function isAllCustomersScope(customerId: string) {
+  return customerId === ALL_CUSTOMERS_VALUE
+}
+
+export function planRowsForCustomerScope<T extends { customerId: string }>(rows: T[], customerId: string) {
+  return isAllCustomersScope(customerId) ? rows : rows.filter((row) => row.customerId === customerId)
+}
+
+export function bulkOrderProductOptions(
+  data: AppData,
+  orders: Array<Pick<ActualPickupRow, 'customerId'>>,
+) {
+  const customerIds = [...new Set(orders.map((order) => order.customerId))]
+  const firstCustomerId = customerIds[0]
+  if (!firstCustomerId) return { customerIds, products: [] as Product[] }
+  const sharedProductIds = new Set(customerProducts(data, firstCustomerId).map((product) => product.id))
+  for (const customerId of customerIds.slice(1)) {
+    const allowed = new Set(customerProducts(data, customerId).map((product) => product.id))
+    for (const productId of sharedProductIds) {
+      if (!allowed.has(productId)) sharedProductIds.delete(productId)
+    }
+  }
+  return {
+    customerIds,
+    products: customerProducts(data, firstCustomerId).filter((product) => sharedProductIds.has(product.id)),
+  }
+}
+
+export type PlanAmplification = {
+  percent: number
+  extraQtyTon: number | null
+  remainingQtyTon: number | null
+  plannedQtyTon: number | null
+}
+
+export function planAmplificationForSplit(
+  split: { remainingQtyTon?: unknown },
+  customerId: string,
+  planScenario: Record<string, string> | undefined,
+): PlanAmplification {
+  const rawPercent = Number(planScenario?.[customerId] ?? 100)
+  const percent = Number.isFinite(rawPercent) && rawPercent >= 0 ? rawPercent : 100
+  const rawRemaining = split.remainingQtyTon
+  if (rawRemaining == null || rawRemaining === '') return { percent, remainingQtyTon: null, extraQtyTon: null, plannedQtyTon: null }
+  const remainingQtyTon = n(rawRemaining)
+  const extraQtyTon = Number(Math.max(0, remainingQtyTon * (percent / 100 - 1)).toFixed(6))
+  return { percent, remainingQtyTon, extraQtyTon, plannedQtyTon: remainingQtyTon + extraQtyTon }
 }
 
 export function addDays(date: string, days: number) {
@@ -51,10 +102,9 @@ export function isOrderCoverageRisk(row: {
 }
 
 export function buildDemandOrderSummary(data: AppData, customerId: string, today: string) {
-  const planRows = data.customerPlans.filter((row) => row.customerId === customerId)
+  const planRows = planRowsForCustomerScope(data.customerPlans, customerId)
   const currentPlanRows = planRows.filter((row) => row.lifecycleStatus !== 'expired')
-  const totalBufferExtraQtyTon = currentPlanRows.reduce((sum, row) => sum + n(row.totalBufferExtraQtyTon), 0)
-  const orderRows = data.actualPickups.filter((row) => row.customerId === customerId)
+  const orderRows = planRowsForCustomerScope(data.actualPickups, customerId)
   const currentWeekStart = startOfIsoWeek(today)
   const currentWeekEnd = addDays(currentWeekStart, 6)
   const activeOrders = orderRows.filter((row) => !row.isExpired && row.status === 'posted')
@@ -76,8 +126,7 @@ export function buildDemandOrderSummary(data: AppData, customerId: string, today
     orderQtyTon: orderRows.reduce((sum, row) => sum + n(row.qtyTon), 0),
     riskCount: riskRows.length,
     riskShortageQtyTon: [...shortageByGroup.values()].reduce((sum, quantity) => sum + quantity, 0),
-    templateCount: data.planSplitTemplates.filter((row) => row.customerId === customerId && row.status === 'active').length,
-    totalBufferExtraQtyTon,
+    templateCount: planRowsForCustomerScope(data.planSplitTemplates, customerId).filter((row) => row.status === 'active').length,
     weekCount: weekRows.length,
     weekQtyTon: weekRows.reduce((sum, row) => sum + n(row.qtyTon), 0),
   }

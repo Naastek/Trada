@@ -3,6 +3,9 @@ import { emptyData, type AppData, type User } from './types'
 import {
   buildDemandOrderSummary,
   demandOrderWorkspaceGrants,
+  isAllCustomersScope,
+  planAmplificationForSplit,
+  planRowsForCustomerScope,
   preferredCustomerId,
   resolveWorkspaceCustomerId,
 } from './demandOrderWorkspace'
@@ -137,7 +140,6 @@ describe('demandOrderWorkspace', () => {
       riskCount: 1,
       riskShortageQtyTon: 4,
       templateCount: 1,
-      totalBufferExtraQtyTon: 10,
       weekCount: 1,
       weekQtyTon: 12,
     })
@@ -148,6 +150,18 @@ describe('demandOrderWorkspace', () => {
     })
     data.actualPickups.push({ ...data.actualPickups[0], id: 'ORDER-NEXT-DAY', outboundDate: '2026-09-04' })
     expect(buildDemandOrderSummary(data, 'CUST-001', '2026-09-03').riskShortageQtyTon).toBe(8)
+  })
+
+  it('keeps the explicit all-customer scope and calculates only the supplied remaining plan tail', () => {
+    expect(resolveWorkspaceCustomerId(customers, user, '__all_customers__')).toBe('__all_customers__')
+    expect(isAllCustomersScope('__all_customers__')).toBe(true)
+    expect(planRowsForCustomerScope([{ customerId: 'CUST-001' }, { customerId: 'CUST-002' }], '__all_customers__')).toHaveLength(2)
+    expect(planAmplificationForSplit({ remainingQtyTon: '12.500' }, 'CUST-001', { 'CUST-001': '120' })).toEqual({
+      percent: 120, remainingQtyTon: 12.5, extraQtyTon: 2.5, plannedQtyTon: 15,
+    })
+    expect(planAmplificationForSplit({}, 'CUST-001', { 'CUST-001': '120' })).toMatchObject({
+      remainingQtyTon: null, extraQtyTon: null, plannedQtyTon: null,
+    })
   })
 
   it('does not grant the opposite workspace permission from a one-sided key set', () => {

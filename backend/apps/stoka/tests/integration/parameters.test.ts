@@ -15,6 +15,21 @@ async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
 }
 
 describe('parameters api', () => {
+  it('rejects the retired planning percentage without changing stored history, logging or recalculating', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    const before = await pool.query("select * from parameters where key = 'planning_buffer_pct'")
+    const runsBefore = await pool.query('select count(*)::int as count from calculation_runs')
+    for (const value of [100, 120, 150, 9999.99]) {
+      await agent.patch('/api/parameters/planning_buffer_pct').send({ value }).expect(400, {
+        message: '旧预留库存百分比已停用，请使用右上角全局计划放大',
+      })
+    }
+    expect((await pool.query("select * from parameters where key = 'planning_buffer_pct'")).rows).toEqual(before.rows)
+    expect((await pool.query('select count(*)::int as count from calculation_runs')).rows).toEqual(runsBefore.rows)
+    expect((await pool.query("select id from operation_logs where object_type = 'parameter' and object_id = 'planning_buffer_pct'")).rows).toEqual([])
+  })
+
   it('returns only active module defaults and writes logs on update', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
@@ -91,7 +106,7 @@ describe('parameters api', () => {
   it('rolls back the business write and operation log when automatic calculation fails', async () => {
     const { pool, snapshot } = await createSnapshotCapableTestPool()
     const before = await pool.query<{ value_json: unknown }>(
-      "select value_json from parameters where key = 'planning_buffer_pct'",
+      "select value_json from parameters where key = 'safety_stock_ratio'",
     )
     await pool.query('drop table calculation_runs cascade')
 
@@ -127,13 +142,13 @@ describe('parameters api', () => {
     const server = await createListeningTestServer(createApp({ pool: transactionPool, useMemorySession: true }))
     const agent = await loginAdmin(server)
 
-    await agent.patch('/api/parameters/planning_buffer_pct').send({ value: 130 }).expect(500)
+    await agent.patch('/api/parameters/safety_stock_ratio').send({ value: 13 }).expect(500)
 
     const after = await pool.query<{ value_json: unknown }>(
-      "select value_json from parameters where key = 'planning_buffer_pct'",
+      "select value_json from parameters where key = 'safety_stock_ratio'",
     )
     const logs = await pool.query<{ count: number }>(
-      "select count(*)::int as count from operation_logs where object_type = 'parameter' and object_id = 'planning_buffer_pct'",
+      "select count(*)::int as count from operation_logs where object_type = 'parameter' and object_id = 'safety_stock_ratio'",
     )
     expect(after.rows[0]?.value_json).toEqual(before.rows[0]?.value_json)
     expect(logs.rows[0]?.count).toBe(0)
@@ -168,7 +183,7 @@ describe('parameters api', () => {
     const server = await createListeningTestServer(createApp({ pool: transactionPool, useMemorySession: true }))
     const agent = await loginAdmin(server)
 
-    const response = await agent.patch('/api/parameters/planning_buffer_pct').send({ value: 130 }).expect(500)
+    const response = await agent.patch('/api/parameters/safety_stock_ratio').send({ value: 13 }).expect(500)
 
     expect(response.body).toEqual({
       message: '提交结果状态不确定，请勿重复提交，请刷新页面确认',

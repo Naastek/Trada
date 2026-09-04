@@ -3,6 +3,7 @@ import { customerScopeQuery, requireAuth, requirePermission } from '../auth/perm
 import { parsePlanModel, planModelLabel } from '../customerPlan/customerPlanService.js'
 import type { Queryable } from '../../shared/types.js'
 import { runCalculation } from './calculationService.js'
+import { requireCurrentCalculation } from './calculationFreshness.js'
 
 async function latestCalculationRunId(pool: Queryable) {
   const result = await pool.query<{ id: string }>(
@@ -27,7 +28,7 @@ export function createCalculationRoutes() {
     }
   })
 
-  router.get('/allocations', requireAuth, readWorkbench, async (request, response, next) => {
+  router.get('/allocations', requireAuth, readWorkbench, requireCurrentCalculation, async (request, response, next) => {
     try {
       const planModel = parsePlanModel(request.query.planModel)
       const calculationRunId = await latestCalculationRunId(request.pool)
@@ -51,7 +52,7 @@ export function createCalculationRoutes() {
     }
   })
 
-  router.get('/shortages', requireAuth, readWorkbench, async (request, response, next) => {
+  router.get('/shortages', requireAuth, readWorkbench, requireCurrentCalculation, async (request, response, next) => {
     try {
       const planModel = parsePlanModel(request.query.planModel)
       const calculationRunId = await latestCalculationRunId(request.pool)
@@ -75,7 +76,7 @@ export function createCalculationRoutes() {
     }
   })
 
-  router.get('/alerts', requireAuth, readWorkbench, async (request, response, next) => {
+  router.get('/alerts', requireAuth, readWorkbench, requireCurrentCalculation, async (request, response, next) => {
     try {
       const planModel = parsePlanModel(request.query.planModel)
       const calculationRunId = await latestCalculationRunId(request.pool)

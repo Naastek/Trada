@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, PackageCheck, Pencil, Settings, Trash2, Upload, Warehouse } from 'lucide-react'
+import { AlertTriangle, Pencil, Settings, Trash2, Upload, Warehouse } from 'lucide-react'
 import type { InventoryRow, Product, WarehouseRow, AppData } from '../../types'
 import { deleteJson, requestJson } from '../../api/client'
 import { n, ton, compactDateTime, displayDate, inventoryStatusOptions, productName, formatWarehouseName, warehouseName, activeProducts, activeWarehouses, optionLabel, todayLocalDate } from '../../utils/format'
@@ -199,6 +199,7 @@ export function InventoryPage({
     on_hand_qty_ton: string
     available_qty_ton: string
     allocated_qty_ton: string
+    frozen_qty_ton: string
     balance_date: string | null
     update_time: string
     status: string
@@ -624,6 +625,7 @@ export function InventoryPage({
       on_hand_qty_ton: existing.on_hand_qty_ton,
       available_qty_ton: String(existing.available_qty_ton),
       allocated_qty_ton: existing.allocated_qty_ton,
+      frozen_qty_ton: existing.frozen_qty_ton,
       balance_date: existing.balance_date ?? null,
       update_time: existing.update_time,
       status: existing.status,
@@ -647,6 +649,7 @@ export function InventoryPage({
             on_hand_qty_ton: '0',
             available_qty_ton: '0',
             allocated_qty_ton: '0',
+            frozen_qty_ton: '0',
             balance_date: null,
             update_time: '',
             status: 'normal',
@@ -696,8 +699,9 @@ export function InventoryPage({
         onHandQtyTon: summary.onHandQtyTon + n(row.on_hand_qty_ton),
         unallocatedQtyTon: summary.unallocatedQtyTon + n(row.available_qty_ton),
         allocatedQtyTon: summary.allocatedQtyTon + n(row.allocated_qty_ton),
+        frozenQtyTon: summary.frozenQtyTon + n(row.frozen_qty_ton),
       }),
-      { onHandQtyTon: 0, unallocatedQtyTon: 0, allocatedQtyTon: 0 },
+      { onHandQtyTon: 0, unallocatedQtyTon: 0, allocatedQtyTon: 0, frozenQtyTon: 0 },
     ),
     [visibleInventoryRows],
   )
@@ -731,7 +735,7 @@ export function InventoryPage({
       ? { key: 'allocated', label: '已分配已筛选', onClear: () => setFilters((prev) => ({ ...prev, allocated: null })) }
       : null,
     isNumberFilterActive(filters.available)
-      ? { key: 'available', label: '未分配已筛选', onClear: () => setFilters((prev) => ({ ...prev, available: null })) }
+      ? { key: 'available', label: '可用库存已筛选', onClear: () => setFilters((prev) => ({ ...prev, available: null })) }
       : null,
     isDateFilterActive(filters.balanceDate)
       ? { key: 'balanceDate', label: '库存快照日期已筛选', onClear: () => setFilters((prev) => ({ ...prev, balanceDate: null })) }
@@ -1004,8 +1008,15 @@ export function InventoryPage({
       render: (row) => ton(row.allocated_qty_ton),
     },
     {
+      key: 'frozen',
+      title: '冻结',
+      width: 'quantity',
+      footer: ton(visibleInventoryTotals.frozenQtyTon),
+      render: (row) => ton(row.frozen_qty_ton),
+    },
+    {
       key: 'available',
-      title: '未分配',
+      title: '可用库存',
       width: 'quantity',
       sortField: 'available',
       filterActive: isNumberFilterActive(filters.available),
@@ -1100,18 +1111,10 @@ export function InventoryPage({
               onClick: () => scrollToSection('inventory-table-panel'),
             },
             {
-              key: 'available',
-              label: '可用库存',
-              value: `${ton(tableInventoryTotals.unallocatedQtyTon)} 吨`,
-              note: '账面库存扣除已分配后的可用量。',
-              icon: <PackageCheck size={14} aria-hidden="true" />,
-              onClick: () => scrollToSection('inventory-table-panel'),
-            },
-            {
               key: 'on-hand',
-              label: '账面库存',
+              label: '当前库存',
               value: `${ton(tableInventoryTotals.onHandQtyTon)} 吨`,
-              note: '当前筛选范围内的库存余量合计。',
+              note: `可用 ${ton(tableInventoryTotals.unallocatedQtyTon)} 吨；已分配 ${ton(tableInventoryTotals.allocatedQtyTon)} 吨；冻结 ${ton(tableInventoryTotals.frozenQtyTon)} 吨`,
               icon: <Warehouse size={14} aria-hidden="true" />,
               onClick: () => scrollToSection('inventory-table-panel'),
             },
@@ -1489,7 +1492,7 @@ export function InventoryPage({
         <div id="inventory-table-panel">
           <Panel
             title="所有仓库 / 产品库存"
-            titleHint={canEdit ? '库存按所选导入模板解析；填 0 表示清零' : undefined}
+            titleHint={`可用库存 = 库存余量 − 已分配 − 冻结。概览和表格合计均按当前筛选汇总。${canEdit ? '库存按所选导入模板解析；填 0 表示清零。' : ''}`}
             hint={canEdit ? undefined : '当前账号仅可查看库存，不能修改'}
             actions={(
               <PageActions>

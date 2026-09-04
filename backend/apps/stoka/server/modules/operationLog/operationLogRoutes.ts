@@ -1,5 +1,6 @@
 import { badRequest, forbidden, notFound } from '../../shared/errors.js'
 import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
+import type { Request } from 'express'
 import {
   assertCanAccessCustomer,
   getCustomerScope,
@@ -17,6 +18,17 @@ type CustomerScopeResolver = typeof getCustomerScope
 
 type OperationLogRouteOptions = {
   resolveCustomerScope?: CustomerScopeResolver
+}
+
+type OperationLogActorFilter =
+  | { kind: 'user'; userId: string }
+  | { kind: 'platform'; authUserId: string }
+  | { kind: 'system' }
+
+type OperationLogQueryContext = {
+  filter: string
+  ownershipJoin: string
+  params: string[]
 }
 
 function isDrilldownObjectType(value: string): value is DrilldownObjectType {
@@ -76,71 +88,191 @@ async function assertCanAccessDrilldownObject(
   await assertCanAccessCustomer(pool, user, customerId)
 }
 
+function parseActorFilter(value: unknown): OperationLogActorFilter | null {
+  if (value === undefined) return null
+  if (typeof value !== 'string') {
+    badRequest('操作人筛选格式不正确')
+  }
+
+  const actorKey = value.trim()
+  if (actorKey === 'system') return { kind: 'system' }
+  if (actorKey.startsWith('user:')) {
+    const userId = actorKey.slice('user:'.length)
+    if (userId && userId.length <= 200) return { kind: 'user', userId }
+  }
+  if (actorKey.startsWith('platform:')) {
+    const authUserId = actorKey.slice('platform:'.length)
+    if (authUserId && authUserId.length <= 200) return { kind: 'platform', authUserId }
+  }
+  badRequest('操作人筛选格式不正确')
+}
+
+async function resolveOperationLogQueryContext(
+  request: Request,
+  resolveCustomerScope: CustomerScopeResolver,
+): Promise<OperationLogQueryContext> {
+  const hasObjectType = request.query.objectType !== undefined
+  const hasObjectId = request.query.objectId !== undefined
+  if (hasObjectType !== hasObjectId) {
+    badRequest('objectType 和 objectId 必须同时提供')
+  }
+
+  const objectType = hasObjectType && typeof request.query.objectType === 'string'
+    ? request.query.objectType.trim()
+    : ''
+  const objectId = hasObjectId && typeof request.query.objectId === 'string'
+    ? request.query.objectId.trim()
+    : ''
+  if ((hasObjectType && (!objectType || objectType.length > 100)) || (hasObjectId && (!objectId || objectId.length > 200))) {
+    badRequest('objectType 或 objectId 格式不正确')
+  }
+  if (hasObjectType) {
+    if (!isDrilldownObjectType(objectType)) {
+      badRequest('objectType 仅支持 customer_plan 或 customer_order')
+    }
+    if (!request.currentUser) {
+      forbidden()
+    }
+    await assertCanAccessDrilldownObject(
+      request.pool,
+      request.currentUser,
+      objectType,
+      objectId,
+      resolveCustomerScope,
+    )
+  }
+
+  let filter = hasObjectType ? 'where l.object_type = $1 and l.object_id = $2' : ''
+  let params = hasObjectType ? [objectType, objectId] : []
+  let ownershipJoin = ''
+  if (!hasObjectType) {
+    if (!request.currentUser) {
+      forbidden()
+    }
+    const scope = await resolveCustomerScope(request.pool, request.currentUser)
+    if (scope.restricted) {
+      if (scope.customerIds.length === 0) {
+        filter = 'where false'
+        params = []
+      } else {
+        const scopedFeed = restrictedCustomerFeedOwnershipJoin(scope.customerIds)
+        ownershipJoin = scopedFeed.join
+        params = scopedFeed.params
+      }
+    }
+  }
+  return { filter, params, ownershipJoin }
+}
+
+function withActorFilter(context: OperationLogQueryContext, actor: OperationLogActorFilter | null): OperationLogQueryContext {
+  if (!actor) return context
+
+  let clause: string
+  let value: string | null = null
+  const placeholder = `$${context.params.length + 1}`
+  if (actor.kind === 'user') {
+    clause = `l.user_id = ${placeholder}`
+    value = actor.userId
+  } else if (actor.kind === 'platform') {
+    clause = `l.user_id is null
+      and l.new_value -> 'platformActor' ->> 'actorAuthUserId' = ${placeholder}`
+    value = actor.authUserId
+  } else {
+    clause = `l.user_id is null
+      and (l.new_value -> 'platformActor' ->> 'actorAuthUserId' is null
+        or l.new_value -> 'platformActor' ->> 'actorAuthUserId' = '')`
+  }
+
+  return {
+    ...context,
+    filter: context.filter ? `${context.filter} and ${clause}` : `where ${clause}`,
+    params: value === null ? context.params : [...context.params, value],
+  }
+}
+
+const actorKeySql = `case
+  when l.user_id is not null then 'user:' || l.user_id
+  when l.new_value -> 'platformActor' ->> 'actorAuthUserId' is not null
+    and l.new_value -> 'platformActor' ->> 'actorAuthUserId' <> ''
+    then 'platform:' || (l.new_value -> 'platformActor' ->> 'actorAuthUserId')
+  else 'system'
+end`
+
+const actorKindSql = `case
+  when l.user_id is not null then 'user'
+  when l.new_value -> 'platformActor' ->> 'actorAuthUserId' is not null
+    and l.new_value -> 'platformActor' ->> 'actorAuthUserId' <> '' then 'platform'
+  else 'system'
+end`
+
+const actorLabelSql = `case
+  when l.user_id is not null then case
+    when u.display_name is not null and u.display_name <> ''
+      and u.username is not null and u.username <> ''
+      and u.display_name <> u.username
+      then u.display_name || ' (@' || u.username || ')'
+    else coalesce(u.display_name, u.username, '未知用户')
+  end
+  when l.new_value -> 'platformActor' ->> 'actorAuthUserId' is not null
+    and l.new_value -> 'platformActor' ->> 'actorAuthUserId' <> '' then case
+    when l.new_value -> 'platformActor' ->> 'actorDisplayName' is not null
+      and l.new_value -> 'platformActor' ->> 'actorDisplayName' <> ''
+      and l.new_value -> 'platformActor' ->> 'actorUsername' is not null
+      and l.new_value -> 'platformActor' ->> 'actorUsername' <> ''
+      and (l.new_value -> 'platformActor' ->> 'actorDisplayName') <> (l.new_value -> 'platformActor' ->> 'actorUsername')
+      then (l.new_value -> 'platformActor' ->> 'actorDisplayName') || ' (@' || (l.new_value -> 'platformActor' ->> 'actorUsername') || ')'
+    else coalesce(
+      l.new_value -> 'platformActor' ->> 'actorDisplayName',
+      l.new_value -> 'platformActor' ->> 'actorUsername',
+      '未知用户'
+    )
+  end
+  else '系统'
+end`
+
 export function createOperationLogRoutes(options: OperationLogRouteOptions = {}) {
   const router = createMutationAwareRouter()
   const resolveCustomerScope = options.resolveCustomerScope ?? getCustomerScope
 
+  router.get('/operation-logs/actors', requireAuth, requirePermission('system.operation_logs.read'), async (request, response, next) => {
+    try {
+      const context = await resolveOperationLogQueryContext(request, resolveCustomerScope)
+      const result = await request.pool.query(
+        `select actor_key as key, actor_kind as kind, min(actor_label) as label
+         from (
+           select ${actorKeySql} as actor_key,
+                  ${actorKindSql} as actor_kind,
+                  ${actorLabelSql} as actor_label
+           from operation_logs l
+           ${context.ownershipJoin}
+           left join users u on u.id = l.user_id
+           ${context.filter}
+         ) actor
+         group by actor_key, actor_kind
+         order by min(actor_label), actor_key`,
+        context.params,
+      )
+      response.json({ rows: result.rows })
+    } catch (error) {
+      next(error)
+    }
+  })
+
   router.get('/operation-logs', requireAuth, requirePermission('system.operation_logs.read'), async (request, response, next) => {
     try {
-      const hasObjectType = request.query.objectType !== undefined
-      const hasObjectId = request.query.objectId !== undefined
-      if (hasObjectType !== hasObjectId) {
-        badRequest('objectType 和 objectId 必须同时提供')
-      }
-
-      const objectType = hasObjectType && typeof request.query.objectType === 'string'
-        ? request.query.objectType.trim()
-        : ''
-      const objectId = hasObjectId && typeof request.query.objectId === 'string'
-        ? request.query.objectId.trim()
-        : ''
-      if ((hasObjectType && (!objectType || objectType.length > 100)) || (hasObjectId && (!objectId || objectId.length > 200))) {
-        badRequest('objectType 或 objectId 格式不正确')
-      }
-      if (hasObjectType) {
-        if (!isDrilldownObjectType(objectType)) {
-          badRequest('objectType 仅支持 customer_plan 或 customer_order')
-        }
-        if (!request.currentUser) {
-          forbidden()
-        }
-        await assertCanAccessDrilldownObject(
-          request.pool,
-          request.currentUser,
-          objectType,
-          objectId,
-          resolveCustomerScope,
-        )
-      }
-
-      let filter = hasObjectType ? 'where l.object_type = $1 and l.object_id = $2' : ''
-      let params = hasObjectType ? [objectType, objectId] : []
-      let ownershipJoin = ''
-      if (!hasObjectType) {
-        if (!request.currentUser) {
-          forbidden()
-        }
-        const scope = await resolveCustomerScope(request.pool, request.currentUser)
-        if (scope.restricted) {
-          if (scope.customerIds.length === 0) {
-            filter = 'where false'
-            params = []
-          } else {
-            const scopedFeed = restrictedCustomerFeedOwnershipJoin(scope.customerIds)
-            ownershipJoin = scopedFeed.join
-            params = scopedFeed.params
-          }
-        }
-      }
+      const context = withActorFilter(
+        await resolveOperationLogQueryContext(request, resolveCustomerScope),
+        parseActorFilter(request.query.actor),
+      )
       const result = await request.pool.query(
         `select l.*, u.username, u.display_name
          from operation_logs l
-         ${ownershipJoin}
+         ${context.ownershipJoin}
          left join users u on u.id = l.user_id
-         ${filter}
+         ${context.filter}
          order by l.created_at desc
          limit 300`,
-        params,
+        context.params,
       )
       response.json({ rows: result.rows })
     } catch (error) {

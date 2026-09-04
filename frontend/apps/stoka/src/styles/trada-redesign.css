@@ -2062,7 +2062,7 @@ textarea {
 }
 
 .full-matrix-overview {
-  min-height: 144px;
+  min-height: 108px;
   grid-template-columns: minmax(0, 1fr) 260px;
   border: 1px solid var(--full-matrix-line);
   border-radius: var(--radius);
@@ -2072,12 +2072,12 @@ textarea {
 
 .full-matrix-overview__metric,
 .full-matrix-overview__range {
-  padding: 24px 30px;
+  padding: 14px 18px;
   color: var(--full-matrix-muted);
 }
 
 .full-matrix-overview__metric {
-  gap: 12px;
+  gap: 6px;
   border-right: 1px solid var(--full-matrix-line-strong);
 }
 

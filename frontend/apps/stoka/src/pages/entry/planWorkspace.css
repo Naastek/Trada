@@ -1,0 +1,89 @@
+.plan-order-workspace {
+  --panel-padding: 12px;
+  --panel-gap: 12px;
+  --page-content-gap: 12px;
+}
+
+.plan-order-workspace .summary-strip--metrics {
+  gap: 8px;
+  padding: 10px;
+}
+
+.plan-order-workspace .summary-strip--metrics .summary-strip__item {
+  grid-template-rows: 16px minmax(28px, auto) auto;
+  row-gap: 6px;
+  padding: 10px;
+}
+
+.plan-order-workspace .summary-strip--metrics .summary-strip__item > strong {
+  font-size: clamp(1.35rem, 2vw, 2rem);
+  line-height: 1.1;
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+}
+
+.plan-order-workspace .summary-strip__note {
+  max-width: 30ch;
+}
+
+.plan-order-workspace .customer-context-bar { padding: 8px 10px; }
+
+.plan-order-workspace .plan-identity-cell,
+.plan-order-workspace .plan-warehouse-details,
+.plan-order-workspace .plan-warehouse-details__row {
+  display: grid;
+  gap: 3px;
+}
+
+.plan-order-workspace .plan-identity-cell strong,
+.plan-order-workspace .plan-warehouse-details__row strong {
+  color: var(--color-text);
+}
+
+.plan-order-workspace .plan-identity-cell span,
+.plan-order-workspace .plan-warehouse-details__row span {
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
+}
+
+.plan-order-workspace .plan-warehouse-details {
+  min-width: 22rem;
+  gap: 6px;
+}
+
+.plan-order-workspace .plan-warehouse-details__row {
+  grid-template-columns: minmax(8rem, 1.2fr) repeat(2, minmax(6rem, 1fr));
+  align-items: baseline;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.plan-order-workspace .plan-identity-cell,
+.plan-order-workspace .plan-warehouse-details__row { white-space: normal; overflow-wrap: anywhere; }
+
+.plan-order-workspace .plan-warehouse-details__row:last-child {
+  border-bottom: 0;
+}
+
+@media (max-width: 760px) {
+  .plan-order-workspace .plan-warehouse-details {
+    min-width: 17rem;
+  }
+
+  .plan-order-workspace .plan-warehouse-details__row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2px 10px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .plan-order-workspace .plan-warehouse-details__row {
+    transition: background-color var(--trada-motion-duration-micro) var(--trada-motion-ease-standard);
+  }
+
+  .plan-order-workspace .plan-warehouse-details__row:hover {
+    background: color-mix(in srgb, var(--color-surface) 88%, var(--color-brand));
+  }
+}

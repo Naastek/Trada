@@ -19,6 +19,9 @@ import { PassAuthRedirectPage, AccessDeniedPage } from './pages/auth/AuthPages'
 import { dispatchToast } from './components/toastEvents'
 import { PlanModelSelector } from './components/PlanModelSelector'
 import { StokaFeishuFloatingSync } from './components/StokaFeishuFloatingSync'
+import { PlanScenarioControl } from './components/PlanScenarioControl'
+import { usePlanScenario } from './planScenario'
+import './components/globalPlanningTools.css'
 import { ContentRefreshTransition } from './components/ContentRefreshTransition'
 import { Button } from './components/Primitives'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
@@ -255,10 +258,6 @@ function StokaWorkspace({
     setActiveView(view)
   }
 
-  function openFeishuConnectionSettings() {
-    replaceSearchParams({ view: 'settings', section: 'feishu', panel: null })
-    setActiveView('settings')
-  }
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('stoka:sidebar') === 'collapsed')
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [permissionDebugExiting, setPermissionDebugExiting] = useState(false)
@@ -273,6 +272,7 @@ function StokaWorkspace({
   const logoutInFlightRef = useRef(false)
   const restoreHardGateStartedRef = useRef(Boolean(initialRestoreReloginMarker))
   const { data, loading, loadError, reload } = useAppData({ user })
+  const { scenario, changeScenario } = usePlanScenario(data.customers)
   const sessionExpired = useSessionGuard(!loggingOut && !restoreReloginRequired)
   const visibleNavGroups = useMemo(
     () =>
@@ -482,6 +482,7 @@ function StokaWorkspace({
               data={data}
               embedded
               planModel={planModel}
+              canRecalculate={hasStokaPermission(user, 'system.calculation.run')}
               onSyncStatusChange={setWorkbenchSyncStatus}
               onOpenShortage={(context) => {
                 setAnalysisContext(context)
@@ -602,7 +603,7 @@ function StokaWorkspace({
             canReadOrders={hasStokaPermission(user, 'entry.outbound_registration.read', [...CUSTOMER_OPERATION_ROLES])}
             canEditOrders={hasStokaPermission(user, 'entry.outbound_registration.write', [...CUSTOMER_OPERATION_ROLES])}
             initialFocus={activeView === 'outbound_registration' ? 'orders' : 'plans'}
-            onOpenFeishuSettings={openFeishuConnectionSettings}
+            planScenario={scenario}
           />
         )
       case 'inventory':
@@ -767,10 +768,13 @@ function StokaWorkspace({
         onExit={() => void exitPermissionDebug()}
         user={user}
       />
-      <StokaFeishuFloatingSync
-        user={user}
-        onSynced={reload}
-      />
+      <div className="stoka-global-tools" aria-label="全局计划工具">
+        {data.customers.length > 0 ? (
+          <PlanScenarioControl customers={data.customers} products={data.products} bindings={data.bindings}
+            plans={data.customerPlans} value={scenario} onChange={changeScenario} />
+        ) : null}
+        <StokaFeishuFloatingSync user={user} onSynced={reload} />
+      </div>
       <ContentRefreshTransition preserveScroll={false} transitionKey={activeView}>
         <Suspense fallback={<PageLoadingFallback />}>
           {renderActiveView()}

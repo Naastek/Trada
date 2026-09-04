@@ -4,6 +4,7 @@ import { insertCurrentWeeklyShipmentFixture } from '../fixtures/weeklyShipments'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import { createSeededTestApp } from '../fixtures/testApp'
+import { setHistoricalPlanReserveFixture } from '../fixtures/historicalPlanReserve'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
@@ -125,10 +126,12 @@ describe('full matrix inspection', () => {
         planStartDate: '2026-06-01',
         planEndDate: '2026-06-30',
         totalQtyTon: 300,
-        planningBufferPct: 200,
+        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 300 }],
       })
       .expect(201)
+
+    await setHistoricalPlanReserveFixture(pool, 'PLAN-FULL-MATRIX-BUFFER', 200)
 
     await agent
       .post('/api/inventories')
@@ -150,13 +153,13 @@ describe('full matrix inspection', () => {
       .get('/api/inspection/full-matrix?from=2026-06-01&to=2026-06-07&grain=week&today=2026-06-01')
       .expect(200)
 
-    // 订单接管 6/1，计划尾段从 6/2 起按日速率 10 吨（放大后 20 吨）线性归集；
+    // 订单接管 6/1，计划尾段从 6/2 起按原计划日速率 10 吨线性归集，历史预留不生效；
     // 预测出库 = 订单 + 未接管计划尾段，不再做数量抵扣。
     const row = response.body.rows.find((item: { rowKey: string }) => item.rowKey === 'SKU-001::WH-001')
     const cell = row.cells['2026-06-01']
     expect(cell.customerOrderQtyTon).toBe('50.000')
     expect(cell.plannedQtyTon).toBe('60.000')
-    expect(cell.bufferedPlannedQtyTon).toBe('120.000')
+    expect(cell.bufferedPlannedQtyTon).toBe('60.000')
     expect(cell.uncoveredPlannedQtyTon).toBe('60.000')
     expect(cell.projectedDemandQtyTon).toBe('110.000')
     expect(cell.projectedBalanceQtyTon).toBe('90.000')

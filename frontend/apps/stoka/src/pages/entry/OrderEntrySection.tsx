@@ -27,7 +27,7 @@ import { OperationHistoryDialog, type OperationHistoryTarget } from '../../compo
 import { hasStokaPermission } from '../../navigation'
 import { parseNumeric12Scale3Text, parseOptionalPositiveInt32Text } from '../../businessInputValidation'
 import { pruneSelection, toggleAllSelection, toggleSelection } from '../../demandBulkSelection'
-import { isOrderCoverageRisk, ORDER_TABLE_PANEL_ID } from '../../demandOrderWorkspace'
+import { bulkOrderProductOptions, isOrderCoverageRisk, ORDER_TABLE_PANEL_ID, planRowsForCustomerScope } from '../../demandOrderWorkspace'
 
 type OrderEditForm = {
   warehouseId: string
@@ -108,8 +108,7 @@ export function OrderEntrySection({
     ? hasStokaPermission(user, 'system.operation_logs.read', ['admin', 'planner'])
     : false
   const rows = useMemo(
-    () => data.actualPickups
-      .filter((row) => row.customerId === customerId)
+    () => planRowsForCustomerScope(data.actualPickups, customerId)
       .sort((left, right) => `${right.outboundDate}${right.createdAt}`.localeCompare(`${left.outboundDate}${left.createdAt}`)),
     [customerId, data.actualPickups],
   )
@@ -117,6 +116,17 @@ export function OrderEntrySection({
   const visibleOrderIdSet = useMemo(() => new Set(visibleOrderIds), [visibleOrderIds])
   const selectedOrderIdSet = useMemo(() => new Set(selectedOrderIds), [selectedOrderIds])
   const selectedVisibleOrderIds = useMemo(() => selectedOrderIds.filter((id) => visibleOrderIdSet.has(id)), [selectedOrderIds, visibleOrderIdSet])
+  const selectedOrders = useMemo(() => {
+    const orderById = new Map(rows.map((order) => [order.id, order]))
+    return selectedVisibleOrderIds.flatMap((id) => {
+      const order = orderById.get(id)
+      return order ? [order] : []
+    })
+  }, [rows, selectedVisibleOrderIds])
+  const bulkProducts = useMemo(
+    () => bulkOrderProductOptions(data, selectedOrders),
+    [data, selectedOrders],
+  )
   const allVisibleSelected = visibleOrderIds.length > 0 && selectedVisibleOrderIds.length === visibleOrderIds.length
   const tableRows = rows
   const canSaveEdit = editingOrder ? canSubmitForm(editingOrder.customerId, editingOrder.form) : false
@@ -411,9 +421,11 @@ export function OrderEntrySection({
                 ariaLabel="批量修改 SKU"
                 selectedValues={bulkOrderEditForm.productId ? [bulkOrderEditForm.productId] : []}
                 onSelectedValuesChange={(values) => setBulkOrderEditForm((current) => ({ ...current, productId: values[0] ?? '' }))}
-                options={customerProducts(data, customerId).map((product) => ({ value: product.id, label: productOptionLabel(product) }))}
-                allLabel="不修改"
+                options={bulkProducts.products.map((product) => ({ value: product.id, label: productOptionLabel(product) }))}
+                allLabel={bulkProducts.products.length ? '不修改' : '无共同 SKU'}
+                disabled={!bulkProducts.products.length}
               />
+              {!bulkProducts.products.length ? <small className="field-hint">所选客户没有共同可用 SKU，不能批量修改 SKU。</small> : null}
             </div>
             <Field label="出货日期" type="date" value={bulkOrderEditForm.outboundDate} onChange={(outboundDate) => setBulkOrderEditForm((current) => ({ ...current, outboundDate }))} />
             <label className="field"><span>订单吨数</span><input aria-label="批量修改订单吨数" type="number" min="0.001" max="999999999.999" step="0.001" value={bulkOrderEditForm.qtyTon} onChange={(event) => setBulkOrderEditForm((current) => ({ ...current, qtyTon: event.target.value }))} /></label>
@@ -478,6 +490,7 @@ export function OrderEntrySection({
                 },
               }] : []),
               { key: 'date', title: '出货日期', width: 'date', render: (row) => editableDate(row as unknown as OrderTableRow) },
+              { key: 'customer', title: '客户', width: 'identity', render: (row) => data.customers.find((customer) => customer.id === String(row.customerId))?.customer_name ?? String(row.customerId) },
               { key: 'warehouse', title: '港口大仓', width: 'identity', render: (row) => editableWarehouse(row as unknown as OrderTableRow) },
               { key: 'product', title: 'SKU', width: 'identity', render: (row) => editableProduct(row as unknown as OrderTableRow) },
               { key: 'qty', title: '订单吨数', width: 'quantity', render: (row) => editableQty(row as unknown as OrderTableRow) },

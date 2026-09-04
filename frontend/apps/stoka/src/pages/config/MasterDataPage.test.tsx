@@ -38,6 +38,7 @@ describe('MasterDataPage', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     vi.mocked(rows).mockResolvedValue([])
+    window.history.replaceState(null, '', '/trada/stoka/?view=products')
   })
   it('keeps master data lists as fixed data panels instead of collapsible sections', () => {
     expect(masterDataSource).not.toContain('CollapsiblePanel')
@@ -167,11 +168,40 @@ describe('MasterDataPage', () => {
     expect(patchJson).toHaveBeenCalledWith('/api/products/SKU-001', expect.objectContaining({ packageQuantity: '0.016', measureUnit: '吨', specificationNotes: '16kg/箱' }))
   })
 
+  it('shows a searchable SKU list and restores the selected product workspace from URL state', async () => {
+    const user = userEvent.setup()
+    const products: AppData = {
+      ...masterData,
+      products: [masterData.products[0], {
+        ...masterData.products[0],
+        id: 'SKU-002',
+        product_code: 'SKU-002',
+        product_name: '桶装起酥油',
+        specification: '20 kg/桶',
+        package_quantity: '20.000',
+        package_unit: '桶',
+      }],
+    }
+    window.history.replaceState(null, '', '/trada/stoka/?view=products&productId=SKU-002#product')
+    render(<ProductPage data={products} reload={vi.fn(async () => undefined)} />)
+
+    expect(screen.getByRole('list', { name: '产品列表' })).toHaveTextContent('桶装起酥油20 kg/桶')
+    expect(screen.getByText('包装与换算')).toBeInTheDocument()
+    expect(screen.getByLabelText('桶装起酥油 摘要')).toHaveTextContent('20 kg/桶')
+    expect(window.location.hash).toBe('#product')
+
+    await user.click(screen.getByRole('button', { name: /土维艺起酥油/ }))
+    expect(new URLSearchParams(window.location.search).get('productId')).toBe('SKU-001')
+    await user.type(screen.getByRole('searchbox', { name: '搜索产品' }), '桶装')
+    expect(screen.getByRole('list', { name: '产品列表' })).toHaveTextContent('桶装起酥油')
+    expect(screen.getByRole('list', { name: '产品列表' })).not.toHaveTextContent('土维艺起酥油')
+  })
+
   it('keeps product and warehouse management on separate pages', () => {
     const { rerender } = render(<ProductPage data={masterData} reload={vi.fn(async () => undefined)} />)
 
     expect(screen.getByRole('heading', { name: '产品管理' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '产品规格列表' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '产品' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '我方仓库 / 港口列表' })).not.toBeInTheDocument()
 
     rerender(<WarehousePage data={masterData} reload={vi.fn(async () => undefined)} />)

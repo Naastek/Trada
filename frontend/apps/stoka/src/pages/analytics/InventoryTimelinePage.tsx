@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { requestJson } from '../../api/client'
 import { AppData } from '../../types'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
+import { usePlanScenario } from '../../planScenario'
 import { activeCustomers, activeProducts, activeWarehouses, displayDate, n, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
 import { Button, DataSyncStatus, DataTable, Field, FilterGrid, Message, Page, PageActions, Panel, SegmentedControl, SelectField, Stack, StatGrid } from '../../components/Primitives'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
@@ -90,12 +91,11 @@ function normalizeTrendResponse(response: TrendResponse): TrendResponse {
 const series = [
   { key: 'customerOrderQtyTon', label: '客户订单', tone: 'order' },
   { key: 'plannedQtyTon', label: '客户计划', tone: 'plan' },
-  { key: 'bufferedPlannedQtyTon', label: '安全计划', tone: 'buffer' },
   { key: 'inventoryBalanceQtyTon', label: '预测库存余量', tone: 'balance' },
 ] as const
 
 const demandSeries = series.filter((item) => item.key !== 'inventoryBalanceQtyTon')
-const balanceSeries = series.find((item) => item.key === 'inventoryBalanceQtyTon') ?? series[3]
+const balanceSeries = series.find((item) => item.key === 'inventoryBalanceQtyTon') ?? series[2]
 
 function isPlanSeriesKey(key: string) {
   return key === 'plannedQtyTon' || key === 'bufferedPlannedQtyTon'
@@ -281,6 +281,9 @@ export function InventoryTimelinePage({
   planModel?: PlanModel
   onBackToWorkbench?: () => void
 }) {
+  const { scenario } = usePlanScenario(data.customers)
+  const planScenario = Object.keys(scenario).length ? JSON.stringify(scenario) : ''
+  const trendRequest = useRef(0)
   const defaultProductId = initialContext.productId ?? data.products.find((row) => row.status === 'active')?.id ?? ''
   const today = todayLocalDate()
   const defaultFrom = addDays(today, -30)
@@ -436,6 +439,7 @@ export function InventoryTimelinePage({
       setLoading(false)
       return
     }
+    const requestId = ++trendRequest.current
     setLoading(true)
     setMessage('')
     setSyncError('')
@@ -443,22 +447,27 @@ export function InventoryTimelinePage({
       const params = new URLSearchParams({ productId, from, to, planModel })
       if (customerId) params.set('customerId', customerId)
       if (warehouseId) params.set('warehouseId', warehouseId)
-      setTrend(normalizeTrendResponse(await requestJson<TrendResponse>(`/api/inspection/sku-trend?${params}`)))
+      if (planScenario) params.set('planScenario', planScenario)
+      const response = await requestJson<TrendResponse>(`/api/inspection/sku-trend?${params}`)
+      if (requestId !== trendRequest.current) return
+      setTrend(normalizeTrendResponse(response))
       setLastSyncedAt(new Date())
     } catch (error) {
+      if (requestId !== trendRequest.current) return
       const nextMessage = error instanceof Error ? error.message : '趋势加载失败'
       setMessage(nextMessage)
       setSyncError(nextMessage)
     } finally {
-      setLoading(false)
+      if (requestId === trendRequest.current) setLoading(false)
     }
-  }, [customerId, from, planModel, productId, to, warehouseId])
+  }, [customerId, from, planModel, planScenario, productId, to, warehouseId])
 
   useEffect(() => {
     if (!productId && defaultProductId) setProductId(defaultProductId)
   }, [defaultProductId, productId])
 
   useEffect(() => {
+    setTrend(null)
     void loadTrend()
   }, [loadTrend])
 
@@ -806,7 +815,6 @@ export function InventoryTimelinePage({
               { key: 'opening', title: '期初余量', width: 'quantity', render: (row) => String(row.openingBalanceQtyTon) },
               { key: 'actual', title: '客户订单', width: 'quantity', render: (row) => String(row.customerOrderQtyTon) },
               { key: 'plan', title: '客户计划', width: 'quantity', render: (row) => String(row.plannedQtyTon) },
-              { key: 'buffer', title: '放大计划', width: 'quantity', render: (row) => String(row.bufferedPlannedQtyTon) },
               { key: 'inbound', title: '入仓补充', width: 'quantity', render: (row) => String(row.inboundQtyTon) },
               { key: 'balance', title: '期末余量', width: 'quantity', render: (row) => String(row.inventoryBalanceQtyTon) },
             ]}

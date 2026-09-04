@@ -193,7 +193,7 @@ describe('getFullMatrix', () => {
     expect(result.summary.earliestStockoutDate).toBeNull()
   })
 
-  it('simulates only the uncovered plan tail and keeps the saved buffer increment separate', async () => {
+  it('simulates only the uncovered plan tail without adding historical reserve quantities', async () => {
     const pool = await createTestPool()
     await pool.query('delete from actual_pickups')
     await pool.query('delete from shipments')
@@ -236,7 +236,7 @@ describe('getFullMatrix', () => {
     expect(cell).toMatchObject({
       customerOrderQtyTon: '10.000',
       plannedQtyTon: '75.000',
-      bufferedPlannedQtyTon: '85.000',
+      bufferedPlannedQtyTon: '75.000',
       projectedBalanceQtyTon: '-25.000',
       intraPeriodStockoutDate: '2026-06-03',
       status: 'missing',
@@ -254,7 +254,25 @@ describe('getFullMatrix', () => {
     expect(detail.context.planScenario).toEqual({ 'CUST-1': '150.00' })
     expect(detail.orders.map((order) => order.qtyTon)).toEqual(['10.000'])
     expect(detail.plans.reduce((sum, plan) => sum + Number(plan.periodPlannedQtyTon), 0)).toBe(75)
-    expect(detail.plans.reduce((sum, plan) => sum + Number(plan.periodBufferedQtyTon), 0)).toBe(85)
+    expect(detail.plans.reduce((sum, plan) => sum + Number(plan.periodBufferedQtyTon), 0)).toBe(75)
+
+    const trend = await getSkuTrend(pool, {
+      customerId: 'CUST-1', productId: 'PROD-1', warehouseId: 'WH-SH',
+      from: '2026-06-01', to: '2026-06-07', today: '2026-06-01',
+      planScenario: { 'CUST-1': '150' },
+    })
+    expect(trend.planScenario).toEqual({ 'CUST-1': '150.00' })
+    expect(trend.points.reduce((sum, point) => sum + Number(point.plannedQtyTon), 0)).toBe(75)
+    expect(trend.points.reduce((sum, point) => sum + Number(point.customerOrderQtyTon), 0)).toBe(10)
+
+    const baseline = await getFullMatrix(pool, {
+      from: '2026-06-01', to: '2026-06-07', grain: 'week', today: '2026-06-01',
+    })
+    expect(baseline.rows[0].cells['2026-06-01'].bufferedPlannedQtyTon).toBe('50.000')
+    expect(await getFullMatrix(pool, {
+      from: '2026-06-01', to: '2026-06-07', grain: 'week', today: '2026-06-01',
+      planScenario: { 'CUST-1': '100' },
+    })).toEqual(baseline)
 
     const after = await pool.query<{ plans: string; orders: string; inventory: string }>(
       `select

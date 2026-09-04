@@ -137,9 +137,9 @@ describe('expandPlanSupplyWeeklyDemands', () => {
       '2026-06-22',
       '2026-06-29',
     ])
-    expect(points.map((point) => point.bufferedQtyTon)).toEqual([280, 280, 280, 280, 80])
+    expect(points.map((point) => point.bufferedQtyTon)).toEqual(points.map((point) => point.splitQtyTon))
     const bufferedTotal = points.reduce((sum, point) => sum + point.bufferedQtyTon, 0)
-    expect(bufferedTotal).toBeCloseTo(1200, 6)
+    expect(bufferedTotal).toBeCloseTo(1000, 6)
     const splitTotal = points.reduce((sum, point) => sum + point.splitQtyTon, 0)
     expect(splitTotal).toBeCloseTo(1000, 6)
   })
@@ -155,9 +155,9 @@ describe('expandPlanSupplyWeeklyDemands', () => {
       '2026-06-29',
     ])
     expect(points[0].weekStart).toBe('2026-06-08')
-    expect(points.map((point) => point.bufferedQtyTon)).toEqual([160, 280, 280, 80])
+    expect(points.map((point) => point.bufferedQtyTon)).toEqual(points.map((point) => point.splitQtyTon))
     const bufferedTotal = points.reduce((sum, point) => sum + point.bufferedQtyTon, 0)
-    expect(bufferedTotal).toBeCloseTo(800, 6)
+    expect(bufferedTotal).toBeCloseTo(1000 * 20 / 30, 6)
   })
 
   it('emits nothing for fully superseded windows and is deterministic', () => {
@@ -169,6 +169,10 @@ describe('expandPlanSupplyWeeklyDemands', () => {
 })
 
 describe('expandPlanSupplyDemands', () => {
+  it.each(PLAN_MODELS)('ignores legacy reserve values for the %s baseline', (model) => {
+    expect(expandPlanSupplyDemands([supplyRow({ bufferedQtyTon: 1200 })], model))
+      .toEqual(expandPlanSupplyDemands([supplyRow({ bufferedQtyTon: 1000 })], model))
+  })
   it('uses ISO week linear splitting as the default model', () => {
     expect(DEFAULT_PLAN_MODEL).toBe('iso_week_linear')
     const points = expandPlanSupplyDemands([supplyRow({

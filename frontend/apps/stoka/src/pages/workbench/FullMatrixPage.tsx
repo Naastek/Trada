@@ -9,8 +9,8 @@ import { useFloatingLayerPosition } from '../../components/floatingLayer'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import { useInspectionData } from './useInspectionData'
-import { PlanScenarioControl, type PlanScenario } from '../../components/PlanScenarioControl'
-import { replaceSearchParams } from '@trada/shared/navigationState'
+import { PlanScenarioControl } from '../../components/PlanScenarioControl'
+import { usePlanScenario, type PlanScenario } from '../../planScenario'
 import { DEFAULT_PLAN_MODEL, PLAN_MODEL_LABELS, type PlanModel } from '../../planModel'
 import {
   activeProducts,
@@ -103,6 +103,7 @@ type FullMatrixResponse = {
   planPostingMode: PlanModel | 'linear' | 'plan_start_date'
   calculationRunId: string | null
   asOf: string | null
+  calculationFreshness?: { status: 'stale' | 'current' | 'missing'; message: string | null }
   periods: FullMatrixPeriod[]
   summary: {
     comboCount: number
@@ -516,6 +517,7 @@ export function FullMatrixPage({
   data,
   embedded = false,
   planModel = DEFAULT_PLAN_MODEL,
+  canRecalculate = false,
   onSyncStatusChange,
   onOpenShortage,
   onOpenTrend,
@@ -523,23 +525,17 @@ export function FullMatrixPage({
   data: AppData
   embedded?: boolean
   planModel?: PlanModel
+  canRecalculate?: boolean
   onSyncStatusChange?: (syncStatus: ReactNode | null) => void
   onOpenShortage: (context: FullMatrixContext) => void
   onOpenTrend: (context: FullMatrixContext) => void
 }) {
-  const [scenario, setScenario] = useState<PlanScenario>(() => {
-    try {
-      const raw: unknown = JSON.parse(new URLSearchParams(window.location.search).get('planScenario') ?? '{}')
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
-      return Object.fromEntries(Object.entries(raw).filter(([id, value]) => data.customers.some((row) => row.id === id) && typeof value === 'string' && /^(\d+)(\.\d{1,2})?$/.test(value) && Number(value) > 100 && Number(value) <= 9999.99))
-    } catch { return {} }
-  })
+  const { scenario, changeScenario: updateGlobalScenario } = usePlanScenario(data.customers)
   const planScenario = Object.keys(scenario).length ? JSON.stringify(scenario) : ''
   function changeScenario(next: PlanScenario) {
     setSelected(null)
     setSummaryDrawer(null)
-    setScenario(next)
-    replaceSearchParams({ planScenario: Object.keys(next).length ? JSON.stringify(next) : null })
+    updateGlobalScenario(next)
   }
   const [from, setFrom] = useState(todayLocalDate())
   const [to, setTo] = useState(() => addDays(todayLocalDate(), 41))
@@ -552,6 +548,8 @@ export function FullMatrixPage({
   const [detail, setDetail] = useState<FullMatrixDetailResponse | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState('')
+  const [recalculating, setRecalculating] = useState(false)
+  const [recalculationError, setRecalculationError] = useState('')
   const query = useMemo(() => buildQuery({
     from,
     to,
@@ -600,6 +598,23 @@ export function FullMatrixPage({
   }))
 
   useAutoDataSync(reload)
+
+  useEffect(() => {
+    setSelected(null)
+    setSummaryDrawer(null)
+  }, [planScenario])
+
+  async function recalculateBaseline() {
+    if (!canRecalculate || recalculating) return
+    setRecalculating(true)
+    setRecalculationError('')
+    try {
+      await requestJson('/api/calculation/run', { method: 'POST' })
+      await reload()
+    } catch (error) {
+      setRecalculationError(requestErrorMessage(error, '重新计算失败，请重试'))
+    } finally { setRecalculating(false) }
+  }
 
   useEffect(() => {
     if (!selected) {
@@ -686,10 +701,18 @@ export function FullMatrixPage({
 
   const content = (
     <>
-      <PlanScenarioControl customers={data.customers} value={scenario} onChange={changeScenario} />
+      {!embedded ? <PlanScenarioControl customers={data.customers} products={data.products} bindings={data.bindings} plans={data.customerPlans} value={scenario} onChange={changeScenario} /> : null}
       <Stack>
+        {matrix.calculationFreshness?.status === 'stale' ? (
+          <div className="stoka-plan-scenario-notice" role="status">
+            <strong>正式预警需要重新计算</strong>
+            <span>计划放大已统一。当前库存预测实时计算，旧口径预警暂不展示。</span>
+            {canRecalculate ? <Button disabled={recalculating} onClick={() => void recalculateBaseline()}>{recalculating ? '正在重新计算' : '更新原始计划预警'}</Button> : <span>请联系有计算权限的同事更新。</span>}
+          </div>
+        ) : null}
+        {recalculationError ? <ErrorState message={recalculationError} /> : null}
         {planScenario ? <div className="stoka-plan-scenario-notice" role="status">
-          <strong>库存试算</strong> · {data.customers.filter((row) => scenario[row.id]).map((row) => `${row.customer_name} ${Number(scenario[row.id])}%`).join('、')}。
+          <strong>计划放大</strong> · {data.customers.filter((row) => scenario[row.id]).map((row) => `${row.customer_name} ${Number(scenario[row.id])}%`).join('、')}。
           仅放大未接管计划尾段，订单不变；当前显示试算余量和断货风险，正式补货预警不参与此结果。
           <Button onClick={() => changeScenario({})}>恢复原始计划</Button>
         </div> : null}
@@ -1101,7 +1124,7 @@ export function FullMatrixPage({
                 {planScenario ? '看正式补货队列' : '看补货队列'}
               </Button>
               <Button icon={<BarChart3 size={15} />} onClick={() => onOpenTrend(cellContext(selected.row, selected.cell))}>
-                {planScenario ? '看原始 SKU 时间线' : '看 SKU 时间线'}
+                看 SKU 时间线
               </Button>
             </PageActions>
           </Stack>
@@ -1147,7 +1170,7 @@ export function FullMatrixPage({
                   if (summaryContext) onOpenTrend(summaryContext.context)
                 }}
               >
-                {planScenario ? '看原始 SKU 时间线' : '看 SKU 时间线'}
+                看 SKU 时间线
               </Button>
               <Button
                 disabled={!summaryContext}

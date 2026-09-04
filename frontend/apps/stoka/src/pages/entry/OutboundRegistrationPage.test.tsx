@@ -6,7 +6,7 @@ import { emptyData, type ActualPickupRow, type AppData, type User } from '../../
 import { downloadXlsx, requestJson } from '../../api/client'
 import type { PlanModel } from '../../planModel'
 import { DemandOrderPage } from './DemandOrderPage'
-import { demandOrderWorkspaceGrants } from '../../demandOrderWorkspace'
+import { bulkOrderProductOptions, demandOrderWorkspaceGrants } from '../../demandOrderWorkspace'
 
 function OrderWorkspace({
   data,
@@ -184,6 +184,48 @@ async function settlePlanOrderComparison() {
 }
 
 describe('DemandOrderPage order workflow UI', () => {
+  it('offers the selected customer products for a single-customer bulk SKU edit and disables mixed customers without a shared SKU', async () => {
+    const user = userEvent.setup()
+    const multiCustomerData: AppData = {
+      ...data,
+      customers: [
+        ...data.customers,
+        { id: 'CUST-002', customer_code: 'CUST-002', customer_name: '正新鸡排' },
+      ],
+      products: [
+        ...data.products,
+        { ...data.products[0], id: 'SKU-002', product_code: 'SKU-002', product_name: '起酥油二号' },
+        { ...data.products[0], id: 'SKU-003', product_code: 'SKU-003', product_name: '起酥油三号' },
+      ],
+      bindings: [
+        ...data.bindings,
+        { id: 'PCB-002', customer_id: 'CUST-001', product_id: 'SKU-002' },
+        { id: 'PCB-003', customer_id: 'CUST-002', product_id: 'SKU-001' },
+      ],
+    }
+    const secondCustomerOrder = { ...pickupRow, id: 'PICKUP-003', customerId: 'CUST-002' }
+
+    expect(bulkOrderProductOptions(multiCustomerData, [pickupRow]).products.map((product) => product.id)).toEqual(['SKU-001', 'SKU-002'])
+    expect(bulkOrderProductOptions(multiCustomerData, [pickupRow, secondCustomerOrder]).products.map((product) => product.id)).toEqual(['SKU-001'])
+
+    const noCommonData: AppData = {
+      ...multiCustomerData,
+      bindings: multiCustomerData.bindings.filter((binding) => binding.id !== 'PCB-003').concat({ id: 'PCB-004', customer_id: 'CUST-002', product_id: 'SKU-003' }),
+      actualPickups: [pickupRow, secondCustomerOrder],
+    }
+    expect(bulkOrderProductOptions(noCommonData, [pickupRow, secondCustomerOrder]).products).toEqual([])
+
+    render(<OrderWorkspace data={noCommonData} reload={async () => undefined} />)
+    await user.click(within(screen.getByRole('group', { name: '客户' })).getByRole('button', { name: '全部客户' }))
+    await user.click(screen.getByRole('checkbox', { name: '选择订单 PICKUP-001' }))
+    await user.click(screen.getByRole('checkbox', { name: '选择订单 PICKUP-003' }))
+    await user.click(screen.getByRole('button', { name: '修改所选订单' }))
+
+    const dialog = await screen.findByRole('dialog', { name: '修改所选订单' })
+    expect(within(dialog).getByRole('combobox', { name: '批量修改 SKU' })).toBeDisabled()
+    expect(within(dialog).getByText('所选客户没有共同可用 SKU，不能批量修改 SKU。')).toBeInTheDocument()
+  })
+
   it('has no manual-new-order or retired spreadsheet entry even for order writers', async () => {
     render(<OrderWorkspace data={data} reload={async () => undefined} />)
     await settlePlanOrderComparison()

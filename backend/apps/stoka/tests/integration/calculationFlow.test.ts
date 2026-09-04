@@ -1,11 +1,13 @@
 // @vitest-environment node
 import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
+import { PLAN_CALCULATION_SEMANTICS } from '../../server/modules/calculation/calculationFreshness'
 import { insertCurrentWeeklyShipmentFixture } from '../fixtures/weeklyShipments'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import { createCustomerOrder } from '../../server/modules/actualPickup/actualPickupService'
 import type { Queryable, TransactionCapable, TransactionClient } from '../../server/shared/types'
 import { createSeededTestApp } from '../fixtures/testApp'
+import { setHistoricalPlanReserveFixture } from '../fixtures/historicalPlanReserve'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
@@ -244,6 +246,9 @@ describe('calculation flow', () => {
         ('RUN-RAW-OLD', '2026-06-01T00:00:00Z'),
         ('RUN-RAW-NEW', '2026-06-02T00:00:00Z')`,
     )
+    await pool.query("update calculation_runs set summary_json = $1 where id = 'RUN-RAW-NEW'", [
+      JSON.stringify({ planCalculationSemantics: PLAN_CALCULATION_SEMANTICS }),
+    ])
     await pool.query(
       `insert into allocations
         (id, calculation_run_id, plan_model, demand_id, customer_id, product_id, source_type, source_id,
@@ -734,8 +739,8 @@ describe('calculation flow', () => {
     )).toBe(true)
   })
 
-  it('uses customer plan buffer and does not borrow inventory from another warehouse', async () => {
-    const { app } = await createSeededTestApp()
+  it('uses the original plan without legacy reserve and does not borrow inventory from another warehouse', async () => {
+    const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
     await agent
@@ -747,13 +752,14 @@ describe('calculation flow', () => {
         planStartDate: '2026-06-20',
         planEndDate: '2026-06-20',
         totalQtyTon: 100,
-        planningBufferPct: 110,
+        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 100 }],
       })
       .expect(201)
+    await setHistoricalPlanReserveFixture(pool, 'PLAN-SAFETY-001', 110)
     await agent
       .post('/api/inventories')
-      .send({ id: 'INV-SAFETY-DEFAULT', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 105 })
+      .send({ id: 'INV-SAFETY-DEFAULT', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 95 })
       .expect(201)
     await agent
       .post('/api/inventories')
@@ -765,15 +771,15 @@ describe('calculation flow', () => {
     const allocations = await agent.get('/api/allocations').expect(200)
 
     expect(result.body.rows).toHaveLength(1)
-    expect(result.body.rows[0].requiredQtyTon).toBe('110.000')
-    expect(result.body.rows[0].allocatedQtyTon).toBe('105.000')
+    expect(result.body.rows[0].requiredQtyTon).toBe('100.000')
+    expect(result.body.rows[0].allocatedQtyTon).toBe('95.000')
     expect(result.body.rows[0].shortageQtyTon).toBe('5.000')
     expect(
       allocations.body.rows.map((row: { source_warehouse_id: string; allocated_qty_ton: string }) => ({
         warehouseId: row.source_warehouse_id,
         quantityTon: Number(row.allocated_qty_ton),
       })),
-    ).toEqual([{ warehouseId: 'WH-001', quantityTon: 105 }])
+    ).toEqual([{ warehouseId: 'WH-001', quantityTon: 95 }])
   })
 
   it('creates runway, overstock and replenishment requirements', async () => {

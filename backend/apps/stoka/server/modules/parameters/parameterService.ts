@@ -1,7 +1,6 @@
 import { badRequest } from '../../shared/errors.js'
 import type { Queryable } from '../../shared/types.js'
 import { logOperation } from '../operationLog/operationLogService.js'
-import { planningBufferPercent } from '../shared/inputValidation.js'
 
 const retiredParameterKeys = [
   'arrival_delay_days',
@@ -34,9 +33,6 @@ function validatedParameterValue(key: string, value: unknown) {
       badRequest('周期参数必须是 1-365 的整数')
     }
     return parsed
-  }
-  if (key === 'planning_buffer_pct') {
-    return Number(planningBufferPercent(value, '预留库存百分比'))
   }
   if (nonNegativeNumberParameterKeys.has(key)) {
     if (!Number.isFinite(parsed) || parsed < 0) {
@@ -111,6 +107,9 @@ export async function updateParameter(
   key: string,
   value: unknown,
 ) {
+  if (key === 'planning_buffer_pct') {
+    badRequest('旧预留库存百分比已停用，请使用右上角全局计划放大')
+  }
   if (retiredParameterKeySet.has(key)) {
     badRequest('参数已停用')
   }

@@ -175,6 +175,7 @@ const data: AppData = {
           warehouseId: 'WH-001',
           splitQtyTon: '30.000',
           splitBoxQty: 3000,
+          remainingQtyTon: '18.000',
           bufferedQtyTon: '36.000',
           bufferedBoxQty: 3600,
           bufferExtraQtyTon: '6.000',
@@ -188,6 +189,7 @@ const data: AppData = {
           warehouseId: 'WH-002',
           splitQtyTon: '20.000',
           splitBoxQty: 2000,
+          remainingQtyTon: '12.000',
           bufferedQtyTon: '24.000',
           bufferedBoxQty: 2400,
           bufferExtraQtyTon: '4.000',
@@ -285,9 +287,7 @@ describe('DemandOrderPage plan workflow UI', () => {
     expect(screen.getByLabelText('计划总量吨')).toHaveAttribute('min', '0.001')
     expect(screen.getByLabelText('计划总量吨')).toHaveAttribute('step', '0.001')
     expect(screen.getByLabelText('计划总包装数')).toHaveAttribute('max', '2147483647')
-    expect(screen.getByLabelText('预留库存百分比 %')).toHaveAttribute('min', '100')
-    expect(screen.getByLabelText('预留库存百分比 %')).toHaveAttribute('max', '9999.99')
-    expect(screen.getByLabelText('预留库存百分比 %')).toHaveAttribute('step', '0.01')
+    expect(screen.queryByLabelText('预留库存百分比 %')).not.toBeInTheDocument()
   })
 
   it('gives the new plan preferred SKU selector enough width for the selected SKU label', async () => {
@@ -326,7 +326,7 @@ describe('DemandOrderPage plan workflow UI', () => {
 
   it('uses the design-system plan-entry layout and filters saved plans to the active customer', async () => {
     const user = userEvent.setup()
-    const { container } = render(<DemandOrderPage data={data} reload={vi.fn(async () => undefined)} />)
+    const { container } = render(<DemandOrderPage data={data} reload={vi.fn(async () => undefined)} planScenario={{ 'CUST-001': '120' }} />)
 
     expect(container.querySelector('.eyebrow')).not.toBeInTheDocument()
     expect(container.querySelector('.plan-entry-layout')).not.toBeInTheDocument()
@@ -373,9 +373,15 @@ describe('DemandOrderPage plan workflow UI', () => {
     await user.click(screen.getAllByRole('button', { name: '关闭' })[0])
 
     expect(screen.getByText('2026/05/01 至 2026/05/31')).toBeInTheDocument()
+    expect(screen.getByText('计划记录 PLAN-001')).toHaveAttribute('title', '计划记录 ID：PLAN-001')
     expect(screen.queryByText('2026/06/01 至 2026/06/30')).not.toBeInTheDocument()
-    expect(screen.getByText(/2 个大仓/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '查看明细' })).toBeInTheDocument()
+    expect(screen.getByText('上海仓')).toBeInTheDocument()
+    expect(screen.getByText('广州仓')).toBeInTheDocument()
+    expect(screen.getByText('原计划 30 吨')).toBeInTheDocument()
+    expect(screen.getByText('剩余 18 吨')).toBeInTheDocument()
+    expect(screen.getByText('额外 +3.6 吨')).toBeInTheDocument()
+    expect(screen.getByText('备货 21.6 吨')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '查看明细' })).not.toBeInTheDocument()
 
     await user.click(within(customerGroup).getByRole('button', { name: '正新鸡排' }))
 
@@ -716,7 +722,6 @@ describe('DemandOrderPage plan workflow UI', () => {
             planEndDate: '2026-06-02',
             totalQtyTon: '60.000',
             totalBoxQty: 6000,
-            planningBufferPct: '120.00',
             splits: [
               { warehouseId: 'WH-001', splitQtyTon: '36.000', splitBoxQty: 3600 },
               { warehouseId: 'WH-002', splitQtyTon: '24.000', splitBoxQty: 2400 },

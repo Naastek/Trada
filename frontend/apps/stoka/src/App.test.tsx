@@ -1153,7 +1153,7 @@ describe('App account management', () => {
     expect(screen.getByRole('button', { name: '操作日志' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '业务参数' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '界面偏好' })).not.toBeInTheDocument()
-    expect(screen.getByText('计划安全库存放大比例')).toBeInTheDocument()
+    expect(screen.queryByText('计划安全库存放大比例')).not.toBeInTheDocument()
     expect(screen.queryByText('船期默认天数')).not.toBeInTheDocument()
     expect(screen.queryByRole('group', { name: '主题' })).not.toBeInTheDocument()
     expect(screen.queryByText('主题会按当前账号保存。')).not.toBeInTheDocument()
@@ -3119,6 +3119,7 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '客户管理' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: '分摊模板' }))
     const templateRow = screen.getByRole('row', { name: /默认模板/ })
 
     expect(within(templateRow).getByText(/33.33%/)).toBeInTheDocument()
@@ -3209,6 +3210,24 @@ describe('App account management', () => {
     expect(screen.queryByRole('heading', { level: 2, name: '新增计划' })).not.toBeInTheDocument()
     expect(headerActions).not.toBeNull()
     expect(within(headerActions as HTMLElement).getByRole('button', { name: /管理分摊模板/ })).toBeInTheDocument()
+  })
+
+  it('keeps the plan amplification control global when leaving the plan workspace', async () => {
+    window.history.replaceState(null, '', '/?view=demands&planScenario=%7B%22CUST-001%22%3A%22150%22%7D')
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      if (url === '/api/me') return jsonResponse({ user: adminUser })
+      if (url === '/api/customers') return rowsResponse([{ id: 'CUST-001', customer_code: 'CUST-001', customer_name: '全局示例客户' }])
+      return rowsResponse()
+    })
+    render(<App />)
+    await screen.findByRole('heading', { level: 1, name: '计划与订单' })
+    expect(screen.getByLabelText('全局计划工具')).toBeInTheDocument()
+    expect(within(screen.getByLabelText('全局计划工具')).getByRole('button', { name: /计划放大/ })).toBeInTheDocument()
+    await userEvent.setup().click(within(screen.getByRole('navigation', { name: '主导航' })).getByRole('button', { name: '系统设置' }))
+    await screen.findByRole('heading', { level: 1, name: '系统设置' })
+    expect(within(screen.getByLabelText('全局计划工具')).getByRole('button', { name: /计划放大/ })).toBeInTheDocument()
+    expect(JSON.parse(new URLSearchParams(window.location.search).get('planScenario') ?? '{}')).toEqual({ 'CUST-001': '150' })
   })
 
   it('opens the unified plan and order workspace from the legacy order bookmark', async () => {
@@ -3466,11 +3485,8 @@ describe('App account management', () => {
 
     expect(await screen.findByRole('heading', { name: '客户管理' })).toBeInTheDocument()
     const customerListHeading = await screen.findByRole('heading', { name: '客户' })
-    const selectedProductsHeading = await screen.findByRole('heading', { name: '塔斯汀 供应产品' })
-    const substitutionHeading = await screen.findByRole('heading', { name: '供应优先级' })
-    const templateHeading = screen.getByRole('heading', { name: '塔斯汀 分摊模板' })
-    const isBefore = (first: HTMLElement, second: HTMLElement) =>
-      Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
+    const selectedCustomerHeading = await screen.findByRole('heading', { name: '塔斯汀' })
+    const selectedProductsHeading = await screen.findByRole('heading', { name: '供应产品' })
 
     expect(screen.queryByRole('heading', { name: '切换客户' })).not.toBeInTheDocument()
     expect(screen.queryByText('需求模式')).not.toBeInTheDocument()
@@ -3478,9 +3494,9 @@ describe('App account management', () => {
     expect(screen.queryByText('历史预测 + 人工调整')).not.toBeInTheDocument()
     expect(screen.queryByText(/客户 DC/)).not.toBeInTheDocument()
     expect(screen.queryByText(/启用 DC/)).not.toBeInTheDocument()
-    expect(isBefore(customerListHeading, selectedProductsHeading)).toBe(true)
-    expect(isBefore(selectedProductsHeading, templateHeading)).toBe(true)
-    expect(isBefore(selectedProductsHeading, substitutionHeading)).toBe(true)
+    expect(customerListHeading).toBeInTheDocument()
+    expect(selectedCustomerHeading).toBeInTheDocument()
+    expect(selectedProductsHeading).toBeInTheDocument()
 
     const customerList = screen.getByRole('list', { name: '客户列表' })
     expect(within(customerList).getByRole('button', { name: '塔斯汀 1 SKU' })).toBeInTheDocument()
@@ -3490,8 +3506,9 @@ describe('App account management', () => {
 
     await userEvent.click(within(customerList).getByRole('button', { name: '正新鸡排 1 SKU' }))
 
-    expect(await screen.findByRole('heading', { name: '正新鸡排 供应产品' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '正新鸡排 分摊模板' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '正新鸡排' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: '分摊模板' }))
+    expect(screen.getByRole('heading', { name: '分摊模板' })).toBeInTheDocument()
   })
 
   it('uses the normal product delete action for permanent SKU deletion', async () => {
@@ -3537,11 +3554,13 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '产品管理' })).toBeInTheDocument()
-    const productRow = screen.getByRole('row', { name: /待彻底删除产品/ })
+    const productList = screen.getByRole('list', { name: '产品列表' })
+    await userEvent.click(within(productList).getByRole('button', { name: /待彻底删除产品/ }))
 
-    expect(within(productRow).getByText('62.5')).toBeInTheDocument()
-    expect(within(productRow).queryByText('63')).not.toBeInTheDocument()
-    await userEvent.click(within(productRow).getByRole('button', { name: '删除' }))
+    expect(await screen.findByRole('heading', { name: '待彻底删除产品' })).toBeInTheDocument()
+    expect(screen.getByText('62.5')).toBeInTheDocument()
+    expect(screen.queryByText('63')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '删除' }))
     const confirmDialog = await screen.findByRole('dialog', { name: '确认删除 SKU' })
     expect(within(confirmDialog).getByText('确认删除这个 SKU？如果已有客户计划、客户订单、库存或船期安排，系统会拒绝删除。')).toBeInTheDocument()
     await userEvent.click(within(confirmDialog).getByRole('button', { name: '删除 SKU' }))

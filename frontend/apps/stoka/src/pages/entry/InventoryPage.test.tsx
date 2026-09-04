@@ -64,6 +64,27 @@ describe('InventoryPage', () => {
     expect(screen.queryByRole('button', { name: '上传库存数据' })).not.toBeInTheDocument()
   })
 
+  it('consolidates inventory totals and explains allocations and frozen stock', async () => {
+    installFetch()
+    const fixture = { ...data, inventories: [{ ...data.inventories[0], available_qty_ton: '75.000' }] }
+    render(<InventoryPage data={fixture} reload={async () => undefined} />)
+    const overview = screen.getByRole('group', { name: '库存录入概览' })
+    expect(within(overview).getByRole('button', { name: /当前库存/ })).toHaveTextContent('100 吨')
+    expect(overview).toHaveTextContent('可用 75 吨；已分配 20 吨；冻结 5 吨')
+    expect(within(overview).queryByRole('button', { name: /^可用库存|^账面库存/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '冻结' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: /可用库存/ })).toBeInTheDocument()
+  })
+
+  it('keeps a single total when all inventory is available', () => {
+    installFetch()
+    const fixture = { ...data, inventories: [{ ...data.inventories[0], available_qty_ton: '100.000', allocated_qty_ton: '0.000', frozen_qty_ton: '0.000' }] }
+    render(<InventoryPage data={fixture} reload={async () => undefined} />)
+    const overview = screen.getByRole('group', { name: '库存录入概览' })
+    expect(within(overview).getAllByRole('button')).toHaveLength(2)
+    expect(overview).toHaveTextContent('可用 100 吨；已分配 0 吨；冻结 0 吨')
+  })
+
   it('binds the combined file and fields to preview, invalidates the token, then confirms a full replacement', async () => {
     const fetchMock = installFetch()
     const reload = vi.fn(async () => undefined)

@@ -1,136 +1,135 @@
-import { useEffect, useId, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { ChevronDown, Percent } from 'lucide-react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { ChevronDown, Gauge, RotateCcw } from 'lucide-react'
 import { Button } from '@trada/ui/controls'
 import { Field } from '@trada/ui/form'
+import { ScrollArea } from '@trada/ui/scrollArea'
+import { Modal, ModalActions } from '@trada/ui/surfaces'
 import { ErrorState, EmptyState } from '@trada/ui/states'
-import type { Customer } from '../types'
+import type { AppData, Customer, Product } from '../types'
 import { parsePlanningBufferPercentText } from '../businessInputValidation'
-import { useFloatingLayerPosition } from './floatingLayer'
-import { DataTable } from './TableSystem'
 import './planScenario.css'
 
 export type PlanScenario = Record<string, string>
-export function PlanScenarioControl({ customers, value, onChange }: {
+
+type CustomerSummary = { customer: Customer; productNames: string[]; ratio: string }
+
+function displayPercent(value: string | undefined) { return `${Number(value ?? 100)}%` }
+
+function customerProducts(customerId: string, products: Product[], bindings: AppData['bindings'], plans: AppData['customerPlans']) {
+  const productIds = new Set<string>()
+  for (const plan of plans) if (plan.customerId === customerId) productIds.add(plan.productId)
+  for (const binding of bindings) if (binding.customer_id === customerId) productIds.add(binding.product_id)
+  return products.filter((product) => productIds.has(product.id)).map((product) => product.product_name)
+}
+
+export function PlanScenarioControl({
+  customers, value, onChange, products = [], bindings = [], plans = [],
+}: {
   customers: Customer[]
   value: PlanScenario
   onChange: (next: PlanScenario) => void
+  products?: Product[]
+  bindings?: AppData['bindings']
+  plans?: AppData['customerPlans']
 }) {
-  const [open, setOpen] = useState(false)
+  const [editorOpen, setEditorOpen] = useState(false)
+  const [showSummary, setShowSummary] = useState(false)
   const [draft, setDraft] = useState<PlanScenario>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
   const id = useId()
-  const trigger = useRef<HTMLSpanElement>(null)
-  const panel = useRef<HTMLDivElement>(null)
-  const insidePointer = useRef<Event | null>(null)
-  const floating = useFloatingLayerPosition(open, trigger, panel, { placement: 'bottom-end', fallbackWidth: 520, fallbackHeight: 460 })
-  const count = Object.keys(value).length
+  const trigger = useRef<HTMLButtonElement>(null)
+  const leaveTimer = useRef<number | null>(null)
+  const count = customers.filter((customer) => Number(value[customer.id] ?? 100) !== 100).length
+  const summaries = useMemo<CustomerSummary[]>(() => customers.map((customer) => ({
+    customer,
+    productNames: customerProducts(customer.id, products, bindings, plans),
+    ratio: value[customer.id] ?? '100',
+  })), [bindings, customers, plans, products, value])
 
-  function close() { setOpen(false); trigger.current?.querySelector('button')?.focus() }
-  function beginEditing() {
-    setDraft(Object.fromEntries(customers.map((customer) => [customer.id, String(Number(value[customer.id] ?? 100))])))
-    setErrors({})
-    setOpen(true)
-  }
-
-  const changedCount = customers.filter((customer) =>
-    Number(draft[customer.id] ?? value[customer.id] ?? 100) !== Number(value[customer.id] ?? 100),
-  ).length
+  useEffect(() => () => {
+    if (leaveTimer.current !== null) window.clearTimeout(leaveTimer.current)
+  }, [])
 
   useEffect(() => {
-    if (!open) return
-    panel.current?.querySelector<HTMLInputElement>('input')?.focus()
-    function pointerDown(event: PointerEvent) {
-      // React capture follows nested SelectField portals too.
-      if (insidePointer.current !== event) setOpen(false)
-    }
-    function keyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape' && !event.defaultPrevented) {
-        setOpen(false)
-        trigger.current?.querySelector('button')?.focus()
-      }
-    }
-    document.addEventListener('pointerdown', pointerDown)
-    document.addEventListener('keydown', keyDown)
-    return () => {
-      document.removeEventListener('pointerdown', pointerDown)
-      document.removeEventListener('keydown', keyDown)
-    }
-  }, [open])
+    if (editorOpen && customers[0]) document.getElementById(`${id}-${customers[0].id}`)?.focus()
+  }, [customers, editorOpen, id])
 
+  function clearLeaveTimer() {
+    if (leaveTimer.current !== null) window.clearTimeout(leaveTimer.current)
+    leaveTimer.current = null
+  }
+  function beginEditing() {
+    clearLeaveTimer()
+    setShowSummary(false)
+    setDraft(Object.fromEntries(customers.map((customer) => [customer.id, String(Number(value[customer.id] ?? 100))])))
+    setErrors({})
+    setEditorOpen(true)
+  }
+  function closeEditor() {
+    setEditorOpen(false)
+    setErrors({})
+    window.setTimeout(() => trigger.current?.focus(), 0)
+  }
   function apply() {
     if (!customers.length) return
     const next = { ...value }
     const nextErrors: Record<string, string> = {}
     for (const customer of customers) {
       const parsed = parsePlanningBufferPercentText(draft[customer.id] ?? value[customer.id] ?? '100')
-      if (!parsed.ok) {
-        nextErrors[customer.id] = parsed.message.replace('预留库存百分比', '试算比例')
-      } else if (Number(parsed.value) === 100) {
-        delete next[customer.id]
-      } else {
-        next[customer.id] = parsed.value
-      }
+      if (!parsed.ok) nextErrors[customer.id] = parsed.message.replace('预留库存百分比', '计划放大比例')
+      else if (Number(parsed.value) === 100) delete next[customer.id]
+      else next[customer.id] = parsed.value
     }
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length) {
-      const firstInvalid = customers.find((customer) => nextErrors[customer.id])
-      document.getElementById(`${id}-${firstInvalid?.id}`)?.focus()
+      const invalid = customers.find((customer) => nextErrors[customer.id])
+      document.getElementById(`${id}-${invalid?.id}`)?.focus()
       return
     }
     onChange(next)
-    close()
+    closeEditor()
   }
 
-  return (
-    <aside className="stoka-plan-scenario" aria-label="客户计划试算" onPointerDownCapture={(event) => { insidePointer.current = event.nativeEvent }}>
-      <span ref={trigger}><Button className="stoka-plan-scenario__trigger" aria-label={`计划试算${count ? ` · ${count}` : ''}`} icon={<Percent size={14} aria-hidden="true" />} aria-expanded={open} aria-controls={open ? id : undefined}
-        onClick={() => { if (open) close(); else beginEditing() }}>
-        <strong>计划试算{count ? ` · ${count}` : ''}</strong><ChevronDown size={14} aria-hidden="true" />
-      </Button></span>
-      {open ? createPortal(
-        <div className="stoka-plan-scenario-panel" ref={panel} style={floating.style} id={id} role="group" aria-label="按客户放大计划">
-          <div className="stoka-plan-scenario-heading">
-            <strong>按客户放大计划</strong>
-            <small>{customers.length} 个客户</small>
-          </div>
-          <p>统一查看和调整客户比例，100% 为原始计划，120% 表示按剩余计划的 1.2 倍试算。</p>
-          {customers.length ? <>
-            <div className="stoka-plan-scenario-list" aria-label="客户试算比例列表">
-              <DataTable
-                ariaLabel="客户计划试算比例"
-                controlMode={false}
-                rows={customers}
-                rowClassName={(row) => Number(draft[String(row.id)] ?? value[String(row.id)] ?? 100) !== Number(value[String(row.id)] ?? 100) ? 'stoka-plan-scenario-row--changed' : undefined}
-                columns={[
-                  { key: 'customer', title: '客户', width: 'identity', render: (row) => <strong>{String(row.customer_name)}</strong> },
-                  { key: 'current', title: '当前比例', width: 'quantity', render: (row) => <span>{Number(value[String(row.id)] ?? 100)}%</span> },
-                  { key: 'draft', title: '调整后（%）', width: 'compact-control', render: (row) => {
-                    const customerId = String(row.id)
-                    return <Field label={`${String(row.customer_name)}试算比例（%）`} id={`${id}-${customerId}`}
-                      value={draft[customerId] ?? String(Number(value[customerId] ?? 100))} inputMode="decimal" highlight={Boolean(errors[customerId])}
-                      onChange={(next) => {
-                        setDraft((current) => ({ ...current, [customerId]: next }))
-                        setErrors((current) => { const updated = { ...current }; delete updated[customerId]; return updated })
-                      }} />
-                  } },
-                ]}
-              />
-            </div>
-            {Object.keys(errors).length ? <ErrorState message={customers.filter((customer) => errors[customer.id]).map((customer) => `${customer.customer_name}：${errors[customer.id]}`).join('；')} /> : null}
-            <div className="stoka-plan-scenario-summary">
-              <small aria-live="polite">已修改 {changedCount} 个客户，应用后生效</small>
-              <Button onClick={() => { setDraft(Object.fromEntries(customers.map((customer) => [customer.id, '100']))); setErrors({}) }}>全部恢复 100%</Button>
-            </div>
-            <small>支持 100%–9999.99%，最多两位小数。仅影响矩阵试算，原始计划、订单及库存保持不变。</small>
-            <div className="stoka-plan-scenario-actions">
-              <Button onClick={close}>取消</Button>
-              <Button variant="primary" onClick={apply}>应用到库存试算</Button>
-            </div>
-          </> : <EmptyState message="当前没有可试算的客户" />}
+  const changedCount = customers.filter((customer) => Number(draft[customer.id] ?? value[customer.id] ?? 100) !== Number(value[customer.id] ?? 100)).length
+  const triggerText = count ? `${count} 个客户已放大` : '原始计划 100%'
 
-        </div>, document.body,
-      ) : null}
+  return (
+    <aside className="stoka-plan-scenario" aria-label="客户计划放大"
+      onPointerEnter={() => { clearLeaveTimer(); if (!editorOpen) setShowSummary(true) }}
+      onPointerLeave={() => { clearLeaveTimer(); leaveTimer.current = window.setTimeout(() => setShowSummary(false), 120) }}
+      onFocusCapture={() => { clearLeaveTimer(); if (!editorOpen) setShowSummary(true) }}
+      onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) { clearLeaveTimer(); leaveTimer.current = window.setTimeout(() => setShowSummary(false), 120) } }}
+    >
+      <button ref={trigger} aria-controls={showSummary ? `${id}-summary` : undefined} aria-expanded={showSummary || editorOpen} aria-haspopup="dialog" aria-label={`计划放大，${triggerText}`} className="stoka-plan-scenario__trigger" onClick={beginEditing} type="button">
+        <span className="stoka-plan-scenario__icon"><Gauge aria-hidden="true" size={16} /></span>
+        <span className="stoka-plan-scenario__copy"><strong>计划放大</strong><small>{triggerText}</small></span>
+        <ChevronDown aria-hidden="true" className="stoka-plan-scenario__chevron" size={14} />
+      </button>
+      {showSummary && !editorOpen ? <div className="stoka-plan-scenario__summary" id={`${id}-summary`} role="tooltip">
+        <div className="stoka-plan-scenario__summary-heading"><strong>客户计划放大</strong><small>点击编辑</small></div>
+        {summaries.length ? <ScrollArea className="stoka-plan-scenario__summary-scroll"><ul>{summaries.map(({ customer, productNames, ratio }) => <li key={customer.id}><strong>{customer.customer_name}</strong><span>{productNames.length ? productNames.join('、') : '暂无可见产品关联'}</span><em>{displayPercent(ratio)}</em></li>)}</ul></ScrollArea> : <small>当前没有可试算的客户</small>}
+      </div> : null}
+      <Modal className="stoka-plan-scenario-modal" open={editorOpen} onClose={closeEditor} title="计划放大" titleIcon={<Gauge aria-hidden="true" size={18} />}>
+        <p className="stoka-plan-scenario-modal__intro">100% 为原始计划。调整后实时反映在全盘透视、SKU 时间线和计划明细中，不改写已保存计划、订单或库存。</p>
+        {customers.length ? <>
+          <div className="stoka-plan-scenario-editor" aria-label="客户计划放大比例">
+            {summaries.map(({ customer, productNames }) => {
+              const customerId = customer.id
+              return <div className="stoka-plan-scenario-editor__row" key={customerId}>
+                <div><strong>{customer.customer_name}</strong><small>{productNames.length ? productNames.join('、') : '暂无可见产品关联'}</small></div>
+                <span className="stoka-plan-scenario-editor__current">当前 {displayPercent(value[customerId])}</span>
+                <Field id={`${id}-${customerId}`} inputMode="decimal" label={`${customer.customer_name}计划放大比例（%）`} highlight={Boolean(errors[customerId])} value={draft[customerId] ?? String(Number(value[customerId] ?? 100))} onChange={(next) => {
+                  setDraft((current) => ({ ...current, [customerId]: next }))
+                  setErrors((current) => { const updated = { ...current }; delete updated[customerId]; return updated })
+                }} />
+              </div>
+            })}
+          </div>
+          {Object.keys(errors).length ? <ErrorState message={customers.filter((customer) => errors[customer.id]).map((customer) => `${customer.customer_name}：${errors[customer.id]}`).join('；')} /> : null}
+          <div className="stoka-plan-scenario-modal__meta"><small aria-live="polite">已修改 {changedCount} 个客户；支持 100%–9999.99%，最多两位小数。</small><Button icon={<RotateCcw aria-hidden="true" size={14} />} onClick={() => { setDraft(Object.fromEntries(customers.map((customer) => [customer.id, '100']))); setErrors({}) }}>全部恢复 100%</Button></div>
+          <ModalActions align="end"><Button onClick={closeEditor}>取消</Button><Button variant="primary" onClick={apply}>应用计划放大</Button></ModalActions>
+        </> : <EmptyState message="当前没有可试算的客户" />}
+      </Modal>
     </aside>
   )
 }

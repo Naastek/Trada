@@ -1,0 +1,137 @@
+// @vitest-environment node
+import request from 'supertest'
+import { describe, expect, it } from 'vitest'
+import { addDays, today } from '../../server/shared/dates'
+import { createCustomerPlan, listCustomerPlans, listPlanSupplyInputs, listPlanWeeklyDemandRows } from '../../server/modules/customerPlan/customerPlanService'
+import { createCustomerOrder } from '../../server/modules/actualPickup/actualPickupService'
+import { PLAN_CALCULATION_SEMANTICS } from '../../server/modules/calculation/calculationFreshness'
+import { createSeededTestApp } from '../fixtures/testApp'
+import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
+import { setHistoricalPlanReserveFixture } from '../fixtures/historicalPlanReserve'
+
+describe('original plan baseline', () => {
+  it('rejects legacy reserve writes on create, edit and bulk, and saves explicitly edited historical plans at baseline', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = request.agent(app)
+    await agent.post('/api/auth/login').send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
+    const payload = {
+      customerId: 'CUST-001', productId: 'SKU-001', planStartDate: today(), planEndDate: addDays(today(), 9),
+      totalQtyTon: '16.000', splits: [{ warehouseId: 'WH-001', splitQtyTon: '16.000' }],
+    }
+    const rejected = await agent.post('/api/customer-plans').send({ ...payload, id: 'PLAN-REJECT-OLD', planningBufferPct: 120 }).expect(400)
+    expect(rejected.body.message).toContain('右上角计划放大')
+    expect((await pool.query("select id from customer_plans where id = 'PLAN-REJECT-OLD'")).rows).toEqual([])
+    await agent.post('/api/customer-plans').send({ ...payload, id: 'PLAN-EDIT-OLD' }).expect(201)
+    await agent.post('/api/customer-plans').send({ ...payload, id: 'PLAN-KEEP-OLD' }).expect(201)
+    await setHistoricalPlanReserveFixture(pool, 'PLAN-EDIT-OLD', 120)
+    await setHistoricalPlanReserveFixture(pool, 'PLAN-KEEP-OLD', 120)
+    const before = await pool.query('select count(*)::int as count from calculation_runs')
+    await agent.patch('/api/customer-plans/PLAN-EDIT-OLD').send({ planningBufferPct: 120 }).expect(400)
+    await agent.post('/api/customer-plans/bulk-update').send({
+      ids: ['PLAN-EDIT-OLD', 'PLAN-KEEP-OLD'], patch: { planningBufferPct: 120 },
+    }).expect(400)
+    expect((await pool.query('select count(*)::int as count from calculation_runs')).rows).toEqual(before.rows)
+    expect(Number((await pool.query("select planning_buffer_pct from customer_plans where id = 'PLAN-EDIT-OLD'")).rows[0].planning_buffer_pct)).toBe(120)
+    const edited = await agent.patch('/api/customer-plans/PLAN-EDIT-OLD').send({ planEndDate: addDays(today(), 10) }).expect(200)
+    expect(edited.body.row).toMatchObject({ planningBufferPct: '100.00', totalBufferedQtyTon: '16.000', totalBufferExtraQtyTon: '0.000' })
+    const untouched = await pool.query("select planning_buffer_pct, total_buffer_extra_qty_ton from customer_plans where id = 'PLAN-KEEP-OLD'")
+    expect(Number(untouched.rows[0].planning_buffer_pct)).toBe(120)
+    expect(Number(untouched.rows[0].total_buffer_extra_qty_ton)).toBe(3.2)
+  })
+
+  it('labels history semantics and rejects either selected legacy run even when the latest run is current', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = request.agent(app)
+    await agent.post('/api/auth/login').send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
+    await pool.query("insert into calculation_runs (id, created_at) values ('RUN-HISTORY-OLD', '2026-01-01'), ('RUN-HISTORY-CURRENT-A', '2026-01-02'), ('RUN-HISTORY-CURRENT-B', '2026-01-03')")
+    await pool.query("update calculation_runs set summary_json = $1 where id in ('RUN-HISTORY-CURRENT-A', 'RUN-HISTORY-CURRENT-B')", [JSON.stringify({ planCalculationSemantics: PLAN_CALCULATION_SEMANTICS })])
+    const history = await agent.get('/api/calculation-history').expect(200)
+    expect(history.body.rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'RUN-HISTORY-OLD', planCalculationSemantics: null, calculationFreshness: expect.objectContaining({ status: 'stale' }) }),
+      expect.objectContaining({ id: 'RUN-HISTORY-CURRENT-B', planCalculationSemantics: PLAN_CALCULATION_SEMANTICS, calculationFreshness: expect.objectContaining({ status: 'current' }) }),
+    ]))
+    for (const query of [
+      { baseline: 'RUN-HISTORY-OLD', target: 'RUN-HISTORY-CURRENT-B' },
+      { baseline: 'RUN-HISTORY-CURRENT-A', target: 'RUN-HISTORY-OLD' },
+    ]) {
+      const response = await agent.get('/api/calculation-history/diff').query(query).expect(409)
+      expect(response.body).toMatchObject({ code: 'STOKA_CALCULATION_STALE', calculationFreshness: { calculationRunId: 'RUN-HISTORY-OLD', status: 'stale' } })
+    }
+    await agent.get('/api/calculation-history/diff').query({ baseline: 'RUN-HISTORY-CURRENT-A', target: 'RUN-HISTORY-CURRENT-B' }).expect(200)
+    await agent.get('/api/calculation-history/diff').query({ baseline: 'RUN-HISTORY-MISSING', target: 'RUN-HISTORY-CURRENT-B' }).expect(404)
+    expect((await pool.query("select summary_json from calculation_runs where id = 'RUN-HISTORY-OLD'")).rows[0].summary_json).toEqual({})
+  })
+
+  it('ignores the legacy global default and keeps historical reserve metadata out of remaining warehouse demand', async () => {
+    const { pool } = await createSeededTestApp()
+    const start = today()
+    const end = addDays(start, 9)
+    await pool.query("update parameters set value_json = '200' where key = 'planning_buffer_pct'")
+    const base = {
+      customerId: 'CUST-001', productId: 'SKU-001', planStartDate: start, planEndDate: end,
+      totalQtyTon: '32.000', splits: [
+        { warehouseId: 'WH-001', splitQtyTon: '16.000' },
+        { warehouseId: 'WH-003', splitQtyTon: '16.000' },
+      ],
+    }
+    const fresh = await createCustomerPlan(pool, undefined, { ...base, id: 'PLAN-BASELINE-NEW' })
+    expect(fresh).toMatchObject({ planningBufferPct: '100.00', totalBufferedQtyTon: '32.000', totalBufferExtraQtyTon: '0.000' })
+    await createCustomerPlan(pool, undefined, { ...base, id: 'PLAN-BASELINE-LEGACY' })
+    await setHistoricalPlanReserveFixture(pool, 'PLAN-BASELINE-LEGACY', 120)
+    await createCustomerOrder(pool, undefined, {
+      id: 'ORDER-BASELINE-TAKEOVER', customerId: 'CUST-001', productId: 'SKU-001',
+      warehouseId: 'WH-001', outboundDate: addDays(start, 4), qtyTon: '1.600',
+    })
+    const rows = await listCustomerPlans(pool, { customerId: 'CUST-001' })
+    const historical = rows.find((row) => row.id === 'PLAN-BASELINE-LEGACY')!
+    expect(historical.planningBufferPct).toBe('120.00')
+    expect(historical.totalBufferExtraQtyTon).toBe('6.400')
+    expect(historical.splits).toEqual(expect.arrayContaining([
+      expect.objectContaining({ warehouseId: 'WH-001', remainingQtyTon: '8.000', remainingStartDate: addDays(start, 5), remainingEndDate: end }),
+      expect.objectContaining({ warehouseId: 'WH-003', remainingQtyTon: '16.000', remainingStartDate: start, remainingEndDate: end }),
+    ]))
+    const inputs = await listPlanSupplyInputs(pool, { today: start })
+    for (const row of inputs.filter((row) => row.planId.startsWith('PLAN-BASELINE-'))) {
+      expect(row.bufferedQtyTon).toBe(row.splitQtyTon)
+    }
+    const demands = await listPlanWeeklyDemandRows(pool, { today: start })
+    expect(demands.reduce((sum, row) => sum + Number(row.quantity_ton), 0)).toBeCloseTo(48, 2)
+    const stored = await pool.query("select planning_buffer_pct, total_buffer_extra_qty_ton from customer_plans where id = 'PLAN-BASELINE-LEGACY'")
+    expect(Number(stored.rows[0].planning_buffer_pct)).toBe(120)
+    expect(Number(stored.rows[0].total_buffer_extra_qty_ton)).toBe(6.4)
+  })
+
+  it('blocks stale derived reads and edits without writes, while keeping live matrix available until explicit recalculation', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = request.agent(app)
+    await agent.post('/api/auth/login').send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
+    await pool.query("insert into calculation_runs (id) values ('RUN-LEGACY-BASELINE')")
+    await pool.query(`insert into alerts
+      (id, calculation_run_id, plan_model, alert_type, risk_level, customer_id, warehouse_id,
+       product_id, affected_qty_ton, affected_date, reason, suggested_action)
+      values ('ALERT-LEGACY-BASELINE', 'RUN-LEGACY-BASELINE', 'iso_week_linear',
+       'plan_supply_shortage', 'P1', 'CUST-001', 'WH-001', 'SKU-001', 20, $1, 'old reserve', 'recalculate')`, [today()])
+    const routes = ['/allocations', '/shortages', '/alerts', '/coverage/overview', '/coverage/period-detail', '/coverage/drill', '/shortage-worklist']
+    for (const route of routes) {
+      const response = await agent.get(`/api${route}`).expect(409)
+      expect(response.body.code).toBe('STOKA_CALCULATION_STALE')
+    }
+    await agent.patch('/api/shortage-worklist/legacy-item').send({ status: 'closed' }).expect(409)
+    const query = { from: today(), to: addDays(today(), 6), today: today(), grain: 'week' }
+    const matrix = await agent.get('/api/inspection/full-matrix').query(query).expect(200)
+    expect(matrix.body.calculationFreshness).toMatchObject({ status: 'stale', calculationRunId: 'RUN-LEGACY-BASELINE' })
+    expect(matrix.body.summary.openAlertCount).toBe(0)
+    expect((await pool.query('select count(*)::int as count from calculation_runs')).rows[0].count).toBe(1)
+    expect((await pool.query("select summary_json from calculation_runs where id = 'RUN-LEGACY-BASELINE'")).rows[0].summary_json).toEqual({})
+
+    await agent.post('/api/calculation/run').send({ today: today() }).expect(200)
+    const current = await agent.get('/api/inspection/full-matrix').query(query).expect(200)
+    expect(current.body.calculationFreshness.status).toBe('current')
+    await agent.get('/api/allocations').expect(200)
+    await agent.get('/api/shortages').expect(200)
+    await agent.get('/api/alerts').expect(200)
+    await agent.get('/api/coverage/overview').expect(200)
+    const saved = await pool.query('select summary_json from calculation_runs where id = $1', [current.body.calculationRunId])
+    expect(saved.rows[0].summary_json.planCalculationSemantics).toBe(PLAN_CALCULATION_SEMANTICS)
+  })
+})

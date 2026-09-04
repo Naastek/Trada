@@ -22,6 +22,7 @@ const data: AppData = {
     { id: 'CUST-001', customer_code: 'CUST-001', customer_name: '塔斯汀' },
   ],
   parameters: [
+    { key: 'safety_stock_ratio', value_json: 10, label: '安全库存比例', category: 'inventory', updated_at: '2026-06-01T08:00:00.000Z' },
     {
       key: 'arrival_delay_days',
       value_json: 2,
@@ -274,7 +275,8 @@ describe('SystemSettingsPage', () => {
 
     expect(screen.queryByText('船期默认天数')).not.toBeInTheDocument()
     expect(screen.queryByText('可能延迟到港天数')).not.toBeInTheDocument()
-    expect(screen.getByText('计划安全库存放大比例')).toBeInTheDocument()
+    expect(screen.queryByText('计划安全库存放大比例')).not.toBeInTheDocument()
+    expect(screen.getByText('安全库存比例')).toBeInTheDocument()
   })
 
   it('uses the shared app file control for backup imports', async () => {
@@ -473,9 +475,9 @@ describe('SystemSettingsPage', () => {
     expect(reload).not.toHaveBeenCalled()
   })
 
-  it('rejects blank parameter edits before PATCH and restores the prior planning value', async () => {
+  it('hides retired plan reserve settings and preserves other parameter validation', async () => {
     const user = userEvent.setup()
-    const planningParameter = data.parameters.find((row) => row.key === 'planning_buffer_pct')
+    const planningParameter = data.parameters.find((row) => row.key === 'safety_stock_ratio')
     const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(async () => new Response(JSON.stringify({ row: planningParameter }), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
@@ -489,10 +491,8 @@ describe('SystemSettingsPage', () => {
 
     renderSettings({ reload, canManageBackups: false, section: 'parameters' })
 
-    const input = screen.getByLabelText('计划安全库存放大比例 当前值')
-    expect(input).toHaveAttribute('min', '100')
-    expect(input).toHaveAttribute('max', '9999.99')
-    expect(input).toHaveAttribute('step', '0.01')
+    expect(screen.queryByLabelText('计划安全库存放大比例 当前值')).not.toBeInTheDocument()
+    const input = screen.getByLabelText('安全库存比例 当前值')
     await user.clear(input)
     await user.type(input, '   ')
     await user.click(within(input.closest('tr') as HTMLElement).getByRole('button', { name: '保存' }))
@@ -501,7 +501,7 @@ describe('SystemSettingsPage', () => {
       expect(fetchMock.mock.calls.filter(([, init]) => String(init?.method ?? 'GET').toUpperCase() === 'PATCH')).toHaveLength(0)
     })
     expect(reload).not.toHaveBeenCalled()
-    expect(input).toHaveValue('120')
-    await waitFor(() => expect(toastMessages).toContain('「计划安全库存放大比例」不能为空，已保留原值'))
+    expect(input).toHaveValue('10')
+    await waitFor(() => expect(toastMessages).toContain('「安全库存比例」不能为空，已保留原值'))
   })
 })

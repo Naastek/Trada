@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
+  ALL_CUSTOMERS_VALUE,
   demandOrderStateUpdates,
   readDemandOrderCustomerId,
   readDemandOrderFocus,
@@ -36,5 +37,10 @@ describe('demandOrderQuery', () => {
     expect(window.location.search).not.toContain('customerId=')
     expect(window.location.search).not.toContain('focus=')
     expect(window.location.search).toContain('view=demands')
+  })
+
+  it('preserves the explicit all-customer sentinel in the URL', () => {
+    replaceDemandOrderSearchParams(demandOrderStateUpdates({ customerId: ALL_CUSTOMERS_VALUE }))
+    expect(readDemandOrderCustomerId()).toBe(ALL_CUSTOMERS_VALUE)
   })
 })

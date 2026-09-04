@@ -2,6 +2,7 @@ import type { Request } from 'express'
 import { badRequest } from '../../shared/errors.js'
 import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
 import { isDateOnly } from '../../shared/dates.js'
+import { requireCurrentCalculation } from '../calculation/calculationFreshness.js'
 import {
   assertCanAccessCustomer,
   getCustomerScope,
@@ -47,7 +48,7 @@ export function createCoverageRoutes() {
   const readWorkbench = requirePermission('workbench.full_matrix.read')
   const readReplenishmentRecommendations = requirePermission('workbench.shortage_worklist.read')
 
-  router.get('/coverage/overview', requireAuth, readWorkbench, async (request, response, next) => {
+  router.get('/coverage/overview', requireAuth, readWorkbench, requireCurrentCalculation, async (request, response, next) => {
     try {
       const period = request.query.period === 'custom' ? 'custom' : undefined
       const customPeriod = period === 'custom'
@@ -67,7 +68,7 @@ export function createCoverageRoutes() {
     }
   })
 
-  router.get('/coverage/period-detail', requireAuth, readWorkbench, async (request, response, next) => {
+  router.get('/coverage/period-detail', requireAuth, readWorkbench, requireCurrentCalculation, async (request, response, next) => {
     try {
       response.json(await getCoveragePeriodDetail(request.pool, lensFromQuery(request.query.lens), await scopedQuery(request)))
     } catch (error) {
@@ -75,7 +76,7 @@ export function createCoverageRoutes() {
     }
   })
 
-  router.get('/coverage/drill', requireAuth, readReplenishmentRecommendations, async (request, response, next) => {
+  router.get('/coverage/drill', requireAuth, readReplenishmentRecommendations, requireCurrentCalculation, async (request, response, next) => {
     try {
       response.json(await getCoverageDrill(request.pool, lensFromQuery(request.query.lens), await scopedQuery(request)))
     } catch (error) {
@@ -83,7 +84,7 @@ export function createCoverageRoutes() {
     }
   })
 
-  router.get('/shortage-worklist', requireAuth, readReplenishmentRecommendations, async (request, response, next) => {
+  router.get('/shortage-worklist', requireAuth, readReplenishmentRecommendations, requireCurrentCalculation, async (request, response, next) => {
     try {
       response.json(await getShortageWorklist(request.pool, await scopedQuery(request)))
     } catch (error) {
@@ -91,7 +92,7 @@ export function createCoverageRoutes() {
     }
   })
 
-  router.patch('/shortage-worklist/:id', requireAuth, requirePermission('workbench.shortage_worklist.write'), async (request, response, next) => {
+  router.patch('/shortage-worklist/:id', requireAuth, requirePermission('workbench.shortage_worklist.write'), requireCurrentCalculation, async (request, response, next) => {
     try {
       const result = await request.pool.query<{ customer_id: string }>(
         `select customer_id from shortages where id = $1

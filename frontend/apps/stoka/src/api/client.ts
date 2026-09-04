@@ -206,15 +206,28 @@ export async function optionalRows<T>(url: string, init?: RequestInit): Promise<
 }
 
 export type OperationLogFilter = {
-  objectType: string
-  objectId: string
+  objectType?: string
+  objectId?: string
+  actor?: string
+}
+
+export type OperationLogActor = {
+  key: string
+  kind: 'user' | 'platform' | 'system'
+  label: string
 }
 
 export function fetchOperationLogs(filter?: OperationLogFilter, signal?: AbortSignal): Promise<OperationLogRow[]> {
-  const search = filter
-    ? `?${new URLSearchParams({ objectType: filter.objectType, objectId: filter.objectId })}`
-    : ''
+  const params = new URLSearchParams()
+  if (filter?.objectType) params.set('objectType', filter.objectType)
+  if (filter?.objectId) params.set('objectId', filter.objectId)
+  if (filter?.actor) params.set('actor', filter.actor)
+  const search = params.size > 0 ? `?${params}` : ''
   return rows<OperationLogRow>(`/api/operation-logs${search}`, signal ? { signal } : undefined)
+}
+
+export function fetchOperationLogActors(signal?: AbortSignal): Promise<OperationLogActor[]> {
+  return rows<OperationLogActor>('/api/operation-logs/actors', signal ? { signal } : undefined)
 }
 
 export function fetchBackups(signal?: AbortSignal): Promise<BackupRow[]> {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { AlertTriangle, CalendarCheck, ClipboardList, ReceiptText, Save, Settings2 } from 'lucide-react'
+import { AlertTriangle, CalendarCheck, ClipboardList, ReceiptText, Save } from 'lucide-react'
 import type { AppData, User } from '../../types'
 import { putJson } from '../../api/client'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
@@ -9,6 +9,7 @@ import {
   CollapsiblePanel,
   CustomerContextBar,
   Message,
+  Modal,
   Page,
   Stack,
   SummaryStrip,
@@ -31,7 +32,10 @@ import {
 import { PlanEntrySection } from './PlanEntrySection'
 import { OrderEntrySection } from './OrderEntrySection'
 import { FeishuBitablePanel } from '../../components/FeishuBitablePanel'
-import { openFeishuBitableSettings } from '../../settingsQuery'
+import { hasStokaPermission } from '../../navigation'
+import { ALL_CUSTOMERS_VALUE } from '../../demandOrderQuery'
+import { isAllCustomersScope } from '../../demandOrderWorkspace'
+import './planWorkspace.css'
 
 function focusSection(focus: DemandOrderFocus) {
   scrollToSection(focus === 'orders' ? ORDER_TABLE_PANEL_ID : PLAN_TABLE_PANEL_ID)
@@ -47,7 +51,7 @@ export function DemandOrderPage({
   canReadOrders = true,
   canEditOrders = true,
   initialFocus = 'plans',
-  onOpenFeishuSettings,
+  planScenario,
 }: {
   data: AppData
   reload: () => Promise<void>
@@ -59,6 +63,7 @@ export function DemandOrderPage({
   canEditOrders?: boolean
   initialFocus?: DemandOrderFocus
   onOpenFeishuSettings?: () => void
+  planScenario?: Record<string, string>
 }) {
   const customerOptions = useMemo(() => activeCustomers(data), [data])
   const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
@@ -67,6 +72,7 @@ export function DemandOrderPage({
   ))
   const [planActions, setPlanActions] = useState<ReactNode>(null)
   const [message, setMessage] = useState('')
+  const [showFeishuSettings, setShowFeishuSettings] = useState(false)
   const selectedCustomer = customerOptions.find((row) => row.id === customerId)
   const summary = useMemo(
     () => buildDemandOrderSummary(data, customerId, todayLocalDate()),
@@ -109,11 +115,6 @@ export function DemandOrderPage({
     }
   }
 
-  function jumpToFeishuSettings() {
-    openFeishuBitableSettings()
-    onOpenFeishuSettings?.()
-  }
-
   const customerFacts = [
     ...(canReadPlans ? [{ label: '分摊模板', value: `${summary.templateCount} 个` }] : []),
     ...(canReadOrders ? [{ label: '订单记录', value: `${summary.orderCount} 条` }] : []),
@@ -122,8 +123,8 @@ export function DemandOrderPage({
     ...(canReadPlans ? [{
       key: 'plans',
       label: '当前客户计划',
-      value: `${summary.currentPlanCount} 条 · 放大 +${ton(summary.totalBufferExtraQtyTon)}`,
-      note: `${selectedCustomer?.customer_name ?? '未选择客户'} · 有效计划`,
+      value: `${summary.currentPlanCount} 条`,
+      note: `${isAllCustomersScope(customerId) ? '全部客户' : selectedCustomer?.customer_name ?? '未选择客户'} · 计划放大以右上角全局浮动条为准`,
       icon: <ClipboardList size={14} aria-hidden="true" />,
       onClick: () => jumpTo('plans'),
     }] : []),
@@ -131,7 +132,7 @@ export function DemandOrderPage({
       key: 'orders',
       label: '当前客户订单',
       value: `${summary.orderCount} 条 · ${ton(summary.orderQtyTon)} 吨`,
-      note: `${selectedCustomer?.customer_name ?? '未选择客户'} · 全部记录`,
+      note: `${isAllCustomersScope(customerId) ? '全部客户' : selectedCustomer?.customer_name ?? '未选择客户'} · 全部记录`,
       icon: <ReceiptText size={14} aria-hidden="true" />,
       onClick: () => jumpTo('orders'),
     }, {
@@ -157,15 +158,11 @@ export function DemandOrderPage({
     : canReadOrders
       ? '订单录入概览'
       : '计划录入概览'
-  const headerActions = (
-    <>
-      <Button icon={<Settings2 size={15} />} onClick={jumpToFeishuSettings}>连接飞书多维表格</Button>
-      {planActions}
-    </>
-  )
+  const canManageFeishu = user ? hasStokaPermission(user, 'system.parameters.manage') : canEditPlans || canEditOrders
 
   return (
-    <Page title="计划与订单" action={headerActions}>
+    <Page title="计划与订单" action={planActions}>
+      <div className="plan-order-workspace">
       <Stack>
         <Message value={message} />
         <FeishuBitablePanel
@@ -173,16 +170,17 @@ export function DemandOrderPage({
           draftOwnerId={user?.id ?? ''}
           canSync={canEditPlans || canEditOrders}
           onSynced={reload}
-          onOpenSettings={onOpenFeishuSettings}
+          canManage={canManageFeishu}
+          onOpenSettings={() => setShowFeishuSettings(true)}
         />
         <CustomerContextBar
           currentCustomerName={selectedCustomer?.customer_name ?? ''}
           value={customerId}
-          options={customerOptions.map((row) => ({ value: row.id, label: row.customer_name }))}
+          options={[{ value: ALL_CUSTOMERS_VALUE, label: '全部客户' }, ...customerOptions.map((row) => ({ value: row.id, label: row.customer_name }))]}
           facts={customerFacts}
           onChange={selectCustomer}
           actions={(
-            <Button disabled={!customerId} icon={<Save size={15} />} onClick={() => void saveDefaultCustomer()}>
+            <Button disabled={!customerId || isAllCustomersScope(customerId)} icon={<Save size={15} />} onClick={() => void saveDefaultCustomer()}>
               设为默认客户
             </Button>
           )}
@@ -190,7 +188,7 @@ export function DemandOrderPage({
         {summaryItems.length > 0 ? (
           <SummaryStrip label={summaryLabel} items={summaryItems} />
         ) : null}
-        {customerId ? (
+        {customerId && !isAllCustomersScope(customerId) ? (
           <CollapsiblePanel
             title="计划 vs 订单"
             titleHint="计划和订单仍是两条独立计算线；这里只对比叫货率，不把数量互相抵扣。"
@@ -213,6 +211,7 @@ export function DemandOrderPage({
             customerId={customerId}
             canEdit={canEditPlans}
             onHeaderActions={setPlanActions}
+            planScenario={planScenario}
           />
         ) : null}
         {canReadOrders ? (
@@ -224,7 +223,21 @@ export function DemandOrderPage({
             canEdit={canEditOrders}
           />
         ) : null}
+        <Modal title="飞书计划与订单设置" open={showFeishuSettings} onClose={() => setShowFeishuSettings(false)}>
+          <FeishuBitablePanel
+            variant="settings"
+            inPlaceSettings
+            draftOwnerId={user?.id ?? ''}
+            canManage={canManageFeishu}
+            canSync={canEditPlans || canEditOrders}
+            onSynced={async () => {
+              setShowFeishuSettings(false)
+              await reload()
+            }}
+          />
+        </Modal>
       </Stack>
+      </div>
     </Page>
   )
 }

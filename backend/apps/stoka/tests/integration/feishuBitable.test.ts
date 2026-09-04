@@ -15,6 +15,7 @@ import {
   createMockFeishuBitableClient,
 } from '../../server/modules/feishuBitable/feishuBitableMockFixture'
 import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
+import { setHistoricalPlanReserveFixture } from '../fixtures/historicalPlanReserve'
 import { createListeningTestServer } from '../fixtures/testApp'
 import { createTestPool } from '../fixtures/testDb'
 import { assertProductionCredentials } from '../../server/modules/feishuBitable/feishuBitableSettings'
@@ -146,8 +147,8 @@ describe('Stoka Feishu Bitable connector', () => {
     expect(plans.rows).toEqual([expect.objectContaining({
       feishu_record_id: MOCK_PLAN_RECORD_ID,
     })])
-    expect(Number(plans.rows[0].planning_buffer_pct)).toBe(120)
-    expect(Number(plans.rows[0].total_buffered_qty_ton)).toBeGreaterThan(16)
+    expect(Number(plans.rows[0].planning_buffer_pct)).toBe(100)
+    expect(Number(plans.rows[0].total_buffered_qty_ton)).toBe(16)
 
     const orders = await pool.query<{ feishu_record_id: string; remark: string | null }>(
       `select feishu_record_id, remark from actual_pickups where status = 'posted'`,
@@ -158,7 +159,7 @@ describe('Stoka Feishu Bitable connector', () => {
     })])
   })
 
-  it('upserts by feishu record id and keeps a user-edited reserve percent', async () => {
+  it('upserts by feishu record id using the original baseline instead of a historical reserve percent', async () => {
     const { app, pool } = await createFeishuApp()
     const agent = await login(app, 'admin', TEST_ONLY_PASSWORDS.admin)
     await saveMockSettings(agent)
@@ -169,7 +170,8 @@ describe('Stoka Feishu Bitable connector', () => {
       [MOCK_PLAN_RECORD_ID],
     )
     const baselineBuffered = Number(created.rows[0].total_buffered_qty_ton)
-    await agent.patch(`/api/customer-plans/${created.rows[0].id}`).send({ planningBufferPct: '150.00' }).expect(200)
+    await agent.patch(`/api/customer-plans/${created.rows[0].id}`).send({ planningBufferPct: '150.00' }).expect(400)
+    await setHistoricalPlanReserveFixture(pool, created.rows[0].id, 150)
 
     await agent.post('/api/feishu-bitable/sync').expect(200)
     await agent.post('/api/feishu-bitable/sync').expect(200)
@@ -181,8 +183,8 @@ describe('Stoka Feishu Bitable connector', () => {
     )
     expect(plans.rows).toHaveLength(1)
     expect(plans.rows[0].id).toBe(created.rows[0].id)
-    expect(Number(plans.rows[0].planning_buffer_pct)).toBe(150)
-    expect(Number(plans.rows[0].total_buffered_qty_ton)).toBeGreaterThan(baselineBuffered)
+    expect(Number(plans.rows[0].planning_buffer_pct)).toBe(100)
+    expect(Number(plans.rows[0].total_buffered_qty_ton)).toBe(baselineBuffered)
 
     const orders = await pool.query<{ count: number }>(
       `select count(*)::int as count from actual_pickups where status = 'posted'`,

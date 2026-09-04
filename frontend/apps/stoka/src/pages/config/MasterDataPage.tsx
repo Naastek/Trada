@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Edit3, Plus, Trash2 } from 'lucide-react'
+import { replaceSearchParams } from '@trada/shared/navigationState'
 import { OWNED_WAREHOUSE_TYPE, Product, WarehouseRow, AppData } from '../../types'
 import { postJson, patchJson, deleteJson, rows } from '../../api/client'
 import { n, numberInputText, kg, boxRate, activeStatusOptions, productSupplyStatusOptions, warehouseNameFromPort, formatWarehouseName, formatWarehouseType, productPackageUnit } from '../../utils/format'
@@ -16,6 +17,7 @@ import {
   Modal,
   Page,
   Panel,
+  SearchField,
   SelectField,
   Stack,
   TableActions,
@@ -23,10 +25,15 @@ import {
 } from '../../components/Primitives'
 import { Badge, SupplyBadge } from '../../components/Badge'
 import { useConfirmDialog } from '@trada/ui/surfaces'
-import { ErrorState } from '@trada/ui/states'
+import { EmptyState, ErrorState } from '@trada/ui/states'
 import { parseNumeric12Scale3Text, parseOptionalPositiveInt32Text } from '../../businessInputValidation'
 import { DEFAULT_PRODUCT_UNITS, normalizeMeasureUnit, packageWeightPreview, productQuantityText, productSpecification, specificationText, type ProductUnit } from '../../productSpecification'
+import './productManagement.css'
 type MasterDataSection = 'products' | 'warehouses'
+
+function readSelectedProductId(search?: string) {
+  return new URLSearchParams(search ?? window.location.search).get('productId')?.trim() ?? ''
+}
 
 function MasterDataPage({
   data,
@@ -99,9 +106,47 @@ function MasterDataPage({
   const [unitName, setUnitName] = useState('')
   const [unitError, setUnitError] = useState('')
   const [savingUnit, setSavingUnit] = useState(false)
+  const [selectedProductId, setSelectedProductId] = useState(() => {
+    const requestedProductId = readSelectedProductId()
+    return data.products.some((row) => row.id === requestedProductId) ? requestedProductId : data.products[0]?.id ?? ''
+  })
+  const [productSearch, setProductSearch] = useState('')
   const productErrorRef = useRef<HTMLDivElement>(null)
   const unitInputRef = useRef<HTMLInputElement>(null)
   const { confirm, confirmDialog } = useConfirmDialog()
+
+  const selectedProduct = section === 'products' ? data.products.find((row) => row.id === selectedProductId) : undefined
+  const productRows = useMemo(
+    () => [...data.products].sort((left, right) => left.product_name.localeCompare(right.product_name, 'zh-Hans-CN')),
+    [data.products],
+  )
+  const filteredProductRows = useMemo(() => {
+    const query = productSearch.trim().toLocaleLowerCase()
+    if (!query) return productRows
+    return productRows.filter((row) => [row.product_name, row.product_code, productSpecification(row)]
+      .some((value) => value.toLocaleLowerCase().includes(query)))
+  }, [productRows, productSearch])
+
+  useEffect(() => {
+    if (section !== 'products') return
+    const onPopState = () => {
+      const requestedProductId = readSelectedProductId()
+      setSelectedProductId(data.products.some((row) => row.id === requestedProductId) ? requestedProductId : data.products[0]?.id ?? '')
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [data.products, section])
+
+  useEffect(() => {
+    if (section !== 'products') return
+    if (data.products.some((row) => row.id === selectedProductId)) return
+    setSelectedProductId(data.products[0]?.id ?? '')
+  }, [data.products, section, selectedProductId])
+
+  useEffect(() => {
+    if (section !== 'products') return
+    replaceSearchParams({ productId: selectedProductId || null, productSection: null })
+  }, [section, selectedProductId])
 
   useEffect(() => {
     if (section !== 'products') return
@@ -299,6 +344,7 @@ function MasterDataPage({
     try {
       await deleteJson(`/api/products/${id}`)
       await reload()
+      if (selectedProductId === id) setSelectedProductId(data.products.find((row) => row.id !== id)?.id ?? '')
       setMessage('产品 SKU 已删除')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '删除失败')
@@ -329,39 +375,58 @@ function MasterDataPage({
         {section === 'products' && productListError ? <ErrorState message={productListError} action={<Button onClick={() => void reload().then(() => setProductListError('')).catch(() => setProductListError('产品已保存，但列表仍未刷新，请稍后重试。'))}>重新加载列表</Button>} /> : null}
         {section === 'products' ? <Modal title={editingProductId ? '编辑产品规格' : '新增产品规格'} open={showProductModal} onClose={closeProductModal}>
           <FormGrid variant="compact" onSubmit={(event) => void saveProduct(event)}>
-              {productError ? <div ref={productErrorRef} tabIndex={-1}><ErrorState message={productError} /></div> : null}
-              {unitLoadError ? <ErrorState message={`单位列表加载失败：${unitLoadError}。已保存的产品单位仍可选择，请重新打开页面重试。`} /> : null}
-              <Field label="产品名称" required value={product.productName} onChange={(productName) => setProduct({ ...product, productName })} />
-              <Field label="产品系列" value={product.productFamily} onChange={(productFamily) => setProduct({ ...product, productFamily })} />
-              <label className="field">
-                <span>每包装数值</span>
-                <input required aria-label="每包装数值" inputMode="decimal" value={product.packageQuantity} onChange={(event) => setProduct({ ...product, packageQuantity: event.target.value })} aria-describedby={weightPreview.error ? 'product-weight-error' : undefined} aria-invalid={Boolean(weightPreview.error)} />
-                {weightPreview.error ? <span id="product-weight-error" role="alert">{weightPreview.error}</span> : null}
-              </label>
-              <SelectField label="计量单位" required value={product.measureUnit} onChange={(measureUnit) => setProduct({ ...product, measureUnit })} options={unitOptions('measure')} sortOptions={false} disabled={savingUnit} createAction={{ label: '新增计量单位', onSelect: () => startUnitCreation('measure'), disabled: savingUnit }} />
-              <SelectField label="包装单位" required value={product.packageUnit} onChange={(packageUnit) => setProduct({ ...product, packageUnit })} options={unitOptions('package')} sortOptions={false} disabled={savingUnit} createAction={{ label: '新增包装单位', onSelect: () => startUnitCreation('package'), disabled: savingUnit }} />
-              {addingUnit ? <Stack compact>
-                <label className="field">
-                  <span>{addingUnit === 'measure' ? '新增计量单位名称' : '新增包装单位名称'}</span>
-                  <input ref={unitInputRef} aria-label={addingUnit === 'measure' ? '新增计量单位名称' : '新增包装单位名称'} maxLength={12} value={unitName} disabled={savingUnit} onChange={(event) => setUnitName(event.target.value)} onKeyDown={(event) => {
-                    if (event.key === 'Enter') { event.preventDefault(); if (unitName.trim()) void saveUnit() }
-                    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!savingUnit) setAddingUnit(null) }
-                  }} />
-                </label>
-                {unitError ? <ErrorState message={unitError} /> : null}
-                <FormActions>
-                  <Button disabled={!unitName.trim() || savingUnit} onClick={() => void saveUnit()}>{savingUnit ? '正在保存…' : '新增并选中'}</Button>
-                  <Button disabled={savingUnit} onClick={() => setAddingUnit(null)}>取消新增</Button>
-                </FormActions>
-              </Stack> : null}
-              <DisplayField label="规格说明" value={specification || '填写数值并选择单位后自动生成'} />
-              <Field label="备注" value={product.specificationNotes} onChange={(specificationNotes) => setProduct({ ...product, specificationNotes })} />
-              <label className="field">
-                <span>保质期天数</span>
-                <input aria-label="保质期天数" type="number" min="1" max="2147483647" step="1" value={product.shelfLifeDays} onChange={(event) => setProduct({ ...product, shelfLifeDays: event.target.value })} />
-              </label>
-              <SelectField label="供应情况" value={product.status} onChange={(status) => setProduct({ ...product, status })} options={productSupplyStatusOptions} />
-              <FormSummary>{weightPreview.weightKg ? <>系统换算：<strong>{boxRate(1000 / weightPreview.weightKg)}</strong> {product.packageUnit || '包装单位'}/吨。待配置资料保存后转为正常产品。</> : product.packageQuantity && !weightPreview.error ? '重量换算待配置：新资料保存为待配置产品，不进入库存、计划或订单。以后选择可换算单位并保存即可启用；正常产品不能改为未知重量，请另建待配置资料。' : '填写每包装数值后显示换算结果。'} 每个产品规格单独维护；已有业务记录时不能改变实际包装或净重。</FormSummary>
+              {productError ? <div className="product-form-feedback" ref={productErrorRef} tabIndex={-1}><ErrorState message={productError} /></div> : null}
+              {unitLoadError ? <div className="product-form-feedback"><ErrorState message={`单位列表加载失败：${unitLoadError}。已保存的产品单位仍可选择，请重新打开页面重试。`} /></div> : null}
+              <section className="product-form-group">
+                <div className="product-form-group__heading"><strong>基本资料</strong><small>用于识别 SKU 及其产品系列。</small></div>
+                <div className="product-form-group__fields">
+                  <Field label="产品名称" required value={product.productName} onChange={(productName) => setProduct({ ...product, productName })} />
+                  <Field label="产品系列" value={product.productFamily} onChange={(productFamily) => setProduct({ ...product, productFamily })} />
+                  <Field label="备注" value={product.specificationNotes} onChange={(specificationNotes) => setProduct({ ...product, specificationNotes })} />
+                </div>
+              </section>
+              <section className="product-form-group">
+                <div className="product-form-group__heading"><strong>包装与换算</strong><small>规格由每包装数值、计量单位和包装单位自动生成。</small></div>
+                <div className="product-form-group__fields">
+                  <label className="field">
+                    <span>每包装数值</span>
+                    <input required aria-label="每包装数值" inputMode="decimal" value={product.packageQuantity} onChange={(event) => setProduct({ ...product, packageQuantity: event.target.value })} aria-describedby={weightPreview.error ? 'product-weight-error' : undefined} aria-invalid={Boolean(weightPreview.error)} />
+                    {weightPreview.error ? <span id="product-weight-error" role="alert">{weightPreview.error}</span> : null}
+                  </label>
+                  <SelectField label="计量单位" required value={product.measureUnit} onChange={(measureUnit) => setProduct({ ...product, measureUnit })} options={unitOptions('measure')} sortOptions={false} disabled={savingUnit} createAction={{ label: '新增计量单位', onSelect: () => startUnitCreation('measure'), disabled: savingUnit }} />
+                  <SelectField label="包装单位" required value={product.packageUnit} onChange={(packageUnit) => setProduct({ ...product, packageUnit })} options={unitOptions('package')} sortOptions={false} disabled={savingUnit} createAction={{ label: '新增包装单位', onSelect: () => startUnitCreation('package'), disabled: savingUnit }} />
+                  <DisplayField label="规格说明" value={specification || '填写数值并选择单位后自动生成'} />
+                </div>
+                {addingUnit ? <Stack compact>
+                  <label className="field">
+                    <span>{addingUnit === 'measure' ? '新增计量单位名称' : '新增包装单位名称'}</span>
+                    <input ref={unitInputRef} aria-label={addingUnit === 'measure' ? '新增计量单位名称' : '新增包装单位名称'} maxLength={12} value={unitName} disabled={savingUnit} onChange={(event) => setUnitName(event.target.value)} onKeyDown={(event) => {
+                      if (event.key === 'Enter') { event.preventDefault(); if (unitName.trim()) void saveUnit() }
+                      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!savingUnit) setAddingUnit(null) }
+                    }} />
+                  </label>
+                  {unitError ? <ErrorState message={unitError} /> : null}
+                  <FormActions>
+                    <Button disabled={!unitName.trim() || savingUnit} onClick={() => void saveUnit()}>{savingUnit ? '正在保存…' : '新增并选中'}</Button>
+                    <Button disabled={savingUnit} onClick={() => setAddingUnit(null)}>取消新增</Button>
+                  </FormActions>
+                </Stack> : null}
+              </section>
+              <section className="product-form-group">
+                <div className="product-form-group__heading"><strong>供应信息</strong><small>决定产品是否可进入库存、计划和订单流程。</small></div>
+                <div className="product-form-group__fields">
+                  <label className="field">
+                    <span>保质期天数</span>
+                    <input aria-label="保质期天数" type="number" min="1" max="2147483647" step="1" value={product.shelfLifeDays} onChange={(event) => setProduct({ ...product, shelfLifeDays: event.target.value })} />
+                  </label>
+                  <label className="field">
+                    <span>最小生产量</span>
+                    <input aria-label="最小生产量" inputMode="decimal" value={product.minProductionQty} onChange={(event) => setProduct({ ...product, minProductionQty: event.target.value })} />
+                  </label>
+                  <SelectField label="供应情况" value={product.status} onChange={(status) => setProduct({ ...product, status })} options={productSupplyStatusOptions} />
+                </div>
+              </section>
+              <div className="product-form-feedback"><FormSummary>{weightPreview.weightKg ? <>系统换算：<strong>{boxRate(1000 / weightPreview.weightKg)}</strong> {product.packageUnit || '包装单位'}/吨。待配置资料保存后转为正常产品。</> : product.packageQuantity && !weightPreview.error ? '重量换算待配置：新资料保存为待配置产品，不进入库存、计划或订单。以后选择可换算单位并保存即可启用；正常产品不能改为未知重量，请另建待配置资料。' : '填写每包装数值后显示换算结果。'} 每个产品规格单独维护；已有业务记录时不能改变实际包装或净重。</FormSummary></div>
               <FormActions>
                 <Button type="submit" variant="primary" disabled={savingProduct || savingUnit || Boolean(addingUnit)}>{savingProduct ? '正在保存…' : editingProductId ? '保存产品' : '新增产品'}</Button>
                 <Button disabled={savingProduct || savingUnit} onClick={closeProductModal}>取消</Button>
@@ -387,29 +452,55 @@ function MasterDataPage({
             </FormGrid>
         </Modal> : null}
         {confirmDialog}
-        {section === 'products' ? <Panel
-          title="产品规格列表"
-          hint="规格说明由每包装数值、计量单位和包装单位自动组合；不同包装规格请建立不同产品规格"
-          actions={<Button icon={<Plus size={15} />} variant="primary" onClick={() => openProduct()}>新增产品</Button>}
-        >
-          <DataTable rows={data.products as unknown as Record<string, unknown>[]} columns={[
-            { key: 'name', title: '产品名称', width: 'identity', render: (row) => String(row.product_name) },
-            { key: 'family', title: '系列', width: 'content', render: (row) => String(row.product_family) },
-            { key: 'quantity', title: '每包装数值', width: 'quantity', render: (row) => kg(productQuantityText(row as unknown as Product)) },
-            { key: 'measure', title: '计量单位', width: 'content', render: (row) => String(row.measure_unit || 'kg') },
-            { key: 'unit', title: '包装单位', width: 'content', render: (row) => productPackageUnit(row as unknown as Product) },
-            { key: 'spec', title: '规格说明', width: 'content', render: (row) => productSpecification(row as unknown as Product) },
-            { key: 'rate', title: '包装单位/吨', width: 'quantity', render: (row) => n(row.box_weight_kg) > 0 ? boxRate(1000 / n(row.box_weight_kg)) : '待配置' },
-            { key: 'shelf', title: '保质期', width: 'quantity', render: (row) => row.shelf_life_days ? `${row.shelf_life_days} 天` : '-' },
-            { key: 'status', title: '供应情况', width: 'status', render: (row) => row.storage_state === 'pending' ? <Badge value="待配置产品资料" /> : <SupplyBadge value={String(row.status)} /> },
-            { key: 'action', title: '操作', width: 'wide-actions', render: (row) => (
-              <TableActions>
-                <TextAction icon={<Edit3 size={13} />} onClick={() => openProduct(row as unknown as Product)}>编辑</TextAction>
-                <TextAction danger icon={<Trash2 size={13} />} onClick={() => void deleteProductRow(String(row.id))}>删除</TextAction>
-              </TableActions>
-            ) },
-          ]} />
-        </Panel> : null}
+        {section === 'products' ? <div className="product-management-layout">
+          <Panel title="产品" titleHint="搜索并选择 SKU，右侧查看当前产品的完整资料。" actions={<Button icon={<Plus size={15} />} variant="primary" onClick={() => openProduct()}>新增产品</Button>}>
+            <div className="product-management-list">
+              <SearchField ariaLabel="搜索产品" placeholder="搜索产品、编码或规格" value={productSearch} onValueChange={setProductSearch} />
+              <div className="product-management-list__body" role="list" aria-label="产品列表">
+                {filteredProductRows.length ? filteredProductRows.map((row) => {
+                  const active = row.id === selectedProductId
+                  return <div className={active ? 'product-management-list__row product-management-list__row--active' : 'product-management-list__row'} key={row.id} role="listitem">
+                    <button aria-current={active ? 'true' : undefined} aria-label={`${row.product_name} ${productSpecification(row)}`} className="product-management-list__select" type="button" onClick={() => setSelectedProductId(row.id)}>
+                      <span className="product-management-list__copy"><strong>{row.product_name}</strong><small>{productSpecification(row)}</small></span>
+                      {row.storage_state === 'pending' ? <Badge value="待配置" /> : <SupplyBadge value={row.status} />}
+                    </button>
+                  </div>
+                }) : <div className="empty-cell">没有匹配产品</div>}
+              </div>
+            </div>
+          </Panel>
+          <div className="product-management-detail">
+            {selectedProduct ? <>
+              <Panel title={selectedProduct.product_name} titleHint={`${selectedProduct.product_code} · 当前 SKU`} actions={<TableActions>
+                <TextAction icon={<Edit3 size={13} aria-hidden="true" />} onClick={() => openProduct(selectedProduct)}>编辑</TextAction>
+                <TextAction danger icon={<Trash2 size={13} aria-hidden="true" />} onClick={() => void deleteProductRow(selectedProduct.id)}>删除</TextAction>
+              </TableActions>}>
+                <div className="product-management-summary" aria-label={`${selectedProduct.product_name} 摘要`}>
+                  <span><small>规格</small><strong>{productSpecification(selectedProduct)}</strong></span>
+                  <span><small>产品系列</small><strong>{selectedProduct.product_family || '-'}</strong></span>
+                  <span><small>供应情况</small><strong>{selectedProduct.storage_state === 'pending' ? '待配置' : selectedProduct.status === 'active' ? '供应中' : '已停供'}</strong></span>
+                </div>
+              </Panel>
+              <Panel title="基本资料"><dl className="product-management-detail-grid">
+                <div><dt>产品编号</dt><dd>{selectedProduct.product_code}</dd></div>
+                <div><dt>产品系列</dt><dd>{selectedProduct.product_family || '-'}</dd></div>
+                <div className="product-management-detail-grid__wide"><dt>备注</dt><dd>{selectedProduct.specification_notes || '-'}</dd></div>
+              </dl></Panel>
+              <Panel title="包装与换算"><dl className="product-management-detail-grid">
+                <div><dt>规格说明</dt><dd>{productSpecification(selectedProduct)}</dd></div>
+                <div><dt>每包装数值</dt><dd>{kg(productQuantityText(selectedProduct))}</dd></div>
+                <div><dt>计量单位</dt><dd>{selectedProduct.measure_unit || 'kg'}</dd></div>
+                <div><dt>包装单位</dt><dd>{productPackageUnit(selectedProduct)}</dd></div>
+                <div><dt>包装单位/吨</dt><dd>{n(selectedProduct.box_weight_kg) > 0 ? boxRate(1000 / n(selectedProduct.box_weight_kg)) : '待配置'}</dd></div>
+              </dl></Panel>
+              <Panel title="供应信息"><dl className="product-management-detail-grid">
+                <div><dt>供应情况</dt><dd>{selectedProduct.storage_state === 'pending' ? <Badge value="待配置产品资料" /> : <SupplyBadge value={selectedProduct.status} />}</dd></div>
+                <div><dt>保质期</dt><dd>{selectedProduct.shelf_life_days ? `${selectedProduct.shelf_life_days} 天` : '-'}</dd></div>
+                <div><dt>最小生产量</dt><dd>{selectedProduct.min_production_qty ? `${selectedProduct.min_production_qty} 吨` : '-'}</dd></div>
+              </dl></Panel>
+            </> : <EmptyState title="还没有产品" message="新增产品后，即可配置包装规格、换算和供应状态。" />}
+          </div>
+        </div> : null}
         {section === 'warehouses' ? <Panel
           title="我方仓库 / 港口列表"
           actions={<Button icon={<Plus size={15} />} onClick={() => openWarehouse()}>新增仓库</Button>}

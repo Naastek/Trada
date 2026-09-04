@@ -35,3 +35,19 @@ _Avoid_: Vessel, Inventory Receipt
 **Weekly Arrival**:
 A positive tonnage expected at one Warehouse for one Product in one ISO Week. It becomes available for forecast fulfillment on that week's Sunday, without additional transport or clearance days.
 _Avoid_: Customs Completion, Actual Stock Movement
+
+**Original Plan Baseline**:
+The persisted and formal-calculation customer-plan quantity at 100%. It is the only durable planning baseline; the retired reserve-percentage field is read only for history and is not a second demand multiplier.
+_Avoid_: Default 120% Plan, Permanent Safety Plan
+
+**Remaining Plan Tail**:
+For one Customer, Product and Warehouse, the future part of an Original Plan that remains after posted Orders take over through their latest shipment date. Only this tail can participate in a plan-amplification scenario.
+_Avoid_: Whole Plan after an Order Exists, Order-duplicated Plan
+
+**Plan Amplification Scenario**:
+A temporary per-Customer percentage from 100.00% to 9999.99%, held in validated Stoka URL state. It applies once to each eligible Remaining Plan Tail; extra tonnage equals `remaining × (percentage - 100%) / 100%`. It never writes plans, parameters, calculation history, or audit data.
+_Avoid_: Inventory Reserve Setting, Persisted Forecast Override
+
+**Formal Calculation Freshness**:
+The explicit indication that a derived calculation run uses the current Original Plan Baseline semantics. A run made with retired reserve semantics is stale until an authorized user explicitly recalculates; reading a scenario must not repair it automatically.
+_Avoid_: Silent Recalculation, Scenario Result as Formal Warning

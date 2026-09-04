@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -274,6 +274,62 @@ describe('InventoryTimelinePage', () => {
     expect(screen.getByRole('combobox', { name: '选择客户' })).toBeInTheDocument()
   })
 
+  it('passes the complete URL-backed plan scenario to the SKU trend and reloads when the global scenario changes', async () => {
+    const requests: URL[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      requests.push(new URL(String(input), window.location.origin))
+      return jsonResponse({
+        productId: 'SKU-001', customerId: null, warehouseId: null,
+        from: '2026-06-01', to: '2026-06-08', openingInventoryQtyTon: '100.000', openingInventoryWarning: null, points: [],
+      })
+    })
+    const firstScenario = JSON.stringify({ 'CUST-001': '120.00', 'CUST-002': '130.00' })
+    const secondScenario = JSON.stringify({ 'CUST-001': '180.00', 'CUST-002': '140.00' })
+    window.history.replaceState(null, '', `/?planScenario=${encodeURIComponent(firstScenario)}`)
+    render(<InventoryTimelinePage data={data} initialContext={{ productId: 'SKU-001', from: '2026-06-01', to: '2026-06-08' }} />)
+
+    await waitFor(() => expect(requests).toHaveLength(1))
+    expect(requests[0].searchParams.get('planScenario')).toBe(firstScenario)
+
+    window.history.replaceState(null, '', `/?planScenario=${encodeURIComponent(secondScenario)}`)
+    window.dispatchEvent(new Event('stoka:plan-amplification-change'))
+    await waitFor(() => expect(requests).toHaveLength(2))
+    expect(requests[1].searchParams.get('planScenario')).toBe(secondScenario)
+  })
+
+  it('does not let a delayed old scenario trend response overwrite the newest response', async () => {
+    let resolveFirst: (response: Response) => void = () => {}
+    let resolveSecond: (response: Response) => void = () => {}
+    const firstResponse = new Promise<Response>((resolve) => { resolveFirst = resolve })
+    const secondResponse = new Promise<Response>((resolve) => { resolveSecond = resolve })
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const from = new URL(String(input), window.location.origin).searchParams.get('from')
+      if (from === '2026-06-01') return firstResponse
+      if (from === '2026-06-02') return secondResponse
+      return jsonResponse({
+        productId: 'SKU-001', customerId: null, warehouseId: null,
+        from: '2026-06-01', to: '2026-06-08', openingInventoryQtyTon: '100.000', openingInventoryWarning: null, points: [],
+      })
+    })
+    window.history.replaceState(null, '', '/')
+    const { rerender } = render(<InventoryTimelinePage data={data} initialContext={{ productId: 'SKU-001', from: '2026-06-01', to: '2026-06-08' }} />)
+    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => new URL(String(input), window.location.origin).searchParams.get('from') === '2026-06-01')).toBe(true))
+    rerender(<InventoryTimelinePage data={data} initialContext={{ productId: 'SKU-001', from: '2026-06-02', to: '2026-06-08' }} />)
+    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => new URL(String(input), window.location.origin).searchParams.get('from') === '2026-06-02')).toBe(true))
+
+    await act(async () => { resolveSecond(jsonResponse({
+      productId: 'SKU-001', customerId: null, warehouseId: null,
+      from: '2026-06-02', to: '2026-06-08', openingInventoryQtyTon: '222.000', openingInventoryWarning: null, points: [],
+    })) })
+    expect(await screen.findByRole('button', { name: '期初库存，222 吨，查看明细' })).toBeInTheDocument()
+    await act(async () => { resolveFirst(jsonResponse({
+      productId: 'SKU-001', customerId: null, warehouseId: null,
+      from: '2026-06-01', to: '2026-06-08', openingInventoryQtyTon: '111.000', openingInventoryWarning: null, points: [],
+    })) })
+    await waitFor(() => expect(screen.queryByRole('button', { name: '期初库存，111 吨，查看明细' })).not.toBeInTheDocument())
+    expect(screen.getByRole('button', { name: '期初库存，222 吨，查看明细' })).toBeInTheDocument()
+  })
+
   it('defaults to a today-centered 61 day window and marks today on the chart', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     vi.setSystemTime(new Date('2026-06-17T09:00:00+08:00'))
@@ -375,7 +431,8 @@ describe('InventoryTimelinePage', () => {
     expect(within(table).queryByText('9.000')).not.toBeInTheDocument()
     expect(within(table).queryByText('10.800')).not.toBeInTheDocument()
     expect(within(table).getByText('7.000')).toBeInTheDocument()
-    expect(within(table).getByText('8.400')).toBeInTheDocument()
+    expect(within(table).queryByText('8.400')).not.toBeInTheDocument()
+    expect(within(table).queryByRole('columnheader', { name: '放大计划' })).not.toBeInTheDocument()
     expect(screen.queryByTestId('trend-demand-bar-2026-06-16-plannedQtyTon')).not.toBeInTheDocument()
     expect(screen.queryByTestId('trend-demand-bar-2026-06-16-bufferedPlannedQtyTon')).not.toBeInTheDocument()
     expect(container.querySelector('[data-testid="trend-demand-bar-2026-06-18-plannedQtyTon"]')).toBeInTheDocument()
