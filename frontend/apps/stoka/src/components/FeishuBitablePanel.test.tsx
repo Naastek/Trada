@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FeishuBitablePanel } from './FeishuBitablePanel'
-import { fallbackUnconfiguredStatus, type FeishuBitablePublicStatus } from '../feishuBitable'
+import { clearLegacyQuantityColumns, fallbackUnconfiguredStatus, type FeishuBitablePublicStatus } from '../feishuBitable'
 import { feishuSettingsDraftStorageKey, writeFeishuSettingsDraft } from '../feishuBitableDraft'
 
 const ownerId = 'USER-001'
@@ -226,5 +226,133 @@ describe('FeishuBitablePanel settings editors', () => {
     const dialog = await screen.findByRole('dialog', { name: '配置计划列映射' })
     expect(within(dialog).getByText('产品映射')).toBeInTheDocument()
     expect(within(dialog).getByText('土维艺起酥油')).toBeInTheDocument()
+  })
+
+  it('saves only manual value maps', async () => {
+    const user = userEvent.setup()
+    const base = publicStatus()
+    const mapped = {
+      ...base,
+      tables: {
+        plans: { ...base.tables.plans, configured: true, tableId: 'tblPlans', fieldMappingComplete: true },
+        orders: base.tables.orders,
+      },
+      mapping: {
+        plans: {
+          customer: '客户', product: '产品', planDate: '月份', warehouse: '仓库', quantity: '数量', unit: '单位',
+          customerMapping: { '客户A': 'cust-a' },
+          productMapping: { '产品A': 'prod-a' },
+          warehouseMapping: { 上海: 'wh-shanghai' },
+          unitMapping: { 箱: 'box' },
+        },
+        orders: {},
+      },
+      discoveredTables: [{
+        tableId: 'tblPlans', tableName: '计划',
+        fieldNames: ['客户', '产品', '月份', '仓库', '数量', '单位'],
+        fields: [
+          { fieldId: 'customer', fieldName: '客户', type: 'singleSelect', options: ['客户A'] },
+          { fieldId: 'product', fieldName: '产品', type: 'singleSelect', options: ['产品A'] },
+          { fieldId: 'warehouse', fieldName: '仓库', type: 'singleSelect', options: ['上海'] },
+          { fieldId: 'unit', fieldName: '单位', type: 'singleSelect', options: ['箱', '桶'] },
+        ],
+      }],
+    }
+    const payloads: unknown[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.includes('/api/products')) return new Response(JSON.stringify({ rows: [{ id: 'prod-a', product_name: '产品A', product_code: 'A', status: 'active' }] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      if (path.includes('/api/customers')) return new Response(JSON.stringify({ rows: [{ id: 'cust-a', customer_name: '客户A', customer_code: 'A' }] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      if (path.includes('/api/warehouses')) return new Response(JSON.stringify({ rows: [{ id: 'wh-shanghai', warehouse_name: '上海', warehouse_code: 'SH', port_name: '上海', status: 'active' }] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      if (path.includes('/api/feishu-bitable/settings') && init?.method === 'PUT') {
+        payloads.push(JSON.parse(String(init.body)))
+      }
+      return new Response(JSON.stringify(mapped), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+
+    render(<FeishuBitablePanel variant="settings" canManage draftOwnerId={ownerId} />)
+    await user.click(await screen.findByRole('button', { name: '配置计划列映射' }))
+    const dialog = await screen.findByRole('dialog', { name: '配置计划列映射' })
+    expect(within(dialog).getByText(/桶、车暂不支持/)).toBeInTheDocument()
+    expect(within(dialog).getByText('箱')).toBeInTheDocument()
+    expect(within(dialog).getByText('桶')).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: '保存计划列映射' }))
+    await waitFor(() => expect(payloads).toHaveLength(1))
+    expect(payloads[0]).toMatchObject({
+      mapping: {
+        plans: {
+          customerMapping: { '客户A': 'cust-a' },
+          productMapping: { '产品A': 'prod-a' },
+          warehouseMapping: { 上海: 'wh-shanghai' },
+          unitMapping: { 箱: 'box' },
+        },
+      },
+    })
+    expect(JSON.stringify(payloads[0])).not.toContain('桶":"')
+  })
+
+  it('leaves exact-name customer and product matches blank until the user selects them', async () => {
+    const user = userEvent.setup()
+    const base = publicStatus()
+    const status = {
+      ...base,
+      tables: { plans: { ...base.tables.plans, configured: true, tableId: 'tblPlans' }, orders: base.tables.orders },
+      mapping: { plans: { customer: '客户', product: '产品', planDate: '月份', warehouse: '仓库', quantity: '数量', unit: '单位' }, orders: {} },
+      discoveredTables: [{
+        tableId: 'tblPlans', tableName: '计划', fieldNames: ['客户', '产品', '月份', '仓库', '数量', '单位'],
+        fields: [
+          { fieldId: 'customer', fieldName: '客户', type: 'singleSelect', options: ['客户A'] },
+          { fieldId: 'product', fieldName: '产品', type: 'singleSelect', options: ['产品A'] },
+          { fieldId: 'warehouse', fieldName: '仓库', type: 'singleSelect', options: ['上海'] },
+          { fieldId: 'unit', fieldName: '单位', type: 'singleSelect', options: ['箱'] },
+        ],
+      }],
+    }
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input)
+      if (path.includes('/api/products')) return new Response(JSON.stringify({ rows: [{ id: 'prod-a', product_name: '产品A', product_code: 'A', status: 'active' }] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      if (path.includes('/api/customers')) return new Response(JSON.stringify({ rows: [{ id: 'cust-a', customer_name: '客户A', customer_code: 'A' }] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      if (path.includes('/api/warehouses')) return new Response(JSON.stringify({ rows: [{ id: 'wh-shanghai', warehouse_name: '上海', warehouse_code: 'SH', port_name: '上海', status: 'active' }] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      return new Response(JSON.stringify(status), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+
+    render(<FeishuBitablePanel variant="settings" canManage draftOwnerId={ownerId} />)
+    await user.click(await screen.findByRole('button', { name: '配置计划列映射' }))
+    const dialog = await screen.findByRole('dialog', { name: '配置计划列映射' })
+    expect(within(dialog).getByRole('combobox', { name: '客户A' })).toHaveAttribute('data-choice-value', '')
+    expect(within(dialog).getByRole('combobox', { name: '产品A' })).toHaveAttribute('data-choice-value', '')
+  })
+
+  it('opens a read-only preview and never calls sync', async () => {
+    const user = userEvent.setup()
+    const status = publicStatus({
+      mapping: { plans: { customer: '客户', product: '产品', planDate: '月份', warehouse: '仓库', quantity: '数量', unit: '单位' }, orders: {} },
+      tables: {
+        plans: { ...publicStatus().tables.plans, configured: true, tableId: 'tblPlans', fieldMappingComplete: true },
+        orders: publicStatus().tables.orders,
+      },
+    })
+    const requests: Array<{ path: string; method?: string }> = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      requests.push({ path, method: init?.method })
+      if (path.includes('/api/feishu-bitable/preview')) {
+        return new Response(JSON.stringify({ table: 'plans', mode: 'quantity_unit', recordsRead: 1, validCount: 1, issues: [], truncated: false, rows: [{ recordId: 'rec1', sourceQuantity: '100', sourceUnit: '箱', customerId: 'cust-a', productId: 'prod-a', warehouseId: 'wh-shanghai', qtyTon: '1.600', boxQty: 100 }] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      if (path.includes('/api/products') || path.includes('/api/customers') || path.includes('/api/warehouses')) return new Response(JSON.stringify({ rows: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      return new Response(JSON.stringify(status), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+
+    render(<FeishuBitablePanel variant="settings" canManage canSync draftOwnerId={ownerId} />)
+    await user.click(await screen.findByRole('button', { name: '预览计划换算' }))
+    const dialog = await screen.findByRole('dialog', { name: '计划换算预览（只读）' })
+    expect(within(dialog).getByText(/不会写入计划、订单或库存/)).toBeInTheDocument()
+    expect(within(dialog).getByText('1.600')).toBeInTheDocument()
+    expect(requests.some((request) => request.path.includes('/api/feishu-bitable/sync'))).toBe(false)
+  })
+
+  it('drops legacy quantity columns from a new quantity and unit mapping payload', () => {
+    expect(clearLegacyQuantityColumns({ customer: '客户', quantity: '数量', unit: '单位', totalQtyTon: '吨数', totalBoxQty: '箱数' })).toEqual({ customer: '客户', quantity: '数量', unit: '单位' })
+    expect(clearLegacyQuantityColumns({ customer: '客户', qtyTon: '吨数' })).toEqual({ customer: '客户', qtyTon: '吨数' })
   })
 })

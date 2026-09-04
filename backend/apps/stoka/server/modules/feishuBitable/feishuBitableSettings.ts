@@ -12,19 +12,16 @@ import {
   type FeishuBitablePublicStatus,
   type FeishuBitableSyncSummary,
   type TableCapability,
-  DEFAULT_ORDER_FIELD_MAPPING,
-  DEFAULT_PLAN_FIELD_MAPPING,
   FEISHU_BITABLE_SETTING_ID,
-  REQUIRED_ORDER_FIELD_KEYS,
-  REQUIRED_PLAN_FIELD_KEYS,
   capabilityStatusForTable,
   maskSecret,
   overallCapabilityStatus,
   parseFeishuBitableLocator,
   parseFieldMapping,
   storedBitableToken,
-  unmappedRequiredFieldLabels,
+  unmappedRequiredOrderFieldLabels,
   unmappedRequiredPlanFieldLabels,
+  usesManualQuantityUnit,
 } from './feishuBitableContract.js'
 import { createMockFeishuBitableClient } from './feishuBitableMockFixture.js'
 
@@ -202,16 +199,9 @@ function tableCapability(input: {
   lastError: string | null
 }): TableCapability {
   const discovered = input.discovered.find((table) => table.tableId === input.tableId) ?? null
-  const requiredKeys = input.kind === 'plans' ? REQUIRED_PLAN_FIELD_KEYS : REQUIRED_ORDER_FIELD_KEYS
-  const titles = input.kind === 'plans' ? DEFAULT_PLAN_FIELD_MAPPING : DEFAULT_ORDER_FIELD_MAPPING
   const missingFieldLabels = input.kind === 'plans'
     ? unmappedRequiredPlanFieldLabels(input.mapping.plans, discovered?.fieldNames ?? null)
-    : unmappedRequiredFieldLabels(
-        input.mapping.orders,
-        requiredKeys,
-        titles,
-        discovered?.fieldNames ?? null,
-      )
+    : unmappedRequiredOrderFieldLabels(input.mapping.orders, discovered?.fieldNames ?? null)
   const mappingComplete = Boolean(input.tableId) && missingFieldLabels.length === 0
   return {
     configured: Boolean(input.tableId),
@@ -340,6 +330,17 @@ export async function saveBitableSettings(
   const mapping = input.mapping === undefined
     ? parseFieldMapping(current?.field_mapping_json)
     : parseFieldMapping(input.mapping)
+  const assertManualQuantityMode = (tableLabel: string, fieldMapping: typeof mapping.plans | typeof mapping.orders, legacyQuantityFields: string[]) => {
+    if (!usesManualQuantityUnit(fieldMapping)) return
+    if (!fieldMapping.quantity?.trim() || !fieldMapping.unit?.trim()) {
+      badRequest(`${tableLabel}的数量和单位必须同时选择`)
+    }
+    if (legacyQuantityFields.some((field) => field?.trim())) {
+      badRequest(`${tableLabel}不能同时配置手动数量单位与旧的吨数或箱数字段`)
+    }
+  }
+  assertManualQuantityMode('计划', mapping.plans, [mapping.plans.totalQtyTon, mapping.plans.totalBoxQty])
+  assertManualQuantityMode('订单', mapping.orders, [mapping.orders.qtyTon, mapping.orders.boxQty])
   assertProductionCredentials(appId, appSecret)
   const updated = await pool.query<SettingsRow>(
     `update feishu_bitable_settings

@@ -35,8 +35,18 @@ export type FeishuBitablePublicStatus = {
   bitableAppTokenConfigured: boolean
   bitableAppTokenMasked: string | null
   mapping: {
-    plans: Record<string, string> & { productMapping?: Record<string, string>; customerMapping?: Record<string, string> }
-    orders: Record<string, string> & { productMapping?: Record<string, string>; customerMapping?: Record<string, string> }
+    plans: Record<string, string> & {
+      productMapping?: Record<string, string>
+      customerMapping?: Record<string, string>
+      warehouseMapping?: Record<string, string>
+      unitMapping?: Record<string, 'box' | 'kilogram' | 'ton'>
+    }
+    orders: Record<string, string> & {
+      productMapping?: Record<string, string>
+      customerMapping?: Record<string, string>
+      warehouseMapping?: Record<string, string>
+      unitMapping?: Record<string, 'box' | 'kilogram' | 'ton'>
+    }
   }
   tables: {
     plans: FeishuTableCapability
@@ -76,7 +86,9 @@ export const PLAN_MAPPING_FIELDS = [
   { key: 'product', title: '产品', required: true, help: '' },
   { key: 'planDate', title: '计划月份', required: true, help: '支持日期或月份，自动按月汇总' },
   { key: 'warehouse', title: '港口大仓', required: true, help: '' },
-  { key: 'totalQtyTon', title: '计划总量（吨）', required: true, help: '' },
+  { key: 'quantity', title: '数量', required: false, help: '新表结构：与「单位」成对选择' },
+  { key: 'unit', title: '单位', required: false, help: '新表结构：与「数量」成对选择' },
+  { key: 'totalQtyTon', title: '计划总量（吨，旧版）', required: false, help: '旧版映射保持原口径；切换到数量 + 单位后不再使用此列' },
 ] as const
 
 export const ORDER_MAPPING_FIELDS = [
@@ -84,7 +96,9 @@ export const ORDER_MAPPING_FIELDS = [
   { key: 'warehouse', title: '港口大仓', required: true, help: '' },
   { key: 'product', title: '产品', required: true, help: '' },
   { key: 'outboundDate', title: '出货日期', required: true, help: '' },
-  { key: 'qtyTon', title: '订单吨数', required: true, help: '' },
+  { key: 'quantity', title: '数量', required: false, help: '新表结构：与「单位」成对选择' },
+  { key: 'unit', title: '单位', required: false, help: '新表结构：与「数量」成对选择' },
+  { key: 'qtyTon', title: '订单吨数（旧版）', required: false, help: '旧版映射保持原口径；切换到数量 + 单位后不再使用此列' },
   { key: 'remark', title: '备注', required: false, help: '' },
 ] as const
 
@@ -165,11 +179,27 @@ export function mappingSelectionComplete(
   fieldNames: string[],
 ): boolean {
   if (fieldNames.length === 0) return false
-  return fields.every((field) => {
+  const baseFields = fields.filter((field) => !['quantity', 'unit', 'totalQtyTon', 'qtyTon'].includes(field.key))
+  const baseComplete = baseFields.every((field) => {
     if (!field.required) return true
     const value = String(mapping?.[field.key] ?? '').trim()
     return fieldNames.includes(value)
   })
+  if (!baseComplete) return false
+  const quantity = String(mapping?.quantity ?? '').trim()
+  const unit = String(mapping?.unit ?? '').trim()
+  if (quantity || unit) return Boolean(quantity && unit && fieldNames.includes(quantity) && fieldNames.includes(unit))
+  const legacyKey = fields.some((field) => field.key === 'totalQtyTon') ? 'totalQtyTon' : 'qtyTon'
+  return fieldNames.includes(String(mapping?.[legacyKey] ?? '').trim())
+}
+
+export function usesQuantityUnitMapping(mapping: Record<string, string> | undefined): boolean {
+  return Boolean(String(mapping?.quantity ?? '').trim() || String(mapping?.unit ?? '').trim())
+}
+
+export function clearLegacyQuantityColumns(mapping: Record<string, string>): Record<string, string> {
+  if (!usesQuantityUnitMapping(mapping)) return { ...mapping }
+  return Object.fromEntries(Object.entries(mapping).filter(([key]) => !['totalQtyTon', 'totalBoxQty', 'qtyTon', 'boxQty'].includes(key)))
 }
 
 export function mappingHasSelection(

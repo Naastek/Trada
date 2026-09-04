@@ -96,4 +96,28 @@ describe('feishu settings draft', () => {
     })).toBeNull()
     expect(PLAN_MAPPING_FIELDS.map((field) => field.title).join('、')).toContain('客户')
   })
+
+  it('keeps manual warehouse and unit maps in a per-user draft', () => {
+    const status = fallbackUnconfiguredStatus()
+    const draft = buildFeishuSettingsDraft({
+      status,
+      appId: '',
+      bitableAppToken: '',
+      planTableId: '',
+      orderTableId: '',
+      planMapping: { customer: '客户', product: '产品', planDate: '月份', warehouse: '仓库', quantity: '数量', unit: '单位' },
+      planCustomerMapping: { 客户A: 'customer-a' },
+      planProductMapping: { 产品A: 'product-a' },
+      planWarehouseMapping: { 上海: 'warehouse-shanghai' },
+      planUnitMapping: { 箱: 'box' },
+      orderMapping: {},
+      orderWarehouseMapping: { 上海: 'warehouse-shanghai' },
+      orderUnitMapping: { 吨: 'ton' },
+    })
+
+    expect(draft?.planWarehouseMapping).toEqual({ 上海: 'warehouse-shanghai' })
+    expect(draft?.planUnitMapping).toEqual({ 箱: 'box' })
+    expect(draft?.orderWarehouseMapping).toEqual({ 上海: 'warehouse-shanghai' })
+    expect(draft?.orderUnitMapping).toEqual({ 吨: 'ton' })
+  })
 })

@@ -1,4 +1,4 @@
-import { forbidden } from '../../shared/errors.js'
+import { badRequest, forbidden } from '../../shared/errors.js'
 import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
 import {
   getEffectivePermissionKeys,
@@ -11,9 +11,11 @@ import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import {
   type FeishuBitableRuntime,
   getPublicStatus,
+  loadSettingsRow,
   saveBitableSettings,
 } from './feishuBitableSettings.js'
 import { probeFeishuBitable, syncFeishuBitable } from './feishuBitableSyncService.js'
+import { previewFeishuBitable } from './feishuBitablePreview.js'
 
 export function createFeishuBitableRoutes(runtime: FeishuBitableRuntime) {
   const router = createMutationAwareRouter()
@@ -61,12 +63,32 @@ export function createFeishuBitableRoutes(runtime: FeishuBitableRuntime) {
     }
   })
 
+  router.post('/feishu-bitable/preview', ...manageSettings, async (request, response, next) => {
+    try {
+      const table = request.body?.table
+      if (table !== 'plans' && table !== 'orders') badRequest('请选择计划表或订单表进行预览')
+      response.json(await previewFeishuBitable(request.pool, runtime, table))
+    } catch (error) {
+      next(error)
+    }
+  })
+
   router.post('/feishu-bitable/sync', requireAuth, async (request, response, next) => {
     try {
       if (!request.currentUser) forbidden()
       const keys = await getEffectivePermissionKeys(request.pool, request.currentUser)
-      const syncPlans = keys.includes('entry.demands.write')
-      const syncOrders = keys.includes('entry.outbound_registration.write')
+      const table = request.body?.table
+      if (table !== undefined && table !== 'plans' && table !== 'orders') badRequest('请选择计划表或订单表进行同步')
+      if (table === 'plans' && !keys.includes('entry.demands.write')) forbidden('无权同步飞书计划')
+      if (table === 'orders' && !keys.includes('entry.outbound_registration.write')) forbidden('无权同步飞书订单')
+      if (table) {
+        const settings = await loadSettingsRow(request.pool)
+        if (!(table === 'plans' ? settings?.plan_table_id : settings?.order_table_id)) {
+          badRequest('所选数据表尚未配置，请先在连接设置中保存数据表')
+        }
+      }
+      const syncPlans = keys.includes('entry.demands.write') && table !== 'orders'
+      const syncOrders = keys.includes('entry.outbound_registration.write') && table !== 'plans'
       if (!syncPlans && !syncOrders) forbidden('无权同步飞书计划或订单')
       response.json(await withAutomaticCalculation(request, async (client) => {
         const summary = await syncFeishuBitable(client, runtime, request.currentUser, {

@@ -18,9 +18,13 @@ export type FeishuBitableSettingsDraft = {
   planMapping?: Record<string, string>
   planProductMapping?: Record<string, string>
   planCustomerMapping?: Record<string, string>
+  planWarehouseMapping?: Record<string, string>
+  planUnitMapping?: Record<string, string>
   orderMapping?: Record<string, string>
   orderProductMapping?: Record<string, string>
   orderCustomerMapping?: Record<string, string>
+  orderWarehouseMapping?: Record<string, string>
+  orderUnitMapping?: Record<string, string>
   updatedAt: string
 }
 
@@ -75,12 +79,20 @@ export function sanitizeFeishuSettingsDraft(value: unknown): FeishuBitableSettin
   if (planProductMapping) draft.planProductMapping = planProductMapping
   const planCustomerMapping = optionalMapping(row.planCustomerMapping)
   if (planCustomerMapping) draft.planCustomerMapping = planCustomerMapping
+  const planWarehouseMapping = optionalMapping(row.planWarehouseMapping)
+  if (planWarehouseMapping) draft.planWarehouseMapping = planWarehouseMapping
+  const planUnitMapping = optionalMapping(row.planUnitMapping)
+  if (planUnitMapping) draft.planUnitMapping = planUnitMapping
   const orderMapping = optionalMapping(row.orderMapping)
   if (orderMapping) draft.orderMapping = orderMapping
   const orderProductMapping = optionalMapping(row.orderProductMapping)
   if (orderProductMapping) draft.orderProductMapping = orderProductMapping
   const orderCustomerMapping = optionalMapping(row.orderCustomerMapping)
   if (orderCustomerMapping) draft.orderCustomerMapping = orderCustomerMapping
+  const orderWarehouseMapping = optionalMapping(row.orderWarehouseMapping)
+  if (orderWarehouseMapping) draft.orderWarehouseMapping = orderWarehouseMapping
+  const orderUnitMapping = optionalMapping(row.orderUnitMapping)
+  if (orderUnitMapping) draft.orderUnitMapping = orderUnitMapping
   return feishuSettingsDraftHasContent(draft) ? draft : null
 }
 
@@ -94,9 +106,13 @@ export function feishuSettingsDraftHasContent(draft: FeishuBitableSettingsDraft 
     || draft.planMapping
     || draft.planProductMapping
     || draft.planCustomerMapping
+    || draft.planWarehouseMapping
+    || draft.planUnitMapping
     || draft.orderMapping
     || draft.orderProductMapping
-    || draft.orderCustomerMapping,
+    || draft.orderCustomerMapping
+    || draft.orderWarehouseMapping
+    || draft.orderUnitMapping
   )
 }
 
@@ -104,8 +120,8 @@ export function feishuSettingsDraftSections(draft: FeishuBitableSettingsDraft | 
   return {
     credentials: Boolean(draft?.appId),
     tables: Boolean(draft?.bitableAppToken || draft?.planTableId || draft?.orderTableId),
-    planMapping: Boolean(draft?.planMapping || draft?.planProductMapping || draft?.planCustomerMapping),
-    orderMapping: Boolean(draft?.orderMapping || draft?.orderProductMapping || draft?.orderCustomerMapping),
+    planMapping: Boolean(draft?.planMapping || draft?.planProductMapping || draft?.planCustomerMapping || draft?.planWarehouseMapping || draft?.planUnitMapping),
+    orderMapping: Boolean(draft?.orderMapping || draft?.orderProductMapping || draft?.orderCustomerMapping || draft?.orderWarehouseMapping || draft?.orderUnitMapping),
   }
 }
 
@@ -145,11 +161,15 @@ export function omitFeishuDraftSection(
       delete next.planMapping
       delete next.planProductMapping
       delete next.planCustomerMapping
+      delete next.planWarehouseMapping
+      delete next.planUnitMapping
       break
     case 'order-mapping':
       delete next.orderMapping
       delete next.orderProductMapping
       delete next.orderCustomerMapping
+      delete next.orderWarehouseMapping
+      delete next.orderUnitMapping
       break
     default: {
       const exhaustive: never = panel
@@ -168,9 +188,13 @@ export function buildFeishuSettingsDraft(input: {
   planMapping: Record<string, string>
   planProductMapping?: Record<string, string>
   planCustomerMapping?: Record<string, string>
+  planWarehouseMapping?: Record<string, string>
+  planUnitMapping?: Record<string, string>
   orderMapping: Record<string, string>
   orderProductMapping?: Record<string, string>
   orderCustomerMapping?: Record<string, string>
+  orderWarehouseMapping?: Record<string, string>
+  orderUnitMapping?: Record<string, string>
 }): FeishuBitableSettingsDraft | null {
   const draft: FeishuBitableSettingsDraft = { updatedAt: new Date().toISOString() }
   if (input.appId.trim() !== (input.status.appId ?? '').trim()) {
@@ -194,6 +218,12 @@ export function buildFeishuSettingsDraft(input: {
   if (input.planCustomerMapping && JSON.stringify(input.planCustomerMapping) !== JSON.stringify(input.status.mapping.plans.customerMapping ?? {})) {
     draft.planCustomerMapping = { ...input.planCustomerMapping }
   }
+  if (input.planWarehouseMapping && JSON.stringify(input.planWarehouseMapping) !== JSON.stringify(input.status.mapping.plans.warehouseMapping ?? {})) {
+    draft.planWarehouseMapping = { ...input.planWarehouseMapping }
+  }
+  if (input.planUnitMapping && JSON.stringify(input.planUnitMapping) !== JSON.stringify(input.status.mapping.plans.unitMapping ?? {})) {
+    draft.planUnitMapping = { ...input.planUnitMapping }
+  }
   if (!mappingsEqual(input.orderMapping, input.status.mapping.orders, ORDER_MAPPING_FIELDS)) {
     draft.orderMapping = { ...input.orderMapping }
   }
@@ -202,6 +232,12 @@ export function buildFeishuSettingsDraft(input: {
   }
   if (input.orderCustomerMapping && JSON.stringify(input.orderCustomerMapping) !== JSON.stringify(input.status.mapping.orders.customerMapping ?? {})) {
     draft.orderCustomerMapping = { ...input.orderCustomerMapping }
+  }
+  if (input.orderWarehouseMapping && JSON.stringify(input.orderWarehouseMapping) !== JSON.stringify(input.status.mapping.orders.warehouseMapping ?? {})) {
+    draft.orderWarehouseMapping = { ...input.orderWarehouseMapping }
+  }
+  if (input.orderUnitMapping && JSON.stringify(input.orderUnitMapping) !== JSON.stringify(input.status.mapping.orders.unitMapping ?? {})) {
+    draft.orderUnitMapping = { ...input.orderUnitMapping }
   }
   return sanitizeFeishuSettingsDraft(draft)
 }

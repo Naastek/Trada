@@ -1,12 +1,14 @@
 import { parseDateOnly } from '../../shared/dates.js'
-import { HttpError } from '../../shared/errors.js'
+import { HttpError, badRequest } from '../../shared/errors.js'
 import type { Queryable } from '../../shared/types.js'
 import { distributeBoxesByRatio, resolveProductQuantity } from '../shared/productQuantity.js'
+import { positiveNumeric12Scale3 } from '../shared/inputValidation.js'
 import {
   type MappingIssue,
   type OrderFieldMapping,
   type PlanFieldMapping,
   normalizeFieldLabel,
+  usesManualQuantityUnit,
 } from './feishuBitableContract.js'
 
 type MasterIdentity = {
@@ -67,6 +69,14 @@ export function unwrapFeishuText(value: unknown): string {
   return String(value).trim()
 }
 
+function unwrapSingleFeishuValue(value: unknown, label: string): string {
+  if (Array.isArray(value)) {
+    if (value.length !== 1) badRequest(`${label}必须选择一个选项`)
+    return unwrapFeishuText(value[0])
+  }
+  return unwrapFeishuText(value)
+}
+
 function fieldValue(fields: Record<string, unknown>, label: string): unknown {
   const expected = normalizeFieldLabel(label)
   if (!expected) return undefined
@@ -77,18 +87,30 @@ function fieldValue(fields: Record<string, unknown>, label: string): unknown {
   return undefined
 }
 
+function shanghaiDate(value: Date): string | null {
+  if (Number.isNaN(value.valueOf())) return null
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(value)
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]))
+  const year = values.year
+  const month = values.month
+  const day = values.day
+  return year && month && day ? `${year}-${month}-${day}` : null
+}
+
 export function parseFeishuDate(value: unknown): string | null {
   if (value === undefined || value === null || value === '') return null
   if (typeof value === 'number' && Number.isFinite(value)) {
     const millis = value > 10_000_000_000 ? value : value * 1_000
-    const parsed = new Date(millis)
-    if (Number.isNaN(parsed.valueOf())) return null
-    return parsed.toISOString().slice(0, 10)
+    return shanghaiDate(new Date(millis))
   }
   const text = unwrapFeishuText(value)
   if (/^\d{13}$/.test(text)) {
-    const parsed = new Date(Number(text))
-    if (!Number.isNaN(parsed.valueOf())) return parsed.toISOString().slice(0, 10)
+    return shanghaiDate(new Date(Number(text)))
   }
   return parseDateOnly(text)
 }
@@ -161,6 +183,63 @@ function matchIdentity<T extends MasterIdentity>(value: string, rows: T[], label
   }
 
   throw new Error(`${label}“${value.trim()}”无法匹配 Stoka 主数据`)
+}
+
+function matchExplicitMapping<T extends MasterIdentity>(
+  value: string,
+  mapping: Record<string, string> | undefined,
+  rows: T[],
+  label: string,
+): T {
+  if (!value) throw new Error(`缺少${label}`)
+  const targetId = mapping?.[value]
+  if (!targetId) throw new Error(`${label}“${value}”尚未在设置中手动匹配`)
+  const matched = rows.find((row) => row.id === targetId)
+  if (!matched) throw new Error(`${label}映射目标“${targetId}”已失效，请在设置中重新选择`)
+  return matched
+}
+
+function kilogramsToTons(value: unknown, quantityLabel: string): string {
+  const normalizedKilograms = positiveNumeric12Scale3(value, quantityLabel)
+  const [, fraction = ''] = normalizedKilograms.split('.')
+  if (fraction !== '000') {
+    badRequest(`${quantityLabel}必须为整千克，无法无损换算为吨`)
+  }
+  const kilograms = BigInt(normalizedKilograms.split('.')[0])
+  const tons = kilograms / 1_000n
+  const remainder = String(kilograms % 1_000n).padStart(3, '0')
+  return `${tons}.${remainder}`
+}
+
+function resolveManualQuantity(
+  quantityValue: unknown,
+  unitValue: unknown,
+  unitMapping: Record<string, string> | undefined,
+  product: ProductMaster,
+  totalLabel: string,
+  boxLabel: string,
+) {
+  const quantityText = unwrapSingleFeishuValue(quantityValue, '数量')
+  if (!quantityText) throw new Error('数量未填写')
+  const unitText = unwrapSingleFeishuValue(unitValue, '单位')
+  if (!unitText) throw new Error('单位未填写')
+  const unit = unitMapping?.[unitText]
+  if (!unit) throw new Error(`单位“${unitText}”尚未在设置中手动匹配`)
+  if (unit === 'box') {
+    return resolveProductQuantity({ boxQty: quantityText }, product, totalLabel, boxLabel)
+  }
+  if (unit === 'kilogram') {
+    return resolveProductQuantity(
+      { qtyTon: kilogramsToTons(quantityText, '数量（千克）') },
+      product,
+      totalLabel,
+      boxLabel,
+    )
+  }
+  if (unit === 'ton') {
+    return resolveProductQuantity({ qtyTon: quantityText }, product, totalLabel, boxLabel)
+  }
+  throw new Error(`单位“${unitText}”映射到不支持的单位“${unit}”`)
 }
 
 async function loadCustomers(pool: Queryable): Promise<MasterIdentity[]> {
@@ -245,8 +324,13 @@ export async function mapPlanRecords(
 
   for (const record of records) {
     try {
-      const customerText = unwrapFeishuText(fieldValue(record.fields, mapping.customer))
-      const productText = unwrapFeishuText(fieldValue(record.fields, mapping.product))
+      const manualQuantityUnit = usesManualQuantityUnit(mapping)
+      const customerText = manualQuantityUnit
+        ? unwrapSingleFeishuValue(fieldValue(record.fields, mapping.customer), '客户')
+        : unwrapFeishuText(fieldValue(record.fields, mapping.customer))
+      const productText = manualQuantityUnit
+        ? unwrapSingleFeishuValue(fieldValue(record.fields, mapping.product), '产品')
+        : unwrapFeishuText(fieldValue(record.fields, mapping.product))
 
       let start: string | null = null
       let end: string | null = null
@@ -271,42 +355,63 @@ export async function mapPlanRecords(
       if (!start) throw new Error('计划月份或开始日期无效')
       if (!end) throw new Error('计划结束日期无效')
 
-      let customer: MasterIdentity | null = null
-      const mappedCustomerId = mapping.customerMapping?.[customerText]
-      if (mappedCustomerId) {
-        customer = customers.find((c) => c.id === mappedCustomerId || c.code === mappedCustomerId || c.name === mappedCustomerId) ?? null
-      }
+      let customer: MasterIdentity | null = manualQuantityUnit
+        ? matchExplicitMapping(customerText, mapping.customerMapping, customers, '客户')
+        : null
       if (!customer) {
-        customer = matchIdentity(customerText, customers, '客户')
+        const mappedCustomerId = mapping.customerMapping?.[customerText]
+        if (mappedCustomerId) {
+          customer = customers.find((c) => c.id === mappedCustomerId || c.code === mappedCustomerId || c.name === mappedCustomerId) ?? null
+        }
+        if (!customer) customer = matchIdentity(customerText, customers, '客户')
       }
 
-      let product: ProductMaster | null = null
-      const mappedProductId = mapping.productMapping?.[productText]
-      if (mappedProductId) {
-        product = products.find((p) => p.id === mappedProductId || p.code === mappedProductId || p.name === mappedProductId) ?? null
-      }
+      let product: ProductMaster | null = manualQuantityUnit
+        ? matchExplicitMapping(productText, mapping.productMapping, products, '产品')
+        : null
       if (!product) {
-        product = matchIdentity(productText, products, '产品')
+        const mappedProductId = mapping.productMapping?.[productText]
+        if (mappedProductId) {
+          product = products.find((p) => p.id === mappedProductId || p.code === mappedProductId || p.name === mappedProductId) ?? null
+        }
+        if (!product) product = matchIdentity(productText, products, '产品')
       }
 
       const qtyText = unwrapFeishuText(fieldValue(record.fields, mapping.totalQtyTon))
       const boxText = unwrapFeishuText(fieldValue(record.fields, mapping.totalBoxQty))
-      if (!qtyText && !boxText) throw new Error('计划总量（吨）未填写')
-      const quantity = resolveProductQuantity(
-        { qtyTon: qtyText || undefined, boxQty: boxText || undefined },
-        product,
-        '计划总量',
-        '计划总箱数',
-      )
+      if (!manualQuantityUnit && !qtyText && !boxText) throw new Error('计划总量（吨）未填写')
+      const quantity = manualQuantityUnit
+        ? resolveManualQuantity(
+            fieldValue(record.fields, mapping.quantity ?? ''),
+            fieldValue(record.fields, mapping.unit ?? ''),
+            mapping.unitMapping,
+            product,
+            '计划总量',
+            '计划总箱数',
+          )
+        : resolveProductQuantity(
+            { qtyTon: qtyText || undefined, boxQty: boxText || undefined },
+            product,
+            '计划总量',
+            '计划总箱数',
+          )
 
       let splits: Array<{ warehouseId: string; splitBoxQty: number }> = []
       const warehouseVal = mapping.warehouse ? fieldValue(record.fields, mapping.warehouse) : undefined
       const warehouseText = warehouseVal !== undefined && warehouseVal !== null ? unwrapFeishuText(warehouseVal) : ''
 
       if (warehouseText) {
-        const warehouse = matchIdentity(warehouseText, warehouses, '港口大仓')
+        const warehouse = manualQuantityUnit
+          ? matchExplicitMapping(
+              unwrapSingleFeishuValue(warehouseVal, '港口大仓'),
+              mapping.warehouseMapping,
+              warehouses,
+              '港口大仓',
+            )
+          : matchIdentity(warehouseText, warehouses, '港口大仓')
         splits = [{ warehouseId: warehouse.id, splitBoxQty: quantity.boxQty }]
       } else {
+        if (manualQuantityUnit) throw new Error('缺少港口大仓')
         const templateName = unwrapFeishuText(fieldValue(record.fields, mapping.templateName)) || null
         const template = await loadTemplateLines(pool, customer.id, templateName)
         const distributed = distributeBoxesByRatio(
@@ -332,8 +437,7 @@ export async function mapPlanRecords(
       const planId = unwrapFeishuText(record.fields['计划 ID'] || record.fields['planId'] || '')
       const custName = unwrapFeishuText(fieldValue(record.fields, mapping.customer))
       const tag = [planId, custName].filter(Boolean).join(' ')
-      const recordIdentifier = tag ? `${tag} (${record.recordId})` : record.recordId
-      issues.push(issue('plans', recordIdentifier, message))
+      issues.push(issue('plans', record.recordId, tag ? `${message}（${tag}）` : message))
     }
   }
 
@@ -355,36 +459,53 @@ export async function mapOrderRecords(
 
   for (const record of records) {
     try {
-      const customerText = unwrapFeishuText(fieldValue(record.fields, mapping.customer))
-      let customer: MasterIdentity | null = null
-      const mappedCustomerId = mapping.customerMapping?.[customerText]
-      if (mappedCustomerId) {
-        customer = customers.find((c) => c.id === mappedCustomerId || c.code === mappedCustomerId || c.name === mappedCustomerId) ?? null
-      }
-      if (!customer) {
-        customer = matchIdentity(customerText, customers, '客户')
-      }
-      const productText = unwrapFeishuText(fieldValue(record.fields, mapping.product))
-      let product: ProductMaster | null = null
-      const mappedProductId = mapping.productMapping?.[productText]
-      if (mappedProductId) {
-        product = products.find((p) => p.id === mappedProductId || p.code === mappedProductId || p.name === mappedProductId) ?? null
-      }
-      if (!product) {
-        product = matchIdentity(productText, products, '产品')
-      }
-      const warehouse = matchIdentity(unwrapFeishuText(fieldValue(record.fields, mapping.warehouse)), warehouses, '港口大仓')
+      const manualQuantityUnit = usesManualQuantityUnit(mapping)
+      const customerText = manualQuantityUnit
+        ? unwrapSingleFeishuValue(fieldValue(record.fields, mapping.customer), '客户')
+        : unwrapFeishuText(fieldValue(record.fields, mapping.customer))
+      const customer = manualQuantityUnit
+        ? matchExplicitMapping(customerText, mapping.customerMapping, customers, '客户')
+        : (() => {
+            const mappedCustomerId = mapping.customerMapping?.[customerText]
+            return mappedCustomerId
+              ? customers.find((c) => c.id === mappedCustomerId || c.code === mappedCustomerId || c.name === mappedCustomerId) ?? matchIdentity(customerText, customers, '客户')
+              : matchIdentity(customerText, customers, '客户')
+          })()
+      const productText = manualQuantityUnit
+        ? unwrapSingleFeishuValue(fieldValue(record.fields, mapping.product), '产品')
+        : unwrapFeishuText(fieldValue(record.fields, mapping.product))
+      const product = manualQuantityUnit
+        ? matchExplicitMapping(productText, mapping.productMapping, products, '产品')
+        : (() => {
+            const mappedProductId = mapping.productMapping?.[productText]
+            return mappedProductId
+              ? products.find((p) => p.id === mappedProductId || p.code === mappedProductId || p.name === mappedProductId) ?? matchIdentity(productText, products, '产品')
+              : matchIdentity(productText, products, '产品')
+          })()
+      const warehouseValue = fieldValue(record.fields, mapping.warehouse)
+      const warehouse = manualQuantityUnit
+        ? matchExplicitMapping(unwrapSingleFeishuValue(warehouseValue, '港口大仓'), mapping.warehouseMapping, warehouses, '港口大仓')
+        : matchIdentity(unwrapFeishuText(warehouseValue), warehouses, '港口大仓')
       const outboundDate = parseFeishuDate(fieldValue(record.fields, mapping.outboundDate))
       if (!outboundDate) throw new Error('出货日期无效')
       const qtyText = unwrapFeishuText(fieldValue(record.fields, mapping.qtyTon))
       const boxText = unwrapFeishuText(fieldValue(record.fields, mapping.boxQty))
-      if (!qtyText && !boxText) throw new Error('订单吨数未填写')
-      const quantity = resolveProductQuantity(
-        { qtyTon: qtyText || undefined, boxQty: boxText || undefined },
-        product,
-        '订单吨数',
-        '订单箱数',
-      )
+      if (!manualQuantityUnit && !qtyText && !boxText) throw new Error('订单吨数未填写')
+      const quantity = manualQuantityUnit
+        ? resolveManualQuantity(
+            fieldValue(record.fields, mapping.quantity ?? ''),
+            fieldValue(record.fields, mapping.unit ?? ''),
+            mapping.unitMapping,
+            product,
+            '订单吨数',
+            '订单箱数',
+          )
+        : resolveProductQuantity(
+            { qtyTon: qtyText || undefined, boxQty: boxText || undefined },
+            product,
+            '订单吨数',
+            '订单箱数',
+          )
       const remark = unwrapFeishuText(fieldValue(record.fields, mapping.remark))
       drafts.push({
         recordId: record.recordId,
@@ -401,8 +522,7 @@ export async function mapOrderRecords(
       const orderId = unwrapFeishuText(record.fields['订单 ID'] || record.fields['orderId'] || '')
       const custName = unwrapFeishuText(fieldValue(record.fields, mapping.customer))
       const tag = [orderId, custName].filter(Boolean).join(' ')
-      const recordIdentifier = tag ? `${tag} (${record.recordId})` : record.recordId
-      issues.push(issue('orders', recordIdentifier, message))
+      issues.push(issue('orders', record.recordId, tag ? `${message}（${tag}）` : message))
     }
   }
 

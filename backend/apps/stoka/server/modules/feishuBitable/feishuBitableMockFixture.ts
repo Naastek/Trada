@@ -7,19 +7,21 @@ export const MOCK_ORDER_TABLE_ID = 'tblStokaOrdersMock'
 
 export const MOCK_PLAN_RECORD_ID = 'rec-stoka-plan-tastien-001'
 export const MOCK_ORDER_RECORD_ID = 'rec-stoka-order-tastien-001'
+const MANUAL_QUANTITY_FIELD = '数量'
+const MANUAL_UNIT_FIELD = '单位'
 export const MOCK_FIELD_MAPPING = {
   plans: { ...DEFAULT_PLAN_FIELD_MAPPING },
   orders: { ...DEFAULT_ORDER_FIELD_MAPPING },
 }
 
 export function createMockFeishuBitableClient(): FeishuBitableClient {
-  const planFields = Object.values(DEFAULT_PLAN_FIELD_MAPPING).map((fieldName, index) => ({
+  const planFields = [...Object.values(DEFAULT_PLAN_FIELD_MAPPING), MANUAL_QUANTITY_FIELD, MANUAL_UNIT_FIELD].map((fieldName, index) => ({
     fieldId: `fld-plan-${index}`,
     fieldName,
     type: fieldName === DEFAULT_PLAN_FIELD_MAPPING.product ? 'singleSelect' : 'text',
     options: fieldName === DEFAULT_PLAN_FIELD_MAPPING.product ? ['土维艺起酥油'] : undefined,
   }))
-  const orderFields = Object.values(DEFAULT_ORDER_FIELD_MAPPING).map((fieldName, index) => ({
+  const orderFields = [...Object.values(DEFAULT_ORDER_FIELD_MAPPING), MANUAL_QUANTITY_FIELD, MANUAL_UNIT_FIELD].map((fieldName, index) => ({
     fieldId: `fld-order-${index}`,
     fieldName,
     type: fieldName === DEFAULT_ORDER_FIELD_MAPPING.product ? 'singleSelect' : 'text',
@@ -53,6 +55,8 @@ export function createMockFeishuBitableClient(): FeishuBitableClient {
             [DEFAULT_PLAN_FIELD_MAPPING.planStartDate]: '2026-10-01',
             [DEFAULT_PLAN_FIELD_MAPPING.planEndDate]: '2026-10-31',
             [DEFAULT_PLAN_FIELD_MAPPING.totalQtyTon]: 16,
+            [MANUAL_QUANTITY_FIELD]: 1000,
+            [MANUAL_UNIT_FIELD]: '箱',
             [DEFAULT_PLAN_FIELD_MAPPING.templateName]: '默认模板',
           },
         }]
@@ -66,6 +70,8 @@ export function createMockFeishuBitableClient(): FeishuBitableClient {
             [DEFAULT_ORDER_FIELD_MAPPING.product]: '土维艺起酥油',
             [DEFAULT_ORDER_FIELD_MAPPING.outboundDate]: '2026-09-10',
             [DEFAULT_ORDER_FIELD_MAPPING.qtyTon]: 1.6,
+            [MANUAL_QUANTITY_FIELD]: 100,
+            [MANUAL_UNIT_FIELD]: '箱',
             [DEFAULT_ORDER_FIELD_MAPPING.remark]: '本地 Mock 订单，不是真实飞书数据',
           },
         }]

@@ -8,6 +8,57 @@ import {
   unwrapFeishuText,
 } from './feishuBitableMapping.js'
 
+function manualMappingPool() {
+  return {
+    query: async (sql: string) => {
+      if (sql.includes('from customers')) {
+        return { rows: [{ id: 'CUST-001', code: 'CUSTOMER-01', name: '客户主数据' }] }
+      }
+      if (sql.includes('from products')) {
+        return { rows: [{ id: 'PROD-001', code: 'PRODUCT-01', name: '产品主数据', box_weight_kg: '16' }] }
+      }
+      if (sql.includes('from warehouses')) {
+        return { rows: [{ id: 'WH-001', code: 'WAREHOUSE-01', name: '仓库主数据' }] }
+      }
+      return { rows: [] }
+    },
+  } as unknown as Queryable
+}
+
+const manualPlanMapping = {
+  customer: '客户',
+  product: '产品',
+  planDate: '月份',
+  warehouse: '大仓',
+  totalQtyTon: '',
+  totalBoxQty: '',
+  planStartDate: '',
+  planEndDate: '',
+  templateName: '',
+  quantity: '数量',
+  unit: '单位',
+  customerMapping: { 飞书客户: 'CUST-001' },
+  productMapping: { 飞书产品: 'PROD-001' },
+  warehouseMapping: { 飞书大仓: 'WH-001' },
+  unitMapping: { 箱: 'box', 千克: 'kilogram', 吨: 'ton' },
+}
+
+const manualOrderMapping = {
+  customer: '客户',
+  product: '产品',
+  outboundDate: '出货日期',
+  warehouse: '大仓',
+  qtyTon: '',
+  boxQty: '',
+  remark: '',
+  quantity: '数量',
+  unit: '单位',
+  customerMapping: { 飞书客户: 'CUST-001' },
+  productMapping: { 飞书产品: 'PROD-001' },
+  warehouseMapping: { 飞书大仓: 'WH-001' },
+  unitMapping: { 箱: 'box', 千克: 'kilogram', 吨: 'ton' },
+}
+
 describe('feishu bitable field parsing', () => {
   it('accepts date-only text and millisecond timestamps', () => {
     expect(parseFeishuDate('2026-10-01')).toBe('2026-10-01')
@@ -15,6 +66,15 @@ describe('feishu bitable field parsing', () => {
     expect(parseFeishuDate({ text: '2026-09-10' })).toBe('2026-09-10')
     expect(parseFeishuDate('')).toBeNull()
     expect(parseFeishuDate('not-a-date')).toBeNull()
+  })
+
+  it('interprets Feishu timestamps as Asia/Shanghai calendar dates', () => {
+    expect(parseFeishuDate(1788192000000)).toBe('2026-09-01')
+    expect(parsePlanMonthRange(1788192000000)).toEqual({
+      start: '2026-09-01',
+      end: '2026-09-30',
+    })
+    expect(parseFeishuDate('2026-09-01')).toBe('2026-09-01')
   })
 
   it('unwraps feishu complex cell values', () => {
@@ -203,5 +263,105 @@ describe('feishu bitable field parsing', () => {
     expect(mapped.drafts.length).toBe(1)
     expect(mapped.drafts[0].customerId).toBe('CUST-002')
     expect(mapped.drafts[0].splits[0].warehouseId).toBe('WH-002')
+  })
+
+  it('uses explicit manual mappings and converts 100 boxes at 16kg to 1.600 tons', async () => {
+    const mapped = await mapPlanRecords(manualMappingPool(), [{
+      recordId: 'rec-manual-plan',
+      fields: {
+        客户: [{ text: '飞书客户' }],
+        产品: [{ text: '飞书产品' }],
+        月份: '2026-10',
+        大仓: [{ name: '飞书大仓' }],
+        数量: 100,
+        单位: [{ text: '箱' }],
+      },
+    }], manualPlanMapping)
+
+    expect(mapped.issues).toEqual([])
+    expect(mapped.drafts).toEqual([expect.objectContaining({
+      customerId: 'CUST-001',
+      productId: 'PROD-001',
+      totalQtyTon: '1.600',
+      totalBoxQty: 100,
+      splits: [{ warehouseId: 'WH-001', splitBoxQty: 100 }],
+    })])
+  })
+
+  it('converts mapped kilograms and tons without float rounding', async () => {
+    const mapped = await mapOrderRecords(manualMappingPool(), [
+      {
+        recordId: 'rec-manual-kg',
+        fields: { 客户: '飞书客户', 产品: '飞书产品', 大仓: '飞书大仓', 出货日期: '2026-10-12', 数量: '1600', 单位: '千克' },
+      },
+      {
+        recordId: 'rec-manual-ton',
+        fields: { 客户: '飞书客户', 产品: '飞书产品', 大仓: '飞书大仓', 出货日期: '2026-10-13', 数量: '1.600', 单位: '吨' },
+      },
+    ], manualOrderMapping)
+
+    expect(mapped.issues).toEqual([])
+    expect(mapped.drafts.map((draft) => [draft.qtyTon, draft.boxQty])).toEqual([
+      ['1.600', 100],
+      ['1.600', 100],
+    ])
+
+    const fractionalKilogram = await mapOrderRecords(manualMappingPool(), [{
+      recordId: 'rec-fractional-kg',
+      fields: { 客户: '飞书客户', 产品: '飞书产品', 大仓: '飞书大仓', 出货日期: '2026-10-13', 数量: '1600.5', 单位: '千克' },
+    }], manualOrderMapping)
+    expect(fractionalKilogram.issues[0]?.message).toMatch(/无损换算/)
+  })
+
+  it('fails closed for missing, invalid, or unsupported manual mappings and quantities', async () => {
+    const baseFields = {
+      客户: '飞书客户', 产品: '飞书产品', 大仓: '飞书大仓', 出货日期: '2026-10-12', 数量: 100, 单位: '箱',
+    }
+    const missingCustomer = await mapOrderRecords(manualMappingPool(), [{ recordId: 'rec-missing-customer', fields: baseFields }], {
+      ...manualOrderMapping,
+      customerMapping: {},
+    })
+    expect(missingCustomer.issues[0]?.message).toMatch(/客户.*尚未.*手动匹配/)
+
+    const invalidProductTarget = await mapOrderRecords(manualMappingPool(), [{ recordId: 'rec-invalid-product', fields: baseFields }], {
+      ...manualOrderMapping,
+      productMapping: { 飞书产品: 'NO-LONGER-EXISTS' },
+    })
+    expect(invalidProductTarget.issues[0]?.message).toMatch(/产品映射目标.*已失效/)
+
+    const missingWarehouse = await mapOrderRecords(manualMappingPool(), [{ recordId: 'rec-missing-warehouse', fields: baseFields }], {
+      ...manualOrderMapping,
+      warehouseMapping: {},
+    })
+    expect(missingWarehouse.issues[0]?.message).toMatch(/港口大仓.*尚未.*手动匹配/)
+
+    const planWithoutWarehouse = await mapPlanRecords(manualMappingPool(), [{
+      recordId: 'rec-plan-no-warehouse',
+      fields: { 客户: '飞书客户', 产品: '飞书产品', 月份: '2026-10', 大仓: '', 数量: 100, 单位: '箱' },
+    }], manualPlanMapping)
+    expect(planWithoutWarehouse.issues[0]?.message).toContain('缺少港口大仓')
+
+    const unsupportedUnit = await mapOrderRecords(manualMappingPool(), [{
+      recordId: 'rec-barrel', fields: { ...baseFields, 单位: '桶' },
+    }], {
+      ...manualOrderMapping,
+      unitMapping: { ...manualOrderMapping.unitMapping, 桶: 'barrel', 车: 'truck' },
+    })
+    expect(unsupportedUnit.issues[0]?.message).toMatch(/不支持的单位/)
+
+    const missingQuantity = await mapOrderRecords(manualMappingPool(), [{
+      recordId: 'rec-no-quantity', fields: { ...baseFields, 数量: '' },
+    }], manualOrderMapping)
+    expect(missingQuantity.issues[0]?.message).toContain('数量未填写')
+
+    const invalidQuantity = await mapOrderRecords(manualMappingPool(), [{
+      recordId: 'rec-fractional-box', fields: { ...baseFields, 数量: '100.5' },
+    }], manualOrderMapping)
+    expect(invalidQuantity.issues[0]?.message).toContain('订单箱数必须是正整数')
+
+    const multiUnit = await mapOrderRecords(manualMappingPool(), [{
+      recordId: 'rec-many-units', fields: { ...baseFields, 单位: [{ text: '箱' }, { text: '吨' }] },
+    }], manualOrderMapping)
+    expect(multiUnit.issues[0]?.message).toContain('单位必须选择一个选项')
   })
 })

@@ -7,7 +7,7 @@ import { createCustomerPlan, deleteCustomerPlan, updateCustomerPlan } from '../c
 import { logOperation } from '../operationLog/operationLogService.js'
 import {
   FEISHU_BITABLE_SOURCE,
-  requiredOrderFieldLabels,
+  unmappedRequiredOrderFieldLabels,
   unmappedRequiredPlanFieldLabels,
   type FeishuBitableSyncSummary,
   type MappingIssue,
@@ -226,7 +226,7 @@ export async function syncFeishuBitable(
   if (syncPlans && unmappedRequiredPlanFieldLabels(configured.mapping.plans, null).length > 0) {
     badRequest('请先试连接，再在「计划列映射」中用下拉选择飞书列')
   }
-  if (syncOrders && requiredOrderFieldLabels(configured.mapping.orders).some((label) => !label)) {
+  if (syncOrders && unmappedRequiredOrderFieldLabels(configured.mapping.orders, null).length > 0) {
     badRequest('请先试连接，再在「订单列映射」中用下拉选择飞书列')
   }
 

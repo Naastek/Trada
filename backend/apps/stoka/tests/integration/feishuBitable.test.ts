@@ -376,3 +376,32 @@ describe('Stoka Feishu Bitable connector', () => {
     expect(splitRows.rows[0].split_box_qty).toBe(2000)
   })
 })
+
+describe('Feishu preview and selected table sync authorization', () => {
+  it('protects preview behind administrator permissions and validates explicit table selection', async () => {
+    const { app } = await createFeishuApp()
+    await request(app).post('/api/feishu-bitable/preview').send({ table: 'plans' }).expect(401)
+    const ordinary = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
+    await ordinary.post('/api/feishu-bitable/preview').send({ table: 'plans' }).expect(403)
+    const admin = await login(app, 'admin', TEST_ONLY_PASSWORDS.admin)
+    await admin.post('/api/feishu-bitable/preview').send({ table: 'both' }).expect(400)
+    await admin.post('/api/feishu-bitable/sync').send({ table: ['plans'] }).expect(400)
+    await admin.post('/api/feishu-bitable/sync').send({ table: 'plans' }).expect(400)
+  })
+
+  it('syncs only the selected plan table and leaves order records untouched', async () => {
+    const client = createMockFeishuBitableClient()
+    const readTables: string[] = []
+    const wrapped = { ...client, async listRecords(token: string, table: string) {
+      readTables.push(table)
+      return client.listRecords(token, table)
+    } }
+    const { app, pool } = await createFeishuApp(wrapped)
+    const admin = await login(app, 'admin', TEST_ONLY_PASSWORDS.admin)
+    await saveMockSettings(admin)
+    const result = await admin.post('/api/feishu-bitable/sync').send({ table: 'plans' }).expect(200)
+    expect(readTables).toEqual([MOCK_PLAN_TABLE_ID])
+    expect(result.body.summary).toMatchObject({ plansUpserted: 1, ordersRead: 0, ordersUpserted: 0, ordersRemoved: 0 })
+    expect((await pool.query('select * from actual_pickups')).rows).toHaveLength(0)
+  })
+})

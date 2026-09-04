@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { RefreshCw, Save, Settings2, Unplug } from 'lucide-react'
 import { EmptyState, ErrorState, LoadingState, PermissionGate } from '@trada/ui/states'
@@ -7,6 +7,7 @@ import { dispatchToast } from './toastEvents'
 import { Button, FieldFrame, FormActions, FormGrid, Modal, ModalActions, Panel, Stack } from './Primitives'
 import {
   constrainMappingToFieldNames,
+  clearLegacyQuantityColumns,
   displayFeishuCapability,
   fallbackUnconfiguredStatus,
   FEISHU_CAPABILITY_LABELS,
@@ -19,6 +20,7 @@ import {
   ORDER_MAPPING_FIELDS,
   parseFeishuBitableLocator,
   PLAN_MAPPING_FIELDS,
+  usesQuantityUnitMapping,
   type FeishuBitablePublicStatus,
 } from '../feishuBitable'
 import {
@@ -36,7 +38,38 @@ import {
   readFeishuSettingsPanel,
   type FeishuSettingsPanel,
 } from '../settingsQuery'
-import type { Customer, Product } from '../types'
+import { DataTable } from './TableSystem'
+import type { Customer, Product, WarehouseRow } from '../types'
+
+type BitablePreviewRow = {
+  recordId: string
+  sourceQuantity: string
+  sourceUnit: string
+  customerId: string
+  productId: string
+  warehouseId: string
+  qtyTon: string
+  boxQty: number
+  planStartDate?: string
+  planEndDate?: string
+  outboundDate?: string
+}
+
+type BitablePreview = {
+  table: 'plans' | 'orders'
+  mode: string
+  recordsRead: number
+  validCount: number
+  issues: Array<{ table: 'plans' | 'orders'; recordId?: string; message: string }>
+  rows: BitablePreviewRow[]
+  truncated: boolean
+}
+
+const UNIT_MAPPING_OPTIONS = [
+  { value: 'box', label: '箱（按产品单箱重量）' },
+  { value: 'kilogram', label: '千克' },
+  { value: 'ton', label: '吨' },
+]
 
 function fieldSelectOptions(fieldNames: string[]) {
   return fieldNames.map((name) => ({ value: name, label: name }))
@@ -120,6 +153,28 @@ function HelpSelect({
       />
     </FieldFrame>
   )
+}
+
+function ManualValueAdder({ value, onChange, onAdd, placeholder }: { value: string; onChange: (value: string) => void; onAdd: () => void; placeholder: string }) {
+  return (
+    <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', maxWidth: '420px', alignItems: 'center' }}>
+      <input
+        style={{ flex: 1, padding: '0.375rem 0.625rem', fontSize: '0.875rem', borderRadius: '4px', border: '1px solid var(--border-subtle, #cbd5e1)' }}
+        placeholder={placeholder}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); onAdd() } }}
+      />
+      <Button onClick={onAdd}>添加</Button>
+    </div>
+  )
+}
+
+function quantityMappingPrompt(mapping: Record<string, string>) {
+  const hasLegacy = Boolean(mapping.totalQtyTon?.trim() || mapping.totalBoxQty?.trim() || mapping.qtyTon?.trim() || mapping.boxQty?.trim())
+  return hasLegacy
+    ? '当前使用旧版吨数列。若已改为「数量 + 单位」，请手动选择两列后再保存；系统不会自动改写旧版口径。'
+    : '请手动选择「数量」和「单位」两列；系统不会根据列名猜测，也不会自动改写旧版口径。'
 }
 
 function StatusSummary({
@@ -226,11 +281,19 @@ export function FeishuBitablePanel({
   const [planMapping, setPlanMapping] = useState<Record<string, string>>({})
   const [planProductMapping, setPlanProductMapping] = useState<Record<string, string>>({})
   const [planCustomerMapping, setPlanCustomerMapping] = useState<Record<string, string>>({})
+  const [planWarehouseMapping, setPlanWarehouseMapping] = useState<Record<string, string>>({})
+  const [planUnitMapping, setPlanUnitMapping] = useState<Record<string, string>>({})
   const [orderMapping, setOrderMapping] = useState<Record<string, string>>({})
   const [orderProductMapping, setOrderProductMapping] = useState<Record<string, string>>({})
   const [orderCustomerMapping, setOrderCustomerMapping] = useState<Record<string, string>>({})
+  const [orderWarehouseMapping, setOrderWarehouseMapping] = useState<Record<string, string>>({})
+  const [orderUnitMapping, setOrderUnitMapping] = useState<Record<string, string>>({})
   const [products, setProducts] = useState<Product[]>([])
   const [customers, setCustomers] = useState<Customer[]>([])
+  const [warehouses, setWarehouses] = useState<WarehouseRow[]>([])
+  const [preview, setPreview] = useState<BitablePreview | null>(null)
+  const [previewError, setPreviewError] = useState('')
+  const [previewingTable, setPreviewingTable] = useState<'plans' | 'orders' | null>(null)
   const [panel, setPanel] = useState<FeishuSettingsPanel | null>(() => (
     variant === 'settings' && canManage ? readFeishuSettingsPanel() : null
   ))
@@ -238,10 +301,18 @@ export function FeishuBitablePanel({
   const [customPlanProducts, setCustomPlanProducts] = useState<string[]>([])
   const [customOrderCustomers, setCustomOrderCustomers] = useState<string[]>([])
   const [customOrderProducts, setCustomOrderProducts] = useState<string[]>([])
+  const [customPlanWarehouses, setCustomPlanWarehouses] = useState<string[]>([])
+  const [customPlanUnits, setCustomPlanUnits] = useState<string[]>([])
+  const [customOrderWarehouses, setCustomOrderWarehouses] = useState<string[]>([])
+  const [customOrderUnits, setCustomOrderUnits] = useState<string[]>([])
   const [newPlanCustomer, setNewPlanCustomer] = useState('')
   const [newPlanProduct, setNewPlanProduct] = useState('')
   const [newOrderCustomer, setNewOrderCustomer] = useState('')
   const [newOrderProduct, setNewOrderProduct] = useState('')
+  const [newPlanWarehouse, setNewPlanWarehouse] = useState('')
+  const [newPlanUnit, setNewPlanUnit] = useState('')
+  const [newOrderWarehouse, setNewOrderWarehouse] = useState('')
+  const [newOrderUnit, setNewOrderUnit] = useState('')
   const [draftSavedAt, setDraftSavedAt] = useState('')
   const persistReadyRef = useRef(false)
   const formRef = useRef({
@@ -252,9 +323,13 @@ export function FeishuBitablePanel({
     planMapping,
     planProductMapping,
     planCustomerMapping,
+    planWarehouseMapping,
+    planUnitMapping,
     orderMapping,
     orderProductMapping,
     orderCustomerMapping,
+    orderWarehouseMapping,
+    orderUnitMapping,
   })
   const persistDraftNowRef = useRef<() => void>(() => undefined)
 
@@ -266,9 +341,13 @@ export function FeishuBitablePanel({
     planMapping,
     planProductMapping,
     planCustomerMapping,
+    planWarehouseMapping,
+    planUnitMapping,
     orderMapping,
     orderProductMapping,
     orderCustomerMapping,
+    orderWarehouseMapping,
+    orderUnitMapping,
   }
 
   useEffect(() => {
@@ -289,6 +368,14 @@ export function FeishuBitablePanel({
       .catch(() => {
         // Silently ignore
       })
+    rows<WarehouseRow>('/api/warehouses')
+      .then((data) => {
+        if (!active) return
+        setWarehouses(Array.isArray(data) ? data : [])
+      })
+      .catch(() => {
+        // A missing lookup must not silently manufacture a warehouse mapping.
+      })
     return () => {
       active = false
     }
@@ -302,9 +389,13 @@ export function FeishuBitablePanel({
     const nextPlanMapping = draft?.planMapping ?? next.mapping.plans
     const nextPlanProductMapping = draft?.planProductMapping ?? next.mapping.plans.productMapping ?? {}
     const nextPlanCustomerMapping = draft?.planCustomerMapping ?? next.mapping.plans.customerMapping ?? {}
+    const nextPlanWarehouseMapping = draft?.planWarehouseMapping ?? next.mapping.plans.warehouseMapping ?? {}
+    const nextPlanUnitMapping = draft?.planUnitMapping ?? next.mapping.plans.unitMapping ?? {}
     const nextOrderMapping = draft?.orderMapping ?? next.mapping.orders
     const nextOrderProductMapping = draft?.orderProductMapping ?? next.mapping.orders.productMapping ?? {}
     const nextOrderCustomerMapping = draft?.orderCustomerMapping ?? next.mapping.orders.customerMapping ?? {}
+    const nextOrderWarehouseMapping = draft?.orderWarehouseMapping ?? next.mapping.orders.warehouseMapping ?? {}
+    const nextOrderUnitMapping = draft?.orderUnitMapping ?? next.mapping.orders.unitMapping ?? {}
     setStatus(next)
     setAppId(draft?.appId ?? next.appId ?? '')
     setPlanTableId(nextPlanTableId)
@@ -312,9 +403,13 @@ export function FeishuBitablePanel({
     setPlanMapping(planFields.length ? constrainMappingToFieldNames(nextPlanMapping, planFields, PLAN_MAPPING_FIELDS) : { ...nextPlanMapping })
     setPlanProductMapping({ ...nextPlanProductMapping })
     setPlanCustomerMapping({ ...nextPlanCustomerMapping })
+    setPlanWarehouseMapping({ ...nextPlanWarehouseMapping })
+    setPlanUnitMapping({ ...nextPlanUnitMapping })
     setOrderMapping(orderFields.length ? constrainMappingToFieldNames(nextOrderMapping, orderFields, ORDER_MAPPING_FIELDS) : { ...nextOrderMapping })
     setOrderProductMapping({ ...nextOrderProductMapping })
     setOrderCustomerMapping({ ...nextOrderCustomerMapping })
+    setOrderWarehouseMapping({ ...nextOrderWarehouseMapping })
+    setOrderUnitMapping({ ...nextOrderUnitMapping })
     setBitableAppToken(draft?.bitableAppToken ?? '')
     setAppSecret('')
     setDraftSavedAt(draft?.updatedAt ?? '')
@@ -355,11 +450,15 @@ export function FeishuBitablePanel({
       planMapping,
       planProductMapping,
       planCustomerMapping,
+      planWarehouseMapping,
+      planUnitMapping,
       orderMapping,
       orderProductMapping,
       orderCustomerMapping,
+      orderWarehouseMapping,
+      orderUnitMapping,
     })
-  }, [appId, bitableAppToken, orderCustomerMapping, orderMapping, orderProductMapping, orderTableId, planCustomerMapping, planMapping, planProductMapping, planTableId, status])
+  }, [appId, bitableAppToken, orderCustomerMapping, orderMapping, orderProductMapping, orderTableId, orderUnitMapping, orderWarehouseMapping, planCustomerMapping, planMapping, planProductMapping, planTableId, planUnitMapping, planWarehouseMapping, status])
 
   const discoveredProductOptions = useMemo(() => {
     const selectedField = planMapping.product?.trim()
@@ -405,41 +504,44 @@ export function FeishuBitablePanel({
     return Array.from(new Set([...options, ...fromMapping, ...fromPlan, ...customOrderProducts])).filter(Boolean)
   }, [orderMapping.product, status, orderTableId, orderProductMapping, planProductMapping, customOrderProducts])
 
-  const autoMatchedProductId = useCallback((optionName: string): string => {
-    const direct = planProductMapping[optionName] || orderProductMapping[optionName]
-    if (direct) return direct
-    const normalized = optionName.normalize('NFKC').trim().replace(/\s+/g, '').toLowerCase()
-    const list = Array.isArray(products) ? products : []
-    const found = list.find((p) => {
-      const pName = (p.product_name || '').normalize('NFKC').trim().replace(/\s+/g, '').toLowerCase()
-      const pCode = (p.product_code || '').normalize('NFKC').trim().replace(/\s+/g, '').toLowerCase()
-      return pName === normalized || pCode === normalized || pName.includes(normalized) || normalized.includes(pName)
-    })
-    return found?.id ?? ''
-  }, [orderProductMapping, planProductMapping, products])
-
-  const autoMatchedCustomerId = useCallback((optionName: string): string => {
-    const direct = planCustomerMapping[optionName] || orderCustomerMapping[optionName]
-    if (direct) return direct
-    const normalized = optionName.normalize('NFKC').trim().replace(/\s+/g, '').toLowerCase()
-    const list = Array.isArray(customers) ? customers : []
-    const found = list.find((c) => {
-      const cName = (c.customer_name || '').normalize('NFKC').trim().replace(/\s+/g, '').toLowerCase()
-      const cCode = (c.customer_code || '').normalize('NFKC').trim().replace(/\s+/g, '').toLowerCase()
-      return cName === normalized || cCode === normalized || cName.includes(normalized) || normalized.includes(cName)
-    })
-    return found?.id ?? ''
-  }, [customers, orderCustomerMapping, planCustomerMapping])
+  const discoveredPlanWarehouseOptions = useMemo(() => {
+    const field = planMapping.warehouse?.trim()
+    return Array.from(new Set([
+      ...(field ? fieldOptionsForTable(status, planTableId, field) : []),
+      ...Object.keys(planWarehouseMapping),
+      ...customPlanWarehouses,
+    ])).filter(Boolean)
+  }, [customPlanWarehouses, planMapping.warehouse, planTableId, planWarehouseMapping, status])
+  const discoveredOrderWarehouseOptions = useMemo(() => {
+    const field = orderMapping.warehouse?.trim()
+    return Array.from(new Set([
+      ...(field ? fieldOptionsForTable(status, orderTableId, field) : []),
+      ...Object.keys(orderWarehouseMapping),
+      ...customOrderWarehouses,
+    ])).filter(Boolean)
+  }, [customOrderWarehouses, orderMapping.warehouse, orderTableId, orderWarehouseMapping, status])
+  const discoveredPlanUnitOptions = useMemo(() => {
+    const field = planMapping.unit?.trim()
+    return Array.from(new Set([
+      ...(field ? fieldOptionsForTable(status, planTableId, field) : []),
+      ...Object.keys(planUnitMapping),
+      ...customPlanUnits,
+    ])).filter(Boolean)
+  }, [customPlanUnits, planMapping.unit, planTableId, planUnitMapping, status])
+  const discoveredOrderUnitOptions = useMemo(() => {
+    const field = orderMapping.unit?.trim()
+    return Array.from(new Set([
+      ...(field ? fieldOptionsForTable(status, orderTableId, field) : []),
+      ...Object.keys(orderUnitMapping),
+      ...customOrderUnits,
+    ])).filter(Boolean)
+  }, [customOrderUnits, orderMapping.unit, orderTableId, orderUnitMapping, status])
 
   function handleAddPlanCustomer() {
     const trimmed = newPlanCustomer.trim()
     if (!trimmed) return
     if (!customPlanCustomers.includes(trimmed)) {
       setCustomPlanCustomers((prev) => [...prev, trimmed])
-    }
-    const autoId = autoMatchedCustomerId(trimmed)
-    if (autoId && !planCustomerMapping[trimmed]) {
-      setPlanCustomerMapping((prev) => ({ ...prev, [trimmed]: autoId }))
     }
     setNewPlanCustomer('')
   }
@@ -450,10 +552,6 @@ export function FeishuBitablePanel({
     if (!customPlanProducts.includes(trimmed)) {
       setCustomPlanProducts((prev) => [...prev, trimmed])
     }
-    const autoId = autoMatchedProductId(trimmed)
-    if (autoId && !planProductMapping[trimmed]) {
-      setPlanProductMapping((prev) => ({ ...prev, [trimmed]: autoId }))
-    }
     setNewPlanProduct('')
   }
 
@@ -462,10 +560,6 @@ export function FeishuBitablePanel({
     if (!trimmed) return
     if (!customOrderCustomers.includes(trimmed)) {
       setCustomOrderCustomers((prev) => [...prev, trimmed])
-    }
-    const autoId = planCustomerMapping[trimmed] || autoMatchedCustomerId(trimmed)
-    if (autoId && !orderCustomerMapping[trimmed]) {
-      setOrderCustomerMapping((prev) => ({ ...prev, [trimmed]: autoId }))
     }
     setNewOrderCustomer('')
   }
@@ -476,11 +570,13 @@ export function FeishuBitablePanel({
     if (!customOrderProducts.includes(trimmed)) {
       setCustomOrderProducts((prev) => [...prev, trimmed])
     }
-    const autoId = planProductMapping[trimmed] || autoMatchedProductId(trimmed)
-    if (autoId && !orderProductMapping[trimmed]) {
-      setOrderProductMapping((prev) => ({ ...prev, [trimmed]: autoId }))
-    }
     setNewOrderProduct('')
+  }
+
+  function addManualValue(value: string, setValue: (value: string) => void, setOptions: Dispatch<SetStateAction<string[]>>) {
+    const trimmed = value.trim()
+    if (trimmed) setOptions((current) => current.includes(trimmed) ? current : [...current, trimmed])
+    setValue('')
   }
 
   const stokaProductSelectOptions = useMemo(() => {
@@ -500,6 +596,13 @@ export function FeishuBitablePanel({
       label: `${c.customer_name}（${c.customer_code}）`,
     }))
   }, [customers])
+
+  const stokaWarehouseSelectOptions = useMemo(() => (Array.isArray(warehouses) ? warehouses : [])
+    .filter((warehouse) => warehouse.status === 'active')
+    .map((warehouse) => ({ value: warehouse.id, label: `${warehouse.warehouse_name}（${warehouse.port_name || warehouse.warehouse_code}）` })), [warehouses])
+  const customerNameById = useMemo(() => new Map(customers.map((customer) => [customer.id, customer.customer_name])), [customers])
+  const productNameById = useMemo(() => new Map(products.map((product) => [product.id, product.product_name])), [products])
+  const warehouseNameById = useMemo(() => new Map(warehouses.map((warehouse) => [warehouse.id, warehouse.warehouse_name])), [warehouses])
 
   const draftSections = feishuSettingsDraftSections(liveDraft)
 
@@ -540,8 +643,19 @@ export function FeishuBitablePanel({
   function applyTableId(raw: string, kind: 'plan' | 'order') {
     const locator = parseFeishuBitableLocator(raw)
     const tableId = locator.tableId ?? raw.trim()
-    if (kind === 'plan') setPlanTableId(tableId)
-    else setOrderTableId(tableId)
+    if (kind === 'plan') {
+      setPlanTableId(tableId)
+      setPlanProductMapping({})
+      setPlanCustomerMapping({})
+      setPlanWarehouseMapping({})
+      setPlanUnitMapping({})
+    } else {
+      setOrderTableId(tableId)
+      setOrderProductMapping({})
+      setOrderCustomerMapping({})
+      setOrderWarehouseMapping({})
+      setOrderUnitMapping({})
+    }
     if ((locator.kind === 'wiki' || locator.kind === 'base') && !bitableAppToken.trim()) {
       setBitableAppToken(raw)
     }
@@ -551,12 +665,20 @@ export function FeishuBitablePanel({
     setPlanTableId(tableId)
     const fieldNames = fieldNamesForTable(status, tableId)
     setPlanMapping((current) => constrainMappingToFieldNames(current, fieldNames, PLAN_MAPPING_FIELDS))
+    setPlanProductMapping({})
+    setPlanCustomerMapping({})
+    setPlanWarehouseMapping({})
+    setPlanUnitMapping({})
   }
 
   function selectOrderTable(tableId: string) {
     setOrderTableId(tableId)
     const fieldNames = fieldNamesForTable(status, tableId)
     setOrderMapping((current) => constrainMappingToFieldNames(current, fieldNames, ORDER_MAPPING_FIELDS))
+    setOrderProductMapping({})
+    setOrderCustomerMapping({})
+    setOrderWarehouseMapping({})
+    setOrderUnitMapping({})
   }
 
   function jumpToSettings() {
@@ -594,6 +716,8 @@ export function FeishuBitablePanel({
       setPlanMapping(planFields.length ? constrainMappingToFieldNames(resetPlans, planFields, PLAN_MAPPING_FIELDS) : { ...resetPlans })
       setPlanProductMapping({ ...(resetPlans.productMapping ?? {}) })
       setPlanCustomerMapping({ ...(resetPlans.customerMapping ?? {}) })
+      setPlanWarehouseMapping({ ...(resetPlans.warehouseMapping ?? {}) })
+      setPlanUnitMapping({ ...(resetPlans.unitMapping ?? {}) })
       return
     }
     const resetOrders = status.mapping.orders
@@ -601,6 +725,8 @@ export function FeishuBitablePanel({
     setOrderMapping(orderFields.length ? constrainMappingToFieldNames(resetOrders, orderFields, ORDER_MAPPING_FIELDS) : { ...resetOrders })
     setOrderProductMapping({ ...(resetOrders.productMapping ?? {}) })
     setOrderCustomerMapping({ ...(resetOrders.customerMapping ?? {}) })
+    setOrderWarehouseMapping({ ...(resetOrders.warehouseMapping ?? {}) })
+    setOrderUnitMapping({ ...(resetOrders.unitMapping ?? {}) })
   }
 
   async function savePanel(nextPanel: FeishuSettingsPanel) {
@@ -616,54 +742,32 @@ export function FeishuBitablePanel({
           orderTableId,
         }
       } else if (nextPanel === 'plan-mapping') {
-        const finalCustomerMapping = { ...planCustomerMapping }
-        for (const opt of discoveredPlanCustomerOptions) {
-          if (!finalCustomerMapping[opt]) {
-            const autoId = autoMatchedCustomerId(opt)
-            if (autoId) finalCustomerMapping[opt] = autoId
-          }
-        }
-        const finalProductMapping = { ...planProductMapping }
-        for (const opt of discoveredProductOptions) {
-          if (!finalProductMapping[opt]) {
-            const autoId = autoMatchedProductId(opt)
-            if (autoId) finalProductMapping[opt] = autoId
-          }
-        }
         payload = {
           mapping: {
             plans: {
-              ...planMapping,
-              productMapping: finalProductMapping,
-              customerMapping: finalCustomerMapping,
+              ...clearLegacyQuantityColumns(planMapping),
+              productMapping: { ...planProductMapping },
+              customerMapping: { ...planCustomerMapping },
+              warehouseMapping: { ...planWarehouseMapping },
+              unitMapping: { ...planUnitMapping },
             },
             orders: status?.mapping.orders ?? {},
           },
+          planTableId,
         }
       } else {
-        const finalOrderCustomerMapping = { ...orderCustomerMapping }
-        for (const opt of discoveredOrderCustomerOptions) {
-          if (!finalOrderCustomerMapping[opt]) {
-            const autoId = planCustomerMapping[opt] || autoMatchedCustomerId(opt)
-            if (autoId) finalOrderCustomerMapping[opt] = autoId
-          }
-        }
-        const finalOrderProductMapping = { ...orderProductMapping }
-        for (const opt of discoveredOrderProductOptions) {
-          if (!finalOrderProductMapping[opt]) {
-            const autoId = planProductMapping[opt] || autoMatchedProductId(opt)
-            if (autoId) finalOrderProductMapping[opt] = autoId
-          }
-        }
         payload = {
           mapping: {
             plans: status?.mapping.plans ?? {},
             orders: {
-              ...orderMapping,
-              productMapping: finalOrderProductMapping,
-              customerMapping: finalOrderCustomerMapping,
+              ...clearLegacyQuantityColumns(orderMapping),
+              productMapping: { ...orderProductMapping },
+              customerMapping: { ...orderCustomerMapping },
+              warehouseMapping: { ...orderWarehouseMapping },
+              unitMapping: { ...orderUnitMapping },
             },
           },
+          orderTableId,
         }
       }
       const saved = await putJson<unknown>('/api/feishu-bitable/settings', payload)
@@ -680,9 +784,13 @@ export function FeishuBitablePanel({
             planMapping,
             planProductMapping,
             planCustomerMapping,
+            planWarehouseMapping,
+            planUnitMapping,
             orderMapping,
             orderProductMapping,
             orderCustomerMapping,
+            orderWarehouseMapping,
+            orderUnitMapping,
           })
         : nextPanel === 'tables'
           ? buildFeishuSettingsDraft({
@@ -692,11 +800,15 @@ export function FeishuBitablePanel({
               planTableId: publicSaved.tables.plans.tableId ?? '',
               orderTableId: publicSaved.tables.orders.tableId ?? '',
               planMapping,
-              planProductMapping,
-              planCustomerMapping,
-              orderMapping,
-              orderProductMapping,
-              orderCustomerMapping,
+            planProductMapping,
+            planCustomerMapping,
+            planWarehouseMapping,
+            planUnitMapping,
+            orderMapping,
+            orderProductMapping,
+            orderCustomerMapping,
+            orderWarehouseMapping,
+            orderUnitMapping,
             })
           : nextPanel === 'plan-mapping'
             ? buildFeishuSettingsDraft({
@@ -708,9 +820,13 @@ export function FeishuBitablePanel({
                 planMapping: { ...publicSaved.mapping.plans },
                 planProductMapping: { ...(publicSaved.mapping.plans.productMapping ?? {}) },
                 planCustomerMapping: { ...(publicSaved.mapping.plans.customerMapping ?? {}) },
+                planWarehouseMapping: { ...(publicSaved.mapping.plans.warehouseMapping ?? {}) },
+                planUnitMapping: { ...(publicSaved.mapping.plans.unitMapping ?? {}) },
                 orderMapping,
                 orderProductMapping,
                 orderCustomerMapping,
+                orderWarehouseMapping,
+                orderUnitMapping,
               })
             : buildFeishuSettingsDraft({
                 status: publicSaved,
@@ -721,9 +837,13 @@ export function FeishuBitablePanel({
                 planMapping,
                 planProductMapping,
                 planCustomerMapping,
+                planWarehouseMapping,
+                planUnitMapping,
                 orderMapping: { ...publicSaved.mapping.orders },
                 orderProductMapping: { ...(publicSaved.mapping.orders.productMapping ?? {}) },
                 orderCustomerMapping: { ...(publicSaved.mapping.orders.customerMapping ?? {}) },
+                orderWarehouseMapping: { ...(publicSaved.mapping.orders.warehouseMapping ?? {}) },
+                orderUnitMapping: { ...(publicSaved.mapping.orders.unitMapping ?? {}) },
               })
       writeFeishuSettingsDraft(draftOwnerId, remaining)
       applyStatus(publicSaved, remaining)
@@ -785,19 +905,34 @@ export function FeishuBitablePanel({
     }
   }, [busy, loading, panel, planTableId, orderTableId, status])
 
-  async function sync() {
+  async function previewConversion(table: 'plans' | 'orders') {
+    setPreviewingTable(table)
+    setPreviewError('')
+    try {
+      const payload = await postJson<BitablePreview>('/api/feishu-bitable/preview', { table })
+      setPreview(payload)
+    } catch (previewRequestError) {
+      setPreview(null)
+      setPreviewError(requestErrorMessage(previewRequestError, '无法预览飞书换算'))
+    } finally {
+      setPreviewingTable(null)
+    }
+  }
+
+  async function sync(table?: 'plans' | 'orders') {
     setBusy(true)
     try {
-      const payload = await postJson<{ status?: unknown; summary?: FeishuBitablePublicStatus['lastSyncSummary'] }>('/api/feishu-bitable/sync', {})
+      const payload = await postJson<{ status?: unknown; summary?: FeishuBitablePublicStatus['lastSyncSummary'] }>('/api/feishu-bitable/sync', table ? { table } : {})
       if (!isFeishuBitablePublicStatus(payload.status)) throw new Error('同步后未返回真实接入状态')
       persistReadyRef.current = false
       applyStatus(payload.status, readFeishuSettingsDraft(draftOwnerId))
       persistReadyRef.current = true
       const issues = payload.summary?.mappingIssues ?? payload.status.lastSyncSummary?.mappingIssues ?? []
       if (issues.length) {
-        dispatchToast(`同步完成，但有 ${issues.length} 条记录未能写入。`, 'error')
+        dispatchToast(`${table === 'plans' ? '计划' : table === 'orders' ? '订单' : '计划和订单'}同步完成，但有 ${issues.length} 条记录未能写入。`, 'error')
       } else {
-        dispatchToast(payload.status.mode === 'mock' ? '已从本地 Mock 同步计划和订单，不是真实飞书数据。' : '已从飞书多维表格同步计划和订单。', payload.status.mode === 'mock' ? 'info' : 'success')
+        const scope = table === 'plans' ? '计划' : table === 'orders' ? '订单' : '计划和订单'
+        dispatchToast(payload.status.mode === 'mock' ? `已从本地 Mock 同步${scope}，不是真实飞书数据。` : `已从飞书多维表格同步${scope}。`, payload.status.mode === 'mock' ? 'info' : 'success')
       }
       await onSynced?.()
     } catch (syncError) {
@@ -830,8 +965,24 @@ export function FeishuBitablePanel({
       ? `从飞书列选择：${mappingSummary(orderMapping, ORDER_MAPPING_FIELDS)}`
       : '已读取飞书列，请从下拉选择匹配'
     : '请先试连接，再从下拉选择飞书列'
+  const valueMappingsComplete = (values: string[], mapping: Record<string, string>) => values.every((value) => Boolean(mapping[value]?.trim()))
+  const unitMappingSelected = (mapping: Record<string, string>) => Object.values(mapping).some((value) => UNIT_MAPPING_OPTIONS.some((unit) => unit.value === value))
   const canSavePlanMapping = mappingSelectionComplete(planMapping, PLAN_MAPPING_FIELDS, planFieldNames)
+    && (!usesQuantityUnitMapping(planMapping) || (
+      valueMappingsComplete(discoveredPlanCustomerOptions, planCustomerMapping)
+      && valueMappingsComplete(discoveredProductOptions, planProductMapping)
+      && valueMappingsComplete(discoveredPlanWarehouseOptions, planWarehouseMapping)
+      && unitMappingSelected(planUnitMapping)
+    ))
   const canSaveOrderMapping = mappingSelectionComplete(orderMapping, ORDER_MAPPING_FIELDS, orderFieldNames)
+    && (!usesQuantityUnitMapping(orderMapping) || (
+      valueMappingsComplete(discoveredOrderCustomerOptions, orderCustomerMapping)
+      && valueMappingsComplete(discoveredOrderProductOptions, orderProductMapping)
+      && valueMappingsComplete(discoveredOrderWarehouseOptions, orderWarehouseMapping)
+      && unitMappingSelected(orderUnitMapping)
+    ))
+  const canPreviewPlans = canManage && Boolean(status?.tables.plans.fieldMappingComplete) && usesQuantityUnitMapping(status?.mapping.plans)
+  const canPreviewOrders = canManage && Boolean(status?.tables.orders.fieldMappingComplete) && usesQuantityUnitMapping(status?.mapping.orders)
 
   const editorModal = variant === 'settings' && canManage && panel && status ? (
     <Modal
@@ -964,7 +1115,24 @@ export function FeishuBitablePanel({
                       key={`plan-${field.key}`}
                       label={field.title}
                       value={mappingSelectValue(planMapping[field.key], planFieldNames)}
-                      onChange={(value) => setPlanMapping((current) => ({ ...current, [field.key]: value }))}
+                      onChange={(value) => {
+                        setPlanMapping((current) => {
+                          const next = { ...current, [field.key]: value }
+                          if (field.key === 'quantity' || field.key === 'unit') {
+                            delete next.totalQtyTon
+                            delete next.totalBoxQty
+                          }
+                          if (field.key === 'totalQtyTon') {
+                            delete next.quantity
+                            delete next.unit
+                          }
+                          return next
+                        })
+                        if (field.key === 'customer') setPlanCustomerMapping({})
+                        if (field.key === 'product') setPlanProductMapping({})
+                        if (field.key === 'warehouse') setPlanWarehouseMapping({})
+                        if (field.key === 'unit') setPlanUnitMapping({})
+                      }}
                       options={fieldSelectOptions(planFieldNames)}
                       emptyLabel="请选择飞书列"
                       required={field.required}
@@ -986,7 +1154,7 @@ export function FeishuBitablePanel({
                         <HelpSelect
                           key={`plan-cust-opt-${optName}`}
                           label={optName}
-                          value={planCustomerMapping[optName] ?? autoMatchedCustomerId(optName)}
+                          value={planCustomerMapping[optName] ?? ''}
                           onChange={(val) => setPlanCustomerMapping((current) => ({ ...current, [optName]: val }))}
                           options={stokaCustomerSelectOptions}
                           emptyLabel="请选择 Stoka 客户"
@@ -1026,7 +1194,7 @@ export function FeishuBitablePanel({
                         <HelpSelect
                           key={`prod-opt-${optName}`}
                           label={optName}
-                          value={planProductMapping[optName] ?? autoMatchedProductId(optName)}
+                          value={planProductMapping[optName] ?? ''}
                           onChange={(val) => setPlanProductMapping((current) => ({ ...current, [optName]: val }))}
                           options={stokaProductSelectOptions}
                           emptyLabel="请选择 Stoka 产品"
@@ -1051,6 +1219,24 @@ export function FeishuBitablePanel({
                     <Button onClick={handleAddPlanProduct}>添加</Button>
                   </div>
                 </div>
+                {usesQuantityUnitMapping(planMapping) ? (
+                  <>
+                    <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
+                      <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>港口大仓映射</span>
+                      <span className="muted" style={{ fontSize: '0.8125rem', marginLeft: '0.5rem' }}>逐项手动选择 Stoka 港口大仓</span>
+                      {discoveredPlanWarehouseOptions.length ? <FormGrid>{discoveredPlanWarehouseOptions.map((name) => <HelpSelect key={`plan-wh-${name}`} label={name} value={planWarehouseMapping[name] ?? ''} onChange={(value) => setPlanWarehouseMapping((current) => ({ ...current, [name]: value }))} options={stokaWarehouseSelectOptions} emptyLabel="请选择 Stoka 港口大仓" required />)}</FormGrid> : <p className="muted">未读取到选项时可补充飞书中的实际仓库名称。</p>}
+                      <ManualValueAdder value={newPlanWarehouse} onChange={setNewPlanWarehouse} onAdd={() => addManualValue(newPlanWarehouse, setNewPlanWarehouse, setCustomPlanWarehouses)} placeholder="补充飞书仓库名称" />
+                    </div>
+                    <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
+                      <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>单位映射</span>
+                      <span className="muted" style={{ fontSize: '0.8125rem', marginLeft: '0.5rem' }}>逐项选择换算方式；桶、车暂不支持，保留为空会在预览中如实提示。</span>
+                      {discoveredPlanUnitOptions.length ? <FormGrid>{discoveredPlanUnitOptions.map((name) => <HelpSelect key={`plan-unit-${name}`} label={name} value={planUnitMapping[name] ?? ''} onChange={(value) => setPlanUnitMapping((current) => ({ ...current, [name]: value }))} options={UNIT_MAPPING_OPTIONS} emptyLabel="暂不映射" />)}</FormGrid> : <p className="muted">未读取到选项时可补充飞书中的实际单位。</p>}
+                      <ManualValueAdder value={newPlanUnit} onChange={setNewPlanUnit} onAdd={() => addManualValue(newPlanUnit, setNewPlanUnit, setCustomPlanUnits)} placeholder="补充飞书单位，例如：箱" />
+                    </div>
+                  </>
+                ) : (
+                  <p className="muted" style={{ marginTop: '1rem' }}>{quantityMappingPrompt(planMapping)}</p>
+                )}
               </>
             )}
           </>
@@ -1096,7 +1282,24 @@ export function FeishuBitablePanel({
                       key={`order-${field.key}`}
                       label={field.title}
                       value={mappingSelectValue(orderMapping[field.key], orderFieldNames)}
-                      onChange={(value) => setOrderMapping((current) => ({ ...current, [field.key]: value }))}
+                      onChange={(value) => {
+                        setOrderMapping((current) => {
+                          const next = { ...current, [field.key]: value }
+                          if (field.key === 'quantity' || field.key === 'unit') {
+                            delete next.qtyTon
+                            delete next.boxQty
+                          }
+                          if (field.key === 'qtyTon') {
+                            delete next.quantity
+                            delete next.unit
+                          }
+                          return next
+                        })
+                        if (field.key === 'customer') setOrderCustomerMapping({})
+                        if (field.key === 'product') setOrderProductMapping({})
+                        if (field.key === 'warehouse') setOrderWarehouseMapping({})
+                        if (field.key === 'unit') setOrderUnitMapping({})
+                      }}
                       options={fieldSelectOptions(orderFieldNames)}
                       emptyLabel="请选择飞书列"
                       required={field.required}
@@ -1127,7 +1330,7 @@ export function FeishuBitablePanel({
                         <HelpSelect
                           key={`order-cust-opt-${optName}`}
                           label={optName}
-                          value={orderCustomerMapping[optName] ?? autoMatchedCustomerId(optName)}
+                          value={orderCustomerMapping[optName] ?? ''}
                           onChange={(val) => setOrderCustomerMapping((current) => ({ ...current, [optName]: val }))}
                           options={stokaCustomerSelectOptions}
                           emptyLabel="请选择 Stoka 客户"
@@ -1176,7 +1379,7 @@ export function FeishuBitablePanel({
                         <HelpSelect
                           key={`order-prod-opt-${optName}`}
                           label={optName}
-                          value={orderProductMapping[optName] ?? autoMatchedProductId(optName)}
+                          value={orderProductMapping[optName] ?? ''}
                           onChange={(val) => setOrderProductMapping((current) => ({ ...current, [optName]: val }))}
                           options={stokaProductSelectOptions}
                           emptyLabel="请选择 Stoka 产品"
@@ -1201,6 +1404,24 @@ export function FeishuBitablePanel({
                     <Button onClick={handleAddOrderProduct}>添加</Button>
                   </div>
                 </div>
+                {usesQuantityUnitMapping(orderMapping) ? (
+                  <>
+                    <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
+                      <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>港口大仓映射</span>
+                      <span className="muted" style={{ fontSize: '0.8125rem', marginLeft: '0.5rem' }}>逐项手动选择 Stoka 港口大仓</span>
+                      {discoveredOrderWarehouseOptions.length ? <FormGrid>{discoveredOrderWarehouseOptions.map((name) => <HelpSelect key={`order-wh-${name}`} label={name} value={orderWarehouseMapping[name] ?? ''} onChange={(value) => setOrderWarehouseMapping((current) => ({ ...current, [name]: value }))} options={stokaWarehouseSelectOptions} emptyLabel="请选择 Stoka 港口大仓" required />)}</FormGrid> : <p className="muted">未读取到选项时可补充飞书中的实际仓库名称。</p>}
+                      <ManualValueAdder value={newOrderWarehouse} onChange={setNewOrderWarehouse} onAdd={() => addManualValue(newOrderWarehouse, setNewOrderWarehouse, setCustomOrderWarehouses)} placeholder="补充飞书仓库名称" />
+                    </div>
+                    <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
+                      <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>单位映射</span>
+                      <span className="muted" style={{ fontSize: '0.8125rem', marginLeft: '0.5rem' }}>逐项选择换算方式；桶、车暂不支持，保留为空会在预览中如实提示。</span>
+                      {discoveredOrderUnitOptions.length ? <FormGrid>{discoveredOrderUnitOptions.map((name) => <HelpSelect key={`order-unit-${name}`} label={name} value={orderUnitMapping[name] ?? ''} onChange={(value) => setOrderUnitMapping((current) => ({ ...current, [name]: value }))} options={UNIT_MAPPING_OPTIONS} emptyLabel="暂不映射" />)}</FormGrid> : <p className="muted">未读取到选项时可补充飞书中的实际单位。</p>}
+                      <ManualValueAdder value={newOrderUnit} onChange={setNewOrderUnit} onAdd={() => addManualValue(newOrderUnit, setNewOrderUnit, setCustomOrderUnits)} placeholder="补充飞书单位，例如：箱" />
+                    </div>
+                  </>
+                ) : (
+                  <p className="muted" style={{ marginTop: '1rem' }}>{quantityMappingPrompt(orderMapping)}</p>
+                )}
               </>
             )}
           </>
@@ -1240,6 +1461,39 @@ export function FeishuBitablePanel({
     </Modal>
   ) : null
 
+  const previewModal = preview || previewError ? (
+    <Modal open title={`${preview?.table === 'orders' ? '订单' : '计划'}换算预览（只读）`} onClose={() => { setPreview(null); setPreviewError('') }}>
+      <Stack compact>
+        <p>此操作只读取并校验飞书记录，不会写入计划、订单或库存。预览通过也不代表实际同步一定成功。</p>
+        {previewError ? <ErrorState title="无法生成预览" message={previewError} /> : null}
+        {preview ? (
+          <>
+            <p>读取 {preview.recordsRead} 条，成功换算 {preview.validCount} 条{preview.truncated ? '；结果已截断显示' : ''}。</p>
+            {preview.issues.length ? <ul>{preview.issues.map((issue, index) => <li key={`${issue.recordId ?? 'table'}-${index}`}>{issue.recordId ? `[${issue.recordId}] ` : ''}{issue.message}</li>)}</ul> : <p>未发现映射或换算问题。</p>}
+            {preview.rows.length ? (
+              <DataTable
+                compact
+                ariaLabel="飞书换算预览明细"
+                rows={preview.rows.map((row) => ({ ...row, id: row.recordId }))}
+                columns={[
+                  { key: 'recordId', title: '飞书记录', width: 'identity', render: (row) => String(row.recordId) },
+                  { key: 'date', title: '日期 / 月份', width: 'date', render: (row) => String(row.outboundDate ?? (row.planStartDate && row.planEndDate ? `${row.planStartDate} → ${row.planEndDate}` : row.planStartDate ?? '')) },
+                  { key: 'sourceQuantity', title: '数量', width: 'quantity', render: (row) => String(row.sourceQuantity) },
+                  { key: 'sourceUnit', title: '单位', width: 'status', render: (row) => String(row.sourceUnit) },
+                  { key: 'customerId', title: '客户', width: 'identity', render: (row) => customerNameById.get(String(row.customerId)) ?? String(row.customerId) },
+                  { key: 'productId', title: '产品', width: 'identity', render: (row) => productNameById.get(String(row.productId)) ?? String(row.productId) },
+                  { key: 'warehouseId', title: '大仓', width: 'identity', render: (row) => warehouseNameById.get(String(row.warehouseId)) ?? String(row.warehouseId) },
+                  { key: 'qtyTon', title: '换算吨数', width: 'quantity', render: (row) => String(row.qtyTon) },
+                  { key: 'boxQty', title: '箱数', width: 'quantity', render: (row) => String(row.boxQty) },
+                ]}
+              />
+            ) : null}
+          </>
+        ) : null}
+      </Stack>
+    </Modal>
+  ) : null
+
   return (
     <Panel title={title} titleHint={titleHint}>
       {loading ? <LoadingState message="正在读取飞书接入状态" /> : null}
@@ -1261,6 +1515,8 @@ export function FeishuBitablePanel({
               <FormActions inline>
                 <Button icon={<RefreshCw size={15} />} disabled={busy} onClick={() => void loadStatus()}>刷新状态</Button>
                 <Button icon={<Settings2 size={15} />} onClick={jumpToSettings}>连接飞书多维表格</Button>
+                {canPreviewPlans ? <Button disabled={previewingTable !== null} onClick={() => void previewConversion('plans')}>{previewingTable === 'plans' ? '正在预览…' : '预览计划换算'}</Button> : null}
+                {canPreviewOrders ? <Button disabled={previewingTable !== null} onClick={() => void previewConversion('orders')}>{previewingTable === 'orders' ? '正在预览…' : '预览订单换算'}</Button> : null}
                 {canSync ? <Button icon={<RefreshCw size={15} />} variant="primary" disabled={busy} onClick={() => void sync()}>同步计划和订单</Button> : null}
               </FormActions>
             ) : null}
@@ -1305,6 +1561,10 @@ export function FeishuBitablePanel({
               <FormActions inline>
                 <Button icon={<RefreshCw size={15} />} disabled={busy} onClick={() => void loadStatus()}>刷新状态</Button>
                 {canManage ? <Button icon={<Unplug size={15} />} disabled={busy} onClick={() => void probe()}>试连接</Button> : null}
+                {canPreviewPlans ? <Button disabled={previewingTable !== null} onClick={() => void previewConversion('plans')}>{previewingTable === 'plans' ? '正在预览…' : '预览计划换算'}</Button> : null}
+                {canPreviewOrders ? <Button disabled={previewingTable !== null} onClick={() => void previewConversion('orders')}>{previewingTable === 'orders' ? '正在预览…' : '预览订单换算'}</Button> : null}
+                {canSync && status.tables.plans.fieldMappingComplete ? <Button icon={<RefreshCw size={15} />} disabled={busy} onClick={() => void sync('plans')}>仅同步计划</Button> : null}
+                {canSync && status.tables.orders.fieldMappingComplete ? <Button icon={<RefreshCw size={15} />} disabled={busy} onClick={() => void sync('orders')}>仅同步订单</Button> : null}
                 {canSync ? <Button icon={<RefreshCw size={15} />} variant="primary" disabled={busy} onClick={() => void sync()}>同步计划和订单</Button> : null}
               </FormActions>
             </>
@@ -1312,6 +1572,7 @@ export function FeishuBitablePanel({
         </Stack>
       ) : null}
       {editorModal}
+      {previewModal}
     </Panel>
   )
 }

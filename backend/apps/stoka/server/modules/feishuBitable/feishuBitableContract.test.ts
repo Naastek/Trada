@@ -8,6 +8,7 @@ import {
   parseFieldMapping,
   storedBitableToken,
   unmappedRequiredFieldLabels,
+  unmappedRequiredOrderFieldLabels,
 } from './feishuBitableContract.js'
 
 describe('feishu bitable contract honesty', () => {
@@ -155,5 +156,19 @@ describe('feishu bitable contract honesty', () => {
     expect(mapping.plans.customerMapping).toEqual({ 正新: 'CUST-ZX' })
     expect(mapping.orders.productMapping).toEqual({ 起酥油: 'SKU-001' })
     expect(mapping.orders.customerMapping).toEqual({ 正新: 'CUST-ZX' })
+  })
+
+  it('requires manual quantity and unit fields for orders and verifies them after a probe', () => {
+    const mapping = parseFieldMapping({
+      orders: {
+        customer: '客户', warehouse: '大仓', product: '产品', outboundDate: '出货日期',
+        qtyTon: '', boxQty: '', remark: '', quantity: '数量', unit: '单位',
+      },
+    })
+    expect(unmappedRequiredOrderFieldLabels(mapping.orders, ['客户', '大仓', '产品', '出货日期', '数量'])).toEqual(['单位'])
+    expect(unmappedRequiredOrderFieldLabels(mapping.orders, null)).toEqual([])
+    expect(unmappedRequiredOrderFieldLabels(parseFieldMapping({
+      orders: { customer: '客户', warehouse: '大仓', product: '产品', outboundDate: '出货日期', qtyTon: '', boxQty: '', remark: '', quantity: '数量' },
+    }).orders, null)).toEqual(['单位'])
   })
 })
