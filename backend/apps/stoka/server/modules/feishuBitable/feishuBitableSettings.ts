@@ -21,9 +21,7 @@ import {
   storedBitableToken,
   unmappedRequiredOrderFieldLabels,
   unmappedRequiredPlanFieldLabels,
-  usesManualQuantityUnit,
 } from './feishuBitableContract.js'
-import { normalizeProductPackageUnit } from '../shared/productPackaging.js'
 import { createMockFeishuBitableClient } from './feishuBitableMockFixture.js'
 
 export type FeishuBitableRuntime = {
@@ -203,7 +201,7 @@ function tableCapability(input: {
   const missingFieldLabels = input.kind === 'plans'
     ? unmappedRequiredPlanFieldLabels(input.mapping.plans, discovered?.fieldNames ?? null)
     : unmappedRequiredOrderFieldLabels(input.mapping.orders, discovered?.fieldNames ?? null)
-  const mappingComplete = Boolean(input.tableId) && missingFieldLabels.length === 0
+  const mappingComplete = Boolean(input.tableId && discovered) && missingFieldLabels.length === 0
   return {
     configured: Boolean(input.tableId),
     tableId: input.tableId,
@@ -331,29 +329,6 @@ export async function saveBitableSettings(
   const mapping = input.mapping === undefined
     ? parseFieldMapping(current?.field_mapping_json)
     : parseFieldMapping(input.mapping)
-  const assertManualQuantityMode = (tableLabel: string, fieldMapping: typeof mapping.plans | typeof mapping.orders, legacyQuantityFields: string[]) => {
-    if (!usesManualQuantityUnit(fieldMapping)) return
-    if (!fieldMapping.quantity?.trim() || !fieldMapping.unit?.trim()) {
-      badRequest(`${tableLabel}的数量和单位必须同时选择`)
-    }
-    if (legacyQuantityFields.some((field) => field?.trim())) {
-      badRequest(`${tableLabel}不能同时配置手动数量单位与旧的吨数或箱数字段`)
-    }
-  }
-  const assertUnitMappings = (tableLabel: string, fieldMapping: typeof mapping.plans | typeof mapping.orders) => {
-    for (const [sourceUnit, targetUnit] of Object.entries(fieldMapping.unitMapping ?? {})) {
-      if (targetUnit === 'box' || targetUnit === 'kilogram' || targetUnit === 'ton') continue
-      if (targetUnit.startsWith('package:')) {
-        normalizeProductPackageUnit(targetUnit.slice('package:'.length))
-        continue
-      }
-      badRequest(`${tableLabel}的单位“${sourceUnit}”映射无效；请选择箱、千克、吨或产品包装单位`)
-    }
-  }
-  assertManualQuantityMode('计划', mapping.plans, [mapping.plans.totalQtyTon, mapping.plans.totalBoxQty])
-  assertManualQuantityMode('订单', mapping.orders, [mapping.orders.qtyTon, mapping.orders.boxQty])
-  assertUnitMappings('计划', mapping.plans)
-  assertUnitMappings('订单', mapping.orders)
   assertProductionCredentials(appId, appSecret)
   const updated = await pool.query<SettingsRow>(
     `update feishu_bitable_settings

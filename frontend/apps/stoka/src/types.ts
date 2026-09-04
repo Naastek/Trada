@@ -39,8 +39,13 @@ export type Product = {
   specification: string
   /** 包装单位；旧产品未返回时按“箱”兼容。 */
   package_unit?: string
-  box_weight_kg: string
-  box_conversion_rate: string
+  package_quantity?: string | null
+  measure_unit?: string
+  specification_notes?: string
+  /** 待配置资料不进入库存、计划、订单等业务计算。 */
+  storage_state?: 'ready' | 'pending'
+  box_weight_kg: string | null
+  box_conversion_rate: string | null
   shelf_life_days: number | null
   min_production_qty: string | null
   status: string

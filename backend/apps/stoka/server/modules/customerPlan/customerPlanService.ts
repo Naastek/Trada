@@ -119,11 +119,10 @@ export type CustomerPlanDemandRow = {
   product_name?: string
 }
 
-export const PLAN_MODELS = ['month_start_full', 'iso_week_linear', 'daily_linear'] as const
+export const PLAN_MODELS = ['iso_week_linear', 'daily_linear'] as const
 export type PlanModel = typeof PLAN_MODELS[number]
 export const DEFAULT_PLAN_MODEL: PlanModel = 'iso_week_linear'
 export const PLAN_MODEL_LABELS: Record<PlanModel, string> = {
-  month_start_full: '月线性',
   iso_week_linear: '周线性',
   daily_linear: '日线性',
 }
@@ -808,23 +807,6 @@ export function expandPlanSupplyDemands(
     if (totalDays <= 0) continue
     const bufferedRate = row.bufferedQtyTon / totalDays
     const splitRate = row.splitQtyTon / totalDays
-
-    if (planModel === 'month_start_full') {
-      const segmentDays = daysBetween(row.remainingStartDate, row.remainingEndDate) + 1
-      points.push({
-        demandId: pointId(row, planModel, row.remainingStartDate),
-        splitId: row.splitId,
-        customerId: row.customerId,
-        warehouseId: row.warehouseId,
-        productId: row.productId,
-        demandDate: row.remainingStartDate,
-        weekStart: startOfIsoWeek(row.remainingStartDate),
-        weekEnd: endOfIsoWeek(row.remainingStartDate),
-        bufferedQtyTon: bufferedRate * segmentDays,
-        splitQtyTon: splitRate * segmentDays,
-      })
-      continue
-    }
 
     if (planModel === 'daily_linear') {
       for (let cursor = row.remainingStartDate; cursor <= row.remainingEndDate; cursor = addDays(cursor, 1)) {

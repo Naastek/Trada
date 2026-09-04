@@ -68,8 +68,8 @@ function createAuditFailingPool() {
     if (normalized.startsWith('select 1 from warehouses where id = $1')) {
       return queryResult([{ exists: 1 }] as T[], 1)
     }
-    if (normalized.startsWith('select 1 from products where id = $1')) {
-      return queryResult([{ exists: 1 }] as T[], 1)
+    if (normalized.startsWith('select box_weight_kg from products where id = $1')) {
+      return queryResult([{ box_weight_kg: '16' }] as unknown as T[], 1)
     }
     if (normalized.startsWith('insert into operation_logs')) {
       throw new Error('audit log unavailable')
@@ -185,8 +185,8 @@ function createDeltaPool() {
     if (normalized.startsWith('select 1 from warehouses where id = $1')) {
       return queryResult([{ exists: 1 }] as T[], 1)
     }
-    if (normalized.startsWith('select 1 from products where id = $1')) {
-      return queryResult([{ exists: 1 }] as T[], 1)
+    if (normalized.startsWith('select box_weight_kg from products where id = $1')) {
+      return queryResult([{ box_weight_kg: '16' }] as unknown as T[], 1)
     }
     if (
       normalized.startsWith('select id, warehouse_id, product_id, on_hand_qty_ton') &&
@@ -283,8 +283,8 @@ function createConcurrentNewPairDeltaPool() {
     if (normalized.startsWith('select 1 from warehouses where id = $1')) {
       return queryResult([{ exists: 1 }] as T[], 1)
     }
-    if (normalized.startsWith('select 1 from products where id = $1')) {
-      return queryResult([{ exists: 1 }] as T[], 1)
+    if (normalized.startsWith('select box_weight_kg from products where id = $1')) {
+      return queryResult([{ box_weight_kg: '16' }] as unknown as T[], 1)
     }
     if (
       normalized.startsWith('select id, warehouse_id, product_id, on_hand_qty_ton') &&

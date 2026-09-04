@@ -2,6 +2,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_PLAN_MODEL,
+  PLAN_MODELS,
+  parsePlanModel,
   derivePlanLifecycleStatus,
   derivePlanRemainingWindow,
   expandPlanSupplyDemands,
@@ -183,15 +185,12 @@ describe('expandPlanSupplyDemands', () => {
     ])
   })
 
-  it('posts the remaining monthly plan to the remaining window start for the month-start model', () => {
-    const points = expandPlanSupplyDemands(
-      [supplyRow({ splitQtyTon: 300, bufferedQtyTon: 300 })],
-      'month_start_full',
-    )
-
-    expect(points.map((point) => [point.demandDate, point.bufferedQtyTon])).toEqual([
-      ['2026-06-01', 300],
-    ])
+  it('retires the monthly model and falls back to weekly for legacy preferences', () => {
+    expect(PLAN_MODELS).toEqual(['iso_week_linear', 'daily_linear'])
+    const model = parsePlanModel('month_start_full')
+    expect(model).toBe('iso_week_linear')
+    const points = expandPlanSupplyDemands([supplyRow({ splitQtyTon: 300, bufferedQtyTon: 300 })], model)
+    expect(points.map((point) => point.splitQtyTon)).toEqual([70, 70, 70, 70, 20])
   })
 
   it('splits the remaining plan by day for the daily model', () => {

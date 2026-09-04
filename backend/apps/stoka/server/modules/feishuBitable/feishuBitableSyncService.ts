@@ -13,11 +13,14 @@ import {
   type MappingIssue,
   parseFieldMapping,
 } from './feishuBitableContract.js'
-import { mapOrderRecords, mapPlanRecords, unwrapFeishuText } from './feishuBitableMapping.js'
+import { discoverTable } from './feishuBitableDiscovery.js'
+import type { FeishuBitableClient } from './feishuBitableClient.js'
+import { mapOrderRecords, mapPlanRecords } from './feishuBitableMapping.js'
 import {
   type FeishuBitableRuntime,
   credentialsConfigured,
   ensureSettingsRow,
+  getPublicStatus,
   recordProbeResult,
   recordSyncResult,
   resolveFeishuBitableClient,
@@ -57,37 +60,15 @@ export async function probeFeishuBitable(pool: Queryable, runtime: FeishuBitable
     const resolvedAppToken = await resolveStoredBitableAppToken(pool, resolved, settings)
     const tables = await client.listTables(resolvedAppToken)
     const discovered = []
+    const mapping = parseFieldMapping(settings.field_mapping_json)
     for (const table of tables) {
       const fields = await client.listFields(resolvedAppToken, table.tableId)
-      const fieldOptionMap = new Map<string, Set<string>>()
-      for (const field of fields) {
-        fieldOptionMap.set(field.fieldName, new Set(field.options ?? []))
-      }
-      try {
-        const sampleRecords = await client.listRecords(resolvedAppToken, table.tableId)
-        for (const record of sampleRecords.slice(0, 100)) {
-          for (const [key, val] of Object.entries(record.fields)) {
-            const str = unwrapFeishuText(val)
-            if (str && str.length < 50 && fieldOptionMap.has(key)) {
-              fieldOptionMap.get(key)!.add(str)
-            }
-          }
-        }
-      } catch {
-        // Sample records are optional
-      }
-
-      discovered.push({
-        tableId: table.tableId,
-        tableName: table.tableName,
-        fieldNames: fields.map((field) => field.fieldName),
-        fields: fields.map((field) => ({
-          fieldId: field.fieldId,
-          fieldName: field.fieldName,
-          type: field.type,
-          options: Array.from(fieldOptionMap.get(field.fieldName) ?? []),
-        })),
-      })
+      const records = await client.listRecords(resolvedAppToken, table.tableId)
+      const valueFieldNames = [
+        ...(table.tableId === settings.plan_table_id ? [mapping.plans.customer, mapping.plans.product, mapping.plans.warehouse] : []),
+        ...(table.tableId === settings.order_table_id ? [mapping.orders.customer, mapping.orders.product, mapping.orders.warehouse] : []),
+      ]
+      discovered.push(discoverTable(table, fields, records, valueFieldNames))
     }
     await recordProbeResult(pool, {
       status: resolved.mode === 'mock' ? 'pending_verification' : 'connected',
@@ -229,16 +210,38 @@ export async function syncFeishuBitable(
   const seenOrderIds = new Set<string>()
   const syncPlans = options.syncPlans !== false && Boolean(configured.planTableId)
   const syncOrders = options.syncOrders !== false && Boolean(configured.orderTableId)
-  if (syncPlans && unmappedRequiredPlanFieldLabels(configured.mapping.plans, null).length > 0) {
-    badRequest('请先试连接，再在「计划列映射」中用下拉选择飞书列')
-  }
-  if (syncOrders && unmappedRequiredOrderFieldLabels(configured.mapping.orders, null).length > 0) {
-    badRequest('请先试连接，再在「订单列映射」中用下拉选择飞书列')
-  }
-
   try {
-    if (syncPlans && configured.planTableId) {
-      const records = await client.listRecords(configured.appToken, configured.planTableId)
+    // Read the current schema and records once, before any business writes.
+    // Only inspect authorized/requested tables so plan and order sync stay independent.
+    const discovered = (await getPublicStatus(pool, runtime)).discoveredTables
+    const recordsByTable = new Map<string, Awaited<ReturnType<FeishuBitableClient['listRecords']>>>()
+    const blockedTables = new Set<'plans' | 'orders'>()
+    for (const table of ['plans', 'orders'] as const) {
+      const tableId = table === 'plans' ? configured.planTableId : configured.orderTableId
+      if (!tableId || !(table === 'plans' ? syncPlans : syncOrders)) continue
+      const fields = await client.listFields(configured.appToken, tableId)
+      const records = await client.listRecords(configured.appToken, tableId)
+      recordsByTable.set(tableId, records)
+      if (table === 'plans') plansRead = records.length
+      else ordersRead = records.length
+      const index = discovered.findIndex(item => item.tableId === tableId)
+      const refreshed = discoverTable({ tableId, tableName: discovered[index]?.tableName ?? tableId }, fields, records, [configured.mapping[table].customer, configured.mapping[table].product, configured.mapping[table].warehouse])
+      if (index < 0) discovered.push(refreshed)
+      else discovered[index] = refreshed
+      const missing = table === 'plans'
+        ? unmappedRequiredPlanFieldLabels(configured.mapping.plans, refreshed.fieldNames)
+        : unmappedRequiredOrderFieldLabels(configured.mapping.orders, refreshed.fieldNames)
+      if (missing.length) {
+        blockedTables.add(table)
+        issues.push({ table, message: `已刷新飞书字段与选项，请在${table === 'plans' ? '计划' : '订单'}列映射中重新选择：${missing.join('、')}` })
+      }
+    }
+    await recordProbeResult(pool, {
+      status: resolved.mode === 'mock' ? 'pending_verification' : 'connected',
+      tables: discovered,
+    })
+    if (syncPlans && configured.planTableId && !blockedTables.has('plans')) {
+      const records = recordsByTable.get(configured.planTableId)!
       plansRead = records.length
       for (const record of records) seenPlanIds.add(record.recordId)
       const mapped = await mapPlanRecords(pool, records, configured.mapping.plans)
@@ -257,8 +260,8 @@ export async function syncFeishuBitable(
         }
       }
 
-      const existingPlans = await pool.query<{ id: string; feishu_record_id: string }>(
-        `select id, feishu_record_id
+      const existingPlans = await pool.query<{ id: string; feishu_record_id: string; customer_id: string }>(
+        `select id, feishu_record_id, customer_id
          from customer_plans
          where source = $1
            and status <> 'deleted'
@@ -266,14 +269,14 @@ export async function syncFeishuBitable(
         [FEISHU_BITABLE_SOURCE],
       )
       for (const row of existingPlans.rows) {
-        if (seenPlanIds.has(row.feishu_record_id)) continue
+        if (seenPlanIds.has(row.feishu_record_id) || !canAccessCustomer(scope, row.customer_id)) continue
         await deleteCustomerPlan(pool, userId, row.id)
         plansRemoved += 1
       }
     }
 
-    if (syncOrders && configured.orderTableId) {
-      const records = await client.listRecords(configured.appToken, configured.orderTableId)
+    if (syncOrders && configured.orderTableId && !blockedTables.has('orders')) {
+      const records = recordsByTable.get(configured.orderTableId)!
       ordersRead = records.length
       for (const record of records) seenOrderIds.add(record.recordId)
       const mapped = await mapOrderRecords(pool, records, configured.mapping.orders)
@@ -292,8 +295,8 @@ export async function syncFeishuBitable(
         }
       }
 
-      const existingOrders = await pool.query<{ id: string; feishu_record_id: string }>(
-        `select id, feishu_record_id
+      const existingOrders = await pool.query<{ id: string; feishu_record_id: string; customer_id: string }>(
+        `select id, feishu_record_id, customer_id
          from actual_pickups
          where source = $1
            and status = 'posted'
@@ -301,7 +304,7 @@ export async function syncFeishuBitable(
         [FEISHU_BITABLE_SOURCE],
       )
       for (const row of existingOrders.rows) {
-        if (seenOrderIds.has(row.feishu_record_id)) continue
+        if (seenOrderIds.has(row.feishu_record_id) || !canAccessCustomer(scope, row.customer_id)) continue
         await deleteCustomerOrder(pool, userId, row.id)
         ordersRemoved += 1
       }

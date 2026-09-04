@@ -90,6 +90,10 @@
     "./styles.css": "./src/styles.css",
     "./styles/foundation.css": "./src/styles/foundation.css",
     "./styles/components.css": "./src/styles/components.css",
-    "./styles/shell.css": "./src/styles/shell.css"
+    "./styles/shell.css": "./src/styles/shell.css",
+    "./workspaceTabs": {
+      "types": "./src/workspaceTabs.tsx",
+      "default": "./src/workspaceTabs.tsx"
+    }
   }
 }

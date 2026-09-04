@@ -247,7 +247,7 @@ export async function createActualPickupTemplateWorkbook(pool: Queryable, custom
         '',
       ])
       orderRow.getCell(4).value = { formula: `IF(E${orderRow.number}="","",E${orderRow.number}-1)` }
-      orderRow.getCell(7).value = {
+      orderRow.getCell(7).value = row.box_weight_kg == null ? '重量换算待配置' : {
         formula: `IF(F${orderRow.number}="","",ROUND(F${orderRow.number}*${Number(row.box_weight_kg)}/1000,3))`,
       }
     }

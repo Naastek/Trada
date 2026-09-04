@@ -6,8 +6,7 @@ import { credentialsConfigured, loadSettingsRow, resolveFeishuBitableClient, run
 
 export type FeishuPreviewRow = {
   recordId: string
-  sourceQuantity: string
-  sourceUnit: string
+  sourceBoxQty: string
   customerId: string
   productId: string
   warehouseId: string
@@ -37,7 +36,7 @@ export async function previewFeishuBitable(pool: Queryable, runtime: FeishuBitab
   if (!appToken) badRequest('请先保存飞书多维表格链接')
   const mapping = parseFieldMapping(settings.field_mapping_json)
   const selected = mapping[table]
-  if (!selected.quantity?.trim() || !selected.unit?.trim()) badRequest('请先手动选择并保存数量列和单位列，再预览换算')
+  if (!selected.quantity?.trim()) badRequest('请先手动选择并保存箱数列，再预览换算')
   const records = await client.listRecords(appToken, tableId)
   const recordById = new Map(records.map(record => [record.recordId, record]))
   const rows: FeishuPreviewRow[] = []
@@ -45,8 +44,7 @@ export async function previewFeishuBitable(pool: Queryable, runtime: FeishuBitab
   const source = (recordId: string) => {
     const fields = recordById.get(recordId)?.fields ?? {}
     return {
-      sourceQuantity: unwrapFeishuText(fields[selected.quantity!]),
-      sourceUnit: unwrapFeishuText(fields[selected.unit!]),
+      sourceBoxQty: unwrapFeishuText(fields[selected.quantity]),
     }
   }
   if (table === 'plans') {

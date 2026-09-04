@@ -80,7 +80,7 @@ export function ShipmentImportMappingSettings({
 
   const productOptions = useMemo(
     () => products
-      .filter((product) => product.status === 'active')
+      .filter((product) => product.status === 'active' && product.storage_state !== 'pending')
       .map((product) => ({ value: product.id, label: `${product.product_name} · ${product.product_code}` })),
     [products],
   )

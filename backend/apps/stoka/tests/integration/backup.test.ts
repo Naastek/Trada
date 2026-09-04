@@ -722,6 +722,8 @@ function nestedErrorMessages(error: unknown): string[] {
 
 describe('backup api', () => {
   const businessBackupTables = [
+    'product_units',
+    'pending_product_specifications',
     'products',
     'customers',
     'product_customer_bindings',
@@ -1912,6 +1914,10 @@ describe('backup api', () => {
       tables: Record<string, unknown[]>
     }
     delete legacyPayload.tables.inventory_import_templates
+    delete legacyPayload.tables.product_units
+    delete legacyPayload.tables.pending_product_specifications
+    await agent.post('/api/product-units').send({ kind: 'package', name: '提' }).expect(201)
+    await agent.post('/api/products').send({ id: 'PENDING-LEGACY-RESTORE', productName: '旧备份后维护的待配置产品', packageQuantity: 2, measureUnit: 'L', packageUnit: '瓶' }).expect(201)
 
     await pool.query(
       `insert into inventory_import_templates
@@ -1938,10 +1944,29 @@ describe('backup api', () => {
     await agent.post(`/api/backups/${imported.body.row.id}/restore`).send({ confirmation: '确认恢复' }).expect(200)
 
     expect((await pool.query("select id from products where id = 'SKU-LEGACY-TEMP'")).rowCount).toBe(0)
+    expect((await pool.query("select name from product_units where kind = 'package' and name = '提'")).rows).toEqual([{ name: '提' }])
+    expect((await pool.query("select lifecycle from pending_product_specifications where id = 'PENDING-LEGACY-RESTORE'")).rows).toEqual([{ lifecycle: 'pending' }])
     expect((await pool.query("select id from inventory_import_templates where id = 'INV-IMPORT-TPL-PRESERVED'")).rows)
       .toEqual([{ id: 'INV-IMPORT-TPL-PRESERVED' }])
     expect((await pool.query("select token_hash from inventory_import_previews where token_hash = 'legacy-restore-preview'")).rowCount)
       .toBe(0)
+  })
+
+  it('backs up and restores pending product specifications independently of operational products', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    await agent.post('/api/products').send({ id: 'PENDING-BACKUP', productName: '备份待配置产品', packageQuantity: 2, measureUnit: 'L', packageUnit: '瓶' }).expect(201)
+    const backup = await agent.post('/api/backups').send({}).expect(201)
+    const payload = JSON.parse(await readFile(backup.body.row.filePath, 'utf8')) as { tables: Record<string, Array<Record<string, unknown>>> }
+    expect(payload.tables.pending_product_specifications.find((p) => p.id === 'PENDING-BACKUP')).toMatchObject({ lifecycle: 'pending', measure_unit: 'L' })
+    expect(payload.tables.products.some((p) => p.id === 'PENDING-BACKUP')).toBe(false)
+    await agent.patch('/api/products/PENDING-BACKUP').send({ packageQuantity: 9 }).expect(200)
+    await agent.post(`/api/backups/${backup.body.row.id}/restore`).send({ confirmation: '确认恢复' }).expect(200)
+    expect((await pool.query("select package_quantity, lifecycle from pending_product_specifications where id = 'PENDING-BACKUP'")).rows[0]).toMatchObject({ package_quantity: 2, lifecycle: 'pending' })
+    expect((await pool.query("select id from products where id = 'PENDING-BACKUP'")).rows).toEqual([])
+    const visible = (await agent.get('/api/products').expect(200)).body.rows.filter((p: { id: string }) => p.id === 'PENDING-BACKUP')
+    expect(visible).toHaveLength(1)
+    expect(visible[0].storage_state).toBe('pending')
   })
 
   it('keeps existing optional-table restore semantics when the optional table is absent', async () => {

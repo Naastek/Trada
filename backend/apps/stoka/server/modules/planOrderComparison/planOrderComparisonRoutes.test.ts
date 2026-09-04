@@ -92,7 +92,7 @@ describe('Stoka plan-order comparison routes', () => {
         from: '2026-05-01',
         to: '2026-05-31',
         grain: 'week',
-        planModel: 'month_start_full',
+        planModel: 'iso_week_linear',
       })
       .expect(200)
 
@@ -101,8 +101,8 @@ describe('Stoka plan-order comparison routes', () => {
       from: '2026-05-01',
       to: '2026-05-31',
       grain: 'week',
-      planModel: 'month_start_full',
-      planModelLabel: '月线性',
+      planModel: 'iso_week_linear',
+      planModelLabel: '周线性',
       summary: {
         plannedQtyTon: '310.000',
         orderQtyTon: '80.000',
@@ -126,24 +126,24 @@ describe('Stoka plan-order comparison routes', () => {
       warehouseName: '华南仓',
     })
     expect(response.body.rows[0].cells['2026-04-27']).toMatchObject({
-      plannedQtyTon: '310.000',
+      plannedQtyTon: '30.000',
       orderQtyTon: '0.000',
-      varianceQtyTon: '-310.000',
+      varianceQtyTon: '-30.000',
       fillRatePct: 0,
-      uncoveredPlannedQtyTon: '310.000',
+      uncoveredPlannedQtyTon: '30.000',
       status: 'no_order',
       orderCount: 0,
       planCount: 1,
     })
     expect(response.body.rows[0].cells['2026-05-04']).toMatchObject({
-      plannedQtyTon: '0.000',
+      plannedQtyTon: '70.000',
       orderQtyTon: '80.000',
-      varianceQtyTon: '80.000',
-      fillRatePct: null,
+      varianceQtyTon: '10.000',
+      fillRatePct: 114.3,
       uncoveredPlannedQtyTon: '0.000',
-      status: 'unplanned_order',
+      status: 'over_ordered',
       orderCount: 1,
-      planCount: 0,
+      planCount: 1,
     })
     expect(response.body.rows[0].cells['2026-05-04'].orders).toEqual([
       {
@@ -164,8 +164,8 @@ describe('Stoka plan-order comparison routes', () => {
       .query({
         from: '2026-05-01',
         to: '2026-05-31',
-        grain: 'month',
-        planModel: 'month_start_full',
+        grain: 'week',
+        planModel: 'iso_week_linear',
       })
       .expect(200)
 
@@ -179,39 +179,21 @@ describe('Stoka plan-order comparison routes', () => {
         rowCount: 1,
       },
     })
-    expect(response.body.rows[0].cells['2026-05'].orders).toEqual(expect.arrayContaining([
+    expect(response.body.rows[0].cells['2026-05-04'].orders).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: 'ORDER-PAST', customerId: 'CUST-1', customerName: '塔斯汀', qtyTon: '80.000' }),
       expect.objectContaining({ id: 'ORDER-OTHER', customerId: 'CUST-2', customerName: '正新鸡排', qtyTon: '999.000' }),
     ]))
   })
 
-  it('supports month aggregation for a three-month comparison range', async () => {
+  it('rejects retired month aggregation', async () => {
     const { server } = await createTestApp()
-
-    const response = await request(server)
-      .get('/api/plan-order-comparison')
-      .query({
-        customerId: 'CUST-1',
-        from: '2026-06-01',
-        to: '2026-08-31',
-        grain: 'month',
-      })
-      .expect(200)
-
-    expect(response.body).toMatchObject({
-      customerId: 'CUST-1',
-      from: '2026-06-01',
-      to: '2026-08-31',
-      grain: 'month',
-    })
-    expect(response.body.periods).toEqual([
-      { key: '2026-06', label: '2026/06', start: '2026-06-01', end: '2026-06-30' },
-      { key: '2026-07', label: '2026/07', start: '2026-07-01', end: '2026-07-31' },
-      { key: '2026-08', label: '2026/08', start: '2026-08-01', end: '2026-08-31' },
-    ])
+    const response = await request(server).get('/api/plan-order-comparison')
+      .query({ customerId: 'CUST-1', from: '2026-05-01', to: '2026-05-31', grain: 'month' })
+      .expect(400)
+    expect(response.text).toContain('对比汇总方式只能是 week 或 day')
   })
 
-  it('explains that long weekly ranges should use month aggregation', async () => {
+  it('asks to shorten long weekly ranges', async () => {
     const { server } = await createTestApp()
 
     const response = await request(server)
@@ -224,7 +206,7 @@ describe('Stoka plan-order comparison routes', () => {
       })
       .expect(400)
 
-    expect(response.text).toContain('按周最多展示 13 个自然周；当前范围跨 14 周，请改用按月汇总或缩短日期。')
+    expect(response.text).toContain('按周最多展示 13 个自然周；当前范围跨 14 周，请缩短日期。')
   })
 
   it('rejects comparison reads outside the user customer scope', async () => {
@@ -258,8 +240,8 @@ describe('Stoka plan-order comparison routes', () => {
       .query({
         from: '2026-05-01',
         to: '2026-05-31',
-        grain: 'month',
-        planModel: 'month_start_full',
+        grain: 'week',
+        planModel: 'iso_week_linear',
       })
       .expect(200)
 
@@ -267,7 +249,7 @@ describe('Stoka plan-order comparison routes', () => {
       plannedQtyTon: '310.000',
       orderQtyTon: '80.000',
     })
-    expect(response.body.rows[0].cells['2026-05'].orders).toEqual([
+    expect(response.body.rows[0].cells['2026-05-04'].orders).toEqual([
       expect.objectContaining({ customerId: 'CUST-1', customerName: '塔斯汀', qtyTon: '80.000' }),
     ])
   })

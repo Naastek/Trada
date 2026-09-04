@@ -18,6 +18,9 @@ CREATE TABLE IF NOT EXISTS products (
   product_family text NOT NULL,
   specification text NOT NULL DEFAULT '10kg/箱',
   package_unit text NOT NULL DEFAULT '箱',
+  package_quantity numeric(12,3),
+  measure_unit text NOT NULL DEFAULT 'kg',
+  specification_notes text NOT NULL DEFAULT '',
   box_weight_kg numeric(12,3) NOT NULL DEFAULT 10,
   base_unit text NOT NULL DEFAULT 'ton',
   box_conversion_rate numeric(12,3) NOT NULL,
@@ -27,6 +30,36 @@ CREATE TABLE IF NOT EXISTS products (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS product_units (
+  id text PRIMARY KEY,
+  kind text NOT NULL,
+  name text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT product_units_kind_name_unique UNIQUE (kind, name)
+);
+
+CREATE TABLE IF NOT EXISTS pending_product_specifications (
+  id text PRIMARY KEY,
+  product_code text NOT NULL,
+  product_name text NOT NULL,
+  product_family text NOT NULL,
+  specification text NOT NULL,
+  specification_notes text NOT NULL DEFAULT '',
+  package_unit text NOT NULL,
+  package_quantity numeric(12,3) NOT NULL,
+  measure_unit text NOT NULL,
+  shelf_life_days integer,
+  min_production_qty numeric(12,3),
+  status text NOT NULL DEFAULT 'active',
+  lifecycle text NOT NULL DEFAULT 'pending',
+  promoted_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT pending_product_specifications_lifecycle_check CHECK (lifecycle in ('pending', 'promoted', 'deleted'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS pending_product_specifications_active_code_unique ON pending_product_specifications(product_code) WHERE lifecycle = 'pending';
 
 CREATE TABLE IF NOT EXISTS customers (
   id text PRIMARY KEY,

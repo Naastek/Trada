@@ -55,7 +55,7 @@ describe('updateShipment', () => {
         if (sql.includes('for update')) return result([existing])
         if (sql === 'select value_json from parameters where key = $1') return result()
         if (sql === 'select kind from business_calendar_days where date = $1') return result()
-        if (sql === "select 1 from products where id = $1 and status = 'active'") return result([{ '?column?': 1 }])
+        if (sql === "select box_weight_kg from products where id = $1 and status = 'active' for share") return result([{ box_weight_kg: '16' }])
         if (sql === "select port_name from warehouses where id = $1 and status = 'active'") return result([{ port_name: '上海' }])
         if (sql.includes('update shipments')) {
           persistedValues = values
@@ -87,7 +87,7 @@ describe('updateShipment', () => {
         if (sql === 'select * from shipments where id = $1') return result([unlockedRead])
         if (sql === 'select value_json from parameters where key = $1') return result()
         if (sql === 'select kind from business_calendar_days where date = $1') return result()
-        if (sql === "select 1 from products where id = $1 and status = 'active'") return result([{ '?column?': 1 }])
+        if (sql === "select box_weight_kg from products where id = $1 and status = 'active' for share") return result([{ box_weight_kg: '16' }])
         if (sql === "select port_name from warehouses where id = $1 and status = 'active'") return result([{ port_name: '上海' }])
         if (sql.includes('update shipments')) return result()
         if (sql.includes('insert into operation_logs')) return result()
@@ -176,7 +176,7 @@ describe('undoShipmentInventoryEntry', () => {
           return result([{ has_newer: state.inventoryLockHeldBeforeGuard }])
         }
         if (sql === "select 1 from warehouses where id = $1 and status = 'active'") return result([{ '?column?': 1 }])
-        if (sql === "select 1 from products where id = $1 and status = 'active'") return result([{ '?column?': 1 }])
+        if (sql === "select box_weight_kg from products where id = $1 and status = 'active' for share") return result([{ box_weight_kg: '16' }])
         if (sql.includes('from inventories') && sql.includes('for update')) {
           return result([
             {

@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs'
+import { assertProductWeightConfigured } from '../shared/productPackaging.js'
 import { createHash, randomBytes } from 'node:crypto'
 import { badRequest, badRequestWithDetails, HttpError } from '../../shared/errors.js'
 import { parseDateOnly } from '../../shared/dates.js'
@@ -18,6 +19,7 @@ const importSource = 'alignment'
 const previewTokenTtlMs = 15 * 60 * 1_000
 
 type MasterRow = {
+  box_weight_kg: unknown
   warehouse_id: string
   warehouse_name: string
   warehouse_code: string
@@ -41,6 +43,7 @@ type WarehouseMaster = {
 }
 
 type ProductMaster = {
+  box_weight_kg: unknown
   id: string
   product_name: string
   product_code: string
@@ -242,7 +245,7 @@ async function getMasterRows(pool: Queryable): Promise<MasterRow[]> {
        order by warehouse_code`,
     ),
     pool.query<ProductMaster>(
-      `select id, product_name, product_code
+      `select id, product_name, product_code, box_weight_kg
        from products
        where status = 'active'
        order by product_code`,
@@ -278,6 +281,7 @@ async function getMasterRows(pool: Queryable): Promise<MasterRow[]> {
         product_id: product.id,
         product_name: product.product_name,
         product_code: product.product_code,
+        box_weight_kg: product.box_weight_kg,
         inventory_id: inventory?.id ?? null,
         on_hand_qty_ton: inventory?.on_hand_qty_ton ?? null,
         allocated_qty_ton: inventory?.allocated_qty_ton ?? null,
@@ -493,6 +497,10 @@ async function parseTemplateWorkbook(
       const master = mastersBySystemKey.get(systemKey(warehouseId, productId))
       if (!master) {
         errors.push({ ...errorContext, message: '模板映射的仓库或产品不属于系统启用主数据' })
+        continue
+      }
+      try { assertProductWeightConfigured(master) } catch (error) {
+        errors.push({ ...errorContext, message: error instanceof Error ? error.message : '产品重量换算待配置' })
         continue
       }
       if (quantityResult.error) {

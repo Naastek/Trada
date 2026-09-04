@@ -38,13 +38,13 @@ export function StokaFeishuFloatingSync({
 
       if (issuesCount > 0) {
         dispatchToast(
-          `飞书同步完成，部分数据异常：更新 ${plansCount} 计划、${ordersCount} 订单，有 ${issuesCount} 条记录未能写入。`,
+          `已刷新飞书字段与选项，部分数据异常：更新 ${plansCount} 计划、${ordersCount} 订单，有 ${issuesCount} 项同步问题，请在飞书连接设置中检查列映射与新增项目。`,
           'error',
         )
       } else {
         dispatchToast(
-          `飞书多维表格同步成功：已更新 ${plansCount} 条计划、${ordersCount} 条订单。`,
-          'success',
+          `${response.status.mode === 'mock' ? '本地 Mock（不是真实飞书）' : ''}已刷新飞书字段与选项并同步成功：已更新 ${plansCount} 条计划、${ordersCount} 条订单。`,
+          response.status.mode === 'mock' ? 'info' : 'success',
         )
       }
       await onSynced?.()
@@ -64,7 +64,7 @@ export function StokaFeishuFloatingSync({
         className={`stoka-feishu-floating__trigger ${syncing ? 'is-syncing' : ''}`}
         disabled={syncing}
         onClick={() => void handleSync()}
-        title={syncing ? '正在连接飞书多维表格同步数据...' : '点击重新连接飞书多维表格并刷新数据'}
+        title={syncing ? '正在连接飞书多维表格同步数据...' : '刷新飞书字段与选项，并同步计划和订单'}
         type="button"
       >
         <RefreshCw

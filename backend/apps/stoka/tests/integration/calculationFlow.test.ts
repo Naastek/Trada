@@ -181,7 +181,7 @@ describe('calculation flow', () => {
     await agent
       .post('/api/customer-plans')
       .send({
-        id: 'PLAN-THREE-MODELS',
+        id: 'PLAN-TWO-MODELS',
         customerId: 'CUST-001',
         productId: 'SKU-001',
         planStartDate: '2026-06-01',
@@ -194,7 +194,7 @@ describe('calculation flow', () => {
 
     await agent
       .post('/api/inventories')
-      .send({ id: 'INV-THREE-MODELS', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 200 })
+      .send({ id: 'INV-TWO-MODELS', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 200 })
       .expect(201)
 
     await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
@@ -208,14 +208,12 @@ describe('calculation flow', () => {
     expect(modelCounts.rows).toEqual([
       { plan_model: 'daily_linear', count: '10' },
       { plan_model: 'iso_week_linear', count: '3' },
-      { plan_model: 'month_start_full', count: '1' },
     ])
 
-    const monthStart = await agent.get('/api/shortages?planModel=month_start_full').expect(200)
-    expect(monthStart.body.rows.map((row: { demand_date: unknown; shortage_qty_ton: unknown }) => [
-      String(row.demand_date).slice(0, 10),
-      Number(row.shortage_qty_ton),
-    ])).toEqual([['2026-06-01', 100]])
+    const legacy = await agent.get('/api/shortages?planModel=month_start_full').expect(200)
+    const weekly = await agent.get('/api/shortages?planModel=iso_week_linear').expect(200)
+    expect(legacy.body).toEqual(weekly.body)
+    expect(legacy.body.planModel).toBe('iso_week_linear')
 
     const daily = await agent.get('/api/shortages?planModel=daily_linear').expect(200)
     expect(daily.body.rows).toHaveLength(10)

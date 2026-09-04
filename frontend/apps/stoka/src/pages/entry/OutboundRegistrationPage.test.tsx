@@ -221,7 +221,7 @@ describe('OutboundRegistrationPage', () => {
 
   it('shows plan-order comparison beside customer orders with the selected plan model', async () => {
     const user = userEvent.setup()
-    render(<OutboundRegistrationPage data={data} reload={async () => undefined} planModel="month_start_full" />)
+    render(<OutboundRegistrationPage data={data} reload={async () => undefined} planModel="daily_linear" />)
 
     await user.click(screen.getByRole('button', { name: '计划 vs 订单' }))
     expect(await screen.findByRole('heading', { name: '计划 vs 订单' })).toBeInTheDocument()
@@ -236,7 +236,7 @@ describe('OutboundRegistrationPage', () => {
       expect.stringContaining('customerId=CUST-001'),
     )
     expect(vi.mocked(requestJson)).toHaveBeenCalledWith(
-      expect.stringContaining('planModel=month_start_full'),
+      expect.stringContaining('planModel=daily_linear'),
     )
   })
 

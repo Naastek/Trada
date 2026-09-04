@@ -38,6 +38,9 @@ export const products = pgTable('products', {
   productFamily: text('product_family').notNull(),
   specification: text('specification').notNull().default('10kg/箱'),
   packageUnit: text('package_unit').notNull().default('箱'),
+  packageQuantity: numeric('package_quantity', { precision: 12, scale: 3 }),
+  measureUnit: text('measure_unit').notNull().default('kg'),
+  specificationNotes: text('specification_notes').notNull().default(''),
   boxWeightKg: numeric('box_weight_kg', { precision: 12, scale: 3 }).notNull().default('10'),
   baseUnit: text('base_unit').notNull().default('ton'),
   boxConversionRate: numeric('box_conversion_rate', { precision: 12, scale: 3 }).notNull(),
@@ -46,6 +49,36 @@ export const products = pgTable('products', {
   status: text('status').notNull().default('active'),
   ...timestamps,
 })
+
+export const productUnits = pgTable('product_units', {
+  id: text('id').primaryKey(),
+  kind: text('kind').notNull(),
+  name: text('name').notNull(),
+  ...timestamps,
+}, (table) => [unique('product_units_kind_name_unique').on(table.kind, table.name)])
+
+// Specifications without a known mass stay outside the operational product table.
+// Lifecycle markers retain identity after promotion/deletion without ghost rows.
+export const pendingProductSpecifications = pgTable('pending_product_specifications', {
+  id: text('id').primaryKey(),
+  productCode: text('product_code').notNull(),
+  productName: text('product_name').notNull(),
+  productFamily: text('product_family').notNull(),
+  specification: text('specification').notNull(),
+  specificationNotes: text('specification_notes').notNull().default(''),
+  packageUnit: text('package_unit').notNull(),
+  packageQuantity: numeric('package_quantity', { precision: 12, scale: 3 }).notNull(),
+  measureUnit: text('measure_unit').notNull(),
+  shelfLifeDays: integer('shelf_life_days'),
+  minProductionQty: numeric('min_production_qty', { precision: 12, scale: 3 }),
+  status: text('status').notNull().default('active'),
+  lifecycle: text('lifecycle').notNull().default('pending'),
+  promotedAt: timestamp('promoted_at', { withTimezone: true }),
+  ...timestamps,
+}, (table) => [
+  uniqueIndex('pending_product_specifications_active_code_unique').on(table.productCode).where(sql`${table.lifecycle} = 'pending'`),
+  check('pending_product_specifications_lifecycle_check', sql`${table.lifecycle} in ('pending', 'promoted', 'deleted')`),
+])
 
 export const customers = pgTable('customers', {
   id: text('id').primaryKey(),

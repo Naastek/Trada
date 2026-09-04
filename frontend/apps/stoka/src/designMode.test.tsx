@@ -128,7 +128,7 @@ describe('Stoka Design Mode', () => {
 
     expect(await findLazyPageHeading('全盘透视')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '全盘透视', level: 1 })).toHaveClass('sr-only')
-    const toolbar = screen.getByRole('toolbar', { name: '全盘透视视角切换' })
+    const toolbar = screen.getByRole('toolbar', { name: '工作台视角切换' })
     expect(within(toolbar).getByRole('tablist', { name: '工作台视角' })).toBeInTheDocument()
     await waitFor(() => {
       expect(within(toolbar).getByRole('status', { name: '数据同步状态' })).toHaveTextContent('已同步')
@@ -148,7 +148,7 @@ describe('Stoka Design Mode', () => {
     expect(screen.queryByRole('heading', { name: '总览', level: 1 })).not.toBeInTheDocument()
     expect(screen.queryByText(/总览：结论\/摘要/)).not.toBeInTheDocument()
     await waitFor(() => {
-      expect(within(screen.getByRole('toolbar', { name: '全盘透视视角切换' })).getByRole('status', { name: '数据同步状态' })).toHaveTextContent('已同步')
+      expect(within(screen.getByRole('toolbar', { name: '工作台视角切换' })).getByRole('status', { name: '数据同步状态' })).toHaveTextContent('已同步')
     })
     expect((await screen.findAllByText(/黄油鸡排客户/)).length).toBeGreaterThan(0)
 

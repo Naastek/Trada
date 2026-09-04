@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData, type User } from '../../types'
 import { SystemSettingsPage } from './SystemSettingsPage'
 
-const settingsStyles = readFileSync(resolve(__dirname, '../../styles/status-config.css'), 'utf8')
 const settingsResponsiveStyles = readFileSync(resolve(__dirname, '../../styles/settings-responsive.css'), 'utf8')
 const settingsSource = readFileSync(resolve(__dirname, 'SystemSettingsPage.tsx'), 'utf8')
 
@@ -57,12 +56,15 @@ function renderSettings({
   onRestoreCompleted = vi.fn(async () => undefined),
   canManageBackups = true,
   canManageParameters = true,
+  section,
 }: {
   reload?: () => Promise<void>
   onRestoreCompleted?: () => Promise<void>
   canManageBackups?: boolean
   canManageParameters?: boolean
+  section?: string
 } = {}) {
+  if (section) window.history.replaceState(null, '', `?view=settings&section=${section}`)
   return render(
     <SystemSettingsPage
       data={data}
@@ -80,6 +82,7 @@ function renderSettings({
 
 describe('SystemSettingsPage', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '?view=settings')
     vi.stubGlobal('fetch', vi.fn(async (input) => {
       if (String(input) === '/api/backups') {
         return new Response(JSON.stringify({ rows: data.backups }), {
@@ -99,33 +102,121 @@ describe('SystemSettingsPage', () => {
     vi.unstubAllGlobals()
   })
 
-  it('groups settings into preference admin and guide sections', () => {
-    const { container } = renderSettings()
-
-    expect(screen.getByRole('heading', { name: '个人偏好' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '管理员维护' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: '帮助指南' })).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '客户偏好' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '界面偏好' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '业务参数' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '连接飞书多维表格' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '备份管理' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Stoka 操作指南' })).toBeInTheDocument()
-
-    const layout = container.querySelector('.app-settings-layout')
-    expect(layout).toHaveClass('app-settings-layout--dashboard')
-    expect(Array.from(layout?.children ?? []).map((node) => (node as HTMLElement).dataset.settingsSection)).toEqual([
-      'preferences',
-      'admin',
-      'feishu',
-      'guide',
+  it('shows one category at a time and preserves the URL and unsaved preference inputs', async () => {
+    const actor = userEvent.setup()
+    renderSettings()
+    const nav = screen.getByRole('tablist', { name: '设置分类' })
+    expect(within(nav).getAllByRole('tab').map((button) => button.textContent)).toEqual([
+      '个人偏好', '业务规则', '飞书接入', '备份与恢复', '使用帮助',
     ])
-    expect(container.querySelector('#stoka-settings-feishu')).toBeInTheDocument()
-    expect(container.querySelector('[data-settings-section="preferences"] .settings-dashboard-group')).toBeInTheDocument()
-    expect(container.querySelector('[data-settings-section="admin"] .settings-dashboard-group')).toBeInTheDocument()
-    expect(settingsSource).toContain('<Section className="settings-dashboard-group" title="个人偏好">')
-    expect(settingsSource).toContain('<Section className="settings-dashboard-group" title="管理员维护">')
-    expect(settingsStyles).toMatch(/\.app-settings-layout--dashboard\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/s)
+    expect(screen.getByRole('heading', { name: '客户偏好' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '备份管理' })).not.toBeInTheDocument()
+    expect(fetch).not.toHaveBeenCalled()
+    await actor.click(screen.getByRole('checkbox', { name: '塔斯汀' }))
+    window.history.replaceState(null, '', '?view=settings&section=preferences&keep=yes#anchor')
+    await actor.click(within(nav).getByRole('tab', { name: '业务规则' }))
+    expect(screen.getByRole('heading', { name: '业务参数' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '客户偏好' })).not.toBeInTheDocument()
+    expect(window.location.search).toContain('section=parameters')
+    expect(window.location.search).toContain('keep=yes')
+    expect(window.location.hash).toBe('#anchor')
+    await actor.click(within(nav).getByRole('tab', { name: '个人偏好' }))
+    expect(screen.getByRole('checkbox', { name: '塔斯汀' })).toBeChecked()
+    expect(screen.queryByRole('heading', { name: '业务参数' })).not.toBeInTheDocument()
+  })
+
+  it.each(['parameters', 'backups', 'feishu', 'guide'])('restores the %s category after remount', (section) => {
+    const view = renderSettings({ section })
+    const labels: Record<string, string> = { parameters: '业务规则', backups: '备份与恢复', feishu: '飞书接入', guide: '使用帮助' }
+    view.unmount()
+    renderSettings()
+    expect(screen.getByRole('tab', { name: labels[section] })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByRole('heading', { name: '客户偏好' })).not.toBeInTheDocument()
+  })
+
+  it('restores categories on browser navigation', async () => {
+    renderSettings()
+    await act(async () => {
+      window.history.replaceState(null, '', '?view=settings&section=guide')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    expect(screen.getByRole('heading', { name: 'Stoka 操作指南' })).toBeVisible()
+    expect(screen.getByRole('tab', { name: '使用帮助' })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it.each(['unknown', 'backups', 'parameters', 'admin'])('falls back from inaccessible or invalid section %s', (section) => {
+    renderSettings({ section, canManageBackups: false, canManageParameters: false })
+    expect(screen.getByRole('heading', { name: '客户偏好' })).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: '业务规则' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: '备份与恢复' })).not.toBeInTheDocument()
+    expect(window.location.search).toContain('section=preferences')
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('normalizes invalid history entries even while the fallback tab is already selected', async () => {
+    renderSettings({ canManageBackups: false, canManageParameters: false })
+    for (const section of ['unknown', 'backups', 'parameters']) {
+      await act(async () => {
+        window.history.replaceState(null, '', `?view=settings&section=${section}&keep=yes#anchor`)
+        window.dispatchEvent(new PopStateEvent('popstate'))
+      })
+      expect(screen.getByRole('tab', { name: '个人偏好' })).toHaveAttribute('aria-selected', 'true')
+      expect(window.location.search).toBe('?view=settings&section=preferences&keep=yes')
+      expect(window.location.hash).toBe('#anchor')
+    }
+  })
+
+  it('maps the legacy admin section to business rules', () => {
+    renderSettings({ section: 'admin' })
+    expect(screen.getByRole('heading', { name: '业务参数' })).toBeInTheDocument()
+    expect(window.location.search).toContain('section=parameters')
+  })
+
+  it('closes a Feishu editor on browser category navigation and returns without a stale dialog', async () => {
+    const actor = userEvent.setup()
+    renderSettings({ section: 'feishu' })
+    await actor.click(await screen.findByRole('button', { name: '配置应用凭证' }))
+    expect(await screen.findByRole('dialog', { name: '配置飞书应用凭证' })).toBeVisible()
+    await act(async () => {
+      window.history.replaceState(null, '', '?view=settings&section=preferences')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await actor.click(screen.getByRole('tab', { name: '飞书接入' }))
+    expect(await screen.findByRole('button', { name: '配置应用凭证' })).toBeVisible()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(window.location.search).not.toContain('panel=')
+  })
+
+  it('cancels an unsubmitted restore confirmation when browser navigation leaves backups', async () => {
+    const actor = userEvent.setup()
+    renderSettings({ section: 'backups' })
+    await actor.click(await screen.findByRole('button', { name: '恢复' }))
+    expect(await screen.findByRole('dialog', { name: '确认恢复备份' })).toBeVisible()
+    await act(async () => {
+      window.history.replaceState(null, '', '?view=settings&section=preferences')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await actor.click(screen.getByRole('tab', { name: '备份与恢复' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/restore'))).toBe(false)
+  })
+
+  it('finishes an approved restore after switching categories', async () => {
+    const actor = userEvent.setup()
+    let complete!: (response: Response) => void
+    const pending = new Promise<Response>((resolve) => { complete = resolve })
+    vi.stubGlobal('fetch', vi.fn(async (url) => String(url).endsWith('/restore') ? pending : new Response(JSON.stringify({ rows: data.backups }), { status: 200 })))
+    const onRestoreCompleted = vi.fn(async () => undefined)
+    renderSettings({ section: 'backups', onRestoreCompleted })
+    await actor.click(await screen.findByRole('button', { name: '恢复' }))
+    const dialog = await screen.findByRole('dialog', { name: '确认恢复备份' })
+    await actor.type(within(dialog).getByRole('textbox'), '确认恢复')
+    await actor.click(within(dialog).getByRole('button', { name: '恢复备份' }))
+    await actor.click(screen.getByRole('tab', { name: '个人偏好' }))
+    await act(async () => { complete(new Response(JSON.stringify({ ok: true }), { status: 200 })) })
+    await waitFor(() => expect(onRestoreCompleted).toHaveBeenCalledTimes(1))
   })
 
   it('stacks preference panels before their controls become cramped on common desktop and mobile widths', () => {
@@ -135,7 +226,6 @@ describe('SystemSettingsPage', () => {
     expect(settingsResponsiveStyles).toMatch(/\.settings-customer-preference-control \.secondary-button\s*\{[^}]*white-space:\s*nowrap;/s)
     expect(settingsResponsiveStyles).toMatch(/\.settings-customer-filter-control\s*\{[^}]*flex-direction:\s*column;/s)
     expect(settingsResponsiveStyles).toMatch(/\.settings-customer-filter-option\s*\{[^}]*min-width:\s*0;[^}]*max-width:\s*100%;[^}]*white-space:\s*normal;/s)
-    expect(settingsResponsiveStyles).toMatch(/\.plan-model-floating > \.plan-model-floating__trigger\s*\{[^}]*height:\s*42px;[^}]*min-height:\s*42px;/s)
   })
 
   it('wraps admin-only display sections in the shared PermissionGate without changing predicates', () => {
@@ -143,7 +233,7 @@ describe('SystemSettingsPage', () => {
     expect(settingsSource).toContain('<PermissionGate allowed={canManageParameters}>')
     expect(settingsSource).toContain('<PermissionGate allowed={canManageBackups}>')
 
-    renderSettings({ canManageBackups: false, canManageParameters: false })
+    renderSettings({ section: 'feishu', canManageBackups: false, canManageParameters: false })
 
     expect(screen.queryByRole('heading', { name: '业务参数' })).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '连接飞书多维表格' })).toBeInTheDocument()
@@ -152,16 +242,13 @@ describe('SystemSettingsPage', () => {
     expect(screen.queryByRole('heading', { name: '备份管理' })).not.toBeInTheDocument()
   })
 
-  it('documents Feishu connection fields and scrolls to them from section=feishu', async () => {
+  it('opens Feishu directly from section=feishu and keeps its editor location', async () => {
     const user = userEvent.setup()
-    const scrollIntoView = vi.fn()
-    HTMLElement.prototype.scrollIntoView = scrollIntoView
     window.history.replaceState(null, '', '?view=settings&section=feishu')
 
     renderSettings()
 
     expect(document.getElementById('stoka-settings-feishu')).not.toBeNull()
-    expect(scrollIntoView).toHaveBeenCalled()
     expect(await screen.findByRole('button', { name: '配置应用凭证' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '配置多维表格' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '配置计划列映射' })).toBeInTheDocument()
@@ -183,7 +270,7 @@ describe('SystemSettingsPage', () => {
   })
 
   it('keeps shipment timing defaults out of system settings because they live on the shipment page', () => {
-    renderSettings({ canManageBackups: false })
+    renderSettings({ section: 'parameters', canManageBackups: false })
 
     expect(screen.queryByText('船期默认天数')).not.toBeInTheDocument()
     expect(screen.queryByText('可能延迟到港天数')).not.toBeInTheDocument()
@@ -201,7 +288,7 @@ describe('SystemSettingsPage', () => {
     vi.stubGlobal('fetch', fetchMock)
     const reload = vi.fn(async () => undefined)
 
-    renderSettings({ reload })
+    renderSettings({ reload, section: 'backups' })
 
     const fileInput = screen.getByLabelText('备份文件')
     expect(fileInput).toHaveClass('sr-only')
@@ -242,7 +329,7 @@ describe('SystemSettingsPage', () => {
       headers: { 'Content-Type': 'application/json' },
     })))
 
-    renderSettings()
+    renderSettings({ section: 'backups' })
 
     const failedFile = await screen.findByText('failed-backup.json')
     const failedRow = failedFile.closest('tr') as HTMLElement
@@ -271,7 +358,7 @@ describe('SystemSettingsPage', () => {
         headers: { 'Content-Type': 'application/json' },
       })
     }))
-    renderSettings({ reload, onRestoreCompleted })
+    renderSettings({ reload, onRestoreCompleted, section: 'backups' })
 
     await screen.findByText('stoka-backup.json')
     await user.click(screen.getByRole('button', { name: '恢复' }))
@@ -304,7 +391,7 @@ describe('SystemSettingsPage', () => {
         headers: { 'Content-Type': 'application/json' },
       })
     }))
-    renderSettings({ onRestoreCompleted })
+    renderSettings({ onRestoreCompleted, section: 'backups' })
 
     await screen.findByText('stoka-backup.json')
     await user.click(screen.getByRole('button', { name: '恢复' }))
@@ -346,7 +433,7 @@ describe('SystemSettingsPage', () => {
     })
     vi.stubGlobal('fetch', fetchMock)
     const reload = vi.fn(async () => undefined)
-    const view = renderSettings({ reload })
+    const view = renderSettings({ reload, section: 'backups' })
 
     await screen.findByText('stoka-backup.json')
     await user.upload(
@@ -400,7 +487,7 @@ describe('SystemSettingsPage', () => {
       toastMessages.push(event.detail.message)
     }) as EventListener)
 
-    renderSettings({ reload, canManageBackups: false })
+    renderSettings({ reload, canManageBackups: false, section: 'parameters' })
 
     const input = screen.getByLabelText('计划安全库存放大比例 当前值')
     expect(input).toHaveAttribute('min', '100')

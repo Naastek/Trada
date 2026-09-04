@@ -6,6 +6,8 @@ import {
   createGuidedCustomer,
   createCustomer,
   createProduct,
+  createProductUnit,
+  listProductUnits,
   createWarehouse,
   deleteCustomer,
   deleteProduct,
@@ -49,16 +51,33 @@ export function createMasterDataRoutes() {
   router.get('/products', requireAuth, async (request, response, next) => {
     try {
       const result = await request.pool.query(
-        `select id, product_code, product_name, product_family, specification, package_unit, box_weight_kg,
+        `select id, product_code, product_name, product_family, specification, specification_notes,
+                package_unit, package_quantity, measure_unit, box_weight_kg,
                 base_unit, box_conversion_rate, shelf_life_days, min_production_qty,
-                status, created_at, updated_at
+                status, created_at, updated_at, 'ready' as storage_state
          from products
+         union all
+         select id, product_code, product_name, product_family, specification, specification_notes,
+                package_unit, package_quantity, measure_unit, null::numeric as box_weight_kg,
+                'ton' as base_unit, null::numeric as box_conversion_rate, shelf_life_days, min_production_qty,
+                status, created_at, updated_at, 'pending' as storage_state
+         from pending_product_specifications where lifecycle = 'pending'
          order by product_code`,
       )
       response.json({ rows: result.rows })
     } catch (error) {
       next(error)
     }
+  })
+  router.get('/product-units', requireAuth, async (request, response, next) => {
+    try { response.json({ rows: await listProductUnits(request.pool) }) } catch (error) { next(error) }
+  })
+  router.post('/product-units', ...manageMasterData, async (request, response, next) => {
+    try {
+      response.status(201).json(await withAutomaticCalculation(request, async (client) => ({
+        row: await createProductUnit(client, request.currentUser?.id, request.body),
+      })))
+    } catch (error) { next(error) }
   })
   router.post('/products', ...manageMasterData, async (request, response, next) => {
     try {

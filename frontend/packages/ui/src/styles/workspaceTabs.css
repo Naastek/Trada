@@ -1,0 +1,51 @@
+/* Opt-in Page geometry: clip avoids an intermediate scroll container. */
+.workspace.trada-workspace-tabs-page {
+  overflow: clip;
+}
+
+.trada-workspace-tabs__bar {
+  position: sticky;
+  top: var(--trada-workspace-tabs-offset, 0px);
+  z-index: calc(var(--trada-z-mobile-header) - 1);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 8px 0;
+  background: var(--color-app-bg);
+  border-bottom: 1px solid var(--color-border-panel);
+}
+
+.trada-workspace-tabs__list {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding: 2px;
+}
+
+.trada-workspace-tabs__tab {
+  flex: 0 0 auto;
+  justify-content: center;
+}
+
+.trada-workspace-tabs__actions {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.trada-workspace-tabs__panel {
+  min-width: 0;
+}
+
+@media (max-width: 1023px) {
+  .trada-workspace-tabs__bar {
+    flex-wrap: wrap;
+  }
+
+  .trada-workspace-tabs__list .trada-workspace-tabs__tab {
+    min-height: 44px;
+  }
+}

@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import type { Product } from '../types'
-import { productSpec, ton } from './format'
+import { emptyData, type Product } from '../types'
+import { activeProducts, customerProducts, productSpec, ton } from './format'
 
 describe('business quantity formatting', () => {
+  it('excludes pending records from operational product choices even with a stale binding', () => {
+    const ready = { id: 'READY', status: 'active' } as Product
+    const pending = { id: 'PENDING', status: 'active', storage_state: 'pending' } as Product
+    const data = { ...emptyData, products: [ready, pending], bindings: [
+      { id: 'B1', customer_id: 'C1', product_id: 'READY' },
+      { id: 'B2', customer_id: 'C1', product_id: 'PENDING' },
+    ] }
+    expect(activeProducts(data)).toEqual([ready])
+    expect(customerProducts(data, 'C1')).toEqual([ready])
+  })
   it('keeps up to three meaningful ton decimals instead of rounding to whole tons', () => {
     expect(ton('0.012')).toBe('0.012')
     expect(ton('0.017')).toBe('0.017')

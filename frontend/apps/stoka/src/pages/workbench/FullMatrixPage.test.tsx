@@ -236,6 +236,8 @@ describe('FullMatrixPage', () => {
     render(<FullMatrixPage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
     await screen.findByRole('table', { name: '全盘透视矩阵' })
     await user.click(screen.getByRole('button', { name: /计划试算/ }))
+    await user.clear(screen.getByRole('textbox', { name: '塔斯汀试算比例（%）' }))
+    await user.type(screen.getByRole('textbox', { name: '塔斯汀试算比例（%）' }), '120')
     await user.click(screen.getByRole('button', { name: '应用到库存试算' }))
     await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => new URL(String(input), window.location.origin).searchParams.has('planScenario'))).toBe(true))
     expect(new URLSearchParams(window.location.search).get('planScenario')).toBe(JSON.stringify({ 'CUST-001': '120.00' }))

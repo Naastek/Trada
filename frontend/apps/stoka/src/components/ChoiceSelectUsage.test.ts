@@ -30,6 +30,11 @@ describe('ChoiceSelect usage', () => {
     expect(nativeSelects).toEqual([])
   })
 
+  it('does not narrow shared dropdown scroll areas with legacy table filter styles', () => {
+    const css = readFileSync(path.join(sourceRoot, 'styles/tables.css'), 'utf8')
+    expect(css).not.toMatch(/\.table-filter-options\s*\{[^}]*width:\s*max-content/s)
+  })
+
   it('keeps the unified import template selector on the shared SelectField', () => {
     const importModalSource = readFileSync(path.join(sourceRoot, 'pages/entry/InventoryTransitImportModal.tsx'), 'utf8')
 

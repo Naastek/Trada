@@ -52,7 +52,7 @@ export function ratio(value: unknown) {
 export function box(valueTon: unknown, product: Product | undefined) {
   if (!product) return '-'
   const boxWeightKg = n(product.box_weight_kg)
-  return Math.round(boxWeightKg > 0 ? (n(valueTon) * 1000) / boxWeightKg : 0).toLocaleString('zh-CN')
+  return boxWeightKg > 0 ? Math.round((n(valueTon) * 1000) / boxWeightKg).toLocaleString('zh-CN') : '待配置'
 }
 
 export function productPackageUnit(product: Pick<Product, 'package_unit'> | undefined) {
@@ -63,6 +63,7 @@ export function productSpec(product: Product | undefined) {
   if (!product) return '-'
   const boxWeightKg = n(product.box_weight_kg)
   const packageUnit = productPackageUnit(product)
+  if (boxWeightKg <= 0) return `${product.specification}，重量换算待配置`
   return `${product.specification}，${kg(boxWeightKg)} kg/${packageUnit}，${boxRate(boxWeightKg > 0 ? 1000 / boxWeightKg : 0)} ${packageUnit}/吨`
 }
 
@@ -208,7 +209,7 @@ export function valueText(value: unknown) {
 }
 
 export function activeProducts(data: AppData) {
-  return data.products.filter((product) => product.status === 'active')
+  return data.products.filter((product) => product.status === 'active' && product.storage_state !== 'pending')
 }
 
 export function activeCustomers(data: AppData) {
@@ -229,7 +230,7 @@ export function customerProducts(data: AppData, customerId: string) {
   const productIds = new Set(
     data.bindings.filter((binding) => binding.customer_id === customerId).map((binding) => binding.product_id),
   )
-  return data.products.filter((product) => productIds.has(product.id) && product.status === 'active')
+  return activeProducts(data).filter((product) => productIds.has(product.id))
 }
 
 export function optionLabel(options: Array<{ value: string; label: string }>, value: string) {

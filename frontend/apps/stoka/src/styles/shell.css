@@ -76,45 +76,6 @@
   gap: 5px;
 }
 
-.plan-model-floating {
-  position: fixed;
-  right: 18px;
-  bottom: 18px;
-  z-index: var(--trada-z-popover, 2147483000);
-  display: inline-grid;
-  gap: 6px;
-  width: 112px;
-  max-width: calc(100vw - 36px);
-  padding: 7px;
-  border: 1px solid var(--color-border-medium);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--color-surface) 94%, transparent);
-  color: var(--color-text);
-  box-shadow: var(--shadow-panel);
-}
-
-.permission-debug-floating ~ .plan-model-floating {
-  bottom: 86px;
-}
-
-.plan-model-floating__label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  white-space: nowrap;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--color-text-secondary);
-  text-align: center;
-  justify-content: center;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .plan-model-floating {
-    animation: trada-motion-popover-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);
-  }
-}
-
 @media (min-width: 1024px) {
   html,
   body {
@@ -123,37 +84,105 @@
   }
 }
 
-.stoka-feishu-floating {
+/* Stoka floating actions share a compact footprint; hidden content takes no gap. */
+.plan-model-floating,
+.stoka-feishu-floating,
+.stoka-plan-scenario {
   position: fixed;
-  top: 14px;
   right: 20px;
-  z-index: 90;
+  z-index: var(--trada-z-mobile-header);
+  width: max-content;
+  max-width: calc(100vw - 40px);
 }
 
-.stoka-feishu-floating__trigger {
+.plan-model-floating {
+  bottom: max(20px, env(safe-area-inset-bottom));
+}
+
+.permission-debug-floating ~ .plan-model-floating {
+  bottom: 86px;
+}
+
+.stoka-feishu-floating {
+  top: 14px;
+}
+
+.stoka-plan-scenario {
+  top: 58px;
+}
+
+.plan-model-floating__trigger,
+.stoka-feishu-floating__trigger,
+.stoka-plan-scenario .stoka-plan-scenario__trigger {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 12px;
+  justify-content: center;
+  gap: 0;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 10px;
   border: 1px solid var(--color-border-medium);
   border-radius: 8px;
-  background: color-mix(in srgb, var(--color-surface) 94%, transparent);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  color: var(--color-text);
-  font-size: 13px;
-  font-weight: 600;
+  background: var(--color-surface);
+  color: var(--color-brand);
   box-shadow: var(--shadow-panel);
   cursor: pointer;
-  transition: all 0.15s ease;
 }
 
-.stoka-feishu-floating__trigger:hover:not(:disabled) {
-  background: var(--color-surface);
-  border-color: var(--color-border-dark);
-  box-shadow: var(--shadow-panel);
-  transform: translateY(-1px);
+.plan-model-floating__trigger > svg,
+.stoka-feishu-floating__trigger > svg,
+.stoka-plan-scenario__trigger > svg {
+  flex: 0 0 auto;
+}
+
+.plan-model-floating__trigger strong,
+.plan-model-floating__trigger svg:last-child,
+.stoka-feishu-floating__label,
+.stoka-plan-scenario__trigger strong,
+.stoka-plan-scenario__trigger svg:last-child {
+  display: none;
+}
+
+.plan-model-floating__trigger strong,
+.stoka-feishu-floating__label,
+.stoka-plan-scenario__trigger strong {
+  color: var(--color-text);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Focus and an open selector remain usable without a mouse. */
+.plan-model-floating__trigger:is(:focus-visible, [aria-expanded='true']),
+.stoka-feishu-floating__trigger:focus-visible,
+.stoka-plan-scenario .stoka-plan-scenario__trigger:is(:focus-visible, [aria-expanded='true']) {
+  gap: 6px;
+}
+
+.plan-model-floating__trigger:is(:focus-visible, [aria-expanded='true']) strong,
+.plan-model-floating__trigger:is(:focus-visible, [aria-expanded='true']) svg:last-child,
+.stoka-feishu-floating__trigger:focus-visible .stoka-feishu-floating__label,
+.stoka-plan-scenario__trigger:is(:focus-visible, [aria-expanded='true']) strong,
+.stoka-plan-scenario__trigger:is(:focus-visible, [aria-expanded='true']) svg:last-child {
+  display: inline;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .plan-model-floating__trigger:hover,
+  .stoka-feishu-floating__trigger:hover,
+  .stoka-plan-scenario .stoka-plan-scenario__trigger:hover {
+    gap: 6px;
+    border-color: var(--color-brand);
+  }
+
+  .plan-model-floating__trigger:hover strong,
+  .plan-model-floating__trigger:hover svg:last-child,
+  .stoka-feishu-floating__trigger:hover .stoka-feishu-floating__label,
+  .stoka-plan-scenario__trigger:hover strong,
+  .stoka-plan-scenario__trigger:hover svg:last-child {
+    display: inline;
+  }
 }
 
 .stoka-feishu-floating__trigger:disabled {
@@ -161,33 +190,44 @@
   cursor: not-allowed;
 }
 
-.stoka-feishu-floating__icon {
-  flex-shrink: 0;
-  color: var(--color-brand);
-}
-
 .stoka-feishu-floating__icon--spinning {
   animation: stoka-spin 1s linear infinite;
 }
 
 @keyframes stoka-spin {
-  from {
-    transform: rotate(0deg);
+  to { transform: rotate(360deg); }
+}
+
+@media (max-width: 1023px) {
+  .plan-model-floating {
+    right: 12px;
+    bottom: max(12px, env(safe-area-inset-bottom));
   }
-  to {
-    transform: rotate(360deg);
+
+  .stoka-feishu-floating {
+    top: 10px;
+    right: 64px;
+  }
+
+  .stoka-plan-scenario {
+    top: 10px;
+    right: 116px;
   }
 }
 
-@media (max-width: 768px) {
-  .stoka-feishu-floating {
-    top: 10px;
-    right: 56px;
+@media (pointer: coarse), (max-width: 1023px) {
+  .plan-model-floating__trigger,
+  .stoka-feishu-floating__trigger,
+  .stoka-plan-scenario .stoka-plan-scenario__trigger {
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding-inline: 14px;
   }
-  .stoka-feishu-floating__trigger {
-    padding: 0 8px;
-  }
-  .stoka-feishu-floating__label {
-    display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stoka-feishu-floating__icon--spinning {
+    animation: none;
   }
 }

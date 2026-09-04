@@ -2,15 +2,16 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData } from '../../types'
 import { ProductPage, WarehousePage } from './MasterDataPage'
-import { postJson } from '../../api/client'
+import { postJson, rows, patchJson } from '../../api/client'
 
 vi.mock('../../api/client', () => ({
   deleteJson: vi.fn(),
   patchJson: vi.fn(),
   postJson: vi.fn(),
+  rows: vi.fn(),
 }))
 
 const masterData: AppData = {
@@ -34,6 +35,10 @@ const masterData: AppData = {
 const masterDataSource = readFileSync(resolve(__dirname, 'MasterDataPage.tsx'), 'utf8')
 
 describe('MasterDataPage', () => {
+  beforeEach(() => {
+    vi.resetAllMocks()
+    vi.mocked(rows).mockResolvedValue([])
+  })
   it('keeps master data lists as fixed data panels instead of collapsible sections', () => {
     expect(masterDataSource).not.toContain('CollapsiblePanel')
   })
@@ -57,14 +62,109 @@ describe('MasterDataPage', () => {
     await user.type(screen.getByLabelText('产品名称'), '桶装起酥油')
     await user.click(screen.getByRole('combobox', { name: '选择包装单位' }))
     await user.click(await screen.findByRole('option', { name: '桶' }))
-    await user.type(screen.getByLabelText('每包装净重 kg'), '20')
+    await user.type(screen.getByLabelText('每包装数值'), '20')
     await user.click(within(screen.getByRole('dialog', { name: '新增产品规格' })).getByRole('button', { name: '新增产品' }))
 
     expect(postJson).toHaveBeenCalledWith('/api/products', expect.objectContaining({
       productName: '桶装起酥油',
       packageUnit: '桶',
-      boxWeightKg: '20.000',
+      packageQuantity: '20.000',
+      measureUnit: 'kg',
     }))
+  })
+
+  it('uses the shared plus action to save and select a reusable unit without another dialog', async () => {
+    const user = userEvent.setup()
+    vi.mocked(postJson).mockResolvedValueOnce({ row: { kind: 'package', name: '包' } }).mockResolvedValueOnce({})
+    render(<ProductPage data={masterData} reload={vi.fn(async () => undefined)} />)
+    await user.click(screen.getByRole('button', { name: /新增产品/ }))
+    await user.type(screen.getByLabelText('产品名称'), '小包装')
+    await user.type(screen.getByLabelText('每包装数值'), '500')
+    await user.click(screen.getByRole('combobox', { name: '选择计量单位' }))
+    await user.click(screen.getByRole('option', { name: 'g' }))
+    await user.click(screen.getByRole('combobox', { name: '选择包装单位' }))
+    await user.click(screen.getByRole('button', { name: '新增包装单位' }))
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    expect(screen.getByLabelText('新增包装单位名称')).toHaveFocus()
+    await user.type(screen.getByLabelText('新增包装单位名称'), '包{Enter}')
+    expect(postJson).toHaveBeenCalledWith('/api/product-units', { kind: 'package', name: '包' })
+    expect(screen.getByRole('combobox', { name: '选择包装单位' })).toHaveTextContent('包')
+    expect(screen.getByText('500 g/包')).toBeInTheDocument()
+    expect(screen.getByLabelText('规格说明').tagName).toBe('OUTPUT')
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '新增产品' }))
+    expect(postJson).toHaveBeenLastCalledWith('/api/products', expect.objectContaining({ packageQuantity: '500.000', measureUnit: 'g', packageUnit: '包' }))
+  })
+
+  it('retains failed unit input and selection instead of showing false success', async () => {
+    const user = userEvent.setup()
+    vi.mocked(postJson).mockRejectedValueOnce(new Error('没有修改权限'))
+    render(<ProductPage data={masterData} reload={vi.fn(async () => undefined)} />)
+    await user.click(screen.getByRole('button', { name: /新增产品/ }))
+    await user.click(screen.getByRole('combobox', { name: '选择计量单位' }))
+    await user.click(screen.getByRole('button', { name: '新增计量单位' }))
+    await user.type(screen.getByLabelText('新增计量单位名称'), 'L')
+    await user.click(screen.getByRole('button', { name: '新增并选中' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('没有修改权限')
+    expect(screen.getByLabelText('新增计量单位名称')).toHaveValue('L')
+    expect(screen.getByRole('combobox', { name: '选择计量单位' })).toHaveTextContent('kg')
+  })
+
+  it('loads durable custom options and preserves unknown measurement without inventing kg', async () => {
+    const user = userEvent.setup()
+    vi.mocked(rows).mockResolvedValue([{ kind: 'measure', name: 'L' }])
+    render(<ProductPage data={masterData} reload={vi.fn(async () => undefined)} />)
+    await user.click(screen.getByRole('button', { name: /新增产品/ }))
+    await user.type(screen.getByLabelText('每包装数值'), '20')
+    await user.click(screen.getByRole('combobox', { name: '选择计量单位' }))
+    await user.click(await screen.findByRole('option', { name: 'L' }))
+    expect(screen.getByText('20 L/箱')).toBeInTheDocument()
+    expect(screen.getByText(/重量换算待配置/)).toBeInTheDocument()
+  })
+
+  it('does not resubmit a created product when list refresh fails', async () => {
+    const user = userEvent.setup()
+    vi.mocked(postJson).mockResolvedValue({})
+    const reload = vi.fn().mockRejectedValue(new Error('刷新失败'))
+    render(<ProductPage data={masterData} reload={reload} />)
+    await user.click(screen.getByRole('button', { name: /新增产品/ }))
+    await user.type(screen.getByLabelText('产品名称'), '刷新失败验收')
+    await user.type(screen.getByLabelText('每包装数值'), '16')
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '新增产品' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('产品已保存，但列表刷新失败')
+    await user.click(screen.getByRole('button', { name: '重新加载列表' }))
+    expect(postJson).toHaveBeenCalledTimes(1)
+  })
+
+  it('identifies pending product records and promotes through the same edit endpoint', async () => {
+    const user = userEvent.setup()
+    const pendingData: AppData = { ...masterData, products: [{ ...masterData.products[0],
+      id: 'PENDING-001', storage_state: 'pending', package_quantity: '2.000', measure_unit: 'L',
+      package_unit: '瓶', specification: '2 L/瓶', specification_notes: '', box_weight_kg: null, box_conversion_rate: null,
+    }] }
+    render(<ProductPage data={pendingData} reload={vi.fn(async () => undefined)} />)
+    expect(screen.getByText('待配置产品资料')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '编辑' }))
+    expect(screen.getByLabelText('每包装数值')).toHaveValue('2')
+    await user.click(screen.getByRole('combobox', { name: '选择计量单位' }))
+    await user.click(screen.getByRole('option', { name: 'kg' }))
+    await user.click(screen.getByRole('button', { name: '保存产品' }))
+    expect(patchJson).toHaveBeenCalledWith('/api/products/PENDING-001', expect.objectContaining({ packageQuantity: '2.000', measureUnit: 'kg', packageUnit: '瓶' }))
+  })
+
+  it('edits through one modal, generates the specification and retains legacy notes', async () => {
+    const user = userEvent.setup()
+    vi.mocked(patchJson).mockResolvedValueOnce({})
+    render(<ProductPage data={masterData} reload={vi.fn(async () => undefined)} />)
+    await user.click(screen.getByRole('button', { name: '编辑' }))
+    expect(screen.getByLabelText('备注')).toHaveValue('16kg/箱')
+    await user.clear(screen.getByLabelText('每包装数值'))
+    await user.type(screen.getByLabelText('每包装数值'), '0.016')
+    await user.click(screen.getByRole('combobox', { name: '选择计量单位' }))
+    await user.click(screen.getByRole('option', { name: '吨' }))
+    expect(screen.getByText('0.016 吨/箱')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '保存产品' }))
+    expect(patchJson).toHaveBeenCalledWith('/api/products/SKU-001', expect.objectContaining({ packageQuantity: '0.016', measureUnit: '吨', specificationNotes: '16kg/箱' }))
   })
 
   it('keeps product and warehouse management on separate pages', () => {

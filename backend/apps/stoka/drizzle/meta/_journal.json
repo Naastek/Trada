@@ -288,6 +288,13 @@
       "when": 1788499530388,
       "tag": "0040_ambiguous_ser_duncan",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1788505383034,
+      "tag": "0041_product_measurement",
+      "breakpoints": true
     }
   ]
 }

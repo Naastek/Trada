@@ -16,7 +16,7 @@ type PlanOrderComparisonSummary = {
   rowCount: number
 }
 
-type PlanOrderComparisonGrain = 'month' | 'week' | 'day'
+type PlanOrderComparisonGrain = 'week' | 'day'
 
 type PlanOrderComparisonStatus =
   | 'matched'
@@ -98,13 +98,11 @@ const DAY_MS = 86_400_000
 const GRAIN_OPTIONS: Array<{ value: PlanOrderComparisonGrain; label: string; description: string }> = [
   { value: 'day', label: '日', description: '每日一列，适合日线性口径和短周期核对。' },
   { value: 'week', label: '周', description: 'ISO 自然周一列，适合周线性口径。' },
-  { value: 'month', label: '月', description: '自然月一列，适合月线性口径和跨月范围。' },
 ]
 
 const GRAIN_LABELS: Record<PlanOrderComparisonGrain, string> = {
   day: '按日汇总',
   week: '按周汇总',
-  month: '按月汇总',
 }
 
 const STATUS_LABELS: Record<PlanOrderComparisonStatus, string> = {
@@ -136,7 +134,6 @@ function customerOptionLabel(customer: Customer) {
 }
 
 function preferredGrainForPlanModel(planModel: PlanModel): PlanOrderComparisonGrain {
-  if (planModel === 'month_start_full') return 'month'
   if (planModel === 'daily_linear') return 'day'
   return 'week'
 }
@@ -185,7 +182,16 @@ function isGrainAllowed(grain: PlanOrderComparisonGrain, from: string, to: strin
 function fallbackGrainForRange(preferred: PlanOrderComparisonGrain, from: string, to: string): PlanOrderComparisonGrain {
   if (isGrainAllowed(preferred, from, to)) return preferred
   if (isGrainAllowed('week', from, to)) return 'week'
-  return 'month'
+  return preferred
+}
+
+function rangeError(grain: PlanOrderComparisonGrain, from: string, to: string) {
+  const days = inclusiveDays(from, to)
+  if (days === null) return '请选择有效的起止日期，结束日期不能早于开始日期。'
+  if (grain === 'day' && days > 92) return '按日最多展示 92 天，请缩短日期。'
+  const weeks = inclusiveIsoWeeks(from, to)
+  if (grain === 'week' && weeks !== null && weeks > 13) return '按周最多展示 13 个自然周，请缩短日期。'
+  return ''
 }
 
 function emptyCell(): PlanOrderComparisonCell {
@@ -298,6 +304,13 @@ export function PlanOrderComparisonPanel({
 
   useEffect(() => {
     setActiveDetailRowId(null)
+    const validationError = rangeError(effectiveGrain, from, to)
+    if (validationError) {
+      setComparison(null)
+      setLoading(false)
+      setError(validationError)
+      return
+    }
     let cancelled = false
     setLoading(true)
     setError('')

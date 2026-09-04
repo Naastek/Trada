@@ -216,7 +216,7 @@ export function ShipmentImportWorkspace({
   mappingRevisionRef.current = mappingRevision
 
   const productOptions = useMemo(
-    () => products.filter((product) => product.status === 'active').map((product) => ({ value: product.id, label: `${product.product_name} · ${product.product_code}` })),
+    () => products.filter((product) => product.status === 'active' && product.storage_state !== 'pending').map((product) => ({ value: product.id, label: `${product.product_name} · ${product.product_code}` })),
     [products],
   )
   const warehouseOptions = useMemo(

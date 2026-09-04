@@ -115,12 +115,12 @@ describe('order line and plan line split', () => {
     )
     expect(Number(requirements.rows[0]?.count ?? 0)).toBe(0)
 
-    const monthStartWorklist = await agent
-      .get('/api/shortage-worklist?planModel=month_start_full&customerId=CUST-001&productId=SKU-001')
+    const weeklyWorklist = await agent
+      .get('/api/shortage-worklist?planModel=iso_week_linear&customerId=CUST-001&productId=SKU-001')
       .expect(200)
-    expect(monthStartWorklist.body.rows).toEqual([
+    expect(weeklyWorklist.body.rows).toEqual([
       expect.objectContaining({
-        planModel: 'month_start_full',
+        planModel: 'iso_week_linear',
         customerId: 'CUST-001',
         warehouseId: 'WH-001',
         productId: 'SKU-001',
@@ -130,7 +130,7 @@ describe('order line and plan line split', () => {
         suggestedAction: '确认调货或补充船期安排',
       }),
     ])
-    const monthStartWorklistRow = monthStartWorklist.body.rows[0]
+    const weeklyWorklistRow = weeklyWorklist.body.rows[0]
 
     const dailyWorklist = await agent
       .get('/api/shortage-worklist?planModel=daily_linear&customerId=CUST-001&productId=SKU-001')
@@ -142,15 +142,15 @@ describe('order line and plan line split', () => {
     })
 
     const updatedAlert = await agent
-      .patch(`/api/shortage-worklist/${monthStartWorklistRow.id}`)
+      .patch(`/api/shortage-worklist/${weeklyWorklistRow.id}`)
       .send({ status: 'in_progress' })
       .expect(200)
     expect(updatedAlert.body.row).toMatchObject({
-      id: monthStartWorklistRow.id,
+      id: weeklyWorklistRow.id,
       status: 'in_progress',
       reason: '近两周客户订单预测库存不足',
     })
-    const alertStatus = await pool.query<{ status: string }>('select status from alerts where id = $1', [monthStartWorklistRow.id])
+    const alertStatus = await pool.query<{ status: string }>('select status from alerts where id = $1', [weeklyWorklistRow.id])
     expect(alertStatus.rows[0]?.status).toBe('in_progress')
   })
 

@@ -147,10 +147,9 @@ describe('Stoka Feishu Bitable connector', () => {
           fields: {
             客户: '不存在的客户',
             产品: '土维艺起酥油',
-            计划开始日期: '2026-10-01',
-            计划结束日期: '2026-10-31',
-            计划总量吨: 16,
-            分摊模板: '默认模板',
+            月份: '2026-10',
+            港口大仓: '上海仓',
+            '数量（箱）': 1000,
           },
         }]
       },
@@ -170,7 +169,7 @@ describe('Stoka Feishu Bitable connector', () => {
       expect.objectContaining({
         table: 'plans',
         recordId: 'rec-unknown-customer',
-        message: expect.stringContaining('无法匹配'),
+        message: expect.stringContaining('尚未在设置中手动匹配'),
       }),
     ]))
     expect(synced.body.status.lastSyncStatus).toBe('failed')
@@ -294,6 +293,10 @@ describe('Stoka Feishu Bitable connector', () => {
     const customRecordId = 'rec-plan-direct-warehouse-001'
     const client: FeishuBitableClient = {
       ...createMockFeishuBitableClient(),
+      async listFields(_appToken, tableId) {
+        if (tableId !== MOCK_PLAN_TABLE_ID) return createMockFeishuBitableClient().listFields(_appToken, tableId)
+        return ['客户列', '月份列', '产品选项', '大仓列', '箱数列'].map((fieldName, i) => ({ fieldId: `custom-${i}`, fieldName, type: 'text' }))
+      },
       async listRecords(_appToken, tableId) {
         if (tableId !== MOCK_PLAN_TABLE_ID) return createMockFeishuBitableClient().listRecords(_appToken, tableId)
         return [{
@@ -303,7 +306,7 @@ describe('Stoka Feishu Bitable connector', () => {
             月份列: '2026-11-01',
             产品选项: '飞书酥油别名',
             大仓列: '上海仓',
-            数量吨: 32,
+            箱数列: 2000,
           },
         }]
       },
@@ -320,10 +323,12 @@ describe('Stoka Feishu Bitable connector', () => {
           planDate: '月份列',
           product: '产品选项',
           warehouse: '大仓列',
-          totalQtyTon: '数量吨',
+          quantity: '箱数列',
+          customerMapping: { 塔斯汀: 'CUST-001' },
           productMapping: {
-            飞书酥油别名: '土维艺起酥油',
+            飞书酥油别名: 'SKU-001',
           },
+          warehouseMapping: { 上海仓: 'WH-001' },
         },
         orders: {},
       },

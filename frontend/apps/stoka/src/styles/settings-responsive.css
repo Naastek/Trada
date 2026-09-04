@@ -113,34 +113,6 @@
     flex-direction: column;
   }
 
-  .plan-model-floating {
-    position: static;
-    width: 100%;
-    max-width: none;
-    margin-top: 14px;
-  }
-
-  .plan-model-floating > .plan-model-floating__trigger {
-    width: auto;
-    height: 42px;
-    min-height: 42px;
-    padding: 0 9px;
-  }
-
-  .plan-model-floating > .plan-model-floating__trigger strong {
-    max-width: 84px;
-    opacity: 1;
-  }
-
-  .plan-model-floating > .plan-model-floating__trigger svg:last-child {
-    max-width: 13px;
-    opacity: 1;
-  }
-
-  .permission-debug-floating ~ .plan-model-floating {
-    margin-top: 14px;
-  }
-
   .mobile-header__brand {
     min-width: 0;
     display: grid;
@@ -305,9 +277,4 @@
     transform: none !important;
   }
 
-  .plan-model-floating__trigger,
-  .plan-model-floating__trigger strong,
-  .plan-model-floating__trigger svg:last-child {
-    transition: none;
-  }
 }

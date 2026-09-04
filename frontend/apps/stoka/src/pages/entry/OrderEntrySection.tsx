@@ -67,7 +67,7 @@ type PickupImportSummary = {
 }
 
 function productOptionLabel(product: Product) {
-  return `${product.product_name} / ${product.specification} / ${kg(product.box_weight_kg)}kg/${productPackageUnit(product)}`
+  return `${product.product_name} / ${product.specification} / ${Number(product.box_weight_kg) > 0 ? `${kg(product.box_weight_kg)}kg/${productPackageUnit(product)}` : '重量换算待配置'}`
 }
 
 function orderStatus(row: ActualPickupRow) {

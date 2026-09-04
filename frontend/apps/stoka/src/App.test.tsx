@@ -105,14 +105,14 @@ async function openWorkbenchOverviewTab() {
   expect(screen.getByRole('tab', { name: '总览' })).toHaveAttribute('aria-selected', 'true')
   expect(screen.getByRole('heading', { name: '全盘透视', level: 1 })).toHaveClass('sr-only')
   expect(screen.queryByRole('heading', { name: '总览', level: 1 })).not.toBeInTheDocument()
-  expect(screen.getByRole('toolbar', { name: '全盘透视视角切换' })).toBeInTheDocument()
+  expect(screen.getByRole('toolbar', { name: '工作台视角切换' })).toBeInTheDocument()
   await expectWorkbenchToolbarSyncStatus()
   expect(screen.queryByText(/总览：结论\/摘要/)).not.toBeInTheDocument()
   await screen.findByRole('heading', { name: /本周/ })
 }
 
 async function expectWorkbenchToolbarSyncStatus() {
-  const toolbar = screen.getByRole('toolbar', { name: '全盘透视视角切换' })
+  const toolbar = screen.getByRole('toolbar', { name: '工作台视角切换' })
   expect(within(toolbar).getByRole('tablist', { name: '工作台视角' })).toBeInTheDocument()
   await waitFor(() => {
     expect(within(toolbar).getByRole('status', { name: '数据同步状态' })).toHaveTextContent('已同步')
@@ -418,6 +418,8 @@ describe('App account management', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '系统设置' }))
     expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    expect(requests).not.toContain('/api/backups')
+    await userEvent.click(await screen.findByRole('tab', { name: '备份与恢复' }))
     await waitFor(() => expect(requests).toContain('/api/backups'))
   })
 
@@ -489,6 +491,7 @@ describe('App account management', () => {
     })
 
     render(<App />)
+    await userEvent.click(await screen.findByRole('tab', { name: '备份与恢复' }))
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent(/备份.*加载失败/)
@@ -698,15 +701,13 @@ describe('App account management', () => {
     expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
   })
 
-  it('uses the unified segmented control for workbench subview tabs', () => {
-    const toolbarStart = appSource.indexOf('function renderWorkbenchToolbar')
-    const toolbarEnd = appSource.indexOf('function renderWorkbenchSubview')
-    const toolbarSource = appSource.slice(toolbarStart, toolbarEnd)
+  it('uses the shared workspace tabs for workbench views', () => {
+    const viewStart = appSource.indexOf('function renderSupplyWorkbenchView')
+    const viewEnd = appSource.indexOf('function renderActiveView', viewStart)
+    const viewSource = appSource.slice(viewStart, viewEnd)
 
-    expect(toolbarSource).toContain('<SegmentedControl')
-    expect(toolbarSource).toContain('role="tablist"')
-    expect(toolbarSource).not.toContain('result-tabs')
-    expect(toolbarSource).not.toContain('result-tab')
+    expect(viewSource).toContain('<WorkspaceTabsPage')
+    expect(viewSource).toContain('options={WORKBENCH_SUBVIEW_OPTIONS}')
     expect(appStyles).not.toContain('.result-tabs')
     expect(appStyles).not.toContain('.result-tab')
   })
@@ -762,6 +763,25 @@ describe('App account management', () => {
     expect(screen.getByRole('tab', { name: '总览' })).toHaveAttribute('aria-selected', 'true')
     expect(window.location.search).toBe('?view=full_matrix&subview=overview&filter=alerts')
     expect(window.location.hash).toBe('#summary')
+  })
+
+  it('restores workbench tabs on history navigation and validates invalid subviews', async () => {
+    window.history.replaceState(null, '', '/trada/stoka/?view=full_matrix&subview=overview&filter=alerts#summary')
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input) === '/api/me') return jsonResponse({ user: adminUser })
+      return rowsResponse()
+    })
+    render(<App />)
+    await screen.findByRole('tab', { name: '总览' })
+    for (const [subview, name, normalized] of [['warehouse_pool', '仓库产品池', 'warehouse_pool'], ['invalid', '矩阵', 'matrix'], ['invalid-again', '矩阵', 'matrix'], ['overview', '总览', 'overview']]) {
+      await act(async () => {
+        window.history.replaceState(null, '', `/trada/stoka/?view=full_matrix&subview=${subview}&filter=alerts#summary`)
+        window.dispatchEvent(new PopStateEvent('popstate'))
+      })
+      expect(screen.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true')
+      expect(window.location.search).toBe(`?view=full_matrix&subview=${normalized}&filter=alerts`)
+      expect(window.location.hash).toBe('#summary')
+    }
   })
 
   it('restores the SKU timeline drilldown selected in the URL', async () => {
@@ -1127,11 +1147,12 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('tab', { name: '业务规则' }))
     expect(screen.queryByRole('button', { name: '参数管理' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '系统设置' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '操作日志' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '业务参数' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '界面偏好' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '界面偏好' })).not.toBeInTheDocument()
     expect(screen.getByText('计划安全库存放大比例')).toBeInTheDocument()
     expect(screen.queryByText('船期默认天数')).not.toBeInTheDocument()
     expect(screen.queryByRole('group', { name: '主题' })).not.toBeInTheDocument()
@@ -1186,6 +1207,7 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('tab', { name: '使用帮助' }))
     expect(screen.getByRole('heading', { name: 'Stoka 操作指南' })).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: '打开操作指南' }))
@@ -1232,6 +1254,7 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('tab', { name: '使用帮助' }))
     expect(screen.getByRole('heading', { name: 'Stoka 操作指南' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '业务参数' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '备份管理' })).not.toBeInTheDocument()
@@ -1393,6 +1416,7 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('tab', { name: '备份与恢复' }))
     expect(screen.queryByRole('button', { name: '备份管理' })).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '备份管理' })).toBeInTheDocument()
     expect(await screen.findByText('stoka-backup.json')).toBeInTheDocument()
@@ -2617,6 +2641,7 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('tab', { name: '备份与恢复' }))
     await user.click(await screen.findByRole('button', { name: '恢复' }))
 
     expect(prompt).not.toHaveBeenCalled()
@@ -2694,6 +2719,7 @@ describe('App account management', () => {
 
     render(<App />)
     expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('tab', { name: '备份与恢复' }))
     const detachedWriteButton = screen.getByRole('button', { name: '立即备份' })
     await user.click(await screen.findByRole('button', { name: '恢复' }))
     const dialog = await screen.findByRole('dialog', { name: '确认恢复备份' })
@@ -2750,6 +2776,7 @@ describe('App account management', () => {
 
     render(<App />)
     expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('tab', { name: '备份与恢复' }))
     expect(window.localStorage.getItem('stoka:restore-relogin-required:USER-ADMIN')).toBeNull()
 
     await user.click(await screen.findByRole('button', { name: '立即备份' }))
@@ -2840,6 +2867,7 @@ describe('App account management', () => {
 
     const view = render(<App />)
     expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('tab', { name: '备份与恢复' }))
     await user.click(await screen.findByRole('button', { name: '恢复' }))
     const dialog = await screen.findByRole('dialog', { name: '确认恢复备份' })
     await user.type(within(dialog).getByRole('textbox'), '确认恢复')
@@ -2898,6 +2926,7 @@ describe('App account management', () => {
 
     render(<App />)
     expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('tab', { name: '备份与恢复' }))
     await user.click(await screen.findByRole('button', { name: '恢复' }))
     const dialog = await screen.findByRole('dialog', { name: '确认恢复备份' })
     await user.type(within(dialog).getByRole('textbox'), '确认恢复')

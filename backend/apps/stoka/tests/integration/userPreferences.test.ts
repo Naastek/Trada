@@ -79,6 +79,22 @@ describe('user customer preferences', () => {
       .expect(400)
   })
 
+  it('reads legacy monthly preferences as weekly and rejects new monthly preferences', async () => {
+    const { app, pool } = await createSeededTestApp()
+    await pool.query(`insert into user_preferences (user_id, default_plan_model)
+      values ('USER-JESSIE', 'month_start_full')
+      on conflict (user_id) do update set default_plan_model = excluded.default_plan_model`)
+    const planner = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
+    const me = await planner.get('/api/me').expect(200)
+    expect(me.body.user.defaultPlanModel).toBe('iso_week_linear')
+    await planner.put('/api/user-preferences/default-plan-model')
+      .send({ planModel: 'month_start_full' }).expect(400)
+    await planner.put('/api/user-preferences/default-plan-model')
+      .send({ planModel: 'daily_linear' }).expect(200)
+    const refreshed = await planner.get('/api/me').expect(200)
+    expect(refreshed.body.user.defaultPlanModel).toBe('daily_linear')
+  })
+
   it('lets users save default managed customers for page filters', async () => {
     const { app } = await createSeededTestApp()
     const planner = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)

@@ -1,6 +1,6 @@
 import { readAllowedSearchParam, replaceSearchParams, type SearchParamUpdates } from '@trada/shared/navigationState'
 
-export const STOKA_SETTINGS_SECTIONS = ['preferences', 'admin', 'feishu', 'guide'] as const
+export const STOKA_SETTINGS_SECTIONS = ['preferences', 'parameters', 'feishu', 'backups', 'guide'] as const
 export type StokaSettingsSection = (typeof STOKA_SETTINGS_SECTIONS)[number]
 
 export const FEISHU_SETTINGS_SECTION = 'feishu' as const
@@ -9,7 +9,8 @@ export const FEISHU_SETTINGS_PANELS = ['credentials', 'tables', 'plan-mapping', 
 export type FeishuSettingsPanel = (typeof FEISHU_SETTINGS_PANELS)[number]
 
 export function readSettingsSection(search?: string): StokaSettingsSection | null {
-  return readAllowedSearchParam('section', STOKA_SETTINGS_SECTIONS, search)
+  const section = readAllowedSearchParam('section', [...STOKA_SETTINGS_SECTIONS, 'admin'] as const, search)
+  return section === 'admin' ? 'parameters' : section
 }
 
 export function readFeishuSettingsPanel(search?: string): FeishuSettingsPanel | null {

@@ -26,6 +26,8 @@ describe('PlanModelSelector', () => {
     expect(trigger).toHaveAttribute('aria-expanded', 'true')
     const group = screen.getByRole('group', { name: '计划口径选项' })
     expect(group.parentElement).toBe(document.body)
+    expect(within(group).getAllByRole('button')).toHaveLength(2)
+    expect(within(group).queryByRole('button', { name: /月线性/ })).not.toBeInTheDocument()
     expect(within(group).queryByText('计划口径')).not.toBeInTheDocument()
     expect(within(group).queryByText('计划口径 · 备齐时点')).not.toBeInTheDocument()
     expect(within(group).getByRole('button', { name: /周线性 默认/ })).toHaveAttribute('aria-pressed', 'true')
@@ -42,32 +44,34 @@ describe('PlanModelSelector', () => {
 
   it('does not render save feedback inside the compact floating selector', async () => {
     const user = userEvent.setup()
-    render(<PlanModelSelector saving value="month_start_full" onChange={vi.fn()} />)
+    render(<PlanModelSelector saving value="daily_linear" onChange={vi.fn()} />)
 
     const selector = screen.getByRole('complementary', { name: '计划口径' })
 
     expect(within(selector).queryByText('保存中')).not.toBeInTheDocument()
     expect(selector.querySelector('.plan-model-floating__saving')).not.toBeInTheDocument()
-    expect(within(selector).getAllByText('月线性')).toHaveLength(1)
+    expect(within(selector).getAllByText('日线性')).toHaveLength(1)
 
-    await user.click(within(selector).getByRole('button', { name: /计划口径 月线性/ }))
+    await user.click(within(selector).getByRole('button', { name: /计划口径 日线性/ }))
 
     const group = screen.getByRole('group', { name: '计划口径选项' })
-    expect(within(group).getByRole('button', { name: /月线性/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(group).getByRole('button', { name: /日线性/ })).toHaveAttribute('aria-pressed', 'true')
     expect(within(group).queryByText('月初备齐')).not.toBeInTheDocument()
   })
 
-  it('keeps the floating plan selector compact, shifted right, and centered', () => {
-    const css = readFileSync(`${process.cwd()}/src/styles/trada-redesign.css`, 'utf8')
+  it('uses one compact floating style without hidden-label gaps or mobile stretching', () => {
+    const shell = readFileSync(`${process.cwd()}/src/styles/shell.css`, 'utf8')
+    const responsive = readFileSync(`${process.cwd()}/src/styles/settings-responsive.css`, 'utf8')
+    const redesign = readFileSync(`${process.cwd()}/src/styles/trada-redesign.css`, 'utf8')
 
-    expect(css).toContain('right: 12px;')
-    expect(css).toContain('width: min(148px, calc(100vw - 24px));')
-    expect(css).toContain('padding: 6px;')
-    expect(css).toContain('text-align: center;')
-    expect(css).toMatch(/\.plan-model-floating__trigger\s*\{[^}]*width:\s*34px;[^}]*height:\s*34px;[^}]*overflow:\s*hidden;/s)
-    expect(css).toMatch(/\.plan-model-floating__trigger:hover,\s*\.plan-model-floating__trigger:focus-visible,\s*\.plan-model-floating__trigger\[aria-expanded='true'\]\s*\{[^}]*width:\s*auto;/s)
-    expect(css).toMatch(/\.plan-model-floating__trigger\[aria-expanded='true'\] strong\s*\{[^}]*max-width:\s*84px;[^}]*opacity:\s*1;/s)
-    expect(css).toMatch(/\.plan-model-floating__trigger strong\s*\{[^}]*white-space:\s*nowrap;/s)
+    expect(shell).toMatch(/\.plan-model-floating__trigger,\s*\.stoka-feishu-floating__trigger,\s*\.stoka-plan-scenario \.stoka-plan-scenario__trigger\s*\{[^}]*justify-content: center;[^}]*gap: 0;[^}]*min-width: 36px;[^}]*height: 36px;/s)
+    expect(shell).toMatch(/\.plan-model-floating__trigger strong,\s*\.plan-model-floating__trigger svg:last-child,\s*\.stoka-feishu-floating__label,\s*\.stoka-plan-scenario__trigger strong,\s*\.stoka-plan-scenario__trigger svg:last-child\s*\{\s*display: none;/s)
+    expect(shell).toContain('@media (hover: hover) and (pointer: fine)')
+    expect(shell).toContain('z-index: var(--trada-z-mobile-header);')
+    expect(shell).toContain(":is(:focus-visible, [aria-expanded='true'])")
+    expect(responsive).not.toContain('.plan-model-floating')
+    expect(redesign).not.toContain('.plan-model-floating__trigger')
+    expect(redesign).toContain('width: min(148px, calc(100vw - 24px));')
   })
 
   it('dismisses the popover on outside click and Escape', async () => {

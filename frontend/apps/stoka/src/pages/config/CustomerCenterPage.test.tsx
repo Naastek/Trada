@@ -131,6 +131,14 @@ describe('CustomerCenterPage', () => {
     expect(payload).not.toHaveProperty('customerCode')
   })
 
+  it('does not offer pending product specifications as a customer supply product', async () => {
+    const user = userEvent.setup()
+    const pending = { ...customerCenterData.products[0], id: 'PENDING', product_name: '待配置容量产品', storage_state: 'pending' as const, box_weight_kg: null, box_conversion_rate: null }
+    render(<CustomerCenterPage data={{ ...customerCenterData, products: [pending] }} reload={vi.fn(async () => undefined)} />)
+    await user.click(screen.getByRole('button', { name: /新增客户/ }))
+    expect(within(screen.getByRole('dialog', { name: '新增客户' })).queryByText(/待配置容量产品/)).not.toBeInTheDocument()
+  })
+
   it('uses searchable customer rows with selected avatar and SKU count in the master pane', async () => {
     const user = userEvent.setup()
     const data: AppData = {

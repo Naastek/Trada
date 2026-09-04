@@ -1,3 +1,4 @@
+import type { CurrentUser, Queryable } from '../../shared/types.js'
 import { badRequest, forbidden } from '../../shared/errors.js'
 import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
 import {
@@ -18,6 +19,16 @@ import { probeFeishuBitable, syncFeishuBitable } from './feishuBitableSyncServic
 import { detectFeishuProductMappings } from './feishuBitableDetection.js'
 import { previewFeishuBitable } from './feishuBitablePreview.js'
 
+// Source values are mapping configuration for administrators, not ordinary readers.
+async function publicStatusForUser(pool: Queryable, runtime: FeishuBitableRuntime, user: CurrentUser | undefined) {
+  const status = await getPublicStatus(pool, runtime)
+  if (user?.role === 'admin') return status
+  return {
+    ...status,
+    discoveredTables: status.discoveredTables.map(table => ({ tableId: table.tableId, tableName: table.tableName, fieldNames: table.fieldNames })),
+  }
+}
+
 export function createFeishuBitableRoutes(runtime: FeishuBitableRuntime) {
   const router = createMutationAwareRouter()
   const readStatus = requireAnyPermission(
@@ -33,7 +44,7 @@ export function createFeishuBitableRoutes(runtime: FeishuBitableRuntime) {
 
   router.get('/feishu-bitable/status', requireAuth, readStatus, async (request, response, next) => {
     try {
-      response.json(await getPublicStatus(request.pool, runtime))
+      response.json(await publicStatusForUser(request.pool, runtime, request.currentUser))
     } catch (error) {
       next(error)
     }
@@ -49,7 +60,7 @@ export function createFeishuBitableRoutes(runtime: FeishuBitableRuntime) {
         orderTableId: request.body?.orderTableId,
         mapping: request.body?.mapping,
       })
-      response.json(await getPublicStatus(request.pool, runtime))
+      response.json(await publicStatusForUser(request.pool, runtime, request.currentUser))
     } catch (error) {
       next(error)
     }
@@ -58,7 +69,7 @@ export function createFeishuBitableRoutes(runtime: FeishuBitableRuntime) {
   router.post('/feishu-bitable/probe', ...manageSettings, async (request, response, next) => {
     try {
       await probeFeishuBitable(request.pool, runtime)
-      response.json(await getPublicStatus(request.pool, runtime))
+      response.json(await publicStatusForUser(request.pool, runtime, request.currentUser))
     } catch (error) {
       next(error)
     }
@@ -106,7 +117,7 @@ export function createFeishuBitableRoutes(runtime: FeishuBitableRuntime) {
         })
         return {
           summary,
-          status: await getPublicStatus(client, runtime),
+          status: await publicStatusForUser(client, runtime, request.currentUser),
         }
       }))
     } catch (error) {

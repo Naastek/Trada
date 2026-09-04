@@ -113,7 +113,7 @@ function currentMonthPlanPeriod() {
 
 function productLabel(product: Pick<Product, 'product_name' | 'product_code' | 'specification' | 'box_weight_kg' | 'package_unit'>) {
   const packageUnit = productPackageUnit(product)
-  return `${product.product_name}${product.product_code ? ` / ${product.product_code}` : ''}${product.specification ? ` / ${product.specification}` : ''} / ${n(product.box_weight_kg)}kg/${packageUnit}`
+  return `${product.product_name}${product.product_code ? ` / ${product.product_code}` : ''}${product.specification ? ` / ${product.specification}` : ''} / ${n(product.box_weight_kg) > 0 ? `${n(product.box_weight_kg)}kg/${packageUnit}` : '重量换算待配置'}`
 }
 
 function buildTemplateSplit(

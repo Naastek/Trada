@@ -53,14 +53,15 @@ describe('feishu bitable UI contract', () => {
     })
   })
 
-  it('requires both manual quantity and unit columns for the new table shape, while retaining an explicit legacy tonnes mapping', () => {
+  it('requires box quantity without a source unit or legacy tonnes mapping', () => {
+    expect(PLAN_MAPPING_FIELDS.map((field) => field.key)).toEqual(['customer', 'product', 'planDate', 'warehouse', 'quantity'])
     const fields = ['客户', '产品', '月份', '仓库', '数量', '单位', '吨数']
     expect(mappingSelectionComplete({
       customer: '客户', product: '产品', planDate: '月份', warehouse: '仓库', totalQtyTon: '吨数',
-    }, PLAN_MAPPING_FIELDS, fields)).toBe(true)
+    }, PLAN_MAPPING_FIELDS, fields)).toBe(false)
     expect(mappingSelectionComplete({
       customer: '客户', product: '产品', planDate: '月份', warehouse: '仓库', quantity: '数量',
-    }, PLAN_MAPPING_FIELDS, fields)).toBe(false)
+    }, PLAN_MAPPING_FIELDS, fields)).toBe(true)
     expect(mappingSelectionComplete({
       customer: '客户', product: '产品', planDate: '月份', warehouse: '仓库', quantity: '数量', unit: '单位',
     }, PLAN_MAPPING_FIELDS, fields)).toBe(true)

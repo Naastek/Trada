@@ -18,6 +18,7 @@ import {
   type RestoreSessionReauthBlock,
 } from '../auth/platformSessionReauth.js'
 import { runCalculation } from '../calculation/calculationService.js'
+import { assertProductCatalogIntegrity } from '../masterData/masterDataService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import { isExplicitUnsupportedAdvisoryLockError } from '../shared/advisoryLocks.js'
 import {
@@ -63,6 +64,8 @@ const optionalBackupTableSet = new Set<string>([
 // empty snapshot: doing so would delete the templates seeded after that backup.
 const preserveExistingRowsWhenMissingBackupTableSet = new Set<string>([
   'inventory_import_templates',
+  'product_units',
+  'pending_product_specifications',
 ])
 const retiredParameterKeys = new Set(['planning_horizon_days', 'safety_stock_days', 'shipment_delay_alert_days'])
 
@@ -1224,6 +1227,7 @@ async function restoreBackup(
             )
           }
         }
+        await assertProductCatalogIntegrity(client)
         phase = 'calculation'
         const calculationResult = await runCalculation(client, { actorId: userId ?? null, trigger: 'automatic' })
         phase = 'success_audit'

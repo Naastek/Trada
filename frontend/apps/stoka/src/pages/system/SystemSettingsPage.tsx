@@ -1,16 +1,18 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { DatabaseBackup, RotateCcw, Save, Upload } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { BookOpen, DatabaseBackup, Link2, RotateCcw, Save, SlidersHorizontal, Upload, UserRound } from 'lucide-react'
 import { AppData, BackupRow, User } from '../../types'
 import { EmptyState, ErrorState, LoadingState, PermissionGate } from '@trada/ui/states'
 import { fetchBackups, patchJson, putJson, requestErrorMessage, requestJson } from '../../api/client'
 import { useConfirmDialog } from '@trada/ui/surfaces'
 import { n, parameterLabel, valueText } from '../../utils/format'
-import { Button, Checkbox, ChoiceSelectControl, DataTable, FileInput, Message, Page, Panel, Section, Stack, SwitchField, TableActions, TextAction } from '../../components/Primitives'
+import { Button, Checkbox, ChoiceSelectControl, DataTable, FileInput, Message, Panel, Stack, SwitchField, TableActions, TextAction } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
 import { StokaOperationGuideEntry } from './StokaOperationGuide'
 import { FeishuBitablePanel } from '../../components/FeishuBitablePanel'
 import { parsePlanningBufferPercentText } from '../../businessInputValidation'
-import { FEISHU_SETTINGS_ELEMENT_ID, readSettingsSection } from '../../settingsQuery'
+import { FEISHU_SETTINGS_ELEMENT_ID, readSettingsSection, replaceSettingsSection, type StokaSettingsSection } from '../../settingsQuery'
+import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
+import './systemSettings.css'
 
 const PARAMETER_CATEGORY_META: Record<string, { title: string; hint: string }> = {
   inventory: {
@@ -102,67 +104,94 @@ export function SystemSettingsPage({
   canManageParameters: boolean
   onRestoreCompleted: () => Promise<void>
 }) {
-  useLayoutEffect(() => {
-    const section = readSettingsSection()
-    if (!section) return
-    const target = section === 'feishu'
-      ? document.getElementById(FEISHU_SETTINGS_ELEMENT_ID)
-      : document.querySelector(`[data-settings-section="${section}"]`)
-    if (!(target instanceof HTMLElement)) return
-    const container = target.closest<HTMLElement>('.main-content')
-    if (container) {
-      const containerRect = container.getBoundingClientRect()
-      const targetRect = target.getBoundingClientRect()
-      const offset = targetRect.top - containerRect.top + container.scrollTop
-      container.scrollTo({ top: offset, behavior: 'smooth' })
-    } else {
-      target.scrollIntoView?.({ block: 'nearest' })
-    }
-    window.scrollTo(0, 0)
-  }, [])
+  const [navigation, setNavigation] = useState(() => {
+    const initial = readSettingsSection() ?? 'preferences'
+    return { requested: initial, visited: [initial] as StokaSettingsSection[] }
+  })
+  const sections = [
+    { id: 'preferences', label: '个人偏好', icon: UserRound, allowed: true, hint: '仅对当前账号生效，设置常用客户和界面显示。' },
+    { id: 'parameters', label: '业务规则', icon: SlidersHorizontal, allowed: canManageParameters, hint: '影响 Stoka 的库存、计划和预警计算，请按业务口径调整。' },
+    { id: 'feishu', label: '飞书接入', icon: Link2, allowed: true, hint: '管理 Stoka 专用连接，以及计划表和订单表的字段映射。' },
+    { id: 'backups', label: '备份与恢复', icon: DatabaseBackup, allowed: canManageBackups, hint: '管理 Stoka 数据备份；恢复操作会覆盖当前数据，请谨慎确认。' },
+    { id: 'guide', label: '使用帮助', icon: BookOpen, allowed: true, hint: '查看操作指南、业务口径和常见问题。' },
+  ] as const
+  const available = sections.filter((section) => section.allowed)
+  const active = available.find((section) => section.id === navigation.requested) ?? available[0]
+
+  const selectSection = useCallback((section: StokaSettingsSection) => {
+    const next = (section === 'backups' && !canManageBackups) || (section === 'parameters' && !canManageParameters)
+      ? 'preferences' : section
+    replaceSettingsSection(next)
+    setNavigation((current) => ({
+      requested: next,
+      visited: current.visited.includes(next) ? current.visited : [...current.visited, next],
+    }))
+  }, [canManageBackups, canManageParameters])
+
+  useEffect(() => {
+    const onPopState = () => selectSection(readSettingsSection() ?? 'preferences')
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [selectSection])
+
+  useEffect(() => {
+    replaceSettingsSection(active.id)
+  }, [active.id])
+
+  // Keep visited forms mounted so switching categories cannot discard edits or
+  // interrupt the completion of an in-flight backup/restore request.
+  function shouldRender(section: StokaSettingsSection) {
+    return active.id === section || navigation.visited.includes(section)
+  }
 
   return (
-    <Page title="系统设置">
-      <div className="app-settings-layout app-settings-layout--dashboard">
-        <div data-settings-section="preferences">
-          <Section className="settings-dashboard-group" title="个人偏好">
-            <div className="settings-dashboard-group__body settings-dashboard-group__body--split">
-              <div className="settings-section settings-section--customer">
-                <CustomerPreferenceSettings data={data} user={user} onUserPreferencesChange={onUserPreferencesChange} />
-              </div>
-              <div className="settings-section settings-section--interface">
-                <InterfacePreferenceSettings
-                  sidebarCollapsed={sidebarCollapsed}
-                  onSidebarCollapsedChange={onSidebarCollapsedChange}
-                />
+    <WorkspaceTabsPage
+      title="系统设置"
+      label="设置分类"
+      value={active.id}
+      onChange={selectSection}
+      options={available.map(({ id, label, icon: Icon }) => ({ value: id, label, icon: <Icon size={16} aria-hidden="true" /> }))}
+    >
+          <p className="stoka-settings-scope">{active.hint}</p>
+          {shouldRender('preferences') ? (
+            <div id="stoka-settings-content-preferences" hidden={active.id !== 'preferences'} data-settings-section="preferences">
+              <div className="stoka-settings-preferences">
+                <div className="settings-section settings-section--customer">
+                  <CustomerPreferenceSettings data={data} user={user} onUserPreferencesChange={onUserPreferencesChange} />
+                </div>
+                <div className="settings-section settings-section--interface">
+                  <InterfacePreferenceSettings sidebarCollapsed={sidebarCollapsed} onSidebarCollapsedChange={onSidebarCollapsedChange} />
+                </div>
               </div>
             </div>
-          </Section>
-        </div>
-        <div data-settings-section="admin">
-          <Section className="settings-dashboard-group" title="管理员维护">
-            <div className="settings-dashboard-group__body">
-              <PermissionGate allowed={canManageParameters}>
-                <div className="settings-section settings-section--parameters">
-                  <BusinessParameterSettings data={data} reload={reload} />
-                </div>
-              </PermissionGate>
-              <PermissionGate allowed={canManageBackups}>
-                <div className="settings-section settings-section--backup">
-                  <BackupManagementPanels reload={reload} onRestoreCompleted={onRestoreCompleted} />
-                </div>
-              </PermissionGate>
+          ) : null}
+          <PermissionGate allowed={canManageParameters}>
+            {shouldRender('parameters') ? (
+              <div id="stoka-settings-content-parameters" hidden={active.id !== 'parameters'} data-settings-section="parameters">
+                <BusinessParameterSettings data={data} reload={reload} />
+              </div>
+            ) : null}
+          </PermissionGate>
+          <PermissionGate allowed={canManageBackups}>
+            {shouldRender('backups') ? (
+              <div id="stoka-settings-content-backups" hidden={active.id !== 'backups'} data-settings-section="backups">
+                <BackupManagementPanels reload={reload} onRestoreCompleted={onRestoreCompleted} active={active.id === 'backups'} />
+              </div>
+            ) : null}
+          </PermissionGate>
+          {active.id === 'feishu' ? (
+            <div id="stoka-settings-content-feishu" hidden={active.id !== 'feishu'} data-settings-section="feishu">
+              <div id={FEISHU_SETTINGS_ELEMENT_ID} className="settings-section settings-section--feishu">
+                <FeishuBitablePanel variant="settings" canManage={canManageParameters} canSync={canManageParameters} draftOwnerId={user.id} />
+              </div>
             </div>
-          </Section>
-        </div>
-        <div id={FEISHU_SETTINGS_ELEMENT_ID} className="settings-section settings-section--feishu" data-settings-section="feishu">
-          <FeishuBitablePanel variant="settings" canManage={canManageParameters} canSync={canManageParameters} draftOwnerId={user.id} />
-        </div>
-        <div className="settings-section settings-section--guide" data-settings-section="guide">
-          <StokaOperationGuideEntry />
-        </div>
-      </div>
-    </Page>
+          ) : null}
+          {active.id === 'guide' ? (
+            <div id="stoka-settings-content-guide" hidden={active.id !== 'guide'} data-settings-section="guide">
+              <StokaOperationGuideEntry />
+            </div>
+          ) : null}
+    </WorkspaceTabsPage>
   )
 }
 
@@ -187,7 +216,7 @@ function InterfacePreferenceSettings({
           className="setting-row setting-row--wide setting-row--toggle"
           checked={sidebarCollapsed}
           description="会议投屏时可收起导航，扩大表格可视空间。"
-          label="左侧导航"
+          label="收起左侧导航"
           onCheckedChange={onSidebarCollapsedChange}
         />
       </div>
@@ -457,7 +486,9 @@ function BusinessParameterSettings({ data, reload }: { data: AppData; reload: ()
 export function BackupManagementPanels({
   reload,
   onRestoreCompleted,
+  active = true,
 }: {
+  active?: boolean
   reload: () => Promise<void>
   onRestoreCompleted: () => Promise<void>
 }) {
@@ -470,7 +501,6 @@ export function BackupManagementPanels({
   const controllerRef = useRef<AbortController | null>(null)
   const ownerActiveRef = useRef(false)
   const writeInProgressRef = useRef(false)
-  const { confirm, confirmDialog } = useConfirmDialog()
   const writeBusy = busyAction !== null
   const progressMessage = busyAction === 'create'
     ? '正在创建备份...'
@@ -565,22 +595,6 @@ export function BackupManagementPanels({
   }
 
   async function restoreBackup(id: string) {
-    const confirmed = await confirm({
-      title: '确认恢复备份',
-      message: '恢复会覆盖当前业务数据，并在恢复前自动创建 pre-restore 备份。',
-      impact: [
-        '当前客户、产品、库存、计划、订单、船期和参数会被备份内容覆盖。',
-        '恢复完成后会重新计算库存覆盖结果。',
-      ],
-      requiredText: '确认恢复',
-      confirmLabel: '恢复备份',
-    })
-    if (!confirmed) {
-      if (ownerActiveRef.current) {
-        setMessage('已取消恢复')
-      }
-      return
-    }
     if (!ownerActiveRef.current) return
     if (!beginWrite('restore')) return
     try {
@@ -651,7 +665,7 @@ export function BackupManagementPanels({
               return (
                 <TableActions>
                   {status === 'completed' ? (
-                    <TextAction disabled={writeBusy} icon={<RotateCcw size={13} />} onClick={() => void restoreBackup(String(row.id))}>恢复</TextAction>
+                    active ? <BackupRestoreAction disabled={writeBusy} onRestore={() => restoreBackup(String(row.id))} /> : null
                   ) : (
                     <span>{unavailableReason}</span>
                   )}
@@ -660,8 +674,34 @@ export function BackupManagementPanels({
             },
           },
         ]} /> : null}
-        {confirmDialog}
       </Stack>
     </Panel>
+  )
+}
+
+// The confirmation belongs to the visible category; an approved restore belongs
+// to BackupManagementPanels and must finish even if the category is changed.
+function BackupRestoreAction({ disabled, onRestore }: { disabled: boolean; onRestore: () => Promise<void> }) {
+  const { confirm, confirmDialog } = useConfirmDialog()
+
+  async function requestRestore() {
+    const confirmed = await confirm({
+      title: '确认恢复备份',
+      message: '恢复会覆盖当前业务数据，并在恢复前自动创建 pre-restore 备份。',
+      impact: [
+        '当前客户、产品、库存、计划、订单、船期和参数会被备份内容覆盖。',
+        '恢复完成后会重新计算库存覆盖结果。',
+      ],
+      requiredText: '确认恢复',
+      confirmLabel: '恢复备份',
+    })
+    if (confirmed) await onRestore()
+  }
+
+  return (
+    <>
+      <TextAction disabled={disabled} icon={<RotateCcw size={13} />} onClick={() => void requestRestore()}>恢复</TextAction>
+      {confirmDialog}
+    </>
   )
 }

@@ -9,6 +9,7 @@ import { isTransactionCapablePool } from '../../shared/transactions.js'
 import type { Queryable } from '../../shared/types.js'
 import { isExplicitUnsupportedAdvisoryLockError } from '../shared/advisoryLocks.js'
 import { nonNegativeNumeric12Scale3 } from '../shared/inputValidation.js'
+import { assertProductWeightConfigured } from '../shared/productPackaging.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import {
   getInventoryImportTemplate,
@@ -133,8 +134,9 @@ async function lockAndRevalidateLineMasters(client: Queryable, rows: ParsedLine[
   const productIds = [...new Set(rows.map((row) => row.productId))]
   const warehouseIds = [...new Set(rows.map((row) => row.warehouseId))]
   for (const productId of productIds) {
-    const result = await client.query("select id from products where id = $1 and status = 'active' for update", [productId])
+    const result = await client.query<{id: string; box_weight_kg: unknown}>("select id, box_weight_kg from products where id = $1 and status = 'active' for update", [productId])
     if (!result.rows[0]) badRequest('产品不存在或已停用，请重新预检船期文件')
+    assertProductWeightConfigured(result.rows[0])
   }
   for (const warehouseId of warehouseIds) {
     const result = await client.query("select id from warehouses where id = $1 and status = 'active' for update", [warehouseId])
@@ -200,7 +202,7 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer, options: ImportOpt
   const selection = selectedOptions(options)
   const [template, products, warehouses] = await Promise.all([
     getInventoryImportTemplate(pool, selection.templateId),
-    pool.query<{ id: string; product_name: string }>("select id, product_name from products where status = 'active'"),
+    pool.query<{ id: string; product_name: string; box_weight_kg: unknown }>("select id, product_name, box_weight_kg from products where status = 'active'"),
     pool.query<{ id: string; warehouse_name: string }>("select id, warehouse_name from warehouses where status = 'active'"),
   ])
   const productById = new Map(products.rows.map((row) => [row.id, row]))
@@ -226,6 +228,10 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer, options: ImportOpt
     const product = productById.get(productId)
     if (!product) {
       errors.push({ sheetName, rowNumber: 0, column: '', message: '工作表映射的产品不存在或已停用' })
+      continue
+    }
+    try { assertProductWeightConfigured(product) } catch (error) {
+      errors.push({ sheetName, rowNumber: 0, column: '', message: error instanceof Error ? error.message : '产品重量换算待配置' })
       continue
     }
     const weekColumns: Array<{ index: number; name: string; week: number; scheduleYear: number; availableDate: string }> = []

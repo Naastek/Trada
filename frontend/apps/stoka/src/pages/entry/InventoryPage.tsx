@@ -971,7 +971,7 @@ export function InventoryPage({
           label="筛选产品"
           value={filters.productIds}
           onChange={(productIds) => setFilters((prev) => ({ ...prev, productIds }))}
-          options={data.products.map((row) => ({ value: row.id, label: row.product_name }))}
+          options={data.products.filter((row) => row.storage_state !== 'pending').map((row) => ({ value: row.id, label: row.product_name }))}
           allLabel="全部产品"
           allowMultiSelect
         />

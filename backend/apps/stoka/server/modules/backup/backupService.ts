@@ -22,6 +22,8 @@ import {
 } from './transactionProtocol.js'
 
 export const backupTables = [
+  'product_units',
+  'pending_product_specifications',
   'products',
   'customers',
   'product_customer_bindings',

@@ -1,5 +1,6 @@
 import { badRequest } from '../../shared/errors.js'
 import { positiveNumeric12Scale3 } from './inputValidation.js'
+import { assertProductWeightConfigured } from './productPackaging.js'
 
 const gramsPerMilliton = 1_000n
 const postgresInt32Maximum = 2_147_483_647n
@@ -7,7 +8,7 @@ const numeric12Scale3MaximumUnits = 999_999_999_999n
 
 export type ProductBoxWeight = {
   id: string
-  box_weight_kg: string | number
+  box_weight_kg: string | number | null
 }
 
 export type ResolvedProductQuantity = {
@@ -54,6 +55,7 @@ function positiveBoxQty(value: unknown, boxLabel: string): number | null {
 }
 
 function productBoxWeightGrams(product: ProductBoxWeight): bigint {
+  assertProductWeightConfigured(product)
   return scale3Units(positiveNumeric12Scale3(product.box_weight_kg, '产品单箱重量'))
 }
 

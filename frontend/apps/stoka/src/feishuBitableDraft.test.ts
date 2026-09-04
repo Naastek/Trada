@@ -97,7 +97,30 @@ describe('feishu settings draft', () => {
     expect(PLAN_MAPPING_FIELDS.map((field) => field.title).join('、')).toContain('客户')
   })
 
-  it('keeps manual warehouse and unit maps in a per-user draft', () => {
+  it('drops removed source-unit and tonne columns from restored drafts', () => {
+    writeFeishuSettingsDraft(ownerId, {
+      planMapping: { customer: '客户', quantity: '箱数', unit: '单位', totalQtyTon: '吨数', totalBoxQty: '旧箱数' },
+      orderMapping: { quantity: '箱数', qtyTon: '吨数', boxQty: '旧箱数' },
+      updatedAt: '2026-09-04T00:00:00Z',
+    })
+    const restored = readFeishuSettingsDraft(ownerId)
+    expect(restored?.planMapping).toEqual({ customer: '客户' })
+    expect(restored?.orderMapping).toBeUndefined()
+  })
+
+  it('invalidates quantity from old separate unit drafts without disturbing value maps', () => {
+    const draft = sanitizeFeishuSettingsDraft({
+      planMapping: { quantity: '数量' }, planUnitMapping: { 吨: 'ton' },
+      orderMapping: { quantity: '数量' }, orderUnitMapping: { 千克: 'kilogram' },
+      planProductMapping: { 产品A: 'product-a' },
+    })
+    expect(draft?.planMapping).not.toHaveProperty('quantity')
+    expect(draft?.orderMapping).not.toHaveProperty('quantity')
+    expect(draft?.planProductMapping).toEqual({ 产品A: 'product-a' })
+    expect(draft).not.toHaveProperty('planUnitMapping')
+  })
+
+  it('keeps manual warehouse maps in a per-user draft', () => {
     const status = fallbackUnconfiguredStatus()
     const draft = buildFeishuSettingsDraft({
       status,
@@ -109,15 +132,11 @@ describe('feishu settings draft', () => {
       planCustomerMapping: { 客户A: 'customer-a' },
       planProductMapping: { 产品A: 'product-a' },
       planWarehouseMapping: { 上海: 'warehouse-shanghai' },
-      planUnitMapping: { 箱: 'box' },
       orderMapping: {},
       orderWarehouseMapping: { 上海: 'warehouse-shanghai' },
-      orderUnitMapping: { 吨: 'ton' },
     })
 
     expect(draft?.planWarehouseMapping).toEqual({ 上海: 'warehouse-shanghai' })
-    expect(draft?.planUnitMapping).toEqual({ 箱: 'box' })
     expect(draft?.orderWarehouseMapping).toEqual({ 上海: 'warehouse-shanghai' })
-    expect(draft?.orderUnitMapping).toEqual({ 吨: 'ton' })
   })
 })

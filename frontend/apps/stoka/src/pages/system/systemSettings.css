@@ -1,0 +1,11 @@
+.stoka-settings-scope {
+  margin: 0 0 var(--panel-gap);
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.stoka-settings-preferences {
+  display: grid;
+  gap: var(--panel-gap);
+}

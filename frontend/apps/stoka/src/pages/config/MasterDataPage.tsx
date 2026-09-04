@@ -1,13 +1,14 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Edit3, Plus, Trash2 } from 'lucide-react'
 import { OWNED_WAREHOUSE_TYPE, Product, WarehouseRow, AppData } from '../../types'
-import { postJson, patchJson, deleteJson } from '../../api/client'
+import { postJson, patchJson, deleteJson, rows } from '../../api/client'
 import { n, numberInputText, kg, boxRate, activeStatusOptions, productSupplyStatusOptions, warehouseNameFromPort, formatWarehouseName, formatWarehouseType, productPackageUnit } from '../../utils/format'
 import {
   Button,
   ChoiceSelectControl,
   DataTable,
   Field,
+  DisplayField,
   FormActions,
   FormGrid,
   FormSummary,
@@ -22,29 +23,10 @@ import {
 } from '../../components/Primitives'
 import { Badge, SupplyBadge } from '../../components/Badge'
 import { useConfirmDialog } from '@trada/ui/surfaces'
+import { ErrorState } from '@trada/ui/states'
 import { parseNumeric12Scale3Text, parseOptionalPositiveInt32Text } from '../../businessInputValidation'
+import { DEFAULT_PRODUCT_UNITS, normalizeMeasureUnit, packageWeightPreview, productQuantityText, productSpecification, specificationText, type ProductUnit } from '../../productSpecification'
 type MasterDataSection = 'products' | 'warehouses'
-
-const PACKAGE_UNIT_OPTIONS = [
-  { value: '箱', label: '箱' },
-  { value: '桶', label: '桶' },
-  { value: '袋', label: '袋' },
-  { value: '托盘', label: '托盘' },
-  { value: '车', label: '车' },
-  { value: '__custom__', label: '其他单位…' },
-]
-
-function productPackageUnitForm(row?: Product) {
-  const packageUnit = productPackageUnit(row)
-  return {
-    packageUnit: PACKAGE_UNIT_OPTIONS.some((option) => option.value === packageUnit) ? packageUnit : '__custom__',
-    customPackageUnit: PACKAGE_UNIT_OPTIONS.some((option) => option.value === packageUnit) ? '' : packageUnit,
-  }
-}
-
-function resolvedPackageUnit(product: { packageUnit: string; customPackageUnit: string }) {
-  return product.packageUnit === '__custom__' ? product.customPackageUnit.trim() : product.packageUnit
-}
 
 function MasterDataPage({
   data,
@@ -60,10 +42,10 @@ function MasterDataPage({
     productCode: string
     productName: string
     productFamily: string
-    specification: string
+    specificationNotes: string
     packageUnit: string
-    customPackageUnit: string
-    boxWeightKg: string
+    measureUnit: string
+    packageQuantity: string
     shelfLifeDays: string
     minProductionQty: string
     status: string
@@ -84,10 +66,10 @@ function MasterDataPage({
     productCode: '',
     productName: '',
     productFamily: '起酥油系列',
-    specification: '',
+    specificationNotes: '',
     packageUnit: '箱',
-    customPackageUnit: '',
-    boxWeightKg: '',
+    measureUnit: 'kg',
+    packageQuantity: '',
     shelfLifeDays: '',
     minProductionQty: '',
     status: 'active',
@@ -108,9 +90,73 @@ function MasterDataPage({
   const [showProductModal, setShowProductModal] = useState(false)
   const [showWarehouseModal, setShowWarehouseModal] = useState(false)
   const [message, setMessage] = useState('')
+  const [productError, setProductError] = useState('')
+  const [productListError, setProductListError] = useState('')
+  const [savingProduct, setSavingProduct] = useState(false)
+  const [units, setUnits] = useState<ProductUnit[]>([])
+  const [unitLoadError, setUnitLoadError] = useState('')
+  const [addingUnit, setAddingUnit] = useState<ProductUnit['kind'] | null>(null)
+  const [unitName, setUnitName] = useState('')
+  const [unitError, setUnitError] = useState('')
+  const [savingUnit, setSavingUnit] = useState(false)
+  const productErrorRef = useRef<HTMLDivElement>(null)
+  const unitInputRef = useRef<HTMLInputElement>(null)
   const { confirm, confirmDialog } = useConfirmDialog()
 
+  useEffect(() => {
+    if (section !== 'products') return
+    const controller = new AbortController()
+    rows<ProductUnit>('/api/product-units', { signal: controller.signal }).then((values) => {
+      if (!controller.signal.aborted) { setUnits(values); setUnitLoadError('') }
+    }).catch((error: unknown) => {
+      if (!controller.signal.aborted) setUnitLoadError(error instanceof Error ? error.message : '单位列表加载失败')
+    })
+    return () => controller.abort()
+  }, [section])
+
+  useEffect(() => {
+    if (addingUnit) unitInputRef.current?.focus()
+  }, [addingUnit])
+
+  const weightPreview = packageWeightPreview(product.packageQuantity, product.measureUnit)
+  const specification = specificationText(product.packageQuantity, product.measureUnit, product.packageUnit)
+  function unitOptions(kind: ProductUnit['kind']) {
+    const names = new Set([
+      ...DEFAULT_PRODUCT_UNITS.filter((unit) => unit.kind === kind).map((unit) => unit.name),
+      ...units.filter((unit) => unit.kind === kind).map((unit) => unit.name),
+      ...data.products.map((row) => kind === 'measure' ? row.measure_unit || 'kg' : productPackageUnit(row)),
+      kind === 'measure' ? product.measureUnit : product.packageUnit,
+    ])
+    return [...names].filter(Boolean).map((name) => ({ value: name, label: name }))
+  }
+
+  function startUnitCreation(kind: ProductUnit['kind']) {
+    setUnitError('')
+    setUnitName('')
+    setAddingUnit(kind)
+  }
+
+  async function saveUnit() {
+    if (!addingUnit || savingUnit) return
+    const kind = addingUnit
+    setSavingUnit(true)
+    setUnitError('')
+    try {
+      const { row } = await postJson<{ row: ProductUnit }>('/api/product-units', { kind, name: unitName.trim() })
+      setUnits((current) => [...current.filter((unit) => unit.kind !== row.kind || unit.name !== row.name), row])
+      setProduct((current) => ({ ...current, [kind === 'measure' ? 'measureUnit' : 'packageUnit']: row.name }))
+      setAddingUnit(null)
+      setUnitName('')
+    } catch (error) {
+      setUnitError(error instanceof Error ? error.message : '新增单位失败')
+    } finally {
+      setSavingUnit(false)
+    }
+  }
+
   function openProduct(row?: Product) {
+    setProductError('')
+    setAddingUnit(null)
     setEditingProductId(row?.id ?? null)
     setProduct(
       row
@@ -119,9 +165,10 @@ function MasterDataPage({
             productCode: row.product_code,
             productName: row.product_name,
             productFamily: row.product_family,
-            specification: row.specification,
-            ...productPackageUnitForm(row),
-            boxWeightKg: numberInputText(row.box_weight_kg),
+            specificationNotes: row.specification_notes || (row.package_quantity == null ? row.specification : ''),
+            packageUnit: productPackageUnit(row),
+            measureUnit: row.measure_unit || 'kg',
+            packageQuantity: numberInputText(productQuantityText(row)),
             shelfLifeDays: row.shelf_life_days ? String(row.shelf_life_days) : '',
             minProductionQty: row.min_production_qty ? numberInputText(row.min_production_qty) : '',
             status: row.status,
@@ -132,7 +179,9 @@ function MasterDataPage({
   }
 
   function closeProductModal() {
+    if (savingProduct || savingUnit) return
     setShowProductModal(false)
+    setAddingUnit(null)
     setEditingProductId(null)
     setProduct(blankProduct)
   }
@@ -157,13 +206,18 @@ function MasterDataPage({
 
   async function saveProduct(event?: React.FormEvent) {
     event?.preventDefault()
+    if (savingProduct || addingUnit || savingUnit) return
     setMessage('')
+    setProductError('')
+    setSavingProduct(true)
     try {
       if (!product.productName.trim()) throw new Error('请填写产品名称')
-      const packageUnit = resolvedPackageUnit(product)
+      const packageUnit = product.packageUnit.trim()
       if (!packageUnit) throw new Error('请填写包装单位')
-      const boxWeight = parseNumeric12Scale3Text(product.boxWeightKg, '每包装净重', false)
-      if (!boxWeight.ok) throw new Error(boxWeight.message)
+      if (!product.measureUnit.trim()) throw new Error('请选择计量单位')
+      const quantity = parseNumeric12Scale3Text(product.packageQuantity, '每包装数值', false)
+      if (!quantity.ok) throw new Error(quantity.message)
+      if (weightPreview.error) throw new Error(weightPreview.error)
       const shelfLife = parseOptionalPositiveInt32Text(product.shelfLifeDays, '保质期天数')
       if (!shelfLife.ok) throw new Error(shelfLife.message)
       const minProduction = product.minProductionQty
@@ -175,9 +229,10 @@ function MasterDataPage({
         productCode: product.productCode,
         productName: product.productName,
         productFamily: product.productFamily,
-        specification: product.specification,
+        specificationNotes: product.specificationNotes,
         packageUnit,
-        boxWeightKg: boxWeight.value,
+        packageQuantity: quantity.value,
+        measureUnit: normalizeMeasureUnit(product.measureUnit),
         shelfLifeDays: shelfLife.value,
         minProductionQty: minProduction.value,
         status: product.status,
@@ -187,11 +242,21 @@ function MasterDataPage({
       } else {
         await postJson('/api/products', payload)
       }
-      await reload()
-      closeProductModal()
+      setShowProductModal(false)
+      setEditingProductId(null)
+      setProduct(blankProduct)
       setMessage(editingProductId ? '产品规格已更新' : '产品已新增')
+      try {
+        await reload()
+        setProductListError('')
+      } catch {
+        setProductListError('产品已保存，但列表刷新失败，请刷新页面；无需重复新增。')
+      }
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '保存失败')
+      setProductError(error instanceof Error ? error.message : '保存失败')
+      requestAnimationFrame(() => productErrorRef.current?.focus())
+    } finally {
+      setSavingProduct(false)
     }
   }
 
@@ -261,26 +326,45 @@ function MasterDataPage({
     <Page title={section === 'products' ? '产品管理' : '仓库管理'}>
       <Stack>
         <Message value={message} />
+        {section === 'products' && productListError ? <ErrorState message={productListError} action={<Button onClick={() => void reload().then(() => setProductListError('')).catch(() => setProductListError('产品已保存，但列表仍未刷新，请稍后重试。'))}>重新加载列表</Button>} /> : null}
         {section === 'products' ? <Modal title={editingProductId ? '编辑产品规格' : '新增产品规格'} open={showProductModal} onClose={closeProductModal}>
           <FormGrid variant="compact" onSubmit={(event) => void saveProduct(event)}>
+              {productError ? <div ref={productErrorRef} tabIndex={-1}><ErrorState message={productError} /></div> : null}
+              {unitLoadError ? <ErrorState message={`单位列表加载失败：${unitLoadError}。已保存的产品单位仍可选择，请重新打开页面重试。`} /> : null}
               <Field label="产品名称" required value={product.productName} onChange={(productName) => setProduct({ ...product, productName })} />
               <Field label="产品系列" value={product.productFamily} onChange={(productFamily) => setProduct({ ...product, productFamily })} />
-              <Field label="规格说明" value={product.specification} onChange={(specification) => setProduct({ ...product, specification })} placeholder={`例如：16kg/${resolvedPackageUnit(product) || '箱'}`} />
-              <SelectField label="包装单位" value={product.packageUnit} onChange={(packageUnit) => setProduct({ ...product, packageUnit })} options={PACKAGE_UNIT_OPTIONS} sortOptions={false} />
-              {product.packageUnit === '__custom__' ? <Field label="自定义包装单位" required value={product.customPackageUnit} onChange={(customPackageUnit) => setProduct({ ...product, customPackageUnit })} placeholder="例如：罐" /> : null}
               <label className="field">
-                <span>每包装净重 kg</span>
-                <input required aria-label="每包装净重 kg" type="number" min="0.001" max="999999999.999" step="0.001" value={product.boxWeightKg} onChange={(event) => setProduct({ ...product, boxWeightKg: event.target.value })} />
+                <span>每包装数值</span>
+                <input required aria-label="每包装数值" inputMode="decimal" value={product.packageQuantity} onChange={(event) => setProduct({ ...product, packageQuantity: event.target.value })} aria-describedby={weightPreview.error ? 'product-weight-error' : undefined} aria-invalid={Boolean(weightPreview.error)} />
+                {weightPreview.error ? <span id="product-weight-error" role="alert">{weightPreview.error}</span> : null}
               </label>
+              <SelectField label="计量单位" required value={product.measureUnit} onChange={(measureUnit) => setProduct({ ...product, measureUnit })} options={unitOptions('measure')} sortOptions={false} disabled={savingUnit} createAction={{ label: '新增计量单位', onSelect: () => startUnitCreation('measure'), disabled: savingUnit }} />
+              <SelectField label="包装单位" required value={product.packageUnit} onChange={(packageUnit) => setProduct({ ...product, packageUnit })} options={unitOptions('package')} sortOptions={false} disabled={savingUnit} createAction={{ label: '新增包装单位', onSelect: () => startUnitCreation('package'), disabled: savingUnit }} />
+              {addingUnit ? <Stack compact>
+                <label className="field">
+                  <span>{addingUnit === 'measure' ? '新增计量单位名称' : '新增包装单位名称'}</span>
+                  <input ref={unitInputRef} aria-label={addingUnit === 'measure' ? '新增计量单位名称' : '新增包装单位名称'} maxLength={12} value={unitName} disabled={savingUnit} onChange={(event) => setUnitName(event.target.value)} onKeyDown={(event) => {
+                    if (event.key === 'Enter') { event.preventDefault(); if (unitName.trim()) void saveUnit() }
+                    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!savingUnit) setAddingUnit(null) }
+                  }} />
+                </label>
+                {unitError ? <ErrorState message={unitError} /> : null}
+                <FormActions>
+                  <Button disabled={!unitName.trim() || savingUnit} onClick={() => void saveUnit()}>{savingUnit ? '正在保存…' : '新增并选中'}</Button>
+                  <Button disabled={savingUnit} onClick={() => setAddingUnit(null)}>取消新增</Button>
+                </FormActions>
+              </Stack> : null}
+              <DisplayField label="规格说明" value={specification || '填写数值并选择单位后自动生成'} />
+              <Field label="备注" value={product.specificationNotes} onChange={(specificationNotes) => setProduct({ ...product, specificationNotes })} />
               <label className="field">
                 <span>保质期天数</span>
                 <input aria-label="保质期天数" type="number" min="1" max="2147483647" step="1" value={product.shelfLifeDays} onChange={(event) => setProduct({ ...product, shelfLifeDays: event.target.value })} />
               </label>
               <SelectField label="供应情况" value={product.status} onChange={(status) => setProduct({ ...product, status })} options={productSupplyStatusOptions} />
-              <FormSummary>系统换算：<strong>{n(product.boxWeightKg) > 0 ? boxRate(1000 / n(product.boxWeightKg)) : '-'}</strong> {resolvedPackageUnit(product) || '包装单位'}/吨。每个 SKU 必须单独维护固定净重；“车”只有固定装载重量时才可用于自动换算。</FormSummary>
+              <FormSummary>{weightPreview.weightKg ? <>系统换算：<strong>{boxRate(1000 / weightPreview.weightKg)}</strong> {product.packageUnit || '包装单位'}/吨。待配置资料保存后转为正常产品。</> : product.packageQuantity && !weightPreview.error ? '重量换算待配置：新资料保存为待配置产品，不进入库存、计划或订单。以后选择可换算单位并保存即可启用；正常产品不能改为未知重量，请另建待配置资料。' : '填写每包装数值后显示换算结果。'} 每个产品规格单独维护；已有业务记录时不能改变实际包装或净重。</FormSummary>
               <FormActions>
-                <Button type="submit" variant="primary">{editingProductId ? '保存产品' : '新增产品'}</Button>
-                <Button onClick={closeProductModal}>取消</Button>
+                <Button type="submit" variant="primary" disabled={savingProduct || savingUnit || Boolean(addingUnit)}>{savingProduct ? '正在保存…' : editingProductId ? '保存产品' : '新增产品'}</Button>
+                <Button disabled={savingProduct || savingUnit} onClick={closeProductModal}>取消</Button>
               </FormActions>
             </FormGrid>
         </Modal> : null}
@@ -305,55 +389,20 @@ function MasterDataPage({
         {confirmDialog}
         {section === 'products' ? <Panel
           title="产品规格列表"
-          hint="按 SKU 的包装单位与每包装净重自动换算；不同包装规格请建立不同 SKU"
+          hint="规格说明由每包装数值、计量单位和包装单位自动组合；不同包装规格请建立不同产品规格"
           actions={<Button icon={<Plus size={15} />} variant="primary" onClick={() => openProduct()}>新增产品</Button>}
         >
           <DataTable rows={data.products as unknown as Record<string, unknown>[]} columns={[
-            { key: 'name', title: '产品名称', width: 'identity', render: (row) => editingProductId === row.id ? (
-              <input className="table-input table-input--wide" required value={product.productName} onChange={(event) => setProduct({ ...product, productName: event.target.value })} />
-            ) : String(row.product_name) },
-            { key: 'family', title: '系列', width: 'content', render: (row) => editingProductId === row.id ? (
-              <input className="table-input" value={product.productFamily} onChange={(event) => setProduct({ ...product, productFamily: event.target.value })} />
-            ) : String(row.product_family) },
-            { key: 'spec', title: '规格说明', width: 'content', render: (row) => editingProductId === row.id ? (
-              <input className="table-input" value={product.specification} onChange={(event) => setProduct({ ...product, specification: event.target.value })} />
-            ) : String(row.specification) },
-            { key: 'unit', title: '包装单位', width: 'content', render: (row) => editingProductId === row.id ? (
-              <ChoiceSelectControl
-                label="包装单位"
-                ariaLabel="编辑包装单位"
-                selectedValues={product.packageUnit ? [product.packageUnit] : []}
-                onSelectedValuesChange={(values) => setProduct({ ...product, packageUnit: values[0] ?? product.packageUnit })}
-                options={PACKAGE_UNIT_OPTIONS}
-                allLabel="请选择"
-                sortOptions={false}
-                triggerClassName="choice-select-trigger table-input"
-              />
-            ) : productPackageUnit(row as unknown as Product) },
-            { key: 'weight', title: '每包装净重 kg', width: 'quantity', render: (row) => editingProductId === row.id ? (
-              <input className="table-input table-input--number" required type="number" min="0.001" max="999999999.999" step="0.001" value={product.boxWeightKg} onChange={(event) => setProduct({ ...product, boxWeightKg: event.target.value })} />
-            ) : kg(row.box_weight_kg) },
-            { key: 'rate', title: '包装单位/吨', width: 'quantity', render: (row) => editingProductId === row.id ? (n(product.boxWeightKg) > 0 ? boxRate(1000 / n(product.boxWeightKg)) : '-') : (n(row.box_weight_kg) > 0 ? boxRate(1000 / n(row.box_weight_kg)) : '-') },
-            { key: 'shelf', title: '保质期', width: 'quantity', render: (row) => editingProductId === row.id ? (
-              <input className="table-input table-input--number" type="number" min="1" max="2147483647" step="1" value={product.shelfLifeDays} onChange={(event) => setProduct({ ...product, shelfLifeDays: event.target.value })} />
-            ) : row.shelf_life_days ? `${row.shelf_life_days} 天` : '-' },
-            { key: 'status', title: '供应情况', width: 'status', render: (row) => editingProductId === row.id ? (
-              <ChoiceSelectControl
-                label="供应情况"
-                ariaLabel="编辑供应情况"
-                selectedValues={product.status ? [product.status] : []}
-                onSelectedValuesChange={(values) => setProduct({ ...product, status: values[0] ?? product.status })}
-                options={productSupplyStatusOptions}
-                allLabel="请选择"
-                triggerClassName="choice-select-trigger table-input"
-              />
-            ) : <SupplyBadge value={String(row.status)} /> },
-            { key: 'action', title: '操作', width: 'wide-actions', render: (row) => editingProductId === row.id ? (
-              <TableActions>
-                <TextAction onClick={() => void saveProduct()}>保存</TextAction>
-                <TextAction onClick={() => setEditingProductId(null)}>取消</TextAction>
-              </TableActions>
-            ) : (
+            { key: 'name', title: '产品名称', width: 'identity', render: (row) => String(row.product_name) },
+            { key: 'family', title: '系列', width: 'content', render: (row) => String(row.product_family) },
+            { key: 'quantity', title: '每包装数值', width: 'quantity', render: (row) => kg(productQuantityText(row as unknown as Product)) },
+            { key: 'measure', title: '计量单位', width: 'content', render: (row) => String(row.measure_unit || 'kg') },
+            { key: 'unit', title: '包装单位', width: 'content', render: (row) => productPackageUnit(row as unknown as Product) },
+            { key: 'spec', title: '规格说明', width: 'content', render: (row) => productSpecification(row as unknown as Product) },
+            { key: 'rate', title: '包装单位/吨', width: 'quantity', render: (row) => n(row.box_weight_kg) > 0 ? boxRate(1000 / n(row.box_weight_kg)) : '待配置' },
+            { key: 'shelf', title: '保质期', width: 'quantity', render: (row) => row.shelf_life_days ? `${row.shelf_life_days} 天` : '-' },
+            { key: 'status', title: '供应情况', width: 'status', render: (row) => row.storage_state === 'pending' ? <Badge value="待配置产品资料" /> : <SupplyBadge value={String(row.status)} /> },
+            { key: 'action', title: '操作', width: 'wide-actions', render: (row) => (
               <TableActions>
                 <TextAction icon={<Edit3 size={13} />} onClick={() => openProduct(row as unknown as Product)}>编辑</TextAction>
                 <TextAction danger icon={<Trash2 size={13} />} onClick={() => void deleteProductRow(String(row.id))}>删除</TextAction>

@@ -11,9 +11,7 @@ vi.mock('../api/client', () => ({
     const from = params.get('from') ?? '2026-06-01'
     const to = params.get('to') ?? '2026-06-30'
     const planModel = params.get('planModel') ?? 'iso_week_linear'
-    const period = grain === 'month'
-      ? { key: '2026-06', label: '2026/06', start: '2026-06-01', end: '2026-06-30' }
-      : { key: '2026-06-01', label: 'W23 06-01~06-07', start: '2026-06-01', end: '2026-06-07' }
+    const period = { key: '2026-06-01', label: 'W23 06-01~06-07', start: '2026-06-01', end: '2026-06-07' }
 
     return {
       customerId: params.has('customerId') ? params.get('customerId') : null,
@@ -21,7 +19,7 @@ vi.mock('../api/client', () => ({
       to,
       grain,
       planModel,
-      planModelLabel: planModel === 'month_start_full' ? '月线性' : planModel === 'daily_linear' ? '日线性' : '周线性',
+      planModelLabel: planModel === 'daily_linear' ? '日线性' : '周线性',
       summary: {
         plannedQtyTon: '50.000',
         orderQtyTon: '12.000',
@@ -100,27 +98,33 @@ describe('PlanOrderComparisonPanel', () => {
     vi.mocked(requestJson).mockClear()
   })
 
-  it('defaults the aggregation mode to month for the month-start plan model', async () => {
-    render(<PlanOrderComparisonPanel customerId="CUST-1" planModel="month_start_full" />)
-
+  it.each([
+    ['iso_week_linear', '周', 'week'],
+    ['daily_linear', '日', 'day'],
+  ] as const)('offers only day/week and defaults to the selected %s model', async (model, label, grain) => {
+    render(<PlanOrderComparisonPanel customerId="CUST-1" planModel={model} />)
     const group = screen.getByRole('group', { name: '汇总方式' })
-    expect(within(group).getByRole('button', { name: '月' })).toHaveAttribute('aria-pressed', 'true')
-
+    expect(within(group).getAllByRole('button')).toHaveLength(2)
+    expect(within(group).queryByRole('button', { name: '月' })).not.toBeInTheDocument()
+    expect(within(group).getByRole('button', { name: label })).toHaveAttribute('aria-pressed', 'true')
     await waitFor(() => {
-      expect(vi.mocked(requestJson)).toHaveBeenCalledWith(expect.stringContaining('grain=month'))
+      expect(vi.mocked(requestJson)).toHaveBeenLastCalledWith(expect.stringContaining(`grain=${grain}`))
     })
   })
 
-  it('uses month aggregation when a weekly comparison range would exceed thirteen ISO weeks', async () => {
+  it('asks to shorten long weekly ranges without requesting month aggregation, and recovers', async () => {
     render(<PlanOrderComparisonPanel customerId="CUST-1" planModel="iso_week_linear" />)
-
+    await screen.findByRole('button', { name: /订单量 12 吨/ })
+    vi.mocked(requestJson).mockClear()
     fireEvent.change(screen.getByLabelText('开始日期'), { target: { value: '2026-06-01' } })
     fireEvent.change(screen.getByLabelText('结束日期'), { target: { value: '2026-08-31' } })
-
-    await waitFor(() => {
-      expect(within(screen.getByRole('group', { name: '汇总方式' })).getByRole('button', { name: '月' })).toHaveAttribute('aria-pressed', 'true')
-      expect(vi.mocked(requestJson)).toHaveBeenLastCalledWith(expect.stringContaining('grain=month'))
-    })
+    expect(await screen.findByText('按周最多展示 13 个自然周，请缩短日期。')).toBeInTheDocument()
+    expect(within(screen.getByRole('group', { name: '汇总方式' })).getByRole('button', { name: '周' })).toHaveAttribute('aria-pressed', 'true')
+    expect(vi.mocked(requestJson)).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: /订单量 12 吨/ })).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('结束日期'), { target: { value: '2026-06-30' } })
+    await screen.findByRole('button', { name: /订单量 12 吨/ })
+    expect(vi.mocked(requestJson)).toHaveBeenLastCalledWith(expect.stringContaining('grain=week'))
   })
 
   it('shows order details beside the order quantity cell on hover', async () => {

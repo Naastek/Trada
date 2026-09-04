@@ -20,7 +20,8 @@ import { dispatchToast } from './components/toastEvents'
 import { PlanModelSelector } from './components/PlanModelSelector'
 import { StokaFeishuFloatingSync } from './components/StokaFeishuFloatingSync'
 import { ContentRefreshTransition } from './components/ContentRefreshTransition'
-import { Button, Page, SegmentedControl } from './components/Primitives'
+import { Button } from './components/Primitives'
+import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import { IconButton } from '@trada/ui/controls'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { notifySessionRevoked } from '@trada/ui/sessionGuard'
@@ -311,6 +312,21 @@ function StokaWorkspace({
   }, [activeView, setActiveView, user])
 
   useEffect(() => {
+    const onPopState = () => {
+      const nextView = readStoredActiveView(user)
+      const nextSubview = readWorkbenchSubview()
+      setActiveView(nextView)
+      replaceSearchParams({ view: nextView, ...(nextView === 'full_matrix' ? { subview: nextSubview } : {}) })
+      if (nextSubview !== workbenchSubview) {
+        setWorkbenchSubview(nextSubview)
+        setWorkbenchSyncStatus(null)
+      }
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [setActiveView, user, workbenchSubview])
+
+  useEffect(() => {
     if (activeView !== 'full_matrix') return
     replaceSearchParams({ subview: workbenchSubview })
   }, [activeView, workbenchSubview])
@@ -428,30 +444,6 @@ function StokaWorkspace({
     }
   }
 
-  function renderWorkbenchToolbar() {
-    return (
-      <div className="workbench-tab-toolbar" role="toolbar" aria-label="全盘透视视角切换">
-        <SegmentedControl
-          className="workbench-subview-tabs"
-          label="工作台视角"
-          onChange={(value) => {
-            const nextSubview = value as WorkbenchSubview
-            if (workbenchSubview !== nextSubview) {
-              setWorkbenchSyncStatus(null)
-              setWorkbenchSubview(nextSubview)
-            }
-          }}
-          options={WORKBENCH_SUBVIEW_OPTIONS}
-          role="tablist"
-          value={workbenchSubview}
-        />
-        <div className="workbench-tab-toolbar__sync">
-          {workbenchSyncStatus}
-        </div>
-      </div>
-    )
-  }
-
   function renderWorkbenchSubview() {
     switch (workbenchSubview) {
       case 'overview':
@@ -507,12 +499,21 @@ function StokaWorkspace({
 
   function renderSupplyWorkbenchView() {
     return (
-      <Page
+      <WorkspaceTabsPage
         title="全盘透视"
+        label="工作台视角"
+        options={WORKBENCH_SUBVIEW_OPTIONS}
+        value={workbenchSubview}
+        onChange={(nextSubview) => {
+          if (workbenchSubview !== nextSubview) {
+            setWorkbenchSyncStatus(null)
+            setWorkbenchSubview(nextSubview)
+          }
+        }}
+        actions={workbenchSyncStatus ? <div className="workbench-sync-status">{workbenchSyncStatus}</div> : null}
       >
-        {renderWorkbenchToolbar()}
         {renderWorkbenchSubview()}
-      </Page>
+      </WorkspaceTabsPage>
     )
   }
 

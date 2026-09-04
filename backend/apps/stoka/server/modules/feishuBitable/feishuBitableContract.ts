@@ -12,11 +12,7 @@ export const PLAN_FIELD_KEYS = [
   'product',
   'planDate',
   'warehouse',
-  'totalQtyTon',
-  'totalBoxQty',
-  'planStartDate',
-  'planEndDate',
-  'templateName',
+  'quantity',
 ] as const
 export type PlanFieldKey = (typeof PLAN_FIELD_KEYS)[number]
 
@@ -25,25 +21,20 @@ export const ORDER_FIELD_KEYS = [
   'warehouse',
   'product',
   'outboundDate',
-  'qtyTon',
-  'boxQty',
+  'quantity',
   'remark',
 ] as const
 export type OrderFieldKey = (typeof ORDER_FIELD_KEYS)[number]
 
-export const REQUIRED_PLAN_FIELD_KEYS = ['customer', 'product', 'planDate', 'warehouse', 'totalQtyTon'] as const
-export const REQUIRED_ORDER_FIELD_KEYS = ['customer', 'warehouse', 'product', 'outboundDate'] as const
+export const REQUIRED_PLAN_FIELD_KEYS = ['customer', 'product', 'planDate', 'warehouse', 'quantity'] as const
+export const REQUIRED_ORDER_FIELD_KEYS = ['customer', 'warehouse', 'product', 'outboundDate', 'quantity'] as const
 
 export const DEFAULT_PLAN_FIELD_MAPPING: Record<PlanFieldKey, string> = {
   customer: '客户',
   product: '产品',
   planDate: '月份',
   warehouse: '仓库',
-  totalQtyTon: '数量（吨）',
-  totalBoxQty: '计划总箱数',
-  planStartDate: '计划开始日期',
-  planEndDate: '计划结束日期',
-  templateName: '分摊模板',
+  quantity: '数量（箱）',
 }
 
 export const DEFAULT_ORDER_FIELD_MAPPING: Record<OrderFieldKey, string> = {
@@ -51,32 +42,22 @@ export const DEFAULT_ORDER_FIELD_MAPPING: Record<OrderFieldKey, string> = {
   warehouse: '港口大仓',
   product: '产品',
   outboundDate: '出货日期',
-  qtyTon: '订单吨数',
-  boxQty: '订单箱数',
+  quantity: '数量（箱）',
   remark: '备注',
 }
 
 export type ProductMapping = Record<string, string>
 export type CustomerMapping = Record<string, string>
 export type WarehouseMapping = Record<string, string>
-export type UnitMapping = Record<string, string>
-
-type ManualQuantityFieldMapping = {
-  /** Selected Feishu field names. Selecting either switches this table to manual quantity/unit mode. */
-  quantity?: string
-  unit?: string
-  /** In manual mode every Feishu value must map to an exact Stoka master-data id. */
+export type PlanFieldMapping = Record<PlanFieldKey, string> & {
+  productMapping?: ProductMapping
+  customerMapping?: CustomerMapping
   warehouseMapping?: WarehouseMapping
-  unitMapping?: UnitMapping
 }
-
-export type PlanFieldMapping = Record<PlanFieldKey, string> & ManualQuantityFieldMapping & {
+export type OrderFieldMapping = Record<OrderFieldKey, string> & {
   productMapping?: ProductMapping
   customerMapping?: CustomerMapping
-}
-export type OrderFieldMapping = Record<OrderFieldKey, string> & ManualQuantityFieldMapping & {
-  productMapping?: ProductMapping
-  customerMapping?: CustomerMapping
+  warehouseMapping?: WarehouseMapping
 }
 
 export type BitableFieldMapping = {
@@ -174,14 +155,12 @@ export function emptyFieldMapping(): BitableFieldMapping {
       productMapping: {},
       customerMapping: {},
       warehouseMapping: {},
-      unitMapping: {},
     },
     orders: {
       ...emptyKeyedMapping(ORDER_FIELD_KEYS),
       productMapping: {},
       customerMapping: {},
       warehouseMapping: {},
-      unitMapping: {},
     },
   }
 }
@@ -225,9 +204,8 @@ function customerMappingFromUnknown(value: unknown): CustomerMapping {
   return valueMappingFromUnknown(value)
 }
 
-function optionalFieldLabel(value: unknown): string | undefined {
-  const normalized = normalizeFieldLabel(value)
-  return normalized || undefined
+function hasRetiredQuantityConfiguration(value: Record<string, unknown>): boolean {
+  return ['unit', 'unitMapping', 'totalQtyTon', 'totalBoxQty', 'qtyTon', 'boxQty'].some((key) => key in value)
 }
 
 export function parseFieldMapping(value: unknown): BitableFieldMapping {
@@ -244,27 +222,19 @@ export function parseFieldMapping(value: unknown): BitableFieldMapping {
   return {
     plans: {
       ...mappingFromUnknown(plansObj, PLAN_FIELD_KEYS),
+      ...(hasRetiredQuantityConfiguration(plansObj) ? { quantity: '' } : {}),
       productMapping: productMappingFromUnknown(plansObj.productMapping),
       customerMapping: customerMappingFromUnknown(plansObj.customerMapping),
       warehouseMapping: valueMappingFromUnknown(plansObj.warehouseMapping),
-      unitMapping: valueMappingFromUnknown(plansObj.unitMapping),
-      quantity: optionalFieldLabel(plansObj.quantity),
-      unit: optionalFieldLabel(plansObj.unit),
     } as PlanFieldMapping,
     orders: {
       ...mappingFromUnknown(ordersObj, ORDER_FIELD_KEYS),
+      ...(hasRetiredQuantityConfiguration(ordersObj) ? { quantity: '' } : {}),
       productMapping: productMappingFromUnknown(ordersObj.productMapping),
       customerMapping: customerMappingFromUnknown(ordersObj.customerMapping),
       warehouseMapping: valueMappingFromUnknown(ordersObj.warehouseMapping),
-      unitMapping: valueMappingFromUnknown(ordersObj.unitMapping),
-      quantity: optionalFieldLabel(ordersObj.quantity),
-      unit: optionalFieldLabel(ordersObj.unit),
     } as OrderFieldMapping,
   }
-}
-
-export function usesManualQuantityUnit(mapping: ManualQuantityFieldMapping): boolean {
-  return Boolean(mapping.quantity?.trim() || mapping.unit?.trim())
 }
 
 export function unmappedRequiredFieldLabels(
@@ -277,7 +247,7 @@ export function unmappedRequiredFieldLabels(
     const rawVal = mapping[key]
     const selected = typeof rawVal === 'string' ? rawVal.trim() : ''
     if (!selected) return [titles[key] ?? key]
-    if (!availableFieldNames) return [selected]
+    if (!availableFieldNames) return []
     return availableFieldNames.includes(selected) ? [] : [selected]
   })
 }
@@ -286,97 +256,22 @@ export function unmappedRequiredPlanFieldLabels(
   mapping: PlanFieldMapping,
   availableFieldNames: string[] | null,
 ): string[] {
-  const missing: string[] = []
-
-  const hasCustomer = mapping.customer?.trim()
-  if (!hasCustomer) missing.push(DEFAULT_PLAN_FIELD_MAPPING.customer)
-  else if (availableFieldNames && !availableFieldNames.includes(hasCustomer)) missing.push(hasCustomer)
-
-  const hasProduct = mapping.product?.trim()
-  if (!hasProduct) missing.push(DEFAULT_PLAN_FIELD_MAPPING.product)
-  else if (availableFieldNames && !availableFieldNames.includes(hasProduct)) missing.push(hasProduct)
-
-  const hasPlanDate = mapping.planDate?.trim()
-  const hasStartDate = mapping.planStartDate?.trim()
-  if (!hasPlanDate && !hasStartDate) {
-    missing.push(DEFAULT_PLAN_FIELD_MAPPING.planDate)
-  } else if (hasPlanDate) {
-    if (availableFieldNames && !availableFieldNames.includes(hasPlanDate)) missing.push(hasPlanDate)
-  } else if (hasStartDate) {
-    if (availableFieldNames && !availableFieldNames.includes(hasStartDate)) missing.push(hasStartDate)
-  }
-
-  const manualQuantityUnit = usesManualQuantityUnit(mapping)
-  const hasWarehouse = mapping.warehouse?.trim()
-  const hasTemplate = mapping.templateName?.trim()
-  if (!hasWarehouse && (!hasTemplate || manualQuantityUnit)) {
-    missing.push(DEFAULT_PLAN_FIELD_MAPPING.warehouse)
-  } else if (hasWarehouse) {
-    if (availableFieldNames && !availableFieldNames.includes(hasWarehouse)) missing.push(hasWarehouse)
-  } else if (hasTemplate) {
-    if (availableFieldNames && !availableFieldNames.includes(hasTemplate)) missing.push(hasTemplate)
-  }
-
-  if (manualQuantityUnit) {
-    const quantity = mapping.quantity?.trim()
-    const unit = mapping.unit?.trim()
-    if (!quantity) missing.push('数量')
-    else if (availableFieldNames && !availableFieldNames.includes(quantity)) missing.push(quantity)
-    if (!unit) missing.push('单位')
-    else if (availableFieldNames && !availableFieldNames.includes(unit)) missing.push(unit)
-    return missing
-  }
-
-  const hasQty = mapping.totalQtyTon?.trim()
-  const hasBoxes = mapping.totalBoxQty?.trim()
-  if (!hasQty && !hasBoxes) {
-    missing.push(DEFAULT_PLAN_FIELD_MAPPING.totalQtyTon)
-  } else if (hasQty) {
-    if (availableFieldNames && !availableFieldNames.includes(hasQty)) missing.push(hasQty)
-  } else if (hasBoxes) {
-    if (availableFieldNames && !availableFieldNames.includes(hasBoxes)) missing.push(hasBoxes)
-  }
-
-  return missing
+  return unmappedRequiredFieldLabels(mapping, REQUIRED_PLAN_FIELD_KEYS, DEFAULT_PLAN_FIELD_MAPPING, availableFieldNames)
 }
 
 export function requiredPlanFieldLabels(mapping: PlanFieldMapping): string[] {
-  const labels: string[] = []
-  if (mapping.customer?.trim()) labels.push(mapping.customer.trim())
-  if (mapping.product?.trim()) labels.push(mapping.product.trim())
-  if (mapping.planDate?.trim()) labels.push(mapping.planDate.trim())
-  else if (mapping.planStartDate?.trim()) labels.push(mapping.planStartDate.trim())
-  if (mapping.warehouse?.trim()) labels.push(mapping.warehouse.trim())
-  else if (mapping.templateName?.trim()) labels.push(mapping.templateName.trim())
-  if (usesManualQuantityUnit(mapping)) {
-    if (mapping.quantity?.trim()) labels.push(mapping.quantity.trim())
-    if (mapping.unit?.trim()) labels.push(mapping.unit.trim())
-  } else if (mapping.totalQtyTon?.trim()) labels.push(mapping.totalQtyTon.trim())
-  else if (mapping.totalBoxQty?.trim()) labels.push(mapping.totalBoxQty.trim())
-  return labels
+  return REQUIRED_PLAN_FIELD_KEYS.map((key) => mapping[key])
 }
 
 export function requiredOrderFieldLabels(mapping: OrderFieldMapping): string[] {
-  const labels = REQUIRED_ORDER_FIELD_KEYS.map((key) => mapping[key])
-  if (usesManualQuantityUnit(mapping)) {
-    labels.push(mapping.quantity ?? '', mapping.unit ?? '')
-  }
-  return labels
+  return REQUIRED_ORDER_FIELD_KEYS.map((key) => mapping[key])
 }
 
 export function unmappedRequiredOrderFieldLabels(
   mapping: OrderFieldMapping,
   availableFieldNames: string[] | null,
 ): string[] {
-  const keys: Array<keyof OrderFieldMapping> = usesManualQuantityUnit(mapping)
-    ? [...REQUIRED_ORDER_FIELD_KEYS, 'quantity', 'unit']
-    : [...REQUIRED_ORDER_FIELD_KEYS]
-  const titles: Record<string, string> = { ...DEFAULT_ORDER_FIELD_MAPPING, quantity: '数量', unit: '单位' }
-  return keys.flatMap((key) => {
-    const selected = normalizeFieldLabel(mapping[key])
-    if (!selected) return [titles[key] ?? key]
-    return availableFieldNames && !availableFieldNames.includes(selected) ? [selected] : []
-  })
+  return unmappedRequiredFieldLabels(mapping, REQUIRED_ORDER_FIELD_KEYS, DEFAULT_ORDER_FIELD_MAPPING, availableFieldNames)
 }
 
 export type FeishuBitableLocatorKind = 'empty' | 'wiki' | 'base' | 'token'
