@@ -28,6 +28,9 @@ Use `.env.example` as a placeholder-only template:
   still uses the normalized source PDF rather than this preview copy. Existing
   lower-resolution previews are rebuilt atomically on first access; unusually
   large pages are downsampled to keep the longest raster edge within 4096 pixels.
+  Preview v3 preserves exact physical page sizes, including PDF `UserUnit`,
+  without deriving dimensions from rounded image pixels. It retains the existing
+  MediaBox frame so saved Feishu layer ratios keep their meaning.
 - `PLATFORM_AUTH_MODE`: Seal has no local-login fallback and supports only
   `required`.
 - `PLATFORM_AUTH_VERIFY_URL`: required whenever auth mode is set explicitly;
@@ -66,6 +69,31 @@ Public stamp image settings are also Seal-local. Cropping creates a new
 immutable asset version, while `defaultRotation` is applied only when a new
 stamp layer is placed. Existing case layers and archived PDFs keep their
 previous explicit rotation and image version.
+
+## PDF geometry
+
+Export maps displayed layer coordinates back into each source page, including
+0/90/180/270-degree page rotation and nonzero box origins. Feishu raster previews
+use MediaBox; legacy manual/raw PDF previews use the visible CropBox intersection.
+The exporter preserves those distinct coordinate contracts and the source page
+boxes/content. A smaller CropBox can still hide content outside the final visible
+page, even though the historical Feishu MediaBox preview includes that margin.
+Normal stamps, signatures and dates rotate clockwise about their layer center;
+consecutive stamps rotate the full image before clipping each fixed slice.
+Image fitting matches the workbench's `object-fit: contain`. Archived PDFs remain
+immutable; a renderer fix does not rewrite previously generated files.
+
+## Isolated geometry acceptance fixture
+
+From this package, run `NODE_ENV=development npx tsx server/scripts/pdfGeometryDemo.ts`.
+The test-only API binds `127.0.0.1:18892`, uses a synthetic operator without login,
+and stores only fake data in the repository's `.codex-local/seal-pdf-geometry-demo/`.
+It never loads production credentials or contacts Feishu. Point a local Seal
+frontend at it with `SEAL_DEV_SERVER_URL=http://127.0.0.1:18892`.
+The inbox includes a mixed-page PDF with asymmetric stamp markers for checking
+rotation, shape, linked resizing and archive output. Restarting preserves edits.
+Stop the fixture before running the same command with `--reset` to remove its
+isolated data. Start it again to recreate the examples.
 
 ## Feishu approval flow
 

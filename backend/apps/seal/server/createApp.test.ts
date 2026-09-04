@@ -10,6 +10,7 @@ import { createApp } from './createApp.js'
 import { FeishuApprovalImporter, type FeishuApiClient, type FeishuConnectionConfig } from './feishuIntegration.js'
 import { createFeishuStore } from './feishuStore.js'
 import { createRasterPreviewPdfRenderer } from './previewPdf.js'
+import { renderSealedPdf } from './sealPdf.js'
 import { createRepository, type Repository } from './repository.js'
 import { createTestServerRegistry } from './testServer.js'
 
@@ -45,14 +46,38 @@ describe('Seal API', () => {
     await rm(runtimeDir, { force: true, recursive: true })
   })
 
+  it('rejects malformed geometry before changing persisted layers', async () => {
+    const actor = { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' }
+    const app = await createTestApp(repository, { authOverride: actor })
+    const record = repository.createCase({ title: 'Geometry validation', sealReason: 'Synthetic regression' }, actor)
+    const valid = { id: 'date', type: 'date', text: '2026-09-04', pageIndex: 0, xRatio: 0.2, yRatio: 0.3, widthRatio: 0.2, heightRatio: 0.04, rotation: 0 }
+    await request(app).put(`/api/cases/${record.id}/layers`).send({ layers: [valid] }).expect(200)
+    const before = repository.getCase(record.id)!
+    for (const patch of [
+      { clip: { xRatio: 0, widthRatio: 0 } },
+      { clip: { xRatio: -0.1, widthRatio: 0.5 } },
+      { clip: { xRatio: 0.7, widthRatio: 0.5 } },
+      { clip: { xRatio: 0, widthRatio: '0.5' } },
+      { clip: null }, { clip: [] },
+      { widthRatio: 0 }, { heightRatio: -1 }, { xRatio: -0.1 },
+      { pageIndex: 0.5 }, { pageIndex: -1 }, { rotation: 'NaN' },
+    ]) {
+      await request(app).put(`/api/cases/${record.id}/layers`).send({ layers: [{ ...valid, ...patch }] }).expect(400)
+      const after = repository.getCase(record.id)!
+      expect(after.layers).toEqual(before.layers)
+      expect(after.layersRevision).toBe(before.layersRevision)
+    }
+  })
+
   it('requires OA proof, reason, source PDF, and layers before final archive', async () => {
     const pdf = await PDFDocument.create()
     pdf.addPage([595.28, 841.89])
     const pdfBytes = Buffer.from(await pdf.save())
+    const pdfRenderer = vi.fn(async () => Buffer.from('%PDF-1.4 sealed'))
     const app = await createTestApp(repository, {
       authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
       pdfConverter: async (input) => input,
-      pdfRenderer: async () => Buffer.from('%PDF-1.4 sealed'),
+      pdfRenderer,
     })
     const agent = request.agent(app)
 
@@ -128,6 +153,7 @@ describe('Seal API', () => {
     const finalized = await agent.post(`/api/cases/${created.body.case.id}/finalize`).send().expect(200)
 
     expect(finalized.body.case.status).toBe('archived')
+    expect(pdfRenderer).toHaveBeenCalledWith(expect.objectContaining({ coordinateBox: 'crop' }))
     expect(finalized.body.case.archivedPdfPath).toMatch(/archive/)
     expect(repository.listAuditLogs()).toEqual(
       expect.arrayContaining([
@@ -273,7 +299,8 @@ describe('Seal API', () => {
         attachments: [{ buffer: sourceBytes, originalName: 'A.pdf', mimeType: 'application/pdf' }, { buffer: sourceBytes, originalName: 'B.pdf', mimeType: 'application/pdf' }],
         pdfConverter: async (buffer) => buffer, previewPdfRenderer: async (buffer) => buffer,
       })
-      const app = await createTestApp(repository, { authOverride: actor, allowManualCases: false, pdfRenderer: async () => Buffer.from('%PDF-1.4 sealed') })
+      const pdfRenderer = vi.fn(renderSealedPdf)
+      const app = await createTestApp(repository, { authOverride: actor, allowManualCases: false, pdfRenderer })
       const first = imported.cases[0]
       await request(app).post(`/api/cases/${first.id}/finalize`).send().expect(409, { message: '飞书审批任务必须通过批次工作台归档' })
       const workbench = await request(app).get(`/api/feishu/batches/${imported.batch.id}`).expect(200)
@@ -291,6 +318,9 @@ describe('Seal API', () => {
       }
       const finalized = await request(app).post(`/api/feishu/batches/${imported.batch.id}/finalize`).expect(200)
       expect(finalized.body.files).toHaveLength(2)
+      expect(pdfRenderer).toHaveBeenCalledTimes(2)
+      expect(pdfRenderer).toHaveBeenNthCalledWith(1, expect.objectContaining({ coordinateBox: 'media' }))
+      expect(pdfRenderer).toHaveBeenNthCalledWith(2, expect.objectContaining({ coordinateBox: 'media' }))
       for (const file of finalized.body.files) await request(app).get(`/api/cases/${file.caseId}/sealed-pdf`).expect(200)
       const retry = await request(app).post(`/api/feishu/batches/${imported.batch.id}/finalize`).expect(200)
       expect(retry.body.files).toEqual(finalized.body.files)

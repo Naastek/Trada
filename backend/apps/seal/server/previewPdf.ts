@@ -5,11 +5,12 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
+import { displayedPageFrame, pdfPageUserUnit } from './pdfPageGeometry.js'
 
 const execFileAsync = promisify(execFile)
 const PREVIEW_RASTER_DPI = 200
 const MAX_PREVIEW_PAGE_EDGE_PX = 4096
-const PREVIEW_FORMAT_VERSION = 'Trada Seal raster preview v2'
+const PREVIEW_FORMAT_VERSION = 'Trada Seal raster preview v3'
 
 export type PreviewPdfRenderer = (pdfBytes: Buffer) => Promise<Buffer>
 
@@ -27,12 +28,13 @@ export function createRasterPreviewPdfRenderer(pdftoppmBin = 'pdftoppm'): Previe
     const runtimeDir = await mkdtemp(join(tmpdir(), 'seal-preview-'))
     try {
       const sourcePdf = await PDFDocument.load(pdfBytes)
+      const sourcePages = sourcePdf.getPages()
       const longestPageEdge = sourcePdf.getPages().reduce((longest, page) => {
         const { height, width } = page.getSize()
         return Math.max(longest, height, width)
       }, 0)
       const rasterDpi = Math.max(1, Math.min(
-        PREVIEW_RASTER_DPI,
+        PREVIEW_RASTER_DPI * Math.max(...sourcePages.map(pdfPageUserUnit)),
         Math.floor((MAX_PREVIEW_PAGE_EDGE_PX * 72) / Math.max(1, longestPageEdge)),
       ))
       const sourcePath = join(runtimeDir, 'source.pdf')
@@ -50,10 +52,14 @@ export function createRasterPreviewPdfRenderer(pdftoppmBin = 'pdftoppm'): Previe
       const preview = await PDFDocument.create()
       preview.setSubject(`${PREVIEW_FORMAT_VERSION}; ${rasterDpi} DPI`)
       const font = await preview.embedFont(StandardFonts.Helvetica)
-      for (const pageFile of pageFiles) {
+      for (const [index, pageFile] of pageFiles.entries()) {
         const image = await preview.embedPng(await readFile(join(runtimeDir, pageFile)))
-        const width = image.width * 72 / rasterDpi
-        const height = image.height * 72 / rasterDpi
+        const sourcePage = sourcePages[index]
+        const frame = displayedPageFrame(sourcePage, 'media')
+        // pdftoppm renders MediaBox in raw units and ignores /UserUnit. Preserve
+        // physical page dimensions and avoid rounding PNG pixels into PDF size.
+        const width = frame.width * pdfPageUserUnit(sourcePage)
+        const height = frame.height * pdfPageUserUnit(sourcePage)
         const page = preview.addPage([width, height])
         page.drawImage(image, { x: 0, y: 0, width, height })
         page.drawText('SEAL PREVIEW', {

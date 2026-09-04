@@ -102,6 +102,7 @@ import {
   createDateLayer,
   createNormalStampLayer,
   layerWidthMillimeters,
+  synchronizeConsecutiveSealLayers,
   type PageSizeMillimeters,
 } from './layerGeometry'
 
@@ -2465,6 +2466,7 @@ export default function App() {
       defaultRotation: stampAsset.defaultRotation,
       pageCount: documentPageCount,
       pageSize: pageSizes[0] ?? DEFAULT_PAGE_SIZE,
+      pageSizes,
       yRatio: 0.38,
     })
     const nextGroupId = next[0]?.groupId
@@ -2521,20 +2523,17 @@ export default function App() {
     setLayers((current) => {
       const source = current.find((layer) => layer.id === id)
       const groupId = source?.groupId
-      return current.map((layer) => {
-        if (groupPatch && groupId && layer.groupId === groupId) {
-          const widthRatio = patch.widthRatio ?? layer.widthRatio
-          return {
-            ...layer,
-            yRatio: patch.yRatio ?? layer.yRatio,
-            widthRatio,
-            heightRatio: patch.heightRatio ?? layer.heightRatio,
-            rotation: patch.rotation ?? layer.rotation,
-            xRatio: patch.widthRatio === undefined ? layer.xRatio : Math.max(0, 1 - widthRatio),
-          }
-        }
-        return layer.id === id ? { ...layer, ...patch } : layer
-      })
+      if (groupPatch && source?.placement === 'consecutive' && groupId) {
+        const synchronized = synchronizeConsecutiveSealLayers({
+          layers: current.filter((layer) => layer.placement === 'consecutive' && layer.groupId === groupId),
+          pageSizes,
+          patch,
+          sourceLayer: source,
+        })
+        const byId = new Map(synchronized.map((layer) => [layer.id, layer]))
+        return current.map((layer) => byId.get(layer.id) ?? layer)
+      }
+      return current.map((layer) => (layer.id === id ? { ...layer, ...patch } : layer))
     })
     setLayersDirty(true)
   }

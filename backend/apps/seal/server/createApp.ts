@@ -17,6 +17,7 @@ import { isCurrentRasterPreview, type PreviewPdfRenderer } from './previewPdf.js
 import type { PassAuthSealUser } from './passauthUsers.js'
 import { saveNormalizedPdf, type PermissionAuditActor, type Repository, type SealActor } from './repository.js'
 import { renderSealedPdf } from './sealPdf.js'
+import { assertSealLayerGeometry } from './pdfPageGeometry.js'
 import type {
   FeishuApprovalFieldMapping,
   FeishuBatchFinalizeResponse,
@@ -110,23 +111,25 @@ function layersFromPayload(payload: unknown): SealLayer[] {
       throw new HttpError(400, '图层类型无效')
     }
 
-    return {
+    const normalized: SealLayer = {
       id: String(item.id ?? ''),
       type,
       placement: item.placement,
       groupId: item.groupId,
-      pageIndex: Math.max(0, Math.floor(Number(item.pageIndex ?? 0))),
+      pageIndex: Number(item.pageIndex ?? 0),
       assetId: item.assetId,
       assetVersionId: item.assetVersionId,
       assetName: item.assetName,
       text: item.text,
       xRatio: Number(item.xRatio ?? 0),
       yRatio: Number(item.yRatio ?? 0),
-      widthRatio: Math.max(0.001, Number(item.widthRatio ?? 0.1)),
-      heightRatio: Math.max(0.001, Number(item.heightRatio ?? 0.1)),
+      widthRatio: Number(item.widthRatio ?? 0.1),
+      heightRatio: Number(item.heightRatio ?? 0.1),
       rotation: Number(item.rotation ?? 0),
       clip: item.clip,
     }
+    assertSealLayerGeometry(normalized)
+    return normalized
   })
 }
 
@@ -825,7 +828,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         if (item.record.status === 'archived') continue
         const pdfBytes = await readFile(item.record.normalizedPdfPath)
         const validatedLayers = repository.requireLayerAssetsForActor(item.record.layers, actor, item.record.id)
-        const sealed = await pdfRenderer({ pdfBytes, layers: validatedLayers.layers, assetVersions: validatedLayers.assetVersions })
+        const sealed = await pdfRenderer({ pdfBytes, layers: validatedLayers.layers, assetVersions: validatedLayers.assetVersions, coordinateBox: 'media' })
         const path = join(pendingDirectory, `${item.record.id}.pdf`)
         await writeFile(path, sealed)
         pendingFiles.push({ caseId: item.record.id, attachmentIndex: item.attachmentIndex, path })
@@ -874,6 +877,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         pdfBytes,
         layers: validatedLayers.layers,
         assetVersions: validatedLayers.assetVersions,
+        coordinateBox: record.source === 'feishu' ? 'media' : 'crop',
       })
       const archivedPath = repository.storagePath('archive', `${record.id}.pdf`)
 

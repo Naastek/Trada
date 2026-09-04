@@ -154,6 +154,23 @@ function renderWorkspace(
 }
 
 describe('PdfWorkspace editor interactions', () => {
+  it('keeps date baseline and font size in PDF points when zooming', async () => {
+    const date: SealLayer = { ...stampLayer, type: 'date', id: 'date', text: '2026-09-04', heightRatio: 0.035, rotation: 30 }
+    const { container } = renderWorkspace({ layers: [date], selectedLayer: date, selectedLayerId: date.id })
+    await waitFor(() => expect(container.querySelector('.seal-layer svg text')).not.toBeNull())
+    const text = container.querySelector('.seal-layer svg text')!
+    const svg = text.parentElement!
+    const height = 841.89 * 0.035
+    expect(Number(text.getAttribute('y'))).toBeCloseTo(height * 0.76)
+    expect(Number(text.getAttribute('font-size'))).toBeCloseTo(height * 0.55)
+    const viewBox = svg.getAttribute('viewBox')
+    const size = text.getAttribute('font-size')
+    fireEvent.click(screen.getByRole('button', { name: '放大预览' }))
+    await waitFor(() => expect(pdfMocks.render.mock.calls.length).toBeGreaterThan(2))
+    expect(container.querySelector('.seal-layer svg')?.getAttribute('viewBox')).toBe(viewBox)
+    expect(container.querySelector('.seal-layer svg text')?.getAttribute('font-size')).toBe(size)
+  })
+
   beforeEach(() => {
     pdfMocks.getDocument.mockClear()
     pdfMocks.getViewport.mockClear()

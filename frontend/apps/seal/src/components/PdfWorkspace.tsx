@@ -387,7 +387,10 @@ function LayerView({
   onSelectLayer: (id: string) => void
 }) {
   const layerName = layerLabel(layer)
-  const dateFontSize = Math.max(11, Math.min(30, layer.heightRatio * page.height * 0.62))
+  // Keep date layout in physical PDF points so zoom cannot change its placement
+  // relative to the exported Helvetica text (same baseline and minimum size).
+  const dateWidth = layer.widthRatio * page.sizeMm.widthMm * 72 / 25.4
+  const dateHeight = layer.heightRatio * page.sizeMm.heightMm * 72 / 25.4
 
   function startDrag(event: ReactPointerEvent<HTMLButtonElement>) {
     const pageElement = event.currentTarget.closest('.pdf-page') as HTMLElement | null
@@ -459,7 +462,9 @@ function LayerView({
         onPointerDown={startDrag}
       >
         {layer.type === 'date' ? (
-          <span style={{ fontSize: `${dateFontSize}px` }}>{layer.text}</span>
+          <svg width="100%" height="100%" viewBox={`0 0 ${dateWidth} ${dateHeight}`} overflow="visible" aria-hidden="true">
+            <text x="0" y={dateHeight * 0.76} fontSize={Math.max(8, dateHeight * 0.55)} fontFamily="Helvetica, Arial, sans-serif" fontWeight="400" fill="#1f211f">{layer.text}</text>
+          </svg>
         ) : (
           <LayerImage layer={layer} rotateClippedImage={layer.placement === 'consecutive'} />
         )}
