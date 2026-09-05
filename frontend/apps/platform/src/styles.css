@@ -2102,7 +2102,6 @@ label {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .sidebar-app-switch[open] .sidebar-app-switch__menu,
   .mobile-menu {
     animation: trada-motion-popover-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);
   }

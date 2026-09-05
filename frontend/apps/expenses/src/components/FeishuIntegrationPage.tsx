@@ -278,7 +278,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
   return <div className="feishu-integration">
     {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
     {notice ? <SuccessState message={notice} /> : null}
-    <Panel title="我的飞书" hint="每个飞书主体分别匹配对应账号；Expenses 统一整理发票，并提交到该主体的审批流程">
+    <Panel title="我的飞书" titleHint="每个飞书主体分别匹配对应账号；Expenses 统一整理发票，并提交到该主体的审批流程。">
       {!identityConnections.length ? <EmptyState message="暂无可用的飞书主体，请联系管理员。" /> : <div className="feishu-subject-grid">{identityConnections.map((subject) => {
         const subjectIdentity = statusIdentities.find((entry) => entry.connectionId === subject.id)
         const isDefault = status?.defaultConnectionId === subject.id
@@ -291,10 +291,10 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
         </article>
       })}</div>}
     </Panel>
-    {isPlatformAdmin ? <CollapsiblePanel title="飞书集成" hint="多个飞书主体的凭据、审批流程与字段映射" titleHint="管理员配置，默认折叠；普通使用只需在上方“我的飞书”查看各主体并匹配对应账号">
+    {isPlatformAdmin ? <CollapsiblePanel title="飞书集成" titleHint="管理员配置，默认折叠。多个飞书主体的凭据、审批流程与字段映射彼此独立；普通使用只需在上方“我的飞书”查看各主体并匹配对应账号。">
       <section className="feishu-connections" aria-labelledby="feishu-connections-heading">
         <div className="feishu-connections__heading">
-          <div><h3 id="feishu-connections-heading">飞书主体配置</h3><p>Expenses 可连接多个飞书主体；每个主体独立保存应用凭据、审批流程和账号绑定。</p></div>
+          <div><h3 id="feishu-connections-heading">飞书主体配置</h3></div>
           <Button icon={<Plus size={15} />} variant="primary" onClick={() => void createConnection()}>新增飞书主体</Button>
         </div>
         {connectionRows.length ? <div className="table-wrap table-viewport"><table>

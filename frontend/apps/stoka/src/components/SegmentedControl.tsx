@@ -1,6 +1,5 @@
 import { useId, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { useFloatingLayerPosition } from './floatingLayer'
+import { FloatingPopover } from '@trada/ui/floating'
 
 export type SegmentedControlOption = {
   value: string
@@ -33,13 +32,6 @@ function SegmentedControlItem({
 }) {
   const [open, setOpen] = useState(false)
   const buttonRef = useRef<HTMLButtonElement | null>(null)
-  const tooltipRef = useRef<HTMLSpanElement | null>(null)
-  const floating = useFloatingLayerPosition(open && Boolean(description), buttonRef, tooltipRef, {
-    fallbackHeight: 56,
-    fallbackWidth: 240,
-    placement: orientation === 'vertical' ? 'left' : 'bottom',
-  })
-
   return (
     <span
       className="segmented-control__option"
@@ -61,21 +53,21 @@ function SegmentedControlItem({
       >
         {label}
       </button>
-      {open && description && typeof document !== 'undefined'
-        ? createPortal(
-          <span
-            className="segmented-control__tooltip segmented-control__tooltip--layer"
-            data-placement={floating.placement}
-            id={descriptionId}
-            ref={tooltipRef}
-            role="tooltip"
-            style={floating.style}
-          >
-            {description}
-          </span>,
-          document.body,
-        )
-        : null}
+      {description ? (
+        <FloatingPopover
+          anchorRef={buttonRef}
+          className="segmented-control__tooltip"
+          id={descriptionId}
+          label={`${label}说明`}
+          open={open}
+          placement={orientation === 'vertical' ? 'left' : 'bottom'}
+          role="tooltip"
+          width={240}
+          onClose={() => setOpen(false)}
+        >
+          {description}
+        </FloatingPopover>
+      ) : null}
     </span>
   )
 }

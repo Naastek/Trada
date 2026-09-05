@@ -76,7 +76,7 @@ export default function App() {
     overlay={<>{logoutError && !sessionExpired ? <ErrorState className="logout-error-banner" message={logoutError} action={<Button disabled={loggingOut} onClick={() => void logout()}>重试退出</Button>} /> : null}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.calculator}`} /></>}>
     <Page title="盈利测算" action={<><Button disabled={saving || !name.trim() || !result} icon={<Save size={15} />} variant="primary" onClick={() => void save()}>{selectedId ? '更新记录' : '保存记录'}</Button>{selectedId ? <Button disabled={saving} icon={<Trash2 size={15} />} variant="danger" onClick={() => void removeRecord()}>删除记录</Button> : null}</>}>
       {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}{success ? <SuccessState message={success} /> : null}
-      <Panel title="计算设置" hint="资金成本 = 占用金额 × 年利率 × 天数 ÷ 365">
+      <Panel title="计算设置" titleHint="资金成本 = 占用金额 × 年利率 × 天数 ÷ 365">
         <FormGrid onSubmit={(event) => event.preventDefault()}>
           <Field label="记录名称" value={name} onChange={setName} placeholder="例如：华东客户 8 月订单" required />
           <SelectField label="币种" value={input.currency} onChange={(value) => update('currency', value as CalculationInput['currency'])} options={CURRENCY_OPTIONS} sortOptions={false} />
@@ -85,7 +85,7 @@ export default function App() {
         </FormGrid>
       </Panel>
       <div className="calculator-two-column">
-        <Panel title="买入条件" hint="只有提前付款才产生资金成本">
+        <Panel title="买入条件" titleHint="只有提前付款才产生资金成本">
           <FormGrid onSubmit={(event) => event.preventDefault()}>
             <Field label={`买入单价（${input.currency} / ${unitLabel[input.unit]}）`} inputMode="decimal" value={input.purchasePrice} onChange={(value) => update('purchasePrice', value)} />
             <SelectField label="采购付款时间" value={standardDays.includes(input.purchaseTerms.prepaymentDays) ? String(input.purchaseTerms.prepaymentDays) : 'custom'} onChange={(value) => setInput((current) => ({ ...current, purchaseTerms: { ...current.purchaseTerms, prepaymentDays: value === 'custom' ? current.purchaseTerms.prepaymentDays : Number(value) } }))} options={PREPAYMENT_OPTIONS} sortOptions={false} />
@@ -93,7 +93,7 @@ export default function App() {
             {input.purchaseTerms.prepaymentDays > 0 ? <Field label="预付款资金年利率（%）" inputMode="decimal" value={input.purchaseTerms.annualRate} onChange={(value) => setInput((current) => ({ ...current, purchaseTerms: { ...current.purchaseTerms, annualRate: value } }))} /> : null}
           </FormGrid>
         </Panel>
-        <Panel title="卖出条件" hint="回款账期占用资金时计算成本">
+        <Panel title="卖出条件" titleHint="回款账期占用资金时计算成本">
           <FormGrid onSubmit={(event) => event.preventDefault()}>
             <Field label={`卖出单价（${input.currency} / ${unitLabel[input.unit]}）`} inputMode="decimal" value={input.salePrice} onChange={(value) => update('salePrice', value)} />
             <SelectField label="销售回款时间" value={standardDays.includes(input.saleTerms.days) ? String(input.saleTerms.days) : 'custom'} onChange={(value) => setInput((current) => ({ ...current, saleTerms: { ...current.saleTerms, days: value === 'custom' ? current.saleTerms.days : Number(value) } }))} options={RECEIVABLE_OPTIONS} sortOptions={false} />

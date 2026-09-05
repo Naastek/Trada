@@ -11,6 +11,13 @@ function jsonResponse(body: unknown) {
   })
 }
 
+function errorResponse(message: string, status = 500, code?: string) {
+  return new Response(JSON.stringify({ message, code }), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
 const data: AppData = {
   ...emptyData,
   customers: [
@@ -78,6 +85,127 @@ const worklistRow = {
 describe('ResultPage', () => {
   afterEach(() => {
     vi.restoreAllMocks()
+    window.history.replaceState(null, '', '/')
+  })
+
+  it('uses the ordered unified default customer group for the replenishment queue', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({ rows: [worklistRow] }))
+
+    render(<ResultPage
+      data={data}
+      user={{
+        id: 'USER-PLANNER', username: 'planner', displayName: '计划员', role: 'planner',
+        defaultAllCustomers: false, defaultCustomerIds: ['CUST-002', 'CUST-001'],
+      }}
+      onOpenTrend={vi.fn()}
+      onOpenShipments={vi.fn()}
+    />)
+
+    await screen.findByRole('heading', { name: '补货队列' })
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('customerIds=CUST-002%2CCUST-001'))).toBe(true)
+  })
+
+  it('applies the unified default customer group after async customers bootstrap', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({ rows: [worklistRow] }))
+    const props = {
+      user: {
+        id: 'USER-PLANNER', username: 'planner', displayName: '计划员', role: 'planner',
+        defaultAllCustomers: false, defaultCustomerIds: ['CUST-002', 'CUST-001'],
+      },
+      onOpenTrend: vi.fn(),
+      onOpenShipments: vi.fn(),
+    }
+    const { rerender } = render(<ResultPage data={{ ...emptyData }} {...props} />)
+
+    await screen.findByRole('heading', { name: '补货队列' })
+    rerender(<ResultPage data={data} {...props} />)
+
+    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => (
+      String(input).includes('customerIds=CUST-002%2CCUST-001')
+    ))).toBe(true))
+  })
+
+  it('applies an explicit URL customer group after async customers bootstrap', async () => {
+    window.history.replaceState(null, '', '/?view=shortage_worklist&customerIds=CUST-001')
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({ rows: [worklistRow] }))
+    const props = {
+      user: {
+        id: 'USER-PLANNER', username: 'planner', displayName: '计划员', role: 'planner',
+        defaultAllCustomers: false, defaultCustomerIds: ['CUST-002', 'CUST-001'],
+      },
+      onOpenTrend: vi.fn(),
+      onOpenShipments: vi.fn(),
+    }
+    const { rerender } = render(<ResultPage data={{ ...emptyData }} {...props} />)
+
+    await screen.findByRole('heading', { name: '补货队列' })
+    rerender(<ResultPage data={data} {...props} />)
+
+    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).includes('customerIds=CUST-001'))).toBe(true))
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('customerIds=CUST-002%2CCUST-001'))).toBe(false)
+  })
+
+  it('does not restore a default group after the user clears it', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({ rows: [worklistRow] }))
+    const userEventInstance = userEvent.setup()
+    const props = {
+      user: {
+        id: 'USER-PLANNER', username: 'planner', displayName: '计划员', role: 'planner',
+        defaultAllCustomers: false, defaultCustomerIds: ['CUST-002', 'CUST-001'],
+      },
+      onOpenTrend: vi.fn(),
+      onOpenShipments: vi.fn(),
+    }
+    const { rerender } = render(<ResultPage data={{ ...emptyData }} {...props} />)
+
+    await screen.findByRole('heading', { name: '补货队列' })
+    rerender(<ResultPage data={data} {...props} />)
+
+    const defaultChip = await screen.findByRole('button', { name: '客户：正新鸡排、塔斯汀' })
+    await userEventInstance.click(defaultChip)
+    expect(screen.queryByRole('button', { name: '客户：正新鸡排、塔斯汀' })).not.toBeInTheDocument()
+
+    rerender(<ResultPage data={{ ...data, customers: [...data.customers] }} {...props} />)
+    await waitFor(() => expect(String(fetchMock.mock.calls.at(-1)?.[0])).not.toContain('customerIds=CUST-002%2CCUST-001'))
+  })
+
+  it('gives an explicit URL customer group precedence over the saved replenishment default', async () => {
+    window.history.replaceState(null, '', '/?view=shortage_worklist&customerIds=CUST-001')
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({ rows: [worklistRow] }))
+
+    render(<ResultPage
+      data={data}
+      user={{
+        id: 'USER-PLANNER', username: 'planner', displayName: '计划员', role: 'planner',
+        defaultAllCustomers: false, defaultCustomerIds: ['CUST-002', 'CUST-001'],
+      }}
+      onOpenTrend={vi.fn()}
+      onOpenShipments={vi.fn()}
+    />)
+
+    await screen.findByRole('heading', { name: '补货队列' })
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('customerIds=CUST-001'))).toBe(true)
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('customerIds=CUST-002%2CCUST-001'))).toBe(false)
+  })
+
+  it('keeps default-all and legacy unconfigured queue defaults compatible', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({ rows: [worklistRow] }))
+    const props = { data, onOpenTrend: vi.fn(), onOpenShipments: vi.fn() }
+
+    const { unmount } = render(<ResultPage {...props} user={{
+      id: 'USER-PLANNER', username: 'planner', displayName: '计划员', role: 'planner',
+      defaultAllCustomers: true, defaultCustomerIds: ['CUST-002', 'CUST-001'],
+    }} />)
+    await screen.findByRole('heading', { name: '补货队列' })
+    expect(String(fetchMock.mock.calls[0]?.[0])).not.toContain('customerIds=')
+    expect(String(fetchMock.mock.calls[0]?.[0])).not.toContain('customerId=')
+
+    unmount()
+    render(<ResultPage {...props} user={{
+      id: 'USER-LEGACY', username: 'legacy', displayName: '旧账号', role: 'planner',
+      defaultCustomerIds: null, defaultManagedCustomerIds: ['CUST-002', 'CUST-001'],
+    }} />)
+    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).includes('customerId=CUST-002'))).toBe(true))
   })
 
   it('uses sync status instead of the page refresh button', async () => {
@@ -86,8 +214,51 @@ describe('ResultPage', () => {
     render(<ResultPage data={data} onOpenTrend={vi.fn()} onOpenShipments={vi.fn()} />)
 
     expect(await screen.findByRole('heading', { name: '补货队列' })).toBeInTheDocument()
+    expect(screen.queryByText(/全盘透视用于发现供货风险/)).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '补货优先级说明' }))
+    expect(screen.getByRole('tooltip')).toHaveTextContent('按到仓截止跟进补货任务')
     expect(screen.queryByRole('button', { name: '刷新' })).not.toBeInTheDocument()
     expect(screen.getByRole('status', { name: '数据同步状态' })).toHaveTextContent('已同步')
+  })
+
+  it('does not present empty-success metrics or stale rows when loading the queue fails', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => errorResponse('补货队列服务暂不可用'))
+
+    render(<ResultPage data={data} onOpenTrend={vi.fn()} onOpenShipments={vi.fn()} />)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('补货队列加载失败')
+    expect(screen.getByRole('alert')).toHaveTextContent('当前无法读取补货队列')
+    expect(screen.queryByRole('group', { name: '补货队列概览' })).not.toBeInTheDocument()
+    expect(screen.queryByText('不断货')).not.toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: '数据同步状态' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重新读取' })).toBeInTheDocument()
+  })
+
+  it('explains stale calculation results without presenting them as a Feishu sync failure or recalculating', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => errorResponse(
+      '计划计算口径已更新，历史计算结果已暂停展示，请重新计算。',
+      409,
+      'STOKA_CALCULATION_STALE',
+    ))
+
+    render(<ResultPage data={data} user={{ id: 'admin', username: 'admin', displayName: '管理员', role: 'admin' }} onOpenTrend={vi.fn()} onOpenShipments={vi.fn()} />)
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('补货队列暂不可用')
+    expect(alert).toHaveTextContent('当前计算结果已过期，未生成可用的补货队列')
+    expect(within(alert).getByRole('link', { name: '查看计划与订单' })).toHaveAttribute('href', expect.stringContaining('view=demands'))
+    expect(screen.queryByText('同步失败')).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: '补货队列概览' })).not.toBeInTheDocument()
+    expect(fetchMock.mock.calls.some(([input, init]) => String(input).includes('/calculation/run') && init?.method === 'POST')).toBe(false)
+  })
+
+  it('does not offer plan navigation to a shipment-only user when the calculation is stale', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => errorResponse(
+      '计划计算口径已更新，历史计算结果已暂停展示，请重新计算。', 409, 'STOKA_CALCULATION_STALE',
+    ))
+    render(<ResultPage data={data} user={{ id: 'shipment-user', username: 'shipment', displayName: '船期计划员', role: 'upstream_singapore' }} onOpenTrend={vi.fn()} onOpenShipments={vi.fn()} />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('补货队列暂不可用')
+    expect(screen.queryByRole('link', { name: '查看计划与订单' })).not.toBeInTheDocument()
   })
 
   it('keeps replenishment filters independent after applying an external context once', async () => {
@@ -140,8 +311,9 @@ describe('ResultPage', () => {
     expect(within(priorityTable).getByText('60 吨')).toHaveClass('shortage-quantity shortage-quantity--danger')
     expect(within(priorityTable).getByText('60 吨').closest('tr')).toHaveClass('table-row--danger')
 
-    const leadDaysInput = screen.getByLabelText('生产提前期天数')
+    const leadDaysInput = screen.getByLabelText('排产提前期试算（天）')
     expect(leadDaysInput).toHaveValue(7)
+    expect(screen.getByText('仅用于本页倒推排产日期，不创建生产或船期安排')).toBeInTheDocument()
 
     await user.clear(leadDaysInput)
     await user.type(leadDaysInput, '35')

@@ -333,28 +333,8 @@ button {
 }
 
 .date-input-popover {
-  z-index: var(--trada-z-popover, 2147483000);
-  box-sizing: border-box;
-  max-width: calc(100vw - 16px);
   display: grid;
   gap: 8px;
-  border: 1px solid var(--color-border-medium);
-  border-radius: 8px;
-  background: var(--color-surface);
-  padding: 8px;
-  color: var(--color-text);
-  box-shadow: var(--shadow-panel);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .date-input-popover {
-    animation: trada-motion-popover-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);
-    transform-origin: top left;
-  }
-
-  .date-input-popover--top {
-    transform-origin: bottom left;
-  }
 }
 
 .date-input-popover__header {
@@ -623,25 +603,7 @@ button {
 }
 
 .choice-select-popover {
-  z-index: var(--trada-z-popover, 2147483000);
-  box-sizing: border-box;
-  max-width: calc(100vw - 16px);
-  border: 1px solid var(--color-border-medium);
-  border-radius: 8px;
-  background: var(--color-surface);
   padding: 8px;
-  box-shadow: var(--shadow-panel);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .choice-select-popover {
-    animation: trada-motion-popover-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);
-    transform-origin: top left;
-  }
-
-  .choice-select-popover--top {
-    transform-origin: bottom left;
-  }
 }
 
 .choice-select-menu {

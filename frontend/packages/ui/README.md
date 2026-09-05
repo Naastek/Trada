@@ -5,7 +5,7 @@
 ## Public entry points
 
 - `appSwitch`: manifest-backed switch entries for all runtime-enabled apps, with explicit presentation metadata and ordering.
-- `shell`, `layout`, and `surfaces`: shared AppShell, navigation, page, card, and modal primitives. AppShell owns the app sub-version (`vX.Y.Z`) above the software switch.
+- `shell`, `layout`, and `surfaces`: shared AppShell, navigation, page, card, modal, and `HelpTip` primitives. `HelpTip` accepts a short, noninteractive `content` explanation plus a required accessible `label`; it opens on hover, focus, and tap, then body-portals above scroll surfaces and Modal content. `Panel` / `CollapsiblePanel` expose the same behavior through `titleHint`, whose trigger name is `${title}说明`. AppShell owns the app sub-version (`vX.Y.Z`) above the software switch.
 - `form`, `controls`, `checkbox`, and `choiceSelect`: generic inputs, buttons, shared checkbox/switch controls, derived-value display fields, and custom selectors.
 - `workspaceTabs`: `WorkspaceTabsPage` composes `Page` with sticky, horizontally scrollable tabs and an associated panel. Supply a nonempty permitted `options` list and a valid `value`; callers own URL validation, permissions and child lifetimes. `actions` holds secondary status/actions. Stoka settings and supply workbench are the two long-lived adapters; removing either leaves this module and the other adapter independent. It contains no business imports or navigation persistence.
 - `table`: shared empty-body presentation plus ordinary operational-table column geometry; it does not own business rows, filtering, sorting, permissions, or data fetching.
@@ -14,6 +14,7 @@
 - `authScreens` and `sessionGuard`: shared authentication/session-expiry presentation and client behavior.
 - `styles.css` and `styles/*`: shared design tokens, z-index ladder, shell styles, and component foundations.
 - `motion` and `motion.css`: shared motion tokens, React helpers, and reduced-motion safeguards.
+- `floating`: `FloatingToolbar` / `FloatingAction` group workspace actions in a stable compact location; `FloatingPopover` owns anchored or pointer placement, shared surfaces, nested portals, menu navigation, explicit keyboard entry, focus return, same-group exclusivity and interruptible enter/exit motion. `HelpTip`, date/choice selectors and the software switch consume this layer. Keep a popover mounted and change `open`; closing immediately makes its retained exit frame inert and hidden from assistive technology. Business data, authorization and persistence remain in app adapters.
 
 Consumers import declared package entry points; deep imports from `src/` are not part of the contract.
 
@@ -22,6 +23,10 @@ Consumers import declared package entry points; deep imports from `src/` are not
 Add a primitive here only when at least two long-lived consumers share the same business-agnostic invariant. Keep app pages, domain state, business permissions, workflow rules, API clients, business-specific tables/drawers, and production configuration in the owning app. Similar markup alone is not a shared contract.
 
 Changes to an existing shared primitive require explicit scope confirmation, review of all seven runtime-enabled frontends, and focused regression coverage. Prefer extending a narrow semantic prop or slot over exposing app CSS/class internals.
+
+`HelpTip` supports independent long-lived app adapters through `Panel` / `CollapsiblePanel` `titleHint`; removing an adapter requires no change to the primitive or other adapters. It owns only progressive disclosure mechanics, never business data, workflow links, permissions, or help-page content.
+
+`floating` has independent long-lived adapters in FormDesk and Stoka action groups, and Expenses and Richer pointer menus. Their common invariant is presentation and interaction, not business actions. Deleting either adapter requires no change in another consumer; the shared module imports no app source. A supplied `returnFocusRef` may be cleared when a menu launches a subsequent dialog so exit cannot steal its focus. Same-level interactive panels opt into an `exclusiveGroup`; children retain their own lifecycle. Specialized PDF previews, transient Toasts and the session hard gate retain their dedicated shared contracts.
 
 ## Non-negotiable invariants
 

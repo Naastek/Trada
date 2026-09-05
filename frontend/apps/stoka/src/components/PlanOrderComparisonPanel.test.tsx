@@ -190,15 +190,17 @@ describe('PlanOrderComparisonPanel', () => {
     fireEvent.mouseEnter(trigger)
 
     const detail = await screen.findByRole('tooltip', { name: '订单量明细' })
+    const layer = detail.parentElement
+    expect(layer).toHaveClass('trada-floating-layer')
     await waitFor(() => {
-      expect(detail).toHaveStyle({ left: '224px' })
+      expect(layer).toHaveStyle({ left: '224px' })
     })
 
     triggerLeft = 72
     fireEvent.scroll(tableWrap)
 
     await waitFor(() => {
-      expect(detail).toHaveStyle({ left: '176px' })
+      expect(layer).toHaveStyle({ left: '176px' })
     })
   })
 

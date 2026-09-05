@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { ChevronRight } from 'lucide-react'
+import { FloatingPopover } from '@trada/ui/floating'
 import { requestJson } from '../api/client'
 import { DEFAULT_PLAN_MODEL, PLAN_MODEL_LABELS, type PlanModel } from '../planModel'
 import type { Customer, Product, WarehouseRow } from '../types'
 import { displayDate, displayDateRange, todayLocalDate, ton } from '../utils/format'
 import { DataTable, Field, FilterGrid, Panel, SegmentedControl, SelectField } from './Primitives'
-import { useFloatingLayerPosition } from './floatingLayer'
 
 type PlanOrderComparisonSummary = {
   plannedQtyTon: string
@@ -245,18 +244,8 @@ export function PlanOrderComparisonPanel({
   const [activeDetailRowId, setActiveDetailRowId] = useState<string | null>(null)
   const previousPlanModelRef = useRef(planModel)
   const detailAnchorRef = useRef<HTMLButtonElement | null>(null)
-  const detailPopoverRef = useRef<HTMLDivElement | null>(null)
   const detailCloseTimerRef = useRef<number | null>(null)
   const effectiveGrain = fallbackGrainForRange(grain, from, to)
-  const detailFloating = useFloatingLayerPosition(Boolean(activeDetailRowId), detailAnchorRef, detailPopoverRef, {
-    fallbackHeight: 340,
-    fallbackWidth: 448,
-    gap: 8,
-    hideWhenAnchorOutOfView: true,
-    margin: 12,
-    placement: 'right',
-  })
-  const updateDetailFloatingPosition = detailFloating.updatePosition
 
   const customerOptions = useMemo(
     () => customers.map((customer) => ({ value: customer.id, label: customerOptionLabel(customer) })),
@@ -350,10 +339,6 @@ export function PlanOrderComparisonPanel({
     [activeDetailRowId, tableRows],
   )
 
-  useEffect(() => {
-    if (activeDetailRowId) updateDetailFloatingPosition()
-  }, [activeDetailRowId, updateDetailFloatingPosition])
-
   const summary = comparison?.summary
   const scopeCustomerLabel = scopeCustomerId
     ? customers.find((customer) => customer.id === scopeCustomerId)?.customer_name ?? scopeCustomerId
@@ -380,19 +365,21 @@ export function PlanOrderComparisonPanel({
       detailCloseTimerRef.current = null
     }, 120)
   }
-  const orderDetailPopover = activeDetailRow && typeof document !== 'undefined'
-    ? createPortal(
-      <div
-        aria-label="订单量明细"
-        className="plan-order-detail-popover"
-        data-placement={detailFloating.placement}
-        id={ORDER_DETAIL_POPOVER_ID}
-        ref={detailPopoverRef}
-        role="tooltip"
-        style={detailFloating.style}
-        onMouseEnter={clearDetailCloseTimer}
-        onMouseLeave={scheduleCloseOrderDetail}
-      >
+  const orderDetailPopover = (
+    <FloatingPopover
+      anchorRef={detailAnchorRef}
+      className="plan-order-detail-popover"
+      id={ORDER_DETAIL_POPOVER_ID}
+      label="订单量明细"
+      open={Boolean(activeDetailRow)}
+      placement="right"
+      role="tooltip"
+      width={448}
+      onClose={() => setActiveDetailRowId(null)}
+      onMouseEnter={clearDetailCloseTimer}
+      onMouseLeave={scheduleCloseOrderDetail}
+    >
+      {activeDetailRow ? <>
         <div className="plan-order-detail-popover__header">
           <div>
             <strong>订单明细</strong>
@@ -432,10 +419,9 @@ export function PlanOrderComparisonPanel({
             ]}
           />
         </div>
-      </div>,
-      document.body,
-    )
-    : null
+      </> : null}
+    </FloatingPopover>
+  )
 
   return (
     <Panel title="计划 vs 订单" hint={panelHint}>

@@ -53,6 +53,21 @@ Open <http://127.0.0.1:5198/api/order-identity-demo/login> to enter as `identity
 
 For update/deletion checks, an authenticated POST to `/api/order-identity-demo/phase/updated` changes only Mock order B to 200 boxes; `/phase/deleted` additionally removes Mock order A from the source. Then run the normal sync: expect 4.800 tons across two orders, or 3.200 tons across one order, respectively. `/phase/baseline` restores the initial Mock source. These fixture endpoints exist only in the explicitly launched script. Stop both terminal processes with Ctrl+C to clean up; all fixture business data disappears when the API process stops, and restarting resets it without touching user data.
 
+## Isolated plan-amplification acceptance
+
+Run these commands from the repository root in separate terminals. This fixture only uses a disposable in-memory database, rejects non-development/test environments and a configured `DATABASE_URL`, and never contacts real Feishu or business databases:
+
+```bash
+NODE_ENV=development env -u DATABASE_URL node --import tsx backend/apps/stoka/scripts/preview-plan-scenario.ts
+STOKA_DEV_SERVER_URL=http://127.0.0.1:3186 PASSAUTH_DEV_SERVER_URL=http://127.0.0.1:3186 npm --workspace ./frontend/apps/stoka run dev -- --port 5186 --strictPort
+```
+
+Open <http://127.0.0.1:5186/api/scenario-demo/login> as `scenario-demo`, or append `?role=reader` for `scenario-reader` (read-only). Both use development-only cookie login without a password. The `SCENARIO-` records include three customers, three products, three warehouses, four plans (one customer has two monthly plans), six warehouse splits and three dated orders.
+
+Check the global hover summary, customer tabs, four inline quantities, saving a plan amplification and refreshing, and the setting entry inside “计划与订单”. Saved plans use customer/month/product identity, grouped quantity headers and bottom filters; right-click a row (or press Shift+F10) to edit, adjust amplification or view permitted history. Filter by warehouse and check that bulk selection counts plans rather than warehouse rows. The read-only account can inspect the workbench but cannot save amplification. A stale editing revision must be rejected. The API health endpoint is <http://127.0.0.1:3186/api/health>.
+
+Use `--verify-transactions` with the API command to verify the fixture and save/rollback behavior without opening a listener. Stop the API process with Ctrl+C to discard all sample data; restart to restore the baseline without accumulating records. Stop the frontend separately with Ctrl+C.
+
 ## Isolated management-page acceptance
 
 The customer/product management and operation-log fixture uses a new in-memory database on every launch, with synthetic records only. It refuses environments other than development/test and refuses a configured `DATABASE_URL`. From the repository root, run in separate terminals:
@@ -64,4 +79,21 @@ STOKA_DEV_SERVER_URL=http://127.0.0.1:3197 npm --workspace ./frontend/apps/stoka
 
 Open <http://127.0.0.1:5197/api/management-demo/login> for the synthetic administrator, or <http://127.0.0.1:5197/api/management-demo/login/planner> for the planner restricted to the north customer. No password is required; these development-only endpoints issue an httpOnly fixture cookie. The API health endpoint is <http://127.0.0.1:3197/api/health>.
 
+Use <http://127.0.0.1:5197/api/management-demo/login/readonly> to inspect customer/product management without write permissions. The fixture includes a 30-day consumption lookback parameter and the hidden legacy safety-stock parameter. Check top tabs and URL restoration, compact supply choices with separated save actions, inline product save/cancel and unsaved-switch protection, then change the lookback in system settings and inspect the expandable calculation explanation in the inventory matrix. Repeating the setup starts a fresh in-memory baseline; no real business database is used.
+
 The fixed `MGMT-` records include two customers, four product specifications (active, inactive and pending), two warehouses, customer supply/substitution rules, a 60/40 split template, and three operation actors. Inventory examples show 100 tons on hand with 20 allocated and 5 frozen (75 available), and 50 tons fully available. Check customer sections and unsaved-switch protection, edit a product, reload to retain selection, then filter the resulting logs by operator and export. Stop the API with Ctrl+C to discard all sample data; restarting restores the baseline without accumulating duplicates. Stop the frontend separately with Ctrl+C.
+
+## Isolated customer-preference acceptance
+
+This fixture uses synthetic `CUSTOMER-PREF-DEMO` records in a fresh in-memory database and rejects a configured `DATABASE_URL` or environments other than development/test. It never connects to real PassAuth, Feishu or business databases. From the repository root, run in separate terminals:
+
+```bash
+NODE_ENV=development env -u DATABASE_URL node --import tsx backend/apps/stoka/scripts/preview-customer-preferences.ts
+STOKA_DEV_SERVER_URL=http://127.0.0.1:3217 PASSAUTH_DEV_SERVER_URL=http://127.0.0.1:3217 npm --workspace ./frontend/apps/stoka run dev -- --port 5217 --strictPort
+```
+
+Open <http://127.0.0.1:5217/api/customer-preferences-demo/login?user=alice>. Change the query to `user=bob` for a user restricted to customer A or `user=viewer` for a business-read-only user who can still edit personal preferences. The development-only login issues an httpOnly cookie; no password is needed. All three users can read the team customer-preference directory. The API health endpoint is <http://127.0.0.1:3217/api/health>.
+
+Select responsibility and default customers independently, reorder and save, inspect the team directory, then enter “计划与订单” to verify the ordered default group, individual customer and all-customer views. Switching users must preserve each user's settings and must not expand business-data access. The fixture contains three customers, one plan and one distinct synthetic Feishu order per customer.
+
+Add `--verify-transactions` to the API command to validate the fixture and rollback without a listener. Stop the API with Ctrl+C to discard all sample data; restarting restores the baseline with no accumulation. Stop the frontend separately with Ctrl+C.

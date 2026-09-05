@@ -25,6 +25,10 @@
     "typescript": "~5.9.3"
   },
   "exports": {
+    "./floating": {
+      "types": "./src/floating.tsx",
+      "default": "./src/floating.tsx"
+    },
     "./appSwitch": {
       "types": "./src/appSwitch.ts",
       "default": "./src/appSwitch.ts"

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { HTMLAttributes, KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from 'react'
 import { ChevronDown, ChevronRight, Info, X } from 'lucide-react'
 import { Button, type ButtonVariant } from './controls'
 import { MotionSurface } from './motion'
+import { FloatingInteractionScope, FloatingPopover, useFloatingPresence } from './floating'
 
 function classNames(values: Array<string | false | null | undefined>) {
   return values.filter(Boolean).join(' ')
@@ -144,7 +145,7 @@ export function CollapsiblePanel({
             {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
             <span>{title}</span>
           </button>
-          <PanelTitleHelp titleHint={titleHint} />
+          <PanelTitleHelp title={title} titleHint={titleHint} />
         </div>
         <div className="panel-tools">
           {hint ? <span className="muted">{hint}</span> : null}
@@ -160,39 +161,47 @@ function PanelTitle({ title, titleHint }: { title: string; titleHint?: string })
   return (
     <div className="panel-title-row">
       <h2>{title}</h2>
-      <PanelTitleHelp titleHint={titleHint} />
+      <PanelTitleHelp title={title} titleHint={titleHint} />
     </div>
   )
 }
 
-function PanelTitleHelp({ titleHint }: { titleHint?: string }) {
-  const [open, setOpen] = useState(false)
-  const tooltipId = useId()
+function PanelTitleHelp({ titleHint, title }: { titleHint?: string; title: string }) {
   if (!titleHint) return null
+  return <HelpTip content={titleHint} label={`${title}说明`} />
+}
+
+/** Short, noninteractive explanations share the same anchored layer as other disclosures. */
+export function HelpTip({ content, label }: { content: ReactNode; label: string }) {
+  const tooltipId = useId()
+  const triggerRef = useRef<HTMLButtonElement | null>(null)
+  const closeTimerRef = useRef<number | null>(null)
+  const triggerFocusedRef = useRef(false)
+  const [open, setOpen] = useState(false)
+  const clearCloseTimer = useCallback(() => {
+    if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current)
+    closeTimerRef.current = null
+  }, [])
+  const close = useCallback(() => { clearCloseTimer(); setOpen(false) }, [clearCloseTimer])
+  const schedulePointerLeaveClose = useCallback(() => {
+    if (triggerFocusedRef.current) return
+    clearCloseTimer()
+    closeTimerRef.current = window.setTimeout(close, 100)
+  }, [clearCloseTimer, close])
+  useEffect(() => () => clearCloseTimer(), [clearCloseTimer])
   return (
-    <span
-      className="panel-title-help-wrap"
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
-    >
-      <button
-        aria-controls={open ? tooltipId : undefined}
-        aria-describedby={open ? tooltipId : undefined}
-        aria-expanded={open}
-        aria-label={titleHint}
-        className="panel-title-help"
-        type="button"
-        onBlur={() => setOpen(false)}
+    <span className="panel-title-help-wrap" onPointerEnter={() => { clearCloseTimer(); setOpen(true) }} onPointerLeave={schedulePointerLeaveClose}>
+      <button aria-controls={open ? tooltipId : undefined} aria-describedby={open ? tooltipId : undefined}
+        aria-expanded={open} aria-label={label} className="panel-title-help" ref={triggerRef} type="button"
+        onBlur={() => { triggerFocusedRef.current = false; close() }}
         onClick={() => setOpen(true)}
-        onFocus={() => setOpen(true)}
-      >
+        onFocus={() => { triggerFocusedRef.current = true; clearCloseTimer(); setOpen(true) }}>
         <Info aria-hidden="true" size={14} />
       </button>
-      {open ? (
-        <span className="panel-title-tooltip" id={tooltipId} role="tooltip">
-          {titleHint}
-        </span>
-      ) : null}
+      <FloatingPopover open={open} onClose={close} anchorRef={triggerRef} role="tooltip" label={label} id={tooltipId}
+        placement="bottom" width={280} onPointerEnter={clearCloseTimer} onPointerLeave={schedulePointerLeaveClose}>
+        {content}
+      </FloatingPopover>
     </span>
   )
 }
@@ -332,11 +341,21 @@ export function Modal({
     initialFocusRef,
   })
 
-  if (!open) return null
+  const { present, state } = useFloatingPresence(open)
+  const [lastVisual, setLastVisual] = useState({ title, titleIcon, children, className, backdropClassName })
+  useLayoutEffect(() => {
+    if (open) setLastVisual({ title, titleIcon, children, className, backdropClassName })
+  }, [open, title, titleIcon, children, className, backdropClassName])
+  const visual = open ? { title, titleIcon, children, className, backdropClassName } : lastVisual
+  if (!present) return null
   return (
+    <FloatingInteractionScope active={open}>
     <div
       {...backdropProps}
-      className={classNames(['modal-backdrop', backdropClassName])}
+      data-state={state}
+      aria-hidden={!open || undefined}
+      inert={!open || undefined}
+      className={classNames(['modal-backdrop', visual.backdropClassName])}
       ref={backdropRef}
       role="presentation"
       onClick={(event) => {
@@ -348,18 +367,18 @@ export function Modal({
     >
       <MotionSurface
         as="section"
-        className={classNames(['modal-panel', className])}
+        className={classNames(['modal-panel', visual.className])}
         role="dialog"
         aria-modal="true"
-        aria-label={title}
+        aria-label={visual.title}
         onKeyDown={handleDialogKeyDown}
         tabIndex={-1}
         variant="dialog"
       >
         <div className="modal-heading">
           <div className="modal-heading__title">
-            {titleIcon}
-            <h2>{title}</h2>
+            {visual.titleIcon}
+            <h2>{visual.title}</h2>
           </div>
           {hideCloseButton ? null : (
             <button className="icon-button icon-button--light" type="button" onClick={onClose} title="关闭" aria-label="关闭弹窗">
@@ -367,9 +386,10 @@ export function Modal({
             </button>
           )}
         </div>
-        {children}
+        {visual.children}
       </MotionSurface>
     </div>
+    </FloatingInteractionScope>
   )
 }
 

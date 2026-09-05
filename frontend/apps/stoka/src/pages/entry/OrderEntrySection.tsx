@@ -26,7 +26,7 @@ import { OperationHistoryDialog, type OperationHistoryTarget } from '../../compo
 import { hasStokaPermission } from '../../navigation'
 import { parseNumeric12Scale3Text, parseOptionalPositiveInt32Text } from '../../businessInputValidation'
 import { pruneSelection, toggleAllSelection, toggleSelection } from '../../demandBulkSelection'
-import { bulkOrderProductOptions, isOrderCoverageRisk, ORDER_TABLE_PANEL_ID, planRowsForCustomerScope } from '../../demandOrderWorkspace'
+import { bulkOrderProductOptions, isOrderCoverageRisk, ORDER_TABLE_PANEL_ID, planRowsForCustomerScope, prioritizeCustomerRows } from '../../demandOrderWorkspace'
 
 type OrderEditForm = {
   warehouseId: string
@@ -107,9 +107,9 @@ export function OrderEntrySection({
     ? hasStokaPermission(user, 'system.operation_logs.read', ['admin', 'planner'])
     : false
   const rows = useMemo(
-    () => planRowsForCustomerScope(data.actualPickups, customerId)
-      .sort((left, right) => `${right.outboundDate}${right.createdAt}`.localeCompare(`${left.outboundDate}${left.createdAt}`)),
-    [customerId, data.actualPickups],
+    () => prioritizeCustomerRows(planRowsForCustomerScope(data.actualPickups, customerId).slice()
+      .sort((left, right) => `${right.outboundDate}${right.createdAt}`.localeCompare(`${left.outboundDate}${left.createdAt}`)), user),
+    [customerId, data.actualPickups, user],
   )
   const visibleOrderIds = useMemo(() => rows.map((row) => row.id), [rows])
   const visibleOrderIdSet = useMemo(() => new Set(visibleOrderIds), [visibleOrderIds])
@@ -398,7 +398,7 @@ export function OrderEntrySection({
         <div id={ORDER_TABLE_PANEL_ID}>
           <Panel
             title="客户订单记录"
-            hint="订单用于预测库存波动，不扣减实际库存。同一天同一仓库可有多笔订单；新增和删除请在飞书完成后同步。"
+            titleHint="订单用于预测库存，不扣减实际库存。同日同仓订单分别保留，新增和删除请在飞书完成后同步。"
           >
           {canEdit ? (
             <div className="plan-table-mode__actions">
@@ -411,7 +411,6 @@ export function OrderEntrySection({
               >
                 {orderBatchMode ? '退出批量操作' : '批量操作'}
               </Button>
-              {orderBatchMode ? <span className="plan-table-mode__hint">仅支持批量修改；订单删除请在飞书完成后同步。</span> : null}
             </div>
           ) : null}
           <DataTable

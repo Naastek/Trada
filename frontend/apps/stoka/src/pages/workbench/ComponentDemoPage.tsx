@@ -1,11 +1,13 @@
-import { Download, Pencil, Plus, Trash2, Upload } from 'lucide-react'
-import { useState } from 'react'
+import { CircleHelp, Download, Pencil, Plus, SlidersHorizontal, Trash2, Upload } from 'lucide-react'
+import { useId, useRef, useState } from 'react'
+import { FloatingAction, FloatingPopover, FloatingToolbar } from '@trada/ui/floating'
 import {
   Button,
   Checkbox,
   CheckboxField,
   Chip,
   ChipList,
+  ChoiceSelectControl,
   Field,
   FormActions,
   FormGrid,
@@ -27,6 +29,22 @@ import { MiniTimeline } from '../../components/MiniTimeline'
 export function ComponentDemoPage() {
   const [checkboxChecked, setCheckboxChecked] = useState(true)
   const [switchChecked, setSwitchChecked] = useState(true)
+  const [summaryOpen, setSummaryOpen] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [tooltipOpen, setTooltipOpen] = useState(false)
+  const [summaryPeriod, setSummaryPeriod] = useState(['this-week'])
+  const [summaryView, setSummaryView] = useState('overview')
+  const [menuOpenedFromKeyboard, setMenuOpenedFromKeyboard] = useState(false)
+  const summaryActionRef = useRef<HTMLButtonElement | null>(null)
+  const menuActionRef = useRef<HTMLButtonElement | null>(null)
+  const tooltipActionRef = useRef<HTMLButtonElement | null>(null)
+  const summaryId = useId()
+  const menuId = useId()
+  const tooltipId = useId()
+  const closeSummaryMenu = () => {
+    setMenuOpen(false)
+    setMenuOpenedFromKeyboard(false)
+  }
 
   return (
     <Page title="Stoka 组件样例">
@@ -48,6 +66,119 @@ export function ComponentDemoPage() {
               <TextAction danger icon={<Trash2 size={13} />}>删除</TextAction>
             </PageActions>
           </Stack>
+        </Panel>
+        <Panel title="快捷工具区" titleHint="全局动作集中展示，摘要、菜单和说明使用同一套浮层交互。">
+          <FloatingToolbar label="快捷工具样例">
+            <FloatingAction
+              active={summaryOpen}
+              aria-controls={summaryId}
+              aria-expanded={summaryOpen}
+              aria-haspopup="dialog"
+              icon={<SlidersHorizontal aria-hidden="true" size={16} />}
+              label="查看摘要"
+              ref={summaryActionRef}
+              onClick={() => setSummaryOpen((current) => !current)}
+            />
+            <FloatingAction
+              active={menuOpen}
+              aria-controls={menuId}
+              aria-expanded={menuOpen}
+              aria-haspopup="menu"
+              label="选择视图"
+              ref={menuActionRef}
+              onClick={(event) => {
+                setMenuOpenedFromKeyboard(event.detail === 0)
+                setMenuOpen((current) => !current)
+              }}
+              onKeyDown={(event) => {
+                if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(event.key)) {
+                  event.preventDefault()
+                  setMenuOpenedFromKeyboard(true)
+                  setMenuOpen(true)
+                }
+              }}
+            />
+            <FloatingAction
+              aria-describedby={tooltipId}
+              icon={<CircleHelp aria-hidden="true" size={16} />}
+              label="查看提示"
+              ref={tooltipActionRef}
+              onBlur={() => setTooltipOpen(false)}
+              onFocus={() => setTooltipOpen(true)}
+              onMouseEnter={() => setTooltipOpen(true)}
+              onMouseLeave={() => setTooltipOpen(false)}
+            />
+          </FloatingToolbar>
+          <FloatingPopover
+            anchorRef={summaryActionRef}
+            exclusiveGroup="stoka-component-demo"
+            id={summaryId}
+            label="本周计划摘要"
+            open={summaryOpen}
+            placement="bottom-end"
+            width={288}
+            onClose={() => setSummaryOpen(false)}
+          >
+            <Stack compact>
+              <strong>本周计划摘要</strong>
+              <span>计划供应 12.000 吨，当前覆盖可支持本周排程。</span>
+              <ChoiceSelectControl
+                allLabel="全部周期"
+                ariaLabel="选择摘要周期"
+                label="周期"
+                options={[
+                  { label: '本周', value: 'this-week' },
+                  { label: '下周', value: 'next-week' },
+                ]}
+                selectedValues={summaryPeriod}
+                sortOptions={false}
+                onSelectedValuesChange={setSummaryPeriod}
+              />
+            </Stack>
+          </FloatingPopover>
+          <FloatingPopover
+            anchorRef={menuActionRef}
+            exclusiveGroup="stoka-component-demo"
+            id={menuId}
+            initialFocus={menuOpenedFromKeyboard}
+            label="选择摘要视图"
+            open={menuOpen}
+            placement="bottom-end"
+            role="menu"
+            width={200}
+            onClose={closeSummaryMenu}
+          >
+            {[
+              { label: '概览', value: 'overview' },
+              { label: '按仓查看', value: 'warehouse' },
+            ].map((option) => (
+              <button
+                aria-checked={summaryView === option.value}
+                className="table-filter-option"
+                key={option.value}
+                role="menuitemradio"
+                type="button"
+                onClick={() => {
+                  setSummaryView(option.value)
+                  closeSummaryMenu()
+                }}
+              >
+                {option.label}
+              </button>
+            ))}
+          </FloatingPopover>
+          <FloatingPopover
+            anchorRef={tooltipActionRef}
+            id={tooltipId}
+            label="快捷工具提示"
+            open={tooltipOpen}
+            placement="bottom"
+            role="tooltip"
+            width={220}
+            onClose={() => setTooltipOpen(false)}
+          >
+            可用 Tab 聚焦动作；菜单打开后可用方向键切换选项。
+          </FloatingPopover>
         </Panel>
         <Panel title="表单脚手架" titleHint="FormGrid + FormSummary + FormActions 组合录入区">
           <FormGrid onSubmit={(event) => event.preventDefault()}>

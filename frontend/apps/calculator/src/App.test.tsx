@@ -33,6 +33,14 @@ describe('Calculator', () => {
     expect(screen.queryByLabelText('预付款资金年利率（%）')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('回款资金年利率（%）')).not.toBeInTheDocument()
   })
+  it('keeps calculation background concise until its help is requested', async () => {
+    render(<App />)
+    await screen.findByText('测试用户')
+
+    expect(screen.queryByText('资金成本 = 占用金额 × 年利率 × 天数 ÷ 365')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '计算设置说明' }))
+    expect(screen.getByRole('tooltip')).toHaveTextContent('资金成本 = 占用金额 × 年利率 × 天数 ÷ 365')
+  })
   it('restores the selected saved calculation from the URL after a refresh', async () => {
     window.history.replaceState(null, '', '/trada/calculator/?record=calc-august&filter=mine#result')
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => ({

@@ -51,9 +51,9 @@ export function PdfExportSettingsPage({ onDirtyChange }: { onDirtyChange?: (dirt
     } catch (cause) { dispatchExpensesToast(message(cause, '保存 PDF 信息栏失败'), 'error') }
     finally { setSaving(false) }
   }
-  return <div className="pdf-export-settings-page"><Panel title="PDF 信息栏设置" hint="统一设置发票下方信息栏中显示的内容。">
+  return <div className="pdf-export-settings-page"><Panel title="PDF 信息栏设置" titleHint="统一设置发票下方信息栏中显示的内容；所选信息会按界面顺序写在每张发票下方。">
     {loading ? <LoadingState message="正在加载导出设置..." /> : loadError ? <ErrorState message={loadError} action={<Button onClick={() => void load()}>重试</Button>} /> : <>
-      <div className="pdf-export-settings__toolbar"><SelectField ariaLabel="统一分隔符" disabled={saving} fieldClassName="workbench-export-settings__separator" label="统一分隔符" options={[{ value: '/', label: '斜杠 /' }, { value: '-', label: '横杠 -' }]} sortOptions={false} value={draft.separator} onChange={(separator) => setDraft((current) => ({ ...current, separator: separator as PdfCornerSeparator }))} /><p>所选信息会按界面顺序统一写在每张发票下方，不再分散到四个角落。</p></div>
+      <div className="pdf-export-settings__toolbar"><SelectField ariaLabel="统一分隔符" disabled={saving} fieldClassName="workbench-export-settings__separator" label="统一分隔符" options={[{ value: '/', label: '斜杠 /' }, { value: '-', label: '横杠 -' }]} sortOptions={false} value={draft.separator} onChange={(separator) => setDraft((current) => ({ ...current, separator: separator as PdfCornerSeparator }))} /></div>
       <fieldset className="pdf-export-settings__fields"><legend>信息栏内容<span>{draft.fields.length} / {OPTIONS.length}</span></legend><div className="workbench-export-settings__checks">{OPTIONS.map((option) => { const checked = draft.fields.includes(option.value); return <Checkbox ariaLabel={`信息栏 ${option.label}`} checked={checked} disabled={saving} key={option.value} size="compact" onCheckedChange={() => toggle(option.value)}>{option.label}</Checkbox> })}</div></fieldset>
       <div className="pdf-export-settings__footer"><div>{dirty ? <span>有未保存修改</span> : null}</div><Button disabled={saving || !dirty} variant="primary" onClick={() => void save()}>{saving ? '正在保存…' : '保存导出设置'}</Button></div>
     </>}

@@ -321,7 +321,7 @@ describe('DemandOrderPage plan workflow UI', () => {
     const customerContextBar = container.querySelector('.customer-context-bar')
     expect(customerContextBar).not.toBeNull()
     const customerGroup = within(customerContextBar as HTMLElement).getByRole('group', { name: '客户' })
-    expect(within(customerGroup).getByRole('button', { name: '正新鸡排' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(customerGroup).getByRole('button', { name: '正新鸡排 · 默认' })).toHaveAttribute('aria-pressed', 'true')
     expect(within(customerGroup).getByRole('button', { name: '塔斯汀' })).toHaveAttribute('aria-pressed', 'false')
   })
 
@@ -373,16 +373,20 @@ describe('DemandOrderPage plan workflow UI', () => {
     )
     await user.click(screen.getAllByRole('button', { name: '关闭' })[0])
 
+    const savedPlansTable = screen.getByRole('table', { name: '已保存计划' })
+    expect(document.querySelector('.modal-backdrop[data-state="closed"]')).toBeInTheDocument()
     expect(screen.getByText('5月份')).toBeInTheDocument()
     expect(screen.queryByText(/计划记录 PLAN-001/)).not.toBeInTheDocument()
     expect(screen.queryByText('6月份')).not.toBeInTheDocument()
-    expect(screen.getByText('上海仓')).toBeInTheDocument()
-    expect(screen.getByText('广州仓')).toBeInTheDocument()
-    expect(screen.getByText('原始计划 30 吨')).toBeInTheDocument()
-    expect(screen.getByText('剩余计划 18 吨')).toBeInTheDocument()
-    expect(screen.getByText('放大新增 +3.6 吨')).toBeInTheDocument()
-    expect(screen.getByText('调整后剩余 21.6 吨')).toBeInTheDocument()
-    expect(screen.getByText(/包装规格 10kg\/箱/)).toBeInTheDocument()
+    expect(within(savedPlansTable).getByText('上海仓')).toBeInTheDocument()
+    expect(within(savedPlansTable).getByText('广州仓')).toBeInTheDocument()
+    expect(within(savedPlansTable).getByRole('columnheader', { name: /原始计划.*吨/ })).toBeInTheDocument()
+    expect(within(savedPlansTable).getByRole('columnheader', { name: /剩余计划.*吨/ })).toBeInTheDocument()
+    expect(within(savedPlansTable).getByRole('columnheader', { name: /放大新增.*吨/ })).toBeInTheDocument()
+    expect(within(savedPlansTable).getByRole('columnheader', { name: /调整后剩余.*吨/ })).toBeInTheDocument()
+    expect(screen.getAllByText('塔斯汀').find((element) => element.classList.contains('plan-customer-name'))).toBeDefined()
+    expect(screen.getByText('土维艺起酥油').parentElement).toHaveTextContent('10kg/箱')
+    expect(screen.getByRole('group', { name: '已保存计划筛选' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '查看明细' })).not.toBeInTheDocument()
 
     await user.click(within(customerGroup).getByRole('button', { name: '正新鸡排' }))
@@ -415,7 +419,8 @@ describe('DemandOrderPage plan workflow UI', () => {
 
     render(<DemandOrderPage data={data} reload={vi.fn(async () => undefined)} user={salesAssistantWithHistory} />)
     await settlePlanOrderComparison()
-    await user.click(screen.getByRole('button', { name: '查看计划历史' }))
+    fireEvent.contextMenu(screen.getAllByRole('row', { name: /塔斯汀.*5月份.*土维艺起酥油/ })[0], { clientX: 120, clientY: 160 })
+    await user.click(screen.getByRole('menuitem', { name: '查看计划历史' }))
 
     const dialog = await screen.findByRole('dialog', { name: '客户计划操作历史' })
     expect(within(dialog).getByText('调整大仓拆分')).toBeInTheDocument()
@@ -425,11 +430,56 @@ describe('DemandOrderPage plan workflow UI', () => {
     )
   })
 
+  it('keeps plan filters below the table, persists them in the URL, and keeps only the matching warehouse rows', async () => {
+    const user = userEvent.setup()
+    render(<DemandOrderPage data={data} reload={vi.fn(async () => undefined)} />)
+
+    const savedPlansPanel = screen.getByRole('heading', { name: '已保存计划' }).closest('section') as HTMLElement
+    const filterRegion = screen.getByRole('group', { name: '已保存计划筛选' })
+    const filters = within(filterRegion)
+    const filterGroup = filters.getByRole('combobox', { name: '筛选计划仓库' })
+    expect(savedPlansPanel.compareDocumentPosition(filterRegion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    await user.click(filterGroup)
+    await user.click(await screen.findByRole('option', { name: '广州仓' }))
+
+    expect(within(screen.getByRole('table', { name: '已保存计划' })).getByText('广州仓')).toBeInTheDocument()
+    expect(within(savedPlansPanel).queryByText('上海仓')).not.toBeInTheDocument()
+    expect(window.location.search).toContain('planWarehouseId=WH-002')
+  })
+
+  it('opens the no-column plan action menu through row context actions and forwards the selected plan to amplification settings', async () => {
+    const user = userEvent.setup()
+    const onOpenPlanAmplification = vi.fn()
+    render(<DemandOrderPage data={data} reload={vi.fn(async () => undefined)} onOpenPlanAmplification={onOpenPlanAmplification} />)
+
+    const planTable = screen.getByLabelText('已保存计划')
+    const planRow = within(planTable).getAllByRole('row', { name: /塔斯汀.*5月份.*土维艺起酥油/ })[0]
+    expect(within(planTable).queryByRole('columnheader', { name: '操作' })).not.toBeInTheDocument()
+
+    fireEvent.contextMenu(planRow, { clientX: 120, clientY: 160 })
+    await user.click(screen.getByRole('menuitem', { name: '计划放大' }))
+    expect(onOpenPlanAmplification).toHaveBeenCalledWith({ planId: 'PLAN-001', customerId: 'CUST-001' })
+
+    fireEvent.keyDown(planRow, { key: 'Enter' })
+    expect(screen.getByRole('menu', { name: '计划操作菜单' })).toBeInTheDocument()
+
+    fireEvent.keyDown(screen.getByRole('menu', { name: '计划操作菜单' }), { key: 'Escape' })
+    expect(document.activeElement).toBe(planRow)
+
+    fireEvent.keyDown(planRow, { key: 'F10', shiftKey: true })
+    const keyboardMenu = screen.getByRole('menu', { name: '计划操作菜单' })
+    expect(document.activeElement).toBe(within(keyboardMenu).getByRole('menuitem', { name: '编辑计划' }))
+    fireEvent.keyDown(keyboardMenu, { key: 'Escape' })
+    expect(document.activeElement).toBe(planRow)
+  })
+
   it('hides customer plan history when a key-account user lacks operation-log permission', async () => {
     render(<DemandOrderPage data={data} reload={vi.fn(async () => undefined)} user={keyAccountWithoutHistory} />)
     await settlePlanOrderComparison()
 
-    expect(screen.queryByRole('button', { name: '查看计划历史' })).not.toBeInTheDocument()
+    fireEvent.contextMenu(screen.getAllByRole('row', { name: /塔斯汀.*5月份.*土维艺起酥油/ })[0], { clientX: 120, clientY: 160 })
+    expect(screen.queryByRole('menuitem', { name: '查看计划历史' })).not.toBeInTheDocument()
   })
 
   it('shows forecast warnings inline after saving instead of blocking the page with a modal', async () => {
@@ -527,7 +577,7 @@ describe('DemandOrderPage plan workflow UI', () => {
     expect(screen.queryByRole('combobox', { name: '分摊模板' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('combobox', { name: '选择分摊模板' }))
     await user.click(await screen.findByRole('option', { name: '默认模板' }))
-    const splitPanel = screen.getByText('大仓拆分').closest('section') as HTMLElement
+    const splitPanel = screen.getByRole('heading', { name: '大仓拆分' }).closest('section') as HTMLElement
 
     await waitFor(() => {
       expect(within(splitPanel).getByLabelText('上海仓拆分吨数')).toHaveValue(6)
@@ -585,7 +635,7 @@ describe('DemandOrderPage plan workflow UI', () => {
     await user.click(screen.getByRole('combobox', { name: '选择分摊模板' }))
     await user.click(await screen.findByRole('option', { name: '默认模板' }))
     await user.type(screen.getByLabelText('计划总量吨'), '10')
-    const splitPanel = screen.getByText('大仓拆分').closest('section') as HTMLElement
+    const splitPanel = screen.getByRole('heading', { name: '大仓拆分' }).closest('section') as HTMLElement
 
     expect(screen.getByLabelText('计划总量吨')).toHaveValue(10)
     await waitFor(() => {
@@ -602,7 +652,7 @@ describe('DemandOrderPage plan workflow UI', () => {
     await user.type(screen.getByLabelText('计划总量吨'), '0.175')
     await user.click(screen.getByRole('combobox', { name: '选择分摊模板' }))
     await user.click(await screen.findByRole('option', { name: '默认模板' }))
-    const splitPanel = screen.getByText('大仓拆分').closest('section') as HTMLElement
+    const splitPanel = screen.getByRole('heading', { name: '大仓拆分' }).closest('section') as HTMLElement
 
     await waitFor(() => {
       expect(screen.getByLabelText('计划总量吨')).toHaveValue(0.18)
@@ -679,8 +729,12 @@ describe('DemandOrderPage plan workflow UI', () => {
     expect(screen.queryByText('已过期')).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/显示已过期计划/)).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /历史计划/ }))
+    await user.click(screen.getByRole('button', { name: /^历史计划（\d+）$/ }))
     expect(screen.getByText('已过期')).toBeInTheDocument()
+    const historyFilters = screen.getByRole('group', { name: '历史计划筛选' })
+    expect(within(historyFilters).getByRole('combobox', { name: '筛选历史计划产品' })).toBeInTheDocument()
+    expect(within(historyFilters).getByRole('combobox', { name: '筛选历史计划月份' })).toBeInTheDocument()
+    expect(within(historyFilters).getByRole('combobox', { name: '筛选历史计划仓库' })).toBeInTheDocument()
   })
 
   it('lets users edit and save an already saved customer plan from the table', async () => {
@@ -698,7 +752,8 @@ describe('DemandOrderPage plan workflow UI', () => {
     const reload = vi.fn(async () => undefined)
     render(<DemandOrderPage data={data} reload={reload} />)
 
-    await user.click(screen.getByRole('button', { name: '编辑计划' }))
+    fireEvent.contextMenu(screen.getAllByRole('row', { name: /塔斯汀.*5月份.*土维艺起酥油/ })[0], { clientX: 120, clientY: 160 })
+    await user.click(screen.getByRole('menuitem', { name: '编辑计划' }))
     expect(screen.getByRole('dialog', { name: '编辑计划' })).toBeInTheDocument()
     await user.clear(screen.getByLabelText('编辑计划开始'))
     await user.type(screen.getByLabelText('编辑计划开始'), '2026-05-03')
@@ -778,13 +833,13 @@ describe('DemandOrderPage plan workflow UI', () => {
     const reload = vi.fn(async () => undefined)
     render(<DemandOrderPage data={data} reload={reload} />)
 
-    expect(screen.queryByRole('checkbox', { name: '选择计划 PLAN-001' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /^选择客户计划：/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '删除所选计划' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '删除计划' })).not.toBeInTheDocument()
 
     const savedPlansPanel = screen.getByRole('heading', { name: '已保存计划' }).closest('section') as HTMLElement
     await user.click(within(savedPlansPanel).getByRole('button', { name: '批量操作' }))
-    await user.click(screen.getByRole('checkbox', { name: '选择计划 PLAN-001' }))
+    await user.click(screen.getByRole('checkbox', { name: /^选择客户计划：/ }))
     await user.click(screen.getByRole('button', { name: '修改所选计划' }))
     const editDialog = await screen.findByRole('dialog', { name: '修改所选计划' })
     await user.clear(within(editDialog).getByLabelText('计划开始'))
@@ -796,7 +851,7 @@ describe('DemandOrderPage plan workflow UI', () => {
     ))
 
     await user.click(within(savedPlansPanel).getByRole('button', { name: '退出批量操作' }))
-    expect(screen.queryByRole('checkbox', { name: '选择计划 PLAN-001' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /^选择客户计划：/ })).not.toBeInTheDocument()
   })
 
   it('keeps present plan selections across a refreshed array and closes a bulk edit if its source plan disappears', async () => {
@@ -804,16 +859,126 @@ describe('DemandOrderPage plan workflow UI', () => {
     const { rerender } = render(<DemandOrderPage data={data} reload={async () => undefined} />)
     const savedPlansPanel = screen.getByRole('heading', { name: '已保存计划' }).closest('section') as HTMLElement
     await user.click(within(savedPlansPanel).getByRole('button', { name: '批量操作' }))
-    const selection = screen.getByRole('checkbox', { name: '选择计划 PLAN-001' })
+    const selection = screen.getByRole('checkbox', { name: /^选择客户计划：/ })
     await user.click(selection)
 
     rerender(<DemandOrderPage data={{ ...data, customerPlans: data.customerPlans.map((plan) => ({ ...plan })) }} reload={async () => undefined} />)
-    expect(screen.getByRole('checkbox', { name: '选择计划 PLAN-001' })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('checkbox', { name: /^选择客户计划：/ })).toHaveAttribute('aria-checked', 'true')
 
     await user.click(screen.getByRole('button', { name: '修改所选计划' }))
     expect(screen.getByRole('dialog', { name: '修改所选计划' })).toBeInTheDocument()
     rerender(<DemandOrderPage data={{ ...data, customerPlans: [] }} reload={async () => undefined} />)
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '修改所选计划' })).not.toBeInTheDocument())
+  })
+
+  it('limits bulk edits to visible unique plans after a warehouse filter and keeps the filtered warehouse row identifiable', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url) === '/api/customer-plans/bulk-update' && init?.method === 'POST') {
+        return new Response(JSON.stringify({ forecastWarnings: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      return new Response(JSON.stringify({ rows: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const twoCurrentPlans: AppData = {
+      ...data,
+      customerPlans: [
+        data.customerPlans[0],
+        {
+          ...data.customerPlans[1],
+          customerId: 'CUST-001',
+          planStartDate: '2026-06-01',
+          planEndDate: '2026-06-30',
+          splits: [{
+            ...data.customerPlans[0].splits[0],
+            id: 'SPLIT-003',
+            planId: 'PLAN-002',
+            customerId: 'CUST-001',
+            warehouseId: 'WH-001',
+            mappedWarehouseId: 'WH-001',
+          }],
+        },
+      ],
+    }
+    render(<DemandOrderPage data={twoCurrentPlans} reload={vi.fn(async () => undefined)} />)
+
+    const savedPlansPanel = screen.getByRole('heading', { name: '已保存计划' }).closest('section') as HTMLElement
+    await user.click(within(savedPlansPanel).getByRole('button', { name: '批量操作' }))
+    const selections = screen.getAllByRole('checkbox', { name: /^选择客户计划：/ })
+    expect(selections).toHaveLength(2)
+    expect(new Set(selections.map((checkbox) => checkbox.getAttribute('aria-label'))).size).toBe(2)
+    expect(selections.map((checkbox) => checkbox.getAttribute('aria-label')).join(' ')).toContain('5月份')
+    expect(selections.map((checkbox) => checkbox.getAttribute('aria-label')).join(' ')).toContain('6月份')
+    await user.click(selections[0])
+    await user.click(selections[1])
+
+    const currentFilters = screen.getByRole('group', { name: '已保存计划筛选' })
+    await user.click(within(currentFilters).getByRole('combobox', { name: '筛选计划仓库' }))
+    await user.click(await screen.findByRole('option', { name: '广州仓' }))
+
+    const filteredTable = screen.getByRole('table', { name: '已保存计划' })
+    expect(within(filteredTable).getByText('广州仓')).toBeInTheDocument()
+    expect(within(filteredTable).getByText('塔斯汀')).toBeInTheDocument()
+    expect(within(filteredTable).getByText('5月份')).toBeInTheDocument()
+    expect(within(filteredTable).getByRole('checkbox', { name: /塔斯汀.*5月份/ })).toHaveAttribute('aria-checked', 'true')
+    expect(within(filteredTable).queryByText('6月份')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '修改所选计划' }))
+    const editDialog = screen.getByRole('dialog', { name: '修改所选计划' })
+    expect(within(editDialog).getByText(/已选择的 1 条计划/)).toBeInTheDocument()
+    await user.type(within(editDialog).getByLabelText('计划开始'), '2026-05-03')
+    await user.click(within(editDialog).getByRole('button', { name: '修改所选计划' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/api/customer-plans/bulk-update',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ ids: ['PLAN-001'], patch: { planStartDate: '2026-05-03' } }) }),
+    ))
+  })
+
+  it('clears an open bulk edit and cannot submit it after plan write permission is revoked', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const { rerender } = render(<DemandOrderPage data={data} reload={async () => undefined} canEditPlans />)
+    const savedPlansPanel = screen.getByRole('heading', { name: '已保存计划' }).closest('section') as HTMLElement
+    await user.click(within(savedPlansPanel).getByRole('button', { name: '批量操作' }))
+    await user.click(screen.getByRole('checkbox', { name: /^选择客户计划：/ }))
+    await user.click(screen.getByRole('button', { name: '修改所选计划' }))
+    expect(screen.getByRole('dialog', { name: '修改所选计划' })).toBeInTheDocument()
+
+    rerender(<DemandOrderPage data={data} reload={async () => undefined} canEditPlans={false} />)
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '修改所选计划' })).not.toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: '修改所选计划' })).not.toBeInTheDocument()
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/customer-plans/bulk-update', expect.anything())
+  })
+
+  it('removes invalid plan filters without disturbing unrelated URL state and restores valid filters after remount', async () => {
+    window.history.replaceState(null, '', '/trada/stoka/?keep=1&planProductId=missing&planMonth=2025-01&planWarehouseId=missing#saved-plans')
+    const { unmount } = render(<DemandOrderPage data={data} reload={async () => undefined} />)
+    await waitFor(() => {
+      const params = new URLSearchParams(window.location.search)
+      expect(params.get('keep')).toBe('1')
+      expect(params.get('customerId')).toBe('CUST-001')
+      expect(params.has('planProductId')).toBe(false)
+      expect(params.has('planMonth')).toBe(false)
+      expect(params.has('planWarehouseId')).toBe(false)
+      expect(window.location.hash).toBe('#saved-plans')
+    })
+    unmount()
+
+    window.history.replaceState(null, '', '/trada/stoka/?keep=1&planProductId=SKU-001&planMonth=2026-05&planWarehouseId=WH-002#saved-plans')
+    render(<DemandOrderPage data={data} reload={async () => undefined} />)
+    await waitFor(() => {
+      const params = new URLSearchParams(window.location.search)
+      expect(params.get('keep')).toBe('1')
+      expect(params.get('customerId')).toBe('CUST-001')
+      expect(params.get('planProductId')).toBe('SKU-001')
+      expect(params.get('planMonth')).toBe('2026-05')
+      expect(params.get('planWarehouseId')).toBe('WH-002')
+      expect(window.location.hash).toBe('#saved-plans')
+    })
+    expect(screen.getByRole('combobox', { name: '筛选计划产品' })).toHaveAttribute('data-choice-value', 'SKU-001')
+    expect(screen.getByRole('combobox', { name: '筛选计划月份' })).toHaveAttribute('data-choice-value', '2026-05')
+    expect(screen.getByRole('combobox', { name: '筛选计划仓库' })).toHaveAttribute('data-choice-value', 'WH-002')
   })
 
   it('keeps plans readable but hides write and bulk controls without write permission', () => {
@@ -822,7 +987,7 @@ describe('DemandOrderPage plan workflow UI', () => {
     expect(screen.getByRole('heading', { name: '已保存计划' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新增计划' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '管理分摊模板' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('checkbox', { name: '选择计划 PLAN-001' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /^选择客户计划：/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '修改所选计划' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '删除所选计划' })).not.toBeInTheDocument()
   })

@@ -1,0 +1,212 @@
+import assert from 'node:assert/strict'
+import test, { afterEach, beforeEach } from 'node:test'
+import React, { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { JSDOM } from 'jsdom'
+import { tsImport } from 'tsx/esm/api'
+
+const { FloatingInteractionScope, FloatingPopover } = await tsImport('../src/floating.tsx', import.meta.url)
+const { Modal } = await tsImport('../src/surfaces.tsx', import.meta.url)
+let dom, root, anchor, closeCount, reducedMotion
+const h = React.createElement
+beforeEach(() => {
+  dom = new JSDOM('<!doctype html><button id="anchor">Open</button><button id="outside">Outside</button><div id="root"></div>', { url: 'http://localhost', pretendToBeVisual: true })
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  for (const name of ['window', 'document', 'HTMLElement', 'Element', 'Node', 'KeyboardEvent']) globalThis[name] = name === 'window' ? dom.window : dom.window[name]
+  reducedMotion = false
+  window.matchMedia = () => ({ matches: reducedMotion })
+  Object.defineProperty(window, 'innerWidth', { value: 800 })
+  Object.defineProperty(window, 'innerHeight', { value: 600 })
+  Object.defineProperty(window.HTMLElement.prototype, 'offsetWidth', { get() { return this.classList.contains('trada-floating-layer') ? 320 : 80 } })
+  Object.defineProperty(window.HTMLElement.prototype, 'offsetHeight', { get() { return this.classList.contains('trada-floating-layer') ? 120 : 32 } })
+  anchor = { current: document.getElementById('anchor') }
+  anchor.current.getBoundingClientRect = () => ({ left: 700, right: 780, top: 540, bottom: 572, width: 80, height: 32 })
+  closeCount = 0
+  root = createRoot(document.getElementById('root'))
+})
+afterEach(async () => { await act(async () => root.unmount()); dom.window.close() })
+
+async function render(props = {}) {
+  await act(async () => root.render(h(FloatingPopover, {
+    open: true, anchorRef: anchor, label: 'Tools', onClose: () => { closeCount++ },
+    children: h('button', null, 'Action'), ...props,
+  })))
+}
+async function key(keyName, target = document) {
+  await act(async () => target.dispatchEvent(new window.KeyboardEvent('keydown', { key: keyName, bubbles: true, cancelable: true })))
+}
+
+test('first visible placement flips at the bottom edge and uses untransformed dimensions', async () => {
+  await render()
+  const layer = document.querySelector('.trada-floating-layer')
+  assert.equal(layer.style.left, '460px')
+  assert.equal(layer.style.top, '412px')
+  assert.equal(layer.dataset.placement, 'top-end')
+  assert.notEqual(layer.style.visibility, 'hidden')
+  assert.equal(layer.style.transform, '')
+})
+
+test('pointer position stays inside a narrow viewport and closing hides stale actions immediately', async () => {
+  await render({ anchorPoint: { x: 795, y: 595 } })
+  const layer = document.querySelector('.trada-floating-layer')
+  assert.equal(layer.style.left, '468px')
+  assert.equal(layer.style.top, '468px')
+  await render({ open: false, children: null })
+  assert.equal(layer.dataset.state, 'closed')
+  assert.equal(layer.getAttribute('aria-hidden'), 'true')
+  assert.equal(layer.hasAttribute('inert'), true)
+  assert.match(layer.textContent, /Action/)
+  await act(async () => new Promise((resolve) => window.setTimeout(resolve, 150)))
+  assert.equal(document.querySelector('.trada-floating-layer'), null)
+})
+
+test('pointer open does not steal focus; keyboard open focuses content and Escape restores the trigger', async () => {
+  anchor.current.focus()
+  await render()
+  assert.equal(document.activeElement, anchor.current)
+  await render({ open: false })
+  await render({ initialFocus: true })
+  assert.equal(document.activeElement.textContent, 'Action')
+  await key('Escape')
+  assert.equal(closeCount, 1)
+  assert.equal(document.activeElement, anchor.current)
+})
+
+test('dialog fields support Tab and menu navigation skips disabled items', async () => {
+  await render({ initialFocus: true })
+  await key('Tab', document.activeElement)
+  assert.equal(closeCount, 0)
+  await render({ role: 'menu', initialFocus: true, children: [
+    h('button', { key: 1, role: 'menuitem', disabled: true }, 'Disabled'),
+    h('button', { key: 2, role: 'menuitem' }, 'First'),
+    h('button', { key: 3, role: 'menuitem' }, 'Last'),
+  ] })
+  assert.equal(document.activeElement.textContent, 'First')
+  await key('ArrowDown', document.activeElement)
+  assert.equal(document.activeElement.textContent, 'Last')
+  await key('Home', document.activeElement)
+  assert.equal(document.activeElement.textContent, 'First')
+  await key('Tab', document.activeElement)
+  assert.equal(closeCount, 1)
+})
+
+test('keyboard entry waits for the first visible placement before focusing content', async () => {
+  const focus = window.HTMLElement.prototype.focus
+  let hiddenFocusAttempts = 0
+  window.HTMLElement.prototype.focus = function (options) {
+    if (this.closest('.trada-floating-layer')?.style.visibility === 'hidden') { hiddenFocusAttempts++; return }
+    focus.call(this, options)
+  }
+  anchor.current.focus()
+  await render({ initialFocus: true })
+  assert.equal(hiddenFocusAttempts, 0)
+  assert.equal(document.activeElement.textContent, 'Action')
+})
+
+test('a session hard gate keeps focus when a keyboard popover completes its first measurement', async () => {
+  const gate = document.createElement('div')
+  gate.className = 'session-expired-backdrop'
+  const login = document.createElement('button')
+  login.textContent = '重新登录'
+  gate.append(login); document.body.append(gate); login.focus()
+  await render({ initialFocus: true })
+  assert.notEqual(document.querySelector('.trada-floating-layer').style.visibility, 'hidden')
+  assert.equal(document.activeElement, login)
+})
+
+test('reopening during exit cancels pending removal and reduced motion removes immediately', async () => {
+  await render()
+  await render({ open: false })
+  await render()
+  await act(async () => new Promise((resolve) => window.setTimeout(resolve, 150)))
+  assert.equal(document.querySelector('.trada-floating-layer').dataset.state, 'open')
+  reducedMotion = true
+  await render({ open: false })
+  assert.equal(document.querySelector('.trada-floating-layer'), null)
+})
+
+test('outside pointer closes without stealing the destination focus', async () => {
+  const outside = document.getElementById('outside')
+  outside.focus()
+  await render()
+  await act(async () => outside.dispatchEvent(new window.Event('pointerdown', { bubbles: true })))
+  assert.equal(closeCount, 1)
+  assert.equal(document.activeElement, outside)
+})
+
+test('Escape returns a pointer menu with no focus to its row but preserves a separately focused control', async () => {
+  await render({ role: 'menu', returnFocusRef: anchor })
+  assert.equal(document.activeElement, document.body)
+  await key('Escape')
+  assert.equal(document.activeElement, anchor.current)
+  const outside = document.getElementById('outside')
+  outside.focus()
+  await key('Escape')
+  assert.equal(document.activeElement, outside)
+})
+
+test('nested portal clicks remain inside the parent and Escape closes only the last opened layer', async () => {
+  let childClosed = 0
+  await render({ children: h(FloatingPopover, { open: true, anchorRef: anchor, label: 'Child',
+    onClose: () => childClosed++, children: h('button', { id: 'nested-action' }, 'Nested') }) })
+  await act(async () => document.getElementById('nested-action').dispatchEvent(new window.Event('pointerdown', { bubbles: true })))
+  assert.equal(closeCount, 0)
+  assert.equal(childClosed, 0)
+  await key('Escape')
+  assert.equal(childClosed, 1)
+  assert.equal(closeCount, 0)
+})
+
+test('only layers in the same explicit group replace each other', async () => {
+  let firstClosed = 0
+  await act(async () => root.render(h(React.Fragment, null,
+    h(FloatingPopover, { open: true, anchorRef: anchor, label: 'First', exclusiveGroup: 'tools', onClose: () => firstClosed++, children: 'One' }),
+    h(FloatingPopover, { open: true, anchorRef: anchor, label: 'Second', exclusiveGroup: 'tools', onClose: () => {}, children: 'Two' }),
+  )))
+  assert.equal(firstClosed, 1)
+})
+
+test('a closed parent immediately makes every nested portal inert', async () => {
+  const child = h(FloatingPopover, { open: true, anchorRef: anchor, label: 'Child', onClose: () => {}, children: 'Nested action' })
+  await render({ children: child })
+  await render({ open: false, children: child })
+  for (const layer of document.querySelectorAll('.trada-floating-layer')) {
+    assert.equal(layer.dataset.state, 'closed')
+    assert.equal(layer.hasAttribute('inert'), true)
+  }
+})
+
+test('closing a modal interaction scope closes its body-ported descendants', async () => {
+  let closed = 0
+  const content = (active) => h(FloatingInteractionScope, { active }, h(FloatingPopover, {
+    open: true, anchorRef: anchor, label: 'Calendar', onClose: () => closed++, children: 'Day',
+  }))
+  await act(async () => root.render(content(true)))
+  await act(async () => root.render(content(false)))
+  assert.equal(document.querySelector('.trada-floating-layer').hasAttribute('inert'), true)
+  await act(async () => root.render(content(true)))
+  assert.equal(document.querySelector('.trada-floating-layer').hasAttribute('inert'), true)
+  assert.equal(closed, 1)
+})
+
+test('Escape from the session hard gate never steals focus into a stale floating layer', async () => {
+  await render()
+  const gate = document.createElement('div')
+  gate.className = 'session-expired-backdrop'
+  const login = document.createElement('button')
+  login.textContent = 'Re-login'
+  gate.append(login); document.body.append(gate); login.focus()
+  await key('Escape', login)
+  assert.equal(document.activeElement, login)
+  assert.equal(closeCount, 0)
+})
+
+test('a closing modal retains a coherent last-open heading and content', async () => {
+  await act(async () => root.render(h(Modal, { open: true, title: 'Edit existing', onClose: () => {}, children: 'Existing content' })))
+  await act(async () => root.render(h(Modal, { open: false, title: 'Create new', onClose: () => {}, children: null })))
+  const closing = document.querySelector('.modal-backdrop')
+  assert.equal(closing.hasAttribute('inert'), true)
+  assert.match(closing.textContent, /Edit existing/)
+  assert.match(closing.textContent, /Existing content/)
+  assert.doesNotMatch(closing.textContent, /Create new/)
+})

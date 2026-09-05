@@ -652,7 +652,7 @@ describe('Workbench', () => {
 
     expect(screen.getByText('新报销批次')).toBeInTheDocument()
     expect(screen.getByText('等待添加发票')).toBeInTheDocument()
-    expect(screen.getByText('上传后自动识别、查重并分类。')).toBeInTheDocument()
+    expect(screen.queryByText('上传后自动识别、查重并分类。')).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '发票' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '其他附件' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '发票上传区' })).toHaveTextContent('选择、拖拽或粘贴发票支持格式PDFJPGPNG')

@@ -19,6 +19,9 @@ import type { DocumentStorage } from './documentStorage.js'
 import type { ContractRecognizer } from './contractRecognition.js'
 import type { ContractVisionPreparer } from './contractVision.js'
 import type { ApiSettingsStore } from './apiSettings.js'
+import type { InputDraftRepository } from './inputDraftRepository.js'
+import { createDraftRecognitionFileLoader, createInputDraftRouter } from './inputDraftRoutes.js'
+import type { PoolClient } from 'pg'
 
 const appDefinition = getTradaApp("richer")
 
@@ -30,6 +33,8 @@ export type CreateAppOptions = {
   contractRecognizer?: ContractRecognizer
   contractVisionPreparer?: ContractVisionPreparer
   apiSettingsStore?: ApiSettingsStore
+  inputDraftRepository?: InputDraftRepository
+  createBusinessRepositoryForTransaction?: (client: PoolClient) => RicherBusinessRepository
   auth?: RicherAuthOptions
 }
 
@@ -93,7 +98,22 @@ export function createApp(options: CreateAppOptions = {}) {
       try { await attachRicherActor(request, options.profileRepository!, options.auth ?? {}); next() }
       catch (error) { next(error) }
     })
-    app.use('/api', createBusinessRouter(options.businessRepository, options.documentStorage, options.profileRepository, options.contractRecognizer, options.contractVisionPreparer, options.apiSettingsStore))
+    const loadDraftRecognitionFile = options.inputDraftRepository
+      ? createDraftRecognitionFileLoader({
+          repository: options.inputDraftRepository,
+          businessRepository: options.businessRepository,
+          documentStorage: options.documentStorage,
+        })
+      : undefined
+    if (options.inputDraftRepository) {
+      app.use('/api', createInputDraftRouter({
+        repository: options.inputDraftRepository,
+        businessRepository: options.businessRepository,
+        documentStorage: options.documentStorage,
+        createBusinessRepositoryForTransaction: options.createBusinessRepositoryForTransaction,
+      }))
+    }
+    app.use('/api', createBusinessRouter(options.businessRepository, options.documentStorage, options.profileRepository, options.contractRecognizer, options.contractVisionPreparer, options.apiSettingsStore, loadDraftRecognitionFile))
   }
 
   if (options.profileRepository && options.internalPlatformToken) {

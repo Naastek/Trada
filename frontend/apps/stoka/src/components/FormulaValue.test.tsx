@@ -23,9 +23,8 @@ describe('FormulaValue', () => {
 
     const tooltip = screen.getByRole('tooltip')
     expect(tooltip).toHaveAttribute('id', tooltipId)
-    expect(tooltip.parentElement).toBe(document.body)
-    expect(tooltip).toHaveClass('formula-value__bubble--layer')
-    expect(tooltip).toHaveStyle({ position: 'fixed' })
+    expect(tooltip.parentElement).toHaveClass('trada-floating-layer')
+    expect(tooltip).toHaveClass('formula-value__bubble')
     expect(within(tooltip).getByText('期末余量：')).toBeInTheDocument()
     expect(tooltip).toHaveTextContent('期初库存 + 入仓补充 - 订单消耗 - 计划消耗')
   })

@@ -1,6 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
-import { useFloatingLayerPosition } from './floatingLayer'
+import { FloatingPopover } from '@trada/ui/floating'
 
 export function FormulaValue({
   children,
@@ -16,13 +15,6 @@ export function FormulaValue({
   const tooltipId = useId()
   const [open, setOpen] = useState(false)
   const anchorRef = useRef<HTMLSpanElement | null>(null)
-  const bubbleRef = useRef<HTMLSpanElement | null>(null)
-  const floating = useFloatingLayerPosition(open, anchorRef, bubbleRef, {
-    fallbackHeight: 76,
-    fallbackWidth: 280,
-    placement: 'top',
-  })
-
   return (
     <span
       className={['formula-value', className].filter(Boolean).join(' ')}
@@ -34,23 +26,20 @@ export function FormulaValue({
       onMouseLeave={() => setOpen(false)}
     >
       <span className={['formula-value__content', className].filter(Boolean).join(' ')}>{children}</span>
-      {open && typeof document !== 'undefined'
-        ? createPortal(
-          <span
-            className="formula-value__bubble formula-value__bubble--layer"
-            data-placement={floating.placement}
-            id={tooltipId}
-            ref={bubbleRef}
-            role="tooltip"
-            aria-label={`${label} ${formula}`}
-            style={floating.style}
-          >
-            <strong>{label}：</strong>
-            <span>{formula}</span>
-          </span>,
-          document.body,
-        )
-        : null}
+      <FloatingPopover
+        anchorRef={anchorRef}
+        className="formula-value__bubble"
+        id={tooltipId}
+        label={`${label} ${formula}`}
+        open={open}
+        placement="top"
+        role="tooltip"
+        width={280}
+        onClose={() => setOpen(false)}
+      >
+        <strong>{label}：</strong>
+        <span>{formula}</span>
+      </FloatingPopover>
     </span>
   )
 }

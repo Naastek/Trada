@@ -23,6 +23,75 @@ function splitMigration(sql: string): string[] {
 }
 
 describe('schema', () => {
+  it('adds an explicit all-customers preference with a false default', async () => {
+    const migration = await readFile(new URL('../../drizzle/0043_last_galactus.sql', import.meta.url), 'utf8')
+    expect(splitMigration(migration)).toEqual([
+      'ALTER TABLE "user_preferences" ADD COLUMN "default_all_customers" boolean DEFAULT false NOT NULL;',
+    ])
+
+    const database = newDb()
+    database.public.none(`create table user_preferences (
+      user_id text primary key,
+      default_customer_id text
+    )`)
+    for (const statement of splitMigration(migration)) database.public.none(statement)
+    database.public.none("insert into user_preferences (user_id, default_customer_id) values ('NEW-USER', null)")
+    expect(database.public.one(
+      "select user_id, default_customer_id, default_all_customers from user_preferences where user_id = 'NEW-USER'",
+    ))
+      .toEqual({ user_id: 'NEW-USER', default_customer_id: null, default_all_customers: false })
+  })
+
+  it('adds ordered customer workspace metadata without rewriting legacy preferences', async () => {
+    const migration = await readFile(new URL('../../drizzle/0044_special_molten_man.sql', import.meta.url), 'utf8')
+    expect(migration).toContain(
+      'ALTER TABLE "user_default_managed_customers" ADD COLUMN "sort_order" integer DEFAULT 0 NOT NULL;',
+    )
+    expect(migration).toContain(
+      'ALTER TABLE "user_preferences" ADD COLUMN "default_customer_selection_configured" boolean DEFAULT false NOT NULL;',
+    )
+    const database = newDb({ autoCreateForeignKeyIndices: true })
+    database.public.none(`
+      create table users (id text primary key);
+      create table customers (id text primary key);
+      create table user_preferences (
+        user_id text primary key references users(id) on delete cascade,
+        default_customer_id text references customers(id),
+        default_all_customers boolean not null default false
+      );
+      create table user_default_managed_customers (
+        id text primary key,
+        user_id text not null references users(id) on delete cascade,
+        customer_id text not null references customers(id) on delete cascade,
+        unique(user_id, customer_id)
+      );
+      insert into users values ('LEGACY-USER');
+      insert into customers values ('CUST-LEGACY');
+      insert into user_preferences values ('LEGACY-USER', 'CUST-LEGACY', false);
+      insert into user_default_managed_customers values ('UDMC-LEGACY', 'LEGACY-USER', 'CUST-LEGACY');
+    `)
+    for (const statement of splitMigration(migration)) database.public.none(statement)
+
+    expect(database.public.one(
+      `select default_customer_id, default_all_customers, default_customer_selection_configured
+       from user_preferences`,
+    )).toEqual({
+      default_customer_id: 'CUST-LEGACY',
+      default_all_customers: false,
+      default_customer_selection_configured: false,
+    })
+    expect(database.public.one(
+      "select customer_id from user_default_managed_customers where user_id = 'LEGACY-USER'",
+    )).toEqual({ customer_id: 'CUST-LEGACY' })
+    database.public.none(
+      `insert into user_responsible_customers (id, user_id, customer_id, sort_order)
+       values ('URC-LEGACY', 'LEGACY-USER', 'CUST-LEGACY', 3)`,
+    )
+    expect(database.public.one(
+      "select customer_id, sort_order from user_responsible_customers where user_id = 'LEGACY-USER'",
+    )).toEqual({ customer_id: 'CUST-LEGACY', sort_order: 3 })
+  })
+
   it('adds plan amplification with new-column-only checks matching the generated snapshot', async () => {
     const migration = await readFile(new URL('../../drizzle/0042_confused_bastion.sql', import.meta.url), 'utf8')
     const snapshot = JSON.parse(await readFile(new URL('../../drizzle/meta/0042_snapshot.json', import.meta.url), 'utf8'))
@@ -261,7 +330,9 @@ describe('schema', () => {
            'product_customer_substitutions',
            'user_customer_scopes',
            'user_permission_overrides',
-           'user_preferences'
+           'user_preferences',
+           'user_default_managed_customers',
+           'user_responsible_customers'
          )`,
     )
     const columnsByTable = new Map<string, string[]>()
@@ -306,7 +377,25 @@ describe('schema', () => {
     expect(columnsByTable.get('user_preferences')).toEqual(expect.arrayContaining([
       'user_id',
       'default_customer_id',
+      'default_all_customers',
+      'default_customer_selection_configured',
       'default_plan_model',
+      'created_at',
+      'updated_at',
+    ]))
+    expect(columnsByTable.get('user_default_managed_customers')).toEqual(expect.arrayContaining([
+      'id',
+      'user_id',
+      'customer_id',
+      'sort_order',
+      'created_at',
+      'updated_at',
+    ]))
+    expect(columnsByTable.get('user_responsible_customers')).toEqual(expect.arrayContaining([
+      'id',
+      'user_id',
+      'customer_id',
+      'sort_order',
       'created_at',
       'updated_at',
     ]))
@@ -342,6 +431,7 @@ describe('schema', () => {
       'public.actual_pickups',
       'public.coverage_period_cells',
       'public.user_default_managed_customers',
+      'public.user_responsible_customers',
       'public.platform_session_reauth_blocks',
       'public.inventory_import_previews',
       'public.inventory_import_templates',

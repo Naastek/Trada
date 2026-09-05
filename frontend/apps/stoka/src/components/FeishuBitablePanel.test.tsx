@@ -151,7 +151,7 @@ describe('FeishuBitablePanel settings editors', () => {
       : original(input, init))
     render(<><FeishuBitablePanel variant="settings" draftOwnerId={ownerId} /><StokaFeishuFloatingSync user={{ id: ownerId, username: 'mock', displayName: 'Mock', role: 'admin' }} /></>)
     expect(await screen.findByText('25 条记录未能写入')).toBeVisible()
-    await userEvent.setup().click(screen.getByRole('button', { name: '同步飞书多维表格' }))
+    await userEvent.setup().click(screen.getByRole('button', { name: '同步飞书' }))
     expect(await screen.findByText('上次同步 2026/09/04 19:40 · 北京时间')).toBeVisible()
     expect(screen.queryByText('25 条记录未能写入')).not.toBeInTheDocument()
     expect(screen.queryByText('过时错误')).not.toBeInTheDocument()

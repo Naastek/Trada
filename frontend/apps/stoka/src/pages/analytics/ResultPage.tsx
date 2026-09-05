@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, BarChart3, CalendarClock, PackageCheck, Pencil, Save, Scale, Ship } from 'lucide-react'
 import { PermissionGate } from '@trada/ui/states'
 import { patchJson, requestErrorMessage, requestJson } from '../../api/client'
-import { Button, DataSyncStatus, DataTable, DateInput, Field, FormGrid, FormSummary, Modal, ModalActions, Page, PageActions, Panel, SegmentedControl, Stack, SummaryStrip, TableControlSummary, TableFilterSelect, TextAction, type DataTableColumn, type TableFilterChip } from '../../components/Primitives'
+import { Button, ButtonLink, DataSyncStatus, DataTable, DateInput, Field, FormGrid, FormSummary, Modal, ModalActions, Page, PageActions, Panel, SegmentedControl, Stack, SummaryStrip, TableControlSummary, TableFilterSelect, TextAction, type DataTableColumn, type TableFilterChip } from '../../components/Primitives'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { dispatchToast } from '../../components/toastEvents'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import { useApi } from '../../hooks/useApi'
-import { hasStokaPermission } from '../../navigation'
+import { canAccessView, hasStokaPermission } from '../../navigation'
 import { createTableSortChips, moveTableSort, nextTableSort, removeTableSort, sameTableSortStack, tableSortLabelFromColumns } from '../../tableControls'
 import { AppData, User } from '../../types'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
@@ -48,6 +48,7 @@ type DrillPayload = {
 type ShortageFilters = {
   from?: string
   to?: string
+  customerIds?: string[]
   customerId?: string
   warehouseId?: string
   productId?: string
@@ -71,17 +72,39 @@ const defaultShortageSort: ShortageTableSort = { field: 'deadline', direction: '
 const defaultShortageSorts: ShortageTableSort[] = [defaultShortageSort]
 const defaultProductionLeadDays = 7
 const shortageOwnerMaxLength = 80
+const staleCalculationMessageFragment = '历史计算结果已暂停展示，请重新计算'
+
+function appViewHref(view: string) {
+  const url = new URL(window.location.href)
+  url.searchParams.set('view', view)
+  url.searchParams.delete('subview')
+  return `${url.pathname}${url.search}${url.hash}`
+}
 
 function queryString(filters: ShortageFilters, planModel: PlanModel) {
   const params = new URLSearchParams()
   params.set('planModel', planModel)
   if (filters.from) params.set('from', filters.from)
   if (filters.to) params.set('to', filters.to)
+  if (filters.customerIds?.length) params.set('customerIds', filters.customerIds.join(','))
   if (filters.customerId) params.set('customerId', filters.customerId)
   if (filters.warehouseId) params.set('warehouseId', filters.warehouseId)
   if (filters.productId) params.set('productId', filters.productId)
   const text = params.toString()
   return text ? `?${text}` : ''
+}
+
+function validUrlCustomerIds(customers: Array<{ id: string }>) {
+  const requested = new URLSearchParams(window.location.search).get('customerIds')
+  if (!requested) return []
+  const knownIds = new Set(customers.map((customer) => customer.id))
+  return [...new Set(requested.split(',').map((id) => id.trim()).filter((id) => knownIds.has(id)))]
+}
+
+function defaultWorklistCustomerIds(customers: Array<{ id: string }>, user?: User) {
+  if (user?.defaultAllCustomers || user?.defaultCustomerIds === null) return []
+  const knownIds = new Set(customers.map((customer) => customer.id))
+  return [...new Set((user?.defaultCustomerIds ?? []).filter((id) => knownIds.has(id)))]
 }
 
 function filtersFromContext(context: CoverageContext): ShortageFilters {
@@ -213,16 +236,28 @@ export function ResultPage({
   onOpenTrend: (context: CoverageContext) => void
   onOpenShipments: (context?: CoverageContext) => void
 }) {
+  const explicitCustomerIds = useMemo(() => validUrlCustomerIds(data.customers), [data.customers])
+  const defaultCustomerIds = useMemo(() => defaultWorklistCustomerIds(data.customers, user), [data.customers, user])
   const defaultManagedCustomerId = user?.defaultManagedCustomerIds?.find((customerId) =>
     data.customers.some((row) => row.id === customerId),
   )
   const initialFilterContextKey = useMemo(() => shortageFilterContextKey(initialContext), [initialContext])
   const appliedInitialContextKeyRef = useRef(initialFilterContextKey)
+  const pendingCustomerScopeBootstrapRef = useRef(data.customers.length === 0)
+  const [manuallyChangedFilters, setManuallyChangedFilters] = useState(false)
   const [filters, setFilters] = useState<ShortageFilters>(() => (
-    initialFilterContextKey && initialContext
+    explicitCustomerIds.length
+      ? { customerIds: explicitCustomerIds }
+      : initialFilterContextKey && initialContext
       ? filtersFromContext(initialContext)
-      : { customerId: defaultManagedCustomerId ?? '' }
+      : defaultCustomerIds.length
+        ? { customerIds: defaultCustomerIds }
+        : { customerId: user?.defaultCustomerIds === null ? defaultManagedCustomerId ?? '' : '' }
   ))
+  const updateFilters = useCallback((updater: (current: ShortageFilters) => ShortageFilters) => {
+    setManuallyChangedFilters(true)
+    setFilters(updater)
+  }, [])
   const [selected, setSelected] = useState<ShortageWorklistRow | null>(null)
   const [drill, setDrill] = useState<DrillPayload | null>(null)
   const [drillLoading, setDrillLoading] = useState(false)
@@ -244,6 +279,8 @@ export function ResultPage({
     : false
   const hasWorklistRows = worklist.rows.length > 0
   const initialWorklistLoading = loading && !hasWorklistRows
+  const staleCalculation = error.includes(staleCalculationMessageFragment)
+  const canOpenPlans = Boolean(user && canAccessView('demands', user))
   const productionLeadDayCount = useMemo(() => effectiveProductionLeadDays(productionLeadDays), [productionLeadDays])
   const customerOptions = useMemo(() => mergeFilterOptions(
     activeCustomers(data).map((row) => ({ id: row.id, label: row.customer_name })),
@@ -277,36 +314,62 @@ export function ResultPage({
         ? {
             key: 'deadline',
             label: `日期：${filters.from ? displayDate(filters.from) : '开始'} 至 ${filters.to ? displayDate(filters.to) : '结束'}`,
-            onClear: () => setFilters((prev) => ({ ...prev, from: '', to: '' })),
+            onClear: () => updateFilters((prev) => ({ ...prev, from: '', to: '' })),
+        }
+        : null,
+      filters.customerIds?.length
+        ? {
+            key: 'customers',
+            label: `客户：${filters.customerIds.map((customerId) => customerOptions.find((row) => row.id === customerId)?.label ?? customerId).join('、')}`,
+            onClear: () => updateFilters((prev) => ({ ...prev, customerIds: [], productId: '' })),
           }
         : null,
       filters.customerId
         ? {
             key: 'customer',
             label: `客户：${customerOptions.find((row) => row.id === filters.customerId)?.label ?? filters.customerId}`,
-            onClear: () => setFilters((prev) => ({ ...prev, customerId: '', productId: '' })),
+            onClear: () => updateFilters((prev) => ({ ...prev, customerIds: [], customerId: '', productId: '' })),
           }
         : null,
       filters.warehouseId
         ? {
             key: 'warehouse',
             label: `目标仓：${filteredWarehouses.find((row) => row.id === filters.warehouseId)?.label ?? filters.warehouseId}`,
-            onClear: () => setFilters((prev) => ({ ...prev, warehouseId: '' })),
+            onClear: () => updateFilters((prev) => ({ ...prev, warehouseId: '' })),
           }
         : null,
       filters.productId
         ? {
             key: 'product',
             label: `SKU：${filteredProducts.find((row) => row.id === filters.productId)?.label ?? filters.productId}`,
-            onClear: () => setFilters((prev) => ({ ...prev, productId: '' })),
+            onClear: () => updateFilters((prev) => ({ ...prev, productId: '' })),
           }
         : null,
     ]
     return chips.filter((chip): chip is TableFilterChip => Boolean(chip))
-  }, [customerOptions, filteredProducts, filteredWarehouses, filters])
+  }, [customerOptions, filteredProducts, filteredWarehouses, filters, updateFilters])
   const hasShortageControls = activeShortageFilters.length > 0 || !sameTableSortStack(sort, defaultShortageSorts)
 
   useEffect(() => {
+    if (!pendingCustomerScopeBootstrapRef.current || data.customers.length === 0) return
+    pendingCustomerScopeBootstrapRef.current = false
+    if (manuallyChangedFilters) return
+    if (explicitCustomerIds.length) {
+      setFilters((previous) => ({ ...previous, customerIds: explicitCustomerIds, customerId: '', productId: '' }))
+      return
+    }
+    if (initialFilterContextKey) return
+    if (defaultCustomerIds.length) {
+      setFilters((previous) => ({ ...previous, customerIds: defaultCustomerIds, customerId: '', productId: '' }))
+      return
+    }
+    if (user?.defaultCustomerIds === null && defaultManagedCustomerId) {
+      setFilters((previous) => ({ ...previous, customerIds: [], customerId: defaultManagedCustomerId, productId: '' }))
+    }
+  }, [data.customers.length, defaultCustomerIds, defaultManagedCustomerId, explicitCustomerIds, initialFilterContextKey, manuallyChangedFilters, user?.defaultCustomerIds])
+
+  useEffect(() => {
+    if (explicitCustomerIds.length) return
     if (!initialFilterContextKey) {
       appliedInitialContextKeyRef.current = ''
       return
@@ -314,7 +377,7 @@ export function ResultPage({
     if (appliedInitialContextKeyRef.current === initialFilterContextKey || !initialContext) return
     setFilters(filtersFromContext(initialContext))
     appliedInitialContextKeyRef.current = initialFilterContextKey
-  }, [initialContext, initialFilterContextKey])
+  }, [explicitCustomerIds.length, initialContext, initialFilterContextKey])
 
   useAutoDataSync(reload)
 
@@ -412,8 +475,8 @@ export function ResultPage({
       filterActive: Boolean(filters.from || filters.to),
       filterControl: (
         <div className="table-filter-date-range">
-          <DateInput ariaLabel="筛选开始日期" value={filters.from ?? ''} onChange={(from) => setFilters((prev) => ({ ...prev, from }))} />
-          <DateInput ariaLabel="筛选结束日期" value={filters.to ?? ''} onChange={(to) => setFilters((prev) => ({ ...prev, to }))} />
+          <DateInput ariaLabel="筛选开始日期" value={filters.from ?? ''} onChange={(from) => updateFilters((prev) => ({ ...prev, from }))} />
+          <DateInput ariaLabel="筛选结束日期" value={filters.to ?? ''} onChange={(to) => updateFilters((prev) => ({ ...prev, to }))} />
         </div>
       ),
       render: (row) => `${displayDate(row.demandDate)} 前入仓`,
@@ -434,7 +497,7 @@ export function ResultPage({
         <TableFilterSelect
           label="筛选客户"
           value={filters.customerId ?? ''}
-          onChange={(customerId) => setFilters((prev) => ({ ...prev, customerId, productId: '' }))}
+          onChange={(customerId) => updateFilters((prev) => ({ ...prev, customerIds: [], customerId, productId: '' }))}
           options={customerOptions.map((row) => ({ value: row.id, label: row.label }))}
           allLabel="全部客户"
         />
@@ -451,7 +514,7 @@ export function ResultPage({
         <TableFilterSelect
           label="筛选SKU"
           value={filters.productId ?? ''}
-          onChange={(productId) => setFilters((prev) => ({ ...prev, productId }))}
+          onChange={(productId) => updateFilters((prev) => ({ ...prev, productId }))}
           options={filteredProducts.map((row) => ({ value: row.id, label: row.label }))}
           allLabel="全部SKU"
         />
@@ -468,7 +531,7 @@ export function ResultPage({
         <TableFilterSelect
           label="筛选目标仓"
           value={filters.warehouseId ?? ''}
-          onChange={(warehouseId) => setFilters((prev) => ({ ...prev, warehouseId }))}
+          onChange={(warehouseId) => updateFilters((prev) => ({ ...prev, warehouseId }))}
           options={filteredWarehouses.map((row) => ({ value: row.id, label: row.label }))}
           allLabel="全部目标仓"
         />
@@ -530,76 +593,92 @@ export function ResultPage({
   return (
     <Page
       title="补货队列"
-      action={(
+      action={!error ? (
         <DataSyncStatus
-          error={error}
+          error=""
           lastSyncedAt={lastSyncedAt}
           loading={loading}
           onRetry={() => void reload()}
         />
-      )}
+      ) : null}
     >
       <Stack>
-        <SummaryStrip
-          label="补货队列概览"
-          items={[
-            {
-              key: 'shortage-count',
-              label: '缺口任务数',
-              value: worklist.rows.length,
-              tone: worklist.rows.length > 0 ? 'danger' : 'ok',
-              note: '客户/SKU/目标仓级缺口',
-              icon: <AlertTriangle size={14} aria-hidden="true" />,
-              onClick: () => scrollToSection('shortage-priority-panel'),
-            },
-            {
-              key: 'shortage-ton',
-              label: '待补总吨数',
-              value: `${ton(totals.shortage)} 吨`,
-              tone: totals.shortage > 0 ? 'danger' : 'ok',
-              note: '当前筛选条件下所有缺口的合计吨数。',
-              icon: <Scale size={14} aria-hidden="true" />,
-              onClick: () => scrollToSection('shortage-priority-panel'),
-            },
-            {
-              key: 'deadline',
-              label: '最早入仓截止',
-              value: urgent ? displayDate(urgent.demandDate) : '不断货',
-              tone: urgent ? 'danger' : 'ok',
-              note: '最早一条缺口必须入仓的日期。',
-              icon: <CalendarClock size={14} aria-hidden="true" />,
-              onClick: () => openFirstMatchingRow(() => true),
-            },
-            {
-              key: 'covered-source',
-              label: '已覆盖来源',
-              value: `${ton(totals.allocated)} 吨`,
-              note: '已由当前库存或船期安排分配覆盖的吨数。',
-              icon: <PackageCheck size={14} aria-hidden="true" />,
-              onClick: () => openFirstMatchingRow((row) => n(row.allocatedQtyTon) > 0),
-            },
-          ]}
-        />
+        {!initialWorklistLoading && !error ? (
+          <SummaryStrip
+            label="补货队列概览"
+            items={[
+              {
+                key: 'shortage-count',
+                label: '缺口任务数',
+                value: worklist.rows.length,
+                tone: worklist.rows.length > 0 ? 'danger' : 'ok',
+                note: '客户/SKU/目标仓级缺口',
+                icon: <AlertTriangle size={14} aria-hidden="true" />,
+                onClick: () => scrollToSection('shortage-priority-panel'),
+              },
+              {
+                key: 'shortage-ton',
+                label: '待补总吨数',
+                value: `${ton(totals.shortage)} 吨`,
+                tone: totals.shortage > 0 ? 'danger' : 'ok',
+                note: '当前筛选条件下所有缺口的合计吨数。',
+                icon: <Scale size={14} aria-hidden="true" />,
+                onClick: () => scrollToSection('shortage-priority-panel'),
+              },
+              {
+                key: 'deadline',
+                label: '最早入仓截止',
+                value: urgent ? displayDate(urgent.demandDate) : '不断货',
+                tone: urgent ? 'danger' : 'ok',
+                note: '最早一条缺口必须入仓的日期。',
+                icon: <CalendarClock size={14} aria-hidden="true" />,
+                onClick: () => openFirstMatchingRow(() => true),
+              },
+              {
+                key: 'covered-source',
+                label: '已覆盖来源',
+                value: `${ton(totals.allocated)} 吨`,
+                note: '已由当前库存或船期安排分配覆盖的吨数。',
+                icon: <PackageCheck size={14} aria-hidden="true" />,
+                onClick: () => openFirstMatchingRow((row) => n(row.allocatedQtyTon) > 0),
+              },
+            ]}
+          />
+        ) : null}
         {initialWorklistLoading ? <LoadingState message="缺口清单加载中" /> : null}
-        {error ? <ErrorState message={error} /> : null}
+        {error ? (
+          <ErrorState
+            title={staleCalculation ? '补货队列暂不可用' : '补货队列加载失败'}
+            message={staleCalculation
+              ? '当前计算结果已过期，未生成可用的补货队列。请先核对最新计划与订单，再由具备计算权限的同事更新计划预警。'
+              : `${error}。当前无法读取补货队列，暂不展示统计和处置内容。`}
+            action={(
+              <PageActions>
+                {staleCalculation && canOpenPlans ? <ButtonLink href={appViewHref('demands')}>查看计划与订单</ButtonLink> : null}
+                <Button onClick={() => void reload().catch(() => undefined)}>重新读取</Button>
+              </PageActions>
+            )}
+          />
+        ) : null}
         {!loading && !error && !hasWorklistRows ? <EmptyState title="当前筛选没有待补缺口；可清除筛选或返回全盘透视定位风险组合。" /> : null}
-        {hasWorklistRows ? (
+        {!error && hasWorklistRows ? (
           <Panel
             title="补货优先级"
-            titleHint="点行查看原因"
+            titleHint="按到仓截止跟进补货任务；点行查看缺口原因、负责人和处理状态。"
             hint={urgent ? `${urgent.customerName} / ${urgent.productName} ${displayDate(urgent.demandDate)} 前入仓` : undefined}
             actions={(
               <PageActions>
                 <Field
-                  label="生产提前期天数"
+                  label="排产提前期试算（天）"
                   type="number"
                   value={productionLeadDays}
                   onChange={updateProductionLeadDays}
                 />
+                <span className="muted">仅用于本页倒推排产日期，不创建生产或船期安排</span>
                 <Button
                   disabled={!hasShortageControls}
                   onClick={() => {
-                    setFilters((prev) => ({ ...prev, from: '', to: '', customerId: '', warehouseId: '', productId: '' }))
+                    updateFilters((prev) => ({ ...prev, from: '', to: '', customerIds: [], customerId: '', warehouseId: '', productId: '' }))
                     setSort(defaultShortageSorts)
                   }}
                 >
@@ -636,7 +715,7 @@ export function ResultPage({
             />
           </Panel>
         ) : null}
-        {selected ? (
+        {!error && selected ? (
           <>
             <Panel
               title={`安排建议：${selected.customerName} / ${selected.productName}`}

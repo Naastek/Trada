@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { AlertTriangle, CalendarCheck, ClipboardList, ReceiptText, Save } from 'lucide-react'
+import { AlertTriangle, CalendarCheck, Check, ClipboardList, ReceiptText, Save } from 'lucide-react'
 import type { AppData, User } from '../../types'
 import { putJson } from '../../api/client'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
@@ -24,6 +24,9 @@ import {
 } from '../../demandOrderQuery'
 import {
   buildDemandOrderSummary,
+  availableDefaultCustomerIds,
+  dataForDefaultCustomers,
+  orderedWorkspaceCustomers,
   ORDER_TABLE_PANEL_ID,
   PLAN_TABLE_PANEL_ID,
   resolveWorkspaceCustomerId,
@@ -33,13 +36,15 @@ import { PlanEntrySection } from './PlanEntrySection'
 import { OrderEntrySection } from './OrderEntrySection'
 import { FeishuBitablePanel } from '../../components/FeishuBitablePanel'
 import { hasStokaPermission } from '../../navigation'
-import { ALL_CUSTOMERS_VALUE } from '../../demandOrderQuery'
+import { ALL_CUSTOMERS_VALUE, DEFAULT_CUSTOMERS_VALUE } from '../../demandOrderQuery'
 import { isAllCustomersScope } from '../../demandOrderWorkspace'
 import './planWorkspace.css'
 
 function focusSection(focus: DemandOrderFocus) {
   scrollToSection(focus === 'orders' ? ORDER_TABLE_PANEL_ID : PLAN_TABLE_PANEL_ID)
 }
+
+type DefaultCustomerPreference = Pick<User, 'defaultCustomerId' | 'defaultAllCustomers' | 'defaultCustomerIds' | 'defaultManagedCustomerIds' | 'defaultManagedCustomers'>
 
 export function DemandOrderPage({
   data,
@@ -51,6 +56,8 @@ export function DemandOrderPage({
   canReadOrders = true,
   canEditOrders = true,
   initialFocus = 'plans',
+  onOpenPlanAmplification,
+  onUserPreferencesChange,
 }: {
   data: AppData
   reload: () => Promise<void>
@@ -62,20 +69,46 @@ export function DemandOrderPage({
   canEditOrders?: boolean
   initialFocus?: DemandOrderFocus
   onOpenFeishuSettings?: () => void
+  onOpenPlanAmplification?: (target: { planId?: string; customerId?: string }) => void
+  onUserPreferencesChange?: (preferences: DefaultCustomerPreference) => void
 }) {
-  const customerOptions = useMemo(() => activeCustomers(data), [data])
+  const customerOptions = useMemo(() => orderedWorkspaceCustomers(activeCustomers(data), user), [data, user])
   const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
   const [customerId, setCustomerId] = useState(() => (
     resolveWorkspaceCustomerId(customerOptions, user, readDemandOrderCustomerId())
   ))
   const [planActions, setPlanActions] = useState<ReactNode>(null)
   const [message, setMessage] = useState('')
+  const [savingDefaultCustomer, setSavingDefaultCustomer] = useState(false)
+  const [savedDefault, setSavedDefault] = useState<DefaultCustomerPreference>(() => ({
+    defaultCustomerId: user?.defaultCustomerId,
+    defaultAllCustomers: user?.defaultAllCustomers,
+    defaultCustomerIds: user?.defaultCustomerIds,
+  }))
+  const savedDefaultIds = availableDefaultCustomerIds(customerOptions, savedDefault)
+  const savedDefaultCustomerId = savedDefault.defaultAllCustomers
+    ? ALL_CUSTOMERS_VALUE
+    : savedDefaultIds.length > 1 ? DEFAULT_CUSTOMERS_VALUE : savedDefaultIds[0] ?? savedDefault.defaultCustomerId
+  const isDefaultCustomer = Boolean(customerId && customerId === savedDefaultCustomerId)
   const [showFeishuSettings, setShowFeishuSettings] = useState(false)
   const selectedCustomer = customerOptions.find((row) => row.id === customerId)
+  const isDefaultGroup = customerId === DEFAULT_CUSTOMERS_VALUE
+  const scopedData = useMemo(() => isDefaultGroup
+    ? dataForDefaultCustomers(data, availableDefaultCustomerIds(customerOptions, savedDefault))
+    : data, [isDefaultGroup, data, customerOptions, savedDefault])
+  const scopedCustomerId = isDefaultGroup ? ALL_CUSTOMERS_VALUE : customerId
   const summary = useMemo(
-    () => buildDemandOrderSummary(data, customerId, todayLocalDate()),
-    [customerId, data],
+    () => buildDemandOrderSummary(scopedData, scopedCustomerId, todayLocalDate()),
+    [scopedCustomerId, scopedData],
   )
+
+  useEffect(() => {
+    setSavedDefault({
+      defaultCustomerId: user?.defaultCustomerId,
+      defaultAllCustomers: user?.defaultAllCustomers,
+      defaultCustomerIds: user?.defaultCustomerIds,
+    })
+  }, [user?.id, user?.defaultCustomerId, user?.defaultAllCustomers, user?.defaultCustomerIds])
 
   useEffect(() => {
     const nextCustomerId = resolveWorkspaceCustomerId(customerOptions, user, readDemandOrderCustomerId() ?? customerId)
@@ -103,13 +136,20 @@ export function DemandOrderPage({
   }
 
   async function saveDefaultCustomer() {
-    if (!customerId) return
+    if (!customerId || isDefaultCustomer || isDefaultGroup || savingDefaultCustomer) return
     setMessage('')
+    setSavingDefaultCustomer(true)
     try {
-      await putJson('/api/user-preferences/default-customer', { customerId })
+      const preferences = await putJson<DefaultCustomerPreference>('/api/user-preferences/default-customer', {
+        customerId: isAllCustomersScope(customerId) ? null : customerId,
+      })
+      setSavedDefault(preferences)
+      onUserPreferencesChange?.(preferences)
       setMessage('默认客户已更新')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '默认客户保存失败')
+    } finally {
+      setSavingDefaultCustomer(false)
     }
   }
 
@@ -120,33 +160,41 @@ export function DemandOrderPage({
   const summaryItems = [
     ...(canReadPlans ? [{
       key: 'plans',
-      label: '当前客户计划',
-      value: `${summary.currentPlanCount} 条`,
-      note: `${isAllCustomersScope(customerId) ? '全部客户' : selectedCustomer?.customer_name ?? '未选择客户'} · 计划放大以右上角全局浮动条为准`,
+      label: '未过期计划',
+      value: <>{summary.currentPlanCount.toLocaleString('zh-CN')}<small className="plan-metric-unit">条</small></>,
+      actionLabel: `未过期计划，${summary.currentPlanCount} 条，查看计划`,
+      note: `${isDefaultGroup ? '我的默认客户' : isAllCustomersScope(customerId) ? '全部客户' : selectedCustomer?.customer_name ?? '未选择客户'} · 不含历史计划`,
       icon: <ClipboardList size={14} aria-hidden="true" />,
       onClick: () => jumpTo('plans'),
     }] : []),
     ...(canReadOrders ? [{
       key: 'orders',
-      label: '当前客户订单',
-      value: `${summary.orderCount} 条 · ${ton(summary.orderQtyTon)} 吨`,
-      note: `${isAllCustomersScope(customerId) ? '全部客户' : selectedCustomer?.customer_name ?? '未选择客户'} · 全部记录`,
+      label: '待出货订单',
+      value: <>{ton(summary.upcomingOrderQtyTon)}<small className="plan-metric-unit">吨</small></>,
+      actionLabel: `待出货订单，${ton(summary.upcomingOrderQtyTon)} 吨，查看订单`,
+      note: `${summary.upcomingOrderCount} 条已发布订单 · 今天及以后`,
       icon: <ReceiptText size={14} aria-hidden="true" />,
       onClick: () => jumpTo('orders'),
     }, {
       key: 'coverage',
-      label: '近两周覆盖不足',
-      value: `${summary.riskCount} 条订单`,
-      tone: summary.riskCount > 0 ? 'danger' as const : 'ok' as const,
-      note: summary.riskCount > 0 ? `缺 ${ton(summary.riskShortageQtyTon)} 吨，需确认调货或补船期` : '覆盖正常',
+      label: '未来两周缺口',
+      value: summary.coverageUnknownCount > 0 && summary.riskShortageQtyTon === 0
+        ? '待确认'
+        : <>{summary.coverageUnknownCount > 0 ? '≥ ' : ''}{ton(summary.riskShortageQtyTon)}<small className="plan-metric-unit">吨</small></>,
+      actionLabel: `未来两周缺口，${summary.coverageUnknownCount > 0 ? '部分订单待确认，' : ''}${summary.riskShortageQtyTon > 0 ? `已知 ${ton(summary.riskShortageQtyTon)} 吨，` : ''}查看订单`,
+      tone: summary.riskCount > 0 ? 'danger' as const : 'neutral' as const,
+      note: summary.coverageUnknownCount > 0
+        ? `${summary.coverageUnknownCount} 条订单缺少覆盖结果 · 请更新计划预警`
+        : summary.nearTermOrderCount === 0 ? '未来两周无待出货订单' : `${summary.riskCount} 条订单有缺口 · 按已返回覆盖结果`,
       icon: <AlertTriangle size={14} aria-hidden="true" />,
       onClick: () => jumpTo('orders'),
     }, {
       key: 'week',
-      label: '本周出货',
-      value: `${summary.weekCount} 条 · ${ton(summary.weekQtyTon)} 吨`,
+      label: '本周待出货',
+      value: <>{ton(summary.weekQtyTon)}<small className="plan-metric-unit">吨</small></>,
+      actionLabel: `本周待出货，${ton(summary.weekQtyTon)} 吨，查看订单`,
       tone: summary.weekCount > 0 ? 'ok' as const : 'neutral' as const,
-      note: `${displayDate(summary.currentWeekStart)} → ${displayDate(summary.currentWeekEnd)}`,
+      note: `${summary.weekCount} 条订单 · 截至 ${displayDate(summary.currentWeekEnd)}`,
       icon: <CalendarCheck size={14} aria-hidden="true" />,
       onClick: () => jumpTo('orders'),
     }] : []),
@@ -171,22 +219,10 @@ export function DemandOrderPage({
           canManage={canManageFeishu}
           onOpenSettings={() => setShowFeishuSettings(true)}
         />
-        <CustomerContextBar
-          currentCustomerName={selectedCustomer?.customer_name ?? ''}
-          value={customerId}
-          options={[{ value: ALL_CUSTOMERS_VALUE, label: '全部客户' }, ...customerOptions.map((row) => ({ value: row.id, label: row.customer_name }))]}
-          facts={customerFacts}
-          onChange={selectCustomer}
-          actions={(
-            <Button disabled={!customerId || isAllCustomersScope(customerId)} icon={<Save size={15} />} onClick={() => void saveDefaultCustomer()}>
-              设为默认客户
-            </Button>
-          )}
-        />
         {summaryItems.length > 0 ? (
           <SummaryStrip label={summaryLabel} items={summaryItems} />
         ) : null}
-        {customerId && !isAllCustomersScope(customerId) ? (
+        {customerId && !isAllCustomersScope(customerId) && !isDefaultGroup ? (
           <CollapsiblePanel
             title="计划 vs 订单"
             titleHint="计划和订单仍是两条独立计算线；这里只对比叫货率，不把数量互相抵扣。"
@@ -203,23 +239,43 @@ export function DemandOrderPage({
         ) : null}
         {canReadPlans ? (
           <PlanEntrySection
-            data={data}
+            data={scopedData}
             reload={reload}
             user={user}
-            customerId={customerId}
+            customerId={scopedCustomerId}
             canEdit={canEditPlans}
             onHeaderActions={setPlanActions}
+            onOpenPlanAmplification={onOpenPlanAmplification}
           />
         ) : null}
         {canReadOrders ? (
           <OrderEntrySection
-            data={data}
+            data={scopedData}
             reload={reload}
             user={user}
-            customerId={customerId}
+            customerId={scopedCustomerId}
             canEdit={canEditOrders}
           />
         ) : null}
+        <div className="plan-workspace-customer-filter">
+        <div className={isDefaultCustomer ? 'plan-customer-preference plan-customer-preference--default' : 'plan-customer-preference'}>
+        <CustomerContextBar
+          currentCustomerName={selectedCustomer?.customer_name ?? ''}
+          value={customerId}
+          options={[{ value: ALL_CUSTOMERS_VALUE, label: '全部客户' },
+            ...(savedDefaultIds.length > 1 ? [{ value: DEFAULT_CUSTOMERS_VALUE, label: '我的默认客户' }] : []),
+            ...customerOptions.map((row) => ({ value: row.id, label: row.customer_name }))]
+            .map((option) => ({ ...option, label: option.value === savedDefaultCustomerId ? `${option.label} · 默认` : option.label }))}
+          facts={customerFacts}
+          onChange={selectCustomer}
+          actions={(
+            <Button disabled={!customerId || isDefaultCustomer || savingDefaultCustomer} icon={isDefaultCustomer ? <Check size={15} /> : <Save size={15} />} onClick={() => void saveDefaultCustomer()}>
+              {savingDefaultCustomer ? '正在保存' : isDefaultCustomer ? '已是默认客户' : '设为默认客户'}
+            </Button>
+          )}
+        />
+        </div>
+        </div>
         <Modal title="飞书计划与订单设置" open={showFeishuSettings} onClose={() => setShowFeishuSettings(false)}>
           <FeishuBitablePanel
             variant="settings"

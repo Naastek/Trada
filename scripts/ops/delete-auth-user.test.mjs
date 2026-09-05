@@ -4829,6 +4829,7 @@ test('Stoka SQL clears all user references before deleting the profile', () => {
     /'operation_logs'.*exists\s*\(\s*select 1 from target.*target\.username.*target\.display_name/s,
   )
   assert.match(summarySql, /user_permission_overrides/)
+  assert.match(summarySql, /'user_responsible_customers'.*from user_responsible_customers where user_id in \(select id from target\)/s)
   assert.match(summarySql, /'inventory_import_previews'.*from inventory_import_previews/s)
   assert.match(summarySql, /'inventory_import_templates_created_by'.*from inventory_import_templates/s)
   assert.match(summarySql, /inventory_snapshots_operator_id/)
@@ -4879,9 +4880,12 @@ test('Stoka SQL clears all user references before deleting the profile', () => {
     /delete from platform_session_reauth_blocks\s+where stoka_user_id in \(select id from target\)\s+or platform_account_id/,
   )
   assert.match(applySql, /delete from user_permission_overrides/)
+  assert.match(applySql, /delete from user_responsible_customers\s+where user_id in \(select id from target\)/)
+  assert.match(applySql, /union all select 1 from user_responsible_customers where user_id in \(select id from target\)/)
   assert.match(applySql, /delete from users/)
   for (const ownershipTable of [
     'user_permission_overrides',
+    'user_responsible_customers',
     'inventory_import_previews',
     'inventory_import_templates',
     'inventory_snapshots',
@@ -4992,6 +4996,7 @@ test('Stoka erasure summary is an executable complete-contract zero-residual gat
     'shortages_owner',
     'user_customer_scopes',
     'user_default_managed_customers',
+    'user_responsible_customers',
     'user_permission_overrides',
     'user_preferences',
     'users',
@@ -5002,7 +5007,7 @@ test('Stoka erasure summary is an executable complete-contract zero-residual gat
     () => assertStokaErasureSummary({ ...zeroSummary, operation_logs: 1 }, { requireErased: true }),
     /residual ownership.*operation_logs/i,
   )
-  for (const key of ['shipment_schedule_previews', 'shipment_schedule_snapshots_confirmed_by']) {
+  for (const key of ['shipment_schedule_previews', 'shipment_schedule_snapshots_confirmed_by', 'user_responsible_customers']) {
     assert.throws(
       () => assertStokaErasureSummary({ ...zeroSummary, [key]: 1 }, { requireErased: true }),
       new RegExp(`residual ownership.*${key}`, 'i'),

@@ -511,7 +511,7 @@ export async function refreshCoveragePeriodCells(pool: Queryable, calculationRun
   }
   const summary = summarizeCells(cellsByModel.get(DEFAULT_PLAN_MODEL) ?? [])
   await pool.query('update calculation_runs set summary_json = $2 where id = $1', [calculationRunId, JSON.stringify({
-    ...summary, planCalculationSemantics: PLAN_CALCULATION_SEMANTICS,
+    ...summary, planCalculationSemantics: PLAN_CALCULATION_SEMANTICS, runDate: asOf,
   })])
   return { periods, cells: cellsByModel.get(DEFAULT_PLAN_MODEL) ?? [], cellsByModel: Object.fromEntries(cellsByModel), summary }
 }

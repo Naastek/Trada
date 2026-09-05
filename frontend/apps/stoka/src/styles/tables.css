@@ -530,24 +530,6 @@
   min-width: 118px;
 }
 
-.table-header-filter--popover {
-  position: fixed;
-  z-index: var(--trada-z-popover, 2147483000);
-  min-width: 168px;
-  padding: 8px;
-  border: 1px solid var(--color-border-medium);
-  border-radius: 8px;
-  background: var(--color-surface);
-  box-shadow: 0 12px 28px color-mix(in srgb, var(--color-brand-strong) 16%, transparent);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .table-header-filter--popover {
-    animation: trada-motion-popover-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);
-    transform-origin: top center;
-  }
-}
-
 .table-header-filter input {
   width: 100%;
   min-width: 150px;

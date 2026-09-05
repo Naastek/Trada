@@ -242,6 +242,28 @@ export const reportingProjections = pgTable('reporting_projections', {
   id: text('id').primaryKey(), ownerAuthUserId: text('owner_auth_user_id').notNull(), projectionType: text('projection_type').notNull(), payload: jsonb('payload').notNull(), rebuiltAt: timestamp('rebuilt_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [uniqueIndex('uq_reporting_projection_owner_type').on(table.ownerAuthUserId, table.projectionType), index('idx_reporting_projection_owner').on(table.ownerAuthUserId)])
 
+export const verifiedProfitDeclarations = pgTable('verified_profit_declarations', {
+  id: text('id').primaryKey(),
+  dealId: text('deal_id').notNull().references(() => tradeDeals.id),
+  month: date('month').notNull(),
+  currency: text('currency').notNull(),
+  revision: integer('revision').notNull(),
+  components: jsonb('components').notNull(),
+  reason: text('reason').notNull(),
+  evidenceDocumentIds: jsonb('evidence_document_ids').notNull().default([]),
+  createdByAuthUserId: text('created_by_auth_user_id').notNull(),
+  idempotencyKey: text('idempotency_key').notNull(),
+  inputHash: text('input_hash').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex('uq_verified_profit_declarations_revision').on(table.dealId, table.month, table.currency, table.revision),
+  uniqueIndex('uq_verified_profit_declarations_idempotency').on(table.dealId, table.idempotencyKey),
+  index('idx_verified_profit_declarations_scope').on(table.dealId, table.month, table.currency),
+  check('chk_verified_profit_declarations_month', sql`extract(day from ${table.month}) = 1`),
+  check('chk_verified_profit_declarations_currency', sql`${table.currency} in ('CNY', 'USD', 'HKD', 'EUR')`),
+  check('chk_verified_profit_declarations_revision', sql`${table.revision} > 0`),
+])
+
 export const idempotencyRequests = pgTable('idempotency_requests', {
   id: text('id').primaryKey(), operation: text('operation').notNull(), idempotencyKey: text('idempotency_key').notNull(),
   actorAuthUserId: text('actor_auth_user_id').notNull(), requestFingerprint: text('request_fingerprint').notNull(), resourceId: text('resource_id').notNull(),
@@ -251,6 +273,76 @@ export const idempotencyRequests = pgTable('idempotency_requests', {
 export const documents = pgTable('documents', {
   id: text('id').primaryKey(), fileName: text('file_name').notNull(), mimeType: text('mime_type').notNull(), byteSize: integer('byte_size').notNull(), sha256: text('sha256').notNull(), storageKey: text('storage_key').notNull().unique(), ownerAuthUserId: text('owner_auth_user_id').notNull(), contractRevisionId: text('contract_revision_id').references(() => legalContractRevisions.id), rootDocumentId: text('root_document_id'), version: integer('version').notNull().default(1), isCurrent: integer('is_current').notNull().default(1), documentKind: text('document_kind').notNull().default('supporting'), changeReason: text('change_reason').notNull().default(''), createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [index('idx_documents_owner').on(table.ownerAuthUserId), index('idx_documents_contract_revision').on(table.contractRevisionId), index('idx_documents_root_version').on(table.rootDocumentId, table.version), check('chk_documents_size', sql`${table.byteSize} > 0`), check('chk_documents_version', sql`${table.version} > 0`), check('chk_documents_current', sql`${table.isCurrent} in (0, 1)`), check('chk_documents_kind', sql`${table.documentKind} in ('main_contract', 'quotation', 'addendum', 'order', 'supporting', 'reconciliation_statement')`)])
+
+export const inputDrafts = pgTable('input_drafts', {
+  id: text('id').primaryKey(),
+  ownerAuthUserId: text('owner_auth_user_id').notNull(),
+  formKind: text('form_kind').notNull(),
+  dealId: text('deal_id').references(() => tradeDeals.id),
+  targetId: text('target_id'),
+  schemaVersion: integer('schema_version').notNull().default(1),
+  version: integer('version').notNull().default(1),
+  baseVersion: text('base_version'),
+  status: text('status').notNull().default('editing'),
+  fields: jsonb('fields').notNull().default({}),
+  completedResourceType: text('completed_resource_type'),
+  completedResourceId: text('completed_resource_id'),
+  ...timestamps,
+}, (table) => [
+  index('idx_input_drafts_owner_updated').on(table.ownerAuthUserId, table.updatedAt),
+  index('idx_input_drafts_owner_kind').on(table.ownerAuthUserId, table.formKind),
+  index('idx_input_drafts_deal').on(table.dealId),
+  check('chk_input_drafts_form_kind', sql`${table.formKind} in ('trade_deal', 'legal_contract', 'execution_basis', 'execution', 'freight', 'other_cost', 'settlement', 'attachment_note')`),
+  check('chk_input_drafts_schema_version', sql`${table.schemaVersion} > 0`),
+  check('chk_input_drafts_version', sql`${table.version} > 0`),
+  check('chk_input_drafts_status', sql`${table.status} in ('editing', 'submitting', 'completed', 'archived')`),
+  check('chk_input_drafts_completion', sql`(${table.status} = 'completed' and ${table.completedResourceType} is not null and ${table.completedResourceId} is not null) or (${table.status} <> 'completed' and ${table.completedResourceType} is null and ${table.completedResourceId} is null)`),
+])
+
+export const inputDraftAttachments = pgTable('input_draft_attachments', {
+  id: text('id').primaryKey(),
+  draftId: text('draft_id').notNull().references(() => inputDrafts.id),
+  ownerAuthUserId: text('owner_auth_user_id').notNull(),
+  rootAttachmentId: text('root_attachment_id').notNull(),
+  generation: integer('generation').notNull().default(1),
+  role: text('role').notNull(),
+  fileName: text('file_name').notNull(),
+  mimeType: text('mime_type').notNull(),
+  byteSize: integer('byte_size').notNull(),
+  sha256: text('sha256').notNull(),
+  storageKey: text('storage_key').notNull().unique(),
+  isCurrent: integer('is_current').notNull().default(1),
+  removedAt: timestamp('removed_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex('uq_input_draft_attachments_generation').on(table.rootAttachmentId, table.generation),
+  index('idx_input_draft_attachments_draft').on(table.draftId, table.createdAt),
+  index('idx_input_draft_attachments_owner').on(table.ownerAuthUserId),
+  check('chk_input_draft_attachments_generation', sql`${table.generation} > 0`),
+  check('chk_input_draft_attachments_role', sql`${table.role} in ('main_contract', 'quotation', 'addendum', 'order', 'supporting', 'reconciliation_statement')`),
+  check('chk_input_draft_attachments_mime', sql`${table.mimeType} in ('application/pdf', 'image/png', 'image/jpeg')`),
+  check('chk_input_draft_attachments_size', sql`${table.byteSize} > 0 and ${table.byteSize} <= 10485760`),
+  check('chk_input_draft_attachments_current', sql`${table.isCurrent} in (0, 1)`),
+])
+
+export const inputDraftRequests = pgTable('input_draft_requests', {
+  id: text('id').primaryKey(),
+  operation: text('operation').notNull(),
+  idempotencyKey: text('idempotency_key').notNull(),
+  actorAuthUserId: text('actor_auth_user_id').notNull(),
+  requestFingerprint: text('request_fingerprint').notNull(),
+  draftId: text('draft_id').notNull().references(() => inputDrafts.id),
+  resultVersion: integer('result_version').notNull(),
+  attachmentId: text('attachment_id').references(() => inputDraftAttachments.id),
+  completedResourceType: text('completed_resource_type'),
+  completedResourceId: text('completed_resource_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex('uq_input_draft_requests_operation_key').on(table.operation, table.idempotencyKey),
+  index('idx_input_draft_requests_actor').on(table.actorAuthUserId, table.createdAt),
+  index('idx_input_draft_requests_draft').on(table.draftId, table.createdAt),
+  check('chk_input_draft_requests_result_version', sql`${table.resultVersion} > 0`),
+])
 
 export const documentLinks = pgTable('document_links', {
   id: text('id').primaryKey(), documentId: text('document_id').notNull().references(() => documents.id), linkedType: text('linked_type').notNull(), linkedId: text('linked_id').notNull(), createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

@@ -22,6 +22,7 @@ const data: AppData = {
     { id: 'CUST-001', customer_code: 'CUST-001', customer_name: '塔斯汀' },
   ],
   parameters: [
+    { key: 'demand_consumption_lookback_days', value_json: 30, label: '消耗速率回看天数', category: 'inventory', updated_at: '2026-06-01T08:00:00.000Z' },
     { key: 'safety_stock_ratio', value_json: 10, label: '安全库存比例', category: 'inventory', updated_at: '2026-06-01T08:00:00.000Z' },
     {
       key: 'arrival_delay_days',
@@ -72,8 +73,6 @@ function renderSettings({
       reload={reload}
       user={user}
       onUserPreferencesChange={vi.fn()}
-      sidebarCollapsed={false}
-      onSidebarCollapsedChange={vi.fn()}
       canManageBackups={canManageBackups}
       canManageParameters={canManageParameters}
       onRestoreCompleted={onRestoreCompleted}
@@ -110,19 +109,21 @@ describe('SystemSettingsPage', () => {
     expect(within(nav).getAllByRole('tab').map((button) => button.textContent)).toEqual([
       '个人偏好', '业务规则', '飞书接入', '备份与恢复', '使用帮助',
     ])
-    expect(screen.getByRole('heading', { name: '客户偏好' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '我的客户工作区' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '界面偏好' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('switch', { name: '收起左侧导航' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '备份管理' })).not.toBeInTheDocument()
-    expect(fetch).not.toHaveBeenCalled()
-    await actor.click(screen.getByRole('checkbox', { name: '塔斯汀' }))
+    expect(fetch).toHaveBeenCalledWith('/api/user-preferences/customer-directory', expect.anything())
+    await actor.click(screen.getByRole('checkbox', { name: '我负责的客户：塔斯汀' }))
     window.history.replaceState(null, '', '?view=settings&section=preferences&keep=yes#anchor')
     await actor.click(within(nav).getByRole('tab', { name: '业务规则' }))
     expect(screen.getByRole('heading', { name: '业务参数' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: '客户偏好' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '我的客户工作区' })).not.toBeInTheDocument()
     expect(window.location.search).toContain('section=parameters')
     expect(window.location.search).toContain('keep=yes')
     expect(window.location.hash).toBe('#anchor')
     await actor.click(within(nav).getByRole('tab', { name: '个人偏好' }))
-    expect(screen.getByRole('checkbox', { name: '塔斯汀' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: '我负责的客户：塔斯汀' })).toBeChecked()
     expect(screen.queryByRole('heading', { name: '业务参数' })).not.toBeInTheDocument()
   })
 
@@ -132,7 +133,7 @@ describe('SystemSettingsPage', () => {
     view.unmount()
     renderSettings()
     expect(screen.getByRole('tab', { name: labels[section] })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.queryByRole('heading', { name: '客户偏好' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '我的客户工作区' })).not.toBeInTheDocument()
   })
 
   it('restores categories on browser navigation', async () => {
@@ -147,11 +148,11 @@ describe('SystemSettingsPage', () => {
 
   it.each(['unknown', 'backups', 'parameters', 'admin'])('falls back from inaccessible or invalid section %s', (section) => {
     renderSettings({ section, canManageBackups: false, canManageParameters: false })
-    expect(screen.getByRole('heading', { name: '客户偏好' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '我的客户工作区' })).toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: '业务规则' })).not.toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: '备份与恢复' })).not.toBeInTheDocument()
     expect(window.location.search).toContain('section=preferences')
-    expect(fetch).not.toHaveBeenCalled()
+    expect(fetch).toHaveBeenCalledWith('/api/user-preferences/customer-directory', expect.anything())
   })
 
   it('normalizes invalid history entries even while the fallback tab is already selected', async () => {
@@ -257,7 +258,11 @@ describe('SystemSettingsPage', () => {
 
     await user.click(screen.getByRole('button', { name: '配置应用凭证' }))
     expect(await screen.findByLabelText(/App ID/)).toBeInTheDocument()
-    expect(screen.getByText(/从「凭证与基础信息」复制/)).toBeInTheDocument()
+    expect(screen.queryByText(/从飞书开放平台/)).not.toBeInTheDocument()
+    expect(screen.getByText('请使用 Stoka 专用飞书应用')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '飞书凭证说明' }))
+    expect(screen.getByRole('tooltip')).toHaveTextContent('密钥留空保留原值')
+    await user.keyboard('{Escape}')
     expect(screen.getByLabelText(/App Secret/)).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '配置多维表格' }))
@@ -270,13 +275,18 @@ describe('SystemSettingsPage', () => {
     expect(screen.queryByLabelText('客户')).not.toBeInTheDocument()
   })
 
-  it('keeps shipment timing defaults out of system settings because they live on the shipment page', () => {
+  it('keeps shipment timing defaults out of system settings because they live on the shipment page', async () => {
     renderSettings({ section: 'parameters', canManageBackups: false })
 
     expect(screen.queryByText('船期默认天数')).not.toBeInTheDocument()
     expect(screen.queryByText('可能延迟到港天数')).not.toBeInTheDocument()
     expect(screen.queryByText('计划安全库存放大比例')).not.toBeInTheDocument()
-    expect(screen.getByText('安全库存比例')).toBeInTheDocument()
+    expect(screen.queryByText('安全库存比例')).not.toBeInTheDocument()
+    expect(screen.getByText('消耗速率回看天数')).toBeInTheDocument()
+    expect(screen.queryByText(/优先使用实际出库量/)).not.toBeInTheDocument()
+    expect(screen.getByText('天 · 1–365')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '消耗速率回看天数说明' }))
+    expect(screen.getByRole('tooltip')).toHaveTextContent('优先使用实际出库量')
   })
 
   it('uses the shared app file control for backup imports', async () => {
@@ -492,7 +502,7 @@ describe('SystemSettingsPage', () => {
     renderSettings({ reload, canManageBackups: false, section: 'parameters' })
 
     expect(screen.queryByLabelText('计划安全库存放大比例 当前值')).not.toBeInTheDocument()
-    const input = screen.getByLabelText('安全库存比例 当前值')
+    const input = screen.getByLabelText('消耗速率回看天数 当前值')
     await user.clear(input)
     await user.type(input, '   ')
     await user.click(within(input.closest('tr') as HTMLElement).getByRole('button', { name: '保存' }))
@@ -501,7 +511,7 @@ describe('SystemSettingsPage', () => {
       expect(fetchMock.mock.calls.filter(([, init]) => String(init?.method ?? 'GET').toUpperCase() === 'PATCH')).toHaveLength(0)
     })
     expect(reload).not.toHaveBeenCalled()
-    expect(input).toHaveValue('10')
-    await waitFor(() => expect(toastMessages).toContain('「安全库存比例」不能为空，已保留原值'))
+    expect(input).toHaveValue('30')
+    await waitFor(() => expect(toastMessages).toContain('「消耗速率回看天数」不能为空，已保留原值'))
   })
 })

@@ -582,72 +582,14 @@ button {
   background: var(--color-app-bg);
 }
 
-.permission-debug-floating {
-  position: fixed;
-  right: 18px;
-  bottom: 18px;
-  z-index: 120;
-  width: min(420px, calc(100vw - 36px));
-  padding: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  border: 1px solid var(--color-warning-border);
-  border-radius: 8px;
-  background: var(--color-warning-surface);
-  color: var(--color-warning-text);
-  box-shadow: var(--shadow-panel);
-}
-
-.permission-debug-floating div {
-  min-width: 0;
-  display: grid;
-  gap: 3px;
-}
-
-.permission-debug-floating strong,
-.permission-debug-floating span {
-  overflow-wrap: anywhere;
-}
-
-.permission-debug-floating__exit {
-  flex: 0 0 auto;
-}
-
 .workspace--draft {
   container: draft-workspace / inline-size;
-  padding-bottom: 86px;
 }
 
 .draft-completion {
-  position: fixed;
-  top: 72px;
-  right: clamp(16px, 3vw, 28px);
-  z-index: var(--trada-z-mobile-header);
   display: grid;
-  grid-template-columns: auto auto;
-  align-items: center;
   gap: 10px;
-  width: max-content;
-  max-width: min(360px, calc(100vw - 32px));
   margin: 0;
-  border: 1px solid var(--color-border-panel);
-  border-radius: 8px;
-  background: var(--color-panel);
-  padding: 8px 10px;
-  box-shadow: var(--shadow-floating);
-}
-
-.draft-completion--open {
-  grid-template-columns: minmax(0, 1fr) auto;
-  width: min(340px, calc(100vw - 32px));
-}
-
-.draft-completion--open .draft-completion__summary,
-.draft-completion--open .draft-completion__meter,
-.draft-completion--open > .secondary-button:last-child {
-  grid-column: 1 / -1;
 }
 
 .draft-completion__missing-badge {
@@ -693,34 +635,10 @@ button {
   background: var(--color-accent);
 }
 
-.draft-floating-signing-trigger {
-  position: fixed;
-  right: clamp(16px, 3vw, 28px);
-  bottom: 84px;
-  z-index: var(--trada-z-mobile-header);
-  box-shadow: var(--shadow-floating);
-}
-
 .draft-layout {
   display: grid;
   gap: var(--panel-gap);
   min-width: 0;
-}
-
-.draft-floating-export {
-  position: fixed;
-  right: clamp(16px, 3vw, 28px);
-  bottom: clamp(16px, 3vw, 28px);
-  z-index: 40;
-  display: flex;
-  pointer-events: none;
-}
-
-.draft-floating-export .primary-button {
-  min-height: 42px;
-  padding-inline: 18px;
-  box-shadow: var(--shadow-floating);
-  pointer-events: auto;
 }
 
 .draft-top,
@@ -747,8 +665,7 @@ button {
 
 .draft-raw-panel,
 .draft-info-panel,
-.draft-lines-panel,
-.draft-signing-panel {
+.draft-lines-panel {
   min-width: 0;
 }
 
@@ -1266,24 +1183,9 @@ button {
   line-height: 1;
 }
 
-.draft-signing-panel {
+.draft-signing-modal__content {
   display: grid;
   gap: 12px;
-}
-
-.draft-signing-panel:not(.draft-signing-panel--floating) {
-  display: none;
-}
-
-.draft-signing-panel--floating {
-  position: fixed;
-  top: 72px;
-  right: clamp(16px, 3vw, 28px);
-  bottom: 88px;
-  z-index: var(--trada-z-mobile-header);
-  width: min(720px, calc(100vw - 32px));
-  overflow: auto;
-  box-shadow: var(--shadow-floating);
 }
 
 .signing-composer {
@@ -3275,14 +3177,6 @@ button {
 
   .export-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .permission-debug-floating {
-    right: 12px;
-    bottom: 12px;
-    width: calc(100vw - 24px);
-    align-items: stretch;
-    flex-direction: column;
   }
 
   .document-preview-modal {

@@ -231,35 +231,8 @@
 }
 
 .plan-order-detail-popover {
-  width: min(448px, calc(100vw - 24px));
   max-height: min(420px, calc(100vh - 24px));
   overflow: hidden;
-  border: 1px solid var(--color-border-panel);
-  border-radius: 8px;
-  background: var(--color-surface);
-  color: var(--color-text);
-  box-shadow: var(--shadow-panel);
-}
-
-.plan-order-detail-popover::before {
-  position: absolute;
-  top: 18px;
-  left: -5px;
-  width: 10px;
-  height: 10px;
-  border-bottom: 1px solid var(--color-border-panel);
-  border-left: 1px solid var(--color-border-panel);
-  background: var(--color-surface);
-  content: '';
-  transform: rotate(45deg);
-}
-
-.plan-order-detail-popover[data-placement^='left']::before {
-  right: -5px;
-  left: auto;
-  border: 0;
-  border-top: 1px solid var(--color-border-panel);
-  border-right: 1px solid var(--color-border-panel);
 }
 
 .plan-order-detail-popover__header {
@@ -339,20 +312,6 @@
 
 .plan-order-detail-popover__table-wrap .data-table tr:last-child td {
   border-bottom: 0;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .plan-order-detail-popover {
-    --trada-motion-tooltip-enter-x: -4px;
-    --trada-motion-tooltip-enter-y: 0;
-    animation: trada-motion-tooltip-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);
-    transform-origin: left center;
-  }
-
-  .plan-order-detail-popover[data-placement^='left'] {
-    --trada-motion-tooltip-enter-x: 4px;
-    transform-origin: right center;
-  }
 }
 
 .plan-order-period-button {

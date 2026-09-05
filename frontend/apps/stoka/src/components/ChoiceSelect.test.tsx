@@ -122,17 +122,20 @@ describe('ChoiceSelectField', () => {
     await user.click(trigger)
 
     const clippedPanel = screen.getByTestId('clipped-panel')
-    const menu = screen.getByRole('group', { name: 'SKU选项' })
-    const popover = menu.closest('.choice-select-popover')
+    const popover = document.querySelector<HTMLElement>('.choice-select-popover')
     expect(popover).toBeInstanceOf(HTMLElement)
+    const menu = popover?.querySelector<HTMLElement>('.choice-select-menu')
+    const layer = popover?.parentElement
+    expect(layer).toHaveClass('trada-floating-layer')
     expect(clippedPanel.querySelector('.choice-select-popover')).not.toBeInTheDocument()
-    expect(popover?.parentElement).toBe(document.body)
-    expect(popover).toHaveStyle({
+    expect(layer?.parentElement).toBe(document.body)
+    expect(layer).toHaveStyle({
       left: '24px',
       position: 'fixed',
-      top: '140px',
+      top: '144px',
       width: '220px',
     })
+    expect(menu).toHaveAttribute('aria-label', 'SKU选项')
   })
 
   it('preserves business ordering and wraps long operational labels when requested', async () => {

@@ -22,9 +22,10 @@ const appStyles = readCssWithImports(resolve(__dirname, 'App.css'))
 const redesignStyles = readFileSync(resolve(__dirname, 'styles/trada-redesign.css'), 'utf8')
 const formGridFieldRule = appStyles.match(/\.form-grid > \.field \{[^}]+\}/)?.[0] ?? ''
 const modalBackdropRule = appStyles.match(/\.modal-backdrop \{[^}]+\}/)?.[0] ?? ''
-const modalPanelRule = appStyles.match(/\.modal-panel \{[^}]+\}/)?.[0] ?? ''
 const sessionExpiredActionsRule = appStyles.match(/\.session-expired-modal \.form-actions \{[^}]+\}/)?.[0] ?? ''
 const primaryButtonRule = appStyles.match(/\.primary-button \{[^}]+\}/)?.[0] ?? ''
+const sharedComponentStyles = readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/components.css'), 'utf8')
+const sharedModalPanelRule = sharedComponentStyles.match(/\.modal-panel \{[^}]+\}/)?.[0] ?? ''
 
 function listTsxFiles(dirPath: string): string[] {
   return readdirSync(dirPath).flatMap((entry) => {
@@ -67,8 +68,8 @@ describe('Stoka form layout', () => {
   it('centers modal panels in the viewport and centers the session-expired action', () => {
     expect(modalBackdropRule).toContain('place-items: center;')
     expect(modalBackdropRule).not.toContain('place-items: start center;')
-    expect(modalPanelRule).toContain('max-height: calc(100dvh - 40px);')
-    expect(modalPanelRule).toContain('overflow: auto;')
+    expect(sharedModalPanelRule).toContain('max-height: calc(100dvh - 40px);')
+    expect(sharedModalPanelRule).toContain('overflow: auto;')
     expect(sessionExpiredActionsRule).toContain('justify-content: center;')
   })
 
@@ -82,22 +83,21 @@ describe('Stoka form layout', () => {
     expect(appStyles).toContain('animation: none !important;')
   })
 
-  it('animates floating help bubbles and segmented-control tooltips with shared motion', () => {
+  it('delegates floating help, tooltips, and popover motion to the shared floating module', () => {
     expect(redesignStyles).not.toContain('--trada-z-top-layer')
     expect(redesignStyles).not.toContain('--trada-z-popover:')
     expect(redesignStyles).toContain('--trada-z-tooltip: var(--trada-z-popover);')
     expect(appStyles).toContain('.info-popover__bubble {')
-    expect(appStyles).toContain('z-index: var(--trada-z-tooltip, 2147483000);')
-    expect(appStyles).toContain('animation: trada-motion-tooltip-enter var(--trada-motion-duration-fast)')
-    expect(appStyles).toContain('.segmented-control__tooltip {')
-    expect(appStyles).toContain('transform-origin: top center;')
-    expect(appStyles).toContain('.formula-value__bubble--layer')
-    expect(appStyles).toContain('z-index: var(--trada-z-popover, 2147483000);')
+    expect(appStyles).not.toContain('.segmented-control__tooltip {')
+    expect(appStyles).not.toContain('.formula-value__bubble--layer')
+    expect(readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/floating.css'), 'utf8')).toContain(
+      'animation: trada-floating-enter var(--trada-motion-duration-fast)',
+    )
     expect(appStyles).not.toContain('border-bottom: 1px dotted color-mix(in srgb, currentColor 38%, transparent);')
   })
 
   it('keeps modal backdrop markup inside the Modal component', () => {
-    expect(readFileSync(modalComponentPath, 'utf8')).toContain("classNames(['modal-backdrop', backdropClassName])")
+    expect(readFileSync(modalComponentPath, 'utf8')).toContain("classNames(['modal-backdrop', visual.backdropClassName])")
     expect(modalBackdropMarkupOwners).toEqual([])
   })
 

@@ -9,7 +9,7 @@ import { Button, IconButton } from '@trada/ui/controls'
 import { Field, FileInput, FormGrid, SelectField } from '@trada/ui/form'
 import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
-import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
+import { HelpTip, Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, FullscreenState, LoadingState, SuccessState } from '@trada/ui/states'
 import { clearWorkbench, deleteCategory, downloadCurrentRules, downloadRuleBackup, fetchAudit, fetchBatches, fetchExpensesSetupStatus, fetchPassAuthAccount, fetchRuleBackups, fetchState, importRules, isRuleWritePartialFailure, refreshPassAuthSession, revokePassAuthSession, saveCategory, SESSION_EXPIRED_EVENT, testRules, type AuditEntry, type ExpensesSetupStatus, type FeishuApprovalRecord, type RuleBackupSummary, type RuleCategory, type RuleTestResponse, type StatePayload } from './api/client'
 import { AuditLog } from './components/AuditLog'
@@ -367,7 +367,7 @@ export default function App() {
       {view === 'feishu-inbox' ? <FeishuInboxPage isPlatformAdmin={isPlatformAdmin} openingId={openingApprovalId} onOpenApproval={openApprovalInWorkbench} /> : null}
       {view === 'rules' && isPlatformAdmin ? <RuleWorkspace categories={categories} discardRequest={ruleDiscardRequest} focusRequest={ruleFocus} itemTypes={state.item_types} onDeleteCategory={(category) => void afterRuleDraftDiscard(() => void removeCategory(category))} onDirtyChange={updateRuleDraftDirty} onEditCategory={(category) => void afterRuleDraftDiscard(() => openEditor(category))} onRefresh={loadState} /> : null}
       {view === 'test' && isPlatformAdmin ? <RuleTestWorkspace error={testError} file={testFile} response={testResponse} state={state} testing={testingRules} onEditRule={openRuleCategory} onFileSelect={(file) => { testRequestId.current += 1; setTestFile(file); setTestResponse(null); setTestError(''); if (file) void runTest(file); else setTestingRules(false) }} onRun={() => void runTest()} /> : null}
-      {view === 'audit' && isPlatformAdmin ? <Panel title="变更记录" hint="最多显示最近 200 条">{auditLoading ? <LoadingState message="正在加载变更记录" /> : auditError ? <ErrorState message={auditError} action={<Button onClick={() => void loadAudit()}>重试</Button>} /> : <AuditLog entries={audit} onOpenCategory={openRuleCategory} />}</Panel> : null}
+      {view === 'audit' && isPlatformAdmin ? <Panel title="变更记录" titleHint="最多显示最近 200 条。">{auditLoading ? <LoadingState message="正在加载变更记录" /> : auditError ? <ErrorState message={auditError} action={<Button onClick={() => void loadAudit()}>重试</Button>} /> : <AuditLog entries={audit} onOpenCategory={openRuleCategory} />}</Panel> : null}
       {view === 'pdf-export-settings' && isPlatformAdmin ? <PdfExportSettingsPage onDirtyChange={updatePdfSettingsDraftDirty} /> : null}
       {view === 'feishu' ? <FeishuIntegrationPage categories={categories.map((category) => category.name)} isPlatformAdmin={isPlatformAdmin} onOpenIdentityMappings={(connectionId) => { setPreferredFeishuConnectionId(connectionId); navigateTo('feishu-identities') }} /> : null}
       {view === 'feishu-identities' && isPlatformAdmin ? <FeishuIdentityMappingsPage preferredConnectionId={preferredFeishuConnectionId} onConnectionChange={setPreferredFeishuConnectionId} /> : null}
@@ -401,7 +401,7 @@ function RuleTestWorkspace({ state, file, response, error, testing, onFileSelect
   const editableCategory = response ? state.categories.some((category) => category.name === response.result.category) : false
   return <div className="rule-test-workspace">
     <header className="rule-test-intro">
-      <div><span className="rule-test-eyebrow">规则校验</span><h2>用真实发票验证分类结果</h2><p>上传一张 PDF，系统会读取票面内容，并按当前有效规则给出分类与判断依据。</p></div>
+      <div><span className="rule-test-eyebrow">规则校验</span><h2>用真实发票验证分类结果</h2><HelpTip content="上传一张 PDF，系统会读取票面内容，并按当前有效规则给出分类与判断依据。" label="规则测试说明" /></div>
       <ol className="rule-test-steps" aria-label="规则测试流程"><li><span>1</span><strong>选择 PDF</strong></li><li><span>2</span><strong>识别票面</strong></li><li><span>3</span><strong>核对分类</strong></li></ol>
     </header>
 
@@ -409,7 +409,7 @@ function RuleTestWorkspace({ state, file, response, error, testing, onFileSelect
       <section className="rule-test-upload" aria-labelledby="rule-test-upload-title">
         <div className="rule-test-section-heading"><span className="rule-test-section-icon"><FileUp aria-hidden="true" size={18} /></span><div><h3 id="rule-test-upload-title">上传测试发票</h3><p>支持文字型或扫描型 PDF，单个文件最大 15 MiB。</p></div></div>
         <FileInput accept="application/pdf,.pdf" className="rule-test-file-input" file={file} instruction="选择、拖拽或粘贴 PDF" label="PDF 发票" placeholder="尚未选择测试发票" onFileSelect={onFileSelect} />
-        <div className="rule-test-upload-footer"><span>{testing ? '正在识别票面' : file ? <>已选择 <strong>{file.name}</strong></> : '选择文件后将自动识别票面'}</span>{file && !testing && error && !response ? <Button icon={<FileSearch size={15} />} onClick={onRun}>重新识别</Button> : null}</div>
+        <div className="rule-test-upload-footer"><span>{testing ? '正在识别票面' : file ? <>已选择 <strong>{file.name}</strong></> : '尚未选择文件'}</span>{file && !testing && error && !response ? <Button icon={<FileSearch size={15} />} onClick={onRun}>重新识别</Button> : null}</div>
       </section>
 
       <aside className="rule-test-guidance" aria-label="测试说明"><h3>本次测试会检查</h3><ul><li><ScanText aria-hidden="true" size={16} /><span><strong>票面文字</strong><small>优先读取 PDF 原文，无有效文字时自动 OCR</small></span></li><li><FolderCheck aria-hidden="true" size={16} /><span><strong>当前分类规则</strong><small>按当前保存的分类文件夹和开票条目匹配</small></span></li><li><FileCheck2 aria-hidden="true" size={16} /><span><strong>分类依据</strong><small>展示命中关键词、置信度和候选分类</small></span></li></ul><p>文件名仅用于展示，不参与分类判断。</p></aside>

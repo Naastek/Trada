@@ -93,7 +93,10 @@ describe('InventoryPage', () => {
 
     await user.click(screen.getByRole('button', { name: '上传库存与在途' }))
     const dialog = await screen.findByRole('dialog', { name: '上传库存与在途数据' })
-    expect(dialog).toHaveTextContent('选择文件后会自动核对库存和各周到港量')
+    expect(dialog).not.toHaveTextContent('选择后自动预检')
+    await user.click(within(dialog).getByRole('button', { name: '库存与在途导入说明' }))
+    expect(screen.getByRole('tooltip')).toHaveTextContent('选择后自动预检，确认后才更新库存与本期在途')
+    await user.keyboard('{Escape}')
     const file = new File(['xlsx'], '库存与在途明细.xlsx')
     await user.upload(within(dialog).getByLabelText('已填写库存与在途数据文件'), file)
     fireEvent.change(within(dialog).getByLabelText('快照日期'), { target: { value: '2026-09-01' } })

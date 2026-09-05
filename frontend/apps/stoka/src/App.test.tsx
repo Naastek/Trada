@@ -578,12 +578,14 @@ describe('App account management', () => {
     expect(switcher).not.toBeNull()
     const switcherScope = within(switcher as HTMLElement)
 
-    expect(switcherScope.getByText('Stoka')).toBeInTheDocument()
-    expect(switcherScope.getByText('计划')).toBeInTheDocument()
-    expect(switcherScope.getByText('FormDesk')).toBeInTheDocument()
-    expect(switcherScope.getByText('制单')).toBeInTheDocument()
-    expect(switcherScope.getByText('PassAuth')).toBeInTheDocument()
-    expect(switcherScope.getByText('账号')).toBeInTheDocument()
+    await userEvent.click(switcherScope.getByRole('button', { name: /切换软件/ }))
+    const menu = screen.getByRole('menu', { name: '切换软件' })
+    expect(within(menu).getByText('Stoka')).toBeInTheDocument()
+    expect(within(menu).getByText('计划')).toBeInTheDocument()
+    expect(within(menu).getByText('FormDesk')).toBeInTheDocument()
+    expect(within(menu).getByText('制单')).toBeInTheDocument()
+    expect(within(menu).getByText('PassAuth')).toBeInTheDocument()
+    expect(within(menu).getByText('账号')).toBeInTheDocument()
     expect(switcherScope.queryByText('当前')).not.toBeInTheDocument()
     expect(switcherScope.queryByText('进入')).not.toBeInTheDocument()
     expect(switcherScope.queryByText('管理')).not.toBeInTheDocument()
@@ -1187,7 +1189,8 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '界面偏好' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '界面偏好' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('switch', { name: '收起左侧导航' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '业务参数' })).not.toBeInTheDocument()
     expect(screen.queryByText('计划安全库存放大比例')).not.toBeInTheDocument()
   })
@@ -1294,88 +1297,61 @@ describe('App account management', () => {
     expect(screen.queryByRole('button', { name: '系统设置' })).not.toBeInTheDocument()
   })
 
-  it('lets users update their default customer filters from system settings', async () => {
-    window.localStorage.setItem('stoka:active-view:USER-PLANNER', 'settings')
+  it('saves ordered personal customer preferences and opens the default group without relogin', async () => {
+    window.history.replaceState(null, '', '?view=settings&section=preferences')
     const requests: Array<{ url: string; init?: RequestInit }> = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = String(input)
       requests.push({ url, init })
-
-      if (url === '/api/me') {
+      if (url === '/api/me') return jsonResponse({ user: {
+        ...plannerUser, defaultCustomerId: 'CUST-001', defaultAllCustomers: false,
+        defaultManagedCustomerIds: ['CUST-001'], defaultCustomerIds: null, responsibleCustomerIds: [],
+      } })
+      if (url === '/api/customers') return rowsResponse([
+        { id: 'CUST-001', customer_code: 'CUST-001', customer_name: '塔斯汀' },
+        { id: 'CUST-002', customer_code: 'CUST-002', customer_name: '正新鸡排' },
+      ])
+      if (url === '/api/user-preferences/customer-directory') return rowsResponse([{
+        userId: 'USER-COLLEAGUE', displayName: '同事', status: 'active', isCurrentUser: false,
+        responsibleCustomers: [], defaultCustomers: [], defaultAllCustomers: true, updatedAt: null,
+      }])
+      if (url === '/api/user-preferences/customer-workspace' && init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body)) as {
+          responsibleCustomerIds: string[]; defaultCustomerIds: string[]; defaultAllCustomers: boolean
+        }
         return jsonResponse({
-          user: {
-            ...plannerUser,
-            defaultCustomerId: 'CUST-001',
-            defaultManagedCustomerIds: ['CUST-001'],
-            defaultManagedCustomers: [{ customerId: 'CUST-001', customerName: '塔斯汀' }],
-          },
-        })
-      }
-
-      if (url === '/api/customers') {
-        return rowsResponse([
-          { id: 'CUST-001', customer_code: 'CUST-001', customer_name: '塔斯汀' },
-          { id: 'CUST-002', customer_code: 'CUST-002', customer_name: '正新鸡排' },
-        ])
-      }
-
-      if (url === '/api/user-preferences/default-customer' && init?.method === 'PUT') {
-        const body = JSON.parse(String(init.body)) as { customerId: string }
-        return jsonResponse({
-          userId: 'USER-PLANNER',
-          defaultCustomerId: body.customerId,
-          defaultManagedCustomerIds: ['CUST-001'],
-          defaultManagedCustomers: [{ customerId: 'CUST-001', customerName: '塔斯汀' }],
-        })
-      }
-
-      if (url === '/api/user-preferences/default-managed-customers' && init?.method === 'PUT') {
-        const body = JSON.parse(String(init.body)) as { customerIds: string[] }
-        return jsonResponse({
-          userId: 'USER-PLANNER',
-          defaultCustomerId: 'CUST-002',
-          defaultManagedCustomerIds: body.customerIds,
-          defaultManagedCustomers: body.customerIds.map((customerId) => ({
-            customerId,
-            customerName: customerId === 'CUST-001' ? '塔斯汀' : '正新鸡排',
+          ...body, userId: 'USER-PLANNER', defaultCustomerId: body.defaultCustomerIds[0] ?? null,
+          defaultManagedCustomerIds: body.defaultCustomerIds,
+          defaultManagedCustomers: body.defaultCustomerIds.map((customerId) => ({
+            customerId, customerName: customerId === 'CUST-001' ? '塔斯汀' : '正新鸡排',
           })),
         })
       }
-
       return rowsResponse()
     })
 
     render(<App />)
-
     expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole('combobox', { name: '默认客户' }))
-    await userEvent.click(await screen.findByRole('option', { name: '正新鸡排' }))
-    await userEvent.click(screen.getByRole('button', { name: '保存默认客户' }))
-    await waitFor(() => {
-      expect(requests).toContainEqual(expect.objectContaining({
-        url: '/api/user-preferences/default-customer',
-        init: expect.objectContaining({
-          body: JSON.stringify({ customerId: 'CUST-002' }),
-          method: 'PUT',
-        }),
-      }))
-    })
-
-    await userEvent.click(screen.getByLabelText('塔斯汀'))
-    await userEvent.click(screen.getByLabelText('正新鸡排'))
-    await userEvent.click(screen.getByRole('button', { name: '保存默认客户筛选' }))
-
-    await waitFor(() => {
-      expect(requests).toContainEqual(expect.objectContaining({
-        url: '/api/user-preferences/default-managed-customers',
-        init: expect.objectContaining({
-          body: JSON.stringify({ customerIds: ['CUST-002'] }),
-          method: 'PUT',
-        }),
-      }))
-    })
-    expect(screen.getByText('默认客户筛选已更新')).toBeInTheDocument()
+    expect(await screen.findByRole('table', { name: '团队客户配置' })).toHaveTextContent('同事')
+    await userEvent.click(screen.getByRole('checkbox', { name: '我负责的客户：正新鸡排' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: '我负责的客户：塔斯汀' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: '我的默认客户：正新鸡排' }))
+    await userEvent.click(within(screen.getByLabelText('我的默认客户')).getByRole('button', { name: '将正新鸡排上移' }))
+    await userEvent.click(screen.getByRole('button', { name: '保存个人偏好' }))
+    expect(await screen.findByText('个人客户偏好已保存。')).toBeInTheDocument()
+    expect(requests).toContainEqual(expect.objectContaining({
+      url: '/api/user-preferences/customer-workspace',
+      init: expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({ responsibleCustomerIds: ['CUST-002', 'CUST-001'], defaultCustomerIds: ['CUST-002', 'CUST-001'], defaultAllCustomers: false }),
+      }),
+    }))
+    await userEvent.click(screen.getByRole('button', { name: '计划与订单' }))
+    expect(await screen.findByRole('button', { name: '我的默认客户 · 默认' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '已是默认客户' })).toBeDisabled()
+    expect(within(screen.getByRole('group', { name: '客户' })).getAllByRole('button').map((button) => button.textContent)).toEqual([
+      '全部客户', '我的默认客户 · 默认', '正新鸡排', '塔斯汀',
+    ])
   })
 
   it('keeps backup management inside system settings and uses distinct SVG navigation icons', async () => {
@@ -1679,13 +1655,13 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '计划口径 周线性' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByRole('button', { name: '计划口径：周线性' })).toHaveAttribute('aria-expanded', 'false')
 
-    await userEvent.click(screen.getByRole('button', { name: '计划口径 周线性' }))
-    expect(screen.getByRole('group', { name: '计划口径选项' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '周线性 默认' })).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.click(screen.getByRole('button', { name: '计划口径：周线性' }))
+    expect(screen.getByRole('menu', { name: '计划口径选项' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitemradio', { name: '周线性 默认' })).toHaveAttribute('aria-checked', 'true')
 
-    await userEvent.click(screen.getByRole('button', { name: '日线性' }))
+    await userEvent.click(screen.getByRole('menuitemradio', { name: '日线性' }))
 
     await waitFor(() => {
       expect(requests).toContainEqual(expect.objectContaining({
@@ -1694,7 +1670,7 @@ describe('App account management', () => {
       }))
       expect(requests.some((request) => request.url.includes('/api/inspection/full-matrix') && request.url.includes('planModel=daily_linear'))).toBe(true)
     })
-    expect(screen.getByRole('button', { name: '计划口径 日线性' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByRole('button', { name: '计划口径：日线性' })).toHaveAttribute('aria-expanded', 'false')
     expect(scrollTo).not.toHaveBeenCalled()
   })
 
@@ -2201,7 +2177,7 @@ describe('App account management', () => {
 
     const priorityTable = screen.getByRole('table', { name: '补货优先级' })
     await userEvent.click(within(priorityTable).getByRole('button', { name: '客户筛选' }))
-    expect(within(await screen.findByRole('group', { name: '客户筛选选单' })).getByRole('option', { name: '塔斯汀' })).toBeInTheDocument()
+    expect(within(await screen.findByRole('dialog', { name: '客户筛选选单' })).getByRole('option', { name: '塔斯汀' })).toBeInTheDocument()
 
     expect(requests.some((url) => isShortageWorklistListUrl(url))).toBe(true)
     expect(requests).not.toContain('/api/customers')
@@ -3223,10 +3199,14 @@ describe('App account management', () => {
     render(<App />)
     await screen.findByRole('heading', { level: 1, name: '计划与订单' })
     expect(screen.getByLabelText('全局计划工具')).toBeInTheDocument()
-    expect(within(screen.getByLabelText('全局计划工具')).getByRole('button', { name: /计划放大/ })).toBeInTheDocument()
+    expect(within(screen.getByLabelText('全局计划工具')).getByRole('button', { name: '计划放大' })).toBeInTheDocument()
+    await userEvent.setup().click(screen.getByRole('button', { name: '计划放大' }))
+    expect(await screen.findByRole('dialog', { name: '计划放大设置' })).toBeInTheDocument()
+    expect(screen.getAllByRole('dialog', { name: '计划放大设置' })).toHaveLength(1)
+    await userEvent.setup().click(screen.getByRole('button', { name: '关闭弹窗' }))
     await userEvent.setup().click(within(screen.getByRole('navigation', { name: '主导航' })).getByRole('button', { name: '系统设置' }))
     await screen.findByRole('heading', { level: 1, name: '系统设置' })
-    expect(within(screen.getByLabelText('全局计划工具')).getByRole('button', { name: /计划放大/ })).toBeInTheDocument()
+    expect(within(screen.getByLabelText('全局计划工具')).getByRole('button', { name: '计划放大' })).toBeInTheDocument()
     expect(new URLSearchParams(window.location.search).has('planScenario')).toBe(false)
     expect(new URLSearchParams(window.location.search).get('keep')).toBe('yes')
     expect(window.location.hash).toBe('#anchor')
@@ -3385,7 +3365,9 @@ describe('App account management', () => {
     await userEvent.click(await screen.findByRole('option', { name: /紫维艺起酥油 \/ SKU-002/ }))
     expect(screen.getByText('当前客户未为此主要产品指定备选产品，计算只使用主要产品库存。')).toBeInTheDocument()
 
-    await userEvent.click(screen.getByLabelText('编辑计划'))
+    await userEvent.click(within(screen.getByRole('dialog', { name: '新增计划' })).getByRole('button', { name: '取消' }))
+    fireEvent.contextMenu(within(screen.getByRole('table', { name: '已保存计划' })).getAllByRole('row', { name: /塔斯汀.*土维艺起酥油/ })[0])
+    await userEvent.click(screen.getByRole('menuitem', { name: '编辑计划' }))
     expect(screen.getByRole('dialog', { name: '编辑计划' })).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: '编辑需求首选 SKU' })).toBeInTheDocument()
   })
@@ -3486,7 +3468,7 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '客户管理' })).toBeInTheDocument()
-    const customerListHeading = await screen.findByRole('heading', { name: '客户' })
+    const customerSelector = await screen.findByRole('combobox', { name: '当前客户' })
     const selectedCustomerHeading = await screen.findByRole('heading', { name: '塔斯汀' })
     const selectedProductsHeading = await screen.findByRole('heading', { name: '供应产品' })
 
@@ -3496,17 +3478,14 @@ describe('App account management', () => {
     expect(screen.queryByText('历史预测 + 人工调整')).not.toBeInTheDocument()
     expect(screen.queryByText(/客户 DC/)).not.toBeInTheDocument()
     expect(screen.queryByText(/启用 DC/)).not.toBeInTheDocument()
-    expect(customerListHeading).toBeInTheDocument()
+    expect(customerSelector).toBeInTheDocument()
     expect(selectedCustomerHeading).toBeInTheDocument()
     expect(selectedProductsHeading).toBeInTheDocument()
 
-    const customerList = screen.getByRole('list', { name: '客户列表' })
-    expect(within(customerList).getByRole('button', { name: '塔斯汀 1 SKU' })).toBeInTheDocument()
-    expect(within(customerList).getByRole('button', { name: '正新鸡排 1 SKU' })).toBeInTheDocument()
-    expect(within(customerList).queryByText('CUST-001')).not.toBeInTheDocument()
-    expect(within(customerList).queryByText('CUST-002')).not.toBeInTheDocument()
-
-    await userEvent.click(within(customerList).getByRole('button', { name: '正新鸡排 1 SKU' }))
+    expect(screen.queryByRole('list', { name: '客户列表' })).not.toBeInTheDocument()
+    await userEvent.click(customerSelector)
+    expect(screen.getByRole('option', { name: '塔斯汀 · 1 SKU' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('option', { name: '正新鸡排 · 1 SKU' }))
 
     expect(await screen.findByRole('heading', { name: '正新鸡排' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('tab', { name: '分摊模板' }))

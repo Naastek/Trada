@@ -91,7 +91,7 @@ describe('customer-plan transactional customer scope', () => {
     expect((await base.query("select 1 from customer_plans where id = 'PLAN-SCOPE-CREATE-RACE'")).rowCount).toBe(0)
   })
 
-  it.each(['patch', 'bulk-update', 'delete'] as const)('locks and rechecks the current customer before plan %s', async (operation) => {
+  it.each(['patch', 'bulk-update'] as const)('locks and rechecks the current customer before plan %s', async (operation) => {
     const id = `PLAN-SCOPE-${operation.toUpperCase()}-RACE`
     const { base, pool } = await scopedPool(async (client) => {
       await client.query("update customer_plans set customer_id = 'CUST-002' where id = $1", [id])
@@ -101,9 +101,7 @@ describe('customer-plan transactional customer scope', () => {
 
     const response = operation === 'patch'
       ? agent.patch(`/api/customer-plans/${id}`).send({ planEndDate: '2026-06-21' })
-      : operation === 'bulk-update'
-        ? agent.post('/api/customer-plans/bulk-update').send({ ids: [id], patch: { planEndDate: '2026-06-21' } })
-        : agent.delete(`/api/customer-plans/${id}`)
+      : agent.post('/api/customer-plans/bulk-update').send({ ids: [id], patch: { planEndDate: '2026-06-21' } })
     await response.expect(403)
     const row = (await base.query<{ customer_id: string; plan_end_date: unknown; status: string }>(
       'select customer_id, plan_end_date, status from customer_plans where id = $1',
@@ -114,6 +112,18 @@ describe('customer-plan transactional customer scope', () => {
       ? row.plan_end_date.toISOString().slice(0, 10)
       : String(row.plan_end_date).slice(0, 10)).toBe('2026-06-20')
     expect(row.status).toBe('active')
+  })
+
+  it('rejects the retired plan-delete route before opening a business transaction', async () => {
+    const id = 'PLAN-SCOPE-RETIRED-DELETE'
+    const { base, pool } = await scopedPool(async (client) => {
+      await client.query("update customer_plans set customer_id = 'CUST-002' where id = $1", [id])
+    })
+    await insertPlan(base, id)
+    const agent = await loginScopedUser(await createListeningTestServer(createApp({ pool, useMemorySession: true })))
+    await agent.delete(`/api/customer-plans/${id}`).expect(410)
+    expect((await base.query('select customer_id, status from customer_plans where id = $1', [id])).rows[0])
+      .toMatchObject({ customer_id: 'CUST-001', status: 'active' })
   })
 
   it('checks split-template confirm scope inside its automatic-calculation transaction', async () => {

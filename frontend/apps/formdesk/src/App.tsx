@@ -26,7 +26,8 @@ import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtime
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import { Button, IconButton } from '@trada/ui/controls'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
-import { Modal, ModalActions, Page, useConfirmDialog } from '@trada/ui/surfaces'
+import { FloatingAction, FloatingPopover, FloatingToolbar } from '@trada/ui/floating'
+import { HelpTip, Modal, ModalActions, Page, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { Checkbox, CheckboxField } from '@trada/ui/checkbox'
 import { Field as TextField, FileInput, SelectField } from '@trada/ui/form'
@@ -1499,20 +1500,13 @@ function DraftWorkbench({
   const [arrivalOffsetInput, setArrivalOffsetInput] = useState(String(DEFAULT_ARRIVAL_OFFSET_DAYS))
   const [isSummaryOpen, setIsSummaryOpen] = useState(false)
   const [isSigningOpen, setIsSigningOpen] = useState(false)
+  const [summaryInitialFocus, setSummaryInitialFocus] = useState(false)
+  const summaryTriggerRef = useRef<HTMLButtonElement>(null)
   const vehicleKeySequence = useRef(1)
   const isReadOnly = false
   const arrivalOffsetDays = readArrivalOffsetDays(draft.pickupDate, draft.arrivalDate)
   const contractRequired = draftRequiresContract(draft, bootstrap.masterData.products)
 
-  useEffect(() => {
-    function handleEscape(event: KeyboardEvent) {
-      if (event.key !== 'Escape') return
-      setIsSummaryOpen(false)
-      setIsSigningOpen(false)
-    }
-    window.addEventListener('keydown', handleEscape)
-    return () => window.removeEventListener('keydown', handleEscape)
-  }, [])
   const missingFields = getDraftExportMissingFields(draft, bootstrap.masterData.products)
   const attentionMissingFields = getDraftAttentionMissingFields(draft, bootstrap.masterData.products)
   const canExport = !isReadOnly &&
@@ -2761,20 +2755,65 @@ function DraftWorkbench({
           </Button>
         </ModalActions>
       </Modal>
-      {!isSigningOpen ? <aside className={isSummaryOpen ? 'draft-completion draft-completion--open' : 'draft-completion'} aria-label="制单完成度">
-        <Button aria-expanded={isSummaryOpen} onClick={() => setIsSummaryOpen((open) => !open)}>{isSummaryOpen ? '收起检查' : '制单检查'}</Button>
-        {missingFields.length > 0 ? <span aria-label={`缺少 ${missingFields.length} 项必填信息`} className="draft-completion__missing-badge" role="status">{missingFields.length}</span> : null}
-        {!isSummaryOpen && canExport ? <span className="draft-completion__compact-status">可导出</span> : null}
-        {isSummaryOpen ? <>
+      <FloatingToolbar label="制单工具">
+        <FloatingAction
+          active={isSummaryOpen}
+          aria-label="制单检查"
+          aria-expanded={isSummaryOpen}
+          aria-haspopup="dialog"
+          icon={missingFields.length > 0 ? <span aria-label={`缺少 ${missingFields.length} 项必填信息`} className="draft-completion__missing-badge" role="status">{missingFields.length}</span> : undefined}
+          label="制单检查"
+          ref={summaryTriggerRef}
+          onClick={() => {
+            if (isSummaryOpen) setSummaryInitialFocus(false)
+            setIsSummaryOpen(!isSummaryOpen)
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') setSummaryInitialFocus(true)
+          }}
+          onPointerDown={() => setSummaryInitialFocus(false)}
+        />
+        {!isReadOnly ? (
+          <FloatingAction
+            active={isSigningOpen}
+            icon={<Signature aria-hidden="true" size={16} />}
+            label="签章设置"
+            onClick={() => setIsSigningOpen(true)}
+          />
+        ) : null}
+        {!isReadOnly ? (
+          <FloatingAction
+            disabled={!canExport}
+            icon={<Download aria-hidden="true" size={16} />}
+            label="制单导出"
+            onClick={() => void handleExport()}
+          />
+        ) : null}
+      </FloatingToolbar>
+      <FloatingPopover
+        anchorRef={summaryTriggerRef}
+        exclusiveGroup="formdesk-draft-tools"
+        initialFocus={summaryInitialFocus}
+        label="制单完成度"
+        open={isSummaryOpen}
+        placement="bottom-end"
+        returnFocusRef={summaryTriggerRef}
+        role="dialog"
+        width={340}
+        onClose={() => {
+          setIsSummaryOpen(false)
+          setSummaryInitialFocus(false)
+        }}
+      >
+        <div className="draft-completion" aria-label="制单完成度">
           <div className="draft-completion__summary">
             <strong>{canExport ? '可导出' : '不可导出'}</strong>
             <span>建议补充 {attentionMissingFields.length} 项</span>
           </div>
           <div className="draft-completion__meter" aria-hidden="true"><span style={{ width: `${draftCompletionPercent}%` }} /></div>
           <Button disabled={!firstIncompleteField} onClick={focusFirstIncompleteField}>定位第一个缺失字段</Button>
-        </> : null}
-      </aside> : null}
-      {!isSigningOpen ? <Button className="draft-floating-signing-trigger" icon={<Signature aria-hidden="true" size={16} />} onClick={() => setIsSigningOpen(true)}>签章设置</Button> : null}
+        </div>
+      </FloatingPopover>
 
       <div className="draft-layout">
         <div className="draft-top">
@@ -2950,11 +2989,9 @@ function DraftWorkbench({
           </div>
         </div>
 
-        <section className={isSigningOpen ? 'panel draft-signing-panel draft-signing-panel--floating' : 'panel draft-signing-panel'}>
-          <div className="panel-heading">
-            <h2>签章</h2>
-            <div className="panel-heading__actions"><span className="muted">导出时随当前草稿临时生成</span><Button onClick={() => setIsSigningOpen(false)}>收起</Button></div>
-          </div>
+        <Modal className="draft-signing-modal" open={isSigningOpen} title="签章设置" onClose={() => setIsSigningOpen(false)}>
+          <div className="draft-signing-modal__content">
+          <p className="muted">签章调整只用于当前草稿，并会随本次导出临时生成。</p>
           <fieldset className="draft-stamp-options">
             <legend>本次用章</legend>
             <CheckboxField
@@ -3099,7 +3136,8 @@ function DraftWorkbench({
               </fieldset>
             </div>
           ) : null}
-        </section>
+          </div>
+        </Modal>
 
         <section className="draft-preview" aria-label="单据预览">
           <div className="draft-preview__heading">
@@ -3127,13 +3165,6 @@ function DraftWorkbench({
           </div>
         </section>
       </div>
-      {!isReadOnly ? (
-        <div className="draft-floating-export">
-          <Button icon={<Download aria-hidden="true" size={16} />} variant="primary" disabled={!canExport} onClick={() => void handleExport()}>
-            制单导出
-          </Button>
-        </div>
-      ) : null}
     </Page>
   )
 }
@@ -4470,9 +4501,9 @@ function AppSettingsWorkspace({
         {canExportSavedData ? (
           <section className="panel app-settings-panel">
             <div className="panel-heading">
-              <div>
+              <div className="panel-title-row">
                 <h2>数据导出</h2>
-                <p className="muted">导出当前账号可见的已保存基础资料和签章素材，不包含历史单据导出记录。</p>
+                <HelpTip content="导出当前账号可见的已保存基础资料和签章素材，不包含历史单据导出记录。" label="数据导出说明" />
               </div>
               <Button
                 variant="primary"
@@ -4480,7 +4511,7 @@ function AppSettingsWorkspace({
                 icon={<Download aria-hidden="true" size={16} />}
                 onClick={handleExport}
               >
-                导出全部数据
+                导出基础资料与签章
               </Button>
             </div>
             <div className="export-summary" aria-label="导出范围">

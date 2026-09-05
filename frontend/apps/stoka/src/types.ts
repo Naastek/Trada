@@ -16,6 +16,11 @@ export type User = {
     customers?: Array<{ customerId: string; customerName: string }>
   }
   defaultCustomerId?: string | null
+  defaultAllCustomers?: boolean
+  /** Ordered, self-declared responsibilities; never an access grant. */
+  responsibleCustomerIds?: string[]
+  /** null retains legacy single-customer behavior until the unified preferences are saved. */
+  defaultCustomerIds?: string[] | null
   defaultPlanModel?: PlanModel
   defaultManagedCustomerIds?: string[]
   defaultManagedCustomers?: Array<{ customerId: string; customerName: string }>
@@ -191,6 +196,7 @@ export type ActualPickupRow = {
   boxQty: number
   status: string
   isExpired?: boolean
+  coverageKnown?: boolean
   coverageShortageQtyTon?: string | null
   hasCoverageRisk?: boolean
   source: string

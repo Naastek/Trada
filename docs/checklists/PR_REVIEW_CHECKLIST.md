@@ -9,6 +9,7 @@
 - [ ] 未提交密码/token/密钥/生产 env/数据/备份。
 
 ## UI（涉及壳层/页头/侧栏/移动菜单/Modal/状态/权限/表单时必填）
+- [ ] 按 UI 规范“信息分层与按需说明”检查七应用：补充说明进入共享帮助入口、重复文字删除，当前错误/权限/未保存/操作后果保持可见；Hover、键盘、触屏、Escape 和窄屏已验证。
 - [ ] 同类 UI 优先走共享 `@trada/ui` / Layout / Config，未在应用内重复造同名组件或同名 CSS。
 - [ ] 页头标题/描述只走共享 `@trada/ui/surfaces` `Page`；未手写 `className="workspace-header"` + `<h1>`，未用本地组件覆盖共享 `Page`。
 - [ ] AppHeader/PageHeader 的标题和描述有统一 source of truth；默认紧凑（标题 `sr-only`、无可见 H1、无描述）；未传入没有 `showTitle` 的 `description`。

@@ -21,6 +21,7 @@ import {
 } from './auth/permissions.js'
 import type { Queryable, Role } from '../shared/types.js'
 import { createId } from '../shared/ids.js'
+import { reconcileCustomerPreferencesAfterScopeChange } from './userPreferences/userPreferencesService.js'
 
 const roleSchema = z.enum(['admin', 'planner', 'sales_assistant', 'key_account', 'upstream_china', 'upstream_singapore', 'dashboard_viewer'])
 const statusSchema = z.enum(['active', 'inactive'])
@@ -391,7 +392,7 @@ async function defaultManagedCustomerIdsForUser(pool: Queryable, userId: string)
     `select customer_id
      from user_default_managed_customers
      where user_id = $1
-     order by customer_id`,
+     order by sort_order, customer_id`,
     [userId],
   )
 
@@ -579,12 +580,28 @@ async function updateDefaultManagedCustomers(
     const oldValue = await toProfileWithDefaults(client, user)
 
     await client.query('delete from user_default_managed_customers where user_id = $1', [user.id])
-    for (const customerId of customerIds) {
+    for (const [sortOrder, customerId] of customerIds.entries()) {
       await client.query(
-        `insert into user_default_managed_customers (id, user_id, customer_id)
-         values ($1, $2, $3)
+        `insert into user_default_managed_customers (id, user_id, customer_id, sort_order)
+         values ($1, $2, $3, $4)
          on conflict (user_id, customer_id) do nothing`,
-        [createId('UDMC'), user.id, customerId],
+        [createId('UDMC'), user.id, customerId, sortOrder],
+      )
+    }
+    const preference = await client.query<{ default_customer_selection_configured: boolean }>(
+      `select default_customer_selection_configured
+       from user_preferences
+       where user_id = $1`,
+      [user.id],
+    )
+    if (preference.rows[0]?.default_customer_selection_configured) {
+      await client.query(
+        `update user_preferences
+         set default_customer_id = $2,
+             default_all_customers = $3,
+             updated_at = now()
+         where user_id = $1`,
+        [user.id, customerIds[0] ?? null, customerIds.length === 0],
       )
     }
 
@@ -684,20 +701,7 @@ async function updateCustomerScope(
         [createId('UCS'), user.id, customerId],
       )
     }
-    const currentDefault = await client.query<{ default_customer_id: string | null }>(
-      'select default_customer_id from user_preferences where user_id = $1',
-      [user.id],
-    )
-    const defaultCustomerId = currentDefault.rows[0]?.default_customer_id
-    if (defaultCustomerId && customerIds.length > 0 && !customerIds.includes(defaultCustomerId)) {
-      await client.query(
-        `update user_preferences
-         set default_customer_id = null,
-             updated_at = now()
-         where user_id = $1`,
-        [user.id],
-      )
-    }
+    await reconcileCustomerPreferencesAfterScopeChange(client, user.id, customerIds)
 
     const updatedUser = await findUserByAuthUserId(client, authUserId)
     const newValue = {

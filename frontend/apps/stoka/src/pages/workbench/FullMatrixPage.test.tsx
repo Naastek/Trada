@@ -581,7 +581,7 @@ describe('FullMatrixPage', () => {
     expect(matrixCell).toHaveTextContent('期初')
     await user.hover(within(matrixCell).getByText('200'))
     const openingTooltip = screen.getByRole('tooltip', { name: /期初库存/ })
-    expect(openingTooltip.parentElement).toBe(document.body)
+    expect(openingTooltip.parentElement).toHaveClass('trada-floating-layer')
     expect(openingTooltip).toHaveTextContent('上周期期末余量')
     await user.unhover(within(matrixCell).getByText('200'))
     expect(matrixCell).not.toHaveTextContent('300 吨')
@@ -597,7 +597,7 @@ describe('FullMatrixPage', () => {
     expect(within(matrixCell).getByText('-100')).toBeInTheDocument()
     await user.hover(within(matrixCell).getByText('-100'))
     const endingTooltip = screen.getByRole('tooltip', { name: /期末余量/ })
-    expect(endingTooltip.parentElement).toBe(document.body)
+    expect(endingTooltip.parentElement).toHaveClass('trada-floating-layer')
     expect(endingTooltip).toHaveTextContent('期初库存 + 入仓补充 - 订单消耗 - 计划消耗')
     expect(within(matrixCell).queryByText('库存缺口')).not.toBeInTheDocument()
     expect(matrixCell).not.toHaveTextContent('预警')
@@ -640,7 +640,7 @@ describe('FullMatrixPage', () => {
     await user.hover(riskItem as HTMLElement)
 
     const detail = await screen.findByRole('tooltip', { name: '风险说明' })
-    expect(detail.parentElement).toBe(document.body)
+    expect(detail.parentElement).toHaveClass('trada-floating-layer')
     expect(detail).toHaveClass('full-matrix-page')
     expect(within(detail).getByText('风险')).toBeInTheDocument()
     expect(detail).toHaveTextContent('补货缺口')
@@ -884,6 +884,72 @@ describe('FullMatrixPage', () => {
       expect(fetchMock.mock.calls.some(([input]) => String(input).includes('warehouseIds=WH-001'))).toBe(true)
     })
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes('customerIds='))).toBe(false)
+  })
+
+  it('uses the ordered unified default customer group for the full matrix and its detail', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
+      jsonResponse(String(input).includes('full-matrix-detail') ? detailResponse : matrixResponse))
+    const multiCustomerData = {
+      ...data,
+      customers: [...data.customers, { id: 'CUST-002', customer_code: 'CUST-002', customer_name: '正新鸡排' }],
+    }
+
+    render(<FullMatrixPage
+      data={multiCustomerData}
+      user={{
+        id: 'USER-PLANNER', username: 'planner', displayName: '计划员', role: 'planner',
+        defaultAllCustomers: false, defaultCustomerIds: ['CUST-002', 'CUST-001'],
+      }}
+      onOpenShortage={vi.fn()}
+      onOpenTrend={vi.fn()}
+    />)
+
+    const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('customerIds=CUST-002%2CCUST-001'))).toBe(true)
+    await user.click(within(table).getByRole('button', { name: /起酥油.*期初 200 吨/ }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => (
+      String(input).includes('full-matrix-detail') && String(input).includes('customerIds=CUST-002%2CCUST-001')
+    ))).toBe(true))
+  })
+
+  it('gives an explicit URL customer group precedence over saved full-matrix defaults', async () => {
+    window.history.replaceState(null, '', '/?view=full_matrix&customerIds=CUST-001')
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
+
+    render(<FullMatrixPage
+      data={data}
+      user={{
+        id: 'USER-PLANNER', username: 'planner', displayName: '计划员', role: 'planner',
+        defaultAllCustomers: false, defaultCustomerIds: ['CUST-001'],
+      }}
+      onOpenShortage={vi.fn()}
+      onOpenTrend={vi.fn()}
+    />)
+
+    await screen.findByRole('table', { name: '全盘透视矩阵' })
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('customerIds=CUST-001'))).toBe(true)
+  })
+
+  it('keeps default-all and legacy unconfigured full-matrix behavior unfiltered', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
+    const props = { data, onOpenShortage: vi.fn(), onOpenTrend: vi.fn() }
+    const { unmount } = render(<FullMatrixPage {...props} user={{
+      id: 'USER-PLANNER', username: 'planner', displayName: '计划员', role: 'planner',
+      defaultAllCustomers: true, defaultCustomerIds: ['CUST-001'],
+    }} />)
+    await screen.findByRole('table', { name: '全盘透视矩阵' })
+    expect(String(fetchMock.mock.calls[0]?.[0])).not.toContain('customerIds=')
+
+    unmount()
+    render(<FullMatrixPage {...props} user={{
+      id: 'USER-LEGACY', username: 'legacy', displayName: '旧账号', role: 'planner',
+      defaultCustomerIds: null, defaultManagedCustomerIds: ['CUST-001'],
+    }} />)
+    await waitFor(() => {
+      const lastMatrixRequest = [...fetchMock.mock.calls].reverse().find(([input]) => String(input).includes('/api/inspection/full-matrix?'))
+      expect(String(lastMatrixRequest?.[0])).not.toContain('customerIds=')
+    })
   })
 
   it('places all filters in one adaptive row with single-select dimension menus by default', async () => {

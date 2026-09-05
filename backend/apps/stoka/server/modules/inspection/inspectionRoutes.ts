@@ -1,7 +1,7 @@
 import type { Request } from 'express'
 import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
 import { badRequest } from '../../shared/errors.js'
-import { assertCanAccessCustomer, getCustomerScope, requireAuth, requirePermission } from '../auth/permissions.js'
+import { assertCanAccessCustomer, requireAuth, requirePermission, resolveCustomerIdFilter } from '../auth/permissions.js'
 import { getFullMatrix, getFullMatrixDetail, getSkuTrend, parsePlanScenario } from './inspectionService.js'
 
 async function scopedQuery(request: Request) {
@@ -9,10 +9,9 @@ async function scopedQuery(request: Request) {
   if (query.customerId) {
     await assertCanAccessCustomer(request.pool, request.currentUser, String(query.customerId))
   }
-  if (request.currentUser) {
-    const scope = await getCustomerScope(request.pool, request.currentUser)
-    if (scope.restricted) query.customerIds = scope.customerIds
-  }
+  const customerIds = await resolveCustomerIdFilter(request.pool, request.currentUser, query.customerIds)
+  if (customerIds) query.customerIds = customerIds
+  else delete query.customerIds
   const planScenario = parsePlanScenario(query.planScenario, { includeBaseline: true })
   for (const customerId of Object.keys(planScenario)) {
     // 与其它 inspection 客户筛选相同，先按当前用户范围拒绝越权目标。

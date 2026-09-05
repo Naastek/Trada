@@ -92,6 +92,8 @@ CREATE TABLE IF NOT EXISTS user_permission_overrides (
 CREATE TABLE IF NOT EXISTS user_preferences (
   user_id text PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   default_customer_id text REFERENCES customers(id),
+  default_all_customers boolean NOT NULL DEFAULT false,
+  default_customer_selection_configured boolean NOT NULL DEFAULT false,
   default_plan_model text NOT NULL DEFAULT 'iso_week_linear',
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
@@ -101,6 +103,17 @@ CREATE TABLE IF NOT EXISTS user_default_managed_customers (
   id text PRIMARY KEY,
   user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   customer_id text NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  sort_order integer NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(user_id, customer_id)
+);
+
+CREATE TABLE IF NOT EXISTS user_responsible_customers (
+  id text PRIMARY KEY,
+  user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  customer_id text NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  sort_order integer NOT NULL DEFAULT 0,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE(user_id, customer_id)
@@ -671,6 +684,9 @@ CREATE INDEX IF NOT EXISTS idx_user_preferences_default_customer
 
 CREATE INDEX IF NOT EXISTS idx_user_default_managed_customers_user
   ON user_default_managed_customers (user_id, customer_id);
+
+CREATE INDEX IF NOT EXISTS idx_user_responsible_customers_user
+  ON user_responsible_customers (user_id, sort_order);
 
 CREATE INDEX IF NOT EXISTS idx_customer_substitutions_customer_product
   ON product_customer_substitutions (customer_id, product_id, substitution_priority);

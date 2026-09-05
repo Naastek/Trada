@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
+import { FloatingAction } from '@trada/ui/floating'
 import { requestErrorMessage, requestJson } from '../api/client'
 import { dispatchToast } from './toastEvents'
 import { publishFeishuSyncStatus } from '../feishuSyncEvents'
@@ -63,22 +64,12 @@ export function StokaFeishuFloatingSync({
   if (!canSyncFeishu(user)) return null
 
   return (
-    <aside className="stoka-feishu-floating" aria-label="飞书多维表格同步">
-      <button
-        aria-label={syncing ? '正在同步飞书多维表格...' : '同步飞书多维表格'}
-        className={`stoka-feishu-floating__trigger ${syncing ? 'is-syncing' : ''}`}
-        disabled={syncing}
-        onClick={() => void handleSync()}
-        title={syncing ? '正在连接飞书多维表格同步数据...' : '刷新飞书字段与选项，并同步计划和订单'}
-        type="button"
-      >
-        <RefreshCw
-          aria-hidden="true"
-          className={`stoka-feishu-floating__icon ${syncing ? 'stoka-feishu-floating__icon--spinning' : ''}`}
-          size={14}
-        />
-        <strong className="stoka-feishu-floating__label">{syncing ? '正在同步...' : '同步飞书'}</strong>
-      </button>
-    </aside>
+    <FloatingAction
+      disabled={syncing}
+      icon={<RefreshCw aria-hidden="true" className={syncing ? 'stoka-feishu-floating__icon--spinning' : undefined} size={16} />}
+      label={syncing ? '正在同步飞书' : '同步飞书'}
+      title={syncing ? '正在连接飞书多维表格同步数据…' : '刷新飞书字段与选项，并同步计划和订单'}
+      onClick={() => void handleSync()}
+    />
   )
 }

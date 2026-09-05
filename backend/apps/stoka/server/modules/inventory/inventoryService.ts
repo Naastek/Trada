@@ -388,7 +388,7 @@ function consumptionRateMapKey(warehouseId: string, productId: string) {
 
 function consumptionRateStartDate(asOfDate: string, lookbackDays: number) {
   const parsed = new Date(`${asOfDate}T00:00:00.000Z`)
-  parsed.setUTCDate(parsed.getUTCDate() - lookbackDays)
+  parsed.setUTCDate(parsed.getUTCDate() - (lookbackDays - 1))
   return parsed.toISOString().slice(0, 10)
 }
 

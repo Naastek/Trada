@@ -1,8 +1,9 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, LogOut, Menu, X } from 'lucide-react'
 import { formatAppReleaseVersionLabel } from '@trada/shared/releaseVersions'
 import type { TradaAppSwitchOption } from './appSwitch'
 import { Button, IconButton } from './controls'
+import { FloatingPopover } from './floating'
 
 export type AppSwitchMenuOption = TradaAppSwitchOption & { current: boolean }
 
@@ -98,35 +99,38 @@ export function AppSwitchMenu({
   collapsed?: boolean
   label?: string
 }) {
-  if (collapsed) {
-    return null
-  }
-
+  const [open, setOpen] = useState(false)
+  const [keyboardOpen, setKeyboardOpen] = useState(false)
+  const triggerRef = useRef<HTMLButtonElement | null>(null)
+  const menuId = useId()
+  useEffect(() => { if (collapsed) setOpen(false) }, [collapsed])
+  if (collapsed) return null
   return (
-    <details className="sidebar-app-switch">
-      <summary className="sidebar-app-switch__summary">
-        <span aria-hidden="true" className="sidebar-app-switch__icon">
-          <ArrowLeftRight size={15} />
-        </span>
+    <div className="sidebar-app-switch">
+      <button className="sidebar-app-switch__summary" type="button" ref={triggerRef}
+        aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined}
+        onClick={(event) => { setKeyboardOpen(event.detail === 0); setOpen((value) => !value) }}
+        onKeyDown={(event) => {
+          if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+          event.preventDefault(); setKeyboardOpen(true); setOpen(true)
+        }}>
+        <span aria-hidden="true" className="sidebar-app-switch__icon"><ArrowLeftRight size={15} /></span>
         <span className="sidebar-app-switch__label">{label}</span>
         <ChevronDown aria-hidden="true" className="sidebar-app-switch__chevron" size={15} />
-      </summary>
-      <div className="sidebar-app-switch__menu">
+      </button>
+      <FloatingPopover open={open} onClose={() => setOpen(false)} anchorRef={triggerRef} placement="top-start"
+        width={260} role="menu" label={label} id={menuId} initialFocus={keyboardOpen} exclusiveGroup="app-switch"
+        className="sidebar-app-switch__menu">
         {options.map((option) => (
-          <a
-            aria-current={option.current ? 'page' : undefined}
-            aria-label={`${option.label} ${option.description}`}
-            className="sidebar-app-switch__option"
-            href={option.href}
-            key={option.key}
-            onClick={option.current ? (event) => event.preventDefault() : undefined}
-          >
+          <a aria-current={option.current ? 'page' : undefined} aria-label={`${option.label} ${option.description}`}
+            className="sidebar-app-switch__option" role="menuitem" href={option.href} key={option.key}
+            onClick={option.current ? (event) => { event.preventDefault(); setOpen(false) } : undefined}>
             <span className="sidebar-app-switch__option-name">{option.label}</span>
             <span className="sidebar-app-switch__action">{option.description}</span>
           </a>
         ))}
-      </div>
-    </details>
+      </FloatingPopover>
+    </div>
   )
 }
 

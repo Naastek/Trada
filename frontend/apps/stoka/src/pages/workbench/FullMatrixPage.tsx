@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
 import { AlertTriangle, ArrowRight, BarChart3, CalendarClock, ClipboardList, TrendingDown, Warehouse } from 'lucide-react'
 import { requestErrorMessage, requestJson, STOKA_DATA_CHANGED_EVENT } from '../../api/client'
-import type { AppData } from '../../types'
+import type { AppData, User } from '../../types'
 import { DrillDrawer } from '../../components/DrillDrawer'
 import { Button, ChoiceSelectField, DataSyncStatus, DataTable, Field, FormulaValue, MatrixTable, Page, PageActions, Panel, Section, SegmentedControl, Stack, SwitchField } from '../../components/Primitives'
-import { useFloatingLayerPosition } from '../../components/floatingLayer'
+import { FloatingPopover } from '@trada/ui/floating'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import { useInspectionData } from './useInspectionData'
@@ -248,6 +247,19 @@ function buildQuery(params: Record<string, string | string[] | boolean>) {
   return search.toString()
 }
 
+function validUrlCustomerIds(customers: Array<{ id: string }>) {
+  const requested = new URLSearchParams(window.location.search).get('customerIds')
+  if (!requested) return []
+  const knownIds = new Set(customers.map((customer) => customer.id))
+  return [...new Set(requested.split(',').map((id) => id.trim()).filter((id) => knownIds.has(id)))]
+}
+
+function defaultMatrixCustomerIds(customers: Array<{ id: string }>, user?: User) {
+  if (user?.defaultAllCustomers || user?.defaultCustomerIds === null) return []
+  const knownIds = new Set(customers.map((customer) => customer.id))
+  return [...new Set((user?.defaultCustomerIds ?? []).filter((id) => knownIds.has(id)))]
+}
+
 function calculationVersionKey({ calculationRunId, asOf }: Pick<FullMatrixResponse, 'calculationRunId' | 'asOf'>) {
   return `${calculationRunId ?? 'none'}:${asOf ?? 'none'}`
 }
@@ -280,13 +292,7 @@ function LegendStatusItem({ status, standard }: { status: MatrixCardStatus; stan
   const [open, setOpen] = useState(false)
   const tooltipId = useId()
   const triggerRef = useRef<HTMLSpanElement | null>(null)
-  const tooltipRef = useRef<HTMLSpanElement | null>(null)
   const pointerFocusRef = useRef(false)
-  const floating = useFloatingLayerPosition(open, triggerRef, tooltipRef, {
-    fallbackHeight: 82,
-    fallbackWidth: 360,
-    placement: 'bottom-start',
-  })
   const label = statusLabel(status)
 
   function handlePointerDown() {
@@ -313,26 +319,23 @@ function LegendStatusItem({ status, standard }: { status: MatrixCardStatus; stan
     >
       <i className={`full-matrix-legend__swatch full-matrix-legend__swatch--${status}`} aria-hidden="true" />
       {label}
-      {open && typeof document !== 'undefined'
-        ? createPortal(
-          <span
-            aria-label={`${label}说明`}
-            className="full-matrix-page full-matrix-legend-detail full-matrix-legend-detail--tooltip"
-            data-placement={floating.placement}
-            id={tooltipId}
-            ref={tooltipRef}
-            role="tooltip"
-            style={floating.style}
-          >
-            <span className="full-matrix-legend-detail__item">
-              <i className={`full-matrix-legend__swatch full-matrix-legend__swatch--${status}`} aria-hidden="true" />
-              <strong>{label}</strong>
-              <span>{standard}</span>
-            </span>
-          </span>,
-          document.body,
-        )
-        : null}
+      <FloatingPopover
+        anchorRef={triggerRef}
+        className="full-matrix-page full-matrix-legend-detail"
+        id={tooltipId}
+        label={`${label}说明`}
+        open={open}
+        placement="bottom-start"
+        role="tooltip"
+        width={360}
+        onClose={() => setOpen(false)}
+      >
+        <span className="full-matrix-legend-detail__item">
+          <i className={`full-matrix-legend__swatch full-matrix-legend__swatch--${status}`} aria-hidden="true" />
+          <strong>{label}</strong>
+          <span>{standard}</span>
+        </span>
+      </FloatingPopover>
     </span>
   )
 }
@@ -517,6 +520,7 @@ function periodStatusSummary(rows: FullMatrixRow[], periodKey: string) {
 
 export function FullMatrixPage({
   data,
+  user,
   embedded = false,
   planModel = DEFAULT_PLAN_MODEL,
   canRecalculate = false,
@@ -525,6 +529,7 @@ export function FullMatrixPage({
   onOpenTrend,
 }: {
   data: AppData
+  user?: User
   embedded?: boolean
   planModel?: PlanModel
   canRecalculate?: boolean
@@ -546,6 +551,10 @@ export function FullMatrixPage({
   const [recalculating, setRecalculating] = useState(false)
   const [recalculationError, setRecalculationError] = useState('')
   const calculationVersionRef = useRef<string | null>(null)
+  const customerIds = useMemo(() => {
+    const explicitCustomerIds = validUrlCustomerIds(data.customers)
+    return explicitCustomerIds.length ? explicitCustomerIds : defaultMatrixCustomerIds(data.customers, user)
+  }, [data.customers, user])
   const query = useMemo(() => buildQuery({
     from,
     to,
@@ -553,8 +562,9 @@ export function FullMatrixPage({
     riskOnly,
     productIds,
     warehouseIds,
+    customerIds,
     planModel,
-  }), [from, grain, planModel, productIds, riskOnly, to, warehouseIds])
+  }), [customerIds, from, grain, planModel, productIds, riskOnly, to, warehouseIds])
   const { data: matrix, loading, error, reload, lastSyncedAt } = useInspectionData<FullMatrixResponse>(`/api/inspection/full-matrix?${query}`, emptyMatrix)
   const periods = useMemo(() => matrix.periods ?? [], [matrix.periods])
   const rows = useMemo(() => matrix.rows ?? [], [matrix.rows])
@@ -650,6 +660,7 @@ export function FullMatrixPage({
       warehouseId: selected.row.warehouseId,
       from: selected.cell.periodStart,
       to: selected.cell.periodEnd,
+      customerIds,
       planModel,
     })
     setDetail(null)
@@ -669,7 +680,7 @@ export function FullMatrixPage({
     return () => {
       active = false
     }
-  }, [planModel, selected])
+  }, [customerIds, planModel, selected])
 
   function firstCell(row: FullMatrixRow, matches?: (cell: FullMatrixCell) => boolean) {
     for (const period of periods) {
@@ -811,7 +822,7 @@ export function FullMatrixPage({
         </section>
 
         <div id="full-matrix-filters-panel">
-          <Panel title="筛选" hint={`当前口径：${matrix.planModelLabel ?? '周线性'}；期末余量=库存+入仓-需求`}>
+          <Panel title="筛选" titleHint="期末余量 = 库存 + 入仓 − 需求。" hint={`当前口径：${matrix.planModelLabel ?? '周线性'}`}>
             <div className="full-matrix-filters" aria-label="全盘透视筛选">
               <div className="full-matrix-filter-grid">
                 <Field label="开始" type="date" value={from} onChange={setFrom} />

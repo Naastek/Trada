@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import pg, { type Pool, type PoolClient, type QueryResultRow } from 'pg'
 
 import type { BusinessPortfolioInput, ConfirmSettlementInput, ContractEvidenceDocumentInput, ContractMainDocumentInput, CreateContractAmountItemInput, CreateContractLegalEventInput, CreateContractLinkInput, CreateExecutionInput, CreateFreightInput, CreateLegalContractInput, CreateOtherCostInput, CreatePartyInput, CreateProductInput, CreateSettlementPeriodInput, CreateTradeDealInput, CustomerGroupInput, CustomerTitleInput, ExecutionBasisInput, InsertDocumentInput, OwnEntityInput, ReconcileOtherCostInput, ReviseLegalContractInput, RicherBusinessRepository, UpdateBusinessPortfolioInput, UpdateDraftLegalContractInput, UpdatePartyInput, UpdateProductInput, UpdateTradeDealInput } from './businessRepository.js'
-import type { AuditEvent, BusinessPortfolio, Category, ContractAmountItem, ContractLegalEvent, ContractLink, Currency, CustomerGroup, CustomerTitle, Execution, ExecutionBasis, FreightOrder, LegalContract, OtherCostEntry, OtherCostItem, OwnEntity, Party, PriceInterval, Product, ReportingFilters, ReportingSummary, RicherActor, RicherDocument, SettlementDirection, SettlementPeriod, TradeDeal } from './domain.js'
+import type { AuditEvent, BusinessPortfolio, Category, ContractAmountItem, ContractLegalEvent, ContractLink, ContributionFilters, ContributionReport, CreateVerifiedProfitDeclarationInput, Currency, CustomerGroup, CustomerTitle, Execution, ExecutionBasis, FreightOrder, LegalContract, OtherCostEntry, OtherCostItem, OwnEntity, Party, PriceInterval, Product, ReportingFilters, ReportingSummary, RicherActor, RicherDocument, SettlementDirection, SettlementPeriod, TradeDeal, VerifiedProfitDeclaration, VerifiedProfitReview } from './domain.js'
 import { assertContractExecutableOn, deriveContractLifecycle, priceIntervalAppliesOn } from './contractLifecycle.js'
 import { allocateMoneyByWeights, DecimalValue, sumDecimals } from './decimal.js'
 import { HttpError } from './httpError.js'
@@ -12,6 +12,7 @@ import { dealCodePrefix, nextDealCode } from './dealCode.js'
 import { nextProductCode } from './productCode.js'
 import { buildContractAmountSummary, buildFullCyclePortfolio, buildReportingAnalytics, calculateContributionMarginRate, deriveCashBaseDates } from './reporting.js'
 import { otherCostForReportingMonth, withOtherCostAmounts } from './otherCosts.js'
+import { buildContributionReport, buildVerifiedProfitReview, prepareVerifiedProfitComponents, type ContributionSourceData } from './verifiedProfit.js'
 
 type Queryable = Pick<Pool, 'query'> | Pick<PoolClient, 'query'>
 
@@ -48,11 +49,13 @@ const validDate = (value: string, field: string) => {
 }
 const normalizedReportingFilters = (filters: ReportingFilters = {}) => {
   const customerGroupId = filters.customerGroupId?.trim() || undefined
+  const businessPortfolioId = filters.businessPortfolioId?.trim() || undefined
+  const dealId = filters.dealId?.trim() || undefined
   const customerPartyId = filters.customerPartyId?.trim() || undefined
   const productId = filters.productId?.trim() || undefined
   const month = filters.month?.trim() || undefined
   if (month && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new HttpError(400, 'month 必须是 YYYY-MM')
-  return { customerGroupId, customerPartyId, productId, month }
+  return { customerGroupId, businessPortfolioId, dealId, customerPartyId, productId, month }
 }
 const dec = (value: string, field: string, positive = false, scale = 6) => {
   try {
@@ -757,7 +760,8 @@ async function insertSnapshot(client: Queryable, snapshot: ProfitSnapshot) {
   )
 }
 
-async function withTransaction<T>(pool: Pool, operation: (client: PoolClient) => Promise<T>) {
+async function withTransaction<T>(pool: Pool | PoolClient, operation: (client: PoolClient) => Promise<T>) {
+  if ('release' in pool) return operation(pool)
   const client = await pool.connect()
   try {
     await client.query('begin')
@@ -774,7 +778,7 @@ async function withTransaction<T>(pool: Pool, operation: (client: PoolClient) =>
 }
 
 export class PostgresRicherBusinessRepository implements RicherBusinessRepository {
-  constructor(private readonly pool: Pool) {}
+  constructor(private readonly pool: Pool | PoolClient) {}
 
   private async insertContractEvidence(client: PoolClient, contractId: string, revisionId: string, input: ContractEvidenceDocumentInput, actor: RicherActor) {
     const documentId = randomUUID()
@@ -2736,9 +2740,133 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
   async getDocument(id: string, actor: RicherActor) {
     return (await this.loadDocuments(actor, id))[0] ?? null
   }
+
+  private async loadVerifiedProfitDeclarations(queryable: Queryable, actor: RicherActor, filters: { dealId?: string; month?: string; currency?: Currency } = {}) {
+    const params: unknown[] = []
+    let where = 'where true'
+    if (filters.dealId) { params.push(filters.dealId); where += ` and vpd.deal_id=$${params.length}` }
+    if (filters.month) { params.push(`${filters.month}-01`); where += ` and vpd.month=$${params.length}::date` }
+    if (filters.currency) { params.push(filters.currency); where += ` and vpd.currency=$${params.length}` }
+    if (actor.role === 'sales') { params.push(actor.authUserId); where += ` and td.owner_auth_user_id=$${params.length}` }
+    const rows = (await queryable.query<QueryResultRow & {
+      id: string; deal_id: string; month: string; currency: Currency; revision: number; components: VerifiedProfitDeclaration['components']; reason: string; evidence_document_ids: unknown; created_by_auth_user_id: string; idempotency_key: string; input_hash: string; created_at: Date
+    }>(`select vpd.* from verified_profit_declarations vpd join trade_deals td on td.id=vpd.deal_id ${where} order by vpd.month desc,vpd.revision desc`, params)).rows
+    return rows.map((row): VerifiedProfitDeclaration => ({
+      id: row.id,
+      dealId: row.deal_id,
+      month: row.month.slice(0, 7),
+      currency: row.currency,
+      revision: row.revision,
+      components: row.components,
+      reason: row.reason,
+      evidenceDocumentIds: Array.isArray(row.evidence_document_ids) ? row.evidence_document_ids.filter((value): value is string => typeof value === 'string') : [],
+      createdByAuthUserId: row.created_by_auth_user_id,
+      idempotencyKey: row.idempotency_key,
+      inputHash: row.input_hash,
+      createdAt: nowIso(row.created_at),
+    }))
+  }
+
+  async listVerifiedProfitDeclarations(actor: RicherActor, filters: { dealId?: string; month?: string; currency?: Currency } = {}) {
+    if (filters.month && !/^\d{4}-(0[1-9]|1[0-2])$/.test(filters.month)) throw new HttpError(400, 'month 必须是 YYYY-MM')
+    return this.loadVerifiedProfitDeclarations(this.pool, actor, filters)
+  }
+
+  private async contributionSourceData(actor: RicherActor): Promise<ContributionSourceData> {
+    const deals = await loadDeals(this.pool, actor)
+    const dealIds = new Set(deals.map(deal => deal.id))
+    const contracts = (await loadContracts(this.pool, actor)).filter(contract => dealIds.has(contract.dealId))
+    const executions = (await loadExecutions(this.pool, actor)).map(execution => {
+      const deal = deals.find(row => row.id === execution.dealId)!
+      const sale = execution.saleContractRevisionId ? contracts.find(contract => contract.id === execution.saleContractId)?.revisions.find(revision => revision.id === execution.saleContractRevisionId) : undefined
+      const currency = sale?.currency ?? deal.currency
+      if (!currency) throw new HttpError(409, '执行记录缺少冻结的币种证据')
+      return { execution, currency }
+    })
+    return {
+      deals,
+      executions,
+      freightOrders: await this.listFreight(actor),
+      settlements: await this.loadSettlementPeriods(this.pool, actor),
+      otherCosts: await loadOtherCosts(this.pool, actor),
+      contractAmountItems: contracts.flatMap(contract => (contract.amountItems ?? []).map(item => ({ item, dealId: contract.dealId }))),
+      declarations: await this.loadVerifiedProfitDeclarations(this.pool, actor),
+    }
+  }
+
+  async createVerifiedProfitDeclaration(dealId: string, input: CreateVerifiedProfitDeclarationInput, actor: RicherActor) {
+    if (actor.role !== 'admin' && actor.role !== 'finance') throw new HttpError(403, '只有 Richer 管理员或财务可以核实业务利润')
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(input.month)) throw new HttpError(400, 'month 必须是 YYYY-MM')
+    if (!['CNY', 'USD', 'HKD', 'EUR'].includes(input.currency)) throw new HttpError(400, '币种无效')
+    const reason = required(input.reason, '核实说明', 500)
+    const key = required(input.idempotencyKey, 'Idempotency-Key', 200)
+    const evidenceDocumentIds = [...new Set(input.evidenceDocumentIds)]
+    const componentEvidenceDocumentIds = [...new Set([input.components.freight, input.components.directCost, input.components.otherCost, input.components.adjustments, input.components.specialLoss].flatMap(component => component.evidenceDocumentIds))]
+    if (componentEvidenceDocumentIds.some(id => !evidenceDocumentIds.includes(id))) throw new HttpError(400, '组件核实凭证必须同时列入声明总凭证')
+    const fingerprint = requestFingerprint({ dealId, ...input, evidenceDocumentIds })
+    return withTransaction(this.pool, async client => {
+      const scoped = new PostgresRicherBusinessRepository(client)
+      const visibleParams = actor.role === 'sales' ? [dealId, actor.authUserId] : [dealId]
+      const lockedDeal = (await client.query<{ id: string; status: TradeDeal['status'] }>(`select td.id,td.status from trade_deals td where td.id=$1${visibleSql(actor)} for update`, visibleParams)).rows[0]
+      if (!lockedDeal) throw new HttpError(404, '业务不存在')
+      if (lockedDeal.status !== 'active') throw new HttpError(409, '只有进行中的业务可以新增已核实利润声明')
+      const replay = (await client.query<QueryResultRow & { id: string; created_by_auth_user_id: string; input_hash: string }>('select id,created_by_auth_user_id,input_hash from verified_profit_declarations where deal_id=$1 and idempotency_key=$2', [dealId, key])).rows[0]
+      if (replay) {
+        if (replay.created_by_auth_user_id !== actor.authUserId || replay.input_hash !== fingerprint) throw new HttpError(409, 'Idempotency-Key 已用于不同请求')
+        return (await scoped.loadVerifiedProfitDeclarations(client, actor, { dealId })).find(row => row.id === replay.id)!
+      }
+      const current = (await client.query<{ revision: number }>('select revision from verified_profit_declarations where deal_id=$1 and month=$2::date and currency=$3 order by revision desc limit 1 for update', [dealId, `${input.month}-01`, input.currency])).rows[0]
+      if ((input.baseRevision ?? 0) !== (current?.revision ?? 0)) throw new HttpError(409, '核实声明版本已变化，请刷新后重试')
+
+      const documents = await scoped.loadDocuments(actor)
+      const evidence = evidenceDocumentIds.map(id => documents.find(document => document.id === id))
+      if (evidence.some(document => !document)) throw new HttpError(400, '核实凭证不存在或无权访问')
+      const data = await scoped.contributionSourceData(actor)
+      const deal = data.deals.find(row => row.id === dealId)
+      if (!deal) throw new HttpError(404, '业务不存在')
+      const executionsById = new Map(data.executions.map(row => [row.execution.id, row.execution]))
+      const settlementsById = new Map(data.settlements.map(row => [row.id, row]))
+      const contracts = await loadContracts(client, actor)
+      const contractsById = new Map(contracts.map(row => [row.id, row]))
+      const documentDealId = (document: RicherDocument) => document.linkedType === 'trade_deal' ? document.linkedId : document.linkedType === 'execution' ? executionsById.get(document.linkedId)?.dealId : document.linkedType === 'settlement_period' ? settlementsById.get(document.linkedId)?.dealId : document.linkedType === 'legal_contract' ? contractsById.get(document.linkedId)?.dealId : undefined
+      if (evidence.some(document => document && documentDealId(document) !== dealId)) throw new HttpError(400, '核实凭证必须属于当前业务')
+
+      const scopedExecutions = data.executions.filter(row => row.execution.dealId === dealId && row.execution.executionDate.startsWith(`${input.month}-`) && row.currency === input.currency).map(row => row.execution)
+      let components: VerifiedProfitDeclaration['components']
+      try {
+        components = prepareVerifiedProfitComponents({ deal, currency: input.currency, executions: scopedExecutions }, data, { ...input, reason, evidenceDocumentIds, idempotencyKey: key })
+      } catch (error) {
+        throw new HttpError(409, error instanceof Error ? error.message : '当前业务证据不足以完成利润核实')
+      }
+      const id = randomUUID()
+      const revision = (current?.revision ?? 0) + 1
+      await client.query('insert into verified_profit_declarations(id,deal_id,month,currency,revision,components,reason,evidence_document_ids,created_by_auth_user_id,idempotency_key,input_hash) values($1,$2,$3::date,$4,$5,$6::jsonb,$7,$8::jsonb,$9,$10,$11)', [id, dealId, `${input.month}-01`, input.currency, revision, JSON.stringify(components), reason, JSON.stringify(evidenceDocumentIds), actor.authUserId, key, fingerprint])
+      await audit(client, actor, 'verified_profit.declared', 'trade_deal', dealId)
+      return (await scoped.loadVerifiedProfitDeclarations(client, actor, { dealId, month: input.month, currency: input.currency })).find(row => row.id === id)!
+    })
+  }
+
+  async verifiedProfitReview(dealId: string, filters: { month: string; currency: Currency }, actor: RicherActor): Promise<VerifiedProfitReview> {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(filters.month)) throw new HttpError(400, 'month 必须是 YYYY-MM')
+    const data = await this.contributionSourceData(actor)
+    const deal = data.deals.find(row => row.id === dealId)
+    if (!deal) throw new HttpError(404, '业务不存在')
+    const executions = data.executions.filter(row => row.execution.dealId === dealId && row.execution.executionDate.startsWith(`${filters.month}-`) && row.currency === filters.currency).map(row => row.execution)
+    return buildVerifiedProfitReview({ deal, currency: filters.currency, executions }, data, filters.month)
+  }
+
+  async contributionReport(actor: RicherActor, filters: ContributionFilters): Promise<ContributionReport> {
+    try {
+      return buildContributionReport(await this.contributionSourceData(actor), filters, actor.role === 'sales' ? 'owner' : 'global')
+    } catch (error) {
+      if (error instanceof HttpError) throw error
+      throw new HttpError(400, error instanceof Error ? error.message : '经营贡献查询条件无效')
+    }
+  }
+
   async reportingSummary(actor: RicherActor, filters: ReportingFilters = {}): Promise<ReportingSummary> {
-    const { customerGroupId, customerPartyId, productId, month } = normalizedReportingFilters(filters)
-    const deals = (await loadDeals(this.pool, actor)).filter(deal => (!customerGroupId || deal.customerGroupId === customerGroupId) && (!customerPartyId || deal.customerPartyId === customerPartyId) && (!productId || deal.productId === productId))
+    const { customerGroupId, businessPortfolioId, dealId, customerPartyId, productId, month } = normalizedReportingFilters(filters)
+    const deals = (await loadDeals(this.pool, actor)).filter(deal => (!customerGroupId || deal.customerGroupId === customerGroupId) && (!businessPortfolioId || deal.businessPortfolioId === businessPortfolioId) && (!dealId || deal.id === dealId) && (!customerPartyId || deal.customerPartyId === customerPartyId) && (!productId || deal.productId === productId))
     const dealIds = new Set(deals.map(deal => deal.id))
     const executions = (await loadExecutions(this.pool, actor)).filter(execution => dealIds.has(execution.dealId) && (!month || execution.executionDate.startsWith(`${month}-`)))
     const contracts = await loadContracts(this.pool, actor)

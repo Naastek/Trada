@@ -196,6 +196,10 @@
 }
 
 .sidebar-app-switch__summary {
+  width: 100%;
+  border: 0;
+  font: inherit;
+  text-align: left;
   min-width: 0;
   min-height: 44px;
   display: grid;
@@ -209,8 +213,8 @@
   cursor: pointer;
   list-style: none;
   transition:
-    background-color 180ms ease,
-    color 180ms ease;
+    background-color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
+    color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
 }
 
 .sidebar-app-switch__summary::-webkit-details-marker {
@@ -219,7 +223,7 @@
 
 .sidebar-app-switch__summary:hover,
 .sidebar-app-switch__summary:focus-visible,
-.sidebar-app-switch[open] .sidebar-app-switch__summary {
+.sidebar-app-switch__summary[aria-expanded='true'] {
   background: color-mix(in srgb, var(--color-sidebar-text) 17%, transparent);
   color: var(--color-sidebar-text);
   outline: none;
@@ -231,10 +235,10 @@
 
 .sidebar-app-switch__chevron {
   color: var(--color-sidebar-muted);
-  transition: transform 180ms ease;
+  transition: transform var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
 }
 
-.sidebar-app-switch[open] .sidebar-app-switch__chevron {
+.sidebar-app-switch__summary[aria-expanded='true'] .sidebar-app-switch__chevron {
   transform: rotate(180deg);
 }
 
@@ -254,19 +258,8 @@
 }
 
 .sidebar-app-switch__menu {
-  position: absolute;
-  z-index: var(--trada-z-popover, 2147483000);
-  right: 0;
-  bottom: calc(100% + 8px);
-  left: 0;
   display: grid;
   gap: 4px;
-  padding: 6px;
-  border: 1px solid var(--color-border-medium);
-  border-radius: 8px;
-  background: var(--color-surface);
-  color: var(--color-text);
-  box-shadow: var(--shadow-panel);
 }
 
 .sidebar-app-switch__option {
@@ -427,7 +420,6 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .sidebar-app-switch[open] .sidebar-app-switch__menu,
   .mobile-menu,
   .permission-debug-floating {
     animation: trada-motion-popover-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);

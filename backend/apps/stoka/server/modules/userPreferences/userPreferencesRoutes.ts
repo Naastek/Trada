@@ -2,7 +2,9 @@ import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletio
 import { getEffectivePermissionKeys, requireAuth, requirePermission } from '../auth/permissions.js'
 import {
   getUserCustomerPreferences,
+  getUserCustomerDirectory,
   replaceUserCustomerScope,
+  setCustomerWorkspace,
   setDefaultCustomer,
   setDefaultManagedCustomers,
   setDefaultPlanModel,
@@ -10,6 +12,22 @@ import {
 
 export function createUserPreferencesRoutes() {
   const router = createMutationAwareRouter()
+
+  router.get('/user-preferences/customer-directory', requireAuth, async (request, response, next) => {
+    try {
+      response.json(await getUserCustomerDirectory(request.pool, String(request.currentUser?.id)))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.put('/user-preferences/customer-workspace', requireAuth, async (request, response, next) => {
+    try {
+      response.json(await setCustomerWorkspace(request.pool, request.currentUser, request.body))
+    } catch (error) {
+      next(error)
+    }
+  })
 
   router.get('/user-preferences/customer-scope', requireAuth, async (request, response, next) => {
     try {
@@ -38,7 +56,7 @@ export function createUserPreferencesRoutes() {
 
   router.put('/user-preferences/default-customer', requireAuth, async (request, response, next) => {
     try {
-      response.json(await setDefaultCustomer(request.pool, request.currentUser, request.body?.customerId))
+      response.json(await setDefaultCustomer(request.pool, request.currentUser, request.body))
     } catch (error) {
       next(error)
     }

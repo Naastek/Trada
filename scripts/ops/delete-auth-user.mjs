@@ -83,6 +83,7 @@ const STOKA_USER_REFERENCE_CONTRACT = Object.freeze([
   'public.user_default_managed_customers.user_id:NO:CASCADE',
   'public.user_permission_overrides.user_id:NO:CASCADE',
   'public.user_preferences.user_id:NO:CASCADE',
+  'public.user_responsible_customers.user_id:NO:CASCADE',
 ])
 const STOKA_ERASURE_SUMMARY_KEYS = Object.freeze([
   'actual_pickups_cancelled_by',
@@ -109,6 +110,7 @@ const STOKA_ERASURE_SUMMARY_KEYS = Object.freeze([
   'shortages_owner',
   'user_customer_scopes',
   'user_default_managed_customers',
+  'user_responsible_customers',
   'user_permission_overrides',
   'user_preferences',
   'users',
@@ -5600,6 +5602,7 @@ function stokaTargetSnapshotExpression(authExpr) {
       'user_permission_overrides', ${stokaJsonRows('user_permission_overrides', 'user_id in (select id from target)')},
       'user_preferences', ${stokaJsonRows('user_preferences', 'user_id in (select id from target)', 'user_id')},
       'user_default_managed_customers', ${stokaJsonRows('user_default_managed_customers', 'user_id in (select id from target)')},
+      'user_responsible_customers', ${stokaJsonRows('user_responsible_customers', 'user_id in (select id from target)')},
       'customer_plans', ${stokaJsonRows('customer_plans', 'created_by in (select id from target)')},
       'customer_plan_split_templates', ${stokaJsonRows('customer_plan_split_templates', 'created_by in (select id from target)')},
       'feishu_bitable_settings', ${stokaJsonRows('feishu_bitable_settings', 'updated_by in (select id from target)')},
@@ -5645,6 +5648,7 @@ union all select 'user_customer_scopes', count(*)::bigint from user_customer_sco
 union all select 'user_permission_overrides', count(*)::bigint from user_permission_overrides where user_id in (select id from target)
 union all select 'user_preferences', count(*)::bigint from user_preferences where user_id in (select id from target)
 union all select 'user_default_managed_customers', count(*)::bigint from user_default_managed_customers where user_id in (select id from target)
+union all select 'user_responsible_customers', count(*)::bigint from user_responsible_customers where user_id in (select id from target)
 union all select 'customer_plans_created_by', count(*)::bigint from customer_plans where created_by in (select id from target)
 union all select 'customer_plan_split_templates_created_by', count(*)::bigint from customer_plan_split_templates where created_by in (select id from target)
 union all select 'feishu_bitable_settings_updated_by', count(*)::bigint from feishu_bitable_settings where updated_by in (select id from target)
@@ -6177,6 +6181,14 @@ deleted as (
 )
 select 'user_default_managed_customers', count(*)::bigint from deleted;
 
+with target as (select id from users where auth_user_id = current_setting('trada.auth_user_id')),
+deleted as (
+  delete from user_responsible_customers
+  where user_id in (select id from target)
+  returning 1
+)
+select 'user_responsible_customers', count(*)::bigint from deleted;
+
 do $stoka_erasure_postcondition$
 begin
   if exists (
@@ -6188,6 +6200,7 @@ begin
     union all select 1 from user_permission_overrides where user_id in (select id from target)
     union all select 1 from user_preferences where user_id in (select id from target)
     union all select 1 from user_default_managed_customers where user_id in (select id from target)
+    union all select 1 from user_responsible_customers where user_id in (select id from target)
     union all select 1 from customer_plans where created_by in (select id from target)
     union all select 1 from customer_plan_split_templates where created_by in (select id from target)
     union all select 1 from feishu_bitable_settings where updated_by in (select id from target)

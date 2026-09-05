@@ -58,7 +58,7 @@ describe('Stoka design token guardrails', () => {
     const sharedToastStyles = readFileSync(join(process.cwd(), '../../packages/ui/src/toast.css'), 'utf8')
     const tableStyles = readFileSync(join(stylesDir, 'tables.css'), 'utf8')
     const redesignStyles = readFileSync(join(stylesDir, 'trada-redesign.css'), 'utf8')
-    const floatingLayerSource = readFileSync(join(process.cwd(), 'src/components/floatingLayer.ts'), 'utf8')
+    const sharedFloatingSource = readFileSync(join(process.cwd(), '../../packages/ui/src/floating.tsx'), 'utf8')
 
     expect(cssRule(workbenchStyles, '.drill-drawer')).toMatch(
       /z-index:\s*var\(--trada-z-modal\)\s*;/,
@@ -72,7 +72,7 @@ describe('Stoka design token guardrails', () => {
     expect(redesignStyles).not.toMatch(
       /\.drill-drawer\s*\{[^}]*z-index\s*:/s,
     )
-    expect(floatingLayerSource).not.toContain('--trada-z-top-layer')
-    expect(floatingLayerSource).toContain('var(--trada-z-popover)')
+    expect(sharedFloatingSource).not.toContain('--trada-z-top-layer')
+    expect(sharedFloatingSource).toContain('var(--trada-z-popover)')
   })
 })

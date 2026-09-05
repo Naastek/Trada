@@ -199,6 +199,29 @@ describe('Stoka internal platform admin routes', () => {
     )
     expect(customerScope.rows).toEqual([])
 
+    await pool.query(
+      `insert into user_preferences
+        (user_id, default_customer_id, default_all_customers, default_customer_selection_configured)
+       values ($1, 'CUST-001', false, true)
+       on conflict (user_id) do update set default_customer_selection_configured = true`,
+      [response.body.profile.id],
+    )
+    const synchronized = await request(app)
+      .put('/internal/platform/users/auth-user-johnson/default-managed-customers')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        customerIds: ['CUST-002', 'CUST-001'],
+        actorAuthUserId: 'auth-user-admin',
+        actorUsername: 'platform-admin',
+      })
+      .expect(200)
+    expect(synchronized.body.profile.defaultManagedCustomerIds).toEqual(['CUST-002', 'CUST-001'])
+    expect((await pool.query(
+      `select default_customer_id, default_all_customers
+       from user_preferences where user_id = $1`,
+      [response.body.profile.id],
+    )).rows[0]).toEqual({ default_customer_id: 'CUST-002', default_all_customers: false })
+
     const logs = await pool.query(
       `select action_type, object_type, object_id, new_value
        from operation_logs
@@ -212,7 +235,7 @@ describe('Stoka internal platform admin routes', () => {
       object_id: response.body.profile.id,
     })
     expect(logs.rows[0].new_value).toMatchObject({
-      defaultManagedCustomerIds: ['CUST-001', 'CUST-002'],
+      defaultManagedCustomerIds: ['CUST-002', 'CUST-001'],
       platformActor: {
         source: 'passauth',
         actorAuthUserId: 'auth-user-admin',
@@ -417,6 +440,24 @@ describe('Stoka internal platform admin routes', () => {
     await pool.query("update users set auth_user_id = 'auth-user-admin' where username = 'admin'")
     const app = await createListeningTestServer(createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' }))
 
+    await pool.query(
+      `insert into user_preferences
+        (user_id, default_customer_id, default_all_customers, default_customer_selection_configured)
+       values ('USER-JOHNSON', 'CUST-002', false, true)`,
+    )
+    await pool.query(
+      `insert into user_default_managed_customers (id, user_id, customer_id, sort_order)
+       values
+        ('UDMC-JOHNSON-2', 'USER-JOHNSON', 'CUST-002', 0),
+        ('UDMC-JOHNSON-1', 'USER-JOHNSON', 'CUST-001', 1)`,
+    )
+    await pool.query(
+      `insert into user_responsible_customers (id, user_id, customer_id, sort_order)
+       values
+        ('URC-JOHNSON-2', 'USER-JOHNSON', 'CUST-002', 0),
+        ('URC-JOHNSON-1', 'USER-JOHNSON', 'CUST-001', 1)`,
+    )
+
     const response = await request(app)
       .put('/internal/platform/users/auth-user-johnson/customer-scope')
       .set('X-Trada-Internal-Token', 'internal-secret')
@@ -431,10 +472,28 @@ describe('Stoka internal platform admin routes', () => {
       restricted: true,
       customerIds: ['CUST-001'],
     })
+    expect((await pool.query(
+      `select default_customer_id, default_all_customers
+       from user_preferences where user_id = 'USER-JOHNSON'`,
+    )).rows[0]).toEqual({ default_customer_id: 'CUST-001', default_all_customers: false })
+    expect((await pool.query(
+      `select customer_id from user_default_managed_customers
+       where user_id = 'USER-JOHNSON' order by sort_order`,
+    )).rows).toEqual([{ customer_id: 'CUST-001' }])
+    expect((await pool.query(
+      `select customer_id from user_responsible_customers
+       where user_id = 'USER-JOHNSON' order by sort_order`,
+    )).rows).toEqual([{ customer_id: 'CUST-001' }])
 
     const johnson = await login(app, 'johnson', TEST_ONLY_PASSWORDS.compatibleUser)
     const customers = await johnson.get('/api/customers').expect(200)
     expect(customers.body.rows.map((row: { id: string }) => row.id)).toEqual(['CUST-001'])
+    expect((await johnson.get('/api/me').expect(200)).body.user).toMatchObject({
+      responsibleCustomerIds: ['CUST-001'],
+      defaultCustomerIds: ['CUST-001'],
+      defaultCustomerId: 'CUST-001',
+      defaultAllCustomers: false,
+    })
 
     const logs = await pool.query(
       `select action_type, object_type, object_id, new_value

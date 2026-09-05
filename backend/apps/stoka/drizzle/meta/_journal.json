@@ -302,6 +302,20 @@
       "when": 1788539945875,
       "tag": "0042_confused_bastion",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1788569198384,
+      "tag": "0043_last_galactus",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1788570616690,
+      "tag": "0044_special_molten_man",
+      "breakpoints": true
     }
   ]
 }

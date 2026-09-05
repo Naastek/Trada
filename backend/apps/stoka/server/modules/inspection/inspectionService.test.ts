@@ -194,6 +194,48 @@ describe('getFullMatrix', () => {
     expect(result.summary.earliestStockoutDate).toBeNull()
   })
 
+  it('uses the configured consumption lookback for daily consumption and runway without changing projected inventory', async () => {
+    const pool = await createTestPool()
+
+    const query = {
+      from: '2026-06-15',
+      to: '2026-06-15',
+      today: '2026-06-15',
+      grain: 'day' as const,
+    }
+    const sourceDataBefore = await pool.query<{ inventory: string; pickups: string }>(
+      `select
+         (select on_hand_qty_ton::text from inventories where id = 'INV-1') as inventory,
+         (select sum(qty_ton)::text from actual_pickups) as pickups`,
+    )
+    const baseline = await getFullMatrix(pool, query)
+    const baselineRow = baseline.rows[0]
+    const baselineCell = baselineRow.cells['2026-06-15']
+
+    expect(baselineRow.dailyConsumptionQtyTon).toBe('1.000')
+    expect(baselineRow.currentRunwayDays).toBe(50)
+    expect(baselineCell.projectedBalanceQtyTon).toBe('50.000')
+
+    await pool.query(
+      `insert into parameters (key, value_json, label, category)
+       values ('demand_consumption_lookback_days', '6'::jsonb, '消耗速率回看天数', 'inventory')`,
+    )
+    const configured = await getFullMatrix(pool, query)
+    const configuredRow = configured.rows[0]
+    const configuredCell = configuredRow.cells['2026-06-15']
+
+    expect(configuredRow.dailyConsumptionQtyTon).toBe('5.000')
+    expect(configuredRow.currentRunwayDays).toBe(10)
+    expect(configuredCell.runwayDays).toBe(10)
+    expect(configuredCell.projectedBalanceQtyTon).toBe(baselineCell.projectedBalanceQtyTon)
+    expect(configuredRow.currentInventoryQtyTon).toBe(baselineRow.currentInventoryQtyTon)
+    expect(await pool.query(
+      `select
+         (select on_hand_qty_ton::text from inventories where id = 'INV-1') as inventory,
+         (select sum(qty_ton)::text from actual_pickups) as pickups`,
+    )).toEqual(sourceDataBefore)
+  })
+
   it('simulates only the uncovered plan tail without adding historical reserve quantities', async () => {
     const pool = await createTestPool()
     await pool.query('delete from actual_pickups')

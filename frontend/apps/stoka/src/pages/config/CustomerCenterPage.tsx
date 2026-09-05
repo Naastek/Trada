@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useId, useMemo, useState } from 'react'
-import { Check, ChevronDown, ChevronUp, Edit3, GripVertical, Info, Plus, Trash2 } from 'lucide-react'
+import { HelpTip } from '@trada/ui/surfaces'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Check, ChevronDown, ChevronUp, Edit3, GripVertical, Plus, Trash2 } from 'lucide-react'
 import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
 import { AppData, Customer, Product } from '../../types'
 import { deleteJson, patchJson, postJson, putJson } from '../../api/client'
@@ -7,6 +8,8 @@ import { activeProducts, warehouseName } from '../../utils/format'
 import {
   Button,
   Checkbox,
+  CheckboxField,
+  ChoiceSelectControl,
   DataTable,
   Field,
   FormActions,
@@ -15,7 +18,6 @@ import {
   Message,
   Modal,
   Panel,
-  SearchField,
   Stack,
   TableActions,
   TextAction,
@@ -85,13 +87,9 @@ function productFallback(productId: string): Product {
   }
 }
 
-function customerInitial(name: string) {
-  return Array.from(name.trim())[0] ?? '客'
-}
-
 const supplyPriorityHelp = '客户计划选择这个产品时，系统先使用主要产品库存；主要产品不足时，才按下面顺序使用备选产品库存。'
 
-export function CustomerCenterPage({ data, reload, title = '客户中心' }: { data: AppData; reload: () => Promise<void>; title?: string }) {
+export function CustomerCenterPage({ data, reload, title = '客户中心', canManage = true }: { data: AppData; reload: () => Promise<void>; title?: string; canManage?: boolean }) {
   const blankCustomer: CustomerForm = { id: '', customerName: '' }
   const [selectedCustomerId, setSelectedCustomerId] = useState(() => {
     const requestedCustomerId = readCustomerId()
@@ -104,7 +102,6 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
   const [guidedProductDrafts, setGuidedProductDrafts] = useState<AcceptedProductDraft[]>([])
   const [acceptedDrafts, setAcceptedDrafts] = useState<AcceptedProductDraft[]>([])
   const [draggedSubstitute, setDraggedSubstitute] = useState<{ productId: string; substituteProductId: string } | null>(null)
-  const [customerSearch, setCustomerSearch] = useState('')
   const [message, setMessage] = useState('')
   const [savingAcceptedProducts, setSavingAcceptedProducts] = useState(false)
   const { confirm, confirmDialog } = useConfirmDialog()
@@ -127,15 +124,9 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
     }
     return [...groups.entries()].sort(([left], [right]) => left.localeCompare(right))
   }, [productOptions])
-  const customerRows = useMemo(
-    () => [...data.customers].sort((left, right) => left.customer_name.localeCompare(right.customer_name, 'zh-Hans-CN')),
-    [data.customers],
-  )
-  const filteredCustomerRows = useMemo(() => {
-    const query = customerSearch.trim().toLowerCase()
-    if (!query) return customerRows
-    return customerRows.filter((row) => row.customer_name.toLowerCase().includes(query))
-  }, [customerRows, customerSearch])
+  const customerOptions = [...data.customers]
+    .sort((left, right) => left.customer_name.localeCompare(right.customer_name, 'zh-Hans-CN'))
+    .map((row) => ({ value: row.id, label: `${row.customer_name} · ${customerSkuCount(row.id)} SKU` }))
 
   useEffect(() => {
     if (data.customers.some((row) => row.id === selectedCustomerId)) return
@@ -199,6 +190,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
   }, [data.customers, requestCustomerSelection])
 
   function openCustomer(row?: Customer) {
+    if (!canManage) return
     if (!row) {
       setEditingCustomerId(null)
       setCustomerForm(blankCustomer)
@@ -218,6 +210,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
 
   async function saveCustomer(event: React.FormEvent) {
     event.preventDefault()
+    if (!canManage) return
     setMessage('')
     try {
       if (editingCustomerId) {
@@ -241,6 +234,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
   }
 
   async function deleteCustomer(row: Customer) {
+    if (!canManage) return
     setMessage('')
     const confirmed = await confirm({
       title: '确认删除客户',
@@ -336,7 +330,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
   }
 
   async function saveAcceptedProducts() {
-    if (!selectedCustomerId) return
+    if (!canManage || !selectedCustomerId) return
     setMessage('')
     setSavingAcceptedProducts(true)
     try {
@@ -368,22 +362,25 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
               {products.map((row) => {
                 const selected = Boolean(draftByProductId.get(row.id))
                 return (
-                  <div
-                    className={selected ? 'customer-product-card customer-product-card--selected' : 'customer-product-card'}
-                    key={row.id}
-                    onClick={(event) => {
-                      if (event.target instanceof Element && event.target.closest('button')) return
-                      toggleDraftProduct(row.id, setDrafts)
-                    }}
-                  >
-                    <Checkbox
-                      ariaLabel={row.product_name}
+                  canManage ? (
+                    <CheckboxField
                       checked={selected}
+                      className="customer-product-chip"
+                      description={`${row.product_code} / ${row.specification}`}
+                      key={row.id}
+                      label={row.product_name}
                       onCheckedChange={() => toggleDraftProduct(row.id, setDrafts)}
                     />
-                    <span>{row.product_name}</span>
-                    <small>{row.product_code} / {row.specification}</small>
-                  </div>
+                  ) : (
+                    <CheckboxField
+                      checked={selected}
+                      className="customer-product-chip"
+                      description={`${row.product_code} / ${row.specification}`}
+                      key={row.id}
+                      label={row.product_name}
+                      readOnly
+                    />
+                  )
                 )
               })}
             </div>
@@ -413,16 +410,24 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
             <div
               className="substitution-candidate"
               key={candidate.id}
-              onClick={(event) => {
+              onClick={canManage ? (event) => {
                 if (event.target instanceof Element && event.target.closest('button')) return
                 toggleSubstituteProduct(draft.productId, candidate.id, setAcceptedDrafts)
-              }}
+              } : undefined}
             >
-              <Checkbox
-                ariaLabel={`${candidate.product_name} 作为${product.product_name}库存不足时的备选产品`}
-                checked={orderedSubstitutes.includes(candidate.id)}
-                onCheckedChange={() => toggleSubstituteProduct(draft.productId, candidate.id, setAcceptedDrafts)}
-              />
+              {canManage ? (
+                <Checkbox
+                  ariaLabel={`${candidate.product_name} 作为${product.product_name}库存不足时的备选产品`}
+                  checked={orderedSubstitutes.includes(candidate.id)}
+                  onCheckedChange={() => toggleSubstituteProduct(draft.productId, candidate.id, setAcceptedDrafts)}
+                />
+              ) : (
+                <Checkbox
+                  ariaLabel={`${candidate.product_name} 作为${product.product_name}库存不足时的备选产品`}
+                  checked={orderedSubstitutes.includes(candidate.id)}
+                  readOnly
+                />
+              )}
               <span>{candidate.product_name}</span>
             </div>
           )) : <span className="muted">没有其他同系列 active 产品可作为备选产品</span>}
@@ -437,16 +442,20 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
             const substitute = productById.get(substituteProductId) ?? productFallback(substituteProductId)
             return (
               <div
-                className="substitution-order-item"
+                className={canManage ? 'substitution-order-item' : 'substitution-order-item substitution-order-item--read-only'}
                 data-testid={`substitute-${draft.productId}-${substituteProductId}`}
-                draggable
+                draggable={canManage}
                 key={substituteProductId}
                 onDragStart={(event) => {
+                  if (!canManage) return
                   event.dataTransfer?.setData('text/plain', substituteProductId)
                   setDraggedSubstitute({ productId: draft.productId, substituteProductId })
                 }}
-                onDragOver={(event) => event.preventDefault()}
+                onDragOver={(event) => {
+                  if (canManage) event.preventDefault()
+                }}
                 onDrop={(event) => {
+                  if (!canManage) return
                   event.preventDefault()
                   const draggedId = draggedSubstitute?.productId === draft.productId
                     ? draggedSubstitute.substituteProductId
@@ -455,10 +464,10 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
                   setDraggedSubstitute(null)
                 }}
               >
-                <GripVertical size={14} aria-hidden="true" />
+                {canManage ? <GripVertical size={14} aria-hidden="true" /> : null}
                 <span className="substitution-rank">第 {index + 2} 顺位</span>
                 <span>{substitute.product_name}</span>
-                <TableActions>
+                {canManage ? <TableActions>
                   <TextAction
                     aria-label={`将${substitute.product_name}上移`}
                     disabled={index === 0}
@@ -471,7 +480,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
                     icon={<ChevronDown size={13} aria-hidden="true" />}
                     onClick={() => moveSubstituteProductByOffset(draft.productId, substituteProductId, 1)}
                   >下移</TextAction>
-                </TableActions>
+                </TableActions> : null}
               </div>
             )
           }) : <span className="muted">未指定备选产品</span>}
@@ -495,11 +504,11 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
         { value: 'priorities', label: '供应优先级' },
         { value: 'templates', label: '分摊模板' },
       ]}
-      actions={<Button icon={<Plus size={15} aria-hidden="true" />} variant="primary" onClick={() => openCustomer()}>新增客户</Button>}
+      actions={canManage ? <Button icon={<Plus size={15} aria-hidden="true" />} variant="primary" onClick={() => openCustomer()}>新增客户</Button> : undefined}
     >
       <Stack>
         <Message value={message} />
-        <Modal title={editingCustomerId ? '编辑客户' : '新增客户'} open={showCustomerModal} onClose={() => setShowCustomerModal(false)}>
+        {canManage ? <Modal title={editingCustomerId ? '编辑客户' : '新增客户'} open={showCustomerModal} onClose={() => setShowCustomerModal(false)}>
           <FormGrid onSubmit={(event) => void saveCustomer(event)}>
             <Field label="客户名称" required value={customerForm.customerName} onChange={(customerNameValue) => setCustomerForm({ ...customerForm, customerName: customerNameValue })} />
             {!editingCustomerId ? (
@@ -513,51 +522,29 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
               <Button onClick={() => setShowCustomerModal(false)}>取消</Button>
             </FormActions>
           </FormGrid>
-        </Modal>
+        </Modal> : null}
         {confirmDialog}
-        <div className="customer-management-layout">
-          <Panel title="客户" titleHint="选择客户后，右侧只展示该客户当前配置分类。">
-            <div className="customer-management-list">
-              <SearchField
-                ariaLabel="搜索客户"
-                placeholder="搜索客户"
-                value={customerSearch}
-                onValueChange={setCustomerSearch}
-              />
-              <div className="customer-management-list__body" role="list" aria-label="客户列表">
-                {filteredCustomerRows.length ? filteredCustomerRows.map((row) => {
-                  const skuCount = customerSkuCount(row.id)
-                  const active = row.id === selectedCustomerId
-                  return (
-                    <div className={active ? 'customer-management-list__row customer-management-list__row--active' : 'customer-management-list__row'} key={row.id} role="listitem">
-                      <button
-                        aria-current={active ? 'true' : undefined}
-                        aria-label={`${row.customer_name} ${skuCount} SKU`}
-                        className="customer-management-list__select"
-                        type="button"
-                        onClick={() => void requestCustomerSelection(row.id)}
-                      >
-                        <span className="customer-management-list__avatar" aria-hidden="true">{customerInitial(row.customer_name)}</span>
-                        <span className="customer-management-list__copy">
-                          <strong>{row.customer_name}</strong>
-                        </span>
-                        <span className="customer-management-list__count">{skuCount} SKU</span>
-                      </button>
-                    </div>
-                  )
-                }) : <div className="empty-cell">没有匹配客户</div>}
-              </div>
-            </div>
-          </Panel>
-          <div className="customer-management-detail">
+        <div className="customer-center-content">
+          <div className="customer-center-toolbar">
+            <ChoiceSelectControl
+              ariaLabel="当前客户"
+              label="当前客户"
+              options={customerOptions}
+              selectedValues={selectedCustomerId ? [selectedCustomerId] : []}
+              allLabel="请选择客户"
+              rootClassName="customer-center-customer-select"
+              sortOptions={false}
+              onSelectedValuesChange={(values) => void requestCustomerSelection(values[0] ?? '')}
+            />
+          </div>
             {selectedCustomer ? <>
               <Panel
                 title={selectedCustomer.customer_name}
                 titleHint="当前客户的配置会保存在客户维度，不会影响其他客户。"
-                actions={<TableActions>
+                actions={canManage ? <TableActions>
                   <TextAction icon={<Edit3 size={13} aria-hidden="true" />} onClick={() => openCustomer(selectedCustomer)}>编辑客户</TextAction>
                   <TextAction danger icon={<Trash2 size={13} aria-hidden="true" />} onClick={() => void deleteCustomer(selectedCustomer)}>删除客户</TextAction>
-                </TableActions>}
+                </TableActions> : undefined}
               >
                 <div className="customer-management-summary" aria-label={`${selectedCustomer.customer_name} 配置摘要`}>
                   <span><small>供应产品</small><strong>{selectedBindings.length}</strong></span>
@@ -567,11 +554,11 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
               </Panel>
               {activeSection === 'supply-products' ? <Panel title="供应产品" titleHint="勾选当前客户正在供应、可录入计划的主要产品；备选产品只要同类即可在供应优先级中选择。">
                 {renderProductPool(acceptedDrafts, setAcceptedDrafts)}
-                <FormActions inline>
+                {canManage ? <div className="customer-center-save-actions"><FormActions inline>
                   <Button disabled={!selectedCustomerId || savingAcceptedProducts || !hasUnsavedAcceptedProducts} icon={<Check size={15} aria-hidden="true" />} variant="primary" onClick={() => void saveAcceptedProducts()}>
                     {savingAcceptedProducts ? '正在保存…' : '保存供应产品'}
                   </Button>
-                </FormActions>
+                </FormActions></div> : null}
               </Panel> : null}
               {activeSection === 'priorities' ? <Panel title="供应优先级" titleHint="每个主要产品单独配置备选产品；第 1 顺位固定为主要产品，主要产品不足时才按后续顺位使用备选产品库存。">
                 <div className="customer-management-priority-grid">
@@ -579,11 +566,11 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
                     ? acceptedDrafts.map((draft) => renderSupplyPriorityCard(draft))
                     : <div className="empty-cell">请先在“供应产品”中选择主要产品</div>}
                 </div>
-                <FormActions inline>
+                {canManage ? <div className="customer-center-save-actions"><FormActions inline>
                   <Button disabled={!selectedCustomerId || savingAcceptedProducts || !hasUnsavedAcceptedProducts} icon={<Check size={15} aria-hidden="true" />} variant="primary" onClick={() => void saveAcceptedProducts()}>
                     {savingAcceptedProducts ? '正在保存…' : '保存供应优先级'}
                   </Button>
-                </FormActions>
+                </FormActions></div> : null}
               </Panel> : null}
               {activeSection === 'templates' ? <Panel title="分摊模板" titleHint="模板在客户计划页维护；这里展示当前客户可用模板。">
                 <DataTable
@@ -600,7 +587,6 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
                 />
               </Panel> : null}
             </> : <EmptyState title="还没有客户" message="新增客户后，即可维护供应产品、备选顺序和分摊模板。" />}
-          </div>
         </div>
       </Stack>
     </WorkspaceTabsPage>
@@ -608,32 +594,5 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
 }
 
 function SupplyPriorityHelp() {
-  const [open, setOpen] = useState(false)
-  const tooltipId = useId()
-  return (
-    <span
-      className="substitution-card__help-wrap"
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
-    >
-      <button
-        aria-controls={open ? tooltipId : undefined}
-        aria-describedby={open ? tooltipId : undefined}
-        aria-expanded={open}
-        aria-label={supplyPriorityHelp}
-        className="substitution-card__help"
-        type="button"
-        onBlur={() => setOpen(false)}
-        onClick={() => setOpen(true)}
-        onFocus={() => setOpen(true)}
-      >
-        <Info aria-hidden="true" size={13} />
-      </button>
-      {open ? (
-        <span className="substitution-card__tooltip" id={tooltipId} role="tooltip">
-          {supplyPriorityHelp}
-        </span>
-      ) : null}
-    </span>
-  )
+  return <HelpTip label="供应优先级说明" content={supplyPriorityHelp} />
 }

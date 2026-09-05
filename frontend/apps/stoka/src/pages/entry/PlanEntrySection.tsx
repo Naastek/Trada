@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
-import { AlertTriangle, Download, Edit3, History, Plus, Save, Settings, Trash2, Upload, X } from 'lucide-react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { AlertTriangle, Download, Edit3, History, Plus, Save, Settings, Trash2, Upload, X, ZoomIn } from 'lucide-react'
 import { AppData, CustomerPlanBulkSaveResponse, CustomerPlanRow, CustomerPlanSaveResponse, CustomerPlanSplitTemplateRow, ForecastWarning, Product, User } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
 import {
@@ -23,16 +23,15 @@ import {
   ChoiceSelectControl,
   CollapsiblePanel,
   DataTable,
+  type DataTableRowClickMeta,
   Field,
   FormActions,
   FormGrid,
   FormSummary,
-  IconButton,
   ImportForm,
   Message,
   Modal,
   Panel,
-  RowActions,
   SelectField,
   Stack,
   TextAction,
@@ -40,10 +39,12 @@ import {
 } from '../../components/Primitives'
 import { useConfirmDialog } from '@trada/ui/surfaces'
 import { PermissionGate } from '@trada/ui/states'
+import { FloatingPopover } from '@trada/ui/floating'
+import { replaceSearchParams } from '@trada/shared/navigationState'
 import { OperationHistoryDialog, type OperationHistoryTarget } from '../../components/OperationHistoryDialog'
 import { hasStokaPermission } from '../../navigation'
 import { PLAN_TABLE_PANEL_ID } from '../../demandOrderWorkspace'
-import { formatPlanPeriod, isAllCustomersScope, planRowsForCustomerScope } from '../../demandOrderWorkspace'
+import { formatPlanPeriod, isAllCustomersScope, planRowsForCustomerScope, prioritizeCustomerRows } from '../../demandOrderWorkspace'
 import {
   parseNumeric12Scale3Text,
   parsePositiveInt32Text,
@@ -90,6 +91,64 @@ type TemplateImportSummary = {
   errorRows: number
 }
 
+type SavedPlanFilters = {
+  productId: string
+  month: string
+  warehouseId: string
+}
+
+type SavedPlanWarehouseRow = Record<string, unknown> & {
+  id: string
+  planId: string
+  plan: CustomerPlanRow
+  split: CustomerPlanRow['splits'][number] | null
+  isPlanFirstRow: boolean
+}
+
+type PlanActionMenuState = {
+  plan: CustomerPlanRow
+  top?: number
+  left?: number
+  trigger?: HTMLElement
+  keyboardTriggered?: boolean
+}
+
+const savedPlanFilterKeys = {
+  productId: 'planProductId',
+  month: 'planMonth',
+  warehouseId: 'planWarehouseId',
+} as const
+
+function readSavedPlanFilters(): SavedPlanFilters {
+  const params = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search)
+  return {
+    productId: params.get(savedPlanFilterKeys.productId) ?? '',
+    month: params.get(savedPlanFilterKeys.month) ?? '',
+    warehouseId: params.get(savedPlanFilterKeys.warehouseId) ?? '',
+  }
+}
+
+function savedPlanFilterUpdates(filters: SavedPlanFilters) {
+  return {
+    [savedPlanFilterKeys.productId]: filters.productId || null,
+    [savedPlanFilterKeys.month]: filters.month || null,
+    [savedPlanFilterKeys.warehouseId]: filters.warehouseId || null,
+  }
+}
+
+function flatPlanWarehouseRows(planRows: CustomerPlanRow[]): SavedPlanWarehouseRow[] {
+  return planRows.flatMap((plan) => {
+    const splits = plan.splits.length ? plan.splits : [null]
+    return splits.map((split, index) => ({
+      id: `${plan.id}:${split?.id ?? 'unassigned'}`,
+      planId: plan.id,
+      plan,
+      split,
+      isPlanFirstRow: index === 0,
+    }))
+  })
+}
+
 const invalidSplitTemplateRatioMessage = '分摊模板比例合计必须等于 100%，请重新导入模板'
 
 function monthEnd(date: string) {
@@ -110,16 +169,6 @@ function currentMonthPlanPeriod() {
 function productLabel(product: Pick<Product, 'product_name' | 'product_code' | 'specification' | 'box_weight_kg' | 'package_unit'>) {
   const packageUnit = productPackageUnit(product)
   return `${product.product_name}${product.product_code ? ` / ${product.product_code}` : ''}${product.specification ? ` / ${product.specification}` : ''} / ${n(product.box_weight_kg) > 0 ? `${n(product.box_weight_kg)}kg/${packageUnit}` : '重量换算待配置'}`
-}
-
-function packagingSpecification(product: Product | undefined) {
-  if (!product) return '待配置'
-  const packageUnit = productPackageUnit(product)
-  const packageQuantity = product.package_quantity?.trim()
-  const measureUnit = product.measure_unit?.trim()
-  if (packageQuantity && measureUnit) return `${packageQuantity}${measureUnit}/${packageUnit}`
-  const packageWeightKg = n(product.box_weight_kg)
-  return packageWeightKg > 0 ? `${packageWeightKg.toLocaleString('zh-CN', { maximumFractionDigits: 3 })}kg/${packageUnit}` : '待配置'
 }
 
 function buildTemplateSplit(
@@ -218,6 +267,7 @@ export function PlanEntrySection({
   customerId,
   canEdit = true,
   onHeaderActions,
+  onOpenPlanAmplification,
 }: {
   data: AppData
   reload: () => Promise<void>
@@ -225,6 +275,7 @@ export function PlanEntrySection({
   customerId: string
   canEdit?: boolean
   onHeaderActions?: (actions: ReactNode) => void
+  onOpenPlanAmplification?: (target: { planId?: string; customerId?: string }) => void
 }) {
   const isAllCustomers = isAllCustomersScope(customerId)
   const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
@@ -248,11 +299,17 @@ export function PlanEntrySection({
   const [selectedExpiredPlanIds, setSelectedExpiredPlanIds] = useState<string[]>([])
   const [planBatchMode, setPlanBatchMode] = useState<Record<'current' | 'expired', boolean>>({ current: false, expired: false })
   const [bulkPlanTarget, setBulkPlanTarget] = useState<'current' | 'expired' | null>(null)
+  const [bulkPlanEditIds, setBulkPlanEditIds] = useState<string[]>([])
   const [bulkPlanEditForm, setBulkPlanEditForm] = useState<BulkPlanEditForm>({ planStartDate: '', planEndDate: '' })
+  const [savedPlanFilters, setSavedPlanFilters] = useState<SavedPlanFilters>(readSavedPlanFilters)
+  const [planActionMenu, setPlanActionMenu] = useState<PlanActionMenuState | null>(null)
+  const planActionMenuRef = useRef<HTMLDivElement | null>(null)
+  const planActionMenuId = useId()
   const { confirm, confirmDialog } = useConfirmDialog()
   const canReadOperationHistory = user
     ? hasStokaPermission(user, 'system.operation_logs.read', ['admin', 'planner'])
     : false
+  const canOpenPlanActionMenu = Boolean(onOpenPlanAmplification || canEdit || canReadOperationHistory)
   const templateFlow = useXlsxImport<TemplateImportSummary>({
     previewEndpoint: () => splitTemplateEndpoint('/api/customer-plan-split-templates/import/preview'),
     confirmEndpoint: () => splitTemplateEndpoint('/api/customer-plan-split-templates/import/confirm'),
@@ -308,17 +365,36 @@ export function PlanEntrySection({
     [customerId, data.customerPlans],
   )
   const currentPlanRows = useMemo(
-    () => customerPlanRows
+    () => prioritizeCustomerRows(customerPlanRows
       .filter((row) => row.lifecycleStatus !== 'expired')
-      .sort((left, right) => `${right.planStartDate}${right.createdAt}`.localeCompare(`${left.planStartDate}${left.createdAt}`)),
-    [customerPlanRows],
+      .sort((left, right) => `${right.planStartDate}${right.createdAt}`.localeCompare(`${left.planStartDate}${left.createdAt}`)), user),
+    [customerPlanRows, user],
   )
   const expiredPlanRows = useMemo(
-    () => customerPlanRows
+    () => prioritizeCustomerRows(customerPlanRows
       .filter((row) => row.lifecycleStatus === 'expired')
-      .sort((left, right) => `${right.planStartDate}${right.createdAt}`.localeCompare(`${left.planStartDate}${left.createdAt}`)),
-    [customerPlanRows],
+      .sort((left, right) => `${right.planStartDate}${right.createdAt}`.localeCompare(`${left.planStartDate}${left.createdAt}`)), user),
+    [customerPlanRows, user],
   )
+  const savedPlanProductOptions = useMemo(() => {
+    const productIds = new Set(customerPlanRows.map((row) => row.productId))
+    return data.products
+      .filter((row) => productIds.has(row.id))
+      .map((row) => ({ value: row.id, label: `${row.product_name}${row.specification ? ` ${row.specification}` : ''}` }))
+  }, [customerPlanRows, data.products])
+  const savedPlanMonthOptions = useMemo(() => {
+    const months = [...new Set(customerPlanRows.map((row) => row.planStartDate.slice(0, 7)))].sort().reverse()
+    return months.map((month) => ({
+      value: month,
+      label: formatPlanPeriod(`${month}-01`, monthEnd(`${month}-01`)),
+    }))
+  }, [customerPlanRows])
+  const savedPlanWarehouseOptions = useMemo(() => {
+    const warehouseIds = new Set(customerPlanRows.flatMap((row) => row.splits.map((split) => split.warehouseId)))
+    return data.warehouses
+      .filter((row) => warehouseIds.has(row.id))
+      .map((row) => ({ value: row.id, label: row.warehouse_name }))
+  }, [customerPlanRows, data.warehouses])
   const currentPlanIds = useMemo(() => currentPlanRows.map((row) => row.id), [currentPlanRows])
   const expiredPlanIds = useMemo(() => expiredPlanRows.map((row) => row.id), [expiredPlanRows])
   const currentPlanIdSet = useMemo(() => new Set(currentPlanIds), [currentPlanIds])
@@ -340,6 +416,8 @@ export function PlanEntrySection({
     setSelectedCurrentPlanIds([])
     setSelectedExpiredPlanIds([])
     setPlanBatchMode({ current: false, expired: false })
+    setBulkPlanEditIds([])
+    setPlanActionMenu(null)
   }, [customerId])
 
   useEffect(() => {
@@ -367,6 +445,42 @@ export function PlanEntrySection({
   useEffect(() => {
     setSelectedExpiredPlanIds((current) => pruneSelection(current, expiredPlanIds))
   }, [expiredPlanIds])
+
+  useEffect(() => {
+    if (canEdit) return
+    setBulkPlanTarget(null)
+    setBulkPlanEditIds([])
+    setPlanBatchMode({ current: false, expired: false })
+    setSelectedCurrentPlanIds([])
+    setSelectedExpiredPlanIds([])
+    setEditingPlan(null)
+    setShowPlanModal(false)
+    setShowTemplateManager(false)
+    setPlanActionMenu(null)
+  }, [canEdit])
+
+  useEffect(() => {
+    const validFilters = {
+      productId: savedPlanProductOptions.some((option) => option.value === savedPlanFilters.productId) ? savedPlanFilters.productId : '',
+      month: savedPlanMonthOptions.some((option) => option.value === savedPlanFilters.month) ? savedPlanFilters.month : '',
+      warehouseId: savedPlanWarehouseOptions.some((option) => option.value === savedPlanFilters.warehouseId) ? savedPlanFilters.warehouseId : '',
+    }
+    if (Object.keys(validFilters).some((key) => validFilters[key as keyof SavedPlanFilters] !== savedPlanFilters[key as keyof SavedPlanFilters])) {
+      setSavedPlanFilters(validFilters)
+    }
+    replaceSearchParams(savedPlanFilterUpdates(validFilters))
+  }, [savedPlanFilters, savedPlanProductOptions, savedPlanMonthOptions, savedPlanWarehouseOptions])
+
+  useEffect(() => {
+    const restoreFilters = () => setSavedPlanFilters(readSavedPlanFilters())
+    window.addEventListener('popstate', restoreFilters)
+    return () => window.removeEventListener('popstate', restoreFilters)
+  }, [])
+
+  const closePlanActionMenu = useCallback((restoreFocus = true) => {
+    if (restoreFocus) planActionMenu?.trigger?.focus({ preventScroll: true })
+    setPlanActionMenu(null)
+  }, [planActionMenu])
 
   useEffect(() => {
     if (!bulkPlanTarget) return
@@ -455,16 +569,10 @@ export function PlanEntrySection({
     else setSelectedExpiredPlanIds(update)
   }
 
-  function startBulkEditPlans(target: 'current' | 'expired') {
-    if (!selectedPlanIdsFor(target).length) return
-    setBulkPlanEditForm({ planStartDate: '', planEndDate: '' })
-    setBulkPlanTarget(target)
-  }
-
   async function saveBulkPlanEdit(event: React.FormEvent) {
     event.preventDefault()
-    if (!bulkPlanTarget) return
-    const ids = selectedPlanIdsFor(bulkPlanTarget)
+    if (!canEdit || !bulkPlanTarget) return
+    const ids = bulkPlanEditIds
     const patch: Record<string, string> = {}
     if (bulkPlanEditForm.planStartDate) patch.planStartDate = bulkPlanEditForm.planStartDate
     if (bulkPlanEditForm.planEndDate) patch.planEndDate = bulkPlanEditForm.planEndDate
@@ -482,6 +590,7 @@ export function PlanEntrySection({
       setForecastWarnings(result.forecastWarnings ?? [])
       await reload()
       setSelectedPlanIds(bulkPlanTarget, () => [])
+      setBulkPlanEditIds([])
       setBulkPlanTarget(null)
       setMessage(`已修改 ${ids.length} 条客户计划`)
     } catch (error) {
@@ -570,33 +679,25 @@ export function PlanEntrySection({
     )
   }
 
-  function splitDetails(row: CustomerPlanRow) {
-    if (row.splits.length === 0) return <span className="muted">尚未拆分到大仓</span>
-    return (
-      <div className="plan-warehouse-details">
-        {row.splits.map((split) => {
-          const persistedPct = Number(row.amplificationPct ?? 100)
-          const amplificationPct = Number.isFinite(persistedPct) && persistedPct >= 100 ? persistedPct : 100
-          const hasRemainingQuantity = split.remainingQtyTon !== undefined && split.remainingQtyTon !== null && split.remainingQtyTon !== ''
-          const remainingQtyTon = hasRemainingQuantity ? n(split.remainingQtyTon) : null
-          const extraQtyTon = remainingQtyTon === null ? null : Number((remainingQtyTon * (amplificationPct / 100 - 1)).toFixed(6))
-          const adjustedQtyTon = remainingQtyTon === null || extraQtyTon === null ? null : remainingQtyTon + extraQtyTon
-          const remaining = remainingQtyTon === null ? '待确认' : ton(remainingQtyTon)
-          const extra = extraQtyTon === null ? '待确认' : `+${ton(extraQtyTon)}`
-          const planned = adjustedQtyTon === null ? '待确认' : ton(adjustedQtyTon)
-          return (
-            <div className="plan-warehouse-details__row" key={split.warehouseId}>
-              <strong>{warehouseName(data, split.warehouseId)}</strong>
-              <span>原始计划 {ton(split.splitQtyTon)} 吨</span>
-              <span>剩余计划 {remaining}{remainingQtyTon === null ? '' : ' 吨'}</span>
-              <span>放大 {amplificationPct.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}%</span>
-              <span>放大新增 {extra}{extraQtyTon === null ? '' : ' 吨'}</span>
-              <span>调整后剩余 {planned}{adjustedQtyTon === null ? '' : ' 吨'}</span>
-            </div>
-          )
-        })}
-      </div>
-    )
+  function openPlanActionMenu(plan: CustomerPlanRow, position?: { clientX?: number; clientY?: number; rowElement?: HTMLTableRowElement; trigger?: 'keyboard' | 'pointer' }) {
+    const anchor = position?.rowElement?.getBoundingClientRect()
+    const left = position?.clientX ?? anchor?.left ?? 12
+    const top = position?.clientY ?? anchor?.bottom ?? 12
+    setPlanActionMenu({ plan, left, top, trigger: position?.rowElement, keyboardTriggered: position?.trigger === 'keyboard' })
+  }
+
+  function planMetrics(split: CustomerPlanRow['splits'][number] | null, plan: CustomerPlanRow) {
+    const persistedPct = Number(plan.amplificationPct ?? 100)
+    const amplificationPct = Number.isFinite(persistedPct) && persistedPct >= 100 ? persistedPct : 100
+    const hasRemainingQuantity = split?.remainingQtyTon !== undefined && split?.remainingQtyTon !== null && split?.remainingQtyTon !== ''
+    const remainingQtyTon = hasRemainingQuantity ? n(split?.remainingQtyTon) : null
+    const extraQtyTon = remainingQtyTon === null ? null : Number((remainingQtyTon * (amplificationPct / 100 - 1)).toFixed(6))
+    return {
+      original: split ? ton(split.splitQtyTon) : '待拆分',
+      remaining: remainingQtyTon === null ? '待确认' : ton(remainingQtyTon),
+      adjusted: remainingQtyTon === null || extraQtyTon === null ? '待确认' : ton(remainingQtyTon + extraQtyTon),
+      extra: extraQtyTon === null ? '待确认' : `+${ton(extraQtyTon)}`,
+    }
   }
 
   async function deleteTemplate(row: CustomerPlanSplitTemplateRow) {
@@ -646,8 +747,20 @@ export function PlanEntrySection({
   }
 
   function renderPlanTable(planRows: CustomerPlanRow[], empty: string, target: 'current' | 'expired') {
-    const visibleIds = target === 'current' ? currentPlanIds : expiredPlanIds
-    const selectedIds = selectedPlanIdsFor(target)
+    const matchingRows = flatPlanWarehouseRows(planRows).filter((row) => {
+      if (savedPlanFilters.productId && row.plan.productId !== savedPlanFilters.productId) return false
+      if (savedPlanFilters.month && row.plan.planStartDate.slice(0, 7) !== savedPlanFilters.month) return false
+      if (savedPlanFilters.warehouseId && row.split?.warehouseId !== savedPlanFilters.warehouseId) return false
+      return true
+    })
+    const firstVisiblePlanRows = new Set<string>()
+    const tableRows = matchingRows.map((row) => {
+      const isPlanFirstRow = !firstVisiblePlanRows.has(row.planId)
+      firstVisiblePlanRows.add(row.planId)
+      return { ...row, isPlanFirstRow }
+    })
+    const visibleIds = [...new Set(tableRows.map((row) => row.planId))]
+    const selectedIds = selectedPlanIdsFor(target).filter((id) => visibleIds.includes(id))
     const selectedIdSet = new Set(selectedIds)
     const allSelected = visibleIds.length > 0 && selectedIds.length === visibleIds.length
     const isBatchMode = planBatchMode[target]
@@ -668,8 +781,10 @@ export function PlanEntrySection({
           </div>
         ) : null}
         <DataTable
-        rows={planRows as unknown as Record<string, unknown>[]}
+        ariaLabel={target === 'current' ? '已保存计划' : '历史计划'}
+        rows={tableRows}
         empty={empty}
+        controlsPosition="bottom"
         bulkSelection={canEdit && isBatchMode ? {
           selectAllLabel: target === 'current' ? '选择全部当前计划' : '选择全部历史计划',
           selectedCount: selectedIds.length,
@@ -678,74 +793,97 @@ export function PlanEntrySection({
           disabled: !visibleIds.length || Boolean(editingPlan) || Boolean(bulkPlanTarget),
           onToggleAll: () => setSelectedPlanIds(target, (current) => toggleAllSelection(current, visibleIds)),
           actions: [
-            { key: 'edit-plans', label: '修改所选计划', icon: <Edit3 size={15} />, disabled: !selectedIds.length || busy || Boolean(editingPlan), onClick: () => startBulkEditPlans(target) },
+            { key: 'edit-plans', label: '修改所选计划', icon: <Edit3 size={15} />, disabled: !selectedIds.length || busy || Boolean(editingPlan), onClick: () => {
+              setBulkPlanEditForm({ planStartDate: '', planEndDate: '' })
+              setBulkPlanEditIds(selectedIds)
+              setBulkPlanTarget(target)
+            } },
           ],
         } : undefined}
         rowClassName={(row) => {
-          const plan = row as unknown as CustomerPlanRow
-          return plan.lifecycleStatus === 'expired' ? 'data-row--muted' : undefined
+          const planRow = row as SavedPlanWarehouseRow
+          return [
+            planRow.plan.lifecycleStatus === 'expired' ? 'data-row--muted' : undefined,
+            planRow.isPlanFirstRow ? 'plan-warehouse-row--first' : undefined,
+          ].filter(Boolean).join(' ') || undefined
         }}
+        rowPopupState={canOpenPlanActionMenu ? (row) => ({ hasPopup: 'menu', expanded: planActionMenu?.plan.id === (row as SavedPlanWarehouseRow).planId, controls: planActionMenu ? planActionMenuId : undefined }) : undefined}
+        onRowClick={canOpenPlanActionMenu ? (row, meta) => openPlanActionMenu((row as SavedPlanWarehouseRow).plan, meta) : undefined}
+        onRowContextMenu={canOpenPlanActionMenu ? (row, meta?: DataTableRowClickMeta) => openPlanActionMenu((row as SavedPlanWarehouseRow).plan, meta) : undefined}
         columns={[
           ...(canEdit && isBatchMode ? [{ key: 'select', title: '选择', width: 'compact-control' as const, render: (row: Record<string, unknown>) => {
-            const plan = row as unknown as CustomerPlanRow
-            return <Checkbox ariaLabel={`选择计划 ${plan.id}`} checked={selectedIdSet.has(plan.id)} disabled={Boolean(editingPlan) || Boolean(bulkPlanTarget)} onCheckedChange={() => setSelectedPlanIds(target, (current) => toggleSelection(current, plan.id))} />
+            const planRow = row as SavedPlanWarehouseRow
+            return planRow.isPlanFirstRow
+              ? <Checkbox ariaLabel={`选择客户计划：${data.customers.find((customer) => customer.id === planRow.plan.customerId)?.customer_name ?? '客户待确认'} · ${formatPlanPeriod(planRow.plan.planStartDate, planRow.plan.planEndDate)} · ${productName(data, planRow.plan.productId)}`} checked={selectedIdSet.has(planRow.planId)} disabled={Boolean(editingPlan) || Boolean(bulkPlanTarget)} onCheckedChange={() => setSelectedPlanIds(target, (current) => toggleSelection(current, planRow.planId))} />
+              : <span className="plan-selection-placeholder" aria-hidden="true" />
           } }] : []),
-          { key: 'plan', title: '已保存计划', width: 'identity', render: (row) => (
-            <div className="plan-identity-cell">
-              <strong>{productName(data, String(row.productId))}</strong>
-              <span>{data.customers.find((customer) => customer.id === String(row.customerId))?.customer_name ?? String(row.customerId)}</span>
-              <span>{formatPlanPeriod(String(row.planStartDate), String(row.planEndDate))}</span>
-            </div>
-          ) },
-          { key: 'split', title: '大仓计划放大', width: 'wide-content', render: (row) => splitDetails(row as unknown as CustomerPlanRow) },
-          { key: 'qty', title: '计划总量', width: 'quantity', render: (row) => {
-            const product = data.products.find((productRow) => productRow.id === String(row.productId))
-            const packageUnit = productPackageUnit(product)
-            return <div className="plan-identity-cell"><strong>{ton(row.totalQtyTon)} 吨</strong><span>{Number(row.totalBoxQty ?? 0).toLocaleString('zh-CN')} {packageUnit}</span><span>包装规格 {packagingSpecification(product)}</span></div>
-          } },
-          { key: 'lifecycle', title: '状态 / 订单接管', width: 'status', render: (row) => <div className="plan-identity-cell">{lifecycleCell(row as unknown as CustomerPlanRow)}{takeoverCell(row as unknown as CustomerPlanRow)}</div> },
-          { key: 'action', title: '操作', width: 'compact-control', render: (row) => {
-            const plan = row as unknown as CustomerPlanRow
+          { key: 'plan', title: '客户 / 计划', width: 'identity', render: (row) => {
+            const planRow = row as SavedPlanWarehouseRow
+            if (!planRow.isPlanFirstRow) return null
+            const product = data.products.find((productRow) => productRow.id === planRow.plan.productId)
             return (
-              <RowActions>
-                <PermissionGate allowed={canReadOperationHistory}>
-                  <IconButton
-                    icon={<History size={14} />}
-                    label="查看计划历史"
-                    onClick={() => setHistoryTarget({
-                      objectType: 'customer_plan',
-                      objectId: plan.id,
-                      title: '客户计划操作历史',
-                    })}
-                  />
-                </PermissionGate>
-                {canEdit ? <IconButton disabled={Boolean(editingPlan) || busy || Boolean(bulkPlanTarget)} icon={<Edit3 size={14} />} label="编辑计划" onClick={() => startEditPlan(plan)} /> : null}
-              </RowActions>
+              <div className="plan-identity-cell">
+                <strong className="plan-customer-name">{data.customers.find((customer) => customer.id === planRow.plan.customerId)?.customer_name ?? '客户待确认'}</strong>
+                <span>{formatPlanPeriod(planRow.plan.planStartDate, planRow.plan.planEndDate)}</span>
+                <span className="plan-product-name">{productName(data, planRow.plan.productId)}{product?.specification ? <small>· {product.specification}</small> : null}</span>
+              </div>
             )
+          } },
+          { key: 'warehouse', title: '仓库', groupTitle: '大仓拆分', width: 'identity', render: (row) => {
+            const planRow = row as SavedPlanWarehouseRow
+            return planRow.split ? warehouseName(data, planRow.split.warehouseId) : '尚未拆分'
+          } },
+          { key: 'original', title: '原始计划', titleContent: <>原始计划 <small className="plan-metric-unit">吨</small></>, groupTitle: '大仓拆分', width: 'quantity', render: (row) => planMetrics((row as SavedPlanWarehouseRow).split, (row as SavedPlanWarehouseRow).plan).original },
+          { key: 'remaining', title: '剩余计划', titleContent: <>剩余计划 <small className="plan-metric-unit">吨</small></>, groupTitle: '放大预测', width: 'quantity', render: (row) => planMetrics((row as SavedPlanWarehouseRow).split, (row as SavedPlanWarehouseRow).plan).remaining },
+          { key: 'ratio', title: '放大比例', titleContent: <>放大比例 <small className="plan-metric-unit">%</small></>, groupTitle: '放大预测', width: 'quantity', render: (row) => {
+            const planRow = row as SavedPlanWarehouseRow
+            const ratio = Number(planRow.plan.amplificationPct ?? 100)
+            const label = `${Number.isFinite(ratio) && ratio >= 100 ? ratio.toLocaleString('zh-CN', { maximumFractionDigits: 2 }) : '100'}%`
+            return onOpenPlanAmplification ? <TextAction onClick={() => onOpenPlanAmplification({ planId: planRow.plan.id, customerId: planRow.plan.customerId })}>{label}</TextAction> : label
+          } },
+          { key: 'adjusted', title: '调整后剩余', titleContent: <>调整后剩余 <small className="plan-metric-unit">吨</small></>, groupTitle: '放大预测', width: 'quantity', render: (row) => planMetrics((row as SavedPlanWarehouseRow).split, (row as SavedPlanWarehouseRow).plan).adjusted },
+          { key: 'extra', title: '放大新增', titleContent: <>放大新增 <small className="plan-metric-unit">吨</small></>, groupTitle: '放大预测', width: 'quantity', render: (row) => planMetrics((row as SavedPlanWarehouseRow).split, (row as SavedPlanWarehouseRow).plan).extra },
+          { key: 'lifecycle', title: '状态 / 接管', groupTitle: '状态', width: 'status', render: (row) => {
+            const planRow = row as SavedPlanWarehouseRow
+            return planRow.isPlanFirstRow ? <div className="plan-identity-cell">{lifecycleCell(planRow.plan)}{takeoverCell(planRow.plan)}</div> : null
           } },
         ]}
         />
+        <div className="plan-table-filters" role="group" aria-label={target === 'current' ? '已保存计划筛选' : '历史计划筛选'}>
+          <ChoiceSelectControl label="产品" ariaLabel={target === 'current' ? '筛选计划产品' : '筛选历史计划产品'} selectedValues={savedPlanFilters.productId ? [savedPlanFilters.productId] : []} onSelectedValuesChange={(values) => setSavedPlanFilters((current) => ({ ...current, productId: values[0] ?? '' }))} options={savedPlanProductOptions} allLabel="全部产品" />
+          <ChoiceSelectControl label="月份" ariaLabel={target === 'current' ? '筛选计划月份' : '筛选历史计划月份'} selectedValues={savedPlanFilters.month ? [savedPlanFilters.month] : []} onSelectedValuesChange={(values) => setSavedPlanFilters((current) => ({ ...current, month: values[0] ?? '' }))} options={savedPlanMonthOptions} allLabel="全部月份" />
+          <ChoiceSelectControl label="仓库" ariaLabel={target === 'current' ? '筛选计划仓库' : '筛选历史计划仓库'} selectedValues={savedPlanFilters.warehouseId ? [savedPlanFilters.warehouseId] : []} onSelectedValuesChange={(values) => setSavedPlanFilters((current) => ({ ...current, warehouseId: values[0] ?? '' }))} options={savedPlanWarehouseOptions} allLabel="全部仓库" />
+        </div>
       </div>
     )
   }
 
   const headerActions = useMemo(() => {
-    if (!canEdit || isAllCustomers) return null
+    if (!canEdit && !onOpenPlanAmplification) return null
     return (
       <>
-        <Button
-          icon={<Settings size={15} />}
-          onClick={() => {
-            templateFlow.reset()
-            setShowTemplateManager(true)
-          }}
-        >
-          管理分摊模板
-        </Button>
-        <Button icon={<Plus size={15} />} variant="primary" onClick={() => setShowPlanModal(true)}>新增计划</Button>
+        {onOpenPlanAmplification ? (
+          <Button icon={<ZoomIn size={15} />} onClick={() => onOpenPlanAmplification({ customerId: isAllCustomers ? undefined : customerId })}>
+            {canEdit ? '计划放大设置' : '查看计划放大设置'}
+          </Button>
+        ) : null}
+        {canEdit && !isAllCustomers ? (
+          <>
+            <Button
+              icon={<Settings size={15} />}
+              onClick={() => {
+                templateFlow.reset()
+                setShowTemplateManager(true)
+              }}
+            >
+              管理分摊模板
+            </Button>
+            <Button icon={<Plus size={15} />} variant="primary" onClick={() => setShowPlanModal(true)}>新增计划</Button>
+          </>
+        ) : null}
       </>
     )
-  }, [canEdit, isAllCustomers])
+  }, [canEdit, customerId, isAllCustomers, onOpenPlanAmplification])
 
   useLayoutEffect(() => {
     onHeaderActions?.(headerActions)
@@ -755,6 +893,58 @@ export function PlanEntrySection({
   return (
     <>
       <Message value={message} />
+      <FloatingPopover
+          anchorPoint={planActionMenu ? { x: planActionMenu.left ?? 12, y: planActionMenu.top ?? 12 } : undefined}
+          className="plan-row-menu"
+          contentRef={planActionMenuRef}
+          id={planActionMenuId}
+          initialFocus={planActionMenu?.keyboardTriggered ?? false}
+          label="计划操作菜单"
+          open={Boolean(planActionMenu)}
+          role="menu"
+          width={240}
+          onClose={() => closePlanActionMenu()}
+        >
+          {planActionMenu ? <>{canEdit ? (
+            <Button
+              disabled={Boolean(editingPlan) || busy || Boolean(bulkPlanTarget)}
+              icon={<Edit3 size={15} />}
+              onClick={() => {
+                startEditPlan(planActionMenu.plan)
+                closePlanActionMenu()
+              }}
+              role="menuitem"
+            >
+              编辑计划
+            </Button>
+          ) : null}
+          {onOpenPlanAmplification ? (
+            <Button
+              icon={<ZoomIn size={15} />}
+              onClick={() => {
+                onOpenPlanAmplification({ planId: planActionMenu.plan.id, customerId: planActionMenu.plan.customerId })
+                closePlanActionMenu()
+              }}
+              role="menuitem"
+            >
+              计划放大
+            </Button>
+          ) : null}
+          <PermissionGate allowed={canReadOperationHistory}>
+            <Button
+              icon={<History size={15} />}
+              onClick={() => {
+                setHistoryTarget({ objectType: 'customer_plan', objectId: planActionMenu.plan.id, title: '客户计划操作历史' })
+                closePlanActionMenu()
+              }}
+              role="menuitem"
+            >
+              查看计划历史
+            </Button>
+          </PermissionGate>
+          <p>计划删除请在飞书完成后同步。</p>
+          </> : null}
+        </FloatingPopover>
       <Modal title="分摊模板管理" open={showTemplateManager} onClose={() => setShowTemplateManager(false)}>
           <Stack compact>
             <DataTable
@@ -808,13 +998,16 @@ export function PlanEntrySection({
           </Stack>
         </Modal>
         <Modal title="修改所选计划" open={Boolean(bulkPlanTarget)} onClose={() => {
-          if (!busy) setBulkPlanTarget(null)
+          if (!busy) {
+            setBulkPlanTarget(null)
+            setBulkPlanEditIds([])
+          }
         }}>
           <FormGrid onSubmit={(event) => void saveBulkPlanEdit(event)}>
-            <FormSummary>共同修改当前表中已选择的 {bulkPlanTarget ? selectedPlanIdsFor(bulkPlanTarget).length : 0} 条计划；留空字段不会修改。</FormSummary>
+            <FormSummary>共同修改当前表中已选择的 {bulkPlanEditIds.length} 条计划；留空字段不会修改。</FormSummary>
             <Field label="计划开始" type="date" value={bulkPlanEditForm.planStartDate} onChange={(planStartDate) => setBulkPlanEditForm((current) => ({ ...current, planStartDate }))} />
             <Field label="计划结束" type="date" value={bulkPlanEditForm.planEndDate} onChange={(planEndDate) => setBulkPlanEditForm((current) => ({ ...current, planEndDate }))} />
-            <FormActions><Button disabled={busy} type="submit" variant="primary">修改所选计划</Button><Button disabled={busy} onClick={() => setBulkPlanTarget(null)}>取消</Button></FormActions>
+            <FormActions><Button disabled={busy} type="submit" variant="primary">修改所选计划</Button><Button disabled={busy} onClick={() => { setBulkPlanTarget(null); setBulkPlanEditIds([]) }}>取消</Button></FormActions>
           </FormGrid>
         </Modal>
         <Modal className="plan-entry-modal" title="新增计划" open={showPlanModal} onClose={() => setShowPlanModal(false)}>
@@ -1028,7 +1221,7 @@ export function PlanEntrySection({
           </Panel>
         ) : null}
         <div id={PLAN_TABLE_PANEL_ID}>
-          <Panel title="已保存计划" hint="直接查看每个大仓的原始计划、剩余计划和放大新增量；调整后剩余是预测需求，不是实际库存。删除请在飞书完成后同步。">
+          <Panel title="已保存计划" titleHint="调整后剩余表示预测需求，不是实际库存。计划删除请在飞书完成后同步。">
             {renderPlanTable(currentPlanRows, '当前客户暂无有效计划', 'current')}
           </Panel>
           {expiredPlanRows.length > 0 ? (

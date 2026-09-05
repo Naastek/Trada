@@ -2,7 +2,7 @@ import { ChevronRight, GripVertical, Pencil, Plus, Save, Search, Trash2 } from '
 import { useEffect, useMemo, useState } from 'react'
 import { Button, TextAction } from '@trada/ui/controls'
 import { CheckboxField, SelectField } from '@trada/ui/form'
-import { useConfirmDialog } from '@trada/ui/surfaces'
+import { HelpTip, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState } from '@trada/ui/states'
 import { deleteItemType, isRuleWritePartialFailure, saveItemType, type ItemType, type RuleCategory } from '../api/client'
 
@@ -229,7 +229,7 @@ export function RuleWorkspace({ categories, itemTypes, onRefresh, onEditCategory
     </aside>
 
     <section className="rule-canvas">
-      <header><div><h2 title={selectedCategory?.name}>{selectedCategory?.name ?? '请选择类目'}</h2><span>按已保存的开票项目和关键词自动归类。</span></div><div className="row-actions">{selectedCategory ? <TextAction icon={<Pencil size={14} />} onClick={() => onEditCategory(selectedCategory)}>编辑类目</TextAction> : null}{selectedCategory?.is_custom ? <TextAction danger icon={<Trash2 size={14} />} onClick={() => onDeleteCategory(selectedCategory)}>删除类目</TextAction> : null}</div></header>
+      <header><div><h2 title={selectedCategory?.name}>{selectedCategory?.name ?? '请选择类目'}</h2><HelpTip content="按已保存的开票项目和关键词自动归类。" label="分类规则说明" /></div><div className="row-actions">{selectedCategory ? <TextAction icon={<Pencil size={14} />} onClick={() => onEditCategory(selectedCategory)}>编辑类目</TextAction> : null}{selectedCategory?.is_custom ? <TextAction danger icon={<Trash2 size={14} />} onClick={() => onDeleteCategory(selectedCategory)}>删除类目</TextAction> : null}</div></header>
       <div className="rule-flow-label"><span>当发票包含以下开票条目或关键词</span><ChevronRight aria-hidden="true" size={15} /><strong>自动归入「{selectedCategory?.name ?? '-'}」</strong></div>
       {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
       <div className="rule-item-grid">{categoryItems.map((item) => <article className={item.key === selectedItem?.key && draft?.originalKey ? 'rule-item-card rule-item-card--active' : 'rule-item-card'} key={item.key}><button aria-label={`查看开票条目 ${item.key}`} type="button" onClick={() => void selectItem(item)}><GripVertical aria-hidden="true" size={15} /><span><strong title={item.key}>{item.key}</strong><small title={item.keywords.join('、')}>{item.keywords.slice(0, 4).join('、') || '尚未配置关键词'}</small></span></button></article>)}{categoryItems.length === 0 ? <EmptyState message="本类目还没有开票条目，可直接新建。" /> : null}<button aria-label="新建开票条目" className="rule-item-create" type="button" onClick={() => void createItem()}><Plus aria-hidden="true" size={18} /><span>新建开票条目</span><small>补充项目名称和识别关键词</small></button></div>

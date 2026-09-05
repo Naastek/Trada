@@ -1,16 +1,20 @@
 // @vitest-environment jsdom
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData, type User } from '../../types'
-import { requestJson } from '../../api/client'
+import { putJson, requestJson } from '../../api/client'
 import { DemandOrderPage } from './DemandOrderPage'
 import { readDemandOrderCustomerId } from '../../demandOrderQuery'
+import { todayLocalDate } from '../../utils/format'
+import { ToastProvider } from '@trada/ui/toast'
+import { STOKA_TOAST_EVENT } from '../../components/toastEvents'
 
 vi.mock('../../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/client')>()
   return {
     ...actual,
+    putJson: vi.fn(),
     downloadXlsx: vi.fn(async () => undefined),
     requestJson: vi.fn(async (url: string, init?: RequestInit) => {
       if (url.startsWith('/api/plan-order-comparison')) return {
@@ -157,6 +161,34 @@ describe('DemandOrderPage workspace', () => {
     expect(screen.queryByText('2026/05/05')).not.toBeInTheDocument()
   })
 
+  it('shows one legible main metric per card and keeps historical orders out of pending shipments', () => {
+    render(<DemandOrderPage data={data} reload={async () => undefined} />)
+    const summary = screen.getByRole('group', { name: '计划与订单概览' })
+    const cards = within(summary).getAllByRole('button')
+    expect(cards).toHaveLength(4)
+    expect(within(summary).getByRole('button', { name: '未过期计划，1 条，查看计划' })).toBeInTheDocument()
+    expect(within(summary).getByRole('button', { name: '待出货订单，0 吨，查看订单' })).toBeInTheDocument()
+    expect(within(summary).getByRole('button', { name: '本周待出货，0 吨，查看订单' })).toBeInTheDocument()
+    for (const card of cards) {
+      expect(card.querySelectorAll('strong')).toHaveLength(1)
+      expect(card.getAttribute('aria-label')).not.toContain('[object Object]')
+      expect(card.querySelector('.plan-metric-unit')).not.toBeNull()
+    }
+  })
+
+  it.each([
+    { mode: 'unknown', known: false, shortage: null, extraUnknown: false, expected: '待确认' },
+    { mode: 'covered', known: true, shortage: '0.000', extraUnknown: false, expected: '0吨' },
+    { mode: 'partial', known: true, shortage: '4.000', extraUnknown: true, expected: '≥ 4吨' },
+  ])('distinguishes $mode order coverage without treating missing results as zero', ({ known, shortage, extraUnknown, expected }) => {
+    const order = { ...data.actualPickups[0], outboundDate: todayLocalDate(), isExpired: false, coverageKnown: known, coverageShortageQtyTon: shortage, hasCoverageRisk: Number(shortage) > 0 }
+    const rows = extraUnknown ? [order, { ...order, id: 'ORDER-UNKNOWN', coverageKnown: false, coverageShortageQtyTon: null, hasCoverageRisk: false }] : [order]
+    render(<DemandOrderPage data={{ ...data, actualPickups: rows }} reload={async () => undefined} />)
+    const card = screen.getByRole('button', { name: /未来两周缺口/ })
+    expect(card.querySelector('strong')).toHaveTextContent(expected)
+    expect(card).not.toHaveClass('summary-strip__item--ok')
+  })
+
   it('hides the order section without outbound permission and does not grant write actions', () => {
     render(
       <DemandOrderPage
@@ -236,7 +268,7 @@ describe('DemandOrderPage workspace', () => {
     expect(onOpenFeishuSettings).not.toHaveBeenCalled()
   })
 
-  it('shows all authorized customers in both plan and order tables without saving that selection as default', async () => {
+  it('shows all authorized customers and allows explicitly saving that selection as default', async () => {
     const user = userEvent.setup()
     render(<DemandOrderPage data={data} reload={async () => undefined} />)
     await user.click(within(screen.getByRole('group', { name: '客户' })).getByRole('button', { name: '全部客户' }))
@@ -244,6 +276,80 @@ describe('DemandOrderPage workspace', () => {
     expect(readDemandOrderCustomerId()).toBe('__all_customers__')
     expect(screen.getAllByText('塔斯汀').length).toBeGreaterThanOrEqual(2)
     expect(screen.getAllByText('正新鸡排').length).toBeGreaterThanOrEqual(2)
-    expect(screen.getByRole('button', { name: '设为默认客户' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '设为默认客户' })).toBeEnabled()
+  })
+
+  it('opens multiple personal defaults together and orders the customer selector by saved priority', async () => {
+    const interaction = userEvent.setup()
+    const withThirdCustomer: AppData = {
+      ...data,
+      customers: [...data.customers, { id: 'CUST-003', customer_code: 'CUST-003', customer_name: '示例客户丙' }],
+      customerPlans: [...data.customerPlans, { ...data.customerPlans[0], id: 'PLAN-THIRD', customerId: 'CUST-003' }],
+      actualPickups: [...data.actualPickups, { ...data.actualPickups[0], id: 'ORDER-THIRD', customerId: 'CUST-003' }],
+    }
+    render(<DemandOrderPage data={withThirdCustomer} reload={async () => undefined} user={{
+      id: 'PREF-USER', username: 'preferences', displayName: '示例', role: 'planner',
+      defaultCustomerId: 'CUST-002', defaultCustomerIds: ['CUST-002', 'CUST-001'],
+      responsibleCustomerIds: ['CUST-003'],
+    }} />)
+    expect(readDemandOrderCustomerId()).toBe('__default_customers__')
+    expect(screen.getByRole('button', { name: '我的默认客户 · 默认' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '已是默认客户' })).toBeDisabled()
+    expect(within(screen.getByRole('group', { name: '客户' })).getAllByRole('button').map((button) => button.textContent)).toEqual([
+      '全部客户', '我的默认客户 · 默认', '正新鸡排', '塔斯汀', '示例客户丙',
+    ])
+    expect(screen.getAllByRole('row').some((row) => row.textContent?.includes('示例客户丙'))).toBe(false)
+    await interaction.click(screen.getByRole('button', { name: '全部客户' }))
+    expect(screen.getAllByRole('row').some((row) => row.textContent?.includes('示例客户丙'))).toBe(true)
+    await interaction.click(screen.getByRole('button', { name: '我的默认客户 · 默认' }))
+    expect(screen.getAllByRole('row').some((row) => row.textContent?.includes('示例客户丙'))).toBe(false)
+  })
+
+  it('saves all customers, marks the saved default, and opens it on a fresh visit', async () => {
+    const interaction = userEvent.setup()
+    const preferences = { defaultCustomerId: null, defaultAllCustomers: true }
+    vi.mocked(putJson).mockResolvedValueOnce(preferences)
+    const onUserPreferencesChange = vi.fn()
+    const account: User = { id: 'TEST-DEFAULT', username: 'test-default', displayName: '示例', role: 'planner', defaultCustomerId: 'CUST-001' }
+    const view = render(<DemandOrderPage data={data} reload={async () => undefined} user={account} onUserPreferencesChange={onUserPreferencesChange} />)
+    expect(screen.getByRole('button', { name: '已是默认客户' })).toBeDisabled()
+    await interaction.click(within(screen.getByRole('group', { name: '客户' })).getByRole('button', { name: '全部客户' }))
+    await interaction.click(screen.getByRole('button', { name: '设为默认客户' }))
+    await waitFor(() => expect(putJson).toHaveBeenCalledWith('/api/user-preferences/default-customer', { customerId: null }))
+    expect(onUserPreferencesChange).toHaveBeenCalledWith(preferences)
+    expect(screen.getByRole('button', { name: '已是默认客户' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '全部客户 · 默认' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('region', { name: '客户上下文' }).parentElement).toHaveClass('plan-customer-preference--default')
+
+    view.unmount()
+    window.history.replaceState(null, '', '/trada/stoka/?view=demands')
+    render(<DemandOrderPage data={data} reload={async () => undefined} user={{ ...account, ...preferences }} />)
+    expect(readDemandOrderCustomerId()).toBe('__all_customers__')
+    expect(screen.getByRole('button', { name: '全部客户 · 默认' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '已是默认客户' })).toBeDisabled()
+
+    vi.mocked(putJson).mockResolvedValueOnce({ defaultCustomerId: 'CUST-002', defaultAllCustomers: false })
+    await interaction.click(within(screen.getByRole('group', { name: '客户' })).getByRole('button', { name: '正新鸡排' }))
+    expect(screen.getByRole('region', { name: '客户上下文' }).parentElement).not.toHaveClass('plan-customer-preference--default')
+    await interaction.click(screen.getByRole('button', { name: '设为默认客户' }))
+    expect(putJson).toHaveBeenLastCalledWith('/api/user-preferences/default-customer', { customerId: 'CUST-002' })
+    expect(screen.getByRole('button', { name: '正新鸡排 · 默认' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '已是默认客户' })).toBeDisabled()
+  })
+
+  it('disables repeated saves while pending and preserves the old default on failure', async () => {
+    const interaction = userEvent.setup()
+    let rejectSave!: (error: Error) => void
+    vi.mocked(putJson).mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectSave = reject }))
+    const onUserPreferencesChange = vi.fn()
+    render(<ToastProvider eventName={STOKA_TOAST_EVENT}><DemandOrderPage data={data} reload={async () => undefined} onUserPreferencesChange={onUserPreferencesChange} /></ToastProvider>)
+    await interaction.click(screen.getByRole('button', { name: '全部客户' }))
+    await interaction.click(screen.getByRole('button', { name: '设为默认客户' }))
+    expect(screen.getByRole('button', { name: '正在保存' })).toBeDisabled()
+    await act(async () => rejectSave(new Error('示例保存失败')))
+    expect(screen.getByText('示例保存失败')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '设为默认客户' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: '全部客户 · 默认' })).not.toBeInTheDocument()
+    expect(onUserPreferencesChange).not.toHaveBeenCalled()
   })
 })

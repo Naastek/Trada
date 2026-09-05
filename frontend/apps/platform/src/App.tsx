@@ -145,7 +145,7 @@ function PassAuthSidebar({ account, collapsed, loggingOut, view, onLogout, onTog
 
 function ModuleAccessCard({ account }: { account: CurrentAccount }) {
   return (
-    <Panel title="平台开通状态">
+    <Panel title="平台开通状态" titleHint="显示共享 App 开通开关。实际能否进入还取决于账号状态、密码修改要求和模块资料状态。">
       <div className="account-module-grid">
         {MODULES.map((module) => {
           const enabled = moduleGrantEnabled(account, module.key)

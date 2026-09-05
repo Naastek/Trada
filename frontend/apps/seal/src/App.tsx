@@ -42,7 +42,7 @@ import {
 } from '@trada/ui/authScreens'
 import { Button, ButtonLink, IconButton, TextAction, TextActionLink } from '@trada/ui/controls'
 import { CheckboxField, FileInput, SearchField, SelectField } from '@trada/ui/form'
-import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
+import { HelpTip, Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { TableEmptyState } from '@trada/ui/table'
 import { ErrorState } from '@trada/ui/states'
@@ -2839,7 +2839,7 @@ export default function App() {
             <aside aria-label="操作细节" className="workspace-side-panel panel">
               {activeCase?.source === 'feishu' ? (
                 <section className="side-panel-section">
-                  <div className="panel-heading"><h2>飞书审批信息</h2></div>
+                  <div className="panel-heading"><h2>飞书审批信息</h2><HelpTip content="申请信息和附件来自已通过的飞书审批，仅供核对。" label="飞书审批信息说明" /></div>
                   <dl className="feishu-approval-summary">
                     <div><dt>用印标题</dt><dd>{activeCase.title || '-'}</dd></div>
                     <div><dt>用印事由</dt><dd>{activeCase.sealReason || '-'}</dd></div>
@@ -2847,7 +2847,6 @@ export default function App() {
                     <div><dt>审批附件</dt><dd>{activeCase.sourceFileName || '-'}</dd></div>
                     <div><dt>审批编号</dt><dd>{activeCase.feishuInstanceCode || '-'}</dd></div>
                   </dl>
-                  <p className="field-hint feishu-approval-hint">申请信息和附件来自已通过的飞书审批，仅用于核对。</p>
                   {activeFeishuBatch ? (
                     <div className="feishu-batch-summary">
                       <strong>批次进度</strong>
@@ -2873,7 +2872,7 @@ export default function App() {
                         onChange={(event) => setCaseForm({ sealReason: event.target.value })}
                       />
                     </label>
-                    <span className="field-hint">第一行会作为草稿箱和归档记录标题。</span>
+                    <HelpTip content="第一行会作为草稿箱和归档记录标题。" label="用印标题与事由说明" />
                   </div>
                 </section>
               )}
@@ -2919,12 +2918,13 @@ export default function App() {
               ) : null}
 
               <section className="side-panel-section">
-                <div className="panel-heading">
-                  <h2>用印工具</h2>
-                </div>
+                  <div className="panel-heading">
+                    <h2>用印工具</h2>
+                    {activeCase?.source === 'feishu' ? <HelpTip content="选择普通章或骑缝章后，可在文件中移动并调整大小、角度。" label="用印工具说明" /> : null}
+                  </div>
                 {activeCase?.source === 'feishu' ? (
                   <div className="tool-section approved-stamp-tools">
-                    <p className="field-hint">审批指定印章只能用于本任务。选择普通章或骑缝章后，在文件中移动并调整大小、角度。</p>
+                    <p className="field-hint">审批指定印章只能用于本任务。</p>
                     {enabledAssets.length > 0 ? enabledAssets.map((asset) => (
                       <div className="approved-stamp-tool" key={asset.id}>
                         <strong>{asset.name}</strong>
@@ -3296,13 +3296,12 @@ export default function App() {
               <LoadingState message="正在加载飞书集成配置..." />
             ) : (
               <>
-                <Panel title="飞书连接" hint="一个 Seal 可以连接多个飞书租户；每个连接分别维护审批字段、公司印章和用户匹配。">
+                <Panel title="飞书连接" titleHint="一个 Seal 可以连接多个飞书租户；每个连接分别维护审批字段、公司印章和用户匹配。">
                   <div className="feishu-connection-summary">
                     <div className="feishu-connection-count" aria-label={`已配置 ${feishuAdmin.connections.length} 个飞书连接`}>
                       <strong>{feishuAdmin.connections.length}</strong>
                       <span>个连接</span>
                     </div>
-                    <span className="muted">从 0 开始点击“新建连接”，在弹窗中完成该飞书的全部配置。</span>
                   </div>
                   {feishuAdmin.connections.length === 0 ? (
                     <div className="feishu-empty-state">
@@ -3341,7 +3340,7 @@ export default function App() {
                   onClose={isSaving ? () => undefined : () => void closeFeishuConnectionConfig()}
                 >
                   <div className="feishu-config-modal__body">
-                  <Panel title="1. 基础连接" hint="填写企业自建应用信息并验证。密钥只会加密保存，不会回显。">
+                  <Panel title="1. 基础连接" titleHint="填写企业自建应用信息并验证。密钥只会加密保存，不会回显。">
                   <form className="feishu-connection-form" onSubmit={(event) => { event.preventDefault(); void saveCurrentFeishuConnection() }}>
                   <div className="feishu-field-grid feishu-connection-fields">
                     <label>连接 ID<input disabled={!creatingFeishuConnection && Boolean(selectedFeishuConnectionId)} placeholder="tenant-a" value={feishuConnectionForm.id} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, id: event.target.value }))} /></label>
@@ -3381,7 +3380,7 @@ export default function App() {
                 </Panel>
 
                 {selectedFeishuConnection ? <>
-                <Panel title="2. 审批字段匹配" hint="从当前飞书审批定义中选择控件，流程调整后可刷新并重新匹配。">
+                <Panel title="2. 审批字段匹配" titleHint="从当前飞书审批定义中选择控件，流程调整后可刷新并重新匹配。">
                   <div className="feishu-option-source">
                     <span>{feishuApprovalOptionsLoading
                       ? '正在从飞书读取审批定义…'
@@ -3412,7 +3411,7 @@ export default function App() {
                   </div>
                 </Panel>
 
-                <Panel title="3. 公司主体匹配" hint="飞书公司主体选项 → Seal 印章文件夹；名称直接采用飞书选项，不再重复填写。">
+                <Panel title="3. 公司主体匹配" titleHint="飞书公司主体选项对应 Seal 印章文件夹；名称直接采用飞书选项，不再重复填写。">
                   <p className="muted">{feishuCompanyControl
                     ? `已读取“${feishuCompanyControl.name || feishuCompanyControl.id}”的 ${feishuCompanyOptions.length} 个公司主体选项`
                     : '当前公司主体控件没有可用飞书选项，请先在第 2 步选择控件。'}</p>
@@ -3449,7 +3448,7 @@ export default function App() {
                   })}>添加公司主体</Button>
                 </Panel>
 
-                <Panel title="4. 公司 × 印章匹配" hint="飞书印章选项从当前审批定义实时读取，不再手填选项 ID。">
+                <Panel title="4. 公司 × 印章匹配" titleHint="飞书印章选项从当前审批定义实时读取，不再手填选项 ID。">
                   <div className="feishu-option-source">
                     <span>{feishuApprovalOptionsLoading
                       ? '正在从飞书读取审批选项…'
@@ -3491,7 +3490,7 @@ export default function App() {
                   })}>添加公司印章</Button>
                 </Panel>
 
-                <Panel title="5. 账号绑定纠错（管理员）" hint="用户默认通过飞书授权页面自助绑定；这里只用于管理员纠错或特殊情况兜底。">
+                <Panel title="5. 账号绑定纠错（管理员）" titleHint="用户默认通过飞书授权页面自助绑定；这里只用于管理员纠错或特殊情况兜底。">
                   <div className="archive-table-wrap table-viewport">
                     <table className="archive-table feishu-mapping-table">
                       <thead><tr><th>飞书连接</th><th>飞书用户</th><th>飞书用户 ID</th><th>Trada 用户</th><th>操作</th></tr></thead>

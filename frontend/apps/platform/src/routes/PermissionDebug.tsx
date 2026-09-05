@@ -5,7 +5,7 @@ import { MODULE_KEYS, type ModuleKey } from '@trada/shared/moduleAccess'
 import { Button } from '@trada/ui/controls'
 import { Checkbox } from '@trada/ui/checkbox'
 import { SelectField } from '@trada/ui/form'
-import { Page } from '@trada/ui/surfaces'
+import { HelpTip, Page } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
 
 import {
@@ -312,11 +312,13 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
         <div className="panel-heading">
           <div className="panel-title-row">
             <h2 id="permission-debug-boundary-title">调试边界</h2>
+            <HelpTip
+              content="仅为当前管理员生成临时调试入口；实际界面由目标账号在 FormDesk、Stoka 或 Seal 的本地权限决定，不会把业务权限写入 PassAuth。"
+              label="调试边界说明"
+            />
           </div>
         </div>
-        <p>
-          仅为当前管理员生成临时调试入口；实际界面由目标账号在 FormDesk、Stoka 或 Seal 的本地权限决定，不会把业务权限写入 PassAuth。
-        </p>
+        <p>不修改模块权限；进入应用后，实际操作按目标账号权限校验。</p>
       </section>
 
       <section className="filters-bar permission-debug-picker" aria-label="权限调试筛选">

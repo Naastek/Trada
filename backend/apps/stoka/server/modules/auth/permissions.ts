@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express'
-import { forbidden, unauthorized } from '../../shared/errors.js'
+import { badRequest, forbidden, unauthorized } from '../../shared/errors.js'
 import type { CurrentUser, PlatformAuthRequestContext, Queryable, Role } from '../../shared/types.js'
 
 export const CUSTOMER_OPERATION_ROLES: Role[] = ['admin', 'planner', 'sales_assistant', 'key_account']
@@ -314,6 +314,26 @@ export type CustomerScope = {
   customerIds: string[]
 }
 
+const MAX_CUSTOMER_FILTER_IDS = 500
+const MAX_CUSTOMER_FILTER_ID_LENGTH = 128
+
+function parseRequestedCustomerIds(value: unknown): string[] | undefined {
+  if (value === undefined) return undefined
+  const segments = Array.isArray(value) ? value : [value]
+  if (segments.length === 0 || segments.some((segment) => typeof segment !== 'string')) {
+    badRequest('customerIds 必须是逗号分隔的客户 ID')
+  }
+  const ids = (segments as string[]).flatMap((segment) => segment.split(',')).map((id) => id.trim())
+  if (ids.length === 0 || ids.some((id) => !id || id.length > MAX_CUSTOMER_FILTER_ID_LENGTH)) {
+    badRequest('customerIds 包含无效的客户 ID')
+  }
+  const uniqueIds = [...new Set(ids)]
+  if (uniqueIds.length > MAX_CUSTOMER_FILTER_IDS) {
+    badRequest(`customerIds 最多包含 ${MAX_CUSTOMER_FILTER_IDS} 个客户`)
+  }
+  return uniqueIds
+}
+
 export async function getCustomerScope(pool: Queryable, user: CurrentUser): Promise<CustomerScope> {
   if (user.role === 'admin') return { restricted: false, customerIds: [] }
   const result = await pool.query<{ customer_id: string }>(
@@ -325,6 +345,23 @@ export async function getCustomerScope(pool: Queryable, user: CurrentUser): Prom
   )
   const customerIds = result.rows.map((row) => row.customer_id)
   return { restricted: customerIds.length > 0, customerIds }
+}
+
+export async function resolveCustomerIdFilter(
+  pool: Queryable,
+  user: CurrentUser | undefined,
+  value: unknown,
+): Promise<string[] | undefined> {
+  if (!user) unauthorized()
+  const requestedCustomerIds = parseRequestedCustomerIds(value)
+  const scope = await getCustomerScope(pool, user)
+  if (requestedCustomerIds) {
+    if (scope.restricted && requestedCustomerIds.some((customerId) => !scope.customerIds.includes(customerId))) {
+      forbidden()
+    }
+    return requestedCustomerIds
+  }
+  return scope.restricted ? scope.customerIds : undefined
 }
 
 export async function assertCanAccessCustomer(pool: Queryable, user: CurrentUser | undefined, customerId: string) {

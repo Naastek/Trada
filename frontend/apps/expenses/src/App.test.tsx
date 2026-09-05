@@ -52,7 +52,7 @@ describe('Expenses app', () => {
     render(<App />)
 
     const dialog = await screen.findByRole('dialog', { name: '完成报销设置' })
-    expect(within(dialog).getByText('首次使用报销工作台前，请选择飞书主体并匹配本人飞书账号。')).toBeInTheDocument()
+    expect(within(dialog).getByText('匹配飞书账号')).toBeInTheDocument()
     expect(within(dialog).queryByLabelText('飞书主体')).not.toBeInTheDocument()
     expect(await within(dialog).findByRole('button', { name: '前往我的飞书匹配账号' })).toBeEnabled()
     expect(within(dialog).queryByLabelText('报销款收款账户')).not.toBeInTheDocument()

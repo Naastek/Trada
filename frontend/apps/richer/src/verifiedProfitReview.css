@@ -1,0 +1,9 @@
+.richer-verified-profit-component { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--color-border-panel); border-radius: 8px; background: var(--color-surface-subtle); }
+.richer-verified-profit-component > div:first-child { display: flex; justify-content: space-between; gap: 8px; color: var(--color-text-secondary); }
+.richer-verified-profit-component > div:first-child strong { color: var(--color-heading); }
+.richer-verified-profit-component fieldset { display: grid; gap: 6px; margin: 0; border: 0; padding: 0; }
+.richer-verified-profit-component legend { margin-bottom: 4px; color: var(--color-text-secondary); font-size: 12px; }
+.richer-verified-profit-result { display: flex; flex-wrap: wrap; gap: 12px; padding: 10px; border-radius: 8px; background: var(--color-brand-soft); }
+.richer-verified-profit-result strong { width: 100%; color: var(--color-heading); }
+.richer-verified-profit-adjustment { display: grid; grid-template-columns: minmax(110px, auto) minmax(180px, 1fr); align-items: end; gap: 10px; }
+@media (max-width: 720px) { .richer-verified-profit-adjustment { grid-template-columns: 1fr; } }

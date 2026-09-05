@@ -8,12 +8,14 @@ import { FileDocumentStorage } from './documentStorage.js'
 import { createContractVisionPreparer } from './contractVision.js'
 import { EncryptedFileApiSettingsStore, SettingsBackedContractRecognizer } from './apiSettings.js'
 import { runPendingDocumentCleanup } from './documentCleanup.js'
+import { PostgresInputDraftRepository } from './inputDraftRepository.js'
 
 const config = loadRuntimeConfig()
 ensureRuntimeDirectories(config)
 const pool = new pg.Pool({ connectionString: config.databaseUrl })
 const profileRepository = new PostgresProfileRepository(pool)
 const businessRepository = new PostgresRicherBusinessRepository(pool)
+const inputDraftRepository = new PostgresInputDraftRepository(pool)
 const documentStorage = new FileDocumentStorage(config.storageDir)
 const apiSettingsStore = new EncryptedFileApiSettingsStore(
   config.apiSettingsFile,
@@ -33,6 +35,8 @@ const server = createApp({
   contractRecognizer,
   contractVisionPreparer,
   apiSettingsStore,
+  inputDraftRepository,
+  createBusinessRepositoryForTransaction: client => new PostgresRicherBusinessRepository(client),
   auth: {
     platformAuthMode: config.platformAuthMode,
     platformAuthVerifyUrl: config.platformAuthVerifyUrl,

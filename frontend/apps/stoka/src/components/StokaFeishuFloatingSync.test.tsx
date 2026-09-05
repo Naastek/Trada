@@ -39,7 +39,7 @@ describe('StokaFeishuFloatingSync', () => {
     }), { status: 200 }))
     try {
       render(<StokaFeishuFloatingSync user={adminUser} onSynced={onSynced} />)
-      await userEvent.setup().click(screen.getByRole('button', { name: '同步飞书多维表格' }))
+      await userEvent.setup().click(screen.getByRole('button', { name: '同步飞书' }))
       await waitFor(() => expect(notify).toHaveBeenCalled())
       expect((notify.mock.calls[0][0] as CustomEvent).detail).toMatchObject({ tone: 'error' })
       expect(onSynced).not.toHaveBeenCalled()
@@ -70,7 +70,7 @@ describe('StokaFeishuFloatingSync', () => {
     const user = userEvent.setup()
     render(<StokaFeishuFloatingSync user={adminUser} onSynced={onSynced} />)
 
-    const trigger = screen.getByRole('button', { name: '同步飞书多维表格' })
+    const trigger = screen.getByRole('button', { name: '同步飞书' })
     expect(trigger).toBeInTheDocument()
 
     await user.click(trigger)

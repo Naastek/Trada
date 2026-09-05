@@ -1,6 +1,5 @@
-/* Stoka-local app shell: sidebar-collapse modifier, brand row, domain nav groups
-   and the plan-model floating control. Shared sidebar/nav/app-switch/footer/mobile
-   chrome lives in @trada/ui/styles/shell.css. */
+/* Stoka-local app shell: sidebar-collapse modifier, brand row and domain nav groups.
+   Shared sidebar/nav/app-switch/footer/mobile chrome lives in @trada/ui/styles/shell.css. */
 
 .app-shell--collapsed {
   grid-template-columns: var(--sidebar-collapsed-width) minmax(0, 1fr);
@@ -84,146 +83,12 @@
   }
 }
 
-/* Stoka floating actions share a compact footprint; hidden content takes no gap. */
-.plan-model-floating,
-.stoka-feishu-floating,
-.stoka-plan-scenario {
-  position: fixed;
-  right: 20px;
-  z-index: var(--trada-z-mobile-header);
-  width: max-content;
-  max-width: calc(100vw - 40px);
-}
-
-.plan-model-floating {
-  bottom: max(20px, env(safe-area-inset-bottom));
-}
-
-.permission-debug-floating ~ .plan-model-floating {
-  bottom: 86px;
-}
-
-.stoka-feishu-floating {
-  top: 14px;
-}
-
-.stoka-plan-scenario {
-  top: 58px;
-}
-
-.plan-model-floating__trigger,
-.stoka-feishu-floating__trigger,
-.stoka-plan-scenario .stoka-plan-scenario__trigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0;
-  min-width: 36px;
-  height: 36px;
-  min-height: 36px;
-  padding: 0 10px;
-  border: 1px solid var(--color-border-medium);
-  border-radius: 8px;
-  background: var(--color-surface);
-  color: var(--color-brand);
-  box-shadow: var(--shadow-panel);
-  cursor: pointer;
-}
-
-.plan-model-floating__trigger > svg,
-.stoka-feishu-floating__trigger > svg,
-.stoka-plan-scenario__trigger > svg {
-  flex: 0 0 auto;
-}
-
-.plan-model-floating__trigger strong,
-.plan-model-floating__trigger svg:last-child,
-.stoka-feishu-floating__label,
-.stoka-plan-scenario__trigger strong,
-.stoka-plan-scenario__trigger svg:last-child {
-  display: none;
-}
-
-.plan-model-floating__trigger strong,
-.stoka-feishu-floating__label,
-.stoka-plan-scenario__trigger strong {
-  color: var(--color-text);
-  font-size: 12px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-/* Focus and an open selector remain usable without a mouse. */
-.plan-model-floating__trigger:is(:focus-visible, [aria-expanded='true']),
-.stoka-feishu-floating__trigger:focus-visible,
-.stoka-plan-scenario .stoka-plan-scenario__trigger:is(:focus-visible, [aria-expanded='true']) {
-  gap: 6px;
-}
-
-.plan-model-floating__trigger:is(:focus-visible, [aria-expanded='true']) strong,
-.plan-model-floating__trigger:is(:focus-visible, [aria-expanded='true']) svg:last-child,
-.stoka-feishu-floating__trigger:focus-visible .stoka-feishu-floating__label,
-.stoka-plan-scenario__trigger:is(:focus-visible, [aria-expanded='true']) strong,
-.stoka-plan-scenario__trigger:is(:focus-visible, [aria-expanded='true']) svg:last-child {
-  display: inline;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .plan-model-floating__trigger:hover,
-  .stoka-feishu-floating__trigger:hover,
-  .stoka-plan-scenario .stoka-plan-scenario__trigger:hover {
-    gap: 6px;
-    border-color: var(--color-brand);
-  }
-
-  .plan-model-floating__trigger:hover strong,
-  .plan-model-floating__trigger:hover svg:last-child,
-  .stoka-feishu-floating__trigger:hover .stoka-feishu-floating__label,
-  .stoka-plan-scenario__trigger:hover strong,
-  .stoka-plan-scenario__trigger:hover svg:last-child {
-    display: inline;
-  }
-}
-
-.stoka-feishu-floating__trigger:disabled {
-  opacity: 0.75;
-  cursor: not-allowed;
-}
-
 .stoka-feishu-floating__icon--spinning {
   animation: stoka-spin 1s linear infinite;
 }
 
 @keyframes stoka-spin {
   to { transform: rotate(360deg); }
-}
-
-@media (max-width: 1023px) {
-  .plan-model-floating {
-    right: 12px;
-    bottom: max(12px, env(safe-area-inset-bottom));
-  }
-
-  .stoka-feishu-floating {
-    top: 10px;
-    right: 64px;
-  }
-
-  .stoka-plan-scenario {
-    top: 10px;
-    right: 116px;
-  }
-}
-
-@media (pointer: coarse), (max-width: 1023px) {
-  .plan-model-floating__trigger,
-  .stoka-feishu-floating__trigger,
-  .stoka-plan-scenario .stoka-plan-scenario__trigger {
-    min-width: 44px;
-    height: 44px;
-    min-height: 44px;
-    padding-inline: 14px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

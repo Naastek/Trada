@@ -92,7 +92,6 @@ export function ExpensesSetupModal({
     titleIcon={<ShieldAlert aria-hidden="true" size={19} />}
     onClose={() => undefined}
   >
-    <p className="expenses-setup-modal__intro">首次使用报销工作台前，请选择飞书主体并匹配本人飞书账号。</p>
     {error ? <ErrorState message={error} action={<Button onClick={() => void onRefresh()}>重新检查</Button>} /> : null}
     {loading ? <LoadingState message="正在检查报销配置..." /> : !status ? null : <>
       <ol className="expenses-setup-steps">

@@ -89,19 +89,23 @@ await pool.query(`insert into users (id, auth_user_id, username, display_name, r
 await pool.query(`insert into users (id, auth_user_id, username, display_name, role, password_hash)
   values ('SCENARIO-READER', 'SCENARIO-READER-AUTH', 'scenario-reader', '计划示例只读账号', 'dashboard_viewer', $1)`, [randomBytes(32).toString('hex')])
 await pool.query(`insert into customers (id, customer_code, customer_name) values
-  ('SCENARIO-A', 'SCENARIO-A', '试算示例客户甲'), ('SCENARIO-B', 'SCENARIO-B', '试算示例客户乙')`)
+  ('SCENARIO-A', 'SCENARIO-A', '试算示例客户甲'), ('SCENARIO-B', 'SCENARIO-B', '试算示例客户乙'),
+  ('SCENARIO-C', 'SCENARIO-C', '试算示例客户丙')`)
 await pool.query(`insert into products (id, product_code, product_name, product_family, specification, box_weight_kg, box_conversion_rate, status)
   values ('SCENARIO-SKU', 'SCENARIO-SKU', '示例起酥油', '示例系列', '16 kg/箱', 16, 62.5, 'active'),
-  ('SCENARIO-SKU-B', 'SCENARIO-SKU-B', '示例产品乙（独立SKU）', '示例系列乙', '16 kg/箱', 16, 62.5, 'active')`)
+  ('SCENARIO-SKU-B', 'SCENARIO-SKU-B', '示例产品乙（独立SKU）', '示例系列乙', '16 kg/箱', 16, 62.5, 'active'),
+  ('SCENARIO-SKU-C', 'SCENARIO-SKU-C', '示例产品丙（独立SKU）', '示例系列丙', '20 kg/箱', 20, 50, 'active')`)
 await pool.query(`insert into warehouses (id, warehouse_code, warehouse_name, port_name, region, warehouse_type, status)
   values ('SCENARIO-WH', 'SCENARIO-WH', '试算示例仓', '示例港', '示例区域', '港口大仓', 'active'),
-  ('SCENARIO-WH-B', 'SCENARIO-WH-B', '示例港口大仓乙', '示例港乙', '示例区域', '港口大仓', 'active')`)
+  ('SCENARIO-WH-B', 'SCENARIO-WH-B', '试算示例仓乙', '示例港乙', '示例区域', '港口大仓', 'active'),
+  ('SCENARIO-WH-C', 'SCENARIO-WH-C', '试算示例仓丙', '示例港丙', '示例区域', '港口大仓', 'active')`)
 await pool.query(`insert into product_customer_bindings (id, product_id, customer_id) values
   ('SCENARIO-BA', 'SCENARIO-SKU', 'SCENARIO-A'), ('SCENARIO-BB', 'SCENARIO-SKU', 'SCENARIO-B'),
-  ('SCENARIO-BC', 'SCENARIO-SKU-B', 'SCENARIO-B')`)
+  ('SCENARIO-BC', 'SCENARIO-SKU-B', 'SCENARIO-B'), ('SCENARIO-CA', 'SCENARIO-SKU-C', 'SCENARIO-C')`)
 await pool.query(`insert into inventories (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, status)
   values ('SCENARIO-INV', 'SCENARIO-WH', 'SCENARIO-SKU', 70, 70, 0, 0, 0, 'normal'),
-  ('SCENARIO-INV-B', 'SCENARIO-WH-B', 'SCENARIO-SKU', 20, 20, 0, 0, 0, 'normal')`)
+  ('SCENARIO-INV-B', 'SCENARIO-WH-B', 'SCENARIO-SKU', 20, 20, 0, 0, 0, 'normal'),
+  ('SCENARIO-INV-C', 'SCENARIO-WH-C', 'SCENARIO-SKU-C', 18, 18, 0, 0, 0, 'normal')`)
 for (const [customerId, totalBoxQty] of [['SCENARIO-A', 2500], ['SCENARIO-B', 1250]] as const) {
   const plan = await createCustomerPlan(pool, 'SCENARIO-USER', {
     customerId, productId: 'SCENARIO-SKU', planStartDate: start, planEndDate: end,
@@ -120,6 +124,11 @@ await createCustomerPlan(pool, 'SCENARIO-USER', {
   customerId: 'SCENARIO-A', productId: 'SCENARIO-SKU', planStartDate: nextStart, planEndDate: nextEnd,
   totalBoxQty: 500, source: 'manual', splits: [{ warehouseId: 'SCENARIO-WH', splitBoxQty: 500 }],
 })
+await createCustomerPlan(pool, 'SCENARIO-USER', {
+  customerId: 'SCENARIO-C', productId: 'SCENARIO-SKU-C', planStartDate: start, planEndDate: end,
+  totalBoxQty: 900, source: 'manual',
+  splits: [{ warehouseId: 'SCENARIO-WH-B', splitBoxQty: 360 }, { warehouseId: 'SCENARIO-WH-C', splitBoxQty: 540 }],
+})
 // Disposable local Feishu-source examples. Their record IDs are deliberately
 // obvious so the order list can be inspected without any external connection.
 await createCustomerOrder(pool, 'SCENARIO-USER', {
@@ -134,11 +143,33 @@ await createCustomerOrder(pool, 'SCENARIO-USER', {
   source: 'feishu_bitable', feishuRecordId: 'SCENARIO-FEISHU-ORDER-B',
   remark: 'SCENARIO Mock 飞书订单：客户乙 125 箱（2 吨）',
 })
+await createCustomerOrder(pool, 'SCENARIO-USER', {
+  customerId: 'SCENARIO-C', warehouseId: 'SCENARIO-WH-C', productId: 'SCENARIO-SKU-C',
+  outboundDate: addDays(currentDate, 12), boxQty: 180,
+  source: 'feishu_bitable', feishuRecordId: 'SCENARIO-FEISHU-ORDER-C',
+  remark: 'SCENARIO Mock 飞书订单：客户丙 180 箱（3.6 吨）',
+})
 // A deliberately old read-model batch exercises the explicit, permission-checked recalculation notice.
 await pool.query("insert into calculation_runs (id) values ('SCENARIO-OLD-CALCULATION')")
 
 // Non-listening acceptance check for the exact disposable transaction adapter.
 if (process.argv.includes('--verify-transactions')) {
+  const fixtureCounts = (await pool.query<{ customers: string; products: string; warehouses: string; plans: string; customerATabs: string; splits: string; orders: string; orderDates: string }>(`
+    select
+      (select count(*) from customers)::text as customers,
+      (select count(*) from products)::text as products,
+      (select count(*) from warehouses)::text as warehouses,
+      (select count(*) from customer_plans where status = 'active')::text as plans,
+      (select count(*) from customer_plans where customer_id = 'SCENARIO-A' and status = 'active')::text as "customerATabs",
+      (select count(*) from customer_plan_splits)::text as splits,
+      (select count(*) from actual_pickups)::text as orders,
+      (select count(distinct outbound_date) from actual_pickups)::text as "orderDates"
+  `)).rows[0]
+  // pg-mem formats scalar subqueries as `(3)` while Postgres returns `3`.
+  // Normalize only the assertion representation; it does not alter fixture data.
+  assert.deepEqual(Object.fromEntries(Object.entries(fixtureCounts).map(([key, value]) => [key, value.replaceAll(/[()]/g, '')])), {
+    customers: '3', products: '3', warehouses: '3', plans: '4', customerATabs: '2', splits: '6', orders: '3', orderDates: '3',
+  })
   const plan = (await pool.query<{ id: string }>("select id from customer_plans where customer_id='SCENARIO-A' order by plan_start_date limit 1")).rows[0]
   const request = { pool, currentUser: { id: 'SCENARIO-USER', username: 'scenario-demo', displayName: 'Demo', role: 'admin' } } as Request
   const saved = await withAutomaticCalculation(request, (client) => applyPlanAmplifications(client, request.currentUser, [
@@ -160,7 +191,7 @@ if (process.argv.includes('--verify-transactions')) {
   assert.equal(before.plan.amplification_revision, 1)
   assert.equal(Number(before.runs), 2)
   await pool.end()
-  console.log('Demo transactions verified: shared save + automatic calculation commit; failed save fully rolls back. No listener started.')
+  console.log('Demo fixture verified: 3 customers, 3 products, 3 warehouses, 4 plans (customer A has 2 monthly plans), 6 splits and 3 dated orders. Shared save + automatic calculation commit; failed save fully rolls back. No listener started.')
   process.exit(0)
 }
 
@@ -201,7 +232,7 @@ server.use(createApp({
   },
 }))
 const listener = server.listen(3186, '127.0.0.1', () => {
-  console.log(`Stoka scenario API: http://127.0.0.1:3186/api/health\nDemo dates: ${start} ~ ${end}\nWH A: 70t, plans A30t+B20t; WH B: 20t, plan A10t. Historical120% metadata ignored.\nOrders: 2 local Mock Feishu-source records (SCENARIO-FEISHU-ORDER-A/B).\nOpen via Vite: http://127.0.0.1:5186/api/scenario-demo/login (?role=reader for read-only)\nFeishu is local Mock only, no external calls. Stop this process to clear all demo data; restart to reset.`)
+  console.log(`Stoka scenario API: http://127.0.0.1:3186/api/health\nDemo dates: current month ${start} ~ ${end}; next month ${nextStart} ~ ${nextEnd}.\nFixture: 3 customers × 3 products × 3 warehouses; customer A has two monthly plans, customers A/C have multi-warehouse splits, and three Mock Feishu orders use different dates. Historical 120% metadata is ignored.\nOpen via Vite: http://127.0.0.1:5186/api/scenario-demo/login (?role=reader for read-only). The reader can inspect the workbench but cannot edit plans.\nFeishu is local Mock only, no external calls. Stop this process to clear all demo data; restart to reset.`)
 })
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => {
   listener.close(() => { void pool.end().finally(() => process.exit(0)) })

@@ -1,7 +1,9 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { HelpTip } from '@trada/ui/surfaces'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronDown, Gauge, Minus, Plus, RefreshCw, RotateCcw } from 'lucide-react'
+import { Gauge, Minus, Plus, RefreshCw, RotateCcw } from 'lucide-react'
 import { Button, IconButton } from '@trada/ui/controls'
+import { FloatingAction, FloatingPopover } from '@trada/ui/floating'
 import { Field } from '@trada/ui/form'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { Modal, ModalActions } from '@trada/ui/surfaces'
@@ -14,6 +16,7 @@ import './planScenario.css'
 
 type DraftRow = { amplificationPct: string; expectedRevision: number; originalPct: string }
 type PlanChange = { planId: string; amplificationPct: string; expectedRevision: number }
+export type PlanScenarioEditorRequest = { planId?: string; customerId?: string; requestId: number }
 
 function displayPercent(value: string | undefined) {
   return `${Number(value ?? 100).toLocaleString('zh-CN', { maximumFractionDigits: 2 })}%`
@@ -74,6 +77,7 @@ export function PlanScenarioControl({
   loadError,
   onReload,
   onApply,
+  editorRequest,
 }: {
   customers: Customer[]
   products?: Product[]
@@ -84,6 +88,8 @@ export function PlanScenarioControl({
   loadError?: string
   onReload?: () => void
   onApply: (changes: PlanChange[]) => Promise<void>
+  /** Opens the shared editor from another Stoka workspace without duplicating its settings UI. */
+  editorRequest?: PlanScenarioEditorRequest
 }) {
   const [editorOpen, setEditorOpen] = useState(false)
   const [showSummary, setShowSummary] = useState(false)
@@ -92,10 +98,14 @@ export function PlanScenarioControl({
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [saveError, setSaveError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [activeCustomerId, setActiveCustomerId] = useState<string | null>(null)
+  const [focusVersion, setFocusVersion] = useState(0)
   const id = useId()
   const trigger = useRef<HTMLButtonElement>(null)
   const leaveTimer = useRef<number | null>(null)
-  const initialPlanId = useRef<string | null>(null)
+  const suppressSummaryRef = useRef(false)
+  const focusPlanId = useRef<string | null>(null)
+  const handledEditorRequestId = useRef<number | null>(null)
   const customerById = useMemo(() => new Map(customers.map((customer) => [customer.id, customer])), [customers])
   const productById = useMemo(() => new Map(products.map((product) => [product.id, product])), [products])
   const sortedPlans = useMemo(() => plans.filter((plan) => plan.status === 'active').sort((left, right) => {
@@ -108,29 +118,54 @@ export function PlanScenarioControl({
     if (leaveTimer.current !== null) window.clearTimeout(leaveTimer.current)
   }, [])
   useEffect(() => {
-    if (editorOpen && initialPlanId.current) document.getElementById(`${id}-${initialPlanId.current}`)?.focus()
-  }, [editorOpen, id])
+    if (!editorOpen || !focusPlanId.current) return
+    document.getElementById(`${id}-${focusPlanId.current}`)?.focus()
+    focusPlanId.current = null
+  }, [activeCustomerId, editorOpen, focusVersion, id])
 
   function clearLeaveTimer() {
     if (leaveTimer.current !== null) window.clearTimeout(leaveTimer.current)
     leaveTimer.current = null
   }
-  function beginEditing() {
-    clearLeaveTimer()
+  const targetPlanFor = useCallback((request?: Omit<PlanScenarioEditorRequest, 'requestId'>) => {
+    return request?.planId ? sortedPlans.find((plan) => plan.id === request.planId)
+      : request?.customerId ? sortedPlans.find((plan) => plan.customerId === request.customerId)
+        : sortedPlans[0]
+  }, [sortedPlans])
+  const beginEditing = useCallback((request?: Omit<PlanScenarioEditorRequest, 'requestId'>) => {
+    if (leaveTimer.current !== null) window.clearTimeout(leaveTimer.current)
+    leaveTimer.current = null
     setShowSummary(false)
-    initialPlanId.current = sortedPlans[0]?.id ?? null
+    const target = targetPlanFor(request)
+    focusPlanId.current = target?.id ?? null
+    setFocusVersion((version) => version + 1)
+    if (editorOpen) {
+      if (target) setActiveCustomerId(target.customerId)
+      return
+    }
     setEditingPlans(sortedPlans)
     setDraft(snapshotPlans(sortedPlans))
     setErrors({})
     setSaveError(null)
+    setActiveCustomerId(target?.customerId ?? sortedPlans[0]?.customerId ?? null)
     setEditorOpen(true)
-  }
+  }, [editorOpen, sortedPlans, targetPlanFor])
+  useEffect(() => {
+    if (!editorRequest || handledEditorRequestId.current === editorRequest.requestId) return
+    handledEditorRequestId.current = editorRequest.requestId
+    beginEditing(editorRequest)
+  }, [beginEditing, editorRequest])
   function closeEditor(force = false) {
     if (saving && !force) return
     setEditorOpen(false)
+    setActiveCustomerId(null)
     setErrors({})
     setSaveError(null)
-    window.setTimeout(() => trigger.current?.focus(), 0)
+    suppressSummaryRef.current = true
+    window.setTimeout(() => {
+      trigger.current?.focus()
+      window.setTimeout(() => { suppressSummaryRef.current = false }, 0)
+    }, 0)
   }
   function setPlanPercent(planId: string, amplificationPct: string, openingRow?: DraftRow) {
     setDraft((current) => ({ ...current, [planId]: current[planId] ? { ...current[planId], amplificationPct } : openingRow ?? { amplificationPct, expectedRevision: 0, originalPct: amplificationPct } }))
@@ -157,7 +192,11 @@ export function PlanScenarioControl({
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length) {
       const invalid = editingPlans.find((plan) => nextErrors[plan.id])
-      document.getElementById(`${id}-${invalid?.id}`)?.focus()
+      if (invalid) {
+        focusPlanId.current = invalid.id
+        setFocusVersion((version) => version + 1)
+        setActiveCustomerId(invalid.customerId)
+      }
       return
     }
     if (!changes.length) return closeEditor()
@@ -175,35 +214,78 @@ export function PlanScenarioControl({
 
   const changedCount = Object.values(draft).filter((row) => normalizedPercent(row.amplificationPct) !== row.originalPct).length
   const triggerText = loadError ? '读取失败' : loading ? '正在读取计划' : amplifiedCount ? `${amplifiedCount} 条计划已放大` : '全部计划为 100%'
+  const customerTabs = useMemo(() => {
+    const grouped = new Map<string, CustomerPlanRow[]>()
+    for (const plan of editingPlans) grouped.set(plan.customerId, [...(grouped.get(plan.customerId) ?? []), plan])
+    return [...grouped.entries()].map(([customerId, customerPlans]) => ({
+      customerId,
+      label: customerById.get(customerId)?.customer_name ?? '客户待确认',
+      count: customerPlans.length,
+    }))
+  }, [customerById, editingPlans])
+  const displayedPlans = editingPlans.filter((plan) => plan.customerId === (activeCustomerId ?? customerTabs[0]?.customerId))
 
-  return <aside aria-label="全局计划放大" className="stoka-plan-scenario"
-    onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) { clearLeaveTimer(); leaveTimer.current = window.setTimeout(() => setShowSummary(false), 120) } }}
-    onFocusCapture={() => { clearLeaveTimer(); if (!editorOpen) setShowSummary(true) }}
-    onPointerEnter={() => { clearLeaveTimer(); if (!editorOpen) setShowSummary(true) }}
-    onPointerLeave={() => { clearLeaveTimer(); leaveTimer.current = window.setTimeout(() => setShowSummary(false), 120) }}>
-    <button disabled={loading || Boolean(loadError)} aria-controls={showSummary ? `${id}-summary` : undefined} aria-expanded={showSummary || editorOpen} aria-haspopup="dialog" aria-label={`计划放大设置，${triggerText}`} className="stoka-plan-scenario__trigger" onClick={beginEditing} ref={trigger} type="button">
-      <span className="stoka-plan-scenario__icon"><Gauge aria-hidden="true" size={16} /></span><span className="stoka-plan-scenario__copy"><strong>计划放大</strong><small>{triggerText}</small></span><ChevronDown aria-hidden="true" className="stoka-plan-scenario__chevron" size={14} />
-    </button>
-    {showSummary && !editorOpen ? <div className="stoka-plan-scenario__summary" id={`${id}-summary`} role="region" aria-label="计划放大概览">
+  return <>
+    <FloatingAction
+      active={showSummary || editorOpen}
+      aria-controls={`${id}-summary`}
+      aria-expanded={showSummary || editorOpen}
+      aria-haspopup="dialog"
+      disabled={loading || Boolean(loadError)}
+      icon={<Gauge aria-hidden="true" size={16} />}
+      label="计划放大"
+      ref={trigger}
+      title={`计划放大设置，${triggerText}`}
+      onBlur={() => { clearLeaveTimer(); leaveTimer.current = window.setTimeout(() => setShowSummary(false), 120) }}
+      onClick={() => beginEditing()}
+      onFocus={() => { if (loading || loadError || suppressSummaryRef.current) return; clearLeaveTimer(); if (!editorOpen) setShowSummary(true) }}
+      onPointerEnter={() => { if (loading || loadError) return; clearLeaveTimer(); if (!editorOpen) setShowSummary(true) }}
+      onPointerLeave={() => { clearLeaveTimer(); leaveTimer.current = window.setTimeout(() => setShowSummary(false), 120) }}
+    />
+    <FloatingPopover
+      anchorRef={trigger}
+      className="stoka-plan-scenario__summary"
+      exclusiveGroup="stoka-tools"
+      id={`${id}-summary`}
+      label="计划放大概览"
+      open={showSummary && !editorOpen}
+      placement="bottom-end"
+      role="dialog"
+      width={420}
+      onClose={() => setShowSummary(false)}
+      onPointerEnter={clearLeaveTimer}
+      onPointerLeave={() => { clearLeaveTimer(); leaveTimer.current = window.setTimeout(() => setShowSummary(false), 120) }}
+    >
       <div className="stoka-plan-scenario__summary-heading"><strong>全局计划放大</strong><small>保存后所有有权限的同事可见</small></div>
-      {loadError ? <div className="stoka-plan-scenario__summary-error"><span>计划放大读取失败</span>{onReload ? <Button icon={<RefreshCw aria-hidden="true" size={14} />} onClick={onReload}>重新读取</Button> : null}</div> : loading ? <LoadingState message="正在读取已保存计划" /> : sortedPlans.length ? <ScrollArea className="stoka-plan-scenario__summary-scroll"><ul>{sortedPlans.map((plan) => {
+      {loadError ? <div className="stoka-plan-scenario__summary-error"><span>计划放大读取失败</span>{onReload ? <Button icon={<RefreshCw aria-hidden="true" size={14} />} onClick={onReload}>重新读取</Button> : null}</div> : loading ? <LoadingState message="正在读取已保存计划" /> : sortedPlans.length ? <ScrollArea className="stoka-plan-scenario__summary-scroll" viewportClassName="stoka-plan-scenario__summary-viewport"><ul>{sortedPlans.map((plan) => {
         const customer = customerById.get(plan.customerId)
         const product = productById.get(plan.productId)
-        return <li key={plan.id}><div><strong>{customer?.customer_name ?? '客户待确认'}</strong><span>{formatPlanPeriod(plan.planStartDate, plan.planEndDate)} · {product?.product_name ?? '产品待确认'}{product ? ` · ${productSpecification(product) || '规格待确认'}` : ''}</span></div><em>{displayPercent(plan.amplificationPct)}</em></li>
+        return <li key={plan.id} className="stoka-plan-scenario__summary-row"><div className="stoka-plan-scenario__summary-identity"><strong>{customer?.customer_name ?? '客户待确认'}</strong><span className="stoka-plan-scenario__summary-detail">{formatPlanPeriod(plan.planStartDate, plan.planEndDate)} · {product?.product_name ?? '产品待确认'}{product ? ` · ${productSpecification(product) || '规格待确认'}` : ''}</span><span className="stoka-plan-scenario__summary-detail">仓库：{warehouseSummary(plan, warehouses)}</span></div><span className="stoka-plan-scenario__summary-percent">{displayPercent(plan.amplificationPct)}</span></li>
       })}</ul></ScrollArea> : <small>当前没有可查看的已保存计划</small>}
-      <Button disabled={loading || Boolean(loadError)} className="stoka-plan-scenario__summary-action" icon={<Gauge aria-hidden="true" size={14} />} onClick={beginEditing}>{canEdit ? '打开计划放大设置' : '查看计划放大设置'}</Button>
-    </div> : null}
+      <Button disabled={loading || Boolean(loadError)} className="stoka-plan-scenario__summary-action" icon={<Gauge aria-hidden="true" size={14} />} onClick={() => beginEditing()}>{canEdit ? '打开计划放大设置' : '查看计划放大设置'}</Button>
+    </FloatingPopover>
     {createPortal(<Modal className="stoka-plan-scenario-modal" open={editorOpen} onClose={closeEditor} title="计划放大设置" titleIcon={<Gauge aria-hidden="true" size={18} />}>
-      <p className="stoka-plan-scenario-modal__intro">原始计划保持不变。调整后的比例会用于库存透视；保存后所有有权限的同事可见。</p>
+      <p className="stoka-plan-scenario-modal__intro">保存后对所有有权限的同事生效。<HelpTip label="计划放大作用说明" content="原始计划保持不变，调整后的比例用于库存透视。" /></p>
       {loadError ? <ErrorState message="无法读取计划放大设置，请重新读取后再调整。" action={onReload ? <Button icon={<RefreshCw aria-hidden="true" size={14} />} onClick={onReload}>重新读取</Button> : undefined} /> : loading ? <LoadingState message="正在读取已保存计划" /> : editingPlans.length ? <>
-        <ScrollArea className="stoka-plan-scenario-editor-scroll"><div className="stoka-plan-scenario-editor" aria-label="逐条计划放大比例">{editingPlans.map((plan) => {
+        <div className="stoka-plan-scenario-editor-tabs" role="tablist" aria-label="按客户切换计划">
+          {customerTabs.map((tab) => <Button aria-controls={`${id}-customer-panel`} aria-selected={tab.customerId === activeCustomerId} className="stoka-plan-scenario-editor-tabs__tab" id={`${id}-customer-tab-${tab.customerId}`} key={tab.customerId} onClick={() => setActiveCustomerId(tab.customerId)} onKeyDown={(event) => {
+            const index = customerTabs.findIndex((item) => item.customerId === tab.customerId)
+            const next = event.key === 'ArrowRight' ? (index + 1) % customerTabs.length : event.key === 'ArrowLeft' ? (index - 1 + customerTabs.length) % customerTabs.length : event.key === 'Home' ? 0 : event.key === 'End' ? customerTabs.length - 1 : null
+            if (next === null) return
+            event.preventDefault()
+            const nextTab = customerTabs[next]
+            setActiveCustomerId(nextTab.customerId)
+            document.getElementById(`${id}-customer-tab-${nextTab.customerId}`)?.focus()
+          }} role="tab" tabIndex={tab.customerId === activeCustomerId ? 0 : -1} variant={tab.customerId === activeCustomerId ? 'primary' : 'secondary'}>{tab.label}<span aria-label={`${tab.count} 条计划`}> {tab.count}</span></Button>)}
+        </div>
+        <ScrollArea className="stoka-plan-scenario-editor-scroll" viewportClassName="stoka-plan-scenario-editor-viewport"><div aria-labelledby={activeCustomerId ? `${id}-customer-tab-${activeCustomerId}` : undefined} className="stoka-plan-scenario-editor" id={`${id}-customer-panel`} role="tabpanel">{displayedPlans.map((plan) => {
           const customer = customerById.get(plan.customerId)
           const product = productById.get(plan.productId)
           const current = draft[plan.id]?.amplificationPct ?? String(plan.amplificationPct ?? '100.00')
           const remaining = sumPlanSplit(plan, 'remainingQtyTon')
           const adjusted = adjustedPlanAmount(remaining, current)
           return <section className="stoka-plan-scenario-editor__row" key={plan.id}>
-            <div className="stoka-plan-scenario-editor__identity"><strong>{customer?.customer_name ?? '客户待确认'}</strong><span>{formatPlanPeriod(plan.planStartDate, plan.planEndDate)} · {product?.product_name ?? '产品待确认'}</span><small>{product ? productSpecification(product) || '规格待确认' : '规格待确认'} · 港口大仓：{warehouseSummary(plan, warehouses)}</small></div>
+            <div className="stoka-plan-scenario-editor__identity"><span>{formatPlanPeriod(plan.planStartDate, plan.planEndDate)} · {product?.product_name ?? '产品待确认'}{product ? ` · ${productSpecification(product) || '规格待确认'}` : ''}</span><small>仓库：{warehouseSummary(plan, warehouses)}</small></div>
             <dl className="stoka-plan-scenario-editor__amounts"><div><dt>原始计划</dt><dd>{displayTon(plan.totalQtyTon)}</dd></div><div><dt>剩余计划</dt><dd>{displayTon(remaining)}</dd></div><div><dt>调整后剩余</dt><dd>{displayTon(adjusted.adjusted)}</dd></div><div><dt>放大新增</dt><dd>{displayTon(adjusted.extra)}</dd></div></dl>
             <div className="stoka-plan-scenario-editor__input"><span className="stoka-plan-scenario-editor__input-label">计划放大比例</span><div className="stoka-plan-scenario-editor__stepper"><IconButton disabled={!canEdit || saving} icon={<Minus aria-hidden="true" size={15} />} label="计划放大减少 10%" onClick={() => setPlanPercent(plan.id, stepPercent(current, -1), draft[plan.id])} /><Field disabled={!canEdit || saving} highlight={Boolean(errors[plan.id])} id={`${id}-${plan.id}`} inputMode="decimal" label={`${customer?.customer_name ?? '客户'} ${formatPlanPeriod(plan.planStartDate, plan.planEndDate)}计划放大比例（%）`} onChange={(value) => setPlanPercent(plan.id, value, draft[plan.id])} value={current} /><IconButton disabled={!canEdit || saving} icon={<Plus aria-hidden="true" size={15} />} label="计划放大增加 10%" onClick={() => setPlanPercent(plan.id, stepPercent(current, 1), draft[plan.id])} /></div>{errors[plan.id] ? <small className="stoka-plan-scenario-editor__error">{errors[plan.id]}</small> : null}</div>
           </section>
@@ -213,5 +295,5 @@ export function PlanScenarioControl({
         <ModalActions align="end" className="stoka-plan-scenario-modal__actions"><Button disabled={saving} onClick={() => closeEditor()}>取消</Button>{canEdit ? <Button disabled={saving || !changedCount} variant="primary" onClick={() => void apply()}>{saving ? '正在保存…' : '保存计划放大'}</Button> : null}</ModalActions>
       </> : <EmptyState message="当前没有可调整的已保存计划" />}
     </Modal>, document.body)}
-  </aside>
+  </>
 }

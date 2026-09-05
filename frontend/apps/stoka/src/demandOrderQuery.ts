@@ -3,6 +3,7 @@ import { readAllowedSearchParam, replaceSearchParams, type SearchParamUpdates } 
 export const demandOrderFocusValues = ['plans', 'orders'] as const
 export type DemandOrderFocus = (typeof demandOrderFocusValues)[number]
 export const ALL_CUSTOMERS_VALUE = '__all_customers__'
+export const DEFAULT_CUSTOMERS_VALUE = '__default_customers__'
 
 function searchParams(search?: string) {
   return new URLSearchParams(search ?? (typeof window === 'undefined' ? '' : window.location.search))

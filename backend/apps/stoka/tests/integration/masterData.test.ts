@@ -3,7 +3,8 @@ import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import request from 'supertest'
 import { describe, expect, it, vi } from 'vitest'
 import { createApp } from '../../server/createApp'
-import { createCustomerOrder } from '../../server/modules/actualPickup/actualPickupService'
+import { createCustomerOrder, deleteCustomerOrder } from '../../server/modules/actualPickup/actualPickupService'
+import { deleteCustomerPlan } from '../../server/modules/customerPlan/customerPlanService'
 import type { Queryable, TransactionCapable, TransactionClient } from '../../server/shared/types'
 import { createTestPool } from '../fixtures/testDb'
 import { createListeningTestServer, createSeededTestApp } from '../fixtures/testApp'
@@ -783,7 +784,8 @@ describe('master data api', () => {
           splits: [{ warehouseId, splitQtyTon: 16 }],
         })
         .expect(201)
-      await agent.delete(`/api/customer-plans/${planId}`).expect(200)
+      await agent.delete(`/api/customer-plans/${planId}`).expect(410)
+      await deleteCustomerPlan(pool, 'USER-ADMIN', planId)
 
       return { productId, customerId, warehouseId, planId }
     }
@@ -848,7 +850,8 @@ describe('master data api', () => {
       outboundDate: '2026-06-20',
       qtyTon: 16,
     })
-    await agent.delete(`/api/customer-orders/${orderId}`).expect(200)
+    await agent.delete(`/api/customer-orders/${orderId}`).expect(410)
+    await deleteCustomerOrder(pool, 'USER-ADMIN', orderId)
 
     const response = await agent.delete(`/api/warehouses/${warehouseId}`)
     expect(response.status).toBe(200)

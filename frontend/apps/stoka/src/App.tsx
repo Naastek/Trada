@@ -20,11 +20,12 @@ import { dispatchToast } from './components/toastEvents'
 import { PlanModelSelector } from './components/PlanModelSelector'
 import { StokaFeishuFloatingSync } from './components/StokaFeishuFloatingSync'
 import { PlanScenarioControl } from './components/PlanScenarioControl'
-import './components/globalPlanningTools.css'
+import { InventoryCalculationHelp } from './components/InventoryCalculationHelp'
 import { ContentRefreshTransition } from './components/ContentRefreshTransition'
 import { Button } from './components/Primitives'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import { IconButton } from '@trada/ui/controls'
+import { FloatingToolbar } from '@trada/ui/floating'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { notifySessionRevoked } from '@trada/ui/sessionGuard'
 import { AppShell, MobileMenuLogoutAction, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
@@ -227,7 +228,7 @@ type AnalysisContext = {
 
 type UserPreferenceUpdate = Partial<Pick<
   User,
-  'customerScope' | 'defaultCustomerId' | 'defaultManagedCustomerIds' | 'defaultManagedCustomers' | 'defaultPlanModel'
+  'customerScope' | 'defaultCustomerId' | 'defaultAllCustomers' | 'responsibleCustomerIds' | 'defaultCustomerIds' | 'defaultManagedCustomerIds' | 'defaultManagedCustomers' | 'defaultPlanModel'
 >>
 
 function StokaWorkspace({
@@ -247,6 +248,11 @@ function StokaWorkspace({
   const [analysisContext, setAnalysisContext] = useState<AnalysisContext>({})
   const [planModel, setPlanModel] = useState<PlanModel>(() => normalizePlanModel(user.defaultPlanModel ?? DEFAULT_PLAN_MODEL))
   const [savingPlanModel, setSavingPlanModel] = useState(false)
+  const [planEditorRequest, setPlanEditorRequest] = useState<{ planId?: string; customerId?: string; requestId: number }>()
+
+  const openPlanAmplification = useCallback((target: { planId?: string; customerId?: string }) => {
+    setPlanEditorRequest((current) => ({ ...target, requestId: (current?.requestId ?? 0) + 1 }))
+  }, [])
 
   function openViewFromNav(view: string) {
     setAnalysisContext({})
@@ -491,6 +497,7 @@ function StokaWorkspace({
           <Suspense fallback={<PageLoadingFallback />}>
             <FullMatrixPage
               data={data}
+              user={user}
               embedded
               planModel={planModel}
               canRecalculate={hasStokaPermission(user, 'system.calculation.run')}
@@ -524,6 +531,10 @@ function StokaWorkspace({
         }}
         actions={workbenchSyncStatus ? <div className="workbench-sync-status">{workbenchSyncStatus}</div> : null}
       >
+        <InventoryCalculationHelp data={data} onOpenRules={hasStokaPermission(user, 'system.parameters.manage') ? () => {
+          replaceSearchParams({ view: 'settings', section: 'parameters', panel: null })
+          setActiveView('settings')
+        } : undefined} />
         {renderWorkbenchSubview()}
       </WorkspaceTabsPage>
     )
@@ -594,8 +605,6 @@ function StokaWorkspace({
             reload={reload}
             user={user}
             onUserPreferencesChange={onUserPreferencesChange}
-            sidebarCollapsed={sidebarCollapsed}
-            onSidebarCollapsedChange={setSidebarCollapsed}
             canManageBackups={hasStokaPermission(user, 'system.backups.manage')}
             canManageParameters={hasStokaPermission(user, 'system.parameters.manage')}
             onRestoreCompleted={requireReloginAfterRestore}
@@ -609,6 +618,8 @@ function StokaWorkspace({
             reload={reload}
             user={user}
             planModel={planModel}
+            onOpenPlanAmplification={openPlanAmplification}
+            onUserPreferencesChange={onUserPreferencesChange}
             canReadPlans={hasStokaPermission(user, 'entry.demands.read', [...CUSTOMER_OPERATION_ROLES])}
             canEditPlans={hasStokaPermission(user, 'entry.demands.write', [...CUSTOMER_OPERATION_ROLES])}
             canReadOrders={hasStokaPermission(user, 'entry.outbound_registration.read', [...CUSTOMER_OPERATION_ROLES])}
@@ -639,11 +650,11 @@ function StokaWorkspace({
           />
         )
       case 'products':
-        return <ProductPage data={data} reload={reload} />
+        return <ProductPage data={data} reload={reload} canManage={hasStokaPermission(user, 'config.master_data.write', ['admin', 'planner'])} />
       case 'warehouses':
         return <WarehousePage data={data} reload={reload} />
       case 'customer_workbench':
-        return <CustomerWorkbenchPage data={data} reload={reload} />
+        return <CustomerWorkbenchPage data={data} reload={reload} canManage={hasStokaPermission(user, 'config.customer_workbench.write', ['admin', 'planner'])} />
       case 'logs':
         return <LogsPage />
       default:
@@ -778,26 +789,27 @@ function StokaWorkspace({
         onExit={() => void exitPermissionDebug()}
         user={user}
       />
-      <div className="stoka-global-tools" aria-label="全局计划工具">
+      <FloatingToolbar label="全局计划工具">
         {(hasStokaPermission(user, 'entry.demands.read', [...CUSTOMER_OPERATION_ROLES]) || canAccessView('full_matrix', user)) ? (
           <PlanScenarioControl customers={data.customers} products={data.products} warehouses={data.warehouses}
+            editorRequest={planEditorRequest}
             plans={data.customerPlans} canEdit={hasStokaPermission(user, 'entry.demands.write', [...CUSTOMER_OPERATION_ROLES])} onApply={applyPlanAmplifications}
             loading={loading} loadError={loadError || planLoadError} onReload={() => { void (loadError ? reload() : refreshSharedPlans()) }} />
         ) : null}
         <StokaFeishuFloatingSync user={user} onSynced={reload} />
-      </div>
+        {PLAN_MODEL_VIEWS.has(activeView) ? (
+          <PlanModelSelector
+            saving={savingPlanModel}
+            value={planModel}
+            onChange={(nextPlanModel) => void changePlanModel(nextPlanModel)}
+          />
+        ) : null}
+      </FloatingToolbar>
       <ContentRefreshTransition preserveScroll={false} transitionKey={activeView}>
         <Suspense fallback={<PageLoadingFallback />}>
           {renderActiveView()}
         </Suspense>
       </ContentRefreshTransition>
-      {PLAN_MODEL_VIEWS.has(activeView) ? (
-        <PlanModelSelector
-          saving={savingPlanModel}
-          value={planModel}
-          onChange={(nextPlanModel) => void changePlanModel(nextPlanModel)}
-        />
-      ) : null}
     </AppShell>
   )
 }
@@ -832,6 +844,9 @@ export function App() {
       const nextUser = { ...currentUser }
       if ('customerScope' in preferences) nextUser.customerScope = preferences.customerScope
       if ('defaultCustomerId' in preferences) nextUser.defaultCustomerId = preferences.defaultCustomerId ?? null
+      if ('defaultAllCustomers' in preferences) nextUser.defaultAllCustomers = preferences.defaultAllCustomers
+      if ('responsibleCustomerIds' in preferences) nextUser.responsibleCustomerIds = preferences.responsibleCustomerIds ?? []
+      if ('defaultCustomerIds' in preferences) nextUser.defaultCustomerIds = preferences.defaultCustomerIds ?? null
       if ('defaultPlanModel' in preferences) nextUser.defaultPlanModel = preferences.defaultPlanModel
       if ('defaultManagedCustomerIds' in preferences) {
         nextUser.defaultManagedCustomerIds = preferences.defaultManagedCustomerIds ?? []

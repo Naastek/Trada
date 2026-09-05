@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -33,6 +33,9 @@ const masterData: AppData = {
 }
 
 const masterDataSource = readFileSync(resolve(__dirname, 'MasterDataPage.tsx'), 'utf8')
+const multipleProducts: AppData = { ...masterData, products: [masterData.products[0], {
+  ...masterData.products[0], id: 'SKU-002', product_code: 'SKU-002', product_name: '桶装棕榈油', product_family: '棕榈油',
+}] }
 
 describe('MasterDataPage', () => {
   beforeEach(() => {
@@ -64,7 +67,8 @@ describe('MasterDataPage', () => {
     await user.click(screen.getByRole('combobox', { name: '选择包装单位' }))
     await user.click(await screen.findByRole('option', { name: '桶' }))
     await user.type(screen.getByLabelText('每包装数值'), '20')
-    await user.click(within(screen.getByRole('dialog', { name: '新增产品规格' })).getByRole('button', { name: '新增产品' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await user.click(screen.getAllByRole('button', { name: '新增产品' }).at(-1)!)
 
     expect(postJson).toHaveBeenCalledWith('/api/products', expect.objectContaining({
       productName: '桶装起酥油',
@@ -85,14 +89,14 @@ describe('MasterDataPage', () => {
     await user.click(screen.getByRole('option', { name: 'g' }))
     await user.click(screen.getByRole('combobox', { name: '选择包装单位' }))
     await user.click(screen.getByRole('button', { name: '新增包装单位' }))
-    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByLabelText('新增包装单位名称')).toHaveFocus()
     await user.type(screen.getByLabelText('新增包装单位名称'), '包{Enter}')
     expect(postJson).toHaveBeenCalledWith('/api/product-units', { kind: 'package', name: '包' })
     expect(screen.getByRole('combobox', { name: '选择包装单位' })).toHaveTextContent('包')
     expect(screen.getByText('500 g/包')).toBeInTheDocument()
     expect(screen.getByLabelText('规格说明').tagName).toBe('OUTPUT')
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '新增产品' }))
+    await user.click(screen.getAllByRole('button', { name: '新增产品' }).at(-1)!)
     expect(postJson).toHaveBeenLastCalledWith('/api/products', expect.objectContaining({ packageQuantity: '500.000', measureUnit: 'g', packageUnit: '包' }))
   })
 
@@ -130,7 +134,7 @@ describe('MasterDataPage', () => {
     await user.click(screen.getByRole('button', { name: /新增产品/ }))
     await user.type(screen.getByLabelText('产品名称'), '刷新失败验收')
     await user.type(screen.getByLabelText('每包装数值'), '16')
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '新增产品' }))
+    await user.click(screen.getAllByRole('button', { name: '新增产品' }).at(-1)!)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent('产品已保存，但列表刷新失败')
     await user.click(screen.getByRole('button', { name: '重新加载列表' }))
@@ -153,7 +157,7 @@ describe('MasterDataPage', () => {
     expect(patchJson).toHaveBeenCalledWith('/api/products/PENDING-001', expect.objectContaining({ packageQuantity: '2.000', measureUnit: 'kg', packageUnit: '瓶' }))
   })
 
-  it('edits through one modal, generates the specification and retains legacy notes', async () => {
+  it('edits in the current product panel, generates the specification and retains legacy notes', async () => {
     const user = userEvent.setup()
     vi.mocked(patchJson).mockResolvedValueOnce({})
     render(<ProductPage data={masterData} reload={vi.fn(async () => undefined)} />)
@@ -168,7 +172,7 @@ describe('MasterDataPage', () => {
     expect(patchJson).toHaveBeenCalledWith('/api/products/SKU-001', expect.objectContaining({ packageQuantity: '0.016', measureUnit: '吨', specificationNotes: '16kg/箱' }))
   })
 
-  it('shows a searchable SKU list and restores the selected product workspace from URL state', async () => {
+  it('uses product-family tabs and restores the selected product workspace from URL state', async () => {
     const user = userEvent.setup()
     const products: AppData = {
       ...masterData,
@@ -176,32 +180,36 @@ describe('MasterDataPage', () => {
         ...masterData.products[0],
         id: 'SKU-002',
         product_code: 'SKU-002',
-        product_name: '桶装起酥油',
+        product_name: '桶装棕榈油',
+        product_family: '棕榈油',
         specification: '20 kg/桶',
         package_quantity: '20.000',
         package_unit: '桶',
       }],
     }
-    window.history.replaceState(null, '', '/trada/stoka/?view=products&productId=SKU-002#product')
+    window.history.replaceState(null, '', '/trada/stoka/?view=products&productId=SKU-002&productFamily=棕榈油#product')
     render(<ProductPage data={products} reload={vi.fn(async () => undefined)} />)
 
-    expect(screen.getByRole('list', { name: '产品列表' })).toHaveTextContent('桶装起酥油20 kg/桶')
+    const tabs = screen.getByRole('tablist', { name: '产品系列' })
+    expect(within(tabs).getByRole('tab', { name: '棕榈油' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('list', { name: '产品列表' })).toHaveTextContent('桶装棕榈油20 kg/桶')
     expect(screen.getByText('包装与换算')).toBeInTheDocument()
-    expect(screen.getByLabelText('桶装起酥油 摘要')).toHaveTextContent('20 kg/桶')
+    expect(screen.getByLabelText('桶装棕榈油 摘要')).toHaveTextContent('20 kg/桶')
     expect(window.location.hash).toBe('#product')
 
-    await user.click(screen.getByRole('button', { name: /土维艺起酥油/ }))
+    await user.click(within(tabs).getByRole('tab', { name: '起酥油' }))
     expect(new URLSearchParams(window.location.search).get('productId')).toBe('SKU-001')
-    await user.type(screen.getByRole('searchbox', { name: '搜索产品' }), '桶装')
-    expect(screen.getByRole('list', { name: '产品列表' })).toHaveTextContent('桶装起酥油')
-    expect(screen.getByRole('list', { name: '产品列表' })).not.toHaveTextContent('土维艺起酥油')
+    expect(new URLSearchParams(window.location.search).get('productFamily')).toBe('起酥油')
+    expect(screen.getByRole('list', { name: '产品列表' })).toHaveTextContent('土维艺起酥油')
+    expect(within(screen.getByRole('list', { name: '产品列表' })).getByRole('button', { name: /土维艺起酥油/ })).toHaveAttribute('aria-current', 'true')
+    expect(screen.getByRole('list', { name: '产品列表' })).not.toHaveTextContent('桶装棕榈油')
   })
 
   it('keeps product and warehouse management on separate pages', () => {
     const { rerender } = render(<ProductPage data={masterData} reload={vi.fn(async () => undefined)} />)
 
     expect(screen.getByRole('heading', { name: '产品管理' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '产品' })).toBeInTheDocument()
+    expect(screen.getByRole('tablist', { name: '产品系列' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '我方仓库 / 港口列表' })).not.toBeInTheDocument()
 
     rerender(<WarehousePage data={masterData} reload={vi.fn(async () => undefined)} />)
@@ -209,6 +217,69 @@ describe('MasterDataPage', () => {
     expect(screen.getByRole('heading', { name: '仓库管理' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '我方仓库 / 港口列表' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '产品规格列表' })).not.toBeInTheDocument()
+  })
+
+  it('closes an unchanged editor before selecting another SKU, so saving edits the selected SKU', async () => {
+    const user = userEvent.setup()
+    render(<ProductPage data={multipleProducts} reload={vi.fn(async () => undefined)} />)
+    await user.click(screen.getByRole('button', { name: '编辑' }))
+    await user.click(screen.getByRole('button', { name: /桶装棕榈油.*供应中/ }))
+    expect(screen.queryByLabelText('产品名称')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '编辑' }))
+    expect(screen.getByLabelText('产品名称')).toHaveValue('桶装棕榈油')
+    await user.click(screen.getByRole('button', { name: '保存产品' }))
+    expect(patchJson).toHaveBeenCalledWith('/api/products/SKU-002', expect.anything())
+  })
+
+  it('protects a draft when starting a new product or navigating browser history', async () => {
+    const user = userEvent.setup()
+    render(<ProductPage data={multipleProducts} reload={vi.fn(async () => undefined)} />)
+    await user.click(screen.getByRole('button', { name: '编辑' }))
+    await user.type(screen.getByLabelText('产品名称'), ' 草稿')
+    await user.click(screen.getByRole('button', { name: '新增产品' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '取消' }))
+    expect(screen.getByLabelText('产品名称')).toHaveValue('土维艺起酥油 草稿')
+    await act(async () => {
+      window.history.replaceState(null, '', '?view=products&productId=SKU-002&productFamily=棕榈油&keep=yes#anchor')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    expect(new URLSearchParams(window.location.search).get('productId')).toBe('SKU-001')
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '取消' }))
+    expect(screen.getByLabelText('产品名称')).toHaveValue('土维艺起酥油 草稿')
+    await user.click(screen.getByRole('tab', { name: '棕榈油' }))
+    await user.click(screen.getByRole('button', { name: '放弃并继续' }))
+    expect(screen.queryByLabelText('产品名称')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '桶装棕榈油' })).toBeVisible()
+    expect(window.location.search).toContain('keep=yes')
+    expect(window.location.hash).toBe('#anchor')
+  })
+
+  it('normalizes mismatched SKU/family links and follows a saved product into its new family', async () => {
+    window.history.replaceState(null, '', '?view=products&productId=SKU-001&productFamily=棕榈油')
+    const user = userEvent.setup()
+    const reload = vi.fn(async () => undefined)
+    const view = render(<ProductPage data={multipleProducts} reload={reload} />)
+    expect(screen.getByRole('tab', { name: '起酥油' })).toHaveAttribute('aria-selected', 'true')
+    await user.click(screen.getByRole('button', { name: '编辑' }))
+    await user.clear(screen.getByRole('textbox', { name: '产品系列' }))
+    await user.type(screen.getByRole('textbox', { name: '产品系列' }), '棕榈油')
+    await user.click(screen.getByRole('button', { name: '保存产品' }))
+    view.rerender(<ProductPage data={{ ...multipleProducts, products: multipleProducts.products.map((row) => row.id === 'SKU-001' ? { ...row, product_family: '棕榈油' } : row) }} reload={reload} />)
+    expect(screen.getByRole('tab', { name: '棕榈油' })).toHaveAttribute('aria-selected', 'true')
+    expect(new URLSearchParams(window.location.search).get('productFamily')).toBe('棕榈油')
+    expect(new URLSearchParams(window.location.search).get('productId')).toBe('SKU-001')
+  })
+
+  it('keeps read-only product browsing available without exposing maintenance actions', async () => {
+    const user = userEvent.setup()
+    render(<ProductPage data={multipleProducts} reload={vi.fn(async () => undefined)} canManage={false} />)
+    expect(screen.queryByRole('button', { name: '新增产品' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '编辑' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '删除' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: '棕榈油' }))
+    expect(screen.getByRole('heading', { name: '桶装棕榈油' })).toBeVisible()
+    expect(patchJson).not.toHaveBeenCalled()
+    expect(postJson).not.toHaveBeenCalled()
   })
 
   it('warns that live business records will block warehouse deletion', () => {

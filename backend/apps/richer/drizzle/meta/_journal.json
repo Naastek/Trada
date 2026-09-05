@@ -197,6 +197,13 @@
       "when": 1787978597863,
       "tag": "0027_fantastic_ender_wiggin",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1788577998339,
+      "tag": "0028_curved_sentinel",
+      "breakpoints": true
     }
   ]
 }

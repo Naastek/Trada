@@ -1,5 +1,5 @@
 import { weeklyShipmentSupplySql } from '../shipment/shipmentScheduleSupply.js'
-import { dateOnly, today } from '../../shared/dates.js'
+import { dateOnly, daysBetween, today } from '../../shared/dates.js'
 import { badRequest, notFound } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
@@ -16,6 +16,8 @@ import {
 import { parsePlanModel } from '../customerPlan/customerPlanService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import { isExplicitUnsupportedAdvisoryLockError } from '../shared/advisoryLocks.js'
+import { getCalculationFreshness } from '../calculation/calculationFreshness.js'
+import { getParameterNumber } from '../parameters/parameterService.js'
 
 type ProductRow = {
   id: string
@@ -92,11 +94,11 @@ async function getProduct(pool: Queryable, productId: string): Promise<ProductRo
   return product
 }
 
-function pickupDto(row: ActualPickupRow) {
+function pickupDto(row: ActualPickupRow, coverageKnown?: boolean) {
   const outboundDate = dateOnly(row.outbound_date)
-  const coverageShortageQtyTon = row.coverage_shortage_qty_ton == null
-    ? null
-    : toFixedTon(toNumber(row.coverage_shortage_qty_ton))
+  const coverageShortageQtyTon = coverageKnown
+    ? toFixedTon(toNumber(row.coverage_shortage_qty_ton))
+    : null
   return {
     id: row.id,
     customerId: row.customer_id,
@@ -107,8 +109,9 @@ function pickupDto(row: ActualPickupRow) {
     boxQty: Number(row.box_qty),
     status: row.status,
     isExpired: row.status === 'posted' && outboundDate < today(),
+    ...(coverageKnown === undefined ? {} : { coverageKnown }),
     coverageShortageQtyTon,
-    hasCoverageRisk: coverageShortageQtyTon !== null && toNumber(coverageShortageQtyTon) > 0,
+    hasCoverageRisk: coverageKnown === true && toNumber(coverageShortageQtyTon) > 0,
     source: row.source,
     feishuRecordId: row.feishu_record_id ?? null,
     createdBy: row.created_by,
@@ -261,6 +264,13 @@ export async function createCustomerOrder(pool: Queryable, userId: string | unde
 
 export async function listActualPickups(pool: Queryable, filters: Record<string, unknown>) {
   const planModel = parsePlanModel(filters.planModel)
+  const calculationFreshness = await getCalculationFreshness(pool)
+  const calculationDate = calculationFreshness.status === 'current' && calculationFreshness.runDate
+    ? calculationFreshness.runDate
+    : null
+  const coverageLeadDays = calculationDate
+    ? await getParameterNumber(pool, 'risk_lead_p1_days', 14)
+    : null
   const clauses = ["ap.status <> 'deleted'"]
   const params: unknown[] = [planModel]
   for (const [field, column] of [
@@ -299,7 +309,17 @@ export async function listActualPickups(pool: Queryable, filters: Record<string,
      order by ap.outbound_date desc, ap.created_at desc`,
     params,
   )
-  return result.rows.map(pickupDto)
+  return result.rows.map((row) => {
+    const daysFromCalculation = calculationDate
+      ? daysBetween(calculationDate, dateOnly(row.outbound_date))
+      : null
+    const coverageKnown = daysFromCalculation !== null
+      && coverageLeadDays !== null
+      && row.status === 'posted'
+      && daysFromCalculation >= 0
+      && daysFromCalculation <= coverageLeadDays
+    return pickupDto(row, coverageKnown)
+  })
 }
 
 export type OrderCoverageOrderInput = {

@@ -98,7 +98,7 @@ function requiredRecord(value: unknown, label: string): Record<string, unknown> 
 function requiredArray<T>(value: unknown, label: string): T[] { if (!Array.isArray(value)) throw new ApiError(`Richer API 返回的 ${label} 格式无效`, 502); return value as T[] }
 function requiredValue<T>(value: unknown, label: string): T { if (value === undefined || value === null) throw new ApiError(`Richer API 返回的 ${label} 缺失`, 502); return value as T }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
   if (init.body && !headers.has('content-type')) headers.set('content-type', 'application/json')
   const response = await fetch(`${RICHER_API_ROOT}${path}`, { ...init, credentials: 'include', headers })
@@ -118,12 +118,17 @@ function idempotent(body: Record<string, unknown>, idempotencyKey = key()) { ret
 function unwrap<T>(payload: unknown, field: string): T { return requiredValue<T>(requiredRecord(payload, '响应')[field], field) }
 function listEnvelope<T>(payload: unknown, field: string): T[] { return requiredArray<T>(unwrap(payload, field), field) }
 
-export async function fileToBase64(file: File, maxBytes = 8 * 1024 * 1024) {
-  if (file.size > maxBytes) throw new ApiError('文件不能超过 8 MB', 400)
+export const MAX_RICHER_DOCUMENT_BYTES = 10 * 1024 * 1024
+
+export async function fileToBase64(file: File, maxBytes = MAX_RICHER_DOCUMENT_BYTES) {
+  if (file.size === 0) throw new ApiError('文件不能为空', 400)
+  if (file.size > maxBytes) throw new ApiError(`文件不能超过 ${maxBytes / (1024 * 1024)} MB`, 400)
   const bytes = new Uint8Array(await file.arrayBuffer())
-  let binary = ''
-  for (const byte of bytes) binary += String.fromCharCode(byte)
-  return btoa(binary)
+  const chunks: string[] = []
+  for (let offset = 0; offset < bytes.length; offset += 32768) {
+    chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + 32768)))
+  }
+  return btoa(chunks.join(''))
 }
 
 export const richerApi = {
@@ -177,9 +182,11 @@ export const richerApi = {
   otherCosts: async () => listEnvelope<OtherCostItem>(await request<unknown>('/other-costs'), 'otherCosts'),
   createOtherCost: async (contractLinkId: string, payload: { costType: OtherCostType; label: string; currency: Currency; entryType: 'estimate' | 'actual'; amount: string; occurredOn: string; periodStart?: string; periodEnd?: string; expectedPaymentDate?: string; notes?: string } & Partial<EvidenceFilePayload>, idempotencyKey?: string) => unwrap<OtherCostItem>(await request<unknown>(`/contract-links/${encodeURIComponent(contractLinkId)}/other-costs`, { method: 'POST', ...idempotent(payload, idempotencyKey) }), 'otherCost'),
   reconcileOtherCost: async (id: string, payload: { actualAmount: string; occurredOn: string; expectedPaymentDate?: string; notes?: string } & EvidenceFilePayload, idempotencyKey?: string) => unwrap<OtherCostItem>(await request<unknown>(`/other-costs/${encodeURIComponent(id)}/reconcile`, { method: 'POST', ...idempotent(payload, idempotencyKey) }), 'otherCost'),
-  recognizeContract: async (payload: { dealId: string; direction: 'purchase' | 'sale'; documentType: RecognitionDocumentType; contractText?: string; file?: File }) => {
+  recognizeContract: async (payload: { dealId: string; direction: 'purchase' | 'sale'; documentType: RecognitionDocumentType; contractText?: string; file?: File; draftId?: string; attachmentId?: string }) => {
     const inferredMimeType = payload.file?.type || (payload.file?.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : payload.file?.name.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg')
-    const body = payload.file
+    const body = payload.draftId && payload.attachmentId
+      ? { dealId: payload.dealId, direction: payload.direction, documentType: payload.documentType, draftId: payload.draftId, attachmentId: payload.attachmentId }
+      : payload.file
       ? { dealId: payload.dealId, direction: payload.direction, documentType: payload.documentType, fileName: payload.file.name, mimeType: inferredMimeType, base64: await fileToBase64(payload.file, 10 * 1024 * 1024) }
       : { dealId: payload.dealId, direction: payload.direction, documentType: payload.documentType, contractText: payload.contractText }
     return unwrap<ContractRecognition>(await request<unknown>('/contract-recognitions', { method: 'POST', body: JSON.stringify(body) }), 'recognition')

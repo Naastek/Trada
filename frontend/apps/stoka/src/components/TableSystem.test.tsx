@@ -158,7 +158,7 @@ describe('DataTable column controls', () => {
     await user.hover(within(table).getByText('20.5'))
     const quantityTooltip = screen.getByRole('tooltip', { name: /数量吨/ })
     expect(quantityTooltip).toHaveTextContent('汇总值')
-    expect(quantityTooltip.parentElement).toBe(document.body)
+    expect(quantityTooltip.parentElement?.parentElement).toBe(document.body)
 
     await user.unhover(within(table).getByText('20.5'))
     await user.hover(within(table).getByText('2026-06-18'))
@@ -208,6 +208,94 @@ describe('DataTable column controls', () => {
     expect(deleteButton).toHaveClass('danger-button')
     await user.click(deleteButton)
     expect(onBulkDelete).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps existing controls above the viewport by default and supports grouped columns with bottom controls', () => {
+    const { container } = render(
+      <DataTable
+        ariaLabel="分组计划表"
+        rows={[{ id: '1', plan: 'P-001', warehouse: '上海仓', original: '20', remaining: '12', status: '进行中' }]}
+        controlsPosition="bottom"
+        controlSummary={<span>已选择计划筛选</span>}
+        columns={[
+          { key: 'plan', title: '计划', width: 'identity', render: (row) => String(row.plan) },
+          { key: 'warehouse', title: '仓库', groupTitle: '大仓拆分', width: 'identity', render: (row) => String(row.warehouse) },
+          { key: 'original', title: '原始计划', groupTitle: '大仓拆分', width: 'quantity', render: (row) => String(row.original) },
+          { key: 'remaining', title: '剩余计划', groupTitle: '放大预测', width: 'quantity', render: (row) => String(row.remaining) },
+          { key: 'status', title: '状态', groupTitle: '状态', width: 'status', render: (row) => String(row.status) },
+        ]}
+      />,
+    )
+
+    const shell = container.querySelector('.table-shell') as HTMLElement
+    const viewport = shell.querySelector('.table-viewport') as HTMLElement
+    const controlBar = shell.querySelector('.table-control-bar') as HTMLElement
+    expect(viewport.compareDocumentPosition(controlBar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    const groupHeaders = [...screen.getByRole('table', { name: '分组计划表' }).querySelectorAll('.data-table-column-groups th')]
+    expect(groupHeaders.map((header) => ({ title: header.textContent, span: header.getAttribute('colspan') }))).toEqual([
+      { title: '', span: '1' },
+      { title: '大仓拆分', span: '2' },
+      { title: '放大预测', span: '1' },
+      { title: '状态', span: '1' },
+    ])
+    expect(groupHeaders.every((header) => header.getAttribute('scope') === 'colgroup')).toBe(true)
+
+    const { container: defaultContainer } = render(
+      <DataTable
+        ariaLabel="默认控制条表"
+        rows={[{ id: '1', plan: 'P-001' }]}
+        controlSummary={<span>默认在顶部</span>}
+        columns={[{ key: 'plan', title: '计划', width: 'identity', render: (row) => String(row.plan) }]}
+      />,
+    )
+    const defaultShell = defaultContainer.querySelector('.table-shell') as HTMLElement
+    const defaultControlBar = defaultShell.querySelector('.table-control-bar') as HTMLElement
+    const defaultViewport = defaultShell.querySelector('.table-viewport') as HTMLElement
+    expect(defaultControlBar.compareDocumentPosition(defaultViewport) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('opens a row context menu with pointer and keyboard metadata without taking over ordinary row clicks', () => {
+    const onRowClick = vi.fn()
+    const onRowContextMenu = vi.fn()
+    render(
+      <DataTable
+        ariaLabel="可操作计划表"
+        rows={[{ id: '1', plan: 'P-001' }]}
+        onRowClick={onRowClick}
+        onRowContextMenu={onRowContextMenu}
+        rowPopupState={() => ({ hasPopup: 'menu' })}
+        columns={[
+          { key: 'plan', title: '计划', width: 'identity', render: (row) => <><span>{String(row.plan)}</span><button type="button">编辑计划</button></> },
+        ]}
+      />,
+    )
+
+    const row = screen.getByText('P-001').closest('tr') as HTMLTableRowElement
+    expect(row).toHaveAttribute('tabindex', '0')
+    expect(row).toHaveAttribute('aria-haspopup', 'menu')
+
+    expect(fireEvent.contextMenu(row, { clientX: 128, clientY: 256 })).toBe(false)
+    expect(onRowContextMenu).toHaveBeenLastCalledWith(expect.objectContaining({ id: '1' }), expect.objectContaining({
+      rowElement: row,
+      trigger: 'pointer',
+      clientX: 128,
+      clientY: 256,
+    }))
+
+    fireEvent.keyDown(row, { key: 'ContextMenu' })
+    fireEvent.keyDown(row, { key: 'F10', shiftKey: true })
+    expect(onRowContextMenu).toHaveBeenCalledTimes(3)
+    expect(onRowContextMenu.mock.calls.slice(1).every(([, meta]) => meta.trigger === 'keyboard' && meta.clientX === undefined && meta.clientY === undefined)).toBe(true)
+
+    fireEvent.keyDown(row, { key: 'Enter' })
+    expect(onRowClick).toHaveBeenLastCalledWith(expect.objectContaining({ id: '1' }), expect.objectContaining({ rowElement: row, trigger: 'keyboard' }))
+
+    const editButton = screen.getByRole('button', { name: '编辑计划' })
+    expect(fireEvent.contextMenu(editButton)).toBe(true)
+    fireEvent.click(editButton)
+    expect(onRowContextMenu).toHaveBeenCalledTimes(3)
+    expect(onRowClick).toHaveBeenCalledTimes(1)
   })
 
   it('opens a column filter menu from the matching header filter button', async () => {
@@ -261,8 +349,8 @@ describe('DataTable column controls', () => {
     await user.click(filterButton)
 
     expect(within(warehouseHeader).queryByRole('group', { name: '仓库筛选选单' })).not.toBeInTheDocument()
-    const menu = screen.getByRole('group', { name: '仓库筛选选单' })
-    expect(menu).toHaveClass('table-header-filter--popover')
+    const menu = screen.getByRole('dialog', { name: '仓库筛选选单' })
+    expect(menu.parentElement).toHaveClass('trada-floating-layer')
     expect(menu).toHaveClass('table-filter-layer')
     expect(within(menu).queryByRole('combobox', { name: '筛选仓库' })).not.toBeInTheDocument()
     expect(within(menu).getByRole('listbox', { name: '筛选仓库' })).toBeInTheDocument()

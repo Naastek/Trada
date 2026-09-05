@@ -7,7 +7,7 @@ import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, IconButton } from '@trada/ui/controls'
 import { Checkbox } from '@trada/ui/checkbox'
 import { SearchField, SelectField } from '@trada/ui/form'
-import { Modal, ModalActions, Page, Section, useConfirmDialog } from '@trada/ui/surfaces'
+import { HelpTip, Modal, ModalActions, Page, Section, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
 import { TableEmptyState } from '@trada/ui/table'
 
@@ -432,7 +432,13 @@ function DerivedRoleModuleCard({
   return (
     <section className="permission-module-card" aria-label={`${moduleLabel} 模块`}>
       <div className="permission-module-card-header">
-        <h4>{moduleLabel} 模块</h4>
+        <div className="panel-title-row">
+          <h4>{moduleLabel} 模块</h4>
+          <HelpTip
+            content="此 App 不设置模块本地角色或用户级权限；角色由 PassAuth 账号类型派生，访问权在账号列表中用 App 勾选框管理。"
+            label={`${moduleLabel} 权限说明`}
+          />
+        </div>
         <span className={moduleAccessPillClass(accessStatus)}>
           {moduleAccessPillLabel(accessStatus)}
         </span>
@@ -447,9 +453,6 @@ function DerivedRoleModuleCard({
           <dd>{roleLabel}</dd>
         </div>
       </dl>
-      <p className="summary-copy">
-        此 App 不设置模块本地角色或用户级权限；角色由 PassAuth 账号类型派生，访问权在账号列表中用 App 勾选框管理。
-      </p>
     </section>
   )
 }
@@ -1056,7 +1059,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
       {showDiagnostics ? (
         <Section
           title="权限管理诊断"
-          description="只读检查登录记录和模块内部管理接口状态。"
+          action={<HelpTip content="只读检查登录记录和模块内部管理接口状态；不会修改账号、授权或模块配置。" label="权限管理诊断说明" />}
         >
           <SystemConnectionsPanel />
           <LoginRecordsPanel />
@@ -1252,9 +1255,7 @@ function SystemConnectionsPanel() {
       <div className="panel-heading">
         <div className="panel-title-row">
           <h2 id="system-connections-title">系统连接</h2>
-        </div>
-        <div className="panel-tools">
-          <span className="muted">只读诊断模块内部管理接口；不会显示 token 或修改连接配置。</span>
+          <HelpTip content="只读诊断模块内部管理接口；不会显示 token 或修改连接配置。" label="系统连接说明" />
         </div>
       </div>
       {isLoading ? <LoadingState message="正在检查系统连接..." /> : null}

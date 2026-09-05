@@ -9,3 +9,17 @@
   display: grid;
   gap: var(--panel-gap);
 }
+
+.stoka-parameter-label {
+  display: grid;
+  gap: 6px;
+  min-width: 220px;
+  max-width: 560px;
+  white-space: normal;
+}
+
+.stoka-parameter-label small {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}

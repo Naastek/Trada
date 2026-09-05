@@ -22,6 +22,7 @@ import { selectChoice } from './testChoice'
 const appStyles = readFileSync(resolve(__dirname, 'styles.css'), 'utf8')
 const sharedShellStyles = readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/shell.css'), 'utf8')
 const sharedComponentStyles = readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/components.css'), 'utf8')
+const sharedFloatingStyles = readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/floating.css'), 'utf8')
 const appSource = readFileSync(resolve(__dirname, 'App.tsx'), 'utf8')
 const loginSource = readFileSync(resolve(__dirname, 'routes/Login.tsx'), 'utf8')
 const changeOwnPasswordPanelSource = readFileSync(resolve(__dirname, 'components/ChangeOwnPasswordPanel.tsx'), 'utf8')
@@ -1167,9 +1168,13 @@ describe('PassAuth UI', () => {
     expect(screen.getAllByText('管理员').length).toBeGreaterThan(0)
     expect(screen.getByText('显示名')).toBeInTheDocument()
     expect(screen.queryByText(/当前登录：admin/i)).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /FormDesk 制单/i })).toHaveAttribute('href', '/trada/formdesk/')
-    expect(screen.getByRole('link', { name: /Stoka 计划/i })).toHaveAttribute('href', '/trada/stoka/')
-    expect(screen.getByRole('link', { name: /PassAuth 账号/i })).toHaveAttribute('aria-current', 'page')
+    const appSwitch = screen.getByRole('button', { name: '切换软件' })
+    expect(appSwitch).toHaveAttribute('aria-expanded', 'false')
+    await user.click(appSwitch)
+    const switchMenu = await screen.findByRole('menu', { name: '切换软件' })
+    expect(within(switchMenu).getByRole('menuitem', { name: /FormDesk 制单/i })).toHaveAttribute('href', '/trada/formdesk/')
+    expect(within(switchMenu).getByRole('menuitem', { name: /Stoka 计划/i })).toHaveAttribute('href', '/trada/stoka/')
+    expect(within(switchMenu).getByRole('menuitem', { name: /PassAuth 账号/i })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByLabelText('Expenses 已开通')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /权限管理/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /权限调试/i })).toBeInTheDocument()
@@ -1206,10 +1211,13 @@ describe('PassAuth UI', () => {
     expect(within(disabledRow).getByRole('checkbox', { name: /为 disabled-user 收回 Stoka/i })).toBeChecked()
     expect(within(table).queryByText(/已开通|未开通/)).not.toBeInTheDocument()
 
-    selectChoice(screen.getByLabelText('模块访问'), 'expenses')
+    const moduleAccessFilter = screen.getByRole('combobox', { name: '模块访问' })
+    await user.click(moduleAccessFilter)
+    await user.click(within(screen.getByRole('dialog', { name: '模块访问选择器' })).getByRole('option', { name: '已开通 Expenses' }))
     expect(getAccountRow('operator')).toBeInTheDocument()
     expect(screen.queryByText('disabled-user')).not.toBeInTheDocument()
-    selectChoice(screen.getByLabelText('模块访问'), 'all')
+    await user.click(moduleAccessFilter)
+    await user.click(within(screen.getByRole('dialog', { name: '模块访问选择器' })).getByRole('option', { name: '全部模块' }))
 
     expect(operatorRow).not.toHaveAttribute('tabindex')
     expect(operatorRow).not.toHaveAttribute('aria-selected')
@@ -1282,6 +1290,20 @@ describe('PassAuth UI', () => {
     expect(within(debugHeader).getByRole('heading', { name: '权限调试' })).toHaveClass('sr-only')
     expect(screen.queryByText(/查看目标账号的模块入口和业务权限结果。/i)).not.toBeInTheDocument()
     expect(within(debugHeader).getByText('临时模拟')).toBeInTheDocument()
+  })
+
+  it('keeps module-access background rules behind the panel help control', async () => {
+    const user = userEvent.setup()
+    mockFetchForAdmin()
+
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /我的账号/i })
+    const helpText = '显示共享 App 开通开关。实际能否进入还取决于账号状态、密码修改要求和模块资料状态。'
+    expect(screen.queryByText(helpText)).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '平台开通状态说明' }))
+    expect(screen.getByRole('tooltip')).toHaveTextContent(helpText)
   })
 
   it('keeps diagnostics below the account table so filters and table stay the first workflow', async () => {
@@ -1509,7 +1531,11 @@ describe('PassAuth UI', () => {
     await user.click(screen.getByRole('button', { name: /权限调试/i }))
 
     expect(await screen.findByRole('heading', { name: /权限调试/i })).toBeInTheDocument()
-    expect(screen.getByText(/仅为当前管理员生成临时调试入口/i)).toBeInTheDocument()
+    const debugBoundaryHelp = '仅为当前管理员生成临时调试入口；实际界面由目标账号在 FormDesk、Stoka 或 Seal 的本地权限决定，不会把业务权限写入 PassAuth。'
+    expect(screen.queryByText(debugBoundaryHelp)).not.toBeInTheDocument()
+    expect(screen.getByText('不修改模块权限；进入应用后，实际操作按目标账号权限校验。')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '调试边界说明' }))
+    expect(screen.getByRole('tooltip')).toHaveTextContent(debugBoundaryHelp)
     expect(screen.getByLabelText('选择调试账号')).toHaveValue('auth-user-operator')
     expect(await screen.findByText(/正在查看：运营账号（operator）/i)).toBeInTheDocument()
     expect(screen.getByText('Stoka 共享访问开关未打开')).toBeInTheDocument()
@@ -1571,6 +1597,7 @@ describe('PassAuth UI', () => {
   })
 
   it('normal user sees their own account and platform switch without PassAuth admin controls', async () => {
+    const user = userEvent.setup()
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = mockedPassAuthApiPath(input)
 
@@ -1605,9 +1632,12 @@ describe('PassAuth UI', () => {
     expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
     expect(screen.getAllByText(/normal-user/i).length).toBeGreaterThan(0)
     expect(screen.getAllByText(/普通用户/i).length).toBeGreaterThan(0)
-    expect(screen.getByRole('link', { name: /FormDesk 制单/i })).toHaveAttribute('href', '/trada/formdesk/')
-    expect(screen.getByRole('link', { name: /Stoka 计划/i })).toHaveAttribute('href', '/trada/stoka/')
-    expect(screen.getByRole('link', { name: /PassAuth 账号/i })).toHaveAttribute('aria-current', 'page')
+    const appSwitch = screen.getByRole('button', { name: '切换软件' })
+    await user.click(appSwitch)
+    const switchMenu = await screen.findByRole('menu', { name: '切换软件' })
+    expect(within(switchMenu).getByRole('menuitem', { name: /FormDesk 制单/i })).toHaveAttribute('href', '/trada/formdesk/')
+    expect(within(switchMenu).getByRole('menuitem', { name: /Stoka 计划/i })).toHaveAttribute('href', '/trada/stoka/')
+    expect(within(switchMenu).getByRole('menuitem', { name: /PassAuth 账号/i })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('heading', { name: /修改密码/i })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /权限管理/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /权限调试/i })).not.toBeInTheDocument()
@@ -1781,6 +1811,7 @@ describe('PassAuth UI', () => {
   })
 
   it('existing authenticated sessions stay on the PassAuth software selector when next is the Trada root', async () => {
+    const user = userEvent.setup()
     window.history.replaceState(null, '', `${TRADA_LOGIN_PATH}?next=${TRADA_PUBLIC_ROOT_PATH}/`)
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       if (String(input) === '/trada/passauth/api/auth/me') {
@@ -1797,9 +1828,11 @@ describe('PassAuth UI', () => {
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/trada/passauth/api/auth/me', expect.anything()))
     expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /FormDesk 制单/i })).toHaveAttribute('href', '/trada/formdesk/')
-    expect(screen.getByRole('link', { name: /Stoka 计划/i })).toHaveAttribute('href', '/trada/stoka/')
-    expect(screen.getByRole('link', { name: /PassAuth 账号/i })).toHaveAttribute('aria-current', 'page')
+    await user.click(screen.getByRole('button', { name: '切换软件' }))
+    const switchMenu = await screen.findByRole('menu', { name: '切换软件' })
+    expect(within(switchMenu).getByRole('menuitem', { name: /FormDesk 制单/i })).toHaveAttribute('href', '/trada/formdesk/')
+    expect(within(switchMenu).getByRole('menuitem', { name: /Stoka 计划/i })).toHaveAttribute('href', '/trada/stoka/')
+    expect(within(switchMenu).getByRole('menuitem', { name: /PassAuth 账号/i })).toHaveAttribute('aria-current', 'page')
     expect(screen.queryByRole('heading', { name: /正在打开 Trada/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /打开 Trada/i })).not.toBeInTheDocument()
   })
@@ -2347,9 +2380,12 @@ describe('PassAuth UI', () => {
     expect(cssDeclaration(cssBlock(appStyles, '.temporary-password-result pre'), 'overflow-x')).toBe('auto')
     expect(within(operatorRow).getByRole('checkbox', { name: /为 operator 收回 Expenses/i })).toBeChecked()
 
-    selectChoice(screen.getByLabelText('模块访问'), 'expenses')
+    const moduleAccessFilter = screen.getByRole('combobox', { name: '模块访问' })
+    await user.click(moduleAccessFilter)
+    await user.click(within(screen.getByRole('dialog', { name: '模块访问选择器' })).getByRole('option', { name: '已开通 Expenses' }))
     expect(getAccountRow('operator')).toBeInTheDocument()
-    selectChoice(screen.getByLabelText('模块访问'), 'all')
+    await user.click(moduleAccessFilter)
+    await user.click(within(screen.getByRole('dialog', { name: '模块访问选择器' })).getByRole('option', { name: '全部模块' }))
 
     await user.click(getAccountSettingsButton('operator'))
     const dialog = await screen.findByRole('dialog', { name: /账号设置.*operator/i })
@@ -3383,7 +3419,10 @@ describe('PassAuth UI', () => {
   })
 
   it('uses shared motion for account drawers, shared modals and floating menus', () => {
-    expect(appStyles).toContain('.sidebar-app-switch[open] .sidebar-app-switch__menu,\n  .mobile-menu')
+    expect(appStyles).toContain('.mobile-menu {\n    animation: trada-motion-popover-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);')
+    expect(appStyles).not.toContain('.sidebar-app-switch[open] .sidebar-app-switch__menu')
+    expect(sharedFloatingStyles).toContain(".trada-floating-layer[data-state='open'] > .trada-floating-surface")
+    expect(sharedFloatingStyles).toContain('animation: trada-floating-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter) both;')
     expect(appStyles).toContain('animation: trada-motion-popover-enter var(--trada-motion-duration-fast)')
     expect(sharedComponentStyles).toContain('.modal-backdrop')
     expect(sharedComponentStyles).toContain('.modal-panel')

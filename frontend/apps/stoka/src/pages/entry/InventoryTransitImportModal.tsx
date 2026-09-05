@@ -1,3 +1,4 @@
+import { HelpTip } from '@trada/ui/surfaces'
 import { useEffect, useMemo, useState } from 'react'
 import { FileSpreadsheet } from 'lucide-react'
 import { requestJson } from '../../api/client'
@@ -128,7 +129,7 @@ export function InventoryTransitImportModal({
     <>
       <Modal className="inventory-transit-import-modal" title="上传库存与在途数据" open={open} onClose={onClose}>
         <>
-          <p className="muted">每周二上传完整 Excel。选择文件后会自动核对库存和各周到港量；核对通过后再确认，才会同时更新库存与本期在途。周日即可按到港周安排入仓发货。</p>
+          <HelpTip label="库存与在途导入说明" content="每周二上传完整文件，选择后自动预检，确认后才更新库存与本期在途。计划年份用于计算到港周，对应周日可入仓发货。" />
           {message ? <FormSummary tone="errors">{message}</FormSummary> : null}
           <ImportForm
             file={importFlow.file}
@@ -149,7 +150,7 @@ export function InventoryTransitImportModal({
               <>
                 <SelectField ariaLabel="导入模板" label="导入模板" value={templateId} onChange={setTemplateId} options={templateOptions} required disabled={importFlow.busy || !templates.length} sortOptions={false} />
                 <label className="field"><span>快照日期</span><DateInput ariaLabel="快照日期" value={snapshotDate} onChange={changeSnapshotDate} required disabled={importFlow.busy} /></label>
-                <label className="field"><span>计划年份</span><input aria-label="计划年份" disabled={importFlow.busy} inputMode="numeric" max={9999} min={2000} required type="number" value={scheduleYear} onChange={(event) => setScheduleYear(event.target.value)} /><small className="field__description">到港周按该年计算，对应周日即可入仓发货。</small></label>
+                <label className="field"><span>计划年份</span><input aria-label="计划年份" disabled={importFlow.busy} inputMode="numeric" max={9999} min={2000} required type="number" value={scheduleYear} onChange={(event) => setScheduleYear(event.target.value)} /></label>
               </>
             )}
             summary={preview ? [

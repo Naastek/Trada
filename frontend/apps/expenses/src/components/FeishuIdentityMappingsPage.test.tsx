@@ -1,8 +1,7 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as api from '../api/client'
-import { selectChoice } from '../testChoice'
 import { FeishuIdentityMappingsPage } from './FeishuIdentityMappingsPage'
 
 vi.mock('../api/client', async () => {
@@ -27,10 +26,15 @@ describe('FeishuIdentityMappingsPage', () => {
     expect(screen.getAllByText('工资卡')).not.toHaveLength(0)
     expect(screen.getByRole('button', { name: '新增账号绑定' })).toBeInTheDocument()
     expect(screen.queryByLabelText('飞书 user_id')).not.toBeInTheDocument()
+    fireEvent.focus(screen.getByRole('button', { name: '账号绑定管理说明' }))
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('账号绑定按飞书主体隔离')
 
     fireEvent.click(screen.getByRole('button', { name: '编辑' }))
-    expect(screen.getByLabelText('飞书 user_id')).toHaveValue('feishu-1')
-    fireEvent.change(screen.getByLabelText('飞书 user_id'), { target: { value: 'feishu-2' } })
+    const feishuUserId = screen.getByLabelText('飞书 user_id')
+    expect(feishuUserId).toHaveValue('feishu-1')
+    expect(feishuUserId).toHaveAttribute('aria-describedby', 'feishu-mapping-user-id-description')
+    expect(screen.getByText('当前企业账号；一个飞书账号只能绑定一个 Trada 用户。')).toBeInTheDocument()
+    fireEvent.change(feishuUserId, { target: { value: 'feishu-2' } })
     fireEvent.click(screen.getByRole('button', { name: '保存账号绑定' }))
 
     expect(api.saveFeishuIdentityLink).toHaveBeenCalledWith({ connectionId: 'primary', authUserId: 'trada-1', feishuUserId: 'feishu-2', feishuUserName: '飞书张三', accountOptionId: 'bank-1' })
@@ -101,9 +105,13 @@ describe('FeishuIdentityMappingsPage', () => {
     render(<FeishuIdentityMappingsPage />)
     await screen.findByText('主主体用户')
 
-    selectChoice(screen.getByLabelText('飞书主体 / 集成'), 'slow')
+    const chooseFeishuConnection = (name: string) => {
+      fireEvent.click(screen.getByRole('combobox', { name: '飞书主体 / 集成' }))
+      fireEvent.click(within(screen.getByRole('dialog', { name: '飞书主体 / 集成选择器' })).getByRole('option', { name }))
+    }
+    chooseFeishuConnection('慢主体')
     await waitFor(() => expect(api.fetchFeishuIdentityLinks).toHaveBeenCalledWith('slow'))
-    selectChoice(screen.getByLabelText('飞书主体 / 集成'), 'fast')
+    chooseFeishuConnection('目标主体')
     expect(await screen.findByText('目标主体用户')).toBeInTheDocument()
 
     await act(async () => {
@@ -112,6 +120,6 @@ describe('FeishuIdentityMappingsPage', () => {
     })
     expect(screen.getByText('目标主体用户')).toBeInTheDocument()
     expect(screen.queryByText('过期慢响应用户')).not.toBeInTheDocument()
-    expect(screen.getByLabelText('飞书主体 / 集成')).toHaveValue('fast')
+    expect(screen.getByRole('combobox', { name: '飞书主体 / 集成' })).toHaveValue('fast')
   })
 })

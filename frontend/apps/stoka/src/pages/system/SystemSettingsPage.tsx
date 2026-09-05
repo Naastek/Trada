@@ -2,22 +2,23 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BookOpen, DatabaseBackup, Link2, RotateCcw, Save, SlidersHorizontal, Upload, UserRound } from 'lucide-react'
 import { AppData, BackupRow, User } from '../../types'
 import { EmptyState, ErrorState, LoadingState, PermissionGate } from '@trada/ui/states'
-import { fetchBackups, patchJson, putJson, requestErrorMessage, requestJson } from '../../api/client'
-import { useConfirmDialog } from '@trada/ui/surfaces'
+import { fetchBackups, patchJson, requestErrorMessage, requestJson } from '../../api/client'
+import { HelpTip, useConfirmDialog } from '@trada/ui/surfaces'
 import { n, parameterLabel, valueText } from '../../utils/format'
-import { Button, Checkbox, ChoiceSelectControl, DataTable, FileInput, Message, Panel, Stack, SwitchField, TableActions, TextAction } from '../../components/Primitives'
+import { Button, DataTable, FileInput, Message, Panel, Stack, TableActions, TextAction } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
 import { StokaOperationGuideEntry } from './StokaOperationGuide'
 import { FeishuBitablePanel } from '../../components/FeishuBitablePanel'
 import { parsePlanningBufferPercentText } from '../../businessInputValidation'
 import { FEISHU_SETTINGS_ELEMENT_ID, readSettingsSection, replaceSettingsSection, type StokaSettingsSection } from '../../settingsQuery'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
+import { CustomerWorkspacePreferences, type CustomerWorkspacePreferenceResponse } from './CustomerWorkspacePreferences'
 import './systemSettings.css'
 
 const PARAMETER_CATEGORY_META: Record<string, { title: string; hint: string }> = {
   inventory: {
     title: '库存与计划',
-    hint: '影响安全库存、预留库存百分比和库存消耗速率判断。',
+    hint: '用于估算日均消耗和库存可支撑天数；备货预留请在计划放大中按每条计划设置。',
   },
   alert: {
     title: '预警阈值',
@@ -88,8 +89,6 @@ export function SystemSettingsPage({
   reload,
   user,
   onUserPreferencesChange,
-  sidebarCollapsed,
-  onSidebarCollapsedChange,
   canManageBackups,
   canManageParameters,
   onRestoreCompleted,
@@ -98,8 +97,6 @@ export function SystemSettingsPage({
   reload: () => Promise<void>
   user: User
   onUserPreferencesChange: (preferences: UserPreferenceResponse) => void
-  sidebarCollapsed: boolean
-  onSidebarCollapsedChange: (collapsed: boolean) => void
   canManageBackups: boolean
   canManageParameters: boolean
   onRestoreCompleted: () => Promise<void>
@@ -109,11 +106,11 @@ export function SystemSettingsPage({
     return { requested: initial, visited: [initial] as StokaSettingsSection[] }
   })
   const sections = [
-    { id: 'preferences', label: '个人偏好', icon: UserRound, allowed: true, hint: '仅对当前账号生效，设置常用客户和界面显示。' },
-    { id: 'parameters', label: '业务规则', icon: SlidersHorizontal, allowed: canManageParameters, hint: '影响 Stoka 的库存、计划和预警计算，请按业务口径调整。' },
-    { id: 'feishu', label: '飞书接入', icon: Link2, allowed: true, hint: '管理 Stoka 专用连接，以及计划表和订单表的字段映射。' },
-    { id: 'backups', label: '备份与恢复', icon: DatabaseBackup, allowed: canManageBackups, hint: '管理 Stoka 数据备份；恢复操作会覆盖当前数据，请谨慎确认。' },
-    { id: 'guide', label: '使用帮助', icon: BookOpen, allowed: true, hint: '查看操作指南、业务口径和常见问题。' },
+    { id: 'preferences', label: '个人偏好', icon: UserRound, allowed: true },
+    { id: 'parameters', label: '业务规则', icon: SlidersHorizontal, allowed: canManageParameters },
+    { id: 'feishu', label: '飞书接入', icon: Link2, allowed: true },
+    { id: 'backups', label: '备份与恢复', icon: DatabaseBackup, allowed: canManageBackups },
+    { id: 'guide', label: '使用帮助', icon: BookOpen, allowed: true },
   ] as const
   const available = sections.filter((section) => section.allowed)
   const active = available.find((section) => section.id === navigation.requested) ?? available[0]
@@ -152,15 +149,12 @@ export function SystemSettingsPage({
       onChange={selectSection}
       options={available.map(({ id, label, icon: Icon }) => ({ value: id, label, icon: <Icon size={16} aria-hidden="true" /> }))}
     >
-          <p className="stoka-settings-scope">{active.hint}</p>
+          {active.id === 'backups' ? <p className="stoka-settings-scope">恢复会覆盖当前数据，请先备份。</p> : null}
           {shouldRender('preferences') ? (
             <div id="stoka-settings-content-preferences" hidden={active.id !== 'preferences'} data-settings-section="preferences">
               <div className="stoka-settings-preferences">
                 <div className="settings-section settings-section--customer">
-                  <CustomerPreferenceSettings data={data} user={user} onUserPreferencesChange={onUserPreferencesChange} />
-                </div>
-                <div className="settings-section settings-section--interface">
-                  <InterfacePreferenceSettings sidebarCollapsed={sidebarCollapsed} onSidebarCollapsedChange={onSidebarCollapsedChange} />
+                  <CustomerWorkspacePreferences data={data} user={user} onUserPreferencesChange={onUserPreferencesChange} />
                 </div>
               </div>
             </div>
@@ -195,186 +189,11 @@ export function SystemSettingsPage({
   )
 }
 
-type UserPreferenceResponse = Partial<Pick<
-  User,
-  'customerScope' | 'defaultCustomerId' | 'defaultManagedCustomerIds' | 'defaultManagedCustomers' | 'defaultPlanModel'
->> & {
-  userId?: string
-}
-
-function InterfacePreferenceSettings({
-  sidebarCollapsed,
-  onSidebarCollapsedChange,
-}: {
-  sidebarCollapsed: boolean
-  onSidebarCollapsedChange: (collapsed: boolean) => void
-}) {
-  return (
-    <Panel title="界面偏好">
-      <div className="settings-grid settings-grid--single">
-        <SwitchField
-          className="setting-row setting-row--wide setting-row--toggle"
-          checked={sidebarCollapsed}
-          description="会议投屏时可收起导航，扩大表格可视空间。"
-          label="收起左侧导航"
-          onCheckedChange={onSidebarCollapsedChange}
-        />
-      </div>
-    </Panel>
-  )
-}
-
-function CustomerPreferenceSettings({
-  data,
-  user,
-  onUserPreferencesChange,
-}: {
-  data: AppData
-  user: User
-  onUserPreferencesChange: (preferences: UserPreferenceResponse) => void
-}) {
-  const customerOptions = useMemo(() => data.customers, [data.customers])
-  const validDefaultCustomerId = useMemo(
-    () => customerOptions.some((row) => row.id === user.defaultCustomerId) ? user.defaultCustomerId ?? '' : '',
-    [customerOptions, user.defaultCustomerId],
-  )
-  const validDefaultManagedCustomerIds = useMemo(
-    () => (user.defaultManagedCustomerIds ?? []).filter((customerId) => customerOptions.some((row) => row.id === customerId)),
-    [customerOptions, user.defaultManagedCustomerIds],
-  )
-  const [defaultCustomerId, setDefaultCustomerId] = useState(validDefaultCustomerId)
-  const [defaultManagedCustomerIds, setDefaultManagedCustomerIds] = useState<string[]>(validDefaultManagedCustomerIds)
-  const [message, setMessage] = useState('')
-  const [savingDefaultCustomer, setSavingDefaultCustomer] = useState(false)
-  const [savingDefaultManagedCustomers, setSavingDefaultManagedCustomers] = useState(false)
-
-  useEffect(() => {
-    setDefaultCustomerId(validDefaultCustomerId)
-  }, [validDefaultCustomerId])
-
-  useEffect(() => {
-    setDefaultManagedCustomerIds(validDefaultManagedCustomerIds)
-  }, [validDefaultManagedCustomerIds])
-
-  function toggleDefaultManagedCustomer(customerId: string) {
-    setDefaultManagedCustomerIds((currentIds) => {
-      const selected = new Set(currentIds)
-      if (selected.has(customerId)) {
-        selected.delete(customerId)
-      } else {
-        selected.add(customerId)
-      }
-      return customerOptions.filter((customer) => selected.has(customer.id)).map((customer) => customer.id)
-    })
-  }
-
-  async function saveDefaultCustomer() {
-    if (!defaultCustomerId) {
-      setMessage('请选择默认客户')
-      return
-    }
-    setMessage('')
-    setSavingDefaultCustomer(true)
-    try {
-      const preferences = await putJson<UserPreferenceResponse>('/api/user-preferences/default-customer', {
-        customerId: defaultCustomerId,
-      })
-      onUserPreferencesChange(preferences)
-      setMessage('默认客户已更新')
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : '默认客户保存失败')
-    } finally {
-      setSavingDefaultCustomer(false)
-    }
-  }
-
-  async function saveDefaultManagedCustomers() {
-    setMessage('')
-    setSavingDefaultManagedCustomers(true)
-    try {
-      const preferences = await putJson<UserPreferenceResponse>('/api/user-preferences/default-managed-customers', {
-        customerIds: defaultManagedCustomerIds,
-      })
-      onUserPreferencesChange(preferences)
-      setMessage('默认客户筛选已更新')
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : '默认客户筛选保存失败')
-    } finally {
-      setSavingDefaultManagedCustomers(false)
-    }
-  }
-
-  return (
-    <Panel title="客户偏好" hint={<Message value={message} />}>
-      <div className="settings-grid">
-        <section className="setting-row setting-row--wide">
-          <span>
-            <strong>默认客户</strong>
-            <small>进入计划与订单时默认打开这个客户。</small>
-          </span>
-          <div className="settings-customer-preference-control">
-            <ChoiceSelectControl
-              label="默认客户"
-              ariaLabel="默认客户"
-              disabled={customerOptions.length === 0}
-              selectedValues={defaultCustomerId ? [defaultCustomerId] : []}
-              onSelectedValuesChange={(values) => setDefaultCustomerId(values[0] ?? '')}
-              options={customerOptions.map((customer) => ({ value: customer.id, label: customer.customer_name }))}
-              allLabel="选择客户"
-            />
-            <Button
-              disabled={!defaultCustomerId || savingDefaultCustomer}
-              onClick={() => void saveDefaultCustomer()}
-            >
-              保存默认客户
-            </Button>
-          </div>
-        </section>
-        <section className="setting-row setting-row--wide setting-row--stacked">
-          <span>
-            <strong>默认客户筛选</strong>
-            <small>进入全盘透视和补货队列时预先筛选这些客户；清空后仍可查看全部客户。</small>
-          </span>
-          <div className="settings-customer-filter-control">
-            {customerOptions.length === 0 ? (
-              <p className="empty-inline">暂无可选客户。</p>
-            ) : (
-              <div className="settings-customer-filter-list" role="group" aria-label="默认客户筛选">
-                {customerOptions.map((customer) => (
-                  <div
-                    className="settings-customer-filter-option"
-                    key={customer.id}
-                    onClick={(event) => {
-                      if (event.target instanceof Element && event.target.closest('button')) return
-                      toggleDefaultManagedCustomer(customer.id)
-                    }}
-                  >
-                    <Checkbox
-                      ariaLabel={customer.customer_name}
-                      checked={defaultManagedCustomerIds.includes(customer.id)}
-                      onCheckedChange={() => toggleDefaultManagedCustomer(customer.id)}
-                    />
-                    <span>{customer.customer_name}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-            <Button
-              disabled={savingDefaultManagedCustomers}
-              onClick={() => void saveDefaultManagedCustomers()}
-            >
-              保存默认客户筛选
-            </Button>
-          </div>
-        </section>
-      </div>
-    </Panel>
-  )
-}
+type UserPreferenceResponse = CustomerWorkspacePreferenceResponse
 
 function BusinessParameterSettings({ data, reload }: { data: AppData; reload: () => Promise<void> }) {
   const parameters = useMemo(
-    () => data.parameters.filter((row) => row.category !== 'time' && row.key !== 'planning_buffer_pct'),
+    () => data.parameters.filter((row) => row.category !== 'time' && row.key !== 'planning_buffer_pct' && row.key !== 'safety_stock_ratio'),
     [data.parameters],
   )
   const [values, setValues] = useState<Record<string, string>>({})
@@ -435,12 +254,19 @@ function BusinessParameterSettings({ data, reload }: { data: AppData; reload: ()
               <section className="settings-parameter-group" key={category}>
                 <div className="settings-parameter-group__header">
                   <strong>{meta.title}</strong>
-                  <span>{meta.hint}</span>
+                  <HelpTip label={`${meta.title}说明`} content={meta.hint} />
                 </div>
                 <DataTable
                   rows={rows as unknown as Record<string, unknown>[]}
                   columns={[
-                    { key: 'label', title: '参数', width: 'identity', render: (row) => parameterLabel(row) },
+                    { key: 'label', title: '参数', width: 'identity', render: (row) => (
+                      <div className="stoka-parameter-label">
+                        <span>{parameterLabel(row)}</span>
+                        {row.key === 'demand_consumption_lookback_days' ? (
+                          <><small>天 · 1–365</small><HelpTip label="消耗速率回看天数说明" content="包含基准日在内的最近 N 个自然日。优先使用实际出库量；无正数出库时使用基准模型分配量估算。影响日均消耗与可支撑天数，不直接放大计划或扣减库存。" /></>
+                        ) : null}
+                      </div>
+                    ) },
                     {
                       key: 'value',
                       title: '当前值',

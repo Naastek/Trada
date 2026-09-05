@@ -195,15 +195,16 @@ test('app login screens do not sync raw passwords to the peer app', () => {
 
 test('app sidebars expose a C-mode app switch menu above the account footer', () => {
   // The app-switch menu markup lives once in the shared @trada/ui shell; apps wire it.
-  const sharedSwitchSummary =
-    uiShell.match(/<summary className="sidebar-app-switch__summary">[\s\S]*?<\/summary>/)?.[0] ?? ''
+  const sharedSwitchTrigger =
+    uiShell.match(/<button className="sidebar-app-switch__summary"[\s\S]*?<\/button>/)?.[0] ?? ''
 
   assert.match(uiShell, /label = '切换软件'/)
+  assert.match(uiShell, /import \{ FloatingPopover \} from '\.\/floating'/)
   assert.match(
     uiShell,
-    /<details[\s\S]*className="sidebar-app-switch"[\s\S]*<summary[\s\S]*className="sidebar-app-switch__summary"[\s\S]*className="sidebar-app-switch__label"[\s\S]*ChevronDown[\s\S]*className="sidebar-app-switch__menu"[\s\S]*options\.map[\s\S]*aria-current=\{option\.current \? 'page' : undefined\}[\s\S]*href=\{option\.href\}[\s\S]*\{option\.label\}[\s\S]*\{option\.description\}/,
+    /<div className="sidebar-app-switch">[\s\S]*?<button className="sidebar-app-switch__summary"[\s\S]*?aria-haspopup="menu" aria-expanded=\{open\} aria-controls=\{open \? menuId : undefined\}[\s\S]*?className="sidebar-app-switch__label"[\s\S]*?ChevronDown[\s\S]*?<FloatingPopover open=\{open\} onClose=\{\(\) => setOpen\(false\)\} anchorRef=\{triggerRef\} placement="top-start"[\s\S]*?role="menu" label=\{label\} id=\{menuId\}[\s\S]*?className="sidebar-app-switch__menu">[\s\S]*?options\.map[\s\S]*?aria-current=\{option\.current \? 'page' : undefined\}[\s\S]*?role="menuitem" href=\{option\.href\}[\s\S]*?\{option\.label\}[\s\S]*?\{option\.description\}/,
   )
-  assert.doesNotMatch(sharedSwitchSummary, /FormDesk|Stoka|Document Desk|Supply Plan/)
+  assert.doesNotMatch(sharedSwitchTrigger, /FormDesk|Stoka|Document Desk|Supply Plan/)
 
   // FormDesk adopts the shared AppShell; the app-switch-above-footer chrome is centralized (verified vs uiShell above).
   assert.match(formDeskApp, /<AppShell/)

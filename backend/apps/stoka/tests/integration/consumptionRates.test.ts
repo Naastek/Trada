@@ -47,4 +47,61 @@ describe('inventory consumption rates', () => {
     await expect(getConsumptionRate(pool, 'WH-001', 'SKU-001', 10, '2026-06-10')).resolves.toBe(2)
     await expect(getConsumptionRate(pool, 'WH-002', 'SKU-001', 10, '2026-06-10')).resolves.toBe(4)
   })
+
+  it('uses an inclusive N-day window for actual pickups and allocation fallback without changing source data', async () => {
+    const pool = await createTestPool()
+
+    await pool.query('delete from actual_pickups')
+    await pool.query('delete from allocations')
+    await pool.query('delete from calculation_runs')
+    await pool.query("insert into calculation_runs (id) values ('RUN-CONSUMPTION-BOUNDARY')")
+    await pool.query(
+      `insert into actual_pickups
+       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status)
+       values
+        ('PICK-BEFORE', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-07', 100, 100, 'posted'),
+        ('PICK-FIRST', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-08', 10, 10, 'posted'),
+        ('PICK-AS-OF', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-10', 20, 20, 'posted'),
+        ('PICK-AFTER', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-11', 200, 200, 'posted')`,
+    )
+    await pool.query(
+      `insert into allocations
+       (id, calculation_run_id, demand_id, customer_id, product_id, source_type, source_id,
+        source_warehouse_id, required_date, available_date, allocated_qty_ton)
+       values
+        ('ALLOC-BEFORE', 'RUN-CONSUMPTION-BOUNDARY', 'DEMAND-1', 'CUST-001', 'SKU-001',
+         'inventory', 'INV-1', 'WH-002', '2026-06-07', '2026-06-07', 100),
+        ('ALLOC-FIRST', 'RUN-CONSUMPTION-BOUNDARY', 'DEMAND-2', 'CUST-001', 'SKU-001',
+         'inventory', 'INV-2', 'WH-002', '2026-06-08', '2026-06-08', 12),
+        ('ALLOC-AS-OF', 'RUN-CONSUMPTION-BOUNDARY', 'DEMAND-3', 'CUST-001', 'SKU-001',
+         'inventory', 'INV-3', 'WH-002', '2026-06-10', '2026-06-10', 18),
+        ('ALLOC-AFTER', 'RUN-CONSUMPTION-BOUNDARY', 'DEMAND-4', 'CUST-001', 'SKU-001',
+         'inventory', 'INV-4', 'WH-002', '2026-06-11', '2026-06-11', 200)`,
+    )
+    const sourceDataBefore = await pool.query<{ pickups: string; allocations: string }>(
+      `select
+         (select sum(qty_ton)::text from actual_pickups) as pickups,
+         (select sum(allocated_qty_ton)::text from allocations) as allocations`,
+    )
+
+    const rates = await getConsumptionRates(
+      pool,
+      [
+        { warehouseId: 'WH-001', productId: 'SKU-001' },
+        { warehouseId: 'WH-002', productId: 'SKU-001' },
+      ],
+      3,
+      '2026-06-10',
+    )
+
+    expect(rates.get('WH-001::SKU-001')).toBe(10)
+    expect(rates.get('WH-002::SKU-001')).toBe(10)
+    await expect(getConsumptionRate(pool, 'WH-001', 'SKU-001', 1, '2026-06-10')).resolves.toBe(20)
+    await expect(getConsumptionRate(pool, 'WH-002', 'SKU-001', 1, '2026-06-10')).resolves.toBe(18)
+    expect(await pool.query(
+      `select
+         (select sum(qty_ton)::text from actual_pickups) as pickups,
+         (select sum(allocated_qty_ton)::text from allocations) as allocations`,
+    )).toEqual(sourceDataBefore)
+  })
 })

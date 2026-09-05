@@ -58,6 +58,7 @@ const actionLabels: Record<string, string> = {
   replace_customer_scope: '更新客户范围',
   set_default_customer: '设置默认客户',
   set_default_managed_customers: '设置默认管理客户',
+  set_customer_workspace: '设置客户分工与默认顺序',
   set_default_plan_model: '设置默认计算口径',
   platform_profile_provision: '同步用户档案',
   platform_role_update: '更新用户角色',
@@ -131,6 +132,8 @@ const countOnlyArrayLabels: Record<string, string> = {
   substituteProductIds: '备选产品',
   customerIds: '客户范围',
   defaultManagedCustomerIds: '默认管理客户',
+  responsibleCustomerIds: '负责客户',
+  defaultCustomerIds: '默认客户',
 }
 
 function valuesEqual(left: unknown, right: unknown) {

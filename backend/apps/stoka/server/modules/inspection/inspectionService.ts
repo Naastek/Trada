@@ -17,6 +17,7 @@ import {
 } from '../customerPlan/customerPlanService.js'
 import { getConsumptionRate } from '../inventory/inventoryService.js'
 import { getCalculationFreshness } from '../calculation/calculationFreshness.js'
+import { getParameterNumber } from '../parameters/parameterService.js'
 
 type SkuTrendOrderContributorRow = {
   id: string
@@ -1276,9 +1277,10 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
   for (const row of rows.values()) {
     warehouseProductKeys.set(`${row.warehouseId}::${row.productId}`, { warehouseId: row.warehouseId, productId: row.productId })
   }
+  const consumptionLookbackDays = await getParameterNumber(pool, 'demand_consumption_lookback_days', 30)
   const dailyConsumptionByWarehouseProduct = new Map<string, number>()
   await Promise.all([...warehouseProductKeys.values()].map(async ({ warehouseId, productId }) => {
-    const value = await getConsumptionRate(pool, warehouseId, productId, 30, from)
+    const value = await getConsumptionRate(pool, warehouseId, productId, consumptionLookbackDays, from)
     dailyConsumptionByWarehouseProduct.set(`${warehouseId}::${productId}`, value)
   }))
 

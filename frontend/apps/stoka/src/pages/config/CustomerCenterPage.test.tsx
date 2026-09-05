@@ -90,20 +90,19 @@ describe('CustomerCenterPage', () => {
     window.history.replaceState(null, '', '?view=customer_workbench')
   })
 
-  it('uses a compact master-detail layout and keeps its styles local to customer management', () => {
-    const layoutRule = customerCenterStyles.match(/\.customer-management-layout\s*\{([^}]*)\}/)?.[1] ?? ''
-    const listRule = customerCenterStyles.match(/\.customer-management-list__body\s*\{([^}]*)\}/)?.[1] ?? ''
-
-    expect(layoutRule).toContain('grid-template-columns: minmax(240px, 292px) minmax(0, 1fr)')
-    expect(listRule).toContain('overflow-y: auto')
+  it('uses a single content column with a compact customer selector and local styles', () => {
+    expect(customerCenterStyles).toContain('.customer-center-content')
+    expect(customerCenterStyles).toContain('.customer-center-customer-select')
+    expect(customerCenterStyles).not.toContain('.customer-management-layout')
     expect(customerCenterStyles).not.toContain('.workspace-header')
     expect(customerCenterStyles).not.toContain('.panel-heading')
   })
 
-  it('keeps customer selection compact and moves edit and delete into the selected customer context', () => {
+  it('keeps customer selection in a compact top control and edit actions in the selected customer context', () => {
     render(<CustomerCenterPage data={customerCenterData} reload={vi.fn(async () => undefined)} />)
 
-    expect(screen.getByRole('button', { name: /塔斯汀 1 SKU/ }).closest('.customer-management-list__row')).toHaveClass('customer-management-list__row--active')
+    expect(screen.getByRole('combobox', { name: '当前客户' })).toHaveTextContent('塔斯汀 · 1 SKU')
+    expect(screen.queryByRole('list', { name: '客户列表' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '编辑客户' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '删除客户' })).toBeInTheDocument()
   })
@@ -139,7 +138,7 @@ describe('CustomerCenterPage', () => {
     expect(within(screen.getByRole('dialog', { name: '新增客户' })).queryByText(/待配置容量产品/)).not.toBeInTheDocument()
   })
 
-  it('uses searchable customer rows with selected avatar and SKU count in the master pane', async () => {
+  it('switches customers from the top choice control and preserves the compact product chips', async () => {
     const user = userEvent.setup()
     const data: AppData = {
       ...customerCenterData,
@@ -155,23 +154,14 @@ describe('CustomerCenterPage', () => {
 
     render(<CustomerCenterPage data={data} reload={vi.fn(async () => undefined)} />)
 
-    expect(screen.queryByLabelText('当前客户')).not.toBeInTheDocument()
-    expect(screen.getByRole('searchbox', { name: '搜索客户' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '当前客户' })).toHaveTextContent('塔斯汀 · 1 SKU')
+    expect(screen.getByLabelText('土维艺起酥油')).toHaveClass('customer-product-chip')
+    expect(screen.getByLabelText('紫维艺起酥油')).toHaveClass('customer-product-chip')
 
-    const activeCustomer = screen.getByRole('button', { name: /塔斯汀 1 SKU/ })
-    expect(activeCustomer.closest('.customer-management-list__row')).toHaveClass('customer-management-list__row--active')
-    expect(activeCustomer).toHaveAttribute('aria-current', 'true')
-    expect(within(activeCustomer).getByText('塔')).toHaveClass('customer-management-list__avatar')
-    expect(within(activeCustomer).getByText('1 SKU')).toHaveClass('customer-management-list__count')
-    expect(within(activeCustomer).queryByText('CUST-001')).not.toBeInTheDocument()
-
-    await user.type(screen.getByRole('searchbox', { name: '搜索客户' }), '正新')
-    const customerList = screen.getByRole('list', { name: '客户列表' })
-    expect(within(customerList).queryByRole('button', { name: /塔斯汀/ })).not.toBeInTheDocument()
-    await user.click(within(customerList).getByRole('button', { name: /正新鸡排 1 SKU/ }))
-    expect(within(customerList).getByRole('button', { name: /正新鸡排 1 SKU/ }).closest('.customer-management-list__row')).toHaveClass('customer-management-list__row--active')
-    expect(within(customerList).getByRole('button', { name: /正新鸡排 1 SKU/ })).toHaveAttribute('aria-current', 'true')
-    expect(screen.queryByText('CUST-002')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('combobox', { name: '当前客户' }))
+    await user.click(screen.getByRole('option', { name: '正新鸡排 · 1 SKU' }))
+    expect(screen.getByRole('combobox', { name: '当前客户' })).toHaveTextContent('正新鸡排 · 1 SKU')
+    expect(window.location.search).toContain('customerId=CUST-002')
   })
 
   it('saves current supply products from the customer center without legacy priority controls', async () => {
@@ -203,7 +193,7 @@ describe('CustomerCenterPage', () => {
 
     render(<CustomerCenterPage data={twoCustomers} reload={vi.fn(async () => undefined)} />)
 
-    expect(screen.getByRole('button', { name: /正新鸡排 0 SKU/ })).toHaveAttribute('aria-current', 'true')
+    expect(screen.getByRole('combobox', { name: '当前客户' })).toHaveTextContent('正新鸡排 · 0 SKU')
     expect(screen.getByRole('tab', { name: '供应优先级' })).toHaveAttribute('aria-selected', 'true')
     expect(window.location.search).toContain('keep=yes')
     expect(window.location.hash).toBe('#anchor')
@@ -218,12 +208,46 @@ describe('CustomerCenterPage', () => {
     render(<CustomerCenterPage data={twoCustomers} reload={vi.fn(async () => undefined)} />)
 
     await user.click(screen.getByLabelText('紫维艺起酥油'))
-    await user.click(screen.getByRole('button', { name: /正新鸡排 0 SKU/ }))
+    await user.click(screen.getByRole('combobox', { name: '当前客户' }))
+    await user.click(screen.getByRole('option', { name: '正新鸡排 · 0 SKU' }))
     expect(screen.getByRole('dialog', { name: '放弃未保存的客户配置？' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /塔斯汀 1 SKU/ })).toHaveAttribute('aria-current', 'true')
+    expect(screen.getByRole('combobox', { name: '当前客户' })).toHaveTextContent('塔斯汀 · 1 SKU')
 
     await user.click(screen.getByRole('button', { name: '放弃并切换' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: /正新鸡排 0 SKU/ })).toHaveAttribute('aria-current', 'true'))
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '当前客户' })).toHaveTextContent('正新鸡排 · 0 SKU'))
+  })
+
+  it('keeps the customer workbench readable and navigable without management permission', async () => {
+    const user = userEvent.setup()
+    const twoCustomers: AppData = {
+      ...customerCenterData,
+      customers: [...customerCenterData.customers, { id: 'CUST-002', customer_code: 'CUST-002', customer_name: '正新鸡排' }],
+    }
+
+    render(<CustomerCenterPage canManage={false} data={twoCustomers} reload={vi.fn(async () => undefined)} />)
+
+    expect(screen.queryByRole('button', { name: '新增客户' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '编辑客户' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '删除客户' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /保存供应产品/ })).not.toBeInTheDocument()
+
+    const product = screen.getByLabelText('紫维艺起酥油')
+    expect(product).toHaveAttribute('aria-readonly', 'true')
+    await user.click(product)
+    expect(product).toHaveAttribute('aria-checked', 'false')
+
+    await user.click(screen.getByRole('tab', { name: '供应优先级' }))
+    expect(screen.queryByRole('button', { name: /保存供应优先级/ })).not.toBeInTheDocument()
+    const substitute = screen.getByLabelText('紫维艺起酥油 作为土维艺起酥油库存不足时的备选产品')
+    expect(substitute).toHaveAttribute('aria-readonly', 'true')
+    await user.click(substitute)
+    expect(substitute).toHaveAttribute('aria-checked', 'false')
+
+    await user.click(screen.getByRole('combobox', { name: '当前客户' }))
+    await user.click(screen.getByRole('option', { name: '正新鸡排 · 0 SKU' }))
+    expect(screen.getByRole('combobox', { name: '当前客户' })).toHaveTextContent('正新鸡排 · 0 SKU')
+    expect(screen.getByRole('tab', { name: '供应优先级' })).toHaveAttribute('aria-selected', 'true')
+    expect(putJson).not.toHaveBeenCalled()
   })
 
   it('updates the visible section from browser navigation while keeping the selected customer', async () => {
@@ -243,27 +267,26 @@ describe('CustomerCenterPage', () => {
     const user = userEvent.setup()
     render(<CustomerCenterPage data={customerCenterData} reload={vi.fn(async () => undefined)} />)
 
-    const customerHelp = '选择客户后，右侧只展示该客户当前配置分类。'
     const selectedCustomerHelp = '当前客户的配置会保存在客户维度，不会影响其他客户。'
     const supplyHelp = '勾选当前客户正在供应、可录入计划的主要产品；备选产品只要同类即可在供应优先级中选择。'
     const productHelp = '客户计划选择这个产品时，系统先使用主要产品库存；主要产品不足时，才按下面顺序使用备选产品库存。'
 
-    for (const text of [customerHelp, selectedCustomerHelp, supplyHelp]) {
+    for (const text of [selectedCustomerHelp, supplyHelp]) {
       expect(screen.queryByText(text)).not.toBeInTheDocument()
     }
 
-    for (const text of [customerHelp, selectedCustomerHelp, supplyHelp]) {
-      expect(screen.getByRole('button', { name: text })).toBeInTheDocument()
+    for (const name of ['塔斯汀说明', '供应产品说明']) {
+      expect(screen.getByRole('button', { name })).toBeInTheDocument()
     }
 
-    const supplyHelpButton = screen.getByRole('button', { name: supplyHelp })
+    const supplyHelpButton = screen.getByRole('button', { name: '供应产品说明' })
     await user.click(supplyHelpButton)
     expect(screen.getByRole('tooltip')).toHaveTextContent(supplyHelp)
     fireEvent.blur(supplyHelpButton)
     await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument())
 
     await user.click(screen.getByRole('tab', { name: '供应优先级' }))
-    await user.click(screen.getByRole('button', { name: productHelp }))
+    await user.click(within(screen.getByRole('group', { name: '土维艺起酥油 供应优先级' })).getByRole('button', { name: '供应优先级说明' }))
     expect(screen.getByRole('tooltip')).toHaveTextContent(productHelp)
   })
 

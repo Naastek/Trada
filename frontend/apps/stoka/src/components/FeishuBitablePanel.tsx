@@ -1,3 +1,4 @@
+import { HelpTip } from '@trada/ui/surfaces'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { MotionSurface } from '@trada/ui/motion'
@@ -1234,11 +1235,10 @@ export function FeishuBitablePanel({
       <Stack compact>
         {panel === 'credentials' ? (
           <>
-            <p>打开飞书开放平台 → 企业自建应用 → 凭证与基础信息。必须是 Stoka 专用应用。</p>
+            <div className="toolbar"><span>请使用 Stoka 专用飞书应用</span><HelpTip label="飞书凭证说明" content="从飞书开放平台的企业自建应用中复制 App ID 和 App Secret。密钥留空保留原值，保存后不回显明文，也不写入自动保存的草稿。" /></div>
             <FormGrid>
               <HelpInput
                 label="App ID"
-                description="从「凭证与基础信息」复制，形如 cli_。不要填写 Seal 或 Expenses 的 App ID。"
                 value={appId}
                 placeholder="cli_..."
                 autoComplete="off"
@@ -1246,7 +1246,6 @@ export function FeishuBitablePanel({
               />
               <HelpInput
                 label="App Secret"
-                description="同一页复制。保存后不再回显明文；留空表示保持已保存的密钥。App Secret 不会写入自动保存的草稿。"
                 value={appSecret}
                 placeholder={status.appSecretConfigured ? '已保存；留空保持不变' : '从凭证与基础信息复制'}
                 type="password"
@@ -1258,11 +1257,10 @@ export function FeishuBitablePanel({
         ) : null}
         {panel === 'tables' ? (
           <>
-            <p>打开飞书表格，复制浏览器地址栏整段链接粘贴即可。知识库 /wiki/ 和独立表格 /base/ 都可以，不用自己从地址里抠 token。</p>
+            <HelpTip label="飞书表格连接说明" content="粘贴完整表格链接，计划表会自动识别，也可在试连接后选择。请先将 Stoka 应用加入表格；只同步计划时，订单表可留空。" />
             <FormGrid>
               <HelpInput
                 label="飞书表格链接"
-                description="整段粘贴即可，例如 https://xxx.feishu.cn/wiki/... 或 /base/... 。把 Stoka 应用加为该表格的文档应用后再试连接。"
                 value={bitableAppToken}
                 placeholder={status.bitableAppTokenMasked ? `已保存 ${status.bitableAppTokenMasked}` : '粘贴飞书表格完整链接'}
                 autoComplete="off"
@@ -1270,7 +1268,6 @@ export function FeishuBitablePanel({
               />
               <HelpInput
                 label="计划表 ID"
-                description="链接里带 table= 时会自动填入。试连接成功后也可以从下拉选择。"
                 value={planTableId}
                 placeholder="tbl..."
                 autoComplete="off"
@@ -1278,7 +1275,6 @@ export function FeishuBitablePanel({
               />
               <HelpInput
                 label="订单表 ID"
-                description="计划和订单如果是同一文档里的两张表，试连接后从下拉选另一张。只同步计划时可留空。"
                 value={orderTableId}
                 placeholder="tbl..."
                 autoComplete="off"
@@ -1287,8 +1283,7 @@ export function FeishuBitablePanel({
               {planOptions.length > 0 ? (
                 <HelpSelect
                   label="从试连接结果选择计划表"
-                  description="试连接成功后，用这里选择计划表。仍以文本框中的 ID 为准。"
-                  value={planTableId}
+                    value={planTableId}
                   onChange={selectPlanTable}
                   options={planOptions}
                   emptyLabel="未选择"
@@ -1297,8 +1292,7 @@ export function FeishuBitablePanel({
               {orderOptions.length > 0 ? (
                 <HelpSelect
                   label="从试连接结果选择订单表"
-                  description="试连接成功后，用这里选择订单表。"
-                  value={orderTableId}
+                    value={orderTableId}
                   onChange={selectOrderTable}
                   options={orderOptions}
                   emptyLabel="未选择"
@@ -1423,10 +1417,9 @@ export function FeishuBitablePanel({
                 </div>
                     <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
                       <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>港口大仓映射</span>
-                      <span className="muted" style={{ fontSize: '0.8125rem', marginLeft: '0.5rem' }}>逐项手动选择 Stoka 港口大仓</span>
                       {discoveredPlanWarehouseOptions.length ? <FormGrid>{discoveredPlanWarehouseOptions.map((name) => <HelpSelect key={`plan-wh-${name}`} label={name} value={planWarehouseMapping[name] ?? ''} onChange={(value) => setPlanWarehouseMapping((current) => ({ ...current, [name]: value }))} options={stokaWarehouseSelectOptions} emptyLabel="请选择 Stoka 港口大仓" required />)}</FormGrid> : <p className="muted">未读取到仓库选项。请点击上方「刷新飞书字段与选项」，并检查所选飞书仓库列。</p>}
                     </div>
-                <p className="muted" style={{ marginTop: '1rem' }}>飞书数量按箱读取，系统根据产品管理中的每箱净重自动换算吨数。</p>
+                <div className="toolbar"><span>数量单位：箱</span><HelpTip label="飞书数量换算说明" content="按产品管理中的每箱净重换算为吨数；每个来源产品和仓库须匹配至系统记录。" /></div>
               </>
             )}
           </>
@@ -1565,10 +1558,9 @@ export function FeishuBitablePanel({
                 </div>
                     <div style={{ marginTop: '1.25rem', borderTop: '1px solid var(--border-subtle, #e2e8f0)', paddingTop: '1rem' }}>
                       <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>港口大仓映射</span>
-                      <span className="muted" style={{ fontSize: '0.8125rem', marginLeft: '0.5rem' }}>逐项手动选择 Stoka 港口大仓</span>
                       {discoveredOrderWarehouseOptions.length ? <FormGrid>{discoveredOrderWarehouseOptions.map((name) => <HelpSelect key={`order-wh-${name}`} label={name} value={orderWarehouseMapping[name] ?? ''} onChange={(value) => setOrderWarehouseMapping((current) => ({ ...current, [name]: value }))} options={stokaWarehouseSelectOptions} emptyLabel="请选择 Stoka 港口大仓" required />)}</FormGrid> : <p className="muted">未读取到仓库选项。请点击上方「刷新飞书字段与选项」，并检查所选飞书仓库列。</p>}
                     </div>
-                <p className="muted" style={{ marginTop: '1rem' }}>飞书数量按箱读取，系统根据产品管理中的每箱净重自动换算吨数。</p>
+                <div className="toolbar"><span>数量单位：箱</span><HelpTip label="飞书数量换算说明" content="按产品管理中的每箱净重换算为吨数；每个来源产品和仓库须匹配至系统记录。" /></div>
               </>
             )}
           </>
@@ -1576,7 +1568,7 @@ export function FeishuBitablePanel({
         <p className="muted" style={{ fontSize: '0.8125rem' }}>
           {panelHasFeishuDraft(panel, draftSections)
             ? `草稿已自动保存${draftSavedAt ? ` (${draftSavedAt.slice(11, 19)})` : ''}`
-            : '内容将自动保存为草稿'}
+            : null}
         </p>
         {busy ? <LoadingState message="正在处理飞书配置，请稍候。" /> : editorSaveIssues.length ? (
           <ErrorState title="映射尚未完成，暂时无法保存" message={editorSaveIssues.join(' ')} />

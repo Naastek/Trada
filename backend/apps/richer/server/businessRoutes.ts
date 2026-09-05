@@ -25,7 +25,7 @@ import type {
   UpdateTradeDealInput,
 } from './businessRepository.js'
 import { canManageMasterData, canSettle } from './domain.js'
-import type { Currency, PartyRole } from './domain.js'
+import type { CreateVerifiedProfitDeclarationInput, Currency, PartyRole, VerifiedProfitComponentDeclaration } from './domain.js'
 import { validatedDocument, type DocumentStorage } from './documentStorage.js'
 import { HttpError } from './httpError.js'
 import { hasRicherPermission, type RicherPermissionKey } from './permissions.js'
@@ -48,6 +48,46 @@ function requirePermission(actor: ReturnType<typeof requireRicherActor>, key: Ri
 function requireMasterData(actor: ReturnType<typeof requireRicherActor>) { if (!canManageMasterData(actor)) throw new HttpError(403, '没有 Richer 基础资料维护权限') }
 function requireSettlement(actor: ReturnType<typeof requireRicherActor>) { if (!canSettle(actor)) throw new HttpError(403, '没有 Richer 结算管理权限') }
 function requiredString(value: unknown, field: string) { if (typeof value !== 'string' || !value.trim()) throw new HttpError(400, `${field} 不能为空`); return value.trim() }
+
+function parseVerifiedProfitComponent(value: unknown, field: string, sources: readonly VerifiedProfitComponentDeclaration['source'][]): VerifiedProfitComponentDeclaration {
+  const body = objectValue(value)
+  return {
+    state: enumValue(body.state, `${field}.state`, ['verified_complete', 'verified_zero', 'not_applicable'] as const),
+    source: enumValue(body.source, `${field}.source`, sources),
+    sourceIds: stringArray(body.sourceIds, `${field}.sourceIds`),
+    verificationBasis: stringValue(body.verificationBasis, `${field}.verificationBasis`, { max: 500 })!,
+    evidenceDocumentIds: stringArray(body.evidenceDocumentIds, `${field}.evidenceDocumentIds`),
+  }
+}
+
+function parseVerifiedProfitDeclaration(request: express.Request): CreateVerifiedProfitDeclarationInput {
+  const body = objectValue(request.body)
+  const components = objectValue(body.components)
+  const adjustmentsBody = objectValue(components.adjustments)
+  if (!Array.isArray(adjustmentsBody.decisions)) throw new HttpError(400, 'components.adjustments.decisions 必须是数组')
+  const decisions = adjustmentsBody.decisions.map((value, index) => {
+    const decision = objectValue(value)
+    return {
+      itemId: stringValue(decision.itemId, `components.adjustments.decisions[${index}].itemId`, { max: 120 })!,
+      treatment: enumValue(decision.treatment, `components.adjustments.decisions[${index}].treatment`, ['included_in_receivable', 'included_in_payable', 'sales_adjustment', 'purchase_adjustment', 'profit_increase', 'profit_decrease'] as const),
+    }
+  })
+  return {
+    month: stringValue(body.month, 'month', { max: 7 })!,
+    currency: enumValue(body.currency, 'currency', ['CNY', 'USD', 'HKD', 'EUR'] as const),
+    baseRevision: integerValue(body.baseRevision, 'baseRevision', 0, 1_000_000),
+    reason: stringValue(body.reason, 'reason', { max: 500 })!,
+    evidenceDocumentIds: stringArray(body.evidenceDocumentIds, 'evidenceDocumentIds'),
+    components: {
+      freight: parseVerifiedProfitComponent(components.freight, 'components.freight', ['freight_orders', 'other_costs', 'none']),
+      directCost: parseVerifiedProfitComponent(components.directCost, 'components.directCost', ['profit_snapshots', 'none']),
+      otherCost: parseVerifiedProfitComponent(components.otherCost, 'components.otherCost', ['other_costs', 'none']),
+      adjustments: { ...parseVerifiedProfitComponent(adjustmentsBody, 'components.adjustments', ['contract_amount_items', 'none']), decisions },
+      specialLoss: parseVerifiedProfitComponent(components.specialLoss, 'components.specialLoss', ['none']),
+    },
+    idempotencyKey: idempotencyKey(request, body),
+  }
+}
 
 function normalizedIdentity(value: string | null | undefined) {
   return value?.normalize('NFKC').replace(/[\s·•]/gu, '').toUpperCase() || ''
@@ -350,13 +390,17 @@ function parseApiSettingsUpdate(value: unknown) {
 }
 
 type ConfigurableContractRecognizer = ContractRecognizer & { isConfigured?: () => Promise<boolean> }
+export type DraftRecognitionFileLoader = (
+  actor: ReturnType<typeof requireRicherActor>,
+  input: { draftId: string; attachmentId: string; dealId: string },
+) => Promise<{ fileName: string; mimeType: 'application/pdf' | 'image/png' | 'image/jpeg'; base64: string }>
 
 async function recognitionIsConfigured(contractRecognizer?: ConfigurableContractRecognizer) {
   if (!contractRecognizer) return false
   return contractRecognizer.isConfigured ? contractRecognizer.isConfigured() : true
 }
 
-export function createBusinessRouter(repository: RicherBusinessRepository, storage: DocumentStorage, profiles?: ProfileRepository, contractRecognizer?: ConfigurableContractRecognizer, contractVisionPreparer?: ContractVisionPreparer, apiSettingsStore?: ApiSettingsStore) {
+export function createBusinessRouter(repository: RicherBusinessRepository, storage: DocumentStorage, profiles?: ProfileRepository, contractRecognizer?: ConfigurableContractRecognizer, contractVisionPreparer?: ContractVisionPreparer, apiSettingsStore?: ApiSettingsStore, loadDraftRecognitionFile?: DraftRecognitionFileLoader) {
   const router = express.Router()
   router.get('/bootstrap', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
@@ -559,18 +603,30 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     const direction = enumValue(body.direction, 'direction', ['purchase', 'sale'] as const)
     const documentType = (body.documentType === undefined ? 'contract' : enumValue(body.documentType, 'documentType', ['contract', 'addendum', 'quotation', 'order'] as const)) as ContractRecognitionDocumentType
     const providedText = stringValue(body.contractText, 'contractText', { required: false, max: 60_000 })
-    const base64 = stringValue(body.base64, 'base64', { required: false, max: 14_000_000 })
-    if (Boolean(providedText) === Boolean(base64)) throw new HttpError(400, '请上传一个合同文件，或粘贴合同文字')
+    let base64 = stringValue(body.base64, 'base64', { required: false, max: 14_000_000 })
+    let fileName = stringValue(body.fileName, 'fileName', { required: false, max: 255 })
+    let mimeType = body.mimeType === undefined ? undefined : enumValue(body.mimeType, 'mimeType', ['application/pdf', 'image/png', 'image/jpeg'] as const)
+    const draftId = stringValue(body.draftId, 'draftId', { required: false, max: 120 })
+    const attachmentId = stringValue(body.attachmentId, 'attachmentId', { required: false, max: 120 })
+    if (Boolean(draftId) !== Boolean(attachmentId)) throw new HttpError(400, 'draftId 与 attachmentId 必须同时提供')
+    const inputCount = Number(Boolean(providedText)) + Number(Boolean(base64)) + Number(Boolean(draftId))
+    if (inputCount !== 1) throw new HttpError(400, '请使用草稿附件、上传一个合同文件，或粘贴合同文字三者之一')
     const deal = await repository.getDeal(dealId, actor)
     if (!deal) throw new HttpError(404, '业务不存在')
     if (direction === 'sale' && !deal.customerGroupId && !deal.customerPartyId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能识别销售合同')
     if (providedText && providedText.length < 20) throw new HttpError(400, 'contractText 至少需要 20 个字符')
+    if (draftId && attachmentId) {
+      if (!loadDraftRecognitionFile) throw new HttpError(503, '草稿附件识别暂不可用')
+      const loaded = await loadDraftRecognitionFile(actor, { draftId, attachmentId, dealId })
+      base64 = loaded.base64
+      fileName = loaded.fileName
+      mimeType = loaded.mimeType
+    }
     let documentImages: Awaited<ReturnType<ContractVisionPreparer['prepare']>>['images'] | undefined
     let input: { method: 'provided_text' | 'qwen_vision'; pagesProcessed: number; pagesTotal: number } = { method: 'provided_text', pagesProcessed: 0, pagesTotal: 0 }
     if (base64) {
       if (!contractVisionPreparer) throw new HttpError(503, '合同视觉输入尚未配置')
-      const fileName = stringValue(body.fileName, 'fileName', { max: 255 })!
-      const mimeType = enumValue(body.mimeType, 'mimeType', ['application/pdf', 'image/png', 'image/jpeg'] as const)
+      if (!fileName || !mimeType) throw new HttpError(400, '合同文件名和类型不能为空')
       if (Buffer.byteLength(base64, 'base64') > MAX_CONTRACT_RECOGNITION_FILE_BYTES) throw new HttpError(413, '合同识别文件不能超过 10 MB')
       const file = validatedDocument({ base64, mimeType })
       const visual = await contractVisionPreparer.prepare({ data: file, mimeType, fileName })
@@ -698,6 +754,25 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   router.post('/settlement-periods/:id/confirm', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireSettlement(actor); response.json({ settlementPeriod: await repository.confirmSettlement(requiredString(request.params.id, 'id'), parseConfirm(request), actor) }) })
   router.post('/settlement-periods/:id/reopen', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireSettlement(actor); const body = objectValue(request.body); response.json({ settlementPeriod: await repository.reopenSettlement(requiredString(request.params.id, 'id'), stringValue(body.reason, 'reason', { max: 500 })!, actor) }) })
   router.post('/settlement-periods/:id/adjustments', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireSettlement(actor); const body = objectValue(request.body); response.status(201).json({ settlementPeriod: await repository.addAdjustment(requiredString(request.params.id, 'id'), { executionId: stringValue(body.executionId, 'executionId')!, amount: decimalString(body.amount, 'amount', 2), reason: stringValue(body.reason, 'reason', { max: 500 })! }, actor) }) })
+  router.get('/trade-deals/:id/verified-profit-declarations', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request)
+    const month = typeof request.query.month === 'string' ? request.query.month : undefined
+    const currency = request.query.currency === undefined ? undefined : enumValue(request.query.currency, 'currency', ['CNY', 'USD', 'HKD', 'EUR'] as const)
+    response.json({ declarations: await repository.listVerifiedProfitDeclarations(actor, { dealId: requiredString(request.params.id, 'id'), month, currency }) })
+  })
+  router.get('/trade-deals/:id/verified-profit-review', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request)
+    requireSettlement(actor)
+    response.json({ review: await repository.verifiedProfitReview(requiredString(request.params.id, 'id'), {
+      month: requiredString(request.query.month, 'month'),
+      currency: enumValue(request.query.currency, 'currency', ['CNY', 'USD', 'HKD', 'EUR'] as const),
+    }, actor) })
+  })
+  router.post('/trade-deals/:id/verified-profit-declarations', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request)
+    requireSettlement(actor)
+    response.status(201).json({ declaration: await repository.createVerifiedProfitDeclaration(requiredString(request.params.id, 'id'), parseVerifiedProfitDeclaration(request), actor) })
+  })
   router.get('/documents', async (request: RicherAuthenticatedRequest, response) => response.json({ documents: await repository.listDocuments(requireRicherActor(request)) }))
   router.post('/documents', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request); const body = objectValue(request.body)
@@ -720,11 +795,27 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   router.get('/reporting/summary', async (request: RicherAuthenticatedRequest, response) => {
     const filters = {
       customerGroupId: typeof request.query.customerGroupId === 'string' ? request.query.customerGroupId : undefined,
+      businessPortfolioId: typeof request.query.businessPortfolioId === 'string' ? request.query.businessPortfolioId : undefined,
+      dealId: typeof request.query.dealId === 'string' ? request.query.dealId : undefined,
       customerPartyId: typeof request.query.customerPartyId === 'string' ? request.query.customerPartyId : undefined,
       productId: typeof request.query.productId === 'string' ? request.query.productId : undefined,
       month: typeof request.query.month === 'string' ? request.query.month : undefined,
     }
     response.json({ summary: await repository.reportingSummary(requireRicherActor(request), filters) })
+  })
+  router.get('/reporting/contributions', async (request: RicherAuthenticatedRequest, response) => {
+    const filters = {
+      mode: enumValue(request.query.mode, 'mode', ['estimated', 'verified'] as const),
+      dimension: enumValue(request.query.dimension, 'dimension', ['customer_group', 'business_portfolio', 'trade_deal'] as const),
+      month: requiredString(request.query.month, 'month'),
+      currency: request.query.currency === undefined ? undefined : enumValue(request.query.currency, 'currency', ['CNY', 'USD', 'HKD', 'EUR'] as const),
+      customerGroupId: typeof request.query.customerGroupId === 'string' ? request.query.customerGroupId : undefined,
+      businessPortfolioId: typeof request.query.businessPortfolioId === 'string' ? request.query.businessPortfolioId : undefined,
+      dealId: typeof request.query.dealId === 'string' ? request.query.dealId : undefined,
+      customerPartyId: typeof request.query.customerPartyId === 'string' ? request.query.customerPartyId : undefined,
+      productId: typeof request.query.productId === 'string' ? request.query.productId : undefined,
+    }
+    response.json({ report: await repository.contributionReport(requireRicherActor(request), filters) })
   })
   router.post('/reporting/rebuild', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'reporting.rebuild', '没有 Richer 经营报表重建权限'); response.json({ summary: await repository.rebuildReporting(actor) }) })
   router.get('/audit', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); if (actor.role !== 'admin') throw new HttpError(403, '只有 Richer 管理员可以查看审计'); response.json({ auditEvents: await repository.listAudit(actor) }) })

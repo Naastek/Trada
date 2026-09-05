@@ -1,9 +1,9 @@
 /* eslint-disable react-refresh/only-export-components */
-import { useCallback, useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
+import { useId, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { GripVertical, ListFilter, X } from 'lucide-react'
 import { ChoiceSelectControl, ChoiceSelectMenu, type ChoiceSelectOption } from '@trada/ui/choiceSelect'
 import { DateInput } from '@trada/ui/form'
+import { FloatingPopover } from '@trada/ui/floating'
 import { DataTableColumnGroup, TableEmptyState, type DataTableColumnSpec, type DataTableColumnWidth } from '@trada/ui/table'
 import {
   type DateColumnFilter,
@@ -31,6 +31,7 @@ export type DataTableColumn<Row extends Record<string, unknown> = Record<string,
    * filtering, status or renderer behavior into the shared UI package.
    */
   width: DataTableColumnWidth
+  groupTitle?: string
   titleContent?: ReactNode
   render: (row: Row) => ReactNode
   sortField?: string
@@ -61,10 +62,12 @@ export type DataTableProps<Row extends Record<string, unknown> = Record<string, 
   controlMode?: boolean
   sort?: TableSortState | TableSortStack
   onSort?: (field: string) => void
+  controlsPosition?: 'top' | 'bottom'
   controlSummary?: ReactNode
   bulkSelection?: DataTableBulkSelection
   rowClassName?: (row: Row) => string | undefined
   onRowClick?: (row: Row, meta?: DataTableRowClickMeta) => void
+  onRowContextMenu?: (row: Row, meta?: DataTableRowClickMeta) => void
   rowPopupState?: (row: Row) => DataTableRowPopupState | undefined
   ariaLabel?: string
 }
@@ -101,12 +104,6 @@ export type TableSortChip = {
   label: string
   direction: TableSortDirection
   onClear?: () => void
-}
-
-type FilterLayerPosition = {
-  top: number
-  left: number
-  minWidth: number
 }
 
 function sortStackFromTableSort(sort?: TableSortState | TableSortStack): TableSortStack {
@@ -165,17 +162,6 @@ export const tableSystemClassNames = {
   rowClickable: 'data-table-row--clickable',
   rowSelected: 'data-table-row--selected',
 } as const
-
-function filterLayerPositionFromRect(rect: DOMRect): FilterLayerPosition {
-  const minWidth = Math.max(168, Math.ceil(rect.width))
-  const viewportWidth = typeof window === 'undefined' ? minWidth + 16 : window.innerWidth
-  const left = Math.max(8, Math.min(Math.round(rect.left), viewportWidth - minWidth - 8))
-  return {
-    top: Math.round(rect.bottom + 6),
-    left,
-    minWidth,
-  }
-}
 
 const explainableColumnTitlePattern = /日期|时间|吨|数量|箱|率|比例|天|周期|库存|缺口|需求|计划|覆盖|预警|大小|更新|创建|到仓|入仓|期末|期初/
 const rowClickInteractiveSelector = [
@@ -242,18 +228,20 @@ export function DataTable({
   sort,
   onSort,
   controlSummary,
+  controlsPosition = 'top',
   bulkSelection,
   rowClassName,
   onRowClick,
+  onRowContextMenu,
   rowPopupState,
   ariaLabel,
 }: DataTableProps) {
   const tableId = useId()
   const shellRef = useRef<HTMLDivElement | null>(null)
-  const filterLayerRef = useRef<HTMLDivElement | null>(null)
+  const filterAnchorRef = useRef<HTMLButtonElement | null>(null)
   const filterButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({})
   const [openFilterKey, setOpenFilterKey] = useState<string | null>(null)
-  const [filterLayerPosition, setFilterLayerPosition] = useState<FilterLayerPosition | null>(null)
+  const [filterPopoverWidth, setFilterPopoverWidth] = useState(168)
   const activeSorts = sortStackFromTableSort(sort)
   const missingColumnGeometry = columns.filter((column) => !column.width)
   if (missingColumnGeometry.length > 0) {
@@ -267,74 +255,46 @@ export function DataTable({
   const openFilterColumn = openFilterKey ? columns.find((column) => column.key === openFilterKey && column.filterControl) : undefined
   const hasControlBar = Boolean(controlSummary || bulkSelection)
   const hasFooter = columns.some((column) => column.footer !== undefined)
-
-  const updateFilterLayerPosition = useCallback((filterKey: string) => {
-    const button = filterButtonRefs.current[filterKey]
-    if (!button) return
-    setFilterLayerPosition(filterLayerPositionFromRect(button.getBoundingClientRect()))
-  }, [])
+  const hasGroups = columns.some((column) => column.groupTitle)
+  const columnGroups: Array<{ title: string; count: number }> = []
+  for (const column of columns) {
+    const title = column.groupTitle ?? ''
+    const previous = columnGroups.at(-1)
+    if (previous && previous.title === title) previous.count += 1
+    else columnGroups.push({ title, count: 1 })
+  }
+  const controlBar = hasControlBar ? (
+    <div className="table-control-bar">
+      {controlSummary ? <div className="table-control-copy">{controlSummary}</div> : null}
+      {bulkSelection ? <TableBulkSelectionControl bulkSelection={bulkSelection} /> : null}
+    </div>
+  ) : null
 
   const toggleFilter = (filterKey: string, anchor: HTMLButtonElement) => {
     if (openFilterKey === filterKey) {
       setOpenFilterKey(null)
-      setFilterLayerPosition(null)
       return
     }
-    setFilterLayerPosition(filterLayerPositionFromRect(anchor.getBoundingClientRect()))
+    filterAnchorRef.current = anchor
+    setFilterPopoverWidth(Math.max(168, Math.ceil(anchor.getBoundingClientRect().width)))
     setOpenFilterKey(filterKey)
   }
-
-  useEffect(() => {
-    if (!openFilterKey) return undefined
-    const handlePointerDown = (event: PointerEvent) => {
-      if (shellRef.current?.contains(event.target as Node)) return
-      if (filterLayerRef.current?.contains(event.target as Node)) return
-      if (event.target instanceof Element && event.target.closest('.date-input-popover, .choice-select-popover')) return
-      setOpenFilterKey(null)
-      setFilterLayerPosition(null)
-    }
-    document.addEventListener('pointerdown', handlePointerDown)
-    return () => document.removeEventListener('pointerdown', handlePointerDown)
-  }, [openFilterKey])
-
-  useEffect(() => {
-    if (!openFilterKey) return undefined
-    updateFilterLayerPosition(openFilterKey)
-    const handleViewportChange = () => updateFilterLayerPosition(openFilterKey)
-    window.addEventListener('resize', handleViewportChange)
-    window.addEventListener('scroll', handleViewportChange, true)
-    return () => {
-      window.removeEventListener('resize', handleViewportChange)
-      window.removeEventListener('scroll', handleViewportChange, true)
-    }
-  }, [openFilterKey, updateFilterLayerPosition])
 
   const closeFilterAfterSelection = (target: EventTarget | null) => {
     if (target instanceof HTMLSelectElement) {
       setOpenFilterKey(null)
-      setFilterLayerPosition(null)
     }
   }
   const closeFilterAfterOptionClick = (target: EventTarget | null) => {
     if (!(target instanceof Element)) return
     if (target.closest('[data-table-filter-option]')) {
       setOpenFilterKey(null)
-      setFilterLayerPosition(null)
     }
   }
 
   return (
     <div className="table-shell" ref={shellRef}>
-      {hasControlBar ? (
-        <div className="table-control-bar">
-          {controlSummary ? (
-            <div className="table-control-copy">
-              {controlSummary}
-            </div>
-          ) : null}
-          {bulkSelection ? <TableBulkSelectionControl bulkSelection={bulkSelection} /> : null}
-        </div>
-      ) : null}
+      {controlsPosition === 'top' ? controlBar : null}
       <div className="table-wrap table-viewport">
         <table
           aria-label={ariaLabel}
@@ -346,6 +306,9 @@ export function DataTable({
         >
           <DataTableColumnGroup columns={columnGeometry} />
           <thead>
+            {hasGroups ? <tr className="data-table-column-groups">
+              {columnGroups.map((group, index) => <th key={index} scope="colgroup" colSpan={group.count}>{group.title}</th>)}
+            </tr> : null}
             <tr>
               {columns.map((column) => {
                 const activeSortIndex = column.sortField
@@ -367,7 +330,7 @@ export function DataTable({
                   isFilterOpen ? 'table-filter-button--open' : undefined,
                 ].filter(Boolean).join(' ')
                 return (
-                  <th key={column.key} className={headerClassName}>
+                  <th key={column.key} scope="col" className={headerClassName}>
                     {tableControlsEnabled ? (
                       <div className="table-header-control">
                         <div className="table-header-title-row">
@@ -425,10 +388,10 @@ export function DataTable({
               <TableEmptyState colSpan={columns.length} title={empty} />
             ) : (
               rows.map((row, index) => {
-                const className = [rowClassName?.(row), onRowClick ? 'data-table-row--clickable' : undefined]
+                const className = [rowClassName?.(row), onRowClick || onRowContextMenu ? 'data-table-row--clickable' : undefined]
                   .filter(Boolean)
                   .join(' ') || undefined
-                const popupState = onRowClick ? rowPopupState?.(row) : undefined
+                const popupState = onRowClick || onRowContextMenu ? rowPopupState?.(row) : undefined
                 return (
                   <tr
                     key={String(row.id || row.key || index)}
@@ -436,7 +399,12 @@ export function DataTable({
                     aria-expanded={popupState?.expanded}
                     aria-haspopup={popupState?.hasPopup}
                     className={className}
-                    tabIndex={onRowClick ? 0 : undefined}
+                    tabIndex={onRowClick || onRowContextMenu ? 0 : undefined}
+                    onContextMenu={onRowContextMenu ? (event) => {
+                      if (isInteractiveRowClickTarget(event.target, event.currentTarget)) return
+                      event.preventDefault()
+                      onRowContextMenu(row, { event, rowElement: event.currentTarget, trigger: 'pointer', clientX: event.clientX, clientY: event.clientY })
+                    } : undefined}
                     onClick={onRowClick
                       ? (event) => {
                         if (isInteractiveRowClickTarget(event.target, event.currentTarget)) return
@@ -449,10 +417,15 @@ export function DataTable({
                         })
                       }
                       : undefined}
-                    onKeyDown={onRowClick
+                    onKeyDown={onRowClick || onRowContextMenu
                       ? (event) => {
                         if (event.target !== event.currentTarget) return
-                        if (event.key === 'Enter' || event.key === ' ') {
+                        if (onRowContextMenu && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
+                          event.preventDefault()
+                          onRowContextMenu(row, { event, rowElement: event.currentTarget, trigger: 'keyboard' })
+                          return
+                        }
+                        if (onRowClick && (event.key === 'Enter' || event.key === ' ')) {
                           event.preventDefault()
                           onRowClick(row, { event, rowElement: event.currentTarget, trigger: 'keyboard' })
                         }
@@ -478,32 +451,26 @@ export function DataTable({
           ) : null}
         </table>
       </div>
-      {openFilterColumn && filterLayerPosition
-        ? createPortal(
-          <div
-            aria-label={`${openFilterColumn.title}筛选选单`}
-            className={[
-              'table-header-filter',
-              'table-header-filter--popover',
-              'table-filter-layer',
-              openFilterColumn.filterActive ? 'table-header-filter--active' : undefined,
-            ].filter(Boolean).join(' ')}
-            id={`${tableId}-${openFilterColumn.key}-filter-menu`}
-            ref={filterLayerRef}
-            role="group"
-            style={{
-              left: filterLayerPosition.left,
-              minWidth: filterLayerPosition.minWidth,
-              top: filterLayerPosition.top,
-            }}
-            onClick={(event) => closeFilterAfterOptionClick(event.target)}
-            onChangeCapture={(event) => closeFilterAfterSelection(event.target)}
-          >
-            {openFilterColumn.filterControl}
-          </div>,
-          document.body,
-        )
-        : null}
+      {controlsPosition === 'bottom' ? controlBar : null}
+      <FloatingPopover
+          anchorRef={filterAnchorRef}
+          className={[
+            'table-header-filter',
+            'table-filter-layer',
+            openFilterColumn?.filterActive ? 'table-header-filter--active' : undefined,
+          ].filter(Boolean).join(' ')}
+          id={`${tableId}-${openFilterColumn?.key ?? 'filter'}-filter-menu`}
+          label={`${openFilterColumn?.title ?? '表格'}筛选选单`}
+          open={Boolean(openFilterColumn)}
+          placement="bottom-start"
+          role="dialog"
+          width={filterPopoverWidth}
+          onChangeCapture={(event) => closeFilterAfterSelection(event.target)}
+          onClick={(event) => closeFilterAfterOptionClick(event.target)}
+          onClose={() => setOpenFilterKey(null)}
+        >
+          {openFilterColumn?.filterControl}
+        </FloatingPopover>
     </div>
   )
 }

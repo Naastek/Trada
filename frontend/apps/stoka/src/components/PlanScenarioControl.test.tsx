@@ -15,7 +15,7 @@ const plans: CustomerPlanRow[] = [
   { id: 'PLAN-1', customerId: 'C1', productId: 'P1', planStartDate: '2026-09-01', planEndDate: '2026-09-30', totalQtyTon: '30.000', totalBoxQty: 1875, planningBufferPct: '100.00', amplificationPct: '100.00', amplificationRevision: 3, totalBufferedQtyTon: '30.000', totalBufferExtraQtyTon: '0.000', source: 'feishu_bitable', status: 'active', createdBy: null, createdAt: '', updatedAt: '', splits: [{ id: 'S1', planId: 'PLAN-1', customerId: 'C1', productId: 'P1', mappedWarehouseId: 'W1', warehouseId: 'W1', splitQtyTon: '30.000', splitBoxQty: 1875, remainingQtyTon: '20.000', bufferedQtyTon: '20.000', bufferedBoxQty: 1250, bufferExtraQtyTon: '0.000' }] },
   { id: 'PLAN-2', customerId: 'C2', productId: 'P2', planStartDate: '2026-10-01', planEndDate: '2026-10-31', totalQtyTon: '12.000', totalBoxQty: 1000, planningBufferPct: '100.00', amplificationPct: '150.00', amplificationRevision: 8, totalBufferedQtyTon: '18.000', totalBufferExtraQtyTon: '6.000', source: 'feishu_bitable', status: 'active', createdBy: null, createdAt: '', updatedAt: '', splits: [{ id: 'S2', planId: 'PLAN-2', customerId: 'C2', productId: 'P2', mappedWarehouseId: 'W1', warehouseId: 'W1', splitQtyTon: '12.000', splitBoxQty: 1000, remainingQtyTon: '12.000', bufferedQtyTon: '18.000', bufferedBoxQty: 1500, bufferExtraQtyTon: '6.000' }] },
 ]
-const trigger = () => screen.getByRole('button', { name: /^计划放大设置，/ })
+const trigger = () => screen.getByRole('button', { name: '计划放大' })
 const inputFor = (month: string) => screen.getByRole('textbox', { name: new RegExp(`${month}计划放大比例`) })
 const renderControl = (props: Partial<ComponentProps<typeof PlanScenarioControl>> = {}) => render(<PlanScenarioControl canEdit customers={customers} onApply={vi.fn().mockResolvedValue(undefined)} plans={plans} products={products} warehouses={warehouses} {...props} />)
 
@@ -24,9 +24,11 @@ describe('PlanScenarioControl', () => {
     const user = userEvent.setup()
     renderControl()
     await user.hover(trigger())
-    const tooltip = screen.getByRole('region', { name: '计划放大概览' })
+    const tooltip = screen.getByRole('dialog', { name: '计划放大概览' })
     expect(tooltip).toHaveTextContent('示例甲')
     expect(tooltip).toHaveTextContent('9月份 · 冻鸡翅中 · 16 kg/箱')
+    expect(tooltip).toHaveTextContent('仓库：上海港仓')
+    expect(tooltip).toHaveTextContent('100%')
     expect(tooltip).toHaveTextContent('保存后所有有权限的同事可见')
     expect(screen.getByRole('button', { name: '打开计划放大设置' })).toBeInTheDocument()
   })
@@ -40,13 +42,14 @@ describe('PlanScenarioControl', () => {
     expect(screen.getByRole('dialog', { name: '计划放大设置' })).toHaveTextContent('原始计划')
     expect(screen.getByRole('dialog', { name: '计划放大设置' })).toHaveTextContent('剩余计划')
     expect(screen.getByRole('dialog', { name: '计划放大设置' })).toHaveTextContent('放大新增')
-    expect(screen.getByRole('dialog', { name: '计划放大设置' })).toHaveTextContent('港口大仓：上海港仓')
+    expect(screen.getByRole('dialog', { name: '计划放大设置' })).toHaveTextContent('仓库：上海港仓')
     await user.click(screen.getAllByRole('button', { name: '计划放大增加 10%' })[0])
     expect(inputFor('9月份')).toHaveValue('110.00')
     const firstPlan = inputFor('9月份').closest('section')
     expect(firstPlan).not.toBeNull()
     expect(within(firstPlan!).getByText('22 吨')).toBeInTheDocument()
     expect(within(firstPlan!).getByText('2 吨')).toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: /示例乙/ }))
     await user.clear(inputFor('10月份')); await user.type(inputFor('10月份'), '175.5')
     await user.click(screen.getByRole('button', { name: '保存计划放大' }))
     await waitFor(() => expect(onApply).toHaveBeenCalledWith([
@@ -61,11 +64,13 @@ describe('PlanScenarioControl', () => {
     renderControl({ onApply })
     await user.click(trigger())
     await user.clear(inputFor('9月份')); await user.type(inputFor('9月份'), '120.25')
+    await user.click(screen.getByRole('tab', { name: /示例乙/ }))
     await user.clear(inputFor('10月份')); await user.type(inputFor('10月份'), '99')
     await user.click(screen.getByRole('button', { name: '保存计划放大' }))
     expect(onApply).not.toHaveBeenCalled()
     expect(inputFor('10月份')).toHaveAttribute('aria-invalid', 'true')
     expect(inputFor('10月份')).toHaveFocus()
+    await user.click(screen.getByRole('tab', { name: /示例甲/ }))
     expect(inputFor('9月份')).toHaveValue('120.25')
   })
 
@@ -75,8 +80,8 @@ describe('PlanScenarioControl', () => {
       ? { ...plan, planStartDate: '2025-09-01', planEndDate: '2025-09-30' }
       : { ...plan, planStartDate: '2026-09-02', planEndDate: '2026-09-30' }) })
     await user.hover(trigger())
-    expect(screen.getByRole('region', { name: '计划放大概览' })).toHaveTextContent('2025年9月份')
-    expect(screen.getByRole('region', { name: '计划放大概览' })).toHaveTextContent('2026/09/02 至 2026/09/30')
+    expect(screen.getByRole('dialog', { name: '计划放大概览' })).toHaveTextContent('2025年9月份')
+    expect(screen.getByRole('dialog', { name: '计划放大概览' })).toHaveTextContent('2026/09/02 至 2026/09/30')
   })
 
   it('does not submit a background-refreshed row that was unchanged at modal open', async () => {
@@ -148,6 +153,41 @@ describe('PlanScenarioControl', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     rerender(<PlanScenarioControl canEdit customers={customers} onApply={onApply} plans={plans} products={products} warehouses={warehouses} />)
     await user.click(trigger())
-    expect(screen.getAllByRole('textbox')).toHaveLength(2)
+    expect(screen.getAllByRole('textbox')).toHaveLength(1)
+    expect(screen.getAllByRole('tab')).toHaveLength(2)
+  })
+
+  it('keeps per-customer drafts while tabs switch', async () => {
+    const user = userEvent.setup()
+    renderControl()
+    await user.click(trigger())
+    await user.clear(inputFor('9月份')); await user.type(inputFor('9月份'), '125')
+    await user.click(screen.getByRole('tab', { name: /示例乙/ }))
+    await user.clear(inputFor('10月份')); await user.type(inputFor('10月份'), '175')
+    await user.click(screen.getByRole('tab', { name: /示例甲/ }))
+    expect(inputFor('9月份')).toHaveValue('125')
+    await user.click(screen.getByRole('tab', { name: /示例乙/ }))
+    expect(inputFor('10月份')).toHaveValue('175')
+  })
+
+  it('switches to a hidden customer tab and focuses its invalid plan before saving', async () => {
+    const user = userEvent.setup()
+    renderControl()
+    await user.click(trigger())
+    await user.clear(inputFor('9月份')); await user.type(inputFor('9月份'), '120')
+    await user.click(screen.getByRole('tab', { name: /示例乙/ }))
+    await user.clear(inputFor('10月份')); await user.type(inputFor('10月份'), '99')
+    await user.click(screen.getByRole('tab', { name: /示例甲/ }))
+    await user.click(screen.getByRole('button', { name: '保存计划放大' }))
+    const invalidInput = inputFor('10月份')
+    expect(screen.getByRole('tab', { name: /示例乙/ })).toHaveAttribute('aria-selected', 'true')
+    expect(invalidInput).toHaveFocus()
+  })
+
+  it('opens the requested customer plan from another workspace and focuses it', async () => {
+    renderControl({ editorRequest: { planId: 'PLAN-2', requestId: 1 } })
+    const requestedInput = await screen.findByRole('textbox', { name: /10月份计划放大比例/ })
+    expect(screen.getByRole('tab', { name: /示例乙/ })).toHaveAttribute('aria-selected', 'true')
+    expect(requestedInput).toHaveFocus()
   })
 })

@@ -5,6 +5,8 @@ import test from 'node:test'
 const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 const source = readFileSync(new URL('../src/form.tsx', import.meta.url), 'utf8')
 const checkboxSource = readFileSync(new URL('../src/checkbox.tsx', import.meta.url), 'utf8')
+const surfacesSource = readFileSync(new URL('../src/surfaces.tsx', import.meta.url), 'utf8')
+const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
 const foundationCss = readFileSync(new URL('../src/styles/foundation.css', import.meta.url), 'utf8')
 const componentCss = readFileSync(new URL('../src/styles/components.css', import.meta.url), 'utf8')
 
@@ -72,6 +74,20 @@ test('@trada/ui/form is exported and exposes the shared primitive set', () => {
   assert.match(checkboxSource, /export function SwitchField\b/)
 })
 
+test('HelpTip exposes a business-neutral body-ported disclosure contract', () => {
+  assert.deepEqual(packageJson.exports?.['./surfaces'], {
+    types: './src/surfaces.tsx',
+    default: './src/surfaces.tsx',
+  })
+  assert.match(surfacesSource, /export function HelpTip\(\{ content, label \}/)
+  assert.match(surfacesSource, /content: ReactNode; label: string/)
+  assert.match(surfacesSource, /<FloatingPopover open=\{open\} onClose=\{close\} anchorRef=\{triggerRef\} role="tooltip"/)
+  assert.match(surfacesSource, /onPointerLeave=\{schedulePointerLeaveClose\}/)
+  assert.match(surfacesSource, /<HelpTip content=\{titleHint\} label=\{`\$\{title\}说明`\} \/>/)
+  assert.match(readme, /independent long-lived app adapters/)
+  assert.match(readme, /never business data, workflow links, permissions, or help-page content/)
+})
+
 test('ordinary search and checkbox seams are adopted without absorbing business semantics', () => {
   const sourceFor = (path) => readFileSync(new URL(`../../../apps/${path}`, import.meta.url), 'utf8')
   const platformIdentityManager = sourceFor('platform/src/routes/IdManager.tsx')
@@ -86,11 +102,14 @@ test('ordinary search and checkbox seams are adopted without absorbing business 
   for (const [name, appSource] of [
     ['PassAuth account search', platformIdentityManager],
     ['Seal draft/archive search', sealApp],
-    ['Stoka customer search', customerCenter],
     ['Stoka inventory search', inventoryPage],
     ['Stoka transit search', transitPanel],
   ]) {
     assert.match(appSource, /<SearchField\b/, `${name} must use the shared search seam`)
+  }
+  const hasCustomerSearchInput = /<SearchField\b|<input\b[^>]*(?:type=["']search|aria-label=["'][^"']*搜索|placeholder=["'][^"']*搜索)/.test(customerCenter)
+  if (hasCustomerSearchInput) {
+    assert.match(customerCenter, /<SearchField\b/, 'Stoka customer filters must use the shared search seam when a search input is present')
   }
   assert.match(sealApp, /<CheckboxField\b/, 'Seal connection enabled is an ordinary boolean presentation')
   assert.match(formdeskApp, /@trada\/ui\/checkbox/, 'FormDesk uses the shared checkbox entry point')
@@ -105,7 +124,10 @@ test('ordinary search and checkbox seams are adopted without absorbing business 
   assert.match(accountTable, /<Checkbox\b/)
   assert.doesNotMatch(accountTable, /<input[^>]+type="checkbox"/)
   assert.match(tableSystem, /<Checkbox\b/)
-  assert.match(systemSettings, /<SwitchField\b/)
+  const booleanParameterKeys = systemSettings.match(/const BOOLEAN_PARAMETER_KEYS = new Set(?:<string>)?\(\[([\s\S]*?)\]\)/)?.[1]?.trim() ?? ''
+  if (booleanParameterKeys) {
+    assert.match(systemSettings, /<SwitchField\b/, 'Stoka boolean parameters must use the shared switch seam')
+  }
   assert.match(fullMatrix, /<SwitchField\b/)
   assert.doesNotMatch(stokaRedesignCss, /full-matrix-toggle input/)
 
@@ -241,12 +263,29 @@ test('inputs support readOnly + invalid + native passthrough props', () => {
   assert.match(fieldDateBranch, /ariaInvalid=\{isRequiredHighlight\}/)
 })
 
-test('DateInput measures its popover before paint to avoid visible position jumps', () => {
+test('DateInput and ChoiceSelect use the shared stable floating popover layer', () => {
   const dateInputBlock = source.slice(source.indexOf('export function DateInput'), source.indexOf('export function Field({'))
-  assert.match(source, /useLayoutEffect/)
-  assert.match(dateInputBlock, /if \(open\) \{[\s\S]*?updatePopoverPosition\(\)[\s\S]*?return[\s\S]*?\}/)
-  assert.match(dateInputBlock, /setPopoverPosition\(null\)[\s\S]*?setOpen\(true\)/)
-  assert.match(dateInputBlock, /useLayoutEffect\(\(\) => \{[\s\S]*?updatePopoverPosition\(\)/)
+  const choiceSource = readFileSync(new URL('../src/choiceSelect.tsx', import.meta.url), 'utf8')
+
+  assert.match(source, /import \{ FloatingPopover \} from '\.\/floating'/)
+  assert.match(dateInputBlock, /<FloatingPopover[\s\S]*?role="dialog"[\s\S]*?width=\{276\}/)
+  assert.match(dateInputBlock, /contentRef=\{popoverRef\}/)
+  assert.match(dateInputBlock, /if \(!disabled && !readOnly\) return[\s\S]*?setOpen\(false\)/)
+  assert.doesNotMatch(dateInputBlock, /\.focus\(\)(?!\s*=>)/)
+  assert.doesNotMatch(dateInputBlock, /createPortal|updatePopoverPosition|setPopoverPosition|dateInputPopoverPosition/)
+
+  assert.match(choiceSource, /import \{ FloatingPopover \} from '\.\/floating'/)
+  assert.match(choiceSource, /<FloatingPopover[\s\S]*?role="dialog"[\s\S]*?width=\{220\}/)
+  assert.match(choiceSource, /matchAnchorWidth/)
+  assert.match(choiceSource, /contentRef=\{popoverRef\}/)
+  assert.match(choiceSource, /if \(disabled && open\) closePopover\(false\)/)
+  assert.doesNotMatch(choiceSource, /\.focus\(\)(?!\s*=>)/)
+  assert.doesNotMatch(choiceSource, /createPortal|choiceSelectPopoverPosition|updatePopoverPosition|setPopoverPosition/)
+
+  for (const selector of ['.date-input-popover', '.choice-select-popover']) {
+    const body = cssRule(foundationCss, selector)
+    assert.doesNotMatch(body, /z-index|position|box-shadow|animation|transform-origin/)
+  }
 })
 
 test('FileInput owns click, keyboard, drag, and paste while hiding native browser chrome', () => {

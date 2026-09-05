@@ -34,10 +34,17 @@ const pool: Queryable & TransactionCapable & { end: () => Promise<void> } = {
 }
 
 const passwordHash = randomBytes(32).toString('hex')
+await pool.query(`insert into parameters (key, value_json, label, category) values
+  ('demand_consumption_lookback_days', '30'::jsonb, '消耗速率回看天数', 'inventory'),
+  ('safety_stock_ratio', '10'::jsonb, '默认安全库存比例', 'inventory')`)
 await pool.query(`insert into users (id, auth_user_id, username, display_name, role, password_hash) values
   ('MGMT-ADMIN', 'MGMT-AUTH-ADMIN', 'management-demo', '管理演示管理员', 'admin', $1),
   ('MGMT-PLANNER', 'MGMT-AUTH-PLANNER', 'management-planner', '计划演示用户', 'planner', $1),
+  ('MGMT-READER', 'MGMT-AUTH-READER', 'management-reader', '只读验收用户', 'planner', $1),
   ('MGMT-OPERATOR', 'MGMT-AUTH-OPERATOR', 'management-operator', '库存录入专员', 'sales_assistant', $1)`, [passwordHash])
+await pool.query(`insert into user_permission_overrides (id, user_id, permission_key, effect) values
+  ('MGMT-READONLY-CUSTOMER', 'MGMT-READER', 'config.customer_workbench.write', 'deny'),
+  ('MGMT-READONLY-PRODUCT', 'MGMT-READER', 'config.master_data.write', 'deny')`)
 
 await pool.query(`insert into customers (id, customer_code, customer_name) values
   ('MGMT-CUST-NORTH', 'DEMO-NORTH', '北区示范客户'),
@@ -72,6 +79,14 @@ await pool.query(`insert into inventories
   (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, balance_date, update_source) values
   ('MGMT-INV-SH-CLASSIC', 'MGMT-WH-SH', 'MGMT-SKU-CLASSIC', 100, 75, 20, 5, 10, '2026-09-04', 'management-demo'),
   ('MGMT-INV-SZ-LIGHT', 'MGMT-WH-SZ', 'MGMT-SKU-LIGHT', 50, 50, 0, 0, 5, '2026-09-04', 'management-demo')`)
+const demoAsOfDate = new Date().toISOString().slice(0, 10)
+const earlierPickupDate = new Date(`${demoAsOfDate}T00:00:00Z`)
+earlierPickupDate.setUTCDate(earlierPickupDate.getUTCDate() - 7)
+await pool.query(`insert into actual_pickups
+  (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source) values
+  ('MGMT-PICKUP-TODAY', 'MGMT-CUST-NORTH', 'MGMT-WH-SH', 'MGMT-SKU-CLASSIC', $1, 1.6, 100, 'posted', 'management-demo'),
+  ('MGMT-PICKUP-EARLIER', 'MGMT-CUST-NORTH', 'MGMT-WH-SH', 'MGMT-SKU-CLASSIC', $2, 1.6, 100, 'posted', 'management-demo')`,
+  [demoAsOfDate, earlierPickupDate.toISOString().slice(0, 10)])
 await pool.query(`insert into operation_logs
   (id, user_id, action_type, object_type, object_id, old_value, new_value, reason, created_at) values
   ('MGMT-LOG-CUSTOMER', 'MGMT-PLANNER', 'update', 'customer', 'MGMT-CUST-NORTH',
@@ -92,10 +107,12 @@ await pool.query(`insert into operation_logs
 
 const adminToken = randomBytes(32).toString('hex')
 const plannerToken = randomBytes(32).toString('hex')
+const readerToken = randomBytes(32).toString('hex')
 const cookieName = 'stoka_management_demo'
 const sessions = new Map([
   [adminToken, { accountId: 'MGMT-AUTH-ADMIN', username: 'management-demo', isPlatformAdmin: true }],
   [plannerToken, { accountId: 'MGMT-AUTH-PLANNER', username: 'management-planner', isPlatformAdmin: false }],
+  [readerToken, { accountId: 'MGMT-AUTH-READER', username: 'management-reader', isPlatformAdmin: false }],
 ])
 const server = express()
 function issueLogin(token: string, target: string) {
@@ -106,6 +123,7 @@ function issueLogin(token: string, target: string) {
 }
 server.get('/api/management-demo/login', issueLogin(adminToken, '/?view=customer_workbench&customerId=MGMT-CUST-NORTH&customerSection=supply-products'))
 server.get('/api/management-demo/login/planner', issueLogin(plannerToken, '/?view=customer_workbench&customerId=MGMT-CUST-NORTH&customerSection=supply-products'))
+server.get('/api/management-demo/login/readonly', issueLogin(readerToken, '/?view=customer_workbench&customerId=MGMT-CUST-NORTH&customerSection=supply-products'))
 server.use(createApp({
   pool, useMemorySession: true, runtimeEnvironment: 'development', platformAuthMode: 'required',
   platformSessionCookieName: cookieName,

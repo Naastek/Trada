@@ -1,0 +1,610 @@
+import express from 'express'
+import type { PoolClient } from 'pg'
+
+import type {
+  ContractEvidenceDocumentInput,
+  CreateLegalContractInput,
+  ExecutionBasisInput,
+  RicherBusinessRepository,
+} from './businessRepository.js'
+import { requireRicherActor, type RicherAuthenticatedRequest } from './auth.js'
+import type { RicherActor, RicherDocument } from './domain.js'
+import type { DocumentStorage } from './documentStorage.js'
+import { HttpError } from './httpError.js'
+import type { InputDraftRepository } from './inputDraftRepository.js'
+import {
+  INPUT_DRAFT_SCHEMA_VERSION,
+  inputDraftFingerprint,
+  inputDraftRequiredPermission,
+  isInputDraftFormKind,
+  publicInputDraft,
+  publicInputDraftAttachment,
+  type InputDraft,
+  type InputDraftFormKind,
+  type StoredInputDraftAttachment,
+  validateInputDraftFields,
+} from './inputDrafts.js'
+import { hasRicherPermission } from './permissions.js'
+import { dateString, decimalString, enumValue, integerValue, objectValue, stringArray, stringValue } from './validation.js'
+
+const attachmentRoles = ['main_contract', 'quotation', 'addendum', 'order', 'supporting', 'reconciliation_statement'] as const
+const mimeTypes = ['application/pdf', 'image/png', 'image/jpeg'] as const
+export const inputDraftSubmitActions = [
+  'create_trade_deal', 'update_trade_deal',
+  'create_legal_contract', 'update_legal_contract', 'revise_legal_contract',
+  'create_execution_basis', 'update_execution_basis',
+  'create_execution', 'create_freight',
+  'create_other_cost', 'reconcile_other_cost',
+  'create_settlement', 'confirm_settlement',
+  'attach_documents',
+] as const
+export type InputDraftSubmitAction = (typeof inputDraftSubmitActions)[number]
+type AttachmentBinding = { attachmentId: string; usage: 'primary_evidence' | 'formal_document' }
+
+const actionsByKind: Record<InputDraftFormKind, readonly InputDraftSubmitAction[]> = {
+  trade_deal: ['create_trade_deal', 'update_trade_deal'],
+  legal_contract: ['create_legal_contract', 'update_legal_contract', 'revise_legal_contract'],
+  execution_basis: ['create_execution_basis', 'update_execution_basis'],
+  execution: ['create_execution'],
+  freight: ['create_freight'],
+  other_cost: ['create_other_cost', 'reconcile_other_cost'],
+  settlement: ['create_settlement', 'confirm_settlement'],
+  attachment_note: ['attach_documents'],
+}
+
+export type DraftRecognitionFileLoader = (
+  actor: RicherActor,
+  input: { draftId: string; attachmentId: string; dealId: string },
+) => Promise<{ fileName: string; mimeType: StoredInputDraftAttachment['mimeType']; base64: string }>
+
+function requestInt(value: unknown, field: string, min = 1, max = Number.MAX_SAFE_INTEGER) {
+  return integerValue(value, field, min, max)
+}
+
+function nullableId(value: unknown, field: string) {
+  return stringValue(value, field, { required: false, max: 120 }) ?? null
+}
+
+function requireDraftPermission(actor: RicherActor, formKind: InputDraftFormKind) {
+  const permission = inputDraftRequiredPermission[formKind]
+  if (!hasRicherPermission(actor, permission)) throw new HttpError(403, '没有恢复或保存此类 Richer 草稿的权限')
+}
+
+async function assertDraftContext(repository: RicherBusinessRepository, actor: RicherActor, draft: Pick<InputDraft, 'formKind' | 'dealId' | 'targetId' | 'fields'>) {
+  requireDraftPermission(actor, draft.formKind)
+  const deal = draft.dealId ? await repository.getDeal(draft.dealId, actor) : null
+  if (draft.dealId && !deal) throw new HttpError(404, '草稿关联业务不存在或无权访问')
+  if (draft.formKind === 'freight') {
+    const executionIds = [draft.fields.executionIds, draft.fields.selectedExecutionIds]
+      .flatMap(value => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && Boolean(item)) : [])
+    if (executionIds.length) {
+      const visible = new Map((await repository.listExecutions(actor)).map(execution => [execution.id, execution]))
+      if (executionIds.some(executionId => !visible.has(executionId))) throw new HttpError(404, '运费草稿包含不存在或无权访问的订单')
+      if (draft.dealId && executionIds.some(executionId => visible.get(executionId)?.dealId !== draft.dealId)) throw new HttpError(400, '运费草稿订单不属于关联业务')
+    }
+  }
+  if (draft.formKind === 'attachment_note') {
+    const linkedType = draft.fields.linkedType
+    const linkedId = draft.fields.linkedId
+    if (draft.targetId && linkedId !== draft.targetId) throw new HttpError(400, '附件说明草稿目标不一致')
+    if (typeof linkedType === 'string' && linkedType && typeof linkedId === 'string' && linkedId) {
+      await repository.assertDocumentTarget(enumValue(linkedType, 'fields.linkedType', ['party', 'trade_deal', 'execution', 'settlement_period', 'legal_contract'] as const), linkedId, actor)
+    } else if (draft.targetId) {
+      throw new HttpError(400, '附件说明草稿缺少有效目标')
+    }
+    return
+  }
+  if (!draft.targetId) return
+  if (!draft.dealId) throw new HttpError(400, '已有对象草稿必须关联业务')
+  if (draft.formKind === 'trade_deal') {
+    if (draft.targetId !== draft.dealId) throw new HttpError(400, '业务草稿对象与关联业务不一致')
+    return
+  }
+  if (draft.formKind === 'legal_contract') {
+    if (!(await repository.listLegalContracts(actor, draft.dealId!)).some(item => item.id === draft.targetId)) throw new HttpError(404, '草稿目标合同不存在或无权访问')
+    return
+  }
+  if (draft.formKind === 'execution_basis') {
+    const contracts = await repository.listLegalContracts(actor, draft.dealId!)
+    if (!contracts.some(contract => contract.executionBases?.some(item => item.id === draft.targetId))) throw new HttpError(404, '草稿目标执行依据不存在或无权访问')
+    return
+  }
+  if (draft.formKind === 'execution') {
+    if (!(await repository.listExecutions(actor, draft.dealId!)).some(item => item.id === draft.targetId)) throw new HttpError(404, '草稿目标订单不存在或无权访问')
+    return
+  }
+  if (draft.formKind === 'freight') {
+    const dealExecutions = new Set((await repository.listExecutions(actor, draft.dealId!)).map(item => item.id))
+    if (!(await repository.listFreight(actor)).some(item => item.id === draft.targetId && item.allocations.some(allocation => dealExecutions.has(allocation.executionId)))) throw new HttpError(404, '草稿目标运费不存在或无权访问')
+    return
+  }
+  if (draft.formKind === 'other_cost') {
+    if (!(await repository.listOtherCosts(actor, { dealId: draft.dealId! })).some(item => item.id === draft.targetId)) throw new HttpError(404, '草稿目标成本不存在或无权访问')
+    return
+  }
+  if (draft.formKind === 'settlement') {
+    if (!(await repository.listSettlementPeriods(actor)).some(item => item.id === draft.targetId && item.dealId === draft.dealId)) throw new HttpError(404, '草稿目标对账不存在或无权访问')
+    return
+  }
+}
+
+export function createDraftRecognitionFileLoader(options: {
+  repository: InputDraftRepository
+  businessRepository: RicherBusinessRepository
+  documentStorage: DocumentStorage
+}): DraftRecognitionFileLoader {
+  return async (actor, input) => {
+    const draft = await options.repository.get(input.draftId, actor.authUserId)
+    if (!draft) throw new HttpError(404, '草稿不存在或无权访问')
+    await assertDraftContext(options.businessRepository, actor, draft)
+    if (draft.status !== 'editing') throw new HttpError(409, '草稿当前不可识别附件')
+    if (draft.dealId && draft.dealId !== input.dealId) throw new HttpError(409, '草稿关联业务与识别业务不一致')
+    const attachment = await options.repository.getAttachment(draft.id, input.attachmentId, actor.authUserId)
+    if (!attachment) throw new HttpError(404, '草稿附件不存在或无权访问')
+    const file = await options.documentStorage.read(attachment.storageKey)
+    return { fileName: attachment.fileName, mimeType: attachment.mimeType, base64: file.toString('base64') }
+  }
+}
+
+function draftInput(body: Record<string, unknown>) {
+  if (!isInputDraftFormKind(body.formKind)) throw new HttpError(400, 'formKind 无效')
+  const schemaVersion = body.schemaVersion === undefined ? INPUT_DRAFT_SCHEMA_VERSION : requestInt(body.schemaVersion, 'schemaVersion')
+  if (schemaVersion !== INPUT_DRAFT_SCHEMA_VERSION) throw new HttpError(409, '草稿 schemaVersion 不受支持')
+  return {
+    formKind: body.formKind,
+    dealId: nullableId(body.dealId, 'dealId'),
+    targetId: nullableId(body.targetId, 'targetId'),
+    schemaVersion,
+    baseVersion: stringValue(body.baseVersion, 'baseVersion', { required: false, max: 200 }) ?? null,
+    fields: validateInputDraftFields(body.formKind, body.fields ?? {}),
+    idempotencyKey: stringValue(body.idempotencyKey, 'idempotencyKey', { max: 200 })!,
+  }
+}
+
+function updateInput(formKind: InputDraftFormKind, body: Record<string, unknown>) {
+  return {
+    dealId: nullableId(body.dealId, 'dealId'),
+    targetId: nullableId(body.targetId, 'targetId'),
+    baseVersion: stringValue(body.baseVersion, 'baseVersion', { required: false, max: 200 }) ?? null,
+    fields: validateInputDraftFields(formKind, body.fields ?? {}),
+    expectedVersion: requestInt(body.expectedVersion, 'expectedVersion'),
+    idempotencyKey: stringValue(body.idempotencyKey, 'idempotencyKey', { max: 200 })!,
+  }
+}
+
+function attachmentBindings(value: unknown): AttachmentBinding[] {
+  if (value === undefined) return []
+  if (!Array.isArray(value) || value.length > 100) throw new HttpError(400, 'attachmentBindings 无效')
+  const bindings = value.map((item, index) => {
+    const body = objectValue(item, `attachmentBindings[${index}]`)
+    return {
+      attachmentId: stringValue(body.attachmentId, `attachmentBindings[${index}].attachmentId`, { max: 120 })!,
+      usage: enumValue(body.usage, `attachmentBindings[${index}].usage`, ['primary_evidence', 'formal_document'] as const),
+    }
+  })
+  if (new Set(bindings.map(item => item.attachmentId)).size !== bindings.length) throw new HttpError(400, 'attachmentBindings 不能重复引用附件')
+  return bindings
+}
+
+function selectedAttachments(all: StoredInputDraftAttachment[], bindings: AttachmentBinding[]) {
+  const byId = new Map(all.map(item => [item.id, item]))
+  return bindings.map(binding => {
+    const attachment = byId.get(binding.attachmentId)
+    if (!attachment) throw new HttpError(409, '提交引用的附件版本已变化，请重新加载')
+    return { ...binding, attachment }
+  })
+}
+
+function evidenceDocument(attachment: StoredInputDraftAttachment): ContractEvidenceDocumentInput {
+  const documentKind = attachment.role === 'reconciliation_statement' ? 'supporting' : attachment.role
+  return { fileName: attachment.fileName, mimeType: attachment.mimeType, byteSize: attachment.byteSize, sha256: attachment.sha256, storageKey: attachment.storageKey, documentKind }
+}
+
+function revisionDocument(attachment: StoredInputDraftAttachment) {
+  if (!['main_contract', 'quotation', 'addendum'].includes(attachment.role)) throw new HttpError(400, '合同修订主凭证类型无效')
+  return { ...evidenceDocument(attachment), documentKind: attachment.role as 'main_contract' | 'quotation' | 'addendum' }
+}
+
+function fieldBody(draft: InputDraft) { return draft.fields }
+function optionalDate(body: Record<string, unknown>, key: string) { return body[key] === undefined || body[key] === '' ? undefined : dateString(body[key], key) }
+function optionalText(body: Record<string, unknown>, key: string, max = 200) { return stringValue(body[key], key, { required: false, max }) }
+function optionalDecimal(body: Record<string, unknown>, key: string, scale: number, options: { positive?: boolean; nonNegative?: boolean } = {}) {
+  return body[key] === undefined || body[key] === '' ? undefined : decimalString(body[key], key, scale, options)
+}
+function optionalInteger(body: Record<string, unknown>, key: string, min: number, max: number) {
+  if (body[key] === undefined || body[key] === '') return undefined
+  const numeric = typeof body[key] === 'string' && /^\d+$/.test(body[key]) ? Number(body[key]) : body[key]
+  return integerValue(numeric, key, min, max)
+}
+function optionalStringArray(body: Record<string, unknown>, key: string) {
+  return body[key] === undefined ? undefined : stringArray(body[key], key)
+}
+type ContractCommercialFields = Partial<Pick<CreateLegalContractInput,
+  'ownEntityId' | 'partyId' | 'customerTitleId' | 'currency' | 'quantity' | 'quantityUnit' | 'pricingMode' |
+  'unitPrice' | 'totalAmount' | 'taxBasis' | 'taxRate' | 'priceBasis' | 'paymentDays' | 'executionStartDate' | 'executionEndDate'
+>>
+
+function contractCommercial(body: Record<string, unknown>, requiredFields = true): ContractCommercialFields {
+  const missing = (value: unknown) => value === undefined || value === null || value === ''
+  const partyId = body.partyId ?? body.contractPartyId
+  const pricingMode = missing(body.pricingMode) ? 'unit_price' : enumValue(body.pricingMode, 'pricingMode', ['unit_price', 'total_amount'] as const)
+  const commercialFieldNames = ['currency', 'quantity', 'quantityUnit', 'taxBasis', 'taxRate', 'priceBasis', 'paymentDays', 'executionStartDate', 'executionEndDate'] as const
+  const hasCommercialTerms = commercialFieldNames.some(field => !missing(body[field]))
+  if (requiredFields && hasCommercialTerms) {
+    const missingField = commercialFieldNames.find(field => missing(body[field]))
+    if (missingField) throw new HttpError(400, `${missingField} 不能为空`)
+    if (pricingMode === 'unit_price' && missing(body.unitPrice)) throw new HttpError(400, 'unitPrice 不能为空')
+    if (pricingMode === 'total_amount' && missing(body.totalAmount)) throw new HttpError(400, 'totalAmount 不能为空')
+  }
+  const result: ContractCommercialFields = {}
+  if (requiredFields || !missing(body.ownEntityId)) result.ownEntityId = stringValue(body.ownEntityId, 'ownEntityId', { max: 120 })!
+  if (requiredFields || !missing(partyId)) result.partyId = stringValue(partyId, 'partyId', { max: 120 })!
+  if (!missing(body.customerTitleId)) result.customerTitleId = stringValue(body.customerTitleId, 'customerTitleId', { max: 120 })!
+  if (!missing(body.currency)) result.currency = enumValue(body.currency, 'currency', ['CNY', 'USD', 'HKD', 'EUR'] as const)
+  if (!missing(body.quantity)) result.quantity = decimalString(body.quantity, 'quantity', 3, { positive: true })
+  if (!missing(body.quantityUnit)) result.quantityUnit = stringValue(body.quantityUnit, 'quantityUnit', { max: 40 })!
+  if (hasCommercialTerms || !missing(body.pricingMode)) result.pricingMode = pricingMode
+  if (!missing(body.unitPrice)) result.unitPrice = decimalString(body.unitPrice, 'unitPrice', 6, { nonNegative: true })
+  if (!missing(body.totalAmount)) result.totalAmount = decimalString(body.totalAmount, 'totalAmount', 2, { nonNegative: true })
+  if (!missing(body.taxBasis)) result.taxBasis = enumValue(body.taxBasis, 'taxBasis', ['tax_inclusive', 'tax_exclusive'] as const)
+  if (!missing(body.taxRate)) result.taxRate = decimalString(body.taxRate, 'taxRate', 2, { nonNegative: true })
+  if (!missing(body.priceBasis)) result.priceBasis = enumValue(body.priceBasis, 'priceBasis', ['delivered', 'ex_works'] as const)
+  if (!missing(body.paymentDays)) result.paymentDays = optionalInteger(body, 'paymentDays', 0, 3650)
+  if (!missing(body.executionStartDate)) result.executionStartDate = dateString(body.executionStartDate, 'executionStartDate')
+  if (!missing(body.executionEndDate)) result.executionEndDate = dateString(body.executionEndDate, 'executionEndDate')
+  return result
+}
+
+function requiredContractCommercial(body: Record<string, unknown>) {
+  if (body.contractStructure === 'framework') {
+    return {
+      ownEntityId: stringValue(body.ownEntityId, 'ownEntityId', { max: 120 })!,
+      partyId: stringValue(body.partyId ?? body.contractPartyId, 'partyId', { max: 120 })!,
+      ...(body.customerTitleId ? { customerTitleId: stringValue(body.customerTitleId, 'customerTitleId', { max: 120 })! } : {}),
+    }
+  }
+  return contractCommercial(body, true) as ContractCommercialFields & Pick<CreateLegalContractInput, 'ownEntityId' | 'partyId'>
+}
+
+function revisionContractCommercial(body: Record<string, unknown>) {
+  return body.contractStructure === 'framework' ? {} : contractCommercial(body, false)
+}
+
+function executionBasisInput(body: Record<string, unknown>): ExecutionBasisInput {
+  return {
+    basisNumber: stringValue(body.basisNumber, 'basisNumber', { max: 120 })!,
+    sourceType: enumValue(body.sourceType ?? body.basisSourceType, 'sourceType', ['contract', 'quotation', 'addendum', 'confirmed_order'] as const),
+    purpose: body.purpose === undefined && body.basisPurpose === undefined ? undefined : enumValue(body.purpose ?? body.basisPurpose, 'purpose', ['independent', 'price_change'] as const),
+    targetBasisId: optionalText(body, 'targetBasisId', 120),
+    quantity: optionalDecimal(body, 'quantity', 3, { positive: true }),
+    quantityUnit: optionalText(body, 'quantityUnit', 40),
+    validFrom: optionalDate(body, 'validFrom'), validTo: optionalDate(body, 'validTo'),
+    currency: body.currency === undefined || body.currency === '' ? undefined : enumValue(body.currency, 'currency', ['CNY', 'USD', 'HKD', 'EUR'] as const),
+    pricingMode: body.pricingMode === undefined || body.pricingMode === '' ? undefined : enumValue(body.pricingMode, 'pricingMode', ['unit_price', 'total_amount'] as const),
+    unitPrice: optionalDecimal(body, 'unitPrice', 6, { nonNegative: true }), totalAmount: optionalDecimal(body, 'totalAmount', 2, { nonNegative: true }),
+    taxBasis: body.taxBasis === undefined || body.taxBasis === '' ? undefined : enumValue(body.taxBasis, 'taxBasis', ['tax_inclusive', 'tax_exclusive'] as const),
+    taxRate: optionalDecimal(body, 'taxRate', 2, { nonNegative: true }),
+    priceBasis: body.priceBasis === undefined || body.priceBasis === '' ? undefined : enumValue(body.priceBasis, 'priceBasis', ['delivered', 'ex_works'] as const),
+    paymentDays: optionalInteger(body, 'paymentDays', 0, 3650),
+    priceStartDate: optionalDate(body, 'priceStartDate'), priceEndDate: optionalDate(body, 'priceEndDate'),
+    changeReason: optionalText(body, 'changeReason', 500),
+    saveAsDraft: body.saveAsDraft === undefined ? body.basisSaveMode === 'draft' : body.saveAsDraft === true,
+  }
+}
+
+async function addFormalDocuments(
+  repository: RicherBusinessRepository,
+  actor: RicherActor,
+  selected: ReturnType<typeof selectedAttachments>,
+  target: { linkedType: RicherDocument['linkedType']; linkedId: string } | null,
+  replacement?: { replacesDocumentId?: string; changeReason?: string; documentKind?: RicherDocument['documentKind'] },
+) {
+  const formal = selected.filter(item => item.usage === 'formal_document')
+  if (formal.length && !target) throw new HttpError(400, '当前提交动作不支持普通附件关联')
+  if (replacement?.replacesDocumentId && formal.length !== 1) throw new HttpError(400, '替换正式资料时必须且只能选择一份附件')
+  for (const { attachment } of formal) {
+    await repository.insertDocument({
+      fileName: attachment.fileName, mimeType: attachment.mimeType, byteSize: attachment.byteSize, sha256: attachment.sha256,
+      storageKey: attachment.storageKey, linkedType: target!.linkedType, linkedId: target!.linkedId,
+      ownerAuthUserId: actor.authUserId, documentKind: replacement?.documentKind ?? attachment.role,
+      replacesDocumentId: replacement?.replacesDocumentId, changeReason: replacement?.changeReason,
+    }, actor)
+  }
+}
+
+async function assertSubmissionBaseVersion(action: InputDraftSubmitAction, draft: InputDraft, repository: RicherBusinessRepository, actor: RicherActor) {
+  if (!['update_trade_deal', 'update_legal_contract', 'revise_legal_contract', 'update_execution_basis', 'reconcile_other_cost', 'confirm_settlement'].includes(action)) return
+  if (!draft.targetId || !draft.baseVersion) throw new HttpError(409, '编辑已有记录的草稿缺少基础版本，请重新打开表单')
+  let currentUpdatedAt: string | undefined
+  if (draft.formKind === 'trade_deal') currentUpdatedAt = (await repository.getDeal(draft.targetId, actor))?.updatedAt
+  else if (draft.formKind === 'legal_contract') currentUpdatedAt = (await repository.listLegalContracts(actor, draft.dealId ?? undefined)).find(item => item.id === draft.targetId)?.updatedAt
+  else if (draft.formKind === 'execution_basis') currentUpdatedAt = (await repository.listLegalContracts(actor, draft.dealId ?? undefined)).flatMap(item => item.executionBases ?? []).find(item => item.id === draft.targetId)?.updatedAt
+  else if (draft.formKind === 'other_cost') currentUpdatedAt = (await repository.listOtherCosts(actor, draft.dealId ? { dealId: draft.dealId } : undefined)).find(item => item.id === draft.targetId)?.updatedAt
+  else if (draft.formKind === 'settlement') currentUpdatedAt = (await repository.listSettlementPeriods(actor)).find(item => item.id === draft.targetId)?.updatedAt
+  if (!currentUpdatedAt) throw new HttpError(404, '草稿基础记录不存在或无权访问')
+  if (currentUpdatedAt !== draft.baseVersion) throw new HttpError(409, '草稿基础记录已变化，请比较后重新提交')
+}
+
+async function executeSubmit(
+  action: InputDraftSubmitAction,
+  draft: InputDraft,
+  attachments: StoredInputDraftAttachment[],
+  bindings: AttachmentBinding[],
+  repository: RicherBusinessRepository,
+  actor: RicherActor,
+  idempotencyKey: string,
+) {
+  if (!actionsByKind[draft.formKind].includes(action)) throw new HttpError(400, 'action 与草稿类型不匹配')
+  await assertSubmissionBaseVersion(action, draft, repository, actor)
+  const body = fieldBody(draft)
+  const selected = selectedAttachments(attachments, bindings)
+  const primary = selected.filter(item => item.usage === 'primary_evidence')
+  if (primary.length > 1) throw new HttpError(400, '一个提交动作只能指定一份主凭证')
+  if (primary.length && !['revise_legal_contract', 'create_execution_basis', 'update_execution_basis', 'create_other_cost', 'reconcile_other_cost'].includes(action)) {
+    throw new HttpError(400, '当前提交动作不接受主凭证绑定')
+  }
+  const evidence = primary[0] ? evidenceDocument(primary[0].attachment) : undefined
+  let resourceType: string
+  let resourceId: string
+  let documentTarget: { linkedType: RicherDocument['linkedType']; linkedId: string } | null = null
+  let documentReplacement: { replacesDocumentId?: string; changeReason?: string; documentKind?: RicherDocument['documentKind'] } | undefined
+
+  if (action === 'create_trade_deal') {
+    const result = await repository.createDeal({
+      productId: stringValue(body.productId, 'productId', { max: 120 })!, businessPortfolioId: stringValue(body.businessPortfolioId, 'businessPortfolioId', { max: 120 })!,
+      customerGroupId: optionalText(body, 'customerGroupId', 120), customerPartyId: optionalText(body, 'customerPartyId', 120), ownerAuthUserId: optionalText(body, 'ownerAuthUserId', 120),
+    }, actor)
+    resourceType = 'trade_deal'; resourceId = result.id; documentTarget = { linkedType: 'trade_deal', linkedId: result.id }
+  } else if (action === 'update_trade_deal') {
+    if (!draft.targetId) throw new HttpError(400, '编辑业务草稿缺少 targetId')
+    const result = await repository.updateDeal(draft.targetId, {
+      productId: optionalText(body, 'productId', 120), businessPortfolioId: optionalText(body, 'businessPortfolioId', 120), customerGroupId: optionalText(body, 'customerGroupId', 120),
+      customerPartyId: optionalText(body, 'customerPartyId', 120), ownerAuthUserId: optionalText(body, 'ownerAuthUserId', 120),
+    }, actor)
+    resourceType = 'trade_deal'; resourceId = result.id; documentTarget = { linkedType: 'trade_deal', linkedId: result.id }
+  } else if (action === 'create_legal_contract') {
+    const input: CreateLegalContractInput = {
+      ...requiredContractCommercial(body), dealId: draft.dealId ?? stringValue(body.dealId, 'dealId', { max: 120 })!,
+      productIds: optionalStringArray(body, 'productIds'), direction: enumValue(body.direction ?? body.contractDirection, 'direction', ['purchase', 'sale'] as const),
+      contractStructure: enumValue(body.contractStructure, 'contractStructure', ['complete', 'framework'] as const),
+      contractNumber: stringValue(body.contractNumber, 'contractNumber', { max: 120 })!, signedDate: optionalDate(body, 'signedDate'), effectiveDate: optionalDate(body, 'effectiveDate'), expiryDate: optionalDate(body, 'expiryDate'),
+    }
+    const result = await repository.createLegalContract(input, actor)
+    resourceType = 'legal_contract'; resourceId = result.id; documentTarget = { linkedType: 'legal_contract', linkedId: result.id }
+  } else if (action === 'update_legal_contract' || action === 'revise_legal_contract') {
+    if (!draft.targetId) throw new HttpError(400, '合同草稿缺少 targetId')
+    const contractNumber = stringValue(body.contractNumber, 'contractNumber', { max: 120 })!
+    const replacesDocumentId = optionalText(body, 'replacesDocumentId', 120)
+    if (replacesDocumentId && action !== 'revise_legal_contract') throw new HttpError(400, '合同主件替换必须通过合同修订提交')
+    if (replacesDocumentId) {
+      const prior = await repository.getDocument(replacesDocumentId, actor)
+      if (!prior || prior.linkedType !== 'legal_contract' || prior.linkedId !== draft.targetId || prior.documentKind !== 'main_contract' || !prior.isCurrent) {
+        throw new HttpError(409, '被替换的合同主件版本已变化，请重新加载')
+      }
+      if (primary[0]?.attachment.role !== 'main_contract') throw new HttpError(400, '合同主件替换必须选择一份新版合同主件')
+    }
+    const result = action === 'update_legal_contract'
+      ? await repository.updateDraftLegalContract(draft.targetId, { ...requiredContractCommercial(body), productIds: optionalStringArray(body, 'productIds'), contractNumber, signedDate: optionalDate(body, 'signedDate'), effectiveDate: optionalDate(body, 'effectiveDate'), expiryDate: optionalDate(body, 'expiryDate') }, actor)
+      : await repository.reviseLegalContract(draft.targetId, { ...revisionContractCommercial(body), productIds: optionalStringArray(body, 'productIds'), amendmentType: enumValue(body.amendmentType, 'amendmentType', ['administrative', 'content_update', 'renewal', 'termination'] as const), changeReason: stringValue(body.changeReason, 'changeReason', { max: 500 })!, contractNumber, signedDate: optionalDate(body, 'signedDate'), effectiveDate: optionalDate(body, 'effectiveDate'), expiryDate: optionalDate(body, 'expiryDate') }, actor, primary[0] ? revisionDocument(primary[0].attachment) : undefined)
+    resourceType = 'legal_contract'; resourceId = result.id; documentTarget = { linkedType: 'legal_contract', linkedId: result.id }
+  } else if (action === 'create_execution_basis' || action === 'update_execution_basis') {
+    if (!evidence && action === 'create_execution_basis') throw new HttpError(400, '新增执行依据必须选择一份主凭证')
+    const input = executionBasisInput(body)
+    const result = action === 'create_execution_basis'
+      ? await repository.createExecutionBasis(stringValue(body.contractId, 'contractId', { max: 120 })!, input, actor, evidence!)
+      : await repository.updateExecutionBasis(draft.targetId ?? stringValue(body.targetBasisId, 'targetId', { max: 120 })!, input, actor, evidence)
+    resourceType = 'execution_basis'; resourceId = result.id
+    documentTarget = { linkedType: 'legal_contract', linkedId: result.contractId }
+  } else if (action === 'create_execution') {
+    const result = await repository.createExecution({
+      dealId: draft.dealId ?? stringValue(body.dealId, 'dealId', { max: 120 })!, purchaseContractId: optionalText(body, 'purchaseContractId', 120), saleContractId: optionalText(body, 'saleContractId', 120),
+      purchaseExecutionBasisId: optionalText(body, 'purchaseExecutionBasisId', 120), saleExecutionBasisId: optionalText(body, 'saleExecutionBasisId', 120),
+      executionDate: dateString(body.executionDate, 'executionDate'), quantity: decimalString(body.quantity, 'quantity', 3, { positive: true }), reference: optionalText(body, 'reference', 200), idempotencyKey,
+    }, actor)
+    resourceType = 'execution'; resourceId = result.id; documentTarget = { linkedType: 'execution', linkedId: result.id }
+  } else if (action === 'create_freight') {
+    const result = await repository.createFreight({
+      carrierPartyId: stringValue(body.carrierPartyId, 'carrierPartyId', { max: 120 })!, reference: stringValue(body.reference, 'reference', { max: 120 })!,
+      amount: decimalString(body.amount, 'amount', 2, { positive: true }), borneBy: body.borneBy === undefined || body.borneBy === '' ? undefined : enumValue(body.borneBy, 'borneBy', ['company', 'supplier', 'customer'] as const),
+      executionIds: stringArray(body.executionIds ?? body.selectedExecutionIds, 'executionIds'), idempotencyKey,
+    }, actor)
+    resourceType = 'freight_order'; resourceId = result.id
+    if (draft.dealId) documentTarget = { linkedType: 'trade_deal', linkedId: draft.dealId }
+  } else if (action === 'create_other_cost') {
+    const entryType = enumValue(body.entryType ?? body.costEntryType, 'entryType', ['estimate', 'actual'] as const)
+    if (entryType === 'actual' && !evidence) throw new HttpError(400, '登记实际成本必须选择一份主凭证')
+    const result = await repository.createOtherCost(stringValue(body.contractLinkId, 'contractLinkId', { max: 120 })!, {
+      costType: enumValue(body.costType, 'costType', ['freight', 'warehousing', 'handling', 'customs', 'inspection', 'insurance', 'commission', 'other'] as const),
+      label: stringValue(body.label, 'label', { max: 120 })!, currency: enumValue(body.currency, 'currency', ['CNY', 'USD', 'HKD', 'EUR'] as const), entryType,
+      amount: decimalString(body.amount, 'amount', 2, { positive: true }), occurredOn: dateString(body.occurredOn, 'occurredOn'),
+      periodStart: optionalDate(body, 'periodStart'), periodEnd: optionalDate(body, 'periodEnd'), expectedPaymentDate: optionalDate(body, 'expectedPaymentDate'), notes: optionalText(body, 'notes', 2_000), idempotencyKey,
+    }, actor, evidence)
+    resourceType = 'other_cost'; resourceId = result.otherCost.id
+    if (draft.dealId) documentTarget = { linkedType: 'trade_deal', linkedId: draft.dealId }
+  } else if (action === 'reconcile_other_cost') {
+    if (!draft.targetId || !evidence) throw new HttpError(400, '成本对账草稿必须有关联成本和主凭证')
+    const result = await repository.reconcileOtherCost(draft.targetId, {
+      actualAmount: decimalString(body.actualAmount, 'actualAmount', 2, { positive: true }), occurredOn: dateString(body.occurredOn, 'occurredOn'), expectedPaymentDate: optionalDate(body, 'expectedPaymentDate'), notes: optionalText(body, 'notes', 2_000), idempotencyKey,
+    }, actor, evidence)
+    resourceType = 'other_cost'; resourceId = result.otherCost.id
+    if (draft.dealId) documentTarget = { linkedType: 'trade_deal', linkedId: draft.dealId }
+  } else if (action === 'create_settlement') {
+    const result = await repository.createSettlementPeriod({
+      dealId: draft.dealId ?? stringValue(body.dealId, 'dealId', { max: 120 })!, contractId: stringValue(body.contractId ?? body.settlementContractId, 'contractId', { max: 120 })!,
+      direction: enumValue(body.direction, 'direction', ['receivable', 'payable'] as const), periodStart: dateString(body.periodStart, 'periodStart'), periodEnd: dateString(body.periodEnd, 'periodEnd'),
+    }, actor)
+    resourceType = 'settlement_period'; resourceId = result.id; documentTarget = { linkedType: 'settlement_period', linkedId: result.id }
+  } else if (action === 'confirm_settlement') {
+    if (!draft.targetId) throw new HttpError(400, '对账确认草稿缺少 targetId')
+    const values = body.confirmedAmounts
+    if (!values || typeof values !== 'object' || Array.isArray(values)) throw new HttpError(400, 'confirmedAmounts 必须是对象')
+    const lines = Object.entries(values).map(([executionId, amount]) => ({ executionId, confirmedAmount: decimalString(amount, `confirmedAmounts.${executionId}`, 2, { nonNegative: true }) }))
+    const result = await repository.confirmSettlement(draft.targetId, { idempotencyKey, lines }, actor)
+    resourceType = 'settlement_period'; resourceId = result.id; documentTarget = { linkedType: 'settlement_period', linkedId: result.id }
+  } else {
+    const linkedType = enumValue(body.linkedType, 'linkedType', ['party', 'trade_deal', 'execution', 'settlement_period', 'legal_contract'] as const)
+    const linkedId = stringValue(body.linkedId, 'linkedId', { max: 120 })!
+    await repository.assertDocumentTarget(linkedType, linkedId, actor)
+    documentTarget = { linkedType, linkedId }
+    if (!selected.length) throw new HttpError(400, '附件说明草稿至少需要选择一份附件')
+    if (selected.some(item => item.usage !== 'formal_document')) throw new HttpError(400, '附件说明草稿不接受主凭证用法')
+    const replacesDocumentId = optionalText(body, 'replacesDocumentId', 120)
+    const changeReason = optionalText(body, 'changeReason', 500)
+    const documentKind = body.documentKind === undefined || body.documentKind === ''
+      ? undefined
+      : enumValue(body.documentKind, 'documentKind', ['main_contract', 'quotation', 'addendum', 'order', 'supporting', 'reconciliation_statement'] as const)
+    documentReplacement = { replacesDocumentId, changeReason, documentKind }
+    resourceType = linkedType; resourceId = linkedId
+  }
+  await addFormalDocuments(repository, actor, selected, documentTarget, documentReplacement)
+  return { resourceType, resourceId }
+}
+
+export function createInputDraftRouter(options: {
+  repository: InputDraftRepository
+  businessRepository: RicherBusinessRepository
+  documentStorage: DocumentStorage
+  createBusinessRepositoryForTransaction?: (client: PoolClient) => RicherBusinessRepository
+}) {
+  const router = express.Router()
+
+  async function discardFiles(storageKeys: string[] | undefined) {
+    await Promise.all((storageKeys ?? []).map(async storageKey => {
+      try {
+        await options.documentStorage.remove(storageKey)
+        await options.businessRepository.completeDocumentCleanup(storageKey)
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '草稿附件清理失败'
+        await options.businessRepository.failDocumentCleanup(storageKey, message).catch(() => undefined)
+      }
+    }))
+  }
+
+  router.get('/input-drafts', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request)
+    const formKind = request.query.formKind === undefined ? undefined : request.query.formKind
+    if (formKind !== undefined && !isInputDraftFormKind(formKind)) throw new HttpError(400, 'formKind 无效')
+    const dealId = typeof request.query.dealId === 'string' ? stringValue(request.query.dealId, 'dealId', { max: 120 }) : undefined
+    const includeCompleted = request.query.includeCompleted === 'true'
+    const rows = await options.repository.list(actor.authUserId, { formKind, dealId, includeCompleted })
+    const visible: InputDraft[] = []
+    for (const draft of rows) {
+      try { await assertDraftContext(options.businessRepository, actor, draft); visible.push(draft) }
+      catch (error) { if (!(error instanceof HttpError) || ![403, 404].includes(error.status)) throw error }
+    }
+    response.json({ drafts: visible.map(publicInputDraft) })
+  })
+
+  router.get('/input-drafts/:id', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request)
+    const draft = await options.repository.get(stringValue(request.params.id, 'id', { max: 120 })!, actor.authUserId)
+    if (!draft) throw new HttpError(404, '草稿不存在或无权访问')
+    await assertDraftContext(options.businessRepository, actor, draft)
+    response.json({ draft: publicInputDraft(draft) })
+  })
+
+  router.post('/input-drafts', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request); const body = objectValue(request.body); const input = draftInput(body)
+    await assertDraftContext(options.businessRepository, actor, input)
+    const result = await options.repository.create({ ...input, requestFingerprint: inputDraftFingerprint(input) }, actor.authUserId)
+    response.status(result.replayed ? 200 : 201).json({ draft: publicInputDraft(result.draft), replayed: result.replayed })
+  })
+
+  router.patch('/input-drafts/:id', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request); const id = stringValue(request.params.id, 'id', { max: 120 })!
+    const existing = await options.repository.get(id, actor.authUserId)
+    if (!existing) throw new HttpError(404, '草稿不存在或无权访问')
+    await assertDraftContext(options.businessRepository, actor, existing)
+    const input = updateInput(existing.formKind, objectValue(request.body))
+    await assertDraftContext(options.businessRepository, actor, { ...existing, ...input })
+    const result = await options.repository.update(id, { ...input, requestFingerprint: inputDraftFingerprint(input) }, actor.authUserId)
+    response.json({ draft: publicInputDraft(result.draft), replayed: result.replayed })
+  })
+
+  router.post('/input-drafts/:id/archive', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request); const id = stringValue(request.params.id, 'id', { max: 120 })!
+    const draft = await options.repository.get(id, actor.authUserId, { includeArchived: true })
+    if (!draft) throw new HttpError(404, '草稿不存在或无权访问')
+    await assertDraftContext(options.businessRepository, actor, draft)
+    const body = objectValue(request.body)
+    const input = { expectedVersion: requestInt(body.expectedVersion, 'expectedVersion'), idempotencyKey: stringValue(body.idempotencyKey, 'idempotencyKey', { max: 200 })! }
+    const result = await options.repository.archive(id, { ...input, requestFingerprint: inputDraftFingerprint(input) }, actor.authUserId)
+    await discardFiles(result.discardedStorageKeys)
+    response.json({ draft: publicInputDraft(result.draft), replayed: result.replayed })
+  })
+
+  router.post('/input-drafts/:id/attachments', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request); const id = stringValue(request.params.id, 'id', { max: 120 })!
+    const draft = await options.repository.get(id, actor.authUserId)
+    if (!draft) throw new HttpError(404, '草稿不存在或无权访问')
+    await assertDraftContext(options.businessRepository, actor, draft)
+    if (!hasRicherPermission(actor, 'documents.upload')) throw new HttpError(403, '没有 Richer 附件上传权限')
+    const body = objectValue(request.body)
+    const metadata = {
+      expectedVersion: requestInt(body.expectedVersion, 'expectedVersion'), idempotencyKey: stringValue(body.idempotencyKey, 'idempotencyKey', { max: 200 })!,
+      fileName: stringValue(body.fileName, 'fileName', { max: 255 })!, mimeType: enumValue(body.mimeType, 'mimeType', mimeTypes), role: enumValue(body.role, 'role', attachmentRoles),
+      replacesAttachmentId: nullableId(body.replacesAttachmentId, 'replacesAttachmentId'),
+    }
+    const base64 = stringValue(body.base64, 'base64', { max: 14_000_000 })!
+    const stored = await options.documentStorage.save({ base64, mimeType: metadata.mimeType })
+    try {
+      const requestFingerprint = inputDraftFingerprint({ ...metadata, byteSize: stored.byteSize, sha256: stored.sha256 })
+      const result = await options.repository.addAttachment(id, { ...metadata, ...stored, requestFingerprint }, actor.authUserId)
+      if (result.replayed) await options.documentStorage.remove(stored.storageKey)
+      await discardFiles(result.discardedStorageKeys)
+      response.status(result.replayed ? 200 : 201).json({ draft: publicInputDraft(result.draft), attachment: publicInputDraftAttachment(result.attachment), replayed: result.replayed })
+    } catch (error) {
+      await options.documentStorage.remove(stored.storageKey).catch(() => undefined)
+      throw error
+    }
+  })
+
+  router.delete('/input-drafts/:id/attachments/:attachmentId', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request); const id = stringValue(request.params.id, 'id', { max: 120 })!; const attachmentId = stringValue(request.params.attachmentId, 'attachmentId', { max: 120 })!
+    const draft = await options.repository.get(id, actor.authUserId)
+    if (!draft) throw new HttpError(404, '草稿不存在或无权访问')
+    await assertDraftContext(options.businessRepository, actor, draft)
+    if (!hasRicherPermission(actor, 'documents.upload')) throw new HttpError(403, '没有 Richer 附件上传权限')
+    const body = objectValue(request.body)
+    const input = { attachmentId, expectedVersion: requestInt(body.expectedVersion, 'expectedVersion'), idempotencyKey: stringValue(body.idempotencyKey, 'idempotencyKey', { max: 200 })! }
+    const result = await options.repository.removeAttachment(id, { ...input, requestFingerprint: inputDraftFingerprint(input) }, actor.authUserId)
+    await discardFiles(result.discardedStorageKeys)
+    response.json({ draft: publicInputDraft(result.draft), replayed: result.replayed })
+  })
+
+  async function sendAttachment(request: RicherAuthenticatedRequest, response: express.Response, disposition: 'inline' | 'attachment') {
+    const actor = requireRicherActor(request); const id = stringValue(request.params.id, 'id', { max: 120 })!; const attachmentId = stringValue(request.params.attachmentId, 'attachmentId', { max: 120 })!
+    const draft = await options.repository.get(id, actor.authUserId)
+    if (!draft) throw new HttpError(404, '草稿不存在或无权访问')
+    await assertDraftContext(options.businessRepository, actor, draft)
+    const attachment = await options.repository.getAttachment(id, attachmentId, actor.authUserId)
+    if (!attachment) throw new HttpError(404, '草稿附件不存在或无权访问')
+    const file = await options.documentStorage.read(attachment.storageKey)
+    response.type(attachment.mimeType)
+    response.setHeader('Content-Disposition', `${disposition}; filename*=UTF-8''${encodeURIComponent(attachment.fileName)}`)
+    response.send(file)
+  }
+  router.get('/input-drafts/:id/attachments/:attachmentId/preview', (request: RicherAuthenticatedRequest, response, next) => { void sendAttachment(request, response, 'inline').catch(next) })
+  router.get('/input-drafts/:id/attachments/:attachmentId/download', (request: RicherAuthenticatedRequest, response, next) => { void sendAttachment(request, response, 'attachment').catch(next) })
+
+  router.post('/input-drafts/:id/submit', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request); const id = stringValue(request.params.id, 'id', { max: 120 })!
+    const draft = await options.repository.get(id, actor.authUserId)
+    if (!draft) throw new HttpError(404, '草稿不存在或无权访问')
+    await assertDraftContext(options.businessRepository, actor, draft)
+    const body = objectValue(request.body)
+    const action = enumValue(body.action, 'action', inputDraftSubmitActions)
+    if (!actionsByKind[draft.formKind].includes(action)) throw new HttpError(400, 'action 与草稿类型不匹配')
+    const bindings = attachmentBindings(body.attachmentBindings)
+    const input = { action, expectedVersion: requestInt(body.expectedVersion, 'expectedVersion'), idempotencyKey: stringValue(body.idempotencyKey, 'idempotencyKey', { max: 200 })!, attachmentBindings: bindings }
+    const result = await options.repository.submit(id, { ...input, consumedAttachmentIds: bindings.map(binding => binding.attachmentId), requestFingerprint: inputDraftFingerprint(input) }, actor.authUserId, async context => {
+      const scoped = context.transactionClient && options.createBusinessRepositoryForTransaction
+        ? options.createBusinessRepositoryForTransaction(context.transactionClient)
+        : options.businessRepository
+      return executeSubmit(action, context.draft, context.attachments, bindings, scoped, actor, input.idempotencyKey)
+    })
+    response.json({ draft: publicInputDraft(result.draft), replayed: result.replayed, result: { resourceType: result.completedResourceType, resourceId: result.completedResourceId } })
+  })
+
+  return router
+}

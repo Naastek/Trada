@@ -1013,12 +1013,6 @@
   gap: 10px;
 }
 
-.full-matrix-legend-detail--tooltip {
-  display: block;
-  width: min(360px, calc(100vw - 32px));
-  max-width: min(360px, calc(100vw - 32px));
-}
-
 .full-matrix-legend-detail__item {
   display: grid;
   grid-template-columns: auto 58px minmax(0, 1fr);

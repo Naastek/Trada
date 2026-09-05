@@ -130,6 +130,8 @@ export const userPreferences = pgTable(
       .primaryKey()
       .references(() => users.id, { onDelete: 'cascade' }),
     defaultCustomerId: text('default_customer_id').references(() => customers.id),
+    defaultAllCustomers: boolean('default_all_customers').notNull().default(false),
+    defaultCustomerSelectionConfigured: boolean('default_customer_selection_configured').notNull().default(false),
     defaultPlanModel: text('default_plan_model').notNull().default('iso_week_linear'),
     ...timestamps,
   },
@@ -146,11 +148,31 @@ export const userDefaultManagedCustomers = pgTable(
     customerId: text('customer_id')
       .notNull()
       .references(() => customers.id, { onDelete: 'cascade' }),
+    sortOrder: integer('sort_order').notNull().default(0),
     ...timestamps,
   },
   (table) => [
     unique().on(table.userId, table.customerId),
     index('idx_user_default_managed_customers_user').on(table.userId, table.customerId),
+  ],
+)
+
+export const userResponsibleCustomers = pgTable(
+  'user_responsible_customers',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    customerId: text('customer_id')
+      .notNull()
+      .references(() => customers.id, { onDelete: 'cascade' }),
+    sortOrder: integer('sort_order').notNull().default(0),
+    ...timestamps,
+  },
+  (table) => [
+    unique().on(table.userId, table.customerId),
+    index('idx_user_responsible_customers_user').on(table.userId, table.sortOrder),
   ],
 )
 

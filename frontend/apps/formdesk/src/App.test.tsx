@@ -23,6 +23,7 @@ const documentPreviewSource = readFileSync(resolve(__dirname, 'components/Docume
 const sharedShellStyles = readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/shell.css'), 'utf8')
 const sharedComponentStyles = readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/components.css'), 'utf8')
 const sharedFoundationStyles = readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/foundation.css'), 'utf8')
+const sharedFloatingStyles = readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/floating.css'), 'utf8')
 const CARGO_RAW_INPUT_TEMPLATE_FOR_TEST = `产品：
 装运数量：
 批次：；
@@ -502,16 +503,19 @@ describe('App', () => {
     const switcher = container.querySelector('.sidebar-app-switch')
     expect(switcher).not.toBeNull()
     const switcherScope = within(switcher as HTMLElement)
+    await userEvent.click(switcherScope.getByRole('button', { name: '切换软件' }))
+    const menu = screen.getByRole('menu', { name: '切换软件' })
+    const menuScope = within(menu)
 
-    expect(switcherScope.getByText('FormDesk')).toBeInTheDocument()
-    expect(switcherScope.getByText('制单')).toBeInTheDocument()
-    expect(switcherScope.getByText('Stoka')).toBeInTheDocument()
-    expect(switcherScope.getByText('计划')).toBeInTheDocument()
-    expect(switcherScope.getByText('PassAuth')).toBeInTheDocument()
-    expect(switcherScope.getByText('账号')).toBeInTheDocument()
-    expect(switcherScope.queryByText('当前')).not.toBeInTheDocument()
-    expect(switcherScope.queryByText('进入')).not.toBeInTheDocument()
-    expect(switcherScope.queryByText('管理')).not.toBeInTheDocument()
+    expect(menuScope.getByText('FormDesk')).toBeInTheDocument()
+    expect(menuScope.getByText('制单')).toBeInTheDocument()
+    expect(menuScope.getByText('Stoka')).toBeInTheDocument()
+    expect(menuScope.getByText('计划')).toBeInTheDocument()
+    expect(menuScope.getByText('PassAuth')).toBeInTheDocument()
+    expect(menuScope.getByText('账号')).toBeInTheDocument()
+    expect(menuScope.queryByText('当前')).not.toBeInTheDocument()
+    expect(menuScope.queryByText('进入')).not.toBeInTheDocument()
+    expect(menuScope.queryByText('管理')).not.toBeInTheDocument()
   })
 
   it('uses theme surface tokens for the desktop software switch menu', async () => {
@@ -532,7 +536,8 @@ describe('App', () => {
 
   it('uses shared motion for dropdowns and the shared modal shell', () => {
     expect(sharedFoundationStyles).toContain('.choice-select-popover {')
-    expect(sharedFoundationStyles).toContain('animation: trada-motion-popover-enter var(--trada-motion-duration-fast)')
+    expect(sharedFloatingStyles).toContain(".trada-floating-layer[data-state='open'] > .trada-floating-surface")
+    expect(sharedFloatingStyles).toContain('animation: trada-floating-enter var(--trada-motion-duration-fast)')
     expect(appStyles).not.toMatch(/\.choice-select-popover\s*\{[^}]*animation:/s)
     expect(appStyles).not.toMatch(/\.choice-select-popover\s*\{[^}]*transform(?:-origin)?:/s)
     expect(sharedComponentStyles).toContain('.modal-backdrop')
@@ -620,7 +625,7 @@ describe('App', () => {
     expect(screen.queryByLabelText('素材类型')).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: '设置' }))
-    expect(screen.queryByRole('button', { name: '导出全部数据' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '导出基础资料与签章' })).not.toBeInTheDocument()
   })
 
   it('keeps software switching available inside the mobile menu', async () => {
@@ -1229,7 +1234,8 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
     expect(screen.getAllByText('制单').length).toBeGreaterThan(0)
     const exportButton = screen.getByRole('button', { name: '制单导出' })
-    expect(container.querySelector('.draft-floating-export')).toContainElement(exportButton)
+    expect(screen.getByRole('group', { name: '制单工具' })).toContainElement(exportButton)
+    expect(container.querySelector('.draft-floating-export')).toBeNull()
     expect(container.querySelector('.workspace-header__actions')).toBeNull()
     expect(screen.getByLabelText('原文识别')).toBeInTheDocument()
     expect(screen.getByText('提货委托书（汽车自提）')).toBeInTheDocument()
@@ -1264,11 +1270,10 @@ describe('App', () => {
 
     expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
 
-    const completion = screen.getByLabelText('制单完成度')
-    expect(completion).not.toHaveTextContent(/待补全/)
-    expect(within(completion).getByRole('status', { name: /缺少 \d+ 项必填信息/ })).toHaveTextContent(/^\d+$/)
-
     await userEvent.click(screen.getByRole('button', { name: '制单检查' }))
+    const completion = await screen.findByRole('dialog', { name: '制单完成度' })
+    expect(completion).not.toHaveTextContent(/待补全/)
+    expect(within(screen.getByRole('group', { name: '制单工具' })).getByRole('status', { name: /缺少 \d+ 项必填信息/ })).toHaveTextContent(/^\d+$/)
 
     await userEvent.click(screen.getByRole('button', { name: '定位第一个缺失字段' }))
 
@@ -1410,10 +1415,8 @@ describe('App', () => {
     expect(appStyles).toContain('@container draft-workspace (max-width: 780px)')
     expect(appStyles).toContain('@container draft-raw-panel (max-width: 640px)')
     expect(appStyles).not.toContain('@container draft-workspace (max-width: 1320px)')
-    expect(appStyles).toContain('.draft-floating-export {\n  position: fixed;')
-    expect(appStyles).toContain('right: clamp(16px, 3vw, 28px);')
-    expect(appStyles).toContain('bottom: clamp(16px, 3vw, 28px);')
-    expect(appStyles).toContain('z-index: 40;')
+    expect(appStyles).not.toContain('.draft-floating-export')
+    expect(appStyles).not.toContain('.draft-floating-signing-trigger')
 
     const collapseButton = screen.getByRole('button', { name: '折叠菜单' })
     expect(collapseButton).toHaveClass('sidebar-collapse-button')
@@ -1583,17 +1586,17 @@ describe('App', () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
-    expect(screen.getByLabelText('提货抬头')).toHaveTextContent('南京恒伟')
-    expect(screen.getByLabelText('送货抬头')).toHaveTextContent('恒伟实创')
-    expect(screen.getByLabelText('客户')).toHaveTextContent('正新（正新集团）')
+    expect(screen.getByRole('combobox', { name: '提货抬头' })).toHaveTextContent('南京恒伟')
+    expect(screen.getByRole('combobox', { name: '送货抬头' })).toHaveTextContent('恒伟实创')
+    expect(screen.getByRole('combobox', { name: '客户' })).toHaveTextContent('正新（正新集团）')
 
-    selectChoice(screen.getByLabelText('提货抬头'), 'service-giverny')
-    selectChoice(screen.getByLabelText('送货抬头'), 'service-giverny')
-    selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
+    selectChoice(screen.getByRole('combobox', { name: '提货抬头' }), 'service-giverny')
+    selectChoice(screen.getByRole('combobox', { name: '送货抬头' }), 'service-giverny')
+    selectChoice(screen.getByRole('combobox', { name: '客户' }), 'customer-tastient')
 
-    expect(screen.getByLabelText('提货抬头')).toHaveTextContent('吉维尼')
-    expect(screen.getByLabelText('送货抬头')).toHaveTextContent('吉维尼')
-    expect(screen.getByLabelText('客户')).toHaveTextContent('塔斯汀（塔斯汀餐饮管理有限公司）')
+    expect(screen.getByRole('combobox', { name: '提货抬头' })).toHaveTextContent('吉维尼')
+    expect(screen.getByRole('combobox', { name: '送货抬头' })).toHaveTextContent('吉维尼')
+    expect(screen.getByRole('combobox', { name: '客户' })).toHaveTextContent('塔斯汀（塔斯汀餐饮管理有限公司）')
   })
 
   it('renders the original formal document preview with editable paper hints', async () => {
@@ -2220,7 +2223,7 @@ describe('App', () => {
     expect(screen.getByText('客户 2')).toBeInTheDocument()
     expect(screen.getByText('签章 3')).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: '导出全部数据' }))
+    await userEvent.click(screen.getByRole('button', { name: '导出基础资料与签章' }))
 
     expect(URL.createObjectURL).toHaveBeenCalledWith(expect.any(Blob))
     await expect((URL.createObjectURL as ReturnType<typeof vi.fn>).mock.calls[0][0].text()).resolves.toContain(
@@ -2242,8 +2245,9 @@ describe('App', () => {
   it('adds signature and stamp layers from presets to the document preview', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('button', { name: '签章设置' }))
 
-    expect(screen.getByRole('heading', { name: '签章' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: '签章设置' })).toBeInTheDocument()
     expect(screen.getAllByRole('img', { name: '吉维尼业务章' })).toHaveLength(2)
 
     await userEvent.click(screen.getByRole('button', { name: '加入图章' }))
@@ -2367,6 +2371,7 @@ describe('App', () => {
   it('automatically applies stamp presets linked to the selected service company', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('button', { name: '签章设置' }))
 
     expect(screen.getByText('吉维尼业务章 · 提货单')).toBeInTheDocument()
     expect(screen.getByText('吉维尼业务章 · 送货单')).toBeInTheDocument()
@@ -2380,6 +2385,7 @@ describe('App', () => {
   it('keeps one-time stamp choices in the workbench instead of subject settings', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('button', { name: '签章设置' }))
 
     const pickupStampCheckbox = screen.getByRole('checkbox', { name: '提货单使用主体用章' })
     const deliveryStampCheckbox = screen.getByRole('checkbox', { name: '送货单使用主体用章' })
@@ -2417,6 +2423,7 @@ describe('App', () => {
   it('preserves one-time stamp choices when recognizing pasted text', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('button', { name: '签章设置' }))
 
     const pickupStampCheckbox = screen.getByRole('checkbox', { name: '提货单使用主体用章' })
     await userEvent.click(pickupStampCheckbox)
@@ -2461,6 +2468,7 @@ describe('App', () => {
     try {
       render(<App />)
       await screen.findByRole('heading', { name: '制单台' })
+      await userEvent.click(screen.getByRole('button', { name: '签章设置' }))
 
       await userEvent.click(screen.getByText('吉维尼业务章 · 提货单'))
 
@@ -2600,6 +2608,7 @@ describe('App', () => {
   it('renders stamp layers above signature layers regardless of insertion order', async () => {
     const { container } = render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('button', { name: '签章设置' }))
 
     await userEvent.click(screen.getByRole('button', { name: '加入图章' }))
     await userEvent.click(screen.getByRole('button', { name: '加入签名' }))
@@ -2663,6 +2672,7 @@ describe('App', () => {
 
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('button', { name: '签章设置' }))
 
     expect(screen.getByText('Jessie签名 · 提货单')).toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'Jessie签名' })).toBeInTheDocument()
@@ -4184,7 +4194,7 @@ describe('App', () => {
     expect(screen.getByLabelText('第1车货物2批次')).toHaveValue('ONLY-SECOND')
   })
 
-  it('keeps batch separators inside the same cargo cell and exposes floating checks without using the workbench grid', async () => {
+  it('keeps batch separators inside the same cargo cell and exposes draft tools through shared surfaces', async () => {
     const { container } = render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
@@ -4194,23 +4204,28 @@ describe('App', () => {
     expect(batch).toHaveValue('20260101 100袋\n20260102 94袋\n20260103 20袋')
     expect(screen.getAllByLabelText(/第1车货物\d+批次/)).toHaveLength(1)
 
-    const completion = screen.getByLabelText('制单完成度')
-    expect(completion).not.toHaveClass('draft-layout')
-    expect(appStyles).toMatch(/\.draft-completion\s*\{[\s\S]*position:\s*fixed/)
-    expect(appStyles).toMatch(/\.draft-completion\s*\{[\s\S]*top:\s*72px/)
+    const toolbar = screen.getByRole('group', { name: '制单工具' })
+    const checkButton = within(toolbar).getByRole('button', { name: '制单检查' })
+    const signingButton = within(toolbar).getByRole('button', { name: '签章设置' })
+    expect(container.querySelector('.draft-floating-export')).toBeNull()
+    expect(appStyles).not.toContain('draft-signing-panel--floating')
+    expect(appStyles).not.toMatch(/\.draft-completion\s*\{[^}]*position:\s*fixed/)
     expect(appStyles).toMatch(/\.draft-completion__missing-badge\s*\{[\s\S]*border-radius:\s*999px[\s\S]*background:\s*var\(--color-danger\)/)
     expect(appStyles).toMatch(/\.cargo-row \.line-item__batch-input\s*\{[\s\S]*height:\s*var\(--control-height\)/)
-    expect(appStyles).toMatch(/\.draft-signing-panel--floating\s*\{[\s\S]*position:\s*fixed/)
-    expect(within(completion).queryByText(/待补全/)).not.toBeInTheDocument()
-    expect(within(completion).getByRole('status', { name: /缺少 \d+ 项必填信息/ })).toHaveTextContent(/^\d+$/)
-    expect(screen.queryByText(/^待补全 \d+ 项$/)).not.toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: '签章设置' }))
-    expect(container.querySelector('.draft-signing-panel')).toHaveClass('draft-signing-panel--floating')
-    expect(screen.queryByLabelText('制单完成度')).not.toBeInTheDocument()
+    checkButton.focus()
+    await userEvent.keyboard('{Enter}')
+    const completion = screen.getByRole('dialog', { name: '制单完成度' })
+    expect(within(toolbar).getByRole('status', { name: /缺少 \d+ 项必填信息/ })).toHaveTextContent(/^\d+$/)
+    expect(within(completion).getByRole('button', { name: '定位第一个缺失字段' })).toHaveFocus()
 
-    fireEvent.keyDown(window, { key: 'Escape' })
-    expect(await screen.findByRole('button', { name: '签章设置' })).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(checkButton).toHaveFocus())
+
+    await userEvent.click(signingButton)
+    expect(screen.getByRole('dialog', { name: '签章设置' })).toHaveTextContent('签章调整只用于当前草稿，并会随本次导出临时生成。')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(signingButton).toHaveFocus())
   })
 
   it('groups same-key cargo into one delivery preview while keeping different vehicles isolated', () => {

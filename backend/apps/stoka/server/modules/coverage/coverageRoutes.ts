@@ -5,9 +5,9 @@ import { isDateOnly } from '../../shared/dates.js'
 import { requireCurrentCalculation } from '../calculation/calculationFreshness.js'
 import {
   assertCanAccessCustomer,
-  getCustomerScope,
   requireAuth,
   requirePermission,
+  resolveCustomerIdFilter,
 } from '../auth/permissions.js'
 import {
   getCalculationHistory,
@@ -36,10 +36,9 @@ async function scopedQuery(request: Request) {
   if (query.customerId) {
     await assertCanAccessCustomer(request.pool, request.currentUser, String(query.customerId))
   }
-  if (request.currentUser) {
-    const scope = await getCustomerScope(request.pool, request.currentUser)
-    if (scope.restricted) query.customerIds = scope.customerIds
-  }
+  const customerIds = await resolveCustomerIdFilter(request.pool, request.currentUser, query.customerIds)
+  if (customerIds) query.customerIds = customerIds
+  else delete query.customerIds
   return query
 }
 

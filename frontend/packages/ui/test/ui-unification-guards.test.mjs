@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
 import test from 'node:test'
+import ts from 'typescript'
 
 import {
   collectCssRules,
@@ -423,11 +424,18 @@ test('mobile navigation keeps native nav, link, and button semantics instead of 
 
   for (const fileUrl of checkedFiles) {
     const source = await readFile(fileUrl, 'utf8')
-    for (const [index, line] of source.split('\n').entries()) {
-      if (/role=["']menu(?:item)?["']/.test(line)) {
-        violations.push(`${repoPath(fileUrl)}:${index + 1} ${line.trim()}`)
+    const tree = ts.createSourceFile(repoPath(fileUrl), source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+    const visit = (node, insideMobileNavigation = false) => {
+      const opening = ts.isJsxElement(node) ? node.openingElement : ts.isJsxSelfClosingElement(node) ? node : null
+      const attrs = opening?.attributes.properties ?? []
+      const attr = (name) => attrs.find((item) => ts.isJsxAttribute(item) && item.name.getText(tree) === name)?.initializer?.getText(tree) ?? ''
+      const mobile = insideMobileNavigation || /mobile-menu(?:__|[\s"'])/.test(attr('className'))
+      if (mobile && /^["']menu(?:item)?["']$/.test(attr('role'))) {
+        violations.push(`${repoPath(fileUrl)}:${lineNumberAt(source, node.getStart(tree))} mobile navigation cannot use ${attr('role')}`)
       }
+      ts.forEachChild(node, (child) => visit(child, mobile))
     }
+    visit(tree)
   }
 
   assert.deepEqual(

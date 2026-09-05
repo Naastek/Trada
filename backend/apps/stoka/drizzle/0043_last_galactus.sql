@@ -1,0 +1,1 @@
+ALTER TABLE "user_preferences" ADD COLUMN "default_all_customers" boolean DEFAULT false NOT NULL;

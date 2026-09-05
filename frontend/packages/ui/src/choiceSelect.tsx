@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEventHandler, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { createPortal } from 'react-dom'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEventHandler, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { ChevronDown, Plus } from 'lucide-react'
 import { Checkbox } from './checkbox'
+import { FloatingPopover } from './floating'
 
 export type ChoiceSelectOption = {
   value: string
@@ -42,17 +42,6 @@ type ChoiceSelectControlProps = ChoiceSelectMenuProps & {
   triggerClassName?: string
 }
 
-type ChoiceSelectPopoverPosition = {
-  left: number
-  placement: 'bottom' | 'top'
-  top: number
-  width: number
-}
-
-const CHOICE_SELECT_POPOVER_GAP = 4
-const CHOICE_SELECT_POPOVER_MARGIN = 8
-const CHOICE_SELECT_POPOVER_MIN_WIDTH = 220
-const CHOICE_SELECT_POPOVER_FALLBACK_HEIGHT = 240
 const DOCUMENT_FOCUSABLE_SELECTOR = [
   'a[href]',
   'button:not([disabled])',
@@ -92,47 +81,13 @@ function focusAdjacentDocumentControl(anchor: HTMLElement, excluded: HTMLElement
     ? (anchorIndex + (backwards ? -1 : 1) + focusable.length) % focusable.length
     : anchorIndex + (backwards ? -1 : 1)
   const adjacent = anchorIndex >= 0 ? focusable[adjacentIndex] : null
-  ;(adjacent ?? anchor).focus()
+  ;(adjacent ?? anchor).focus({ preventScroll: true })
 }
 
 function optionClassName(selected: boolean) {
   return selected
     ? 'choice-select-option choice-select-option--selected table-filter-option table-filter-option--selected'
     : 'choice-select-option table-filter-option'
-}
-
-function choiceSelectPopoverPosition(
-  trigger: HTMLElement,
-  popover: HTMLElement | null,
-): ChoiceSelectPopoverPosition {
-  const rect = trigger.getBoundingClientRect()
-  const viewportWidth = window.innerWidth || document.documentElement.clientWidth
-  const viewportHeight = window.innerHeight || document.documentElement.clientHeight
-  const availableWidth = Math.max(0, viewportWidth - CHOICE_SELECT_POPOVER_MARGIN * 2)
-  const desiredWidth = Math.max(Math.ceil(rect.width), CHOICE_SELECT_POPOVER_MIN_WIDTH)
-  const width = availableWidth > 0 ? Math.min(desiredWidth, availableWidth) : desiredWidth
-  const maxLeft = Math.max(CHOICE_SELECT_POPOVER_MARGIN, viewportWidth - width - CHOICE_SELECT_POPOVER_MARGIN)
-  const left = Math.max(CHOICE_SELECT_POPOVER_MARGIN, Math.min(Math.round(rect.left), maxLeft))
-  const popoverHeight = Math.ceil(
-    popover?.getBoundingClientRect().height
-      || popover?.offsetHeight
-      || CHOICE_SELECT_POPOVER_FALLBACK_HEIGHT,
-  )
-  const belowTop = Math.round(rect.bottom + CHOICE_SELECT_POPOVER_GAP)
-  const aboveTop = Math.round(rect.top - popoverHeight - CHOICE_SELECT_POPOVER_GAP)
-  const belowFits = belowTop + popoverHeight <= viewportHeight - CHOICE_SELECT_POPOVER_MARGIN
-  const aboveFits = aboveTop >= CHOICE_SELECT_POPOVER_MARGIN
-  const shouldPlaceAbove = !belowFits && aboveFits && rect.top > viewportHeight - rect.bottom
-  const unclampedTop = shouldPlaceAbove ? aboveTop : belowTop
-  const maxTop = Math.max(CHOICE_SELECT_POPOVER_MARGIN, viewportHeight - popoverHeight - CHOICE_SELECT_POPOVER_MARGIN)
-  const top = Math.max(CHOICE_SELECT_POPOVER_MARGIN, Math.min(unclampedTop, maxTop))
-
-  return {
-    left,
-    placement: shouldPlaceAbove ? 'top' : 'bottom',
-    top,
-    width,
-  }
 }
 
 function choiceSelectSummary({
@@ -331,11 +286,9 @@ export function ChoiceSelectControl({
 }: ChoiceSelectControlProps) {
   const listId = useId()
   const popoverRef = useRef<HTMLDivElement | null>(null)
-  const rootRef = useRef<HTMLDivElement | null>(null)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const [open, setOpen] = useState(false)
   const [validationInvalid, setValidationInvalid] = useState(false)
-  const [popoverPosition, setPopoverPosition] = useState<ChoiceSelectPopoverPosition | null>(null)
   const summary = choiceSelectSummary({
     label,
     selectedValues,
@@ -349,25 +302,22 @@ export function ChoiceSelectControl({
     }
   }, [required, selectedValues.length])
 
-  const updatePopoverPosition = useCallback(() => {
-    if (!triggerRef.current) return
-    setPopoverPosition(choiceSelectPopoverPosition(triggerRef.current, popoverRef.current))
-  }, [])
-
   const closePopover = useCallback((restoreTriggerFocus = false) => {
     setOpen(false)
-    setPopoverPosition(null)
     onOpenChange?.(false)
     if (restoreTriggerFocus) {
-      triggerRef.current?.focus()
+      triggerRef.current?.focus({ preventScroll: true })
     }
   }, [onOpenChange])
 
   const openPopover = useCallback(() => {
-    updatePopoverPosition()
     setOpen(true)
     onOpenChange?.(true)
-  }, [onOpenChange, updatePopoverPosition])
+  }, [onOpenChange])
+
+  useEffect(() => {
+    if (disabled && open) closePopover(false)
+  }, [closePopover, disabled, open])
 
   const toggleOpen = () => {
     if (open) {
@@ -376,37 +326,6 @@ export function ChoiceSelectControl({
     }
     openPopover()
   }
-
-  useLayoutEffect(() => {
-    if (!open || disabled) {
-      setPopoverPosition(null)
-      return
-    }
-    updatePopoverPosition()
-  }, [disabled, open, updatePopoverPosition])
-
-  useEffect(() => {
-    if (!open || disabled) return undefined
-    const handlePointerDown = (event: PointerEvent) => {
-      const target = event.target as Node
-      if (rootRef.current?.contains(target)) return
-      if (popoverRef.current?.contains(target)) return
-      closePopover(false)
-    }
-    document.addEventListener('pointerdown', handlePointerDown)
-    return () => document.removeEventListener('pointerdown', handlePointerDown)
-  }, [closePopover, disabled, open])
-
-  useEffect(() => {
-    if (!open || disabled) return undefined
-    const handleViewportChange = () => updatePopoverPosition()
-    window.addEventListener('resize', handleViewportChange)
-    window.addEventListener('scroll', handleViewportChange, true)
-    return () => {
-      window.removeEventListener('resize', handleViewportChange)
-      window.removeEventListener('scroll', handleViewportChange, true)
-    }
-  }, [disabled, open, updatePopoverPosition])
 
   useEffect(() => {
     if (!open || disabled || !popoverRef.current) return
@@ -417,7 +336,7 @@ export function ChoiceSelectControl({
     const focusableOptions = visibleChoiceMenuItems(popover)
     const selectedOption = selectedCandidate && focusableOptions.includes(selectedCandidate) ? selectedCandidate : null
     const firstOption = focusableOptions[0]
-    ;(selectedOption ?? firstOption)?.focus()
+    ;(selectedOption ?? firstOption)?.focus({ preventScroll: true })
   }, [disabled, open])
 
   function handlePopoverKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
@@ -457,38 +376,24 @@ export function ChoiceSelectControl({
     } else {
       nextIndex = activeIndex < 0 || activeIndex === options.length - 1 ? 0 : activeIndex + 1
     }
-    options[nextIndex]?.focus()
+    options[nextIndex]?.focus({ preventScroll: true })
   }
 
-  const popoverStyle: CSSProperties = popoverPosition
-    ? {
-      left: popoverPosition.left,
-      position: 'fixed',
-      top: popoverPosition.top,
-      width: popoverPosition.width,
-    }
-    : {
-      left: 0,
-      position: 'fixed',
-      top: 0,
-      visibility: 'hidden',
-      width: CHOICE_SELECT_POPOVER_MIN_WIDTH,
-    }
-  const popoverClassName = [
-    'choice-select-popover',
-    popoverPosition?.placement === 'top' ? 'choice-select-popover--top' : undefined,
-  ].filter(Boolean).join(' ')
   const resolvedRootClassName = [rootClassName, wrapOptionLabels ? 'choice-select--wrap-labels' : undefined].filter(Boolean).join(' ')
   const resolvedTriggerClassName = [triggerClassName, wrapOptionLabels ? 'choice-select-trigger--wrap-labels' : undefined].filter(Boolean).join(' ')
-  const popover = open && !disabled && typeof document !== 'undefined'
-    ? createPortal(
-      <div
-        aria-label={`${label}选择器`}
-        className={popoverClassName}
+  const popover = !disabled
+    ? <FloatingPopover
+        anchorRef={triggerRef}
+        className="choice-select-popover"
+        contentRef={popoverRef}
         id={listId}
-        ref={popoverRef}
+        label={`${label}选择器`}
+        open={open}
+        placement="bottom-start"
+        matchAnchorWidth
         role="dialog"
-        style={popoverStyle}
+        width={220}
+        onClose={() => closePopover(false)}
         onKeyDown={handlePopoverKeyDown}
       >
         <ChoiceSelectMenu
@@ -507,13 +412,11 @@ export function ChoiceSelectControl({
           wrapOptionLabels={wrapOptionLabels}
           createAction={createAction}
         />
-      </div>,
-      document.body,
-    )
+      </FloatingPopover>
     : null
 
   return (
-    <div className={resolvedRootClassName} ref={rootRef}>
+    <div className={resolvedRootClassName}>
       {required ? (
         <input
           aria-hidden="true"
@@ -526,7 +429,7 @@ export function ChoiceSelectControl({
           onInvalid={(event) => {
             event.preventDefault()
             setValidationInvalid(true)
-            triggerRef.current?.focus()
+            triggerRef.current?.focus({ preventScroll: true })
           }}
         />
       ) : null}

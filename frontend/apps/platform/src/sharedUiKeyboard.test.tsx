@@ -2,14 +2,133 @@
 import '@testing-library/jest-dom/vitest'
 
 import { useState } from 'react'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { DateInput } from '@trada/ui/form'
-import { Modal } from '@trada/ui/surfaces'
+import { HelpTip, Modal, Panel } from '@trada/ui/surfaces'
 
 describe('shared portal control keyboard behavior', () => {
+  it('keeps HelpTip hidden until hover, focus, or tap, then supports hoverable text, Escape, and touch dismissal', () => {
+    vi.useFakeTimers()
+    try {
+      render(
+        <>
+          <button type="button">面板外控件</button>
+          <HelpTip content="保存前核对当前口径。" label="库存说明" />
+        </>,
+      )
+
+      const trigger = screen.getByRole('button', { name: '库存说明' })
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+
+      fireEvent.pointerEnter(trigger)
+      const tooltip = screen.getByRole('tooltip')
+      expect(tooltip).toHaveTextContent('保存前核对当前口径。')
+      expect(tooltip.closest('.trada-floating-layer')?.parentElement).toBe(document.body)
+
+      fireEvent.pointerLeave(trigger)
+      fireEvent.pointerEnter(tooltip)
+      act(() => vi.advanceTimersByTime(150))
+      expect(tooltip).toBeInTheDocument()
+
+      trigger.focus()
+      fireEvent.pointerLeave(trigger)
+      act(() => vi.advanceTimersByTime(150))
+      expect(tooltip).toBeInTheDocument()
+      fireEvent.blur(trigger)
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+
+      fireEvent.focus(trigger)
+      fireEvent.keyDown(trigger, { key: 'Escape' })
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+      expect(trigger).toHaveAttribute('aria-expanded', 'false')
+
+      fireEvent.click(trigger)
+      expect(screen.getByRole('tooltip')).toBeInTheDocument()
+      fireEvent.pointerDown(screen.getByRole('button', { name: '面板外控件' }))
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('uses a viewport-safe body portal for panel hints and keeps dynamic panel status visible', async () => {
+    const originalInnerWidth = window.innerWidth
+    const originalInnerHeight = window.innerHeight
+    let rectSpy: ReturnType<typeof vi.spyOn> | undefined
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 320 })
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 768 })
+    try {
+      render(
+        <Panel hint="已保存 3 条" title="库存概览" titleHint="展示当前库存和在途数量。">
+          <p>面板内容</p>
+        </Panel>,
+      )
+
+      expect(screen.getByText('已保存 3 条')).toBeVisible()
+      const trigger = screen.getByRole('button', { name: '库存概览说明' })
+      rectSpy = vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue({
+        bottom: 764,
+        height: 24,
+        left: 306,
+        right: 320,
+        top: 740,
+        width: 14,
+        x: 306,
+        y: 740,
+        toJSON: () => ({}),
+      })
+      fireEvent.focus(trigger)
+
+      const tooltip = await screen.findByRole('tooltip')
+      const floatingLayer = tooltip.closest<HTMLElement>('.trada-floating-layer')
+      expect(floatingLayer?.parentElement).toBe(document.body)
+      expect(floatingLayer).toHaveAttribute('data-placement', 'top')
+      expect(floatingLayer).toHaveStyle({ left: '28px', top: '612px' })
+    } finally {
+      rectSpy?.mockRestore()
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalInnerWidth })
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: originalInnerHeight })
+    }
+  })
+
+  it('dismisses HelpTip Escape before it reaches the containing Modal', async () => {
+    const onClose = vi.fn()
+    render(
+      <Modal open title="帮助弹窗" onClose={onClose}>
+        <HelpTip content="这段说明只解释当前字段。" label="字段说明" />
+      </Modal>,
+    )
+
+    const dialog = screen.getByRole('dialog', { name: '帮助弹窗' })
+    const trigger = within(dialog).getByRole('button', { name: '字段说明' })
+    await userEvent.click(trigger)
+    expect(screen.getByRole('tooltip')).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: '帮助弹窗' })).toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('cleans up HelpTip document and viewport listeners after it unmounts', () => {
+    const removeListener = vi.spyOn(document, 'removeEventListener')
+    const removeWindowListener = vi.spyOn(window, 'removeEventListener')
+    const view = render(<HelpTip content="简短说明。" label="清理说明" />)
+
+    fireEvent.focus(screen.getByRole('button', { name: '清理说明' }))
+    view.unmount()
+
+    expect(removeListener).toHaveBeenCalledWith('pointerdown', expect.any(Function), true)
+    expect(removeListener).toHaveBeenCalledWith('keydown', expect.any(Function), true)
+    expect(removeWindowListener).toHaveBeenCalledWith('resize', expect.any(Function))
+    expect(removeWindowListener).toHaveBeenCalledWith('scroll', expect.any(Function), true)
+    removeListener.mockRestore()
+    removeWindowListener.mockRestore()
+  })
+
   it('moves ChoiceSelect focus into the selected option and returns through Escape and Tab', async () => {
     const user = userEvent.setup()
 

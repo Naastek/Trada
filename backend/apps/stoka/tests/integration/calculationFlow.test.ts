@@ -8,6 +8,7 @@ import { createCustomerOrder } from '../../server/modules/actualPickup/actualPic
 import type { Queryable, TransactionCapable, TransactionClient } from '../../server/shared/types'
 import { createSeededTestApp } from '../fixtures/testApp'
 import { setHistoricalPlanReserveFixture } from '../fixtures/historicalPlanReserve'
+import { today } from '../../server/shared/dates'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
@@ -102,6 +103,13 @@ describe('calculation flow', () => {
       object_id: manualRunId,
       new_value: { trigger: 'manual' },
     })
+    expect((await pool.query(
+      'select summary_json from calculation_runs where id = $1',
+      [manualRunId],
+    )).rows[0].summary_json).toMatchObject({
+      planCalculationSemantics: PLAN_CALCULATION_SEMANTICS,
+      runDate: '2026-06-01',
+    })
 
     const automatic = await agent
       .post('/api/inventories')
@@ -120,6 +128,13 @@ describe('calculation flow', () => {
       object_type: 'calculation_run',
       object_id: automaticRunId,
       new_value: { trigger: 'automatic' },
+    })
+    expect((await pool.query(
+      'select summary_json from calculation_runs where id = $1',
+      [automaticRunId],
+    )).rows[0].summary_json).toMatchObject({
+      planCalculationSemantics: PLAN_CALCULATION_SEMANTICS,
+      runDate: today(),
     })
   })
 

@@ -1,4 +1,5 @@
 import type { RequestHandler } from 'express'
+import { isDateOnly } from '../../shared/dates.js'
 import { HttpError, notFound } from '../../shared/errors.js'
 import type { Queryable } from '../../shared/types.js'
 
@@ -6,7 +7,16 @@ import type { Queryable } from '../../shared/types.js'
 export const PLAN_CALCULATION_SEMANTICS = 'shared-plan-amplification-v2'
 export const STALE_CALCULATION_MESSAGE = '计划计算口径已更新，历史计算结果已暂停展示，请重新计算。'
 
-export function calculationRunFreshness(run: { id: string; created_at: unknown; summary_json: unknown } | undefined) {
+function recordedRunDate(value: unknown) {
+  if (!value || typeof value !== 'object' || !('runDate' in value)) return null
+  const runDate = value.runDate
+  return typeof runDate === 'string' && isDateOnly(runDate) ? runDate : null
+}
+
+export function calculationRunFreshness(
+  run: { id: string; created_at: unknown; summary_json: unknown } | undefined,
+  auditedRunDate?: unknown,
+) {
   const summary = run?.summary_json
   const semantics = summary && typeof summary === 'object' && 'planCalculationSemantics' in summary
     ? summary.planCalculationSemantics : null
@@ -16,8 +26,23 @@ export function calculationRunFreshness(run: { id: string; created_at: unknown; 
     status,
     calculationRunId: run?.id ?? null,
     asOf: run?.created_at ?? null,
+    runDate: recordedRunDate(summary) ?? (typeof auditedRunDate === 'string' && isDateOnly(auditedRunDate) ? auditedRunDate : null),
     message: status === 'stale' ? STALE_CALCULATION_MESSAGE : null,
   }
+}
+
+async function getAuditedRunDate(pool: Queryable, calculationRunId: string) {
+  const result = await pool.query<{ new_value: unknown }>(
+    `select new_value
+     from operation_logs
+     where action_type = 'run'
+       and object_type = 'calculation_run'
+       and object_id = $1
+     order by created_at desc, id desc
+     limit 1`,
+    [calculationRunId],
+  )
+  return recordedRunDate(result.rows[0]?.new_value)
 }
 
 export async function getCalculationFreshness(pool: Queryable, runId?: string) {
@@ -28,7 +53,9 @@ export async function getCalculationFreshness(pool: Queryable, runId?: string) {
   )
   const run = result.rows[0]
   if (runId && !run) notFound('计算批次不存在')
-  return calculationRunFreshness(run)
+  const freshness = calculationRunFreshness(run)
+  if (freshness.status !== 'current' || freshness.runDate || !freshness.calculationRunId) return freshness
+  return calculationRunFreshness(run, await getAuditedRunDate(pool, freshness.calculationRunId))
 }
 
 export async function assertCurrentCalculation(pool: Queryable, runId?: string) {
