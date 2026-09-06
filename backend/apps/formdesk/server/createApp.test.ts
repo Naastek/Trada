@@ -8,6 +8,7 @@ import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createApp } from './createApp'
+import { HttpError } from './httpError'
 import { createRepository, type Repository } from './repository'
 import { createTestServerRegistry, type TestServerRegistry } from './testServer'
 import { todayInputValue } from '../shared/draftModel'
@@ -115,6 +116,25 @@ afterEach(async () => {
 })
 
 describe('createApp', () => {
+  it('returns safe 500 errors for unexpected repository failures while preserving HttpError validation', async () => {
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
+    const agent = request.agent(app)
+    await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
+
+    vi.spyOn(repository, 'createRecord').mockImplementationOnce(() => {
+      throw new Error('SQLITE_CONSTRAINT: /private/formdesk/customer.db')
+    })
+    const unexpected = await agent.post('/api/master-data/customers').send({ name: '安全回归客户' }).expect(500)
+    expect(unexpected.body).toEqual({ message: 'FormDesk 服务暂时不可用，请稍后重试。' })
+
+    vi.spyOn(repository, 'createRecord').mockImplementationOnce(() => {
+      throw new HttpError(409, '客户名称已存在')
+    })
+    await agent.post('/api/master-data/customers').send({ name: '安全回归客户' }).expect(409, {
+      message: '客户名称已存在',
+    })
+  })
+
   it('issues and accepts authenticated bridge login tokens', async () => {
     const app = await createTestApp(repository, {
       authBridgeSecret: 'test-bridge-secret',
@@ -781,7 +801,7 @@ describe('createApp', () => {
       .post('/api/auth/login')
       .set('Content-Type', 'application/json')
       .send('{"username":')
-      .expect(400)
+      .expect(400, { message: '请求内容格式无效' })
 
     expect(response.headers['server-timing']).toMatch(/app;dur=\d+\.\d/)
   })

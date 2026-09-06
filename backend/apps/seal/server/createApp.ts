@@ -237,6 +237,19 @@ function shouldRecoverBrowserAuthNavigation(request: express.Request, status: nu
   })
 }
 
+function frameworkRequestError(error: unknown): { status: 400 | 413; message: string } | null {
+  if (error instanceof multer.MulterError) {
+    return error.code === 'LIMIT_FILE_SIZE'
+      ? { status: 413, message: '上传文件过大' }
+      : { status: 400, message: '上传内容无效' }
+  }
+  if (typeof error !== 'object' || error === null || !('type' in error)) return null
+  const type = error.type
+  if (type === 'entity.parse.failed') return { status: 400, message: '请求内容格式无效' }
+  if (type === 'entity.too.large') return { status: 413, message: '请求内容过大' }
+  return null
+}
+
 function publicAsset(asset: SealAssetVersion) {
   return {
     id: asset.id,
@@ -1066,23 +1079,17 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.use((error: unknown, request: express.Request, response: express.Response, next: express.NextFunction) => {
     void next
-    const status =
-      error instanceof HttpError
-        ? error.status
-        : typeof error === 'object' &&
-            error !== null &&
-            'status' in error &&
-            typeof error.status === 'number' &&
-            Number.isInteger(error.status) &&
-            error.status >= 400 &&
-            error.status <= 599
-          ? error.status
-          : 400
+    const frameworkError = frameworkRequestError(error)
+    const status = error instanceof HttpError ? error.status : frameworkError?.status ?? 500
     if (shouldRecoverBrowserAuthNavigation(request, status)) {
       response.redirect(tradaAuthRecoveryPath('seal', status))
       return
     }
-    response.status(status).json({ message: error instanceof Error ? error.message : '请求失败' })
+    response.status(status).json({
+      message: error instanceof HttpError
+        ? error.message
+        : frameworkError?.message ?? 'Seal 服务暂时不可用，请稍后重试。',
+    })
   })
 
   return app

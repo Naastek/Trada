@@ -76,6 +76,7 @@ import {
   replaceAssetImage,
   restoreAssetImageCrop,
   revokePassAuthSession,
+  requestErrorMessage,
   sealedPdfUrl,
   saveLayers,
   saveFeishuConnectionMapping,
@@ -866,7 +867,7 @@ export default function App() {
       setBootstrap(await fetchBootstrap())
       setNeedsLogin(false)
     } catch (loadError) {
-      const message = loadError instanceof Error ? loadError.message : 'Seal 加载失败'
+      const message = requestErrorMessage(loadError, 'Seal 加载失败')
       const loginRequired = requiresPassAuthLogin(message)
       setBootstrap(null)
       setNeedsLogin(loginRequired)
@@ -927,7 +928,7 @@ export default function App() {
         authUserId: current.authUserId || configuration.profiles.find((profile) => profile.feishuCaseEligible)?.authUserId || '',
       }))
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : '飞书集成配置加载失败')
+      setError(requestErrorMessage(loadError, '飞书集成配置加载失败'))
     } finally {
       setIsSaving(false)
     }
@@ -950,7 +951,7 @@ export default function App() {
       setFeishuApprovalControls(Array.isArray(response.controls) ? response.controls : [])
     } catch (loadError) {
       setFeishuApprovalControls([])
-      setError(loadError instanceof Error ? loadError.message : '获取飞书审批选项失败')
+      setError(requestErrorMessage(loadError, '获取飞书审批选项失败'))
     } finally {
       setFeishuApprovalOptionsLoading(false)
     }
@@ -1016,7 +1017,7 @@ export default function App() {
       return true
     }).catch((saveError) => {
       setFeishuDraftSaveStatus('error')
-      setError(saveError instanceof Error ? saveError.message : '飞书连接草稿保存失败')
+      setError(requestErrorMessage(saveError, '飞书连接草稿保存失败'))
       return false
     }).finally(() => {
       feishuDraftSaveInFlightRef.current = null
@@ -1085,7 +1086,7 @@ export default function App() {
     void fetchFeishuBatch(batchId).then(({ batch }) => {
       if (!cancelled && batch.batchId === batchId) setFeishuBatch(batch)
     }).catch((loadError) => {
-      if (!cancelled) setError(loadError instanceof Error ? loadError.message : '飞书附件批次加载失败')
+      if (!cancelled) setError(requestErrorMessage(loadError, '飞书附件批次加载失败'))
     })
     return () => { cancelled = true }
   }, [activeCase?.feishuBatchId, activeCase?.id, activeCase?.source])
@@ -1208,7 +1209,7 @@ export default function App() {
       } : current)
     } catch (acknowledgeError) {
       setFailureAcknowledgeError(
-        acknowledgeError instanceof Error ? acknowledgeError.message : '确认通知失败，请稍后重试',
+        requestErrorMessage(acknowledgeError, '确认通知失败，请稍后重试'),
       )
     } finally {
       setAcknowledgingImportFailureId('')
@@ -1272,7 +1273,7 @@ export default function App() {
       }
       window.location.assign(`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.seal}`)
     } catch (logoutFailure) {
-      const detail = logoutFailure instanceof Error ? logoutFailure.message : ''
+      const detail = requestErrorMessage(logoutFailure, '')
       setLogoutError(detail ? `退出失败：${detail}。请重试。` : '退出失败，请重试。')
     } finally {
       setLoggingOut(false)
@@ -1421,7 +1422,7 @@ export default function App() {
       setPendingLeaveIntent(null)
       applyLeaveIntent(intent)
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : '草稿保存失败')
+      setError(requestErrorMessage(saveError, '草稿保存失败'))
     } finally {
       setIsSaving(false)
     }
@@ -1489,7 +1490,7 @@ export default function App() {
       })
       setPageSizes([])
     } catch (uploadError) {
-      setError(uploadError instanceof Error ? uploadError.message : '合同预览生成失败')
+      setError(requestErrorMessage(uploadError, '合同预览生成失败'))
     } finally {
       setIsSaving(false)
     }
@@ -1544,7 +1545,7 @@ export default function App() {
       const response = await deleteCase(record.id)
       removeCase(response.deletedCaseId)
     } catch (deleteError) {
-      setError(deleteError instanceof Error ? deleteError.message : `${itemLabel}删除失败`)
+      setError(requestErrorMessage(deleteError, `${itemLabel}删除失败`))
     } finally {
       setIsSaving(false)
     }
@@ -1575,7 +1576,7 @@ export default function App() {
       } : current)
       dispatchToast('待办已关闭，仅保留审批文字记录。', 'success')
     } catch (closeError) {
-      setError(closeError instanceof Error ? closeError.message : '待办关闭失败')
+      setError(requestErrorMessage(closeError, '待办关闭失败'))
     } finally {
       setIsSaving(false)
     }
@@ -1613,7 +1614,7 @@ export default function App() {
             ...current,
             cases: current.cases.map((item) => item.id === response.case.id ? response.case : item),
           } : current)
-          const detail = refreshError instanceof Error ? refreshError.message : '收件箱刷新失败'
+          const detail = requestErrorMessage(refreshError, '收件箱刷新失败')
           setError(`整个附件批次已转交给${target.displayName}，但${detail}。请刷新后核对负责人。`)
         }
       } else {
@@ -1629,7 +1630,7 @@ export default function App() {
       })
       dispatchToast(transferWholeBatch ? `整个附件批次已转交给${target.displayName}。` : `待办已转交给${target.displayName}。`, 'success')
     } catch (transferError) {
-      setError(transferError instanceof Error ? transferError.message : '待办转交失败')
+      setError(requestErrorMessage(transferError, '待办转交失败'))
     } finally {
       setDraggedInboxCaseId('')
       setIsSaving(false)
@@ -1705,7 +1706,7 @@ export default function App() {
       }
       setFinalizedCase(response.case)
     } catch (finalizeError) {
-      setError(finalizeError instanceof Error ? finalizeError.message : '归档失败')
+      setError(requestErrorMessage(finalizeError, '归档失败'))
     } finally {
       setIsSaving(false)
     }
@@ -1747,7 +1748,7 @@ export default function App() {
       if (options.announce) dispatchToast(`已保存“${savedCase.sourceFileName || savedCase.title}”。`, 'success')
       return batch
     } catch (refreshError) {
-      const detail = refreshError instanceof Error ? refreshError.message : '批次状态刷新失败'
+      const detail = requestErrorMessage(refreshError, '批次状态刷新失败')
       setError(`附件已保存，但${detail}。请稍后刷新后再批量归档。`)
       return safePendingBatch
     }
@@ -1760,7 +1761,7 @@ export default function App() {
     try {
       await saveCurrentFeishuAttachment({ announce: true })
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : '保存当前附件失败')
+      setError(requestErrorMessage(saveError, '保存当前附件失败'))
     } finally {
       setIsSaving(false)
     }
@@ -1787,7 +1788,7 @@ export default function App() {
       setSelectedLayerId(null)
       writeCaseIdToUrl(refreshedNext.id)
     } catch (switchError) {
-      setError(switchError instanceof Error ? switchError.message : '附件切换前保存失败')
+      setError(requestErrorMessage(switchError, '附件切换前保存失败'))
     } finally {
       setIsSaving(false)
     }
@@ -1819,7 +1820,7 @@ export default function App() {
         writeCaseIdToUrl(next.case.id)
       }
     } catch (completeError) {
-      setError(completeError instanceof Error ? completeError.message : '完成当前附件失败')
+      setError(requestErrorMessage(completeError, '完成当前附件失败'))
     } finally {
       setIsSaving(false)
     }
@@ -1841,7 +1842,7 @@ export default function App() {
         resetWorkbenchLocalState()
       }
     } catch (finalizeError) {
-      setError(finalizeError instanceof Error ? finalizeError.message : '批量归档失败')
+      setError(requestErrorMessage(finalizeError, '批量归档失败'))
     } finally {
       setIsSaving(false)
     }
@@ -1854,7 +1855,7 @@ export default function App() {
       const response = await fetchFeishuBindUrl(connectionId)
       window.location.assign(response.authorizeUrl)
     } catch (bindError) {
-      setError(bindError instanceof Error ? bindError.message : '飞书账号绑定失败')
+      setError(requestErrorMessage(bindError, '飞书账号绑定失败'))
       setIsSaving(false)
     }
   }
@@ -1872,7 +1873,7 @@ export default function App() {
       } : current)
       if (pendingFeishuBindings.length <= 1) setFeishuBindingModalOpen(false)
     } catch (skipError) {
-      setError(skipError instanceof Error ? skipError.message : '保存飞书绑定选择失败')
+      setError(requestErrorMessage(skipError, '保存飞书绑定选择失败'))
     } finally {
       setIsSaving(false)
     }
@@ -1908,7 +1909,7 @@ export default function App() {
       } : current)
       dispatchToast('飞书审批字段及印章映射已保存。', 'success')
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : '飞书流程映射保存失败')
+      setError(requestErrorMessage(saveError, '飞书流程映射保存失败'))
     } finally {
       setIsSaving(false)
     }
@@ -1991,7 +1992,7 @@ export default function App() {
       await loadBootstrap()
       dispatchToast('飞书连接已验证并保存。', 'success')
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : '飞书连接验证或保存失败')
+      setError(requestErrorMessage(saveError, '飞书连接验证或保存失败'))
     } finally {
       feishuConnectionValidationInFlightRef.current = false
       setIsSaving(false)
@@ -2056,7 +2057,7 @@ export default function App() {
       setFeishuIdentityForm((current) => ({ ...current, feishuUserId: '', feishuUserName: '' }))
       dispatchToast('飞书用户匹配已保存。', 'success')
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : '飞书用户匹配保存失败')
+      setError(requestErrorMessage(saveError, '飞书用户匹配保存失败'))
     } finally {
       setIsSaving(false)
     }
@@ -2075,7 +2076,7 @@ export default function App() {
       await deleteFeishuIdentityLink(id)
       setFeishuAdmin((current) => current ? { ...current, identityLinks: current.identityLinks.filter((link) => link.id !== id) } : current)
     } catch (deleteError) {
-      setError(deleteError instanceof Error ? deleteError.message : '飞书用户匹配解除失败')
+      setError(requestErrorMessage(deleteError, '飞书用户匹配解除失败'))
     } finally {
       setIsSaving(false)
     }
@@ -2154,7 +2155,7 @@ export default function App() {
       closeAssetDialog()
     } catch (folderError) {
       const fallbackMessage = editingFolderId ? '文件夹编辑失败' : '文件夹创建失败'
-      setError(folderError instanceof Error ? folderError.message : fallbackMessage)
+      setError(requestErrorMessage(folderError, fallbackMessage))
     } finally {
       setIsSaving(false)
     }
@@ -2191,7 +2192,7 @@ export default function App() {
       setSelectedStampFolderId(ALL_STAMP_FOLDER_ID)
       closeAssetDialog()
     } catch (assetError) {
-      setError(assetError instanceof Error ? assetError.message : '印章新增失败')
+      setError(requestErrorMessage(assetError, '印章新增失败'))
     } finally {
       setIsSaving(false)
     }
@@ -2222,7 +2223,7 @@ export default function App() {
       setEditingAssetId('')
       setEditingAssetName('')
     } catch (assetError) {
-      setError(assetError instanceof Error ? assetError.message : '素材编辑失败')
+      setError(requestErrorMessage(assetError, '素材编辑失败'))
     } finally {
       setIsSaving(false)
     }
@@ -2304,7 +2305,7 @@ export default function App() {
       setSelectedLibraryAssetId(response.asset.id)
       closeAssetDialog()
     } catch (assetError) {
-      setError(assetError instanceof Error ? assetError.message : '印章图片设置保存失败')
+      setError(requestErrorMessage(assetError, '印章图片设置保存失败'))
     } finally {
       setIsSaving(false)
     }
@@ -2321,7 +2322,7 @@ export default function App() {
       setSelectedLibraryAssetId(response.asset.id)
       closeAssetDialog()
     } catch (assetError) {
-      setError(assetError instanceof Error ? assetError.message : '裁切前图片恢复失败')
+      setError(requestErrorMessage(assetError, '裁切前图片恢复失败'))
     } finally {
       setIsSaving(false)
     }
@@ -2357,7 +2358,7 @@ export default function App() {
         setSelectedAssetId('')
       }
     } catch (assetError) {
-      setError(assetError instanceof Error ? assetError.message : '印章删除失败')
+      setError(requestErrorMessage(assetError, '印章删除失败'))
     } finally {
       setIsSaving(false)
     }
@@ -2375,7 +2376,7 @@ export default function App() {
         setSelectedAssetId(response.asset.id)
       }
     } catch (assetError) {
-      setError(assetError instanceof Error ? assetError.message : '素材图片替换失败')
+      setError(requestErrorMessage(assetError, '素材图片替换失败'))
     } finally {
       setIsSaving(false)
     }

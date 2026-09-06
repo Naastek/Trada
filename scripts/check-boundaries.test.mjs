@@ -673,8 +673,9 @@ test('coverage docs consistently record plan and order object history as Covered
   const strategy = await readFile(path.join(repoRoot, 'docs/product/BACKEND_FRONTEND_COVERAGE_STRATEGY.md'), 'utf8')
 
   assert.doesNotMatch(audit, /\| Partial \|[^\n]*Stoka 审计下钻/)
-  assert.match(audit, /本轮实际修复[^\n]*对象历史/)
-  assert.match(strategy, /当前无已确认的 Stoka 覆盖缺口/)
+  assert.match(audit, /\| Stoka 计划\/订单对象历史 \| Covered \|/)
+  assert.match(audit, /PlanEntrySection\.tsx[^\n]*OrderEntrySection\.tsx[^\n]*OperationHistoryDialog\.tsx/)
+  assert.match(strategy, /Stoka 计划\/订单对象历史保持 Covered/)
 })
 
 test('business-module env templates select required PassAuth mode', async () => {

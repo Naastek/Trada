@@ -70,7 +70,8 @@ describe('Expenses rule repository', () => {
     db.close()
 
     repository = createRepository({ sqlitePath })
-    expect(repository.getBatchDetail('batch-1', 'user-1')?.items[0]).toMatchObject({ id: 'item-1', amount_cents: null, reimbursement_person: '', note: '', upload_sequence: 1 })
+    expect(repository.getBatchDetail('batch-1', 'user-1')?.items[0]).toMatchObject({ id: 'item-1', amount_cents: null, note: '', upload_sequence: 1 })
+    expect(repository.getBatchDetail('batch-1', 'user-1')?.items[0]).not.toHaveProperty('reimbursement_person')
     expect(repository.getBatchDetail('batch-1', 'user-1')?.items[0]).not.toHaveProperty('extracted_text')
     expect(repository.getBatchDetail('batch-1', 'user-1')?.items[1]).toMatchObject({ id: 'item-2', paired_item_id: 'item-1', classification_status: 'confirmed' })
     expect(repository.getBatchDetail('batch-1', 'user-1')?.items[2]).toMatchObject({ id: 'item-3', paired_item_id: null, classification_status: 'exception' })

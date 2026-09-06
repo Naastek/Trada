@@ -30,7 +30,6 @@ const firstItem: BatchItem = {
   amount_cents: 4800,
   amount_verification_status: 'verified',
   information_confirmed: true,
-  reimbursement_person: 'Operator',
   note: '客户拜访',
   paired_item_id: null,
   sort_order: 0,

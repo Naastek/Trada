@@ -242,6 +242,27 @@ export interface BusinessPermissions {
 
 interface ApiErrorBody {
   message?: string
+  code?: string
+  committed?: boolean
+  retryable?: boolean
+}
+
+export class PassAuthApiError extends Error {
+  readonly status: number
+  readonly code?: string
+  readonly committed?: boolean
+  readonly retryable?: boolean
+
+  constructor(status: number, body: ApiErrorBody, mutation: boolean) {
+    super(mutation && body.committed === true
+      ? '账号操作已提交，但同步或收尾未完成。请勿重复保存，请刷新页面核对；仍有差异时联系管理员。'
+      : body.message || 'PassAuth 请求失败')
+    this.name = 'PassAuthApiError'
+    this.status = status
+    this.code = body.code
+    this.committed = body.committed
+    this.retryable = body.retryable
+  }
 }
 
 export const SESSION_EXPIRED_EVENT = 'passauth:session-expired'
@@ -285,12 +306,22 @@ async function requestJson<T>(path: string, options: RequestInit = {}): Promise<
     let body: ApiErrorBody = {}
 
     try {
-      body = (await response.json()) as ApiErrorBody
+      const value: unknown = await response.json()
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        const fields = value as Record<string, unknown>
+        body = {
+          ...(typeof fields.message === 'string' ? { message: fields.message } : {}),
+          ...(typeof fields.code === 'string' ? { code: fields.code } : {}),
+          ...(typeof fields.committed === 'boolean' ? { committed: fields.committed } : {}),
+          ...(typeof fields.retryable === 'boolean' ? { retryable: fields.retryable } : {}),
+        }
+      }
     } catch {
       body = {}
     }
 
-    throw new Error(body.message ?? 'PassAuth 请求失败')
+    const mutation = !['GET', 'HEAD', 'OPTIONS'].includes((options.method ?? 'GET').toUpperCase())
+    throw new PassAuthApiError(response.status, body, mutation)
   }
 
   return (await response.json()) as T

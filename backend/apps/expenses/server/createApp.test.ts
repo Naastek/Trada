@@ -584,7 +584,7 @@ describe('Expenses API', () => {
     const duplicateExportError = { message: '还有 1 组疑似重复票据，请在分类审核中每组只保留一张后再导出。' }
     await api.get(`/api/batches/${batchId}/export.pdf`).expect(400, duplicateExportError)
     for (const itemId of [firstItemId, duplicateItemId, sameNumber.body.items[0].id as string]) {
-      await api.patch(`/api/batches/${batchId}/items/${itemId}`).send({ classification_category: '交通费', amount: 48, reimbursement_person: 'Operator', note: '', confirm_information: true }).expect(200)
+      await api.patch(`/api/batches/${batchId}/items/${itemId}`).send({ classification_category: '交通费', amount: 48, note: '', confirm_information: true }).expect(200)
     }
     await api.get(`/api/batches/${batchId}/export.xlsx`).expect(400, duplicateExportError)
     await api.get(`/api/batches/${batchId}/export.pdf`).expect(400, duplicateExportError)
@@ -1544,7 +1544,7 @@ describe('Expenses API', () => {
     const uploaded = await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf('courier'), filename).expect(201)
     const itemId = uploaded.body.items[0].id as string
     await api.patch(`/api/batches/${batchId}/items/${itemId}`).send({ classification_category: '快递费' }).expect(200)
-    await api.patch(`/api/batches/${batchId}/items/${itemId}`).send({ amount: 12.34, reimbursement_person: 'Operator', note: '', confirm_information: true }).expect(200)
+    await api.patch(`/api/batches/${batchId}/items/${itemId}`).send({ amount: 12.34, note: '', confirm_information: true }).expect(200)
     await api.get(`/api/batches/${batchId}/export.xlsx`).expect(200)
 
     const batchAudit = repository.listAudit().filter((entry) => entry.action.startsWith('batch_'))
@@ -1564,7 +1564,7 @@ describe('Expenses API', () => {
     const uploaded = await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf('courier'), 'export-race.pdf').expect(201)
     const itemId = uploaded.body.items[0].id as string
     await api.patch(`/api/batches/${batchId}/items/${itemId}`).send({ classification_category: '快递费' }).expect(200)
-    await api.patch(`/api/batches/${batchId}/items/${itemId}`).send({ amount: 12.34, reimbursement_person: 'Operator', note: '', confirm_information: true }).expect(200)
+    await api.patch(`/api/batches/${batchId}/items/${itemId}`).send({ amount: 12.34, note: '', confirm_information: true }).expect(200)
     let markSourceRead!: () => void
     let releaseSourceRead!: () => void
     const sourceRead = new Promise<void>((resolve) => { markSourceRead = resolve })
@@ -1728,8 +1728,8 @@ describe('Expenses API', () => {
     await request(await testServers.listen(app('a-2'))).patch(`/api/batches/${batchId}/items/reorder`).send({ order: detail.body.items.map((item: { id: string }) => item.id) }).expect(404, { message: '未找到该批次' })
 
     await api.patch(`/api/batches/${batchId}/items/${unreadable.id}`).send({ amount: 0.009 }).expect(400, { message: '金额最多只能保留两位小数' })
-    await api.patch(`/api/batches/${batchId}/items/${unreadable.id}`).send({ classification_category: '快递费', amount: 321.45, reimbursement_person: '王小明', note: '客户资料寄送', confirm_information: true }).expect(200)
-    await api.patch(`/api/batches/${batchId}/items/${invoice.id}`).send({ classification_category: '交通费', amount: 48, reimbursement_person: 'Operator', note: '', confirm_information: true }).expect(200)
+    await api.patch(`/api/batches/${batchId}/items/${unreadable.id}`).send({ classification_category: '快递费', amount: 321.45, note: '客户资料寄送', confirm_information: true }).expect(200)
+    await api.patch(`/api/batches/${batchId}/items/${invoice.id}`).send({ classification_category: '交通费', amount: 48, note: '', confirm_information: true }).expect(200)
     const reordered = [unreadable.id, invoice.id]
     await api.patch(`/api/batches/${batchId}/items/reorder`).send({ order: reordered }).expect(200)
     const afterReorder = await api.get(`/api/batches/${batchId}`).expect(200)
@@ -1814,5 +1814,19 @@ describe('Expenses API', () => {
   it('protects its internal health endpoint', async () => {
     await request(await testServers.listen(app())).get('/internal/platform/health').expect(401)
     await request(await testServers.listen(app())).get('/internal/platform/health').set('x-trada-internal-token', 'dev-internal-token').expect(200, { ok: true })
+  })
+
+  it('derives the reimbursement person from the authenticated owner instead of accepting a per-invoice override', async () => {
+    const api = request(await testServers.listen(app()))
+    const batchId = (await api.post('/api/batches').send({ title: '报销人边界' }).expect(201)).body.batch.id as string
+    const uploaded = await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf('courier'), 'owner.pdf').expect(201)
+    const itemId = uploaded.body.items[0].id as string
+
+    await api.patch(`/api/batches/${batchId}/items/${itemId}`)
+      .send({ reimbursement_person: '冒充的报销人' })
+      .expect(400, { message: '报销人由当前登录身份确定，不能在发票上修改' })
+
+    const detail = await api.get(`/api/batches/${batchId}`).expect(200)
+    expect(detail.body.items[0]).not.toHaveProperty('reimbursement_person')
   })
 })

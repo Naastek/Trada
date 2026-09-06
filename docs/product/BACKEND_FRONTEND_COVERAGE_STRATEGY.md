@@ -1,7 +1,7 @@
 # 后端能力 → 前端入口 覆盖治理策略
 
 > 归属：产品覆盖治理 / Phase 5
-> 最后更新：2026-07-10
+> 最后更新：2026-09-06
 > 依据：[BACKEND_FRONTEND_COVERAGE_AUDIT.md](BACKEND_FRONTEND_COVERAGE_AUDIT.md)
 
 ## 1. 目标
@@ -10,7 +10,7 @@
 
 ## 2. Source of Truth
 
-- **后端能力清单**：以各应用 `backend/apps/<app>/server/**/*Routes.ts`（路由 + `requireRole` + zod/schema 校验）为准。
+- **后端能力清单**：以 manifest 应用清单及各应用 `backend/apps/<app>/server/` 的实际路由挂载、`createApp.ts`、权限中间件和输入校验为准；不能只查 `*Routes.ts`。
 - **前端入口事实**：以 `frontend/apps/<app>/src` 中**实际渲染的表单/按钮/列/筛选/状态**为准，必须读到实现，不以「摘要里没看到」为缺失依据（本轮假阳性教训）。
 - **覆盖判定登记**：以 [BACKEND_FRONTEND_COVERAGE_AUDIT.md](BACKEND_FRONTEND_COVERAGE_AUDIT.md) 为登记台账。
 
@@ -38,11 +38,13 @@
 - **P2**：入口不完整，影响效率、状态理解、权限理解或错误处理。
 - **P3**：低频或辅助能力不完整。
 
-## 5. 当前结论（已复核）
+## 5. 当前结论与范围
 
-- **无 P0 缺口。** 四应用核心流程端到端可用。
-- 当前无已确认的 Stoka 覆盖缺口：补货队列项处置、入仓提醒通知和计划/订单对象历史下钻均已复核为 Covered。
-- FormDesk/Seal/PassAuth 的初版「缺失」多为审计假阳性，已纠正为 Covered；剩余 Unknown 项需定点复核再决定，**禁止默认补建**。
+当前七应用审计、已确认修复、兼容与退役入口见 [覆盖审计](BACKEND_FRONTEND_COVERAGE_AUDIT.md)。不得沿用历史四应用“全部端到端可用”作为当前全覆盖证明。前端入口存在、聚焦测试通过、本地真实流程验收和生产验证分别记录。
+
+Stoka 计划/订单对象历史保持 Covered，已有行内入口与权限回归，不因写入口退役而删除。
+
+已退役接口返回 404/410 属保护行为，不是需要补建前端的能力。沿用旧名称但仍被有效业务使用的读取、受控修改、计算或审计接口应按当前实现判断。
 
 ## 6. Review / Regression Checklist（API-to-UI Coverage）
 
@@ -57,4 +59,4 @@
 
 ## 7. 与 UI 治理的关系
 
-覆盖治理回答「能力是否有入口」，UI 治理（[UI_UNIFICATION_STRATEGY.md](../ui/UI_UNIFICATION_STRATEGY.md)）回答「入口是否一致、是否复用共享组件」。两者共用同一套 PR/Regression checklist 入口（见 PR_REVIEW_CHECKLIST / REGRESSION_CHECKLIST）。
+覆盖治理回答「能力是否有入口」，UI 治理（[trada-ui-design-system.md](../ui/trada-ui-design-system.md)）回答「入口是否一致、是否复用共享组件」。两者共用同一套 PR/Regression checklist 入口（见 PR_REVIEW_CHECKLIST / REGRESSION_CHECKLIST）。

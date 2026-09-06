@@ -35,6 +35,56 @@ describe("business deal records", () => {
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ kind: "otherCostReconcile", contractLink: expect.objectContaining({ id: "link-1" }) }));
   });
 
+  it("uses a business-facing missing-reference label instead of exposing execution UUID fragments", () => {
+    const anonymousExecutionId = "12345678-1234-4234-8234-123456789abc";
+    const current = boot({
+      executions: [{
+        id: anonymousExecutionId,
+        dealId: "deal-1",
+        purchaseContractId: "purchase-1",
+        saleContractId: "sale-1",
+        executionDate: "2026-09-01",
+        quantity: "10",
+        reference: "",
+        profitSnapshot: { revenueAmount: "1000", purchaseCostAmount: "700" },
+      }] as Bootstrap["executions"],
+      freightOrders: [{
+        id: "freight-1",
+        reference: "F-001",
+        borneBy: "company",
+        allocations: [{ id: "allocation-1", executionId: anonymousExecutionId, amount: "80" }],
+      }] as Bootstrap["freightOrders"],
+    });
+
+    render(<BusinessDealOrders boot={current} deal={deal} onOpen={vi.fn()} onReload={vi.fn()} />);
+
+    expect(screen.getAllByText("未填写订单参考号 · 2026-09-01 · 10 · 业务 TD-001")).not.toHaveLength(0);
+    expect(screen.queryByText(/12345678/)).not.toBeInTheDocument();
+  });
+
+  it("adds distinct controlled record numbers when blank references otherwise collide", () => {
+    const firstId = "12345678-1234-4234-8234-123456789aca";
+    const secondId = "12345678-1234-4234-8234-123456789acb";
+    const current = boot({
+      executions: [firstId, secondId].map((id) => ({
+        id,
+        dealId: "deal-1",
+        purchaseContractId: "purchase-1",
+        saleContractId: "sale-1",
+        executionDate: "2026-09-01",
+        quantity: "10",
+        reference: "",
+        profitSnapshot: { revenueAmount: "1000", purchaseCostAmount: "700" },
+      })) as Bootstrap["executions"],
+      freightOrders: [],
+    });
+
+    render(<BusinessDealOrders boot={current} deal={deal} onOpen={vi.fn()} onReload={vi.fn()} />);
+
+    expect(screen.getByText("未填写订单参考号 · 2026-09-01 · 10 · 业务 TD-001 · 记录号 1234-CA")).toBeInTheDocument();
+    expect(screen.getByText("未填写订单参考号 · 2026-09-01 · 10 · 业务 TD-001 · 记录号 1234-CB")).toBeInTheDocument();
+  });
+
   it("gates settlement writes, submits only this period, and shows a retryable service error", async () => {
     const submit = vi.spyOn(richerApi, "markSettlementUnderReview").mockRejectedValueOnce(new Error("服务暂不可用")).mockResolvedValueOnce({} as never);
     const onReload = vi.fn();

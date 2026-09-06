@@ -61,6 +61,31 @@ function date(value?: string | null) {
   return value?.slice(0, 10) || "—";
 }
 
+type ExecutionLabelRow = { id: string; reference?: string | null; executionDate?: string | null; quantity?: string | null };
+
+function controlledRecordNumber(id: string, peerIds: string[]) {
+  const compact = id.replaceAll("-", "").toUpperCase();
+  const prefix = compact.slice(0, 4);
+  for (let suffixLength = 2; suffixLength <= compact.length; suffixLength += 1) {
+    const candidate = `${prefix}-${compact.slice(-suffixLength)}`;
+    const conflicts = peerIds.some((peerId) => peerId !== id && `${peerId.replaceAll("-", "").toUpperCase().slice(0, 4)}-${peerId.replaceAll("-", "").toUpperCase().slice(-suffixLength)}` === candidate);
+    if (!conflicts) return candidate;
+  }
+  return compact;
+}
+function executionPrimaryLabel(execution: ExecutionLabelRow, dealCode?: string) {
+  if (execution.reference?.trim()) return execution.reference.trim();
+  return ["未填写订单参考号", date(execution.executionDate), quantity(execution.quantity), dealCode ? `业务 ${dealCode}` : null]
+    .filter((value): value is string => Boolean(value))
+    .join(" · ");
+}
+function executionLabel(execution?: ExecutionLabelRow, dealCode?: string, allExecutions: ExecutionLabelRow[] = []) {
+  if (!execution) return "订单已不可见";
+  const primary = executionPrimaryLabel(execution, dealCode);
+  const peers = allExecutions.filter((row) => executionPrimaryLabel(row, dealCode) === primary);
+  return peers.length > 1 ? `${primary} · 记录号 ${controlledRecordNumber(execution.id, peers.map((row) => row.id))}` : primary;
+}
+
 function failureMessage(cause: unknown) {
   return cause instanceof Error ? cause.message : "请求失败，请稍后重试。";
 }
@@ -118,12 +143,12 @@ export function BusinessDealOrders({ boot, deal, onOpen }: DealRecordsProps) {
     <Panel title="订单记录" titleHint="仅列出当前业务已登记的订单；预估金额来自订单利润快照，币种来自订单冻结的合同或执行依据。" actions={boot.capabilities.recordExecutions && editable ? <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen({ kind: "execution", deal })}>登记订单</Button> : undefined}>
       <DealTable label="当前业务订单">
         <thead><tr><th>订单 / 来源</th><th>日期</th><th>数量</th><th>预估销售额</th><th>预估采购成本</th><th>币种</th></tr></thead>
-        <tbody>{executions.length ? executions.map((row) => { const saleCurrency = executionCurrency(boot, row.id, "sale"); const purchaseCurrency = executionCurrency(boot, row.id, "purchase"); return <tr key={row.id}><td><strong>{row.reference || `订单 ${row.id.slice(0, 8)}`}</strong><br /><span className="richer-cell-muted">订单执行 · 已过账</span></td><td>{date(row.executionDate)}</td><td>{quantity(row.quantity)} {quantityUnit(boot, row.id)}</td><td>{amount(row.profitSnapshot?.revenueAmount, saleCurrency)}</td><td>{amount(row.profitSnapshot?.purchaseCostAmount, purchaseCurrency)}</td><td>{saleCurrency || purchaseCurrency ? `销售 ${saleCurrency ?? "未记录"} / 采购 ${purchaseCurrency ?? "未记录"}` : "未记录"}</td></tr>; }) : <TableEmptyState colSpan={6} title="暂无订单" message="当前业务登记订单后，数量、收入和采购成本会在这里按订单显示。" />}</tbody>
+        <tbody>{executions.length ? executions.map((row) => { const saleCurrency = executionCurrency(boot, row.id, "sale"); const purchaseCurrency = executionCurrency(boot, row.id, "purchase"); return <tr key={row.id}><td><strong>{executionLabel(row, deal.code, executions)}</strong><br /><span className="richer-cell-muted">订单执行 · 已过账</span></td><td>{date(row.executionDate)}</td><td>{quantity(row.quantity)} {quantityUnit(boot, row.id)}</td><td>{amount(row.profitSnapshot?.revenueAmount, saleCurrency)}</td><td>{amount(row.profitSnapshot?.purchaseCostAmount, purchaseCurrency)}</td><td>{saleCurrency || purchaseCurrency ? `销售 ${saleCurrency ?? "未记录"} / 采购 ${purchaseCurrency ?? "未记录"}` : "未记录"}</td></tr>; }) : <TableEmptyState colSpan={6} title="暂无订单" message="当前业务登记订单后，数量、收入和采购成本会在这里按订单显示。" />}</tbody>
       </DealTable>
     </Panel>
     <Panel title="当前业务费用" titleHint="跨业务运费只展示分摊到当前订单的金额；币种按关联订单的销售合同（旧订单按所属业务）确定，不把整单运费计入本业务。" actions={boot.capabilities.recordFreight && editable && executions.length ? <Button icon={<Plus size={15} />} onClick={() => onOpen({ kind: "freight", deal })}>录入运费</Button> : undefined}>
       {freightAllocations.length || costs.length ? <DealTable label="当前业务费用"><thead><tr><th>费用 / 来源</th><th>关联订单或合同</th><th>日期或周期</th><th>金额</th><th>状态 / 操作</th></tr></thead><tbody>
-        {freightAllocations.map(({ freight, allocation, execution }) => { const currency = freightAllocationCurrency(boot, allocation.executionId); return <tr key={`${freight.id}-${allocation.id}`}><td><strong>运费 · {freight.reference}</strong><br /><span className="richer-cell-muted">物流单分摊 · {freightBorneLabels[freight.borneBy]}</span></td><td>{execution?.reference || `订单 ${allocation.executionId.slice(0, 8)}`}</td><td>按数量分摊</td><td>{amount(allocation.amount, currency)}<br /><span className="richer-cell-muted">{currency ?? "币种未记录"}</span></td><td><Status tone={freight.borneBy === "company" ? "positive" : "neutral"}>{freight.borneBy === "company" ? "本业务已分摊" : "仅记录分摊，不计本公司成本"}</Status></td></tr>; })}
+        {freightAllocations.map(({ freight, allocation, execution }) => { const currency = freightAllocationCurrency(boot, allocation.executionId); return <tr key={`${freight.id}-${allocation.id}`}><td><strong>运费 · {freight.reference}</strong><br /><span className="richer-cell-muted">物流单分摊 · {freightBorneLabels[freight.borneBy]}</span></td><td>{executionLabel(execution, deal.code, executions)}</td><td>按数量分摊</td><td>{amount(allocation.amount, currency)}<br /><span className="richer-cell-muted">{currency ?? "币种未记录"}</span></td><td><Status tone={freight.borneBy === "company" ? "positive" : "neutral"}>{freight.borneBy === "company" ? "本业务已分摊" : "仅记录分摊，不计本公司成本"}</Status></td></tr>; })}
         {costs.map((cost) => {
           const link = links.get(cost.contractLinkId);
           const purchase = contracts.get(cost.purchaseContractId)?.contractNumber ?? "采购合同已不可见";
@@ -157,7 +182,7 @@ export function BusinessDealSettlements({ boot, deal, onOpen, onReload }: DealRe
     <Panel title="当前业务对账" titleHint="只显示本业务的应收、应付对账期；逐行确认后才形成修订证据。" actions={editable ? <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen({ kind: "settlement", deal })}>创建对账</Button> : undefined}>
       {failure ? <ErrorState message={failure.message} action={<Button disabled={submittingId !== null} icon={<RefreshCw size={15} />} onClick={() => void submitReview(failure.row)}>重试提交核对</Button>} /> : null}
       <DealTable label="当前业务对账期"><thead><tr><th>方向 / 合同</th><th>对账期间</th><th>状态</th><th>修订与逐行证据</th><th>操作</th></tr></thead><tbody>
-        {periods.length ? periods.map((period) => { const currency = period.contractId ? contracts.get(period.contractId)?.currency ?? null : null; return <tr key={period.id}><td><strong>{period.direction === "receivable" ? "下游应收" : "上游应付"}</strong><br /><span className="richer-cell-muted">{period.contractId ? contracts.get(period.contractId)?.contractNumber ?? "合同已不可见" : "历史对账（未关联合同）"}</span></td><td>{date(period.periodStart)} 至 {date(period.periodEnd)}</td><td><Status tone={period.status === "confirmed" ? "positive" : "warning"}>{settlementLabels[period.status]}</Status></td><td>{period.revisions.length ? period.revisions.map((revision) => <details key={revision.id}><summary>v{revision.revisionNumber} · {amount(revision.totalConfirmedAmount, currency)} · {date(revision.confirmedAt)}</summary><ul className="richer-evidence-list">{revision.lines.map((line) => <li key={line.id}>{executions.get(line.executionId)?.reference || `订单 ${line.executionId.slice(0, 8)}`}：预估 {amount(line.estimatedAmount, currency)} / 确认 {amount(line.confirmedAmount, currency)} / 调整 {amount(line.adjustmentAmount, currency)}</li>)}</ul></details>) : <span className="richer-cell-muted">尚未形成确认修订</span>}</td><td><div className="richer-deal-records__row-actions">
+        {periods.length ? periods.map((period) => { const currency = period.contractId ? contracts.get(period.contractId)?.currency ?? null : null; return <tr key={period.id}><td><strong>{period.direction === "receivable" ? "下游应收" : "上游应付"}</strong><br /><span className="richer-cell-muted">{period.contractId ? contracts.get(period.contractId)?.contractNumber ?? "合同已不可见" : "历史对账（未关联合同）"}</span></td><td>{date(period.periodStart)} 至 {date(period.periodEnd)}</td><td><Status tone={period.status === "confirmed" ? "positive" : "warning"}>{settlementLabels[period.status]}</Status></td><td>{period.revisions.length ? period.revisions.map((revision) => <details key={revision.id}><summary>v{revision.revisionNumber} · {amount(revision.totalConfirmedAmount, currency)} · {date(revision.confirmedAt)}</summary><ul className="richer-evidence-list">{revision.lines.map((line) => <li key={line.id}>{executionLabel(executions.get(line.executionId), deal.code, [...executions.values()])}：预估 {amount(line.estimatedAmount, currency)} / 确认 {amount(line.confirmedAmount, currency)} / 调整 {amount(line.adjustmentAmount, currency)}</li>)}</ul></details>) : <span className="richer-cell-muted">尚未形成确认修订</span>}</td><td><div className="richer-deal-records__row-actions">
           {editable && (period.status === "open" || period.status === "reopened") ? <TextAction disabled={submittingId !== null} onClick={() => void submitReview(period)}>{submittingId === period.id ? "正在提交…" : "提交核对"}</TextAction> : null}
           {editable && period.status === "under_review" ? <TextAction onClick={() => onOpen({ kind: "confirm", period })}>确认</TextAction> : null}
           {editable && period.status === "confirmed" ? <TextAction onClick={() => onOpen({ kind: "reopen", period })}>重开</TextAction> : null}
@@ -180,7 +205,7 @@ export function BusinessDealDocuments({ boot, deal, onOpen }: DealRecordsProps) 
   const contractIds = new Set(contracts.map((row) => row.id));
   const executionIds = new Set(executions.map((row) => row.id));
   const periodIds = new Set(periods.map((row) => row.id));
-  const related = boot.documents.filter((document) => (document.linkedType === "trade_deal" && document.linkedId === deal.id) || (document.linkedType === "legal_contract" && contractIds.has(document.linkedId)) || (document.linkedType === "execution" && executionIds.has(document.linkedId)) || (document.linkedType === "settlement_period" && periodIds.has(document.linkedId))).map((document) => ({ document, owner: document.linkedType === "trade_deal" ? "当前业务" : document.linkedType === "legal_contract" ? `合同 · ${contracts.find((row) => row.id === document.linkedId)?.contractNumber ?? "已不可见"}` : document.linkedType === "execution" ? `订单 · ${executions.find((row) => row.id === document.linkedId)?.reference || document.linkedId.slice(0, 8)}` : `对账 · ${periods.find((row) => row.id === document.linkedId)?.periodStart ?? "已不可见"}` }));
+  const related = boot.documents.filter((document) => (document.linkedType === "trade_deal" && document.linkedId === deal.id) || (document.linkedType === "legal_contract" && contractIds.has(document.linkedId)) || (document.linkedType === "execution" && executionIds.has(document.linkedId)) || (document.linkedType === "settlement_period" && periodIds.has(document.linkedId))).map((document) => ({ document, owner: document.linkedType === "trade_deal" ? "当前业务" : document.linkedType === "legal_contract" ? `合同 · ${contracts.find((row) => row.id === document.linkedId)?.contractNumber ?? "已不可见"}` : document.linkedType === "execution" ? `订单 · ${executionLabel(executions.find((row) => row.id === document.linkedId), deal.code, executions)}` : `对账 · ${periods.find((row) => row.id === document.linkedId)?.periodStart ?? "已不可见"}` }));
   useEffect(() => {
     const controller = new AbortController();
     let objectUrl: string | undefined;

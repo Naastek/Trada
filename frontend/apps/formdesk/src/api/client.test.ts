@@ -4,6 +4,7 @@ import {
   downloadDocumentPdf,
   downloadDocumentPdfs,
   refreshPassAuthSession,
+  requestErrorMessage,
   requestErrorStatus,
   requestJson,
   revokePassAuthSession,
@@ -74,6 +75,25 @@ describe('FormDesk API client', () => {
         method: 'POST',
       }),
     )
+  })
+
+  it('keeps concise actionable business errors while hiding server implementation failures', () => {
+    expect(requestErrorMessage(
+      Object.assign(new Error('客户权限已变更，请刷新后重试'), { status: 409 }),
+      '客户权限更新失败。',
+    )).toBe('客户权限已变更，请刷新后重试')
+    expect(requestErrorMessage(
+      Object.assign(new Error('SQLITE_CONSTRAINT: secret internal detail'), { status: 500 }),
+      '客户权限更新失败。',
+    )).toBe('客户权限更新失败。')
+    expect(requestErrorMessage(
+      Object.assign(new Error('合同文件仅支持 PDF、Word 或 PNG/JPEG 图片'), { status: 400 }),
+      '合同文件上传失败。',
+    )).toBe('合同文件仅支持 PDF、Word 或 PNG/JPEG 图片')
+  })
+
+  it.each(['文件保存失败：/srv/private/contracts/demo.pdf', '文件保存失败：C:\\private\\foo.pdf', '保存失败：SQLITE_CONSTRAINT', '保存失败：SQLSTATE 23505', '保存失败：ECONNRESET', '保存失败：TypeError: internal detail'])('hides mixed Chinese technical error detail: %s', (message) => {
+    expect(requestErrorMessage(new Error(message), '保存失败，请重试。')).toBe('保存失败，请重试。')
   })
 
   it.each([

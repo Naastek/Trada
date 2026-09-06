@@ -12,7 +12,7 @@ import {
 } from '@trada/shared/moduleAccess'
 import { TRADA_DEPLOY_BASE_PATHS, tradaAuthRecoveryPath, withoutTrailingSlash } from '@trada/shared/runtimeTopology'
 import { draftRequiresContract } from '../shared/draftModel.js'
-import { resolveDocument } from '../shared/documentResolver.js'
+import { resolveDocument, VehicleGroupConflictError } from '../shared/documentResolver.js'
 import { applyAutomaticSigningLayers } from '../shared/signingLayers.js'
 import type {
   CreateRecordInputMap,
@@ -96,6 +96,18 @@ function shouldRecoverBrowserAuthNavigation(request: express.Request, status: nu
     secFetchDest: request.get('sec-fetch-dest'),
     requestedWith: request.get('x-requested-with'),
   })
+}
+
+function frameworkRequestError(error: unknown): { status: 400 | 413; message: string } | null {
+  if (typeof error !== 'object' || error === null || !('type' in error)) return null
+  const type = error.type
+  if (type === 'entity.parse.failed') return { status: 400, message: '请求内容格式无效' }
+  if (type === 'entity.too.large') return { status: 413, message: '请求内容过大' }
+  return null
+}
+
+function knownRequestError(error: unknown): unknown {
+  return error instanceof VehicleGroupConflictError ? new HttpError(400, error.message) : error
 }
 
 function isLocalAuthCompatibilityPath(path: string): boolean {
@@ -802,27 +814,31 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   })
 
   app.post('/api/document/resolve', (request, response) => {
-    const authRequest = request as AuthenticatedRequest
-    const currentUser = requirePermissions(repository, authRequest, ['formdesk.page.draft', 'formdesk.document.resolve'])
-    const dataAccessUser = repositoryUserForRequest(currentUser)
-    const payload = request.body as ExportDocumentInput
-    const bootstrap = {
-      currentUser,
-      masterData: repository.listMasterData(dataAccessUser),
-      documentDefaults: {
-        operatorName: currentUser.name,
-        operatorPhone: currentUser.phone,
-      },
-      signingPresets: repository.listSigningPresets(dataAccessUser),
-    }
+    try {
+      const authRequest = request as AuthenticatedRequest
+      const currentUser = requirePermissions(repository, authRequest, ['formdesk.page.draft', 'formdesk.document.resolve'])
+      const dataAccessUser = repositoryUserForRequest(currentUser)
+      const payload = request.body as ExportDocumentInput
+      const bootstrap = {
+        currentUser,
+        masterData: repository.listMasterData(dataAccessUser),
+        documentDefaults: {
+          operatorName: currentUser.name,
+          operatorPhone: currentUser.phone,
+        },
+        signingPresets: repository.listSigningPresets(dataAccessUser),
+      }
 
-    response.json(
-      resolveDocument(
-        bootstrap,
-        payload.draft,
-        applyAutomaticSigningLayers(bootstrap, payload.draft, payload.signatureLayers),
-      ),
-    )
+      response.json(
+        resolveDocument(
+          bootstrap,
+          payload.draft,
+          applyAutomaticSigningLayers(bootstrap, payload.draft, payload.signatureLayers),
+        ),
+      )
+    } catch (error) {
+      throw knownRequestError(error)
+    }
   })
 
   app.post('/api/document-export/pdf/:side', async (request, response, next) => {
@@ -897,7 +913,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       )
       response.send(buffer)
     } catch (error) {
-      next(error)
+      next(knownRequestError(error))
     }
   })
 
@@ -913,13 +929,16 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       next: express.NextFunction,
     ) => {
       void next
-      const status = error instanceof HttpError ? error.status : 400
+      const frameworkError = frameworkRequestError(error)
+      const status = error instanceof HttpError ? error.status : frameworkError?.status ?? 500
       if (shouldRecoverBrowserAuthNavigation(request, status)) {
         response.redirect(tradaAuthRecoveryPath('formdesk', status))
         return
       }
       response.status(status).json({
-        message: error instanceof Error ? error.message : '请求失败',
+        message: error instanceof HttpError
+          ? error.message
+          : frameworkError?.message ?? 'FormDesk 服务暂时不可用，请稍后重试。',
       })
     },
   )

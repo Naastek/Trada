@@ -942,7 +942,6 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
           amountVerificationStatus: amount.status,
           invoiceType: tax.invoiceType,
           taxAmountCents: tax.taxAmountCents,
-          reimbursementPerson: actor.displayName,
           ...(isException ? { exception: { reason: result.reason, candidates: result.candidates, matchedKeywords: result.matched_keywords } } : {}),
         })
       }

@@ -1,78 +1,53 @@
-# 后端能力 → 前端入口 覆盖审计
+# 后端能力 → 前端入口覆盖审计
 
-> 归属：产品覆盖治理 / Goal C
-> 状态：审计完成（已复核纠偏），已实施并验证
-> 最后更新：2026-07-10
-> 配套：[BACKEND_FRONTEND_COVERAGE_STRATEGY.md](BACKEND_FRONTEND_COVERAGE_STRATEGY.md)
+> 最后更新：2026-09-06
+> 范围：manifest 中七个运行中应用的当前源码、聚焦回归和本地验收。
+> 配套：[覆盖治理策略](BACKEND_FRONTEND_COVERAGE_STRATEGY.md)
 
-## 0. 审计方法与可信度声明（重要）
+## 方法与结论边界
 
-本审计先用并行只读 agent 对四个应用做后端路由清单 + 前端入口对照，**再由总控复核**。复核发现：对 FormDesk / Seal / PassAuth 的初版「Missing/Partial」结论**大量为假阳性**——原因是这三个应用的 `App.tsx` 体量大（FormDesk 4184 行、Seal 2014 行），表单多在对话框/弹层内，浅层扫描没读到，于是把「没找到」误判成「不存在」。
+按应用核对路由、repository、权限、事务及前端实际调用，再用可重复用例验证可疑行为。涉及大文件时读取表单、弹窗和错误处理实现，不能把搜索未命中视为缺少入口。静态路由数量不代表端到端覆盖率。
 
-复核证据（grep 命中数，排除测试文件）：
+本轮确认并修复下表问题；未确认的问题不改模型。结论限于当前工作区及本地测试，不代表生产数据已排查或外部飞书审批已验收。2026-07 的四应用审计结论及旧路由豁免清单由本文替代。
 
-| 初版判定 | 复核事实 | 结论 |
-|---|---|---|
-| FormDesk「签章预设 CRUD 缺失/部分」 | `App.tsx` 签章预设相关引用 158 处 | 假阳性，已覆盖 |
-| FormDesk「客户分配 admin UI 缺失」 | customer-assignment 引用 30 处 | 假阳性，已覆盖 |
-| FormDesk「主数据 CRUD 表单不明」 | master-data CRUD 引用 105 处 | 假阳性，已覆盖 |
-| Seal「文件上传/归档校验/资产文件夹表单缺失」 | file 上传输入、finalize、asset/folder 处理、归档校验提示均存在 | 假阳性，已覆盖 |
-| PassAuth「建号/改状态/重置密码/角色/授权/登录记录 表单位置不明」 | IdManager.tsx 相关引用 46 处 | 假阳性，已覆盖 |
-| Stoka「默认客户自助设置缺失」 | `SystemSettingsPage.tsx:172,228-233` 已实现 | 假阳性，已覆盖 |
-| Stoka「恢复已删除计划 缺失(P1)」 | 后端也**没有** restore 路由 | 非覆盖缺口（功能未做，恢复走备份，属产品 backlog） |
-| Stoka「补货队列项处置/编辑 缺失(P2)」 | `ResultPage.tsx` 已调用 `PATCH /shortage-worklist/:id`，有负责人/状态编辑与成功/错误反馈 | 假阳性，已覆盖 |
-| Stoka「船期入仓提醒通知 缺失(P3)」 | `ShipmentPage.tsx` 已调用 `POST /shipments/:id/inventory-reminder/notify`，有提醒横幅、确认到货、暂不处理和结果反馈 | 假阳性，已覆盖 |
+## 分应用核对与修复
 
-→ 治理结论：**「后端有能力但前端没入口」的真实缺口远少于初版报告。** 真正高价值的工程是 UI 统一化（Goal A+B），不是补后端覆盖入口。2026-07-01 复核后，Stoka 补货队列处置和船期入仓提醒均已确认有前端入口；本轮实际修复包含 Stoka 备份恢复确认从 `window.prompt` 收敛到共享确认弹窗，以及计划/订单对象历史下钻。
-
-## 1. 覆盖判断汇总
-
-| Status | 计数（已复核口径） | 说明 |
-|---|---:|---|
-| Covered | 绝大多数核心能力 | 四应用核心业务流均有可用前端入口 |
-| Partial | 0（当前已确认范围） | 计划/订单对象历史下钻已补齐并验证为 Covered |
-| Missing | 0（当前已确认范围） | 本轮未确认后端用户能力完全无入口 |
-| Unknown | 少量低置信项（仅初版 agent 声称，未独立确认） | 需 Codex Agent 6 定点复核，不得当作已确认缺口 |
-
-**没有 P0 覆盖缺口。** 四个应用的核心流程（FormDesk 制单→导出、Stoka 计划→订单→船期→库存→覆盖率、Seal 建案→上传→盖章→归档、PassAuth 登录→账号/权限管理）均端到端可用。
-
-## 2. 已复核确认的覆盖缺口与本轮修复（Top）
-
-| Rank | App | Backend Capability | Backend Evidence | Expected FE Entry | Actual FE | Coverage | Severity | User Impact | Needs Codex |
-|---|---|---|---|---|---|---|---|---|---|
-| 1 | Stoka | 备份恢复确认 | `backupRoutes.ts` `POST /backups/:id/restore` 要求 `confirmation === '确认恢复'` | 高风险恢复必须使用共享确认弹窗、typed confirmation、成功/失败反馈 | 修复前 `SystemSettingsPage.tsx` 使用 `window.prompt`；本轮已迁移到 `useConfirmDialog`，保留 typed confirmation 和后端确认文本 | Covered | P2 UX | 恢复覆盖业务数据，浏览器原生 prompt 与统一 UI/Modal 规则不一致 | 已修复 |
-| 2 | Stoka | 单条计划/订单的变更历史下钻 | `operationLogRoutes.ts` 支持成对校验的 `objectType` / `objectId` 过滤 | 行内「查看历史」下钻到该对象审计 | 客户计划和客户订单行均提供对象级历史 Modal，使用绑定参数的过滤接口 | Covered | P3 已修复 | 不再需要在全局总表翻找 | 已修复 |
-
-> 说明：`POST /inventories/align`、`/customer-orders/feasibility`、`/shipments/bulk`、`/shipments/calculate-dates`、`/calculation/run?today=`、`/internal/*`、`/health` 等属**内部/辅助/服务间**能力，按设计无需独立前端入口（详见 §4），不计为缺口。
-
-## 3. 分应用覆盖结论
-
-- **Stoka**（深度审计）：导入(模板→预检→确认)、批量删除、角色/客户范围过滤、计算引擎(手动+自动)、备份/恢复(含共享确认弹窗)、操作日志、计划/订单对象历史下钻、计算历史 diff、补货队列处置、船期入仓提醒均已覆盖。
-- **FormDesk**：复核后核心与配置面板（签章预设、客户分配、主数据 CRUD、双面 PDF 导出）均有入口。初版报告的 P1 缺口为假阳性。剩余 Unknown 项需定点复核而非默认补建。
-- **Seal**：建案、文件上传(审批截图/合同)、PDF 预览盖章、图层保存、归档校验、资产/文件夹 CRUD 均有入口。初版 P0/P1 缺口为假阳性。
-- **PassAuth/platform**：登录、账号 CRUD、状态启停、密码重置/临时密码、模块授权、业务权限转发(FormDesk 客户权限 / Stoka 角色与默认客户)、登录记录、系统连接、权限调试均在 IdManager/相关组件实现。
-
-## 4. 按设计无需前端入口（不计缺口）
-
-按治理规则，以下能力标注豁免原因：
-
-| Capability | 豁免原因 |
-|---|---|
-| `/internal/*`（各应用平台内部 profile/health/module-access） | service-to-service / 平台内部，前端不可达 |
-| `POST /inventories/align`、`/customer-orders/feasibility`、`/shipments/bulk`、`/shipments/calculate-dates` | 内部辅助/被导入与表单计算调用，非独立用户动作 |
-| `GET /allocations`、`/shortages`、`/alerts`（原始计算结果） | 经覆盖率/全盘透视视角呈现，不直接暴露原始表 |
-| `DELETE /auth/permission-debug`、`POST /calculation/run?today=` | 调试/模拟，非生产用户入口 |
-| 密码哈希、会话令牌、限流、PDF 渲染/盖章异步服务 | 安全/系统级，不应有前端入口 |
-
-## 5. 交付 Codex 的覆盖类任务（次优先，UI 统一化优先于此）
-
-| 任务 | 范围 | 优先级 | 前置 |
+| App | 后端核对范围 | 前端对照及本轮结果 | 可重复证据 |
 |---|---|---|---|
-| 定点复核 Unknown 项（Codex Agent 6） | formdesk/seal/platform | 治理 | 用 file:line 确认是真缺口再决定是否补建，禁止默认补建 |
-| 单对象审计历史下钻 | Stoka 计划/订单行 | P3 已完成 | 使用成对校验的 `objectType` / `objectId` 过滤并复用操作日志表格 |
+| PassAuth | 账号、模块授权、内部 profile 桥接、管理员写入锁及失败回滚 | 修复权限读取期间并发 provisioning 提前释放管理员锁；前端保留 committed / retryable 等错误元数据。写入已提交但后续读取失败时明确提示刷新核对，保留草稿，不自动重复写入 | 后端 atomicWrites.test.ts；前端 api.test.tsx、App.test.tsx |
+| FormDesk | 客户/车辆/签章资料、文档解析与 PDF、客户权限 | 未知运行异常返回安全 500；已知车辆组冲突仍为可操作的 400；前端过滤技术详情但保留中文业务提示，包括带 PNG/JPEG 的文件类型说明 | 后端 createApp.test.ts；前端 api/client.test.ts、App.test.tsx |
+| Stoka | 飞书记录身份、计划/订单同步、每周在途、库存、计算参数、已退役写入口 | 新增真实 PostgreSQL 同记录并发同步回归。当前事务先更新同步设置记录，会串行化并发同步请求的后续写入；本轮未复现重复记录，因此未增加锁或唯一索引迁移。该回归需显式配置专用测试数据库，未配置时跳过。保留不同飞书记录身份，不恢复手动订单和订单 Excel 导入 | 后端 feishuBitableConcurrency.postgres.test.ts、feishuBitableOrderIdentity.test.ts、shipmentWeeklySchedule.test.ts |
+| Seal | 文件上传/转换、资产、用印/归档、飞书导入、归属权限 | 未知运行异常返回安全 500；保留受信业务错误，安全映射 JSON/上传错误；前端技术错误过滤与 FormDesk 同样覆盖合法业务提示 | 后端 createApp.test.ts；前端 api/client.test.ts |
+| Expenses | 发票批次、分类/金额、所有权、导出和提交 | 关闭已退役的逐发票 reimbursement_person 写入，公共 DTO 不再携带该字段。报销人继续取登录身份，历史数据库列和数据保留。纠正 README 中跨 App OCR 及旧规则导入的过时描述 | 后端 createApp.test.ts、repository.test.ts；前端 Workbench / SubmissionReviewModal 测试 |
+| Richer | 合同分类、执行依据、所有权、结算/金额、报表、受保护业务删除 | 已核对路径未确认需要修改的后端模型缺陷；前端负责人和关联记录改用业务标签，同日期/数量且无编号的记录仍可区分，完整 ID 留在可展开的审计详情中 | 后端 businessRoutes.test.ts、postgresIntegration.test.ts；前端 App.test.tsx、BusinessDealRecords.test.tsx |
+| Calculator | 场景持久化、输入校验、计算/敏感金额、权限 | 本轮未确认需改动的缺陷，保留现有场景及费用行功能 | 前后端现有计算、场景及权限测试 |
 
-## 6. 防回归（写入治理文档）
+测试路径分别位于 `backend/apps/<app>/server/`、`backend/apps/<app>/tests/integration/` 及 `frontend/apps/<app>/src/`；具体运行结果见下方验证记录。
 
-- 新增后端能力必须判断是否需要前端入口；不需要的必须标注豁免原因（internal / system job / admin only / service-to-service / deprecated / future / feature flag / permission gated）。
-- 覆盖审计必须**读到表单/弹层实现**再判 Missing；大文件应用禁止以「未在摘要中看到」当作「不存在」（本次假阳性教训）。
-- 详见 [BACKEND_FRONTEND_COVERAGE_STRATEGY.md](BACKEND_FRONTEND_COVERAGE_STRATEGY.md)。
+## 持续有效的覆盖结论
+
+| 能力 | 状态 | 当前实现 |
+|---|---|---|
+| Stoka 计划/订单对象历史 | Covered | 前端 PlanEntrySection.tsx 与 OrderEntrySection.tsx 打开 OperationHistoryDialog.tsx；按成对 objectType / objectId 调用 operation-logs，并受操作日志权限与客户范围保护 |
+
+该对象历史入口已在此前迭代完成，本轮保留并通过现有前后端回归；它不属于本轮新增修复，也不会随手工订单录入退役而删除。
+
+## 退役、兼容与系统入口
+
+| 入口/模型 | 当前解释与前端要求 |
+|---|---|
+| `/trada/fapiao/*`、`/trada/fapiaorule/*` | 已退役应用的 404 门禁；不得恢复应用或跳转 Expenses。manifest 与退役测试是边界证据 |
+| Stoka 手工 `POST /customer-orders`、订单模板/Excel 预览与确认 | 当前返回 410，前端使用飞书同步；不为这些保护入口补建按钮 |
+| Stoka 计划/订单本地删除 | 当前返回 410，删除应在飞书源记录处理后同步；不能据此把仍有效的订单读取、受控修改与审计一并删除 |
+| Stoka 逐票 `/shipments`、`/shipments/:id` | 当前为 410 保护入口；用户工作流是每周在途快照模板、预览、确认和查询。旧逐票船期操作不得登记为活跃能力 |
+| Stoka `/customer-orders/feasibility` | 仍是受客户范围保护的读取/计算辅助接口；仅因路由名沿用旧名称不足以判定应删除 |
+| 各应用 `/internal/*`、health、会话验证、后台任务 | internal / service-to-service / system job；内部接口不直接增加用户页面，管理能力通过已有账号中心或应用入口呈现 |
+| Expenses 历史 reimbursement_person 列 | 兼容存量存储，已退出当前公共读写契约；不可为清理模型而删除历史数据 |
+
+## 误判纠正与后续要求
+
+- Expenses 的 candidate.key / matched_item_type_keys 在当前分类模型中是可读业务分类名。不能仅因属性名含 key 就改成“分类 1”而丢失业务信息。
+- PassAuth 页面/功能权限已显示 item.label；旧审计称其逐行展示权限技术 key 的结论不适用于当前代码。
+- FormDesk、Seal 的管理员集成字段可能需要真实外部 ID；技术配置名称与普通业务页泄露数据库错误是不同问题，不能盲目移除。
+- 新增字段、动作、权限、错误码、异步任务须检查实际前端入口及失败反馈；内部或退役入口须登记原因。未确认的覆盖缺口不得通过恢复旧业务流程解决。
+- 验证执行与本地验收记录见 [本轮验证记录](BUG_AUDIT_2026-09-06.md)。

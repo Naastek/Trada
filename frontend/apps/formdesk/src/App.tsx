@@ -2216,7 +2216,7 @@ function DraftWorkbench({
       })
       onToast('合同已同步到合同资料。', 'success')
     } catch (error) {
-      onToast(error instanceof Error ? error.message : '合同同步失败。', 'error')
+      onToast(requestErrorMessage(error, '合同同步失败。'), 'error')
     }
   }
 
@@ -2609,7 +2609,7 @@ function DraftWorkbench({
       onRawInputDirtyChange(false)
       onToast(`${deliveryCount + 1} 份 PDF 已导出，制单台已清空。`, 'success')
     } catch (error) {
-      onToast(error instanceof Error ? error.message : '导出失败', 'error')
+      onToast(requestErrorMessage(error, 'PDF 导出失败。'), 'error')
     }
   }
 
@@ -3895,7 +3895,7 @@ function SettingsWorkspace({
         imageData,
       }))
     } catch (error) {
-      onToast(error instanceof Error ? error.message : '图片读取失败', 'error')
+      onToast(requestErrorMessage(error, '图片读取失败。'), 'error')
     }
   }
 
@@ -3916,7 +3916,7 @@ function SettingsWorkspace({
         },
       }))
     } catch (error) {
-      onToast(error instanceof Error ? error.message : '用章图片读取失败', 'error')
+      onToast(requestErrorMessage(error, '用章图片读取失败。'), 'error')
     }
   }
 
@@ -4554,7 +4554,7 @@ function AccountsWorkspace({
     try {
       setSignatureImage(await readOptimizedSigningImage(file, 'signature'))
     } catch (error) {
-      onToast(error instanceof Error ? error.message : '签名图片读取失败。', 'error')
+      onToast(requestErrorMessage(error, '签名图片读取失败。'), 'error')
     }
   }
 
@@ -4583,7 +4583,7 @@ function AccountsWorkspace({
       onBootstrapChange(payload)
       onToast('签名已更新。', 'success')
     } catch (error) {
-      onToast(error instanceof Error ? error.message : '签名保存失败。', 'error')
+      onToast(requestErrorMessage(error, '签名保存失败。'), 'error')
     } finally {
       setIsSaving(false)
     }
@@ -4964,7 +4964,7 @@ export default function App() {
       setNeedsLogin(false)
       pushToast('已回到默认账号。', 'success')
     } catch (error) {
-      pushToast(error instanceof Error ? error.message : '退出模拟失败。', 'error')
+      pushToast(requestErrorMessage(error, '退出模拟失败。'), 'error')
     } finally {
       setPermissionDebugExiting(false)
     }

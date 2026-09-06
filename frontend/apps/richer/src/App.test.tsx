@@ -1099,6 +1099,44 @@ describe('Richer management accounting workspace', () => {
     for (const path of Object.keys(responses).filter((path) => path !== `${API}/settings/api` && path !== `${API}/customer-titles`)) expect(fetch).toHaveBeenCalledWith(path, expect.any(Object))
     expect(screen.getAllByText(/全局范围/).length).toBeGreaterThan(0)
   })
+  it('uses a business-facing label for an audited execution without a reference', async () => {
+    const anonymousExecutionId = '12345678-1234-4234-8234-123456789abc'
+    mockApi({
+      [`${API}/executions`]: { executions: [{ ...execution, id: anonymousExecutionId, reference: '' }] },
+      [`${API}/legal-contracts`]: { legalContracts: [effectivePurchaseContract, saleContract] },
+      [`${API}/audit`]: { auditEvents: [
+        { id: 'audit-anonymous-execution', action: 'execution.posted', actorAuthUserId: 'u-1', targetType: 'execution', targetId: anonymousExecutionId, reason: 'Richer business operation', createdAt: '2026-09-06T00:00:00Z' },
+        { id: 'audit-execution-basis', action: 'execution_basis.completed', actorAuthUserId: 'u-1', targetType: 'execution_basis', targetId: purchaseBasis.id, reason: 'Richer business operation', createdAt: '2026-09-06T00:01:00Z' },
+      ] },
+    })
+    render(<App />)
+
+    await screen.findByText('预估经营毛利')
+    fireEvent.click(screen.getByRole('button', { name: '权限与审计' }))
+
+    expect(await screen.findByText('未填写订单参考号 · 2026-08-02 · 10.000 · 业务 TD-001')).toBeInTheDocument()
+    expect(screen.getAllByText('记录标识')).toHaveLength(2)
+    expect(screen.getByText(anonymousExecutionId)).toBeInTheDocument()
+    expect(screen.getByText('完成执行依据')).toBeInTheDocument()
+    expect(screen.getByText('PO-Q-001')).toBeInTheDocument()
+  })
+  it('gives colliding blank-reference freight choices distinct controlled record numbers', async () => {
+    const firstId = '12345678-1234-4234-8234-123456789aca'
+    const secondId = '12345678-1234-4234-8234-123456789acb'
+    mockApi({ [`${API}/executions`]: { executions: [firstId, secondId].map((id) => ({ ...execution, id, reference: '' })) } })
+    render(<App />)
+
+    await screen.findByText('预估经营毛利')
+    fireEvent.click(navButton('业务地图'))
+    fireEvent.click(screen.getByRole('button', { name: '广州客户集团 展开' }))
+    fireEvent.click(screen.getByRole('button', { name: '华南现货 展开' }))
+    fireEvent.click(screen.getByRole('button', { name: /TD-001 · 标准铜精矿/ }))
+    fireEvent.click(screen.getByRole('tab', { name: '订单与费用' }))
+    fireEvent.click(screen.getByRole('button', { name: '录入运费' }))
+
+    expect(await screen.findByText('未填写订单参考号 · 2026-08-02 · 10.000 · 业务 TD-001 · 记录号 1234-CA')).toBeInTheDocument()
+    expect(screen.getByText('未填写订单参考号 · 2026-08-02 · 10.000 · 业务 TD-001 · 记录号 1234-CB')).toBeInTheDocument()
+  })
   it('uses the shared desktop sidebar layout and footer chrome', async () => {
     mockApi(); const { container } = render(<App />)
     await screen.findByText('预估经营毛利')

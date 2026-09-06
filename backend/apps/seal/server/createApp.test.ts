@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PDFDocument, PDFName, PDFRawStream } from 'pdf-lib'
 
 import { createApp } from './createApp.js'
+import { HttpError } from './httpError.js'
 import { FeishuApprovalImporter, type FeishuApiClient, type FeishuConnectionConfig } from './feishuIntegration.js'
 import { createFeishuStore } from './feishuStore.js'
 import { createRasterPreviewPdfRenderer } from './previewPdf.js'
@@ -44,6 +45,35 @@ describe('Seal API', () => {
     await testServers.closeAll()
     repository.close()
     await rm(runtimeDir, { force: true, recursive: true })
+  })
+
+  it('returns safe 500 errors for unexpected repository failures while preserving HttpError validation', async () => {
+    const actor = { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' }
+    const app = await createTestApp(repository, { authOverride: actor })
+
+    vi.spyOn(repository, 'createCase').mockImplementationOnce(() => {
+      throw new Error('SQLITE_CONSTRAINT: /private/seal/cases.sqlite')
+    })
+    const unexpected = await request(app).post('/api/cases').send({ title: '安全回归合同', sealReason: '验证异常处理' }).expect(500)
+    expect(unexpected.body).toEqual({ message: 'Seal 服务暂时不可用，请稍后重试。' })
+
+    vi.spyOn(repository, 'createCase').mockImplementationOnce(() => {
+      throw new HttpError(409, '用印任务已存在')
+    })
+    await request(app).post('/api/cases').send({ title: '安全回归合同', sealReason: '验证异常处理' }).expect(409, {
+      message: '用印任务已存在',
+    })
+
+    await request(app)
+      .post('/api/cases')
+      .set('Content-Type', 'application/json')
+      .send('{"title":')
+      .expect(400, { message: '请求内容格式无效' })
+
+    await request(app)
+      .post('/api/assets')
+      .attach('unexpectedFileField', Buffer.from('test'), { contentType: 'image/png', filename: 'test.png' })
+      .expect(400, { message: '上传内容无效' })
   })
 
   it('rejects malformed geometry before changing persisted layers', async () => {

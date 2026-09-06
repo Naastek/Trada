@@ -2265,6 +2265,35 @@ describe('PassAuth UI', () => {
     expect(screen.queryByText(/账号设置已保存|模块访问开关已保存/i)).not.toBeInTheDocument()
   })
 
+  it('shows the committed outcome when account synchronization fails after saving', async () => {
+    const baseFetch = mockFetchForAdmin()
+    let writes = 0
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = mockedPassAuthApiPath(input)
+      if (url === '/api/passauth/accounts/auth-user-operator/profile' && init?.method === 'PATCH') {
+        writes += 1
+        return jsonResponse({
+          message: '账号资料同步需要人工核对，请稍后重试',
+          committed: true,
+          retryable: false,
+        }, { status: 503 })
+      }
+      return baseFetch(url, init)
+    })
+    const user = userEvent.setup()
+    render(<App />)
+    await openPermissionManagement(user)
+    const dialog = await openAccountDetail(user, 'operator')
+    await user.clear(within(dialog).getByLabelText(/^显示名$/i))
+    await user.type(within(dialog).getByLabelText(/^显示名$/i), '已提交显示名')
+    await user.click(within(dialog).getByRole('button', { name: /^确认保存$/i }))
+
+    expect(await screen.findByText(/账号操作已提交.*请勿重复保存/)).toBeInTheDocument()
+    expect(within(dialog).getByLabelText(/^显示名$/i)).toHaveValue('已提交显示名')
+    expect(screen.queryByText(/账号设置已保存/)).not.toBeInTheDocument()
+    expect(writes).toBe(1)
+  })
+
   it('prompts before switching accounts with unsaved shared changes', async () => {
     mockFetchForAdmin()
     const user = userEvent.setup()

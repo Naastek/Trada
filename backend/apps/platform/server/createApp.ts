@@ -605,6 +605,19 @@ async function modulePermissionResult<T>(request: () => Promise<T>): Promise<Mod
   }
 }
 
+async function settleAllBeforeThrowing<T extends readonly unknown[] | []>(
+  values: T,
+): Promise<{ -readonly [P in keyof T]: Awaited<T[P]> }> {
+  const results = await Promise.allSettled(values)
+  for (const result of results) {
+    if (result.status === 'rejected') throw result.reason
+  }
+
+  return results.map((result) => (result as PromiseFulfilledResult<unknown>).value) as unknown as {
+    -readonly [P in keyof T]: Awaited<T[P]>
+  }
+}
+
 function moduleLabel(moduleKey: ModuleKey) {
   return getTradaApp(moduleKey).label
 }
@@ -2181,7 +2194,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   app.get('/api/passauth/accounts/:id/business-permissions', async (request, response) => {
     const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
     response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
-      const [formdesk, stoka, seal, richer] = await Promise.all([
+      const [formdesk, stoka, seal, richer] = await settleAllBeforeThrowing([
         moduleAdminClient
           ? modulePermissionResult(async () => {
               let currentAccount = account
@@ -2274,7 +2287,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   app.get('/api/passauth/accounts/:id/module-access-status', async (request, response) => {
     const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
     response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
-      const statuses = await Promise.all(MODULE_KEYS.map(async (moduleKey) => [
+      const statuses = await settleAllBeforeThrowing(MODULE_KEYS.map(async (moduleKey) => [
         moduleKey,
         await moduleAccessStatusForModule(moduleKey, repository, moduleAdminClient, account, actor),
       ] as const))

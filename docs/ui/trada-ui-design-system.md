@@ -641,14 +641,14 @@ Stoka 用户客户范围属于 Stoka 本地业务权限。它可以显示在 Sto
 | Stoka | 列筛选、排序、合计行体验 | — | 已落地——库存表与周度到港表支持逐列筛选/排序，合计跟随筛选结果并固定在表底 |
 | Stoka | 上传预检自动触发 | — | 由并行任务在 `useXlsxImport` 落地，本次文档中的导入流程规则由该任务同步更新 |
 | FormDesk | 无权限页标题硬编码英文 `FormDesk access denied`，侧栏品牌副标题英文 `Document Desk`，与其它六个 App 的中文短动作规范不一致 | Low | 已修复——改为“暂无 FormDesk 访问权限”/“制单”，并同步更新 `App.test.tsx` |
-| FormDesk | 合同同步、PDF 导出、签名等多处失败路径把 `error.message` 直接展示给用户 | High | 留待后续——涉及分散在整份 `App.tsx` 的多处错误处理点，建议后续按错误码/错误文案映射表统一整理，不适合本次“小而聚焦”改动 |
-| Seal | 飞书导入失败卡片、多处 `setError(...message)` 直出后端异常原文 | High | 留待后续 |
+| FormDesk | 合同同步、PDF 导出、签名等多处失败路径把 `error.message` 直接展示给用户 | High | 2026-09-06 已修复——后端未知异常统一安全 500，前端统一过滤技术详情并保留可操作的中文业务提示；客户端和路由均有回归 |
+| Seal | 飞书导入失败卡片、多处 `setError(...message)` 直出后端异常原文 | High | 2026-09-06 已修复——后端未知异常安全响应，前端统一过滤技术详情；保留合法中文业务提示及上传校验 |
 | Seal | 飞书配置页出现“控件 ID”“飞书用户 ID”等技术术语 | Medium | 留待后续——该页面是管理员配置页，是否简化需要产品判断，不属于本次可单方面改写的明显缺陷 |
-| Expenses | 主工作区（报销工作台、提交核对弹窗）展示 `matched_item_type_keys`、`candidate.key` 等技术 key，而非纯业务分类名 | High | 留待后续——涉及文件正被并行的“上传预检自动触发”任务修改，本次未触碰以避免冲突 |
+| Expenses | 原审计将 `matched_item_type_keys`、`candidate.key` 判为技术标识泄露 | — | 2026-09-06 复核纠正——当前值是可读业务分类名，保留分类信息，不用序号替代业务名称 |
 | Expenses | PDF 预览失败使用自定义 `role="alert"` 区块而非 `@trada/ui/states` `ErrorState` | Medium | 留待后续 |
-| Richer | 业务负责人、对账明细关联、运费下拉在缺显示名/编号时回退展示裸 `authUserId` 或截断 UUID | High | 留待后续——`App.tsx` 正被并行的“上传预检自动触发”任务修改，本次未触碰以避免冲突 |
+| Richer | 业务负责人、对账明细关联、运费下拉在缺显示名/编号时回退展示裸 `authUserId` 或截断 UUID | High | 2026-09-06 已修复——使用业务名称、编号、日期和数量；同标签记录用受控记录号区分，完整 ID 保留在展开的审计详情 |
 | Richer | 合同/业务行操作菜单手写 `role="dialog"` portal，未走共享 `Modal` | Medium | 留待后续 |
-| Platform | 账号详情页“页面/功能权限”编辑器逐行展示原始权限 `item.key`（如 `inventory.view`） | High | 留待后续——是否需要为管理员保留可核对的技术标识需要产品判断，本次不单方面移除 |
+| Platform | 原审计称“页面/功能权限”编辑器逐行展示原始 `item.key` | — | 2026-09-06 复核纠正——当前 IdManager 已展示 `item.label`，无此待修问题 |
 | Platform | 账号详情抽屉手写 `role="dialog"` 而非共享 `Modal`；Stoka/FormDesk 角色选择使用原生 `<input type="radio">` | High/Medium | 留待后续——原生 `radio` 需要先在 `@trada/ui` 补齐单选组件才能统一迁移，属于新增共享组件决策，不在本次审计任务授权范围内 |
 | Calculator | 本次审计未发现明显违规 | — | — |
 

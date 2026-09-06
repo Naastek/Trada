@@ -587,6 +587,34 @@ function labelOfDeal(deals: TradeDeal[], id: string) {
   const row = deals.find((deal) => deal.id === id);
   return row ? `${row.customerGroupName ?? row.customerName ?? "历史业务未绑定客户集团"} · ${row.category} · ${row.productName ?? "历史品名"}` : "—";
 }
+function controlledRecordNumber(id: string, peerIds: string[]) {
+  const compact = id.replaceAll("-", "").toUpperCase();
+  const prefix = compact.slice(0, 4);
+  for (let suffixLength = 2; suffixLength <= compact.length; suffixLength += 1) {
+    const candidate = `${prefix}-${compact.slice(-suffixLength)}`;
+    const conflicts = peerIds.some((peerId) => peerId !== id && `${peerId.replaceAll("-", "").toUpperCase().slice(0, 4)}-${peerId.replaceAll("-", "").toUpperCase().slice(-suffixLength)}` === candidate);
+    if (!conflicts) return candidate;
+  }
+  return compact;
+}
+function executionPrimaryLabel(row: Execution, deals: TradeDeal[]) {
+  if (row.reference.trim()) return row.reference.trim();
+  const businessCode = deals.find((deal) => deal.id === row.dealId)?.code;
+  return ["未填写订单参考号", formatBusinessDate(row.executionDate), formatQuantity(row.quantity), businessCode ? `业务 ${businessCode}` : null]
+    .filter((value): value is string => Boolean(value))
+    .join(" · ");
+}
+function labelOfExecution(executions: Execution[], id: string, deals: TradeDeal[] = []) {
+  const row = executions.find((execution) => execution.id === id);
+  if (!row) return "订单已不可见";
+  const primary = executionPrimaryLabel(row, deals);
+  const peers = executions.filter((execution) => executionPrimaryLabel(execution, deals) === primary);
+  return peers.length > 1 ? `${primary} · 记录号 ${controlledRecordNumber(row.id, peers.map((execution) => execution.id))}` : primary;
+}
+function labelOfSettlementPeriod(periods: SettlementPeriod[], id: string) {
+  const row = periods.find((period) => period.id === id);
+  return row ? `${row.periodStart} 至 ${row.periodEnd}` : "对账期已不可见";
+}
 
 function labelOfContractProducts(products: Product[], contract: LegalContract, deals: TradeDeal[]) {
   const fallbackProductId = deals.find((deal) => deal.id === contract.dealId)?.productId;
@@ -644,6 +672,42 @@ function labelOfOwner(boot: Bootstrap, authUserId: string) {
     boot.profiles.find((profile) => profile.authUserId === authUserId)
       ?.displayName ?? "已停用账号"
   );
+}
+function labelOfAuditTarget(boot: Bootstrap, targetType: string, targetId: string) {
+  if (targetType === "trade_deal") return boot.deals.find((deal) => deal.id === targetId)?.code ?? "业务已不可见";
+  if (targetType === "execution") return labelOfExecution(boot.executions, targetId, boot.deals);
+  if (targetType === "freight_order") return boot.freightOrders.find((row) => row.id === targetId)?.reference.trim() || "未填写运费单参考号";
+  if (targetType === "settlement_period") return labelOfSettlementPeriod(boot.settlementPeriods, targetId);
+  if (targetType === "legal_contract") return boot.legalContracts.find((row) => row.id === targetId)?.contractNumber ?? "合同已不可见";
+  if (targetType === "contract_link") {
+    const row = boot.contractLinks.find((link) => link.id === targetId);
+    if (!row) return "合同关联记录已不可见";
+    const purchase = boot.legalContracts.find((contract) => contract.id === row.purchaseContractId)?.contractNumber ?? "采购合同已不可见";
+    const sale = boot.legalContracts.find((contract) => contract.id === row.saleContractId)?.contractNumber ?? "销售合同已不可见";
+    return `${purchase} / ${sale}`;
+  }
+  if (targetType === "execution_basis") {
+    const row = boot.legalContracts.flatMap((contract) => contract.executionBases).find((basis) => basis.id === targetId);
+    return row?.basisNumber || "执行依据已不可见";
+  }
+  if (targetType === "price_interval") {
+    const row = boot.legalContracts.flatMap((contract) => contract.executionBases).flatMap((basis) => basis.priceIntervals.map((interval) => ({ basis, interval }))).find(({ interval }) => interval.id === targetId);
+    return row ? `${row.basis.basisNumber} · ${formatBusinessDate(row.interval.startDate ?? undefined)} 至 ${formatBusinessDate(row.interval.endDate ?? undefined)}` : "报价区间已不可见";
+  }
+  if (targetType === "other_cost") return boot.otherCosts.find((row) => row.id === targetId)?.label.trim() || "其他成本记录已不可见";
+  if (targetType === "contract_amount_item") return boot.legalContracts.flatMap((contract) => contract.amountItems ?? []).find((item) => item.id === targetId)?.reason || "合同附加金额记录已不可见";
+  if (targetType === "document") return boot.documents.find((row) => row.id === targetId)?.fileName ?? "资料已不可见";
+  if (targetType === "party") return labelOfParty(boot.parties, targetId);
+  if (targetType === "customer_title") return boot.customerTitles?.find((row) => row.id === targetId)?.name ?? "客户抬头已不可见";
+  if (targetType === "own_entity") return labelOfOwnEntity(boot.ownEntities, targetId);
+  if (targetType === "category") return boot.categories.find((row) => row.id === targetId)?.name ?? "品类已不可见";
+  if (targetType === "product") return boot.products.find((row) => row.id === targetId)?.name ?? "产品已不可见";
+  if (targetType === "business_portfolio") return boot.businessPortfolios.find((row) => row.id === targetId)?.name ?? "业务组已不可见";
+  if (targetType === "customer_group") return boot.customerGroups.find((row) => row.id === targetId)?.name ?? "客户集团已不可见";
+  if (targetType === "reporting_projection") return "经营报表投影";
+  if (targetType === "system_setting") return "系统设置";
+  if (targetType === "richer_profile") return labelOfOwner(boot, targetId);
+  return "历史记录已不可见";
 }
 function errorMessage(cause: unknown) {
   return cause instanceof Error ? cause.message : "请求失败，请稍后重试。";
@@ -2245,9 +2309,21 @@ function SettingsView({ boot, onReload }: { boot: Bootstrap; onReload: () => voi
 function AccessView({ boot }: { boot: Bootstrap }) {
   const actionLabels: Record<string, string> = {
     "trade_deal.created": "创建业务",
+    "trade_deal.updated": "更新业务",
+    "trade_deal.archived": "归档业务",
+    "trade_deal.deleted": "删除业务",
     "trade_deal.terms_versioned": "新增条款版本",
     "execution.posted": "登记订单",
+    "execution_basis.created": "创建执行依据",
+    "execution_basis.updated": "更新执行依据",
+    "execution_basis.completed": "完成执行依据",
+    "price_interval.created": "新增报价区间",
     "freight.allocated": "分摊运费",
+    "other_cost.created": "新增其他成本",
+    "other_cost.reconciled": "核对其他成本",
+    "contract_link.created": "关联采销合同",
+    "contract_link.deleted": "解除采销合同关联",
+    "contract_amount_item.created": "新增合同附加金额",
     "settlement_period.created": "创建结算周期",
     "settlement_period.review_started": "提交结算核对",
     "settlement.confirmed": "确认结算",
@@ -2257,16 +2333,37 @@ function AccessView({ boot }: { boot: Bootstrap }) {
     "document.versioned": "更新资料版本",
     "party.created": "创建往来单位",
     "party.updated": "更新往来单位",
+    "party.deleted": "删除往来单位",
+    "customer_group.created": "创建客户集团",
+    "customer_group.updated": "更新客户集团",
+    "customer_group.deleted": "删除客户集团",
+    "business_portfolio.created": "创建业务组",
+    "business_portfolio.updated": "更新业务组",
+    "business_portfolio.deleted": "删除业务组",
+    "customer_title.created": "创建客户抬头",
+    "customer_title.updated": "更新客户抬头",
+    "customer_title.deleted": "删除客户抬头",
     "own_entity.created": "创建自有主体",
     "own_entity.updated": "更新自有主体",
+    "own_entity.deleted": "删除自有主体",
     "category.created": "创建品类",
     "category.updated": "更新品类",
+    "category.deleted": "删除品类",
     "product.created": "创建产品",
     "product.updated": "更新产品",
+    "product.deleted": "删除品名",
     "legal_contract.created": "创建合同草稿",
     "legal_contract.revised": "新增合同修订",
     "legal_contract.activated": "启用合同",
     "legal_contract.terminated": "终止合同",
+    "legal_contract.termination_scheduled": "登记合同终止",
+    "legal_contract.rescission_scheduled": "登记合同解约",
+    "legal_contract.deactivated": "停用合同",
+    "legal_contract.reactivated": "重新启用合同",
+    "legal_contract.draft_updated": "更新合同草稿",
+    "legal_contract.deleted": "删除合同",
+    "reporting.rebuilt": "重建经营报表",
+    "verified_profit.declared": "申报已核验利润",
     "api_settings.updated": "更新 API 设置",
   };
   const targetLabels: Record<string, string> = {
@@ -2275,11 +2372,20 @@ function AccessView({ boot }: { boot: Bootstrap }) {
     freight_order: "运费单",
     settlement_period: "结算周期",
     legal_contract: "采购或销售合同",
+    contract_link: "采销合同关联",
+    execution_basis: "执行依据",
+    price_interval: "报价区间",
+    other_cost: "其他成本",
+    contract_amount_item: "合同附加金额",
     document: "业务资料",
     party: "往来单位",
+    customer_title: "客户抬头",
     own_entity: "自有主体",
     category: "品类",
     product: "产品",
+    business_portfolio: "业务组",
+    customer_group: "客户集团",
+    reporting_projection: "经营报表投影",
     system_setting: "系统设置",
     richer_profile: "Richer 用户资料",
   };
@@ -2335,7 +2441,13 @@ function AccessView({ boot }: { boot: Bootstrap }) {
                 <td>{labelOfOwner(boot, row.actorAuthUserId)}</td>
                 <td>{actionLabels[row.action] ?? row.action}</td>
                 <td>{targetLabels[row.targetType] ?? row.targetType}</td>
-                <td>{row.targetId.slice(0, 12)}</td>
+                <td>
+                  <div>{labelOfAuditTarget(boot, row.targetType, row.targetId)}</div>
+                  <details>
+                    <summary>记录标识</summary>
+                    <code>{row.targetId}</code>
+                  </details>
+                </td>
                 <td>{reasonLabel(row.reason)}</td>
               </tr>
             ))}
@@ -3334,7 +3446,7 @@ function SettlementsView({
         </p>
       </Panel>
       <Panel title="合同额外金额" titleHint="与订单单价、合同原金额分开对账。">
-        {(boot.legalContracts.flatMap((contract) => (contract.amountItems ?? []).map((item) => ({ contract, item })))).length ? <Table label="合同额外金额对账明细"><thead><tr><th>合同</th><th>发生日期</th><th>类型 / 原因</th><th>应收应付影响</th><th>金额</th><th>状态</th><th>关联</th></tr></thead><tbody>{boot.legalContracts.flatMap((contract) => (contract.amountItems ?? []).map((item) => <tr key={item.id}><td>{contract.contractNumber}</td><td>{formatBusinessDate(item.occurredOn)}</td><td>{item.reason}</td><td>{item.financialEffect === "increase_receivable" ? "增加应收" : item.financialEffect === "decrease_receivable" ? "减少应收" : item.financialEffect === "increase_payable" ? "增加应付" : "减少应付"}</td><td>{formatAmount(item.amount, item.currency)}</td><td>{item.status === "expected" ? "预计" : item.status === "confirmed" ? "已确认" : item.status === "received" ? "已收款" : "已付款"}</td><td>{item.settlementPeriodId ? `对账期 ${item.settlementPeriodId.slice(0, 8)}` : item.executionId ? `订单 ${item.executionId.slice(0, 8)}` : "待关联"}</td></tr>))}</tbody></Table> : <EmptyState title="暂无合同额外金额" message="补偿、违约金、价差或折让登记后，会在这里独立对账。" />}
+        {(boot.legalContracts.flatMap((contract) => (contract.amountItems ?? []).map((item) => ({ contract, item })))).length ? <Table label="合同额外金额对账明细"><thead><tr><th>合同</th><th>发生日期</th><th>类型 / 原因</th><th>应收应付影响</th><th>金额</th><th>状态</th><th>关联</th></tr></thead><tbody>{boot.legalContracts.flatMap((contract) => (contract.amountItems ?? []).map((item) => <tr key={item.id}><td>{contract.contractNumber}</td><td>{formatBusinessDate(item.occurredOn)}</td><td>{item.reason}</td><td>{item.financialEffect === "increase_receivable" ? "增加应收" : item.financialEffect === "decrease_receivable" ? "减少应收" : item.financialEffect === "increase_payable" ? "增加应付" : "减少应付"}</td><td>{formatAmount(item.amount, item.currency)}</td><td>{item.status === "expected" ? "预计" : item.status === "confirmed" ? "已确认" : item.status === "received" ? "已收款" : "已付款"}</td><td>{item.settlementPeriodId ? `对账期 ${labelOfSettlementPeriod(boot.settlementPeriods, item.settlementPeriodId)}` : item.executionId ? `订单 ${labelOfExecution(boot.executions, item.executionId, boot.deals)}` : "待关联"}</td></tr>))}</tbody></Table> : <EmptyState title="暂无合同额外金额" message="补偿、违约金、价差或折让登记后，会在这里独立对账。" />}
       </Panel>
       <Panel
         title="对账单周期"
@@ -3382,16 +3494,13 @@ function SettlementsView({
                           <summary>
                             v{revision.revisionNumber} ·{" "}
                             {formatAmount(revision.totalConfirmedAmount, currency)} ·{" "}
-                            {revision.confirmedByAuthUserId} ·{" "}
+                            {labelOfOwner(boot, revision.confirmedByAuthUserId)} ·{" "}
                             {formatBusinessDate(revision.confirmedAt)}
                           </summary>
                           <ul className="richer-evidence-list">
                             {revision.lines.map((line) => (
                               <li key={line.id}>
-                                {boot.executions.find(
-                                  (execution) =>
-                                    execution.id === line.executionId,
-                                )?.reference || line.executionId.slice(0, 8)}
+                                {labelOfExecution(boot.executions, line.executionId, boot.deals)}
                                 ：预估 {formatAmount(line.estimatedAmount, currency)} /
                                 确认 {formatAmount(line.confirmedAmount, currency)} / 调整{" "}
                                 {formatAmount(line.adjustmentAmount, currency)}
@@ -4065,10 +4174,7 @@ function WorkflowModal({
     .filter((row) => selection.kind !== "freight" || !selection.deal || row.dealId === selection.deal.id)
     .map((row) => ({
     value: row.id,
-    label: `${formatBusinessDate(row.executionDate)} · ${row.reference || row.id} · ${labelOfDeal(
-      boot.deals,
-      row.dealId,
-    )}`,
+    label: labelOfExecution(boot.executions, row.id, boot.deals),
     }));
   const ownerOptions = boot.profiles
     .filter((profile) => profile.role === "sales")
@@ -5631,11 +5737,11 @@ function WorkflowModal({
                 {periodExecutions.map((row) => (
                   <tr key={row.id}>
                     <td>{formatBusinessDate(row.executionDate)}</td>
-                    <td>{row.reference || row.id.slice(0, 8)}</td>
+                    <td>{labelOfExecution(periodExecutions, row.id, boot.deals)}</td>
                     <td>{formatQuantity(row.quantity)}</td>
                     <td>
                       <Field
-                        label={`执行记录 ${row.reference || row.id} 确认金额`}
+                        label={`执行记录 ${labelOfExecution(periodExecutions, row.id, boot.deals)} 确认金额`}
                         required
                         inputMode="decimal"
                         value={confirmedAmounts[row.id] ?? ""}
@@ -5671,9 +5777,7 @@ function WorkflowModal({
               required
               options={periodExecutions.map((row) => ({
                 value: row.id,
-                label: `${formatBusinessDate(row.executionDate)} · ${
-                  row.reference || row.id.slice(0, 8)
-                }`,
+                label: labelOfExecution(periodExecutions, row.id, boot.deals),
               }))}
               value={form.executionId}
               onChange={set("executionId")}

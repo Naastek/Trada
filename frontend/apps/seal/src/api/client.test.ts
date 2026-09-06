@@ -45,6 +45,28 @@ describe('Seal API client URLs', () => {
     expect(fetchMock).toHaveBeenCalledWith('/seal/apiary', expect.objectContaining({ credentials: 'include' }))
   })
 
+  it('keeps concise actionable business errors while hiding server implementation failures', async () => {
+    const { requestErrorMessage } = await import('./client')
+
+    expect(requestErrorMessage(
+      Object.assign(new Error('该飞书批次正在批量归档，请稍后重试'), { status: 409 }),
+      '批量归档失败',
+    )).toBe('该飞书批次正在批量归档，请稍后重试')
+    expect(requestErrorMessage(
+      Object.assign(new Error('Error: SQLITE_BUSY at /private/runtime'), { status: 500 }),
+      '批量归档失败',
+    )).toBe('批量归档失败')
+    expect(requestErrorMessage(
+      Object.assign(new Error('合同文件仅支持 PDF、Word 或 PNG/JPEG 图片'), { status: 400 }),
+      '合同文件上传失败。',
+    )).toBe('合同文件仅支持 PDF、Word 或 PNG/JPEG 图片')
+  })
+
+  it.each(['文件保存失败：/srv/private/contracts/demo.pdf', '文件保存失败：C:\\private\\foo.pdf', '保存失败：SQLITE_CONSTRAINT', '保存失败：SQLSTATE 23505', '保存失败：ECONNRESET', '保存失败：TypeError: internal detail'])('hides mixed Chinese technical error detail: %s', async (message) => {
+    const { requestErrorMessage } = await import('./client')
+    expect(requestErrorMessage(new Error(message), '保存失败，请重试。')).toBe('保存失败，请重试。')
+  })
+
   it('treats an authenticated PassAuth account response as a successful refresh', async () => {
     vi.resetModules()
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ account: { username: 'junyu' } }), {

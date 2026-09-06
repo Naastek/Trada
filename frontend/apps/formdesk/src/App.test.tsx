@@ -1215,7 +1215,7 @@ describe('App', () => {
     expect(urls.some((url) => url.endsWith('/trada/stoka/api/auth/login'))).toBe(false)
   })
 
-  it('shows access denied instead of redirecting when PassAuth denies FormDesk access', async () => {
+  it('shows a safe access-denied message instead of redirecting when PassAuth denies FormDesk access', async () => {
     vi.mocked(fetch).mockImplementationOnce(async () => (
       new Response(JSON.stringify({ message: 'FormDesk module access denied' }), { status: 403 })
     ))
@@ -1223,7 +1223,7 @@ describe('App', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '暂无 FormDesk 访问权限' })).toBeInTheDocument()
-    expect(screen.getByText('FormDesk module access denied')).toBeInTheDocument()
+    expect(screen.queryByText('FormDesk module access denied')).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '使用 PassAuth 登录' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '登录' })).not.toBeInTheDocument()
   })

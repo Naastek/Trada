@@ -2226,6 +2226,103 @@ describe('PassAuth atomic writes', () => {
     }
   })
 
+  it.each([
+    ['business permissions', 'business-permissions'],
+    ['module access status', 'module-access-status'],
+  ] as const)('keeps the admin-operation lock until every %s profile provision settles', async (_label, route) => {
+    createAccount('admin', { isPlatformAdmin: true })
+    const target = createAccount('operator')
+    repository.setModuleGrant(target.id, 'formdesk', true)
+    repository.setModuleGrant(target.id, 'stoka', true)
+    const formDeskReconciliationStarted = deferred()
+    const stokaProvisionStarted = deferred()
+    const releaseStokaProvision = deferred()
+    const secondAdminOperationEntered = deferred()
+    let adminOperationCount = 0
+    const trackedRepository = new Proxy(repository, {
+      get(source, property) {
+        if (property === 'runPlatformAdminOperation') {
+          return (operation: () => Promise<unknown>) => source.runPlatformAdminOperation(async () => {
+            adminOperationCount += 1
+            if (adminOperationCount === 2) secondAdminOperationEntered.resolve()
+            return operation()
+          })
+        }
+        const value = Reflect.get(source, property)
+        return typeof value === 'function' ? value.bind(source) : value
+      },
+    })
+    let formDeskProvisionAttempts = 0
+    const formDeskFailure = async () => {
+      formDeskProvisionAttempts += 1
+      if (formDeskProvisionAttempts === 2) formDeskReconciliationStarted.resolve()
+      throw new ModuleAdminHttpError(502, 'forced profile provision failure')
+    }
+    const stokaProfile = (authUserId: string, input: StokaProfileProvisionInput) => ({
+      authUserId,
+      id: `stoka-${authUserId}`,
+      username: input.username,
+      displayName: input.displayName,
+      role: input.defaultRole,
+      status: 'active' as const,
+      modulePermissions: { mode: 'role-only' as const, role: input.defaultRole, permissions: [] },
+      updatedAt: '2026-07-10T00:00:00.000Z',
+    })
+    const app = createApp(trackedRepository, {
+      moduleAdminClient: {
+        provisionFormDeskProfile: formDeskFailure,
+        getFormDeskProfile: async () => null,
+        getFormDeskPermissions: async () => ({ profile: null, customers: [] }),
+        provisionStokaProfile: async (authUserId: string, input: StokaProfileProvisionInput) => {
+          stokaProvisionStarted.resolve()
+          await releaseStokaProvision.promise
+          return { profile: stokaProfile(authUserId, input), rolePermissions: [] }
+        },
+        getStokaProfile: async (authUserId: string) => stokaProfile(authUserId, {
+          username: 'operator',
+          displayName: 'operator',
+          actorAuthUserId: 'admin',
+          defaultRole: 'dashboard_viewer',
+        }),
+        getStokaPermissions: async (authUserId: string) => ({
+          profile: stokaProfile(authUserId, {
+            username: 'operator',
+            displayName: 'operator',
+            actorAuthUserId: 'admin',
+            defaultRole: 'dashboard_viewer',
+          }),
+          rolePermissions: [],
+          customers: [],
+        }),
+      } as never,
+    })
+    const admin = request.agent(await testServerRegistry.listen(app))
+    await login(admin, 'admin')
+
+    const aggregateRequest = admin
+      .get(`/api/passauth/accounts/${target.id}/${route}`)
+      .then((response) => response)
+    await Promise.all([formDeskReconciliationStarted.promise, stokaProvisionStarted.promise])
+    const labelRequest = admin
+      .put(`/api/passauth/accounts/${target.id}/platform-role-label`)
+      .send({ roleLabel: '排队中的管理员操作' })
+      .then((response) => response)
+
+    try {
+      const enteredBeforeProvisionSettled = await Promise.race([
+        secondAdminOperationEntered.promise.then(() => true),
+        new Promise<false>((resolve) => setTimeout(() => resolve(false), 200)),
+      ])
+      expect(enteredBeforeProvisionSettled).toBe(false)
+    } finally {
+      releaseStokaProvision.resolve()
+    }
+
+    const [aggregateResponse, labelResponse] = await Promise.all([aggregateRequest, labelRequest])
+    expect(aggregateResponse.status).toBe(503)
+    expect(labelResponse.status).toBe(200)
+  })
+
   it('returns a reconciliation-required error and persists sanitized evidence when compensation fails', async () => {
     createAccount('admin', { isPlatformAdmin: true })
     const target = createAccount('operator')

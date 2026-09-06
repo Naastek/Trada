@@ -34,6 +34,25 @@ function createRequestError(message: string, status: number): RequestError {
 
 const requestErrorStatus = browserRequestErrorStatus
 
+const technicalErrorDetail = /(?:error|exception|stack|sqlite|sqlstate|sql|node|errno|econn|enotfound|typeerror|referenceerror|http|undefined|null)/i
+
+// A slash inside a business value (for example PNG/JPEG) is not a filesystem path.
+const absolutePathDetail = /(?:^|[\s：:（(])(?:\/(?:[^/\s]+\/)*[^/\s]+|[A-Za-z]:\\(?:[^\\\s]+\\)*[^\\\s]+)/
+
+export function requestErrorMessage(error: unknown, fallback: string): string {
+  const message = error instanceof Error ? error.message.trim() : ''
+  if (
+    !message ||
+    message.length > 160 ||
+    technicalErrorDetail.test(message) ||
+    absolutePathDetail.test(message)
+  ) {
+    return fallback
+  }
+
+  return /[\u3400-\u9fff]/.test(message) ? message : fallback
+}
+
 function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError'
 }
