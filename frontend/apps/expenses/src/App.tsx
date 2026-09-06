@@ -388,7 +388,7 @@ export default function App() {
       <ModalActions align="end"><Button disabled={!importFile || saving} variant="primary" onClick={() => void startImport()}>确认导入</Button><Button onClick={() => { setRuleTransferOpen(false); setImportFile(null) }}>取消</Button></ModalActions>
     </Modal>
     <Modal className="rule-editor-modal" open={Boolean(editor)} title={editor?.category ? `编辑规则：${editor.category.name}` : '新建分类文件夹'} onClose={() => setEditor(null)}>
-      {editor ? <>{editorError ? <ErrorState message={editorError} /> : null}<FormGrid variant="default"><Field id="rule-name" label="分类名称" readOnly={Boolean(editor.category && !editor.category.is_custom)} value={editor.name} onChange={(value) => setEditor({ ...editor, name: value })} /><SelectField ariaLabel="报销单据 form" label="报销单据 form" options={FORM_OPTIONS} sortOptions={false} value={editor.form} onChange={(value) => setEditor({ ...editor, form: value })} /><Field label="备注" value={editor.note} onChange={(value) => setEditor({ ...editor, note: value })} /></FormGrid><ModalActions align="end"><Button disabled={saving} icon={<Save size={15} />} variant="primary" onClick={() => void saveEditor()}>保存规则</Button><Button onClick={() => setEditor(null)}>取消</Button></ModalActions></> : null}
+      {editor ? <>{editorError ? <ErrorState message={editorError} /> : null}<FormGrid variant="default"><Field id="rule-name" label="分类名称" readOnly={Boolean(editor.category && !editor.category.is_custom)} value={editor.name} onChange={(value) => setEditor({ ...editor, name: value })} /><SelectField ariaLabel="报销单据类型" label="报销单据类型" options={FORM_OPTIONS} sortOptions={false} value={editor.form} onChange={(value) => setEditor({ ...editor, form: value })} /><Field label="备注" value={editor.note} onChange={(value) => setEditor({ ...editor, note: value })} /></FormGrid><ModalActions align="end"><Button disabled={saving} icon={<Save size={15} />} variant="primary" onClick={() => void saveEditor()}>保存规则</Button><Button onClick={() => setEditor(null)}>取消</Button></ModalActions></> : null}
     </Modal>
   </AppShell>
 }
@@ -412,7 +412,7 @@ function RuleTestWorkspace({ state, file, response, error, testing, onFileSelect
         <div className="rule-test-upload-footer"><span>{testing ? '正在识别票面' : file ? <>已选择 <strong>{file.name}</strong></> : '尚未选择文件'}</span>{file && !testing && error && !response ? <Button icon={<FileSearch size={15} />} onClick={onRun}>重新识别</Button> : null}</div>
       </section>
 
-      <aside className="rule-test-guidance" aria-label="测试说明"><h3>本次测试会检查</h3><ul><li><ScanText aria-hidden="true" size={16} /><span><strong>票面文字</strong><small>优先读取 PDF 原文，无有效文字时自动 OCR</small></span></li><li><FolderCheck aria-hidden="true" size={16} /><span><strong>当前分类规则</strong><small>按当前保存的分类文件夹和开票条目匹配</small></span></li><li><FileCheck2 aria-hidden="true" size={16} /><span><strong>分类依据</strong><small>展示命中关键词、置信度和候选分类</small></span></li></ul><p>文件名仅用于展示，不参与分类判断。</p></aside>
+      <aside className="rule-test-guidance" aria-label="测试说明"><h3>本次测试会检查</h3><ul><li><ScanText aria-hidden="true" size={16} /><span><strong>票面文字</strong><small>优先读取 PDF 原文，无有效文字时自动 OCR</small></span></li><li><FolderCheck aria-hidden="true" size={16} /><span><strong>当前分类规则</strong><small>按当前保存的分类文件夹和开票项目匹配</small></span></li><li><FileCheck2 aria-hidden="true" size={16} /><span><strong>分类依据</strong><small>展示命中关键词、置信度和候选分类</small></span></li></ul><p>文件名仅用于展示，不参与分类判断。</p></aside>
     </div>
 
     {error ? <ErrorState message={error} /> : null}

@@ -1812,7 +1812,7 @@ function hasClosureGap(deal: TradeDeal) {
   return deal.status === "active" && Boolean(deal.contractClosureStatus?.reasonCodes.length);
 }
 function ContractClosureSummary({ status, compact = false }: { status?: ContractClosureStatus; compact?: boolean }) {
-  if (!status) return <span className="richer-cell-muted">闭环状态待服务端计算</span>;
+  if (!status) return <span className="richer-cell-muted">闭环状态待确认</span>;
   const relationshipTone = status.relationship === "linked_currently_executable" ? "positive" : "warning";
   return (
     <div className={compact ? "richer-closure-summary richer-closure-summary--compact" : "richer-closure-summary"} aria-label="合同闭环状态">
@@ -1824,7 +1824,7 @@ function ContractClosureSummary({ status, compact = false }: { status?: Contract
   );
 }
 function contractClosureCue(status?: ContractClosureStatus): { label: string; tone: "positive" | "warning" | "neutral" } {
-  if (!status) return { label: "闭环待计算", tone: "neutral" };
+  if (!status) return { label: "闭环待确认", tone: "neutral" };
   if (status.directions.purchase.status === "missing") return { label: "缺采购合同", tone: "warning" };
   if (status.directions.sale.status === "missing") return { label: "缺销售合同", tone: "warning" };
   if (status.directions.purchase.status === "recorded_not_currently_usable") return { label: "采购暂不可执行", tone: "warning" };
@@ -1835,7 +1835,7 @@ function contractClosureCue(status?: ContractClosureStatus): { label: string; to
 }
 function PrimaryClosureNextAction({ deal, boot, onOpen, onContracts, nextAction, onRun }: { deal: TradeDeal; boot: Bootstrap; onOpen: (selection: Selection) => void; onContracts: () => void; nextAction?: BusinessAction; onRun: (action: BusinessAction) => void }) {
   const status = deal.contractClosureStatus;
-  if (!status) return <EmptyState title="下一步待确认" message="合同闭环状态由服务端计算后，会显示当前最优先动作。" />;
+  if (!status) return <EmptyState title="下一步待确认" message="合同闭环状态确认后，将显示当前优先动作。" />;
   const canManageContracts = boot.capabilities.manageContracts && deal.status === "active";
   const purchaseMissing = status.directions.purchase.status === "missing";
   const saleMissing = status.directions.sale.status === "missing";
@@ -1895,7 +1895,7 @@ function BusinessScopeOverview({ boot, deals, title, portfolio, customerGroup, o
     <div className="richer-deal-workspace__body">
       <div className="richer-scope-facts" aria-label="业务范围统计"><span><strong>{deals.length}</strong> 笔业务（进行中 {deals.filter((deal) => deal.status === "active").length}）</span><span><strong>{contracts.length}</strong> 份合同</span><span><strong>{orders.length}</strong> 笔订单</span><span><strong>{settlements.length}</strong> 个对账周期</span></div>
       <section className="richer-scope-analysis" aria-label="范围经营分析"><h3>经营分析与待核对</h3><p>仅覆盖当前账号可见业务。订单预计、合同全周期预计与核实利润分别查看，金额不跨币种或单位合计。</p>
-        <ul><li>{gapDeals.length ? `${gapDeals.length} 笔进行中业务的合同尚未就绪：先补齐采销合同、执行依据、有效价格或采销关系。` : "当前范围没有已知的合同准备缺口。"}{deals.some((deal) => !deal.contractClosureStatus) ? " 部分业务的合同状态仍待服务端计算。" : ""}</li>
+        <ul><li>{gapDeals.length ? `${gapDeals.length} 笔进行中业务的合同尚未就绪：先补齐采销合同、执行依据、有效价格或采销关系。` : "当前范围没有已知的合同准备缺口。"}{deals.some((deal) => !deal.contractClosureStatus) ? " 部分业务的合同状态仍待确认。" : ""}</li>
         <li>{atRisk.length ? `${atRisk.length} 笔已登记订单的预计结果为薄利或亏损，需逐笔核对采购、售价及费用。` : "当前已登记订单的分析中，尚未发现薄利或亏损标记。"}</li>
         <li>{unanalysed.length ? `${unanalysed.length} 笔业务缺少可用的经营结果，不能判断盈利或将利润记为 0。` : "已有结果仍需核对价格覆盖、费用和收付日期，预估不等同于核实。"}</li></ul>
       </section>
@@ -2352,7 +2352,7 @@ function AccessView({ boot }: { boot: Bootstrap }) {
     "category.deleted": "删除品类",
     "product.created": "创建产品",
     "product.updated": "更新产品",
-    "product.deleted": "删除品名",
+    "product.deleted": "删除产品",
     "legal_contract.created": "创建合同草稿",
     "legal_contract.revised": "新增合同修订",
     "legal_contract.activated": "启用合同",
@@ -3256,7 +3256,7 @@ function ContractsView({
         <div className="richer-filters richer-contract-filters">
           {!deal ? <SearchField ariaLabel="搜索合同" placeholder="搜索合同编号、业务或相对方" value={query} onValueChange={setQuery} /> : null}
           <ChoiceSelectControl label="状态" options={[{ value: "all", label: "全部状态" }, { value: "draft", label: "草稿" }, { value: "effective", label: "生效" }, { value: "terminated", label: "已终止" }, { value: "expired", label: "已到期" }, { value: "archived", label: "已归档" }]} selectedValues={[status]} onSelectedValuesChange={(values) => setStatus(values[0] ?? "all")} sortOptions={false} />
-          <ChoiceSelectControl label="方向" options={[{ value: "all", label: "全部方向" }, { value: "purchase", label: "上游合同" }, { value: "sale", label: "下游合同" }]} selectedValues={[direction]} onSelectedValuesChange={(values) => setDirection(values[0] ?? "all")} sortOptions={false} />
+          <ChoiceSelectControl label="方向" options={[{ value: "all", label: "全部方向" }, { value: "purchase", label: "采购合同" }, { value: "sale", label: "销售合同" }]} selectedValues={[direction]} onSelectedValuesChange={(values) => setDirection(values[0] ?? "all")} sortOptions={false} />
           {!deal ? <ChoiceSelectControl label="业务组" allLabel="全部业务组" options={businessPortfolioFilterOptions(boot)} selectedValues={businessPortfolioFilter === "all" ? [] : [businessPortfolioFilter]} onSelectedValuesChange={(values) => setBusinessPortfolioFilter(values[0] || "all")} sortOptions={false} /> : null}
           {!deal ? <ChoiceSelectControl label="分组方式" options={CONTRACT_GROUP_OPTIONS} selectedValues={[groupBy]} onSelectedValuesChange={(values) => setGroupBy((values[0] as ContractGroupBy) ?? "none")} sortOptions={false} /> : null}
         </div>
@@ -3389,7 +3389,7 @@ function SettlementsView({
               return (
               <tr key={row.id}>
                 <td>{(() => { const deal = boot.deals.find((item) => item.id === row.dealId); return deal ? <>{dealBusinessPath(boot, deal)}<br /><TextAction onClick={() => onNavigateToBusinessDeal(deal, "settlements")}>进入业务</TextAction><br /><span className="richer-cell-muted">{row.contractId ? boot.legalContracts.find((contract) => contract.id === row.contractId)?.contractNumber ?? "合同已不可见" : "历史对账（未关联合同）"}</span></> : labelOfDeal(boot.deals, row.dealId); })()}</td>
-                <td>{row.direction === "receivable" ? "下游对账（应收）" : "上游对账（应付）"}</td>
+                <td>{row.direction === "receivable" ? "销售对账（应收）" : "采购对账（应付）"}</td>
                 <td>
                   {row.periodStart} 至 {row.periodEnd}
                 </td>
@@ -4210,7 +4210,7 @@ function WorkflowModal({
     setRecognitionError("");
     setRecognitionApplied(false);
     if (!boot.capabilities.recognizeContracts) {
-      setRecognitionError("千问尚未在 Richer 服务端配置，请联系管理员。");
+      setRecognitionError("千问识别服务尚未配置，请联系系统管理员。");
       return;
     }
     if (!dealId) {
@@ -4226,7 +4226,7 @@ function WorkflowModal({
       return;
     }
     if (!boot.capabilities.recognizeContractFiles) {
-      setRecognitionError("合同视觉输入尚未在 Richer 服务端启用，请联系管理员或稍后重试。");
+      setRecognitionError("合同视觉识别功能尚未启用，请联系管理员或稍后重试。");
       return;
     }
     const requestId = ++recognitionRequestId.current;
@@ -4260,7 +4260,7 @@ function WorkflowModal({
     const orderFile = sourceFile ?? executionOrderFile;
     setRecognitionError("");
     if (!boot.capabilities.recognizeContracts) {
-      setRecognitionError("千问尚未在 Richer 服务端配置，请联系管理员。");
+      setRecognitionError("千问识别服务尚未配置，请联系系统管理员。");
       return;
     }
     if (!form.dealId) {
@@ -4272,7 +4272,7 @@ function WorkflowModal({
       return;
     }
     if (!boot.capabilities.recognizeContractFiles) {
-      setRecognitionError("订单视觉输入尚未在 Richer 服务端启用，请联系管理员或稍后重试。");
+      setRecognitionError("订单视觉识别功能尚未启用，请联系管理员或稍后重试。");
       return;
     }
     const requestId = ++recognitionRequestId.current;

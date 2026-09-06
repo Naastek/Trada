@@ -2322,7 +2322,7 @@ export default function App() {
       setSelectedLibraryAssetId(response.asset.id)
       closeAssetDialog()
     } catch (assetError) {
-      setError(requestErrorMessage(assetError, '裁切前图片恢复失败'))
+      setError(requestErrorMessage(assetError, '裁剪前图片恢复失败'))
     } finally {
       setIsSaving(false)
     }
@@ -3050,7 +3050,7 @@ export default function App() {
                         </dl>
                         <div className="feishu-import-failure-card__actions">
                           <Button disabled={Boolean(acknowledgingImportFailureId)} onClick={() => void acknowledgeImportFailure(failure.id)}>
-                            {acknowledging ? '正在确认…' : '已知道，隐藏提醒'}
+                            {acknowledging ? '正在确认…' : '我知道了，隐藏提醒'}
                           </Button>
                         </div>
                       </article>
@@ -3657,7 +3657,7 @@ export default function App() {
                           <div className="asset-card__meta">
                             <span className="asset-card__folder">文件夹：{assetFolderLabel(asset, assetFolders)}</span>
                             <span>默认角度 {asset.defaultRotation}°</span>
-                            <span>{asset.enabled ? '启用' : '图片已删除'}</span>
+                            <span>{asset.enabled ? '已启用' : '图片已删除'}</span>
                             <span>版本 {asset.id.slice(-6)}</span>
                           </div>
                           <span className="asset-card__hint">
@@ -3898,10 +3898,10 @@ export default function App() {
                       重置选框
                     </Button>
                     <Button disabled={isSaving || !editingImageAsset.canRestoreCrop} onClick={() => void restoreAssetCrop()}>
-                      恢复上次裁切
+                      恢复上次裁剪
                     </Button>
                   </div>
-                  {!editingImageAsset.canRestoreCrop ? <p className="muted asset-crop-restore-hint">尚无已保存的裁切可恢复</p> : null}
+                  {!editingImageAsset.canRestoreCrop ? <p className="muted asset-crop-restore-hint">尚无已保存的裁剪可恢复</p> : null}
                   <label className="asset-rotation-field">
                     <span>用印时默认旋转角度</span>
                     <span className="asset-rotation-field__control">

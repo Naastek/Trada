@@ -412,7 +412,7 @@ describe('SubmissionReviewModal', () => {
 
     expect(screen.getByRole('combobox', { name: '选择本次飞书主体' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '¥48.00' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '选择新的识别模块' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '按指定类目重新识别' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '确认本张并查看下一张' })).toBeDisabled()
   })
 
@@ -420,9 +420,9 @@ describe('SubmissionReviewModal', () => {
     const onRerecognize = vi.fn(async (item: BatchItem, category: string) => ({ ...item, classification_category: category }))
     renderModal({ onRerecognize })
 
-    fireEvent.click(screen.getByRole('button', { name: '选择新的识别模块' }))
-    selectChoice(screen.getByLabelText('识别模块（报销类目）'), '招待费')
-    fireEvent.click(screen.getByRole('button', { name: '按此模块重新识别并修改' }))
+    fireEvent.click(screen.getByRole('button', { name: '按指定类目重新识别' }))
+    selectChoice(screen.getByLabelText('指定识别类目'), '招待费')
+    fireEvent.click(screen.getByRole('button', { name: '按此类目重新识别并修改' }))
 
     await waitFor(() => expect(onRerecognize).toHaveBeenCalledWith(firstItem, '招待费'))
   })

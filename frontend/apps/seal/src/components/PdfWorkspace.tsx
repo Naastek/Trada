@@ -1149,7 +1149,7 @@ export function PdfWorkspace({
           </button>
         </div>
         {selectedLayer ? (
-          <div className="pdf-workspace-toolbar__group pdf-workspace-toolbar__layer" role="group" aria-label="选中印章操作">
+          <div className="pdf-workspace-toolbar__group pdf-workspace-toolbar__layer" role="group" aria-label="选中图层操作">
             <span className="pdf-workspace-toolbar__section-label">编辑</span>
             <span className="pdf-workspace-toolbar__meta">
               <strong>{selectedLayerName}</strong>

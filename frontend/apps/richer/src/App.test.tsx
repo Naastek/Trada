@@ -1179,7 +1179,7 @@ describe('Richer management accounting workspace', () => {
   it('shows one shared logout error with a retry action on mobile', async () => {
     const fetch = mockApi({}, 201, 503); render(<App />)
     await screen.findByText('预估经营毛利')
-    fireEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+    fireEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
     fireEvent.click(screen.getByRole('button', { name: '退出登录' }))
 
     const logoutError = await waitFor(() => {
@@ -1248,7 +1248,7 @@ describe('Richer management accounting workspace', () => {
     expect(screen.getAllByText('2026-08-02').length).toBeGreaterThan(0); expect(screen.queryByText('2026-08-02T16:00:00.000Z')).not.toBeInTheDocument()
   })
   it('opens a single-column, accessible mobile drawer with compact account actions', async () => {
-    mockApi(); render(<App />); await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+    mockApi(); render(<App />); await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
     const drawer = screen.getByRole('navigation', { name: '手机导航' }); expect(drawer).toHaveClass('mobile-menu')
     const content = drawer.querySelector('.richer-mobile-menu-content'); expect(content).not.toBeNull(); expect(content?.querySelector('nav')).toBeNull()
     expect(content?.querySelector('.richer-mobile-menu__nav')).not.toBeNull(); expect(content?.textContent).toContain('经营分析'); expect(content?.textContent).toContain('经营看板'); expect(content?.textContent).toContain('业务中心'); expect(content?.textContent).toContain('业务地图'); expect(content?.textContent).toContain('全局台账'); expect(content?.textContent).toContain('资料与治理'); expect(content?.textContent).toContain('林可'); expect(screen.getByRole('button', { name: '退出登录' })).toBeInTheDocument()

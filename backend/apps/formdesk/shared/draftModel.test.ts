@@ -4,6 +4,7 @@ import {
   createBlankDraftValues,
   createEmptyLineItem,
   getDraftExportMissingFields,
+  getDraftAttentionMissingFields,
   syncDraftFromLineItems,
 } from './draftModel'
 import type { BootstrapPayload, DraftFormValues } from './types'
@@ -126,6 +127,14 @@ describe('createBlankDraftValues', () => {
 })
 
 describe('getDraftExportMissingFields', () => {
+  it('uses the consignee label for a missing receiver and clears it when supplied', () => {
+    const draft = createQuantityDraft({ receiverName: '' })
+
+    expect(getDraftExportMissingFields(draft)).toContain('收货人')
+    expect(getDraftExportMissingFields(draft)).not.toContain('接收人')
+    expect(getDraftExportMissingFields({ ...draft, receiverName: '验收收货人' })).not.toContain('收货人')
+  })
+
   it('requires the upstream contract number without treating customer receiving time as required', () => {
     const draft = createBlankDraftValues(createBootstrapForUser('jessie', 'Jessie'))
 
@@ -294,5 +303,17 @@ describe('syncDraftFromLineItems quantity splits', () => {
 
     expect(synced.lineItems[0].pickupTonnage).toBe('29.5吨')
     expect(synced.lineItems[0].deliveryTonnage).toBe('28吨')
+  })
+})
+
+describe('getDraftAttentionMissingFields', () => {
+  it('keeps receiving contact labels consistent without making them export requirements', () => {
+    const draft = createQuantityDraft({ receiverPhone: '', receiverAddress: '' })
+    expect(getDraftAttentionMissingFields(draft)).toEqual(expect.arrayContaining(['收货电话', '收货地址']))
+    expect(getDraftExportMissingFields(draft)).not.toContain('收货电话')
+    expect(getDraftExportMissingFields(draft)).not.toContain('收货地址')
+    const completed = getDraftAttentionMissingFields({ ...draft, receiverPhone: '13800000000', receiverAddress: '验收地址' })
+    expect(completed).not.toContain('收货电话')
+    expect(completed).not.toContain('收货地址')
   })
 })

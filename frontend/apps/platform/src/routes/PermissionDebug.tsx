@@ -362,7 +362,7 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
                 </dd>
               </div>
               <div>
-                <dt>账户类型</dt>
+                <dt>账号类型</dt>
                 <dd>{accountTypeLabel(selectedAccount)}</dd>
               </div>
               {MODULE_OPTIONS.map((module) => (
@@ -401,7 +401,7 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
                             icon={<ExternalLink aria-hidden="true" size={14} />}
                             onClick={() => void launchModuleDebug(module.key)}
                           >
-                            以{accountDisplayName(selectedAccount)}打开 {module.label}
+                            以 {accountDisplayName(selectedAccount)} 身份打开 {module.label}
                           </Button>
                         </div>
                       </div>
@@ -468,7 +468,7 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
                     <dl className="module-summary-list">
                       <div>
                         <dt>当前角色</dt>
-                        <dd>当前角色：{stokaRoleLabel(stokaProfile.role)}</dd>
+                        <dd>{stokaRoleLabel(stokaProfile.role)}</dd>
                       </div>
                       <div>
                         <dt>本地状态</dt>

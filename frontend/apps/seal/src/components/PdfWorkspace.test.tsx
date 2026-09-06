@@ -620,7 +620,7 @@ describe('PdfWorkspace editor interactions', () => {
 
     const toolbar = await screen.findByLabelText('PDF 右侧工具栏')
     expect(within(toolbar).getByRole('group', { name: 'PDF 预览缩放' })).toBeInTheDocument()
-    expect(within(toolbar).getByRole('group', { name: '选中印章操作' })).toBeInTheDocument()
+    expect(within(toolbar).getByRole('group', { name: '选中图层操作' })).toBeInTheDocument()
     expect(within(toolbar).getByRole('group', { name: '骑缝章预览' })).toBeInTheDocument()
     expect(within(toolbar).getByText('预览')).toBeInTheDocument()
     expect(within(toolbar).getByText('编辑')).toBeInTheDocument()

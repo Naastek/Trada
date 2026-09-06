@@ -1197,7 +1197,7 @@ describe('PassAuth UI', () => {
     expect(await screen.findByRole('heading', { name: /用户与权限/i })).toBeInTheDocument()
     const table = screen.getByRole('table', { name: /^账号$/i })
     expect(table).toBeInTheDocument()
-    expect(within(table).getByRole('columnheader', { name: '账户类型' })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: '账号类型' })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: '显示名' })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: '用户名' })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: 'Expenses' })).toBeInTheDocument()
@@ -1435,7 +1435,7 @@ describe('PassAuth UI', () => {
     expect(within(destinationGroup).getByRole('radio', { name: /Seal.*用印/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /Expenses.*报销/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /管理会计/i })).toBeInTheDocument()
-    expect(within(destinationGroup).getByRole('radio', { name: /Calculator.*盈利计算/i })).toBeInTheDocument()
+    expect(within(destinationGroup).getByRole('radio', { name: /Calculator.*盈利测算/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /PassAuth.*账号/i })).toBeInTheDocument()
     expect(within(destinationGroup).queryByText(/默认优先回到登录前页面/i)).not.toBeInTheDocument()
   })
@@ -1507,7 +1507,7 @@ describe('PassAuth UI', () => {
     expect(within(destinationGroup).getByRole('radio', { name: /Seal.*用印/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /Expenses.*报销/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /Richer.*管理会计/i })).toBeInTheDocument()
-    expect(within(destinationGroup).getByRole('radio', { name: /Calculator.*盈利计算/i })).toBeInTheDocument()
+    expect(within(destinationGroup).getByRole('radio', { name: /Calculator.*盈利测算/i })).toBeInTheDocument()
   })
 
   it('uses the matching software shortcut directly instead of a duplicate return option', async () => {
@@ -1551,7 +1551,7 @@ describe('PassAuth UI', () => {
     expect(screen.getByText('Stoka 共享访问开关未打开')).toBeInTheDocument()
     expect(screen.getByText('Customer A')).toBeInTheDocument()
     expect(screen.queryByText('Customer B')).not.toBeInTheDocument()
-    expect(screen.getByText('当前角色：计划员')).toBeInTheDocument()
+    expect(screen.getByText('当前角色', { selector: 'dt' }).nextElementSibling).toHaveTextContent('计划员')
     expect(screen.getByText('需求、分配、缺口处理')).toBeInTheDocument()
     expect(screen.getAllByText('读写').length).toBeGreaterThan(0)
     expect(screen.getByRole('checkbox', { name: /塔斯汀/i })).toBeChecked()
@@ -1590,9 +1590,9 @@ describe('PassAuth UI', () => {
     await user.click(screen.getByRole('button', { name: /权限调试/i }))
     await screen.findByText(/正在查看：运营账号（operator）/i)
 
-    const openFormDesk = screen.getByRole('button', { name: /以运营账号打开 FormDesk/i })
+    const openFormDesk = screen.getByRole('button', { name: /以 运营账号 身份打开 FormDesk/i })
     expect(openFormDesk).toBeEnabled()
-    expect(screen.getByRole('button', { name: /以运营账号打开 Stoka/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /以 运营账号 身份打开 Stoka/i })).toBeDisabled()
 
     await user.click(openFormDesk)
 
@@ -2180,7 +2180,7 @@ describe('PassAuth UI', () => {
     expect(screen.queryByRole('checkbox', { name: /平台管理员/i })).not.toBeInTheDocument()
     await user.type(within(createDialog).getByLabelText(/^用户名$/i), 'new-operator')
     await user.type(within(createDialog).getByLabelText(/^显示名$/i), '新运营')
-    selectChoice(within(createDialog).getByLabelText('账户类型'), 'platform_admin')
+    selectChoice(within(createDialog).getByLabelText('账号类型'), 'platform_admin')
     await user.click(within(createDialog).getByRole('button', { name: /创建账号/i }))
 
     expect(fetchMock).toHaveBeenCalledWith(
@@ -2219,7 +2219,7 @@ describe('PassAuth UI', () => {
     const dialog = await openAccountDetail(user, 'operator')
     await user.clear(within(dialog).getByLabelText(/^显示名$/i))
     await user.type(within(dialog).getByLabelText(/^显示名$/i), '运营负责人')
-    selectChoice(within(dialog).getByLabelText('账户类型'), 'platform_admin')
+    selectChoice(within(dialog).getByLabelText('账号类型'), 'platform_admin')
     await user.type(within(dialog).getByLabelText(/输入 operator 确认账号设置变更/i), 'operator')
     await user.click(within(dialog).getByRole('button', { name: /^确认保存$/i }))
 
@@ -2307,7 +2307,7 @@ describe('PassAuth UI', () => {
     await user.type(within(dialog).getByLabelText(/^显示名$/i), '新的运营账号')
     await user.click(getAccountSettingsButton('disabled-user'))
 
-    const confirmDialog = await screen.findByRole('dialog', { name: '保存未保存的修改？' })
+    const confirmDialog = await screen.findByRole('dialog', { name: '保存修改后继续？' })
     expect(confirmSpy).not.toHaveBeenCalled()
     await user.click(within(confirmDialog).getByRole('button', { name: '取消' }))
     expect(screen.getByRole('dialog', { name: /账号设置.*operator/i })).toBeInTheDocument()
@@ -2327,7 +2327,7 @@ describe('PassAuth UI', () => {
     await user.click(within(dialog).getByRole('checkbox', { name: /Customer B/i }))
     await user.click(getAccountSettingsButton('disabled-user'))
 
-    const confirmDialog = await screen.findByRole('dialog', { name: '保存未保存的修改？' })
+    const confirmDialog = await screen.findByRole('dialog', { name: '保存修改后继续？' })
     expect(confirmSpy).not.toHaveBeenCalled()
     await user.click(within(confirmDialog).getByRole('button', { name: '取消' }))
     expect(screen.getByRole('dialog', { name: /账号设置.*operator/i })).toBeInTheDocument()
@@ -2507,7 +2507,7 @@ describe('PassAuth UI', () => {
     const user = userEvent.setup()
     render(<SharedMobileNavigationHarness />)
 
-    const toggle = screen.getByRole('button', { name: '打开手机菜单' })
+    const toggle = screen.getByRole('button', { name: '打开导航菜单' })
     await user.click(toggle)
 
     const navigation = screen.getByRole('navigation', { name: '手机导航' })
@@ -2530,7 +2530,7 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     await screen.findByRole('heading', { name: /我的账号/i })
-    const toggle = screen.getByRole('button', { name: '打开手机菜单' })
+    const toggle = screen.getByRole('button', { name: '打开导航菜单' })
     await user.click(toggle)
 
     const navigation = screen.getByRole('navigation', { name: '手机导航' })
@@ -2750,7 +2750,7 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     await screen.findByRole('heading', { name: /我的账号/i })
-    await userEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+    await userEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
     const desktopLogout = within(screen.getByRole('complementary', { name: 'PassAuth 侧边栏' }))
       .getByRole('button', { name: '退出登录' })
     const mobileLogout = within(screen.getByRole('navigation', { name: '手机导航' }))
@@ -3756,7 +3756,7 @@ describe('PassAuth UI', () => {
     expect(appStyles).toContain('.mobile-header')
     expect(appStyles).toContain('.passauth-sidebar {\n    display: none;')
 
-    const mobileToggle = screen.getByRole('button', { name: '打开手机菜单' })
+    const mobileToggle = screen.getByRole('button', { name: '打开导航菜单' })
     expect(mobileToggle).not.toHaveClass('icon-button--light')
     await user.click(mobileToggle)
 
@@ -3772,7 +3772,7 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     await screen.findByRole('heading', { name: '我的账号' })
-    const mobileToggle = screen.getByRole('button', { name: '打开手机菜单' })
+    const mobileToggle = screen.getByRole('button', { name: '打开导航菜单' })
     expect(mobileToggle).toHaveClass('mobile-menu-toggle')
 
     const mobileMedia = appStyles.slice(appStyles.indexOf('@media (max-width: 1023px)'))

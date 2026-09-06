@@ -633,7 +633,7 @@ describe('App', () => {
 
     expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
 
-    const mobileToggle = screen.getByRole('button', { name: '打开手机菜单' })
+    const mobileToggle = screen.getByRole('button', { name: '打开导航菜单' })
     expect(mobileToggle).not.toHaveClass('icon-button--light')
     await userEvent.click(mobileToggle)
 
@@ -667,7 +667,7 @@ describe('App', () => {
 
     render(<App />)
     expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+    await userEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
 
     const mobileNavigation = screen.getByRole('navigation', { name: '手机导航' })
     const mobileLogout = within(mobileNavigation).getByRole('button', { name: '退出登录' })
@@ -1046,7 +1046,7 @@ describe('App', () => {
     expect(passAuthLogoutAttempts).toBe(1)
     expect(logoutRequestOrder).toEqual(['passauth', 'formdesk'])
 
-    await userEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+    await userEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
     const retryLogout = within(alert).getByRole('button', { name: '重试退出' })
     const desktopLogout = container.querySelector<HTMLButtonElement>('.sidebar-footer button[aria-label="退出登录"]')
     const mobileLogout = within(screen.getByRole('navigation', { name: '手机导航' })).getByRole('button', { name: '退出登录' })
@@ -1099,7 +1099,7 @@ describe('App', () => {
     const { container } = render(<App />)
 
     expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+    await userEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
 
     const desktopLogout = container.querySelector<HTMLButtonElement>('.sidebar-footer button[aria-label="退出登录"]')
     const mobileLogout = within(screen.getByRole('navigation', { name: '手机导航' })).getByRole('button', { name: '退出登录' })
@@ -1239,6 +1239,8 @@ describe('App', () => {
     expect(container.querySelector('.workspace-header__actions')).toBeNull()
     expect(screen.getByLabelText('原文识别')).toBeInTheDocument()
     expect(screen.getByText('提货委托书（汽车自提）')).toBeInTheDocument()
+    expect(screen.getByText('公司公章及合同章有效，个人客户须签字并按手印。')).toBeInTheDocument()
+    expect(screen.queryByText(/血印鉴/)).not.toBeInTheDocument()
   })
 
   it('keeps the effective FormDesk role primary and renders a PassAuth label as a remark', async () => {
@@ -1307,6 +1309,32 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: '定位第一个缺失字段' }))
 
     expect(screen.getByLabelText('合同编号')).toHaveFocus()
+  })
+
+  it('highlights and focuses missing receiving contact fields consistently', async () => {
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
+    selectChoice(screen.getByLabelText('产品'), 'product-butter')
+    selectChoice(screen.getByLabelText('合同编号'), 'UP-2026-001')
+    for (const [label, value] of [['提货仓', '验收提货仓'], ['收货仓', '验收收货仓'], ['收货人', '验收收货人']]) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } })
+    }
+    fireEvent.change(screen.getByPlaceholderText('车号'), { target: { value: '苏A12345' } })
+    fireEvent.change(screen.getByPlaceholderText('司机'), { target: { value: '验收司机' } })
+
+    await userEvent.click(screen.getByRole('button', { name: '制单检查' }))
+    for (const [label, value] of [['收货电话', '13800000000'], ['收货地址', '验收地址']]) {
+      const input = screen.getByLabelText(label)
+      expect(input.closest('.field')).toHaveClass('field--optional')
+      expect(input.closest('.field')).not.toHaveClass('field--missing')
+      expect(screen.getByRole('button', { name: `${label}：/` })).toHaveClass('paper-field-button--optional')
+      await userEvent.click(screen.getByRole('button', { name: '定位第一个缺失字段' }))
+      expect(input).toHaveFocus()
+      fireEvent.change(input, { target: { value } })
+      expect(input.closest('.field')).not.toHaveClass('field--optional')
+      expect(screen.getByRole('button', { name: `${label}：${value}` })).not.toHaveClass('paper-field-button--optional')
+    }
   })
 
   it('does not expose local credentials when authentication is required', async () => {
@@ -1522,7 +1550,7 @@ describe('App', () => {
 
     expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+    await userEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
 
     const mobileNavigation = screen.getByRole('navigation', { name: '手机导航' })
     expect(within(mobileNavigation).getByRole('button', { name: '客户' })).toBeInTheDocument()
@@ -2071,7 +2099,7 @@ describe('App', () => {
     expect(screen.getByLabelText('到货仓/目的地')).toBeInTheDocument()
     expect(screen.queryByLabelText('收货仓')).not.toBeInTheDocument()
     expect(screen.getByLabelText('筛选客户')).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '接收地址' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '收货地址' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '删除仓库 徐州' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '编辑仓库 徐州' })).toBeInTheDocument()
 
@@ -2438,7 +2466,7 @@ describe('App', () => {
     expect(screen.queryByRole('checkbox', { name: '提货单默认用章' })).not.toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: '送货单默认用章' })).not.toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: '编辑抬头 吉维尼（上海）实业发展有限公司' }))
+    await userEvent.click(screen.getByRole('button', { name: '编辑主体 吉维尼（上海）实业发展有限公司' }))
 
     expect(screen.getByLabelText('用章名称')).toHaveValue('吉维尼业务章')
     expect(screen.getByRole('img', { name: '主体用章预览' })).toHaveAttribute(
@@ -2781,8 +2809,8 @@ describe('App', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '编辑仓库 徐州' }))
     expect(screen.getByRole('region', { name: '编辑仓库 徐州' })).toBeInTheDocument()
-    await userEvent.clear(screen.getByLabelText('接收电话'))
-    await userEvent.type(screen.getByLabelText('接收电话'), '19999999999')
+    await userEvent.clear(screen.getByLabelText('收货电话'))
+    await userEvent.type(screen.getByLabelText('收货电话'), '19999999999')
     await userEvent.click(screen.getByRole('button', { name: '保存修改' }))
 
     expect(fetchMock).toHaveBeenCalledWith(
@@ -2875,9 +2903,9 @@ describe('App', () => {
     await userEvent.type(screen.getByLabelText('收货仓'), '徐州')
 
     expect(screen.getByLabelText('收货仓')).toHaveValue('徐州')
-    expect(screen.getByLabelText('接收人')).toHaveValue('塔斯汀单证室')
-    expect(screen.getByLabelText('接收电话')).toHaveValue('19306220816')
-    expect(screen.getByLabelText('接收地址')).toHaveValue('江苏省徐州市泉山区苏山街道二环北路西延线（万纬冷链物流园）')
+    expect(screen.getByLabelText('收货人')).toHaveValue('塔斯汀单证室')
+    expect(screen.getByLabelText('收货电话')).toHaveValue('19306220816')
+    expect(screen.getByLabelText('收货地址')).toHaveValue('江苏省徐州市泉山区苏山街道二环北路西延线（万纬冷链物流园）')
   })
 
   it('shows contract added dates in draft options and syncs preview-entered upstream contracts', async () => {
@@ -2951,9 +2979,9 @@ describe('App', () => {
     expect(screen.getByLabelText('提货仓')).toHaveValue('青岛')
     expect(screen.queryByLabelText('发货仓', { selector: 'input', exact: true })).not.toBeInTheDocument()
     expect(screen.getByLabelText('收货仓')).toHaveValue('徐州')
-    expect(screen.getByLabelText('接收人')).toHaveValue('')
-    expect(screen.getByLabelText('接收电话')).toHaveValue('')
-    expect(screen.getByLabelText('接收地址')).toHaveValue('')
+    expect(screen.getByLabelText('收货人')).toHaveValue('')
+    expect(screen.getByLabelText('收货电话')).toHaveValue('')
+    expect(screen.getByLabelText('收货地址')).toHaveValue('')
     expect(screen.getByPlaceholderText('车型')).toHaveValue('12.5米箱车')
     expect(screen.getByPlaceholderText('司机')).toHaveValue('李德彬')
     expect(screen.getByPlaceholderText('电话')).toHaveValue('15376122555')
@@ -2970,7 +2998,7 @@ describe('App', () => {
     expect(screen.getByLabelText('客户').closest('.field')).toHaveClass('field--missing')
     expect(screen.getByLabelText('产品').closest('.field')).toHaveClass('field--missing')
     expect(screen.getByLabelText('合同编号').closest('.field')).toHaveClass('field--missing')
-    expect(screen.getByLabelText('接收人').closest('.field')).toHaveClass('field--missing')
+    expect(screen.getByLabelText('收货人').closest('.field')).toHaveClass('field--missing')
     expect(screen.getByLabelText('客户收货时间').closest('.field')).toHaveClass('field--optional')
     expect(screen.getByLabelText('客户收货时间').closest('.field')).not.toHaveClass('field--missing')
     expect(screen.getByLabelText('提货仓').closest('.field')).not.toHaveClass('field--missing')
@@ -2983,7 +3011,7 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: '送货单第1行产品：点击选择' })).toHaveClass(
       'paper-field-button--missing',
     )
-    expect(screen.getByRole('button', { name: '接收人：/' })).toHaveClass(
+    expect(screen.getByRole('button', { name: '收货人：/' })).toHaveClass(
       'paper-field-button--missing',
     )
     expect(screen.getByRole('button', { name: '客户收货时间：/' })).toHaveClass(
@@ -3428,10 +3456,10 @@ describe('App', () => {
     await userEvent.type(screen.getByLabelText('提货仓'), '重庆')
     await userEvent.clear(screen.getByLabelText('收货仓'))
     await userEvent.type(screen.getByLabelText('收货仓'), '西安')
-    await userEvent.clear(screen.getByLabelText('接收人'))
-    await userEvent.type(screen.getByLabelText('接收人'), '刘亚彬')
-    await userEvent.clear(screen.getByLabelText('接收电话'))
-    await userEvent.type(screen.getByLabelText('接收电话'), '13592511662')
+    await userEvent.clear(screen.getByLabelText('收货人'))
+    await userEvent.type(screen.getByLabelText('收货人'), '刘亚彬')
+    await userEvent.clear(screen.getByLabelText('收货电话'))
+    await userEvent.type(screen.getByLabelText('收货电话'), '13592511662')
 
     fireEvent.change(screen.getByLabelText('第1车原文识别'), {
       target: {
@@ -3490,8 +3518,8 @@ describe('App', () => {
     expect(deliverySheets[1]).not.toHaveTextContent(/陕B3217挂|13米高栏|温永杰|13514729809/)
 
     const secondDelivery = within(deliverySheets[1] as HTMLElement)
-    await userEvent.click(secondDelivery.getByRole('button', { name: '接收人：第二车原接收人' }))
-    const secondReceiver = secondDelivery.getByRole('textbox', { name: '快速填写-接收人' })
+    await userEvent.click(secondDelivery.getByRole('button', { name: '收货人：第二车原接收人' }))
+    const secondReceiver = secondDelivery.getByRole('textbox', { name: '快速填写-收货人' })
     expect(secondReceiver).toHaveValue('第二车原接收人')
     await userEvent.clear(secondReceiver)
     await userEvent.type(secondReceiver, '第二车收货人')
@@ -4312,7 +4340,7 @@ describe('App', () => {
     expect(screen.getByLabelText('第1车身份证')).toBeInTheDocument()
     expect(screen.getByLabelText('第1车提货备注')).toBeInTheDocument()
     expect(screen.getByLabelText('第1车送达仓')).toBeInTheDocument()
-    expect(screen.getByLabelText('第1车接收人')).toBeInTheDocument()
+    expect(screen.getByLabelText('第1车收货人')).toBeInTheDocument()
     expect(screen.getByLabelText('第1车收货电话')).toBeInTheDocument()
     expect(screen.getByLabelText('第1车客户收货时间')).toBeInTheDocument()
     expect(screen.getByLabelText('第1车收货地址')).toBeInTheDocument()
@@ -4321,7 +4349,7 @@ describe('App', () => {
     expect(screen.getByLabelText('第1车货物1送货吨数')).toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('第1车送达仓'), { target: { value: '西安二仓' } })
-    fireEvent.change(screen.getByLabelText('第1车接收人'), { target: { value: '李收货' } })
+    fireEvent.change(screen.getByLabelText('第1车收货人'), { target: { value: '李收货' } })
     fireEvent.change(screen.getByLabelText('第1车收货电话'), { target: { value: '13800000008' } })
     await userEvent.click(screen.getByRole('button', { name: '开启多行模式' }))
     await userEvent.click(screen.getByRole('button', { name: '添加货物' }))
@@ -4329,7 +4357,7 @@ describe('App', () => {
 
     const delivery = container.querySelector('.paper-sheet.delivery-sheet') as HTMLElement
     expect(within(delivery).getByRole('button', { name: '送达仓：西安二仓' })).toBeInTheDocument()
-    expect(within(delivery).getByRole('button', { name: '接收人：李收货' })).toBeInTheDocument()
+    expect(within(delivery).getByRole('button', { name: '收货人：李收货' })).toBeInTheDocument()
     expect(within(delivery).getByRole('button', { name: '收货电话：13800000008' })).toBeInTheDocument()
   })
 
@@ -4413,7 +4441,7 @@ describe('App', () => {
 
     const sharedVehicleInputs = [
       ['第1车送达仓', '原送达仓'],
-      ['第1车接收人', '原接收人'],
+      ['第1车收货人', '原接收人'],
       ['第1车收货电话', '13800000008'],
       ['第1车客户收货时间', '09:00-11:00'],
       ['第1车收货地址', '原收货地址'],
@@ -4434,7 +4462,7 @@ describe('App', () => {
     const previewChanges = [
       ['送达仓：原送达仓', '快速填写-送达仓', '新送达仓', '送达仓：新送达仓'],
       ['目的地城市：新送达仓', '快速填写-目的地城市', '新目的地', '目的地城市：新目的地'],
-      ['接收人：原接收人', '快速填写-接收人', '新接收人', '接收人：新接收人'],
+      ['收货人：原接收人', '快速填写-收货人', '新接收人', '收货人：新接收人'],
       ['收货电话：13800000008', '快速填写-收货电话', '13900000009', '收货电话：13900000009'],
       ['客户收货时间：09:00-11:00', '快速填写-客户收货时间', '14:00-16:00', '客户收货时间：14:00-16:00'],
       ['收货地址：原收货地址', '快速填写-收货地址', '新收货地址', '收货地址：新收货地址'],
@@ -4501,9 +4529,9 @@ describe('App', () => {
     const wholeDraftFields = [
       ['提货仓', '天津'],
       ['收货仓', '整单送达仓'],
-      ['接收人', '整单接收人'],
-      ['接收电话', '13800000008'],
-      ['接收地址', '整单收货地址'],
+      ['收货人', '整单接收人'],
+      ['收货电话', '13800000008'],
+      ['收货地址', '整单收货地址'],
       ['客户收货时间', '09:00-11:00'],
     ] as const
     for (const [label, value] of wholeDraftFields) {
@@ -4512,20 +4540,20 @@ describe('App', () => {
     }
 
     const deliveryPreview = within(container.querySelector('.paper-sheet.delivery-sheet') as HTMLElement)
-    await userEvent.click(deliveryPreview.getByRole('button', { name: '接收人：整单接收人' }))
-    const receiverEditor = deliveryPreview.getByLabelText('快速填写-接收人')
+    await userEvent.click(deliveryPreview.getByRole('button', { name: '收货人：整单接收人' }))
+    const receiverEditor = deliveryPreview.getByLabelText('快速填写-收货人')
     await userEvent.clear(receiverEditor)
     await userEvent.type(receiverEditor, '首车接收人')
     await userEvent.tab()
     await waitFor(() => {
-      expect(deliveryPreview.getByRole('button', { name: '接收人：首车接收人' })).toBeInTheDocument()
+      expect(deliveryPreview.getByRole('button', { name: '收货人：首车接收人' })).toBeInTheDocument()
     })
 
     await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
 
     const firstVehicleVisibleFields = [
       ['第1车送达仓', '整单送达仓'],
-      ['第1车接收人', '首车接收人'],
+      ['第1车收货人', '首车接收人'],
       ['第1车收货电话', '13800000008'],
       ['第1车客户收货时间', '09:00-11:00'],
       ['第1车收货地址', '整单收货地址'],

@@ -126,7 +126,7 @@ export function AccountTable({
             <th scope="col">用户名</th>
             <th scope="col">状态</th>
             {MODULE_OPTIONS.map((module) => <th key={module.key} scope="col">{module.label}</th>)}
-            <th scope="col">账户类型</th>
+            <th scope="col">账号类型</th>
             <th scope="col">更新时间</th>
             <th scope="col">角色与权限</th>
             <th scope="col">密码</th>

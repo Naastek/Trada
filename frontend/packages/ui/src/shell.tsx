@@ -319,7 +319,7 @@ export function AppShell({
           aria-expanded={mobile.menuOpen}
           className="mobile-menu-toggle"
           icon={mobile.menuOpen ? <X aria-hidden="true" size={18} /> : <Menu aria-hidden="true" size={18} />}
-          label={mobile.menuOpen ? mobile.closeLabel ?? '关闭手机菜单' : mobile.openLabel ?? '打开手机菜单'}
+          label={mobile.menuOpen ? mobile.closeLabel ?? '关闭导航菜单' : mobile.openLabel ?? '打开导航菜单'}
           light={mobile.light ?? false}
           onClick={mobile.onToggleMenu}
         />

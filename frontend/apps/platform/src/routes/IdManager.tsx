@@ -97,7 +97,7 @@ const SEAL_ROLE_OPTIONS: Array<{ value: string; label: string; description: stri
 ]
 
 const RICHER_ROLE_OPTIONS: Array<{ value: RicherRole; label: string; description: string }> = [
-  { value: 'admin', label: '管理员', description: '可管理管理会计基础资料、业务和权限' },
+  { value: 'admin', label: '管理员', description: '可维护管理会计基础资料、业务和权限' },
   { value: 'finance', label: '财务', description: '可管理对账、结算和全局经营数据' },
   { value: 'sales', label: '业务员', description: '仅处理本人负责的采销业务' },
 ]
@@ -800,7 +800,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
   async function selectAccount(account: AccountWithGrants) {
     if (selectedAccountId && selectedAccountId !== account.id && hasUnsavedDetailChanges) {
       const shouldSave = await confirm({
-        title: '保存未保存的修改？',
+        title: '保存修改后继续？',
         message: '切换账号前保存当前账号的未保存修改。',
         confirmLabel: '保存并继续',
         confirmVariant: 'primary',
@@ -824,7 +824,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
   async function closeAccountDetail() {
     if (hasUnsavedDetailChanges) {
       const shouldSave = await confirm({
-        title: '保存未保存的修改？',
+        title: '保存修改后继续？',
         message: '关闭账号详情前保存当前账号的未保存修改。',
         confirmLabel: '保存并继续',
         confirmVariant: 'primary',
@@ -1098,7 +1098,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
                     onChange={(event) => setNewDisplayName(event.target.value)}
                   />
                 </label>
-                <SelectField ariaLabel="账户类型" label="账户类型" options={[{ value: 'standard', label: '普通账号' }, { value: 'platform_admin', label: '平台管理员' }]} sortOptions={false} value={newAccountType} onChange={(value) => setNewAccountType(value as AccountType)} />
+                <SelectField ariaLabel="账号类型" label="账号类型" options={[{ value: 'standard', label: '普通账号' }, { value: 'platform_admin', label: '平台管理员' }]} sortOptions={false} value={newAccountType} onChange={(value) => setNewAccountType(value as AccountType)} />
               </form>
               <ToastMessage value={createMessage} />
             </>
@@ -1580,7 +1580,7 @@ function AccountDetailPanel({
 
   const submitAllChanges = useCallback(async () => {
     if ((hasAccountTypeChange || hasStatusChange) && businessPermissionDirty) {
-      setSharedMessage('请先保存各 App 的业务权限，再修改账户类型或账号状态。变更后会重新读取权限。')
+      setSharedMessage('请先保存各 App 的业务权限，再修改账号类型或账号状态。变更后会重新读取权限。')
       return false
     }
     if (hasSharedChanges) {
@@ -1708,7 +1708,7 @@ function AccountDetailPanel({
                   onChange={(event) => setDraftDisplayName(event.target.value)}
                 />
               </label>
-              <SelectField ariaLabel="账户类型" label="账户类型" options={[{ value: 'standard', label: '普通账号' }, { value: 'platform_admin', label: '平台管理员' }]} sortOptions={false} value={draftAccountType} onChange={(value) => setDraftAccountType(value as AccountType)} />
+              <SelectField ariaLabel="账号类型" label="账号类型" options={[{ value: 'standard', label: '普通账号' }, { value: 'platform_admin', label: '平台管理员' }]} sortOptions={false} value={draftAccountType} onChange={(value) => setDraftAccountType(value as AccountType)} />
             </div>
 
             {isCurrentAccount ? (

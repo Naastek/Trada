@@ -277,7 +277,7 @@ describe('App account management', () => {
 
     render(<App />)
     expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+    await userEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
 
     const mobileNavigation = screen.getByRole('navigation', { name: '手机导航' })
     const mobileLogout = within(mobileNavigation).getByRole('button', { name: '退出' })
@@ -742,7 +742,7 @@ describe('App account management', () => {
 
     expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+    await userEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
 
     const mobileNavigation = screen.getByRole('navigation', { name: '手机导航' })
     expect(within(mobileNavigation).getByRole('link', { name: 'Stoka 计划' })).toHaveAttribute('href', '/trada/stoka/')
@@ -1456,7 +1456,7 @@ describe('App account management', () => {
     expect(appStyles).toContain('.mobile-header')
     expect(appStyles).toContain('.sidebar {\n    display: none;')
 
-    expect(screen.getByRole('button', { name: '打开手机菜单' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '打开导航菜单' })).toBeInTheDocument()
   })
 
   it('keeps the sidebar collapse control centered and visually simple', async () => {

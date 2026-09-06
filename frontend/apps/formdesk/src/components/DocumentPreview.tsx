@@ -282,9 +282,9 @@ function missingLabelForPreviewField(field: PreviewEditableField): string | null
     originName: '提货仓',
     destinationName: '收货仓',
     receiverWarehouseName: '收货仓',
-    receiverName: '接收人',
-    receiverPhone: '接收电话',
-    receiverAddress: '接收地址',
+    receiverName: '收货人',
+    receiverPhone: '收货电话',
+    receiverAddress: '收货地址',
     pickupDate: '提货日期',
     shippingDate: '提货日期',
     arrivalDate: '到货日期',
@@ -930,7 +930,7 @@ function PickupSheet({
 
       <section className="pickup-sheet__instructions">
         <p>请填写您的联系方式，以便我司与您取得联系</p>
-        <p>公司公章及合同章有效，个人客户请加盖血印鉴</p>
+        <p>公司公章及合同章有效，个人客户须签字并按手印。</p>
         <p>如需变更提货信息，请先填写原信息，在备注一栏标明作废，在第二行中填写变更后的相关信息</p>
       </section>
 
@@ -1118,7 +1118,7 @@ function DeliverySheet({
                   onChangeField={onChangeField}
                 />
               </td>
-              <th>接收人</th>
+              <th>收货人</th>
               <td>
                 <EditablePreviewValue
                   displayValue={slash(draft.receiverName)}
@@ -1128,7 +1128,7 @@ function DeliverySheet({
                   field="receiverName"
                   fieldOptions={fieldOptions}
                   fieldValues={fieldValues}
-                  label="接收人"
+                  label="收货人"
                   missing={missingFor('receiverName', draft.receiverName)}
                   slot={deliverySlot('receiver-name', 'delivery-receiver-name')}
                   onActivateField={onActivateField}

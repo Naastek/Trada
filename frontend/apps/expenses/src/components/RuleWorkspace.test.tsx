@@ -27,7 +27,7 @@ describe('RuleWorkspace', () => {
     render(<RuleWorkspace categories={categories} itemTypes={itemTypes} onDeleteCategory={vi.fn()} onEditCategory={vi.fn()} onRefresh={onRefresh} />)
 
     fireEvent.click(screen.getByRole('button', { name: '办公费' }))
-    fireEvent.click(screen.getByRole('button', { name: '新建开票条目' }))
+    fireEvent.click(screen.getByRole('button', { name: '新建开票项目' }))
     fireEvent.change(screen.getByLabelText('开票项目名称 *'), { target: { value: '打印服务' } })
     fireEvent.change(screen.getByLabelText(/识别关键词/), { target: { value: '打印\n复印' } })
     fireEvent.click(screen.getByRole('button', { name: '保存开票项目' }))
@@ -38,8 +38,8 @@ describe('RuleWorkspace', () => {
 
   it('keeps a new item draft open when the selected category already has items', async () => {
     render(<RuleWorkspace categories={categories} itemTypes={itemTypes} onDeleteCategory={vi.fn()} onEditCategory={vi.fn()} onRefresh={vi.fn().mockResolvedValue(undefined)} />)
-    fireEvent.click(screen.getByRole('button', { name: '新建开票条目' }))
-    expect(screen.getByRole('heading', { name: '新建开票条目' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '新建开票项目' }))
+    expect(screen.getByRole('heading', { name: '新建开票项目' })).toBeInTheDocument()
     expect(screen.getByLabelText('开票项目名称 *')).toHaveValue('')
   })
 
@@ -52,15 +52,15 @@ describe('RuleWorkspace', () => {
     const rendered = render(<RuleWorkspace {...props} itemTypes={[itemTypes[0], customItem]} onRefresh={onRefresh} />)
     workspace.rerender = rendered.rerender
 
-    fireEvent.click(screen.getByRole('button', { name: '查看开票条目 打印服务' }))
+    fireEvent.click(screen.getByRole('button', { name: '查看开票项目 打印服务' }))
     fireEvent.change(screen.getByLabelText('开票项目名称 *'), { target: { value: '打印与复印服务' } })
     fireEvent.change(screen.getByLabelText(/识别关键词/), { target: { value: '打印\n复印' } })
     fireEvent.click(screen.getByRole('button', { name: '保存开票项目' }))
 
     await waitFor(() => expect(onRefresh).toHaveBeenCalledTimes(1))
     expect(screen.getByLabelText('开票项目名称 *')).toHaveValue('打印与复印服务')
-    expect(screen.getByRole('button', { name: '查看开票条目 打印与复印服务' }).closest('article')).toHaveClass('rule-item-card--active')
-    expect(screen.getByRole('button', { name: '查看开票条目 出租车' }).closest('article')).not.toHaveClass('rule-item-card--active')
+    expect(screen.getByRole('button', { name: '查看开票项目 打印与复印服务' }).closest('article')).toHaveClass('rule-item-card--active')
+    expect(screen.getByRole('button', { name: '查看开票项目 出租车' }).closest('article')).not.toHaveClass('rule-item-card--active')
   })
 
   it('opens the category editor from the graphical canvas', () => {

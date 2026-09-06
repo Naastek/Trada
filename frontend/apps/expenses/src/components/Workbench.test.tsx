@@ -971,13 +971,13 @@ describe('Workbench', () => {
     api.fetchBatch.mockResolvedValueOnce({ batch, items: [autoItem, exceptionItem], exceptions: [exception] }).mockResolvedValueOnce(afterDelete)
     await uploadFile()
 
-    const deleteButton = screen.getByRole('button', { name: `从分类审核删除：${autoItem.original_filename}` })
+    const deleteButton = screen.getByRole('button', { name: `从当前批次删除：${autoItem.original_filename}` })
     expect(deleteButton).toHaveClass('text-action--danger')
     fireEvent.click(deleteButton)
     fireEvent.click(await screen.findByRole('button', { name: '删除发票' }))
 
     await waitFor(() => expect(api.deleteBatchItem).toHaveBeenCalledWith(batch.id, autoItem.id))
-    expect(screen.queryByRole('button', { name: `从分类审核删除：${autoItem.original_filename}` })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: `从当前批次删除：${autoItem.original_filename}` })).not.toBeInTheDocument()
   })
 
   it('disables every classification-card trash button while one deletion is in progress', async () => {
@@ -986,13 +986,13 @@ describe('Workbench', () => {
     renderLoaded({ batch, items: [autoItem, { ...exceptionItem, classification_category: '办公费', classification_status: 'confirmed' }], exceptions: [] })
     await uploadFile()
 
-    fireEvent.click(screen.getByRole('button', { name: `从分类审核删除：${autoItem.original_filename}` }))
+    fireEvent.click(screen.getByRole('button', { name: `从当前批次删除：${autoItem.original_filename}` }))
     fireEvent.click(await screen.findByRole('button', { name: '删除发票' }))
 
     await waitFor(() => expect(api.deleteBatchItem).toHaveBeenCalledWith(batch.id, autoItem.id))
     expect(screen.getAllByRole('button', { name: `正在删除：${autoItem.original_filename}` }).every((button) => button.hasAttribute('disabled'))).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: /办公费1 张/ }))
-    expect(screen.getByRole('button', { name: `从分类审核删除：${exceptionItem.original_filename}` })).toBeDisabled()
+    expect(screen.getByRole('button', { name: `从当前批次删除：${exceptionItem.original_filename}` })).toBeDisabled()
 
     finishDelete({ deleted: autoItem.id })
     await waitFor(() => expect(screen.queryByRole('button', { name: `正在删除：${autoItem.original_filename}` })).not.toBeInTheDocument())
@@ -1734,7 +1734,7 @@ describe('Workbench duplicate warnings', () => {
   expect(await screen.findByText('疑似重复票据（2 组）')).toBeInTheDocument()
   openDetail(laterOriginal.original_filename)
   expect(screen.getByLabelText('金额（元）*')).toHaveValue('48.00')
-  fireEvent.click(screen.getByRole('button', { name: '全部重复项目自动保留其中一张' }))
+  fireEvent.click(screen.getByRole('button', { name: '自动保留每组首张重复票据' }))
   expect(await screen.findByRole('heading', { name: '自动处理全部重复票据' })).toBeInTheDocument()
   expect(screen.getByText('将处理 2 组重复票据：每组保留当前排序最前的一张（同序时保留最早上传的一张），共删除其余 2 张。')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '自动保留并删除重复项' }))
@@ -1760,7 +1760,7 @@ describe('Workbench duplicate warnings', () => {
   render(<Workbench activeBatchId={batch.id} categories={['交通费']} />)
 
   expect(await screen.findByText('疑似重复票据（1 组）')).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: '全部重复项目自动保留其中一张' }))
+  fireEvent.click(screen.getByRole('button', { name: '自动保留每组首张重复票据' }))
   fireEvent.click(await screen.findByRole('button', { name: '自动保留并删除重复项' }))
 
   expect(await screen.findByText(/删除后刷新失败；当前批次操作保持禁用。 删除结果：已删除 1 张，另有 1 张删除失败（第二张副本.pdf）。/)).toBeInTheDocument()

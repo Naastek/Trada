@@ -270,11 +270,11 @@ describe('Seal draft workflow', () => {
     expect(within(inbox).queryByText('Trada：junyu；飞书：Junyu 飞书')).not.toBeInTheDocument()
     expect(within(inbox).getByText('1 次')).toBeInTheDocument()
 
-    fireEvent.click(within(inbox).getByRole('button', { name: '已知道，隐藏提醒' }))
+    fireEvent.click(within(inbox).getByRole('button', { name: '我知道了，隐藏提醒' }))
     expect(await within(inbox).findByText('未能隐藏失败提醒')).toBeInTheDocument()
     expect(within(inbox).getByText('失败推送（1）')).toBeInTheDocument()
 
-    fireEvent.click(within(inbox).getByRole('button', { name: '已知道，隐藏提醒' }))
+    fireEvent.click(within(inbox).getByRole('button', { name: '我知道了，隐藏提醒' }))
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       '/trada/seal/api/feishu/import-failures/feishu-batch-xlsx/acknowledge',
       expect.objectContaining({ method: 'POST' }),

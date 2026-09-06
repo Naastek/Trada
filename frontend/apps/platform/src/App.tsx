@@ -303,7 +303,7 @@ function PassAuthWorkspace({
           aria-expanded={mobileMenuOpen}
           className="mobile-menu-toggle"
           icon={mobileMenuOpen ? <X aria-hidden="true" size={18} /> : <Menu aria-hidden="true" size={18} />}
-          label={mobileMenuOpen ? '关闭手机菜单' : '打开手机菜单'}
+          label={mobileMenuOpen ? '关闭导航菜单' : '打开导航菜单'}
           light={false}
           onClick={() => setMobileMenuOpen((value) => !value)}
         />

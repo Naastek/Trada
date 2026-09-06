@@ -261,7 +261,7 @@ export function SubmissionReviewModal({
   async function applyRecognitionModule() {
     if (mutationsDisabled) return
     if (!currentItem || !moduleCategory) {
-      setLocalError('请选择新的识别模块。')
+      setLocalError('请选择要重新识别的类目。')
       return
     }
     setSaving(true)
@@ -356,11 +356,11 @@ export function SubmissionReviewModal({
           {recognizedLabels.map((entry) => <mark key={entry.label}><span>{entry.label}</span><strong>{entry.value}</strong></mark>)}
         </div>
         <div className="submission-review__recognize-action">
-          <IconButton disabled={mutationsDisabled} icon={<Pencil aria-hidden="true" size={15} />} label="选择新的识别模块" onClick={() => setModulePickerOpen((value) => !value)} />
+          <IconButton disabled={mutationsDisabled} icon={<Pencil aria-hidden="true" size={15} />} label="按指定类目重新识别" onClick={() => setModulePickerOpen((value) => !value)} />
         </div>
         {modulePickerOpen ? <div className="submission-review__module-picker">
-          <SelectField ariaLabel="识别模块（报销类目）" disabled={mutationsDisabled} label="识别模块（报销类目）" options={categories.map((category) => ({ label: category, value: category }))} sortOptions={false} value={moduleCategory} onChange={setModuleCategory} />
-          <Button disabled={mutationsDisabled || !moduleCategory} icon={<Pencil size={14} />} onClick={() => void applyRecognitionModule()}>{saving ? '正在重新应用…' : '按此模块重新识别并修改'}</Button>
+          <SelectField ariaLabel="指定识别类目" disabled={mutationsDisabled} label="指定识别类目" options={categories.map((category) => ({ label: category, value: category }))} sortOptions={false} value={moduleCategory} onChange={setModuleCategory} />
+          <Button disabled={mutationsDisabled || !moduleCategory} icon={<Pencil size={14} />} onClick={() => void applyRecognitionModule()}>{saving ? '正在重新应用…' : '按此类目重新识别并修改'}</Button>
         </div> : null}
       </section>
 
@@ -371,7 +371,7 @@ export function SubmissionReviewModal({
           <div><span>发票名称</span><strong>{currentItem.original_filename}</strong></div>
           <div>
             <span>类别</span>
-            {editingField === 'category' ? <SelectField ariaLabel="修改类别" disabled={mutationsDisabled} label="修改类别" options={categories.map((category) => ({ label: category, value: category }))} sortOptions={false} value={draft.category} onChange={(value) => setDraft((current) => ({ ...current, category: value }))} /> : <button disabled={mutationsDisabled} type="button" onClick={() => setEditingField('category')}>{draft.category || '待确认'}</button>}
+            {editingField === 'category' ? <SelectField ariaLabel="修改报销类目" disabled={mutationsDisabled} label="修改报销类目" options={categories.map((category) => ({ label: category, value: category }))} sortOptions={false} value={draft.category} onChange={(value) => setDraft((current) => ({ ...current, category: value }))} /> : <button disabled={mutationsDisabled} type="button" onClick={() => setEditingField('category')}>{draft.category || '待确认'}</button>}
           </div>
           <div>
             <span>金额</span>

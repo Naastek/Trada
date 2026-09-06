@@ -430,7 +430,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
               )}
               <span>{candidate.product_name}</span>
             </div>
-          )) : <span className="muted">没有其他同系列 active 产品可作为备选产品</span>}
+          )) : <span className="muted">没有其他同系列启用状态产品可作为备选产品</span>}
         </div>
         <div className="substitution-order-list">
           <div className="substitution-order-item substitution-order-item--primary">

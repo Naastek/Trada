@@ -1568,7 +1568,7 @@ describe('Seal workspace', () => {
     render(<App />)
 
     await openDraft()
-    fireEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+    fireEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
     const mobileNavigation = screen.getByRole('navigation', { name: '手机导航' })
     fireEvent.click(within(mobileNavigation).getByRole('button', { name: '退出登录' }))
 
@@ -1940,8 +1940,8 @@ describe('Seal workspace', () => {
 
     const dialog = await screen.findByRole('dialog', { name: '管理图片 · 合同专用章' })
     expect(within(dialog).queryAllByRole('slider')).toHaveLength(0)
-    expect(within(dialog).getByRole('button', { name: '恢复上次裁切' })).toBeDisabled()
-    expect(within(dialog).getByText('尚无已保存的裁切可恢复')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: '恢复上次裁剪' })).toBeDisabled()
+    expect(within(dialog).getByText('尚无已保存的裁剪可恢复')).toBeInTheDocument()
     const preview = within(dialog).getByLabelText('裁剪图片区域')
     vi.spyOn(preview, 'getBoundingClientRect').mockReturnValue({
       bottom: 200,
@@ -2034,7 +2034,7 @@ describe('Seal workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '印章库' }))
     fireEvent.click(await screen.findByRole('button', { name: '裁剪并设置 合同专用章 默认角度' }))
     const dialog = await screen.findByRole('dialog', { name: '管理图片 · 合同专用章' })
-    fireEvent.click(within(dialog).getByRole('button', { name: '恢复上次裁切' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '恢复上次裁剪' }))
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       '/trada/seal/api/assets/asset-version-stamp-cropped/image-settings/restore-crop',

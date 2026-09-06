@@ -68,8 +68,8 @@ export default function App() {
   async function logout() { if (loggingOut) return; setLoggingOut(true); setLogoutError(''); try { await calculatorApi.logout(); notifySessionRevoked(); window.location.assign(`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.calculator}`) } catch (cause) { setLogoutError(cause instanceof Error ? `退出失败：${cause.message}。请重试。` : '退出失败，请重试。') } finally { setLoggingOut(false) } }
   const recordNav = <><Button className="calculator-new" icon={<FilePlus2 size={15} />} onClick={newCalculation}>新建计算</Button>{records.length ? records.map((record) => <button aria-current={record.id === selectedId ? 'page' : undefined} className={record.id === selectedId ? 'nav-item nav-item--active' : 'nav-item'} key={record.id} type="button" onClick={() => chooseRecord(record)}><Calculator size={15} /><span className="nav-item__label">{record.name}</span></button>) : <span className="calculator-nav-empty">尚无保存记录</span>}</>
   if (loading) return <FullscreenState loading><LoadingState message="Calculator 正在加载" /></FullscreenState>
-  if (authStatus === 401) return <PassAuthRedirectScreen eyebrow="盈利计算" module="calculator" />
-  if (authStatus === 403) return <AccessDeniedScreen eyebrow="盈利计算" heading="尚未开通 Calculator" message="请联系平台管理员在账号中心开通 Calculator 访问权限。" />
+  if (authStatus === 401) return <PassAuthRedirectScreen eyebrow="盈利测算" module="calculator" />
+  if (authStatus === 403) return <AccessDeniedScreen eyebrow="盈利测算" heading="尚未开通 Calculator" message="请联系平台管理员在账号中心开通 Calculator 访问权限。" />
   if (!actorName) return <FullscreenState><ErrorState message={error || 'Calculator 加载失败'} action={<Button onClick={() => window.location.reload()}>重试</Button>} /></FullscreenState>
   return <AppShell collapsed={collapsed} onToggleCollapsed={() => setCollapsed((value) => !value)} brand={{ title: 'Calculator', subtitle: '盈利测算' }} appSwitchOptions={APP_SWITCH_OPTIONS} version={getAppReleaseVersion('calculator')}
     nav={<nav aria-label="Calculator 保存记录" className="nav-list calculator-records">{recordNav}</nav>}
@@ -140,7 +140,7 @@ export default function App() {
           <div className="result-cost-total"><span>全部成本合计</span><strong>{amount(Number(result.totalCostAmount), input.currency)}</strong></div>
         </div>) : calculationError ? null : <LoadingState message="正在计算盈利结果" />}
       </Panel>
-      {selectedId ? <Panel title="记录管理" titleHint="低频操作"><footer className="calculator-record-management"><div><strong>删除当前记录</strong><p>删除后无法恢复该份盈利测算记录。</p></div><PageActions><Button disabled={saving} icon={<Trash2 size={15} />} variant="danger" onClick={() => void removeRecord()}>删除记录</Button></PageActions></footer></Panel> : null}
+      {selectedId ? <Panel title="记录管理"><footer className="calculator-record-management"><div><strong>删除当前记录</strong><p>删除后无法恢复该份盈利测算记录。</p></div><PageActions><Button disabled={saving} icon={<Trash2 size={15} />} variant="danger" onClick={() => void removeRecord()}>删除记录</Button></PageActions></footer></Panel> : null}
     </Page>
   </AppShell>
 }

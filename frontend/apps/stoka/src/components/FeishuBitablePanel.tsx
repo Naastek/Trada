@@ -329,7 +329,7 @@ function StatusSummary({
         <summary>连接详情</summary>
         <dl className="feishu-summary__credentials">
           <div><dt>App ID</dt><dd>{status.appIdMasked || '未配置'}</dd></div>
-          <div><dt>App Secret</dt><dd>{status.appSecretConfigured ? '已保存' : '未保存'}</dd></div>
+          <div><dt>App Secret</dt><dd>{status.appSecretConfigured ? '已配置' : '未配置'}</dd></div>
           <div><dt>表格 Token</dt><dd>{status.bitableAppTokenMasked || '未配置'}</dd></div>
         </dl>
       </details>

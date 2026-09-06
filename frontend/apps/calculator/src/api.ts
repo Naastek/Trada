@@ -34,6 +34,6 @@ export const calculatorApi = {
   },
   async logout() {
     const response = await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/logout`, { method: 'POST', credentials: 'include' })
-    if (!response.ok) { const body = await response.json().catch(() => null) as { message?: string } | null; throw new ApiError(body?.message || 'PassAuth 退出失败', response.status) }
+    if (!response.ok) { const body = await response.json().catch(() => null) as { message?: string } | null; throw new ApiError(body?.message || '退出登录失败', response.status) }
   },
 }

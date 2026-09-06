@@ -284,7 +284,7 @@ function buildPickupHtml(resolved: ResolvedDocumentDraft): string {
 
       <section class="pickup-sheet__instructions">
         <p>请填写您的联系方式，以便我司与您取得联系</p>
-        <p>公司公章及合同章有效，个人客户请加盖血印鉴</p>
+        <p>公司公章及合同章有效，个人客户须签字并按手印。</p>
         <p>如需变更提货信息，请先填写原信息，在备注一栏标明作废，在第二行中填写变更后的相关信息</p>
       </section>
 
@@ -345,7 +345,7 @@ function buildDeliveryHtml(resolved: ResolvedDocumentDraft): string {
             <tr>
               <th>到货日期</th>
               <td>${renderValue(slashDate(draft.arrivalDate))}</td>
-              <th>接收人</th>
+              <th>收货人</th>
               <td>${renderValue(slash(draft.receiverName))}</td>
               <th>收货电话</th>
               <td>${renderValue(slash(draft.receiverPhone))}</td>

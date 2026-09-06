@@ -175,7 +175,7 @@ describe('Expenses app', () => {
     expect(screen.queryByRole('button', { name: '规则测试' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '变更记录' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '我的飞书' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+    fireEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
     expect(within(screen.getByRole('navigation', { name: '手机导航' })).queryByRole('button', { name: 'PDF 信息栏设置' })).not.toBeInTheDocument()
   })
 
@@ -212,7 +212,7 @@ describe('Expenses app', () => {
     expect(screen.getByRole('checkbox', { name: '信息栏 报销日期' })).toBeChecked()
     expect(screen.getByRole('button', { name: 'PDF 信息栏设置' })).toHaveAttribute('aria-current', 'page')
 
-    fireEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+    fireEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
     expect(within(screen.getByRole('navigation', { name: '手机导航' })).getByRole('button', { name: 'PDF 信息栏设置' })).toHaveAttribute('aria-current', 'page')
   })
 
@@ -266,7 +266,7 @@ describe('Expenses app', () => {
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: '规则维护' }))
     fireEvent.change(screen.getByLabelText(/识别关键词/), { target: { value: '出租车\n网约车\n客运' } })
-    fireEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+    fireEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
 
     const mobileNav = screen.getByRole('navigation', { name: '手机导航' })
     fireEvent.click(within(mobileNav).getByRole('button', { name: '报销工作台' }))
@@ -303,7 +303,7 @@ describe('Expenses app', () => {
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: '规则维护' }))
     fireEvent.change(screen.getByLabelText(/识别关键词/), { target: { value: '出租车\n网约车\n客运' } })
-    fireEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+    fireEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
 
     const mobileNav = screen.getByRole('navigation', { name: '手机导航' })
     fireEvent.click(within(mobileNav).getByRole('button', { name: '退出登录' }))
@@ -526,7 +526,7 @@ describe('Expenses app', () => {
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([input]) => String(input).includes('/rules/test'))).toHaveLength(2))
     fireEvent.click(await screen.findByRole('button', { name: '调整此分类规则' }))
     await waitFor(() => expect(screen.getByRole('button', { name: '办公费' })).toHaveClass('rule-category--active'))
-    fireEvent.click(screen.getByRole('button', { name: '新建开票条目' }))
+    fireEvent.click(screen.getByRole('button', { name: '新建开票项目' }))
     fireEvent.change(screen.getByLabelText('开票项目名称 *'), { target: { value: '办公用品' } })
     fireEvent.change(screen.getByLabelText(/识别关键词/), { target: { value: '办公用品' } })
     fireEvent.click(screen.getByRole('button', { name: '保存开票项目' }))

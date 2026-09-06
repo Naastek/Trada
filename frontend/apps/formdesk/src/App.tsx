@@ -1163,9 +1163,9 @@ const settingsTableColumns: Record<MasterDataSettingsPanel, DataTableColumn[]> =
   warehouses: [
     { label: '绑定客户', kind: 'customer' },
     { label: '到货仓/目的地', kind: 'destination' },
-    { label: '接收人', kind: 'receiver' },
-    { label: '接收电话', kind: 'phone', nowrap: true },
-    { label: '接收地址', kind: 'address' },
+    { label: '收货人', kind: 'receiver' },
+    { label: '收货电话', kind: 'phone', nowrap: true },
+    { label: '收货地址', kind: 'address' },
     { label: '操作', kind: 'actions', nowrap: true },
   ],
 }
@@ -2693,7 +2693,7 @@ function DraftWorkbench({
                       <input aria-label={`第${vehicleIndex}车提货备注`} className="line-item__transport-wide" placeholder="备注" readOnly={isReadOnly} value={primary.pickupNotes} onChange={(event) => updateVehicleFields(primaryIndex, 'pickupNotes', event.target.value)} />
                       {recognitionMode === 'multi' ? <>
                         <input aria-label={`第${vehicleIndex}车送达仓`} placeholder="送达仓" readOnly={isReadOnly} value={primary.receiverWarehouseName || primary.destinationName || ''} onChange={(event) => updateVehicleFields(primaryIndex, 'receiverWarehouseName', event.target.value)} />
-                        <input aria-label={`第${vehicleIndex}车接收人`} placeholder="接收人" readOnly={isReadOnly} value={primary.receiverName ?? ''} onChange={(event) => updateVehicleFields(primaryIndex, 'receiverName', event.target.value)} />
+                        <input aria-label={`第${vehicleIndex}车收货人`} placeholder="收货人" readOnly={isReadOnly} value={primary.receiverName ?? ''} onChange={(event) => updateVehicleFields(primaryIndex, 'receiverName', event.target.value)} />
                         <input aria-label={`第${vehicleIndex}车收货电话`} placeholder="收货电话" readOnly={isReadOnly} value={primary.receiverPhone ?? ''} onChange={(event) => updateVehicleFields(primaryIndex, 'receiverPhone', event.target.value)} />
                         <input aria-label={`第${vehicleIndex}车客户收货时间`} placeholder="客户收货时间" readOnly={isReadOnly} value={primary.customerReceivingTime ?? ''} onChange={(event) => updateVehicleFields(primaryIndex, 'customerReceivingTime', event.target.value)} />
                         <input aria-label={`第${vehicleIndex}车收货地址`} className="line-item__transport-wide" placeholder="收货地址" readOnly={isReadOnly} value={primary.receiverAddress ?? ''} onChange={(event) => updateVehicleFields(primaryIndex, 'receiverAddress', event.target.value)} />
@@ -2969,8 +2969,8 @@ function DraftWorkbench({
                 <SelectField ariaLabel="下游销售合同编号" disabled={isReadOnly} label="下游销售合同编号" options={contractOptions(downstreamContracts, draft.downstreamContractNumber)} sortOptions={false} value={draft.downstreamContractNumber} onChange={(value) => updateDraft('downstreamContractNumber', value)} />
                 <TextField label="发货日期" type="date" value={draft.shippingDate} onChange={(value) => updateDraft('shippingDate', value)} highlight={hasMissingField('提货日期')} readOnly={isReadOnly} />
                 <TextField label="收货仓" value={draft.destinationName} onChange={(value) => updateDraft('destinationName', value)} highlight={hasMissingField('收货仓')} readOnly={isReadOnly} />
-                <TextField label="接收人" value={draft.receiverName} onChange={(value) => updateDraft('receiverName', value)} highlight={hasMissingField('接收人')} readOnly={isReadOnly} />
-                <TextField label="接收电话" value={draft.receiverPhone} onChange={(value) => updateDraft('receiverPhone', value)} highlight={hasMissingField('接收电话')} readOnly={isReadOnly} />
+                <TextField label="收货人" value={draft.receiverName} onChange={(value) => updateDraft('receiverName', value)} highlight={hasMissingField('收货人')} readOnly={isReadOnly} />
+                <TextField label="收货电话" value={draft.receiverPhone} onChange={(value) => updateDraft('receiverPhone', value)} highlight={hasMissingField('收货电话')} readOnly={isReadOnly} />
                 <ArrivalDateField
                   arrivalDate={draft.arrivalDate}
                   highlight={hasMissingField('到货日期')}
@@ -2981,7 +2981,7 @@ function DraftWorkbench({
                   disabled={isReadOnly}
                 />
                 <TextField label="客户收货时间" value={draft.customerReceivingTime} onChange={(value) => updateDraft('customerReceivingTime', value)} highlight={hasMissingField('客户收货时间')} readOnly={isReadOnly} />
-                <TextField label="接收地址" value={draft.receiverAddress} onChange={(value) => updateDraft('receiverAddress', value)} highlight={hasMissingField('接收地址')} readOnly={isReadOnly} />
+                <TextField label="收货地址" value={draft.receiverAddress} onChange={(value) => updateDraft('receiverAddress', value)} highlight={hasMissingField('收货地址')} readOnly={isReadOnly} />
               </div>
             </section>
 
@@ -3006,7 +3006,7 @@ function DraftWorkbench({
               label="送货单使用主体用章"
               onCheckedChange={(deliveryStampEnabled) => onDraftChange({ ...draft, deliveryStampEnabled })}
             />
-            <small className="muted">默认均使用；取消只影响当前这次制单。</small>
+            <small className="muted">默认均使用；取消仅影响本次制单。</small>
           </fieldset>
           {!isReadOnly ? (
             <div className="signing-composer">
@@ -3634,17 +3634,17 @@ function SettingsWorkspace({
             }
           />
           <TextField
-            label="接收人"
+            label="收货人"
             value={warehouseForm.receiverName}
             onChange={(value) => setWarehouseForm((current) => ({ ...current, receiverName: value }))}
           />
           <TextField
-            label="接收电话"
+            label="收货电话"
             value={warehouseForm.receiverPhone}
             onChange={(value) => setWarehouseForm((current) => ({ ...current, receiverPhone: value }))}
           />
           <TextField
-            label="接收地址"
+            label="收货地址"
             value={warehouseForm.receiverAddress}
             onChange={(value) => setWarehouseForm((current) => ({ ...current, receiverAddress: value }))}
           />
@@ -3690,7 +3690,7 @@ function SettingsWorkspace({
 
   function recordActionLabel(resource: MasterDataSettingsPanel): string {
     if (resource === 'customers') return '客户'
-    if (resource === 'serviceCompanies') return '抬头'
+    if (resource === 'serviceCompanies') return '主体'
     if (resource === 'upstreamCompanies') return '上游公司'
     if (resource === 'products') return '产品'
     if (resource === 'warehouses') return '仓库'
@@ -4216,9 +4216,9 @@ function SettingsWorkspace({
             <tr>
               <td className={tableCellClassName(columns[0])} data-label="绑定客户">{formatCustomerName(customer) || '/'}</td>
               <td className={tableCellClassName(columns[1])} data-label="到货仓/目的地">{record.destinationName || '/'}</td>
-              <td className={tableCellClassName(columns[2])} data-label="接收人">{record.receiverName || '/'}</td>
-              <td className={tableCellClassName(columns[3])} data-label="接收电话">{record.receiverPhone || '/'}</td>
-              <td className={tableCellClassName(columns[4])} data-label="接收地址">{record.receiverAddress || '/'}</td>
+              <td className={tableCellClassName(columns[2])} data-label="收货人">{record.receiverName || '/'}</td>
+              <td className={tableCellClassName(columns[3])} data-label="收货电话">{record.receiverPhone || '/'}</td>
+              <td className={tableCellClassName(columns[4])} data-label="收货地址">{record.receiverAddress || '/'}</td>
               {renderRecordActions('warehouses', record, record.destinationName)}
             </tr>
             {renderInlineEditRow('warehouses', record.id, record.destinationName)}
