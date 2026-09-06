@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -94,6 +94,22 @@ describe('release version runtime interface', () => {
 })
 
 describe('deterministic release metadata engine', () => {
+  it('runs the archived CLI through a symlinked directory and writes the confirmed metadata', () => {
+    const { root } = makeRepo()
+    const archive = mkdtempSync(join(tmpdir(), 'trada-release-cli-'))
+    temporaryDirectories.push(archive)
+    const script = 'scripts/release/resolve-release-metadata.mjs'
+    write(archive, script, readFileSync(join(repositoryRoot, script), 'utf8'))
+    const alias = join(archive, 'linked-release')
+    symlinkSync(join(archive, 'scripts/release'), alias, 'dir')
+    const output = join(archive, 'metadata.json')
+    const head = git(root, 'rev-parse', 'HEAD')
+    execFileSync(process.execPath, [join(alias, 'resolve-release-metadata.mjs'),
+      '--repo-root', root, '--revision', head, '--write', output])
+    expect(existsSync(output)).toBe(true)
+    expect(JSON.parse(readFileSync(output, 'utf8')).source).toMatchObject({ commit: head, dirty: false })
+  })
+
   it('maps every production-wide version path to all seven runtime Apps', () => {
     const manifest = JSON.parse(readFileSync(join(repositoryRoot, 'packages/shared/src/app-manifest.json'), 'utf8'))
     const policy = JSON.parse(readFileSync(join(repositoryRoot, 'packages/shared/releaseVersionPolicy.json'), 'utf8'))
