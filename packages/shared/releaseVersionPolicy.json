@@ -3,16 +3,21 @@
   "legacyHistoryAfterCommit": "e97003c11585ce2aebd538b26dc6b4f523c0fd9f",
   "baselineCommit": "886600e7243894437a6b2cbc080b1eba7722c09a",
   "baselineVersion": "1.0.0",
+  "appBumpMode": "independent",
+  "legacyHistoryPolicyCommit": "7fa84c1cea40a6bbbc84cd1004991b88d886d150",
   "allAppsPaths": [
     "frontend/packages/ui/",
     "packages/shared/",
     "packages/contracts/",
     "packages/backend-kit/",
-    "scripts/release/",
-    "scripts/ops/",
-    "tooling/config-presets/",
     "package.json",
     "package-lock.json"
+  ],
+  "ignoredPaths": [
+    "packages/shared/releaseVersionPolicy.json",
+    "scripts/release/",
+    "scripts/ops/",
+    "tooling/config-presets/"
   ],
   "appPaths": {
     "formdesk": ["packages/formdesk-domain/"],

@@ -73,6 +73,8 @@ function parsePolicy(policy) {
   if (!isObject(policy) || policy.schemaVersion !== 1 || typeof policy.legacyHistoryAfterCommit !== 'string' ||
     typeof policy.baselineCommit !== 'string' || typeof policy.baselineVersion !== 'string' ||
     !SEMVER_PATTERN.test(policy.baselineVersion) || !Array.isArray(policy.allAppsPaths) ||
+    (policy.appBumpMode !== undefined && policy.appBumpMode !== 'independent') ||
+    (policy.legacyHistoryPolicyCommit !== undefined && !/^[0-9a-f]{40}$/.test(policy.legacyHistoryPolicyCommit)) ||
     (policy.ignoredPaths !== undefined && !Array.isArray(policy.ignoredPaths)) || !isObject(policy.appPaths)) {
     fail(`${POLICY_PATH} does not match schema version 1`)
   }
@@ -104,6 +106,7 @@ export function classifyReleasePaths(paths, { apps, policy }) {
   const appKeys = apps.map((app) => app.key)
   const affected = new Set()
   for (const path of [...new Set(paths.map(normalizeRepoPath).filter(Boolean))]) {
+    if (policy.appBumpMode === 'independent' && isNonRuntimePath(path)) continue
     if ((policy.ignoredPaths ?? []).some((prefix) => pathMatches(path, prefix))) continue
     if (policy.allAppsPaths.some((prefix) => pathMatches(path, prefix))) {
       for (const appKey of appKeys) affected.add(appKey)
@@ -116,6 +119,13 @@ export function classifyReleasePaths(paths, { apps, policy }) {
     }
   }
   return appKeys.filter((appKey) => affected.has(appKey))
+}
+
+function isNonRuntimePath(path) {
+  return /\.(?:md|mdx)$/i.test(path) ||
+    /(?:^|\/)(?:test|tests|__tests__|__mocks__|__snapshots__)(?:\/|$)/.test(path) ||
+    /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(path) ||
+    /(?:^|\/)(?:vitest|playwright|eslint)\.config\./.test(path)
 }
 
 function parseVersion(version) {
@@ -158,6 +168,38 @@ function mainlineCommitBump(repoRoot, details) {
     inferReleaseBump(details.message),
     ...introduced.map((commit) => inferReleaseBump(commitDetails(repoRoot, commit).message)),
   ])
+}
+
+/** Infer each App's change level from its own code, including commits merged in.
+ * A feature in one App must not reset every shared consumer's patch counter.
+ * A deliberate global Release-Bump retains its existing override semantics.
+ */
+function independentAppBumps(repoRoot, details, context, affectedApps) {
+  const explicit = explicitReleaseBump(details.message)
+  if (explicit) return Object.fromEntries(affectedApps.map((key) => [key, explicit]))
+  const parents = gitText(repoRoot, ['rev-list', '--parents', '-n', '1', details.commit]).split(/\s+/)
+  const introduced = parents.length > 2
+    ? gitText(repoRoot, ['rev-list', details.commit, `^${parents[1]}`]).split(/\r?\n/).filter((commit) => commit && commit !== details.commit)
+    : []
+  // A merge title describes the combined delivery, not every App's feature level.
+  // Conflict-resolution-only paths still receive the default patch below.
+  const evidence = (parents.length > 2 ? introduced.map((commit) => commitDetails(repoRoot, commit)) : [details]).map((entry) => {
+    const paths = changedPathsForCommit(repoRoot, entry.commit)
+    return { entry, affected: classifyReleasePaths(paths, context),
+      direct: classifyReleasePaths(paths, { ...context, policy: { ...context.policy, allAppsPaths: [] } }) }
+  })
+  return Object.fromEntries(affectedApps.map((key) => [key, highestBump(evidence.flatMap(({ entry, affected, direct }) => {
+    if (!affected.includes(key)) return []
+    const override = explicitReleaseBump(entry.message)
+    if (override) return [override]
+    const scope = /^\w+\(([^)]+)\)!?:/.exec(entry.subject)?.[1]
+    const scopedApp = context.apps.find((app) => app.key === scope || (app.key === 'passauth' && scope === 'platform'))
+    if (scopedApp && scopedApp.key !== key) return ['patch']
+    const bump = inferReleaseBump(entry.message)
+    // Shared breaking contracts affect every consumer; ordinary shared support
+    // changes are patches unless an explicit global bump says otherwise.
+    return [direct.includes(key) || bump === 'major' ? bump : 'patch']
+  }))]))
 }
 
 function commitDetails(repoRoot, commit) {
@@ -257,13 +299,20 @@ function resolveFromGit({ repoRoot, revision, includeWorkingTree }) {
     lastChangedCommit: targetPolicy.baselineCommit, lastChangedAt: baselineDetails.committedAt }]))
   let tradaVersion = targetPolicy.baselineVersion
   const history = []
+  let legacyPolicy = targetPolicy
+  if (targetPolicy.legacyHistoryPolicyCommit) {
+    if (git(repoRoot, ['merge-base', '--is-ancestor', targetPolicy.legacyHistoryPolicyCommit, targetCommit], { allowFailure: true }).status !== 0) {
+      fail('legacy history policy must reference an ancestor of the target revision')
+    }
+    legacyPolicy = parsePolicy(readJsonAtCommit(repoRoot, targetPolicy.legacyHistoryPolicyCommit, POLICY_PATH, 'legacy history policy'))
+  }
   // Backfill only the fixed legacy range. Its ordinals never depend on future
   // commits, and do not change the existing baseline or subsequent versions.
   let legacyOrdinal = 0
   const legacyAppOrdinals = Object.fromEntries(baselineApps.map((app) => [app.key, 0]))
   for (const commit of commitsInRange(repoRoot, `${targetPolicy.legacyHistoryAfterCommit}..${targetPolicy.baselineCommit}`)) {
     const details = commitDetails(repoRoot, commit)
-    const affectedApps = classifyReleasePaths(changedPathsForCommit(repoRoot, commit), { apps: baselineApps, policy: targetPolicy })
+    const affectedApps = classifyReleasePaths(changedPathsForCommit(repoRoot, commit), { apps: baselineApps, policy: legacyPolicy })
     const isBaseline = commit === targetPolicy.baselineCommit
     const historicalVersion = isBaseline ? targetPolicy.baselineVersion : `0.0.${++legacyOrdinal}`
     const historicalAppVersions = Object.fromEntries(affectedApps.map((key) => [key,
@@ -271,9 +320,14 @@ function resolveFromGit({ repoRoot, revision, includeWorkingTree }) {
     history.push(historyEntry({ kind: 'numbered', details, apps: affectedApps,
       bump: null, tradaVersion: historicalVersion, appVersions: historicalAppVersions }))
   }
+  let lockedLegacyPolicyCommit
   for (const commit of commitsInRange(repoRoot, `${targetPolicy.baselineCommit}..${targetCommit}`)) {
     const details = commitDetails(repoRoot, commit)
     const commitPolicy = parsePolicy(readJsonAtCommit(repoRoot, commit, POLICY_PATH, 'release version policy'))
+    if (lockedLegacyPolicyCommit && commitPolicy.legacyHistoryPolicyCommit !== lockedLegacyPolicyCommit) {
+      fail('legacy history policy cannot change after it has been pinned')
+    }
+    lockedLegacyPolicyCommit = commitPolicy.legacyHistoryPolicyCommit
     if (commitPolicy.baselineCommit !== targetPolicy.baselineCommit || commitPolicy.baselineVersion !== targetPolicy.baselineVersion ||
       commitPolicy.legacyHistoryAfterCommit !== targetPolicy.legacyHistoryAfterCommit) {
       fail(`release baseline cannot change after ${targetPolicy.baselineCommit}`)
@@ -287,16 +341,23 @@ function resolveFromGit({ repoRoot, revision, includeWorkingTree }) {
     }
     const affectedApps = classifyReleasePaths(changedPathsForCommit(repoRoot, commit), { apps: commitApps, policy: commitPolicy })
     if (affectedApps.length === 0) continue
-    const bump = mainlineCommitBump(repoRoot, details)
+    const legacyBump = commitPolicy.appBumpMode === 'independent' ? null : mainlineCommitBump(repoRoot, details)
+    const appBumps = commitPolicy.appBumpMode === 'independent'
+      ? independentAppBumps(repoRoot, details, { apps: commitApps, policy: commitPolicy }, affectedApps)
+      : Object.fromEntries(affectedApps.map((key) => [key, legacyBump]))
+    const bump = highestBump(Object.values(appBumps))
     tradaVersion = bumpVersion(tradaVersion, bump)
     const changedVersions = {}
     for (const key of affectedApps) {
-      versions[key] = bumpVersion(versions[key], bump)
+      versions[key] = bumpVersion(versions[key], appBumps[key])
       changedVersions[key] = versions[key]
       appMetadata[key] = { version: versions[key], lastChangedCommit: details.commit, lastChangedAt: details.committedAt }
     }
     history.push(historyEntry({ kind: 'numbered', details, apps: affectedApps, bump,
       tradaVersion, appVersions: changedVersions }))
+  }
+  if (lockedLegacyPolicyCommit && targetPolicy.legacyHistoryPolicyCommit !== lockedLegacyPolicyCommit) {
+    fail('legacy history policy cannot change after it has been pinned')
   }
   const targetDetails = commitDetails(repoRoot, targetCommit)
   const worktree = includeWorkingTree && revision === 'HEAD' ? workingTreeState(repoRoot) : { dirty: false, paths: [], workingTreeHash: null }

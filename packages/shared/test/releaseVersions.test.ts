@@ -70,6 +70,14 @@ function makeRepo({ legacyChanges = false } = {}) {
   commit(root, 'chore: record release baseline')
   return { root }
 }
+function enableIndependentVersions(root: string) {
+  const path = join(root, 'packages/shared/releaseVersionPolicy.json')
+  const policy = JSON.parse(readFileSync(path, 'utf8'))
+  writeFileSync(path, JSON.stringify({ ...policy, appBumpMode: 'independent',
+    legacyHistoryPolicyCommit: git(root, 'rev-parse', 'HEAD'),
+    ignoredPaths: [...policy.ignoredPaths, 'scripts/release/', 'scripts/ops/', 'tooling/config-presets/'] }))
+  return commit(root, 'chore: enable independent app versions')
+}
 afterEach(() => { for (const path of temporaryDirectories.splice(0)) rmSync(path, { recursive: true, force: true }) })
 
 describe('release version runtime interface', () => {
@@ -115,18 +123,24 @@ describe('deterministic release metadata engine', () => {
     expect(JSON.parse(readFileSync(output, 'utf8')).source).toMatchObject({ commit: head, dirty: false })
   })
 
-  it('maps every production-wide version path to all seven runtime Apps', () => {
+  it('maps shared runtime changes to all Apps but ignores release infrastructure, tests and docs', () => {
     const manifest = JSON.parse(readFileSync(join(repositoryRoot, 'packages/shared/src/app-manifest.json'), 'utf8'))
     const policy = JSON.parse(readFileSync(join(repositoryRoot, 'packages/shared/releaseVersionPolicy.json'), 'utf8'))
     const apps = manifest.apps.filter((app: { runtimeEnabled: boolean }) => app.runtimeEnabled)
     const expected = RUNTIME_ENABLED_APPS.map((app) => app.key)
     for (const path of [
-      'scripts/release/resolve-release-metadata.mjs',
-      'tooling/config-presets/release.ts',
       'frontend/packages/ui/src/shell.tsx',
+      'packages/shared/src/browserTransport.ts',
       'package-lock.json',
     ]) {
       expect(classifyReleasePaths([path], { apps, policy }), path).toEqual(expected)
+    }
+    for (const path of ['scripts/release/resolve-release-metadata.mjs', 'scripts/ops/deploy-production.sh',
+      'tooling/config-presets/release.ts', 'packages/shared/releaseVersionPolicy.json',
+      'packages/shared/test/releaseVersions.test.ts', 'frontend/apps/richer/README.md',
+      'backend/apps/stoka/tests/integration/concurrency.postgres.test.ts',
+      'frontend/apps/platform/src/ReleaseVersion.test.tsx', 'frontend/packages/ui/test/shell.test.mjs']) {
+      expect(classifyReleasePaths([path], { apps, policy }), path).toEqual([])
     }
   })
   it('classifies app workspaces and shared paths', () => {
@@ -267,10 +281,105 @@ describe('deterministic release metadata engine', () => {
     ])
     expect(metadata.history.some((entry) => entry.commit === branchTip)).toBe(false)
   })
-  it('bumps every App and Trada once for a shared feature commit', () => {
+  it('preserves the historical all-App minor rule before independent versioning is enabled', () => {
     const { root } = makeRepo(); write(root, 'packages/shared/src/shared.ts', 'export const shared = true\n')
     const metadata = resolveReleaseMetadata({ repoRoot: root, revision: commit(root, 'feat(shared): add metadata'), includeWorkingTree: false })
     expect(metadata.trada.version).toBe('1.1.0'); expect(metadata.apps.passauth.version).toBe('1.1.0'); expect(metadata.apps.stoka.version).toBe('1.1.0')
+  })
+  it('keeps published history and old revisions unchanged when adopting independent versions', () => {
+    const { root } = makeRepo({ legacyChanges: true })
+    write(root, 'frontend/packages/ui/src/shell.tsx', 'export const shell = 1\n')
+    const publishedCommit = commit(root, 'feat: shared release')
+    const published = resolveReleaseMetadata({ repoRoot: root, revision: publishedCommit, includeWorkingTree: false })
+    const transition = enableIndependentVersions(root)
+    const current = resolveReleaseMetadata({ repoRoot: root, revision: transition, includeWorkingTree: false })
+    expect(current.history).toEqual(published.history)
+    expect(current.apps).toEqual(published.apps)
+    expect(current.trada).toEqual(published.trada)
+    expect(resolveReleaseMetadata({ repoRoot: root, revision: publishedCommit, includeWorkingTree: false })).toEqual(published)
+  })
+  it('does not change App versions or lastChangedCommit for infrastructure and test-only commits', () => {
+    const { root } = makeRepo(); enableIndependentVersions(root)
+    const before = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: false })
+    write(root, 'scripts/release/tool.mjs', 'export const tool = 1\n')
+    write(root, 'packages/shared/test/shared.test.ts', 'export const test = 1\n')
+    write(root, 'backend/apps/stoka/server.test.ts', 'export const test = 1\n')
+    write(root, 'frontend/apps/platform/README.md', '更新说明\n')
+    const after = resolveReleaseMetadata({ repoRoot: root, revision: commit(root, 'feat: release tooling'), includeWorkingTree: false })
+    expect(after.apps).toEqual(before.apps)
+    expect(after.trada).toEqual(before.trada)
+    expect(after.history).toEqual(before.history)
+  })
+  it('rejects editing or removing a pinned historical classification in later commits and development', () => {
+    const { root } = makeRepo({ legacyChanges: true }); const transition = enableIndependentVersions(root)
+    const path = join(root, 'packages/shared/releaseVersionPolicy.json')
+    const policy = JSON.parse(readFileSync(path, 'utf8'))
+    writeFileSync(path, JSON.stringify({ ...policy, legacyHistoryPolicyCommit: transition }))
+    expect(() => resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: true })).toThrow(/legacy history policy cannot change/)
+    const changed = commit(root, 'chore: change history classification')
+    expect(() => resolveReleaseMetadata({ repoRoot: root, revision: changed, includeWorkingTree: false })).toThrow(/legacy history policy cannot change/)
+    git(root, 'checkout', '--detach', transition)
+    delete policy.legacyHistoryPolicyCommit
+    writeFileSync(path, JSON.stringify(policy))
+    const removed = commit(root, 'chore: remove history classification')
+    expect(() => resolveReleaseMetadata({ repoRoot: root, revision: removed, includeWorkingTree: false })).toThrow(/legacy history policy cannot change/)
+  })
+  it('gives a mixed App feature and shared fix separate bump levels without resetting other Apps', () => {
+    const { root } = makeRepo(); enableIndependentVersions(root)
+    write(root, 'backend/apps/platform/server.ts', 'export const generation = 1\n')
+    commit(root, 'fix(passauth): repair authentication')
+    write(root, 'backend/apps/stoka/feature.ts', 'export const feature = 1\n')
+    write(root, 'frontend/packages/ui/src/shell.tsx', 'export const shell = 1\n')
+    const metadata = resolveReleaseMetadata({ repoRoot: root, revision: commit(root, 'feat(stoka): add order view and fix shared spacing'), includeWorkingTree: false })
+    expect(metadata.apps.stoka.version).toBe('1.1.0')
+    expect(metadata.apps.passauth.version).toBe('1.0.2')
+    expect(metadata.trada.version).toBe('1.1.0')
+    write(root, 'backend/apps/stoka/feature.ts', 'export const feature = 2\n')
+    const next = resolveReleaseMetadata({ repoRoot: root, revision: commit(root, 'fix(stoka): repair order view'), includeWorkingTree: false })
+    expect(next.apps.stoka.version).toBe('1.1.1')
+    expect(next.apps.passauth).toEqual(metadata.apps.passauth)
+  })
+  it('uses shared patches by default, but honors an explicit shared feature or breaking release', () => {
+    const { root } = makeRepo(); enableIndependentVersions(root)
+    write(root, 'packages/shared/src/shared.ts', 'export const shared = 1\n')
+    const patch = resolveReleaseMetadata({ repoRoot: root, revision: commit(root, 'feat(shared): add helper'), includeWorkingTree: false })
+    expect(patch.apps.passauth.version).toBe('1.0.1')
+    expect(patch.apps.stoka.version).toBe('1.0.1')
+    expect(patch.trada.version).toBe('1.0.1')
+    write(root, 'packages/shared/src/shared.ts', 'export const shared = 2\n')
+    const minor = resolveReleaseMetadata({ repoRoot: root, revision: commit(root, 'feat(shared): add shared feature\n\nRelease-Bump: minor'), includeWorkingTree: false })
+    expect(minor.apps.passauth.version).toBe('1.1.0')
+    expect(minor.apps.stoka.version).toBe('1.1.0')
+    write(root, 'packages/shared/src/shared.ts', 'export const shared = 3\n')
+    const major = resolveReleaseMetadata({ repoRoot: root, revision: commit(root, 'feat(shared)!: replace shared contract'), includeWorkingTree: false })
+    expect(major.apps.passauth.version).toBe('2.0.0')
+    expect(major.apps.stoka.version).toBe('2.0.0')
+  })
+  it('keeps an App-scoped breaking change local while explicitly declared shared breaking upgrades consumers', () => {
+    const { root } = makeRepo(); enableIndependentVersions(root)
+    write(root, 'backend/apps/stoka/contract.ts', 'export const contract = 2\n')
+    write(root, 'frontend/packages/ui/src/shell.css', '.shell { padding: 12px }\n')
+    const local = resolveReleaseMetadata({ repoRoot: root, revision: commit(root, 'feat(stoka)!: replace order contract and fix spacing'), includeWorkingTree: false })
+    expect(local.apps.stoka.version).toBe('2.0.0')
+    expect(local.apps.passauth.version).toBe('1.0.1')
+    write(root, 'packages/shared/src/shared.ts', 'export const sharedContract = 2\n')
+    const shared = resolveReleaseMetadata({ repoRoot: root, revision: commit(root, 'feat(stoka)!: adopt new shared contract\n\nRelease-Bump: major'), includeWorkingTree: false })
+    expect(shared.apps.stoka.version).toBe('3.0.0')
+    expect(shared.apps.passauth.version).toBe('2.0.0')
+  })
+  it('keeps merge bump evidence local to each App even when another branch change is breaking', () => {
+    const { root } = makeRepo(); enableIndependentVersions(root)
+    git(root, 'checkout', '-b', 'mixed-feature')
+    write(root, 'backend/apps/stoka/breaking.ts', 'export const contract = 2\n')
+    commit(root, 'feat(stoka)!: replace order contract')
+    write(root, 'backend/apps/platform/server.ts', 'export const generation = 1\n')
+    commit(root, 'fix(passauth): repair session state')
+    git(root, 'checkout', 'main')
+    git(root, 'merge', '--no-ff', 'mixed-feature', '-m', 'feat: merge mixed feature\n\nRelease-Note-Zh: 合并订单与会话更新。')
+    const metadata = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: false })
+    expect(metadata.apps.stoka.version).toBe('2.0.0')
+    expect(metadata.apps.passauth.version).toBe('1.0.1')
+    expect(metadata.trada.version).toBe('2.0.0')
   })
   it('computes one prospective patch and fingerprint for dirty development changes', () => {
     const { root } = makeRepo(); write(root, 'frontend/apps/stoka/App.tsx', 'export const state = 1\n')
