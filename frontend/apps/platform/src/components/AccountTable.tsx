@@ -1,8 +1,9 @@
 import type { CSSProperties } from 'react'
 import { getTradaApp } from '@trada/shared/appManifest'
 import { MODULE_KEYS, type ModuleKey } from '@trada/shared/moduleAccess'
-import { Button } from '@trada/ui/controls'
+import { TextAction } from '@trada/ui/controls'
 import { Checkbox } from '@trada/ui/checkbox'
+import { TableActions } from '@trada/ui/layout'
 import { DataTableColumnGroup, TableEmptyState, type DataTableColumnSpec } from '@trada/ui/table'
 
 import type { AccountWithGrants, TemporaryPasswordCredential } from '../api'
@@ -30,7 +31,7 @@ function statusLabel(status: AccountWithGrants['status']) {
 }
 
 function isGranted(account: AccountWithGrants, moduleKey: ModuleKey) {
-  if (account.isPlatformAdmin) return account.status === 'active'
+  if (account.isPlatformAdmin) return true
   return account.grants.find((grant) => grant.moduleKey === moduleKey)?.enabled ?? false
 }
 
@@ -164,44 +165,49 @@ export function AccountTable({
                 </td>
                 <td>
                   <span className={`status-pill status-${account.status}`}>{statusLabel(account.status)}</span>
+                  {account.mustChangePassword ? <small className="account-password-gate">待修改密码</small> : null}
                 </td>
                 {MODULE_OPTIONS.map((module) => (
-                  <td key={module.key}>{grantCell(module.key)}</td>
+                  <td className="module-grant-cell" key={module.key}>{grantCell(module.key)}</td>
                 ))}
                 <td>{account.isPlatformAdmin ? '平台管理员' : '普通账号'}</td>
                 <td>{formatDate(account.updatedAt)}</td>
                 <td className="account-settings-cell">
-                  <Button
-                    aria-label={`配置角色与权限：${accountDisplayName(account)}（${account.username}）`}
-                    className="table-action-button"
-                    onClick={() => onSelect(account)}
-                  >
-                    配置权限
-                  </Button>
+                  <TableActions>
+                    <TextAction
+                      aria-label={`配置角色与权限：${accountDisplayName(account)}（${account.username}）`}
+                      onClick={() => onSelect(account)}
+                    >
+                      配置权限
+                    </TextAction>
+                  </TableActions>
                 </td>
                 <td className="password-reset-cell">
                   {isCurrentAccount ? (
                     <span className="summary-copy">当前账号</span>
                   ) : (
-                    <Button
-                      aria-label={`重置 ${account.username} 密码`}
-                      className="table-action-button"
-                      disabled={isResetting}
-                      onClick={() => onGenerateTemporaryPassword(account)}
-                    >
-                      {isResetting ? '重置中' : '重置密码'}
-                    </Button>
+                    <TableActions>
+                      <TextAction
+                        aria-label={`重置 ${account.username} 密码`}
+                        danger
+                        disabled={isResetting}
+                        onClick={() => onGenerateTemporaryPassword(account)}
+                      >
+                        {isResetting ? '重置中' : '重置密码'}
+                      </TextAction>
+                    </TableActions>
                   )}
                   {temporaryPassword ? (
                     <div className="temporary-password-result">
                       <pre>{formatCredential(temporaryPassword.credential)}</pre>
-                      <Button
-                        aria-label={`复制 ${account.username} 临时密码`}
-                        className="table-action-button"
-                        onClick={() => onCopyTemporaryPassword(account)}
-                      >
-                        一键复制
-                      </Button>
+                      <TableActions>
+                        <TextAction
+                          aria-label={`复制 ${account.username} 临时密码`}
+                          onClick={() => onCopyTemporaryPassword(account)}
+                        >
+                          一键复制
+                        </TextAction>
+                      </TableActions>
                       {temporaryPassword.copied ? <span className="copy-state">已复制</span> : null}
                     </div>
                   ) : null}

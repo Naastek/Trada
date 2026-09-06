@@ -1125,6 +1125,19 @@ describe('Richer management accounting workspace', () => {
     expect(footer?.querySelector('strong')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '退出' })).toBeInTheDocument()
   })
+  it('uses Richer business roles in the footer and gives platform administrators precedence', async () => {
+    const base = responses[`${API}/bootstrap`] as { actor: typeof actor; capabilities: Record<string, boolean> }
+    mockApi({ [`${API}/bootstrap`]: { ...base, actor: { ...actor, role: 'sales' as const } } })
+    const { container, unmount } = render(<App />)
+    expect(await screen.findByText('业务员 · 本人业务范围')).toBeInTheDocument()
+    expect(container.querySelector('.sidebar-footer span')).toHaveTextContent('业务员 · 本人业务范围')
+
+    unmount()
+    mockApi({ [`${API}/bootstrap`]: { ...base, actor: { ...actor, role: 'sales' as const, isPlatformAdmin: true } } })
+    const platformRender = render(<App />)
+    expect(await screen.findByText('平台管理员 · 全局范围')).toBeInTheDocument()
+    expect(platformRender.container.querySelector('.sidebar-footer span')).toHaveTextContent('平台管理员 · 全局范围')
+  })
   it('shows one shared logout error with a retry action on mobile', async () => {
     const fetch = mockApi({}, 201, 503); render(<App />)
     await screen.findByText('预估经营毛利')
@@ -2245,7 +2258,14 @@ describe('Richer management accounting workspace', () => {
     window.history.replaceState({}, '', '/trada/richer/?view=business&customerGroup=cg-1&layout=tree')
     mockApi({ [`${API}/customer-titles`]: { customerTitles: [{ id: 'title-old', customerPartyId: 'p-c', name: '历史客户抬头一', status: 'active' }] } })
     render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: '删除客户集团' }))
+    const remove = await screen.findByRole('button', { name: '删除客户集团' })
+    expect(remove).toHaveClass('danger-button')
+    expect(remove.closest('footer')).toHaveAttribute('aria-label', '范围管理操作')
+    expect(remove.closest('header')).toBeNull()
+    const create = screen.getByRole('button', { name: '新建业务组' })
+    expect(create).toHaveClass('secondary-button')
+    expect(create.closest('.page-actions')).not.toBeNull()
+    fireEvent.click(remove)
     const dialog = await screen.findByRole('dialog', { name: '删除前处理' })
     await waitFor(() => expect(within(dialog).queryByText('正在核对关联记录')).not.toBeInTheDocument())
     const party = within(dialog).getByText(/往来单位：/).closest('li')!

@@ -11,6 +11,7 @@ describe('DraftAttachments', () => {
     render(<DraftAttachments draftId="draft-1" attachments={[attachment]} uploadAttachment={vi.fn()} removeAttachment={removeAttachment} />)
     expect(screen.getByRole('button', { name: '预览' })).toBeEnabled()
     expect(screen.getByRole('button', { name: '下载' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '删除附件' })).toHaveClass('text-action--danger')
     fireEvent.click(screen.getByRole('button', { name: '删除附件' }))
     await waitFor(() => expect(removeAttachment).toHaveBeenCalledWith('file-1'))
   })

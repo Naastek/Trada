@@ -29,6 +29,8 @@
 - [ ] 交互表格使用共享 `.table-viewport`；`ScrollArea` 表格在 `viewportClassName` 上消费该类，最大高度通过 `--trada-table-viewport-max-height` 传给 viewport，没有只限高外壳导致表格行越出 `Panel` 背景。
 - [ ] 未在 `frontend/apps/*/src` 新增手写壳层/页头/上传控件 class（护栏测试通过）。
 
+- [ ] 按钮符合 [系统操作按钮规范](../ui/trada-ui-design-system.md#操作按钮的语义位置与分组硬规则)：危险入口及确认有危险语义，低频删除与常用操作分区，同组尺寸和间距统一，并验收桌面/窄屏。
+
 ## API → UI 覆盖（涉及后端能力时必填）
 - [ ] 新增后端能力已判断是否需要前端入口；不需要的标注豁免原因（internal / system job / admin only / service-to-service / deprecated / future / feature flag / permission gated）。
 - [ ] 新增 **required field** → 前端表单有该字段 + 校验 + 错误提示。

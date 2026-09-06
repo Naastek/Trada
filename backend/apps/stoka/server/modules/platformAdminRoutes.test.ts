@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { schemaSql } from '../db/schemaSql'
 import { createListeningTestServer } from '../../tests/fixtures/testApp'
 import { createPlatformAdminRoutes } from './platformAdminRoutes'
+import { defaultPermissionKeysForRole, permissionCatalog, stokaRoleCatalog } from './auth/permissions'
 
 async function createTestApp() {
   const db = newDb({ autoCreateForeignKeyIndices: true })
@@ -104,7 +105,7 @@ describe('Stoka internal platform admin routes', () => {
     ])
   })
 
-  it('describes shipment planner access to PassAuth as shipment write plus replenishment read-only', async () => {
+  it('derives PassAuth role detail from the authoritative Stoka role defaults', async () => {
     const { server } = await createTestApp()
 
     const response = await request(server)
@@ -118,21 +119,69 @@ describe('Stoka internal platform admin routes', () => {
       })
       .expect(200)
 
-    const shipmentPlannerPermissions = response.body.rolePermissions.find(
-      (permissionSet: { role: string }) => permissionSet.role === 'upstream_singapore',
-    )
-
     expect(response.body.profile.modulePermissions).toMatchObject({
       mode: 'role-overrides',
       role: 'upstream_singapore',
       locked: false,
       overrides: { allow: [], deny: [] },
     })
-    expect(shipmentPlannerPermissions.permissions).toEqual([
-      { label: '船期安排', access: '读写' },
-      { label: '补货建议', access: '只读' },
-      { label: '其他工作台、计划、库存、配置', access: '无权限' },
-    ])
+
+    expect(response.body.rolePermissions).toEqual(
+      stokaRoleCatalog.map(({ role, label }) => ({
+        role,
+        label,
+        permissions: defaultPermissionKeysForRole(role).map((key) => {
+          const permission = permissionCatalog.find((item) => item.key === key)
+          expect(permission).toBeDefined()
+          const [label, access] = permission!.label.split('：', 2)
+          return { label, access }
+        }),
+      })),
+    )
+  })
+
+  it('does not advertise planner access to protected configuration or user management', async () => {
+    const { server } = await createTestApp()
+
+    const response = await request(server)
+      .put('/internal/platform/users/auth-user-planner/profile')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        username: 'planner',
+        displayName: '计划员',
+        defaultRole: 'planner',
+        actorAuthUserId: 'auth-user-admin',
+      })
+      .expect(200)
+
+    const planner = response.body.rolePermissions.find((permissionSet: { role: string }) => permissionSet.role === 'planner')
+    const labels = planner.permissions.map((permission: { label: string; access: string }) => `${permission.label}：${permission.access}`)
+
+    expect(planner.label).toBe('计划员')
+    expect(labels).not.toContain('业务参数：维护')
+    expect(labels).not.toContain('备份恢复：管理')
+    expect(labels).not.toContain('用户客户范围：维护')
+  })
+
+  it('describes the administrator only through its actual Stoka permission catalog', async () => {
+    const { server } = await createTestApp()
+
+    const response = await request(server)
+      .put('/internal/platform/users/auth-user-admin/profile')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        username: 'admin',
+        displayName: '管理员',
+        defaultRole: 'admin',
+        actorAuthUserId: 'auth-user-admin',
+      })
+      .expect(200)
+
+    const admin = response.body.rolePermissions.find((permissionSet: { role: string }) => permissionSet.role === 'admin')
+    const labels = admin.permissions.map((permission: { label: string; access: string }) => `${permission.label}：${permission.access}`)
+
+    expect(labels).toEqual(permissionCatalog.map((permission) => permission.label))
+    expect(labels).not.toContainEqual(expect.stringMatching(/账号/))
   })
 
   it('returns page permission state through explicit permissions and business-permissions read endpoints', async () => {

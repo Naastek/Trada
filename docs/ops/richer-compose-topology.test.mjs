@@ -88,3 +88,13 @@ test('Richer restore requires confirmation, pre-restore backup and transactional
   assert.match(restore, /Richer remains stopped; verified pre-restore backup/)
   assert.doesNotMatch(restore, /docker compose down|down -v/)
 })
+
+
+test('Richer Docker build receives the same archived version metadata as the host build', () => {
+  assert.match(compose, /TRADA_RELEASE_COMMIT:\s+\$\{TRADA_RELEASE_COMMIT:-\}/)
+  assert.match(dockerfile, /TRADA_RELEASE_COMMIT must be the full Git SHA/)
+  assert.match(dockerfile, /^COPY scripts\/release \.\/scripts\/release$/m)
+  assert.match(dockerfile, /^COPY \.trada-release\.json \.\/\.trada-release\.json$/m)
+  assert.match(dockerfile, /^ARG TRADA_RELEASE_COMMIT$/m)
+  assert.match(dockerfile, /^ENV TRADA_RELEASE_COMMIT=\$TRADA_RELEASE_COMMIT$/m)
+})

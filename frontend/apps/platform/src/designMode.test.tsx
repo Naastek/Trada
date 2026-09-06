@@ -61,7 +61,7 @@ describe('Platform Design Mode', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '管理所有账号' }))
 
-    expect(await screen.findByRole('heading', { name: '权限管理' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '用户与权限' })).toBeInTheDocument()
     expect((await screen.findAllByText('运营设计账号')).length).toBeGreaterThan(0)
     expect(screen.getByRole('columnheader', { name: 'Expenses' })).toBeInTheDocument()
   })
@@ -140,5 +140,84 @@ describe('Platform Design Mode', () => {
       canOpen: false,
       blockingReason: 'Expenses 共享访问开关未打开',
     })
+  })
+
+  it('updates only a revoked grant display remark and supports an isolated readback', async () => {
+    const designFetch = createPlatformDesignModeFetch()
+    const path = '/api/passauth/accounts/DESIGN-PASSAUTH-PLANNER/module-grants/expenses/role-label'
+
+    const response = await designFetch(path, {
+      method: 'PUT',
+      body: JSON.stringify({ roleLabel: '待开通报销权限' }),
+    })
+    expect(await response.json()).toEqual({
+      grant: {
+        accountId: 'DESIGN-PASSAUTH-PLANNER',
+        moduleKey: 'expenses',
+        enabled: false,
+        roleLabel: '待开通报销权限',
+      },
+    })
+
+    const readback = await designFetch(path)
+    expect(await readback.json()).toEqual({
+      grant: {
+        accountId: 'DESIGN-PASSAUTH-PLANNER',
+        moduleKey: 'expenses',
+        enabled: false,
+        roleLabel: '待开通报销权限',
+      },
+    })
+    const status = await designFetch('/api/passauth/accounts/DESIGN-PASSAUTH-PLANNER/module-access-status')
+    expect((await status.json()).expenses).toMatchObject({ grantEnabled: false, canOpen: false })
+
+    const invalid = await designFetch(path, {
+      method: 'PUT',
+      body: JSON.stringify({ roleLabel: '不应保存', enabled: true }),
+    })
+    expect(invalid.status).toBe(400)
+    expect(await invalid.json()).toEqual({ message: '模块角色显示备注请求只能包含 roleLabel' })
+  })
+
+  it('returns account-specific business role snapshots and a Seal status response', async () => {
+    const designFetch = createPlatformDesignModeFetch()
+    const accountPath = '/api/passauth/accounts/DESIGN-PASSAUTH-PLANNER'
+    const permissionsResponse = await designFetch(`${accountPath}/business-permissions`)
+    const permissions = await permissionsResponse.json()
+
+    expect(permissions.formdesk.data.profile).toMatchObject({ authUserId: 'DESIGN-PASSAUTH-PLANNER', role: 'user' })
+    expect(permissions.stoka.data.profile).toMatchObject({ authUserId: 'DESIGN-PASSAUTH-PLANNER', role: 'planner' })
+    expect(permissions.seal.data.profile).toMatchObject({ authUserId: 'DESIGN-PASSAUTH-PLANNER', role: 'operator', status: 'active' })
+    expect(permissions.richer.data.profile).toMatchObject({ authUserId: 'DESIGN-PASSAUTH-PLANNER', role: 'sales' })
+
+    const sealStatus = await designFetch(`${accountPath}/business-permissions/seal/status`, {
+      method: 'PUT',
+      body: JSON.stringify({ status: 'inactive', confirmation: 'design.planner' }),
+    })
+    expect(await sealStatus.json()).toEqual({
+      profile: expect.objectContaining({ authUserId: 'DESIGN-PASSAUTH-PLANNER', role: 'operator', status: 'inactive' }),
+    })
+
+    const accessStatus = await designFetch(`${accountPath}/module-access-status`)
+    expect((await accessStatus.json()).seal).toEqual({
+      moduleKey: 'seal',
+      grantEnabled: false,
+      profileLinked: true,
+      localStatus: 'inactive',
+      canOpen: false,
+      blockingReason: 'Seal 共享访问开关未打开',
+    })
+  })
+
+  it('keeps mutable fixture state isolated between factory instances', async () => {
+    const firstFixture = createPlatformDesignModeFetch()
+    await firstFixture('/api/passauth/accounts/DESIGN-PASSAUTH-PLANNER/business-permissions/seal/status', {
+      method: 'PUT',
+      body: JSON.stringify({ status: 'inactive', confirmation: 'design.planner' }),
+    })
+
+    const secondFixture = createPlatformDesignModeFetch()
+    const response = await secondFixture('/api/passauth/accounts/DESIGN-PASSAUTH-PLANNER/business-permissions/seal/status')
+    expect((await response.json()).profile).toMatchObject({ status: 'active' })
   })
 })

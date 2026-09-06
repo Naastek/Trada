@@ -1,3 +1,4 @@
+import { createTradaReleasePlugin } from '../../../tooling/config-presets/release'
 import { fileURLToPath, URL } from 'node:url'
 
 import react from '@vitejs/plugin-react'
@@ -12,7 +13,7 @@ export default defineConfig({
   define: {
     'import.meta.env.VITE_API_BASE_PATH': JSON.stringify(process.env.VITE_API_BASE_PATH ?? ''),
   },
-  plugins: [react()],
+  plugins: [react(), createTradaReleasePlugin({ appKey: 'passauth', launcher: true })],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),

@@ -1241,7 +1241,7 @@ describe('App', () => {
     expect(screen.getByText('提货委托书（汽车自提）')).toBeInTheDocument()
   })
 
-  it('uses the PassAuth module role label in the sidebar footer when present', async () => {
+  it('keeps the effective FormDesk role primary and renders a PassAuth label as a remark', async () => {
     vi.mocked(fetch).mockImplementationOnce(async () => (
       new Response(
         JSON.stringify({
@@ -1261,8 +1261,37 @@ describe('App', () => {
 
     const footer = container.querySelector('.sidebar-footer')
     expect(footer).not.toBeNull()
-    expect(within(footer as HTMLElement).getByText('制单审核')).toBeInTheDocument()
-    expect(within(footer as HTMLElement).queryByText(bootstrap.currentUser.username)).not.toBeInTheDocument()
+    expect(within(footer as HTMLElement).getByText('管理员 · 备注：制单审核')).toBeInTheDocument()
+  })
+
+  it('gives the FormDesk platform-administrator marker precedence over the local role', async () => {
+    vi.mocked(fetch).mockImplementationOnce(async () => (
+      new Response(
+        JSON.stringify({
+          ...bootstrap,
+          currentUser: {
+            ...bootstrap.currentUser,
+            role: 'user',
+            roleLabel: '制单审核',
+            modulePermissions: {
+              mode: 'role-defaults-plus-overrides',
+              role: 'admin',
+              locked: true,
+              defaultPermissionKeys: [],
+              overrides: { allow: [], deny: [] },
+              effectivePermissionKeys: [],
+            },
+          },
+        }),
+        { status: 200 },
+      )
+    ))
+
+    const { container } = render(<App />)
+    expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
+
+    const footer = container.querySelector('.sidebar-footer')
+    expect(within(footer as HTMLElement).getByText('平台管理员 · 备注：制单审核')).toBeInTheDocument()
   })
 
   it('shows draft completion status and jumps to the first missing field', async () => {
@@ -3625,7 +3654,9 @@ describe('App', () => {
     expect(copiedTemplate).not.toContain('送达仓：')
     expect(copiedTemplate).not.toContain('接收人：')
 
-    await userEvent.click(screen.getAllByRole('button', { name: '删除车辆' })[1])
+    const removeVehicleButtons = screen.getAllByRole('button', { name: '删除车辆' })
+    expect(removeVehicleButtons[1]).toHaveClass('danger-button')
+    await userEvent.click(removeVehicleButtons[1])
     await userEvent.click(screen.getByRole('button', { name: '单车模式' }))
 
     expect(screen.getByLabelText('原文识别')).toHaveValue('')
@@ -3758,7 +3789,7 @@ describe('App', () => {
     expect(container.querySelector('.accounts-layout')).toHaveClass('accounts-layout--single')
     expect(screen.getByRole('heading', { name: '当前账号' })).toBeInTheDocument()
     expect(screen.getAllByText(accountBootstrap.currentUser.username).length).toBeGreaterThan(0)
-    expect(screen.getByText('管理员')).toBeInTheDocument()
+    expect(within(container.querySelector('.accounts-layout') as HTMLElement).getByText('管理员')).toBeInTheDocument()
     expect(screen.getByText(/塔斯汀/)).toBeInTheDocument()
     expect(screen.getByText(/鲜生活/)).toBeInTheDocument()
     expect(screen.getByRole('img', { name: '当前账号签名' })).toBeInTheDocument()
@@ -3767,6 +3798,7 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: /重置初始密码/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /模拟账号/i })).not.toBeInTheDocument()
 
+    expect(screen.getByRole('button', { name: '移除签名' })).toHaveClass('danger-button')
     await userEvent.click(screen.getByRole('button', { name: '移除签名' }))
     await userEvent.click(screen.getByRole('button', { name: '保存签名' }))
 
@@ -3813,7 +3845,7 @@ describe('App', () => {
 
     expect(await screen.findByRole('heading', { name: '账号' })).toBeInTheDocument()
     expect(screen.getAllByText('Jessie').length).toBeGreaterThan(0)
-    expect(screen.getByText('普通用户')).toBeInTheDocument()
+    expect(screen.getByText('普通用户', { selector: 'dd' })).toBeInTheDocument()
     expect(screen.getByText(/塔斯汀/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /创建账号/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /修改密码/i })).not.toBeInTheDocument()
@@ -4071,7 +4103,10 @@ describe('App', () => {
       target: { value: '产品：起酥油\n批次：SECOND-002' },
     })
 
-    await userEvent.click(within(cargoPanel).getAllByRole('button', { name: '删除货物' })[0])
+    const removeCargoButtons = within(cargoPanel).getAllByRole('button', { name: '删除货物' })
+    expect(removeCargoButtons).toHaveLength(2)
+    removeCargoButtons.forEach((button) => expect(button).toHaveClass('danger-button'))
+    await userEvent.click(removeCargoButtons[0])
 
     expect(screen.getByLabelText('第1车车辆信息原文识别')).toHaveValue('车号：沪A10001\n司机姓名：张三')
     expect(screen.getByLabelText('第1车货物1原文识别')).toHaveValue('产品：起酥油\n批次：SECOND-002')

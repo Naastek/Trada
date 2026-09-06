@@ -135,7 +135,7 @@ describe('Seal draft workflow', () => {
 
     const inbox = await screen.findByRole('region', { name: '收件箱' })
     expect(within(inbox).queryByRole('button', { name: '删除待办 6.8批次，鹰嘴豆奶(1)' })).not.toBeInTheDocument()
-    expect(within(inbox).getByRole('button', { name: '关闭待办 6.8批次，鹰嘴豆奶(1)' })).toBeInTheDocument()
+    expect(within(inbox).getByRole('button', { name: '关闭待办 6.8批次，鹰嘴豆奶(1)' })).toHaveClass('text-action--danger')
     expect(fetchMock).not.toHaveBeenCalledWith(
       '/trada/seal/api/cases/case-1',
       expect.objectContaining({ method: 'DELETE' }),

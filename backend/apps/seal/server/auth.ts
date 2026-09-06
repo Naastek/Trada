@@ -47,12 +47,12 @@ export async function attachActor(
     createHttpError: (status, message) => new HttpError(status, message),
   })
   const profile = repository.getProfileByAuthUserId(access.accountId)
+  const isPlatformAdmin = access.isPlatformAdmin === true
 
-  if (!profile || profile.status !== 'active') {
+  if (!profile || (profile.status !== 'active' && !isPlatformAdmin)) {
     throw new HttpError(403, 'Seal 本地账号不存在或已停用')
   }
 
-  const isPlatformAdmin = access.isPlatformAdmin === true
   const permissionState = repository.getPermissionState(profile.authUserId, { isPlatformAdmin })
 
   request.actor = {

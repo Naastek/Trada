@@ -6,6 +6,15 @@ const compose = readFileSync(new URL('../../backend/apps/stoka/docker-compose.ym
 const dockerfile = readFileSync(new URL('../../backend/apps/stoka/Dockerfile', import.meta.url), 'utf8')
 const envExample = readFileSync(new URL('../../backend/apps/stoka/.env.example', import.meta.url), 'utf8')
 
+test('Stoka Docker build receives the same archived version metadata as the host build', () => {
+  assert.match(compose, /TRADA_RELEASE_COMMIT:\s+\$\{TRADA_RELEASE_COMMIT:-\}/)
+  assert.match(dockerfile, /TRADA_RELEASE_COMMIT must be the full Git SHA/)
+  assert.match(dockerfile, /^COPY scripts\/release \.\/scripts\/release$/m)
+  assert.match(dockerfile, /^COPY \.trada-release\.json \.\/\.trada-release\.json$/m)
+  assert.match(dockerfile, /^ARG TRADA_RELEASE_COMMIT$/m)
+  assert.match(dockerfile, /^ENV TRADA_RELEASE_COMMIT=\$TRADA_RELEASE_COMMIT$/m)
+})
+
 test('Stoka compose port follows the centralized topology default through STOKA_PORT', () => {
   assert.match(compose, /PORT:\s+\$\{STOKA_PORT:-3000\}/)
   assert.match(compose, /"127\.0\.0\.1:\$\{STOKA_PORT:-3000\}:\$\{STOKA_PORT:-3000\}"/)

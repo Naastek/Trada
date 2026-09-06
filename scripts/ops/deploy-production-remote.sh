@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-if [[ "$#" -ne 31 ]]; then
-  echo "deploy-production-remote.sh expected 31 encoded arguments, received $#" >&2
+if [[ "$#" -ne 32 ]]; then
+  echo "deploy-production-remote.sh expected 32 encoded arguments, received $#" >&2
   exit 2
 fi
 
@@ -47,6 +47,8 @@ richer_storage_dir="$(decode_arg "${28}")"
 richer_backup_dir="$(decode_arg "${29}")"
 calculator_web_root="$(decode_arg "${30}")"
 calculator_sqlite_path="$(decode_arg "${31}")"
+confirmed_release_head="$(decode_arg "${32}")"
+[[ "$confirmed_release_head" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid confirmed release commit' >&2; exit 2; }
 calculator_data_dir="$(dirname "$calculator_sqlite_path")"
 if [[ -z "$fapiaorule_storage_dir" && -n "$fapiaorule_sqlite_path" ]]; then
   fapiaorule_storage_dir="$(dirname "$fapiaorule_sqlite_path")/uploads"
@@ -1009,6 +1011,7 @@ env_dir_mode="$(stat -c %a -- "$env_dir")"
 verify_private_richer_env
 
 cd "$release_root"
+export TRADA_RELEASE_COMMIT="$confirmed_release_head"
 npm ci
 checkpoint build
 npm run build
@@ -1196,7 +1199,7 @@ sudo test -s "$formdesk_auth_bridge_env_file" || { echo 'FormDesk auth bridge en
 sudo test -s "$seal_auth_bridge_env_file" || { echo 'Seal auth bridge env must exist before deployment' >&2; exit 1; }
 
 stage_web_root "$release_root/frontend/apps/platform/dist" "$passauth_web_root" passauth
-stage_web_root "$release_root/frontend/apps/platform/static" "$trada_selector_root" selector
+stage_web_root "$release_root/frontend/apps/platform/dist-selector" "$trada_selector_root" selector
 stage_web_root "$release_root/frontend/apps/formdesk/dist" "$formdesk_web_root" formdesk
 stage_web_root "$release_root/frontend/apps/seal/dist" "$seal_web_root" seal
 stage_web_root "$release_root/frontend/apps/expenses/dist" "$expenses_web_root" expenses
@@ -1441,12 +1444,14 @@ fi
 sudo docker compose -p "$stoka_project" --env-file "$stoka_sanitized_env" -f "$release_root/backend/apps/stoka/docker-compose.yml" config --quiet
 sudo docker build \
   --build-arg VITE_API_BASE_PATH=/trada/stoka/api \
+  --build-arg TRADA_RELEASE_COMMIT="$TRADA_RELEASE_COMMIT" \
   --file "$release_root/backend/apps/stoka/Dockerfile" \
   --tag "$stoka_candidate_image" \
   "$release_root"
 stoka_candidate_image_built=1
 sudo docker build \
   --build-arg VITE_API_BASE_PATH=/trada/richer/api \
+  --build-arg TRADA_RELEASE_COMMIT="$TRADA_RELEASE_COMMIT" \
   --file "$release_root/backend/apps/richer/Dockerfile" \
   --tag "$richer_candidate_image" \
   "$release_root"

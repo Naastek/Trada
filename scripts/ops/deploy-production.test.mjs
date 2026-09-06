@@ -21,6 +21,15 @@ async function createCommittedDeployRepository(root) {
   const repository = path.join(root, 'deploy-repository')
   await mkdir(path.join(repository, 'scripts', 'ops'), { recursive: true })
   await mkdir(path.join(repository, 'docs', 'ops'), { recursive: true })
+  await mkdir(path.join(repository, 'scripts', 'release'), { recursive: true })
+  // Synthetic archived generator; production resolver behavior has real-Git tests.
+  await writeFile(path.join(repository, 'scripts/release/resolve-release-metadata.mjs'), `
+    import { writeFileSync } from 'node:fs';
+    const args = process.argv.slice(2);
+    writeFileSync(args[args.indexOf('--write') + 1], JSON.stringify({
+      source: { commit: args[args.indexOf('--revision') + 1], dirty: false }
+    }));
+  `)
   await Promise.all([
     readFile(launcherUrl).then((contents) => writeFile(path.join(repository, 'scripts', 'ops', 'deploy-production.sh'), contents)),
     readFile(remoteUrl).then((contents) => writeFile(path.join(repository, 'scripts', 'ops', 'deploy-production-remote.sh'), contents)),
@@ -116,6 +125,18 @@ test('production launcher rejects implicit or stale confirmation before loading 
   } finally {
     await rm(root, { recursive: true, force: true })
   }
+})
+
+test('release metadata is generated from the confirmed archive and the full SHA reaches host and Docker builds', async () => {
+  const launcher = await readFile(launcherUrl, 'utf8')
+  const remote = await readFile(remoteUrl, 'utf8')
+  assert.match(launcher, /node "\$tmpdir\/scripts\/release\/resolve-release-metadata\.mjs"/)
+  assert.match(launcher, /--revision "\$confirmed_head" --write "\$tmpdir\/\.trada-release\.json"/)
+  assert.match(launcher, /"\$calculator_sqlite_path"\s+"\$confirmed_head"\s*\)/)
+  assert.match(remote, /confirmed_release_head="\$\(decode_arg "\$\{32\}"\)"/)
+  assert.match(remote, /export TRADA_RELEASE_COMMIT="\$confirmed_release_head"/)
+  assert.equal((remote.match(/--build-arg TRADA_RELEASE_COMMIT="\$TRADA_RELEASE_COMMIT"/g) ?? []).length, 2)
+  assert.match(remote, /stage_web_root "\$release_root\/frontend\/apps\/platform\/dist-selector"/)
 })
 
 test('production launcher rejects uncommitted launcher or controller bytes before transport', async () => {
@@ -2115,6 +2136,51 @@ test('forward-only schema gate allows only the exact scoped Seal text-only inbox
   }
 })
 
+test('forward-only schema gate allows only the exact scoped Seal profile status update', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-forward-schema-seal-profile-status-'))
+  const previous = path.join(root, 'previous')
+  const release = path.join(root, 'release')
+  const statement = 'update seal_profiles set status = ?, updated_at = ? where auth_user_id = ?'
+  const source = ({ method = 'setProfileStatus', target = 'profile.authUserId', object = 'repositoryApi', factory = 'createRepository', sql = statement, duplicate = false } = {}) => [
+    'db.exec(`create table if not exists seal_cases (id text primary key);`)',
+    `export function ${factory}() {`,
+    `  const ${object} = {`,
+    `    ${method}(input) {`,
+    `      db.prepare(${JSON.stringify(sql)}).run(input.status, timestamp, ${target})`,
+    ...(duplicate ? [`      db.prepare(${JSON.stringify(sql)}).run(input.status, timestamp, ${target})`] : []),
+    '    },',
+    '  }',
+    `  return ${object}`,
+    '}',
+    ...(factory === 'createRepository' ? [] : [`export function createRepository() { return ${factory}() }`]),
+    '',
+  ].join('\n')
+  try {
+    await writeSchemaFixture(previous)
+    await writeSchemaFixture(release)
+    const sealSource = path.join(release, 'backend/apps/seal/server/repository.ts')
+    await writeFile(sealSource, source())
+    const accepted = spawnSync(process.execPath, [forwardSchemaScript, previous, release], { encoding: 'utf8' })
+    assert.equal(accepted.status, 0, accepted.stderr)
+
+    for (const variant of [
+      { method: 'ensureProfiles' },
+      { target: 'input.authUserId' },
+      { object: 'unrelatedApi' },
+      { factory: 'buildRepository' },
+      { sql: 'update seal_profiles set status = ?, updated_at = ?' },
+      { duplicate: true },
+    ]) {
+      await writeFile(sealSource, source(variant))
+      const rejected = spawnSync(process.execPath, [forwardSchemaScript, previous, release], { encoding: 'utf8' })
+      assert.notEqual(rejected.status, 0, JSON.stringify(variant))
+      assert.match(rejected.stderr, /context|mutation|unsafe|forward/i)
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('forward-only schema gate rejects a comment-forged allowlist guard around an unguarded backfill', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'trada-forward-schema-sqlite-allowlist-comment-'))
   const previous = path.join(root, 'previous')
@@ -2283,7 +2349,7 @@ async function deployFixture({ legacyFapiao = false } = {}) {
     path.join(remoteRoot, 'backend/apps/stoka'),
     path.join(remoteRoot, 'backend/apps/richer'),
     path.join(incoming, 'frontend/apps/platform/dist'),
-    path.join(incoming, 'frontend/apps/platform/static'),
+    path.join(incoming, 'frontend/apps/platform/dist-selector'),
     path.join(incoming, 'frontend/apps/formdesk/dist'),
     path.join(incoming, 'frontend/apps/seal/dist'),
     path.join(incoming, 'frontend/apps/expenses/dist'),
@@ -2308,7 +2374,7 @@ async function deployFixture({ legacyFapiao = false } = {}) {
     await writeFile(path.join(fapiaoruleStorage, 'nested', 'receipt.pdf'), 'legacy-upload-preserved\n')
   }
   for (const target of [
-    'frontend/apps/platform/dist', 'frontend/apps/platform/static',
+    'frontend/apps/platform/dist', 'frontend/apps/platform/dist-selector',
     'frontend/apps/formdesk/dist', 'frontend/apps/seal/dist', 'frontend/apps/expenses/dist', 'frontend/apps/richer/dist', 'frontend/apps/calculator/dist',
   ]) {
     await writeFile(path.join(incoming, target, 'index.txt'), `new-${target}\n`)
@@ -2648,7 +2714,7 @@ exec /bin/rm "$@"
     web.expenses, path.join(root, 'expenses-data/expenses.sqlite'), path.join(root, 'expenses-data/uploads'), expensesEnv,
     ...(legacyFapiao ? [fapiaoruleWeb, fapiaoruleSqlite, fapiaoruleStorage] : ['', '', '']),
     web.richer, richerEnv, path.join(root, 'richer-data/storage'), path.join(root, 'richer-data/backups'),
-    web.calculator, path.join(root, 'calculator-data/calculator.sqlite'),
+    web.calculator, path.join(root, 'calculator-data/calculator.sqlite'), productionHead,
   ]
   const args = values.map((value) => Buffer.from(value).toString('base64'))
   return {

@@ -2,6 +2,9 @@ FROM node:24-bookworm AS build
 WORKDIR /app
 ARG VITE_API_BASE_PATH=/trada/stoka/api
 ENV VITE_API_BASE_PATH=$VITE_API_BASE_PATH
+ARG TRADA_RELEASE_COMMIT
+ENV TRADA_RELEASE_COMMIT=$TRADA_RELEASE_COMMIT
+RUN node -e 'if (!/^[0-9a-f]{40}$/.test(process.env.TRADA_RELEASE_COMMIT || "")) throw new Error("TRADA_RELEASE_COMMIT must be the full Git SHA; run scripts/release/prepare-container-release.mjs first")'
 
 COPY package.json package-lock.json ./
 COPY packages/contracts/package.json ./packages/contracts/package.json
@@ -16,6 +19,8 @@ COPY packages/contracts ./packages/contracts
 COPY packages/shared ./packages/shared
 COPY packages/backend-kit ./packages/backend-kit
 COPY tooling/config-presets ./tooling/config-presets
+COPY scripts/release ./scripts/release
+COPY .trada-release.json ./.trada-release.json
 COPY frontend/packages/ui ./frontend/packages/ui
 COPY frontend/apps/stoka ./frontend/apps/stoka
 COPY backend/apps/stoka ./backend/apps/stoka

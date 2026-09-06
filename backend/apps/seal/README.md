@@ -155,6 +155,10 @@ Public stamp-library maintenance and Feishu administration are restricted to the
 platform administrators always receive that role. All other users use `operator`;
 historical `viewer` values are read as `operator` without rewriting stored data.
 Granting an individual page or management permission does not bypass the role boundary.
+PassAuth can also activate or deactivate an ordinary Seal-local profile through the internal
+status endpoint. Seal stores and audits that status change locally; platform administrators
+remain effectively active and cannot be deactivated through this endpoint. This override does
+not rewrite the stored Seal status, so removing platform-administrator access restores the local restriction.
 
 Do not commit production env values, uploaded contracts, approval screenshots, archive PDFs, or local SQLite data.
 

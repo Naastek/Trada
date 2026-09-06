@@ -103,22 +103,12 @@ test('root page shows an authenticated app switcher and keeps the login fallback
   assert.doesNotMatch(html, /password/i)
 })
 
-test('Trada launcher shows the shared platform version above the software switch', async () => {
-  const { TRADA_RELEASE_VERSION, formatAppReleaseVersionLabel, formatTradaReleaseVersionLabel } = await tsImport(
-    '../../../../packages/shared/src/releaseVersions.ts',
-    import.meta.url,
-  )
-  const platformLabel = formatAppReleaseVersionLabel(TRADA_RELEASE_VERSION)
-  const visibleLabel = formatTradaReleaseVersionLabel()
-  assert.match(html, new RegExp(`aria-label="Trada 版本 ${escapeRegExp(platformLabel)}"`))
-  assert.match(
-    html,
-    new RegExp(`class="launcher-version"[^>]*>${escapeRegExp(visibleLabel)}<`),
-  )
-  assert.match(html, /class="launcher-version"[\s\S]*id="app-launcher"/)
+test('Trada launcher is a build template and never silently falls back to a stale version', () => {
+  assert.match(html, /class="launcher-version"/)
+  assert.match(html, /版本信息待构建/)
+  assert.doesNotMatch(html, /Trada v1\.0\.0/)
   assert.match(html, /id="page-title"[\s\S]*class="launcher-version"[\s\S]*id="session-status"/)
   assert.doesNotMatch(html, /id="app-launcher"[\s\S]*class="launcher-version"/)
-  assert.doesNotMatch(html, /id="session-status"[\s\S]*class="launcher-version"/)
 })
 
 test('root switcher revalidates stale sessions before navigation and reacts to shared revocation', () => {
@@ -242,7 +232,7 @@ test('app sidebars expose a C-mode app switch menu above the account footer', ()
   // so the structural assertion moves to the shared component and Seal is checked for correct adoption.
   assert.match(
     uiShell,
-    /\{nav\}[\s\S]*<div className="sidebar-switch-cluster">[\s\S]*<SidebarReleaseVersion version=\{version\} \/>[\s\S]*<AppSwitchMenu options=\{appSwitchOptions\} \/>[\s\S]*<div className="sidebar-end">[\s\S]*<div className="sidebar-footer">/,
+    /\{nav\}[\s\S]*<div className="sidebar-switch-cluster">[\s\S]*<SidebarReleaseVersion version=\{version\} appKey=[\s\S]*<AppSwitchMenu options=\{appSwitchOptions\} \/>[\s\S]*<div className="sidebar-end">[\s\S]*<div className="sidebar-footer">/,
   )
   assert.doesNotMatch(uiShell, /sidebar-end[\s\S]*SidebarReleaseVersion/)
   assert.match(sealApp, /<AppShell/)

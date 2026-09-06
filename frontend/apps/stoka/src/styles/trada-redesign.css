@@ -251,12 +251,6 @@ textarea {
   line-height: 1.35;
 }
 
-.primary-button,
-.secondary-button,
-.danger-button,
-.black-button,
-.icon-button,
-.text-action,
 .table-filter-button,
 .cell-edit-button,
 .mini-button,
@@ -270,19 +264,6 @@ textarea {
   border-radius: var(--radius);
 }
 
-.primary-button,
-.black-button {
-  background: var(--color-brand-strong);
-  color: var(--color-brand-contrast);
-}
-
-.primary-button:hover:not(:disabled),
-.black-button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--color-brand-strong) 88%, white);
-}
-
-.secondary-button,
-.text-action,
 .table-input,
 .header-select,
 .field input,
@@ -291,22 +272,6 @@ textarea {
   border-color: var(--color-border-medium);
   background: var(--color-surface-control);
   color: var(--color-text);
-}
-
-.primary-button,
-.secondary-button,
-.danger-button,
-.black-button {
-  min-height: var(--control-h);
-  padding-inline: 14px;
-  font-size: 13px;
-}
-
-.danger-button,
-.text-action--danger {
-  border-color: color-mix(in srgb, var(--color-danger) 28%, var(--color-border-panel));
-  background: var(--color-danger-soft);
-  color: var(--color-danger);
 }
 
 .sidebar {

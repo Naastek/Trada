@@ -1,3 +1,4 @@
+import { createTradaReleasePlugin } from '../../../tooling/config-presets/release'
 import { fileURLToPath, URL } from 'node:url'
 
 import react from '@vitejs/plugin-react'
@@ -10,7 +11,7 @@ const passAuthApiProxyTarget = process.env.PASSAUTH_DEV_SERVER_URL?.trim() || de
 
 export default defineConfig({
   base: './',
-  plugins: [react()],
+  plugins: [react(), createTradaReleasePlugin({ appKey: 'seal' })],
   build: {
     rolldownOptions: {
       output: {

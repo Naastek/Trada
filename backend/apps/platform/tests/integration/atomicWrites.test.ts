@@ -374,6 +374,19 @@ describe('PassAuth atomic writes', () => {
       .send({ enabled: true })
       .expect(500)
     expect(repository.getModuleGrant(target.id, 'formdesk').enabled).toBe(false)
+
+    repository.setModuleGrant(target.id, 'stoka', false, '旧备注')
+    installAuditFailure('update_module_role_label')
+    await admin
+      .put(`/api/passauth/accounts/${target.id}/module-grants/stoka/role-label`)
+      .send({ roleLabel: '新显示备注' })
+      .expect(500)
+    expect(repository.getModuleGrant(target.id, 'stoka')).toEqual({
+      accountId: target.id,
+      moduleKey: 'stoka',
+      enabled: false,
+      roleLabel: '旧备注',
+    })
   })
 
   it('rolls back permission-debug session replacement when its audit cannot be written', async () => {
@@ -1532,6 +1545,78 @@ describe('PassAuth atomic writes', () => {
       { moduleKey: 'formdesk', displayName: '新显示名' },
       { moduleKey: 'formdesk', displayName: '新显示名' },
     ])
+  })
+
+  it('serializes a display-label update behind a cross-app grant revoke and preserves the revoke', async () => {
+    createAccount('admin', { isPlatformAdmin: true })
+    const target = createAccount('operator')
+    repository.setModuleGrant(target.id, 'formdesk', true, '旧备注')
+    const independentRepository = createRepository({ sqlitePath })
+    const revokeStarted = deferred()
+    const releaseRevoke = deferred()
+    const delayedRepository = new Proxy(repository, {
+      get(source, property) {
+        if (property === 'setModuleGrantWithAudit') {
+          return async (...args: Parameters<PlatformRepository['setModuleGrantWithAudit']>) => {
+            const [, moduleKey, enabled] = args
+            if (moduleKey === 'formdesk' && !enabled) {
+              revokeStarted.resolve()
+              await releaseRevoke.promise
+            }
+            return source.setModuleGrantWithAudit(...args)
+          }
+        }
+        const value = Reflect.get(source, property)
+        return typeof value === 'function' ? value.bind(source) : value
+      },
+    })
+    const revokeApp = createApp(delayedRepository)
+    const labelApp = createApp(independentRepository)
+    const revokeAdmin = request.agent(await testServerRegistry.listen(revokeApp))
+    const labelAdmin = request.agent(await testServerRegistry.listen(labelApp))
+    await login(revokeAdmin, 'admin')
+    await login(labelAdmin, 'admin')
+
+    try {
+      const revokeRequest = revokeAdmin
+        .put(`/api/passauth/accounts/${target.id}/module-grants/formdesk`)
+        .send({ enabled: false, confirmation: 'operator' })
+        .then((response) => response)
+      await revokeStarted.promise
+
+      let labelSettled = false
+      const labelRequest = labelAdmin
+        .put(`/api/passauth/accounts/${target.id}/module-grants/formdesk/role-label`)
+        .send({ roleLabel: '新显示备注' })
+        .then((response) => {
+          labelSettled = true
+          return response
+        })
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(labelSettled).toBe(false)
+
+      releaseRevoke.resolve()
+      const [revokeResponse, labelResponse] = await Promise.all([revokeRequest, labelRequest])
+      expect(revokeResponse.status).toBe(200)
+      expect(labelResponse.status).toBe(200)
+      expect(labelResponse.body.grant).toEqual({
+        accountId: target.id,
+        moduleKey: 'formdesk',
+        enabled: false,
+        roleLabel: '新显示备注',
+      })
+      expect(repository.getModuleGrant(target.id, 'formdesk')).toEqual(labelResponse.body.grant)
+      expect(repository.listAuditLogs().filter((log) =>
+        log.targetAccountId === target.id &&
+        (log.action === 'update_module_grant' || log.action === 'update_module_role_label')
+      ).map((log) => log.action)).toEqual([
+        'update_module_grant',
+        'update_module_role_label',
+      ])
+    } finally {
+      releaseRevoke.resolve()
+      independentRepository.close()
+    }
   })
 
   it('rejects a profile commit when an independent app changes the enabled-grant snapshot', async () => {

@@ -41,6 +41,7 @@ export interface Repository {
   listProfiles(): SealProfile[]
   getPermissionState(authUserId: string, input?: GetPermissionStateInput): SealPermissionState
   setSealRole(authUserId: string, input: SetSealRoleInput): SealPermissionState
+  setProfileStatus(authUserId: string, input: SetProfileStatusInput): SealPermissionState
   setPermissionOverrides(authUserId: string, input: SetPermissionOverridesInput): SealPermissionState
   hasPermission(actor: SealActor, key: SealPermissionKey): boolean
   requirePermission(actor: SealActor, key: SealPermissionKey): void
@@ -114,6 +115,11 @@ export interface GetPermissionStateInput {
 
 export interface SetSealRoleInput extends GetPermissionStateInput {
   role: SealRole
+  actor: PermissionAuditActor
+}
+
+export interface SetProfileStatusInput extends GetPermissionStateInput {
+  status: SealProfile['status']
   actor: PermissionAuditActor
 }
 
@@ -995,7 +1001,7 @@ export function createRepository(options: CreateRepositoryOptions): Repository {
     }
 
     return {
-      profile: locked ? { ...profile, role: 'admin' } : profile,
+      profile: locked ? { ...profile, role: 'admin', status: 'active' } : profile,
       permissionCatalog: SEAL_PERMISSION_CATALOG,
       roles,
       role: effectiveRole,
@@ -1008,11 +1014,11 @@ export function createRepository(options: CreateRepositoryOptions): Repository {
   function hasPermission(actor: SealActor, key: SealPermissionKey): boolean {
     const profile = getProfileByAuthUserId(actor.authUserId)
     if (profile) {
-      if (profile.status !== 'active') {
-        return false
-      }
       if (actor.isPlatformAdmin) {
         return true
+      }
+      if (profile.status !== 'active') {
+        return false
       }
       return effectivePermissionsForRole(profile.role, listPermissionOverrides(profile.authUserId)).includes(key)
     }
@@ -1534,6 +1540,33 @@ export function createRepository(options: CreateRepositoryOptions): Repository {
         previousRole: profile.role,
         nextRole: input.role,
       })
+
+      return permissionState(profile.authUserId)
+    },
+    setProfileStatus(authUserId, input) {
+      if (input.isPlatformAdmin) {
+        throw new HttpError(409, '平台管理员在 Seal 中始终启用')
+      }
+      const profile = findProfileByAuthUserId(authUserId)
+      const timestamp = nowIso()
+
+      db.exec('begin')
+      try {
+        db.prepare('update seal_profiles set status = ?, updated_at = ? where auth_user_id = ?').run(
+          input.status,
+          timestamp,
+          profile.authUserId,
+        )
+        recordAuditLog('', input.actor, 'platform_profile_status_updated', {
+          targetAuthUserId: profile.authUserId,
+          previousStatus: profile.status,
+          nextStatus: input.status,
+        })
+        db.exec('commit')
+      } catch (error) {
+        db.exec('rollback')
+        throw error
+      }
 
       return permissionState(profile.authUserId)
     },

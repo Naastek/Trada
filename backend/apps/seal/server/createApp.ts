@@ -177,6 +177,14 @@ function permissionAuditActor(payload: Record<string, unknown>): PermissionAudit
   }
 }
 
+function profileStatusFromPayload(value: unknown): 'active' | 'inactive' {
+  if (value !== 'active' && value !== 'inactive') {
+    throw new HttpError(400, 'Seal profile 状态必须是 active 或 inactive')
+  }
+
+  return value
+}
+
 function actorWithPermission(request: express.Request, repository: Repository, key: SealPermissionKey) {
   const actor = requireActor(request as AuthenticatedRequest)
   repository.requirePermission(actor, key)
@@ -431,6 +439,16 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     response.json(repository.setSealRole(stringParam(request, 'authUserId'), {
       actor: permissionAuditActor(payload),
       role: roleFromPayload(payload.role),
+      isPlatformAdmin: payload.targetIsPlatformAdmin === true,
+    }))
+  })
+
+  app.put(`${TRADA_INTERNAL_PLATFORM_PATH}/users/:authUserId/status`, (request, response) => {
+    requireInternalToken(request, internalToken)
+    const payload = isPlainObject(request.body) ? request.body : {}
+    response.json(repository.setProfileStatus(stringParam(request, 'authUserId'), {
+      actor: permissionAuditActor(payload),
+      status: profileStatusFromPayload(payload.status),
       isPlatformAdmin: payload.targetIsPlatformAdmin === true,
     }))
   })

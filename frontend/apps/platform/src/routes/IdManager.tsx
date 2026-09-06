@@ -3,6 +3,7 @@ import { ServerCog, ShieldCheck, SlidersHorizontal, UserPlus, X } from 'lucide-r
 import { getTradaApp } from '@trada/shared/appManifest'
 import { MODULE_KEYS, type ModuleGrant, type ModuleKey } from '@trada/shared/moduleAccess'
 import { evaluatePassword } from '@trada/shared/passwordPolicy'
+import { replaceSearchParams } from '@trada/shared/navigationState'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, IconButton } from '@trada/ui/controls'
 import { Checkbox } from '@trada/ui/checkbox'
@@ -26,6 +27,7 @@ import {
   setFormDeskRole,
   setAccountStatus,
   setModuleGrant,
+  setModuleRoleLabel,
   setPlatformRoleLabel,
   setStokaBusinessRole,
   setStokaCustomerScope,
@@ -33,6 +35,7 @@ import {
   setStokaPagePermissions,
   setSealPagePermissions,
   setSealRole,
+  setSealStatus,
   setRicherPagePermissions,
   setRicherRole,
   type AppPagePermissionState,
@@ -54,6 +57,7 @@ import {
   type RicherLocalStatus,
   type RicherRole,
   type SealBusinessPermissions,
+  type SealLocalStatus,
   type StokaBusinessPermissions,
   type StokaLocalStatus,
   type StokaRole,
@@ -84,12 +88,12 @@ const STOKA_ROLE_OPTIONS: Array<{ value: StokaRole; label: string }> = [
 
 const FORMDESK_ROLE_OPTIONS: Array<{ value: FormDeskRole; label: string; description: string }> = [
   { value: 'admin', label: '管理员', description: '可管理制单台资料、客户权限和单据流程' },
-  { value: 'user', label: '制单员', description: '按客户权限处理制单、资料和导出' },
+  { value: 'user', label: '普通用户', description: '按客户权限处理制单、资料和导出' },
 ]
 
 const SEAL_ROLE_OPTIONS: Array<{ value: string; label: string; description: string }> = [
-  { value: 'admin', label: '管理员', description: '可维护用印资料和公共资产' },
-  { value: 'operator', label: '用印员', description: '可处理日常用印和归档流程' },
+  { value: 'admin', label: '管理员', description: '管理岗位，具体操作以当前功能勾选为准' },
+  { value: 'operator', label: '用印员', description: '日常用印岗位，具体操作以当前功能勾选为准' },
 ]
 
 const RICHER_ROLE_OPTIONS: Array<{ value: RicherRole; label: string; description: string }> = [
@@ -110,9 +114,9 @@ type RoleLabelProject =
 type RoleLabelProjectKey = RoleLabelProject['key']
 
 interface RoleLabelSnapshot {
-  isLoadingStokaRole?: boolean
-  stokaRole?: StokaRole
-  stokaError?: string
+  isLoading?: boolean
+  permissions?: BusinessPermissions
+  error?: string
 }
 
 type RoleLabelSnapshots = Record<string, RoleLabelSnapshot>
@@ -179,7 +183,7 @@ function accountMatchesModule(account: AccountWithGrants, moduleFilter: ModuleFi
     return true
   }
 
-  if (account.isPlatformAdmin) return account.status === 'active'
+  if (account.isPlatformAdmin) return true
   return account.grants.some((grant) => grant.moduleKey === moduleFilter && grant.enabled)
 }
 
@@ -194,10 +198,6 @@ function compareAccountsByType(left: AccountWithGrants, right: AccountWithGrants
   )
 }
 
-function accountGrantEnabled(account: AccountWithGrants, moduleKey: ModuleKey) {
-  return account.grants.find((grant) => grant.moduleKey === moduleKey)?.enabled ?? false
-}
-
 function accountGrantRoleLabel(account: AccountWithGrants, moduleKey: ModuleKey) {
   return account.grants.find((grant) => grant.moduleKey === moduleKey)?.roleLabel?.trim() ?? ''
 }
@@ -207,31 +207,23 @@ function platformRoleLabel(account: PublicAccount) {
 }
 
 function platformDefaultRoleLabel(account: PublicAccount) {
-  return account.isPlatformAdmin ? '平台管理员' : '普通用户'
+  return account.isPlatformAdmin ? '平台管理员' : '普通账号'
 }
 
 function moduleDefaultRoleLabel(account: PublicAccount, moduleKey: ModuleKey, snapshot?: RoleLabelSnapshot) {
   if (account.isPlatformAdmin) {
-    return '管理员'
+    return '平台管理员'
   }
-
-  if (moduleKey === 'formdesk') {
-    return account.username
-  }
-
-  if (moduleKey === 'stoka') {
-    if (snapshot?.stokaRole) {
-      return stokaRoleLabel(snapshot.stokaRole)
-    }
-
-    return snapshot?.isLoadingStokaRole ? '正在读取 Stoka 角色' : 'Stoka 角色未初始化'
-  }
-
-  if (moduleKey === 'seal') {
-    return '用印员'
-  }
-
-  return '普通用户'
+  if (moduleKey === 'expenses' || moduleKey === 'calculator') return '普通用户'
+  if (snapshot?.isLoading) return '正在读取角色'
+  const result = snapshot?.permissions?.[moduleKey]
+  if (!result || !result.ok) return '角色暂不可用'
+  const data = result.data
+  const role = data.pagePermissions?.role ?? data.profile?.role
+  if (!role) return '未初始化'
+  return data.rolePermissionDefaults?.find((item) => item.role === role)?.label
+    || data.pagePermissions?.roleLabel
+    || role
 }
 
 function projectDefaultRoleLabel(account: PublicAccount, project: RoleLabelProject, snapshots: RoleLabelSnapshots) {
@@ -244,16 +236,33 @@ function projectRoleLabelOverride(account: AccountWithGrants, project: RoleLabel
   return project.kind === 'platform' ? platformRoleLabel(account) : accountGrantRoleLabel(account, project.moduleKey)
 }
 
-function resolvedProjectRoleLabel(account: AccountWithGrants, project: RoleLabelProject, snapshots: RoleLabelSnapshots) {
-  return projectRoleLabelOverride(account, project) || projectDefaultRoleLabel(account, project, snapshots)
-}
-
 function roleLabelDraftKey(accountId: string, projectKey: RoleLabelProjectKey) {
   return `${accountId}:${projectKey}`
 }
 
+function supportsDisplayNote(project: RoleLabelProject) {
+  return project.kind === 'platform' || ['formdesk', 'stoka', 'seal'].includes(project.moduleKey)
+}
+
 function currentProjectRoleLabelText(account: AccountWithGrants, project: RoleLabelProject, snapshots: RoleLabelSnapshots) {
-  return `当前显示：${resolvedProjectRoleLabel(account, project, snapshots)}`
+  return `实际角色：${projectDefaultRoleLabel(account, project, snapshots)}`
+}
+
+function moduleDataScopeSummary(account: PublicAccount, moduleKey: ModuleKey, permissions: BusinessPermissions | null) {
+  if (moduleKey === 'calculator') return '仅本人保存的测算，平台管理员也不例外'
+  if (moduleKey === 'expenses') return '本人报销；平台管理员另可维护共享规则'
+  if (moduleKey === 'seal') return '按用印记录归属和授权；印章、签名另行授权'
+  if (moduleKey === 'formdesk') return account.isPlatformAdmin ? '全部客户与资料' : '按客户授权；主体与产品另有可见范围'
+  if (moduleKey === 'stoka') {
+    const stoka = moduleData<StokaBusinessPermissions>(permissions?.stoka)
+    if (!stoka) return '数据范围待读取'
+    const customerIds = stoka.customerScope?.customerIds ?? stoka.profile?.customerScope?.customerIds ?? []
+    return account.isPlatformAdmin || !customerIds.length ? '全部客户；默认客户只影响筛选' : `${customerIds.length} 个授权客户；默认客户只影响筛选`
+  }
+  const richer = moduleData<RicherBusinessPermissions>(permissions?.richer)
+  const role = account.isPlatformAdmin ? 'admin' : richer?.pagePermissions?.role ?? richer?.effectiveRole ?? richer?.profile?.role
+  if (!role) return '数据范围待读取'
+  return role === 'sales' ? '仅本人负责的业务' : '全局业务；财务可分配负责人，系统治理仅管理员'
 }
 
 function sameStringSet(left: string[], right: string[]) {
@@ -513,7 +522,7 @@ function formatTemporaryCredential(credential: TemporaryPasswordRowState['creden
 
 export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerProps) {
   const [accounts, setAccounts] = useState<AccountWithGrants[]>([])
-  const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null)
+  const [selectedAccountId, setSelectedAccountId] = useState<string | null>(() => new URL(window.location.href).searchParams.get('account'))
   const [temporaryPasswords, setTemporaryPasswords] = useState<Record<string, TemporaryPasswordRowState>>({})
   const [resettingAccountId, setResettingAccountId] = useState<string | null>(null)
   const [updatingGrantKeys, setUpdatingGrantKeys] = useState<Set<string>>(() => new Set())
@@ -521,6 +530,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
   const [hasUnsavedDetailChanges, setHasUnsavedDetailChanges] = useState(false)
   const [usernameFilter, setUsernameFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
+  const [accountTypeFilter, setAccountTypeFilter] = useState<'all' | AccountType>('all')
   const [moduleFilter, setModuleFilter] = useState<ModuleFilter>('all')
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState('')
@@ -539,6 +549,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
   const [bulkRoleLabelMessage, setBulkRoleLabelMessage] = useState('')
   const [isSavingBulkRoleLabels, setIsSavingBulkRoleLabels] = useState(false)
   const [roleLabelSnapshots, setRoleLabelSnapshots] = useState<RoleLabelSnapshots>({})
+  const roleSnapshotGeneration = useRef(new Map<string, number>())
   const saveSelectedAccountRef = useRef<(() => Promise<boolean>) | null>(null)
   const { confirm, confirmDialog } = useConfirmDialog()
 
@@ -569,83 +580,54 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
           ? `${accountDisplayName(account)} ${account.username}`.toLowerCase().includes(normalizedUsername)
           : true
         const matchesStatus = statusFilter === 'all' || account.status === statusFilter
+        const matchesType = accountTypeFilter === 'all' || accountTypeFromAccount(account) === accountTypeFilter
 
-        return matchesUsername && matchesStatus && accountMatchesModule(account, moduleFilter)
+        return matchesUsername && matchesStatus && matchesType && accountMatchesModule(account, moduleFilter)
       })
       .sort(compareAccountsByType)
-  }, [accounts, moduleFilter, statusFilter, usernameFilter])
+  }, [accounts, accountTypeFilter, moduleFilter, statusFilter, usernameFilter])
 
   const bulkRoleLabelAccounts = useMemo(() => [...accounts].sort(compareAccountsByType), [accounts])
 
   const selectedAccount = accounts.find((account) => account.id === selectedAccountId) ?? null
 
-  const updateStokaRoleSnapshot = useCallback((accountId: string, role: StokaRole | null, error = '') => {
-    setRoleLabelSnapshots((currentSnapshots) => ({
-      ...currentSnapshots,
-      [accountId]: {
-        isLoadingStokaRole: false,
-        ...(role ? { stokaRole: role } : {}),
-        ...(!role && error ? { stokaError: error } : {}),
-      },
-    }))
+  useEffect(() => {
+    if (isLoading || error || !selectedAccountId || accounts.some((account) => account.id === selectedAccountId)) return
+    setSelectedAccountId(null)
+    replaceSearchParams({ account: null })
+  }, [accounts, error, isLoading, selectedAccountId])
+
+  const updateRoleSnapshot = useCallback((accountId: string, permissions: BusinessPermissions) => {
+    roleSnapshotGeneration.current.set(accountId, (roleSnapshotGeneration.current.get(accountId) ?? 0) + 1)
+    setRoleLabelSnapshots((current) => ({ ...current, [accountId]: { permissions } }))
   }, [])
 
   const loadRoleLabelSnapshots = useCallback(async (targetAccounts: AccountWithGrants[]) => {
-    if (targetAccounts.length === 0) {
-      return
-    }
-
     const uniqueAccounts = Array.from(new Map(targetAccounts.map((account) => [account.id, account])).values())
-
-    setRoleLabelSnapshots((currentSnapshots) => {
-      const nextSnapshots = { ...currentSnapshots }
-
-      for (const account of uniqueAccounts) {
-        nextSnapshots[account.id] = {
-          ...nextSnapshots[account.id],
-          isLoadingStokaRole: true,
-        }
-      }
-
-      return nextSnapshots
-    })
-
-    const results = await Promise.allSettled(
-      uniqueAccounts.map(async (account) => {
-        const response = await getBusinessPermissions(account.id)
-        const stoka = moduleData<StokaBusinessPermissions>(response.stoka)
-
-        return {
-          accountId: account.id,
-          error: moduleErrorMessage(response.stoka),
-          role: stoka?.profile?.role ?? null,
-        }
-      }),
-    )
-
-    setRoleLabelSnapshots((currentSnapshots) => {
-      const nextSnapshots = { ...currentSnapshots }
-
-      results.forEach((result, index) => {
-        const accountId = uniqueAccounts[index].id
-
-        if (result.status === 'fulfilled') {
-          nextSnapshots[accountId] = {
-            isLoadingStokaRole: false,
-            ...(result.value.role ? { stokaRole: result.value.role } : {}),
-            ...(!result.value.role ? { stokaError: result.value.error || 'Stoka 角色未初始化' } : {}),
-          }
-          return
-        }
-
-        nextSnapshots[accountId] = {
-          isLoadingStokaRole: false,
-          stokaError: result.reason instanceof Error ? result.reason.message : 'Stoka 角色读取失败',
-        }
-      })
-
-      return nextSnapshots
-    })
+    const generations = new Map(uniqueAccounts.map((account) => {
+      const generation = (roleSnapshotGeneration.current.get(account.id) ?? 0) + 1
+      roleSnapshotGeneration.current.set(account.id, generation)
+      return [account.id, generation]
+    }))
+    setRoleLabelSnapshots((current) => ({
+      ...current,
+      ...Object.fromEntries(uniqueAccounts.map((account) => [account.id, { isLoading: true }])),
+    }))
+    // Limit concurrent account reads: each read also checks four owning apps.
+    for (let offset = 0; offset < uniqueAccounts.length; offset += 4) {
+      const batch = uniqueAccounts.slice(offset, offset + 4)
+      const results = await Promise.allSettled(batch.map((account) => getBusinessPermissions(account.id)))
+      setRoleLabelSnapshots((current) => ({
+        ...current,
+        ...Object.fromEntries(results.flatMap((result, index) => {
+          const accountId = batch[index].id
+          if (roleSnapshotGeneration.current.get(accountId) !== generations.get(accountId)) return []
+          return [[accountId, result.status === 'fulfilled'
+            ? { permissions: result.value }
+            : { error: result.reason instanceof Error ? result.reason.message : '角色读取失败' }]]
+        })),
+      }))
+    }
   }, [])
 
   useEffect(() => {
@@ -679,6 +661,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
 
     for (const account of bulkRoleLabelAccounts) {
       for (const project of ROLE_LABEL_PROJECTS) {
+        if (!supportsDisplayNote(project)) continue
         const draftKey = roleLabelDraftKey(account.id, project.key)
         const draftValue = bulkRoleLabelDrafts[draftKey] ?? projectRoleLabelOverride(account, project)
 
@@ -768,7 +751,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
     }
 
     if (changes.length === 0) {
-      setBulkRoleLabelMessage('没有未保存的角色文字')
+      setBulkRoleLabelMessage('没有未保存的显示备注')
       return
     }
 
@@ -786,13 +769,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
             onCurrentAccountChange?.(response.account)
           }
         } else {
-          const response = await setModuleGrant(
-            change.account.id,
-            change.project.moduleKey,
-            accountGrantEnabled(change.account, change.project.moduleKey),
-            undefined,
-            change.roleLabel,
-          )
+          const response = await setModuleRoleLabel(change.account.id, change.project.moduleKey, change.roleLabel)
           setAccounts((currentAccounts) =>
             currentAccounts.map((account) => (account.id === change.account.id ? mergeGrant(account, response.grant) : account)),
           )
@@ -800,9 +777,9 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
       }
 
       setBulkRoleLabelDirtyKeys(new Set())
-      setBulkRoleLabelMessage(`已保存 ${changes.length} 项角色文字`)
+      setBulkRoleLabelMessage(`已保存 ${changes.length} 项显示备注`)
     } catch (requestError) {
-      setBulkRoleLabelMessage(requestError instanceof Error ? requestError.message : '角色文字保存失败')
+      setBulkRoleLabelMessage(requestError instanceof Error ? requestError.message : '显示备注保存失败')
     } finally {
       setIsSavingBulkRoleLabels(false)
     }
@@ -840,8 +817,8 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
     }
 
     setSelectedAccountId(account.id)
+    replaceSearchParams({ account: account.id })
     setHasUnsavedDetailChanges(false)
-    void loadRoleLabelSnapshots([account])
   }
 
   async function closeAccountDetail() {
@@ -864,6 +841,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
     }
 
     setSelectedAccountId(null)
+    replaceSearchParams({ account: null })
     setHasUnsavedDetailChanges(false)
   }
 
@@ -962,14 +940,14 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
   return (
     <Page
       className="manager-screen"
-      title="权限管理"
+      title="用户与权限"
       action={(
         <div className="admin-header-actions">
           <Button icon={<ServerCog aria-hidden="true" size={15} />} onClick={() => setShowDiagnostics(true)}>
             打开诊断
           </Button>
           <Button icon={<SlidersHorizontal aria-hidden="true" size={15} />} onClick={() => setRoleLabelManagerOpen(true)}>
-            编辑侧栏角色文字
+            编辑显示备注
           </Button>
           <Button
             icon={<UserPlus aria-hidden="true" size={15} />}
@@ -992,6 +970,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
     >
 
       <ToastMessage value={createMessage} />
+      <p className="summary-copy account-permission-guide">先管理账号与 App 开通，再按 App 配置业务角色、功能权限和数据范围。平台管理员管理全部 App；普通账号在各 App 的角色独立生效。</p>
 
       <section className="filters-bar" aria-label="账号筛选">
         <SearchField
@@ -1001,6 +980,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
           onValueChange={setUsernameFilter}
         />
         <ChoiceSelectControl ariaLabel="状态" label="状态" options={[{ value: 'all', label: '全部状态' }, { value: 'active', label: '启用' }, { value: 'disabled', label: '停用' }]} sortOptions={false} selectedValues={[statusFilter]} onSelectedValuesChange={(values) => setStatusFilter((values[0] as StatusFilter) ?? 'all')} />
+        <ChoiceSelectControl ariaLabel="账号类型筛选" label="账号类型" options={[{ value: 'all', label: '全部账号类型' }, { value: 'standard', label: '普通账号' }, { value: 'platform_admin', label: '平台管理员' }]} sortOptions={false} selectedValues={[accountTypeFilter]} onSelectedValuesChange={(values) => setAccountTypeFilter((values[0] as 'all' | AccountType) ?? 'all')} />
         <ChoiceSelectControl ariaLabel="模块访问" label="模块访问" options={[{ value: 'all', label: '全部模块' }, ...MODULE_OPTIONS.map((module) => ({ value: module.key, label: `已开通 ${module.label}` }))]} sortOptions={false} selectedValues={[moduleFilter]} onSelectedValuesChange={(values) => setModuleFilter((values[0] as ModuleFilter) ?? 'all')} />
       </section>
 
@@ -1043,7 +1023,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
             updateAccountStatusInState(response.account)
           }}
           onDirtyChange={setHasUnsavedDetailChanges}
-          onStokaRoleSnapshot={updateStokaRoleSnapshot}
+          onRoleSnapshot={updateRoleSnapshot}
           onProfileChange={async (account, displayName, accountType, confirmation) => {
             const response = await setAccountProfile(account.id, displayName, accountType, confirmation)
             updateAccountStatusInState(response.account)
@@ -1312,13 +1292,13 @@ function RoleLabelManagerDialog({
   onSave,
 }: RoleLabelManagerDialogProps) {
   return (
-    <Modal className="role-label-dialog" open title="批量编辑左下角角色文字" onClose={onClose}>
+    <Modal className="role-label-dialog" open title="批量编辑显示备注" onClose={onClose}>
       <p className="eyebrow">批量编辑</p>
-      <p className="summary-copy">这些文字只用于各项目侧栏左下角显示，不改变模块业务权限。</p>
+      <p className="summary-copy">备注只补充身份说明，实际角色始终显示。修改备注不会开通 App 或改变业务权限。</p>
       <div className="role-label-dialog-header-actions">
         <span className="summary-copy">{changeCount > 0 ? `${changeCount} 项未保存` : '无未保存修改'}</span>
         <Button disabled={changeCount === 0 || isSaving} variant="primary" onClick={onSave}>
-          {isSaving ? '保存中' : '保存角色文字'}
+          {isSaving ? '保存中' : '保存显示备注'}
         </Button>
       </div>
       <div className="role-label-dialog-body">
@@ -1350,9 +1330,9 @@ function ModuleRoleLabelMatrix({
   onChange,
 }: ModuleRoleLabelMatrixProps) {
   return (
-    <section className="module-role-label-panel" aria-label="左下角角色文字">
+    <section className="module-role-label-panel" aria-label="显示备注">
       <div className="table-wrap table-viewport">
-        <table className="account-table module-role-label-table" aria-label="所有用户左下角角色文字">
+        <table className="account-table module-role-label-table" aria-label="所有用户显示备注">
           <thead>
             <tr>
               <th scope="col">账号</th>
@@ -1379,19 +1359,20 @@ function ModuleRoleLabelMatrix({
                   const savedRoleLabel = projectRoleLabelOverride(account, project)
                   const draftValue = drafts[draftKey] ?? savedRoleLabel
                   const isDirty = draftValue.trim() !== savedRoleLabel
-                  const defaultLabel = projectDefaultRoleLabel(account, project, roleLabelSnapshots)
 
                   return (
                     <td key={project.key}>
                       <label className="module-role-label-cell">
                         <span>{currentProjectRoleLabelText(account, project, roleLabelSnapshots)}</span>
                         <input
-                          aria-label={`${account.username} 的 ${project.label} 左下角角色文字`}
+                          aria-label={`${account.username} 的 ${project.label} 显示备注`}
+                          disabled={!supportsDisplayNote(project)}
                           maxLength={40}
-                          placeholder={`留空使用：${defaultLabel}`}
+                          placeholder="选填，不改变实际角色"
                           value={draftValue}
                           onChange={(event) => onChange(account, project, event.target.value)}
                         />
+                        {!supportsDisplayNote(project) ? <small>此 App 直接显示实际角色，不使用备注。</small> : null}
                         {isDirty ? <strong>未保存</strong> : null}
                       </label>
                     </td>
@@ -1426,7 +1407,7 @@ interface AccountDetailPanelProps {
     confirmation?: string,
   ) => Promise<void>
   onRegisterSaveHandler: (handler: (() => Promise<boolean>) | null) => void
-  onStokaRoleSnapshot: (accountId: string, role: StokaRole | null, error?: string) => void
+  onRoleSnapshot: (accountId: string, permissions: BusinessPermissions) => void
   onStatusChange: (account: AccountWithGrants, status: AccountStatus, confirmation: string) => Promise<void>
 }
 
@@ -1438,7 +1419,7 @@ function AccountDetailPanel({
   onPasswordReset,
   onProfileChange,
   onRegisterSaveHandler,
-  onStokaRoleSnapshot,
+  onRoleSnapshot,
   onStatusChange,
 }: AccountDetailPanelProps) {
   const [draftDisplayName, setDraftDisplayName] = useState('')
@@ -1454,6 +1435,7 @@ function AccountDetailPanel({
   const [isSavingShared, setIsSavingShared] = useState(false)
   const [isResetting, setIsResetting] = useState(false)
   const [businessPermissionDirty, setBusinessPermissionDirty] = useState(false)
+  const [businessPermissionSaving, setBusinessPermissionSaving] = useState(false)
   const previousAccountIdRef = useRef<string | null>(null)
   const businessSaveHandlerRef = useRef<(() => Promise<boolean>) | null>(null)
   const accountDialogRef = useRef<HTMLElement | null>(null)
@@ -1463,8 +1445,10 @@ function AccountDetailPanel({
   const activeAccountId = account?.id ?? null
 
   useEffect(() => {
-    onCloseRef.current = onClose
-  }, [onClose])
+    onCloseRef.current = () => {
+      if (!isSavingShared && !businessPermissionSaving) onClose()
+    }
+  }, [onClose, isSavingShared, businessPermissionSaving])
 
   useEffect(() => {
     if (!activeAccountId || !accountDialogRef.current) return
@@ -1595,6 +1579,10 @@ function AccountDetailPanel({
   }, [])
 
   const submitAllChanges = useCallback(async () => {
+    if ((hasAccountTypeChange || hasStatusChange) && businessPermissionDirty) {
+      setSharedMessage('请先保存各 App 的业务权限，再修改账户类型或账号状态。变更后会重新读取权限。')
+      return false
+    }
     if (hasSharedChanges) {
       const sharedSaved = await submitSharedChanges()
 
@@ -1612,7 +1600,7 @@ function AccountDetailPanel({
     }
 
     return true
-  }, [businessPermissionDirty, hasSharedChanges, submitSharedChanges])
+  }, [businessPermissionDirty, hasAccountTypeChange, hasSharedChanges, hasStatusChange, submitSharedChanges])
 
   useEffect(() => {
     onRegisterSaveHandler(submitAllChanges)
@@ -1630,6 +1618,7 @@ function AccountDetailPanel({
   const canSaveAny =
     (hasSharedChanges || businessPermissionDirty) &&
     !isSavingShared &&
+    !businessPermissionSaving &&
     (!requiresSharedConfirmation || sharedConfirmation === activeAccount.username)
 
   async function submitPasswordReset() {
@@ -1670,7 +1659,7 @@ function AccountDetailPanel({
               账号设置：{activeAccountDisplayName}（{activeAccount.username}）
             </h2>
           </div>
-          <IconButton icon={<X aria-hidden="true" size={16} />} label="关闭账号详情" onClick={onClose} />
+          <IconButton icon={<X aria-hidden="true" size={16} />} label="关闭账号详情" onClick={() => onCloseRef.current()} />
         </div>
 
         <div className="account-dialog-body">
@@ -1742,10 +1731,12 @@ function AccountDetailPanel({
           <ToastMessage value={sharedMessage} />
 
           <BusinessPermissionPanel
+            key={`${activeAccount.id}:${activeAccount.isPlatformAdmin}`}
             account={activeAccount}
+            onBusyChange={setBusinessPermissionSaving}
             onDirtyChange={setBusinessPermissionDirty}
             onRegisterSaveHandler={registerBusinessSaveHandler}
-            onStokaRoleSnapshot={onStokaRoleSnapshot}
+            onRoleSnapshot={onRoleSnapshot}
           />
 
           {isCurrentAccount ? (
@@ -1768,7 +1759,7 @@ function AccountDetailPanel({
               </div>
               <p className="summary-copy">重置密码会立即替换该账号的登录凭据。</p>
               {!resetOpen ? (
-                <Button onClick={() => setResetOpen(true)}>
+                <Button variant="danger" onClick={() => setResetOpen(true)}>
                   重置密码
                 </Button>
               ) : (
@@ -1809,7 +1800,7 @@ function AccountDetailPanel({
         </div>
 
         <footer className="account-dialog-footer account-dialog-footer--sticky">
-          <Button onClick={onClose}>
+          <Button onClick={() => onCloseRef.current()}>
             关闭
           </Button>
           <Button
@@ -1827,9 +1818,10 @@ function AccountDetailPanel({
 
 interface BusinessPermissionPanelProps {
   account: AccountWithGrants
+  onBusyChange: (busy: boolean) => void
   onDirtyChange: (dirty: boolean) => void
   onRegisterSaveHandler: (handler: (() => Promise<boolean>) | null) => void
-  onStokaRoleSnapshot: (accountId: string, role: StokaRole | null, error?: string) => void
+  onRoleSnapshot: (accountId: string, permissions: BusinessPermissions) => void
 }
 
 interface RoleChecklistOption<Role extends string> {
@@ -1929,7 +1921,8 @@ function PagePermissionEditor({
       ) : null}
       <div className="page-permission-role-summary">
         <span>角色默认值：{pagePermissions.roleLabel}</span>
-        <strong>当前结果 {effectiveKeys.size}/{pagePermissions.catalog.length}</strong>
+        <strong>当前勾选 {effectiveKeys.size}/{pagePermissions.catalog.length}</strong>
+        <Button disabled={editorDisabled || (normalizedDraft.allow.length === 0 && normalizedDraft.deny.length === 0)} onClick={() => onOverrideChange(emptyPermissionOverride())}>恢复角色默认</Button>
       </div>
       <div className="page-permission-groups">
         {pagePermissionGroupEntries(pagePermissions.catalog).map(([group, items]) => (
@@ -1963,7 +1956,6 @@ function PagePermissionEditor({
                 >
                   <span className="page-permission-main">
                     <strong>{item.label}</strong>
-                    <small>{item.key}</small>
                   </span>
                   <span className={isDefault ? 'permission-state-chip permission-state-chip--default' : 'permission-state-chip'}>
                     {isDefault ? '角色默认开启' : '角色默认关闭'}
@@ -1981,7 +1973,7 @@ function PagePermissionEditor({
           </fieldset>
         ))}
       </div>
-      <p className="page-permission-effective">有效权限：{pagePermissionEffectiveLabels(pagePermissions, normalizedDraft)}</p>
+      <p className="page-permission-effective">当前勾选权限：{pagePermissionEffectiveLabels(pagePermissions, normalizedDraft)}</p>
     </section>
   )
 }
@@ -1989,16 +1981,17 @@ function PagePermissionEditor({
 function InlineModuleMessage({ value }: { value: string }) {
   if (!value) return null
 
-  const isError = /失败|错误|请输入|不可|failed|error/i.test(value)
+  const isError = /失败|错误|请输入|请先|不可|无法|未能|待核对|failed|error/i.test(value)
 
   return isError ? <ErrorState message={value} /> : <SuccessState message={value} />
 }
 
 function BusinessPermissionPanel({
   account,
+  onBusyChange,
   onDirtyChange,
   onRegisterSaveHandler,
-  onStokaRoleSnapshot,
+  onRoleSnapshot,
 }: BusinessPermissionPanelProps) {
   const [permissions, setPermissions] = useState<BusinessPermissions | null>(null)
   const [moduleAccessStatus, setModuleAccessStatus] = useState<ModuleAccessStatusResponse | null>(null)
@@ -2025,6 +2018,8 @@ function BusinessPermissionPanel({
   const [stokaMessage, setStokaMessage] = useState('')
   const [sealRole, setSealRoleDraft] = useState('operator')
   const [savedSealRole, setSavedSealRole] = useState('operator')
+  const [sealStatus, setSealStatusDraft] = useState<SealLocalStatus>('active')
+  const [savedSealStatus, setSavedSealStatus] = useState<SealLocalStatus>('active')
   const [sealPageOverride, setSealPageOverride] = useState<BusinessPermissionOverride>(() => emptyPermissionOverride())
   const [savedSealPageOverride, setSavedSealPageOverride] = useState<BusinessPermissionOverride>(() => emptyPermissionOverride())
   const [sealConfirmation, setSealConfirmation] = useState('')
@@ -2042,13 +2037,25 @@ function BusinessPermissionPanel({
   const [isSavingStoka, setIsSavingStoka] = useState(false)
   const [isSavingSeal, setIsSavingSeal] = useState(false)
   const [isSavingRicher, setIsSavingRicher] = useState(false)
+  const [isReloadingPermissions, setIsReloadingPermissions] = useState(false)
+  const permissionSaveInFlightRef = useRef(false)
+  const isSavingPermissions = isSavingFormDesk || isSavingStoka || isSavingSeal || isSavingRicher || isReloadingPermissions
+  useEffect(() => {
+    onBusyChange(isSavingPermissions)
+    return () => onBusyChange(false)
+  }, [isSavingPermissions, onBusyChange])
   const moduleGrantFingerprint = useMemo(
     () => account.grants.map((grant) => `${grant.moduleKey}:${grant.enabled}`).sort().join('|'),
     [account.grants],
   )
 
-  const applyPermissionSnapshot = useCallback((response: BusinessPermissions, accessStatusResponse: ModuleAccessStatusResponse) => {
-    setPermissions(response)
+  const applyPermissionSnapshot = useCallback((
+    response: BusinessPermissions,
+    accessStatusResponse: ModuleAccessStatusResponse,
+    savedModule?: keyof BusinessPermissions,
+  ) => {
+    // Saving one app must leave other apps' drafts and comparison baselines intact.
+    setPermissions((current) => savedModule && current ? { ...current, [savedModule]: response[savedModule] } : response)
     setModuleAccessStatus(accessStatusResponse)
 
     const formdesk = moduleData<FormDeskBusinessPermissions>(response.formdesk)
@@ -2057,58 +2064,87 @@ function BusinessPermissionPanel({
     const richer = moduleData<RicherBusinessPermissions>(response.richer)
 
     const nextCustomerIds = formdesk?.profile?.customerIds ?? []
-    const nextFormDeskRole = (formdesk?.pagePermissions?.role ?? formdesk?.profile?.role ?? 'user') as FormDeskRole
+    const nextFormDeskRole: FormDeskRole = account.isPlatformAdmin ? 'admin' : formdesk?.pagePermissions?.role ?? formdesk?.profile?.role ?? 'user'
     const nextFormDeskPageOverride = normalizeOverride(formdesk?.pagePermissions?.overrides)
-    const nextStokaRole = stoka?.profile?.role ?? 'planner'
-    const nextStokaStatus = stoka?.profile?.status === 'inactive' ? 'inactive' : 'active'
+    const nextStokaRole: StokaRole = account.isPlatformAdmin ? 'admin' : stoka?.pagePermissions?.role ?? stoka?.profile?.role ?? 'planner'
+    const nextStokaStatus = !account.isPlatformAdmin && stoka?.profile?.status === 'inactive' ? 'inactive' : 'active'
     const nextStokaCustomerScopeIds = stoka?.customerScope?.customerIds ?? stoka?.profile?.customerScope?.customerIds ?? []
     const nextStokaDefaultManagedCustomerIds = stoka?.profile?.defaultManagedCustomerIds ?? []
     const nextStokaPageOverride = normalizeOverride(stoka?.pagePermissions?.overrides ?? stoka?.profile?.modulePermissions.overrides)
-    const nextSealRole = seal?.pagePermissions?.role ?? seal?.profile?.role ?? 'operator'
+    const nextSealRole = account.isPlatformAdmin ? 'admin' : seal?.pagePermissions?.role ?? seal?.profile?.role ?? 'operator'
+    const nextSealStatus = account.isPlatformAdmin ? 'active' : seal?.profile?.status ?? 'active'
     const nextSealPageOverride = normalizeOverride(seal?.pagePermissions?.overrides)
-    const nextRicherRole = richer?.profile?.role ?? 'sales'
-    const nextRicherStatus = richer?.profile?.status === 'inactive' ? 'inactive' : 'active'
+    const nextRicherRole: RicherRole = account.isPlatformAdmin ? 'admin' : richer?.pagePermissions?.role ?? richer?.effectiveRole ?? richer?.profile?.role ?? 'sales'
+    const nextRicherStatus = !account.isPlatformAdmin && richer?.profile?.status === 'inactive' ? 'inactive' : 'active'
     const nextRicherPageOverride = normalizeOverride(richer?.pagePermissions?.overrides)
 
-    onStokaRoleSnapshot(account.id, stoka?.profile?.role ?? null, moduleErrorMessage(response.stoka) || 'Stoka 角色未初始化')
+    onRoleSnapshot(account.id, response)
 
-    setSelectedCustomerIds(nextCustomerIds)
-    setSavedCustomerIds(nextCustomerIds)
-    setFormDeskRoleDraft(nextFormDeskRole)
-    setSavedFormDeskRole(nextFormDeskRole)
-    setFormDeskPageOverride(nextFormDeskPageOverride)
-    setSavedFormDeskPageOverride(nextFormDeskPageOverride)
-    setStokaRole(nextStokaRole)
-    setSavedStokaRole(nextStokaRole)
-    setStokaStatus(nextStokaStatus)
-    setSavedStokaStatus(nextStokaStatus)
-    setSelectedStokaCustomerScopeIds(nextStokaCustomerScopeIds)
-    setSavedStokaCustomerScopeIds(nextStokaCustomerScopeIds)
-    setSelectedStokaDefaultManagedCustomerIds(nextStokaDefaultManagedCustomerIds)
-    setSavedStokaDefaultManagedCustomerIds(nextStokaDefaultManagedCustomerIds)
-    setStokaPageOverride(nextStokaPageOverride)
-    setSavedStokaPageOverride(nextStokaPageOverride)
-    setSealRoleDraft(nextSealRole)
-    setSavedSealRole(nextSealRole)
-    setSealPageOverride(nextSealPageOverride)
-    setSavedSealPageOverride(nextSealPageOverride)
-    setRicherRoleDraft(nextRicherRole)
-    setSavedRicherRole(nextRicherRole)
-    setRicherStatus(nextRicherStatus)
-    setSavedRicherStatus(nextRicherStatus)
-    setRicherPageOverride(nextRicherPageOverride)
-    setSavedRicherPageOverride(nextRicherPageOverride)
-  }, [account.id, onStokaRoleSnapshot])
+    if (!savedModule || savedModule === 'formdesk') {
+      setSelectedCustomerIds(nextCustomerIds)
+      setSavedCustomerIds(nextCustomerIds)
+      setFormDeskRoleDraft(nextFormDeskRole)
+      setSavedFormDeskRole(nextFormDeskRole)
+      setFormDeskPageOverride(nextFormDeskPageOverride)
+      setSavedFormDeskPageOverride(nextFormDeskPageOverride)
+    }
+    if (!savedModule || savedModule === 'stoka') {
+      setStokaRole(nextStokaRole)
+      setSavedStokaRole(nextStokaRole)
+      setStokaStatus(nextStokaStatus)
+      setSavedStokaStatus(nextStokaStatus)
+      setSelectedStokaCustomerScopeIds(nextStokaCustomerScopeIds)
+      setSavedStokaCustomerScopeIds(nextStokaCustomerScopeIds)
+      setSelectedStokaDefaultManagedCustomerIds(nextStokaDefaultManagedCustomerIds)
+      setSavedStokaDefaultManagedCustomerIds(nextStokaDefaultManagedCustomerIds)
+      setStokaPageOverride(nextStokaPageOverride)
+      setSavedStokaPageOverride(nextStokaPageOverride)
+    }
+    if (!savedModule || savedModule === 'seal') {
+      setSealRoleDraft(nextSealRole)
+      setSavedSealRole(nextSealRole)
+      setSealStatusDraft(nextSealStatus)
+      setSavedSealStatus(nextSealStatus)
+      setSealPageOverride(nextSealPageOverride)
+      setSavedSealPageOverride(nextSealPageOverride)
+    }
+    if (!savedModule || savedModule === 'richer') {
+      setRicherRoleDraft(nextRicherRole)
+      setSavedRicherRole(nextRicherRole)
+      setRicherStatus(nextRicherStatus)
+      setSavedRicherStatus(nextRicherStatus)
+      setRicherPageOverride(nextRicherPageOverride)
+      setSavedRicherPageOverride(nextRicherPageOverride)
+    }
+  }, [account.id, account.isPlatformAdmin, onRoleSnapshot])
 
-  const refreshPermissionSnapshot = useCallback(async () => {
+  const refreshPermissionSnapshot = useCallback(async (savedModule: keyof BusinessPermissions) => {
     const [response, accessStatusResponse] = await Promise.all([
       getBusinessPermissions(account.id),
       getModuleAccessStatus(account.id),
     ])
 
-    applyPermissionSnapshot(response, accessStatusResponse)
+    if (!response[savedModule].ok) {
+      throw new Error('修改请求已提交，但暂时无法核对该 App 的实际权限，请重新读取后确认。')
+    }
+    applyPermissionSnapshot(response, accessStatusResponse, savedModule)
     setModuleAccessMessage('')
   }, [account.id, applyPermissionSnapshot])
+
+  async function reloadSavedModule(moduleKey: keyof BusinessPermissions, onMessage: (message: string) => void) {
+    if (permissionSaveInFlightRef.current) return
+    permissionSaveInFlightRef.current = true
+    setIsReloadingPermissions(true)
+    try {
+      await refreshPermissionSnapshot(moduleKey)
+      onMessage('已重新读取该 App 的实际权限')
+    } catch (error) {
+      onMessage(error instanceof Error ? error.message : '无法读取该 App 的实际权限')
+    } finally {
+      permissionSaveInFlightRef.current = false
+      setIsReloadingPermissions(false)
+    }
+  }
 
   useEffect(() => {
     let isCurrent = true
@@ -2204,6 +2240,8 @@ function BusinessPermissionPanel({
       return false
     }
 
+    if (permissionSaveInFlightRef.current) return false
+    permissionSaveInFlightRef.current = true
     setIsSavingFormDesk(true)
     setFormDeskMessage('')
 
@@ -2237,7 +2275,7 @@ function BusinessPermissionPanel({
         )
       }
 
-      await refreshPermissionSnapshot()
+      await refreshPermissionSnapshot('formdesk')
       setFormDeskConfirmation('')
       setFormDeskMessage('FormDesk 权限已保存')
       return true
@@ -2245,6 +2283,7 @@ function BusinessPermissionPanel({
       setFormDeskMessage(error instanceof Error ? error.message : 'FormDesk 权限更新失败')
       return false
     } finally {
+      permissionSaveInFlightRef.current = false
       setIsSavingFormDesk(false)
     }
   }, [
@@ -2267,6 +2306,8 @@ function BusinessPermissionPanel({
       return false
     }
 
+    if (permissionSaveInFlightRef.current) return false
+    permissionSaveInFlightRef.current = true
     setIsSavingStoka(true)
     setStokaMessage('')
 
@@ -2312,7 +2353,7 @@ function BusinessPermissionPanel({
         )
       }
 
-      await refreshPermissionSnapshot()
+      await refreshPermissionSnapshot('stoka')
       setStokaConfirmation('')
       setStokaMessage('Stoka 权限已保存')
       return true
@@ -2320,6 +2361,7 @@ function BusinessPermissionPanel({
       setStokaMessage(error instanceof Error ? error.message : 'Stoka 权限更新失败')
       return false
     } finally {
+      permissionSaveInFlightRef.current = false
       setIsSavingStoka(false)
     }
   }, [
@@ -2346,6 +2388,8 @@ function BusinessPermissionPanel({
       return false
     }
 
+    if (permissionSaveInFlightRef.current) return false
+    permissionSaveInFlightRef.current = true
     setIsSavingSeal(true)
     setSealMessage('')
 
@@ -2353,9 +2397,10 @@ function BusinessPermissionPanel({
       const seal = moduleData<SealBusinessPermissions>(permissions?.seal)
       const pagePermissions = seal?.pagePermissions
       const roleChanged = sealRole !== savedSealRole
+      const statusChanged = sealStatus !== savedSealStatus
       const pagePermissionsChanged = Boolean(pagePermissions) && !samePermissionOverride(sealPageOverride, savedSealPageOverride)
 
-      if (!roleChanged && !pagePermissionsChanged) {
+      if (!roleChanged && !statusChanged && !pagePermissionsChanged) {
         setSealConfirmation('')
         setSealMessage('Seal 权限没有变化')
         return true
@@ -2363,6 +2408,10 @@ function BusinessPermissionPanel({
 
       if (roleChanged) {
         await setSealRole(account.id, sealRole, sealConfirmation)
+      }
+
+      if (statusChanged) {
+        await setSealStatus(account.id, sealStatus, sealConfirmation)
       }
 
       if (pagePermissionsChanged) {
@@ -2374,7 +2423,7 @@ function BusinessPermissionPanel({
         )
       }
 
-      await refreshPermissionSnapshot()
+      await refreshPermissionSnapshot('seal')
       setSealConfirmation('')
       setSealMessage('Seal 权限已保存')
       return true
@@ -2382,6 +2431,7 @@ function BusinessPermissionPanel({
       setSealMessage(error instanceof Error ? error.message : 'Seal 权限更新失败')
       return false
     } finally {
+      permissionSaveInFlightRef.current = false
       setIsSavingSeal(false)
     }
   }, [
@@ -2391,9 +2441,11 @@ function BusinessPermissionPanel({
     refreshPermissionSnapshot,
     savedSealPageOverride,
     savedSealRole,
+    savedSealStatus,
     sealConfirmation,
     sealPageOverride,
     sealRole,
+    sealStatus,
   ])
 
   const saveRicherBusinessPermissions = useCallback(async () => {
@@ -2402,6 +2454,8 @@ function BusinessPermissionPanel({
       return false
     }
 
+    if (permissionSaveInFlightRef.current) return false
+    permissionSaveInFlightRef.current = true
     setIsSavingRicher(true)
     setRicherMessage('')
 
@@ -2430,7 +2484,7 @@ function BusinessPermissionPanel({
         )
       }
 
-      await refreshPermissionSnapshot()
+      await refreshPermissionSnapshot('richer')
       setRicherConfirmation('')
       setRicherMessage('管理会计权限已保存')
       return true
@@ -2438,6 +2492,7 @@ function BusinessPermissionPanel({
       setRicherMessage(error instanceof Error ? error.message : '管理会计权限更新失败')
       return false
     } finally {
+      permissionSaveInFlightRef.current = false
       setIsSavingRicher(false)
     }
   }, [
@@ -2483,9 +2538,9 @@ function BusinessPermissionPanel({
     richerPermissions?.rolePermissionDefaults,
   ) ?? null
   const stokaCustomerScope = stokaPermissions?.customerScope ?? stokaProfile?.customerScope ?? null
-  const formDeskLocked = formDeskPagePermissions?.locked === true
-  const stokaLocked = stokaPagePermissions?.locked === true || stokaCustomerScope?.locked === true
-  const sealLocked = sealPagePermissions?.locked === true
+  const formDeskLocked = account.isPlatformAdmin || formDeskPagePermissions?.locked === true
+  const stokaLocked = account.isPlatformAdmin || stokaPagePermissions?.locked === true || stokaCustomerScope?.locked === true
+  const sealLocked = account.isPlatformAdmin || sealPagePermissions?.locked === true
   const richerLocked = account.isPlatformAdmin
   const stokaRolePermissionDetails = rolePermissionDetails(stokaPermissions, stokaRole)
   const formDeskDirty = !formDeskLocked && Boolean(formDeskProfile || formDeskPagePermissions) && (
@@ -2502,7 +2557,7 @@ function BusinessPermissionPanel({
     (Boolean(stokaPagePermissions) && !samePermissionOverride(stokaPageOverride, savedStokaPageOverride))
   )
   const sealDirty = !sealLocked && Boolean(sealProfile || sealPagePermissions) && (
-    (Boolean(sealProfile) && sealRole !== savedSealRole) ||
+    (Boolean(sealProfile) && (sealRole !== savedSealRole || sealStatus !== savedSealStatus)) ||
     (Boolean(sealPagePermissions) && !samePermissionOverride(sealPageOverride, savedSealPageOverride))
   )
   const richerDirty = !richerLocked && Boolean(richerProfile || richerPagePermissions) && (
@@ -2523,10 +2578,6 @@ function BusinessPermissionPanel({
   const formDeskCustomerSummary = formDeskProfile ? `${selectedCustomerIds.length}/${formDeskCustomerTotal}` : '未初始化'
   const currentFormDeskRoleLabel = formDeskPagePermissions?.roleLabel ?? formDeskRoleLabel(formDeskRole)
   const currentStokaRoleLabel = stokaPagePermissions?.roleLabel ?? stokaRoleLabel(stokaRole)
-  const savedStokaRoleLabel = stokaProfile
-    ? stokaPermissions?.rolePermissionDefaults?.find((item) => item.role === stokaProfile.role)?.label
-      ?? stokaRoleLabel(stokaProfile.role)
-    : null
   const currentSealRoleLabel = sealPagePermissions?.roleLabel ?? sealRoleLabel(sealRole)
   const currentRicherRoleLabel = richerPagePermissions?.roleLabel ?? richerRoleLabel(richerRole)
   const stokaSummary = stokaProfile ? `${currentStokaRoleLabel} · ${stokaLocalStatusLabel(stokaStatus)}` : '未初始化'
@@ -2536,7 +2587,7 @@ function BusinessPermissionPanel({
   const stokaDefaultCustomerSummary = stokaProfile
     ? `${selectedStokaDefaultManagedCustomerIds.length}/${stokaCustomerTotal}`
     : '未初始化'
-  const sealSummary = sealProfile ? `${currentSealRoleLabel} · ${sealProfile.status === 'inactive' ? '本地停用' : '启用'}` : '未初始化'
+  const sealSummary = sealProfile ? `${currentSealRoleLabel} · ${sealStatus === 'inactive' ? '本地停用' : '启用'}` : '未初始化'
   const richerSummary = richerProfile ? `${currentRicherRoleLabel} · ${richerLocalStatusLabel(richerStatus)}` : '未初始化'
 
   useEffect(() => {
@@ -2545,25 +2596,11 @@ function BusinessPermissionPanel({
 
   useEffect(() => {
     onRegisterSaveHandler(async () => {
-      let saved = true
-
-      if (formDeskDirty) {
-        saved = (await saveFormDeskCustomerAccess()) && saved
-      }
-
-      if (stokaDirty) {
-        saved = (await saveStokaBusinessPermissions()) && saved
-      }
-
-      if (sealDirty) {
-        saved = (await saveSealBusinessPermissions()) && saved
-      }
-
-      if (richerDirty) {
-        saved = (await saveRicherBusinessPermissions()) && saved
-      }
-
-      return saved
+      if (formDeskDirty && !await saveFormDeskCustomerAccess()) return false
+      if (stokaDirty && !await saveStokaBusinessPermissions()) return false
+      if (sealDirty && !await saveSealBusinessPermissions()) return false
+      if (richerDirty && !await saveRicherBusinessPermissions()) return false
+      return true
     })
 
     return () => onRegisterSaveHandler(null)
@@ -2588,6 +2625,7 @@ function BusinessPermissionPanel({
       </div>
 
       {isLoading ? <LoadingState message="正在加载业务权限..." /> : null}
+      {account.isPlatformAdmin ? <p className="permission-lock-note">平台管理员在全部 App 按管理员生效，角色和功能权限不可单独降级。账号停用和密码修改要求仍然生效。</p> : null}
 
       <section className="permission-overview-card" aria-labelledby="business-permission-overview-title">
         <div className="permission-overview-header">
@@ -2632,9 +2670,8 @@ function BusinessPermissionPanel({
                   <div>
                     <strong>{module.label}</strong>
                       <span>{moduleAccessReason(status)}</span>
-                      {module.key === 'stoka' && savedStokaRoleLabel ? (
-                        <span>当前已保存角色：{savedStokaRoleLabel}</span>
-                      ) : null}
+                      <span>当前已保存角色：{moduleDefaultRoleLabel(account, module.key, { permissions: permissions ?? undefined, isLoading })}</span>
+                      <span>数据范围：{moduleDataScopeSummary(account, module.key, permissions)}</span>
                       {followUp ? <span>{followUp}</span> : null}
                     </div>
                     <span className={moduleAccessPillClass(status)}>
@@ -2655,10 +2692,10 @@ function BusinessPermissionPanel({
         <ToastMessage value={moduleAccessMessage} />
       </section>
 
-      <div className="permission-module-stack">
-        <section className="permission-module-card" aria-labelledby="formdesk-module-title">
+      <fieldset className="permission-module-stack" disabled={isLoading || isSavingPermissions}>
+        <section className="permission-module-card" aria-label="FormDesk 模块">
           <div className="permission-module-card-header">
-            <h4 id="formdesk-module-title">FormDesk 模块</h4>
+            <h4 id="formdesk-module-title">FormDesk 模块{formDeskDirty ? <small className="permission-draft-label">待保存</small> : null}</h4>
             <span className={moduleAccessPillClass(formDeskAccessStatus)}>
               {moduleAccessPillLabel(formDeskAccessStatus)}
             </span>
@@ -2744,14 +2781,15 @@ function BusinessPermissionPanel({
                 message="这个账号的 FormDesk 模块资料正在初始化或未返回。"
               />
             )}
+            {formDeskMessage ? <Button disabled={isSavingPermissions} title="将用已保存权限替换此 App 的草稿" onClick={() => void reloadSavedModule('formdesk', setFormDeskMessage)}>重新读取实际权限</Button> : null}
             <InlineModuleMessage value={formDeskMessage} />
             <ToastMessage value={formDeskMessage} />
           </section>
         </section>
 
-        <section className="permission-module-card" aria-labelledby="stoka-module-title">
+        <section className="permission-module-card" aria-label="Stoka 模块">
           <div className="permission-module-card-header">
-            <h4 id="stoka-module-title">Stoka 模块</h4>
+            <h4 id="stoka-module-title">Stoka 模块{stokaDirty ? <small className="permission-draft-label">待保存</small> : null}</h4>
             <span className={moduleAccessPillClass(stokaAccessStatus)}>
               {moduleAccessPillLabel(stokaAccessStatus)}
             </span>
@@ -2886,14 +2924,15 @@ function BusinessPermissionPanel({
                 message="这个账号的 Stoka 模块资料正在初始化或未返回。"
               />
             )}
+            {stokaMessage ? <Button disabled={isSavingPermissions} title="将用已保存权限替换此 App 的草稿" onClick={() => void reloadSavedModule('stoka', setStokaMessage)}>重新读取实际权限</Button> : null}
             <InlineModuleMessage value={stokaMessage} />
             <ToastMessage value={stokaMessage} />
           </section>
         </section>
 
-        <section className="permission-module-card" aria-labelledby="seal-module-title">
+        <section className="permission-module-card" aria-label="Seal 模块">
           <div className="permission-module-card-header">
-            <h4 id="seal-module-title">Seal 模块</h4>
+            <h4 id="seal-module-title">Seal 模块{sealDirty ? <small className="permission-draft-label">待保存</small> : null}</h4>
             <span className={moduleAccessPillClass(sealAccessStatus)}>
               {moduleAccessPillLabel(sealAccessStatus)}
             </span>
@@ -2923,6 +2962,15 @@ function BusinessPermissionPanel({
                   rolePermissionDefaults={sealPermissions?.rolePermissionDefaults}
                   value={sealRole}
                   onChange={setSealRoleDraft}
+                />
+                <SelectField
+                  ariaLabel="Seal 本地状态"
+                  disabled={sealLocked || !sealProfile || isSavingSeal}
+                  label="Seal 本地状态"
+                  options={[{ value: 'active', label: '启用' }, { value: 'inactive', label: '停用' }]}
+                  sortOptions={false}
+                  value={sealStatus}
+                  onChange={(value) => setSealStatusDraft(value as SealLocalStatus)}
                 />
                 <PagePermissionEditor
                   disabled={isSavingSeal}
@@ -2957,14 +3005,15 @@ function BusinessPermissionPanel({
                 message="这个账号的 Seal 模块资料正在初始化或未返回。"
               />
             )}
+            {sealMessage ? <Button disabled={isSavingPermissions} title="将用已保存权限替换此 App 的草稿" onClick={() => void reloadSavedModule('seal', setSealMessage)}>重新读取实际权限</Button> : null}
             <InlineModuleMessage value={sealMessage} />
             <ToastMessage value={sealMessage} />
           </section>
         </section>
 
-        <section className="permission-module-card" aria-labelledby="richer-module-title">
+        <section className="permission-module-card" aria-label="管理会计模块">
           <div className="permission-module-card-header">
-            <h4 id="richer-module-title">管理会计模块</h4>
+            <h4 id="richer-module-title">管理会计模块{richerDirty ? <small className="permission-draft-label">待保存</small> : null}</h4>
             <span className={moduleAccessPillClass(richerAccessStatus)}>
               {moduleAccessPillLabel(richerAccessStatus)}
             </span>
@@ -2995,6 +3044,15 @@ function BusinessPermissionPanel({
                   value={richerRole}
                   onChange={setRicherRoleDraft}
                 />
+                <section className="role-permission-summary" aria-label="管理会计角色固定能力">
+                  <h4>随角色固定的范围与管理权限{richerDirty ? <small className="permission-draft-label">待保存预览</small> : null}</h4>
+                  <dl className="permission-module-meta">
+                    <div><dt>业务范围</dt><dd>{richerRole === 'sales' ? '仅本人负责的业务' : '全局业务'}</dd></div>
+                    <div><dt>分配业务负责人</dt><dd>{richerRole === 'sales' ? '不可分配' : '可分配'}</dd></div>
+                    <div><dt>审计、权限与 API 设置</dt><dd>{richerRole === 'admin' ? '可管理' : '仅管理员可管理'}</dd></div>
+                  </dl>
+                  <p className="summary-copy">下方功能勾选不改变这些范围和管理权限。</p>
+                </section>
                 <div className="stoka-control-grid">
                   <SelectField
                     ariaLabel="管理会计本地状态"
@@ -3047,6 +3105,7 @@ function BusinessPermissionPanel({
                 message="这个账号的管理会计模块资料正在初始化或未返回。"
               />
             )}
+            {richerMessage ? <Button disabled={isSavingPermissions} title="将用已保存权限替换此 App 的草稿" onClick={() => void reloadSavedModule('richer', setRicherMessage)}>重新读取实际权限</Button> : null}
             <InlineModuleMessage value={richerMessage} />
             <ToastMessage value={richerMessage} />
           </section>
@@ -3063,7 +3122,7 @@ function BusinessPermissionPanel({
           moduleLabel="Calculator"
           roleLabel={account.isPlatformAdmin ? '管理员（由 PassAuth 派生）' : '普通用户（由 PassAuth 派生）'}
         />
-      </div>
+      </fieldset>
     </section>
   )
 }

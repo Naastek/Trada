@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Download, Eye, FileWarning, LoaderCircle, RefreshCw, Trash2, Upload } from 'lucide-react'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
-import { IconButton, TextAction } from '@trada/ui/controls'
+import { TextAction } from '@trada/ui/controls'
 import { FileInput } from '@trada/ui/form'
 import { EmptyState, ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
 
@@ -145,7 +145,7 @@ export function DraftAttachments({
           <div className="richer-draft-attachment__actions">
             <TextAction disabled={!draftId} icon={<Eye size={16} />} onClick={() => openFile(attachment, 'preview')}>预览</TextAction>
             <TextAction disabled={!draftId} icon={<Download size={16} />} onClick={() => openFile(attachment, 'download')}>下载</TextAction>
-            <IconButton label="删除附件" icon={<Trash2 size={16} />} disabled={disabled || removingId === attachment.id} onClick={() => remove(attachment.id)} />
+            <TextAction danger aria-label="删除附件" icon={<Trash2 size={16} />} disabled={disabled || removingId === attachment.id} onClick={() => remove(attachment.id)}>删除附件</TextAction>
           </div>
         </article>)}
         {localAttachments.map((item) => <article className={`richer-draft-attachment richer-draft-attachment--${item.state}`} key={item.localId}>

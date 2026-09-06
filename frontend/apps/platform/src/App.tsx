@@ -52,7 +52,7 @@ function accountStatusLabel(status: CurrentAccount['status']) {
 }
 
 function accountRoleLabel(account: CurrentAccount) {
-  return account.platformRoleLabel?.trim() || (account.isPlatformAdmin ? '平台管理员' : '普通用户')
+  return account.isPlatformAdmin ? '平台管理员' : '普通账号'
 }
 
 function accountDisplayName(account: CurrentAccount) {
@@ -107,7 +107,7 @@ function PassAuthSidebar({ account, collapsed, loggingOut, view, onLogout, onTog
               onClick={() => onViewChange('permissions')}
             >
               <Users aria-hidden="true" size={16} />
-              <span className="passauth-nav-label">权限管理</span>
+              <span className="passauth-nav-label">用户与权限</span>
             </button>
             <button
               className={`nav-item passauth-nav-item ${view === 'permission-debug' ? 'nav-item--active' : ''}`}
@@ -123,7 +123,7 @@ function PassAuthSidebar({ account, collapsed, loggingOut, view, onLogout, onTog
 
       {collapsed ? null : (
         <div className="sidebar-switch-cluster">
-          <SidebarReleaseVersion version={PASSAUTH_RELEASE_VERSION} />
+          <SidebarReleaseVersion version={PASSAUTH_RELEASE_VERSION} appKey="passauth" />
           <AppSwitchMenu options={PLATFORM_SWITCH_OPTIONS} />
         </div>
       )}
@@ -135,6 +135,7 @@ function PassAuthSidebar({ account, collapsed, loggingOut, view, onLogout, onTog
             <span>
               {account.username} · {accountRoleLabel(account)}
             </span>
+            {account.platformRoleLabel?.trim() ? <small>备注：{account.platformRoleLabel.trim()}</small> : null}
           </div>
           <IconButton disabled={loggingOut} icon={<LogOut aria-hidden="true" size={16} />} label="退出登录" light={false} onClick={onLogout} />
         </div>
@@ -209,6 +210,9 @@ function MyAccountDashboard({
               <dt>身份</dt>
               <dd>{accountRoleLabel(account)}</dd>
             </div>
+            {account.platformRoleLabel?.trim() ? (
+              <div><dt>显示备注</dt><dd>{account.platformRoleLabel.trim()}</dd></div>
+            ) : null}
           </dl>
         </Panel>
 
@@ -270,7 +274,7 @@ function PassAuthWorkspace({
     open: mobileMenuOpen,
     onClose: () => setMobileMenuOpen(false),
   })
-  const activeViewLabel = view === 'permissions' ? '权限管理' : view === 'permission-debug' ? '权限调试' : '我的账号'
+  const activeViewLabel = view === 'permissions' ? '用户与权限' : view === 'permission-debug' ? '权限调试' : '我的账号'
 
   useEffect(() => {
     if (!account.isPlatformAdmin && view !== 'account') {
@@ -321,7 +325,7 @@ function PassAuthWorkspace({
                   type="button"
                 >
                   <Users aria-hidden="true" size={16} />
-                  <span>权限管理</span>
+                  <span>用户与权限</span>
                 </button>
                 <button
                   className={

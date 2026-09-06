@@ -327,6 +327,123 @@ describe('PassAuth module grants', () => {
     )
   })
 
+  it('updates a module display label without restoring a grant revoked after a stale read', async () => {
+    const adminAccount = await createAccount('admin', { isPlatformAdmin: true })
+    const target = await createAccount('operator')
+    repository.setModuleGrant(target.id, 'formdesk', true, '旧备注')
+    repository.setModuleGrant(target.id, 'formdesk', false, '旧备注')
+    const provisionedModules: ModuleKey[] = []
+    const app = await testServerRegistry.listen(createApp(repository, {
+      moduleAdminClient: createProvisioningModuleAdminClient(provisionedModules),
+    }))
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+
+    const updated = await admin
+      .put(`/api/passauth/accounts/${target.id}/module-grants/formdesk/role-label`)
+      .send({ roleLabel: '新显示备注' })
+      .expect(200)
+
+    expect(updated.body.grant).toEqual({
+      accountId: target.id,
+      moduleKey: 'formdesk',
+      enabled: false,
+      roleLabel: '新显示备注',
+    })
+    expect(repository.getModuleGrant(target.id, 'formdesk')).toEqual(updated.body.grant)
+    expect(provisionedModules).toEqual([])
+    expect(repository.listAuditLogs().find((log) => log.action === 'update_module_role_label')).toEqual(
+      expect.objectContaining({
+        actorAccountId: adminAccount.id,
+        targetAccountId: target.id,
+        moduleKey: 'formdesk',
+        detail: {
+          username: 'operator',
+          roleLabel: '新显示备注',
+        },
+      }),
+    )
+  })
+
+  it('updates a module display label without changing an enabled grant or provisioning a profile', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const target = await createAccount('operator')
+    repository.setModuleGrant(target.id, 'stoka', true, '旧备注')
+    const provisionedModules: ModuleKey[] = []
+    const app = await testServerRegistry.listen(createApp(repository, {
+      moduleAdminClient: createProvisioningModuleAdminClient(provisionedModules),
+    }))
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+
+    await admin
+      .put(`/api/passauth/accounts/${target.id}/module-grants/stoka/role-label`)
+      .send({ roleLabel: '新显示备注' })
+      .expect(200, {
+        grant: {
+          accountId: target.id,
+          moduleKey: 'stoka',
+          enabled: true,
+          roleLabel: '新显示备注',
+        },
+      })
+
+    expect(repository.getModuleGrant(target.id, 'stoka').enabled).toBe(true)
+    expect(provisionedModules).toEqual([])
+  })
+
+  it('rejects grant-state fields on the module display-label endpoint', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const target = await createAccount('operator')
+    repository.setModuleGrant(target.id, 'formdesk', false, '旧备注')
+    const app = await createTestServer()
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+
+    await admin
+      .put(`/api/passauth/accounts/${target.id}/module-grants/formdesk/role-label`)
+      .send({ roleLabel: '新显示备注', enabled: true, confirmation: 'operator' })
+      .expect(400, { message: '模块角色显示备注请求只能包含 roleLabel' })
+
+    expect(repository.getModuleGrant(target.id, 'formdesk')).toEqual({
+      accountId: target.id,
+      moduleKey: 'formdesk',
+      enabled: false,
+      roleLabel: '旧备注',
+    })
+  })
+
+  it('validates the module key and display label on the metadata endpoint', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const target = await createAccount('operator')
+    const app = await createTestServer()
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+
+    await admin
+      .put(`/api/passauth/accounts/${target.id}/module-grants/unknown/role-label`)
+      .send({ roleLabel: '备注' })
+      .expect(404, { message: '模块不存在' })
+    await admin
+      .put(`/api/passauth/accounts/${target.id}/module-grants/formdesk/role-label`)
+      .send({})
+      .expect(400, { message: '模块角色显示备注请求只能包含 roleLabel' })
+    await admin
+      .put(`/api/passauth/accounts/${target.id}/module-grants/formdesk/role-label`)
+      .send({ roleLabel: '备注'.repeat(21) })
+      .expect(400, { message: '模块角色显示备注最多 40 个字符' })
+
+    expect(repository.getModuleGrant(target.id, 'formdesk')).toEqual({
+      accountId: target.id,
+      moduleKey: 'formdesk',
+      enabled: false,
+    })
+  })
+
   it('allows a platform admin to revoke Stoka access', async () => {
     const adminAccount = await createAccount('admin', { isPlatformAdmin: true })
     const target = await createAccount('operator')
@@ -414,6 +531,11 @@ describe('PassAuth module grants', () => {
     await operator
       .put(`/api/passauth/accounts/${target.id}/module-grants/formdesk`)
       .send({ enabled: true })
+      .expect(403)
+
+    await operator
+      .put(`/api/passauth/accounts/${target.id}/module-grants/formdesk/role-label`)
+      .send({ roleLabel: '越权备注' })
       .expect(403)
   })
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Archive, CheckCircle2, FilePenLine, RefreshCw } from 'lucide-react'
-import { Button, TextAction } from '@trada/ui/controls'
+import { Button } from '@trada/ui/controls'
+import { PageActions } from '@trada/ui/layout'
 import { ErrorState, EmptyState, LoadingState } from '@trada/ui/states'
 import { Modal, ModalActions, useConfirmDialog } from '@trada/ui/surfaces'
 
@@ -86,11 +87,11 @@ export function InputDraftList({
       <div className="richer-input-draft-list__rows">
         {editableDrafts.map((draft) => <article className="richer-input-draft-row" key={draft.id}>
           <div><strong>{formKindLabel[draft.formKind]}</strong><span>{labelForDraft(draft, boot)}</span><small>最近编辑：{formatEditedAt(draft.updatedAt)}</small></div>
-          {draft.status === 'submitting' ? <p className="richer-input-draft-row__submitting">正在提交，正在查询结果，暂不能继续编辑。</p> : <div className="richer-input-draft-row__actions"><Button icon={<FilePenLine size={16} />} onClick={() => { onResume(draft); onClose() }}>继续填写</Button><TextAction danger disabled={archivingId === draft.id} icon={<Archive size={16} />} onClick={() => void archive(draft)}>移除</TextAction></div>}
+          {draft.status === 'submitting' ? <p className="richer-input-draft-row__submitting">正在提交，正在查询结果，暂不能继续编辑。</p> : <PageActions><Button icon={<FilePenLine size={16} />} onClick={() => { onResume(draft); onClose() }}>继续填写</Button><Button variant="danger" disabled={archivingId === draft.id} icon={<Archive size={16} />} onClick={() => void archive(draft)}>移除</Button></PageActions>}
         </article>)}
         {completedDrafts.map((draft) => <article className="richer-input-draft-row richer-input-draft-row--completed" key={draft.id}>
           <div><strong>{formKindLabel[draft.formKind]}</strong><span>{labelForDraft(draft, boot)}</span><small>已完成：{formatEditedAt(draft.updatedAt)}</small></div>
-          <div className="richer-input-draft-row__actions"><Button icon={<CheckCircle2 size={16} />} onClick={() => { onViewCompleted(draft); onClose() }}>查看提交结果</Button></div>
+          <PageActions><Button icon={<CheckCircle2 size={16} />} onClick={() => { onViewCompleted(draft); onClose() }}>查看提交结果</Button></PageActions>
         </article>)}
       </div>
       <ModalActions align="end"><Button onClick={onClose}>关闭</Button></ModalActions>

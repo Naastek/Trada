@@ -612,7 +612,7 @@ describe('App account management', () => {
     expect(within(footer as HTMLElement).queryByText('dashboard_viewer')).not.toBeInTheDocument()
   })
 
-  it('uses the PassAuth module role label in the sidebar footer when present', async () => {
+  it('keeps the effective Stoka role primary and renders a PassAuth label as a remark', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
 
@@ -629,11 +629,10 @@ describe('App account management', () => {
 
     const footer = container.querySelector('.sidebar-footer')
     expect(footer).not.toBeNull()
-    expect(within(footer as HTMLElement).getByText('供应链协调')).toBeInTheDocument()
-    expect(within(footer as HTMLElement).queryByText('总览看板')).not.toBeInTheDocument()
+    expect(within(footer as HTMLElement).getByText('总览看板 · 备注：供应链协调')).toBeInTheDocument()
   })
 
-  it('shows the canonical administrator label for a PassAuth platform administrator', async () => {
+  it('gives the PassAuth platform administrator label precedence while keeping its remark', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       if (String(input) === '/api/me') {
         return jsonResponse({
@@ -653,8 +652,22 @@ describe('App account management', () => {
     expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
     const footer = container.querySelector('.sidebar-footer')
     expect(footer).not.toBeNull()
-    expect(within(footer as HTMLElement).getByText('管理员')).toBeInTheDocument()
-    expect(within(footer as HTMLElement).queryByText('供应链协调')).not.toBeInTheDocument()
+    expect(within(footer as HTMLElement).getByText('平台管理员 · 备注：供应链协调')).toBeInTheDocument()
+  })
+
+  it('does not guess an unknown Stoka role from its custom label', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input) === '/api/me') {
+        return jsonResponse({ user: { ...dashboardViewerUser, role: 'unrecognized', roleLabel: '供应链协调' } })
+      }
+
+      return rowsResponse()
+    })
+
+    const { container } = render(<App />)
+    expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
+    const footer = container.querySelector('.sidebar-footer')
+    expect(within(footer as HTMLElement).getByText('角色待确认 · 备注：供应链协调')).toBeInTheDocument()
   })
 
   it('uses theme surface tokens for the desktop software switch menu', async () => {

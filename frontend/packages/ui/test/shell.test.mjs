@@ -50,14 +50,18 @@ test('shared shell owns the app sub-version above the desktop software switch', 
   assert.match(source, /className="sidebar-version"/)
   assert.match(source, /formatAppReleaseVersionLabel/)
   assert.match(source, /<div className="sidebar-switch-cluster">/)
-  assert.match(source, /<SidebarReleaseVersion version=\{version\} \/>/)
+  assert.match(source, /<SidebarReleaseVersion version=\{version\} appKey=/)
   assert.match(
     source,
-    /<div className="sidebar-switch-cluster">[\s\S]*<SidebarReleaseVersion version=\{version\} \/>[\s\S]*<AppSwitchMenu options=\{appSwitchOptions\} \/>/,
+    /<div className="sidebar-switch-cluster">[\s\S]*<SidebarReleaseVersion version=\{version\} appKey=[\s\S]*<AppSwitchMenu options=\{appSwitchOptions\} \/>/,
   )
   assert.doesNotMatch(source, /sidebar-end[\s\S]*SidebarReleaseVersion/)
   assert.match(css, /\.sidebar-switch-cluster\s*\{[^}]*display:\s*grid;/s)
   assert.match(css, /\.sidebar-version\s*\{[^}]*font-size:\s*11px;/s)
+  assert.match(css, /\.sidebar-switch-cluster\s*\{[^}]*position:\s*relative;/s)
+  assert.match(css, /\.sidebar-version\s*\{[^}]*position:\s*absolute;[^}]*bottom:\s*calc\(100% \+ 2px\);/s)
+  assert.match(css, /\.sidebar-version\s*\{[^}]*opacity:\s*0\.55;/s)
+  assert.doesNotMatch(css.match(/\.sidebar-switch-cluster\s*\{[^}]*\}/s)?.[0] ?? '', /gap:/)
 })
 
 test('shared shell owns the default desktop brand row and collapsed alignment', async () => {

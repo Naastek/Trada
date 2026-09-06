@@ -108,7 +108,7 @@ export function ContributionDashboard({ boot, onOpenDeal }: { boot: Bootstrap; o
         <SelectField label="业务组" emptyLabel="全部可见业务组" value={filters.businessPortfolioId ?? ''} onChange={value => updateFilters({ businessPortfolioId: value || undefined })} options={[{ value: '', label: '全部可见业务组' }, ...portfolios.map(row => ({ value: row.id, label: row.name }))]} />
       </FormGrid>
       <PageActions>
-        {group || portfolio ? <TextAction icon={<ArrowLeft size={14} />} onClick={() => updateFilters(portfolio ? { businessPortfolioId: undefined, dimension: 'business_portfolio' } : { customerGroupId: undefined, dimension: 'customer_group' })}>{group?.name}{portfolio ? ` / ${portfolio.name}` : ''} · 返回上层</TextAction> : <span className="richer-contribution-note">全部可见业务</span>}
+        {group || portfolio ? <Button icon={<ArrowLeft size={14} />} onClick={() => updateFilters(portfolio ? { businessPortfolioId: undefined, dimension: 'business_portfolio' } : { customerGroupId: undefined, dimension: 'customer_group' })}>返回上层</Button> : <span className="richer-contribution-note">全部可见业务</span>}
         <Button icon={<RefreshCw size={14} />} disabled={loading} onClick={() => setRefresh(value => value + 1)}>刷新结果</Button>
       </PageActions>
       {filters.mode === 'verified' ? <p className="richer-contribution-note">按业务月份核实整笔业务；利润仅扣业务直接成本和费用。缺少确认或费用依据的业务暂不纳入两条比较。</p> : <p className="richer-contribution-note">当前为已登记订单的预估口径，金额尚未全部核实。</p>}

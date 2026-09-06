@@ -4,6 +4,13 @@ import { describe, expect, it } from 'vitest'
 import { ComponentDemoPage } from './ComponentDemoPage'
 
 describe('ComponentDemoPage', () => {
+  it('uses the shared danger action for destructive row operations', () => {
+    render(<ComponentDemoPage />)
+
+    expect(screen.getByRole('button', { name: '删除行' })).toHaveClass('text-action--danger')
+    expect(screen.getByRole('button', { name: '删除' }).closest('.table-actions')).not.toBeNull()
+  })
+
   it('demonstrates the shared toolbar with a summary, keyboard menu, and tooltip', async () => {
     const user = userEvent.setup()
     render(<ComponentDemoPage />)

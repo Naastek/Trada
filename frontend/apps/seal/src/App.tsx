@@ -42,6 +42,7 @@ import {
 } from '@trada/ui/authScreens'
 import { Button, ButtonLink, IconButton, TextAction, TextActionLink } from '@trada/ui/controls'
 import { CheckboxField, FileInput, SearchField, SelectField } from '@trada/ui/form'
+import { TableActions } from '@trada/ui/layout'
 import { HelpTip, Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { TableEmptyState } from '@trada/ui/table'
@@ -517,18 +518,10 @@ function canManageAsset(asset: SealAssetVersion, currentUser: BootstrapPayload['
 }
 
 function permissionSummary(currentUser: BootstrapPayload['currentUser']) {
-  if (currentUser.isPlatformAdmin) return '管理员'
-
-  const roleLabel = currentUser.roleLabel?.trim()
-  if (roleLabel) return roleLabel
-
-  if (hasSealPermission(currentUser, 'asset.stamp.manage') || hasSealPermission(currentUser, 'asset.folder.manage')) {
-    return 'Seal 管理员 · 公共印章维护'
-  }
-  if (hasSealPermission(currentUser, 'case.create') || hasSealPermission(currentUser, 'case.finalize')) {
-    return 'Seal 经办 · 用印流程'
-  }
-  return 'Seal 用户 · 归档查看'
+  if (currentUser.isPlatformAdmin) return '平台管理员'
+  if (currentUser.role === 'admin') return 'Seal 管理员'
+  if (currentUser.role === 'operator') return 'Seal 用印员'
+  return 'Seal 角色待确认'
 }
 
 function requiresPassAuthLogin(message: string) {
@@ -2645,7 +2638,7 @@ export default function App() {
         <>
           <div title={bootstrap.currentUser.username}>
             <strong>{bootstrap.currentUser.displayName || bootstrap.currentUser.username}</strong>
-            <span>{permissionSummary(bootstrap.currentUser)}</span>
+            <span>{`${permissionSummary(bootstrap.currentUser)}${bootstrap.currentUser.roleLabel?.trim() ? ` · 备注：${bootstrap.currentUser.roleLabel.trim()}` : ''}`}</span>
           </div>
           {feishuBindings.length > 0 ? (
             <IconButton disabled={loggingOut} label="飞书账号" icon={<Link2 size={15} />} light={false} onClick={() => setFeishuBindingModalOpen(true)} />
@@ -3147,7 +3140,7 @@ export default function App() {
                               ) : null}
                               {transferControls(record)}
                               {canDeleteCases && !isMultiAttachmentFeishuBatch(record) && (isSealAdmin || record.operatorAuthUserId === currentAuthUserId) ? (
-                                <TextAction aria-label={`关闭待办 ${caseDisplayTitle(record)}`} disabled={isSaving} icon={<CircleX size={12} />} onClick={() => void closeFeishuTask(record)}>关闭</TextAction>
+                                <TextAction danger aria-label={`关闭待办 ${caseDisplayTitle(record)}`} disabled={isSaving} icon={<CircleX size={12} />} onClick={() => void closeFeishuTask(record)}>关闭</TextAction>
                               ) : null}
                             </div>
                           </article>
@@ -3181,14 +3174,14 @@ export default function App() {
                           <td>{record.sourceFileName || '-'}</td>
                           <td>{formatSealDateTime(record.updatedAt)}</td>
                           <td>
-                            <span className="table-actions">
+                            <TableActions>
                               <TextAction aria-label={`${feishuOnly || record.source === 'feishu' ? '开始用印' : '继续编辑'} ${caseDisplayTitle(record)}`} disabled={isSaving} onClick={() => openCaseInWorkbench(record)}>
                                 {feishuOnly || record.source === 'feishu' ? '开始用印' : '继续编辑'}
                               </TextAction>
                               {record.source === 'feishu' ? transferControls(record) : null}
-                              {canDeleteCases && record.source === 'feishu' && !isMultiAttachmentFeishuBatch(record) && (isSealAdmin || record.operatorAuthUserId === currentAuthUserId) ? <TextAction aria-label={`关闭待办 ${caseDisplayTitle(record)}`} disabled={isSaving} icon={<CircleX size={12} />} onClick={() => void closeFeishuTask(record)}>关闭</TextAction> : null}
+                              {canDeleteCases && record.source === 'feishu' && !isMultiAttachmentFeishuBatch(record) && (isSealAdmin || record.operatorAuthUserId === currentAuthUserId) ? <TextAction danger aria-label={`关闭待办 ${caseDisplayTitle(record)}`} disabled={isSaving} icon={<CircleX size={12} />} onClick={() => void closeFeishuTask(record)}>关闭</TextAction> : null}
                               {canDeleteCases && record.source !== 'feishu' ? <TextAction aria-label={`删除草稿 ${caseDisplayTitle(record)}`} danger disabled={isSaving} icon={<Trash2 size={12} />} onClick={() => void deleteDraftCase(record)}>删除</TextAction> : null}
-                            </span>
+                            </TableActions>
                           </td>
                         </tr>
                       ))
@@ -3433,7 +3426,7 @@ export default function App() {
                               setFeishuCompanyRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, optionId: next, companyName } : item))
                             }} options={optionChoices.map((option) => ({ value: option.id, label: option.label }))} allLabel="请选择" sortOptions={false} /></td>
                             <td><ChoiceSelectControl ariaLabel="Seal 公司文件夹" label="Seal 公司文件夹" selectedValues={row.folderId ? [row.folderId] : []} onSelectedValuesChange={(values) => setFeishuCompanyRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, folderId: values[0] ?? '' } : item))} options={assetFolders.map((folder) => ({ value: folder.id, label: folder.name }))} allLabel="请选择" sortOptions={false} /></td>
-                            <td><TextAction disabled={isSaving} onClick={() => {
+                            <td><TextAction danger disabled={isSaving} onClick={() => {
                               setFeishuCompanyRows((current) => current.filter((item) => item.rowId !== row.rowId))
                               setFeishuStampRows((current) => current.filter((item) => item.companyOptionId !== row.optionId))
                             }}>删除</TextAction></td>
@@ -3475,7 +3468,7 @@ export default function App() {
                               setFeishuStampRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, optionId, stampName } : item))
                             }} options={optionChoices.map((option) => ({ value: option.id, label: option.label }))} allLabel="请选择" sortOptions={false} /></td>
                             <td><ChoiceSelectControl ariaLabel="Seal 印章" label="Seal 印章" selectedValues={row.assetId ? [row.assetId] : []} onSelectedValuesChange={(values) => setFeishuStampRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, assetId: values[0] ?? '' } : item))} options={availableStamps.map((asset) => ({ value: asset.assetId, label: asset.name }))} allLabel="请选择" sortOptions={false} /></td>
-                            <td><TextAction disabled={isSaving} onClick={() => setFeishuStampRows((current) => current.filter((item) => item.rowId !== row.rowId))}>删除</TextAction></td>
+                            <td><TextAction danger disabled={isSaving} onClick={() => setFeishuStampRows((current) => current.filter((item) => item.rowId !== row.rowId))}>删除</TextAction></td>
                           </tr>
                         })}
                       </tbody>
@@ -3501,7 +3494,7 @@ export default function App() {
                           return <tr key={link.id}>
                             <td>{connection?.name ?? link.connectionId}</td><td>{link.feishuUserName || '未填写'}</td><td>{link.feishuUserId}</td>
                             <td>{profile ? `${profile.displayName}（${profile.username}）` : link.authUserId}</td>
-                            <td><TextAction onClick={() => setFeishuIdentityForm({ connectionId: link.connectionId, feishuUserId: link.feishuUserId, feishuUserName: link.feishuUserName, authUserId: link.authUserId })}>编辑</TextAction><TextAction disabled={isSaving} onClick={() => void removeFeishuIdentity(link.id)}>解除</TextAction></td>
+                            <td><TableActions><TextAction onClick={() => setFeishuIdentityForm({ connectionId: link.connectionId, feishuUserId: link.feishuUserId, feishuUserName: link.feishuUserName, authUserId: link.authUserId })}>编辑</TextAction><TextAction danger disabled={isSaving} onClick={() => void removeFeishuIdentity(link.id)}>解除</TextAction></TableActions></td>
                           </tr>
                         })}
                         {feishuAdmin.identityLinks.filter((link) => link.connectionId === selectedFeishuConnectionId).length === 0 ? (

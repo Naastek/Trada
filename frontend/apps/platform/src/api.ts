@@ -44,6 +44,7 @@ export type StokaRole = 'admin' | 'planner' | 'sales_assistant' | 'key_account' 
 export type StokaLocalStatus = 'active' | 'inactive'
 export type RicherRole = 'admin' | 'finance' | 'sales'
 export type RicherLocalStatus = 'active' | 'inactive'
+export type SealLocalStatus = 'active' | 'inactive'
 
 export interface StokaCustomerPermissionOption {
   id: string
@@ -142,7 +143,7 @@ export interface SealPermissionProfile {
   username: string
   displayName: string
   role?: string
-  status: 'active' | 'inactive'
+  status: SealLocalStatus
   createdAt: string
   updatedAt: string
 }
@@ -400,6 +401,16 @@ export async function setModuleGrant(
   })
 }
 
+export async function setModuleRoleLabel(accountId: string, moduleKey: ModuleKey, roleLabel: string) {
+  return requestJson<{ grant: ModuleGrant }>(
+    `/api/passauth/accounts/${accountId}/module-grants/${moduleKey}/role-label`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ roleLabel }),
+    },
+  )
+}
+
 export async function getBusinessPermissions(accountId: string) {
   return requestJson<BusinessPermissions>(`/api/passauth/accounts/${accountId}/business-permissions`)
 }
@@ -506,6 +517,16 @@ export async function setSealRole(accountId: string, role: string, confirmation:
     {
       method: 'PUT',
       body: JSON.stringify({ role, confirmation }),
+    },
+  )
+}
+
+export async function setSealStatus(accountId: string, status: SealLocalStatus, confirmation: string) {
+  return requestJson<{ profile: SealPermissionProfile; pagePermissions?: AppPagePermissionState }>(
+    `/api/passauth/accounts/${accountId}/business-permissions/seal/status`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ status, confirmation }),
     },
   )
 }

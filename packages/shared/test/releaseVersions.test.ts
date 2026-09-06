@@ -1,86 +1,374 @@
 // @vitest-environment node
-import { readFileSync } from 'node:fs'
+import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-
-import { describe, expect, expectTypeOf, it } from 'vitest'
-
+import { afterEach, describe, expect, expectTypeOf, it } from 'vitest'
 import { RUNTIME_ENABLED_APPS, type RuntimeEnabledAppKey } from '../src/appManifest.ts'
-import {
-  APP_RELEASE_VERSIONS,
-  compareReleaseVersions,
-  formatAppReleaseVersionLabel,
-  formatTradaReleaseVersionLabel,
-  getAppReleaseVersion,
-  getReleaseVersionState,
-  isReleaseVersion,
-  TRADA_RELEASE_VERSION,
-  type ReleaseVersionState,
-} from '../src/releaseVersions.ts'
+import { APP_RELEASE_VERSIONS, compareReleaseVersions, formatAppReleaseVersionLabel,
+  formatTradaReleaseVersionLabel, getAppReleaseMetadata, getAppReleaseVersion, getReleaseHistory,
+  getReleaseVersionState, isReleaseVersion, parseReleaseMetadata, RELEASE_METADATA,
+  RELEASE_METADATA_SOURCE_IS_FALLBACK, TRADA_RELEASE_VERSION, type ReleaseVersionState } from '../src/releaseVersions.ts'
+import { classifyReleasePaths, inferReleaseBump, loadArchivedReleaseMetadata,
+  resolveReleaseMetadata, serializeReleaseMetadata } from '../../../scripts/release/resolve-release-metadata.mjs'
+import { prepareContainerRelease } from '../../../scripts/release/prepare-container-release.mjs'
+import { withContainerReleaseContext } from '../../../scripts/release/build-container-release.mjs'
 
 const snapshotPath = join(dirname(fileURLToPath(import.meta.url)), 'releaseVersionSnapshot.json')
-
-function canonicalReleaseVersionState(state: ReleaseVersionState) {
-  return {
-    trada: state.trada,
-    apps: Object.fromEntries(
-      Object.entries(state.apps).sort(([left], [right]) => left.localeCompare(right)),
-    ),
+const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), '../../..')
+const temporaryDirectories: string[] = []
+function canonical(state: ReleaseVersionState) {
+  return { trada: state.trada, apps: Object.fromEntries(Object.entries(state.apps).sort(([a], [b]) => a.localeCompare(b))) }
+}
+function git(root: string, ...args: string[]) { return execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trim() }
+function write(root: string, path: string, contents: string) {
+  const target = join(root, path); mkdirSync(dirname(target), { recursive: true }); writeFileSync(target, contents, 'utf8')
+}
+function commit(root: string, subject: string) { git(root, 'add', '.'); git(root, 'commit', '-m', subject); return git(root, 'rev-parse', 'HEAD') }
+async function waitUntil(predicate: () => boolean, timeoutMs = 5_000) {
+  const deadline = Date.now() + timeoutMs
+  while (!predicate()) {
+    if (Date.now() >= deadline) throw new Error(`Condition was not met within ${timeoutMs}ms`)
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, 25))
   }
 }
+function waitForChildExit(child: ChildProcessWithoutNullStreams, timeoutMs = 5_000) {
+  return new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolvePromise, rejectPromise) => {
+    const timer = setTimeout(() => rejectPromise(new Error(`Child did not exit within ${timeoutMs}ms`)), timeoutMs)
+    child.once('error', (error) => { clearTimeout(timer); rejectPromise(error) })
+    child.once('exit', (code, signal) => { clearTimeout(timer); resolvePromise({ code, signal }) })
+  })
+}
+function processExists(pid: number) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false
+    throw error
+  }
+}
+function makeRepo() {
+  const root = mkdtempSync(join(tmpdir(), 'trada-release-test-')); temporaryDirectories.push(root)
+  git(root, 'init', '--initial-branch=main'); git(root, 'config', 'user.email', 'release-test@example.invalid'); git(root, 'config', 'user.name', 'Release Test')
+  write(root, '.gitignore', '.trada-release.json\n')
+  write(root, 'packages/shared/src/app-manifest.json', JSON.stringify({ schemaVersion: 1, apps: [
+    { key: 'passauth', runtimeEnabled: true, frontend: { workspace: 'frontend/apps/platform' }, backend: { workspace: 'backend/apps/platform' } },
+    { key: 'stoka', runtimeEnabled: true, frontend: { workspace: 'frontend/apps/stoka' }, backend: { workspace: 'backend/apps/stoka' } },
+  ] }))
+  write(root, 'docs/history.md', 'legacy start\n'); const legacyStart = commit(root, 'docs: introduce displayed versions')
+  write(root, 'backend/apps/stoka/server.ts', 'export const generation = 0\n'); const baseline = commit(root, 'feat(stoka): legacy unnumbered change')
+  write(root, 'packages/shared/releaseVersionPolicy.json', JSON.stringify({ schemaVersion: 1, legacyHistoryAfterCommit: legacyStart,
+    baselineCommit: baseline, baselineVersion: '1.0.0', allAppsPaths: ['packages/shared/', 'frontend/packages/ui/'],
+    ignoredPaths: ['packages/shared/releaseVersionPolicy.json'], appPaths: {} }))
+  commit(root, 'chore: record release baseline')
+  return { root }
+}
+afterEach(() => { for (const path of temporaryDirectories.splice(0)) rmSync(path, { recursive: true, force: true }) })
 
-describe('release versions', () => {
+describe('release version runtime interface', () => {
+  it('uses baseline metadata only without build-time injection', () => {
+    expect(RELEASE_METADATA_SOURCE_IS_FALLBACK).toBe(true)
+    expect(RELEASE_METADATA.source.commit).toBe('886600e7243894437a6b2cbc080b1eba7722c09a')
+    expect(getReleaseHistory()).toEqual([]); expect(getAppReleaseMetadata('stoka').version).toBe('1.0.0')
+  })
   it('uses semver for Trada and every runtime-enabled App', () => {
     expect(isReleaseVersion(TRADA_RELEASE_VERSION)).toBe(true)
-    expect(Object.keys(APP_RELEASE_VERSIONS).sort()).toEqual(
-      RUNTIME_ENABLED_APPS.map((app) => app.key).sort(),
-    )
-    for (const app of RUNTIME_ENABLED_APPS) {
-      expect(isReleaseVersion(APP_RELEASE_VERSIONS[app.key])).toBe(true)
-      expect(getAppReleaseVersion(app.key)).toBe(APP_RELEASE_VERSIONS[app.key])
-    }
+    expect(Object.keys(APP_RELEASE_VERSIONS).sort()).toEqual(RUNTIME_ENABLED_APPS.map((app) => app.key).sort())
+    for (const app of RUNTIME_ENABLED_APPS) expect(getAppReleaseVersion(app.key)).toBe(APP_RELEASE_VERSIONS[app.key])
     expectTypeOf<keyof typeof APP_RELEASE_VERSIONS>().toEqualTypeOf<RuntimeEnabledAppKey>()
   })
-
-  it('rejects non-semver version strings', () => {
-    expect(isReleaseVersion('2026.09.02')).toBe(false)
-    expect(isReleaseVersion('v1.0.0')).toBe(false)
-    expect(isReleaseVersion('1.0')).toBe(false)
-    expect(isReleaseVersion('01.0.0')).toBe(false)
-    expect(isReleaseVersion('1.0.0-beta')).toBe(false)
+  it('rejects invalid versions and metadata', () => {
+    for (const value of ['2026.09.02', 'v1.0.0', '1.0', '01.0.0', '1.0.0-beta']) expect(isReleaseVersion(value)).toBe(false)
+    expect(() => parseReleaseMetadata({ schemaVersion: 1 })).toThrow(/schema version/i)
   })
-
-  it('formats app sub-versions and the Trada platform version for display', () => {
-    expect(formatAppReleaseVersionLabel('1.2.3')).toBe('v1.2.3')
-    expect(formatTradaReleaseVersionLabel('1.2.3')).toBe('Trada v1.2.3')
-    expect(formatTradaReleaseVersionLabel()).toBe(`Trada v${TRADA_RELEASE_VERSION}`)
+  it('formats and compares semantic versions', () => {
+    expect(formatAppReleaseVersionLabel('1.2.3')).toBe('v1.2.3'); expect(formatTradaReleaseVersionLabel('1.2.3')).toBe('Trada v1.2.3')
+    expect(compareReleaseVersions('1.0.1', '1.0.0')).toBe(1); expect(compareReleaseVersions('1.1.0', '1.0.9')).toBe(1)
+    expect(compareReleaseVersions('1.0.0', '1.0.0')).toBe(0); expect(compareReleaseVersions('1.0.0', '2.0.0')).toBe(-1)
   })
-
-  it('compares semver tuples numerically', () => {
-    expect(compareReleaseVersions('1.0.1', '1.0.0')).toBe(1)
-    expect(compareReleaseVersions('1.1.0', '1.0.9')).toBe(1)
-    expect(compareReleaseVersions('1.0.0', '1.0.0')).toBe(0)
-    expect(compareReleaseVersions('1.0.0', '2.0.0')).toBe(-1)
+  it('keeps fallback snapshot pinned to the audited baseline', () => {
+    expect(canonical(getReleaseVersionState())).toEqual(canonical(JSON.parse(readFileSync(snapshotPath, 'utf8')) as ReleaseVersionState))
   })
+})
 
-  it('falls back to the Trada version for Apps that are not yet runtime-enabled', () => {
-    expect(getAppReleaseVersion('scaffold-preview')).toBe(TRADA_RELEASE_VERSION)
-  })
-
-  it('raises the Trada platform version whenever any app sub-version changes', () => {
-    const current = canonicalReleaseVersionState(getReleaseVersionState())
-    const snapshot = canonicalReleaseVersionState(
-      JSON.parse(readFileSync(snapshotPath, 'utf8')) as ReleaseVersionState,
-    )
-    const appsChanged = JSON.stringify(current.apps) !== JSON.stringify(snapshot.apps)
-
-    if (appsChanged) {
-      expect(
-        compareReleaseVersions(current.trada, snapshot.trada),
-        'Bump TRADA_RELEASE_VERSION whenever any APP_RELEASE_VERSIONS entry changes, then update packages/shared/test/releaseVersionSnapshot.json',
-      ).toBeGreaterThan(0)
+describe('deterministic release metadata engine', () => {
+  it('maps every production-wide version path to all seven runtime Apps', () => {
+    const manifest = JSON.parse(readFileSync(join(repositoryRoot, 'packages/shared/src/app-manifest.json'), 'utf8'))
+    const policy = JSON.parse(readFileSync(join(repositoryRoot, 'packages/shared/releaseVersionPolicy.json'), 'utf8'))
+    const apps = manifest.apps.filter((app: { runtimeEnabled: boolean }) => app.runtimeEnabled)
+    const expected = RUNTIME_ENABLED_APPS.map((app) => app.key)
+    for (const path of [
+      'scripts/release/resolve-release-metadata.mjs',
+      'tooling/config-presets/release.ts',
+      'frontend/packages/ui/src/shell.tsx',
+      'package-lock.json',
+    ]) {
+      expect(classifyReleasePaths([path], { apps, policy }), path).toEqual(expected)
     }
-
-    expect(current).toEqual(snapshot)
   })
+  it('classifies app workspaces and shared paths', () => {
+    const apps = [{ key: 'passauth', frontend: { workspace: 'frontend/apps/platform' }, backend: { workspace: 'backend/apps/platform' } },
+      { key: 'stoka', frontend: { workspace: 'frontend/apps/stoka' }, backend: { workspace: 'backend/apps/stoka' } }]
+    const policy = { allAppsPaths: ['packages/shared/'], appPaths: { stoka: ['packages/stoka-domain/'] } }
+    expect(classifyReleasePaths(['backend/apps/stoka/server.ts'], { apps, policy })).toEqual(['stoka'])
+    expect(classifyReleasePaths(['packages/shared/src/value.ts'], { apps, policy })).toEqual(['passauth', 'stoka'])
+    expect(classifyReleasePaths(['docs/readme.md'], { apps, policy })).toEqual([])
+  })
+  it('supports patch, conventional minor, and breaking major', () => {
+    expect(inferReleaseBump('fix(stoka): repair import')).toBe('patch'); expect(inferReleaseBump('feat(stoka): add preview')).toBe('minor')
+    expect(inferReleaseBump('feat(stoka)!: replace contract')).toBe('major')
+    expect(inferReleaseBump('chore: migrate\n\nBREAKING CHANGE: new file format')).toBe('major')
+    expect(inferReleaseBump('fix: repair\n\nRelease-Bump: minor')).toBe('minor')
+  })
+  it('is stable per commit, versions backend-only changes, and marks old commits unnumbered', () => {
+    const { root } = makeRepo(); write(root, 'backend/apps/stoka/server.ts', 'export const generation = 1\n')
+    const hash = commit(root, 'fix(stoka): update backend only')
+    const first = resolveReleaseMetadata({ repoRoot: root, revision: hash, includeWorkingTree: false })
+    expect(first).toEqual(resolveReleaseMetadata({ repoRoot: root, revision: hash, includeWorkingTree: false }))
+    expect(first.trada.version).toBe('1.0.1'); expect(first.apps.stoka.version).toBe('1.0.1'); expect(first.apps.passauth.version).toBe('1.0.0')
+    expect(first.history[0]).toMatchObject({ kind: 'numbered', commit: hash, bump: 'patch' })
+    expect(first.history.at(-1)).toMatchObject({ kind: 'unnumbered', tradaVersion: null, appVersions: {} })
+  })
+  it('reads policy and manifest from the requested commit in exact-revision mode', () => {
+    const { root } = makeRepo(); const hash = git(root, 'rev-parse', 'HEAD')
+    const committed = resolveReleaseMetadata({ repoRoot: root, revision: hash, includeWorkingTree: false })
+    const policyPath = join(root, 'packages/shared/releaseVersionPolicy.json')
+    const policy = JSON.parse(readFileSync(policyPath, 'utf8'))
+    writeFileSync(policyPath, JSON.stringify({ ...policy, baselineVersion: '9.0.0' }), 'utf8')
+    expect(resolveReleaseMetadata({ repoRoot: root, revision: hash, includeWorkingTree: false })).toEqual(committed)
+  })
+  it('counts a conflicted branch merge once when its resolved tree reaches the mainline', () => {
+    const { root } = makeRepo()
+    git(root, 'branch', 'feature')
+    write(root, 'backend/apps/stoka/server.ts', 'export const generation = "main"\n')
+    const mainFix = commit(root, 'fix(stoka): update mainline')
+    const beforeMerge = resolveReleaseMetadata({ repoRoot: root, revision: mainFix, includeWorkingTree: false })
+    expect(beforeMerge.apps.stoka.version).toBe('1.0.1')
+
+    git(root, 'checkout', 'feature')
+    write(root, 'backend/apps/stoka/server.ts', 'export const generation = "feature-one"\n')
+    commit(root, 'feat(stoka): branch change one')
+    write(root, 'backend/apps/stoka/server.ts', 'export const generation = "feature-two"\n')
+    const branchTip = commit(root, 'fix(stoka): branch change two')
+    git(root, 'checkout', 'main')
+    expect(() => git(root, 'merge', '--no-ff', 'feature', '-m', "Merge branch 'feature'")).toThrow()
+    write(root, 'backend/apps/stoka/server.ts', 'export const generation = "resolved"\n')
+    git(root, 'add', 'backend/apps/stoka/server.ts')
+    git(root, 'commit', '--no-edit')
+    const mergeCommit = git(root, 'rev-parse', 'HEAD')
+
+    const afterMerge = resolveReleaseMetadata({ repoRoot: root, revision: mergeCommit, includeWorkingTree: false })
+    expect(afterMerge.apps.stoka.version).toBe('1.1.0')
+    expect(afterMerge.trada.version).toBe('1.1.0')
+    expect(afterMerge.history.filter((entry) => entry.kind === 'numbered')).toEqual([
+      expect.objectContaining({ commit: mergeCommit, bump: 'minor', apps: ['stoka'] }),
+      expect.objectContaining({ commit: mainFix, bump: 'patch', appVersions: { stoka: '1.0.1' } }),
+    ])
+    expect(afterMerge.history.some((entry) => entry.commit === branchTip)).toBe(false)
+  })
+  it('carries a breaking side-branch bump into one ordinary mainline merge event', () => {
+    const { root } = makeRepo()
+    git(root, 'checkout', '-b', 'breaking-feature')
+    write(root, 'backend/apps/stoka/breaking.ts', 'export const contract = 2\n')
+    const branchTip = commit(root, 'feat(stoka)!: replace branch contract')
+    git(root, 'checkout', 'main')
+    git(root, 'merge', '--no-ff', 'breaking-feature', '-m', "Merge branch 'breaking-feature'")
+    const mergeCommit = git(root, 'rev-parse', 'HEAD')
+
+    const metadata = resolveReleaseMetadata({ repoRoot: root, revision: mergeCommit, includeWorkingTree: false })
+    expect(metadata.trada.version).toBe('2.0.0')
+    expect(metadata.apps.stoka.version).toBe('2.0.0')
+    expect(metadata.history.filter((entry) => entry.kind === 'numbered')).toEqual([
+      expect.objectContaining({ commit: mergeCommit, bump: 'major', apps: ['stoka'] }),
+    ])
+    expect(metadata.history.some((entry) => entry.commit === branchTip)).toBe(false)
+  })
+  it('bumps every App and Trada once for a shared feature commit', () => {
+    const { root } = makeRepo(); write(root, 'packages/shared/src/shared.ts', 'export const shared = true\n')
+    const metadata = resolveReleaseMetadata({ repoRoot: root, revision: commit(root, 'feat(shared): add metadata'), includeWorkingTree: false })
+    expect(metadata.trada.version).toBe('1.1.0'); expect(metadata.apps.passauth.version).toBe('1.1.0'); expect(metadata.apps.stoka.version).toBe('1.1.0')
+  })
+  it('computes one prospective patch and fingerprint for dirty development changes', () => {
+    const { root } = makeRepo(); write(root, 'frontend/apps/stoka/App.tsx', 'export const state = 1\n')
+    const first = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: true })
+    expect(first.source).toMatchObject({ kind: 'development', dirty: true }); expect(first.source.workingTreeHash).toMatch(/^[0-9a-f]{64}$/)
+    expect(first.trada.version).toBe('1.0.1'); expect(first.apps.stoka.version).toBe('1.0.1')
+    write(root, 'frontend/apps/stoka/App.tsx', 'export const state = 2\n')
+    const second = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: true })
+    expect(second.trada.version).toBe('1.0.1'); expect(second.source.workingTreeHash).not.toBe(first.source.workingTreeHash)
+  })
+  it('loads Gitless metadata only when integrity and revision match', () => {
+    const { root } = makeRepo(); const metadata = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: false })
+    const archive = mkdtempSync(join(tmpdir(), 'trada-release-archive-test-')); temporaryDirectories.push(archive)
+    write(archive, 'packages/shared/src/app-manifest.json', readFileSync(join(root, 'packages/shared/src/app-manifest.json'), 'utf8'))
+    write(archive, '.trada-release.json', serializeReleaseMetadata(metadata))
+    expect(loadArchivedReleaseMetadata({ repoRoot: archive, expectedRevision: metadata.source.commit })).toEqual(metadata)
+    const originalPath = process.env.PATH
+    try {
+      process.env.PATH = ''
+      expect(resolveReleaseMetadata({ repoRoot: archive, expectedRevision: metadata.source.commit })).toEqual(metadata)
+    } finally {
+      process.env.PATH = originalPath
+    }
+    expect(() => loadArchivedReleaseMetadata({ repoRoot: archive, expectedRevision: '0'.repeat(40) })).toThrow(/does not match/)
+    write(archive, '.trada-release.json', serializeReleaseMetadata({ ...metadata, trada: { version: '9.9.9' } }))
+    expect(() => loadArchivedReleaseMetadata({ repoRoot: archive })).toThrow(/integrity check failed/)
+  })
+})
+
+describe('container release preparation', () => {
+  it('writes metadata for the exact clean HEAD without changing Git', () => {
+    const { root } = makeRepo()
+    const head = git(root, 'rev-parse', 'HEAD')
+    const statusBefore = git(root, 'status', '--short')
+    const prepared = prepareContainerRelease({ repoRoot: root })
+    const stored = JSON.parse(readFileSync(join(root, '.trada-release.json'), 'utf8'))
+
+    expect(prepared.outputPath).toBe(join(root, '.trada-release.json'))
+    expect(prepared.metadata.source).toMatchObject({ commit: head, dirty: false, kind: 'git' })
+    expect(stored).toEqual(prepared.metadata)
+    expect(git(root, 'status', '--short')).toBe(statusBefore)
+  })
+
+  it('refuses dirty source and removes previously generated metadata', () => {
+    const { root } = makeRepo()
+    prepareContainerRelease({ repoRoot: root })
+    const metadataPath = join(root, '.trada-release.json')
+    write(root, 'backend/apps/stoka/server.ts', 'export const generation = "dirty"\n')
+
+    expect(() => prepareContainerRelease({ repoRoot: root })).toThrow(/removed stale \.trada-release\.json/i)
+    expect(() => readFileSync(metadataPath, 'utf8')).toThrow()
+  })
+
+  it('never deletes an unrecognized user file while refusing dirty source', () => {
+    const { root } = makeRepo()
+    const metadataPath = join(root, '.trada-release.json')
+    writeFileSync(metadataPath, 'user-owned contents\n', 'utf8')
+    write(root, 'backend/apps/stoka/server.ts', 'export const generation = "dirty"\n')
+
+    expect(() => prepareContainerRelease({ repoRoot: root })).toThrow(/clean working tree/i)
+    expect(readFileSync(metadataPath, 'utf8')).toBe('user-owned contents\n')
+  })
+})
+
+describe('immutable container release context', () => {
+  it('archives the clean HEAD and isolates it from later checkout changes', async () => {
+    const { root } = makeRepo()
+    const head = git(root, 'rev-parse', 'HEAD')
+    const committedSource = readFileSync(join(root, 'backend/apps/stoka/server.ts'), 'utf8')
+    let contextPath = ''
+
+    const result = await withContainerReleaseContext({ repoRoot: root, appKey: 'stoka' }, async ({
+      context, metadata, dockerfile,
+    }) => {
+      contextPath = context
+      expect(metadata.source).toMatchObject({ commit: head, dirty: false })
+      expect(dockerfile).toBe(join(context, 'backend/apps/stoka/Dockerfile'))
+      expect(readFileSync(join(context, 'backend/apps/stoka/server.ts'), 'utf8')).toBe(committedSource)
+      expect(JSON.parse(readFileSync(join(context, '.trada-release.json'), 'utf8')).source.commit).toBe(head)
+
+      write(root, 'backend/apps/stoka/server.ts', 'export const generation = "changed-during-build"\n')
+      expect(readFileSync(join(context, 'backend/apps/stoka/server.ts'), 'utf8')).toBe(committedSource)
+      return 'built-from-archive'
+    })
+
+    expect(result).toBe('built-from-archive')
+    expect(existsSync(contextPath)).toBe(false)
+  })
+
+  it('cleans the archived context when the build callback throws', async () => {
+    const { root } = makeRepo()
+    let contextPath = ''
+
+    await expect(withContainerReleaseContext({ repoRoot: root, appKey: 'stoka' }, async ({ context }) => {
+      contextPath = context
+      expect(existsSync(context)).toBe(true)
+      throw new Error('synthetic build failure')
+    })).rejects.toThrow(/synthetic build failure/)
+
+    expect(existsSync(contextPath)).toBe(false)
+  })
+
+  it('rejects an initially dirty checkout without invoking the build callback', async () => {
+    const { root } = makeRepo()
+    write(root, 'backend/apps/stoka/server.ts', 'export const generation = "already-dirty"\n')
+    let callbackCalled = false
+
+    await expect(withContainerReleaseContext({ repoRoot: root, appKey: 'stoka' }, async () => {
+      callbackCalled = true
+    })).rejects.toThrow(/clean working tree/i)
+
+    expect(callbackCalled).toBe(false)
+  })
+
+  it('forwards SIGTERM during archive extraction and removes the child and temporary context', async () => {
+    const { root } = makeRepo()
+    const fixtureRoot = mkdtempSync(join(tmpdir(), 'trada-release-signal-test-'))
+    temporaryDirectories.push(fixtureRoot)
+    const bin = join(fixtureRoot, 'bin')
+    const contextParent = join(fixtureRoot, 'contexts')
+    const tarPidPath = join(fixtureRoot, 'tar.pid')
+    const tarTerminatedPath = join(fixtureRoot, 'tar-terminated')
+    const dockerInvokedPath = join(fixtureRoot, 'docker-invoked')
+    mkdirSync(bin)
+    mkdirSync(contextParent)
+    const fakeTar = join(bin, 'tar')
+    const fakeDocker = join(bin, 'docker')
+    writeFileSync(fakeTar, `#!/usr/bin/env node
+const fs = require('node:fs')
+fs.writeFileSync(process.env.TRADA_TEST_TAR_PID, String(process.pid))
+process.on('SIGTERM', () => {
+  fs.writeFileSync(process.env.TRADA_TEST_TAR_TERMINATED, 'yes')
+  process.exit(143)
+})
+setInterval(() => {}, 1_000)
+`, 'utf8')
+    writeFileSync(fakeDocker, `#!/usr/bin/env node
+require('node:fs').writeFileSync(process.env.TRADA_TEST_DOCKER_INVOKED, 'yes')
+process.exit(99)
+`, 'utf8')
+    chmodSync(fakeTar, 0o755)
+    chmodSync(fakeDocker, 0o755)
+
+    const wrapper = spawn(process.execPath, [
+      join(repositoryRoot, 'scripts/release/build-container-release.mjs'),
+      '--repo-root', root,
+      '--app', 'stoka',
+      '--target', 'build',
+    ], {
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH ?? ''}`,
+        TMPDIR: contextParent,
+        TRADA_TEST_TAR_PID: tarPidPath,
+        TRADA_TEST_TAR_TERMINATED: tarTerminatedPath,
+        TRADA_TEST_DOCKER_INVOKED: dockerInvokedPath,
+      },
+    })
+    const exitPromise = waitForChildExit(wrapper)
+    let tarPid: number | null = null
+    let stderr = ''
+    wrapper.stderr.setEncoding('utf8')
+    wrapper.stderr.on('data', (chunk) => { stderr += chunk })
+
+    try {
+      await waitUntil(() => existsSync(tarPidPath))
+      tarPid = Number(readFileSync(tarPidPath, 'utf8'))
+      expect(Number.isInteger(tarPid) && tarPid > 0).toBe(true)
+      expect(readdirSync(contextParent).some((entry) => entry.startsWith('trada-container-release-'))).toBe(true)
+
+      expect(wrapper.kill('SIGTERM')).toBe(true)
+      const exited = await exitPromise
+      expect(exited, stderr).toEqual({ code: 143, signal: null })
+      await waitUntil(() => tarPid !== null && !processExists(tarPid))
+      expect(existsSync(tarTerminatedPath)).toBe(true)
+      expect(readdirSync(contextParent).filter((entry) => entry.startsWith('trada-container-release-'))).toEqual([])
+      expect(existsSync(dockerInvokedPath)).toBe(false)
+    } finally {
+      if (wrapper.exitCode === null && wrapper.signalCode === null) wrapper.kill('SIGKILL')
+      if (tarPid !== null && processExists(tarPid)) process.kill(tarPid, 'SIGKILL')
+    }
+  }, 15_000)
 })

@@ -2711,7 +2711,7 @@ function DraftWorkbench({
                           <input aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}提货吨数`} placeholder="提货吨数" readOnly={isReadOnly} value={item.pickupTonnage} onChange={(event) => updateLineItem(lineIndex, 'pickupTonnage', event.target.value)} />
                           <input aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}送货吨数`} placeholder="送货吨数" readOnly={isReadOnly} value={item.deliveryTonnage} onBlur={() => commitLineItem(lineIndex, 'deliveryTonnage')} onChange={(event) => updateLineItem(lineIndex, 'deliveryTonnage', event.target.value)} />
                           <textarea aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}批次`} className="line-item__batch-input" placeholder="批次" readOnly={isReadOnly} rows={1} value={item.batch} onChange={(event) => updateLineItem(lineIndex, 'batch', event.target.value)} />
-                          <Button className="cargo-row__remove" disabled={group.lineIndexes.length <= 1} icon={<Trash2 aria-hidden="true" size={14} />} onClick={() => removeCargoFromVehicle(group.key, lineIndex)}>删除货物</Button>
+                          <Button variant="danger" className="cargo-row__remove" disabled={group.lineIndexes.length <= 1} icon={<Trash2 aria-hidden="true" size={14} />} onClick={() => removeCargoFromVehicle(group.key, lineIndex)}>删除货物</Button>
                         </div>
                       })}
                       {isMultiLineMode ? (
@@ -2720,7 +2720,7 @@ function DraftWorkbench({
                         </Button>
                       ) : null}
                     </div>
-                    {recognitionMode === 'multi' ? <Button className="line-item__remove-vehicle" icon={<Trash2 aria-hidden="true" size={14} />} onClick={() => removeVehicle(group.key)}>删除车辆</Button> : null}
+                    {recognitionMode === 'multi' ? <Button variant="danger" className="line-item__remove-vehicle" icon={<Trash2 aria-hidden="true" size={14} />} onClick={() => removeVehicle(group.key)}>删除车辆</Button> : null}
                   </div>
                 ) : null}
               </div>
@@ -4632,7 +4632,7 @@ function AccountsWorkspace({
           {signatureImage ? (
             <div className="account-signature-preview">
               <img alt="当前账号签名" src={signatureImage} />
-              <Button onClick={() => setSignatureImage('')}>
+              <Button variant="danger" onClick={() => setSignatureImage('')}>
                 移除签名
               </Button>
             </div>
@@ -4999,10 +4999,15 @@ export default function App() {
           <div>
             <strong>{(bootstrap.authenticatedUser ?? bootstrap.currentUser).name}</strong>
             <span>
-              {(bootstrap.authenticatedUser ?? bootstrap.currentUser).modulePermissions?.locked
-                ? '管理员'
-                : (bootstrap.authenticatedUser ?? bootstrap.currentUser).roleLabel?.trim() ||
-                  (bootstrap.authenticatedUser ?? bootstrap.currentUser).username}
+              {(() => {
+                const currentUser = bootstrap.authenticatedUser ?? bootstrap.currentUser
+                const effectiveRole = currentUser.modulePermissions?.locked
+                  ? '平台管理员'
+                  : userRoleLabel(currentUser)
+                const roleRemark = currentUser.roleLabel?.trim()
+
+                return roleRemark ? `${effectiveRole} · 备注：${roleRemark}` : effectiveRole
+              })()}
             </span>
           </div>
           <IconButton

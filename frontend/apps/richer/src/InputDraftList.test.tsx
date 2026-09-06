@@ -30,6 +30,8 @@ describe('InputDraftList', () => {
     api.list.mockResolvedValue([editing]); api.archive.mockResolvedValue({ draft: { ...editing, status: 'archived' } })
     render(<InputDraftList open onClose={vi.fn()} onResume={vi.fn()} onViewCompleted={vi.fn()} />)
     await screen.findByText('合同与价格')
+    expect(screen.getByRole('button', { name: '移除' })).toHaveClass('danger-button')
+    expect(screen.getByRole('button', { name: '移除' }).closest('.page-actions')).not.toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '移除' }))
     fireEvent.click(screen.getByRole('button', { name: '移除草稿' }))
     await waitFor(() => expect(api.archive).toHaveBeenCalledWith('draft-1', { expectedVersion: 2 }))

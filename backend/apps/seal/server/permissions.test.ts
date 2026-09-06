@@ -226,6 +226,83 @@ describe('Seal PassAuth business permissions', () => {
     expect(JSON.stringify(roleAudit?.detail)).not.toContain('do-not-log')
   })
 
+  it('disables and restores an ordinary Seal profile through the PassAuth-facing setter', async () => {
+    const app = appWithOperator()
+
+    const disabled = await request(app)
+      .put('/internal/platform/users/auth-user-1/status')
+      .set('X-Trada-Internal-Token', INTERNAL_TOKEN)
+      .send({
+        status: 'inactive',
+        actorAuthUserId: 'auth-admin',
+        actorUsername: 'admin',
+        actorDisplayName: '平台管理员',
+      })
+      .expect(200)
+
+    expect(disabled.body.profile.status).toBe('inactive')
+
+    const restored = await request(app)
+      .put('/internal/platform/users/auth-user-1/status')
+      .set('X-Trada-Internal-Token', INTERNAL_TOKEN)
+      .send({
+        status: 'active',
+        actorAuthUserId: 'auth-admin',
+        actorUsername: 'admin',
+        actorDisplayName: '平台管理员',
+      })
+      .expect(200)
+
+    expect(restored.body.profile.status).toBe('active')
+    expect(repository.listAuditLogs().filter((log) => log.action === 'platform_profile_status_updated')).toEqual([
+      expect.objectContaining({
+        actorAuthUserId: 'auth-admin',
+        detail: {
+          targetAuthUserId: 'auth-user-1',
+          previousStatus: 'active',
+          nextStatus: 'inactive',
+        },
+      }),
+      expect.objectContaining({
+        actorAuthUserId: 'auth-admin',
+        detail: {
+          targetAuthUserId: 'auth-user-1',
+          previousStatus: 'inactive',
+          nextStatus: 'active',
+        },
+      }),
+    ])
+  })
+
+  it('validates Seal status updates and locks platform administrators to active', async () => {
+    const app = appWithOperator()
+
+    await request(app)
+      .put('/internal/platform/users/auth-user-1/status')
+      .set('X-Trada-Internal-Token', INTERNAL_TOKEN)
+      .send({ status: 'disabled', actorAuthUserId: 'auth-admin' })
+      .expect(400, { message: 'Seal profile 状态必须是 active 或 inactive' })
+
+    await request(app)
+      .put('/internal/platform/users/auth-user-1/status')
+      .set('X-Trada-Internal-Token', 'wrong-token')
+      .send({ status: 'inactive', actorAuthUserId: 'auth-admin' })
+      .expect(401, { message: '内部接口认证失败' })
+
+    await request(app)
+      .put('/internal/platform/users/auth-user-1/status')
+      .set('X-Trada-Internal-Token', INTERNAL_TOKEN)
+      .send({
+        status: 'inactive',
+        targetIsPlatformAdmin: true,
+        actorAuthUserId: 'auth-admin',
+      })
+      .expect(409, { message: '平台管理员在 Seal 中始终启用' })
+
+    expect(repository.getProfileByAuthUserId('auth-user-1')?.status).toBe('active')
+    expect(repository.listAuditLogs().filter((log) => log.action === 'platform_profile_status_updated')).toEqual([])
+  })
+
   it('enforces effective permissions on Seal API routes', async () => {
     const app = appWithOperator()
 
@@ -305,10 +382,11 @@ describe('Seal PassAuth business permissions', () => {
     )
   })
 
-  it('rejects inactive local profiles through the existing PassAuth bridge', async () => {
+  it('lets a verified platform administrator override an inactive local profile without changing it', async () => {
     const db = new DatabaseSync(sqlitePath)
     db.prepare("update seal_profiles set status = 'inactive' where auth_user_id = ?").run('auth-user-1')
     db.close()
+    let isPlatformAdmin = false
 
     const app = createApp(repository, {
       internalPlatformToken: INTERNAL_TOKEN,
@@ -317,15 +395,44 @@ describe('Seal PassAuth business permissions', () => {
         accountId: 'auth-user-1',
         username: 'operator',
         displayName: 'Operator',
-        isPlatformAdmin: false,
+        isPlatformAdmin,
         moduleKey: 'seal',
       }),
+      listTransferUsers: async () => [],
     })
 
     await request(app)
       .get('/api/bootstrap')
       .set('Cookie', 'passauth_session=session-token')
       .expect(403, { message: 'Seal 本地账号不存在或已停用' })
+
+    isPlatformAdmin = true
+    const admitted = await request(app)
+      .get('/api/bootstrap')
+      .set('Cookie', 'passauth_session=admin-session-token')
+      .expect(200)
+
+    expect(admitted.body.currentUser).toMatchObject({
+      authUserId: 'auth-user-1',
+      role: 'admin',
+      isPlatformAdmin: true,
+    })
+    expect(admitted.body.currentUser.effectivePermissionKeys).toContain('asset.stamp.manage')
+
+    const effectiveState = await request(app)
+      .get('/internal/platform/users/auth-user-1/permissions')
+      .query({ targetIsPlatformAdmin: 'true' })
+      .set('X-Trada-Internal-Token', INTERNAL_TOKEN)
+      .expect(200)
+    expect(effectiveState.body.profile).toMatchObject({ role: 'admin', status: 'active' })
+    expect(repository.getProfileByAuthUserId('auth-user-1')?.status).toBe('inactive')
+
+    isPlatformAdmin = false
+    await request(app)
+      .get('/api/bootstrap')
+      .set('Cookie', 'passauth_session=demoted-session-token')
+      .expect(403, { message: 'Seal 本地账号不存在或已停用' })
+    expect(repository.getProfileByAuthUserId('auth-user-1')?.status).toBe('inactive')
   })
 
   it('keeps role and overrides intact when schema initialization and profile provisioning re-run', async () => {

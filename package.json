@@ -44,7 +44,7 @@
     "scaffold:app": "node scripts/scaffold-trada-app.mjs",
     "check:boundaries": "node scripts/check-boundaries.mjs --strict",
     "deploy:production": "bash scripts/ops/deploy-production.sh",
-    "test:tooling": "node --import tsx --test tooling/config-presets/config-loading.test.ts && node --test scripts/verify-affected.test.mjs scripts/dependency-security.test.mjs scripts/github-actions.test.mjs",
+    "test:tooling": "node --import tsx --test tooling/config-presets/config-loading.test.ts tooling/config-presets/release.test.ts && node --test scripts/verify-affected.test.mjs scripts/dependency-security.test.mjs scripts/github-actions.test.mjs",
     "test:packages": "npm run build:packages && npm --workspace ./packages/contracts run test:run && npm --workspace ./packages/shared run test:run && npm --workspace ./packages/formdesk-domain run test:run && npm --workspace ./packages/backend-kit run test:run && npm --workspace ./packages/document-text run test:run && npm run test:tooling",
     "test:shared": "npm --workspace ./packages/shared run test:run",
     "test:formdesk-domain": "npm --workspace ./packages/formdesk-domain run test:run",

@@ -1,3 +1,4 @@
+import { createTradaReleasePlugin } from '../../../tooling/config-presets/release'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { defaultViteApiProxyTarget } from '@trada/shared/runtimeTopology'
@@ -8,7 +9,7 @@ const passAuthApiProxyTarget = process.env.PASSAUTH_DEV_SERVER_URL?.trim() || de
 
 export default defineConfig({
   base: './',
-  plugins: [react()],
+  plugins: [react(), createTradaReleasePlugin({ appKey: 'stoka' })],
   build: {
     rollupOptions: {
       output: {

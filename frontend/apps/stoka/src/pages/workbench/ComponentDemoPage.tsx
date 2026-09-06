@@ -20,6 +20,7 @@ import {
   Stack,
   Switch,
   SwitchField,
+  TableActions,
   TextAction,
 } from '../../components/Primitives'
 import { CoverageBadge } from '../../components/CoverageBadge'
@@ -59,12 +60,12 @@ export function ComponentDemoPage() {
             </PageActions>
             <RowActions>
               <IconButton icon={<Pencil size={14} />} label="编辑行" />
-              <IconButton icon={<Trash2 size={14} />} label="删除行" />
+              <TextAction danger icon={<Trash2 size={13} />}>删除行</TextAction>
             </RowActions>
-            <PageActions>
+            <TableActions>
               <TextAction icon={<Pencil size={13} />}>编辑</TextAction>
               <TextAction danger icon={<Trash2 size={13} />}>删除</TextAction>
-            </PageActions>
+            </TableActions>
           </Stack>
         </Panel>
         <Panel title="快捷工具区" titleHint="全局动作集中展示，摘要、菜单和说明使用同一套浮层交互。">

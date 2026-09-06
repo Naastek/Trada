@@ -3,6 +3,9 @@ dist/
 !packages/shared/dist/
 !packages/shared/dist/**
 dist-server/
+/frontend/apps/platform/dist-selector/
+/.trada-release.json
+/.trada-release.json.tmp-*
 build/
 /coverage/
 apps/*/coverage/

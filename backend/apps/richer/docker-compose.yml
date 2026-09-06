@@ -23,6 +23,7 @@ services:
       dockerfile: backend/apps/richer/Dockerfile
       args:
         VITE_API_BASE_PATH: /trada/richer/api
+        TRADA_RELEASE_COMMIT: ${TRADA_RELEASE_COMMIT:-}
     environment:
       NODE_ENV: production
       HOST: 0.0.0.0

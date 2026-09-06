@@ -16,6 +16,7 @@ import {
   isProtectedPermissionOverrideKey,
   permissionCatalog,
   resolveEffectivePermissionKeys,
+  stokaRoleCatalog,
   type PermissionKey,
   type PermissionOverrides,
 } from './auth/permissions.js'
@@ -114,72 +115,27 @@ type PlatformActorInput = {
   actorDisplayName?: string
 }
 
-const rolePermissions: RolePermissionSet[] = [
-  {
-    role: 'admin',
-    label: '管理员',
-    permissions: [
-      { label: '全部业务模块', access: '读写' },
-      { label: '账号、备份、恢复', access: '管理' },
-      { label: '操作日志', access: '查看' },
-    ],
-  },
-  {
-    role: 'planner',
-    label: '内部计划员',
-    permissions: [
-      { label: '需求、分配、缺口处理', access: '读写' },
-      { label: '当前库存和船期安排', access: '只读' },
-      { label: '客户、产品、仓库、参数', access: '维护' },
-      { label: '操作日志', access: '查看' },
-    ],
-  },
-  {
-    role: 'sales_assistant',
-    label: '销售助理',
-    permissions: [
-      { label: '客户计划、客户订单', access: '读写' },
-      { label: '当前库存、船期安排', access: '读写' },
-      { label: '工作台、缺口、预警', access: '查看' },
-      { label: '系统配置、备份、日志', access: '无权限' },
-    ],
-  },
-  {
-    role: 'key_account',
-    label: 'KA',
-    permissions: [
-      { label: '客户计划、客户订单', access: '读写' },
-      { label: '工作台、缺口、预警', access: '查看' },
-      { label: '当前库存、船期安排', access: '只读' },
-      { label: '系统配置、备份、日志', access: '无权限' },
-    ],
-  },
-  {
-    role: 'upstream_china',
-    label: '库存更新员',
-    permissions: [
-      { label: '当前库存', access: '读写' },
-      { label: '工作台、计划、船期安排、配置', access: '无权限' },
-    ],
-  },
-  {
-    role: 'upstream_singapore',
-    label: '船期计划员',
-    permissions: [
-      { label: '船期安排', access: '读写' },
-      { label: '补货建议', access: '只读' },
-      { label: '其他工作台、计划、库存、配置', access: '无权限' },
-    ],
-  },
-  {
-    role: 'dashboard_viewer',
-    label: '总览看板账号',
-    permissions: [
-      { label: '总览、缺口、预警', access: '只读' },
-      { label: '业务数据维护', access: '无权限' },
-    ],
-  },
-]
+function permissionPresentation(permission: (typeof permissionCatalog)[number]): RolePermissionItem {
+  const [label, access] = permission.label.split('：', 2)
+  if (!label || !access) {
+    throw new Error(`Stoka permission label must describe its access: ${permission.key}`)
+  }
+  return { label, access }
+}
+
+const permissionCatalogByKey = new Map(permissionCatalog.map((permission) => [permission.key, permission]))
+
+const rolePermissions: RolePermissionSet[] = stokaRoleCatalog.map(({ role, label }) => ({
+  role,
+  label,
+  permissions: defaultPermissionKeysForRole(role).map((key) => {
+    const permission = permissionCatalogByKey.get(key)
+    if (!permission) {
+      throw new Error(`Stoka permission catalog is missing ${key}`)
+    }
+    return permissionPresentation(permission)
+  }),
+}))
 
 const rolePermissionDefaults = rolePermissions.map((permissionSet) => ({
   role: permissionSet.role,

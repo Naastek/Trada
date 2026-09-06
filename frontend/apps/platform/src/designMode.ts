@@ -5,7 +5,6 @@ import type {
   LoginRecord,
   ModuleAccessStatusResponse,
   ModuleConnectionDiagnostic,
-  PublicAccount,
   StokaRolePermissionSet,
 } from './api'
 import { getTradaApp } from '@trada/shared/appManifest'
@@ -96,103 +95,99 @@ const stokaRolePermissions: StokaRolePermissionSet[] = [
   },
 ]
 
-const businessPermissions: BusinessPermissions = {
-  formdesk: {
-    ok: true,
-    data: {
-      profile: {
-        authUserId: adminAccount.id,
-        id: 'DESIGN-FORMDESK-PROFILE',
-        username: adminAccount.username,
-        displayName: adminAccount.displayName,
-        customerIds: ['DESIGN-FORMDESK-CUSTOMER'],
-        updatedAt: now,
+function businessPermissionsForAccount(account: AccountWithGrants, sealStatus: 'active' | 'inactive'): BusinessPermissions {
+  const formDeskRole = account.isPlatformAdmin ? 'admin' : 'user'
+  const stokaRole = account.isPlatformAdmin ? 'admin' : 'planner'
+  const stokaRolePermission = stokaRolePermissions.find((item) => item.role === stokaRole) ?? stokaRolePermissions[0]
+  const sealRole = account.isPlatformAdmin ? 'admin' : 'operator'
+  const richerRole = account.isPlatformAdmin ? 'admin' : 'sales'
+
+  return {
+    formdesk: {
+      ok: true,
+      data: {
+        profile: {
+          authUserId: account.id,
+          id: `DESIGN-FORMDESK-PROFILE-${account.id}`,
+          username: account.username,
+          displayName: account.displayName,
+          role: formDeskRole,
+          customerIds: ['DESIGN-FORMDESK-CUSTOMER'],
+          updatedAt: now,
+        },
+        customers: [{ id: 'DESIGN-FORMDESK-CUSTOMER', name: '设计模式客户有限公司', shortName: '设计客户', status: 'active' }],
       },
-      customers: [
-        {
-          id: 'DESIGN-FORMDESK-CUSTOMER',
-          name: '设计模式客户有限公司',
-          shortName: '设计客户',
+    },
+    stoka: {
+      ok: true,
+      data: {
+        profile: {
+          authUserId: account.id,
+          id: `DESIGN-STOKA-PROFILE-${account.id}`,
+          username: account.username,
+          displayName: account.displayName,
+          role: stokaRole,
           status: 'active',
+          defaultManagedCustomerIds: ['DESIGN-STOKA-CUSTOMER'],
+          modulePermissions: { mode: 'role-only', role: stokaRole, permissions: stokaRolePermission.permissions },
+          updatedAt: now,
         },
-      ],
-    },
-  },
-  stoka: {
-    ok: true,
-    data: {
-      profile: {
-        authUserId: adminAccount.id,
-        id: 'DESIGN-STOKA-PROFILE',
-        username: adminAccount.username,
-        displayName: adminAccount.displayName,
-        role: 'admin',
-        status: 'active',
-        defaultManagedCustomerIds: ['DESIGN-STOKA-CUSTOMER'],
-        modulePermissions: {
-          mode: 'role-only',
-          role: 'admin',
-          permissions: stokaRolePermissions[0].permissions,
-        },
-        updatedAt: now,
+        rolePermissions: stokaRolePermissions,
+        customers: [{ id: 'DESIGN-STOKA-CUSTOMER', name: '黄油鸡排客户', status: 'active' }],
       },
-      rolePermissions: stokaRolePermissions,
-      customers: [
-        {
-          id: 'DESIGN-STOKA-CUSTOMER',
-          name: '黄油鸡排客户',
+    },
+    seal: {
+      ok: true,
+      data: {
+        profile: {
+          authUserId: account.id,
+          username: account.username,
+          displayName: account.displayName,
+          role: sealRole,
+          status: sealStatus,
+          createdAt: now,
+          updatedAt: now,
+        },
+        note: 'Seal 的印章、签名、用印记录和归档权限仍由 Seal 应用维护。',
+      },
+    },
+    richer: {
+      ok: true,
+      data: {
+        profile: {
+          authUserId: account.id,
+          id: `DESIGN-RICHER-PROFILE-${account.id}`,
+          displayName: account.displayName,
+          role: richerRole,
           status: 'active',
+          createdAt: now,
+          updatedAt: now,
         },
-      ],
-    },
-  },
-  seal: {
-    ok: true,
-    data: {
-      profile: {
-        authUserId: adminAccount.id,
-        username: adminAccount.username,
-        displayName: adminAccount.displayName,
-        status: 'active',
-        createdAt: now,
-        updatedAt: now,
+        effectiveRole: richerRole,
       },
-      note: 'Seal 的印章、签名、用印记录和归档权限仍由 Seal 应用维护。',
     },
-  },
-  richer: {
-    ok: true,
-    data: {
-      profile: {
-        authUserId: adminAccount.id,
-        id: 'DESIGN-RICHER-PROFILE',
-        displayName: adminAccount.displayName,
-        role: 'admin',
-        status: 'active',
-        createdAt: now,
-        updatedAt: now,
-      },
-      effectiveRole: 'admin',
-    },
-  },
+  }
 }
 
-function moduleAccessStatusForAccount(account: AccountWithGrants): ModuleAccessStatusResponse {
+function moduleAccessStatusForAccount(account: AccountWithGrants, sealStatus: 'active' | 'inactive'): ModuleAccessStatusResponse {
   return Object.fromEntries(
     moduleKeys.map((moduleKey) => {
       const grantEnabled = account.grants.some((grant) => grant.moduleKey === moduleKey && grant.enabled)
+      const localStatus = moduleKey === 'seal' ? sealStatus : 'active'
       return [
         moduleKey,
         {
           moduleKey,
           grantEnabled,
           profileLinked: true,
-          localStatus: 'active',
-          canOpen: account.status === 'active' && grantEnabled,
+          localStatus,
+          canOpen: account.status === 'active' && grantEnabled && localStatus === 'active',
           blockingReason: account.status !== 'active'
             ? '共享账号已停用'
             : grantEnabled
-              ? null
+              ? localStatus === 'active'
+                ? null
+                : `${moduleDisplayLabel(moduleKey)} 本地账号已停用`
               : `${moduleDisplayLabel(moduleKey)} 共享访问开关未打开`,
         },
       ]
@@ -279,23 +274,39 @@ function normalizeApiPathname(pathname: string) {
   }, pathname)
 }
 
-function accountById(accountId: string | undefined): AccountWithGrants {
-  return accounts.find((account) => account.id === accountId) ?? adminAccount
-}
-
-function grantFromPath(pathname: string, account: PublicAccount, body: unknown) {
+function grantFromPath(pathname: string, account: AccountWithGrants, body: unknown) {
   const moduleKey = moduleKeys.find((key) => pathname.endsWith(`/module-grants/${key}`))
   if (!moduleKey) {
     throw new Error(`Unknown design-mode module grant path: ${pathname}`)
   }
   const payload = typeof body === 'object' && body !== null ? body as { enabled?: unknown; roleLabel?: unknown } : {}
+  const previousGrant = account.grants.find((grant) => grant.moduleKey === moduleKey)
 
   return {
     accountId: account.id,
     moduleKey,
-    enabled: typeof payload.enabled === 'boolean' ? payload.enabled : true,
-    roleLabel: typeof payload.roleLabel === 'string' ? payload.roleLabel : moduleRoleLabel(moduleKey),
+    enabled: typeof payload.enabled === 'boolean' ? payload.enabled : previousGrant?.enabled ?? false,
+    roleLabel: typeof payload.roleLabel === 'string' ? payload.roleLabel : previousGrant?.roleLabel ?? moduleRoleLabel(moduleKey),
   }
+}
+
+function parseRequestBody(body: BodyInit | null | undefined): unknown {
+  if (typeof body !== 'string') return undefined
+  try {
+    return JSON.parse(body) as unknown
+  } catch {
+    return undefined
+  }
+}
+
+function roleLabelPayload(body: unknown): { roleLabel: string } | { message: string } {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return { message: '模块角色显示备注请求必须是对象' }
+  const payload = body as Record<string, unknown>
+  if (Object.keys(payload).length !== 1 || !Object.hasOwn(payload, 'roleLabel')) return { message: '模块角色显示备注请求只能包含 roleLabel' }
+  if (payload.roleLabel == null) return { roleLabel: '' }
+  if (typeof payload.roleLabel !== 'string') return { message: '模块角色显示备注必须是文本' }
+  const roleLabel = payload.roleLabel.trim()
+  return roleLabel.length <= 40 ? { roleLabel } : { message: '模块角色显示备注最多 40 个字符' }
 }
 
 export function isPlatformDesignModeEnabled(env: DesignModeEnv) {
@@ -304,6 +315,16 @@ export function isPlatformDesignModeEnabled(env: DesignModeEnv) {
 
 export function createPlatformDesignModeFetch(): typeof fetch {
   let createdAccountSequence = 0
+  const liveAccounts = accounts.map((account) => ({ ...account, grants: account.grants.map((grant) => ({ ...grant })) }))
+  const sealStatusByAccountId = new Map<string, 'active' | 'inactive'>()
+  const accountById = (accountId: string | undefined) => liveAccounts.find((account) => account.id === accountId) ?? liveAccounts[0]
+  const sealStatusForAccount = (account: AccountWithGrants) => sealStatusByAccountId.get(account.id) ?? 'active'
+  const replaceGrant = (account: AccountWithGrants, nextGrant: { accountId: string; moduleKey: ModuleKey; enabled: boolean; roleLabel: string }) => {
+    const index = account.grants.findIndex((grant) => grant.moduleKey === nextGrant.moduleKey)
+    if (index === -1) account.grants.push(nextGrant)
+    else account.grants[index] = nextGrant
+    return nextGrant
+  }
 
   return async (input, init) => {
     const method = (init?.method ?? 'GET').toUpperCase()
@@ -313,11 +334,11 @@ export function createPlatformDesignModeFetch(): typeof fetch {
     const account = accountById(accountId)
 
     if (pathname === '/api/auth/me') {
-      return jsonResponse({ account: adminAccount })
+      return jsonResponse({ account: accountById(adminAccount.id) })
     }
 
     if (pathname === '/api/auth/login') {
-      return jsonResponse({ account: adminAccount })
+      return jsonResponse({ account: accountById(adminAccount.id) })
     }
 
     if (pathname === '/api/auth/logout' || pathname === '/api/auth/password') {
@@ -325,7 +346,7 @@ export function createPlatformDesignModeFetch(): typeof fetch {
     }
 
     if (pathname === '/api/passauth/accounts' && method === 'GET') {
-      return jsonResponse({ accounts })
+      return jsonResponse({ accounts: liveAccounts })
     }
 
     if (pathname === '/api/passauth/accounts' && method === 'POST') {
@@ -348,6 +369,7 @@ export function createPlatformDesignModeFetch(): typeof fetch {
           enabled: false,
         })),
       }
+      liveAccounts.push(createdAccount)
 
       return jsonResponse({
         account: createdAccount,
@@ -367,12 +389,14 @@ export function createPlatformDesignModeFetch(): typeof fetch {
     }
 
     if (pathname.endsWith('/business-permissions')) {
-      return jsonResponse(businessPermissions)
+      return jsonResponse(businessPermissionsForAccount(account, sealStatusForAccount(account)))
     }
 
     if (pathname.endsWith('/module-access-status')) {
-      return jsonResponse(moduleAccessStatusForAccount(account))
+      return jsonResponse(moduleAccessStatusForAccount(account, sealStatusForAccount(account)))
     }
+
+    const businessPermissions = businessPermissionsForAccount(account, sealStatusForAccount(account))
 
     if (pathname.includes('/business-permissions/formdesk/customer-permissions')) {
       return jsonResponse({ profile: businessPermissions.formdesk.ok ? businessPermissions.formdesk.data.profile : null })
@@ -396,9 +420,41 @@ export function createPlatformDesignModeFetch(): typeof fetch {
       })
     }
 
+    if (pathname.endsWith('/business-permissions/seal/status')) {
+      if (method !== 'PUT') return jsonResponse({ profile: businessPermissions.seal.ok ? businessPermissions.seal.data.profile : null })
+      const body = parseRequestBody(init?.body)
+      if (typeof body !== 'object' || body === null || Array.isArray(body)) return jsonResponse({ message: 'Seal 本地状态请求必须是对象' }, 400)
+      const payload = body as Record<string, unknown>
+      if ((payload.status !== 'active' && payload.status !== 'inactive')) return jsonResponse({ message: 'Seal 本地状态无效' }, 400)
+      if (payload.confirmation !== account.username) return jsonResponse({ message: '请确认目标账号用户名' }, 400)
+      sealStatusByAccountId.set(account.id, payload.status)
+      const updatedPermissions = businessPermissionsForAccount(account, payload.status)
+      return jsonResponse({ profile: updatedPermissions.seal.ok ? updatedPermissions.seal.data.profile : null })
+    }
+
+    const roleLabelPath = pathname.match(/^\/api\/passauth\/accounts\/[^/]+\/module-grants\/([^/]+)\/role-label$/)
+    if (roleLabelPath) {
+      const moduleKey = roleLabelPath[1] as ModuleKey
+      if (!moduleKeys.includes(moduleKey)) return jsonResponse({ message: '模块不存在' }, 404)
+      const currentGrant = account.grants.find((grant) => grant.moduleKey === moduleKey) ?? {
+        accountId: account.id,
+        moduleKey,
+        enabled: false,
+        roleLabel: moduleRoleLabel(moduleKey),
+      }
+      if (method === 'GET') return jsonResponse({ grant: currentGrant })
+      if (method !== 'PUT') return jsonResponse({ message: '请求方法不支持' }, 405)
+      const payload = roleLabelPayload(parseRequestBody(init?.body))
+      if ('message' in payload) return jsonResponse(payload, 400)
+      return jsonResponse({ grant: replaceGrant(account, { ...currentGrant, roleLabel: payload.roleLabel }) })
+    }
+
     if (pathname.includes('/module-grants/')) {
-      const body = typeof init?.body === 'string' ? JSON.parse(init.body) as unknown : undefined
-      return jsonResponse({ grant: grantFromPath(pathname, account, body) })
+      try {
+        return jsonResponse({ grant: replaceGrant(account, grantFromPath(pathname, account, parseRequestBody(init?.body))) })
+      } catch {
+        return jsonResponse({ message: '模块不存在' }, 404)
+      }
     }
 
     if (pathname.endsWith('/profile') || pathname.endsWith('/status') || pathname.endsWith('/platform-role-label')) {

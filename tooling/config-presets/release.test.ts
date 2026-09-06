@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { resolveReleaseMetadata } from '../../scripts/release/resolve-release-metadata.mjs'
+import { createTradaReleasePlugin, renderReleaseLauncher, publicReleaseMetadata, publicReleaseIdentity, PUBLIC_RELEASE_HISTORY_LIMIT } from './release.ts'
+
+const repoRoot = fileURLToPath(new URL('../../', import.meta.url))
+
+test('every runtime frontend injects release metadata at build and development startup', async () => {
+  const manifest = JSON.parse(await readFile(new URL('../../packages/shared/src/app-manifest.json', import.meta.url), 'utf8'))
+  for (const app of manifest.apps.filter((app: { runtimeEnabled: boolean }) => app.runtimeEnabled)) {
+    const config = await readFile(`${repoRoot}/${app.frontend.workspace}/vite.config.ts`, 'utf8')
+    assert.match(config, /import \{ createTradaReleasePlugin \} from/)
+    assert.match(config, /plugins:.*createTradaReleasePlugin\(/)
+    assert.ok(config.includes(`appKey: '${app.key}'`))
+  }
+})
+
+test('browser history is bounded to the current App and the public identity excludes subjects', async () => {
+  const metadata = await resolveReleaseMetadata({ repoRoot, includeWorkingTree: true })
+  const entry = metadata.history[0]
+  const expanded = { ...metadata, history: [
+    ...Array.from({ length: 120 }, () => ({ ...entry, apps: ['stoka'], subject: 'Stoka change' })),
+    { ...entry, apps: ['seal'], subject: 'Unrelated Seal change' },
+  ] }
+  const publicMetadata = publicReleaseMetadata(expanded, 'stoka')
+  assert.equal(publicMetadata.history.length, PUBLIC_RELEASE_HISTORY_LIMIT)
+  assert.equal(publicMetadata.historyTotal, 120)
+  assert.ok(publicMetadata.history.every((record) => record.apps.includes('stoka')))
+  assert.doesNotMatch(JSON.stringify(publicMetadata), /Unrelated Seal change/)
+  const identity = publicReleaseIdentity(expanded, 'stoka')
+  assert.equal(identity.app.key, 'stoka')
+  assert.equal(identity.source.commit, metadata.source.commit)
+  assert.doesNotMatch(JSON.stringify(identity), /subject|history|integrity/)
+})
+
+test('launcher and compiled application use one release identity without changing the inline CSP script', async () => {
+  const metadata = await resolveReleaseMetadata({ repoRoot, includeWorkingTree: true })
+  const template = await readFile(new URL('../../frontend/apps/platform/static/index.html', import.meta.url), 'utf8')
+  const result = renderReleaseLauncher(template, metadata)
+  assert.ok(result.includes(`Trada v${metadata.trada.version}`))
+  assert.ok(result.includes(metadata.source.commit))
+  assert.doesNotMatch(result, /版本信息待构建/)
+  assert.equal(result.match(/<script>[\s\S]*?<\/script>/)?.[0], template.match(/<script>[\s\S]*?<\/script>/)?.[0])
+  assert.throws(() => renderReleaseLauncher('<html></html>', metadata), /exactly one/)
+  assert.throws(() => renderReleaseLauncher(template + template, metadata), /exactly one/)
+})
+
+test('build refuses a release identity from a different confirmed production commit', async () => {
+  const previous = process.env.TRADA_RELEASE_COMMIT
+  try {
+    process.env.TRADA_RELEASE_COMMIT = '0'.repeat(40)
+    const plugin = createTradaReleasePlugin({ repoRoot })
+    assert.equal(typeof plugin.config, 'function')
+    const configure = plugin.config as (config: object, environment: object) => Promise<unknown>
+    await assert.rejects(configure({}, { command: 'build', mode: 'production' }), /confirmed production commit/)
+  } finally {
+    if (previous === undefined) delete process.env.TRADA_RELEASE_COMMIT
+    else process.env.TRADA_RELEASE_COMMIT = previous
+  }
+})

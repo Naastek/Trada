@@ -53,6 +53,19 @@ export type PermissionOverrides = {
   deny: PermissionKey[]
 }
 
+// This is presentation metadata for Stoka-owned roles. It deliberately lives
+// beside the default permission definitions so management adapters do not
+// maintain a second, divergent role vocabulary.
+export const stokaRoleCatalog: ReadonlyArray<{ role: Role; label: string }> = [
+  { role: 'admin', label: '管理员' },
+  { role: 'planner', label: '计划员' },
+  { role: 'sales_assistant', label: '销售助理' },
+  { role: 'key_account', label: 'KA' },
+  { role: 'upstream_china', label: '库存更新员' },
+  { role: 'upstream_singapore', label: '船期计划员' },
+  { role: 'dashboard_viewer', label: '总览看板' },
+]
+
 const permissionCatalogByKey = new Map(permissionCatalog.map((item) => [item.key, item]))
 const permissionOrder = new Map(permissionCatalog.map((item, index) => [item.key, index]))
 const allPermissionKeys = permissionCatalog.map((item) => item.key)

@@ -28,6 +28,19 @@ const SQLITE_SCHEMA_SOURCES = Object.freeze({
 
 const SQLITE_DATA_MUTATION_ALLOWLIST = Object.freeze([
   Object.freeze({
+    database: 'seal',
+    relativePath: 'backend/apps/seal/server/repository.ts',
+    statement: 'update seal_profiles set status = ?, updated_at = ? where auth_user_id = ?',
+    reason: 'Update one validated Seal local profile status through the audited administrator runtime method',
+    maxReleaseOccurrences: 1,
+    requiredContext: Object.freeze({
+      functionName: 'setProfileStatus',
+      objectVariableName: 'repositoryApi',
+      enclosingFunctionName: 'createRepository',
+      runArguments: Object.freeze(['input.status', 'timestamp', 'profile.authUserId']),
+    }),
+  }),
+  Object.freeze({
     database: 'formdesk',
     relativePath: 'backend/apps/formdesk/server/repository.ts',
     statement: "update users set role = 'admin' where id = ? or username = ?",

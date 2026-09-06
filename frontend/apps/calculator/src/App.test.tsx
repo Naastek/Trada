@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -32,6 +32,19 @@ describe('Calculator', () => {
     expect(screen.getByRole('heading', { name: '资金成本' })).toBeInTheDocument()
     expect(screen.queryByLabelText('预付款资金年利率（%）')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('回款资金年利率（%）')).not.toBeInTheDocument()
+  })
+  it('shows only the derived platform-administrator role when PassAuth marks the actor as an administrator', async () => {
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => ({
+      ok: true,
+      status: 200,
+      json: async () => String(url).endsWith('/calculate')
+        ? { result: { purchaseAmount: '0', revenueAmount: '0', purchasePrepaymentFinancingCost: '0', saleFinancingCost: '0', additionalCostAmount: '0', totalCostAmount: '0', profitPerUnit: '0', contractProfit: '0', marginRate: '0', costBreakdown: [] } }
+        : { actor: { authUserId: 'u1', displayName: '测试用户', username: 'tester', isPlatformAdmin: true }, calculations: [] },
+    }) as Response)
+
+    const { container } = render(<App />)
+    expect(await screen.findByText('测试用户')).toBeInTheDocument()
+    expect(container.querySelector('.sidebar-footer span')).toHaveTextContent('平台管理员')
   })
   it('keeps calculation background concise until its help is requested', async () => {
     render(<App />)
@@ -104,7 +117,15 @@ describe('Calculator', () => {
     render(<App />)
     expect(await screen.findByRole('button', { name: '八月业务测算' })).toHaveAttribute('aria-current', 'page')
 
-    fireEvent.click(screen.getByRole('button', { name: '删除记录' }))
+    const recordManagement = screen.getByText('记录管理').closest('.panel')
+    expect(recordManagement).toBeInTheDocument()
+    if (!(recordManagement instanceof HTMLElement)) throw new Error('未找到记录管理区')
+    const removeButton = within(recordManagement).getByRole('button', { name: '删除记录' })
+    expect(removeButton).toHaveClass('danger-button')
+    fireEvent.click(removeButton)
+    const confirmation = await screen.findByRole('dialog', { name: '删除盈利测算记录' })
+    expect(vi.mocked(fetch)).not.toHaveBeenCalledWith('/trada/calculator/api/calculations/calc-august', expect.objectContaining({ method: 'DELETE' }))
+    fireEvent.click(within(confirmation).getByRole('button', { name: '删除记录' }))
 
     await waitFor(() => expect(window.location.search).toBe('?filter=mine'))
     expect(window.location.hash).toBe('#result')
@@ -114,6 +135,15 @@ describe('Calculator', () => {
     render(<App />); await screen.findByText('测试用户')
     await userEvent.click(screen.getByRole('button', { name: '增加成本项目' }))
     await waitFor(() => expect(screen.getAllByDisplayValue('其他成本')).toHaveLength(1))
+  })
+  it('keeps the destructive cost-removal action explicit', async () => {
+    render(<App />); await screen.findByText('测试用户')
+
+    const removeButton = screen.getByRole('button', { name: '移除成本项目：运费' })
+    expect(removeButton).toHaveClass('danger-button')
+    await userEvent.click(removeButton)
+
+    expect(screen.queryByDisplayValue('运费')).not.toBeInTheDocument()
   })
   it('shows financing-rate inputs only when money is occupied', async () => {
     render(<App />); await screen.findByText('测试用户')

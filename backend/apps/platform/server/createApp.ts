@@ -27,6 +27,7 @@ import {
   type FormDeskRole,
   type RicherLocalStatus,
   type RicherRole,
+  type SealLocalStatus,
   type StokaLocalStatus,
   type StokaRole,
 } from './moduleAdminClient.js'
@@ -332,6 +333,32 @@ function roleLabelField(payload: Record<string, unknown>, key: string): string |
   return roleLabel
 }
 
+function moduleRoleLabelPayload(value: unknown): string {
+  if (!isPlainObject(value)) {
+    throw new HttpError(400, '模块角色显示备注请求必须是对象')
+  }
+
+  const fields = Object.keys(value)
+  if (fields.length !== 1 || fields[0] !== 'roleLabel') {
+    throw new HttpError(400, '模块角色显示备注请求只能包含 roleLabel')
+  }
+
+  if (value.roleLabel == null) {
+    return ''
+  }
+
+  if (typeof value.roleLabel !== 'string') {
+    throw new HttpError(400, '模块角色显示备注必须是文本')
+  }
+
+  const roleLabel = value.roleLabel.trim()
+  if (roleLabel.length > 40) {
+    throw new HttpError(400, '模块角色显示备注最多 40 个字符')
+  }
+
+  return roleLabel
+}
+
 function accountTypeField(payload: Record<string, unknown>, key: string): AccountType | null {
   if (!hasOwnField(payload, key)) {
     return null
@@ -422,6 +449,16 @@ function stokaStatusField(payload: Record<string, unknown>, key: string): StokaL
   }
 
   throw new HttpError(400, 'Stoka 本地状态无效')
+}
+
+function sealStatusField(payload: Record<string, unknown>, key: string): SealLocalStatus {
+  const value = payload[key]
+
+  if (value === 'active' || value === 'inactive') {
+    return value
+  }
+
+  throw new HttpError(400, 'Seal 本地状态无效')
 }
 
 function formDeskRoleField(payload: Record<string, unknown>, key: string): FormDeskRole {
@@ -1283,7 +1320,13 @@ async function sealAccessStatus(
     })
   }
 
-  const status = result.data?.status === 'inactive' ? 'inactive' : result.data ? 'active' : null
+  const status = result.data
+    ? currentAccount.isPlatformAdmin
+      ? 'active'
+      : result.data.status === 'inactive'
+        ? 'inactive'
+        : 'active'
+    : null
 
   return moduleAccessStatus({
     accountStatus: currentAccount.status,
@@ -2380,6 +2423,22 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     }))
   })
 
+  app.put('/api/passauth/accounts/:id/business-permissions/seal/status', async (request, response) => {
+    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
+    const payload = isPlainObject(request.body) ? request.body : {}
+    response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
+      if (!moduleAdminClient?.setSealStatus) throw new HttpError(503, 'Seal 账号状态接口未配置')
+      assertModulePermissionsEditable(account, 'Seal')
+      if (stringField(payload, 'confirmation') !== account.username) {
+        throw new HttpError(400, '请确认目标账号用户名')
+      }
+      return moduleAdminClient.setSealStatus(account.id, {
+        ...moduleMutationActorInput(actor, account),
+        status: sealStatusField(payload, 'status'),
+      })
+    }))
+  })
+
   app.put('/api/passauth/accounts/:id/business-permissions/seal/page-permissions', async (request, response) => {
     const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
     const payload = isPlainObject(request.body) ? request.body : {}
@@ -2594,6 +2653,42 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       }
       return committedGrant
     })
+    response.json({ grant })
+  })
+
+  app.put('/api/passauth/accounts/:id/module-grants/:moduleKey/role-label', async (request, response) => {
+    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
+    const moduleKey = moduleKeyFromParam(request.params.moduleKey)
+    const roleLabel = moduleRoleLabelPayload(request.body)
+    const grant = await serializeExistingAdminAccountMutation(
+      requestActor.id,
+      request.params.id,
+      async (lockedAccount, actor) => {
+        const profileSyncTarget = repository.getProfileSyncTarget(lockedAccount.id)
+        if (!profileSyncTarget) throw new HttpError(404, '共享账号不存在')
+
+        const account = profileSyncTarget.account
+        const previousGrant = repository.getModuleGrant(account.id, moduleKey)
+        return repository.setModuleGrantWithAudit(
+          account.id,
+          moduleKey,
+          previousGrant.enabled,
+          roleLabel,
+          { profile: profileSyncTarget.snapshot, previousGrant },
+          {
+            actorAccountId: actor.id,
+            targetAccountId: account.id,
+            action: 'update_module_role_label',
+            moduleKey,
+            detail: {
+              username: account.username,
+              roleLabel,
+            },
+          },
+        )
+      },
+    )
+
     response.json({ grant })
   })
 

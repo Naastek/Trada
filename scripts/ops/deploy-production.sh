@@ -284,6 +284,10 @@ if ! cmp -s "$archived_controller" scripts/ops/deploy-production-remote.sh; then
   echo 'Working-tree deploy controller differs from the confirmed commit; commit or discard it before deployment.' >&2
   exit 1
 fi
+# Resolve from the confirmed archive's generator and Git objects, never local edits.
+node "$tmpdir/scripts/release/resolve-release-metadata.mjs" \
+  --repo-root "$repo_root" --revision "$confirmed_head" --write "$tmpdir/.trada-release.json"
+[[ -s "$tmpdir/.trada-release.json" ]] || { echo 'Release metadata was not generated.' >&2; exit 1; }
 release_token="$(git rev-parse --short=12 "$confirmed_head")-$(date -u +%Y%m%dT%H%M%SZ)-$$"
 
 ssh_key_encoded="$(encode_arg "$ssh_key")"
@@ -412,6 +416,7 @@ remote_values=(
   "$richer_backup_dir"
   "$calculator_web_root"
   "$calculator_sqlite_path"
+  "$confirmed_head"
 )
 encoded_remote_values=()
 for value in "${remote_values[@]}"; do

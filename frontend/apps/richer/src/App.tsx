@@ -55,7 +55,7 @@ import {
   SelectField,
   TextAreaField,
 } from "@trada/ui/form";
-import { PageActions, Stack } from "@trada/ui/layout";
+import { PageActions, Stack, TableActions } from "@trada/ui/layout";
 import { ScrollArea } from "@trada/ui/scrollArea";
 import { AppShell, MobileMenuLogoutAction } from "@trada/ui/shell";
 import { notifySessionRevoked, useIdleSessionGuard } from "@trada/ui/sessionGuard";
@@ -609,7 +609,14 @@ function businessPortfolioFilterOptions(boot: Bootstrap) {
   }));
 }
 function labelOfRole(role: Bootstrap["actor"]["role"]) {
-  return role === "sales" ? "销售助理" : role === "finance" ? "操盘负责人" : "管理员";
+  return role === "sales" ? "业务员" : role === "finance" ? "财务" : "管理员";
+}
+
+function roleSummary(actor: Bootstrap['actor']) {
+  if (actor.isPlatformAdmin) return '平台管理员 · 全局范围'
+  if (actor.role === 'sales') return '业务员 · 本人业务范围'
+  if (actor.role === 'finance') return '财务 · 全局业务范围'
+  return '管理员 · 全局范围'
 }
 
 function defaultViewForRole(role: Bootstrap["actor"]["role"]): View {
@@ -880,12 +887,7 @@ export default function App() {
     </nav>
   );
   const title = NAV.find((item) => item.view === view)?.label ?? "Richer";
-  const roleLabel =
-    boot.actor.role === "sales"
-      ? "销售助理 · 本人业务范围"
-      : boot.actor.role === "finance"
-      ? "操盘负责人 · 全局业务范围"
-      : "管理员 · 全局范围";
+  const roleLabel = roleSummary(boot.actor);
   const openWorkflow = (next: Selection) => {
     const rowAnchor = document.querySelector<HTMLElement>("[data-menu-open='true']");
     const activeElement = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -1564,7 +1566,7 @@ function GlobalLedgerView({
   };
   return (
     <Stack>
-      <Panel title="全局台账" hint="跨业务检索原始记录；每条记录都可回到所属业务继续处理。">
+      <Panel title="全局台账" titleHint="跨业务检索原始记录；每条记录都可回到所属业务继续处理。">
         <p className="richer-ledger-description">{tab === "contracts" ? "合同：查签约主体、采销关系和执行准备情况。价格时间轴在具体业务的“合同与价格”中查看。" : tab === "orders" ? "订单：查已登记的履行数量、执行日期和冻结的采销价格，核对经营结果的来源。" : "对账：查各合同的应收应付周期、确认状态和未结清事项；实际收付款仍以凭证为准。"}</p>
         <div className="richer-map-tabs" role="tablist" aria-label="全局台账分类">
           {tabs.map((item) => <button id={`richer-global-ledger-tab-${item.value}`} key={item.value} role="tab" type="button" aria-controls={`richer-global-ledger-panel-${item.value}`} aria-selected={tab === item.value} tabIndex={tab === item.value ? 0 : -1} onClick={() => onTabChange(item.value)} onKeyDown={(event) => onKeyDown(event, item.value)}>{item.label}</button>)}
@@ -1823,7 +1825,7 @@ function BusinessScopeOverview({ boot, deals, title, portfolio, customerGroup, o
   return <section className="richer-deal-workspace richer-scope-workspace" aria-label="集团与业务组详情">
     <header className="richer-deal-workspace__header">
       <div className="richer-deal-workspace__identity"><div><span className="richer-eyebrow">{portfolio ? `${customerGroup?.name ?? boot.customerGroups.find((group) => group.id === portfolio.customerGroupId)?.name ?? "客户集团"} / 业务组` : customerGroup ? "客户集团" : "业务总览"}</span><h2>{title}</h2><p>具体业务、合同准备情况与经营分析</p></div>
-      <div className="richer-inline-actions">{portfolio && boot.capabilities.manageBusinessPortfolios ? <TextAction onClick={() => openDelete({ kind: "portfolios", id: portfolio.id, name: portfolio.name })}>删除业务组</TextAction> : !portfolio && customerGroup && boot.capabilities.manageMasterData ? <TextAction onClick={() => openDelete({ kind: "customerGroups", id: customerGroup.id, name: customerGroup.name })}>删除客户集团</TextAction> : null}{portfolio && boot.capabilities.manageBusinessPortfolios ? <TextAction onClick={() => onOpen({ kind: "businessPortfolioEdit", businessPortfolio: portfolio })}>编辑业务组</TextAction> : null}{portfolio?.status === "active" && boot.capabilities.createDeals ? <Button onClick={() => onOpen({ kind: "deal", businessPortfolio: portfolio })}>新建具体业务</Button> : !portfolio && customerGroup && boot.capabilities.createBusinessPortfolios ? <Button onClick={() => onOpen({ kind: "businessPortfolio", customerGroup })}>新建业务组</Button> : null}</div></div>
+      <PageActions>{portfolio && boot.capabilities.manageBusinessPortfolios ? <Button onClick={() => onOpen({ kind: "businessPortfolioEdit", businessPortfolio: portfolio })}>编辑业务组</Button> : null}{portfolio?.status === "active" && boot.capabilities.createDeals ? <Button icon={<Plus size={15} />} onClick={() => onOpen({ kind: "deal", businessPortfolio: portfolio })}>新建具体业务</Button> : !portfolio && customerGroup && boot.capabilities.createBusinessPortfolios ? <Button icon={<Plus size={15} />} onClick={() => onOpen({ kind: "businessPortfolio", customerGroup })}>新建业务组</Button> : null}</PageActions></div>
     </header>
     <div className="richer-deal-workspace__body">
       <div className="richer-scope-facts" aria-label="业务范围统计"><span><strong>{deals.length}</strong> 笔业务（进行中 {deals.filter((deal) => deal.status === "active").length}）</span><span><strong>{contracts.length}</strong> 份合同</span><span><strong>{orders.length}</strong> 笔订单</span><span><strong>{settlements.length}</strong> 个对账周期</span></div>
@@ -1842,6 +1844,7 @@ function BusinessScopeOverview({ boot, deals, title, portfolio, customerGroup, o
           <td>{full.length ? full.map((row, index) => <div className="richer-scope-result" key={`${row.currency}-${row.quantityUnit}-${index}`}><span>{row.currency} · {row.quantityUnit} · {row.coverage === "complete" ? "覆盖完整" : "覆盖不完整"}</span><strong>{row.contributionMarginAmount === null ? "利润待补齐证据" : `预计利润 ${formatAmount(row.contributionMarginAmount, row.currency)}`}</strong>{row.warnings.length || row.notes.length ? <details><summary>依据与缺口</summary><ul>{[...row.notes, ...row.warnings].map((note, i) => <li key={i}>{note}</li>)}</ul></details> : null}</div>) : <span className="richer-cell-muted">暂无合同测算，待补齐生效采销合同及执行依据</span>}</td></tr>;
       })}</tbody></Table> : <EmptyState title="当前范围暂无具体业务" message="可选择其他集团或业务组；有权限时在业务组下新建具体业务。" />}
     </div>
+    {(portfolio && boot.capabilities.manageBusinessPortfolios) || (!portfolio && customerGroup && boot.capabilities.manageMasterData) ? <footer className="richer-scope-management" aria-label="范围管理操作"><PageActions>{portfolio ? <Button variant="danger" icon={<Trash2 size={15} />} onClick={() => openDelete({ kind: "portfolios", id: portfolio.id, name: portfolio.name })}>删除业务组</Button> : customerGroup ? <Button variant="danger" icon={<Trash2 size={15} />} onClick={() => openDelete({ kind: "customerGroups", id: customerGroup.id, name: customerGroup.name })}>删除客户集团</Button> : null}</PageActions></footer> : null}
   </section>;
 }
 
@@ -3147,7 +3150,7 @@ function ContractsView({
         {actionMenuLinks.map((link) => {
           const counterpartId = actionMenuContract.direction === "purchase" ? link.saleContractId : link.purchaseContractId;
           const counterpart = boot.legalContracts.find((contract) => contract.id === counterpartId);
-          return <div key={link.id}><span>{counterpart?.contractNumber ?? "对向合同"}</span>{!lifecycleLocked && boot.capabilities.manageContracts ? <Button role="menuitem" variant="secondary" onClick={async () => {
+          return <div key={link.id}><span>{counterpart?.contractNumber ?? "对向合同"}</span>{!lifecycleLocked && boot.capabilities.manageContracts ? <Button role="menuitem" variant="danger" onClick={async () => {
             closeActionMenu(false);
             openDelete({ kind: "contractLinks", id: link.id, name: `${actionMenuContract.contractNumber} / ${counterpart?.contractNumber ?? "对向合同"}` });
           }}>解除关系</Button> : null}</div>;
@@ -3298,7 +3301,7 @@ function ContractsView({
         </Table>
         {menu}
         </>}
-        {deal && onNavigateToGlobalLedger ? <div className="richer-inline-actions"><TextAction onClick={onNavigateToGlobalLedger}>跨业务查询全部合同</TextAction></div> : null}
+        {deal && onNavigateToGlobalLedger ? <PageActions><Button onClick={onNavigateToGlobalLedger}>跨业务查询全部合同</Button></PageActions> : null}
       </Panel>
       {confirmDialog}
     </Stack>
@@ -3401,7 +3404,7 @@ function SettlementsView({
                 </td>
                 <td>
                   {writable ? (
-                    <div className="richer-inline-actions">
+                    <TableActions>
                       {row.status === "open" || row.status === "reopened" ? (
                         <TextAction
                           onClick={async () => {
@@ -3445,7 +3448,7 @@ function SettlementsView({
                         </TextAction>
                       ) : null}
                       {boot.capabilities.uploadDocuments ? <TextAction onClick={() => onOpen({ kind: "document", period: row })}>上传对账单备份</TextAction> : null}
-                    </div>
+                    </TableActions>
                   ) : boot.capabilities.uploadDocuments ? (
                     <TextAction onClick={() => onOpen({ kind: "document", period: row })}>上传对账单备份</TextAction>
                   ) : (
@@ -4161,7 +4164,7 @@ function WorkflowModal({
           .map((product) => ({ value: product.id, label: product.specification ? `${product.name} · ${product.specification}` : product.name }));
         return <div className="richer-contract-products__row" key={`${index}:${productId}`}>
           <SelectField label={`供应产品 ${index + 1}`} required options={options} value={productId} onChange={(value) => updateContractProduct(index, value)} wrapOptionLabels />
-          <Button aria-label={`移除供应产品 ${index + 1}`} disabled={selectedContractProductIds.length === 1} icon={<Trash2 size={15} />} variant="secondary" onClick={() => removeContractProduct(index)}>移除</Button>
+          <Button aria-label={`移除供应产品 ${index + 1}`} disabled={selectedContractProductIds.length === 1} icon={<Trash2 size={15} />} variant="danger" onClick={() => removeContractProduct(index)}>移除</Button>
         </div>;
       })}
     </div>
@@ -4674,10 +4677,10 @@ function WorkflowModal({
       </FormGrid>
       {addingPartyRole === "customer" ? inlineCustomerGroupEditor : null}
       {addingPartyRole === "customer" && selectedContractDeal?.customerGroupId ? <p className="richer-guidance">当前合同仅可选择“{selectedContractDeal.customerGroupName}”下的往来单位。</p> : null}
-      <div className="richer-inline-actions">
+      <PageActions>
         <Button disabled={inlineSaving} onClick={closeInlinePartyEditor}>取消</Button>
         <Button disabled={inlineSaving || !newPartyName.trim() || (addingPartyRole === "customer" && !(newPartyCustomerGroupId || selectedContractDeal?.customerGroupId))} variant="primary" onClick={() => void createInlineParty()}>{inlineSaving ? "正在保存…" : "保存往来单位"}</Button>
-      </div>
+      </PageActions>
     </div>
   ) : null;
   const inlineOwnEntityEditor = addingOwnEntity ? (
@@ -4689,10 +4692,10 @@ function WorkflowModal({
         {recognitionCreateTarget === "ownEntity" ? <Field label="统一社会信用代码" value={newOwnEntityTaxId} onChange={setNewOwnEntityTaxId} /> : null}
       </FormGrid>
       {recognitionCreateTarget === "ownEntity" ? <p className="richer-guidance">核对后保存并选中。</p> : <p className="richer-guidance">简称和税号可在资料中心补充。</p>}
-      <div className="richer-inline-actions">
+      <PageActions>
         <Button disabled={inlineSaving} onClick={closeInlineOwnEntityEditor}>取消</Button>
         <Button disabled={inlineSaving || !newOwnEntityName.trim()} variant="primary" onClick={() => void createInlineOwnEntity()}>{inlineSaving ? "正在保存…" : recognitionCreateTarget === "ownEntity" ? "保存并选中" : "保存主体"}</Button>
-      </div>
+      </PageActions>
     </div>
   ) : null;
   const inlineTaxRateEditor = addingTaxRate ? (
@@ -5142,7 +5145,7 @@ function WorkflowModal({
                 <DisplayField label="品类" value={selectedProductCategory?.name ?? "选择品名后自动带出"} />
               </FormGrid>
               {inlineCustomerGroupEditor}
-              {addingProduct ? <div className="richer-inline-create richer-inline-create--stacked"><strong>新增产品</strong><p className="richer-guidance">保存后生成产品编号；计量单位在合同中选择。</p><FormGrid><Field label="品名" required value={form.productName} onChange={set("productName")} /><SelectField label="所属品类" required options={productCategoryOptions} value={form.productCategoryId} onChange={(value) => { set("productCategoryId")(value); setAddingCategory(false); }} sortOptions={false} createAction={boot.capabilities.manageMasterData ? { label: "新增品类", onSelect: () => setAddingCategory(true) } : undefined} /><Field label="规格型号" value={form.specification} onChange={set("specification")} /></FormGrid>{addingCategory ? <div className="richer-inline-create"><Field label="新品类名称" required value={newCategory} onChange={setNewCategory} /><Button disabled={!newCategory.trim() || inlineSaving} onClick={() => void createInlineCategory()}>{inlineSaving ? "正在保存…" : "保存品类"}</Button></div> : null}<div className="richer-inline-actions"><Button disabled={inlineSaving} onClick={() => { setAddingProduct(false); setAddingCategory(false); }}>取消</Button><Button disabled={inlineSaving} variant="primary" onClick={() => void createInlineProduct()}>{inlineSaving ? "正在保存…" : "保存产品"}</Button></div></div> : null}
+              {addingProduct ? <div className="richer-inline-create richer-inline-create--stacked"><strong>新增产品</strong><p className="richer-guidance">保存后生成产品编号；计量单位在合同中选择。</p><FormGrid><Field label="品名" required value={form.productName} onChange={set("productName")} /><SelectField label="所属品类" required options={productCategoryOptions} value={form.productCategoryId} onChange={(value) => { set("productCategoryId")(value); setAddingCategory(false); }} sortOptions={false} createAction={boot.capabilities.manageMasterData ? { label: "新增品类", onSelect: () => setAddingCategory(true) } : undefined} /><Field label="规格型号" value={form.specification} onChange={set("specification")} /></FormGrid>{addingCategory ? <div className="richer-inline-create"><Field label="新品类名称" required value={newCategory} onChange={setNewCategory} /><Button disabled={!newCategory.trim() || inlineSaving} onClick={() => void createInlineCategory()}>{inlineSaving ? "正在保存…" : "保存品类"}</Button></div> : null}<PageActions><Button disabled={inlineSaving} onClick={() => { setAddingProduct(false); setAddingCategory(false); }}>取消</Button><Button disabled={inlineSaving} variant="primary" onClick={() => void createInlineProduct()}>{inlineSaving ? "正在保存…" : "保存产品"}</Button></PageActions></div> : null}
             </fieldset>
             <fieldset className="richer-form-section">
               <legend>责任归属</legend>

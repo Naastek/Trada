@@ -21,7 +21,6 @@
 .richer-input-draft-row { align-items: center; border: 1px solid var(--trada-border, #d8dee9); border-radius: 8px; display: flex; gap: 16px; justify-content: space-between; padding: 12px; }
 .richer-input-draft-row > div:first-child { display: grid; gap: 4px; min-width: 0; }
 .richer-input-draft-row span, .richer-input-draft-row small { color: var(--trada-text-muted, #677286); overflow-wrap: anywhere; }
-.richer-input-draft-row__actions { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; }
 .richer-input-draft-row__submitting { color: var(--trada-text-muted, #677286); font-size: 13px; margin: 0; max-width: 220px; }
 .richer-input-draft-status { color: var(--trada-text-muted, #677286); font-size: 13px; margin: 0; }
 .richer-input-draft-status--pending { color: #9a6700; }

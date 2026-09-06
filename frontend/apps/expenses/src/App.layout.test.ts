@@ -31,7 +31,8 @@ describe('Expenses workbench desktop layout', () => {
   })
 
   it('keeps compact file rows aligned without empty leading gutters', () => {
-    expect(css).toMatch(/\.workbench-queue__row \{[^}]*grid-template-columns: 22px minmax\(0, 1fr\) 26px;[^}]*column-gap: 3px;/)
+    // The text delete action must size to its complete label rather than an icon-width slot.
+    expect(css).toMatch(/\.workbench-queue__row \{[^}]*grid-template-columns: 22px minmax\(0, 1fr\) auto;[^}]*column-gap: 3px;/)
     expect(css).toMatch(/\.workbench-queue__item \{[^}]*grid-template-columns: 22px minmax\(0, 1fr\) auto;[^}]*gap: 5px;[^}]*padding: 8px 2px;/)
     expect(css).toMatch(/\.workbench-queue__index \{[^}]*width: 22px;[^}]*justify-content: center;[^}]*background: var\(--color-surface-alt\);/)
     expect(css).toMatch(/\.workbench-itinerary-list li \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto auto;/)

@@ -98,8 +98,8 @@ const WORKBENCH_SUBVIEWS: Array<{ id: WorkbenchSubview; label: string }> = [
 ]
 const WORKBENCH_SUBVIEW_OPTIONS = WORKBENCH_SUBVIEWS.map(({ id, label }) => ({ value: id, label }))
 
-function stokaRoleLabel(role: string) {
-  return STOKA_ROLE_LABELS[role] ?? role
+function stokaRoleLabel(role: string | undefined) {
+  return role ? STOKA_ROLE_LABELS[role] ?? '角色待确认' : '角色待确认'
 }
 
 function permissionDebugAccountLabel(account: { displayName: string; username: string }) {
@@ -723,7 +723,7 @@ function StokaWorkspace({
         <>
           <div>
             <strong>{user.displayName}</strong>
-            <span>{user.isPlatformAdmin ? '管理员' : user.roleLabel?.trim() || stokaRoleLabel(user.role)}</span>
+            <span>{`${user.isPlatformAdmin ? '平台管理员' : stokaRoleLabel(user.role)}${user.roleLabel?.trim() ? ` · 备注：${user.roleLabel.trim()}` : ''}`}</span>
           </div>
           <IconButton disabled={loggingOut} icon={<LogOut size={16} />} label="退出" light={false} onClick={() => void logout()} />
         </>

@@ -955,6 +955,11 @@ label {
   overflow: auto;
 }
 
+.module-grant-cell {
+  /* Keep absolute screen-reader descriptions inside the table's scrollport. */
+  position: relative;
+}
+
 .account-table:not(.trada-data-table) {
   border-collapse: collapse;
   font-size: 13px;
@@ -991,12 +996,6 @@ label {
   color: #5a665f;
 }
 
-.table-action-button {
-  min-height: 28px;
-  padding: 4px 8px;
-  font-size: 12px;
-}
-
 .temporary-password-result {
   display: grid;
   gap: 6px;
@@ -1026,11 +1025,7 @@ label {
 }
 
 .link-button,
-.icon-button,
-.icon-text-button,
-.primary-button,
-.secondary-button,
-.danger-button {
+.icon-text-button {
   border-radius: 6px;
   transition:
     background-color 120ms ease,
@@ -1045,11 +1040,7 @@ label {
   padding: 0;
 }
 
-.icon-button,
-.icon-text-button,
-.primary-button,
-.secondary-button,
-.danger-button {
+.icon-text-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1060,29 +1051,9 @@ label {
   font-weight: 700;
 }
 
-.icon-button {
-  width: 32px;
-  padding: 0;
-  background: #ffffff;
-  color: #4e5a54;
-}
-
-.icon-text-button,
-.secondary-button {
+.icon-text-button {
   background: #ffffff;
   color: #23302a;
-}
-
-.primary-button {
-  background: #1f5b3d;
-  border-color: #1f5b3d;
-  color: #ffffff;
-}
-
-.danger-button {
-  background: #8f2e24;
-  border-color: #8f2e24;
-  color: #ffffff;
 }
 
 .status-pill {
@@ -1350,6 +1321,17 @@ label {
 .permission-module-stack {
   display: grid;
   gap: 16px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.account-password-gate {
+  display: block;
+  margin-top: 4px;
+  color: var(--color-text-secondary);
+  font-size: 11px;
 }
 
 .permission-module-card-header {
@@ -2275,4 +2257,11 @@ label {
   .passauth-sidebar-nav {
     grid-template-columns: 1fr;
   }
+}
+
+.permission-draft-label {
+  margin-left: 8px;
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  font-weight: 500;
 }

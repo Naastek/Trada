@@ -936,7 +936,12 @@ describe('Workbench', () => {
     await uploadFile()
 
     openDetail(autoItem.original_filename)
-    fireEvent.click(screen.getByRole('button', { name: `删除文件：${autoItem.original_filename}` }))
+    const fileManagement = screen.getByText('文件管理').closest('.workbench-detail__management')
+    expect(fileManagement).toBeInTheDocument()
+    if (!(fileManagement instanceof HTMLElement)) throw new Error('未找到文件管理区')
+    const removeButton = within(fileManagement).getByRole('button', { name: `删除文件：${autoItem.original_filename}` })
+    expect(removeButton).toHaveClass('danger-button')
+    fireEvent.click(removeButton)
     expect(await screen.findByRole('heading', { name: '删除发票' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '删除发票' }))
 
@@ -966,7 +971,9 @@ describe('Workbench', () => {
     api.fetchBatch.mockResolvedValueOnce({ batch, items: [autoItem, exceptionItem], exceptions: [exception] }).mockResolvedValueOnce(afterDelete)
     await uploadFile()
 
-    fireEvent.click(screen.getByRole('button', { name: `从分类审核删除：${autoItem.original_filename}` }))
+    const deleteButton = screen.getByRole('button', { name: `从分类审核删除：${autoItem.original_filename}` })
+    expect(deleteButton).toHaveClass('text-action--danger')
+    fireEvent.click(deleteButton)
     fireEvent.click(await screen.findByRole('button', { name: '删除发票' }))
 
     await waitFor(() => expect(api.deleteBatchItem).toHaveBeenCalledWith(batch.id, autoItem.id))

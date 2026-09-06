@@ -42,7 +42,7 @@ Recommended static asset targets:
 
 ```txt
 frontend/apps/platform/dist -> /path/to/passauth-web/
-frontend/apps/platform/static -> /path/to/trada-selector/
+frontend/apps/platform/dist-selector -> /path/to/trada-selector/
 frontend/apps/formdesk/dist -> /path/to/trada-web-roots/formdesk/
 frontend/apps/stoka/dist    -> /path/to/trada-web-roots/stoka/
 frontend/apps/seal/dist     -> /path/to/trada-web-roots/seal/

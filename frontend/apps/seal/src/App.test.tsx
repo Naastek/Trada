@@ -215,6 +215,13 @@ describe('Seal workspace', () => {
     expect(appSource).not.toContain('className="text-action"')
   })
 
+  it('uses shared danger actions and compact groups for destructive Seal actions', () => {
+    expect(appSource).toContain("import { TableActions } from '@trada/ui/layout'")
+    expect(appSource).toContain('<TextAction danger disabled={isSaving} onClick={() => void removeFeishuIdentity(link.id)}>解除</TextAction>')
+    expect(appSource).toContain('<TextAction danger disabled={isSaving} onClick={() => setFeishuStampRows((current) => current.filter((item) => item.rowId !== row.rowId))}>删除</TextAction>')
+    expect(appSource).toContain('<TableActions><TextAction onClick={() => setFeishuIdentityForm')
+  })
+
   it('uses the shared table empty state for every empty Seal data table', () => {
     expect(appSource).toContain("import { TableEmptyState } from '@trada/ui/table'")
     expect((appSource.match(/<TableEmptyState/g) ?? [])).toHaveLength(3)
@@ -816,7 +823,7 @@ describe('Seal workspace', () => {
     expect(screen.queryByLabelText('OA 流程号')).not.toBeInTheDocument()
   })
 
-  it('shows the canonical administrator label for a PassAuth platform administrator', async () => {
+  it('gives a PassAuth platform administrator precedence and preserves its label as a remark', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({
       ...bootstrap,
       currentUser: {
@@ -831,9 +838,25 @@ describe('Seal workspace', () => {
 
     const footer = container.querySelector('.sidebar-footer')
     expect(footer).not.toBeNull()
-    expect(within(footer as HTMLElement).getByText('管理员')).toBeInTheDocument()
-    expect(within(footer as HTMLElement).queryByText('用印管理员')).not.toBeInTheDocument()
-    expect(within(footer as HTMLElement).queryByText('平台管理员 · 公共印章维护')).not.toBeInTheDocument()
+    expect(within(footer as HTMLElement).getByText('平台管理员 · 备注：用印管理员')).toBeInTheDocument()
+  })
+
+  it('uses the Seal profile role instead of inferring an administrator from granular permissions', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({
+      ...bootstrap,
+      currentUser: {
+        ...bootstrap.currentUser,
+        isPlatformAdmin: false,
+        role: 'operator',
+        effectivePermissionKeys: ['page.workbench', 'asset.stamp.manage'],
+        roleLabel: '资产协作',
+      },
+    })))
+
+    const { container } = render(<App />)
+    expect(await screen.findByRole('heading', { name: '工作台' })).toBeInTheDocument()
+    const footer = container.querySelector('.sidebar-footer')
+    expect(within(footer as HTMLElement).getByText('Seal 用印员 · 备注：资产协作')).toBeInTheDocument()
   })
 
   it('routes unauthenticated users to PassAuth instead of showing the Seal blocked page', async () => {

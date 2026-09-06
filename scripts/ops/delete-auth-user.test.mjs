@@ -602,6 +602,15 @@ async function writeCommittedDeployGitFixture(binDir) {
   const repository = path.join(path.dirname(binDir), 'deploy-repository')
   await mkdir(path.join(repository, 'scripts', 'ops'), { recursive: true })
   await mkdir(path.join(repository, 'docs', 'ops'), { recursive: true })
+  await mkdir(path.join(repository, 'scripts', 'release'), { recursive: true })
+  // Keep transport tests isolated; real-Git release resolver tests cover metadata semantics.
+  await writeFile(path.join(repository, 'scripts/release/resolve-release-metadata.mjs'), `
+    import { writeFileSync } from 'node:fs';
+    const args = process.argv.slice(2);
+    writeFileSync(args[args.indexOf('--write') + 1], JSON.stringify({
+      source: { commit: args[args.indexOf('--revision') + 1], dirty: false }
+    }));
+  `)
   await Promise.all([
     readFile('package.json').then((contents) => writeFile(path.join(repository, 'package.json'), contents)),
     readFile(new URL('./deploy-production.sh', import.meta.url)).then((contents) => (
@@ -6673,14 +6682,15 @@ exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} $
     const remoteCommand = sshArgs.at(-1) ?? ''
     const encodedArgs = remoteCommand.match(/deploy-production-remote\.sh" ([A-Za-z0-9+/= ]+)$/)?.[1].split(' ') ?? []
     const decodedArgs = encodedArgs.map((value) => Buffer.from(value, 'base64').toString('utf8'))
-    assert.equal(decodedArgs.length, 31)
+    assert.equal(decodedArgs.length, 32)
     assert.deepEqual(decodedArgs.slice(0, 16), activeRemoteValues)
     assert.match(decodedArgs[16], /^[a-f0-9]+-[0-9]{8}T[0-9]{6}Z-[0-9]+$/)
     assert.equal(decodedArgs[17], 'https://public.example.invalid')
     assert.deepEqual(decodedArgs.slice(18, 22), expensesValues)
     assert.deepEqual(decodedArgs.slice(22, 25), [remoteValues[5], remoteValues[14], remoteValues[15]])
     assert.deepEqual(decodedArgs.slice(25, 29), richerValues)
-    assert.deepEqual(decodedArgs.slice(29), calculatorValues)
+    assert.deepEqual(decodedArgs.slice(29, 31), calculatorValues)
+    assert.equal(decodedArgs[31], committedDeploy.head)
 
     const rsyncSshArgs = (await readFile(rsyncSshCapturePath)).toString('utf8').split('\0').filter(Boolean)
     assert.deepEqual(rsyncSshArgs.slice(0, 5), ['-i', keyPath, '-p', '2222', 'deploy@example.invalid'])

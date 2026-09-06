@@ -79,6 +79,8 @@ export interface SealPermissionProfile {
   updatedAt: unknown
 }
 
+export type SealLocalStatus = 'active' | 'inactive'
+
 export interface RicherPermissionProfile {
   authUserId: string
   id: string
@@ -303,6 +305,16 @@ export interface ModuleAdminClient {
     authUserId: string,
     input: {
       role: string
+      actorAuthUserId: string
+      actorUsername?: string
+      actorDisplayName?: string
+      targetIsPlatformAdmin: boolean
+    },
+  ): Promise<{ profile: SealPermissionProfile; pagePermissions?: ModulePagePermissionState }>
+  setSealStatus?(
+    authUserId: string,
+    input: {
+      status: SealLocalStatus
       actorAuthUserId: string
       actorUsername?: string
       actorDisplayName?: string
@@ -1270,6 +1282,23 @@ export function createHttpModuleAdminClient({
         requireSealBaseUrl(),
         normalizedInternalToken,
         `/users/${encodeURIComponent(authUserId)}/role`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(input),
+        },
+      )
+      const permissions = normalizeSealPermissions(response)
+      return {
+        profile: permissions.profile as SealPermissionProfile,
+        pagePermissions: permissions.pagePermissions,
+      }
+    },
+
+    async setSealStatus(authUserId, input) {
+      const response = await requestJson<unknown>(
+        requireSealBaseUrl(),
+        normalizedInternalToken,
+        `/users/${encodeURIComponent(authUserId)}/status`,
         {
           method: 'PUT',
           body: JSON.stringify(input),

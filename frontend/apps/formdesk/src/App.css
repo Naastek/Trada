@@ -445,10 +445,7 @@ button {
   font-weight: 650;
 }
 
-.primary-button,
-.secondary-button,
 .field-action,
-.icon-button,
 .table-action,
 .tab,
 .nav-item {
@@ -457,20 +454,6 @@ button {
   transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
 }
 
-.primary-button {
-  min-height: 34px;
-  padding: 0 14px;
-  background: var(--color-brand-strong);
-  color: var(--color-brand-contrast);
-  font-weight: 700;
-}
-
-.primary-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
-}
-
-.secondary-button,
 .field-action {
   min-height: 32px;
   padding: 0 10px;
@@ -2983,8 +2966,6 @@ button {
   .form-actions .primary-button,
   .form-actions .secondary-button,
   .field-action,
-  .primary-button,
-  .secondary-button,
   .tab,
   .signing-add-group .secondary-button {
     min-height: 44px;

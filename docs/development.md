@@ -54,6 +54,33 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)" #
 
 App 的 `build` 是可独立调用的完整接口，会先构建自身依赖的共享 package；根级 `build:web`、`build:api` 和 `build:workspaces` 会统一准备共享 package，再通过各 App 的 `build:workspace` 只编译当前 workspace，避免在一次聚合构建中重复编译相同依赖。`build:workspace` 有“共享依赖已经构建”的前置条件，只供根级聚合任务和受控构建工具调用，日常单 App 构建仍使用 `npm run build`。
 
+## 版本追溯
+
+界面版本由 `scripts/release/resolve-release-metadata.mjs` 根据 Git 提交生成，七个前端通过共享 Vite 插件注入同一份构建标识。无需逐个修改 `package.json`、版本常量或快照；npm 包版本不是界面发布版本。
+
+- 从 `packages/shared/releaseVersionPolicy.json` 的固定基线开始，逐个处理主线提交，按实际文件与共享依赖识别受影响 App；默认增加 patch，`feat:` / `feat(scope):` 增加 minor，`!` 或 `BREAKING CHANGE:` 增加 major。平台版本按同次提交最高级别同步递增，未受影响 App 保留原版本。
+- 同一提交重复构建得到同一编号；同一版本由完整提交号追溯。工作区有未提交的有效变更时，本地页面显示预计修订号和“开发”，记录工作区指纹，不冒充正式发布。修改完成后重启开发服务或重新构建以刷新构建标识。
+- 从原 `1.0.0` 引入后至新机制基线的历史提交，保留原始日期、提交号、摘要与影响 App，标为“历史未编号”。这些提交既不补造曾经发布的版本，也不充当部署成功证据。
+- 点击桌面侧栏分隔线上方的版本号查看当前 App 记录；登录页及应用切换器显示平台版本。每个前端构建输出的 `release-metadata.json` 只包含当前构建和 App 标识，供独立核对；浏览器仅包含当前 App 最近 100 条记录并说明总数，完整历史留在发布归档和本地生成器输出中。
+- 正式发布由已确认提交内的生成器读取该提交的 Git 记录，将 `.trada-release.json` 写入临时归档。服务器的无 Git 构建必须验证归档元数据；缺失、损坏或与确认提交不一致时拒绝构建，禁止静默退回 `1.0.0`。生成后的应用切换器位于 `frontend/apps/platform/dist-selector/`，源模板保持不变。
+
+查看本地开发版本及历史（不提交、不部署）：
+
+```bash
+node scripts/release/resolve-release-metadata.mjs --include-working-tree --json
+```
+
+本地构建 Stoka / Richer 容器时，从干净、已提交的检出运行隔离构建入口：
+
+```bash
+node scripts/release/build-container-release.mjs --app stoka
+# Richer 使用 --app richer；可用 --tag 指定镜像标签，--target build 只验证构建阶段。
+```
+
+该入口准备版本元数据后，从同一提交生成临时 Git 归档作为 Docker 上下文；后续工作区修改不会混入镜像，结束后清理临时目录。它不会提交或部署，默认镜像标签为 `trada-<app>:<短提交>`。有未提交修改时拒绝，并使此前生成的版本元数据失效。`prepare-container-release.mjs` 只负责元数据准备，不能保证后续可变工作区的源码一致性；不要绕过隔离入口直接从工作区执行 compose build。无元数据的 Docker 构建会拒绝执行。本地未提交修改的验收使用 `npm run dev:<app-key>`，界面明确显示开发状态。
+
+版本引擎的真实 Git 回归由共享包测试执行；Vite 注入和切换器一致性测试由 `test:tooling` 执行。修改版本生成策略时必须同时验证单 App、共享依赖、合并、重复构建、开发状态和无 Git 发布归档。
+
 ## 提交、CI 与生产发布
 
 commit、push、部署彼此独立，commit 不会触发或授权生产部署。只有用户明确授权生产发布时，才可运行唯一正式入口：
