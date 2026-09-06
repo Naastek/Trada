@@ -4,6 +4,7 @@ export type RicherRole = 'admin' | 'finance' | 'sales'
 export type PartyRole = 'customer' | 'supplier' | 'carrier'
 export type RecognitionDocumentType = 'contract' | 'addendum' | 'quotation' | 'order'
 export type Currency = 'CNY' | 'USD' | 'HKD' | 'EUR'
+export type CustomerTitleReference = { id: string; name: string; customerPartyId: string; status: 'active' | 'inactive' }
 export type Category = { id: string; name: string; status: 'active' | 'inactive' }
 export type OwnEntity = { id: string; name: string; shortName: string | null; taxId: string | null; status: 'active' | 'inactive'; createdAt: string; updatedAt: string }
 export type Product = { id: string; code: string; name: string; categoryId: string; specification: string | null; status: 'active' | 'inactive'; createdAt: string; updatedAt: string }
@@ -79,7 +80,7 @@ export type ContractCommercialInput = { ownEntityId: string; partyId: string; pr
 export type ExecutionBasisInput = { basisNumber: string; sourceType: ExecutionBasis['sourceType']; purpose?: ExecutionBasis['purpose']; targetBasisId?: string; quantity?: string; quantityUnit?: string; validFrom?: string; validTo?: string; currency?: Currency; pricingMode?: 'unit_price' | 'total_amount'; unitPrice?: string; totalAmount?: string; taxBasis?: 'tax_inclusive' | 'tax_exclusive'; taxRate?: string; priceBasis?: 'delivered' | 'ex_works'; paymentDays?: number; priceStartDate?: string; priceEndDate?: string; changeReason?: string; saveAsDraft?: boolean }
 export type EvidenceFilePayload = { fileName: string; mimeType: string; base64: string }
 
-export type Bootstrap = { actor: Actor; capabilities: Capabilities; contractRecognition: { provider: 'qwen'; model: string } | null; currencies: Currency[]; taxBasisRequired: true; profiles: OwnerProfile[]; customerGroups: CustomerGroup[]; businessPortfolios: BusinessPortfolio[]; businessPortfoliosSupported: boolean; parties: Party[]; categories: Category[]; ownEntities: OwnEntity[]; products: Product[]; deals: TradeDeal[]; legalContracts: LegalContract[]; contractLinks: ContractLink[]; otherCosts: OtherCostItem[]; executions: Execution[]; freightOrders: FreightOrder[]; settlementPeriods: SettlementPeriod[]; documents: BusinessDocument[]; reporting: ReportingSummary; audit: AuditEvent[] }
+export type Bootstrap = { customerTitles?: CustomerTitleReference[]; actor: Actor; capabilities: Capabilities; contractRecognition: { provider: 'qwen'; model: string } | null; currencies: Currency[]; taxBasisRequired: true; profiles: OwnerProfile[]; customerGroups: CustomerGroup[]; businessPortfolios: BusinessPortfolio[]; businessPortfoliosSupported: boolean; parties: Party[]; categories: Category[]; ownEntities: OwnEntity[]; products: Product[]; deals: TradeDeal[]; legalContracts: LegalContract[]; contractLinks: ContractLink[]; otherCosts: OtherCostItem[]; executions: Execution[]; freightOrders: FreightOrder[]; settlementPeriods: SettlementPeriod[]; documents: BusinessDocument[]; reporting: ReportingSummary; audit: AuditEvent[] }
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) { super(message); this.name = 'ApiError' }
@@ -150,6 +151,9 @@ export const richerApi = {
   parties: async () => listEnvelope<Party>(await request<unknown>('/parties'), 'parties'),
   customerGroups: async () => listEnvelope<CustomerGroup>(await request<unknown>('/customer-groups'), 'customerGroups'),
   businessPortfolios: async () => listEnvelope<BusinessPortfolio>(await request<unknown>('/business-portfolios'), 'businessPortfolios'),
+  customerTitleReferences: async () => listEnvelope<CustomerTitleReference>(await request<unknown>('/customer-titles'), 'customerTitles'),
+  deleteCustomerTitle: async (id: string) => request<void>(`/customer-titles/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  deleteBusinessPortfolio: async (id: string) => request<void>(`/business-portfolios/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   createBusinessPortfolio: async (payload: { customerGroupId: string; name: string }) => unwrap<BusinessPortfolio>(await request<unknown>('/business-portfolios', { method: 'POST', body: JSON.stringify(payload) }), 'businessPortfolio'),
   updateBusinessPortfolio: async (id: string, payload: { name: string; status: BusinessPortfolio['status'] }) => unwrap<BusinessPortfolio>(await request<unknown>(`/business-portfolios/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }), 'businessPortfolio'),
   createCustomerGroup: async (payload: { name: string }) => unwrap<CustomerGroup>(await request<unknown>('/customer-groups', { method: 'POST', body: JSON.stringify(payload) }), 'customerGroup'),

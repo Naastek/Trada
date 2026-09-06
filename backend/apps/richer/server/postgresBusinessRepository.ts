@@ -922,6 +922,14 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       return { id, customerGroupId: current.customer_group_id, customerGroupName: current.customer_group_name, name: row.name, status: row.status, createdByAuthUserId: current.created_by_auth_user_id, dealCount: row.deal_count, activeDealCount: row.active_deal_count, createdAt: nowIso(current.created_at), updatedAt: nowIso(row.updated_at) }
     })
   }
+  async deleteBusinessPortfolio(id: string, actor: RicherActor) {
+    return withTransaction(this.pool, async client => {
+      if (!(await client.query('select 1 from business_portfolios where id=$1 for update', [id])).rowCount) throw new HttpError(404, '业务组不存在')
+      if ((await client.query('select 1 from trade_deals where business_portfolio_id=$1 limit 1', [id])).rowCount) throw new HttpError(409, '业务组已有业务引用，不能删除')
+      await client.query('delete from business_portfolios where id=$1', [id])
+      await audit(client, actor, 'business_portfolio.deleted', 'business_portfolio', id)
+    })
+  }
   async createParty(input: CreatePartyInput, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
       if (!Array.isArray(input.roles)) throw new HttpError(400, 'roles 必须是数组')
@@ -1043,6 +1051,14 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       await audit(client, actor, 'customer_title.updated', 'customer_title', id)
       const row = (await client.query<{ id: string; customer_party_id: string; name: string; tax_id: string | null; status: CustomerTitle['status']; created_at: Date; updated_at: Date }>('select * from customer_titles where id=$1', [id])).rows[0]!
       return { id: row.id, customerPartyId: row.customer_party_id, name: row.name, taxId: row.tax_id, status: row.status, createdAt: nowIso(row.created_at), updatedAt: nowIso(row.updated_at) }
+    })
+  }
+  async deleteCustomerTitle(id: string, actor: RicherActor) {
+    return withTransaction(this.pool, async client => {
+      if (!(await client.query('select 1 from customer_titles where id=$1 for update', [id])).rowCount) throw new HttpError(404, '客户抬头不存在')
+      if ((await client.query('select 1 from legal_contracts where customer_title_id=$1 union all select 1 from legal_contract_revisions where customer_title_id=$1 limit 1', [id])).rowCount) throw new HttpError(409, '客户抬头已有合同引用，不能删除')
+      await client.query('delete from customer_titles where id=$1', [id])
+      await audit(client, actor, 'customer_title.deleted', 'customer_title', id)
     })
   }
   async listOwnEntities() {

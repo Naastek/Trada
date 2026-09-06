@@ -5,6 +5,16 @@ import App from './App'
 import { analysisResultsAreCurrent } from './analysisState'
 import { RICHER_TOAST_EVENT } from './toast'
 
+async function confirmGuidedDelete(label: string) {
+  const resolution = await screen.findByRole('dialog', { name: '删除前处理' })
+  const remove = within(resolution).getByRole('button', { name: `删除当前${label}` })
+  await waitFor(() => expect(remove).toBeEnabled())
+  fireEvent.click(remove)
+  const confirmation = await screen.findByRole('dialog', { name: `确认删除${label}` })
+  expect(within(confirmation).getByText(/删除后不可恢复/)).toBeInTheDocument()
+  fireEvent.click(within(confirmation).getByRole('button', { name: '确认永久删除' }))
+}
+
 const actor = { authUserId: 'u-1', username: 'lin', displayName: '林可', role: 'admin' as const, isPlatformAdmin: false }
 const API = '/trada/richer/api'
 const deal = { id: 'd-1', code: 'TD-001', customerGroupId: 'cg-1', customerGroupName: '广州客户集团', customerPartyId: null, customerName: null, businessPortfolioId: 'bp-1', businessPortfolioName: '华南现货', productId: 'prod-1', productName: '标准铜精矿', category: '铜精矿', ownerAuthUserId: 'u-1', committedQuantity: '100.000', executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', currency: 'CNY' as const, status: 'active' as const, currentTermsVersion: 1, terms: [{ version: 1, taxBasis: 'tax_inclusive' as const, purchasePartyId: 'p-s', salePartyId: 'p-c', purchaseUnitPrice: '100', saleUnitPrice: '130', purchaseTaxRate: '9', saleTaxRate: '13', purchasePriceBasis: 'delivered' as const, salePriceBasis: 'delivered' as const, purchasePaymentDays: 0, salePaymentDays: 0, directCosts: [], createdAt: '2026-08-01T00:00:00Z' }], createdAt: '2026-08-01T00:00:00Z', updatedAt: '2026-08-01T00:00:00Z' }
@@ -59,6 +69,7 @@ const responses: Record<string, unknown> = {
   [`${API}/categories`]: { categories: [{ id: 'cat-1', name: '铜精矿', status: 'active' }] },
   [`${API}/own-entities`]: { ownEntities: [{ id: 'oe-1', name: '上海自有贸易有限公司', shortName: '上海自营', taxId: '91310000TEST', status: 'active', createdAt: '', updatedAt: '' }] },
   [`${API}/products`]: { products: [{ id: 'prod-1', code: 'CU-001', name: '标准铜精矿', categoryId: 'cat-1', specification: 'Cu 25%', status: 'active', createdAt: '', updatedAt: '' }, { id: 'prod-2', code: 'CU-002', name: '高品位铜精矿', categoryId: 'cat-1', specification: 'Cu 30%', status: 'active', createdAt: '', updatedAt: '' }] },
+  [`${API}/customer-titles`]: { customerTitles: [] },
   [`${API}/trade-deals`]: { tradeDeals: [deal] }, [`${API}/legal-contracts`]: { legalContracts: [legalContract] }, [`${API}/contract-links`]: { contractLinks: [] }, [`${API}/other-costs`]: { otherCosts: [] }, [`${API}/executions`]: { executions: [execution] }, [`${API}/freight-orders`]: { freightOrders: [] }, [`${API}/settlement-periods`]: { settlementPeriods: [] }, [`${API}/documents`]: { documents: [] },
   [`${API}/reporting/summary`]: { summary: reportingSummary },
   [`${API}/audit`]: { auditEvents: [{ id: 'a-1', action: 'execution.posted', actorAuthUserId: 'u-1', targetType: 'execution', targetId: 'e-1', reason: 'Richer business operation', createdAt: '2026-08-02T00:00:00Z' }] },
@@ -1085,7 +1096,7 @@ describe('Richer management accounting workspace', () => {
     const brand = screen.getAllByText('Richer', { selector: 'strong' })[0].parentElement
     expect(brand).toHaveTextContent('Richer')
     expect(brand).toHaveTextContent('管理会计')
-    for (const path of Object.keys(responses).filter((path) => path !== `${API}/settings/api`)) expect(fetch).toHaveBeenCalledWith(path, expect.any(Object))
+    for (const path of Object.keys(responses).filter((path) => path !== `${API}/settings/api` && path !== `${API}/customer-titles`)) expect(fetch).toHaveBeenCalledWith(path, expect.any(Object))
     expect(screen.getAllByText(/全局范围/).length).toBeGreaterThan(0)
   })
   it('uses the shared desktop sidebar layout and footer chrome', async () => {
@@ -1320,9 +1331,7 @@ describe('Richer management accounting workspace', () => {
     openBusinessLedger()
     fireEvent.click(getBusinessAnalysisRow())
     fireEvent.click(within(await screen.findByRole('menu', { name: '业务 TD-001 操作' })).getByRole('menuitem', { name: '删除业务' }))
-    const dialog = await screen.findByRole('dialog', { name: '确认删除业务' })
-    expect(within(dialog).getByText('仅完全没有条款、合同、订单、对账或文件的空业务可以删除。')).toBeInTheDocument()
-    fireEvent.click(within(dialog).getByRole('button', { name: '确认删除' }))
+    await confirmGuidedDelete('业务')
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/trade-deals/${emptyDeal.id}`, expect.objectContaining({ method: 'DELETE' })))
   })
 
@@ -1898,31 +1907,26 @@ describe('Richer management accounting workspace', () => {
     fireEvent.click(within(await screen.findByRole('menu', { name: '业务 TD-001 操作' })).getByRole('menuitem', { name: '编辑业务' }))
     fireEvent.click(screen.getByRole('button', { name: '删除业务' }))
 
-    const confirmDialog = await screen.findByRole('dialog', { name: '确认删除业务' })
-    expect(within(confirmDialog).getByText(/已有合同、订单、对账或文件时，系统会拒绝删除/)).toBeInTheDocument()
-    fireEvent.click(within(confirmDialog).getByRole('button', { name: '确认删除' }))
+    await confirmGuidedDelete('业务')
 
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/trade-deals/${emptyDeal.id}`, expect.objectContaining({ method: 'DELETE' })))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '编辑业务' })).not.toBeInTheDocument())
-    expect(fetch.mock.calls.filter(([input, init]) => String(input) === `${API}/trade-deals` && !init?.method)).toHaveLength(2)
+    expect(fetch.mock.calls.filter(([input, init]) => String(input) === `${API}/trade-deals` && !init?.method)).toHaveLength(3)
   })
 
-  it('keeps the business editor open when evidence prevents deletion', async () => {
-    const fetch = mockApi({
-      [`DELETE ${API}/trade-deals/${deal.id}`]: new Response(JSON.stringify({ message: '业务已有合同、订单、对账或文件，不能删除' }), { status: 409, headers: { 'content-type': 'application/json' } }),
-    })
+  it('lists protected business references without attempting destructive deletion', async () => {
+    const fetch = mockApi()
     render(<App />)
-
     await screen.findByText('预估经营毛利')
     openBusinessLedger()
     fireEvent.click(getBusinessAnalysisRow())
     fireEvent.click(within(await screen.findByRole('menu', { name: '业务 TD-001 操作' })).getByRole('menuitem', { name: '编辑业务' }))
     fireEvent.click(screen.getByRole('button', { name: '删除业务' }))
-    fireEvent.click(within(await screen.findByRole('dialog', { name: '确认删除业务' })).getByRole('button', { name: '确认删除' }))
-
-    expect(await screen.findByText('业务已有合同、订单、对账或文件，不能删除')).toBeInTheDocument()
-    expect(screen.getByRole('dialog', { name: '编辑业务' })).toBeInTheDocument()
-    expect(fetch).toHaveBeenCalledWith(`${API}/trade-deals/${deal.id}`, expect.objectContaining({ method: 'DELETE' }))
+    const dialog = await screen.findByRole('dialog', { name: '删除前处理' })
+    expect(within(dialog).getByText(/PO-001/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/EX-001/)).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: '删除当前业务' })).toBeDisabled()
+    expect(fetch.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
   })
 
   it('hides stale analysis results when a new filter request fails and keeps retry explicit', async () => {
@@ -1979,31 +1983,27 @@ describe('Richer management accounting workspace', () => {
     expect(screen.getByRole('checkbox', { name: '客户' })).toBeChecked()
   })
   it('deletes draft and formal contracts only after explicit confirmation while retaining archive', async () => {
-    const fetch = mockApi({ [`DELETE ${API}/legal-contracts/${legalContract.id}`]: { ok: true } })
+    const fetch = mockApi({ [`${API}/executions`]: { executions: [] }, [`DELETE ${API}/legal-contracts/${legalContract.id}`]: { ok: true } })
     const firstRender = render(<App />)
     await screen.findByText('预估经营毛利')
     openGlobalLedger()
     openContractActions()
     expect(screen.getByRole('menuitem', { name: '编辑合同草稿' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('menuitem', { name: '删除合同' }))
-    const dialog = await screen.findByRole('dialog', { name: '二次确认删除合同' })
-    expect(within(dialog).getByText(/合同、修订记录、执行依据和已上传资料会一并删除/)).toBeInTheDocument()
-    fireEvent.click(within(dialog).getByRole('button', { name: '确认永久删除' }))
+    await confirmGuidedDelete('合同')
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/legal-contracts/${legalContract.id}`, expect.objectContaining({ method: 'DELETE' })))
-    await waitFor(() => expect(fetch.mock.calls.filter(([input, init]) => String(input) === `${API}/legal-contracts` && !init?.method)).toHaveLength(2))
+    await waitFor(() => expect(fetch.mock.calls.filter(([input, init]) => String(input) === `${API}/legal-contracts` && !init?.method)).toHaveLength(3))
     firstRender.unmount()
     cleanup()
 
     const effective = effectivePurchaseContract
-    const effectiveFetch = mockApi({ [`${API}/legal-contracts`]: { legalContracts: [effective] }, [`DELETE ${API}/legal-contracts/${effective.id}`]: { ok: true } })
+    const effectiveFetch = mockApi({ [`${API}/executions`]: { executions: [] }, [`${API}/legal-contracts`]: { legalContracts: [effective] }, [`DELETE ${API}/legal-contracts/${effective.id}`]: { ok: true } })
     render(<App />)
     await screen.findByRole('table', { name: '合同台账' })
     const effectiveMenu = openContractActions()
     expect(within(effectiveMenu).getByRole('menuitem', { name: '归档合同' })).toBeInTheDocument()
     fireEvent.click(within(effectiveMenu).getByRole('menuitem', { name: '删除合同' }))
-    const effectiveDialog = await screen.findByRole('dialog', { name: '二次确认删除合同' })
-    expect(within(effectiveDialog).getByText(/已有订单、对账、其他成本或其他财务证据时，系统会拒绝删除/)).toBeInTheDocument()
-    fireEvent.click(within(effectiveDialog).getByRole('button', { name: '确认永久删除' }))
+    await confirmGuidedDelete('合同')
     await waitFor(() => expect(effectiveFetch).toHaveBeenCalledWith(`${API}/legal-contracts/${effective.id}`, expect.objectContaining({ method: 'DELETE' })))
   })
   it('edits draft contracts and archives effective contracts without deleting history', async () => {
@@ -2155,7 +2155,7 @@ describe('Richer management accounting workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '登记实际并冲抵' }))
     expect(screen.getByRole('dialog', { name: '登记实际成本并冲抵预估' })).toHaveTextContent('历史流水不会被覆盖')
   })
-  it('shows the backend reason when an executed back-to-back relationship cannot be removed', async () => {
+  it('lists orders that prevent removing a back-to-back relationship', async () => {
     const link = { id: 'cl-used', dealId: deal.id, purchaseContractId: legalContract.id, saleContractId: saleContract.id, createdByAuthUserId: actor.authUserId, createdAt: '2026-08-20T00:00:00Z' }
     const fetch = mockApi({
       [`${API}/legal-contracts`]: { legalContracts: [legalContract, saleContract] },
@@ -2167,9 +2167,12 @@ describe('Richer management accounting workspace', () => {
     openGlobalLedger()
     const menu = openContractActions()
     fireEvent.click(within(menu).getByRole('menuitem', { name: '解除关系' }))
-    fireEvent.click(await screen.findByRole('button', { name: '确认解除' }))
-    expect(await screen.findByText('该背靠背关系已有订单执行记录，不能解除')).toBeInTheDocument()
-    expect(fetch).toHaveBeenCalledWith(`${API}/contract-links/${link.id}`, expect.objectContaining({ method: 'DELETE' }))
+    const resolution = await screen.findByRole('dialog', { name: '删除前处理' })
+    expect(within(resolution).getByText(/EX-001/)).toBeInTheDocument()
+    expect(within(resolution).getByRole('button', { name: '解除当前背靠背关系' })).toBeDisabled()
+    expect(fetch.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
+    fireEvent.click(within(resolution).getByRole('button', { name: '查看 / 编辑当前记录' }))
+    expect(new URLSearchParams(window.location.search).get('tab')).toBe('contracts')
   })
   it('re-uploads and re-recognizes an existing contract before saving a new revision', async () => {
     const recognition = minimalRecognition('PO-001-RECOGNIZED')
@@ -2199,16 +2202,15 @@ describe('Richer management accounting workspace', () => {
     expect(JSON.parse(String(submitRequest.body))).toMatchObject({ action: 'revise_legal_contract' })
   })
   it('deletes a draft contract only after the permanent-delete confirmation', async () => {
-    const fetch = mockApi({ [`DELETE ${API}/legal-contracts/${legalContract.id}`]: {} })
+    const fetch = mockApi({ [`${API}/executions`]: { executions: [] }, [`DELETE ${API}/legal-contracts/${legalContract.id}`]: {} })
     render(<App />)
     await screen.findByText('预估经营毛利')
     openGlobalLedger()
     openContractActions()
     fireEvent.click(screen.getByRole('menuitem', { name: '删除合同' }))
-    expect(screen.getByText('合同、修订记录、执行依据和已上传资料会一并删除，且不可恢复。')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '确认永久删除' }))
+    await confirmGuidedDelete('合同')
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/legal-contracts/${legalContract.id}`, expect.objectContaining({ method: 'DELETE' })))
-    await waitFor(() => expect(fetch.mock.calls.filter(([input, init]) => String(input) === `${API}/legal-contracts` && !init?.method)).toHaveLength(2))
+    await waitFor(() => expect(fetch.mock.calls.filter(([input, init]) => String(input) === `${API}/legal-contracts` && !init?.method)).toHaveLength(3))
   })
   it('shows which contract revision each quotation supports', async () => {
     const quotation = { id: 'doc-quote', fileName: 'quotation-v2.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'quote', storageKey: 'quote', linkedType: 'legal_contract', linkedId: legalContract.id, ownerAuthUserId: actor.authUserId, contractRevisionId: legalContract.revisions[0]!.id, rootDocumentId: 'doc-quote', version: 1, isCurrent: true, documentKind: 'quotation', changeReason: '报价调整', createdAt: '2026-08-01T00:00:00Z' }
@@ -2239,6 +2241,18 @@ describe('Richer management accounting workspace', () => {
     fireEvent.click(screen.getByRole('tab', { name: /品类/ })); expect(screen.getByText('铜精矿')).toBeInTheDocument(); expect(screen.getAllByText('1', { selector: 'td' }).length).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole('tab', { name: /产品信息/ })); expect(screen.getByText('CU-001')).toBeInTheDocument(); expect(screen.getByText('Cu 25%')).toBeInTheDocument()
   })
+  it('opens group cleanup from the business map and includes historical title references', async () => {
+    window.history.replaceState({}, '', '/trada/richer/?view=business&customerGroup=cg-1&layout=tree')
+    mockApi({ [`${API}/customer-titles`]: { customerTitles: [{ id: 'title-old', customerPartyId: 'p-c', name: '历史客户抬头一', status: 'active' }] } })
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: '删除客户集团' }))
+    const dialog = await screen.findByRole('dialog', { name: '删除前处理' })
+    await waitFor(() => expect(within(dialog).queryByText('正在核对关联记录')).not.toBeInTheDocument())
+    const party = within(dialog).getByText(/往来单位：/).closest('li')!
+    fireEvent.click(within(party).getByRole('button', { name: '处理关联' }))
+    expect(within(dialog).getByText('历史客户抬头：历史客户抬头一')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: '删除当前往来单位' })).toBeDisabled()
+  })
   it('deletes an unused master-data record after confirmation', async () => {
     const unusedProduct = { id: 'prod-unused', code: 'PRD-000099', name: '未使用产品', categoryId: 'cat-1', specification: null, status: 'active' as const, createdAt: '', updatedAt: '' }
     const fetch = mockApi({
@@ -2252,9 +2266,7 @@ describe('Richer management accounting workspace', () => {
     fireEvent.click(screen.getByRole('tab', { name: /产品信息/ }))
     const row = screen.getByRole('row', { name: /未使用产品/ })
     fireEvent.click(within(row).getByRole('button', { name: '删除' }))
-    const dialog = await screen.findByRole('dialog', { name: '确认删除产品' })
-    expect(within(dialog).getByText(/只有未被业务、合同、对账或资料链引用/)).toBeInTheDocument()
-    fireEvent.click(within(dialog).getByRole('button', { name: '确认删除' }))
+    await confirmGuidedDelete('产品')
 
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/products/${unusedProduct.id}`, expect.objectContaining({ method: 'DELETE' })))
   })

@@ -94,6 +94,23 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     })
   })
 
+  it('keeps a customer title when it is referenced only by a historical contract revision', async () => {
+    const repository = new PostgresRicherBusinessRepository(pool)
+    const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`
+    const customer = await repository.createParty({ name: `客户抬头历史客户-${suffix}`, roles: ['customer'] }, actor)
+    const title = await repository.createCustomerTitle({ customerPartyId: customer.id, name: `客户抬头历史记录-${suffix}`, taxId: `TITLE-HISTORY-${suffix}` }, actor)
+    const category = await repository.createCategory(`客户抬头历史品类-${suffix}`, actor)
+    const product = await repository.createProduct({ name: `客户抬头历史品名-${suffix}`, categoryId: category.id }, actor)
+    const entity = await repository.createOwnEntity({ name: `客户抬头历史主体-${suffix}` }, actor)
+    const deal = await createTestDeal(repository, { productId: product.id, customerPartyId: customer.id, ownerAuthUserId: actor.authUserId }, actor)
+    const contract = await repository.createLegalContract({ dealId: deal.id, direction: 'sale', contractStructure: 'complete', ownEntityId: entity.id, partyId: customer.id, contractNumber: `SO-TITLE-HISTORY-${suffix}`, currency: 'CNY', quantity: '1.000', quantityUnit: '吨', unitPrice: '2', taxBasis: 'tax_inclusive', taxRate: '13', priceBasis: 'delivered', paymentDays: 0, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }, actor)
+    await pool.query('update legal_contract_revisions set customer_title_id=$2 where contract_id=$1 and revision_number=1', [contract.id, title.id])
+
+    await expect(repository.deleteCustomerTitle(title.id, actor)).rejects.toMatchObject({ status: 409, message: '客户抬头已有合同引用，不能删除' })
+    expect((await pool.query<{ customer_title_id: string | null }>('select customer_title_id from legal_contracts where id=$1', [contract.id])).rows).toEqual([{ customer_title_id: null }])
+    expect((await pool.query<{ customer_title_id: string | null }>('select customer_title_id from legal_contract_revisions where contract_id=$1 and revision_number=1', [contract.id])).rows).toEqual([{ customer_title_id: title.id }])
+  })
+
   it('persists business portfolios, enforces same-group assignment, archive guards, and sales-scoped counts', async () => {
     const repository = new PostgresRicherBusinessRepository(pool)
     const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`
@@ -173,6 +190,7 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     const repository = new PostgresRicherBusinessRepository(pool)
     const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`
     const group = await repository.createCustomerGroup({ name: `删除主数据集团-${suffix}` }, actor)
+    const portfolio = await repository.createBusinessPortfolio({ customerGroupId: group.id, name: `删除主数据业务组-${suffix}` }, actor)
     const party = await repository.createParty({ name: `删除主数据单位-${suffix}`, roles: ['supplier'] }, actor)
     const entity = await repository.createOwnEntity({ name: `删除主数据主体-${suffix}` }, actor)
     const category = await repository.createCategory(`删除主数据品类-${suffix}`, actor)
@@ -183,11 +201,28 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     await expect(repository.deleteCategory(category.id, actor)).resolves.toBeUndefined()
     await expect(repository.deleteParty(party.id, actor)).resolves.toBeUndefined()
     await expect(repository.deleteOwnEntity(entity.id, actor)).resolves.toBeUndefined()
+    await expect(repository.deleteBusinessPortfolio(portfolio.id, actor)).resolves.toBeUndefined()
     await expect(repository.deleteCustomerGroup(group.id, actor)).resolves.toBeUndefined()
     expect(await repository.listAudit(actor)).toEqual(expect.arrayContaining([
       expect.objectContaining({ action: 'product.deleted', targetId: product.id }),
+      expect.objectContaining({ action: 'business_portfolio.deleted', targetId: portfolio.id }),
       expect.objectContaining({ action: 'customer_group.deleted', targetId: group.id }),
     ]))
+  })
+
+  it('keeps closed business references when a business portfolio deletion is rejected', async () => {
+    const repository = new PostgresRicherBusinessRepository(pool)
+    const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`
+    const group = await repository.createCustomerGroup({ name: `业务组删除拦截集团-${suffix}` }, actor)
+    const category = await repository.createCategory(`业务组删除拦截品类-${suffix}`, actor)
+    const product = await repository.createProduct({ name: `业务组删除拦截品名-${suffix}`, categoryId: category.id }, actor)
+    const portfolio = await repository.createBusinessPortfolio({ customerGroupId: group.id, name: `业务组删除拦截-${suffix}` }, actor)
+    const deal = await createTestDeal(repository, { productId: product.id, customerGroupId: group.id, businessPortfolioId: portfolio.id, ownerAuthUserId: actor.authUserId }, actor)
+    await repository.archiveDeal(deal.id, actor)
+
+    await expect(repository.deleteBusinessPortfolio(portfolio.id, actor)).rejects.toMatchObject({ status: 409, message: '业务组已有业务引用，不能删除' })
+    expect((await pool.query<{ status: string; business_portfolio_id: string }>('select status,business_portfolio_id from trade_deals where id=$1', [deal.id])).rows).toEqual([{ status: 'closed', business_portfolio_id: portfolio.id }])
+    expect((await pool.query<{ id: string }>('select id from business_portfolios where id=$1', [portfolio.id])).rows).toEqual([{ id: portfolio.id }])
   })
 
   it('serializes own-entity deletion against contract creation without surfacing a foreign-key error', async () => {

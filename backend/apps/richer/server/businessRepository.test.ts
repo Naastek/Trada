@@ -63,6 +63,7 @@ describe('Richer business invariants', () => {
   it('deletes unused master data and rejects every referenced record', async () => {
     const unused = new MemoryRicherBusinessRepository()
     const unusedGroup = await unused.createCustomerGroup({ name: '未使用客户集团' }, admin)
+    const unusedPortfolio = await unused.createBusinessPortfolio({ customerGroupId: unusedGroup.id, name: '未使用业务组' }, admin)
     const unusedParty = await unused.createParty({ name: '未使用往来单位', roles: ['supplier'] }, admin)
     const unusedEntity = await unused.createOwnEntity({ name: '未使用自有主体' }, admin)
     const unusedCategory = await unused.createCategory('未使用品类', admin)
@@ -72,12 +73,14 @@ describe('Richer business invariants', () => {
     await expect(unused.deleteCategory(unusedCategory.id, admin)).resolves.toBeUndefined()
     await expect(unused.deleteParty(unusedParty.id, admin)).resolves.toBeUndefined()
     await expect(unused.deleteOwnEntity(unusedEntity.id, admin)).resolves.toBeUndefined()
+    await expect(unused.deleteBusinessPortfolio(unusedPortfolio.id, admin)).resolves.toBeUndefined()
     await expect(unused.deleteCustomerGroup(unusedGroup.id, admin)).resolves.toBeUndefined()
     expect(unused.audit.map((event) => event.action)).toEqual(expect.arrayContaining([
       'product.deleted',
       'category.deleted',
       'party.deleted',
       'own_entity.deleted',
+      'business_portfolio.deleted',
       'customer_group.deleted',
     ]))
 
@@ -91,6 +94,42 @@ describe('Richer business invariants', () => {
     await expect(repository.deleteParty(customer.id, admin)).rejects.toMatchObject({ status: 409, message: '往来单位已有业务、合同、对账或文件引用，不能删除' })
     await expect(repository.deleteOwnEntity(ownEntity.id, admin)).rejects.toMatchObject({ status: 409, message: '自有主体已有合同引用，不能删除' })
     await expect(repository.deleteCustomerGroup(customerGroup.id, admin)).rejects.toMatchObject({ status: 409, message: '客户集团已有往来单位、业务组或业务引用，不能删除' })
+  })
+
+  it('deletes only an empty business portfolio and keeps closed business references intact', async () => {
+    const repository = new MemoryRicherBusinessRepository()
+    const group = await repository.createCustomerGroup({ name: '业务组删除集团' }, admin)
+    const empty = await repository.createBusinessPortfolio({ customerGroupId: group.id, name: '空业务组' }, admin)
+    await expect(repository.deleteBusinessPortfolio(empty.id, admin)).resolves.toBeUndefined()
+    expect(repository.audit).toContainEqual(expect.objectContaining({ action: 'business_portfolio.deleted', targetType: 'business_portfolio', targetId: empty.id }))
+
+    const category = await repository.createCategory('业务组删除品类', admin)
+    const product = await repository.createProduct({ name: '业务组删除品名', categoryId: category.id }, admin)
+    const referenced = await repository.createBusinessPortfolio({ customerGroupId: group.id, name: '已归档业务组' }, admin)
+    const deal = await createTestDeal(repository, { productId: product.id, customerGroupId: group.id, businessPortfolioId: referenced.id, ownerAuthUserId: salesA.authUserId }, admin)
+    await repository.archiveDeal(deal.id, salesA)
+
+    await expect(repository.deleteBusinessPortfolio(referenced.id, admin)).rejects.toMatchObject({ status: 409, message: '业务组已有业务引用，不能删除' })
+    expect(repository.businessPortfolios.get(referenced.id)).toBeTruthy()
+    expect(repository.deals.get(deal.id)).toMatchObject({ status: 'closed', businessPortfolioId: referenced.id })
+  })
+
+  it('deletes only unreferenced customer titles and retains historical contract revisions', async () => {
+    const { repository, customer, customerTitle, ownEntity, product } = await fixture()
+    const removable = await repository.createCustomerTitle({ customerPartyId: customer.id, name: '待删除客户抬头', taxId: '91310000REMOVABLE' }, admin)
+    await expect(repository.deleteCustomerTitle(removable.id, admin)).resolves.toBeUndefined()
+    expect(repository.audit).toContainEqual(expect.objectContaining({ action: 'customer_title.deleted', targetType: 'customer_title', targetId: removable.id }))
+    await expect(repository.deleteCustomerTitle(removable.id, admin)).rejects.toMatchObject({ status: 404, message: '客户抬头不存在' })
+
+    const deal = await createTestDeal(repository, { productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
+    const contract = await repository.createLegalContract({ dealId: deal.id, direction: 'sale', contractStructure: 'complete', ownEntityId: ownEntity.id, partyId: customer.id, contractNumber: 'SO-TITLE-HISTORY', currency: 'CNY', quantity: '1.000', quantityUnit: '吨', unitPrice: '2', taxBasis: 'tax_inclusive', taxRate: '13', priceBasis: 'delivered', paymentDays: 0, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }, admin)
+    const stored = repository.legalContracts.get(contract.id)!
+    stored.customerTitleId = null
+    stored.revisions[0]!.customerTitleId = customerTitle.id
+
+    await expect(repository.deleteCustomerTitle(customerTitle.id, admin)).rejects.toMatchObject({ status: 409, message: '客户抬头已有合同引用，不能删除' })
+    expect(repository.customerTitles.get(customerTitle.id)).toBeTruthy()
+    expect(stored.revisions[0]).toMatchObject({ customerTitleId: customerTitle.id })
   })
 
   it('requires an active product and derives the deal category from product master data', async () => {

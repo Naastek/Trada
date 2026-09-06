@@ -181,9 +181,11 @@ export interface RicherBusinessRepository {
   listBusinessPortfolios(actor: RicherActor): Promise<BusinessPortfolio[]>
   createBusinessPortfolio(input: BusinessPortfolioInput, actor: RicherActor): Promise<BusinessPortfolio>
   updateBusinessPortfolio(id: string, input: UpdateBusinessPortfolioInput, actor: RicherActor): Promise<BusinessPortfolio>
+  deleteBusinessPortfolio(id: string, actor: RicherActor): Promise<void>
   listCustomerTitles(actor: RicherActor, customerPartyId?: string): Promise<CustomerTitle[]>
   createCustomerTitle(input: CustomerTitleInput, actor: RicherActor): Promise<CustomerTitle>
   updateCustomerTitle(id: string, input: CustomerTitleInput & { status: CustomerTitle['status'] }, actor: RicherActor): Promise<CustomerTitle>
+  deleteCustomerTitle(id: string, actor: RicherActor): Promise<void>
   listDeals(actor: RicherActor): Promise<TradeDeal[]>
   getDeal(id: string, actor: RicherActor): Promise<TradeDeal | null>
   createDeal(input: CreateTradeDealInput, actor: RicherActor): Promise<TradeDeal>
@@ -596,6 +598,12 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     const deals = [...this.deals.values()].filter((deal) => deal.businessPortfolioId === id)
     return { ...portfolio, dealCount: deals.length, activeDealCount: deals.filter((deal) => deal.status === 'active').length }
   }
+  async deleteBusinessPortfolio(id: string, actor: RicherActor) {
+    if (!this.businessPortfolios.has(id)) throw new HttpError(404, '业务组不存在')
+    if ([...this.deals.values()].some((deal) => deal.businessPortfolioId === id)) throw new HttpError(409, '业务组已有业务引用，不能删除')
+    this.businessPortfolios.delete(id)
+    this.auditEvent('business_portfolio.deleted', 'business_portfolio', id, actor)
+  }
   async listCategories() { return [...this.categories.values()].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')) }
   async createCategory(value: string, actor: RicherActor) {
     const name = cleanText(value, '品类名称', 120)
@@ -776,6 +784,13 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     this.customerTitles.set(id, title)
     this.auditEvent('customer_title.updated', 'customer_title', id, actor)
     return title
+  }
+
+  async deleteCustomerTitle(id: string, actor: RicherActor) {
+    if (!this.customerTitles.has(id)) throw new HttpError(404, '客户抬头不存在')
+    if ([...this.legalContracts.values()].some((contract) => contract.customerTitleId === id || contract.revisions.some((revision) => revision.customerTitleId === id))) throw new HttpError(409, '客户抬头已有合同引用，不能删除')
+    this.customerTitles.delete(id)
+    this.auditEvent('customer_title.deleted', 'customer_title', id, actor)
   }
 
   async listDeals(actor: RicherActor) { return [...this.deals.values()].filter((deal) => this.visibleDeal(deal, actor)) }

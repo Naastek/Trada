@@ -111,6 +111,9 @@ import { inputDraftApi, type InputDraft, type InputDraftAttachmentRole } from ".
 import { useInputDraft } from "./useInputDraft";
 import { restoreWorkflowForm, selectionFromInputDraft, workflowDraftContext, workflowDraftFields, workflowDraftSubmitAction } from "./workflowDraftState";
 import { notify } from "./toast";
+import { DeleteResolutionProvider } from "./DeleteResolution";
+import { useDeleteResolution } from "./deleteContext";
+import type { DeleteReference } from "./deletionPlan";
 
 type View =
   | "business"
@@ -902,7 +905,31 @@ export default function App() {
     window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
     window.setTimeout(() => returnTarget?.isConnected && returnTarget.focus({ preventScroll: true }), 0);
   };
+  const inspectDeletionReference = (reference: DeleteReference) => {
+    if (reference.documentId) { const document = boot.documents.find(row => row.id === reference.documentId); if (document) void downloadDocument(document); return; }
+    const target = reference.target;
+    const contract = target?.kind === "contracts" ? boot.legalContracts.find(row => row.id === target.id) : undefined;
+    const dealId = reference.dealId ?? (target?.kind === "contractLinks" ? boot.contractLinks.find(row => row.id === target.id)?.dealId : undefined) ?? contract?.dealId ?? (target?.kind === "deals" ? target.id : undefined);
+    if (dealId) {
+      const deal = boot.deals.find(row => row.id === dealId);
+      if (deal) {
+        replaceBusinessMapLocation({ customerGroupId: deal.customerGroupId ?? "", businessPortfolioId: deal.businessPortfolioId ?? "", dealId: deal.id, tab: reference.tab ?? (contract || target?.kind === "contractLinks" ? "contracts" : "overview") });
+        // A full navigation also restores an already-mounted map from its URL.
+        window.location.assign(window.location.href);
+      }
+      return;
+    }
+    if (!target) { navigateToGlobalLedger("orders"); return; }
+    if (target.kind === "portfolios") { const row = boot.businessPortfolios.find(row => row.id === target.id); if (row && boot.capabilities.manageBusinessPortfolios) openWorkflow({ kind: "businessPortfolioEdit", businessPortfolio: row }); return; }
+    if (!boot.capabilities.manageMasterData) { notify("请联系有资料维护权限的管理员处理。", "info"); return; }
+    if (target.kind === "customerGroups") openWorkflow({ kind: "customerGroupEdit", customerGroup: boot.customerGroups.find(row => row.id === target.id) });
+    if (target.kind === "parties") openWorkflow({ kind: "partyEdit", party: boot.parties.find(row => row.id === target.id) });
+    if (target.kind === "products") openWorkflow({ kind: "productEdit", product: boot.products.find(row => row.id === target.id) });
+    if (target.kind === "categories") openWorkflow({ kind: "categoryEdit", category: boot.categories.find(row => row.id === target.id) });
+    if (target.kind === "entities") openWorkflow({ kind: "ownEntityEdit", ownEntity: boot.ownEntities.find(row => row.id === target.id) });
+  };
   return (
+    <DeleteResolutionProvider boot={boot} onBeforeOpen={closeWorkflow} onInspect={inspectDeletionReference} onRefresh={async () => { const next = await richerApi.bootstrap(); if (next.capabilities.manageMasterData) next.customerTitles = await richerApi.customerTitleReferences(); setBoot(next); return next; }}>
     <AppShell
       appSwitchOptions={appSwitchOptionsFor("richer")}
       brand={{ title: "Richer", subtitle: "管理会计" }}
@@ -1020,6 +1047,7 @@ export default function App() {
         }}
       /> : null}
     </AppShell>
+    </DeleteResolutionProvider>
   );
 }
 
@@ -1493,7 +1521,7 @@ function ViewContent({
   if (view === "globalLedger") return <GlobalLedgerView boot={boot} tab={globalLedgerTab} contractViewMode={contractViewMode} onTabChange={onGlobalLedgerTabChange} onContractViewModeChange={onContractViewModeChange} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} onReload={onReload} />;
   if (view === "analysis")
     return <ManagementCockpitView boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} />;
-  if (view === "masterData") return <MasterDataView boot={boot} section={masterDataSection} onSectionChange={onMasterDataSectionChange} onOpen={onOpen} onReload={onReload} />;
+  if (view === "masterData") return <MasterDataView boot={boot} section={masterDataSection} onSectionChange={onMasterDataSectionChange} onOpen={onOpen} />;
   if (view === "settings") return <SettingsView boot={boot} onReload={onReload} />;
   return <AccessView boot={boot} />;
 }
@@ -1633,17 +1661,15 @@ function MasterDataView({
   section,
   onSectionChange,
   onOpen,
-  onReload,
 }: {
   boot: Bootstrap;
   section: MasterDataSection;
   onSectionChange: (section: MasterDataSection) => void;
   onOpen: (selection: Selection) => void;
-  onReload: () => void;
 }) {
   const [query, setQuery] = useState("");
-  const [deletingId, setDeletingId] = useState("");
-  const { confirm, confirmDialog } = useConfirmDialog();
+  const deletingId = "";
+  const openDelete = useDeleteResolution();
   const deferred = useDeferredValue(query.trim().toLowerCase());
   const includes = (...values: Array<string | null | undefined>) => !deferred || values.join(" ").toLowerCase().includes(deferred);
   const counts: Record<MasterDataSection, number> = { entities: boot.ownEntities.length, customerGroups: boot.customerGroups.length, parties: boot.parties.length, categories: boot.categories.length, products: boot.products.length };
@@ -1670,30 +1696,7 @@ function MasterDataView({
     if (target < 0) return;
     event.preventDefault(); const next = MASTER_DATA_SECTIONS[target]!.value; selectSection(next); document.getElementById(`richer-master-tab-${next}`)?.focus();
   };
-  const deleteMasterData = async (kind: Exclude<MasterDataSection, "deals">, id: string, name: string) => {
-    const label = kind === "entities" ? "自有主体" : kind === "customerGroups" ? "客户集团" : kind === "parties" ? "往来单位" : kind === "categories" ? "品类" : "产品";
-    const confirmed = await confirm({
-      title: `确认删除${label}`,
-      message: `确定删除“${name}”吗？`,
-      impact: ["只有未被业务、合同、对账或资料链引用的资料才会被删除。", "删除后不可恢复；如仍在使用，系统会保留资料并说明引用原因。"],
-      confirmLabel: "确认删除",
-    });
-    if (!confirmed) return;
-    setDeletingId(id);
-    try {
-      if (kind === "entities") await richerApi.deleteOwnEntity(id);
-      else if (kind === "customerGroups") await richerApi.deleteCustomerGroup(id);
-      else if (kind === "parties") await richerApi.deleteParty(id);
-      else if (kind === "categories") await richerApi.deleteCategory(id);
-      else await richerApi.deleteProduct(id);
-      notify(`${label}已删除`, "success");
-      onReload();
-    } catch (cause) {
-      notify(errorMessage(cause), "error");
-    } finally {
-      setDeletingId("");
-    }
-  };
+  const deleteMasterData = (kind: MasterDataSection, id: string, name: string) => openDelete({ kind, id, name });
   return (
     <>
     <Stack>
@@ -1723,7 +1726,6 @@ function MasterDataView({
       </Panel>
       </div>
     </Stack>
-    {confirmDialog}
     </>
   );
 }
@@ -1807,6 +1809,7 @@ function BusinessActionList({ actions, onRun }: { actions: BusinessAction[]; onR
 }
 
 function BusinessScopeOverview({ boot, deals, title, portfolio, customerGroup, onOpen, onSelect }: { boot: Bootstrap; deals: TradeDeal[]; title: string; portfolio?: BusinessPortfolio; customerGroup?: CustomerGroup; onOpen: (selection: Selection) => void; onSelect: (deal: TradeDeal) => void }) {
+  const openDelete = useDeleteResolution();
   const ids = new Set(deals.map((deal) => deal.id));
   const contracts = boot.legalContracts.filter((contract) => ids.has(contract.dealId));
   const orders = boot.executions.filter((order) => ids.has(order.dealId));
@@ -1820,7 +1823,7 @@ function BusinessScopeOverview({ boot, deals, title, portfolio, customerGroup, o
   return <section className="richer-deal-workspace richer-scope-workspace" aria-label="集团与业务组详情">
     <header className="richer-deal-workspace__header">
       <div className="richer-deal-workspace__identity"><div><span className="richer-eyebrow">{portfolio ? `${customerGroup?.name ?? boot.customerGroups.find((group) => group.id === portfolio.customerGroupId)?.name ?? "客户集团"} / 业务组` : customerGroup ? "客户集团" : "业务总览"}</span><h2>{title}</h2><p>具体业务、合同准备情况与经营分析</p></div>
-      <div className="richer-inline-actions">{portfolio && boot.capabilities.manageBusinessPortfolios ? <TextAction onClick={() => onOpen({ kind: "businessPortfolioEdit", businessPortfolio: portfolio })}>编辑业务组</TextAction> : null}{portfolio?.status === "active" && boot.capabilities.createDeals ? <Button onClick={() => onOpen({ kind: "deal", businessPortfolio: portfolio })}>新建具体业务</Button> : !portfolio && customerGroup && boot.capabilities.createBusinessPortfolios ? <Button onClick={() => onOpen({ kind: "businessPortfolio", customerGroup })}>新建业务组</Button> : null}</div></div>
+      <div className="richer-inline-actions">{portfolio && boot.capabilities.manageBusinessPortfolios ? <TextAction onClick={() => openDelete({ kind: "portfolios", id: portfolio.id, name: portfolio.name })}>删除业务组</TextAction> : !portfolio && customerGroup && boot.capabilities.manageMasterData ? <TextAction onClick={() => openDelete({ kind: "customerGroups", id: customerGroup.id, name: customerGroup.name })}>删除客户集团</TextAction> : null}{portfolio && boot.capabilities.manageBusinessPortfolios ? <TextAction onClick={() => onOpen({ kind: "businessPortfolioEdit", businessPortfolio: portfolio })}>编辑业务组</TextAction> : null}{portfolio?.status === "active" && boot.capabilities.createDeals ? <Button onClick={() => onOpen({ kind: "deal", businessPortfolio: portfolio })}>新建具体业务</Button> : !portfolio && customerGroup && boot.capabilities.createBusinessPortfolios ? <Button onClick={() => onOpen({ kind: "businessPortfolio", customerGroup })}>新建业务组</Button> : null}</div></div>
     </header>
     <div className="richer-deal-workspace__body">
       <div className="richer-scope-facts" aria-label="业务范围统计"><span><strong>{deals.length}</strong> 笔业务（进行中 {deals.filter((deal) => deal.status === "active").length}）</span><span><strong>{contracts.length}</strong> 份合同</span><span><strong>{orders.length}</strong> 笔订单</span><span><strong>{settlements.length}</strong> 个对账周期</span></div>
@@ -2546,6 +2549,7 @@ function BusinessAnalysisPanel({
   onQueryChange: (value: string) => void;
   onLedgerViewChange: (value: "current" | "full_cycle") => void;
 }) {
+  const openDelete = useDeleteResolution();
   const [actionMenu, setActionMenu] = useState<{
     deal: TradeDeal;
     point: { x: number; y: number };
@@ -2618,23 +2622,7 @@ function BusinessAnalysisPanel({
       notify(errorMessage(cause), "error");
     }
   };
-  const deleteBusiness = async (deal: TradeDeal) => {
-    closeActionMenu(false);
-    const confirmed = await confirm({
-      title: "确认删除业务",
-      message: `确定删除业务“${deal.code}”吗？`,
-      impact: ["仅完全没有条款、合同、订单、对账或文件的空业务可以删除。", "删除后不可恢复；如需保留历史，请选择归档业务。"],
-      confirmLabel: "确认删除",
-    });
-    if (!confirmed) return;
-    try {
-      await richerApi.deleteDeal(deal.id);
-      notify("业务已删除", "success");
-      onReload();
-    } catch (cause) {
-      notify(errorMessage(cause), "error");
-    }
-  };
+  const deleteBusiness = (deal: TradeDeal) => { closeActionMenu(false); openDelete({ kind: "deals", id: deal.id, name: deal.code }); };
   const actionMenuContracts = actionMenu ? contractsForDeal(actionMenu.deal) : [];
   const menu = <FloatingPopover
       anchorPoint={actionMenu?.point ?? { x: 0, y: 0 }}
@@ -2998,6 +2986,7 @@ function ContractsView({
   onOpen: (selection: Selection) => void;
   onReload: () => void;
 }) {
+  const openDelete = useDeleteResolution();
   const dealId = deal?.id;
   const scopedContracts = useMemo(() => dealId ? boot.legalContracts.filter((contract) => contract.dealId === dealId) : boot.legalContracts, [boot.legalContracts, dealId]);
   const scopedContractIds = useMemo(() => new Set(scopedContracts.map((contract) => contract.id)), [scopedContracts]);
@@ -3104,21 +3093,7 @@ function ContractsView({
     if (!confirmed) return;
     try { await richerApi.activateLegalContract(contract.id); notify("合同录入已完成", "success"); onReload(); } catch (cause) { notify(errorMessage(cause), "error"); }
   };
-  const deleteContract = async (contract: LegalContract) => {
-    closeActionMenu(false);
-    const confirmed = await confirm({
-      title: "二次确认删除合同",
-      message: `确定永久删除合同“${contract.contractNumber}”吗？`,
-      impact: [
-        "合同、修订记录、执行依据和已上传资料会一并删除，且不可恢复。",
-        "空的背靠背关系会同步解除；已有订单、对账、其他成本或其他财务证据时，系统会拒绝删除。",
-        "如需保留历史，请改用归档合同。",
-      ],
-      confirmLabel: "确认永久删除",
-    });
-    if (!confirmed) return;
-    try { await richerApi.deleteLegalContract(contract.id); notify("合同已删除", "success"); onReload(); } catch (cause) { notify(errorMessage(cause), "error"); }
-  };
+  const deleteContract = (contract: LegalContract) => { closeActionMenu(false); openDelete({ kind: "contracts", id: contract.id, name: contract.contractNumber }); };
   const archiveContract = async (contract: LegalContract) => {
     closeActionMenu(false);
     const confirmed = await confirm({ title: "确认归档合同", message: `确定归档合同“${contract.contractNumber}”吗？`, impact: ["合同、修订、订单和对账历史会完整保留。", "归档后不能新增订单或执行依据，需要时可恢复归档。"], confirmLabel: "确认归档" });
@@ -3174,9 +3149,7 @@ function ContractsView({
           const counterpart = boot.legalContracts.find((contract) => contract.id === counterpartId);
           return <div key={link.id}><span>{counterpart?.contractNumber ?? "对向合同"}</span>{!lifecycleLocked && boot.capabilities.manageContracts ? <Button role="menuitem" variant="secondary" onClick={async () => {
             closeActionMenu(false);
-            const confirmed = await confirm({ title: "解除背靠背关系", message: `确定解除“${actionMenuContract.contractNumber}”与“${counterpart?.contractNumber ?? "对向合同"}”的背靠背关系吗？`, impact: ["合同本身和历史资料不会删除。", "已有订单执行记录的关系不能解除。"], confirmLabel: "确认解除" });
-            if (!confirmed) return;
-            try { await richerApi.deleteContractLink(link.id); notify("背靠背关系已解除", "success"); onReload(); } catch (cause) { notify(errorMessage(cause), "error"); }
+            openDelete({ kind: "contractLinks", id: link.id, name: `${actionMenuContract.contractNumber} / ${counterpart?.contractNumber ?? "对向合同"}` });
           }}>解除关系</Button> : null}</div>;
         })}
       </div> : null}
@@ -3812,6 +3785,7 @@ function WorkflowModal({
   onDraftPersisted: (id: string) => void;
   onSwitchContractDirection: (direction: "purchase" | "sale") => void;
 }) {
+  const openDelete = useDeleteResolution();
   const [formReady, setFormReady] = useState(false);
   const [pendingAttachmentCount, setPendingAttachmentCount] = useState(0);
   const lastRecognizedDraftAttachment = useRef<string | null>(null);
@@ -4657,26 +4631,7 @@ function WorkflowModal({
     setNewTaxRate("");
     setError("");
   };
-  const removeDeal = async () => {
-    if (!selection.deal) return;
-    const confirmed = await confirm({
-      title: "确认删除业务",
-      message: `确定删除业务“${selection.deal.code}”吗？`,
-      impact: ["已有合同、订单、对账或文件时，系统会拒绝删除。删除空业务后不可恢复。"],
-      confirmLabel: "确认删除",
-    });
-    if (!confirmed) return;
-    setError("");
-    try {
-      setSaving(true);
-      await richerApi.deleteDeal(selection.deal.id);
-      onSaved("业务已删除。");
-    } catch (cause) {
-      setError(errorMessage(cause));
-    } finally {
-      setSaving(false);
-    }
-  };
+  const removeDeal = () => { if (selection.deal) openDelete({ kind: "deals", id: selection.deal.id, name: selection.deal.code }); };
   const closeInlinePartyEditor = () => {
     setNewPartyName("");
     setNewPartyTaxId("");

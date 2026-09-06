@@ -32,6 +32,9 @@ All amounts, quantities, and tax rates are decimal strings. Trade Deals support 
 | `GET/POST /api/customer-groups` | List/create customer groups used for business aggregation | authenticated |
 | `PATCH /api/customer-groups/:id` | Update a customer group or its status | admin/finance |
 | `GET/POST /api/business-portfolios` | List management-only business groups and create one under an active customer group | authenticated with Deal maintenance permission |
+| `DELETE /api/business-portfolios/:id` | Delete an empty business group under a row lock; any active or closed Deal blocks deletion; records a deletion audit | admin/finance with Deal maintenance permission |
+| `GET /api/customer-titles` | List only id, name, customerPartyId and status for legacy-title cleanup; no tax identifiers | master-data maintenance permission |
+| `DELETE /api/customer-titles/:id` | Delete an unused legacy title under a row lock; current and historical contract references block deletion | master-data maintenance permission |
 | `PATCH /api/business-portfolios/:id` | Rename or archive a business group without changing child Deal lifecycle or evidence | admin/finance with Deal maintenance permission |
 | `GET/POST /api/own-entities` | List/create company-owned legal entities | read all; write admin/finance |
 | `PATCH /api/own-entities/:id` | Update an owned entity or its status | admin/finance |

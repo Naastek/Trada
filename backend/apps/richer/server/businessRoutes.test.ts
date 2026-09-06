@@ -210,6 +210,8 @@ describe('Richer first vertical business slice', () => {
     await request(appFor(noPermissionSales)).post('/api/business-portfolios').send({ customerGroupId: customerGroup.id, name: '无权限业务组' }).expect(403, { message: '没有 Richer 业务维护权限' })
     await request(appFor(sales)).patch(`/api/business-portfolios/${second.id}`).send({ name: '销售越权改名', status: 'active' }).expect(403, { message: '只有 Richer 管理员或财务可以管理业务组' })
     await request(appFor(masterDataOnlyFinance)).patch(`/api/business-portfolios/${second.id}`).send({ name: '财务无业务权限改名', status: 'active' }).expect(403, { message: '没有 Richer 业务维护权限' })
+    await request(appFor(sales)).delete(`/api/business-portfolios/${second.id}`).expect(403, { message: '只有 Richer 管理员或财务可以管理业务组' })
+    await request(appFor(masterDataOnlyFinance)).delete(`/api/business-portfolios/${second.id}`).expect(403, { message: '没有 Richer 业务维护权限' })
     await request(appFor(otherSales)).patch(`/api/trade-deals/${deal.id}`).send({ businessPortfolioId: second.id }).expect(404)
     const moved = await request(appFor(sales)).patch(`/api/trade-deals/${deal.id}`).send({ businessPortfolioId: second.id }).expect(200)
     expect(moved.body.tradeDeal).toMatchObject({ id: deal.id, customerGroupId: customerGroup.id, businessPortfolioId: second.id, businessPortfolioName: second.name, status: 'active' })
@@ -227,9 +229,14 @@ describe('Richer first vertical business slice', () => {
     await request(appFor(finance)).patch(`/api/business-portfolios/${otherPortfolio.id}`).send({ name: otherPortfolio.name, status: 'archived' }).expect(200)
     await request(appFor(finance)).patch(`/api/customer-groups/${otherGroup.id}`).send({ name: otherGroup.name, status: 'inactive' }).expect(200)
     await request(appFor(finance)).patch(`/api/business-portfolios/${otherPortfolio.id}`).send({ name: otherPortfolio.name, status: 'active' }).expect(409, { message: '停用客户集团下的业务组不能启用' })
+    await request(appFor(finance)).delete(`/api/business-portfolios/${second.id}`).expect(409, { message: '业务组已有业务引用，不能删除' })
+    const emptyPortfolio = (await request(appFor(admin)).post('/api/business-portfolios').send({ customerGroupId: customerGroup.id, name: '可删除空业务组' }).expect(201)).body.businessPortfolio
+    await request(appFor(finance)).delete(`/api/business-portfolios/${emptyPortfolio.id}`).expect(204)
+    expect((await request(appFor(admin)).get('/api/business-portfolios').expect(200)).body.businessPortfolios).not.toContainEqual(expect.objectContaining({ id: emptyPortfolio.id }))
     expect(repository.audit).toEqual(expect.arrayContaining([
       expect.objectContaining({ action: 'business_portfolio.created', targetType: 'business_portfolio', targetId: second.id }),
       expect.objectContaining({ action: 'business_portfolio.updated', targetType: 'business_portfolio', targetId: businessPortfolio.id }),
+      expect.objectContaining({ action: 'business_portfolio.deleted', targetType: 'business_portfolio', targetId: emptyPortfolio.id }),
       expect.objectContaining({ action: 'trade_deal.updated', targetType: 'trade_deal', targetId: deal.id }),
     ]))
   })
@@ -516,6 +523,12 @@ describe('Richer first vertical business slice', () => {
     const app = appFor(finance)
     const group = (await request(app).post('/api/customer-groups').send({ name: '抬头测试客户集团' }).expect(201)).body.customerGroup
     const customer = (await request(app).post('/api/parties').send({ name: '抬头测试客户上海公司', taxId: 'TITLE-ROUTE-1', customerGroupId: group.id, roles: ['customer'] }).expect(201)).body.party
+    const customerTitle = await repository.createCustomerTitle({ customerPartyId: customer.id, name: '抬头测试客户上海公司', taxId: '91310000TITLE-ROUTE' }, admin)
+    await request(appFor(sales)).get('/api/customer-titles').expect(403, { message: '没有 Richer 基础资料维护权限' })
+    await request(appFor(sales)).delete(`/api/customer-titles/${customerTitle.id}`).expect(403, { message: '没有 Richer 基础资料维护权限' })
+    expect((await request(app).get('/api/customer-titles').expect(200)).body).toEqual({ customerTitles: [{ id: customerTitle.id, customerPartyId: customer.id, name: customerTitle.name, status: 'active' }] })
+    await request(app).delete(`/api/customer-titles/${customerTitle.id}`).expect(204)
+    await request(app).delete(`/api/customer-titles/${customerTitle.id}`).expect(404, { message: '客户抬头不存在' })
     expect((await request(app).get('/api/customer-groups').expect(200)).body.customerGroups).toContainEqual(expect.objectContaining({ id: group.id }))
     expect((await request(app).get('/api/parties').expect(200)).body.parties).toContainEqual(expect.objectContaining({ id: customer.id, customerGroupId: group.id }))
     await request(app).patch(`/api/parties/${customer.id}`).send({ name: '抬头测试客户华东公司', taxId: 'TITLE-ROUTE-1', customerGroupId: group.id, roles: ['customer'], status: 'active' }).expect(200)
