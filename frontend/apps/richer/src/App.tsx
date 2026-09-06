@@ -1,3 +1,4 @@
+import { BusinessContractPairs } from "./BusinessContractPairs";
 import {
   useCallback,
   useDeferredValue,
@@ -2994,94 +2995,6 @@ function ContractPriceCalendar({ boot, selectedLinkId, onSelectLink, onOpen }: {
   </div>;
 }
 
-function BusinessContractCards({
-  boot,
-  contracts,
-  canOpenActions,
-  activeContractId,
-  onOpenActions,
-}: {
-  boot: Bootstrap;
-  contracts: LegalContract[];
-  canOpenActions: boolean;
-  activeContractId?: string;
-  onOpenActions: (contract: LegalContract, anchor: HTMLElement, event?: ReactMouseEvent<HTMLElement>, initialFocus?: boolean) => void;
-}) {
-  const groups = (["purchase", "sale"] as const).map((direction) => ({
-    direction,
-    contracts: contracts.filter((contract) => contract.direction === direction),
-  })).filter((group) => group.contracts.length);
-  return <div className="richer-business-contract-groups">
-    {groups.map((group) => {
-      const headingId = `richer-business-contracts-${group.direction}`;
-      const executableCount = group.contracts.filter((contract) => {
-        const entryStatus = contract.entryStatus ?? (contract.status === "draft" ? "draft" : "completed");
-        const executionStatus = contract.executionStatus ?? (contract.status === "effective" ? "executable" : "stopped");
-        return entryStatus === "completed" && executionStatus === "executable";
-      }).length;
-      return <section className="richer-business-contract-group" aria-labelledby={headingId} key={group.direction}>
-        <header><div><span className={`richer-contract-direction richer-contract-direction--${group.direction}`}>{group.direction === "purchase" ? "采购" : "销售"}</span><h3 id={headingId}>{group.direction === "purchase" ? "采购合同" : "销售合同"}</h3></div><span>{group.contracts.length} 份 · {executableCount} 份当前可执行</span></header>
-        <div className="richer-business-contract-list" role="list" aria-label={`${group.direction === "purchase" ? "采购" : "销售"}合同列表`}>
-          {group.contracts.map((contract) => {
-            const documents = boot.documents.filter((item) => item.linkedType === "legal_contract" && item.linkedId === contract.id);
-            const currentMain = documents.find((item) => item.documentKind === "main_contract" && item.isCurrent);
-            const completeCommercialTerms = hasCompleteCommercialTerms(contract);
-            const entryStatus = contract.entryStatus ?? (contract.status === "draft" ? "draft" : "completed");
-            const dateStatus = contract.dateStatus ?? (contract.status === "effective" ? "active" : contract.status === "expired" ? "expired" : contract.status === "terminated" ? "terminated" : "active");
-            const executionStatus = contract.executionStatus ?? (contract.status === "effective" ? "executable" : "stopped");
-            const readiness = entryStatus !== "draft"
-              ? { label: CONTRACT_EXECUTION_STATUS_LABELS[executionStatus], tone: executionStatus === "executable" ? "positive" as const : executionStatus === "stopped" ? "neutral" as const : "warning" as const }
-              : !currentMain
-                ? { label: "缺正式合同文件", tone: "critical" as const }
-                : !completeCommercialTerms
-                  ? { label: "待补商业条款", tone: "warning" as const }
-                  : { label: "待财务启用", tone: "warning" as const };
-            const links = boot.contractLinks.filter((link) => link.purchaseContractId === contract.id || link.saleContractId === contract.id);
-            const counterpartNumbers = links.map((link) => {
-              const counterpartId = contract.direction === "purchase" ? link.saleContractId : link.purchaseContractId;
-              return boot.legalContracts.find((item) => item.id === counterpartId)?.contractNumber ?? "合同已不可见";
-            });
-            const commercialTerms = contract.quantity
-              ? contract.pricingMode === "total_amount"
-                ? `${formatQuantity(contract.quantity)} ${contract.quantityUnit ?? ""} · 总价 ${formatAmount(contract.totalAmount, contract.currency ?? "CNY")}`
-                : `${formatQuantity(contract.quantity)} ${contract.quantityUnit ?? ""} × ${formatAmount(contract.unitPrice, contract.currency ?? "CNY")}`
-              : contract.contractStructure === "framework" ? "框架合同 · 价格由执行依据维护" : "合同正文未约定价格";
-            return <div key={contract.id} role="listitem">
-              <article
-                aria-controls={activeContractId === contract.id ? "richer-contract-row-menu" : undefined}
-                aria-expanded={canOpenActions ? activeContractId === contract.id : undefined}
-                aria-haspopup={canOpenActions ? "menu" : undefined}
-                aria-label={canOpenActions ? `打开合同 ${contract.contractNumber} 操作` : `合同 ${contract.contractNumber}`}
-                className="richer-business-contract-card"
-                data-actionable={canOpenActions ? true : undefined}
-                data-menu-open={activeContractId === contract.id ? true : undefined}
-                onClick={canOpenActions ? (event) => onOpenActions(contract, event.currentTarget, event) : undefined}
-                onKeyDown={canOpenActions ? (event) => {
-                  if (event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return;
-                  event.preventDefault();
-                  onOpenActions(contract, event.currentTarget, undefined, true);
-                } : undefined}
-                role={canOpenActions ? "button" : undefined}
-                tabIndex={canOpenActions ? 0 : undefined}
-              >
-                <div className="richer-business-contract-card__heading"><div><h4>{contract.contractNumber}</h4><span>更新于 {formatBusinessDate(contract.updatedAt)}</span></div><Status tone={readiness.tone}>{readiness.label}</Status></div>
-                <div className="richer-business-contract-card__statuses"><Status tone={entryStatus === "completed" ? "positive" : "warning"}>{CONTRACT_ENTRY_STATUS_LABELS[entryStatus]}</Status><Status tone={dateStatus === "active" ? "positive" : dateStatus === "pending" ? "warning" : "neutral"}>{CONTRACT_DATE_STATUS_LABELS[dateStatus]}</Status></div>
-                <dl>
-                  <div><dt>相对方</dt><dd>{labelOfParty(boot.parties, contract.partyId)}</dd></div>
-                  <div><dt>我方主体</dt><dd>{labelOfOwnEntity(boot.ownEntities, contract.ownEntityId)}</dd></div>
-                  <div><dt>商业条款</dt><dd>{commercialTerms}</dd></div>
-                  <div><dt>履行区间</dt><dd>{contract.executionStartDate || "—"} 至 {contract.executionEndDate || "—"}</dd></div>
-                </dl>
-                <footer><span><strong>背靠背</strong>{counterpartNumbers.length ? counterpartNumbers.join("、") : "尚未关联"}</span><span><strong>资料</strong>{currentMain ? `主件已上传 · 共 ${documents.length} 份` : `缺正式合同文件 · 共 ${documents.length} 份`}</span>{canOpenActions ? <ChevronRight aria-hidden="true" size={17} /> : null}</footer>
-              </article>
-            </div>;
-          })}
-        </div>
-      </section>;
-    })}
-  </div>;
-}
-
 function ContractsView({
   boot,
   deal,
@@ -3328,7 +3241,7 @@ function ContractsView({
         <ContractClosureSummary status={deal.contractClosureStatus} />
         {viewMode === "calendar" ? <ContractPriceCalendar boot={scopedBoot} selectedLinkId={selectedLinkId} onSelectLink={setSelectedLinkId} onOpen={onOpen} /> : <>
           <div className="richer-scoped-contracts__filters"><ChoiceSelectControl label="状态" options={[{ value: "all", label: "全部状态" }, { value: "draft", label: "草稿" }, { value: "effective", label: "生效" }, { value: "terminated", label: "已终止" }, { value: "expired", label: "已到期" }, { value: "archived", label: "已归档" }]} selectedValues={[status]} onSelectedValuesChange={(values) => setStatus(values[0] ?? "all")} sortOptions={false} /><ChoiceSelectControl label="方向" options={[{ value: "all", label: "全部方向" }, { value: "purchase", label: "采购合同" }, { value: "sale", label: "销售合同" }]} selectedValues={[direction]} onSelectedValuesChange={(values) => setDirection(values[0] ?? "all")} sortOptions={false} /></div>
-          {rows.length ? <BusinessContractCards boot={boot} contracts={rows} canOpenActions={canOpenActions} activeContractId={actionMenu?.contract.id} onOpenActions={openActionMenu} /> : <EmptyState title={scopedContracts.length ? "没有匹配的合同" : "当前业务暂无合同"} message={scopedContracts.length ? "调整筛选条件。" : "新增采购或销售合同后，可建立背靠背关系。"} />}
+          {rows.length ? <BusinessContractPairs boot={scopedBoot} onOpen={onOpen} contracts={rows} canOpenActions={canOpenActions} activeContractId={actionMenu?.contract.id} onOpenActions={openActionMenu} /> : <EmptyState title={scopedContracts.length ? "没有匹配的合同" : "当前业务暂无合同"} message={scopedContracts.length ? "调整筛选条件。" : "新增采购或销售合同后，可建立背靠背关系。"} />}
           {menu}
         </>}
       </section>

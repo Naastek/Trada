@@ -22,6 +22,11 @@ describe('shared sidebar release history', () => {
     expect(within(dialog).getByText(RELEASE_METADATA.source.commit)).toBeInTheDocument()
     expect(within(dialog).getAllByRole('listitem')).toHaveLength(getReleaseHistory({ appKey: 'stoka' }).length)
     expect(within(dialog).getByText(/提交记录不代表已部署/)).toBeInTheDocument()
+    expect(within(dialog).queryByText(/历史未编号/)).not.toBeInTheDocument()
+    for (const entry of getReleaseHistory({ appKey: 'stoka' })) {
+      expect(entry.subject).toMatch(/\p{Script=Han}/u)
+      expect(within(dialog).getByText(entry.subject)).toBeInTheDocument()
+    }
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(trigger).toHaveFocus()

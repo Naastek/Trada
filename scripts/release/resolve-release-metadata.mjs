@@ -16,6 +16,34 @@ const APP_MANIFEST_PATH = 'packages/shared/src/app-manifest.json'
 const SEMVER_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 const BUMP_RANK = { patch: 1, minor: 2, major: 3 }
 
+// Reviewed Chinese summaries for the existing version history, keyed by full commit.
+const HISTORICAL_RELEASE_NOTES_ZH = {
+  "b55414c4f7ccfd60c16370249c0c0de37964be86": "加强账号同步与应用异常处理。",
+  "44d651eb206a9783adf22e016f4dc610cae485a5": "修复通过符号链接路径运行归档版本工具时的问题。",
+  "6805070e3dd198b7432dce23a822febaf7363cd7": "统一账号权限管理，为各应用工作区接入版本记录。",
+  "886600e7243894437a6b2cbc080b1eba7722c09a": "删除业务记录时提示相关关联记录，引导处理删除条件。",
+  "0c1319298336b5267679b2cfd65275f1e3c2a557": "完善业务地图，明确各类台账的用途。",
+  "7305a255aac495db636a54bf4cf91a5c2966615f": "优化共享工作区，完善业务操作流程。",
+  "2fdfc348e7b01466a7a149f993eb972bf0bb5761": "统一各计划的放大量设置，优化计划工作区。",
+  "6868f5712f772dd396a4ac69d6f0257abcd3370e": "统一计划放大量设置，精简管理工作区布局。",
+  "b05da8fd725ea2ac09c68a6474a9de2a4b9f28c4": "移除手工订单录入入口，同步飞书连接状态。",
+  "4ac57a2f2e4d7f3f0d16e7da27f0d3c30c6315a8": "移除旧业务流程，加强飞书同步的稳定性。",
+  "81656bf6afc26d4aeea5d54c21ada5fcc153b7ac": "统一计划操作控件，完善产品管理与飞书相关流程。",
+  "96fca03953abf686a858adc9c9160e5e66ec278c": "支持产品包装配置及客户计划场景。",
+  "9b663689963339c0980c810d04a8597b3fd54418": "增加手工数量和单位映射，支持同步预览。",
+  "6dafff3c9e5841ba5b9057e2895c7107f03752f4": "修复 PDF 导出与预览的位置和尺寸不一致问题。",
+  "b809283cfa76350394bd2df31890869c28591728": "飞书同步支持按客户和产品前缀匹配，完善错误行标识与中文提示。",
+  "312906241bf903e4c019f9945c3756c6a7e31438": "修复飞书多维表格选项探查异常，支持主数据下拉选项联动并优化错误提示。",
+  "a87686a31e7d367567e04806f242abdee5996b3d": "修复设置页内容溢出，移除箱数及冗余文案，完善全量选项匹配。",
+  "bfa7f7a12fd7e657df6e7080e0d15af03f3d1bd2": "增加飞书多维表格的客户和产品映射，以及悬浮刷新按钮。",
+  "09f0caa59aae07ead9c6243a9cbb7fd15bf08a51": "简化飞书计划映射，支持月份解析、直接拆分到仓库和产品映射。",
+  "3e6477f4fcc2748f574ded4766e9227bccea0a6f": "修复飞书应用标识校验，按应用标识格式验证。",
+  "1920fe1f27cd6e17c3a55933ef2b52a167a1a4f5": "在版本说明注释更新后重新生成共享包构建文件。",
+  "7bf7909ad13069860a73340128d91c453c4ca863": "完善 Stoka 账号删除时对飞书多维表格关联数据的检查。",
+  "751d8965e20b591d705e75ec7a2edf396191df3f": "支持通过探查结果的下拉选项配置飞书列映射。"
+}
+
+
 function fail(message) { throw new Error(`Release metadata: ${message}`) }
 function isObject(value) { return typeof value === 'object' && value !== null && !Array.isArray(value) }
 function normalizeRepoPath(path) { return path.replaceAll('\\', '/').replace(/^\.\//, '') }
@@ -179,9 +207,25 @@ function workingTreeState(repoRoot) {
   }
   return { dirty: true, paths, workingTreeHash: sha256(hash.digest()) }
 }
+function chineseReleaseSubject(details) {
+  if (!details) return '本地开发修改，尚未提交。'
+  const notes = [...details.message.matchAll(/^Release-Note-Zh:[ \t]*(.+)$/gm)].map((match) => match[1].trim())
+  const subject = notes.length > 0 ? notes.join('；') : HISTORICAL_RELEASE_NOTES_ZH[details.commit]
+    ?? details.subject.replace(/^\w+(?:\([^)]*\))?!?:\s*/, '')
+  // Permit product names and common technical abbreviations, but require the
+  // explanatory prose to be primarily Chinese, not English with a token Han character.
+  const prose = subject.replace(/\b(?:Trada|PassAuth|FormDesk|Stoka|Seal|Expenses|Richer|Calculator|PDF|API|URL|ID|Git|JSON|CSV|XLSX|HTTP|HTTPS|MCP|SQL|UI|UTF-8)\b/gi, '')
+  const hanCount = (prose.match(/\p{Script=Han}/gu) ?? []).length
+  const latinCount = (prose.match(/[A-Za-z]/g) ?? []).length
+  if (hanCount < 2 || hanCount < latinCount) {
+    fail(`commit ${details.commit} requires a Chinese update note (Release-Note-Zh: 中文更新说明)`)
+  }
+  return subject
+}
 function historyEntry({ kind, details, apps, bump, tradaVersion, appVersions }) {
   return { kind, commit: details?.commit ?? null, shortCommit: details?.commit?.slice(0, 8) ?? null,
-    committedAt: details?.committedAt ?? null, subject: details?.subject ?? 'Uncommitted development changes',
+    committedAt: details?.committedAt ?? null, subject: chineseReleaseSubject(details),
+    originalSubject: details?.subject ?? null,
     apps, bump, tradaVersion, appVersions }
 }
 function validateGitBaseline(repoRoot, policy, targetCommit) {
@@ -213,11 +257,19 @@ function resolveFromGit({ repoRoot, revision, includeWorkingTree }) {
     lastChangedCommit: targetPolicy.baselineCommit, lastChangedAt: baselineDetails.committedAt }]))
   let tradaVersion = targetPolicy.baselineVersion
   const history = []
+  // Backfill only the fixed legacy range. Its ordinals never depend on future
+  // commits, and do not change the existing baseline or subsequent versions.
+  let legacyOrdinal = 0
+  const legacyAppOrdinals = Object.fromEntries(baselineApps.map((app) => [app.key, 0]))
   for (const commit of commitsInRange(repoRoot, `${targetPolicy.legacyHistoryAfterCommit}..${targetPolicy.baselineCommit}`)) {
     const details = commitDetails(repoRoot, commit)
-    history.push(historyEntry({ kind: 'unnumbered', details,
-      apps: classifyReleasePaths(changedPathsForCommit(repoRoot, commit), { apps: baselineApps, policy: targetPolicy }),
-      bump: null, tradaVersion: null, appVersions: {} }))
+    const affectedApps = classifyReleasePaths(changedPathsForCommit(repoRoot, commit), { apps: baselineApps, policy: targetPolicy })
+    const isBaseline = commit === targetPolicy.baselineCommit
+    const historicalVersion = isBaseline ? targetPolicy.baselineVersion : `0.0.${++legacyOrdinal}`
+    const historicalAppVersions = Object.fromEntries(affectedApps.map((key) => [key,
+      isBaseline ? targetPolicy.baselineVersion : `0.0.${++legacyAppOrdinals[key]}`]))
+    history.push(historyEntry({ kind: 'numbered', details, apps: affectedApps,
+      bump: null, tradaVersion: historicalVersion, appVersions: historicalAppVersions }))
   }
   for (const commit of commitsInRange(repoRoot, `${targetPolicy.baselineCommit}..${targetCommit}`)) {
     const details = commitDetails(repoRoot, commit)

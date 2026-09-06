@@ -700,35 +700,9 @@
 .richer-scoped-contracts__header p { color: var(--color-text-secondary); font-size: 12px; line-height: 1.5; }
 .richer-scoped-contracts__toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 2px; }
 .richer-scoped-contracts__filters { display: grid; grid-template-columns: repeat(2, minmax(150px, 220px)); gap: 8px; }
-.richer-business-contract-groups { display: grid; gap: 12px; }
-.richer-business-contract-group { display: grid; min-width: 0; gap: 7px; }
-.richer-business-contract-group > header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.richer-business-contract-group > header > div { display: flex; align-items: center; gap: 7px; }
-.richer-business-contract-group h3 { margin: 0; color: var(--color-heading); font-size: 13px; }
-.richer-business-contract-group > header > span { color: var(--color-text-secondary); font-size: 11px; }
 .richer-contract-direction { display: inline-flex; min-width: 34px; min-height: 22px; align-items: center; justify-content: center; border-radius: 6px; padding: 2px 6px; font-size: 10px; font-weight: 800; }
 .richer-contract-direction--purchase { background: var(--color-warning-soft); color: var(--color-warning); }
 .richer-contract-direction--sale { background: var(--color-brand-soft); color: var(--color-brand-strong); }
-.richer-business-contract-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; min-width: 0; }
-.richer-business-contract-list > [role="listitem"] { min-width: 0; }
-.richer-business-contract-card { display: grid; min-width: 0; height: 100%; gap: 10px; padding: 12px; border: 1px solid var(--color-border-panel); border-radius: 8px; background: var(--color-surface); color: var(--color-text); text-align: left; box-shadow: var(--shadow-hairline); }
-.richer-business-contract-card[data-actionable] { cursor: pointer; }
-.richer-business-contract-card[data-actionable]:hover { border-color: var(--color-border-medium); background: var(--color-surface-subtle); }
-.richer-business-contract-card[data-actionable]:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 1px; }
-.richer-business-contract-card[data-menu-open] { border-color: var(--color-brand); background: var(--color-brand-soft); }
-.richer-business-contract-card__heading { display: flex; min-width: 0; align-items: start; justify-content: space-between; gap: 8px; }
-.richer-business-contract-card__heading > div { display: grid; min-width: 0; gap: 2px; }
-.richer-business-contract-card__heading h4 { margin: 0; overflow-wrap: anywhere; color: var(--color-heading); font-size: 14px; }
-.richer-business-contract-card__heading span { color: var(--color-text-secondary); font-size: 10px; }
-.richer-business-contract-card__statuses { display: flex; gap: 5px; flex-wrap: wrap; }
-.richer-business-contract-card dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin: 0; }
-.richer-business-contract-card dl > div { display: grid; min-width: 0; gap: 2px; }
-.richer-business-contract-card dt { color: var(--color-text-secondary); font-size: 10px; }
-.richer-business-contract-card dd { margin: 0; overflow-wrap: anywhere; color: var(--color-text); font-size: 12px; line-height: 1.45; }
-.richer-business-contract-card footer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; padding-top: 8px; border-top: 1px solid var(--color-divider); color: var(--color-text-secondary); font-size: 11px; }
-.richer-business-contract-card footer > span { display: flex; min-width: 0; gap: 5px; overflow-wrap: anywhere; }
-.richer-business-contract-card footer strong { color: var(--color-heading); }
-.richer-business-contract-card footer > svg { grid-column: 2; grid-row: 1 / span 2; color: var(--color-text-secondary); }
 .richer-map-node { display: grid; gap: 6px; }
 .richer-map-node__children { display: grid; gap: 6px; margin-left: 26px; padding-left: 12px; border-left: 1px solid var(--color-divider); }
 .richer-map-node__row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px; border: 1px solid var(--color-divider); border-radius: 8px; background: var(--color-surface); font-size: 13px; }
@@ -767,7 +741,6 @@
 
 @media (max-width: 980px) and (min-width: 721px) {
   .richer-business-map-workspace { grid-template-columns: minmax(230px, 260px) minmax(0, 1fr); }
-  .richer-business-contract-list { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 720px) {
@@ -800,8 +773,6 @@
   .richer-segmented-control { display: flex; width: 100%; }
   .richer-segmented-control > button { flex: 1 1 0; }
   .richer-scoped-contracts__filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .richer-business-contract-list { grid-template-columns: 1fr; }
-  .richer-business-contract-card { padding: 11px; }
 }
 
 /* Keep long customer and business names readable inside the persistent tree. */

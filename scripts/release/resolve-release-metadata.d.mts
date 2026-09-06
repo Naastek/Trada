@@ -7,6 +7,8 @@ export interface ReleaseHistoryEntry {
   shortCommit: string | null
   committedAt: string | null
   subject: string
+  /** Original Git title retained for traceability; absent in older archives. */
+  originalSubject?: string | null
   apps: string[]
   bump: ReleaseBump | null
   tradaVersion: string | null

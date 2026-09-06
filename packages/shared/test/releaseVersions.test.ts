@@ -25,7 +25,7 @@ function git(root: string, ...args: string[]) { return execFileSync('git', ['-C'
 function write(root: string, path: string, contents: string) {
   const target = join(root, path); mkdirSync(dirname(target), { recursive: true }); writeFileSync(target, contents, 'utf8')
 }
-function commit(root: string, subject: string) { git(root, 'add', '.'); git(root, 'commit', '-m', subject); return git(root, 'rev-parse', 'HEAD') }
+function commit(root: string, subject: string) { git(root, 'add', '.'); git(root, 'commit', '-m', subject, '-m', 'Release-Note-Zh: 验证版本记录生成。'); return git(root, 'rev-parse', 'HEAD') }
 async function waitUntil(predicate: () => boolean, timeoutMs = 5_000) {
   const deadline = Date.now() + timeoutMs
   while (!predicate()) {
@@ -49,7 +49,7 @@ function processExists(pid: number) {
     throw error
   }
 }
-function makeRepo() {
+function makeRepo({ legacyChanges = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'trada-release-test-')); temporaryDirectories.push(root)
   git(root, 'init', '--initial-branch=main'); git(root, 'config', 'user.email', 'release-test@example.invalid'); git(root, 'config', 'user.name', 'Release Test')
   write(root, '.gitignore', '.trada-release.json\n')
@@ -58,6 +58,11 @@ function makeRepo() {
     { key: 'stoka', runtimeEnabled: true, frontend: { workspace: 'frontend/apps/stoka' }, backend: { workspace: 'backend/apps/stoka' } },
   ] }))
   write(root, 'docs/history.md', 'legacy start\n'); const legacyStart = commit(root, 'docs: introduce displayed versions')
+  if (legacyChanges) {
+    write(root, 'backend/apps/stoka/legacy.ts', 'export const legacy = 1\n'); commit(root, 'fix(stoka): first legacy change')
+    write(root, 'docs/history.md', 'legacy documentation\n'); commit(root, 'docs: legacy note')
+    write(root, 'frontend/packages/ui/legacy.ts', 'export const legacy = true\n'); commit(root, 'feat: shared legacy change')
+  }
   write(root, 'backend/apps/stoka/server.ts', 'export const generation = 0\n'); const baseline = commit(root, 'feat(stoka): legacy unnumbered change')
   write(root, 'packages/shared/releaseVersionPolicy.json', JSON.stringify({ schemaVersion: 1, legacyHistoryAfterCommit: legacyStart,
     baselineCommit: baseline, baselineVersion: '1.0.0', allAppsPaths: ['packages/shared/', 'frontend/packages/ui/'],
@@ -138,14 +143,75 @@ describe('deterministic release metadata engine', () => {
     expect(inferReleaseBump('chore: migrate\n\nBREAKING CHANGE: new file format')).toBe('major')
     expect(inferReleaseBump('fix: repair\n\nRelease-Bump: minor')).toBe('minor')
   })
-  it('is stable per commit, versions backend-only changes, and marks old commits unnumbered', () => {
+  it('is stable per commit, versions backend-only changes, and numbers the legacy baseline', () => {
     const { root } = makeRepo(); write(root, 'backend/apps/stoka/server.ts', 'export const generation = 1\n')
     const hash = commit(root, 'fix(stoka): update backend only')
     const first = resolveReleaseMetadata({ repoRoot: root, revision: hash, includeWorkingTree: false })
     expect(first).toEqual(resolveReleaseMetadata({ repoRoot: root, revision: hash, includeWorkingTree: false }))
     expect(first.trada.version).toBe('1.0.1'); expect(first.apps.stoka.version).toBe('1.0.1'); expect(first.apps.passauth.version).toBe('1.0.0')
     expect(first.history[0]).toMatchObject({ kind: 'numbered', commit: hash, bump: 'patch' })
-    expect(first.history.at(-1)).toMatchObject({ kind: 'unnumbered', tradaVersion: null, appVersions: {} })
+    expect(first.history.at(-1)).toMatchObject({ kind: 'numbered', tradaVersion: '1.0.0', appVersions: { stoka: '1.0.0' }, bump: null })
+  })
+  it('backfills every legacy row with stable platform and affected-App numbers', () => {
+    const { root } = makeRepo({ legacyChanges: true })
+    const before = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: false })
+    const legacy = [...before.history].reverse()
+    expect(legacy.map((entry) => entry.tradaVersion)).toEqual(['0.0.1', '0.0.2', '0.0.3', '1.0.0'])
+    expect(legacy.map((entry) => entry.appVersions)).toEqual([
+      { stoka: '0.0.1' }, {}, { passauth: '0.0.1', stoka: '0.0.2' }, { stoka: '1.0.0' },
+    ])
+    for (const entry of legacy) {
+      expect(entry.kind).toBe('numbered')
+      expect(entry.bump).toBeNull()
+      expect(entry.committedAt).toBe(git(root, 'show', '-s', '--format=%aI', entry.commit!))
+      expect(entry.originalSubject).toBe(git(root, 'show', '-s', '--format=%s', entry.commit!))
+      expect(entry.subject).toBe('验证版本记录生成。')
+      expect(entry.shortCommit).toBe(entry.commit!.slice(0, 8))
+      expect(Object.keys(entry.appVersions)).toEqual(entry.apps)
+    }
+    write(root, 'backend/apps/stoka/server.ts', 'export const generation = 2\n')
+    commit(root, 'feat(stoka): later change')
+    const after = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: false })
+    expect(after.history.filter((entry) => entry.bump === null)).toEqual(before.history)
+    expect(after.apps.stoka.version).toBe('1.1.0')
+    expect(after.apps.passauth.version).toBe('1.0.0')
+    expect(after.history.some((entry) => entry.kind === 'unnumbered')).toBe(false)
+  })
+  it('requires Chinese notes for new English titles and retains the original title', () => {
+    const { root } = makeRepo()
+    write(root, 'backend/apps/stoka/server.ts', 'export const generation = 3\n')
+    git(root, 'add', '.')
+    git(root, 'commit', '-m', 'fix(stoka): repair import')
+    expect(() => resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: false })).toThrow(/Release-Note-Zh/)
+    git(root, 'commit', '--amend', '-m', 'fix(stoka): repair import', '-m', 'Release-Note-Zh: 修复订单导入错误。')
+    const metadata = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: false })
+    expect(metadata.history[0]).toMatchObject({ subject: '修复订单导入错误。', originalSubject: 'fix(stoka): repair import', bump: 'patch' })
+    write(root, 'backend/apps/stoka/server.ts', 'export const generation = 4\n')
+    git(root, 'add', '.')
+    git(root, 'commit', '-m', 'feat(stoka): 增加同步预览')
+    const chinese = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: false })
+    expect(chinese.history[0]).toMatchObject({ subject: '增加同步预览', bump: 'minor' })
+  })
+  it('rejects English-only explicit notes and shows local development in Chinese', () => {
+    const { root } = makeRepo()
+    write(root, 'backend/apps/stoka/server.ts', 'export const generation = 5\n')
+    expect(resolveReleaseMetadata({ repoRoot: root }).history[0].subject).toBe('本地开发修改，尚未提交。')
+    git(root, 'add', '.')
+    git(root, 'commit', '-m', 'fix(stoka): 修复导入', '-m', 'Release-Note-Zh: Fix import')
+    expect(() => resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: false })).toThrow(/Release-Note-Zh/)
+  })
+  it('rejects mostly English notes even when a Chinese character is appended', () => {
+    const { root } = makeRepo()
+    write(root, 'backend/apps/stoka/server.ts', 'export const generation = 6\n')
+    git(root, 'add', '.')
+    git(root, 'commit', '-m', 'fix(stoka): repair import（修）')
+    expect(() => resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: false })).toThrow(/Release-Note-Zh/)
+    for (const note of ['Fix import 修', 'Fix import 修复']) {
+      git(root, 'commit', '--amend', '-m', 'fix(stoka): repair import', '-m', `Release-Note-Zh: ${note}`)
+      expect(() => resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: false })).toThrow(/Release-Note-Zh/)
+    }
+    git(root, 'commit', '--amend', '-m', 'fix(stoka): repair import', '-m', 'Release-Note-Zh: 修复 Stoka 的 PDF 导出与 API 校验。')
+    expect(resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: false }).history[0].subject).toBe('修复 Stoka 的 PDF 导出与 API 校验。')
   })
   it('reads policy and manifest from the requested commit in exact-revision mode', () => {
     const { root } = makeRepo(); const hash = git(root, 'rev-parse', 'HEAD')
@@ -169,7 +235,7 @@ describe('deterministic release metadata engine', () => {
     write(root, 'backend/apps/stoka/server.ts', 'export const generation = "feature-two"\n')
     const branchTip = commit(root, 'fix(stoka): branch change two')
     git(root, 'checkout', 'main')
-    expect(() => git(root, 'merge', '--no-ff', 'feature', '-m', "Merge branch 'feature'")).toThrow()
+    expect(() => git(root, 'merge', '--no-ff', 'feature', '-m', "Merge branch 'feature'\n\nRelease-Note-Zh: 合并功能更新。")).toThrow()
     write(root, 'backend/apps/stoka/server.ts', 'export const generation = "resolved"\n')
     git(root, 'add', 'backend/apps/stoka/server.ts')
     git(root, 'commit', '--no-edit')
@@ -178,7 +244,7 @@ describe('deterministic release metadata engine', () => {
     const afterMerge = resolveReleaseMetadata({ repoRoot: root, revision: mergeCommit, includeWorkingTree: false })
     expect(afterMerge.apps.stoka.version).toBe('1.1.0')
     expect(afterMerge.trada.version).toBe('1.1.0')
-    expect(afterMerge.history.filter((entry) => entry.kind === 'numbered')).toEqual([
+    expect(afterMerge.history.filter((entry) => entry.kind === 'numbered' && entry.bump !== null)).toEqual([
       expect.objectContaining({ commit: mergeCommit, bump: 'minor', apps: ['stoka'] }),
       expect.objectContaining({ commit: mainFix, bump: 'patch', appVersions: { stoka: '1.0.1' } }),
     ])
@@ -190,13 +256,13 @@ describe('deterministic release metadata engine', () => {
     write(root, 'backend/apps/stoka/breaking.ts', 'export const contract = 2\n')
     const branchTip = commit(root, 'feat(stoka)!: replace branch contract')
     git(root, 'checkout', 'main')
-    git(root, 'merge', '--no-ff', 'breaking-feature', '-m', "Merge branch 'breaking-feature'")
+    git(root, 'merge', '--no-ff', 'breaking-feature', '-m', "Merge branch 'breaking-feature'\n\nRelease-Note-Zh: 合并接口调整。")
     const mergeCommit = git(root, 'rev-parse', 'HEAD')
 
     const metadata = resolveReleaseMetadata({ repoRoot: root, revision: mergeCommit, includeWorkingTree: false })
     expect(metadata.trada.version).toBe('2.0.0')
     expect(metadata.apps.stoka.version).toBe('2.0.0')
-    expect(metadata.history.filter((entry) => entry.kind === 'numbered')).toEqual([
+    expect(metadata.history.filter((entry) => entry.kind === 'numbered' && entry.bump !== null)).toEqual([
       expect.objectContaining({ commit: mergeCommit, bump: 'major', apps: ['stoka'] }),
     ])
     expect(metadata.history.some((entry) => entry.commit === branchTip)).toBe(false)

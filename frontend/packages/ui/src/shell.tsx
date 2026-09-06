@@ -220,7 +220,7 @@ export function SidebarReleaseVersion({
           <br />
           代码提交 <code>{source.commit}</code>
         </p>
-        <p className="release-history-note">记录来自代码提交。历史未编号的改动保留原始日期与提交号；提交记录不代表已部署。</p>
+        <p className="release-history-note">记录来自代码提交。历史补号保留原始日期与提交号；提交记录不代表已部署。</p>
         {(RELEASE_METADATA.historyTotal ?? history.length) > history.length ? <p className="release-history-note">显示最近 {history.length} 条，共 {RELEASE_METADATA.historyTotal} 条记录。</p> : null}
         <ol className="release-history-list">
           {history.map((entry) => (
