@@ -1009,26 +1009,38 @@
 }
 
 .full-matrix-legend-detail {
+  /* A floating legend contains one status, not the former four-card panel. */
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 
 .full-matrix-legend-detail__item {
   display: grid;
-  grid-template-columns: auto 58px minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
+  min-width: 0;
   align-items: start;
   gap: 8px;
-  padding: 10px;
+  padding: 10px 12px;
   border: 1px solid var(--color-border-panel);
   border-radius: 8px;
-  background: var(--color-surface-subtle);
+  background: var(--color-surface);
   color: var(--color-text-secondary);
-  font-size: 13px;
+  font-size: 12px;
   line-height: 1.45;
 }
 
 .full-matrix-legend-detail__item strong {
   color: var(--color-heading);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.full-matrix-legend-detail__item > span {
+  grid-column: 1 / -1;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .full-matrix-drawer-note {

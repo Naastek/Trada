@@ -1492,34 +1492,6 @@ textarea {
   font-weight: 700;
 }
 
-.full-matrix-legend-detail {
-  flex: 1 0 100%;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-  padding-top: 2px;
-}
-
-.full-matrix-legend-detail__item {
-  grid-template-columns: auto minmax(44px, auto) minmax(0, 1fr);
-  min-height: 58px;
-  border-color: var(--color-border-panel);
-  background: var(--color-surface);
-  padding: 10px 12px;
-  font-size: 12px;
-}
-
-.full-matrix-legend-detail__item strong {
-  color: var(--color-heading);
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.full-matrix-legend-detail__item span {
-  color: var(--color-text-secondary);
-  line-height: 1.45;
-}
-
 .full-matrix-scroll {
   border: 0;
   border-radius: 0;
@@ -2150,10 +2122,6 @@ textarea {
 .full-matrix-legend__separator {
   height: 24px;
   background: var(--full-matrix-line-strong);
-}
-
-.full-matrix-legend-detail {
-  gap: 10px;
 }
 
 .full-matrix-scroll {

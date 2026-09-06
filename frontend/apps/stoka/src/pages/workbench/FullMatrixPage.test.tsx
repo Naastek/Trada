@@ -618,6 +618,31 @@ describe('FullMatrixPage', () => {
     expect(legend).not.toHaveTextContent('无变化')
   })
 
+  it('keeps a single legend explanation full width across the complete CSS cascade', () => {
+    const surfaceRules = appCssRules('.full-matrix-legend-detail').join('\n')
+    const itemRules = appCssRules('.full-matrix-legend-detail__item').join('\n')
+    expect(surfaceRules).toContain('grid-template-columns: minmax(0, 1fr)')
+    expect(surfaceRules).not.toMatch(/grid-template-columns:\s*repeat\(/)
+    expect(surfaceRules).not.toMatch(/flex:\s*1\s+0\s+100%/)
+    expect(itemRules).toContain('grid-template-columns: auto minmax(0, 1fr)')
+    expect(appCssRules('.full-matrix-legend-detail__item > span').join('\n')).toContain('grid-column: 1 / -1')
+  })
+
+  it.each(['没问题', '风险', '高风险', '断供'])('keeps %s explanation in a single status-scoped portal', async (label) => {
+    const user = userEvent.setup()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
+    render(<FullMatrixPage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+    await screen.findByRole('table', { name: '全盘透视矩阵' })
+    await user.hover(screen.getByLabelText(`${label}状态说明`))
+    const detail = await screen.findByRole('tooltip', { name: `${label}说明` })
+    expect(detail.parentElement).toHaveClass('trada-floating-layer')
+    expect(detail).toHaveClass('full-matrix-page', 'full-matrix-legend-detail')
+    expect(detail.querySelectorAll('.full-matrix-legend-detail__item')).toHaveLength(1)
+    expect(detail.querySelector('strong')).toHaveTextContent(label)
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('tooltip', { name: `${label}说明` })).not.toBeInTheDocument())
+  })
+
   it('shows each status explanation on hover without a click-opened legend panel', async () => {
     const user = userEvent.setup()
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
