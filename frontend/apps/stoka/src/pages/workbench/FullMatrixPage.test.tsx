@@ -208,6 +208,82 @@ const detailResponse = {
 }
 
 describe('FullMatrixPage', () => {
+  it('keeps unavailable forecast balances pending instead of showing zero or an unchanged trend', async () => {
+    const user = userEvent.setup()
+    const row = matrixResponse.rows[0]
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({
+      ...matrixResponse,
+      rows: [{ ...row, lowestProjectedBalanceQtyTon: null, cells: {
+        '2026-06-01': { ...row.cells['2026-06-01'], openingBalanceQtyTon: null, projectedBalanceQtyTon: null, runwayDays: null },
+      } }],
+    }))
+    render(<FullMatrixPage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+    const cell = await screen.findByRole('button', { name: /起酥油.*南沙仓.*期初 待确认.*期末余量 待确认/ })
+    expect(within(cell).getByLabelText('待确认')).toBeInTheDocument()
+    expect(within(cell).queryByLabelText('持平')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '最早断货，待确认，查看明细' })).toBeInTheDocument()
+    expect(screen.queryByText('当前筛选范围内不断货')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '最低期末，待确认，查看明细' }))
+    expect(within(screen.getByRole('table', { name: '最低期末明细' })).getByText('待确认 吨')).toBeInTheDocument()
+  })
+
+  it('keeps missing transit arrivals and projected balances neutral and pending', async () => {
+    const row = matrixResponse.rows[0]
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({
+      ...matrixResponse,
+      grain: 'day',
+      periods: [
+        { key: '2026-06-01', label: '06-01', start: '2026-06-01', end: '2026-06-01' },
+        { key: '2026-06-02', label: '06-02', start: '2026-06-02', end: '2026-06-02' },
+      ],
+      transitSnapshotAvailable: false,
+      rows: [{
+        ...row,
+        projectionAvailable: false,
+        inventoryBalanceDate: '2026-06-01',
+        lowestProjectedBalanceQtyTon: null,
+        earliestRiskDate: null,
+        cells: {
+          '2026-06-01': {
+            ...row.cells['2026-06-01'],
+            periodEnd: '2026-06-01',
+            openingBalanceQtyTon: null,
+            inboundQtyTon: null,
+            netChangeQtyTon: null,
+            projectedBalanceQtyTon: '50.000',
+            runwayDays: null,
+            status: 'none',
+          },
+          '2026-06-02': {
+            ...row.cells['2026-06-01'],
+            periodKey: '2026-06-02',
+            periodLabel: '06-02',
+            periodStart: '2026-06-02',
+            periodEnd: '2026-06-02',
+            openingBalanceQtyTon: null,
+            inboundQtyTon: null,
+            netChangeQtyTon: null,
+            projectedBalanceQtyTon: null,
+            runwayDays: null,
+            status: 'none',
+          },
+        },
+      }],
+    }))
+
+    render(<FullMatrixPage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+
+    expect(await screen.findByText('缺少当前在途快照，预计到货及预测库存余额待确认。')).toBeInTheDocument()
+    expect(screen.getAllByText('预测待确认')).toHaveLength(2)
+    const recordedBalanceCell = screen.getByRole('button', { name: /起酥油.*期初 待确认.*到货 待确认.*日终实绩 50 吨/ })
+    expect(recordedBalanceCell).toHaveClass('full-matrix-cell--pending')
+    expect(within(recordedBalanceCell).getByText('日终实绩')).toBeInTheDocument()
+    expect(within(recordedBalanceCell).getByText('50')).toBeInTheDocument()
+    const futureCell = screen.getByRole('button', { name: /起酥油.*期末余量 待确认/ })
+    expect(futureCell).toHaveClass('full-matrix-cell--pending')
+    expect(screen.queryByText('全部充足')).not.toBeInTheDocument()
+  })
+
   afterEach(() => {
     vi.restoreAllMocks()
     window.history.replaceState(null, '', '/')
@@ -227,6 +303,39 @@ describe('FullMatrixPage', () => {
     const requests = fetchMock.mock.calls.map(([input]) => new URL(String(input), window.location.origin))
     expect(requests.filter((url) => url.pathname.includes('inspection/')).every((url) => !url.searchParams.has('planScenario'))).toBe(true)
     expect(requests.some((url) => url.pathname.includes('full-matrix-detail'))).toBe(true)
+  })
+
+  it('restores compatible shared inspection filters into the matrix query', async () => {
+    const context = JSON.stringify({
+      from: '2026-06-01', to: '2026-06-07', grain: 'day',
+      productIds: ['SKU-001'], warehouseIds: ['WH-001'], customerIds: ['CUST-001'],
+    })
+    window.history.replaceState(null, '', `/?view=full_matrix&sdtInspection=${encodeURIComponent(context)}`)
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({ ...matrixResponse, grain: 'day' }))
+
+    render(<FullMatrixPage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+    await screen.findByRole('table', { name: '全盘透视矩阵' })
+
+    const matrixRequest = new URL(String(fetchMock.mock.calls.find(([input]) => String(input).includes('/api/inspection/full-matrix?'))?.[0]), window.location.origin)
+    expect(matrixRequest.searchParams.get('from')).toBe('2026-06-01')
+    expect(matrixRequest.searchParams.get('to')).toBe('2026-06-07')
+    expect(matrixRequest.searchParams.get('grain')).toBe('day')
+    expect(matrixRequest.searchParams.get('productIds')).toBe('SKU-001')
+    expect(matrixRequest.searchParams.get('warehouseIds')).toBe('WH-001')
+    expect(matrixRequest.searchParams.get('customerIds')).toBe('CUST-001')
+  })
+
+  it('caps an overlong shared table range for the legacy matrix without overwriting the table context', async () => {
+    const context = JSON.stringify({ from: '2026-06-01', to: '2027-05-31', grain: 'day', productIds: ['SKU-001'] })
+    window.history.replaceState(null, '', `/?view=full_matrix&sdtInspection=${encodeURIComponent(context)}#keep`)
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({ ...matrixResponse, grain: 'day' }))
+
+    render(<FullMatrixPage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+    expect(await screen.findByText(/超过矩阵容量/)).toHaveAttribute('role', 'status')
+    const matrixRequest = new URL(String(fetchMock.mock.calls.find(([input]) => String(input).includes('/api/inspection/full-matrix?'))?.[0]), window.location.origin)
+    expect(matrixRequest.searchParams.get('to')).toBe('2026-08-31')
+    expect(new URLSearchParams(window.location.search).get('sdtInspection')).toBe(context)
+    expect(window.location.hash).toBe('#keep')
   })
 
   it('refreshes shared plan data on a data-change event and closes an obsolete detail drawer', async () => {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { QueryResult, QueryResultRow } from 'pg'
 import { PLAN_CALCULATION_SEMANTICS } from '../calculation/calculationFreshness.js'
 import type { Queryable } from '../../shared/types.js'
-import { listActualPickups } from './actualPickupService.js'
+import { listActualPickups, listOrderCoverageInputs } from './actualPickupService.js'
 
 function result<T extends QueryResultRow>(rows: T[]): QueryResult<T> {
   return { rows, rowCount: rows.length, command: 'SELECT', oid: 0, fields: [] }
@@ -207,5 +207,50 @@ describe('listActualPickups coverage contract', () => {
       coverageShortageQtyTon: null,
       hasCoverageRisk: false,
     })
+  })
+})
+
+describe('listOrderCoverageInputs bounded reads', () => {
+  it('limits returned orders without narrowing the complete takeover horizon', async () => {
+    const calls: Array<{ text: string; params: unknown[] | undefined }> = []
+    const pool: Queryable = {
+      query: async <T extends QueryResultRow = QueryResultRow>(text: string, params?: unknown[]) => {
+        calls.push({ text, params })
+        if (text.includes("to_char(max(outbound_date), 'YYYY-MM-DD') as horizon")) {
+          return result([{
+            customer_id: 'CUST-001', warehouse_id: 'WAREHOUSE-001', product_id: 'PRODUCT-001', horizon: '2099-12-31',
+          }]) as QueryResult<T>
+        }
+        if (text.includes('from actual_pickups ap')) {
+          return result([{
+            id: 'ORDER-001', customer_id: 'CUST-001', warehouse_id: 'WAREHOUSE-001',
+            product_id: 'PRODUCT-001', outbound_date: '2099-01-10', qty_ton: '8.000',
+          }]) as QueryResult<T>
+        }
+        throw new Error(`Unexpected query: ${text}`)
+      },
+    }
+
+    const input = await listOrderCoverageInputs(pool, {
+      today: '2099-01-01',
+      to: '2099-01-31',
+      customerIds: ['CUST-001'],
+      warehouseIds: ['WAREHOUSE-001'],
+      productIds: ['PRODUCT-001'],
+    })
+
+    expect(input.orders).toHaveLength(1)
+    expect(input.horizons.get('CUST-001::WAREHOUSE-001::PRODUCT-001')).toBe('2099-12-31')
+    expect(calls[0]?.text).toContain("to_char(ap.outbound_date, 'YYYY-MM-DD') as outbound_date")
+    expect(calls[0]?.text).toContain('ap.outbound_date <= $2')
+    expect(calls[0]?.text).toContain('ap.customer_id in ($3)')
+    expect(calls[0]?.text).toContain('ap.warehouse_id in ($4)')
+    expect(calls[0]?.text).toContain('ap.product_id in ($5)')
+    expect(calls[0]?.params).toEqual([
+      '2099-01-01', '2099-01-31', 'CUST-001', 'WAREHOUSE-001', 'PRODUCT-001',
+    ])
+    expect(calls[1]?.text).not.toContain('outbound_date <=')
+    expect(calls[1]?.text).toContain("to_char(max(outbound_date), 'YYYY-MM-DD') as horizon")
+    expect(calls[1]?.params).toEqual(['CUST-001', 'WAREHOUSE-001', 'PRODUCT-001'])
   })
 })

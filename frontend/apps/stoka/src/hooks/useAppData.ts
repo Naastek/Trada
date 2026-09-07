@@ -46,6 +46,8 @@ export function useAppData({ user }: { user: User }) {
       // use aggregate endpoints, but never authorizes either raw data request.
       const readsInventory = hasStokaPermission(user, 'entry.inventory.read', ['admin', 'sales_assistant', 'upstream_china', 'key_account'])
       const readsShipments = hasStokaPermission(user, 'entry.shipments.read', ['admin', 'sales_assistant', 'upstream_singapore', 'key_account'])
+      const readsPlans = hasStokaPermission(user, 'entry.demands.read', [...CUSTOMER_OPERATION_ROLES])
+      const readsOrders = hasStokaPermission(user, 'entry.outbound_registration.read', [...CUSTOMER_OPERATION_ROLES])
       const [
         products,
         customers,
@@ -63,9 +65,9 @@ export function useAppData({ user }: { user: User }) {
         rows<WarehouseRow>('/api/warehouses', requestInit),
         readsCustomerOperations ? rows<Binding>('/api/product-customer-bindings', requestInit) : Promise.resolve([]),
         rows<ParameterRow>('/api/parameters', requestInit),
-        readsCustomerOperations ? rows<CustomerPlanSplitTemplateRow>('/api/customer-plan-split-templates', requestInit) : Promise.resolve([]),
+        readsPlans ? rows<CustomerPlanSplitTemplateRow>('/api/customer-plan-split-templates', requestInit) : Promise.resolve([]),
         readsSharedPlans ? rows<CustomerPlanRow>('/api/plan-amplifications', requestInit) : Promise.resolve([]),
-        readsCustomerOperations ? rows<ActualPickupRow>('/api/customer-orders', requestInit) : Promise.resolve([]),
+        readsOrders ? rows<ActualPickupRow>('/api/customer-orders', requestInit) : Promise.resolve([]),
         readsInventory ? rows<InventoryRow>('/api/inventories', requestInit) : Promise.resolve([]),
         readsShipments ? rows<ShipmentRow>('/api/shipments', requestInit) : Promise.resolve([]),
       ])

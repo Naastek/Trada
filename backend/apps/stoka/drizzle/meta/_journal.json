@@ -316,6 +316,13 @@
       "when": 1788570616690,
       "tag": "0044_special_molten_man",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1788753065453,
+      "tag": "0045_ambiguous_mantis",
+      "breakpoints": true
     }
   ]
 }

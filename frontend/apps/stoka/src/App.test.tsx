@@ -780,6 +780,24 @@ describe('App account management', () => {
     expect(window.location.hash).toBe('#summary')
   })
 
+  it('restores the supply-demand table entry and exposes a real retry on query failure', async () => {
+    window.history.replaceState(null, '', '/trada/stoka/?view=full_matrix&subview=supply_demand_table&external=keep#table')
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input) === '/api/me') return jsonResponse({ user: adminUser })
+      if (String(input) === '/api/inspection/supply-demand-table/query') return jsonResponse({ message: '表格测试暂时不可用' }, 503)
+      return rowsResponse()
+    })
+    render(<App />)
+    expect(await screen.findByRole('tab', { name: '供需明细表' })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByText('表格测试暂时不可用')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument()
+    expect(new URLSearchParams(window.location.search).get('external')).toBe('keep')
+    expect(window.location.hash).toBe('#table')
+    const count = fetchMock.mock.calls.filter(([url]) => String(url) === '/api/inspection/supply-demand-table/query').length
+    await userEvent.click(screen.getByRole('button', { name: '重试' }))
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => String(url) === '/api/inspection/supply-demand-table/query').length).toBeGreaterThan(count))
+  })
+
   it('restores workbench tabs on history navigation and validates invalid subviews', async () => {
     window.history.replaceState(null, '', '/trada/stoka/?view=full_matrix&subview=overview&filter=alerts#summary')
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -794,7 +812,13 @@ describe('App account management', () => {
         window.dispatchEvent(new PopStateEvent('popstate'))
       })
       expect(screen.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true')
-      expect(window.location.search).toBe(`?view=full_matrix&subview=${normalized}&filter=alerts`)
+      const params = new URLSearchParams(window.location.search)
+      const inspectionContext = params.get('sdtInspection')
+      if (normalized === 'matrix' && inspectionContext) {
+        expect(JSON.parse(inspectionContext)).toMatchObject({ grain: 'week', productIds: [], warehouseIds: [], customerIds: [] })
+      }
+      params.delete('sdtInspection')
+      expect(params.toString()).toBe(`view=full_matrix&subview=${normalized}&filter=alerts`)
       expect(window.location.hash).toBe('#summary')
     }
   })

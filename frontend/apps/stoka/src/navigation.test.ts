@@ -89,6 +89,9 @@ describe('Stoka navigation', () => {
     window.history.replaceState(null, '', '/trada/stoka/?view=full_matrix&subview=warehouse_pool')
     expect(readWorkbenchSubview()).toBe('warehouse_pool')
 
+    window.history.replaceState(null, '', '/trada/stoka/?view=full_matrix&subview=supply_demand_table&filter=risk#row')
+    expect(readWorkbenchSubview()).toBe('supply_demand_table')
+
     window.history.replaceState(null, '', '/trada/stoka/?view=full_matrix&subview=retired')
     expect(readWorkbenchSubview()).toBe('matrix')
   })

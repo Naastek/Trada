@@ -155,6 +155,46 @@ describe('CoverageBoardPage', () => {
     expect(cssRule('.supply-status--ok')).toContain('border-color: color-mix(in srgb, var(--color-ok) 22%, var(--color-border-panel));')
   })
 
+  it('keeps missing current transit data pending instead of deriving zero coverage or a shortage conclusion', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.includes('/api/coverage/overview')) {
+        return jsonResponse({
+          ...overviewResponse,
+          transitSnapshotAvailable: false,
+          rows: [{
+            ...overviewResponse.rows[0],
+            cells: {
+              this_week: {
+                ...overviewResponse.rows[0].cells.this_week,
+                allocatedQtyTon: null,
+                shortageQtyTon: null,
+                coveragePercent: null,
+                status: 'unknown',
+                forecastKnown: false,
+              },
+            },
+          }],
+        })
+      }
+      if (url.includes('/api/shortage-worklist')) return jsonResponse({ rows: [] })
+      return jsonResponse({})
+    })
+
+    render(<CoverageBoardPage onOpenShortage={vi.fn()} />)
+
+    expect(await screen.findByRole('heading', { name: '本周预测供货待确认' })).toBeInTheDocument()
+    expect(screen.getByText('缺少当前在途快照，覆盖率、缺口和预警待确认；已知需求仍保留供查阅。')).toBeInTheDocument()
+    const statusBlock = screen.getByRole('heading', { name: '本周预测供货待确认' }).closest('.supply-status')
+    expect(statusBlock).not.toHaveClass('supply-status--ok')
+    expect(statusBlock).not.toHaveClass('supply-status--risk')
+    expect(screen.getAllByText('待确认').length).toBeGreaterThanOrEqual(3)
+    expect(screen.getByText('预测缺口待确认，暂不将历史缺口列为当前待补。')).toBeInTheDocument()
+    expect(screen.queryByText(/需求已覆盖/)).not.toBeInTheDocument()
+    expect(screen.queryByText('当前没有待补缺口')).not.toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /本周.*预测待确认.*待确认.*待确认.*100.*待确认/ })).toBeInTheDocument()
+  })
+
   it('uses sync status instead of the page refresh button', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)

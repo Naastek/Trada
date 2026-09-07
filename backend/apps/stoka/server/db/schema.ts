@@ -461,6 +461,7 @@ export const inventorySnapshots = pgTable(
     safetyStockQtyTon: numeric('safety_stock_qty_ton', { precision: 12, scale: 3 }).notNull(),
     balanceDate: date('balance_date'),
     snapshotAt: timestamp('snapshot_at', { withTimezone: true }).notNull().defaultNow(),
+    supersededAt: timestamp('superseded_at', { withTimezone: true }),
     source: text('source').notNull(),
     operatorId: text('operator_id').references(() => users.id),
     reason: text('reason'),

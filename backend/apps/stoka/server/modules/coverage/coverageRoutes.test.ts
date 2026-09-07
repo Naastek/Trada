@@ -10,6 +10,15 @@ import { createCoverageRoutes } from './coverageRoutes'
 
 async function createTestApp() {
   const db = newDb({ autoCreateForeignKeyIndices: true })
+  db.public.registerFunction({
+    name: 'to_char',
+    args: ['date', 'text'] as never,
+    returns: 'text' as never,
+    implementation: (value: Date, format: string) => {
+      if (format !== 'YYYY-MM-DD') throw new Error('Unsupported test date format')
+      return value.toISOString().slice(0, 10)
+    },
+  })
   db.public.none(schemaSql)
   const { Pool } = db.adapters.createPg()
   const pool = new Pool()
@@ -44,6 +53,13 @@ async function createTestApp() {
     `insert into warehouses
        (id, warehouse_code, warehouse_name, port_name, region, warehouse_type, status)
      values ('WH-1', 'WH001', '华南仓', '黄埔', '华南', '星双耀港口大仓', 'active')`,
+  )
+  await pool.query(
+    `insert into shipment_schedule_snapshots
+       (id, snapshot_date, schedule_year, template_id, template_name, template_rules,
+        file_sha256, is_current, confirmed_by)
+     values ('COVERAGE-ROUTES-EMPTY-SCHEDULE', '2026-05-04', 2026, 'COVERAGE-ROUTES-TEMPLATE',
+       'Coverage routes empty schedule', '{}'::jsonb, 'fixture-coverage-routes-empty', true, 'USER-PLANNER')`,
   )
   await pool.query(
     "insert into calculation_runs (id, triggered_by, summary_json) values ('RUN-1', 'USER-PLANNER', $1::jsonb)",

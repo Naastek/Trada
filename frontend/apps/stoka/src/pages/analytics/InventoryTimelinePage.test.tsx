@@ -54,6 +54,46 @@ describe('InventoryTimelinePage', () => {
     vi.useRealTimers()
   })
 
+  it('shows unknown inventory as pending and leaves a gap instead of plotting a zero balance', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({
+      productId: 'SKU-001', customerId: null, warehouseId: null,
+      from: '2026-09-01', to: '2026-09-02', openingInventoryQtyTon: null,
+      openingInventoryWarning: '库存有效日期缺失，预计库存待确认',
+      points: ['2026-09-01', '2026-09-02'].map((date) => ({
+        date, openingBalanceQtyTon: null, plannedQtyTon: '10.000', bufferedPlannedQtyTon: '10.000',
+        customerOrderQtyTon: '0.000', inboundQtyTon: '0.000', inventoryBalanceQtyTon: null,
+      })),
+    }))
+    const view = render(<InventoryTimelinePage data={data} initialContext={{ productId: 'SKU-001', from: '2026-09-01', to: '2026-09-02' }} />)
+    expect(await screen.findByText('库存有效日期缺失，预计库存待确认')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /期初库存.*待确认/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /最早断货.*待确认/ })).toBeInTheDocument()
+    expect(screen.queryByText('不断货')).not.toBeInTheDocument()
+    expect(view.container.querySelector('.trend-chart__balance-line')).toHaveAttribute('d', '')
+    expect(view.container.querySelectorAll('.trend-chart__balance-point')).toHaveLength(0)
+  })
+
+  it('keeps missing transit arrivals pending instead of summing them as zero', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({
+      productId: 'SKU-001', customerId: null, warehouseId: 'WH-001',
+      from: '2026-09-07', to: '2026-09-08', openingInventoryQtyTon: '20.000',
+      openingInventoryWarning: '缺少当前在途快照，预计到货及预测库存余额待确认',
+      transitSnapshotAvailable: false,
+      points: [
+        { date: '2026-09-07', openingBalanceQtyTon: '20.000', plannedQtyTon: '0.000', bufferedPlannedQtyTon: '0.000', customerOrderQtyTon: '0.000', inboundQtyTon: null, inventoryBalanceQtyTon: '20.000' },
+        { date: '2026-09-08', openingBalanceQtyTon: '20.000', plannedQtyTon: '0.000', bufferedPlannedQtyTon: '0.000', customerOrderQtyTon: '0.000', inboundQtyTon: null, inventoryBalanceQtyTon: null },
+      ],
+    }))
+
+    render(<InventoryTimelinePage data={data} initialContext={{ warehouseId: 'WH-001', productId: 'SKU-001', from: '2026-09-07', to: '2026-09-08' }} />)
+
+    expect(await screen.findByText('缺少当前在途快照，预计到货及预测库存余额待确认')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /窗口入仓.*待确认/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /最早断货.*待确认/ })).toBeInTheDocument()
+    expect(within(screen.getByRole('table', { name: '库存变更总表' })).getAllByText('待确认').length).toBeGreaterThan(0)
+    expect(screen.queryByText('所选周期内预测库存余量未跌破 0')).not.toBeInTheDocument()
+  })
+
   it('reloads trend when the same customer SKU context changes period', async () => {
     const requests: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {

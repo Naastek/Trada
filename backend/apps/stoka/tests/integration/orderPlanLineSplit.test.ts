@@ -16,6 +16,10 @@ async function resetBusinessData(pool: { query: (sql: string, params?: unknown[]
   await pool.query('delete from shipments')
   await pool.query('delete from inventories')
   await pool.query('delete from customer_plans')
+  await pool.query(`insert into shipment_schedule_snapshots
+      (id, snapshot_date, schedule_year, template_id, template_name, template_rules, file_sha256, is_current, confirmed_by)
+      values ('KNOWN-EMPTY-SCHEDULE', '2026-05-31', 2026, 'INV-IMPORT-TPL-AASTAR',
+        'Known empty transit fixture', '{}'::jsonb, 'fixture-known-empty', true, 'USER-ADMIN')`)
 }
 
 async function createJunePlan(agent: ReturnType<typeof request.agent>, id: string) {
@@ -35,7 +39,7 @@ async function createJunePlan(agent: ReturnType<typeof request.agent>, id: strin
 }
 
 describe('order line and plan line split', () => {
-  it('does not let orders consume plan-line inventory; takeover truncates the plan instead', async () => {
+  it('shares inventory between orders and the remaining plan without changing the physical balance', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
     await resetBusinessData(pool)
@@ -43,7 +47,7 @@ describe('order line and plan line split', () => {
     await createJunePlan(agent, 'PLAN-SPLIT-NO-DEPLETION')
     await agent
       .post('/api/inventories')
-      .send({ id: 'INV-SPLIT-NO-DEPLETION', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 100 })
+      .send({ id: 'INV-SPLIT-NO-DEPLETION', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 100, balanceDate: '2026-05-31' })
       .expect(201)
     await createCustomerOrder(pool, 'USER-ADMIN', {
       customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001', outboundDate: '2026-06-01', qtyTon: 50,
@@ -51,21 +55,22 @@ describe('order line and plan line split', () => {
 
     await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
 
-    // 订单接管 6/1，计划尾段 6/2 起共 290 吨；计划线仍使用完整 100 吨库存，
-    // 不被订单预扣（旧口径下计划只能分到 50 吨）。
+    // 订单接管 6/1，计划尾段 6/2 起共 290 吨。订单先使用 50 吨，
+    // 剩余计划只能分配同一库存池余下 50 吨，不能再次使用完整 100 吨。
     const allocations = await agent.get('/api/allocations').expect(200)
     const allocatedTotal = allocations.body.rows.reduce(
       (sum: number, row: { allocated_qty_ton: unknown }) => sum + Number(row.allocated_qty_ton),
       0,
     )
-    expect(allocatedTotal).toBe(100)
+    expect(allocatedTotal).toBe(50)
+    expect(Number((await pool.query("select on_hand_qty_ton from inventories where id = 'INV-SPLIT-NO-DEPLETION'")).rows[0].on_hand_qty_ton)).toBe(100)
 
     const shortages = await agent.get('/api/shortages').expect(200)
     const shortageTotal = shortages.body.rows.reduce(
       (sum: number, row: { shortage_qty_ton: unknown }) => sum + Number(row.shortage_qty_ton),
       0,
     )
-    expect(shortageTotal).toBe(190)
+    expect(shortageTotal).toBe(240)
 
     // 库存可覆盖订单，订单线不产生覆盖预警
     const alerts = await agent.get('/api/alerts').expect(200)
@@ -82,7 +87,7 @@ describe('order line and plan line split', () => {
 
     await agent
       .post('/api/inventories')
-      .send({ id: 'INV-SPLIT-RUSH', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 20 })
+      .send({ id: 'INV-SPLIT-RUSH', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 20, balanceDate: '2026-05-31' })
       .expect(201)
     await createCustomerOrder(pool, 'USER-ADMIN', {
       customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001', outboundDate: '2026-06-08', qtyTon: 50,
@@ -222,6 +227,8 @@ describe('order line and plan line split', () => {
     const agent = await loginAdmin(app)
     await resetBusinessData(pool)
 
+    await agent.post('/api/inventories').send({ id: 'INV-SPLIT-ZERO', warehouseId: 'WH-001',
+      productId: 'SKU-001', onHandQtyTon: 0, balanceDate: '2026-05-31' }).expect(201)
     await createJunePlan(agent, 'PLAN-SPLIT-CONSISTENT')
     await createCustomerOrder(pool, 'USER-ADMIN', {
       customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001', outboundDate: '2026-06-10', qtyTon: 80,
@@ -229,7 +236,8 @@ describe('order line and plan line split', () => {
 
     await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
 
-    // 接管线 6/10，剩余尾段 6/11~6/30 共 200 吨；三个读取方必须一致
+    // 接管线 6/10，剩余计划 200 吨。正式计划缺口与矩阵计划量一致；
+    // 仓库供需汇总还包含 80 吨订单，共享库存池总需求为 280 吨。
     const shortages = await agent.get('/api/shortages').expect(200)
     const shortageTotal = shortages.body.rows.reduce(
       (sum: number, row: { shortage_qty_ton: unknown }) => sum + Number(row.shortage_qty_ton),
@@ -247,7 +255,7 @@ describe('order line and plan line split', () => {
     const demandCustomer = skuRow.demandCustomers.find(
       (customer: { customerId: string }) => customer.customerId === 'CUST-001',
     )
-    expect(Number(demandCustomer.requiredQtyTon)).toBe(200)
+    expect(Number(demandCustomer.requiredQtyTon)).toBe(280)
 
     const matrix = await agent
       .get('/api/inspection/full-matrix?from=2026-06-01&to=2026-06-30&grain=week&today=2026-06-01')

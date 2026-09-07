@@ -449,6 +449,17 @@ describe('user customer preferences', () => {
     const { app, pool } = await createSeededTestApp()
     const admin = await login(app, 'admin', TEST_ONLY_PASSWORDS.admin)
 
+    // Permission checks below require real shortage rows: explicitly confirm
+    // zero stock and no arrivals instead of treating missing inputs as zero.
+    await pool.query(`insert into inventories
+      (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, balance_date)
+      values ('INV-SCOPE-001', 'WH-001', 'SKU-001', 0, 0, '2026-05-31'),
+             ('INV-SCOPE-002', 'WH-001', 'SKU-002', 0, 0, '2026-05-31')`)
+    await pool.query(`insert into shipment_schedule_snapshots
+      (id, snapshot_date, schedule_year, template_id, template_name, template_rules, file_sha256, is_current, confirmed_by)
+      values ('SCOPE-EMPTY-SCHEDULE', '2026-05-31', 2026, 'INV-IMPORT-TPL-AASTAR',
+        'Scope empty schedule', '{}'::jsonb, 'fixture-scope-empty', true, 'USER-ADMIN')`)
+
     await admin
       .put('/api/user-preferences/customer-scope')
       .send({ userId: 'USER-JESSIE', customerIds: ['CUST-001'] })

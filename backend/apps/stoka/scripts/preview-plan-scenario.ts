@@ -195,26 +195,67 @@ if (process.argv.includes('--verify-transactions')) {
   process.exit(0)
 }
 
+// Optional table-acceptance data; isolated from the original scenario fixture
+// and from every production seed/migration. A new process always starts fresh.
+const tableAcceptance = process.argv.includes('--plan-order-tables')
+if (tableAcceptance) {
+  const previousEnd = addDays(start, -1)
+  const previousStart = `${previousEnd.slice(0, 7)}-01`
+  await createCustomerPlan(pool, 'SCENARIO-USER', {
+    customerId: 'SCENARIO-A', productId: 'SCENARIO-SKU', planStartDate: previousStart, planEndDate: previousEnd,
+    totalBoxQty: 9375, source: 'manual',
+    splits: [{ warehouseId: 'SCENARIO-WH', splitBoxQty: 6250 }, { warehouseId: 'SCENARIO-WH-B', splitBoxQty: 3125 }],
+  })
+  for (const [record, warehouseId, boxes] of [
+    ['TABLES-HISTORY-A1', 'SCENARIO-WH', 2875],
+    ['TABLES-HISTORY-A2', 'SCENARIO-WH', 2875],
+    ['TABLES-HISTORY-B', 'SCENARIO-WH-B', 3750],
+  ] as const) {
+    await createCustomerOrder(pool, 'SCENARIO-USER', {
+      customerId: 'SCENARIO-A', warehouseId, productId: 'SCENARIO-SKU',
+      outboundDate: previousEnd, boxQty: boxes, source: 'feishu_bitable', feishuRecordId: record,
+      remark: `${record}：计划达成率验收；A1/A2 为两条独立的同日同仓订单。`,
+    })
+  }
+  await createCustomerPlan(pool, 'SCENARIO-USER', {
+    customerId: 'SCENARIO-B', productId: 'SCENARIO-SKU-B', planStartDate: previousStart, planEndDate: previousEnd,
+    totalBoxQty: 0, source: 'feishu_bitable', feishuRecordId: 'TABLES-ZERO-PLAN',
+    splits: [{ warehouseId: 'SCENARIO-WH', splitBoxQty: 0 }],
+  })
+  await pool.query(`insert into users (id, auth_user_id, username, display_name, role, password_hash)
+    values ('SCENARIO-PLAN-READER', 'SCENARIO-PLAN-READER-AUTH', 'scenario-plans', '仅计划查看验收账号', 'dashboard_viewer', $1)`, [randomBytes(32).toString('hex')])
+  await pool.query(`insert into user_permission_overrides (id, user_id, permission_key, effect) values
+    ('TABLES-READER-PLANS', 'SCENARIO-READER', 'entry.demands.read', 'allow'),
+    ('TABLES-READER-ORDERS', 'SCENARIO-READER', 'entry.outbound_registration.read', 'allow'),
+    ('TABLES-PLANS-ONLY', 'SCENARIO-PLAN-READER', 'entry.demands.read', 'allow')`)
+  console.log(`Table acceptance: previous month ${previousStart} ~ ${previousEnd}; customer A warehouse ratios 92% (92/100t) and 120% (60/50t), combined 101.3% (152/150t). Customer B also has a zero plan. Readers: ?role=reader (plans/orders, no write), ?role=plans (plans only).`)
+}
+
 const token = randomBytes(32).toString('hex')
 const readerToken = randomBytes(32).toString('hex')
+const planReaderToken = randomBytes(32).toString('hex')
 const cookieName = 'stoka_plan_scenario_demo'
 const server = express()
 server.get('/api/auth/me', (request, response) => {
   const cookies = (request.headers.cookie ?? '').split(';').map((part) => part.trim())
   const reader = cookies.includes(`${cookieName}=${readerToken}`)
-  if (!reader && !cookies.includes(`${cookieName}=${token}`)) {
+  const planReader = tableAcceptance && cookies.includes(`${cookieName}=${planReaderToken}`)
+  if (!reader && !planReader && !cookies.includes(`${cookieName}=${token}`)) {
     response.status(401).json({ message: '请从演示入口进入' })
     return
   }
-  response.json({ account: { id: reader ? 'SCENARIO-READER-AUTH' : 'SCENARIO-AUTH', username: reader ? 'scenario-reader' : 'scenario-demo' } })
+  response.json({ account: {
+    id: planReader ? 'SCENARIO-PLAN-READER-AUTH' : reader ? 'SCENARIO-READER-AUTH' : 'SCENARIO-AUTH',
+    username: planReader ? 'scenario-plans' : reader ? 'scenario-reader' : 'scenario-demo',
+  } })
 })
 server.post(['/trada/passauth/api/auth/logout', '/api/auth/logout'], (_request, response) => {
   response.clearCookie(cookieName, { httpOnly: true, sameSite: 'lax', path: '/' })
   response.json({ ok: true })
 })
 server.get('/api/scenario-demo/login', (request, response) => {
-  response.cookie(cookieName, request.query.role === 'reader' ? readerToken : token, { httpOnly: true, sameSite: 'lax', path: '/' })
-  response.redirect('/?view=full_matrix&subview=matrix')
+  response.cookie(cookieName, tableAcceptance && request.query.role === 'plans' ? planReaderToken : request.query.role === 'reader' ? readerToken : token, { httpOnly: true, sameSite: 'lax', path: '/' })
+  response.redirect(tableAcceptance ? '/?view=demands&customerId=__all_customers__' : '/?view=full_matrix&subview=matrix')
 })
 server.use(createApp({
   pool, useMemorySession: true, runtimeEnvironment: 'development', platformAuthMode: 'required',
@@ -226,6 +267,7 @@ server.use(createApp({
     client: createMockFeishuBitableClient(),
   },
   verifyPlatformAccess: async ({ sessionToken }) => {
+    if (tableAcceptance && sessionToken === planReaderToken) return { accountId: 'SCENARIO-PLAN-READER-AUTH', moduleKey: 'stoka', username: 'scenario-plans', isPlatformAdmin: false }
     if (sessionToken === readerToken) return { accountId: 'SCENARIO-READER-AUTH', moduleKey: 'stoka', username: 'scenario-reader', isPlatformAdmin: false }
     if (sessionToken !== token) throw new HttpError(401, '请从演示入口进入')
     return { accountId: 'SCENARIO-AUTH', moduleKey: 'stoka', username: 'scenario-demo', isPlatformAdmin: true }

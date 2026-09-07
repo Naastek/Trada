@@ -39,6 +39,7 @@ import { createCoverageRoutes } from './modules/coverage/coverageRoutes.js'
 import { createActualPickupRoutes } from './modules/actualPickup/actualPickupRoutes.js'
 import { createPlanOrderComparisonRoutes } from './modules/planOrderComparison/planOrderComparisonRoutes.js'
 import { createInspectionRoutes } from './modules/inspection/inspectionRoutes.js'
+import { createDynamicInventoryRoutes } from './modules/inspection/dynamicInventoryRoutes.js'
 import { createWarehouseInventoryRoutes } from './modules/warehouseInventory/warehouseInventoryRoutes.js'
 import { createBackupRoutes, rejectMutatingRoutesDuringRestore } from './modules/backup/backupRoutes.js'
 import {
@@ -329,6 +330,7 @@ export function createApp(options: CreateAppOptions = {}) {
   app.use('/api', createActualPickupRoutes())
   app.use('/api', createPlanOrderComparisonRoutes())
   app.use('/api', createInspectionRoutes())
+  app.use('/api', createDynamicInventoryRoutes())
   app.use('/api', createBackupRoutes(backupOptions, restoreMaintenanceBarrier))
   app.use('/api', createOperationLogRoutes())
   app.use('/api', createFeishuBitableRoutes(runtimeFromEnv(options.feishuBitableRuntime)))

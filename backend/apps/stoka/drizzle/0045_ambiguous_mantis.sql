@@ -1,0 +1,1 @@
+ALTER TABLE "inventory_snapshots" ADD COLUMN "superseded_at" timestamp with time zone;

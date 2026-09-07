@@ -186,6 +186,15 @@ describe('Stoka bulk mutations', () => {
   it('updates customer plans in stable batches and retires manual bulk deletion', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
+    // Known zero stock and an explicitly empty schedule make the warning
+    // assertion a supply shortage rather than a missing-data condition.
+    await pool.query(`insert into inventories
+      (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, balance_date)
+      values ('INV-BULK-KNOWN-ZERO', 'WH-001', 'SKU-001', 0, 0, '2026-06-08')`)
+    await pool.query(`insert into shipment_schedule_snapshots
+      (id, snapshot_date, schedule_year, template_id, template_name, template_rules, file_sha256, is_current, confirmed_by)
+      values ('BULK-EMPTY-SCHEDULE', '2026-06-08', 2026, 'INV-IMPORT-TPL-AASTAR',
+        'Bulk empty schedule', '{}'::jsonb, 'fixture-bulk-empty', true, 'USER-ADMIN')`)
     await agent.post('/api/customer-plans').send(planPayload('PLAN-BULK-A', { totalQtyTon: '900000.000' })).expect(201)
     await agent.post('/api/customer-plans').send(planPayload('PLAN-BULK-B', { totalQtyTon: '900000.000' })).expect(201)
 

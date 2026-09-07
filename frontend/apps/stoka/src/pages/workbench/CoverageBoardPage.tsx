@@ -29,12 +29,13 @@ type CoverageCell = CoverageContext & {
   lens: CoverageLens
   rowKey: string
   requiredQtyTon: string
-  allocatedQtyTon: string
-  shortageQtyTon: string
-  coveragePercent: string
+  allocatedQtyTon: string | null
+  shortageQtyTon: string | null
+  coveragePercent: string | null
   openAlertCount: number
   totalAlertCount: number
-  status: 'covered' | 'warning' | 'risk' | 'critical' | 'missing' | 'none'
+  status: 'covered' | 'warning' | 'risk' | 'critical' | 'missing' | 'none' | 'unknown'
+  forecastKnown?: boolean
 }
 
 type CoverageOverviewRow = CoverageContext & {
@@ -48,6 +49,7 @@ type CoverageOverviewResponse = {
   calculationRunId: string | null
   planModel?: PlanModel
   planModelLabel?: string
+  transitSnapshotAvailable?: boolean
   periods: Array<{ key: string; label: string; start: string; end: string }>
   rows: CoverageOverviewRow[]
 }
@@ -165,6 +167,10 @@ function summaryPeriodLabel(period: { key: string; label: string } | undefined) 
   return period.label.replace(/\s*\(.+\)\s*$/, '') || '当前周期'
 }
 
+function coverageForecastKnown(response: CoverageOverviewResponse, cells: CoverageCell[]) {
+  return response.transitSnapshotAvailable !== false && cells.every((cell) => cell.forecastKnown !== false)
+}
+
 export function CoverageBoardPage({
   embedded = false,
   planModel = DEFAULT_PLAN_MODEL,
@@ -199,20 +205,24 @@ export function CoverageBoardPage({
   const initialOverviewLoading = loading && !hasOverviewRows
   const shortageRows = shortageWorklist.rows ?? emptyWorklist.rows
   const summaryPeriod = periodMode === 'custom' ? periods[0] : periods.find((period) => period.key === 'this_week') ?? periods[0]
-  const totals = useMemo(() => {
-    const cells = summaryPeriod
+  const summaryCells = useMemo(() => (
+    summaryPeriod
       ? overviewRows.map((row) => row.cells[summaryPeriod.key]).filter(Boolean)
       : []
-    return cells.reduce((summary, cell) => ({
+  ), [overviewRows, summaryPeriod])
+  const forecastKnown = coverageForecastKnown(data, summaryCells)
+  const totals = useMemo(() => {
+    return summaryCells.reduce((summary, cell) => ({
       required: summary.required + n(cell.requiredQtyTon),
       allocated: summary.allocated + n(cell.allocatedQtyTon),
       shortage: summary.shortage + n(cell.shortageQtyTon),
       alerts: summary.alerts + n(cell.openAlertCount),
     }), { required: 0, allocated: 0, shortage: 0, alerts: 0 })
-  }, [overviewRows, summaryPeriod])
+  }, [summaryCells])
   const coveragePercent = totals.required > 0 ? Math.min((totals.allocated / totals.required) * 100, 999) : 0
   const periodSummaries = useMemo(() => periods.map((period) => {
     const cells = overviewRows.map((row) => row.cells[period.key]).filter(Boolean)
+    const forecastKnown = coverageForecastKnown(data, cells)
     const periodTotals = cells.reduce((summary, cell) => ({
       required: summary.required + n(cell.requiredQtyTon),
       allocated: summary.allocated + n(cell.allocatedQtyTon),
@@ -223,15 +233,17 @@ export function CoverageBoardPage({
     const periodCoveragePercent = periodTotals.required > 0
       ? Math.min((periodTotals.allocated / periodTotals.required) * 100, 999)
       : 0
-    const status = periodTotals.shortage > 0
-      ? '有缺口'
-      : periodTotals.alerts > 0
-        ? '有预警'
-        : periodTotals.required > 0 && periodCoveragePercent < 100
-          ? '待复核'
-          : periodTotals.required > 0
-            ? '已覆盖'
-            : '无需求'
+    const status = !forecastKnown
+      ? '预测待确认'
+      : periodTotals.shortage > 0
+        ? '有缺口'
+        : periodTotals.alerts > 0
+          ? '有预警'
+          : periodTotals.required > 0 && periodCoveragePercent < 100
+            ? '待复核'
+            : periodTotals.required > 0
+              ? '已覆盖'
+              : '无需求'
 
     return {
       ...period,
@@ -242,9 +254,10 @@ export function CoverageBoardPage({
       alerts: periodTotals.alerts,
       shortageCombos: periodTotals.shortageCombos,
       coveragePercent: periodCoveragePercent,
+      forecastKnown,
       status,
     }
-  }), [overviewRows, periods])
+  }), [data, overviewRows, periods])
   const summaryLabel = summaryPeriodLabel(summaryPeriod)
   const summaryRangeLabel = summaryPeriod
     ? displayDateRange(summaryPeriod.start, summaryPeriod.end)
@@ -269,10 +282,12 @@ export function CoverageBoardPage({
   const summaryPeriodStats = summaryPeriod
     ? periodSummaries.find((period) => period.key === summaryPeriod.key)
     : null
-  const shortageComboCount = Math.max(periodReplenishmentSummary.comboCount, summaryPeriodStats?.shortageCombos ?? 0)
+  const shortageComboCount = forecastKnown ? Math.max(periodReplenishmentSummary.comboCount, summaryPeriodStats?.shortageCombos ?? 0) : 0
   const actionableShortageQty = Math.max(periodReplenishmentSummary.totalShortage, totals.shortage)
   const hasSupplyRisk = shortageComboCount > 0 || totals.shortage > 0 || totals.alerts > 0 || (totals.required > 0 && coveragePercent < 100)
-  const statusHeadline = shortageComboCount > 0
+  const statusHeadline = !forecastKnown
+    ? `${summaryLabel}预测供货待确认`
+    : shortageComboCount > 0
     ? `${summaryLabel}有 ${shortageComboCount} 个缺口组合需要处理`
     : totals.alerts > 0
       ? `${summaryLabel}有 ${totals.alerts} 条未处理预警`
@@ -280,6 +295,9 @@ export function CoverageBoardPage({
         ? `${summaryLabel}覆盖率 ${coveragePercent.toFixed(1)}%，需要复核缺口`
         : `${summaryLabel}无供货风险`
   const statusDescription = (() => {
+    if (!forecastKnown) {
+      return '缺少当前在途快照，覆盖率、缺口和预警待确认；已知需求仍保留供查阅。'
+    }
     if (shortageComboCount > 0) {
       const deadline = periodReplenishmentSummary.urgent ? `，最早 ${displayDate(periodReplenishmentSummary.urgent.demandDate)} 前入仓` : ''
       return `待安排 ${ton(actionableShortageQty)} 吨${deadline}。`
@@ -409,7 +427,7 @@ export function CoverageBoardPage({
   const content = (
     <>
       <Stack>
-        <section className={hasSupplyRisk ? 'supply-status supply-status--risk' : 'supply-status supply-status--ok'} aria-label="供货状态摘要">
+        <section className={!forecastKnown ? 'supply-status' : hasSupplyRisk ? 'supply-status supply-status--risk' : 'supply-status supply-status--ok'} aria-label="供货状态摘要">
           <div className="supply-status__copy">
             <span>{summaryRangeLabel}</span>
             <h2>{statusHeadline}</h2>
@@ -428,30 +446,30 @@ export function CoverageBoardPage({
                 },
                 {
                   label: '覆盖率',
-                  value: `${coveragePercent.toFixed(1)}%`,
-                  tone: coveragePercent >= 100 ? 'ok' : coveragePercent >= 80 ? 'warn' : 'danger',
+                  value: forecastKnown ? `${coveragePercent.toFixed(1)}%` : '待确认',
+                  tone: forecastKnown ? coveragePercent >= 100 ? 'ok' : coveragePercent >= 80 ? 'warn' : 'danger' : undefined,
                   formula: coverageFormula.coverage,
-                  description: `已覆盖 ${ton(totals.allocated)} 吨`,
-                  onClick: () => void openPeriodDetail('coverage'),
-                  actionLabel: `覆盖率，${coveragePercent.toFixed(1)}%，查看明细`,
+                  description: forecastKnown ? `已覆盖 ${ton(totals.allocated)} 吨` : '预测覆盖待确认',
+                  onClick: forecastKnown ? () => void openPeriodDetail('coverage') : undefined,
+                  actionLabel: forecastKnown ? `覆盖率，${coveragePercent.toFixed(1)}%，查看明细` : undefined,
                 },
                 {
                   label: '缺口',
-                  value: `${ton(totals.shortage)} 吨`,
-                  tone: totals.shortage > 0 ? 'danger' : 'ok',
+                  value: forecastKnown ? `${ton(totals.shortage)} 吨` : '待确认',
+                  tone: forecastKnown ? totals.shortage > 0 ? 'danger' : 'ok' : undefined,
                   formula: coverageFormula.cardShortage,
-                  description: `${shortageComboCount} 个组合需处理`,
-                  onClick: () => void openPeriodDetail('shortages'),
-                  actionLabel: `缺口，${ton(totals.shortage)} 吨，查看明细`,
+                  description: forecastKnown ? `${shortageComboCount} 个组合需处理` : '预测缺口待确认',
+                  onClick: forecastKnown ? () => void openPeriodDetail('shortages') : undefined,
+                  actionLabel: forecastKnown ? `缺口，${ton(totals.shortage)} 吨，查看明细` : undefined,
                 },
                 {
                   label: '预警',
-                  value: `${totals.alerts}`,
-                  tone: totals.alerts > 0 ? 'warn' : 'ok',
+                  value: forecastKnown ? `${totals.alerts}` : '待确认',
+                  tone: forecastKnown ? totals.alerts > 0 ? 'warn' : 'ok' : undefined,
                   formula: coverageFormula.alerts,
-                  description: '未处理供货预警',
-                  onClick: () => void openPeriodDetail('alerts'),
-                  actionLabel: `预警，${totals.alerts}，查看明细`,
+                  description: forecastKnown ? '未处理供货预警' : '预测预警待确认',
+                  onClick: forecastKnown ? () => void openPeriodDetail('alerts') : undefined,
+                  actionLabel: forecastKnown ? `预警，${totals.alerts}，查看明细` : undefined,
                 },
               ]}
             />
@@ -459,7 +477,7 @@ export function CoverageBoardPage({
         </section>
         <Panel title="补货优先级">
           {shortageError ? <p className="muted">{shortageError}</p> : null}
-          {openShortageRows.length > 0 ? (
+          {!forecastKnown ? <p className="muted">预测缺口待确认，暂不将历史缺口列为当前待补。</p> : openShortageRows.length > 0 ? (
             <DataTable
               rows={openShortageRows.slice(0, 6) as unknown as Record<string, unknown>[]}
               columns={[
@@ -513,11 +531,11 @@ export function CoverageBoardPage({
               columns={[
                 { key: 'period', title: '周期', width: 'wide-content', render: (row) => <strong>{String(row.label)} · {String(row.range)}</strong> },
                 { key: 'status', title: '状态', width: 'status', render: (row) => String(row.status) },
-                { key: 'coverage', title: '覆盖率', width: 'quantity', render: (row) => `${n(row.coveragePercent).toFixed(1)}%` },
-                { key: 'shortage', title: '待安排', width: 'quantity', render: (row) => `${ton(row.shortage)} 吨` },
+                { key: 'coverage', title: '覆盖率', width: 'quantity', render: (row) => row.forecastKnown === false ? '待确认' : `${n(row.coveragePercent).toFixed(1)}%` },
+                { key: 'shortage', title: '待安排', width: 'quantity', render: (row) => row.forecastKnown === false ? '待确认' : `${ton(row.shortage)} 吨` },
                 { key: 'demand', title: '需求', width: 'quantity', render: (row) => `${ton(row.required)} 吨` },
-                { key: 'alerts', title: '预警', width: 'quantity', render: (row) => `${n(row.alerts)} 条` },
-                { key: 'action', title: '动作', width: 'actions', render: (row) => (
+                { key: 'alerts', title: '预警', width: 'quantity', render: (row) => row.forecastKnown === false ? '待确认' : `${n(row.alerts)} 条` },
+                { key: 'action', title: '动作', width: 'actions', render: (row) => row.forecastKnown === false ? <span className="muted">待确认</span> : (
                   <TextAction onClick={() => void openPeriodDetail('coverage', row as unknown as CoveragePeriod)}>
                     看周期明细
                   </TextAction>

@@ -145,8 +145,8 @@ export function readStoredActiveView(user: User, options?: NavigationOptions) {
   }
 }
 
-export type WorkbenchSubview = 'overview' | 'matrix' | 'warehouse_pool'
-const workbenchSubviews = new Set<WorkbenchSubview>(['overview', 'matrix', 'warehouse_pool'])
+export type WorkbenchSubview = 'overview' | 'matrix' | 'supply_demand_table' | 'warehouse_pool'
+const workbenchSubviews = new Set<WorkbenchSubview>(['overview', 'matrix', 'supply_demand_table', 'warehouse_pool'])
 
 export function readWorkbenchSubview(): WorkbenchSubview {
   return readAllowedSearchParam('subview', [...workbenchSubviews]) ?? 'matrix'

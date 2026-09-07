@@ -595,9 +595,14 @@ describe('customer plan and customer order flow', () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
+    // This scenario has a confirmed empty arrival schedule, not missing data.
+    await pool.query(`insert into shipment_schedule_snapshots
+      (id, snapshot_date, schedule_year, template_id, template_name, template_rules, file_sha256, is_current, confirmed_by)
+      values ('SCHEDULE-TREND-EMPTY', '2026-05-31', 2026, 'INV-IMPORT-TPL-AASTAR',
+        'Trend empty schedule', '{}'::jsonb, 'fixture-trend-empty', true, 'USER-ADMIN')`)
     await agent
       .post('/api/inventories')
-      .send({ id: 'INV-TREND-OPENING', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: '16.000' })
+      .send({ id: 'INV-TREND-OPENING', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: '16.000', balanceDate: '2026-05-31' })
       .expect(201)
     await agent
       .post('/api/customer-plans')
@@ -626,7 +631,8 @@ describe('customer plan and customer order flow', () => {
       .expect(200)
 
     // 订单接管 6/1：当日预测出库只剩真实订单；计划尾段 6/2 按原始日速率 8 吨归集
-    expect(trend.body.openingInventoryWarning).toContain('期初库存快照')
+    expect(trend.body.openingInventoryWarning).toContain('D+1')
+    expect(trend.body.openingInventoryQtyTon).toBe('16.000')
     expect(trend.body.points).toEqual([
       expect.objectContaining({
         date: '2026-06-01',

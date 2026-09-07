@@ -38,6 +38,8 @@ npm --workspace ./backend/apps/stoka run db:seed
 
 ## Validation
 
+Read-only supply-demand table endpoints use `/trada/stoka/api/inspection/supply-demand-table/{query,detail,export}` with independent permission and customer-scope checks. Snapshot, forecast, export and isolated acceptance details: [supply-demand table](../../../docs/development/stoka-supply-demand-table.md).
+
 ```bash
 npm --workspace ./backend/apps/stoka run test:run
 npm --workspace ./backend/apps/stoka run lint
@@ -70,7 +72,9 @@ STOKA_DEV_SERVER_URL=http://127.0.0.1:3186 PASSAUTH_DEV_SERVER_URL=http://127.0.
 
 Open <http://127.0.0.1:5186/api/scenario-demo/login> as `scenario-demo`, or append `?role=reader` for `scenario-reader` (read-only). Both use development-only cookie login without a password. The `SCENARIO-` records include three customers, three products, three warehouses, four plans (one customer has two monthly plans), six warehouse splits and three dated orders.
 
-Check the global hover summary, customer tabs, four inline quantities, saving a plan amplification and refreshing, and the setting entry inside “计划与订单”. Saved plans use customer/month/product identity, grouped quantity headers and bottom filters; right-click a row (or press Shift+F10) to edit, adjust amplification or view permitted history. Filter by warehouse and check that bulk selection counts plans rather than warehouse rows. The read-only account can inspect the workbench but cannot save amplification. A stale editing revision must be rejected. The API health endpoint is <http://127.0.0.1:3186/api/health>.
+Check the global hover summary, customer tabs, four inline quantities, saving a plan amplification and refreshing, and the setting entry inside “计划与订单”. Saved plans use customer/month/product identity, grouped quantity headers and column filters with a bottom condition/sort summary; right-click a row (or press Shift+F10) to edit, adjust amplification or view permitted history. Filter by warehouse and check that bulk selection counts plans rather than warehouse rows. The read-only account can inspect the workbench but cannot save amplification. A stale editing revision must be rejected. The API health endpoint is <http://127.0.0.1:3186/api/health>.
+
+For plan/order table filters, sorting and plan achievement, add `--plan-order-tables` to the API command. This optional fixture adds previous-month 92%/120% warehouse comparisons, a zero plan, and scoped read-only identities. See [plan/order table acceptance](../../../docs/development/stoka-plan-order-tables.md) for expected totals, account links and cleanup.
 
 Use `--verify-transactions` with the API command to verify the fixture and save/rollback behavior without opening a listener. Stop the API process with Ctrl+C to discard all sample data; restart to restore the baseline without accumulating records. Stop the frontend separately with Ctrl+C.
 

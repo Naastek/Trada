@@ -79,6 +79,12 @@ describe('customer plan forecast warnings', () => {
     await pool.query('delete from shipments')
     await pool.query('delete from inventories')
     await pool.query('delete from customer_plans')
+    await pool.query(`insert into shipment_schedule_snapshots
+      (id, snapshot_date, schedule_year, template_id, template_name, template_rules, file_sha256, is_current, confirmed_by)
+      values ('KNOWN-EMPTY-SCHEDULE', '2026-05-31', 2026, 'INV-IMPORT-TPL-AASTAR',
+        'Known empty transit fixture', '{}'::jsonb, 'fixture-known-empty', true, 'USER-ADMIN')`)
+    await agent.post('/api/inventories').send({ id: 'INV-FORECAST-ZERO', warehouseId: 'WH-001',
+      productId: 'SKU-001', onHandQtyTon: 0, balanceDate: '2026-06-08' }).expect(201)
 
     const response = await agent
       .post('/api/customer-plans?today=2026-06-09')

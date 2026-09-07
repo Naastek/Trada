@@ -42,7 +42,22 @@ describe('useAppData', () => {
     vi.stubGlobal('fetch', fetchMock)
     const { result } = renderHook(() => useAppData({ user }))
     await waitFor(() => expect(result.current.loading).toBe(false))
-    expect(fetchMock.mock.calls.flat().join()).not.toMatch(/plan-amplifications|customer-plans/)
+    expect(fetchMock.mock.calls.flat().join()).not.toMatch(/plan-amplifications|customer-plans|customer-plan-split-templates/)
+  })
+
+  it('loads a plan-only account without requesting forbidden order data or turning a 403 into zero call-off', async () => {
+    const user: User = { id: 'plans', username: 'plans', displayName: '计划只读', role: 'dashboard_viewer',
+      modulePermissions: { effectivePermissionKeys: ['entry.demands.read'] } }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('/customer-orders')) return new Response(JSON.stringify({ message: '无订单查看权限' }), { status: 403 })
+      return rowsResponse()
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const { result } = renderHook(() => useAppData({ user }))
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith('/customer-orders'))).toBe(false)
+    expect(result.current.loadError).toBe('')
+    expect(result.current.data.actualPickups).toEqual([])
   })
 
   it('refreshes only shared plans on focus and preserves unchanged data identities for open forms and selection', async () => {

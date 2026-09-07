@@ -10,6 +10,8 @@ PassAuth 平台管理员进入 Stoka 时固定按 Stoka 管理员生效，不受
 
 使用说明书见：
 
+全盘透视新增供需明细表，支持完整周期指标、宽表/日期明细、多级分组和全量筛选排序、列配置、个人视图及 Excel/CSV 导出。业务口径、快照接口及隔离验收命令见 [供需明细表验收](../../../docs/development/stoka-supply-demand-table.md)。
+
 ```text
 ../../../docs/user/stoka-user-guide.md
 ```
@@ -55,6 +57,8 @@ Stoka 的服务、PostgreSQL 数据、角色权限、操作日志、备份、客
 Stoka 用户客户范围和默认客户也只保存在 Stoka 本地。Platform/auth 不持久化客户范围、供应产品、库存、计划或其他业务字段。
 
 ## 验证
+
+计划与订单的列头筛选、多列排序、刷新保留、筛选合计及计划达成率，使用 [隔离验收说明](../../../docs/development/stoka-plan-order-tables.md) 中的临时示例环境。达成率按当前已读取的有效订单与完整原始计划比较，不代表确认实际发货。
 
 ```bash
 npm --workspace ./frontend/apps/stoka run test:run

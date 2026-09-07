@@ -17,6 +17,17 @@ async function login(app: Parameters<typeof request.agent>[0], username: string,
   return agent
 }
 
+async function insertEmptyCurrentTransitSnapshot(pool: { query: (text: string, params?: unknown[]) => Promise<unknown> }, id: string) {
+  await pool.query(
+    `insert into shipment_schedule_snapshots
+       (id, snapshot_date, schedule_year, template_id, template_name, template_rules,
+        file_sha256, is_current, confirmed_by)
+     values ($1, '2026-06-09', 2026, 'INV-IMPORT-TPL-AASTAR', 'AAStar 库存模板',
+       '{}'::jsonb, $2, true, 'USER-ADMIN')`,
+    [id, `fixture-${id}`],
+  )
+}
+
 describe('warehouse inventory overview', () => {
   it('does not add marker-only inventory-entered shipments to future inbound supply', async () => {
     const { app, pool } = await createSeededTestApp()
@@ -60,6 +71,354 @@ describe('warehouse inventory overview', () => {
     })
   })
 
+  it('lets an older D baseline cover today’s order before a future plan uses the same balance', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await pool.query('delete from actual_pickups')
+    await pool.query('delete from customer_plans')
+    await pool.query('delete from shipment_schedule_lines')
+    await pool.query('delete from shipment_schedule_snapshots')
+    await pool.query('delete from inventories')
+    await pool.query(
+      `insert into customers (id, customer_code, customer_name)
+       values ('CUST-OVERVIEW-HISTORY', 'CUST-OVERVIEW-HISTORY', '回放计划客户')`,
+    )
+    await pool.query(
+      `insert into product_customer_bindings (id, product_id, customer_id)
+       values ('PCB-OVERVIEW-HISTORY', 'SKU-001', 'CUST-OVERVIEW-HISTORY')`,
+    )
+    await agent
+      .post('/api/inventories')
+      .send({
+        id: 'INV-OVERVIEW-EFFECTIVE-DATE',
+        warehouseId: 'WH-001',
+        productId: 'SKU-001',
+        onHandQtyTon: 100,
+        balanceDate: '2026-09-01',
+      })
+      .expect(201)
+    await pool.query(
+      `insert into actual_pickups
+         (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
+       values
+         ('ORDER-OVERVIEW-TODAY', 'CUST-001', 'WH-001', 'SKU-001', '2026-09-02', 80, 5000, 'posted', 'manual')`,
+    )
+    for (const [id, start, end, quantity] of [
+      ['PLAN-OVERVIEW-FUTURE', '2026-09-03', '2026-09-03', 50],
+    ] as const) {
+      const response = await agent
+        .post('/api/customer-plans')
+        .send({
+          id,
+          customerId: 'CUST-OVERVIEW-HISTORY',
+          productId: 'SKU-001',
+          planStartDate: start,
+          planEndDate: end,
+          totalQtyTon: quantity,
+          planningBufferPct: 100,
+          splits: [{ warehouseId: 'WH-001', splitQtyTon: quantity }],
+        })
+      expect(response.status, JSON.stringify(response.body)).toBe(201)
+    }
+
+    await insertEmptyCurrentTransitSnapshot(pool, 'SCHEDULE-OVERVIEW-HISTORY-EMPTY')
+
+    const overview = await agent.get('/api/warehouse-inventory/overview?today=2026-09-02&horizonDays=10').expect(200)
+    const row = overview.body.rows.find((item: { warehouseId: string; productId: string }) =>
+      item.warehouseId === 'WH-001' && item.productId === 'SKU-001',
+    )
+
+    // An older D=09-01 balance is available on 09-02: 100 - 80 (today's order)
+    // leaves 20 for the 09-03 plan, so its 50-ton requirement has a 30-ton gap.
+    expect(row).toMatchObject({
+      currentOnHandQtyTon: '100.000',
+      currentAvailableQtyTon: '100.000',
+      futureInboundQtyTon: '0.000',
+      currentShortageQtyTon: '0.000',
+      futureShortageQtyTon: '30.000',
+      nearestShortageDate: '2026-09-03',
+      riskLevel: 'warning',
+    })
+    expect(row.demandCustomers.find((customer: { customerId: string }) => customer.customerId === 'CUST-001'))
+      .toMatchObject({ requiredQtyTon: '80.000', allocatedQtyTon: '80.000', shortageQtyTon: '0.000' })
+    expect(row.demandCustomers.find((customer: { customerId: string }) => customer.customerId === 'CUST-OVERVIEW-HISTORY'))
+      .toMatchObject({ requiredQtyTon: '50.000', allocatedQtyTon: '20.000', shortageQtyTon: '30.000' })
+  })
+
+  it('makes a current-day arrival usable for an older D baseline', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await pool.query('delete from actual_pickups')
+    await pool.query('delete from customer_plans')
+    await pool.query('delete from shipment_schedule_lines')
+    await pool.query('delete from shipment_schedule_snapshots')
+    await pool.query('delete from inventories')
+    await agent
+      .post('/api/inventories')
+      .send({
+        id: 'INV-OVERVIEW-TODAY-ARRIVAL',
+        warehouseId: 'WH-001',
+        productId: 'SKU-001',
+        onHandQtyTon: 100,
+        balanceDate: '2026-09-05',
+      })
+      .expect(201)
+    await pool.query(
+      `insert into actual_pickups
+         (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
+       values ('ORDER-OVERVIEW-TODAY-ARRIVAL', 'CUST-001', 'WH-001', 'SKU-001', '2026-09-06', 110, 6875, 'posted', 'manual')`,
+    )
+    await insertCurrentWeeklyShipmentFixture(pool, {
+      snapshotId: 'SCHEDULE-OVERVIEW-TODAY-ARRIVAL',
+      lineId: 'SCHEDULE-LINE-OVERVIEW-TODAY-ARRIVAL',
+      productId: 'SKU-001',
+      warehouseId: 'WH-001',
+      quantityTon: 20,
+      scheduleYear: 2026,
+      scheduleWeek: 36,
+      availableDate: '2026-09-06',
+      snapshotDate: '2026-09-05',
+    })
+    const response = await agent
+      .post('/api/customer-plans')
+      .send({
+        id: 'PLAN-OVERVIEW-TODAY-ARRIVAL',
+        customerId: 'CUST-001',
+        productId: 'SKU-001',
+        planStartDate: '2026-09-07',
+        planEndDate: '2026-09-07',
+        totalQtyTon: 20,
+        planningBufferPct: 100,
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 20 }],
+      })
+    expect(response.status, JSON.stringify(response.body)).toBe(201)
+
+    const overview = await agent.get('/api/warehouse-inventory/overview?today=2026-09-06&horizonDays=10').expect(200)
+    const row = overview.body.rows.find((item: { warehouseId: string; productId: string }) =>
+      item.warehouseId === 'WH-001' && item.productId === 'SKU-001',
+    )
+    expect(row).toMatchObject({
+      futureInboundQtyTon: '20.000',
+      currentShortageQtyTon: '0.000',
+      futureShortageQtyTon: '10.000',
+      nearestShortageDate: '2026-09-07',
+      riskLevel: 'warning',
+    })
+  })
+
+  it('keeps a negative D balance as debt until a later inbound has repaid it', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await pool.query('delete from actual_pickups')
+    await pool.query('delete from customer_plans')
+    await pool.query('delete from shipment_schedule_lines')
+    await pool.query('delete from shipment_schedule_snapshots')
+    await pool.query('delete from inventories')
+    await pool.query(
+      `insert into inventories
+         (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton,
+          allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, balance_date, status)
+       values ('INV-OVERVIEW-NEGATIVE-DATE', 'WH-001', 'SKU-001', 5, -5, 10, 0, 0,
+        '2026-09-05', 'normal')`,
+    )
+    await insertCurrentWeeklyShipmentFixture(pool, {
+      snapshotId: 'SCHEDULE-OVERVIEW-NEGATIVE-DATE',
+      lineId: 'SCHEDULE-LINE-OVERVIEW-NEGATIVE-DATE',
+      productId: 'SKU-001',
+      warehouseId: 'WH-001',
+      quantityTon: 3,
+      scheduleYear: 2026,
+      scheduleWeek: 36,
+      availableDate: '2026-09-06',
+      snapshotDate: '2026-09-05',
+    })
+    const response = await agent
+      .post('/api/customer-plans')
+      .send({
+        id: 'PLAN-OVERVIEW-NEGATIVE-DATE',
+        customerId: 'CUST-001',
+        productId: 'SKU-001',
+        planStartDate: '2026-09-07',
+        planEndDate: '2026-09-07',
+        totalQtyTon: 3.2,
+        planningBufferPct: 100,
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 3.2 }],
+      })
+    expect(response.status, JSON.stringify(response.body)).toBe(201)
+
+    const overview = await agent.get('/api/warehouse-inventory/overview?today=2026-09-06&horizonDays=10').expect(200)
+    const row = overview.body.rows.find((item: { warehouseId: string; productId: string }) =>
+      item.warehouseId === 'WH-001' && item.productId === 'SKU-001',
+    )
+
+    // The 3-ton arrival first offsets the 5-ton debt from D=09-05. It must
+    // not be allocated to the 09-07 plan, which therefore remains short 3.2t.
+    expect(row).toMatchObject({
+      currentAvailableQtyTon: '-5.000',
+      futureInboundQtyTon: '3.000',
+      currentShortageQtyTon: '0.000',
+      futureShortageQtyTon: '3.200',
+      nearestShortageDate: '2026-09-07',
+      riskLevel: 'warning',
+    })
+  })
+
+  it('clips ISO-week historical plan demand at each SKU’s own effective date', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await pool.query('delete from actual_pickups')
+    await pool.query('delete from customer_plans')
+    await pool.query('delete from inventories')
+    await pool.query(
+      `insert into customers (id, customer_code, customer_name)
+       values ('CUST-OVERVIEW-ISO-ORDER', 'CUST-OVERVIEW-ISO-ORDER', 'ISO 周订单客户')`,
+    )
+    await pool.query(
+      `insert into product_customer_bindings (id, product_id, customer_id)
+       values ('PCB-OVERVIEW-ISO-ORDER', 'SKU-002', 'CUST-OVERVIEW-ISO-ORDER')`,
+    )
+    await agent
+      .post('/api/inventories')
+      .send({ id: 'INV-OVERVIEW-ISO-EARLY', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 1, balanceDate: '2026-09-01' })
+      .expect(201)
+    await agent
+      .post('/api/inventories')
+      .send({ id: 'INV-OVERVIEW-ISO-LATE', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 100, balanceDate: '2026-09-04' })
+      .expect(201)
+    const response = await agent
+      .post('/api/customer-plans')
+      .send({
+        id: 'PLAN-OVERVIEW-ISO-LATE',
+        customerId: 'CUST-002',
+        productId: 'SKU-002',
+        planStartDate: '2026-09-01',
+        planEndDate: '2026-09-07',
+        totalQtyTon: 70,
+        planningBufferPct: 100,
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 70 }],
+      })
+    expect(response.status, JSON.stringify(response.body)).toBe(201)
+    await pool.query(
+      `insert into actual_pickups
+         (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
+       values ('ORDER-OVERVIEW-ISO', 'CUST-OVERVIEW-ISO-ORDER', 'WH-001', 'SKU-002', '2026-09-08', 80, 5000, 'posted', 'manual')`,
+    )
+
+    await insertEmptyCurrentTransitSnapshot(pool, 'SCHEDULE-OVERVIEW-ISO-EMPTY')
+
+    const overview = await agent.get('/api/warehouse-inventory/overview?today=2026-09-08&horizonDays=10').expect(200)
+    const row = overview.body.rows.find((item: { warehouseId: string; productId: string }) =>
+      item.warehouseId === 'WH-001' && item.productId === 'SKU-002',
+    )
+    // SKU-002 is counted from D=09-04, not from SKU-001's earlier D=09-01.
+    // Its 70-ton ISO-week plan leaves 30 tons after D, so 100 - 30 - 80 = -10.
+    expect(row).toMatchObject({
+      currentShortageQtyTon: '10.000',
+      nearestShortageDate: '2026-09-08',
+      riskLevel: 'critical',
+    })
+  })
+
+  it('marks a stock record without an effective date as forecast-unknown', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await pool.query('delete from actual_pickups')
+    await pool.query('delete from customer_plans')
+    await pool.query('delete from inventories')
+    await pool.query(
+      `insert into inventories
+         (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton,
+          allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, status)
+       values ('INV-OVERVIEW-UNKNOWN-DATE', 'WH-001', 'SKU-001', 10, 10, 0, 0, 0, 'normal')`,
+    )
+    const response = await agent
+      .post('/api/customer-plans')
+      .send({
+        id: 'PLAN-OVERVIEW-UNKNOWN-DATE',
+        customerId: 'CUST-001',
+        productId: 'SKU-001',
+        planStartDate: '2026-06-10',
+        planEndDate: '2026-06-10',
+        totalQtyTon: 3.2,
+        planningBufferPct: 100,
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 3.2 }],
+      })
+    expect(response.status, JSON.stringify(response.body)).toBe(201)
+
+    await insertEmptyCurrentTransitSnapshot(pool, 'SCHEDULE-OVERVIEW-UNKNOWN-DATE-EMPTY')
+
+    const overview = await agent.get('/api/warehouse-inventory/overview?today=2026-06-09&horizonDays=10').expect(200)
+    const row = overview.body.rows.find((item: { warehouseId: string; productId: string }) =>
+      item.warehouseId === 'WH-001' && item.productId === 'SKU-001',
+    )
+    expect(row).toMatchObject({
+      currentAvailableQtyTon: '10.000',
+      futureShortageQtyTon: '0.000',
+      nearestShortageDate: null,
+      riskLevel: 'unknown',
+      forecastKnown: false,
+    })
+    expect(row.suggestedAction).toContain('库存有效日期待确认')
+  })
+
+  it('does not turn a missing transit snapshot into zero-supply shortages and accepts an explicit empty snapshot', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await pool.query('delete from actual_pickups')
+    await pool.query('delete from customer_plans')
+    await pool.query('delete from shipment_schedule_lines')
+    await pool.query('delete from shipment_schedule_snapshots')
+    await pool.query('delete from inventories')
+    await agent.post('/api/inventories').send({
+      id: 'INV-OVERVIEW-MISSING-TRANSIT', warehouseId: 'WH-001', productId: 'SKU-001',
+      onHandQtyTon: 10, balanceDate: '2026-06-09',
+    }).expect(201)
+    await agent.post('/api/customer-plans').send({
+      id: 'PLAN-OVERVIEW-MISSING-TRANSIT', customerId: 'CUST-001', productId: 'SKU-001',
+      planStartDate: '2026-06-10', planEndDate: '2026-06-10', totalQtyTon: 20,
+      planningBufferPct: 100, splits: [{ warehouseId: 'WH-001', splitQtyTon: 20 }],
+    }).expect(201)
+
+    const missing = await agent.get('/api/warehouse-inventory/overview?today=2026-06-09&horizonDays=10').expect(200)
+    const missingRow = missing.body.rows.find((item: { warehouseId: string; productId: string }) =>
+      item.warehouseId === 'WH-001' && item.productId === 'SKU-001',
+    )
+    expect(missing.body.transitSnapshotAvailable).toBe(false)
+    expect(missingRow).toMatchObject({
+      currentAvailableQtyTon: '10.000',
+      currentShortageQtyTon: '0.000',
+      futureShortageQtyTon: '0.000',
+      nearestShortageDate: null,
+      riskLevel: 'unknown',
+      forecastKnown: false,
+      demandCustomers: [],
+    })
+    expect(missingRow.suggestedAction).toContain('缺少当前在途快照')
+    expect(missing.body.pools[0]).toMatchObject({
+      riskLevel: 'unknown', forecastKnown: false, currentShortageQtyTon: '0.000', futureShortageQtyTon: '0.000',
+    })
+
+    await insertEmptyCurrentTransitSnapshot(pool, 'SCHEDULE-OVERVIEW-EXPLICIT-EMPTY')
+    const explicitEmpty = await agent.get('/api/warehouse-inventory/overview?today=2026-06-09&horizonDays=10').expect(200)
+    const knownRow = explicitEmpty.body.rows.find((item: { warehouseId: string; productId: string }) =>
+      item.warehouseId === 'WH-001' && item.productId === 'SKU-001',
+    )
+    expect(explicitEmpty.body.transitSnapshotAvailable).toBe(true)
+    expect(knownRow).toMatchObject({
+      forecastKnown: true,
+      futureInboundQtyTon: '0.000',
+      futureShortageQtyTon: '10.000',
+      nearestShortageDate: '2026-06-10',
+      riskLevel: 'warning',
+    })
+  })
+
   it('shows warehouse SKU stock and substitutable customer shortage risk', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
@@ -99,15 +458,15 @@ describe('warehouse inventory overview', () => {
 
     await agent
       .post('/api/inventories')
-      .send({ id: 'INV-WH-TWY', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 100 })
+      .send({ id: 'INV-WH-TWY', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 100, balanceDate: '2026-06-09' })
       .expect(201)
     await agent
       .post('/api/inventories')
-      .send({ id: 'INV-WH-ZWY', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 80 })
+      .send({ id: 'INV-WH-ZWY', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 80, balanceDate: '2026-06-09' })
       .expect(201)
     await agent
       .post('/api/inventories')
-      .send({ id: 'INV-WH-NON-SUB', warehouseId: 'WH-001', productId: 'SKU-003', onHandQtyTon: 30 })
+      .send({ id: 'INV-WH-NON-SUB', warehouseId: 'WH-001', productId: 'SKU-003', onHandQtyTon: 30, balanceDate: '2026-06-09' })
       .expect(201)
 
     await agent
@@ -149,6 +508,8 @@ describe('warehouse inventory overview', () => {
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 50 }],
       })
       .expect(201)
+
+    await insertEmptyCurrentTransitSnapshot(pool, 'SCHEDULE-OVERVIEW-SUBSTITUTION-EMPTY')
 
     const overview = await agent.get('/api/warehouse-inventory/overview?today=2026-06-09&horizonDays=60').expect(200)
     expect(overview.body.summary).toMatchObject({
@@ -262,15 +623,15 @@ describe('warehouse inventory overview', () => {
 
     await agent
       .post('/api/inventories')
-      .send({ id: 'INV-LIMIT-TWY', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 10 })
+      .send({ id: 'INV-LIMIT-TWY', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 10, balanceDate: '2026-06-09' })
       .expect(201)
     await agent
       .post('/api/inventories')
-      .send({ id: 'INV-FLEX-ZWY', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 100 })
+      .send({ id: 'INV-FLEX-ZWY', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 100, balanceDate: '2026-06-09' })
       .expect(201)
     await agent
       .post('/api/inventories')
-      .send({ id: 'INV-NON-SUB', warehouseId: 'WH-001', productId: 'SKU-003', onHandQtyTon: 10 })
+      .send({ id: 'INV-NON-SUB', warehouseId: 'WH-001', productId: 'SKU-003', onHandQtyTon: 10, balanceDate: '2026-06-09' })
       .expect(201)
 
     await agent
@@ -312,6 +673,8 @@ describe('warehouse inventory overview', () => {
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 30 }],
       })
       .expect(201)
+
+    await insertEmptyCurrentTransitSnapshot(pool, 'SCHEDULE-OVERVIEW-COVERAGE-EMPTY')
 
     const overview = await agent.get('/api/warehouse-inventory/overview?today=2026-06-09&horizonDays=60').expect(200)
     const poolRow = overview.body.pools.find((row: { warehouseId: string; productFamily: string }) =>

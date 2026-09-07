@@ -217,6 +217,46 @@ describe('WarehouseInventoryPage', () => {
     expect(filterPanel.parentElement?.lastElementChild).toBe(filterPanel)
   })
 
+  it('keeps a missing current transit snapshot neutral and pending instead of treating zero forecast values as covered', async () => {
+    const unknownPool = {
+      ...overviewResponse.pools[0],
+      riskLevel: 'unknown',
+      forecastKnown: false,
+      futureInboundQtyTon: '0.000',
+      currentShortageQtyTon: '0.000',
+      futureShortageQtyTon: '0.000',
+      nearestShortageDate: null,
+      suggestedAction: '缺少当前在途快照，预计到货及预测缺口待确认',
+    }
+    const unknownRow = {
+      ...overviewResponse.rows[0],
+      riskLevel: 'unknown',
+      forecastKnown: false,
+      futureInboundQtyTon: '0.000',
+      currentShortageQtyTon: '0.000',
+      futureShortageQtyTon: '0.000',
+      nearestShortageDate: null,
+      suggestedAction: '缺少当前在途快照，预计到货及预测缺口待确认',
+    }
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({
+      ...overviewResponse,
+      transitSnapshotAvailable: false,
+      summary: { ...overviewResponse.summary, unknownCount: 1 },
+      pools: [unknownPool],
+      rows: [unknownRow],
+    }))
+
+    render(<WarehouseInventoryPage />)
+
+    expect(await screen.findByText('缺少当前在途快照，窗口入仓、预测缺口和断货日期待确认。')).toBeInTheDocument()
+    const poolPanel = screen.getByRole('heading', { name: '仓库产品池风险' }).closest('section') as HTMLElement
+    const skuPanel = screen.getByRole('heading', { name: 'SKU 明细追溯' }).closest('section') as HTMLElement
+    expect(within(poolPanel).getByRole('row', { name: /预测待确认.*南沙仓.*起酥油.*待确认.*待确认.*待确认/ })).toHaveClass('table-row--risk-neutral')
+    expect(within(skuPanel).getByRole('row', { name: /预测待确认.*南沙仓.*土维艺起酥油.*待确认.*待确认.*待确认/ })).toHaveClass('table-row--risk-neutral')
+    expect(screen.getByRole('button', { name: '预测待确认' })).toBeInTheDocument()
+    expect(screen.queryByText('不断货')).not.toBeInTheDocument()
+  })
+
   it('shows sync status instead of a refresh button and reloads when date controls change', async () => {
     const user = userEvent.setup()
     const requests: string[] = []

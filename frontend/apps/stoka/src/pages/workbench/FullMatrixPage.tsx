@@ -9,6 +9,7 @@ import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import { useInspectionData } from './useInspectionData'
 import { DEFAULT_PLAN_MODEL, PLAN_MODEL_LABELS, type PlanModel } from '../../planModel'
+import { matrixCompatibleInspectionContext, readInspectionContext, writeInspectionContext } from '../../inspectionContext'
 import {
   activeProducts,
   activeWarehouses,
@@ -32,7 +33,7 @@ export type FullMatrixContext = {
 }
 
 type MatrixStatus = 'covered' | 'warning' | 'risk' | 'critical' | 'missing' | 'none'
-type MatrixCardStatus = 'ok' | 'risk' | 'critical' | 'missing'
+type MatrixCardStatus = 'ok' | 'risk' | 'critical' | 'missing' | 'pending'
 
 type FullMatrixPeriod = {
   key: string
@@ -51,12 +52,12 @@ type FullMatrixCell = {
   periodLabel: string
   periodStart: string
   periodEnd: string
-  openingBalanceQtyTon: string
-  inboundQtyTon: string
+  openingBalanceQtyTon: string | null
+  inboundQtyTon: string | null
   inboundEvents?: FullMatrixInboundEvent[]
-  intraPeriodLowestBalanceQtyTon?: string
+  intraPeriodLowestBalanceQtyTon?: string | null
   intraPeriodStockoutDate?: string | null
-  intraPeriodStockoutGapQtyTon?: string
+  intraPeriodStockoutGapQtyTon?: string | null
   customerOrderQtyTon: string
   actualPickupQtyTon: string
   plannedQtyTon: string
@@ -68,8 +69,8 @@ type FullMatrixCell = {
   alertRiskLevel: string | null
   riskLevel: string | null
   status: MatrixStatus
-  netChangeQtyTon: string
-  projectedBalanceQtyTon: string
+  netChangeQtyTon: string | null
+  projectedBalanceQtyTon: string | null
   runwayDays: number | null
 }
 
@@ -84,10 +85,12 @@ type FullMatrixRow = {
   currentInventoryQtyTon: string
   dailyConsumptionQtyTon: string
   currentRunwayDays: number | null
-  lowestProjectedBalanceQtyTon: string
+  lowestProjectedBalanceQtyTon: string | null
   earliestRiskDate: string | null
   nearestRiskLevel: string | null
   hasRisk: boolean
+  projectionAvailable?: boolean
+  inventoryBalanceDate?: string | null
   cells: Record<string, FullMatrixCell>
 }
 
@@ -101,6 +104,7 @@ type FullMatrixResponse = {
   calculationRunId: string | null
   asOf: string | null
   calculationFreshness?: { status: 'stale' | 'current' | 'missing'; message: string | null }
+  transitSnapshotAvailable?: boolean
   periods: FullMatrixPeriod[]
   summary: {
     comboCount: number
@@ -277,6 +281,7 @@ function statusLabel(status: MatrixCardStatus) {
     risk: '风险',
     critical: '高风险',
     missing: '断供',
+    pending: '待确认',
   }[status]
 }
 
@@ -416,7 +421,7 @@ const fullMatrixFormula = {
   earliestStockout: '最早断货 = 当前筛选范围内最早出现负余量或补货缺口的日期。',
   lowestBalance: '最低期末 = 当前筛选范围内所有周期期末余量的最小值。',
   comboCount: '组合数 = 当前筛选范围内产品 × 港口大仓组合数量。',
-  opening: '期初库存 = 上周期期末余量；首周期取当前可用库存。',
+  opening: '期初库存 = 上周期期末余量；首周期从各仓 SKU 有效日日终可用量逐日推演，缺少基线时待确认。',
   order: '订单消耗 = 本周期已发布客户订单吨数合计。',
   plan: '计划消耗 = 当前计划口径下未被订单接管的计划需求吨数。',
   inbound: '入仓补充 = 本周期预计入仓可发货船期吨数合计。',
@@ -450,15 +455,34 @@ function signedConsumption(value: string | number | null | undefined) {
 }
 
 function signedInbound(value: string | number | null | undefined) {
+  if (value === null || value === undefined) return '待确认'
   const amount = n(value)
   if (amount === 0) return '—'
   return `+ ${ton(Math.abs(amount))}`
 }
 
 function signedBalanceDelta(cell: FullMatrixCell) {
+  if (cell.projectedBalanceQtyTon === null || cell.openingBalanceQtyTon === null) return { icon: '—', label: '待确认' }
   const delta = n(cell.projectedBalanceQtyTon) - n(cell.openingBalanceQtyTon)
   if (delta === 0) return { icon: '—', label: '持平' }
   return delta > 0 ? { icon: '▲', label: '增加' } : { icon: '▼', label: '减少' }
+}
+
+function forecastBalanceLabel(value: string | number | null | undefined) {
+  return value === null || value === undefined ? '待确认' : ton(value)
+}
+
+// 在途快照缺失时，服务端仍会把当天已经记录的日终库存放在单日格中。
+// 它不是可推演的预测余额，仍维持中性状态，但不能被“待确认”文本覆盖。
+function isRecordedInventoryBalanceCell(row: FullMatrixRow, cell: FullMatrixCell) {
+  return row.inventoryBalanceDate === cell.periodStart
+    && cell.periodStart === cell.periodEnd
+    && cell.projectedBalanceQtyTon !== null
+}
+
+function compareLowestBalance(left: FullMatrixRow, right: FullMatrixRow) {
+  return (left.lowestProjectedBalanceQtyTon === null ? Infinity : n(left.lowestProjectedBalanceQtyTon))
+    - (right.lowestProjectedBalanceQtyTon === null ? Infinity : n(right.lowestProjectedBalanceQtyTon))
 }
 
 function runwayText(days: number | null | undefined) {
@@ -503,9 +527,14 @@ function MatrixSourceSection({
 function periodStatusSummary(rows: FullMatrixRow[], periodKey: string) {
   let riskCount = 0
   let criticalCount = 0
+  let pendingCount = 0
   for (const row of rows) {
     const cell = row.cells[periodKey]
     if (!cell) continue
+    if (row.projectionAvailable === false || cell.projectedBalanceQtyTon === null) {
+      pendingCount += 1
+      continue
+    }
     const visibleStatus = cardStatus(cell.status)
     if (visibleStatus === 'critical' || visibleStatus === 'missing') {
       criticalCount += 1
@@ -515,6 +544,7 @@ function periodStatusSummary(rows: FullMatrixRow[], periodKey: string) {
   }
   if (criticalCount > 0) return { tone: 'critical', label: `${criticalCount} 项紧急` }
   if (riskCount > 0) return { tone: 'risk', label: `${riskCount} 项风险` }
+  if (pendingCount > 0) return { tone: 'neutral', label: '预测待确认' }
   return { tone: 'ok', label: '全部充足' }
 }
 
@@ -537,12 +567,18 @@ export function FullMatrixPage({
   onOpenShortage: (context: FullMatrixContext) => void
   onOpenTrend: (context: FullMatrixContext) => void
 }) {
-  const [from, setFrom] = useState(todayLocalDate())
-  const [to, setTo] = useState(() => addDays(todayLocalDate(), 41))
-  const [grain, setGrain] = useState<'week' | 'day'>('week')
+  const [initialInspectionContext] = useState(() => matrixCompatibleInspectionContext(readInspectionContext(window.location.search, {
+    productIds: data.products.map((product) => product.id),
+    warehouseIds: data.warehouses.map((warehouse) => warehouse.id),
+    customerIds: data.customers.map((customer) => customer.id),
+  })))
+  const [from, setFrom] = useState(() => initialInspectionContext.context.from ?? todayLocalDate())
+  const [to, setTo] = useState(() => initialInspectionContext.context.to ?? addDays(todayLocalDate(), 41))
+  const [grain, setGrain] = useState<'week' | 'day'>(() => initialInspectionContext.context.grain ?? 'week')
+  const [rangeTruncated, setRangeTruncated] = useState(() => initialInspectionContext.truncated)
   const [riskOnly, setRiskOnly] = useState(false)
-  const [productIds, setProductIds] = useState<string[]>([])
-  const [warehouseIds, setWarehouseIds] = useState<string[]>([])
+  const [productIds, setProductIds] = useState<string[]>(() => initialInspectionContext.context.productIds ?? [])
+  const [warehouseIds, setWarehouseIds] = useState<string[]>(() => initialInspectionContext.context.warehouseIds ?? [])
   const [selected, setSelected] = useState<{ row: FullMatrixRow; cell: FullMatrixCell } | null>(null)
   const [summaryDrawer, setSummaryDrawer] = useState<SummaryDrawerState | null>(null)
   const [detail, setDetail] = useState<FullMatrixDetailResponse | null>(null)
@@ -551,10 +587,13 @@ export function FullMatrixPage({
   const [recalculating, setRecalculating] = useState(false)
   const [recalculationError, setRecalculationError] = useState('')
   const calculationVersionRef = useRef<string | null>(null)
+  const didWriteSharedInspectionContextRef = useRef(false)
   const customerIds = useMemo(() => {
     const explicitCustomerIds = validUrlCustomerIds(data.customers)
-    return explicitCustomerIds.length ? explicitCustomerIds : defaultMatrixCustomerIds(data.customers, user)
-  }, [data.customers, user])
+    if (explicitCustomerIds.length) return explicitCustomerIds
+    if (initialInspectionContext.context.customerIds !== undefined) return initialInspectionContext.context.customerIds
+    return defaultMatrixCustomerIds(data.customers, user)
+  }, [data.customers, initialInspectionContext.context.customerIds, user])
   const query = useMemo(() => buildQuery({
     from,
     to,
@@ -571,9 +610,10 @@ export function FullMatrixPage({
   const hasRows = rows.length > 0
   const initialMatrixLoading = loading && !hasRows
   const summary = matrix.summary ?? emptyMatrix.summary
+  const hasUnknownProjection = matrix.transitSnapshotAvailable === false || rows.some((row) => row.projectionAvailable === false || row.lowestProjectedBalanceQtyTon === null)
   const matrixVersion = calculationVersionKey(matrix)
   const lowestRow = useMemo(
-    () => [...rows].sort((left, right) => n(left.lowestProjectedBalanceQtyTon) - n(right.lowestProjectedBalanceQtyTon))[0] ?? null,
+    () => [...rows].filter((row) => row.lowestProjectedBalanceQtyTon !== null).sort(compareLowestBalance)[0] ?? null,
     [rows],
   )
   const earliestRiskRow = useMemo(
@@ -613,6 +653,29 @@ export function FullMatrixPage({
   useEffect(() => {
     calculationVersionRef.current = matrixVersion
   }, [matrixVersion])
+
+  useEffect(() => {
+    // A 365-day table context must remain intact for the supply-demand view;
+    // do not replace it with this legacy matrix's capped range on first render.
+    if (!didWriteSharedInspectionContextRef.current && initialInspectionContext.truncated) {
+      didWriteSharedInspectionContextRef.current = true
+      return
+    }
+    didWriteSharedInspectionContextRef.current = true
+    writeInspectionContext({ from, to, grain, productIds, warehouseIds, customerIds })
+  }, [customerIds, from, grain, initialInspectionContext.truncated, productIds, to, warehouseIds])
+
+  const applyMatrixRange = (next: { from?: string; to?: string; grain?: 'week' | 'day' }) => {
+    const compatible = matrixCompatibleInspectionContext({
+      from: next.from ?? from,
+      to: next.to ?? to,
+      grain: next.grain ?? grain,
+    })
+    setFrom(compatible.context.from ?? from)
+    setTo(compatible.context.to ?? to)
+    setGrain(compatible.context.grain ?? grain)
+    setRangeTruncated(compatible.truncated)
+  }
 
   const refreshSharedPlanData = useCallback(async () => {
     const next = await reload()
@@ -740,6 +803,7 @@ export function FullMatrixPage({
           </div>
         ) : null}
         {recalculationError ? <ErrorState message={recalculationError} /> : null}
+        {matrix.transitSnapshotAvailable === false ? <p className="muted" role="status">缺少当前在途快照，预计到货及预测库存余额待确认。</p> : null}
         <section className="full-matrix-overview" aria-label="全盘透视摘要">
           <div className="full-matrix-overview__metrics">
             <button
@@ -765,7 +829,7 @@ export function FullMatrixPage({
               <em>高风险需优先 · 风险 30 天内跟进</em>
             </button>
             <button
-              aria-label={`最早断货，${summary.earliestStockoutDate ? displayDate(summary.earliestStockoutDate) : '不断货'}，查看明细`}
+              aria-label={`最早断货，${hasUnknownProjection ? '待确认' : summary.earliestStockoutDate ? displayDate(summary.earliestStockoutDate) : '不断货'}，查看明细`}
               className="full-matrix-overview__metric full-matrix-overview__metric--calendar"
               type="button"
               onClick={() => openSummaryDrawer('最早断货', '最早出现负余量或补货缺口的组合。', rows.filter((row) => row.earliestRiskDate), (cell) => n(cell.projectedBalanceQtyTon) < 0 || n(cell.shortageQtyTon) > 0)}
@@ -776,17 +840,17 @@ export function FullMatrixPage({
               </span>
               <strong>
                 <FormulaValue label="最早断货" formula={fullMatrixFormula.earliestStockout}>
-                  <span>{summary.earliestStockoutDate ? shortDate(summary.earliestStockoutDate) : '—'}</span>
+                  <span>{hasUnknownProjection ? '待确认' : summary.earliestStockoutDate ? shortDate(summary.earliestStockoutDate) : '—'}</span>
                 </FormulaValue>
-                <small>{daysUntilLabel(summary.earliestStockoutDate)}</small>
+                <small>{hasUnknownProjection ? '资料不完整' : daysUntilLabel(summary.earliestStockoutDate)}</small>
               </strong>
-              <em>{earliestRiskRow ? `${earliestRiskRow.productName} · ${earliestRiskRow.warehouseName}` : '当前筛选范围内不断货'}</em>
+              <em>{hasUnknownProjection ? '部分库存基线待确认' : earliestRiskRow ? `${earliestRiskRow.productName} · ${earliestRiskRow.warehouseName}` : '当前筛选范围内不断货'}</em>
             </button>
             <button
-              aria-label={`最低期末，${summary.lowestProjectedBalanceQtyTon ? `${ton(summary.lowestProjectedBalanceQtyTon)} 吨` : '无'}，查看明细`}
+              aria-label={`最低期末，${hasUnknownProjection ? '待确认' : summary.lowestProjectedBalanceQtyTon ? `${ton(summary.lowestProjectedBalanceQtyTon)} 吨` : '无'}，查看明细`}
               className="full-matrix-overview__metric full-matrix-overview__metric--balance"
               type="button"
-              onClick={() => openSummaryDrawer('最低期末', '期末余量最低的组合，用于判断最容易断供的位置。', [...rows].sort((left, right) => n(left.lowestProjectedBalanceQtyTon) - n(right.lowestProjectedBalanceQtyTon)))}
+              onClick={() => openSummaryDrawer('最低期末', '期末余量最低的组合，用于判断最容易断供的位置。', [...rows].sort(compareLowestBalance))}
             >
               <span className="full-matrix-overview__label">
                 <TrendingDown aria-hidden="true" size={16} />
@@ -794,7 +858,7 @@ export function FullMatrixPage({
               </span>
               <strong>
                 <FormulaValue label="最低期末" formula={fullMatrixFormula.lowestBalance}>
-                  <span>{summary.lowestProjectedBalanceQtyTon ? ton(summary.lowestProjectedBalanceQtyTon) : '—'}</span>
+                  <span>{hasUnknownProjection ? '待确认' : summary.lowestProjectedBalanceQtyTon ? ton(summary.lowestProjectedBalanceQtyTon) : '—'}</span>
                 </FormulaValue>
                 <small>吨</small>
               </strong>
@@ -825,8 +889,8 @@ export function FullMatrixPage({
           <Panel title="筛选" titleHint="期末余量 = 库存 + 入仓 − 需求。" hint={`当前口径：${matrix.planModelLabel ?? '周线性'}`}>
             <div className="full-matrix-filters" aria-label="全盘透视筛选">
               <div className="full-matrix-filter-grid">
-                <Field label="开始" type="date" value={from} onChange={setFrom} />
-                <Field label="结束" type="date" value={to} onChange={setTo} />
+                <Field label="开始" type="date" value={from} onChange={(value) => applyMatrixRange({ from: value })} />
+                <Field label="结束" type="date" value={to} onChange={(value) => applyMatrixRange({ to: value })} />
                 <ChoiceSelectField
                   label="产品"
                   selectedValues={productIds}
@@ -852,7 +916,7 @@ export function FullMatrixPage({
                       { value: 'week', label: '周' },
                       { value: 'day', label: '日' },
                     ]}
-                    onChange={(value) => setGrain(value as 'week' | 'day')}
+                    onChange={(value) => applyMatrixRange({ grain: value as 'week' | 'day' })}
                   />
                 </div>
                 <SwitchField
@@ -865,6 +929,8 @@ export function FullMatrixPage({
             </div>
           </Panel>
         </div>
+
+        {rangeTruncated ? <p className="muted" role="status">供需明细表的观察范围超过矩阵容量；当前矩阵仅保留 {displayDate(from)} 至 {displayDate(to)}。完整范围仍保留在供需明细表。</p> : null}
 
         {initialMatrixLoading ? <LoadingState message="全盘透视加载中" /> : null}
         {error ? <ErrorState message={error} /> : null}
@@ -934,7 +1000,12 @@ export function FullMatrixPage({
                       const cell = row.cells[period.key]
                       if (!cell) return <td key={period.key} className="full-matrix-empty">-</td>
                       const balanceQty = n(cell.projectedBalanceQtyTon)
-                      const visibleStatus = cardStatus(cell.status)
+                      const isRecordedInventoryBalance = isRecordedInventoryBalanceCell(row, cell)
+                      const projectedBalanceLabel = isRecordedInventoryBalance
+                        ? ton(cell.projectedBalanceQtyTon)
+                        : forecastBalanceLabel(cell.projectedBalanceQtyTon)
+                      const endingBalanceLabel = isRecordedInventoryBalance ? '日终实绩' : '期末余量'
+                      const visibleStatus = matrix.transitSnapshotAvailable === false || row.projectionAvailable === false || cell.projectedBalanceQtyTon === null ? 'pending' : cardStatus(cell.status)
                       const inboundLabel = inboundLabelText(cell)
                       const stockoutLabel = stockoutLabelText(cell, shortDate)
                       const balanceDelta = signedBalanceDelta(cell)
@@ -948,11 +1019,11 @@ export function FullMatrixPage({
                               row.warehouseName,
                               compactDateRange(cell.periodStart, cell.periodEnd),
                               statusLabel(visibleStatus),
-                              `期初 ${ton(cell.openingBalanceQtyTon)} 吨`,
+                              `期初 ${forecastBalanceLabel(cell.openingBalanceQtyTon)} 吨`,
                               `订单 ${signedConsumption(cell.customerOrderQtyTon)} 吨`,
                               `计划 ${signedConsumption(cell.uncoveredPlannedQtyTon)} 吨`,
                               `${inboundLabel} ${signedInbound(cell.inboundQtyTon)} 吨`,
-                              `期末余量 ${ton(cell.projectedBalanceQtyTon)} 吨`,
+                              `${endingBalanceLabel} ${projectedBalanceLabel} 吨`,
                               `可撑 ${runwayText(cell.runwayDays)}`,
                               ...(cell.intraPeriodStockoutDate ? [stockoutLabel] : []),
                             ].join(' · ')}
@@ -961,7 +1032,7 @@ export function FullMatrixPage({
                             <span className="full-matrix-cell__headline">
                               <strong className="full-matrix-cell__value">
                                 <FormulaValue label="期初库存" formula={fullMatrixFormula.opening}>
-                                  {ton(cell.openingBalanceQtyTon)}{' '}
+                                  {forecastBalanceLabel(cell.openingBalanceQtyTon)}{' '}
                                   <span className="full-matrix-cell__unit">吨</span>
                                 </FormulaValue>
                               </strong>
@@ -987,9 +1058,9 @@ export function FullMatrixPage({
                                 </FormulaValue>
                               </span>
                               <span className="full-matrix-cell__row">
-                                <span>期末</span>
-                                <FormulaValue label="期末余量" formula={fullMatrixFormula.ending} className={balanceQty < 0 ? 'full-matrix-cell__num--neg' : undefined}>
-                                  <span>{ton(cell.projectedBalanceQtyTon)}</span>
+                                <span>{isRecordedInventoryBalance ? '日终实绩' : '期末'}</span>
+                                <FormulaValue label={endingBalanceLabel} formula={fullMatrixFormula.ending} className={balanceQty < 0 ? 'full-matrix-cell__num--neg' : undefined}>
+                                  <span>{projectedBalanceLabel}</span>
                                   <i aria-label={balanceDelta.label}>{balanceDelta.icon}</i>
                                 </FormulaValue>
                               </span>
@@ -1051,13 +1122,13 @@ export function FullMatrixPage({
             <div className="full-matrix-drawer-summary">
               <span>
                 <small>期初</small>
-                <strong>{ton(selected.cell.openingBalanceQtyTon)}</strong>
+                <strong>{forecastBalanceLabel(selected.cell.openingBalanceQtyTon)}</strong>
               </span>
               <ArrowRight aria-hidden="true" size={24} />
               <span>
                 <small>期末</small>
                 <strong className={n(selected.cell.projectedBalanceQtyTon) < 0 ? 'full-matrix-drawer-summary__danger' : undefined}>
-                  {ton(selected.cell.projectedBalanceQtyTon)}
+                  {forecastBalanceLabel(selected.cell.projectedBalanceQtyTon)}
                 </strong>
               </span>
               <span>
@@ -1118,7 +1189,9 @@ export function FullMatrixPage({
                   )) : <p className="full-matrix-source-empty">本周期无计划尾段</p>}
                 </MatrixSourceSection>
                 <MatrixSourceSection title="入仓" subtitle="到货" tone="inbound" total={signedInbound(selected.cell.inboundQtyTon)}>
-                  {n(selected.cell.inboundQtyTon) === 0 ? (
+                  {selected.cell.inboundQtyTon === null ? (
+                    <p className="full-matrix-source-empty">预计到货待确认</p>
+                  ) : n(selected.cell.inboundQtyTon) === 0 ? (
                     <p className="full-matrix-source-empty">
                       本周期无到货 · 可安排船期补充
                     </p>
@@ -1173,7 +1246,7 @@ export function FullMatrixPage({
                 { key: 'product', title: 'SKU', width: 'identity', render: (row) => String((row as unknown as FullMatrixRow).productName) },
                 { key: 'warehouse', title: '大仓', width: 'identity', render: (row) => String((row as unknown as FullMatrixRow).warehouseName) },
                 { key: 'current', title: '当前库存', width: 'quantity', render: (row) => `${ton((row as unknown as FullMatrixRow).currentInventoryQtyTon)} 吨` },
-                { key: 'lowest', title: '最低期末', width: 'quantity', render: (row) => `${ton((row as unknown as FullMatrixRow).lowestProjectedBalanceQtyTon)} 吨` },
+                { key: 'lowest', title: '最低期末', width: 'quantity', render: (row) => `${forecastBalanceLabel((row as unknown as FullMatrixRow).lowestProjectedBalanceQtyTon)} 吨` },
                 { key: 'date', title: '最早风险日', width: 'date', render: (row) => displayDate((row as unknown as FullMatrixRow).earliestRiskDate) },
               ]}
             />

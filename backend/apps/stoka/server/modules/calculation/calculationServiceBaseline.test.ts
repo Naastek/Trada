@@ -1,0 +1,85 @@
+// @vitest-environment node
+import { describe, expect, it } from 'vitest'
+import { createTestPool } from '../../../tests/fixtures/testDb'
+import { insertInventoryProjectionFixture } from '../../../tests/fixtures/inventoryProjection'
+import { runCalculation } from './calculationService'
+
+describe('calculation service inventory baseline state', () => {
+  it('emits an explicit missing-baseline alert without normal outputs for an unknown bucket', async () => {
+    const pool = await createTestPool(false)
+    await insertInventoryProjectionFixture(pool)
+    await pool.query("delete from inventories where id = 'PROJECTION-INV-EAST'")
+    const observedQueries: string[] = []
+    const driver = {
+      query: async <T>(text: string, params?: unknown[]) => {
+        observedQueries.push(text)
+        return pool.query<T>(text, params)
+      },
+    }
+
+    await runCalculation(driver, { trigger: 'manual', actorId: 'PROJECTION-ADMIN', today: '2026-09-02' })
+
+    const alerts = await pool.query<{ plan_model: string; alert_type: string; reason: string }>(
+      `select plan_model, alert_type, reason from alerts
+       where warehouse_id = 'PROJECTION-EAST' and product_id = 'PROJECTION-SKU'
+       order by plan_model, alert_type`,
+    )
+    expect(alerts.rows).toEqual([
+      { plan_model: 'daily_linear', alert_type: 'master_data_missing', reason: '缺少库存基线，无法确定当前可用库存' },
+      { plan_model: 'iso_week_linear', alert_type: 'master_data_missing', reason: '缺少库存基线，无法确定当前可用库存' },
+    ])
+    expect(Number((await pool.query<{ count: number }>(
+      "select count(*) as count from allocations where source_warehouse_id = 'PROJECTION-EAST'",
+    )).rows[0]?.count)).toBe(0)
+    expect(Number((await pool.query<{ count: number }>(
+      "select count(*) as count from shortages where warehouse_id = 'PROJECTION-EAST'",
+    )).rows[0]?.count)).toBe(0)
+    expect(observedQueries.find((text) => text.includes('from inventories i')))
+      .toContain(`to_char(i.balance_date, 'YYYY-MM-DD')`)
+    expect(observedQueries.find((text) => text.includes('from customer_plan_splits s')))
+      .toContain(`to_char(p.plan_start_date, 'YYYY-MM-DD')`)
+    expect(observedQueries.find((text) => text.includes('from actual_pickups ap') && text.includes('invalid_reason')))
+      .toContain(`to_char(ap.outbound_date, 'YYYY-MM-DD')`)
+  })
+
+  it('keeps missing transit unknown but treats a current empty snapshot as explicit zero inbound', async () => {
+    const pool = await createTestPool(false)
+    await insertInventoryProjectionFixture(pool)
+    await pool.query('delete from shipment_schedule_lines')
+    await pool.query('delete from shipment_schedule_snapshots')
+
+    const unknown = await runCalculation(pool, {
+      trigger: 'manual', actorId: 'PROJECTION-ADMIN', today: '2026-09-02',
+    })
+    expect(unknown.resultsByModel.daily_linear).toMatchObject({
+      allocations: [], shortages: [], replenishmentRequirements: [],
+    })
+    expect(Number((await pool.query<{ count: number }>(
+      `select count(*)::int as count
+       from alerts
+       where alert_type = 'master_data_missing'
+         and reason = '缺少当前在途快照，无法完整计算库存预测'`,
+    )).rows[0]?.count)).toBeGreaterThan(0)
+    expect(Number((await pool.query<{ count: number }>(
+      'select count(*)::int as count from shortages',
+    )).rows[0]?.count)).toBe(0)
+
+    await pool.query(
+      `insert into shipment_schedule_snapshots
+         (id, snapshot_date, schedule_year, template_id, template_name, template_rules,
+          file_sha256, is_current, confirmed_by)
+       values ('PROJECTION-EMPTY-TRANSIT', '2026-09-01', 2026, 'PROJECTION-TEMPLATE',
+         'PROJECTION 模板', '{}'::jsonb, 'synthetic-empty-projection-fixture', true, 'PROJECTION-ADMIN')`,
+    )
+    const explicitEmpty = await runCalculation(pool, {
+      trigger: 'manual', actorId: 'PROJECTION-ADMIN', today: '2026-09-02',
+    })
+    expect(explicitEmpty.resultsByModel.daily_linear.shortages.length).toBeGreaterThan(0)
+    expect(Number((await pool.query<{ count: number }>(
+      `select count(*)::int as count
+       from alerts
+       where alert_type = 'master_data_missing'
+         and reason = '缺少当前在途快照，无法完整计算库存预测'`,
+    )).rows[0]?.count)).toBe(0)
+  })
+})

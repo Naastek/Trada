@@ -32,6 +32,28 @@ function preview(agent: ReturnType<typeof request.agent>, file: Buffer, template
 }
 
 describe('unified inventory and transit import', () => {
+  it.each([
+    { SHANGHAI: 'WH-001', shanghai: 'WH-002' },
+    { shanghai: 'WH-002', SHANGHAI: 'WH-001' },
+    { SHANGHAI: 'WH-001', 'ＳＨＡＮＧＨＡＩ': null },
+  ])('rejects conflicting legacy aliases before preview and keeps the original available for repair (%j)', async (mappings) => {
+    const { admin, pool, templateId } = await setup()
+    // Simulate an old stored definition; the current creation API already rejects conflicts.
+    await pool.query('update inventory_import_templates set warehouse_mappings = $1::jsonb where id = $2', [JSON.stringify(mappings), templateId])
+    const listed = await admin.get('/api/inventory-import-templates').expect(200)
+    expect(listed.body.rows.find((row: { id: string }) => row.id === templateId).warehouseMappings).toEqual(mappings)
+    const result = await preview(admin, await workbook(), templateId).expect(400)
+    expect(result.body.message).toContain('冲突映射')
+    expect(result.body.confirmationToken).toBeUndefined()
+    await admin.post(`/api/inventory-import-templates/${templateId}/default`).expect(400)
+    expect((await pool.query('select id from inventories')).rows).toEqual([])
+    expect((await pool.query('select id from shipment_schedule_snapshots')).rows).toEqual([])
+    expect((await pool.query('select warehouse_mappings from inventory_import_templates where id = $1', [templateId])).rows[0].warehouse_mappings).toEqual(mappings)
+    // A broken definition must remain manageable after a replacement is saved.
+    await admin.delete(`/api/inventory-import-templates/${templateId}`).expect(200)
+    expect((await pool.query('select id from inventory_import_templates where id = $1', [templateId])).rows).toEqual([])
+  })
+
   it('previews both sources and confirms both once without adding transit to stock', async () => {
     const { admin, pool, templateId } = await setup()
     const file = await workbook()

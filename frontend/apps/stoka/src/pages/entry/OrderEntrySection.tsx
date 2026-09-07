@@ -17,8 +17,16 @@ import {
   IconButton,
   Message,
   Modal,
+  PageActions,
   Panel,
   RowActions,
+  SearchField,
+  TableControlSummary,
+  TableFilterDateRange,
+  TableFilterNumber,
+  TableFilterSelect,
+  type DataTableColumn,
+  type TableFilterChip,
 } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
 import { PermissionGate } from '@trada/ui/states'
@@ -26,7 +34,26 @@ import { OperationHistoryDialog, type OperationHistoryTarget } from '../../compo
 import { hasStokaPermission } from '../../navigation'
 import { parseNumeric12Scale3Text, parseOptionalPositiveInt32Text } from '../../businessInputValidation'
 import { pruneSelection, toggleAllSelection, toggleSelection } from '../../demandBulkSelection'
-import { bulkOrderProductOptions, isOrderCoverageRisk, ORDER_TABLE_PANEL_ID, planRowsForCustomerScope, prioritizeCustomerRows } from '../../demandOrderWorkspace'
+import { bulkOrderProductOptions, ORDER_TABLE_PANEL_ID, planRowsForCustomerScope, prioritizeCustomerRows } from '../../demandOrderWorkspace'
+import {
+  defaultOrderTableSorts,
+  emptyOrderTableFilters,
+  filterAndSortOrderRows,
+  isOrderTableFilterActive,
+  numericOrderTotals,
+  orderCoverageSummary,
+  orderRowCoverage,
+  orderRowStatus,
+  orderTableStateUpdates,
+  readOrderTableState,
+  replaceOrderTableSearchParams,
+  type OrderTableFilters,
+  type OrderTableRow,
+  type OrderTableSort,
+  type OrderTableSortField,
+} from '../../orderTableControls'
+import { isDateFilterActive, isNumberFilterActive } from '../../tableColumnFilters'
+import { createTableSortChips, moveTableSort, nextTableSort, removeTableSort, sameTableSortStack, tableSortLabelFromColumns } from '../../tableControls'
 
 type OrderEditForm = {
   warehouseId: string
@@ -53,22 +80,55 @@ type BulkOrderEditForm = {
   remark: string
 }
 
-type OrderTableRow = ActualPickupRow
-
 function productOptionLabel(product: Product) {
   return `${product.product_name} / ${product.specification} / ${Number(product.box_weight_kg) > 0 ? `${kg(product.box_weight_kg)}kg/${productPackageUnit(product)}` : '重量换算待配置'}`
 }
 
-function orderStatus(row: ActualPickupRow) {
-  if (row.isExpired) return '已过期'
-  if (row.status === 'posted') return '有效'
-  if (row.status === 'cancelled') return '已取消'
-  return row.status
+function orderStatusLabel(row: ActualPickupRow) {
+  switch (orderRowStatus(row)) {
+    case 'posted': return '有效'
+    case 'cancelled': return '已取消'
+    case 'expired': return '已过期'
+    default: return row.status
+  }
+}
+
+function orderCoverageLabel(row: ActualPickupRow) {
+  switch (orderRowCoverage(row)) {
+    case 'risk': return '覆盖风险'
+    case 'covered': return '覆盖正常'
+    case 'unknown': return '覆盖待确认'
+    default: return '无需覆盖'
+  }
+}
+
+function orderStatusLabelFromValue(status: string) {
+  return ({ posted: '有效', cancelled: '已取消', expired: '已过期' } as Record<string, string>)[status] ?? status
+}
+
+function orderCoverageLabelFromValue(coverage: string) {
+  return ({ risk: '覆盖风险', covered: '覆盖正常', unknown: '覆盖待确认', not_applicable: '无需覆盖' } as Record<string, string>)[coverage] ?? coverage
+}
+
+function numericFooterLabel(total: number, missingCount: number, format: (value: number) => string) {
+  if (!missingCount) return format(total)
+  return total ? `已知 ${format(total)}；待确认 ${missingCount} 条` : `待确认 ${missingCount} 条`
+}
+
+function isMissingNumericValue(value: unknown) {
+  return value === null || value === undefined || value === '' || !Number.isFinite(Number(value))
+}
+
+function coverageFooterLabel(summary: ReturnType<typeof orderCoverageSummary>) {
+  const knownRisk = summary.riskGroupCount ? `已知风险组 ${summary.riskGroupCount} 个 / 缺 ${ton(summary.shortageQtyTon)}` : ''
+  if (summary.unknownOrderCount) return knownRisk ? `待确认 ${summary.unknownOrderCount} 条；${knownRisk}` : `待确认 ${summary.unknownOrderCount} 条`
+  return knownRisk || '无风险组'
 }
 
 function OrderCoverageChip({ row }: { row: OrderTableRow }) {
-  if (row.isExpired || row.status !== 'posted') return <span className="order-coverage-chip order-coverage-chip--na"><Minus size={13} aria-hidden="true" />无需覆盖</span>
-  if (row.hasCoverageRisk) {
+  if (orderRowCoverage(row) === 'not_applicable') return <span className="order-coverage-chip order-coverage-chip--na"><Minus size={13} aria-hidden="true" />无需覆盖</span>
+  if (orderRowCoverage(row) === 'unknown') return <span className="order-coverage-chip order-coverage-chip--na" title="当前订单尚无可用覆盖计算结果，不能按覆盖正常处理。"><AlertTriangle size={13} aria-hidden="true" />覆盖待确认</span>
+  if (orderRowCoverage(row) === 'risk') {
     return (
       <span className="order-coverage-chip order-coverage-chip--low" title="同客户、港口大仓、SKU、出货日期的合计缺口；不是本订单单独缺口。请确认调货或补充到货安排。">
         <AlertTriangle size={13} aria-hidden="true" />
@@ -93,9 +153,12 @@ export function OrderEntrySection({
   canEdit?: boolean
 }) {
   const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
+  const initialTableState = useMemo(() => readOrderTableState(), [])
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [editingOrder, setEditingOrder] = useState<EditableOrder | null>(null)
+  const [filters, setFilters] = useState<OrderTableFilters>(initialTableState.filters)
+  const [sort, setSort] = useState<OrderTableSort[]>(initialTableState.sort)
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([])
   const [orderBatchMode, setOrderBatchMode] = useState(false)
   const [bulkEditingOrders, setBulkEditingOrders] = useState(false)
@@ -111,24 +174,92 @@ export function OrderEntrySection({
       .sort((left, right) => `${right.outboundDate}${right.createdAt}`.localeCompare(`${left.outboundDate}${left.createdAt}`)), user),
     [customerId, data.actualPickups, user],
   )
-  const visibleOrderIds = useMemo(() => rows.map((row) => row.id), [rows])
+  const customerById = useMemo(() => new Map(data.customers.map((customer) => [customer.id, customer.customer_name])), [data.customers])
+  const warehouseById = useMemo(() => new Map(data.warehouses.map((warehouse) => [warehouse.id, warehouse.warehouse_name])), [data.warehouses])
+  const productById = useMemo(() => new Map(data.products.map((product) => [product.id, product.product_name])), [data.products])
+  const orderRows = useMemo<OrderTableRow[]>(() => rows.map((row) => ({
+    ...row,
+    customerName: customerById.get(row.customerId) ?? row.customerId,
+    warehouseName: warehouseById.get(row.warehouseId) ?? row.warehouseId,
+    productName: productById.get(row.productId) ?? row.productId,
+    statusLabel: orderStatusLabel(row),
+    coverageLabel: orderCoverageLabel(row),
+  })), [customerById, productById, rows, warehouseById])
+  const tableRows = useMemo(
+    () => filterAndSortOrderRows(orderRows, { filters, sort }),
+    [filters, orderRows, sort],
+  )
+  const visibleOrderIds = useMemo(() => tableRows.map((row) => row.id), [tableRows])
   const visibleOrderIdSet = useMemo(() => new Set(visibleOrderIds), [visibleOrderIds])
   const selectedOrderIdSet = useMemo(() => new Set(selectedOrderIds), [selectedOrderIds])
   const selectedVisibleOrderIds = useMemo(() => selectedOrderIds.filter((id) => visibleOrderIdSet.has(id)), [selectedOrderIds, visibleOrderIdSet])
   const selectedOrders = useMemo(() => {
-    const orderById = new Map(rows.map((order) => [order.id, order]))
+    const orderById = new Map(orderRows.map((order) => [order.id, order]))
     return selectedVisibleOrderIds.flatMap((id) => {
       const order = orderById.get(id)
       return order ? [order] : []
     })
-  }, [rows, selectedVisibleOrderIds])
+  }, [orderRows, selectedVisibleOrderIds])
   const bulkProducts = useMemo(
     () => bulkOrderProductOptions(data, selectedOrders),
     [data, selectedOrders],
   )
   const allVisibleSelected = visibleOrderIds.length > 0 && selectedVisibleOrderIds.length === visibleOrderIds.length
-  const tableRows = rows
+  const visibleOrderTotals = useMemo(() => numericOrderTotals(tableRows), [tableRows])
+  const visibleCoverage = useMemo(() => orderCoverageSummary(tableRows), [tableRows])
   const canSaveEdit = editingOrder ? canSubmitForm(editingOrder.customerId, editingOrder.form) : false
+  const customerFilterOptions = useMemo(() => {
+    const ids = new Set(rows.map((row) => row.customerId))
+    return data.customers.filter((customer) => ids.has(customer.id)).map((customer) => ({ value: customer.id, label: customer.customer_name }))
+  }, [data.customers, rows])
+  const warehouseFilterOptions = useMemo(() => {
+    const ids = new Set(rows.map((row) => row.warehouseId))
+    return data.warehouses.filter((warehouse) => ids.has(warehouse.id)).map((warehouse) => ({ value: warehouse.id, label: warehouse.warehouse_name }))
+  }, [data.warehouses, rows])
+  const productFilterOptions = useMemo(() => {
+    const ids = new Set(rows.map((row) => row.productId))
+    return data.products.filter((product) => ids.has(product.id)).map((product) => ({ value: product.id, label: product.product_name }))
+  }, [data.products, rows])
+  const activeFilters = [
+    filters.query.trim()
+      ? { key: 'query', label: `搜索：${filters.query.trim()}`, onClear: () => updateOrderFilters((current) => ({ ...current, query: '' })) }
+      : null,
+    ...filters.warehouseIds.map((warehouseId) => ({
+      key: `warehouse:${warehouseId}`,
+      label: `仓库：${warehouseById.get(warehouseId) ?? warehouseId}`,
+      onClear: () => updateOrderFilters((current) => ({ ...current, warehouseIds: current.warehouseIds.filter((id) => id !== warehouseId) })),
+    })),
+    ...filters.customerIds.map((customerId) => ({
+      key: `customer:${customerId}`,
+      label: `客户：${customerById.get(customerId) ?? customerId}`,
+      onClear: () => updateOrderFilters((current) => ({ ...current, customerIds: current.customerIds.filter((id) => id !== customerId) })),
+    })),
+    ...filters.productIds.map((productId) => ({
+      key: `product:${productId}`,
+      label: `SKU：${productById.get(productId) ?? productId}`,
+      onClear: () => updateOrderFilters((current) => ({ ...current, productIds: current.productIds.filter((id) => id !== productId) })),
+    })),
+    ...filters.statuses.map((status) => ({
+      key: `status:${status}`,
+      label: `订单状态：${orderStatusLabelFromValue(status)}`,
+      onClear: () => updateOrderFilters((current) => ({ ...current, statuses: current.statuses.filter((value) => value !== status) })),
+    })),
+    ...filters.coverage.map((coverage) => ({
+      key: `coverage:${coverage}`,
+      label: `订单覆盖：${orderCoverageLabelFromValue(coverage)}`,
+      onClear: () => updateOrderFilters((current) => ({ ...current, coverage: current.coverage.filter((value) => value !== coverage) })),
+    })),
+    isDateFilterActive(filters.outboundDate)
+      ? { key: 'outboundDate', label: '出货日期已筛选', onClear: () => updateOrderFilters((current) => ({ ...current, outboundDate: null })) }
+      : null,
+    isNumberFilterActive(filters.qtyTon)
+      ? { key: 'qtyTon', label: '订单吨数已筛选', onClear: () => updateOrderFilters((current) => ({ ...current, qtyTon: null })) }
+      : null,
+    isNumberFilterActive(filters.boxQty)
+      ? { key: 'boxQty', label: '整包装数已筛选', onClear: () => updateOrderFilters((current) => ({ ...current, boxQty: null })) }
+      : null,
+  ].filter((filter): filter is TableFilterChip => Boolean(filter))
+  const hasTableControls = isOrderTableFilterActive(filters) || !sameTableSortStack(sort, defaultOrderTableSorts)
   useEffect(() => {
     setEditingOrder(null)
     setSelectedOrderIds([])
@@ -144,10 +275,49 @@ export function OrderEntrySection({
   }, [visibleOrderIds])
 
   useEffect(() => {
+    const customerIds = filters.customerIds.filter((id) => customerFilterOptions.some((option) => option.value === id))
+    const warehouseIds = filters.warehouseIds.filter((id) => warehouseFilterOptions.some((option) => option.value === id))
+    const productIds = filters.productIds.filter((id) => productFilterOptions.some((option) => option.value === id))
+    if (customerIds.length === filters.customerIds.length && warehouseIds.length === filters.warehouseIds.length && productIds.length === filters.productIds.length) return
+    setFilters((current) => ({ ...current, customerIds, warehouseIds, productIds }))
+  }, [filters.customerIds, filters.productIds, filters.warehouseIds, customerFilterOptions, productFilterOptions, warehouseFilterOptions])
+
+  useEffect(() => {
+    replaceOrderTableSearchParams(orderTableStateUpdates(filters, sort))
+  }, [filters, sort])
+
+  useEffect(() => {
+    const restoreTableState = () => {
+      if (editingOrder) return
+      const restored = readOrderTableState()
+      setFilters(restored.filters)
+      setSort(restored.sort)
+    }
+    window.addEventListener('popstate', restoreTableState)
+    return () => window.removeEventListener('popstate', restoreTableState)
+  }, [editingOrder])
+
+  useEffect(() => {
     if (!bulkEditingOrders || selectedVisibleOrderIds.length > 0) return
     setBulkEditingOrders(false)
     setMessage('所选订单已在同步后消失，未应用批量修改')
   }, [bulkEditingOrders, selectedVisibleOrderIds])
+
+  function updateOrderFilters(next: OrderTableFilters | ((current: OrderTableFilters) => OrderTableFilters)) {
+    if (editingOrder) {
+      setMessage('请先保存或取消当前订单编辑，再调整筛选条件')
+      return
+    }
+    setFilters(next)
+  }
+
+  function updateOrderSort(next: OrderTableSort[] | ((current: OrderTableSort[]) => OrderTableSort[])) {
+    if (editingOrder) {
+      setMessage('请先保存或取消当前订单编辑，再调整排序')
+      return
+    }
+    setSort(next)
+  }
 
   function payload(value: OrderEditForm, selectedCustomerId = customerId) {
     const { boxQty, ...rest } = value
@@ -310,7 +480,7 @@ export function OrderEntrySection({
   }
 
   function editableQty(row: OrderTableRow) {
-    if (!isEditing(row) || !editingOrder) return ton(row.qtyTon)
+    if (!isEditing(row) || !editingOrder) return isMissingNumericValue(row.qtyTon) ? '待确认' : ton(row.qtyTon)
     return (
       <input
         className="table-input table-input--number"
@@ -326,7 +496,7 @@ export function OrderEntrySection({
   }
 
   function editableBoxQty(row: OrderTableRow) {
-    if (!isEditing(row) || !editingOrder) return Number(row.boxQty ?? 0).toLocaleString('zh-CN')
+    if (!isEditing(row) || !editingOrder) return isMissingNumericValue(row.boxQty) ? '待确认' : Number(row.boxQty).toLocaleString('zh-CN')
     return (
       <input
         className="table-input table-input--number"
@@ -353,6 +523,104 @@ export function OrderEntrySection({
     )
   }
 
+  const orderTableColumns: Array<DataTableColumn<Record<string, unknown>>> = [
+    ...(canEdit && orderBatchMode ? [{
+      key: 'select',
+      title: '选择',
+      width: 'compact-control' as const,
+      footer: '合计',
+      render: (row: Record<string, unknown>) => {
+        const order = row as unknown as OrderTableRow
+        return (
+          <Checkbox
+            ariaLabel={`选择订单 ${order.id}`}
+            checked={selectedOrderIdSet.has(order.id)}
+            disabled={Boolean(editingOrder)}
+            onCheckedChange={() => toggleOrderSelection(order.id)}
+          />
+        )
+      },
+    }] : []),
+    {
+      key: 'date', title: '出货日期', width: 'date', sortField: 'date',
+      filterActive: isDateFilterActive(filters.outboundDate),
+      filterControl: <TableFilterDateRange value={filters.outboundDate} onChange={(outboundDate) => updateOrderFilters((current) => ({ ...current, outboundDate }))} />,
+      footer: canEdit && orderBatchMode ? '—' : '合计',
+      render: (row) => editableDate(row as unknown as OrderTableRow),
+    },
+    {
+      key: 'customer', title: '客户', width: 'identity', sortField: 'customer',
+      filterActive: filters.customerIds.length > 0,
+      filterControl: <TableFilterSelect label="筛选客户" value={filters.customerIds} onChange={(customerIds) => updateOrderFilters((current) => ({ ...current, customerIds }))} options={customerFilterOptions} allLabel="当前客户范围" allowMultiSelect />,
+      footer: '—',
+      render: (row) => (row as unknown as OrderTableRow).customerName,
+    },
+    {
+      key: 'warehouse', title: '港口大仓', width: 'identity', sortField: 'warehouse',
+      filterActive: filters.warehouseIds.length > 0,
+      filterControl: <TableFilterSelect label="筛选港口大仓" value={filters.warehouseIds} onChange={(warehouseIds) => updateOrderFilters((current) => ({ ...current, warehouseIds }))} options={warehouseFilterOptions} allLabel="全部港口大仓" allowMultiSelect />,
+      footer: '—',
+      render: (row) => editableWarehouse(row as unknown as OrderTableRow),
+    },
+    {
+      key: 'product', title: 'SKU', width: 'identity', sortField: 'product',
+      filterActive: filters.productIds.length > 0,
+      filterControl: <TableFilterSelect label="筛选 SKU" value={filters.productIds} onChange={(productIds) => updateOrderFilters((current) => ({ ...current, productIds }))} options={productFilterOptions} allLabel="全部 SKU" allowMultiSelect />,
+      footer: '—',
+      render: (row) => editableProduct(row as unknown as OrderTableRow),
+    },
+    {
+      key: 'qty', title: '订单吨数', width: 'quantity', sortField: 'qty',
+      filterActive: isNumberFilterActive(filters.qtyTon),
+      filterControl: <TableFilterNumber value={filters.qtyTon} onChange={(qtyTon) => updateOrderFilters((current) => ({ ...current, qtyTon }))} />,
+      footer: numericFooterLabel(visibleOrderTotals.qtyTon, visibleOrderTotals.qtyMissingCount, ton),
+      render: (row) => editableQty(row as unknown as OrderTableRow),
+    },
+    {
+      key: 'boxes', title: '整包装数', width: 'quantity', sortField: 'boxes',
+      filterActive: isNumberFilterActive(filters.boxQty),
+      filterControl: <TableFilterNumber value={filters.boxQty} onChange={(boxQty) => updateOrderFilters((current) => ({ ...current, boxQty }))} />,
+      footer: numericFooterLabel(visibleOrderTotals.boxQty, visibleOrderTotals.boxMissingCount, (value) => value.toLocaleString('zh-CN')),
+      render: (row) => editableBoxQty(row as unknown as OrderTableRow),
+    },
+    { key: 'remark', title: '备注', width: 'wide-content', footer: '—', render: (row) => editableRemark(row as unknown as OrderTableRow) },
+    {
+      key: 'status', title: '订单状态', width: 'wide-content', sortField: 'status',
+      filterActive: filters.statuses.length > 0,
+      filterControl: <TableFilterSelect label="筛选订单状态" value={filters.statuses} onChange={(statuses) => updateOrderFilters((current) => ({ ...current, statuses }))} options={[{ value: 'posted', label: '有效' }, { value: 'cancelled', label: '已取消' }, { value: 'expired', label: '已过期' }]} allLabel="全部状态" allowMultiSelect />,
+      footer: '—',
+      render: (row) => <Badge value={orderStatusLabel(row as unknown as ActualPickupRow)} />,
+    },
+    {
+      key: 'coverage', title: '订单覆盖', width: 'wide-content', sortField: 'coverage',
+      filterActive: filters.coverage.length > 0,
+      filterControl: <TableFilterSelect label="筛选订单覆盖" value={filters.coverage} onChange={(coverage) => updateOrderFilters((current) => ({ ...current, coverage }))} options={[{ value: 'risk', label: '覆盖风险' }, { value: 'covered', label: '覆盖正常' }, { value: 'unknown', label: '覆盖待确认' }, { value: 'not_applicable', label: '无需覆盖' }]} allLabel="全部覆盖状态" allowMultiSelect />,
+      footer: coverageFooterLabel(visibleCoverage),
+      render: (row) => <OrderCoverageChip row={row as unknown as OrderTableRow} />,
+    },
+    {
+      key: 'actions', title: '操作', width: 'compact-control' as const, footer: '—',
+      render: (row: Record<string, unknown>) => {
+        const order = row as unknown as OrderTableRow
+        if (canEdit && isEditing(order)) {
+          return (
+            <RowActions>
+              <IconButton disabled={!canSaveEdit || busy} icon={<Save size={14} />} label="保存订单" onClick={() => void saveEdit()} />
+              <IconButton icon={<X size={14} />} label="取消编辑" onClick={() => setEditingOrder(null)} />
+            </RowActions>
+          )
+        }
+        return (
+          <RowActions>
+            <PermissionGate allowed={canReadOperationHistory}>
+              <IconButton icon={<History size={14} />} label="查看订单历史" onClick={() => setHistoryTarget({ objectType: 'customer_order', objectId: order.id, title: '客户订单操作历史' })} />
+            </PermissionGate>
+            {canEdit ? <IconButton icon={<Edit3 size={14} />} label="编辑订单" onClick={() => startEdit(order)} /> : null}
+          </RowActions>
+        )
+      },
+    },
+  ]
 
   return (
     <>
@@ -399,6 +667,27 @@ export function OrderEntrySection({
           <Panel
             title="客户订单记录"
             titleHint="订单用于预测库存，不扣减实际库存。同日同仓订单分别保留，新增和删除请在飞书完成后同步。"
+            actions={(
+              <PageActions>
+                <SearchField
+                  ariaLabel="搜索客户订单"
+                  placeholder="搜索客户 / 仓库 / SKU / 备注"
+                  size="compact"
+                  value={filters.query}
+                  disabled={Boolean(editingOrder)}
+                  onValueChange={(query) => updateOrderFilters((current) => ({ ...current, query }))}
+                />
+                <Button
+                  disabled={!hasTableControls || Boolean(editingOrder)}
+                  onClick={() => {
+                    updateOrderFilters(emptyOrderTableFilters)
+                    updateOrderSort(defaultOrderTableSorts)
+                  }}
+                >
+                  清除筛选和排序
+                </Button>
+              </PageActions>
+            )}
           >
           {canEdit ? (
             <div className="plan-table-mode__actions">
@@ -414,7 +703,10 @@ export function OrderEntrySection({
             </div>
           ) : null}
           <DataTable
+            ariaLabel="客户订单记录表"
             rows={tableRows as unknown as Record<string, unknown>[]}
+            controlMode
+            controlsPosition="bottom"
             bulkSelection={canEdit && orderBatchMode ? {
               selectAllLabel: '选择全部订单',
               selectedCount: selectedVisibleOrderIds.length,
@@ -433,78 +725,20 @@ export function OrderEntrySection({
             rowClassName={(row) => {
               const order = row as unknown as OrderTableRow
               if (isEditing(order)) return 'data-row--editing'
-              if (isOrderCoverageRisk(order)) return 'table-row--danger'
+              if (orderRowCoverage(order) === 'risk') return 'table-row--danger'
               return order.isExpired ? 'data-row--muted' : undefined
             }}
-            columns={[
-              ...(canEdit && orderBatchMode ? [{
-                key: 'select',
-                title: '选择',
-                width: 'compact-control' as const,
-                render: (row: Record<string, unknown>) => {
-                  const order = row as unknown as OrderTableRow
-                  return (
-                    <Checkbox
-                      ariaLabel={`选择订单 ${order.id}`}
-                      checked={selectedOrderIdSet.has(order.id)}
-                      disabled={Boolean(editingOrder)}
-                      onCheckedChange={() => toggleOrderSelection(order.id)}
-                    />
-                  )
-                },
-              }] : []),
-              { key: 'date', title: '出货日期', width: 'date', render: (row) => editableDate(row as unknown as OrderTableRow) },
-              { key: 'customer', title: '客户', width: 'identity', render: (row) => data.customers.find((customer) => customer.id === String(row.customerId))?.customer_name ?? String(row.customerId) },
-              { key: 'warehouse', title: '港口大仓', width: 'identity', render: (row) => editableWarehouse(row as unknown as OrderTableRow) },
-              { key: 'product', title: 'SKU', width: 'identity', render: (row) => editableProduct(row as unknown as OrderTableRow) },
-              { key: 'qty', title: '订单吨数', width: 'quantity', render: (row) => editableQty(row as unknown as OrderTableRow) },
-              { key: 'boxes', title: '整包装数', width: 'quantity', render: (row) => editableBoxQty(row as unknown as OrderTableRow) },
-              { key: 'remark', title: '备注', width: 'wide-content', render: (row) => editableRemark(row as unknown as OrderTableRow) },
-              {
-                key: 'status',
-                title: '订单状态',
-                width: 'wide-content',
-                render: (row) => <Badge value={orderStatus(row as unknown as ActualPickupRow)} />,
-              },
-              {
-                key: 'coverage',
-                title: '订单覆盖',
-                width: 'wide-content',
-                render: (row) => <OrderCoverageChip row={row as unknown as OrderTableRow} />,
-              },
-              {
-                key: 'actions',
-                title: '操作',
-                width: 'compact-control' as const,
-                render: (row: Record<string, unknown>) => {
-                  const order = row as unknown as OrderTableRow
-                  if (canEdit && isEditing(order)) {
-                    return (
-                      <RowActions>
-                        <IconButton disabled={!canSaveEdit || busy} icon={<Save size={14} />} label="保存订单" onClick={() => void saveEdit()} />
-                        <IconButton icon={<X size={14} />} label="取消编辑" onClick={() => setEditingOrder(null)} />
-                      </RowActions>
-                    )
-                  }
-                  return (
-                    <RowActions>
-                      <PermissionGate allowed={canReadOperationHistory}>
-                        <IconButton
-                          icon={<History size={14} />}
-                          label="查看订单历史"
-                          onClick={() => setHistoryTarget({
-                            objectType: 'customer_order',
-                            objectId: order.id,
-                            title: '客户订单操作历史',
-                          })}
-                        />
-                      </PermissionGate>
-                      {canEdit ? <IconButton icon={<Edit3 size={14} />} label="编辑订单" onClick={() => startEdit(order)} /> : null}
-                    </RowActions>
-                  )
-                },
-              },
-            ]}
+            sort={sort}
+            onSort={(field) => updateOrderSort((current) => nextTableSort(current, field as OrderTableSortField))}
+            controlSummary={(
+              <TableControlSummary
+                sortLabel={sort.length ? tableSortLabelFromColumns(sort, orderTableColumns) : '默认客户优先、出货日期倒序'}
+                sortChips={createTableSortChips(sort, orderTableColumns, (field) => updateOrderSort((current) => removeTableSort(current, field)))}
+                onSortReorder={(fromIndex, toIndex) => updateOrderSort((current) => moveTableSort(current, fromIndex, toIndex))}
+                filters={activeFilters}
+              />
+            )}
+            columns={orderTableColumns}
           />
           </Panel>
         </div>

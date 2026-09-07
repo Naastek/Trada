@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData } from '../../types'
@@ -140,6 +140,100 @@ describe('InventoryPage stock controls', () => {
     expect(reload).toHaveBeenCalledTimes(1)
   })
 
+  it('corrects only the effective date for selected real records after confirmation', async () => {
+    const user = userEvent.setup()
+    const reload = vi.fn(async () => undefined)
+    const fetchMock = vi.fn(async () => jsonResponse({ updatedCount: 1 }))
+    vi.stubGlobal('fetch', fetchMock)
+    renderStockControls({ reload })
+    await user.click(screen.getByRole('checkbox', { name: '选择库存 INV-001' }))
+    await user.click(screen.getByRole('button', { name: '修改有效日期' }))
+    const dialog = screen.getByRole('dialog', { name: '批量修改库存有效日期' })
+    expect(dialog).toHaveTextContent('上海仓 / 土维艺起酥油：2026/09/01')
+    fireEvent.change(within(dialog).getByLabelText('库存有效日期'), { target: { value: '2026-09-02' } })
+    await user.type(within(dialog).getByLabelText('修改原因'), '文件实际为 9 月 2 日库存')
+    await user.click(within(dialog).getByRole('button', { name: '保存有效日期' }))
+    expect(fetchMock).not.toHaveBeenCalled()
+    const confirmation = screen.getByRole('dialog', { name: '确认修改库存有效日期' })
+    expect(confirmation).toHaveTextContent('库存数量保持不变')
+    await user.click(within(confirmation).getByRole('button', { name: '确认修改日期' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/inventories/bulk-effective-date', expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ ids: ['INV-001'], balanceDate: '2026-09-02', reason: '文件实际为 9 月 2 日库存', expectedRows: [{ id: 'INV-001', updateTime: '2026-09-02T08:00:00.000Z', balanceDate: '2026-09-01' }] }),
+    })))
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('dialog', { name: '批量修改库存有效日期' })).not.toBeInTheDocument()
+  })
+
+  it('keeps correction errors visible and never reports a failed save as successful', async () => {
+    const user = userEvent.setup()
+    const reload = vi.fn(async () => undefined)
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ message: '库存记录不存在' }, 400)))
+    renderStockControls({ reload })
+    await user.click(screen.getByRole('checkbox', { name: '选择库存 INV-001' }))
+    await user.click(screen.getByRole('button', { name: '修改有效日期' }))
+    const dialog = screen.getByRole('dialog', { name: '批量修改库存有效日期' })
+    fireEvent.change(within(dialog).getByLabelText('库存有效日期'), { target: { value: '2026-09-02' } })
+    await user.type(within(dialog).getByLabelText('修改原因'), '日期纠错')
+    await user.click(within(dialog).getByRole('button', { name: '保存有效日期' }))
+    await user.click(within(screen.getByRole('dialog', { name: '确认修改库存有效日期' })).getByRole('button', { name: '确认修改日期' }))
+    expect(await within(dialog).findByText('库存记录不存在')).toBeInTheDocument()
+    expect(reload).not.toHaveBeenCalled()
+    expect(within(dialog).getByRole('button', { name: '保存有效日期' })).toBeEnabled()
+  })
+
+  it('preserves the selected revision and requires refresh after a concurrent inventory update', async () => {
+    const user = userEvent.setup()
+    const reload = vi.fn(async () => undefined)
+    const fetchMock = vi.fn(async () => jsonResponse({ message: '库存已更新，请刷新后重新选择' }, 409))
+    vi.stubGlobal('fetch', fetchMock)
+    const view = renderStockControls({ reload })
+    await user.click(screen.getByRole('checkbox', { name: '选择库存 INV-001' }))
+    await user.click(screen.getByRole('button', { name: '修改有效日期' }))
+    view.rerender(<InventoryPage data={{ ...data, inventories: [{ ...data.inventories[0], update_time: '2026-09-07T08:00:00.000Z', balance_date: '2026-09-07', on_hand_qty_ton: '200.000' }] }} reload={reload} canReadTransit={false} />)
+    const dialog = screen.getByRole('dialog', { name: '批量修改库存有效日期' })
+    fireEvent.change(within(dialog).getByLabelText('库存有效日期'), { target: { value: '2026-09-02' } })
+    await user.type(within(dialog).getByLabelText('修改原因'), '纠正旧报表日期')
+    await user.click(within(dialog).getByRole('button', { name: '保存有效日期' }))
+    await user.click(within(screen.getByRole('dialog', { name: '确认修改库存有效日期' })).getByRole('button', { name: '确认修改日期' }))
+    expect(await within(dialog).findByText('库存已更新，请刷新后重新选择')).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledWith('/api/inventories/bulk-effective-date', expect.objectContaining({
+      body: JSON.stringify({ ids: ['INV-001'], balanceDate: '2026-09-02', reason: '纠正旧报表日期', expectedRows: [{ id: 'INV-001', updateTime: '2026-09-02T08:00:00.000Z', balanceDate: '2026-09-01' }] }),
+    }))
+    expect(within(dialog).queryByRole('button', { name: '保存有效日期' })).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: '刷新后重选' }))
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('dialog', { name: '批量修改库存有效日期' })).not.toBeInTheDocument()
+  })
+
+  it('offers refresh retry without resubmitting a successfully saved correction', async () => {
+    const user = userEvent.setup()
+    const reload = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(undefined)
+    const fetchMock = vi.fn(async () => jsonResponse({ updatedCount: 1 }))
+    vi.stubGlobal('fetch', fetchMock)
+    renderStockControls({ reload })
+    await user.click(screen.getByRole('checkbox', { name: '选择库存 INV-001' }))
+    await user.click(screen.getByRole('button', { name: '修改有效日期' }))
+    const dialog = screen.getByRole('dialog', { name: '批量修改库存有效日期' })
+    fireEvent.change(within(dialog).getByLabelText('库存有效日期'), { target: { value: '2026-09-02' } })
+    await user.type(within(dialog).getByLabelText('修改原因'), '日期纠错')
+    await user.click(within(dialog).getByRole('button', { name: '保存有效日期' }))
+    await user.click(within(screen.getByRole('dialog', { name: '确认修改库存有效日期' })).getByRole('button', { name: '确认修改日期' }))
+    await user.click(await within(dialog).findByRole('button', { name: '重试刷新' }))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(reload).toHaveBeenCalledTimes(2)
+  })
+
+  it('disables date correction for placeholder rows and hides it for read-only users', async () => {
+    const user = userEvent.setup()
+    const view = renderStockControls({ data: { ...data, inventories: [] } })
+    await user.click(screen.getByRole('checkbox', { name: '选择全部库存' }))
+    expect(screen.getByRole('button', { name: '修改有效日期' })).toBeDisabled()
+    view.unmount()
+    renderStockControls({ canEdit: false })
+    expect(screen.queryByRole('button', { name: '修改有效日期' })).not.toBeInTheDocument()
+  })
+
   it('opens template management directly and saves only a complete source-warehouse mapping', async () => {
     const user = userEvent.setup()
     const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
@@ -172,12 +266,12 @@ describe('InventoryPage stock controls', () => {
     await user.click(screen.getByRole('button', { name: '管理导入模板' }))
     const manager = await screen.findByRole('dialog', { name: '库存导入模板管理' })
     await waitFor(() => expect(within(manager).getByRole('combobox', { name: '选择当前模板' })).toHaveTextContent('AAStar 模板'))
-    await user.click(within(manager).getByRole('button', { name: '按此规则新建模板' }))
+    await user.click(within(manager).getByRole('button', { name: '复制新建' }))
     await user.type(within(manager).getByLabelText('模板名称'), '华东模板')
     await user.upload(within(manager).getByLabelText('用于识别工作表的库存文件'), new File(['xlsx'], 'inventory.xlsx'))
     await waitFor(() => expect(within(manager).getByRole('combobox', { name: '选择仓库映射：SHANGHAI' })).toBeInTheDocument())
     expect(within(manager).queryByText(/Sheet/)).not.toBeInTheDocument()
-    await user.click(within(manager).getByRole('button', { name: '保存模板' }))
+    await user.click(within(manager).getByRole('button', { name: '保存为新模板' }))
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       '/api/inventory-import-templates', expect.objectContaining({ method: 'POST' }),

@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData, type ShipmentRow } from '../../types'
 import { InventoryPage } from './InventoryPage'
+import { defaultInventoryEffectiveDate } from './inventoryEffectiveDate'
+import { InventoryTransitImportModal } from './InventoryTransitImportModal'
 
 const shipment: ShipmentRow = {
   id: 'SHIPLINE-001', snapshot_id: 'SHIPSNAP-001', product_id: 'SKU-001', target_warehouse_id: 'WH-001', quantity_ton: '80.000',
@@ -43,8 +45,26 @@ function installFetch(overrides: { preview?: unknown } = {}) {
 
 describe('InventoryPage', () => {
   afterEach(() => {
+    vi.useRealTimers()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+  })
+
+  it('refreshes the default date and arrival year when reopening after Shanghai midnight', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-01-01T15:59:59Z'))
+    installFetch()
+    const props = { onClose: vi.fn(), onCompleted: vi.fn(), reload: async () => undefined }
+    const view = render(<InventoryTransitImportModal open {...props} />)
+    expect(screen.getByLabelText('库存有效日期')).toHaveValue('2025-12-31')
+    expect(screen.getByLabelText('计划年份')).toHaveValue(2025)
+    fireEvent.change(screen.getByLabelText('库存有效日期'), { target: { value: '2025-09-02' } })
+    view.rerender(<InventoryTransitImportModal open={false} {...props} />)
+    vi.setSystemTime(new Date('2026-01-01T16:00:00Z'))
+    view.rerender(<InventoryTransitImportModal open {...props} />)
+    expect(screen.getByLabelText('库存有效日期')).toHaveValue('2026-01-01')
+    expect(screen.getByLabelText('计划年份')).toHaveValue(2026)
+    await waitFor(() => expect(screen.getByLabelText('导入模板')).toBeEnabled())
   })
 
   it('shows current inventory and weekly arrivals together, with Sunday availability', async () => {
@@ -53,7 +73,7 @@ describe('InventoryPage', () => {
 
     expect(screen.getByRole('heading', { name: '库存与在途' })).toHaveClass('sr-only')
     expect(screen.getByRole('group', { name: '库存录入概览' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '库存快照日期' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '库存有效日期' })).toBeInTheDocument()
     expect(screen.getByRole('row', { name: /上海仓.*土维艺起酥油.*2026\/09\/01.*2026\/09\/02/ })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '周度到港' })).toBeInTheDocument()
     expect(await screen.findByRole('row', { name: /土维艺起酥油.*上海仓.*2026 年第 36 周.*2026\/09\/06.*80/ })).toBeInTheDocument()
@@ -97,9 +117,11 @@ describe('InventoryPage', () => {
     await user.click(within(dialog).getByRole('button', { name: '库存与在途导入说明' }))
     expect(screen.getByRole('tooltip')).toHaveTextContent('选择后自动预检，确认后才更新库存与本期在途')
     await user.keyboard('{Escape}')
+    expect(within(dialog).getByLabelText('库存有效日期')).toHaveValue(defaultInventoryEffectiveDate())
+    expect(within(dialog).getByRole('button', { name: '确认同步库存与在途' })).toBeDisabled()
     const file = new File(['xlsx'], '库存与在途明细.xlsx')
     await user.upload(within(dialog).getByLabelText('已填写库存与在途数据文件'), file)
-    fireEvent.change(within(dialog).getByLabelText('快照日期'), { target: { value: '2026-09-01' } })
+    fireEvent.change(within(dialog).getByLabelText('库存有效日期'), { target: { value: '2026-09-01' } })
     fireEvent.change(within(dialog).getByLabelText('计划年份'), { target: { value: '2026' } })
     expect(within(dialog).queryByRole('button', { name: '预检库存与在途数据' })).not.toBeInTheDocument()
     await screen.findByText('库存更新：')
@@ -119,6 +141,7 @@ describe('InventoryPage', () => {
     await screen.findByText('替换旧在途：')
     await user.click(within(dialog).getByRole('button', { name: '确认同步库存与在途' }))
     const confirmation = await screen.findByRole('dialog', { name: '确认同步库存与在途快照' })
+    expect(confirmation).toHaveTextContent('库存有效日期：2026-09-01')
     expect(confirmation).toHaveTextContent('整体替换当前快照')
     expect(confirmation).toHaveTextContent('不会在旧库存或旧在途记录上追加数据')
     await user.click(within(confirmation).getByRole('button', { name: '确认同步' }))

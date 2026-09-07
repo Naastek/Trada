@@ -302,6 +302,7 @@ CREATE TABLE IF NOT EXISTS inventory_snapshots (
   safety_stock_qty_ton numeric(12,3) NOT NULL,
   balance_date date,
   snapshot_at timestamptz NOT NULL DEFAULT now(),
+  superseded_at timestamptz,
   source text NOT NULL,
   operator_id text REFERENCES users(id),
   reason text,

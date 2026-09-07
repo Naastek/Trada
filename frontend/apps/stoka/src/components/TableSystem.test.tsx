@@ -98,6 +98,103 @@ describe('DataTable column controls', () => {
     expect(emptyCell.closest('tr')).toHaveClass('trada-table-empty-state')
   })
 
+  it('renders multi-level groups and lets the caller collapse a stable group key', async () => {
+    const user = userEvent.setup()
+    function GroupedTable() {
+      const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
+      return (
+        <DataTable
+          ariaLabel="分组库存表"
+          collapsedGroupKeys={collapsed}
+          rowGroupPath={(row) => [
+            { key: `warehouse\u001f${String(row.warehouse)}`, label: String(row.warehouse), summary: '2 个组合' },
+            { key: `warehouse\u001f${String(row.warehouse)}\u001f${String(row.series)}`, label: String(row.series) },
+          ]}
+          onToggleGroup={(key) => setCollapsed((current) => {
+            const next = new Set(current)
+            if (next.has(key)) next.delete(key)
+            else next.add(key)
+            return next
+          })}
+          rows={[
+            { id: '1', warehouse: '上海仓', series: 'A 系列', product: 'A-001' },
+            { id: '2', warehouse: '上海仓', series: 'A 系列', product: 'A-002' },
+          ]}
+          columns={[{ key: 'product', title: '产品', width: 'identity', render: (row) => String(row.product) }]}
+        />
+      )
+    }
+
+    render(<GroupedTable />)
+    const group = screen.getByRole('button', { name: '折叠 上海仓' })
+    expect(group).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText('2 个组合')).toBeInTheDocument()
+    expect(screen.getByText('A-001')).toBeInTheDocument()
+
+    await user.click(group)
+
+    expect(screen.getByRole('button', { name: '展开 上海仓' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('A-001')).not.toBeInTheDocument()
+    expect(screen.queryByText('A 系列')).not.toBeInTheDocument()
+  })
+
+  it('supports pointer-independent keyboard column resizing and keeps an identity column pinned', () => {
+    const onColumnResize = vi.fn()
+    render(
+      <DataTable
+        ariaLabel="可调列宽库存表"
+        onColumnResize={onColumnResize}
+        rows={[{ id: '1', warehouse: '上海仓', quantity: '20' }]}
+        columns={[
+          { key: 'warehouse', title: '仓库', width: 'identity', pinned: true, render: (row) => String(row.warehouse) },
+          { key: 'quantity', title: '数量', width: 'quantity', render: (row) => String(row.quantity) },
+        ]}
+      />,
+    )
+
+    const table = screen.getByRole('table', { name: '可调列宽库存表' })
+    const warehouseHeader = within(table).getByRole('columnheader', { name: /仓库/ })
+    expect(warehouseHeader).toHaveClass('data-table-column--pinned')
+    const resizeHandle = within(warehouseHeader).getByRole('separator', { name: '调整仓库列宽' })
+    expect(resizeHandle).toHaveAttribute('aria-valuenow', '152')
+    fireEvent.pointerDown(resizeHandle, { clientX: 100, pointerId: 1 })
+    fireEvent.pointerMove(window, { clientX: 128, pointerId: 1 })
+    fireEvent.pointerUp(window, { pointerId: 1 })
+    expect(onColumnResize).toHaveBeenLastCalledWith('warehouse', 180)
+    fireEvent.keyDown(resizeHandle, { key: 'ArrowRight' })
+    expect(onColumnResize).toHaveBeenLastCalledWith('warehouse', 188)
+    fireEvent.keyDown(resizeHandle, { key: 'Home' })
+    expect(onColumnResize).toHaveBeenLastCalledWith('warehouse', 72)
+  })
+
+  it('windows non-pinned columns while retaining pinned columns and complete ARIA count', () => {
+    const originalClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 420 })
+    try {
+      const columns = [
+        { key: 'identity', title: '身份', width: 'identity' as const, pinned: true, render: (row: Record<string, unknown>) => String(row.identity) },
+        ...Array.from({ length: 12 }, (_, index) => ({
+          key: `period-${index}`,
+          title: `周期 ${index}`,
+          width: 'quantity' as const,
+          groupTitle: `日期 ${Math.floor(index / 3)}`,
+          pixelWidth: 120,
+          render: (row: Record<string, unknown>) => String(row[`period-${index}`]),
+        })),
+      ]
+      render(<DataTable ariaLabel="宽周期表" horizontalWindow={{ overscanPx: 0 }} rows={[{ id: '1', identity: '上海仓 / A', 'period-0': '0', 'period-11': '11' }]} columns={columns} />)
+      const table = screen.getByRole('table', { name: '宽周期表' })
+      expect(table).toHaveAttribute('aria-colcount', '13')
+      expect(within(table).getByRole('columnheader', { name: '身份' })).toHaveClass('data-table-column--pinned')
+      expect(within(table).getByRole('columnheader', { name: '周期 0' })).toBeInTheDocument()
+      expect(within(table).queryByRole('columnheader', { name: '周期 11' })).not.toBeInTheDocument()
+      expect(table.querySelectorAll('.data-table-horizontal-spacer')).not.toHaveLength(0)
+    } finally {
+      if (originalClientWidth) Object.defineProperty(HTMLElement.prototype, 'clientWidth', originalClientWidth)
+      else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth
+    }
+  })
+
   it('rejects unsafe partial semantic geometry instead of silently falling back to content width', () => {
     const unsafeColumns = [
       { key: 'warehouse', title: '仓库', width: 'identity', render: (row: Record<string, unknown>) => String(row.warehouse) },

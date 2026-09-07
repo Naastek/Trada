@@ -3,10 +3,11 @@ import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import { PLAN_CALCULATION_SEMANTICS } from '../../server/modules/calculation/calculationFreshness'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
-import { today } from '../../server/shared/dates'
+import { addDays, today } from '../../server/shared/dates'
 import { coveragePeriods } from '../../server/modules/coverage/coverageService'
 import { deleteCustomerPlan } from '../../server/modules/customerPlan/customerPlanService'
 import { createSeededTestApp } from '../fixtures/testApp'
+import type { Queryable } from '../../server/shared/types'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
@@ -14,11 +15,171 @@ async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   return agent
 }
 
+// These coverage scenarios deliberately start with confirmed zero supply.
+async function confirmZeroSupply(pool: Queryable, balanceDate: string, id = 'INV-COVERAGE-BASELINE') {
+  await pool.query(`insert into inventories
+    (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, balance_date)
+    values ($1, 'WH-001', 'SKU-001', 0, 0, $2)`, [id, balanceDate])
+  await pool.query(`insert into shipment_schedule_snapshots
+    (id, snapshot_date, schedule_year, template_id, template_name, template_rules, file_sha256, is_current, confirmed_by)
+    values ('COVERAGE-EMPTY-SCHEDULE', $1, 2026, 'INV-IMPORT-TPL-AASTAR',
+      'Coverage empty schedule', '{}'::jsonb, 'fixture-coverage-empty', true, 'USER-ADMIN')`, [balanceDate])
+}
+
 describe('coverage redesigned read model', () => {
+  it('keeps coverage pending without a current transit snapshot and calculates an explicit empty snapshot', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    const runDate = today()
+    await pool.query('delete from shipment_schedule_lines')
+    await pool.query('delete from shipment_schedule_snapshots')
+    await pool.query(
+      `insert into inventories
+         (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, balance_date)
+       values ('INV-COVERAGE-MISSING-TRANSIT', 'WH-001', 'SKU-001', 0, 0, $1)`,
+      [addDays(runDate, -1)],
+    )
+
+    await agent
+      .post('/api/customer-plans')
+      .send({
+        id: 'PLAN-COVERAGE-MISSING-TRANSIT',
+        customerId: 'CUST-001',
+        productId: 'SKU-001',
+        planStartDate: runDate,
+        planEndDate: runDate,
+        totalQtyTon: 24,
+        planningBufferPct: 100,
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 24 }],
+      })
+      .expect(201)
+
+    const missing = await agent.get('/api/coverage/overview?lens=warehouse_product').expect(200)
+    const missingCell = missing.body.rows
+      .find((row: { rowKey: string }) => row.rowKey === 'WH-001::SKU-001')?.cells.this_week
+    expect(missing.body.transitSnapshotAvailable).toBe(false)
+    expect(missingCell).toMatchObject({
+      requiredQtyTon: '24.000',
+      allocatedQtyTon: null,
+      shortageQtyTon: null,
+      coveragePercent: null,
+      status: 'unknown',
+      forecastKnown: false,
+    })
+    const missingRun = await pool.query<{ id: string; summary_json: Record<string, unknown> }>(
+      'select id, summary_json from calculation_runs order by created_at desc, id desc limit 1',
+    )
+    expect(missingRun.rows[0]?.summary_json).toMatchObject({
+      transitSnapshotAvailable: false,
+      forecastKnown: false,
+      shortageQtyTon: null,
+      coveragePercent: null,
+    })
+    const persistedUnknown = await pool.query<{ status: string; shortage_qty_ton: string }>(
+      `select status, shortage_qty_ton
+       from coverage_period_cells
+       where calculation_run_id = $1
+         and plan_model = 'iso_week_linear'
+         and lens = 'warehouse_product'
+         and row_key = 'WH-001::SKU-001'
+         and period_key = 'this_week'`,
+      [missingRun.rows[0]?.id],
+    )
+    expect(persistedUnknown.rows[0]).toMatchObject({ status: 'unknown', shortage_qty_ton: 0 })
+
+    await pool.query(
+      `insert into shipment_schedule_snapshots
+         (id, snapshot_date, schedule_year, template_id, template_name, template_rules,
+          file_sha256, is_current, confirmed_by)
+       values ('COVERAGE-EXPLICIT-EMPTY-SCHEDULE', $1, $2, 'INV-IMPORT-TPL-AASTAR',
+         'Coverage explicit empty schedule', '{}'::jsonb, 'fixture-coverage-explicit-empty', true, 'USER-ADMIN')`,
+      [runDate, Number(runDate.slice(0, 4))],
+    )
+    const knownRun = await agent.post('/api/calculation/run').send({ today: runDate }).expect(200)
+
+    const explicitEmpty = await agent.get('/api/coverage/overview?lens=warehouse_product').expect(200)
+    const knownCell = explicitEmpty.body.rows
+      .find((row: { rowKey: string }) => row.rowKey === 'WH-001::SKU-001')?.cells.this_week
+    expect(explicitEmpty.body.transitSnapshotAvailable).toBe(true)
+    expect(knownCell).toMatchObject({
+      requiredQtyTon: '24.000',
+      allocatedQtyTon: '0.000',
+      shortageQtyTon: '24.000',
+      coveragePercent: '0.0',
+      status: 'missing',
+      forecastKnown: true,
+    })
+    const diff = await agent.get('/api/calculation-history/diff').query({
+      baseline: missingRun.rows[0]?.id,
+      target: knownRun.body.calculationRunId,
+    }).expect(409)
+    expect(diff.body).toMatchObject({
+      message: '所选计算批次包含待确认的库存预测，暂不能比较覆盖率变化。',
+      code: 'STOKA_COVERAGE_DIFF_UNKNOWN',
+    })
+  })
+
+  it('keeps only the coverage row with a missing inventory baseline pending', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    const runDate = today()
+    await pool.query(
+      `insert into shipment_schedule_snapshots
+         (id, snapshot_date, schedule_year, template_id, template_name, template_rules,
+          file_sha256, is_current, confirmed_by)
+       values ('COVERAGE-BASELINE-EMPTY-SCHEDULE', $1, $2, 'INV-IMPORT-TPL-AASTAR',
+         'Coverage baseline empty schedule', '{}'::jsonb, 'fixture-coverage-baseline-empty', true, 'USER-ADMIN')`,
+      [runDate, Number(runDate.slice(0, 4))],
+    )
+    await pool.query(
+      `insert into inventories
+         (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, balance_date)
+       values ('INV-COVERAGE-KNOWN-BASELINE', 'WH-001', 'SKU-002', 0, 0, $1)`,
+      [addDays(runDate, -1)],
+    )
+    for (const plan of [
+      { id: 'PLAN-COVERAGE-MISSING-BASELINE', customerId: 'CUST-001', productId: 'SKU-001' },
+      { id: 'PLAN-COVERAGE-KNOWN-BASELINE', customerId: 'CUST-002', productId: 'SKU-002' },
+    ]) {
+      await agent.post('/api/customer-plans').send({
+        ...plan,
+        planStartDate: runDate,
+        planEndDate: runDate,
+        totalQtyTon: 24,
+        planningBufferPct: 100,
+        splits: [{ warehouseId: 'WH-001', splitQtyTon: 24 }],
+      }).expect(201)
+    }
+
+    const overview = await agent.get('/api/coverage/overview?lens=warehouse_product').expect(200)
+    const missingCell = overview.body.rows
+      .find((row: { rowKey: string }) => row.rowKey === 'WH-001::SKU-001')?.cells.this_week
+    const knownCell = overview.body.rows
+      .find((row: { rowKey: string }) => row.rowKey === 'WH-001::SKU-002')?.cells.this_week
+    expect(overview.body.transitSnapshotAvailable).toBe(true)
+    expect(missingCell).toMatchObject({
+      requiredQtyTon: '24.000',
+      allocatedQtyTon: null,
+      shortageQtyTon: null,
+      coveragePercent: null,
+      status: 'unknown',
+      forecastKnown: false,
+    })
+    expect(knownCell).toMatchObject({
+      requiredQtyTon: '24.000',
+      allocatedQtyTon: '0.000',
+      shortageQtyTon: '24.000',
+      coveragePercent: '0.0',
+      status: 'missing',
+      forecastKnown: true,
+    })
+  })
+
   it('automatically refreshes coverage read model after customer plan data changes', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
     const runDate = today()
+    await confirmZeroSupply(pool, addDays(runDate, -1), 'INV-AUTO-CALC')
 
     await agent
       .post('/api/customer-plans')
@@ -55,7 +216,7 @@ describe('coverage redesigned read model', () => {
         warehouseId: 'WH-001',
         productId: 'SKU-001',
         onHandQtyTon: 30,
-        balanceDate: runDate,
+        balanceDate: addDays(runDate, -1),
       })
       .expect(201)
 
@@ -75,6 +236,7 @@ describe('coverage redesigned read model', () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
     const runDate = today()
+    await confirmZeroSupply(pool, addDays(runDate, -1))
 
     await agent
       .post('/api/customer-plans')
@@ -174,6 +336,7 @@ describe('coverage redesigned read model', () => {
   it('persists four-period customer SKU coverage cells and exposes overview, drill, and shortage worklist APIs', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
+    await confirmZeroSupply(pool, '2026-05-06')
 
     await agent
       .post('/api/customer-plans')
@@ -335,6 +498,7 @@ describe('coverage redesigned read model', () => {
   it('uses current overview periods and keeps old coverage cells for calculation history diff', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
+    await confirmZeroSupply(pool, '2026-03-31')
 
     await agent
       .post('/api/customer-plans')

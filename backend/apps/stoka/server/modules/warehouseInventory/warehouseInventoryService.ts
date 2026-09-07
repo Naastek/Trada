@@ -1,10 +1,19 @@
 import { weeklyShipmentSupplySql } from '../shipment/shipmentScheduleSupply.js'
-import { addDays, dateOnly, isDateOnly, startOfIsoWeek, today as currentDate } from '../../shared/dates.js'
+import { addDays, dateOnly, daysBetween, isDateOnly, startOfIsoWeek, today as currentDate } from '../../shared/dates.js'
 import { badRequest } from '../../shared/errors.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
 import type { Queryable } from '../../shared/types.js'
 import { expandPlanSupplyDemands, listPlanSupplyInputs, parsePlanModel, planModelLabel } from '../customerPlan/customerPlanService.js'
-import { planSubstitutableAllocation, type SubstitutionDemandInput, type SubstitutionSupplyInput } from '../substitution/substitutionPlanner.js'
+import { listOrderCoverageOrders } from '../actualPickup/actualPickupService.js'
+import {
+  clipPlanSupplyInputsAfterInventoryBalance,
+  filterOrdersAfterInventoryBalance,
+  inventoryBalanceDateByBucket,
+  replayEffectiveInventoryBaseline,
+  type DatedInventoryInput,
+} from '../calculation/effectiveInventoryBaseline.js'
+import type { CustomerOrderInput, DemandInput, ShipmentInput } from '../calculation/calculationTypes.js'
+import { simulateSharedSupplyTimeline } from '../calculation/calculationEngine.js'
 
 type ProductRow = {
   id: string
@@ -38,6 +47,7 @@ type InventoryRow = {
   allocated_qty_ton: string
   frozen_qty_ton: string
   safety_stock_qty_ton: string
+  balance_date: unknown
 }
 
 type ShipmentRow = {
@@ -85,7 +95,8 @@ type WarehouseInventorySkuRow = {
   nearestShortageDate: string | null
   nearestShortageCustomerId: string | null
   nearestShortageCustomerName: string | null
-  riskLevel: 'critical' | 'warning' | 'ok'
+  riskLevel: 'critical' | 'warning' | 'unknown' | 'ok'
+  forecastKnown: boolean
   acceptedCustomers: Array<{ customerId: string; customerName: string }>
   demandCustomers: Array<{
     customerId: string
@@ -175,8 +186,8 @@ function addDemandCustomer(
   demandCustomers.set(customerId, current)
 }
 
-function riskSortValue(riskLevel: 'critical' | 'warning' | 'ok') {
-  return { critical: 0, warning: 1, ok: 2 }[riskLevel]
+function riskSortValue(riskLevel: 'critical' | 'warning' | 'unknown' | 'ok') {
+  return { critical: 0, warning: 1, unknown: 2, ok: 3 }[riskLevel]
 }
 
 function mergeCustomerList(rows: WarehouseInventorySkuRow[], field: 'acceptedCustomers') {
@@ -232,7 +243,7 @@ function earliestDate(values: Array<string | null>) {
   return values.filter((value): value is string => Boolean(value)).sort()[0] ?? null
 }
 
-function buildPoolRows(rows: WarehouseInventorySkuRow[]) {
+function buildPoolRows(rows: WarehouseInventorySkuRow[], hasCurrentShipmentSnapshot: boolean) {
   const groups = new Map<string, WarehouseInventorySkuRow[]>()
   for (const row of rows) {
     const key = productFamilyKey(row.warehouseId, row.productFamily)
@@ -244,10 +255,13 @@ function buildPoolRows(rows: WarehouseInventorySkuRow[]) {
     const first = sortedSkuRows[0]
     const currentShortageQtyTon = sortedSkuRows.reduce((sum, row) => sum + toNumber(row.currentShortageQtyTon), 0)
     const futureShortageQtyTon = sortedSkuRows.reduce((sum, row) => sum + toNumber(row.futureShortageQtyTon), 0)
+    const forecastKnown = sortedSkuRows.every((row) => row.forecastKnown)
     const riskLevel: WarehouseInventorySkuRow['riskLevel'] = currentShortageQtyTon > 0
       ? 'critical'
       : futureShortageQtyTon > 0
         ? 'warning'
+        : !forecastKnown
+          ? 'unknown'
         : 'ok'
     const nearestShortageDate = earliestDate(sortedSkuRows.map((row) => row.nearestShortageDate))
     const demandCustomers = mergeDemandCustomers(sortedSkuRows)
@@ -288,7 +302,12 @@ function buildPoolRows(rows: WarehouseInventorySkuRow[]) {
       demandCustomerCount: demandCustomers.length,
       affectedCustomerCount: affectedCustomers.length,
       skuRows: sortedSkuRows,
-      suggestedAction: nearestShortageDate
+      forecastKnown,
+      suggestedAction: !forecastKnown
+        ? hasCurrentShipmentSnapshot
+          ? '部分 SKU 的库存有效日期待确认，无法判断该产品系列的预测余额。'
+          : '缺少当前在途快照，无法判断该产品系列的预测余额。'
+        : nearestShortageDate
         ? `${nearestShortageDate}前为${affectedNames || '受影响客户'}安排${first.productFamily}备选覆盖 SKU 入仓，预计缺口${toFixedTon(shortageQtyTon)}吨；备选覆盖：${acceptedCoverageProductLabels.join('、') || '无'}。`
         : '当前至预测窗口内该产品系列库存满足已录入客户计划。',
     }
@@ -323,6 +342,7 @@ function buildSummary(pools: ReturnType<typeof buildPoolRows>) {
   return {
     currentShortageCount: pools.filter((row) => row.riskLevel === 'critical').length,
     futureShortageCount: pools.filter((row) => row.riskLevel === 'warning').length,
+    unknownCount: pools.filter((row) => row.riskLevel === 'unknown').length,
     okCount: pools.filter((row) => row.riskLevel === 'ok').length,
     currentShortageQtyTon: toFixedTon(pools.reduce((sum, row) => sum + toNumber(row.currentShortageQtyTon), 0)),
     futureShortageQtyTon: toFixedTon(pools.reduce((sum, row) => sum + toNumber(row.futureShortageQtyTon), 0)),
@@ -342,7 +362,7 @@ export async function getWarehouseInventoryOverview(
     ? options.customerIds.map((value) => String(value)).filter(Boolean)
     : null
   const scopedCustomerSet = scopedCustomerIds ? new Set(scopedCustomerIds) : null
-  const [products, warehouses, customers, bindings, substitutions, inventories, shipments, planSupply] = await Promise.all([
+  const [products, warehouses, customers, bindings, substitutions, inventories, shipments, planSupply, shipmentSnapshot] = await Promise.all([
     pool.query<ProductRow>(
       `select id, product_code, product_name, product_family
        from products
@@ -391,7 +411,8 @@ export async function getWarehouseInventoryOverview(
     ),
     pool.query<InventoryRow>(
       `select i.id, i.warehouse_id, i.product_id, i.on_hand_qty_ton, i.available_qty_ton,
-              i.allocated_qty_ton, i.frozen_qty_ton, i.safety_stock_qty_ton
+              i.allocated_qty_ton, i.frozen_qty_ton, i.safety_stock_qty_ton,
+              to_char(i.balance_date, 'YYYY-MM-DD') as balance_date
        from inventories i
        join products p on p.id = i.product_id and p.status = 'active'
        join warehouses w on w.id = i.warehouse_id and w.status = 'active'
@@ -413,7 +434,14 @@ export async function getWarehouseInventoryOverview(
       [horizonEnd],
     ),
     listPlanSupplyInputs(pool, { today, validOnly: true }),
+    pool.query<{ id: string }>(
+      `select id
+       from shipment_schedule_snapshots
+       where is_current = true
+       limit 1`,
+    ),
   ])
+  const hasCurrentShipmentSnapshot = Boolean(shipmentSnapshot.rows[0])
 
   const productById = new Map(products.rows.map((product) => [product.id, product]))
   const warehouseById = new Map(warehouses.rows.map((warehouse) => [warehouse.id, warehouse]))
@@ -443,9 +471,101 @@ export async function getWarehouseInventoryOverview(
       ])
     : null
 
+  // `balance_date` is an end-of-day physical count. Keep the displayed current
+  // quantities below as the recorded count, but build a separate, in-memory
+  // planning baseline. A missing, malformed, or future date is deliberately
+  // not allowed to become forecast supply.
+  const datedInventories: DatedInventoryInput[] = inventories.rows.map((inventory) => {
+    const product = productById.get(inventory.product_id)
+    const onHandQtyTon = toNumber(inventory.on_hand_qty_ton)
+    const allocatedQtyTon = toNumber(inventory.allocated_qty_ton)
+    const frozenQtyTon = toNumber(inventory.frozen_qty_ton)
+    return {
+      id: inventory.id,
+      warehouseId: inventory.warehouse_id,
+      productId: inventory.product_id,
+      productFamily: product?.product_family ?? inventory.product_id,
+      balanceDate: inventory.balance_date == null ? null : dateOnly(inventory.balance_date),
+      // A recorded over-allocation is a real planning debt. Preserve it so
+      // later arrivals repay the debt before they can cover new demand.
+      availableQtyTon: onHandQtyTon - allocatedQtyTon - frozenQtyTon,
+      onHandQtyTon,
+      allocatedQtyTon,
+      frozenQtyTon,
+      safetyStockQtyTon: toNumber(inventory.safety_stock_qty_ton),
+    }
+  })
+  const rawShipmentInputs: ShipmentInput[] = shipments.rows.map((shipment) => {
+    const product = productById.get(shipment.product_id)
+    return {
+      id: shipment.id,
+      warehouseId: shipment.warehouse_id,
+      productId: shipment.product_id,
+      productFamily: product?.product_family ?? shipment.product_id,
+      expectedAvailableDate: dateOnly(shipment.available_date),
+      quantityTon: toNumber(shipment.quantity_ton),
+    }
+  })
+  const balanceDates = inventoryBalanceDateByBucket(datedInventories, today)
+  const validBucketKeys = new Set(balanceDates.keys())
+  const replayStart = datedInventories
+    .map((inventory) => inventory.balanceDate)
+    .filter((value): value is string => Boolean(
+      value && isDateOnly(value) && value < today && daysBetween(value, today) <= 366,
+    ))
+    .map((value) => addDays(value, 1))
+    .sort()[0]
+  const replayEnd = addDays(today, -1)
+  const historicalOrders = replayStart
+    ? await listOrderCoverageOrders(pool, { today: replayStart, to: replayEnd })
+    : []
+  const historicalPlanRows = replayStart
+    ? await listPlanSupplyInputs(pool, { today: replayStart, to: replayEnd, validOnly: true })
+    : []
+  const historicalPlanDemands = expandPlanSupplyDemands(
+    clipPlanSupplyInputsAfterInventoryBalance(historicalPlanRows, datedInventories, today),
+    planModel,
+    { outputFrom: replayStart, outputTo: replayEnd },
+  ).filter((point) => validBucketKeys.has(productKey(point.warehouseId, point.productId))).map((point): DemandInput => ({
+    id: point.demandId,
+    customerId: point.customerId,
+    warehouseId: point.warehouseId,
+    productId: point.productId,
+    productFamily: productById.get(point.productId)?.product_family ?? point.productId,
+    acceptedProductIds: acceptedProductIdsFor({
+      customerId: point.customerId,
+      productId: point.productId,
+      explicitByCustomerProduct,
+    }),
+    demandDate: point.demandDate,
+    quantityTon: point.bufferedQtyTon,
+    safetyStockRatio: 0,
+  }))
+  const effectiveBaseline = replayEffectiveInventoryBaseline({
+    runDate: today,
+    inventories: datedInventories,
+    shipments: rawShipmentInputs.filter((shipment) => validBucketKeys.has(productKey(shipment.warehouseId, shipment.productId))),
+    historicalOrders: historicalOrders
+      .filter((order) => validBucketKeys.has(productKey(order.warehouseId, order.productId)))
+      .map((order): CustomerOrderInput => ({ ...order })),
+    historicalPlanDemands,
+  })
+  const tomorrow = addDays(today, 1)
+  const forecastStartFor = (warehouseId: string, productId: string) => {
+    const balanceDate = balanceDates.get(productKey(warehouseId, productId))
+    if (!balanceDate) return tomorrow
+    return balanceDate < today ? today : tomorrow
+  }
+  const futureOrders = filterOrdersAfterInventoryBalance(
+    await listOrderCoverageOrders(pool, { today, to: horizonEnd }),
+    datedInventories,
+    today,
+  )
+    .filter((order) => validBucketKeys.has(productKey(order.warehouseId, order.productId)))
+    .filter((order) => !scopedCustomerSet || scopedCustomerSet.has(order.customerId))
+
   const metrics = new Map<string, ProductMetric>()
   const rowKeys = new Set<string>()
-  const supplies: SubstitutionSupplyInput[] = []
   for (const inventory of inventories.rows) {
     if (scopedAllowedProductIds && !scopedAllowedProductIds.has(inventory.product_id)) continue
     const product = productById.get(inventory.product_id)
@@ -459,15 +579,6 @@ export async function getWarehouseInventoryOverview(
       metric.frozenQtyTon += toNumber(inventory.frozen_qty_ton)
       metric.safetyStockQtyTon += toNumber(inventory.safety_stock_qty_ton)
     })
-    supplies.push({
-      sourceId: inventory.id,
-      sourceType: 'current_inventory',
-      warehouseId: inventory.warehouse_id,
-      productId: inventory.product_id,
-      productFamily: product.product_family,
-      availableDate: today,
-      qtyTon: toNumber(inventory.available_qty_ton),
-    })
   }
 
   for (const shipment of shipments.rows) {
@@ -477,24 +588,56 @@ export async function getWarehouseInventoryOverview(
     const availableDate = dateOnly(shipment.available_date)
     const key = productKey(shipment.warehouse_id, shipment.product_id)
     rowKeys.add(key)
-    addMetric(metrics, key, (metric) => {
-      metric.futureInboundQtyTon += toNumber(shipment.quantity_ton)
-    })
-    supplies.push({
-      sourceId: shipment.id,
-      sourceType: 'shipment',
-      warehouseId: shipment.warehouse_id,
-      productId: shipment.product_id,
-      productFamily: product.product_family,
-      availableDate,
-      qtyTon: toNumber(shipment.quantity_ton),
-    })
+    if (
+      validBucketKeys.has(key) &&
+      availableDate >= forecastStartFor(shipment.warehouse_id, shipment.product_id)
+    ) {
+      addMetric(metrics, key, (metric) => {
+        metric.futureInboundQtyTon += toNumber(shipment.quantity_ton)
+      })
+    }
   }
 
-  const plannerDemands: SubstitutionDemandInput[] = []
+  // The replay ends at yesterday. An older D baseline can therefore join
+  // today's timeline; only a D=today physical count waits until tomorrow.
+  // Represent positive balances as dated arrivals so the shared simulation
+  // can honor that boundary independently for every warehouse/SKU.
+  const baselineSupplies: ShipmentInput[] = effectiveBaseline.inventories
+    .filter((inventory) => inventory.availableQtyTon > 0)
+    .map((inventory) => ({
+      id: `effective-balance:${inventory.id}`,
+      warehouseId: inventory.warehouseId,
+      productId: inventory.productId,
+      productFamily: inventory.productFamily ?? inventory.productId,
+      expectedAvailableDate: forecastStartFor(inventory.warehouseId, inventory.productId),
+      quantityTon: inventory.availableQtyTon,
+    }))
+  const negativeBaselines = effectiveBaseline.inventories
+    .filter((inventory) => inventory.availableQtyTon < 0)
+    .map((inventory) => ({
+      ...inventory,
+      availableQtyTon: inventory.availableQtyTon,
+    }))
+  const shipmentsForTimeline: ShipmentInput[] = [
+    ...baselineSupplies,
+    ...effectiveBaseline.shipments
+      .filter((shipment) => (
+        validBucketKeys.has(productKey(shipment.warehouseId, shipment.productId)) &&
+        shipment.expectedAvailableDate >= forecastStartFor(shipment.warehouseId, shipment.productId)
+        && shipment.expectedAvailableDate <= horizonEnd
+      )),
+  ]
+
+  const plannerDemands: DemandInput[] = []
   const scopedPlanSupply = planSupply.filter((row) => !scopedCustomerSet || scopedCustomerSet.has(row.customerId))
-  for (const point of expandPlanSupplyDemands(scopedPlanSupply, planModel)) {
+  const futurePlanSupply = clipPlanSupplyInputsAfterInventoryBalance(
+    scopedPlanSupply,
+    datedInventories,
+    today,
+  )
+  for (const point of expandPlanSupplyDemands(futurePlanSupply, planModel)) {
     if (point.demandDate > horizonEnd) continue
+    if (!validBucketKeys.has(productKey(point.warehouseId, point.productId))) continue
     const product = productById.get(point.productId)
     if (!product) continue
     rowKeys.add(productKey(point.warehouseId, point.productId))
@@ -502,21 +645,39 @@ export async function getWarehouseInventoryOverview(
       id: point.demandId,
       customerId: point.customerId,
       warehouseId: point.warehouseId,
-      requestedProductId: point.productId,
+      productId: point.productId,
       productFamily: product.product_family,
       demandDate: point.demandDate,
-      qtyTon: point.bufferedQtyTon,
+      quantityTon: point.bufferedQtyTon,
       acceptedProductIds: acceptedProductIdsFor({
         customerId: point.customerId,
         productId: point.productId,
         explicitByCustomerProduct,
       }),
+      safetyStockRatio: 0,
     })
   }
 
-  const planned = planSubstitutableAllocation({ today, supplies, demands: plannerDemands })
+  // With no current transit snapshot the inbound side is unknown. Preserve
+  // physical inventory facts, but do not manufacture shortages from an
+  // assumed zero-inbound timeline. A current snapshot with zero lines remains
+  // an explicit, valid zero-inbound forecast.
+  const planned = simulateSharedSupplyTimeline(hasCurrentShipmentSnapshot ? {
+    today,
+    inventories: negativeBaselines,
+    shipments: shipmentsForTimeline,
+    demands: plannerDemands,
+    customerOrders: futureOrders.map((order): CustomerOrderInput => ({ ...order })),
+  } : {
+    today,
+    inventories: [],
+    shipments: [],
+    demands: [],
+    customerOrders: [],
+  })
+  const forecastResults = [...planned.orderResults, ...planned.demandResults]
   const demandCustomersByKey = new Map<string, Map<string, DemandCustomerMetric>>()
-  for (const result of planned.demandResults) {
+  for (const result of forecastResults) {
     const key = productKey(result.warehouseId, result.requestedProductId)
     const customersForRow = demandCustomersByKey.get(key) ?? new Map<string, DemandCustomerMetric>()
     addDemandCustomer(
@@ -536,9 +697,11 @@ export async function getWarehouseInventoryOverview(
     const product = productById.get(productId)
     const warehouse = warehouseById.get(warehouseId)
     const metric = metrics.get(key) ?? blankMetrics()
-    const shortages = planned.shortages.filter((shortage) =>
-      shortage.warehouseId === warehouseId && shortage.requestedProductId === productId,
-    )
+    const forecastKnown = hasCurrentShipmentSnapshot && validBucketKeys.has(key)
+    const shortages = forecastResults.filter((shortage) => (
+      shortage.shortageQtyTon > 0 &&
+      shortage.warehouseId === warehouseId && shortage.requestedProductId === productId
+    ))
     const currentShortageQtyTon = shortages
       .filter((shortage) => shortage.demandDate <= today)
       .reduce((sum, shortage) => sum + shortage.shortageQtyTon, 0)
@@ -551,7 +714,11 @@ export async function getWarehouseInventoryOverview(
         return left.customerId.localeCompare(right.customerId)
       })[0]
     const nearestCustomer = nearestShortage ? customerById.get(nearestShortage.customerId) : undefined
-    const riskLevel = currentShortageQtyTon > 0 ? 'critical' : futureShortageQtyTon > 0 ? 'warning' : 'ok'
+    const riskLevel: WarehouseInventorySkuRow['riskLevel'] = !forecastKnown
+      ? 'unknown'
+      : currentShortageQtyTon > 0
+        ? 'critical'
+        : futureShortageQtyTon > 0 ? 'warning' : 'ok'
     return {
       warehouseId,
       warehouseCode: warehouse?.warehouse_code ?? warehouseId,
@@ -572,6 +739,7 @@ export async function getWarehouseInventoryOverview(
       nearestShortageCustomerId: nearestShortage?.customerId ?? null,
       nearestShortageCustomerName: nearestCustomer?.customer_name ?? null,
       riskLevel,
+      forecastKnown,
       acceptedCustomers: [...(acceptedCustomersByProduct.get(productId) ?? new Set<string>())]
         .sort()
         .map((customerId) => ({
@@ -589,7 +757,11 @@ export async function getWarehouseInventoryOverview(
           nearestShortageDate: customer.nearestShortageDate,
           acceptedProductIds: [...customer.acceptedProductIds].sort(),
         })),
-      suggestedAction: nearestShortage
+      suggestedAction: !forecastKnown
+        ? hasCurrentShipmentSnapshot
+          ? '库存有效日期待确认，无法判断该 SKU 的预测余额。'
+          : '缺少当前在途快照，无法判断该 SKU 的预测余额。'
+        : nearestShortage
         ? `${nearestShortage.demandDate}前为${nearestCustomer?.customer_name ?? nearestShortage.customerId}补足${toFixedTon(nearestShortage.shortageQtyTon)}吨，优先安排同类备选产品入仓。`
         : '当前至预测窗口内库存满足已录入客户计划。',
     }
@@ -602,8 +774,17 @@ export async function getWarehouseInventoryOverview(
     }
     return left.productCode.localeCompare(right.productCode)
   })
-  const pools = buildPoolRows(rows)
-  return { today, horizonEnd, planModel, planModelLabel: planModelLabel(planModel), summary: buildSummary(pools), pools, rows }
+  const pools = buildPoolRows(rows, hasCurrentShipmentSnapshot)
+  return {
+    today,
+    horizonEnd,
+    planModel,
+    planModelLabel: planModelLabel(planModel),
+    transitSnapshotAvailable: hasCurrentShipmentSnapshot,
+    summary: buildSummary(pools),
+    pools,
+    rows,
+  }
 }
 
 type SavedCustomerPlan = {
@@ -718,6 +899,7 @@ function dateTimeIso(value: unknown): string | null {
 function sourceLabel(source: string) {
   if (/^shipment:.+:undo$/.test(source)) return '船期撤销库存录入'
   if (source.startsWith('shipment:')) return '船期录入库存'
+  if (source === 'manual_date_correction') return '库存有效日期更正'
   if (source === 'manual_alignment') return '手动对齐'
   if (source === 'alignment') return '表格对齐'
   if (source === 'manual') return '库存录入'
@@ -832,6 +1014,7 @@ export async function getWarehouseInventoryHistory(
      left join shipments ship on snap.source in ('shipment:' || ship.id, 'shipment:' || ship.id || ':undo')
      where snap.warehouse_id = $1
        and ($2::text is null or snap.product_id = $2)
+       and snap.superseded_at is null
        ${confirmedScopeFilter}
      order by coalesce(snap.balance_date, snap.snapshot_at::date), snap.snapshot_at, snap.id`,
     confirmedParams,

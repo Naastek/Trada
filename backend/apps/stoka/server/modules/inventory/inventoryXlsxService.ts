@@ -345,9 +345,9 @@ function templateQuantityValue(cell: ExcelJS.Cell, unit: InventoryImportTemplate
 
 function selectedTemplateImport(options: InventoryImportOptions): { templateId: string; balanceDate: string } {
   if (typeof options.templateId !== 'string' || !options.templateId.trim()) badRequest('请选择库存导入模板')
-  if (typeof options.balanceDate !== 'string') badRequest('请选择本次库存更新日期')
+  if (typeof options.balanceDate !== 'string') badRequest('请选择本次库存有效日期')
   const balanceDate = parseDateOnly(options.balanceDate)
-  if (!balanceDate) badRequest('库存更新日期必须是有效的 YYYY-MM-DD 日期')
+  if (!balanceDate) badRequest('库存有效日期必须是有效的 YYYY-MM-DD 日期')
   return { templateId: options.templateId.trim(), balanceDate }
 }
 

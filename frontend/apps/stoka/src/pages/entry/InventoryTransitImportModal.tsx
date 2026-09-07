@@ -5,7 +5,8 @@ import { requestJson } from '../../api/client'
 import { DateInput, FormSummary, ImportForm, Modal, SelectField } from '../../components/Primitives'
 import { useConfirmDialog } from '@trada/ui/surfaces'
 import { useXlsxImport } from '../../hooks/useXlsxImport'
-import { ton, todayLocalDate } from '../../utils/format'
+import { ton } from '../../utils/format'
+import { defaultInventoryEffectiveDate } from './inventoryEffectiveDate'
 
 type ImportTemplate = { id: string; name: string; isDefault: boolean }
 
@@ -47,8 +48,8 @@ export function InventoryTransitImportModal({
 }) {
   const [templates, setTemplates] = useState<ImportTemplate[]>([])
   const [templateId, setTemplateId] = useState('')
-  const [snapshotDate, setSnapshotDate] = useState(todayLocalDate)
-  const [scheduleYear, setScheduleYear] = useState(() => String(new Date().getFullYear()))
+  const [snapshotDate, setSnapshotDate] = useState(defaultInventoryEffectiveDate)
+  const [scheduleYear, setScheduleYear] = useState(() => defaultInventoryEffectiveDate().slice(0, 4))
   const [message, setMessage] = useState('')
   const { confirm, confirmDialog } = useConfirmDialog()
   const bindingKey = `${templateId}:${snapshotDate}:${scheduleYear}`
@@ -79,6 +80,9 @@ export function InventoryTransitImportModal({
     if (!open) return
     let active = true
     setMessage('')
+    const defaultDate = defaultInventoryEffectiveDate()
+    setSnapshotDate(defaultDate)
+    setScheduleYear(defaultDate.slice(0, 4))
     importFlow.reset()
     requestJson<{ rows?: ImportTemplate[] }>('/api/inventory-transit/import/templates')
       .then((response) => {
@@ -106,6 +110,7 @@ export function InventoryTransitImportModal({
       title: '确认同步库存与在途快照',
       message: `确认更新 ${preview.summary.updateRows} 条库存，并导入 ${preview.summary.arrivalRows} 条周度到港记录？`,
       impact: [
+        `库存有效日期：${snapshotDate}（当天结束时）。`,
         `库存将按本次文件同步：${preview.summary.zeroRows} 条库存会清零。`,
         `在途将整体替换当前快照的 ${preview.summary.replacedRows} 条旧记录；本次 ${preview.summary.zeroCells} 个零值单元格也参与替换。`,
         '这是全量同步，不会在旧库存或旧在途记录上追加数据。',
@@ -130,6 +135,7 @@ export function InventoryTransitImportModal({
       <Modal className="inventory-transit-import-modal" title="上传库存与在途数据" open={open} onClose={onClose}>
         <>
           <HelpTip label="库存与在途导入说明" content="每周二上传完整文件，选择后自动预检，确认后才更新库存与本期在途。计划年份用于计算到港周，对应周日可入仓发货。" />
+          <FormSummary>库存有效日期表示该日结束时的盘点库存，默认北京时间昨天。例如 9 月 2 日晚的库存填写 9 月 2 日；上传旧报表时请改为实际盘点日期。同批在途使用此报表日期，系统另行记录上传时间。</FormSummary>
           {message ? <FormSummary tone="errors">{message}</FormSummary> : null}
           <ImportForm
             file={importFlow.file}
@@ -149,7 +155,7 @@ export function InventoryTransitImportModal({
             utilityActions={(
               <>
                 <SelectField ariaLabel="导入模板" label="导入模板" value={templateId} onChange={setTemplateId} options={templateOptions} required disabled={importFlow.busy || !templates.length} sortOptions={false} />
-                <label className="field"><span>快照日期</span><DateInput ariaLabel="快照日期" value={snapshotDate} onChange={changeSnapshotDate} required disabled={importFlow.busy} /></label>
+                <label className="field"><span>库存有效日期</span><DateInput ariaLabel="库存有效日期" value={snapshotDate} onChange={changeSnapshotDate} required disabled={importFlow.busy} /></label>
                 <label className="field"><span>计划年份</span><input aria-label="计划年份" disabled={importFlow.busy} inputMode="numeric" max={9999} min={2000} required type="number" value={scheduleYear} onChange={(event) => setScheduleYear(event.target.value)} /></label>
               </>
             )}

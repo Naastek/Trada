@@ -6,6 +6,7 @@ import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import { normalizeBulkIds, requiredBulkRows } from '../shared/bulkInput.js'
 import { createXlsxUpload, requireUploadedXlsx } from '../shared/xlsxImportTransport.js'
 import { alignInventory, deleteInventories, deleteInventory, getConsumptionRate, updateInventory, upsertInventory } from './inventoryService.js'
+import { correctInventoryEffectiveDates } from './inventoryEffectiveDateService.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
 import {
   confirmInventoryImport,
@@ -225,6 +226,21 @@ export function createInventoryRoutes() {
           }))
         }
         return { updatedCount: alignedRows.length, rows: alignedRows }
+      }))
+    } catch (error) {
+      next(error)
+    }
+  })
+  router.post('/inventories/bulk-effective-date', requireAuth, writeInventory, async (request, response, next) => {
+    try {
+      const ids = normalizeBulkIds(request.body?.ids, '请选择要修改库存有效日期的记录')
+      response.json(await withAutomaticCalculation(request, async (client) => {
+        const rows = await correctInventoryEffectiveDates(client, request.currentUser?.id, ids, {
+          balanceDate: request.body?.balanceDate,
+          reason: request.body?.reason,
+          expectedRows: request.body?.expectedRows,
+        })
+        return { updatedCount: rows.length, rows }
       }))
     } catch (error) {
       next(error)

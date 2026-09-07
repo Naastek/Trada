@@ -743,9 +743,13 @@ export async function listPlanSupplyInputs(
   pool: Queryable,
   options: {
     today: string
+    to?: string
     customerId?: unknown
     warehouseId?: unknown
     productId?: unknown
+    customerIds?: readonly string[]
+    warehouseIds?: readonly string[]
+    productIds?: readonly string[]
     validOnly?: boolean
   },
 ): Promise<PlanSupplyInputRow[]> {
@@ -759,6 +763,26 @@ export async function listPlanSupplyInputs(
   addFilter('s.customer_id', options.customerId)
   addFilter('s.warehouse_id', options.warehouseId)
   addFilter('s.product_id', options.productId)
+  const addListFilter = (column: string, values: readonly string[] | undefined) => {
+    if (values === undefined) return
+    const uniqueValues = [...new Set(values.filter(Boolean))]
+    if (uniqueValues.length === 0) {
+      clauses.push('false')
+      return
+    }
+    const placeholders = uniqueValues.map((value) => {
+      params.push(value)
+      return `$${params.length}`
+    })
+    clauses.push(`${column} in (${placeholders.join(', ')})`)
+  }
+  if (options.to) {
+    params.push(options.to)
+    clauses.push(`p.plan_start_date <= $${params.length}`)
+  }
+  addListFilter('s.customer_id', options.customerIds)
+  addListFilter('s.warehouse_id', options.warehouseIds)
+  addListFilter('s.product_id', options.productIds)
   if (options.validOnly) {
     clauses.push(
       'c.id is not null',
@@ -787,8 +811,8 @@ export async function listPlanSupplyInputs(
             s.customer_id,
             s.warehouse_id,
             s.product_id,
-            p.plan_start_date,
-            p.plan_end_date,
+            to_char(p.plan_start_date, 'YYYY-MM-DD') as plan_start_date,
+            to_char(p.plan_end_date, 'YYYY-MM-DD') as plan_end_date,
             s.split_qty_ton,
             s.buffered_qty_ton,
             p.amplification_pct,
@@ -805,7 +829,12 @@ export async function listPlanSupplyInputs(
      order by p.plan_start_date, s.customer_id, s.warehouse_id, s.product_id`,
     params,
   )
-  const horizons = await listOrderCoverageHorizons(pool)
+  const horizonScope = {
+    customerIds: [...new Set(result.rows.map((row) => row.customer_id))],
+    warehouseIds: [...new Set(result.rows.map((row) => row.warehouse_id))],
+    productIds: [...new Set(result.rows.map((row) => row.product_id))],
+  }
+  const horizons = result.rows.length ? await listOrderCoverageHorizons(pool, horizonScope) : new Map<string, string>()
   return result.rows.map((row) => {
     const planStartDate = dateOnly(row.plan_start_date)
     const planEndDate = dateOnly(row.plan_end_date)
@@ -838,6 +867,7 @@ export async function listPlanSupplyInputs(
 export function expandPlanSupplyDemands(
   rows: PlanSupplyInputRow[],
   planModel: PlanModel = DEFAULT_PLAN_MODEL,
+  outputWindow: { outputFrom?: string; outputTo?: string } = {},
 ): PlanWeeklyDemandPoint[] {
   const points: PlanWeeklyDemandPoint[] = []
   for (const row of rows) {
@@ -848,7 +878,13 @@ export function expandPlanSupplyDemands(
     const amplifiedRate = splitRate * (row.amplificationPct ?? 100) / 100
 
     if (planModel === 'daily_linear') {
-      for (let cursor = row.remainingStartDate; cursor <= row.remainingEndDate; cursor = addDays(cursor, 1)) {
+      const outputStart = outputWindow.outputFrom && outputWindow.outputFrom > row.remainingStartDate
+        ? outputWindow.outputFrom
+        : row.remainingStartDate
+      const outputEnd = outputWindow.outputTo && outputWindow.outputTo < row.remainingEndDate
+        ? outputWindow.outputTo
+        : row.remainingEndDate
+      for (let cursor = outputStart; cursor <= outputEnd; cursor = addDays(cursor, 1)) {
         points.push({
           demandId: pointId(row, planModel, cursor),
           splitId: row.splitId,
@@ -866,22 +902,27 @@ export function expandPlanSupplyDemands(
     }
 
     let cursor = row.remainingStartDate
-    while (cursor <= row.remainingEndDate) {
+    while (cursor <= row.remainingEndDate && (!outputWindow.outputTo || cursor <= outputWindow.outputTo)) {
       const weekEnd = endOfIsoWeek(cursor)
-      const segmentEnd = weekEnd <= row.remainingEndDate ? weekEnd : row.remainingEndDate
-      const segmentDays = daysBetween(cursor, segmentEnd) + 1
-      points.push({
-        demandId: pointId(row, planModel, cursor),
-        splitId: row.splitId,
-        customerId: row.customerId,
-        warehouseId: row.warehouseId,
-        productId: row.productId,
-        demandDate: cursor,
-        weekStart: startOfIsoWeek(cursor),
-        weekEnd,
-        bufferedQtyTon: amplifiedRate * segmentDays,
-        splitQtyTon: splitRate * segmentDays,
-      })
+      const remainingSegmentEnd = weekEnd <= row.remainingEndDate ? weekEnd : row.remainingEndDate
+      const segmentStart = outputWindow.outputFrom && outputWindow.outputFrom > cursor
+        ? outputWindow.outputFrom
+        : cursor
+      if (segmentStart <= remainingSegmentEnd && (!outputWindow.outputTo || segmentStart <= outputWindow.outputTo)) {
+        const segmentDays = daysBetween(segmentStart, remainingSegmentEnd) + 1
+        points.push({
+          demandId: pointId(row, planModel, segmentStart),
+          splitId: row.splitId,
+          customerId: row.customerId,
+          warehouseId: row.warehouseId,
+          productId: row.productId,
+          demandDate: segmentStart,
+          weekStart: startOfIsoWeek(segmentStart),
+          weekEnd,
+          bufferedQtyTon: amplifiedRate * segmentDays,
+          splitQtyTon: splitRate * segmentDays,
+        })
+      }
       cursor = addDays(weekEnd, 1)
     }
   }

@@ -960,7 +960,7 @@ describe('inventory xlsx import', () => {
       .post('/api/inventories/import/preview')
       .query({ templateId: created.body.row.id, balanceDate: '2026-02-31' })
       .attach('file', await singleSheetWorkbook(), 'inventory.xlsx')
-      .expect(400, { message: '库存更新日期必须是有效的 YYYY-MM-DD 日期' })
+      .expect(400, { message: '库存有效日期必须是有效的 YYYY-MM-DD 日期' })
   })
 
   it('rejects precision and range overflow identically during template preview and confirm', async () => {

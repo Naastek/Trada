@@ -12,7 +12,12 @@ import type {
   ShipmentInput,
   ShortageOutput,
 } from './calculationTypes.js'
-import { planSubstitutableAllocation, type SubstitutionAllocationLine } from '../substitution/substitutionPlanner.js'
+import {
+  planSubstitutableAllocation,
+  type SubstitutionAllocationLine,
+  type SubstitutionDemandResult,
+  type SubstitutionSupplyInput,
+} from '../substitution/substitutionPlanner.js'
 
 const defaultAlertParams: AlertParams = {
   p0LeadDays: 7,
@@ -248,67 +253,188 @@ export function detectInventoryAlerts(
   return alerts
 }
 
+type MutableSupplyLot = SubstitutionSupplyInput & { remainingQtyTon: number }
+
+function supplyLotKey(sourceType: SubstitutionSupplyInput['sourceType'], sourceId: string) {
+  return `${sourceType}::${sourceId}`
+}
+
+function roundedQuantity(value: number) {
+  return Number(value.toFixed(6))
+}
+
+export type SharedSupplyTimelineResult = {
+  allocations: SubstitutionAllocationLine[]
+  demandResults: SubstitutionDemandResult[]
+  orderResults: SubstitutionDemandResult[]
+  orderAlerts: AlertOutput[]
+  endingBalanceByBucket: Map<string, number>
+}
+
+export function simulateSharedSupplyTimeline(
+  input: CalculationInput,
+  params: AlertParams = defaultAlertParams,
+): SharedSupplyTimelineResult {
+  const lots: MutableSupplyLot[] = []
+  const deficitByBucket = new Map<string, number>()
+  const familyByProduct = new Map<string, string>()
+  for (const row of [...input.inventories, ...input.shipments, ...input.demands]) {
+    familyByProduct.set(row.productId, productFamilyFor(row))
+  }
+  for (const inventory of input.inventories) {
+    const quantity = inventory.availableQtyTon
+    if (quantity < 0) {
+      deficitByBucket.set(
+        bucketKeyFromParts(inventory.warehouseId, inventory.productId),
+        roundedQuantity(-quantity),
+      )
+      continue
+    }
+    if (quantity <= 0) continue
+    lots.push({
+      sourceId: inventory.id,
+      sourceType: 'current_inventory',
+      warehouseId: inventory.warehouseId,
+      productId: inventory.productId,
+      productFamily: productFamilyFor(inventory),
+      availableDate: input.today,
+      qtyTon: quantity,
+      remainingQtyTon: quantity,
+    })
+  }
+
+  const futureOrders = (input.customerOrders ?? []).filter((order) => order.outboundDate >= input.today)
+  const eventDates = [...new Set([
+    ...input.shipments.map((shipment) => shipment.expectedAvailableDate),
+    ...futureOrders.map((order) => order.outboundDate),
+    ...input.demands.map((demand) => demand.demandDate),
+  ])].sort()
+  const allocations: SubstitutionAllocationLine[] = []
+  const demandResults: SubstitutionDemandResult[] = []
+  const orderResults: SubstitutionDemandResult[] = []
+  const orderAlerts: AlertOutput[] = []
+
+  const currentSupplies = () => lots.flatMap((lot) => lot.remainingQtyTon > 0.000001
+    ? [{ ...lot, qtyTon: lot.remainingQtyTon }]
+    : [])
+  const applyAllocations = (rows: SubstitutionAllocationLine[]) => {
+    const lotByKey = new Map(lots.map((lot) => [supplyLotKey(lot.sourceType, lot.sourceId), lot]))
+    for (const allocation of rows) {
+      const lot = lotByKey.get(supplyLotKey(allocation.sourceType, allocation.sourceId))
+      if (!lot) continue
+      lot.remainingQtyTon = roundedQuantity(Math.max(lot.remainingQtyTon - allocation.allocatedQtyTon, 0))
+    }
+  }
+
+  for (const eventDate of eventDates) {
+    for (const shipment of input.shipments
+      .filter((row) => row.expectedAvailableDate === eventDate)
+      .sort((left, right) => left.id.localeCompare(right.id))) {
+      let quantity = Math.max(shipment.quantityTon, 0)
+      const key = bucketKeyFromParts(shipment.warehouseId, shipment.productId)
+      const deficit = deficitByBucket.get(key) ?? 0
+      if (deficit > 0) {
+        const offset = Math.min(deficit, quantity)
+        deficitByBucket.set(key, roundedQuantity(deficit - offset))
+        quantity = roundedQuantity(quantity - offset)
+      }
+      if (quantity <= 0.000001) continue
+      lots.push({
+        sourceId: shipment.id,
+        sourceType: 'shipment',
+        warehouseId: shipment.warehouseId,
+        productId: shipment.productId,
+        productFamily: productFamilyFor(shipment),
+        availableDate: shipment.expectedAvailableDate,
+        qtyTon: quantity,
+        remainingQtyTon: quantity,
+      })
+    }
+
+    const ordersForDate = futureOrders.filter((order) => order.outboundDate === eventDate)
+    if (ordersForDate.length) {
+      const orderReplay = planSubstitutableAllocation({
+        today: input.today,
+        supplies: currentSupplies(),
+        demands: ordersForDate.map((order) => ({
+          id: order.id,
+          customerId: order.customerId,
+          warehouseId: order.warehouseId,
+          requestedProductId: order.productId,
+          productFamily: order.productFamily ?? familyByProduct.get(order.productId) ?? order.productId,
+          demandDate: order.outboundDate,
+          qtyTon: Math.max(order.quantityTon, 0),
+          acceptedProductIds: [order.productId],
+        })),
+      })
+      applyAllocations(orderReplay.allocations)
+      orderResults.push(...orderReplay.demandResults)
+      for (const shortage of orderReplay.shortages) {
+        const key = bucketKeyFromParts(shortage.warehouseId, shortage.requestedProductId)
+        deficitByBucket.set(key, roundedQuantity((deficitByBucket.get(key) ?? 0) + shortage.shortageQtyTon))
+        if (daysBetween(input.today, shortage.demandDate) <= params.p1LeadDays) {
+          orderAlerts.push({
+            alertType: 'order_coverage_shortage',
+            riskLevel: riskLevel(input.today, shortage.demandDate, params),
+            customerId: shortage.customerId,
+            warehouseId: shortage.warehouseId,
+            productId: shortage.requestedProductId,
+            affectedQtyTon: shortage.shortageQtyTon,
+            affectedDate: shortage.demandDate,
+            reason: '近两周客户订单预测库存不足',
+            suggestedAction: '确认调货或补充船期安排',
+          })
+        }
+      }
+    }
+
+    const demandsForDate = input.demands.filter((demand) => demand.demandDate === eventDate)
+    if (demandsForDate.length) {
+      const planReplay = planSubstitutableAllocation({
+        today: input.today,
+        supplies: currentSupplies(),
+        demands: demandsForDate.map((demand) => ({
+          id: demand.id,
+          customerId: demand.customerId,
+          warehouseId: demand.warehouseId,
+          requestedProductId: demand.productId,
+          productFamily: productFamilyFor(demand),
+          demandDate: demand.demandDate,
+          qtyTon: demand.quantityTon * (1 + demand.safetyStockRatio / 100),
+          acceptedProductIds: acceptedProductsFor(demand),
+        })),
+      })
+      applyAllocations(planReplay.allocations)
+      allocations.push(...planReplay.allocations)
+      demandResults.push(...planReplay.demandResults)
+      for (const shortage of planReplay.shortages) {
+        const key = bucketKeyFromParts(shortage.warehouseId, shortage.requestedProductId)
+        deficitByBucket.set(key, roundedQuantity((deficitByBucket.get(key) ?? 0) + shortage.shortageQtyTon))
+      }
+    }
+  }
+
+  const endingBalanceByBucket = new Map<string, number>()
+  for (const lot of lots) {
+    const key = bucketKeyFromParts(lot.warehouseId, lot.productId)
+    endingBalanceByBucket.set(key, roundedQuantity(
+      (endingBalanceByBucket.get(key) ?? 0) + lot.remainingQtyTon,
+    ))
+  }
+  for (const [key, deficit] of deficitByBucket) {
+    endingBalanceByBucket.set(key, roundedQuantity((endingBalanceByBucket.get(key) ?? 0) - deficit))
+  }
+  return { allocations, demandResults, orderResults, orderAlerts, endingBalanceByBucket }
+}
+
 export function calculateAllocationPlan(input: CalculationInput): CalculationResult {
   const allocations: AllocationOutput[] = []
   const shortages: ShortageOutput[] = []
   const alerts: AlertOutput[] = []
   const replenishmentRequirementBuckets = new Map<string, ReplenishmentRequirementOutput>()
   const params = input.params ?? defaultAlertParams
-  const inventoryBuckets = new Map<string, InventoryInput[]>()
-  const shipmentBuckets = new Map<string, ShipmentInput[]>()
-
-  for (const inventory of input.inventories) {
-    const bucketKey = key(inventory.productId, inventory.warehouseId)
-    inventoryBuckets.set(bucketKey, [...(inventoryBuckets.get(bucketKey) ?? []), { ...inventory }])
-  }
-  for (const shipment of input.shipments) {
-    const bucketKey = key(shipment.productId, shipment.warehouseId)
-    const bucket = [...(shipmentBuckets.get(bucketKey) ?? []), { ...shipment }]
-    bucket.sort((a, b) => a.expectedAvailableDate.localeCompare(b.expectedAvailableDate))
-    shipmentBuckets.set(bucketKey, bucket)
-  }
-
-  alerts.push(...simulateOrderCoverage({
-    orders: input.customerOrders ?? [],
-    inventories: input.inventories,
-    shipments: input.shipments,
-    today: input.today,
-    params,
-  }))
-
-  const planner = planSubstitutableAllocation({
-    today: input.today,
-    supplies: [
-      ...[...inventoryBuckets.values()].flatMap((bucket) => bucket.map((inventory) => ({
-        sourceId: inventory.id,
-        sourceType: 'current_inventory' as const,
-        warehouseId: inventory.warehouseId,
-        productId: inventory.productId,
-        productFamily: productFamilyFor(inventory),
-        availableDate: input.today,
-        qtyTon: Math.max(inventory.availableQtyTon, 0),
-      }))),
-      ...[...shipmentBuckets.values()].flatMap((bucket) => bucket.map((shipment) => ({
-        sourceId: shipment.id,
-        sourceType: 'shipment' as const,
-        warehouseId: shipment.warehouseId,
-        productId: shipment.productId,
-        productFamily: productFamilyFor(shipment),
-        availableDate: shipment.expectedAvailableDate,
-        qtyTon: Math.max(shipment.quantityTon, 0),
-      }))),
-    ],
-    demands: sortDemandsForAllocation(input.demands).map((demand) => ({
-      id: demand.id,
-      customerId: demand.customerId,
-      warehouseId: demand.warehouseId,
-      requestedProductId: demand.productId,
-      productFamily: productFamilyFor(demand),
-      demandDate: demand.demandDate,
-      qtyTon: demand.quantityTon * (1 + demand.safetyStockRatio / 100),
-      acceptedProductIds: acceptedProductsFor(demand),
-    })),
-  })
+  const planner = simulateSharedSupplyTimeline(input, params)
+  alerts.push(...planner.orderAlerts)
   const plannerAllocationsByDemand = new Map<string, SubstitutionAllocationLine[]>()
   for (const allocation of planner.allocations) {
     const list = plannerAllocationsByDemand.get(allocation.demandId) ?? []

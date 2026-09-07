@@ -101,16 +101,20 @@ describe('original plan baseline', () => {
     expect(Number(stored.rows[0].total_buffer_extra_qty_ton)).toBe(6.4)
   })
 
-  it('blocks stale derived reads and edits without writes, while keeping live matrix available until explicit recalculation', async () => {
+  it.each([
+    { label: 'unversioned history', summary: {} },
+    { label: 'pre-day-end v2 history', summary: { planCalculationSemantics: 'shared-plan-amplification-v2' } },
+  ])('blocks $label derived reads and edits without writes until explicit recalculation', async ({ summary }) => {
     const { app, pool } = await createSeededTestApp()
     const agent = request.agent(app)
     await agent.post('/api/auth/login').send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
-    await pool.query("insert into calculation_runs (id) values ('RUN-LEGACY-BASELINE')")
+    await pool.query("insert into calculation_runs (id, summary_json) values ('RUN-LEGACY-BASELINE', $1)", [JSON.stringify(summary)])
     await pool.query(`insert into alerts
       (id, calculation_run_id, plan_model, alert_type, risk_level, customer_id, warehouse_id,
        product_id, affected_qty_ton, affected_date, reason, suggested_action)
       values ('ALERT-LEGACY-BASELINE', 'RUN-LEGACY-BASELINE', 'iso_week_linear',
        'plan_supply_shortage', 'P1', 'CUST-001', 'WH-001', 'SKU-001', 20, $1, 'old reserve', 'recalculate')`, [today()])
+    const auditBeforeReads = (await pool.query('select count(*)::int as count from operation_logs')).rows
     const routes = ['/allocations', '/shortages', '/alerts', '/coverage/overview', '/coverage/period-detail', '/coverage/drill', '/shortage-worklist']
     for (const route of routes) {
       const response = await agent.get(`/api${route}`).expect(409)
@@ -122,7 +126,8 @@ describe('original plan baseline', () => {
     expect(matrix.body.calculationFreshness).toMatchObject({ status: 'stale', calculationRunId: 'RUN-LEGACY-BASELINE' })
     expect(matrix.body.summary.openAlertCount).toBe(0)
     expect((await pool.query('select count(*)::int as count from calculation_runs')).rows[0].count).toBe(1)
-    expect((await pool.query("select summary_json from calculation_runs where id = 'RUN-LEGACY-BASELINE'")).rows[0].summary_json).toEqual({})
+    expect((await pool.query("select summary_json from calculation_runs where id = 'RUN-LEGACY-BASELINE'")).rows[0].summary_json).toEqual(summary)
+    expect((await pool.query('select count(*)::int as count from operation_logs')).rows).toEqual(auditBeforeReads)
 
     await agent.post('/api/calculation/run').send({ today: today() }).expect(200)
     const current = await agent.get('/api/inspection/full-matrix').query(query).expect(200)

@@ -331,21 +331,60 @@ export type OrderCoverageOrderInput = {
   quantityTon: number
 }
 
+export type OrderCoverageScopeOptions = {
+  customerIds?: readonly string[]
+  warehouseIds?: readonly string[]
+  productIds?: readonly string[]
+}
+
+export type OrderCoverageInputOptions = OrderCoverageScopeOptions & {
+  today: string
+  to?: string
+}
+
+function addCoverageListFilter(
+  params: unknown[],
+  clauses: string[],
+  column: string,
+  values: readonly string[] | undefined,
+) {
+  if (values === undefined) return
+  const uniqueValues = [...new Set(values.filter(Boolean))]
+  if (uniqueValues.length === 0) {
+    clauses.push('false')
+    return
+  }
+  const placeholders = uniqueValues.map((value) => {
+    params.push(value)
+    return `$${params.length}`
+  })
+  clauses.push(`${column} in (${placeholders.join(', ')})`)
+}
+
 export function orderCoverageBucketKey(customerId: string, warehouseId: string, productId: string) {
   return `${customerId}::${warehouseId}::${productId}`
 }
 
-export async function listOrderCoverageHorizons(pool: Queryable): Promise<Map<string, string>> {
+export async function listOrderCoverageHorizons(
+  pool: Queryable,
+  options: OrderCoverageScopeOptions = {},
+): Promise<Map<string, string>> {
+  const params: unknown[] = []
+  const clauses = ["status = 'posted'"]
+  addCoverageListFilter(params, clauses, 'customer_id', options.customerIds)
+  addCoverageListFilter(params, clauses, 'warehouse_id', options.warehouseIds)
+  addCoverageListFilter(params, clauses, 'product_id', options.productIds)
   const result = await pool.query<{
     customer_id: string
     warehouse_id: string
     product_id: string
     horizon: unknown
   }>(
-    `select customer_id, warehouse_id, product_id, max(outbound_date) as horizon
+    `select customer_id, warehouse_id, product_id, to_char(max(outbound_date), 'YYYY-MM-DD') as horizon
      from actual_pickups
-     where status = 'posted'
+     where ${clauses.join(' and ')}
      group by customer_id, warehouse_id, product_id`,
+    params,
   )
   return new Map(result.rows.map((row) => [
     orderCoverageBucketKey(row.customer_id, row.warehouse_id, row.product_id),
@@ -355,8 +394,17 @@ export async function listOrderCoverageHorizons(pool: Queryable): Promise<Map<st
 
 export async function listOrderCoverageOrders(
   pool: Queryable,
-  options: { today: string },
+  options: OrderCoverageInputOptions,
 ): Promise<OrderCoverageOrderInput[]> {
+  const params: unknown[] = [options.today]
+  const clauses = ["ap.status = 'posted'", 'ap.outbound_date >= $1']
+  if (options.to) {
+    params.push(options.to)
+    clauses.push(`ap.outbound_date <= $${params.length}`)
+  }
+  addCoverageListFilter(params, clauses, 'ap.customer_id', options.customerIds)
+  addCoverageListFilter(params, clauses, 'ap.warehouse_id', options.warehouseIds)
+  addCoverageListFilter(params, clauses, 'ap.product_id', options.productIds)
   const result = await pool.query<{
     id: string
     customer_id: string
@@ -365,16 +413,16 @@ export async function listOrderCoverageOrders(
     outbound_date: unknown
     qty_ton: string
   }>(
-    `select ap.id, ap.customer_id, ap.warehouse_id, ap.product_id, ap.outbound_date, ap.qty_ton
+    `select ap.id, ap.customer_id, ap.warehouse_id, ap.product_id,
+            to_char(ap.outbound_date, 'YYYY-MM-DD') as outbound_date, ap.qty_ton
      from actual_pickups ap
      join customers c on c.id = ap.customer_id
      join products p on p.id = ap.product_id and p.status = 'active'
      join warehouses w on w.id = ap.warehouse_id and w.status = 'active'
      join product_customer_bindings pcb on pcb.customer_id = ap.customer_id and pcb.product_id = ap.product_id
-     where ap.status = 'posted'
-       and ap.outbound_date >= $1
+     where ${clauses.join(' and ')}
      order by ap.outbound_date, ap.id`,
-    [options.today],
+    params,
   )
   return result.rows.map((row) => ({
     id: row.id,
@@ -386,9 +434,9 @@ export async function listOrderCoverageOrders(
   }))
 }
 
-export async function listOrderCoverageInputs(pool: Queryable, options: { today: string }) {
+export async function listOrderCoverageInputs(pool: Queryable, options: OrderCoverageInputOptions) {
   const orders = await listOrderCoverageOrders(pool, options)
-  const horizons = await listOrderCoverageHorizons(pool)
+  const horizons = await listOrderCoverageHorizons(pool, options)
   return { orders, horizons }
 }
 

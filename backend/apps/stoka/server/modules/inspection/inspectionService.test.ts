@@ -131,15 +131,179 @@ async function addSecondWarehouseInventory(pool: Awaited<ReturnType<typeof creat
   )
 }
 
+async function insertEmptyCurrentTransitSnapshot(
+  pool: Awaited<ReturnType<typeof createTestPool>>,
+  id: string,
+) {
+  await pool.query(
+    `insert into shipment_schedule_snapshots
+       (id, snapshot_date, schedule_year, template_id, template_name, template_rules,
+        file_sha256, is_current, confirmed_by)
+     values ($1, '2026-06-17', 2026, 'INV-IMPORT-TPL-AASTAR', 'fixture inventory template',
+       '{}'::jsonb, $2, true, 'USER-ADMIN')`,
+    [id, `fixture-${id}`],
+  )
+}
+
 describe('getFullMatrix', () => {
+  it('keeps missing transit unknown across matrix and SKU trend while accepting an explicit empty snapshot', async () => {
+    const pool = await createTestPool()
+    await pool.query("update inventories set balance_date = '2026-06-17' where id = 'INV-1'")
+    await pool.query('delete from shipment_schedule_lines')
+    await pool.query('delete from shipment_schedule_snapshots')
+
+    const missingMatrix = await getFullMatrix(pool, {
+      from: '2026-06-17', to: '2026-06-18', grain: 'day', today: '2026-06-17', planModel: 'daily_linear',
+    })
+    const missingRow = missingMatrix.rows.find((row) => row.rowKey === 'PROD-1::WH-SH')!
+    expect(missingMatrix.transitSnapshotAvailable).toBe(false)
+    expect(missingRow.projectionAvailable).toBe(false)
+    expect(missingRow.cells['2026-06-17']).toMatchObject({
+      openingBalanceQtyTon: null,
+      inboundQtyTon: null,
+      netChangeQtyTon: null,
+      projectedBalanceQtyTon: '50.000',
+    })
+    expect(missingRow.cells['2026-06-18']).toMatchObject({
+      openingBalanceQtyTon: null,
+      inboundQtyTon: null,
+      netChangeQtyTon: null,
+      projectedBalanceQtyTon: null,
+    })
+
+    const missingTrend = await getSkuTrend(pool, {
+      productId: 'PROD-1', warehouseId: 'WH-SH', from: '2026-06-17', to: '2026-06-18',
+      today: '2026-06-17', planModel: 'daily_linear',
+    })
+    expect(missingTrend.transitSnapshotAvailable).toBe(false)
+    expect(missingTrend.openingInventoryWarning).toContain('缺少当前在途快照')
+    expect(missingTrend.points[0]).toMatchObject({
+      isInventoryBaseline: true,
+      inboundQtyTon: null,
+      inventoryBalanceQtyTon: '50.000',
+    })
+    expect(missingTrend.points[1]).toMatchObject({
+      inboundQtyTon: null,
+      netChangeQtyTon: null,
+      inventoryBalanceQtyTon: null,
+    })
+
+    await insertEmptyCurrentTransitSnapshot(pool, 'SCHEDULE-SNAPSHOT-EMPTY')
+    const knownMatrix = await getFullMatrix(pool, {
+      from: '2026-06-17', to: '2026-06-18', grain: 'day', today: '2026-06-17', planModel: 'daily_linear',
+    })
+    expect(knownMatrix.transitSnapshotAvailable).toBe(true)
+    expect(knownMatrix.rows.find((row) => row.rowKey === 'PROD-1::WH-SH')).toMatchObject({
+      projectionAvailable: true,
+      cells: { '2026-06-18': { inboundQtyTon: '0.000' } },
+    })
+    const knownTrend = await getSkuTrend(pool, {
+      productId: 'PROD-1', warehouseId: 'WH-SH', from: '2026-06-18', to: '2026-06-18',
+      today: '2026-06-17', planModel: 'daily_linear',
+    })
+    expect(knownTrend.transitSnapshotAvailable).toBe(true)
+    expect(knownTrend.points[0]).toMatchObject({ inboundQtyTon: '0.000' })
+    expect(knownTrend.points[0].inventoryBalanceQtyTon).not.toBeNull()
+  })
+
+  it('keeps only the D+1 remainder of an ISO week plan after a current inventory baseline', async () => {
+    const pool = await createTestPool()
+    await pool.query("update inventories set balance_date = '2026-09-10' where id = 'INV-1'")
+    await pool.query(
+      `insert into customer_plans
+         (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
+          planning_buffer_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton)
+       values ('PLAN-WEEKLY-D-REMAINDER', 'CUST-1', 'PROD-1', '2026-09-07', '2026-09-13', 70, 7000,
+          100, 70, 0)`,
+    )
+    await pool.query(
+      `insert into customer_plan_splits
+         (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty,
+          buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
+       values ('SPLIT-WEEKLY-D-REMAINDER', 'PLAN-WEEKLY-D-REMAINDER', 'CUST-1', 'WH-SH', 'PROD-1', 70, 7000,
+          70, 7000, 0)`,
+    )
+
+    const matrix = await getFullMatrix(pool, {
+      from: '2026-09-07', to: '2026-09-13', grain: 'week', today: '2026-09-10', planModel: 'iso_week_linear',
+    })
+
+    expect(matrix.rows[0]?.cells['2026-09-07']).toMatchObject({
+      plannedQtyTon: '30.000',
+      bufferedPlannedQtyTon: '30.000',
+      projectedDemandQtyTon: '30.000',
+      projectedBalanceQtyTon: '20.000',
+    })
+  })
+
+  it('treats the current inventory effective date as an end-of-day baseline and skips that date events', async () => {
+    const pool = await createTestPool()
+    await pool.query("update inventories set balance_date = '2026-06-15' where id = 'INV-1'")
+    await pool.query("update inventories set balance_date = '2026-06-21' where id = 'INV-1'")
+    await pool.query(
+      `insert into actual_pickups
+         (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
+       values ('ORDER-ON-BASELINE', 'CUST-2', 'WH-SH', 'PROD-1', '2026-06-21', 10, 1000, 'posted', 'manual')`,
+    )
+    await pool.query(
+      `insert into customer_plans
+         (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
+          planning_buffer_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton)
+       values ('PLAN-ON-BASELINE', 'CUST-1', 'PROD-1', '2026-06-21', '2026-06-21', 10, 1000,
+          100, 10, 0)`,
+    )
+    await pool.query(
+      `insert into customer_plan_splits
+         (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty,
+          buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
+       values ('SPLIT-ON-BASELINE', 'PLAN-ON-BASELINE', 'CUST-1', 'WH-SH', 'PROD-1', 10, 1000,
+          10, 1000, 0)`,
+    )
+
+    const matrix = await getFullMatrix(pool, {
+      from: '2026-06-21', to: '2026-06-21', grain: 'day', today: '2026-06-21', planModel: 'daily_linear',
+    })
+
+    const cell = matrix.rows[0].cells['2026-06-21']
+    // 6/21's physical stock is already its day-end quantity.  Its order,
+    // plan and Sunday weekly-arrival supply may not be applied again. It is
+    // not evidence for a start-of-day opening balance.
+    expect(cell).toMatchObject({
+      openingBalanceQtyTon: null,
+      customerOrderQtyTon: '0.000',
+      plannedQtyTon: '0.000',
+      inboundQtyTon: '0.000',
+      projectedBalanceQtyTon: '50.000',
+    })
+    expect(cell.inboundEvents).toEqual([])
+  })
+
+  it('rolls a stale current inventory balance forward from D+1 before the selected matrix window', async () => {
+    const pool = await createTestPool()
+    await pool.query("update inventories set balance_date = '2026-06-15' where id = 'INV-1'")
+
+    const matrix = await getFullMatrix(pool, {
+      from: '2026-06-17', to: '2026-06-17', grain: 'day', today: '2026-06-17', planModel: 'daily_linear',
+    })
+
+    // 6/16's 60-ton order is after D and therefore part of the read-only
+    // carry-in estimate.  6/17 then deducts its own 30-ton order.
+    expect(matrix.rows[0].cells['2026-06-17']).toMatchObject({
+      openingBalanceQtyTon: '-10.000',
+      customerOrderQtyTon: '30.000',
+      projectedBalanceQtyTon: '-40.000',
+    })
+  })
+
   it('marks a weekly cell missing when outbound demand causes stockout before later inbound arrives', async () => {
     const pool = await createTestPool()
+    await pool.query("update inventories set balance_date = '2026-06-15' where id = 'INV-1'")
 
     const matrix = await getFullMatrix(pool, {
       from: '2026-06-15',
       to: '2026-06-21',
       grain: 'week',
-      today: '2026-06-12',
+      today: '2026-06-15',
       planModel: 'iso_week_linear',
     })
 
@@ -174,7 +338,7 @@ describe('getFullMatrix', () => {
   it('does not report a stockout from fractional percentage rounding noise', async () => {
     const pool = await createTestPool()
     await pool.query('delete from actual_pickups')
-    await pool.query("update inventories set on_hand_qty_ton = 0.3, available_qty_ton = 0.3 where id = 'INV-1'")
+    await pool.query("update inventories set on_hand_qty_ton = 0.3, available_qty_ton = 0.3, balance_date = '2026-05-31' where id = 'INV-1'")
     await pool.query(`insert into customer_plans
       (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
        planning_buffer_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton)
@@ -196,6 +360,7 @@ describe('getFullMatrix', () => {
 
   it('uses the configured consumption lookback for daily consumption and runway without changing projected inventory', async () => {
     const pool = await createTestPool()
+    await pool.query("update inventories set balance_date = '2026-06-15' where id = 'INV-1'")
 
     const query = {
       from: '2026-06-15',
@@ -240,7 +405,7 @@ describe('getFullMatrix', () => {
     const pool = await createTestPool()
     await pool.query('delete from actual_pickups')
     await pool.query('delete from shipments')
-    await pool.query("update inventories set on_hand_qty_ton = 60, available_qty_ton = 60 where id = 'INV-1'")
+    await pool.query("update inventories set on_hand_qty_ton = 60, available_qty_ton = 60, balance_date = '2026-05-31' where id = 'INV-1'")
     await pool.query(
       `insert into customer_plans
         (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
@@ -327,6 +492,76 @@ describe('getFullMatrix', () => {
 })
 
 describe('getSkuTrend', () => {
+  it('replays plans from each warehouse SKU baseline when aggregating a multi-warehouse trend', async () => {
+    const pool = await createTestPool()
+    await addSecondWarehouseInventory(pool)
+    await pool.query("update inventories set on_hand_qty_ton = 100, available_qty_ton = 100, balance_date = '2026-09-01' where id in ('INV-1', 'INV-2')")
+    await pool.query(
+      `insert into customer_plans
+         (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
+          planning_buffer_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton)
+       values
+         ('PLAN-SH-REPLAY', 'CUST-1', 'PROD-1', '2026-09-02', '2026-09-06', 50, 5000, 100, 50, 0),
+         ('PLAN-NB-REPLAY', 'CUST-1', 'PROD-1', '2026-09-02', '2026-09-06', 50, 5000, 100, 50, 0)`,
+    )
+    await pool.query(
+      `insert into customer_plan_splits
+         (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty,
+          buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
+       values
+         ('SPLIT-SH-REPLAY', 'PLAN-SH-REPLAY', 'CUST-1', 'WH-SH', 'PROD-1', 50, 5000, 50, 5000, 0),
+         ('SPLIT-NB-REPLAY', 'PLAN-NB-REPLAY', 'CUST-1', 'WH-NB', 'PROD-1', 50, 5000, 50, 5000, 0)`,
+    )
+
+    const trend = await getSkuTrend(pool, {
+      productId: 'PROD-1', from: '2026-09-07', to: '2026-09-07', today: '2026-09-07', planModel: 'daily_linear',
+    })
+
+    expect(trend.openingInventoryQtyTon).toBe('100.000')
+    expect(trend.points[0]).toMatchObject({
+      openingBalanceQtyTon: '100.000', plannedQtyTon: '0.000', inventoryBalanceQtyTon: '100.000',
+    })
+  })
+
+  it('uses a same-day current inventory balance as a day-end baseline without deducting that dates order', async () => {
+    const pool = await createTestPool()
+    await pool.query("update inventories set balance_date = '2026-06-17' where id = 'INV-1'")
+
+    const trend = await getSkuTrend(pool, {
+      productId: 'PROD-1', warehouseId: 'WH-SH', from: '2026-06-17', to: '2026-06-18', today: '2026-06-17',
+      planModel: 'daily_linear',
+    })
+
+    expect(trend.inventoryBalanceDate).toBe('2026-06-17')
+    expect(trend.projectionStartDate).toBe('2026-06-18')
+    expect(trend.openingInventoryWarning).toBeNull()
+    expect(trend.points).toEqual([
+      expect.objectContaining({
+        date: '2026-06-17', isInventoryBaseline: true, openingBalanceQtyTon: null,
+        customerOrderQtyTon: '0.000', inboundQtyTon: '0.000', inventoryBalanceQtyTon: '50.000',
+      }),
+      expect.objectContaining({
+        date: '2026-06-18', isInventoryBaseline: false, openingBalanceQtyTon: '50.000',
+        customerOrderQtyTon: '0.000', inventoryBalanceQtyTon: '50.000',
+      }),
+    ])
+  })
+
+  it('rolls a stale current inventory balance from D+1 before the requested SKU trend date', async () => {
+    const pool = await createTestPool()
+    await pool.query("update inventories set balance_date = '2026-06-15' where id = 'INV-1'")
+
+    const trend = await getSkuTrend(pool, {
+      productId: 'PROD-1', warehouseId: 'WH-SH', from: '2026-06-17', to: '2026-06-17', today: '2026-06-17',
+      planModel: 'daily_linear',
+    })
+
+    expect(trend.openingInventoryWarning).toContain('中间为估算，不是历史事实')
+    expect(trend.points[0]).toMatchObject({
+      openingBalanceQtyTon: '-10.000', customerOrderQtyTon: '30.000', inventoryBalanceQtyTon: '-40.000',
+    })
+  })
+
   it('uses the inventory snapshot date for marker-only entered shipments instead of the stale expected date', async () => {
     const pool = await createTestPool()
     await pool.query('delete from actual_pickups')
@@ -374,6 +609,7 @@ describe('getSkuTrend', () => {
 
   it('returns per-day shipment and customer order contributors while preserving aggregate fields', async () => {
     const pool = await createTestPool()
+    await pool.query("update inventories set balance_date = '2026-06-16' where id = 'INV-1'")
     await addSkuTrendContributorRows(pool)
 
     const trend = await getSkuTrend(pool, {
@@ -413,7 +649,7 @@ describe('getSkuTrend', () => {
     ])
   })
 
-  it('scopes customer order contributors and uses historical opening snapshots for past windows', async () => {
+  it('keeps scoped historical order contributors when the current inventory has no effective date', async () => {
     const pool = await createTestPool()
     await addSkuTrendContributorRows(pool)
 
@@ -427,7 +663,8 @@ describe('getSkuTrend', () => {
       planModel: 'iso_week_linear',
     })
 
-    expect(trend.openingInventoryQtyTon).toBe('110.000')
+    expect(trend.openingInventoryQtyTon).toBeNull()
+    expect(trend.openingInventoryWarning).toContain('日期缺失')
     const scopedDay = trend.points.find((point) => point.date === '2026-06-17')
     expect(scopedDay).toMatchObject({ customerOrderQtyTon: '30.000' })
     expect(scopedDay?.customerOrders).toEqual([
@@ -441,7 +678,7 @@ describe('getSkuTrend', () => {
     expect(scopedDay?.customerOrders.some((order) => order.customerId === 'CUST-2')).toBe(false)
   })
 
-  it('back-calculates past opening from scoped customer orders when no historical snapshot exists', async () => {
+  it('does not back-calculate a balance from orders when the current inventory has no effective date', async () => {
     const pool = await createTestPool()
     await pool.query('delete from inventory_snapshots')
     await addSkuTrendContributorRows(pool)
@@ -456,13 +693,13 @@ describe('getSkuTrend', () => {
       planModel: 'iso_week_linear',
     })
 
-    expect(trend.openingInventoryQtyTon).toBe('80.000')
-    expect(trend.openingInventoryWarning).toContain('当前库存倒推')
+    expect(trend.openingInventoryQtyTon).toBeNull()
+    expect(trend.openingInventoryWarning).toContain('日期缺失')
     const scopedDay = trend.points.find((point) => point.date === '2026-06-17')
     expect(scopedDay).toMatchObject({
       customerOrderQtyTon: '30.000',
-      openingBalanceQtyTon: '80.000',
-      inventoryBalanceQtyTon: '50.000',
+      openingBalanceQtyTon: null,
+      inventoryBalanceQtyTon: null,
     })
     expect(scopedDay?.customerOrders).toEqual([
       expect.objectContaining({ customerId: 'CUST-1', customerName: '塔斯汀', qtyTon: '30.000' }),
@@ -485,10 +722,10 @@ describe('getSkuTrend', () => {
     )
     await pool.query(
       `insert into inventories
-         (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, status)
+         (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, balance_date, status)
        values
-         ('INV-SUB', 'WH-SH', 'PROD-SUB', 20, 20, 0, 0, 0, 'normal'),
-         ('INV-OUT', 'WH-SH', 'PROD-OUT', 999, 999, 0, 0, 0, 'normal')`,
+         ('INV-SUB', 'WH-SH', 'PROD-SUB', 20, 20, 0, 0, 0, '2026-06-16', 'normal'),
+         ('INV-OUT', 'WH-SH', 'PROD-OUT', 999, 999, 0, 0, 0, '2026-06-16', 'normal')`,
     )
 
     await expect(getSkuTrend(pool, {
@@ -559,7 +796,8 @@ describe('getSkuTrend', () => {
     })
 
     expect(trend.productId).toBeNull()
-    expect(trend.openingInventoryQtyTon).toBe('70.000')
+    expect(trend.openingInventoryQtyTon).toBeNull()
+    expect(trend.openingInventoryWarning).toContain('日期缺失')
     const inboundDay = trend.points.find((point) => point.date === '2026-06-21')
     expect(inboundDay).toMatchObject({ inboundQtyTon: '87.000' })
     expect(inboundDay?.inboundShipments.map((shipment) => shipment.id).sort()).toEqual([
@@ -567,6 +805,61 @@ describe('getSkuTrend', () => {
       'SCHEDULE-LINE-SUB-ALL',
     ])
     expect(inboundDay?.inboundShipments.some((shipment) => shipment.id === 'SCHEDULE-LINE-OUT-ALL')).toBe(false)
+  })
+
+  it('aggregates each warehouse SKU from its own D and fails closed when any bucket lacks D', async () => {
+    const pool = await createTestPool()
+    await addSecondWarehouseInventory(pool)
+    await pool.query("update inventories set balance_date = '2026-06-15' where id = 'INV-1'")
+    await pool.query("update inventories set on_hand_qty_ton = 100, available_qty_ton = 100, balance_date = '2026-06-16' where id = 'INV-2'")
+
+    const dated = await getSkuTrend(pool, {
+      productId: 'PROD-1', from: '2026-06-17', to: '2026-06-17', today: '2026-06-17', planModel: 'daily_linear',
+    })
+    expect(dated.openingInventoryQtyTon).toBe('90.000')
+    expect(dated.points[0]).toMatchObject({
+      openingBalanceQtyTon: '90.000', customerOrderQtyTon: '30.000', inventoryBalanceQtyTon: '60.000',
+    })
+
+    await pool.query("update inventories set balance_date = null where id = 'INV-2'")
+    await pool.query(
+      `insert into actual_pickups
+         (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
+       values ('ORDER-NB-WITHOUT-D', 'CUST-1', 'WH-NB', 'PROD-1', '2026-06-17', 7, 700, 'posted', 'manual')`,
+    )
+    const missing = await getSkuTrend(pool, {
+      productId: 'PROD-1', from: '2026-06-17', to: '2026-06-17', today: '2026-06-17', planModel: 'daily_linear',
+    })
+    expect(missing.openingInventoryQtyTon).toBeNull()
+    expect(missing.openingInventoryWarning).toContain('日期缺失')
+    expect(missing.points[0]).toMatchObject({
+      openingBalanceQtyTon: null, customerOrderQtyTon: '37.000', inventoryBalanceQtyTon: null,
+    })
+    expect(missing.points[0]?.customerOrders).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'ORDER-2', qtyTon: '30.000' }),
+      expect.objectContaining({ id: 'ORDER-NB-WITHOUT-D', qtyTon: '7.000' }),
+    ]))
+  })
+
+  it('accepts a 366-day D replay but fails closed beyond that limit', async () => {
+    const pool = await createTestPool()
+    await pool.query("update inventories set balance_date = '2025-06-16' where id = 'INV-1'")
+
+    const atLimit = await getSkuTrend(pool, {
+      productId: 'PROD-1', warehouseId: 'WH-SH', from: '2026-06-17', to: '2026-06-17', today: '2026-06-17',
+      planModel: 'daily_linear',
+    })
+    expect(atLimit.openingInventoryQtyTon).not.toBeNull()
+    expect(atLimit.openingInventoryWarning).toContain('中间为估算')
+
+    await pool.query("update inventories set balance_date = '2025-06-15' where id = 'INV-1'")
+    const beyondLimit = await getSkuTrend(pool, {
+      productId: 'PROD-1', warehouseId: 'WH-SH', from: '2026-06-17', to: '2026-06-17', today: '2026-06-17',
+      planModel: 'daily_linear',
+    })
+    expect(beyondLimit.openingInventoryQtyTon).toBeNull()
+    expect(beyondLimit.openingInventoryWarning).toContain('366')
+    expect(beyondLimit.points[0]).toMatchObject({ openingBalanceQtyTon: null, inventoryBalanceQtyTon: null })
   })
 
   it('backs out entered shipments and shows their inbound event in fallback trends without opening snapshots', async () => {
@@ -594,19 +887,19 @@ describe('getSkuTrend', () => {
       planModel: 'iso_week_linear',
     })
 
-    expect(trend.openingInventoryQtyTon).toBe('50.000')
-    expect(trend.openingInventoryWarning).toContain('当前库存倒推')
+    expect(trend.openingInventoryQtyTon).toBeNull()
+    expect(trend.openingInventoryWarning).toContain('日期缺失')
     expect(trend.points[0]).toMatchObject({
       date: '2026-06-17',
-      openingBalanceQtyTon: '50.000',
+      openingBalanceQtyTon: null,
       inboundQtyTon: '0.000',
-      inventoryBalanceQtyTon: '50.000',
+      inventoryBalanceQtyTon: null,
     })
     expect(trend.points[1]).toMatchObject({
       date: '2026-06-18',
-      openingBalanceQtyTon: '50.000',
+      openingBalanceQtyTon: null,
       inboundQtyTon: '80.000',
-      inventoryBalanceQtyTon: '130.000',
+      inventoryBalanceQtyTon: null,
     })
     expect(trend.points[1]?.inboundShipments).toEqual([
       expect.objectContaining({
@@ -630,12 +923,12 @@ describe('getSkuTrend', () => {
       planModel: 'iso_week_linear',
     })
 
-    expect(trend.openingInventoryQtyTon).toBe('180.000')
-    expect(trend.openingInventoryWarning).toContain('当前库存倒推')
+    expect(trend.openingInventoryQtyTon).toBeNull()
+    expect(trend.openingInventoryWarning).toContain('日期缺失')
     expect(trend.points[0]).toMatchObject({
-      openingBalanceQtyTon: '180.000',
+      openingBalanceQtyTon: null,
       customerOrderQtyTon: '30.000',
-      inventoryBalanceQtyTon: '150.000',
+      inventoryBalanceQtyTon: null,
     })
   })
 
@@ -651,16 +944,16 @@ describe('getSkuTrend', () => {
       planModel: 'iso_week_linear',
     })
 
-    expect(trend.openingInventoryQtyTon).toBe('80.000')
-    expect(trend.openingInventoryWarning).toContain('当前库存倒推')
+    expect(trend.openingInventoryQtyTon).toBeNull()
+    expect(trend.openingInventoryWarning).toContain('日期缺失')
     expect(trend.points[0]).toMatchObject({
-      openingBalanceQtyTon: '80.000',
+      openingBalanceQtyTon: null,
       customerOrderQtyTon: '30.000',
-      inventoryBalanceQtyTon: '50.000',
+      inventoryBalanceQtyTon: null,
     })
   })
 
-  it('matches exact opening snapshots by balance date even when imported later', async () => {
+  it('does not turn a historical snapshot into a current forecast baseline', async () => {
     const pool = await createTestPool()
     await pool.query(
       `update inventory_snapshots
@@ -677,16 +970,16 @@ describe('getSkuTrend', () => {
       planModel: 'iso_week_linear',
     })
 
-    expect(trend.openingInventoryQtyTon).toBe('110.000')
-    expect(trend.openingInventoryWarning).toBeNull()
+    expect(trend.openingInventoryQtyTon).toBeNull()
+    expect(trend.openingInventoryWarning).toContain('日期缺失')
     expect(trend.points[0]).toMatchObject({
-      openingBalanceQtyTon: '110.000',
+      openingBalanceQtyTon: null,
       customerOrderQtyTon: '30.000',
-      inventoryBalanceQtyTon: '80.000',
+      inventoryBalanceQtyTon: null,
     })
   })
 
-  it('includes entered shipments when the historical opening snapshot predates inventory entry', async () => {
+  it('keeps entered shipment source evidence when a historical snapshot predates inventory entry', async () => {
     const pool = await createTestPool()
     await pool.query(
       `update shipments
@@ -703,13 +996,13 @@ describe('getSkuTrend', () => {
       planModel: 'iso_week_linear',
     })
 
-    expect(trend.openingInventoryQtyTon).toBe('110.000')
-    expect(trend.openingInventoryWarning).toBeNull()
+    expect(trend.openingInventoryQtyTon).toBeNull()
+    expect(trend.openingInventoryWarning).toContain('日期缺失')
     const inboundDay = trend.points.find((point) => point.date === '2026-06-12')
     expect(inboundDay).toMatchObject({
-      openingBalanceQtyTon: '80.000',
+      openingBalanceQtyTon: null,
       inboundQtyTon: '80.000',
-      inventoryBalanceQtyTon: '160.000',
+      inventoryBalanceQtyTon: null,
     })
     expect(inboundDay?.inboundShipments).toEqual([
       expect.objectContaining({
@@ -721,7 +1014,7 @@ describe('getSkuTrend', () => {
     ])
   })
 
-  it('dates entered shipments by inventory entry date when expected warehouse date is stale before the window', async () => {
+  it('retains entered shipment date evidence without fabricating a balance from a historical snapshot', async () => {
     const pool = await createTestPool()
     await pool.query(
       `insert into inventory_snapshots
@@ -748,14 +1041,14 @@ describe('getSkuTrend', () => {
       planModel: 'iso_week_linear',
     })
 
-    expect(trend.openingInventoryQtyTon).toBe('110.000')
-    expect(trend.openingInventoryWarning).toBeNull()
+    expect(trend.openingInventoryQtyTon).toBeNull()
+    expect(trend.openingInventoryWarning).toContain('日期缺失')
     const staleExpectedDay = trend.points.find((point) => point.date === '2026-06-05')
     expect(staleExpectedDay).toBeUndefined()
     const entryDay = trend.points.find((point) => point.date === '2026-06-12')
     expect(entryDay).toMatchObject({
       inboundQtyTon: '80.000',
-      inventoryBalanceQtyTon: '160.000',
+      inventoryBalanceQtyTon: null,
     })
     expect(entryDay?.inboundShipments).toEqual([
       expect.objectContaining({

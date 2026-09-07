@@ -382,6 +382,13 @@ type ConsumptionRateKey = {
   productId: string
 }
 
+export type ConsumptionRateSource = 'actual_pickups' | 'allocations' | 'none'
+
+export type ConsumptionRateDetail = {
+  dailyRate: number
+  source: ConsumptionRateSource
+}
+
 function consumptionRateMapKey(warehouseId: string, productId: string) {
   return `${warehouseId}::${productId}`
 }
@@ -392,12 +399,12 @@ function consumptionRateStartDate(asOfDate: string, lookbackDays: number) {
   return parsed.toISOString().slice(0, 10)
 }
 
-export async function getConsumptionRates(
+export async function getConsumptionRateDetails(
   pool: Queryable,
   keys: ConsumptionRateKey[],
   lookbackDays: number,
   asOfDate = new Date().toISOString().slice(0, 10),
-): Promise<Map<string, number>> {
+): Promise<Map<string, ConsumptionRateDetail>> {
   const uniqueKeys = new Map<string, ConsumptionRateKey>()
   for (const key of keys) {
     uniqueKeys.set(consumptionRateMapKey(key.warehouseId, key.productId), key)
@@ -450,12 +457,27 @@ export async function getConsumptionRates(
   const allocatedRates = new Map(
     allocated.rows.map((row) => [consumptionRateMapKey(row.warehouse_id, row.product_id), Number(row.daily_rate ?? 0)]),
   )
-  const rates = new Map<string, number>()
+  const rates = new Map<string, ConsumptionRateDetail>()
   for (const key of uniqueKeys.keys()) {
     const actualRate = actualRates.get(key) ?? 0
-    rates.set(key, actualRate > 0 ? actualRate : allocatedRates.get(key) ?? 0)
+    const allocatedRate = allocatedRates.get(key) ?? 0
+    rates.set(key, actualRate > 0
+      ? { dailyRate: actualRate, source: 'actual_pickups' }
+      : allocatedRate > 0
+        ? { dailyRate: allocatedRate, source: 'allocations' }
+        : { dailyRate: 0, source: 'none' })
   }
   return rates
+}
+
+export async function getConsumptionRates(
+  pool: Queryable,
+  keys: ConsumptionRateKey[],
+  lookbackDays: number,
+  asOfDate = new Date().toISOString().slice(0, 10),
+): Promise<Map<string, number>> {
+  const details = await getConsumptionRateDetails(pool, keys, lookbackDays, asOfDate)
+  return new Map([...details].map(([key, detail]) => [key, detail.dailyRate]))
 }
 
 export async function getConsumptionRate(

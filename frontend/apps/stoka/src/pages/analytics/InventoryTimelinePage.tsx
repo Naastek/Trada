@@ -4,19 +4,19 @@ import { requestJson } from '../../api/client'
 import { AppData } from '../../types'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import { activeCustomers, activeProducts, activeWarehouses, displayDate, n, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
-import { Button, DataSyncStatus, DataTable, Field, FilterGrid, Message, Page, PageActions, Panel, SegmentedControl, SelectField, Stack, StatGrid } from '../../components/Primitives'
+import { Button, DataSyncStatus, DataTable, Field, FilterGrid, FormSummary, Message, Page, PageActions, Panel, SegmentedControl, SelectField, Stack, StatGrid } from '../../components/Primitives'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import type { CoverageContext } from '../workbench/CoverageBoardPage'
 
 type TrendPoint = {
   date: string
-  openingBalanceQtyTon?: string
+  openingBalanceQtyTon?: string | null
   plannedQtyTon: string
   bufferedPlannedQtyTon: string
   customerOrderQtyTon: string
-  inboundQtyTon: string
-  inventoryBalanceQtyTon: string
-  netChangeQtyTon?: string
+  inboundQtyTon: string | null
+  inventoryBalanceQtyTon: string | null
+  netChangeQtyTon?: string | null
   inboundShipments?: TrendShipmentContributor[]
   customerOrders?: TrendCustomerOrderContributor[]
 }
@@ -69,8 +69,9 @@ type TrendResponse = {
   planModelLabel?: string
   from: string
   to: string
-  openingInventoryQtyTon: string
+  openingInventoryQtyTon: string | null
   openingInventoryWarning: string | null
+  transitSnapshotAvailable: boolean
   points: TrendPoint[]
 }
 
@@ -142,7 +143,29 @@ function startOfIsoWeek(date: string) {
 }
 
 function fixedTon(value: unknown) {
-  return n(value).toFixed(3)
+  const quantity = knownBalance(value)
+  return quantity === null ? '待确认' : quantity.toFixed(3)
+}
+
+function knownBalance(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null
+  const quantity = Number(value)
+  return Number.isFinite(quantity) ? quantity : null
+}
+
+function sumKnown(points: TrendPoint[], read: (point: TrendPoint) => unknown) {
+  let total = 0
+  for (const point of points) {
+    const quantity = knownBalance(read(point))
+    if (quantity === null) return null
+    total += quantity
+  }
+  return total
+}
+
+function balanceLabel(value: unknown) {
+  const quantity = knownBalance(value)
+  return quantity === null ? '待确认' : `${ton(quantity)} 吨`
 }
 
 function boundedDate(value: string, min: string, max: string) {
@@ -180,14 +203,14 @@ function demandBarHeight(value: number, max: number) {
 
 function makeBalancePoints(points: TrendPoint[], min: number, max: number) {
   return points.map((point, index) => {
-    const value = n(point.inventoryBalanceQtyTon)
+    const value = knownBalance(point.inventoryBalanceQtyTon)
     return {
       index,
       date: point.date,
       key: balanceSeries.key,
       value,
       x: chartX(index, points.length),
-      y: balanceY(value, min, max),
+      y: value === null ? null : balanceY(value, min, max),
     }
   })
 }
@@ -209,19 +232,20 @@ function makeBalanceTickValues(min: number, max: number) {
 }
 
 function makeStepPath(points: ReturnType<typeof makeBalancePoints>) {
-  if (points.length === 0) return ''
-  if (points.length === 1) {
-    return `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`
+  const commands: string[] = []
+  let previousY: number | null = null
+  for (const point of points) {
+    if (point.y === null) {
+      previousY = null
+      continue
+    }
+    if (previousY === null) commands.push(`M ${point.x.toFixed(1)} ${point.y.toFixed(1)}`)
+    else {
+      commands.push(`L ${point.x.toFixed(1)} ${previousY.toFixed(1)}`)
+      commands.push(`L ${point.x.toFixed(1)} ${point.y.toFixed(1)}`)
+    }
+    previousY = point.y
   }
-
-  const commands = [`M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`]
-  for (let index = 1; index < points.length; index += 1) {
-    const current = points[index]
-    const previous = points[index - 1]
-    commands.push(`L ${current.x.toFixed(1)} ${previous.y.toFixed(1)}`)
-    commands.push(`L ${current.x.toFixed(1)} ${current.y.toFixed(1)}`)
-  }
-
   return commands.join(' ')
 }
 
@@ -230,8 +254,8 @@ function findStockoutWindows(points: TrendPoint[]): StockoutWindow[] {
   let current: StockoutWindow | null = null
 
   points.forEach((point, index) => {
-    const balance = n(point.inventoryBalanceQtyTon)
-    if (balance < 0) {
+    const balance = knownBalance(point.inventoryBalanceQtyTon)
+    if (balance !== null && balance < 0) {
       if (!current) {
         current = {
           startIndex: index,
@@ -301,7 +325,7 @@ export function InventoryTimelinePage({
   const productOptions = activeProducts(data)
   const warehouseOptions = activeWarehouses(data)
   const chartScale = useMemo(() => {
-    const values = trend?.points.map((point) => n(point.inventoryBalanceQtyTon)) ?? [0]
+    const values = trend?.points.flatMap((point) => knownBalance(point.inventoryBalanceQtyTon) ?? []) ?? [0]
     const rawMin = Math.min(0, ...values)
     const rawMax = Math.max(1, ...values)
     const padding = Math.max((rawMax - rawMin) * 0.08, 1)
@@ -317,11 +341,12 @@ export function InventoryTimelinePage({
   const trendSummary = useMemo(() => {
     const points = trend?.points ?? []
     const firstStockout = points.find((point) => n(point.inventoryBalanceQtyTon) < 0) ?? null
-    const inbound = points.reduce((sum, point) => sum + n(point.inboundQtyTon), 0)
+    const inbound = sumKnown(points, (point) => point.inboundQtyTon)
     const orders = points.reduce((sum, point) => sum + n(point.customerOrderQtyTon), 0)
-    const endingBalance = points.length ? n(points[points.length - 1].inventoryBalanceQtyTon) : 0
-    const minBalance = points.length ? Math.min(...points.map((point) => n(point.inventoryBalanceQtyTon))) : 0
-    return { firstStockout, inbound, orders, endingBalance, minBalance }
+    const endingBalance = points.length ? knownBalance(points[points.length - 1].inventoryBalanceQtyTon) : null
+    const incomplete = points.length === 0 || points.some((point) => knownBalance(point.inventoryBalanceQtyTon) === null)
+    const minBalance = incomplete ? null : Math.min(...points.map((point) => Number(point.inventoryBalanceQtyTon)))
+    return { firstStockout, inbound, orders, endingBalance, minBalance, incomplete }
   }, [trend])
   const chartBalancePoints = useMemo(() => (trend ? makeBalancePoints(trend.points, chartScale.min, chartScale.max) : []), [trend, chartScale])
   const stockoutWindows = useMemo(() => findStockoutWindows(trend?.points ?? []), [trend])
@@ -367,8 +392,9 @@ export function InventoryTimelinePage({
       value: fixedTon(point.inboundQtyTon),
       tone: 'inbound' as TrendSeriesTone,
     }
-    const previousBalance = previous ? n(previous.inventoryBalanceQtyTon) : n(point.openingBalanceQtyTon ?? trend.openingInventoryQtyTon)
-    const balanceChange = n(point.inventoryBalanceQtyTon) - previousBalance
+    const previousBalance = knownBalance(previous ? previous.inventoryBalanceQtyTon : point.openingBalanceQtyTon === undefined ? trend.openingInventoryQtyTon : point.openingBalanceQtyTon)
+    const currentBalance = knownBalance(point.inventoryBalanceQtyTon)
+    const balanceChange = previousBalance === null || currentBalance === null ? null : currentBalance - previousBalance
     return {
       index: selectedPointIndex,
       x: chartPoint.x,
@@ -386,7 +412,7 @@ export function InventoryTimelinePage({
       return points.map((point) => ({
         key: point.date,
         label: displayDate(point.date),
-        openingBalanceQtyTon: fixedTon(point.openingBalanceQtyTon ?? point.inventoryBalanceQtyTon),
+        openingBalanceQtyTon: fixedTon(point.openingBalanceQtyTon === undefined ? point.inventoryBalanceQtyTon : point.openingBalanceQtyTon),
         customerOrderQtyTon: fixedTon(point.customerOrderQtyTon),
         plannedQtyTon: shouldShowPlanSeries(point.date, today) ? fixedTon(point.plannedQtyTon) : '-',
         bufferedPlannedQtyTon: shouldShowPlanSeries(point.date, today) ? fixedTon(point.bufferedPlannedQtyTon) : '-',
@@ -410,11 +436,11 @@ export function InventoryTimelinePage({
       return {
         key: weekStart,
         label: `${displayDate(periodStart)} 至 ${displayDate(periodEnd)}`,
-        openingBalanceQtyTon: fixedTon(first?.openingBalanceQtyTon ?? first?.inventoryBalanceQtyTon),
+        openingBalanceQtyTon: fixedTon(first?.openingBalanceQtyTon === undefined ? first?.inventoryBalanceQtyTon : first.openingBalanceQtyTon),
         customerOrderQtyTon: fixedTon(weekPoints.reduce((sum, point) => sum + n(point.customerOrderQtyTon), 0)),
         plannedQtyTon: fixedTon(weekPoints.reduce((sum, point) => sum + (shouldShowPlanSeries(point.date, today) ? n(point.plannedQtyTon) : 0), 0)),
         bufferedPlannedQtyTon: fixedTon(weekPoints.reduce((sum, point) => sum + (shouldShowPlanSeries(point.date, today) ? n(point.bufferedPlannedQtyTon) : 0), 0)),
-        inboundQtyTon: fixedTon(weekPoints.reduce((sum, point) => sum + n(point.inboundQtyTon), 0)),
+        inboundQtyTon: fixedTon(sumKnown(weekPoints, (point) => point.inboundQtyTon)),
         inventoryBalanceQtyTon: fixedTon(last?.inventoryBalanceQtyTon),
       }
     })
@@ -494,10 +520,9 @@ export function InventoryTimelinePage({
       selectTrendPoint(null)
       return
     }
-    const index = points.reduce((bestIndex, point, index) => (
-      n(point.inventoryBalanceQtyTon) < n(points[bestIndex].inventoryBalanceQtyTon) ? index : bestIndex
-    ), 0)
-    selectTrendPoint(index)
+    const knownPoints = points.map((point, index) => ({ index, value: knownBalance(point.inventoryBalanceQtyTon) }))
+      .filter((point): point is { index: number; value: number } => point.value !== null)
+    selectTrendPoint(knownPoints.sort((left, right) => left.value - right.value)[0]?.index ?? null)
   }
 
   return (
@@ -519,15 +544,15 @@ export function InventoryTimelinePage({
     >
       <Stack>
         <Message value={message} />
-        <Message value={trend?.openingInventoryWarning ?? ''} />
+        {trend?.openingInventoryWarning ? <FormSummary>{trend.openingInventoryWarning}</FormSummary> : null}
         <StatGrid
           stats={[
-            { label: '期初库存', value: `${ton(trend?.openingInventoryQtyTon)} 吨`, formula: '期初库存 = 查询开始日该 SKU 的当前库存快照。', onClick: () => selectTrendPoint(0) },
-            { label: '窗口入仓', value: `${ton(trendSummary.inbound)} 吨`, formula: '窗口入仓 = 查询窗口内预计入仓可发货船期吨数求和。', onClick: () => selectFirstTrendPoint((point) => n(point.inboundQtyTon) > 0) },
+            { label: '期初库存', value: balanceLabel(trend?.openingInventoryQtyTon), formula: '以各仓 SKU 的有效日日终实盘可用量为基线，从次日起推演至查询开始日；资料不足时待确认。', onClick: () => selectTrendPoint(0) },
+            { label: '窗口入仓', value: balanceLabel(trendSummary.inbound), formula: '窗口入仓 = 查询窗口内预计入仓可发货船期吨数求和；缺少当前在途快照时待确认。', onClick: () => selectFirstTrendPoint((point) => n(point.inboundQtyTon) > 0) },
             { label: '订单需求', value: `${ton(trendSummary.orders)} 吨`, formula: '订单需求 = 查询窗口内已发布客户订单吨数求和。', onClick: () => selectFirstTrendPoint((point) => n(point.customerOrderQtyTon) > 0) },
-            { label: '最早断货', value: trendSummary.firstStockout ? displayDate(trendSummary.firstStockout.date) : '不断货', formula: '最早断货 = 预测库存余量首次小于 0 的日期。', tone: trendSummary.firstStockout ? 'danger' : 'ok', onClick: () => selectFirstTrendPoint((point) => n(point.inventoryBalanceQtyTon) < 0) },
-            { label: '最低库存', value: `${ton(trendSummary.minBalance)} 吨`, formula: '最低库存 = 查询窗口内每日预测库存余量的最小值。', tone: trendSummary.minBalance < 0 ? 'danger' : 'ok', onClick: selectMinBalancePoint },
-            { label: '期末库存', value: `${ton(trendSummary.endingBalance)} 吨`, formula: '期末库存 = 查询窗口最后一天的预测库存余量。', tone: trendSummary.endingBalance < 0 ? 'danger' : 'ok', onClick: () => selectTrendPoint((trend?.points.length ?? 0) > 0 ? (trend?.points.length ?? 1) - 1 : null) },
+            { label: '最早断货', value: trendSummary.firstStockout ? displayDate(trendSummary.firstStockout.date) : trendSummary.incomplete ? '待确认' : '不断货', formula: '最早断货 = 预测库存余量首次小于 0 的日期；日期或库存资料不足时待确认。', tone: trendSummary.firstStockout ? 'danger' : trendSummary.incomplete ? 'default' : 'ok', onClick: () => selectFirstTrendPoint((point) => n(point.inventoryBalanceQtyTon) < 0) },
+            { label: '最低库存', value: balanceLabel(trendSummary.minBalance), formula: '最低库存 = 查询窗口内每日预测库存余量的最小值。', tone: trendSummary.minBalance === null ? 'default' : trendSummary.minBalance < 0 ? 'danger' : 'ok', onClick: selectMinBalancePoint },
+            { label: '期末库存', value: balanceLabel(trendSummary.endingBalance), formula: '期末库存 = 查询窗口最后一天的预测库存余量。', tone: trendSummary.endingBalance === null ? 'default' : trendSummary.endingBalance < 0 ? 'danger' : 'ok', onClick: () => selectTrendPoint((trend?.points.length ?? 0) > 0 ? (trend?.points.length ?? 1) - 1 : null) },
           ]}
         />
         <Panel title="筛选条件" titleHint="调整筛选后自动刷新走势">
@@ -560,7 +585,8 @@ export function InventoryTimelinePage({
             title="单 SKU 供货走势"
             hint={trendSummary.firstStockout
               ? `${productName(data, productId)} 预计 ${displayDate(trendSummary.firstStockout.date)} 起库存为负，需在此前补货入仓`
-              : `${productName(data, productId)} 所选周期内预测库存余量未跌破 0`}
+              : trendSummary.incomplete ? `${productName(data, productId)} 所选周期的预测库存资料待确认`
+                : `${productName(data, productId)} 所选周期内预测库存余量未跌破 0`}
           >
           <div className="trend-chart-layout">
             <svg
@@ -686,7 +712,7 @@ export function InventoryTimelinePage({
                 </g>
               ) : null}
               {chartBalancePoints.map((point) => {
-                if (!visibleBalanceMarkerIndexes.has(point.index)) return null
+                if (point.y === null || !visibleBalanceMarkerIndexes.has(point.index)) return null
                 const isActive = selectedPointInfo?.index === point.index
                 return (
                   <circle
@@ -730,7 +756,7 @@ export function InventoryTimelinePage({
               <aside className={selectedPointInfo.isStockout ? 'trend-detail-card trend-detail-card--danger' : 'trend-detail-card'} aria-label="选中日期明细">
                 <div className="trend-detail-card__header">
                   <span>日期：{selectedPointInfo.date}</span>
-                  <strong>{selectedPointInfo.balanceChange >= 0 ? '+' : ''}{fixedTon(selectedPointInfo.balanceChange)} 吨</strong>
+                  <strong>{selectedPointInfo.balanceChange === null ? '变化待确认' : `${selectedPointInfo.balanceChange >= 0 ? '+' : ''}${fixedTon(selectedPointInfo.balanceChange)} 吨`}</strong>
                 </div>
                 <div className="trend-detail-card__body">
                   {selectedPointInfo.lines.map((line) => (

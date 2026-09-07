@@ -8,12 +8,13 @@ import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import type { CoverageContext } from './CoverageBoardPage'
 import { DrillDrawer } from '../../components/DrillDrawer'
 
-type RiskFilter = 'all' | 'critical' | 'warning' | 'actionable'
+type RiskFilter = 'all' | 'critical' | 'warning' | 'unknown' | 'actionable'
 type VisualRiskTone = 'covered' | 'warning' | 'critical' | 'neutral'
 
 const riskLabels: Record<WarehouseInventoryRow['riskLevel'], string> = {
   critical: '当前缺口',
   warning: '未来缺口',
+  unknown: '预测待确认',
   ok: '库存满足',
 }
 
@@ -21,16 +22,18 @@ const riskFilterLabels: Record<RiskFilter, string> = {
   all: '全部',
   critical: '当前缺口',
   warning: '未来缺口',
+  unknown: '预测待确认',
   actionable: '只看需处理',
 }
 
 function riskBadgeClass(riskLevel: WarehouseInventoryRow['riskLevel']) {
-  return `coverage-badge coverage-badge--${riskLevel === 'ok' ? 'covered' : riskLevel}`
+  return `coverage-badge coverage-badge--${riskLevel === 'ok' ? 'covered' : riskLevel === 'unknown' ? 'none' : riskLevel}`
 }
 
 function visualRiskTone(riskLevel: WarehouseInventoryRow['riskLevel']): VisualRiskTone {
   if (riskLevel === 'critical') return 'critical'
   if (riskLevel === 'warning') return 'warning'
+  if (riskLevel === 'unknown') return 'neutral'
   return 'covered'
 }
 
@@ -42,12 +45,17 @@ function riskRowClass(row: WarehouseInventoryPoolRow | WarehouseInventoryRow) {
   return `table-row--risk-${visualRiskTone(row.riskLevel)}`
 }
 
-function demandCustomerRiskRowClass(row: Record<string, unknown>) {
+function forecastIsKnown(row: Pick<WarehouseInventoryPoolRow | WarehouseInventoryRow, 'forecastKnown'>) {
+  return row.forecastKnown !== false
+}
+
+function demandCustomerRiskRowClass(row: Record<string, unknown>, forecastKnown: boolean | undefined) {
+  if (forecastKnown === false) return 'table-row--risk-neutral'
   return Number(row.shortageQtyTon) > 0 ? 'table-row--risk-critical' : 'table-row--risk-covered'
 }
 
 function riskRank(riskLevel: WarehouseInventoryRow['riskLevel']) {
-  return { critical: 0, warning: 1, ok: 2 }[riskLevel]
+  return { critical: 0, warning: 1, unknown: 2, ok: 3 }[riskLevel]
 }
 
 function shortageTotal(row: Pick<WarehouseInventoryPoolRow | WarehouseInventoryRow, 'currentShortageQtyTon' | 'futureShortageQtyTon'>) {
@@ -58,6 +66,19 @@ function riskMatches(riskLevel: WarehouseInventoryRow['riskLevel'], filter: Risk
   if (filter === 'all') return true
   if (filter === 'actionable') return riskLevel !== 'ok'
   return riskLevel === filter
+}
+
+function forecastQuantityLabel(value: string, forecastKnown: boolean | undefined) {
+  return forecastKnown !== false ? `${ton(value)} 吨` : '待确认'
+}
+
+function shortageLabel(row: Pick<WarehouseInventoryPoolRow | WarehouseInventoryRow, 'currentShortageQtyTon' | 'futureShortageQtyTon' | 'forecastKnown'>) {
+  if (!forecastIsKnown(row)) return '待确认 / 待确认'
+  return `${ton(row.currentShortageQtyTon)} / ${ton(row.futureShortageQtyTon)} 吨`
+}
+
+function shortageDateLabel(row: Pick<WarehouseInventoryPoolRow | WarehouseInventoryRow, 'forecastKnown' | 'nearestShortageDate'>) {
+  return forecastIsKnown(row) && row.nearestShortageDate ? displayDate(row.nearestShortageDate) : '待确认'
 }
 
 function riskSort<T extends WarehouseInventoryPoolRow | WarehouseInventoryRow>(left: T, right: T) {
@@ -209,6 +230,7 @@ export function WarehouseInventoryPage({
     <>
       <Stack>
         <Message value={message} />
+        {overview?.transitSnapshotAvailable === false ? <FormSummary>缺少当前在途快照，窗口入仓、预测缺口和断货日期待确认。</FormSummary> : null}
         <div className="workbench-toolbar">
           <SegmentedControl
             label="风险筛选"
@@ -239,14 +261,17 @@ export function WarehouseInventoryPage({
               { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String((row as unknown as WarehouseInventoryPoolRow).warehouseName) },
               { key: 'family', title: '产品系列', width: 'identity', render: (row) => String((row as unknown as WarehouseInventoryPoolRow).productFamily) },
               { key: 'stock', title: '系列可用', width: 'quantity', render: (row) => `${ton((row as unknown as WarehouseInventoryPoolRow).currentAvailableQtyTon)} 吨` },
-              { key: 'inbound', title: '窗口入仓', width: 'quantity', render: (row) => `${ton((row as unknown as WarehouseInventoryPoolRow).futureInboundQtyTon)} 吨` },
+              { key: 'inbound', title: '窗口入仓', width: 'quantity', render: (row) => {
+                const item = row as unknown as WarehouseInventoryPoolRow
+                return forecastQuantityLabel(item.futureInboundQtyTon, item.forecastKnown)
+              } },
               { key: 'shortage', title: '当前/未来缺口', width: 'quantity', render: (row) => {
                 const item = row as unknown as WarehouseInventoryPoolRow
-                return `${ton(item.currentShortageQtyTon)} / ${ton(item.futureShortageQtyTon)} 吨`
+                return shortageLabel(item)
               } },
               { key: 'date', title: '最早缺货', width: 'date', render: (row) => {
                 const item = row as unknown as WarehouseInventoryPoolRow
-                return item.nearestShortageDate ? displayDate(item.nearestShortageDate) : '-'
+                return shortageDateLabel(item)
               } },
               { key: 'coverage', title: '备选覆盖 SKU', width: 'wide-content', render: (row) => {
                 const item = row as unknown as WarehouseInventoryPoolRow
@@ -264,15 +289,15 @@ export function WarehouseInventoryPage({
           <div id="warehouse-pool-detail-panel">
           <Panel title={`${selectedPool.warehouseName} / ${selectedPool.productFamily} 处理建议`} hint={selectedPool.suggestedAction}>
             <div className="drawer-metrics">
-              <div className={cardToneClass('drawer-metric', Number(selectedPool.currentShortageQtyTon) > 0 ? 'critical' : 'covered')}><span>当前缺口</span><strong>{ton(selectedPool.currentShortageQtyTon)} 吨</strong></div>
-              <div className={cardToneClass('drawer-metric', Number(selectedPool.futureShortageQtyTon) > 0 ? 'warning' : 'covered')}><span>未来缺口</span><strong>{ton(selectedPool.futureShortageQtyTon)} 吨</strong></div>
-              <div className={cardToneClass('drawer-metric', selectedPool.nearestShortageDate ? visualRiskTone(selectedPool.riskLevel) : 'covered')}><span>最早缺货</span><strong>{selectedPool.nearestShortageDate ? displayDate(selectedPool.nearestShortageDate) : '不断货'}</strong></div>
+              <div className={cardToneClass('drawer-metric', forecastIsKnown(selectedPool) ? Number(selectedPool.currentShortageQtyTon) > 0 ? 'critical' : 'covered' : 'neutral')}><span>当前缺口</span><strong>{forecastQuantityLabel(selectedPool.currentShortageQtyTon, selectedPool.forecastKnown)}</strong></div>
+              <div className={cardToneClass('drawer-metric', forecastIsKnown(selectedPool) ? Number(selectedPool.futureShortageQtyTon) > 0 ? 'warning' : 'covered' : 'neutral')}><span>未来缺口</span><strong>{forecastQuantityLabel(selectedPool.futureShortageQtyTon, selectedPool.forecastKnown)}</strong></div>
+              <div className={cardToneClass('drawer-metric', forecastIsKnown(selectedPool) ? selectedPool.nearestShortageDate ? visualRiskTone(selectedPool.riskLevel) : 'covered' : 'neutral')}><span>最早缺货</span><strong>{forecastIsKnown(selectedPool) ? selectedPool.nearestShortageDate ? displayDate(selectedPool.nearestShortageDate) : '不断货' : '待确认'}</strong></div>
               <div className={cardToneClass('drawer-metric', 'neutral')}><span>备选覆盖 SKU</span><strong>{selectedPool.acceptedCoverageProductLabels.length}</strong></div>
             </div>
             <DataTable
               rows={selectedPool.demandCustomers as unknown as Record<string, unknown>[]}
               empty="当前产品池暂无客户需求"
-              rowClassName={demandCustomerRiskRowClass}
+              rowClassName={(row) => demandCustomerRiskRowClass(row, selectedPool.forecastKnown)}
               columns={[
                 { key: 'customer', title: '客户', width: 'identity', render: (row) => String(row.customerName ?? '-') },
                 { key: 'required', title: '需求', width: 'quantity', render: (row) => `${ton(row.requiredQtyTon)} 吨` },
@@ -307,14 +332,17 @@ export function WarehouseInventoryPage({
                 return `${item.productName} / ${item.productFamily}`
               } },
               { key: 'stock', title: '当前可用', width: 'quantity', render: (row) => `${ton((row as unknown as WarehouseInventoryRow).currentAvailableQtyTon)} 吨` },
-              { key: 'inbound', title: '窗口入仓', width: 'quantity', render: (row) => `${ton((row as unknown as WarehouseInventoryRow).futureInboundQtyTon)} 吨` },
+              { key: 'inbound', title: '窗口入仓', width: 'quantity', render: (row) => {
+                const item = row as unknown as WarehouseInventoryRow
+                return forecastQuantityLabel(item.futureInboundQtyTon, item.forecastKnown)
+              } },
               { key: 'shortage', title: '缺口', width: 'quantity', render: (row) => {
                 const item = row as unknown as WarehouseInventoryRow
-                return `${ton(item.currentShortageQtyTon)} / ${ton(item.futureShortageQtyTon)} 吨`
+                return shortageLabel(item)
               } },
               { key: 'date', title: '最近缺口', width: 'date', render: (row) => {
                 const item = row as unknown as WarehouseInventoryRow
-                return item.nearestShortageDate ? `${displayDate(item.nearestShortageDate)} ${item.nearestShortageCustomerName ?? ''}` : '-'
+                return forecastIsKnown(item) && item.nearestShortageDate ? `${displayDate(item.nearestShortageDate)} ${item.nearestShortageCustomerName ?? ''}` : '待确认'
               } },
               { key: 'accepted', title: '供应客户', width: 'wide-content', render: (row) => customerList(row as unknown as WarehouseInventoryRow) },
               { key: 'demand', title: '客户需求', width: 'wide-content', render: (row) => demandCustomerList(row as unknown as WarehouseInventoryRow) },

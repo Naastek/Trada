@@ -22,19 +22,23 @@ describe('full matrix inspection', () => {
     await pool.query('delete from inventory_snapshots')
     await pool.query('delete from inventories')
     await pool.query('delete from customer_plans')
+    await pool.query(`insert into shipment_schedule_snapshots
+      (id, snapshot_date, schedule_year, template_id, template_name, template_rules, file_sha256, is_current, confirmed_by)
+      values ('KNOWN-EMPTY-SCHEDULE', '2026-05-31', 2026, 'INV-IMPORT-TPL-AASTAR',
+        'Known empty transit fixture', '{}'::jsonb, 'fixture-known-empty', true, 'USER-ADMIN')`)
 
     await pool.query(
       `insert into inventories
          (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton,
-          allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, status)
-       values ('INV-MATRIX-MARKER', 'WH-001', 'SKU-001', 16, 16, 0, 0, 0, 'normal')`,
+          allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, balance_date, status)
+       values ('INV-MATRIX-MARKER', 'WH-001', 'SKU-001', 16, 16, 0, 0, 0, '2026-05-31', 'normal')`,
     )
     await pool.query(
       `insert into inventory_snapshots
          (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton,
           safety_stock_qty_ton, balance_date, snapshot_at, source)
        values ('SNAP-MATRIX-MARKER', 'WH-001', 'SKU-001', 16, 0, 0, 0,
-        '2026-06-01', '2026-06-01T08:00:00Z', 'shipment:SHIP-MATRIX-MARKER')`,
+        '2026-05-31', '2026-06-01T08:00:00Z', 'shipment:SHIP-MATRIX-MARKER')`,
     )
     await pool.query(
       `insert into shipments
@@ -68,6 +72,10 @@ describe('full matrix inspection', () => {
     await pool.query('delete from shipments')
     await pool.query('delete from inventories')
     await pool.query('delete from customer_plans')
+    await pool.query(`insert into shipment_schedule_snapshots
+      (id, snapshot_date, schedule_year, template_id, template_name, template_rules, file_sha256, is_current, confirmed_by)
+      values ('KNOWN-EMPTY-SCHEDULE', '2026-05-31', 2026, 'INV-IMPORT-TPL-AASTAR',
+        'Known empty transit fixture', '{}'::jsonb, 'fixture-known-empty', true, 'USER-ADMIN')`)
 
     await agent
       .post('/api/customer-plans')
@@ -90,6 +98,7 @@ describe('full matrix inspection', () => {
         warehouseId: 'WH-001',
         productId: 'SKU-001',
         onHandQtyTon: 200,
+        balanceDate: '2026-05-31',
       })
       .expect(201)
 
@@ -116,6 +125,10 @@ describe('full matrix inspection', () => {
     await pool.query('delete from shipments')
     await pool.query('delete from inventories')
     await pool.query('delete from customer_plans')
+    await pool.query(`insert into shipment_schedule_snapshots
+      (id, snapshot_date, schedule_year, template_id, template_name, template_rules, file_sha256, is_current, confirmed_by)
+      values ('KNOWN-EMPTY-SCHEDULE', '2026-05-31', 2026, 'INV-IMPORT-TPL-AASTAR',
+        'Known empty transit fixture', '{}'::jsonb, 'fixture-known-empty', true, 'USER-ADMIN')`)
 
     await agent
       .post('/api/customer-plans')
@@ -140,6 +153,7 @@ describe('full matrix inspection', () => {
         warehouseId: 'WH-001',
         productId: 'SKU-001',
         onHandQtyTon: 200,
+        balanceDate: '2026-05-31',
       })
       .expect(201)
 
@@ -289,6 +303,10 @@ describe('full matrix inspection', () => {
     await pool.query('delete from inventories')
     await pool.query('delete from customer_plans')
     await pool.query('delete from alerts')
+    await pool.query(`insert into shipment_schedule_snapshots
+      (id, snapshot_date, schedule_year, template_id, template_name, template_rules, file_sha256, is_current, confirmed_by)
+      values ('ALERT-EMPTY-SCHEDULE', '2026-05-31', 2026, 'INV-IMPORT-TPL-AASTAR',
+        'Known empty transit fixture', '{}'::jsonb, 'fixture-alert-empty', true, 'USER-ADMIN')`)
     await pool.query(
       `insert into product_customer_bindings (id, product_id, customer_id)
        values ('PCB-FULL-MATRIX-ALERT', 'SKU-001', 'CUST-002')

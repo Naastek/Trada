@@ -184,7 +184,7 @@ describe('calculation engine', () => {
     expect(result.shortages[0].reason).toBe('当前库存不足')
   })
 
-  it('does not let customer orders consume plan-line availability', () => {
+  it('lets customer orders consume the shared balance before later plan demand', () => {
     const result = calculateAllocationPlan({
       today: '2026-06-01',
       customerOrders: [
@@ -212,9 +212,55 @@ describe('calculation engine', () => {
       shipments: [],
     })
 
-    expect(result.allocations[0].allocatedQtyTon).toBe(80)
-    expect(result.shortages).toHaveLength(0)
+    expect(result.allocations[0].allocatedQtyTon).toBe(60)
+    expect(result.shortages).toEqual([
+      expect.objectContaining({ demandId: 'DEM-001', allocatedQtyTon: 60, shortageQtyTon: 20 }),
+    ])
     expect(result.alerts.filter((alert) => alert.alertType === 'order_coverage_shortage')).toHaveLength(0)
+  })
+
+  it('reports the plan shortage against inventory already consumed by an earlier order', () => {
+    const result = calculateAllocationPlan({
+      today: '2026-09-02',
+      customerOrders: [{
+        id: 'ORDER-001', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001',
+        outboundDate: '2026-09-02', quantityTon: 80,
+      }],
+      demands: [{
+        id: 'DEM-001', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001',
+        demandDate: '2026-09-03', quantityTon: 50, safetyStockRatio: 0,
+      }],
+      inventories: [{ id: 'INV-001', warehouseId: 'WH-001', productId: 'SKU-001', availableQtyTon: 100 }],
+      shipments: [],
+    })
+
+    expect(result.allocations).toEqual([expect.objectContaining({ allocatedQtyTon: 20 })])
+    expect(result.shortages).toEqual([expect.objectContaining({ shortageQtyTon: 30 })])
+  })
+
+  it('carries an order shortage into a later arrival before allocating plan demand', () => {
+    const result = calculateAllocationPlan({
+      today: '2026-09-02',
+      customerOrders: [{
+        id: 'ORDER-001', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001',
+        outboundDate: '2026-09-02', quantityTon: 20,
+      }],
+      demands: [{
+        id: 'DEM-001', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001',
+        demandDate: '2026-09-03', quantityTon: 20, safetyStockRatio: 0,
+      }],
+      inventories: [{ id: 'INV-001', warehouseId: 'WH-001', productId: 'SKU-001', availableQtyTon: 10 }],
+      shipments: [{
+        id: 'SHIP-001', warehouseId: 'WH-001', productId: 'SKU-001',
+        expectedAvailableDate: '2026-09-03', quantityTon: 30,
+      }],
+    })
+
+    expect(result.allocations).toEqual([expect.objectContaining({ sourceId: 'SHIP-001', allocatedQtyTon: 20 })])
+    expect(result.shortages).toHaveLength(0)
+    expect(result.alerts).toContainEqual(expect.objectContaining({
+      alertType: 'order_coverage_shortage', affectedQtyTon: 10,
+    }))
   })
 
   it('accumulates order coverage globally by outbound date across customers in the same bucket', () => {

@@ -1,6 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
-import { useId, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
-import { GripVertical, ListFilter, X } from 'lucide-react'
+import { useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { ChevronRight, GripVertical, ListFilter, X } from 'lucide-react'
 import { ChoiceSelectControl, ChoiceSelectMenu, type ChoiceSelectOption } from '@trada/ui/choiceSelect'
 import { DateInput } from '@trada/ui/form'
 import { FloatingPopover } from '@trada/ui/floating'
@@ -12,6 +12,7 @@ import {
 } from '../tableColumnFilters'
 import { FormulaValue } from './FormulaValue'
 import { Button, Checkbox, type CheckedState } from './Primitives'
+import './tableEnhancements.css'
 
 export type TableSortDirection = 'asc' | 'desc'
 
@@ -31,6 +32,12 @@ export type DataTableColumn<Row extends Record<string, unknown> = Record<string,
    * filtering, status or renderer behavior into the shared UI package.
    */
   width: DataTableColumnWidth
+  /** An explicit, user-controlled width in pixels. The semantic width remains the stable default. */
+  pixelWidth?: number
+  /** Keeps this column at the left edge of a horizontally scrollable table. */
+  pinned?: boolean
+  /** Required identity columns stay visible when a page supplies controlled column settings. */
+  required?: boolean
   groupTitle?: string
   titleContent?: ReactNode
   render: (row: Row) => ReactNode
@@ -38,6 +45,40 @@ export type DataTableColumn<Row extends Record<string, unknown> = Record<string,
   filterControl?: ReactNode
   filterActive?: boolean
   footer?: ReactNode
+}
+
+export type TableColumnPreference = {
+  visible?: boolean
+  pixelWidth?: number
+  pinned?: boolean
+}
+
+/**
+ * Page-owned visual preferences. They intentionally contain no business data
+ * and can safely be stored per user/view by the caller.
+ */
+export type TableColumnSettingsState = {
+  order?: readonly string[]
+  columns?: Readonly<Record<string, TableColumnPreference | undefined>>
+}
+
+export type DataTableRowGroupSegment = {
+  /** A stable full path, for example `warehouse\u001fseries\u001fsku`. */
+  key: string
+  label: ReactNode
+  summary?: ReactNode
+  ariaLabel?: string
+}
+
+export type DataTableVirtualRows = boolean | {
+  /** Fixed estimate for body and group rows. The caller can opt in per view. */
+  rowHeight?: number
+  overscan?: number
+  height?: number
+}
+
+export type DataTableHorizontalWindow = boolean | {
+  overscanPx?: number
 }
 
 export type DataTableRowClickMeta = {
@@ -69,6 +110,17 @@ export type DataTableProps<Row extends Record<string, unknown> = Record<string, 
   onRowClick?: (row: Row, meta?: DataTableRowClickMeta) => void
   onRowContextMenu?: (row: Row, meta?: DataTableRowClickMeta) => void
   rowPopupState?: (row: Row) => DataTableRowPopupState | undefined
+  /** Controlled visual state for visible order, widths and fixed columns. */
+  columnSettings?: TableColumnSettingsState
+  onColumnResize?: (columnKey: string, pixelWidth: number) => void
+  /** Grouping is display-only: filtering, sorting and summaries remain page-owned. */
+  rowGroupPath?: (row: Row) => readonly DataTableRowGroupSegment[]
+  collapsedGroupKeys?: ReadonlySet<string> | readonly string[]
+  onToggleGroup?: (groupKey: string) => void
+  /** Opt-in vertical windowing for long, scrollable result tables. */
+  virtualRows?: DataTableVirtualRows
+  /** Opt-in horizontal windowing for very wide period tables. Pinned columns remain rendered. */
+  horizontalWindow?: DataTableHorizontalWindow
   ariaLabel?: string
 }
 
@@ -219,6 +271,93 @@ function renderTableCellContent<Row extends Record<string, unknown>>(column: Dat
   )
 }
 
+const semanticColumnWidths: Record<DataTableColumnWidth, number> = {
+  identity: 152,
+  status: 88,
+  'compact-control': 72,
+  date: 152,
+  quantity: 120,
+  actions: 160,
+  'wide-actions': 224,
+  content: 128,
+  'wide-content': 224,
+}
+
+const minResizableColumnWidth = 72
+const maxResizableColumnWidth = 1200
+
+type RenderedColumn<Row extends Record<string, unknown>> =
+  | { type: 'column'; column: DataTableColumn<Row>; sourceIndex: number; pixelWidth: number; pinnedOffset?: number }
+  | { type: 'spacer'; key: string; pixelWidth: number }
+
+type RenderedBodyEntry<Row extends Record<string, unknown>> =
+  | { type: 'group'; group: DataTableRowGroupSegment; depth: number; collapsed: boolean }
+  | { type: 'row'; row: Row; sourceIndex: number }
+
+function clampColumnWidth(value: number) {
+  return Math.min(maxResizableColumnWidth, Math.max(minResizableColumnWidth, Math.round(value)))
+}
+
+function orderedVisibleColumns<Row extends Record<string, unknown>>(
+  columns: readonly DataTableColumn<Row>[],
+  settings?: TableColumnSettingsState,
+) {
+  const preferences = settings?.columns ?? {}
+  const orderIndex = new Map((settings?.order ?? []).map((key, index) => [key, index]))
+  const visible = columns
+    .filter((column) => column.required || preferences[column.key]?.visible !== false)
+    .map((column, sourceIndex) => ({ column, sourceIndex }))
+    .sort((left, right) => (orderIndex.get(left.column.key) ?? Number.MAX_SAFE_INTEGER) - (orderIndex.get(right.column.key) ?? Number.MAX_SAFE_INTEGER))
+
+  // A fixed column needs to precede the scrollable set for native-table sticky
+  // positioning. Keep its configured relative order while putting it at the left edge.
+  return [
+    ...visible.filter(({ column }) => preferences[column.key]?.pinned ?? column.pinned),
+    ...visible.filter(({ column }) => !(preferences[column.key]?.pinned ?? column.pinned)),
+  ].map(({ column }) => column)
+}
+
+function buildGroupedEntries<Row extends Record<string, unknown>>(
+  rows: readonly Row[],
+  rowGroupPath: DataTableProps<Row>['rowGroupPath'],
+  collapsedGroupKeys: ReadonlySet<string>,
+): RenderedBodyEntry<Row>[] {
+  if (!rowGroupPath) return rows.map((row, sourceIndex) => ({ type: 'row', row, sourceIndex }))
+
+  const entries: RenderedBodyEntry<Row>[] = []
+  let previousPath: readonly DataTableRowGroupSegment[] = []
+  for (let sourceIndex = 0; sourceIndex < rows.length; sourceIndex += 1) {
+    const row = rows[sourceIndex]
+    const path = rowGroupPath(row)
+    let firstDifferentIndex = path.findIndex((segment, index) => previousPath[index]?.key !== segment.key)
+    if (firstDifferentIndex < 0) firstDifferentIndex = previousPath.length === path.length ? path.length : previousPath.length
+
+    let hiddenByCollapsedAncestor = false
+    for (let index = 0; index < path.length; index += 1) {
+      const segment = path[index]
+      const collapsed = collapsedGroupKeys.has(segment.key)
+      if (index >= firstDifferentIndex && !hiddenByCollapsedAncestor) {
+        entries.push({ type: 'group', group: segment, depth: index, collapsed })
+      }
+      hiddenByCollapsedAncestor ||= collapsed
+    }
+    if (!hiddenByCollapsedAncestor) entries.push({ type: 'row', row, sourceIndex })
+    previousPath = path
+  }
+  return entries
+}
+
+function groupedColumns<Row extends Record<string, unknown>>(columns: readonly RenderedColumn<Row>[]) {
+  const groups: Array<{ title: string; count: number }> = []
+  for (const entry of columns) {
+    const title = entry.type === 'column' ? entry.column.groupTitle ?? '' : ''
+    const previous = groups.at(-1)
+    if (previous && previous.title === title) previous.count += 1
+    else groups.push({ title, count: 1 })
+  }
+  return groups
+}
+
 export function DataTable({
   columns,
   rows,
@@ -234,6 +373,13 @@ export function DataTable({
   onRowClick,
   onRowContextMenu,
   rowPopupState,
+  columnSettings,
+  onColumnResize,
+  rowGroupPath,
+  collapsedGroupKeys,
+  onToggleGroup,
+  virtualRows,
+  horizontalWindow,
   ariaLabel,
 }: DataTableProps) {
   const tableId = useId()
@@ -242,27 +388,81 @@ export function DataTable({
   const filterButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({})
   const [openFilterKey, setOpenFilterKey] = useState<string | null>(null)
   const [filterPopoverWidth, setFilterPopoverWidth] = useState(168)
+  const [viewportState, setViewportState] = useState({ scrollLeft: 0, scrollTop: 0, width: 0 })
+  const [resizedColumnWidths, setResizedColumnWidths] = useState<Record<string, number>>({})
   const activeSorts = sortStackFromTableSort(sort)
   const missingColumnGeometry = columns.filter((column) => !column.width)
   if (missingColumnGeometry.length > 0) {
     throw new Error(`DataTable requires an explicit semantic width for every column: ${missingColumnGeometry.map((column) => column.key).join(', ')}`)
   }
-  const columnGeometry: DataTableColumnSpec[] = columns.map((column) => ({
-    key: column.key,
-    width: column.width,
-  }))
-  const tableControlsEnabled = controlMode ?? columns.some((column) => column.sortField || column.filterControl)
-  const openFilterColumn = openFilterKey ? columns.find((column) => column.key === openFilterKey && column.filterControl) : undefined
-  const hasControlBar = Boolean(controlSummary || bulkSelection)
-  const hasFooter = columns.some((column) => column.footer !== undefined)
-  const hasGroups = columns.some((column) => column.groupTitle)
-  const columnGroups: Array<{ title: string; count: number }> = []
-  for (const column of columns) {
-    const title = column.groupTitle ?? ''
-    const previous = columnGroups.at(-1)
-    if (previous && previous.title === title) previous.count += 1
-    else columnGroups.push({ title, count: 1 })
+  const visibleColumns = useMemo(() => orderedVisibleColumns(columns, columnSettings), [columns, columnSettings])
+  const columnWidth = (column: DataTableColumn<Record<string, unknown>>) => clampColumnWidth(
+    resizedColumnWidths[column.key]
+      ?? columnSettings?.columns?.[column.key]?.pixelWidth
+      ?? column.pixelWidth
+      ?? semanticColumnWidths[column.width],
+  )
+  const pinnedColumns = visibleColumns.filter((column) => columnSettings?.columns?.[column.key]?.pinned ?? column.pinned)
+  const scrollableColumns = visibleColumns.filter((column) => !(columnSettings?.columns?.[column.key]?.pinned ?? column.pinned))
+  const pinnedWidth = pinnedColumns.reduce((total, column) => total + columnWidth(column), 0)
+  const horizontalConfig = horizontalWindow === true ? {} : horizontalWindow || undefined
+  const horizontalOverscan = horizontalConfig?.overscanPx ?? 280
+  const scrollableViewportWidth = Math.max(0, viewportState.width - pinnedWidth)
+  const scrollableScrollLeft = Math.max(0, viewportState.scrollLeft - pinnedWidth)
+  let windowStartIndex = 0
+  let windowEndIndex = scrollableColumns.length
+  if (horizontalConfig && viewportState.width > 0) {
+    let runningWidth = 0
+    const minimum = Math.max(0, scrollableScrollLeft - horizontalOverscan)
+    while (windowStartIndex < scrollableColumns.length && runningWidth + columnWidth(scrollableColumns[windowStartIndex]) < minimum) {
+      runningWidth += columnWidth(scrollableColumns[windowStartIndex])
+      windowStartIndex += 1
+    }
+    windowEndIndex = windowStartIndex
+    const maximum = scrollableScrollLeft + scrollableViewportWidth + horizontalOverscan
+    while (windowEndIndex < scrollableColumns.length && runningWidth < maximum) {
+      runningWidth += columnWidth(scrollableColumns[windowEndIndex])
+      windowEndIndex += 1
+    }
   }
+  const beforeWindowWidth = scrollableColumns.slice(0, windowStartIndex).reduce((total, column) => total + columnWidth(column), 0)
+  const windowColumns = scrollableColumns.slice(windowStartIndex, windowEndIndex)
+  const afterWindowWidth = scrollableColumns.slice(windowEndIndex).reduce((total, column) => total + columnWidth(column), 0)
+  const visibleColumnIndex = new Map([...pinnedColumns, ...scrollableColumns].map((column, index) => [column.key, index]))
+  const renderedColumns = [
+    ...pinnedColumns,
+    ...(beforeWindowWidth > 0 ? [{ type: 'spacer' as const, key: 'before-horizontal-window', pixelWidth: beforeWindowWidth }] : []),
+    ...windowColumns,
+    ...(afterWindowWidth > 0 ? [{ type: 'spacer' as const, key: 'after-horizontal-window', pixelWidth: afterWindowWidth }] : []),
+  ].map((entry) => {
+    if ('type' in entry) return entry
+    const pinnedOffset = pinnedColumns.indexOf(entry) >= 0
+      ? pinnedColumns.slice(0, pinnedColumns.indexOf(entry)).reduce((total, column) => total + columnWidth(column), 0)
+      : undefined
+    return { type: 'column' as const, column: entry, sourceIndex: visibleColumnIndex.get(entry.key) ?? 0, pixelWidth: columnWidth(entry), pinnedOffset }
+  }) as Array<RenderedColumn<Record<string, unknown>>>
+  const columnGeometry: DataTableColumnSpec[] = renderedColumns
+    .filter((entry): entry is Extract<RenderedColumn<Record<string, unknown>>, { type: 'column' }> => entry.type === 'column')
+    .map(({ column }) => ({ key: column.key, width: column.width }))
+  const usesCustomColumnGeometry = renderedColumns.some((entry) => entry.type === 'spacer' || entry.pixelWidth !== semanticColumnWidths[entry.type === 'column' ? entry.column.width : 'content'])
+    || renderedColumns.some((entry) => entry.type === 'column' && entry.pinnedOffset !== undefined)
+  const tableControlsEnabled = controlMode ?? visibleColumns.some((column) => column.sortField || column.filterControl)
+  const openFilterColumn = openFilterKey ? visibleColumns.find((column) => column.key === openFilterKey && column.filterControl) : undefined
+  const hasControlBar = Boolean(controlSummary || bulkSelection)
+  const hasFooter = visibleColumns.some((column) => column.footer !== undefined)
+  const hasGroups = visibleColumns.some((column) => column.groupTitle)
+  const columnGroups = groupedColumns(renderedColumns)
+  const collapsedKeys = useMemo(() => new Set(collapsedGroupKeys ?? []), [collapsedGroupKeys])
+  const bodyEntries = useMemo(() => buildGroupedEntries(rows, rowGroupPath, collapsedKeys), [rows, rowGroupPath, collapsedKeys])
+  const virtualConfig = virtualRows === true ? {} : virtualRows || undefined
+  const virtualRowHeight = virtualConfig?.rowHeight ?? 40
+  const virtualOverscan = virtualConfig?.overscan ?? 8
+  const virtualHeight = virtualConfig?.height ?? 560
+  const virtualStart = virtualConfig ? Math.max(0, Math.floor(viewportState.scrollTop / virtualRowHeight) - virtualOverscan) : 0
+  const virtualEnd = virtualConfig
+    ? Math.min(bodyEntries.length, Math.ceil((viewportState.scrollTop + virtualHeight) / virtualRowHeight) + virtualOverscan)
+    : bodyEntries.length
+  const renderedBodyEntries = bodyEntries.slice(virtualStart, virtualEnd)
   const controlBar = hasControlBar ? (
     <div className="table-control-bar">
       {controlSummary ? <div className="table-control-copy">{controlSummary}</div> : null}
@@ -292,11 +492,82 @@ export function DataTable({
     }
   }
 
+  const syncViewport = (element: HTMLDivElement) => {
+    setViewportState((current) => {
+      const next = { scrollLeft: element.scrollLeft, scrollTop: element.scrollTop, width: element.clientWidth }
+      return current.scrollLeft === next.scrollLeft && current.scrollTop === next.scrollTop && current.width === next.width ? current : next
+    })
+  }
+
+  const resizeColumn = (column: DataTableColumn, width: number) => {
+    const nextWidth = clampColumnWidth(width)
+    setResizedColumnWidths((current) => ({ ...current, [column.key]: nextWidth }))
+    onColumnResize?.(column.key, nextWidth)
+  }
+
+  const startColumnResize = (event: React.PointerEvent<HTMLButtonElement>, column: DataTableColumn, startWidth: number) => {
+    event.preventDefault()
+    event.stopPropagation()
+    const pointerStart = event.clientX
+    const handle = event.currentTarget
+    handle.setPointerCapture?.(event.pointerId)
+    const onPointerMove = (moveEvent: PointerEvent) => resizeColumn(column, startWidth + moveEvent.clientX - pointerStart)
+    const onPointerEnd = () => {
+      window.removeEventListener('pointermove', onPointerMove)
+      window.removeEventListener('pointerup', onPointerEnd)
+      window.removeEventListener('pointercancel', onPointerEnd)
+    }
+    window.addEventListener('pointermove', onPointerMove)
+    window.addEventListener('pointerup', onPointerEnd)
+    window.addEventListener('pointercancel', onPointerEnd)
+  }
+
+  const pinnedStyle = (entry: Extract<RenderedColumn<Record<string, unknown>>, { type: 'column' }>) => entry.pinnedOffset === undefined
+    ? undefined
+    : ({ '--table-pinned-offset': `${entry.pinnedOffset}px` } as CSSProperties)
+
+  const renderResizeHandle = (column: DataTableColumn<Record<string, unknown>>, pixelWidth: number) => onColumnResize ? (
+    <button
+      aria-label={`调整${column.title}列宽`}
+      aria-orientation="vertical"
+      aria-valuemax={maxResizableColumnWidth}
+      aria-valuemin={minResizableColumnWidth}
+      aria-valuenow={pixelWidth}
+      className="data-table-column-resize-handle"
+      role="separator"
+      type="button"
+      onKeyDown={(event) => {
+        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+          event.preventDefault()
+          resizeColumn(column, pixelWidth + (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 24 : 8))
+        }
+        if (event.key === 'Home') {
+          event.preventDefault()
+          resizeColumn(column, minResizableColumnWidth)
+        }
+        if (event.key === 'End') {
+          event.preventDefault()
+          resizeColumn(column, maxResizableColumnWidth)
+        }
+      }}
+      onPointerDown={(event) => startColumnResize(event, column, pixelWidth)}
+    />
+  ) : null
+
   return (
     <div className="table-shell" ref={shellRef}>
       {controlsPosition === 'top' ? controlBar : null}
-      <div className="table-wrap table-viewport">
+      <div
+        className={['table-wrap', 'table-viewport', virtualConfig ? 'table-wrap--virtual' : undefined].filter(Boolean).join(' ')}
+        style={virtualConfig ? ({ '--table-virtual-height': `${virtualHeight}px` } as CSSProperties) : undefined}
+        onScroll={(event) => syncViewport(event.currentTarget)}
+        ref={(element) => {
+          if (element) syncViewport(element)
+        }}
+      >
         <table
+          aria-colcount={visibleColumns.length}
+          aria-rowcount={bodyEntries.length + 1}
           aria-label={ariaLabel}
           className={[
             'data-table',
@@ -304,13 +575,23 @@ export function DataTable({
             'data-table--semantic',
           ].filter(Boolean).join(' ')}
         >
-          <DataTableColumnGroup columns={columnGeometry} />
+          {usesCustomColumnGeometry ? (
+            <colgroup>
+              {renderedColumns.map((entry) => entry.type === 'spacer' ? (
+                <col aria-hidden="true" className="data-table-horizontal-spacer" key={entry.key} style={{ width: entry.pixelWidth }} />
+              ) : (
+                <col className={`trada-data-table__column trada-data-table__column--${entry.column.width}`} key={entry.column.key} style={{ width: entry.pixelWidth }} />
+              ))}
+            </colgroup>
+          ) : <DataTableColumnGroup columns={columnGeometry} />}
           <thead>
             {hasGroups ? <tr className="data-table-column-groups">
               {columnGroups.map((group, index) => <th key={index} scope="colgroup" colSpan={group.count}>{group.title}</th>)}
             </tr> : null}
             <tr>
-              {columns.map((column) => {
+              {renderedColumns.map((entry) => {
+                if (entry.type === 'spacer') return <th aria-hidden="true" className="data-table-horizontal-spacer" key={entry.key} />
+                const { column } = entry
                 const activeSortIndex = column.sortField
                   ? activeSorts.findIndex((item) => item.field === column.sortField)
                   : -1
@@ -330,7 +611,13 @@ export function DataTable({
                   isFilterOpen ? 'table-filter-button--open' : undefined,
                 ].filter(Boolean).join(' ')
                 return (
-                  <th key={column.key} scope="col" className={headerClassName}>
+                  <th
+                    aria-colindex={entry.sourceIndex + 1}
+                    className={[headerClassName, entry.pinnedOffset !== undefined ? 'data-table-column--pinned' : undefined].filter(Boolean).join(' ')}
+                    key={column.key}
+                    scope="col"
+                    style={pinnedStyle(entry)}
+                  >
                     {tableControlsEnabled ? (
                       <div className="table-header-control">
                         <div className="table-header-title-row">
@@ -355,6 +642,7 @@ export function DataTable({
                           ) : (
                             <span className="table-header-title">{column.titleContent ?? column.title}</span>
                           )}
+                          {renderResizeHandle(column, entry.pixelWidth)}
                           {column.filterControl ? (
                             <button
                               aria-controls={filterMenuId}
@@ -375,9 +663,7 @@ export function DataTable({
                           )}
                         </div>
                       </div>
-                    ) : (
-                      column.titleContent ?? column.title
-                    )}
+                    ) : <><span className="table-header-title">{column.titleContent ?? column.title}</span>{renderResizeHandle(column, entry.pixelWidth)}</>}
                   </th>
                 )
               })}
@@ -385,16 +671,35 @@ export function DataTable({
           </thead>
           <tbody>
             {rows.length === 0 ? (
-              <TableEmptyState colSpan={columns.length} title={empty} />
+              <TableEmptyState colSpan={renderedColumns.length} title={empty} />
             ) : (
-              rows.map((row, index) => {
+              <>
+                {virtualStart > 0 ? <tr aria-hidden="true" className="data-table-virtual-spacer"><td colSpan={renderedColumns.length} style={{ height: virtualStart * virtualRowHeight }} /></tr> : null}
+                {renderedBodyEntries.map((entry) => {
+                  if (entry.type === 'group') {
+                    const groupContent = (
+                      <>
+                        <ChevronRight aria-hidden="true" className={entry.collapsed ? undefined : 'data-table-group-toggle__icon--expanded'} size={15} />
+                        <span>{entry.group.label}</span>
+                        {entry.group.summary ? <span className="data-table-group-summary">{entry.group.summary}</span> : null}
+                      </>
+                    )
+                    return (
+                      <tr className="data-table-group-row" key={`group-${entry.group.key}`}>
+                        <th colSpan={renderedColumns.length} scope="rowgroup" style={{ '--table-group-depth': entry.depth } as CSSProperties}>
+                          {onToggleGroup ? <button aria-expanded={!entry.collapsed} aria-label={entry.group.ariaLabel ?? `${entry.collapsed ? '展开' : '折叠'} ${String(entry.group.label)}`} className="data-table-group-toggle" type="button" onClick={() => onToggleGroup(entry.group.key)}>{groupContent}</button> : <span className="data-table-group-toggle data-table-group-toggle--static">{groupContent}</span>}
+                        </th>
+                      </tr>
+                    )
+                  }
+                  const { row, sourceIndex } = entry
                 const className = [rowClassName?.(row), onRowClick || onRowContextMenu ? 'data-table-row--clickable' : undefined]
                   .filter(Boolean)
                   .join(' ') || undefined
                 const popupState = onRowClick || onRowContextMenu ? rowPopupState?.(row) : undefined
                 return (
                   <tr
-                    key={String(row.id || row.key || index)}
+                    key={String(row.id || row.key || sourceIndex)}
                     aria-controls={popupState?.controls}
                     aria-expanded={popupState?.expanded}
                     aria-haspopup={popupState?.hasPopup}
@@ -432,19 +737,28 @@ export function DataTable({
                       }
                       : undefined}
                   >
-                    {columns.map((column) => (
-                      <td key={column.key}>{renderTableCellContent(column, row)}</td>
+                    {renderedColumns.map((columnEntry) => columnEntry.type === 'spacer' ? (
+                      <td aria-hidden="true" className="data-table-horizontal-spacer" key={columnEntry.key} />
+                    ) : (
+                      <td
+                        aria-colindex={columnEntry.sourceIndex + 1}
+                        className={columnEntry.pinnedOffset !== undefined ? 'data-table-column--pinned' : undefined}
+                        key={columnEntry.column.key}
+                        style={pinnedStyle(columnEntry)}
+                      >{renderTableCellContent(columnEntry.column, row)}</td>
                     ))}
                   </tr>
                 )
-              })
+                })}
+                {virtualConfig && virtualEnd < bodyEntries.length ? <tr aria-hidden="true" className="data-table-virtual-spacer"><td colSpan={renderedColumns.length} style={{ height: (bodyEntries.length - virtualEnd) * virtualRowHeight }} /></tr> : null}
+              </>
             )}
           </tbody>
           {hasFooter ? (
             <tfoot>
               <tr aria-label="筛选结果合计" className="data-table-summary-row">
-                {columns.map((column) => (
-                  <td key={column.key}>{column.footer ?? '—'}</td>
+                {renderedColumns.map((entry) => entry.type === 'spacer' ? <td aria-hidden="true" className="data-table-horizontal-spacer" key={entry.key} /> : (
+                  <td className={entry.pinnedOffset !== undefined ? 'data-table-column--pinned' : undefined} key={entry.column.key} style={pinnedStyle(entry)}>{entry.column.footer ?? '—'}</td>
                 ))}
               </tr>
             </tfoot>
@@ -797,6 +1111,9 @@ export function MatrixTable({
     </div>
   )
 }
+
+export { TableColumnSettings } from './TableColumnSettings'
+export type { TableColumnSettingsColumn, TableColumnSettingsProps } from './TableColumnSettings'
 
 export const TableSystem = {
   DataTable,

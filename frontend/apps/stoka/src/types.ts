@@ -273,7 +273,8 @@ export type WarehouseInventoryRow = {
   nearestShortageDate: string | null
   nearestShortageCustomerId: string | null
   nearestShortageCustomerName: string | null
-  riskLevel: 'critical' | 'warning' | 'ok'
+  riskLevel: 'critical' | 'warning' | 'unknown' | 'ok'
+  forecastKnown?: boolean
   acceptedCustomers: WarehouseInventoryCustomer[]
   demandCustomers: WarehouseInventoryDemandCustomer[]
   suggestedAction: string
@@ -282,6 +283,7 @@ export type WarehouseInventoryRow = {
 export type WarehouseInventorySummary = {
   currentShortageCount: number
   futureShortageCount: number
+  unknownCount?: number
   okCount: number
   currentShortageQtyTon: string
   futureShortageQtyTon: string
@@ -304,7 +306,8 @@ export type WarehouseInventoryPoolRow = {
   currentShortageQtyTon: string
   futureShortageQtyTon: string
   nearestShortageDate: string | null
-  riskLevel: 'critical' | 'warning' | 'ok'
+  riskLevel: 'critical' | 'warning' | 'unknown' | 'ok'
+  forecastKnown?: boolean
   acceptedCustomers: WarehouseInventoryCustomer[]
   demandCustomers: WarehouseInventoryDemandCustomer[]
   demandCustomerCount: number
@@ -318,6 +321,7 @@ export type WarehouseInventoryOverview = {
   horizonEnd: string
   planModel?: PlanModel
   planModelLabel?: string
+  transitSnapshotAvailable?: boolean
   summary: WarehouseInventorySummary
   pools: WarehouseInventoryPoolRow[]
   rows: WarehouseInventoryRow[]

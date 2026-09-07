@@ -22,6 +22,16 @@ async function login(app: Parameters<typeof request.agent>[0], username: string,
   return agent
 }
 
+// Supply calculations in these scenarios assume a confirmed schedule with no arrivals.
+// Missing-schedule behavior is covered separately by calculationServiceBaseline.test.ts.
+async function confirmEmptyTransitSchedule(pool: Queryable) {
+  if ((await pool.query('select id from shipment_schedule_snapshots where is_current = true')).rows.length) return
+  await pool.query(`insert into shipment_schedule_snapshots
+    (id, snapshot_date, schedule_year, template_id, template_name, template_rules, file_sha256, is_current, confirmed_by)
+    values ('CALC-EMPTY-SCHEDULE', '2026-04-30', 2026, 'INV-IMPORT-TPL-AASTAR',
+      'Calculation empty schedule', '{}'::jsonb, 'fixture-calc-empty', true, 'USER-ADMIN')`)
+}
+
 describe('calculation flow', () => {
   it('does not count marker-only inventory-entered shipments as pending calculation supply', async () => {
     const { app, pool } = await createSeededTestApp()
@@ -36,15 +46,15 @@ describe('calculation flow', () => {
     await pool.query(
       `insert into inventories
          (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton,
-          allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, status)
-       values ('INV-CALC-MARKER', 'WH-001', 'SKU-001', 16, 16, 0, 0, 0, 'normal')`,
+          allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, balance_date, status)
+       values ('INV-CALC-MARKER', 'WH-001', 'SKU-001', 16, 16, 0, 0, 0, '2026-05-31', 'normal')`,
     )
     await pool.query(
       `insert into inventory_snapshots
          (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton,
           safety_stock_qty_ton, balance_date, snapshot_at, source)
        values ('SNAP-CALC-MARKER', 'WH-001', 'SKU-001', 16, 0, 0, 0,
-        '2026-06-01', '2026-06-01T08:00:00Z', 'shipment:SHIP-CALC-MARKER')`,
+        '2026-05-31', '2026-06-01T08:00:00Z', 'shipment:SHIP-CALC-MARKER')`,
     )
     await pool.query(
       `insert into shipments
@@ -59,6 +69,7 @@ describe('calculation flow', () => {
        values ('ORDER-CALC-MARKER', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-02', 24, 1500, 'posted')`,
     )
 
+    await confirmEmptyTransitSchedule(pool)
     const calculation = await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
     const shortage = await pool.query<{ affected_qty_ton: unknown }>(
       `select affected_qty_ton
@@ -163,9 +174,10 @@ describe('calculation flow', () => {
 
     await agent
       .post('/api/inventories')
-      .send({ id: 'INV-MONTHLY-FIRST-DAY', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 200 })
+      .send({ id: 'INV-MONTHLY-FIRST-DAY', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 200, balanceDate: '2026-05-31' })
       .expect(201)
 
+    await confirmEmptyTransitSchedule(pool)
     await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
     const shortages = await agent.get('/api/shortages').expect(200)
 
@@ -212,9 +224,10 @@ describe('calculation flow', () => {
 
     await agent
       .post('/api/inventories')
-      .send({ id: 'INV-TWO-MODELS', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 200 })
+      .send({ id: 'INV-TWO-MODELS', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 200, balanceDate: '2026-05-31' })
       .expect(201)
 
+    await confirmEmptyTransitSchedule(pool)
     await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
 
     const modelCounts = await pool.query<{ plan_model: string; count: string }>(
@@ -319,6 +332,7 @@ describe('calculation flow', () => {
     }
 
     try {
+      await confirmEmptyTransitSchedule(pool)
       await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
     } finally {
       connectable.connect = originalConnect
@@ -350,6 +364,7 @@ describe('calculation flow', () => {
         ('WRR-AUTO-STALE', 'RUN-STALE-WRR', 'iso_week_linear', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-15', '2026-06-21', 30, 0, 30, 'auto', 'open')`,
     )
 
+    await confirmEmptyTransitSchedule(pool)
     await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
 
     const rows = await pool.query<{ id: string; source: string; status: string }>(
@@ -398,6 +413,7 @@ describe('calculation flow', () => {
       snapshotDate: '2026-06-01',
     })
 
+    await confirmEmptyTransitSchedule(pool)
     await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
     const result = await agent.get('/api/shortage-worklist?customerId=CUST-001&productId=SKU-001').expect(200)
 
@@ -445,11 +461,11 @@ describe('calculation flow', () => {
 
     await agent
       .post('/api/inventories')
-      .send({ id: 'INV-SUB-TWY', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 100 })
+      .send({ id: 'INV-SUB-TWY', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 100, balanceDate: '2026-06-08' })
       .expect(201)
     await agent
       .post('/api/inventories')
-      .send({ id: 'INV-SUB-ZWY', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 80 })
+      .send({ id: 'INV-SUB-ZWY', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 80, balanceDate: '2026-06-08' })
       .expect(201)
 
     await agent
@@ -492,6 +508,7 @@ describe('calculation flow', () => {
       })
       .expect(201)
 
+    await confirmEmptyTransitSchedule(pool)
     await agent.post('/api/calculation/run').send({ today: '2026-06-09' }).expect(200)
 
     const shortages = await agent.get('/api/shortages').expect(200)
@@ -537,9 +554,12 @@ describe('calculation flow', () => {
         ('PCB-NON-SUB-ZWY', 'SKU-002', 'CUST-001')`,
     )
 
+    await agent.post('/api/inventories')
+      .send({ id: 'INV-NON-SUB-BASE', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 0, balanceDate: '2026-06-08' })
+      .expect(201)
     await agent
       .post('/api/inventories')
-      .send({ id: 'INV-NON-SUB-ZWY', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 100 })
+      .send({ id: 'INV-NON-SUB-ZWY', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 100, balanceDate: '2026-06-08' })
       .expect(201)
     await agent
       .post('/api/customer-plans')
@@ -555,6 +575,7 @@ describe('calculation flow', () => {
       })
       .expect(201)
 
+    await confirmEmptyTransitSchedule(pool)
     await agent.post('/api/calculation/run').send({ today: '2026-06-09' }).expect(200)
 
     const shortages = await agent.get('/api/shortages').expect(200)
@@ -605,17 +626,20 @@ describe('calculation flow', () => {
         ('PCS-SUB-SCOPE-OTHER-FAMILY', 'CUST-001', 'SKU-001', 'SKU-SUB-OTHER-FAMILY', 0)`,
     )
 
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-SUB-SCOPE-HIGH', warehouseId: 'WH-001', productId: 'SKU-SUB-PRIORITY', onHandQtyTon: 60 })
+    await agent.post('/api/inventories')
+      .send({ id: 'INV-SUB-SCOPE-BASE', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 0, balanceDate: '2026-06-08' })
       .expect(201)
     await agent
       .post('/api/inventories')
-      .send({ id: 'INV-SUB-SCOPE-LOW', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 60 })
+      .send({ id: 'INV-SUB-SCOPE-HIGH', warehouseId: 'WH-001', productId: 'SKU-SUB-PRIORITY', onHandQtyTon: 60, balanceDate: '2026-06-08' })
       .expect(201)
     await agent
       .post('/api/inventories')
-      .send({ id: 'INV-SUB-SCOPE-OTHER-FAMILY', warehouseId: 'WH-001', productId: 'SKU-SUB-OTHER-FAMILY', onHandQtyTon: 100 })
+      .send({ id: 'INV-SUB-SCOPE-LOW', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 60, balanceDate: '2026-06-08' })
+      .expect(201)
+    await agent
+      .post('/api/inventories')
+      .send({ id: 'INV-SUB-SCOPE-OTHER-FAMILY', warehouseId: 'WH-001', productId: 'SKU-SUB-OTHER-FAMILY', onHandQtyTon: 100, balanceDate: '2026-06-08' })
       .expect(201)
     await agent
       .post('/api/customer-plans')
@@ -631,6 +655,7 @@ describe('calculation flow', () => {
       })
       .expect(201)
 
+    await confirmEmptyTransitSchedule(pool)
     await agent.post('/api/calculation/run').send({ today: '2026-06-09' }).expect(200)
 
     const allocations = await agent.get('/api/allocations').expect(200)
@@ -682,13 +707,16 @@ describe('calculation flow', () => {
         ('PCS-DIRECT-CALC-ASSIGNED', 'CUST-001', 'SKU-001', 'SKU-DIRECT-CALC', 1)`,
     )
 
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-DIRECT-CALC-UNASSIGNED', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 100 })
+    await agent.post('/api/inventories')
+      .send({ id: 'INV-DIRECT-CALC-BASE', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 0, balanceDate: '2026-06-08' })
       .expect(201)
     await agent
       .post('/api/inventories')
-      .send({ id: 'INV-DIRECT-CALC-ASSIGNED', warehouseId: 'WH-001', productId: 'SKU-DIRECT-CALC', onHandQtyTon: 40 })
+      .send({ id: 'INV-DIRECT-CALC-UNASSIGNED', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 100, balanceDate: '2026-06-08' })
+      .expect(201)
+    await agent
+      .post('/api/inventories')
+      .send({ id: 'INV-DIRECT-CALC-ASSIGNED', warehouseId: 'WH-001', productId: 'SKU-DIRECT-CALC', onHandQtyTon: 40, balanceDate: '2026-06-08' })
       .expect(201)
     await agent
       .post('/api/customer-plans')
@@ -704,6 +732,7 @@ describe('calculation flow', () => {
       })
       .expect(201)
 
+    await confirmEmptyTransitSchedule(pool)
     await agent.post('/api/calculation/run').send({ today: '2026-06-09' }).expect(200)
 
     const allocations = await agent.get('/api/allocations').expect(200)
@@ -726,7 +755,7 @@ describe('calculation flow', () => {
   })
 
   it('alerts when an active customer plan becomes invalid before calculation', async () => {
-    const { app } = await createSeededTestApp()
+    const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
     await agent
@@ -744,6 +773,7 @@ describe('calculation flow', () => {
       .expect(201)
     await agent.delete('/api/product-customer-bindings/PCB-SKU-001-CUST-001').expect(200)
 
+    await confirmEmptyTransitSchedule(pool)
     await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
     const allocations = await agent.get('/api/allocations').expect(200)
     const alerts = await agent.get('/api/alerts').expect(200)
@@ -774,13 +804,14 @@ describe('calculation flow', () => {
     await setHistoricalPlanReserveFixture(pool, 'PLAN-SAFETY-001', 110)
     await agent
       .post('/api/inventories')
-      .send({ id: 'INV-SAFETY-DEFAULT', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 95 })
+      .send({ id: 'INV-SAFETY-DEFAULT', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 95, balanceDate: '2026-05-31' })
       .expect(201)
     await agent
       .post('/api/inventories')
-      .send({ id: 'INV-SAFETY-BACKUP', warehouseId: 'WH-002', productId: 'SKU-001', onHandQtyTon: 1000 })
+      .send({ id: 'INV-SAFETY-BACKUP', warehouseId: 'WH-002', productId: 'SKU-001', onHandQtyTon: 1000, balanceDate: '2026-05-31' })
       .expect(201)
 
+    await confirmEmptyTransitSchedule(pool)
     await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
     const result = await agent.get('/api/shortage-worklist?customerId=CUST-001&productId=SKU-001').expect(200)
     const allocations = await agent.get('/api/allocations').expect(200)
@@ -808,11 +839,11 @@ describe('calculation flow', () => {
 
     await agent
       .post('/api/inventories')
-      .send({ id: 'INV-RUNWAY', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 100 })
+      .send({ id: 'INV-RUNWAY', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 100, balanceDate: '2026-04-30' })
       .expect(201)
     await agent
       .post('/api/inventories')
-      .send({ id: 'INV-OVERSTOCK', warehouseId: 'WH-003', productId: 'SKU-001', onHandQtyTon: 600 })
+      .send({ id: 'INV-OVERSTOCK', warehouseId: 'WH-003', productId: 'SKU-001', onHandQtyTon: 600, balanceDate: '2026-04-30' })
       .expect(201)
     await createCustomerOrder(pool, 'USER-ADMIN', {
       customerId: 'CUST-001',
@@ -841,6 +872,7 @@ describe('calculation flow', () => {
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 64 }],
       })
       .expect(201)
+    await confirmEmptyTransitSchedule(pool)
     await agent.post('/api/calculation/run').send({ today: '2026-05-01' }).expect(200)
 
     const alerts = await agent.get('/api/alerts').expect(200)

@@ -34,7 +34,12 @@ import {
   Panel,
   SelectField,
   Stack,
+  TableControlSummary,
+  TableFilterNumber,
+  TableFilterSelect,
   TextAction,
+  type DataTableColumn,
+  type TableFilterChip,
   useXlsxImport,
 } from '../../components/Primitives'
 import { useConfirmDialog } from '@trada/ui/surfaces'
@@ -56,6 +61,19 @@ import {
   resolveUniqueBoxQtyFromTon,
 } from '../../productQuantity'
 import { pruneSelection, toggleAllSelection, toggleSelection } from '../../demandBulkSelection'
+import { createPlanAchievementReader, type PlanAchievement } from './planAchievement'
+import {
+  defaultPlanTableSorts,
+  filterAndSortPlanRows,
+  isPlanTableFilterActive,
+  planTableStateUpdates,
+  readPlanTableState,
+  type PlanTableFilters,
+  type PlanTableRow,
+  type PlanTableSortField,
+} from '../../planTableControls'
+import { isNumberFilterActive } from '../../tableColumnFilters'
+import { createTableSortChips, moveTableSort, nextTableSort, removeTableSort, sameTableSortStack, tableSortLabelFromColumns } from '../../tableControls'
 
 type PlanForm = {
   productId: string
@@ -91,13 +109,7 @@ type TemplateImportSummary = {
   errorRows: number
 }
 
-type SavedPlanFilters = {
-  productId: string
-  month: string
-  warehouseId: string
-}
-
-type SavedPlanWarehouseRow = Record<string, unknown> & {
+type FlatPlanWarehouseRow = {
   id: string
   planId: string
   plan: CustomerPlanRow
@@ -113,30 +125,7 @@ type PlanActionMenuState = {
   keyboardTriggered?: boolean
 }
 
-const savedPlanFilterKeys = {
-  productId: 'planProductId',
-  month: 'planMonth',
-  warehouseId: 'planWarehouseId',
-} as const
-
-function readSavedPlanFilters(): SavedPlanFilters {
-  const params = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search)
-  return {
-    productId: params.get(savedPlanFilterKeys.productId) ?? '',
-    month: params.get(savedPlanFilterKeys.month) ?? '',
-    warehouseId: params.get(savedPlanFilterKeys.warehouseId) ?? '',
-  }
-}
-
-function savedPlanFilterUpdates(filters: SavedPlanFilters) {
-  return {
-    [savedPlanFilterKeys.productId]: filters.productId || null,
-    [savedPlanFilterKeys.month]: filters.month || null,
-    [savedPlanFilterKeys.warehouseId]: filters.warehouseId || null,
-  }
-}
-
-function flatPlanWarehouseRows(planRows: CustomerPlanRow[]): SavedPlanWarehouseRow[] {
+function flatPlanWarehouseRows(planRows: CustomerPlanRow[]): FlatPlanWarehouseRow[] {
   return planRows.flatMap((plan) => {
     const splits = plan.splits.length ? plan.splits : [null]
     return splits.map((split, index) => ({
@@ -266,6 +255,7 @@ export function PlanEntrySection({
   user,
   customerId,
   canEdit = true,
+  canReadOrders = false,
   onHeaderActions,
   onOpenPlanAmplification,
 }: {
@@ -274,6 +264,7 @@ export function PlanEntrySection({
   user?: User
   customerId: string
   canEdit?: boolean
+  canReadOrders?: boolean
   onHeaderActions?: (actions: ReactNode) => void
   onOpenPlanAmplification?: (target: { planId?: string; customerId?: string }) => void
 }) {
@@ -301,7 +292,7 @@ export function PlanEntrySection({
   const [bulkPlanTarget, setBulkPlanTarget] = useState<'current' | 'expired' | null>(null)
   const [bulkPlanEditIds, setBulkPlanEditIds] = useState<string[]>([])
   const [bulkPlanEditForm, setBulkPlanEditForm] = useState<BulkPlanEditForm>({ planStartDate: '', planEndDate: '' })
-  const [savedPlanFilters, setSavedPlanFilters] = useState<SavedPlanFilters>(readSavedPlanFilters)
+  const [planTableState, setPlanTableState] = useState(readPlanTableState)
   const [planActionMenu, setPlanActionMenu] = useState<PlanActionMenuState | null>(null)
   const planActionMenuRef = useRef<HTMLDivElement | null>(null)
   const planActionMenuId = useId()
@@ -364,6 +355,10 @@ export function PlanEntrySection({
     () => planRowsForCustomerScope(data.customerPlans, customerId),
     [customerId, data.customerPlans],
   )
+  const planAchievementReader = useMemo(
+    () => createPlanAchievementReader(data.actualPickups, canReadOrders),
+    [canReadOrders, data.actualPickups],
+  )
   const currentPlanRows = useMemo(
     () => prioritizeCustomerRows(customerPlanRows
       .filter((row) => row.lifecycleStatus !== 'expired')
@@ -382,6 +377,12 @@ export function PlanEntrySection({
       .filter((row) => productIds.has(row.id))
       .map((row) => ({ value: row.id, label: `${row.product_name}${row.specification ? ` ${row.specification}` : ''}` }))
   }, [customerPlanRows, data.products])
+  const savedPlanCustomerOptions = useMemo(() => {
+    const customerIds = new Set(customerPlanRows.map((row) => row.customerId))
+    return data.customers
+      .filter((row) => customerIds.has(row.id))
+      .map((row) => ({ value: row.id, label: row.customer_name }))
+  }, [customerPlanRows, data.customers])
   const savedPlanMonthOptions = useMemo(() => {
     const months = [...new Set(customerPlanRows.map((row) => row.planStartDate.slice(0, 7)))].sort().reverse()
     return months.map((month) => ({
@@ -395,6 +396,13 @@ export function PlanEntrySection({
       .filter((row) => warehouseIds.has(row.id))
       .map((row) => ({ value: row.id, label: row.warehouse_name }))
   }, [customerPlanRows, data.warehouses])
+  const savedPlanLifecycleOptions = useMemo(() => {
+    const statuses = [...new Set(customerPlanRows.map((row) => row.lifecycleStatus ?? 'unknown'))]
+    return statuses.map((value) => ({
+      value,
+      label: value === 'unknown' ? '待确认' : optionLabel(planLifecycleOptions, value),
+    }))
+  }, [customerPlanRows])
   const currentPlanIds = useMemo(() => currentPlanRows.map((row) => row.id), [currentPlanRows])
   const expiredPlanIds = useMemo(() => expiredPlanRows.map((row) => row.id), [expiredPlanRows])
   const currentPlanIdSet = useMemo(() => new Set(currentPlanIds), [currentPlanIds])
@@ -460,19 +468,29 @@ export function PlanEntrySection({
   }, [canEdit])
 
   useEffect(() => {
-    const validFilters = {
-      productId: savedPlanProductOptions.some((option) => option.value === savedPlanFilters.productId) ? savedPlanFilters.productId : '',
-      month: savedPlanMonthOptions.some((option) => option.value === savedPlanFilters.month) ? savedPlanFilters.month : '',
-      warehouseId: savedPlanWarehouseOptions.some((option) => option.value === savedPlanFilters.warehouseId) ? savedPlanFilters.warehouseId : '',
+    const knownValues = {
+      customerIds: new Set(savedPlanCustomerOptions.map((option) => option.value)),
+      productIds: new Set(savedPlanProductOptions.map((option) => option.value)),
+      months: new Set(savedPlanMonthOptions.map((option) => option.value)),
+      warehouseIds: new Set(savedPlanWarehouseOptions.map((option) => option.value)),
+      lifecycleStatuses: new Set(savedPlanLifecycleOptions.map((option) => option.value)),
     }
-    if (Object.keys(validFilters).some((key) => validFilters[key as keyof SavedPlanFilters] !== savedPlanFilters[key as keyof SavedPlanFilters])) {
-      setSavedPlanFilters(validFilters)
+    const normalizedFilters: PlanTableFilters = {
+      ...planTableState.filters,
+      customerIds: planTableState.filters.customerIds.filter((value) => knownValues.customerIds.has(value)),
+      productIds: planTableState.filters.productIds.filter((value) => knownValues.productIds.has(value)),
+      months: planTableState.filters.months.filter((value) => knownValues.months.has(value)),
+      warehouseIds: planTableState.filters.warehouseIds.filter((value) => knownValues.warehouseIds.has(value)),
+      lifecycleStatuses: planTableState.filters.lifecycleStatuses.filter((value) => knownValues.lifecycleStatuses.has(value)),
     }
-    replaceSearchParams(savedPlanFilterUpdates(validFilters))
-  }, [savedPlanFilters, savedPlanProductOptions, savedPlanMonthOptions, savedPlanWarehouseOptions])
+    if (JSON.stringify(normalizedFilters) !== JSON.stringify(planTableState.filters)) {
+      setPlanTableState((current) => ({ ...current, filters: normalizedFilters }))
+    }
+    replaceSearchParams(planTableStateUpdates(normalizedFilters, planTableState.sort))
+  }, [planTableState, savedPlanCustomerOptions, savedPlanLifecycleOptions, savedPlanMonthOptions, savedPlanProductOptions, savedPlanWarehouseOptions])
 
   useEffect(() => {
-    const restoreFilters = () => setSavedPlanFilters(readSavedPlanFilters())
+    const restoreFilters = () => setPlanTableState(readPlanTableState())
     window.addEventListener('popstate', restoreFilters)
     return () => window.removeEventListener('popstate', restoreFilters)
   }, [])
@@ -672,8 +690,7 @@ export function PlanEntrySection({
       <div className="plan-takeover-cell">
         <span>{row.orderHorizon ? `接管至 ${displayDate(row.orderHorizon)}` : '未接管'}</span>
         <small>
-          已转订单 {ton(row.orderedQtyTon ?? 0)} 吨
-          {row.orderFillRatePct == null ? '' : ` · 叫货率 ${row.orderFillRatePct}%`}
+          整份计划已叫货 {ton(row.orderedQtyTon ?? 0)} 吨
         </small>
       </div>
     )
@@ -689,11 +706,20 @@ export function PlanEntrySection({
   function planMetrics(split: CustomerPlanRow['splits'][number] | null, plan: CustomerPlanRow) {
     const persistedPct = Number(plan.amplificationPct ?? 100)
     const amplificationPct = Number.isFinite(persistedPct) && persistedPct >= 100 ? persistedPct : 100
+    const originalQuantity = split && split.splitQtyTon !== undefined && split.splitQtyTon !== null && split.splitQtyTon !== ''
+      ? Number(split.splitQtyTon)
+      : null
+    const originalQtyTon = originalQuantity !== null && Number.isFinite(originalQuantity) ? originalQuantity : null
     const hasRemainingQuantity = split?.remainingQtyTon !== undefined && split?.remainingQtyTon !== null && split?.remainingQtyTon !== ''
     const remainingQtyTon = hasRemainingQuantity ? n(split?.remainingQtyTon) : null
     const extraQtyTon = remainingQtyTon === null ? null : Number((remainingQtyTon * (amplificationPct / 100 - 1)).toFixed(6))
     return {
-      original: split ? ton(split.splitQtyTon) : '待拆分',
+      originalQtyTon,
+      remainingQtyTon,
+      adjustedQtyTon: remainingQtyTon === null || extraQtyTon === null ? null : remainingQtyTon + extraQtyTon,
+      extraQtyTon,
+      amplificationPct,
+      original: split ? originalQtyTon === null ? '待确认' : ton(originalQtyTon) : '待拆分',
       remaining: remainingQtyTon === null ? '待确认' : ton(remainingQtyTon),
       adjusted: remainingQtyTon === null || extraQtyTon === null ? '待确认' : ton(remainingQtyTon + extraQtyTon),
       extra: extraQtyTon === null ? '待确认' : `+${ton(extraQtyTon)}`,
@@ -747,23 +773,120 @@ export function PlanEntrySection({
   }
 
   function renderPlanTable(planRows: CustomerPlanRow[], empty: string, target: 'current' | 'expired') {
-    const matchingRows = flatPlanWarehouseRows(planRows).filter((row) => {
-      if (savedPlanFilters.productId && row.plan.productId !== savedPlanFilters.productId) return false
-      if (savedPlanFilters.month && row.plan.planStartDate.slice(0, 7) !== savedPlanFilters.month) return false
-      if (savedPlanFilters.warehouseId && row.split?.warehouseId !== savedPlanFilters.warehouseId) return false
-      return true
-    })
-    const firstVisiblePlanRows = new Set<string>()
-    const tableRows = matchingRows.map((row) => {
-      const isPlanFirstRow = !firstVisiblePlanRows.has(row.planId)
-      firstVisiblePlanRows.add(row.planId)
-      return { ...row, isPlanFirstRow }
-    })
+    const tableRows = filterAndSortPlanRows(
+      flatPlanWarehouseRows(planRows).map((row): PlanTableRow => {
+        const metrics = planMetrics(row.split, row.plan)
+        const achievement = planAchievementReader.forSplit(row.plan, row.split)
+        return {
+          ...row,
+          customerName: data.customers.find((customer) => customer.id === row.plan.customerId)?.customer_name ?? '客户待确认',
+          productName: productName(data, row.plan.productId),
+          warehouseName: row.split ? warehouseName(data, row.split.warehouseId) : '尚未拆分',
+          lifecycleStatus: row.plan.lifecycleStatus ?? 'unknown',
+          originalQtyTon: metrics.originalQtyTon,
+          remainingQtyTon: metrics.remainingQtyTon,
+          adjustedQtyTon: metrics.adjustedQtyTon,
+          extraQtyTon: metrics.extraQtyTon,
+          amplificationPct: metrics.amplificationPct,
+          achievementOriginalQtyTon: achievement.originalQtyTon,
+          achievementOrderedQtyTon: achievement.orderedQtyTon,
+          achievementRatePct: achievement.ratePct,
+        }
+      }),
+      planTableState,
+    )
     const visibleIds = [...new Set(tableRows.map((row) => row.planId))]
+    const selectionRowIds = new Set<string>()
+    const seenSelectedPlanIds = new Set<string>()
+    for (const row of tableRows) {
+      if (seenSelectedPlanIds.has(row.planId)) continue
+      seenSelectedPlanIds.add(row.planId)
+      selectionRowIds.add(row.id)
+    }
     const selectedIds = selectedPlanIdsFor(target).filter((id) => visibleIds.includes(id))
     const selectedIdSet = new Set(selectedIds)
     const allSelected = visibleIds.length > 0 && selectedIds.length === visibleIds.length
     const isBatchMode = planBatchMode[target]
+    const hasPlanControls = isPlanTableFilterActive(planTableState.filters) || !sameTableSortStack(planTableState.sort, defaultPlanTableSorts)
+    const achievementSummary = planAchievementReader.summary(tableRows.map((row) => ({ plan: row.plan, split: row.split })))
+    const sumVisibleMetric = (key: 'originalQtyTon' | 'remainingQtyTon' | 'adjustedQtyTon' | 'extraQtyTon') => {
+      if (!tableRows.length) return '—'
+      const values = tableRows.map((row) => row[key])
+      if (values.some((value) => value === null)) return '待确认'
+      return `${ton(values.reduce<number>((sum, value) => sum + (value ?? 0), 0))} 吨`
+    }
+    const updateFilters = (updater: (current: PlanTableFilters) => PlanTableFilters) => {
+      setPlanTableState((current) => ({ ...current, filters: updater(current.filters) }))
+    }
+    const numberFilterLabel = (label: string, filter: PlanTableFilters['originalQtyTon']) => {
+      if (!filter) return ''
+      if (filter.op === 'empty') return `${label}：为空`
+      if (filter.op === 'between') return `${label}：${filter.min || '不限'} 至 ${filter.max || '不限'}`
+      const prefix = filter.op === 'gte' ? '≥' : filter.op === 'lte' ? '≤' : '='
+      return `${label}：${prefix}${filter.value ?? ''}`
+    }
+    const activeFilters: TableFilterChip[] = [
+      planTableState.filters.customerIds.length ? { key: 'customer', label: `客户：${planTableState.filters.customerIds.map((value) => savedPlanCustomerOptions.find((option) => option.value === value)?.label ?? value).join('、')}`, onClear: () => updateFilters((current) => ({ ...current, customerIds: [] })) } : null,
+      planTableState.filters.productIds.length ? { key: 'product', label: `SKU：${planTableState.filters.productIds.map((value) => savedPlanProductOptions.find((option) => option.value === value)?.label ?? value).join('、')}`, onClear: () => updateFilters((current) => ({ ...current, productIds: [] })) } : null,
+      planTableState.filters.months.length ? { key: 'month', label: `月份：${planTableState.filters.months.map((value) => savedPlanMonthOptions.find((option) => option.value === value)?.label ?? value).join('、')}`, onClear: () => updateFilters((current) => ({ ...current, months: [] })) } : null,
+      planTableState.filters.warehouseIds.length ? { key: 'warehouse', label: `仓库：${planTableState.filters.warehouseIds.map((value) => savedPlanWarehouseOptions.find((option) => option.value === value)?.label ?? value).join('、')}`, onClear: () => updateFilters((current) => ({ ...current, warehouseIds: [] })) } : null,
+      planTableState.filters.lifecycleStatuses.length ? { key: 'lifecycle', label: `状态：${planTableState.filters.lifecycleStatuses.map((value) => savedPlanLifecycleOptions.find((option) => option.value === value)?.label ?? value).join('、')}`, onClear: () => updateFilters((current) => ({ ...current, lifecycleStatuses: [] })) } : null,
+      isNumberFilterActive(planTableState.filters.originalQtyTon) ? { key: 'original', label: numberFilterLabel('原始计划', planTableState.filters.originalQtyTon), onClear: () => updateFilters((current) => ({ ...current, originalQtyTon: null })) } : null,
+      isNumberFilterActive(planTableState.filters.remainingQtyTon) ? { key: 'remaining', label: numberFilterLabel('剩余计划', planTableState.filters.remainingQtyTon), onClear: () => updateFilters((current) => ({ ...current, remainingQtyTon: null })) } : null,
+      isNumberFilterActive(planTableState.filters.amplificationPct) ? { key: 'amplification', label: numberFilterLabel('放大比例', planTableState.filters.amplificationPct), onClear: () => updateFilters((current) => ({ ...current, amplificationPct: null })) } : null,
+      isNumberFilterActive(planTableState.filters.adjustedQtyTon) ? { key: 'adjusted', label: numberFilterLabel('调整后剩余', planTableState.filters.adjustedQtyTon), onClear: () => updateFilters((current) => ({ ...current, adjustedQtyTon: null })) } : null,
+      isNumberFilterActive(planTableState.filters.extraQtyTon) ? { key: 'extra', label: numberFilterLabel('放大新增', planTableState.filters.extraQtyTon), onClear: () => updateFilters((current) => ({ ...current, extraQtyTon: null })) } : null,
+      isNumberFilterActive(planTableState.filters.achievementRatePct) ? { key: 'achievement', label: numberFilterLabel('计划达成率', planTableState.filters.achievementRatePct), onClear: () => updateFilters((current) => ({ ...current, achievementRatePct: null })) } : null,
+    ].filter((filter): filter is TableFilterChip => Boolean(filter))
+    const achievementLabel = (achievement: PlanAchievement, row: PlanTableRow) => {
+      if (achievement.reason === 'orders_permission') return <span className="muted">需订单查看权限</span>
+      if (achievement.reason === 'missing_data') return <span className="muted">待确认</span>
+      if (achievement.ratePct === null) return <span className="muted">无计划基数</span>
+      const phase = row.plan.planEndDate < todayLocalDate() ? '全周期' : '截至目前'
+      return (
+        <div className="plan-takeover-cell" title="按客户叫货订单统计；订单按出货日期落在完整计划周期内归属，包含已登记的未来出货日期，不等于实际发货；分母为原始计划，不含放大。">
+          <strong>{achievement.ratePct.toLocaleString('zh-CN', { maximumFractionDigits: 1 })}%</strong>
+          <small>{phase} · 已叫货 {ton(achievement.orderedQtyTon)} / 原始计划 {ton(achievement.originalQtyTon)} 吨</small>
+        </div>
+      )
+    }
+    const summaryAchievementLabel = () => {
+      if (achievementSummary.reason === 'orders_permission') return '需订单查看权限'
+      if (achievementSummary.reason === 'missing_data') return '待确认'
+      if (achievementSummary.ratePct === null) return '无计划基数'
+      return `${achievementSummary.ratePct.toLocaleString('zh-CN', { maximumFractionDigits: 1 })}% · ${ton(achievementSummary.orderedQtyTon)} / ${ton(achievementSummary.originalQtyTon)} 吨`
+    }
+    const tableColumns: Array<DataTableColumn<PlanTableRow>> = [
+      ...(canEdit && isBatchMode ? [{ key: 'select', title: '选择', width: 'compact-control' as const, render: (planRow: PlanTableRow) => (
+        selectionRowIds.has(planRow.id)
+          ? <Checkbox ariaLabel={`选择客户计划：${planRow.customerName} · ${formatPlanPeriod(planRow.plan.planStartDate, planRow.plan.planEndDate)} · ${planRow.productName}`} checked={selectedIdSet.has(planRow.planId)} disabled={Boolean(editingPlan) || Boolean(bulkPlanTarget)} onCheckedChange={() => setSelectedPlanIds(target, (current) => toggleSelection(current, planRow.planId))} />
+          : <span className="plan-selection-placeholder" aria-hidden="true" />
+      ) }] : []),
+      {
+        key: 'plan', title: '客户 / 计划', width: 'identity', sortField: 'customer', footer: '合计',
+        filterActive: Boolean(planTableState.filters.customerIds.length || planTableState.filters.productIds.length || planTableState.filters.months.length),
+        filterControl: (
+          <div className="table-filter-stack">
+            <TableFilterSelect label="筛选客户" value={planTableState.filters.customerIds} onChange={(customerIds) => updateFilters((current) => ({ ...current, customerIds }))} options={savedPlanCustomerOptions} allLabel="全部客户" allowMultiSelect />
+            <TableFilterSelect label="筛选 SKU" value={planTableState.filters.productIds} onChange={(productIds) => updateFilters((current) => ({ ...current, productIds }))} options={savedPlanProductOptions} allLabel="全部 SKU" allowMultiSelect />
+            <TableFilterSelect label="筛选月份" value={planTableState.filters.months} onChange={(months) => updateFilters((current) => ({ ...current, months }))} options={savedPlanMonthOptions} allLabel="全部月份" allowMultiSelect />
+          </div>
+        ),
+        render: (planRow) => {
+          if (!planRow.isPlanFirstRow) return null
+          const product = data.products.find((productRow) => productRow.id === planRow.plan.productId)
+          return <div className="plan-identity-cell"><strong className="plan-customer-name">{planRow.customerName}</strong><span>{formatPlanPeriod(planRow.plan.planStartDate, planRow.plan.planEndDate)}</span><span className="plan-product-name">{planRow.productName}{product?.specification ? <small>· {product.specification}</small> : null}</span></div>
+        },
+      },
+      { key: 'warehouse', title: '仓库', groupTitle: '大仓拆分', width: 'identity', sortField: 'warehouse', filterActive: Boolean(planTableState.filters.warehouseIds.length), filterControl: <TableFilterSelect label="筛选仓库" value={planTableState.filters.warehouseIds} onChange={(warehouseIds) => updateFilters((current) => ({ ...current, warehouseIds }))} options={savedPlanWarehouseOptions} allLabel="全部仓库" allowMultiSelect />, render: (planRow) => planRow.warehouseName },
+      { key: 'original', title: '原始计划', titleContent: <>原始计划 <small className="plan-metric-unit">吨</small></>, groupTitle: '大仓拆分', width: 'quantity', sortField: 'original', filterActive: isNumberFilterActive(planTableState.filters.originalQtyTon), filterControl: <TableFilterNumber value={planTableState.filters.originalQtyTon} onChange={(originalQtyTon) => updateFilters((current) => ({ ...current, originalQtyTon }))} />, footer: sumVisibleMetric('originalQtyTon'), render: (planRow) => planMetrics(planRow.split, planRow.plan).original },
+      { key: 'remaining', title: '剩余计划', titleContent: <>剩余计划 <small className="plan-metric-unit">吨</small></>, groupTitle: '放大预测', width: 'quantity', sortField: 'remaining', filterActive: isNumberFilterActive(planTableState.filters.remainingQtyTon), filterControl: <TableFilterNumber value={planTableState.filters.remainingQtyTon} onChange={(remainingQtyTon) => updateFilters((current) => ({ ...current, remainingQtyTon }))} />, footer: sumVisibleMetric('remainingQtyTon'), render: (planRow) => planMetrics(planRow.split, planRow.plan).remaining },
+      { key: 'ratio', title: '放大比例', titleContent: <>放大比例 <small className="plan-metric-unit">%</small></>, groupTitle: '放大预测', width: 'quantity', sortField: 'amplification', filterActive: isNumberFilterActive(planTableState.filters.amplificationPct), filterControl: <TableFilterNumber value={planTableState.filters.amplificationPct} onChange={(amplificationPct) => updateFilters((current) => ({ ...current, amplificationPct }))} />, render: (planRow) => { const label = `${(planRow.amplificationPct ?? 100).toLocaleString('zh-CN', { maximumFractionDigits: 2 })}%`; return onOpenPlanAmplification ? <TextAction onClick={() => onOpenPlanAmplification({ planId: planRow.plan.id, customerId: planRow.plan.customerId })}>{label}</TextAction> : label } },
+      { key: 'adjusted', title: '调整后剩余', titleContent: <>调整后剩余 <small className="plan-metric-unit">吨</small></>, groupTitle: '放大预测', width: 'quantity', sortField: 'adjusted', filterActive: isNumberFilterActive(planTableState.filters.adjustedQtyTon), filterControl: <TableFilterNumber value={planTableState.filters.adjustedQtyTon} onChange={(adjustedQtyTon) => updateFilters((current) => ({ ...current, adjustedQtyTon }))} />, footer: sumVisibleMetric('adjustedQtyTon'), render: (planRow) => planMetrics(planRow.split, planRow.plan).adjusted },
+      { key: 'extra', title: '放大新增', titleContent: <>放大新增 <small className="plan-metric-unit">吨</small></>, groupTitle: '放大预测', width: 'quantity', sortField: 'extra', filterActive: isNumberFilterActive(planTableState.filters.extraQtyTon), filterControl: <TableFilterNumber value={planTableState.filters.extraQtyTon} onChange={(extraQtyTon) => updateFilters((current) => ({ ...current, extraQtyTon }))} />, footer: sumVisibleMetric('extraQtyTon'), render: (planRow) => planMetrics(planRow.split, planRow.plan).extra },
+      { key: 'lifecycle', title: '状态 / 接管', groupTitle: '状态', width: 'status', sortField: 'lifecycle', filterActive: Boolean(planTableState.filters.lifecycleStatuses.length), filterControl: <TableFilterSelect label="筛选状态" value={planTableState.filters.lifecycleStatuses} onChange={(lifecycleStatuses) => updateFilters((current) => ({ ...current, lifecycleStatuses }))} options={savedPlanLifecycleOptions} allLabel="全部状态" allowMultiSelect />, render: (planRow) => planRow.isPlanFirstRow ? <div className="plan-identity-cell">{lifecycleCell(planRow.plan)}{takeoverCell(planRow.plan)}</div> : null },
+      { key: 'achievement', title: '计划达成率', titleContent: <>计划达成率 <small className="plan-metric-unit">%</small></>, groupTitle: '状态', width: 'wide-content', sortField: 'achievement', filterActive: isNumberFilterActive(planTableState.filters.achievementRatePct), filterControl: <TableFilterNumber value={planTableState.filters.achievementRatePct} onChange={(achievementRatePct) => updateFilters((current) => ({ ...current, achievementRatePct }))} />, footer: summaryAchievementLabel(), render: (planRow) => achievementLabel(planAchievementReader.forSplit(planRow.plan, planRow.split), planRow) },
+    ]
     return (
       <div className="plan-table-mode">
         {canEdit ? (
@@ -780,11 +903,27 @@ export function PlanEntrySection({
             {isBatchMode ? <span className="plan-table-mode__hint">仅支持批量修改；计划删除请在飞书完成后同步。</span> : null}
           </div>
         ) : null}
+        {hasPlanControls ? (
+          <div className="plan-table-mode__actions">
+            <Button onClick={() => setPlanTableState({ filters: { ...readPlanTableState('').filters }, sort: defaultPlanTableSorts })}>清除筛选和排序</Button>
+          </div>
+        ) : null}
         <DataTable
         ariaLabel={target === 'current' ? '已保存计划' : '历史计划'}
-        rows={tableRows}
-        empty={empty}
+        rows={tableRows as Record<string, unknown>[]}
+        empty={hasPlanControls ? '没有匹配结果，请调整筛选条件' : empty}
+        controlMode
+        sort={planTableState.sort}
+        onSort={(field) => setPlanTableState((current) => ({ ...current, sort: nextTableSort(current.sort, field as PlanTableSortField) }))}
         controlsPosition="bottom"
+        controlSummary={(
+          <TableControlSummary
+            sortLabel={tableSortLabelFromColumns(planTableState.sort, tableColumns)}
+            sortChips={createTableSortChips(planTableState.sort, tableColumns, (field) => setPlanTableState((current) => ({ ...current, sort: removeTableSort(current.sort, field) })))}
+            onSortReorder={(fromIndex, toIndex) => setPlanTableState((current) => ({ ...current, sort: moveTableSort(current.sort, fromIndex, toIndex) }))}
+            filters={activeFilters}
+          />
+        )}
         bulkSelection={canEdit && isBatchMode ? {
           selectAllLabel: target === 'current' ? '选择全部当前计划' : '选择全部历史计划',
           selectedCount: selectedIds.length,
@@ -801,59 +940,17 @@ export function PlanEntrySection({
           ],
         } : undefined}
         rowClassName={(row) => {
-          const planRow = row as SavedPlanWarehouseRow
+          const planRow = row as PlanTableRow
           return [
             planRow.plan.lifecycleStatus === 'expired' ? 'data-row--muted' : undefined,
             planRow.isPlanFirstRow ? 'plan-warehouse-row--first' : undefined,
           ].filter(Boolean).join(' ') || undefined
         }}
-        rowPopupState={canOpenPlanActionMenu ? (row) => ({ hasPopup: 'menu', expanded: planActionMenu?.plan.id === (row as SavedPlanWarehouseRow).planId, controls: planActionMenu ? planActionMenuId : undefined }) : undefined}
-        onRowClick={canOpenPlanActionMenu ? (row, meta) => openPlanActionMenu((row as SavedPlanWarehouseRow).plan, meta) : undefined}
-        onRowContextMenu={canOpenPlanActionMenu ? (row, meta?: DataTableRowClickMeta) => openPlanActionMenu((row as SavedPlanWarehouseRow).plan, meta) : undefined}
-        columns={[
-          ...(canEdit && isBatchMode ? [{ key: 'select', title: '选择', width: 'compact-control' as const, render: (row: Record<string, unknown>) => {
-            const planRow = row as SavedPlanWarehouseRow
-            return planRow.isPlanFirstRow
-              ? <Checkbox ariaLabel={`选择客户计划：${data.customers.find((customer) => customer.id === planRow.plan.customerId)?.customer_name ?? '客户待确认'} · ${formatPlanPeriod(planRow.plan.planStartDate, planRow.plan.planEndDate)} · ${productName(data, planRow.plan.productId)}`} checked={selectedIdSet.has(planRow.planId)} disabled={Boolean(editingPlan) || Boolean(bulkPlanTarget)} onCheckedChange={() => setSelectedPlanIds(target, (current) => toggleSelection(current, planRow.planId))} />
-              : <span className="plan-selection-placeholder" aria-hidden="true" />
-          } }] : []),
-          { key: 'plan', title: '客户 / 计划', width: 'identity', render: (row) => {
-            const planRow = row as SavedPlanWarehouseRow
-            if (!planRow.isPlanFirstRow) return null
-            const product = data.products.find((productRow) => productRow.id === planRow.plan.productId)
-            return (
-              <div className="plan-identity-cell">
-                <strong className="plan-customer-name">{data.customers.find((customer) => customer.id === planRow.plan.customerId)?.customer_name ?? '客户待确认'}</strong>
-                <span>{formatPlanPeriod(planRow.plan.planStartDate, planRow.plan.planEndDate)}</span>
-                <span className="plan-product-name">{productName(data, planRow.plan.productId)}{product?.specification ? <small>· {product.specification}</small> : null}</span>
-              </div>
-            )
-          } },
-          { key: 'warehouse', title: '仓库', groupTitle: '大仓拆分', width: 'identity', render: (row) => {
-            const planRow = row as SavedPlanWarehouseRow
-            return planRow.split ? warehouseName(data, planRow.split.warehouseId) : '尚未拆分'
-          } },
-          { key: 'original', title: '原始计划', titleContent: <>原始计划 <small className="plan-metric-unit">吨</small></>, groupTitle: '大仓拆分', width: 'quantity', render: (row) => planMetrics((row as SavedPlanWarehouseRow).split, (row as SavedPlanWarehouseRow).plan).original },
-          { key: 'remaining', title: '剩余计划', titleContent: <>剩余计划 <small className="plan-metric-unit">吨</small></>, groupTitle: '放大预测', width: 'quantity', render: (row) => planMetrics((row as SavedPlanWarehouseRow).split, (row as SavedPlanWarehouseRow).plan).remaining },
-          { key: 'ratio', title: '放大比例', titleContent: <>放大比例 <small className="plan-metric-unit">%</small></>, groupTitle: '放大预测', width: 'quantity', render: (row) => {
-            const planRow = row as SavedPlanWarehouseRow
-            const ratio = Number(planRow.plan.amplificationPct ?? 100)
-            const label = `${Number.isFinite(ratio) && ratio >= 100 ? ratio.toLocaleString('zh-CN', { maximumFractionDigits: 2 }) : '100'}%`
-            return onOpenPlanAmplification ? <TextAction onClick={() => onOpenPlanAmplification({ planId: planRow.plan.id, customerId: planRow.plan.customerId })}>{label}</TextAction> : label
-          } },
-          { key: 'adjusted', title: '调整后剩余', titleContent: <>调整后剩余 <small className="plan-metric-unit">吨</small></>, groupTitle: '放大预测', width: 'quantity', render: (row) => planMetrics((row as SavedPlanWarehouseRow).split, (row as SavedPlanWarehouseRow).plan).adjusted },
-          { key: 'extra', title: '放大新增', titleContent: <>放大新增 <small className="plan-metric-unit">吨</small></>, groupTitle: '放大预测', width: 'quantity', render: (row) => planMetrics((row as SavedPlanWarehouseRow).split, (row as SavedPlanWarehouseRow).plan).extra },
-          { key: 'lifecycle', title: '状态 / 接管', groupTitle: '状态', width: 'status', render: (row) => {
-            const planRow = row as SavedPlanWarehouseRow
-            return planRow.isPlanFirstRow ? <div className="plan-identity-cell">{lifecycleCell(planRow.plan)}{takeoverCell(planRow.plan)}</div> : null
-          } },
-        ]}
+        rowPopupState={canOpenPlanActionMenu ? (row) => ({ hasPopup: 'menu', expanded: planActionMenu?.plan.id === (row as PlanTableRow).planId, controls: planActionMenu ? planActionMenuId : undefined }) : undefined}
+        onRowClick={canOpenPlanActionMenu ? (row, meta) => openPlanActionMenu((row as PlanTableRow).plan, meta) : undefined}
+        onRowContextMenu={canOpenPlanActionMenu ? (row, meta?: DataTableRowClickMeta) => openPlanActionMenu((row as PlanTableRow).plan, meta) : undefined}
+        columns={tableColumns as unknown as Array<DataTableColumn<Record<string, unknown>>>}
         />
-        <div className="plan-table-filters" role="group" aria-label={target === 'current' ? '已保存计划筛选' : '历史计划筛选'}>
-          <ChoiceSelectControl label="产品" ariaLabel={target === 'current' ? '筛选计划产品' : '筛选历史计划产品'} selectedValues={savedPlanFilters.productId ? [savedPlanFilters.productId] : []} onSelectedValuesChange={(values) => setSavedPlanFilters((current) => ({ ...current, productId: values[0] ?? '' }))} options={savedPlanProductOptions} allLabel="全部产品" />
-          <ChoiceSelectControl label="月份" ariaLabel={target === 'current' ? '筛选计划月份' : '筛选历史计划月份'} selectedValues={savedPlanFilters.month ? [savedPlanFilters.month] : []} onSelectedValuesChange={(values) => setSavedPlanFilters((current) => ({ ...current, month: values[0] ?? '' }))} options={savedPlanMonthOptions} allLabel="全部月份" />
-          <ChoiceSelectControl label="仓库" ariaLabel={target === 'current' ? '筛选计划仓库' : '筛选历史计划仓库'} selectedValues={savedPlanFilters.warehouseId ? [savedPlanFilters.warehouseId] : []} onSelectedValuesChange={(values) => setSavedPlanFilters((current) => ({ ...current, warehouseId: values[0] ?? '' }))} options={savedPlanWarehouseOptions} allLabel="全部仓库" />
-        </div>
       </div>
     )
   }

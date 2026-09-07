@@ -212,7 +212,7 @@ export async function listInventoryImportTemplates(pool: Queryable): Promise<Inv
   return result.rows.map(templateFromRow)
 }
 
-export async function getInventoryImportTemplate(pool: Queryable, id: string): Promise<InventoryImportTemplate> {
+async function readInventoryImportTemplate(pool: Queryable, id: string): Promise<InventoryImportTemplate> {
   const result = await pool.query<TemplateDbRow>(
     `select id, name, is_default, total_row_policy, sheet_product_mappings, ignored_sheet_names,
             warehouse_column, quantity_column, data_start_row, quantity_unit,
@@ -223,6 +223,21 @@ export async function getInventoryImportTemplate(pool: Queryable, id: string): P
   )
   if (!result.rows[0]) notFound('库存导入模板不存在')
   return templateFromRow(result.rows[0])
+}
+
+export async function getInventoryImportTemplate(pool: Queryable, id: string): Promise<InventoryImportTemplate> {
+  const template = await readInventoryImportTemplate(pool, id)
+  const sourceTargets = new Map<string, string | null>()
+  for (const [source, target] of Object.entries(template.warehouseMappings)) {
+    const normalized = normalizeWarehouseSourceValue(source)
+    // Legacy rows remain listable for repair, but cannot be used for import
+    // when two equivalent source names point to different destinations.
+    if (sourceTargets.has(normalized) && sourceTargets.get(normalized) !== target) {
+      badRequest('模板存在同名来源仓库的冲突映射，请在模板管理中修改规则并保存为新模板')
+    }
+    sourceTargets.set(normalized, target)
+  }
+  return template
 }
 
 export async function createInventoryImportTemplate(
@@ -301,7 +316,7 @@ export async function setDefaultInventoryImportTemplate(
       'update inventory_import_templates set is_default = true, updated_at = now() where id = $1',
       [id],
     )
-    const updated = await getInventoryImportTemplate(client, id)
+    const updated = await readInventoryImportTemplate(client, id)
     await logOperation(client, {
       userId,
       actionType: 'set_default_inventory_import_template',
@@ -320,7 +335,7 @@ export async function deleteInventoryImportTemplate(
   id: string,
 ): Promise<InventoryImportTemplate> {
   return withTransaction(pool, async (client) => {
-    const template = await getInventoryImportTemplate(client, id)
+    const template = await readInventoryImportTemplate(client, id)
     const remaining = await client.query<{ n: number }>(
       'select count(*)::int as n from inventory_import_templates',
     )

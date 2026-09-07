@@ -3,6 +3,7 @@ import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletio
 import { badRequest } from '../../shared/errors.js'
 import { assertCanAccessCustomer, requireAuth, requirePermission, resolveCustomerIdFilter } from '../auth/permissions.js'
 import { getFullMatrix, getFullMatrixDetail, getSkuTrend, parsePlanScenario } from './inspectionService.js'
+import { createSupplyDemandTableRoutes } from './supplyDemandTableRoutes.js'
 
 async function scopedQuery(request: Request) {
   const query: Record<string, unknown> = { ...request.query }
@@ -26,6 +27,7 @@ async function scopedQuery(request: Request) {
 export function createInspectionRoutes() {
   const router = createMutationAwareRouter()
   const readWorkbench = requirePermission('workbench.full_matrix.read')
+  router.use('/inspection/supply-demand-table', createSupplyDemandTableRoutes())
 
   router.get('/inspection/full-matrix', requireAuth, readWorkbench, async (request, response, next) => {
     try {

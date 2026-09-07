@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
+import type { QueryResult, QueryResultRow } from 'pg'
 import {
   DEFAULT_PLAN_MODEL,
   PLAN_MODELS,
@@ -8,8 +9,10 @@ import {
   derivePlanRemainingWindow,
   expandPlanSupplyDemands,
   expandPlanSupplyWeeklyDemands,
+  listPlanSupplyInputs,
   type PlanSupplyInputRow,
 } from './customerPlanService'
+import type { Queryable } from '../../shared/types'
 
 function supplyRow(overrides: Partial<PlanSupplyInputRow> = {}): PlanSupplyInputRow {
   return {
@@ -163,6 +166,9 @@ describe('expandPlanSupplyWeeklyDemands', () => {
   it('emits nothing for fully superseded windows and is deterministic', () => {
     const superseded = supplyRow({ remainingStartDate: null, remainingEndDate: null })
     expect(expandPlanSupplyWeeklyDemands([superseded])).toEqual([])
+    expect(expandPlanSupplyDemands([superseded], 'daily_linear', {
+      outputFrom: '2026-06-10', outputTo: '2026-06-20',
+    })).toEqual([])
     const rows = [supplyRow({ horizon: '2026-06-10', remainingStartDate: '2026-06-11' })]
     expect(expandPlanSupplyWeeklyDemands(rows)).toEqual(expandPlanSupplyWeeklyDemands(rows))
   })
@@ -219,5 +225,96 @@ describe('expandPlanSupplyDemands', () => {
       demandDate: '2026-06-30',
       bufferedQtyTon: 10,
     }))
+  })
+
+  it('clips daily output without changing the whole-plan daily rate', () => {
+    const points = expandPlanSupplyDemands(
+      [supplyRow({ splitQtyTon: 300, bufferedQtyTon: 300 })],
+      'daily_linear',
+      { outputFrom: '2026-06-10', outputTo: '2026-06-12' },
+    )
+
+    expect(points.map((point) => [point.demandDate, point.bufferedQtyTon])).toEqual([
+      ['2026-06-10', 10],
+      ['2026-06-11', 10],
+      ['2026-06-12', 10],
+    ])
+  })
+
+  it('keeps an ISO-week point whole when its demand date is inside the output bound', () => {
+    const points = expandPlanSupplyDemands(
+      [supplyRow({ splitQtyTon: 300, bufferedQtyTon: 300 })],
+      'iso_week_linear',
+      { outputTo: '2026-06-15' },
+    )
+
+    expect(points.map((point) => [point.demandDate, point.bufferedQtyTon])).toEqual([
+      ['2026-06-01', 70],
+      ['2026-06-08', 70],
+      ['2026-06-15', 70],
+    ])
+  })
+
+  it('keeps the remaining days when an explicit output start falls midweek', () => {
+    const points = expandPlanSupplyDemands(
+      [supplyRow({ splitQtyTon: 300, bufferedQtyTon: 300 })],
+      'iso_week_linear',
+      { outputFrom: '2026-06-10', outputTo: '2026-06-12' },
+    )
+
+    expect(points).toEqual([
+      expect.objectContaining({
+        demandDate: '2026-06-10',
+        weekStart: '2026-06-08',
+        weekEnd: '2026-06-14',
+        bufferedQtyTon: 50,
+      }),
+    ])
+  })
+})
+
+describe('listPlanSupplyInputs bounded reads', () => {
+  it('limits plan rows while deriving takeover from complete scoped order history', async () => {
+    const calls: Array<{ text: string; params: unknown[] | undefined }> = []
+    const pool: Queryable = {
+      query: async <T extends QueryResultRow = QueryResultRow>(text: string, params?: unknown[]) => {
+        calls.push({ text, params })
+        if (text.includes('from customer_plan_splits s')) {
+          return {
+            rows: [{
+              split_id: 'SPLIT-001', plan_id: 'PLAN-001', customer_id: 'CUST-001',
+              warehouse_id: 'WH-001', product_id: 'SKU-001', plan_start_date: '2026-06-01',
+              plan_end_date: '2026-06-30', split_qty_ton: '300', buffered_qty_ton: '300',
+              amplification_pct: '100', customer_name: '客户', warehouse_name: '仓库', product_name: '产品',
+            }],
+            rowCount: 1, command: 'SELECT', oid: 0, fields: [],
+          } as QueryResult<T>
+        }
+        if (text.includes("to_char(max(outbound_date), 'YYYY-MM-DD') as horizon")) {
+          return {
+            rows: [{ customer_id: 'CUST-001', warehouse_id: 'WH-001', product_id: 'SKU-001', horizon: '2026-06-20' }],
+            rowCount: 1, command: 'SELECT', oid: 0, fields: [],
+          } as QueryResult<T>
+        }
+        throw new Error(`Unexpected query: ${text}`)
+      },
+    }
+
+    const rows = await listPlanSupplyInputs(pool, {
+      today: '2026-06-10',
+      to: '2026-06-21',
+      customerIds: ['CUST-001'],
+      warehouseIds: ['WH-001'],
+      productIds: ['SKU-001'],
+      validOnly: true,
+    })
+
+    expect(rows[0]).toMatchObject({ horizon: '2026-06-20', remainingStartDate: '2026-06-21' })
+    expect(calls[0]?.text).toContain("to_char(p.plan_start_date, 'YYYY-MM-DD') as plan_start_date")
+    expect(calls[0]?.text).toContain("to_char(p.plan_end_date, 'YYYY-MM-DD') as plan_end_date")
+    expect(calls[0]?.text).toContain('p.plan_start_date <= $2')
+    expect(calls[0]?.params).toEqual(['2026-06-10', '2026-06-21', 'CUST-001', 'WH-001', 'SKU-001'])
+    expect(calls[1]?.text).not.toContain('outbound_date <=')
+    expect(calls[1]?.params).toEqual(['CUST-001', 'WH-001', 'SKU-001'])
   })
 })

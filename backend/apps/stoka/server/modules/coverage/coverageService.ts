@@ -1,5 +1,5 @@
 import { addDays, dateOnly, endOfIsoWeek, getIsoWeek, isDateOnly, startOfIsoWeek, today } from '../../shared/dates.js'
-import { badRequest, notFound } from '../../shared/errors.js'
+import { badRequest, HttpError, notFound } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
 import { isTransactionCapablePool } from '../../shared/transactions.js'
@@ -16,7 +16,7 @@ import { logOperation } from '../operationLog/operationLogService.js'
 import { PLAN_CALCULATION_SEMANTICS, assertCurrentCalculation, calculationRunFreshness } from '../calculation/calculationFreshness.js'
 
 export type CoverageLens = 'customer_product' | 'warehouse_product' | 'customer_warehouse'
-export type CoverageStatus = 'covered' | 'warning' | 'risk' | 'critical' | 'missing' | 'none'
+export type CoverageStatus = 'covered' | 'warning' | 'risk' | 'critical' | 'missing' | 'none' | 'unknown'
 
 type Period = { key: string; label: string; start: string; end: string }
 
@@ -119,6 +119,7 @@ type CoverageCellRow = {
   open_alert_count: number
   total_alert_count: number
   status: CoverageStatus
+  forecast_known?: boolean
 }
 
 type LoadCoverageDataOptions = {
@@ -280,7 +281,7 @@ async function loadCoverageData(pool: Queryable, options: LoadCoverageDataOption
     }
   }
   const requirementWhere = `where ${requirementFilters.join(' and ')}`
-  const [demands, allocations, shortages, alerts, requirements] = await Promise.all([
+  const [demands, allocations, shortages, alerts, requirements, shipmentSnapshot] = await Promise.all([
     listPlanWeeklyDemandRows(pool, { today: options.asOf ?? today(), validOnly: true, planModel }),
     pool.query<AllocationLookupRow>(
       `select a.*, c.customer_name, p.product_name, w.warehouse_name
@@ -318,9 +319,23 @@ async function loadCoverageData(pool: Queryable, options: LoadCoverageDataOption
        ${requirementWhere}`,
       requirementValues,
     ),
+    pool.query<{ id: string }>(
+      `select id
+       from shipment_schedule_snapshots
+       where is_current = true
+       limit 1`,
+    ),
   ])
+  const transitSnapshotAvailable = Boolean(shipmentSnapshot.rows[0])
   if (!options.customerIds?.length) {
-    return { demands, allocations: allocations.rows, shortages: shortages.rows, alerts: alerts.rows, requirements: requirements.rows }
+    return {
+      demands,
+      allocations: allocations.rows,
+      shortages: shortages.rows,
+      alerts: alerts.rows,
+      requirements: requirements.rows,
+      transitSnapshotAvailable,
+    }
   }
   const allowedCustomers = new Set(options.customerIds)
   const allowedProducts = new Set(await acceptedProductIdsForCustomers(pool, options.customerIds))
@@ -334,6 +349,7 @@ async function loadCoverageData(pool: Queryable, options: LoadCoverageDataOption
         : Boolean(row.product_id && allowedProducts.has(row.product_id))
     )),
     requirements: requirements.rows.filter((row) => allowedCustomers.has(row.customer_id)),
+    transitSnapshotAvailable,
   }
 }
 
@@ -345,9 +361,18 @@ function buildCellsForPeriod(data: Awaited<ReturnType<typeof loadCoverageData>>,
     required: number
     allocated: number
     shortage: number
+    forecastKnown: boolean
   }>()
   const ensure = (key: string, meta: ReturnType<typeof groupMeta>) => {
-    const current = groups.get(key) ?? { key, label: meta.label, meta, required: 0, allocated: 0, shortage: 0 }
+    const current = groups.get(key) ?? {
+      key,
+      label: meta.label,
+      meta,
+      required: 0,
+      allocated: 0,
+      shortage: 0,
+      forecastKnown: data.transitSnapshotAvailable,
+    }
     groups.set(key, current)
     return current
   }
@@ -357,8 +382,20 @@ function buildCellsForPeriod(data: Awaited<ReturnType<typeof loadCoverageData>>,
     ensure(key, groupMeta(lens, row))
   }
 
+  const unavailableBuckets = new Set(data.alerts
+    .filter((row) => (
+      (row.alert_type === 'master_data_missing' || row.alert_type === 'master_data_invalid')
+      && row.warehouse_id
+      && row.product_id
+    ))
+    .map((row) => `${row.warehouse_id}::${row.product_id}`))
+  const demandForecastKnown = (row: { warehouse_id: string; product_id: string }) => (
+    data.transitSnapshotAvailable && !unavailableBuckets.has(`${row.warehouse_id}::${row.product_id}`)
+  )
+
   if (lens === 'warehouse_product') {
     for (const row of data.requirements) seedGroup(row as unknown as Record<string, unknown>)
+    for (const row of data.demands) seedGroup(row as unknown as Record<string, unknown>)
   } else {
     for (const row of data.demands) seedGroup(row as unknown as Record<string, unknown>)
     for (const row of data.allocations) seedGroup(row as unknown as Record<string, unknown>)
@@ -366,17 +403,27 @@ function buildCellsForPeriod(data: Awaited<ReturnType<typeof loadCoverageData>>,
   }
 
   if (lens === 'warehouse_product') {
+    for (const row of data.demands) {
+      if (!within(row.demand_date, period) || demandForecastKnown(row)) continue
+      const group = ensure(lensKey(lens, row), groupMeta(lens, row))
+      group.forecastKnown = false
+      group.required += toNumber(row.quantity_ton)
+    }
     for (const row of data.requirements) {
       if (!overlaps(row.period_start, row.period_end, period)) continue
       const group = ensure(lensKey(lens, row), groupMeta(lens, row))
-      group.required += toNumber(row.required_qty_ton)
-      group.allocated += toNumber(row.reserved_qty_ton)
-      group.shortage += toNumber(row.shortage_qty_ton)
+      if (group.forecastKnown) {
+        group.required += toNumber(row.required_qty_ton)
+        group.allocated += toNumber(row.reserved_qty_ton)
+        group.shortage += toNumber(row.shortage_qty_ton)
+      }
     }
   } else {
     for (const row of data.demands) {
       if (!within(row.demand_date, period)) continue
-      ensure(lensKey(lens, row), groupMeta(lens, row)).required += toNumber(row.quantity_ton)
+      const group = ensure(lensKey(lens, row), groupMeta(lens, row))
+      group.required += toNumber(row.quantity_ton)
+      if (!demandForecastKnown(row)) group.forecastKnown = false
     }
     for (const row of data.allocations) {
       if (!within(row.required_date, period)) continue
@@ -407,8 +454,9 @@ function buildCellsForPeriod(data: Awaited<ReturnType<typeof loadCoverageData>>,
   }
 
   return [...groups.values()].map((group) => {
-    const coveragePercent = percent(group.allocated, group.required)
-    const shortage = group.shortage || Math.max(group.required - group.allocated, 0)
+    const forecastKnown = group.forecastKnown
+    const coveragePercent = forecastKnown ? percent(group.allocated, group.required) : 0
+    const shortage = forecastKnown ? group.shortage || Math.max(group.required - group.allocated, 0) : 0
     const alertCount = alertCounts.get(group.key) ?? { open: 0, total: 0 }
     const label = splitLabel(group.label)
     return {
@@ -426,7 +474,8 @@ function buildCellsForPeriod(data: Awaited<ReturnType<typeof loadCoverageData>>,
       coveragePercent: coveragePercent.toFixed(1),
       openAlertCount: alertCount.open,
       totalAlertCount: alertCount.total,
-      status: coverageStatus(coveragePercent, group.required),
+      status: forecastKnown ? coverageStatus(coveragePercent, group.required) : 'unknown' as const,
+      forecastKnown,
     }
   })
 }
@@ -452,6 +501,7 @@ function builtCellToRow(cell: ReturnType<typeof buildCellsForPeriod>[number], pl
     open_alert_count: cell.openAlertCount,
     total_alert_count: cell.totalAlertCount,
     status: cell.status,
+    forecast_known: cell.forecastKnown,
   }
 }
 
@@ -468,8 +518,10 @@ export async function refreshCoveragePeriodCells(pool: Queryable, calculationRun
   const periods = coveragePeriods(asOf)
   await pool.query('delete from coverage_period_cells where calculation_run_id = $1', [calculationRunId])
   const cellsByModel = new Map<PlanModel, Array<ReturnType<typeof buildCellsForPeriod>[number]>>()
+  let transitSnapshotAvailable = false
   for (const planModel of PLAN_MODELS) {
     const data = await loadCoverageData(pool, { requirementCalculationRunId: calculationRunId, asOf, planModel })
+    transitSnapshotAvailable = data.transitSnapshotAvailable
     const cells = periods.flatMap((period) => (
       (['customer_product', 'warehouse_product', 'customer_warehouse'] as CoverageLens[])
         .flatMap((lens) => buildCellsForPeriod(data, period, lens))
@@ -509,15 +561,22 @@ export async function refreshCoveragePeriodCells(pool: Queryable, calculationRun
       )
     }
   }
-  const summary = summarizeCells(cellsByModel.get(DEFAULT_PLAN_MODEL) ?? [])
+  const summary = summarizeCells(cellsByModel.get(DEFAULT_PLAN_MODEL) ?? [], transitSnapshotAvailable)
   await pool.query('update calculation_runs set summary_json = $2 where id = $1', [calculationRunId, JSON.stringify({
-    ...summary, planCalculationSemantics: PLAN_CALCULATION_SEMANTICS, runDate: asOf,
+    ...summary,
+    transitSnapshotAvailable,
+    planCalculationSemantics: PLAN_CALCULATION_SEMANTICS,
+    runDate: asOf,
   })])
   return { periods, cells: cellsByModel.get(DEFAULT_PLAN_MODEL) ?? [], cellsByModel: Object.fromEntries(cellsByModel), summary }
 }
 
-function summarizeCells(cells: Array<ReturnType<typeof buildCellsForPeriod>[number]>) {
+function summarizeCells(
+  cells: Array<ReturnType<typeof buildCellsForPeriod>[number]>,
+  transitSnapshotAvailable: boolean,
+) {
   const primaryCells = cells.filter((cell) => cell.lens === 'warehouse_product' && cell.period.key === 'this_week')
+  const forecastKnown = transitSnapshotAvailable && primaryCells.every((cell) => cell.forecastKnown)
   const totals = primaryCells.reduce(
     (summary, cell) => ({
       requiredQtyTon: summary.requiredQtyTon + Number(cell.requiredQtyTon),
@@ -530,14 +589,18 @@ function summarizeCells(cells: Array<ReturnType<typeof buildCellsForPeriod>[numb
   return {
     periodKey: 'this_week',
     requiredQtyTon: formatNumber(totals.requiredQtyTon),
-    allocatedQtyTon: formatNumber(totals.allocatedQtyTon),
-    shortageQtyTon: formatNumber(totals.shortageQtyTon),
-    coveragePercent: percent(totals.allocatedQtyTon, totals.requiredQtyTon).toFixed(1),
+    allocatedQtyTon: forecastKnown ? formatNumber(totals.allocatedQtyTon) : null,
+    shortageQtyTon: forecastKnown ? formatNumber(totals.shortageQtyTon) : null,
+    coveragePercent: forecastKnown
+      ? percent(totals.allocatedQtyTon, totals.requiredQtyTon).toFixed(1)
+      : null,
     openAlerts: totals.openAlerts,
+    forecastKnown,
   }
 }
 
 function cellDto(row: CoverageCellRow) {
+  const forecastKnown = row.forecast_known !== false
   return {
     planModel: row.plan_model,
     periodKey: row.period_key,
@@ -552,12 +615,13 @@ function cellDto(row: CoverageCellRow) {
     warehouseId: row.warehouse_id,
     productId: row.product_id,
     requiredQtyTon: formatNumber(toNumber(row.required_qty_ton)),
-    allocatedQtyTon: formatNumber(toNumber(row.allocated_qty_ton)),
-    shortageQtyTon: formatNumber(toNumber(row.shortage_qty_ton)),
-    coveragePercent: Number(row.coverage_percent).toFixed(1),
+    allocatedQtyTon: forecastKnown ? formatNumber(toNumber(row.allocated_qty_ton)) : null,
+    shortageQtyTon: forecastKnown ? formatNumber(toNumber(row.shortage_qty_ton)) : null,
+    coveragePercent: forecastKnown ? Number(row.coverage_percent).toFixed(1) : null,
     openAlertCount: Number(row.open_alert_count ?? 0),
     totalAlertCount: Number(row.total_alert_count ?? 0),
     status: row.status,
+    forecastKnown,
   }
 }
 
@@ -579,7 +643,20 @@ export async function getCoverageOverview(
   const planModel = parsePlanModel(options.planModel)
   const latestRunId = await latestCalculationRunId(pool)
   if (!latestRunId) {
-    return { calculationRunId: null, planModel, planModelLabel: planModelLabel(planModel), periods: coveragePeriods(asOf), rows: [] }
+    const shipmentSnapshot = await pool.query<{ id: string }>(
+      `select id
+       from shipment_schedule_snapshots
+       where is_current = true
+       limit 1`,
+    )
+    return {
+      calculationRunId: null,
+      planModel,
+      planModelLabel: planModelLabel(planModel),
+      transitSnapshotAvailable: Boolean(shipmentSnapshot.rows[0]),
+      periods: coveragePeriods(asOf),
+      rows: [],
+    }
   }
 
   const isCustom = options.period === 'custom'
@@ -596,12 +673,13 @@ export async function getCoverageOverview(
       end: String(options.to ?? ''),
     }]
     : coveragePeriods(asOf)
-  const rows = buildRowsForPeriods(
-    await loadCoverageData(pool, { requirementCalculationRunId: latestRunId, customerIds: options.customerIds, asOf, planModel }),
-    periods,
-    lens,
+  const data = await loadCoverageData(pool, {
+    requirementCalculationRunId: latestRunId,
+    customerIds: options.customerIds,
+    asOf,
     planModel,
-  )
+  })
+  const rows = buildRowsForPeriods(data, periods, lens, planModel)
   const rowsByKey = new Map<string, ReturnType<typeof cellDto> & { cells: Record<string, ReturnType<typeof cellDto>> }>()
   for (const row of rows) {
     const cell = cellDto(row)
@@ -625,7 +703,14 @@ export async function getCoverageOverview(
       return rightShortage - leftShortage || left.labelPrimary.localeCompare(right.labelPrimary)
     })
 
-  return { calculationRunId: latestRunId, planModel, planModelLabel: planModelLabel(planModel), periods, rows: overviewRows }
+  return {
+    calculationRunId: latestRunId,
+    planModel,
+    planModelLabel: planModelLabel(planModel),
+    transitSnapshotAvailable: data.transitSnapshotAvailable,
+    periods,
+    rows: overviewRows,
+  }
 }
 
 async function periodFromQuery(pool: Queryable, lens: CoverageLens, rowKey: string, periodKey: unknown, from?: unknown, to?: unknown, planModelInput?: unknown): Promise<Period> {
@@ -1074,23 +1159,29 @@ export async function getCalculationHistoryDiff(pool: Queryable, baselineId: unk
     period_start: unknown
     coverage_percent: string
     shortage_qty_ton: string
+    status: CoverageStatus
   }
   const [baselineRows, targetRows] = await Promise.all([
     pool.query<DiffCellRow>(
       `select row_key, row_label_primary, row_label_secondary, period_key, period_start,
-              coverage_percent, shortage_qty_ton
+              coverage_percent, shortage_qty_ton, status
        from coverage_period_cells
        where calculation_run_id = $1 and plan_model = $2 and lens = 'warehouse_product'`,
       [baseline, planModel],
     ),
     pool.query<DiffCellRow>(
       `select row_key, row_label_primary, row_label_secondary, period_key, period_start,
-              coverage_percent, shortage_qty_ton
+              coverage_percent, shortage_qty_ton, status
        from coverage_period_cells
        where calculation_run_id = $1 and plan_model = $2 and lens = 'warehouse_product'`,
       [target, planModel],
     ),
   ])
+  if ([...baselineRows.rows, ...targetRows.rows].some((row) => row.status === 'unknown')) {
+    throw new HttpError(409, '所选计算批次包含待确认的库存预测，暂不能比较覆盖率变化。', {
+      code: 'STOKA_COVERAGE_DIFF_UNKNOWN',
+    })
+  }
   const pairs = new Map<string, { baseline?: DiffCellRow; target?: DiffCellRow }>()
   const keyOf = (row: DiffCellRow) => `${row.period_key}::${row.row_key}`
   for (const row of baselineRows.rows) {

@@ -22,6 +22,8 @@ import { getParameterNumber } from '../parameters/parameterService.js'
 type SkuTrendOrderContributorRow = {
   id: string
   customer_id: string
+  warehouse_id: string
+  product_id: string
   customer_name: string
   date: unknown
   qty_ton: string
@@ -35,6 +37,8 @@ type SkuTrendOrderContributorRow = {
 type SkuTrendShipmentContributorRow = {
   id: string
   shipment_code: string
+  warehouse_id: string
+  product_id: string
   date: unknown
   quantity_ton: string
   eta: unknown
@@ -43,6 +47,13 @@ type SkuTrendShipmentContributorRow = {
   status: string
   remark: string | null
   updated_at: unknown
+}
+
+type SkuTrendInventoryBaselineRow = {
+  warehouse_id: string
+  product_id: string
+  qty: string
+  balance_date: string | null
 }
 
 type FullMatrixGrain = 'week' | 'day'
@@ -77,6 +88,7 @@ type FullMatrixSourceRow = RowMeta & {
 
 type FullMatrixInventoryRow = RowMeta & {
   current_inventory_qty_ton: string
+  balance_date: unknown
 }
 
 type FullMatrixDetailOrderRow = {
@@ -165,10 +177,15 @@ type CellAccumulator = {
 type RowAccumulator = RowMeta & {
   rowKey: string
   currentInventoryQty: number
+  inventoryBalanceDate: string | null
+  projectionAvailable: boolean
   dailyConsumptionQty: number
   cells: Record<string, CellAccumulator>
   dailyInboundQty: Map<string, number>
   dailyDemandQty: Map<string, number>
+  dailyOrderQty: Map<string, number>
+  dailyPlanQty: Map<string, number>
+  dailyBufferedPlanQty: Map<string, number>
   lowestProjectedBalanceQty: number
   earliestRiskDate: string | null
   nearestRiskLevel: RiskLevel | null
@@ -184,6 +201,24 @@ const INTRA_PERIOD_STOCKOUT_EPSILON = 0.0005
 
 function addDailyQty(bucket: Map<string, number>, date: string, qty: number) {
   bucket.set(date, (bucket.get(date) ?? 0) + qty)
+}
+
+function sumDailyQtyBetween(bucket: ReadonlyMap<string, number>, from: string, to: string) {
+  let total = 0
+  for (let date = from; date <= to; date = addDays(date, 1)) {
+    total += bucket.get(date) ?? 0
+  }
+  return total
+}
+
+async function hasCurrentShipmentScheduleSnapshot(pool: Queryable) {
+  const result = await pool.query<{ id: string }>(
+    `select id
+     from shipment_schedule_snapshots
+     where is_current = true
+     limit 1`,
+  )
+  return Boolean(result.rows[0])
 }
 
 function addGroupedItem<T>(bucket: Map<string, T[]>, date: unknown, item: T) {
@@ -332,6 +367,37 @@ function accumulatePlanDailyShares(input: {
   }
 }
 
+function hasUsableInventoryBaselineDate(balanceDate: string | null | undefined, today: string) {
+  return Boolean(
+    balanceDate
+      && isDateOnly(balanceDate)
+      && balanceDate <= today
+      && daysBetween(balanceDate, today) <= 366,
+  )
+}
+
+// The current inventory balance is the end-of-day fact for its own warehouse
+// and SKU.  Apply D+1 before expanding a plan so weekly expansion can retain
+// the remaining days of D's ISO week instead of dropping the entire week.
+function clipPlanRowsToInventoryBaselines(
+  rows: PlanSupplyInputRow[],
+  balanceDates: ReadonlyMap<string, string | null>,
+  today: string,
+) {
+  return rows.map((row) => {
+    const balanceDate = balanceDates.get(`${row.warehouseId}::${row.productId}`)
+    if (!hasUsableInventoryBaselineDate(balanceDate, today) || !row.remainingStartDate || !row.remainingEndDate) {
+      return row
+    }
+    const remainingStartDate = addDays(balanceDate!, 1) > row.remainingStartDate
+      ? addDays(balanceDate!, 1)
+      : row.remainingStartDate
+    return remainingStartDate > row.remainingEndDate
+      ? { ...row, remainingStartDate: null, remainingEndDate: null }
+      : { ...row, remainingStartDate }
+  })
+}
+
 function buildFullMatrixPeriods(from: string, to: string, grain: FullMatrixGrain): FullMatrixPeriod[] {
   const totalDays = daysBetween(from, to)
   if (totalDays < 0) {
@@ -429,20 +495,35 @@ function statusFromCell(cell: CellAccumulator): MatrixStatus {
   return cell.plannedQty > 0 || cell.customerOrderQty > 0 || cell.inboundQty > 0 ? 'covered' : 'none'
 }
 
-function publicCell(cell: CellAccumulator, period: FullMatrixPeriod) {
+function publicCell(
+  cell: CellAccumulator,
+  period: FullMatrixPeriod,
+  projectionAvailable = true,
+  inboundAvailable = true,
+  inventoryBalanceDate: string | null = null,
+) {
+  // A day-grain cell exactly on D is a recorded end-of-day physical fact.
+  // It remains displayable when future inbound is unknown, but it is not
+  // evidence of that day's opening balance and cannot make D+1 a projection.
+  const isInventoryBaselineDay = Boolean(
+    inventoryBalanceDate
+      && period.start === inventoryBalanceDate
+      && period.end === inventoryBalanceDate,
+  )
+  const projectedBalanceAvailable = projectionAvailable || isInventoryBaselineDay
   return {
     periodKey: period.key,
     periodLabel: period.label,
     periodStart: period.start,
     periodEnd: period.end,
-    openingBalanceQtyTon: toFixedTon(cell.openingBalanceQty),
-    inboundQtyTon: toFixedTon(cell.inboundQty),
+    openingBalanceQtyTon: projectionAvailable && !isInventoryBaselineDay ? toFixedTon(cell.openingBalanceQty) : null,
+    inboundQtyTon: inboundAvailable ? toFixedTon(cell.inboundQty) : null,
     inboundEvents: [...cell.inboundEvents.entries()]
       .sort(([left], [right]) => left.localeCompare(right))
       .map(([date, qty]) => ({ date, qtyTon: toFixedTon(qty) })),
-    intraPeriodLowestBalanceQtyTon: toFixedTon(cell.intraPeriodLowestBalanceQty),
-    intraPeriodStockoutDate: cell.intraPeriodStockoutDate,
-    intraPeriodStockoutGapQtyTon: toFixedTon(cell.intraPeriodStockoutGapQty),
+    intraPeriodLowestBalanceQtyTon: projectionAvailable ? toFixedTon(cell.intraPeriodLowestBalanceQty) : null,
+    intraPeriodStockoutDate: projectionAvailable ? cell.intraPeriodStockoutDate : null,
+    intraPeriodStockoutGapQtyTon: projectionAvailable ? toFixedTon(cell.intraPeriodStockoutGapQty) : null,
     customerOrderQtyTon: toFixedTon(cell.customerOrderQty),
     actualPickupQtyTon: toFixedTon(cell.customerOrderQty),
     plannedQtyTon: toFixedTon(cell.plannedQty),
@@ -453,10 +534,10 @@ function publicCell(cell: CellAccumulator, period: FullMatrixPeriod) {
     openAlertCount: cell.openAlertCount,
     alertRiskLevel: cell.alertRiskLevel,
     riskLevel: cell.riskLevel,
-    status: cell.status,
-    netChangeQtyTon: toFixedTon(cell.inboundQty - cell.projectedDemandQty),
-    projectedBalanceQtyTon: toFixedTon(cell.projectedBalanceQty),
-    runwayDays: cell.runwayDays === null ? null : Number(cell.runwayDays.toFixed(1)),
+    status: projectionAvailable ? cell.status : 'none',
+    netChangeQtyTon: inboundAvailable ? toFixedTon(cell.inboundQty - cell.projectedDemandQty) : null,
+    projectedBalanceQtyTon: projectedBalanceAvailable ? toFixedTon(cell.projectedBalanceQty) : null,
+    runwayDays: projectionAvailable && cell.runwayDays !== null ? Number(cell.runwayDays.toFixed(1)) : null,
   }
 }
 
@@ -511,21 +592,37 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
   }
   const dates = dateRange(from, to)
   const today = observationDate(query.today)
+  const hasCurrentShipmentSnapshot = await hasCurrentShipmentScheduleSnapshot(pool)
   const openingValues: unknown[] = [productId, warehouseId]
   const openingFilters: string[] = []
   addProductScopeFilter(openingValues, openingFilters, 'i.product_id', scopedProductIds)
   const openingScopeClause = openingFilters.length ? `and ${openingFilters.join(' and ')}` : ''
 
-  const opening = await pool.query<{ qty: string }>(
-    `select coalesce(sum(on_hand_qty_ton - allocated_qty_ton - frozen_qty_ton), 0) as qty
+  // `inventories` is the current physical fact.  Its balance date is the end
+  // of that business day, so it deliberately wins over a later-imported or
+  // corrected historical snapshot when forecasting forward.
+  const currentInventoryDateResult = await pool.query<SkuTrendInventoryBaselineRow>(
+    `select i.warehouse_id, i.product_id,
+            (i.on_hand_qty_ton - i.allocated_qty_ton - i.frozen_qty_ton) as qty,
+            to_char(i.balance_date, 'YYYY-MM-DD') as balance_date
      from inventories i
      where ($1::text is null or i.product_id = $1)
        ${openingScopeClause}
        and i.status = 'normal'
-       and ($2::text is null or i.warehouse_id = $2)`,
+       and ($2::text is null or i.warehouse_id = $2)
+     order by i.warehouse_id, i.product_id`,
     openingValues,
   )
-  const currentInventoryQty = toNumber(opening.rows[0]?.qty)
+  const inventoryBaselines = currentInventoryDateResult.rows
+  const currentInventoryDate = inventoryBaselines.length === 1 ? inventoryBaselines[0]?.balance_date ?? null : null
+  const validBaselineDates = inventoryBaselines
+    .map((row) => row.balance_date)
+    .filter((date): date is string => hasUsableInventoryBaselineDate(date, today))
+  const forecastStart = validBaselineDates.length ? addDays([...validBaselineDates].sort()[0], 1) : from
+  const eventFrom = forecastStart < from ? forecastStart : from
+  const hasUsableCurrentBaseline = inventoryBaselines.length === 1
+    && validBaselineDates.length === 1
+    && from >= validBaselineDates[0]
   const snapshotValues: unknown[] = [productId, warehouseId, from]
   const snapshotFilters: string[] = []
   addProductScopeFilter(snapshotValues, snapshotFilters, 'i.product_id', scopedProductIds)
@@ -545,6 +642,7 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
        join scoped_inventory scoped on scoped.warehouse_id = snap.warehouse_id
          and scoped.product_id = snap.product_id
        where snap.balance_date = $3::date
+         and snap.superseded_at is null
        group by snap.warehouse_id, snap.product_id
      )
      select coalesce(sum(snap.on_hand_qty_ton - snap.allocated_qty_ton - snap.frozen_qty_ton), 0) as qty,
@@ -562,30 +660,42 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
   const expectedSnapshotCount = Number(openingSnapshot.rows[0]?.expected_count ?? 0)
   const hasCompleteOpeningSnapshot = from < today && expectedSnapshotCount > 0 && snapshotCount === expectedSnapshotCount
 
-  const planSupply = (await listPlanSupplyInputs(pool, {
-    today,
+  const planSupply = clipPlanRowsToInventoryBaselines(await listPlanSupplyInputs(pool, {
+    // When a physical balance is older than the requested window, replay from
+    // the earliest D+1.  Per-bucket clipping below then preserves each
+    // warehouse SKU's own remaining plan window.
+    today: forecastStart,
     productId: productId ?? undefined,
     warehouseId: warehouseId ?? undefined,
     customerId: customerId ?? undefined,
     validOnly: true,
-  })).filter((row) =>
+  }), new Map(inventoryBaselines.map((row) => [`${row.warehouse_id}::${row.product_id}`, row.balance_date])), today).filter((row) =>
     (!customerIds.length || customerIds.includes(row.customerId)) &&
     (scopedProductIds === null || scopedProductIds.includes(row.productId)))
   const plannedByDate = new Map<string, number>()
   const bufferedByDate = new Map<string, number>()
+  const plannedByBucketDate = new Map<string, Map<string, number>>()
+  const bufferedByBucketDate = new Map<string, Map<string, number>>()
   accumulatePlanDailyShares({
     rows: planSupply,
     planModel,
-    from,
+    from: eventFrom,
     to,
     add: (row, date, splitShare) => {
       const shares = savedPlanShares(row, splitShare)
       plannedByDate.set(date, (plannedByDate.get(date) ?? 0) + shares.plannedQty)
       bufferedByDate.set(date, (bufferedByDate.get(date) ?? 0) + shares.bufferedQty)
+      const bucketKey = `${row.warehouseId}::${row.productId}`
+      const plannedBucket = plannedByBucketDate.get(bucketKey) ?? new Map<string, number>()
+      plannedByBucketDate.set(bucketKey, plannedBucket)
+      addDailyQty(plannedBucket, date, shares.plannedQty)
+      const bufferedBucket = bufferedByBucketDate.get(bucketKey) ?? new Map<string, number>()
+      bufferedByBucketDate.set(bucketKey, bufferedBucket)
+      addDailyQty(bufferedBucket, date, shares.bufferedQty)
     },
   })
 
-  const pickupParams: unknown[] = [productId, from, to]
+  const pickupParams: unknown[] = [productId, eventFrom, to]
   const pickupFilters: string[] = []
   addProductScopeFilter(pickupParams, pickupFilters, 'ap.product_id', scopedProductIds)
   if (warehouseId) {
@@ -600,7 +710,7 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
   }
   const pickupFilterClause = pickupFilters.length ? `and ${pickupFilters.join(' and ')}` : ''
   const orderRows = await pool.query<SkuTrendOrderContributorRow>(
-    `select ap.id, ap.customer_id, c.customer_name, ap.outbound_date as date, ap.qty_ton,
+    `select ap.id, ap.customer_id, ap.warehouse_id, ap.product_id, c.customer_name, to_char(ap.outbound_date, 'YYYY-MM-DD') as date, ap.qty_ton,
             ap.box_qty, ap.status, ap.source, ap.remark, ap.created_at
      from actual_pickups ap
      join customers c on c.id = ap.customer_id
@@ -624,9 +734,13 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
     remark: string | null
   }>>()
   const orderByDate = new Map<string, number>()
+  const ordersByBucketDate = new Map<string, Map<string, number>>()
   for (const row of orderRows.rows) {
     const date = dateOnly(row.date)
     addDailyQty(orderByDate, date, toNumber(row.qty_ton))
+    const bucket = ordersByBucketDate.get(`${row.warehouse_id}::${row.product_id}`) ?? new Map<string, number>()
+    ordersByBucketDate.set(`${row.warehouse_id}::${row.product_id}`, bucket)
+    addDailyQty(bucket, date, toNumber(row.qty_ton))
     addGroupedItem(customerOrdersByDate, date, {
       id: row.id,
       customerId: row.customer_id,
@@ -642,18 +756,27 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
 
   const usesBackCalculatedOpening = from < today && !hasCompleteOpeningSnapshot
   const enteredShipmentDateExpression = 'coalesce(entry_snap.balance_date, s.inventory_entered_at::date)'
-  const enteredShipmentDateClause = hasCompleteOpeningSnapshot
-    ? `and $5::date < ${enteredShipmentDateExpression}`
-    : usesBackCalculatedOpening
-      ? `and $5::date <= ${enteredShipmentDateExpression}`
-      : 'and false'
-  const inboundValues: unknown[] = [productId, from, to, warehouseId, from]
+  const enteredShipmentDateOperator = hasUsableCurrentBaseline
+    ? null
+    : hasCompleteOpeningSnapshot
+      ? '<'
+      : usesBackCalculatedOpening
+        ? '<='
+        : null
+  const inboundValues: unknown[] = [productId, eventFrom, to, warehouseId]
   const inboundFilters: string[] = []
   addProductScopeFilter(inboundValues, inboundFilters, 's.product_id', scopedProductIds)
   const inboundScopeClause = inboundFilters.length ? `and ${inboundFilters.join(' and ')}` : ''
+  const enteredShipmentDateClause = enteredShipmentDateOperator
+    ? (() => {
+        inboundValues.push(eventFrom)
+        return `and $${inboundValues.length}::date ${enteredShipmentDateOperator} ${enteredShipmentDateExpression}`
+      })()
+    : 'and false'
   const inboundRows = await pool.query<SkuTrendShipmentContributorRow>(
     `with scoped_shipments as (
-       select s.id, s.shipment_code,
+       select s.id, s.shipment_code, s.product_id,
+              s.target_warehouse_id as warehouse_id,
               coalesce(s.expected_warehouse_date, s.expected_available_date) as date,
               s.quantity_ton, s.eta, s.expected_warehouse_date, s.expected_available_date,
               s.status, s.remark, s.updated_at
@@ -663,7 +786,8 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
          and s.status not in ('cancelled', 'deleted')
          and ($4::text is null or s.target_warehouse_id = $4)
        union all
-       select s.id, s.shipment_code,
+       select s.id, s.shipment_code, s.product_id,
+              s.target_warehouse_id as warehouse_id,
               coalesce(entry_snap.balance_date, s.inventory_entered_at::date) as date,
               s.quantity_ton, s.eta, s.expected_warehouse_date, s.expected_available_date,
               s.status, s.remark, s.updated_at
@@ -676,7 +800,7 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
          ${enteredShipmentDateClause}
          and ($4::text is null or s.target_warehouse_id = $4)
      )
-     select id, shipment_code, to_char(date, 'YYYY-MM-DD') as date, quantity_ton, to_char(eta, 'YYYY-MM-DD') as eta,
+     select id, shipment_code, product_id, warehouse_id, to_char(date, 'YYYY-MM-DD') as date, quantity_ton, to_char(eta, 'YYYY-MM-DD') as eta,
             to_char(expected_warehouse_date, 'YYYY-MM-DD') as expected_warehouse_date,
             to_char(expected_available_date, 'YYYY-MM-DD') as expected_available_date, status, remark, updated_at
      from scoped_shipments
@@ -697,9 +821,13 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
     remark: string | null
   }>>()
   const inboundByDate = new Map<string, number>()
+  const inboundByBucketDate = new Map<string, Map<string, number>>()
   for (const row of inboundRows.rows) {
     const date = dateOnly(row.date)
     addDailyQty(inboundByDate, date, toNumber(row.quantity_ton))
+    const bucket = inboundByBucketDate.get(`${row.warehouse_id}::${row.product_id}`) ?? new Map<string, number>()
+    inboundByBucketDate.set(`${row.warehouse_id}::${row.product_id}`, bucket)
+    addDailyQty(bucket, date, toNumber(row.quantity_ton))
     addGroupedItem(inboundShipmentsByDate, date, {
       id: row.id,
       shipmentCode: row.shipment_code,
@@ -713,76 +841,93 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
     })
   }
 
-  let openingInventoryQty = hasCompleteOpeningSnapshot ? toNumber(openingSnapshot.rows[0]?.qty) : currentInventoryQty
-  if (from < today && !hasCompleteOpeningSnapshot) {
-    const fallbackValues: unknown[] = [productId, from, today, warehouseId]
-    const fallbackProductPlaceholders = addProductScopeValues(fallbackValues, scopedProductIds)
-    const fallbackInboundProductScope = productScopeCondition('ship.product_id', fallbackProductPlaceholders)
-    const fallbackOrderProductScope = productScopeCondition('ap.product_id', fallbackProductPlaceholders)
-    const fallbackOrderFilters: string[] = []
-    if (customerId) {
-      fallbackValues.push(customerId)
-      fallbackOrderFilters.push(`ap.customer_id = $${fallbackValues.length}`)
-    } else if (customerIds.length) {
-      addListFilter(fallbackValues, fallbackOrderFilters, 'ap.customer_id', customerIds)
+  const baselineByBucket = new Map(inventoryBaselines.map((row) => [`${row.warehouse_id}::${row.product_id}`, row]))
+  const bucketKeys = new Set([
+    ...baselineByBucket.keys(),
+    ...plannedByBucketDate.keys(),
+    ...ordersByBucketDate.keys(),
+    ...inboundByBucketDate.keys(),
+  ])
+  const invalidBaselineReasons: string[] = []
+  const bucketState = new Map<string, { balanceDate: string | null; balance: number | null; valid: boolean }>([...bucketKeys].map((key) => {
+    const baseline = baselineByBucket.get(key)
+    const balanceDate = baseline?.balance_date ?? null
+    const valid = Boolean(baseline && hasUsableInventoryBaselineDate(balanceDate, today))
+    if (!valid) {
+      invalidBaselineReasons.push(!baseline
+        ? '存在无当前库存余额的仓库 SKU，预计库存待确认'
+        : !balanceDate || !isDateOnly(balanceDate)
+          ? '库存余额日期缺失，预计库存待确认'
+          : balanceDate > today
+            ? '库存余额日期晚于观察日，预计库存待确认'
+            : '库存余额日期早于可回放的 366 天上限，预计库存待确认')
     }
-    const fallbackOrderFilterClause = fallbackOrderFilters.length ? `and ${fallbackOrderFilters.join(' and ')}` : ''
-    const fallbackRows = await pool.query<{ inbound_qty: string; order_qty: string }>(
-      `select
-         coalesce((
-           select sum(ship.quantity_ton)
-           from shipments ship
-           left join inventory_snapshots entry_snap on entry_snap.id = ship.inventory_entry_snapshot_id
-           where ($1::text is null or ship.product_id = $1)
-             ${fallbackInboundProductScope ? `and ${fallbackInboundProductScope}` : ''}
-             and ship.status not in ('cancelled', 'deleted')
-             and ${enteredShipmentArrivalPredicate('ship')}
-             and coalesce(entry_snap.balance_date, ship.inventory_entered_at::date) >= $2
-             and coalesce(entry_snap.balance_date, ship.inventory_entered_at::date) < $3
-             and ($4::text is null or ship.target_warehouse_id = $4)
-         ), 0) as inbound_qty,
-         coalesce((
-           select sum(qty_ton)
-           from actual_pickups ap
-           where ($1::text is null or ap.product_id = $1)
-             ${fallbackOrderProductScope ? `and ${fallbackOrderProductScope}` : ''}
-             and ap.status = 'posted'
-             and ap.outbound_date >= $2
-             and ap.outbound_date < $3
-             and ($4::text is null or ap.warehouse_id = $4)
-             ${fallbackOrderFilterClause}
-         ), 0) as order_qty`,
-      fallbackValues,
-    )
-    const netChangeSinceFrom = toNumber(fallbackRows.rows[0]?.inbound_qty) - toNumber(fallbackRows.rows[0]?.order_qty)
-    openingInventoryQty = currentInventoryQty - netChangeSinceFrom
+    return [key, { balanceDate, balance: valid ? toNumber(baseline!.qty) : null, valid }]
+  }))
+  for (const [key, state] of bucketState) {
+    if (!state.valid || !state.balanceDate || state.balanceDate >= from) continue
+    for (let date = addDays(state.balanceDate, 1); date < from; date = addDays(date, 1)) {
+      state.balance! += inboundByBucketDate.get(key)?.get(date) ?? 0
+      state.balance! -= (ordersByBucketDate.get(key)?.get(date) ?? 0) + (plannedByBucketDate.get(key)?.get(date) ?? 0)
+    }
   }
-
-  let inventoryBalance = openingInventoryQty
+  const allInventoryBucketsAvailable = bucketState.size > 0 && [...bucketState.values()].every((state) => state.valid)
+  const openingInventoryQtyForResponse = hasCurrentShipmentSnapshot
+    && allInventoryBucketsAvailable
+    && [...bucketState.values()].every((state) => state.balanceDate! < from)
+    ? [...bucketState.values()].reduce((sum, state) => sum + (state.balance ?? 0), 0)
+    : null
   const points = dates.map((date) => {
-    const openingBalance = inventoryBalance
-    const inboundQty = inboundByDate.get(date) ?? 0
-    const plannedQty = plannedByDate.get(date) ?? 0
-    const customerOrderQty = orderByDate.get(date) ?? 0
+    const activeKeys = [...bucketState.entries()]
+      .filter(([, state]) => state.valid && state.balanceDate! < date)
+      .map(([key]) => key)
+    const balanceKeys = [...bucketState.entries()]
+      .filter(([, state]) => state.valid && state.balanceDate! <= date)
+      .map(([key]) => key)
+    // Source rows remain visible even when a physical balance is missing; only
+    // their derived inventory balance is unknown.  Known D buckets begin
+    // contributing on D+1.
+    const sourceKeys = [...bucketState.entries()]
+      .filter(([, state]) => !state.valid || state.balanceDate! < date)
+      .map(([key]) => key)
+    // A date containing every bucket's physical D baseline remains known. Any
+    // D+1 roll-forward requires a current transit snapshot, even when that
+    // snapshot explicitly contains zero lines.
+    const pointAvailable = allInventoryBucketsAvailable
+      && balanceKeys.length === bucketState.size
+      && (hasCurrentShipmentSnapshot || activeKeys.length === 0)
+    const openingBalance = pointAvailable && activeKeys.length === bucketState.size
+      ? balanceKeys.reduce((sum, key) => sum + (bucketState.get(key)?.balance ?? 0), 0)
+      : null
+    const inboundQty = sourceKeys.reduce((sum, key) => sum + (inboundByBucketDate.get(key)?.get(date) ?? 0), 0)
+    const plannedQty = sourceKeys.reduce((sum, key) => sum + (plannedByBucketDate.get(key)?.get(date) ?? 0), 0)
+    const customerOrderQty = sourceKeys.reduce((sum, key) => sum + (ordersByBucketDate.get(key)?.get(date) ?? 0), 0)
     const uncoveredPlannedQty = plannedQty
     const projectedDemandQty = customerOrderQty + uncoveredPlannedQty
-    inventoryBalance += inboundQty
-    inventoryBalance -= projectedDemandQty
+    for (const key of activeKeys) {
+      const state = bucketState.get(key)!
+      state.balance! += inboundByBucketDate.get(key)?.get(date) ?? 0
+      state.balance! -= (ordersByBucketDate.get(key)?.get(date) ?? 0) + (plannedByBucketDate.get(key)?.get(date) ?? 0)
+    }
+    const inventoryBalance = pointAvailable
+      ? balanceKeys.reduce((sum, key) => sum + (bucketState.get(key)?.balance ?? 0), 0)
+      : null
     const customerOrderQtyTon = toFixedTon(customerOrderQty)
     return {
       date,
-      openingBalanceQtyTon: toFixedTon(openingBalance),
+      openingBalanceQtyTon: openingBalance === null ? null : toFixedTon(openingBalance),
       plannedQtyTon: toFixedTon(plannedQty),
-      bufferedPlannedQtyTon: toFixedTon(bufferedByDate.get(date) ?? 0),
+      bufferedPlannedQtyTon: toFixedTon(sourceKeys.reduce((sum, key) => sum + (bufferedByBucketDate.get(key)?.get(date) ?? 0), 0)),
       customerOrderQtyTon,
       actualPickupQtyTon: customerOrderQtyTon,
       uncoveredPlannedQtyTon: toFixedTon(uncoveredPlannedQty),
       projectedDemandQtyTon: toFixedTon(projectedDemandQty),
-      inboundQtyTon: toFixedTon(inboundQty),
+      inboundQtyTon: hasCurrentShipmentSnapshot ? toFixedTon(inboundQty) : null,
       inboundShipments: inboundShipmentsByDate.get(date) ?? [],
       customerOrders: customerOrdersByDate.get(date) ?? [],
-      netChangeQtyTon: toFixedTon(inboundQty - projectedDemandQty),
-      inventoryBalanceQtyTon: toFixedTon(inventoryBalance),
+      netChangeQtyTon: hasCurrentShipmentSnapshot ? toFixedTon(inboundQty - projectedDemandQty) : null,
+      inventoryBalanceQtyTon: inventoryBalance === null ? null : toFixedTon(inventoryBalance),
+      isInventoryBaseline: [...bucketState.values()].some((state) => state.valid && state.balanceDate === date),
     }
   })
 
@@ -794,11 +939,17 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
     planModelLabel: planModelLabel(planModel),
     from,
     to,
-    openingInventoryQtyTon: toFixedTon(openingInventoryQty),
+    openingInventoryQtyTon: openingInventoryQtyForResponse === null ? null : toFixedTon(openingInventoryQtyForResponse),
     planScenario: {},
-    openingInventoryWarning: !hasCompleteOpeningSnapshot
-      ? '当前时间段没有期初库存快照，库存余量以当前库存倒推，仅供参考'
-      : null,
+    inventoryBalanceDate: currentInventoryDate,
+    inventoryBalanceDates: inventoryBaselines.map((row) => ({ warehouseId: row.warehouse_id, productId: row.product_id, balanceDate: row.balance_date })),
+    projectionStartDate: allInventoryBucketsAvailable && hasCurrentShipmentSnapshot ? forecastStart : null,
+    transitSnapshotAvailable: hasCurrentShipmentSnapshot,
+    openingInventoryWarning: invalidBaselineReasons[0] ?? (!hasCurrentShipmentSnapshot
+      ? '缺少当前在途快照，预计到货及预测库存余额待确认'
+      : [...bucketState.values()].some((state) => state.balanceDate! < today)
+      ? '库存余额已按当前计划、订单和在途从 D+1 回放至查询起点，中间为估算，不是历史事实'
+      : null),
     points,
   }
 }
@@ -838,7 +989,7 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
   addListFilter(orderParams, orderFilters, 'ap.customer_id', scopedCustomerIds)
   const customerFilterClause = orderFilters.length ? `and ${orderFilters.join(' and ')}` : ''
   const orders = await pool.query<FullMatrixDetailOrderRow>(
-    `select ap.id, ap.customer_id, c.customer_name, ap.outbound_date, ap.qty_ton, ap.box_qty,
+    `select ap.id, ap.customer_id, c.customer_name, to_char(ap.outbound_date, 'YYYY-MM-DD') as outbound_date, ap.qty_ton, ap.box_qty,
             ap.status, ap.source, ap.remark, ap.created_at
      from actual_pickups ap
      join customers c on c.id = ap.customer_id
@@ -891,7 +1042,7 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
 
   const inventories = await pool.query<FullMatrixDetailInventoryRow>(
     `select id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton,
-            safety_stock_qty_ton, balance_date, update_source, update_time, status
+            safety_stock_qty_ton, to_char(balance_date, 'YYYY-MM-DD') as balance_date, update_source, update_time, status
      from inventories
      where product_id = $1
        and warehouse_id = $2
@@ -981,10 +1132,12 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
   const periods = buildFullMatrixPeriods(from, to, grain)
   parsePlanScenario(query.planScenario)
   const calculationFreshness = await getCalculationFreshness(pool)
+  const hasCurrentShipmentSnapshot = await hasCurrentShipmentScheduleSnapshot(pool)
   const customerIds = parseFilterList(query.customerIds)
   const productIds = parseFilterList(query.productIds)
   const warehouseIds = parseFilterList(query.warehouseIds)
   const riskOnly = parseBoolean(query.riskOnly)
+  const today = observationDate(query.today)
   const rows = new Map<string, RowAccumulator>()
 
   const ensureRow = (meta: RowMeta) => {
@@ -996,10 +1149,15 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
       ...meta,
       rowKey,
       currentInventoryQty: 0,
+      inventoryBalanceDate: null,
+      projectionAvailable: false,
       dailyConsumptionQty: 0,
       cells,
       dailyInboundQty: new Map(),
       dailyDemandQty: new Map(),
+      dailyOrderQty: new Map(),
+      dailyPlanQty: new Map(),
+      dailyBufferedPlanQty: new Map(),
       lowestProjectedBalanceQty: 0,
       earliestRiskDate: null,
       nearestRiskLevel: null,
@@ -1009,13 +1167,46 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
     return row
   }
 
-  const planSupply = (await listPlanSupplyInputs(pool, { today: observationDate(query.today), validOnly: true })).filter((row) => (
+  // Read current inventory dates before fetching demand.  A stale physical
+  // balance needs the intervening D+1..from-1 events for a truthful opening
+  // estimate; the current `inventories` record remains the only baseline.
+  const baselineValues: unknown[] = []
+  const baselineFilters: string[] = []
+  addListFilter(baselineValues, baselineFilters, 'i.product_id', productIds)
+  addListFilter(baselineValues, baselineFilters, 'i.warehouse_id', warehouseIds)
+  if (customerIds.length) {
+    const scopedProductIds = await acceptedProductIdsForCustomers(pool, customerIds)
+    if (scopedProductIds.length) addListFilter(baselineValues, baselineFilters, 'i.product_id', scopedProductIds)
+    else baselineFilters.push('false')
+  }
+  const baselineFilterClause = baselineFilters.length ? `and ${baselineFilters.join(' and ')}` : ''
+  const inventoryBaselines = await pool.query<{ warehouse_id: string; product_id: string; balance_date: string | null }>(
+    `select i.warehouse_id, i.product_id, to_char(i.balance_date, 'YYYY-MM-DD') as balance_date
+     from inventories i
+     where i.status = 'normal'
+       ${baselineFilterClause}`,
+    baselineValues,
+  )
+  const earliestForecastStart = inventoryBaselines.rows
+    .map((row) => row.balance_date)
+    .filter((date): date is string => hasUsableInventoryBaselineDate(date, today))
+    .map((date) => addDays(date, 1))
+    .sort()[0]
+  const sourceFrom = earliestForecastStart && earliestForecastStart < from ? earliestForecastStart : from
+  const baselineDatesByBucket = new Map(
+    inventoryBaselines.rows.map((row) => [`${row.warehouse_id}::${row.product_id}`, row.balance_date]),
+  )
+
+  const planSupply = clipPlanRowsToInventoryBaselines(await listPlanSupplyInputs(pool, {
+    today: earliestForecastStart ? sourceFrom : today,
+    validOnly: true,
+  }), baselineDatesByBucket, today).filter((row) => (
     (!customerIds.length || customerIds.includes(row.customerId)) &&
     (!productIds.length || productIds.includes(row.productId)) &&
     (!warehouseIds.length || warehouseIds.includes(row.warehouseId))
   ))
 
-  const orderValues: unknown[] = [from, to]
+  const orderValues: unknown[] = [sourceFrom, to]
   const orderFilters: string[] = []
   addListFilter(orderValues, orderFilters, 'ap.customer_id', customerIds)
   addListFilter(orderValues, orderFilters, 'ap.product_id', productIds)
@@ -1028,7 +1219,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
             ap.warehouse_id as "warehouseId",
             w.warehouse_code as "warehouseCode",
             w.warehouse_name as "warehouseName",
-            ap.outbound_date as event_date,
+            to_char(ap.outbound_date, 'YYYY-MM-DD') as event_date,
             coalesce(sum(ap.qty_ton), 0) as qty
      from actual_pickups ap
      join products p on p.id = ap.product_id
@@ -1065,7 +1256,8 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
             i.warehouse_id as "warehouseId",
             w.warehouse_code as "warehouseCode",
             w.warehouse_name as "warehouseName",
-            coalesce(sum(i.on_hand_qty_ton - i.allocated_qty_ton - i.frozen_qty_ton), 0) as current_inventory_qty_ton
+            coalesce(sum(i.on_hand_qty_ton - i.allocated_qty_ton - i.frozen_qty_ton), 0) as current_inventory_qty_ton,
+            to_char(i.balance_date, 'YYYY-MM-DD') as balance_date
      from inventories i
      join products p on p.id = i.product_id
      join warehouses w on w.id = i.warehouse_id
@@ -1074,11 +1266,11 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
        and w.status = 'active'
        ${inventoryFilterClause}
      group by i.product_id, p.product_code, p.product_name,
-              i.warehouse_id, w.warehouse_code, w.warehouse_name`,
+              i.warehouse_id, w.warehouse_code, w.warehouse_name, i.balance_date`,
     inventoryValues,
   )
 
-  const inboundValues: unknown[] = [from, to]
+  const inboundValues: unknown[] = [sourceFrom, to]
   const inboundFilters: string[] = []
   addListFilter(inboundValues, inboundFilters, 'sh.product_id', productIds)
   addListFilter(inboundValues, inboundFilters, 'sh.target_warehouse_id', warehouseIds)
@@ -1128,7 +1320,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
             sg.warehouse_id as "warehouseId",
             w.warehouse_code as "warehouseCode",
             w.warehouse_name as "warehouseName",
-            sg.demand_date as event_date,
+            to_char(sg.demand_date, 'YYYY-MM-DD') as event_date,
             coalesce(sum(sg.shortage_qty_ton), 0) as qty,
             min(sg.risk_level) as risk_level
      from shortages sg
@@ -1164,7 +1356,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
             al.customer_id,
             al.product_id,
             al.warehouse_id,
-            al.affected_date as event_date,
+            to_char(al.affected_date, 'YYYY-MM-DD') as event_date,
             al.risk_level,
             al.affected_qty_ton as qty
      from alerts al
@@ -1195,17 +1387,25 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
   const warehouseMetaById = new Map(warehousesMeta.rows.map((warehouse) => [warehouse.id, warehouse]))
 
   for (const inventory of inventories.rows) {
-    ensureRow(inventory).currentInventoryQty += toNumber(inventory.current_inventory_qty_ton)
+    const row = ensureRow(inventory)
+    row.currentInventoryQty += toNumber(inventory.current_inventory_qty_ton)
+    row.inventoryBalanceDate = typeof inventory.balance_date === 'string' && isDateOnly(inventory.balance_date)
+      ? inventory.balance_date
+      : null
+    row.projectionAvailable = Boolean(
+      hasCurrentShipmentSnapshot
+        && row.inventoryBalanceDate
+        && row.inventoryBalanceDate <= today
+        && daysBetween(row.inventoryBalanceDate, today) <= 366,
+    )
   }
 
   accumulatePlanDailyShares({
     rows: planSupply,
     planModel,
-    from,
+    from: sourceFrom,
     to,
     add: (planRow, date, splitShare) => {
-      const periodKey = periodKeyForDate(date, periods)
-      if (!periodKey) return
       const product = productMetaById.get(planRow.productId)
       const warehouse = warehouseMetaById.get(planRow.warehouseId)
       if (!product || !warehouse) return
@@ -1218,27 +1418,34 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
         warehouseName: warehouse.warehouse_name,
       })
       const scenarioShares = savedPlanShares(planRow, splitShare)
-      row.cells[periodKey].plannedQty += scenarioShares.plannedQty
-      row.cells[periodKey].bufferedPlannedQty += scenarioShares.bufferedQty
+      const periodKey = periodKeyForDate(date, periods)
+      if (date >= from && periodKey) {
+        row.cells[periodKey].plannedQty += scenarioShares.plannedQty
+        row.cells[periodKey].bufferedPlannedQty += scenarioShares.bufferedQty
+      }
       addDailyQty(row.dailyDemandQty, date, scenarioShares.plannedQty)
+      addDailyQty(row.dailyPlanQty, date, scenarioShares.plannedQty)
+      addDailyQty(row.dailyBufferedPlanQty, date, scenarioShares.bufferedQty)
     },
   })
 
   for (const order of orders.rows) {
-    const periodKey = periodKeyForDate(order.event_date, periods)
-    if (!periodKey) continue
     const row = ensureRow(order)
-    row.cells[periodKey].customerOrderQty += toNumber(order.qty)
-    addDailyQty(row.dailyDemandQty, dateOnly(order.event_date), toNumber(order.qty))
+    const orderDate = dateOnly(order.event_date)
+    const periodKey = periodKeyForDate(order.event_date, periods)
+    if (orderDate >= from && periodKey) row.cells[periodKey].customerOrderQty += toNumber(order.qty)
+    addDailyQty(row.dailyDemandQty, orderDate, toNumber(order.qty))
+    addDailyQty(row.dailyOrderQty, orderDate, toNumber(order.qty))
   }
 
   for (const inbound of inbounds.rows) {
-    const periodKey = periodKeyForDate(inbound.event_date, periods)
-    if (!periodKey) continue
     const row = ensureRow(inbound)
     const inboundDate = dateOnly(inbound.event_date)
-    row.cells[periodKey].inboundQty += toNumber(inbound.qty)
-    addDailyQty(row.cells[periodKey].inboundEvents, inboundDate, toNumber(inbound.qty))
+    const periodKey = periodKeyForDate(inbound.event_date, periods)
+    if (inboundDate >= from && periodKey) {
+      row.cells[periodKey].inboundQty += toNumber(inbound.qty)
+      addDailyQty(row.cells[periodKey].inboundEvents, inboundDate, toNumber(inbound.qty))
+    }
     addDailyQty(row.dailyInboundQty, inboundDate, toNumber(inbound.qty))
   }
 
@@ -1287,9 +1494,35 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
   for (const row of rows.values()) {
     row.dailyConsumptionQty = dailyConsumptionByWarehouseProduct.get(`${row.warehouseId}::${row.productId}`) ?? 0
     let balance = row.currentInventoryQty
+    const hasUsableCurrentBaseline = Boolean(
+      row.inventoryBalanceDate
+        && row.inventoryBalanceDate <= today
+        && daysBetween(row.inventoryBalanceDate, today) <= 366,
+    )
+    const forecastStart = hasUsableCurrentBaseline ? addDays(row.inventoryBalanceDate!, 1) : from
+    if (hasUsableCurrentBaseline && forecastStart < from) {
+      for (let day = forecastStart; day < from; day = addDays(day, 1)) {
+        balance += row.dailyInboundQty.get(day) ?? 0
+        balance -= row.dailyDemandQty.get(day) ?? 0
+      }
+    }
     row.lowestProjectedBalanceQty = periods.length ? Number.POSITIVE_INFINITY : balance
     for (const period of periods) {
       const cell = row.cells[period.key]
+      if (hasUsableCurrentBaseline && row.inventoryBalanceDate! >= from && row.inventoryBalanceDate! >= period.start) {
+        // The physical balance on D already includes every source event up to
+        // that day.  For an ISO-week cell containing D, remove all D-or-earlier
+        // dates, not just D, so source totals and the projected balance agree.
+        const settledThrough = row.inventoryBalanceDate! < period.end ? row.inventoryBalanceDate! : period.end
+        const settledFrom = period.start < from ? from : period.start
+        cell.inboundQty -= sumDailyQtyBetween(row.dailyInboundQty, settledFrom, settledThrough)
+        for (let date = settledFrom; date <= settledThrough; date = addDays(date, 1)) {
+          cell.inboundEvents.delete(date)
+        }
+        cell.customerOrderQty -= sumDailyQtyBetween(row.dailyOrderQty, settledFrom, settledThrough)
+        cell.plannedQty -= sumDailyQtyBetween(row.dailyPlanQty, settledFrom, settledThrough)
+        cell.bufferedPlannedQty -= sumDailyQtyBetween(row.dailyBufferedPlanQty, settledFrom, settledThrough)
+      }
       cell.openingBalanceQty = balance
       const uncoveredPlannedQty = cell.plannedQty
       const projectedDemandQty = cell.customerOrderQty + uncoveredPlannedQty
@@ -1299,7 +1532,11 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
       let intraLowestBalance = balance
       let intraStockoutDate: string | null = null
       let intraStockoutGapQty = 0
-      for (let day = period.start; day <= period.end; day = addDays(day, 1)) {
+      const periodStart = period.start < from ? from : period.start
+      for (let day = periodStart; day <= period.end; day = addDays(day, 1)) {
+        // D is an end-of-day physical fact.  D's supply and demand are already
+        // reflected in it, therefore only D+1 and later can change the forecast.
+        if (hasUsableCurrentBaseline && day <= row.inventoryBalanceDate!) continue
         intraBalance += row.dailyInboundQty.get(day) ?? 0
         intraBalance -= row.dailyDemandQty.get(day) ?? 0
         if (intraBalance < intraLowestBalance) intraLowestBalance = intraBalance
@@ -1362,6 +1599,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
   const visibleRows = dimensionFiltered ? filteredRows : filteredRows.slice(0, 300)
   const openAlertCount = countedAlertIds.size
   const lowestProjected = visibleRows.reduce<number | null>((lowest, row) => {
+    if (!row.projectionAvailable) return lowest
     if (lowest === null) return row.lowestProjectedBalanceQty
     return Math.min(lowest, row.lowestProjectedBalanceQty)
   }, null)
@@ -1377,6 +1615,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
     calculationRunId: calculationFreshness.calculationRunId,
     asOf: calculationFreshness.asOf,
     calculationFreshness,
+    transitSnapshotAvailable: hasCurrentShipmentSnapshot,
     filters: { customerIds, productIds, warehouseIds, riskOnly },
     periods,
     summary: {
@@ -1387,6 +1626,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
       openAlertCount,
       lowestProjectedBalanceQtyTon: lowestProjected === null ? null : toFixedTon(lowestProjected),
       earliestStockoutDate: visibleRows
+        .filter((row) => row.projectionAvailable)
         .flatMap((row) => periods.flatMap((period) => {
           const cell = row.cells[period.key]
           return cell.intraPeriodStockoutDate ? [cell.intraPeriodStockoutDate] : []
@@ -1402,13 +1642,21 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
       warehouseCode: row.warehouseCode,
       warehouseName: row.warehouseName,
       currentInventoryQtyTon: toFixedTon(row.currentInventoryQty),
+      inventoryBalanceDate: row.inventoryBalanceDate,
+      projectionAvailable: row.projectionAvailable,
       dailyConsumptionQtyTon: toFixedTon(row.dailyConsumptionQty),
-      currentRunwayDays: row.dailyConsumptionQty > 0 ? Number((row.currentInventoryQty / row.dailyConsumptionQty).toFixed(1)) : null,
-      lowestProjectedBalanceQtyTon: toFixedTon(row.lowestProjectedBalanceQty),
-      earliestRiskDate: row.earliestRiskDate,
+      currentRunwayDays: row.projectionAvailable && row.dailyConsumptionQty > 0 ? Number((row.currentInventoryQty / row.dailyConsumptionQty).toFixed(1)) : null,
+      lowestProjectedBalanceQtyTon: row.projectionAvailable ? toFixedTon(row.lowestProjectedBalanceQty) : null,
+      earliestRiskDate: row.projectionAvailable ? row.earliestRiskDate : null,
       nearestRiskLevel: row.nearestRiskLevel,
       hasRisk: row.hasRisk,
-      cells: Object.fromEntries(periods.map((period) => [period.key, publicCell(row.cells[period.key], period)])),
+      cells: Object.fromEntries(periods.map((period) => [period.key, publicCell(
+        row.cells[period.key],
+        period,
+        row.projectionAvailable,
+        hasCurrentShipmentSnapshot,
+        row.inventoryBalanceDate,
+      )])),
     })),
     truncated: !dimensionFiltered && filteredRows.length > visibleRows.length,
     totalRowCount: filteredRows.length,

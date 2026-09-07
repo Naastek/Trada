@@ -244,6 +244,7 @@ export function DemandOrderPage({
             user={user}
             customerId={scopedCustomerId}
             canEdit={canEditPlans}
+            canReadOrders={canReadOrders}
             onHeaderActions={setPlanActions}
             onOpenPlanAmplification={onOpenPlanAmplification}
           />

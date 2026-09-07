@@ -352,7 +352,7 @@ describe('DemandOrderPage order workflow UI', () => {
 
     expect(screen.getByText('2026/05/05')).toBeInTheDocument()
     expect(screen.getAllByText('上海仓').length).toBeGreaterThan(0)
-    expect(screen.getByText('120')).toBeInTheDocument()
+    expect(screen.getAllByText('120').length).toBeGreaterThan(0)
     expect(screen.getByText('已过期')).toBeInTheDocument()
   })
 
@@ -406,6 +406,7 @@ describe('DemandOrderPage order workflow UI', () => {
           id: 'PICKUP-RISK',
           outboundDate: '2099-01-05',
           isExpired: false,
+          coverageKnown: true,
           coverageShortageQtyTon: '30.000',
           hasCoverageRisk: true,
         },
@@ -414,6 +415,7 @@ describe('DemandOrderPage order workflow UI', () => {
           id: 'PICKUP-OK',
           outboundDate: '2099-01-06',
           isExpired: false,
+          coverageKnown: true,
           coverageShortageQtyTon: null,
           hasCoverageRisk: false,
         },
