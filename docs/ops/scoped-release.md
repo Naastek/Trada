@@ -22,14 +22,15 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)" -
 | 条件 | 模式 |
 | --- | --- |
 | FormDesk、Stoka、Seal、Expenses、Richer、Calculator 中一个或多个 App 的 manifest 前端 sourceRoots 发生变化，可附带普通 Markdown 文档 | 批量前端 |
-| 共享 UI 的 `frontend/packages/ui/src/**` 源码变化，可同时包含业务前端变化 | 七个前端（含 PassAuth） |
+| 共享 UI 的 `frontend/packages/ui/src/**` 源码变化，可同时包含业务前端变化；但 `styles/typography.css` 与 `styles/fonts/**` 除外 | 七个前端（含 PassAuth） |
+| 共享排版定义 `frontend/packages/ui/src/styles/typography.css` 或其 `styles/fonts/**` 字体资源变化 | 完整 |
 | PassAuth 自有源码、其它共享包、UI package/config/test、后端、迁移、根依赖、构建配置、运维文件、符号链接或未知路径变化 | 完整 |
 | 生产源码基线缺失、损坏或前端叠加状态无法证明一致 | 完整 |
 | 本地 Nginx 模板变化或显式 `--full` | 完整 |
 | 实际在线 Nginx 与已记录的模板不一致 | 快速路径拒绝，核对漂移后选择完整发布 |
 | 上次前端切换留下 `frontend-pending` | 拒绝继续，先恢复 |
 
-Stoka 继续通过原后端容器和 Nginx 路由提供静态文件，但文件来自只读挂载的宿主机目录，更新文件无需重启容器。PassAuth 仅在共享 UI 源码更新时随批次重建，其自有源码变化仍完整发布。应用切换器是独立静态模板，不引用共享 UI，本模式不替换它。前端 sourceRoots 以 manifest 为准；App 根目录配置、`index.html`、`public` 等未声明为 sourceRoots 的路径仍保守完整发布。纯文档或无源码差异也不会被当成一次前端更新；无需上线时不要调用部署命令。
+Stoka 继续通过原后端容器和 Nginx 路由提供静态文件，但文件来自只读挂载的宿主机目录，更新文件无需重启容器。PassAuth 仅在共享 UI 源码更新时随批次重建，其自有源码变化仍完整发布。应用切换器是独立静态模板；构建时会复制共享排版样式与字体，但前端快速发布不会替换它，所以这些排版源文件必须走完整发布。前端 sourceRoots 以 manifest 为准；App 根目录配置、`index.html`、`public` 等未声明为 sourceRoots 的路径仍保守完整发布。纯文档或无源码差异也不会被当成一次前端更新；无需上线时不要调用部署命令。
 
 首次发布这套改造必然走完整模式。先在仓库外私有部署配置中设置绝对路径 `TRADA_STOKA_STATIC_PARENT`，其父目录必须已存在，目标应为专用、空的目录或尚未创建的路径，不能与其它静态目录、业务数据或项目资源重叠。发布器创建 `.trada-stoka-static` 所有权标记，非空且无有效标记的目录会被拒绝。`live` 子目录保存当前静态文件，稳定父目录只读挂入容器 `/app/frontend-static`，容器读取 `/app/frontend-static/live`；不要直接绑定会被更名的 `live` 子目录。Compose 使用 long syntax 和 `create_host_path:false`，避免配置错误时自动创建任意路径。
 

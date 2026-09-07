@@ -1,4 +1,3 @@
-@import url("https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Hanken+Grotesk:wght@400;500;600;700;800&family=Spline+Sans+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap");
 @import '@trada/ui/styles/foundation.css';
 @import '@trada/ui/styles/shell.css';
 @import '@trada/ui/styles/components.css';
@@ -35,10 +34,6 @@
   --panel-gap: 18px;
   --panel-padding: 18px;
   --space-inline: 14px;
-  --font-display: "Newsreader", "Songti SC", "Noto Serif SC", serif;
-  --font-body: "Hanken Grotesk", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-  --font-mono: "Spline Sans Mono", ui-monospace, "SFMono-Regular", monospace;
-  --font-numeric: "Space Grotesk", var(--font-mono);
   background: var(--color-app-bg);
   color: var(--color-text);
   font-family: var(--font-body);
@@ -1009,7 +1004,7 @@ label {
   background: #f8faf7;
   padding: 7px 8px;
   color: #24312b;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.45;
   overflow-x: auto;

@@ -195,6 +195,69 @@ describe('DataTable column controls', () => {
     }
   })
 
+  it('keeps controlled column widths and offsets in one fixed geometry through resizing', () => {
+    render(<DataTable ariaLabel="固定列回归" controlMode onColumnResize={vi.fn()} rows={[{ id: 'one' }]} columns={[
+      { key: 'warehouse', title: '仓库', width: 'identity', pinned: true, render: () => '很长的港口仓库名称' },
+      { key: 'product', title: '产品', width: 'identity', pinned: true, render: () => '很长的产品名称' },
+      { key: 'amount', title: '数量', width: 'quantity', render: () => '100' },
+    ]} />)
+    const table = screen.getByRole('table', { name: '固定列回归' })
+    expect(table).toHaveStyle({ width: '424px', minWidth: '424px', tableLayout: 'fixed' })
+    const product = within(table).getByRole('columnheader', { name: /产品/ })
+    expect(product.style.getPropertyValue('--table-pinned-offset')).toBe('152px')
+    fireEvent.keyDown(screen.getByRole('separator', { name: '调整仓库列宽' }), { key: 'ArrowRight' })
+    expect(table).toHaveStyle({ width: '432px', minWidth: '432px' })
+    expect(product.style.getPropertyValue('--table-pinned-offset')).toBe('160px')
+    expect(table.querySelector('tbody td:nth-child(2)')?.getAttribute('style')).toContain('--table-pinned-offset: 160px')
+  })
+
+  it('restores controlled widths after a drag or keyboard resize when a saved layout resets', () => {
+    function Host() {
+      const [settings, setSettings] = useState<import('./TableSystem').TableColumnSettingsState>({})
+      return <><button onClick={() => setSettings({})}>重置布局</button><DataTable
+        ariaLabel="布局重置回归" columnSettings={settings}
+        onColumnResize={(key, pixelWidth) => setSettings({ columns: { [key]: { pixelWidth } } })}
+        rows={[{ id: 'one' }]} columns={[
+          { key: 'warehouse', title: '仓库', width: 'identity', pinned: true, render: () => '仓库甲' },
+          { key: 'amount', title: '数量', width: 'quantity', render: () => '1' },
+        ]}
+      /></>
+    }
+    render(<Host />)
+    const resize = screen.getByRole('separator', { name: '调整仓库列宽' })
+    fireEvent.keyDown(resize, { key: 'ArrowRight' })
+    expect(resize).toHaveAttribute('aria-valuenow', '160')
+    fireEvent.click(screen.getByRole('button', { name: '重置布局' }))
+    expect(resize).toHaveAttribute('aria-valuenow', '152')
+    expect(screen.getByRole('table', { name: '布局重置回归' })).toHaveStyle({ width: '272px' })
+  })
+
+  it('renders the full horizontal viewport after scrolling and releases oversized pinned strips', () => {
+    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')
+    let viewportWidth = 500
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => viewportWidth })
+    try {
+      render(<DataTable ariaLabel="横向滚动回归" horizontalWindow={{ overscanPx: 0 }} rows={[{ id: 'one' }]} columns={[
+        { key: 'warehouse', title: '仓库', width: 'identity', pinned: true, render: () => '仓库甲' },
+        ...Array.from({ length: 20 }, (_, i) => ({ key: `p${i}`, title: `周期 ${i}`, width: 'quantity' as const, render: () => i })),
+      ]} />)
+      const table = screen.getByRole('table', { name: '横向滚动回归' })
+      const viewport = table.parentElement!
+      fireEvent.scroll(viewport, { target: { scrollLeft: 600 } })
+      expect(within(table).getByRole('columnheader', { name: '周期 7' })).toBeInTheDocument()
+      expect(table).toHaveStyle({ width: '2552px' })
+      viewportWidth = 240
+      fireEvent.scroll(viewport, { target: { scrollLeft: 0 } })
+      expect(within(table).getByRole('columnheader', { name: '仓库' })).not.toHaveClass('data-table-column--pinned')
+      viewportWidth = 500
+      fireEvent.scroll(viewport)
+      expect(within(table).getByRole('columnheader', { name: '仓库' })).toHaveClass('data-table-column--pinned')
+    } finally {
+      if (original) Object.defineProperty(HTMLElement.prototype, 'clientWidth', original)
+      else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth
+    }
+  })
+
   it('rejects unsafe partial semantic geometry instead of silently falling back to content width', () => {
     const unsafeColumns = [
       { key: 'warehouse', title: '仓库', width: 'identity', render: (row: Record<string, unknown>) => String(row.warehouse) },

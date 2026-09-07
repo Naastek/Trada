@@ -34,6 +34,18 @@ export function renderReleaseLauncher(template: string, metadata: ReleaseMetadat
   return template.replace(marker, `<p class="launcher-version" aria-label="${escapeHtml(`Trada 版本 v${metadata.trada.version}`)}" title="${escapeHtml(detail)}">${escapeHtml(label)}${metadata.source.dirty ? ' · 开发' : ''}</p>`)
 }
 
+/** The selector is copied, not bundled by Vite; ship the same fonts within its own root. */
+export async function copyLauncherTypography(repoRoot: string, output: string): Promise<void> {
+  const stylesheet = resolve(output, 'styles.css')
+  const css = await readFile(stylesheet, 'utf8')
+  const importPattern = /@import ["']@trada\/ui\/styles\/typography\.css["'];/g
+  if ([...css.matchAll(importPattern)].length !== 1) throw new Error('Launcher must import shared typography exactly once')
+  const source = resolve(repoRoot, 'frontend/packages/ui/src/styles')
+  await cp(resolve(source, 'fonts'), resolve(output, 'fonts'), { recursive: true })
+  await cp(resolve(source, 'typography.css'), resolve(output, 'typography.css'))
+  await writeFile(stylesheet, css.replace(importPattern, '@import "./typography.css";'))
+}
+
 /** All frontends receive the same immutable build identity, including backend-only changes. */
 export function createTradaReleasePlugin({ appKey = 'passauth', launcher = false, repoRoot = repositoryRoot } = {}): Plugin {
   let metadata: ReleaseMetadata
@@ -64,6 +76,7 @@ export function createTradaReleasePlugin({ appKey = 'passauth', launcher = false
       const template = await readFile(resolve(source, 'index.html'), 'utf8')
       await mkdir(output, { recursive: true })
       await cp(source, output, { recursive: true })
+      await copyLauncherTypography(repoRoot, output)
       await writeFile(resolve(output, 'index.html'), renderReleaseLauncher(template, metadata))
     },
   }

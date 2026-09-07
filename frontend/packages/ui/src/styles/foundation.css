@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Hanken+Grotesk:wght@400;500;600;700;800&family=Spline+Sans+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap");
+@import "./typography.css";
 
 :root {
   --color-brand: #1c4a3f;
@@ -71,10 +71,6 @@
   --trada-z-modal: 1000;
   --trada-z-popover: 2147483000;
   --trada-z-session-gate: 2147483600;
-  --font-display: "Newsreader", "Songti SC", "Noto Serif SC", serif;
-  --font-body: "Hanken Grotesk", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-  --font-mono: "Spline Sans Mono", ui-monospace, "SFMono-Regular", monospace;
-  --font-numeric: "Space Grotesk", var(--font-mono);
   color: var(--color-text);
   background: var(--color-app-bg);
   font-family: var(--font-body);

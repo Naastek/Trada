@@ -45,10 +45,6 @@
   --control-height: 36px;
   --sidebar-width: 184px;
   --sidebar-collapsed-width: 72px;
-  --font-display: "Newsreader", "Songti SC", "Noto Serif SC", serif;
-  --font-body: "Hanken Grotesk", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-  --font-mono: "Spline Sans Mono", ui-monospace, "SFMono-Regular", monospace;
-  --font-numeric: "Space Grotesk", var(--font-mono);
   --font-serif: var(--font-display);
   color: var(--color-text);
   background: var(--color-app-bg);

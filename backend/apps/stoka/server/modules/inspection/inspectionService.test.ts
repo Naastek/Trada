@@ -335,6 +335,54 @@ describe('getFullMatrix', () => {
     expect(cell.inboundEvents).toEqual([{ date: '2026-06-21', qtyTon: '80.000' }])
   })
 
+  it('counts forward to the W42 stockout from W37, even with no historical consumption', async () => {
+    const pool = await createTestPool()
+    await pool.query('delete from actual_pickups')
+    await pool.query("update inventories set balance_date = '2026-09-06' where id = 'INV-1'")
+    await pool.query(`insert into actual_pickups
+      (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
+      values ('ORDER-W42', 'CUST-1', 'WH-SH', 'PROD-1', '2026-10-12', 60, 6000, 'posted', 'feishu')`)
+    await pool.query(`insert into shortages
+      (id, calculation_run_id, demand_id, customer_id, warehouse_id, product_id, demand_date,
+       required_qty_ton, allocated_qty_ton, shortage_qty_ton, reason, risk_level, suggested_action)
+      values ('LOW-RISK', 'RUN-1', 'DEMO-DEMAND', 'CUST-1', 'WH-SH', 'PROD-1', '2026-10-05',
+        1, 0, 1, 'fixture', 'P2', 'fixture')`)
+    const matrix = await getFullMatrix(pool, {
+      from: '2026-09-07', to: '2026-10-18', today: '2026-09-07', grain: 'week',
+    })
+    const row = matrix.rows[0]
+    expect(row.currentRunwayDays).toBeNull()
+    expect(row.cells['2026-09-07']).toMatchObject({ runwayDays: 35, runwayCensored: false, projectedBalanceQtyTon: '50.000' })
+    expect(row.cells['2026-10-05']).toMatchObject({ runwayDays: 7, status: 'critical' })
+    expect(row.cells['2026-10-12']).toMatchObject({ runwayDays: 0, status: 'missing', projectedBalanceQtyTon: '-10.000' })
+    expect(matrix.summary.earliestStockoutDate).toBe('2026-10-12')
+  })
+
+  it('uses the visible midweek start, and only claims a lower bound when no stockout is observed', async () => {
+    const pool = await createTestPool()
+    await pool.query('delete from actual_pickups')
+    await pool.query("update inventories set balance_date = '2026-09-06' where id = 'INV-1'")
+    const matrix = await getFullMatrix(pool, {
+      from: '2026-09-09', to: '2026-09-11', today: '2026-09-07', grain: 'week',
+    })
+    expect(matrix.rows[0].cells['2026-09-07']).toMatchObject({ runwayDays: 3, runwayCensored: true })
+    expect(matrix.rows[0].cells['2026-09-07'].status).not.toBe('critical')
+    expect(matrix.summary.earliestStockoutDate).toBeNull()
+  })
+
+  it('starts a recovered period runway at the next stockout instead of a prior interruption', async () => {
+    const pool = await createTestPool()
+    await pool.query("update inventories set balance_date = '2026-06-15' where id = 'INV-1'")
+    await pool.query(`insert into actual_pickups
+      (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
+      values ('ORDER-RECOVERY', 'CUST-1', 'WH-SH', 'PROD-1', '2026-06-23', 60, 6000, 'posted', 'feishu')`)
+    const matrix = await getFullMatrix(pool, {
+      from: '2026-06-15', to: '2026-06-28', today: '2026-06-15', grain: 'week',
+    })
+    expect(matrix.rows[0].cells['2026-06-15']).toMatchObject({ runwayDays: 1, projectedBalanceQtyTon: '40.000' })
+    expect(matrix.rows[0].cells['2026-06-22']).toMatchObject({ runwayDays: 1, intraPeriodStockoutDate: '2026-06-23' })
+  })
+
   it('does not report a stockout from fractional percentage rounding noise', async () => {
     const pool = await createTestPool()
     await pool.query('delete from actual_pickups')
@@ -358,7 +406,7 @@ describe('getFullMatrix', () => {
     expect(result.summary.earliestStockoutDate).toBeNull()
   })
 
-  it('uses the configured consumption lookback for daily consumption and runway without changing projected inventory', async () => {
+  it('keeps historical consumption estimates separate from the observed forecast runway', async () => {
     const pool = await createTestPool()
     await pool.query("update inventories set balance_date = '2026-06-15' where id = 'INV-1'")
 
@@ -391,7 +439,9 @@ describe('getFullMatrix', () => {
 
     expect(configuredRow.dailyConsumptionQtyTon).toBe('5.000')
     expect(configuredRow.currentRunwayDays).toBe(10)
-    expect(configuredCell.runwayDays).toBe(10)
+    expect(configuredCell.runwayDays).toBe(1)
+    expect(configuredCell.runwayCensored).toBe(true)
+    expect(configuredCell.runwayDays).toBe(baselineCell.runwayDays)
     expect(configuredCell.projectedBalanceQtyTon).toBe(baselineCell.projectedBalanceQtyTon)
     expect(configuredRow.currentInventoryQtyTon).toBe(baselineRow.currentInventoryQtyTon)
     expect(await pool.query(

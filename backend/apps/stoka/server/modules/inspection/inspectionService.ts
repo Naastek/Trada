@@ -172,6 +172,7 @@ type CellAccumulator = {
   shortageRiskLevel: RiskLevel | null
   riskLevel: RiskLevel | null
   runwayDays: number | null
+  runwayCensored: boolean
   status: MatrixStatus
 }
 
@@ -454,6 +455,7 @@ function emptyCell(): CellAccumulator {
     shortageRiskLevel: null,
     riskLevel: null,
     runwayDays: null,
+    runwayCensored: false,
     status: 'none',
   }
 }
@@ -473,22 +475,25 @@ function statusFromCell(cell: CellAccumulator): MatrixStatus {
   // 期末余量为负即断供，优先级最高，保持与汇总“最早断货”口径一致；
   // 周期内任一日透支（如出库日早于到货日）同样按断供处理
   if (cell.projectedBalanceQty < 0 || cell.intraPeriodStockoutDate) return 'missing'
+  const candidates: MatrixStatus[] = [
+    cell.plannedQty > 0 || cell.customerOrderQty > 0 || cell.inboundQty > 0 ? 'covered' : 'none',
+  ]
   if (cell.shortageQty > 0) {
-    if (cell.shortageRiskLevel === 'P0') return 'missing'
-    if (cell.shortageRiskLevel === 'P1') return 'critical'
-    if (cell.shortageRiskLevel === 'P2') return 'risk'
-    return 'warning'
+    candidates.push(cell.shortageRiskLevel === 'P0' ? 'missing'
+      : cell.shortageRiskLevel === 'P1' ? 'critical'
+        : cell.shortageRiskLevel === 'P2' ? 'risk' : 'warning')
   }
-  if (cell.alertRiskLevel === 'P0' || cell.alertRiskLevel === 'P1') return 'risk'
-  if (cell.alertRiskLevel === 'P2' || cell.alertRiskLevel === 'P3') return 'warning'
-  if (cell.runwayDays !== null) {
-    if (cell.runwayDays <= 0) return 'missing'
-    if (cell.runwayDays <= 7) return 'critical'
-    if (cell.runwayDays <= 14) return 'risk'
-    if (cell.runwayDays <= 30) return 'warning'
-    return 'covered'
+  if (cell.alertRiskLevel === 'P0' || cell.alertRiskLevel === 'P1') candidates.push('risk')
+  if (cell.alertRiskLevel === 'P2' || cell.alertRiskLevel === 'P3') candidates.push('warning')
+  if (cell.runwayDays !== null && !cell.runwayCensored) {
+    candidates.push(cell.runwayDays <= 0 ? 'missing'
+      : cell.runwayDays <= 7 ? 'critical'
+        : cell.runwayDays <= 14 ? 'risk'
+          : cell.runwayDays <= 30 ? 'warning' : 'covered')
   }
-  return cell.plannedQty > 0 || cell.customerOrderQty > 0 || cell.inboundQty > 0 ? 'covered' : 'none'
+  // A lower-severity saved alert must never mask a nearer predicted stockout.
+  const severity: MatrixStatus[] = ['missing', 'critical', 'risk', 'warning', 'covered', 'none']
+  return severity.find((status) => candidates.includes(status)) ?? 'none'
 }
 
 function publicCell(
@@ -534,6 +539,7 @@ function publicCell(
     netChangeQtyTon: inboundAvailable ? toFixedTon(cell.inboundQty - cell.projectedDemandQty) : null,
     projectedBalanceQtyTon: projectedBalanceAvailable ? toFixedTon(cell.projectedBalanceQty) : null,
     runwayDays: projectionAvailable && cell.runwayDays !== null ? Number(cell.runwayDays.toFixed(1)) : null,
+    runwayCensored: projectionAvailable && cell.runwayCensored,
   }
 }
 
@@ -1555,17 +1561,27 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
       cell.uncoveredPlannedQty = uncoveredPlannedQty
       cell.projectedDemandQty = projectedDemandQty
       cell.projectedBalanceQty = balance
-      cell.runwayDays = cell.intraPeriodStockoutDate
-        ? daysBetween(period.start, cell.intraPeriodStockoutDate)
-        : row.dailyConsumptionQty > 0
-          ? balance / row.dailyConsumptionQty
-          : null
       cell.riskLevel = minRiskLevel(
           minRiskLevel(cell.shortageRiskLevel, cell.alertRiskLevel),
           balance < 0 || cell.intraPeriodStockoutDate ? 'P1' : null,
         )
-      cell.status = statusFromCell(cell)
+    }
 
+    // A card starts at its visible period boundary. Look through all remaining
+    // daily projections, rather than dividing an ending balance by past demand.
+    // Without a stockout, the finite observation window proves only a lower bound.
+    let nextStockoutDate: string | null = null
+    for (const period of [...periods].reverse()) {
+      const cell = row.cells[period.key]
+      nextStockoutDate = cell.intraPeriodStockoutDate ?? nextStockoutDate
+      const runwayStart = period.start < from ? from : period.start
+      cell.runwayCensored = nextStockoutDate === null
+      cell.runwayDays = Math.max(0, daysBetween(runwayStart, nextStockoutDate ?? addDays(to, 1)))
+      cell.status = statusFromCell(cell)
+    }
+
+    for (const period of periods) {
+      const cell = row.cells[period.key]
       if (cell.projectedBalanceQty < row.lowestProjectedBalanceQty) {
         row.lowestProjectedBalanceQty = cell.projectedBalanceQty
       }

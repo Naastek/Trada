@@ -740,6 +740,7 @@
 }
 
 .full-matrix-scroll {
+  --trada-table-viewport-max-height: none;
   overflow: auto;
   border: 1px solid var(--color-border-panel);
   border-radius: 8px;
@@ -761,24 +762,21 @@
   vertical-align: top;
 }
 
-.full-matrix-table thead th {
+.full-matrix-table thead {
+  /* Keep the date and status rows together as fonts or wrapping change their height. */
   position: sticky;
   top: 0;
-  z-index: 2;
+  z-index: 4;
+}
+
+.full-matrix-table thead th {
+  position: static;
+  top: auto;
   min-width: 112px;
   background: var(--color-surface-alt);
   color: var(--color-text-secondary);
   font-size: 12px;
   text-align: left;
-}
-
-.full-matrix-table thead tr:first-child th {
-  top: 0;
-}
-
-.full-matrix-table thead tr:nth-child(2) th {
-  top: 34px;
-  z-index: 2;
 }
 
 .full-matrix-table thead th[rowspan] {
@@ -836,6 +834,7 @@
 }
 
 .full-matrix-table thead .full-matrix-sticky {
+  position: sticky;
   z-index: 5;
   background: var(--color-surface-alt);
 }

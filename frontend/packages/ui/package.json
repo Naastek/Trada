@@ -93,6 +93,7 @@
     "./motion.css": "./src/motion.css",
     "./styles.css": "./src/styles.css",
     "./styles/foundation.css": "./src/styles/foundation.css",
+    "./styles/typography.css": "./src/styles/typography.css",
     "./styles/components.css": "./src/styles/components.css",
     "./styles/shell.css": "./src/styles/shell.css",
     "./workspaceTabs": {

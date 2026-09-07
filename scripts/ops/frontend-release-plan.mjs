@@ -12,6 +12,8 @@ const SHA_PATTERN = /^[0-9a-f]{40}$/
 const FILE_ENTRY_PATTERN = /^(100644|100755|120000):([0-9a-f]{40})$/
 const ORDINARY_MARKDOWN_PATTERN = /\.(?:md|mdx)$/i
 const ROOT_DOCUMENT_NAMES = new Set(['README.md', 'AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', 'SECURITY.md'])
+const SELECTOR_TYPOGRAPHY_PATH = 'frontend/packages/ui/src/styles/typography.css'
+const SELECTOR_FONT_PREFIX = 'frontend/packages/ui/src/styles/fonts/'
 
 function fail(message) {
   throw new Error(`Frontend release plan: ${message}`)
@@ -224,6 +226,12 @@ export function planFrontendRelease(baselineValue, candidateValue, manifestValue
   const reasons = new Set()
   for (const sourcePath of paths) {
     if (baseline.files[sourcePath]?.startsWith('120000:') || candidate.files[sourcePath]?.startsWith('120000:')) return full(['changed-symbolic-link'])
+    // The independent root selector copies this shared typography stylesheet and
+    // its fonts at build time. A frontend-only release does not replace that
+    // selector, so these source changes must use the complete controller.
+    if (sourcePath === SELECTOR_TYPOGRAPHY_PATH || sourcePath.startsWith(SELECTOR_FONT_PREFIX)) {
+      return full(['shared-ui-selector-typography-changed'])
+    }
     // Only actual shared UI source is eligible. Package metadata, tests, and
     // build configuration can alter every bundle's behavior and stay full.
     if (sourcePath.startsWith('frontend/packages/ui/src/')) {

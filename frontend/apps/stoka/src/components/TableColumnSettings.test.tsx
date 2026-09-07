@@ -31,6 +31,7 @@ describe('TableColumnSettings', () => {
     expect(screen.getByRole('checkbox', { name: '显示订单需求' })).toHaveAttribute('aria-checked', 'false')
 
     const width = screen.getByRole('spinbutton', { name: '订单需求列宽' })
+    expect(width.closest('.field')).toBeInTheDocument()
     fireEvent.change(width, { target: { value: '180' } })
     expect(width).toHaveValue(180)
 

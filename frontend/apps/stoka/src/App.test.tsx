@@ -1637,12 +1637,10 @@ describe('App account management', () => {
     render(<App />)
 
     await openWorkbenchOverviewTab()
-    const periodSummary = await screen.findByRole('table', { name: '周期摘要' })
-    expect(within(periodSummary).getByRole('columnheader', { name: '周期' })).toBeInTheDocument()
-    expect(within(periodSummary).getByRole('columnheader', { name: '覆盖率' })).toBeInTheDocument()
-    expect(within(periodSummary).getByText('本周 (W19) · 2026/05/04 至 2026/05/10')).toBeInTheDocument()
-    expect(within(periodSummary).getByText('有缺口')).toBeInTheDocument()
-    expect(within(periodSummary).getByText('76.0%')).toBeInTheDocument()
+    const supplySummary = await screen.findByRole('region', { name: '供货状态摘要' })
+    await waitFor(() => expect(supplySummary).toHaveTextContent('76.0%'))
+    expect(supplySummary).toHaveTextContent('2026/05/04 至 2026/05/10')
+    expect(screen.queryByRole('table', { name: '周期摘要' })).not.toBeInTheDocument()
     expect(screen.queryByRole('table', { name: '供货矩阵' })).not.toBeInTheDocument()
     expect(screen.queryByText('大数字：覆盖率/缺口 · 明细：需求 / 已供 / 预警')).not.toBeInTheDocument()
     const mainNav = screen.getByRole('navigation', { name: '主导航' })
@@ -1657,7 +1655,8 @@ describe('App account management', () => {
     const priorityPanel = screen.getByText('补货优先级').closest('section') as HTMLElement
     expect(within(priorityPanel).queryByRole('button', { name: /船期安排/ })).not.toBeInTheDocument()
     expect(screen.getAllByText('塔斯汀 / 土维艺起酥油').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('2026/05/08 前入仓').length).toBeGreaterThan(0)
+    expect(within(priorityPanel).getByRole('columnheader', { name: '预计断货周' })).toBeInTheDocument()
+    expect(within(priorityPanel).getByText('2026/05/04 当周')).toBeInTheDocument()
     expect(screen.getAllByText('广州黄埔仓').length).toBeGreaterThan(0)
     expect(screen.getAllByText('120 吨').length).toBeGreaterThan(0)
   })
@@ -1833,7 +1832,7 @@ describe('App account management', () => {
 
     await openWorkbenchOverviewTab()
     expect(await screen.findByRole('heading', { name: '本周有 1 个缺口组合需要处理' })).toBeInTheDocument()
-    expect(screen.getByText('待安排 120 吨，最早 2026/05/08 前入仓。')).toBeInTheDocument()
+    expect(screen.getByText('缺口 120 吨，预计最早断货：2026/05/04 当周。')).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: /预警，1/ }))
 
@@ -1906,7 +1905,7 @@ describe('App account management', () => {
     render(<App />)
 
     await openWorkbenchOverviewTab()
-    expect(await screen.findByText('2026/05/18 前入仓')).toBeInTheDocument()
+    expect(await screen.findByText('2026/05/18 当周')).toBeInTheDocument()
     expect(within(screen.getByRole('button', { name: '缺口，0 吨，查看明细' })).getByText('0 吨')).toBeInTheDocument()
     expect(within(screen.getByRole('button', { name: /预警，0/ })).getByText('0')).toBeInTheDocument()
 

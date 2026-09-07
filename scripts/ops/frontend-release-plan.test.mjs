@@ -98,6 +98,22 @@ test('planFrontendRelease rebuilds every runtime frontend for shared UI source c
   })
 })
 
+test('planFrontendRelease uses the complete controller for shared typography copied into the independent selector', () => {
+  const cases = [
+    'frontend/packages/ui/src/styles/typography.css',
+    'frontend/packages/ui/src/styles/fonts/hanken-grotesk/face.css',
+    'frontend/packages/ui/src/styles/fonts/noto-sans-sc/chinese-simplified-wght-normal.woff2',
+  ]
+
+  for (const typographyPath of cases) {
+    const baseline = withChanges({ [typographyPath]: `100644:${'1'.repeat(40)}` })
+    const candidate = withChanges({ [typographyPath]: `100644:${'2'.repeat(40)}` })
+    assert.deepEqual(planFrontendRelease(baseline, candidate, manifest), {
+      mode: 'full', apps: [], reasons: ['shared-ui-selector-typography-changed'],
+    }, typographyPath)
+  }
+})
+
 test('planFrontendRelease fails closed for deployment, shared, backend, configuration, and ambiguous input', () => {
   const base = withChanges({ 'frontend/apps/richer/src/App.tsx': `100644:${'1'.repeat(40)}` })
   const cases = [

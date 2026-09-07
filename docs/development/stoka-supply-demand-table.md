@@ -84,3 +84,18 @@ NODE_ENV=test node --import tsx backend/apps/stoka/scripts/supply-demand-postgre
 库存有效日任务另完成最终统一真实 PostgreSQL 16.13、TZ=Asia/Shanghai 验算：动态库存/供需表/时间线/矩阵日模型均为期初 80 → 期末 70，ISO 周模型均为 80 → 10；正式库存事实未被回写。复用脚本 `backend/apps/stoka/scripts/inventory-projection-postgres-check.ts`，说明见 [库存有效日验收](stoka-inventory-effective-date.md)。这与本表 PostgreSQL 17 的快照隔离/容量脚本是独立证据。
 
 交付保留 Stoka 前端 5294 与隔离 API 3294；任务浏览器会话已关闭并确认没有守护进程残留，临时 PostgreSQL 容器已清理。没有提交、push 或生产部署。
+
+## UI 回归验收（2026-09-07）
+
+本轮仅修改 Stoka 前端，未提交、push 或部署。按真实样式加载顺序复现并修复：固定表头被 `position: relative` 覆盖、自动列宽与冻结偏移不一致、虚拟分组行 61px 与估算 40px 不一致、640px 虚拟容器被通用高度覆盖，以及日期/列宽输入缺少标准字段外观。列设置使用表格的实际默认宽度，恢复默认或个人视图时不再被旧调宽缓存覆盖；窄屏不足以容纳固定列时临时取消冻结，不改保存的偏好。
+
+- 本地隔离 API 3294 与前端 5294 保持运行。账号、`TABLE-DEMO-` 数据、启动/重置/清理命令仍使用上方「隔离本地环境」，无需密码或业务数据库。
+- 真浏览器验证：日期日历、清空后修正、固定表头与单元格横坐标一致、横向滚动 720px、键盘及设置框调宽/重置、分组折叠/恢复、270 条日期明细滚动 2000px 与翻至第 2 页。分组与数据行均为 40px、滚动容器为 640px；1440/1024/768/390/320px 控件均未横向溢出，320px 日历保持在视口内。库存表、已保存计划、客户订单记录表仍为原来的自动布局。
+- 自动化：Stoka 前端完整套件 80 文件 681 项通过；后续增量通过最终 4 文件 41 项聚焦回归（包括新增真实 CSS 级联测试）。最终前端 lint、build、文案护栏和严格边界检查通过；lint 仅有 FeishuBitablePanel 与 PlanEntrySection 两项既有 Hook 警告。独立审阅未发现阻断问题。未修改后端或跨应用 UI 包，未重新运行无关应用和后端业务套件。
+- 文案分类：观察起止日期、自定义段结束、条件日期属于当前输入的必要标签，直接显示；日期范围错误继续直接显示。未分组时移除无效折叠动作，没有新增常驻解释。
+
+本轮聚焦回归命令：
+
+```bash
+npm --workspace ./frontend/apps/stoka run test:run -- src/components/TableSystemStyles.test.tsx src/components/TableSystem.test.tsx src/components/TableColumnSettings.test.tsx src/pages/workbench/SupplyDemandTablePage.test.tsx
+```

@@ -1,5 +1,5 @@
 import { StrictMode } from 'react'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData } from '../../types'
@@ -31,6 +31,57 @@ function json(body: unknown) { return new Response(JSON.stringify(body), { heade
 
 describe('SupplyDemandTablePage', () => {
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); window.history.replaceState(null, '', '/') })
+
+  it('uses standard date fields, keeps calendar selection, and permits correcting a cleared date', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => json(response()))
+    render(<SupplyDemandTablePage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+    await screen.findByRole('table', { name: '供需明细表' })
+    const user = userEvent.setup()
+    const start = screen.getByRole('textbox', { name: '观察开始日期' })
+    expect(start.closest('.field')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: '观察结束日期' }).closest('.field')).toBeInTheDocument()
+    await user.click(start)
+    expect(screen.getByRole('dialog', { name: '观察开始日期日期选择' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await user.clear(start)
+    expect(await screen.findByText('观察范围必须从今天起，结束日期不早于开始日期，且最多 365 天。')).toBeInTheDocument()
+    await user.type(start, today())
+    await screen.findByRole('table', { name: '供需明细表' })
+    expect(JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1]?.body)).from).toBe(today())
+    await user.click(screen.getByRole('button', { name: '自定义' }))
+    for (const label of ['自定义第一段结束', '自定义第二段结束', '自定义第三段结束']) {
+      expect(screen.getByRole('textbox', { name: label }).closest('.field')).toBeInTheDocument()
+    }
+  })
+
+  it('shows the actual table default widths in column settings and restores them', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => json(response()))
+    render(<SupplyDemandTablePage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+    await screen.findByRole('table', { name: '供需明细表' })
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: '列设置' }))
+    expect(screen.getByRole('spinbutton', { name: '仓库列宽' })).toHaveValue(152)
+    expect(screen.getByRole('spinbutton', { name: '期末余量列宽' })).toHaveValue(120)
+    await user.click(screen.getByRole('button', { name: '完成' }))
+    fireEvent.keyDown(screen.getByRole('separator', { name: '调整仓库列宽' }), { key: 'ArrowRight' })
+    await user.click(screen.getByRole('button', { name: '列设置' }))
+    expect(screen.getByRole('spinbutton', { name: '仓库列宽' })).toHaveValue(160)
+    await user.click(screen.getByRole('button', { name: '恢复完整默认列' }))
+    expect(screen.getByRole('spinbutton', { name: '仓库列宽' })).toHaveValue(152)
+    await user.click(screen.getByRole('button', { name: '完成' }))
+    expect(screen.getByRole('separator', { name: '调整仓库列宽' })).toHaveAttribute('aria-valuenow', '152')
+  })
+
+  it('does not show collapse actions when the result has no groups', async () => {
+    const result = response()
+    result.groups = []
+    result.items[0].groupPath = []
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(json(result))
+    render(<SupplyDemandTablePage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+    await screen.findByRole('table', { name: '供需明细表' })
+    expect(screen.queryByRole('button', { name: '全部折叠' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '全部展开' })).not.toBeInTheDocument()
+  })
 
   it('queries a server snapshot, retains all returned fields by default, and sends queryId for paging-safe refreshes', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(json(response()))

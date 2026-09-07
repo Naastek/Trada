@@ -638,6 +638,47 @@ describe('FullMatrixPage', () => {
     expect(finalMissingInboundRule).toContain('color: var(--full-matrix-missing-fg) !important;')
   })
 
+  it('distinguishes a forecast lower bound and keeps ending values prominent on red cards', async () => {
+    const response = structuredClone(matrixResponse)
+    Object.assign(response.rows[0].cells['2026-06-01'], { runwayDays: 7, runwayCensored: true })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(response))
+    render(<FullMatrixPage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+    const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
+    expect(within(table).getByRole('button', { name: /可撑 ≥ 7 天/ })).toBeInTheDocument()
+    expect(table.querySelector('.full-matrix-cell__ending .formula-value__content')).toHaveTextContent('-100')
+    expect(lastCssRule('.full-matrix-cell .full-matrix-cell__ending .formula-value__content')).toContain('font-size: 22px')
+    expect(lastCssRule('.full-matrix-cell.full-matrix-cell--missing .formula-value__content,\n.full-matrix-cell.full-matrix-cell--missing .formula-value__content span,\n.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__row span:last-child i')).toContain('color: var(--full-matrix-missing-fg)')
+    expect(appCssRuleContaining('.full-matrix-scroll', '--trada-table-viewport-max-height: none')).toBeTruthy()
+  })
+
+  it('pins both header rows together without fixed offsets that overlap taller date headings', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
+    render(<FullMatrixPage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+    const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
+    const style = document.createElement('style')
+    style.textContent = [...appStyles.matchAll(/[^{}]*\.full-matrix-[^{}]*\{[^{}]*\}/g)]
+      .map(([rule]) => rule).join('\n')
+    document.head.appendChild(style)
+    try {
+      const header = table.querySelector('thead')!
+      expect(header.rows).toHaveLength(2)
+      expect(getComputedStyle(header).position).toBe('sticky')
+      expect(getComputedStyle(header).top).toBe('0px')
+      for (const cell of header.querySelectorAll('th:not(.full-matrix-sticky)')) {
+        expect(getComputedStyle(cell).position).toBe('static')
+        expect(getComputedStyle(cell).top).toBe('auto')
+      }
+      const corner = header.querySelector('.full-matrix-sticky')!
+      expect(getComputedStyle(corner).position).toBe('sticky')
+      expect(getComputedStyle(corner).left).toBe('0px')
+      expect(getComputedStyle(corner).top).toBe('auto')
+      const rowHeader = table.querySelector('tbody .full-matrix-sticky')!
+      expect(Number(getComputedStyle(header).zIndex)).toBeGreaterThan(Number(getComputedStyle(rowHeader).zIndex))
+    } finally {
+      style.remove()
+    }
+  })
+
   it('shows opening balance as the card headline with order plan and ending balance details', async () => {
     const user = userEvent.setup()
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))

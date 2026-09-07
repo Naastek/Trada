@@ -1,4 +1,4 @@
-.table-wrap--virtual {
+.table-wrap.table-wrap--virtual {
   max-height: var(--table-virtual-height, 560px);
   overflow: auto;
   overscroll-behavior: contain;
@@ -11,7 +11,7 @@
   background: transparent !important;
 }
 
-.data-table-column--pinned {
+.data-table .data-table-column--pinned {
   position: sticky;
   left: var(--table-pinned-offset);
   z-index: 3;
@@ -21,7 +21,33 @@
 
 .data-table thead .data-table-column--pinned {
   z-index: 6;
-  background: var(--color-brand-soft);
+  background: var(--color-surface-alt);
+}
+
+/* Fixed geometry must agree with the pixel offsets used by pinning and
+   windowing. Long content stays in its own cell and remains in row details. */
+.data-table--fixed-geometry > tbody > tr > td,
+.data-table--fixed-geometry > tfoot > tr > td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.table-wrap--virtual > .data-table > tbody > tr:not(.data-table-virtual-spacer) {
+  height: var(--table-virtual-row-height);
+}
+
+.data-table--fixed-geometry .data-table-group-toggle {
+  position: sticky;
+  left: 0;
+  width: var(--table-viewport-width, 100%);
+  max-width: 100%;
+  height: calc(var(--table-virtual-row-height, 40px) - 1px);
+}
+
+.data-table--fixed-geometry .data-table-group-toggle > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .data-table tfoot .data-table-column--pinned {
@@ -46,7 +72,7 @@
   background: linear-gradient(90deg, transparent 35%, var(--color-brand-strong) 35%, var(--color-brand-strong) 65%, transparent 65%);
 }
 
-.data-table-group-row th {
+.data-table .data-table-group-row > th {
   padding: 0;
   background: var(--color-surface-subtle);
   color: var(--color-heading);
@@ -92,7 +118,7 @@ button.data-table-group-toggle:hover {
   font-weight: 600;
 }
 
-.data-table-virtual-spacer td {
+.data-table .data-table-virtual-spacer > td {
   height: 0;
   padding: 0;
   border: 0;

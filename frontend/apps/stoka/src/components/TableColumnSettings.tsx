@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUp, GripVertical, RotateCcw } from 'lucide-react'
 import { useMemo, useState, type DragEvent } from 'react'
 import { Button } from '@trada/ui/controls'
 import { Checkbox } from '@trada/ui/checkbox'
+import { FieldFrame } from '@trada/ui/form'
 import { Modal, ModalActions } from '@trada/ui/surfaces'
 import type { TableColumnPreference, TableColumnSettingsState } from './TableSystem'
 
@@ -130,7 +131,7 @@ export function TableColumnSettings({
                       <span className="table-column-settings-row__label"><GripVertical aria-hidden="true" size={14} />{column.label}</span>
                     </Checkbox>
                     <Checkbox ariaLabel={`固定${column.label}`} checked={preference?.pinned ?? column.pinned ?? false} size="compact" onCheckedChange={(pinned) => updatePreference(column.key, { pinned })}>固定</Checkbox>
-                    <label className="table-column-settings-row__width">
+                    <FieldFrame className="table-column-settings-row__width">
                       <span className="sr-only">{column.label}列宽</span>
                       <input
                         aria-label={`${column.label}列宽`}
@@ -144,7 +145,7 @@ export function TableColumnSettings({
                           updatePreference(column.key, { pixelWidth: Math.max(minWidth, Math.min(maxWidth, Math.round(nextWidth))) })
                         }}
                       />
-                    </label>
+                    </FieldFrame>
                     <Button disabled={index === 0} onClick={() => update(moveItem(order, index, index - 1))}><ArrowUp aria-hidden="true" size={14} />上移</Button>
                     <Button disabled={index === order.length - 1} onClick={() => update(moveItem(order, index, index + 1))}><ArrowDown aria-hidden="true" size={14} />下移</Button>
                   </div>

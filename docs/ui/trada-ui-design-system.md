@@ -204,6 +204,14 @@ Trada 统一只使用松石绿主题。颜色由共享 `:root` 设计 token 提�
 }
 ```
 
+### 字体与跨系统一致性
+
+- 七个运行中 App 和独立应用切换器统一使用 `@trada/ui/styles/typography.css`，字体角色和回退顺序只在此处定义，业务样式消费 `--font-body`、`--font-display`、`--font-mono` 和 `--font-numeric`，不得重复定义字体栈。
+- 正文：Hanken Grotesk + Noto Sans SC；少量衬线标题：Newsreader + Noto Serif SC；等宽内容：Spline Sans Mono + Noto Sans SC；数字：Space Grotesk。中文网页不依赖用户是否安装苹方、微软雅黑或宋体。
+- 六款字体的 WOFF2 可变字体和原始 SIL OFL 授权随代码保存，通过 `unicode-range` 按页面实际字符加载分片；字体版本、来源和校验值见共享 UI 的 `src/styles/fonts/sources.json`。不使用外部字体服务或 `local()` 抢先加载本机版本。
+- Vite 将字体打包到各 App 自己的静态资源中；独立切换器也携带同一份字体源。字体更新必须覆盖七应用及切换器，不允许只更新部分入口。正常加载完成后保持字形和字宽一致；首次加载、加载失败及字库未覆盖字符仍会使用回退字体，系统抗锯齿和缩放也可能保留细微差异。
+- 修改字体后运行 `frontend/packages/ui/test/typography.test.mjs`、切换器构建/路由回归和七应用前端验证，并检查中文、英文、数字、按钮及窄屏。此规则仅针对网页 UI，不改业务 PDF 原件或后端文档字体。
+
 ### 圆角、间距、密度
 
 - 卡片、面板、弹窗、软件切换菜单：`8px` 圆角。

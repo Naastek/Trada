@@ -72,6 +72,7 @@ type FullMatrixCell = {
   netChangeQtyTon: string | null
   projectedBalanceQtyTon: string | null
   runwayDays: number | null
+  runwayCensored?: boolean
 }
 
 type FullMatrixRow = {
@@ -287,7 +288,7 @@ function statusLabel(status: MatrixCardStatus) {
 
 // 与服务端 statusFromCell 的折叠标准保持一致，图例说明用 hover/focus 轻量展示，避免点击后占用矩阵空间。
 const LEGEND_DEFINITIONS: Array<{ status: MatrixCardStatus; standard: string }> = [
-  { status: 'ok', standard: '周期内逐日余量与期末余量都不为负；若存在消耗速率，库存可撑超过 30 天，没有补货缺口和未处理预警。' },
+  { status: 'ok', standard: '观察范围内未预测到断货，或首次断货在 30 天以后；没有补货缺口和未处理预警。' },
   { status: 'risk', standard: '出现补货缺口、未处理预警，或库存可撑 8-30 天，表示 30 天内可能断货，需要跟进。' },
   { status: 'critical', standard: '补货缺口需要优先处理，或库存可撑 1-7 天，表示 7 天内可能断货。' },
   { status: 'missing', standard: '周期内任一天余量为负、期末余量为负，或库存可撑 0 天及以下，表示已经耗尽或当天断货。' },
@@ -426,7 +427,7 @@ const fullMatrixFormula = {
   plan: '计划消耗 = 当前计划口径下未被订单接管的计划需求吨数。',
   inbound: '入仓补充 = 本周期预计入仓可发货船期吨数合计。',
   ending: '期末余量 = 期初库存 + 入仓补充 - 订单消耗 - 计划消耗。',
-  runway: '可撑天数 = max(0, 期末余量 / 日均消耗速率)，无消耗速率时显示 —。',
+  runway: '可撑天数从本列起算日（首列取筛选开始日）算到后续首次断货，按逐日订单、计划和入仓推演。≥ 表示截至观察结束仍未断货，仅为已确认的天数下限；资料缺失显示 —。',
 }
 
 function cellContext(row: FullMatrixRow, cell: FullMatrixCell): FullMatrixContext {
@@ -485,9 +486,9 @@ function compareLowestBalance(left: FullMatrixRow, right: FullMatrixRow) {
     - (right.lowestProjectedBalanceQtyTon === null ? Infinity : n(right.lowestProjectedBalanceQtyTon))
 }
 
-function runwayText(days: number | null | undefined) {
+function runwayText(days: number | null | undefined, censored = false) {
   if (days === null || days === undefined || !Number.isFinite(days)) return '—'
-  return `${Math.max(0, Math.ceil(days))} 天`
+  return `${censored ? '≥ ' : ''}${Math.max(0, Math.ceil(days))} 天`
 }
 
 function compactDateSummary(dates: Array<string | null | undefined>) {
@@ -1024,7 +1025,7 @@ export function FullMatrixPage({
                               `计划 ${signedConsumption(cell.uncoveredPlannedQtyTon)} 吨`,
                               `${inboundLabel} ${signedInbound(cell.inboundQtyTon)} 吨`,
                               `${endingBalanceLabel} ${projectedBalanceLabel} 吨`,
-                              `可撑 ${runwayText(cell.runwayDays)}`,
+                              `可撑 ${runwayText(cell.runwayDays, cell.runwayCensored)}`,
                               ...(cell.intraPeriodStockoutDate ? [stockoutLabel] : []),
                             ].join(' · ')}
                             onClick={() => setSelected({ row, cell })}
@@ -1057,7 +1058,7 @@ export function FullMatrixPage({
                                   <span>{signedInbound(cell.inboundQtyTon)}</span>
                                 </FormulaValue>
                               </span>
-                              <span className="full-matrix-cell__row">
+                              <span className="full-matrix-cell__row full-matrix-cell__ending">
                                 <span>{isRecordedInventoryBalance ? '日终实绩' : '期末'}</span>
                                 <FormulaValue label={endingBalanceLabel} formula={fullMatrixFormula.ending} className={balanceQty < 0 ? 'full-matrix-cell__num--neg' : undefined}>
                                   <span>{projectedBalanceLabel}</span>
@@ -1067,7 +1068,7 @@ export function FullMatrixPage({
                             </span>
                             <span className="full-matrix-cell__footer">
                               <FormulaValue label="可撑天数" formula={fullMatrixFormula.runway} className="full-matrix-cell__runway">
-                                <i aria-hidden="true" />可撑 {runwayText(cell.runwayDays)}
+                                <i aria-hidden="true" />可撑 {runwayText(cell.runwayDays, cell.runwayCensored)}
                               </FormulaValue>
                               {cell.intraPeriodStockoutDate ? (
                                 <span className="full-matrix-cell__stockout">{stockoutLabel}</span>
@@ -1133,7 +1134,7 @@ export function FullMatrixPage({
               </span>
               <span>
                 <small>可撑</small>
-                <strong className="full-matrix-drawer-summary__runway">{runwayText(selected.cell.runwayDays)}</strong>
+                <strong className="full-matrix-drawer-summary__runway">{runwayText(selected.cell.runwayDays, selected.cell.runwayCensored)}</strong>
               </span>
             </div>
             {detailLoading ? <LoadingState message="单元格明细加载中" /> : null}

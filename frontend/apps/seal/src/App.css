@@ -29,7 +29,7 @@
   --shadow-panel: 0 18px 40px rgba(20, 31, 26, 0.1);
   --sidebar-width: 184px;
   --sidebar-collapsed-width: 72px;
-  font-family: "Hanken Grotesk", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  font-family: var(--font-body);
   color: var(--color-text);
   background: var(--color-app-bg);
 }

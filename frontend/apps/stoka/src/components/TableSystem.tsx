@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { ChevronRight, GripVertical, ListFilter, X } from 'lucide-react'
 import { ChoiceSelectControl, ChoiceSelectMenu, type ChoiceSelectOption } from '@trada/ui/choiceSelect'
 import { DateInput } from '@trada/ui/form'
@@ -298,6 +298,10 @@ function clampColumnWidth(value: number) {
   return Math.min(maxResizableColumnWidth, Math.max(minResizableColumnWidth, Math.round(value)))
 }
 
+export function defaultTableColumnWidth(column: Pick<DataTableColumn, 'width' | 'pixelWidth'>) {
+  return clampColumnWidth(column.pixelWidth ?? semanticColumnWidths[column.width])
+}
+
 function orderedVisibleColumns<Row extends Record<string, unknown>>(
   columns: readonly DataTableColumn<Row>[],
   settings?: TableColumnSettingsState,
@@ -384,11 +388,21 @@ export function DataTable({
 }: DataTableProps) {
   const tableId = useId()
   const shellRef = useRef<HTMLDivElement | null>(null)
+  const viewportRef = useRef<HTMLDivElement | null>(null)
   const filterAnchorRef = useRef<HTMLButtonElement | null>(null)
   const filterButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({})
   const [openFilterKey, setOpenFilterKey] = useState<string | null>(null)
   const [filterPopoverWidth, setFilterPopoverWidth] = useState(168)
   const [viewportState, setViewportState] = useState({ scrollLeft: 0, scrollTop: 0, width: 0 })
+  useEffect(() => {
+    const element = viewportRef.current
+    if (!element || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      setViewportState((current) => current.width === element.clientWidth ? current : { ...current, width: element.clientWidth })
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
   const [resizedColumnWidths, setResizedColumnWidths] = useState<Record<string, number>>({})
   const activeSorts = sortStackFromTableSort(sort)
   const missingColumnGeometry = columns.filter((column) => !column.width)
@@ -397,18 +411,22 @@ export function DataTable({
   }
   const visibleColumns = useMemo(() => orderedVisibleColumns(columns, columnSettings), [columns, columnSettings])
   const columnWidth = (column: DataTableColumn<Record<string, unknown>>) => clampColumnWidth(
-    resizedColumnWidths[column.key]
-      ?? columnSettings?.columns?.[column.key]?.pixelWidth
-      ?? column.pixelWidth
-      ?? semanticColumnWidths[column.width],
+    (columnSettings ? columnSettings.columns?.[column.key]?.pixelWidth : resizedColumnWidths[column.key])
+      ?? defaultTableColumnWidth(column),
   )
-  const pinnedColumns = visibleColumns.filter((column) => columnSettings?.columns?.[column.key]?.pinned ?? column.pinned)
-  const scrollableColumns = visibleColumns.filter((column) => !(columnSettings?.columns?.[column.key]?.pinned ?? column.pinned))
+  const requestedPinnedColumns = visibleColumns.filter((column) => columnSettings?.columns?.[column.key]?.pinned ?? column.pinned)
+  // Preserve the saved preference while leaving at least one readable column
+  // of scrollable space on narrow screens or after widening fixed columns.
+  const requestedPinnedWidth = requestedPinnedColumns.reduce((total, column) => total + columnWidth(column), 0)
+  const pinnedColumns = viewportState.width > 0 && requestedPinnedWidth > viewportState.width - 120 ? [] : requestedPinnedColumns
+  const scrollableColumns = visibleColumns.filter((column) => !pinnedColumns.includes(column))
   const pinnedWidth = pinnedColumns.reduce((total, column) => total + columnWidth(column), 0)
   const horizontalConfig = horizontalWindow === true ? {} : horizontalWindow || undefined
   const horizontalOverscan = horizontalConfig?.overscanPx ?? 280
   const scrollableViewportWidth = Math.max(0, viewportState.width - pinnedWidth)
-  const scrollableScrollLeft = Math.max(0, viewportState.scrollLeft - pinnedWidth)
+  // The pinned strip cancels its own horizontal movement; the remaining
+  // viewport starts at scrollLeft in the scrollable columns' coordinates.
+  const scrollableScrollLeft = viewportState.scrollLeft
   let windowStartIndex = 0
   let windowEndIndex = scrollableColumns.length
   if (horizontalConfig && viewportState.width > 0) {
@@ -446,6 +464,8 @@ export function DataTable({
     .map(({ column }) => ({ key: column.key, width: column.width }))
   const usesCustomColumnGeometry = renderedColumns.some((entry) => entry.type === 'spacer' || entry.pixelWidth !== semanticColumnWidths[entry.type === 'column' ? entry.column.width : 'content'])
     || renderedColumns.some((entry) => entry.type === 'column' && entry.pinnedOffset !== undefined)
+  const fixedGeometry = usesCustomColumnGeometry || Boolean(horizontalConfig || onColumnResize)
+  const tablePixelWidth = visibleColumns.reduce((total, column) => total + columnWidth(column), 0)
   const tableControlsEnabled = controlMode ?? visibleColumns.some((column) => column.sortField || column.filterControl)
   const openFilterColumn = openFilterKey ? visibleColumns.find((column) => column.key === openFilterKey && column.filterControl) : undefined
   const hasControlBar = Boolean(controlSummary || bulkSelection)
@@ -559,9 +579,14 @@ export function DataTable({
       {controlsPosition === 'top' ? controlBar : null}
       <div
         className={['table-wrap', 'table-viewport', virtualConfig ? 'table-wrap--virtual' : undefined].filter(Boolean).join(' ')}
-        style={virtualConfig ? ({ '--table-virtual-height': `${virtualHeight}px` } as CSSProperties) : undefined}
+        style={{
+          '--table-viewport-width': viewportState.width > 0 ? `${viewportState.width}px` : undefined,
+          '--table-virtual-height': virtualConfig ? `${virtualHeight}px` : undefined,
+          '--table-virtual-row-height': virtualConfig ? `${virtualRowHeight}px` : undefined,
+        } as CSSProperties}
         onScroll={(event) => syncViewport(event.currentTarget)}
         ref={(element) => {
+          viewportRef.current = element
           if (element) syncViewport(element)
         }}
       >
@@ -573,9 +598,11 @@ export function DataTable({
             'data-table',
             compact ? 'data-table--compact' : undefined,
             'data-table--semantic',
+            fixedGeometry ? 'data-table--fixed-geometry' : undefined,
           ].filter(Boolean).join(' ')}
+          style={fixedGeometry ? { width: tablePixelWidth, minWidth: tablePixelWidth, tableLayout: 'fixed' } : undefined}
         >
-          {usesCustomColumnGeometry ? (
+          {fixedGeometry ? (
             <colgroup>
               {renderedColumns.map((entry) => entry.type === 'spacer' ? (
                 <col aria-hidden="true" className="data-table-horizontal-spacer" key={entry.key} style={{ width: entry.pixelWidth }} />

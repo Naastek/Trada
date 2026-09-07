@@ -1,11 +1,39 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { readFile, mkdtemp, cp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { resolveReleaseMetadata } from '../../scripts/release/resolve-release-metadata.mjs'
-import { createTradaReleasePlugin, renderReleaseLauncher, publicReleaseMetadata, publicReleaseIdentity, PUBLIC_RELEASE_HISTORY_LIMIT } from './release.ts'
+import { createTradaReleasePlugin, renderReleaseLauncher, copyLauncherTypography, publicReleaseMetadata, publicReleaseIdentity, PUBLIC_RELEASE_HISTORY_LIMIT } from './release.ts'
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url))
+
+test('copied selector resolves every typography import and font without another App or external host', async () => {
+  const output = await mkdtemp(join(tmpdir(), 'trada-selector-fonts-'))
+  try {
+    await cp(join(repoRoot, 'frontend/apps/platform/static/styles.css'), join(output, 'styles.css'))
+    await copyLauncherTypography(repoRoot, output)
+    const css = await readFile(join(output, 'styles.css'), 'utf8')
+    assert.match(css, /@import "\.\/typography.css"/)
+    assert.doesNotMatch(css, /@trada|packages\/ui|https?:/)
+    const typography = await readFile(join(output, 'typography.css'), 'utf8')
+    const imports = [...typography.matchAll(/@import "(.+)";/g)]
+    assert.equal(imports.length, 6)
+    for (const [, relative] of imports) {
+      const facePath = join(output, relative)
+      const faces = await readFile(facePath, 'utf8')
+      for (const [, file] of faces.matchAll(/url\(\.\/([^)]*)\)/g)) {
+        const font = await readFile(join(facePath, '..', file))
+        assert.equal(font.subarray(0, 4).toString(), 'wOF2')
+      }
+    }
+    await writeFile(join(output, 'styles.css'), 'body {}')
+    await assert.rejects(copyLauncherTypography(repoRoot, output), /exactly once/)
+  } finally {
+    await rm(output, { recursive: true, force: true })
+  }
+})
 
 test('every runtime frontend injects release metadata at build and development startup', async () => {
   const manifest = JSON.parse(await readFile(new URL('../../packages/shared/src/app-manifest.json', import.meta.url), 'utf8'))

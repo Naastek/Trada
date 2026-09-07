@@ -12,7 +12,7 @@
 - `scrollArea`: interactive shared scroll surface; scrollbar visual tokens remain owned by `styles/foundation.css`.
 - `states` and `toast`: shared loading, empty, error, success, permission, and transient feedback UI.
 - `authScreens` and `sessionGuard`: shared authentication/session-expiry presentation and client behavior.
-- `styles.css` and `styles/*`: shared design tokens, z-index ladder, shell styles, and component foundations.
+- `styles.css` and `styles/*`: shared design tokens, z-index ladder, shell styles, and component foundations. `styles/typography.css` owns font roles and self-hosted variable fonts for all seven Apps and the independent launcher; see [font provenance](src/styles/fonts/README.md).
 - `motion` and `motion.css`: shared motion tokens, React helpers, and reduced-motion safeguards.
 - `floating`: `FloatingToolbar` / `FloatingAction` group workspace actions in a stable compact location; `FloatingPopover` owns anchored or pointer placement, shared surfaces, nested portals, menu navigation, explicit keyboard entry, focus return, same-group exclusivity and interruptible enter/exit motion. `HelpTip`, date/choice selectors and the software switch consume this layer. Keep a popover mounted and change `open`; closing immediately makes its retained exit frame inert and hidden from assistive technology. Business data, authorization and persistence remain in app adapters.
 

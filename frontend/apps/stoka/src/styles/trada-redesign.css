@@ -83,10 +83,6 @@
   --control-h: 34px;
   --control-h-sm: 28px;
 
-  --font-display: "Newsreader", "Songti SC", "Noto Serif SC", serif;
-  --font-body: "Hanken Grotesk", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-  --font-mono: "Spline Sans Mono", ui-monospace, "SFMono-Regular", monospace;
-  --font-numeric: "Space Grotesk", var(--font-mono);
 
   color: var(--color-text);
   background: var(--color-app-bg);
@@ -1515,15 +1511,6 @@ textarea {
   font-size: 12px;
 }
 
-.full-matrix-table thead tr:nth-child(2) th {
-  top: 36px;
-}
-
-.full-matrix-table thead tr:nth-child(3) th {
-  top: 66px;
-  z-index: 2;
-}
-
 .full-matrix-table thead .full-matrix-sticky {
   background: var(--color-surface-alt);
 }
@@ -2151,14 +2138,6 @@ textarea {
   text-transform: uppercase;
 }
 
-.full-matrix-table thead tr:nth-child(2) th {
-  top: 34px;
-}
-
-.full-matrix-table thead tr:nth-child(3) th {
-  top: 64px;
-}
-
 .full-matrix-table thead .full-matrix-sticky,
 .full-matrix-table tbody .full-matrix-sticky {
   background: var(--color-surface);
@@ -2239,10 +2218,6 @@ textarea {
   letter-spacing: 0;
   line-height: 1;
   font-variant-numeric: tabular-nums;
-}
-
-.full-matrix-table thead tr:nth-child(2) th {
-  top: 42px;
 }
 
 .full-matrix-period-status {
@@ -2856,7 +2831,28 @@ textarea {
   padding: 0 34px 30px;
 }
 
+/* Wider inspection details are local to the overview and matrix. */
+.full-matrix-page .drill-drawer__panel,
+.workbench-lens--overview .drill-drawer__panel,
+.coverage-board-page .drill-drawer__panel {
+  width: min(820px, 100vw);
+}
+
+.full-matrix-page .drill-drawer__header,
+.workbench-lens--overview .drill-drawer__header,
+.coverage-board-page .drill-drawer__header {
+  padding: 24px 24px 20px;
+}
+
+.full-matrix-page .drill-drawer__body,
+.workbench-lens--overview .drill-drawer__body,
+.coverage-board-page .drill-drawer__body {
+  padding: 0 24px 24px;
+}
+
 .full-matrix-drawer-heading {
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: grid;
   gap: 10px;
 }
@@ -2878,6 +2874,7 @@ textarea {
 }
 
 .full-matrix-drawer-heading__meta {
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -3399,4 +3396,17 @@ textarea {
   font-family: var(--font-body);
   font-size: 14px;
   font-weight: 700;
+}
+
+/* Keep the ending balance prominent through FormulaValue's nested spans. */
+.full-matrix-cell .full-matrix-cell__ending .formula-value__content {
+  font-size: 22px;
+  line-height: 1.15;
+  font-weight: 800;
+}
+
+.full-matrix-cell.full-matrix-cell--missing .formula-value__content,
+.full-matrix-cell.full-matrix-cell--missing .formula-value__content span,
+.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__row span:last-child i {
+  color: var(--full-matrix-missing-fg);
 }

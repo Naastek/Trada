@@ -62,6 +62,7 @@ const overviewResponse = {
 describe('CoverageBoardPage', () => {
   afterEach(() => {
     vi.restoreAllMocks()
+    window.history.replaceState(null, '', '/')
   })
 
   it('keeps the current period summary visible while a plan model switch loads new data', async () => {
@@ -88,7 +89,7 @@ describe('CoverageBoardPage', () => {
       <CoverageBoardPage planModel="iso_week_linear" onOpenShortage={vi.fn()} />,
     )
 
-    expect(await screen.findByRole('table', { name: '周期摘要' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '本周有 1 个缺口组合需要处理' })).toBeInTheDocument()
     expect(screen.queryByRole('table', { name: '供货矩阵' })).not.toBeInTheDocument()
 
     rerender(<CoverageBoardPage planModel="daily_linear" onOpenShortage={vi.fn()} />)
@@ -96,7 +97,7 @@ describe('CoverageBoardPage', () => {
     await waitFor(() => {
       expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringContaining('planModel=daily_linear'), expect.any(Object))
     })
-    expect(screen.getByRole('table', { name: '周期摘要' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '本周有 1 个缺口组合需要处理' })).toBeInTheDocument()
     expect(screen.queryByText('总览加载中')).not.toBeInTheDocument()
   })
 
@@ -192,7 +193,8 @@ describe('CoverageBoardPage', () => {
     expect(screen.getByText('预测缺口待确认，暂不将历史缺口列为当前待补。')).toBeInTheDocument()
     expect(screen.queryByText(/需求已覆盖/)).not.toBeInTheDocument()
     expect(screen.queryByText('当前没有待补缺口')).not.toBeInTheDocument()
-    expect(screen.getByRole('row', { name: /本周.*预测待确认.*待确认.*待确认.*100.*待确认/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '需求，100 吨，查看明细' })).toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: '周期摘要' })).not.toBeInTheDocument()
   })
 
   it('uses sync status instead of the page refresh button', async () => {
@@ -205,7 +207,7 @@ describe('CoverageBoardPage', () => {
 
     render(<CoverageBoardPage onOpenShortage={vi.fn()} />)
 
-    expect(await screen.findByRole('table', { name: '周期摘要' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '本周有 1 个缺口组合需要处理' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '刷新' })).not.toBeInTheDocument()
     expect(screen.getByRole('status', { name: '数据同步状态' })).toHaveTextContent('已同步')
   })
@@ -291,7 +293,7 @@ describe('CoverageBoardPage', () => {
     expect(drawer).toHaveTextContent('土维艺起酥油')
   })
 
-  it('turns supply risks into an action summary before the worklist', async () => {
+  it('shows shortage dates without worklist assignment or action columns', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
 
@@ -329,12 +331,19 @@ describe('CoverageBoardPage', () => {
     render(<CoverageBoardPage onOpenShortage={vi.fn()} />)
 
     expect(await screen.findByRole('heading', { name: '本周有 1 个缺口组合需要处理' })).toBeInTheDocument()
-    expect(screen.getByText('待安排 20 吨，最早 2026/06/01 前入仓。')).toBeInTheDocument()
+    expect(screen.getByText('缺口 20 吨，预计最早断货：2026/06/01 当周。')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '缺口，20 吨，查看明细' })).toBeInTheDocument()
     expect(screen.getByText('塔斯汀 / 土维艺起酥油')).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '预计断货周' })).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: '2026/06/01 当周' })).toBeInTheDocument()
+    for (const name of ['负责人', '处理状态', '动作', '到仓截止']) {
+      expect(screen.queryByRole('columnheader', { name })).not.toBeInTheDocument()
+    }
+    expect(screen.queryByText('待处理')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '看补货队列' })).not.toBeInTheDocument()
   })
 
-  it('uses warehouse SKU as the only overview lens and renders a period summary instead of another matrix', async () => {
+  it('keeps the warehouse SKU overview and date controls without a duplicate period summary', async () => {
     const requests: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
@@ -347,9 +356,9 @@ describe('CoverageBoardPage', () => {
 
     render(<CoverageBoardPage onOpenShortage={vi.fn()} />)
 
-    expect(await screen.findByRole('table', { name: '周期摘要' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '周期' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '覆盖率' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '本周有 1 个缺口组合需要处理' })).toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: '周期摘要' })).not.toBeInTheDocument()
+    expect(screen.getByRole('group', { name: '周期模式' })).toBeInTheDocument()
     expect(screen.queryByRole('table', { name: '供货矩阵' })).not.toBeInTheDocument()
     expect(screen.queryByRole('columnheader', { name: '仓库 / SKU' })).not.toBeInTheDocument()
     expect(screen.queryByRole('group', { name: '覆盖视角' })).not.toBeInTheDocument()
@@ -357,4 +366,144 @@ describe('CoverageBoardPage', () => {
     expect(screen.queryByRole('button', { name: '客户 x 大仓' })).not.toBeInTheDocument()
     expect(requests.some((url) => url.includes('/api/coverage/overview?lens=warehouse_product'))).toBe(true)
   })
+  it.each([
+    ['iso_week_linear', '2026-06-03', '预计断货周', '2026/06/01 当周'],
+    ['daily_linear', '2026-06-03', '预计断货日期', '2026/06/03'],
+    ['iso_week_linear', null, '预计断货周', '待确认'],
+  ] as const)('shows the selected-period shortage precision for %s', async (planModel, demandDate, title, value) => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.includes('/api/coverage/overview')) return jsonResponse(overviewResponse)
+      if (url.includes('/api/shortage-worklist')) return jsonResponse({ rows: [
+        { id: 'SHORT-1', customerName: '客户甲', productName: '产品甲', warehouseName: '仓库甲', demandDate, shortageQtyTon: '20' },
+        { id: 'SHORT-2', customerName: '客户乙', productName: '产品乙', warehouseName: '仓库乙', demandDate: '2026-06-08', shortageQtyTon: '10' },
+      ] })
+      return jsonResponse({})
+    })
+    render(<CoverageBoardPage planModel={planModel} onOpenShortage={vi.fn()} />)
+    expect(await screen.findByRole('table', { name: '补货优先级' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: title })).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: value })).toBeInTheDocument()
+  })
+
+  it('keeps replenishment priority in sync with the selected fixed period', async () => {
+    const user = userEvent.setup()
+    const periods = [
+      ...overviewResponse.periods,
+      { key: 'next_week', label: '下周', start: '2026-06-08', end: '2026-06-14' },
+    ]
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.includes('/api/coverage/overview')) return jsonResponse({
+        ...overviewResponse,
+        periods,
+        rows: [{ ...overviewResponse.rows[0], cells: Object.fromEntries(periods.map((period) => [period.key, {
+          ...overviewResponse.rows[0].cells.this_week,
+          periodKey: period.key,
+        }])) }],
+      })
+      if (url.includes('/api/shortage-worklist')) return jsonResponse({ rows: [
+        { id: 'SHORT-THIS', customerName: '本周客户', productName: '产品甲', warehouseName: '仓库甲', demandDate: '2026-06-03', shortageQtyTon: '20' },
+        { id: 'SHORT-NEXT', customerName: '下周客户', productName: '产品乙', warehouseName: '仓库乙', demandDate: '2026-06-10', shortageQtyTon: '10' },
+      ] })
+      return jsonResponse({})
+    })
+
+    render(<CoverageBoardPage onOpenShortage={vi.fn()} />)
+
+    expect(await screen.findByText('本周客户 / 产品甲')).toBeInTheDocument()
+    expect(screen.queryByText('下周客户 / 产品乙')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '下周' }))
+
+    expect(screen.getByText('下周客户 / 产品乙')).toBeInTheDocument()
+    expect(screen.queryByText('本周客户 / 产品甲')).not.toBeInTheDocument()
+  })
+
+  it('filters replenishment priority by a custom period while retaining missing demand dates as unassigned', async () => {
+    window.history.replaceState(null, '', '/?overviewPeriod=custom&overviewFrom=2026-06-08&overviewTo=2026-06-14')
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.includes('/api/coverage/overview')) return jsonResponse({
+        ...overviewResponse,
+        periods: [{ key: 'custom', label: '自定义', start: '2026-06-08', end: '2026-06-14' }],
+        rows: [{ ...overviewResponse.rows[0], cells: {
+          custom: { ...overviewResponse.rows[0].cells.this_week, periodKey: 'custom' },
+        } }],
+      })
+      if (url.includes('/api/shortage-worklist')) return jsonResponse({ rows: [
+        { id: 'SHORT-PAST', customerName: '本周客户', productName: '产品甲', warehouseName: '仓库甲', demandDate: '2026-06-03', shortageQtyTon: '20' },
+        { id: 'SHORT-CUSTOM', customerName: '自定义客户', productName: '产品乙', warehouseName: '仓库乙', demandDate: '2026-06-10', shortageQtyTon: '10' },
+        { id: 'SHORT-UNKNOWN', customerName: '日期待确认客户', productName: '产品丙', warehouseName: '仓库丙', demandDate: null, shortageQtyTon: '8' },
+      ] })
+      return jsonResponse({})
+    })
+
+    render(<CoverageBoardPage onOpenShortage={vi.fn()} />)
+
+    expect(await screen.findByText('自定义客户 / 产品乙')).toBeInTheDocument()
+    expect(screen.queryByText('本周客户 / 产品甲')).not.toBeInTheDocument()
+    expect(screen.getByText('日期待确认客户 / 产品丙')).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: '待确认' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '缺口，20 吨，查看明细' })).toBeInTheDocument()
+  })
+
+  it('switches fixed KPI periods and retains custom date inputs without the period table', async () => {
+    const user = userEvent.setup()
+    window.history.replaceState(null, '', '/?keep=1#anchor')
+    const periods = [
+      ...overviewResponse.periods,
+      { key: 'next_week', label: '下周', start: '2026-06-08', end: '2026-06-14' },
+      { key: 'this_month', label: '本月', start: '2026-06-01', end: '2026-06-30' },
+      { key: 'next_month', label: '下月', start: '2026-07-01', end: '2026-07-31' },
+    ]
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.includes('/api/coverage/overview')) return jsonResponse({
+        ...overviewResponse, periods,
+        rows: [{ ...overviewResponse.rows[0], cells: Object.fromEntries(periods.map((period, index) => [period.key, {
+          ...overviewResponse.rows[0].cells.this_week,
+          periodKey: period.key, requiredQtyTon: String(100 + index),
+        }])) }],
+      })
+      if (url.includes('/api/shortage-worklist')) return jsonResponse({ rows: [] })
+      if (url.includes('/api/coverage/period-detail')) return jsonResponse({ demands: [], allocations: [], shortages: [], replenishmentRequirements: [], alerts: [] })
+      return jsonResponse({})
+    })
+    render(<CoverageBoardPage onOpenShortage={vi.fn()} />)
+    await screen.findByRole('heading', { name: '本周有 1 个缺口组合需要处理' })
+    for (const [index, period] of periods.entries()) {
+      await user.click(screen.getByRole('button', { name: period.label }))
+      expect(new URLSearchParams(window.location.search).get('overviewPeriod')).toBe(period.key)
+      expect(new URLSearchParams(window.location.search).get('keep')).toBe('1')
+      expect(window.location.hash).toBe('#anchor')
+      const metric = screen.getByRole('button', { name: `需求，${100 + index} 吨，查看明细` })
+      await user.click(metric)
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining(`periodKey=${period.key}`), expect.any(Object)))
+      await user.click(screen.getByRole('button', { name: '关闭' }))
+    }
+    await user.click(screen.getByRole('button', { name: '自定义日期' }))
+    expect(screen.getByLabelText('开始')).toBeInTheDocument()
+    expect(screen.getByLabelText('结束')).toBeInTheDocument()
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('period=custom&from='), expect.any(Object)))
+    expect(screen.queryByRole('table', { name: '周期摘要' })).not.toBeInTheDocument()
+  })
+
+  it('restores a selected period after remount and falls back from an invalid URL period', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input).includes('/api/coverage/overview')) return jsonResponse(overviewResponse)
+      return jsonResponse({ rows: [] })
+    })
+    window.history.replaceState(null, '', '/?overviewPeriod=next_month')
+    const first = render(<CoverageBoardPage onOpenShortage={vi.fn()} />)
+    expect(screen.getByRole('button', { name: '下月' })).toHaveAttribute('aria-pressed', 'true')
+    first.unmount()
+    const second = render(<CoverageBoardPage onOpenShortage={vi.fn()} />)
+    expect(screen.getByRole('button', { name: '下月' })).toHaveAttribute('aria-pressed', 'true')
+    second.unmount()
+    window.history.replaceState(null, '', '/?overviewPeriod=invalid')
+    render(<CoverageBoardPage onOpenShortage={vi.fn()} />)
+    expect(screen.getByRole('button', { name: '本周' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
 })

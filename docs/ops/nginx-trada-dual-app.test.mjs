@@ -88,6 +88,25 @@ test('HTML app shells stay no-cache', () => {
   assert.match(locationBlock('/trada/calculator/'), /add_header\s+Cache-Control\s+"no-cache";/)
 })
 
+test('selector typography and vendored font files resolve only from its own static root', () => {
+  const typography = locationBlock('/trada/typography.css')
+
+  assert.ok(typography.startsWith('location = /trada/typography.css {'))
+  assert.match(typography, /root\s+\/path\/to\/trada-selector;/)
+  assert.match(typography, /add_header\s+Cache-Control\s+"no-cache";/)
+  assert.match(typography, /try_files\s+\/typography\.css\s+=404;/)
+  assert.doesNotMatch(typography, /proxy_pass|rewrite/)
+
+  const fontLocation = 'location ~ ^/trada/fonts/([a-z0-9-]+)/(face\\.css|[A-Za-z0-9._-]+\\.woff2)$ {'
+  assert.ok(config.includes(fontLocation), 'expected the selector font route to allow only declared family CSS and woff2 files')
+  const start = config.indexOf(fontLocation)
+  const fonts = config.slice(start, config.indexOf('\n    }', start) + '\n    }'.length)
+  assert.match(fonts, /root\s+\/path\/to\/trada-selector;/)
+  assert.match(fonts, /add_header\s+Cache-Control\s+"no-cache";/)
+  assert.match(fonts, /try_files\s+\/fonts\/\$1\/\$2\s+=404;/)
+  assert.doesNotMatch(fonts, /proxy_pass|rewrite/)
+})
+
 test('static Trada app shells resolve directly to deployed index files', () => {
   assert.match(locationBlock('/trada/passauth/'), /try_files\s+\/passauth\/index\.html\s+=404;/)
   assert.match(locationBlock('/trada/formdesk/'), /try_files\s+\/formdesk\/index\.html\s+=404;/)
