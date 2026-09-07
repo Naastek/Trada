@@ -5,7 +5,13 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import test from 'node:test'
 
-import { classifyChangedFiles, collectChangedFiles, createVerificationPlan } from './verify-affected.mjs'
+import {
+  classifyChangedFiles,
+  collectChangedFiles,
+  createVerificationPlan,
+  executePlan,
+  formatDuration,
+} from './verify-affected.mjs'
 
 const manifest = {
   apps: [
@@ -44,7 +50,8 @@ test('keeps an app-owned change inside that app', () => {
   assert.equal(commands[1], 'npm run build:packages')
   assert.ok(commands.includes('npm run check:boundaries'))
   assert.ok(commands.includes('npm --workspace ./frontend/apps/richer run test:run --if-present'))
-  assert.ok(commands.includes('npm --workspace ./backend/apps/richer run build --if-present'))
+  assert.ok(commands.includes('npm --workspace ./backend/apps/richer run build:workspace --if-present'))
+  assert.ok(!commands.includes('npm --workspace ./backend/apps/richer run build --if-present'))
   assert.ok(commands.every((command) => !command.includes('formdesk')))
 })
 
@@ -65,6 +72,7 @@ test('treats the FormDesk domain package as FormDesk-owned', () => {
   assert.deepEqual(result.apps, ['formdesk'])
   const commands = commandText(createVerificationPlan(result, manifest))
   assert.ok(commands.includes('npm --workspace ./packages/formdesk-domain run test:run --if-present'))
+  assert.ok(!commands.includes('npm --workspace ./packages/formdesk-domain run build --if-present'))
 })
 
 test('expands shared UI changes to all frontend validation', () => {
@@ -75,7 +83,16 @@ test('expands shared UI changes to all frontend validation', () => {
   assert.equal(commands[1], 'npm run build:packages')
   assert.ok(commands.includes('npm run test:web'))
   assert.ok(commands.includes('npm run lint:web'))
-  assert.ok(commands.includes('npm run build:web'))
+  assert.ok(commands.includes('npm --workspace ./frontend/packages/ui run build --if-present'))
+  for (const app of manifest.apps) {
+    assert.ok(
+      commands.includes(`npm --workspace ./${app.frontend.workspace} run build:workspace --if-present`),
+      app.key,
+    )
+  }
+  assert.ok(commands.includes('npm run verify:architecture:prepared'))
+  assert.ok(!commands.includes('npm run build:web'))
+  assert.ok(!commands.includes('npm run verify:architecture'))
   assert.ok(commands.every((command) => !command.includes('test:api')))
 })
 
@@ -119,6 +136,49 @@ test('uses an exact pull-request base SHA for the matching whitespace check', ()
   const commands = commandText(createVerificationPlan(result, manifest, { base }))
 
   assert.equal(commands[0], `git diff --check ${base}`)
+})
+
+test('reports individual command times and a successful total', () => {
+  const logs = []
+  const times = [0, 0, 1500, 1500, 3000, 3500]
+  const report = executePlan([
+    ['first', []],
+    ['second', []],
+  ], {
+    now: () => times.shift(),
+    log: (message) => logs.push(message),
+    spawnCommand: () => ({ status: 0, signal: null }),
+  })
+
+  assert.equal(report.ok, true)
+  assert.equal(report.totalDurationMs, 3500)
+  assert.deepEqual(report.commands.map((command) => command.durationMs), [1500, 1500])
+  assert.ok(logs.includes('✓ completed in 1.5s'))
+  assert.ok(logs.includes('Verification completed: 2 commands in 3.5s.'))
+  assert.equal(formatDuration(1250), '1.3s')
+})
+
+test('stops at a failed command and reports the completed fraction', () => {
+  const logs = []
+  const times = [0, 0, 1000, 1000, 3250, 4000]
+  const statuses = [0, 23]
+  const report = executePlan([
+    ['first', []],
+    ['second', []],
+    ['never-runs', []],
+  ], {
+    now: () => times.shift(),
+    log: (message) => logs.push(message),
+    spawnCommand: () => ({ status: statuses.shift(), signal: null }),
+  })
+
+  assert.equal(report.ok, false)
+  assert.equal(report.failedCommand.command, 'second')
+  assert.equal(report.failedCommand.status, 23)
+  assert.equal(report.totalDurationMs, 4000)
+  assert.equal(report.commands.length, 2)
+  assert.ok(logs.includes('✗ failed after 2.3s (exit 23)'))
+  assert.ok(logs.includes('Verification failed: 1/3 commands passed in 4.0s.'))
 })
 
 test('collects deleted paths and both sides of a rename so moves cannot shrink scope', async () => {

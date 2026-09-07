@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-if [[ "$#" -ne 32 ]]; then
-  echo "deploy-production-remote.sh expected 32 encoded arguments, received $#" >&2
+if [[ "$#" -ne 33 ]]; then
+  echo "deploy-production-remote.sh expected 33 encoded arguments, received $#" >&2
   exit 2
 fi
 
@@ -48,6 +48,8 @@ richer_backup_dir="$(decode_arg "${29}")"
 calculator_web_root="$(decode_arg "${30}")"
 calculator_sqlite_path="$(decode_arg "${31}")"
 confirmed_release_head="$(decode_arg "${32}")"
+stoka_static_parent="$(decode_arg "${33}")"
+stoka_web_root="$stoka_static_parent/live"
 [[ "$confirmed_release_head" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid confirmed release commit' >&2; exit 2; }
 calculator_data_dir="$(dirname "$calculator_sqlite_path")"
 if [[ -z "$fapiaorule_storage_dir" && -n "$fapiaorule_sqlite_path" ]]; then
@@ -142,6 +144,7 @@ seal_swapped=0
 expenses_swapped=0
 richer_swapped=0
 calculator_swapped=0
+stoka_swapped=0
 passauth_unit_swapped=0
 formdesk_unit_swapped=0
 seal_unit_swapped=0
@@ -166,8 +169,14 @@ nginx_readable_snapshot="$rollback_root/nginx.site.readable"
 maintenance_live_backup="$rollback_root/nginx.maintenance-live"
 maintenance_rollback_backup="$rollback_root/nginx.pre-rollback-final"
 
+deployment_timing_start=$SECONDS
+deployment_stage_start=$SECONDS
+deployment_stage=prepare
 checkpoint() {
   local name="$1"
+  echo "Deploy timing: $deployment_stage $((SECONDS - deployment_stage_start))s; total $((SECONDS - deployment_timing_start))s"
+  deployment_stage="$name"
+  deployment_stage_start=$SECONDS
   if [[ "${TRADA_DEPLOY_TEST_FAIL_AT:-}" == "$name" ]]; then
     echo "Injected deploy failure at $name" >&2
     return 97
@@ -365,7 +374,7 @@ acquire_stoka_deploy_locks() {
   chmod 600 "$stoka_lock_output" "$stoka_lock_error"
   mkfifo -m 600 "$stoka_lock_fifo"
 
-  sudo docker compose -p "$stoka_project" \
+  sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" \
     --env-file "$stoka_env_file" \
     -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" \
     exec -T postgres psql -X -v ON_ERROR_STOP=1 -U stoka -d stoka \
@@ -660,6 +669,7 @@ restore_web_roots() {
   [[ "$expenses_swapped" != 1 ]] || restore_one_web_root "$expenses_web_root" "$expenses_old" "${expenses_live_present:-1}" || status=1
   [[ "$richer_swapped" != 1 ]] || restore_one_web_root "$richer_web_root" "$richer_old" "${richer_live_present:-1}" || status=1
   [[ "$calculator_swapped" != 1 ]] || restore_one_web_root "$calculator_web_root" "$calculator_old" "${calculator_live_present:-1}" || status=1
+  [[ "$stoka_swapped" != 1 ]] || restore_one_web_root "$stoka_web_root" "$stoka_old" "${stoka_live_present:-1}" || status=1
   return "$status"
 }
 
@@ -705,7 +715,7 @@ restore_stoka_container() {
   [[ -n "$previous_stoka_image" ]] || return 1
   sudo docker image tag "$previous_stoka_image" "$stoka_stable_image" || return 1
   [[ "$stoka_container_switch_attempted" == 1 ]] || return 0
-  sudo docker compose -p "$stoka_project" \
+  sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" \
     --env-file "$stoka_env_file" \
     -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" \
     up -d --no-build
@@ -850,7 +860,7 @@ rollback_deployment() {
 cleanup_failed_release() {
   local cleanup_status=0 path
   for path in \
-    "${passauth_stage:-}" "${selector_stage:-}" "${formdesk_stage:-}" "${seal_stage:-}" "${expenses_stage:-}" "${richer_stage:-}" "${calculator_stage:-}" \
+    "${passauth_stage:-}" "${selector_stage:-}" "${formdesk_stage:-}" "${seal_stage:-}" "${expenses_stage:-}" "${richer_stage:-}" "${calculator_stage:-}" "${stoka_stage:-}" \
     "${passauth_unit_stage:-}" "${formdesk_unit_stage:-}" "${seal_unit_stage:-}" "${expenses_unit_stage:-}" "${calculator_unit_stage:-}" \
     "${stoka_sanitized_env:-}"; do
     [[ -z "$path" ]] && continue
@@ -887,7 +897,7 @@ cleanup_failed_release() {
 
 cleanup_success_artifacts() {
   local cleanup_status=0 path
-  for path in "$passauth_old" "$selector_old" "$formdesk_old" "$seal_old" "$expenses_old" "$richer_old" "$calculator_old" \
+  for path in "$passauth_old" "$selector_old" "$formdesk_old" "$seal_old" "$expenses_old" "$richer_old" "$calculator_old" "$stoka_old" \
     "$systemd_unit_dir/.passauth.service.trada-old-$release_id" \
     "$systemd_unit_dir/.formdesk.service.trada-old-$release_id" \
     "$systemd_unit_dir/.seal.service.trada-old-$release_id" \
@@ -936,6 +946,7 @@ handle_termination_signal() {
 
 handle_exit() {
   local status="$1"
+  echo "Deploy timing: $deployment_stage $((SECONDS - deployment_stage_start))s; total $((SECONDS - deployment_timing_start))s; exit $status"
   local rollback_complete=0
   trap - ERR EXIT
   trap '' HUP INT TERM USR1
@@ -989,6 +1000,13 @@ if [[ -L "$current_release_link" ]]; then
   previous_current_link_present=1
 fi
 [[ -d "$previous_active_release" ]] || { echo "Previous active release is unavailable" >&2; exit 1; }
+# The common flock covers both full and frontend releases. An interrupted static
+# cutover must be recovered before either path can touch the active deployment.
+[[ ! -e "$deploy_root/frontend-pending" ]] || { echo 'Interrupted frontend release requires recovery before deployment.' >&2; exit 1; }
+stoka_static_reserved=("$remote_root" "$passauth_web_root" "$trada_selector_root" "$formdesk_web_root" "$seal_web_root" "$expenses_web_root" "$richer_web_root" "$calculator_web_root" "$passauth_data_dir" "$formdesk_data_dir" "$seal_storage_dir" "$expenses_data_dir" "$expenses_storage_dir" "$richer_storage_dir" "$richer_backup_dir" "$calculator_data_dir" "$formdesk_sqlite_path" "$seal_sqlite_path" "$expenses_sqlite_path" "$calculator_sqlite_path" "$nginx_site")
+sudo node "$release_root/scripts/ops/frontend-release-artifacts.mjs" static-parent "$stoka_static_parent" "$previous_active_release" "${stoka_static_reserved[@]}"
+source "$release_root/scripts/ops/deploy-frontend-remote.sh"
+try_frontend_release
 [[ -r "$stoka_env_file" ]] || { echo "Stoka production env is not readable" >&2; exit 1; }
 
 verify_private_richer_env() {
@@ -1012,6 +1030,7 @@ verify_private_richer_env
 
 cd "$release_root"
 export TRADA_RELEASE_COMMIT="$confirmed_release_head"
+checkpoint install
 npm ci
 checkpoint build
 npm run build
@@ -1149,7 +1168,7 @@ NODE
 
   if ! (
     umask 077
-    sudo docker compose -p "$stoka_project" \
+    sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" \
       --env-file "$stoka_env_file" \
       -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" \
       exec -T postgres pg_dump \
@@ -1198,6 +1217,9 @@ command -v soffice >/dev/null 2>&1 || { echo 'LibreOffice soffice is required be
 sudo test -s "$formdesk_auth_bridge_env_file" || { echo 'FormDesk auth bridge env must exist before deployment' >&2; exit 1; }
 sudo test -s "$seal_auth_bridge_env_file" || { echo 'Seal auth bridge env must exist before deployment' >&2; exit 1; }
 
+sudo node "$release_root/scripts/ops/frontend-release-artifacts.mjs" init-static-parent "$stoka_static_parent" "$previous_active_release" "${stoka_static_reserved[@]}"
+node "$release_root/scripts/ops/frontend-release-artifacts.mjs" static-topology "$release_root/.trada-static-topology.json" "$stoka_static_parent"
+stage_web_root "$release_root/frontend/apps/stoka/dist" "$stoka_web_root" stoka
 stage_web_root "$release_root/frontend/apps/platform/dist" "$passauth_web_root" passauth
 stage_web_root "$release_root/frontend/apps/platform/dist-selector" "$trada_selector_root" selector
 stage_web_root "$release_root/frontend/apps/formdesk/dist" "$formdesk_web_root" formdesk
@@ -1391,7 +1413,7 @@ if sudo test -e "$nginx_site"; then
   previous_nginx_present=1
 fi
 
-previous_stoka_container="$(sudo docker compose -p "$stoka_project" --env-file "$stoka_env_file" -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" ps -q app)"
+previous_stoka_container="$(sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" --env-file "$stoka_env_file" -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" ps -q app)"
 [[ -n "$previous_stoka_container" ]] || { echo 'Running Stoka app container was not found' >&2; exit 1; }
 previous_stoka_image="$(sudo docker inspect --format '{{.Image}}' "$previous_stoka_container")"
 [[ -n "$previous_stoka_image" ]] || { echo 'Running Stoka app image was not found' >&2; exit 1; }
@@ -1441,14 +1463,15 @@ if [[ "$previous_richer_running" == 1 ]]; then
   wait_for_http_status baseline-richer http://127.0.0.1:8795/api/health '200'
 fi
 
-sudo docker compose -p "$stoka_project" --env-file "$stoka_sanitized_env" -f "$release_root/backend/apps/stoka/docker-compose.yml" config --quiet
+sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" --env-file "$stoka_sanitized_env" -f "$release_root/backend/apps/stoka/docker-compose.yml" config --quiet
+checkpoint stoka-image
 sudo docker build \
-  --build-arg VITE_API_BASE_PATH=/trada/stoka/api \
   --build-arg TRADA_RELEASE_COMMIT="$TRADA_RELEASE_COMMIT" \
   --file "$release_root/backend/apps/stoka/Dockerfile" \
   --tag "$stoka_candidate_image" \
   "$release_root"
 stoka_candidate_image_built=1
+checkpoint richer-image
 sudo docker build \
   --build-arg VITE_API_BASE_PATH=/trada/richer/api \
   --build-arg TRADA_RELEASE_COMMIT="$TRADA_RELEASE_COMMIT" \
@@ -1456,6 +1479,7 @@ sudo docker build \
   --tag "$richer_candidate_image" \
   "$release_root"
 richer_candidate_image_built=1
+checkpoint schema-and-backup
 node "$release_root/scripts/ops/verify-forward-compatible-schema.mjs" "$previous_active_release" "$release_root"
 passauth_sqlite_path="$(read_passauth_sqlite_path)"
 acquire_stoka_deploy_locks
@@ -1530,6 +1554,9 @@ swap_web_root "$richer_web_root" "$richer_stage" "$richer_old" richer_swapped
 checkpoint after-richer-swap
 swap_web_root "$calculator_web_root" "$calculator_stage" "$calculator_old" calculator_swapped
 checkpoint after-calculator-swap
+checkpoint before-stoka-static-swap
+swap_web_root "$stoka_web_root" "$stoka_stage" "$stoka_old" stoka_swapped
+checkpoint after-stoka-static-swap
 
 for service in passauth formdesk seal expenses calculator; do
   live="$systemd_unit_dir/$service.service"
@@ -1591,13 +1618,13 @@ run_with_stoka_lock_watchdog sudo env RICHER_APP_IMAGE="$richer_stable_image" do
 run_with_stoka_lock_watchdog wait_for_http_status richer http://127.0.0.1:8795/api/health '200'
 assert_stoka_deploy_locks_held
 
-run_with_stoka_lock_watchdog sudo docker compose -p "$stoka_project" --env-file "$stoka_env_file" -f "$release_root/backend/apps/stoka/docker-compose.yml" config --quiet
+run_with_stoka_lock_watchdog sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" --env-file "$stoka_env_file" -f "$release_root/backend/apps/stoka/docker-compose.yml" config --quiet
 stoka_rollback_tag_created=1
 run_with_stoka_lock_watchdog sudo docker image tag "$previous_stoka_image" "$stoka_rollback_image"
 stoka_stable_tag_mutated=1
 run_with_stoka_lock_watchdog sudo docker image tag "$stoka_candidate_image" "$stoka_stable_image"
 stoka_container_switch_attempted=1
-run_with_stoka_lock_watchdog sudo docker compose -p "$stoka_project" --env-file "$stoka_env_file" -f "$release_root/backend/apps/stoka/docker-compose.yml" up -d --no-build
+run_with_stoka_lock_watchdog sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" --env-file "$stoka_env_file" -f "$release_root/backend/apps/stoka/docker-compose.yml" up -d --no-build
 run_with_stoka_lock_watchdog wait_for_http_status stoka http://127.0.0.1:3000/api/health '200'
 assert_stoka_deploy_locks_held
 # Delegation contract: bash scripts/ops/install-nginx-config.sh
@@ -1636,6 +1663,10 @@ commit_current_release() {
 }
 commit_current_release
 deployment_committed=1
+printf 'TRADA_DEPLOY_RESULT full - %s\n' "$confirmed_release_head"
+# A complete release replaces every frontend. Reset even a malformed optional
+# overlay, so it cannot keep forcing subsequent small changes onto the full path.
+rm -f -- "$deploy_root/frontend-source.json"
 if ! release_stoka_deploy_locks; then
   echo 'Production release is committed and healthy, but Stoka deployment-lock cleanup needs operator attention; rollback was not attempted.' >&2
   exit 1

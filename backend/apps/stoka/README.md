@@ -22,6 +22,12 @@ For local full-stack development from the repo root:
 npm run dev:stoka
 ```
 
+## Production static files
+
+The production container contains the Stoka API and migrations only. The release controller builds Stoka Web once on the host, keeps the active files in the `live` child of a dedicated stable host directory, and passes that parent as `STOKA_STATIC_PARENT` to Docker Compose. Compose mounts the parent read-only at `/app/frontend-static`; the API serves `/app/frontend-static/live` through the existing Stoka routes.
+
+The parent directory itself must stay in place. Frontend cutover replaces only its `live` child, so the running container resolves the new directory without a restart. A frontend-only release therefore does not run Stoka migrations or seed; those still run when the application container starts. The production path is supplied by the repository-external deploy environment and must not be added to this repository.
+
 ## Database Commands
 
 ```bash

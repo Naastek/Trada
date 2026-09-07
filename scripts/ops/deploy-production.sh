@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-deploy_usage='Usage: npm run deploy:production -- --confirm-production-head <full-current-HEAD-sha>'
+deploy_usage='Usage: npm run deploy:production -- --confirm-production-head <full-current-HEAD-sha> [--full]'
 
-if [[ "$#" -ne 2 || "${1:-}" != "--confirm-production-head" ]]; then
+if [[ ( "$#" -ne 2 && "$#" -ne 3 ) || "${1:-}" != "--confirm-production-head" || ( "$#" -eq 3 && "${3:-}" != --full ) ]]; then
   echo "Production deployment requires an explicit, exact commit confirmation." >&2
   echo "$deploy_usage" >&2
   exit 2
 fi
 
 confirmed_head="$2"
+requested_release_mode="${3:-auto}"
 if [[ ! "$confirmed_head" =~ ^[0-9a-f]{40}$ ]]; then
   echo "Production deployment confirmation must be a full 40-character lowercase commit SHA." >&2
   echo "$deploy_usage" >&2
@@ -49,6 +50,7 @@ seal_web_root="${TRADA_SEAL_WEB_ROOT:-}"
 expenses_web_root="${TRADA_EXPENSES_WEB_ROOT:-}"
 richer_web_root="${TRADA_RICHER_WEB_ROOT:-}"
 calculator_web_root="${TRADA_CALCULATOR_WEB_ROOT:-/var/www/calculator}"
+stoka_static_parent="${TRADA_STOKA_STATIC_PARENT:-}"
 # Compatibility hints only: the remote preflight refuses surviving retired artifacts.
 fapiaorule_web_root="${TRADA_FAPIAORULE_WEB_ROOT:-}"
 passauth_env_file="${TRADA_PASSAUTH_ENV_FILE:-}"
@@ -104,6 +106,7 @@ encode_arg() {
 wait_for_public_status() {
   local name="$1"
   local url="$2"
+  local expected_status="${3:-200}"
   local status=""
   local curl_status=0
 
@@ -114,7 +117,7 @@ wait_for_public_status() {
       curl_status=$?
     fi
 
-    if [[ "$curl_status" == "0" && "$status" == "200" ]]; then
+    if [[ "$curl_status" == "0" && "$status" == "$expected_status" ]]; then
       return 0
     fi
 
@@ -123,7 +126,7 @@ wait_for_public_status() {
     fi
   done
 
-  echo "Public smoke failed for $name at $url; expected [200], got ${status:-request-error} (curl exit $curl_status)" >&2
+  echo "Public smoke failed for $name at $url; expected [$expected_status], got ${status:-request-error} (curl exit $curl_status)" >&2
   return 1
 }
 
@@ -163,6 +166,7 @@ require_value TRADA_SEAL_WEB_ROOT "$seal_web_root"
 require_value TRADA_EXPENSES_WEB_ROOT "$expenses_web_root"
 require_value TRADA_RICHER_WEB_ROOT "$richer_web_root"
 require_value TRADA_CALCULATOR_WEB_ROOT "$calculator_web_root"
+require_value TRADA_STOKA_STATIC_PARENT "$stoka_static_parent"
 require_value TRADA_PASSAUTH_ENV_FILE "$passauth_env_file"
 require_value TRADA_PASSAUTH_DATA_DIR "$passauth_data_dir"
 require_value TRADA_FORMDESK_SQLITE_PATH "$formdesk_sqlite_path"
@@ -194,6 +198,7 @@ for remote_path_entry in \
   "TRADA_EXPENSES_WEB_ROOT:$expenses_web_root" \
   "TRADA_RICHER_WEB_ROOT:$richer_web_root" \
   "TRADA_CALCULATOR_WEB_ROOT:$calculator_web_root" \
+  "TRADA_STOKA_STATIC_PARENT:$stoka_static_parent" \
   "TRADA_PASSAUTH_ENV_FILE:$passauth_env_file" \
   "TRADA_PASSAUTH_DATA_DIR:$passauth_data_dir" \
   "TRADA_FORMDESK_SQLITE_PATH:$formdesk_sqlite_path" \
@@ -284,6 +289,16 @@ if ! cmp -s "$archived_controller" scripts/ops/deploy-production-remote.sh; then
   echo 'Working-tree deploy controller differs from the confirmed commit; commit or discard it before deployment.' >&2
   exit 1
 fi
+for frontend_helper in frontend-release-plan.mjs frontend-release-artifacts.mjs frontend-release-build.mjs deploy-frontend-remote.sh; do
+  if ! cmp -s "$tmpdir/scripts/ops/$frontend_helper" "scripts/ops/$frontend_helper"; then
+    echo "Working-tree deployment helper $frontend_helper differs from the confirmed commit; commit it before deployment." >&2
+    exit 1
+  fi
+done
+node "$tmpdir/scripts/ops/frontend-release-plan.mjs" inventory \
+  "$repo_root" "$confirmed_head" "$nginx_config" "$tmpdir/.trada-source.json"
+[[ -s "$tmpdir/.trada-source.json" ]] || { echo 'Source inventory was not generated.' >&2; exit 1; }
+if [[ "$requested_release_mode" == --full ]]; then : > "$tmpdir/.trada-force-full"; fi
 # Resolve from the confirmed archive's generator and Git objects, never local edits.
 node "$tmpdir/scripts/release/resolve-release-metadata.mjs" \
   --repo-root "$repo_root" --revision "$confirmed_head" --write "$tmpdir/.trada-release.json"
@@ -417,6 +432,7 @@ remote_values=(
   "$calculator_web_root"
   "$calculator_sqlite_path"
   "$confirmed_head"
+  "$stoka_static_parent"
 )
 encoded_remote_values=()
 for value in "${remote_values[@]}"; do
@@ -424,12 +440,32 @@ for value in "${remote_values[@]}"; do
 done
 remote_command="incoming=\$(printf %s $incoming_root_encoded | base64 -d); exec bash \"\$incoming/scripts/ops/deploy-production-remote.sh\" ${encoded_remote_values[*]}"
 
-if ssh "${ssh_args[@]}" "$remote" "$remote_command" < /dev/null; then
+if ssh "${ssh_args[@]}" "$remote" "$remote_command" < /dev/null | tee "$control_tmpdir/deployment-result.log"; then
   :
 else
   controller_status=$?
+  if committed_app="$(node "$tmpdir/scripts/ops/frontend-release-artifacts.mjs" result "$control_tmpdir/deployment-result.log" "$confirmed_head" 2>/dev/null)"; then
+    echo "Server already committed $confirmed_head (scope: $committed_app); transport or cleanup needs attention. Verify deployed state before retrying." >&2
+  fi
   cleanup_partial_incoming || true
   exit "$controller_status"
+fi
+
+deployed_frontend_apps="$(node "$tmpdir/scripts/ops/frontend-release-artifacts.mjs" result "$control_tmpdir/deployment-result.log" "$confirmed_head")"
+if [[ "$deployed_frontend_apps" != - ]]; then
+  IFS=, read -r -a published_apps <<< "$deployed_frontend_apps"
+  for app in "${published_apps[@]}"; do
+    wait_for_public_status "public-$app" "$public_origin/trada/$app/"
+    api_path="/trada/$app/api/bootstrap"
+    case "$app" in
+      stoka) api_path="/trada/stoka/api/me" ;;
+      expenses) api_path="/trada/expenses/api/rules/state" ;;
+      passauth) api_path="/trada/passauth/api/passauth/accounts" ;;
+    esac
+    wait_for_public_status "public-$app-api" "$public_origin$api_path" 401
+    node "$tmpdir/scripts/ops/frontend-release-artifacts.mjs" public-identity "$public_origin" "$app" "$confirmed_head"
+  done
+  exit 0
 fi
 
 wait_for_public_status public-trada-selector "$public_origin/trada/"

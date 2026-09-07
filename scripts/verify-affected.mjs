@@ -121,6 +121,21 @@ function npmWorkspace(workspace, script) {
   return ['npm', ['--workspace', `./${workspace}`, 'run', script, '--if-present']]
 }
 
+function workspaceBuild(workspace) {
+  // Root-level aggregate builds prepare shared packages once, then deliberately
+  // call this entry point. Do the same here: an App's public `build` command
+  // rebuilds its shared dependencies and turns one affected verification into
+  // several identical builds.
+  return npmWorkspace(workspace, 'build:workspace')
+}
+
+function packageVerificationCommands() {
+  // This is the work performed by `verify:architecture` after its initial
+  // `build:packages`. The affected verifier already performed that build, so
+  // spell out the remaining checks instead of building the same packages again.
+  return [npmRun('verify:architecture:prepared')]
+}
+
 export function createVerificationPlan(classification, manifest, { base = 'HEAD' } = {}) {
   const commands = [['git', ['diff', '--check', base]]]
 
@@ -135,10 +150,11 @@ export function createVerificationPlan(classification, manifest, { base = 'HEAD'
 
   if (classification.scope === 'frontend') {
     commands.push(
+      ...packageVerificationCommands(),
       npmRun('test:web'),
       npmRun('lint:web'),
-      npmRun('build:web'),
-      npmRun('verify:architecture'),
+      npmWorkspace('frontend/packages/ui', 'build'),
+      ...manifest.apps.map((app) => workspaceBuild(app.frontend.workspace)),
       npmRun('check:boundaries'),
     )
     return commands
@@ -153,7 +169,6 @@ export function createVerificationPlan(classification, manifest, { base = 'HEAD'
       commands.push(
         npmWorkspace('packages/formdesk-domain', 'test:run'),
         npmWorkspace('packages/formdesk-domain', 'lint'),
-        npmWorkspace('packages/formdesk-domain', 'build'),
       )
     }
 
@@ -161,7 +176,7 @@ export function createVerificationPlan(classification, manifest, { base = 'HEAD'
       commands.push(
         npmWorkspace(workspace, 'test:run'),
         npmWorkspace(workspace, 'lint'),
-        npmWorkspace(workspace, 'build'),
+        workspaceBuild(workspace),
       )
     }
   }
@@ -210,12 +225,46 @@ function displayCommand([command, args]) {
   return [command, ...args].join(' ')
 }
 
-function executePlan(plan) {
+export function formatDuration(durationMs) {
+  return `${(durationMs / 1000).toFixed(1)}s`
+}
+
+export function executePlan(plan, {
+  spawnCommand = spawnSync,
+  now = () => performance.now(),
+  log = console.log,
+} = {}) {
+  const startedAt = now()
+  const commands = []
+
   for (const [command, args] of plan) {
-    console.log(`\n> ${displayCommand([command, args])}`)
-    const result = spawnSync(command, args, { cwd: repoRoot, stdio: 'inherit', env: process.env })
-    if (result.status !== 0) process.exit(result.status ?? 1)
+    const startedCommandAt = now()
+    log(`\n> ${displayCommand([command, args])}`)
+    const result = spawnCommand(command, args, { cwd: repoRoot, stdio: 'inherit', env: process.env })
+    const durationMs = now() - startedCommandAt
+    const entry = {
+      command: displayCommand([command, args]),
+      durationMs,
+      status: result.status,
+      signal: result.signal ?? null,
+    }
+    commands.push(entry)
+
+    if (result.status === 0) {
+      log(`✓ completed in ${formatDuration(durationMs)}`)
+      continue
+    }
+
+    const totalDurationMs = now() - startedAt
+    const detail = result.signal ? `signal ${result.signal}` : `exit ${result.status ?? 1}`
+    log(`✗ failed after ${formatDuration(durationMs)} (${detail})`)
+    log(`Verification failed: ${commands.length - 1}/${plan.length} commands passed in ${formatDuration(totalDurationMs)}.`)
+    return { ok: false, commands, totalDurationMs, failedCommand: entry }
   }
+
+  const totalDurationMs = now() - startedAt
+  log(`Verification completed: ${commands.length} commands in ${formatDuration(totalDurationMs)}.`)
+  return { ok: true, commands, totalDurationMs, failedCommand: null }
 }
 
 function main() {
@@ -240,7 +289,8 @@ function main() {
     for (const command of plan) console.log(`- ${displayCommand(command)}`)
     return
   }
-  executePlan(plan)
+  const report = executePlan(plan)
+  if (!report.ok) process.exitCode = report.failedCommand.status ?? 1
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)

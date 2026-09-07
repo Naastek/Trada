@@ -21,11 +21,21 @@ test('Stoka compose port follows the centralized topology default through STOKA_
   assert.match(envExample, /^STOKA_PORT=3000$/m)
 })
 
-test('Stoka production web build uses the canonical lowercase API prefix', () => {
-  assert.match(dockerfile, /^ARG VITE_API_BASE_PATH=\/trada\/stoka\/api$/m)
-  assert.match(compose, /VITE_API_BASE_PATH:\s+\/trada\/stoka\/api/)
-  assert.doesNotMatch(dockerfile, /\/Trada\/stoka\/api/)
-  assert.doesNotMatch(compose, /\/Trada\/stoka\/api/)
+test('Stoka backend image does not rebuild or embed the separately released frontend', () => {
+  assert.doesNotMatch(dockerfile, /VITE_API_BASE_PATH/)
+  assert.doesNotMatch(dockerfile, /frontend\/apps\/stoka/)
+  assert.doesNotMatch(dockerfile, /frontend\/packages\/ui/)
+  assert.doesNotMatch(dockerfile, /FRONTEND_DIST_PATH/)
+  assert.doesNotMatch(dockerfile, /npm --workspace \.\/frontend\/apps\/stoka run build/)
+})
+
+test('Stoka mounts a stable host parent read-only and resolves the replaceable live child', () => {
+  assert.match(compose, /FRONTEND_DIST_PATH:\s+\/app\/frontend-static\/live/)
+  assert.match(compose, /source:\s+\$\{STOKA_STATIC_PARENT:\?STOKA_STATIC_PARENT is required\}/)
+  assert.match(compose, /target:\s+\/app\/frontend-static/)
+  assert.match(compose, /read_only:\s+true/)
+  assert.match(compose, /create_host_path:\s+false/)
+  assert.doesNotMatch(compose, /source:\s+\$\{STOKA_STATIC_PARENT[^\n]*\}\/live/)
 })
 
 test('Stoka production image includes every local backend-kit workspace dependency', () => {

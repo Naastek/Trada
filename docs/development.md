@@ -54,6 +54,10 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)" #
 
 App 的 `build` 是可独立调用的完整接口，会先构建自身依赖的共享 package；根级 `build:web`、`build:api` 和 `build:workspaces` 会统一准备共享 package，再通过各 App 的 `build:workspace` 只编译当前 workspace，避免在一次聚合构建中重复编译相同依赖。`build:workspace` 有“共享依赖已经构建”的前置条件，只供根级聚合任务和受控构建工具调用，日常单 App 构建仍使用 `npm run build`。
 
+`verify:affected` 同样先准备共享依赖，再调用 App 的 `build:workspace`。共享 UI 验证通过 `verify:architecture:prepared` 复用已准备的依赖；`test:packages:prepared` 和 `verify:architecture:prepared` 是编排内部入口，检查清单仍由根 `package.json` 统一定义。完整 `build` 通过架构验证准备依赖一次，`verify:full` 复用前面的测试准备结果再编译各 workspace。它们都保留独立运行能力；单 App 自己的 test/lint wrapper 所需的依赖准备仍保留。
+
+每次范围验证输出各命令及总耗时，失败时报告失败命令与已完成比例。先依据实际耗时定位瓶颈；当前没有跨会话任务结果缓存，也不会根据一次历史成功自动跳过测试。已在同轮完成且输入未变的验证，不因进入 commit 或部署阶段而人工重复。提交之后使用 `--base` 指向本次实际变更基线；默认 `HEAD` 比较的是未提交改动，干净工作区的空 diff 不能证明新提交已验证。
+
 ## 版本追溯
 
 界面版本由 `scripts/release/resolve-release-metadata.mjs` 根据 Git 提交生成，七个前端通过共享 Vite 插件注入同一份构建标识。无需逐个修改 `package.json`、版本常量或快照；npm 包版本不是界面发布版本。
@@ -94,6 +98,8 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)"
 ```
 
 该 launcher 在读取私有部署环境或发起网络操作前，要求确认值与完整当前 `HEAD` 完全一致；它会归档确认提交、校验 launcher/controller 字节，并在传输前再次检查 `HEAD`。这既避免意外部署，也使实际发布版本可复现、可审计。既有的备份、锁、回滚、schema 预检和健康检查继续生效，不能用 commit 或 CI 成功替代。
+
+入口现在自动选择发布模式：一个或多个业务 App 的前端源码变化时，批量构建并替换这些 App 的静态资源；共享 UI 的 `frontend/packages/ui/src/**` 变化则更新全部七个前端。每批只安装目标前端及必要共享依赖，优先复用 npm 下载缓存，共享 UI 只构建一次；按 CPU/可用内存最多并发构建两个独立 App，全部候选通过校验后再切换，成功时一次写入组合源码状态；确认前失败则整批回滚。后端、依赖、PassAuth 自有源码及配置等变更仍走完整发布。前端模式不执行数据库或服务变更，保留静态回滚副本、统一部署锁、架构检查、Nginx 配置一致性检查、目标页面/文件哈希/版本与受保护 API 验证。完整模式维持原数据库备份、schema 预检、维护页、服务切换和回滚。Stoka 使用专用宿主机静态父目录的只读挂载，后端镜像不再构建或内置前端；首次发布需配置 `TRADA_STOKA_STATIC_PARENT` 并完整执行，以建立可信源码和静态目录基线；详细范围、版本读法、强制完整发布及异常恢复见 [按范围发布](ops/scoped-release.md)。
 
 `.github/workflows/verify.yml` 定义 PR 验证：它以最小权限，针对精确 PR base 执行 `verify:affected`，且从不部署。该定义必须推送到 GitHub 后才会运行；在 GitHub 配置对应分支保护之前，它不是强制合并门禁。
 

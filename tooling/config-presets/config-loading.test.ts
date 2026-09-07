@@ -26,7 +26,10 @@ test('root test and architecture verification execute the tooling preset regress
     packageJson.scripts['test:ops:core'].indexOf('npm --workspace ./backend/apps/seal run build')
       < packageJson.scripts['test:ops:core'].indexOf('node --test scripts/check-boundaries.test.mjs'),
   )
-  assert.match(packageJson.scripts['test:packages'], /npm run test:tooling/)
+  assert.equal(packageJson.scripts['test:packages'], 'npm run build:packages && npm run test:packages:prepared')
+  assert.match(packageJson.scripts['test:packages:prepared'], /npm run test:tooling/)
+  assert.equal(packageJson.scripts['verify:architecture:prepared'], 'npm run test:packages:prepared && node scripts/verify-architecture.mjs')
+  assert.doesNotMatch(packageJson.scripts['test:packages:prepared'], /build:packages/)
   assert.match(packageJson.scripts['verify:architecture'], /npm run test:packages/)
 })
 
@@ -34,7 +37,9 @@ test('aggregate verification builds and tests shared packages only once', async 
   const packageJson = JSON.parse(await readFile(resolve(repositoryRoot, 'package.json'), 'utf8'))
   const scripts = packageJson.scripts as Record<string, string>
 
-  assert.equal(scripts.build, 'npm run build:packages && npm run verify:architecture && npm run build:web:apps && npm run build:api:apps')
+  assert.equal(scripts.build, 'npm run verify:architecture && npm run build:web:apps && npm run build:api:apps')
+  assert.equal(scripts['verify:architecture'], 'npm run test:packages && node scripts/verify-architecture.mjs')
+  assert.match(scripts['test:packages'], /^npm run build:packages && /)
   assert.equal(scripts['build:web'], 'npm run build:packages && npm run build:web:apps')
   assert.equal(scripts['build:api'], 'npm run build:packages && npm run build:api:apps')
   assert.equal(scripts['build:workspaces'], 'npm run build:packages && npm run build:web:apps && npm run build:api:apps')
@@ -48,7 +53,7 @@ test('aggregate verification builds and tests shared packages only once', async 
   assert.equal(scripts.test, 'npm run verify:architecture && npm run test:web && npm run test:api && npm run test:ops:core')
   assert.equal(scripts['test:ops'], 'npm run test:ops:core && npm run test:packages')
   assert.doesNotMatch(scripts['test:ops:core'], /test:packages/)
-  assert.equal(scripts['verify:full'], 'npm run test && npm run lint && npm run build:workspaces')
+  assert.equal(scripts['verify:full'], 'npm run test && npm run lint && npm run build:web:apps && npm run build:api:apps')
 })
 
 test('App build wrappers preserve standalone dependency preparation while aggregates compile each workspace only', async () => {

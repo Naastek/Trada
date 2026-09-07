@@ -12,6 +12,13 @@ const deployBackupScript = path.join('scripts', 'ops', 'create-deploy-backups.mj
 const forwardSchemaScript = path.join('scripts', 'ops', 'verify-forward-compatible-schema.mjs')
 const realGit = execFileSync('bash', ['-lc', 'command -v git'], { encoding: 'utf8' }).trim()
 const productionHead = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+const frontendDeployHelpers = ['frontend-release-plan.mjs', 'frontend-release-artifacts.mjs', 'frontend-release-build.mjs', 'deploy-frontend-remote.sh']
+
+async function copyFrontendDeployHelpers(destination) {
+  for (const filename of frontendDeployHelpers) {
+    await writeFile(path.join(destination, filename), await readFile(new URL(filename, remoteUrl)))
+  }
+}
 
 function productionDeployArgs(head = productionHead) {
   return ['scripts/ops/deploy-production.sh', '--confirm-production-head', head]
@@ -35,6 +42,7 @@ async function createCommittedDeployRepository(root) {
     readFile(remoteUrl).then((contents) => writeFile(path.join(repository, 'scripts', 'ops', 'deploy-production-remote.sh'), contents)),
     writeFile(path.join(repository, 'docs', 'ops', 'fixture.md'), 'committed deploy fixture\n'),
   ])
+  await copyFrontendDeployHelpers(path.join(repository, 'scripts', 'ops'))
 
   for (const args of [
     ['init', '--quiet'],
@@ -62,6 +70,7 @@ function launcherTransportEnv({ bin, committedDeploy, key, nginxConfig, root, tr
     TRADA_FORMDESK_DATA_DIR: '/srv/trada-data/formdesk',
     TRADA_FORMDESK_SQLITE_PATH: '/srv/trada-data/formdesk/formdesk.sqlite',
     TRADA_FORMDESK_WEB_ROOT: '/srv/www/formdesk',
+    TRADA_STOKA_STATIC_PARENT: '/srv/www/stoka-static',
     TRADA_EXPENSES_SQLITE_PATH: '/srv/trada-data/expenses/expenses.sqlite',
     TRADA_EXPENSES_WEB_ROOT: '/srv/www/expenses',
     TRADA_EXPENSES_ENV_FILE: '/srv/secrets/expenses.env',
@@ -108,6 +117,7 @@ test('production launcher rejects implicit or stale confirmation before loading 
       ['scripts/ops/deploy-production.sh'],
       productionDeployArgs(productionHead.slice(0, 12)),
       productionDeployArgs('0'.repeat(40)),
+      [...productionDeployArgs(), '--skip-checks'],
     ]) {
       const rejected = spawnSync('bash', args, { cwd: process.cwd(), encoding: 'utf8', env })
       assert.equal(rejected.status, 2, rejected.stderr)
@@ -122,18 +132,106 @@ test('production launcher rejects implicit or stale confirmation before loading 
     })
     assert.equal(confirmed.status, 19, confirmed.stderr)
     assert.equal(await readFile(sourcedMarker, 'utf8'), 'sourced')
+    const forced = spawnSync('bash', [...productionDeployArgs(), '--full'], { cwd: process.cwd(), encoding: 'utf8', env })
+    assert.equal(forced.status, 19, forced.stderr)
   } finally {
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test('launcher checks only the published frontend and accepts its protected API 401', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-frontend-launcher-'))
+  try {
+    const bin = path.join(root, 'bin')
+    const key = path.join(root, 'key.pem')
+    const nginxConfig = path.join(root, 'nginx.conf')
+    const log = path.join(root, 'public-probes.log')
+    await mkdir(bin)
+    await writeFile(key, 'fixture-only')
+    await writeFile(nginxConfig, 'fixture nginx')
+    const committedDeploy = await createCommittedDeployRepository(root)
+    await executable(path.join(bin, 'git'), '#!/usr/bin/env bash\nexec "$TRADA_TEST_REAL_GIT" -C "$TRADA_TEST_DEPLOY_REPO" "$@"\n')
+    await executable(path.join(bin, 'rsync'), '#!/usr/bin/env bash\n[[ "$*" != *--version* ]]\n')
+    await executable(path.join(bin, 'ssh'), '#!/usr/bin/env bash\nprintf "TRADA_DEPLOY_RESULT frontend richer %s\\n" "$TRADA_TEST_COMMIT"\n')
+    await executable(path.join(bin, 'curl'), `#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$TRADA_TEST_PUBLIC_LOG"
+case "$*" in
+  *release-metadata.json*) printf '{"source":{"commit":"%s","dirty":false},"app":{"key":"richer"}}' "$TRADA_TEST_COMMIT" ;;
+  */api/bootstrap*) printf 401 ;;
+  */trada/richer/*) printf 200 ;;
+  *) exit 91 ;;
+esac
+`)
+    const result = spawnSync('bash', productionDeployArgs(committedDeploy.head), {
+      cwd: process.cwd(), encoding: 'utf8',
+      env: { ...launcherTransportEnv({ bin, committedDeploy, key, nginxConfig, root, transportMarker: path.join(root, 'transport') }), TRADA_TEST_COMMIT: committedDeploy.head, TRADA_TEST_PUBLIC_LOG: log, TRADA_HEALTH_ATTEMPTS: '1' },
+    })
+    assert.equal(result.status, 0, result.stderr)
+    const probes = await readFile(log, 'utf8')
+    assert.equal(probes.trim().split('\n').length, 3)
+    assert.match(probes, /richer\/api\/bootstrap/)
+    assert.match(probes, /richer\/release-metadata.json/)
+    assert.doesNotMatch(probes, /\/trada\/(?:stoka|seal|formdesk|expenses|calculator|passauth)\//)
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+for (const { scope, failApi } of [
+  { scope: ['stoka', 'richer'] },
+  { scope: ['passauth', 'formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator'] },
+  { scope: ['stoka', 'richer'], failApi: 'richer' },
+]) {
+  test(`launcher independently verifies every frontend in ${scope.join(',')}${failApi ? ' and rejects a later API failure' : ''}`, async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'trada-batch-launcher-'))
+    try {
+      const bin = path.join(root, 'bin')
+      const key = path.join(root, 'key.pem')
+      const nginxConfig = path.join(root, 'nginx.conf')
+      const log = path.join(root, 'probes.log')
+      await mkdir(bin)
+      await writeFile(key, 'fixture-only')
+      await writeFile(nginxConfig, 'fixture nginx')
+      const committedDeploy = await createCommittedDeployRepository(root)
+      await executable(path.join(bin, 'git'), '#!/usr/bin/env bash\nexec "$TRADA_TEST_REAL_GIT" -C "$TRADA_TEST_DEPLOY_REPO" "$@"\n')
+      await executable(path.join(bin, 'rsync'), '#!/usr/bin/env bash\n[[ "$*" != *--version* ]]\n')
+      await executable(path.join(bin, 'ssh'), '#!/usr/bin/env bash\nprintf "TRADA_DEPLOY_RESULT frontend %s %s\\n" "$TRADA_TEST_SCOPE" "$TRADA_TEST_COMMIT"\n')
+      await executable(path.join(bin, 'curl'), `#!${process.execPath}
+const fs = require('node:fs')
+const url = process.argv.at(-1)
+fs.appendFileSync(process.env.TRADA_TEST_PUBLIC_LOG, url + '\\n')
+const app = url.split('/trada/')[1].split('/')[0]
+if (!process.env.TRADA_TEST_SCOPE.split(',').includes(app)) process.exit(91)
+if (url.endsWith('release-metadata.json')) process.stdout.write(JSON.stringify({source:{commit:process.env.TRADA_TEST_COMMIT,dirty:false},app:{key:app}}))
+else if (url.includes('/api/')) {
+  const expected = app === 'passauth' ? '/api/passauth/accounts' : app === 'stoka' ? '/api/me' : app === 'expenses' ? '/api/rules/state' : '/api/bootstrap'
+  if (!url.endsWith(expected)) process.exit(92)
+  process.stdout.write(app === process.env.TRADA_TEST_FAIL_API ? '200' : '401')
+} else process.stdout.write('200')
+`)
+      const result = spawnSync('bash', productionDeployArgs(committedDeploy.head), {
+        cwd: process.cwd(), encoding: 'utf8',
+        env: { ...launcherTransportEnv({ bin, committedDeploy, key, nginxConfig, root, transportMarker: path.join(root, 'transport') }), TRADA_TEST_COMMIT: committedDeploy.head, TRADA_TEST_SCOPE: scope.join(','), TRADA_TEST_FAIL_API: failApi || '', TRADA_TEST_PUBLIC_LOG: log, TRADA_HEALTH_ATTEMPTS: '1' },
+      })
+      if (failApi) {
+        assert.notEqual(result.status, 0)
+        assert.match(result.stderr, /public-richer-api.*expected \[401\]/)
+      } else {
+        assert.equal(result.status, 0, result.stderr)
+        const probes = (await readFile(log, 'utf8')).trim().split('\n')
+        assert.equal(probes.length, scope.length * 3)
+        for (const app of scope) assert.ok(probes.some((url) => url.endsWith(`/trada/${app}/release-metadata.json`)))
+      }
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+}
 
 test('release metadata is generated from the confirmed archive and the full SHA reaches host and Docker builds', async () => {
   const launcher = await readFile(launcherUrl, 'utf8')
   const remote = await readFile(remoteUrl, 'utf8')
   assert.match(launcher, /node "\$tmpdir\/scripts\/release\/resolve-release-metadata\.mjs"/)
   assert.match(launcher, /--revision "\$confirmed_head" --write "\$tmpdir\/\.trada-release\.json"/)
-  assert.match(launcher, /"\$calculator_sqlite_path"\s+"\$confirmed_head"\s*\)/)
+  assert.match(launcher, /"\$calculator_sqlite_path"\s+"\$confirmed_head"\s+"\$stoka_static_parent"\s*\)/)
   assert.match(remote, /confirmed_release_head="\$\(decode_arg "\$\{32\}"\)"/)
+  assert.match(remote, /stoka_static_parent="\$\(decode_arg "\$\{33\}"\)"/)
   assert.match(remote, /export TRADA_RELEASE_COMMIT="\$confirmed_release_head"/)
   assert.equal((remote.match(/--build-arg TRADA_RELEASE_COMMIT="\$TRADA_RELEASE_COMMIT"/g) ?? []).length, 2)
   assert.match(remote, /stage_web_root "\$release_root\/frontend\/apps\/platform\/dist-selector"/)
@@ -2325,7 +2423,7 @@ test('forward-only schema gate rejects column removal, applied-migration rewrite
 })
 
 async function deployFixture({ legacyFapiao = false } = {}) {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-atomic-deploy-'))
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'trada-atomic-deploy-')))
   const remoteRoot = path.join(root, 'remote')
   const deployRoot = path.join(remoteRoot, '.trada-deploy')
   const token = 'test-release'
@@ -2334,6 +2432,8 @@ async function deployFixture({ legacyFapiao = false } = {}) {
   const state = path.join(root, 'state')
   const units = path.join(root, 'units')
   const web = Object.fromEntries(['passauth', 'selector', 'formdesk', 'seal', 'expenses', 'richer', 'calculator'].map((name) => [name, path.join(root, 'web', name)]))
+  const stokaStaticParent = path.join(root, 'stoka-static')
+  web.stoka = path.join(stokaStaticParent, 'live')
   const fapiaoruleWeb = path.join(root, 'web', 'fapiaorule')
   const fapiaoruleSqlite = path.join(root, 'fapiaorule-data', 'fapiaorule.sqlite')
   const fapiaoruleStorage = path.join(root, 'fapiaorule-data', 'uploads')
@@ -2351,6 +2451,7 @@ async function deployFixture({ legacyFapiao = false } = {}) {
     path.join(incoming, 'frontend/apps/platform/dist'),
     path.join(incoming, 'frontend/apps/platform/dist-selector'),
     path.join(incoming, 'frontend/apps/formdesk/dist'),
+    path.join(incoming, 'frontend/apps/stoka/dist'),
     path.join(incoming, 'frontend/apps/seal/dist'),
     path.join(incoming, 'frontend/apps/expenses/dist'),
     path.join(incoming, 'frontend/apps/richer/dist'),
@@ -2365,6 +2466,8 @@ async function deployFixture({ legacyFapiao = false } = {}) {
     ...(legacyFapiao ? [fapiaoruleWeb, path.join(fapiaoruleStorage, 'nested')] : []),
   ]
   await Promise.all(paths.map((entry) => mkdir(entry, { recursive: true })))
+  await writeFile(path.join(stokaStaticParent, '.trada-stoka-static'), 'trada-stoka-static-v1\n')
+  await copyFrontendDeployHelpers(path.join(incoming, 'scripts', 'ops'))
   for (const [name, directory] of Object.entries(web)) {
     await writeFile(path.join(directory, 'index.txt'), `old-${name}\n`)
   }
@@ -2375,7 +2478,7 @@ async function deployFixture({ legacyFapiao = false } = {}) {
   }
   for (const target of [
     'frontend/apps/platform/dist', 'frontend/apps/platform/dist-selector',
-    'frontend/apps/formdesk/dist', 'frontend/apps/seal/dist', 'frontend/apps/expenses/dist', 'frontend/apps/richer/dist', 'frontend/apps/calculator/dist',
+    'frontend/apps/stoka/dist', 'frontend/apps/formdesk/dist', 'frontend/apps/seal/dist', 'frontend/apps/expenses/dist', 'frontend/apps/richer/dist', 'frontend/apps/calculator/dist',
   ]) {
     await writeFile(path.join(incoming, target, 'index.txt'), `new-${target}\n`)
   }
@@ -2714,7 +2817,7 @@ exec /bin/rm "$@"
     web.expenses, path.join(root, 'expenses-data/expenses.sqlite'), path.join(root, 'expenses-data/uploads'), expensesEnv,
     ...(legacyFapiao ? [fapiaoruleWeb, fapiaoruleSqlite, fapiaoruleStorage] : ['', '', '']),
     web.richer, richerEnv, path.join(root, 'richer-data/storage'), path.join(root, 'richer-data/backups'),
-    web.calculator, path.join(root, 'calculator-data/calculator.sqlite'), productionHead,
+    web.calculator, path.join(root, 'calculator-data/calculator.sqlite'), productionHead, stokaStaticParent,
   ]
   const args = values.map((value) => Buffer.from(value).toString('base64'))
   return {
@@ -2938,6 +3041,7 @@ exit 0
         TRADA_FORMDESK_DATA_DIR: '/srv/trada-data/formdesk',
         TRADA_FORMDESK_SQLITE_PATH: '/srv/trada-data/formdesk/formdesk.sqlite',
         TRADA_FORMDESK_WEB_ROOT: '/srv/www/formdesk',
+    TRADA_STOKA_STATIC_PARENT: '/srv/www/stoka-static',
         TRADA_EXPENSES_SQLITE_PATH: '/srv/trada-data/expenses/expenses.sqlite',
         TRADA_EXPENSES_WEB_ROOT: '/srv/www/expenses',
         TRADA_EXPENSES_ENV_FILE: '/srv/secrets/expenses.env',
@@ -3021,6 +3125,7 @@ exit 0
         TRADA_FORMDESK_DATA_DIR: '/srv/trada-data/formdesk',
         TRADA_FORMDESK_SQLITE_PATH: '/srv/trada-data/formdesk/formdesk.sqlite',
         TRADA_FORMDESK_WEB_ROOT: '/srv/www/formdesk',
+    TRADA_STOKA_STATIC_PARENT: '/srv/www/stoka-static',
         TRADA_EXPENSES_SQLITE_PATH: '/srv/trada-data/expenses/expenses.sqlite',
         TRADA_EXPENSES_STORAGE_DIR: '/srv/trada-data/expenses/custom-uploads',
         TRADA_EXPENSES_WEB_ROOT: '/srv/www/expenses',
@@ -3507,7 +3612,7 @@ test('rollback stops before restoring the old stack when the maintenance gate ca
 
 test('every staged web and unit swap midpoint restores untouched live surfaces', async () => {
   for (const failAt of [
-    'after-passauth-swap', 'after-selector-swap', 'after-formdesk-swap', 'after-seal-swap', 'after-expenses-swap', 'after-calculator-swap',
+    'after-passauth-swap', 'after-selector-swap', 'after-formdesk-swap', 'after-seal-swap', 'after-expenses-swap', 'after-calculator-swap', 'before-stoka-static-swap', 'after-stoka-static-swap',
     'after-passauth-unit-swap', 'after-formdesk-unit-swap', 'after-seal-unit-swap', 'after-expenses-unit-swap', 'after-calculator-unit-swap',
   ]) {
     const fixture = await deployFixture()

@@ -591,8 +591,10 @@ function deployTestEnv({ binDir, committedDeploy, keyPath, nginxPath, tmpdir, ov
     TRADA_RICHER_BACKUP_DIR: '/var/lib/richer/backups',
     TRADA_NGINX_SITE: '/etc/nginx/sites-available/trada',
     TRADA_PUBLIC_ORIGIN: 'https://public.example.invalid',
+    TRADA_STOKA_STATIC_PARENT: '/var/www/stoka-static',
     TRADA_HEALTH_ATTEMPTS: '1',
     TRADA_TEST_DEPLOY_REPO: committedDeploy.repository,
+    TRADA_TEST_COMMIT: committedDeploy.head,
     TRADA_TEST_REAL_GIT: realGit,
     ...overrides,
   }
@@ -618,6 +620,9 @@ async function writeCommittedDeployGitFixture(binDir) {
     )),
     readFile(new URL('./deploy-production-remote.sh', import.meta.url)).then((contents) => (
       writeFile(path.join(repository, 'scripts', 'ops', 'deploy-production-remote.sh'), contents)
+    )),
+    ...['frontend-release-plan.mjs', 'frontend-release-artifacts.mjs', 'deploy-frontend-remote.sh'].map(async (name) => (
+      writeFile(path.join(repository, 'scripts', 'ops', name), await readFile(new URL(name, import.meta.url)))
     )),
     writeFile(path.join(repository, 'docs', 'ops', 'fixture.md'), 'committed deploy fixture\n'),
   ])
@@ -5649,7 +5654,7 @@ test('deploy fails when the configured public-origin certificate or HTTP smoke f
     await writeFile(keyPath, 'test deploy key\n')
     await writeFile(nginxPath, 'server {}\n')
     await writeFile(path.join(binDir, 'rsync'), '#!/usr/bin/env bash\nexit 0\n')
-    await writeFile(path.join(binDir, 'ssh'), '#!/usr/bin/env bash\nexit 0\n')
+    await writeFile(path.join(binDir, 'ssh'), '#!/usr/bin/env bash\nprintf "TRADA_DEPLOY_RESULT full - %s\\n" "$TRADA_TEST_COMMIT"\n')
     await writeFile(path.join(binDir, 'curl'), '#!/usr/bin/env bash\necho 000\nexit 60\n')
     const committedDeploy = await writeCommittedDeployGitFixture(binDir)
     await Promise.all(['rsync', 'ssh', 'curl'].map((name) => chmod(path.join(binDir, name), 0o755)))
@@ -6476,7 +6481,7 @@ test('deploy production executes the uploaded controller instead of an inline SS
     await writeFile(path.join(binDir, 'curl'), '#!/usr/bin/env bash\nprintf "200"\n')
     await writeFile(
       path.join(binDir, 'ssh'),
-      `#!/usr/bin/env bash\nfor arg in "$@"; do printf '%s\\0' "$arg"; done > ${shellSingleQuote(capturePath)}\n`,
+      `#!/usr/bin/env bash\nfor arg in "$@"; do printf '%s\\0' "$arg"; done > ${shellSingleQuote(capturePath)}\nprintf 'TRADA_DEPLOY_RESULT full - %s\\n' "$TRADA_TEST_COMMIT"\n`,
     )
     const committedDeploy = await writeCommittedDeployGitFixture(binDir)
     await chmod(path.join(binDir, 'rsync'), 0o755)
@@ -6619,6 +6624,7 @@ remote_command="\${command_parts[*]}"
 
 if [[ "$remote_command" == *deploy-production-remote.sh* ]]; then
   for arg in "$@"; do printf '%s\\0' "$arg"; done > ${shellSingleQuote(sshCapturePath)}
+  printf 'TRADA_DEPLOY_RESULT full - %s\\n' "$TRADA_TEST_COMMIT"
   exit 0
 fi
 
@@ -6682,7 +6688,7 @@ exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} $
     const remoteCommand = sshArgs.at(-1) ?? ''
     const encodedArgs = remoteCommand.match(/deploy-production-remote\.sh" ([A-Za-z0-9+/= ]+)$/)?.[1].split(' ') ?? []
     const decodedArgs = encodedArgs.map((value) => Buffer.from(value, 'base64').toString('utf8'))
-    assert.equal(decodedArgs.length, 32)
+    assert.equal(decodedArgs.length, 33)
     assert.deepEqual(decodedArgs.slice(0, 16), activeRemoteValues)
     assert.match(decodedArgs[16], /^[a-f0-9]+-[0-9]{8}T[0-9]{6}Z-[0-9]+$/)
     assert.equal(decodedArgs[17], 'https://public.example.invalid')
@@ -6691,6 +6697,7 @@ exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} $
     assert.deepEqual(decodedArgs.slice(25, 29), richerValues)
     assert.deepEqual(decodedArgs.slice(29, 31), calculatorValues)
     assert.equal(decodedArgs[31], committedDeploy.head)
+    assert.equal(decodedArgs[32], '/var/www/stoka-static')
 
     const rsyncSshArgs = (await readFile(rsyncSshCapturePath)).toString('utf8').split('\0').filter(Boolean)
     assert.deepEqual(rsyncSshArgs.slice(0, 5), ['-i', keyPath, '-p', '2222', 'deploy@example.invalid'])

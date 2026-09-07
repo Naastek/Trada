@@ -40,6 +40,10 @@ npm --workspace ./frontend/apps/stoka run dev
 
 前端只读取 `VITE_*` 公开变量。不要把数据库密码、session secret、内部 token 或其他服务端 secret 写入前端环境文件。
 
+## 生产静态发布
+
+生产发布在宿主机只构建一次 Stoka Web。产物放入 Stoka 专属稳定静态父目录的 `live` 子目录，由后端容器通过只读父目录挂载继续沿用现有 `/trada/stoka/`、`/trada/stoka/assets/` 和 `/trada/stoka/api/` 路由。前端发布只替换 `live` 子目录，不重启容器，也不执行数据库迁移或 seed；后端镜像不再编译或内置这份前端产物。
+
 ## 数据边界
 
 Stoka 的服务、PostgreSQL 数据、角色权限、操作日志、备份、客户、港口大仓、产品、客户计划、客户订单、库存、船期和计算结果只属于 Stoka 后端。

@@ -131,6 +131,8 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)"
 
 提交、push 和生产部署是独立动作：commit 不会触发或授权生产部署。只有在获得明确生产授权后，才使用上述唯一正式部署命令；它要求确认值与完整当前 `HEAD` 完全一致，并在读取私有环境或发起网络操作前拒绝不匹配的版本。部署会归档确认提交、校验 launcher/controller 字节并在传输前重查 `HEAD`，使发布版本可复现、可审计；既有备份、锁、回滚和健康检查仍会执行。
 
+生产入口自动识别一个或多个业务 App 的前端更新；共享 UI 源码改动会批量更新七个前端。静态发布不重启业务服务，Stoka 静态文件通过只读父目录挂载与后端镜像分离；后端、依赖及配置等变更继续完整发布。首次安装新流程会完整发布以建立源码与静态目录基线。范围、版本追溯、回滚和本地验证见 [按范围发布](docs/ops/scoped-release.md)。
+
 仓库包含 `.github/workflows/verify.yml`：PR 中以最小权限按精确 PR base 执行 `verify:affected`，从不部署生产。该工作流只有推送到 GitHub 后才会运行；还需在 GitHub 配置分支保护，才会成为强制合并门禁。
 
 本阶段优先建设可信的 GitHub Actions 验证，而不是先增加构建缓存：它改善合并前反馈、交付稳定性和发布可审计性，但不直接改变生产运行时稳定性。当前未配置夜间 `verify:full`，也未引入 Turbo；完整信任模型、能力边界和 Turbo 重新评估条件见 [`docs/development.md`](docs/development.md#为什么先引入-github-actions)。

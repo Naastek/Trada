@@ -65,6 +65,13 @@ afterEach(async () => {
 })
 
 describe('PassAuth platform auth API', () => {
+  it('allows anonymous session lookup but protects the release probe account endpoint', async () => {
+    const app = await createTestApp(repository, { sessionCookieName: 'passauth_test' })
+
+    await request(app).get('/api/auth/me').expect(200, { account: null })
+    await request(app).get('/api/passauth/accounts').expect(401)
+  })
+
   it('login succeeds for active account and sets an HTTP-only cookie', async () => {
     const account = await createAccount('alice', 'correct-password')
     repository.setModuleGrant(account.id, 'stoka', true)

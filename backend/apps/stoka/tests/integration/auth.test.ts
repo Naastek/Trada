@@ -29,6 +29,15 @@ async function createTestApp(options: Parameters<typeof createApp>[0]) {
 }
 
 describe('auth', () => {
+  it('protects the frontend release probe at api me in required mode', async () => {
+    const pool = await createTestPool(false)
+    const requiredApp = await createTestApp({ pool, useMemorySession: true, platformAuthMode: 'required' })
+    await request(requiredApp).get('/api/me').expect(401)
+
+    const standaloneApp = await createTestApp({ pool, useMemorySession: true, platformAuthMode: 'off' })
+    await request(standaloneApp).get('/api/me').expect(200, { user: null })
+  })
+
   it('logs in admin and returns current user', async () => {
     const { app } = await createSeededTestApp()
     const agent = request.agent(app)

@@ -6,6 +6,7 @@ dist-server/
 /frontend/apps/platform/dist-selector/
 /.trada-release.json
 /.trada-release.json.tmp-*
+/.trada-source.json
 build/
 /coverage/
 apps/*/coverage/

@@ -1,0 +1,593 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { spawn, spawnSync } from 'node:child_process'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+const controller = fileURLToPath(new URL('./deploy-frontend-remote.sh', import.meta.url))
+const artifacts = fileURLToPath(new URL('./frontend-release-artifacts.mjs', import.meta.url))
+const planner = fileURLToPath(new URL('./frontend-release-plan.mjs', import.meta.url))
+const frontendApps = ['passauth', 'formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator']
+const runtimeCommit = 'a'.repeat(40)
+
+function sourceInventory(commit, files, nginxHash) {
+  return {
+    schemaVersion: 1,
+    commit,
+    files,
+    nginxHash,
+  }
+}
+
+function sourceFile(app, revision) {
+  const workspace = app === 'passauth' ? 'platform' : app
+  return { [`frontend/apps/${workspace}/src/App.tsx`]: `100644:${revision.repeat(40)}` }
+}
+
+function sourceFiles(apps, revision) {
+  return Object.assign({}, ...apps.map((app) => sourceFile(app, revision)))
+}
+
+function sharedUiSource(revision) {
+  return { 'frontend/packages/ui/src/styles/foundation.css': `100644:${revision.repeat(40)}` }
+}
+
+function manifest() {
+  return {
+    schemaVersion: 1,
+    apps: [
+      { key: 'passauth', kind: 'platform-host', runtimeEnabled: true, frontend: { workspace: 'frontend/apps/platform', sourceRoots: ['src'] } },
+      ...frontendApps.filter((key) => key !== 'passauth').map((key) => ({ key, kind: 'business-app', runtimeEnabled: true, frontend: { workspace: `frontend/apps/${key}`, sourceRoots: ['src'] } })),
+    ],
+  }
+}
+
+async function executable(filename, contents) {
+  await writeFile(filename, contents)
+  await chmod(filename, 0o755)
+}
+
+async function writeStatic(root, app, commit, label) {
+  await mkdir(root, { recursive: true })
+  await writeFile(path.join(root, 'index.html'), `<html>${label}</html>\n`)
+  await writeFile(path.join(root, 'main.js'), `${label}\n`)
+  await writeFile(path.join(root, 'release-metadata.json'), `${JSON.stringify({
+    source: { commit, dirty: false },
+    app: { key: app },
+  })}\n`)
+}
+
+async function writeRelease(releaseRoot, inventory) {
+  await mkdir(path.join(releaseRoot, 'scripts', 'ops'), { recursive: true })
+  await mkdir(path.join(releaseRoot, 'packages', 'shared', 'src'), { recursive: true })
+  await Promise.all([
+    writeFile(path.join(releaseRoot, '.trada-source.json'), `${JSON.stringify(inventory)}\n`),
+    writeFile(path.join(releaseRoot, '.trada-release.json'), `${JSON.stringify({ source: { commit: inventory.commit, dirty: false } })}\n`),
+    writeFile(path.join(releaseRoot, 'packages', 'shared', 'src', 'app-manifest.json'), `${JSON.stringify(manifest())}\n`),
+    writeFile(path.join(releaseRoot, 'scripts', 'verify-architecture.mjs'), "import { writeFileSync } from 'node:fs'\nif (process.env.TRADA_TEST_ARCHITECTURE_MARKER) writeFileSync(process.env.TRADA_TEST_ARCHITECTURE_MARKER, 'checked\\n')\n"),
+    readFile(artifacts).then((contents) => writeFile(path.join(releaseRoot, 'scripts', 'ops', 'frontend-release-artifacts.mjs'), contents)),
+    readFile('scripts/ops/frontend-release-build.mjs').then((contents) => writeFile(path.join(releaseRoot, 'scripts', 'ops', 'frontend-release-build.mjs'), contents)),
+    readFile(planner).then((contents) => writeFile(path.join(releaseRoot, 'scripts', 'ops', 'frontend-release-plan.mjs'), contents)),
+  ])
+}
+
+async function installMocks(bin) {
+  await executable(path.join(bin, 'sudo'), '#!/usr/bin/env bash\nexec "$@"\n')
+  await executable(path.join(bin, 'rm'), `#!/usr/bin/env bash
+set -euo pipefail
+for value in "$@"; do
+  if [[ -n "${'$'}{TRADA_TEST_FAIL_CLEANUP_PATH:-}" && "$value" == "$TRADA_TEST_FAIL_CLEANUP_PATH" ]]; then
+    echo 'fixture cleanup failure' >&2
+    exit 75
+  fi
+done
+exec /bin/rm "$@"
+`)
+  await executable(path.join(bin, 'rsync'), `#!/usr/bin/env bash
+set -euo pipefail
+source="${'$'}{@: -2:1}"
+destination="${'$'}{@: -1}"
+[[ "$destination" == "$TRADA_TEST_ROOT"/* ]] || exit 92
+mkdir -p "$destination"
+cp -a "$source/." "$destination/"
+`)
+  await executable(path.join(bin, 'npm'), `#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$*" >> "$TRADA_TEST_NPM_LOG"
+for app in passauth formdesk stoka seal expenses richer calculator; do
+  workspace="$app"
+  [[ "$app" != passauth ]] || workspace=platform
+  if [[ "$*" == *"./frontend/apps/$workspace"* && "$*" == *build:workspace* ]]; then
+    if [[ "${'$'}{TRADA_TEST_NPM_FAIL_APP:-}" == "$app" ]]; then exit 41; fi
+    if [[ "${'$'}{TRADA_TEST_NPM_PAUSE_APP:-}" == "$app" ]]; then
+      printf '%s' "$$" > "$TRADA_TEST_BUILD_STARTED"
+      while :; do date +%s%N > "$TRADA_TEST_BUILD_HEARTBEAT"; sleep 0.1; done
+    fi
+    output="$PWD/frontend/apps/$workspace/dist"
+    mkdir -p "$output"
+    printf '<html>%s candidate</html>\n' "$app" > "$output/index.html"
+    printf '%s candidate\n' "$app" > "$output/main.js"
+    printf '{"source":{"commit":"%s","dirty":false},"app":{"key":"%s"}}\n' "$TRADA_TEST_CANDIDATE_COMMIT" "$app" > "$output/release-metadata.json"
+  fi
+done
+`)
+  await executable(path.join(bin, 'curl'), `#!/usr/bin/env bash
+set -euo pipefail
+url="${'$'}{!#}"
+if [[ "$url" == */api/bootstrap ]]; then exit 0; fi
+if [[ "$url" == */api/auth/me ]]; then exit 0; fi
+path_part="${'$'}{url#*/trada/}"
+app="${'$'}{path_part%%/*}"
+file="${'$'}{path_part#*/}"
+case "$app" in
+  passauth) root="$TRADA_TEST_PASSAUTH_ROOT" ;;
+  formdesk) root="$TRADA_TEST_FORMDESK_ROOT" ;;
+  stoka) root="$TRADA_TEST_STOKA_ROOT" ;;
+  seal) root="$TRADA_TEST_SEAL_ROOT" ;;
+  expenses) root="$TRADA_TEST_EXPENSES_ROOT" ;;
+  richer) root="$TRADA_TEST_RICHER_ROOT" ;;
+  calculator) root="$TRADA_TEST_CALCULATOR_ROOT" ;;
+  *) exit 93 ;;
+esac
+if [[ -n "${'$'}{TRADA_TEST_BAD_PUBLIC_AFTER:-}" && -e "${'$'}{TRADA_TEST_BAD_PUBLIC_AFTER}" ]]; then
+  printf 'wrong public bytes\n'
+else
+  cat "$root/$file"
+fi
+`)
+}
+
+async function createFixture({ changedApps = ['richer'], candidateCommit = 'c'.repeat(40), sharedUi = false } = {}) {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'trada-frontend-remote-')))
+  const bin = path.join(root, 'bin')
+  const deployRoot = path.join(root, 'deploy')
+  const rollbackRoot = path.join(deployRoot, 'rollbacks', 'test-release')
+  const previous = path.join(root, 'runtime-release')
+  const releaseRoot = path.join(root, 'candidate-release')
+  const webRoots = Object.fromEntries(frontendApps.map((key) => [key, path.join(root, 'www', key)]))
+  const nginxSite = path.join(root, 'nginx.conf')
+  await mkdir(bin, { recursive: true })
+  await mkdir(deployRoot, { recursive: true })
+  await mkdir(rollbackRoot, { recursive: true })
+  await installMocks(bin)
+
+  await writeFile(nginxSite, 'server { return 204; }\n')
+  const nginxHash = `sha256:${createHash('sha256').update(await readFile(nginxSite)).digest('hex')}`
+  const baselineFiles = sharedUi ? sharedUiSource('1') : sourceFiles(changedApps, '1')
+  const candidateFiles = sharedUi ? sharedUiSource('2') : sourceFiles(changedApps, '2')
+  await writeRelease(previous, sourceInventory(runtimeCommit, baselineFiles, nginxHash))
+  await writeRelease(releaseRoot, sourceInventory(candidateCommit, candidateFiles, nginxHash))
+  for (const key of frontendApps) await writeStatic(webRoots[key], key, runtimeCommit, `${key} baseline`)
+  await writeStatic(path.join(root, 'www', 'selector'), 'selector', runtimeCommit, 'selector baseline')
+
+  const events = path.join(root, 'events.log')
+  const npmLog = path.join(root, 'npm.log')
+  const backendCurrent = path.join(root, 'backend-current')
+  await writeFile(backendCurrent, 'runtime-backend-release\n')
+  const badPublicAfter = path.join(root, 'bad-public-after-swap')
+  const architectureMarker = path.join(root, 'architecture-checked')
+  const harness = path.join(root, 'harness.sh')
+  await executable(harness, `#!/usr/bin/env bash
+set -euo pipefail
+checkpoint() {
+  printf '%s\n' "$1" >> "$TRADA_TEST_EVENTS"
+  if [[ "${'$'}{TRADA_TEST_CHECKPOINT_FAIL:-}" == "$1" ]]; then exit 44; fi
+  if [[ "${'$'}{TRADA_TEST_CHECKPOINT_SIGNAL:-}" == "$1" ]]; then kill -TERM "$$"; fi
+  if [[ "${'$'}{TRADA_TEST_CHECKPOINT_SIGKILL:-}" == "$1" ]]; then kill -KILL "$$"; fi
+  if [[ "${'$'}{TRADA_TEST_MARK_BAD_AFTER:-}" == "$1" ]]; then touch "$TRADA_TEST_BAD_PUBLIC_AFTER"; fi
+}
+wait_for_http_status() {
+  printf 'http:%s:%s:%s\n' "$1" "$2" "$3" >> "$TRADA_TEST_EVENTS"
+  local actual="${'$'}{TRADA_TEST_HTTP_STATUS:-401}"
+  [[ "$2" != */trada/passauth/api/auth/me ]] || actual=200
+  case "$2" in */trada/stoka/api/auth/me|*/trada/expenses/api/bootstrap) actual=404 ;; esac
+  [[ "$actual" == "$3" ]]
+}
+source "$TRADA_TEST_CONTROLLER"
+try_frontend_release
+`)
+
+  const environment = {
+    ...process.env,
+    PATH: `${bin}:/opt/homebrew/opt/node@22/bin:${process.env.PATH ?? ''}`,
+    TRADA_TEST_ROOT: root,
+    TRADA_TEST_CONTROLLER: controller,
+    TRADA_TEST_EVENTS: events,
+    TRADA_TEST_NPM_LOG: npmLog,
+    TRADA_TEST_CANDIDATE_COMMIT: candidateCommit,
+    TRADA_TEST_BAD_PUBLIC_AFTER: badPublicAfter,
+    TRADA_TEST_ARCHITECTURE_MARKER: architectureMarker,
+    release_root: releaseRoot,
+    deploy_root: deployRoot,
+    rollback_root: rollbackRoot,
+    previous_active_release: previous,
+    release_id: 'test-release',
+    confirmed_release_head: candidateCommit,
+    public_origin: 'https://frontend.fixture.invalid',
+    remote_root: path.join(root, 'remote-root'),
+    passauth_data_dir: path.join(root, 'data', 'passauth'),
+    formdesk_data_dir: path.join(root, 'data', 'formdesk'),
+    seal_storage_dir: path.join(root, 'data', 'seal'),
+    expenses_data_dir: path.join(root, 'data', 'expenses'),
+    richer_storage_dir: path.join(root, 'data', 'richer'),
+    richer_backup_dir: path.join(root, 'data', 'richer-backups'),
+    calculator_data_dir: path.join(root, 'data', 'calculator'),
+    formdesk_sqlite_path: path.join(root, 'data', 'formdesk.sqlite'),
+    seal_sqlite_path: path.join(root, 'data', 'seal.sqlite'),
+    expenses_sqlite_path: path.join(root, 'data', 'expenses.sqlite'),
+    calculator_sqlite_path: path.join(root, 'data', 'calculator.sqlite'),
+    nginx_site: nginxSite,
+    passauth_web_root: path.join(root, 'www', 'passauth'),
+    trada_selector_root: path.join(root, 'www', 'selector'),
+    formdesk_web_root: webRoots.formdesk,
+    stoka_web_root: webRoots.stoka,
+    seal_web_root: webRoots.seal,
+    expenses_web_root: webRoots.expenses,
+    richer_web_root: webRoots.richer,
+    calculator_web_root: webRoots.calculator,
+    TRADA_TEST_PASSAUTH_ROOT: webRoots.passauth,
+    TRADA_TEST_FORMDESK_ROOT: webRoots.formdesk,
+    TRADA_TEST_STOKA_ROOT: webRoots.stoka,
+    TRADA_TEST_SEAL_ROOT: webRoots.seal,
+    TRADA_TEST_EXPENSES_ROOT: webRoots.expenses,
+    TRADA_TEST_RICHER_ROOT: webRoots.richer,
+    TRADA_TEST_CALCULATOR_ROOT: webRoots.calculator,
+  }
+  return { architectureMarker, backendCurrent, badPublicAfter, deployRoot, environment, events, nginxHash, npmLog, previous, releaseRoot, rollbackRoot, root, webRoots }
+}
+
+function runFixture(fixture, extraEnvironment = {}) {
+  return spawnSync('bash', [path.join(fixture.root, 'harness.sh')], {
+    encoding: 'utf8',
+    env: { ...fixture.environment, ...extraEnvironment },
+  })
+}
+
+async function staticLabel(root) {
+  return readFile(path.join(root, 'index.html'), 'utf8')
+}
+
+test('single-app release swaps only the selected static tree and preserves the backend current release', async () => {
+  const fixture = await createFixture()
+  try {
+    const result = runFixture(fixture)
+    assert.equal(result.status, 0, `${result.stderr}\n${result.stdout}`)
+    assert.match(await staticLabel(fixture.webRoots.richer), /richer candidate/)
+    assert.match(await staticLabel(fixture.webRoots.seal), /seal baseline/)
+    assert.equal(await readFile(fixture.backendCurrent, 'utf8'), 'runtime-backend-release\n')
+    assert.equal(await readFile(fixture.architectureMarker, 'utf8'), 'checked\n')
+    const state = JSON.parse(await readFile(path.join(fixture.deployRoot, 'frontend-source.json'), 'utf8'))
+    assert.deepEqual(state.lastFrontendRelease.apps, ['richer'])
+    assert.equal(state.runtimeCommit, runtimeCommit)
+    assert.match(await staticLabel(path.join(fixture.root, 'www', '.richer.frontend-previous-test-release')), /richer baseline/)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('a later App release accumulates the stored source overlay and preserves the first App static release', async () => {
+  const fixture = await createFixture({ changedApps: ['richer'], candidateCommit: 'c'.repeat(40) })
+  try {
+    assert.equal(runFixture(fixture).status, 0)
+    const second = path.join(fixture.root, 'candidate-seal')
+    const richerAfterFirst = sourceFile('richer', '2')
+    await writeRelease(second, sourceInventory('d'.repeat(40), { ...richerAfterFirst, ...sourceFile('seal', '2') }, fixture.nginxHash))
+    await mkdir(fixture.rollbackRoot)
+    const result = runFixture({ ...fixture, releaseRoot: second, environment: { ...fixture.environment, release_root: second, confirmed_release_head: 'd'.repeat(40), TRADA_TEST_CANDIDATE_COMMIT: 'd'.repeat(40) } })
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(await staticLabel(fixture.webRoots.richer), /richer candidate/)
+    assert.match(await staticLabel(fixture.webRoots.seal), /seal candidate/)
+    const state = JSON.parse(await readFile(path.join(fixture.deployRoot, 'frontend-source.json'), 'utf8'))
+    assert.deepEqual(state.lastFrontendRelease.apps, ['seal'])
+    assert.equal(state.inventory.commit, 'd'.repeat(40))
+    assert.equal(state.frontends.richer.commit, 'c'.repeat(40))
+    assert.equal(state.frontends.seal.commit, 'd'.repeat(40))
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('a frontend build failure leaves all public files and source state untouched', async () => {
+  const fixture = await createFixture({ changedApps: ['formdesk', 'richer'] })
+  try {
+    const result = runFixture(fixture, { TRADA_TEST_NPM_FAIL_APP: 'richer' })
+    assert.notEqual(result.status, 0)
+    assert.match(await staticLabel(fixture.webRoots.formdesk), /formdesk baseline/)
+    assert.match(await staticLabel(fixture.webRoots.richer), /richer baseline/)
+    await assert.rejects(readFile(path.join(fixture.deployRoot, 'frontend-source.json')), /ENOENT/)
+    await assert.rejects(readFile(path.join(fixture.root, 'www', '.formdesk.frontend-previous-test-release', 'index.html')), /ENOENT/)
+    await assert.rejects(readFile(path.join(fixture.root, 'www', '.richer.frontend-previous-test-release', 'index.html')), /ENOENT/)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('controller termination during a build drains its worker before leaving public files untouched', { timeout: 20000 }, async () => {
+  const fixture = await createFixture()
+  const heartbeat = path.join(fixture.root, 'build-heartbeat')
+  const started = path.join(fixture.root, 'build-started')
+  const child = spawn('bash', [path.join(fixture.root, 'harness.sh')], {
+    env: { ...fixture.environment, TRADA_TEST_NPM_PAUSE_APP: 'richer', TRADA_TEST_BUILD_STARTED: started, TRADA_TEST_BUILD_HEARTBEAT: heartbeat },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  let output = ''
+  child.stdout.on('data', (data) => { output += data })
+  child.stderr.on('data', (data) => { output += data })
+  const completion = new Promise((resolve) => child.once('close', (code, signal) => resolve({ code, signal })))
+  try {
+    for (let attempt = 0; attempt < 150; attempt++) {
+      if (await readFile(heartbeat, 'utf8').catch(() => '')) break
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    }
+    await readFile(heartbeat, 'utf8')
+    child.kill('SIGTERM')
+    assert.deepEqual(await completion, { code: 143, signal: null }, output)
+    const lastBeat = await readFile(heartbeat, 'utf8')
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    assert.equal(await readFile(heartbeat, 'utf8'), lastBeat)
+    assert.match(await staticLabel(fixture.webRoots.richer), /richer baseline/)
+    await assert.rejects(readFile(path.join(fixture.deployRoot, 'frontend-source.json')), /ENOENT/)
+    await assert.rejects(readFile(path.join(fixture.deployRoot, 'frontend-pending')), /ENOENT/)
+  } finally {
+    if (child.exitCode === null) { child.kill('SIGTERM'); await completion }
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+for (const [name, environment, expectedStatus] of [
+  ['checkpoint failure', { TRADA_TEST_CHECKPOINT_FAIL: 'frontend-after-old-move' }, 44],
+  ['termination signal', { TRADA_TEST_CHECKPOINT_SIGNAL: 'frontend-after-old-move' }, 143],
+]) {
+  test(`${name} after the live tree rename rolls the original tree back`, async () => {
+    const fixture = await createFixture()
+    try {
+      const result = runFixture(fixture, environment)
+      assert.equal(result.status, expectedStatus, result.stderr)
+      assert.match(await staticLabel(fixture.webRoots.richer), /richer baseline/)
+      await assert.rejects(readFile(path.join(fixture.deployRoot, 'frontend-source.json')), /ENOENT/)
+      await assert.rejects(readFile(path.join(fixture.root, 'deploy', 'frontend-pending')), /ENOENT/)
+    } finally {
+      await rm(fixture.root, { recursive: true, force: true })
+    }
+  })
+}
+
+for (const [name, environment, expectedStatus] of [
+  ['checkpoint failure', { TRADA_TEST_CHECKPOINT_FAIL: 'frontend-after-swap-richer' }, 44],
+  ['termination signal', { TRADA_TEST_CHECKPOINT_SIGNAL: 'frontend-after-swap-richer' }, 143],
+]) {
+  test(`${name} on the second App swap rolls the entire batch back`, async () => {
+    const fixture = await createFixture({ changedApps: ['formdesk', 'richer'] })
+    try {
+      const result = runFixture(fixture, environment)
+      assert.equal(result.status, expectedStatus, result.stderr)
+      assert.match(await staticLabel(fixture.webRoots.formdesk), /formdesk baseline/)
+      assert.match(await staticLabel(fixture.webRoots.richer), /richer baseline/)
+      await assert.rejects(readFile(path.join(fixture.deployRoot, 'frontend-source.json')), /ENOENT/)
+      await assert.rejects(readFile(path.join(fixture.deployRoot, 'frontend-pending')), /ENOENT/)
+    } finally {
+      await rm(fixture.root, { recursive: true, force: true })
+    }
+  })
+}
+
+test('SIGKILL after the first batch swap leaves swapped and unswapped surfaces inspectable and blocks another release', async () => {
+  const fixture = await createFixture({ changedApps: ['formdesk', 'richer'] })
+  try {
+    const result = runFixture(fixture, { TRADA_TEST_CHECKPOINT_SIGKILL: 'frontend-after-swap-formdesk' })
+    assert.equal(result.signal, 'SIGKILL')
+    assert.match(await staticLabel(fixture.webRoots.formdesk), /formdesk candidate/)
+    assert.match(await staticLabel(path.join(fixture.root, 'www', '.formdesk.frontend-previous-test-release')), /formdesk baseline/)
+    assert.match(await staticLabel(fixture.webRoots.richer), /richer baseline/)
+    const inspection = spawnSync(process.execPath, [
+      path.join(fixture.releaseRoot, 'scripts', 'ops', 'frontend-release-artifacts.mjs'),
+      'inspect-pending',
+      fixture.deployRoot,
+    ], { encoding: 'utf8' })
+    assert.equal(inspection.status, 0, inspection.stderr)
+    const pending = JSON.parse(inspection.stdout)
+    assert.deepEqual(pending.surfaces.map(({ app }) => app), ['formdesk', 'richer'])
+    assert.equal(pending.surfaces[0].liveMatchesCandidate, true)
+    assert.equal(pending.surfaces[0].backupMatchesPrevious, true)
+    assert.equal(pending.surfaces[1].liveMatchesPrevious, true)
+    assert.equal(pending.surfaces[1].liveMatchesCandidate, false)
+    assert.equal(pending.surfaces[1].backupMatchesPrevious, false)
+    const retry = runFixture(fixture)
+    assert.notEqual(retry.status, 0)
+    assert.match(retry.stderr, /interrupted frontend cutover/i)
+    assert.match(await staticLabel(fixture.webRoots.formdesk), /formdesk candidate/)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('a multi-App release builds once per selected App, swaps the batch, and writes one batch state', async () => {
+  const fixture = await createFixture({ changedApps: ['formdesk', 'richer'] })
+  try {
+    const result = runFixture(fixture)
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(await staticLabel(fixture.webRoots.formdesk), /formdesk candidate/)
+    assert.match(await staticLabel(fixture.webRoots.richer), /richer candidate/)
+    assert.match(await staticLabel(fixture.webRoots.seal), /seal baseline/)
+    const state = JSON.parse(await readFile(path.join(fixture.deployRoot, 'frontend-source.json'), 'utf8'))
+    assert.deepEqual(state.lastFrontendRelease.apps, ['formdesk', 'richer'])
+    assert.deepEqual(state.lastFrontendRelease.surfaces.map(({ app }) => app), ['formdesk', 'richer'])
+    const builds = (await readFile(fixture.npmLog, 'utf8')).trim().split('\n')
+    assert.equal(builds.filter((line) => line.startsWith('ci --include=dev --include-workspace-root=false --prefer-offline')).length, 1)
+    assert.equal(builds.filter((line) => line.includes('./frontend/packages/ui') && line.includes('build')).length, 1)
+    assert.equal(builds.filter((line) => line.includes('build:workspace')).length, 2)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('a shared UI source release rebuilds all seven App surfaces while leaving the independent selector alone', async () => {
+  const fixture = await createFixture({ sharedUi: true })
+  try {
+    const result = runFixture(fixture)
+    assert.equal(result.status, 0, result.stderr)
+    for (const app of frontendApps) assert.match(await staticLabel(fixture.webRoots[app]), new RegExp(`${app} candidate`))
+    assert.match(await staticLabel(path.join(fixture.root, 'www', 'selector')), /selector baseline/)
+    const state = JSON.parse(await readFile(path.join(fixture.deployRoot, 'frontend-source.json'), 'utf8'))
+    assert.deepEqual(state.lastFrontendRelease.apps, frontendApps)
+    const npmCalls = (await readFile(fixture.npmLog, 'utf8')).trim().split('\n')
+    assert.equal(npmCalls.filter((line) => line.startsWith('ci --include=dev --include-workspace-root=false --prefer-offline')).length, 1)
+    assert.equal(npmCalls.filter((line) => line.includes('./frontend/packages/ui') && line.includes('build')).length, 1)
+    assert.deepEqual(npmCalls.filter((line) => line.includes('build:workspace')).map((line) => line.match(/\.\/frontend\/apps\/([^ ]+)/)?.[1]).sort(), ['platform', 'formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator'].sort())
+    const httpChecks = await readFile(fixture.events, 'utf8')
+    for (const app of frontendApps) {
+      const path = app === 'passauth' ? '/trada/passauth/api/passauth/accounts' : app === 'stoka' ? '/trada/stoka/api/me' : app === 'expenses' ? '/trada/expenses/api/rules/state' : `/trada/${app}/api/bootstrap`
+      assert.match(httpChecks, new RegExp(`frontend-protected-api-${app}:https://frontend\\.fixture\\.invalid${path}:401`))
+    }
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('a first Stoka frontend release without an established static root falls back to the full release path', async () => {
+  const fixture = await createFixture({ changedApps: ['stoka'] })
+  try {
+    const result = runFixture(fixture, { stoka_web_root: '' })
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout, /"mode":"full","apps":\[\]/)
+    assert.match(await staticLabel(fixture.webRoots.stoka), /stoka baseline/)
+    await assert.rejects(readFile(path.join(fixture.deployRoot, 'frontend-source.json')), /ENOENT/)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('a pre-existing frontend stage remains intact when the batch refuses to claim it', async () => {
+  const fixture = await createFixture()
+  try {
+    const stage = path.join(fixture.root, 'www', '.richer.frontend-stage-test-release')
+    await mkdir(stage)
+    await writeFile(path.join(stage, 'owned-by-another-release'), 'preserve\n')
+    const result = runFixture(fixture)
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /Frontend stage or backup already exists/)
+    assert.equal(await readFile(path.join(stage, 'owned-by-another-release'), 'utf8'), 'preserve\n')
+    assert.match(await staticLabel(fixture.webRoots.richer), /richer baseline/)
+    await assert.rejects(readFile(path.join(fixture.deployRoot, 'frontend-source.json')), /ENOENT/)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('a mismatched public artifact after swap rolls the original static tree back', async () => {
+  const fixture = await createFixture()
+  try {
+    const result = runFixture(fixture, { TRADA_TEST_MARK_BAD_AFTER: 'frontend-after-swap' })
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /Public artifact mismatch/)
+    assert.match(await staticLabel(fixture.webRoots.richer), /richer baseline/)
+    await assert.rejects(readFile(path.join(fixture.deployRoot, 'frontend-source.json')), /ENOENT/)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('a failure after writing source state restores the prior state and static tree', async () => {
+  const fixture = await createFixture()
+  try {
+    const priorState = {
+      schemaVersion: 1,
+      runtimeCommit,
+      runtimeRelease: path.basename(fixture.previous),
+      inventory: sourceInventory(runtimeCommit, sourceFile('richer', '1'), fixture.nginxHash),
+      frontends: {},
+      lastFrontendRelease: { app: 'richer', commit: runtimeCommit, backup: '/prior/backup', live: fixture.webRoots.richer },
+    }
+    await writeFile(path.join(fixture.deployRoot, 'frontend-source.json'), `${JSON.stringify(priorState)}\n`)
+    const result = runFixture(fixture, { TRADA_TEST_CHECKPOINT_FAIL: 'frontend-after-state' })
+    assert.equal(result.status, 44, result.stderr)
+    assert.match(await staticLabel(fixture.webRoots.richer), /richer baseline/)
+    assert.deepEqual(JSON.parse(await readFile(path.join(fixture.deployRoot, 'frontend-source.json'), 'utf8')), priorState)
+    await assert.rejects(readFile(path.join(fixture.deployRoot, 'frontend-pending')), /ENOENT/)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('a live Nginx hash mismatch is rejected before public static files or source state change', async () => {
+  const fixture = await createFixture()
+  try {
+    await writeFile(fixture.environment.nginx_site, 'server { return 503; }\n')
+    const result = runFixture(fixture)
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /Live Nginx differs from the confirmed source baseline/)
+    assert.match(await staticLabel(fixture.webRoots.richer), /richer baseline/)
+    await assert.rejects(readFile(path.join(fixture.deployRoot, 'frontend-source.json')), /ENOENT/)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('post-commit cleanup failure keeps the new live version, state, and one result marker', async () => {
+  const fixture = await createFixture()
+  try {
+    const result = runFixture(fixture, { TRADA_TEST_FAIL_CLEANUP_PATH: fixture.releaseRoot })
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal((result.stdout.match(/^TRADA_DEPLOY_RESULT /gm) ?? []).length, 1)
+    assert.match(result.stderr, /release is committed; temporary artifact cleanup needs attention/i)
+    assert.match(await staticLabel(fixture.webRoots.richer), /richer candidate/)
+    const state = JSON.parse(await readFile(path.join(fixture.deployRoot, 'frontend-source.json'), 'utf8'))
+    assert.equal(state.lastFrontendRelease.commit, 'c'.repeat(40))
+    assert.match(await staticLabel(path.join(fixture.root, 'www', '.richer.frontend-previous-test-release')), /richer baseline/)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('a later pre-swap failure preserves the preceding successful backup and source state', async () => {
+  const fixture = await createFixture({ candidateCommit: 'c'.repeat(40) })
+  try {
+    assert.equal(runFixture(fixture, { release_id: 'first-release' }).status, 0)
+    const firstBackup = path.join(fixture.root, 'www', '.richer.frontend-previous-first-release')
+    const stateBefore = JSON.parse(await readFile(path.join(fixture.deployRoot, 'frontend-source.json'), 'utf8'))
+    const second = path.join(fixture.root, 'candidate-richer-next')
+    await writeRelease(second, sourceInventory('d'.repeat(40), sourceFile('richer', '3'), fixture.nginxHash))
+    await mkdir(fixture.rollbackRoot)
+    const result = runFixture({
+      ...fixture,
+      releaseRoot: second,
+      environment: {
+        ...fixture.environment,
+        release_root: second,
+        release_id: 'next-release',
+        confirmed_release_head: 'd'.repeat(40),
+        TRADA_TEST_CANDIDATE_COMMIT: 'd'.repeat(40),
+      },
+    }, { TRADA_TEST_CHECKPOINT_FAIL: 'frontend-before-swap' })
+    assert.equal(result.status, 44, result.stderr)
+    assert.match(await staticLabel(fixture.webRoots.richer), /richer candidate/)
+    assert.match(await staticLabel(firstBackup), /richer baseline/)
+    await assert.rejects(readFile(path.join(fixture.root, 'www', '.richer.frontend-previous-next-release', 'index.html')), /ENOENT/)
+    assert.deepEqual(JSON.parse(await readFile(path.join(fixture.deployRoot, 'frontend-source.json'), 'utf8')), stateBefore)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('unrecognized backup, overlapping static roots, and pending cutovers are rejected before public mutation', async () => {
+  const cases = [
+    ['backup', async (fixture) => mkdir(path.join(fixture.root, 'www', '.richer.frontend-previous-test-release'))],
+    ['overlap', async (fixture) => { fixture.environment.seal_web_root = fixture.webRoots.richer }],
+    ['pending', async (fixture) => writeFile(path.join(fixture.deployRoot, 'frontend-pending'), 'interrupted\n')],
+  ]
+  for (const [name, prepare] of cases) {
+    const fixture = await createFixture()
+    try {
+      await prepare(fixture)
+      const result = runFixture(fixture)
+      assert.notEqual(result.status, 0, name)
+      assert.match(await staticLabel(fixture.webRoots.richer), /richer baseline/, name)
+      await assert.rejects(readFile(path.join(fixture.deployRoot, 'frontend-source.json')), /ENOENT/, name)
+    } finally {
+      await rm(fixture.root, { recursive: true, force: true })
+    }
+  }
+})
