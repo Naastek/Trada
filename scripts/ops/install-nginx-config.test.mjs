@@ -183,6 +183,22 @@ test('explicitly allows adding a new Trada-managed location while preserving the
   }
 })
 
+test('adds exact release identity routes while preserving unrelated shared locations', async () => {
+  const template = await readFile('docs/ops/nginx-trada-dual-app.conf', 'utf8')
+  const blocks = [...template.matchAll(/^    location = \/trada\/[^/]+\/release-metadata\.json \{[\s\S]*?^    \}/gm)].map((match) => match[0])
+  assert.equal(blocks.length, 6)
+  const liveConfig = sharedServerConfig()
+  const candidateConfig = sharedServerConfig({ extraLocationBlocks: blocks.join('\n').replaceAll('/path/to/trada-web-roots', '/var/www') })
+  const fixture = await runInstaller({ candidateConfig, liveConfig, allowManagedLocationAdditions: true })
+  try {
+    assert.equal(fixture.result.status, 0, fixture.result.stderr)
+    const installed = await readFile(fixture.livePath, 'utf8')
+    assert.equal(installed, candidateConfig)
+    assert.ok(installed.includes(defaultSharedBody))
+    assert.equal(await readFile(fixture.backupPath, 'utf8'), liveConfig)
+  } finally { await fixture.cleanup() }
+})
+
 test('managed-location addition mode still rejects removal of an existing Trada location', async () => {
   const liveConfig = sharedServerConfig()
   const candidateConfig = liveConfig.replace(/\s*location \/trada\/ \{[\s\S]*?\n  \}/, '')

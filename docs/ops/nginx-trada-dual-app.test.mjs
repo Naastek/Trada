@@ -28,6 +28,21 @@ function locationBlock(path) {
   return match[0]
 }
 
+test('static release identities have exact JSON routes without SPA fallback', () => {
+  assert.doesNotMatch(config, /location\s+=\s+\/trada\/stoka\/release-metadata\.json/)
+  for (const app of runtimeEnabledApps.filter((app) => app.key !== 'stoka')) {
+    const uri = `/trada/${app.key}/release-metadata.json`
+    const block = locationBlock(uri)
+    assert.ok(block.startsWith(`location = ${uri} {`), `expected exact identity route for ${app.key}`)
+    assert.match(block, /root\s+\/path\/to\/trada-web-roots;/)
+    assert.ok(block.includes(`try_files /${app.key}/release-metadata.json =404;`))
+    assert.match(block, /add_header\s+Cache-Control\s+"no-cache"\s+always;/)
+    assert.match(block, /default_type\s+application\/json;/)
+    assert.equal(config.split(`location = ${uri} {`).length - 1, 1)
+    assert.doesNotMatch(block, /index\.html|proxy_pass|rewrite/)
+  }
+})
+
 test('HTTP redirects to HTTPS while ACME challenge files stay reachable', () => {
   assert.match(config, /listen\s+80\s+default_server;/)
   assert.match(config, /location\s+\^~\s+\/\.well-known\/acme-challenge\//)
