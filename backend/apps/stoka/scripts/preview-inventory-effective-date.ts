@@ -22,11 +22,14 @@ if (process.env.DATABASE_URL) {
   throw new Error('库存有效日期验收 fixture 只使用临时内存数据库；请移除 DATABASE_URL，禁止连接已有业务数据库')
 }
 
-const apiPort = 3227
-const webPort = 5227
-const effectiveDate = '2026-09-07'
-const importedDate = '2026-09-02'
 const args = new Set(process.argv.slice(2))
+const apiPort = Number(process.env.STOKA_DATE_DEMO_API_PORT ?? 3227)
+const webPort = Number(process.env.STOKA_DATE_DEMO_WEB_PORT ?? 5227)
+if (![apiPort, webPort].every((port) => Number.isInteger(port) && port > 1023 && port <= 65535)) {
+  throw new Error('DATE-DEMO ports must be integers between 1024 and 65535')
+}
+const effectiveDate = args.has('--history-gap') ? '2026-08-06' : '2026-09-07'
+const importedDate = '2026-09-02'
 
 type DisposablePool = Queryable & TransactionCapable & { end: () => Promise<void> }
 
@@ -114,6 +117,13 @@ async function seed(pool: DisposablePool) {
     (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, balance_date, source, operator_id, reason) values
     ('DATE-DEMO-SNAPSHOT-EAST', 'DATE-DEMO-WH-EAST', 'DATE-DEMO-SKU', 100, 0, 0, 0, $1, 'DATE-DEMO 基线盘点', 'DATE-DEMO-USER-ADMIN', '初始有效日期'),
     ('DATE-DEMO-SNAPSHOT-SOUTH', 'DATE-DEMO-WH-SOUTH', 'DATE-DEMO-SKU', 50, 0, 0, 0, $1, 'DATE-DEMO 基线盘点', 'DATE-DEMO-USER-ADMIN', '初始有效日期')`, [effectiveDate])
+  if (args.has('--history-gap')) {
+    await pool.query(`update inventories set update_time = '2026-08-06T00:37:04.439674Z'
+      where id in ('DATE-DEMO-INV-EAST', 'DATE-DEMO-INV-SOUTH')`)
+    await pool.query(`update inventory_snapshots set balance_date = '2026-08-01',
+      snapshot_at = '2026-08-01T12:00:00Z', on_hand_qty_ton = 30, safety_stock_qty_ton = 1
+      where id in ('DATE-DEMO-SNAPSHOT-EAST', 'DATE-DEMO-SNAPSHOT-SOUTH')`)
+  }
   await pool.query(`insert into inventory_import_templates
     (id, name, is_default, total_row_policy, sheet_product_mappings, warehouse_column, quantity_column, data_start_row, quantity_unit, warehouse_mappings, ignored_sheet_names, created_by) values
     ('DATE-DEMO-TEMPLATE', 'DATE-DEMO 库存与在途导入模板', true, 'ignore', $1::jsonb, 'B', 'C', 3, 'ton', $2::jsonb, '[]'::jsonb, 'DATE-DEMO-USER-ADMIN')`,
@@ -273,6 +283,7 @@ const listener = server.listen(apiPort, '127.0.0.1', () => {
   console.log(`管理员入口：http://127.0.0.1:${webPort}/api/inventory-date-demo/login`)
   console.log(`库存只读入口：http://127.0.0.1:${webPort}/api/inventory-date-demo/readonly`)
   console.log(`数据：两条 DATE-DEMO 库存记录（华东 100 吨、华南 50 吨）当前有效日期为 ${effectiveDate}；DATE-DEMO-MISSING-SKU 没有库存事实，用于检查缺失占位。上传示例：${workbookPath}，其 C 列库存、D 列第 38 周在途，上传时设库存有效日期为 ${importedDate}。`)
+  if (args.has('--history-gap')) console.log('历史缺口示例：两条当前库存为 8 月 6 日，历史快照停在 8 月 1 日且数量不同。批量改为 9 月 1 日后，应保留 100/50 吨当前数量及原有历史；重启恢复示例。')
   if (args.has('--projection')) console.log('PROJECTION-SKU：日模型下，华东仓 9 月 1 日日终 100 吨，9 月 7 日期初 80 吨、期末 70 吨。先验收预测，再进行上传（上传会替换当前在途快照）；重启恢复全部示例。')
 })
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => {

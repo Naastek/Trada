@@ -138,8 +138,13 @@ function packageVerificationCommands() {
 
 export function createVerificationPlan(classification, manifest, { base = 'HEAD' } = {}) {
   const commands = [['git', ['diff', '--check', base]]]
+  const copyGuard = ['node', ['--test', 'frontend/packages/ui/test/progressive-help.test.mjs']]
 
-  if (classification.scope === 'docs') return commands
+  if (classification.scope === 'docs') {
+    if (classification.files.some((file) => file === 'AGENTS.md'
+      || file === 'docs/ui/trada-ui-design-system.md' || file.startsWith('docs/checklists/'))) commands.push(copyGuard)
+    return commands
+  }
 
   if (classification.scope === 'full') {
     commands.push(npmRun('verify:full'))
@@ -161,6 +166,8 @@ export function createVerificationPlan(classification, manifest, { base = 'HEAD'
   }
 
   commands.push(npmRun('check:boundaries'))
+  // App-only plans skip test:web, which otherwise owns the cross-app copy guard.
+  commands.push(copyGuard)
   for (const key of classification.apps) {
     const app = manifest.apps.find((candidate) => candidate.key === key)
     if (!app) throw new Error(`Unknown app key in verification plan: ${key}`)

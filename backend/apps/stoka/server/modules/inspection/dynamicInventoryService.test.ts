@@ -364,21 +364,23 @@ describe('getDynamicInventory', () => {
 
   it('allocates rounding tail to the final source event so displayed sources add up to the displayed daily plan', async () => {
     const pool = await createTestPool()
+    // Three 333 g packages over three days: one whole package per day.
+    await pool.query("update products set box_weight_kg = 0.333 where id = 'PROD-1'")
     await pool.query(
       `insert into customer_plans
        (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
         planning_buffer_pct, amplification_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton, source, status)
-       values ('PLAN-SMALL-1', 'CUST-2', 'PROD-1', '2026-06-15', '2026-06-17', 0.001, 1, 100, 100, 0.001, 0, 'manual', 'active'),
-              ('PLAN-SMALL-2', 'CUST-2', 'PROD-1', '2026-06-15', '2026-06-17', 0.001, 1, 100, 100, 0.001, 0, 'manual', 'active'),
-              ('PLAN-SMALL-3', 'CUST-2', 'PROD-1', '2026-06-15', '2026-06-17', 0.001, 1, 100, 100, 0.001, 0, 'manual', 'active')`,
+       values ('PLAN-SMALL-1', 'CUST-2', 'PROD-1', '2026-06-15', '2026-06-17', 0.001, 3, 100, 100, 0.001, 0, 'manual', 'active'),
+              ('PLAN-SMALL-2', 'CUST-2', 'PROD-1', '2026-06-15', '2026-06-17', 0.001, 3, 100, 100, 0.001, 0, 'manual', 'active'),
+              ('PLAN-SMALL-3', 'CUST-2', 'PROD-1', '2026-06-15', '2026-06-17', 0.001, 3, 100, 100, 0.001, 0, 'manual', 'active')`,
     )
     await pool.query(
       `insert into customer_plan_splits
        (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty,
         buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
-       values ('SPLIT-SMALL-1', 'PLAN-SMALL-1', 'CUST-2', 'WH-1', 'PROD-1', 0.001, 1, 0.001, 1, 0),
-              ('SPLIT-SMALL-2', 'PLAN-SMALL-2', 'CUST-2', 'WH-1', 'PROD-1', 0.001, 1, 0.001, 1, 0),
-              ('SPLIT-SMALL-3', 'PLAN-SMALL-3', 'CUST-2', 'WH-1', 'PROD-1', 0.001, 1, 0.001, 1, 0)`,
+       values ('SPLIT-SMALL-1', 'PLAN-SMALL-1', 'CUST-2', 'WH-1', 'PROD-1', 0.001, 3, 0.001, 3, 0),
+              ('SPLIT-SMALL-2', 'PLAN-SMALL-2', 'CUST-2', 'WH-1', 'PROD-1', 0.001, 3, 0.001, 3, 0),
+              ('SPLIT-SMALL-3', 'PLAN-SMALL-3', 'CUST-2', 'WH-1', 'PROD-1', 0.001, 3, 0.001, 3, 0)`,
     )
 
     const result = await getDynamicInventory(pool, {

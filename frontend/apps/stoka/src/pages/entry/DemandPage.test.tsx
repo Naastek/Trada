@@ -176,7 +176,7 @@ const data: AppData = {
           warehouseId: 'WH-001',
           splitQtyTon: '30.000',
           splitBoxQty: 3000,
-          remainingQtyTon: '18.000',
+          remainingQtyTon: '18.000', adjustedQtyTon: '21.600', extraQtyTon: '3.600',
           bufferedQtyTon: '36.000',
           bufferedBoxQty: 3600,
           bufferExtraQtyTon: '6.000',
@@ -190,7 +190,7 @@ const data: AppData = {
           warehouseId: 'WH-002',
           splitQtyTon: '20.000',
           splitBoxQty: 2000,
-          remainingQtyTon: '12.000',
+          remainingQtyTon: '12.000', adjustedQtyTon: '14.400', extraQtyTon: '2.400',
           bufferedQtyTon: '24.000',
           bufferedBoxQty: 2400,
           bufferExtraQtyTon: '4.000',
@@ -245,6 +245,26 @@ async function settlePlanOrderComparison() {
 }
 
 describe('DemandOrderPage plan workflow UI', () => {
+  it('uses backend package-rounded totals instead of multiplying the displayed remainder again', async () => {
+    const plans = data.customerPlans.map((plan) => ({ ...plan, splits: plan.splits.map((split) => ({
+      ...split, remainingQtyTon: '0.790', adjustedQtyTon: '1.190', extraQtyTon: '0.400',
+    })) }))
+    render(<DemandOrderPage data={{ ...data, customerPlans: plans }} reload={vi.fn(async () => undefined)} />)
+    await settlePlanOrderComparison()
+    const table = screen.getByRole('table', { name: '已保存计划' })
+    expect(within(table).getAllByText('1.19').length).toBeGreaterThan(0)
+    expect(within(table).queryByText('0.948')).not.toBeInTheDocument()
+  })
+  it('keeps missing server forecast totals unknown rather than restoring the old tonnage formula', async () => {
+    const plans = data.customerPlans.map((plan) => ({ ...plan, splits: plan.splits.map((split) => ({
+      ...split, adjustedQtyTon: undefined, extraQtyTon: undefined,
+    })) }))
+    render(<DemandOrderPage data={{ ...data, customerPlans: plans }} reload={vi.fn(async () => undefined)} />)
+    await settlePlanOrderComparison()
+    const table = screen.getByRole('table', { name: '已保存计划' })
+    expect(within(table).getAllByText('待确认').length).toBeGreaterThan(0)
+    expect(within(table).queryByText('21.6')).not.toBeInTheDocument()
+  })
   afterEach(() => {
     vi.mocked(downloadXlsx).mockClear()
     vi.mocked(requestJson).mockClear()

@@ -492,6 +492,51 @@ describe('getFullMatrix', () => {
 })
 
 describe('getSkuTrend', () => {
+  it('excludes orders whose customer-product binding is no longer active', async () => {
+    const pool = await createTestPool()
+    await pool.query("delete from product_customer_bindings where id = 'PCB-1'")
+
+    const trend = await getSkuTrend(pool, {
+      productId: 'PROD-1', warehouseId: 'WH-SH', from: '2026-06-17', to: '2026-06-17',
+      today: '2026-06-17', planModel: 'daily_linear',
+    })
+
+    expect(trend.points[0]).toMatchObject({ customerOrderQtyTon: '0.000', customerOrders: [] })
+  })
+
+  it('uses the parent matrix D+1 plan clipping in weekly drilldown details', async () => {
+    const pool = await createTestPool()
+    await pool.query('delete from actual_pickups')
+    await pool.query("update inventories set balance_date = '2026-06-17' where id = 'INV-1'")
+    await pool.query(
+      `insert into customer_plans
+        (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
+         planning_buffer_pct, amplification_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton, status)
+       values ('PLAN-DETAIL-D-CLIP', 'CUST-1', 'PROD-1', '2026-06-15', '2026-06-21', 70, 7000,
+         100, 100, 70, 0, 'active')`,
+    )
+    await pool.query(
+      `insert into customer_plan_splits
+        (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty,
+         buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
+       values ('PLAN-DETAIL-D-CLIP-SPLIT', 'PLAN-DETAIL-D-CLIP', 'CUST-1', 'WH-SH', 'PROD-1', 70, 7000,
+         70, 7000, 0)`,
+    )
+
+    const query = {
+      productId: 'PROD-1', warehouseId: 'WH-SH', from: '2026-06-15', to: '2026-06-21',
+      today: '2026-06-17', planModel: 'iso_week_linear', grain: 'week',
+    }
+    const matrix = await getFullMatrix(pool, query)
+    const detail = await getFullMatrixDetail(pool, query)
+    const parentQty = Number(matrix.rows.find((row) => row.rowKey === 'PROD-1::WH-SH')!.cells['2026-06-15'].uncoveredPlannedQtyTon)
+    const detailQty = detail.plans.reduce((sum, plan) => sum + Number(plan.periodPlannedQtyTon), 0)
+
+    expect(parentQty).toBe(40)
+    expect(detailQty).toBe(parentQty)
+    expect(detail.plans.map((plan) => plan.periodStart)).toEqual(['2026-06-18'])
+  })
+
   it('replays plans from each warehouse SKU baseline when aggregating a multi-warehouse trend', async () => {
     const pool = await createTestPool()
     await addSecondWarehouseInventory(pool)

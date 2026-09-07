@@ -98,6 +98,8 @@ export type CustomerPlanSplitRow = {
   splitBoxQty: number
   /** Original, unamplified future tail after this warehouse's order takeover. */
   remainingQtyTon?: string
+  adjustedQtyTon?: string
+  extraQtyTon?: string
   bufferedQtyTon: string
   bufferedBoxQty: number
   bufferExtraQtyTon: string

@@ -24,6 +24,8 @@ function supplyRow(overrides: Partial<PlanSupplyInputRow> = {}): PlanSupplyInput
     planStartDate: '2026-06-01',
     planEndDate: '2026-06-30',
     splitQtyTon: 1000,
+    splitBoxQty: (overrides.splitQtyTon ?? 1000) * 100,
+    packageWeightKg: 10,
     bufferedQtyTon: 1200,
     horizon: null,
     lifecycleStatus: 'not_started',
@@ -160,7 +162,7 @@ describe('expandPlanSupplyWeeklyDemands', () => {
     expect(points[0].weekStart).toBe('2026-06-08')
     expect(points.map((point) => point.bufferedQtyTon)).toEqual(points.map((point) => point.splitQtyTon))
     const bufferedTotal = points.reduce((sum, point) => sum + point.bufferedQtyTon, 0)
-    expect(bufferedTotal).toBeCloseTo(1000 * 20 / 30, 6)
+    expect(bufferedTotal).toBeCloseTo(666.7, 6)
   })
 
   it('emits nothing for fully superseded windows and is deterministic', () => {
@@ -178,8 +180,8 @@ describe('expandPlanSupplyDemands', () => {
   it.each(PLAN_MODELS)('applies a saved per-plan ratio once only to the future unclaimed tail for %s', (model) => {
     const points = expandPlanSupplyDemands([supplyRow({ amplificationPct: 150, bufferedQtyTon: 1200,
       horizon: '2026-06-10', remainingStartDate: '2026-06-11' })], model)
-    expect(points.reduce((sum, point) => sum + point.splitQtyTon, 0)).toBeCloseTo(1000 * 20 / 30)
-    expect(points.reduce((sum, point) => sum + point.bufferedQtyTon, 0)).toBeCloseTo(1000)
+    expect(points.reduce((sum, point) => sum + point.splitQtyTon, 0)).toBeCloseTo(666.7)
+    expect(points.reduce((sum, point) => sum + point.bufferedQtyTon, 0)).toBeCloseTo(1000.05)
   })
   it.each(PLAN_MODELS)('ignores legacy reserve values for the %s baseline', (model) => {
     expect(expandPlanSupplyDemands([supplyRow({ bufferedQtyTon: 1200 })], model))
@@ -285,6 +287,7 @@ describe('listPlanSupplyInputs bounded reads', () => {
               split_id: 'SPLIT-001', plan_id: 'PLAN-001', customer_id: 'CUST-001',
               warehouse_id: 'WH-001', product_id: 'SKU-001', plan_start_date: '2026-06-01',
               plan_end_date: '2026-06-30', split_qty_ton: '300', buffered_qty_ton: '300',
+              split_box_qty: 30000, box_weight_kg: '10',
               amplification_pct: '100', customer_name: '客户', warehouse_name: '仓库', product_name: '产品',
             }],
             rowCount: 1, command: 'SELECT', oid: 0, fields: [],

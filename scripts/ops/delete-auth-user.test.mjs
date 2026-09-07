@@ -621,7 +621,7 @@ async function writeCommittedDeployGitFixture(binDir) {
     readFile(new URL('./deploy-production-remote.sh', import.meta.url)).then((contents) => (
       writeFile(path.join(repository, 'scripts', 'ops', 'deploy-production-remote.sh'), contents)
     )),
-    ...['frontend-release-plan.mjs', 'frontend-release-artifacts.mjs', 'deploy-frontend-remote.sh'].map(async (name) => (
+    ...['frontend-release-plan.mjs', 'frontend-release-artifacts.mjs', 'frontend-release-build.mjs', 'deploy-frontend-remote.sh'].map(async (name) => (
       writeFile(path.join(repository, 'scripts', 'ops', name), await readFile(new URL(name, import.meta.url)))
     )),
     writeFile(path.join(repository, 'docs', 'ops', 'fixture.md'), 'committed deploy fixture\n'),

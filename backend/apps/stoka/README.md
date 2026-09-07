@@ -48,6 +48,27 @@ npm --workspace ./backend/apps/stoka run build
 
 Full business rules are in `../../../docs/domain/stoka-rules.md`.
 
+## Isolated inventory-date history-gap acceptance
+
+Use synthetic current balances dated August 6 with older August 1 snapshots whose quantities differ. The fixture refuses a configured `DATABASE_URL` and non-development/test environments; it uses only a new in-memory database. Run in separate terminals from the repository root:
+
+```bash
+NODE_ENV=development STOKA_DATE_DEMO_API_PORT=3237 STOKA_DATE_DEMO_WEB_PORT=5237 env -u DATABASE_URL node --import tsx backend/apps/stoka/scripts/preview-inventory-effective-date.ts --history-gap
+STOKA_DEV_SERVER_URL=http://127.0.0.1:3237 PASSAUTH_DEV_SERVER_URL=http://127.0.0.1:3237 VITE_API_BASE_PATH=/api npm --workspace ./frontend/apps/stoka run dev -- --port 5237 --strictPort
+```
+
+Open <http://127.0.0.1:5237/api/inventory-date-demo/login> as `inventory-date-demo` (development cookie login, no password), select the two `DATE-DEMO` inventories and correct the date to `2026-09-01`. Expect both dates to save while current quantities stay at 100/50 tons. The August 1 historical snapshots remain unchanged, and a subsequent date correction supersedes only the previous correction. Open <http://127.0.0.1:5237/api/inventory-date-demo/readonly> as `inventory-date-readonly` to verify read-only access. Health: <http://127.0.0.1:3237/api/health>.
+
+Stop these two task-owned processes with Ctrl+C to clean up; the API deletes its temporary workbook and discards all in-memory data. Restarting the same commands restores the baseline without accumulating records. The port overrides allow other acceptance sessions to keep running.
+
+For a disposable local PostgreSQL 16 check of a 16-row mixed batch, historical reads, repeated corrections, rollback and microsecond ordering:
+
+```bash
+NODE_ENV=test env -u DATABASE_URL node --import tsx backend/apps/stoka/scripts/inventory-effective-date-postgres-check.ts
+```
+
+This command creates a uniquely named, ownership-labelled container with tmpfs storage and a random local port, then removes only that container on completion or interruption. It never connects to an existing business database.
+
 ## Isolated Feishu order-ID acceptance
 
 This development/test-only fixture uses a disposable in-memory database and synthetic Feishu records; it never connects to a real database or Feishu. `DATABASE_URL` must be unset. Run these in separate terminals from the repository root:
@@ -107,3 +128,20 @@ Open <http://127.0.0.1:5217/api/customer-preferences-demo/login?user=alice>. Cha
 Select responsibility and default customers independently, reorder and save, inspect the team directory, then enter “计划与订单” to verify the ordered default group, individual customer and all-customer views. Switching users must preserve each user's settings and must not expand business-data access. The fixture contains three customers, one plan and one distinct synthetic Feishu order per customer.
 
 Add `--verify-transactions` to the API command to validate the fixture and rollback without a listener. Stop the API with Ctrl+C to discard all sample data; restarting restores the baseline with no accumulation. Stop the frontend separately with Ctrl+C.
+
+## Isolated whole-package plan and order acceptance
+
+The `ORDER-PLAN-DEMO` fixture creates a fresh in-memory database, rejects a configured `DATABASE_URL` and non-development/test environments, and never contacts a business database or Feishu. Run from the repository root in separate terminals:
+
+```bash
+NODE_ENV=development env -u DATABASE_URL node --import tsx backend/apps/stoka/scripts/preview-order-plan-inventory.ts
+STOKA_DEV_SERVER_URL=http://127.0.0.1:3231 PASSAUTH_DEV_SERVER_URL=http://127.0.0.1:3231 VITE_API_BASE_PATH=/api npm --workspace ./frontend/apps/stoka run dev -- --port 5231 --strictPort
+```
+
+Open <http://127.0.0.1:5231/api/order-plan-demo/login> as `order-plan-demo`, or <http://127.0.0.1:5231/api/order-plan-demo/readonly> as `order-plan-reader`. Both use development-only cookie login without a password. Health: <http://127.0.0.1:3231/api/health>.
+
+The fixture has two customers sharing one warehouse and 10kg/box SKU, with separate 100-box monthly plans and distinct Feishu-originated orders on the 7th and 10th. A separate 20kg/barrel SKU has a 50-barrel monthly plan. Inventory is the closing balance on the 6th. In “全盘透视”, compare matrix cells with their order/plan details; in “计划与订单”, select “全部客户” and inspect each customer's own takeover date. Change a draft amplification to 150% and compare its server preview with the saved plan quantities. The preview is read-only, enforces customer permissions and the opening plan revision, and never saves a draft. A failed preview remains unknown with a retry instruction; it does not show a locally multiplied estimate.
+
+Add `--verify` to the API command for the fixture's HTTP permission and forecast-reader checks. This starts only temporary test listeners. The independent hand-calculated regression is `tests/integration/planPackageForecast.test.ts`. Stop these two task-owned processes with Ctrl+C to clean up; the API discards all in-memory data, and restarting restores the original examples without accumulating records.
+
+New user-facing messages are limited to blocking invalid package data and failed preview reads; they appear only in the relevant error state. No permanent explanatory text or production seed was added to the business pages.

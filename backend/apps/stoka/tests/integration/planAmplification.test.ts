@@ -1,6 +1,6 @@
 // @vitest-environment node
 import request from 'supertest'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createSeededTestApp } from '../fixtures/testApp'
 import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import { createCustomerPlan, listPlanWeeklyDemandRows, updateCustomerPlan } from '../../server/modules/customerPlan/customerPlanService'
@@ -10,6 +10,84 @@ import { applySchema } from '../../server/db/migrate'
 import { PLAN_CALCULATION_SEMANTICS } from '../../server/modules/calculation/calculationFreshness'
 
 describe('shared per-plan amplification', () => {
+  it('previews the current unclaimed whole-package tail without writing, and rejects stale or out-of-scope requests', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const admin = request.agent(app)
+    await admin.post('/api/auth/login').send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
+    await pool.query(`insert into products
+      (id, product_code, product_name, product_family, specification, package_unit, package_quantity,
+       measure_unit, box_weight_kg, box_conversion_rate, status)
+      values ('SKU-AMP-PREVIEW-10KG', 'SKU-AMP-PREVIEW-10KG', '放大预览 10kg SKU', '测试系列', '10kg/箱', '箱', 10, 'kg', 10, 100, 'active')`)
+    await pool.query(`insert into product_customer_bindings (id, product_id, customer_id)
+      values ('PCB-AMP-PREVIEW', 'SKU-AMP-PREVIEW-10KG', 'CUST-001')`)
+    await createCustomerPlan(pool, undefined, {
+      id: 'PLAN-AMP-PREVIEW', customerId: 'CUST-001', productId: 'SKU-AMP-PREVIEW-10KG',
+      planStartDate: addDays(today(), -6), planEndDate: addDays(today(), 23), totalBoxQty: 100,
+      splits: [{ warehouseId: 'WH-001', splitBoxQty: 100 }],
+    })
+    await createCustomerOrder(pool, undefined, {
+      id: 'ORDER-AMP-PREVIEW-HORIZON', customerId: 'CUST-001', productId: 'SKU-AMP-PREVIEW-10KG', warehouseId: 'WH-001',
+      outboundDate: today(), boxQty: 23,
+    })
+    const state = async () => (await pool.query(`select
+      (select amplification_pct from customer_plans where id = 'PLAN-AMP-PREVIEW') as amplification_pct,
+      (select amplification_revision from customer_plans where id = 'PLAN-AMP-PREVIEW') as amplification_revision,
+      (select count(*)::int from operation_logs) as logs,
+      (select count(*)::int from calculation_runs) as runs`)).rows[0]
+    const before = await state()
+
+    // 100 boxes across 30 days leaves 79 boxes after today's takeover. At 150%, ceil(79 * 1.5) is 119 boxes.
+    const preview = await admin.get('/api/plan-amplifications/PLAN-AMP-PREVIEW/preview')
+      .query({ amplificationPct: '150.00', expectedRevision: '0' }).expect(200)
+    expect(preview.body).toMatchObject({
+      row: {
+        id: 'PLAN-AMP-PREVIEW', amplificationPct: '150.00', amplificationRevision: 0,
+        splits: [{ remainingQtyTon: '0.790', adjustedQtyTon: '1.190', extraQtyTon: '0.400' }],
+      },
+    })
+    expect(await state()).toEqual(before)
+    await admin.get('/api/plan-amplifications/PLAN-AMP-PREVIEW/preview')
+      .query({ amplificationPct: '150.00', expectedRevision: '1' }).expect(409)
+    // A strict decimal query parser must not accept a prefix and silently discard its suffix.
+    await admin.get('/api/plan-amplifications/PLAN-AMP-PREVIEW/preview')
+      .query({ amplificationPct: '150.00', expectedRevision: '0discarded' }).expect(400)
+
+    await pool.query(`insert into users (id, username, display_name, role, password_hash)
+      select 'AMP-PREVIEW-SCOPED', 'amp-preview-scoped', 'Preview scoped', 'planner', password_hash
+      from users where username = 'admin'`)
+    await pool.query(`insert into user_customer_scopes (id, user_id, customer_id)
+      values ('AMP-PREVIEW-SCOPE', 'AMP-PREVIEW-SCOPED', 'CUST-002')`)
+    const scoped = request.agent(app)
+    await scoped.post('/api/auth/login').send({ username: 'amp-preview-scoped', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
+    await scoped.get('/api/plan-amplifications/PLAN-AMP-PREVIEW/preview')
+      .query({ amplificationPct: '150.00', expectedRevision: '0' }).expect(403)
+    expect(await state()).toEqual(before)
+
+    const originalQuery = pool.query.bind(pool)
+    let concurrentRevisionApplied = false
+    const querySpy = vi.spyOn(pool, 'query').mockImplementation(async (text, values) => {
+      const result = await originalQuery(text, values)
+      if (!concurrentRevisionApplied && text.includes('select customer_id, amplification_revision from customer_plans')) {
+        concurrentRevisionApplied = true
+        await originalQuery(`update customer_plans set amplification_revision = 1 where id = 'PLAN-AMP-PREVIEW'`)
+      }
+      return result
+    })
+    try {
+      const raced = await admin.get('/api/plan-amplifications/PLAN-AMP-PREVIEW/preview')
+        .query({ amplificationPct: '150.00', expectedRevision: '0' }).expect(409)
+      expect(raced.body.code).toBe('STOKA_PLAN_AMPLIFICATION_CONFLICT')
+    } finally {
+      querySpy.mockRestore()
+    }
+    expect(concurrentRevisionApplied).toBe(true)
+    const afterRace = await state()
+    expect(afterRace.amplification_pct).toEqual(before.amplification_pct)
+    expect(Number(String(afterRace.amplification_revision).replaceAll(/[()]/g, ''))).toBe(1)
+    expect(afterRace.logs).toEqual(before.logs)
+    expect(afterRace.runs).toEqual(before.runs)
+  })
+
   it('fails closed for exhausted revisions in plan edits, Feishu service updates, bulk edits and amplification', async () => {
     const { app, pool } = await createSeededTestApp()
     const admin = request.agent(app)

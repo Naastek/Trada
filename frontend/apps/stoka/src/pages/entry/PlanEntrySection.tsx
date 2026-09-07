@@ -712,17 +712,19 @@ export function PlanEntrySection({
     const originalQtyTon = originalQuantity !== null && Number.isFinite(originalQuantity) ? originalQuantity : null
     const hasRemainingQuantity = split?.remainingQtyTon !== undefined && split?.remainingQtyTon !== null && split?.remainingQtyTon !== ''
     const remainingQtyTon = hasRemainingQuantity ? n(split?.remainingQtyTon) : null
-    const extraQtyTon = remainingQtyTon === null ? null : Number((remainingQtyTon * (amplificationPct / 100 - 1)).toFixed(6))
+    const knownQuantity = (value: string | undefined) => value !== undefined && value !== null && value !== '' && Number.isFinite(Number(value)) ? Number(value) : null
+    const adjustedQtyTon = remainingQtyTon === null ? null : knownQuantity(split?.adjustedQtyTon)
+    const extraQtyTon = adjustedQtyTon === null ? null : knownQuantity(split?.extraQtyTon)
     return {
       originalQtyTon,
       remainingQtyTon,
-      adjustedQtyTon: remainingQtyTon === null || extraQtyTon === null ? null : remainingQtyTon + extraQtyTon,
+      adjustedQtyTon,
       extraQtyTon,
       amplificationPct,
       original: split ? originalQtyTon === null ? '待确认' : ton(originalQtyTon) : '待拆分',
       remaining: remainingQtyTon === null ? '待确认' : ton(remainingQtyTon),
-      adjusted: remainingQtyTon === null || extraQtyTon === null ? '待确认' : ton(remainingQtyTon + extraQtyTon),
-      extra: extraQtyTon === null ? '待确认' : `+${ton(extraQtyTon)}`,
+      adjusted: adjustedQtyTon === null ? '待确认' : ton(adjustedQtyTon),
+      extra: extraQtyTon === null ? '待确认' : `${extraQtyTon >= 0 ? '+' : ''}${ton(extraQtyTon)}`,
     }
   }
 

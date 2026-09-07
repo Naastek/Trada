@@ -170,7 +170,9 @@ describe('Expenses app', () => {
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: '修改后重新提交' }))
 
-    expect(await screen.findByText('此批次来自飞书退回')).toBeInTheDocument()
+    expect(await screen.findByText('退回意见')).toBeInTheDocument()
+    expect(screen.getByText('请拆分招待费')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重新提交原飞书审批' })).toBeInTheDocument()
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('view')).toBe('workbench'))
     expect(new URLSearchParams(window.location.search).get('batch')).toBe(revisionBatch.id)
     expect(new URLSearchParams(window.location.search).get('filter')).toBe('mine')

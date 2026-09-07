@@ -48,7 +48,7 @@ test('all interactive table implementations consume the shared viewport', async 
     source('frontend/apps/richer/src/App.tsx'),
   ])
 
-  assert.match(stoka, /className="table-wrap table-viewport"/)
+  assert.match(stoka, /className=\{\['table-wrap', 'table-viewport', virtualConfig \? 'table-wrap--virtual' : undefined\]\.filter\(Boolean\)\.join\(' '\)\}/)
   assert.match(stoka, /className=\{`\$\{wrapClassName\} table-viewport`\}/)
   assert.match(stoka, /trada-table-own-sticky-header/)
   assert.equal(count(accountTable, /className="table-wrap table-viewport"/g), 1)

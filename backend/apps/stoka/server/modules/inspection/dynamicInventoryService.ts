@@ -464,7 +464,9 @@ export async function getDynamicInventory(pool: Queryable, query: DynamicInvento
         const inboundQtyTon = transitRow ? roundTon(inboundByDate?.get(date) ?? 0) : null
         const orderQtyTon = roundTon(orderByDate?.get(date) ?? 0)
         const planQtyTon = roundTon(planByDate?.get(date) ?? 0)
-        if (balance !== null && inboundQtyTon !== null) balance += inboundQtyTon - orderQtyTon - planQtyTon
+        if (balance !== null && inboundQtyTon !== null) {
+          balance += (inboundByDate?.get(date) ?? 0) - (orderByDate?.get(date) ?? 0) - (planByDate?.get(date) ?? 0)
+        }
         else balance = null
         return {
           date,

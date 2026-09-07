@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { PlanScenarioControl } from './PlanScenarioControl'
@@ -12,12 +12,14 @@ const products = [
 ]
 const warehouses = [{ id: 'W1', warehouse_code: 'W1', warehouse_name: '上海港仓', port_name: '上海', region: '华东', warehouse_type: '星双耀港口大仓', status: 'active' }]
 const plans: CustomerPlanRow[] = [
-  { id: 'PLAN-1', customerId: 'C1', productId: 'P1', planStartDate: '2026-09-01', planEndDate: '2026-09-30', totalQtyTon: '30.000', totalBoxQty: 1875, planningBufferPct: '100.00', amplificationPct: '100.00', amplificationRevision: 3, totalBufferedQtyTon: '30.000', totalBufferExtraQtyTon: '0.000', source: 'feishu_bitable', status: 'active', createdBy: null, createdAt: '', updatedAt: '', splits: [{ id: 'S1', planId: 'PLAN-1', customerId: 'C1', productId: 'P1', mappedWarehouseId: 'W1', warehouseId: 'W1', splitQtyTon: '30.000', splitBoxQty: 1875, remainingQtyTon: '20.000', bufferedQtyTon: '20.000', bufferedBoxQty: 1250, bufferExtraQtyTon: '0.000' }] },
-  { id: 'PLAN-2', customerId: 'C2', productId: 'P2', planStartDate: '2026-10-01', planEndDate: '2026-10-31', totalQtyTon: '12.000', totalBoxQty: 1000, planningBufferPct: '100.00', amplificationPct: '150.00', amplificationRevision: 8, totalBufferedQtyTon: '18.000', totalBufferExtraQtyTon: '6.000', source: 'feishu_bitable', status: 'active', createdBy: null, createdAt: '', updatedAt: '', splits: [{ id: 'S2', planId: 'PLAN-2', customerId: 'C2', productId: 'P2', mappedWarehouseId: 'W1', warehouseId: 'W1', splitQtyTon: '12.000', splitBoxQty: 1000, remainingQtyTon: '12.000', bufferedQtyTon: '18.000', bufferedBoxQty: 1500, bufferExtraQtyTon: '6.000' }] },
+  { id: 'PLAN-1', customerId: 'C1', productId: 'P1', planStartDate: '2026-09-01', planEndDate: '2026-09-30', totalQtyTon: '30.000', totalBoxQty: 1875, planningBufferPct: '100.00', amplificationPct: '100.00', amplificationRevision: 3, totalBufferedQtyTon: '30.000', totalBufferExtraQtyTon: '0.000', source: 'feishu_bitable', status: 'active', createdBy: null, createdAt: '', updatedAt: '', splits: [{ id: 'S1', planId: 'PLAN-1', customerId: 'C1', productId: 'P1', mappedWarehouseId: 'W1', warehouseId: 'W1', splitQtyTon: '30.000', splitBoxQty: 1875, remainingQtyTon: '20.000', adjustedQtyTon: '20.000', extraQtyTon: '0.000', bufferedQtyTon: '20.000', bufferedBoxQty: 1250, bufferExtraQtyTon: '0.000' }] },
+  { id: 'PLAN-2', customerId: 'C2', productId: 'P2', planStartDate: '2026-10-01', planEndDate: '2026-10-31', totalQtyTon: '12.000', totalBoxQty: 1000, planningBufferPct: '100.00', amplificationPct: '150.00', amplificationRevision: 8, totalBufferedQtyTon: '18.000', totalBufferExtraQtyTon: '6.000', source: 'feishu_bitable', status: 'active', createdBy: null, createdAt: '', updatedAt: '', splits: [{ id: 'S2', planId: 'PLAN-2', customerId: 'C2', productId: 'P2', mappedWarehouseId: 'W1', warehouseId: 'W1', splitQtyTon: '12.000', splitBoxQty: 1000, remainingQtyTon: '12.000', adjustedQtyTon: '18.000', extraQtyTon: '6.000', bufferedQtyTon: '18.000', bufferedBoxQty: 1500, bufferExtraQtyTon: '6.000' }] },
 ]
 const trigger = () => screen.getByRole('button', { name: '计划放大' })
 const inputFor = (month: string) => screen.getByRole('textbox', { name: new RegExp(`${month}计划放大比例`) })
-const renderControl = (props: Partial<ComponentProps<typeof PlanScenarioControl>> = {}) => render(<PlanScenarioControl canEdit customers={customers} onApply={vi.fn().mockResolvedValue(undefined)} plans={plans} products={products} warehouses={warehouses} {...props} />)
+const previewRow = (adjusted: string, extra: string): CustomerPlanRow => ({ ...plans[0], splits: plans[0].splits.map(split => ({ ...split, adjustedQtyTon: adjusted, extraQtyTon: extra })) })
+const defaultPreview = vi.fn().mockResolvedValue(previewRow('22.000', '2.000'))
+const renderControl = (props: Partial<ComponentProps<typeof PlanScenarioControl>> = {}) => render(<PlanScenarioControl canEdit customers={customers} onApply={vi.fn().mockResolvedValue(undefined)} onPreview={defaultPreview} plans={plans} products={products} warehouses={warehouses} {...props} />)
 
 describe('PlanScenarioControl', () => {
   it('shows a shared plan summary with actual customer, month, product and specification', async () => {
@@ -47,7 +49,7 @@ describe('PlanScenarioControl', () => {
     expect(inputFor('9月份')).toHaveValue('110.00')
     const firstPlan = inputFor('9月份').closest('section')
     expect(firstPlan).not.toBeNull()
-    expect(within(firstPlan!).getByText('22 吨')).toBeInTheDocument()
+    expect(await within(firstPlan!).findByText('22 吨')).toBeInTheDocument()
     expect(within(firstPlan!).getByText('2 吨')).toBeInTheDocument()
     await user.click(screen.getByRole('tab', { name: /示例乙/ }))
     await user.clear(inputFor('10月份')); await user.type(inputFor('10月份'), '175.5')
@@ -56,6 +58,80 @@ describe('PlanScenarioControl', () => {
       { planId: 'PLAN-1', amplificationPct: '110.00', expectedRevision: 3 },
       { planId: 'PLAN-2', amplificationPct: '175.50', expectedRevision: 8 },
     ]))
+  })
+
+  it('uses whole-package server previews and ignores an older draft response', async () => {
+    const user = userEvent.setup()
+    const pending = new Map<string, (row: CustomerPlanRow) => void>()
+    const onPreview = vi.fn((change: { amplificationPct: string }) => new Promise<CustomerPlanRow>(resolve => pending.set(change.amplificationPct, resolve)))
+    renderControl({ onPreview })
+    await user.click(trigger())
+    await user.clear(inputFor('9月份')); await user.type(inputFor('9月份'), '150')
+    await waitFor(() => expect(pending.has('150.00')).toBe(true))
+    expect(screen.queryByText('30 吨')).toBeInTheDocument() // original total only
+    expect(within(inputFor('9月份').closest('section')!).getAllByText('待确认')).toHaveLength(2)
+    await user.clear(inputFor('9月份')); await user.type(inputFor('9月份'), '160')
+    await waitFor(() => expect(pending.has('160.00')).toBe(true))
+    await act(async () => pending.get('160.00')!(previewRow('32.016', '12.016')))
+    expect(screen.getByText('32.016 吨')).toBeInTheDocument()
+    await act(async () => pending.get('150.00')!(previewRow('30.016', '10.016')))
+    expect(screen.queryByText('30.016 吨')).not.toBeInTheDocument()
+    expect(screen.getByText('32.016 吨')).toBeInTheDocument()
+    expect(onPreview).toHaveBeenLastCalledWith({ planId: 'PLAN-1', amplificationPct: '160.00', expectedRevision: 3 })
+  })
+
+  it('reuses pending and completed previews while editing another plan for the same customer', async () => {
+    const user = userEvent.setup()
+    let resolveFirst!: (row: CustomerPlanRow) => void
+    const onPreview = vi.fn((change: { planId: string }) => change.planId === 'PLAN-1'
+      ? new Promise<CustomerPlanRow>((resolve) => { resolveFirst = resolve })
+      : Promise.resolve({ ...plans[1], customerId: 'C1' }))
+    renderControl({ plans: [plans[0], { ...plans[1], customerId: 'C1' }], onPreview })
+    await user.click(trigger())
+    await user.clear(inputFor('9月份')); await user.type(inputFor('9月份'), '150')
+    await waitFor(() => expect(onPreview).toHaveBeenCalledTimes(1))
+    await user.clear(inputFor('10月份')); await user.type(inputFor('10月份'), '160')
+    await waitFor(() => expect(onPreview).toHaveBeenCalledTimes(2))
+    await act(async () => resolveFirst(previewRow('30.016', '10.016')))
+    expect(await screen.findByText('30.016 吨')).toBeInTheDocument()
+    await user.clear(inputFor('10月份')); await user.type(inputFor('10月份'), '170')
+    await waitFor(() => expect(onPreview).toHaveBeenCalledTimes(3))
+    expect(onPreview.mock.calls.filter(([change]) => change.planId === 'PLAN-1')).toHaveLength(1)
+    expect(screen.getByText('30.016 吨')).toBeInTheDocument()
+  })
+
+  it('limits distinct preview requests to four in flight during a bulk reset', async () => {
+    const user = userEvent.setup()
+    const manyPlans = Array.from({ length: 6 }, (_, index) => ({ ...plans[0], id: `BULK-${index}`, amplificationPct: '150.00' }))
+    const finish = new Map<string, (row: CustomerPlanRow) => void>()
+    let active = 0
+    let peak = 0
+    const onPreview = vi.fn((change: { planId: string }) => {
+      active += 1
+      peak = Math.max(peak, active)
+      return new Promise<CustomerPlanRow>((resolve) => finish.set(change.planId, (row) => { active -= 1; resolve(row) }))
+    })
+    renderControl({ plans: manyPlans, onPreview })
+    await user.click(trigger())
+    await user.click(screen.getByRole('button', { name: '全部恢复 100%' }))
+    await waitFor(() => expect(onPreview).toHaveBeenCalledTimes(4))
+    await act(async () => finish.get('BULK-0')!(manyPlans[0]))
+    await waitFor(() => expect(onPreview).toHaveBeenCalledTimes(5))
+    await act(async () => finish.get('BULK-1')!(manyPlans[1]))
+    await waitFor(() => expect(onPreview).toHaveBeenCalledTimes(6))
+    await act(async () => { for (let index = 2; index < 6; index += 1) finish.get(`BULK-${index}`)!(manyPlans[index]) })
+    expect(active).toBe(0)
+    expect(peak).toBe(4)
+  })
+
+  it('does not invent a numeric preview when the server rejects the draft', async () => {
+    const user = userEvent.setup()
+    renderControl({ onPreview: vi.fn().mockRejectedValue(new Error('stale revision')) })
+    await user.click(trigger())
+    await user.clear(inputFor('9月份')); await user.type(inputFor('9月份'), '150')
+    expect(await screen.findByText('预览读取失败，请重新输入比例或关闭后重试。')).toBeInTheDocument()
+    expect(within(inputFor('9月份').closest('section')!).getAllByText('待确认')).toHaveLength(2)
+    expect(inputFor('9月份')).toHaveValue('150')
   })
 
   it('keeps exact manual decimals and rejects the whole batch when any plan is invalid', async () => {

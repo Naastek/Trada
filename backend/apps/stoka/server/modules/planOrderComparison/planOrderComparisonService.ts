@@ -29,6 +29,8 @@ type PlanComparisonRow = {
   plan_start_date: unknown
   plan_end_date: unknown
   split_qty_ton: string
+  split_box_qty: number
+  box_weight_kg: string
   buffered_qty_ton: string
   product_name: string
   warehouse_name: string
@@ -256,6 +258,8 @@ export async function getPlanOrderComparison(pool: Queryable, query: Record<stri
             p.plan_start_date,
             p.plan_end_date,
             s.split_qty_ton,
+            s.split_box_qty,
+            product.box_weight_kg,
             s.buffered_qty_ton,
             product.product_name,
             warehouse.warehouse_name
@@ -282,6 +286,8 @@ export async function getPlanOrderComparison(pool: Queryable, query: Record<stri
       planStartDate,
       planEndDate,
       splitQtyTon: toNumber(row.split_qty_ton),
+      splitBoxQty: Number(row.split_box_qty),
+      packageWeightKg: Number(row.box_weight_kg),
       bufferedQtyTon: toNumber(row.buffered_qty_ton),
       horizon: null,
       lifecycleStatus: planEndDate < defaultToday ? 'expired' : planStartDate <= defaultToday ? 'in_progress' : 'not_started',

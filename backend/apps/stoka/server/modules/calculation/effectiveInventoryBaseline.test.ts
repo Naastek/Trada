@@ -228,6 +228,8 @@ describe('effective inventory baseline', () => {
       planStartDate: '2026-09-08',
       planEndDate: '2026-09-11',
       splitQtyTon: 40,
+      splitBoxQty: 4000,
+      packageWeightKg: 10,
       bufferedQtyTon: 40,
       amplificationPct: 100,
       horizon: null,
@@ -288,6 +290,7 @@ describe('effective inventory baseline', () => {
     const rows: PlanSupplyInputRow[] = [{
       splitId: 'SPLIT-B', planId: 'PLAN-B', customerId: 'CUST-B', warehouseId: 'WH-B', productId: 'SKU-B',
       planStartDate: '2026-09-07', planEndDate: '2026-09-13', splitQtyTon: 70, bufferedQtyTon: 70,
+      splitBoxQty: 7000, packageWeightKg: 10,
       amplificationPct: 100, horizon: null, lifecycleStatus: 'in_progress',
       remainingStartDate: '2026-09-07', remainingEndDate: '2026-09-13',
     }]

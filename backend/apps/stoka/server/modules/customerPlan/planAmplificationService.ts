@@ -37,6 +37,53 @@ export function parsePlanAmplificationChanges(value: unknown): PlanAmplification
   }).sort((left, right) => left.planId.localeCompare(right.planId))
 }
 
+/**
+ * Resolves the same virtual plan row used by the plan list, without mutating
+ * the persisted amplification ratio or triggering an automatic calculation.
+ */
+export async function previewPlanAmplification(
+  pool: Queryable,
+  user: CurrentUser | undefined,
+  change: PlanAmplificationChange,
+) {
+  const result = await pool.query<{
+    customer_id: string; amplification_revision: number
+  }>("select customer_id, amplification_revision from customer_plans where id = $1 and status = 'active'", [change.planId])
+  const current = result.rows[0]
+  if (!current) notFound('计划已失效或已从飞书删除，请刷新后重试')
+  await assertCanAccessCustomer(pool, user, current.customer_id)
+  assertPlanRevisionCanAdvance(Number(current.amplification_revision))
+  if (Number(current.amplification_revision) !== change.expectedRevision) {
+    throw new HttpError(409, '计划已被其他人或飞书同步更新，请刷新后重新调整；本次未应用任何修改。', {
+      code: 'STOKA_PLAN_AMPLIFICATION_CONFLICT', planId: change.planId,
+    })
+  }
+  const row = (await listCustomerPlans(pool, { planIds: [change.planId] }, {
+    amplificationOverrides: new Map([[change.planId, change.amplificationPct]]),
+  }))[0]
+  if (!row || row.status !== 'active') notFound('计划已失效或已从飞书删除，请刷新后重试')
+  await assertCanAccessCustomer(pool, user, row.customerId)
+  if (row.amplificationRevision !== change.expectedRevision) {
+    throw new HttpError(409, '计划已被其他人或飞书同步更新，请刷新后重新调整；本次未应用任何修改。', {
+      code: 'STOKA_PLAN_AMPLIFICATION_CONFLICT', planId: change.planId,
+    })
+  }
+  // The list reader makes several queries. Recheck the persisted plan after it
+  // completes so a concurrent sync cannot turn a stale virtual row into a 200.
+  const latestResult = await pool.query<{
+    customer_id: string; status: string; amplification_revision: number
+  }>('select customer_id, status, amplification_revision from customer_plans where id = $1', [change.planId])
+  const latest = latestResult.rows[0]
+  if (!latest || latest.status !== 'active') notFound('计划已失效或已从飞书删除，请刷新后重试')
+  await assertCanAccessCustomer(pool, user, latest.customer_id)
+  if (Number(latest.amplification_revision) !== change.expectedRevision) {
+    throw new HttpError(409, '计划已被其他人或飞书同步更新，请刷新后重新调整；本次未应用任何修改。', {
+      code: 'STOKA_PLAN_AMPLIFICATION_CONFLICT', planId: change.planId,
+    })
+  }
+  return row
+}
+
 // Caller owns the same transaction as automatic calculation and response assembly.
 export async function applyPlanAmplifications(client: Queryable, user: CurrentUser | undefined, changes: PlanAmplificationChange[]) {
   const locked = []

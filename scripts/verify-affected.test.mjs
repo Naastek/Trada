@@ -49,6 +49,7 @@ test('keeps an app-owned change inside that app', () => {
   const commands = commandText(createVerificationPlan(result, manifest))
   assert.equal(commands[1], 'npm run build:packages')
   assert.ok(commands.includes('npm run check:boundaries'))
+  assert.ok(commands.includes('node --test frontend/packages/ui/test/progressive-help.test.mjs'))
   assert.ok(commands.includes('npm --workspace ./frontend/apps/richer run test:run --if-present'))
   assert.ok(commands.includes('npm --workspace ./backend/apps/richer run build:workspace --if-present'))
   assert.ok(!commands.includes('npm --workspace ./backend/apps/richer run build --if-present'))
@@ -117,6 +118,16 @@ test('keeps documentation-only changes lightweight', () => {
 
   assert.equal(result.scope, 'docs')
   assert.deepEqual(commandText(createVerificationPlan(result, manifest)), ['git diff --check HEAD'])
+})
+
+test('checks copy policy when its normative instructions change', () => {
+  for (const file of ['AGENTS.md', 'docs/ui/trada-ui-design-system.md', 'docs/checklists/PR_REVIEW_CHECKLIST.md']) {
+    const result = classifyChangedFiles([file], manifest)
+    assert.deepEqual(commandText(createVerificationPlan(result, manifest)), [
+      'git diff --check HEAD',
+      'node --test frontend/packages/ui/test/progressive-help.test.mjs',
+    ])
+  }
 })
 
 test('treats executable ops docs and the affected verifier as full-scope tooling', () => {

@@ -14,6 +14,7 @@ import { logOperation } from '../operationLog/operationLogService.js'
 import { nonNegativeNumeric12Scale3, planningBufferPercent, positiveNumeric12Scale3, requiredCalendarDate } from '../shared/inputValidation.js'
 import { allocateRoundedProductQuantities, resolveProductQuantity } from '../shared/productQuantity.js'
 import { assertExpectedProductPackaging } from '../shared/productPackaging.js'
+import { planPackageShareInRange } from './planPackageSchedule.js'
 
 const postgresInt32Maximum = 2_147_483_647
 
@@ -40,6 +41,7 @@ type CustomerPlanRow = {
   planning_buffer_pct: string
   amplification_pct: string
   amplification_revision: number
+  package_weight_kg?: string
   total_buffered_qty_ton: string
   total_buffer_extra_qty_ton: string
   source: string
@@ -536,7 +538,11 @@ export async function updateCustomerPlan(pool: Queryable, userId: string | undef
   })
 }
 
-export async function listCustomerPlans(pool: Queryable, filters: Record<string, unknown>) {
+export async function listCustomerPlans(
+  pool: Queryable,
+  filters: Record<string, unknown>,
+  options: { amplificationOverrides?: ReadonlyMap<string, string | number> } = {},
+) {
   const clauses = ["p.status <> 'deleted'"]
   const params: unknown[] = []
   if (Array.isArray(filters.planIds)) {
@@ -562,8 +568,9 @@ export async function listCustomerPlans(pool: Queryable, filters: Record<string,
     }
   }
   const plans = await pool.query<CustomerPlanRow>(
-    `select p.*
+    `select p.*, product.box_weight_kg as package_weight_kg
      from customer_plans p
+     left join products product on product.id = p.product_id
      where ${clauses.join(' and ')}
      order by p.plan_start_date desc, p.created_at desc`,
     params,
@@ -603,6 +610,7 @@ export async function listCustomerPlans(pool: Queryable, filters: Record<string,
   )
   const orderedByPlan = new Map(orderedTotals.rows.map((row) => [row.plan_id, toNumber(row.ordered_qty)]))
   return plans.rows.map((row) => {
+    const amplificationPct = options.amplificationOverrides?.get(row.id) ?? Number(row.amplification_pct)
     const splits = splitsByPlan.get(row.id) ?? []
     const planStartDate = dateOnly(row.plan_start_date)
     const planEndDate = dateOnly(row.plan_end_date)
@@ -621,8 +629,10 @@ export async function listCustomerPlans(pool: Queryable, filters: Record<string,
       const coveredEnd = horizon && horizon > elapsedEnd ? horizon : elapsedEnd
       const comparisonEnd = coveredEnd < planEndDate ? coveredEnd : planEndDate
       if (comparisonEnd < planStartDate || totalDays <= 0) return
-      const comparisonDays = daysBetween(planStartDate, comparisonEnd) + 1
-      comparisonBaseline += toNumber(split.split_qty_ton) * (comparisonDays / totalDays)
+      comparisonBaseline += planPackageShareInRange({
+        planStartDate, planEndDate, splitBoxQty: Number(split.split_box_qty),
+        packageWeightKg: Number(row.package_weight_kg),
+      }, planStartDate, comparisonEnd).splitQtyTon
     })
     const orderedQty = orderedByPlan.get(row.id) ?? 0
     const dto = planDto(row, splits)
@@ -632,16 +642,22 @@ export async function listCustomerPlans(pool: Queryable, filters: Record<string,
         const remaining = derivePlanRemainingWindow({
           planStartDate, planEndDate, today: asOf, horizon: splitHorizons[index],
         })
+        const shares = remaining ? planPackageShareInRange({
+          planStartDate, planEndDate, splitBoxQty: Number(split.splitBoxQty),
+          packageWeightKg: Number(row.package_weight_kg), amplificationPct: Number(amplificationPct),
+          horizon: splitHorizons[index],
+        }, remaining.start, remaining.end) : { splitQtyTon: 0, bufferedQtyTon: 0 }
         return {
           ...split,
           remainingStartDate: remaining?.start ?? null,
           remainingEndDate: remaining?.end ?? null,
-          remainingQtyTon: toFixedTon(remaining && totalDays > 0
-            ? toNumber(split.splitQtyTon) * (daysBetween(remaining.start, remaining.end) + 1) / totalDays
-            : 0),
+          remainingQtyTon: toFixedTon(shares.splitQtyTon),
+          adjustedQtyTon: toFixedTon(shares.bufferedQtyTon),
+          extraQtyTon: toFixedTon(shares.bufferedQtyTon - shares.splitQtyTon),
         }
       }),
       lifecycleStatus: derivePlanLifecycleStatus({ planStartDate, planEndDate, horizon: orderHorizon, today: asOf }),
+      amplificationPct: Number(amplificationPct).toFixed(2),
       orderHorizon,
       orderedQtyTon: toFixedTon(orderedQty),
       orderFillRatePct: comparisonBaseline > 0.0005
@@ -664,7 +680,7 @@ export async function listPlanWeeklyDemandRows(
       warehouse_id: point.warehouseId,
       product_id: point.productId,
       demand_date: point.demandDate,
-      quantity_ton: toFixedTon(point.bufferedQtyTon),
+      quantity_ton: point.bufferedQtyTon.toFixed(6),
       source_tier: 'customer_plan',
       source_demand_id: point.demandId,
       source_demand_ids: [point.splitId],
@@ -687,6 +703,8 @@ export type PlanSupplyInputRow = {
   planStartDate: string
   planEndDate: string
   splitQtyTon: number
+  splitBoxQty: number
+  packageWeightKg: number
   bufferedQtyTon: number
   amplificationPct?: number
   horizon: string | null
@@ -800,6 +818,8 @@ export async function listPlanSupplyInputs(
     plan_start_date: unknown
     plan_end_date: unknown
     split_qty_ton: string
+    split_box_qty: number
+    box_weight_kg: string
     buffered_qty_ton: string
     amplification_pct: string
     customer_name?: string
@@ -814,6 +834,8 @@ export async function listPlanSupplyInputs(
             to_char(p.plan_start_date, 'YYYY-MM-DD') as plan_start_date,
             to_char(p.plan_end_date, 'YYYY-MM-DD') as plan_end_date,
             s.split_qty_ton,
+            s.split_box_qty,
+            product.box_weight_kg,
             s.buffered_qty_ton,
             p.amplification_pct,
             c.customer_name,
@@ -850,6 +872,8 @@ export async function listPlanSupplyInputs(
       planStartDate,
       planEndDate,
       splitQtyTon: toNumber(row.split_qty_ton),
+      splitBoxQty: Number(row.split_box_qty),
+      packageWeightKg: Number(row.box_weight_kg),
       // Historical reserve fields remain stored, but never contribute to runtime demand.
       bufferedQtyTon: toNumber(row.split_qty_ton),
       amplificationPct: toNumber(row.amplification_pct),
@@ -874,8 +898,6 @@ export function expandPlanSupplyDemands(
     if (!row.remainingStartDate || !row.remainingEndDate) continue
     const totalDays = daysBetween(row.planStartDate, row.planEndDate) + 1
     if (totalDays <= 0) continue
-    const splitRate = row.splitQtyTon / totalDays
-    const amplifiedRate = splitRate * (row.amplificationPct ?? 100) / 100
 
     if (planModel === 'daily_linear') {
       const outputStart = outputWindow.outputFrom && outputWindow.outputFrom > row.remainingStartDate
@@ -885,6 +907,7 @@ export function expandPlanSupplyDemands(
         ? outputWindow.outputTo
         : row.remainingEndDate
       for (let cursor = outputStart; cursor <= outputEnd; cursor = addDays(cursor, 1)) {
+        const share = planPackageShareInRange(row, cursor, cursor)
         points.push({
           demandId: pointId(row, planModel, cursor),
           splitId: row.splitId,
@@ -894,8 +917,8 @@ export function expandPlanSupplyDemands(
           demandDate: cursor,
           weekStart: startOfIsoWeek(cursor),
           weekEnd: endOfIsoWeek(cursor),
-          bufferedQtyTon: amplifiedRate,
-          splitQtyTon: splitRate,
+          bufferedQtyTon: share.bufferedQtyTon,
+          splitQtyTon: share.splitQtyTon,
         })
       }
       continue
@@ -909,7 +932,7 @@ export function expandPlanSupplyDemands(
         ? outputWindow.outputFrom
         : cursor
       if (segmentStart <= remainingSegmentEnd && (!outputWindow.outputTo || segmentStart <= outputWindow.outputTo)) {
-        const segmentDays = daysBetween(segmentStart, remainingSegmentEnd) + 1
+        const share = planPackageShareInRange(row, segmentStart, remainingSegmentEnd)
         points.push({
           demandId: pointId(row, planModel, segmentStart),
           splitId: row.splitId,
@@ -919,8 +942,8 @@ export function expandPlanSupplyDemands(
           demandDate: segmentStart,
           weekStart: startOfIsoWeek(segmentStart),
           weekEnd,
-          bufferedQtyTon: amplifiedRate * segmentDays,
-          splitQtyTon: splitRate * segmentDays,
+          bufferedQtyTon: share.bufferedQtyTon,
+          splitQtyTon: share.splitQtyTon,
         })
       }
       cursor = addDays(weekEnd, 1)

@@ -4,7 +4,7 @@ import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { replaceSearchParams } from '@trada/shared/navigationState'
 import { readSupplyDemandNavigationContext, writeSupplyDemandNavigationContext } from './supplyDemandNavigation'
-import { User } from './types'
+import { type CustomerPlanRow, User } from './types'
 import { navGroups, defaultActiveViewForUser, APP_SWITCH_OPTIONS, canAccessNavItem, canAccessView, hasStokaPermission, readStoredActiveView, readWorkbenchSubview, writeStoredActiveView, type WorkbenchSubview } from './navigation'
 import {
   requestErrorStatus,
@@ -287,6 +287,12 @@ function StokaWorkspace({
     clearRetiredScenario()
     window.addEventListener('popstate', clearRetiredScenario)
     return () => window.removeEventListener('popstate', clearRetiredScenario)
+  }, [])
+
+  const previewPlanAmplification = useCallback(async (change: { planId: string; amplificationPct: string; expectedRevision: number }) => {
+    const query = new URLSearchParams({ amplificationPct: change.amplificationPct, expectedRevision: String(change.expectedRevision) })
+    const result = await requestJson<{ row: CustomerPlanRow }>(`/api/plan-amplifications/${encodeURIComponent(change.planId)}/preview?${query}`)
+    return result.row
   }, [])
 
   async function applyPlanAmplifications(items: Array<{ planId: string; amplificationPct: string; expectedRevision: number }>) {
@@ -825,7 +831,7 @@ function StokaWorkspace({
         {(hasStokaPermission(user, 'entry.demands.read', [...CUSTOMER_OPERATION_ROLES]) || canAccessView('full_matrix', user)) ? (
           <PlanScenarioControl customers={data.customers} products={data.products} warehouses={data.warehouses}
             editorRequest={planEditorRequest}
-            plans={data.customerPlans} canEdit={hasStokaPermission(user, 'entry.demands.write', [...CUSTOMER_OPERATION_ROLES])} onApply={applyPlanAmplifications}
+            plans={data.customerPlans} canEdit={hasStokaPermission(user, 'entry.demands.write', [...CUSTOMER_OPERATION_ROLES])} onApply={applyPlanAmplifications} onPreview={previewPlanAmplification}
             loading={loading} loadError={loadError || planLoadError} onReload={() => { void (loadError ? reload() : refreshSharedPlans()) }} />
         ) : null}
         <StokaFeishuFloatingSync user={user} onSynced={reload} />

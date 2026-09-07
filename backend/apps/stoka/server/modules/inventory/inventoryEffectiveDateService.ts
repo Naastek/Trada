@@ -206,7 +206,12 @@ export async function correctInventoryEffectiveDates(
     lockedRows.push(row)
   }
 
-  const corrections: Array<{ row: LockedInventory; supersededSnapshotId: string | null; legacySnapshotMissing: boolean }> = []
+  const corrections: Array<{
+    row: LockedInventory
+    supersededSnapshotId: string | null
+    legacySnapshotMissing: boolean
+    retainedHistorySnapshotId: string | null
+  }> = []
   for (const row of lockedRows) {
     const activeSnapshotResult = await client.query<ActiveSnapshot>(
       `select id,
@@ -237,20 +242,16 @@ export async function correctInventoryEffectiveDates(
       if (Number(history.rows[0]?.count ?? 0) > 0) {
         throw new HttpError(409, '库存历史快照已被替代，请刷新后核对')
       }
-      corrections.push({ row, supersededSnapshotId: null, legacySnapshotMissing: true })
+      corrections.push({ row, supersededSnapshotId: null, legacySnapshotMissing: true, retainedHistorySnapshotId: null })
       continue
     }
     const snapshotBalanceDate = activeSnapshot.balance_date ? dateOnly(activeSnapshot.balance_date) : null
     const sourceMatches = activeSnapshot.source === row.update_source
       || (activeSnapshot.source === 'manual_date_correction'
         && await isCorrectionSnapshotForInventory(client, activeSnapshot.id, row.id))
-    if (
-      snapshotBalanceDate !== (row.balance_date ? dateOnly(row.balance_date) : null)
-      || !sameSnapshotQuantities(activeSnapshot, row)
-      || !sourceMatches
-    ) {
-      throw new HttpError(409, '库存历史快照与当前库存不一致，请刷新后核对')
-    }
+    const currentBalanceDate = row.balance_date ? dateOnly(row.balance_date) : null
+    const matchesCurrent = snapshotBalanceDate === currentBalanceDate
+      && sameSnapshotQuantities(activeSnapshot, row) && sourceMatches
     const shipmentReference = await client.query<{ exists: number }>(
       'select 1 as exists from shipments where inventory_entry_snapshot_id = $1 limit 1',
       [activeSnapshot.id],
@@ -258,11 +259,34 @@ export async function correctInventoryEffectiveDates(
     if (shipmentReference.rows[0]) {
       throw new HttpError(409, '该库存快照已用于实际入库，不能修改有效日期')
     }
-    corrections.push({ row, supersededSnapshotId: activeSnapshot.id, legacySnapshotMissing: false })
+    if (!matchesCurrent) {
+      // Compare stored timestamps in PostgreSQL so sub-millisecond ordering is
+      // not lost through the pg driver's JavaScript Date conversion.
+      const chronology = await client.query<{ predates_inventory_update: boolean }>(
+        `select s.snapshot_at < i.update_time as predates_inventory_update
+         from inventory_snapshots s join inventories i on i.id = $2
+         where s.id = $1`,
+        [activeSnapshot.id, row.id],
+      )
+      // A strictly older balance is historical evidence, not the current row's
+      // snapshot. Preserve it verbatim and anchor the correction to the locked
+      // current inventory instead. Never search backwards for a convenient match.
+      const isEarlierHistory = sourceMatches && snapshotBalanceDate && currentBalanceDate
+        && snapshotBalanceDate < currentBalanceDate && snapshotBalanceDate < balanceDate
+        && chronology.rows[0]?.predates_inventory_update === true
+      if (!isEarlierHistory) {
+        throw new HttpError(409, '库存历史快照与当前库存不一致，无法安全关联；请联系管理员核对历史记录')
+      }
+      corrections.push({
+        row, supersededSnapshotId: null, legacySnapshotMissing: false, retainedHistorySnapshotId: activeSnapshot.id,
+      })
+      continue
+    }
+    corrections.push({ row, supersededSnapshotId: activeSnapshot.id, legacySnapshotMissing: false, retainedHistorySnapshotId: null })
   }
 
   const correctedRows = []
-  for (const { row, supersededSnapshotId, legacySnapshotMissing } of corrections) {
+  for (const { row, supersededSnapshotId, legacySnapshotMissing, retainedHistorySnapshotId } of corrections) {
     const oldBalanceDate = row.balance_date ? dateOnly(row.balance_date) : null
     await client.query(
       `update inventories
@@ -314,6 +338,7 @@ export async function correctInventoryEffectiveDates(
         inventorySnapshotId: snapshotId,
         supersededSnapshotId,
         legacySnapshotMissing,
+        retainedHistorySnapshotId,
       },
       reason,
     })
@@ -326,6 +351,7 @@ export async function correctInventoryEffectiveDates(
       inventorySnapshotId: snapshotId,
       supersededSnapshotId,
       legacySnapshotMissing,
+      retainedHistorySnapshotId,
     })
   }
   return correctedRows

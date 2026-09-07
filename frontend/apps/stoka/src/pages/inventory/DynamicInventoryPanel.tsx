@@ -147,7 +147,7 @@ export function DynamicInventoryPanel({ data, planModel = DEFAULT_PLAN_MODEL }: 
     },
   }))]
   return <Stack>
-    <Panel title="动态库存" hint="以各仓日终盘点的可用库存为基准，从次日起推演；负数表示预测缺口。单位：吨。">
+    <Panel title="动态库存" hint="单位：吨；负数表示预测缺口。" titleHint="以各仓日终盘点的可用库存为基准，从次日起推演。">
       <FilterGrid>
         <SelectField label="产品 / SKU" required wrapOptionLabels value={productId} onChange={(value) => change({ productId: value })} options={products.map((product) => ({ value: product.id, label: product.product_name }))} />
         <SelectField label="推演范围" required value={String(state.days)} onChange={(value) => change({ days: value === '90' ? 90 : value === '60' ? 60 : 30 })} options={[30, 60, 90].map((days) => ({ value: String(days), label: `未来 ${days} 天` }))} sortOptions={false} />
@@ -195,7 +195,7 @@ export function DynamicInventoryPanel({ data, planModel = DEFAULT_PLAN_MODEL }: 
             {firstShortage ? <Button onClick={() => selectDate(firstShortage.date)}>{warehouse?.name}首次缺口 · {firstShortage.date}</Button> : null}
           </PageActions>
         </Panel>
-        <Panel title={state.mode === 'snapshot' ? `${date} · 各仓动态库存` : '各仓周期余量'} hint="点击仓库或余量查看走势与来源；日期切换不会重新起算库存。">
+        <Panel title={state.mode === 'snapshot' ? `${date} · 各仓动态库存` : '各仓周期余量'} titleHint="点击仓库或余量查看走势与来源；日期切换不会重新起算库存。">
           <SegmentedControl label="库存展示方式" value={state.mode} onChange={(value) => change({ mode: value as DynamicViewState['mode'] })} options={[{ value: 'snapshot', label: '所选日期' }, { value: 'day', label: '按日表格' }, { value: 'week', label: '按周表格' }]} />
           <DataTable ariaLabel="各仓动态库存表" rows={rows} columns={(state.mode === 'snapshot' ? snapshotColumns : matrixColumns) as DataTableColumn[]} />
           {state.mode === 'week' ? <p className="dynamic-inventory__metadata">每格为所示周期最后一天余量；“曾有缺口”保留周内断供提示，首尾周可能不足七天。</p> : null}

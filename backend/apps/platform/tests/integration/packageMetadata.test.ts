@@ -24,7 +24,7 @@ describe('PassAuth package metadata', () => {
     )
     expect(rootPackage.scripts?.['test:ops']).toBe('npm run test:ops:core && npm run test:packages')
     expect(rootPackage.scripts?.['test:platform']).toBe(
-      'node frontend/apps/platform/static/index.test.mjs && node docs/ops/nginx-trada-dual-app.test.mjs && node docs/ops/stoka-compose-topology.test.mjs && node --test --test-concurrency=1 scripts/ops/check-compat-retirement-gates.test.mjs && npm run test:delete-auth && npm --workspace ./backend/apps/platform run test:run && npm --workspace ./frontend/apps/platform run test:run',
+      'node frontend/apps/platform/static/index.test.mjs && node docs/ops/nginx-trada-dual-app.test.mjs && node docs/ops/stoka-compose-topology.test.mjs && node --test docs/ops/stoka-static-bindmount.test.mjs && node --test --test-concurrency=1 scripts/ops/check-compat-retirement-gates.test.mjs && npm run test:delete-auth && npm --workspace ./backend/apps/platform run test:run && npm --workspace ./frontend/apps/platform run test:run',
     )
     expect(platformPackage.scripts?.['test:run']).toBe('vitest run --fileParallelism=false')
   })

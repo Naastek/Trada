@@ -15,6 +15,7 @@ import {
   type PlanModel,
   type PlanSupplyInputRow,
 } from '../customerPlan/customerPlanService.js'
+import { listOrderCoverageOrders } from '../actualPickup/actualPickupService.js'
 import { getConsumptionRate } from '../inventory/inventoryService.js'
 import { getCalculationFreshness } from '../calculation/calculationFreshness.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
@@ -280,13 +281,8 @@ export function parsePlanScenario(value: unknown, options: { includeBaseline?: b
   return normalized
 }
 
-function savedPlanShares(
-  row: PlanSupplyInputRow,
-  splitShare: number,
-) {
-  const factor = (row.amplificationPct ?? 100) / 100
-  const plannedQty = splitShare * factor
-  // 已保存的逐计划倍率是唯一放大来源；不叠加旧预留或客户端 URL 倍率。
+function savedPlanShares(plannedQty: number) {
+  // 整包装分配器已应用逐计划倍率和期末补偿，不能再次按倍率推导。
   const bufferedQty = plannedQty
   return { plannedQty, bufferedQty }
 }
@@ -681,8 +677,8 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
     planModel,
     from: eventFrom,
     to,
-    add: (row, date, splitShare) => {
-      const shares = savedPlanShares(row, splitShare)
+    add: (row, date, _splitShare, bufferedShare) => {
+      const shares = savedPlanShares(bufferedShare)
       plannedByDate.set(date, (plannedByDate.get(date) ?? 0) + shares.plannedQty)
       bufferedByDate.set(date, (bufferedByDate.get(date) ?? 0) + shares.bufferedQty)
       const bucketKey = `${row.warehouseId}::${row.productId}`
@@ -695,33 +691,29 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
     },
   })
 
-  const pickupParams: unknown[] = [productId, eventFrom, to]
-  const pickupFilters: string[] = []
-  addProductScopeFilter(pickupParams, pickupFilters, 'ap.product_id', scopedProductIds)
-  if (warehouseId) {
-    pickupParams.push(warehouseId)
-    pickupFilters.push(`warehouse_id = $${pickupParams.length}`)
-  }
-  if (customerId) {
-    pickupParams.push(customerId)
-    pickupFilters.push(`ap.customer_id = $${pickupParams.length}`)
-  } else if (customerIds.length) {
-    addListFilter(pickupParams, pickupFilters, 'ap.customer_id', customerIds)
-  }
-  const pickupFilterClause = pickupFilters.length ? `and ${pickupFilters.join(' and ')}` : ''
-  const orderRows = await pool.query<SkuTrendOrderContributorRow>(
-    `select ap.id, ap.customer_id, ap.warehouse_id, ap.product_id, c.customer_name, to_char(ap.outbound_date, 'YYYY-MM-DD') as date, ap.qty_ton,
-            ap.box_qty, ap.status, ap.source, ap.remark, ap.created_at
-     from actual_pickups ap
-     join customers c on c.id = ap.customer_id
-     where ($1::text is null or ap.product_id = $1)
-       and ap.status = 'posted'
-       and ap.outbound_date >= $2
-       and ap.outbound_date <= $3
-       ${pickupFilterClause}
-     order by ap.outbound_date, c.customer_name, ap.created_at, ap.id`,
-    pickupParams,
-  )
+  // Keep the contributor rows on the same active customer/product binding
+  // contract as every other forecast reader.  The shared reader first
+  // determines eligible order IDs; the follow-up query only enriches those
+  // IDs with source-detail fields for the trend response.
+  const eligibleOrders = await listOrderCoverageOrders(pool, {
+    today: eventFrom,
+    to,
+    customerIds: customerId ? [customerId] : customerIds.length ? customerIds : undefined,
+    warehouseIds: warehouseId ? [warehouseId] : undefined,
+    productIds: productId ? [productId] : scopedProductIds ?? undefined,
+  })
+  const orderRows = eligibleOrders.length
+    ? await pool.query<SkuTrendOrderContributorRow>(
+        `select ap.id, ap.customer_id, ap.warehouse_id, ap.product_id, c.customer_name,
+                to_char(ap.outbound_date, 'YYYY-MM-DD') as date, ap.qty_ton,
+                ap.box_qty, ap.status, ap.source, ap.remark, ap.created_at
+         from actual_pickups ap
+         join customers c on c.id = ap.customer_id
+         where ap.id in (${eligibleOrders.map((_, index) => `$${index + 1}`).join(', ')})
+         order by ap.outbound_date, c.customer_name, ap.created_at, ap.id`,
+        eligibleOrders.map((order) => order.id),
+      )
+    : { rows: [] as SkuTrendOrderContributorRow[] }
   const customerOrdersByDate = new Map<string, Array<{
     id: string
     customerId: string
@@ -1004,19 +996,37 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
     orderParams,
   )
 
-  const planRows = (await listPlanSupplyInputs(pool, {
-    today,
+  const inventories = await pool.query<FullMatrixDetailInventoryRow>(
+    `select id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton,
+            safety_stock_qty_ton, to_char(balance_date, 'YYYY-MM-DD') as balance_date, update_source, update_time, status
+     from inventories
+     where product_id = $1
+       and warehouse_id = $2
+       and status = 'normal'
+     order by update_time desc, id`,
+    [productId, warehouseId],
+  )
+  const balanceDate = inventories.rows
+    .map((row) => row.balance_date ? dateOnly(row.balance_date) : null)
+    .find((date): date is string => hasUsableInventoryBaselineDate(date, today)) ?? null
+  const inventoryBaselineStart = balanceDate ? addDays(balanceDate, 1) : null
+  const sourceFrom = inventoryBaselineStart && inventoryBaselineStart < from ? inventoryBaselineStart : from
+  const planRows = clipPlanRowsToInventoryBaselines(await listPlanSupplyInputs(pool, {
+    // Match the parent matrix: derive the remaining window from the earliest
+    // needed replay date, then clip this warehouse/SKU at its physical D+1.
+    today: inventoryBaselineStart ? sourceFrom : today,
     customerId: customerId ?? undefined,
     productId,
     warehouseId,
     validOnly: true,
-  })).filter((row) => !customerIds.length || customerIds.includes(row.customerId))
+  }), new Map([[`${warehouseId}::${productId}`, balanceDate]]), today)
+    .filter((row) => !customerIds.length || customerIds.includes(row.customerId))
   const planRowsBySplit = new Map(planRows.map((row) => [row.splitId, row]))
   const plans = expandPlanSupplyDemands(planRows, planModel).flatMap((point) => {
     if (point.demandDate < from || point.demandDate > to) return []
     const row = planRowsBySplit.get(point.splitId)
     if (!row) return []
-    const scenarioShares = savedPlanShares(row, point.splitQtyTon)
+    const scenarioShares = savedPlanShares(point.bufferedQtyTon)
     return [{
       splitId: row.splitId,
       planId: row.planId,
@@ -1039,17 +1049,6 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
       bufferedQtyTon: toFixedTon(row.bufferedQtyTon),
     }]
   })
-
-  const inventories = await pool.query<FullMatrixDetailInventoryRow>(
-    `select id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton,
-            safety_stock_qty_ton, to_char(balance_date, 'YYYY-MM-DD') as balance_date, update_source, update_time, status
-     from inventories
-     where product_id = $1
-       and warehouse_id = $2
-       and status = 'normal'
-     order by update_time desc, id`,
-    [productId, warehouseId],
-  )
 
   const shipments = await pool.query<FullMatrixDetailShipmentRow>(
     `select id, shipment_code, quantity_ton, to_char(eta, 'YYYY-MM-DD') as eta,
@@ -1405,7 +1404,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
     planModel,
     from: sourceFrom,
     to,
-    add: (planRow, date, splitShare) => {
+    add: (planRow, date, _splitShare, bufferedShare) => {
       const product = productMetaById.get(planRow.productId)
       const warehouse = warehouseMetaById.get(planRow.warehouseId)
       if (!product || !warehouse) return
@@ -1417,7 +1416,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
         warehouseCode: warehouse.warehouse_code,
         warehouseName: warehouse.warehouse_name,
       })
-      const scenarioShares = savedPlanShares(planRow, splitShare)
+      const scenarioShares = savedPlanShares(bufferedShare)
       const periodKey = periodKeyForDate(date, periods)
       if (date >= from && periodKey) {
         row.cells[periodKey].plannedQty += scenarioShares.plannedQty

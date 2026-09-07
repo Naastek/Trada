@@ -7,6 +7,7 @@ import { useConfirmDialog } from '@trada/ui/surfaces'
 import { useXlsxImport } from '../../hooks/useXlsxImport'
 import { ton } from '../../utils/format'
 import { defaultInventoryEffectiveDate } from './inventoryEffectiveDate'
+import './InventoryTransitImportModal.css'
 
 type ImportTemplate = { id: string; name: string; isDefault: boolean }
 
@@ -135,7 +136,6 @@ export function InventoryTransitImportModal({
       <Modal className="inventory-transit-import-modal" title="上传库存与在途数据" open={open} onClose={onClose}>
         <>
           <HelpTip label="库存与在途导入说明" content="每周二上传完整文件，选择后自动预检，确认后才更新库存与本期在途。计划年份用于计算到港周，对应周日可入仓发货。" />
-          <FormSummary>库存有效日期表示该日结束时的盘点库存，默认北京时间昨天。例如 9 月 2 日晚的库存填写 9 月 2 日；上传旧报表时请改为实际盘点日期。同批在途使用此报表日期，系统另行记录上传时间。</FormSummary>
           {message ? <FormSummary tone="errors">{message}</FormSummary> : null}
           <ImportForm
             file={importFlow.file}
@@ -155,7 +155,19 @@ export function InventoryTransitImportModal({
             utilityActions={(
               <>
                 <SelectField ariaLabel="导入模板" label="导入模板" value={templateId} onChange={setTemplateId} options={templateOptions} required disabled={importFlow.busy || !templates.length} sortOptions={false} />
-                <label className="field"><span>库存有效日期</span><DateInput ariaLabel="库存有效日期" value={snapshotDate} onChange={changeSnapshotDate} required disabled={importFlow.busy} /></label>
+                <div className="field">
+                  <div className="inventory-import-date-label">
+                    <span>库存有效日期</span>
+                    <HelpTip label="库存有效日期填写说明" content={(
+                      <div className="inventory-import-date-help">
+                        <span>表示该日结束时的盘点库存，默认选择北京时间昨天。</span>
+                        <span>例如 <strong>9 月 2 日晚</strong>盘点请填 <strong>9 月 2 日</strong>；上传旧报表请改为实际盘点日期。</span>
+                        <span>同批在途将沿用此报表日期，系统会另行记录上传时间。</span>
+                      </div>
+                    )} />
+                  </div>
+                  <DateInput ariaLabel="库存有效日期" value={snapshotDate} onChange={changeSnapshotDate} required disabled={importFlow.busy} />
+                </div>
                 <label className="field"><span>计划年份</span><input aria-label="计划年份" disabled={importFlow.busy} inputMode="numeric" max={9999} min={2000} required type="number" value={scheduleYear} onChange={(event) => setScheduleYear(event.target.value)} /></label>
               </>
             )}

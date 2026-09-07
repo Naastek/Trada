@@ -28,7 +28,7 @@ function displayTon(value: string | undefined) {
   return Number.isFinite(number) ? `${number.toLocaleString('zh-CN', { maximumFractionDigits: 3 })} 吨` : '待确认'
 }
 
-function sumPlanSplit(plan: CustomerPlanRow, field: 'remainingQtyTon' | 'bufferExtraQtyTon') {
+function sumPlanSplit(plan: CustomerPlanRow, field: 'remainingQtyTon' | 'adjustedQtyTon' | 'extraQtyTon') {
   if (!plan.splits.length || plan.splits.some((split) => split[field] === undefined)) return undefined
   return String(plan.splits.reduce((total, split) => total + Number(split[field]), 0))
 }
@@ -52,14 +52,6 @@ function snapshotPlans(plans: CustomerPlanRow[]): Record<string, DraftRow> {
   }]))
 }
 
-function adjustedPlanAmount(remaining: string | undefined, amplificationPct: string) {
-  const normalized = normalizedPercent(amplificationPct)
-  if (remaining === undefined || normalized === null) return { adjusted: undefined, extra: undefined }
-  const baseline = Number(remaining)
-  const ratio = Number(normalized)
-  if (!Number.isFinite(baseline) || !Number.isFinite(ratio)) return { adjusted: undefined, extra: undefined }
-  return { adjusted: String(baseline * ratio / 100), extra: String(baseline * (ratio - 100) / 100) }
-}
 
 function warehouseSummary(plan: CustomerPlanRow, warehouses: WarehouseRow[]) {
   const names = new Map(warehouses.map((warehouse) => [warehouse.id, warehouse.warehouse_name]))
@@ -77,6 +69,7 @@ export function PlanScenarioControl({
   loadError,
   onReload,
   onApply,
+  onPreview,
   editorRequest,
 }: {
   customers: Customer[]
@@ -88,6 +81,7 @@ export function PlanScenarioControl({
   loadError?: string
   onReload?: () => void
   onApply: (changes: PlanChange[]) => Promise<void>
+  onPreview?: (change: PlanChange) => Promise<CustomerPlanRow>
   /** Opens the shared editor from another Stoka workspace without duplicating its settings UI. */
   editorRequest?: PlanScenarioEditorRequest
 }) {
@@ -98,6 +92,9 @@ export function PlanScenarioControl({
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [saveError, setSaveError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [previews, setPreviews] = useState<Record<string, { pct: string; row?: CustomerPlanRow; failed?: boolean }>>({})
+  const previewRequests = useRef(new Map<string, Promise<CustomerPlanRow>>())
+  const previewLanes = useRef({ next: 0, tails: Array.from({ length: 4 }, () => Promise.resolve()) })
   const [activeCustomerId, setActiveCustomerId] = useState<string | null>(null)
   const [focusVersion, setFocusVersion] = useState(0)
   const id = useId()
@@ -143,6 +140,8 @@ export function PlanScenarioControl({
       if (target) setActiveCustomerId(target.customerId)
       return
     }
+    previewRequests.current.clear()
+    setPreviews({})
     setEditingPlans(sortedPlans)
     setDraft(snapshotPlans(sortedPlans))
     setErrors({})
@@ -223,7 +222,33 @@ export function PlanScenarioControl({
       count: customerPlans.length,
     }))
   }, [customerById, editingPlans])
-  const displayedPlans = editingPlans.filter((plan) => plan.customerId === (activeCustomerId ?? customerTabs[0]?.customerId))
+  const displayedPlans = useMemo(() => editingPlans.filter((plan) => plan.customerId === (activeCustomerId ?? customerTabs[0]?.customerId)), [activeCustomerId, customerTabs, editingPlans])
+  useEffect(() => {
+    if (!editorOpen || !onPreview) return
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      for (const plan of displayedPlans) {
+        const current = draft[plan.id]
+        const pct = current && normalizedPercent(current.amplificationPct)
+        if (!pct || Number(pct) === Number(current.originalPct)) continue
+        const key = JSON.stringify([plan.id, pct, current.expectedRevision])
+        let pending = previewRequests.current.get(key)
+        if (!pending) {
+          const lane = previewLanes.current.next++ % previewLanes.current.tails.length
+          pending = previewLanes.current.tails[lane].then(() => onPreview({ planId: plan.id, amplificationPct: pct, expectedRevision: current.expectedRevision }))
+          previewLanes.current.tails[lane] = pending.then(() => undefined, () => undefined)
+          previewRequests.current.set(key, pending)
+        }
+        void pending
+          .then((row) => { if (!cancelled) setPreviews((previous) => ({ ...previous, [plan.id]: { pct, row } })) })
+          .catch(() => {
+            if (previewRequests.current.get(key) === pending) previewRequests.current.delete(key)
+            if (!cancelled) setPreviews((previous) => ({ ...previous, [plan.id]: { pct, failed: true } }))
+          })
+      }
+    }, 200)
+    return () => { cancelled = true; window.clearTimeout(timer) }
+  }, [displayedPlans, draft, editorOpen, onPreview])
 
   return <>
     <FloatingAction
@@ -283,10 +308,18 @@ export function PlanScenarioControl({
           const product = productById.get(plan.productId)
           const current = draft[plan.id]?.amplificationPct ?? String(plan.amplificationPct ?? '100.00')
           const remaining = sumPlanSplit(plan, 'remainingQtyTon')
-          const adjusted = adjustedPlanAmount(remaining, current)
+          const normalized = normalizedPercent(current)
+          const isSaved = normalized !== null && Number(normalized) === Number(plan.amplificationPct ?? 100)
+          const preview = previews[plan.id]?.pct === normalized ? previews[plan.id] : undefined
+          const amountPlan = isSaved ? plan : preview?.row
+          const adjusted = {
+            adjusted: amountPlan ? sumPlanSplit(amountPlan, 'adjustedQtyTon') : undefined,
+            extra: amountPlan ? sumPlanSplit(amountPlan, 'extraQtyTon') : undefined,
+          }
           return <section className="stoka-plan-scenario-editor__row" key={plan.id}>
             <div className="stoka-plan-scenario-editor__identity"><span>{formatPlanPeriod(plan.planStartDate, plan.planEndDate)} · {product?.product_name ?? '产品待确认'}{product ? ` · ${productSpecification(product) || '规格待确认'}` : ''}</span><small>仓库：{warehouseSummary(plan, warehouses)}</small></div>
             <dl className="stoka-plan-scenario-editor__amounts"><div><dt>原始计划</dt><dd>{displayTon(plan.totalQtyTon)}</dd></div><div><dt>剩余计划</dt><dd>{displayTon(remaining)}</dd></div><div><dt>调整后剩余</dt><dd>{displayTon(adjusted.adjusted)}</dd></div><div><dt>放大新增</dt><dd>{displayTon(adjusted.extra)}</dd></div></dl>
+            {!isSaved && preview?.failed ? <ErrorState message="预览读取失败，请重新输入比例或关闭后重试。" /> : null}
             <div className="stoka-plan-scenario-editor__input"><span className="stoka-plan-scenario-editor__input-label">计划放大比例</span><div className="stoka-plan-scenario-editor__stepper"><IconButton disabled={!canEdit || saving} icon={<Minus aria-hidden="true" size={15} />} label="计划放大减少 10%" onClick={() => setPlanPercent(plan.id, stepPercent(current, -1), draft[plan.id])} /><Field disabled={!canEdit || saving} highlight={Boolean(errors[plan.id])} id={`${id}-${plan.id}`} inputMode="decimal" label={`${customer?.customer_name ?? '客户'} ${formatPlanPeriod(plan.planStartDate, plan.planEndDate)}计划放大比例（%）`} onChange={(value) => setPlanPercent(plan.id, value, draft[plan.id])} value={current} /><IconButton disabled={!canEdit || saving} icon={<Plus aria-hidden="true" size={15} />} label="计划放大增加 10%" onClick={() => setPlanPercent(plan.id, stepPercent(current, 1), draft[plan.id])} /></div>{errors[plan.id] ? <small className="stoka-plan-scenario-editor__error">{errors[plan.id]}</small> : null}</div>
           </section>
         })}</div></ScrollArea>

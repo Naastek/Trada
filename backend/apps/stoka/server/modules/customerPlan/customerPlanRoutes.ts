@@ -10,7 +10,7 @@ import {
   getForecastWarningsForCustomerPlans,
 } from '../warehouseInventory/warehouseInventoryService.js'
 import { createCustomerPlan, listCustomerPlans, updateCustomerPlan } from './customerPlanService.js'
-import { applyPlanAmplifications, parsePlanAmplificationChanges } from './planAmplificationService.js'
+import { applyPlanAmplifications, parsePlanAmplificationChanges, previewPlanAmplification } from './planAmplificationService.js'
 import {
   confirmCustomerPlanSplitTemplateImport,
   createCustomerPlanSplitTemplateWorkbook,
@@ -23,6 +23,18 @@ function queryCustomerId(value: unknown) {
   const customerId = String(value ?? '').trim()
   if (!customerId) badRequest('请选择客户')
   return customerId
+}
+
+function previewPlanAmplificationChange(planId: unknown, query: Record<string, unknown>) {
+  const revisionText = query.expectedRevision
+  if (typeof revisionText !== 'string' || !/^(0|[1-9]\d*)$/.test(revisionText)) {
+    badRequest('计划版本不正确，请刷新后重试')
+  }
+  const expectedRevision = Number(revisionText)
+  if (!Number.isSafeInteger(expectedRevision)) badRequest('计划版本不正确，请刷新后重试')
+  const amplificationPct = query.amplificationPct
+  if (typeof amplificationPct !== 'string') badRequest('计划放大比例不正确')
+  return parsePlanAmplificationChanges([{ planId, amplificationPct, expectedRevision }])[0]!
 }
 
 async function withCustomerPlanForecast(
@@ -104,6 +116,15 @@ export function createCustomerPlanRoutes() {
   const upload = createXlsxUpload()
   const readPlans = requirePermission('entry.demands.read')
   const writePlans = [requireAuth, requirePermission('entry.demands.write')]
+
+  router.get('/plan-amplifications/:planId/preview', requireAuth, requireAnyPermission(
+    'entry.demands.read', 'workbench.full_matrix.read', 'workbench.sku_timeline.read',
+  ), async (request, response, next) => {
+    try {
+      const change = previewPlanAmplificationChange(request.params.planId, request.query)
+      response.json({ row: await previewPlanAmplification(request.pool, request.currentUser, change) })
+    } catch (error) { next(error) }
+  })
 
   router.get('/plan-amplifications', requireAuth, requireAnyPermission(
     'entry.demands.read', 'workbench.full_matrix.read', 'workbench.sku_timeline.read',
