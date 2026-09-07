@@ -865,6 +865,12 @@ export function createStokaDesignModeFetch(): typeof fetch {
       })
     }
 
+    if (pathname === '/api/feishu-bitable/login-sync' && method === 'POST') {
+      // Design mode never reads or writes a real connector.  Keep its entry
+      // refresh visibly skipped instead of claiming a live synchronization.
+      return jsonResponse({ performed: false, outcome: 'skipped' })
+    }
+
     if (pathname === '/api/feishu-bitable/sync' && method === 'POST') {
       return jsonResponse({
         status: {

@@ -1121,6 +1121,21 @@ describe('PassAuth UI', () => {
     window.history.replaceState(null, '', '/')
   })
 
+  it.each(['admin', ' ADMIN ', '管理员', '平台管理员', 'platform_admin', '  '])('suppresses redundant platform sidebar remark %j without hiding account data', async (remark) => {
+    const fetchMock = mockFetchForAdmin()
+    const original = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input) === '/api/auth/me') return jsonResponse({ account: { ...adminAccount, platformRoleLabel: remark } })
+      return original(input, init)
+    })
+    const { container } = render(<App />)
+    await screen.findByRole('heading', { name: /我的账号/i })
+    const footer = container.querySelector('.passauth-sidebar-footer')
+    expect(footer).toHaveTextContent('admin · 平台管理员')
+    expect(footer).not.toHaveTextContent('备注：')
+    if (remark.trim()) expect(screen.getByText('显示备注')).toBeInTheDocument()
+  })
+
   it('receives the App-owned toast event through the real workspace listener', async () => {
     mockFetchForAdmin()
     render(<App />)

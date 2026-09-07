@@ -5,7 +5,13 @@ export type SupplyDemandNavigationContext = { customerId?: string | null; wareho
 export function readSupplyDemandNavigationContext(): SupplyDemandNavigationContext {
   try {
     const params = new URLSearchParams(window.location.search)
-    if (params.get('subview') !== 'supply_demand_table' || !['sku_trend', 'shortage_worklist'].includes(params.get('view') ?? '')) return {}
+    const view = params.get('view')
+    const subview = params.get('subview')
+    const isWorkbenchSubview = ['overview', 'matrix', 'shortage_processing', 'supply_demand_table'].includes(subview ?? '')
+    const isSupplyDemandDrilldown = subview === 'supply_demand_table'
+      || (view === 'full_matrix' && subview === 'shortage_processing')
+      || (view === 'sku_trend' && isWorkbenchSubview)
+    if (!isSupplyDemandDrilldown || !['sku_trend', 'shortage_worklist', 'full_matrix'].includes(view ?? '')) return {}
     const raw = params.get('sdtContext')
     if (!raw || raw.length > 2000) return {}
     const value = JSON.parse(raw) as Record<string, unknown>

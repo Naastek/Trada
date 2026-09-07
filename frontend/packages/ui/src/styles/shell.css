@@ -23,8 +23,8 @@
   height: 100vh;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 18px 14px;
+  gap: 12px;
+  padding: 14px 12px;
   background: var(--color-sidebar-bg);
   color: var(--color-sidebar-text);
 }
@@ -81,7 +81,7 @@
 }
 
 .brand-block strong {
-  font-size: 20px;
+  font-size: 18px;
 }
 
 .brand-block span,
@@ -95,14 +95,14 @@
   min-height: 0;
   display: grid;
   align-content: start;
-  gap: 14px;
+  gap: 10px;
   overflow-y: auto;
   padding-right: 2px;
 }
 
 .nav-item {
   position: relative;
-  height: 34px;
+  height: var(--trada-control-height);
   display: flex;
   align-items: center;
   gap: 9px;
@@ -110,7 +110,7 @@
   border-radius: 8px;
   background: transparent;
   color: var(--color-sidebar-muted);
-  font-size: 13.5px;
+  font-size: 13px;
   text-align: left;
   transition:
     background-color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
@@ -399,8 +399,13 @@
 
 .sidebar-footer div {
   min-width: 0;
+  overflow-wrap: anywhere;
   display: grid;
   gap: 2px;
+}
+
+.sidebar-footer > .icon-button {
+  flex-shrink: 0;
 }
 
 .icon-button {

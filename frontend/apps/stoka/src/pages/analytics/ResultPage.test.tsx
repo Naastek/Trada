@@ -105,6 +105,27 @@ describe('ResultPage', () => {
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes('customerIds=CUST-002%2CCUST-001'))).toBe(true)
   })
 
+  it('embeds in the workbench and lifts its data sync status to the shared header', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({ rows: [worklistRow] }))
+    const onSyncStatusChange = vi.fn()
+    const { unmount } = render(
+      <ResultPage
+        data={data}
+        embedded
+        onSyncStatusChange={onSyncStatusChange}
+        onOpenTrend={vi.fn()}
+        onOpenShipments={vi.fn()}
+      />,
+    )
+
+    await screen.findByRole('table', { name: '补货优先级' })
+    expect(screen.queryByRole('heading', { name: '补货队列', level: 1 })).not.toBeInTheDocument()
+    expect(onSyncStatusChange).toHaveBeenCalledWith(expect.anything())
+
+    unmount()
+    expect(onSyncStatusChange).toHaveBeenLastCalledWith(null)
+  })
+
   it('applies the unified default customer group after async customers bootstrap', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({ rows: [worklistRow] }))
     const props = {

@@ -130,7 +130,7 @@
   max-width: 100%;
   min-height: 100vh;
   overflow-x: hidden;
-  padding: var(--page-padding-y) var(--page-padding-x) 32px;
+  padding: var(--page-padding-y) var(--page-padding-x) 24px;
 }
 
 .workspace-content {
@@ -145,9 +145,9 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 18px;
+  gap: 12px;
   flex-wrap: wrap;
-  margin-bottom: 18px;
+  margin-bottom: 12px;
   padding: 4px 2px 8px;
   background: transparent;
 }
@@ -161,7 +161,7 @@
   margin: 0;
   color: var(--color-heading);
   font-family: var(--font-display);
-  font-size: 30px;
+  font-size: 24px;
   font-weight: 500;
   line-height: 1.12;
   letter-spacing: 0;
@@ -277,7 +277,7 @@
 .trada-data-table th,
 .trada-data-table td {
   border-bottom: 1px solid var(--color-divider);
-  padding: 9px 10px;
+  padding: var(--trada-table-cell-padding);
   color: var(--color-text);
   text-align: left;
   vertical-align: middle;
@@ -344,7 +344,7 @@
    app-level height override. */
 .trada-search-field {
   min-width: min(260px, 100%);
-  min-height: var(--trada-control-height, 36px);
+  min-height: var(--trada-control-height, 32px);
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -356,7 +356,7 @@
 }
 
 .trada-search-field--compact {
-  min-height: var(--trada-control-height, 36px);
+  min-height: var(--trada-control-height, 32px);
   width: 230px;
   min-width: min(230px, 100%);
   border-radius: 8px;
@@ -441,7 +441,7 @@
 .trada-switch--with-content {
   width: auto;
   height: auto;
-  min-height: var(--trada-control-height, 36px);
+  min-height: var(--trada-control-height, 32px);
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -491,7 +491,7 @@
 
 .checkbox-field,
 .switch-field {
-  min-height: var(--trada-control-height, 36px);
+  min-height: var(--trada-control-height, 32px);
   font-size: 13px;
   font-weight: 650;
 }
@@ -625,7 +625,7 @@
   margin: 0;
   color: var(--color-heading);
   font-family: var(--font-body);
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 700;
   line-height: 1.2;
   letter-spacing: 0;
@@ -657,7 +657,7 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
-  margin-bottom: 16px;
+  margin-bottom: 10px;
 }
 
 .panel-tools {
@@ -721,13 +721,13 @@
 }
 
 .collapse-title span {
-  font-size: 16px;
+  font-size: 14px;
 }
 
 .panel-heading h2 {
   margin: 0;
   font-family: var(--font-body);
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 700;
 }
 
@@ -745,7 +745,7 @@
   display: flex;
   align-items: flex-end;
   flex-wrap: wrap;
-  gap: 14px 16px;
+  gap: 10px 12px;
 }
 
 .form-grid--filters {
@@ -773,7 +773,7 @@
 
 .form-actions {
   flex: 1 0 100%;
-  min-height: 36px;
+  min-height: var(--trada-control-height, 32px);
   display: flex;
   align-items: center;
   gap: 12px;
@@ -786,7 +786,7 @@
 
 .form-summary {
   flex: 1 0 100%;
-  min-height: 36px;
+  min-height: var(--trada-control-height, 32px);
   display: flex;
   align-items: center;
   flex-wrap: wrap;

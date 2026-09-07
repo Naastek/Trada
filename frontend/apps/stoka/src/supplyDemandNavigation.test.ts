@@ -3,8 +3,8 @@ import { readSupplyDemandNavigationContext, writeSupplyDemandNavigationContext }
 
 describe('supply-demand drilldown navigation', () => {
   afterEach(() => window.history.replaceState(null, '', '/'))
-  it('restores the same source after timeline refresh and preserves unrelated location state', () => {
-    window.history.replaceState(null, '', '/trada/stoka/?view=sku_trend&subview=supply_demand_table&filter=all#keep')
+  it.each(['overview', 'matrix', 'shortage_processing', 'supply_demand_table'] as const)('restores a %s workbench source after timeline refresh and preserves unrelated location state', (subview) => {
+    window.history.replaceState(null, '', `/trada/stoka/?view=sku_trend&subview=${subview}&filter=all#keep`)
     writeSupplyDemandNavigationContext({ warehouseId: 'WH-A', productId: 'SKU-A', from: '2026-09-07', to: '2026-10-06' })
     expect(readSupplyDemandNavigationContext()).toEqual({ warehouseId: 'WH-A', productId: 'SKU-A', from: '2026-09-07', to: '2026-10-06' })
     expect(window.location.hash).toBe('#keep')

@@ -1293,7 +1293,38 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
 
     const footer = container.querySelector('.sidebar-footer')
-    expect(within(footer as HTMLElement).getByText('平台管理员 · 备注：制单审核')).toBeInTheDocument()
+    expect(within(footer as HTMLElement).getByText('管理员 · 备注：制单审核')).toBeInTheDocument()
+  })
+
+  it.each(['admin', ' ADMIN ', '管理员', '平台管理员', '  '])('suppresses redundant sidebar role remark %j', async (remark) => {
+    vi.mocked(fetch).mockImplementationOnce(async () => (
+      new Response(
+        JSON.stringify({
+          ...bootstrap,
+          currentUser: {
+            ...bootstrap.currentUser,
+            role: 'user',
+            roleLabel: remark,
+            modulePermissions: {
+              mode: 'role-defaults-plus-overrides',
+              role: 'admin',
+              locked: true,
+              defaultPermissionKeys: [],
+              overrides: { allow: [], deny: [] },
+              effectivePermissionKeys: [],
+            },
+          },
+        }),
+        { status: 200 },
+      )
+    ))
+
+    const { container } = render(<App />)
+    expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
+
+    const footer = container.querySelector('.sidebar-footer')
+    expect(footer).not.toHaveTextContent('备注：')
+    expect(within(footer as HTMLElement).getByText('管理员')).toBeInTheDocument()
   })
 
   it('shows draft completion status and jumps to the first missing field', async () => {

@@ -1367,7 +1367,7 @@ textarea {
 
 .archive-table th,
 .archive-table td {
-  padding: 10px 12px;
+  padding: var(--trada-table-cell-padding);
   border-bottom: 1px solid var(--color-divider);
   text-align: left;
   vertical-align: top;

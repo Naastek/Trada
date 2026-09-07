@@ -4,6 +4,8 @@
 
 ## Public entry points
 
+- `displayRemark`: trims a display remark and suppresses exact duplicates of caller-supplied labels, ignoring case. FormDesk, Stoka, Seal and PassAuth are long-lived independent adapters. Apps own role resolution and aliases; this helper owns no permissions, persistence or business rules. Removing any adapter leaves the helper and other consumers unchanged.
+
 - `appSwitch`: manifest-backed switch entries for all runtime-enabled apps, with explicit presentation metadata and ordering.
 - `shell`, `layout`, and `surfaces`: shared AppShell, navigation, page, card, modal, and `HelpTip` primitives. `HelpTip` accepts a short, noninteractive `content` explanation plus a required accessible `label`; it opens on hover, focus, and tap, then body-portals above scroll surfaces and Modal content. `Panel` / `CollapsiblePanel` expose the same behavior through `titleHint`, whose trigger name is `${title}说明`. AppShell owns the app sub-version (`vX.Y.Z`) above the software-switch divider, with a 12px positioning offset and reserved space above the switch cluster so it does not overlap scrolling navigation. The subdued version button opens shared, app-filtered Git history and identifies development builds.
 - `form`, `controls`, `checkbox`, and `choiceSelect`: generic inputs, buttons, shared checkbox/switch controls, derived-value display fields, and custom selectors.

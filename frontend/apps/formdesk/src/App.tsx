@@ -1,3 +1,4 @@
+import { displayRemark } from '@trada/ui/displayRemark'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   BookUser,
@@ -5001,10 +5002,9 @@ export default function App() {
             <span>
               {(() => {
                 const currentUser = bootstrap.authenticatedUser ?? bootstrap.currentUser
-                const effectiveRole = currentUser.modulePermissions?.locked
-                  ? '平台管理员'
-                  : userRoleLabel(currentUser)
-                const roleRemark = currentUser.roleLabel?.trim()
+                const platformAdmin = currentUser.modulePermissions?.locked === true
+                const effectiveRole = platformAdmin ? '管理员' : userRoleLabel(currentUser)
+                const roleRemark = displayRemark(currentUser.roleLabel, [platformAdmin ? 'admin' : currentUser.role, effectiveRole, ...(platformAdmin ? ['平台管理员'] : [])])
 
                 return roleRemark ? `${effectiveRole} · 备注：${roleRemark}` : effectiveRole
               })()}

@@ -42,7 +42,7 @@
   --shadow-panel: 0 24px 60px rgba(20, 31, 26, 0.12);
   --shadow-floating: 0 18px 42px rgba(27, 38, 33, 0.18);
   --shadow-soft: 0 8px 20px rgba(27, 38, 33, 0.08);
-  --control-height: 36px;
+  --control-height: var(--trada-control-height);
   --sidebar-width: 184px;
   --sidebar-collapsed-width: 72px;
   --font-serif: var(--font-display);
@@ -707,14 +707,14 @@ button {
 .recognition-action-stack {
   display: grid;
   grid-template-columns: repeat(2, minmax(118px, 1fr));
-  grid-template-rows: minmax(34px, auto);
+  grid-template-rows: minmax(var(--trada-control-height), auto);
   gap: 6px;
   min-width: 0;
 }
 
 .recognition-action-stack .secondary-button {
   min-width: 0;
-  min-height: 34px;
+  min-height: var(--trada-control-height);
   width: 100%;
 }
 
@@ -733,7 +733,7 @@ button {
 .recognition-mode-switch {
   display: inline-grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: minmax(34px, auto);
+  grid-template-rows: minmax(var(--trada-control-height), auto);
   gap: 2px;
   width: 180px;
   min-width: 0;
@@ -744,7 +744,7 @@ button {
 }
 
 .recognition-mode-switch__button {
-  min-height: 34px;
+  min-height: var(--trada-control-height);
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -1630,7 +1630,7 @@ button {
 .data-table th,
 .data-table td {
   font-size: 12px;
-  padding: 9px 10px;
+  padding: var(--trada-table-cell-padding);
   text-align: left;
   vertical-align: top;
   line-height: 1.45;
@@ -2016,7 +2016,7 @@ button {
   .recognition-action-stack {
     width: 100%;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: minmax(34px, auto);
+    grid-template-rows: minmax(var(--trada-control-height), auto);
   }
 
   .recognition-action-stack--multiline {

@@ -87,6 +87,11 @@
   animation: stoka-spin 1s linear infinite;
 }
 
+/* Compact tools use Stoka's small surface elevation, not the large panel shadow. */
+.stoka-plan-toolbar {
+  --shadow-panel: var(--shadow-soft);
+}
+
 @keyframes stoka-spin {
   to { transform: rotate(360deg); }
 }

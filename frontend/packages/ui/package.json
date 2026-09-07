@@ -25,6 +25,10 @@
     "typescript": "~5.9.3"
   },
   "exports": {
+    "./displayRemark": {
+      "types": "./src/displayRemark.ts",
+      "default": "./src/displayRemark.ts"
+    },
     "./floating": {
       "types": "./src/floating.tsx",
       "default": "./src/floating.tsx"

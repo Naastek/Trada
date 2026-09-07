@@ -29,10 +29,6 @@
   --sidebar-hover: var(--color-sidebar-hover);
   --sidebar-width: 184px;
   --sidebar-collapsed-width: 72px;
-  --page-padding-x: clamp(24px, 2.4vw, 34px);
-  --page-padding-y: 24px;
-  --panel-gap: 18px;
-  --panel-padding: 18px;
   --space-inline: 14px;
   background: var(--color-app-bg);
   color: var(--color-text);
@@ -97,7 +93,7 @@ h3 {
 }
 
 input {
-  min-height: 34px;
+  min-height: var(--trada-control-height);
   border: 1px solid #c9d0cb;
   border-radius: 6px;
   background: #ffffff;
@@ -106,7 +102,7 @@ input {
 
 input {
   width: 100%;
-  padding: 7px 9px;
+  padding: 5px 9px;
 }
 
 label {
@@ -395,12 +391,12 @@ label {
   top: 0;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--panel-gap);
   height: 100vh;
   overflow: hidden;
   background: var(--sidebar-bg);
   color: var(--sidebar-text);
-  padding: 18px 14px;
+  padding: 14px 12px;
 }
 
 .passauth-layout--sidebar-collapsed .passauth-sidebar {
@@ -490,7 +486,7 @@ label {
 
 .passauth-nav-item {
   width: 100%;
-  min-height: 36px;
+  min-height: var(--trada-control-height);
 }
 
 .passauth-layout--sidebar-collapsed .passauth-sidebar-brand,
@@ -963,7 +959,7 @@ label {
 .account-table:not(.trada-data-table) th,
 .account-table:not(.trada-data-table) td {
   border-bottom: 1px solid #e5e9e5;
-  padding: 9px 10px;
+  padding: var(--trada-table-cell-padding);
   text-align: left;
   vertical-align: middle;
 }
@@ -1227,7 +1223,7 @@ label {
   border: 1px solid #eef1ee;
   border-radius: 6px;
   background: #fbfcfb;
-  padding: 7px 9px;
+  padding: 5px 9px;
 }
 
 .business-permission-section {
@@ -2259,4 +2255,8 @@ label {
   color: var(--color-text-secondary);
   font-size: 11px;
   font-weight: 500;
+}
+
+@media (max-width: 600px) {
+  input { font-size: 16px; }
 }

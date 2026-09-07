@@ -187,6 +187,20 @@ export async function ensureSettingsRow(pool: Queryable): Promise<SettingsRow> {
   return created
 }
 
+// The connector has one settings row for the whole Stoka tenant.  A sync holds
+// this row lock for its transaction so a second manual or login-triggered sync
+// cannot make source-removal decisions from the same stale local snapshot.
+export async function lockSettingsRowForSync(pool: Queryable): Promise<SettingsRow> {
+  await ensureSettingsRow(pool)
+  const result = await pool.query<SettingsRow>(
+    'select * from feishu_bitable_settings where id = $1 for update',
+    [FEISHU_BITABLE_SETTING_ID],
+  )
+  const row = result.rows[0]
+  if (!row) throw new Error('无法锁定飞书多维表格配置')
+  return row
+}
+
 function tableCapability(input: {
   runtime: FeishuBitableRuntime
   tableId: string | null

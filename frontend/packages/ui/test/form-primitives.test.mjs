@@ -210,7 +210,7 @@ test('DisplayField expresses derived or preselected values without impersonating
   assert.doesNotMatch(block, /\bdisabled\??\s*:/)
 
   const displayRule = cssRule(foundationCss, '.display-field__value')
-  assert.match(displayRule, /min-height:\s*36px/)
+  assert.match(displayRule, /min-height:\s*var\(--trada-control-height, 32px\)/)
   assert.match(displayRule, /background:\s*var\(--color-surface-subtle\)/)
   assert.match(displayRule, /overflow-wrap:\s*anywhere/)
   assert.match(displayRule, /white-space:\s*pre-wrap/)
@@ -365,16 +365,27 @@ test('shared single-row anchors (Button, ChoiceSelectControl, SearchField) share
   const secondaryRule = heightRuleFor('\\.secondary-button,\\s*\\.danger-button')
   const blackRule = heightRuleFor('\\.black-button')
   const choiceTriggerRule = heightRuleFor('\\.choice-select-trigger')
-  assert.match(foundationCss, /--trada-control-height:\s*36px;/, 'a single shared control-height token must exist so toolbar rows stay level')
-  assert.match(primaryRule, /min-height:\s*var\(--trada-control-height, 36px\)/)
-  assert.match(secondaryRule, /min-height:\s*var\(--trada-control-height, 36px\)/)
-  assert.match(blackRule, /min-height:\s*var\(--trada-control-height, 36px\)/)
-  assert.match(choiceTriggerRule, /min-height:\s*var\(--trada-control-height, 36px\)/)
+  assert.match(foundationCss, /--trada-control-height:\s*32px;/, 'a single shared control-height token must exist so toolbar rows stay level')
+  assert.match(primaryRule, /min-height:\s*var\(--trada-control-height, 32px\)/)
+  assert.match(secondaryRule, /min-height:\s*var\(--trada-control-height, 32px\)/)
+  assert.match(blackRule, /min-height:\s*var\(--trada-control-height, 32px\)/)
+  assert.match(choiceTriggerRule, /min-height:\s*var\(--trada-control-height, 32px\)/)
+
+  // Form inputs and derived read-only values must remain level with toolbar controls.
+  const inputRule = cssRule(foundationCss, '.field input,\n.field select,\n.field textarea')
+  assert.match(inputRule, /min-height:\s*var\(--trada-control-height, 32px\)/)
+  assert.match(foundationCss, /@media \(max-width: 1023px\), \(pointer: coarse\)\s*\{\s*:root\s*\{\s*--trada-control-height:\s*42px;/)
+
+  const touchRules = foundationCss.slice(foundationCss.indexOf('@media (max-width: 1023px), (pointer: coarse)'))
+  for (const selector of ['.choice-select-menu__mode-button', '.choice-select-menu .choice-select-option', '.choice-select-menu__create-button', '.choice-select-check-option.trada-checkbox--with-content']) {
+    assert.ok(touchRules.includes(selector), `${selector} must keep a touch-sized target after opening the menu`)
+  }
+  assert.match(touchRules, /min-height:\s*42px;/)
 
   const searchRule = cssRule(componentCss, '.trada-search-field')
   const searchCompactRule = cssRule(componentCss, '.trada-search-field--compact')
-  assert.match(searchRule, /min-height:\s*var\(--trada-control-height, 36px\)/)
-  assert.match(searchCompactRule, /min-height:\s*var\(--trada-control-height, 36px\)/, 'the compact SearchField variant used in toolbars must not drift from the shared height')
+  assert.match(searchRule, /min-height:\s*var\(--trada-control-height, 32px\)/)
+  assert.match(searchCompactRule, /min-height:\s*var\(--trada-control-height, 32px\)/, 'the compact SearchField variant used in toolbars must not drift from the shared height')
 })
 
 test('.page-actions defaults to bottom alignment and no app CSS silently restores center', () => {

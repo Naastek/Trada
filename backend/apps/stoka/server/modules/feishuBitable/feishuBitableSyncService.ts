@@ -21,6 +21,7 @@ import {
   credentialsConfigured,
   ensureSettingsRow,
   getPublicStatus,
+  lockSettingsRowForSync,
   recordProbeResult,
   recordSyncResult,
   resolveFeishuBitableClient,
@@ -173,9 +174,17 @@ export async function syncFeishuBitable(
   pool: Queryable,
   runtime: FeishuBitableRuntime,
   user: CurrentUser | undefined,
-  options: { syncPlans?: boolean; syncOrders?: boolean } = {},
+  options: {
+    syncPlans?: boolean
+    syncOrders?: boolean
+    scope?: 'operator' | 'system'
+    trigger?: 'manual' | 'login'
+  } = {},
 ): Promise<FeishuBitableSyncSummary> {
-  const settings = await ensureSettingsRow(pool)
+  // Serializes every full connector run, regardless of whether it was started
+  // manually or while a user entered Stoka.  The lock lasts until the caller's
+  // automatic-calculation transaction commits or rolls back.
+  const settings = await lockSettingsRowForSync(pool)
   const resolved = runtimeWithStoredCredentials(runtime, settings)
   if (!credentialsConfigured(resolved)) {
     badRequest('未配置 Stoka 飞书应用凭据。请在系统设置「连接飞书多维表格」填写 App ID 和 App Secret。')
@@ -183,8 +192,11 @@ export async function syncFeishuBitable(
   const client = resolveFeishuBitableClient(resolved)
   const appToken = await resolveStoredBitableAppToken(pool, resolved, settings)
   const configured = configuredTables(settings, appToken)
-  const scope = user ? await getCustomerScope(pool, user) : { restricted: false, customerIds: [] }
+  const scope = options.scope === 'system' || !user
+    ? { restricted: false, customerIds: [] }
+    : await getCustomerScope(pool, user)
   const userId = user?.id
+  const trigger = options.trigger ?? 'manual'
   const issues: MappingIssue[] = []
   let plansRead = 0
   let ordersRead = 0
@@ -326,6 +338,7 @@ export async function syncFeishuBitable(
         ordersUpserted,
         ordersRemoved,
         issueCount: issues.length,
+        trigger,
       },
     })
     return summary
@@ -337,7 +350,7 @@ export async function syncFeishuBitable(
       actionType: 'feishu_bitable_sync',
       objectType: 'feishu_bitable',
       objectId: createId('FEISHU-SYNC'),
-      newValue: { status: 'failed' },
+      newValue: { status: 'failed', trigger },
       reason: message,
     })
     throw error

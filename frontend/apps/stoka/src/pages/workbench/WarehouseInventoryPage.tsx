@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { WarehouseInventoryHistory, WarehouseInventoryHistoryPoint, WarehouseInventoryOverview, WarehouseInventoryPoolRow, WarehouseInventoryRow } from '../../types'
 import { requestErrorMessage, requestJson } from '../../api/client'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
@@ -7,6 +7,7 @@ import { DataSyncStatus, DataTable, Field, FilterGrid, FormSummary, Message, Pag
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import type { CoverageContext } from './CoverageBoardPage'
 import { DrillDrawer } from '../../components/DrillDrawer'
+import { EmptyState } from '@trada/ui/states'
 
 type RiskFilter = 'all' | 'critical' | 'warning' | 'unknown' | 'actionable'
 type VisualRiskTone = 'covered' | 'warning' | 'critical' | 'neutral'
@@ -117,20 +118,25 @@ function historyRowClass(row: Record<string, unknown>) {
 
 export function WarehouseInventoryPage({
   embedded = false,
+  overviewOnly = false,
+  range,
   planModel = DEFAULT_PLAN_MODEL,
   onSyncStatusChange,
   onOpenTrend,
 }: {
   embedded?: boolean
+  overviewOnly?: boolean
+  range?: { start: string; end: string }
   planModel?: PlanModel
   onSyncStatusChange?: (syncStatus: ReactNode | null) => void
   onOpenTrend?: (context: CoverageContext) => void
 }) {
   const [today, setToday] = useState(todayLocalDate())
   const [horizonDays, setHorizonDays] = useState('90')
-  const [overview, setOverview] = useState<WarehouseInventoryOverview | null>(null)
+  const [overviewData, setOverview] = useState<WarehouseInventoryOverview | null>(null)
+  const [loadedQuery, setLoadedQuery] = useState('')
   const [warehouseFilter, setWarehouseFilter] = useState('')
-  const [riskFilter, setRiskFilter] = useState<RiskFilter>('actionable')
+  const [riskFilter, setRiskFilter] = useState<RiskFilter>(overviewOnly ? 'all' : 'actionable')
   const [selectedPoolId, setSelectedPoolId] = useState('')
   const [message, setMessage] = useState('')
   const [syncError, setSyncError] = useState('')
@@ -140,26 +146,46 @@ export function WarehouseInventoryPage({
   const [history, setHistory] = useState<WarehouseInventoryHistory | null>(null)
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyError, setHistoryError] = useState('')
+  const overviewRequest = useRef(0)
+  const historyRequest = useRef(0)
+  // Current inventory cannot be used to reconstruct a historical opening balance.
+  const queryStart = range ? [range.start, todayLocalDate()].sort().at(-1)! : today
+  const queryDays = range ? Math.round((Date.parse(range.end) - Date.parse(queryStart)) / 86400000) + 1 : Number(horizonDays)
+  const validWindow = queryDays >= 1 && queryDays <= 365
+  const queryKey = `${queryStart}:${queryDays}:${planModel}`
+  const overview = validWindow && loadedQuery === queryKey ? overviewData : null
 
   const loadOverview = useCallback(async () => {
+    const requestId = ++overviewRequest.current
     setLoading(true)
+    setOverview(null)
     setMessage('')
     setSyncError('')
+    if (!validWindow) {
+      setOverview(null)
+      setLoading(false)
+      return
+    }
     try {
-      const params = new URLSearchParams({ today, horizonDays, planModel })
-      setOverview(await requestJson<WarehouseInventoryOverview>(`/api/warehouse-inventory/overview?${params.toString()}`))
+      const params = new URLSearchParams({ today: queryStart, horizonDays: String(queryDays), planModel })
+      const result = await requestJson<WarehouseInventoryOverview>(`/api/warehouse-inventory/overview?${params.toString()}`)
+      if (requestId !== overviewRequest.current) return
+      setOverview(result)
+      setLoadedQuery(queryKey)
       setLastSyncedAt(new Date())
     } catch (error) {
+      if (requestId !== overviewRequest.current) return
       const nextMessage = requestErrorMessage(error, '仓库产品池读取失败')
       setMessage(nextMessage)
       setSyncError(nextMessage)
     } finally {
-      setLoading(false)
+      if (requestId === overviewRequest.current) setLoading(false)
     }
-  }, [horizonDays, planModel, today])
+  }, [queryDays, planModel, queryStart, validWindow, queryKey])
 
   useEffect(() => {
     void loadOverview()
+    return () => { overviewRequest.current += 1 }
   }, [loadOverview])
 
   useAutoDataSync(loadOverview)
@@ -205,21 +231,24 @@ export function WarehouseInventoryPage({
   }, [embedded, onSyncStatusChange, syncStatus])
 
   async function openHistoryDrawer(row: WarehouseInventoryRow) {
+    const requestId = ++historyRequest.current
     setHistoryTarget(row)
     setHistory(null)
     setHistoryError('')
     setHistoryLoading(true)
     try {
       const params = new URLSearchParams({ productId: row.productId })
-      setHistory(await requestJson<WarehouseInventoryHistory>(`/api/warehouses/${row.warehouseId}/inventory-history?${params.toString()}`))
+      const result = await requestJson<WarehouseInventoryHistory>(`/api/warehouses/${row.warehouseId}/inventory-history?${params.toString()}`)
+      if (requestId === historyRequest.current) setHistory(result)
     } catch (error) {
-      setHistoryError(requestErrorMessage(error, '库存历史读取失败'))
+      if (requestId === historyRequest.current) setHistoryError(requestErrorMessage(error, '库存历史读取失败'))
     } finally {
-      setHistoryLoading(false)
+      if (requestId === historyRequest.current) setHistoryLoading(false)
     }
   }
 
   function closeHistoryDrawer() {
+    historyRequest.current += 1
     setHistoryTarget(null)
     setHistory(null)
     setHistoryError('')
@@ -230,8 +259,10 @@ export function WarehouseInventoryPage({
     <>
       <Stack>
         <Message value={message} />
+        {!validWindow ? <EmptyState title={queryDays < 1 ? '所选周期已结束，当前库存不用于历史预测' : '库存预测最多查看 365 天，请缩短日期范围'} /> : null}
         {overview?.transitSnapshotAvailable === false ? <FormSummary>缺少当前在途快照，窗口入仓、预测缺口和断货日期待确认。</FormSummary> : null}
         <div className="workbench-toolbar">
+          {overviewOnly ? <SelectField label="仓库" value={warehouseFilter} onChange={setWarehouseFilter} options={warehouseOptions} emptyLabel="全部仓库" /> : null}
           <SegmentedControl
             label="风险筛选"
             value={riskFilter}
@@ -241,9 +272,9 @@ export function WarehouseInventoryPage({
             }))}
             onChange={(filter) => setRiskFilter(filter as RiskFilter)}
           />
-          <FormSummary>当前显示 {pools.length} 个产品池 / {rows.length} 条 SKU 明细</FormSummary>
+          {!overviewOnly ? <FormSummary>当前显示 {pools.length} 个产品池 / {rows.length} 条 SKU 明细</FormSummary> : syncError ? <TextAction onClick={() => void loadOverview()}>重试读取库存与需求</TextAction> : null}
         </div>
-        <div id="warehouse-pool-risk-panel">
+        {!overviewOnly ? <div id="warehouse-pool-risk-panel">
         <Panel title="仓库产品池风险" titleHint="点行查看处理建议和客户需求；备选覆盖 SKU 来自客户正在供应的主要产品和已指定的同类备选产品">
           <DataTable
             rows={pools as unknown as Record<string, unknown>[]}
@@ -284,8 +315,8 @@ export function WarehouseInventoryPage({
             ]}
           />
         </Panel>
-        </div>
-        {selectedPool ? (
+        </div> : null}
+        {!overviewOnly && selectedPool ? (
           <div id="warehouse-pool-detail-panel">
           <Panel title={`${selectedPool.warehouseName} / ${selectedPool.productFamily} 处理建议`} hint={selectedPool.suggestedAction}>
             <div className="drawer-metrics">
@@ -316,7 +347,7 @@ export function WarehouseInventoryPage({
           </Panel>
           </div>
         ) : null}
-        <Panel title="SKU 明细追溯" titleHint="库存、船期安排和分配仍按具体 SKU 记录；这里用于追溯产品池内每个 SKU 的库存和客户需求">
+        <Panel title={overviewOnly ? '仓库库存与需求' : 'SKU 明细追溯'} hint={overview && validWindow ? `预测窗口：${displayDate(overview.today)} 至 ${displayDate(overview.horizonEnd)}` : undefined} titleHint="库存按仓库和具体 SKU 记录；同系列产品不代表可以互相替代。客户需求与预计入仓按所示预测窗口统计。">
           <DataTable
             rows={rows as unknown as Record<string, unknown>[]}
             empty={loading ? '读取中' : '当前筛选下暂无 SKU 明细'}
@@ -362,7 +393,7 @@ export function WarehouseInventoryPage({
                           customerId: item.nearestShortageCustomerId ?? item.acceptedCustomers[0]?.customerId ?? null,
                           warehouseId: item.warehouseId,
                           productId: item.productId,
-                          from: today,
+                          from: queryStart,
                           to: overview?.horizonEnd,
                         })}>
                           看 SKU 时间线
@@ -375,7 +406,7 @@ export function WarehouseInventoryPage({
             ]}
           />
         </Panel>
-        <Panel title="查询条件" titleHint="按仓库和 SKU 查看当前库存、远期缺口和客户供应范围" hint={overview ? `预测窗口：${displayDate(overview.today)} 至 ${displayDate(overview.horizonEnd)}` : undefined}>
+        {!overviewOnly ? <Panel title="查询条件" titleHint="按仓库和 SKU 查看当前库存、远期缺口和客户供应范围" hint={overview ? `预测窗口：${displayDate(overview.today)} 至 ${displayDate(overview.horizonEnd)}` : undefined}>
           <FilterGrid variant="compact">
             <Field label="起始日期" type="date" value={today} onChange={setToday} />
             <SelectField
@@ -397,7 +428,7 @@ export function WarehouseInventoryPage({
               emptyLabel="全部仓库"
             />
           </FilterGrid>
-        </Panel>
+        </Panel> : null}
       </Stack>
       <DrillDrawer
         open={Boolean(historyTarget)}

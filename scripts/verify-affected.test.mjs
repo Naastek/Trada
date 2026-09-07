@@ -8,6 +8,7 @@ import test from 'node:test'
 import {
   classifyChangedFiles,
   collectChangedFiles,
+  createExplicitAppClassification,
   createVerificationPlan,
   executePlan,
   formatDuration,
@@ -46,6 +47,8 @@ test('keeps an app-owned change inside that app', () => {
 
   assert.equal(result.scope, 'apps')
   assert.deepEqual(result.apps, ['richer'])
+  assert.deepEqual(result.frontendApps, ['richer'])
+  assert.deepEqual(result.backendApps, ['richer'])
   const commands = commandText(createVerificationPlan(result, manifest))
   assert.equal(commands[1], 'npm run build:packages')
   assert.ok(commands.includes('npm run check:boundaries'))
@@ -64,6 +67,33 @@ test('verifies each affected app without expanding to unrelated apps', () => {
 
   assert.equal(result.scope, 'apps')
   assert.deepEqual(result.apps, ['formdesk', 'richer'])
+  assert.deepEqual(result.frontendApps, ['richer'])
+  assert.deepEqual(result.backendApps, ['formdesk'])
+})
+
+test('does not repeat backend validation for a frontend-only app change', () => {
+  const result = classifyChangedFiles(['frontend/apps/richer/src/App.tsx'], manifest)
+
+  assert.equal(result.scope, 'apps')
+  assert.deepEqual(result.apps, ['richer'])
+  assert.deepEqual(result.frontendApps, ['richer'])
+  assert.deepEqual(result.backendApps, [])
+  const commands = commandText(createVerificationPlan(result, manifest))
+  assert.ok(commands.includes('npm --workspace ./frontend/apps/richer run test:run --if-present'))
+  assert.ok(!commands.some((command) => command.includes('./backend/apps/richer')))
+})
+
+test('keeps frontend consumers covered for an app-local backend contract change', () => {
+  const result = classifyChangedFiles(['backend/apps/richer/server/businessRoutes.ts'], manifest)
+
+  assert.equal(result.scope, 'apps')
+  assert.deepEqual(result.frontendApps, [])
+  assert.deepEqual(result.backendApps, ['richer'])
+  const commands = commandText(createVerificationPlan(result, manifest))
+  assert.ok(commands.includes('npm --workspace ./backend/apps/richer run test:run --if-present'))
+  for (const script of ['test:run', 'lint', 'build:workspace']) {
+    assert.ok(commands.includes(`npm --workspace ./frontend/apps/richer run ${script} --if-present`))
+  }
 })
 
 test('treats the FormDesk domain package as FormDesk-owned', () => {
@@ -71,6 +101,7 @@ test('treats the FormDesk domain package as FormDesk-owned', () => {
 
   assert.equal(result.scope, 'apps')
   assert.deepEqual(result.apps, ['formdesk'])
+  assert.equal(result.hasFormdeskDomain, true)
   const commands = commandText(createVerificationPlan(result, manifest))
   assert.ok(commands.includes('npm --workspace ./packages/formdesk-domain run test:run --if-present'))
   assert.ok(!commands.includes('npm --workspace ./packages/formdesk-domain run build --if-present'))
@@ -97,9 +128,64 @@ test('expands shared UI changes to all frontend validation', () => {
   assert.ok(commands.every((command) => !command.includes('test:api')))
 })
 
+test('keeps backend validation when shared UI and a business backend change together', () => {
+  const result = classifyChangedFiles([
+    'frontend/packages/ui/src/form.tsx',
+    'backend/apps/richer/server/businessRoutes.ts',
+  ], manifest)
+
+  assert.equal(result.scope, 'frontend')
+  assert.equal(result.hasSharedUi, true)
+  assert.deepEqual(result.frontendApps, [])
+  assert.deepEqual(result.backendApps, ['richer'])
+  const commands = commandText(createVerificationPlan(result, manifest))
+  assert.ok(commands.includes('npm run test:web'))
+  assert.ok(commands.includes('npm --workspace ./backend/apps/richer run test:run --if-present'))
+  assert.ok(commands.includes('npm --workspace ./backend/apps/richer run build:workspace --if-present'))
+})
+
+test('lints FormDesk domain changes within a shared UI plan without repeating its architecture test', () => {
+  const result = classifyChangedFiles([
+    'frontend/packages/ui/src/form.tsx',
+    'packages/formdesk-domain/src/parser.ts',
+  ], manifest)
+
+  assert.equal(result.scope, 'frontend')
+  assert.equal(result.hasFormdeskDomain, true)
+  const commands = commandText(createVerificationPlan(result, manifest))
+  assert.ok(commands.includes('npm run verify:architecture:prepared'))
+  assert.ok(commands.includes('npm --workspace ./packages/formdesk-domain run lint --if-present'))
+  assert.ok(!commands.includes('npm --workspace ./packages/formdesk-domain run test:run --if-present'))
+})
+
+test('keeps explicit app verification bilateral and old plan input fail-closed', () => {
+  const explicit = createExplicitAppClassification('richer')
+  assert.deepEqual(explicit.frontendApps, ['richer'])
+  assert.deepEqual(explicit.backendApps, ['richer'])
+  for (const classification of [explicit, {
+    scope: 'apps', apps: ['richer'], files: [], reasons: ['legacy-caller'],
+  }]) {
+    const commands = commandText(createVerificationPlan(classification, manifest))
+    assert.ok(commands.includes('npm --workspace ./frontend/apps/richer run build:workspace --if-present'))
+    assert.ok(commands.includes('npm --workspace ./backend/apps/richer run build:workspace --if-present'))
+  }
+})
+
+test('keeps FormDesk domain checks for explicit and legacy app plans', () => {
+  for (const classification of [
+    createExplicitAppClassification('formdesk'),
+    { scope: 'apps', apps: ['formdesk'], files: [] },
+  ]) {
+    const commands = commandText(createVerificationPlan(classification, manifest))
+    assert.ok(commands.includes('npm --workspace ./packages/formdesk-domain run test:run --if-present'))
+    assert.ok(commands.includes('npm --workspace ./packages/formdesk-domain run lint --if-present'))
+  }
+})
+
 test('fails closed to full verification for shared, root, platform, and unknown changes', () => {
   for (const file of [
     'packages/contracts/src/index.ts',
+    'packages/shared/README.md',
     'package-lock.json',
     'backend/apps/platform/server/auth.ts',
     'some-new-root/config.json',
@@ -118,6 +204,26 @@ test('keeps documentation-only changes lightweight', () => {
 
   assert.equal(result.scope, 'docs')
   assert.deepEqual(commandText(createVerificationPlan(result, manifest)), ['git diff --check HEAD'])
+})
+
+test('keeps ordinary operational Markdown lightweight while retaining executable ops files as full-scope', () => {
+  const docsResult = classifyChangedFiles(['docs/ops/scoped-release.md'], manifest)
+  assert.equal(docsResult.scope, 'docs')
+  assert.deepEqual(commandText(createVerificationPlan(docsResult, manifest)), ['git diff --check HEAD'])
+
+  for (const file of ['docs/ops/nginx-trada-dual-app.conf', 'docs/ops/nginx-trada-dual-app.test.mjs']) {
+    assert.equal(classifyChangedFiles([file], manifest).scope, 'full', file)
+  }
+})
+
+test('classifies app-local config and tests by their owning workspace', () => {
+  const frontend = classifyChangedFiles(['frontend/apps/richer/vite.config.ts'], manifest)
+  const backend = classifyChangedFiles(['backend/apps/richer/tests/routes.test.ts'], manifest)
+
+  assert.deepEqual(frontend.frontendApps, ['richer'])
+  assert.deepEqual(frontend.backendApps, [])
+  assert.deepEqual(backend.frontendApps, [])
+  assert.deepEqual(backend.backendApps, ['richer'])
 })
 
 test('checks copy policy when its normative instructions change', () => {
@@ -215,6 +321,7 @@ test('collects deleted paths and both sides of a rename so moves cannot shrink s
       'frontend/apps/richer/src/value.ts',
       'packages/contracts/value.ts',
     ])
+    assert.equal(classifyChangedFiles(collectChangedFiles('HEAD', root), manifest).scope, 'full')
   } finally {
     await rm(root, { recursive: true, force: true })
   }

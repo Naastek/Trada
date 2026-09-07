@@ -24,7 +24,7 @@ FormDesk、Stoka、Seal、Expenses、Richer、Calculator 和 platform host 共�
 
 上述角色键保持兼容；整理展示与管理入口不迁移或重写历史角色、授权、归属。平台管理员的有效 App 角色固定为管理员，账号停用、改密与会话门禁仍适用；普通账号被授予某一个 App 的管理员角色不会成为平台管理员。
 
-角色与显示备注必须分开：侧栏优先显示真实角色，历史 `platformRoleLabel` / `module_grants.display_label` 仅作为明确标注的「备注」呈现，不参与授权，也不覆盖真实身份。PassAuth 的备注面板实时读取 FormDesk/Stoka/Seal/Richer 的角色；读取失败标明不可用，不能猜测普通角色。Expenses、Calculator、Richer 当前不使用侧栏备注，面板不提供这些 App 的备注编辑。
+角色与显示备注必须分开：业务 App 侧栏显示本 App 的中文有效角色，平台身份在 PassAuth 账号中心显示；侧栏过滤与当前角色重复的备注但不改写原值。历史 `platformRoleLabel` / `module_grants.display_label` 仅作为明确标注的「备注」呈现，不参与授权，也不覆盖真实身份。PassAuth 的备注面板实时读取 FormDesk/Stoka/Seal/Richer 的角色；读取失败标明不可用，不能猜测普通角色。Expenses、Calculator、Richer 当前不使用侧栏备注，面板不提供这些 App 的备注编辑。
 
 模块显示备注使用独立 `PUT /api/passauth/accounts/:id/module-grants/:moduleKey/role-label`，请求仅包含 `roleLabel`。该接口在管理员全局锁内读取最新 grant、保留开通状态、原子记录审计；不初始化模块 profile，不允许附带 `enabled`。因此编辑旧页面中的备注也不能重新打开已收回的 App。
 

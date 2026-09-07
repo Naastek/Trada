@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CoverageBoardPage } from './CoverageBoardPage'
@@ -63,6 +63,36 @@ describe('CoverageBoardPage', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     window.history.replaceState(null, '', '/')
+  })
+
+  it.each(['overview', 'shortage'])('does not report zero risk when the %s request fails', async (failed) => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.includes(failed === 'overview' ? '/api/coverage/overview' : '/api/shortage-worklist')) {
+        return new Response(JSON.stringify({ message: '计算结果暂不可用' }), { status: 409, headers: { 'Content-Type': 'application/json' } })
+      }
+      return jsonResponse(url.includes('/api/coverage/overview') ? overviewResponse : { rows: [] })
+    })
+    render(<CoverageBoardPage onOpenShortage={vi.fn()} />)
+    expect(await screen.findByText('计算结果暂不可用')).toBeInTheDocument()
+    if (failed === 'overview') {
+      expect(screen.queryByRole('region', { name: '供货状态摘要' })).not.toBeInTheDocument()
+    } else {
+      expect(screen.getByRole('heading', { name: '本周补货明细暂不可用' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '需求，100 吨，查看明细' })).toBeInTheDocument()
+    }
+    expect(screen.queryByText('当前没有待补缺口')).not.toBeInTheDocument()
+  })
+
+  it('keeps authorized overview data without requesting an unauthorized replenishment queue', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => (
+      jsonResponse(String(input).includes('/api/coverage/overview') ? overviewResponse : { rows: [] })
+    ))
+    render(<CoverageBoardPage canReadShortage={false} onOpenShortage={vi.fn()} />)
+    expect(await screen.findByRole('button', { name: '需求，100 吨，查看明细' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '仓库库存与需求' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '补货优先级' })).not.toBeInTheDocument()
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/api/shortage-worklist'))).toBe(false)
   })
 
   it('keeps the current period summary visible while a plan model switch loads new data', async () => {
@@ -337,7 +367,7 @@ describe('CoverageBoardPage', () => {
     expect(screen.getByRole('columnheader', { name: '预计断货周' })).toBeInTheDocument()
     expect(screen.getByRole('cell', { name: '2026/06/01 当周' })).toBeInTheDocument()
     for (const name of ['负责人', '处理状态', '动作', '到仓截止']) {
-      expect(screen.queryByRole('columnheader', { name })).not.toBeInTheDocument()
+      expect(within(screen.getByRole('table', { name: '补货优先级' })).queryByRole('columnheader', { name })).not.toBeInTheDocument()
     }
     expect(screen.queryByText('待处理')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '看补货队列' })).not.toBeInTheDocument()
@@ -471,7 +501,9 @@ describe('CoverageBoardPage', () => {
       return jsonResponse({})
     })
     render(<CoverageBoardPage onOpenShortage={vi.fn()} />)
-    await screen.findByRole('heading', { name: '本周有 1 个缺口组合需要处理' })
+    await screen.findByRole('heading', { name: '本月有 1 个缺口组合需要处理' })
+    expect(screen.getByRole('button', { name: '本月' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '需求，102 吨，查看明细' })).toBeInTheDocument()
     for (const [index, period] of periods.entries()) {
       await user.click(screen.getByRole('button', { name: period.label }))
       expect(new URLSearchParams(window.location.search).get('overviewPeriod')).toBe(period.key)
@@ -503,7 +535,7 @@ describe('CoverageBoardPage', () => {
     second.unmount()
     window.history.replaceState(null, '', '/?overviewPeriod=invalid')
     render(<CoverageBoardPage onOpenShortage={vi.fn()} />)
-    expect(screen.getByRole('button', { name: '本周' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '本月' })).toHaveAttribute('aria-pressed', 'true')
   })
 
 })

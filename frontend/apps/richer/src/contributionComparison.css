@@ -21,7 +21,7 @@
 .richer-contribution-axis > span { display: block; position: absolute; height: 16px; top: 3px; border-radius: 2px; }
 .richer-contribution-table-scroll { min-width: 0; }
 .richer-contribution-table { width: 100%; border-collapse: collapse; font-size: 12px; white-space: nowrap; }
-.richer-contribution-table th, .richer-contribution-table td { padding: 9px 10px; text-align: right; border-bottom: 1px solid var(--color-border-panel); font-variant-numeric: tabular-nums; }
+.richer-contribution-table th, .richer-contribution-table td { padding: var(--trada-table-cell-padding); text-align: right; border-bottom: 1px solid var(--color-border-panel); font-variant-numeric: tabular-nums; }
 .richer-contribution-table th:first-child, .richer-contribution-table td:first-child { text-align: left; }
 .richer-contribution-table th { font-weight: 550; color: var(--color-text-secondary); }
 .richer-contribution-table tr.is-highlighted { background: var(--color-surface-muted); }

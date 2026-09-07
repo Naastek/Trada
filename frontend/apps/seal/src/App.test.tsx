@@ -838,7 +838,26 @@ describe('Seal workspace', () => {
 
     const footer = container.querySelector('.sidebar-footer')
     expect(footer).not.toBeNull()
-    expect(within(footer as HTMLElement).getByText('平台管理员 · 备注：用印管理员')).toBeInTheDocument()
+    expect(within(footer as HTMLElement).getByText('管理员 · 备注：用印管理员')).toBeInTheDocument()
+  })
+
+  it.each(['admin', ' ADMIN ', '管理员', '平台管理员', '  '])('suppresses redundant sidebar role remark %j', async (remark) => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({
+      ...bootstrap,
+      currentUser: {
+        ...bootstrap.currentUser,
+        roleLabel: remark,
+      },
+    })))
+
+    const { container } = render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '工作台' })).toBeInTheDocument()
+
+    const footer = container.querySelector('.sidebar-footer')
+    expect(footer).not.toBeNull()
+    expect(footer).not.toHaveTextContent('备注：')
+    expect(within(footer as HTMLElement).getByText('管理员')).toBeInTheDocument()
   })
 
   it('uses the Seal profile role instead of inferring an administrator from granular permissions', async () => {
@@ -856,7 +875,7 @@ describe('Seal workspace', () => {
     const { container } = render(<App />)
     expect(await screen.findByRole('heading', { name: '工作台' })).toBeInTheDocument()
     const footer = container.querySelector('.sidebar-footer')
-    expect(within(footer as HTMLElement).getByText('Seal 用印员 · 备注：资产协作')).toBeInTheDocument()
+    expect(within(footer as HTMLElement).getByText('用印员 · 备注：资产协作')).toBeInTheDocument()
   })
 
   it('routes unauthenticated users to PassAuth instead of showing the Seal blocked page', async () => {

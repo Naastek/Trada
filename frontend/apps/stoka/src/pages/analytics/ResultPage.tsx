@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AlertTriangle, BarChart3, CalendarClock, PackageCheck, Pencil, Save, Scale, Ship } from 'lucide-react'
 import { PermissionGate } from '@trada/ui/states'
 import { patchJson, requestErrorMessage, requestJson } from '../../api/client'
@@ -221,18 +221,22 @@ function worklistOptions(
 
 export function ResultPage({
   data,
+  embedded = false,
   planModel = DEFAULT_PLAN_MODEL,
   initialContext,
   user,
   canOpenTrend = true,
+  onSyncStatusChange,
   onOpenTrend,
   onOpenShipments,
 }: {
   data: AppData
+  embedded?: boolean
   planModel?: PlanModel
   initialContext?: CoverageContext | null
   user?: User
   canOpenTrend?: boolean
+  onSyncStatusChange?: (syncStatus: ReactNode | null) => void
   onOpenTrend: (context: CoverageContext) => void
   onOpenShipments: (context?: CoverageContext) => void
 }) {
@@ -380,6 +384,21 @@ export function ResultPage({
   }, [explicitCustomerIds.length, initialContext, initialFilterContextKey])
 
   useAutoDataSync(reload)
+
+  const syncStatus = useMemo(() => (
+    <DataSyncStatus
+      error={error}
+      lastSyncedAt={lastSyncedAt}
+      loading={loading}
+      onRetry={() => void reload()}
+    />
+  ), [error, lastSyncedAt, loading, reload])
+
+  useEffect(() => {
+    if (!embedded || !onSyncStatusChange) return
+    onSyncStatusChange(syncStatus)
+    return () => onSyncStatusChange(null)
+  }, [embedded, onSyncStatusChange, syncStatus])
 
   function updateProductionLeadDays(value: string) {
     setProductionLeadDays(value.replace(/[^\d]/g, ''))
@@ -590,18 +609,8 @@ export function ResultPage({
     }] : []),
   ] satisfies Array<DataTableColumn<Record<string, unknown>>>
 
-  return (
-    <Page
-      title="补货队列"
-      action={!error ? (
-        <DataSyncStatus
-          error=""
-          lastSyncedAt={lastSyncedAt}
-          loading={loading}
-          onRetry={() => void reload()}
-        />
-      ) : null}
-    >
+  const content = (
+    <>
       <Stack>
         {!initialWorklistLoading && !error ? (
           <SummaryStrip
@@ -815,6 +824,12 @@ export function ResultPage({
           </FormGrid>
         ) : null}
       </Modal>
+    </>
+  )
+
+  return embedded ? content : (
+    <Page title="补货队列" action={!error ? syncStatus : null}>
+      {content}
     </Page>
   )
 }

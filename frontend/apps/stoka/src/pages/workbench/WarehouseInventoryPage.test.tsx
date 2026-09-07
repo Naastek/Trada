@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WarehouseInventoryPage } from './WarehouseInventoryPage'
+import { useLayoutEffect } from 'react'
 
 function jsonResponse(body: unknown) {
   return new Response(JSON.stringify(body), {
@@ -189,6 +190,83 @@ const overviewResponse = {
 describe('WarehouseInventoryPage', () => {
   afterEach(() => {
     vi.restoreAllMocks()
+    vi.useRealTimers()
+  })
+
+  it('merges inventory and customer demand into one table and follows the overview period', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-06-09T04:00:00Z'))
+    const user = userEvent.setup()
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => (
+      jsonResponse(String(input).includes('inventory-history') ? historyResponse : overviewResponse)
+    ))
+    const page = render(<WarehouseInventoryPage embedded overviewOnly range={{ start: '2026-06-01', end: '2026-06-30' }} />)
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('today=2026-06-09&horizonDays=22'), expect.any(Object)))
+    expect(screen.getByRole('heading', { name: '仓库库存与需求' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '仓库产品池风险' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '查询条件' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('预测窗口')).not.toBeInTheDocument()
+    await user.click((await screen.findAllByRole('button', { name: '查看历史' }))[0])
+    expect(await screen.findByRole('dialog', { name: '库存历史' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '关闭' }))
+    page.rerender(<WarehouseInventoryPage embedded overviewOnly range={{ start: '2026-07-01', end: '2026-07-31' }} />)
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('today=2026-07-01&horizonDays=31'), expect.any(Object)))
+  })
+
+  it('does not request a forecast for a historical period or retain a late response from it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-06-09T04:00:00Z'))
+    let finish!: (response: Response) => void
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise((resolve) => { finish = resolve }))
+    const page = render(<WarehouseInventoryPage embedded overviewOnly range={{ start: '2026-06-01', end: '2026-06-30' }} />)
+    page.rerender(<WarehouseInventoryPage embedded overviewOnly range={{ start: '2026-05-01', end: '2026-05-31' }} />)
+    expect(screen.getByText('所选周期已结束，当前库存不用于历史预测')).toBeInTheDocument()
+    finish(jsonResponse(overviewResponse))
+    await waitFor(() => expect(screen.queryByRole('button', { name: '查看历史' })).not.toBeInTheDocument())
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('hides previous inventory on the first commit of a changed period before passive effects', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-06-09T04:00:00Z'))
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(overviewResponse))
+    const firstCommitRows = new Map<string, number>()
+    function Probe({ start, end }: { start: string; end: string }) {
+      useLayoutEffect(() => {
+        firstCommitRows.set(start, screen.queryAllByRole('button', { name: '查看历史' }).length)
+      }, [start])
+      return <WarehouseInventoryPage embedded overviewOnly range={{ start, end }} />
+    }
+    const page = render(<Probe start="2026-06-01" end="2026-06-30" />)
+    await screen.findAllByRole('button', { name: '查看历史' })
+    page.rerender(<Probe start="2026-07-01" end="2026-07-31" />)
+    expect(firstCommitRows.get('2026-07-01')).toBe(0)
+    await screen.findAllByRole('button', { name: '查看历史' })
+    page.rerender(<Probe start="2026-05-01" end="2026-05-31" />)
+    expect(firstCommitRows.get('2026-05-01')).toBe(0)
+  })
+
+  it('does not replace a newly opened inventory history with an older response', async () => {
+    const user = userEvent.setup()
+    let finishFirst!: (response: Response) => void
+    let historyCalls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input).includes('inventory-history')) {
+        historyCalls += 1
+        if (historyCalls === 1) return new Promise((resolve) => { finishFirst = resolve })
+        return jsonResponse({ ...historyResponse, warehouseName: '第二次库存历史', points: [] })
+      }
+      return jsonResponse(overviewResponse)
+    })
+    render(<WarehouseInventoryPage />)
+    const actions = await screen.findAllByRole('button', { name: '查看历史' })
+    await user.click(actions[0])
+    await user.click(screen.getByRole('button', { name: '关闭' }))
+    await user.click(actions[1])
+    expect(await screen.findByText('第二次库存历史 / 土维艺起酥油')).toBeInTheDocument()
+    finishFirst(jsonResponse(historyResponse))
+    await waitFor(() => expect(screen.getByText('第二次库存历史 / 土维艺起酥油')).toBeInTheDocument())
+    expect(screen.queryByText('南沙仓 / 土维艺起酥油')).not.toBeInTheDocument()
   })
 
   it('renders risk rows first, removes the summary grid, and leaves filters last', async () => {

@@ -565,8 +565,8 @@ export function FullMatrixPage({
   planModel?: PlanModel
   canRecalculate?: boolean
   onSyncStatusChange?: (syncStatus: ReactNode | null) => void
-  onOpenShortage: (context: FullMatrixContext) => void
-  onOpenTrend: (context: FullMatrixContext) => void
+  onOpenShortage?: (context: FullMatrixContext) => void
+  onOpenTrend?: (context: FullMatrixContext) => void
 }) {
   const [initialInspectionContext] = useState(() => matrixCompatibleInspectionContext(readInspectionContext(window.location.search, {
     productIds: data.products.map((product) => product.id),
@@ -1123,12 +1123,12 @@ export function FullMatrixPage({
             <div className="full-matrix-drawer-summary">
               <span>
                 <small>期初</small>
-                <strong>{forecastBalanceLabel(selected.cell.openingBalanceQtyTon)}</strong>
+                <strong className="full-matrix-drawer-summary__opening">{forecastBalanceLabel(selected.cell.openingBalanceQtyTon)}</strong>
               </span>
               <ArrowRight aria-hidden="true" size={24} />
               <span>
                 <small>期末</small>
-                <strong className={n(selected.cell.projectedBalanceQtyTon) < 0 ? 'full-matrix-drawer-summary__danger' : undefined}>
+                <strong className={`full-matrix-drawer-summary__ending${n(selected.cell.projectedBalanceQtyTon) < 0 ? ' full-matrix-drawer-summary__danger' : ''}`}>
                   {forecastBalanceLabel(selected.cell.projectedBalanceQtyTon)}
                 </strong>
               </span>
@@ -1218,12 +1218,12 @@ export function FullMatrixPage({
               </Section>
             ) : null}
             <PageActions>
-              <Button icon={<ClipboardList size={15} />} onClick={() => onOpenShortage(cellContext(selected.row, selected.cell))}>
-                看补货队列
-              </Button>
-              <Button icon={<BarChart3 size={15} />} onClick={() => onOpenTrend(cellContext(selected.row, selected.cell))}>
+              {onOpenShortage ? <Button icon={<ClipboardList size={15} />} onClick={() => onOpenShortage(cellContext(selected.row, selected.cell))}>
+                看补货处理
+              </Button> : null}
+              {onOpenTrend ? <Button icon={<BarChart3 size={15} />} onClick={() => onOpenTrend(cellContext(selected.row, selected.cell))}>
                 看 SKU 时间线
-              </Button>
+              </Button> : null}
             </PageActions>
           </Stack>
         ) : null}
@@ -1252,16 +1252,16 @@ export function FullMatrixPage({
               ]}
             />
             <PageActions>
-              <Button
+              {onOpenShortage ? <Button
                 disabled={!summaryContext}
                 icon={<ClipboardList size={15} />}
                 onClick={() => {
                   if (summaryContext) onOpenShortage(summaryContext.context)
                 }}
               >
-                看补货队列
-              </Button>
-              <Button
+                看补货处理
+              </Button> : null}
+              {onOpenTrend ? <Button
                 disabled={!summaryContext}
                 icon={<BarChart3 size={15} />}
                 onClick={() => {
@@ -1269,7 +1269,7 @@ export function FullMatrixPage({
                 }}
               >
                 看 SKU 时间线
-              </Button>
+              </Button> : null}
               <Button
                 disabled={!summaryContext}
                 onClick={() => {

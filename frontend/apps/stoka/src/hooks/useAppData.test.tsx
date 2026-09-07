@@ -35,6 +35,27 @@ describe('useAppData', () => {
     expect(result.current.loadError).toBe('')
   })
 
+  it('does not treat a shortage-only composite-workspace grant as full workbench access', async () => {
+    const user: User = {
+      id: 'USER-SHORTAGE', username: 'shortage', displayName: '补货处理', role: 'upstream_singapore',
+      modulePermissions: { effectivePermissionKeys: ['workbench.shortage_worklist.read'] },
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      void input
+      return rowsResponse()
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { result } = renderHook(() => useAppData({ user }))
+    await waitFor(() => expect(result.current.loading).toBe(false))
+
+    const requestedUrls = fetchMock.mock.calls.map(([input]) => String(input))
+    expect(requestedUrls).not.toContain('/api/customers')
+    expect(requestedUrls).not.toContain('/api/plan-amplifications')
+    expect(requestedUrls).not.toContain('/api/inventories')
+    expect(requestedUrls).not.toContain('/api/shipments')
+  })
+
   it('does not expose plan settings to an order-only account', async () => {
     const user: User = { id: 'orders', username: 'orders', displayName: '订单', role: 'key_account',
       modulePermissions: { effectivePermissionKeys: ['entry.outbound_registration.read'] } }

@@ -47,17 +47,18 @@
   --shadow-hairline: 0 1px 0 rgba(20, 31, 26, 0.03);
   --radius: 8px;
   --radius-sm: 6px;
-  --control-h: 34px;
+  --control-h: var(--trada-control-height);
   --control-h-sm: 28px;
   /* Single row anchor height shared by Button, ChoiceSelectControl and SearchField so
      toolbar/filter rows line up without any app-level per-control overrides. */
-  --trada-control-height: 36px;
+  --trada-control-height: 32px;
   --trada-table-empty-state-min-height: 144px;
-  --page-padding-x: clamp(24px, 2.6vw, 34px);
-  --page-padding-y: 24px;
-  --panel-gap: 18px;
+  --trada-table-cell-padding: 7px 10px;
+  --page-padding-x: clamp(16px, 1.4vw, 20px);
+  --page-padding-y: 16px;
+  --panel-gap: 12px;
   --page-content-gap: var(--panel-gap);
-  --panel-padding: 18px;
+  --panel-padding: 14px;
   --sidebar-width: 184px;
   --sidebar-collapsed-width: 72px;
   --trada-scrollbar-size: 10px;
@@ -151,6 +152,8 @@ html,
 }
 
 body {
+  font-size: 13px;
+  line-height: 1.5;
   margin: 0;
   background: var(--color-app-bg);
 }
@@ -254,7 +257,7 @@ button {
 
 .login-system-option {
   display: grid;
-  min-height: 36px;
+  min-height: var(--trada-control-height, 32px);
   place-items: center;
   border-radius: 6px;
   color: var(--color-text-secondary);
@@ -291,7 +294,7 @@ button {
 .field select,
 .field textarea {
   width: 100%;
-  min-height: 36px;
+  min-height: var(--trada-control-height, 32px);
   border: 1px solid var(--color-border-medium);
   border-radius: var(--radius);
   background: var(--color-surface-control);
@@ -310,14 +313,14 @@ button {
 .display-field__value {
   box-sizing: border-box;
   width: 100%;
-  min-height: 36px;
+  min-height: var(--trada-control-height, 32px);
   display: flex;
   align-items: center;
   border: 1px solid var(--color-border-panel);
   border-radius: var(--radius);
   background: var(--color-surface-subtle);
   color: var(--color-text);
-  padding: 7px 11px;
+  padding: 5px 11px;
   font: inherit;
   line-height: 20px;
   overflow-wrap: anywhere;
@@ -560,7 +563,7 @@ button {
 
 .choice-select-trigger {
   width: 100%;
-  min-height: var(--trada-control-height, 36px);
+  min-height: var(--trada-control-height, 32px);
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -700,9 +703,9 @@ button {
 }
 
 .choice-select--wrap-labels .choice-select-trigger {
-  min-height: var(--trada-control-height, 36px);
+  min-height: var(--trada-control-height, 32px);
   height: auto;
-  padding-block: 8px;
+  padding-block: 5px;
 }
 
 .choice-select--wrap-labels .choice-select-trigger span,
@@ -715,7 +718,7 @@ button {
 }
 
 .choice-select-menu--wrap-labels .choice-select-option {
-  min-height: 36px;
+  min-height: var(--trada-control-height, 32px);
   padding-block: 7px;
 }
 
@@ -855,7 +858,7 @@ button {
 }
 
 .primary-button {
-  min-height: var(--trada-control-height, 36px);
+  min-height: var(--trada-control-height, 32px);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -871,7 +874,7 @@ button {
 
 .secondary-button,
 .danger-button {
-  min-height: var(--trada-control-height, 36px);
+  min-height: var(--trada-control-height, 32px);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -893,7 +896,7 @@ button {
 }
 
 .black-button {
-  min-height: var(--trada-control-height, 36px);
+  min-height: var(--trada-control-height, 32px);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -925,4 +928,33 @@ button {
 .black-button:disabled {
   cursor: not-allowed;
   opacity: 0.5;
+}
+
+/* One desktop density; small screens retain comfortable touch targets.
+   Keep the root font size unchanged so rem-based columns and document geometry
+   do not shrink with the UI text. */
+@media (max-width: 1023px), (pointer: coarse) {
+  :root {
+    --trada-control-height: 42px;
+  }
+
+  .choice-select-menu .choice-select-menu__mode-button,
+  .choice-select-menu .choice-select-option,
+  .choice-select-menu__create-button,
+  .choice-select-check-option.trada-checkbox--with-content {
+    min-height: 42px;
+  }
+}
+
+@media (max-width: 600px) {
+  :root {
+    --page-padding-x: 14px;
+    --page-padding-y: 14px;
+  }
+
+  .field input,
+  .field textarea,
+  .trada-search-field__input {
+    font-size: 16px;
+  }
 }

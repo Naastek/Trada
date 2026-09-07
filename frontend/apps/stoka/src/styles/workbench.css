@@ -248,8 +248,9 @@
 }
 
 .coverage-controls {
-  display: grid;
-  grid-template-columns: minmax(220px, auto) minmax(280px, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 12px;
 }
@@ -1214,10 +1215,6 @@
   .coverage-card-grid,
   .supply-status,
   .supply-status__metrics {
-    grid-template-columns: 1fr;
-  }
-
-  .coverage-controls {
     grid-template-columns: 1fr;
   }
 

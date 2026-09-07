@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { FloatingAction } from '@trada/ui/floating'
 import { requestErrorMessage, requestJson } from '../api/client'
@@ -14,6 +14,88 @@ function canSyncFeishu(user: User): boolean {
     hasStokaPermission(user, 'entry.demands.write', ['admin', 'planner']) ||
     hasStokaPermission(user, 'entry.outbound_registration.write', ['admin', 'sales_assistant'])
   )
+}
+
+type LoginSyncResponse = {
+  performed: boolean
+  outcome: 'skipped' | 'success' | 'partial' | 'failed'
+}
+
+function isLoginSyncResponse(value: unknown): value is LoginSyncResponse {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const response = value as Record<string, unknown>
+  if (typeof response.performed !== 'boolean') return false
+  if (!['skipped', 'success', 'partial', 'failed'].includes(String(response.outcome))) return false
+  return response.performed ? response.outcome !== 'skipped' : response.outcome === 'skipped'
+}
+
+// A successful Stoka workspace bootstrap asks the server to refresh the shared
+// source once.  This deliberately has no visible manual control: the server
+// keeps connector configuration and manual sync permissions unchanged.
+export function StokaFeishuLoginSync({
+  user,
+  onSynced,
+}: {
+  user: User
+  onSynced?: () => void | Promise<void>
+}) {
+  const attemptedUserId = useRef<string | null>(null)
+  const mountedUserId = useRef<string | null>(user.id)
+  const onSyncedRef = useRef(onSynced)
+
+  useEffect(() => {
+    onSyncedRef.current = onSynced
+  }, [onSynced])
+
+  useEffect(() => {
+    mountedUserId.current = user.id
+    return () => {
+      if (mountedUserId.current === user.id) mountedUserId.current = null
+    }
+  }, [user.id])
+
+  useEffect(() => {
+    if (attemptedUserId.current === user.id) return
+    attemptedUserId.current = user.id
+    const canDeliver = () => mountedUserId.current === user.id
+
+    void requestJson<unknown>('/api/feishu-bitable/login-sync', { method: 'POST' })
+      .then(async (payload) => {
+        if (!isLoginSyncResponse(payload)) {
+          throw new Error('自动同步后未返回完整的接入状态与同步结果，请重新读取状态')
+        }
+        if (!payload.performed) {
+          if (canDeliver()) dispatchToast('飞书自动同步未执行：连接尚未完整配置。', 'info')
+          return
+        }
+        if (!canDeliver()) return
+        try {
+          await onSyncedRef.current?.()
+        } catch {
+          if (!canDeliver()) return
+          dispatchToast(
+            payload.outcome === 'partial'
+              ? '飞书同步结果已保存，但页面刷新失败，请刷新页面。'
+              : payload.outcome === 'failed'
+                ? '飞书同步失败，且页面刷新失败，请刷新页面。'
+                : '飞书同步已完成，但页面刷新失败，请刷新页面。',
+            'error',
+          )
+          return
+        }
+        if (!canDeliver()) return
+        if (payload.outcome === 'partial') {
+          dispatchToast('飞书自动同步已完成，但有待处理记录，请联系管理员检查。', 'error')
+        } else if (payload.outcome === 'failed') {
+          dispatchToast('飞书自动同步失败，请联系管理员查看同步记录。', 'error')
+        }
+      })
+      .catch((error) => {
+        if (canDeliver()) dispatchToast(requestErrorMessage(error, '飞书多维表格自动同步失败'), 'error')
+      })
+  }, [user.id])
+
+  return null
 }
 
 export function StokaFeishuFloatingSync({

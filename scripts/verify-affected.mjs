@@ -36,7 +36,7 @@ function normalizeFile(file) {
 }
 
 function isDocumentation(file) {
-  return documentationFiles.has(file) || file.startsWith('docs/') || file.endsWith('.md')
+  return documentationFiles.has(file) || file.endsWith('.md')
 }
 
 function isRootConfiguration(file) {
@@ -50,17 +50,23 @@ export function loadAppManifest(root = repoRoot) {
 export function classifyChangedFiles(inputFiles, manifest) {
   const files = [...new Set(inputFiles.map(normalizeFile).filter(Boolean))].sort()
   const apps = new Set()
+  const frontendApps = new Set()
+  const backendApps = new Set()
   const reasons = new Set()
   let hasSharedUi = false
+  let hasFormdeskDomain = false
   let requiresFull = false
 
   const workspaceOwners = manifest.apps.flatMap((app) => [
-    { key: app.key, workspace: `${app.frontend.workspace}/` },
-    { key: app.key, workspace: `${app.backend.workspace}/` },
+    { key: app.key, side: 'frontend', workspace: `${app.frontend.workspace}/` },
+    { key: app.key, side: 'backend', workspace: `${app.backend.workspace}/` },
   ])
 
   for (const file of files) {
     if (isRootConfiguration(file) || fullVerificationRoots.some((root) => file.startsWith(root))) {
+      // The ops directory also contains runbooks. Only its Markdown records
+      // are lightweight; executable configs and tests remain full-scope.
+      if (file.startsWith('docs/ops/') && file.endsWith('.md')) continue
       requiresFull = true
       reasons.add(`shared-or-root:${file}`)
       continue
@@ -76,6 +82,9 @@ export function classifyChangedFiles(inputFiles, manifest) {
 
     if (file.startsWith('packages/formdesk-domain/')) {
       apps.add('formdesk')
+      frontendApps.add('formdesk')
+      backendApps.add('formdesk')
+      hasFormdeskDomain = true
       reasons.add('formdesk-owned-domain')
       continue
     }
@@ -89,6 +98,8 @@ export function classifyChangedFiles(inputFiles, manifest) {
     const owner = workspaceOwners.find(({ workspace }) => file.startsWith(workspace))
     if (owner) {
       apps.add(owner.key)
+      if (owner.side === 'frontend') frontendApps.add(owner.key)
+      else backendApps.add(owner.key)
       reasons.add(`app:${owner.key}`)
       continue
     }
@@ -108,8 +119,25 @@ export function classifyChangedFiles(inputFiles, manifest) {
   return {
     scope,
     apps: [...apps].sort(),
+    frontendApps: [...frontendApps].sort(),
+    backendApps: [...backendApps].sort(),
+    hasSharedUi,
+    hasFormdeskDomain,
     files,
     reasons: [...reasons].sort(),
+  }
+}
+
+export function createExplicitAppClassification(app) {
+  return {
+    scope: 'apps',
+    apps: [app],
+    frontendApps: [app],
+    backendApps: [app],
+    hasSharedUi: false,
+    hasFormdeskDomain: app === 'formdesk',
+    files: [],
+    reasons: [`explicit-app:${app}`],
   }
 }
 
@@ -136,6 +164,31 @@ function packageVerificationCommands() {
   return [npmRun('verify:architecture:prepared')]
 }
 
+function selectedAppKeys(classification, field) {
+  // Keep the exported plan API safe for callers still providing the previous
+  // { apps } shape: absent side metadata means both workspaces must be checked.
+  return classification[field] === undefined ? classification.apps : classification[field]
+}
+
+function appWorkspaceVerificationCommands(app, { frontend, backend }) {
+  const commands = []
+  if (frontend) {
+    commands.push(
+      npmWorkspace(app.frontend.workspace, 'test:run'),
+      npmWorkspace(app.frontend.workspace, 'lint'),
+      workspaceBuild(app.frontend.workspace),
+    )
+  }
+  if (backend) {
+    commands.push(
+      npmWorkspace(app.backend.workspace, 'test:run'),
+      npmWorkspace(app.backend.workspace, 'lint'),
+      workspaceBuild(app.backend.workspace),
+    )
+  }
+  return commands
+}
+
 export function createVerificationPlan(classification, manifest, { base = 'HEAD' } = {}) {
   const commands = [['git', ['diff', '--check', base]]]
   const copyGuard = ['node', ['--test', 'frontend/packages/ui/test/progressive-help.test.mjs']]
@@ -154,6 +207,8 @@ export function createVerificationPlan(classification, manifest, { base = 'HEAD'
   commands.push(npmRun('build:packages'))
 
   if (classification.scope === 'frontend') {
+    const hasFormdeskDomain = classification.hasFormdeskDomain
+      ?? classification.reasons?.includes('formdesk-owned-domain')
     commands.push(
       ...packageVerificationCommands(),
       npmRun('test:web'),
@@ -162,30 +217,43 @@ export function createVerificationPlan(classification, manifest, { base = 'HEAD'
       ...manifest.apps.map((app) => workspaceBuild(app.frontend.workspace)),
       npmRun('check:boundaries'),
     )
+    // verify:architecture:prepared already includes this package's tests.
+    // Keep its lint gate when the shared-UI plan also changes the domain code.
+    if (hasFormdeskDomain) commands.push(npmWorkspace('packages/formdesk-domain', 'lint'))
+    const backendApps = selectedAppKeys(classification, 'backendApps')
+    for (const key of backendApps) {
+      const app = manifest.apps.find((candidate) => candidate.key === key)
+      if (!app) throw new Error(`Unknown app key in verification plan: ${key}`)
+      commands.push(...appWorkspaceVerificationCommands(app, { frontend: false, backend: true }))
+    }
     return commands
   }
 
   commands.push(npmRun('check:boundaries'))
   // App-only plans skip test:web, which otherwise owns the cross-app copy guard.
   commands.push(copyGuard)
-  for (const key of classification.apps) {
+  const frontendApps = new Set(selectedAppKeys(classification, 'frontendApps'))
+  const backendApps = new Set(selectedAppKeys(classification, 'backendApps'))
+  const appKeys = [...new Set([...frontendApps, ...backendApps])].sort()
+  const hasFormdeskDomain = classification.hasFormdeskDomain
+    ?? (classification.reasons?.includes('formdesk-owned-domain') || appKeys.includes('formdesk'))
+  for (const key of appKeys) {
     const app = manifest.apps.find((candidate) => candidate.key === key)
     if (!app) throw new Error(`Unknown app key in verification plan: ${key}`)
 
-    if (key === 'formdesk') {
+    if (key === 'formdesk' && hasFormdeskDomain) {
       commands.push(
         npmWorkspace('packages/formdesk-domain', 'test:run'),
         npmWorkspace('packages/formdesk-domain', 'lint'),
       )
     }
-
-    for (const workspace of [app.frontend.workspace, app.backend.workspace]) {
-      commands.push(
-        npmWorkspace(workspace, 'test:run'),
-        npmWorkspace(workspace, 'lint'),
-        workspaceBuild(workspace),
-      )
-    }
+    commands.push(...appWorkspaceVerificationCommands(app, {
+      // App-local responses, permissions and error codes can change consumers
+      // without touching packages/contracts. Preserve bilateral verification
+      // for backend changes; only frontend-only edits omit the backend suite.
+      frontend: frontendApps.has(key) || backendApps.has(key),
+      backend: backendApps.has(key),
+    }))
   }
   return commands
 }
@@ -278,7 +346,7 @@ function main() {
   const manifest = loadAppManifest()
   const options = parseArguments(process.argv.slice(2), manifest)
   const classification = options.app
-    ? { scope: 'apps', apps: [options.app], files: [], reasons: [`explicit-app:${options.app}`] }
+    ? createExplicitAppClassification(options.app)
     : classifyChangedFiles(collectChangedFiles(options.base), manifest)
 
   console.log(`Verification scope: ${classification.scope}`)

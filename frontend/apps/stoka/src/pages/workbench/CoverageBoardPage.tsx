@@ -9,6 +9,7 @@ import { useApi } from '../../hooks/useApi'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import type { ShortageStatus } from '../../shortageWorklist'
 import { alertTypeLabel, displayDate, displayDateRange, n, todayLocalDate, ton } from '../../utils/format'
+import { WarehouseInventoryPage } from './WarehouseInventoryPage'
 
 export type CoverageContext = {
   customerId?: string | null
@@ -196,14 +197,18 @@ export function CoverageBoardPage({
   embedded = false,
   planModel = DEFAULT_PLAN_MODEL,
   onSyncStatusChange,
+  onOpenTrend,
+  canReadShortage = true,
 }: {
   embedded?: boolean
   planModel?: PlanModel
   onSyncStatusChange?: (syncStatus: ReactNode | null) => void
+  onOpenTrend?: (context: CoverageContext) => void
+  canReadShortage?: boolean
   onOpenShortage: (context: CoverageContext) => void
 }) {
   const [periodMode, setPeriodMode] = useState<'fixed' | 'custom'>(() => readAllowedSearchParam('overviewPeriod', ['custom']) === 'custom' ? 'custom' : 'fixed')
-  const [fixedPeriodKey, setFixedPeriodKey] = useState<string>(() => readAllowedSearchParam('overviewPeriod', fixedPeriodKeys) ?? 'this_week')
+  const [fixedPeriodKey, setFixedPeriodKey] = useState<string>(() => readAllowedSearchParam('overviewPeriod', fixedPeriodKeys) ?? 'this_month')
   const [customFrom, setCustomFrom] = useState(() => overviewDateFromUrl('overviewFrom', todayLocalDate()))
   const [customTo, setCustomTo] = useState(() => overviewDateFromUrl('overviewTo', addDays(todayLocalDate(), 13)))
   const [summaryDrill, setSummaryDrill] = useState<{ mode: SummaryDrillMode; title: string; period: CoveragePeriod } | null>(null)
@@ -219,12 +224,12 @@ export function CoverageBoardPage({
     loading: shortageLoading,
     error: shortageError,
     reload: reloadShortageWorklist,
-  } = useApi<ShortageWorklistResponse>(`/api/shortage-worklist?planModel=${planModel}`, emptyWorklist)
+  } = useApi<ShortageWorklistResponse>(canReadShortage ? `/api/shortage-worklist?planModel=${planModel}` : null, emptyWorklist)
   const periods = data.periods ?? emptyOverview.periods
   const overviewRows = data.rows ?? emptyOverview.rows
   const hasOverviewRows = overviewRows.length > 0
   const initialOverviewLoading = loading && !hasOverviewRows
-  const shortageRows = shortageWorklist.rows ?? emptyWorklist.rows
+  const shortageRows = canReadShortage && !shortageError ? shortageWorklist.rows ?? emptyWorklist.rows : emptyWorklist.rows
   const summaryPeriod = periodMode === 'custom' ? periods[0] : periods.find((period) => period.key === fixedPeriodKey) ?? periods[0]
   const summaryCells = useMemo(() => (
     summaryPeriod
@@ -273,7 +278,9 @@ export function CoverageBoardPage({
     : 0
   const actionableShortageQty = Math.max(periodReplenishmentSummary.totalShortage, totals.shortage)
   const hasSupplyRisk = shortageComboCount > 0 || totals.shortage > 0 || totals.alerts > 0 || (totals.required > 0 && coveragePercent < 100)
-  const statusHeadline = !forecastKnown
+  const statusHeadline = shortageError
+    ? `${summaryLabel}补货明细暂不可用`
+    : !forecastKnown
     ? `${summaryLabel}预测供货待确认`
     : shortageComboCount > 0
     ? `${summaryLabel}有 ${shortageComboCount} 个缺口组合需要处理`
@@ -283,8 +290,11 @@ export function CoverageBoardPage({
         ? `${summaryLabel}覆盖率 ${coveragePercent.toFixed(1)}%，需要复核缺口`
         : `${summaryLabel}无供货风险`
   const statusDescription = (() => {
+    if (shortageError) return '供货指标保留当前总览结果，补货优先级读取失败，请重试读取。'
     if (!forecastKnown) {
-      return '缺少当前在途快照，覆盖率、缺口和预警待确认；已知需求仍保留供查阅。'
+      return data.transitSnapshotAvailable === false
+        ? '缺少当前在途快照，覆盖率、缺口和预警待确认；已知需求仍保留供查阅。'
+        : '部分仓库或 SKU 缺少可用的库存资料，覆盖率、缺口和预警待确认；已知需求仍保留供查阅。'
     }
     if (shortageComboCount > 0) {
       const stockout = periodReplenishmentSummary.urgent ? `，预计最早断货：${shortageTimeLabel(periodReplenishmentSummary.urgent.demandDate, planModel)}` : ''
@@ -444,6 +454,7 @@ export function CoverageBoardPage({
         {error ? <ErrorState message={error} /> : null}
         {!loading && !error && !hasOverviewRows ? <EmptyState title="暂无覆盖数据" /> : null}
 
+        {summaryPeriod && !error ? <>
         <section className={!forecastKnown ? 'supply-status' : hasSupplyRisk ? 'supply-status supply-status--risk' : 'supply-status supply-status--ok'} aria-label="供货状态摘要">
           <div className="supply-status__copy">
             <span>{summaryRangeLabel}</span>
@@ -492,9 +503,8 @@ export function CoverageBoardPage({
             />
           </div>
         </section>
-        <Panel title="补货优先级" titleHint="周线性按缺口所在周提示，日线性显示缺口需求日期；缺失日期保留为待确认，不计入所选周期。">
-          {shortageError ? <p className="muted">{shortageError}</p> : null}
-          {!forecastKnown ? <p className="muted">预测缺口待确认，暂不将历史缺口列为当前待补。</p> : priorityShortageRows.length > 0 ? (
+        {canReadShortage ? <Panel title="补货优先级" titleHint="周线性按缺口所在周提示，日线性显示缺口需求日期；缺失日期保留为待确认，不计入所选周期。">
+          {shortageError ? <ErrorState message={shortageError} /> : shortageLoading && shortageRows.length === 0 ? <LoadingState message="补货优先级加载中" /> : !forecastKnown ? <p className="muted">预测缺口待确认，暂不将历史缺口列为当前待补。</p> : priorityShortageRows.length > 0 ? (
             <DataTable
               ariaLabel="补货优先级"
               rows={priorityShortageRows.slice(0, 6) as unknown as Record<string, unknown>[]}
@@ -506,7 +516,11 @@ export function CoverageBoardPage({
               ]}
             />
           ) : <EmptyState title="当前没有待补缺口" />}
-        </Panel>
+        </Panel> : null}
+        </> : null}
+        {summaryPeriod && !error ? (
+          <WarehouseInventoryPage embedded overviewOnly range={summaryPeriod} planModel={planModel} onOpenTrend={onOpenTrend} />
+        ) : null}
       </Stack>
 
       <DrillDrawer

@@ -92,6 +92,9 @@ describe('Stoka Design Mode', () => {
         fieldNames: expect.arrayContaining(['客户', '产品']),
       }),
     ]))
+
+    const loginSync = await designFetch('/api/feishu-bitable/login-sync', { method: 'POST' }).then((response) => response.json())
+    expect(loginSync).toEqual({ performed: false, outcome: 'skipped' })
   })
 
   it('serves the spreadsheet template fixture with its binary content and MIME type', async () => {
@@ -128,10 +131,11 @@ describe('Stoka Design Mode', () => {
     })
     expect(screen.getByRole('tab', { name: '总览' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '矩阵' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByRole('tab', { name: '仓库产品池' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '补货处理' })).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: '仓库产品池' })).not.toBeInTheDocument()
     const mainNav = screen.getByRole('navigation', { name: '主导航' })
     expect(within(mainNav).queryByRole('button', { name: '供货总览' })).not.toBeInTheDocument()
-    expect(within(mainNav).getByRole('button', { name: '补货队列' })).toBeInTheDocument()
+    expect(within(mainNav).queryByRole('button', { name: '补货队列' })).not.toBeInTheDocument()
     expect(within(mainNav).queryByText('库存信息')).not.toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '库存走势' })).not.toBeInTheDocument()
     expect((await screen.findAllByText(/上海港一仓/)).length).toBeGreaterThan(0)
@@ -149,17 +153,15 @@ describe('Stoka Design Mode', () => {
     expect(await findLazyPageHeading('全盘透视')).toBeInTheDocument()
     expect(screen.queryByText(/矩阵：SKU x 大仓 x 周期 明细/)).not.toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('tab', { name: '仓库产品池' }))
-    expect(await screen.findByRole('heading', { name: '仓库产品池风险' })).toBeInTheDocument()
-    expect(screen.queryByText(/仓库产品池：大仓 x 产品系列 库存与备选覆盖/)).not.toBeInTheDocument()
-    expect(screen.queryByLabelText('仓库产品池风险汇总')).not.toBeInTheDocument()
-    const riskPanel = screen.getByRole('heading', { name: '仓库产品池风险' }).closest('section') as HTMLElement
-    const skuPanel = screen.getByRole('heading', { name: 'SKU 明细追溯' }).closest('section') as HTMLElement
-    const filterPanel = screen.getByRole('heading', { name: '查询条件' }).closest('section') as HTMLElement
-    expect(riskPanel.compareDocumentPosition(filterPanel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(skuPanel.compareDocumentPosition(filterPanel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await userEvent.click(screen.getByRole('tab', { name: '总览' }))
+    expect(await screen.findByRole('heading', { name: '仓库库存与需求' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '仓库产品池风险' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '查询条件' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '本月' })).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.click(screen.getByRole('tab', { name: '补货处理' }))
+    expect(await screen.findByRole('table', { name: '补货优先级' })).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: '库存与在途' }))
+    await userEvent.click(within(mainNav).getByRole('button', { name: '库存与在途' }))
     expect(await findLazyPageHeading('库存与在途')).toHaveClass('sr-only')
     expect((await screen.findAllByText('设计模式黄油鸡排')).length).toBeGreaterThan(0)
     expect(screen.getByRole('columnheader', { name: /到港周/ })).toBeInTheDocument()

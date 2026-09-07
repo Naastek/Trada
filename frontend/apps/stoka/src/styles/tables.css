@@ -168,7 +168,7 @@
 .data-table th,
 .data-table td {
   border: 1px solid var(--color-border-medium);
-  padding: 9px 10px;
+  padding: var(--trada-table-cell-padding);
   text-align: left;
   vertical-align: middle;
   font-size: 12px;

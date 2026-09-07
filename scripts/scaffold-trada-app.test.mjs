@@ -23,6 +23,185 @@ const validInput = {
   apiBasePath: '/trada/ledger/api',
 }
 
+// Each recovery case owns a distinct temporary repository, so its filesystem
+// transaction and real workspace verification are independent. Keep the
+// degree deliberately small: two Vite builds at once shortens the exhaustive
+// crash matrix without turning this safety suite into an unbounded resource
+// consumer on developer machines or CI. Constrained runners stay serial.
+const availableRecoveryCpus = typeof os.availableParallelism === 'function'
+  ? os.availableParallelism()
+  : os.cpus().length
+const processAvailableMemory = typeof process.availableMemory === 'function'
+  ? process.availableMemory()
+  : os.freemem()
+const availableRecoveryMemory = Math.min(os.freemem(), processAvailableMemory)
+const scaffoldRecoveryConcurrency = availableRecoveryCpus >= 4 && availableRecoveryMemory >= 1024 ** 3 ? 2 : 1
+
+function terminateScaffoldChild(child, signal) {
+  if (!Number.isInteger(child.pid) || child.pid <= 0) return
+  try {
+    process.kill(-child.pid, signal)
+  } catch (error) {
+    if (error?.code !== 'ESRCH') child.kill(signal)
+  }
+}
+
+async function runScaffoldChild(arguments_, { env = process.env, signal } = {}) {
+  if (signal?.aborted) throw signal.reason ?? new Error('Scaffold child was cancelled before it started')
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, arguments_, {
+      env,
+      detached: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let stdout = ''
+    let stderr = ''
+    let forceKillTimer
+    let cancelled = false
+    child.stdout.setEncoding('utf8')
+    child.stderr.setEncoding('utf8')
+    child.stdout.on('data', (chunk) => { stdout += chunk })
+    child.stderr.on('data', (chunk) => { stderr += chunk })
+    const cleanup = () => {
+      if (forceKillTimer) clearTimeout(forceKillTimer)
+      signal?.removeEventListener('abort', abort)
+    }
+    const abort = () => {
+      if (cancelled) return
+      cancelled = true
+      terminateScaffoldChild(child, 'SIGTERM')
+      forceKillTimer = setTimeout(() => terminateScaffoldChild(child, 'SIGKILL'), 2_000)
+      forceKillTimer.unref()
+    }
+    child.once('error', (error) => {
+      cleanup()
+      reject(error)
+    })
+    child.once('close', (status, terminationSignal) => {
+      if (cancelled) {
+        terminateScaffoldChild(child, 'SIGKILL')
+        cleanup()
+        reject(signal?.reason ?? new Error('Scaffold child was cancelled'))
+        return
+      }
+      cleanup()
+      resolve({ status, signal: terminationSignal, stdout, stderr })
+    })
+    signal?.addEventListener('abort', abort, { once: true })
+    if (signal?.aborted) abort()
+  })
+}
+
+async function forEachWithConcurrency(items, worker, concurrency = scaffoldRecoveryConcurrency) {
+  let nextIndex = 0
+  let firstError
+  await Promise.all(Array.from({ length: Math.min(items.length, concurrency) }, async () => {
+    while (!firstError && nextIndex < items.length) {
+      const item = items[nextIndex]
+      nextIndex += 1
+      try {
+        await worker(item)
+      } catch (error) {
+        firstError ??= error
+      }
+    }
+  }))
+  if (firstError) throw firstError
+}
+
+test('recovery matrix scheduler stops new work after failure and drains active cleanup', async () => {
+  const started = []
+  let allowFirstFailure
+  const firstFailureReady = new Promise((resolve) => { allowFirstFailure = resolve })
+  let secondFinished = false
+
+  await assert.rejects(
+    forEachWithConcurrency([0, 1, 2], async (item) => {
+      started.push(item)
+      if (item === 0) {
+        await firstFailureReady
+        throw new Error('first recovery worker failed')
+      }
+      if (item === 1) {
+        allowFirstFailure()
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        secondFinished = true
+      }
+    }, 2),
+    /first recovery worker failed/,
+  )
+  assert.deepEqual(started, [0, 1])
+  assert.equal(secondFinished, true)
+})
+
+test('recovery child stops its process group when the test is cancelled', async () => {
+  const controller = new AbortController()
+  const child = runScaffoldChild(['-e', 'setInterval(() => {}, 1_000)'], { signal: controller.signal })
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  controller.abort(new Error('test cancellation'))
+  await assert.rejects(child, /test cancellation/)
+})
+
+test('recovery child kills a SIGTERM-ignoring descendant after its leader exits', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-scaffold-child-cancel-'))
+  const descendantPidPath = path.join(root, 'descendant.pid')
+  const controller = new AbortController()
+  let descendantPid
+  try {
+    const child = runScaffoldChild(['-e', `
+const { spawn } = require('node:child_process')
+const { writeFileSync } = require('node:fs')
+const descendant = spawn(process.execPath, ['-e', ${JSON.stringify("process.on('SIGTERM', () => {}); setInterval(() => {}, 1_000)")}], { stdio: 'ignore' })
+writeFileSync(${JSON.stringify(descendantPidPath)}, String(descendant.pid))
+setInterval(() => {}, 1_000)
+`], { signal: controller.signal })
+
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      try {
+        descendantPid = Number(await readFile(descendantPidPath, 'utf8'))
+        break
+      } catch (error) {
+        if (error?.code !== 'ENOENT') throw error
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      }
+    }
+    assert.ok(Number.isInteger(descendantPid) && descendantPid > 0, 'descendant process must start')
+    controller.abort(new Error('test cancellation'))
+    await assert.rejects(child, /test cancellation/)
+
+    let descendantStopped = false
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      try {
+        process.kill(descendantPid, 0)
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      } catch (error) {
+        if (error?.code !== 'ESRCH') throw error
+        descendantStopped = true
+        break
+      }
+    }
+    assert.equal(descendantStopped, true, 'SIGKILL fallback must stop the descendant after its leader exits')
+  } finally {
+    if (descendantPid) {
+      try {
+        process.kill(descendantPid, 'SIGKILL')
+      } catch (error) {
+        if (error?.code !== 'ESRCH') throw error
+      }
+    }
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('recovery child rejects an already-aborted test signal without starting', async () => {
+  const controller = new AbortController()
+  controller.abort(new Error('already cancelled'))
+  await assert.rejects(
+    runScaffoldChild(['-e', 'process.exitCode = 0'], { signal: controller.signal }),
+    /already cancelled/,
+  )
+})
+
 async function createFixture() {
   const root = await mkdtemp(path.join(os.tmpdir(), 'trada-app-scaffold-'))
   await Promise.all([
@@ -1055,7 +1234,7 @@ test('bootstrap SIGKILL retries stay outside recovery scan and do not accumulate
   }
 })
 
-test('SIGKILL at every visible commit boundary is idempotently recovered on the next write', { timeout: 180_000 }, async () => {
+test('SIGKILL at every visible commit boundary is idempotently recovered on the next write', { timeout: 180_000 }, async (context) => {
   const script = path.join(repositoryRoot, 'scripts/scaffold-trada-app.mjs')
   const argumentsFor = (root) => [
     script,
@@ -1067,7 +1246,7 @@ test('SIGKILL at every visible commit boundary is idempotently recovered on the 
     '--api-path', validInput.apiBasePath,
     '--write',
   ]
-  for (const boundary of [
+  await forEachWithConcurrency([
     'transaction:before-bootstrap-publish',
     'transaction:journal-prepared',
     'journal:after-next-durable-before-commit',
@@ -1083,11 +1262,11 @@ test('SIGKILL at every visible commit boundary is idempotently recovered on the 
     'manifest-artifacts:committed',
     'transaction:checks-complete',
     'transaction:cleanup-committed',
-  ]) {
+  ], async (boundary) => {
     const root = await createBuildFixture()
     try {
-      const killed = spawnSync(process.execPath, argumentsFor(root), {
-        encoding: 'utf8',
+      const killed = await runScaffoldChild(argumentsFor(root), {
+        signal: context.signal,
         env: { ...process.env, TRADA_SCAFFOLD_TEST_KILL_AT: boundary },
       })
       assert.equal(killed.signal, 'SIGKILL', `${boundary}: ${killed.stderr}`)
@@ -1097,7 +1276,7 @@ test('SIGKILL at every visible commit boundary is idempotently recovered on the 
         `${boundary}: interrupted owner record must preserve a recovery token`,
       )
 
-      const recovered = spawnSync(process.execPath, argumentsFor(root), { encoding: 'utf8' })
+      const recovered = await runScaffoldChild(argumentsFor(root), { signal: context.signal })
       assert.equal(recovered.status, 0, `${boundary}: ${recovered.stderr}`)
       assert.match(recovered.stdout, /written .*architecture verified|recovered/i)
       const manifest = await readJson(path.join(root, 'packages/shared/src/app-manifest.json'))
@@ -1112,10 +1291,10 @@ test('SIGKILL at every visible commit boundary is idempotently recovered on the 
     } finally {
       await rm(root, { recursive: true, force: true })
     }
-  }
+  })
 })
 
-test('SIGKILL during rollback quarantine and rollback-ready cleanup is recovered explicitly', { timeout: 120_000 }, async () => {
+test('SIGKILL during rollback quarantine and rollback-ready cleanup is recovered explicitly', { timeout: 120_000 }, async (context) => {
   const script = path.join(repositoryRoot, 'scripts/scaffold-trada-app.mjs')
   const argumentsFor = (root) => [
     script,
@@ -1127,16 +1306,16 @@ test('SIGKILL during rollback quarantine and rollback-ready cleanup is recovered
     '--api-path', validInput.apiBasePath,
     '--write',
   ]
-  for (const boundary of [
+  await forEachWithConcurrency([
     'rollback-artifact-0:after-quarantine-before-install',
     'rollback-frontend:after-rename-before-journal',
     'rollback-backend:after-rename-before-journal',
     'rollback:before-cleanup',
-  ]) {
+  ], async (boundary) => {
     const root = await createBuildFixture()
     try {
-      const killed = spawnSync(process.execPath, argumentsFor(root), {
-        encoding: 'utf8',
+      const killed = await runScaffoldChild(argumentsFor(root), {
+        signal: context.signal,
         env: {
           ...process.env,
           TRADA_SCAFFOLD_TEST_FAIL_AT: 'transaction:before-verify',
@@ -1145,7 +1324,7 @@ test('SIGKILL during rollback quarantine and rollback-ready cleanup is recovered
       })
       assert.equal(killed.signal, 'SIGKILL', `${boundary}: ${killed.stderr}`)
 
-      const recovered = spawnSync(process.execPath, argumentsFor(root), { encoding: 'utf8' })
+      const recovered = await runScaffoldChild(argumentsFor(root), { signal: context.signal })
       assert.equal(recovered.status, 0, `${boundary}: ${recovered.stderr}`)
       const manifest = await readJson(path.join(root, 'packages/shared/src/app-manifest.json'))
       assert.equal(manifest.apps.filter((app) => app.key === 'ledger').length, 1)
@@ -1157,7 +1336,7 @@ test('SIGKILL during rollback quarantine and rollback-ready cleanup is recovered
     } finally {
       await rm(root, { recursive: true, force: true })
     }
-  }
+  })
 })
 
 test('recovery rejects a tampered staged workspace before making it visible', { timeout: 20_000 }, async () => {

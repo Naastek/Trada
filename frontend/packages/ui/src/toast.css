@@ -5,20 +5,24 @@
  */
 .trada-toast-viewport {
   position: fixed;
-  top: 18px;
-  right: 18px;
+  top: max(18px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
   z-index: var(--trada-z-popover);
   display: grid;
   gap: 8px;
+  width: max-content;
   max-width: min(420px, calc(100vw - 32px));
+  pointer-events: none;
 }
 
 .trada-toast {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-width: 220px;
+  min-width: min(220px, calc(100vw - 32px));
   max-width: 100%;
+  overflow-wrap: anywhere;
   padding: 10px 12px;
   border: 1px solid var(--trada-toast-border, #d7dfd8);
   border-radius: 8px;

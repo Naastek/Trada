@@ -80,8 +80,6 @@
   --stoka-row-hover: #f6f2e9;
   --radius: 8px;
   --radius-sm: 6px;
-  --control-h: 34px;
-  --control-h-sm: 28px;
 
 
   color: var(--color-text);
@@ -380,7 +378,7 @@ textarea {
 .data-table td {
   border: 0;
   border-bottom: 1px solid var(--color-border-subtle);
-  padding: 10px 12px;
+  padding: var(--trada-table-cell-padding);
   font-size: 12.5px;
 }
 
@@ -1931,7 +1929,7 @@ textarea {
 #full-matrix-filters-panel .field,
 #full-matrix-filters-panel .full-matrix-control,
 #full-matrix-filters-panel .full-matrix-toggle {
-  min-height: 34px;
+  min-height: var(--trada-control-height);
   display: flex;
   align-items: center;
   gap: 9px;
@@ -1955,7 +1953,7 @@ textarea {
 #full-matrix-filters-panel .field input,
 #full-matrix-filters-panel .choice-select-trigger,
 #full-matrix-filters-panel .segmented-control {
-  min-height: 34px;
+  min-height: var(--trada-control-height);
   border-color: var(--full-matrix-line-strong);
   border-radius: var(--radius);
   background: var(--full-matrix-surface);
@@ -1978,7 +1976,7 @@ textarea {
 
 #full-matrix-filters-panel .choice-select-trigger {
   max-width: 100%;
-  font-size: 14px;
+  font-size: 13px;
   justify-content: stretch;
 }
 
@@ -2053,7 +2051,7 @@ textarea {
 
 #full-matrix-filters-panel .segmented-button {
   min-width: 48px;
-  min-height: 32px;
+  min-height: var(--trada-control-height);
   border-radius: 0;
   color: var(--color-text-muted);
   font-size: 13px;
@@ -2595,6 +2593,12 @@ textarea {
   white-space: nowrap;
 }
 
+/* Scope the reading hierarchy to matrix cards, including every risk background. */
+.full-matrix-cell {
+  --matrix-opening-ink: var(--color-text-secondary);
+  --matrix-ending-ink: var(--color-heading);
+}
+
 .full-matrix-cell--ok {
   border-color: var(--color-border-panel);
   background: var(--color-surface-control);
@@ -2614,6 +2618,7 @@ textarea {
 }
 
 .full-matrix-cell--risk {
+  --matrix-ending-ink: color-mix(in srgb, var(--full-matrix-risk-fg) 55%, var(--color-heading));
   border-color: color-mix(in srgb, var(--full-matrix-risk-line) 68%, var(--color-border-panel));
   border-left-color: var(--full-matrix-risk-line);
   background: var(--full-matrix-risk-bg);
@@ -2621,6 +2626,7 @@ textarea {
 }
 
 .full-matrix-cell--critical {
+  --matrix-ending-ink: color-mix(in srgb, var(--full-matrix-critical-fg) 65%, var(--color-heading));
   border-color: color-mix(in srgb, var(--color-danger) 44%, var(--color-border-panel));
   border-left-color: var(--full-matrix-critical-line);
   background: var(--full-matrix-critical-bg);
@@ -2628,6 +2634,8 @@ textarea {
 }
 
 .full-matrix-cell--missing {
+  --matrix-opening-ink: color-mix(in srgb, var(--full-matrix-missing-fg) 85%, var(--full-matrix-missing-bg));
+  --matrix-ending-ink: var(--full-matrix-missing-fg);
   border-color: var(--full-matrix-missing-bg);
   background: var(--full-matrix-missing-bg);
   color: var(--full-matrix-missing-fg);
@@ -3180,7 +3188,7 @@ textarea {
 
 .plan-order-grain-control .segmented-button {
   min-width: 42px;
-  min-height: 34px;
+  min-height: var(--trada-control-height);
   border-radius: 0;
   padding: 0 10px;
 }
@@ -3398,9 +3406,9 @@ textarea {
   font-weight: 700;
 }
 
-/* Keep the ending balance prominent through FormulaValue's nested spans. */
+/* Ending balance is the primary reading; preserve the nested FormulaValue size. */
 .full-matrix-cell .full-matrix-cell__ending .formula-value__content {
-  font-size: 22px;
+  font-size: 24px;
   line-height: 1.15;
   font-weight: 800;
 }
@@ -3409,4 +3417,51 @@ textarea {
 .full-matrix-cell.full-matrix-cell--missing .formula-value__content span,
 .full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__row span:last-child i {
   color: var(--full-matrix-missing-fg);
+}
+
+.full-matrix-cell .full-matrix-cell__headline .full-matrix-cell__value {
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.full-matrix-cell.full-matrix-cell .full-matrix-cell__headline :is(.full-matrix-cell__value, .full-matrix-cell__label, .full-matrix-cell__unit, .formula-value, .formula-value__content, .formula-value__content span) {
+  color: var(--matrix-opening-ink);
+  font-weight: 500;
+}
+
+.full-matrix-cell.full-matrix-cell .full-matrix-cell__ending,
+.full-matrix-cell.full-matrix-cell .full-matrix-cell__ending .formula-value,
+.full-matrix-cell.full-matrix-cell .full-matrix-cell__ending .formula-value .formula-value__content,
+.full-matrix-cell.full-matrix-cell .full-matrix-cell__ending .formula-value .formula-value__content > span {
+  color: var(--matrix-ending-ink);
+  font-weight: 800;
+}
+
+.full-matrix-drawer-summary .full-matrix-drawer-summary__opening {
+  color: var(--color-text-secondary);
+  font-size: 20px;
+  font-weight: 500;
+}
+
+.full-matrix-drawer-summary .full-matrix-drawer-summary__ending {
+  font-size: 32px;
+  font-weight: 800;
+}
+
+.full-matrix-drawer-summary .full-matrix-drawer-summary__ending.full-matrix-drawer-summary__danger {
+  color: color-mix(in srgb, var(--color-danger) 65%, var(--color-heading));
+}
+
+@media (max-width: 720px) {
+  .full-matrix-drawer-summary .full-matrix-drawer-summary__opening {
+    font-size: 18px;
+  }
+
+  .full-matrix-drawer-summary .full-matrix-drawer-summary__ending {
+    font-size: 28px;
+  }
+}
+
+@media (max-width: 600px) {
+  #full-matrix-filters-panel .field input { font-size: 16px; }
 }

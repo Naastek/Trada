@@ -14,7 +14,7 @@ import {
   User,
   WarehouseRow,
 } from '../types'
-import { canAccessView, hasStokaPermission } from '../navigation'
+import { canAccessView, canAccessWorkbenchSubview, hasStokaPermission } from '../navigation'
 import { requestErrorMessage, rows } from '../api/client'
 import { useAutoDataSync } from './useAutoDataSync'
 import { CUSTOMER_OPERATION_ROLES } from '../demandOrderWorkspace'
@@ -27,8 +27,9 @@ export function useAppData({ user }: { user: User }) {
   const requestSequence = useRef(0)
   const planRequestSequence = useRef(0)
   const reloadInFlight = useRef(0)
+  const readsFullWorkbench = canAccessWorkbenchSubview('matrix', user)
   const readsSharedPlans = hasStokaPermission(user, 'entry.demands.read', [...CUSTOMER_OPERATION_ROLES])
-    || canAccessView('full_matrix', user) || canAccessView('sku_trend', user)
+    || readsFullWorkbench
 
   async function reload(options: { signal?: AbortSignal } = {}) {
     const sequence = ++requestSequence.current
@@ -36,8 +37,7 @@ export function useAppData({ user }: { user: User }) {
     reloadInFlight.current += 1
     const requestInit = options.signal ? { signal: options.signal } : undefined
     try {
-      const readsBroadWorkbench = ['coverage_board', 'warehouse_inventory', 'full_matrix', 'sku_trend']
-        .some((viewId) => canAccessView(viewId, user))
+      const readsBroadWorkbench = readsFullWorkbench
       const readsCustomerOperations =
         canAccessView('demands', user) ||
         canAccessView('outbound_registration', user) ||

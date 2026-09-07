@@ -1,3 +1,4 @@
+import { displayRemark } from '@trada/ui/displayRemark'
 import { useEffect, useRef, useState } from 'react'
 import {
   Home,
@@ -135,7 +136,10 @@ function PassAuthSidebar({ account, collapsed, loggingOut, view, onLogout, onTog
             <span>
               {account.username} · {accountRoleLabel(account)}
             </span>
-            {account.platformRoleLabel?.trim() ? <small>备注：{account.platformRoleLabel.trim()}</small> : null}
+            {(() => {
+              const remark = displayRemark(account.platformRoleLabel, [accountRoleLabel(account), ...(account.isPlatformAdmin ? ['admin', 'platform_admin', '管理员'] : ['standard', '普通用户'])])
+              return remark ? <small>备注：{remark}</small> : null
+            })()}
           </div>
           <IconButton disabled={loggingOut} icon={<LogOut aria-hidden="true" size={16} />} label="退出登录" light={false} onClick={onLogout} />
         </div>

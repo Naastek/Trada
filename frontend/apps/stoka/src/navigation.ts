@@ -1,4 +1,4 @@
-import { Boxes, ClipboardList, Cog, FileClock, Home, Package, Search, Table2, Users, Warehouse } from 'lucide-react'
+import { Boxes, ClipboardList, Cog, FileClock, Home, Package, Table2, Users, Warehouse } from 'lucide-react'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { readAllowedSearchParam } from '@trada/shared/navigationState'
 import { User } from './types'
@@ -22,8 +22,13 @@ export const navGroups: NavGroup[] = [
   {
     label: '工作台',
     items: [
-      { id: 'full_matrix', label: '全盘透视', icon: Table2, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'], permissionKey: 'workbench.full_matrix.read' },
-      { id: 'shortage_worklist', label: '补货队列', icon: Search, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer', 'upstream_singapore'], permissionKey: 'workbench.shortage_worklist.read' },
+      {
+        id: 'full_matrix',
+        label: '全盘透视',
+        icon: Table2,
+        roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer', 'upstream_singapore'],
+        permissionKeysAny: ['workbench.full_matrix.read', 'workbench.shortage_worklist.read'],
+      },
     ],
   },
   {
@@ -54,7 +59,7 @@ export function defaultActiveViewForRole(role: string) {
 export const APP_SWITCH_OPTIONS = appSwitchOptionsFor('stoka')
 export const activeViewStoragePrefix = 'stoka:active-view:'
 const legacyWorkbenchViews = new Set(['coverage_board', 'warehouse_inventory'])
-const legacyViewReplacements = new Map([['master', 'products']])
+const legacyViewReplacements = new Map([['master', 'products'], ['shortage_worklist', 'full_matrix']])
 const urlViewIds = [
   ...navGroups.flatMap((group) => group.items.map((item) => item.id)),
   'shipments',
@@ -121,6 +126,9 @@ export function canAccessView(viewId: string, input: NavigationUserInput, option
   if (viewId === 'component_demo') return allowsInternalDemo(options)
   if (viewId === 'shipments') return canAccessView('inventory', user, options)
   if (viewId === 'outbound_registration') return canAccessView('demands', user, options)
+  if (viewId === 'shortage_worklist') {
+    return hasStokaPermission(user, 'workbench.shortage_worklist.read', ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer', 'upstream_singapore'])
+  }
   return navGroups.some((group) => group.items.some((item) => item.id === viewId && canAccessNavItem(item, user)))
 }
 
@@ -138,18 +146,43 @@ export function readStoredActiveView(user: User, options?: NavigationOptions) {
     const requestedView = urlView || localStorage.getItem(activeViewStorageKey(user))
     const replacedView = requestedView ? legacyViewReplacements.get(requestedView) ?? requestedView : requestedView
     const storedView = replacedView && legacyWorkbenchViews.has(replacedView) ? defaultActiveView : replacedView
-    if (storedView === 'sku_trend' && canAccessView('full_matrix', user, options)) return storedView
+    if (storedView === 'sku_trend' && hasStokaPermission(user, 'workbench.sku_timeline.read', ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'])) return storedView
     return storedView && canAccessView(storedView, user, options) ? storedView : defaultActiveViewForUser(user)
   } catch {
     return defaultActiveViewForUser(user)
   }
 }
 
-export type WorkbenchSubview = 'overview' | 'matrix' | 'supply_demand_table' | 'warehouse_pool'
-const workbenchSubviews = new Set<WorkbenchSubview>(['overview', 'matrix', 'supply_demand_table', 'warehouse_pool'])
+export type WorkbenchSubview = 'overview' | 'matrix' | 'supply_demand_table' | 'shortage_processing'
+const workbenchSubviews = new Set<WorkbenchSubview>(['overview', 'matrix', 'supply_demand_table', 'shortage_processing'])
 
-export function readWorkbenchSubview(): WorkbenchSubview {
-  return readAllowedSearchParam('subview', [...workbenchSubviews]) ?? 'matrix'
+export function canAccessWorkbenchSubview(subview: WorkbenchSubview, user: User) {
+  if (subview === 'shortage_processing') return canAccessView('shortage_worklist', user)
+  return hasStokaPermission(user, 'workbench.full_matrix.read', ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'])
+}
+
+export function defaultWorkbenchSubviewForUser(user: User): WorkbenchSubview {
+  return canAccessWorkbenchSubview('matrix', user) ? 'matrix' : 'shortage_processing'
+}
+
+export function readWorkbenchSubview(user?: User): WorkbenchSubview {
+  const rawSubview = readAllowedSearchParam('subview', [...workbenchSubviews, 'warehouse_pool'])
+  let storedView: string | null = null
+  try {
+    storedView = user ? localStorage.getItem(activeViewStorageKey(user)) : null
+  } catch {
+    // A blocked storage API must not prevent URL navigation.
+  }
+  const urlView = new URLSearchParams(window.location.search).get('view')
+  const isLegacyShortageWorklist = urlView === 'shortage_worklist'
+    || (!urlView && storedView === 'shortage_worklist')
+  const isLegacyOverview = urlView === 'coverage_board' || urlView === 'warehouse_inventory'
+  const requestedSubview = isLegacyShortageWorklist
+    ? 'shortage_processing'
+    : isLegacyOverview || rawSubview === 'warehouse_pool'
+      ? 'overview'
+      : rawSubview ?? 'matrix'
+  return user && !canAccessWorkbenchSubview(requestedSubview, user) ? defaultWorkbenchSubviewForUser(user) : requestedSubview
 }
 
 export function writeStoredActiveView(user: User, viewId: string) {

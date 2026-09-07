@@ -1173,8 +1173,8 @@ describe('Richer management accounting workspace', () => {
     unmount()
     mockApi({ [`${API}/bootstrap`]: { ...base, actor: { ...actor, role: 'sales' as const, isPlatformAdmin: true } } })
     const platformRender = render(<App />)
-    expect(await screen.findByText('平台管理员 · 全局范围')).toBeInTheDocument()
-    expect(platformRender.container.querySelector('.sidebar-footer span')).toHaveTextContent('平台管理员 · 全局范围')
+    expect(await screen.findByText('管理员 · 全局范围')).toBeInTheDocument()
+    expect(platformRender.container.querySelector('.sidebar-footer span')).toHaveTextContent('管理员 · 全局范围')
   })
   it('shows one shared logout error with a retry action on mobile', async () => {
     const fetch = mockApi({}, 201, 503); render(<App />)

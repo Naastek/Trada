@@ -646,7 +646,7 @@ describe('FullMatrixPage', () => {
     const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
     expect(within(table).getByRole('button', { name: /可撑 ≥ 7 天/ })).toBeInTheDocument()
     expect(table.querySelector('.full-matrix-cell__ending .formula-value__content')).toHaveTextContent('-100')
-    expect(lastCssRule('.full-matrix-cell .full-matrix-cell__ending .formula-value__content')).toContain('font-size: 22px')
+    expect(lastCssRule('.full-matrix-cell .full-matrix-cell__ending .formula-value__content')).toContain('font-size: 24px')
     expect(lastCssRule('.full-matrix-cell.full-matrix-cell--missing .formula-value__content,\n.full-matrix-cell.full-matrix-cell--missing .formula-value__content span,\n.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__row span:last-child i')).toContain('color: var(--full-matrix-missing-fg)')
     expect(appCssRuleContaining('.full-matrix-scroll', '--trada-table-viewport-max-height: none')).toBeTruthy()
   })
@@ -674,6 +674,31 @@ describe('FullMatrixPage', () => {
       expect(getComputedStyle(corner).top).toBe('auto')
       const rowHeader = table.querySelector('tbody .full-matrix-sticky')!
       expect(Number(getComputedStyle(header).zIndex)).toBeGreaterThan(Number(getComputedStyle(rowHeader).zIndex))
+    } finally {
+      style.remove()
+    }
+  })
+
+  it('prioritizes ending readings across every matrix background through the complete CSS cascade', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
+    render(<FullMatrixPage data={data} embedded onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+    const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
+    const card = table.querySelector('.full-matrix-cell')!
+    const style = document.createElement('style')
+    style.textContent = appStyles
+    document.head.append(style)
+    try {
+      for (const status of ['ok', 'risk', 'critical', 'missing', 'pending']) {
+        card.className = `full-matrix-cell full-matrix-cell--${status}`
+        const opening = getComputedStyle(card.querySelector('.full-matrix-cell__value')!)
+        const ending = getComputedStyle(card.querySelector('.full-matrix-cell__ending .formula-value__content')!)
+        const endingNumber = getComputedStyle(card.querySelector('.full-matrix-cell__ending .formula-value__content > span')!)
+        expect(parseFloat(ending.fontSize), status).toBeGreaterThan(parseFloat(opening.fontSize))
+        expect(Number(ending.fontWeight), status).toBeGreaterThan(Number(opening.fontWeight))
+        expect(opening.color, status).toBe('var(--matrix-opening-ink)')
+        expect(ending.color, status).toBe('var(--matrix-ending-ink)')
+        expect(endingNumber.color, status).toBe('var(--matrix-ending-ink)')
+      }
     } finally {
       style.remove()
     }
@@ -962,14 +987,17 @@ describe('FullMatrixPage', () => {
       .join('\n')
       .replaceAll('var(--color-heading)', '#1c2a25')
       .replaceAll('var(--color-warning)', '#b06f1c')
+      .replaceAll('var(--color-text-secondary)', '#565f59')
+      .replaceAll('color-mix(in srgb, var(--color-danger) 65%, #1c2a25)', '#753829')
     document.head.appendChild(summaryStyle)
     try {
       const summary = drawer.querySelector('.full-matrix-drawer-summary')!
       const opening = within(summary as HTMLElement).getByText('期初').nextElementSibling!
       const ending = within(summary as HTMLElement).getByText('期末').nextElementSibling!
       const runway = within(summary as HTMLElement).getByText('可撑').nextElementSibling!
-      expect(getComputedStyle(opening).color).toBe('rgb(28, 42, 37)')
-      expect(getComputedStyle(ending).color).toBe('rgb(176, 111, 28)')
+      expect(getComputedStyle(opening).color).toBe('rgb(86, 95, 89)')
+      expect(parseFloat(getComputedStyle(ending).fontSize)).toBeGreaterThan(parseFloat(getComputedStyle(opening).fontSize))
+      expect(getComputedStyle(ending).color).toBe('rgb(117, 56, 41)')
       expect(getComputedStyle(runway).color).toBe('rgb(176, 111, 28)')
     } finally {
       summaryStyle.remove()
@@ -997,8 +1025,19 @@ describe('FullMatrixPage', () => {
     expect(within(drawer).getByRole('heading', { name: '入仓' })).toBeInTheDocument()
     expect(screen.getByText('SHIP-DETAIL-001')).toBeInTheDocument()
     expect(screen.getByText('已订舱')).toBeInTheDocument()
-    expect(within(drawer).getByRole('button', { name: /看补货队列/ })).toBeInTheDocument()
+    expect(within(drawer).getByRole('button', { name: /看补货处理/ })).toBeInTheDocument()
     expect(within(drawer).getByRole('button', { name: /看 SKU 时间线/ })).toBeInTheDocument()
+  })
+
+  it('hides unavailable replenishment and timeline destinations in summary drawers', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
+    render(<FullMatrixPage data={data} />)
+    await screen.findByRole('table', { name: '全盘透视矩阵' })
+    await user.click(screen.getByRole('button', { name: '风险组合，1，查看明细' }))
+    const drawer = await screen.findByRole('dialog', { name: /风险组合/ })
+    expect(within(drawer).queryByRole('button', { name: '看补货处理' })).not.toBeInTheDocument()
+    expect(within(drawer).queryByRole('button', { name: '看 SKU 时间线' })).not.toBeInTheDocument()
   })
 
   it('opens summary cards in a drawer before drilling into the matrix', async () => {
@@ -1019,7 +1058,7 @@ describe('FullMatrixPage', () => {
     const drawer = await screen.findByRole('dialog', { name: /风险组合/ })
     expect(within(drawer).queryByText('塔斯汀')).not.toBeInTheDocument()
     expect(within(drawer).getByText('起酥油')).toBeInTheDocument()
-    expect(within(drawer).getByRole('button', { name: /看补货队列/ })).toBeInTheDocument()
+    expect(within(drawer).getByRole('button', { name: /看补货处理/ })).toBeInTheDocument()
     expect(within(drawer).getByRole('button', { name: /看 SKU 时间线/ })).toBeInTheDocument()
   })
 

@@ -46,6 +46,11 @@ async function saveMockSettings(agent: ReturnType<typeof request.agent>) {
 }
 
 describe('Stoka Feishu Bitable connector', () => {
+  it('requires an authenticated Stoka session before accepting an entry refresh', async () => {
+    const { app } = await createFeishuApp()
+    await request(app).post('/api/feishu-bitable/login-sync').expect(401)
+  })
+
   it('previews and repeatedly syncs zero plans, clearing previous demand and reserve quantities', async () => {
     let boxes = 0
     const mock = createMockFeishuBitableClient()
@@ -287,6 +292,128 @@ describe('Stoka Feishu Bitable connector', () => {
     await viewer.put('/api/feishu-bitable/settings').send({
       bitableAppToken: MOCK_BITABLE_APP_TOKEN,
     }).expect(403)
+  })
+
+  it('runs a full source refresh when any authenticated Stoka user enters, without granting manual sync or settings access', async () => {
+    const { app, pool } = await createFeishuApp()
+    const admin = await login(app, 'admin', TEST_ONLY_PASSWORDS.admin)
+    await saveMockSettings(admin)
+    await pool.query("update users set role = 'dashboard_viewer' where username = 'jessie'")
+    const viewer = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
+
+    const synced = await viewer.post('/api/feishu-bitable/login-sync').expect(200)
+    expect(synced.body).toMatchObject({
+      performed: true,
+      outcome: 'success',
+    })
+    expect(JSON.stringify(synced.body)).not.toMatch(/mappingIssues|calculationRunId|本地 Mock 订单/)
+    await viewer.post('/api/feishu-bitable/sync').expect(403)
+    await viewer.put('/api/feishu-bitable/settings').send({ bitableAppToken: MOCK_BITABLE_APP_TOKEN }).expect(403)
+
+    const plans = await pool.query<{ count: number }>("select count(*)::int as count from customer_plans where status <> 'deleted'")
+    const orders = await pool.query<{ count: number }>("select count(*)::int as count from actual_pickups where status = 'posted'")
+    expect(plans.rows[0]?.count).toBe(1)
+    expect(orders.rows[0]?.count).toBe(1)
+    const audit = await pool.query<{ user_id: string; new_value: { trigger?: string } }>(
+      "select user_id, new_value from operation_logs where action_type = 'feishu_bitable_sync' order by created_at desc limit 1",
+    )
+    expect(audit.rows[0]).toMatchObject({ user_id: 'USER-JESSIE', new_value: { trigger: 'login' } })
+  })
+
+  it('skips an entry refresh before the connector has a complete configuration', async () => {
+    const calls = { records: 0 }
+    const mock = createMockFeishuBitableClient()
+    const { app, pool } = await createFeishuApp({
+      ...mock,
+      async listRecords(appToken, tableId) {
+        calls.records += 1
+        return mock.listRecords(appToken, tableId)
+      },
+    })
+    await pool.query("update users set role = 'dashboard_viewer' where username = 'jessie'")
+    const viewer = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
+
+    const response = await viewer.post('/api/feishu-bitable/login-sync').expect(200)
+    expect(response.body).toMatchObject({
+      performed: false,
+      outcome: 'skipped',
+    })
+    expect(calls.records).toBe(0)
+    expect((await pool.query("select id from operation_logs where action_type = 'feishu_bitable_sync'")).rows).toEqual([])
+  })
+
+  it('returns only a failed or partial entry outcome when source records cannot all be written', async () => {
+    const base = createMockFeishuBitableClient()
+    const unknownPlan = {
+      recordId: 'rec-login-sync-unknown',
+      fields: {
+        客户: '不存在的客户', 产品: '土维艺起酥油', 月份: '2026-10', 港口大仓: '上海仓', '数量（箱）': 100,
+      },
+    }
+    const { app, pool } = await createFeishuApp({
+      ...base,
+      async listRecords(appToken, tableId) {
+        return tableId === MOCK_PLAN_TABLE_ID ? [unknownPlan] : base.listRecords(appToken, tableId)
+      },
+    })
+    const admin = await login(app, 'admin', TEST_ONLY_PASSWORDS.admin)
+    await saveMockSettings(admin)
+    await pool.query("update users set role = 'dashboard_viewer' where username = 'jessie'")
+    const viewer = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
+
+    await viewer.post('/api/feishu-bitable/login-sync').expect(200).expect({ performed: true, outcome: 'partial' })
+    await admin.put('/api/feishu-bitable/settings').send({
+      orderTableId: null,
+      mapping: { plans: MOCK_FIELD_MAPPING.plans },
+    }).expect(200)
+    await viewer.post('/api/feishu-bitable/login-sync').expect(200).expect({ performed: true, outcome: 'failed' })
+  })
+
+  it('coalesces concurrent entry refreshes, then permits the next entry to refresh again', async () => {
+    const base = createMockFeishuBitableClient()
+    let releaseFirstRead: (() => void) | undefined
+    let firstRead: (() => void) | undefined
+    const firstReadReached = new Promise<void>((resolve) => { firstRead = resolve })
+    const release = new Promise<void>((resolve) => { releaseFirstRead = resolve })
+    let recordReads = 0
+    const { app } = await createFeishuApp({
+      ...base,
+      async listRecords(appToken, tableId) {
+        recordReads += 1
+        if (recordReads === 1) {
+          firstRead?.()
+          await release
+        }
+        return base.listRecords(appToken, tableId)
+      },
+    })
+    const admin = await login(app, 'admin', TEST_ONLY_PASSWORDS.admin)
+    await saveMockSettings(admin)
+    const first = admin.post('/api/feishu-bitable/login-sync').expect(200).then((response) => response)
+    await firstReadReached
+    const second = admin.post('/api/feishu-bitable/login-sync').expect(200).then((response) => response)
+    releaseFirstRead?.()
+    await Promise.all([first, second])
+    expect(recordReads).toBe(2)
+    await admin.post('/api/feishu-bitable/login-sync').expect(200)
+    expect(recordReads).toBe(4)
+  })
+
+  it('clears a failed entry-refresh flight so a later entry can retry', async () => {
+    const base = createMockFeishuBitableClient()
+    let unavailable = true
+    const { app } = await createFeishuApp({
+      ...base,
+      async listRecords(appToken, tableId) {
+        if (unavailable) throw new Error('temporary upstream failure')
+        return base.listRecords(appToken, tableId)
+      },
+    })
+    const admin = await login(app, 'admin', TEST_ONLY_PASSWORDS.admin)
+    await saveMockSettings(admin)
+    await admin.post('/api/feishu-bitable/login-sync').expect(502).expect({ message: '飞书自动同步失败，请稍后重试或联系管理员。' })
+    unavailable = false
+    await admin.post('/api/feishu-bitable/login-sync').expect(200).expect({ performed: true, outcome: 'success' })
   })
 
   it('stores app credentials from settings and never echoes the secret', async () => {

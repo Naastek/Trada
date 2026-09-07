@@ -8,6 +8,8 @@ These business records must not move into FormDesk, Platform/PassAuth, `packages
 
 Stoka owns a dedicated Feishu Bitable connector. Configure it in Stoka system settings (`?view=settings&section=feishu`); `STOKA_FEISHU_*` env vars are fallback only. Do not reuse Seal or Expenses credentials. Mock mode is development/test only; production rejects it and placeholder secrets.
 
+Every authenticated entry to Stoka (including a hard refresh) triggers one source refresh after the workspace loads. It syncs all fully configured tables in system scope, while recording the actual entering user and `login` trigger in Stoka audit logs. This trigger does not grant connector-settings or manual-sync permission. If any configured table lacks required mappings, the entry refresh is skipped; complete runs report only `success`, `partial`, or `failed` to the caller, without source rows, mappings, counts, or other customers' data. Concurrent entries in one API process share one in-flight refresh; the connector settings row lock also serializes it with manual sync and other API processes.
+
 ## Local Run
 
 ```bash

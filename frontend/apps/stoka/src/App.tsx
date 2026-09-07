@@ -1,3 +1,4 @@
+import { displayRemark } from '@trada/ui/displayRemark'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { LogOut } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
@@ -5,7 +6,7 @@ import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtime
 import { replaceSearchParams } from '@trada/shared/navigationState'
 import { readSupplyDemandNavigationContext, writeSupplyDemandNavigationContext } from './supplyDemandNavigation'
 import { type CustomerPlanRow, User } from './types'
-import { navGroups, defaultActiveViewForUser, APP_SWITCH_OPTIONS, canAccessNavItem, canAccessView, hasStokaPermission, readStoredActiveView, readWorkbenchSubview, writeStoredActiveView, type WorkbenchSubview } from './navigation'
+import { navGroups, defaultActiveViewForUser, defaultWorkbenchSubviewForUser, APP_SWITCH_OPTIONS, canAccessNavItem, canAccessView, canAccessWorkbenchSubview, hasStokaPermission, readStoredActiveView, readWorkbenchSubview, writeStoredActiveView, type WorkbenchSubview } from './navigation'
 import {
   requestErrorStatus,
   requestErrorMessage,
@@ -19,7 +20,7 @@ import { useViewState } from './hooks/useViewState'
 import { PassAuthRedirectPage, AccessDeniedPage } from './pages/auth/AuthPages'
 import { dispatchToast } from './components/toastEvents'
 import { PlanModelSelector } from './components/PlanModelSelector'
-import { StokaFeishuFloatingSync } from './components/StokaFeishuFloatingSync'
+import { StokaFeishuFloatingSync, StokaFeishuLoginSync } from './components/StokaFeishuFloatingSync'
 import { PlanScenarioControl } from './components/PlanScenarioControl'
 import { InventoryCalculationHelp } from './components/InventoryCalculationHelp'
 import { ContentRefreshTransition } from './components/ContentRefreshTransition'
@@ -42,9 +43,6 @@ const FullMatrixPage = lazy(() =>
 )
 const SupplyDemandTablePage = lazy(() =>
   import('./pages/workbench/SupplyDemandTablePage').then((module) => ({ default: module.SupplyDemandTablePage })),
-)
-const WarehouseInventoryPage = lazy(() =>
-  import('./pages/workbench/WarehouseInventoryPage').then((module) => ({ default: module.WarehouseInventoryPage })),
 )
 const ComponentDemoPage = lazy(() =>
   import('./pages/workbench/ComponentDemoPage').then((module) => ({ default: module.ComponentDemoPage })),
@@ -99,9 +97,8 @@ const WORKBENCH_SUBVIEWS: Array<{ id: WorkbenchSubview; label: string }> = [
   { id: 'overview', label: '总览' },
   { id: 'matrix', label: '矩阵' },
   { id: 'supply_demand_table', label: '供需明细表' },
-  { id: 'warehouse_pool', label: '仓库产品池' },
+  { id: 'shortage_processing', label: '补货处理' },
 ]
-const WORKBENCH_SUBVIEW_OPTIONS = WORKBENCH_SUBVIEWS.map(({ id, label }) => ({ value: id, label }))
 
 function stokaRoleLabel(role: string | undefined) {
   return role ? STOKA_ROLE_LABELS[role] ?? '角色待确认' : '角色待确认'
@@ -115,7 +112,7 @@ function canRenderActiveView(viewId: string, user: User) {
   if (canAccessView(viewId, user)) return true
   if (!INTERNAL_DRILLDOWN_VIEWS.has(viewId)) return false
 
-  return canAccessView('full_matrix', user)
+  return hasStokaPermission(user, 'workbench.sku_timeline.read', ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'])
 }
 
 function canWriteInventory(user: User) {
@@ -248,7 +245,7 @@ function StokaWorkspace({
   onUserPreferencesChange: (preferences: UserPreferenceUpdate) => void
 }) {
   const [activeView, setActiveView] = useViewState(readStoredActiveView(user))
-  const [workbenchSubview, setWorkbenchSubview] = useState<WorkbenchSubview>(readWorkbenchSubview)
+  const [workbenchSubview, setWorkbenchSubview] = useState<WorkbenchSubview>(() => readWorkbenchSubview(user))
   const [workbenchSyncStatus, setWorkbenchSyncStatus] = useState<ReactNode>(null)
   const [analysisContext, setAnalysisContext] = useState<AnalysisContext>(readSupplyDemandNavigationContext)
   const [planModel, setPlanModel] = useState<PlanModel>(() => normalizePlanModel(user.defaultPlanModel ?? DEFAULT_PLAN_MODEL))
@@ -262,9 +259,9 @@ function StokaWorkspace({
   function openViewFromNav(view: string) {
     setAnalysisContext({})
     if (view === 'full_matrix') {
-      setWorkbenchSubview('matrix')
+      setWorkbenchSubview(defaultWorkbenchSubviewForUser(user))
     }
-    replaceSearchParams({ section: null, panel: null })
+    replaceSearchParams({ section: null, panel: null, sdtContext: null })
     setActiveView(view)
   }
 
@@ -325,7 +322,29 @@ function StokaWorkspace({
     [activeWorkspaceView, visibleNavGroups],
   )
   const activeNavView = activeWorkspaceView === 'sku_trend' ? 'full_matrix' : activeWorkspaceView
-  const canOpenInventoryTimeline = canAccessView('full_matrix', user)
+  const canOpenInventoryTimeline = hasStokaPermission(user, 'workbench.sku_timeline.read', ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'])
+  const workbenchSubviewOptions = useMemo(
+    () => WORKBENCH_SUBVIEWS
+      .filter(({ id }) => canAccessWorkbenchSubview(id, user))
+      .map(({ id, label }) => ({ value: id, label })),
+    [user],
+  )
+
+  const openShortageProcessing = useCallback((context: AnalysisContext = {}) => {
+    if (!canAccessWorkbenchSubview('shortage_processing', user)) return
+    writeSupplyDemandNavigationContext(context)
+    setAnalysisContext(context)
+    setWorkbenchSyncStatus(null)
+    setWorkbenchSubview('shortage_processing')
+    setActiveView('full_matrix')
+  }, [setActiveView, user])
+
+  const openInventoryTimeline = useCallback((context: AnalysisContext) => {
+    if (!canOpenInventoryTimeline) return
+    writeSupplyDemandNavigationContext(context)
+    setAnalysisContext(context)
+    setActiveView('sku_trend')
+  }, [canOpenInventoryTimeline, setActiveView])
 
   useEffect(() => {
     localStorage.setItem('stoka:sidebar', sidebarCollapsed ? 'collapsed' : 'expanded')
@@ -342,7 +361,7 @@ function StokaWorkspace({
   useEffect(() => {
     const onPopState = () => {
       const nextView = readStoredActiveView(user)
-      const nextSubview = readWorkbenchSubview()
+      const nextSubview = readWorkbenchSubview(user)
       setAnalysisContext(readSupplyDemandNavigationContext())
       setActiveView(nextView)
       replaceSearchParams({ view: nextView, ...(nextView === 'full_matrix' ? { subview: nextSubview } : {}) })
@@ -357,8 +376,15 @@ function StokaWorkspace({
 
   useEffect(() => {
     if (activeView !== 'full_matrix') return
-    replaceSearchParams({ subview: workbenchSubview })
-  }, [activeView, workbenchSubview])
+    const permittedSubview = canAccessWorkbenchSubview(workbenchSubview, user)
+      ? workbenchSubview
+      : readWorkbenchSubview(user)
+    if (permittedSubview !== workbenchSubview) {
+      setWorkbenchSubview(permittedSubview)
+      return
+    }
+    replaceSearchParams({ subview: permittedSubview })
+  }, [activeView, user, workbenchSubview])
 
   useEffect(() => {
     setPlanModel(normalizePlanModel(user.defaultPlanModel ?? DEFAULT_PLAN_MODEL))
@@ -484,19 +510,35 @@ function StokaWorkspace({
               user={user}
               embedded
               planModel={planModel}
-              canOpenTrend={hasStokaPermission(user, 'workbench.sku_timeline.read')}
-              canOpenShortage={hasStokaPermission(user, 'workbench.shortage_worklist.read')}
+              canOpenTrend={canOpenInventoryTimeline}
+              canOpenShortage={canAccessWorkbenchSubview('shortage_processing', user)}
               onOpenShortage={(context) => {
-                if (!hasStokaPermission(user, 'workbench.shortage_worklist.read')) return
+                if (!canAccessWorkbenchSubview('shortage_processing', user)) return
                 writeSupplyDemandNavigationContext(context)
-                setAnalysisContext(context)
-                setActiveView('shortage_worklist')
+                openShortageProcessing(context)
               }}
               onOpenTrend={(context) => {
-                if (!hasStokaPermission(user, 'workbench.sku_timeline.read')) return
-                writeSupplyDemandNavigationContext(context)
-                setAnalysisContext(context)
-                setActiveView('sku_trend')
+                if (!canOpenInventoryTimeline) return
+                openInventoryTimeline(context)
+              }}
+            />
+          </Suspense>
+        )
+      case 'shortage_processing':
+        return (
+          <Suspense fallback={<PageLoadingFallback />}>
+            <ResultPage
+              data={data}
+              embedded
+              planModel={planModel}
+              initialContext={analysisContext}
+              user={user}
+              canOpenTrend={canOpenInventoryTimeline}
+              onSyncStatusChange={setWorkbenchSyncStatus}
+              onOpenTrend={openInventoryTimeline}
+              onOpenShipments={(context) => {
+                if (context) setAnalysisContext(context)
+                setActiveView('shipments')
               }}
             />
           </Suspense>
@@ -508,24 +550,9 @@ function StokaWorkspace({
               embedded
               planModel={planModel}
               onSyncStatusChange={setWorkbenchSyncStatus}
-              onOpenShortage={(context) => {
-                setAnalysisContext(context)
-                setActiveView('shortage_worklist')
-              }}
-            />
-          </Suspense>
-        )
-      case 'warehouse_pool':
-        return (
-          <Suspense fallback={<PageLoadingFallback />}>
-            <WarehouseInventoryPage
-              embedded
-              planModel={planModel}
-              onSyncStatusChange={setWorkbenchSyncStatus}
-              onOpenTrend={(context) => {
-                setAnalysisContext(context)
-                setActiveView('sku_trend')
-              }}
+              canReadShortage={canAccessWorkbenchSubview('shortage_processing', user)}
+              onOpenShortage={openShortageProcessing}
+              onOpenTrend={canOpenInventoryTimeline ? openInventoryTimeline : undefined}
             />
           </Suspense>
         )
@@ -540,14 +567,8 @@ function StokaWorkspace({
               planModel={planModel}
               canRecalculate={hasStokaPermission(user, 'system.calculation.run')}
               onSyncStatusChange={setWorkbenchSyncStatus}
-              onOpenShortage={(context) => {
-                setAnalysisContext(context)
-                setActiveView('shortage_worklist')
-              }}
-              onOpenTrend={(context) => {
-                setAnalysisContext(context)
-                setActiveView('sku_trend')
-              }}
+              onOpenShortage={canAccessWorkbenchSubview('shortage_processing', user) ? openShortageProcessing : undefined}
+              onOpenTrend={canOpenInventoryTimeline ? openInventoryTimeline : undefined}
             />
           </Suspense>
         )
@@ -559,10 +580,12 @@ function StokaWorkspace({
       <WorkspaceTabsPage
         title="全盘透视"
         label="工作台视角"
-        options={WORKBENCH_SUBVIEW_OPTIONS}
+        options={workbenchSubviewOptions}
         value={workbenchSubview}
         onChange={(nextSubview) => {
           if (workbenchSubview !== nextSubview) {
+            setAnalysisContext({})
+            replaceSearchParams({ sdtContext: null })
             setWorkbenchSyncStatus(null)
             setWorkbenchSubview(nextSubview)
           }
@@ -597,45 +620,15 @@ function StokaWorkspace({
         return (
           <CoverageBoardPage
             planModel={planModel}
-            onOpenShortage={(context) => {
-              setAnalysisContext(context)
-              setActiveView('shortage_worklist')
-            }}
+            canReadShortage={canAccessWorkbenchSubview('shortage_processing', user)}
+            onOpenShortage={openShortageProcessing}
+            onOpenTrend={canOpenInventoryTimeline ? openInventoryTimeline : undefined}
           />
         )
       case 'component_demo':
         return <ComponentDemoPage />
       case 'full_matrix':
         return renderSupplyWorkbenchView()
-      case 'warehouse_inventory':
-        return (
-          <WarehouseInventoryPage
-            planModel={planModel}
-            onOpenTrend={(context) => {
-              setAnalysisContext(context)
-              setActiveView('sku_trend')
-            }}
-          />
-        )
-      case 'shortage_worklist':
-        return (
-          <ResultPage
-            data={data}
-            planModel={planModel}
-            initialContext={analysisContext}
-            user={user}
-            canOpenTrend={canOpenInventoryTimeline}
-            onOpenTrend={(context) => {
-              if (!canOpenInventoryTimeline) return
-              setAnalysisContext(context)
-              setActiveView('sku_trend')
-            }}
-            onOpenShipments={(context) => {
-              if (context) setAnalysisContext(context)
-              setActiveView('shipments')
-            }}
-          />
-        )
       case 'settings':
         return (
           <SystemSettingsPage
@@ -761,7 +754,12 @@ function StokaWorkspace({
         <>
           <div>
             <strong>{user.displayName}</strong>
-            <span>{`${user.isPlatformAdmin ? '平台管理员' : stokaRoleLabel(user.role)}${user.roleLabel?.trim() ? ` · 备注：${user.roleLabel.trim()}` : ''}`}</span>
+            <span>{(() => {
+              const role = user.isPlatformAdmin ? 'admin' : user.role
+              const label = stokaRoleLabel(role)
+              const remark = displayRemark(user.roleLabel, [role, label, ...(user.isPlatformAdmin ? ['平台管理员'] : [])])
+              return remark ? `${label} · 备注：${remark}` : label
+            })()}</span>
           </div>
           <IconButton disabled={loggingOut} icon={<LogOut size={16} />} label="退出" light={false} onClick={() => void logout()} />
         </>
@@ -822,13 +820,14 @@ function StokaWorkspace({
         </>
       }
     >
+      <StokaFeishuLoginSync user={user} onSynced={reload} />
       <PermissionDebugFloatingNotice
         isExiting={permissionDebugExiting}
         onExit={() => void exitPermissionDebug()}
         user={user}
       />
-      <FloatingToolbar label="全局计划工具">
-        {(hasStokaPermission(user, 'entry.demands.read', [...CUSTOMER_OPERATION_ROLES]) || canAccessView('full_matrix', user)) ? (
+      <FloatingToolbar className="stoka-plan-toolbar" label="全局计划工具">
+        {(hasStokaPermission(user, 'entry.demands.read', [...CUSTOMER_OPERATION_ROLES]) || canAccessWorkbenchSubview('matrix', user)) ? (
           <PlanScenarioControl customers={data.customers} products={data.products} warehouses={data.warehouses}
             editorRequest={planEditorRequest}
             plans={data.customerPlans} canEdit={hasStokaPermission(user, 'entry.demands.write', [...CUSTOMER_OPERATION_ROLES])} onApply={applyPlanAmplifications} onPreview={previewPlanAmplification}

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { activeViewStorageKey, canAccessView, defaultActiveView, navGroups, readStoredActiveView, readWorkbenchSubview } from './navigation'
+import { activeViewStorageKey, canAccessView, canAccessWorkbenchSubview, defaultActiveView, navGroups, readStoredActiveView, readWorkbenchSubview } from './navigation'
 import type { User } from './types'
 
 const adminUser = {
@@ -39,10 +39,7 @@ describe('Stoka navigation', () => {
   it('shows only the consolidated workbench entry points in the sidebar', () => {
     const workbenchGroup = navGroups.find((group) => group.label === '工作台')
 
-    expect(workbenchGroup?.items.map((item) => item.label)).toEqual([
-      '全盘透视',
-      '补货队列',
-    ])
+    expect(workbenchGroup?.items.map((item) => item.label)).toEqual(['全盘透视'])
   })
 
   it('removes redundant inventory analysis from sidebar-level navigation', () => {
@@ -85,15 +82,28 @@ describe('Stoka navigation', () => {
     expect(readStoredActiveView(adminUser)).toBe('products')
   })
 
-  it('restores a valid full-matrix subview from the URL', () => {
+  it('maps retired workbench subviews to their retained views', () => {
     window.history.replaceState(null, '', '/trada/stoka/?view=full_matrix&subview=warehouse_pool')
-    expect(readWorkbenchSubview()).toBe('warehouse_pool')
+    expect(readWorkbenchSubview()).toBe('overview')
 
     window.history.replaceState(null, '', '/trada/stoka/?view=full_matrix&subview=supply_demand_table&filter=risk#row')
     expect(readWorkbenchSubview()).toBe('supply_demand_table')
 
+    window.history.replaceState(null, '', '/trada/stoka/?view=shortage_worklist&subview=supply_demand_table&filter=risk#row')
+    expect(readStoredActiveView(adminUser)).toBe('full_matrix')
+    expect(readWorkbenchSubview()).toBe('shortage_processing')
+
     window.history.replaceState(null, '', '/trada/stoka/?view=full_matrix&subview=retired')
     expect(readWorkbenchSubview()).toBe('matrix')
+
+    window.history.replaceState(null, '', '/trada/stoka/?view=coverage_board&subview=supply_demand_table')
+    expect(readWorkbenchSubview()).toBe('overview')
+
+    window.history.replaceState(null, '', '/trada/stoka/?view=warehouse_inventory&subview=matrix')
+    expect(readWorkbenchSubview()).toBe('overview')
+
+    window.history.replaceState(null, '', '/trada/stoka/?filter=view%3Dshortage_worklist&subview=overview')
+    expect(readWorkbenchSubview()).toBe('overview')
   })
 
   it('orders data entry by operational flow', () => {
@@ -165,8 +175,28 @@ describe('Stoka navigation', () => {
     expect(canAccessView('coverage_board', 'upstream_singapore')).toBe(false)
     expect(canAccessView('warehouse_inventory', 'upstream_singapore')).toBe(false)
     expect(canAccessView('shortage_worklist', 'upstream_singapore')).toBe(true)
+    expect(canAccessView('full_matrix', 'upstream_singapore')).toBe(true)
     expect(canAccessView('inventory', 'upstream_singapore')).toBe(true)
     expect(canAccessView('shipments', 'upstream_singapore')).toBe(true)
+  })
+
+  it('limits a shortage-only grant to replenishment processing inside the composite workspace', () => {
+    const shortageOnlyUser = {
+      id: 'USER-SHORTAGE-ONLY',
+      username: 'shortage-only',
+      displayName: '只处理补货',
+      role: 'upstream_singapore',
+      modulePermissions: {
+        effectivePermissionKeys: ['workbench.shortage_worklist.read'],
+      },
+    } as User
+
+    expect(canAccessView('full_matrix', shortageOnlyUser)).toBe(true)
+    expect(canAccessWorkbenchSubview('shortage_processing', shortageOnlyUser)).toBe(true)
+    expect(canAccessWorkbenchSubview('overview', shortageOnlyUser)).toBe(false)
+    expect(canAccessWorkbenchSubview('matrix', shortageOnlyUser)).toBe(false)
+    expect(canAccessWorkbenchSubview('supply_demand_table', shortageOnlyUser)).toBe(false)
+    expect(readWorkbenchSubview(shortageOnlyUser)).toBe('shortage_processing')
   })
 
   it('keeps planner out of inventory and shipment entry while sales assistants and KA can open both', () => {

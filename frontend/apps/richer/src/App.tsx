@@ -642,7 +642,7 @@ function labelOfRole(role: Bootstrap["actor"]["role"]) {
 }
 
 function roleSummary(actor: Bootstrap['actor']) {
-  if (actor.isPlatformAdmin) return '平台管理员 · 全局范围'
+  if (actor.isPlatformAdmin) return '管理员 · 全局范围'
   if (actor.role === 'sales') return '业务员 · 本人业务范围'
   if (actor.role === 'finance') return '财务 · 全局业务范围'
   return '管理员 · 全局范围'

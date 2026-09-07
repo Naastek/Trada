@@ -1,3 +1,4 @@
+import { displayRemark } from '@trada/ui/displayRemark'
 import {
   useCallback,
   useEffect,
@@ -519,9 +520,9 @@ function canManageAsset(asset: SealAssetVersion, currentUser: BootstrapPayload['
 }
 
 function permissionSummary(currentUser: BootstrapPayload['currentUser']) {
-  if (currentUser.isPlatformAdmin) return '平台管理员'
-  if (currentUser.role === 'admin') return 'Seal 管理员'
-  if (currentUser.role === 'operator') return 'Seal 用印员'
+  if (currentUser.isPlatformAdmin) return '管理员'
+  if (currentUser.role === 'admin') return '管理员'
+  if (currentUser.role === 'operator') return '用印员'
   return 'Seal 角色待确认'
 }
 
@@ -2639,7 +2640,12 @@ export default function App() {
         <>
           <div title={bootstrap.currentUser.username}>
             <strong>{bootstrap.currentUser.displayName || bootstrap.currentUser.username}</strong>
-            <span>{`${permissionSummary(bootstrap.currentUser)}${bootstrap.currentUser.roleLabel?.trim() ? ` · 备注：${bootstrap.currentUser.roleLabel.trim()}` : ''}`}</span>
+            <span>{(() => {
+              const user = bootstrap.currentUser
+              const label = permissionSummary(user)
+              const remark = displayRemark(user.roleLabel, [user.isPlatformAdmin ? 'admin' : user.role ?? '', label, `Seal ${label}`, ...(user.isPlatformAdmin ? ['平台管理员'] : [])])
+              return remark ? `${label} · 备注：${remark}` : label
+            })()}</span>
           </div>
           {feishuBindings.length > 0 ? (
             <IconButton disabled={loggingOut} label="飞书账号" icon={<Link2 size={15} />} light={false} onClick={() => setFeishuBindingModalOpen(true)} />

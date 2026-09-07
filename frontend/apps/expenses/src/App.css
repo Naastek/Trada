@@ -55,7 +55,7 @@ button { cursor: pointer; }
 .rule-toolbar { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
-th, td { padding: 9px 10px; border-bottom: 1px solid var(--color-divider); text-align: left; vertical-align: top; }
+th, td { padding: var(--trada-table-cell-padding); border-bottom: 1px solid var(--color-divider); text-align: left; vertical-align: top; }
 th { color: var(--color-text-secondary); font-size: 12px; font-weight: 650; white-space: nowrap; }
 tbody tr:hover { background: var(--color-surface-subtle); }
 .row-link { padding: 0; border: 0; color: var(--color-brand); background: transparent; font-weight: 650; text-align: left; }
@@ -651,7 +651,7 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .feishu-mappings__toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; padding: 10px 12px; border-radius: 7px; background: var(--color-surface-subtle); }
 .feishu-mappings__toolbar p { margin: 0; color: var(--color-text-secondary); font-size: 11px; line-height: 1.5; }
 .feishu-mappings__toolbar .button { flex: 0 0 auto; }
-.feishu-mappings th, .feishu-mappings td { padding: 9px 10px; border-bottom: 1px solid var(--color-divider); text-align: left; white-space: nowrap; }
+.feishu-mappings th, .feishu-mappings td { padding: var(--trada-table-cell-padding); border-bottom: 1px solid var(--color-divider); text-align: left; white-space: nowrap; }
 .feishu-mappings th { color: var(--color-text-secondary); font-size: 12px; font-weight: 600; }
 .feishu-mappings code { font-size: 12px; }
 .feishu-mapping-modal { width: min(720px, calc(100vw - 32px)); }
@@ -661,7 +661,7 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .feishu-connections__heading h3, .feishu-connections__heading p { margin: 0; }
 .feishu-connections__heading h3 { font-size: 14px; }
 .feishu-connections__heading p { margin-top: 4px; color: var(--color-text-secondary); font-size: 11px; line-height: 1.5; }
-.feishu-connections th, .feishu-connections td { padding: 9px 10px; border-bottom: 1px solid var(--color-divider); text-align: left; white-space: nowrap; }
+.feishu-connections th, .feishu-connections td { padding: var(--trada-table-cell-padding); border-bottom: 1px solid var(--color-divider); text-align: left; white-space: nowrap; }
 .feishu-connections th { color: var(--color-text-secondary); font-size: 12px; font-weight: 600; }
 .feishu-connections tbody tr.is-selected { background: var(--color-brand-soft); }
 .feishu-connections td:first-child strong, .feishu-connections td:first-child small { display: block; }

@@ -44,7 +44,7 @@ describe('Calculator', () => {
 
     const { container } = render(<App />)
     expect(await screen.findByText('测试用户')).toBeInTheDocument()
-    expect(container.querySelector('.sidebar-footer span')).toHaveTextContent('平台管理员')
+    expect(container.querySelector('.sidebar-footer span')).toHaveTextContent('管理员')
   })
   it('keeps calculation background concise until its help is requested', async () => {
     render(<App />)
