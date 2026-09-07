@@ -100,7 +100,7 @@ export function createFeishuBitableRoutes(runtime: FeishuBitableRuntime) {
 
   router.post('/feishu-bitable/probe', ...manageSettings, async (request, response, next) => {
     try {
-      await probeFeishuBitable(request.pool, runtime)
+      await probeFeishuBitable(request.pool, runtime, request.currentUser?.id)
       response.json(await publicStatusForUser(request.pool, runtime, request.currentUser))
     } catch (error) {
       next(error)

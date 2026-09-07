@@ -23,14 +23,26 @@ function row(overrides: Partial<PlanTableRow> = {}): PlanTableRow {
 }
 
 describe('plan table controls', () => {
+  it('sorts months chronologically across years and filters by start month', () => {
+    const dates = ['2027-01-01', '2026-12-20', '2026-02-01']
+    const rows = dates.map((date, index) => row({ id: String(index), planId: String(index), plan: { ...row().plan, planStartDate: date } }))
+    const ascending = filterAndSortPlanRows(rows, { filters: emptyPlanTableFilters, sort: [{ field: 'month', direction: 'asc' }] })
+    expect(ascending.map((item) => item.id)).toEqual(['2', '1', '0'])
+    const descending = filterAndSortPlanRows(rows, { filters: emptyPlanTableFilters, sort: [{ field: 'month', direction: 'desc' }] })
+    expect(descending.map((item) => item.id)).toEqual(['0', '1', '2'])
+    const filtered = filterAndSortPlanRows(rows, { filters: { ...emptyPlanTableFilters, months: ['2026-12'] }, sort: [] })
+    expect(filtered.map((item) => item.id)).toEqual(['1'])
+  })
+
   it('round-trips filters and explicit multi-sort through the URL', () => {
     const filters = {
       ...emptyPlanTableFilters,
       customerIds: ['C1'],
+      months: ['2026-08'],
       warehouseIds: ['W1'],
       achievementRatePct: { op: 'between' as const, min: '20', max: '90' },
     }
-    const sort = [{ field: 'achievement' as const, direction: 'asc' as const }, { field: 'warehouse' as const, direction: 'desc' as const }]
+    const sort = [{ field: 'month' as const, direction: 'asc' as const }, { field: 'warehouse' as const, direction: 'desc' as const }]
     const params = new URLSearchParams()
     for (const [key, value] of Object.entries(planTableStateUpdates(filters, sort))) {
       if (typeof value === 'string') params.set(key, value)

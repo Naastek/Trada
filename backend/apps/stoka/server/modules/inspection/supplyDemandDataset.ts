@@ -163,47 +163,33 @@ function highestRisk(values: Array<string | null | undefined>) {
   ))[0] ?? null
 }
 
-function alertStatus(level: string | null) {
-  if (level === 'P0') return 'critical' as const
-  if (level === 'P1') return 'risk' as const
-  if (level === 'P2' || level === 'P3' || level) return 'warning' as const
-  return null
-}
-
-function maxStatus(left: SupplyDemandStatus, right: SupplyDemandStatus): SupplyDemandStatus {
-  const rank: Record<SupplyDemandStatus, number> = {
-    none: 0,
-    covered: 1,
-    warning: 2,
-    risk: 3,
-    critical: 4,
-    missing: 5,
-  }
-  return rank[left] >= rank[right] ? left : right
-}
-
 function statusForCell(input: {
   dataStatus: SupplyDemandRow['dataStatus']
   forecastUnavailableReason: string | null
   hasRecord: boolean
   cell: MutablePeriod
-  dailyConsumptionQtyTon: number
-  alertRiskLevel: string | null
+  periodStart: string
+  nextStockoutDate: string | null
 }) {
   if (input.dataStatus === 'missing' || input.dataStatus === 'mixed_dates') return 'missing' as const
   if (!input.hasRecord) return 'none' as const
+  // A physical end-of-day balance remains known even when the following
+  // projection is unavailable.  Every later period is still fail-closed.
   if (input.forecastUnavailableReason && (input.cell.hasUnknownProjection || !input.cell.isInventoryBaseline)) return 'missing' as const
-  let status: SupplyDemandStatus = input.dataStatus === 'dated' || input.cell.isInventoryBaseline ? 'warning' : 'covered'
-  if (input.cell.intraPeriodStockoutDate || (input.cell.projectedBalanceQtyTon ?? 0) < -STOCKOUT_EPSILON) {
-    status = 'critical'
-  } else if (input.dailyConsumptionQtyTon > 0 && input.cell.projectedBalanceQtyTon !== null) {
-    const runway = input.cell.projectedBalanceQtyTon / input.dailyConsumptionQtyTon
-    if (runway <= 7) status = 'critical'
-    else if (runway <= 14) status = 'risk'
-    else if (runway <= 30) status = 'warning'
-  }
-  const fromAlert = alertStatus(input.alertRiskLevel)
-  return fromAlert ? maxStatus(status, fromAlert) : status
+  if (input.cell.hasUnknownProjection) return 'missing' as const
+  if (!input.nextStockoutDate) return 'covered' as const
+  const daysToStockout = Math.max(0, daysBetween(input.periodStart, input.nextStockoutDate))
+  if (daysToStockout <= 7) return 'critical' as const
+  if (daysToStockout <= 14) return 'risk' as const
+  if (daysToStockout <= 30) return 'warning' as const
+  return 'covered' as const
+}
+
+function forecastRiskLevel(status: SupplyDemandStatus) {
+  if (status === 'critical') return 'P1'
+  if (status === 'risk') return 'P2'
+  if (status === 'warning') return 'P3'
+  return null
 }
 
 function periodForDate(date: string, periods: SupplyDemandPeriod[]) {
@@ -768,6 +754,12 @@ export async function loadSupplyDemandDataset(
       if (!period) continue
       openDatedAlertsByPeriod.set(period.key, [...(openDatedAlertsByPeriod.get(period.key) ?? []), alert])
     }
+    const nextStockoutByPeriod = new Map<string, string | null>()
+    let nextStockoutDate: string | null = null
+    for (const period of [...periods].reverse()) {
+      nextStockoutDate = periodState.get(period.key)!.intraPeriodStockoutDate ?? nextStockoutDate
+      nextStockoutByPeriod.set(period.key, nextStockoutDate)
+    }
     for (const period of periods) {
       const state = periodState.get(period.key)!
       const periodAlerts = openDatedAlertsByPeriod.get(period.key) ?? []
@@ -790,8 +782,8 @@ export async function loadSupplyDemandDataset(
           forecastUnavailableReason,
           hasRecord: row.hasRecord,
           cell: state,
-          dailyConsumptionQtyTon: consumption.dailyRate,
-          alertRiskLevel,
+          periodStart: period.start,
+          nextStockoutDate: nextStockoutByPeriod.get(period.key) ?? null,
         }),
         openAlertCount: periodAlerts.length,
         alertTypes: [...new Set(periodAlerts.map((alert) => alert.type))].sort(),
@@ -805,18 +797,17 @@ export async function loadSupplyDemandDataset(
       const date = cells[period.key].intraPeriodStockoutDate
       return date ? [date] : []
     }).sort()[0] ?? null
-    const earliestAlertDate = openAlerts.flatMap((alert) => alert.affectedDate ? [alert.affectedDate] : []).sort()[0] ?? null
-    const firstRiskPeriod = periods.find((period) => ['warning', 'risk', 'critical', 'missing'].includes(cells[period.key].status))
-    const earliestRiskDate = [earliestStockoutDate, earliestAlertDate, firstRiskPeriod?.start]
-      .filter((date): date is string => Boolean(date)).sort()[0] ?? null
     const projectedBalances = periods.flatMap((period) => {
       const value = cells[period.key].intraPeriodLowestBalanceQtyTon
       return value === null ? [] : [value]
     })
     const updatedTimes = row.inventories.map((inventory) => timestamp(inventory.update_time))
       .filter((value): value is string => value !== null).sort()
-    const nearestForecastRisk = earliestStockoutDate ? 'P1' : null
-    const nearestRiskLevel = highestRisk([nearestForecastRisk, ...openAlerts.map((alert) => alert.riskLevel)])
+    // Persisted alerts are audit/history facts.  A row becomes a supply risk only
+    // from the current request's daily trajectory and its first negative balance.
+    const forecastRiskCells = periods.filter((period) => ['warning', 'risk', 'critical'].includes(cells[period.key].status))
+    const earliestRiskDate = forecastRiskCells[0]?.start ?? null
+    const nearestRiskLevel = highestRisk(forecastRiskCells.map((period) => forecastRiskLevel(cells[period.key].status)))
 
     publicRows.push({
       rowKey: row.rowKey,
@@ -858,9 +849,7 @@ export async function loadSupplyDemandDataset(
       alertTypes: [...new Set(row.alerts.map((alert) => alert.type))].sort(),
       alertStatuses: [...new Set(row.alerts.map((alert) => alert.status))].sort(),
       nearestRiskLevel,
-      hasRisk: dataStatus === 'no_records' || dataStatus === 'dated' || forecastUnavailableReason !== null
-        || Object.values(cells).some((cell) => ['warning', 'risk', 'critical', 'missing'].includes(cell.status))
-        || openAlerts.length > 0,
+      hasRisk: forecastRiskCells.length > 0,
       hasDemand: hasObservedDemand,
       hasInbound: hasObservedInbound,
       undatedAlertCount: openAlerts.filter((alert) => alert.affectedDate === null).length,

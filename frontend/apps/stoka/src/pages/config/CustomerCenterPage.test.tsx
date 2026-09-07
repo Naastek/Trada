@@ -269,7 +269,7 @@ describe('CustomerCenterPage', () => {
 
     const selectedCustomerHelp = '当前客户的配置会保存在客户维度，不会影响其他客户。'
     const supplyHelp = '勾选当前客户正在供应、可录入计划的主要产品；备选产品只要同类即可在供应优先级中选择。'
-    const productHelp = '客户计划选择这个产品时，系统先使用主要产品库存；主要产品不足时，才按下面顺序使用备选产品库存。'
+    const productHelp = '备选产品配置仅保留为参考。当前库存预测和缺口计算按各产品独立计算，不自动替代。'
 
     for (const text of [selectedCustomerHelp, supplyHelp]) {
       expect(screen.queryByText(text)).not.toBeInTheDocument()

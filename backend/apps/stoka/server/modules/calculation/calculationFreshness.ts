@@ -4,7 +4,7 @@ import { HttpError, notFound } from '../../shared/errors.js'
 import type { Queryable } from '../../shared/types.js'
 
 // Read-model version only: historical rows and snapshots are never rewritten on read.
-export const PLAN_CALCULATION_SEMANTICS = 'whole-package-plan-final-two-days-v4'
+export const PLAN_CALCULATION_SEMANTICS = 'exact-sku-plan-final-two-days-v5'
 export const STALE_CALCULATION_MESSAGE = '计划计算口径已更新，历史计算结果已暂停展示，请重新计算。'
 
 function recordedRunDate(value: unknown) {

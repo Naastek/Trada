@@ -88,6 +88,7 @@ type FullMatrixRow = {
   currentRunwayDays: number | null
   lowestProjectedBalanceQtyTon: string | null
   earliestRiskDate: string | null
+  earliestStockoutDate?: string | null
   nearestRiskLevel: string | null
   hasRisk: boolean
   projectionAvailable?: boolean
@@ -205,6 +206,7 @@ type SummaryDrawerState = {
   description: string
   rows: FullMatrixRow[]
   cellForRow: (row: FullMatrixRow) => FullMatrixCell | null
+  dateKind: 'risk' | 'stockout'
 }
 
 const emptyMatrix: FullMatrixResponse = {
@@ -288,9 +290,9 @@ function statusLabel(status: MatrixCardStatus) {
 
 // 与服务端 statusFromCell 的折叠标准保持一致，图例说明用 hover/focus 轻量展示，避免点击后占用矩阵空间。
 const LEGEND_DEFINITIONS: Array<{ status: MatrixCardStatus; standard: string }> = [
-  { status: 'ok', standard: '观察范围内未预测到断货，或首次断货在 30 天以后；没有补货缺口和未处理预警。' },
-  { status: 'risk', standard: '出现补货缺口、未处理预警，或库存可撑 8-30 天，表示 30 天内可能断货，需要跟进。' },
-  { status: 'critical', standard: '补货缺口需要优先处理，或库存可撑 1-7 天，表示 7 天内可能断货。' },
+  { status: 'ok', standard: '观察范围内未预测到断货，或从本列起算的首次断货在 30 天以后。' },
+  { status: 'risk', standard: '从本列起算，库存可撑 8-30 天，表示 30 天内可能断货。' },
+  { status: 'critical', standard: '从本列起算，库存可撑 1-7 天，表示 7 天内可能断货。' },
   { status: 'missing', standard: '周期内任一天余量为负、期末余量为负，或库存可撑 0 天及以下，表示已经耗尽或当天断货。' },
 ]
 
@@ -402,7 +404,11 @@ function periodWeekLabel(period: FullMatrixPeriod) {
   return weekLabel || period.label || period.key
 }
 
-function periodDateLabel(period: FullMatrixPeriod) {
+function periodDateLabel(period: FullMatrixPeriod, grain: 'week' | 'day') {
+  if (grain === 'day') {
+    return new Intl.DateTimeFormat('zh-CN', { weekday: 'long', timeZone: 'UTC' })
+      .format(new Date(`${period.start}T00:00:00Z`))
+  }
   return compactMonthDateRange(period.start, period.end)
 }
 
@@ -410,8 +416,10 @@ function periodDateAccessibleLabel(period: FullMatrixPeriod) {
   return compactDateRange(period.start, period.end)
 }
 
-function periodHeaderAccessibleLabel(period: FullMatrixPeriod) {
-  return `${periodWeekLabel(period)} ${periodDateAccessibleLabel(period)}`
+function periodHeaderAccessibleLabel(period: FullMatrixPeriod, grain: 'week' | 'day') {
+  return grain === 'day'
+    ? `${periodDateAccessibleLabel(period)} ${periodDateLabel(period, grain)}`
+    : `${periodWeekLabel(period)} ${periodDateAccessibleLabel(period)}`
 }
 
 const fullMatrixFormula = {
@@ -419,7 +427,7 @@ const fullMatrixFormula = {
   currentInventory: '当前库存 = 当前产品在该港口大仓的可用库存快照。',
   highRisk: '高风险 = 当前筛选范围内状态为高风险或断供的产品 × 大仓组合数量。',
   followRisk: '风险 = 当前筛选范围内需 30 天内跟进的产品 × 大仓组合数量。',
-  earliestStockout: '最早断货 = 当前筛选范围内最早出现负余量或补货缺口的日期。',
+  earliestStockout: '最早断货 = 当前筛选范围内逐日预测余量首次为负的日期，包括周中断货后又补足的情况。',
   lowestBalance: '最低期末 = 当前筛选范围内所有周期期末余量的最小值。',
   comboCount: '组合数 = 当前筛选范围内产品 × 港口大仓组合数量。',
   opening: '期初库存 = 上周期期末余量；首周期从各仓 SKU 有效日日终可用量逐日推演，缺少基线时待确认。',
@@ -489,6 +497,13 @@ function compareLowestBalance(left: FullMatrixRow, right: FullMatrixRow) {
 function runwayText(days: number | null | undefined, censored = false) {
   if (days === null || days === undefined || !Number.isFinite(days)) return '—'
   return `${censored ? '≥ ' : ''}${Math.max(0, Math.ceil(days))} 天`
+}
+
+function stockoutDate(row: FullMatrixRow) {
+  if (row.projectionAvailable === false) return null
+  return row.earliestStockoutDate
+    ?? Object.values(row.cells).flatMap((cell) => cell.intraPeriodStockoutDate ? [cell.intraPeriodStockoutDate] : []).sort()[0]
+    ?? null
 }
 
 function compactDateSummary(dates: Array<string | null | undefined>) {
@@ -617,11 +632,11 @@ export function FullMatrixPage({
     () => [...rows].filter((row) => row.lowestProjectedBalanceQtyTon !== null).sort(compareLowestBalance)[0] ?? null,
     [rows],
   )
-  const earliestRiskRow = useMemo(
-    () => rows
-      .filter((row) => row.earliestRiskDate)
-      .sort((left, right) => String(left.earliestRiskDate).localeCompare(String(right.earliestRiskDate)))[0] ?? null,
-    [rows],
+  const earliestStockoutRow = useMemo(
+    () => summary.earliestStockoutDate
+      ? rows.find((row) => stockoutDate(row) === summary.earliestStockoutDate) ?? null
+      : null,
+    [rows, summary.earliestStockoutDate],
   )
   const highRiskCount = summary.p0p1ComboCount
   const followRiskCount = Math.max(0, summary.riskComboCount - highRiskCount)
@@ -759,6 +774,7 @@ export function FullMatrixPage({
     description: string,
     drawerRows: FullMatrixRow[],
     matches?: (cell: FullMatrixCell) => boolean,
+    dateKind: 'risk' | 'stockout' = 'risk',
   ) {
     setSelected(null)
     setSummaryDrawer({
@@ -766,6 +782,7 @@ export function FullMatrixPage({
       description,
       rows: drawerRows,
       cellForRow: (row) => firstCell(row, matches),
+      dateKind,
     })
   }
 
@@ -811,11 +828,11 @@ export function FullMatrixPage({
               aria-label={`风险组合，${summary.riskComboCount}，查看明细`}
               className="full-matrix-overview__metric full-matrix-overview__metric--risk"
               type="button"
-              onClick={() => openSummaryDrawer('风险组合', '未来周期存在风险、断供、负余量或预警的组合。', rows.filter((row) => row.hasRisk), (cell) => cell.status !== 'covered' && cell.status !== 'none')}
+              onClick={() => openSummaryDrawer('风险组合', '按当前订单、计划和到货预测，存在断货风险的组合。', rows.filter((row) => row.hasRisk), (cell) => cell.status !== 'covered' && cell.status !== 'none')}
             >
               <span className="full-matrix-overview__label">
                 <AlertTriangle aria-hidden="true" size={16} />
-                待处理
+                风险组合
               </span>
               <strong>
                 <FormulaValue label="高风险" formula={fullMatrixFormula.highRisk}>
@@ -833,7 +850,13 @@ export function FullMatrixPage({
               aria-label={`最早断货，${hasUnknownProjection ? '待确认' : summary.earliestStockoutDate ? displayDate(summary.earliestStockoutDate) : '不断货'}，查看明细`}
               className="full-matrix-overview__metric full-matrix-overview__metric--calendar"
               type="button"
-              onClick={() => openSummaryDrawer('最早断货', '最早出现负余量或补货缺口的组合。', rows.filter((row) => row.earliestRiskDate), (cell) => n(cell.projectedBalanceQtyTon) < 0 || n(cell.shortageQtyTon) > 0)}
+              onClick={() => openSummaryDrawer(
+                '最早断货',
+                '观察范围内逐日预测曾出现负余量的组合。',
+                rows.filter((row) => stockoutDate(row)).sort((left, right) => String(stockoutDate(left)).localeCompare(String(stockoutDate(right)))),
+                (cell) => Boolean(cell.intraPeriodStockoutDate),
+                'stockout',
+              )}
             >
               <span className="full-matrix-overview__label">
                 <CalendarClock aria-hidden="true" size={16} />
@@ -845,7 +868,7 @@ export function FullMatrixPage({
                 </FormulaValue>
                 <small>{hasUnknownProjection ? '资料不完整' : daysUntilLabel(summary.earliestStockoutDate)}</small>
               </strong>
-              <em>{hasUnknownProjection ? '部分库存基线待确认' : earliestRiskRow ? `${earliestRiskRow.productName} · ${earliestRiskRow.warehouseName}` : '当前筛选范围内不断货'}</em>
+              <em>{hasUnknownProjection ? '部分库存基线待确认' : earliestStockoutRow ? `${earliestStockoutRow.productName} · ${earliestStockoutRow.warehouseName}` : summary.earliestStockoutDate ? '断货组合待确认' : '当前筛选范围内不断货'}</em>
             </button>
             <button
               aria-label={`最低期末，${hasUnknownProjection ? '待确认' : summary.lowestProjectedBalanceQtyTon ? `${ton(summary.lowestProjectedBalanceQtyTon)} 吨` : '无'}，查看明细`}
@@ -953,7 +976,7 @@ export function FullMatrixPage({
                   <th className="full-matrix-sticky full-matrix-sticky--identity" rowSpan={2}>大仓 · 产品</th>
                   {periods.map((period) => (
                     <th
-                      aria-label={periodHeaderAccessibleLabel(period)}
+                      aria-label={periodHeaderAccessibleLabel(period, matrix.grain)}
                       className="full-matrix-period-heading"
                       key={period.key}
                       scope="col"
@@ -962,8 +985,8 @@ export function FullMatrixPage({
                         <FormulaValue label="周期" formula={fullMatrixFormula.period}>
                           <span className="full-matrix-week-badge">{periodWeekLabel(period)}</span>
                         </FormulaValue>
-                        <FormulaValue label="日期范围" formula={fullMatrixFormula.period}>
-                          <span className="full-matrix-period-date-label">{periodDateLabel(period)}</span>
+                        <FormulaValue label={matrix.grain === 'day' ? '星期' : '日期范围'} formula={fullMatrixFormula.period}>
+                          <span className="full-matrix-period-date-label">{periodDateLabel(period, matrix.grain)}</span>
                         </FormulaValue>
                       </span>
                     </th>
@@ -1219,7 +1242,7 @@ export function FullMatrixPage({
             ) : null}
             <PageActions>
               {onOpenShortage ? <Button icon={<ClipboardList size={15} />} onClick={() => onOpenShortage(cellContext(selected.row, selected.cell))}>
-                看补货处理
+                查看缺口明细
               </Button> : null}
               {onOpenTrend ? <Button icon={<BarChart3 size={15} />} onClick={() => onOpenTrend(cellContext(selected.row, selected.cell))}>
                 看 SKU 时间线
@@ -1248,7 +1271,7 @@ export function FullMatrixPage({
                 { key: 'warehouse', title: '大仓', width: 'identity', render: (row) => String((row as unknown as FullMatrixRow).warehouseName) },
                 { key: 'current', title: '当前库存', width: 'quantity', render: (row) => `${ton((row as unknown as FullMatrixRow).currentInventoryQtyTon)} 吨` },
                 { key: 'lowest', title: '最低期末', width: 'quantity', render: (row) => `${forecastBalanceLabel((row as unknown as FullMatrixRow).lowestProjectedBalanceQtyTon)} 吨` },
-                { key: 'date', title: '最早风险日', width: 'date', render: (row) => displayDate((row as unknown as FullMatrixRow).earliestRiskDate) },
+                { key: 'date', title: summaryDrawer.dateKind === 'stockout' ? '最早断货日' : '最早风险日', width: 'date', render: (row) => displayDate(summaryDrawer.dateKind === 'stockout' ? stockoutDate(row as unknown as FullMatrixRow) : (row as unknown as FullMatrixRow).earliestRiskDate) },
               ]}
             />
             <PageActions>
@@ -1259,7 +1282,7 @@ export function FullMatrixPage({
                   if (summaryContext) onOpenShortage(summaryContext.context)
                 }}
               >
-                看补货处理
+                查看缺口明细
               </Button> : null}
               {onOpenTrend ? <Button
                 disabled={!summaryContext}

@@ -70,6 +70,54 @@ describe('FeishuBitablePanel settings editors', () => {
     vi.unstubAllGlobals()
   })
 
+  it('does not restore retired source values from an autosaved draft after refreshing and saving', async () => {
+    const base = publicStatus()
+    const fresh = publicStatus({
+      bitableAppTokenConfigured: true, lastProbeStatus: 'connected',
+      tables: { ...base.tables, plans: { ...base.tables.plans, configured: true, tableId: 'plans' } },
+      mapping: { plans: { customer: '客户', product: '产品', warehouse: '仓库', planDate: '月份', quantity: '箱数',
+        productMapping: { 新产品: 'p' }, customerMapping: { 新客户: 'c' }, warehouseMapping: { 新仓库: 'w' } }, orders: {} } as unknown as FeishuBitablePublicStatus['mapping'],
+      discoveredTables: [{ tableId: 'plans', tableName: '计划', fieldNames: ['客户', '产品', '仓库', '月份', '箱数'],
+        fields: [['客户', ['新客户']], ['产品', ['新产品']], ['仓库', ['新仓库']], ['月份', []], ['箱数', []]].map(([fieldName, options]) => ({ fieldId: String(fieldName), fieldName: String(fieldName), type: 'text', options: options as string[] })) }],
+      lastSyncSummary: { plansRead: 1, plansUpserted: 0, plansRemoved: 0, ordersRead: 0, ordersUpserted: 0, ordersRemoved: 0,
+        mappingIssues: [{ table: 'plans', message: '客户“旧客户”无法匹配' }] },
+    })
+    writeFeishuSettingsDraft(ownerId, { updatedAt: '2026-09-07T12:00:00Z',
+      planProductMapping: { 旧产品: 'p' }, planCustomerMapping: { 旧客户: 'c' }, planWarehouseMapping: { 旧仓库: 'w' } })
+    const saved: Array<{ mapping: unknown }> = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      let payload: unknown = fresh
+      if (path.includes('/api/products')) payload = { rows: ['p', 'p2'].map(id => ({ id, product_name: id === 'p' ? '产品' : '另一产品', product_code: id, specification: '16kg/箱', box_weight_kg: '16', status: 'active' })) }
+      if (path.includes('/api/customers')) payload = { rows: [{ id: 'c', customer_name: '客户', customer_code: 'C' }] }
+      if (path.includes('/api/warehouses')) payload = { rows: [{ id: 'w', warehouse_name: '仓库', warehouse_code: 'W', status: 'active' }] }
+      if (path.includes('/api/feishu-bitable/settings') && init?.method === 'PUT') saved.push(JSON.parse(String(init.body)))
+      return new Response(JSON.stringify(payload), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    render(<FeishuBitablePanel variant="settings" canManage draftOwnerId={ownerId} />)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: '配置计划列映射' }))
+    const dialog = await screen.findByRole('dialog', { name: '配置计划列映射' })
+    await waitFor(() => expect(within(dialog).queryByRole('combobox', { name: '旧产品' })).not.toBeInTheDocument())
+    expect(within(dialog).queryByRole('combobox', { name: '旧客户' })).not.toBeInTheDocument()
+    expect(within(dialog).queryByRole('combobox', { name: '旧仓库' })).not.toBeInTheDocument()
+    // Keep the 300ms autosave pending: an immediate refresh must persist the
+    // current valid choice synchronously instead of restoring the older draft.
+    const timeout = window.setTimeout.bind(window)
+    vi.spyOn(window, 'setTimeout').mockImplementation((handler, delay, ...args) => (
+      delay === 300 ? 0 : timeout(handler, delay, ...args)
+    ) as unknown as ReturnType<typeof window.setTimeout>)
+    await user.click(within(dialog).getByRole('combobox', { name: '新产品' }))
+    await user.click(await screen.findByRole('option', { name: /另一产品/ }))
+    await user.click(within(dialog).getByRole('button', { name: '刷新飞书字段与选项' }))
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: '保存计划列映射' })).toBeEnabled())
+    expect(within(dialog).getByRole('combobox', { name: '新产品' })).toHaveAttribute('data-choice-value', 'p2')
+    await user.click(within(dialog).getByRole('button', { name: '保存计划列映射' }))
+    await waitFor(() => expect(saved).toHaveLength(1))
+    expect(JSON.stringify(saved)).not.toMatch(/旧产品|旧客户|旧仓库/)
+    expect(saved[0]).toMatchObject({ mapping: { plans: { productMapping: { 新产品: 'p2' }, customerMapping: { 新客户: 'c' }, warehouseMapping: { 新仓库: 'w' } } } })
+  })
+
   it('keeps workspace collapsed, delegates settings to the supplied callback, and does not duplicate global sync', async () => {
     mockStatus()
     const onOpenSettings = vi.fn()

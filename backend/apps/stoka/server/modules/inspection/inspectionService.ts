@@ -325,15 +325,8 @@ async function acceptedProductIdsForCustomers(pool: Queryable, customerIds: stri
   const customerClause = inClause(params, 'customer_id', customerIds)
   const result = await pool.query<{ product_id: string }>(
     `select distinct product_id
-     from (
-       select product_id
-       from product_customer_bindings
-       where ${customerClause ?? 'false'}
-       union
-       select substitute_product_id as product_id
-       from product_customer_substitutions
-       where ${customerClause ?? 'false'}
-     ) visible_products
+     from product_customer_bindings
+     where ${customerClause ?? 'false'}
      order by product_id`,
     params,
   )
@@ -475,25 +468,23 @@ function statusFromCell(cell: CellAccumulator): MatrixStatus {
   // 期末余量为负即断供，优先级最高，保持与汇总“最早断货”口径一致；
   // 周期内任一日透支（如出库日早于到货日）同样按断供处理
   if (cell.projectedBalanceQty < 0 || cell.intraPeriodStockoutDate) return 'missing'
-  const candidates: MatrixStatus[] = [
-    cell.plannedQty > 0 || cell.customerOrderQty > 0 || cell.inboundQty > 0 ? 'covered' : 'none',
-  ]
-  if (cell.shortageQty > 0) {
-    candidates.push(cell.shortageRiskLevel === 'P0' ? 'missing'
-      : cell.shortageRiskLevel === 'P1' ? 'critical'
-        : cell.shortageRiskLevel === 'P2' ? 'risk' : 'warning')
-  }
-  if (cell.alertRiskLevel === 'P0' || cell.alertRiskLevel === 'P1') candidates.push('risk')
-  if (cell.alertRiskLevel === 'P2' || cell.alertRiskLevel === 'P3') candidates.push('warning')
+  // Stockout color is a forecast result, never a saved alert/work-item status.
+  // In particular, overstock and historical shortage records cannot create a
+  // stockout that is absent from the current daily supply/demand projection.
   if (cell.runwayDays !== null && !cell.runwayCensored) {
-    candidates.push(cell.runwayDays <= 0 ? 'missing'
+    return cell.runwayDays <= 0 ? 'missing'
       : cell.runwayDays <= 7 ? 'critical'
         : cell.runwayDays <= 14 ? 'risk'
-          : cell.runwayDays <= 30 ? 'warning' : 'covered')
+          : cell.runwayDays <= 30 ? 'warning' : 'covered'
   }
-  // A lower-severity saved alert must never mask a nearer predicted stockout.
-  const severity: MatrixStatus[] = ['missing', 'critical', 'risk', 'warning', 'covered', 'none']
-  return severity.find((status) => candidates.includes(status)) ?? 'none'
+  return cell.plannedQty > 0 || cell.customerOrderQty > 0 || cell.inboundQty > 0 ? 'covered' : 'none'
+}
+
+function forecastRiskLevel(status: MatrixStatus): RiskLevel | null {
+  if (status === 'missing' || status === 'critical') return 'P1'
+  if (status === 'risk') return 'P2'
+  if (status === 'warning') return 'P3'
+  return null
 }
 
 function publicCell(
@@ -534,7 +525,7 @@ function publicCell(
     shortageQtyTon: toFixedTon(cell.shortageQty),
     openAlertCount: cell.openAlertCount,
     alertRiskLevel: cell.alertRiskLevel,
-    riskLevel: cell.riskLevel,
+    riskLevel: projectionAvailable ? cell.riskLevel : null,
     status: projectionAvailable ? cell.status : 'none',
     netChangeQtyTon: inboundAvailable ? toFixedTon(cell.inboundQty - cell.projectedDemandQty) : null,
     projectedBalanceQtyTon: projectedBalanceAvailable ? toFixedTon(cell.projectedBalanceQty) : null,
@@ -1367,6 +1358,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
      from alerts al
      where al.status = 'open'
        and al.plan_model = $1
+       and al.alert_type <> 'overstock'
        ${alertFilterClause}`,
     alertValues,
   )
@@ -1561,10 +1553,6 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
       cell.uncoveredPlannedQty = uncoveredPlannedQty
       cell.projectedDemandQty = projectedDemandQty
       cell.projectedBalanceQty = balance
-      cell.riskLevel = minRiskLevel(
-          minRiskLevel(cell.shortageRiskLevel, cell.alertRiskLevel),
-          balance < 0 || cell.intraPeriodStockoutDate ? 'P1' : null,
-        )
     }
 
     // A card starts at its visible period boundary. Look through all remaining
@@ -1578,6 +1566,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
       cell.runwayCensored = nextStockoutDate === null
       cell.runwayDays = Math.max(0, daysBetween(runwayStart, nextStockoutDate ?? addDays(to, 1)))
       cell.status = statusFromCell(cell)
+      cell.riskLevel = row.projectionAvailable ? forecastRiskLevel(cell.status) : null
     }
 
     for (const period of periods) {
@@ -1585,13 +1574,11 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
       if (cell.projectedBalanceQty < row.lowestProjectedBalanceQty) {
         row.lowestProjectedBalanceQty = cell.projectedBalanceQty
       }
-      if ((cell.riskLevel || cell.status === 'critical' || cell.status === 'missing') && !row.earliestRiskDate) {
+      if (cell.riskLevel && !row.earliestRiskDate) {
         row.earliestRiskDate = cell.intraPeriodStockoutDate ?? period.start
       }
       row.nearestRiskLevel = minRiskLevel(row.nearestRiskLevel, cell.riskLevel)
-      if (cell.riskLevel || cell.status === 'critical' || cell.status === 'missing' || cell.shortageQty > 0 || cell.openAlertCount > 0) {
-        row.hasRisk = true
-      }
+      if (cell.riskLevel) row.hasRisk = true
     }
     if (!Number.isFinite(row.lowestProjectedBalanceQty)) {
       row.lowestProjectedBalanceQty = balance
@@ -1663,6 +1650,9 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
       currentRunwayDays: row.projectionAvailable && row.dailyConsumptionQty > 0 ? Number((row.currentInventoryQty / row.dailyConsumptionQty).toFixed(1)) : null,
       lowestProjectedBalanceQtyTon: row.projectionAvailable ? toFixedTon(row.lowestProjectedBalanceQty) : null,
       earliestRiskDate: row.projectionAvailable ? row.earliestRiskDate : null,
+      earliestStockoutDate: row.projectionAvailable
+        ? periods.map((period) => row.cells[period.key].intraPeriodStockoutDate).find((date) => date !== null) ?? null
+        : null,
       nearestRiskLevel: row.nearestRiskLevel,
       hasRisk: row.hasRisk,
       cells: Object.fromEntries(periods.map((period) => [period.key, publicCell(

@@ -1,8 +1,9 @@
 import { assertStrongProductionSecret, isProductionLikeEnvironment } from '@trada/shared/moduleAccess'
 import { assertProductionFeishuAppId, env } from '../../env.js'
-import { badRequest } from '../../shared/errors.js'
+import { HttpError, badRequest } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
 import type { Queryable } from '../../shared/types.js'
+import { isTransactionCapablePool } from '../../shared/transactions.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import type { FeishuBitableClient } from './feishuBitableClient.js'
 import { createLiveFeishuBitableClient } from './feishuBitableClient.js'
@@ -32,7 +33,7 @@ export type FeishuBitableRuntime = {
   client?: FeishuBitableClient
 }
 
-type SettingsRow = {
+export type SettingsRow = {
   id: string
   app_id: string | null
   app_secret: string | null
@@ -54,6 +55,12 @@ type DiscoveredTable = {
   tableId: string
   tableName: string
   fieldNames: string[]
+  fields?: Array<{
+    fieldId: string
+    fieldName: string
+    type: string
+    options?: string[]
+  }>
 }
 
 export function runtimeFromEnv(overrides: Partial<FeishuBitableRuntime> = {}): FeishuBitableRuntime {
@@ -201,6 +208,150 @@ export async function lockSettingsRowForSync(pool: Queryable): Promise<SettingsR
   return row
 }
 
+// Probe and settings saves can be started outside the automatic-calculation
+// transaction. Keep their whole read/modify/write sequence under the same row
+// lock so a delayed source read cannot overwrite a newer manual mapping.
+export async function withLockedBitableSettings<T>(
+  pool: Queryable,
+  work: (client: Queryable, settings: SettingsRow) => Promise<T>,
+): Promise<T> {
+  if (!isTransactionCapablePool(pool)) {
+    return work(pool, await lockSettingsRowForSync(pool))
+  }
+  const client = await pool.connect()
+  try {
+    await client.query('begin')
+  } catch (beginError) {
+    client.release(beginError instanceof Error ? beginError : new Error('无法开始飞书配置事务'))
+    throw beginError
+  }
+
+  let result: T
+  try {
+    const settings = await lockSettingsRowForSync(client)
+    result = await work(client, settings)
+  } catch (workError) {
+    try {
+      await client.query('rollback')
+    } catch (rollbackError) {
+      const aggregate = new AggregateError(
+        [workError, rollbackError],
+        '飞书配置事务失败且无法回滚',
+      )
+      client.release(aggregate)
+      throw aggregate
+    }
+    client.release()
+    throw workError
+  }
+
+  try {
+    await client.query('commit')
+  } catch (commitError) {
+    const releaseError = commitError instanceof Error
+      ? commitError
+      : new Error('飞书配置提交结果状态不确定')
+    client.release(releaseError)
+    const outcomeUnknown = new HttpError(
+      500,
+      '飞书配置提交结果状态不确定，请勿重复保存或探测，请刷新页面确认',
+      { code: 'STOKA_COMMIT_OUTCOME_UNKNOWN', retryable: false },
+    )
+    Object.defineProperty(outcomeUnknown, 'cause', {
+      configurable: true,
+      value: commitError,
+    })
+    throw outcomeUnknown
+  }
+
+  client.release()
+  return result
+}
+
+type MappingPruneCounts = Record<'productMapping' | 'customerMapping' | 'warehouseMapping', number>
+
+export type BitableMappingPruneResult = {
+  mapping: BitableFieldMapping
+  removed: { plans: MappingPruneCounts; orders: MappingPruneCounts }
+}
+
+const emptyMappingPruneCounts = (): MappingPruneCounts => ({
+  productMapping: 0,
+  customerMapping: 0,
+  warehouseMapping: 0,
+})
+
+function availableSourceValues(table: DiscoveredTable | undefined, fieldName: string): Set<string> | null {
+  const selected = fieldName.trim()
+  if (!selected || !table?.fields) return null
+  const field = table.fields.find(item => item.fieldName === selected)
+  if (!field) return null
+  return new Set((field.options ?? []).map(value => value.trim()).filter(Boolean))
+}
+
+function pruneTableValueMappings<T extends BitableFieldMapping['plans'] | BitableFieldMapping['orders']>(
+  mapping: T,
+  table: DiscoveredTable | undefined,
+): { mapping: T; removed: MappingPruneCounts } {
+  const removed = emptyMappingPruneCounts()
+  const next = { ...mapping } as T
+  for (const [mappingKey, fieldKey] of [
+    ['productMapping', 'product'],
+    ['customerMapping', 'customer'],
+    ['warehouseMapping', 'warehouse'],
+  ] as const) {
+    const presentValues = availableSourceValues(table, mapping[fieldKey])
+    if (!presentValues) continue
+    const current = mapping[mappingKey] ?? {}
+    const kept = Object.fromEntries(Object.entries(current).filter(([sourceValue]) => presentValues.has(sourceValue)))
+    removed[mappingKey] = Object.keys(current).length - Object.keys(kept).length
+    next[mappingKey] = kept
+  }
+  return { mapping: next, removed }
+}
+
+// Only callers that have just completed both listFields and listRecords for a
+// configured table may include it in freshTables.  A cached probe result is
+// deliberately never sufficient evidence to remove a manual mapping.
+export async function pruneExpiredBitableMappings(
+  pool: Queryable,
+  userId: string | undefined,
+  settings: SettingsRow,
+  discovered: DiscoveredTable[],
+  freshTables: { plans: boolean; orders: boolean },
+): Promise<BitableMappingPruneResult> {
+  const current = parseFieldMapping(settings.field_mapping_json)
+  const planTable = freshTables.plans && settings.plan_table_id
+    ? discovered.find(table => table.tableId === settings.plan_table_id)
+    : undefined
+  const orderTable = freshTables.orders && settings.order_table_id
+    ? discovered.find(table => table.tableId === settings.order_table_id)
+    : undefined
+  const plans = pruneTableValueMappings(current.plans, planTable)
+  const orders = pruneTableValueMappings(current.orders, orderTable)
+  const removed = { plans: plans.removed, orders: orders.removed }
+  const totalRemoved = Object.values(removed.plans).reduce((sum, count) => sum + count, 0)
+    + Object.values(removed.orders).reduce((sum, count) => sum + count, 0)
+  const mapping: BitableFieldMapping = { plans: plans.mapping, orders: orders.mapping }
+  if (totalRemoved === 0) return { mapping, removed }
+  await pool.query(
+    `update feishu_bitable_settings
+     set field_mapping_json = $2::jsonb,
+         updated_by = $3,
+         updated_at = now()
+     where id = $1`,
+    [FEISHU_BITABLE_SETTING_ID, JSON.stringify(mapping), userId ?? null],
+  )
+  await logOperation(pool, {
+    userId,
+    actionType: 'prune',
+    objectType: 'feishu_bitable_mapping',
+    objectId: FEISHU_BITABLE_SETTING_ID,
+    newValue: { removed },
+  })
+  return { mapping, removed }
+}
+
 function tableCapability(input: {
   runtime: FeishuBitableRuntime
   tableId: string | null
@@ -312,39 +463,38 @@ export async function saveBitableSettings(
     mapping?: unknown
   },
 ): Promise<SettingsRow> {
-  await ensureSettingsRow(pool)
-  const current = await loadSettingsRow(pool)
-  const appId = input.appId === undefined
-    ? current?.app_id ?? null
-    : optionalText(input.appId)
-  const appSecret = input.appSecret === undefined || String(input.appSecret ?? '').trim() === ''
-    ? current?.app_secret ?? null
-    : String(input.appSecret).trim()
-  const bitableLocator = parseFeishuBitableLocator(
-    input.bitableAppToken === undefined ? current?.bitable_app_token ?? null : input.bitableAppToken,
-  )
-  const planLocator = parseFeishuBitableLocator(
-    input.planTableId === undefined ? current?.plan_table_id ?? null : input.planTableId,
-  )
-  const orderLocator = parseFeishuBitableLocator(
-    input.orderTableId === undefined ? current?.order_table_id ?? null : input.orderTableId,
-  )
-  const bitableAppToken = input.bitableAppToken === undefined
-    ? current?.bitable_app_token ?? null
-    : storedBitableToken(bitableLocator) ?? optionalText(input.bitableAppToken)
-  const planTableId = input.planTableId === undefined
-    ? current?.plan_table_id ?? null
-    : planLocator.tableId ?? optionalText(input.planTableId)
-  const orderTableId = input.orderTableId === undefined
-    ? current?.order_table_id ?? null
-    : orderLocator.tableId ?? optionalText(input.orderTableId)
-  const resolvedPlanTableId = planTableId || (input.bitableAppToken === undefined ? null : bitableLocator.tableId)
-  const resolvedOrderTableId = orderTableId
-  const mapping = input.mapping === undefined
-    ? parseFieldMapping(current?.field_mapping_json)
-    : parseFieldMapping(input.mapping)
-  assertProductionCredentials(appId, appSecret)
-  const updated = await pool.query<SettingsRow>(
+  return withLockedBitableSettings(pool, async (client, current) => {
+    const appId = input.appId === undefined
+      ? current.app_id ?? null
+      : optionalText(input.appId)
+    const appSecret = input.appSecret === undefined || String(input.appSecret ?? '').trim() === ''
+      ? current.app_secret ?? null
+      : String(input.appSecret).trim()
+    const bitableLocator = parseFeishuBitableLocator(
+      input.bitableAppToken === undefined ? current.bitable_app_token ?? null : input.bitableAppToken,
+    )
+    const planLocator = parseFeishuBitableLocator(
+      input.planTableId === undefined ? current.plan_table_id ?? null : input.planTableId,
+    )
+    const orderLocator = parseFeishuBitableLocator(
+      input.orderTableId === undefined ? current.order_table_id ?? null : input.orderTableId,
+    )
+    const bitableAppToken = input.bitableAppToken === undefined
+      ? current.bitable_app_token ?? null
+      : storedBitableToken(bitableLocator) ?? optionalText(input.bitableAppToken)
+    const planTableId = input.planTableId === undefined
+      ? current.plan_table_id ?? null
+      : planLocator.tableId ?? optionalText(input.planTableId)
+    const orderTableId = input.orderTableId === undefined
+      ? current.order_table_id ?? null
+      : orderLocator.tableId ?? optionalText(input.orderTableId)
+    const resolvedPlanTableId = planTableId || (input.bitableAppToken === undefined ? null : bitableLocator.tableId)
+    const resolvedOrderTableId = orderTableId
+    const mapping = input.mapping === undefined
+      ? parseFieldMapping(current.field_mapping_json)
+      : parseFieldMapping(input.mapping)
+    assertProductionCredentials(appId, appSecret)
+    const updated = await client.query<SettingsRow>(
     `update feishu_bitable_settings
      set app_id = $2,
          app_secret = $3,
@@ -358,31 +508,32 @@ export async function saveBitableSettings(
      returning *`,
     [FEISHU_BITABLE_SETTING_ID, appId, appSecret, bitableAppToken, resolvedPlanTableId, resolvedOrderTableId, JSON.stringify(mapping), userId ?? null],
   )
-  const row = updated.rows[0]
-  if (!row) badRequest('飞书多维表格配置不存在')
-  await logOperation(pool, {
-    userId,
-    actionType: 'update',
-    objectType: 'feishu_bitable_settings',
-    objectId: FEISHU_BITABLE_SETTING_ID,
-    oldValue: {
-      appIdMasked: maskSecret(current?.app_id),
-      appSecretConfigured: Boolean(current?.app_secret?.trim()),
-      bitableAppTokenMasked: maskSecret(current?.bitable_app_token),
-      planTableId: current?.plan_table_id ?? null,
-      orderTableId: current?.order_table_id ?? null,
-      mapping: parseFieldMapping(current?.field_mapping_json),
-    },
-    newValue: {
-      appIdMasked: maskSecret(appId),
-      appSecretConfigured: Boolean(appSecret?.trim()),
-      bitableAppTokenMasked: maskSecret(bitableAppToken),
-      planTableId: resolvedPlanTableId,
-      orderTableId: resolvedOrderTableId,
-      mapping,
-    },
+    const row = updated.rows[0]
+    if (!row) badRequest('飞书多维表格配置不存在')
+    await logOperation(client, {
+      userId,
+      actionType: 'update',
+      objectType: 'feishu_bitable_settings',
+      objectId: FEISHU_BITABLE_SETTING_ID,
+      oldValue: {
+        appIdMasked: maskSecret(current.app_id),
+        appSecretConfigured: Boolean(current.app_secret?.trim()),
+        bitableAppTokenMasked: maskSecret(current.bitable_app_token),
+        planTableId: current.plan_table_id ?? null,
+        orderTableId: current.order_table_id ?? null,
+        mapping: parseFieldMapping(current.field_mapping_json),
+      },
+      newValue: {
+        appIdMasked: maskSecret(appId),
+        appSecretConfigured: Boolean(appSecret?.trim()),
+        bitableAppTokenMasked: maskSecret(bitableAppToken),
+        planTableId: resolvedPlanTableId,
+        orderTableId: resolvedOrderTableId,
+        mapping,
+      },
+    })
+    return row
   })
-  return row
 }
 
 export async function resolveStoredBitableAppToken(

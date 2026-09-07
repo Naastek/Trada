@@ -4,6 +4,7 @@ import { insertCurrentWeeklyShipmentFixture } from '../fixtures/weeklyShipments'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import { createSeededTestApp } from '../fixtures/testApp'
+import { getForecastWarningsForCustomerPlans } from '../../server/modules/warehouseInventory/warehouseInventoryService'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
@@ -419,7 +420,7 @@ describe('warehouse inventory overview', () => {
     })
   })
 
-  it('shows warehouse SKU stock and substitutable customer shortage risk', async () => {
+  it('keeps a main SKU shortage visible when a configured backup SKU has sufficient stock', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -517,9 +518,9 @@ describe('warehouse inventory overview', () => {
       futureShortageCount: 1,
       okCount: 0,
       currentShortageQtyTon: '0.000',
-      futureShortageQtyTon: '60.000',
+      futureShortageQtyTon: '90.000',
       earliestShortageDate: '2026-06-20',
-      affectedCustomerCount: 1,
+      affectedCustomerCount: 2,
     })
     const poolRow = overview.body.pools.find((row: { warehouseId: string; productFamily: string }) =>
       row.warehouseId === 'WH-001' && row.productFamily === '起酥油',
@@ -528,13 +529,13 @@ describe('warehouse inventory overview', () => {
       warehouseId: 'WH-001',
       productFamily: '起酥油',
       productIds: ['SKU-001', 'SKU-002', 'SKU-003'],
-      acceptedCoverageProductIds: ['SKU-001', 'SKU-002'],
+      acceptedCoverageProductIds: ['SKU-001'],
       currentAvailableQtyTon: '210.000',
-      futureShortageQtyTon: '60.000',
+      futureShortageQtyTon: '90.000',
       nearestShortageDate: '2026-06-20',
       riskLevel: 'warning',
       demandCustomerCount: 3,
-      affectedCustomerCount: 1,
+      affectedCustomerCount: 2,
     })
     expect(poolRow.productLabels).toEqual([
       expect.stringContaining('土维艺'),
@@ -543,10 +544,11 @@ describe('warehouse inventory overview', () => {
     ])
     expect(poolRow.acceptedCoverageProductLabels).toEqual([
       expect.stringContaining('土维艺'),
-      expect.stringContaining('紫维艺'),
     ])
     expect(poolRow.acceptedCoverageProductLabels.join('、')).not.toContain('同系列不可替代')
+    expect(poolRow.acceptedCoverageProductLabels.join('、')).not.toContain('紫维艺')
     expect(poolRow.suggestedAction).not.toContain('同系列不可替代')
+    expect(poolRow.suggestedAction).not.toContain('备选')
     expect(poolRow.skuRows.map((row: { productId: string }) => row.productId).sort()).toEqual(['SKU-001', 'SKU-002', 'SKU-003'])
 
     const soilRow = overview.body.rows.find((row: { warehouseId: string; productId: string }) =>
@@ -561,7 +563,7 @@ describe('warehouse inventory overview', () => {
       productId: 'SKU-001',
       productFamily: '起酥油',
       currentAvailableQtyTon: '100.000',
-      futureShortageQtyTon: '60.000',
+      futureShortageQtyTon: '90.000',
       nearestShortageDate: '2026-06-20',
       nearestShortageCustomerId: 'CUST-001',
       riskLevel: 'warning',
@@ -571,10 +573,11 @@ describe('warehouse inventory overview', () => {
       'CUST-A',
     ])
     expect(soilRow.demandCustomers.find((customer: { customerId: string }) => customer.customerId === 'CUST-A'))
-      .toMatchObject({ requiredQtyTon: '70.000', shortageQtyTon: '0.000' })
+      .toMatchObject({ requiredQtyTon: '70.000', allocatedQtyTon: '0.000', shortageQtyTon: '70.000', acceptedProductIds: ['SKU-001'] })
     expect(soilRow.demandCustomers.find((customer: { customerId: string }) => customer.customerId === 'CUST-001'))
-      .toMatchObject({ requiredQtyTon: '120.000', allocatedQtyTon: '60.000', shortageQtyTon: '60.000' })
+      .toMatchObject({ requiredQtyTon: '120.000', allocatedQtyTon: '100.000', shortageQtyTon: '20.000', acceptedProductIds: ['SKU-001'] })
     expect(soilRow.suggestedAction).toContain('2026-06-20')
+    expect(soilRow.suggestedAction).not.toContain('备选')
 
     expect(purpleRow).toMatchObject({
       warehouseId: 'WH-001',
@@ -584,6 +587,15 @@ describe('warehouse inventory overview', () => {
       riskLevel: 'ok',
     })
     expect(purpleRow.acceptedCustomers.map((customer: { customerId: string }) => customer.customerId).sort()).toEqual(['CUST-002'])
+
+    const warnings = await getForecastWarningsForCustomerPlans(pool, [{
+      id: 'PLAN-WH-TASTIEN', customerId: 'CUST-001', productId: 'SKU-001',
+      splits: [{ warehouseId: 'WH-001', productId: 'SKU-001' }],
+    }], { today: '2026-06-09', horizonDays: 60 })
+    expect(warnings).toEqual([expect.objectContaining({
+      productId: 'SKU-001', suggestedProductIds: ['SKU-001'],
+    })])
+    expect(warnings[0].suggestedAction).not.toContain('备选')
   })
 
   it('does not overstate accepted coverage SKUs from unaffected pool rows', async () => {
@@ -854,7 +866,7 @@ describe('warehouse inventory overview', () => {
     expect(outOfScope.body.points).toEqual([])
   })
 
-  it('filters scoped overview inventory and shipments to bound or substitute products only', async () => {
+  it('filters scoped overview inventory and shipments to primary bound products only', async () => {
     const { app, pool } = await createSeededTestApp()
     const admin = await loginAdmin(app)
     const jessie = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
@@ -921,10 +933,15 @@ describe('warehouse inventory overview', () => {
     const productIds = overview.body.rows.map((row: { productId: string }) => row.productId)
 
     expect(productIds).toContain('SKU-001')
-    expect(productIds).toContain('SKU-002')
+    expect(productIds).not.toContain('SKU-002')
     expect(productIds).not.toContain('SKU-SCOPE-OUT')
     expect(overview.body.rows.reduce((sum: number, row: { currentAvailableQtyTon: string; futureInboundQtyTon: string }) =>
       sum + Number(row.currentAvailableQtyTon) + Number(row.futureInboundQtyTon),
-    0)).toBe(30)
+    0)).toBe(10)
+    expect((await pool.query(
+      `select count(*)::int as count
+       from product_customer_substitutions
+       where id = 'PCS-OVERVIEW-SCOPE-SUB'`,
+    )).rows[0].count).toBe(1)
   })
 })

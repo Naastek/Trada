@@ -44,6 +44,7 @@ const historyResponse = {
 }
 
 const overviewResponse = {
+  transitSnapshotAvailable: true,
   today: '2026-06-09',
   horizonEnd: '2026-09-07',
   summary: {
@@ -72,6 +73,7 @@ const overviewResponse = {
       futureShortageQtyTon: '0.000',
       nearestShortageDate: '2026-06-10',
       riskLevel: 'critical',
+      forecastKnown: true,
       acceptedCustomers: [{ customerId: 'CUST-001', customerName: '塔斯汀' }],
       demandCustomers: [{
         customerId: 'CUST-001',
@@ -103,6 +105,7 @@ const overviewResponse = {
       futureShortageQtyTon: '25.000',
       nearestShortageDate: '2026-07-02',
       riskLevel: 'warning',
+      forecastKnown: true,
       acceptedCustomers: [{ customerId: 'CUST-002', customerName: '正新鸡排' }],
       demandCustomers: [{
         customerId: 'CUST-002',
@@ -140,6 +143,7 @@ const overviewResponse = {
       nearestShortageCustomerId: 'CUST-001',
       nearestShortageCustomerName: '塔斯汀',
       riskLevel: 'critical',
+      forecastKnown: true,
       acceptedCustomers: [{ customerId: 'CUST-001', customerName: '塔斯汀' }],
       demandCustomers: [{
         customerId: 'CUST-001',
@@ -172,6 +176,7 @@ const overviewResponse = {
       nearestShortageCustomerId: 'CUST-002',
       nearestShortageCustomerName: '正新鸡排',
       riskLevel: 'warning',
+      forecastKnown: true,
       acceptedCustomers: [{ customerId: 'CUST-002', customerName: '正新鸡排' }],
       demandCustomers: [{
         customerId: 'CUST-002',
@@ -193,6 +198,88 @@ describe('WarehouseInventoryPage', () => {
     vi.useRealTimers()
   })
 
+  it('renders independent overlapping period quantities and retains partially unknown combinations', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-06-09T04:00:00Z'))
+    const ranges = [
+      { key: 'this_week', label: '本周', start: '2026-06-08', end: '2026-06-14' },
+      { key: 'next_week', label: '下周', start: '2026-06-15', end: '2026-06-21' },
+      { key: 'this_month', label: '本月', start: '2026-06-01', end: '2026-06-30' },
+      { key: 'next_month', label: '下月', start: '2026-07-01', end: '2026-07-31' },
+    ]
+    const base = overviewResponse.rows[0]
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = new URL(String(input), 'http://localhost')
+      const partial = url.searchParams.get('today') === '2026-07-01'
+      return jsonResponse({ ...overviewResponse, rows: [
+        { ...base, currentShortageQtyTon: '0', futureShortageQtyTon: '12', riskLevel: 'warning' },
+        { ...base, productId: 'PARTIAL', productName: '部分待确认', currentShortageQtyTon: '0', futureShortageQtyTon: '0', riskLevel: 'ok', forecastKnown: !partial },
+        { ...base, productId: 'OK', productName: '全部已满足', currentShortageQtyTon: '0', futureShortageQtyTon: '0', riskLevel: 'ok' },
+      ] })
+    })
+    render(<WarehouseInventoryPage overviewOnly ranges={ranges} />)
+    expect(await screen.findByText('部分待确认')).toBeInTheDocument()
+    expect(screen.getAllByText('12 吨缺口')).toHaveLength(4)
+    expect(screen.queryByText('48 吨缺口')).not.toBeInTheDocument()
+    expect(screen.getByText('预测待确认')).toBeInTheDocument()
+    expect(screen.queryByText('全部已满足')).not.toBeInTheDocument()
+    expect(screen.getByText(/其余已满足，1 个仓库/)).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledTimes(4)
+    expect(fetchMock.mock.calls.map(([input]) => new URL(String(input), 'http://localhost').searchParams.get('horizonDays'))).toEqual(['6', '7', '22', '31'])
+  })
+
+  it('retains known period gaps when another period request fails', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-06-09T04:00:00Z'))
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => String(input).includes('horizonDays=7')
+      ? new Response(JSON.stringify({ message: '暂不可用' }), { status: 503, headers: { 'Content-Type': 'application/json' } })
+      : jsonResponse(overviewResponse))
+    render(<WarehouseInventoryPage overviewOnly ranges={[
+      { key: 'this_week', label: '本周', start: '2026-06-09', end: '2026-06-14' },
+      { key: 'next_week', label: '下周', start: '2026-06-15', end: '2026-06-21' },
+    ]} />)
+    expect(await screen.findByText('40 吨缺口')).toBeInTheDocument()
+    expect(screen.getAllByText('读取失败')).toHaveLength(2)
+    expect(screen.queryByText(/全部满足/)).not.toBeInTheDocument()
+  })
+
+  it('shows every shortage and unknown row while collapsing satisfied combinations', async () => {
+    const onOpenShortage = vi.fn()
+    const base = overviewResponse.rows[0]
+    const satisfied = { ...base, productId: 'OK', productName: '已满足产品', riskLevel: 'ok', forecastKnown: true, currentShortageQtyTon: '0', futureShortageQtyTon: '0' }
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({ ...overviewResponse, transitSnapshotAvailable: true, rows: [
+      satisfied,
+      { ...satisfied, productId: 'UNKNOWN', productName: '待确认产品', forecastKnown: false },
+      ...Array.from({ length: 8 }, (_, index) => ({ ...base, productId: `GAP-${index}`, productName: `缺口产品${index}`, forecastKnown: true })),
+      { ...base, productId: 'FUTURE', productName: '未来缺口产品', currentShortageQtyTon: '0', futureShortageQtyTon: '10', riskLevel: 'warning', forecastKnown: true },
+    ] }))
+    render(<WarehouseInventoryPage embedded overviewOnly onOpenShortage={onOpenShortage} />)
+    expect(await screen.findByText(/其余已满足，1 个仓库/)).toBeInTheDocument()
+    expect(screen.queryByText('已满足产品 / 起酥油')).not.toBeInTheDocument()
+    expect(screen.getByText('待确认产品 / 起酥油')).toBeInTheDocument()
+    expect(screen.getByText('缺口产品7 / 起酥油')).toBeInTheDocument()
+    expect(screen.getByText('未来缺口产品 / 起酥油')).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: '风险筛选' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getAllByRole('button', { name: '查看缺口明细' })[0])
+    expect(onOpenShortage).toHaveBeenCalledWith(expect.objectContaining({ warehouseId: 'WH-001', productId: 'GAP-0' }))
+    expect(screen.queryByText(/全部满足/)).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['confirmed', true, [{ forecastKnown: true, currentShortageQtyTon: '0', futureShortageQtyTon: '0' }], true],
+    ['missing transit', false, [{ forecastKnown: true, currentShortageQtyTon: '0', futureShortageQtyTon: '0' }], false],
+    ['unknown stock', true, [{ forecastKnown: false, currentShortageQtyTon: '0', futureShortageQtyTon: '0' }], false],
+    ['missing evidence', undefined, [{ forecastKnown: undefined, currentShortageQtyTon: '0', futureShortageQtyTon: '0' }], false],
+    ['missing quantity', true, [{ forecastKnown: true, currentShortageQtyTon: null, futureShortageQtyTon: '0' }], false],
+    ['empty', true, [], false],
+  ])('only declares all satisfied with usable evidence: %s', async (_name, transitSnapshotAvailable, entries, allSatisfied) => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({ ...overviewResponse, transitSnapshotAvailable, rows: entries.map((entry) => ({ ...overviewResponse.rows[0], riskLevel: 'ok', ...entry })) }))
+    render(<WarehouseInventoryPage embedded overviewOnly />)
+    await waitFor(() => expect(screen.queryByText('读取中')).not.toBeInTheDocument())
+    expect(Boolean(screen.queryByText(/全部满足/))).toBe(allSatisfied)
+    if (allSatisfied) expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  })
+
   it('merges inventory and customer demand into one table and follows the overview period', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-06-09T04:00:00Z'))
@@ -202,7 +289,7 @@ describe('WarehouseInventoryPage', () => {
     ))
     const page = render(<WarehouseInventoryPage embedded overviewOnly range={{ start: '2026-06-01', end: '2026-06-30' }} />)
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('today=2026-06-09&horizonDays=22'), expect.any(Object)))
-    expect(screen.getByRole('heading', { name: '仓库库存与需求' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '仓库缺口与待确认' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '仓库产品池风险' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '查询条件' })).not.toBeInTheDocument()
     expect(screen.queryByLabelText('预测窗口')).not.toBeInTheDocument()

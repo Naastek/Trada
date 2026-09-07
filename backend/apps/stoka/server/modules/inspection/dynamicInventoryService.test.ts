@@ -461,7 +461,7 @@ describe('getDynamicInventory', () => {
     expect(shanghai.points[1]).toMatchObject({ date: '2026-06-16', planQtyTon: 15 })
   })
 
-  it('rejects a customer-scoped read for a SKU that is neither supplied nor an allowed substitute', async () => {
+  it('rejects a customer-scoped read for an unbound SKU even when configured as a substitute', async () => {
     const pool = await createTestPool()
     await pool.query(
       `insert into products
@@ -486,7 +486,7 @@ describe('getDynamicInventory', () => {
     )
     await expect(getDynamicInventory(pool, {
       productId: 'PROD-SECRET', days: 30, today: '2026-06-15', customerIds: ['CUST-1'],
-    })).resolves.toMatchObject({ productId: 'PROD-SECRET', scoped: true })
+    })).rejects.toThrow('该客户未供应该产品')
   })
 
   it('reads all forecast inputs inside one repeatable-read snapshot', async () => {

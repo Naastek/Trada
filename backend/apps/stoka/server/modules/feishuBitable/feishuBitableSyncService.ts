@@ -1,4 +1,4 @@
-import { badRequest } from '../../shared/errors.js'
+import { HttpError, badRequest } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
 import type { CurrentUser, Queryable } from '../../shared/types.js'
 import { getCustomerScope } from '../auth/permissions.js'
@@ -22,11 +22,13 @@ import {
   ensureSettingsRow,
   getPublicStatus,
   lockSettingsRowForSync,
+  pruneExpiredBitableMappings,
   recordProbeResult,
   recordSyncResult,
   resolveFeishuBitableClient,
   resolveStoredBitableAppToken,
   runtimeWithStoredCredentials,
+  withLockedBitableSettings,
 } from './feishuBitableSettings.js'
 
 type Scope = { restricted: boolean; customerIds: string[] }
@@ -48,34 +50,43 @@ function configuredTables(settings: Awaited<ReturnType<typeof ensureSettingsRow>
   }
 }
 
-export async function probeFeishuBitable(pool: Queryable, runtime: FeishuBitableRuntime) {
-  const settings = await ensureSettingsRow(pool)
-  const resolved = runtimeWithStoredCredentials(runtime, settings)
-  if (!credentialsConfigured(resolved)) {
-    badRequest('未配置 Stoka 飞书应用凭据。请在系统设置「连接飞书多维表格」填写 App ID 和 App Secret。')
-  }
-  const appToken = settings.bitable_app_token?.trim() ?? ''
-  if (!appToken) badRequest('请先粘贴飞书表格链接')
-  const client = resolveFeishuBitableClient(resolved)
+export async function probeFeishuBitable(pool: Queryable, runtime: FeishuBitableRuntime, userId?: string) {
   try {
-    const resolvedAppToken = await resolveStoredBitableAppToken(pool, resolved, settings)
-    const tables = await client.listTables(resolvedAppToken)
-    const discovered = []
-    const mapping = parseFieldMapping(settings.field_mapping_json)
-    for (const table of tables) {
-      const fields = await client.listFields(resolvedAppToken, table.tableId)
-      const records = await client.listRecords(resolvedAppToken, table.tableId)
-      const valueFieldNames = [
-        ...(table.tableId === settings.plan_table_id ? [mapping.plans.customer, mapping.plans.product, mapping.plans.warehouse] : []),
-        ...(table.tableId === settings.order_table_id ? [mapping.orders.customer, mapping.orders.product, mapping.orders.warehouse] : []),
-      ]
-      discovered.push(discoverTable(table, fields, records, valueFieldNames))
-    }
-    await recordProbeResult(pool, {
-      status: resolved.mode === 'mock' ? 'pending_verification' : 'connected',
-      tables: discovered,
+    await withLockedBitableSettings(pool, async (clientPool, settings) => {
+      const resolved = runtimeWithStoredCredentials(runtime, settings)
+      if (!credentialsConfigured(resolved)) {
+        badRequest('未配置 Stoka 飞书应用凭据。请在系统设置「连接飞书多维表格」填写 App ID 和 App Secret。')
+      }
+      const appToken = settings.bitable_app_token?.trim() ?? ''
+      if (!appToken) badRequest('请先粘贴飞书表格链接')
+      const client = resolveFeishuBitableClient(resolved)
+      const resolvedAppToken = await resolveStoredBitableAppToken(clientPool, resolved, settings)
+      const tables = await client.listTables(resolvedAppToken)
+      const discovered = []
+      const mapping = parseFieldMapping(settings.field_mapping_json)
+      let plansRead = false
+      let ordersRead = false
+      for (const table of tables) {
+        const fields = await client.listFields(resolvedAppToken, table.tableId)
+        const records = await client.listRecords(resolvedAppToken, table.tableId)
+        const valueFieldNames = [
+          ...(table.tableId === settings.plan_table_id ? [mapping.plans.customer, mapping.plans.product, mapping.plans.warehouse] : []),
+          ...(table.tableId === settings.order_table_id ? [mapping.orders.customer, mapping.orders.product, mapping.orders.warehouse] : []),
+        ]
+        discovered.push(discoverTable(table, fields, records, valueFieldNames))
+        if (table.tableId === settings.plan_table_id) plansRead = true
+        if (table.tableId === settings.order_table_id) ordersRead = true
+      }
+      await pruneExpiredBitableMappings(clientPool, userId, settings, discovered, { plans: plansRead, orders: ordersRead })
+      await recordProbeResult(clientPool, {
+        status: resolved.mode === 'mock' ? 'pending_verification' : 'connected',
+        tables: discovered,
+      })
     })
   } catch (error) {
+    if (error instanceof HttpError && error.details?.code === 'STOKA_COMMIT_OUTCOME_UNKNOWN') {
+      throw error
+    }
     const message = error instanceof Error ? error.message : '飞书多维表格探测失败'
     await recordProbeResult(pool, { status: 'failed', error: message })
     throw error
@@ -214,30 +225,54 @@ export async function syncFeishuBitable(
     const discovered = (await getPublicStatus(pool, runtime)).discoveredTables
     const recordsByTable = new Map<string, Awaited<ReturnType<FeishuBitableClient['listRecords']>>>()
     const blockedTables = new Set<'plans' | 'orders'>()
+    const configuredKindsByTableId = new Map<string, Array<'plans' | 'orders'>>()
     for (const table of ['plans', 'orders'] as const) {
       const tableId = table === 'plans' ? configured.planTableId : configured.orderTableId
-      if (!tableId || !(table === 'plans' ? syncPlans : syncOrders)) continue
+      if (!tableId) continue
+      configuredKindsByTableId.set(tableId, [...(configuredKindsByTableId.get(tableId) ?? []), table])
+    }
+    for (const [tableId, configuredKinds] of configuredKindsByTableId) {
+      const syncedKinds = configuredKinds.filter(table => table === 'plans' ? syncPlans : syncOrders)
+      if (syncedKinds.length === 0) continue
       const fields = await client.listFields(configured.appToken, tableId)
       const records = await client.listRecords(configured.appToken, tableId)
       recordsByTable.set(tableId, records)
-      if (table === 'plans') plansRead = records.length
-      else ordersRead = records.length
+      for (const table of syncedKinds) {
+        if (table === 'plans') plansRead = records.length
+        else ordersRead = records.length
+      }
       const index = discovered.findIndex(item => item.tableId === tableId)
-      const refreshed = discoverTable({ tableId, tableName: discovered[index]?.tableName ?? tableId }, fields, records, [configured.mapping[table].customer, configured.mapping[table].product, configured.mapping[table].warehouse])
+      const refreshed = discoverTable(
+        { tableId, tableName: discovered[index]?.tableName ?? tableId },
+        fields,
+        records,
+        configuredKinds.flatMap(table => [
+          configured.mapping[table].customer,
+          configured.mapping[table].product,
+          configured.mapping[table].warehouse,
+        ]),
+      )
       if (index < 0) discovered.push(refreshed)
       else discovered[index] = refreshed
-      const missing = table === 'plans'
-        ? unmappedRequiredPlanFieldLabels(configured.mapping.plans, refreshed.fieldNames)
-        : unmappedRequiredOrderFieldLabels(configured.mapping.orders, refreshed.fieldNames)
-      if (missing.length) {
-        blockedTables.add(table)
-        issues.push({ table, message: `已刷新飞书字段与选项，请在${table === 'plans' ? '计划' : '订单'}列映射中重新选择：${missing.join('、')}` })
+      for (const table of syncedKinds) {
+        const missing = table === 'plans'
+          ? unmappedRequiredPlanFieldLabels(configured.mapping.plans, refreshed.fieldNames)
+          : unmappedRequiredOrderFieldLabels(configured.mapping.orders, refreshed.fieldNames)
+        if (missing.length) {
+          blockedTables.add(table)
+          issues.push({ table, message: `已刷新飞书字段与选项，请在${table === 'plans' ? '计划' : '订单'}列映射中重新选择：${missing.join('、')}` })
+        }
       }
     }
     await recordProbeResult(pool, {
       status: resolved.mode === 'mock' ? 'pending_verification' : 'connected',
       tables: discovered,
     })
+    const pruned = await pruneExpiredBitableMappings(pool, userId, settings, discovered, {
+      plans: Boolean(syncPlans && configured.planTableId),
+      orders: Boolean(syncOrders && configured.orderTableId),
+    })
+    configured.mapping = pruned.mapping
     if (syncPlans && configured.planTableId && !blockedTables.has('plans')) {
       const records = recordsByTable.get(configured.planTableId)!
       plansRead = records.length

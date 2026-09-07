@@ -536,6 +536,7 @@ const skuTrend = {
 }
 
 const warehouseInventoryOverview: WarehouseInventoryOverview = {
+  transitSnapshotAvailable: true,
   today: '2026-06-18',
   horizonEnd: '2026-07-18',
   planModel: 'iso_week_linear',
@@ -571,6 +572,7 @@ const warehouseInventoryOverview: WarehouseInventoryOverview = {
       nearestShortageCustomerId: 'DESIGN-STOKA-CUSTOMER',
       nearestShortageCustomerName: '黄油鸡排客户',
       riskLevel: 'critical',
+      forecastKnown: true,
       acceptedCustomers: [{ customerId: 'DESIGN-STOKA-CUSTOMER', customerName: '黄油鸡排客户' }],
       demandCustomers: [
         {

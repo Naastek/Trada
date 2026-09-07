@@ -208,6 +208,54 @@ const detailResponse = {
 }
 
 describe('FullMatrixPage', () => {
+  it('keeps the earliest stockout date, warehouse and recovered-week drilldown on the same forecast row', async () => {
+    const user = userEvent.setup()
+    const base = matrixResponse.rows[0]
+    const stockoutRow = {
+      ...base, rowKey: 'STOCKOUT', productName: '断货产品', warehouseName: '断货仓', earliestRiskDate: '2026-06-01',
+      earliestStockoutDate: '2026-06-03', cells: { '2026-06-01': {
+        ...base.cells['2026-06-01'], projectedBalanceQtyTon: '40.000', shortageQtyTon: '0.000',
+        intraPeriodStockoutDate: '2026-06-03', intraPeriodStockoutGapQtyTon: '10.000',
+      } },
+    }
+    const overstockRow = {
+      ...base, rowKey: 'OVERSTOCK', productName: '积压产品', warehouseName: '积压仓', earliestRiskDate: '2026-05-01',
+      earliestStockoutDate: null, cells: { '2026-06-01': {
+        ...base.cells['2026-06-01'], projectedBalanceQtyTon: '1442.040', shortageQtyTon: '0.000', status: 'covered',
+        intraPeriodStockoutDate: null,
+      } },
+    }
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({
+      ...matrixResponse, summary: { ...matrixResponse.summary, earliestStockoutDate: '2026-06-03' },
+      rows: [overstockRow, stockoutRow],
+    }))
+    render(<FullMatrixPage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+    const metric = await screen.findByRole('button', { name: '最早断货，2026/06/03，查看明细' })
+    expect(metric).toHaveTextContent('断货产品 · 断货仓')
+    expect(metric).not.toHaveTextContent('积压仓')
+    await user.click(metric)
+    const drawer = await screen.findByRole('dialog', { name: '最早断货' })
+    expect(within(drawer).getByText('断货仓')).toBeInTheDocument()
+    expect(within(drawer).queryByText('积压仓')).not.toBeInTheDocument()
+    expect(within(drawer).getByText('最早断货日')).toBeInTheDocument()
+    expect(within(drawer).getByText('2026/06/03')).toBeInTheDocument()
+    expect(within(drawer).getByRole('button', { name: '看 SKU 时间线' })).toBeEnabled()
+  })
+
+  it('does not name a saved-alert row as a stockout when no stockout was forecast', async () => {
+    const base = matrixResponse.rows[0]
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({
+      ...matrixResponse, summary: { ...matrixResponse.summary, earliestStockoutDate: null },
+      rows: [{ ...base, earliestRiskDate: '2026-06-01', earliestStockoutDate: null, cells: {
+        '2026-06-01': { ...base.cells['2026-06-01'], projectedBalanceQtyTon: '1442.040', status: 'covered', intraPeriodStockoutDate: null },
+      } }],
+    }))
+    render(<FullMatrixPage data={data} />)
+    const metric = await screen.findByRole('button', { name: '最早断货，不断货，查看明细' })
+    expect(metric).toHaveTextContent('当前筛选范围内不断货')
+    expect(metric).not.toHaveTextContent('南沙仓')
+  })
+
   it('keeps unavailable forecast balances pending instead of showing zero or an unchanged trend', async () => {
     const user = userEvent.setup()
     const row = matrixResponse.rows[0]
@@ -843,7 +891,8 @@ describe('FullMatrixPage', () => {
     expect(detail.parentElement).toHaveClass('trada-floating-layer')
     expect(detail).toHaveClass('full-matrix-page')
     expect(within(detail).getByText('风险')).toBeInTheDocument()
-    expect(detail).toHaveTextContent('补货缺口')
+    expect(detail).not.toHaveTextContent('补货缺口')
+    expect(detail).not.toHaveTextContent('未处理预警')
     expect(detail).toHaveTextContent('库存可撑 8-30 天')
     expect(detail).toHaveTextContent('30 天内可能断货')
     expect(detail).not.toHaveTextContent('库存可撑超过 30 天')
@@ -1025,7 +1074,7 @@ describe('FullMatrixPage', () => {
     expect(within(drawer).getByRole('heading', { name: '入仓' })).toBeInTheDocument()
     expect(screen.getByText('SHIP-DETAIL-001')).toBeInTheDocument()
     expect(screen.getByText('已订舱')).toBeInTheDocument()
-    expect(within(drawer).getByRole('button', { name: /看补货处理/ })).toBeInTheDocument()
+    expect(within(drawer).getByRole('button', { name: /查看缺口明细/ })).toBeInTheDocument()
     expect(within(drawer).getByRole('button', { name: /看 SKU 时间线/ })).toBeInTheDocument()
   })
 
@@ -1036,7 +1085,7 @@ describe('FullMatrixPage', () => {
     await screen.findByRole('table', { name: '全盘透视矩阵' })
     await user.click(screen.getByRole('button', { name: '风险组合，1，查看明细' }))
     const drawer = await screen.findByRole('dialog', { name: /风险组合/ })
-    expect(within(drawer).queryByRole('button', { name: '看补货处理' })).not.toBeInTheDocument()
+    expect(within(drawer).queryByRole('button', { name: '查看缺口明细' })).not.toBeInTheDocument()
     expect(within(drawer).queryByRole('button', { name: '看 SKU 时间线' })).not.toBeInTheDocument()
   })
 
@@ -1058,7 +1107,7 @@ describe('FullMatrixPage', () => {
     const drawer = await screen.findByRole('dialog', { name: /风险组合/ })
     expect(within(drawer).queryByText('塔斯汀')).not.toBeInTheDocument()
     expect(within(drawer).getByText('起酥油')).toBeInTheDocument()
-    expect(within(drawer).getByRole('button', { name: /看补货处理/ })).toBeInTheDocument()
+    expect(within(drawer).getByRole('button', { name: /查看缺口明细/ })).toBeInTheDocument()
     expect(within(drawer).getByRole('button', { name: /看 SKU 时间线/ })).toBeInTheDocument()
   })
 

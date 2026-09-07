@@ -5,6 +5,7 @@ import {
   buildFeishuSettingsDraft,
   feishuSettingsDraftStorageKey,
   readFeishuSettingsDraft,
+  pruneRefreshedFeishuDraft,
   sanitizeFeishuSettingsDraft,
   writeFeishuSettingsDraft,
 } from './feishuBitableDraft'
@@ -33,6 +34,34 @@ function stubLocalStorage() {
 describe('feishu settings draft', () => {
   beforeEach(() => {
     stubLocalStorage()
+  })
+
+  it('removes obsolete values from all draft dictionaries only after a complete refresh of the same source', () => {
+    const status = fallbackUnconfiguredStatus()
+    status.lastProbeStatus = 'connected'
+    for (const table of ['plans', 'orders'] as const) {
+      status.tables[table].tableId = table
+      Object.assign(status.mapping[table], { product: '产品', customer: '客户', warehouse: '仓库' })
+      status.discoveredTables.push({ tableId: table, tableName: table, fieldNames: ['产品', '客户', '仓库'],
+        fields: ['产品', '客户', '仓库'].map(name => ({ fieldId: name, fieldName: name, type: 'text', options: ['当前值'] })) })
+    }
+    const draft = { updatedAt: '2026-09-07T12:00:00Z',
+      planProductMapping: { 旧值: 'sku', 当前值: 'new-choice' },
+      planCustomerMapping: { 旧值: 'customer' }, planWarehouseMapping: { 旧值: 'warehouse' },
+      orderProductMapping: { 旧值: 'sku' }, orderCustomerMapping: { 当前值: 'customer' }, orderWarehouseMapping: { 旧值: 'warehouse' } }
+    expect(pruneRefreshedFeishuDraft(draft, status)).toEqual({ ...draft,
+      planProductMapping: { 当前值: 'new-choice' }, planCustomerMapping: {}, planWarehouseMapping: {},
+      orderProductMapping: {}, orderWarehouseMapping: {} })
+    expect(draft.planProductMapping).toHaveProperty('旧值')
+    expect(pruneRefreshedFeishuDraft(draft, { ...status, lastProbeStatus: 'failed' })).toEqual(draft)
+    expect(pruneRefreshedFeishuDraft({ ...draft, bitableAppToken: 'another-source' }, status)).toEqual({ ...draft, bitableAppToken: 'another-source' })
+    const anotherTable = pruneRefreshedFeishuDraft({ ...draft, planTableId: 'different' }, status)
+    expect(anotherTable?.planProductMapping).toEqual(draft.planProductMapping)
+    const anotherColumn = pruneRefreshedFeishuDraft({ ...draft, planMapping: { product: '另一列' } }, status)
+    expect(anotherColumn?.planProductMapping).toEqual(draft.planProductMapping)
+    const missingColumn = structuredClone(status)
+    missingColumn.discoveredTables[0].fields = []
+    expect(pruneRefreshedFeishuDraft(draft, missingColumn)?.planProductMapping).toEqual(draft.planProductMapping)
   })
 
   it('strips secrets before a draft can be stored', () => {

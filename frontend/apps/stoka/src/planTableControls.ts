@@ -14,6 +14,7 @@ import type { SearchParamUpdates } from '@trada/shared/navigationState'
 
 export type PlanTableSortField =
   | 'customer'
+  | 'month'
   | 'warehouse'
   | 'original'
   | 'remaining'
@@ -81,6 +82,7 @@ export const defaultPlanTableSorts: PlanTableSort[] = []
 
 export const planTableSortFields = [
   'customer',
+  'month',
   'warehouse',
   'original',
   'remaining',
@@ -198,6 +200,7 @@ function comparePlanRows(left: PlanTableRow, right: PlanTableRow, sort: readonly
   for (const item of sort) {
     let compared = 0
     switch (item.field) {
+      case 'month': compared = compareText(displayMonth(left), displayMonth(right)); break
       case 'customer': compared = compareText(left.customerName, right.customerName); break
       case 'warehouse': compared = compareText(left.warehouseName, right.warehouseName); break
       case 'original': compared = compareOptionalNumber(left.originalQtyTon, right.originalQtyTon); break

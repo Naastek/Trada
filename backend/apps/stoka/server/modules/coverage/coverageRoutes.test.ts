@@ -127,6 +127,74 @@ describe('Stoka coverage routes', () => {
     })
   })
 
+  it('excludes open overstock alerts from the coverage view without changing their stored record', async () => {
+    const { pool, server } = await createTestApp()
+    await pool.query(
+      `insert into warehouse_replenishment_requirements
+         (id, calculation_run_id, demand_id, customer_id, warehouse_id, product_id,
+          period_start, period_end, required_qty_ton, reserved_qty_ton, shortage_qty_ton)
+       values
+         ('REQ-COVERED', 'RUN-1', 'PLAN-1', 'CUST-1', 'WH-1', 'PROD-1',
+          '2026-05-04', '2026-05-10', 100, 100, 0)`,
+    )
+    await pool.query(
+      `insert into alerts
+         (id, calculation_run_id, plan_model, alert_type, risk_level, customer_id, warehouse_id, product_id,
+          affected_qty_ton, affected_date, reason, suggested_action, status)
+       values
+         ('ALERT-OVERSTOCK', 'RUN-1', 'iso_week_linear', 'overstock', 'P0', 'CUST-1', 'WH-1', 'PROD-1',
+          100, '2026-05-06', '库存周转偏慢', '暂不处理', 'open')`,
+    )
+
+    const overview = await request(server)
+      .get('/api/coverage/overview?asOf=2026-05-04')
+      .expect(200)
+    expect(overview.body.rows[0].cells.this_week).toMatchObject({
+      requiredQtyTon: '100.000',
+      allocatedQtyTon: '100.000',
+      shortageQtyTon: '0.000',
+      coveragePercent: '100.0',
+      openAlertCount: 0,
+      totalAlertCount: 0,
+      status: 'covered',
+    })
+
+    const detail = await request(server)
+      .get('/api/coverage/period-detail?lens=warehouse_product&periodKey=this_week&from=2026-05-04&to=2026-05-10')
+      .expect(200)
+    expect(detail.body.alerts).not.toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'ALERT-OVERSTOCK' }),
+    ]))
+    expect((await pool.query("select status from alerts where id = 'ALERT-OVERSTOCK'")).rows[0]).toEqual({ status: 'open' })
+  })
+
+  it('uses the current order-shortage alert when an order has no plan demand and available stock is insufficient', async () => {
+    const { pool, server } = await createTestApp()
+    await pool.query(`insert into actual_pickups
+      (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
+      values ('ORDER-ONLY', 'CUST-1', 'WH-1', 'PROD-1', '2026-05-06', 25, 2500, 'posted', 'feishu')`)
+    await pool.query(`insert into alerts
+      (id, calculation_run_id, plan_model, alert_type, risk_level, customer_id, warehouse_id, product_id,
+       affected_qty_ton, affected_date, reason, suggested_action, status)
+      values ('ALERT-ORDER-ONLY', 'RUN-1', 'iso_week_linear', 'order_coverage_shortage', 'P1', 'CUST-1', 'WH-1', 'PROD-1',
+       25, '2026-05-06', '订单库存不足', '安排补货', 'open')`)
+
+    const overview = await request(server)
+      .get('/api/coverage/overview?asOf=2026-05-04')
+      .expect(200)
+    const plans = await pool.query('select count(*)::text as count from customer_plans')
+    expect(plans.rows).toEqual([{ count: '0' }])
+    expect(overview.body.rows[0].cells.this_week).toMatchObject({
+      requiredQtyTon: '25.000',
+      allocatedQtyTon: '0.000',
+      shortageQtyTon: '25.000',
+      coveragePercent: '0.0',
+      openAlertCount: 1,
+      totalAlertCount: 1,
+      status: 'missing',
+    })
+  })
+
   it('updates shortage worklist ownership and status with an operation log', async () => {
     const { pool, server } = await createTestApp()
 

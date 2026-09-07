@@ -821,7 +821,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('tab', { name: '补货处理' })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByRole('tab', { name: '总览' })).toHaveAttribute('aria-selected', 'true')
     expect(window.location.search).toBe('?view=full_matrix&subview=shortage_processing&filter=alerts&sdtContext=%7B%22productId%22%3A%22SKU-1%22%7D')
     expect(window.location.hash).toBe('#worklist')
   })
@@ -1023,7 +1023,7 @@ describe('App account management', () => {
     expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '总览' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '矩阵' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByRole('tab', { name: '补货处理' })).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: '补货处理' })).not.toBeInTheDocument()
     await expectWorkbenchToolbarSyncStatus()
     expect(screen.queryByText(/矩阵：SKU x 大仓 x 周期 明细/)).not.toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '供货总览' })).not.toBeInTheDocument()
@@ -1046,7 +1046,7 @@ describe('App account management', () => {
     const detailDrawer = await screen.findByRole('dialog', { name: /单元格明细/ })
     expect(detailDrawer).toHaveTextContent('塔斯汀')
     expect(detailDrawer).toHaveTextContent('上海仓')
-    expect(screen.getByRole('button', { name: '看补货处理' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '查看缺口明细' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '看 SKU 时间线' })).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: '看 SKU 时间线' }))
@@ -1057,7 +1057,7 @@ describe('App account management', () => {
     const restoredCell = within(restoredMatrix).queryByRole('button', { name: /来源 计划尾段 [−-]\s*300 吨/ }) ??
       within(restoredMatrix).getByRole('button', { name: /计划 [−-]\s*300 吨/ })
     await userEvent.click(restoredCell)
-    await userEvent.click(await screen.findByRole('button', { name: '看补货处理' }))
+    await userEvent.click(await screen.findByRole('button', { name: '查看缺口明细' }))
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('subview')).toBe('shortage_processing'))
     const drillContext = JSON.parse(new URLSearchParams(window.location.search).get('sdtContext')!)
     expect(drillContext).toMatchObject({ from: '2026-06-08', to: '2026-06-14' })
@@ -1065,11 +1065,10 @@ describe('App account management', () => {
     expect(drillContext.warehouseId).toBeTruthy()
     mounted.unmount()
     render(<App />)
-    expect(await screen.findByRole('tab', { name: '补货处理' })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByRole('tab', { name: '总览' })).toHaveAttribute('aria-selected', 'true')
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringContaining(`productId=${drillContext.productId}`), expect.any(Object)))
     expect(JSON.parse(new URLSearchParams(window.location.search).get('sdtContext')!)).toEqual(drillContext)
-    await userEvent.click(screen.getByRole('tab', { name: '总览' }))
-    await userEvent.click(screen.getByRole('tab', { name: '补货处理' }))
+    await userEvent.click(screen.getByRole('button', { name: '返回总览' }))
     expect(new URLSearchParams(window.location.search).has('sdtContext')).toBe(false)
   })
 
@@ -1326,7 +1325,7 @@ describe('App account management', () => {
     await userEvent.type(screen.getByRole('searchbox', { name: '搜索操作指南' }), '备选产品')
 
     expect((await screen.findAllByText('客户级备选产品')).length).toBeGreaterThan(0)
-    expect(await screen.findByText(/计算顺序是主要产品/)).toBeInTheDocument()
+    expect(await screen.findByText(/当前预测和缺口计算不自动替代产品/)).toBeInTheDocument()
   })
 
   it('renders the operation-guide filtered empty result through shared EmptyState', () => {
@@ -1715,9 +1714,9 @@ describe('App account management', () => {
     expect(within(mainNav).queryByRole('button', { name: '库存走势' })).not.toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '补货清单' })).not.toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '覆盖看板' })).not.toBeInTheDocument()
-    expect(await screen.findByText('补货优先级')).toBeInTheDocument()
+    expect(await screen.findByText('客户缺口')).toBeInTheDocument()
     expect(screen.queryByText('每一行=客户+SKU+目标仓+到仓截止的一条缺口；按到仓截止和需安排吨数排序')).not.toBeInTheDocument()
-    const priorityPanel = screen.getByText('补货优先级').closest('section') as HTMLElement
+    const priorityPanel = screen.getByText('客户缺口').closest('section') as HTMLElement
     expect(within(priorityPanel).queryByRole('button', { name: /船期安排/ })).not.toBeInTheDocument()
     expect(screen.getAllByText('塔斯汀 / 土维艺起酥油').length).toBeGreaterThan(0)
     expect(within(priorityPanel).getByRole('columnheader', { name: '预计断货周' })).toBeInTheDocument()
@@ -1896,12 +1895,12 @@ describe('App account management', () => {
     render(<App />)
 
     await openWorkbenchOverviewTab()
-    expect(await screen.findByRole('heading', { name: '本周有 1 个缺口组合需要处理' })).toBeInTheDocument()
-    expect(screen.getByText('缺口 120 吨，预计最早断货：2026/05/04 当周。')).toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: '本周供货摘要' })).toBeInTheDocument()
+    expect(screen.getByText('缺口 120 吨')).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: /预警，1/ }))
 
-    expect(await screen.findByRole('heading', { name: '未处理预警明细' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '供货预警明细' })).toBeInTheDocument()
     expect(screen.getAllByText('订单覆盖不足').length).toBeGreaterThan(0)
     expect(screen.getAllByText('广州黄埔仓').length).toBeGreaterThan(0)
     expect(screen.getAllByText('2026/05/08').length).toBeGreaterThan(0)
@@ -1922,7 +1921,7 @@ describe('App account management', () => {
           periods: [
             { key: 'this_month', label: '本月 (2026年5月)', start: '2026-05-01', end: '2026-05-31' },
           ],
-          rows: [],
+          rows: [{ rowKey: 'WH-1::SKU-001', cells: { this_month: { requiredQtyTon: '10', allocatedQtyTon: '10', shortageQtyTon: '0', openAlertCount: 0, forecastKnown: true } } }],
         })
       }
 
@@ -1971,10 +1970,10 @@ describe('App account management', () => {
 
     await openWorkbenchOverviewTab()
     expect(screen.queryByText('2026/06/01 当周')).not.toBeInTheDocument()
-    expect(within(screen.getByRole('button', { name: '缺口，0 吨，查看明细' })).getByText('0 吨')).toBeInTheDocument()
+    expect(within(screen.getByRole('button', { name: '本月缺口，0 吨，查看明细' })).getByText('0 吨')).toBeInTheDocument()
     expect(within(screen.getByRole('button', { name: /预警，0/ })).getByText('0')).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: '缺口，0 吨，查看明细' }))
+    await userEvent.click(screen.getByRole('button', { name: '本月缺口，0 吨，查看明细' }))
 
     expect((await screen.findAllByRole('heading', { name: '缺口明细' })).length).toBeGreaterThan(0)
     expect(screen.getAllByText('当前周期没有缺口').length).toBeGreaterThan(0)
@@ -2096,7 +2095,7 @@ describe('App account management', () => {
     render(<App />)
 
     await openWorkbenchOverviewTab()
-    await userEvent.click(await screen.findByRole('button', { name: '覆盖率，76.0%，查看明细' }))
+    await userEvent.click(await screen.findByRole('button', { name: '本周覆盖率，76.0%，查看明细' }))
 
     expect(await screen.findByRole('dialog', { name: '覆盖率明细' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '需求明细' })).toBeInTheDocument()
@@ -2160,7 +2159,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('tab', { name: '补货处理' })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByRole('tab', { name: '总览' })).toHaveAttribute('aria-selected', 'true')
     const mainNav = screen.getByRole('navigation', { name: '主导航' })
     expect(within(mainNav).queryByRole('button', { name: '补货队列' })).not.toBeInTheDocument()
     expect(within(mainNav).queryByText('库存信息')).not.toBeInTheDocument()
@@ -2264,8 +2263,8 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('tab', { name: '补货处理' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.queryByRole('tab', { name: '总览' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('tab', { name: '总览' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByRole('tab', { name: '补货处理' })).not.toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: '矩阵' })).not.toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: '供需明细表' })).not.toBeInTheDocument()
     const mainNav = screen.getByRole('navigation', { name: '主导航' })
@@ -2393,10 +2392,10 @@ describe('App account management', () => {
       expect(dialog).toHaveTextContent('登录已过期，可能因超过 1 小时没有操作或已在其他标签页退出')
 
       const requestCountBeforeClick = fetchMock.mock.calls.length
-      fireEvent.click(screen.getByRole('tab', { name: '补货处理' }))
+      fireEvent.click(screen.getByRole('tab', { name: '总览' }))
 
       expect(screen.getByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
-      expect(screen.queryByRole('tab', { name: '补货处理' })).not.toHaveAttribute('aria-selected', 'true')
+      expect(screen.queryByRole('tab', { name: '总览' })).not.toHaveAttribute('aria-selected', 'true')
       expect(fetchMock.mock.calls).toHaveLength(requestCountBeforeClick)
     } finally {
       vi.useRealTimers()
@@ -2507,7 +2506,7 @@ describe('App account management', () => {
     expect(within(mainNav).queryByRole('button', { name: '库存走势' })).not.toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '总览' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '矩阵' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByRole('tab', { name: '补货处理' })).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: '补货处理' })).not.toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '补货清单' })).not.toBeInTheDocument()
     expect(within(mainNav).queryByText('分析处理')).not.toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '计算历史' })).not.toBeInTheDocument()
@@ -3440,9 +3439,9 @@ describe('App account management', () => {
     await userEvent.click(screen.getByRole('button', { name: '新增计划' }))
     expect(screen.getByRole('dialog', { name: '新增计划' })).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: '选择需求首选 SKU' })).toBeInTheDocument()
-    expect(screen.getByText(/当前客户供应优先级：主要产品 土维艺起酥油，备选产品 紫维艺起酥油/)).toBeInTheDocument()
-    expect(screen.getByText(/不足时按该顺序使用备选产品库存/)).toBeInTheDocument()
-    expect(screen.queryByText(/当前客户供应优先级：.*同系列不可替代起酥油/)).not.toBeInTheDocument()
+    expect(screen.getByText(/当前客户参考配置：主要产品 土维艺起酥油，备选产品 紫维艺起酥油/)).toBeInTheDocument()
+    expect(screen.getByText(/当前预测和缺口计算按产品独立计算，不自动替代/)).toBeInTheDocument()
+    expect(screen.queryByText(/当前客户参考配置：.*同系列不可替代起酥油/)).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('combobox', { name: '选择需求首选 SKU' }))
     await userEvent.click(await screen.findByRole('option', { name: /紫维艺起酥油 \/ SKU-002/ }))

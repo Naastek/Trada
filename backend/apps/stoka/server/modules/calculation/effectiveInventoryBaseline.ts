@@ -1,6 +1,6 @@
 import { addDays, daysBetween, isDateOnly } from '../../shared/dates.js'
-import { planSubstitutableAllocation } from '../substitution/substitutionPlanner.js'
 import type { CustomerOrderInput, DemandInput, InventoryInput, ShipmentInput } from './calculationTypes.js'
+import { planExactSkuAllocation } from './exactSkuAllocation.js'
 
 export type DatedInventoryInput = InventoryInput & {
   balanceDate: string | null
@@ -28,10 +28,6 @@ type EffectiveInventoryBaselineInput = {
 
 function bucketKey(warehouseId: string, productId: string) {
   return `${warehouseId}::${productId}`
-}
-
-function productFamilyFor(row: { productId: string; productFamily?: string }) {
-  return row.productFamily || row.productId
 }
 
 export function inventoryBalanceDateByBucket(inventories: DatedInventoryInput[], runDate: string) {
@@ -139,8 +135,7 @@ export function replayEffectiveInventoryBaseline(input: EffectiveInventoryBaseli
 
     const planDemandsForDate = historicalPlanDemands.filter((row) => row.demandDate === eventDate)
     if (planDemandsForDate.length === 0) continue
-    const planReplay = planSubstitutableAllocation({
-      today: eventDate,
+    const planReplay = planExactSkuAllocation({
       supplies: validInventories.flatMap((inventory) => {
         const key = bucketKey(inventory.warehouseId, inventory.productId)
         const balance = balanceByBucket.get(key) ?? 0
@@ -150,7 +145,6 @@ export function replayEffectiveInventoryBaseline(input: EffectiveInventoryBaseli
           sourceType: 'current_inventory' as const,
           warehouseId: inventory.warehouseId,
           productId: inventory.productId,
-          productFamily: productFamilyFor(inventory),
           availableDate: eventDate,
           qtyTon: balance,
         }]
@@ -159,11 +153,9 @@ export function replayEffectiveInventoryBaseline(input: EffectiveInventoryBaseli
         id: demand.id,
         customerId: demand.customerId,
         warehouseId: demand.warehouseId,
-        requestedProductId: demand.productId,
-        productFamily: productFamilyFor(demand),
+        productId: demand.productId,
         demandDate: demand.demandDate,
         qtyTon: Math.max(demand.quantityTon * (1 + demand.safetyStockRatio / 100), 0),
-        acceptedProductIds: demand.acceptedProductIds ?? [demand.productId],
       })),
     })
     for (const allocation of planReplay.allocations) {

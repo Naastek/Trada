@@ -209,10 +209,6 @@ async function canSeeProductForCustomers(pool: Queryable, productId: string, cus
     `select product_id
      from product_customer_bindings
      where product_id = $1 and customer_id in (${placeholders})
-     union
-     select substitute_product_id as product_id
-     from product_customer_substitutions
-     where substitute_product_id = $1 and customer_id in (${placeholders})
      limit 1`,
     [productId, ...customerIds],
   )

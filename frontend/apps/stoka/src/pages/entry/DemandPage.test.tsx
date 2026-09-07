@@ -408,6 +408,8 @@ describe('DemandOrderPage plan workflow UI', () => {
     expect(screen.getAllByText('塔斯汀').find((element) => element.classList.contains('plan-customer-name'))).toBeDefined()
     expect(screen.getByText('土维艺起酥油').parentElement).toHaveTextContent('10kg/箱')
     expect(within(savedPlansTable).getByRole('button', { name: '客户 / 计划筛选' })).toBeInTheDocument()
+    expect(within(savedPlansTable).getByRole('button', { name: '月份筛选' })).toBeInTheDocument()
+    expect(within(savedPlansTable).getByRole('columnheader', { name: /月份/ })).toBeInTheDocument()
     expect(within(savedPlansTable).getByRole('button', { name: '仓库筛选' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '查看明细' })).not.toBeInTheDocument()
 
@@ -441,7 +443,7 @@ describe('DemandOrderPage plan workflow UI', () => {
 
     render(<DemandOrderPage data={data} reload={vi.fn(async () => undefined)} user={salesAssistantWithHistory} />)
     await settlePlanOrderComparison()
-    fireEvent.contextMenu(screen.getAllByRole('row', { name: /塔斯汀.*5月份.*土维艺起酥油/ })[0], { clientX: 120, clientY: 160 })
+    fireEvent.contextMenu(screen.getAllByRole('row', { name: /塔斯汀.*土维艺起酥油.*5月份/ })[0], { clientX: 120, clientY: 160 })
     await user.click(screen.getByRole('menuitem', { name: '查看计划历史' }))
 
     const dialog = await screen.findByRole('dialog', { name: '客户计划操作历史' })
@@ -488,7 +490,7 @@ describe('DemandOrderPage plan workflow UI', () => {
     render(<DemandOrderPage data={data} reload={vi.fn(async () => undefined)} onOpenPlanAmplification={onOpenPlanAmplification} />)
 
     const planTable = screen.getByLabelText('已保存计划')
-    const planRow = within(planTable).getAllByRole('row', { name: /塔斯汀.*5月份.*土维艺起酥油/ })[0]
+    const planRow = within(planTable).getAllByRole('row', { name: /塔斯汀.*土维艺起酥油.*5月份/ })[0]
     expect(within(planTable).queryByRole('columnheader', { name: '操作' })).not.toBeInTheDocument()
 
     fireEvent.contextMenu(planRow, { clientX: 120, clientY: 160 })
@@ -512,7 +514,7 @@ describe('DemandOrderPage plan workflow UI', () => {
     render(<DemandOrderPage data={data} reload={vi.fn(async () => undefined)} user={keyAccountWithoutHistory} />)
     await settlePlanOrderComparison()
 
-    fireEvent.contextMenu(screen.getAllByRole('row', { name: /塔斯汀.*5月份.*土维艺起酥油/ })[0], { clientX: 120, clientY: 160 })
+    fireEvent.contextMenu(screen.getAllByRole('row', { name: /塔斯汀.*土维艺起酥油.*5月份/ })[0], { clientX: 120, clientY: 160 })
     expect(screen.queryByRole('menuitem', { name: '查看计划历史' })).not.toBeInTheDocument()
   })
 
@@ -785,7 +787,7 @@ describe('DemandOrderPage plan workflow UI', () => {
     const reload = vi.fn(async () => undefined)
     render(<DemandOrderPage data={data} reload={reload} />)
 
-    fireEvent.contextMenu(screen.getAllByRole('row', { name: /塔斯汀.*5月份.*土维艺起酥油/ })[0], { clientX: 120, clientY: 160 })
+    fireEvent.contextMenu(screen.getAllByRole('row', { name: /塔斯汀.*土维艺起酥油.*5月份/ })[0], { clientX: 120, clientY: 160 })
     await user.click(screen.getByRole('menuitem', { name: '编辑计划' }))
     expect(screen.getByRole('dialog', { name: '编辑计划' })).toBeInTheDocument()
     await user.clear(screen.getByLabelText('编辑计划开始'))
@@ -1064,6 +1066,11 @@ describe('DemandOrderPage plan workflow UI', () => {
     })
     const savedPlansTable = screen.getByRole('table', { name: '已保存计划' })
     expect(within(savedPlansTable).getByRole('button', { name: '客户 / 计划筛选，已筛选' })).toBeInTheDocument()
+    expect(within(savedPlansTable).getByRole('button', { name: '月份筛选，已筛选' })).toBeInTheDocument()
+    const savedPanel = screen.getByRole('heading', { name: '已保存计划' }).closest('section') as HTMLElement
+    const batchButton = within(savedPanel).getByRole('button', { name: '批量操作' })
+    expect(batchButton.parentElement).toHaveClass('page-actions')
+    expect(batchButton.parentElement).toBe(within(savedPanel).getByRole('button', { name: '清除筛选和排序' }).parentElement)
     expect(within(savedPlansTable).getByRole('button', { name: '仓库筛选，已筛选' })).toBeInTheDocument()
   })
 

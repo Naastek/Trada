@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import { schemaSql } from '../../db/schemaSql'
 import { insertCurrentWeeklyShipmentFixture } from '../../../tests/fixtures/weeklyShipments'
+import { PLAN_CALCULATION_SEMANTICS } from '../calculation/calculationFreshness'
 import { getFullMatrix, getFullMatrixDetail, getSkuTrend } from './inspectionService'
 
 async function createTestPool() {
@@ -146,6 +147,53 @@ async function insertEmptyCurrentTransitSnapshot(
 }
 
 describe('getFullMatrix', () => {
+  it('keeps overstock separate from stockout colors, dates and risk filtering when the query start moves', async () => {
+    const pool = await createTestPool()
+    try {
+      await pool.query("update inventories set on_hand_qty_ton = 1855, available_qty_ton = 1855, balance_date = '2026-06-14'")
+      await pool.query('update calculation_runs set summary_json = $1', [{ planCalculationSemantics: PLAN_CALCULATION_SEMANTICS }])
+      await pool.query(`insert into alerts
+        (id, calculation_run_id, alert_type, risk_level, warehouse_id, product_id, affected_qty_ton, reason, suggested_action)
+        values ('OVERSTOCK', 'RUN-1', 'overstock', 'P2', 'WH-SH', 'PROD-1', 1000, '库存积压', 'fixture')`)
+
+      const query = { from: '2026-06-15', to: '2026-06-28', grain: 'week', today: '2026-06-15' }
+      const full = await getFullMatrix(pool, query)
+      const shifted = await getFullMatrix(pool, { ...query, from: '2026-06-22' })
+      for (const matrix of [full, shifted]) {
+        expect(matrix.calculationFreshness.status).toBe('current')
+        expect(matrix.summary).toMatchObject({ riskComboCount: 0, p0p1ComboCount: 0, openAlertCount: 0, earliestStockoutDate: null })
+        expect(matrix.rows[0]).toMatchObject({ hasRisk: false, nearestRiskLevel: null, earliestRiskDate: null, earliestStockoutDate: null })
+      }
+      expect(shifted.rows[0].cells['2026-06-22'].status).toBe(full.rows[0].cells['2026-06-22'].status)
+      expect(shifted.rows[0].cells['2026-06-22'].projectedBalanceQtyTon).toBe(full.rows[0].cells['2026-06-22'].projectedBalanceQtyTon)
+      expect((await getFullMatrix(pool, { ...query, riskOnly: true })).rows).toEqual([])
+      // This is a read-model correction, not deletion or acknowledgement of the stored alert.
+      expect((await pool.query("select status from alerts where id = 'OVERSTOCK'")).rows).toEqual([{ status: 'open' }])
+    } finally { await pool.end() }
+  })
+
+  it('does not treat saved shortages or an open warning as a stockout absent from the current forecast', async () => {
+    const pool = await createTestPool()
+    try {
+      await pool.query("update inventories set on_hand_qty_ton = 1855, available_qty_ton = 1855, balance_date = '2026-06-14'")
+      await pool.query('update calculation_runs set summary_json = $1', [{ planCalculationSemantics: PLAN_CALCULATION_SEMANTICS }])
+      await pool.query(`insert into alerts
+        (id, calculation_run_id, alert_type, risk_level, warehouse_id, product_id, affected_date, affected_qty_ton, reason, suggested_action)
+        values ('SAVED-WARNING', 'RUN-1', 'plan_supply_shortage', 'P0', 'WH-SH', 'PROD-1', '2026-06-16', 20, 'fixture', 'fixture')`)
+      await pool.query(`insert into shortages
+        (id, calculation_run_id, demand_id, customer_id, warehouse_id, product_id, demand_date,
+         required_qty_ton, allocated_qty_ton, shortage_qty_ton, reason, risk_level, suggested_action)
+        values ('SAVED-SHORTAGE', 'RUN-1', 'DEMAND', 'CUST-1', 'WH-SH', 'PROD-1', '2026-06-16',
+          20, 0, 20, 'fixture', 'P0', 'fixture')`)
+      const matrix = await getFullMatrix(pool, { from: '2026-06-15', to: '2026-06-21', grain: 'week', today: '2026-06-15' })
+      expect(matrix.rows[0].cells['2026-06-15']).toMatchObject({
+        shortageQtyTon: '20.000', openAlertCount: 1, status: 'covered', riskLevel: null, intraPeriodStockoutDate: null,
+      })
+      expect(matrix.rows[0]).toMatchObject({ hasRisk: false, earliestStockoutDate: null })
+      expect(matrix.summary.riskComboCount).toBe(0)
+    } finally { await pool.end() }
+  })
+
   it('keeps missing transit unknown across matrix and SKU trend while accepting an explicit empty snapshot', async () => {
     const pool = await createTestPool()
     await pool.query("update inventories set balance_date = '2026-06-17' where id = 'INV-1'")
@@ -801,7 +849,7 @@ describe('getSkuTrend', () => {
     ])
   })
 
-  it('rejects scoped SKU trend requests for products outside customer binding and substitution visibility', async () => {
+  it('rejects scoped SKU trend requests for products outside explicit customer bindings', async () => {
     const pool = await createTestPool()
     await pool.query(
       `insert into products
@@ -833,7 +881,7 @@ describe('getSkuTrend', () => {
       planModel: 'iso_week_linear',
     })).rejects.toThrow('该客户未供应该产品')
 
-    const substituteTrend = await getSkuTrend(pool, {
+    await expect(getSkuTrend(pool, {
       productId: 'PROD-SUB',
       warehouseId: 'WH-SH',
       from: '2026-06-17',
@@ -841,8 +889,7 @@ describe('getSkuTrend', () => {
       today: '2026-06-17',
       customerIds: 'CUST-1',
       planModel: 'iso_week_linear',
-    })
-    expect(substituteTrend.openingInventoryQtyTon).toBe('20.000')
+    })).rejects.toThrow('该客户未供应该产品')
   })
 
   it('limits omitted-product scoped trends to the scoped customers accepted products', async () => {
@@ -894,12 +941,20 @@ describe('getSkuTrend', () => {
     expect(trend.openingInventoryQtyTon).toBeNull()
     expect(trend.openingInventoryWarning).toContain('日期缺失')
     const inboundDay = trend.points.find((point) => point.date === '2026-06-21')
-    expect(inboundDay).toMatchObject({ inboundQtyTon: '87.000' })
+    expect(inboundDay).toMatchObject({ inboundQtyTon: '80.000' })
     expect(inboundDay?.inboundShipments.map((shipment) => shipment.id).sort()).toEqual([
       'SCHEDULE-LINE-1',
-      'SCHEDULE-LINE-SUB-ALL',
     ])
     expect(inboundDay?.inboundShipments.some((shipment) => shipment.id === 'SCHEDULE-LINE-OUT-ALL')).toBe(false)
+    const matrix = await getFullMatrix(pool, {
+      from: '2026-06-17', to: '2026-06-21', today: '2026-06-17',
+      customerIds: 'CUST-1', warehouseIds: 'WH-SH',
+    })
+    expect(matrix.rows.some((row) => row.productId === 'PROD-SUB')).toBe(false)
+    await expect(getFullMatrixDetail(pool, {
+      productId: 'PROD-SUB', warehouseId: 'WH-SH', customerIds: 'CUST-1',
+      from: '2026-06-17', to: '2026-06-21', today: '2026-06-17',
+    })).rejects.toThrow('该客户未供应该产品')
   })
 
   it('aggregates each warehouse SKU from its own D and fails closed when any bucket lacks D', async () => {

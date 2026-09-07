@@ -32,6 +32,7 @@ import {
   Message,
   Modal,
   Panel,
+  PageActions,
   SelectField,
   Stack,
   TableControlSummary,
@@ -333,7 +334,7 @@ export function PlanEntrySection({
   const substituteHelper = useMemo(() => {
     if (!product) return '选择客户和主要产品后，系统会显示该客户指定的同系列备选产品。'
     if (acceptedCoverageProducts.length <= 1) return '当前客户未为此主要产品指定备选产品，计算只使用主要产品库存。'
-    return `当前客户供应优先级：主要产品 ${product.product_name}，备选产品 ${acceptedCoverageProducts.slice(1).map((row) => row.product_name).join('、')}。计算会先使用主要产品库存，不足时按该顺序使用备选产品库存。`
+    return `当前客户参考配置：主要产品 ${product.product_name}，备选产品 ${acceptedCoverageProducts.slice(1).map((row) => row.product_name).join('、')}。备选配置仅供参考，当前预测和缺口计算按产品独立计算，不自动替代。`
   }, [acceptedCoverageProducts, product])
   const boxWeightKg = String(product?.box_weight_kg ?? '')
   const resolvedTotalBoxes = form.totalBoxQty
@@ -866,20 +867,20 @@ export function PlanEntrySection({
       ) }] : []),
       {
         key: 'plan', title: '客户 / 计划', width: 'identity', sortField: 'customer', footer: '合计',
-        filterActive: Boolean(planTableState.filters.customerIds.length || planTableState.filters.productIds.length || planTableState.filters.months.length),
+        filterActive: Boolean(planTableState.filters.customerIds.length || planTableState.filters.productIds.length),
         filterControl: (
           <div className="table-filter-stack">
             <TableFilterSelect label="筛选客户" value={planTableState.filters.customerIds} onChange={(customerIds) => updateFilters((current) => ({ ...current, customerIds }))} options={savedPlanCustomerOptions} allLabel="全部客户" allowMultiSelect />
             <TableFilterSelect label="筛选 SKU" value={planTableState.filters.productIds} onChange={(productIds) => updateFilters((current) => ({ ...current, productIds }))} options={savedPlanProductOptions} allLabel="全部 SKU" allowMultiSelect />
-            <TableFilterSelect label="筛选月份" value={planTableState.filters.months} onChange={(months) => updateFilters((current) => ({ ...current, months }))} options={savedPlanMonthOptions} allLabel="全部月份" allowMultiSelect />
           </div>
         ),
         render: (planRow) => {
           if (!planRow.isPlanFirstRow) return null
           const product = data.products.find((productRow) => productRow.id === planRow.plan.productId)
-          return <div className="plan-identity-cell"><strong className="plan-customer-name">{planRow.customerName}</strong><span>{formatPlanPeriod(planRow.plan.planStartDate, planRow.plan.planEndDate)}</span><span className="plan-product-name">{planRow.productName}{product?.specification ? <small>· {product.specification}</small> : null}</span></div>
+          return <div className="plan-identity-cell"><strong className="plan-customer-name">{planRow.customerName}</strong><span className="plan-product-name">{planRow.productName}{product?.specification ? <small>· {product.specification}</small> : null}</span></div>
         },
       },
+      { key: 'month', title: '月份', width: 'date', sortField: 'month', filterActive: Boolean(planTableState.filters.months.length), filterControl: <TableFilterSelect label="筛选月份" value={planTableState.filters.months} onChange={(months) => updateFilters((current) => ({ ...current, months }))} options={savedPlanMonthOptions} allLabel="全部月份" allowMultiSelect />, render: (planRow) => planRow.isPlanFirstRow ? formatPlanPeriod(planRow.plan.planStartDate, planRow.plan.planEndDate) : null },
       { key: 'warehouse', title: '仓库', groupTitle: '大仓拆分', width: 'identity', sortField: 'warehouse', filterActive: Boolean(planTableState.filters.warehouseIds.length), filterControl: <TableFilterSelect label="筛选仓库" value={planTableState.filters.warehouseIds} onChange={(warehouseIds) => updateFilters((current) => ({ ...current, warehouseIds }))} options={savedPlanWarehouseOptions} allLabel="全部仓库" allowMultiSelect />, render: (planRow) => planRow.warehouseName },
       { key: 'original', title: '原始计划', titleContent: <>原始计划 <small className="plan-metric-unit">吨</small></>, groupTitle: '大仓拆分', width: 'quantity', sortField: 'original', filterActive: isNumberFilterActive(planTableState.filters.originalQtyTon), filterControl: <TableFilterNumber value={planTableState.filters.originalQtyTon} onChange={(originalQtyTon) => updateFilters((current) => ({ ...current, originalQtyTon }))} />, footer: sumVisibleMetric('originalQtyTon'), render: (planRow) => planMetrics(planRow.split, planRow.plan).original },
       { key: 'remaining', title: '剩余计划', titleContent: <>剩余计划 <small className="plan-metric-unit">吨</small></>, groupTitle: '放大预测', width: 'quantity', sortField: 'remaining', filterActive: isNumberFilterActive(planTableState.filters.remainingQtyTon), filterControl: <TableFilterNumber value={planTableState.filters.remainingQtyTon} onChange={(remainingQtyTon) => updateFilters((current) => ({ ...current, remainingQtyTon }))} />, footer: sumVisibleMetric('remainingQtyTon'), render: (planRow) => planMetrics(planRow.split, planRow.plan).remaining },
@@ -891,25 +892,25 @@ export function PlanEntrySection({
     ]
     return (
       <div className="plan-table-mode">
-        {canEdit ? (
-          <div className="plan-table-mode__actions">
-            <Button
-              disabled={Boolean(editingPlan) || Boolean(bulkPlanTarget)}
-              onClick={() => {
-                setPlanBatchMode((current) => ({ ...current, [target]: !current[target] }))
-                if (isBatchMode) setSelectedPlanIds(target, () => [])
-              }}
-            >
-              {isBatchMode ? '退出批量操作' : '批量操作'}
-            </Button>
-            {isBatchMode ? <span className="plan-table-mode__hint">仅支持批量修改；计划删除请在飞书完成后同步。</span> : null}
+        {canEdit || hasPlanControls ? (
+          <div className="plan-table-toolbar">
+            <PageActions>
+              {canEdit ? (
+                <Button
+                  disabled={Boolean(editingPlan) || Boolean(bulkPlanTarget)}
+                  onClick={() => {
+                    setPlanBatchMode((current) => ({ ...current, [target]: !current[target] }))
+                    if (isBatchMode) setSelectedPlanIds(target, () => [])
+                  }}
+                >
+                  {isBatchMode ? '退出批量操作' : '批量操作'}
+                </Button>
+              ) : null}
+              {hasPlanControls ? <Button onClick={() => setPlanTableState({ filters: { ...readPlanTableState('').filters }, sort: defaultPlanTableSorts })}>清除筛选和排序</Button> : null}
+            </PageActions>
           </div>
         ) : null}
-        {hasPlanControls ? (
-          <div className="plan-table-mode__actions">
-            <Button onClick={() => setPlanTableState({ filters: { ...readPlanTableState('').filters }, sort: defaultPlanTableSorts })}>清除筛选和排序</Button>
-          </div>
-        ) : null}
+        {canEdit && isBatchMode ? <span className="plan-table-mode__hint">仅支持批量修改；计划删除请在飞书完成后同步。</span> : null}
         <DataTable
         ariaLabel={target === 'current' ? '已保存计划' : '历史计划'}
         rows={tableRows as Record<string, unknown>[]}

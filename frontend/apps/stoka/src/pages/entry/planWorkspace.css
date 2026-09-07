@@ -101,13 +101,10 @@
   border-top-color: color-mix(in srgb, var(--color-divider) 68%, var(--color-text));
 }
 
-.plan-order-workspace .plan-table-mode__actions {
+.plan-order-workspace .plan-table-toolbar {
   display: flex;
-  align-items: center;
   justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 0 0 8px;
+  margin-bottom: 8px;
 }
 
 .plan-order-workspace .plan-table-mode__hint {

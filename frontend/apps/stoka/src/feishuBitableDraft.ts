@@ -266,3 +266,32 @@ export function writeFeishuSettingsDraft(userId: string, draft: FeishuBitableSet
     // Ignore quota or privacy-mode failures; the in-memory form still keeps the current session.
   }
 }
+
+// Call only with the response to a successful, complete source refresh, never a
+// cached status response. A draft for another source/column must remain intact.
+export function pruneRefreshedFeishuDraft(
+  draft: FeishuBitableSettingsDraft | null,
+  refreshed: FeishuBitablePublicStatus,
+): FeishuBitableSettingsDraft | null {
+  if (!draft || draft.bitableAppToken || (draft.appId && draft.appId !== refreshed.appId)) return draft
+  if (!['connected', 'pending_verification'].includes(refreshed.lastProbeStatus ?? '')) return draft
+  const next = { ...draft }
+  for (const [table, prefix] of [['plans', 'plan'], ['orders', 'order']] as const) {
+    const tableId = draft[`${prefix}TableId`] ?? refreshed.tables[table].tableId
+    if (!tableId || tableId !== refreshed.tables[table].tableId) continue
+    const discovered = refreshed.discoveredTables.find(item => item.tableId === tableId)
+    for (const [field, suffix] of [['product', 'ProductMapping'], ['customer', 'CustomerMapping'], ['warehouse', 'WarehouseMapping']] as const) {
+      const selected = draft[`${prefix}Mapping`]?.[field] ?? refreshed.mapping[table][field]
+      if (!selected || selected !== refreshed.mapping[table][field]) continue
+      const sourceField = discovered?.fields?.find(item => item.fieldName === selected)
+      if (!Array.isArray(sourceField?.options)) continue
+      const key = `${prefix}${suffix}` as const
+      const values = next[key]
+      if (!values) continue
+      const active = new Set(sourceField.options)
+      const saved = refreshed.mapping[table][`${field}Mapping`] ?? {}
+      next[key] = Object.fromEntries(Object.entries({ ...saved, ...values }).filter(([source]) => active.has(source)))
+    }
+  }
+  return next
+}

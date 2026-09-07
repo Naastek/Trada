@@ -147,18 +147,6 @@ function addMetric(metrics: Map<string, ProductMetric>, key: string, updater: (m
   metrics.set(key, metric)
 }
 
-function acceptedProductIdsFor(input: {
-  customerId: string
-  productId: string
-  explicitByCustomerProduct: Map<string, string[]>
-}) {
-  const explicit = input.explicitByCustomerProduct.get(`${input.customerId}::${input.productId}`)
-  if (explicit) {
-    return [input.productId, ...explicit]
-  }
-  return [input.productId]
-}
-
 function addDemandCustomer(
   demandCustomers: Map<string, DemandCustomerMetric>,
   customerId: string,
@@ -308,7 +296,7 @@ function buildPoolRows(rows: WarehouseInventorySkuRow[], hasCurrentShipmentSnaps
           ? '部分 SKU 的库存有效日期待确认，无法判断该产品系列的预测余额。'
           : '缺少当前在途快照，无法判断该产品系列的预测余额。'
         : nearestShortageDate
-        ? `${nearestShortageDate}前为${affectedNames || '受影响客户'}安排${first.productFamily}备选覆盖 SKU 入仓，预计缺口${toFixedTon(shortageQtyTon)}吨；备选覆盖：${acceptedCoverageProductLabels.join('、') || '无'}。`
+        ? `${nearestShortageDate}前为${affectedNames || '受影响客户'}安排对应 SKU 的船期或人工调整，预计缺口${toFixedTon(shortageQtyTon)}吨；涉及 SKU：${acceptedCoverageProductLabels.join('、') || '无'}。`
         : '当前至预测窗口内该产品系列库存满足已录入客户计划。',
     }
   })
@@ -362,7 +350,7 @@ export async function getWarehouseInventoryOverview(
     ? options.customerIds.map((value) => String(value)).filter(Boolean)
     : null
   const scopedCustomerSet = scopedCustomerIds ? new Set(scopedCustomerIds) : null
-  const [products, warehouses, customers, bindings, substitutions, inventories, shipments, planSupply, shipmentSnapshot] = await Promise.all([
+  const [products, warehouses, customers, bindings, inventories, shipments, planSupply, shipmentSnapshot] = await Promise.all([
     pool.query<ProductRow>(
       `select id, product_code, product_name, product_family
        from products
@@ -387,27 +375,6 @@ export async function getWarehouseInventoryOverview(
        join products p on p.id = pcb.product_id and p.status = 'active'
        join customers c on c.id = pcb.customer_id
        order by pcb.customer_id, pcb.product_id`,
-    ),
-    pool.query<{
-      customer_id: string
-      product_id: string
-      substitute_product_id: string
-    }>(
-      `select pcs.customer_id,
-              pcs.product_id,
-              pcs.substitute_product_id
-       from product_customer_substitutions pcs
-       join product_customer_bindings requested
-         on requested.customer_id = pcs.customer_id
-        and requested.product_id = pcs.product_id
-       join products requested_product
-         on requested_product.id = pcs.product_id
-        and requested_product.status = 'active'
-       join products substitute_product
-         on substitute_product.id = pcs.substitute_product_id
-        and substitute_product.status = 'active'
-        and substitute_product.product_family = requested_product.product_family
-       order by pcs.customer_id, pcs.product_id, pcs.substitution_priority, pcs.substitute_product_id`,
     ),
     pool.query<InventoryRow>(
       `select i.id, i.warehouse_id, i.product_id, i.on_hand_qty_ton, i.available_qty_ton,
@@ -446,29 +413,16 @@ export async function getWarehouseInventoryOverview(
   const productById = new Map(products.rows.map((product) => [product.id, product]))
   const warehouseById = new Map(warehouses.rows.map((warehouse) => [warehouse.id, warehouse]))
   const customerById = new Map(customers.rows.map((customer) => [customer.id, customer]))
-  const explicitByCustomerProduct = new Map<string, string[]>()
   const acceptedCustomersByProduct = new Map<string, Set<string>>()
-  for (const substitution of substitutions.rows.filter((row) => !scopedCustomerSet || scopedCustomerSet.has(row.customer_id))) {
-    const key = `${substitution.customer_id}::${substitution.product_id}`
-    explicitByCustomerProduct.set(key, [
-      ...(explicitByCustomerProduct.get(key) ?? []),
-      substitution.substitute_product_id,
-    ])
-  }
   for (const binding of bindings.rows.filter((row) => !scopedCustomerSet || scopedCustomerSet.has(row.customer_id))) {
     const customerIds = acceptedCustomersByProduct.get(binding.product_id) ?? new Set<string>()
     customerIds.add(binding.customer_id)
     acceptedCustomersByProduct.set(binding.product_id, customerIds)
   }
   const scopedAllowedProductIds = scopedCustomerSet
-    ? new Set([
-        ...bindings.rows
-          .filter((row) => scopedCustomerSet.has(row.customer_id))
-          .map((row) => row.product_id),
-        ...substitutions.rows
-          .filter((row) => scopedCustomerSet.has(row.customer_id))
-          .map((row) => row.substitute_product_id),
-      ])
+    ? new Set(bindings.rows
+      .filter((row) => scopedCustomerSet.has(row.customer_id))
+      .map((row) => row.product_id))
     : null
 
   // `balance_date` is an end-of-day physical count. Keep the displayed current
@@ -531,12 +485,6 @@ export async function getWarehouseInventoryOverview(
     customerId: point.customerId,
     warehouseId: point.warehouseId,
     productId: point.productId,
-    productFamily: productById.get(point.productId)?.product_family ?? point.productId,
-    acceptedProductIds: acceptedProductIdsFor({
-      customerId: point.customerId,
-      productId: point.productId,
-      explicitByCustomerProduct,
-    }),
     demandDate: point.demandDate,
     quantityTon: point.bufferedQtyTon,
     safetyStockRatio: 0,
@@ -638,22 +586,15 @@ export async function getWarehouseInventoryOverview(
   for (const point of expandPlanSupplyDemands(futurePlanSupply, planModel)) {
     if (point.demandDate > horizonEnd) continue
     if (!validBucketKeys.has(productKey(point.warehouseId, point.productId))) continue
-    const product = productById.get(point.productId)
-    if (!product) continue
+    if (!productById.has(point.productId)) continue
     rowKeys.add(productKey(point.warehouseId, point.productId))
     plannerDemands.push({
       id: point.demandId,
       customerId: point.customerId,
       warehouseId: point.warehouseId,
       productId: point.productId,
-      productFamily: product.product_family,
       demandDate: point.demandDate,
       quantityTon: point.bufferedQtyTon,
-      acceptedProductIds: acceptedProductIdsFor({
-        customerId: point.customerId,
-        productId: point.productId,
-        explicitByCustomerProduct,
-      }),
       safetyStockRatio: 0,
     })
   }
@@ -683,7 +624,7 @@ export async function getWarehouseInventoryOverview(
     addDemandCustomer(
       customersForRow,
       result.customerId,
-      result.acceptedProductIds,
+      [result.requestedProductId],
       result.requiredQtyTon,
       result.allocatedQtyTon,
       result.shortageQtyTon,
@@ -762,7 +703,7 @@ export async function getWarehouseInventoryOverview(
           ? '库存有效日期待确认，无法判断该 SKU 的预测余额。'
           : '缺少当前在途快照，无法判断该 SKU 的预测余额。'
         : nearestShortage
-        ? `${nearestShortage.demandDate}前为${nearestCustomer?.customer_name ?? nearestShortage.customerId}补足${toFixedTon(nearestShortage.shortageQtyTon)}吨，优先安排同类备选产品入仓。`
+        ? `${nearestShortage.demandDate}前为${nearestCustomer?.customer_name ?? nearestShortage.customerId}补足${toFixedTon(nearestShortage.shortageQtyTon)}吨，优先安排该 SKU 的船期或人工调整。`
         : '当前至预测窗口内库存满足已录入客户计划。',
     }
   })
@@ -854,8 +795,8 @@ function buildForecastWarningsForCustomerPlans(
     requiredQtyTon: demandCustomer.requiredQtyTon,
     allocatedQtyTon: demandCustomer.allocatedQtyTon,
     shortageQtyTon: demandCustomer.shortageQtyTon,
-    suggestedProductIds: demandCustomer.acceptedProductIds,
-    suggestedAction: `${demandCustomer.nearestShortageDate ?? row.nearestShortageDate ?? '预测窗口内'}前安排${row.productFamily}备选 SKU 入仓，预计缺口${demandCustomer.shortageQtyTon}吨。`,
+    suggestedProductIds: [row.productId],
+    suggestedAction: `${demandCustomer.nearestShortageDate ?? row.nearestShortageDate ?? '预测窗口内'}前安排${row.productName}对应 SKU 入仓或人工调整，预计缺口${demandCustomer.shortageQtyTon}吨。`,
   }))
   warnings.sort((left, right) => {
     const leftDate = left.shortageDate ?? '9999-12-31'

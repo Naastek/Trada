@@ -5,7 +5,7 @@ Trada 是 FormDesk、Stoka、Seal、Expenses、Richer、Calculator 和 PassAuth 
 ## 应用组成
 
 - `frontend/apps/formdesk/`、`backend/apps/formdesk/`：FormDesk 制单台。负责新单录入、资料维护、双 A4 预览、提货单/送货单 PDF 导出，以及当前账号的 FormDesk 签名维护。
-- `frontend/apps/stoka/`、`backend/apps/stoka/`：Stoka 供应链需求与库存匹配应用。工作台默认进入全盘透视主驾驶舱，内部二级视角包含总览、矩阵、供需明细表和补货处理；总览默认本月并包含仓库库存与需求，补货处理保留原队列的每日待办与处置状态；SKU 时间线保留库存走势图表能力，作为各视角的下钻入口；数据录入覆盖库存与在途、计划与订单；配置系统包含客户管理（含同系列备选产品链）、产品与仓库、系统设置（原参数页已并入）和操作日志；另有角色权限、备份和恢复。
+- `frontend/apps/stoka/`、`backend/apps/stoka/`：Stoka 供应链需求与库存匹配应用。工作台默认进入全盘透视主驾驶舱，内部二级视角包含总览、矩阵和供需明细表；总览同时展开本周、下周、本月和下月，只展开缺口与待确认项，已满足项汇总显示；缺口明细保留原补货队列的处置能力与独立权限；SKU 时间线保留库存走势图表能力，作为各视角的下钻入口；数据录入覆盖库存与在途、计划与订单；配置系统包含客户管理（含同系列备选产品链）、产品与仓库、系统设置（原参数页已并入）和操作日志；另有角色权限、备份和恢复。
 - `frontend/apps/seal/`、`backend/apps/seal/`：Seal 用印归档系统。负责 OA 审批截图留档、PDF/Word/PNG/JPEG 合同上传、PDF 预览内盖章/签名/日期/骑缝章编辑、正式归档、搜索和 PDF 导出。图片合同会先规范化为单页 PDF。
 - `frontend/apps/expenses/`、`backend/apps/expenses/`：独立的 Expenses 报销工具，拥有自己的规则、工作台、SQLite、上传目录、路由和 App grant；后续发票与报销业务只在这里演进。
 - `frontend/apps/richer/`、`backend/apps/richer/`：Richer 管理会计 App。独立拥有业务中心、采购与销售条款、执行、运费、结算、利润投影、PostgreSQL、文件、权限、审计和备份，并通过统一软件切换器进入。

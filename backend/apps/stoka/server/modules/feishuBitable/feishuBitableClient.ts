@@ -20,6 +20,46 @@ function requiredString(value: unknown, label: string): string {
   return text
 }
 
+function pagedItems(data: Record<string, unknown>, label: string): unknown[] {
+  if (!Array.isArray(data.items)) {
+    throw new Error(`${label}响应格式错误，无法确认已完整读取`)
+  }
+  return data.items
+}
+
+function nextPageToken(
+  data: Record<string, unknown>,
+  label: string,
+  seen: Set<string>,
+  requirePaginationFlag = false,
+): string | null {
+  if (requirePaginationFlag && typeof data.has_more !== 'boolean') {
+    throw new Error(`${label}分页响应格式错误，无法确认已完整读取`)
+  }
+  if (data.has_more !== true) return null
+  const token = String(data.page_token ?? '').trim()
+  if (!token) throw new Error(`${label}分页不完整，无法确认已完整读取`)
+  if (seen.has(token)) throw new Error(`${label}分页令牌重复，无法确认已完整读取`)
+  seen.add(token)
+  return token
+}
+
+function selectionFieldRequiresOptions(type: unknown): boolean {
+  const value = String(type ?? '').trim()
+  return value === '3' || value === '4' || value === 'singleSelect' || value === 'multiSelect'
+}
+
+function selectionOptionLabel(value: unknown): string {
+  if (typeof value === 'string' && value.trim()) return value.trim()
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const option = value as Record<string, unknown>
+    for (const key of ['name', 'text', 'value']) {
+      if (typeof option[key] === 'string' && option[key].trim()) return option[key].trim()
+    }
+  }
+  throw new Error('飞书选择字段选项格式错误，无法确认已完整读取')
+}
+
 export function createLiveFeishuBitableClient(options: {
   appId: string
   appSecret: string
@@ -95,64 +135,65 @@ export function createLiveFeishuBitableClient(options: {
     async listFields(appToken, tableId) {
       const fields: Array<{ fieldId: string; fieldName: string; type: string; options: string[] }> = []
       let pageToken = ''
+      const seenPageTokens = new Set<string>()
       for (let page = 0; page < 20; page += 1) {
         const query = new URLSearchParams({ page_size: '100' })
         if (pageToken) query.set('page_token', pageToken)
         const data = await feishuGet(
           `/open-apis/bitable/v1/apps/${encodeURIComponent(appToken)}/tables/${encodeURIComponent(tableId)}/fields?${query.toString()}`,
         )
-        const items = Array.isArray(data.items) ? data.items : []
+        const items = pagedItems(data, '飞书字段')
         for (const item of items) {
           const row = jsonObject(item)
+          const type = String(row.type ?? 'unknown')
           const property = row.property && typeof row.property === 'object' ? (row.property as Record<string, unknown>) : null
+          if (selectionFieldRequiresOptions(type) && (!property || !Array.isArray(property.options))) {
+            throw new Error('飞书选择字段选项格式错误，无法确认已完整读取')
+          }
           const rawOptions = property && Array.isArray(property.options) ? property.options : []
-          const options = rawOptions
-            .map((opt) => {
-              if (!opt) return ''
-              if (typeof opt === 'string') return opt.trim()
-              if (typeof opt === 'object') {
-                const record = opt as Record<string, unknown>
-                return String(record.name ?? record.text ?? record.value ?? '').trim()
-              }
-              return ''
-            })
-            .filter(Boolean)
+          const options = selectionFieldRequiresOptions(type)
+            ? rawOptions.map(selectionOptionLabel)
+            : rawOptions.flatMap((option) => typeof option === 'string' && option.trim() ? [option.trim()] : [])
           fields.push({
             fieldId: String(row.field_id ?? row.fieldId ?? ''),
             fieldName: requiredString(row.field_name ?? row.fieldName, '多维表格字段名'),
-            type: String(row.type ?? 'unknown'),
+            type,
             options,
           })
         }
-        if (data.has_more !== true) break
-        pageToken = String(data.page_token ?? '')
-        if (!pageToken) break
+        const nextToken = nextPageToken(data, '飞书字段', seenPageTokens, true)
+        if (!nextToken) return fields
+        pageToken = nextToken
       }
-      return fields
+      throw new Error('飞书字段分页超过上限，无法确认已完整读取')
     },
 
     async listRecords(appToken, tableId) {
       const records: Array<{ recordId: string; fields: Record<string, unknown> }> = []
       let pageToken = ''
+      const seenPageTokens = new Set<string>()
       for (let page = 0; page < 200; page += 1) {
         const query = new URLSearchParams({ page_size: '500' })
         if (pageToken) query.set('page_token', pageToken)
         const data = await feishuGet(
           `/open-apis/bitable/v1/apps/${encodeURIComponent(appToken)}/tables/${encodeURIComponent(tableId)}/records?${query.toString()}`,
         )
-        const items = Array.isArray(data.items) ? data.items : []
+        const items = pagedItems(data, '飞书记录')
         for (const item of items) {
           const row = jsonObject(item)
+          if (!row.fields || typeof row.fields !== 'object' || Array.isArray(row.fields)) {
+            throw new Error('飞书记录字段格式错误，无法确认已完整读取')
+          }
           records.push({
             recordId: requiredString(row.record_id ?? row.id, '飞书记录 ID'),
-            fields: jsonObject(row.fields),
+            fields: row.fields as Record<string, unknown>,
           })
         }
-        if (data.has_more !== true) break
-        pageToken = String(data.page_token ?? '')
-        if (!pageToken) break
+        const nextToken = nextPageToken(data, '飞书记录', seenPageTokens, true)
+        if (!nextToken) return records
+        pageToken = nextToken
       }
-      return records
+      throw new Error('飞书记录分页超过上限，无法确认已完整读取')
     },
   }
 }

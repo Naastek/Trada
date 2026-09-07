@@ -131,7 +131,7 @@ describe('Stoka Design Mode', () => {
     })
     expect(screen.getByRole('tab', { name: '总览' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '矩阵' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByRole('tab', { name: '补货处理' })).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: '补货处理' })).not.toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: '仓库产品池' })).not.toBeInTheDocument()
     const mainNav = screen.getByRole('navigation', { name: '主导航' })
     expect(within(mainNav).queryByRole('button', { name: '供货总览' })).not.toBeInTheDocument()
@@ -154,11 +154,11 @@ describe('Stoka Design Mode', () => {
     expect(screen.queryByText(/矩阵：SKU x 大仓 x 周期 明细/)).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('tab', { name: '总览' }))
-    expect(await screen.findByRole('heading', { name: '仓库库存与需求' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '仓库缺口与待确认' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '仓库产品池风险' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '查询条件' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '本月' })).toHaveAttribute('aria-pressed', 'true')
-    await userEvent.click(screen.getByRole('tab', { name: '补货处理' }))
+    expect(screen.getByRole('button', { name: '本周 · 下周 · 本月 · 下月' })).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.click(within(await screen.findByRole('table', { name: '客户缺口' })).getAllByRole('row')[1])
     expect(await screen.findByRole('table', { name: '补货优先级' })).toBeInTheDocument()
 
     await userEvent.click(within(mainNav).getByRole('button', { name: '库存与在途' }))

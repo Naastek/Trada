@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { requestErrorMessage, requestJson } from '../../api/client'
 import { DrillDrawer } from '../../components/DrillDrawer'
-import { DataSyncStatus, DataTable, Field, Page, Panel, SegmentedControl, Stack, StatGrid } from '../../components/Primitives'
+import { DataSyncStatus, DataTable, Field, Page, Panel, SegmentedControl, Stack } from '../../components/Primitives'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
@@ -10,6 +10,7 @@ import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import type { ShortageStatus } from '../../shortageWorklist'
 import { alertTypeLabel, displayDate, displayDateRange, n, todayLocalDate, ton } from '../../utils/format'
 import { WarehouseInventoryPage } from './WarehouseInventoryPage'
+import './CoverageBoardPage.css'
 
 export type CoverageContext = {
   customerId?: string | null
@@ -137,24 +138,14 @@ const summaryCopy: Record<SummaryDrillMode, { title: string; label: string; desc
     description: '当前周期内需要供货的总吨数，点击查看客户、SKU、仓库和日期。',
   },
   alerts: {
-    title: '未处理预警明细',
-    label: '未处理预警',
-    description: '当前周期仍为未处理状态的预警数量。点击查看具体预警。',
+    title: '供货预警明细',
+    label: '供货预警',
+    description: '当前周期计算生成的供货预警，断货情况以库存预测为准。',
   },
 }
 
-const coverageFormula = {
-  shortageCombos: '缺口组合 = 当前周期内缺口吨数大于 0 的客户/SKU/仓库组合去重数量。',
-  replenishment: '待安排 = 当前周期内所有开放缺口的缺口吨数求和。',
-  deadline: '最早风险 = 当前周期内最早需要入仓补足的缺口需求日期。',
-  coverage: '覆盖率 = 已覆盖吨数 / 需求吨数；无需求时显示 0%。',
-  demand: '需求 = 当前周期内所有计划和订单应供吨数合计。',
-  alerts: '预警 = 当前周期仍未处理的供货预警数量。',
-  cardShortage: '缺口 = 应供吨数 - 已覆盖吨数；小于 0 时按 0 处理。',
-  cardCoverage: '覆盖 = 已覆盖吨数 / 应供吨数。',
-}
-
 const fixedPeriodKeys = ['this_week', 'next_week', 'this_month', 'next_month'] as const
+const periodLabels: Record<string, string> = { this_week: '本周', next_week: '下周', this_month: '本月', next_month: '下月', custom: '自定义' }
 
 function overviewDateFromUrl(key: string, fallback: string) {
   const value = new URLSearchParams(window.location.search).get(key)
@@ -185,7 +176,7 @@ function shortageInPeriod(row: ShortageWorklistRow, period: { start: string; end
 
 function summaryPeriodLabel(period: { key: string; label: string } | undefined) {
   if (!period) return '当前周期'
-  if (period.key === 'custom') return '自定义'
+  if (periodLabels[period.key]) return periodLabels[period.key]
   return period.label.replace(/\s*\(.+\)\s*$/, '') || '当前周期'
 }
 
@@ -199,6 +190,7 @@ export function CoverageBoardPage({
   onSyncStatusChange,
   onOpenTrend,
   canReadShortage = true,
+  onOpenShortage,
 }: {
   embedded?: boolean
   planModel?: PlanModel
@@ -208,7 +200,6 @@ export function CoverageBoardPage({
   onOpenShortage: (context: CoverageContext) => void
 }) {
   const [periodMode, setPeriodMode] = useState<'fixed' | 'custom'>(() => readAllowedSearchParam('overviewPeriod', ['custom']) === 'custom' ? 'custom' : 'fixed')
-  const [fixedPeriodKey, setFixedPeriodKey] = useState<string>(() => readAllowedSearchParam('overviewPeriod', fixedPeriodKeys) ?? 'this_month')
   const [customFrom, setCustomFrom] = useState(() => overviewDateFromUrl('overviewFrom', todayLocalDate()))
   const [customTo, setCustomTo] = useState(() => overviewDateFromUrl('overviewTo', addDays(todayLocalDate(), 13)))
   const [summaryDrill, setSummaryDrill] = useState<{ mode: SummaryDrillMode; title: string; period: CoveragePeriod } | null>(null)
@@ -230,91 +221,37 @@ export function CoverageBoardPage({
   const hasOverviewRows = overviewRows.length > 0
   const initialOverviewLoading = loading && !hasOverviewRows
   const shortageRows = canReadShortage && !shortageError ? shortageWorklist.rows ?? emptyWorklist.rows : emptyWorklist.rows
-  const summaryPeriod = periodMode === 'custom' ? periods[0] : periods.find((period) => period.key === fixedPeriodKey) ?? periods[0]
-  const summaryCells = useMemo(() => (
-    summaryPeriod
-      ? overviewRows.map((row) => row.cells[summaryPeriod.key]).filter(Boolean)
-      : []
-  ), [overviewRows, summaryPeriod])
-  const forecastKnown = coverageForecastKnown(data, summaryCells)
-  const totals = useMemo(() => {
-    return summaryCells.reduce((summary, cell) => ({
-      required: summary.required + n(cell.requiredQtyTon),
-      allocated: summary.allocated + n(cell.allocatedQtyTon),
-      shortage: summary.shortage + n(cell.shortageQtyTon),
-      alerts: summary.alerts + n(cell.openAlertCount),
-    }), { required: 0, allocated: 0, shortage: 0, alerts: 0 })
-  }, [summaryCells])
-  const coveragePercent = totals.required > 0 ? Math.min((totals.allocated / totals.required) * 100, 999) : 0
+  const visiblePeriods = useMemo(() => periodMode === 'custom'
+    ? periods
+    : fixedPeriodKeys.flatMap((key) => periods.filter((period) => period.key === key)), [periodMode, periods])
+  const summaryPeriod = visiblePeriods[0]
   const shortageTimeTitle = planModel === 'iso_week_linear' ? '预计断货周' : '预计断货日期'
-  const summaryLabel = summaryPeriodLabel(summaryPeriod)
-  const summaryRangeLabel = summaryPeriod
-    ? displayDateRange(summaryPeriod.start, summaryPeriod.end)
-    : '当前周期'
-  const openShortageRows = useMemo(() => (
-    shortageRows
-      .filter((row) => n(row.shortageQtyTon) > 0)
-      .sort((left, right) => (
-        (left.demandDate || '9999-12-31').localeCompare(right.demandDate || '9999-12-31') ||
-        n(right.shortageQtyTon) - n(left.shortageQtyTon)
-      ))
-  ), [shortageRows])
-  const periodShortageRows = useMemo(() => (
-    openShortageRows.filter((row) => shortageInPeriod(row, summaryPeriod))
-  ), [openShortageRows, summaryPeriod])
-  const priorityShortageRows = useMemo(() => (
-    openShortageRows.filter((row) => !row.demandDate || shortageInPeriod(row, summaryPeriod))
-  ), [openShortageRows, summaryPeriod])
-  const periodReplenishmentSummary = useMemo(() => {
-    const uniqueCombos = new Set(periodShortageRows.map((row) => row.rowKey || `${row.customerId ?? ''}::${row.productId ?? ''}`))
-    return {
-      totalShortage: periodShortageRows.reduce((sum, row) => sum + n(row.shortageQtyTon), 0),
-      comboCount: uniqueCombos.size,
-      urgent: periodShortageRows[0] ?? null,
-    }
-  }, [periodShortageRows])
-  const shortageComboCount = forecastKnown
-    ? Math.max(periodReplenishmentSummary.comboCount, summaryCells.filter((cell) => n(cell.shortageQtyTon) > 0).length)
-    : 0
-  const actionableShortageQty = Math.max(periodReplenishmentSummary.totalShortage, totals.shortage)
-  const hasSupplyRisk = shortageComboCount > 0 || totals.shortage > 0 || totals.alerts > 0 || (totals.required > 0 && coveragePercent < 100)
-  const statusHeadline = shortageError
-    ? `${summaryLabel}补货明细暂不可用`
-    : !forecastKnown
-    ? `${summaryLabel}预测供货待确认`
-    : shortageComboCount > 0
-    ? `${summaryLabel}有 ${shortageComboCount} 个缺口组合需要处理`
-    : totals.alerts > 0
-      ? `${summaryLabel}有 ${totals.alerts} 条未处理预警`
-      : totals.required > 0 && coveragePercent < 100
-        ? `${summaryLabel}覆盖率 ${coveragePercent.toFixed(1)}%，需要复核缺口`
-        : `${summaryLabel}无供货风险`
-  const statusDescription = (() => {
-    if (shortageError) return '供货指标保留当前总览结果，补货优先级读取失败，请重试读取。'
-    if (!forecastKnown) {
-      return data.transitSnapshotAvailable === false
-        ? '缺少当前在途快照，覆盖率、缺口和预警待确认；已知需求仍保留供查阅。'
-        : '部分仓库或 SKU 缺少可用的库存资料，覆盖率、缺口和预警待确认；已知需求仍保留供查阅。'
-    }
-    if (shortageComboCount > 0) {
-      const stockout = periodReplenishmentSummary.urgent ? `，预计最早断货：${shortageTimeLabel(periodReplenishmentSummary.urgent.demandDate, planModel)}` : ''
-      return `缺口 ${ton(actionableShortageQty)} 吨${stockout}。`
-    }
+  const openShortageRows = useMemo(() => shortageRows
+    .filter((row) => n(row.shortageQtyTon) > 0)
+    .sort((left, right) => (left.demandDate || '9999-12-31').localeCompare(right.demandDate || '9999-12-31') || n(right.shortageQtyTon) - n(left.shortageQtyTon)), [shortageRows])
+  const priorityShortageRows = useMemo(() => openShortageRows.filter((row) => !row.demandDate || !visiblePeriods.length || visiblePeriods.some((period) => shortageInPeriod(row, period))), [openShortageRows, visiblePeriods])
+  const undatedShortageCount = openShortageRows.filter((row) => !row.demandDate).length
+  const periodSummaries = useMemo(() => visiblePeriods.map((period) => {
+    const cells = overviewRows.map((row) => row.cells[period.key]).filter(Boolean)
+    const knownCells = data.transitSnapshotAvailable === false ? [] : cells.filter((cell) => cell.forecastKnown !== false)
+    const known = cells.length > 0 && coverageForecastKnown(data, cells)
+    const required = cells.reduce((sum, cell) => sum + n(cell.requiredQtyTon), 0)
+    const allocated = knownCells.reduce((sum, cell) => sum + n(cell.allocatedQtyTon), 0)
+    const shortage = knownCells.reduce((sum, cell) => sum + n(cell.shortageQtyTon), 0)
+    const alerts = knownCells.reduce((sum, cell) => sum + n(cell.openAlertCount), 0)
+    const unknownCount = cells.length - knownCells.length
+    const label = summaryPeriodLabel(period)
+    const status = !cells.length ? '暂无覆盖数据' : !known ? '预测供货待确认' : shortage > 0 ? `缺口 ${ton(shortage)} 吨` : required > 0 ? '需求已覆盖' : '暂无需求'
+    return { period, label, required, allocated, shortage, alerts, unknownCount, known, status, coverage: required > 0 ? Math.min(allocated / required * 100, 999) : null }
+  }), [data, overviewRows, visiblePeriods])
 
-    if (totals.alerts > 0) {
-      return `暂无待补吨数，请先处理 ${totals.alerts} 条未处理预警。`
-    }
-
-    if (totals.required > 0 && coveragePercent < 100) {
-      return `已覆盖 ${ton(totals.allocated)} / ${ton(totals.required)} 吨，请切到矩阵复核具体 SKU。`
-    }
-
-    if (totals.required > 0) {
-      return `${ton(totals.required)} 吨需求已覆盖，当前没有待补缺口或未处理预警。`
-    }
-
-    return '当前周期没有需求，也没有待补缺口或未处理预警。'
-  })()
+  function shortageForecastKnown(row: ShortageWorklistRow) {
+    if (data.transitSnapshotAvailable === false || error) return false
+    // One unrelated unknown SKU must never suppress known customer shortages.
+    const matching = overviewRows.filter((candidate) => candidate.warehouseId === row.warehouseId && candidate.productId === row.productId)
+      .flatMap((candidate) => visiblePeriods.filter((period) => !row.demandDate || shortageInPeriod(row, period)).map((period) => candidate.cells[period.key]).filter(Boolean))
+    return matching.length > 0 && matching.every((cell) => cell.forecastKnown !== false)
+  }
 
   useAutoDataSync(async () => {
     await Promise.all([reload(), reloadShortageWorklist()])
@@ -369,7 +306,7 @@ export function CoverageBoardPage({
 
   function renderAlertTable(rows: Record<string, unknown>[]) {
     return (
-      <DataTable rows={rows} empty="当前周期没有未处理预警" columns={[
+      <DataTable rows={rows} empty="当前周期没有供货预警" columns={[
         { key: 'type', title: '类型', width: 'status', render: (row) => row.alert_type ? alertTypeLabel(row.alert_type) : '-' },
         { key: 'date', title: '影响日期', width: 'date', render: (row) => displayDate(row.affected_date) },
         { key: 'customer', title: '客户', width: 'identity', render: (row) => String(row.customer_name ?? row.customer_id ?? '-') },
@@ -426,101 +363,58 @@ export function CoverageBoardPage({
     <>
       <Stack>
         <div className="coverage-controls">
-          <SegmentedControl
-            label="周期模式"
-            value={periodMode === 'custom' ? 'custom' : fixedPeriodKey}
-            options={[
-              { value: 'this_week', label: '本周' },
-              { value: 'next_week', label: '下周' },
-              { value: 'this_month', label: '本月' },
-              { value: 'next_month', label: '下月' },
-              { value: 'custom', label: '自定义日期' },
-            ]}
-            onChange={(value) => {
-              setPeriodMode(value === 'custom' ? 'custom' : 'fixed')
-              if (value !== 'custom') setFixedPeriodKey(value)
-              replaceSearchParams({ overviewPeriod: value, overviewFrom: customFrom, overviewTo: customTo })
-            }}
-          />
-          {periodMode === 'custom' ? (
-            <div className="coverage-custom-range">
-              <Field label="开始" type="date" value={customFrom} onChange={(value) => { setCustomFrom(value); replaceSearchParams({ overviewFrom: value }) }} />
-              <Field label="结束" type="date" value={customTo} onChange={(value) => { setCustomTo(value); replaceSearchParams({ overviewTo: value }) }} />
-            </div>
-          ) : null}
+          <SegmentedControl label="周期模式" value={periodMode} options={[
+            { value: 'fixed', label: '本周 · 下周 · 本月 · 下月' },
+            { value: 'custom', label: '自定义日期' },
+          ]} onChange={(value) => {
+            setPeriodMode(value as 'fixed' | 'custom')
+            replaceSearchParams({ overviewPeriod: value === 'custom' ? 'custom' : null, overviewFrom: customFrom, overviewTo: customTo })
+          }} />
+          {periodMode === 'custom' ? <div className="coverage-custom-range">
+            <Field label="开始" type="date" value={customFrom} onChange={(value) => { setCustomFrom(value); replaceSearchParams({ overviewFrom: value }) }} />
+            <Field label="结束" type="date" value={customTo} onChange={(value) => { setCustomTo(value); replaceSearchParams({ overviewTo: value }) }} />
+          </div> : null}
         </div>
-
         {initialOverviewLoading ? <LoadingState message="总览加载中" /> : null}
         {error ? <ErrorState message={error} /> : null}
         {!loading && !error && !hasOverviewRows ? <EmptyState title="暂无覆盖数据" /> : null}
 
-        {summaryPeriod && !error ? <>
-        <section className={!forecastKnown ? 'supply-status' : hasSupplyRisk ? 'supply-status supply-status--risk' : 'supply-status supply-status--ok'} aria-label="供货状态摘要">
-          <div className="supply-status__copy">
-            <span>{summaryRangeLabel}</span>
-            <h2>{statusHeadline}</h2>
-            <p>{statusDescription}</p>
-          </div>
-          <div className="supply-status__kpis" aria-label="总览 KPI 下钻">
-            <StatGrid
-              stats={[
-                {
-                  label: '需求',
-                  value: `${ton(totals.required)} 吨`,
-                  formula: coverageFormula.demand,
-                  description: `${summaryLabel}应供总量`,
-                  onClick: () => void openPeriodDetail('demands'),
-                  actionLabel: `需求，${ton(totals.required)} 吨，查看明细`,
-                },
-                {
-                  label: '覆盖率',
-                  value: forecastKnown ? `${coveragePercent.toFixed(1)}%` : '待确认',
-                  tone: forecastKnown ? coveragePercent >= 100 ? 'ok' : coveragePercent >= 80 ? 'warn' : 'danger' : undefined,
-                  formula: coverageFormula.coverage,
-                  description: forecastKnown ? `已覆盖 ${ton(totals.allocated)} 吨` : '预测覆盖待确认',
-                  onClick: forecastKnown ? () => void openPeriodDetail('coverage') : undefined,
-                  actionLabel: forecastKnown ? `覆盖率，${coveragePercent.toFixed(1)}%，查看明细` : undefined,
-                },
-                {
-                  label: '缺口',
-                  value: forecastKnown ? `${ton(totals.shortage)} 吨` : '待确认',
-                  tone: forecastKnown ? totals.shortage > 0 ? 'danger' : 'ok' : undefined,
-                  formula: coverageFormula.cardShortage,
-                  description: forecastKnown ? `${shortageComboCount} 个组合需处理` : '预测缺口待确认',
-                  onClick: forecastKnown ? () => void openPeriodDetail('shortages') : undefined,
-                  actionLabel: forecastKnown ? `缺口，${ton(totals.shortage)} 吨，查看明细` : undefined,
-                },
-                {
-                  label: '预警',
-                  value: forecastKnown ? `${totals.alerts}` : '待确认',
-                  tone: forecastKnown ? totals.alerts > 0 ? 'warn' : 'ok' : undefined,
-                  formula: coverageFormula.alerts,
-                  description: forecastKnown ? '未处理供货预警' : '预测预警待确认',
-                  onClick: forecastKnown ? () => void openPeriodDetail('alerts') : undefined,
-                  actionLabel: forecastKnown ? `预警，${totals.alerts}，查看明细` : undefined,
-                },
-              ]}
-            />
-          </div>
-        </section>
-        {canReadShortage ? <Panel title="补货优先级" titleHint="周线性按缺口所在周提示，日线性显示缺口需求日期；缺失日期保留为待确认，不计入所选周期。">
-          {shortageError ? <ErrorState message={shortageError} /> : shortageLoading && shortageRows.length === 0 ? <LoadingState message="补货优先级加载中" /> : !forecastKnown ? <p className="muted">预测缺口待确认，暂不将历史缺口列为当前待补。</p> : priorityShortageRows.length > 0 ? (
-            <DataTable
-              ariaLabel="补货优先级"
-              rows={priorityShortageRows.slice(0, 6) as unknown as Record<string, unknown>[]}
-              columns={[
-                { key: 'identity', title: '客户 / SKU', width: 'wide-content', render: (row) => <strong>{String(row.customerName)} / {String(row.productName)}</strong> },
-                { key: 'stockout', title: shortageTimeTitle, width: 'date', render: (row) => shortageTimeLabel(row.demandDate, planModel) },
-                { key: 'warehouse', title: '目标仓', width: 'identity', render: (row) => String(row.warehouseName ?? '-') },
-                { key: 'shortage', title: '缺口吨数', width: 'quantity', render: (row) => `${ton(row.shortageQtyTon)} 吨` },
-              ]}
-            />
-          ) : <EmptyState title="当前没有待补缺口" />}
+        {visiblePeriods.length > 0 && !error ? <Panel title="供货概况" titleHint="四个周期分别统计，周与月可能重叠，不能相加。缺少资料的组合保留待确认；已知缺口不受其它组合影响。点击指标查看来源。">
+          <section className="coverage-periods" aria-label="供货状态摘要">
+            {periodSummaries.map(({ period, label, required, shortage, alerts, unknownCount, known, status, coverage }) => <section key={period.key} className="coverage-period" data-state={!known ? 'unknown' : shortage > 0 ? 'risk' : 'ok'} aria-label={`${label}供货摘要`}>
+              <header><h3>{label}</h3><span>{displayDateRange(period.start, period.end)}</span></header>
+              <div className="coverage-period__status"><strong>{status}</strong>{unknownCount > 0 ? <span>{unknownCount} 个组合待确认</span> : null}</div>
+              <dl className="coverage-period__metrics">
+                {[
+                  { mode: 'demands' as const, label: '需求', value: `${ton(required)} 吨`, enabled: true },
+                  { mode: 'coverage' as const, label: '覆盖率', value: known ? coverage === null ? '无需求' : `${coverage.toFixed(1)}%` : '待确认', enabled: known },
+                  { mode: 'shortages' as const, label: known ? '缺口' : '已知缺口', value: `${ton(shortage)} 吨`, enabled: known || shortage > 0 },
+                  { mode: 'alerts' as const, label: known ? '预警' : '已知预警', value: String(alerts), enabled: known || alerts > 0 },
+                ].map((metric) => <div key={metric.mode}>
+                  <dt>{metric.label}</dt><dd>{metric.enabled ? <button type="button" aria-label={`${label}${metric.label}，${metric.value}，查看明细`} onClick={() => void openPeriodDetail(metric.mode, period)}>{metric.value}</button> : metric.value}</dd>
+                </div>)}
+              </dl>
+            </section>)}
+          </section>
         </Panel> : null}
-        </> : null}
-        {summaryPeriod && !error ? (
-          <WarehouseInventoryPage embedded overviewOnly range={summaryPeriod} planModel={planModel} onOpenTrend={onOpenTrend} />
-        ) : null}
+
+        {canReadShortage ? <Panel title="客户缺口" titleHint="同一条缺口仅列一次，所属周期可以重叠。周线性显示缺口所在周，日线性显示需求日期；无日期缺口不计入周期汇总。点行查看原因和处理记录。">
+          {shortageError ? <ErrorState message={shortageError} /> : shortageLoading && shortageRows.length === 0 ? <LoadingState message="缺口明细加载中" /> : <>
+            {undatedShortageCount > 0 ? <p className="coverage-unknown-note">{undatedShortageCount} 条缺口日期待确认</p> : null}
+            {priorityShortageRows.length > 0 ? <DataTable ariaLabel="客户缺口" rows={priorityShortageRows as unknown as Record<string, unknown>[]} onRowClick={(raw) => {
+              const row = raw as unknown as ShortageWorklistRow
+              onOpenShortage({ customerId: row.customerId, warehouseId: row.warehouseId, productId: row.productId, ...(row.demandDate ? { from: row.demandDate, to: row.demandDate } : {}) })
+            }} columns={[
+              { key: 'identity', title: '客户 / SKU', width: 'wide-content', render: (row) => <strong>{String(row.customerName)} / {String(row.productName)}</strong> },
+              { key: 'warehouse', title: '目标仓', width: 'identity', render: (row) => String(row.warehouseName ?? '-') },
+              { key: 'period', title: '所属周期', width: 'content', render: (raw) => { const row = raw as unknown as ShortageWorklistRow; return row.demandDate ? visiblePeriods.filter((period) => shortageInPeriod(row, period)).map(summaryPeriodLabel).join(' / ') || '周期外' : '日期待确认' } },
+              { key: 'stockout', title: shortageTimeTitle, width: 'date', render: (row) => shortageTimeLabel(row.demandDate, planModel) },
+              { key: 'shortage', title: '缺口（吨）', width: 'quantity', render: (row) => shortageForecastKnown(row as unknown as ShortageWorklistRow) ? `${ton(row.shortageQtyTon)} 吨` : '待确认' },
+              { key: 'reason', title: '缺口原因', width: 'wide-content', render: (row) => String(row.reason || '待核对') },
+            ]} /> : <EmptyState title="当前没有已知客户缺口" />}
+          </>}
+        </Panel> : null}
+        {visiblePeriods.length > 0 && !error ? <WarehouseInventoryPage embedded overviewOnly ranges={visiblePeriods.map((period) => ({ ...period, label: summaryPeriodLabel(period) }))} planModel={planModel} onOpenTrend={onOpenTrend} onOpenShortage={canReadShortage ? onOpenShortage : undefined} /> : null}
       </Stack>
 
       <DrillDrawer

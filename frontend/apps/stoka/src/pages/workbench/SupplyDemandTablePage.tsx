@@ -413,7 +413,10 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
   const productOptions = activeProducts(data).map((product) => ({ value: product.id, label: `${product.product_code} · ${product.product_name}` }))
   const customerOptions = data.customers.map((customer) => ({ value: customer.id, label: customer.customer_name }))
   const records = useMemo<TableRecord[]>(() => (response?.items ?? []).map((item) => ({ ...item.values, __item: item })), [response])
-  const activeFields = fields
+  const activeFields = useMemo(() => {
+    const primary = new Set(['warehouseName', 'productName', 'projectedCurrentInventoryQtyTon', 'currentInventoryQtyTon', 'inventoryEffectiveDate', 'earliestStockoutDate', 'dataStatus'])
+    return [...fields.filter((field) => field.identity || primary.has(field.key)), ...fields.filter((field) => field.periodKey || field.key.startsWith('cell:') || ['periodLabel', 'periodStart', 'periodEnd'].includes(field.key)), ...fields.filter((field) => !field.identity && !primary.has(field.key) && !field.periodKey && !field.key.startsWith('cell:') && !['periodLabel', 'periodStart', 'periodEnd'].includes(field.key))]
+  }, [fields])
   const groupsByPath = useMemo(() => new Map((response?.groups ?? []).map((group) => [group.path.join('\u001f'), group])), [response])
   const pageGroupCounts = useMemo(() => {
     const counts = new Map<string, number>()
@@ -477,7 +480,14 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
   const columns = useMemo<Array<DataTableColumn<Record<string, unknown>>>>(() => activeFields.map((field) => ({
     key: field.key,
     title: field.label,
-    groupTitle: field.group,
+    titleContent: <span className="supply-demand-column-title"><strong>{field.label}</strong>{field.unit || field.periodKey ? <small>{[field.periodKey ? response?.periods.find((period) => period.key === field.periodKey)?.label : null, field.unit ? displayUnit(field.unit) : null].filter(Boolean).join(' · ')}</small> : null}</span>,
+    groupTitle: field.periodKey ? (() => {
+      const period = response?.periods.find((period) => period.key === field.periodKey)
+      if (!period) return field.group
+      const sameYear = period.start.slice(0, 4) === period.end.slice(0, 4)
+      return `${period.label} · ${sameYear ? period.start.slice(5) : period.start} 至 ${sameYear ? period.end.slice(5) : period.end}`
+    })() : field.group === '身份' ? '仓库与产品' : field.group,
+    pixelWidth: field.identity ? 176 : field.kind === 'date' ? 168 : Math.max(140, Math.min(224, field.label.length * 13 + 48)),
     width: field.identity ? 'identity' : field.kind === 'number' ? 'quantity' : 'content',
     pinned: Boolean(field.identity),
     required: Boolean(field.identity),
@@ -493,7 +503,7 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
     })(),
     render: (record) => field.periodKey ? <button className="supply-demand-cell-action" type="button" data-row-click-ignore onClick={() => void openDetail((record as TableRecord).__item, field.periodKey)}>{valueText((record[field.key] as TableValue) ?? null, field)}</button> : valueText((record[field.key] as TableValue) ?? null, field),
     footer: field.kind === 'number' && field.additive ? numberText(response?.summary.totals[field.key] ?? null, displayUnit(field.unit)) : undefined,
-  })), [activeFields, openDetail, query.filter, response?.summary.totals, setColumnFilter])
+  })), [activeFields, openDetail, query.filter, response?.periods, response?.summary.totals, setColumnFilter])
   const displaySort = useMemo(() => query.sort.filter((sort) => columns.some((column) => column.sortField === sort.field)), [columns, query.sort])
 
   const saveView = () => {
@@ -578,11 +588,14 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
   }
 
   const body = (
-    <Stack>
-      <Panel title="范围与布局" titleHint="默认近、中、远期为 7 / 30 / 90 天；服务端以业务日为基准计算，最长连续 365 天。" actions={<PageActions>{loading ? <Button onClick={() => activeRequest.current?.abort()}>取消读取</Button> : <Button icon={<RefreshCw size={15} />} onClick={refreshSnapshot}>刷新快照</Button>}<Button icon={<Settings2 size={15} />} onClick={() => setColumnDialog(true)}>列设置</Button><Button icon={<Save size={15} />} onClick={() => setViewDialog(true)}>个人视图</Button><Button variant="primary" icon={<Download size={15} />} disabled={!response} onClick={() => setExportDialog(true)}>导出</Button></PageActions>}>
-        <div className="supply-demand-controls">
+    <section className="supply-demand-workspace" aria-label="供需明细工作区"><Stack>
+      <Panel title="筛选与展示" titleHint="日期范围、仓库、产品、客户和字段条件共同筛选整张表。近中远期的数字是从观察开始日算起的结束天数，默认第 7 / 30 / 90 天。最长查看 365 天。" actions={<PageActions>{loading ? <Button onClick={() => activeRequest.current?.abort()}>取消读取</Button> : <Button icon={<RefreshCw size={15} />} onClick={refreshSnapshot}>刷新快照</Button>}<Button icon={<Settings2 size={15} />} onClick={() => setColumnDialog(true)}>列设置</Button><Button icon={<Save size={15} />} onClick={() => setViewDialog(true)}>个人视图</Button><Button variant="primary" icon={<Download size={15} />} disabled={!response} onClick={() => setExportDialog(true)}>导出</Button></PageActions>}>
+        <div className="supply-demand-period-toolbar">
           <SegmentedControl label="日期颗粒度" value={query.mode} onChange={changeMode} options={[{ value: 'horizon', label: '近中远期' }, { value: 'day', label: '按日' }, { value: 'week', label: '按周' }, { value: 'month', label: '按月' }, { value: 'custom', label: '自定义' }]} />
           <SegmentedControl label="表格布局" value={query.layout} onChange={(layout) => changeLayout(layout as SupplyDemandLayout)} options={[{ value: 'wide', label: '日期横向对比' }, { value: 'long', label: '日期明细' }]} />
+          {query.mode === 'horizon' ? <div className="supply-demand-horizon supply-demand-horizon--days" aria-label="分段结束天数"><span className="supply-demand-horizon-label">截至第几天</span><Field label="近期" type="number" value={String(query.horizonEnds[0] ?? 7)} onChange={(value) => setHorizonEnd(0, value)} /><Field label="中期" type="number" value={String(query.horizonEnds[1] ?? 30)} onChange={(value) => setHorizonEnd(1, value)} /><Field label="远期" type="number" value={String(query.horizonEnds[2] ?? 90)} onChange={(value) => setHorizonEnd(2, value)} /></div> : null}
+        </div>
+        <div className="supply-demand-controls supply-demand-filter-row">
           <Field type="date" label="观察开始日期" value={query.from} onChange={(from) => { const to = query.mode === 'horizon' && dateOnly(from) ? addDays(from, (query.horizonEnds[2] ?? 90) - 1) : query.to; updateQuery(query.mode === 'horizon' ? { from, to } : { from, customEnds: query.mode === 'custom' ? canonicalCustomEnds(from, to, query.customEnds) : query.customEnds }, true); setReloadNonce((value) => value + 1) }} />
           <Field type="date" label="观察结束日期" value={query.to} onChange={(to) => { updateQuery(query.mode === 'horizon' && dateOnly(to) && dateOnly(query.from) ? { to, horizonEnds: [query.horizonEnds[0], query.horizonEnds[1], Math.max(1, Math.round((new Date(`${to}T00:00:00Z`).getTime() - new Date(`${query.from}T00:00:00Z`).getTime()) / 86400000) + 1)] } : { to, customEnds: query.mode === 'custom' ? canonicalCustomEnds(query.from, to, query.customEnds) : query.customEnds }, true); setReloadNonce((value) => value + 1) }} />
           <ChoiceSelectField label="仓库" selectedValues={query.warehouseIds} onSelectedValuesChange={(warehouseIds) => { updateQuery({ warehouseIds }, true); setReloadNonce((value) => value + 1) }} options={warehouseOptions} allLabel="全部可访问仓库" allowMultiSelect />
@@ -590,11 +603,9 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
           <ChoiceSelectField label="授权客户" selectedValues={query.customerIds} onSelectedValuesChange={(customerIds) => { updateQuery({ customerIds }, true); setReloadNonce((value) => value + 1) }} options={customerOptions} allLabel="全部可访问客户" allowMultiSelect />
           <SwitchField label="包含无记录组合" checked={query.includeEmpty} onCheckedChange={(includeEmpty) => { updateQuery({ includeEmpty }, true); setReloadNonce((value) => value + 1) }} />
         </div>
-        {query.mode === 'horizon' ? <div className="supply-demand-horizon"><Field label="近期结束（第 N 天）" type="number" value={String(query.horizonEnds[0] ?? 7)} onChange={(value) => setHorizonEnd(0, value)} /><Field label="中期结束（第 N 天）" type="number" value={String(query.horizonEnds[1] ?? 30)} onChange={(value) => setHorizonEnd(1, value)} /><Field label="远期结束（第 N 天）" type="number" value={String(query.horizonEnds[2] ?? 90)} onChange={(value) => setHorizonEnd(2, value)} /></div> : null}
+
         {query.mode === 'custom' ? <div className="supply-demand-horizon"><Field type="date" label="自定义第一段结束" value={query.customEnds[0] ?? ''} onChange={(value) => { const customEnds = canonicalCustomEnds(query.from, query.to, [value, ...query.customEnds.slice(1)]); updateQuery({ customEnds }, true); setReloadNonce((current) => current + 1) }} /><Field type="date" label="自定义第二段结束" value={query.customEnds[1] ?? ''} onChange={(value) => { const customEnds = canonicalCustomEnds(query.from, query.to, [query.customEnds[0] ?? '', value, ...query.customEnds.slice(2)]); updateQuery({ customEnds }, true); setReloadNonce((current) => current + 1) }} /><Field type="date" label="自定义第三段结束" value={query.customEnds[2] ?? ''} onChange={(value) => { const customEnds = canonicalCustomEnds(query.from, query.to, [...query.customEnds.slice(0, 2), value]); updateQuery({ customEnds }, true); setReloadNonce((current) => current + 1) }} /></div> : null}
-      </Panel>
-      <Panel title="筛选、分组与排序" titleHint="筛选、分组、排序与分页均由同一服务端快照计算。">
-        <div className="supply-demand-controls">
+        <div className="supply-demand-controls supply-demand-filter-row">
           <Field label="编码或名称搜索" value={search} onChange={setSearch} placeholder="产品、仓库、系列或规格" />
           <Button icon={<Filter size={15} />} onClick={applySearch}>应用搜索</Button>
           <ChoiceSelectField label="第一级分组" selectedValues={query.groupBy.slice(0, 1)} onSelectedValuesChange={(values) => updateQuery({ groupBy: [...values, ...query.groupBy.slice(1)] })} options={fields.filter((field) => groupFields.has(field.key) && (query.layout === 'long' || field.key !== 'periodLabel')).map((field) => ({ value: field.key, label: field.label }))} allLabel="不分组" />
@@ -627,7 +638,7 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
       {response && response.businessDate !== today() ? <div className="supply-demand-notice" role="status">本快照基准日为 {displayDate(response.businessDate)}，已跨业务日，请刷新以避免跨午夜混用结果。</div> : null}
       {loading && !response ? <LoadingState message="正在读取供需快照" /> : null}
       {error ? <ErrorState title="供需明细表加载失败" message={error} action={<Button onClick={() => void reload()}>重试</Button>} /> : null}
-      {response && !loading && !error ? <Panel title="供需明细表" hint={`共 ${response.summary.comboCount} 个仓库 × SKU 组合，本页 ${response.items.length} 条记录；快照至 ${new Date(response.readAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}`}>
+      {response && !loading && !error ? <Panel title="供需明细表" titleHint="表头上层是日期段，下层是指标和单位。期初库存加预计入仓、减需求合计，形成预计期末库存；未接管计划是尚未被订单覆盖的计划需求。空值表示资料待确认，不等于零。" hint={`共 ${response.summary.comboCount} 个仓库 × SKU 组合，本页 ${response.items.length} 条记录；快照至 ${new Date(response.readAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}`}>
         <div className="supply-demand-summary"><span>风险组合 {response.summary.riskComboCount}</span><span>预计断货 {response.summary.stockoutComboCount}</span><span>未处理预警 {response.summary.openAlertCount}</span><span>日期待确认预警 {response.summary.undatedAlertCount}</span><span>最早断货 {response.summary.earliestStockoutDate ? displayDate(response.summary.earliestStockoutDate) : '—'}</span></div>
         {records.length ? <>{allGroupKeys.length > 0 ? <PageActions><Button disabled={!allGroupKeys.length} onClick={() => setCollapsedGroupKeys(new Set(allGroupKeys))}>全部折叠</Button><Button disabled={!collapsedGroupKeys.size} onClick={() => setCollapsedGroupKeys(new Set())}>全部展开</Button></PageActions> : null}<DataTable ariaLabel="供需明细表" rows={records} columns={columns} columnSettings={columnSettings} onColumnResize={(key, pixelWidth) => setColumnSettings((current) => ({ ...current, columns: { ...current.columns, [key]: { ...current.columns?.[key], pixelWidth } } }))} controlMode sort={displaySort} onSort={(field) => updateQuery({ sort: nextTableSort(displaySort, field) as SupplyDemandSort[] })} controlSummary={<TableControlSummary sortLabel="默认风险优先" sortChips={createTableSortChips(displaySort, columns, (field) => updateQuery({ sort: removeTableSort(displaySort, field) }))} onSortReorder={(from, to) => updateQuery({ sort: moveTableSort(displaySort, from, to) })} filters={filterChips} />} rowGroupPath={(row) => {
           const item = (row as TableRecord).__item
@@ -639,7 +650,7 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
         }} collapsedGroupKeys={collapsedGroupKeys} onToggleGroup={(key) => setCollapsedGroupKeys((current) => { const next = new Set(current); if (next.has(key)) next.delete(key); else next.add(key); return next })} horizontalWindow virtualRows={{ height: 640 }} onRowClick={(row) => void openDetail((row as TableRecord).__item)} /></> : <EmptyState title="当前筛选没有供需记录" message="可清除筛选，或选择包含无记录组合检查启用的仓库和产品范围。" />}
         <div className="supply-demand-pagination"><span>第 {response.page} / {response.pageCount || 1} 页，共 {response.totalRecords} 条</span><PageActions><Button disabled={!response.previousCursor || loading} onClick={() => updateQuery({ cursor: response.previousCursor ?? undefined }, false)}>上一页</Button><Button disabled={!response.nextCursor || loading} onClick={() => updateQuery({ cursor: response.nextCursor ?? undefined }, false)}>下一页</Button></PageActions></div>
       </Panel> : null}
-    </Stack>
+    </Stack></section>
   )
 
   return <>

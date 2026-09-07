@@ -87,7 +87,7 @@ function productFallback(productId: string): Product {
   }
 }
 
-const supplyPriorityHelp = '客户计划选择这个产品时，系统先使用主要产品库存；主要产品不足时，才按下面顺序使用备选产品库存。'
+const supplyPriorityHelp = '备选产品配置仅保留为参考。当前库存预测和缺口计算按各产品独立计算，不自动替代。'
 
 export function CustomerCenterPage({ data, reload, title = '客户中心', canManage = true }: { data: AppData; reload: () => Promise<void>; title?: string; canManage?: boolean }) {
   const blankCustomer: CustomerForm = { id: '', customerName: '' }
@@ -560,7 +560,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
                   </Button>
                 </FormActions></div> : null}
               </Panel> : null}
-              {activeSection === 'priorities' ? <Panel title="供应优先级" titleHint="每个主要产品单独配置备选产品；第 1 顺位固定为主要产品，主要产品不足时才按后续顺位使用备选产品库存。">
+              {activeSection === 'priorities' ? <Panel title="供应优先级" titleHint={supplyPriorityHelp}>
                 <div className="customer-management-priority-grid">
                   {acceptedDrafts.length
                     ? acceptedDrafts.map((draft) => renderSupplyPriorityCard(draft))

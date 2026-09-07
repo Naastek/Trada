@@ -85,6 +85,51 @@ describe('whole-result filtering, grouping, sorting and totals', () => {
     expect(summary.totals['cell:customerOrderQtyTon']).toBe(120)
     expect(summary.totals['cell:projectedBalanceQtyTon']).toBeUndefined()
   })
+  it('keeps raw overstock alerts visible without counting or sorting them as stockout risk', () => {
+    const dataset = supplyDemandTestDataset(1)
+    const row = dataset.rows[0]
+    row.openAlertCount = 1
+    row.alertTypes = ['overstock']
+    row.alertStatuses = ['open']
+    row.nearestRiskLevel = 'P0'
+    row.hasRisk = true
+    row.earliestRiskDate = day
+    row.alertIds = ['alert-overstock']
+    row.cells[day].openAlertCount = 1
+    row.cells[day].alertTypes = ['overstock']
+    row.cells[day].alertRiskLevel = 'P0'
+    row.cells[day].alertIds = ['alert-overstock']
+    dataset.alerts = [{
+      id: 'alert-overstock', rowKey: row.rowKey, type: 'overstock', riskLevel: 'P0', status: 'open', affectedDate: day,
+      qtyTon: 100, reason: '库存周转偏慢', suggestedAction: '暂不处理', customerId: null, customerName: null, owner: null, calculationRunId: 'test-run',
+    }]
+
+    const fields = supplyDemandFields(dataset, 'wide')
+    const items = supplyDemandItems(dataset, query({ groupBy: [] }), fields)
+    organizeSupplyDemand(items, dataset, query({ groupBy: [] }), fields)
+    expect(summarizeSupplyDemand(items, dataset, fields)).toMatchObject({
+      riskComboCount: 0,
+      stockoutComboCount: 0,
+      earliestStockoutDate: null,
+      openAlertCount: 1,
+    })
+  })
+  it('counts a selected pre-stockout period as risk when its daily forecast reaches a later stockout', () => {
+    const dataset = supplyDemandTestDataset(2)
+    const row = dataset.rows[1]
+    row.cells[day].intraPeriodStockoutDate = null
+    row.cells[day].intraPeriodStockoutGapQtyTon = null
+    row.cells[day].status = 'warning'
+    const fields = supplyDemandFields(dataset, 'long')
+    const items = supplyDemandItems(dataset, query({ layout: 'long' }), fields)
+      .filter((item) => item.rowKey === row.rowKey && item.periodKey === day)
+
+    expect(summarizeSupplyDemand(items, dataset, fields)).toMatchObject({
+      riskComboCount: 1,
+      stockoutComboCount: 0,
+      earliestStockoutDate: null,
+    })
+  })
   it('keeps undated alerts in row totals but outside period predicates', () => {
     const dataset = supplyDemandTestDataset(2)
     dataset.rows[1].cells[day].openAlertCount = 0

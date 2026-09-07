@@ -426,7 +426,7 @@ describe('calculation flow', () => {
     expect(result.body.rows[0].shortageQtyTon).toBe('100.000')
   })
 
-  it('calculates customer plan shortage using explicitly assigned backup products across customers', async () => {
+  it('keeps both formal plan models on the requested SKU despite an assigned backup SKU', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -511,26 +511,30 @@ describe('calculation flow', () => {
     await confirmEmptyTransitSchedule(pool)
     await agent.post('/api/calculation/run').send({ today: '2026-06-09' }).expect(200)
 
-    const shortages = await agent.get('/api/shortages').expect(200)
-    expect(shortages.body.rows).toHaveLength(1)
-    expect(shortages.body.rows[0]).toMatchObject({
-      customer_id: 'CUST-001',
-      product_id: 'SKU-001',
-    })
-    expect(Number(shortages.body.rows[0].shortage_qty_ton)).toBe(60)
-
-    const allocations = await agent.get('/api/allocations').expect(200)
-    const tastienAllocations = allocations.body.rows
-      .filter((row: { customer_id: string }) => row.customer_id === 'CUST-001')
-      .map((row: { product_id: string; allocated_qty_ton: string }) => ({
-        productId: row.product_id,
-        qtyTon: Number(row.allocated_qty_ton),
-      }))
-      .sort((left: { productId: string }, right: { productId: string }) => left.productId.localeCompare(right.productId))
-    expect(tastienAllocations).toEqual([
-      { productId: 'SKU-001', qtyTon: 30 },
-      { productId: 'SKU-002', qtyTon: 30 },
+    const shortages = await pool.query<{ plan_model: string; shortage_qty_ton: string }>(
+      `select plan_model, shortage_qty_ton
+       from shortages
+       where customer_id = 'CUST-001' and product_id = 'SKU-001'
+       order by plan_model`,
+    )
+    expect(shortages.rows).toEqual([
+      { plan_model: 'daily_linear', shortage_qty_ton: 20 },
+      { plan_model: 'iso_week_linear', shortage_qty_ton: 20 },
     ])
+    expect((await pool.query(
+      `select product_id
+       from allocations
+       where customer_id = 'CUST-001'
+       order by plan_model, product_id`,
+    )).rows).toEqual([
+      { product_id: 'SKU-001' },
+      { product_id: 'SKU-001' },
+    ])
+    expect((await pool.query(
+      `select count(*)::int as count
+       from product_customer_substitutions
+       where id = 'PCS-SUB-TASTIEN-ZWY'`,
+    )).rows[0].count).toBe(1)
   })
 
   it('does not substitute without an explicitly assigned backup product', async () => {
@@ -590,7 +594,7 @@ describe('calculation flow', () => {
     expect(allocations.body.rows.filter((row: { customer_id: string }) => row.customer_id === 'CUST-001')).toHaveLength(0)
   })
 
-  it('uses customer-scoped same-family substitution settings and priority', async () => {
+  it('does not use customer-scoped substitute settings or priority in formal calculation', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -660,20 +664,15 @@ describe('calculation flow', () => {
 
     const allocations = await agent.get('/api/allocations').expect(200)
     expect(allocations.body.rows
-      .filter((row: { customer_id: string }) => row.customer_id === 'CUST-001')
-      .map((row: { product_id: string; allocated_qty_ton: string }) => ({
-        productId: row.product_id,
-        qtyTon: Number(row.allocated_qty_ton),
-      }))).toEqual([
-      { productId: 'SKU-SUB-PRIORITY', qtyTon: 60 },
-      { productId: 'SKU-002', qtyTon: 40 },
-    ])
+      .filter((row: { customer_id: string }) => row.customer_id === 'CUST-001')).toEqual([])
 
     const shortages = await agent.get('/api/shortages').expect(200)
-    expect(shortages.body.rows).toHaveLength(0)
+    expect(shortages.body.rows).toEqual([expect.objectContaining({
+      customer_id: 'CUST-001', product_id: 'SKU-001', shortage_qty_ton: 100,
+    })])
   })
 
-  it('only uses explicitly assigned same-family backup products without requiring customer supply bindings', async () => {
+  it('does not use an assigned backup SKU in the formal calculation', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -737,13 +736,7 @@ describe('calculation flow', () => {
 
     const allocations = await agent.get('/api/allocations').expect(200)
     expect(allocations.body.rows
-      .filter((row: { customer_id: string }) => row.customer_id === 'CUST-001')
-      .map((row: { product_id: string; allocated_qty_ton: string }) => ({
-        productId: row.product_id,
-        qtyTon: Number(row.allocated_qty_ton),
-      }))).toEqual([
-      { productId: 'SKU-DIRECT-CALC', qtyTon: 40 },
-    ])
+      .filter((row: { customer_id: string }) => row.customer_id === 'CUST-001')).toEqual([])
 
     const shortages = await agent.get('/api/shortages').expect(200)
     expect(shortages.body.rows).toHaveLength(1)
@@ -751,7 +744,7 @@ describe('calculation flow', () => {
       customer_id: 'CUST-001',
       product_id: 'SKU-001',
     })
-    expect(Number(shortages.body.rows[0].shortage_qty_ton)).toBe(20)
+    expect(Number(shortages.body.rows[0].shortage_qty_ton)).toBe(60)
   })
 
   it('alerts when an active customer plan becomes invalid before calculation', async () => {

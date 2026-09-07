@@ -13,11 +13,11 @@ import type {
   ShortageOutput,
 } from './calculationTypes.js'
 import {
-  planSubstitutableAllocation,
-  type SubstitutionAllocationLine,
-  type SubstitutionDemandResult,
-  type SubstitutionSupplyInput,
-} from '../substitution/substitutionPlanner.js'
+  planExactSkuAllocation,
+  type ExactSkuAllocationLine,
+  type ExactSkuDemandResult,
+  type ExactSkuSupplyInput,
+} from './exactSkuAllocation.js'
 
 const defaultAlertParams: AlertParams = {
   p0LeadDays: 7,
@@ -78,21 +78,6 @@ function replenishmentRequirementKey(
   input: Pick<ReplenishmentRequirementOutput, 'customerId' | 'warehouseId' | 'productId' | 'periodStart'>,
 ) {
   return `${input.customerId}::${input.warehouseId}::${input.productId}::${input.periodStart}`
-}
-
-function productFamilyFor(row: { productId: string; productFamily?: string }) {
-  return row.productFamily || row.productId
-}
-
-function acceptedProductsFor(demand: DemandInput) {
-  const values = [demand.productId, ...(demand.acceptedProductIds ?? [])]
-  const seen = new Set<string>()
-  return values.filter((productId) => {
-    const value = String(productId ?? '').trim()
-    if (!value || seen.has(value)) return false
-    seen.add(value)
-    return true
-  })
 }
 
 function addReplenishmentRequirement(
@@ -253,9 +238,9 @@ export function detectInventoryAlerts(
   return alerts
 }
 
-type MutableSupplyLot = SubstitutionSupplyInput & { remainingQtyTon: number }
+type MutableSupplyLot = ExactSkuSupplyInput & { remainingQtyTon: number }
 
-function supplyLotKey(sourceType: SubstitutionSupplyInput['sourceType'], sourceId: string) {
+function supplyLotKey(sourceType: ExactSkuSupplyInput['sourceType'], sourceId: string) {
   return `${sourceType}::${sourceId}`
 }
 
@@ -264,9 +249,9 @@ function roundedQuantity(value: number) {
 }
 
 export type SharedSupplyTimelineResult = {
-  allocations: SubstitutionAllocationLine[]
-  demandResults: SubstitutionDemandResult[]
-  orderResults: SubstitutionDemandResult[]
+  allocations: ExactSkuAllocationLine[]
+  demandResults: ExactSkuDemandResult[]
+  orderResults: ExactSkuDemandResult[]
   orderAlerts: AlertOutput[]
   endingBalanceByBucket: Map<string, number>
 }
@@ -277,10 +262,6 @@ export function simulateSharedSupplyTimeline(
 ): SharedSupplyTimelineResult {
   const lots: MutableSupplyLot[] = []
   const deficitByBucket = new Map<string, number>()
-  const familyByProduct = new Map<string, string>()
-  for (const row of [...input.inventories, ...input.shipments, ...input.demands]) {
-    familyByProduct.set(row.productId, productFamilyFor(row))
-  }
   for (const inventory of input.inventories) {
     const quantity = inventory.availableQtyTon
     if (quantity < 0) {
@@ -296,7 +277,6 @@ export function simulateSharedSupplyTimeline(
       sourceType: 'current_inventory',
       warehouseId: inventory.warehouseId,
       productId: inventory.productId,
-      productFamily: productFamilyFor(inventory),
       availableDate: input.today,
       qtyTon: quantity,
       remainingQtyTon: quantity,
@@ -309,15 +289,15 @@ export function simulateSharedSupplyTimeline(
     ...futureOrders.map((order) => order.outboundDate),
     ...input.demands.map((demand) => demand.demandDate),
   ])].sort()
-  const allocations: SubstitutionAllocationLine[] = []
-  const demandResults: SubstitutionDemandResult[] = []
-  const orderResults: SubstitutionDemandResult[] = []
+  const allocations: ExactSkuAllocationLine[] = []
+  const demandResults: ExactSkuDemandResult[] = []
+  const orderResults: ExactSkuDemandResult[] = []
   const orderAlerts: AlertOutput[] = []
 
   const currentSupplies = () => lots.flatMap((lot) => lot.remainingQtyTon > 0.000001
     ? [{ ...lot, qtyTon: lot.remainingQtyTon }]
     : [])
-  const applyAllocations = (rows: SubstitutionAllocationLine[]) => {
+  const applyAllocations = (rows: ExactSkuAllocationLine[]) => {
     const lotByKey = new Map(lots.map((lot) => [supplyLotKey(lot.sourceType, lot.sourceId), lot]))
     for (const allocation of rows) {
       const lot = lotByKey.get(supplyLotKey(allocation.sourceType, allocation.sourceId))
@@ -344,7 +324,6 @@ export function simulateSharedSupplyTimeline(
         sourceType: 'shipment',
         warehouseId: shipment.warehouseId,
         productId: shipment.productId,
-        productFamily: productFamilyFor(shipment),
         availableDate: shipment.expectedAvailableDate,
         qtyTon: quantity,
         remainingQtyTon: quantity,
@@ -353,18 +332,15 @@ export function simulateSharedSupplyTimeline(
 
     const ordersForDate = futureOrders.filter((order) => order.outboundDate === eventDate)
     if (ordersForDate.length) {
-      const orderReplay = planSubstitutableAllocation({
-        today: input.today,
+      const orderReplay = planExactSkuAllocation({
         supplies: currentSupplies(),
         demands: ordersForDate.map((order) => ({
           id: order.id,
           customerId: order.customerId,
           warehouseId: order.warehouseId,
-          requestedProductId: order.productId,
-          productFamily: order.productFamily ?? familyByProduct.get(order.productId) ?? order.productId,
+          productId: order.productId,
           demandDate: order.outboundDate,
           qtyTon: Math.max(order.quantityTon, 0),
-          acceptedProductIds: [order.productId],
         })),
       })
       applyAllocations(orderReplay.allocations)
@@ -390,18 +366,15 @@ export function simulateSharedSupplyTimeline(
 
     const demandsForDate = input.demands.filter((demand) => demand.demandDate === eventDate)
     if (demandsForDate.length) {
-      const planReplay = planSubstitutableAllocation({
-        today: input.today,
+      const planReplay = planExactSkuAllocation({
         supplies: currentSupplies(),
         demands: demandsForDate.map((demand) => ({
           id: demand.id,
           customerId: demand.customerId,
           warehouseId: demand.warehouseId,
-          requestedProductId: demand.productId,
-          productFamily: productFamilyFor(demand),
+          productId: demand.productId,
           demandDate: demand.demandDate,
           qtyTon: demand.quantityTon * (1 + demand.safetyStockRatio / 100),
-          acceptedProductIds: acceptedProductsFor(demand),
         })),
       })
       applyAllocations(planReplay.allocations)
@@ -435,7 +408,7 @@ export function calculateAllocationPlan(input: CalculationInput): CalculationRes
   const params = input.params ?? defaultAlertParams
   const planner = simulateSharedSupplyTimeline(input, params)
   alerts.push(...planner.orderAlerts)
-  const plannerAllocationsByDemand = new Map<string, SubstitutionAllocationLine[]>()
+  const plannerAllocationsByDemand = new Map<string, ExactSkuAllocationLine[]>()
   for (const allocation of planner.allocations) {
     const list = plannerAllocationsByDemand.get(allocation.demandId) ?? []
     list.push(allocation)
@@ -509,7 +482,6 @@ export function calculateAllocationPlan(input: CalculationInput): CalculationRes
     }
 
     if (remaining > 0.0001) {
-      const substituteText = acceptedProductsFor(demand).filter((productId) => productId !== demand.productId)
       const shortage: ShortageOutput = {
         demandId: demand.id,
         customerId: demand.customerId,
@@ -522,9 +494,7 @@ export function calculateAllocationPlan(input: CalculationInput): CalculationRes
         affectedWarehouseId: demand.warehouseId,
         reason: allocated > 0 ? '当前库存 + 船期安排不足' : '当前库存不足',
         riskLevel: riskLevel(input.today, demand.demandDate, params),
-        suggestedAction: substituteText.length
-          ? `补充船期安排或启用备选 SKU：${substituteText.join('、')}`
-          : '补充船期安排或人工调整分配',
+        suggestedAction: '补充船期安排或人工调整分配',
       }
       shortages.push(shortage)
       alerts.push({

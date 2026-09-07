@@ -340,7 +340,7 @@ function compareValues(left: Record<string, TableValue>, right: Record<string, T
 }
 
 export const defaultSupplyDemandSort: SupplyDemandSort[] = [
-  { field: 'earliestStockoutDate', direction: 'asc' }, { field: 'nearestRiskLevel', direction: 'asc' }, { field: 'lowestProjectedBalanceQtyTon', direction: 'asc' },
+  { field: 'earliestStockoutDate', direction: 'asc' }, { field: 'lowestProjectedBalanceQtyTon', direction: 'asc' },
 ]
 const groupFields = new Set(['warehouseName', 'productName', 'productFamily', 'specification', 'periodLabel'])
 const groupSortFields = new Set(['label', 'comboCount', 'recordCount', 'riskComboCount', 'stockoutComboCount', 'earliestStockoutDate', 'openAlertCount', 'lowestBalanceQtyTon'])
@@ -366,12 +366,13 @@ export function summarizeSupplyDemand(items: SupplyDemandItem[], dataset: Supply
       if (alertById.get(id)?.status === 'open') alertIds.add(id)
       if (alertById.get(id)?.status === 'open' && !alertById.get(id)?.affectedDate) undatedIds.add(id)
     }
-    let risk = row.dataStatus !== 'complete' || [...rowAlerts].some((id) => alertById.get(id)?.status === 'open')
+    let risk = false
     for (const cell of cells) {
       if (!cell) continue
-      if (['critical', 'risk', 'warning', 'missing'].includes(cell.status) || cell.openAlertCount > 0) risk = true
+      if (['warning', 'risk', 'critical'].includes(cell.status)) risk = true
       for (const id of cell.alertIds) if (alertById.get(id)?.status === 'open') alertIds.add(id)
       if (cell.intraPeriodStockoutDate) {
+        risk = true
         stockoutKeys.add(row.rowKey)
         if (!earliest || cell.intraPeriodStockoutDate < earliest) earliest = cell.intraPeriodStockoutDate
       }

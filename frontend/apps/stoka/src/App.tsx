@@ -97,7 +97,6 @@ const WORKBENCH_SUBVIEWS: Array<{ id: WorkbenchSubview; label: string }> = [
   { id: 'overview', label: '总览' },
   { id: 'matrix', label: '矩阵' },
   { id: 'supply_demand_table', label: '供需明细表' },
-  { id: 'shortage_processing', label: '补货处理' },
 ]
 
 function stokaRoleLabel(role: string | undefined) {
@@ -324,7 +323,7 @@ function StokaWorkspace({
   const activeNavView = activeWorkspaceView === 'sku_trend' ? 'full_matrix' : activeWorkspaceView
   const canOpenInventoryTimeline = hasStokaPermission(user, 'workbench.sku_timeline.read', ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'])
   const workbenchSubviewOptions = useMemo(
-    () => WORKBENCH_SUBVIEWS
+    () => (canAccessWorkbenchSubview('overview', user) ? WORKBENCH_SUBVIEWS : [{ id: 'shortage_processing' as const, label: '总览' }])
       .filter(({ id }) => canAccessWorkbenchSubview(id, user))
       .map(({ id, label }) => ({ value: id, label })),
     [user],
@@ -527,6 +526,14 @@ function StokaWorkspace({
       case 'shortage_processing':
         return (
           <Suspense fallback={<PageLoadingFallback />}>
+            {canAccessWorkbenchSubview('overview', user) ? (
+              <Button onClick={() => {
+                setWorkbenchSubview('overview')
+                setAnalysisContext({})
+                replaceSearchParams({ sdtContext: null })
+                setWorkbenchSyncStatus(null)
+              }}>返回总览</Button>
+            ) : null}
             <ResultPage
               data={data}
               embedded
@@ -581,7 +588,7 @@ function StokaWorkspace({
         title="全盘透视"
         label="工作台视角"
         options={workbenchSubviewOptions}
-        value={workbenchSubview}
+        value={workbenchSubview === 'shortage_processing' && canAccessWorkbenchSubview('overview', user) ? 'overview' : workbenchSubview}
         onChange={(nextSubview) => {
           if (workbenchSubview !== nextSubview) {
             setAnalysisContext({})

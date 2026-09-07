@@ -437,10 +437,13 @@ function buildCellsForPeriod(data: Awaited<ReturnType<typeof loadCoverageData>>,
 
   const alertCounts = new Map<string, { open: number; total: number }>()
   for (const alert of data.alerts) {
+    if (alert.alert_type === 'overstock') continue
     const affectedDate = dateOnly(alert.affected_date)
     if (affectedDate && (affectedDate < period.start || affectedDate > period.end)) continue
     const key = lensKey(lens, alert)
     if (!key.replace(/:/g, '')) continue
+    // Order-only demand is represented by the current calculation's shortage
+    // alert.  It is a coverage input; unrelated alerts never affect quantities.
     if (alert.alert_type === 'order_coverage_shortage') {
       const group = ensure(key, groupMeta(lens, alert))
       const affectedQtyTon = toNumber(alert.affected_qty_ton)
@@ -780,6 +783,7 @@ export async function getCoveragePeriodDetail(pool: Queryable, lens: CoverageLen
   const replenishmentRequirements = data.requirements.filter((row) => overlaps(row.period_start, row.period_end, period))
   const alerts = data.alerts.filter((row) => {
     if (row.status !== 'open') return false
+    if (row.alert_type === 'overstock') return false
     const affectedDate = dateOnly(row.affected_date)
     return !affectedDate || (affectedDate >= period.start && affectedDate <= period.end)
   })
@@ -820,6 +824,7 @@ export async function getCoverageDrill(pool: Queryable, lens: CoverageLens, quer
   const replenishmentRequirements = data.requirements.filter((row) => matches(row as unknown as Record<string, unknown>) && overlaps(row.period_start, row.period_end, period))
   const alerts = data.alerts.filter((row) => {
     if (row.status !== 'open') return false
+    if (row.alert_type === 'overstock') return false
     const affectedDate = dateOnly(row.affected_date)
     if (affectedDate && (affectedDate < period.start || affectedDate > period.end)) return false
     if (lens === 'warehouse_product') {

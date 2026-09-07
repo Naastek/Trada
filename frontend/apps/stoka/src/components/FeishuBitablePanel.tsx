@@ -1,5 +1,5 @@
 import { HelpTip } from '@trada/ui/surfaces'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { MotionSurface } from '@trada/ui/motion'
 import { AlertTriangle, ChevronDown, RefreshCw, Save, Settings2, Table2, Unplug } from 'lucide-react'
@@ -29,6 +29,7 @@ import {
   FEISHU_SETTINGS_DRAFT_SAVE_DELAY_MS,
   feishuSettingsDraftSections,
   panelHasFeishuDraft,
+  pruneRefreshedFeishuDraft,
   readFeishuSettingsDraft,
   writeFeishuSettingsDraft,
 } from '../feishuBitableDraft'
@@ -521,20 +522,22 @@ export function FeishuBitablePanel({
   })
   const persistDraftNowRef = useRef<() => void>(() => undefined)
 
-  formRef.current = {
-    appId,
-    bitableAppToken,
-    planTableId,
-    orderTableId,
-    planMapping,
-    planProductMapping,
-    planCustomerMapping,
-    planWarehouseMapping,
-    orderMapping,
-    orderProductMapping,
-    orderCustomerMapping,
-    orderWarehouseMapping,
-  }
+  useLayoutEffect(() => {
+    formRef.current = {
+      appId,
+      bitableAppToken,
+      planTableId,
+      orderTableId,
+      planMapping,
+      planProductMapping,
+      planCustomerMapping,
+      planWarehouseMapping,
+      orderMapping,
+      orderProductMapping,
+      orderCustomerMapping,
+      orderWarehouseMapping,
+    }
+  })
 
   const refreshMasterData = useCallback(async () => {
     const [nextProducts, nextCustomers, nextWarehouses] = await Promise.all([
@@ -728,7 +731,7 @@ export function FeishuBitablePanel({
     const selectedField = planMapping.customer?.trim()
     const options = selectedField ? fieldOptionsForTable(status, planTableId, selectedField) : []
     const fromMapping = Object.keys(planCustomerMapping)
-    const fromIssues = (status?.lastSyncSummary?.mappingIssues ?? [])
+    const fromIssues = (selectedField && fieldNamesForTable(status, planTableId).includes(selectedField) ? [] : status?.lastSyncSummary?.mappingIssues ?? [])
       .filter((issue) => issue.table === 'plans')
       .map((issue) => {
         const match = issue.message.match(/客户“([^”]+)”无法匹配/)
@@ -742,7 +745,7 @@ export function FeishuBitablePanel({
     const selectedField = orderMapping.customer?.trim()
     const options = selectedField ? fieldOptionsForTable(status, orderTableId, selectedField) : []
     const fromMapping = Object.keys(orderCustomerMapping)
-    const fromIssues = (status?.lastSyncSummary?.mappingIssues ?? [])
+    const fromIssues = (selectedField && fieldNamesForTable(status, orderTableId).includes(selectedField) ? [] : status?.lastSyncSummary?.mappingIssues ?? [])
       .filter((issue) => issue.table === 'orders')
       .map((issue) => {
         const match = issue.message.match(/客户“([^”]+)”无法匹配/)
@@ -819,7 +822,7 @@ export function FeishuBitablePanel({
     writeFeishuSettingsDraft(draftOwnerId, next)
     setDraftSavedAt(next?.updatedAt ?? '')
   }, [canManage, draftOwnerId, status, variant])
-  persistDraftNowRef.current = persistDraftNow
+  useLayoutEffect(() => { persistDraftNowRef.current = persistDraftNow }, [persistDraftNow])
 
   useEffect(() => {
     if (variant !== 'settings' || !canManage || !draftOwnerId || !status || !persistReadyRef.current) return
@@ -1069,14 +1072,17 @@ export function FeishuBitablePanel({
     await probe()
   }
 
-  async function probe() {
+  const probe = useCallback(async () => {
+    persistDraftNow()
     setBusy(true)
     try {
       const payload = await postJson<unknown>('/api/feishu-bitable/probe', {})
       if (!isFeishuBitablePublicStatus(payload)) throw new Error('探测后未返回真实接入状态')
       persistReadyRef.current = false
       const remaining = readFeishuSettingsDraft(draftOwnerId)
-      applyStatus(payload, remaining)
+      const refreshedDraft = pruneRefreshedFeishuDraft(remaining, payload)
+      writeFeishuSettingsDraft(draftOwnerId, refreshedDraft)
+      applyStatus(payload, refreshedDraft)
       persistReadyRef.current = true
       await detectPendingMappings()
       dispatchToast(payload.mode === 'mock' ? '已读取本地 Mock 表结构，仍不是真实飞书接入。' : '已刷新飞书字段与选项，请手动匹配新增客户、产品和仓库。', payload.mode === 'mock' ? 'info' : 'success')
@@ -1086,22 +1092,24 @@ export function FeishuBitablePanel({
     } finally {
       setBusy(false)
     }
-  }
+  }, [applyStatus, detectPendingMappings, draftOwnerId, loadStatus, persistDraftNow])
 
-  const autoProbedRef = useRef(false)
+  const autoProbedRef = useRef('')
   useEffect(() => {
-    if (autoProbedRef.current || busy || loading) return
-    if (!status?.credentialsConfigured || !status?.bitableAppTokenConfigured) return
-    if (panel !== 'plan-mapping' && panel !== 'order-mapping') return
-    const currentTableId = panel === 'plan-mapping' ? planTableId : orderTableId
-    if (!currentTableId) return
-    const currentTable = status.discoveredTables?.find((t) => t.tableId === currentTableId)
-    const hasOptions = currentTable?.fields?.some((f) => (f.options?.length ?? 0) > 0)
-    if (!hasOptions) {
-      autoProbedRef.current = true
-      void probe()
+    if (panel !== 'plan-mapping' && panel !== 'order-mapping') {
+      autoProbedRef.current = ''
+      return
     }
-  }, [busy, loading, panel, planTableId, orderTableId, status])
+    if (!canManage || busy || loading) return
+    if (!status?.credentialsConfigured || !status?.bitableAppTokenConfigured) return
+    const currentTableId = panel === 'plan-mapping' ? planTableId : orderTableId
+    const savedTableId = status.tables[panel === 'plan-mapping' ? 'plans' : 'orders'].tableId
+    if (!currentTableId || currentTableId !== savedTableId || bitableAppToken || appId !== (status.appId ?? '')) return
+    const key = `${panel}:${currentTableId}`
+    if (autoProbedRef.current === key) return
+    autoProbedRef.current = key
+    void probe()
+  }, [appId, bitableAppToken, busy, canManage, loading, panel, planTableId, orderTableId, probe, status])
 
   const autoDetectedMappingsRef = useRef('')
   useEffect(() => {

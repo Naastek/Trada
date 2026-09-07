@@ -114,7 +114,7 @@ describe('effective inventory baseline', () => {
     expect(result.shipments).toEqual([expect.objectContaining({ id: 'SHIP-TODAY', quantityTon: 5 })])
   })
 
-  it('keeps warehouse and SKU buckets independent while preserving substitute allocations', () => {
+  it('keeps historical replay on the requested SKU even when a substitute is configured', () => {
     const result = replayEffectiveInventoryBaseline({
       runDate: '2026-09-04',
       inventories: [
@@ -131,8 +131,8 @@ describe('effective inventory baseline', () => {
     })
 
     expect(result.inventories.map((row) => [row.id, row.availableQtyTon])).toEqual([
-      ['INV-A', 0],
-      ['INV-B', 5],
+      ['INV-A', -15],
+      ['INV-B', 20],
       ['INV-OTHER-WH', 50],
     ])
   })
@@ -218,7 +218,7 @@ describe('effective inventory baseline', () => {
     expect(result.inventories[0]).toMatchObject({ availableQtyTon: -2, onHandQtyTon: 8 })
   })
 
-  it('replays ISO-week and daily plan models independently around a midweek substitute arrival', () => {
+  it('replays ISO-week and daily plan models independently without consuming a substitute arrival', () => {
     const rows: PlanSupplyInputRow[] = ['fixed', 'flex'].map((customer) => ({
       splitId: `SPLIT-${customer}`,
       planId: `PLAN-${customer}`,
@@ -270,7 +270,7 @@ describe('effective inventory baseline', () => {
       ['SKU-A', -70], ['SKU-B', 20],
     ])
     expect(dailyBaseline.inventories.map((row) => [row.productId, row.availableQtyTon])).toEqual([
-      ['SKU-A', -20], ['SKU-B', 10],
+      ['SKU-A', -30], ['SKU-B', 20],
     ])
 
     const isoFuture = calculateAllocationPlan({
@@ -283,7 +283,8 @@ describe('effective inventory baseline', () => {
     })
     expect(isoFuture.allocations).toEqual([])
     expect(isoFuture.shortages).toEqual([])
-    expect(dailyFuture.allocations.reduce((sum, row) => sum + row.allocatedQtyTon, 0)).toBe(10)
+    expect(dailyFuture.allocations).toEqual([])
+    expect(dailyFuture.shortages).not.toEqual([])
   })
 
   it('clips each bucket to D+1 before creating an ISO-week replay point', () => {

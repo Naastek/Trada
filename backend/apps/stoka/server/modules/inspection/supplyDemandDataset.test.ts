@@ -238,13 +238,13 @@ describe('loadSupplyDemandDataset', () => {
       dataStatus: 'dated',
       currentRunwayDays: 270,
       currentProjectedRunwayDays: 225,
-      hasRisk: true,
+      hasRisk: false,
     })
     // The 2026-06-15 order is applied once from D; events are not replayed from the older report date.
     expect(row.cells.near).toMatchObject({
       openingBalanceQtyTon: 65,
       projectedBalanceQtyTon: 30,
-      status: 'warning',
+      status: 'covered',
     })
     expect(inventorySource.facts).toEqual(expect.arrayContaining([
       { label: '库存截止日', value: '2026-06-13' },
@@ -282,7 +282,7 @@ describe('loadSupplyDemandDataset', () => {
       uncoveredPlannedQtyTon: 0,
       inboundQtyTon: 0,
       projectedBalanceQtyTon: 70,
-      status: 'warning',
+      status: 'covered',
     })
     expect(row.cells.next).toMatchObject({
       isInventoryBaseline: undefined,
@@ -290,6 +290,50 @@ describe('loadSupplyDemandDataset', () => {
       projectedBalanceQtyTon: 70,
     })
     expect(dataset.sources.some((source) => source.id === 'ORDER-PRE')).toBe(false)
+  })
+
+  it('keeps a known end-of-day baseline visible when the following inbound forecast is unavailable', async () => {
+    const pool = await createTestPool()
+    await pool.query('delete from shipment_schedule_lines')
+    await pool.query('delete from shipment_schedule_snapshots')
+    const baselinePeriods: SupplyDemandPeriod[] = [
+      { key: 'baseline', label: '盘点日', start: '2026-06-15', end: '2026-06-15' },
+      { key: 'next', label: '次日', start: '2026-06-16', end: '2026-06-16' },
+    ]
+
+    const dataset = await loadSupplyDemandDataset(pool, query({ from: '2026-06-15', to: '2026-06-16' }), baselinePeriods, '2026-06-15')
+    const row = dataset.rows.find((candidate) => candidate.rowKey === 'PROD-1::WH-1')!
+
+    expect(row.forecastUnavailableReason).toBe('缺少当前在途快照，无法完整推演库存余额')
+    expect(row.cells.baseline).toMatchObject({ isInventoryBaseline: true, projectedBalanceQtyTon: 70, status: 'covered' })
+    expect(row.cells.next).toMatchObject({ projectedBalanceQtyTon: null, status: 'missing' })
+  })
+
+  it('grades each period by the observed distance to the first future negative daily balance', async () => {
+    const pool = await createTestPool()
+    await pool.query(`insert into actual_pickups
+      (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
+      values ('ORDER-FUTURE-STOCKOUT', 'CUST-1', 'WH-1', 'PROD-1', '2026-07-17', 200, 20000, 'posted', 'feishu')`)
+    const forecastPeriods: SupplyDemandPeriod[] = [
+      { key: 'warning', label: '提前 30 天', start: '2026-06-17', end: '2026-07-02' },
+      { key: 'risk', label: '提前 14 天', start: '2026-07-03', end: '2026-07-09' },
+      { key: 'critical', label: '提前 7 天', start: '2026-07-10', end: '2026-07-16' },
+      { key: 'stockout', label: '断货日', start: '2026-07-17', end: '2026-07-17' },
+    ]
+
+    const dataset = await loadSupplyDemandDataset(pool, query({ to: '2026-07-17' }), forecastPeriods, '2026-06-15')
+    const row = dataset.rows.find((candidate) => candidate.rowKey === 'PROD-1::WH-1')!
+
+    expect(row.cells.warning.status).toBe('warning')
+    expect(row.cells.risk.status).toBe('risk')
+    expect(row.cells.critical.status).toBe('critical')
+    expect(row.cells.stockout).toMatchObject({ status: 'critical', intraPeriodStockoutDate: '2026-07-17' })
+    expect(row).toMatchObject({
+      earliestRiskDate: '2026-06-17',
+      earliestStockoutDate: '2026-07-17',
+      nearestRiskLevel: 'P1',
+      hasRisk: true,
+    })
   })
 
   it.each([
@@ -307,7 +351,7 @@ describe('loadSupplyDemandDataset', () => {
       dataStatus: 'missing',
       currentRunwayDays: null,
       lowestProjectedBalanceQtyTon: null,
-      hasRisk: true,
+      hasRisk: false,
     })
     expect(row.cells.near).toMatchObject({
       openingBalanceQtyTon: null,
@@ -333,7 +377,7 @@ describe('loadSupplyDemandDataset', () => {
       replayedUntil: '2026-06-15',
       forecastUnavailableReason: '缺少当前在途快照，无法完整推演库存余额',
       currentProjectedRunwayDays: null,
-      hasRisk: true,
+      hasRisk: false,
     })
     expect(row.cells.near).toMatchObject({
       openingBalanceQtyTon: null,
@@ -358,7 +402,7 @@ describe('loadSupplyDemandDataset', () => {
       replayedUntil: null,
       forecastUnavailableReason: '库存截止日距业务日超过 366 天，超出历史推演上限',
       dataStatus: 'dated',
-      hasRisk: true,
+      hasRisk: false,
     })
     expect(row.cells.near.status).toBe('missing')
   })
@@ -388,7 +432,7 @@ describe('loadSupplyDemandDataset', () => {
       dataStatus: 'mixed_dates',
       currentRunwayDays: null,
       lowestProjectedBalanceQtyTon: null,
-      hasRisk: true,
+      hasRisk: false,
     })
     expect(row.cells.near).toMatchObject({
       openingBalanceQtyTon: null,
@@ -421,7 +465,7 @@ describe('loadSupplyDemandDataset', () => {
       dataStatus: 'missing',
       openAlertCount: 1,
       undatedAlertCount: 1,
-      hasRisk: true,
+      hasRisk: false,
     })
     expect(missing.cells.near).toMatchObject({ status: 'missing', openAlertCount: 0, alertIds: [] })
     const noRecords = dataset.rows.find((row) => row.warehouseId === 'WH-EMPTY')!
@@ -431,7 +475,7 @@ describe('loadSupplyDemandDataset', () => {
       dailyConsumptionQtyTon: 0,
       consumptionSource: 'none',
       currentRunwayDays: null,
-      hasRisk: true,
+      hasRisk: false,
     })
     expect(noRecords.cells.near.status).toBe('none')
     const zeroInventory = dataset.rows.find((row) => row.warehouseId === 'WH-ZERO')!
@@ -441,6 +485,32 @@ describe('loadSupplyDemandDataset', () => {
       dataStatus: 'complete',
     })
     expect(zeroInventory.cells.near.openingBalanceQtyTon).toBe(0)
+  })
+
+  it('keeps an open overstock alert as trace data without turning a covered daily projection into supply risk', async () => {
+    const pool = await createTestPool()
+    await pool.query(`insert into alerts
+      (id, plan_model, alert_type, risk_level, customer_id, warehouse_id, product_id,
+       affected_qty_ton, affected_date, reason, suggested_action, status)
+      values ('ALERT-OVERSTOCK', 'daily_linear', 'overstock', 'P0', 'CUST-1', 'WH-1', 'PROD-1',
+       100, '2026-06-17', '库存周转偏慢', '暂不处理', 'open')`)
+
+    const dataset = await loadSupplyDemandDataset(pool, query(), periods, '2026-06-15')
+    const row = dataset.rows.find((candidate) => candidate.rowKey === 'PROD-1::WH-1')!
+
+    expect(row.cells.near).toMatchObject({
+      status: 'covered',
+      openAlertCount: 1,
+      alertTypes: ['overstock'],
+      alertRiskLevel: 'P0',
+    })
+    expect(row).toMatchObject({
+      openAlertCount: 1,
+      earliestRiskDate: null,
+      earliestStockoutDate: null,
+      nearestRiskLevel: null,
+      hasRisk: false,
+    })
   })
 
   it('uses the shared weekly plan point once and does not multiply the saved amplification twice', async () => {
