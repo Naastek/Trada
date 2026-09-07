@@ -430,6 +430,31 @@ describe('Workbench', () => {
     expect(await screen.findByText('已提交飞书审批，工作台已清空。可在“审批进展”查看后续状态。')).toBeInTheDocument()
   })
 
+  it('keeps a returned approval revision editable and resubmits it through its original Feishu connection', async () => {
+    const revisionBatch: Batch = { ...batch, id: 'revision-batch', feishuRevision: { sourceSubmissionId: 'submission-1', connectionId: 'original-connection', serialNumber: '202601010001', returnReason: '请拆分招待费' } }
+    const revisionItem = { ...autoItem, batch_id: revisionBatch.id }
+    const preview = { batchId: revisionBatch.id, batchUpdatedAt: revisionBatch.updated_at, connectionId: 'original-connection', connectionName: '原飞书主体', connectionRevision: 2, reimbursementPerson: 'Operator', totalAmountCents: 4800, invoiceCount: 1, summary: '报销人：Operator', details: [], submitMode: 'review' as const, accountOptionId: 'bank-option', accountBindingKey: 'account-v1', feishuUserId: 'feishu-operator', feishuUserName: '飞书操作员', attachments: ['报销明细.xlsx'], itineraryAttachments: [], connectFields: [], pdfExportSettings: { separator: '/', fields: ['sequence', 'filename', 'category', 'amount'] as const }, pdfExportSettingsRevision: 'pdf-v1', exportDate: '2026-08-01' }
+    api.fetchBatches.mockResolvedValue({ batches: [revisionBatch] })
+    api.fetchBatch.mockResolvedValue({ batch: revisionBatch, items: [revisionItem], exceptions: [] })
+    api.previewFeishuSubmission.mockResolvedValue(preview)
+    api.submitFeishuApproval.mockResolvedValue({ instanceCode: 'instance-revision', status: 'submitted', duplicate: false, localAuditPending: false })
+    render(<ToastProvider eventName={EXPENSES_TOAST_EVENT}><Workbench activeBatchId={revisionBatch.id} categories={['交通费', '招待费']} /></ToastProvider>)
+
+    await screen.findByRole('button', { name: '重新提交原飞书审批' })
+    expect(document.querySelector('.workbench-revision-banner')).toHaveTextContent('请拆分招待费')
+    fireEvent.click(screen.getByRole('button', { name: '重新提交原飞书审批' }))
+    expect(await screen.findByRole('heading', { name: '重新提交前核对发票' })).toBeInTheDocument()
+    expect(api.previewFeishuSubmission).toHaveBeenCalledWith(revisionBatch.id, 'original-connection')
+    expect(api.fetchFeishuStatus).not.toHaveBeenCalled()
+    expect(screen.getAllByRole('status').some((element) => element.textContent?.includes('沿原审批重新提交，飞书主体和审批流程保持不变。'))).toBe(true)
+    expect(screen.queryByRole('combobox', { name: '选择本次飞书主体' })).not.toBeInTheDocument()
+    loadReviewPreview()
+    fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
+    fireEvent.click(screen.getByRole('button', { name: '确认并重新提交原审批' }))
+    await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(revisionBatch.id, { ...preview, connectionId: 'original-connection', reviewedItemIds: [revisionItem.id] }))
+    expect(await screen.findByText('已重新提交原飞书审批，工作台已清空。可在“审批进展”查看后续状态。')).toBeInTheDocument()
+  })
+
   it('selects the newest reusable Feishu connect choice and unlocks submission in automatic mode', async () => {
     const preview = {
       batchId: batch.id,

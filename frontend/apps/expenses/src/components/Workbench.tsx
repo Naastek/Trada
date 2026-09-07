@@ -82,7 +82,8 @@ function formatBatchTime(value: string) { const date = new Date(value); return N
 function defaultBatchTitle(date = new Date()) { const pad = (value: number) => String(value).padStart(2, '0'); return `报销批次 ${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}` }
 function formatAmount(cents?: number | null) { return cents == null ? '待补充' : new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' }).format(cents / 100) }
 function totalAmount(items: BatchItem[]) { return visibleItems(items).reduce((total, item) => total + (item.amount_cents ?? 0), 0) }
-function feishuSubmissionMessage(result: { instanceCode: string; duplicate: boolean; localAuditPending: boolean }) {
+function feishuSubmissionMessage(result: { instanceCode: string; duplicate: boolean; localAuditPending: boolean }, isRevision = false) {
+  if (isRevision) return result.localAuditPending ? '原飞书审批已重新提交，工作台已清空；内部记录正在自动补齐，请稍后到“审批进展”查看。' : '已重新提交原飞书审批，工作台已清空。可在“审批进展”查看后续状态。'
   if (result.localAuditPending) return '飞书审批已提交，工作台已清空；内部记录正在自动补齐，请稍后到“审批进展”查看。'
   return result.duplicate ? '该笔报销已提交飞书，工作台已清空。可在“审批进展”查看状态。' : '已提交飞书审批，工作台已清空。可在“审批进展”查看后续状态。'
 }
@@ -801,12 +802,17 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     const toastId = dispatchExpensesToast('正在加载飞书提交信息…', 'loading', { durationMs: null })
     setFeishuSubmitting(true); setError(''); setFeishuPreviewLoading(true)
     try {
-      const status = await fetchFeishuStatus()
-      const linkedConnectionIds = new Set(status.identities.map((identity) => identity.connectionId))
-      const eligible = status.connections.filter((connection) => connection.enabled && linkedConnectionIds.has(connection.id))
-      if (!eligible.length) throw new Error('当前没有可用的飞书主体。请先匹配飞书账号后再提交。')
-      const connectionId = status.defaultConnectionId && eligible.some((connection) => connection.id === status.defaultConnectionId) ? status.defaultConnectionId : ''
-      if (!connectionId) throw new Error('默认飞书主体不可用。请先在“我的飞书”选择一个已启用且已匹配账号的主体。')
+      const revision = data.batch.feishuRevision
+      let connectionId = revision?.connectionId ?? ''
+      let eligible: FeishuConnection[] = []
+      if (!revision) {
+        const status = await fetchFeishuStatus()
+        const linkedConnectionIds = new Set(status.identities.map((identity) => identity.connectionId))
+        eligible = status.connections.filter((connection) => connection.enabled && linkedConnectionIds.has(connection.id))
+        if (!eligible.length) throw new Error('当前没有可用的飞书主体。请先匹配飞书账号后再提交。')
+        connectionId = status.defaultConnectionId && eligible.some((connection) => connection.id === status.defaultConnectionId) ? status.defaultConnectionId : ''
+        if (!connectionId) throw new Error('默认飞书主体不可用。请先在“我的飞书”选择一个已启用且已匹配账号的主体。')
+      }
       const preview = await previewFeishuSubmission(data.batch.id, connectionId)
       if (requestSequence !== feishuPreviewRequestSequence.current) return
       if (preview.connectionId !== connectionId) throw new Error('飞书主体已变化，请重新加载提交信息。')
@@ -833,7 +839,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     }
   }
   async function changeSubmissionConnection(connectionId: string) {
-    if (!data || !connectionId || feishuSubmitting) return
+    if (!data || data.batch.feishuRevision || !connectionId || feishuSubmitting) return
     feishuConnectionIdRef.current = connectionId
     setFeishuConnectionId(connectionId); setFeishuSubmitError(''); setFeishuCompanyOptionId(''); setFeishuConnectSelections({}); setFeishuWorkflowValues({})
     await refreshSubmissionReviewPreview(data.batch.id, connectionId, '加载所选飞书主体的提交信息失败')
@@ -900,14 +906,15 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   async function confirmFeishuSubmission(reviewedItemIds: string[]) {
     if (!data || !feishuPreview || feishuSubmitting) return
     if (feishuPreview.connectionId !== feishuConnectionId) { setFeishuSubmitError('飞书主体已变化，请重新加载提交信息。'); return }
-    const toastId = dispatchExpensesToast('正在提交飞书审批…', 'loading', { durationMs: null })
+    const isRevision = Boolean(data.batch.feishuRevision)
+    const toastId = dispatchExpensesToast(isRevision ? '正在重新提交原飞书审批…' : '正在提交飞书审批…', 'loading', { durationMs: null })
     setFeishuSubmitting(true); setFeishuSubmitError('')
     try {
       const reimbursementPurpose = feishuReimbursementPurpose.trim()
       const submission = { ...feishuPreview, connectionId: feishuConnectionId, reviewedItemIds, ...(reimbursementPurpose ? { reimbursementPurpose } : {}), ...(feishuPreview.companyField ? { companyOptionId: feishuCompanyOptionId } : {}), ...(feishuPreview.workflowFields?.length ? { workflowValues: feishuWorkflowValues } : {}), ...(feishuPreview.connectFields.length ? { connectSelections: feishuConnectSelections } : {}) }
       const result = await submitFeishuApproval(data.batch.id, submission)
       const submittedBatchId = data.batch.id
-      const successMessage = feishuSubmissionMessage(result)
+      const successMessage = feishuSubmissionMessage(result, isRevision)
       setFeishuPreview(null)
       setBatches((current) => current.filter((batch) => batch.id !== submittedBatchId))
       activeBatchIdRef.current = null
@@ -962,7 +969,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   }
   const restoringBatch = Boolean(targetBatchId && data?.batch.id !== targetBatchId)
   const overviewStatus = readOnlyApproval
-    ? { tone: readOnlyApproval.status === 'approved' ? 'ready' : readOnlyApproval.status === 'pending' ? 'neutral' : 'attention', title: { pending: '飞书审批中', approved: '飞书已通过', rejected: '飞书已拒绝', canceled: '飞书已撤销' }[readOnlyApproval.status], detail: '这是提交时的只读报销快照。' }
+    ? { tone: readOnlyApproval.status === 'approved' ? 'ready' : readOnlyApproval.status === 'pending' ? 'neutral' : 'attention', title: { pending: '飞书审批中', approved: '飞书已通过', rejected: '飞书已拒绝', canceled: '飞书已撤销', returned: '飞书退回待修改' }[readOnlyApproval.status], detail: '这是提交时的只读报销快照。' }
     : !data && !restoringBatch && files.length === 0 && itineraryFiles.length === 0
     ? { tone: 'neutral', title: '等待添加发票', detail: '' }
     : workbenchSubmitRequirements.length
@@ -999,15 +1006,15 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     <h2 className="sr-only">上传发票与其他附件</h2>
     <section className="workbench-overview" aria-labelledby="workbench-title">
       <div className="workbench-overview__primary">
-        <div className="workbench-overview__identity">{readOnlyApproval ? <span>审批记录 · 只读</span> : null}<h2 id="workbench-title">{data ? batchLabel(data.batch) : restoringBatch ? '正在恢复报销批次' : '新报销批次'}</h2></div>
+        <div className="workbench-overview__identity">{readOnlyApproval ? <span>审批记录 · 只读</span> : data?.batch.feishuRevision ? <span>退回修改{data.batch.feishuRevision.serialNumber ? ` · 编号 ${data.batch.feishuRevision.serialNumber}` : ''}</span> : null}<h2 id="workbench-title">{data ? batchLabel(data.batch) : restoringBatch ? '正在恢复报销批次' : '新报销批次'}</h2></div>
         <div className={`workbench-readiness workbench-readiness--${overviewStatus.tone}`} role="status">{overviewStatus.tone === 'attention' ? <AlertTriangle aria-hidden="true" size={16} /> : <CheckCircle2 aria-hidden="true" size={16} />}<span><strong>{overviewStatus.title}</strong>{overviewStatus.detail ? <small>{overviewStatus.detail}</small> : null}</span></div>
       </div>
       <dl className="workbench-summary"><div><dt>发票</dt><dd>{exportItems.length} 张</dd></div><div><dt>金额</dt><dd>{formatAmount(totalAmount(exportItems))}</dd></div><div><dt>待处理</dt><dd>{reviewRequiredCount} 项</dd></div></dl>
-      {readOnlyApproval ? <div className="workbench-readonly-banner" role="status"><span><strong>正在查看已提交报销</strong><small>审批状态：{{ pending: '审批中', approved: '已通过', rejected: '已拒绝', canceled: '已撤销' }[readOnlyApproval.status]}。此处仅供核对，不能修改或再次提交。</small></span><Button onClick={onCloseReadOnly}>返回审批进展</Button></div> : <div className="workbench-export-actions">
-        <div className="workbench-export-actions__primary"><Button aria-label="同时导出 Excel 和 PDF" disabled={exportBlocked} icon={<Download size={15} />} onClick={() => void downloadBoth()}>{downloading === 'both' ? '正在导出两个文件…' : '导出 Excel + PDF'}</Button><Button aria-label="提交飞书费用报销" disabled={exportBlocked || feishuSubmitting} icon={<Send size={15} />} variant="primary" onClick={() => void submitToFeishu()}>{feishuSubmitting ? '正在提交飞书…' : '提交飞书审批'}</Button></div>
+      {readOnlyApproval ? <div className="workbench-readonly-banner" role="status"><span><strong>正在查看已提交报销</strong><small>审批状态：{{ pending: '审批中', approved: '已通过', rejected: '已拒绝', canceled: '已撤销', returned: '退回待修改' }[readOnlyApproval.status]}。此处仅供核对，不能修改或再次提交。</small></span><Button onClick={onCloseReadOnly}>返回审批进展</Button></div> : <>{data?.batch.feishuRevision ? <div className="workbench-revision-banner" role="status"><strong>退回意见</strong><small>{data.batch.feishuRevision.returnReason || '请修改报销资料，核对后重新提交原审批。'}</small></div> : null}<div className="workbench-export-actions">
+        <div className="workbench-export-actions__primary"><Button aria-label="同时导出 Excel 和 PDF" disabled={exportBlocked} icon={<Download size={15} />} onClick={() => void downloadBoth()}>{downloading === 'both' ? '正在导出两个文件…' : '导出 Excel + PDF'}</Button><Button aria-label={data?.batch.feishuRevision ? '重新提交原飞书审批' : '提交飞书费用报销'} disabled={exportBlocked || feishuSubmitting} icon={<Send size={15} />} variant="primary" onClick={() => void submitToFeishu()}>{feishuSubmitting ? data?.batch.feishuRevision ? '正在重新提交…' : '正在提交飞书…' : data?.batch.feishuRevision ? '重新提交原审批' : '提交飞书审批'}</Button></div>
         <div className="workbench-export-actions__utility"><Button aria-label="一键复制信息" disabled={exportBlocked || copying} icon={<Copy size={15} />} onClick={() => void copyReimbursementInfo()}>{copying ? '正在复制…' : '复制信息'}</Button><Button aria-label="收款账户设置" icon={<Settings size={15} />} onClick={() => void openReceiptAccountSettings()}>收款账户</Button></div>
         {reviewRequiredCount ? <button className="workbench-export-blocker" type="button" onClick={focusReview}><AlertTriangle aria-hidden="true" size={14} />{reviewRequiredLabel}</button> : null}
-      </div>}
+      </div></>}
     </section>
     {error ? <ErrorState message={error} action={authoritativeFetchFailed && data ? <Button onClick={() => void refreshBatch(data.batch.id)}>重试加载</Button> : <Button onClick={() => setError('')}>关闭</Button>} /> : null}
     {loading ? <LoadingState message="正在加载批次分类结果..." /> : null}
@@ -1057,7 +1064,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       {receiptAccountLoading ? <LoadingState message="正在加载收款账户设置..." /> : <TextAreaField id="receipt-account-value" label="报销款收款账户" maxLength={1000} rows={6} value={receiptAccountValue} onChange={setReceiptAccountValue} />}
       <ModalActions align="end"><Button disabled={receiptAccountLoading || receiptAccountSaving} icon={<Save size={15} />} variant="primary" onClick={() => void persistReceiptAccountSettings()}>{receiptAccountSaving ? '正在保存…' : '保存设置'}</Button><Button disabled={receiptAccountSaving} onClick={() => setReceiptAccountOpen(false)}>取消</Button></ModalActions>
     </Modal>
-    <SubmissionReviewModal batchId={data?.batch.id ?? ''} categories={categoryNames} companyOptionId={feishuCompanyOptionId} connectSelections={feishuConnectSelections} reimbursementPurpose={feishuReimbursementPurpose} workflowValues={feishuWorkflowValues} connectionId={feishuConnectionId} connections={feishuConnections} error={feishuSubmitError} items={exportItems} loadingConnection={feishuPreviewLoading} onClearError={() => setFeishuSubmitError('')} onClose={() => { if (!feishuSubmitting) { setFeishuPreview(null); setFeishuSubmitError(''); setFeishuReimbursementPurpose('') } }} onCompanyOptionChange={setFeishuCompanyOptionId} onConnectionChange={(connectionId) => void changeSubmissionConnection(connectionId)} onConnectSelectionChange={(selectionKey, value) => setFeishuConnectSelections((current) => ({ ...current, [selectionKey]: value }))} onReimbursementPurposeChange={setFeishuReimbursementPurpose} onWorkflowValueChange={(selectionKey, value) => setFeishuWorkflowValues((current) => ({ ...current, [selectionKey]: value }))} onRerecognize={rerecognizeSubmissionReviewItem} onSaveItem={saveSubmissionReviewItem} onSubmit={(reviewedItemIds) => void confirmFeishuSubmission(reviewedItemIds)} open={Boolean(feishuPreview && data)} preview={feishuPreview} submitting={feishuSubmitting} />
+    <SubmissionReviewModal batchId={data?.batch.id ?? ''} categories={categoryNames} companyOptionId={feishuCompanyOptionId} connectSelections={feishuConnectSelections} reimbursementPurpose={feishuReimbursementPurpose} workflowValues={feishuWorkflowValues} connectionId={feishuConnectionId} connections={feishuConnections} error={feishuSubmitError} isRevision={Boolean(data?.batch.feishuRevision)} revision={data?.batch.feishuRevision} items={exportItems} loadingConnection={feishuPreviewLoading} onClearError={() => setFeishuSubmitError('')} onClose={() => { if (!feishuSubmitting) { setFeishuPreview(null); setFeishuSubmitError(''); setFeishuReimbursementPurpose('') } }} onCompanyOptionChange={setFeishuCompanyOptionId} onConnectionChange={(connectionId) => void changeSubmissionConnection(connectionId)} onConnectSelectionChange={(selectionKey, value) => setFeishuConnectSelections((current) => ({ ...current, [selectionKey]: value }))} onReimbursementPurposeChange={setFeishuReimbursementPurpose} onWorkflowValueChange={(selectionKey, value) => setFeishuWorkflowValues((current) => ({ ...current, [selectionKey]: value }))} onRerecognize={rerecognizeSubmissionReviewItem} onSaveItem={saveSubmissionReviewItem} onSubmit={(reviewedItemIds) => void confirmFeishuSubmission(reviewedItemIds)} open={Boolean(feishuPreview && data)} preview={feishuPreview} submitting={feishuSubmitting} />
     {confirmDialog}
   </div>
 }

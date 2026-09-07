@@ -4,7 +4,7 @@ import { Button, IconButton } from '@trada/ui/controls'
 import { Field, SelectField, TextAreaField } from '@trada/ui/form'
 import { Modal } from '@trada/ui/surfaces'
 import { ErrorState, LoadingState } from '@trada/ui/states'
-import { batchItemFileUrl, batchItemReadablePreviewUrl, type BatchItem, type FeishuConnection, type FeishuConnectField, type FeishuPreview, type PdfExportField, type PdfExportSettings } from '../api/client'
+import { batchItemFileUrl, batchItemReadablePreviewUrl, type BatchItem, type BatchRevision, type FeishuConnection, type FeishuConnectField, type FeishuPreview, type PdfExportField, type PdfExportSettings } from '../api/client'
 import { InvoicePdfReview } from './InvoicePdfReview'
 
 type EditableField = 'category' | 'amount' | 'invoiceType' | 'taxAmount' | 'note' | null
@@ -73,6 +73,7 @@ export function SubmissionReviewModal({
   reimbursementPurpose,
   workflowValues,
   error,
+  isRevision = false,
   items,
   loadingConnection = false,
   onClose,
@@ -87,6 +88,7 @@ export function SubmissionReviewModal({
   onSubmit,
   open,
   preview,
+  revision,
   submitting,
 }: {
   batchId: string
@@ -98,6 +100,7 @@ export function SubmissionReviewModal({
   reimbursementPurpose: string
   workflowValues: Record<string, string>
   error: string
+  isRevision?: boolean
   items: BatchItem[]
   loadingConnection?: boolean
   onClose: () => void
@@ -112,6 +115,7 @@ export function SubmissionReviewModal({
   onSubmit: (reviewedItemIds: string[]) => void
   open: boolean
   preview: FeishuPreview | null
+  revision?: BatchRevision
   submitting: boolean
 }) {
   const [currentIndex, setCurrentIndex] = useState(0)
@@ -303,14 +307,17 @@ export function SubmissionReviewModal({
     }
   }
 
+  const reviewTitle = isRevision ? '重新提交前核对发票' : '提交前核对发票'
+  const submitLabel = isRevision ? '确认并重新提交原审批' : '确认并提交'
+  const loadingSubmitLabel = isRevision ? '正在重新提交…' : '正在提交…'
   const previewMatchesConnection = Boolean(preview && connectionId && preview.connectionId === connectionId)
   if (open && preview && currentItem && !previewMatchesConnection) {
     const selectedConnectionName = connections.find((connection) => connection.id === connectionId)?.name ?? '所选飞书主体'
-    return <Modal className="submission-review-modal" open title="提交前核对发票" onClose={onClose}>
+    return <Modal className="submission-review-modal" open title={reviewTitle} onClose={onClose}>
       <div className="submission-review">
         <section className="submission-review__connection" aria-label="本次飞书主体">
-          {connections.length > 1 ? <SelectField disabled={mutationsDisabled} emptyLabel="请选择本次飞书主体" label="本次飞书主体" options={connections.map((connection) => ({ value: connection.id, label: connection.name }))} required sortOptions={false} value={connectionId} onChange={onConnectionChange} /> : null}
-          <small role="status">当前选择：{selectedConnectionName}。正在读取对应审批流程。</small>
+          {!isRevision && connections.length > 1 ? <SelectField disabled={mutationsDisabled} emptyLabel="请选择本次飞书主体" label="本次飞书主体" options={connections.map((connection) => ({ value: connection.id, label: connection.name }))} required sortOptions={false} value={connectionId} onChange={onConnectionChange} /> : null}
+          <small role="status">{isRevision ? '沿原审批重新提交，飞书主体和审批流程保持不变。' : `当前选择：${selectedConnectionName}。正在读取对应审批流程。`}</small>
         </section>
         {error
           ? <ErrorState message={error} action={<Button onClick={onClearError}>关闭提示</Button>} />
@@ -319,11 +326,12 @@ export function SubmissionReviewModal({
     </Modal>
   }
 
-  return <Modal className="submission-review-modal" open={open && Boolean(preview)} title="提交前核对发票" onClose={onClose}>
+  return <Modal className="submission-review-modal" open={open && Boolean(preview)} title={reviewTitle} onClose={onClose}>
     {preview && currentItem ? <div className="submission-review">
       <section className="submission-review__connection" aria-label="本次飞书主体">
-        {connections.length > 1 ? <SelectField disabled={mutationsDisabled} emptyLabel="请选择本次飞书主体" label="本次飞书主体" options={connections.map((connection) => ({ value: connection.id, label: connection.name }))} required sortOptions={false} value={connectionId} onChange={onConnectionChange} /> : null}
-        {loadingConnection ? <small role="status">正在加载所选飞书主体…</small> : <div className="submission-review__connection-summary"><span>飞书主体：{preview.connectionName}</span><span>申请人：{preview.feishuUserName || '飞书账号名称未配置'}</span></div>}
+        {!isRevision && connections.length > 1 ? <SelectField disabled={mutationsDisabled} emptyLabel="请选择本次飞书主体" label="本次飞书主体" options={connections.map((connection) => ({ value: connection.id, label: connection.name }))} required sortOptions={false} value={connectionId} onChange={onConnectionChange} /> : null}
+        {loadingConnection ? <small role="status">正在加载所选飞书主体…</small> : <div className="submission-review__connection-summary"><span>飞书主体：{preview.connectionName}</span><span>申请人：{preview.feishuUserName || '飞书账号名称未配置'}</span>{isRevision ? <span>重新提交原审批{revision?.serialNumber ? ` · 编号 ${revision.serialNumber}` : ''}</span> : null}</div>}
+        {isRevision ? <div className="submission-review__revision-note" role="status"><small>沿原审批重新提交，飞书主体和审批流程保持不变。</small>{revision?.returnReason ? <small>退回意见：{revision.returnReason}</small> : null}</div> : null}
       </section>
       <section aria-label="预览与提交操作" className="submission-review__preview-controls">
         <header className="submission-review__toolbar">
@@ -341,7 +349,7 @@ export function SubmissionReviewModal({
           <div className="submission-review__invoice-dots" aria-label="发票复核进度">{orderedItems.map((item, index) => <button aria-label={`查看第 ${index + 1} 张发票：${item.original_filename}`} className={index === currentIndex ? 'is-current' : reviewedIds.has(item.id) ? 'is-reviewed' : ''} key={item.id} type="button" onClick={() => { if (!dirty) setCurrentIndex(index); else setLocalError('请先保存或撤销当前字段修改，再切换发票。') }}>{reviewedIds.has(item.id) ? <Check aria-hidden="true" size={12} /> : index + 1}</button>)}</div>
           <div>
             <Button disabled={dirty || mutationsDisabled || previewStatus !== 'ready' || currentTaxMissing || reviewedIds.has(currentItem.id)} icon={<Check size={14} />} onClick={confirmCurrent}>{reviewedIds.has(currentItem.id) ? '本张已核对' : currentTaxMissing ? '请先补充税额' : previewStatus === 'loading' ? '正在加载票面…' : previewStatus === 'error' ? '票面预览失败' : currentIndex === orderedItems.length - 1 ? '确认本张无误' : '确认本张并查看下一张'}</Button>
-            <Button disabled={!allReviewed || requiredCompanyMissing || requiredWorkflowMissing || requiredConnectMissing || submitting || dirty || saving || Boolean(error) || loadingConnection || !connectionId} variant="primary" onClick={() => onSubmit([...reviewedIds])}>{submitting ? '正在提交…' : loadingConnection ? '正在切换飞书主体…' : allReviewed ? '确认并提交' : `请先核对全部 ${orderedItems.length} 张发票`}</Button>
+            <Button disabled={!allReviewed || requiredCompanyMissing || requiredWorkflowMissing || requiredConnectMissing || submitting || dirty || saving || Boolean(error) || loadingConnection || !connectionId} variant="primary" onClick={() => onSubmit([...reviewedIds])}>{submitting ? loadingSubmitLabel : loadingConnection ? '正在切换飞书主体…' : allReviewed ? submitLabel : `请先核对全部 ${orderedItems.length} 张发票`}</Button>
           </div>
         </div>
       </section>
@@ -431,7 +439,7 @@ export function SubmissionReviewModal({
         {submitRequirements.length ? <AlertTriangle aria-hidden="true" size={16} /> : <CheckCircle2 aria-hidden="true" size={16} />}
         <div>
           <strong>{submitRequirements.length ? `还差 ${submitRequirements.length} 项即可提交` : '提交条件已满足'}</strong>
-          {submitRequirements.length ? <ul>{submitRequirements.map((requirement) => <li key={requirement}>{requirement}</li>)}</ul> : <span>可以确认并提交到飞书。</span>}
+          {submitRequirements.length ? <ul>{submitRequirements.map((requirement) => <li key={requirement}>{requirement}</li>)}</ul> : <span>{isRevision ? '可以确认并重新提交原飞书审批。' : '可以确认并提交到飞书。'}</span>}
         </div>
       </section>
 

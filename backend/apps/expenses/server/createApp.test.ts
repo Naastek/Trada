@@ -107,6 +107,18 @@ describe('Expenses API', () => {
     expect(integration.listInbox).toHaveBeenCalledWith(expect.objectContaining({ authUserId: 'unused' }))
   })
 
+  it('creates an editable revision only through the authenticated approval route', async () => {
+    const createRevision = vi.fn(async () => ({ batchId: 'revision-batch-1' }))
+    const revisionApp = createApp(repository, {
+      storageDir: join(directory, 'uploads'),
+      feishuIntegration: { createRevision } as never,
+      authOverride: { authUserId: 'user-1', username: 'user', displayName: '张三', isPlatformAdmin: false },
+    })
+
+    await request(await testServers.listen(revisionApp)).post('/api/feishu/approvals/submission-1/revision').expect(200, { batchId: 'revision-batch-1' })
+    expect(createRevision).toHaveBeenCalledWith('submission-1', expect.objectContaining({ authUserId: 'user-1' }))
+  })
+
   it('forwards an explicit Feishu event connection to verification and queueing', async () => {
     const queued = { id: 'north-event-1' }
     const integration = {

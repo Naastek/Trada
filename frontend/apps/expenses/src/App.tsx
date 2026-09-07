@@ -11,7 +11,7 @@ import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
 import { HelpTip, Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, FullscreenState, LoadingState, SuccessState } from '@trada/ui/states'
-import { clearWorkbench, deleteCategory, downloadCurrentRules, downloadRuleBackup, fetchAudit, fetchBatches, fetchExpensesSetupStatus, fetchPassAuthAccount, fetchRuleBackups, fetchState, importRules, isRuleWritePartialFailure, refreshPassAuthSession, revokePassAuthSession, saveCategory, SESSION_EXPIRED_EVENT, testRules, type AuditEntry, type ExpensesSetupStatus, type FeishuApprovalRecord, type RuleBackupSummary, type RuleCategory, type RuleTestResponse, type StatePayload } from './api/client'
+import { clearWorkbench, createFeishuApprovalRevision, deleteCategory, downloadCurrentRules, downloadRuleBackup, fetchAudit, fetchBatches, fetchExpensesSetupStatus, fetchPassAuthAccount, fetchRuleBackups, fetchState, importRules, isRuleWritePartialFailure, refreshPassAuthSession, revokePassAuthSession, saveCategory, SESSION_EXPIRED_EVENT, testRules, type AuditEntry, type ExpensesSetupStatus, type FeishuApprovalRecord, type RuleBackupSummary, type RuleCategory, type RuleTestResponse, type StatePayload } from './api/client'
 import { AuditLog } from './components/AuditLog'
 import { PdfExportSettingsPage } from './components/PdfExportSettingsPage'
 import { RuleWorkspace, type RuleFocusRequest } from './components/RuleWorkspace'
@@ -48,8 +48,11 @@ function initialView(): View {
 function initialFeishuConnectionId(): string {
   return new URLSearchParams(window.location.search).get('connection') ?? ''
 }
-function writeViewToUrl(view: View, connectionId = '') {
-  replaceSearchParams({ view, connection: view === 'feishu-identities' && connectionId ? connectionId : null })
+function initialActiveBatchId(): string | null {
+  return new URLSearchParams(window.location.search).get('batch') || null
+}
+function writeViewToUrl(view: View, connectionId = '', batchId: string | null = null) {
+  replaceSearchParams({ view, connection: view === 'feishu-identities' && connectionId ? connectionId : null, batch: view === 'workbench' && batchId ? batchId : null })
 }
 function errorMessage(value: unknown, fallback: string) { return value instanceof Error ? value.message : fallback }
 function activeBatchStorageKey(authUserId: string) { return `${ACTIVE_BATCH_STORAGE_KEY}:${authUserId}` }
@@ -57,7 +60,8 @@ function savedActiveBatchId(authUserId: string) { try { return window.localStora
 
 export default function App() {
   const [view, setView] = useState<View>(initialView)
-  const [activeBatchId, setActiveBatchId] = useState<string | null>(null)
+  const [initialBatchId] = useState<string | null>(initialActiveBatchId)
+  const [activeBatchId, setActiveBatchId] = useState<string | null>(initialBatchId)
   const [authUserId, setAuthUserId] = useState<string | null>(null)
   const [currentUserName, setCurrentUserName] = useState('')
   const [isPlatformAdmin, setIsPlatformAdmin] = useState(false)
@@ -129,14 +133,14 @@ export default function App() {
       setAuthUserId(session.account.id)
       setCurrentUserName(session.account.displayName?.trim() || session.account.username?.trim() || session.account.id)
       setIsPlatformAdmin(session.account.isPlatformAdmin === true)
-      setActiveBatchId(savedActiveBatchId(session.account.id))
+      setActiveBatchId(initialBatchId ?? savedActiveBatchId(session.account.id))
       try { window.localStorage.removeItem(ACTIVE_BATCH_STORAGE_KEY) } catch { /* Legacy shared batch selections are intentionally ignored. */ }
     } catch (cause) {
       const message = errorMessage(cause, 'Expenses 加载失败')
       setNeedsLogin(message.includes('登录 PassAuth'))
       setError(message.includes('登录 PassAuth') ? '' : message)
     } finally { setLoading(false); setSetupLoading(false) }
-  }, [])
+  }, [initialBatchId])
   const loadAudit = useCallback(async () => {
     setAuditLoading(true); setAuditError('')
     try { setAudit((await fetchAudit()).audit) }
@@ -167,8 +171,8 @@ export default function App() {
       setView('workbench')
       return
     }
-    writeViewToUrl(view, preferredFeishuConnectionId)
-  }, [isPlatformAdmin, preferredFeishuConnectionId, state, view, visibleNav])
+    writeViewToUrl(view, preferredFeishuConnectionId, activeBatchId)
+  }, [activeBatchId, isPlatformAdmin, preferredFeishuConnectionId, state, view, visibleNav])
   const selectActiveBatch = useCallback((batchId: string | null) => {
     setActiveBatchId(batchId)
     if (!authUserId) return
@@ -198,6 +202,23 @@ export default function App() {
       setView('workbench')
     } catch (cause) {
       setError(errorMessage(cause, '打开审批记录失败'))
+    } finally {
+      setOpeningApprovalId(null)
+    }
+  }
+
+  async function reviseApprovalInWorkbench(approval: FeishuApprovalRecord) {
+    if (openingApprovalId || !approval.canRevise || approval.status !== 'returned') return
+    setOpeningApprovalId(approval.id)
+    setError('')
+    try {
+      const { batchId } = await createFeishuApprovalRevision(approval.id)
+      setOpenedApproval(null)
+      setWorkbenchDraftDirty(false)
+      selectActiveBatch(batchId)
+      setView('workbench')
+    } catch (cause) {
+      setError(errorMessage(cause, '创建退回报销的修订草稿失败'))
     } finally {
       setOpeningApprovalId(null)
     }
@@ -364,7 +385,7 @@ export default function App() {
       {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
       <div className={`expenses-view expenses-view--${view}`}>
       {view === 'workbench' && setupStatus?.ready ? <Workbench activeBatchId={activeBatchId} categories={categories.map((category) => category.name)} currentUserName={currentUserName} readOnlyApproval={openedApproval} onActiveBatchChange={selectActiveBatch} onCloseReadOnly={() => { setOpenedApproval(null); setView('feishu-inbox') }} onDirtyChange={updateWorkbenchDraftDirty} onRefresh={loadState} /> : null}
-      {view === 'feishu-inbox' ? <FeishuInboxPage isPlatformAdmin={isPlatformAdmin} openingId={openingApprovalId} onOpenApproval={openApprovalInWorkbench} /> : null}
+      {view === 'feishu-inbox' ? <FeishuInboxPage isPlatformAdmin={isPlatformAdmin} openingId={openingApprovalId} onOpenApproval={openApprovalInWorkbench} onReviseApproval={reviseApprovalInWorkbench} /> : null}
       {view === 'rules' && isPlatformAdmin ? <RuleWorkspace categories={categories} discardRequest={ruleDiscardRequest} focusRequest={ruleFocus} itemTypes={state.item_types} onDeleteCategory={(category) => void afterRuleDraftDiscard(() => void removeCategory(category))} onDirtyChange={updateRuleDraftDirty} onEditCategory={(category) => void afterRuleDraftDiscard(() => openEditor(category))} onRefresh={loadState} /> : null}
       {view === 'test' && isPlatformAdmin ? <RuleTestWorkspace error={testError} file={testFile} response={testResponse} state={state} testing={testingRules} onEditRule={openRuleCategory} onFileSelect={(file) => { testRequestId.current += 1; setTestFile(file); setTestResponse(null); setTestError(''); if (file) void runTest(file); else setTestingRules(false) }} onRun={() => void runTest()} /> : null}
       {view === 'audit' && isPlatformAdmin ? <Panel title="变更记录" titleHint="最多显示最近 200 条。">{auditLoading ? <LoadingState message="正在加载变更记录" /> : auditError ? <ErrorState message={auditError} action={<Button onClick={() => void loadAudit()}>重试</Button>} /> : <AuditLog entries={audit} onOpenCategory={openRuleCategory} />}</Panel> : null}

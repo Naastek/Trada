@@ -153,6 +153,83 @@ describe('Expenses app', () => {
     expect(screen.queryByRole('button', { name: '提交飞书费用报销' })).not.toBeInTheDocument()
   })
 
+  it('creates a returned approval revision and keeps its batch selection in the URL', async () => {
+    const baseFetch = vi.mocked(fetch).getMockImplementation()!
+    const revisionBatch = { ...persistedBatch, id: 'revision-batch', feishuRevision: { sourceSubmissionId: 'submitted-1', connectionId: 'original-connection', serialNumber: '202601010001', returnReason: '请拆分招待费' } }
+    const revisionDetail = { batch: revisionBatch, items: [], attachments: [], exceptions: [] }
+    window.history.replaceState(null, '', '/trada/expenses/?view=feishu-inbox&filter=mine')
+    vi.mocked(fetch).mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/feishu/inbox')) return response({ approvals: [{ id: 'returned-1', batchId: persistedBatch.id, batchTitle: '八月报销', status: 'returned', serialNumber: '202601010001', returnReason: '请拆分招待费', canRevise: true, isOwn: true, canOpenDetail: true, totalAmountCents: 422851, invoiceCount: 10, submittedAt: '2026-08-01T01:00:00.000Z', statusUpdatedAt: '2026-08-01T02:00:00.000Z' }] })
+      if (url.endsWith('/feishu/approvals/returned-1/revision') && init?.method === 'POST') return response({ batchId: revisionBatch.id })
+      if (url.endsWith(`/batches/${revisionBatch.id}`)) return response(revisionDetail)
+      if (url.endsWith('/batches')) return response({ batches: [revisionBatch] })
+      return baseFetch(input, init)
+    })
+
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: '修改后重新提交' }))
+
+    expect(await screen.findByText('此批次来自飞书退回')).toBeInTheDocument()
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('view')).toBe('workbench'))
+    expect(new URLSearchParams(window.location.search).get('batch')).toBe(revisionBatch.id)
+    expect(new URLSearchParams(window.location.search).get('filter')).toBe('mine')
+    expect(vi.mocked(fetch)).toHaveBeenCalledWith(expect.stringContaining('/feishu/approvals/returned-1/revision'), expect.objectContaining({ method: 'POST' }))
+  })
+
+  it('keeps the returned approval available when revision creation fails', async () => {
+    const baseFetch = vi.mocked(fetch).getMockImplementation()!
+    window.history.replaceState(null, '', '/trada/expenses/?view=feishu-inbox')
+    vi.mocked(fetch).mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/feishu/inbox')) return response({ approvals: [{ id: 'returned-1', batchId: persistedBatch.id, batchTitle: '八月报销', status: 'returned', serialNumber: '202601010001', returnReason: '请拆分招待费', canRevise: true, isOwn: true, canOpenDetail: true, totalAmountCents: 422851, invoiceCount: 10, submittedAt: '2026-08-01T01:00:00.000Z', statusUpdatedAt: '2026-08-01T02:00:00.000Z' }] })
+      if (url.endsWith('/feishu/approvals/returned-1/revision') && init?.method === 'POST') return response({ message: '该审批已不再处于退回待修改状态' }, 409)
+      return baseFetch(input, init)
+    })
+
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: '修改后重新提交' }))
+
+    expect(await screen.findByText('该审批已不再处于退回待修改状态')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '修改后重新提交' })).toBeInTheDocument()
+    expect(new URLSearchParams(window.location.search).get('view')).toBe('feishu-inbox')
+  })
+
+  it('keeps the URL batch ahead of a saved batch while bootstrap is still loading and after remounting', async () => {
+    const baseFetch = vi.mocked(fetch).getMockImplementation()!
+    const urlBatch = { ...persistedBatch, id: 'url-batch', title: 'URL 批次' }
+    const urlBatchDetail = { ...persistedBatchDetail, batch: urlBatch, items: persistedBatchDetail.items.map((item) => ({ ...item, batch_id: urlBatch.id, original_filename: 'URL 批次发票.pdf' })) }
+    let resolveFirstAccount!: (value: Response) => void
+    const firstAccount = new Promise<Response>((resolve) => { resolveFirstAccount = resolve })
+    let accountRequests = 0
+    storage.set('expenses:active-batch-id:u-1', persistedBatch.id)
+    window.history.replaceState(null, '', '/trada/expenses/?view=workbench&batch=url-batch&filter=mine')
+    vi.mocked(fetch).mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/auth/me')) {
+        accountRequests += 1
+        return accountRequests === 1 ? firstAccount : response({ account: currentAccount })
+      }
+      if (url.endsWith(`/batches/${urlBatch.id}`)) return response(urlBatchDetail)
+      if (url.endsWith('/batches')) return response({ batches: [urlBatch] })
+      return baseFetch(input, init)
+    })
+
+    const rendered = render(<App />)
+    await act(async () => { await Promise.resolve() })
+    expect(new URLSearchParams(window.location.search).get('batch')).toBe(urlBatch.id)
+
+    await act(async () => { resolveFirstAccount(response({ account: currentAccount })) })
+    expect(await screen.findByRole('button', { name: '拖动 URL 批次发票.pdf 以调整分类' })).toBeInTheDocument()
+    expect(new URLSearchParams(window.location.search).get('batch')).toBe(urlBatch.id)
+    expect(storage.get('expenses:active-batch-id:u-1')).toBe(persistedBatch.id)
+
+    rendered.unmount()
+    render(<App />)
+    expect(await screen.findByRole('button', { name: '拖动 URL 批次发票.pdf 以调整分类' })).toBeInTheDocument()
+    expect(new URLSearchParams(window.location.search).get('batch')).toBe(urlBatch.id)
+  })
+
   it('keeps the current page selected when the app reloads', async () => {
     window.history.replaceState(null, '', '/trada/expenses/?view=audit&filter=recent#latest')
 

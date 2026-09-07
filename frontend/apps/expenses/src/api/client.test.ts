@@ -116,6 +116,15 @@ describe('Expenses API client', () => {
     expect(fetchMock).toHaveBeenNthCalledWith(4, '/trada/expenses/api/batches/batch-1/feishu/submit', expect.objectContaining({ body: expect.stringContaining('"reimbursementPurpose":"用于客户拜访"') }))
   })
 
+  it('creates a revision draft only through the returned approval endpoint', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ batchId: 'revision-batch-1' }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { createFeishuApprovalRevision } = await import('./client')
+
+    await expect(createFeishuApprovalRevision('approval/returned')).resolves.toEqual({ batchId: 'revision-batch-1' })
+    expect(fetchMock).toHaveBeenCalledWith('/trada/expenses/api/feishu/approvals/approval%2Freturned/revision', expect.objectContaining({ method: 'POST' }))
+  })
+
   it('does not invent a default Feishu connection when the server has not saved one', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ connections: [{ id: 'connection-1', name: '飞书一', enabled: true, submitMode: 'review' }], identities: [] }), { status: 200 })))
     const { fetchFeishuStatus } = await import('./client')

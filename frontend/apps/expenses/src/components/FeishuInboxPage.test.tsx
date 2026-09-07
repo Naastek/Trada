@@ -24,6 +24,7 @@ describe('FeishuInboxPage', () => {
     expect(screen.getByText('七月报销')).toBeInTheDocument()
     expect(screen.queryByText(/INSTANCE/)).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '其他用户流程' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '查看详情' }).closest('.table-actions')).not.toBeNull()
     expect([...container.querySelectorAll('col')].map((column) => column.className)).toEqual([
       'trada-data-table__column trada-data-table__column--identity',
       'trada-data-table__column trada-data-table__column--status',
@@ -39,6 +40,23 @@ describe('FeishuInboxPage', () => {
     vi.mocked(api.fetchFeishuInbox).mockResolvedValueOnce({ approvals: [] })
     render(<FeishuInboxPage />)
     expect(await screen.findByText('暂无报销审批。')).toBeInTheDocument()
+  })
+
+  it('shows a returned approval number and reason, and only exposes revision to the permitted owner', async () => {
+    const onReviseApproval = vi.fn()
+    vi.mocked(api.fetchFeishuInbox).mockResolvedValueOnce({ approvals: [
+      { id: 'returned-owner', batchId: 'submitted-batch', batchTitle: '八月报销', status: 'returned', serialNumber: '202601010001', returnReason: '请将招待费单独申请', canRevise: true, isOwn: true, canOpenDetail: true, totalAmountCents: 422851, invoiceCount: 10, submittedAt: '2026-08-01T01:00:00.000Z', statusUpdatedAt: '2026-08-01T02:00:00.000Z' },
+      { id: 'returned-other', batchId: 'other-batch', batchTitle: '他人报销', status: 'returned', serialNumber: '202601010002', returnReason: '补充说明', canRevise: false, isOwn: false, canOpenDetail: true, totalAmountCents: 100, invoiceCount: 1, submittedAt: '2026-08-01T01:00:00.000Z', statusUpdatedAt: '2026-08-01T02:00:00.000Z' },
+    ] })
+    render(<FeishuInboxPage isPlatformAdmin onReviseApproval={onReviseApproval} />)
+
+    expect(await screen.findAllByText('退回待修改')).toHaveLength(2)
+    expect(screen.getByText('编号：202601010001')).toBeInTheDocument()
+    expect(screen.getByText('退回意见：请将招待费单独申请')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '修改后重新提交' }).closest('.table-actions')).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '修改后重新提交' }))
+    expect(onReviseApproval).toHaveBeenCalledWith(expect.objectContaining({ id: 'returned-owner' }))
+    expect(screen.getAllByRole('button', { name: '修改后重新提交' })).toHaveLength(1)
   })
 
   it('separates an administrators own flows from other users without the global-record hint', async () => {

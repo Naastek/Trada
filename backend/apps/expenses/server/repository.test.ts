@@ -355,6 +355,86 @@ describe('Expenses rule repository', () => {
     expect(() => repository.createBatch('新工作台批次', actor)).not.toThrow()
   })
 
+  it('copies a submitted batch into independent editable revision rows and preserves the source', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
+    repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
+    const actor = { authUserId: 'operator-1', displayName: 'Operator' }
+    const source = repository.createBatch('原始报销', actor)
+    repository.addBatchUpload(source.id, actor.authUserId, [{
+      id: 'source-item', kind: 'invoice', originalFilename: 'invoice.pdf', storedPath: '/tmp/source/invoice.pdf', storedSizeBytes: 321,
+      mediaType: 'application/pdf', recognitionMethod: 'pdf_text', contentSha256: 'invoice-hash', invoiceIdentity: 'invoice-identity',
+      extractedText: '价税合计 ¥12.34', extractedTextExcerpt: '价税合计 ¥12.34', matchedItemTypeKeys: ['住宿'],
+      classificationCategory: '差旅费', classificationStatus: 'confirmed', amountCents: 1234, amountVerificationStatus: 'manual',
+      invoiceType: 'vat_electronic_normal', taxAmountCents: 100, reimbursementPerson: actor.displayName,
+    }], [{
+      id: 'source-trip', kind: 'itinerary', originalFilename: 'trip.png', storedPath: '/tmp/source/trip.png', storedSizeBytes: 45,
+      mediaType: 'image/png', contentSha256: 'trip-hash',
+    }], actor)
+    repository.beginBatchExport(source.id, actor.authUserId)
+    repository.recordBatchFeishuSubmission(source.id, actor.authUserId, 'instance-returned', actor)
+
+    const prepared = repository.prepareBatchRevision(source.id, 'revision-batch', '/tmp/revision-batch', {
+      sourceSubmissionId: 'source-submission', connectionId: 'primary', serialNumber: '202609020007', returnReason: '请修正费用信息',
+    }, actor)
+    expect(prepared.copies).toHaveLength(2)
+    expect(prepared.copies.every((copy) => copy.destinationPath.startsWith('/tmp/revision-batch/'))).toBe(true)
+    const copying = repository.getBatchDetail('revision-batch', actor.authUserId)!
+    expect(copying.batch).toMatchObject({
+      status: 'copying', title: '原始报销', feishuRevision: {
+        sourceSubmissionId: 'source-submission', connectionId: 'primary', serialNumber: '202609020007', returnReason: '请修正费用信息',
+      },
+    })
+    expect(copying.items[0]).toMatchObject({
+      classification_category: '差旅费', amount_cents: 1234, amount_verification_status: 'manual', invoice_type: 'vat_electronic_normal',
+    })
+    expect(copying.items[0]?.id).not.toBe('source-item')
+    expect(copying.attachments[0]?.id).not.toBe('source-trip')
+
+    repository.finalizeBatchRevision('revision-batch', actor)
+    const revisionItemId = repository.getBatchDetail('revision-batch', actor.authUserId)!.items[0]!.id
+    repository.updateBatchItem('revision-batch', revisionItemId, { classification_category: '交通费', amount: 99.99, note: '修订后' }, actor)
+    expect(repository.getBatchDetail('revision-batch', actor.authUserId)!.items[0]).toMatchObject({ classification_category: '交通费', amount_cents: 9999, note: '修订后' })
+    expect(repository.getBatchDetail(source.id, actor.authUserId)!.items[0]).toMatchObject({ classification_category: '差旅费', amount_cents: 1234, note: '' })
+    expect(() => repository.beginBatchDeletion(source.id, actor)).toThrow('必须保留原始批次')
+
+    repository.markBatchResubmissionUnknown('revision-batch', actor.authUserId, actor)
+    expect(() => repository.updateBatchItem('revision-batch', revisionItemId, { amount: 1 }, actor)).toThrow('重提结果仍在确认中')
+    expect(() => repository.beginBatchDeletion('revision-batch', actor)).toThrow('正在处理或等待重提确认')
+  })
+
+  it('rejects a revision that would exceed the owner storage limit, including active itinerary attachments', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
+    repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
+    const actor = { authUserId: 'operator-1', displayName: 'Operator' }
+    const makeItem = (id: string, storedSizeBytes: number): UploadBatchItem => ({
+      id, kind: 'invoice', originalFilename: `${id}.pdf`, storedPath: `/tmp/${id}.pdf`, storedSizeBytes,
+      mediaType: 'application/pdf', contentSha256: id, invoiceIdentity: null, extractedTextExcerpt: '',
+      classificationCategory: '交通费', classificationStatus: 'confirmed', reimbursementPerson: actor.displayName,
+    })
+    const archive = (id: string, storedSizeBytes: number) => {
+      const batch = repository!.createBatch(`历史批次 ${id}`, actor)
+      repository!.addBatchItems(batch.id, actor.authUserId, [makeItem(id, storedSizeBytes)], actor)
+      repository!.beginBatchExport(batch.id, actor.authUserId)
+      repository!.recordBatchFeishuSubmission(batch.id, actor.authUserId, `instance-${id}`, actor)
+    }
+    for (let index = 0; index < 5; index += 1) archive(`full-${index}`, MAX_BATCH_STORED_BYTES)
+    archive('near-limit', MAX_BATCH_STORED_BYTES - 3 * 1024 * 1024)
+
+    const source = repository.createBatch('含行程单的原始报销', actor)
+    repository.addBatchUpload(source.id, actor.authUserId, [makeItem('source-item', 1024 * 1024)], [{
+      id: 'source-trip', kind: 'itinerary', originalFilename: 'trip.pdf', storedPath: '/tmp/source-trip.pdf', storedSizeBytes: 1024 * 1024,
+      mediaType: 'application/pdf', contentSha256: 'source-trip',
+    }], actor)
+    repository.beginBatchExport(source.id, actor.authUserId)
+    repository.recordBatchFeishuSubmission(source.id, actor.authUserId, 'source-instance', actor)
+
+    expect(() => repository.prepareBatchRevision(source.id, 'over-limit-revision', '/tmp/over-limit-revision', {
+      sourceSubmissionId: 'source-submission', connectionId: 'primary', serialNumber: '202609020008', returnReason: '请补充材料',
+    }, actor)).toThrow('当前账号的报销文件总大小不能超过 480 MiB')
+    expect(repository.getBatch('over-limit-revision', actor.authUserId)).toBeUndefined()
+    expect(repository.getBatchDetail(source.id, actor.authUserId)?.attachments).toHaveLength(1)
+  })
+
   it('keeps automatic amount verification when a full-form save resends the unchanged amount', async () => {
     directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
     repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })

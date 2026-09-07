@@ -1,5 +1,5 @@
-import { mkdtempSync, readFileSync } from 'node:fs'
-import { rm, writeFile } from 'node:fs/promises'
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -10,7 +10,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { ExpensesActor } from './auth.js'
 import { createExpensesFeishuApi, createFeishuStateRefresher, ExpensesFeishuIntegration, type FeishuConnection } from './feishuIntegration.js'
-import type { Repository } from './repository.js'
+import { HttpError } from './httpError.js'
+import { createRepository, type Repository } from './repository.js'
 
 const actor: ExpensesActor = { authUserId: 'user-1', username: 'user', displayName: '张三', isPlatformAdmin: false }
 const admin: ExpensesActor = { ...actor, isPlatformAdmin: true }
@@ -209,7 +210,7 @@ function approvalEvent(instanceCode: string, approvalCode = 'approval-1') {
 
 async function fixture(
   now: () => Date = () => new Date('2026-07-19T08:00:00+08:00'),
-  options: { connectMetadataBudgetMs?: number } = {},
+  options: { connectMetadataBudgetMs?: number; storageDir?: string } = {},
 ) {
   const directory = mkdtempSync(join(tmpdir(), 'expenses-feishu-'))
   directories.push(directory)
@@ -222,10 +223,10 @@ async function fixture(
   ] as never[]
   const detail = { batch, items, attachments: [], exceptions: [] }
   const repository = {
-    getBatchExportDetail: vi.fn(() => detail), beginBatchExport: vi.fn(() => detail), releaseBatchExport: vi.fn(), markBatchSubmitted: vi.fn(),
+    getBatch: vi.fn(() => batch), getBatchExportDetail: vi.fn(() => detail), beginBatchExport: vi.fn(() => detail), releaseBatchExport: vi.fn(), markBatchSubmitted: vi.fn(),
     effectiveRules: vi.fn(() => ({ categories: [{ name: '差旅费' }, { name: '交通费' }] })),
     getPdfExportSettings: vi.fn(() => ({ separator: '/', fields: ['sequence', 'filename', 'category', 'amount'] })),
-    recordBatchExport: vi.fn(), recordBatchFeishuSubmission: vi.fn(),
+    recordBatchExport: vi.fn(), recordBatchFeishuSubmission: vi.fn(), recordBatchFeishuResubmission: vi.fn(), markBatchResubmissionUnknown: vi.fn(),
   } as unknown as Repository
   const f = config().fields
   const api = { getApprovalDefinition: vi.fn(async () => ({ name: '费用报销', form: [
@@ -236,13 +237,57 @@ async function fixture(
     ] },
     { id: f.account, name: '收款账户', type: 'radioV2', option: [{ value: 'bank-option-1', text: '工资卡' }] },
     { id: f.attachments, name: '附件', type: 'attachmentV2' },
-  ] })), getApprovalInstance: vi.fn(), queryApprovalInstances: vi.fn(async () => []), subscribeApproval: vi.fn(), exchangeOauthCode: vi.fn(), getUserInfo: vi.fn(), uploadFile: vi.fn(async (_c, name) => `${name}-code`), createInstance: vi.fn(async () => 'instance-1') }
+  ] })), getApprovalInstance: vi.fn(), queryApprovalInstances: vi.fn(async () => []), subscribeApproval: vi.fn(), exchangeOauthCode: vi.fn(), getUserInfo: vi.fn(), uploadFile: vi.fn(async (_c, name) => `${name}-code`), createInstance: vi.fn(async () => 'instance-1'), resubmitTask: vi.fn(async () => undefined) }
   const sqlitePath = join(directory, 'expenses.sqlite')
   const setupDb = new DatabaseSync(sqlitePath)
   setupDb.exec('create table expenses_audit_logs (id text primary key, actor_auth_user_id text not null, actor_display_name text not null, action text not null, category_name text, summary text not null, created_at text not null)')
   setupDb.close()
   const integration = new ExpensesFeishuIntegration(sqlitePath, repository, 'test-encryption-key', api, { now, pdfFontPath: resolve('server/assets/NotoSansCJKsc-Regular.otf'), ...options })
-  return { api, integration, repository, sqlitePath }
+  return { api, integration, repository, sqlitePath, directory, sourcePath }
+}
+
+function returnedApproval(form?: unknown) {
+  return {
+    approval_code: 'approval-1', instance_code: 'instance-returned', user_id: 'feishu-user-1', status: 'PENDING', serial_id: '202609020007',
+    timeline: [{ type: 'ROLLBACK', comment: '请修正发票类别、金额和匹配流程' }],
+    task_list: [{ id: 'returned-task-1', status: 'PENDING', user_id: 'feishu-user-1', node_name: '发起人' }],
+    ...(form === undefined ? {} : { form }),
+  }
+}
+
+function seedDraftRevision(integration: ExpensesFeishuIntegration, repository: Repository) {
+  const detail = repository.getBatchExportDetail('batch-1', actor.authUserId)!
+  const revisionDetail = {
+    ...detail,
+    batch: {
+      ...detail.batch,
+      feishuRevision: {
+        sourceSubmissionId: 'source-submission-1', connectionId: 'primary', serialNumber: '202609020007',
+        returnReason: '请修正发票类别、金额和匹配流程',
+      },
+    },
+  }
+  vi.mocked(repository.getBatchExportDetail).mockReturnValue(revisionDetail)
+  vi.mocked(repository.beginBatchExport).mockReturnValue(revisionDetail)
+  const db = (integration as unknown as { db: DatabaseSync }).db
+  db.prepare(`insert into expenses_feishu_submissions(
+    id,batch_id,batch_updated_at,owner_auth_user_id,actor_username,actor_display_name,batch_title,total_amount_cents,invoice_count,
+    connection_id,connection_revision,connection_name,feishu_user_id,uuid,status,instance_code,audit_status,error_message,created_at,updated_at
+  ) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+    'source-submission-1', 'source-batch-1', '2026-09-02T00:00:00.000Z', actor.authUserId, actor.username, actor.displayName,
+    '原始报销', 1, 1, 'primary', 1, '总部飞书', 'feishu-user-1', 'source-uuid-1', 'submitted', 'instance-returned',
+    'complete', '', '2026-09-02T00:00:00.000Z', '2026-09-02T00:00:00.000Z',
+  )
+  db.prepare(`insert into expenses_feishu_revisions(
+    id,source_submission_id,source_batch_id,batch_id,owner_auth_user_id,connection_id,approval_code,instance_code,task_id,
+    feishu_user_id,serial_number,return_reason,batch_updated_at,form_sha256,batch_title,total_amount_cents,invoice_count,submitted_at,
+    status,error_message,created_at,updated_at
+  ) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+    'revision-1', 'source-submission-1', 'source-batch-1', 'batch-1', actor.authUserId, 'primary', 'approval-1',
+    'instance-returned', 'returned-task-1', 'feishu-user-1', '202609020007', '请修正发票类别、金额和匹配流程',
+    '', '', '', 0, 0, '', 'draft', '', '2026-09-02T01:00:00.000Z', '2026-09-02T01:00:00.000Z',
+  )
+  return { db, revisionDetail }
 }
 
 describe('Expenses Feishu integration', () => {
@@ -1170,6 +1215,32 @@ describe('Expenses Feishu integration', () => {
     integration.close()
   })
 
+  it('exposes a revision action only when the approval is strictly returned to the current applicant', async () => {
+    const { api, integration } = await fixture()
+    integration.saveConnection(config(), admin)
+    await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
+    const preview = await integration.preview('batch-1', actor)
+    await integration.submit('batch-1', actor, preview)
+
+    api.getApprovalInstance.mockResolvedValue({ ...returnedApproval(), instance_code: 'instance-1' })
+    await integration.refreshSubmittedStatuses()
+    expect(integration.listInbox(actor)).toEqual([
+      expect.objectContaining({
+        id: expect.any(String), batchId: 'batch-1', status: 'returned', serialNumber: '202609020007',
+        returnReason: '请修正发票类别、金额和匹配流程', canRevise: true,
+      }),
+    ])
+
+    api.getApprovalInstance.mockResolvedValue({
+      ...returnedApproval(), instance_code: 'instance-1',
+      task_list: [{ id: 'approver-task', status: 'PENDING', user_id: 'approver-1', node_name: '主管审批' }],
+    })
+    await integration.refreshSubmittedStatuses()
+    expect(integration.listInbox(actor)[0]).toMatchObject({ status: 'pending' })
+    expect(integration.listInbox(actor)[0]).not.toHaveProperty('canRevise')
+    integration.close()
+  })
+
   it('refreshes final approval notifications for Expenses submissions when callbacks are missing', async () => {
     const { api, integration } = await fixture()
     integration.saveConnection(config(), admin)
@@ -1409,6 +1480,360 @@ describe('Expenses Feishu integration', () => {
     integration.close()
   })
 
+  it('resubmits an editable returned batch on the original Feishu task without creating another instance', async () => {
+    const { api, integration, repository } = await fixture()
+    integration.saveConnection(config(), admin)
+    await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
+    const { revisionDetail } = seedDraftRevision(integration, repository)
+    revisionDetail.items[0] = { ...revisionDetail.items[0]!, classification_category: '交通费', amount_cents: 7777 }
+    api.getApprovalInstance.mockResolvedValue(returnedApproval())
+
+    const preview = await integration.preview('batch-1', actor)
+    const result = await integration.submit('batch-1', actor, { ...preview, reimbursementPurpose: '修正后的客户拜访费用' })
+
+    expect(result).toMatchObject({ instanceCode: 'instance-returned', status: 'submitted', duplicate: false })
+    expect(api.createInstance).not.toHaveBeenCalled()
+    expect(api.resubmitTask).toHaveBeenCalledTimes(1)
+    expect(api.resubmitTask).toHaveBeenCalledWith(expect.objectContaining({ id: 'primary' }), expect.objectContaining({
+      approvalCode: 'approval-1', instanceCode: 'instance-returned', userId: 'feishu-user-1', taskId: 'returned-task-1',
+    }))
+    const form = api.resubmitTask.mock.calls[0]![1].form as Array<{ id: string; value: unknown }>
+    expect(form).toContainEqual(expect.objectContaining({ id: 'reason', value: expect.stringContaining('修正后的客户拜访费用') }))
+    expect(form.find((field) => field.id === 'details')?.value).toEqual([
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'type', value: 'transport-option' }),
+        expect.objectContaining({ id: 'amount', value: 82.77 }),
+      ]),
+    ])
+    expect(repository.recordBatchFeishuResubmission).toHaveBeenCalledWith(
+      'batch-1', actor.authUserId, 'source-submission-1', 'instance-returned', 'returned-task-1', actor, 'primary',
+    )
+    integration.close()
+  })
+
+  it('requires the original owner and one pending applicant start task before reusing a revision', async () => {
+    const { api, integration, repository } = await fixture()
+    integration.saveConnection(config(), admin)
+    await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
+    seedDraftRevision(integration, repository)
+
+    api.getApprovalInstance.mockResolvedValue(returnedApproval())
+    await expect(integration.createRevision('source-submission-1', actor)).resolves.toEqual({ batchId: 'batch-1' })
+    await expect(integration.createRevision('source-submission-1', { ...actor, authUserId: 'other-user' })).rejects.toThrow('未找到本人可修改')
+
+    api.getApprovalInstance.mockResolvedValue({
+      ...returnedApproval(),
+      task_list: [
+        { id: 'returned-task-1', status: 'PENDING', user_id: 'feishu-user-1', node_name: '发起人' },
+        { id: 'returned-task-2', status: 'PENDING', user_id: 'feishu-user-1', node_name: '发起人' },
+      ],
+    })
+    await expect(integration.createRevision('source-submission-1', actor)).rejects.toThrow('没有退回到本人发起节点')
+
+    api.getApprovalInstance.mockResolvedValue({ ...returnedApproval(), status: 'REJECTED' })
+    await expect(integration.createRevision('source-submission-1', actor)).rejects.toThrow('没有退回到本人发起节点')
+    integration.close()
+  })
+
+  it('marks a directory-setup failure as retryable and preserves the original files for the next revision attempt', async () => {
+    const mockFixture = await fixture()
+    mockFixture.integration.close()
+    const directory = mkdtempSync(join(tmpdir(), 'expenses-feishu-revision-directory-failure-'))
+    directories.push(directory)
+    const storageDir = join(directory, 'uploads')
+    const sourceDirectory = join(storageDir, 'source')
+    await mkdir(sourceDirectory, { recursive: true })
+    const sourceDocument = await PDFDocument.create(); sourceDocument.addPage([100, 100])
+    const sourceBytes = await sourceDocument.save()
+    const sourcePath = join(sourceDirectory, 'invoice.pdf')
+    await writeFile(sourcePath, sourceBytes)
+    const sqlitePath = join(directory, 'expenses.sqlite')
+    const actualRepository = createRepository({ sqlitePath })
+    vi.spyOn(actualRepository, 'effectiveRules').mockReturnValue({ categories: [{ name: '差旅费' }, { name: '交通费' }] } as never)
+    const sourceBatch = actualRepository.createBatch('原始已提交报销', actor)
+    actualRepository.addBatchItems(sourceBatch.id, actor.authUserId, [{
+      id: 'source-item-1', kind: 'invoice', originalFilename: 'invoice.pdf', storedPath: sourcePath,
+      storedSizeBytes: sourceBytes.length, mediaType: 'application/pdf', recognitionMethod: 'pdf_text', contentSha256: 'source-hash', invoiceIdentity: null,
+      extractedText: '价税合计 ¥12.34', extractedTextExcerpt: '价税合计 ¥12.34', classificationCategory: '差旅费', classificationStatus: 'confirmed',
+      amountCents: 1234, amountVerificationStatus: 'manual', reimbursementPerson: actor.displayName,
+    }], actor)
+    actualRepository.beginBatchExport(sourceBatch.id, actor.authUserId)
+    actualRepository.recordBatchFeishuSubmission(sourceBatch.id, actor.authUserId, 'instance-returned', actor)
+    const api = mockFixture.api
+    api.getApprovalInstance.mockResolvedValue(returnedApproval())
+    const actualIntegration = new ExpensesFeishuIntegration(sqlitePath, actualRepository, 'test-encryption-key', api, {
+      now: () => new Date('2026-09-02T08:00:00+08:00'), pdfFontPath: resolve('server/assets/NotoSansCJKsc-Regular.otf'), storageDir,
+    })
+    actualIntegration.saveConnection(config(), admin)
+    await actualIntegration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
+    ;(actualIntegration as unknown as { db: DatabaseSync }).db.prepare(`insert into expenses_feishu_submissions(
+      id,batch_id,batch_updated_at,owner_auth_user_id,actor_username,actor_display_name,batch_title,total_amount_cents,invoice_count,
+      connection_id,connection_revision,connection_name,feishu_user_id,uuid,status,instance_code,audit_status,error_message,created_at,updated_at
+    ) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      'source-submission-directory-failure', sourceBatch.id, sourceBatch.updated_at, actor.authUserId, actor.username, actor.displayName,
+      sourceBatch.title, 1234, 1, 'primary', 1, '总部飞书', 'feishu-user-1', 'source-directory-failure-uuid', 'submitted',
+      'instance-returned', 'complete', '', '2026-09-02T00:00:00.000Z', '2026-09-02T00:00:00.000Z',
+    )
+    vi.spyOn(actualIntegration as unknown as { revisionDirectory(batchId: string): Promise<unknown> }, 'revisionDirectory')
+      .mockRejectedValueOnce(new Error('injected revision directory failure'))
+
+    await expect(actualIntegration.createRevision('source-submission-directory-failure', actor)).rejects.toThrow('injected revision directory failure')
+    const db = (actualIntegration as unknown as { db: DatabaseSync }).db
+    const failedRevision = db.prepare('select batch_id,status from expenses_feishu_revisions where source_submission_id=?').get('source-submission-directory-failure') as { batch_id: string; status: string }
+    expect(failedRevision.status).toBe('failed')
+    expect(actualRepository.getBatch(failedRevision.batch_id, actor.authUserId)).toBeUndefined()
+    expect(readFileSync(sourcePath)).toEqual(Buffer.from(sourceBytes))
+
+    const retry = await actualIntegration.createRevision('source-submission-directory-failure', actor)
+    expect(retry.batchId).not.toBe(failedRevision.batch_id)
+    expect(actualRepository.getBatch(retry.batchId, actor.authUserId)?.status).toBe('draft')
+    expect(readFileSync(sourcePath)).toEqual(Buffer.from(sourceBytes))
+    actualIntegration.close()
+    actualRepository.close()
+  })
+
+  it('keeps copied files when finalization committed the draft before its lookup failed', async () => {
+    const storageDir = join(mkdtempSync(join(tmpdir(), 'expenses-feishu-revision-finalize-failure-')), 'uploads')
+    directories.push(resolve(storageDir, '..'))
+    const { api, directory, integration, repository, sourcePath } = await fixture(undefined, { storageDir })
+    const sourceBytes = readFileSync(sourcePath)
+    await mkdir(storageDir, { recursive: true })
+    const safeSourcePath = join(storageDir, 'source.pdf')
+    await writeFile(safeSourcePath, sourceBytes)
+    integration.saveConnection(config(), admin)
+    await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
+    const db = (integration as unknown as { db: DatabaseSync }).db
+    db.prepare(`insert into expenses_feishu_submissions(
+      id,batch_id,batch_updated_at,owner_auth_user_id,actor_username,actor_display_name,batch_title,total_amount_cents,invoice_count,
+      connection_id,connection_revision,connection_name,feishu_user_id,uuid,status,instance_code,audit_status,error_message,created_at,updated_at
+    ) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      'source-submission-finalize-failure', 'source-batch-finalize-failure', '2026-09-02T00:00:00.000Z', actor.authUserId, actor.username, actor.displayName,
+      '原始报销', 1234, 1, 'primary', 1, '总部飞书', 'feishu-user-1', 'source-finalize-failure-uuid', 'submitted',
+      'instance-returned', 'complete', '', '2026-09-02T00:00:00.000Z', '2026-09-02T00:00:00.000Z',
+    )
+    const revisionRepository = repository as unknown as {
+      prepareBatchRevision: ReturnType<typeof vi.fn>
+      finalizeBatchRevision: ReturnType<typeof vi.fn>
+    }
+    let copiedPath = ''
+    let finalizedBatchId = ''
+    vi.mocked(repository.getBatch).mockImplementation((batchId, ownerAuthUserId) => batchId === finalizedBatchId && ownerAuthUserId === actor.authUserId
+      ? {
+          id: batchId, owner_auth_user_id: actor.authUserId, title: '修订稿', status: 'draft',
+          pdf_corner_config: { top_left: 'sequence', top_right: 'filename', bottom_left: 'category', bottom_right: 'amount' },
+          created_at: '2026-09-02T00:00:00.000Z', updated_at: '2026-09-02T00:00:01.000Z',
+        }
+      : undefined)
+    revisionRepository.prepareBatchRevision = vi.fn((_sourceBatchId: string, batchId: string, destinationDirectory: string) => {
+      copiedPath = join(destinationDirectory, 'copied-invoice.pdf')
+      return { batchId, copies: [{ sourcePath: safeSourcePath, destinationPath: copiedPath }] }
+    })
+    revisionRepository.finalizeBatchRevision = vi.fn((batchId: string) => {
+      finalizedBatchId = batchId
+      throw new Error('injected finalization lookup failure')
+    })
+    api.getApprovalInstance.mockResolvedValue(returnedApproval())
+
+    await expect(integration.createRevision('source-submission-finalize-failure', actor)).rejects.toThrow('injected finalization lookup failure')
+    const failedRevision = db.prepare('select batch_id,status from expenses_feishu_revisions where source_submission_id=?').get('source-submission-finalize-failure') as { batch_id: string; status: string }
+    expect(failedRevision.status).toBe('failed')
+    expect(readFileSync(copiedPath)).toEqual(sourceBytes)
+
+    await expect(integration.createRevision('source-submission-finalize-failure', actor)).resolves.toEqual({ batchId: failedRevision.batch_id })
+    expect(readFileSync(copiedPath)).toEqual(sourceBytes)
+    expect(directory).toBeTruthy()
+    integration.close()
+  })
+
+  it('retries a restart-interrupted revision with a new directory without deleting the stale directory', async () => {
+    const mockFixture = await fixture()
+    mockFixture.integration.close()
+    const directory = mkdtempSync(join(tmpdir(), 'expenses-feishu-revision-restart-copying-'))
+    directories.push(directory)
+    const storageDir = join(directory, 'uploads')
+    const sourceDirectory = join(storageDir, 'source')
+    await mkdir(sourceDirectory, { recursive: true })
+    const sourceDocument = await PDFDocument.create(); sourceDocument.addPage([100, 100])
+    const sourceBytes = await sourceDocument.save()
+    const sourcePath = join(sourceDirectory, 'invoice.pdf')
+    await writeFile(sourcePath, sourceBytes)
+    const sqlitePath = join(directory, 'expenses.sqlite')
+    const actualRepository = createRepository({ sqlitePath })
+    vi.spyOn(actualRepository, 'effectiveRules').mockReturnValue({ categories: [{ name: '差旅费' }, { name: '交通费' }] } as never)
+    const sourceBatch = actualRepository.createBatch('原始已提交报销', actor)
+    actualRepository.addBatchItems(sourceBatch.id, actor.authUserId, [{
+      id: 'source-item-restart', kind: 'invoice', originalFilename: 'invoice.pdf', storedPath: sourcePath,
+      storedSizeBytes: sourceBytes.length, mediaType: 'application/pdf', recognitionMethod: 'pdf_text', contentSha256: 'source-restart-hash', invoiceIdentity: null,
+      extractedText: '价税合计 ¥12.34', extractedTextExcerpt: '价税合计 ¥12.34', classificationCategory: '差旅费', classificationStatus: 'confirmed',
+      amountCents: 1234, amountVerificationStatus: 'manual', reimbursementPerson: actor.displayName,
+    }], actor)
+    actualRepository.beginBatchExport(sourceBatch.id, actor.authUserId)
+    actualRepository.recordBatchFeishuSubmission(sourceBatch.id, actor.authUserId, 'instance-returned', actor)
+    const api = mockFixture.api
+    api.getApprovalInstance.mockResolvedValue(returnedApproval())
+    let actualIntegration = new ExpensesFeishuIntegration(sqlitePath, actualRepository, 'test-encryption-key', api, {
+      now: () => new Date('2026-09-02T08:00:00+08:00'), pdfFontPath: resolve('server/assets/NotoSansCJKsc-Regular.otf'), storageDir,
+    })
+    actualIntegration.saveConnection(config(), admin)
+    await actualIntegration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
+    const db = (actualIntegration as unknown as { db: DatabaseSync }).db
+    db.prepare(`insert into expenses_feishu_submissions(
+      id,batch_id,batch_updated_at,owner_auth_user_id,actor_username,actor_display_name,batch_title,total_amount_cents,invoice_count,
+      connection_id,connection_revision,connection_name,feishu_user_id,uuid,status,instance_code,audit_status,error_message,created_at,updated_at
+    ) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      'source-submission-restart-copying', sourceBatch.id, sourceBatch.updated_at, actor.authUserId, actor.username, actor.displayName,
+      sourceBatch.title, 1234, 1, 'primary', 1, '总部飞书', 'feishu-user-1', 'source-restart-copying-uuid', 'submitted',
+      'instance-returned', 'complete', '', '2026-09-02T00:00:00.000Z', '2026-09-02T00:00:00.000Z',
+    )
+    const staleBatchId = 'stale-revision-batch'
+    const staleDirectory = join(storageDir, staleBatchId)
+    await mkdir(staleDirectory, { recursive: true })
+    await writeFile(join(staleDirectory, 'unmanaged-marker.txt'), 'preserve until an explicit cleanup flow owns it')
+    actualRepository.prepareBatchRevision(sourceBatch.id, staleBatchId, staleDirectory, {
+      sourceSubmissionId: 'source-submission-restart-copying', connectionId: 'primary', serialNumber: '202609020007', returnReason: '请修正费用信息',
+    }, actor)
+    db.prepare(`insert into expenses_feishu_revisions(
+      id,source_submission_id,source_batch_id,batch_id,owner_auth_user_id,connection_id,approval_code,instance_code,task_id,
+      feishu_user_id,serial_number,return_reason,batch_updated_at,form_sha256,batch_title,total_amount_cents,invoice_count,submitted_at,
+      status,error_message,created_at,updated_at
+    ) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      'restart-copying-revision', 'source-submission-restart-copying', sourceBatch.id, staleBatchId, actor.authUserId, 'primary', 'approval-1',
+      'instance-returned', 'returned-task-1', 'feishu-user-1', '202609020007', '请修正费用信息', '', '', '', 0, 0, '',
+      'copying', '', '2026-09-02T01:00:00.000Z', '2026-09-02T01:00:00.000Z',
+    )
+    actualIntegration.close()
+
+    actualIntegration = new ExpensesFeishuIntegration(sqlitePath, actualRepository, 'test-encryption-key', api, {
+      now: () => new Date('2026-09-02T08:01:00+08:00'), pdfFontPath: resolve('server/assets/NotoSansCJKsc-Regular.otf'), storageDir,
+    })
+    expect((actualIntegration as unknown as { db: DatabaseSync }).db.prepare('select status from expenses_feishu_revisions where id=?').get('restart-copying-revision')).toEqual({ status: 'failed' })
+    expect(actualRepository.getBatch(staleBatchId, actor.authUserId)?.status).toBe('copying')
+
+    const retry = await actualIntegration.createRevision('source-submission-restart-copying', actor)
+    expect(retry.batchId).not.toBe(staleBatchId)
+    expect(actualRepository.getBatch(retry.batchId, actor.authUserId)?.status).toBe('draft')
+    expect(actualRepository.getBatch(staleBatchId, actor.authUserId)).toBeUndefined()
+    expect(existsSync(join(staleDirectory, 'unmanaged-marker.txt'))).toBe(true)
+    expect(readFileSync(sourcePath)).toEqual(Buffer.from(sourceBytes))
+    actualIntegration.close()
+    actualRepository.close()
+  })
+
+  it('locks an ambiguous resubmit and reconciles it only when the remote form is exactly the sent revision', async () => {
+    const { api, integration, repository } = await fixture()
+    integration.saveConnection(config(), admin)
+    await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
+    const { db } = seedDraftRevision(integration, repository)
+    api.getApprovalInstance.mockResolvedValue(returnedApproval())
+    api.resubmitTask.mockRejectedValueOnce(new TypeError('socket disconnected after request write'))
+    const preview = await integration.preview('batch-1', actor)
+
+    await expect(integration.submit('batch-1', actor, preview)).rejects.toThrow('socket disconnected')
+    expect(repository.markBatchResubmissionUnknown).toHaveBeenCalledWith('batch-1', actor.authUserId, actor)
+    expect(db.prepare('select status from expenses_feishu_revisions where id=?').get('revision-1')).toEqual({ status: 'unknown' })
+    const sentForm = api.resubmitTask.mock.calls[0]![1].form
+
+    api.getApprovalInstance.mockResolvedValue({
+      ...returnedApproval(JSON.stringify([{ id: 'reason', type: 'textarea', value: '另一份表单' }])),
+      task_list: [{ id: 'next-approver-task', status: 'PENDING', user_id: 'approver-1', node_name: '部门审批' }],
+    })
+    await expect(integration.submit('batch-1', actor, preview)).rejects.toThrow('飞书当前表单与本次修改稿不一致')
+    expect(api.resubmitTask).toHaveBeenCalledTimes(1)
+    expect(db.prepare('select status from expenses_feishu_revisions where id=?').get('revision-1')).toEqual({ status: 'unknown' })
+
+    api.getApprovalInstance.mockResolvedValue({
+      ...returnedApproval(JSON.stringify(sentForm)),
+      task_list: [{ id: 'next-approver-task', status: 'PENDING', user_id: 'approver-1', node_name: '部门审批' }],
+    })
+    await expect(integration.submit('batch-1', actor, preview)).resolves.toMatchObject({ instanceCode: 'instance-returned', duplicate: true })
+    expect(api.resubmitTask).toHaveBeenCalledTimes(1)
+    expect(db.prepare('select status from expenses_feishu_revisions where id=?').get('revision-1')).toEqual({ status: 'submitted' })
+    integration.close()
+  })
+
+  it('releases a returned revision for retry only after a structured Feishu rejection', async () => {
+    const { api, integration, repository } = await fixture()
+    integration.saveConnection(config(), admin)
+    await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
+    const { db } = seedDraftRevision(integration, repository)
+    api.getApprovalInstance.mockResolvedValue(returnedApproval())
+    api.resubmitTask.mockRejectedValueOnce(new HttpError(409, '飞书拒绝：审批任务状态不允许重新提交'))
+    const preview = await integration.preview('batch-1', actor)
+
+    await expect(integration.submit('batch-1', actor, preview)).rejects.toThrow('审批任务状态不允许')
+    expect(repository.releaseBatchExport).toHaveBeenCalledWith('batch-1', actor.authUserId)
+    expect(repository.markBatchResubmissionUnknown).not.toHaveBeenCalled()
+    expect(db.prepare('select status from expenses_feishu_revisions where id=?').get('revision-1')).toEqual({ status: 'failed' })
+
+    await expect(integration.submit('batch-1', actor, preview)).resolves.toMatchObject({ status: 'submitted' })
+    expect(api.resubmitTask).toHaveBeenCalledTimes(2)
+    integration.close()
+  })
+
+  it('keeps a remotely accepted revision immutable across restart and completes its local archive recovery', async () => {
+    const mockFixture = await fixture()
+    mockFixture.integration.close()
+    const directory = mkdtempSync(join(tmpdir(), 'expenses-feishu-revision-restart-'))
+    directories.push(directory)
+    const storageDir = join(directory, 'uploads')
+    const sourceDirectory = join(storageDir, 'source')
+    await mkdir(sourceDirectory, { recursive: true })
+    const sourceDocument = await PDFDocument.create(); sourceDocument.addPage([100, 100])
+    const sourcePath = join(sourceDirectory, 'invoice.pdf')
+    await writeFile(sourcePath, await sourceDocument.save())
+    const sqlitePath = join(directory, 'expenses.sqlite')
+    let actualRepository = createRepository({ sqlitePath })
+    vi.spyOn(actualRepository, 'effectiveRules').mockReturnValue({ categories: [{ name: '差旅费' }, { name: '交通费' }] } as never)
+    const sourceBatch = actualRepository.createBatch('原始已提交报销', actor)
+    actualRepository.addBatchItems(sourceBatch.id, actor.authUserId, [{
+      id: 'source-item-1', kind: 'invoice', originalFilename: 'invoice.pdf', storedPath: sourcePath,
+      storedSizeBytes: 100, mediaType: 'application/pdf', recognitionMethod: 'pdf_text', contentSha256: 'source-hash', invoiceIdentity: null,
+      extractedText: '价税合计 ¥12.34', extractedTextExcerpt: '价税合计 ¥12.34', classificationCategory: '差旅费', classificationStatus: 'confirmed',
+      amountCents: 1234, amountVerificationStatus: 'manual', reimbursementPerson: actor.displayName,
+    }], actor)
+    actualRepository.beginBatchExport(sourceBatch.id, actor.authUserId)
+    actualRepository.recordBatchFeishuSubmission(sourceBatch.id, actor.authUserId, 'instance-returned', actor)
+    const api = mockFixture.api
+    api.getApprovalInstance.mockResolvedValue(returnedApproval())
+    let actualIntegration = new ExpensesFeishuIntegration(sqlitePath, actualRepository, 'test-encryption-key', api, {
+      now: () => new Date('2026-09-02T08:00:00+08:00'), pdfFontPath: resolve('server/assets/NotoSansCJKsc-Regular.otf'), storageDir,
+    })
+    actualIntegration.saveConnection(config(), admin)
+    await actualIntegration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
+    ;(actualIntegration as unknown as { db: DatabaseSync }).db.prepare(`insert into expenses_feishu_submissions(
+      id,batch_id,batch_updated_at,owner_auth_user_id,actor_username,actor_display_name,batch_title,total_amount_cents,invoice_count,
+      connection_id,connection_revision,connection_name,feishu_user_id,uuid,status,instance_code,audit_status,error_message,created_at,updated_at
+    ) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      'source-submission-restart', sourceBatch.id, sourceBatch.updated_at, actor.authUserId, actor.username, actor.displayName,
+      sourceBatch.title, 1234, 1, 'primary', 1, '总部飞书', 'feishu-user-1', 'source-restart-uuid', 'submitted',
+      'instance-returned', 'complete', '', '2026-09-02T00:00:00.000Z', '2026-09-02T00:00:00.000Z',
+    )
+    const { batchId: revisionBatchId } = await actualIntegration.createRevision('source-submission-restart', actor)
+    const preview = await actualIntegration.preview(revisionBatchId, actor)
+    vi.spyOn(actualRepository, 'recordBatchFeishuResubmission').mockImplementationOnce(() => { throw new Error('simulated sqlite busy after remote acceptance') })
+
+    await expect(actualIntegration.submit(revisionBatchId, actor, preview)).resolves.toMatchObject({
+      instanceCode: 'instance-returned', status: 'submitted', localAuditPending: true,
+    })
+    expect(actualRepository.getBatch(revisionBatchId, actor.authUserId)?.status).toBe('exporting')
+    actualIntegration.close()
+    actualRepository.close()
+
+    actualRepository = createRepository({ sqlitePath })
+    expect(actualRepository.getBatch(revisionBatchId, actor.authUserId)?.status).toBe('exporting')
+    expect(() => actualRepository.updateBatchItem(revisionBatchId, 'source-item-1', { amount: 99 }, actor)).toThrow('正在导出')
+    expect(() => actualRepository.beginBatchDeletion(revisionBatchId, actor)).toThrow('正在处理或等待重提确认')
+
+    actualIntegration = new ExpensesFeishuIntegration(sqlitePath, actualRepository, 'test-encryption-key', api, {
+      now: () => new Date('2026-09-02T08:01:00+08:00'), pdfFontPath: resolve('server/assets/NotoSansCJKsc-Regular.otf'), storageDir,
+    })
+    expect(actualRepository.getBatch(revisionBatchId, actor.authUserId)?.status).toBe('submitted')
+    expect(() => actualRepository.updateBatchItem(revisionBatchId, 'missing', { amount: 99 }, actor)).toThrow('审批已提交')
+    expect(() => actualRepository.beginBatchDeletion(revisionBatchId, actor)).toThrow('必须保留原始批次')
+    actualIntegration.close()
+    actualRepository.close()
+  })
+
   it('uploads a size-optimized PDF when the reimbursement contains a large scanned image', async () => {
     const { api, integration, repository } = await fixture()
     integration.saveConnection(config(), admin)
@@ -1565,6 +1990,46 @@ describe('Feishu API client', () => {
     expect(JSON.parse(String(create?.[1]?.body))).toMatchObject({ user_id: 'u1', uuid: 'uuid-1', form: '[]' })
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/approval/v4/instances/manual-instance?user_id_type=user_id'))).toBe(true)
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/approval/v4/approvals/approval-1/subscribe'))).toBe(true)
+  })
+
+  it('serializes returned-task resubmission with the official identifiers and nested form JSON', async () => {
+    const fetchMock = vi.fn(async (...args: [url: string | URL | Request, init?: RequestInit]) => {
+      const [url] = args
+      if (String(url).includes('tenant_access_token')) return new Response(JSON.stringify({ code: 0, tenant_access_token: 'tenant-token', expire: 3600 }), { status: 200 })
+      return new Response(JSON.stringify({ code: 0, msg: 'success' }), { status: 200 })
+    })
+    const api = createExpensesFeishuApi(fetchMock as typeof fetch)
+    const connection = { id: 'primary', ...config(), appSecret: 'app-secret', hasAppSecret: true, revision: 1, updatedAt: 'now' } satisfies FeishuConnection
+    const form = [{ id: 'reason', type: 'textarea', value: '修正后的报销事由' }]
+
+    await expect(api.resubmitTask(connection, {
+      approvalCode: 'approval-1', instanceCode: 'instance-returned', userId: 'feishu-user-1', taskId: 'returned-task-1', form, comment: '已按退回意见修正',
+    })).resolves.toBeUndefined()
+
+    const call = fetchMock.mock.calls.find(([url]) => String(url).includes('/approval/v4/tasks/resubmit?user_id_type=user_id'))
+    expect(call?.[1]?.method).toBe('POST')
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({
+      approval_code: 'approval-1', instance_code: 'instance-returned', user_id: 'feishu-user-1', task_id: 'returned-task-1',
+      form: JSON.stringify(form), comment: '已按退回意见修正',
+    })
+  })
+
+  it('distinguishes a structured Feishu resubmit rejection from an ambiguous gateway response', async () => {
+    const connection = { id: 'primary', ...config(), appSecret: 'app-secret', hasAppSecret: true, revision: 1, updatedAt: 'now' } satisfies FeishuConnection
+    const input = { approvalCode: 'approval-1', instanceCode: 'instance-returned', userId: 'feishu-user-1', taskId: 'returned-task-1', form: [] }
+    const rejectedFetch = vi.fn(async (...args: [url: string | URL | Request, init?: RequestInit]) => {
+      if (String(args[0]).includes('tenant_access_token')) return new Response(JSON.stringify({ code: 0, tenant_access_token: 'tenant-token', expire: 3600 }), { status: 200 })
+      return new Response(JSON.stringify({ code: 1390003, msg: 'task status is invalid' }), { status: 400 })
+    })
+    await expect(createExpensesFeishuApi(rejectedFetch as typeof fetch).resubmitTask(connection, input))
+      .rejects.toMatchObject({ status: 409, message: 'task status is invalid' })
+
+    const ambiguousFetch = vi.fn(async (...args: [url: string | URL | Request, init?: RequestInit]) => {
+      if (String(args[0]).includes('tenant_access_token')) return new Response(JSON.stringify({ code: 0, tenant_access_token: 'tenant-token', expire: 3600 }), { status: 200 })
+      return new Response('upstream disconnected', { status: 502 })
+    })
+    await expect(createExpensesFeishuApi(ambiguousFetch as typeof fetch).resubmitTask(connection, input))
+      .rejects.toMatchObject({ status: 504, message: expect.stringContaining('重新提交结果待确认') })
   })
 
   it('returns an actionable gateway timeout when a Feishu attachment upload times out', async () => {
