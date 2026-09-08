@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { requestErrorMessage, requestJson } from '../../api/client'
 import { DrillDrawer } from '../../components/DrillDrawer'
 import { DataSyncStatus, DataTable, Field, Page, Panel, SegmentedControl, Stack } from '../../components/Primitives'
@@ -207,13 +207,22 @@ export function CoverageBoardPage({
   const [periodDetail, setPeriodDetail] = useState<PeriodDetailPayload | null>(null)
   const [periodDetailLoading, setPeriodDetailLoading] = useState(false)
   const [periodDetailError, setPeriodDetailError] = useState('')
+  const detailController = useRef<AbortController | null>(null)
   const url = periodMode === 'custom'
     ? `/api/coverage/overview?lens=${SUPPLY_MATRIX_LENS}&period=custom&from=${customFrom}&to=${customTo}&planModel=${planModel}`
     : `/api/coverage/overview?lens=${SUPPLY_MATRIX_LENS}&planModel=${planModel}`
-  const { data, loading, error, reload, lastSyncedAt } = useApi<CoverageOverviewResponse>(url, emptyOverview)
+  useEffect(() => {
+    setSummaryDrill(null)
+    setPeriodDetail(null)
+    setPeriodDetailError('')
+    setPeriodDetailLoading(false)
+    return () => detailController.current?.abort()
+  }, [url])
+  const { data, loading, refreshing, error, reload, lastSyncedAt } = useApi<CoverageOverviewResponse>(url, emptyOverview)
   const {
     data: shortageWorklist,
     loading: shortageLoading,
+    refreshing: shortageRefreshing,
     error: shortageError,
     reload: reloadShortageWorklist,
   } = useApi<ShortageWorklistResponse>(canReadShortage ? `/api/shortage-worklist?planModel=${planModel}` : null, emptyWorklist)
@@ -260,6 +269,9 @@ export function CoverageBoardPage({
 
   async function openPeriodDetail(mode: SummaryDrillMode, period: CoveragePeriod | undefined = summaryPeriod) {
     if (!period) return
+    detailController.current?.abort()
+    const controller = new AbortController()
+    detailController.current = controller
     setSummaryDrill({ mode, title: summaryCopy[mode].title, period })
     setPeriodDetail(null)
     setPeriodDetailError('')
@@ -272,11 +284,12 @@ export function CoverageBoardPage({
       planModel,
     })
     try {
-      setPeriodDetail(await requestJson<PeriodDetailPayload>(`/api/coverage/period-detail?${params}`))
+      const detail = await requestJson<PeriodDetailPayload>(`/api/coverage/period-detail?${params}`, { signal: controller.signal })
+      if (!controller.signal.aborted) setPeriodDetail(detail)
     } catch (nextError) {
-      setPeriodDetailError(requestErrorMessage(nextError, '周期明细加载失败'))
+      if (!controller.signal.aborted) setPeriodDetailError(requestErrorMessage(nextError, '周期明细加载失败'))
     } finally {
-      setPeriodDetailLoading(false)
+      if (!controller.signal.aborted) setPeriodDetailLoading(false)
     }
   }
 
@@ -347,12 +360,12 @@ export function CoverageBoardPage({
     <DataSyncStatus
       error={error || shortageError}
       lastSyncedAt={lastSyncedAt}
-      loading={loading || shortageLoading}
+      loading={loading || refreshing || shortageLoading || shortageRefreshing}
       onRetry={() => {
         void Promise.all([reload(), reloadShortageWorklist()])
       }}
     />
-  ), [error, lastSyncedAt, loading, reload, reloadShortageWorklist, shortageError, shortageLoading])
+  ), [error, lastSyncedAt, loading, refreshing, reload, reloadShortageWorklist, shortageError, shortageLoading, shortageRefreshing])
 
   useEffect(() => {
     if (!embedded || !onSyncStatusChange) return
@@ -377,10 +390,10 @@ export function CoverageBoardPage({
           </div> : null}
         </div>
         {initialOverviewLoading ? <LoadingState message="总览加载中" /> : null}
-        {error ? <ErrorState message={error} /> : null}
+        {error ? <ErrorState message={lastSyncedAt ? `刷新失败，当前显示上次结果，数据待确认。${error}` : error} /> : null}
         {!loading && !error && !hasOverviewRows ? <EmptyState title="暂无覆盖数据" /> : null}
 
-        {visiblePeriods.length > 0 && !error ? <DynamicSummary
+        {visiblePeriods.length > 0 && (!error || lastSyncedAt !== null) ? <DynamicSummary
           preferenceKey="coverage-board"
           title="供货概况"
           defaultVisibleCount={5}
@@ -417,13 +430,14 @@ export function CoverageBoardPage({
             ]} /> : <EmptyState title="当前没有已知客户缺口" />}
           </>}
         </Panel> : null}
-        {visiblePeriods.length > 0 && !error ? <WarehouseInventoryPage embedded overviewOnly ranges={visiblePeriods.map((period) => ({ ...period, label: summaryPeriodLabel(period) }))} planModel={planModel} onOpenTrend={onOpenTrend} onOpenShortage={canReadShortage ? onOpenShortage : undefined} /> : null}
+        {visiblePeriods.length > 0 && (!error || lastSyncedAt !== null) ? <WarehouseInventoryPage embedded overviewOnly ranges={visiblePeriods.map((period) => ({ ...period, label: summaryPeriodLabel(period) }))} planModel={planModel} onOpenTrend={onOpenTrend} onOpenShortage={canReadShortage ? onOpenShortage : undefined} /> : null}
       </Stack>
 
       <DrillDrawer
         open={Boolean(summaryDrill)}
         title={summaryDrill?.title ?? '周期明细'}
         onClose={() => {
+          detailController.current?.abort()
           setSummaryDrill(null)
           setPeriodDetail(null)
           setPeriodDetailError('')

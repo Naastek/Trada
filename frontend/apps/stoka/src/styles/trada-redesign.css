@@ -3465,3 +3465,10 @@ textarea {
 @media (max-width: 600px) {
   #full-matrix-filters-panel .field input { font-size: 16px; }
 }
+
+.data-sync-status__icon { display: inline-flex; width: 16px; height: 16px; flex: 0 0 16px; }
+.data-sync-status .stoka-freshness-readout { font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: no-preference) {
+  .data-sync-status--loading .data-sync-status__icon svg { animation: stoka-read-spin 1s linear infinite; }
+}
+@keyframes stoka-read-spin { to { transform: rotate(360deg); } }

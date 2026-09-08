@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { ArrowLeft } from 'lucide-react'
-import { requestJson } from '../../api/client'
+import { requestErrorStatus, requestJson } from '../../api/client'
 import { AppData } from '../../types'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import { activeCustomers, activeProducts, activeWarehouses, displayDate, n, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
@@ -306,6 +306,7 @@ export function InventoryTimelinePage({
   onBackToWorkbench?: () => void
 }) {
   const trendRequest = useRef(0)
+  const trendController = useRef<AbortController | null>(null)
   const defaultProductId = initialContext.productId ?? data.products.find((row) => row.status === 'active')?.id ?? ''
   const today = todayLocalDate()
   const defaultFrom = addDays(today, -30)
@@ -349,7 +350,7 @@ export function InventoryTimelinePage({
     const minBalance = incomplete ? null : Math.min(...points.map((point) => Number(point.inventoryBalanceQtyTon)))
     return { firstStockout, inbound, orders, endingBalance, minBalance, incomplete }
   }, [trend])
-  const summaryDataState = loading ? 'loading' as const : syncError ? 'error' as const : undefined
+  const summaryDataState = loading && !trend ? 'loading' as const : syncError ? 'error' as const : undefined
   const chartBalancePoints = useMemo(() => (trend ? makeBalancePoints(trend.points, chartScale.min, chartScale.max) : []), [trend, chartScale])
   const stockoutWindows = useMemo(() => findStockoutWindows(trend?.points ?? []), [trend])
   const xAxisTickIndexes = useMemo(() => makeAxisTickIndexes(trend?.points ?? []), [trend])
@@ -465,10 +466,9 @@ export function InventoryTimelinePage({
       return
     }
     const requestId = ++trendRequest.current
-    // A trend is scoped to the active filters. Never retain a previous scope as
-    // if it were evidence for a loading or failed request.
-    setTrend(null)
-    setActivePointIndex(null)
+    trendController.current?.abort()
+    const controller = new AbortController()
+    trendController.current = controller
     setLoading(true)
     setMessage('')
     setSyncError('')
@@ -476,12 +476,14 @@ export function InventoryTimelinePage({
       const params = new URLSearchParams({ productId, from, to, planModel })
       if (customerId) params.set('customerId', customerId)
       if (warehouseId) params.set('warehouseId', warehouseId)
-      const response = await requestJson<TrendResponse>(`/api/inspection/sku-trend?${params}`)
+      const response = await requestJson<TrendResponse>(`/api/inspection/sku-trend?${params}`, { signal: controller.signal })
       if (requestId !== trendRequest.current) return
       setTrend(normalizeTrendResponse(response))
       setLastSyncedAt(new Date())
     } catch (error) {
       if (requestId !== trendRequest.current) return
+      const status = requestErrorStatus(error)
+      if (status !== null && status < 500) { setTrend(null); setLastSyncedAt(null) }
       const nextMessage = error instanceof Error ? error.message : '趋势加载失败'
       setMessage(nextMessage)
       setSyncError(nextMessage)
@@ -496,7 +498,10 @@ export function InventoryTimelinePage({
 
   useEffect(() => {
     setTrend(null)
+    setLastSyncedAt(null)
+    setActivePointIndex(null)
     void loadTrend()
+    return () => { trendRequest.current += 1; trendController.current?.abort() }
   }, [loadTrend])
 
   useAutoDataSync(loadTrend, { enabled: Boolean(productId && from && to) })

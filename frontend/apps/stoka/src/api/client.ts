@@ -1,3 +1,4 @@
+import { dataReadActivity, isBusinessDataRead } from './dataReadActivity'
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 import type { BackupRow, OperationLogRow } from '../types'
 
@@ -81,6 +82,18 @@ function notifyDataChanged(calculationRunId: string) {
 }
 
 export async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const finish = isBusinessDataRead(url, init?.method) ? dataReadActivity.begin() : undefined
+  try {
+    const payload = await requestJsonPayload<T>(url, init)
+    finish?.(init?.signal?.aborted ? 'aborted' : 'success')
+    return payload
+  } catch (error) {
+    finish?.(init?.signal?.aborted || isAbortError(error) ? 'aborted' : 'failure')
+    throw error
+  }
+}
+
+async function requestJsonPayload<T>(url: string, init?: RequestInit): Promise<T> {
   const isForm = init?.body instanceof FormData
   const response = await fetch(apiUrl(url), {
     credentials: 'include',

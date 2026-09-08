@@ -3,7 +3,7 @@ import { ArrowDownToLine, AlertTriangle, ChevronLeft, ChevronRight, RefreshCw } 
 import { replaceSearchParams } from '@trada/shared/navigationState'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { Button, Field, FieldFrame, FilterGrid, Panel, PageActions, SelectField, Stack, TextAction, DataTable, SegmentedControl, type DataTableColumn } from '../../components/Primitives'
-import { requestJson } from '../../api/client'
+import { requestErrorStatus, requestJson } from '../../api/client'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import { activeProducts, ton } from '../../utils/format'
 import { DEFAULT_PLAN_MODEL, PLAN_MODEL_LABELS, type PlanModel } from '../../planModel'
@@ -91,7 +91,9 @@ export function DynamicInventoryPanel({ data, planModel = DEFAULT_PLAN_MODEL }: 
       const response = await requestJson<DynamicInventoryResponse>(`/api/inspection/dynamic-inventory?${query}`, { signal: abort.signal })
       if (generation.current === run) setResult({ key: requestKey, data: response, error: '' })
     } catch (error) {
-      if (generation.current === run && !abort.signal.aborted) setResult({ key: requestKey, data: null, error: error instanceof Error ? error.message : '动态库存读取失败' })
+      const status = requestErrorStatus(error)
+      const retain = status === null || status >= 500
+      if (generation.current === run && !abort.signal.aborted) setResult((previous) => ({ key: requestKey, data: retain && previous.key === requestKey ? previous.data : null, error: error instanceof Error ? error.message : '动态库存读取失败' }))
     } finally {
       if (generation.current === run) setLoading(false)
     }
@@ -156,12 +158,11 @@ export function DynamicInventoryPanel({ data, planModel = DEFAULT_PLAN_MODEL }: 
       <div className="dynamic-inventory__metadata">计划口径：{PLAN_MODEL_LABELS[planModel]} · 已保存的计划放大仅作用于剩余计划</div>
     </Panel>
     {!productId ? <EmptyState title="暂无可推演的产品" /> : null}
-    {result.key === requestKey && result.error ? <ErrorState message={result.error} action={<Button onClick={() => void load()}>重新读取</Button>} /> : null}
+    {result.key === requestKey && result.error ? <ErrorState message={response ? `刷新失败，当前显示上次结果，数据待确认。${result.error}` : result.error} action={<Button onClick={() => void load()}>重新读取</Button>} /> : null}
     {productId && !response && loading ? <LoadingState message="正在读取各仓库动态库存…" /> : null}
     {response ? <>
       <div className="dynamic-inventory__metadata">
         数据读取（北京时间）：{inventoryTimestamp(response.generatedAt)} · 在途快照：{response.transitSnapshot?.snapshotDate ?? '未提供，预计供给待确认'}
-        {loading ? ' · 正在更新，当前显示上次读取结果' : ''}
         {response.scoped ? <strong>当前按获准客户范围推演，不能代表整仓全部需求。</strong> : null}
         {response.transitWarning ? <strong>{response.transitWarning}</strong> : null}
       </div>

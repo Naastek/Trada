@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { AlertTriangle, Download, ExternalLink, Filter, RefreshCw, Save, Settings2, X } from 'lucide-react'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { DynamicSummary } from '@trada/ui/dynamicSummary'
-import { apiUrl, requestErrorMessage, requestJson, SESSION_EXPIRED_EVENT, STOKA_DATA_CHANGED_EVENT } from '../../api/client'
+import { apiUrl, requestErrorMessage, requestErrorStatus, requestJson, SESSION_EXPIRED_EVENT, STOKA_DATA_CHANGED_EVENT } from '../../api/client'
 import {
   Button,
   ChoiceSelectField,
@@ -289,10 +289,17 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
   const entryHasValidUrl = useRef(hasValidSdtUrl(initial))
   const initialUserId = useRef(user?.id)
   const [query, setQuery] = useState(initial)
-  const [response, setResponse] = useState<SupplyDemandResponse | null>(null)
+  const [responseData, setResponse] = useState<SupplyDemandResponse | null>(null)
+  const [loadedDisplayKey, setLoadedDisplayKey] = useState('')
+  const [loadedMetadataKey, setLoadedMetadataKey] = useState('')
+  const metadataKey = JSON.stringify([query.from, query.to, query.mode, query.layout, query.horizonEnds, query.customEnds, planModel, user?.id])
+  const metadata = loadedMetadataKey === metadataKey ? responseData : null
+  const displayKey = JSON.stringify({ ...query, queryId: undefined, planModel, userId: user?.id })
+  const response = loadedDisplayKey === displayKey ? responseData : null
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null)
+  const [readStatus, setReadStatus] = useState<{ key: string; error: string; at: Date | null }>({ key: '', error: '', at: null })
+  const error = readStatus.key === displayKey ? readStatus.error : ''
+  const lastSyncedAt = readStatus.key === displayKey ? readStatus.at : null
   const [search, setSearch] = useState('')
   const [appliedSearch, setAppliedSearch] = useState('')
   const [advancedOpen, setAdvancedOpen] = useState(false)
@@ -379,12 +386,12 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
   const requestBodyJson = useMemo(() => JSON.stringify({ ...query, planModel, ...(query.queryId ? { queryId: query.queryId } : {}) }), [planModel, query])
   const loadKey = useMemo(() => JSON.stringify({ ...query, queryId: undefined, planModel, reloadNonce }), [planModel, query, reloadNonce])
   const reload = useCallback(async () => {
-    if (!rangeValid(query.from, query.to)) { setError('观察范围必须从今天起，结束日期不早于开始日期，且最多 365 天。'); setLoading(false); return }
+    if (!rangeValid(query.from, query.to)) { setReadStatus({ key: displayKey, error: '观察范围必须从今天起，结束日期不早于开始日期，且最多 365 天。', at: null }); setLoading(false); return }
     activeRequest.current?.abort()
     const controller = new AbortController()
     activeRequest.current = controller
     const version = ++requestVersion.current
-    setLoading(true); setError('')
+    setLoading(true); setReadStatus((previous) => ({ key: displayKey, error: '', at: previous.key === displayKey ? previous.at : null }))
     try {
       const next = await requestJson<SupplyDemandResponse>('/api/inspection/supply-demand-table/query', { method: 'POST', body: requestBodyJson, signal: controller.signal })
       if (version !== requestVersion.current) return
@@ -393,7 +400,9 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
         closeDetail()
       }
       setResponse(next)
-      setLastSyncedAt(new Date())
+      setLoadedDisplayKey(displayKey)
+      setLoadedMetadataKey(metadataKey)
+      setReadStatus({ key: displayKey, error: '', at: new Date() })
       // Keep the response snapshot id in state for paging/export. Do not replace
       // the whole request with a new object here: that would immediately issue
       // the same snapshot request again in the effect below.
@@ -401,11 +410,16 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
         ? current
         : { ...current, queryId: next.queryId })
     } catch (cause) {
-      if (version === requestVersion.current && !(cause instanceof DOMException && cause.name === 'AbortError')) setError(requestErrorMessage(cause, '供需明细表加载失败，请重试'))
+      if (version === requestVersion.current && !controller.signal.aborted) {
+        const status = requestErrorStatus(cause)
+        const retain = status === null || status >= 500
+        if (!retain) { setResponse(null); setLoadedMetadataKey('') }
+        setReadStatus((previous) => ({ key: displayKey, error: requestErrorMessage(cause, '供需明细表加载失败，请重试'), at: retain && previous.key === displayKey ? previous.at : null }))
+      }
     } finally {
       if (version === requestVersion.current) { setLoading(false); if (activeRequest.current === controller) activeRequest.current = null }
     }
-  }, [closeDetail, query.from, query.to, requestBodyJson])
+  }, [closeDetail, displayKey, metadataKey, query.from, query.to, requestBodyJson])
   useEffect(() => {
     if (lastLoadKey.current === loadKey) return
     lastLoadKey.current = loadKey
@@ -424,7 +438,7 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
     return () => onSyncStatusChange(null)
   }, [embedded, onSyncStatusChange, syncStatus])
 
-  const fields = useMemo(() => response?.fields ?? [], [response?.fields])
+  const fields = useMemo(() => metadata?.fields ?? [], [metadata?.fields])
   const fieldOptions = fields.map((field) => ({ value: field.key, label: field.label }))
   const warehouseOptions = activeWarehouses(data).map((warehouse) => ({ value: warehouse.id, label: warehouse.warehouse_name }))
   const productOptions = activeProducts(data).map((product) => ({ value: product.id, label: `${product.product_code} · ${product.product_name}` }))
@@ -604,7 +618,7 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
       updateQuery({ periodFilter: { ...periodFilter, quantifier } })
       return
     }
-    const periods = response?.periods ?? []
+    const periods = metadata?.periods ?? []
     if (!periods.length) {
       setCompatibilityNotice('当前快照没有可用于“指定期”条件的日期段。')
       return
@@ -663,7 +677,7 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
           {periodRuleOperator === 'between' ? <Field label="日期条件结束值" type="number" value={periodRuleSecondValue} onChange={setPeriodRuleSecondValue} /> : null}
           <Button onClick={addPeriodRule}>应用同一期条件</Button>
           <ChoiceSelectField label="日期条件范围" selectedValues={[query.periodFilter?.quantifier ?? 'any']} onSelectedValuesChange={(values) => setPeriodQuantifier((values[0] ?? 'any') as 'any' | 'all' | 'specific')} options={[{ value: 'any', label: '任意一期' }, { value: 'all', label: '所有期' }, { value: 'specific', label: '指定期' }]} sortOptions={false} />
-          {query.periodFilter?.quantifier === 'specific' ? <ChoiceSelectField label="指定日期段" selectedValues={query.periodFilter.periodKey ? [query.periodFilter.periodKey] : []} onSelectedValuesChange={(values) => updateQuery({ periodFilter: query.periodFilter ? { ...query.periodFilter, periodKey: values[0] } : null })} options={(response?.periods ?? []).map((period) => ({ value: period.key, label: `${period.label} ${displayDate(period.start)} 至 ${displayDate(period.end)}` }))} allLabel="选择日期段" /> : null}
+          {query.periodFilter?.quantifier === 'specific' ? <ChoiceSelectField label="指定日期段" selectedValues={query.periodFilter.periodKey ? [query.periodFilter.periodKey] : []} onSelectedValuesChange={(values) => updateQuery({ periodFilter: query.periodFilter ? { ...query.periodFilter, periodKey: values[0] } : null })} options={(metadata?.periods ?? []).map((period) => ({ value: period.key, label: `${period.label} ${displayDate(period.start)} 至 ${displayDate(period.end)}` }))} allLabel="选择日期段" /> : null}
           <SwitchField label="同一期同时命中" checked={query.periodFilter?.samePeriod ?? true} onCheckedChange={(samePeriod) => updateQuery({ periodFilter: query.periodFilter ? { ...query.periodFilter, samePeriod } : null })} />
         </div> : null}
       </Panel>
@@ -672,8 +686,8 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
       {response?.calculationFreshness.status === 'missing' ? <div className="supply-demand-notice" role="status">当前没有可用的预警批次：供需行仍可读取；预警统计和风险级别可能不完整。</div> : null}
       {response && response.businessDate !== today() ? <div className="supply-demand-notice" role="status">本快照基准日为 {displayDate(response.businessDate)}，已跨业务日，请刷新以避免跨午夜混用结果。</div> : null}
       {loading && !response ? <LoadingState message="正在读取供需快照" /> : null}
-      {error ? <ErrorState title="供需明细表加载失败" message={error} action={<Button onClick={() => void reload()}>重试</Button>} /> : null}
-      {response && !loading && !error ? <>
+      {error ? <ErrorState title="供需明细表加载失败" message={response ? `刷新失败，当前显示上次结果，数据待确认。${error}` : error} action={<Button onClick={() => void reload()}>重试</Button>} /> : null}
+      {response ? <>
         <DynamicSummary
           preferenceKey="supply-demand-table"
           title="供需明细摘要"

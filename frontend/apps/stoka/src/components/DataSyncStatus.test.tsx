@@ -28,4 +28,16 @@ describe('DataSyncStatus', () => {
 
     expect(onRetry).toHaveBeenCalledTimes(1)
   })
+  it('keeps the visible timestamp and uses the refreshing icon while reading again', () => {
+    const at = new Date('2026-06-18T06:32:00Z')
+    const props = { error: '', lastSyncedAt: at, onRetry: vi.fn() }
+    const { rerender } = render(<DataSyncStatus {...props} loading={false} />)
+    const value = document.querySelector('.stoka-freshness-readout > span[aria-hidden="true"]')!
+    const text = value.textContent
+    rerender(<DataSyncStatus {...props} loading />)
+    expect(value.textContent).toBe(text)
+    expect(document.querySelector('.data-sync-status__icon .lucide-refresh-cw')).toBeInTheDocument()
+    expect(screen.getByRole('status', { name: '数据读取状态' })).toHaveClass('data-sync-status--loading')
+  })
+
 })

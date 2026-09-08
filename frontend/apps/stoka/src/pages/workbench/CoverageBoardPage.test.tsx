@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CoverageBoardPage } from './CoverageBoardPage'
@@ -86,7 +86,7 @@ describe('CoverageBoardPage', () => {
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/api/shortage-worklist'))).toBe(false)
   })
 
-  it('keeps the current period summary visible while a plan model switch loads new data', async () => {
+  it('never presents the previous model quantities as evidence for a newly selected model', async () => {
     const nextOverview = deferredResponse()
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
@@ -118,8 +118,10 @@ describe('CoverageBoardPage', () => {
     await waitFor(() => {
       expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringContaining('planModel=daily_linear'), expect.any(Object))
     })
-    expect(screen.getByRole('button', { name: /本周供货.*20 吨缺口/ })).toBeInTheDocument()
-    expect(screen.queryByText('总览加载中')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /本周供货.*20 吨缺口/ })).not.toBeInTheDocument()
+    expect(screen.getByText('总览加载中')).toBeInTheDocument()
+    await act(async () => { nextOverview.resolve(jsonResponse({ ...overviewResponse, rows: [] })) })
+    expect(screen.queryByRole('button', { name: /本周供货.*20 吨缺口/ })).not.toBeInTheDocument()
   })
 
   it('summarizes a healthy supply period as one readable status block', async () => {
@@ -573,6 +575,30 @@ describe('CoverageBoardPage', () => {
     window.history.replaceState(null, '', '/?overviewPeriod=invalid')
     render(<CoverageBoardPage onOpenShortage={vi.fn()} />)
     expect(screen.getByRole('button', { name: '本周 · 下周 · 本月 · 下月' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('aborts a closed period detail and ignores its late failure after another detail is opened', async () => {
+    const user = userEvent.setup()
+    let finishOld!: (response: Response) => void
+    let oldSignal: AbortSignal | null | undefined
+    let detailCalls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      if (String(input).includes('/period-detail')) {
+        if (++detailCalls === 1) { oldSignal = init?.signal; return new Promise<Response>((resolve) => { finishOld = resolve }) }
+        return jsonResponse({ demands: [], allocations: [], shortages: [], replenishmentRequirements: [], alerts: [] })
+      }
+      if (String(input).includes('/coverage/overview')) return jsonResponse(overviewResponse)
+      return jsonResponse({ rows: [] })
+    })
+    render(<CoverageBoardPage onOpenShortage={vi.fn()} />)
+    await user.click(await screen.findByRole('button', { name: /本周供货.*20 吨缺口/ }))
+    await user.click(screen.getByRole('button', { name: '关闭' }))
+    expect(oldSignal?.aborted).toBe(true)
+    await user.click(screen.getByRole('button', { name: /本周供货.*20 吨缺口/ }))
+    await waitFor(() => expect(detailCalls).toBe(2))
+    await act(async () => { finishOld(new Response(JSON.stringify({ message: '旧请求失败' }), { status: 500 })) })
+    expect(screen.queryByText('旧请求失败')).not.toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 
 })

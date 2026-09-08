@@ -15,7 +15,7 @@ import {
   WarehouseRow,
 } from '../types'
 import { canAccessView, canAccessWorkbenchSubview, hasStokaPermission } from '../navigation'
-import { requestErrorMessage, rows } from '../api/client'
+import { requestErrorMessage, requestErrorStatus, rows } from '../api/client'
 import { useAutoDataSync } from './useAutoDataSync'
 import { CUSTOMER_OPERATION_ROLES } from '../demandOrderWorkspace'
 
@@ -24,6 +24,7 @@ export function useAppData({ user }: { user: User }) {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [planLoadError, setPlanLoadError] = useState('')
+  const [planReadRejected, setPlanReadRejected] = useState(false)
   const requestSequence = useRef(0)
   const planRequestSequence = useRef(0)
   const reloadInFlight = useRef(0)
@@ -74,7 +75,8 @@ export function useAppData({ user }: { user: User }) {
       if (options.signal?.aborted || sequence !== requestSequence.current) return
       setLoadError('')
       setPlanLoadError('')
-      setData({
+      setPlanReadRejected(false)
+      const next: AppData = {
         products,
         customers,
         warehouses,
@@ -87,10 +89,23 @@ export function useAppData({ user }: { user: User }) {
         shipments,
         backups: [],
         logs: [],
+      }
+      setData((previous) => {
+        let changed = false
+        const merged = { ...next }
+        for (const key of Object.keys(next) as Array<keyof AppData>) {
+          if (JSON.stringify(previous[key]) === JSON.stringify(next[key])) {
+            // Each field keeps its own array type; only identical values are reused.
+            Object.assign(merged, { [key]: previous[key] })
+          } else changed = true
+        }
+        return changed ? merged : previous
       })
     } catch (error) {
       if (!options.signal?.aborted && sequence === requestSequence.current) {
         setLoadError(requestErrorMessage(error, '数据刷新失败，请重新读取。'))
+        const status = requestErrorStatus(error)
+        if (status !== null && status < 500) setData(emptyData)
       }
       throw error
     } finally {
@@ -105,11 +120,19 @@ export function useAppData({ user }: { user: User }) {
       const plans = await rows<CustomerPlanRow>('/api/plan-amplifications')
       if (sequence !== planRequestSequence.current) return false
       setPlanLoadError('')
+      setPlanReadRejected(false)
       setData((previous) => JSON.stringify(previous.customerPlans) === JSON.stringify(plans)
         ? previous : { ...previous, customerPlans: plans })
       return true
     } catch (error) {
-      if (sequence === planRequestSequence.current) setPlanLoadError(requestErrorMessage(error, '共享计划读取失败，请重新读取。'))
+      if (sequence === planRequestSequence.current) {
+        setPlanLoadError(requestErrorMessage(error, '共享计划读取失败，请重新读取。'))
+        const status = requestErrorStatus(error)
+        if (status !== null && status < 500) {
+          setPlanReadRejected(true)
+          setData((previous) => ({ ...previous, customerPlans: [] }))
+        }
+      }
       return false
     }
   }
@@ -136,5 +159,5 @@ export function useAppData({ user }: { user: User }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  return { data, loading, loadError, planLoadError, reload, refreshSharedPlans }
+  return { data, loading, loadError: loadError || (planReadRejected ? planLoadError : ''), planLoadError, reload, refreshSharedPlans }
 }

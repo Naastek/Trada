@@ -251,7 +251,7 @@ describe('ResultPage', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('当前无法读取补货队列')
     expect(screen.queryByRole('group', { name: '补货队列概览' })).not.toBeInTheDocument()
     expect(screen.queryByText('不断货')).not.toBeInTheDocument()
-    expect(screen.queryByRole('status', { name: '数据读取状态' })).not.toBeInTheDocument()
+    expect(screen.getByRole('status', { name: '数据读取状态' })).toHaveTextContent('数据读取失败')
     expect(screen.getByRole('button', { name: '重新读取' })).toBeInTheDocument()
   })
 
@@ -468,4 +468,40 @@ describe('ResultPage', () => {
     expect(within(priorityTable).getByText('待处理')).toBeInTheDocument()
     expect(within(priorityTable).queryByRole('button', { name: '编辑 塔斯汀 土维艺起酥油' })).not.toBeInTheDocument()
   })
+  it('keeps the same queue table after a transient background failure and labels its quantities as stale', async () => {
+    let fail = false
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => fail ? errorResponse('暂时无法读取') : jsonResponse({ rows: [worklistRow] }))
+    render(<ResultPage data={data} onOpenTrend={vi.fn()} onOpenShipments={vi.fn()} />)
+    const summary = await screen.findByRole('group', { name: '补货队列概览' })
+    const table = screen.getAllByRole('table')[0]
+    fail = true
+    act(() => window.dispatchEvent(new Event('focus')))
+    expect(await screen.findByRole('alert')).toHaveTextContent('刷新失败，当前显示上次结果，数据待确认')
+    expect(screen.getByRole('group', { name: '补货队列概览' })).toBe(summary)
+    expect(table.isConnected).toBe(true)
+  })
+
+  it('aborts the previous row detail so its late failure cannot overwrite the next selection', async () => {
+    const user = userEvent.setup()
+    let finishOld!: (response: Response) => void
+    let oldSignal: AbortSignal | null | undefined
+    let detailCalls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      if (String(input).includes('/coverage/drill')) {
+        if (++detailCalls === 1) { oldSignal = init?.signal; return new Promise<Response>((resolve) => { finishOld = resolve }) }
+        return jsonResponse({ allocations: [], shortages: [], demands: [], alerts: [], replenishmentRequirements: [] })
+      }
+      return jsonResponse({ rows: [worklistRow, { ...worklistRow, id: 'second', rowKey: 'second', customerName: '第二客户' }] })
+    })
+    render(<ResultPage data={data} onOpenTrend={vi.fn()} onOpenShipments={vi.fn()} />)
+    const table = await screen.findByRole('table', { name: '补货优先级' })
+    await user.click(within(table).getByText('塔斯汀'))
+    await user.click(within(table).getByText('第二客户'))
+    expect(oldSignal?.aborted).toBe(true)
+    await waitFor(() => expect(detailCalls).toBe(2))
+    await act(async () => { finishOld(errorResponse('旧请求失败')) })
+    expect(screen.queryByText('旧请求失败')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /安排建议：第二客户/ })).toBeInTheDocument()
+  })
+
 })

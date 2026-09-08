@@ -7,11 +7,13 @@ export function DataSyncStatus({
   error,
   lastSyncedAt,
   onRetry,
+  description,
 }: {
   loading: boolean
   error: string
   lastSyncedAt: Date | null
-  onRetry: () => void
+  onRetry?: () => void
+  description?: string
 }) {
   const failed = Boolean(error)
   const label = loading
@@ -32,10 +34,10 @@ export function DataSyncStatus({
       ].filter(Boolean).join(' ')}
       role="status"
     >
-      <FreshnessReadout icon={<Server size={16} aria-hidden="true" />} label={label}
-        value={loading ? '读取中' : failed ? '失败' : lastSyncedAt ? dataFreshnessTime(lastSyncedAt) : '—'}
-        description={`后端数据：当前视角最近成功读取的时间（北京时间）。${label}`} />
-      {failed ? (
+      <FreshnessReadout icon={<span className="data-sync-status__icon">{loading ? <RefreshCw size={16} aria-hidden="true" /> : <Server size={16} aria-hidden="true" />}</span>} label={label}
+        value={failed ? '失败' : lastSyncedAt ? dataFreshnessTime(lastSyncedAt) : loading ? '读取中' : '—'}
+        description={description ?? `后端数据：当前视角最近成功读取的时间（北京时间）。${label}`} />
+      {failed && onRetry ? (
         <button
           aria-label="重新读取当前数据"
           className="data-sync-status__retry"

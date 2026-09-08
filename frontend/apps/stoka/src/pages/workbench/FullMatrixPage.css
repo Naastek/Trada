@@ -50,6 +50,9 @@
 }
 
 .full-matrix-page .full-matrix-table .full-matrix-cell {
+  /* Fixed table columns must also constrain the card's intrinsic grid track. */
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   min-height: 0;
   padding: 6px 8px;
   gap: 3px;
@@ -59,6 +62,7 @@
 .full-matrix-page .full-matrix-table .full-matrix-cell__headline {
   min-height: 18px;
   align-items: center;
+  flex-wrap: wrap;
 }
 
 .full-matrix-page .full-matrix-table .full-matrix-cell__value {
@@ -81,9 +85,35 @@
 }
 
 .full-matrix-page .full-matrix-table .full-matrix-cell__row {
+  min-width: 0;
+  flex-wrap: wrap;
   font-size: 12px;
   line-height: 1.2;
   align-items: center;
+}
+
+.full-matrix-page .full-matrix-table .full-matrix-cell__row > span:first-child {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.full-matrix-page .full-matrix-table .full-matrix-cell__row > .formula-value {
+  margin-left: auto;
+}
+
+.full-matrix-page .full-matrix-table .full-matrix-cell .formula-value,
+.full-matrix-page .full-matrix-table .full-matrix-cell .formula-value__content {
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.full-matrix-page .full-matrix-table .full-matrix-cell .formula-value__content > span {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .full-matrix-page .full-matrix-table .full-matrix-cell__ending {
@@ -92,11 +122,18 @@
 }
 
 .full-matrix-page .full-matrix-table .full-matrix-cell__ending .formula-value__content {
+  flex-wrap: nowrap;
   font-size: 20px;
   line-height: 1.1;
 }
 
+.full-matrix-page .full-matrix-table .full-matrix-cell__ending .formula-value__content > i {
+  flex: 0 0 auto;
+  margin-left: 0;
+}
+
 .full-matrix-page .full-matrix-table .full-matrix-cell__footer {
+  min-width: 0;
   min-height: 18px;
   margin-top: 0;
   gap: 3px;
@@ -105,16 +142,17 @@
 .full-matrix-page .full-matrix-table .full-matrix-cell__stockout {
   min-height: 18px;
   padding: 2px 4px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.3;
 }
 
-/* Signed quantity chips use independent inks; the card still communicates risk. */
+/* Consumption stays unboxed; incoming stock has a stable contrasting surface,
+   including on red stockout cards. Scope the surface to the outer FormulaValue. */
 .full-matrix-page .formula-value.full-matrix-cell__flow {
-  --matrix-flow-ink: var(--color-text-secondary);
-  border: 1px solid color-mix(in srgb, var(--matrix-flow-ink) 24%, transparent);
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--matrix-flow-ink) 8%, transparent);
   padding: 1px 5px;
-  min-width: 45px;
   text-align: right;
 }
 
@@ -122,16 +160,28 @@
   --matrix-flow-ink: var(--color-warning);
 }
 
-.full-matrix-page .full-matrix-cell__flow--in {
-  --matrix-flow-ink: var(--color-ok);
-}
-
 .full-matrix-page .full-matrix-cell--missing .full-matrix-cell__flow--out {
   --matrix-flow-ink: #fff0cd;
 }
 
-.full-matrix-page .full-matrix-cell--missing .full-matrix-cell__flow--in {
-  --matrix-flow-ink: #d4ffe9;
+.full-matrix-page .full-matrix-cell__flow--in {
+  --matrix-flow-ink: #13734e;
+}
+
+.full-matrix-page .full-matrix-table .full-matrix-cell__row--in > .formula-value {
+  box-sizing: border-box;
+  width: 96px;
+  max-width: calc(100% - 30px);
+  flex: 0 0 auto;
+  background: #d4f4e4;
+  border: 1px solid #86c9a8;
+  border-radius: 4px;
+}
+
+.full-matrix-page .full-matrix-table .full-matrix-cell__row--in .formula-value__content {
+  width: 100%;
+  justify-content: flex-end;
+  font-variant-numeric: tabular-nums;
 }
 
 .full-matrix-page .full-matrix-table .full-matrix-cell .full-matrix-cell__flow .formula-value__content,

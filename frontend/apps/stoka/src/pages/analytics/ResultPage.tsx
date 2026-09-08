@@ -267,16 +267,24 @@ export function ResultPage({
   const [drill, setDrill] = useState<DrillPayload | null>(null)
   const [drillLoading, setDrillLoading] = useState(false)
   const [drillError, setDrillError] = useState('')
+  const drillController = useRef<AbortController | null>(null)
+  useEffect(() => {
+    setSelected(null)
+    setDrill(null)
+    setDrillError('')
+    setDrillLoading(false)
+    return () => drillController.current?.abort()
+  }, [filters, planModel])
   const [sort, setSort] = useState<ShortageTableSort[]>(defaultShortageSorts)
   const [productionLeadDays, setProductionLeadDays] = useState(String(defaultProductionLeadDays))
   const [editingShortage, setEditingShortage] = useState<{ row: ShortageWorklistRow; owner: string; status: ShortageStatus } | null>(null)
   const [editSubmitting, setEditSubmitting] = useState(false)
   const [editError, setEditError] = useState('')
-  const { data: worklist, loading, error, reload, lastSyncedAt } = useApi<ShortageWorklistResponse>(
+  const { data: worklist, loading, refreshing, error, reload, lastSyncedAt } = useApi<ShortageWorklistResponse>(
     `/api/shortage-worklist${queryString(filters, planModel)}`,
     emptyWorklist,
   )
-  const canEditShortageWorklist = user
+  const canEditShortageWorklist = !error && user
     ? hasStokaPermission(user, 'workbench.shortage_worklist.write', ['admin', 'planner'])
     : false
   const canOpenShipmentsFromWorklist = user
@@ -390,10 +398,10 @@ export function ResultPage({
     <DataSyncStatus
       error={error}
       lastSyncedAt={lastSyncedAt}
-      loading={loading}
+      loading={loading || refreshing}
       onRetry={() => void reload()}
     />
-  ), [error, lastSyncedAt, loading, reload])
+  ), [error, lastSyncedAt, loading, refreshing, reload])
 
   useEffect(() => {
     if (!embedded || !onSyncStatusChange) return
@@ -406,6 +414,9 @@ export function ResultPage({
   }
 
   async function openRow(row: ShortageWorklistRow) {
+    drillController.current?.abort()
+    const controller = new AbortController()
+    drillController.current = controller
     setSelected(row)
     setDrill(null)
     setDrillError('')
@@ -419,11 +430,12 @@ export function ResultPage({
       planModel,
     })
     try {
-      setDrill(await requestJson<DrillPayload>(`/api/coverage/drill?${params}`))
+      const detail = await requestJson<DrillPayload>(`/api/coverage/drill?${params}`, { signal: controller.signal })
+      if (!controller.signal.aborted) setDrill(detail)
     } catch (nextError) {
-      setDrillError(requestErrorMessage(nextError, '缺口解释加载失败'))
+      if (!controller.signal.aborted) setDrillError(requestErrorMessage(nextError, '缺口解释加载失败'))
     } finally {
-      setDrillLoading(false)
+      if (!controller.signal.aborted) setDrillLoading(false)
     }
   }
 
@@ -461,7 +473,7 @@ export function ResultPage({
   }
 
   async function saveEditingShortage() {
-    if (!editingShortage) return
+    if (!editingShortage || !canEditShortageWorklist) return
     const owner = editingShortage.owner.trim()
     if (owner.length > shortageOwnerMaxLength) {
       setEditError(`负责人最多 ${shortageOwnerMaxLength} 个字符`)
@@ -613,7 +625,7 @@ export function ResultPage({
   const content = (
     <>
       <Stack>
-        {!initialWorklistLoading && !error ? (
+        {!initialWorklistLoading && (!error || (lastSyncedAt !== null && !staleCalculation)) ? (
           <DynamicSummary
             preferenceKey="shortage-worklist"
             title="补货队列概览"
@@ -665,7 +677,7 @@ export function ResultPage({
             title={staleCalculation ? '补货队列暂不可用' : '补货队列加载失败'}
             message={staleCalculation
               ? '当前计算结果已过期，未生成可用的补货队列。请先核对最新计划与订单，再由具备计算权限的同事更新计划预警。'
-              : `${error}。当前无法读取补货队列，暂不展示统计和处置内容。`}
+              : lastSyncedAt ? `刷新失败，当前显示上次结果，数据待确认。${error}` : `${error}。当前无法读取补货队列，暂不展示统计和处置内容。`}
             action={(
               <PageActions>
                 {staleCalculation && canOpenPlans ? <ButtonLink href={appViewHref('demands')}>查看计划与订单</ButtonLink> : null}
@@ -675,7 +687,7 @@ export function ResultPage({
           />
         ) : null}
         {!loading && !error && !hasWorklistRows ? <EmptyState title="当前筛选没有待补缺口；可清除筛选或返回全盘透视定位风险组合。" /> : null}
-        {!error && hasWorklistRows ? (
+        {(!error || (lastSyncedAt !== null && !staleCalculation)) && hasWorklistRows ? (
           <Panel
             title="补货优先级"
             titleHint="按到仓截止跟进补货任务；点行查看缺口原因、负责人和处理状态。"
@@ -729,7 +741,7 @@ export function ResultPage({
             />
           </Panel>
         ) : null}
-        {!error && selected ? (
+        {(!error || (lastSyncedAt !== null && !staleCalculation)) && selected ? (
           <>
             <Panel
               title={`安排建议：${selected.customerName} / ${selected.productName}`}
@@ -822,7 +834,7 @@ export function ResultPage({
             ) : null}
             <ModalActions align="end">
               <Button disabled={editSubmitting} onClick={closeEditShortage}>取消</Button>
-              <Button disabled={editSubmitting} icon={<Save aria-hidden="true" size={15} />} type="submit" variant="primary">
+              <Button disabled={editSubmitting || Boolean(error)} icon={<Save aria-hidden="true" size={15} />} type="submit" variant="primary">
                 {editSubmitting ? '保存中' : '保存'}
               </Button>
             </ModalActions>
@@ -833,7 +845,7 @@ export function ResultPage({
   )
 
   return embedded ? content : (
-    <Page title="补货队列" action={!error ? syncStatus : null}>
+    <Page title="补货队列" action={syncStatus}>
       {content}
     </Page>
   )

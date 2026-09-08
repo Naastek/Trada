@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { WarehouseInventoryHistory, WarehouseInventoryHistoryPoint, WarehouseInventoryOverview, WarehouseInventoryPoolRow, WarehouseInventoryRow } from '../../types'
-import { requestErrorMessage, requestJson } from '../../api/client'
+import { requestErrorMessage, requestErrorStatus, requestJson } from '../../api/client'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import { compactDateTime, displayDate, todayLocalDate, ton } from '../../utils/format'
 import { DataSyncStatus, DataTable, Field, FilterGrid, FormSummary, Message, Page, Panel, SegmentedControl, SelectField, Stack, TableActions, TextAction } from '../../components/Primitives'
@@ -160,7 +160,10 @@ export function WarehouseInventoryPage({
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyError, setHistoryError] = useState('')
   const overviewRequest = useRef(0)
+  const overviewController = useRef<AbortController | null>(null)
   const historyRequest = useRef(0)
+  const historyController = useRef<AbortController | null>(null)
+  useEffect(() => () => { historyRequest.current += 1; historyController.current?.abort() }, [])
   // Current inventory cannot be used to reconstruct a historical opening balance.
   const rangeStart = ranges?.map((period) => period.start).sort()[0] ?? range?.start
   const rangeEnd = ranges?.map((period) => period.end).sort().at(-1) ?? range?.end
@@ -174,9 +177,10 @@ export function WarehouseInventoryPage({
 
   const loadOverview = useCallback(async () => {
     const requestId = ++overviewRequest.current
+    overviewController.current?.abort()
+    const controller = new AbortController()
+    overviewController.current = controller
     setLoading(true)
-    setOverview(null)
-    setPeriodInventories([])
     setMessage('')
     setSyncError('')
     if (!validWindow) {
@@ -194,7 +198,7 @@ export function WarehouseInventoryPage({
           if (days > 365) return { period, data: null, error: '预测最多查看 365 天', ended: false }
           try {
             const params = new URLSearchParams({ today: start, horizonDays: String(days), planModel })
-            return { period, data: await requestJson<WarehouseInventoryOverview>(`/api/warehouse-inventory/overview?${params}`), error: '', ended: false }
+            return { period, data: await requestJson<WarehouseInventoryOverview>(`/api/warehouse-inventory/overview?${params}`, { signal: controller.signal }), error: '', ended: false }
           } catch (error) {
             return { period, data: null, error: requestErrorMessage(error, '读取失败'), ended: false }
           }
@@ -218,17 +222,19 @@ export function WarehouseInventoryPage({
         const errors = results.filter((result) => result.error).map((result) => `${result.period.label}：${result.error}`).join('；')
         setMessage(errors)
         setSyncError(errors)
-        setLastSyncedAt(new Date())
+        if (!errors) setLastSyncedAt(new Date())
         return
       }
       const params = new URLSearchParams({ today: queryStart, horizonDays: String(queryDays), planModel })
-      const result = await requestJson<WarehouseInventoryOverview>(`/api/warehouse-inventory/overview?${params.toString()}`)
+      const result = await requestJson<WarehouseInventoryOverview>(`/api/warehouse-inventory/overview?${params.toString()}`, { signal: controller.signal })
       if (requestId !== overviewRequest.current) return
       setOverview(result)
       setLoadedQuery(queryKey)
       setLastSyncedAt(new Date())
     } catch (error) {
       if (requestId !== overviewRequest.current) return
+      const status = requestErrorStatus(error)
+      if (status !== null && status < 500) { setOverview(null); setPeriodInventories([]); setLastSyncedAt(null) }
       const nextMessage = requestErrorMessage(error, '仓库产品池读取失败')
       setMessage(nextMessage)
       setSyncError(nextMessage)
@@ -238,8 +244,9 @@ export function WarehouseInventoryPage({
   }, [queryDays, planModel, queryStart, validWindow, queryKey, rangesKey])
 
   useEffect(() => {
+    setLastSyncedAt(null)
     void loadOverview()
-    return () => { overviewRequest.current += 1 }
+    return () => { overviewRequest.current += 1; overviewController.current?.abort() }
   }, [loadOverview])
 
   useAutoDataSync(loadOverview)
@@ -296,13 +303,16 @@ export function WarehouseInventoryPage({
 
   async function openHistoryDrawer(row: WarehouseInventoryRow) {
     const requestId = ++historyRequest.current
+    historyController.current?.abort()
+    const controller = new AbortController()
+    historyController.current = controller
     setHistoryTarget(row)
     setHistory(null)
     setHistoryError('')
     setHistoryLoading(true)
     try {
       const params = new URLSearchParams({ productId: row.productId })
-      const result = await requestJson<WarehouseInventoryHistory>(`/api/warehouses/${row.warehouseId}/inventory-history?${params.toString()}`)
+      const result = await requestJson<WarehouseInventoryHistory>(`/api/warehouses/${row.warehouseId}/inventory-history?${params.toString()}`, { signal: controller.signal })
       if (requestId === historyRequest.current) setHistory(result)
     } catch (error) {
       if (requestId === historyRequest.current) setHistoryError(requestErrorMessage(error, '库存历史读取失败'))
@@ -313,6 +323,7 @@ export function WarehouseInventoryPage({
 
   function closeHistoryDrawer() {
     historyRequest.current += 1
+    historyController.current?.abort()
     setHistoryTarget(null)
     setHistory(null)
     setHistoryError('')
@@ -412,7 +423,7 @@ export function WarehouseInventoryPage({
           </div>
         ) : null}
         <Panel title={overviewOnly ? '仓库缺口与待确认' : 'SKU 明细追溯'} hint={!ranges && overview && validWindow ? `预测窗口：${displayDate(overview.today)} 至 ${displayDate(overview.horizonEnd)}` : undefined} titleHint="库存按仓库和 SKU 记录；只列出任一周期有缺口或待确认的组合。各周期独立预测，周与月不能相加。已结束周期不使用当前库存重建。">
-          {overviewOnly && overview && !loading && !syncError && satisfiedCount > 0 ? (
+          {overviewOnly && overview && !syncError && satisfiedCount > 0 ? (
             <FormSummary>{`${warehouseFilter ? warehouseOptions.find((option) => option.value === warehouseFilter)?.label ?? '所选仓库' : '所选范围'}：${satisfiedCount === scopedRows.length ? '全部满足' : '其余已满足'}，${satisfiedCount} 个仓库 / SKU 组合在${ranges ? '所有展示周期' : '所示预测窗口'}内无缺口。`}</FormSummary>
           ) : null}
           {(!overviewOnly || rows.length > 0 || satisfiedCount === 0) ? <DataTable

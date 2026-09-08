@@ -105,4 +105,64 @@ describe('useAppData', () => {
     expect(result.current.data.products).toBe(original.products)
     expect(result.current.data.actualPickups).toBe(original.actualPickups)
   })
+  it('preserves unchanged arrays on a full reload so background synchronization cannot reset unrelated forms', async () => {
+    const user: User = { id: 'admin', username: 'admin', displayName: '管理员', role: 'admin' }
+    vi.stubGlobal('fetch', vi.fn(async () => rowsResponse()))
+    const { result } = renderHook(() => useAppData({ user }))
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    const previous = result.current.data
+    await act(async () => { await result.current.reload() })
+    expect(result.current.data).toBe(previous)
+    expect(result.current.data.parameters).toBe(previous.parameters)
+    expect(result.current.data.products).toBe(previous.products)
+  })
+
+  it.each([400, 403, 409, 503, null])('handles shared-plan refresh failure %s without retaining rejected data', async (status) => {
+    const user: User = { id: 'admin', username: 'admin', displayName: '管理员', role: 'admin' }
+    let fail = false
+    let responseStatus = status
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (fail && String(input).endsWith('/plan-amplifications')) {
+        if (responseStatus === null) throw new TypeError('network unavailable')
+        return new Response(JSON.stringify({ message: '无法读取计划' }), { status: responseStatus })
+      }
+      return new Response(JSON.stringify({ rows: [{ id: 'PLAN-READ-REGRESSION' }] }), { status: 200 })
+    }))
+    const { result } = renderHook(() => useAppData({ user }))
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    const previous = result.current.data
+    fail = true
+    await act(async () => { expect(await result.current.refreshSharedPlans()).toBe(false) })
+    expect(result.current.planLoadError).not.toBe('')
+    expect(Boolean(result.current.loadError)).toBe(status !== null && status < 500)
+    expect(result.current.data.customerPlans).toEqual(status === null || status >= 500 ? previous.customerPlans : [])
+    expect(result.current.data.products).toBe(previous.products)
+    if (status !== null && status < 500) {
+      responseStatus = 503
+      await act(async () => { expect(await result.current.refreshSharedPlans()).toBe(false) })
+      expect(result.current.loadError).not.toBe('')
+      expect(result.current.data.customerPlans).toEqual([])
+    }
+    fail = false
+    await act(async () => { expect(await result.current.refreshSharedPlans()).toBe(true) })
+    expect(result.current.loadError).toBe('')
+    expect(result.current.data.customerPlans).toEqual(previous.customerPlans)
+  })
+
+  it.each([403, 503])('handles full reload failure %s with the same rejection boundary', async (status) => {
+    const user: User = { id: 'admin', username: 'admin', displayName: '管理员', role: 'admin' }
+    let fail = false
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (fail && String(input).endsWith('/plan-amplifications')) return new Response(JSON.stringify({ message: '无法读取计划' }), { status })
+      return new Response(JSON.stringify({ rows: [{ id: 'PLAN-READ-REGRESSION' }] }), { status: 200 })
+    }))
+    const { result } = renderHook(() => useAppData({ user }))
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    const previous = result.current.data
+    fail = true
+    await act(async () => { await expect(result.current.reload()).rejects.toThrow() })
+    expect(result.current.loadError).not.toBe('')
+    expect(result.current.data.customerPlans).toEqual(status >= 500 ? previous.customerPlans : [])
+    expect(result.current.data.products).toEqual(status >= 500 ? previous.products : [])
+  })
 })

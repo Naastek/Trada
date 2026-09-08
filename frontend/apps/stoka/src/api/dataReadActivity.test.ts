@@ -1,0 +1,56 @@
+import { describe, expect, it, vi } from 'vitest'
+import { createDataReadActivity, isBusinessDataRead } from './dataReadActivity'
+
+describe('Stoka read batches', () => {
+  it('publishes success only after every concurrent read completes, and preserves the timestamp on partial failure', () => {
+    const activity = createDataReadActivity()
+    const listener = vi.fn()
+    const unsubscribe = activity.subscribe(listener)
+    const first = activity.begin()
+    const second = activity.begin()
+    first('success')
+    expect(activity.getSnapshot()).toMatchObject({ loading: true, lastSyncedAt: null })
+    second('success')
+    const successfulAt = activity.getSnapshot().lastSyncedAt
+    expect(successfulAt).toBeInstanceOf(Date)
+    const third = activity.begin()
+    const fourth = activity.begin()
+    third('failure')
+    fourth('success')
+    expect(activity.getSnapshot()).toMatchObject({ loading: false, lastSyncedAt: successfulAt })
+    expect(activity.getSnapshot().error).not.toBe('')
+    const retry = activity.begin()
+    expect(activity.getSnapshot()).toMatchObject({ loading: true, error: '', lastSyncedAt: successfulAt })
+    retry('success')
+    expect(activity.getSnapshot().error).toBe('')
+    expect(listener).toHaveBeenCalled()
+    unsubscribe()
+  })
+
+  it('ignores aborted requests and completions from a previous view or account', () => {
+    const activity = createDataReadActivity()
+    activity.enterScope('matrix', 'alice')
+    const abandoned = activity.begin()
+    activity.enterScope('inventory', 'alice')
+    abandoned('failure')
+    expect(activity.getSnapshot()).toEqual({ loading: false, error: '', lastSyncedAt: null })
+    const canceled = activity.begin()
+    canceled('aborted')
+    canceled('success')
+    expect(activity.getSnapshot().lastSyncedAt).toBeNull()
+    activity.begin()('success')
+    activity.enterScope('orders', 'alice')
+    expect(activity.getSnapshot().lastSyncedAt).toBeInstanceOf(Date)
+    activity.enterScope('orders', 'bob')
+    expect(activity.getSnapshot().lastSyncedAt).toBeNull()
+  })
+
+  it('tracks business reads and snapshot queries, without calling writes or Feishu status a business refresh', () => {
+    expect(isBusinessDataRead('/api/products')).toBe(true)
+    expect(isBusinessDataRead('/api/inspection/supply-demand-table/query', 'POST')).toBe(true)
+    expect(isBusinessDataRead('/api/inventories', 'POST')).toBe(false)
+    expect(isBusinessDataRead('/api/calculation/run', 'POST')).toBe(false)
+    expect(isBusinessDataRead('/api/auth/me')).toBe(false)
+    expect(isBusinessDataRead('/api/feishu-bitable/status')).toBe(false)
+  })
+})

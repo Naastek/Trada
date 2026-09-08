@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData } from '../../types'
@@ -806,6 +806,95 @@ describe('FullMatrixPage', () => {
     expect(appCssRuleContaining('.full-matrix-scroll', '--trada-table-viewport-max-height: none')).toBeTruthy()
   })
 
+  it('preserves the selected forecast model when switching display grain', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
+    render(<FullMatrixPage data={data} planModel="daily_linear" onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+    await screen.findByRole('table', { name: '全盘透视矩阵' })
+    await user.click(within(screen.getByRole('group', { name: '颗粒度' })).getByRole('button', { name: /^日$/ }))
+    await waitFor(() => {
+      const query = new URL(String(fetchMock.mock.calls.at(-1)?.[0]), 'http://localhost').searchParams
+      expect(query.get('grain')).toBe('day')
+      expect(query.get('planModel')).toBe('daily_linear')
+    })
+  })
+
+  it('leaves zero and missing flow quantities blank without chips or signs', async () => {
+    const response = structuredClone(matrixResponse)
+    Object.assign(response.rows[0].cells['2026-06-01'], {
+      customerOrderQtyTon: '0.000', uncoveredPlannedQtyTon: '0.000', inboundQtyTon: null,
+    })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(response))
+    render(<FullMatrixPage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+    const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
+    const card = table.querySelector('.full-matrix-cell')!
+    expect(card.querySelectorAll('.full-matrix-cell__flow')).toHaveLength(0)
+    for (const label of ['订单', '计划', '入仓']) {
+      expect(within(card as HTMLElement).getByText(label).parentElement).toHaveTextContent(new RegExp(`^${label}$`))
+    }
+  })
+
+  it('keeps incoming stock green and boxed independently of every risk background', async () => {
+    const response = structuredClone(matrixResponse)
+    Object.assign(response.rows[0].cells['2026-06-01'], { inboundQtyTon: '846.720', customerOrderQtyTon: '120.000' })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(response))
+    render(<FullMatrixPage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+    const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
+    const card = table.querySelector('.full-matrix-cell')!
+    const style = document.createElement('style')
+    style.textContent = appStyles + readFileSync(resolve(__dirname, './FullMatrixPage.css'), 'utf8')
+    document.head.append(style)
+    try {
+      for (const status of ['ok', 'risk', 'critical', 'missing', 'pending']) {
+        card.className = `full-matrix-cell full-matrix-cell--${status}`
+        const incoming = card.querySelector('.full-matrix-cell__row--in > .formula-value')!
+        const outgoing = card.querySelector('.full-matrix-cell__row--out > .formula-value')!
+        expect(incoming).toHaveTextContent('+ 846.72')
+        expect(outgoing).toHaveTextContent('− 120')
+        expect(getComputedStyle(incoming).backgroundColor, status).toBe('rgb(212, 244, 228)')
+        expect(getComputedStyle(incoming).getPropertyValue('--matrix-flow-ink'), status).toBe('#13734e')
+        expect(getComputedStyle(incoming.querySelector('.formula-value__content > span')!).color, status).toBe('var(--matrix-flow-ink)')
+        expect(getComputedStyle(outgoing).backgroundColor, status).toBe('rgba(0, 0, 0, 0)')
+      }
+    } finally {
+      style.remove()
+    }
+  })
+
+  it('constrains card tracks and wraps long balances and stockout details through the full CSS cascade', async () => {
+    const response = structuredClone(matrixResponse)
+    Object.assign(response.rows[0].cells['2026-06-01'], {
+      projectedBalanceQtyTon: '-1777.766',
+      intraPeriodStockoutDate: '2026-06-01',
+      intraPeriodStockoutShortageQtyTon: '1777.766',
+    })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(response))
+    render(<FullMatrixPage data={data} embedded />)
+    const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
+    const card = table.querySelector('.full-matrix-cell')!
+    const style = document.createElement('style')
+    style.textContent = appStyles + readFileSync(resolve(__dirname, './FullMatrixPage.css'), 'utf8')
+    document.head.append(style)
+    try {
+      for (const status of ['ok', 'risk', 'critical', 'missing', 'pending']) {
+        card.className = `full-matrix-cell full-matrix-cell--${status}`
+        expect(getComputedStyle(card).gridTemplateColumns, status).toBe('minmax(0, 1fr)')
+        const ending = card.querySelector('.full-matrix-cell__ending')!
+        expect(getComputedStyle(ending).flexWrap, status).toBe('wrap')
+        expect(getComputedStyle(ending.firstElementChild!).whiteSpace, status).toBe('nowrap')
+        const number = ending.querySelector('.formula-value__content > span')!
+        expect(number).toHaveTextContent('-1,777.766')
+        expect(getComputedStyle(number).whiteSpace, status).toBe('normal')
+        expect(getComputedStyle(number).overflowWrap, status).toBe('anywhere')
+        const stockout = card.querySelector('.full-matrix-cell__stockout')!
+        expect(getComputedStyle(stockout).whiteSpace, status).toBe('normal')
+        expect(getComputedStyle(stockout).overflow, status).toBe('visible')
+      }
+    } finally {
+      style.remove()
+    }
+  })
+
   it('pins both header rows together without fixed offsets that overlap taller date headings', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
     render(<FullMatrixPage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
@@ -1364,13 +1453,13 @@ describe('FullMatrixPage', () => {
     const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
     const card = within(table).getByRole('button', { name: /起酥油.*期初 200 吨/ })
     expect(card.querySelectorAll('.formula-value.full-matrix-cell__flow--out')).toHaveLength(2)
-    expect(card.querySelectorAll('.formula-value.full-matrix-cell__flow--in')).toHaveLength(1)
+    expect(card.querySelectorAll('.formula-value.full-matrix-cell__flow--in')).toHaveLength(0)
     expect(card.querySelector('.full-matrix-cell__num--in')).toBeNull()
     const compactStyles = readFileSync(resolve(__dirname, './FullMatrixPage.css'), 'utf8')
     expect(compactStyles).toContain('.full-matrix-page .formula-value.full-matrix-cell__flow {')
     expect(compactStyles).toContain('table-layout: fixed;')
     expect(compactStyles).toContain('var(--matrix-flow-ink)')
-    expect(compactStyles).toContain('.full-matrix-page .full-matrix-cell--missing .full-matrix-cell__flow--in')
+    expect(compactStyles).toContain('.full-matrix-page .full-matrix-table .full-matrix-cell__row--in > .formula-value')
   })
 
   it('keeps header filters available when the selected scope has no rows', async () => {
@@ -1399,4 +1488,25 @@ describe('FullMatrixPage', () => {
       expect(fetchMock.mock.calls.some(([input]) => String(input).includes('riskOnly=true'))).toBe(true)
     })
   })
+  it('keeps summary content, table DOM and scroll position during a deferred focus refresh', async () => {
+    let finish!: (response: Response) => void
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(jsonResponse(matrixResponse))
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => { finish = resolve }))
+    render(<FullMatrixPage data={data} />)
+    const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
+    const summary = screen.getByRole('group', { name: '全盘透视摘要' })
+    const text = summary.textContent
+    const scroller = table.closest('.full-matrix-scroll')!
+    scroller.scrollLeft = 125
+    act(() => window.dispatchEvent(new Event('focus')))
+    expect(screen.getByRole('table', { name: '全盘透视矩阵' })).toBe(table)
+    expect(summary.textContent).toBe(text)
+    expect(scroller.scrollLeft).toBe(125)
+    expect(screen.getByRole('status', { name: '数据读取状态' })).toHaveClass('data-sync-status--loading')
+    await act(async () => { finish(jsonResponse(matrixResponse)) })
+    expect(screen.getByRole('table', { name: '全盘透视矩阵' })).toBe(table)
+    expect(summary.textContent).toBe(text)
+    expect(scroller.scrollLeft).toBe(125)
+  })
+
 })

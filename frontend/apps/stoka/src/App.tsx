@@ -1,5 +1,7 @@
+import { dataReadActivity } from './api/dataReadActivity'
+import { StokaBackendReadStatus } from './components/StokaBackendReadStatus'
 import { displayRemark } from '@trada/ui/displayRemark'
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { LogOut } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
@@ -24,7 +26,7 @@ import { StokaFeishuFloatingSync, StokaFeishuLoginSync } from './components/Stok
 import { PlanScenarioControl } from './components/PlanScenarioControl'
 import { InventoryCalculationHelp } from './components/InventoryCalculationHelp'
 import { ContentRefreshTransition } from './components/ContentRefreshTransition'
-import { Button, DataSyncStatus } from './components/Primitives'
+import { Button } from './components/Primitives'
 import { StokaFeishuPullStatus } from './components/StokaFeishuPullStatus'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import { IconButton } from '@trada/ui/controls'
@@ -247,6 +249,9 @@ function StokaWorkspace({
 }) {
   const [activeView, setActiveView] = useViewState(readStoredActiveView(user))
   const [workbenchSubview, setWorkbenchSubview] = useState<WorkbenchSubview>(() => readWorkbenchSubview(user))
+  useLayoutEffect(() => {
+    dataReadActivity.enterScope(`${activeView}:${activeView === 'full_matrix' ? workbenchSubview : ''}`, user.id)
+  }, [activeView, user.id, workbenchSubview])
   const [workbenchSyncStatus, setWorkbenchSyncStatus] = useState<ReactNode>(null)
   const [analysisContext, setAnalysisContext] = useState<AnalysisContext>(readSupplyDemandNavigationContext)
   const [planModel, setPlanModel] = useState<PlanModel>(() => normalizePlanModel(user.defaultPlanModel ?? DEFAULT_PLAN_MODEL))
@@ -835,13 +840,13 @@ function StokaWorkspace({
         onExit={() => void exitPermissionDebug()}
         user={user}
       />
-      <FloatingToolbar className={`stoka-plan-toolbar${activeView === 'full_matrix' ? ' stoka-plan-toolbar--with-status' : ''}`} label="全局计划工具">
-        {activeView === 'full_matrix' ? (
+      <FloatingToolbar className="stoka-plan-toolbar stoka-plan-toolbar--with-status" label="全局计划工具">
+        {(
           <div className="stoka-data-freshness" role="group" aria-label="数据时效">
-            {workbenchSyncStatus ?? <DataSyncStatus loading={loading} error={loadError} lastSyncedAt={null} onRetry={() => void reload().catch(() => undefined)} />}
+            {activeView === 'full_matrix' && workbenchSyncStatus ? workbenchSyncStatus : <StokaBackendReadStatus />}
             <StokaFeishuPullStatus key={user.id} user={user} />
           </div>
-        ) : null}
+        )}
         <div className="stoka-plan-toolbar__actions">
         {(hasStokaPermission(user, 'entry.demands.read', [...CUSTOMER_OPERATION_ROLES]) || canAccessWorkbenchSubview('matrix', user)) ? (
           <PlanScenarioControl customers={data.customers} products={data.products} warehouses={data.warehouses}

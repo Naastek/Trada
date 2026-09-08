@@ -81,14 +81,15 @@ describe('动态库存', () => {
     fireEvent.click(within(row).getByRole('button', { name: /25.*09-07/ }))
     expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', '2026-09-13')
   })
-  it('discards a failed refresh rather than retaining apparently valid stale quantities', async () => {
+  it('retains the last snapshot on a failed refresh with an explicit stale-data warning', async () => {
     const fetch = installFetch()
     render(<DynamicInventoryPanel data={data} />)
     await screen.findByRole('table', { name: '各仓动态库存表' })
     fetch.mockResolvedValueOnce(response({ error: '数据读取失败' }, 500))
     fireEvent.click(screen.getByRole('button', { name: '刷新数据' }))
     await screen.findByRole('alert')
-    expect(screen.queryByRole('table', { name: '各仓动态库存表' })).not.toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('刷新失败，当前显示上次结果，数据待确认')
+    expect(screen.getByRole('table', { name: '各仓动态库存表' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '重新读取' }))
     await screen.findByRole('table', { name: '各仓动态库存表' })
   })

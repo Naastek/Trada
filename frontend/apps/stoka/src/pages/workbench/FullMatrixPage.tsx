@@ -428,7 +428,7 @@ const fullMatrixFormula = {
   plan: '计划消耗 = 当前计划口径下未被订单接管的计划需求吨数。',
   inbound: '入仓补充 = 本周期预计入仓可发货船期吨数合计。',
   ending: '期末余量 = 期初库存 + 入仓补充 - 订单消耗 - 计划消耗。',
-  runway: '可撑天数从本列起算日（首列取筛选开始日）算到后续首次断货，按逐日订单、计划和入仓推演。≥ 表示截至观察结束仍未断货，仅为已确认的天数下限；资料缺失显示 —。',
+  runway: '可撑天数从本列起算日（首列取筛选开始日）算到后续首次断货，按实际订单、入仓日期及所选周线性或日线性计划口径推演；日／周显示只改变分组。≥ 表示截至观察结束仍未断货，仅为已确认的天数下限；资料缺失显示 —。',
 }
 
 function cellContext(row: FullMatrixRow, cell: FullMatrixCell): FullMatrixContext {
@@ -695,7 +695,7 @@ export function FullMatrixPage({
     customerIds,
     planModel,
   }), [customerIds, from, grain, planModel, productIds, riskOnly, to, warehouseIds])
-  const { data: matrix, loading, error, reload, lastSyncedAt } = useInspectionData<FullMatrixResponse>(`/api/inspection/full-matrix?${query}`, emptyMatrix)
+  const { data: matrix, loading, refreshing, error, reload, lastSyncedAt } = useInspectionData<FullMatrixResponse>(`/api/inspection/full-matrix?${query}`, emptyMatrix)
   const periods = useMemo(() => matrix.periods ?? [], [matrix.periods])
   const rows = useMemo(() => matrix.rows ?? [], [matrix.rows])
   const hasRows = rows.length > 0
@@ -855,6 +855,7 @@ export function FullMatrixPage({
     }
 
     let active = true
+    const controller = new AbortController()
     const params = buildQuery({
       productId: selected.row.productId,
       warehouseId: selected.row.warehouseId,
@@ -866,7 +867,7 @@ export function FullMatrixPage({
     setDetail(null)
     setDetailError('')
     setDetailLoading(true)
-    requestJson<FullMatrixDetailResponse>(`/api/inspection/full-matrix-detail?${params}`)
+    requestJson<FullMatrixDetailResponse>(`/api/inspection/full-matrix-detail?${params}`, { signal: controller.signal })
       .then((payload) => {
         if (active) setDetail(payload)
       })
@@ -879,6 +880,7 @@ export function FullMatrixPage({
 
     return () => {
       active = false
+      controller.abort()
     }
   }, [customerIds, planModel, selected])
 
@@ -920,10 +922,10 @@ export function FullMatrixPage({
     <DataSyncStatus
       error={error}
       lastSyncedAt={lastSyncedAt}
-      loading={loading}
+      loading={loading || refreshing}
       onRetry={() => void refreshSharedPlanData()}
     />
-  ), [error, lastSyncedAt, loading, refreshSharedPlanData])
+  ), [error, lastSyncedAt, loading, refreshing, refreshSharedPlanData])
 
   useEffect(() => {
     if (!embedded || !onSyncStatusChange) return
@@ -1048,7 +1050,7 @@ export function FullMatrixPage({
         {rangeTruncated ? <p className="muted" role="status">供需明细表的观察范围超过矩阵容量；当前矩阵仅保留 {displayDate(from)} 至 {displayDate(to)}。完整范围仍保留在供需明细表。</p> : null}
 
         {initialMatrixLoading ? <LoadingState message="全盘透视加载中" /> : null}
-        {error ? <ErrorState message={error} /> : null}
+        {error ? <ErrorState message={lastSyncedAt ? `刷新失败，当前显示上次结果，数据待确认。${error}` : error} /> : null}
         {!loading && !error && !hasRows ? <EmptyState title="暂无可透视组合" /> : null}
 
         {(hasRows || !initialMatrixLoading) ? (
@@ -1181,21 +1183,21 @@ export function FullMatrixPage({
                             <span className="full-matrix-cell__rows">
                               <span className="full-matrix-cell__row full-matrix-cell__row--out">
                                 <span>订单</span>
-                                <FormulaValue label="订单消耗" formula={fullMatrixFormula.order} className="full-matrix-cell__flow full-matrix-cell__flow--out">
+                                {n(cell.customerOrderQtyTon) !== 0 && <FormulaValue label="订单消耗" formula={fullMatrixFormula.order} className="full-matrix-cell__flow full-matrix-cell__flow--out">
                                   <span>{signedConsumption(cell.customerOrderQtyTon)}</span>
-                                </FormulaValue>
+                                </FormulaValue>}
                               </span>
                               <span className="full-matrix-cell__row full-matrix-cell__row--out">
                                 <span>计划</span>
-                                <FormulaValue label="计划消耗" formula={fullMatrixFormula.plan} className="full-matrix-cell__flow full-matrix-cell__flow--out">
+                                {n(cell.uncoveredPlannedQtyTon) !== 0 && <FormulaValue label="计划消耗" formula={fullMatrixFormula.plan} className="full-matrix-cell__flow full-matrix-cell__flow--out">
                                   <span>{signedConsumption(cell.uncoveredPlannedQtyTon)}</span>
-                                </FormulaValue>
+                                </FormulaValue>}
                               </span>
-                              <span className="full-matrix-cell__row">
+                              <span className="full-matrix-cell__row full-matrix-cell__row--in">
                                 <span>入仓</span>
-                                <FormulaValue label="入仓补充" formula={fullMatrixFormula.inbound} className="full-matrix-cell__flow full-matrix-cell__flow--in">
+                                {n(cell.inboundQtyTon) !== 0 && <FormulaValue label="入仓补充" formula={fullMatrixFormula.inbound} className="full-matrix-cell__flow full-matrix-cell__flow--in">
                                   <span>{signedInbound(cell.inboundQtyTon)}</span>
-                                </FormulaValue>
+                                </FormulaValue>}
                               </span>
                               <span className="full-matrix-cell__row full-matrix-cell__ending">
                                 <span>{isRecordedInventoryBalance ? '日终实绩' : '期末'}</span>

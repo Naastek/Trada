@@ -406,6 +406,55 @@ describe('getFullMatrix', () => {
     expect(matrix.summary.earliestStockoutDate).toBe('2026-10-12')
   })
 
+  it('keeps runway independent of display grain while preserving the selected plan model', async () => {
+    const pool = await createTestPool()
+    await pool.query('delete from actual_pickups')
+    await pool.query("update inventories set balance_date = '2026-06-14' where id = 'INV-1'")
+    await pool.query(
+      `insert into customer_plans
+         (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
+          planning_buffer_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton)
+       values ('PLAN-RUNWAY-GRAIN', 'CUST-1', 'PROD-1', '2026-06-15', '2026-06-21', 70, 7000,
+          100, 70, 0)`,
+    )
+    await pool.query(
+      `insert into customer_plan_splits
+         (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty,
+          buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
+       values ('SPLIT-RUNWAY-GRAIN', 'PLAN-RUNWAY-GRAIN', 'CUST-1', 'WH-SH', 'PROD-1', 70, 7000,
+          70, 7000, 0)`,
+    )
+
+    const range = { from: '2026-06-15', to: '2026-06-21', today: '2026-06-15' }
+    for (const planModel of ['iso_week_linear', 'daily_linear'] as const) {
+      const [weekly, daily] = await Promise.all([
+        getFullMatrix(pool, { ...range, grain: 'week', planModel }),
+        getFullMatrix(pool, { ...range, grain: 'day', planModel }),
+      ])
+      const weeklyCell = weekly.rows[0]!.cells['2026-06-15']
+      const dailyCell = daily.rows[0]!.cells['2026-06-15']
+
+      // Both views replay the same dated demand events.  Only the card
+      // grouping changes, so the first weekly card must agree with its D0
+      // daily card rather than rounding to a seven-day display interval.
+      expect(weeklyCell).toMatchObject({
+        runwayDays: dailyCell.runwayDays,
+        runwayCensored: dailyCell.runwayCensored,
+      })
+    }
+
+    const weeklyModel = await getFullMatrix(pool, { ...range, grain: 'day', planModel: 'iso_week_linear' })
+    const dailyModel = await getFullMatrix(pool, { ...range, grain: 'day', planModel: 'daily_linear' })
+    expect(weeklyModel.rows[0]!.cells['2026-06-15']).toMatchObject({
+      runwayDays: 0,
+      intraPeriodStockoutDate: '2026-06-15',
+    })
+    expect(dailyModel.rows[0]!.cells['2026-06-15']).toMatchObject({
+      runwayDays: 5,
+    })
+    expect(dailyModel.summary.earliestStockoutDate).toBe('2026-06-20')
+  })
+
   it('uses the visible midweek start, and only claims a lower bound when no stockout is observed', async () => {
     const pool = await createTestPool()
     await pool.query('delete from actual_pickups')
