@@ -29,6 +29,21 @@ function installFetch(overrides: { preview?: unknown; confirm?: Response } = {})
 describe('FeishuInventorySyncModal', () => {
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
+  it.each([true, false])('shows the source control separately and blocks mismatches (matches=%s)', async (matches) => {
+    installFetch({ preview: { ...preview,
+      sheets: [{ ...preview.sheets[0], transitReconciliation: { rowNumber: 10, sourceTotalTon: matches ? '30.000' : '30.001', importedTotalTon: '30.000', matches } }],
+      summary: { ...preview.summary, errorCount: matches ? 0 : 1 },
+      confirmationToken: matches ? 'preview-token' : undefined,
+      errors: matches ? [] : [{ sheetName: 'SKU A', rowNumber: 10, dataType: 'transit', message: '在途复核未通过' }],
+    } })
+    render(<FeishuInventorySyncModal open onClose={vi.fn()} reload={async () => undefined} onCompleted={vi.fn()} />)
+    const table = await screen.findByRole('table', { name: '按工作表汇总' })
+    expect(table).toHaveTextContent('在途复核')
+    expect(table).toHaveTextContent(matches ? '源表 30 吨 · 一致' : '源表 30.001 吨 · 未通过')
+    if (matches) expect(screen.getByRole('button', { name: '确认同步' })).toBeEnabled()
+    else expect(screen.getByRole('button', { name: '确认同步' })).toBeDisabled()
+  })
+
   it('shows independently detected inventory and transit dates, and blocks confirmation for row errors', async () => {
     const fetchMock = installFetch({ preview: { ...preview, summary: { ...preview.summary, errorCount: 1 }, confirmationToken: undefined, errors: [{ sheetName: 'SKU A', rowNumber: 7, dataType: 'date', message: '库存日期无效' }] } })
     render(<FeishuInventorySyncModal open onClose={vi.fn()} reload={async () => undefined} onCompleted={vi.fn()} />)

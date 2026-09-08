@@ -93,10 +93,10 @@ function fixtureWorkbook(): FeishuSheetsWorkbook {
       {
         sheetId: 'sheet-yellow', title: '黄色油库存', index: 0, hidden: false, rowCount: 6, columnCount: 5,
         values: [
-          ['黄色油（本地示例）', '港口仓库', '库存（吨）', `W${currentWeek}`, `W${nextWeek}`],
+          ['黄色油（本地示例）', '港口仓库', '库存（吨）', '在途', `W${nextWeek}`],
           [null, null, null, currentWeek, nextWeek],
           [null, compositeWarehouse, 100, 0, 24],
-          ['总计', null, 100, 0, 24],
+          [null, null, null, 24],
           ['库存日期', inventoryDateYellow],
           ['船期更新日期', transitDateYellow],
         ],
@@ -104,10 +104,10 @@ function fixtureWorkbook(): FeishuSheetsWorkbook {
       {
         sheetId: 'sheet-purple', title: '紫色油库存', index: 1, hidden: false, rowCount: 6, columnCount: 5,
         values: [
-          ['紫色油（本地示例）', '港口仓库', '库存（吨）', `W${currentWeek}`, `W${nextWeek}`],
+          ['紫色油（本地示例）', '港口仓库', '库存（吨）', '在途', `W${nextWeek}`],
           [null, null, null, currentWeek, nextWeek],
           [null, compositeWarehouse, 0, 8, 16],
-          ['合计', null, 0, 8, 16],
+          [null, null, null, 24],
           ['库存日期', inventoryDatePurple],
           ['船期更新日期', transitDatePurple],
         ],

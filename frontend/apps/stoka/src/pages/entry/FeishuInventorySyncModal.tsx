@@ -142,6 +142,10 @@ function PreviewContent({ preview, confirming, hasError, onReadAgain, onConfirm,
       { key: 'dates', title: '识别日期', width: 'content', render: (raw) => { const row = raw as unknown as FeishuInventoryPreview['sheets'][number]; return `库存 ${row.inventoryDate ? displayDate(row.inventoryDate) : '未识别'}；船期 ${row.transitDate ? displayDate(row.transitDate) : '未识别'}` } },
       { key: 'inventory', title: '库存', width: 'quantity', render: (raw) => { const row = raw as unknown as FeishuInventoryPreview['sheets'][number]; return `${row.inventoryRows} 条 / ${ton(row.inventoryTotalTon)} 吨` } },
       { key: 'transit', title: '在途', width: 'quantity', render: (raw) => { const row = raw as unknown as FeishuInventoryPreview['sheets'][number]; return `${row.transitRows} 条 / ${ton(row.transitTotalTon)} 吨` } },
+      ...(preview.sheets.some((sheet) => sheet.transitReconciliation) ? [{ key: 'reconciliation', title: '在途复核', width: 'content' as const, render: (raw: unknown) => {
+        const control = (raw as FeishuInventoryPreview['sheets'][number]).transitReconciliation
+        return control ? `源表 ${control.sourceTotalTon === null ? '无效' : `${ton(control.sourceTotalTon)} 吨`} · ${control.matches ? '一致' : '未通过'}` : '未提供'
+      } }] : []),
     ]} />
     <div className="feishu-inventory-change-summary" aria-label="同步影响">
       <span>库存变化 {preview.summary.inventoryChangedRows} 条</span>

@@ -209,6 +209,79 @@ async function replaceSourceRules(pool: Queryable, rules: FeishuInventorySourceR
 }
 
 describe('Feishu inventory service', () => {
+  function withControls() {
+    const workbook = validWorkbook()
+    for (const [index, item] of workbook.sheets.entries()) {
+      item.columnCount = 5
+      item.values[0][3] = '在途'
+      item.values[1][4] = 38
+      item.values[2][3] = index === 0 ? 4640 : 1670
+      item.values[2][4] = index === 0 ? 5.44 : 8.448
+      item.values.splice(3, 0, [null, null, null, index === 0 ? 4645.44 : 1678.448])
+      item.rowCount = item.values.length
+    }
+    return workbook
+  }
+
+  it('reconciles all transit weeks independently per SKU without adding control totals to stock or arrivals', async () => {
+    const pool = await createTestPool(true)
+    await installFixture(pool)
+    const { preview, prepared } = await previewAndPrepare(pool, runtimeFor(withControls()))
+    expect(preview.summary).toMatchObject({ inventoryRows: 2, inventoryTotalTon: '21.000', transitRows: 4, transitTotalTon: '6323.888', errorCount: 0 })
+    expect(preview.sheets.map((item) => item.transitReconciliation)).toEqual([
+      { rowNumber: 4, sourceTotalTon: '4645.440', importedTotalTon: '4645.440', matches: true },
+      { rowNumber: 4, sourceTotalTon: '1678.448', importedTotalTon: '1678.448', matches: true },
+    ])
+    await confirmInTransaction(pool, prepared)
+    expect(await listWeeklyShipmentSchedule(pool)).toHaveLength(4)
+  })
+
+  it('accepts an explicit zero control and leaves absent controls unknown', async () => {
+    const pool = await createTestPool(true)
+    await installFixture(pool)
+    const workbook = validWorkbook()
+    workbook.sheets[0].values[0][3] = '在途'
+    workbook.sheets[0].values.splice(3, 0, [null, null, null, 0])
+    const { preview } = await previewAndPrepare(pool, runtimeFor(workbook))
+    expect(preview.sheets[0].transitReconciliation).toMatchObject({ sourceTotalTon: '0.000', importedTotalTon: '0.000', matches: true })
+    expect(preview.sheets[1].transitReconciliation).toBeNull()
+  })
+
+  it.each(['difference', 'partial-error', 'duplicate', 'missing-warehouse'] as const)('blocks %s before preview or scheduled writes', async (fault) => {
+    const pool = await createTestPool(true)
+    await installFixture(pool)
+    const workbook = withControls()
+    if (fault === 'difference') workbook.sheets[0].values[3][3] = 4645.441
+    if (fault === 'partial-error') workbook.sheets[0].values.splice(3, 0, [null, 'SHANGHAI', 0, '#VALUE!'])
+    if (fault === 'duplicate') workbook.sheets[0].values.splice(3, 0, [null, null, null, 4645.44])
+    if (fault === 'missing-warehouse') workbook.sheets[0].values.splice(2, 0, [null, null, null, 5])
+    const runtime = runtimeFor(workbook)
+    const before = await businessState(pool)
+    const preview = await previewFeishuInventory(pool, actorId, runtime)
+    expect(preview.confirmationToken).toBeUndefined()
+    expect(preview.sheets[0].transitReconciliation?.matches).toBe(false)
+    expect(preview.errors.some((error) => error.message.includes('在途复核未通过'))).toBe(true)
+    const prepared = await prepareScheduledFeishuInventorySync(pool, runtime)
+    const client = await pool.connect()
+    await client.query('begin')
+    try { await expect(confirmScheduledFeishuInventorySync(client, prepared)).rejects.toThrow('尚未更新库存与在途') }
+    finally { await client.query('rollback'); client.release() }
+    expect(await businessState(pool)).toEqual(before)
+    expect((await pool.query('select last_sync_status from feishu_inventory_settings')).rows[0].last_sync_status).not.toBe('success')
+  })
+
+  it('rejects a changed control after preview even when the source revision stays the same', async () => {
+    const pool = await createTestPool(true)
+    await installFixture(pool)
+    const workbook = withControls()
+    const runtime = runtimeFor(workbook)
+    const preview = await previewFeishuInventory(pool, actorId, runtime)
+    const before = await businessState(pool)
+    workbook.sheets[0].values[3][3] = 4645.441
+    await expect(prepareFeishuInventoryConfirmation(pool, actorId, preview.confirmationToken, runtime)).rejects.toThrow()
+    expect(await businessState(pool)).toEqual(before)
+  })
+
   it('replaces the full source and prevents a removed Dalian SKU or legacy commitments from returning', async () => {
     const pool = await createTestPool(true)
     await installFixture(pool)

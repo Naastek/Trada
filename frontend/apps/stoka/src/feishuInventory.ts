@@ -86,6 +86,7 @@ export type FeishuInventoryPreview = {
     transitTotalTon: string
     inventoryRows: number
     transitRows: number
+    transitReconciliation?: { rowNumber: number; sourceTotalTon: string | null; importedTotalTon: string; matches: boolean } | null
   }>
   inventoryRows: Array<{
     sheetName: string

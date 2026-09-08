@@ -157,9 +157,21 @@ async function parsePreview(pool: Queryable, context: Context, workbook: FeishuS
   const sheets = prepared.inspection.sheets.filter((sheet) => context.template.sheetProductMappings[sheet.sheetName]).map((sheet) => {
     const stockRows = inventoryRows.filter((row) => row.sheetName === sheet.sheetName)
     const arrivalRows = transitRows.filter((row) => row.sheetName === sheet.sheetName)
+    const controls = prepared.transitControls.filter((control) => control.sheetName === sheet.sheetName)
+    const control = controls[0]
+    const importedTotalTon = sum(arrivalRows)
+    const transitReconciliation = control ? {
+      rowNumber: control.rowNumber, sourceTotalTon: control.sourceTotalTon, importedTotalTon,
+      matches: controls.length === 1 && !errors.some((error) => error.sheetName === sheet.sheetName)
+        && control.sourceTotalTon !== null && control.sourceTotalTon === importedTotalTon,
+    } : null
+    if (transitReconciliation && !transitReconciliation.matches) errors.push({
+      sheetName: sheet.sheetName, rowNumber: control.rowNumber, dataType: 'transit',
+      message: `在途复核未通过：源表 ${control.sourceTotalTon ?? '无效'} 吨，已识别明细 ${importedTotalTon} 吨；请核对复核量和全部在途明细后重新读取`,
+    })
     return { sheetName: sheet.sheetName, productId: context.template.sheetProductMappings[sheet.sheetName], productName: stockRows[0]?.productName ?? arrivalRows[0]?.productName ?? sheet.sheetName,
       inventoryDate: sheet.inventoryDate, transitDate: sheet.transitDate, scheduleYear: sheet.scheduleYear,
-      inventoryTotalTon: sum(stockRows), transitTotalTon: sum(arrivalRows), inventoryRows: stockRows.length, transitRows: arrivalRows.length }
+      inventoryTotalTon: sum(stockRows), transitTotalTon: importedTotalTon, inventoryRows: stockRows.length, transitRows: arrivalRows.length, transitReconciliation }
   })
   const summary = { inventoryRows: inventoryRows.length, inventoryChangedRows: inventoryRows.filter((r) => r.status !== 'unchanged').length, inventoryZeroRows: inventoryRows.filter((r) => Number(r.quantityTon) === 0).length,
     transitRows: transitRows.length, transitTotalTon: sum(transitRows), inventoryTotalTon: sum(inventoryRows), removedTransitRows: removedTransitRows.length, removedInventoryRows: removedInventoryRows.length, errorCount: errors.length }

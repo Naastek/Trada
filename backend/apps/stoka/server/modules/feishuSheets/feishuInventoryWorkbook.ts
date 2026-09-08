@@ -7,6 +7,7 @@ import {
 } from '../inventory/inventoryImportTemplateService.js'
 import type { ShipmentSheetSource } from '../shipment/shipmentSnapshotDates.js'
 import type { FeishuSheetsWorkbook } from './feishuSheetsClient.js'
+import { nonNegativeNumeric12Scale3 } from '../shared/inputValidation.js'
 
 type InspectionError = { message: string, rowNumber?: number, column?: string }
 type InspectionSheet = {
@@ -41,10 +42,11 @@ export type PreparedFeishuInventoryWorkbook = {
   buffer: Buffer
   sheetSources: ShipmentSheetSource[]
   errors: FeishuInventoryWorkbookError[]
+  transitControls: Array<{ sheetName: string; rowNumber: number; sourceTotalTon: string | null }>
 }
 
 type Diagnostic = InspectionError & { dataType: 'date' | 'source' }
-type InspectedSheet = { public: InspectionSheet, diagnostics: Diagnostic[] }
+type InspectedSheet = { public: InspectionSheet, diagnostics: Diagnostic[], transitControls: PreparedFeishuInventoryWorkbook['transitControls'] }
 
 const metadataLabels = {
   inventoryDate: '库存日期',
@@ -199,6 +201,26 @@ function inspectSheet(sheet: FeishuSheetsWorkbook['sheets'][number], today: stri
   }
 
   const firstMetadataRow = dateRows.size ? Math.min(...dateRows) : null
+  const transitControls: PreparedFeishuInventoryWorkbook['transitControls'] = []
+  // Only the terminal D-only row under the explicit transit heading is a
+  // control. Ordinary incomplete warehouse rows remain domain-parser errors.
+  if (firstMetadataRow !== null && normalizeMetadataLabel(cellAt(sheet, 1, 4)) === '在途') {
+    let lastBusinessRow = 2
+    for (let rowNumber = 3; rowNumber < firstMetadataRow; rowNumber += 1) {
+      const row = sheet.values[rowNumber - 1] ?? []
+      if (row.some((value, index) => index !== 3 && cellHasContent(value))) lastBusinessRow = rowNumber
+    }
+    for (let rowNumber = lastBusinessRow + 1; rowNumber < firstMetadataRow; rowNumber += 1) {
+      const value = cellAt(sheet, rowNumber, 4)
+      if (!cellHasContent(value)) continue
+      let sourceTotalTon: string | null = null
+      try { sourceTotalTon = nonNegativeNumeric12Scale3(value, '在途复核量') } catch (error) {
+        diagnostics.push({ dataType: 'source', rowNumber, column: 'D', message: error instanceof Error ? error.message : '在途复核量无效' })
+      }
+      transitControls.push({ sheetName: sheet.title, rowNumber, sourceTotalTon })
+    }
+    if (transitControls.length > 1) diagnostics.push({ dataType: 'source', rowNumber: transitControls[1].rowNumber, column: 'D', message: '在途复核量只能有一行，请核对来源表尾部' })
+  }
   if (firstMetadataRow !== null) {
     for (let rowNumber = firstMetadataRow + 1; rowNumber <= sheet.values.length; rowNumber += 1) {
       if (dateRows.has(rowNumber)) continue
@@ -234,6 +256,7 @@ function inspectSheet(sheet: FeishuSheetsWorkbook['sheets'][number], today: stri
       })),
     },
     diagnostics,
+    transitControls,
   }
 }
 
@@ -343,6 +366,7 @@ export async function prepareFeishuInventoryWorkbook(
   }
 
   const sources: ShipmentSheetSource[] = []
+  const transitControls: PreparedFeishuInventoryWorkbook['transitControls'] = []
   for (const item of inspected) {
     const sheet = workbook.sheets.find((candidate) => candidate.sheetId === item.public.sheetId)
     if (!sheet) continue
@@ -360,6 +384,8 @@ export async function prepareFeishuInventoryWorkbook(
       errors.push({ sheetName: sheet.title, rowNumber: 0, dataType: 'source', message: '存在模板未配置且未忽略的非空工作表，不能静默遗漏库存或在途事实' })
     }
     if (!productId || ignored) continue
+    transitControls.push(...item.transitControls)
+    for (const control of item.transitControls) rows.add(control.rowNumber)
     for (const diagnostic of item.diagnostics) {
       errors.push({
         sheetName: sheet.title,
@@ -392,6 +418,7 @@ export async function prepareFeishuInventoryWorkbook(
     inspection,
     buffer: built.buffer,
     sheetSources: sources.sort((left, right) => left.productId.localeCompare(right.productId, 'en')),
+    transitControls,
     errors,
   }
 }

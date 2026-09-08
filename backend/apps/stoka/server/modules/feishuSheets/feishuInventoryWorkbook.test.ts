@@ -52,6 +52,52 @@ function validWorkbook(): FeishuSheetsWorkbook {
 }
 
 describe('Feishu inventory workbook adapter', () => {
+  it.each(['ignore', 'include'] as const)('keeps a terminal D-only control separate from business data under %s policy', async (totalRowPolicy) => {
+    const workbook = validWorkbook()
+    workbook.sheets[0].values[0][3] = '在途'
+    workbook.sheets[0].values.splice(4, 0, [null, null, null, 5])
+    const original = structuredClone(workbook)
+    const originalDigest = feishuWorkbookDigest(workbook)
+    const prepared = await prepareFeishuInventoryWorkbook(workbook, { ...template, totalRowPolicy }, '2026-09-10')
+    expect(prepared.transitControls).toEqual([{ sheetName: '产品 A', rowNumber: 5, sourceTotalTon: '5.000' }])
+    const excel = new ExcelJS.Workbook()
+    await excel.xlsx.load(prepared.buffer as unknown as Parameters<typeof excel.xlsx.load>[0])
+    expect(excel.getWorksheet('产品 A')?.getCell('D5').value).toBeNull()
+    expect(workbook).toEqual(original)
+    expect(feishuWorkbookDigest(workbook)).toBe(originalDigest)
+    workbook.sheets[0].values[4][3] = 5.001
+    expect(feishuWorkbookDigest(workbook)).not.toBe(originalDigest)
+  })
+
+  it.each(['non-tail', 'extra-cell', 'wrong-heading'] as const)('preserves %s incomplete rows for domain validation', async (shape) => {
+    const workbook = validWorkbook()
+    workbook.sheets[0].values[0][3] = shape === 'wrong-heading' ? '36' : '在途'
+    const index = shape === 'non-tail' ? 2 : 4
+    workbook.sheets[0].values.splice(index, 0, [null, null, null, 5, shape === 'extra-cell' ? 1 : null])
+    const prepared = await prepareFeishuInventoryWorkbook(workbook, template, '2026-09-10')
+    expect(prepared.transitControls).toEqual([])
+    const excel = new ExcelJS.Workbook()
+    await excel.xlsx.load(prepared.buffer as unknown as Parameters<typeof excel.xlsx.load>[0])
+    expect(excel.getWorksheet('产品 A')?.getRow(index + 1).getCell(4).value).toBe(5)
+  })
+
+  it.each([-1, '#VALUE!', 1.0001, true, Infinity])('rejects invalid control value %s', async (value) => {
+    const workbook = validWorkbook()
+    workbook.sheets[0].values[0][3] = '在途'
+    workbook.sheets[0].values.splice(4, 0, [null, null, null, value])
+    const prepared = await prepareFeishuInventoryWorkbook(workbook, template, '2026-09-10')
+    expect(prepared.transitControls[0].sourceTotalTon).toBeNull()
+    expect(prepared.errors.some((error) => error.rowNumber === 5)).toBe(true)
+  })
+
+  it('blocks duplicate controls instead of selecting one', async () => {
+    const workbook = validWorkbook()
+    workbook.sheets[0].values[0][3] = '在途'
+    workbook.sheets[0].values.splice(4, 0, [null, null, null, 5], [null, null, null, 5])
+    const prepared = await prepareFeishuInventoryWorkbook(workbook, template, '2026-09-10')
+    expect(prepared.errors.some((error) => error.message.includes('在途复核量只能有一行'))).toBe(true)
+  })
+
   it('recognizes per-product dates, including the 2026-09-01 Feishu serial, without treating metadata or totals as warehouses', () => {
     const inspection = inspectFeishuInventoryWorkbook(validWorkbook(), '2026-09-10')
     const productA = inspection.sheets[0]
