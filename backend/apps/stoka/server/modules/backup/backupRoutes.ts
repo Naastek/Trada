@@ -53,6 +53,7 @@ const optionalBackupTableSet = new Set<string>([
   'customer_plan_split_templates',
   'customer_plan_split_template_lines',
   'actual_pickups',
+  'feishu_inventory_settings',
   'feishu_bitable_settings',
   'feishu_bitable_sync_runs',
   'business_calendar_days',
@@ -783,7 +784,11 @@ function restoreColumnValue(table: (typeof backupTables)[number], column: string
     return JSON.stringify(value)
   }
   if (
-    (table === 'feishu_bitable_settings' && (
+    (table === 'shipment_schedule_snapshots' && (
+      column === 'sheet_sources'
+      || column === 'source_document'
+    ))
+    || (table === 'feishu_bitable_settings' && (
       column === 'field_mapping_json'
       || column === 'last_probe_tables_json'
       || column === 'last_sync_summary_json'
@@ -1210,6 +1215,7 @@ async function restoreBackup(
         // snapshot and template references. Revoke them before deleting parents.
         await client.query('delete from shipment_schedule_previews')
         await client.query('delete from inventory_import_previews')
+        await client.query('delete from feishu_inventory_previews')
         for (const table of [...backupTables].reverse()) {
           if (preserveExistingRowsWhenMissingBackupTableSet.has(table) && payload.tables[table] === undefined) {
             continue

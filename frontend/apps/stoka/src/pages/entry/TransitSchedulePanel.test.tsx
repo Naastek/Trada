@@ -49,4 +49,15 @@ describe('TransitSchedulePanel', () => {
     expect(screen.getByRole('row', { name: /筛选结果合计/ })).toHaveTextContent('8')
     expect(screen.queryByRole('row', { name: /产品 B/ })).not.toBeInTheDocument()
   })
+
+  it('shows the current snapshot source-date range instead of relying on response order', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ rows: [
+      { id: 'SNAP-OLD', snapshot_date: '2026-09-05', snapshot_date_start: '2026-09-05', snapshot_date_end: '2026-09-06', is_current: false, schedule_year: 2026, template_name: '旧快照', line_count: 3, total_quantity_ton: '20' },
+      { id: 'SNAP-CURRENT', snapshot_date: '2026-09-01', snapshot_date_start: '2026-09-01', snapshot_date_end: '2026-09-04', is_current: true, schedule_year: 2026, template_name: '当前快照', line_count: 2, total_quantity_ton: '8' },
+    ] }), { status: 200, headers: { 'Content-Type': 'application/json' } })))
+    render(<TransitSchedulePanel data={{ ...emptyData }} canRead />)
+
+    expect(await screen.findByText(/当前快照：2026\/09\/01 至 2026\/09\/04，2 条，8 吨。/)).toBeInTheDocument()
+    expect(screen.queryByText(/旧快照/)).not.toBeInTheDocument()
+  })
 })

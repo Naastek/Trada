@@ -58,12 +58,14 @@ function renderSettings({
   onRestoreCompleted = vi.fn(async () => undefined),
   canManageBackups = true,
   canManageParameters = true,
+  currentUser = user,
   section,
 }: {
   reload?: () => Promise<void>
   onRestoreCompleted?: () => Promise<void>
   canManageBackups?: boolean
   canManageParameters?: boolean
+  currentUser?: User
   section?: string
 } = {}) {
   if (section) window.history.replaceState(null, '', `?view=settings&section=${section}`)
@@ -71,7 +73,7 @@ function renderSettings({
     <SystemSettingsPage
       data={data}
       reload={reload}
-      user={user}
+      user={currentUser}
       onUserPreferencesChange={vi.fn()}
       canManageBackups={canManageBackups}
       canManageParameters={canManageParameters}
@@ -242,6 +244,17 @@ describe('SystemSettingsPage', () => {
     expect(screen.queryByRole('button', { name: '保存连接' })).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/App ID/)).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '备份管理' })).not.toBeInTheDocument()
+  })
+
+  it('requires both inventory write permissions before enabling Feishu inventory source configuration', async () => {
+    const currentUser: User = {
+      ...user,
+      modulePermissions: { effectivePermissionKeys: ['system.parameters.manage', 'entry.inventory.write'] },
+    }
+    renderSettings({ section: 'feishu', currentUser })
+
+    expect(await screen.findByText('无配置权限')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '配置来源表' })).not.toBeInTheDocument()
   })
 
   it('opens Feishu directly from section=feishu and keeps its editor location', async () => {

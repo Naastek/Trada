@@ -316,7 +316,9 @@ CREATE TABLE IF NOT EXISTS shipment_schedule_snapshots (
   template_id text NOT NULL,
   template_name text NOT NULL,
   template_rules jsonb NOT NULL,
-  file_sha256 text NOT NULL,
+  file_sha256 text,
+  sheet_sources jsonb NOT NULL DEFAULT '[]'::jsonb,
+  source_document jsonb,
   is_current boolean NOT NULL DEFAULT false,
   confirmed_by text REFERENCES users(id),
   confirmed_at timestamptz NOT NULL DEFAULT now(),
@@ -365,6 +367,40 @@ CREATE TABLE IF NOT EXISTS shipment_schedule_previews (
 
 CREATE INDEX IF NOT EXISTS idx_shipment_schedule_previews_expires_at
   ON shipment_schedule_previews (expires_at);
+
+CREATE TABLE IF NOT EXISTS feishu_inventory_settings (
+  id text PRIMARY KEY,
+  source_url text NOT NULL,
+  template_id text REFERENCES inventory_import_templates(id) ON DELETE SET NULL,
+  revision text NOT NULL,
+  document_title text,
+  last_read_at timestamptz,
+  last_read_status text,
+  last_read_error text,
+  last_sync_at timestamptz,
+  last_sync_status text,
+  last_sync_error text,
+  last_snapshot_id text,
+  updated_by text REFERENCES users(id),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS feishu_inventory_previews (
+  token_hash text PRIMARY KEY,
+  actor_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  settings_revision text NOT NULL,
+  credentials_digest text NOT NULL,
+  source_sha256 text NOT NULL,
+  source_revision integer NOT NULL,
+  template_id text NOT NULL REFERENCES inventory_import_templates(id) ON DELETE CASCADE,
+  template_rule_digest text NOT NULL,
+  current_snapshot_id text REFERENCES shipment_schedule_snapshots(id),
+  inventory_digest text NOT NULL,
+  expires_at timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_feishu_inventory_previews_expires_at
+  ON feishu_inventory_previews (expires_at);
 
 CREATE TABLE IF NOT EXISTS shipments (
   id text PRIMARY KEY,

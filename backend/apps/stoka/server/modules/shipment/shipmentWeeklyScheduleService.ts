@@ -18,6 +18,14 @@ import {
   type InventoryImportTemplate,
 } from '../inventory/inventoryImportTemplateService.js'
 
+import {
+  olderShipmentSources,
+  shipmentSnapshotDateRange,
+  shipmentSnapshotProductDate,
+  readShipmentSheetSources,
+  type ShipmentSheetSource,
+} from './shipmentSnapshotDates.js'
+
 const previewTokenTtlMs = 15 * 60 * 1_000
 
 type ImportOptions = { templateId?: unknown; snapshotDate?: unknown; scheduleYear?: unknown; confirmationToken?: unknown }
@@ -36,7 +44,8 @@ type ParsedLine = {
   quantityTon: string
 }
 
-type ParsedWorkbook = {
+export type ParsedShipmentWorkbook = {
+  sheetSources: ShipmentSheetSource[]
   template: InventoryImportTemplate
   snapshotDate: string
   scheduleYear: number
@@ -160,7 +169,7 @@ async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => 
   }
 }
 
-async function lockWeeklySnapshot(client: Queryable) {
+export async function lockWeeklySnapshot(client: Queryable) {
   try {
     await client.query("select pg_advisory_xact_lock(hashtext('stoka_shipment_schedule'), hashtext('current_snapshot'))")
   } catch (error) {
@@ -169,12 +178,12 @@ async function lockWeeklySnapshot(client: Queryable) {
   }
 }
 
-async function currentSnapshotId(pool: Queryable, forUpdate = false) {
+export async function currentSnapshotId(pool: Queryable, forUpdate = false) {
   const suffix = ` where is_current = true${forUpdate ? ' for update' : ''}`
-  const current = await queryDateText<{ id: string; snapshot_date: string | Date }>(
+  const current = await queryDateText<{ id: string; snapshot_date: string | Date; sheet_sources: unknown }>(
     pool,
-    `select id, snapshot_date::text as snapshot_date from shipment_schedule_snapshots${suffix}`,
-    `select id, snapshot_date from shipment_schedule_snapshots${suffix}`,
+    `select id, snapshot_date::text as snapshot_date, sheet_sources from shipment_schedule_snapshots${suffix}`,
+    `select id, snapshot_date, sheet_sources from shipment_schedule_snapshots${suffix}`,
   )
   return current.rows[0] ?? null
 }
@@ -198,7 +207,7 @@ function numericCell(cell: ExcelJS.Cell): { value: string | null; error: string 
   }
 }
 
-async function parseWorkbook(pool: Queryable, buffer: Buffer, options: ImportOptions): Promise<ParsedWorkbook> {
+export async function parseShipmentWorkbook(pool: Queryable, buffer: Buffer, options: ImportOptions, sheetSources?: ShipmentSheetSource[]): Promise<ParsedShipmentWorkbook> {
   const selection = selectedOptions(options)
   const [template, products, warehouses] = await Promise.all([
     getInventoryImportTemplate(pool, selection.templateId),
@@ -236,7 +245,12 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer, options: ImportOpt
     }
     const weekColumns: Array<{ index: number; name: string; week: number; scheduleYear: number; availableDate: string }> = []
     const blankWeekHeaderColumns: Array<{ index: number; name: string }> = []
-    let columnYear = selection.scheduleYear
+    const source = sheetSources?.find((item) => item.sheetName === sheetName && item.productId === productId)
+    if (sheetSources && !source) {
+      errors.push({ sheetName, rowNumber: 0, column: '', message: '工作表来源日期不完整' })
+      continue
+    }
+    let columnYear = source?.scheduleYear ?? selection.scheduleYear
     let previousWeek: number | null = null
     for (let index = 4; index <= worksheet.columnCount; index += 1) {
       const raw = cellText(worksheet.getRow(2).getCell(index))
@@ -249,6 +263,14 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer, options: ImportOpt
         continue
       }
       const week = Number(raw)
+      // Sheets carry the report date rather than a manually selected year. A
+      // report in its final ISO week can start directly with next year's W1.
+      // Other earlier weeks retain their year and the stale-arrival guard.
+      if (source && previousWeek === null && week === 1) {
+        const sourceWeek = getIsoWeek(source.transitDate)
+        const finalWeek = getIsoWeek(`${sourceWeek.isoYear}-12-28`).isoWeek
+        if (sourceWeek.isoWeek === finalWeek) columnYear = sourceWeek.isoYear + 1
+      }
       if (previousWeek !== null) {
         // December 28 is always in the final ISO week of its ISO year.
         const lastWeekOfYear = getIsoWeek(`${columnYear}-12-28`).isoWeek
@@ -307,12 +329,12 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer, options: ImportOpt
           continue
         }
         if (!numeric.value) continue
-        if (weekColumn.availableDate < selection.snapshotDate) {
-          errors.push({ sheetName, rowNumber, column: weekColumn.name, message: '非零到港量不能早于本次快照日期' })
-          continue
-        }
         if (Number(numeric.value) === 0) {
           zeroCells += 1
+          continue
+        }
+        if (weekColumn.availableDate < (source?.transitDate ?? selection.snapshotDate)) {
+          errors.push({ sheetName, rowNumber, column: weekColumn.name, message: '非零到港量不能早于本次快照日期' })
           continue
         }
         rows.push({
@@ -349,6 +371,7 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer, options: ImportOpt
   }
   return {
     template,
+    sheetSources: sheetSources ?? Object.entries(template.sheetProductMappings).map(([sheetName, productId]) => ({ sheetName, productId, inventoryDate: null, transitDate: selection.snapshotDate, scheduleYear: selection.scheduleYear })),
     snapshotDate: selection.snapshotDate,
     scheduleYear: selection.scheduleYear,
     errors,
@@ -357,7 +380,7 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer, options: ImportOpt
   }
 }
 
-async function issuePreviewToken(pool: Queryable, actorId: string | undefined, buffer: Buffer, parsed: ParsedWorkbook) {
+async function issuePreviewToken(pool: Queryable, actorId: string | undefined, buffer: Buffer, parsed: ParsedShipmentWorkbook) {
   if (!actorId) badRequest('无法绑定船期导入预检，请重新登录')
   const token = randomBytes(32).toString('base64url')
   await withTransaction(pool, async (client) => {
@@ -383,9 +406,9 @@ async function snapshotLineCount(pool: Queryable, snapshotId: string | null) {
 }
 
 export async function previewWeeklyShipmentSchedule(pool: Queryable, actorId: string | undefined, buffer: Buffer, options: ImportOptions) {
-  const parsed = await parseWorkbook(pool, buffer, options)
+  const parsed = await parseShipmentWorkbook(pool, buffer, options)
   const current = await currentSnapshotId(pool)
-  if (current && dateText(current.snapshot_date) > parsed.snapshotDate) {
+  if (olderShipmentSources(parsed.sheetSources, current).length > 0) {
     parsed.errors.push({ sheetName: '', rowNumber: 0, column: '', message: '本次快照日期早于当前生效快照，不能回退预测' })
     parsed.summary.errorRows = parsed.errors.length
   }
@@ -400,7 +423,7 @@ export async function previewWeeklyShipmentSchedule(pool: Queryable, actorId: st
   return parsed.errors.length ? response : { ...response, confirmationToken: await issuePreviewToken(pool, actorId, buffer, parsed) }
 }
 
-async function consumePreviewToken(client: Queryable, actorId: string | undefined, buffer: Buffer, parsed: ParsedWorkbook, currentId: string | null, tokenInput: unknown) {
+async function consumePreviewToken(client: Queryable, actorId: string | undefined, buffer: Buffer, parsed: ParsedShipmentWorkbook, currentId: string | null, tokenInput: unknown) {
   const token = typeof tokenInput === 'string' ? tokenInput.trim() : ''
   if (!actorId || !token) badRequest('请先完成船期文件预检，再使用本次预检确认')
   const consumed = await client.query(
@@ -418,39 +441,16 @@ async function consumePreviewToken(client: Queryable, actorId: string | undefine
 export async function confirmWeeklyShipmentSchedule(pool: Queryable, actorId: string | undefined, buffer: Buffer, options: ImportOptions) {
   return withTransaction(pool, async (client) => {
     await lockWeeklySnapshot(client)
-    const parsed = await parseWorkbook(client, buffer, options)
+    const parsed = await parseShipmentWorkbook(client, buffer, options)
     if (parsed.errors.length) badRequestWithDetails('船期文件存在错误', { summary: parsed.summary, errors: parsed.errors })
     await lockAndRevalidateLineMasters(client, parsed.rows)
     const current = await currentSnapshotId(client, true)
     const currentId = current?.id ?? null
-    if (current && dateText(current.snapshot_date) > parsed.snapshotDate) {
+    if (olderShipmentSources(parsed.sheetSources, current).length > 0) {
       badRequest('本次快照日期早于当前生效快照，不能回退预测')
     }
     await consumePreviewToken(client, actorId, buffer, parsed, currentId, options.confirmationToken)
-    if (currentId) await client.query('update shipment_schedule_snapshots set is_current = false where id = $1', [currentId])
-    const snapshotId = createId('SHIPSNAP')
-    await client.query(
-      `insert into shipment_schedule_snapshots
-        (id, snapshot_date, schedule_year, template_id, template_name, template_rules, file_sha256, is_current, confirmed_by)
-       values ($1,$2,$3,$4,$5,$6::jsonb,$7,true,$8)`,
-      [snapshotId, parsed.snapshotDate, parsed.scheduleYear, parsed.template.id, parsed.template.name,
-        JSON.stringify(inventoryImportTemplateRuleSnapshot(parsed.template)), sha256(buffer), actorId ?? null],
-    )
-    for (const row of parsed.rows) {
-      await client.query(
-        `insert into shipment_schedule_lines
-          (id, snapshot_id, product_id, target_warehouse_id, quantity_ton, schedule_year, schedule_week, available_date, sheet_name, row_number, column_name)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-        [createId('SHIPLINE'), snapshotId, row.productId, row.warehouseId, row.quantityTon, row.scheduleYear, row.scheduleWeek, row.availableDate, row.sheetName, row.rowNumber, row.column],
-      )
-    }
-    await logOperation(client, {
-      userId: actorId,
-      actionType: 'import_weekly_shipment_schedule',
-      objectType: 'shipment_schedule_snapshot',
-      objectId: snapshotId,
-      newValue: { snapshotDate: parsed.snapshotDate, scheduleYear: parsed.scheduleYear, templateId: parsed.template.id, importedRows: parsed.rows.length, totalQuantityTon: parsed.summary.totalQuantityTon, replacedSnapshotId: currentId },
-    })
+    const snapshotId = await persistShipmentWorkbook(client, actorId, parsed, currentId, { fileSha256: sha256(buffer) })
     return { snapshotId, importedRows: parsed.rows.length, totalQuantityTon: parsed.summary.totalQuantityTon }
   })
 }
@@ -460,7 +460,7 @@ export async function listWeeklyShipmentSchedule(pool: Queryable) {
     pool,
     `select line.id, line.snapshot_id, line.product_id, line.target_warehouse_id, line.quantity_ton,
             line.schedule_year, line.schedule_week, line.available_date::text as available_date,
-            product.product_name, warehouse.warehouse_name, snapshot.snapshot_date::text as snapshot_date
+            product.product_name, warehouse.warehouse_name, snapshot.snapshot_date::text as snapshot_date, snapshot.sheet_sources
        from shipment_schedule_lines line
        join shipment_schedule_snapshots snapshot on snapshot.id = line.snapshot_id and snapshot.is_current = true
        join products product on product.id = line.product_id
@@ -468,7 +468,7 @@ export async function listWeeklyShipmentSchedule(pool: Queryable) {
       order by line.available_date, warehouse.warehouse_code, product.product_code, line.id`,
     `select line.id, line.snapshot_id, line.product_id, line.target_warehouse_id, line.quantity_ton,
             line.schedule_year, line.schedule_week, line.available_date,
-            product.product_name, warehouse.warehouse_name, snapshot.snapshot_date
+            product.product_name, warehouse.warehouse_name, snapshot.snapshot_date, snapshot.sheet_sources
        from shipment_schedule_lines line
        join shipment_schedule_snapshots snapshot on snapshot.id = line.snapshot_id and snapshot.is_current = true
        join products product on product.id = line.product_id
@@ -476,7 +476,7 @@ export async function listWeeklyShipmentSchedule(pool: Queryable) {
       order by line.available_date, warehouse.warehouse_code, product.product_code, line.id`,
   )
   return result.rows.map((row) => ({
-    ...row, available_date: dateText(row.available_date), snapshot_date: dateText(row.snapshot_date),
+    ...row, available_date: dateText(row.available_date), snapshot_date: shipmentSnapshotProductDate(row as unknown as { snapshot_date: unknown; sheet_sources?: unknown }, String(row.product_id)),
     quantity_ton: toFixedTon(Number(row.quantity_ton)),
   }))
 }
@@ -485,13 +485,13 @@ export async function listWeeklyShipmentSnapshots(pool: Queryable) {
   const result = await queryDateText(
     pool,
     `select snapshot.id, snapshot.snapshot_date::text as snapshot_date, snapshot.schedule_year, snapshot.template_id, snapshot.template_name,
-            snapshot.file_sha256, snapshot.is_current, snapshot.confirmed_by, snapshot.confirmed_at,
+            snapshot.file_sha256, snapshot.is_current, snapshot.confirmed_by, snapshot.confirmed_at, snapshot.sheet_sources,
             line.id as line_id, line.quantity_ton
        from shipment_schedule_snapshots snapshot
        left join shipment_schedule_lines line on line.snapshot_id = snapshot.id
       order by snapshot.snapshot_date desc, snapshot.confirmed_at desc, snapshot.id desc`,
     `select snapshot.id, snapshot.snapshot_date, snapshot.schedule_year, snapshot.template_id, snapshot.template_name,
-            snapshot.file_sha256, snapshot.is_current, snapshot.confirmed_by, snapshot.confirmed_at,
+            snapshot.file_sha256, snapshot.is_current, snapshot.confirmed_by, snapshot.confirmed_at, snapshot.sheet_sources,
             line.id as line_id, line.quantity_ton
        from shipment_schedule_snapshots snapshot
        left join shipment_schedule_lines line on line.snapshot_id = snapshot.id
@@ -513,6 +513,46 @@ export async function listWeeklyShipmentSnapshots(pool: Queryable) {
     delete row.quantity_ton
     const total = row.total
     delete row.total
-    return { ...row, snapshot_date: dateText(row.snapshot_date), total_quantity_ton: toFixedTon(Number(total)) }
+    const snapshot = row as unknown as { snapshot_date: unknown; sheet_sources?: unknown }
+    const dateRange = shipmentSnapshotDateRange(snapshot)
+    return {
+      ...row,
+      snapshot_date: dateText(row.snapshot_date),
+      snapshot_date_start: dateRange.start,
+      snapshot_date_end: dateRange.end,
+      source_count: readShipmentSheetSources(snapshot.sheet_sources).length,
+      total_quantity_ton: toFixedTon(Number(total)),
+    }
   })
+}
+
+export async function persistShipmentWorkbook(client: Queryable, actorId: string | undefined, parsed: ParsedShipmentWorkbook, currentId: string | null, provenance: {fileSha256: string | null; sourceDocument?: Record<string, unknown>}) {
+    await lockAndRevalidateLineMasters(client, parsed.rows)
+    const current = await currentSnapshotId(client, true)
+    if ((current?.id ?? null) !== currentId || olderShipmentSources(parsed.sheetSources, current).length) badRequest('船期快照已变化或来源日期更早，请重新读取')
+    if (currentId) await client.query('update shipment_schedule_snapshots set is_current = false where id = $1', [currentId])
+    const snapshotId = createId('SHIPSNAP')
+    await client.query(
+      `insert into shipment_schedule_snapshots
+        (id, snapshot_date, schedule_year, template_id, template_name, template_rules, file_sha256, is_current, confirmed_by, sheet_sources, source_document)
+       values ($1,$2,$3,$4,$5,$6::jsonb,$7,true,$8,$9::jsonb,$10::jsonb)`,
+      [snapshotId, parsed.snapshotDate, parsed.scheduleYear, parsed.template.id, parsed.template.name,
+        JSON.stringify(inventoryImportTemplateRuleSnapshot(parsed.template)), provenance.fileSha256, actorId ?? null, JSON.stringify(parsed.sheetSources), JSON.stringify(provenance.sourceDocument ?? null)],
+    )
+    for (const row of parsed.rows) {
+      await client.query(
+        `insert into shipment_schedule_lines
+          (id, snapshot_id, product_id, target_warehouse_id, quantity_ton, schedule_year, schedule_week, available_date, sheet_name, row_number, column_name)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [createId('SHIPLINE'), snapshotId, row.productId, row.warehouseId, row.quantityTon, row.scheduleYear, row.scheduleWeek, row.availableDate, row.sheetName, row.rowNumber, row.column],
+      )
+    }
+    await logOperation(client, {
+      userId: actorId,
+      actionType: 'import_weekly_shipment_schedule',
+      objectType: 'shipment_schedule_snapshot',
+      objectId: snapshotId,
+      newValue: { snapshotDate: parsed.snapshotDate, scheduleYear: parsed.scheduleYear, templateId: parsed.template.id, importedRows: parsed.rows.length, totalQuantityTon: parsed.summary.totalQuantityTon, replacedSnapshotId: currentId },
+    })
+    return snapshotId
 }

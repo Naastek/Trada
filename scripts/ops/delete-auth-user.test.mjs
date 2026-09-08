@@ -4849,6 +4849,8 @@ test('Stoka SQL clears all user references before deleting the profile', () => {
   assert.match(summarySql, /inventory_snapshots_operator_id/)
   assert.match(summarySql, /feishu_bitable_settings_updated_by/)
   assert.match(summarySql, /feishu_bitable_sync_runs_triggered_by/)
+  assert.match(summarySql, /feishu_inventory_previews/)
+  assert.match(summarySql, /feishu_inventory_settings_updated_by/)
   assert.match(summarySql, /shipment_import_mappings_updated_by/)
   assert.match(summarySql, /shipment_schedule_previews/)
   assert.match(summarySql, /shipment_schedule_snapshots_confirmed_by/)
@@ -4864,6 +4866,10 @@ test('Stoka SQL clears all user references before deleting the profile', () => {
   assert.match(applySql, /union all select 1 from inventory_import_templates where created_by in \(select id from target\)/)
   assert.match(applySql, /union all select 1 from feishu_bitable_settings where updated_by in \(select id from target\)/)
   assert.match(applySql, /union all select 1 from feishu_bitable_sync_runs where triggered_by in \(select id from target\)/)
+  assert.match(applySql, /delete from feishu_inventory_previews\s+where actor_id in \(select id from target\)/)
+  assert.match(applySql, /union all select 1 from feishu_inventory_previews where actor_id in \(select id from target\)/)
+  assert.match(applySql, /update feishu_inventory_settings\s+set updated_by = null/)
+  assert.match(applySql, /union all select 1 from feishu_inventory_settings where updated_by in \(select id from target\)/)
   assert.match(applySql, /update inventory_snapshots\s+set operator_id = null/)
   assert.match(applySql, /update feishu_bitable_settings\s+set updated_by = null/)
   assert.match(applySql, /update feishu_bitable_sync_runs\s+set triggered_by = null/)
@@ -4905,6 +4911,8 @@ test('Stoka SQL clears all user references before deleting the profile', () => {
     'inventory_snapshots',
     'feishu_bitable_settings',
     'feishu_bitable_sync_runs',
+    'feishu_inventory_previews',
+    'feishu_inventory_settings',
     'shipment_import_mappings',
     'shipment_schedule_previews',
     'shipment_schedule_snapshots',
@@ -4996,6 +5004,8 @@ test('Stoka erasure summary is an executable complete-contract zero-residual gat
     'customer_plans_created_by',
     'feishu_bitable_settings_updated_by',
     'feishu_bitable_sync_runs_triggered_by',
+    'feishu_inventory_previews',
+    'feishu_inventory_settings_updated_by',
     'inventory_import_previews',
     'inventory_import_templates_created_by',
     'inventory_snapshots_operator_id',
@@ -5021,7 +5031,13 @@ test('Stoka erasure summary is an executable complete-contract zero-residual gat
     () => assertStokaErasureSummary({ ...zeroSummary, operation_logs: 1 }, { requireErased: true }),
     /residual ownership.*operation_logs/i,
   )
-  for (const key of ['shipment_schedule_previews', 'shipment_schedule_snapshots_confirmed_by', 'user_responsible_customers']) {
+  for (const key of [
+    'feishu_inventory_previews',
+    'feishu_inventory_settings_updated_by',
+    'shipment_schedule_previews',
+    'shipment_schedule_snapshots_confirmed_by',
+    'user_responsible_customers',
+  ]) {
     assert.throws(
       () => assertStokaErasureSummary({ ...zeroSummary, [key]: 1 }, { requireErased: true }),
       new RegExp(`residual ownership.*${key}`, 'i'),

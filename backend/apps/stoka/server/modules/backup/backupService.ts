@@ -36,6 +36,7 @@ export const backupTables = [
   'customer_plans',
   'customer_plan_splits',
   'actual_pickups',
+  'feishu_inventory_settings',
   'feishu_bitable_settings',
   'feishu_bitable_sync_runs',
   'business_calendar_days',

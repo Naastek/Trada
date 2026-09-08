@@ -5,7 +5,7 @@ import { replaceSearchParams } from '@trada/shared/navigationState'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 
 const DynamicInventoryPanel = lazy(() => import('../inventory/DynamicInventoryPanel').then((module) => ({ default: module.DynamicInventoryPanel })))
-import { AlertTriangle, CalendarDays, Pencil, Settings, Trash2, Upload, Warehouse } from 'lucide-react'
+import { AlertTriangle, CalendarDays, CloudDownload, Pencil, Settings, Trash2, Upload, Warehouse } from 'lucide-react'
 import type { InventoryRow, Product, WarehouseRow, AppData } from '../../types'
 import { deleteJson, requestJson } from '../../api/client'
 import { n, ton, compactDateTime, displayDate, inventoryStatusOptions, productName, formatWarehouseName, warehouseName, activeProducts, activeWarehouses, optionLabel, todayLocalDate } from '../../utils/format'
@@ -46,8 +46,10 @@ import { DynamicSummary } from '@trada/ui/dynamicSummary'
 import { parseNumeric12Scale3Text } from '../../businessInputValidation'
 import { pruneSelection, toggleAllSelection, toggleSelection } from '../../demandBulkSelection'
 import { InventoryTransitImportModal } from './InventoryTransitImportModal'
+import { FeishuInventorySyncModal } from './FeishuInventorySyncModal'
 import { InventoryEffectiveDateModal, type InventoryDateSelection } from './InventoryEffectiveDateModal'
 import { TransitSchedulePanel } from './TransitSchedulePanel'
+import type { InventoryImportTemplate, InventoryImportTemplateDraft } from '../../feishuInventory'
 import './InventoryTemplateManager.css'
 
 function scrollToSection(id: string) {
@@ -57,26 +59,10 @@ function scrollToSection(id: string) {
 const ignoredSheetSelection = '__TRADA_IGNORE_SHEET__'
 const totalRowSourcePattern = /^(?:合计|总计)\s*[:：]?$/
 
-type InventoryImportTemplate = {
-  id: string
-  name: string
-  isDefault: boolean
-  totalRowPolicy: 'ignore' | 'include'
-  sheetProductMappings: Record<string, string>
-  ignoredSheetNames: string[]
-  warehouseColumn: string
-  quantityColumn: string
-  dataStartRow: number
-  quantityUnit: 'ton' | 'kilogram'
-  warehouseMappings: Record<string, string | null>
-}
-
 type InspectedSheet = {
   sheetName: string
   columns: Array<{ column: string; header: string; distinctValues: string[] }>
 }
-
-type InventoryImportTemplateDraft = Omit<InventoryImportTemplate, 'id'>
 
 const unifiedInventoryFormat = {
   warehouseColumn: 'B', quantityColumn: 'C', dataStartRow: 3,
@@ -247,6 +233,7 @@ export function InventoryPage({
   const [sort, setSort] = useState<InventoryTableSort[]>(initialTableState.sort)
   const [showImportModal, setShowImportModal] = useState(false)
   const [showInventoryTransitImport, setShowInventoryTransitImport] = useState(false)
+  const [showFeishuInventorySync, setShowFeishuInventorySync] = useState(false)
   const [showTemplateManager, setShowTemplateManager] = useState(false)
   const [templates, setTemplates] = useState<InventoryImportTemplate[]>([])
   const [selectedTemplateId, setSelectedTemplateId] = useState('')
@@ -1182,7 +1169,8 @@ export function InventoryPage({
       onChange={setRequestedView}
       actions={inventoryView === 'current' && (canUploadInventoryTransit || canEdit) ? (
         <PageActions>
-          {canUploadInventoryTransit ? <Button icon={<Upload size={15} />} variant="primary" onClick={() => setShowInventoryTransitImport(true)}>上传库存与在途</Button> : null}
+          {canUploadInventoryTransit ? <Button icon={<CloudDownload size={15} />} variant="primary" onClick={() => setShowFeishuInventorySync(true)}>从飞书读取</Button> : null}
+          {canUploadInventoryTransit ? <Button icon={<Upload size={15} />} onClick={() => setShowInventoryTransitImport(true)}>上传库存与在途</Button> : null}
           {canEdit ? <Button icon={<Settings size={15} />} onClick={openTemplateManager}>管理导入模板</Button> : null}
         </PageActions>
       ) : undefined}
@@ -1229,6 +1217,12 @@ export function InventoryPage({
           ]}
         />
         <Message value={message} />
+        <FeishuInventorySyncModal
+          open={showFeishuInventorySync}
+          onClose={() => setShowFeishuInventorySync(false)}
+          reload={reload}
+          onCompleted={setMessage}
+        />
         <Modal title="上传库存数据" open={showImportModal} onClose={() => {
           closeTemplateManager()
           setShowImportModal(false)

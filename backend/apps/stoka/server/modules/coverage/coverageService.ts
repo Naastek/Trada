@@ -14,6 +14,7 @@ import {
 } from '../customerPlan/customerPlanService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import { PLAN_CALCULATION_SEMANTICS, assertCurrentCalculation, calculationRunFreshness } from '../calculation/calculationFreshness.js'
+import { shipmentSnapshotProductDate } from '../shipment/shipmentSnapshotDates.js'
 
 export type CoverageLens = 'customer_product' | 'warehouse_product' | 'customer_warehouse'
 export type CoverageStatus = 'covered' | 'warning' | 'risk' | 'critical' | 'missing' | 'none' | 'unknown'
@@ -319,14 +320,18 @@ async function loadCoverageData(pool: Queryable, options: LoadCoverageDataOption
        ${requirementWhere}`,
       requirementValues,
     ),
-    pool.query<{ id: string }>(
-      `select id
+    pool.query<{ id: string; snapshot_date: unknown; sheet_sources: unknown }>(
+      `select id, snapshot_date, sheet_sources
        from shipment_schedule_snapshots
        where is_current = true
        limit 1`,
     ),
   ])
-  const transitSnapshotAvailable = Boolean(shipmentSnapshot.rows[0])
+  const currentShipmentSnapshot = shipmentSnapshot.rows[0] ?? null
+  const transitSnapshotAvailable = Boolean(currentShipmentSnapshot)
+  const transitKnownForProduct = (productId: string | null | undefined) => Boolean(
+    currentShipmentSnapshot && productId && shipmentSnapshotProductDate(currentShipmentSnapshot, productId),
+  )
   if (!options.customerIds?.length) {
     return {
       demands,
@@ -335,6 +340,7 @@ async function loadCoverageData(pool: Queryable, options: LoadCoverageDataOption
       alerts: alerts.rows,
       requirements: requirements.rows,
       transitSnapshotAvailable,
+      transitKnownForProduct,
     }
   }
   const allowedCustomers = new Set(options.customerIds)
@@ -350,6 +356,7 @@ async function loadCoverageData(pool: Queryable, options: LoadCoverageDataOption
     )),
     requirements: requirements.rows.filter((row) => allowedCustomers.has(row.customer_id)),
     transitSnapshotAvailable,
+    transitKnownForProduct,
   }
 }
 
@@ -371,7 +378,7 @@ function buildCellsForPeriod(data: Awaited<ReturnType<typeof loadCoverageData>>,
       required: 0,
       allocated: 0,
       shortage: 0,
-      forecastKnown: data.transitSnapshotAvailable,
+      forecastKnown: data.transitSnapshotAvailable && ('productId' in meta ? data.transitKnownForProduct(meta.productId) : true),
     }
     groups.set(key, current)
     return current
@@ -390,7 +397,7 @@ function buildCellsForPeriod(data: Awaited<ReturnType<typeof loadCoverageData>>,
     ))
     .map((row) => `${row.warehouse_id}::${row.product_id}`))
   const demandForecastKnown = (row: { warehouse_id: string; product_id: string }) => (
-    data.transitSnapshotAvailable && !unavailableBuckets.has(`${row.warehouse_id}::${row.product_id}`)
+    data.transitSnapshotAvailable && data.transitKnownForProduct(row.product_id) && !unavailableBuckets.has(`${row.warehouse_id}::${row.product_id}`)
   )
 
   if (lens === 'warehouse_product') {

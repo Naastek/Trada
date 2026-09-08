@@ -117,6 +117,23 @@ describe('coverage redesigned read model', () => {
       message: '所选计算批次包含待确认的库存预测，暂不能比较覆盖率变化。',
       code: 'STOKA_COVERAGE_DIFF_UNKNOWN',
     })
+
+    await pool.query(
+      "update shipment_schedule_snapshots set sheet_sources = $1::jsonb where id = 'COVERAGE-EXPLICIT-EMPTY-SCHEDULE'",
+      [JSON.stringify([{ sheetName: '其他产品', productId: 'SKU-002', inventoryDate: runDate, transitDate: runDate, scheduleYear: Number(runDate.slice(0, 4)) }])],
+    )
+    await agent.post('/api/calculation/run').send({ today: runDate }).expect(200)
+    const partial = await agent.get('/api/coverage/overview?lens=warehouse_product').expect(200)
+    const partialCell = partial.body.rows
+      .find((row: { rowKey: string }) => row.rowKey === 'WH-001::SKU-001')?.cells.this_week
+    expect(partial.body.transitSnapshotAvailable).toBe(true)
+    expect(partialCell).toMatchObject({
+      allocatedQtyTon: null,
+      shortageQtyTon: null,
+      coveragePercent: null,
+      status: 'unknown',
+      forecastKnown: false,
+    })
   })
 
   it('keeps only the coverage row with a missing inventory baseline pending', async () => {

@@ -21,7 +21,7 @@ export type TransitTableRow = {
   schedule_week: number
   available_date: string
   quantity_ton: string | number
-  snapshot_date: string
+  snapshot_date: string | null
 }
 
 export type TransitTableFilters = {

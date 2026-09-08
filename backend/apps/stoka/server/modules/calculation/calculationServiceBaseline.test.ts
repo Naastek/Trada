@@ -82,4 +82,21 @@ describe('calculation service inventory baseline state', () => {
          and reason = '缺少当前在途快照，无法完整计算库存预测'`,
     )).rows[0]?.count)).toBe(0)
   })
+
+  it('keeps only an omitted SKU unknown when a current mixed-date snapshot covers other products', async () => {
+    const pool = await createTestPool(false)
+    await insertInventoryProjectionFixture(pool)
+    await pool.query(
+      "update shipment_schedule_snapshots set sheet_sources = $1::jsonb where id = 'PROJECTION-TRANSIT'",
+      [JSON.stringify([{ sheetName: '其他产品', productId: 'PROJECTION-OTHER', inventoryDate: '2026-09-01', transitDate: '2026-09-01', scheduleYear: 2026 }])],
+    )
+
+    const result = await runCalculation(pool, { trigger: 'manual', actorId: 'PROJECTION-ADMIN', today: '2026-09-02' })
+    expect(result.resultsByModel.daily_linear).toMatchObject({ allocations: [], shortages: [], replenishmentRequirements: [] })
+    expect(Number((await pool.query<{ count: number }>(
+      `select count(*)::int as count from alerts
+       where alert_type = 'master_data_missing'
+         and reason = '当前在途快照未包含该 SKU，无法完整计算库存预测'`,
+    )).rows[0]?.count)).toBeGreaterThan(0)
+  })
 })

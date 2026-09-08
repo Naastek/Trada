@@ -737,6 +737,7 @@ describe('backup api', () => {
     'customer_plans',
     'customer_plan_splits',
     'actual_pickups',
+    'feishu_inventory_settings',
     'feishu_bitable_settings',
     'feishu_bitable_sync_runs',
     'business_calendar_days',
@@ -1867,8 +1868,49 @@ describe('backup api', () => {
        values ('INV-IMPORT-TPL-BACKUP', '备份内模板', false, 'ignore', $1, 'B', 'C', 3, 'ton', $2)`,
       [JSON.stringify({ 土维艺: 'SKU-001' }), JSON.stringify({ SHANGHAI: 'WH-001' })],
     )
+    await pool.query(
+      `insert into shipment_schedule_snapshots
+        (id, snapshot_date, schedule_year, template_id, template_name, template_rules,
+         file_sha256, sheet_sources, source_document, is_current, confirmed_by)
+       values ('SHIP-SNAPSHOT-SHEETS-BACKUP', '2026-09-07', 2026, 'INV-IMPORT-TPL-BACKUP',
+         '备份内模板', $1, null, $2, $3, false, 'USER-ADMIN')`,
+      [
+        JSON.stringify({ dataStartRow: 3 }),
+        JSON.stringify([
+          { sheetId: 'sheet-inventory', sheetName: '库存', sourceType: 'inventory', dataDate: '2026-09-06' },
+          { sheetId: 'sheet-transit', sheetName: '在途', sourceType: 'transit', dataDate: '2026-09-07' },
+        ]),
+        JSON.stringify({ type: 'feishu_sheets', documentTitle: '库存与在途测试表', sourceRevision: 12 }),
+      ],
+    )
+    await pool.query(
+      `insert into feishu_inventory_settings
+        (id, source_url, template_id, revision, document_title, last_read_status,
+         last_sync_status, last_snapshot_id, updated_by)
+       values ('singleton', 'https://example.feishu.cn/sheets/test-token', 'INV-IMPORT-TPL-BACKUP',
+         'settings-revision-1', '库存与在途测试表', 'success', 'success',
+         'SHIP-SNAPSHOT-SHEETS-BACKUP', 'USER-ADMIN')`,
+    )
 
     const backup = await agent.post('/api/backups').send({}).expect(201)
+    const backupPayload = JSON.parse(await readFile(backup.body.row.filePath, 'utf8')) as {
+      tables: Record<string, Array<Record<string, unknown>>>
+    }
+    expect(backupPayload.tables.feishu_inventory_settings).toEqual([
+      expect.objectContaining({ id: 'singleton', revision: 'settings-revision-1' }),
+    ])
+    expect(backupPayload.tables.feishu_inventory_previews).toBeUndefined()
+    expect(backupPayload.tables.shipment_schedule_snapshots).toContainEqual(
+      expect.objectContaining({
+        id: 'SHIP-SNAPSHOT-SHEETS-BACKUP',
+        file_sha256: null,
+        sheet_sources: [
+          expect.objectContaining({ sheetName: '库存', dataDate: '2026-09-06' }),
+          expect.objectContaining({ sheetName: '在途', dataDate: '2026-09-07' }),
+        ],
+        source_document: expect.objectContaining({ type: 'feishu_sheets', sourceRevision: 12 }),
+      }),
+    )
     await agent
       .post('/api/products')
       .send({ id: 'SKU-TEMP', productCode: 'SKU-TEMP', productName: '临时产品', boxConversionRate: 10 })
@@ -1879,6 +1921,25 @@ describe('backup api', () => {
          quantity_column, data_start_row, quantity_unit, warehouse_mappings)
        values ('INV-IMPORT-TPL-TEMP', '备份后临时模板', false, 'ignore', $1, 'B', 'C', 3, 'ton', $2)`,
       [JSON.stringify({ 紫维艺: 'SKU-002' }), JSON.stringify({ DALIAN: 'WH-009' })],
+    )
+    await pool.query(
+      `insert into feishu_inventory_previews
+        (token_hash, actor_id, settings_revision, credentials_digest, source_sha256,
+         source_revision, template_id, template_rule_digest, current_snapshot_id,
+         inventory_digest, expires_at)
+       values ('sheets-preview-after-backup', 'USER-ADMIN', 'settings-revision-1',
+         'credentials-digest', 'source-sha', 12, 'INV-IMPORT-TPL-BACKUP', 'template-digest',
+         'SHIP-SNAPSHOT-SHEETS-BACKUP', 'inventory-digest', now() + interval '10 minutes')`,
+    )
+    await pool.query(
+      `update feishu_inventory_settings
+       set revision = 'settings-revision-after-backup', document_title = '已修改'
+       where id = 'singleton'`,
+    )
+    await pool.query(
+      `update shipment_schedule_snapshots
+       set sheet_sources = '[]'::jsonb, source_document = null
+       where id = 'SHIP-SNAPSHOT-SHEETS-BACKUP'`,
     )
 
     await agent.post(`/api/backups/${backup.body.row.id}/restore`).send({ confirmation: '确认恢复' }).expect(200)
@@ -1891,6 +1952,21 @@ describe('backup api', () => {
       .toEqual([{ id: 'INV-IMPORT-TPL-BACKUP' }])
     expect((await pool.query("select id from inventory_import_templates where id = 'INV-IMPORT-TPL-TEMP'")).rowCount)
       .toBe(0)
+    expect((await pool.query("select revision, document_title from feishu_inventory_settings where id = 'singleton'")).rows)
+      .toEqual([{ revision: 'settings-revision-1', document_title: '库存与在途测试表' }])
+    expect((await pool.query(
+      "select file_sha256, sheet_sources, source_document from shipment_schedule_snapshots where id = 'SHIP-SNAPSHOT-SHEETS-BACKUP'",
+    )).rows).toEqual([{
+      file_sha256: null,
+      sheet_sources: [
+        { sheetId: 'sheet-inventory', sheetName: '库存', sourceType: 'inventory', dataDate: '2026-09-06' },
+        { sheetId: 'sheet-transit', sheetName: '在途', sourceType: 'transit', dataDate: '2026-09-07' },
+      ],
+      source_document: { type: 'feishu_sheets', documentTitle: '库存与在途测试表', sourceRevision: 12 },
+    }])
+    expect((await pool.query(
+      "select token_hash from feishu_inventory_previews where token_hash = 'sheets-preview-after-backup'",
+    )).rowCount).toBe(0)
   })
 
   it('rejects a backup missing weekly arrival facts instead of silently clearing them', async () => {

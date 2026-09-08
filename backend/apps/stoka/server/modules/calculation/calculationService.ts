@@ -1,4 +1,5 @@
 import { weeklyShipmentSupplySql } from '../shipment/shipmentScheduleSupply.js'
+import { shipmentSnapshotProductDate } from '../shipment/shipmentSnapshotDates.js'
 import { createId } from '../../shared/ids.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
 import { addDays, isDateOnly, today } from '../../shared/dates.js'
@@ -220,13 +221,17 @@ export async function runCalculation(pool: Queryable, options: RunCalculationOpt
        join warehouses w on w.id = i.warehouse_id and w.status = 'active'
        where i.status = 'normal'`,
     )
-    const currentShipmentSnapshot = await client.query<{ id: string }>(
-      `select id
+    const currentShipmentSnapshot = await client.query<{ id: string; snapshot_date: unknown; sheet_sources: unknown }>(
+      `select id, snapshot_date, sheet_sources
        from shipment_schedule_snapshots
        where is_current = true
        limit 1`,
     )
-    const hasCurrentShipmentSnapshot = Boolean(currentShipmentSnapshot.rows[0])
+    const currentShipmentSnapshotRow = currentShipmentSnapshot.rows[0] ?? null
+    const hasCurrentShipmentSnapshot = Boolean(currentShipmentSnapshotRow)
+    const transitKnownForProduct = (productId: string) => Boolean(
+      currentShipmentSnapshotRow && shipmentSnapshotProductDate(currentShipmentSnapshotRow, productId),
+    )
     const shipments = await client.query<ShipmentInput & { quantity_ton: string; expectedAvailableDate: unknown }>(
       `select s.id, s.target_warehouse_id as "warehouseId", s.product_id as "productId",
               s.quantity_ton, to_char(coalesce(s.expected_warehouse_date, s.expected_available_date), 'YYYY-MM-DD') as "expectedAvailableDate", s.eta
@@ -266,7 +271,7 @@ export async function runCalculation(pool: Queryable, options: RunCalculationOpt
         outboundDate: row.outboundDate,
         quantityTon: row.quantityTon,
       }))
-    const rawShipmentInputs = shipments.rows.map((row) => ({
+    const rawShipmentInputs = shipments.rows.filter((row) => transitKnownForProduct(row.productId)).map((row) => ({
       ...row,
       expectedAvailableDate: dateOnly(row.expectedAvailableDate),
       quantityTon: toNumber(row.quantity_ton),
@@ -345,8 +350,10 @@ export async function runCalculation(pool: Queryable, options: RunCalculationOpt
           ],
         )
       }
-      if (!hasCurrentShipmentSnapshot) {
-        for (const bucket of referencedBuckets.values()) {
+      const unknownTransitBuckets = [...referencedBuckets.values()]
+        .filter((bucket) => !transitKnownForProduct(bucket.productId))
+      if (unknownTransitBuckets.length) {
+        for (const bucket of unknownTransitBuckets) {
           await client.query(
             `insert into alerts
               (id, calculation_run_id, plan_model, alert_type, risk_level, customer_id, warehouse_id, product_id,
@@ -358,7 +365,7 @@ export async function runCalculation(pool: Queryable, options: RunCalculationOpt
               planModel,
               bucket.warehouseId,
               bucket.productId,
-              '缺少当前在途快照，无法完整计算库存预测',
+              hasCurrentShipmentSnapshot ? '当前在途快照未包含该 SKU，无法完整计算库存预测' : '缺少当前在途快照，无法完整计算库存预测',
               '确认库存与在途完整快照后重新计算',
             ],
           )
@@ -439,9 +446,9 @@ export async function runCalculation(pool: Queryable, options: RunCalculationOpt
       const result = calculateAllocationPlan(hasCurrentShipmentSnapshot ? {
         today: runDate,
         params,
-        demands: planDemands,
-        customerOrders: customerOrderInputs,
-        inventories: effectiveBaseline.inventories,
+        demands: planDemands.filter((demand) => transitKnownForProduct(demand.productId)),
+        customerOrders: customerOrderInputs.filter((order) => transitKnownForProduct(order.productId)),
+        inventories: effectiveBaseline.inventories.filter((inventory) => transitKnownForProduct(inventory.productId)),
         shipments: effectiveBaseline.shipments,
         consumptionRates,
       } : {

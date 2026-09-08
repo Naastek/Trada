@@ -274,6 +274,33 @@ describe('getDynamicInventory', () => {
     expect(staleShanghai.points[0]).toMatchObject({ openingQtyTon: null, inboundQtyTon: null, balanceQtyTon: null })
   })
 
+  it('treats a current mixed-date snapshot without this SKU as unknown instead of using its watermark', async () => {
+    const pool = await createTestPool()
+    await pool.query(
+      "update shipment_schedule_snapshots set sheet_sources = $1::jsonb where id = 'SNAPSHOT-1'",
+      [JSON.stringify([{ sheetName: '其他产品', productId: 'PROD-OTHER', inventoryDate: '2026-06-15', transitDate: '2026-06-20', scheduleYear: 2026 }])],
+    )
+
+    const result = await getDynamicInventory(pool, { productId: 'PROD-1', days: 30, today: '2026-06-15' })
+    const shanghai = result.warehouses.find((warehouse) => warehouse.warehouseId === 'WH-1')!
+    expect(result).toMatchObject({ transitSnapshot: null, transitWarning: expect.stringContaining('未包含该 SKU') })
+    expect(shanghai.points.find((point) => point.date === '2026-06-21')).toMatchObject({ inboundQtyTon: null, balanceQtyTon: null })
+  })
+
+  it('keeps a sourced zero-arrival SKU confirmed even when the snapshot has no shipment lines', async () => {
+    const pool = await createTestPool()
+    await pool.query('delete from shipment_schedule_lines')
+    await pool.query(
+      "update shipment_schedule_snapshots set sheet_sources = $1::jsonb where id = 'SNAPSHOT-1'",
+      [JSON.stringify([{ sheetName: '起酥油', productId: 'PROD-1', inventoryDate: '2026-06-15', transitDate: '2026-06-15', scheduleYear: 2026 }])],
+    )
+
+    const result = await getDynamicInventory(pool, { productId: 'PROD-1', days: 30, today: '2026-06-15' })
+    const shanghai = result.warehouses.find((warehouse) => warehouse.warehouseId === 'WH-1')!
+    expect(result.transitSnapshot).toMatchObject({ id: 'SNAPSHOT-1', snapshotDate: '2026-06-15' })
+    expect(shanghai.points.find((point) => point.date === '2026-06-16')).toMatchObject({ inboundQtyTon: 0, balanceQtyTon: 80 })
+  })
+
   it('uses Asia/Shanghai as the dynamic inventory business-day boundary', () => {
     expect(dynamicInventoryBusinessDate(new Date('2026-06-15T15:59:59.999Z'))).toBe('2026-06-15')
     expect(dynamicInventoryBusinessDate(new Date('2026-06-15T16:00:00.000Z'))).toBe('2026-06-16')

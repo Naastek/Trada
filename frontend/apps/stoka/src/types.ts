@@ -240,7 +240,8 @@ export type ShipmentRow = {
   available_date: string
   product_name: string
   warehouse_name: string
-  snapshot_date: string
+  /** Per-SKU transit source date; null means this mixed-date snapshot has no source for the SKU. */
+  snapshot_date: string | null
 }
 
 export type WarehouseInventoryCustomer = {

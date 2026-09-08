@@ -64,6 +64,10 @@ import {
   type FeishuBitableRuntime,
   runtimeFromEnv,
 } from './modules/feishuBitable/feishuBitableSettings.js'
+import { createFeishuInventoryRoutes } from './modules/feishuSheets/feishuInventoryRoutes.js'
+import type {
+  FeishuInventoryRuntime,
+} from './modules/feishuSheets/feishuInventorySettings.js'
 
 type CreateAppOptions = {
   authBridgeSecret?: string
@@ -84,6 +88,7 @@ type CreateAppOptions = {
   runtimeEnvironment?: string
   useMemorySession?: boolean
   feishuBitableRuntime?: Partial<FeishuBitableRuntime>
+  feishuInventoryRuntime?: Pick<Partial<FeishuInventoryRuntime>, 'readWorkbook'>
 }
 
 function bridgeAuthErrorStatus(error: unknown): number | null {
@@ -157,6 +162,14 @@ export function createApp(options: CreateAppOptions = {}) {
   const platformSessionCookieName = options.platformSessionCookieName ?? env.PLATFORM_SESSION_COOKIE_NAME
   const internalPlatformToken = options.internalPlatformToken ?? env.TRADA_INTERNAL_TOKEN
   const runtimeEnvironment = options.runtimeEnvironment ?? env.NODE_ENV
+  const feishuBitableRuntime = runtimeFromEnv(options.feishuBitableRuntime)
+  const feishuInventoryRuntime: FeishuInventoryRuntime = {
+    nodeEnv: runtimeEnvironment,
+    credentialsRuntime: feishuBitableRuntime,
+    ...(options.feishuInventoryRuntime?.readWorkbook
+      ? { readWorkbook: options.feishuInventoryRuntime.readWorkbook }
+      : {}),
+  }
   const verifyPlatformAccess = options.verifyPlatformAccess ?? (
     platformAuthVerifyUrl
       ? createPlatformModuleAccessVerifier({
@@ -333,7 +346,8 @@ export function createApp(options: CreateAppOptions = {}) {
   app.use('/api', createDynamicInventoryRoutes())
   app.use('/api', createBackupRoutes(backupOptions, restoreMaintenanceBarrier))
   app.use('/api', createOperationLogRoutes())
-  app.use('/api', createFeishuBitableRoutes(runtimeFromEnv(options.feishuBitableRuntime)))
+  app.use('/api', createFeishuBitableRoutes(feishuBitableRuntime))
+  app.use('/api', createFeishuInventoryRoutes(feishuInventoryRuntime))
   app.use('/api', async (request, response) => {
     response.status(404).json({ message: '接口不存在' })
     await completeMutationRequest(request)

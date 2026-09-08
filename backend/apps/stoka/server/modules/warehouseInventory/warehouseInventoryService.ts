@@ -14,6 +14,7 @@ import {
 } from '../calculation/effectiveInventoryBaseline.js'
 import type { CustomerOrderInput, DemandInput, ShipmentInput } from '../calculation/calculationTypes.js'
 import { simulateSharedSupplyTimeline } from '../calculation/calculationEngine.js'
+import { shipmentSnapshotProductDate } from '../shipment/shipmentSnapshotDates.js'
 
 type ProductRow = {
   id: string
@@ -401,14 +402,18 @@ export async function getWarehouseInventoryOverview(
       [horizonEnd],
     ),
     listPlanSupplyInputs(pool, { today, validOnly: true }),
-    pool.query<{ id: string }>(
-      `select id
+    pool.query<{ id: string; snapshot_date: unknown; sheet_sources: unknown }>(
+      `select id, snapshot_date, sheet_sources
        from shipment_schedule_snapshots
        where is_current = true
        limit 1`,
     ),
   ])
-  const hasCurrentShipmentSnapshot = Boolean(shipmentSnapshot.rows[0])
+  const currentShipmentSnapshot = shipmentSnapshot.rows[0] ?? null
+  const hasCurrentShipmentSnapshot = Boolean(currentShipmentSnapshot)
+  const transitKnownForProduct = (productId: string) => Boolean(
+    currentShipmentSnapshot && shipmentSnapshotProductDate(currentShipmentSnapshot, productId),
+  )
 
   const productById = new Map(products.rows.map((product) => [product.id, product]))
   const warehouseById = new Map(warehouses.rows.map((warehouse) => [warehouse.id, warehouse]))
@@ -449,7 +454,7 @@ export async function getWarehouseInventoryOverview(
       safetyStockQtyTon: toNumber(inventory.safety_stock_qty_ton),
     }
   })
-  const rawShipmentInputs: ShipmentInput[] = shipments.rows.map((shipment) => {
+  const rawShipmentInputs: ShipmentInput[] = shipments.rows.filter((shipment) => transitKnownForProduct(shipment.product_id)).map((shipment) => {
     const product = productById.get(shipment.product_id)
     return {
       id: shipment.id,
@@ -530,6 +535,7 @@ export async function getWarehouseInventoryOverview(
   }
 
   for (const shipment of shipments.rows) {
+    if (!transitKnownForProduct(shipment.product_id)) continue
     if (scopedAllowedProductIds && !scopedAllowedProductIds.has(shipment.product_id)) continue
     const product = productById.get(shipment.product_id)
     if (!product) continue
@@ -605,10 +611,10 @@ export async function getWarehouseInventoryOverview(
   // an explicit, valid zero-inbound forecast.
   const planned = simulateSharedSupplyTimeline(hasCurrentShipmentSnapshot ? {
     today,
-    inventories: negativeBaselines,
+    inventories: negativeBaselines.filter((inventory) => transitKnownForProduct(inventory.productId)),
     shipments: shipmentsForTimeline,
-    demands: plannerDemands,
-    customerOrders: futureOrders.map((order): CustomerOrderInput => ({ ...order })),
+    demands: plannerDemands.filter((demand) => transitKnownForProduct(demand.productId)),
+    customerOrders: futureOrders.filter((order) => transitKnownForProduct(order.productId)).map((order): CustomerOrderInput => ({ ...order })),
   } : {
     today,
     inventories: [],
@@ -638,7 +644,7 @@ export async function getWarehouseInventoryOverview(
     const product = productById.get(productId)
     const warehouse = warehouseById.get(warehouseId)
     const metric = metrics.get(key) ?? blankMetrics()
-    const forecastKnown = hasCurrentShipmentSnapshot && validBucketKeys.has(key)
+    const forecastKnown = hasCurrentShipmentSnapshot && transitKnownForProduct(productId) && validBucketKeys.has(key)
     const shortages = forecastResults.filter((shortage) => (
       shortage.shortageQtyTon > 0 &&
       shortage.warehouseId === warehouseId && shortage.requestedProductId === productId
@@ -700,7 +706,9 @@ export async function getWarehouseInventoryOverview(
         })),
       suggestedAction: !forecastKnown
         ? hasCurrentShipmentSnapshot
-          ? '库存有效日期待确认，无法判断该 SKU 的预测余额。'
+          ? transitKnownForProduct(productId)
+            ? '库存有效日期待确认，无法判断该 SKU 的预测余额。'
+            : '当前在途快照未包含该 SKU，无法判断该 SKU 的预测余额。'
           : '缺少当前在途快照，无法判断该 SKU 的预测余额。'
         : nearestShortage
         ? `${nearestShortage.demandDate}前为${nearestCustomer?.customer_name ?? nearestShortage.customerId}补足${toFixedTon(nearestShortage.shortageQtyTon)}吨，优先安排该 SKU 的船期或人工调整。`

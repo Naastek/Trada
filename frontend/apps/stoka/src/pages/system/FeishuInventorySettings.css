@@ -1,0 +1,32 @@
+.feishu-inventory-status,
+.feishu-inventory-inspection-summary,
+.feishu-inventory-mapping-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.feishu-inventory-status span,
+.feishu-inventory-inspection-summary span {
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
+.feishu-inventory-settings-modal {
+  min-width: min(760px, calc(100vw - 48px));
+}
+
+.feishu-inventory-mapping-heading {
+  justify-content: space-between;
+  padding-top: 8px;
+}
+
+.feishu-inventory-mapping-heading h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+@media (max-width: 600px) {
+  .feishu-inventory-settings-modal { min-width: 0; }
+}

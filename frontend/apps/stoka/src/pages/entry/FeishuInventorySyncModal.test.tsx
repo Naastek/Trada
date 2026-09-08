@@ -1,0 +1,66 @@
+// @vitest-environment jsdom
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { FeishuInventorySyncModal } from './FeishuInventorySyncModal'
+
+const settings = { configured: true, sourceUrl: 'https://feishu.example/sheet', templateId: 'tpl', template: null, credentialsConfigured: true, documentTitle: '库存源表', revision: '1', lastReadAt: null, lastReadStatus: null, lastReadError: null, lastSyncAt: null, lastSyncStatus: null, lastSyncError: null, lastSnapshotId: null }
+const preview = {
+  sourceTitle: '库存源表', sourceUrl: 'https://feishu.example/sheet', readAt: '2026-09-08T01:00:00.000Z', expiresAt: null, sourceRevision: 2, templateName: '默认模板',
+  summary: { inventoryRows: 2, inventoryChangedRows: 1, inventoryZeroRows: 1, transitRows: 2, transitTotalTon: '30', inventoryTotalTon: '20', removedTransitRows: 1, errorCount: 0 },
+  sheets: [{ sheetName: 'SKU A', productId: 'p1', productName: 'SKU A', inventoryDate: '2026-09-01', transitDate: '2026-09-03', scheduleYear: 2026, inventoryTotalTon: '20', transitTotalTon: '30', inventoryRows: 2, transitRows: 2 }],
+  inventoryRows: [], transitRows: [], removedTransitRows: [], errors: [], confirmationToken: 'preview-token',
+}
+
+function json(body: unknown, status = 200) { return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }) }
+
+function installFetch(overrides: { preview?: unknown; confirm?: Response } = {}) {
+  const mock = vi.fn(async (input: RequestInfo | URL) => {
+    const path = String(input)
+    if (path.includes('/api/feishu-inventory/settings')) return json(settings)
+    if (path.includes('/api/feishu-inventory/preview')) return json(overrides.preview ?? preview)
+    if (path.includes('/api/feishu-inventory/confirm')) return overrides.confirm ?? json({ summary: preview.summary, snapshotId: 'snapshot-1' })
+    return json({})
+  })
+  vi.stubGlobal('fetch', mock)
+  return mock
+}
+
+describe('FeishuInventorySyncModal', () => {
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
+
+  it('shows independently detected inventory and transit dates, and blocks confirmation for row errors', async () => {
+    const fetchMock = installFetch({ preview: { ...preview, summary: { ...preview.summary, errorCount: 1 }, confirmationToken: undefined, errors: [{ sheetName: 'SKU A', rowNumber: 7, dataType: 'date', message: '库存日期无效' }] } })
+    render(<FeishuInventorySyncModal open onClose={vi.fn()} reload={async () => undefined} onCompleted={vi.fn()} />)
+    expect(await screen.findByText(/库存 2026\/09\/01；船期 2026\/09\/03/)).toBeInTheDocument()
+    expect(screen.getByText('SKU A 第 7 行：库存日期无效')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '确认同步' })).toBeDisabled()
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/confirm'))).toBe(false)
+  })
+
+  it('does not report failure after a confirmed write when page reload fails', async () => {
+    const user = userEvent.setup()
+    const onCompleted = vi.fn()
+    installFetch()
+    render(<FeishuInventorySyncModal open onClose={vi.fn()} reload={async () => { throw new Error('offline') }} onCompleted={onCompleted} />)
+    await screen.findByText('库存源表')
+    await user.click(screen.getByRole('button', { name: '确认同步' }))
+    const dialog = await screen.findByRole('dialog', { name: '确认同步飞书库存与在途' })
+    await user.click(within(dialog).getByRole('button', { name: '确认同步' }))
+    await waitFor(() => expect(onCompleted).toHaveBeenCalledWith('已同步飞书库存与在途，但当前页面刷新失败。请刷新页面确认最新数据。'))
+  })
+
+  it('discards an unsuccessful confirmation token and requires a fresh preview', async () => {
+    const user = userEvent.setup()
+    installFetch({ confirm: json({ message: '同步结果待确认，请重新读取。' }, 409) })
+    render(<FeishuInventorySyncModal open onClose={vi.fn()} reload={async () => undefined} onCompleted={vi.fn()} />)
+    await screen.findByText('库存源表')
+    await user.click(screen.getByRole('button', { name: '确认同步' }))
+    const dialog = await screen.findByRole('dialog', { name: '确认同步飞书库存与在途' })
+    await user.click(within(dialog).getByRole('button', { name: '确认同步' }))
+
+    expect(await screen.findByText('同步结果待确认，请重新读取。')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '确认同步' })).toBeDisabled()
+    expect(screen.queryByText('本次预览已过期或无法确认，请重新读取。')).not.toBeInTheDocument()
+  })
+})

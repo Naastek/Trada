@@ -433,10 +433,10 @@ async function consumePreviewConfirmationToken(
   if (!consumed.rows[0]) badRequest('库存导入预览已失效或与本次确认不匹配，请重新预览')
 }
 
-async function parseTemplateWorkbook(
+export async function parseInventoryTemplateWorkbook(
   pool: Queryable,
   buffer: Buffer,
-  selection: { templateId: string; balanceDate: string },
+  selection: { templateId: string; balanceDate: string; sheetDates?: Record<string, string> },
 ): Promise<{
   summary: ImportSummary
   errors: RowError[]
@@ -531,7 +531,7 @@ async function parseTemplateWorkbook(
         key: rowKey,
         master,
         quantityTon: quantityResult.value,
-        balanceDate: selection.balanceDate,
+        balanceDate: selection.sheetDates?.[sheetName] ?? selection.balanceDate,
         remark: '',
       })
     }
@@ -563,7 +563,7 @@ async function parseWorkbook(
   template: InventoryImportTemplate
 }> {
   const selection = selectedTemplateImport(options)
-  return parseTemplateWorkbook(pool, buffer, selection)
+  return parseInventoryTemplateWorkbook(pool, buffer, selection)
 }
 
 export async function previewInventoryImport(
@@ -617,11 +617,6 @@ export async function confirmInventoryImport(
     .filter((row) => row.quantityTon !== null)
     .sort((left, right) => left.master.warehouse_id.localeCompare(right.master.warehouse_id, 'en') ||
       left.master.product_id.localeCompare(right.master.product_id, 'en'))
-  const templateAudit = {
-    templateId: parsed.template.id,
-    templateName: parsed.template.name,
-    ruleSnapshot: inventoryImportTemplateRuleSnapshot(parsed.template),
-  }
   await withTransaction(pool, async (client) => {
     const selection = selectedTemplateImport(options)
     await consumePreviewConfirmationToken(
@@ -632,57 +627,7 @@ export async function confirmInventoryImport(
       selection.balanceDate,
       options.confirmationToken,
     )
-    for (const row of updatedRows) {
-      await lockInventoryBucket(client, row.master.warehouse_id, row.master.product_id)
-      const current = await findLatestInventoryForPair(client, row.master.warehouse_id, row.master.product_id)
-      const commitmentError = inventoryCommitmentError(row.quantityTon ?? 0, {
-        allocated_qty_ton: current?.allocated_qty_ton ?? row.master.allocated_qty_ton,
-        frozen_qty_ton: current?.frozen_qty_ton ?? row.master.frozen_qty_ton,
-      })
-      if (commitmentError) badRequest(commitmentError)
-      const payload = await upsertInventory(client, userId, {
-        id: current?.id ?? row.master.inventory_id ?? undefined,
-        warehouseId: row.master.warehouse_id,
-        productId: row.master.product_id,
-        onHandQtyTon: row.quantityTon,
-        allocatedQtyTon: current?.allocated_qty_ton ?? row.master.allocated_qty_ton ?? 0,
-        frozenQtyTon: current?.frozen_qty_ton ?? row.master.frozen_qty_ton ?? 0,
-        safetyStockQtyTon: current?.safety_stock_qty_ton ?? row.master.safety_stock_qty_ton ?? 0,
-        expiryDate: dateText(current?.expiry_date ?? row.master.expiry_date),
-        balanceDate: row.balanceDate,
-        updateSource: importSource,
-        status: current?.status ?? row.master.status ?? 'normal',
-        snapshotReason: row.remark || null,
-      }, { assumeInventoryBucketLocked: true })
-      await logOperation(client, {
-        userId,
-        actionType: 'inventory_xlsx_import',
-        objectType: 'inventory',
-        objectId: payload.id,
-        oldValue: current
-          ? {
-              id: current.id,
-              onHandQtyTon: current.on_hand_qty_ton,
-              balanceDate: dateText(current.balance_date),
-            }
-          : row.master.inventory_id
-          ? {
-              id: row.master.inventory_id,
-              onHandQtyTon: row.master.on_hand_qty_ton,
-              balanceDate: dateText(row.master.balance_date),
-            }
-          : null,
-        newValue: {
-          ...payload,
-          balanceDate: row.balanceDate,
-          remark: row.remark || null,
-          sourceRow: row.rowNumber,
-          ...(row.sheetName ? { sourceSheet: row.sheetName } : {}),
-          ...(row.sourceWarehouseValue !== undefined ? { sourceWarehouseValue: row.sourceWarehouseValue } : {}),
-          ...templateAudit,
-        },
-      })
-    }
+    await persistParsedInventory(client, userId, parsed)
   })
 
   return {
@@ -698,4 +643,68 @@ export async function confirmInventoryImport(
       ...(row.sourceWarehouseValue !== undefined ? { sourceWarehouseValue: row.sourceWarehouseValue } : {}),
     })),
   }
+}
+
+export async function persistParsedInventory(client: Queryable, userId: string | undefined, parsed: Awaited<ReturnType<typeof parseInventoryTemplateWorkbook>>, source = importSource) {
+  const updatedRows = parsed.parsedRows
+    .filter((row) => row.quantityTon !== null)
+    .sort((left, right) => left.master.warehouse_id.localeCompare(right.master.warehouse_id, 'en') ||
+      left.master.product_id.localeCompare(right.master.product_id, 'en'))
+  const templateAudit = {
+    templateId: parsed.template.id,
+    templateName: parsed.template.name,
+    ruleSnapshot: inventoryImportTemplateRuleSnapshot(parsed.template),
+  }
+  for (const row of updatedRows) {
+    await lockInventoryBucket(client, row.master.warehouse_id, row.master.product_id)
+    const current = await findLatestInventoryForPair(client, row.master.warehouse_id, row.master.product_id)
+    const commitmentError = inventoryCommitmentError(row.quantityTon ?? 0, {
+      allocated_qty_ton: current?.allocated_qty_ton ?? row.master.allocated_qty_ton,
+      frozen_qty_ton: current?.frozen_qty_ton ?? row.master.frozen_qty_ton,
+    })
+    if (commitmentError) badRequest(commitmentError)
+    const payload = await upsertInventory(client, userId, {
+      id: current?.id ?? row.master.inventory_id ?? undefined,
+      warehouseId: row.master.warehouse_id,
+      productId: row.master.product_id,
+      onHandQtyTon: row.quantityTon,
+      allocatedQtyTon: current?.allocated_qty_ton ?? row.master.allocated_qty_ton ?? 0,
+      frozenQtyTon: current?.frozen_qty_ton ?? row.master.frozen_qty_ton ?? 0,
+      safetyStockQtyTon: current?.safety_stock_qty_ton ?? row.master.safety_stock_qty_ton ?? 0,
+      expiryDate: dateText(current?.expiry_date ?? row.master.expiry_date),
+      balanceDate: row.balanceDate,
+      updateSource: source,
+      status: current?.status ?? row.master.status ?? 'normal',
+      snapshotReason: row.remark || null,
+    }, { assumeInventoryBucketLocked: true })
+    await logOperation(client, {
+      userId,
+      actionType: source === 'feishu_sheets' ? 'inventory_feishu_sync' : 'inventory_xlsx_import',
+      objectType: 'inventory',
+      objectId: payload.id,
+      oldValue: current
+        ? {
+            id: current.id,
+            onHandQtyTon: current.on_hand_qty_ton,
+            balanceDate: dateText(current.balance_date),
+          }
+        : row.master.inventory_id
+        ? {
+            id: row.master.inventory_id,
+            onHandQtyTon: row.master.on_hand_qty_ton,
+            balanceDate: dateText(row.master.balance_date),
+          }
+        : null,
+      newValue: {
+        ...payload,
+        balanceDate: row.balanceDate,
+        remark: row.remark || null,
+        sourceRow: row.rowNumber,
+        ...(row.sheetName ? { sourceSheet: row.sheetName } : {}),
+        ...(row.sourceWarehouseValue !== undefined ? { sourceWarehouseValue: row.sourceWarehouseValue } : {}),
+        ...templateAudit,
+      },
+    })
+  }
+  return updatedRows
 }

@@ -529,7 +529,9 @@ export const shipmentScheduleSnapshots = pgTable(
     templateId: text('template_id').notNull(),
     templateName: text('template_name').notNull(),
     templateRules: jsonb('template_rules').notNull(),
-    fileSha256: text('file_sha256').notNull(),
+    fileSha256: text('file_sha256'),
+    sheetSources: jsonb('sheet_sources').notNull().default([]),
+    sourceDocument: jsonb('source_document'),
     isCurrent: boolean('is_current').notNull().default(false),
     confirmedBy: text('confirmed_by').references(() => users.id),
     confirmedAt: timestamp('confirmed_at', { withTimezone: true }).notNull().defaultNow(),
@@ -594,6 +596,40 @@ export const shipmentSchedulePreviews = pgTable(
   },
   (table) => [index('idx_shipment_schedule_previews_expires_at').on(table.expiresAt)],
 )
+
+/** The Sheets source reuses Stoka's application credentials, but never its
+ * Bitable document/mapping or automatic plan/order synchronization state. */
+export const feishuInventorySettings = pgTable('feishu_inventory_settings', {
+  id: text('id').primaryKey(),
+  sourceUrl: text('source_url').notNull(),
+  templateId: text('template_id').references(() => inventoryImportTemplates.id, { onDelete: 'set null' }),
+  revision: text('revision').notNull(),
+  documentTitle: text('document_title'),
+  lastReadAt: timestamp('last_read_at', { withTimezone: true }),
+  lastReadStatus: text('last_read_status'),
+  lastReadError: text('last_read_error'),
+  lastSyncAt: timestamp('last_sync_at', { withTimezone: true }),
+  lastSyncStatus: text('last_sync_status'),
+  lastSyncError: text('last_sync_error'),
+  lastSnapshotId: text('last_snapshot_id'),
+  updatedBy: text('updated_by').references(() => users.id),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const feishuInventoryPreviews = pgTable('feishu_inventory_previews', {
+  tokenHash: text('token_hash').primaryKey(),
+  actorId: text('actor_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  settingsRevision: text('settings_revision').notNull(),
+  credentialsDigest: text('credentials_digest').notNull(),
+  sourceSha256: text('source_sha256').notNull(),
+  sourceRevision: integer('source_revision').notNull(),
+  templateId: text('template_id').notNull().references(() => inventoryImportTemplates.id, { onDelete: 'cascade' }),
+  templateRuleDigest: text('template_rule_digest').notNull(),
+  currentSnapshotId: text('current_snapshot_id').references(() => shipmentScheduleSnapshots.id),
+  inventoryDigest: text('inventory_digest').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [index('idx_feishu_inventory_previews_expires_at').on(table.expiresAt)])
 
 export const shipments = pgTable(
   'shipments',

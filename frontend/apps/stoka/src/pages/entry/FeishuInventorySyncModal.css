@@ -1,0 +1,37 @@
+.feishu-inventory-sync-modal {
+  min-width: min(820px, calc(100vw - 48px));
+}
+
+.feishu-inventory-preview-summary,
+.feishu-inventory-change-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.feishu-inventory-preview-summary span,
+.feishu-inventory-change-summary span {
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
+.feishu-inventory-change-summary span {
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--color-bg-subtle);
+}
+
+.feishu-inventory-preview-details {
+  display: grid;
+  gap: 12px;
+}
+
+.feishu-inventory-preview-details summary {
+  cursor: pointer;
+  color: var(--color-text-secondary);
+}
+
+@media (max-width: 600px) {
+  .feishu-inventory-sync-modal { min-width: 0; }
+}

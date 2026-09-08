@@ -9,8 +9,10 @@ import { Button, DataTable, FileInput, Message, Panel, Stack, TableActions, Text
 import { Badge } from '../../components/Badge'
 import { StokaOperationGuideEntry } from './StokaOperationGuide'
 import { FeishuBitablePanel } from '../../components/FeishuBitablePanel'
+import { FeishuInventorySettings } from './FeishuInventorySettings'
 import { parsePlanningBufferPercentText } from '../../businessInputValidation'
 import { FEISHU_SETTINGS_ELEMENT_ID, readSettingsSection, replaceSettingsSection, type StokaSettingsSection } from '../../settingsQuery'
+import { hasStokaPermission } from '../../navigation'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import { CustomerWorkspacePreferences, type CustomerWorkspacePreferenceResponse } from './CustomerWorkspacePreferences'
 import './systemSettings.css'
@@ -114,6 +116,9 @@ export function SystemSettingsPage({
   ] as const
   const available = sections.filter((section) => section.allowed)
   const active = available.find((section) => section.id === navigation.requested) ?? available[0]
+  const canManageFeishuInventory = canManageParameters
+    && hasStokaPermission(user, 'entry.inventory.write')
+    && hasStokaPermission(user, 'entry.shipments.write')
 
   const selectSection = useCallback((section: StokaSettingsSection) => {
     const next = (section === 'backups' && !canManageBackups) || (section === 'parameters' && !canManageParameters)
@@ -178,6 +183,11 @@ export function SystemSettingsPage({
               <div id={FEISHU_SETTINGS_ELEMENT_ID} className="settings-section settings-section--feishu">
                 <FeishuBitablePanel variant="settings" canManage={canManageParameters} canSync={canManageParameters} draftOwnerId={user.id} />
               </div>
+            </div>
+          ) : null}
+          {shouldRender('feishu') ? (
+            <div id="stoka-settings-content-feishu-inventory" hidden={active.id !== 'feishu'} data-settings-section="feishu">
+              <div className="settings-section settings-section--feishu"><FeishuInventorySettings data={data} canManage={canManageFeishuInventory} /></div>
             </div>
           ) : null}
           {active.id === 'guide' ? (

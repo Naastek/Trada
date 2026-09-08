@@ -16,7 +16,7 @@ import {
   type DataTableColumn,
   type TableFilterChip,
 } from '../../components/Primitives'
-import { displayDate, n, ton } from '../../utils/format'
+import { displayDate, displayDateRange, n, ton } from '../../utils/format'
 import {
   defaultTransitSorts,
   emptyTransitFilters,
@@ -38,6 +38,9 @@ import { isDateFilterActive, isNumberFilterActive } from '../../tableColumnFilte
 type ShipmentSnapshot = {
   id: string
   snapshot_date: string
+  snapshot_date_start?: string | null
+  snapshot_date_end?: string | null
+  source_count?: number
   schedule_year: number
   template_name: string
   is_current: boolean
@@ -94,6 +97,12 @@ export function TransitSchedulePanel({ data, canRead }: { data: AppData; canRead
     [data.shipments, filters, sort],
   )
   const totalQuantity = useMemo(() => rows.reduce((sum, row) => sum + n(row.quantity_ton), 0), [rows])
+  const currentSnapshot = snapshots.find((snapshot) => snapshot.is_current)
+  const snapshotDateLabel = currentSnapshot
+    ? currentSnapshot.snapshot_date_start && currentSnapshot.snapshot_date_end && currentSnapshot.snapshot_date_start === currentSnapshot.snapshot_date_end
+      ? displayDate(currentSnapshot.snapshot_date_start)
+      : displayDateRange(currentSnapshot.snapshot_date_start ?? currentSnapshot.snapshot_date, currentSnapshot.snapshot_date_end ?? currentSnapshot.snapshot_date)
+    : null
   const dash = '—'
   const columns: Array<DataTableColumn<Record<string, unknown>>> = [
     {
@@ -286,7 +295,7 @@ export function TransitSchedulePanel({ data, canRead }: { data: AppData; canRead
         )}
       />
       <FormSummary tone="stats">
-        当前筛选 {rows.length} 条到港记录。{snapshots[0] ? `最近快照：${displayDate(snapshots[0].snapshot_date)}，${snapshots[0].line_count} 条，${ton(snapshots[0].total_quantity_ton)} 吨。` : null}
+        当前筛选 {rows.length} 条到港记录。{currentSnapshot ? `当前快照：${snapshotDateLabel}，${currentSnapshot.line_count} 条，${ton(currentSnapshot.total_quantity_ton)} 吨。` : null}
       </FormSummary>
       {snapshotError ? <FormSummary>{snapshotError}</FormSummary> : null}
     </Panel>

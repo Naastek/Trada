@@ -418,6 +418,18 @@ describe('warehouse inventory overview', () => {
       nearestShortageDate: '2026-06-10',
       riskLevel: 'warning',
     })
+
+    await pool.query(
+      "update shipment_schedule_snapshots set sheet_sources = $1::jsonb where id = 'SCHEDULE-OVERVIEW-EXPLICIT-EMPTY'",
+      [JSON.stringify([{ sheetName: '其他产品', productId: 'SKU-002', inventoryDate: '2026-06-09', transitDate: '2026-06-09', scheduleYear: 2026 }])],
+    )
+    const partial = await agent.get('/api/warehouse-inventory/overview?today=2026-06-09&horizonDays=10').expect(200)
+    const partialRow = partial.body.rows.find((item: { warehouseId: string; productId: string }) =>
+      item.warehouseId === 'WH-001' && item.productId === 'SKU-001',
+    )
+    expect(partial.body.transitSnapshotAvailable).toBe(true)
+    expect(partialRow).toMatchObject({ forecastKnown: false, riskLevel: 'unknown', futureShortageQtyTon: '0.000' })
+    expect(partialRow.suggestedAction).toContain('未包含该 SKU')
   })
 
   it('keeps a main SKU shortage visible when a configured backup SKU has sufficient stock', async () => {

@@ -13,6 +13,7 @@ import {
 } from '../customerPlan/customerPlanService.js'
 import { listOrderCoverageInputs } from '../actualPickup/actualPickupService.js'
 import { weeklyShipmentSupplySql } from '../shipment/shipmentScheduleSupply.js'
+import { shipmentSnapshotProductDate } from '../shipment/shipmentSnapshotDates.js'
 
 const DYNAMIC_INVENTORY_DAYS = [30, 60, 90] as const
 type DynamicInventoryDays = typeof DYNAMIC_INVENTORY_DAYS[number]
@@ -31,7 +32,7 @@ type InventoryRow = {
 }
 type InboundRow = { id: string; shipment_code: string; warehouse_id: string; inbound_date: unknown; quantity_ton: string }
 type OrderDetailRow = { id: string; customer_name: string }
-type TransitSnapshotRow = { id: string; snapshot_date: unknown; confirmed_at: unknown }
+type TransitSnapshotRow = { id: string; snapshot_date: unknown; sheet_sources: unknown; confirmed_at: unknown }
 
 export type DynamicInventoryEvent = {
   type: 'inbound' | 'order' | 'plan'
@@ -252,16 +253,19 @@ export async function getDynamicInventory(pool: Queryable, query: DynamicInvento
         [productId],
       ),
       client.query<TransitSnapshotRow>(
-        `select id, to_char(snapshot_date, 'YYYY-MM-DD') as snapshot_date, confirmed_at
+        `select id, to_char(snapshot_date, 'YYYY-MM-DD') as snapshot_date, sheet_sources, confirmed_at
          from shipment_schedule_snapshots
          where is_current = true
          limit 1`,
       ),
     ])
     const transitRow = transitResult.rows[0]
-    const transitSnapshotDate = transitRow ? dateOnly(transitRow.snapshot_date) : null
+    const transitSnapshotDate = transitRow ? shipmentSnapshotProductDate(transitRow, productId) : null
+    const hasTransitForProduct = transitSnapshotDate !== null
     const transitWarning = !transitRow
       ? '当前在途周度快照缺失，预计到货待确认'
+      : !hasTransitForProduct
+        ? '当前在途周度快照未包含该 SKU，预计到货待确认'
       : transitSnapshotDate && transitSnapshotDate < today
         ? `当前在途周度快照截至 ${transitSnapshotDate}，请确认是否已更新`
         : null
@@ -341,7 +345,7 @@ export async function getDynamicInventory(pool: Queryable, query: DynamicInvento
       )
       : { rows: [] as OrderDetailRow[] }
     const orderNamesById = new Map(orderDetailResult.rows.map((order) => [order.id, order.customer_name]))
-    const inboundResult = await client.query<InboundRow>(
+    const inboundResult = hasTransitForProduct ? await client.query<InboundRow>(
       `select supply.id, supply.shipment_code, supply.target_warehouse_id as warehouse_id,
               to_char(supply.expected_available_date, 'YYYY-MM-DD') as inbound_date, supply.quantity_ton
        from ${weeklyShipmentSupplySql()} supply
@@ -350,7 +354,7 @@ export async function getDynamicInventory(pool: Queryable, query: DynamicInvento
          and supply.expected_available_date <= $3::date
        order by supply.expected_available_date, supply.target_warehouse_id, supply.shipment_code, supply.id`,
       [productId, inputFrom, to],
-    )
+    ) : { rows: [] as InboundRow[] }
 
     const orderQtyByWarehouseDate = new Map<string, Map<string, number>>()
     const orderEventsByWarehouseDate = new Map<string, Map<string, DynamicInventoryEvent[]>>()
@@ -418,7 +422,7 @@ export async function getDynamicInventory(pool: Queryable, query: DynamicInvento
           rollforwardInboundQty += inboundQty
           rollforwardOrderQty += orderQty
           rollforwardPlanQty += planQty
-          if (carriedInQty !== null && transitRow) carriedInQty += inboundQty - orderQty - planQty
+          if (carriedInQty !== null && hasTransitForProduct) carriedInQty += inboundQty - orderQty - planQty
           else carriedInQty = null
         }
       }
@@ -457,7 +461,7 @@ export async function getDynamicInventory(pool: Queryable, query: DynamicInvento
           }
         }
         const openingQtyTon = balance === null ? null : roundTon(balance)
-        const inboundQtyTon = transitRow ? roundTon(inboundByDate?.get(date) ?? 0) : null
+        const inboundQtyTon = hasTransitForProduct ? roundTon(inboundByDate?.get(date) ?? 0) : null
         const orderQtyTon = roundTon(orderByDate?.get(date) ?? 0)
         const planQtyTon = roundTon(planByDate?.get(date) ?? 0)
         if (balance !== null && inboundQtyTon !== null) {
@@ -491,7 +495,7 @@ export async function getDynamicInventory(pool: Queryable, query: DynamicInvento
         carriedInEstimate,
         projectionNote,
         rollforwardOpeningQtyTon: recordedOpeningQtyTon === null ? null : roundTon(recordedOpeningQtyTon),
-        rollforwardInboundQtyTon: recordedOpeningQtyTon === null || (carriedInEstimate && !transitRow)
+        rollforwardInboundQtyTon: recordedOpeningQtyTon === null || (carriedInEstimate && !hasTransitForProduct)
           ? null
           : roundTon(rollforwardInboundQty),
         rollforwardOrderQtyTon: recordedOpeningQtyTon === null ? null : roundTon(rollforwardOrderQty),

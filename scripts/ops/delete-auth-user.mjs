@@ -68,6 +68,8 @@ const STOKA_USER_REFERENCE_CONTRACT = Object.freeze([
   'public.customer_plans.created_by:YES:NO ACTION',
   'public.feishu_bitable_settings.updated_by:YES:NO ACTION',
   'public.feishu_bitable_sync_runs.triggered_by:YES:NO ACTION',
+  'public.feishu_inventory_previews.actor_id:NO:CASCADE',
+  'public.feishu_inventory_settings.updated_by:YES:NO ACTION',
   'public.inventory_import_previews.actor_id:NO:CASCADE',
   'public.inventory_import_templates.created_by:YES:NO ACTION',
   'public.inventory_snapshots.operator_id:YES:NO ACTION',
@@ -96,6 +98,8 @@ const STOKA_ERASURE_SUMMARY_KEYS = Object.freeze([
   'customer_plans_created_by',
   'feishu_bitable_settings_updated_by',
   'feishu_bitable_sync_runs_triggered_by',
+  'feishu_inventory_previews',
+  'feishu_inventory_settings_updated_by',
   'inventory_import_previews',
   'inventory_import_templates_created_by',
   'inventory_snapshots_operator_id',
@@ -5607,6 +5611,8 @@ function stokaTargetSnapshotExpression(authExpr) {
       'customer_plan_split_templates', ${stokaJsonRows('customer_plan_split_templates', 'created_by in (select id from target)')},
       'feishu_bitable_settings', ${stokaJsonRows('feishu_bitable_settings', 'updated_by in (select id from target)')},
       'feishu_bitable_sync_runs', ${stokaJsonRows('feishu_bitable_sync_runs', 'triggered_by in (select id from target)')},
+      'feishu_inventory_previews', ${stokaJsonRows('feishu_inventory_previews', 'actor_id in (select id from target)', 'token_hash')},
+      'feishu_inventory_settings', ${stokaJsonRows('feishu_inventory_settings', 'updated_by in (select id from target)')},
       'actual_pickups', ${stokaJsonRows('actual_pickups', 'created_by in (select id from target) or cancelled_by in (select id from target)')},
       'inventory_import_previews', ${stokaJsonRows('inventory_import_previews', 'actor_id in (select id from target)', 'token_hash')},
       'inventory_import_templates', ${stokaJsonRows('inventory_import_templates', 'created_by in (select id from target)')},
@@ -5653,6 +5659,8 @@ union all select 'customer_plans_created_by', count(*)::bigint from customer_pla
 union all select 'customer_plan_split_templates_created_by', count(*)::bigint from customer_plan_split_templates where created_by in (select id from target)
 union all select 'feishu_bitable_settings_updated_by', count(*)::bigint from feishu_bitable_settings where updated_by in (select id from target)
 union all select 'feishu_bitable_sync_runs_triggered_by', count(*)::bigint from feishu_bitable_sync_runs where triggered_by in (select id from target)
+union all select 'feishu_inventory_previews', count(*)::bigint from feishu_inventory_previews where actor_id in (select id from target)
+union all select 'feishu_inventory_settings_updated_by', count(*)::bigint from feishu_inventory_settings where updated_by in (select id from target)
 union all select 'actual_pickups_created_by', count(*)::bigint from actual_pickups where created_by in (select id from target)
 union all select 'actual_pickups_cancelled_by', count(*)::bigint from actual_pickups where cancelled_by in (select id from target)
 union all select 'inventory_import_previews', count(*)::bigint from inventory_import_previews where actor_id in (select id from target)
@@ -6000,6 +6008,24 @@ updated as (
 select 'feishu_bitable_sync_runs_triggered_by', count(*)::bigint from updated;
 
 with target as (select id from users where auth_user_id = current_setting('trada.auth_user_id')),
+deleted as (
+  delete from feishu_inventory_previews
+  where actor_id in (select id from target)
+  returning 1
+)
+select 'feishu_inventory_previews', count(*)::bigint from deleted;
+
+with target as (select id from users where auth_user_id = current_setting('trada.auth_user_id')),
+updated as (
+  update feishu_inventory_settings
+  set updated_by = null,
+      updated_at = now()
+  where updated_by in (select id from target)
+  returning 1
+)
+select 'feishu_inventory_settings_updated_by', count(*)::bigint from updated;
+
+with target as (select id from users where auth_user_id = current_setting('trada.auth_user_id')),
 updated as (
   update actual_pickups
   set created_by = null,
@@ -6205,6 +6231,8 @@ begin
     union all select 1 from customer_plan_split_templates where created_by in (select id from target)
     union all select 1 from feishu_bitable_settings where updated_by in (select id from target)
     union all select 1 from feishu_bitable_sync_runs where triggered_by in (select id from target)
+    union all select 1 from feishu_inventory_previews where actor_id in (select id from target)
+    union all select 1 from feishu_inventory_settings where updated_by in (select id from target)
     union all select 1 from actual_pickups where created_by in (select id from target) or cancelled_by in (select id from target)
     union all select 1 from inventory_import_previews where actor_id in (select id from target)
     union all select 1 from inventory_import_templates where created_by in (select id from target)
