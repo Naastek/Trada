@@ -529,7 +529,7 @@ export const shipmentScheduleSnapshots = pgTable(
     templateId: text('template_id').notNull(),
     templateName: text('template_name').notNull(),
     templateRules: jsonb('template_rules').notNull(),
-    fileSha256: text('file_sha256'),
+    fileSha256: text('file_sha256').notNull(),
     sheetSources: jsonb('sheet_sources').notNull().default([]),
     sourceDocument: jsonb('source_document'),
     isCurrent: boolean('is_current').notNull().default(false),

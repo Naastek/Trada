@@ -316,7 +316,7 @@ CREATE TABLE IF NOT EXISTS shipment_schedule_snapshots (
   template_id text NOT NULL,
   template_name text NOT NULL,
   template_rules jsonb NOT NULL,
-  file_sha256 text,
+  file_sha256 text NOT NULL,
   sheet_sources jsonb NOT NULL DEFAULT '[]'::jsonb,
   source_document jsonb,
   is_current boolean NOT NULL DEFAULT false,

@@ -526,7 +526,7 @@ export async function listWeeklyShipmentSnapshots(pool: Queryable) {
   })
 }
 
-export async function persistShipmentWorkbook(client: Queryable, actorId: string | undefined, parsed: ParsedShipmentWorkbook, currentId: string | null, provenance: {fileSha256: string | null; sourceDocument?: Record<string, unknown>}) {
+export async function persistShipmentWorkbook(client: Queryable, actorId: string | undefined, parsed: ParsedShipmentWorkbook, currentId: string | null, provenance: {fileSha256: string; sourceDocument?: Record<string, unknown>}) {
     await lockAndRevalidateLineMasters(client, parsed.rows)
     const current = await currentSnapshotId(client, true)
     if ((current?.id ?? null) !== currentId || olderShipmentSources(parsed.sheetSources, current).length) badRequest('船期快照已变化或来源日期更早，请重新读取')

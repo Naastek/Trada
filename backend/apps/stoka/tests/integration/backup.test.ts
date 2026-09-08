@@ -1860,6 +1860,7 @@ describe('backup api', () => {
   it('creates and restores a business data backup', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
+    const adapterFileSha256 = crypto.createHash('sha256').update('test-only XLSX adapter bytes').digest('hex')
 
     await pool.query(
       `insert into inventory_import_templates
@@ -1873,7 +1874,7 @@ describe('backup api', () => {
         (id, snapshot_date, schedule_year, template_id, template_name, template_rules,
          file_sha256, sheet_sources, source_document, is_current, confirmed_by)
        values ('SHIP-SNAPSHOT-SHEETS-BACKUP', '2026-09-07', 2026, 'INV-IMPORT-TPL-BACKUP',
-         '备份内模板', $1, null, $2, $3, false, 'USER-ADMIN')`,
+         '备份内模板', $1, $4, $2, $3, false, 'USER-ADMIN')`,
       [
         JSON.stringify({ dataStartRow: 3 }),
         JSON.stringify([
@@ -1881,6 +1882,7 @@ describe('backup api', () => {
           { sheetId: 'sheet-transit', sheetName: '在途', sourceType: 'transit', dataDate: '2026-09-07' },
         ]),
         JSON.stringify({ type: 'feishu_sheets', documentTitle: '库存与在途测试表', sourceRevision: 12 }),
+        adapterFileSha256,
       ],
     )
     await pool.query(
@@ -1903,7 +1905,7 @@ describe('backup api', () => {
     expect(backupPayload.tables.shipment_schedule_snapshots).toContainEqual(
       expect.objectContaining({
         id: 'SHIP-SNAPSHOT-SHEETS-BACKUP',
-        file_sha256: null,
+        file_sha256: adapterFileSha256,
         sheet_sources: [
           expect.objectContaining({ sheetName: '库存', dataDate: '2026-09-06' }),
           expect.objectContaining({ sheetName: '在途', dataDate: '2026-09-07' }),
@@ -1957,7 +1959,7 @@ describe('backup api', () => {
     expect((await pool.query(
       "select file_sha256, sheet_sources, source_document from shipment_schedule_snapshots where id = 'SHIP-SNAPSHOT-SHEETS-BACKUP'",
     )).rows).toEqual([{
-      file_sha256: null,
+      file_sha256: adapterFileSha256,
       sheet_sources: [
         { sheetId: 'sheet-inventory', sheetName: '库存', sourceType: 'inventory', dataDate: '2026-09-06' },
         { sheetId: 'sheet-transit', sheetName: '在途', sourceType: 'transit', dataDate: '2026-09-07' },

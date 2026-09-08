@@ -14,7 +14,7 @@ import {
   previewFeishuInventory,
 } from './feishuInventoryService.js'
 import type { FeishuInventoryRuntime } from './feishuInventorySettings.js'
-import { prepareFeishuInventoryWorkbook } from './feishuInventoryWorkbook.js'
+import { feishuWorkbookDigest, prepareFeishuInventoryWorkbook } from './feishuInventoryWorkbook.js'
 import type { FeishuSheetsWorkbook } from './feishuSheetsClient.js'
 
 const actorId = 'USER-ADMIN'
@@ -251,7 +251,8 @@ describe('Feishu inventory service', () => {
        from shipment_schedule_snapshots where id = $1`,
       [confirmed.snapshotId],
     )).rows[0]
-    expect(snapshot.file_sha256).toBeNull()
+    expect(snapshot.file_sha256).toMatch(/^[a-f0-9]{64}$/)
+    expect(snapshot.file_sha256).not.toBe(feishuWorkbookDigest(workbook))
     expect(snapshot.sheet_sources).toEqual([
       { sheetId: 'sheet-product-a', sheetName: '土维艺', productId: 'SKU-001', inventoryDate: '2026-09-01', transitDate: '2026-09-02', scheduleYear: 2026 },
       { sheetId: 'sheet-product-b', sheetName: '紫维艺', productId: 'SKU-002', inventoryDate: '2026-09-03', transitDate: '2026-09-04', scheduleYear: 2026 },
@@ -262,6 +263,7 @@ describe('Feishu inventory service', () => {
       spreadsheetToken: workbook.spreadsheetToken,
       sourceUrl,
       revision: workbook.revision,
+      sha256: feishuWorkbookDigest(workbook),
     })
     expect(JSON.stringify(snapshot.source_document)).not.toContain('appSecret')
     expect((await pool.query('select product_id, quantity_ton from shipment_schedule_lines where snapshot_id = $1', [confirmed.snapshotId])).rows)

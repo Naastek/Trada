@@ -1,1 +1,0 @@
-ALTER TABLE "shipment_schedule_snapshots" ALTER COLUMN "file_sha256" DROP NOT NULL;

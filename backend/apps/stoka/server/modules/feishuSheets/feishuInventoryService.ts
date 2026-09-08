@@ -142,7 +142,7 @@ async function parsePreview(pool: Queryable, context: Context, workbook: FeishuS
     transitRows: transitRows.length, transitTotalTon: sum(transitRows), inventoryTotalTon: sum(inventoryRows), removedTransitRows: removedTransitRows.length, errorCount: errors.length }
   const response = { sourceTitle: workbook.title, sourceUrl: workbook.sourceUrl, readAt, expiresAt: null as string | null, sourceRevision: workbook.revision, templateName: context.template.name,
     summary, sheets, inventoryRows, transitRows, removedTransitRows, errors }
-  return { response, inventory, transit, currentId: current?.id ?? null, inventoryDigest: await stockState(pool, context.template) }
+  return { response, inventory, transit, adapterFileSha256: createHash('sha256').update(prepared.buffer).digest('hex'), currentId: current?.id ?? null, inventoryDigest: await stockState(pool, context.template) }
 }
 
 export async function previewFeishuInventory(pool: Queryable, actorId: string | undefined, runtime: FeishuInventoryRuntime) {
@@ -189,7 +189,9 @@ export async function confirmFeishuInventory(client: Queryable, actorId: string 
     and (current_snapshot_id = $10::text or (current_snapshot_id is null and $10::text is null)) and expires_at > now() returning token_hash`,
   [tokenHash(prepared.token), actorId, context.settings.revision, context.credentialsDigest, feishuWorkbookDigest(workbook), workbook.revision, context.template.id, templateDigest(context.template), parsed.inventoryDigest, parsed.currentId])
   if (!receipt.rows[0]) badRequest('预览后库存或在途已变化，或预览已过期，请重新读取')
-  const snapshotId = await persistShipmentWorkbook(client, actorId, parsed.transit, parsed.currentId, { fileSha256: null,
+  // Keep the legacy file hash tied to the actual XLSX adapter bytes. The original
+  // Feishu source and its canonical digest remain in sourceDocument and receipts.
+  const snapshotId = await persistShipmentWorkbook(client, actorId, parsed.transit, parsed.currentId, { fileSha256: parsed.adapterFileSha256,
     sourceDocument: { kind: 'feishu_sheets', title: workbook.title, spreadsheetToken: workbook.spreadsheetToken, sourceUrl: workbook.sourceUrl, revision: workbook.revision, readAt, sha256: feishuWorkbookDigest(workbook) } })
   await persistParsedInventory(client, actorId, parsed.inventory, 'feishu_sheets')
   await client.query("update feishu_inventory_settings set last_sync_at = now(), last_sync_status = 'success', last_sync_error = null, last_snapshot_id = $1 where id = $2 and revision = $3", [snapshotId, context.settings.id, context.settings.revision])
