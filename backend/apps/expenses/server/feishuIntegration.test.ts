@@ -933,7 +933,7 @@ describe('Expenses Feishu integration', () => {
     integration.close()
   })
 
-  it('maps travel, entertainment, and team-building details to separate matching approvals', async () => {
+  it.each(['交际应酬', '其他'])('maps travel, entertainment (%s), and team-building details to separate matching approvals', async (allowedEntertainmentType) => {
     const { api, integration, repository } = await fixture()
     const currentDetail = repository.getBatchExportDetail('batch-1', actor.authUserId)!
     const firstItem = currentDetail.items[0]!
@@ -943,16 +943,20 @@ describe('Expenses Feishu integration', () => {
         { ...firstItem, id: 'travel-item', classification_category: '差旅费', amount_cents: 10_000, sort_order: 0 },
         { ...firstItem, id: 'entertainment-item', classification_category: '招待费', amount_cents: 20_000, sort_order: 1 },
         { ...firstItem, id: 'team-building-item', classification_category: '团建费', amount_cents: 30_000, sort_order: 2 },
+        { ...firstItem, id: 'other-item', classification_category: '其他', amount_cents: 1_000, sort_order: 3 },
       ],
     }
-    vi.mocked(repository.effectiveRules).mockReturnValue({ categories: [{ name: '差旅费' }, { name: '招待费' }, { name: '团建费' }] } as never)
+    vi.mocked(repository.effectiveRules).mockReturnValue({ categories: [{ name: '差旅费' }, { name: '招待费' }, { name: '团建费' }, { name: '其他' }] } as never)
     vi.mocked(repository.getBatchExportDetail).mockReturnValue(mixedDetail)
     vi.mocked(repository.beginBatchExport).mockReturnValue(mixedDetail as never)
     integration.saveConnection({
       ...config(),
-      categoryOptions: { 差旅费: 'travel-option', 招待费: 'entertainment-option', 团建费: 'team-building-option' },
+      categoryOptions: { 差旅费: 'travel-option', 招待费: 'entertainment-option', 团建费: 'team-building-option', 其他: 'other-option' },
     }, admin)
-    api.getApprovalDefinition.mockResolvedValue(mixedExpenseConnectDefinition())
+    const definition = mixedExpenseConnectDefinition()
+    const detailsWidget = definition.form.find((widget) => widget.id === config().fields.details)!
+    detailsWidget.children!.find((widget) => widget.id === config().fields.detailType)!.option!.push({ value: 'other-option', text: '其他' })
+    api.getApprovalDefinition.mockResolvedValue(definition)
     api.queryApprovalInstances.mockResolvedValue([
       { approval: { approval_id: 'travel-definition', code: 'travel-approval', name: '出差申请' }, instance: { code: 'travel-instance', user_id: 'feishu-user-1', status: 'approved', title: '上海出差', serial_id: '202607230001', start_time: '1784764800000' } },
       { approval: { approval_id: 'travel-application-definition', code: 'travel-application-approval', name: '差旅申请' }, instance: { code: 'travel-application-instance', user_id: 'feishu-user-1', status: 'approved', title: '深圳差旅', serial_id: '202607230006', start_time: '1784764800002' } },
@@ -965,7 +969,7 @@ describe('Expenses Feishu integration', () => {
         instance: { code: `activity-overflow-${index}`, user_id: 'feishu-user-1', status: 'approved', serial_id: `overflow-${index}`, start_time: String(1_784_800_000_000 + index) },
       })),
     ])
-    let entertainmentType = '交际应酬'
+    let entertainmentType = allowedEntertainmentType
     api.getApprovalInstance.mockImplementation(async (_connection, instanceCode) => {
       if (instanceCode === 'temporarily-unavailable-instance' || instanceCode === 'travel-unavailable-instance') throw new Error('飞书详情暂时不可用')
       if (instanceCode === 'entertainment-instance') return activityInstance(entertainmentType, '客户晚宴')
@@ -1003,7 +1007,7 @@ describe('Expenses Feishu integration', () => {
         selectionKey: 'activity-connect:entertainment-option',
         name: '招待费 → 活动经费申请',
         categories: ['招待费'],
-        options: [expect.objectContaining({ instanceCode: 'entertainment-instance', activityType: '交际应酬', activityDescription: '客户晚宴' })],
+        options: [expect.objectContaining({ instanceCode: 'entertainment-instance', activityType: allowedEntertainmentType, activityDescription: '客户晚宴' })],
         loadWarning: '有 1 条活动经费申请暂时无法读取，已隐藏；请稍后重新打开本窗口。',
       }),
       expect.objectContaining({
@@ -1015,17 +1019,20 @@ describe('Expenses Feishu integration', () => {
       }),
     ])
 
-    entertainmentType = '团建费'
-    await expect(integration.submit('batch-1', actor, {
-      ...preview,
-      connectSelections: {
-        'travel-connect:travel-option': 'travel-instance',
-        'activity-connect:entertainment-option': 'entertainment-instance',
-        'activity-connect:team-building-option': 'team-building-instance',
-      },
-    })).rejects.toThrow('招待费 → 活动经费申请的活动经费类型与费用明细不匹配')
+    for (const rejectedType of ['团建费', '', '未知类型', '其他活动']) {
+      entertainmentType = rejectedType
+      await expect(integration.submit('batch-1', actor, {
+        ...preview,
+        connectSelections: {
+          'travel-connect:travel-option': 'travel-instance',
+          'activity-connect:entertainment-option': 'entertainment-instance',
+          'activity-connect:team-building-option': 'team-building-instance',
+        },
+      })).rejects.toThrow('招待费 → 活动经费申请的活动经费类型与费用明细不匹配')
+      expect(api.createInstance).not.toHaveBeenCalled()
+    }
 
-    entertainmentType = '交际应酬'
+    entertainmentType = allowedEntertainmentType
     await integration.submit('batch-1', actor, {
       ...preview,
       connectSelections: {
@@ -1040,6 +1047,7 @@ describe('Expenses Feishu integration', () => {
       expect.arrayContaining([{ id: 'travel-connect', type: 'connect', value: ['travel-instance'] }]),
       expect.arrayContaining([{ id: 'activity-connect', type: 'connect', value: ['entertainment-instance'] }]),
       expect.arrayContaining([{ id: 'activity-connect', type: 'connect', value: ['team-building-instance'] }]),
+      expect.not.arrayContaining([expect.objectContaining({ type: 'connect' })]),
     ])
     integration.close()
   })

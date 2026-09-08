@@ -538,6 +538,7 @@ function activityTypeCategory(value: string) {
 }
 
 function activityTypeMatchesCategory(activityType: string, category: string) {
+  if (activityType.replace(/\s+/g, '') === '其他' && activityTypeCategory(category) === '招待费') return true
   return activityTypeCategory(activityType) === activityTypeCategory(category)
 }
 
