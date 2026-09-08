@@ -1,3 +1,4 @@
+import { Checkbox } from '@trada/ui/checkbox'
 import { HelpTip } from '@trada/ui/surfaces'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -65,6 +66,9 @@ export function PlanScenarioControl({
   warehouses = [],
   plans = [],
   canEdit,
+  canPush = false,
+  publicationVersion = 0,
+  personal = false,
   loading = false,
   loadError,
   onReload,
@@ -77,14 +81,19 @@ export function PlanScenarioControl({
   warehouses?: WarehouseRow[]
   plans?: CustomerPlanRow[]
   canEdit: boolean
+  canPush?: boolean
+  publicationVersion?: number
+  personal?: boolean
   loading?: boolean
   loadError?: string
   onReload?: () => void
-  onApply: (changes: PlanChange[]) => Promise<void>
+  onApply: (changes: PlanChange[], publish?: { publishToAll: true; expectedVersion: number }) => Promise<void>
   onPreview?: (change: PlanChange) => Promise<CustomerPlanRow>
   /** Opens the shared editor from another Stoka workspace without duplicating its settings UI. */
   editorRequest?: PlanScenarioEditorRequest
 }) {
+  const [pushToAll, setPushToAll] = useState(false)
+  const [openingPublicationVersion, setOpeningPublicationVersion] = useState(0)
   const [editorOpen, setEditorOpen] = useState(false)
   const [showSummary, setShowSummary] = useState(false)
   const [draft, setDraft] = useState<Record<string, DraftRow>>({})
@@ -142,13 +151,15 @@ export function PlanScenarioControl({
     }
     previewRequests.current.clear()
     setPreviews({})
+    setPushToAll(false)
+    setOpeningPublicationVersion(publicationVersion)
     setEditingPlans(sortedPlans)
     setDraft(snapshotPlans(sortedPlans))
     setErrors({})
     setSaveError(null)
     setActiveCustomerId(target?.customerId ?? sortedPlans[0]?.customerId ?? null)
     setEditorOpen(true)
-  }, [editorOpen, sortedPlans, targetPlanFor])
+  }, [editorOpen, publicationVersion, sortedPlans, targetPlanFor])
   useEffect(() => {
     if (!editorRequest || handledEditorRequestId.current === editorRequest.requestId) return
     handledEditorRequestId.current = editorRequest.requestId
@@ -184,7 +195,7 @@ export function PlanScenarioControl({
       const parsed = normalizedPercent(current.amplificationPct)
       if (parsed === null) {
         nextErrors[plan.id] = '计划放大比例需为 100%–9999.99%，最多两位小数。'
-      } else if (parsed !== current.originalPct) {
+      } else if (pushToAll || parsed !== current.originalPct) {
         changes.push({ planId: plan.id, amplificationPct: parsed, expectedRevision: current.expectedRevision })
       }
     }
@@ -202,7 +213,8 @@ export function PlanScenarioControl({
     setSaving(true)
     setSaveError(null)
     try {
-      await onApply(changes)
+      if (pushToAll) await onApply(changes, { publishToAll: true, expectedVersion: openingPublicationVersion })
+      else await onApply(changes)
       closeEditor(true)
     } catch {
       setSaveError('未能确认保存结果。请关闭弹窗并重新读取，核对最新计划后再调整。')
@@ -253,6 +265,7 @@ export function PlanScenarioControl({
   return <>
     <FloatingAction
       active={showSummary || editorOpen}
+      className="stoka-plan-scenario__trigger"
       aria-controls={`${id}-summary`}
       aria-expanded={showSummary || editorOpen}
       aria-haspopup="dialog"
@@ -281,7 +294,7 @@ export function PlanScenarioControl({
       onPointerEnter={clearLeaveTimer}
       onPointerLeave={() => { clearLeaveTimer(); leaveTimer.current = window.setTimeout(() => setShowSummary(false), 120) }}
     >
-      <div className="stoka-plan-scenario__summary-heading"><strong>全局计划放大</strong><small>保存后所有有权限的同事可见</small></div>
+      <div className="stoka-plan-scenario__summary-heading"><strong>{personal ? '当前页面计划放大' : '全员计划放大'}</strong><small>{personal ? '个人临时设置' : '尚未推送的计划使用原始量'}</small></div>
       {loadError ? <div className="stoka-plan-scenario__summary-error"><span>计划放大读取失败</span>{onReload ? <Button icon={<RefreshCw aria-hidden="true" size={14} />} onClick={onReload}>重新读取</Button> : null}</div> : loading ? <LoadingState message="正在读取已保存计划" /> : sortedPlans.length ? <ScrollArea className="stoka-plan-scenario__summary-scroll" viewportClassName="stoka-plan-scenario__summary-viewport"><ul>{sortedPlans.map((plan) => {
         const customer = customerById.get(plan.customerId)
         const product = productById.get(plan.productId)
@@ -290,7 +303,7 @@ export function PlanScenarioControl({
       <Button disabled={loading || Boolean(loadError)} className="stoka-plan-scenario__summary-action" icon={<Gauge aria-hidden="true" size={14} />} onClick={() => beginEditing()}>{canEdit ? '打开计划放大设置' : '查看计划放大设置'}</Button>
     </FloatingPopover>
     {createPortal(<Modal className="stoka-plan-scenario-modal" open={editorOpen} onClose={closeEditor} title="计划放大设置" titleIcon={<Gauge aria-hidden="true" size={18} />}>
-      <p className="stoka-plan-scenario-modal__intro">保存后对所有有权限的同事生效。<HelpTip label="计划放大作用说明" content="原始计划保持不变，调整后的比例用于库存透视。" /></p>
+      <p className="stoka-plan-scenario-modal__intro">{pushToAll ? '推送后所有用户将采用这些设置。' : '仅当前页面生效，刷新后恢复全员设置。'}<HelpTip label="计划放大作用说明" content="原始计划保持不变，调整后的比例用于库存透视。" /></p>
       {loadError ? <ErrorState message="无法读取计划放大设置，请重新读取后再调整。" action={onReload ? <Button icon={<RefreshCw aria-hidden="true" size={14} />} onClick={onReload}>重新读取</Button> : undefined} /> : loading ? <LoadingState message="正在读取已保存计划" /> : editingPlans.length ? <>
         <div className="stoka-plan-scenario-editor-tabs" role="tablist" aria-label="按客户切换计划">
           {customerTabs.map((tab) => <Button aria-controls={`${id}-customer-panel`} aria-selected={tab.customerId === activeCustomerId} className="stoka-plan-scenario-editor-tabs__tab" id={`${id}-customer-tab-${tab.customerId}`} key={tab.customerId} onClick={() => setActiveCustomerId(tab.customerId)} onKeyDown={(event) => {
@@ -325,7 +338,7 @@ export function PlanScenarioControl({
         })}</div></ScrollArea>
         {saveError ? <ErrorState message={saveError} /> : null}{Object.keys(errors).length ? <ErrorState message="请先修正标记的计划放大比例，再保存。" /> : null}
         <div className="stoka-plan-scenario-modal__meta"><Button disabled={!canEdit || saving} icon={<RotateCcw aria-hidden="true" size={14} />} onClick={() => { setDraft((current) => Object.fromEntries(Object.entries(current).map(([planId, row]) => [planId, { ...row, amplificationPct: '100.00' }]))); setErrors({}); setSaveError(null) }}>全部恢复 100%</Button><small aria-live="polite">已修改 {changedCount} 条计划；支持 100%–9999.99%，最多两位小数。</small></div>
-        <ModalActions align="end" className="stoka-plan-scenario-modal__actions"><Button disabled={saving} onClick={() => closeEditor()}>取消</Button>{canEdit ? <Button disabled={saving || !changedCount} variant="primary" onClick={() => void apply()}>{saving ? '正在保存…' : '保存计划放大'}</Button> : null}</ModalActions>
+        <ModalActions align="end" className="stoka-plan-scenario-modal__actions">{canPush ? <Checkbox className="stoka-plan-scenario__push" checked={pushToAll} disabled={saving} onCheckedChange={(value) => setPushToAll(value === true)}>推送给所有人</Checkbox> : null}<Button disabled={saving} onClick={() => closeEditor()}>取消</Button>{canEdit ? <Button disabled={saving || (!changedCount && !pushToAll)} variant="primary" onClick={() => void apply()}>{saving ? '正在应用…' : pushToAll ? '保存并推送' : '应用到当前页面'}</Button> : null}</ModalActions>
       </> : <EmptyState message="当前没有可调整的已保存计划" />}
     </Modal>, document.body)}
   </>

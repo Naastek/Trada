@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData } from '../../types'
 import { DynamicInventoryPanel } from './DynamicInventoryPanel'
@@ -104,16 +104,15 @@ describe('动态库存', () => {
     await act(async () => { resolveOld(response(stale)) })
     expect(screen.queryByText(/旧响应仓库/)).not.toBeInTheDocument()
   })
-  it('exposes the new workspace only with explicit permission and falls back for a revoked grant', async () => {
+  it('exposes the dynamic inventory disclosure only with explicit permission and closes it for a revoked grant', async () => {
     window.history.replaceState({}, '', '/?view=inventory&invView=dynamic&keep=yes')
     installFetch()
     const view = render(<InventoryPage data={data} reload={async () => {}} canReadDynamicInventory canEdit={false} canReadTransit={false} />)
-    expect(screen.getByRole('tab', { name: '动态库存' })).toHaveAttribute('aria-selected', 'true')
+    fireEvent.click(screen.getByRole('button', { name: '查看库存动态' }))
     await screen.findByRole('slider')
     view.rerender(<InventoryPage data={data} reload={async () => {}} canReadDynamicInventory={false} canEdit={false} canReadTransit={false} />)
-    expect(screen.queryByRole('tab', { name: '动态库存' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '查看库存动态' })).not.toBeInTheDocument()
     expect(screen.queryByRole('slider')).not.toBeInTheDocument()
-    await waitFor(() => expect(window.location.search).not.toContain('invView=dynamic'))
     expect(window.location.search).toContain('keep=yes')
   })
   it('keeps unknown arrivals and dependent balances unknown when the current transit snapshot is absent', async () => {

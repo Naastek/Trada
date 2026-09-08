@@ -1,3 +1,4 @@
+import { currentSourceFingerprint } from '../calculation/calculationFreshness.js'
 import { createHash } from 'node:crypto'
 import type { Request } from 'express'
 import { z } from 'zod'
@@ -11,6 +12,7 @@ import { buildSupplyDemandPeriods, parseSupplyDemandQuery, supplyDemandBusinessD
 import { SupplyDemandSessions, supplyDemandResponse } from './supplyDemandSession.js'
 import type { SupplyDemandDataset, SupplyDemandPeriod, SupplyDemandQuery } from './supplyDemandTypes.js'
 import { sendSupplyDemandExport } from './supplyDemandExport.js'
+import { personalPlanViewIdentity } from '../customerPlan/personalPlanView.js'
 
 type RouteOptions = {
   /** Dependency injection for tests only; production has no client-controlled date. */
@@ -24,7 +26,8 @@ async function ownerKey(request: Request) {
   const permissions = await getEffectivePermissionKeys(request.pool, user)
   return createHash('sha256').update(JSON.stringify([
     user.id, user.role, user.isPlatformAdmin === true, request.platformAuth?.sessionFingerprint ?? request.sessionID,
-    scope ? [...scope].sort() : null, [...permissions].sort(),
+    scope ? [...scope].sort() : null, [...permissions].sort(), await currentSourceFingerprint(request.pool),
+    personalPlanViewIdentity(),
   ])).digest('hex')
 }
 

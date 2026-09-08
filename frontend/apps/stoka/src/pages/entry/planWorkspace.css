@@ -42,9 +42,10 @@
 
 .plan-workspace-customer-filter {
   position: sticky;
-  bottom: 0;
-  z-index: var(--trada-z-table-header);
-  padding-top: 8px;
+  top: 0;
+  z-index: calc(var(--trada-z-table-header) + 1);
+  padding-block: 8px;
+  margin-inline: var(--page-padding-x);
   background: var(--color-app-bg);
 }
 
@@ -177,4 +178,59 @@
   .plan-order-workspace .data-table-row--clickable:hover {
     background: color-mix(in srgb, var(--color-surface) 88%, var(--color-brand));
   }
+}
+
+/* Totals are read after the records, without covering the last visible row. */
+.plan-order-workspace .plan-saved-records .table-viewport > table.data-table > tfoot {
+  position: static;
+}
+
+.plan-achievement {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  min-width: 120px;
+}
+
+.plan-achievement__bar {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  height: 26px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  display: grid;
+  place-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-achievement__fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: -1;
+  background: color-mix(in srgb, var(--color-brand) 22%, var(--color-surface));
+}
+
+.plan-achievement--ended .plan-achievement__bar {
+  box-shadow: inset 0 0 0 1px var(--color-warning);
+}
+
+.plan-achievement--ended .plan-achievement__fill {
+  background: color-mix(in srgb, var(--color-warning) 28%, var(--color-surface));
+}
+
+.plan-achievement--complete .plan-achievement__bar {
+  box-shadow: inset 0 0 0 1px var(--color-ok);
+}
+
+.plan-achievement--complete .plan-achievement__fill {
+  background: color-mix(in srgb, var(--color-ok) 25%, var(--color-surface));
+}
+
+.plan-achievement small,
+.plan-achievement__unknown {
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
 }

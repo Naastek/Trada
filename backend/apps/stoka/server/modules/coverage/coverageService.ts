@@ -1,3 +1,4 @@
+import { feishuShipmentSnapshotsSql } from '../feishuSheets/feishuSourceSql.js'
 import { addDays, dateOnly, endOfIsoWeek, getIsoWeek, isDateOnly, startOfIsoWeek, today } from '../../shared/dates.js'
 import { badRequest, HttpError, notFound } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
@@ -13,7 +14,9 @@ import {
   type PlanModel,
 } from '../customerPlan/customerPlanService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
-import { PLAN_CALCULATION_SEMANTICS, assertCurrentCalculation, calculationRunFreshness } from '../calculation/calculationFreshness.js'
+import { PLAN_CALCULATION_SEMANTICS, assertCurrentCalculation, calculationRunFreshness, currentSourceFingerprint } from '../calculation/calculationFreshness.js'
+import { calculateReadOnlyProjection, inventoryBaselineIssueReason } from '../calculation/readOnlyCalculation.js'
+import { personalPlanViewIdentity } from '../customerPlan/personalPlanView.js'
 import { shipmentSnapshotProductDate } from '../shipment/shipmentSnapshotDates.js'
 
 export type CoverageLens = 'customer_product' | 'warehouse_product' | 'customer_warehouse'
@@ -322,7 +325,7 @@ async function loadCoverageData(pool: Queryable, options: LoadCoverageDataOption
     ),
     pool.query<{ id: string; snapshot_date: unknown; sheet_sources: unknown }>(
       `select id, snapshot_date, sheet_sources
-       from shipment_schedule_snapshots
+       from ${feishuShipmentSnapshotsSql()} shipment_schedule_snapshots
        where is_current = true
        limit 1`,
     ),
@@ -358,6 +361,233 @@ async function loadCoverageData(pool: Queryable, options: LoadCoverageDataOption
     transitSnapshotAvailable,
     transitKnownForProduct,
   }
+}
+
+async function loadNameMaps(pool: Queryable, input: {
+  customerIds: string[]
+  warehouseIds: string[]
+  productIds: string[]
+}) {
+  const load = async (
+    table: 'customers' | 'warehouses' | 'products',
+    nameColumn: 'customer_name' | 'warehouse_name' | 'product_name',
+    ids: string[],
+  ) => {
+    const uniqueIds = [...new Set(ids.filter(Boolean))]
+    if (!uniqueIds.length) return new Map<string, string>()
+    const params: unknown[] = []
+    const clause = inClause(params, 'id', uniqueIds)
+    const result = await pool.query<{ id: string; name: string }>(
+      `select id, ${nameColumn} as name from ${table} where ${clause ?? 'false'}`,
+      params,
+    )
+    return new Map(result.rows.map((row) => [row.id, row.name]))
+  }
+  const [customers, warehouses, products] = await Promise.all([
+    load('customers', 'customer_name', input.customerIds),
+    load('warehouses', 'warehouse_name', input.warehouseIds),
+    load('products', 'product_name', input.productIds),
+  ])
+  return { customers, warehouses, products }
+}
+
+function personalRowId(kind: string, index: number) {
+  return `PERSONAL-${kind}-${index + 1}`
+}
+
+function requirementIdentity(row: {
+  customer_id: string
+  warehouse_id: string
+  product_id: string
+  period_start: unknown
+}) {
+  return `${row.customer_id}::${row.warehouse_id}::${row.product_id}::${dateOnly(row.period_start)}`
+}
+
+async function loadPersonalCoverageData(pool: Queryable, options: LoadCoverageDataOptions = {}) {
+  const planModel = parsePlanModel(options.planModel)
+  const asOf = options.asOf ?? today()
+  const base = await loadCoverageData(pool, options)
+  const projection = await calculateReadOnlyProjection(pool, { today: asOf, planModel })
+  const customerIds = [
+    ...projection.result.allocations.map((row) => row.customerId),
+    ...projection.result.shortages.map((row) => row.customerId),
+    ...projection.result.alerts.flatMap((row) => row.customerId ? [row.customerId] : []),
+    ...projection.result.replenishmentRequirements.map((row) => row.customerId),
+    ...projection.inputs.invalidCustomerPlanSplits.map((row) => row.customer_id),
+    ...projection.inputs.invalidCustomerOrders.map((row) => row.customer_id),
+  ]
+  const warehouseIds = [
+    ...projection.result.allocations.map((row) => row.sourceWarehouseId),
+    ...projection.result.shortages.map((row) => row.warehouseId),
+    ...projection.result.alerts.flatMap((row) => row.warehouseId ? [row.warehouseId] : []),
+    ...projection.result.replenishmentRequirements.map((row) => row.warehouseId),
+    ...projection.inputs.inventoryBaselineIssues.map((row) => row.warehouseId),
+    ...projection.inputs.unknownTransitBuckets.map((row) => row.warehouseId),
+    ...projection.inputs.invalidCustomerPlanSplits.map((row) => row.warehouse_id),
+    ...projection.inputs.invalidCustomerOrders.map((row) => row.warehouse_id),
+  ]
+  const productIds = [
+    ...projection.result.allocations.map((row) => row.productId),
+    ...projection.result.shortages.map((row) => row.productId),
+    ...projection.result.alerts.flatMap((row) => row.productId ? [row.productId] : []),
+    ...projection.result.replenishmentRequirements.map((row) => row.productId),
+    ...projection.inputs.inventoryBaselineIssues.map((row) => row.productId),
+    ...projection.inputs.unknownTransitBuckets.map((row) => row.productId),
+    ...projection.inputs.invalidCustomerPlanSplits.map((row) => row.product_id),
+    ...projection.inputs.invalidCustomerOrders.map((row) => row.product_id),
+  ]
+  const names = await loadNameMaps(pool, { customerIds, warehouseIds, productIds })
+  const customerName = (id: string | null) => id ? names.customers.get(id) ?? id : null
+  const warehouseName = (id: string | null) => id ? names.warehouses.get(id) ?? id : null
+  const productName = (id: string | null) => id ? names.products.get(id) ?? id : null
+
+  const allocations: AllocationLookupRow[] = projection.result.allocations.map((row, index) => ({
+    id: personalRowId('ALLOC', index),
+    plan_model: planModel,
+    demand_id: row.demandId,
+    customer_id: row.customerId,
+    product_id: row.productId,
+    source_type: row.sourceType,
+    source_id: row.sourceId,
+    source_warehouse_id: row.sourceWarehouseId,
+    required_date: row.requiredDate,
+    available_date: row.availableDate,
+    allocated_qty_ton: toFixedTon(row.allocatedQtyTon),
+    status: 'suggested',
+    customer_name: customerName(row.customerId)!,
+    product_name: productName(row.productId)!,
+    warehouse_name: warehouseName(row.sourceWarehouseId)!,
+  }))
+  const shortages: ShortageLookupRow[] = projection.result.shortages.map((row, index) => ({
+    id: personalRowId('SHORT', index),
+    plan_model: planModel,
+    demand_id: row.demandId,
+    customer_id: row.customerId,
+    warehouse_id: row.warehouseId,
+    product_id: row.productId,
+    demand_date: row.demandDate,
+    required_qty_ton: toFixedTon(row.requiredQtyTon),
+    allocated_qty_ton: toFixedTon(row.allocatedQtyTon),
+    shortage_qty_ton: toFixedTon(row.shortageQtyTon),
+    affected_warehouse_id: row.affectedWarehouseId,
+    reason: row.reason,
+    risk_level: row.riskLevel,
+    suggested_action: row.suggestedAction,
+    owner: null,
+    status: 'open',
+    customer_name: customerName(row.customerId)!,
+    product_name: productName(row.productId)!,
+    warehouse_name: warehouseName(row.affectedWarehouseId ?? row.warehouseId),
+  }))
+  const alertRows: AlertLookupRow[] = []
+  const addAlert = (row: Omit<AlertLookupRow, 'id' | 'plan_model' | 'status' | 'created_at'>) => {
+    alertRows.push({
+      ...row,
+      id: personalRowId('ALERT', alertRows.length),
+      plan_model: planModel,
+      status: 'open',
+      created_at: asOf,
+    })
+  }
+  projection.result.alerts.forEach((row) => addAlert({
+    alert_type: row.alertType,
+    risk_level: row.riskLevel,
+    customer_id: row.customerId,
+    warehouse_id: row.warehouseId,
+    product_id: row.productId,
+    affected_qty_ton: row.affectedQtyTon == null ? null : toFixedTon(row.affectedQtyTon),
+    affected_date: row.affectedDate,
+    reason: row.reason,
+    suggested_action: row.suggestedAction,
+    customer_name: customerName(row.customerId),
+    warehouse_name: warehouseName(row.warehouseId),
+    product_name: productName(row.productId),
+  }))
+  projection.inputs.inventoryBaselineIssues.forEach((row) => addAlert({
+    alert_type: 'master_data_missing', risk_level: 'P1',
+    customer_id: null, warehouse_id: row.warehouseId, product_id: row.productId,
+    affected_qty_ton: null, affected_date: row.balanceDate,
+    reason: inventoryBaselineIssueReason(row.status), suggested_action: '确认库存有效日期并重新计算',
+    customer_name: null, warehouse_name: warehouseName(row.warehouseId), product_name: productName(row.productId),
+  }))
+  projection.inputs.unknownTransitBuckets.forEach((row) => addAlert({
+    alert_type: 'master_data_missing', risk_level: 'P1',
+    customer_id: null, warehouse_id: row.warehouseId, product_id: row.productId,
+    affected_qty_ton: null, affected_date: null,
+    reason: projection.inputs.hasCurrentShipmentSnapshot
+      ? '当前在途快照未包含该 SKU，无法完整计算库存预测'
+      : '缺少当前在途快照，无法完整计算库存预测',
+    suggested_action: '确认库存与在途完整快照后重新计算',
+    customer_name: null, warehouse_name: warehouseName(row.warehouseId), product_name: productName(row.productId),
+  }))
+  projection.inputs.invalidCustomerPlanSplits.forEach((row) => addAlert({
+    alert_type: 'master_data_invalid', risk_level: 'P1',
+    customer_id: row.customer_id, warehouse_id: row.warehouse_id, product_id: row.product_id,
+    affected_qty_ton: row.buffered_qty_ton, affected_date: row.plan_start_date,
+    reason: row.invalid_reason, suggested_action: '修正计划仓库或客户供应产品后系统会自动刷新计算',
+    customer_name: customerName(row.customer_id), warehouse_name: warehouseName(row.warehouse_id), product_name: productName(row.product_id),
+  }))
+  projection.inputs.invalidCustomerOrders.forEach((row) => addAlert({
+    alert_type: 'master_data_invalid', risk_level: 'P1',
+    customer_id: row.customer_id, warehouse_id: row.warehouse_id, product_id: row.product_id,
+    affected_qty_ton: row.qty_ton, affected_date: row.outbound_date,
+    reason: row.invalid_reason, suggested_action: '修正客户订单仓库或客户供应产品后系统会自动刷新计算',
+    customer_name: customerName(row.customer_id), warehouse_name: warehouseName(row.warehouse_id), product_name: productName(row.product_id),
+  }))
+
+  const currentRequirements = new Map(base.requirements.map((row) => [requirementIdentity(row), row]))
+  const requirements: ReplenishmentRequirementRow[] = projection.result.replenishmentRequirements.map((row, index) => {
+    const candidate = {
+      customer_id: row.customerId,
+      warehouse_id: row.warehouseId,
+      product_id: row.productId,
+      period_start: row.periodStart,
+    }
+    const current = currentRequirements.get(requirementIdentity(candidate))
+    const preserveManual = current?.source === 'manual' || current?.status === 'locked'
+    const requiredQtyTon = preserveManual ? toNumber(current.required_qty_ton) : row.requiredQtyTon
+    return {
+      id: personalRowId('REQ', index),
+      calculation_run_id: null,
+      plan_model: planModel,
+      demand_id: row.demandId,
+      customer_id: row.customerId,
+      warehouse_id: row.warehouseId,
+      product_id: row.productId,
+      period_start: row.periodStart,
+      period_end: row.periodEnd,
+      required_qty_ton: toFixedTon(requiredQtyTon),
+      reserved_qty_ton: toFixedTon(row.reservedQtyTon),
+      shortage_qty_ton: toFixedTon(preserveManual ? Math.max(requiredQtyTon - row.reservedQtyTon, 0) : row.shortageQtyTon),
+      source: preserveManual ? current.source : 'auto',
+      status: preserveManual ? current.status : 'open',
+      customer_name: customerName(row.customerId)!,
+      warehouse_name: warehouseName(row.warehouseId)!,
+      product_name: productName(row.productId)!,
+    }
+  })
+
+  if (!options.customerIds?.length) {
+    return { ...base, allocations, shortages, alerts: alertRows, requirements }
+  }
+  const allowedCustomers = new Set(options.customerIds)
+  const allowedProducts = new Set(await acceptedProductIdsForCustomers(pool, options.customerIds))
+  return {
+    ...base,
+    allocations: allocations.filter((row) => allowedCustomers.has(row.customer_id)),
+    shortages: shortages.filter((row) => allowedCustomers.has(row.customer_id)),
+    alerts: alertRows.filter((row) => row.customer_id !== null
+      ? allowedCustomers.has(row.customer_id)
+      : Boolean(row.product_id && allowedProducts.has(row.product_id))),
+    requirements: requirements.filter((row) => allowedCustomers.has(row.customer_id)),
+  }
+}
+
+async function loadEffectiveCoverageData(pool: Queryable, options: LoadCoverageDataOptions = {}) {
+  return personalPlanViewIdentity()
+    ? loadPersonalCoverageData(pool, options)
+    : loadCoverageData(pool, options)
 }
 
 function buildCellsForPeriod(data: Awaited<ReturnType<typeof loadCoverageData>>, period: Period, lens: CoverageLens) {
@@ -576,6 +806,7 @@ export async function refreshCoveragePeriodCells(pool: Queryable, calculationRun
     ...summary,
     transitSnapshotAvailable,
     planCalculationSemantics: PLAN_CALCULATION_SEMANTICS,
+    sourceFingerprint: await currentSourceFingerprint(pool),
     runDate: asOf,
   })])
   return { periods, cells: cellsByModel.get(DEFAULT_PLAN_MODEL) ?? [], cellsByModel: Object.fromEntries(cellsByModel), summary }
@@ -649,13 +880,14 @@ export async function getCoverageOverview(
   lens: CoverageLens,
   options: { period?: unknown; from?: unknown; to?: unknown; asOf?: unknown; customerIds?: string[]; planModel?: unknown } = {},
 ) {
+  const isPersonalView = Boolean(personalPlanViewIdentity())
   const asOf = typeof options.asOf === 'string' && isDateOnly(options.asOf) ? options.asOf : today()
   const planModel = parsePlanModel(options.planModel)
   const latestRunId = await latestCalculationRunId(pool)
-  if (!latestRunId) {
+  if (!latestRunId && !isPersonalView) {
     const shipmentSnapshot = await pool.query<{ id: string }>(
       `select id
-       from shipment_schedule_snapshots
+       from ${feishuShipmentSnapshotsSql()} shipment_schedule_snapshots
        where is_current = true
        limit 1`,
     )
@@ -666,6 +898,8 @@ export async function getCoverageOverview(
       transitSnapshotAvailable: Boolean(shipmentSnapshot.rows[0]),
       periods: coveragePeriods(asOf),
       rows: [],
+      isPersonalView,
+      readOnly: isPersonalView,
     }
   }
 
@@ -683,7 +917,7 @@ export async function getCoverageOverview(
       end: String(options.to ?? ''),
     }]
     : coveragePeriods(asOf)
-  const data = await loadCoverageData(pool, {
+  const data = await loadEffectiveCoverageData(pool, {
     requirementCalculationRunId: latestRunId,
     customerIds: options.customerIds,
     asOf,
@@ -720,6 +954,8 @@ export async function getCoverageOverview(
     transitSnapshotAvailable: data.transitSnapshotAvailable,
     periods,
     rows: overviewRows,
+    isPersonalView,
+    readOnly: isPersonalView,
   }
 }
 
@@ -776,9 +1012,10 @@ async function periodFromDetailQuery(pool: Queryable, lens: CoverageLens, period
 }
 
 export async function getCoveragePeriodDetail(pool: Queryable, lens: CoverageLens, query: Record<string, unknown>) {
+  const isPersonalView = Boolean(personalPlanViewIdentity())
   const planModel = parsePlanModel(query.planModel)
   const period = await periodFromDetailQuery(pool, lens, query.periodKey, query.from, query.to, planModel)
-  const data = await loadCoverageData(pool, {
+  const data = await loadEffectiveCoverageData(pool, {
     requirementCalculationRunId: await latestCalculationRunId(pool),
     customerIds: Array.isArray(query.customerIds) ? query.customerIds.map(String) : undefined,
     asOf: typeof query.asOf === 'string' && isDateOnly(query.asOf) ? query.asOf : undefined,
@@ -805,17 +1042,20 @@ export async function getCoveragePeriodDetail(pool: Queryable, lens: CoverageLen
     shortages: shortages.map((row) => ({ ...row, demand_date: dateOnly(row.demand_date) })),
     replenishmentRequirements: replenishmentRequirements.map((row) => ({ ...row, period_start: dateOnly(row.period_start), period_end: dateOnly(row.period_end) })),
     alerts: alerts.map((row) => ({ ...row, affected_date: dateOnly(row.affected_date), created_at: dateOnly(row.created_at) })),
+    isPersonalView,
+    readOnly: isPersonalView,
   }
 }
 
 export async function getCoverageDrill(pool: Queryable, lens: CoverageLens, query: Record<string, unknown>) {
+  const isPersonalView = Boolean(personalPlanViewIdentity())
   const rowKey = typeof query.rowKey === 'string' ? query.rowKey : ''
   if (!rowKey) badRequest('rowKey 参数缺失')
   const planModel = parsePlanModel(query.planModel)
   const period = await periodFromQuery(pool, lens, rowKey, query.periodKey, query.from, query.to, planModel)
   const [first, second] = rowKey.split('::')
   const expectedKey = rowKey
-  const data = await loadCoverageData(pool, {
+  const data = await loadEffectiveCoverageData(pool, {
     requirementCalculationRunId: await latestCalculationRunId(pool),
     customerIds: Array.isArray(query.customerIds) ? query.customerIds.map(String) : undefined,
     asOf: typeof query.asOf === 'string' && isDateOnly(query.asOf) ? query.asOf : undefined,
@@ -860,6 +1100,8 @@ export async function getCoverageDrill(pool: Queryable, lens: CoverageLens, quer
     shortages: shortages.map((row) => ({ ...row, demand_date: dateOnly(row.demand_date) })),
     replenishmentRequirements: replenishmentRequirements.map((row) => ({ ...row, period_start: dateOnly(row.period_start), period_end: dateOnly(row.period_end) })),
     alerts: alerts.map((row) => ({ ...row, affected_date: dateOnly(row.affected_date), created_at: dateOnly(row.created_at) })),
+    isPersonalView,
+    readOnly: isPersonalView,
   }
 }
 
@@ -967,8 +1209,72 @@ async function listOrderCoverageWorklistRows(pool: Queryable, query: Record<stri
   return result.rows
 }
 
+function matchesShortageWorklistQuery(row: ShortageWorklistQueryRow, query: Record<string, unknown>) {
+  const matchesText = (actual: string, expected: unknown) => (
+    typeof expected !== 'string' || !expected || actual === expected
+  )
+  if (!matchesText(row.customer_id, query.customerId)) return false
+  if (Array.isArray(query.customerIds) && query.customerIds.length > 0) {
+    const allowed = new Set(query.customerIds.map(String))
+    if (!allowed.has(row.customer_id)) return false
+  }
+  if (!matchesText(row.warehouse_id, query.warehouseId)) return false
+  if (!matchesText(row.product_id, query.productId)) return false
+  const demandDate = dateOnly(row.demand_date)
+  if (!matchesText(demandDate, query.date)) return false
+  if (typeof query.from === 'string' && query.from && demandDate < query.from) return false
+  if (typeof query.to === 'string' && query.to && demandDate > query.to) return false
+  return true
+}
+
 export async function getShortageWorklist(pool: Queryable, query: Record<string, unknown>) {
   const planModel = parsePlanModel(query.planModel)
+  const isPersonalView = Boolean(personalPlanViewIdentity())
+  if (isPersonalView) {
+    const data = await loadPersonalCoverageData(pool, {
+      requirementCalculationRunId: await latestCalculationRunId(pool),
+      customerIds: Array.isArray(query.customerIds) ? query.customerIds.map(String) : undefined,
+      asOf: typeof query.asOf === 'string' && isDateOnly(query.asOf) ? query.asOf : undefined,
+      planModel,
+    })
+    const shortageRows: ShortageWorklistQueryRow[] = data.shortages.map((row) => ({
+      ...row,
+      warehouse_id: row.warehouse_id,
+      warehouse_name: row.warehouse_name ?? row.warehouse_id,
+    }))
+    const orderRows: ShortageWorklistQueryRow[] = data.alerts
+      .filter((row) => row.alert_type === 'order_coverage_shortage' && row.customer_id && row.warehouse_id && row.product_id)
+      .map((row) => ({
+        id: row.id,
+        plan_model: row.plan_model,
+        demand_id: row.id,
+        customer_id: row.customer_id!,
+        warehouse_id: row.warehouse_id!,
+        product_id: row.product_id!,
+        demand_date: row.affected_date,
+        required_qty_ton: row.affected_qty_ton ?? '0',
+        allocated_qty_ton: '0',
+        shortage_qty_ton: row.affected_qty_ton ?? '0',
+        risk_level: row.risk_level,
+        reason: row.reason,
+        suggested_action: row.suggested_action,
+        owner: null,
+        status: 'open',
+        customer_name: row.customer_name ?? row.customer_id!,
+        warehouse_name: row.warehouse_name ?? row.warehouse_id!,
+        product_name: row.product_name ?? row.product_id!,
+      }))
+    return {
+      planModel,
+      planModelLabel: planModelLabel(planModel),
+      rows: [...shortageRows, ...orderRows]
+        .filter((row) => matchesShortageWorklistQuery(row, query))
+        .sort(sortShortageWorklistRows)
+        .map(shortageWorklistDto),
+      isPersonalView: true,
+      readOnly: true,
+    }
+  }
   const [shortageRows, orderRows] = await Promise.all([
     listPlanShortageWorklistRows(pool, query, planModel),
     listOrderCoverageWorklistRows(pool, query, planModel),
@@ -977,6 +1283,8 @@ export async function getShortageWorklist(pool: Queryable, query: Record<string,
     planModel,
     planModelLabel: planModelLabel(planModel),
     rows: [...shortageRows, ...orderRows].sort(sortShortageWorklistRows).map(shortageWorklistDto),
+    isPersonalView: false,
+    readOnly: false,
   }
 }
 
@@ -1140,7 +1448,11 @@ export async function getCalculationHistory(pool: Queryable) {
     pinned: boolean
     summary_json: unknown
   }>('select id, created_at, pinned, summary_json from calculation_runs order by created_at desc limit 50')
-  return { rows: result.rows.map((row) => {
+  const sourceFingerprint = await currentSourceFingerprint(pool)
+  return { rows: result.rows.filter((row) => {
+    const summary = row.summary_json as Record<string, unknown> | null
+    return summary?.planCalculationSemantics === PLAN_CALCULATION_SEMANTICS && summary.sourceFingerprint === sourceFingerprint
+  }).map((row) => {
     const summary = row.summary_json
     const semantics = summary && typeof summary === 'object' && 'planCalculationSemantics' in summary
       ? summary.planCalculationSemantics : null

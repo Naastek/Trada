@@ -413,14 +413,12 @@ test('Stoka weekly-arrival toolbar uses label-less ChoiceSelectControl and stays
   assert.doesNotMatch(transitPanel, jargonPattern, 'Stoka weekly-arrival panel must not expose Excel sheet/column/ISO implementation detail in the main workspace')
   assert.match(transitPanel, /titleHint="当前快照的周度到港量/, 'Stoka weekly-arrival panel hint must stay business language, not Excel-implementation language')
 
-  // InventoryPage legitimately uses labeled SelectField inside its admin "import template" modal
-  // (mapping real Sheet/column names is the point of that tool), so only its toolbar is scoped here.
-  const toolbarStart = inventoryPage.indexOf('title="所有仓库 / 产品库存"')
-  const toolbarEnd = inventoryPage.indexOf('</PageActions>', toolbarStart)
-  assert.ok(toolbarStart >= 0 && toolbarEnd > toolbarStart, 'expected to find the Stoka inventory table toolbar')
-  const toolbar = inventoryPage.slice(toolbarStart, toolbarEnd)
-  assert.doesNotMatch(toolbar, /<SelectField\b/, 'Stoka inventory toolbar must not mix a labeled SelectField with the unlabeled SearchField')
-  assert.doesNotMatch(toolbar, jargonPattern, 'Stoka inventory toolbar must not expose Excel sheet/column/ISO implementation detail')
+  // The Feishu-only inventory page is read-only; its retired import modal no longer
+  // needs an exception for labeled fields or source-column implementation details.
+  assert.match(inventoryPage, /<Panel\b[^>]*title="当前库存"/, 'expected the current Stoka inventory panel')
+  assert.match(inventoryPage, /<SearchField\b[^>]*ariaLabel="搜索库存"/, 'the inventory panel must keep its shared search control')
+  assert.doesNotMatch(inventoryPage, /<SelectField\b/, 'Stoka inventory must not mix a labeled SelectField with the unlabeled SearchField')
+  assert.doesNotMatch(inventoryPage, jargonPattern, 'Stoka inventory must not expose source sheet/column/ISO implementation detail')
 })
 
 test('Platform account filters and Richer contract/order filters use label-less ChoiceSelectControl next to SearchField', () => {

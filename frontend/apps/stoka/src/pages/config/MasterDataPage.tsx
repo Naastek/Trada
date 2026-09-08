@@ -2,9 +2,9 @@ import { HelpTip } from '@trada/ui/surfaces'
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { Edit3, Plus, Trash2 } from 'lucide-react'
 import { replaceSearchParams } from '@trada/shared/navigationState'
-import { OWNED_WAREHOUSE_TYPE, Product, WarehouseRow, AppData } from '../../types'
+import { Product, WarehouseRow, AppData } from '../../types'
 import { postJson, patchJson, deleteJson, rows } from '../../api/client'
-import { n, numberInputText, kg, boxRate, activeStatusOptions, productSupplyStatusOptions, warehouseNameFromPort, formatWarehouseName, formatWarehouseType, productPackageUnit } from '../../utils/format'
+import { n, numberInputText, kg, boxRate, activeStatusOptions, productSupplyStatusOptions, formatWarehouseName, formatWarehouseType, productPackageUnit } from '../../utils/format'
 import {
   Button,
   ChoiceSelectControl,
@@ -108,7 +108,7 @@ function MasterDataPage({
     warehouseName: '',
     portName: '',
     region: '未分区',
-    warehouseType: OWNED_WAREHOUSE_TYPE,
+    warehouseType: '普通仓库',
     status: 'active',
   }
   const [product, setProduct] = useState(blankProduct)
@@ -117,6 +117,10 @@ function MasterDataPage({
   const [editingWarehouseId, setEditingWarehouseId] = useState<string | null>(null)
   const [showProductEditor, setShowProductEditor] = useState(false)
   const [showWarehouseModal, setShowWarehouseModal] = useState(false)
+  const [addingWarehouseType, setAddingWarehouseType] = useState(false)
+  const [savingWarehouse, setSavingWarehouse] = useState(false)
+  const warehouseTypeOptions = [...new Set(['普通仓库', ...data.warehouses.map((row) => row.warehouse_type), warehouse.warehouseType].filter(Boolean))]
+    .map((value) => ({ value, label: value }))
   const [message, setMessage] = useState('')
   const [productError, setProductError] = useState('')
   const [productListError, setProductListError] = useState('')
@@ -321,6 +325,8 @@ function MasterDataPage({
           }
         : blankWarehouse,
     )
+    setAddingWarehouseType(false)
+    setMessage('')
     if (!row) setShowWarehouseModal(true)
   }
 
@@ -383,17 +389,19 @@ function MasterDataPage({
 
   async function saveWarehouse(event?: React.FormEvent) {
     event?.preventDefault()
+    if (!canManage || savingWarehouse) return
     setMessage('')
-    if (!warehouse.portName.trim()) {
-      setMessage('请填写港口')
+    if (!warehouse.warehouseName.trim() || !warehouse.warehouseType.trim()) {
+      setMessage('请填写仓库名称和类型')
       return
     }
     const payload = {
       ...warehouse,
-      warehouseName: warehouseNameFromPort(warehouse.portName),
-      region: '未分区',
-      warehouseType: OWNED_WAREHOUSE_TYPE,
+      warehouseName: warehouse.warehouseName.trim(),
+      warehouseCode: warehouse.warehouseCode.trim(),
+      warehouseType: warehouse.warehouseType.trim(),
     }
+    setSavingWarehouse(true)
     try {
       if (editingWarehouseId) {
         await patchJson(`/api/warehouses/${editingWarehouseId}`, payload)
@@ -406,6 +414,8 @@ function MasterDataPage({
       setMessage(editingWarehouseId ? '仓库信息已更新' : '仓库已新增')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '保存失败')
+    } finally {
+      setSavingWarehouse(false)
     }
   }
 
@@ -445,24 +455,31 @@ function MasterDataPage({
     }
   }
 
+  const warehouseTypeEditor = (compact = false) => addingWarehouseType ? (
+    <Stack compact>
+      <Field label="新类型名称" required value={warehouse.warehouseType} onChange={(warehouseType) => setWarehouse({ ...warehouse, warehouseType })} />
+      <TextAction onClick={() => { setAddingWarehouseType(false); setWarehouse({ ...warehouse, warehouseType: '普通仓库' }) }}>返回选择</TextAction>
+    </Stack>
+  ) : compact ? <ChoiceSelectControl label="类型" ariaLabel="选择类型" selectedValues={warehouse.warehouseType ? [warehouse.warehouseType] : []}
+    onSelectedValuesChange={(values) => setWarehouse({ ...warehouse, warehouseType: values[0] ?? warehouse.warehouseType })}
+    options={warehouseTypeOptions} triggerClassName="choice-select-trigger table-input"
+    createAction={{ label: '新增仓库类型', onSelect: () => { setAddingWarehouseType(true); setWarehouse({ ...warehouse, warehouseType: '' }) } }}
+  /> : <SelectField label="类型" required value={warehouse.warehouseType} onChange={(warehouseType) => setWarehouse({ ...warehouse, warehouseType })}
+    options={warehouseTypeOptions} createAction={{ label: '新增仓库类型', onSelect: () => { setAddingWarehouseType(true); setWarehouse({ ...warehouse, warehouseType: '' }) } }} />
+
   const pageContent = (
       <Stack>
         <Message value={message} />
         {section === 'products' && productListError ? <ErrorState message={productListError} action={<Button onClick={() => void reload().then(() => setProductListError('')).catch(() => setProductListError('产品已保存，但列表仍未刷新，请稍后重试。'))}>重新加载列表</Button>} /> : null}
-        {section === 'warehouses' ? <Modal title={editingWarehouseId ? '编辑仓库 / 港口' : '新增仓库 / 港口'} open={showWarehouseModal} onClose={() => setShowWarehouseModal(false)}>
+        {section === 'warehouses' ? <Modal title={editingWarehouseId ? '编辑仓库' : '新增仓库'} open={showWarehouseModal} onClose={() => setShowWarehouseModal(false)}>
           <FormGrid variant="compact" onSubmit={(event) => void saveWarehouse(event)}>
-              <label className="field">
-                <span>仓库名称</span>
-                <input value={warehouseNameFromPort(warehouse.portName)} readOnly placeholder="填写港口后自动生成" />
-              </label>
-              <Field label="港口" required value={warehouse.portName} onChange={(portName) => setWarehouse({ ...warehouse, portName })} />
-              <label className="field">
-                <span>类型</span>
-                <input value={OWNED_WAREHOUSE_TYPE} readOnly />
-              </label>
+              <Field label="仓库编号" value={warehouse.warehouseCode} onChange={(warehouseCode) => setWarehouse({ ...warehouse, warehouseCode })} placeholder="留空自动生成" />
+              <Field label="仓库名称" required value={warehouse.warehouseName} onChange={(warehouseName) => setWarehouse({ ...warehouse, warehouseName })} placeholder="例如上海仓" />
+              {warehouseTypeEditor()}
+              {message ? <ErrorState message={message} /> : null}
               <SelectField label="状态" value={warehouse.status} onChange={(status) => setWarehouse({ ...warehouse, status })} options={activeStatusOptions} />
               <FormActions>
-                <Button type="submit" variant="primary">{editingWarehouseId ? '保存仓库' : '新增仓库'}</Button>
+                <Button type="submit" variant="primary" disabled={savingWarehouse}>{editingWarehouseId ? '保存仓库' : '新增仓库'}</Button>
                 <Button onClick={() => setShowWarehouseModal(false)}>取消</Button>
               </FormActions>
             </FormGrid>
@@ -524,15 +541,15 @@ function MasterDataPage({
           </div>
         </div> : null}
         {section === 'warehouses' ? <Panel
-          title="我方仓库 / 港口列表"
-          actions={<Button icon={<Plus size={15} />} onClick={() => openWarehouse()}>新增仓库</Button>}
+          title="仓库列表"
+          actions={canManage ? <Button icon={<Plus size={15} />} onClick={() => openWarehouse()}>新增仓库</Button> : undefined}
         >
             <DataTable rows={data.warehouses as unknown as Record<string, unknown>[]} columns={[
-              { key: 'port', title: '港口', width: 'identity', render: (row) => editingWarehouseId === row.id ? (
-                <input className="table-input table-input--wide" required value={warehouse.portName} onChange={(event) => setWarehouse({ ...warehouse, portName: event.target.value })} />
-              ) : String(row.port_name || '-') },
-              { key: 'name', title: '仓库名称', width: 'identity', render: (row) => editingWarehouseId === row.id ? warehouseNameFromPort(warehouse.portName) : formatWarehouseName(row as unknown as WarehouseRow) },
-              { key: 'type', title: '类型', width: 'content', render: (row) => formatWarehouseType(String(row.warehouse_type ?? '')) },
+              { key: 'code', title: '仓库编号', width: 'identity', render: (row) => String(row.warehouse_code || row.id) },
+              { key: 'name', title: '仓库名称', width: 'identity', render: (row) => editingWarehouseId === row.id ? (
+                <input aria-label="编辑仓库名称" className="table-input table-input--wide" required value={warehouse.warehouseName} onChange={(event) => setWarehouse({ ...warehouse, warehouseName: event.target.value })} />
+              ) : formatWarehouseName(row as unknown as WarehouseRow) },
+              { key: 'type', title: '类型', width: 'content', render: (row) => editingWarehouseId === row.id ? warehouseTypeEditor(true) : formatWarehouseType(String(row.warehouse_type ?? '')) },
               { key: 'status', title: '状态', width: 'status', render: (row) => editingWarehouseId === row.id ? (
                 <ChoiceSelectControl
                   label="状态"
@@ -544,10 +561,10 @@ function MasterDataPage({
                   triggerClassName="choice-select-trigger table-input"
                 />
               ) : <Badge value={String(row.status)} /> },
-              { key: 'action', title: '操作', width: 'wide-actions', render: (row) => editingWarehouseId === row.id ? (
+              { key: 'action', title: '操作', width: 'wide-actions', render: (row) => !canManage ? null : editingWarehouseId === row.id ? (
                 <TableActions>
-                  <TextAction onClick={() => void saveWarehouse()}>保存</TextAction>
-                  <TextAction onClick={() => setEditingWarehouseId(null)}>取消</TextAction>
+                  <TextAction disabled={savingWarehouse} onClick={() => void saveWarehouse()}>保存</TextAction>
+                  <TextAction disabled={savingWarehouse} onClick={() => setEditingWarehouseId(null)}>取消</TextAction>
                 </TableActions>
               ) : (
                   <TableActions>

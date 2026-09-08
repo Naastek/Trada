@@ -1,3 +1,7 @@
+import { STOKA_DATA_CHANGED_EVENT } from './api/client'
+import { getPlanViewToken, PERSONAL_PLAN_RESET_EVENT, setPlanViewToken } from './planViewContext'
+import { PlanPublicationNotice } from './components/PlanPublicationNotice'
+import { usePlanPublication, type PlanPublicationStatus } from './hooks/usePlanPublication'
 import { dataReadActivity } from './api/dataReadActivity'
 import { StokaBackendReadStatus } from './components/StokaBackendReadStatus'
 import { displayRemark } from '@trada/ui/displayRemark'
@@ -22,7 +26,8 @@ import { useViewState } from './hooks/useViewState'
 import { PassAuthRedirectPage, AccessDeniedPage } from './pages/auth/AuthPages'
 import { dispatchToast } from './components/toastEvents'
 import { PlanModelSelector } from './components/PlanModelSelector'
-import { StokaFeishuFloatingSync, StokaFeishuLoginSync } from './components/StokaFeishuFloatingSync'
+import { useStokaDataEvents } from './hooks/useStokaDataEvents'
+import { StokaFeishuFloatingSync } from './components/StokaFeishuFloatingSync'
 import { PlanScenarioControl } from './components/PlanScenarioControl'
 import { InventoryCalculationHelp } from './components/InventoryCalculationHelp'
 import { ContentRefreshTransition } from './components/ContentRefreshTransition'
@@ -284,7 +289,22 @@ function StokaWorkspace({
   const logoutProgressRef = useRef({ passAuthRevoked: false, localRevoked: false })
   const logoutInFlightRef = useRef(false)
   const restoreHardGateStartedRef = useRef(Boolean(initialRestoreReloginMarker))
-  const { data, loading, loadError, planLoadError, reload, refreshSharedPlans } = useAppData({ user })
+  const sessionExpired = useSessionGuard(!loggingOut && !restoreReloginRequired)
+  const eventsReady = useStokaDataEvents(user.id, !loggingOut && !restoreReloginRequired && !sessionExpired)
+  const { data, loading, loadError, planLoadError, reload, refreshSharedPlans } = useAppData({ user, ready: eventsReady })
+  const [personalPlanActive, setPersonalPlanActive] = useState(false)
+  const planPublication = usePlanPublication(user.id, eventsReady)
+  useEffect(() => {
+    const handleSharedChange = () => setPersonalPlanActive(Boolean(getPlanViewToken()))
+    const reset = (event: Event) => {
+      setPersonalPlanActive(false)
+      dispatchToast((event as CustomEvent<{ message: string }>).detail.message, 'info')
+      window.dispatchEvent(new CustomEvent(STOKA_DATA_CHANGED_EVENT, { detail: { reason: 'personal-plan' } }))
+    }
+    window.addEventListener(PERSONAL_PLAN_RESET_EVENT, reset)
+    window.addEventListener(STOKA_DATA_CHANGED_EVENT, handleSharedChange)
+    return () => { window.removeEventListener(PERSONAL_PLAN_RESET_EVENT, reset); window.removeEventListener(STOKA_DATA_CHANGED_EVENT, handleSharedChange); setPlanViewToken(null) }
+  }, [user.id])
   useEffect(() => {
     const clearRetiredScenario = () => replaceSearchParams({ planScenario: null })
     clearRetiredScenario()
@@ -298,13 +318,34 @@ function StokaWorkspace({
     return result.row
   }, [])
 
-  async function applyPlanAmplifications(items: Array<{ planId: string; amplificationPct: string; expectedRevision: number }>) {
-    await requestJson('/api/plan-amplifications', { method: 'PATCH', body: JSON.stringify({ items }) })
-    dispatchToast('计划放大已保存，所有有权限的同事均可查看。', 'success')
-    // Saving has committed. A failed refresh must not invite a second write.
-    if (!await refreshSharedPlans()) dispatchToast('计划放大已保存，请重新读取以核对最新比例。', 'info')
+  async function applyPlanAmplifications(
+    items: Array<{ planId: string; amplificationPct: string; expectedRevision: number }>,
+    publish?: { publishToAll: true; expectedVersion: number },
+  ) {
+    if (publish) {
+      const result = await requestJson<PlanPublicationStatus & { updatedCount: number }>('/api/plan-amplifications/publish', {
+        method: 'POST', body: JSON.stringify({ items, expectedVersion: publish.expectedVersion }),
+      })
+      planPublication.setStatus({ version: result.version, publication: result.publication })
+      if (result.updatedCount === 0) dispatchToast('全员设置没有变化。', 'info')
+      else dispatchToast('计划放大已推送给所有人。', 'success')
+      // A successful publication always returns this page to the shared view.
+      const hadPersonalView = Boolean(getPlanViewToken())
+      setPlanViewToken(null); setPersonalPlanActive(false)
+      if (hadPersonalView) window.dispatchEvent(new CustomEvent(STOKA_DATA_CHANGED_EVENT, { detail: { reason: 'personal-plan' } }))
+    } else {
+      const overrides = new Map(items.map((item) => [item.planId, item]))
+      const context = data.customerPlans.filter((plan) => plan.status === 'active').map((plan) => overrides.get(plan.id) ?? {
+        planId: plan.id, amplificationPct: plan.amplificationPct ?? '100.00', expectedRevision: plan.amplificationRevision ?? 0,
+      })
+      const result = await requestJson<{ viewToken: string }>('/api/plan-amplifications/scenarios', {
+        method: 'POST', body: JSON.stringify({ items: context }),
+      })
+      setPlanViewToken(result.viewToken); setPersonalPlanActive(true)
+      window.dispatchEvent(new CustomEvent(STOKA_DATA_CHANGED_EVENT, { detail: { reason: 'personal-plan' } }))
+      dispatchToast('计划放大已应用到当前页面。', 'success')
+    }
   }
-  const sessionExpired = useSessionGuard(!loggingOut && !restoreReloginRequired)
   const visibleNavGroups = useMemo(
     () =>
       navGroups
@@ -688,10 +729,8 @@ function StokaWorkspace({
           <ShipmentPage
             data={data}
             reload={reload}
-            canEdit={canWriteInventory(user)}
             canReadInventory={canReadInventory(user)}
             canReadTransit={canReadTransit(user)}
-            canUploadInventoryTransit={canUploadInventoryTransit(user)}
           />
         )
       case 'products':
@@ -834,7 +873,6 @@ function StokaWorkspace({
         </>
       }
     >
-      <StokaFeishuLoginSync user={user} onSynced={reload} />
       <PermissionDebugFloatingNotice
         isExiting={permissionDebugExiting}
         onExit={() => void exitPermissionDebug()}
@@ -851,10 +889,11 @@ function StokaWorkspace({
         {(hasStokaPermission(user, 'entry.demands.read', [...CUSTOMER_OPERATION_ROLES]) || canAccessWorkbenchSubview('matrix', user)) ? (
           <PlanScenarioControl customers={data.customers} products={data.products} warehouses={data.warehouses}
             editorRequest={planEditorRequest}
-            plans={data.customerPlans} canEdit={hasStokaPermission(user, 'entry.demands.write', [...CUSTOMER_OPERATION_ROLES])} onApply={applyPlanAmplifications} onPreview={previewPlanAmplification}
+            plans={data.customerPlans} canEdit canPush={hasStokaPermission(user, 'entry.demands.write', [...CUSTOMER_OPERATION_ROLES]) && Boolean(planPublication.status)} publicationVersion={planPublication.status?.version ?? 0} personal={personalPlanActive} onApply={applyPlanAmplifications} onPreview={previewPlanAmplification}
             loading={loading} loadError={loadError || planLoadError} onReload={() => { void (loadError ? reload() : refreshSharedPlans()) }} />
         ) : null}
-        <StokaFeishuFloatingSync user={user} onSynced={reload} />
+        <PlanPublicationNotice notice={planPublication.notice} onAcknowledged={() => planPublication.setNotice(null)} onChanged={() => planPublication.reload(true)} />
+        <StokaFeishuFloatingSync user={user} />
         {PLAN_MODEL_VIEWS.has(activeView) ? (
           <PlanModelSelector
             saving={savingPlanModel}

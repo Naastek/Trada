@@ -43,6 +43,52 @@ describe('MasterDataPage', () => {
     vi.mocked(rows).mockResolvedValue([])
     window.history.replaceState(null, '', '/trada/stoka/?view=products')
   })
+  it('creates a warehouse with an editable name, code and custom type', async () => {
+    const user = userEvent.setup()
+    render(<WarehousePage data={masterData} reload={vi.fn(async () => undefined)} />)
+    await user.click(screen.getByRole('button', { name: '新增仓库' }))
+    const dialog = within(screen.getByRole('dialog'))
+    expect(dialog.queryByLabelText('港口')).not.toBeInTheDocument()
+    await user.type(dialog.getByLabelText('仓库编号'), 'WH-SH')
+    await user.type(dialog.getByLabelText('仓库名称'), '上海仓')
+    await user.click(dialog.getByRole('combobox', { name: '选择类型' }))
+    await user.click(screen.getByRole('button', { name: '新增仓库类型' }))
+    await user.type(dialog.getByLabelText('新类型名称'), '自营仓')
+    await user.click(dialog.getByRole('button', { name: '新增仓库' }))
+    expect(postJson).toHaveBeenCalledWith('/api/warehouses', expect.objectContaining({ warehouseCode: 'WH-SH', warehouseName: '上海仓', warehouseType: '自营仓', portName: '' }))
+  })
+
+  it('reuses saved types and keeps the warehouse identity and port metadata when editing', async () => {
+    const user = userEvent.setup()
+    const warehouse = { id: 'WH-ID', warehouse_code: '01-SH', warehouse_name: '上海仓', warehouse_type: '自营仓', port_name: '上海港', region: '华东', status: 'active' }
+    render(<WarehousePage data={{ ...masterData, warehouses: [warehouse] }} reload={vi.fn(async () => undefined)} />)
+    expect(screen.getByText('01-SH')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '编辑' }))
+    await user.clear(screen.getByLabelText('编辑仓库名称'))
+    await user.type(screen.getByLabelText('编辑仓库名称'), '上海二仓')
+    await user.click(screen.getByRole('combobox', { name: '选择类型' }))
+    await user.click(screen.getByRole('option', { name: '普通仓库' }))
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    expect(patchJson).toHaveBeenCalledWith('/api/warehouses/WH-ID', expect.objectContaining({ id: 'WH-ID', warehouseCode: '01-SH', warehouseName: '上海二仓', warehouseType: '普通仓库', portName: '上海港', region: '华东' }))
+    await user.click(screen.getByRole('button', { name: '新增仓库' }))
+    await user.click(screen.getByRole('combobox', { name: '选择类型' }))
+    expect(screen.getByRole('option', { name: '自营仓' })).toBeInTheDocument()
+  })
+
+  it('shows warehouse save failures and hides mutation controls from readers', async () => {
+    const user = userEvent.setup()
+    vi.mocked(postJson).mockRejectedValueOnce(new Error('类型保存失败'))
+    const view = render(<WarehousePage data={masterData} reload={vi.fn(async () => undefined)} />)
+    await user.click(screen.getByRole('button', { name: '新增仓库' }))
+    const dialog = within(screen.getByRole('dialog'))
+    await user.type(dialog.getByLabelText('仓库名称'), '重庆仓')
+    await user.click(dialog.getByRole('button', { name: '新增仓库' }))
+    expect(await dialog.findByText('类型保存失败')).toBeInTheDocument()
+    await user.click(dialog.getByRole('button', { name: '取消' }))
+    view.rerender(<WarehousePage data={masterData} reload={vi.fn(async () => undefined)} canManage={false} />)
+    expect(screen.queryByRole('button', { name: '新增仓库' })).not.toBeInTheDocument()
+  })
+
   it('keeps master data lists as fixed data panels instead of collapsible sections', () => {
     expect(masterDataSource).not.toContain('CollapsiblePanel')
   })
@@ -210,12 +256,12 @@ describe('MasterDataPage', () => {
 
     expect(screen.getByRole('heading', { name: '产品管理' })).toBeInTheDocument()
     expect(screen.getByRole('tablist', { name: '产品系列' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: '我方仓库 / 港口列表' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '仓库列表' })).not.toBeInTheDocument()
 
     rerender(<WarehousePage data={masterData} reload={vi.fn(async () => undefined)} />)
 
     expect(screen.getByRole('heading', { name: '仓库管理' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '我方仓库 / 港口列表' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '仓库列表' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '产品规格列表' })).not.toBeInTheDocument()
   })
 

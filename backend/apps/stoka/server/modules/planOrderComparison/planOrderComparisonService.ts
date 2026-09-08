@@ -9,6 +9,7 @@ import {
   planModelLabel,
   type PlanSupplyInputRow,
 } from '../customerPlan/customerPlanService.js'
+import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
 
 type ComparisonGrain = 'week' | 'day'
 type ComparisonStatus = 'matched' | 'under_ordered' | 'over_ordered' | 'no_order' | 'unplanned_order' | 'empty'
@@ -225,6 +226,7 @@ async function resolveCustomerIds(pool: Queryable, user: CurrentUser | undefined
 
 export async function getPlanOrderComparison(pool: Queryable, query: Record<string, unknown>, user?: CurrentUser) {
   const customerScope = await resolveCustomerIds(pool, user, query.customerId)
+  const { plans: currentPlanSource, orders: currentOrderSource } = await loadCurrentFeishuSourceKeys(pool)
 
   const defaultToday = today()
   const from = optionalDate(query.from, monthStart(defaultToday), '开始日期')
@@ -238,8 +240,14 @@ export async function getPlanOrderComparison(pool: Queryable, query: Record<stri
   const periods = comparisonPeriods(from, to, grain)
   const rows = new Map<string, ComparisonRowAccumulator>()
 
-  const planParams: unknown[] = [from, to]
-  const planFilters = ["p.status = 'active'", 'p.plan_start_date <= $2', 'p.plan_end_date >= $1']
+  const planParams: unknown[] = [from, to, currentPlanSource]
+  const planFilters = [
+    "p.status = 'active'",
+    'p.plan_start_date <= $2',
+    'p.plan_end_date >= $1',
+    'p.source = $3',
+    'p.feishu_record_id is not null',
+  ]
   appendCustomerFilter(planFilters, planParams, 'p.customer_id', customerScope.customerIds)
   if (productId) {
     planParams.push(productId)
@@ -315,8 +323,14 @@ export async function getPlanOrderComparison(pool: Queryable, query: Record<stri
     cell.planIds.add(point.splitId)
   }
 
-  const orderParams: unknown[] = [from, to]
-  const orderFilters = ["ap.status = 'posted'", 'ap.outbound_date >= $1', 'ap.outbound_date <= $2']
+  const orderParams: unknown[] = [from, to, currentOrderSource]
+  const orderFilters = [
+    "ap.status = 'posted'",
+    'ap.outbound_date >= $1',
+    'ap.outbound_date <= $2',
+    'ap.source = $3',
+    'ap.feishu_record_id is not null',
+  ]
   appendCustomerFilter(orderFilters, orderParams, 'ap.customer_id', customerScope.customerIds)
   if (productId) {
     orderParams.push(productId)
@@ -344,7 +358,6 @@ export async function getPlanOrderComparison(pool: Queryable, query: Record<stri
      order by ap.outbound_date, customer.customer_name, product.product_name, warehouse.warehouse_name, ap.id`,
     orderParams,
   )
-
   for (const order of orderResult.rows) {
     const outboundDate = dateOnly(order.outbound_date)
     const periodKey = periodKeyForDate(outboundDate, periods)

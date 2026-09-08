@@ -187,7 +187,7 @@ export function SystemSettingsPage({
           ) : null}
           {shouldRender('feishu') ? (
             <div id="stoka-settings-content-feishu-inventory" hidden={active.id !== 'feishu'} data-settings-section="feishu">
-              <div className="settings-section settings-section--feishu"><FeishuInventorySettings data={data} canManage={canManageFeishuInventory} /></div>
+              <div className="settings-section settings-section--feishu"><FeishuInventorySettings key={user.id} ownerId={user.id} data={data} canManage={canManageFeishuInventory} /></div>
             </div>
           ) : null}
           {active.id === 'guide' ? (

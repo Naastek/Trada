@@ -4,12 +4,11 @@ import { Check, ChevronDown, ChevronUp, Edit3, GripVertical, Plus, Trash2 } from
 import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
 import { AppData, Customer, Product } from '../../types'
 import { deleteJson, patchJson, postJson, putJson } from '../../api/client'
-import { activeProducts, warehouseName } from '../../utils/format'
+import { activeProducts } from '../../utils/format'
 import {
   Button,
   Checkbox,
   CheckboxField,
-  DataTable,
   Field,
   FormActions,
   FormGrid,
@@ -36,7 +35,7 @@ type AcceptedProductDraft = {
   substituteProductIds: string[]
 }
 
-const CUSTOMER_SECTIONS = ['supply-products', 'priorities', 'templates'] as const
+const CUSTOMER_SECTIONS = ['supply-products', 'priorities'] as const
 type CustomerSection = (typeof CUSTOMER_SECTIONS)[number]
 
 function readCustomerSection(search?: string): CustomerSection {
@@ -114,7 +113,6 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
     .sort()
     .join('|')
   const hasUnsavedAcceptedProducts = draftKey(acceptedDrafts) !== selectedBindingKey
-  const selectedTemplates = data.planSplitTemplates.filter((row) => row.customerId === selectedCustomerId)
   const productById = useMemo(() => new Map(productOptions.map((row) => [row.id, row])), [productOptions])
   const productFamilies = useMemo(() => {
     const groups = new Map<string, Product[]>()
@@ -181,7 +179,11 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
       const nextCustomerId = data.customers.some((row) => row.id === requestedCustomerId)
         ? requestedCustomerId
         : data.customers[0]?.id ?? ''
-      void requestCustomerSelection(nextCustomerId, readCustomerSection())
+      const nextSection = readCustomerSection()
+      if (new URLSearchParams(window.location.search).get('customerSection') !== nextSection) {
+        replaceSearchParams({ customerSection: nextSection })
+      }
+      void requestCustomerSelection(nextCustomerId, nextSection)
     }
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
@@ -500,7 +502,6 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
       options={[
         { value: 'supply-products', label: '供应产品' },
         { value: 'priorities', label: '供应优先级' },
-        { value: 'templates', label: '分摊模板' },
       ]}
       actions={canManage ? <Button icon={<Plus size={15} aria-hidden="true" />} variant="primary" onClick={() => openCustomer()}>新增客户</Button> : undefined}
     >
@@ -552,7 +553,6 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
                 <div className="customer-management-summary" aria-label={`${selectedCustomer.customer_name} 配置摘要`}>
                   <span><small>供应产品</small><strong>{selectedBindings.length}</strong></span>
                   <span><small>备选产品</small><strong>{acceptedDrafts.reduce((sum, draft) => sum + draft.substituteProductIds.length, 0)}</strong></span>
-                  <span><small>分摊模板</small><strong>{selectedTemplates.length}</strong></span>
                 </div>
               </Panel>
               {activeSection === 'supply-products' ? <Panel title="供应产品" titleHint="勾选当前客户正在供应、可录入计划的主要产品；备选产品只要同类即可在供应优先级中选择。">
@@ -575,21 +575,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
                   </Button>
                 </FormActions></div> : null}
               </Panel> : null}
-              {activeSection === 'templates' ? <Panel title="分摊模板" titleHint="模板在客户计划页维护；这里展示当前客户可用模板。">
-                <DataTable
-                  rows={selectedTemplates as unknown as Record<string, unknown>[]}
-                  empty="当前客户暂无分摊模板"
-                  columns={[
-                    { key: 'template', title: '模板', width: 'identity', render: (row) => String(row.templateName) },
-                    { key: 'warehouses', title: '大仓比例', width: 'wide-content', render: (row) => (
-                      (row.lines as Array<{ warehouseId: string; splitRatioPct: string }> | undefined ?? [])
-                        .map((line) => `${warehouseName(data, line.warehouseId)} ${Number(line.splitRatioPct).toLocaleString('zh-CN', { maximumFractionDigits: 2 })}%`)
-                        .join(' / ')
-                    ) },
-                  ]}
-                />
-              </Panel> : null}
-            </> : <EmptyState title="还没有客户" message="新增客户后，即可维护供应产品、备选顺序和分摊模板。" />}
+            </> : <EmptyState title="还没有客户" message="新增客户后，即可维护供应产品和备选顺序。" />}
         </div>
       </Stack>
     </WorkspaceTabsPage>

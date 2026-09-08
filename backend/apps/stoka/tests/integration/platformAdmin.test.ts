@@ -279,7 +279,7 @@ describe('Stoka internal platform admin routes', () => {
     expect(response.body.profile.modulePermissions.effectivePermissionKeys).not.toContain('entry.outbound_registration.write')
 
     const jessie = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
-    await jessie.get('/api/inventory-import-templates').expect(200)
+    await jessie.get('/api/inventory-import-templates').expect(410)
     await jessie.get('/api/customer-orders/template?customerId=CUST-001').expect(403)
 
     const logs = await pool.query(

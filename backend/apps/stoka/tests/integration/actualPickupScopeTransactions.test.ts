@@ -78,7 +78,7 @@ describe('customer-order transactional customer scope', () => {
     expect((await base.query("select 1 from actual_pickups where remark = '事务内校验'")).rowCount).toBe(0)
   })
 
-  it('locks and checks the current and requested customer before updating', async () => {
+  it('rejects legacy order updates without entering a business transaction', async () => {
     const { base, pool } = await scopedPool(async (client) => {
       await client.query(
         "update actual_pickups set customer_id = 'CUST-002', product_id = 'SKU-002' where id = 'ORDER-SCOPE-UPDATE-RACE'",
@@ -87,15 +87,15 @@ describe('customer-order transactional customer scope', () => {
     await insertOrder(base, 'ORDER-SCOPE-UPDATE-RACE')
     const agent = await loginScopedUser(await createListeningTestServer(createApp({ pool, useMemorySession: true })))
 
-    await agent.patch('/api/customer-orders/ORDER-SCOPE-UPDATE-RACE').send({ remark: '越权修改' }).expect(403)
+    await agent.patch('/api/customer-orders/ORDER-SCOPE-UPDATE-RACE').send({ remark: '越权修改' }).expect(410)
 
     const row = await base.query<{ customer_id: string; remark: string }>(
       "select customer_id, remark from actual_pickups where id = 'ORDER-SCOPE-UPDATE-RACE'",
     )
-    expect(row.rows[0]).toEqual({ customer_id: 'CUST-002', remark: '原始' })
+    expect(row.rows[0]).toEqual({ customer_id: 'CUST-001', remark: '原始' })
   })
 
-  it('locks and rechecks every current customer before a bulk update', async () => {
+  it('rejects legacy order bulk updates before scope or source data can change', async () => {
     const { base, pool } = await scopedPool(async (client) => {
       await client.query(
         "update actual_pickups set customer_id = 'CUST-002' where id = 'ORDER-SCOPE-BULK-UPDATE-RACE'",
@@ -107,12 +107,12 @@ describe('customer-order transactional customer scope', () => {
     await agent.post('/api/customer-orders/bulk-update').send({
       ids: ['ORDER-SCOPE-BULK-UPDATE-RACE'],
       patch: { remark: '越权批量修改' },
-    }).expect(403)
+    }).expect(410)
 
     const row = await base.query<{ customer_id: string; remark: string }>(
       "select customer_id, remark from actual_pickups where id = 'ORDER-SCOPE-BULK-UPDATE-RACE'",
     )
-    expect(row.rows[0]).toEqual({ customer_id: 'CUST-002', remark: '原始' })
+    expect(row.rows[0]).toEqual({ customer_id: 'CUST-001', remark: '原始' })
   })
 
   it.each([

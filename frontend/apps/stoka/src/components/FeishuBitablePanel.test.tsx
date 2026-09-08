@@ -126,6 +126,8 @@ describe('FeishuBitablePanel settings editors', () => {
     const toggle = await screen.findByRole('button', { name: /飞书计划与订单/ })
     expect(screen.queryByRole('heading', { name: '飞书计划与订单' })).not.toBeInTheDocument()
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: '仅同步计划' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '仅同步订单' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '同步计划和订单' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '重新读取状态' })).not.toBeInTheDocument()
     await userEvent.setup().click(toggle)
@@ -368,6 +370,9 @@ describe('FeishuBitablePanel settings editors', () => {
     expect(screen.getAllByText(/请先试连接，再从下拉选择飞书列/)).toHaveLength(2)
     expect(screen.queryByLabelText(/App ID/)).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: '计划列 · 客户' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '仅同步计划' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '仅同步订单' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '同步计划和订单' })).not.toBeInTheDocument()
   })
 
   it('opens the requested editor from the URL and restores a non-secret draft', async () => {

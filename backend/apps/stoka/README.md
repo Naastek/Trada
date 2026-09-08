@@ -8,7 +8,7 @@ These business records must not move into FormDesk, Platform/PassAuth, `packages
 
 Stoka owns a dedicated Feishu Bitable connector. Configure it in Stoka system settings (`?view=settings&section=feishu`); `STOKA_FEISHU_*` env vars are fallback only. Do not reuse Seal or Expenses credentials. Mock mode is development/test only; production rejects it and placeholder secrets.
 
-Every authenticated entry to Stoka (including a hard refresh) triggers one source refresh after the workspace loads. It syncs all fully configured tables in system scope, while recording the actual entering user and `login` trigger in Stoka audit logs. This trigger does not grant connector-settings or manual-sync permission. If any configured table lacks required mappings, the entry refresh is skipped; complete runs report only `success`, `partial`, or `failed` to the caller, without source rows, mappings, counts, or other customers' data. Concurrent entries in one API process share one in-flight refresh; the connector settings row lock also serializes it with manual sync and other API processes.
+Stoka reads its configured Feishu Bitable plan/order source and Feishu Sheets inventory/in-transit source automatically once each day at 09:00 Asia/Shanghai. Starting the API never starts a refresh. At other times, a user must explicitly use the source's manual synchronization flow; entering or hard-refreshing Stoka does not read Feishu. The two sources run independently, use their existing full-batch validation and transaction guards, and leave a system audit record for success, failure, or an unconfigured source. A successful source transaction then recalculates Stoka and emits a data-change event only after commit. The retired authenticated `POST /api/feishu-bitable/login-sync` endpoint returns 410 and performs no read or write.
 
 ## Local Run
 
@@ -50,26 +50,13 @@ npm --workspace ./backend/apps/stoka run build
 
 Full business rules are in `../../../docs/domain/stoka-rules.md`.
 
-## Isolated inventory-date history-gap acceptance
+## Feishu-only source retirement acceptance
 
-Use synthetic current balances dated August 6 with older August 1 snapshots whose quantities differ. The fixture refuses a configured `DATABASE_URL` and non-development/test environments; it uses only a new in-memory database. Run in separate terminals from the repository root:
+Stock and transit only read the confirmed batch of the current Feishu Sheets connection; plans and orders only read source keys bound to the currently configured Bitable and table IDs. Legacy demo/manual/Excel data and old calculation caches remain in audit/backup storage but are excluded from business queries. Local writers, file imports, templates and date corrections return 410.
 
-```bash
-NODE_ENV=development STOKA_DATE_DEMO_API_PORT=3237 STOKA_DATE_DEMO_WEB_PORT=5237 env -u DATABASE_URL node --import tsx backend/apps/stoka/scripts/preview-inventory-effective-date.ts --history-gap
-STOKA_DEV_SERVER_URL=http://127.0.0.1:3237 PASSAUTH_DEV_SERVER_URL=http://127.0.0.1:3237 VITE_API_BASE_PATH=/api npm --workspace ./frontend/apps/stoka run dev -- --port 5237 --strictPort
-```
+After migration `0048_icy_scalphunter`, existing balances have no proven `source_snapshot_id` and are not silently adopted. Read and confirm the complete Sheets source, sync Bitable, then verify the resulting calculation. Empty or invalid source values block the complete batch; a warehouse absent from a successfully parsed SKU sheet contributes a dated zero baseline, without appearing as an original source row.
 
-Open <http://127.0.0.1:5237/api/inventory-date-demo/login> as `inventory-date-demo` (development cookie login, no password), select the two `DATE-DEMO` inventories and correct the date to `2026-09-01`. Expect both dates to save while current quantities stay at 100/50 tons. The August 1 historical snapshots remain unchanged, and a subsequent date correction supersedes only the previous correction. Open <http://127.0.0.1:5237/api/inventory-date-demo/readonly> as `inventory-date-readonly` to verify read-only access. Health: <http://127.0.0.1:3237/api/health>.
-
-Stop these two task-owned processes with Ctrl+C to clean up; the API deletes its temporary workbook and discards all in-memory data. Restarting the same commands restores the baseline without accumulating records. The port overrides allow other acceptance sessions to keep running.
-
-For a disposable local PostgreSQL 16 check of a 16-row mixed batch, historical reads, repeated corrections, rollback and microsecond ordering:
-
-```bash
-NODE_ENV=test env -u DATABASE_URL node --import tsx backend/apps/stoka/scripts/inventory-effective-date-postgres-check.ts
-```
-
-This command creates a uniquely named, ownership-labelled container with tmpfs storage and a random local port, then removes only that container on completion or interruption. It never connects to an existing business database.
+Use [Feishu inventory acceptance](../../../docs/user/stoka-feishu-inventory-sheets.md) for the isolated runtime, accounts and cleanup. The old inventory-date correction fixture describes a retired API and is no longer a current acceptance path.
 
 ## Isolated Feishu order-ID acceptance
 

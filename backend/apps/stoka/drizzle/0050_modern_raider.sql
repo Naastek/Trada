@@ -1,0 +1,1 @@
+ALTER TABLE "plan_amplification_publications" ADD COLUMN "source_key" text DEFAULT '' NOT NULL;

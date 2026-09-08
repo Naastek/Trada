@@ -433,6 +433,7 @@ export const inventories = pgTable(
     expiryDate: date('expiry_date'),
     balanceDate: date('balance_date'),
     updateSource: text('update_source').notNull().default('manual'),
+    sourceSnapshotId: text('source_snapshot_id'),
     updateTime: timestamp('update_time', { withTimezone: true }).notNull().defaultNow(),
     status: text('status').notNull().default('normal'),
     ...timestamps,
@@ -463,6 +464,7 @@ export const inventorySnapshots = pgTable(
     snapshotAt: timestamp('snapshot_at', { withTimezone: true }).notNull().defaultNow(),
     supersededAt: timestamp('superseded_at', { withTimezone: true }),
     source: text('source').notNull(),
+    sourceSnapshotId: text('source_snapshot_id'),
     operatorId: text('operator_id').references(() => users.id),
     reason: text('reason'),
   },
@@ -956,3 +958,21 @@ export const platformSessionReauthBlocks = pgTable(
       .on(table.stokaUserId, table.createdAt),
   ],
 )
+
+// Explicitly published display settings; historical plan fields are preserved.
+export const planAmplificationPublications = pgTable('plan_amplification_publications', {
+  id: integer('id').primaryKey(),
+  version: integer('version').notNull(),
+  revision: text('revision').notNull(),
+  publishedBy: text('published_by').notNull(),
+  publisherName: text('publisher_name').notNull(),
+  publishedAt: timestamp('published_at', { withTimezone: true }).notNull().defaultNow(),
+  sourceKey: text('source_key').notNull().default(''),
+  settingsJson: jsonb('settings_json').notNull().default(sql`'{}'::jsonb`),
+}, (table) => [check('plan_amplification_publications_singleton', sql`${table.id} = 1`), check('plan_amplification_publications_version', sql`${table.version} >= 0`)])
+
+export const planAmplificationReceipts = pgTable('plan_amplification_receipts', {
+  userId: text('user_id').primaryKey().references(() => users.id),
+  seenRevision: text('seen_revision').notNull(),
+  seenAt: timestamp('seen_at', { withTimezone: true }).notNull().defaultNow(),
+})

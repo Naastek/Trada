@@ -367,6 +367,90 @@ function expectedRevision(value: unknown): string | null {
   return value.trim()
 }
 
+async function clearFeishuInventoryPreviews(client: Queryable): Promise<void> {
+  await client.query('delete from feishu_inventory_previews')
+  await client.query('delete from feishu_inventory_source_previews')
+}
+
+export async function saveFeishuInventoryConnection(
+  pool: Queryable,
+  userId: string | undefined,
+  input: {
+    sourceUrl?: unknown
+    expectedRevision?: unknown
+  },
+): Promise<FeishuInventorySettingsRow> {
+  if (typeof input.sourceUrl !== 'string') badRequest('请粘贴完整的飞书电子表格链接')
+  const sourceUrl = parseFeishuSheetsLocator(input.sourceUrl).sourceUrl
+  const revision = expectedRevision(input.expectedRevision)
+
+  return withSettingsTransaction(pool, async (client) => {
+    const currentResult = await client.query<FeishuInventorySettingsRow>(
+      'select * from feishu_inventory_settings where id = $1 for update',
+      [FEISHU_INVENTORY_SETTING_ID],
+    )
+    const current = currentResult.rows[0] ?? null
+    if ((!current && revision !== null) || (current && current.revision !== revision)) {
+      throw new HttpError(409, '飞书库存与在途配置已被其他人更新，请刷新后重新保存')
+    }
+    if (current?.source_url === sourceUrl) return current
+
+    const nextRevision = randomUUID()
+    let saved: FeishuInventorySettingsRow | undefined
+    if (current) {
+      const result = await client.query<FeishuInventorySettingsRow>(
+        `update feishu_inventory_settings
+         set source_url = $2,
+             template_id = null,
+             source_rules = null,
+             revision = $3,
+             document_title = null,
+             last_read_at = null,
+             last_read_status = null,
+             last_read_error = null,
+             last_sync_at = null,
+             last_sync_status = null,
+             last_sync_error = null,
+             last_snapshot_id = null,
+             updated_by = $4,
+             updated_at = now()
+         where id = $1 and revision = $5
+         returning *`,
+        [FEISHU_INVENTORY_SETTING_ID, sourceUrl, nextRevision, userId ?? null, revision],
+      )
+      saved = result.rows[0]
+      if (!saved) throw new HttpError(409, '飞书库存与在途配置已被其他人更新，请刷新后重新保存')
+    } else {
+      try {
+        const result = await client.query<FeishuInventorySettingsRow>(
+          `insert into feishu_inventory_settings
+            (id, source_url, template_id, source_rules, revision, updated_by)
+           values ($1, $2, null, null, $3, $4)
+           returning *`,
+          [FEISHU_INVENTORY_SETTING_ID, sourceUrl, nextRevision, userId ?? null],
+        )
+        saved = result.rows[0]
+      } catch (error) {
+        if (typeof error === 'object' && error !== null && 'code' in error && error.code === '23505') {
+          throw new HttpError(409, '飞书库存与在途配置已被其他人更新，请刷新后重新保存')
+        }
+        throw error
+      }
+    }
+    if (!saved) throw new Error('无法保存飞书库存与在途来源链接')
+    await clearFeishuInventoryPreviews(client)
+    await logOperation(client, {
+      userId,
+      actionType: current ? 'update_connection' : 'create_connection',
+      objectType: 'feishu_inventory_settings',
+      objectId: FEISHU_INVENTORY_SETTING_ID,
+      oldValue: current ? { sourceUrl: current.source_url, revision: current.revision } : null,
+      newValue: { sourceUrl, revision: nextRevision },
+    })
+    return saved
+  })
+}
+
 export async function saveFeishuInventorySettings(
   pool: Queryable,
   userId: string | undefined,
@@ -438,8 +522,7 @@ export async function saveFeishuInventorySettings(
       }
     }
     if (!saved) throw new Error('无法保存飞书库存与在途配置')
-    await client.query('delete from feishu_inventory_previews')
-    await client.query('delete from feishu_inventory_source_previews')
+    await clearFeishuInventoryPreviews(client)
     await logOperation(client, {
       userId,
       actionType: current ? 'update' : 'create',

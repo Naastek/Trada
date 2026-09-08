@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AlertTriangle, CalendarCheck, Check, ClipboardList, ReceiptText, Save } from 'lucide-react'
 import type { AppData, User } from '../../types'
 import { putJson } from '../../api/client'
@@ -72,6 +72,18 @@ export function DemandOrderPage({
   onOpenPlanAmplification?: (target: { planId?: string; customerId?: string }) => void
   onUserPreferencesChange?: (preferences: DefaultCustomerPreference) => void
 }) {
+  const workspaceRef = useRef<HTMLDivElement>(null)
+  const [customerFilterTop, setCustomerFilterTop] = useState(0)
+  useEffect(() => {
+    const toolbar = workspaceRef.current?.closest('.main-area')?.querySelector<HTMLElement>('.stoka-plan-toolbar')
+    if (!toolbar) return
+    const measure = () => setCustomerFilterTop((Number.parseFloat(getComputedStyle(toolbar).top) || 0) + toolbar.getBoundingClientRect().height + 8)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(toolbar)
+    window.addEventListener('resize', measure)
+    return () => { observer.disconnect(); window.removeEventListener('resize', measure) }
+  }, [])
   const customerOptions = useMemo(() => orderedWorkspaceCustomers(activeCustomers(data), user), [data, user])
   const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
   const [customerId, setCustomerId] = useState(() => (
@@ -154,7 +166,6 @@ export function DemandOrderPage({
   }
 
   const customerFacts = [
-    ...(canReadPlans ? [{ label: '分摊模板', value: `${summary.templateCount} 个` }] : []),
     ...(canReadOrders ? [{ label: '订单记录', value: `${summary.orderCount} 条` }] : []),
   ]
   const summaryItems = [
@@ -216,8 +227,27 @@ export function DemandOrderPage({
   const canManageFeishu = user ? hasStokaPermission(user, 'system.parameters.manage') : canEditPlans || canEditOrders
 
   return (
-    <Page title="计划与订单" action={planActions}>
-      <div className="plan-order-workspace">
+    <div className="plan-order-workspace" ref={workspaceRef}>
+        <div className="plan-workspace-customer-filter" style={{ top: customerFilterTop }}>
+        <div className={isDefaultCustomer ? 'plan-customer-preference plan-customer-preference--default' : 'plan-customer-preference'}>
+        <CustomerContextBar
+          currentCustomerName={selectedCustomer?.customer_name ?? ''}
+          value={customerId}
+          options={[{ value: ALL_CUSTOMERS_VALUE, label: '全部客户' },
+            ...(savedDefaultIds.length > 1 ? [{ value: DEFAULT_CUSTOMERS_VALUE, label: '我的默认客户' }] : []),
+            ...customerOptions.map((row) => ({ value: row.id, label: row.customer_name }))]
+            .map((option) => ({ ...option, label: option.value === savedDefaultCustomerId ? `${option.label} · 默认` : option.label }))}
+          facts={customerFacts}
+          onChange={selectCustomer}
+          actions={(
+            <Button disabled={!customerId || isDefaultCustomer || savingDefaultCustomer} icon={isDefaultCustomer ? <Check size={15} /> : <Save size={15} />} onClick={() => void saveDefaultCustomer()}>
+              {savingDefaultCustomer ? '正在保存' : isDefaultCustomer ? '已是默认客户' : '设为默认客户'}
+            </Button>
+          )}
+        />
+        </div>
+        </div>
+      <Page title="计划与订单" action={planActions}>
       <Stack>
         <Message value={message} />
         <FeishuBitablePanel
@@ -267,25 +297,6 @@ export function DemandOrderPage({
             canEdit={canEditOrders}
           />
         ) : null}
-        <div className="plan-workspace-customer-filter">
-        <div className={isDefaultCustomer ? 'plan-customer-preference plan-customer-preference--default' : 'plan-customer-preference'}>
-        <CustomerContextBar
-          currentCustomerName={selectedCustomer?.customer_name ?? ''}
-          value={customerId}
-          options={[{ value: ALL_CUSTOMERS_VALUE, label: '全部客户' },
-            ...(savedDefaultIds.length > 1 ? [{ value: DEFAULT_CUSTOMERS_VALUE, label: '我的默认客户' }] : []),
-            ...customerOptions.map((row) => ({ value: row.id, label: row.customer_name }))]
-            .map((option) => ({ ...option, label: option.value === savedDefaultCustomerId ? `${option.label} · 默认` : option.label }))}
-          facts={customerFacts}
-          onChange={selectCustomer}
-          actions={(
-            <Button disabled={!customerId || isDefaultCustomer || savingDefaultCustomer} icon={isDefaultCustomer ? <Check size={15} /> : <Save size={15} />} onClick={() => void saveDefaultCustomer()}>
-              {savingDefaultCustomer ? '正在保存' : isDefaultCustomer ? '已是默认客户' : '设为默认客户'}
-            </Button>
-          )}
-        />
-        </div>
-        </div>
         <Modal title="飞书计划与订单设置" open={showFeishuSettings} onClose={() => setShowFeishuSettings(false)}>
           <FeishuBitablePanel
             variant="settings"
@@ -300,7 +311,7 @@ export function DemandOrderPage({
           />
         </Modal>
       </Stack>
-      </div>
-    </Page>
+      </Page>
+    </div>
   )
 }

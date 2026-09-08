@@ -240,7 +240,7 @@ describe('SystemSettingsPage', () => {
     renderSettings({ section: 'feishu', canManageBackups: false, canManageParameters: false })
 
     expect(screen.queryByRole('heading', { name: '业务参数' })).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '连接飞书多维表格' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '计划与订单飞书连接' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '保存连接' })).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/App ID/)).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '备份管理' })).not.toBeInTheDocument()
@@ -253,8 +253,9 @@ describe('SystemSettingsPage', () => {
     }
     renderSettings({ section: 'feishu', currentUser })
 
-    expect(await screen.findByText('无配置权限')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '配置来源表' })).not.toBeInTheDocument()
+    expect(await screen.findByText('来源链接')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '配置来源链接' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '配置读取规则' })).not.toBeInTheDocument()
   })
 
   it('opens Feishu directly from section=feishu and keeps its editor location', async () => {

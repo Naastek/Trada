@@ -286,6 +286,7 @@ CREATE TABLE IF NOT EXISTS inventories (
   expiry_date date,
   balance_date date,
   update_source text NOT NULL DEFAULT 'manual',
+  source_snapshot_id text,
   update_time timestamptz NOT NULL DEFAULT now(),
   status text NOT NULL DEFAULT 'normal',
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -304,6 +305,7 @@ CREATE TABLE IF NOT EXISTS inventory_snapshots (
   snapshot_at timestamptz NOT NULL DEFAULT now(),
   superseded_at timestamptz,
   source text NOT NULL,
+  source_snapshot_id text,
   operator_id text REFERENCES users(id),
   reason text,
   UNIQUE(warehouse_id, product_id, snapshot_at)
@@ -747,4 +749,20 @@ CREATE INDEX IF NOT EXISTS idx_customer_substitutions_customer_product
 
 CREATE INDEX IF NOT EXISTS idx_customer_substitutions_substitute
   ON product_customer_substitutions (customer_id, substitute_product_id);
+
+CREATE TABLE IF NOT EXISTS plan_amplification_publications (
+  id integer PRIMARY KEY CHECK (id = 1),
+  version integer NOT NULL CHECK (version >= 0),
+  revision text NOT NULL,
+  published_by text NOT NULL,
+  publisher_name text NOT NULL,
+  published_at timestamptz NOT NULL DEFAULT now(),
+  source_key text NOT NULL DEFAULT '',
+  settings_json jsonb NOT NULL DEFAULT '{}'::jsonb
+);
+CREATE TABLE IF NOT EXISTS plan_amplification_receipts (
+  user_id text PRIMARY KEY REFERENCES users(id),
+  seen_revision text NOT NULL,
+  seen_at timestamptz NOT NULL DEFAULT now()
+);
 `

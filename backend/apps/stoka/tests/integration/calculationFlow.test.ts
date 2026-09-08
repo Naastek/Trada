@@ -1,13 +1,21 @@
 // @vitest-environment node
 import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
-import { PLAN_CALCULATION_SEMANTICS } from '../../server/modules/calculation/calculationFreshness'
+import { currentSourceFingerprint, PLAN_CALCULATION_SEMANTICS } from '../../server/modules/calculation/calculationFreshness'
 import { insertCurrentWeeklyShipmentFixture } from '../fixtures/weeklyShipments'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
-import { createCustomerOrder } from '../../server/modules/actualPickup/actualPickupService'
 import type { Queryable, TransactionCapable, TransactionClient } from '../../server/shared/types'
 import { createSeededTestApp } from '../fixtures/testApp'
 import { setHistoricalPlanReserveFixture } from '../fixtures/historicalPlanReserve'
+import {
+  createCurrentFeishuOrderFixture,
+  createCurrentFeishuPlanFixture,
+  installCurrentFeishuTestSource,
+} from '../fixtures/feishuSource'
+import {
+  createCurrentFeishuInventoryFixture,
+  installCurrentFeishuInventorySource,
+} from '../fixtures/feishuInventorySource'
 import { today } from '../../server/shared/dates'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
@@ -22,14 +30,30 @@ async function login(app: Parameters<typeof request.agent>[0], username: string,
   return agent
 }
 
+async function createFeishuPlan(
+  pool: Queryable,
+  payload: Parameters<typeof createCurrentFeishuPlanFixture>[3],
+) {
+  const source = await installCurrentFeishuTestSource(pool)
+  return createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, payload)
+}
+
+async function createFeishuOrder(
+  pool: Queryable,
+  payload: Parameters<typeof createCurrentFeishuOrderFixture>[3],
+) {
+  const source = await installCurrentFeishuTestSource(pool)
+  return createCurrentFeishuOrderFixture(pool, 'USER-ADMIN', source, payload)
+}
+
+async function createFeishuInventory(pool: Queryable, input: Record<string, unknown>) {
+  return createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', input)
+}
+
 // Supply calculations in these scenarios assume a confirmed schedule with no arrivals.
 // Missing-schedule behavior is covered separately by calculationServiceBaseline.test.ts.
 async function confirmEmptyTransitSchedule(pool: Queryable) {
-  if ((await pool.query('select id from shipment_schedule_snapshots where is_current = true')).rows.length) return
-  await pool.query(`insert into shipment_schedule_snapshots
-    (id, snapshot_date, schedule_year, template_id, template_name, template_rules, file_sha256, is_current, confirmed_by)
-    values ('CALC-EMPTY-SCHEDULE', '2026-04-30', 2026, 'INV-IMPORT-TPL-AASTAR',
-      'Calculation empty schedule', '{}'::jsonb, 'fixture-calc-empty', true, 'USER-ADMIN')`)
+  await installCurrentFeishuInventorySource(pool, { snapshotDate: '2026-04-30' })
 }
 
 describe('calculation flow', () => {
@@ -43,12 +67,10 @@ describe('calculation flow', () => {
     await pool.query('delete from inventories')
     await pool.query('delete from customer_plans')
 
-    await pool.query(
-      `insert into inventories
-         (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton,
-          allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, balance_date, status)
-       values ('INV-CALC-MARKER', 'WH-001', 'SKU-001', 16, 16, 0, 0, 0, '2026-05-31', 'normal')`,
-    )
+    await createFeishuInventory(pool, {
+      id: 'INV-CALC-MARKER', warehouseId: 'WH-001', productId: 'SKU-001',
+      onHandQtyTon: 16, balanceDate: '2026-05-31',
+    })
     await pool.query(
       `insert into inventory_snapshots
          (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton,
@@ -63,11 +85,15 @@ describe('calculation flow', () => {
        values ('SHIP-CALC-MARKER', 'SHIP-CALC-MARKER', 'SKU-001', 16, '上海', 'WH-001',
         '2026-06-01', '2026-06-01', 'planned', 'SNAP-CALC-MARKER')`,
     )
-    await pool.query(
-      `insert into actual_pickups
-         (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status)
-       values ('ORDER-CALC-MARKER', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-02', 24, 1500, 'posted')`,
-    )
+    await createFeishuOrder(pool, {
+      id: 'ORDER-CALC-MARKER',
+      customerId: 'CUST-001',
+      warehouseId: 'WH-001',
+      productId: 'SKU-001',
+      outboundDate: '2026-06-02',
+      qtyTon: 24,
+      boxQty: 1500,
+    })
 
     await confirmEmptyTransitSchedule(pool)
     const calculation = await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
@@ -123,9 +149,9 @@ describe('calculation flow', () => {
     })
 
     const automatic = await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-AUTOMATIC-AUDIT', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 1 })
-      .expect(201)
+      .patch('/api/parameters/alert_runway_warning_days')
+      .send({ value: 13 })
+      .expect(200)
     const automaticRunId = String(automatic.body.calculation.calculationRunId)
     const automaticLog = await pool.query(
       `select user_id, action_type, object_type, object_id, new_value
@@ -158,9 +184,7 @@ describe('calculation flow', () => {
     await pool.query('delete from inventories')
     await pool.query('delete from customer_plans')
 
-    await agent
-      .post('/api/customer-plans')
-      .send({
+    await createFeishuPlan(pool, {
         id: 'PLAN-MONTHLY-FIRST-DAY',
         customerId: 'CUST-001',
         productId: 'SKU-001',
@@ -169,13 +193,12 @@ describe('calculation flow', () => {
         totalQtyTon: 300,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 300 }],
-      })
-      .expect(201)
+    })
 
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-MONTHLY-FIRST-DAY', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 200, balanceDate: '2026-05-31' })
-      .expect(201)
+    await createFeishuInventory(pool, {
+      id: 'INV-MONTHLY-FIRST-DAY', warehouseId: 'WH-001', productId: 'SKU-001',
+      onHandQtyTon: 200, balanceDate: '2026-05-31',
+    })
 
     await confirmEmptyTransitSchedule(pool)
     await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
@@ -208,9 +231,7 @@ describe('calculation flow', () => {
     await pool.query('delete from inventories')
     await pool.query('delete from customer_plans')
 
-    await agent
-      .post('/api/customer-plans')
-      .send({
+    await createFeishuPlan(pool, {
         id: 'PLAN-TWO-MODELS',
         customerId: 'CUST-001',
         productId: 'SKU-001',
@@ -219,13 +240,12 @@ describe('calculation flow', () => {
         totalQtyTon: 300,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 300 }],
-      })
-      .expect(201)
+    })
 
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-TWO-MODELS', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 200, balanceDate: '2026-05-31' })
-      .expect(201)
+    await createFeishuInventory(pool, {
+      id: 'INV-TWO-MODELS', warehouseId: 'WH-001', productId: 'SKU-001',
+      onHandQtyTon: 200, balanceDate: '2026-05-31',
+    })
 
     await confirmEmptyTransitSchedule(pool)
     await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
@@ -274,8 +294,9 @@ describe('calculation flow', () => {
         ('RUN-RAW-OLD', '2026-06-01T00:00:00Z'),
         ('RUN-RAW-NEW', '2026-06-02T00:00:00Z')`,
     )
+    const sourceFingerprint = await currentSourceFingerprint(pool)
     await pool.query("update calculation_runs set summary_json = $1 where id = 'RUN-RAW-NEW'", [
-      JSON.stringify({ planCalculationSemantics: PLAN_CALCULATION_SEMANTICS }),
+      JSON.stringify({ planCalculationSemantics: PLAN_CALCULATION_SEMANTICS, sourceFingerprint }),
     ])
     await pool.query(
       `insert into allocations
@@ -383,9 +404,7 @@ describe('calculation flow', () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
-    await agent
-      .post('/api/customer-plans')
-      .send({
+    await createFeishuPlan(pool, {
         id: 'PLAN-HN-001',
         customerId: 'CUST-001',
         productId: 'SKU-001',
@@ -394,13 +413,13 @@ describe('calculation flow', () => {
         totalQtyTon: 500,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-003', splitQtyTon: 500 }],
-      })
-      .expect(201)
+    })
 
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-HN-001', warehouseId: 'WH-003', productId: 'SKU-001', onHandQtyTon: 300, balanceDate: '2026-06-01' })
-      .expect(201)
+    await createFeishuInventory(pool, {
+      id: 'INV-HN-001', warehouseId: 'WH-003', productId: 'SKU-001',
+      onHandQtyTon: 300, balanceDate: '2026-06-01',
+    })
+    await pool.query('update shipment_schedule_snapshots set is_current = false where is_current = true')
     await insertCurrentWeeklyShipmentFixture(pool, {
       snapshotId: 'SCHEDULE-HN-001',
       lineId: 'SCHEDULE-LINE-HN-001',
@@ -411,6 +430,11 @@ describe('calculation flow', () => {
       scheduleWeek: 24,
       availableDate: '2026-06-14',
       snapshotDate: '2026-06-01',
+    })
+    await installCurrentFeishuInventorySource(pool, {
+      snapshotId: 'SCHEDULE-HN-001',
+      snapshotDate: '2026-06-01',
+      inventoryIds: ['INV-HN-001'],
     })
 
     await confirmEmptyTransitSchedule(pool)
@@ -459,18 +483,16 @@ describe('calculation flow', () => {
         ('PCS-SUB-TASTIEN-ZWY', 'CUST-001', 'SKU-001', 'SKU-002', 1)`,
     )
 
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-SUB-TWY', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 100, balanceDate: '2026-06-08' })
-      .expect(201)
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-SUB-ZWY', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 80, balanceDate: '2026-06-08' })
-      .expect(201)
+    await createFeishuInventory(pool, {
+      id: 'INV-SUB-TWY', warehouseId: 'WH-001', productId: 'SKU-001',
+      onHandQtyTon: 100, balanceDate: '2026-06-08',
+    })
+    await createFeishuInventory(pool, {
+      id: 'INV-SUB-ZWY', warehouseId: 'WH-001', productId: 'SKU-002',
+      onHandQtyTon: 80, balanceDate: '2026-06-08',
+    })
 
-    await agent
-      .post('/api/customer-plans')
-      .send({
+    await createFeishuPlan(pool, {
         id: 'PLAN-SUB-TASTIEN',
         customerId: 'CUST-001',
         productId: 'SKU-001',
@@ -479,11 +501,8 @@ describe('calculation flow', () => {
         totalQtyTon: 120,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 120 }],
-      })
-      .expect(201)
-    await agent
-      .post('/api/customer-plans')
-      .send({
+    })
+    await createFeishuPlan(pool, {
         id: 'PLAN-SUB-A',
         customerId: 'CUST-A',
         productId: 'SKU-001',
@@ -492,11 +511,8 @@ describe('calculation flow', () => {
         totalQtyTon: 70,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 70 }],
-      })
-      .expect(201)
-    await agent
-      .post('/api/customer-plans')
-      .send({
+    })
+    await createFeishuPlan(pool, {
         id: 'PLAN-SUB-B',
         customerId: 'CUST-002',
         productId: 'SKU-002',
@@ -505,8 +521,7 @@ describe('calculation flow', () => {
         totalQtyTon: 50,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 50 }],
-      })
-      .expect(201)
+    })
 
     await confirmEmptyTransitSchedule(pool)
     await agent.post('/api/calculation/run').send({ today: '2026-06-09' }).expect(200)
@@ -558,16 +573,15 @@ describe('calculation flow', () => {
         ('PCB-NON-SUB-ZWY', 'SKU-002', 'CUST-001')`,
     )
 
-    await agent.post('/api/inventories')
-      .send({ id: 'INV-NON-SUB-BASE', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 0, balanceDate: '2026-06-08' })
-      .expect(201)
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-NON-SUB-ZWY', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 100, balanceDate: '2026-06-08' })
-      .expect(201)
-    await agent
-      .post('/api/customer-plans')
-      .send({
+    await createFeishuInventory(pool, {
+      id: 'INV-NON-SUB-BASE', warehouseId: 'WH-001', productId: 'SKU-001',
+      onHandQtyTon: 0, balanceDate: '2026-06-08',
+    })
+    await createFeishuInventory(pool, {
+      id: 'INV-NON-SUB-ZWY', warehouseId: 'WH-001', productId: 'SKU-002',
+      onHandQtyTon: 100, balanceDate: '2026-06-08',
+    })
+    await createFeishuPlan(pool, {
         id: 'PLAN-NON-SUB',
         customerId: 'CUST-001',
         productId: 'SKU-001',
@@ -576,8 +590,7 @@ describe('calculation flow', () => {
         totalQtyTon: 80,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 80 }],
-      })
-      .expect(201)
+    })
 
     await confirmEmptyTransitSchedule(pool)
     await agent.post('/api/calculation/run').send({ today: '2026-06-09' }).expect(200)
@@ -630,24 +643,23 @@ describe('calculation flow', () => {
         ('PCS-SUB-SCOPE-OTHER-FAMILY', 'CUST-001', 'SKU-001', 'SKU-SUB-OTHER-FAMILY', 0)`,
     )
 
-    await agent.post('/api/inventories')
-      .send({ id: 'INV-SUB-SCOPE-BASE', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 0, balanceDate: '2026-06-08' })
-      .expect(201)
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-SUB-SCOPE-HIGH', warehouseId: 'WH-001', productId: 'SKU-SUB-PRIORITY', onHandQtyTon: 60, balanceDate: '2026-06-08' })
-      .expect(201)
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-SUB-SCOPE-LOW', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 60, balanceDate: '2026-06-08' })
-      .expect(201)
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-SUB-SCOPE-OTHER-FAMILY', warehouseId: 'WH-001', productId: 'SKU-SUB-OTHER-FAMILY', onHandQtyTon: 100, balanceDate: '2026-06-08' })
-      .expect(201)
-    await agent
-      .post('/api/customer-plans')
-      .send({
+    await createFeishuInventory(pool, {
+      id: 'INV-SUB-SCOPE-BASE', warehouseId: 'WH-001', productId: 'SKU-001',
+      onHandQtyTon: 0, balanceDate: '2026-06-08',
+    })
+    await createFeishuInventory(pool, {
+      id: 'INV-SUB-SCOPE-HIGH', warehouseId: 'WH-001', productId: 'SKU-SUB-PRIORITY',
+      onHandQtyTon: 60, balanceDate: '2026-06-08',
+    })
+    await createFeishuInventory(pool, {
+      id: 'INV-SUB-SCOPE-LOW', warehouseId: 'WH-001', productId: 'SKU-002',
+      onHandQtyTon: 60, balanceDate: '2026-06-08',
+    })
+    await createFeishuInventory(pool, {
+      id: 'INV-SUB-SCOPE-OTHER-FAMILY', warehouseId: 'WH-001', productId: 'SKU-SUB-OTHER-FAMILY',
+      onHandQtyTon: 100, balanceDate: '2026-06-08',
+    })
+    await createFeishuPlan(pool, {
         id: 'PLAN-SUB-SCOPE',
         customerId: 'CUST-001',
         productId: 'SKU-001',
@@ -656,8 +668,7 @@ describe('calculation flow', () => {
         totalQtyTon: 100,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 100 }],
-      })
-      .expect(201)
+    })
 
     await confirmEmptyTransitSchedule(pool)
     await agent.post('/api/calculation/run').send({ today: '2026-06-09' }).expect(200)
@@ -706,20 +717,19 @@ describe('calculation flow', () => {
         ('PCS-DIRECT-CALC-ASSIGNED', 'CUST-001', 'SKU-001', 'SKU-DIRECT-CALC', 1)`,
     )
 
-    await agent.post('/api/inventories')
-      .send({ id: 'INV-DIRECT-CALC-BASE', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 0, balanceDate: '2026-06-08' })
-      .expect(201)
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-DIRECT-CALC-UNASSIGNED', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 100, balanceDate: '2026-06-08' })
-      .expect(201)
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-DIRECT-CALC-ASSIGNED', warehouseId: 'WH-001', productId: 'SKU-DIRECT-CALC', onHandQtyTon: 40, balanceDate: '2026-06-08' })
-      .expect(201)
-    await agent
-      .post('/api/customer-plans')
-      .send({
+    await createFeishuInventory(pool, {
+      id: 'INV-DIRECT-CALC-BASE', warehouseId: 'WH-001', productId: 'SKU-001',
+      onHandQtyTon: 0, balanceDate: '2026-06-08',
+    })
+    await createFeishuInventory(pool, {
+      id: 'INV-DIRECT-CALC-UNASSIGNED', warehouseId: 'WH-001', productId: 'SKU-002',
+      onHandQtyTon: 100, balanceDate: '2026-06-08',
+    })
+    await createFeishuInventory(pool, {
+      id: 'INV-DIRECT-CALC-ASSIGNED', warehouseId: 'WH-001', productId: 'SKU-DIRECT-CALC',
+      onHandQtyTon: 40, balanceDate: '2026-06-08',
+    })
+    await createFeishuPlan(pool, {
         id: 'PLAN-DIRECT-CALC',
         customerId: 'CUST-001',
         productId: 'SKU-001',
@@ -728,8 +738,7 @@ describe('calculation flow', () => {
         totalQtyTon: 60,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 60 }],
-      })
-      .expect(201)
+    })
 
     await confirmEmptyTransitSchedule(pool)
     await agent.post('/api/calculation/run').send({ today: '2026-06-09' }).expect(200)
@@ -751,9 +760,7 @@ describe('calculation flow', () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
-    await agent
-      .post('/api/customer-plans')
-      .send({
+    await createFeishuPlan(pool, {
         id: 'PLAN-DISABLED-BINDING',
         customerId: 'CUST-001',
         productId: 'SKU-001',
@@ -762,8 +769,7 @@ describe('calculation flow', () => {
         totalQtyTon: 16,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 16 }],
-      })
-      .expect(201)
+    })
     await agent.delete('/api/product-customer-bindings/PCB-SKU-001-CUST-001').expect(200)
 
     await confirmEmptyTransitSchedule(pool)
@@ -781,9 +787,7 @@ describe('calculation flow', () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
-    await agent
-      .post('/api/customer-plans')
-      .send({
+    await createFeishuPlan(pool, {
         id: 'PLAN-SAFETY-001',
         customerId: 'CUST-001',
         productId: 'SKU-001',
@@ -792,17 +796,16 @@ describe('calculation flow', () => {
         totalQtyTon: 100,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 100 }],
-      })
-      .expect(201)
+    })
     await setHistoricalPlanReserveFixture(pool, 'PLAN-SAFETY-001', 110)
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-SAFETY-DEFAULT', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 95, balanceDate: '2026-05-31' })
-      .expect(201)
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-SAFETY-BACKUP', warehouseId: 'WH-002', productId: 'SKU-001', onHandQtyTon: 1000, balanceDate: '2026-05-31' })
-      .expect(201)
+    await createFeishuInventory(pool, {
+      id: 'INV-SAFETY-DEFAULT', warehouseId: 'WH-001', productId: 'SKU-001',
+      onHandQtyTon: 95, balanceDate: '2026-05-31',
+    })
+    await createFeishuInventory(pool, {
+      id: 'INV-SAFETY-BACKUP', warehouseId: 'WH-002', productId: 'SKU-001',
+      onHandQtyTon: 1000, balanceDate: '2026-05-31',
+    })
 
     await confirmEmptyTransitSchedule(pool)
     await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
@@ -830,31 +833,29 @@ describe('calculation flow', () => {
     await agent.patch('/api/parameters/overstock_dos_threshold_days').send({ value: 50 }).expect(200)
     await agent.patch('/api/parameters/demand_consumption_lookback_days').send({ value: 30 }).expect(200)
 
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-RUNWAY', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 100, balanceDate: '2026-04-30' })
-      .expect(201)
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-OVERSTOCK', warehouseId: 'WH-003', productId: 'SKU-001', onHandQtyTon: 600, balanceDate: '2026-04-30' })
-      .expect(201)
-    await createCustomerOrder(pool, 'USER-ADMIN', {
+    await createFeishuInventory(pool, {
+      id: 'INV-RUNWAY', warehouseId: 'WH-001', productId: 'SKU-001',
+      onHandQtyTon: 100, balanceDate: '2026-04-30',
+    })
+    await createFeishuInventory(pool, {
+      id: 'INV-OVERSTOCK', warehouseId: 'WH-003', productId: 'SKU-001',
+      onHandQtyTon: 600, balanceDate: '2026-04-30',
+    })
+    await createFeishuOrder(pool, {
       customerId: 'CUST-001',
       warehouseId: 'WH-001',
       productId: 'SKU-001',
       outboundDate: '2026-04-30',
       qtyTon: 480,
     })
-    await createCustomerOrder(pool, 'USER-ADMIN', {
+    await createFeishuOrder(pool, {
       customerId: 'CUST-001',
       warehouseId: 'WH-003',
       productId: 'SKU-001',
       outboundDate: '2026-04-30',
       qtyTon: 8,
     })
-    await agent
-      .post('/api/customer-plans')
-      .send({
+    await createFeishuPlan(pool, {
         id: 'PLAN-FUTURE-QUOTA',
         customerId: 'CUST-001',
         productId: 'SKU-001',
@@ -863,8 +864,7 @@ describe('calculation flow', () => {
         totalQtyTon: 64,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 64 }],
-      })
-      .expect(201)
+    })
     await confirmEmptyTransitSchedule(pool)
     await agent.post('/api/calculation/run').send({ today: '2026-05-01' }).expect(200)
 

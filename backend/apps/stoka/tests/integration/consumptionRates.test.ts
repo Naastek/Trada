@@ -1,3 +1,4 @@
+import { installCurrentFeishuTestSource, markPlanOrderFixturesAsCurrentFeishu } from '../fixtures/feishuSource'
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 
@@ -31,6 +32,9 @@ describe('inventory consumption rates', () => {
          'inventory', 'INV-2', 'WH-002', '2026-06-05', '2026-06-05', '40.000')`,
     )
 
+    await markPlanOrderFixturesAsCurrentFeishu(pool, await installCurrentFeishuTestSource(pool), {
+      orderIds: (await pool.query('select id from actual_pickups')).rows.map((row) => String(row.id)),
+    })
     const rates = await getConsumptionRates(
       pool,
       [
@@ -43,12 +47,12 @@ describe('inventory consumption rates', () => {
     )
 
     expect(rates.get('WH-001::SKU-001')).toBe(2)
-    expect(rates.get('WH-002::SKU-001')).toBe(4)
+    expect(rates.get('WH-002::SKU-001')).toBe(0)
     await expect(getConsumptionRate(pool, 'WH-001', 'SKU-001', 10, '2026-06-10')).resolves.toBe(2)
-    await expect(getConsumptionRate(pool, 'WH-002', 'SKU-001', 10, '2026-06-10')).resolves.toBe(4)
+    await expect(getConsumptionRate(pool, 'WH-002', 'SKU-001', 10, '2026-06-10')).resolves.toBe(0)
   })
 
-  it('uses an inclusive N-day window for actual pickups and allocation fallback without changing source data', async () => {
+  it('uses an inclusive N-day window for source orders and never falls back to old allocation data', async () => {
     const pool = await createTestPool()
 
     await pool.query('delete from actual_pickups')
@@ -84,6 +88,9 @@ describe('inventory consumption rates', () => {
          (select sum(allocated_qty_ton)::text from allocations) as allocations`,
     )
 
+    await markPlanOrderFixturesAsCurrentFeishu(pool, await installCurrentFeishuTestSource(pool), {
+      orderIds: (await pool.query('select id from actual_pickups')).rows.map((row) => String(row.id)),
+    })
     const rates = await getConsumptionRates(
       pool,
       [
@@ -95,9 +102,9 @@ describe('inventory consumption rates', () => {
     )
 
     expect(rates.get('WH-001::SKU-001')).toBe(10)
-    expect(rates.get('WH-002::SKU-001')).toBe(10)
+    expect(rates.get('WH-002::SKU-001')).toBe(0)
     await expect(getConsumptionRate(pool, 'WH-001', 'SKU-001', 1, '2026-06-10')).resolves.toBe(20)
-    await expect(getConsumptionRate(pool, 'WH-002', 'SKU-001', 1, '2026-06-10')).resolves.toBe(18)
+    await expect(getConsumptionRate(pool, 'WH-002', 'SKU-001', 1, '2026-06-10')).resolves.toBe(0)
     expect(await pool.query(
       `select
          (select sum(qty_ton)::text from actual_pickups) as pickups,

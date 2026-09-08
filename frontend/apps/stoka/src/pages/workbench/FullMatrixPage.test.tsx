@@ -1,3 +1,4 @@
+import { STOKA_DATA_CHANGED_EVENT } from '../../api/client'
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
@@ -212,6 +213,48 @@ describe('FullMatrixPage', () => {
     vi.useRealTimers()
     vi.restoreAllMocks()
     window.history.replaceState(null, '', '/')
+  })
+
+  it('requests server urgency sorting, restores it on reload and preserves other URL context', async () => {
+    const user = userEvent.setup()
+    window.history.replaceState(null, '', '/?view=workbench&lens=matrix&unrelated=keep#anchor')
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
+    const rendered = render(<FullMatrixPage data={data} />)
+    await screen.findByRole('table', { name: '全盘透视矩阵' })
+    await user.click(screen.getByRole('button', { name: '按紧急程度排序' }))
+    await waitFor(() => expect(new URL(String(fetchMock.mock.calls.at(-1)?.[0]), 'http://localhost').searchParams.get('sort')).toBe('urgency'))
+    expect(new URLSearchParams(window.location.search).get('matrixSort')).toBe('urgency')
+    expect(new URLSearchParams(window.location.search).get('unrelated')).toBe('keep')
+    expect(window.location.hash).toBe('#anchor')
+    rendered.unmount()
+    render(<FullMatrixPage data={data} />)
+    expect(screen.getByRole('button', { name: '恢复默认排序' })).toHaveAttribute('aria-pressed', 'true')
+    await screen.findByRole('table', { name: '全盘透视矩阵' })
+    await user.click(screen.getByRole('button', { name: '恢复默认排序' }))
+    await waitFor(() => expect(new URL(String(fetchMock.mock.calls.at(-1)?.[0]), 'http://localhost').searchParams.has('sort')).toBe(false))
+    expect(new URLSearchParams(window.location.search).has('matrixSort')).toBe(false)
+  })
+
+  it('uses one full-width notice above ending balance and removes the runway dot', async () => {
+    const response = structuredClone(matrixResponse)
+    const baseCell = response.rows[0].cells['2026-06-01']
+    Object.assign(baseCell, { intraPeriodStockoutDate: '2026-06-03', intraPeriodStockoutGapQtyTon: '10.000' })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(response))
+    render(<FullMatrixPage data={data} />)
+    const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
+    const card = table.querySelector('.full-matrix-cell')!
+    const notice = card.querySelector('.full-matrix-cell__footer')!
+    expect(notice).toHaveTextContent('06/03断货｜缺口 10吨')
+    expect(notice.children).toHaveLength(1)
+    expect(notice.nextElementSibling).toHaveClass('full-matrix-cell__ending')
+    expect(card.querySelector('.full-matrix-cell__runway i')).toBeNull()
+  })
+
+  it('makes a capped urgency result explicit instead of implying the whole scope is visible', async () => {
+    window.history.replaceState(null, '', '/?matrixSort=urgency')
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({ ...matrixResponse, truncated: true, totalRowCount: 303 }))
+    render(<FullMatrixPage data={data} />)
+    expect(await screen.findByText('当前显示 1 / 303 个组合，已优先显示最紧急的仓库和产品；可筛选大仓或产品查看其余组合。')).toBeInTheDocument()
   })
 
   it('keeps every summary metric non-ready while the matrix is loading or has failed', async () => {
@@ -511,7 +554,7 @@ describe('FullMatrixPage', () => {
       .every((url) => !url.searchParams.has('planScenario'))).toBe(true)
   })
 
-  it('keeps an open detail drawer on a routine focus refresh when the calculation version is unchanged', async () => {
+  it('keeps an open detail drawer and performs no business read on focus', async () => {
     const currentMatrix = { ...matrixResponse, calculationRunId: 'RUN-SAME', asOf: '2026-06-01T08:00:00.000Z' }
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
       jsonResponse(String(input).includes('full-matrix-detail') ? detailResponse : currentMatrix))
@@ -522,11 +565,11 @@ describe('FullMatrixPage', () => {
 
     window.dispatchEvent(new Event('focus'))
 
-    await waitFor(() => expect(fetchMock.mock.calls.filter(([input]) => String(input).includes('/api/inspection/full-matrix?')).length).toBeGreaterThanOrEqual(2))
+    expect(fetchMock.mock.calls.filter(([input]) => String(input).includes('/api/inspection/full-matrix?'))).toHaveLength(1)
     expect(screen.getByRole('dialog', { name: /单元格明细/ })).toBeInTheDocument()
   })
 
-  it('closes an open detail drawer on focus refresh when the calculation version changes', async () => {
+  it('closes an open detail drawer on data-change refresh when the calculation version changes', async () => {
     let matrixCalls = 0
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       if (String(input).includes('full-matrix-detail')) return jsonResponse(detailResponse)
@@ -542,7 +585,7 @@ describe('FullMatrixPage', () => {
     await userEvent.setup().click(within(table).getByRole('button', { name: /起酥油.*期初 200 吨/ }))
     expect(await screen.findByRole('dialog', { name: /单元格明细/ })).toBeInTheDocument()
 
-    window.dispatchEvent(new Event('focus'))
+    window.dispatchEvent(new CustomEvent(STOKA_DATA_CHANGED_EVENT, { detail: { reason: 'feishu-sync' } }))
 
     await waitFor(() => expect(fetchMock.mock.calls.filter(([input]) => String(input).includes('/api/inspection/full-matrix?')).length).toBeGreaterThanOrEqual(2))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /单元格明细/ })).not.toBeInTheDocument())
@@ -854,7 +897,9 @@ describe('FullMatrixPage', () => {
         expect(getComputedStyle(incoming).backgroundColor, status).toBe('rgb(212, 244, 228)')
         expect(getComputedStyle(incoming).getPropertyValue('--matrix-flow-ink'), status).toBe('#13734e')
         expect(getComputedStyle(incoming.querySelector('.formula-value__content > span')!).color, status).toBe('var(--matrix-flow-ink)')
-        expect(getComputedStyle(outgoing).backgroundColor, status).toBe('rgba(0, 0, 0, 0)')
+        expect(getComputedStyle(outgoing).backgroundColor, status).toBe('rgb(255, 235, 206)')
+        expect(getComputedStyle(outgoing).getPropertyValue('--matrix-flow-ink'), status).toBe('#87420c')
+        expect(getComputedStyle(incoming).borderTopWidth, status).toBe('0px')
       }
     } finally {
       style.remove()
@@ -1488,7 +1533,7 @@ describe('FullMatrixPage', () => {
       expect(fetchMock.mock.calls.some(([input]) => String(input).includes('riskOnly=true'))).toBe(true)
     })
   })
-  it('keeps summary content, table DOM and scroll position during a deferred focus refresh', async () => {
+  it('keeps summary content, table DOM and scroll position during a deferred data-change refresh', async () => {
     let finish!: (response: Response) => void
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(jsonResponse(matrixResponse))
       .mockImplementationOnce(() => new Promise<Response>((resolve) => { finish = resolve }))
@@ -1498,7 +1543,7 @@ describe('FullMatrixPage', () => {
     const text = summary.textContent
     const scroller = table.closest('.full-matrix-scroll')!
     scroller.scrollLeft = 125
-    act(() => window.dispatchEvent(new Event('focus')))
+    act(() => window.dispatchEvent(new CustomEvent(STOKA_DATA_CHANGED_EVENT, { detail: { reason: 'feishu-sync' } })))
     expect(screen.getByRole('table', { name: '全盘透视矩阵' })).toBe(table)
     expect(summary.textContent).toBe(text)
     expect(scroller.scrollLeft).toBe(125)

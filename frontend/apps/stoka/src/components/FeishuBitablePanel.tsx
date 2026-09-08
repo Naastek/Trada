@@ -6,7 +6,7 @@ import { AlertTriangle, ChevronDown, RefreshCw, Save, Settings2, Table2, Unplug 
 import { EmptyState, ErrorState, LoadingState, PermissionGate } from '@trada/ui/states'
 import { postJson, putJson, requestErrorMessage, requestJson, rows } from '../api/client'
 import { dispatchToast } from './toastEvents'
-import { publishFeishuSyncStatus, subscribeFeishuSyncStatus } from '../feishuSyncEvents'
+import { subscribeFeishuSyncStatus } from '../feishuSyncEvents'
 import { Button, FieldFrame, FormActions, FormGrid, Modal, ModalActions, Panel, Stack } from './Primitives'
 import {
   constrainMappingToFieldNames,
@@ -16,7 +16,6 @@ import {
   fieldNamesForTable,
   fieldOptionsForTable,
   isFeishuBitablePublicStatus,
-  isFeishuBitableSyncSummary,
   mappingHasSelection,
   mappingSummary,
   ORDER_MAPPING_FIELDS,
@@ -41,6 +40,7 @@ import {
   type FeishuSettingsPanel,
 } from '../settingsQuery'
 import { DataTable } from './TableSystem'
+import { SettingsEditorRow } from './SettingsEditorRow'
 import type { Customer, Product, WarehouseRow } from '../types'
 import { kg, productPackageUnit } from '../utils/format'
 import { productSpecification } from '../productSpecification'
@@ -428,46 +428,19 @@ function WorkspaceFeishuStrip({
   )
 }
 
-function SettingsEditorRow({
-  title,
-  summary,
-  hasDraft,
-  actionLabel,
-  onOpen,
-}: {
-  title: string
-  summary: string
-  hasDraft: boolean
-  actionLabel: string
-  onOpen: () => void
-}) {
-  return (
-    <section className="setting-row setting-row--wide">
-      <span>
-        <strong>{title}</strong>
-        <small>
-          {summary}
-          {hasDraft ? ' · 有未完成草稿' : ''}
-        </small>
-      </span>
-      <Button icon={<Settings2 size={15} />} onClick={onOpen}>{actionLabel}</Button>
-    </section>
-  )
-}
-
 export function FeishuBitablePanel({
   variant,
   canManage = false,
-  canSync = false,
   draftOwnerId = '',
-  onSynced,
   onOpenSettings,
   inPlaceSettings = false,
 }: {
   variant: 'workspace' | 'settings'
   canManage?: boolean
+  /** @deprecated Sync is available only from the global floating entry. */
   canSync?: boolean
   draftOwnerId?: string
+  /** @deprecated Sync is available only from the global floating entry. */
   onSynced?: () => Promise<void>
   onOpenSettings?: () => void
   /** Settings is rendered inside a workspace Modal; never mutate its background URL. */
@@ -1141,35 +1114,7 @@ export function FeishuBitablePanel({
     }
   }
 
-  async function sync(table?: 'plans' | 'orders') {
-    setBusy(true)
-    try {
-      const payload = await postJson<{ status?: unknown; summary?: unknown }>('/api/feishu-bitable/sync', table ? { table } : {})
-      if (!isFeishuBitablePublicStatus(payload.status) || !isFeishuBitableSyncSummary(payload.summary)) {
-        throw new Error('同步后未返回完整的接入状态与同步结果，请重新读取状态')
-      }
-      publishFeishuSyncStatus(payload.status, draftOwnerId)
-      persistReadyRef.current = false
-      applyStatus(payload.status, readFeishuSettingsDraft(draftOwnerId))
-      persistReadyRef.current = true
-      const issues = payload.summary.mappingIssues
-      if (issues.length) {
-        dispatchToast(`${table === 'plans' ? '计划' : table === 'orders' ? '订单' : '计划和订单'}已刷新飞书字段与选项，但有 ${issues.length} 项同步问题，请检查列映射和新增项目。`, 'error')
-      } else {
-        const scope = table === 'plans' ? '计划' : table === 'orders' ? '订单' : '计划和订单'
-        dispatchToast(payload.status.mode === 'mock' ? `已从本地 Mock 同步${scope}，不是真实飞书数据。` : `已刷新飞书字段与选项并同步${scope}。`, payload.status.mode === 'mock' ? 'info' : 'success')
-      }
-      if (canManage) await refreshMasterData().catch(error => dispatchToast(requestErrorMessage(error, '同步已完成，但 Stoka 候选列表刷新失败，请重试'), 'error'))
-      await onSynced?.()
-    } catch (syncError) {
-      dispatchToast(requestErrorMessage(syncError, '同步飞书多维表格失败'), 'error')
-      await loadStatus()
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const title = variant === 'settings' ? '连接飞书多维表格' : '飞书计划与订单'
+  const title = variant === 'settings' ? '计划与订单飞书连接' : '飞书计划与订单'
   const titleHint = variant === 'settings'
     ? '先填应用凭证和表格链接，点「试连接」读取飞书表头，再用下拉匹配列。不要手工填写列名，也不要使用 Seal 或 Expenses 的凭据。'
     : '每次同步会先刷新飞书字段与选项；新增客户、产品和仓库需在系统设置中手动匹配。计划和订单从飞书多维表格同步；计划放大由全局计划放大控件统一管理。'
@@ -1750,9 +1695,6 @@ export function FeishuBitablePanel({
                 {canManage ? <Button icon={<RefreshCw size={15} />} disabled={detectingMappings} onClick={() => void detectPendingMappings(true)}>{detectingMappings ? '正在检测…' : '刷新待匹配项'}</Button> : null}
                 {canPreviewPlans ? <Button disabled={previewingTable !== null} onClick={() => void previewConversion('plans')}>{previewingTable === 'plans' ? '正在预览…' : '预览计划换算'}</Button> : null}
                 {canPreviewOrders ? <Button disabled={previewingTable !== null} onClick={() => void previewConversion('orders')}>{previewingTable === 'orders' ? '正在预览…' : '预览订单换算'}</Button> : null}
-                {canSync && status.tables.plans.fieldMappingComplete ? <Button icon={<RefreshCw size={15} />} disabled={busy} onClick={() => void sync('plans')}>仅同步计划</Button> : null}
-                {canSync && status.tables.orders.fieldMappingComplete ? <Button icon={<RefreshCw size={15} />} disabled={busy} onClick={() => void sync('orders')}>仅同步订单</Button> : null}
-                {canSync ? <Button icon={<RefreshCw size={15} />} variant="primary" disabled={busy} onClick={() => void sync()}>同步计划和订单</Button> : null}
               </FormActions>
             </>
           ) : null}

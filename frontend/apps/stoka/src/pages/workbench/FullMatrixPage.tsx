@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { AlertTriangle, ArrowRight, BarChart3, CalendarClock, ClipboardList, TrendingDown, Warehouse } from 'lucide-react'
+import { AlertTriangle, ArrowDownWideNarrow, ArrowRight, BarChart3, CalendarClock, ClipboardList, TrendingDown, Warehouse } from 'lucide-react'
+import { replaceSearchParams } from '@trada/shared/navigationState'
 import { requestErrorMessage, requestJson, STOKA_DATA_CHANGED_EVENT } from '../../api/client'
 import type { AppData, User } from '../../types'
 import { DrillDrawer } from '../../components/DrillDrawer'
@@ -100,6 +101,8 @@ type FullMatrixRow = {
 }
 
 type FullMatrixResponse = {
+  isPersonalView?: boolean
+  readOnly?: boolean
   from: string
   to: string
   grain: 'week' | 'day'
@@ -668,6 +671,7 @@ export function FullMatrixPage({
   const [grain, setGrain] = useState<'week' | 'day'>(() => initialInspectionContext.context.grain ?? 'week')
   const [rangeTruncated, setRangeTruncated] = useState(() => initialInspectionContext.truncated)
   const [riskOnly, setRiskOnly] = useState(false)
+  const [urgencySort, setUrgencySort] = useState(() => new URLSearchParams(window.location.search).get('matrixSort') === 'urgency')
   const [productIds, setProductIds] = useState<string[]>(() => initialInspectionContext.context.productIds ?? [])
   const [warehouseIds, setWarehouseIds] = useState<string[]>(() => initialInspectionContext.context.warehouseIds ?? [])
   const [selected, setSelected] = useState<{ row: FullMatrixRow; cell: FullMatrixCell } | null>(null)
@@ -694,7 +698,8 @@ export function FullMatrixPage({
     warehouseIds,
     customerIds,
     planModel,
-  }), [customerIds, from, grain, planModel, productIds, riskOnly, to, warehouseIds])
+    sort: urgencySort ? 'urgency' : '',
+  }), [customerIds, from, grain, planModel, productIds, riskOnly, to, urgencySort, warehouseIds])
   const { data: matrix, loading, refreshing, error, reload, lastSyncedAt } = useInspectionData<FullMatrixResponse>(`/api/inspection/full-matrix?${query}`, emptyMatrix)
   const periods = useMemo(() => matrix.periods ?? [], [matrix.periods])
   const rows = useMemo(() => matrix.rows ?? [], [matrix.rows])
@@ -936,7 +941,8 @@ export function FullMatrixPage({
   const content = (
     <>
       <Stack>
-        {matrix.calculationFreshness?.status === 'stale' ? (
+        {matrix.isPersonalView ? <p className="muted" role="status">当前为个人计划预测。</p> : null}
+        {!matrix.isPersonalView && matrix.calculationFreshness?.status === 'stale' ? (
           <div className="stoka-plan-scenario-notice" role="status">
             <strong>计划已更新，需要刷新预警</strong>
             <span>当前矩阵按已保存的计划放大比例计算；预警需基于同一口径重新生成。</span>
@@ -1042,12 +1048,24 @@ export function FullMatrixPage({
                   label="只看风险"
                   onCheckedChange={setRiskOnly}
                 />
+                <Button
+                  aria-pressed={urgencySort}
+                  icon={<ArrowDownWideNarrow size={15} />}
+                  onClick={() => {
+                    const next = !urgencySort
+                    replaceSearchParams({ matrixSort: next ? 'urgency' : null })
+                    setUrgencySort(next)
+                  }}
+                >
+                  {urgencySort ? '恢复默认排序' : '按紧急程度排序'}
+                </Button>
               </div>
             </div>
           </div>
         </div>
 
         {rangeTruncated ? <p className="muted" role="status">供需明细表的观察范围超过矩阵容量；当前矩阵仅保留 {displayDate(from)} 至 {displayDate(to)}。完整范围仍保留在供需明细表。</p> : null}
+        {matrix.truncated ? <p className="muted" role="status">当前显示 {rows.length} / {matrix.totalRowCount} 个组合{urgencySort ? '，已优先显示最紧急的仓库和产品' : ''}；可筛选大仓或产品查看其余组合。</p> : null}
 
         {initialMatrixLoading ? <LoadingState message="全盘透视加载中" /> : null}
         {error ? <ErrorState message={lastSyncedAt ? `刷新失败，当前显示上次结果，数据待确认。${error}` : error} /> : null}
@@ -1199,21 +1217,22 @@ export function FullMatrixPage({
                                   <span>{signedInbound(cell.inboundQtyTon)}</span>
                                 </FormulaValue>}
                               </span>
-                              <span className="full-matrix-cell__row full-matrix-cell__ending">
-                                <span>{isRecordedInventoryBalance ? '日终实绩' : '期末'}</span>
-                                <FormulaValue label={endingBalanceLabel} formula={fullMatrixFormula.ending} className={balanceQty < 0 ? 'full-matrix-cell__num--neg' : undefined}>
-                                  <span>{projectedBalanceLabel}</span>
-                                  <i aria-label={balanceDelta.label}>{balanceDelta.icon}</i>
-                                </FormulaValue>
-                              </span>
                             </span>
                             <span className="full-matrix-cell__footer">
-                              <FormulaValue label="可撑天数" formula={fullMatrixFormula.runway} className="full-matrix-cell__runway">
-                                <i aria-hidden="true" />可撑 {runwayText(cell.runwayDays, cell.runwayCensored)}
-                              </FormulaValue>
-                              {cell.intraPeriodStockoutDate ? (
+                              {stockoutLabel ? (
                                 <span className="full-matrix-cell__stockout">{stockoutLabel}</span>
-                              ) : null}
+                              ) : (
+                                <FormulaValue label="可撑天数" formula={fullMatrixFormula.runway} className="full-matrix-cell__runway">
+                                  可撑 {runwayText(cell.runwayDays, cell.runwayCensored)}
+                                </FormulaValue>
+                              )}
+                            </span>
+                            <span className="full-matrix-cell__row full-matrix-cell__ending">
+                              <span>{isRecordedInventoryBalance ? '日终实绩' : '期末'}</span>
+                              <FormulaValue label={endingBalanceLabel} formula={fullMatrixFormula.ending} className={balanceQty < 0 ? 'full-matrix-cell__num--neg' : undefined}>
+                                <span>{projectedBalanceLabel}</span>
+                                <i aria-label={balanceDelta.label}>{balanceDelta.icon}</i>
+                              </FormulaValue>
                             </span>
                           </button>
                         </td>

@@ -5,7 +5,7 @@ import { badRequest, notFound } from '../../shared/errors.js'
 import { parseDateOnly } from '../../shared/dates.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import { assertProductActive, assertWarehouseActive } from '../masterData/masterDataService.js'
-import { DEFAULT_PLAN_MODEL } from '../customerPlan/customerPlanService.js'
+import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
 import { isExplicitUnsupportedAdvisoryLockError } from '../shared/advisoryLocks.js'
 import { nonNegativeNumeric12Scale3 } from '../shared/inputValidation.js'
 
@@ -184,6 +184,7 @@ export async function upsertInventory(
       expiryDate: optionalText(input.expiryDate),
       balanceDate: optionalDate(input.balanceDate === undefined && input.onHandQtyTon !== undefined ? currentLocalDate() : input.balanceDate),
       updateSource: String(input.updateSource ?? 'manual'),
+      sourceSnapshotId: optionalText(input.sourceSnapshotId),
       status,
     }
     const snapshotId = String(input.inventorySnapshotId || createId('IS'))
@@ -191,8 +192,8 @@ export async function upsertInventory(
     await client.query(
       `insert into inventories
         (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton,
-         frozen_qty_ton, safety_stock_qty_ton, expiry_date, balance_date, update_source, status)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+         frozen_qty_ton, safety_stock_qty_ton, expiry_date, balance_date, update_source, status, source_snapshot_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
        on conflict (id) do update set
          warehouse_id = excluded.warehouse_id,
          product_id = excluded.product_id,
@@ -204,6 +205,7 @@ export async function upsertInventory(
          expiry_date = excluded.expiry_date,
          balance_date = excluded.balance_date,
          update_source = excluded.update_source,
+         source_snapshot_id = excluded.source_snapshot_id,
          status = excluded.status,
          update_time = now(),
          updated_at = now()`,
@@ -220,13 +222,14 @@ export async function upsertInventory(
         payload.balanceDate,
         payload.updateSource,
         payload.status,
+        payload.sourceSnapshotId,
       ],
     )
     await client.query(
       `insert into inventory_snapshots
         (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton,
-         safety_stock_qty_ton, balance_date, source, operator_id, reason)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+         safety_stock_qty_ton, balance_date, source, operator_id, reason, source_snapshot_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
       [
         snapshotId,
         payload.warehouseId,
@@ -239,6 +242,7 @@ export async function upsertInventory(
         payload.updateSource,
         userId ?? null,
         snapshotReason,
+        payload.sourceSnapshotId,
       ],
     )
     if (!options.skipOperationLog) {
@@ -419,10 +423,10 @@ export async function getConsumptionRateDetails(
   const lookbackParam = pairParams.length + 1
   const startDateParam = pairParams.length + 2
   const asOfDateParam = pairParams.length + 3
-  const planModelParam = pairParams.length + 4
+  const sourceParam = pairParams.length + 4
   const startDate = consumptionRateStartDate(asOfDate, lookbackDays)
-  const queryParams = [...pairParams, lookbackDays, startDate, asOfDate]
-  const allocatedQueryParams = [...queryParams, DEFAULT_PLAN_MODEL]
+  const sourceKeys = await loadCurrentFeishuSourceKeys(pool)
+  const queryParams = [...pairParams, lookbackDays, startDate, asOfDate, sourceKeys.orders]
 
   const actual = await pool.query<{ warehouse_id: string; product_id: string; daily_rate: string }>(
     `with requested as (select * from (values ${pairValuesSql}) as v(warehouse_id, product_id))
@@ -430,6 +434,7 @@ export async function getConsumptionRateDetails(
      from requested r
      left join actual_pickups p
        on p.status = 'posted'
+      and p.source = $${sourceParam} and p.feishu_record_id is not null
       and p.warehouse_id = r.warehouse_id
       and p.product_id = r.product_id
       and p.outbound_date >= $${startDateParam}
@@ -437,35 +442,15 @@ export async function getConsumptionRateDetails(
      group by r.warehouse_id, r.product_id`,
     queryParams,
   )
-  const allocated = await pool.query<{ warehouse_id: string; product_id: string; daily_rate: string }>(
-    `with requested as (select * from (values ${pairValuesSql}) as v(warehouse_id, product_id))
-     select r.warehouse_id, r.product_id, coalesce(sum(a.allocated_qty_ton), 0) / $${lookbackParam}::numeric as daily_rate
-     from requested r
-     left join allocations a
-       on a.source_warehouse_id = r.warehouse_id
-      and a.product_id = r.product_id
-      and a.plan_model = $${planModelParam}
-      and a.required_date >= $${startDateParam}
-      and a.required_date <= $${asOfDateParam}
-     group by r.warehouse_id, r.product_id`,
-    allocatedQueryParams,
-  )
-
   const actualRates = new Map(
     actual.rows.map((row) => [consumptionRateMapKey(row.warehouse_id, row.product_id), Number(row.daily_rate ?? 0)]),
-  )
-  const allocatedRates = new Map(
-    allocated.rows.map((row) => [consumptionRateMapKey(row.warehouse_id, row.product_id), Number(row.daily_rate ?? 0)]),
   )
   const rates = new Map<string, ConsumptionRateDetail>()
   for (const key of uniqueKeys.keys()) {
     const actualRate = actualRates.get(key) ?? 0
-    const allocatedRate = allocatedRates.get(key) ?? 0
     rates.set(key, actualRate > 0
       ? { dailyRate: actualRate, source: 'actual_pickups' }
-      : allocatedRate > 0
-        ? { dailyRate: allocatedRate, source: 'allocations' }
-        : { dailyRate: 0, source: 'none' })
+      : { dailyRate: 0, source: 'none' })
   }
   return rates
 }

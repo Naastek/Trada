@@ -77,6 +77,7 @@ export function supplyDemandResponse(session: SupplyDemandSession, cursor?: stri
   return {
     queryId: session.id, expiresAt: new Date(session.expiresAt).toISOString(),
     businessDate: session.dataset.businessDate, readAt: session.dataset.readAt, planModel: session.dataset.planModel,
+    isPersonalView: session.dataset.isPersonalView ?? false, readOnly: session.dataset.readOnly ?? false,
     calculationFreshness: session.dataset.calculationFreshness, calculationRunId: session.dataset.calculationRunId, calculatedAt: session.dataset.calculatedAt,
     query: { ...session.query, queryId: session.id, cursor }, periods: session.dataset.periods, fields: session.fields,
     items: pageItems.map((item) => materializeSupplyDemandItem(item, session.fields)), groups: session.groups.filter((group) => pageGroups.has(group.key)), summary: session.summary,

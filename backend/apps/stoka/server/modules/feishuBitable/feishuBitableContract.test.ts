@@ -3,6 +3,7 @@ import {
   DEFAULT_ORDER_FIELD_MAPPING,
   DEFAULT_PLAN_FIELD_MAPPING,
   capabilityStatusForTable,
+  feishuBitableSourceKey,
   maskSecret,
   overallCapabilityStatus,
   parseFeishuBitableLocator,
@@ -15,6 +16,20 @@ import {
 } from './feishuBitableContract.js'
 
 describe('Feishu Bitable box-count contract', () => {
+  it('binds synchronized rows to the configured app, table and mapping without exposing the app token', () => {
+    const mapping = { customer: '客户', productMapping: { 产品甲: 'SKU-1' } }
+    const source = feishuBitableSourceKey('bascn-private-app-token', 'tbl-plans', mapping)
+    expect(source).toMatch(/^feishu_bitable:[a-f0-9]{64}$/)
+    expect(source).not.toContain('bascn-private-app-token')
+    expect(source).toBe(feishuBitableSourceKey('bascn-private-app-token', 'tbl-plans', {
+      productMapping: { 产品甲: 'SKU-1' }, customer: '客户',
+    }))
+    expect(source).not.toBe(feishuBitableSourceKey('bascn-private-app-token', 'tbl-plans', { ...mapping, customer: '客户名称' }))
+    expect(source).not.toBe(feishuBitableSourceKey('bascn-private-app-token', 'tbl-orders', mapping))
+    expect(source).not.toBe(feishuBitableSourceKey('another-app-token', 'tbl-plans', mapping))
+    expect(feishuBitableSourceKey('', 'tbl-plans', mapping)).toBeNull()
+  })
+
   it('keeps live capability honest and never marks mock mode connected', () => {
     expect(capabilityStatusForTable({
       mode: 'mock', credentialsConfigured: true, tableConfigured: true, mappingComplete: true,

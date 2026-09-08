@@ -1,3 +1,4 @@
+import { planViewHeaders, resetInvalidPlanView, setPlanViewToken } from '../planViewContext'
 import { dataReadActivity, isBusinessDataRead } from './dataReadActivity'
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 import type { BackupRow, OperationLogRow } from '../types'
@@ -15,6 +16,7 @@ export const STOKA_DATA_CHANGED_EVENT = 'stoka:data-changed'
 export type StokaDataChangedEventDetail = {
   calculationRunId?: string
   changedAt: string
+  reason?: 'plan-amplification' | 'feishu-sync' | 'personal-plan'
 }
 
 function notifySessionExpired(url: string) {
@@ -68,16 +70,13 @@ function calculationRunIdFromPayload(payload: unknown) {
   return undefined
 }
 
-function shouldEmitDataChanged(url: string, init?: RequestInit) {
-  const method = (init?.method ?? 'GET').toUpperCase()
-  return method !== 'GET' && method !== 'HEAD' && !url.includes('/preview')
-}
-
-function notifyDataChanged(calculationRunId: string) {
-  const detail: StokaDataChangedEventDetail = {
-    calculationRunId,
-    changedAt: new Date().toISOString(),
-  }
+const deliveredChanges = new Set<string>()
+export function notifyDataChanged(calculationRunId: string, reason: 'plan-amplification' | 'feishu-sync') {
+  if (deliveredChanges.has(calculationRunId)) return
+  if (reason === 'plan-amplification') setPlanViewToken(null)
+  deliveredChanges.add(calculationRunId)
+  if (deliveredChanges.size > 100) deliveredChanges.delete(deliveredChanges.values().next().value!)
+  const detail: StokaDataChangedEventDetail = { calculationRunId, reason, changedAt: new Date().toISOString() }
   window.dispatchEvent(new CustomEvent<StokaDataChangedEventDetail>(STOKA_DATA_CHANGED_EVENT, { detail }))
 }
 
@@ -100,6 +99,7 @@ async function requestJsonPayload<T>(url: string, init?: RequestInit): Promise<T
     ...init,
     headers: {
       Accept: 'application/json',
+      ...planViewHeaders(url, init?.method),
       ...(init?.body && !isForm ? { 'Content-Type': 'application/json' } : {}),
       ...init?.headers,
     },
@@ -112,6 +112,9 @@ async function requestJsonPayload<T>(url: string, init?: RequestInit): Promise<T
     } | null
     const code = typeof body?.code === 'string' ? body.code : undefined
     const reauthRequired = body?.reauthRequired === true
+    if (code === 'STOKA_PLAN_VIEW_EXPIRED' || code === 'STOKA_PLAN_VIEW_STALE') {
+      resetInvalidPlanView('个人计划放大已失效，已恢复全员设置，请重新调整。')
+    }
     if (response.status === 401) notifySessionExpired(url)
     if (code === RESTORE_REAUTH_ERROR_CODE && reauthRequired) {
       window.dispatchEvent(new Event(RESTORE_REAUTH_REQUIRED_EVENT))
@@ -124,8 +127,13 @@ async function requestJsonPayload<T>(url: string, init?: RequestInit): Promise<T
   }
   const payload = (await response.json()) as T
   const calculationRunId = calculationRunIdFromPayload(payload)
-  if (calculationRunId && shouldEmitDataChanged(url, init)) {
-    notifyDataChanged(calculationRunId)
+  const method = (init?.method ?? 'GET').toUpperCase()
+  if (calculationRunId) {
+    if (method === 'POST' && url === '/api/plan-amplifications/publish' && Number((payload as { updatedCount?: number }).updatedCount) > 0) {
+      notifyDataChanged(calculationRunId, 'plan-amplification')
+    } else if (method === 'POST' && ['/api/feishu-bitable/sync', '/api/feishu-inventory/confirm'].includes(url)) {
+      notifyDataChanged(calculationRunId, 'feishu-sync')
+    }
   }
   return payload
 }

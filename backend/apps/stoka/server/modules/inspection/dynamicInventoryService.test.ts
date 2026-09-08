@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest'
 
 import { schemaSql } from '../../db/schemaSql.js'
 import type { Queryable } from '../../shared/types.js'
+import { installCurrentFeishuInventorySource } from '../../../tests/fixtures/feishuInventorySource.js'
+import { installCurrentFeishuTestSource } from '../../../tests/fixtures/feishuSource.js'
 import { insertCurrentWeeklyShipmentFixture } from '../../../tests/fixtures/weeklyShipments.js'
 import { dynamicInventoryBusinessDate, getDynamicInventory } from './dynamicInventoryService.js'
 
@@ -17,6 +19,9 @@ async function createTestPool() {
     },
   })
   db.public.none(schemaSql)
+  // pg-mem misplans IS NOT NULL through these non-unique partial indexes.
+  db.public.none('drop index if exists idx_customer_plans_feishu_record_id')
+  db.public.none('drop index if exists idx_actual_pickups_feishu_record_id')
   const { Pool } = db.adapters.createPg()
   const pool = new Pool()
   await pool.query(
@@ -87,7 +92,43 @@ async function createTestPool() {
     snapshotId: 'SNAPSHOT-1', lineId: 'LINE-1', productId: 'PROD-1', warehouseId: 'WH-1',
     quantityTon: 30, scheduleYear: 2026, scheduleWeek: 25, availableDate: '2026-06-21', snapshotDate: '2026-06-15',
   })
+  const source = await markCurrentPlanOrder(pool, {
+    planIds: ['PLAN-1'],
+    orderIds: ['ORDER-1', 'ORDER-1B', 'ORDER-2'],
+  })
+  await pool.query(
+    `insert into plan_amplification_publications
+       (id, version, revision, published_by, publisher_name, source_key, settings_json)
+     values (1, 1, 'FIXTURE-PUBLICATION', 'USER-ADMIN', '管理员', $1, $2::jsonb)`,
+    [source.planSource, JSON.stringify({ 'PLAN-1': '150.00' })],
+  )
+  await installCurrentFeishuInventorySource(pool, {
+    snapshotId: 'SNAPSHOT-1',
+    snapshotDate: '2026-06-15',
+    inventoryIds: ['INV-1', 'INV-2'],
+  })
   return pool
+}
+
+async function markCurrentPlanOrder(
+  pool: Queryable,
+  input: { planIds?: string[]; orderIds?: string[] },
+) {
+  const source = await installCurrentFeishuTestSource(pool)
+  // pg-mem does not apply the shared fixture's `id = any($2::text[])` update.
+  for (const id of input.planIds ?? []) {
+    await pool.query(
+      'update customer_plans set source = $1, feishu_record_id = coalesce(feishu_record_id, id) where id = $2',
+      [source.planSource, id],
+    )
+  }
+  for (const id of input.orderIds ?? []) {
+    await pool.query(
+      'update actual_pickups set source = $1, feishu_record_id = coalesce(feishu_record_id, id) where id = $2',
+      [source.orderSource, id],
+    )
+  }
+  return source
 }
 
 describe('getDynamicInventory', () => {
@@ -99,6 +140,7 @@ describe('getDynamicInventory', () => {
     await pool.query(`insert into actual_pickups
       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
       values ('ORDER-HORIZON', 'CUST-1', 'WH-1', 'PROD-1', '2026-09-30', 20, 2000, 'posted', 'manual')`)
+    await markCurrentPlanOrder(pool, { orderIds: ['ORDER-HORIZON'] })
     for (const planModel of ['daily_linear', 'iso_week_linear'] as const) {
       const result = await getDynamicInventory(pool, { productId: 'PROD-1', today: '2026-09-07', planModel })
       const east = result.warehouses.find((warehouse) => warehouse.warehouseId === 'WH-1')!
@@ -226,6 +268,7 @@ describe('getDynamicInventory', () => {
         buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
        values ('SPLIT-BASELINE', 'PLAN-BASELINE', 'CUST-1', 'WH-1', 'PROD-1', 12, 1200, 12, 1200, 0)`,
     )
+    await markCurrentPlanOrder(pool, { planIds: ['PLAN-BASELINE'], orderIds: ['ORDER-BASELINE'] })
 
     const result = await getDynamicInventory(pool, { productId: 'PROD-1', days: 30, today: '2026-06-21' })
     const shanghai = result.warehouses.find((warehouse) => warehouse.warehouseId === 'WH-1')!
@@ -238,7 +281,7 @@ describe('getDynamicInventory', () => {
     expect(shanghai.points[1]).toMatchObject({ date: '2026-06-22', isInventoryBaseline: false, openingQtyTon: 100 })
   })
 
-  it('keeps a known end-of-day baseline but does not fabricate zero inbound or a projected future balance without a current transit snapshot', async () => {
+  it('does not reuse inventory or fabricate projected balances after the current Feishu batch is removed', async () => {
     const pool = await createTestPool()
     await pool.query('delete from shipment_schedule_lines')
     await pool.query('delete from shipment_schedule_snapshots')
@@ -249,17 +292,26 @@ describe('getDynamicInventory', () => {
     const shanghai = result.warehouses.find((warehouse) => warehouse.warehouseId === 'WH-1')!
 
     expect(result).toMatchObject({ transitSnapshot: null, transitWarning: expect.stringContaining('快照缺失') })
-    expect(shanghai).toMatchObject({ openingQtyTon: null, warning: expect.stringContaining('快照缺失') })
-    expect(shanghai.points[0]).toMatchObject({
-      isInventoryBaseline: true,
+    expect(shanghai).toMatchObject({
+      inventoryDate: null,
       openingQtyTon: null,
-      inboundQtyTon: 0,
-      orderQtyTon: 0,
-      planQtyTon: 0,
-      balanceQtyTon: 100,
-      events: [],
+      projectionStartDate: null,
+      carriedInEstimate: false,
+      warning: expect.stringContaining('快照缺失'),
     })
-    expect(shanghai.points[1]).toMatchObject({ openingQtyTon: 100, inboundQtyTon: null, balanceQtyTon: null })
+    expect(shanghai.points[0]).toMatchObject({
+      isInventoryBaseline: false,
+      openingQtyTon: null,
+      inboundQtyTon: null,
+      orderQtyTon: 22,
+      planQtyTon: 0,
+      balanceQtyTon: null,
+    })
+    expect(shanghai.points[0].events).toEqual([
+      expect.objectContaining({ type: 'order', id: 'ORDER-1', qtyTon: 20 }),
+      expect.objectContaining({ type: 'order', id: 'ORDER-1B', qtyTon: 2 }),
+    ])
+    expect(shanghai.points[1]).toMatchObject({ openingQtyTon: null, inboundQtyTon: null, balanceQtyTon: null })
 
     await pool.query("update inventories set balance_date = '2026-06-13' where id = 'INV-1'")
     const staleResult = await getDynamicInventory(pool, {
@@ -267,7 +319,8 @@ describe('getDynamicInventory', () => {
     })
     const staleShanghai = staleResult.warehouses.find((warehouse) => warehouse.warehouseId === 'WH-1')!
     expect(staleShanghai).toMatchObject({
-      carriedInEstimate: true,
+      inventoryDate: null,
+      carriedInEstimate: false,
       rollforwardInboundQtyTon: null,
       openingQtyTon: null,
     })
@@ -334,6 +387,7 @@ describe('getDynamicInventory', () => {
         available_date, sheet_name, row_number, column_name)
        values ('LINE-ROLL', 'SNAPSHOT-1', 'PROD-1', 'WH-1', 30, 2026, 36, '2026-09-06', 'fixture', 9, 'D')`,
     )
+    await markCurrentPlanOrder(pool, { orderIds: ['ORDER-ROLL'] })
 
     const result = await getDynamicInventory(pool, { productId: 'PROD-1', days: 30, today: '2026-09-07' })
     const shanghai = result.warehouses.find((warehouse) => warehouse.warehouseId === 'WH-1')!
@@ -374,6 +428,7 @@ describe('getDynamicInventory', () => {
         buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
        values ('SPLIT-ROLL', 'PLAN-ROLL', 'CUST-1', 'WH-1', 'PROD-1', 50, 5000, 50, 5000, 0)`,
     )
+    await markCurrentPlanOrder(pool, { planIds: ['PLAN-ROLL'] })
 
     const estimated = await getDynamicInventory(pool, { productId: 'PROD-1', days: 30, today: '2026-09-07' })
     const shanghai = estimated.warehouses.find((warehouse) => warehouse.warehouseId === 'WH-1')!
@@ -409,6 +464,7 @@ describe('getDynamicInventory', () => {
               ('SPLIT-SMALL-2', 'PLAN-SMALL-2', 'CUST-2', 'WH-1', 'PROD-1', 0.001, 3, 0.001, 3, 0),
               ('SPLIT-SMALL-3', 'PLAN-SMALL-3', 'CUST-2', 'WH-1', 'PROD-1', 0.001, 3, 0.001, 3, 0)`,
     )
+    await markCurrentPlanOrder(pool, { planIds: ['PLAN-SMALL-1', 'PLAN-SMALL-2', 'PLAN-SMALL-3'] })
 
     const result = await getDynamicInventory(pool, {
       productId: 'PROD-1', days: 30, planModel: 'daily_linear', today: '2026-06-15',
@@ -442,6 +498,7 @@ describe('getDynamicInventory', () => {
         buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
        values ('SPLIT-WH-B', 'PLAN-WH-B', 'CUST-1', 'WH-2', 'PROD-1', 60, 6000, 60, 6000, 0)`,
     )
+    await markCurrentPlanOrder(pool, { planIds: ['PLAN-WH-B'] })
 
     const result = await getDynamicInventory(pool, { productId: 'PROD-1', days: 30, today: '2026-09-07' })
     const qingdao = result.warehouses.find((warehouse) => warehouse.warehouseId === 'WH-2')!
@@ -467,6 +524,7 @@ describe('getDynamicInventory', () => {
         buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
        values ('SPLIT-PREFIX', 'PLAN-PREFIX', 'CUST-1', 'WH-1', 'PROD-1', 62, 6200, 62, 6200, 0)`,
     )
+    await markCurrentPlanOrder(pool, { planIds: ['PLAN-PREFIX'] })
 
     const days30 = await getDynamicInventory(pool, { productId: 'PROD-1', days: 30, today: '2026-06-15' })
     const days60 = await getDynamicInventory(pool, { productId: 'PROD-1', days: 60, today: '2026-06-15' })

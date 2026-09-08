@@ -35,6 +35,7 @@ export const backupTables = [
   'customer_plan_split_template_lines',
   'customer_plans',
   'customer_plan_splits',
+  'plan_amplification_publications',
   'actual_pickups',
   'feishu_inventory_settings',
   'feishu_bitable_settings',

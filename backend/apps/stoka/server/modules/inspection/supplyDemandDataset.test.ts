@@ -4,9 +4,23 @@ import type { QueryResult, QueryResultRow } from 'pg'
 
 import { schemaSql } from '../../db/schemaSql.js'
 import { insertCurrentWeeklyShipmentFixture } from '../../../tests/fixtures/weeklyShipments.js'
+import { currentSourceFingerprint, PLAN_CALCULATION_SEMANTICS } from '../calculation/calculationFreshness.js'
+import { feishuBitableSourceKey, parseFieldMapping } from '../feishuBitable/feishuBitableContract.js'
 import { loadSupplyDemandDataset } from './supplyDemandDataset.js'
 import type { SupplyDemandPeriod, SupplyDemandQuery } from './supplyDemandTypes.js'
 import type { Queryable } from '../../shared/types.js'
+
+const FEISHU_INVENTORY_SOURCE_URL = 'https://fixture.feishu.cn/sheets/supply-demand'
+const FEISHU_INVENTORY_SNAPSHOT_ID = 'SCHEDULE-1'
+const FEISHU_BITABLE_APP_TOKEN = 'fixture-supply-demand-app'
+const FEISHU_PLAN_TABLE_ID = 'fixture-supply-demand-plans'
+const FEISHU_ORDER_TABLE_ID = 'fixture-supply-demand-orders'
+const FEISHU_PLAN_SOURCE = feishuBitableSourceKey(
+  FEISHU_BITABLE_APP_TOKEN, FEISHU_PLAN_TABLE_ID, parseFieldMapping(null).plans,
+)!
+const FEISHU_ORDER_SOURCE = feishuBitableSourceKey(
+  FEISHU_BITABLE_APP_TOKEN, FEISHU_ORDER_TABLE_ID, parseFieldMapping(null).orders,
+)!
 
 async function createTestPool() {
   const db = newDb({ autoCreateForeignKeyIndices: true })
@@ -20,6 +34,8 @@ async function createTestPool() {
     },
   })
   db.public.none(schemaSql)
+  // pg-mem does not refresh these partial indexes after fixture inserts.
+  db.public.none('drop index idx_customer_plans_feishu_record_id; drop index idx_actual_pickups_feishu_record_id;')
   const { Pool } = db.adapters.createPg()
   const pool = new Pool()
   await pool.query(`insert into users (id, username, display_name, role, password_hash)
@@ -49,28 +65,38 @@ async function createTestPool() {
       ('BIND-1', 'PROD-1', 'CUST-1'),
       ('BIND-2', 'PROD-1', 'CUST-2'),
       ('BIND-INACTIVE', 'PROD-INACTIVE', 'CUST-1')`)
+  await pool.query(`insert into feishu_bitable_settings
+    (id, bitable_app_token, plan_table_id, order_table_id, field_mapping_json)
+    values ('default', $1, $2, $3, '{}'::jsonb)`, [
+    FEISHU_BITABLE_APP_TOKEN, FEISHU_PLAN_TABLE_ID, FEISHU_ORDER_TABLE_ID,
+  ])
   await pool.query(`insert into inventories
     (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton,
-     frozen_qty_ton, safety_stock_qty_ton, balance_date, update_source, update_time, status)
+     frozen_qty_ton, safety_stock_qty_ton, balance_date, update_source, source_snapshot_id, update_time, status)
     values ('INV-1', 'WH-1', 'PROD-1', 100, 70, 20, 10, 0, '2026-06-15',
-      'weekly_import', '2026-06-15T08:00:00Z', 'normal')`)
+      'feishu_sheets', '${FEISHU_INVENTORY_SNAPSHOT_ID}', '2026-06-15T08:00:00Z', 'normal')`)
   await pool.query(`insert into actual_pickups
-    (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
+    (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
     values
-      ('ORDER-PRE', 'CUST-1', 'WH-1', 'PROD-1', '2026-06-15', 10, 1000, 'posted', 'feishu'),
-      ('ORDER-IN', 'CUST-1', 'WH-1', 'PROD-1', '2026-06-17', 20, 2000, 'posted', 'feishu'),
-      ('ORDER-OTHER', 'CUST-2', 'WH-1', 'PROD-1', '2026-06-18', 200, 20000, 'posted', 'feishu')`)
+      ('ORDER-PRE', 'CUST-1', 'WH-1', 'PROD-1', '2026-06-15', 10, 1000, 'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-PRE'),
+      ('ORDER-IN', 'CUST-1', 'WH-1', 'PROD-1', '2026-06-17', 20, 2000, 'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-IN'),
+      ('ORDER-OTHER', 'CUST-2', 'WH-1', 'PROD-1', '2026-06-18', 200, 20000, 'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-OTHER')`)
   await pool.query(`insert into customer_plans
     (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
-     planning_buffer_pct, amplification_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton)
+     planning_buffer_pct, amplification_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton, source, feishu_record_id)
     values ('PLAN-1', 'CUST-1', 'PROD-1', '2026-06-15', '2026-06-21', 70, 7000,
-      100, 150, 70, 0)`)
+      100, 150, 70, 0, '${FEISHU_PLAN_SOURCE}', 'REC-PLAN-1')`)
   await pool.query(`insert into customer_plan_splits
     (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty,
      buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
     values ('SPLIT-1', 'PLAN-1', 'CUST-1', 'WH-1', 'PROD-1', 70, 7000, 70, 7000, 0)`)
+  await pool.query(`insert into plan_amplification_publications
+    (id, version, revision, published_by, publisher_name, source_key, settings_json)
+    values (1, 1, 'fixture-publication', 'USER-ADMIN', '管理员', $1, $2::jsonb)`, [
+    FEISHU_PLAN_SOURCE, JSON.stringify({ 'PLAN-1': '150.00' }),
+  ])
   await insertCurrentWeeklyShipmentFixture(pool, {
-    snapshotId: 'SCHEDULE-1',
+    snapshotId: FEISHU_INVENTORY_SNAPSHOT_ID,
     lineId: 'INBOUND-1',
     productId: 'PROD-1',
     warehouseId: 'WH-1',
@@ -80,15 +106,30 @@ async function createTestPool() {
     availableDate: '2026-06-21',
     snapshotDate: '2026-06-15',
   })
+  await pool.query(`update shipment_schedule_snapshots
+    set source_document = $2::jsonb where id = $1`, [
+    FEISHU_INVENTORY_SNAPSHOT_ID,
+    JSON.stringify({ kind: 'feishu_sheets', sourceUrl: FEISHU_INVENTORY_SOURCE_URL, revision: 1 }),
+  ])
+  await pool.query(`insert into feishu_inventory_settings (id, source_url, revision, last_snapshot_id)
+    values ('default', $1, 'fixture-revision', $2)`, [
+    FEISHU_INVENTORY_SOURCE_URL, FEISHU_INVENTORY_SNAPSHOT_ID,
+  ])
+  await pool.query(`insert into calculation_runs (id, created_at, summary_json)
+    values ('RUN-1', '2026-06-15T09:00:00Z', $1)`, [JSON.stringify({
+    planCalculationSemantics: PLAN_CALCULATION_SEMANTICS,
+    sourceFingerprint: await currentSourceFingerprint(pool),
+    runDate: '2026-06-15',
+  })])
   await pool.query(`insert into alerts
-    (id, plan_model, alert_type, risk_level, customer_id, warehouse_id, product_id,
+    (id, calculation_run_id, plan_model, alert_type, risk_level, customer_id, warehouse_id, product_id,
      affected_qty_ton, affected_date, reason, suggested_action, status)
     values
-      ('ALERT-UNDATED', 'daily_linear', 'inventory_data_missing', 'P0', 'CUST-1', 'WH-2', 'PROD-1',
+      ('ALERT-UNDATED', 'RUN-1', 'daily_linear', 'inventory_data_missing', 'P0', 'CUST-1', 'WH-2', 'PROD-1',
        null, null, '缺少库存资料', '维护库存资料', 'open'),
-      ('ALERT-CLOSED', 'daily_linear', 'order_coverage_shortage', 'P1', 'CUST-1', 'WH-1', 'PROD-1',
+      ('ALERT-CLOSED', 'RUN-1', 'daily_linear', 'order_coverage_shortage', 'P1', 'CUST-1', 'WH-1', 'PROD-1',
        5, '2026-06-18', '历史预警已处理', '无需操作', 'closed'),
-      ('ALERT-OTHER-CUSTOMER', 'daily_linear', 'order_coverage_shortage', 'P0', 'CUST-2', 'WH-1', 'PROD-1',
+      ('ALERT-OTHER-CUSTOMER', 'RUN-1', 'daily_linear', 'order_coverage_shortage', 'P0', 'CUST-2', 'WH-1', 'PROD-1',
        50, '2026-06-18', '其他客户预警', '处理', 'open')`)
   return pool
 }
@@ -135,7 +176,7 @@ describe('loadSupplyDemandDataset', () => {
     const dataset = await loadSupplyDemandDataset(reader, query(), periods, '2026-06-15')
 
     expect(dataset.rows.find((row) => row.warehouseId === 'WH-1')?.inventoryEffectiveDate).toBe('2026-06-15')
-    expect(sql.find((text) => text.includes('from inventories i')))
+    expect(sql.find((text) => text.includes("to_char(i.balance_date, 'YYYY-MM-DD') as balance_date")))
       .toContain("to_char(i.balance_date, 'YYYY-MM-DD') as balance_date")
     expect(sql.find((text) => text.includes('from actual_pickups ap')))
       .toContain("to_char(ap.outbound_date, 'YYYY-MM-DD') as outbound_date")
@@ -292,7 +333,7 @@ describe('loadSupplyDemandDataset', () => {
     expect(dataset.sources.some((source) => source.id === 'ORDER-PRE')).toBe(false)
   })
 
-  it('keeps a known end-of-day baseline visible when the following inbound forecast is unavailable', async () => {
+  it('does not expose a stock baseline when its Feishu source batch is no longer current', async () => {
     const pool = await createTestPool()
     await pool.query('delete from shipment_schedule_lines')
     await pool.query('delete from shipment_schedule_snapshots')
@@ -304,16 +345,22 @@ describe('loadSupplyDemandDataset', () => {
     const dataset = await loadSupplyDemandDataset(pool, query({ from: '2026-06-15', to: '2026-06-16' }), baselinePeriods, '2026-06-15')
     const row = dataset.rows.find((candidate) => candidate.rowKey === 'PROD-1::WH-1')!
 
-    expect(row.forecastUnavailableReason).toBe('缺少当前在途快照，无法完整推演库存余额')
-    expect(row.cells.baseline).toMatchObject({ isInventoryBaseline: true, projectedBalanceQtyTon: 70, status: 'covered' })
+    expect(row).toMatchObject({
+      currentInventoryQtyTon: null,
+      forecastUnavailableReason: '缺少库存实盘，预测余额不可用',
+      projectionStartDate: null,
+      replayedUntil: null,
+    })
+    expect(row.cells.baseline).toMatchObject({ projectedBalanceQtyTon: null, status: 'missing' })
     expect(row.cells.next).toMatchObject({ projectedBalanceQtyTon: null, status: 'missing' })
   })
 
   it('grades each period by the observed distance to the first future negative daily balance', async () => {
     const pool = await createTestPool()
     await pool.query(`insert into actual_pickups
-      (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
-      values ('ORDER-FUTURE-STOCKOUT', 'CUST-1', 'WH-1', 'PROD-1', '2026-07-17', 200, 20000, 'posted', 'feishu')`)
+      (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
+      values ('ORDER-FUTURE-STOCKOUT', 'CUST-1', 'WH-1', 'PROD-1', '2026-07-17', 200, 20000,
+        'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-FUTURE-STOCKOUT')`)
     const forecastPeriods: SupplyDemandPeriod[] = [
       { key: 'warning', label: '提前 30 天', start: '2026-06-17', end: '2026-07-02' },
       { key: 'risk', label: '提前 14 天', start: '2026-07-03', end: '2026-07-09' },
@@ -362,7 +409,7 @@ describe('loadSupplyDemandDataset', () => {
     expect(row.cells.far.projectedBalanceQtyTon).toBeNull()
   })
 
-  it('keeps the inventory fact but fails closed when the current inbound snapshot is missing', async () => {
+  it('fails closed when the current Feishu stock and inbound batch is missing', async () => {
     const pool = await createTestPool()
     await pool.query('delete from shipment_schedule_lines')
     await pool.query('delete from shipment_schedule_snapshots')
@@ -371,11 +418,11 @@ describe('loadSupplyDemandDataset', () => {
     const row = dataset.rows.find((candidate) => candidate.rowKey === 'PROD-1::WH-1')!
 
     expect(row).toMatchObject({
-      currentInventoryQtyTon: 70,
+      currentInventoryQtyTon: null,
       projectedCurrentInventoryQtyTon: null,
-      projectionStartDate: '2026-06-16',
-      replayedUntil: '2026-06-15',
-      forecastUnavailableReason: '缺少当前在途快照，无法完整推演库存余额',
+      projectionStartDate: null,
+      replayedUntil: null,
+      forecastUnavailableReason: '缺少库存实盘，预测余额不可用',
       currentProjectedRunwayDays: null,
       hasRisk: false,
     })
@@ -412,7 +459,7 @@ describe('loadSupplyDemandDataset', () => {
     const pool: Queryable = {
       query: async <T extends QueryResultRow = QueryResultRow>(text: string, values?: unknown[]) => {
         const result = await basePool.query(text, values)
-        if (!text.includes('from inventories i') || !result.rows[0]) return result as QueryResult<T>
+        if (!text.includes("to_char(i.balance_date, 'YYYY-MM-DD') as balance_date") || !result.rows[0]) return result as QueryResult<T>
         return {
           ...result,
           rows: [
@@ -448,8 +495,9 @@ describe('loadSupplyDemandDataset', () => {
       values ('WH-ZERO', 'W005', '零库存仓', '厦门', '华南', '星双耀港口大仓', 'active')`)
     await pool.query(`insert into inventories
       (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton,
-       frozen_qty_ton, safety_stock_qty_ton, balance_date, update_source, status)
-      values ('INV-ZERO', 'WH-ZERO', 'PROD-1', 0, 0, 0, 0, 0, '2026-06-15', 'weekly_import', 'normal')`)
+       frozen_qty_ton, safety_stock_qty_ton, balance_date, update_source, source_snapshot_id, status)
+      values ('INV-ZERO', 'WH-ZERO', 'PROD-1', 0, 0, 0, 0, 0, '2026-06-15',
+        'feishu_sheets', '${FEISHU_INVENTORY_SNAPSHOT_ID}', 'normal')`)
 
     const dataset = await loadSupplyDemandDataset(pool, query({ includeEmpty: true }), periods, '2026-06-15')
 
@@ -490,9 +538,9 @@ describe('loadSupplyDemandDataset', () => {
   it('keeps an open overstock alert as trace data without turning a covered daily projection into supply risk', async () => {
     const pool = await createTestPool()
     await pool.query(`insert into alerts
-      (id, plan_model, alert_type, risk_level, customer_id, warehouse_id, product_id,
+      (id, calculation_run_id, plan_model, alert_type, risk_level, customer_id, warehouse_id, product_id,
        affected_qty_ton, affected_date, reason, suggested_action, status)
-      values ('ALERT-OVERSTOCK', 'daily_linear', 'overstock', 'P0', 'CUST-1', 'WH-1', 'PROD-1',
+      values ('ALERT-OVERSTOCK', 'RUN-1', 'daily_linear', 'overstock', 'P0', 'CUST-1', 'WH-1', 'PROD-1',
        100, '2026-06-17', '库存周转偏慢', '暂不处理', 'open')`)
 
     const dataset = await loadSupplyDemandDataset(pool, query(), periods, '2026-06-15')
@@ -511,6 +559,31 @@ describe('loadSupplyDemandDataset', () => {
       nearestRiskLevel: null,
       hasRisk: false,
     })
+  })
+
+  it('clears alerts and alert counts when the configured Feishu source fingerprint changes', async () => {
+    const pool = await createTestPool()
+
+    const current = await loadSupplyDemandDataset(pool, query(), periods, '2026-06-15')
+    expect(current.calculationFreshness.status).toBe('current')
+    expect(current.alerts.map((alert) => alert.id)).toEqual(['ALERT-CLOSED', 'ALERT-UNDATED'])
+    expect(current.rows.find((row) => row.warehouseId === 'WH-2')).toMatchObject({
+      openAlertCount: 1,
+      undatedAlertCount: 1,
+    })
+
+    await pool.query(
+      "update feishu_bitable_settings set order_table_id = 'replacement-orders' where id = 'default'",
+    )
+    const stale = await loadSupplyDemandDataset(pool, query(), periods, '2026-06-15')
+
+    expect(stale.calculationFreshness.status).toBe('stale')
+    expect(stale.calculationRunId).toBe('RUN-1')
+    expect(stale.alerts).toEqual([])
+    expect(stale.rows.every((row) => row.openAlertCount === 0 && row.undatedAlertCount === 0)).toBe(true)
+    expect(Object.values(stale.rows.flatMap((row) => Object.values(row.cells))).every(
+      (cell) => cell.openAlertCount === 0 && cell.alertIds.length === 0,
+    )).toBe(true)
   })
 
   it('uses the shared weekly plan point once and does not multiply the saved amplification twice', async () => {

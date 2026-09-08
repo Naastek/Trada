@@ -1,57 +1,39 @@
 import { useEffect, useRef } from 'react'
-import { STOKA_DATA_CHANGED_EVENT } from '../api/client'
+import { STOKA_DATA_CHANGED_EVENT, type StokaDataChangedEventDetail } from '../api/client'
 
+// Event-driven invalidation only. Page entry/query changes own their first read.
 export function useAutoDataSync(
-  reload: () => Promise<unknown>,
-  {
-    enabled = true,
-    intervalMs = 60000,
-  }: {
-    enabled?: boolean
-    intervalMs?: number
-  } = {},
+  reload: (change?: StokaDataChangedEventDetail) => Promise<unknown>,
+  { enabled = true }: { enabled?: boolean } = {},
 ) {
   const reloadRef = useRef(reload)
-
+  const enabledRef = useRef(enabled)
+  const drainRef = useRef<(() => void) | null>(null)
+  useEffect(() => { reloadRef.current = reload }, [reload])
+  useEffect(() => { enabledRef.current = enabled; drainRef.current?.() }, [enabled])
   useEffect(() => {
-    reloadRef.current = reload
-  }, [reload])
-
-  useEffect(() => {
-    if (!enabled) return undefined
-
     let disposed = false
     let inFlight = false
-
-    function isVisible() {
-      return typeof document === 'undefined' || document.visibilityState !== 'hidden'
-    }
-
-    function runSync() {
-      if (disposed || inFlight || !isVisible()) return
+    let pending: StokaDataChangedEventDetail | undefined
+    let dirty = false
+    async function drain() {
+      if (disposed || !enabledRef.current || inFlight || !dirty) return
       inFlight = true
-      void reloadRef.current()
-        .catch(() => undefined)
-        .finally(() => {
-          inFlight = false
-        })
+      dirty = false
+      const change = pending
+      pending = undefined
+      try { await reloadRef.current(change) } catch { /* Readers own their visible error/retry state. */ }
+      finally { inFlight = false; if (!disposed && dirty) void drain() }
     }
-
-    function handleVisibilityChange() {
-      if (document.visibilityState === 'visible') runSync()
+    const changed = (event: Event) => {
+      const detail = (event as CustomEvent<StokaDataChangedEventDetail>).detail
+      // A source sync needs a full refresh even if a plan event follows it.
+      if (pending?.reason !== 'feishu-sync') pending = detail
+      dirty = true
+      void drain()
     }
-
-    const intervalId = window.setInterval(runSync, intervalMs)
-    window.addEventListener('focus', runSync)
-    window.addEventListener(STOKA_DATA_CHANGED_EVENT, runSync)
-    document.addEventListener('visibilitychange', handleVisibilityChange)
-
-    return () => {
-      disposed = true
-      window.clearInterval(intervalId)
-      window.removeEventListener('focus', runSync)
-      window.removeEventListener(STOKA_DATA_CHANGED_EVENT, runSync)
-      document.removeEventListener('visibilitychange', handleVisibilityChange)
-    }
-  }, [enabled, intervalMs])
+    drainRef.current = () => { void drain() }
+    window.addEventListener(STOKA_DATA_CHANGED_EVENT, changed)
+    return () => { disposed = true; drainRef.current = null; window.removeEventListener(STOKA_DATA_CHANGED_EVENT, changed) }
+  }, [])
 }

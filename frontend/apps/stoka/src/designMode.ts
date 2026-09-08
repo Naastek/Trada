@@ -643,7 +643,6 @@ function rowPayload(pathname: string) {
       confirmed_by: 'DESIGN-STOKA-USER', confirmed_at: now, line_count: 2, total_quantity_ton: '300.000',
     }],
     '/api/shipments/import/templates': [{ id: 'DESIGN-TEMPLATE', name: '设计模式周度模板', isDefault: true }],
-    '/api/inventory-transit/import/templates': [{ id: 'DESIGN-INV-TPL', name: '设计模式货代模板', isDefault: true }],
     '/api/backups': designAppData.backups,
     '/api/operation-logs': designAppData.logs,
   }
@@ -653,22 +652,6 @@ function rowPayload(pathname: string) {
 
 function designCalculation() {
   return { calculation: { calculationRunId: 'DESIGN-STOKA-CALC' } }
-}
-
-const designInventoryTransitImportPreview = {
-  summary: {
-    totalRows: 2,
-    updateRows: 1,
-    arrivalRows: 1,
-    zeroRows: 0,
-    zeroCells: 0,
-    errorRows: 0,
-    replacedRows: 2,
-    totalInventoryTon: '1000.000',
-    totalTransitTon: '8.000',
-  },
-  errors: [],
-  confirmationToken: 'DESIGN-INV-TRANSIT-TOKEN',
 }
 
 const designPlanSplitTemplateImportPreview = {
@@ -700,7 +683,11 @@ export function createStokaDesignModeFetch(): typeof fetch {
       return jsonResponse({ rows })
     }
 
-    if (pathname === '/api/plan-amplifications' && method !== 'GET') {
+    if (pathname === '/api/plan-amplifications/publication' && method === 'GET') {
+      return jsonResponse({ version: 0, publication: null })
+    }
+
+    if (pathname.startsWith('/api/plan-amplifications') && method !== 'GET') {
       return jsonResponse({ message: '设计模式只展示静态计划。请使用本地共享计划演示服务验收保存与跨账号读取。' }, 409)
     }
 
@@ -798,10 +785,6 @@ export function createStokaDesignModeFetch(): typeof fetch {
 
     if (pathname === '/api/customer-plan-split-templates/template') {
       return blobResponse()
-    }
-
-    if (pathname === '/api/inventory-transit/import/preview' && method === 'POST') {
-      return jsonResponse(designInventoryTransitImportPreview)
     }
 
     if (pathname === '/api/customer-plan-split-templates/import/preview' && method === 'POST') {

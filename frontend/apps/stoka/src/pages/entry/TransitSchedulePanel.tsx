@@ -281,7 +281,7 @@ export function TransitSchedulePanel({ data, canRead }: { data: AppData; canRead
         ariaLabel="周度到港表"
         columns={columns}
         controlMode
-        empty="暂无周度到港数据。上传最新明细后，这里会按到港周显示可发货量。"
+        empty="暂无周度到港数据。完成飞书库存与在途同步后，这里会按到港周显示可发货量。"
         rows={rows as unknown as Record<string, unknown>[]}
         sort={sort}
         onSort={(field) => setSort((current) => nextTableSort(current, field as TransitSortField))}

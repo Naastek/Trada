@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
-import { PLAN_CALCULATION_SEMANTICS } from '../../server/modules/calculation/calculationFreshness'
+import { currentSourceFingerprint, PLAN_CALCULATION_SEMANTICS } from '../../server/modules/calculation/calculationFreshness'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import { addDays, today } from '../../server/shared/dates'
@@ -8,6 +8,8 @@ import { coveragePeriods } from '../../server/modules/coverage/coverageService'
 import { deleteCustomerPlan } from '../../server/modules/customerPlan/customerPlanService'
 import { createSeededTestApp } from '../fixtures/testApp'
 import type { Queryable } from '../../server/shared/types'
+import { createCurrentFeishuPlanFixture, installCurrentFeishuTestSource } from '../fixtures/feishuSource'
+import { createCurrentFeishuInventoryFixture, installCurrentFeishuInventorySource } from '../fixtures/feishuInventorySource'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
@@ -17,13 +19,14 @@ async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
 
 // These coverage scenarios deliberately start with confirmed zero supply.
 async function confirmZeroSupply(pool: Queryable, balanceDate: string, id = 'INV-COVERAGE-BASELINE') {
-  await pool.query(`insert into inventories
-    (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, balance_date)
-    values ($1, 'WH-001', 'SKU-001', 0, 0, $2)`, [id, balanceDate])
   await pool.query(`insert into shipment_schedule_snapshots
     (id, snapshot_date, schedule_year, template_id, template_name, template_rules, file_sha256, is_current, confirmed_by)
     values ('COVERAGE-EMPTY-SCHEDULE', $1, 2026, 'INV-IMPORT-TPL-AASTAR',
       'Coverage empty schedule', '{}'::jsonb, 'fixture-coverage-empty', true, 'USER-ADMIN')`, [balanceDate])
+  await installCurrentFeishuInventorySource(pool, { snapshotId: 'COVERAGE-EMPTY-SCHEDULE', snapshotDate: balanceDate })
+  await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', {
+    id, warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 0, balanceDate,
+  })
 }
 
 describe('coverage redesigned read model', () => {
@@ -40,9 +43,8 @@ describe('coverage redesigned read model', () => {
       [addDays(runDate, -1)],
     )
 
-    await agent
-      .post('/api/customer-plans')
-      .send({
+    const source = await installCurrentFeishuTestSource(pool)
+    await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
         id: 'PLAN-COVERAGE-MISSING-TRANSIT',
         customerId: 'CUST-001',
         productId: 'SKU-001',
@@ -51,8 +53,8 @@ describe('coverage redesigned read model', () => {
         totalQtyTon: 24,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 24 }],
-      })
-      .expect(201)
+    })
+    await agent.post('/api/calculation/run').send({ today: runDate }).expect(200)
 
     const missing = await agent.get('/api/coverage/overview?lens=warehouse_product').expect(200)
     const missingCell = missing.body.rows
@@ -95,6 +97,10 @@ describe('coverage redesigned read model', () => {
          'Coverage explicit empty schedule', '{}'::jsonb, 'fixture-coverage-explicit-empty', true, 'USER-ADMIN')`,
       [runDate, Number(runDate.slice(0, 4))],
     )
+    await installCurrentFeishuInventorySource(pool, {
+      snapshotId: 'COVERAGE-EXPLICIT-EMPTY-SCHEDULE', snapshotDate: runDate,
+      inventoryIds: ['INV-COVERAGE-MISSING-TRANSIT'],
+    })
     const knownRun = await agent.post('/api/calculation/run').send({ today: runDate }).expect(200)
 
     const explicitEmpty = await agent.get('/api/coverage/overview?lens=warehouse_product').expect(200)
@@ -114,8 +120,8 @@ describe('coverage redesigned read model', () => {
       target: knownRun.body.calculationRunId,
     }).expect(409)
     expect(diff.body).toMatchObject({
-      message: '所选计算批次包含待确认的库存预测，暂不能比较覆盖率变化。',
-      code: 'STOKA_COVERAGE_DIFF_UNKNOWN',
+      message: '数据来源或计算口径已更新，请同步飞书后重新计算。',
+      code: 'STOKA_CALCULATION_STALE',
     })
 
     await pool.query(
@@ -154,19 +160,25 @@ describe('coverage redesigned read model', () => {
        values ('INV-COVERAGE-KNOWN-BASELINE', 'WH-001', 'SKU-002', 0, 0, $1)`,
       [addDays(runDate, -1)],
     )
+    const source = await installCurrentFeishuTestSource(pool)
+    await installCurrentFeishuInventorySource(pool, {
+      snapshotId: 'COVERAGE-BASELINE-EMPTY-SCHEDULE', snapshotDate: runDate,
+      inventoryIds: ['INV-COVERAGE-KNOWN-BASELINE'],
+    })
     for (const plan of [
       { id: 'PLAN-COVERAGE-MISSING-BASELINE', customerId: 'CUST-001', productId: 'SKU-001' },
       { id: 'PLAN-COVERAGE-KNOWN-BASELINE', customerId: 'CUST-002', productId: 'SKU-002' },
     ]) {
-      await agent.post('/api/customer-plans').send({
+      await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
         ...plan,
         planStartDate: runDate,
         planEndDate: runDate,
         totalQtyTon: 24,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 24 }],
-      }).expect(201)
+      })
     }
+    await agent.post('/api/calculation/run').send({ today: runDate }).expect(200)
 
     const overview = await agent.get('/api/coverage/overview?lens=warehouse_product').expect(200)
     const missingCell = overview.body.rows
@@ -197,10 +209,9 @@ describe('coverage redesigned read model', () => {
     const agent = await loginAdmin(app)
     const runDate = today()
     await confirmZeroSupply(pool, addDays(runDate, -1), 'INV-AUTO-CALC')
+    const source = await installCurrentFeishuTestSource(pool)
 
-    await agent
-      .post('/api/customer-plans')
-      .send({
+    await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
         id: 'PLAN-AUTO-CALC',
         customerId: 'CUST-001',
         productId: 'SKU-001',
@@ -209,8 +220,8 @@ describe('coverage redesigned read model', () => {
         totalQtyTon: 24,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 24 }],
-      })
-      .expect(201)
+    })
+    await agent.post('/api/calculation/run').send({ today: runDate }).expect(200)
 
     const runs = await pool.query<{ count: string }>('select count(*)::text as count from calculation_runs')
     expect(Number(runs.rows[0]?.count ?? 0)).toBe(1)
@@ -226,16 +237,14 @@ describe('coverage redesigned read model', () => {
       },
     })
 
-    await agent
-      .post('/api/inventories')
-      .send({
+    await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', {
         id: 'INV-AUTO-CALC',
         warehouseId: 'WH-001',
         productId: 'SKU-001',
         onHandQtyTon: 30,
         balanceDate: addDays(runDate, -1),
-      })
-      .expect(201)
+    })
+    await agent.post('/api/calculation/run').send({ today: runDate }).expect(200)
 
     const recalculatedRuns = await pool.query<{ count: string }>('select count(*)::text as count from calculation_runs')
     expect(Number(recalculatedRuns.rows[0]?.count ?? 0)).toBe(2)
@@ -254,10 +263,9 @@ describe('coverage redesigned read model', () => {
     const agent = await loginAdmin(app)
     const runDate = today()
     await confirmZeroSupply(pool, addDays(runDate, -1))
+    const source = await installCurrentFeishuTestSource(pool)
 
-    await agent
-      .post('/api/customer-plans')
-      .send({
+    await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
         id: 'PLAN-CLEAR-WAREHOUSE-SKU',
         customerId: 'CUST-001',
         productId: 'SKU-001',
@@ -266,8 +274,8 @@ describe('coverage redesigned read model', () => {
         totalQtyTon: 24,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 24 }],
-      })
-      .expect(201)
+    })
+    await agent.post('/api/calculation/run').send({ today: runDate }).expect(200)
 
     const initialOverview = await agent.get('/api/coverage/overview?lens=warehouse_product').expect(200)
     const initialWarehouseSku = initialOverview.body.rows.find((row: { rowKey: string }) => row.rowKey === 'WH-001::SKU-001')
@@ -310,7 +318,10 @@ describe('coverage redesigned read model', () => {
          ('RUN-LATEST-EMPTY-DEMAND', '2026-06-05T00:00:00.000Z')`,
     )
     await pool.query("update calculation_runs set summary_json = $1 where id = 'RUN-LATEST-EMPTY-DEMAND'", [
-      JSON.stringify({ planCalculationSemantics: PLAN_CALCULATION_SEMANTICS }),
+      JSON.stringify({
+        planCalculationSemantics: PLAN_CALCULATION_SEMANTICS,
+        sourceFingerprint: await currentSourceFingerprint(pool),
+      }),
     ])
     await pool.query(
       `insert into warehouse_replenishment_requirements
@@ -354,10 +365,9 @@ describe('coverage redesigned read model', () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
     await confirmZeroSupply(pool, '2026-05-06')
+    const source = await installCurrentFeishuTestSource(pool)
 
-    await agent
-      .post('/api/customer-plans')
-      .send({
+    await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
         id: 'PLAN-COVERAGE-THIS-WEEK',
         customerId: 'CUST-001',
         productId: 'SKU-001',
@@ -366,11 +376,8 @@ describe('coverage redesigned read model', () => {
         totalQtyTon: 24,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 24 }],
-      })
-      .expect(201)
-    await agent
-      .post('/api/customer-plans')
-      .send({
+    })
+    await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
         id: 'PLAN-COVERAGE-NEXT-WEEK',
         customerId: 'CUST-001',
         productId: 'SKU-001',
@@ -379,8 +386,7 @@ describe('coverage redesigned read model', () => {
         totalQtyTon: 32,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 32 }],
-      })
-      .expect(201)
+    })
 
     await agent.post('/api/calculation/run').send({ today: '2026-05-07' }).expect(200)
 
@@ -516,10 +522,9 @@ describe('coverage redesigned read model', () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
     await confirmZeroSupply(pool, '2026-03-31')
+    const source = await installCurrentFeishuTestSource(pool)
 
-    await agent
-      .post('/api/customer-plans')
-      .send({
+    await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
         id: 'PLAN-HISTORY-APRIL',
         customerId: 'CUST-001',
         productId: 'SKU-001',
@@ -528,8 +533,7 @@ describe('coverage redesigned read model', () => {
         totalQtyTon: 18,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 18 }],
-      })
-      .expect(201)
+    })
 
     const firstRun = await agent.post('/api/calculation/run').send({ today: '2026-04-01' }).expect(200)
     const firstRunId = firstRun.body.calculationRunId

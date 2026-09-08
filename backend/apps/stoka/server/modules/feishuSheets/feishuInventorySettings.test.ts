@@ -7,11 +7,13 @@ import {
   loadFeishuInventoryReader,
   recordFeishuInventoryReadResult,
   recordFeishuInventorySyncResult,
+  saveFeishuInventoryConnection,
   saveFeishuInventorySettings,
   type FeishuInventoryRuntime,
 } from './feishuInventorySettings.js'
 
 const sourceUrl = 'https://ytbkvvs8wb.feishu.cn/wiki/RqPlwz2BQiqmSakAbo8cnZuNnwg?sheet=1kOJyy'
+const changedSourceUrl = 'https://ytbkvvs8wb.feishu.cn/wiki/ChangedInventorySource?sheet=newSheet'
 
 function workbook(): FeishuSheetsWorkbook {
   return {
@@ -75,6 +77,161 @@ describe('Feishu inventory settings', () => {
     })
     expect(JSON.stringify(settings)).not.toContain('test-secret-inventory')
     expect(JSON.stringify(settings)).not.toContain('cli_test_inventory')
+  })
+
+  it('persists a canonical source link before mappings are configured and returns it after reload', async () => {
+    const pool = await createTestPool(true)
+
+    const saved = await saveFeishuInventoryConnection(pool, 'USER-ADMIN', {
+      sourceUrl: `${sourceUrl}&unused=yes#ignored`,
+      expectedRevision: null,
+    })
+    const reloaded = await getFeishuInventorySettings(pool, runtime())
+
+    expect(saved).toMatchObject({ source_url: sourceUrl, source_rules: null, template_id: null })
+    expect(reloaded).toMatchObject({
+      configured: false,
+      sourceUrl,
+      rules: null,
+      templateId: null,
+      revision: saved.revision,
+    })
+  })
+
+  it('keeps legacy mappings, source status, receipts, revision, and audit on a canonical same-link save', async () => {
+    const pool = await createTestPool(true)
+    const templateId = await defaultTemplateId(pool)
+    await pool.query(
+      `insert into feishu_inventory_settings
+        (id, source_url, template_id, source_rules, revision, document_title, last_read_at,
+         last_read_status, last_sync_at, last_sync_status, last_snapshot_id, updated_by)
+       values ('default', $1, $2, null, 'legacy-revision', '旧来源标题', '2026-09-01T01:02:03Z',
+         'success', '2026-09-02T02:03:04Z', 'success', 'OLD-SNAPSHOT', 'USER-ADMIN')`,
+      [sourceUrl, templateId],
+    )
+    await pool.query(
+      `insert into feishu_inventory_previews
+        (token_hash, actor_id, settings_revision, credentials_digest, source_sha256, source_revision,
+         template_id, template_rule_digest, inventory_digest, expires_at)
+       values ('legacy-kept', 'USER-ADMIN', 'legacy-revision', 'credentials', 'source', 1,
+         $1, 'rules', 'inventory', '2099-01-01T00:00:00Z')`,
+      [templateId],
+    )
+    await pool.query(
+      `insert into feishu_inventory_source_previews
+        (token_hash, actor_id, settings_revision, credentials_digest, source_sha256,
+         source_revision, source_rules_digest, inventory_digest, expires_at)
+       values ('source-kept', 'USER-ADMIN', 'legacy-revision', 'credentials', 'source', 1,
+         'rules', 'inventory', '2099-01-01T00:00:00Z')`,
+    )
+    const auditBefore = Number((await pool.query<{ count: number }>(
+      "select count(*)::int as count from operation_logs where object_type = 'feishu_inventory_settings'",
+    )).rows[0].count)
+
+    const unchanged = await saveFeishuInventoryConnection(pool, 'USER-ADMIN', {
+      sourceUrl: `${sourceUrl}&tracking=ignored#ignored`,
+      expectedRevision: 'legacy-revision',
+    })
+    const settings = await getFeishuInventorySettings(pool, runtime())
+    const previewCounts = await Promise.all([
+      pool.query<{ count: number }>('select count(*)::int as count from feishu_inventory_previews'),
+      pool.query<{ count: number }>('select count(*)::int as count from feishu_inventory_source_previews'),
+    ])
+    const auditAfter = Number((await pool.query<{ count: number }>(
+      "select count(*)::int as count from operation_logs where object_type = 'feishu_inventory_settings'",
+    )).rows[0].count)
+
+    expect(unchanged.revision).toBe('legacy-revision')
+    expect(settings).toMatchObject({
+      configured: true,
+      templateId,
+      revision: 'legacy-revision',
+      documentTitle: '旧来源标题',
+      lastReadStatus: 'success',
+      lastSyncStatus: 'success',
+      lastSnapshotId: 'OLD-SNAPSHOT',
+    })
+    expect(previewCounts.map((result) => Number(result.rows[0].count))).toEqual([1, 1])
+    expect(auditAfter).toBe(auditBefore)
+  })
+
+  it('clears source rules, legacy template, statuses, and receipts when the source link changes without writing inventory', async () => {
+    const pool = await createTestPool(true)
+    const current = await saveFeishuInventorySettings(pool, 'USER-ADMIN', {
+      sourceUrl,
+      rules: sourceRules,
+      expectedRevision: null,
+    })
+    await pool.query(
+      `update feishu_inventory_settings
+       set document_title = '当前来源', last_read_at = '2026-09-01T01:02:03Z', last_read_status = 'success',
+           last_sync_at = '2026-09-02T02:03:04Z', last_sync_status = 'success', last_snapshot_id = 'OLD-SNAPSHOT'`,
+    )
+    await pool.query(
+      `insert into feishu_inventory_source_previews
+        (token_hash, actor_id, settings_revision, credentials_digest, source_sha256,
+         source_revision, source_rules_digest, inventory_digest, expires_at)
+       values ('source-cleared', 'USER-ADMIN', $1, 'credentials', 'source', 7, 'rules', 'inventory', '2099-01-01T00:00:00Z')`,
+      [current.revision],
+    )
+    const templateId = await defaultTemplateId(pool)
+    await pool.query(
+      `insert into feishu_inventory_previews
+        (token_hash, actor_id, settings_revision, credentials_digest, source_sha256, source_revision,
+         template_id, template_rule_digest, inventory_digest, expires_at)
+       values ('legacy-cleared', 'USER-ADMIN', $1, 'credentials', 'source', 7,
+         $2, 'rules', 'inventory', '2099-01-01T00:00:00Z')`,
+      [current.revision, templateId],
+    )
+    const inventoryBefore = (await pool.query('select * from inventories order by id')).rows
+
+    const changed = await saveFeishuInventoryConnection(pool, 'USER-ADMIN', {
+      sourceUrl: changedSourceUrl,
+      expectedRevision: current.revision,
+    })
+    const settings = await getFeishuInventorySettings(pool, runtime())
+    const receiptCounts = await Promise.all([
+      pool.query<{ count: number }>('select count(*)::int as count from feishu_inventory_previews'),
+      pool.query<{ count: number }>('select count(*)::int as count from feishu_inventory_source_previews'),
+    ])
+
+    expect(changed.revision).not.toBe(current.revision)
+    expect(settings).toMatchObject({
+      configured: false,
+      sourceUrl: changedSourceUrl,
+      rules: null,
+      templateId: null,
+      documentTitle: null,
+      lastReadAt: null,
+      lastReadStatus: null,
+      lastSyncAt: null,
+      lastSyncStatus: null,
+      lastSnapshotId: null,
+    })
+    expect(receiptCounts.map((result) => Number(result.rows[0].count))).toEqual([0, 0])
+    expect((await pool.query('select * from inventories order by id')).rows).toEqual(inventoryBefore)
+  })
+
+  it('rejects stale connection revisions for both same and changed source links', async () => {
+    const pool = await createTestPool(true)
+    const first = await saveFeishuInventoryConnection(pool, 'USER-ADMIN', {
+      sourceUrl,
+      expectedRevision: null,
+    })
+    const second = await saveFeishuInventoryConnection(pool, 'USER-ADMIN', {
+      sourceUrl: changedSourceUrl,
+      expectedRevision: first.revision,
+    })
+
+    await expect(saveFeishuInventoryConnection(pool, 'USER-ADMIN', {
+      sourceUrl: changedSourceUrl,
+      expectedRevision: first.revision,
+    })).rejects.toMatchObject({ status: 409 })
+    await expect(saveFeishuInventoryConnection(pool, 'USER-ADMIN', {
+      sourceUrl,
+      expectedRevision: first.revision,
+    })).rejects.toMatchObject({ status: 409 })
+    expect((await getFeishuInventorySettings(pool, runtime())).revision).toBe(second.revision)
   })
 
   it('saves a normalized source with optimistic concurrency and loads the bound context', async () => {

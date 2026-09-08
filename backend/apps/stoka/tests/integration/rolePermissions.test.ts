@@ -16,16 +16,16 @@ describe('Stoka role permissions', () => {
     expect(defaultPermissionKeysForRole('planner')).not.toContain('system.customer_scope.manage')
   })
 
-  it('allows inventory writes only for admins, inventory updaters and sales assistants', async () => {
+  it('preserves inventory write permissions on retired import endpoints', async () => {
     const { app, pool } = await createSeededTestApp()
     const jessie = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
 
     await pool.query("update users set role = 'upstream_china' where username = 'jessie'")
-    await jessie.get('/api/inventory-import-templates').expect(200)
+    await jessie.get('/api/inventory-import-templates').expect(410)
     await jessie.get('/api/shipments/import/templates').expect(403)
 
     await pool.query("update users set role = 'sales_assistant' where username = 'jessie'")
-    await jessie.get('/api/inventory-import-templates').expect(200)
+    await jessie.get('/api/inventory-import-templates').expect(410)
 
     for (const role of ['planner', 'key_account', 'upstream_singapore', 'dashboard_viewer']) {
       await pool.query('update users set role = $1 where username = $2', [role, 'jessie'])
@@ -33,16 +33,16 @@ describe('Stoka role permissions', () => {
     }
   })
 
-  it('allows shipment writes only for admins, shipment planners and sales assistants', async () => {
+  it('preserves shipment write permissions on retired import endpoints', async () => {
     const { app, pool } = await createSeededTestApp()
     const jessie = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
 
     await pool.query("update users set role = 'upstream_singapore' where username = 'jessie'")
-    await jessie.get('/api/shipments/import/templates').expect(200)
+    await jessie.get('/api/shipments/import/templates').expect(410)
     await jessie.get('/api/inventory-import-templates').expect(403)
 
     await pool.query("update users set role = 'sales_assistant' where username = 'jessie'")
-    await jessie.get('/api/shipments/import/templates').expect(200)
+    await jessie.get('/api/shipments/import/templates').expect(410)
 
     for (const role of ['planner', 'key_account', 'upstream_china', 'dashboard_viewer']) {
       await pool.query('update users set role = $1 where username = $2', [role, 'jessie'])
@@ -56,19 +56,19 @@ describe('Stoka role permissions', () => {
     const before = await pool.query('select id, on_hand_qty_ton from inventories order by id')
     for (const role of ['admin', 'upstream_singapore', 'upstream_china', 'sales_assistant', 'key_account']) {
       await pool.query('update users set role = $1 where username = $2', [role, 'jessie'])
-      await jessie.post('/api/shipments/LEGACY/enter-inventory').send({}).expect(404)
-      await jessie.post('/api/shipments/LEGACY/undo-inventory-entry').send({}).expect(404)
+      await jessie.post('/api/shipments/LEGACY/enter-inventory').send({}).expect(['admin', 'upstream_singapore', 'sales_assistant'].includes(role) ? 410 : 403)
+      await jessie.post('/api/shipments/LEGACY/undo-inventory-entry').send({}).expect(['admin', 'upstream_singapore', 'sales_assistant'].includes(role) ? 410 : 403)
     }
     expect((await pool.query('select id, on_hand_qty_ton from inventories order by id')).rows).toEqual(before.rows)
   })
 
-  it('lets planners, sales assistants and KA write customer plans without granting upstream accounts access', async () => {
+  it('preserves customer plan permissions while retiring template downloads', async () => {
     const { app, pool } = await createSeededTestApp()
     const jessie = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
 
     for (const role of ['planner', 'sales_assistant', 'key_account']) {
       await pool.query('update users set role = $1 where username = $2', [role, 'jessie'])
-      await jessie.get('/api/customer-plan-split-templates/template?customerId=CUST-001').expect(200)
+      await jessie.get('/api/customer-plan-split-templates/template?customerId=CUST-001').expect(410)
     }
 
     for (const role of ['upstream_china', 'upstream_singapore', 'dashboard_viewer']) {

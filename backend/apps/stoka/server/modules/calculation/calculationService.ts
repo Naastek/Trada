@@ -1,34 +1,23 @@
-import { weeklyShipmentSupplySql } from '../shipment/shipmentScheduleSupply.js'
-import { shipmentSnapshotProductDate } from '../shipment/shipmentSnapshotDates.js'
 import { createId } from '../../shared/ids.js'
-import { toFixedTon, toNumber } from '../../shared/numbers.js'
-import { addDays, isDateOnly, today } from '../../shared/dates.js'
+import { toFixedTon } from '../../shared/numbers.js'
+import { isDateOnly, today } from '../../shared/dates.js'
 import { badRequest } from '../../shared/errors.js'
 import { isTransactionCapablePool } from '../../shared/transactions.js'
 import type { Queryable } from '../../shared/types.js'
-import { listOrderCoverageOrders } from '../actualPickup/actualPickupService.js'
 import {
   DEFAULT_PLAN_MODEL,
   PLAN_MODELS,
-  expandPlanSupplyDemands,
-  listPlanSupplyInputs,
   type PlanModel,
 } from '../customerPlan/customerPlanService.js'
-import { getConsumptionRates } from '../inventory/inventoryService.js'
-import { getParameterNumber } from '../parameters/parameterService.js'
+import { runWithoutPersonalPlanView } from '../customerPlan/personalPlanView.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import { refreshCoveragePeriodCells } from '../coverage/coverageService.js'
 import { isExplicitUnsupportedAdvisoryLockError } from '../shared/advisoryLocks.js'
-import { calculateAllocationPlan } from './calculationEngine.js'
-import type { AlertParams, CustomerOrderInput, DemandInput, InventoryInput, ShipmentInput } from './calculationTypes.js'
 import {
-  clipPlanSupplyInputsAfterInventoryBalance,
-  filterOrdersAfterInventoryBalance,
-  inventoryBaselineStatus,
-  replayEffectiveInventoryBaseline,
-  type DatedInventoryInput,
-  type InventoryBaselineStatus,
-} from './effectiveInventoryBaseline.js'
+  calculateProjectionForModel,
+  inventoryBaselineIssueReason,
+  loadCalculationProjectionInputs,
+} from './readOnlyCalculation.js'
 
 type RunCalculationOptions = {
   actorId?: string | null
@@ -58,17 +47,6 @@ function calculationToday(value: unknown): string {
   return value
 }
 
-async function getAlertParams(pool: Queryable): Promise<AlertParams> {
-  return {
-    p0LeadDays: await getParameterNumber(pool, 'risk_lead_p0_days', 7),
-    p1LeadDays: await getParameterNumber(pool, 'risk_lead_p1_days', 14),
-    p2LeadDays: await getParameterNumber(pool, 'risk_lead_p2_days', 30),
-    runwayWarningDays: await getParameterNumber(pool, 'alert_runway_warning_days', 14),
-    runwayCriticalDays: await getParameterNumber(pool, 'alert_runway_critical_days', 7),
-    overstockDosThresholdDays: await getParameterNumber(pool, 'overstock_dos_threshold_days', 60),
-  }
-}
-
 async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>) {
   if (!isTransactionCapablePool(pool)) {
     return work(pool)
@@ -87,103 +65,7 @@ async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => 
   }
 }
 
-async function listInvalidCustomerPlanSplits(pool: Queryable, asOf: string) {
-  const result = await pool.query<{
-    id: string
-    customer_id: string
-    warehouse_id: string
-    product_id: string
-    plan_start_date: string
-    buffered_qty_ton: string
-    invalid_reason: string
-  }>(
-    `select s.id,
-            s.customer_id,
-            s.warehouse_id,
-            s.product_id,
-            to_char(p.plan_start_date, 'YYYY-MM-DD') as plan_start_date,
-            s.split_qty_ton as buffered_qty_ton,
-            case
-              when c.id is null then '客户不存在'
-              when product.id is null or product.status <> 'active' then '产品已停用'
-              when warehouse.id is null or warehouse.status <> 'active' then '仓库已停用'
-              when pcb.id is null then '该客户未供应该产品'
-              else '主数据异常'
-            end as invalid_reason
-     from customer_plan_splits s
-     join customer_plans p on p.id = s.plan_id
-     left join products product on product.id = s.product_id
-     left join customers c on c.id = s.customer_id
-     left join warehouses warehouse on warehouse.id = s.warehouse_id
-     left join product_customer_bindings pcb on pcb.customer_id = s.customer_id and pcb.product_id = s.product_id
-     where p.status = 'active'
-       and p.plan_end_date >= $1
-       and (
-         c.id is null
-         or product.id is null
-         or product.status <> 'active'
-         or warehouse.id is null
-         or warehouse.status <> 'active'
-         or pcb.id is null
-       )`,
-    [asOf],
-  )
-  return result.rows
-}
-
-async function listInvalidCustomerOrders(pool: Queryable, asOf: string) {
-  const result = await pool.query<{
-    id: string
-    customer_id: string
-    warehouse_id: string
-    product_id: string
-    outbound_date: string
-    qty_ton: string
-    invalid_reason: string
-  }>(
-    `select ap.id,
-            ap.customer_id,
-            ap.warehouse_id,
-            ap.product_id,
-            to_char(ap.outbound_date, 'YYYY-MM-DD') as outbound_date,
-            ap.qty_ton,
-            case
-              when c.id is null then '客户不存在'
-              when product.id is null or product.status <> 'active' then '产品已停用'
-              when warehouse.id is null or warehouse.status <> 'active' then '仓库已停用'
-              when pcb.id is null then '该客户未供应该产品'
-              else '主数据异常'
-            end as invalid_reason
-     from actual_pickups ap
-     left join customers c on c.id = ap.customer_id
-     left join products product on product.id = ap.product_id
-     left join warehouses warehouse on warehouse.id = ap.warehouse_id
-     left join product_customer_bindings pcb on pcb.customer_id = ap.customer_id and pcb.product_id = ap.product_id
-     where ap.status = 'posted'
-       and ap.outbound_date >= $1
-       and (
-         c.id is null
-         or product.id is null
-         or product.status <> 'active'
-         or warehouse.id is null
-         or warehouse.status <> 'active'
-         or pcb.id is null
-       )`,
-    [asOf],
-  )
-  return result.rows
-}
-
-function inventoryBaselineIssueReason(status: ReturnType<typeof inventoryBaselineStatus> | 'missing_inventory') {
-  switch (status) {
-    case 'future_date': return '库存有效日期晚于计算日期，无法确定当前可用库存'
-    case 'stale_date': return '库存有效日期距计算日超过 366 天，无法可靠回放当前库存'
-    case 'missing_date': return '库存缺少有效日期，无法确定需求起算边界'
-    default: return '缺少库存基线，无法确定当前可用库存'
-  }
-}
-
-export async function runCalculation(pool: Queryable, options: RunCalculationOptions) {
+async function runCalculationWithoutPersonalView(pool: Queryable, options: RunCalculationOptions) {
   return withTransaction(pool, async (client) => {
     await lockCalculationRun(client)
     const runId = createId('RUN')
@@ -202,134 +84,15 @@ export async function runCalculation(pool: Queryable, options: RunCalculationOpt
        )`,
     )
 
-    const invalidCustomerPlanSplits = await listInvalidCustomerPlanSplits(client, runDate)
-    const invalidCustomerOrders = await listInvalidCustomerOrders(client, runDate)
-    const inventories = await client.query<InventoryInput & {
-      available_qty_ton: string
-      balanceDate: string | null
-      onHandQtyTon: string
-      allocatedQtyTon: string
-      safetyStockQtyTon: string
-      frozenQtyTon: string
-    }>(
-      `select i.id, i.warehouse_id as "warehouseId", i.product_id as "productId", i.available_qty_ton,
-              to_char(i.balance_date, 'YYYY-MM-DD') as "balanceDate"
-              , i.on_hand_qty_ton as "onHandQtyTon", i.safety_stock_qty_ton as "safetyStockQtyTon",
-              i.allocated_qty_ton as "allocatedQtyTon", i.frozen_qty_ton as "frozenQtyTon"
-       from inventories i
-       join products p on p.id = i.product_id and p.status = 'active'
-       join warehouses w on w.id = i.warehouse_id and w.status = 'active'
-       where i.status = 'normal'`,
-    )
-    const currentShipmentSnapshot = await client.query<{ id: string; snapshot_date: unknown; sheet_sources: unknown }>(
-      `select id, snapshot_date, sheet_sources
-       from shipment_schedule_snapshots
-       where is_current = true
-       limit 1`,
-    )
-    const currentShipmentSnapshotRow = currentShipmentSnapshot.rows[0] ?? null
-    const hasCurrentShipmentSnapshot = Boolean(currentShipmentSnapshotRow)
-    const transitKnownForProduct = (productId: string) => Boolean(
-      currentShipmentSnapshotRow && shipmentSnapshotProductDate(currentShipmentSnapshotRow, productId),
-    )
-    const shipments = await client.query<ShipmentInput & { quantity_ton: string; expectedAvailableDate: unknown }>(
-      `select s.id, s.target_warehouse_id as "warehouseId", s.product_id as "productId",
-              s.quantity_ton, to_char(coalesce(s.expected_warehouse_date, s.expected_available_date), 'YYYY-MM-DD') as "expectedAvailableDate", s.eta
-       from ${weeklyShipmentSupplySql()} s
-       join products p on p.id = s.product_id and p.status = 'active'
-       join warehouses w on w.id = s.target_warehouse_id and w.status = 'active'
-       where s.status not in ('cancelled', 'deleted')`,
-    )
-    const customerOrders = await listOrderCoverageOrders(client, { today: runDate })
-    const lookbackDays = await getParameterNumber(client, 'demand_consumption_lookback_days', 30)
-    const consumptionRates = await getConsumptionRates(
-      client,
-      inventories.rows.map((inventory) => ({
-        warehouseId: inventory.warehouseId,
-        productId: inventory.productId,
-      })),
-      lookbackDays,
-      runDate,
-    )
-
-    const params = await getAlertParams(client)
-    const datedInventoryInputs: DatedInventoryInput[] = inventories.rows.map((row) => ({
-      ...row,
-      balanceDate: row.balanceDate == null ? null : dateOnly(row.balanceDate),
-      availableQtyTon: toNumber(row.onHandQtyTon) - toNumber(row.allocatedQtyTon) - toNumber(row.frozenQtyTon),
-      onHandQtyTon: toNumber(row.onHandQtyTon),
-      allocatedQtyTon: toNumber(row.allocatedQtyTon),
-      safetyStockQtyTon: toNumber(row.safetyStockQtyTon),
-      frozenQtyTon: toNumber(row.frozenQtyTon),
-    }))
-    const customerOrderInputs = filterOrdersAfterInventoryBalance(customerOrders, datedInventoryInputs, runDate)
-      .map((row): CustomerOrderInput => ({
-        id: row.id,
-        customerId: row.customerId,
-        warehouseId: row.warehouseId,
-        productId: row.productId,
-        outboundDate: row.outboundDate,
-        quantityTon: row.quantityTon,
-      }))
-    const rawShipmentInputs = shipments.rows.filter((row) => transitKnownForProduct(row.productId)).map((row) => ({
-      ...row,
-      expectedAvailableDate: dateOnly(row.expectedAvailableDate),
-      quantityTon: toNumber(row.quantity_ton),
-    }))
-    const inventoryByBucket = new Map(datedInventoryInputs.map((inventory) => [
-      `${inventory.warehouseId}::${inventory.productId}`,
-      inventory,
-    ]))
-    const referencedBuckets = new Map<string, { warehouseId: string; productId: string }>()
-    for (const row of [...datedInventoryInputs, ...customerOrders, ...rawShipmentInputs]) {
-      referencedBuckets.set(`${row.warehouseId}::${row.productId}`, {
-        warehouseId: row.warehouseId,
-        productId: row.productId,
-      })
-    }
-    const replayStart = datedInventoryInputs
-      .map((inventory) => inventory.balanceDate)
-      .filter((value): value is string => Boolean(
-        value &&
-        isDateOnly(value) &&
-        value < runDate &&
-        addDays(value, 366) >= runDate,
-      ))
-      .map((value) => addDays(value, 1))
-      .sort()[0]
-    const replayEnd = addDays(runDate, -1)
-    const planTimelineStart = replayStart ?? runDate
-    const planSupplyInputs = await listPlanSupplyInputs(client, {
-      today: planTimelineStart,
-      validOnly: true,
-    })
-    const effectivePlanSupplyInputs = clipPlanSupplyInputsAfterInventoryBalance(
-      planSupplyInputs,
-      datedInventoryInputs,
-      runDate,
-    )
-    for (const row of planSupplyInputs) {
-      referencedBuckets.set(`${row.warehouseId}::${row.productId}`, {
-        warehouseId: row.warehouseId,
-        productId: row.productId,
-      })
-    }
-    const inventoryBaselineIssues: Array<{
-      warehouseId: string
-      productId: string
-      status: InventoryBaselineStatus | 'missing_inventory'
-      balanceDate: string | null
-    }> = [...referencedBuckets.entries()].flatMap(([key, bucket]) => {
-      const inventory = inventoryByBucket.get(key)
-      const status: InventoryBaselineStatus | 'missing_inventory' = inventory
-        ? inventoryBaselineStatus(inventory, runDate)
-        : 'missing_inventory'
-      return status === 'valid' ? [] : [{ ...bucket, status, balanceDate: inventory?.balanceDate ?? null }]
-    })
-    const historicalOrders = replayStart
-      ? await listOrderCoverageOrders(client, { today: replayStart, to: replayEnd })
-      : []
-    const resultsByModel = new Map<PlanModel, ReturnType<typeof calculateAllocationPlan>>()
+    const projectionInputs = await loadCalculationProjectionInputs(client, runDate)
+    const {
+      hasCurrentShipmentSnapshot,
+      invalidCustomerOrders,
+      invalidCustomerPlanSplits,
+      inventoryBaselineIssues,
+      unknownTransitBuckets,
+    } = projectionInputs
+    const resultsByModel = new Map<PlanModel, ReturnType<typeof calculateProjectionForModel>['result']>()
 
     for (const planModel of PLAN_MODELS) {
       for (const issue of inventoryBaselineIssues) {
@@ -350,8 +113,6 @@ export async function runCalculation(pool: Queryable, options: RunCalculationOpt
           ],
         )
       }
-      const unknownTransitBuckets = [...referencedBuckets.values()]
-        .filter((bucket) => !transitKnownForProduct(bucket.productId))
       if (unknownTransitBuckets.length) {
         for (const bucket of unknownTransitBuckets) {
           await client.query(
@@ -412,54 +173,7 @@ export async function runCalculation(pool: Queryable, options: RunCalculationOpt
         )
       }
 
-      // Expand each unclaimed plan once from the bucket's D+1 boundary.  ISO
-      // week demand is an absolute event: when its event date is historical,
-      // the whole weekly quantity belongs to the baseline replay and must not
-      // be expanded again from runDate. Daily demand remains one event per day.
-      const planTimelineDemands = expandPlanSupplyDemands(
-        effectivePlanSupplyInputs,
-        planModel,
-      ).map((point): DemandInput => ({
-        id: point.demandId,
-        customerId: point.customerId,
-        warehouseId: point.warehouseId,
-        productId: point.productId,
-        demandDate: point.demandDate,
-        quantityTon: point.bufferedQtyTon,
-        safetyStockRatio: 0,
-      }))
-      const historicalPlanDemands = planTimelineDemands.filter((demand) => demand.demandDate < runDate)
-      const effectiveBaseline = replayEffectiveInventoryBaseline({
-        runDate,
-        inventories: datedInventoryInputs,
-        shipments: rawShipmentInputs,
-        historicalOrders,
-        historicalPlanDemands,
-      })
-      const planDemands = planTimelineDemands.filter((demand) => demand.demandDate >= runDate)
-      // An absent current snapshot means inbound supply is unknown. Keep the
-      // calculation run and its missing-data alerts so first-time setup remains
-      // usable, but do not turn unknown inbound into zero and persist definite
-      // allocations, shortages, or replenishment requirements. A current
-      // snapshot with zero lines is an explicit empty snapshot and calculates
-      // normally.
-      const result = calculateAllocationPlan(hasCurrentShipmentSnapshot ? {
-        today: runDate,
-        params,
-        demands: planDemands.filter((demand) => transitKnownForProduct(demand.productId)),
-        customerOrders: customerOrderInputs.filter((order) => transitKnownForProduct(order.productId)),
-        inventories: effectiveBaseline.inventories.filter((inventory) => transitKnownForProduct(inventory.productId)),
-        shipments: effectiveBaseline.shipments,
-        consumptionRates,
-      } : {
-        today: runDate,
-        params,
-        demands: [],
-        customerOrders: [],
-        inventories: [],
-        shipments: [],
-        consumptionRates: new Map(),
-      })
+      const { result } = calculateProjectionForModel(projectionInputs, planModel)
       resultsByModel.set(planModel, result)
 
       for (const allocation of result.allocations) {
@@ -604,4 +318,9 @@ export async function runCalculation(pool: Queryable, options: RunCalculationOpt
     })
     return { calculationRunId: runId, coverage, result, resultsByModel: Object.fromEntries(resultsByModel) }
   })
+}
+
+/** Formal calculation is shared state and must never inherit a request-local preview. */
+export function runCalculation(pool: Queryable, options: RunCalculationOptions) {
+  return runWithoutPersonalPlanView(() => runCalculationWithoutPersonalView(pool, options))
 }

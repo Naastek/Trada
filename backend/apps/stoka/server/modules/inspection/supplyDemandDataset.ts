@@ -1,12 +1,15 @@
+import { feishuInventoriesSql, feishuShipmentSnapshotsSql } from '../feishuSheets/feishuSourceSql.js'
 import { addDays, dateOnly, daysBetween } from '../../shared/dates.js'
 import { toNumber } from '../../shared/numbers.js'
 import type { Queryable } from '../../shared/types.js'
 import { listOrderCoverageInputs } from '../actualPickup/actualPickupService.js'
 import { getCalculationFreshness } from '../calculation/calculationFreshness.js'
+import { calculateReadOnlyProjection } from '../calculation/readOnlyCalculation.js'
 import {
   expandPlanSupplyDemands,
   listPlanSupplyInputs,
 } from '../customerPlan/customerPlanService.js'
+import { personalPlanViewIdentity } from '../customerPlan/personalPlanView.js'
 import { getConsumptionRateDetails } from '../inventory/inventoryService.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
 import { weeklyShipmentSupplySql } from '../shipment/shipmentScheduleSupply.js'
@@ -215,6 +218,7 @@ export async function loadSupplyDemandDataset(
   businessDate: string,
 ): Promise<SupplyDemandDataset> {
   const readAt = new Date().toISOString()
+  const isPersonalPlanView = Boolean(personalPlanViewIdentity())
   const productParams: unknown[] = []
   const productClauses = ["p.status = 'active'"]
   addInFilter(productParams, productClauses, 'p.id', query.productIds)
@@ -264,7 +268,7 @@ export async function loadSupplyDemandDataset(
               i.allocated_qty_ton, i.frozen_qty_ton,
               to_char(i.balance_date, 'YYYY-MM-DD') as balance_date,
               i.update_source, i.update_time
-       from inventories i
+       from ${feishuInventoriesSql()} i
        where ${inventoryClauses.join(' and ')}
        order by i.warehouse_id, i.product_id, i.update_time, i.id`,
       inventoryParams,
@@ -272,7 +276,7 @@ export async function loadSupplyDemandDataset(
     : { rows: [] as InventoryRow[] }
   const shipmentSnapshotResult = await pool.query<{ id: string }>(
     `select id
-     from shipment_schedule_snapshots
+     from ${feishuShipmentSnapshotsSql()} shipment_schedule_snapshots
      where is_current = true
      limit 1`,
   )
@@ -530,14 +534,19 @@ export async function loadSupplyDemandDataset(
     })
   }
 
-  const alertParams: unknown[] = [query.planModel, query.from, query.to]
+  const freshness = await getCalculationFreshness(pool)
+  const personalProjection = isPersonalPlanView
+    ? await calculateReadOnlyProjection(pool, { today: businessDate, planModel: query.planModel })
+    : null
+  const alertParams: unknown[] = [query.planModel, query.from, query.to, freshness.calculationRunId]
   const alertClauses = [
     'a.plan_model = $1',
     '(a.affected_date is null or a.affected_date between $2 and $3)',
+    'a.calculation_run_id = $4',
   ]
   addInFilter(alertParams, alertClauses, 'a.product_id', products.rows.map((product) => product.id))
   addInFilter(alertParams, alertClauses, 'a.warehouse_id', warehouses.rows.map((warehouse) => warehouse.id))
-  const alertRows = products.rows.length && warehouses.rows.length
+  const alertRows = !isPersonalPlanView && freshness.status === 'current' && products.rows.length && warehouses.rows.length
     ? await pool.query<AlertRow>(
       `select a.id, a.calculation_run_id, a.alert_type, a.risk_level, a.customer_id,
               a.warehouse_id, a.product_id, a.affected_qty_ton,
@@ -549,7 +558,26 @@ export async function loadSupplyDemandDataset(
       alertParams,
     )
     : { rows: [] as AlertRow[] }
-  const alertCustomerIds = [...new Set(alertRows.rows.flatMap((alert) => (
+  const effectiveAlertRows: AlertRow[] = personalProjection
+    ? personalProjection.result.alerts.flatMap((alert, index) => (
+        alert.productId && alert.warehouseId ? [{
+          id: `personal-${index}`,
+          calculation_run_id: null,
+          alert_type: alert.alertType,
+          risk_level: alert.riskLevel,
+          customer_id: alert.customerId,
+          warehouse_id: alert.warehouseId,
+          product_id: alert.productId,
+          affected_qty_ton: alert.affectedQtyTon === null ? null : String(alert.affectedQtyTon),
+          affected_date: alert.affectedDate,
+          reason: alert.reason,
+          suggested_action: alert.suggestedAction,
+          owner: null,
+          status: 'open',
+        }] : []
+      ))
+    : alertRows.rows
+  const alertCustomerIds = [...new Set(effectiveAlertRows.flatMap((alert) => (
     alert.customer_id && customerAllowed(alert.customer_id, customerScope) ? [alert.customer_id] : []
   )))]
   const missingAlertCustomerIds = alertCustomerIds.filter((customerId) => !customerNameById.has(customerId))
@@ -564,7 +592,7 @@ export async function loadSupplyDemandDataset(
     for (const customer of alertCustomers.rows) customerNameById.set(customer.id, customer.customer_name)
   }
   const alerts: SupplyDemandAlert[] = []
-  for (const alert of alertRows.rows) {
+  for (const alert of effectiveAlertRows) {
     if (alert.customer_id && !customerAllowed(alert.customer_id, customerScope)) continue
     const affectedDate = validDate(alert.affected_date)
     if (affectedDate !== null && (affectedDate < query.from || affectedDate > query.to)) continue
@@ -861,14 +889,18 @@ export async function loadSupplyDemandDataset(
   publicRows.sort((left, right) => left.rowKey.localeCompare(right.rowKey))
   alerts.sort((left, right) => left.rowKey.localeCompare(right.rowKey) || (left.affectedDate ?? '').localeCompare(right.affectedDate ?? '') || left.id.localeCompare(right.id))
   sources.sort(compareSources)
-  const freshness = await getCalculationFreshness(pool)
+  const responseFreshness = isPersonalPlanView
+    ? { status: 'current' as const, message: null }
+    : { status: freshness.status, message: freshness.message }
   return {
     businessDate,
     readAt,
     planModel: query.planModel,
-    calculationFreshness: { status: freshness.status, message: freshness.message },
-    calculationRunId: freshness.calculationRunId,
-    calculatedAt: timestamp(freshness.asOf),
+    isPersonalView: isPersonalPlanView,
+    readOnly: isPersonalPlanView,
+    calculationFreshness: responseFreshness,
+    calculationRunId: isPersonalPlanView ? null : freshness.calculationRunId,
+    calculatedAt: isPersonalPlanView ? null : timestamp(freshness.asOf),
     periods,
     rows: publicRows,
     alerts,

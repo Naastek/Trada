@@ -1,3 +1,5 @@
+import { logOperation } from '../operationLog/operationLogService.js'
+import { upsertInventory } from '../inventory/inventoryService.js'
 import { createHash, randomBytes } from 'node:crypto'
 import type { Queryable } from '../../shared/types.js'
 import { isTransactionCapablePool } from '../../shared/transactions.js'
@@ -56,8 +58,15 @@ function sameContext(a: Context, b: Context) {
  * shipment snapshot. Include empty buckets so concurrent first inserts are safe. */
 async function lockContext(client: Queryable, context: Context, runtime: FeishuInventoryRuntime) {
   const productIds = [...new Set(Object.values(context.template.sheetProductMappings))].sort()
-  const warehouseIds = [...new Set(Object.values(context.template.warehouseMappings).filter((value): value is string => !!value))].sort()
-  for (const warehouseId of warehouseIds) for (const productId of productIds) await lockInventoryBucket(client, warehouseId, productId)
+  const activeWarehouses = await client.query("select id from warehouses where status = 'active' order by id")
+  const warehouseIds = [...new Set(activeWarehouses.rows.map((row) => String(row.id)))].sort()
+  const existing = await client.query('select warehouse_id, product_id from inventories order by warehouse_id, product_id')
+  const bucketKeys = new Set(existing.rows.map((row) => `${row.warehouse_id}|${row.product_id}`))
+  for (const warehouseId of warehouseIds) for (const productId of productIds) bucketKeys.add(`${warehouseId}|${productId}`)
+  for (const key of [...bucketKeys].sort()) {
+    const [warehouseId, productId] = key.split('|')
+    await lockInventoryBucket(client, warehouseId, productId)
+  }
   await lockWeeklySnapshot(client)
   await client.query('select id from feishu_inventory_settings where id = $1 for update', [context.settings.id])
   if (context.legacyTemplateId) {
@@ -71,15 +80,11 @@ async function lockContext(client: Queryable, context: Context, runtime: FeishuI
   for (const id of warehouseIds) await client.query('select id from warehouses where id = $1 for update', [id])
 }
 
-async function stockState(pool: Queryable, template: InventoryImportTemplate) {
-  const pairs: unknown[] = []
-  for (const warehouseId of [...new Set(Object.values(template.warehouseMappings).filter((value): value is string => !!value))].sort()) {
-    for (const productId of [...new Set(Object.values(template.sheetProductMappings))].sort()) {
-      const rows = await pool.query('select * from inventories where warehouse_id = $1 and product_id = $2 order by id', [warehouseId, productId])
-      pairs.push({ warehouseId, productId, rows: rows.rows })
-    }
-  }
-  return digest(pairs)
+async function stockState(pool: Queryable) {
+  // Missing/obsolete mappings participate in preview consistency too.
+  const rows = await pool.query('select * from inventories order by id')
+  const warehouses = await pool.query("select id from warehouses where status = 'active' order by id")
+  return digest({ rows: rows.rows, warehouses: warehouses.rows })
 }
 
 async function readWorkbook(pool: Queryable, runtime: FeishuInventoryRuntime) {
@@ -104,7 +109,7 @@ async function parsePreview(pool: Queryable, context: Context, workbook: FeishuS
   // inputs for collecting additional errors and can never authorize a token.
   const minDate = sources.map((s) => s.transitDate).sort()[0] ?? '2000-01-01'
   const inventory = await parseInventoryTemplateWorkbook(pool, prepared.buffer, {
-    templateId: context.template.id, balanceDate: minDate,
+    templateId: context.template.id, balanceDate: minDate, sourceOnly: true,
     sheetDates: Object.fromEntries(sources.map((s) => [s.sheetName, s.inventoryDate!])),
   }, context.template)
   const transit = await parseShipmentWorkbook(pool, prepared.buffer, {
@@ -114,16 +119,25 @@ async function parsePreview(pool: Queryable, context: Context, workbook: FeishuS
   errors.push(...transit.errors.map((e) => ({ sheetName: e.sheetName, rowNumber: e.rowNumber, dataType: 'transit' as const, message: e.message })))
   if (!inventory.parsedRows.length) errors.push({ sheetName: '', dataType: 'inventory', message: '没有可更新的库存行，请核对工作表和匹配设置' })
   const current = await currentSnapshotId(pool, true)
-  for (const source of olderShipmentSources(sources, current)) errors.push({ sheetName: source.sheetName, dataType: 'date', message: '船期更新日期早于该产品当前生效日期，不能回退预测' })
+  for (const source of olderShipmentSources(sources, current?.id === context.settings.last_snapshot_id ? current : null)) errors.push({ sheetName: source.sheetName, dataType: 'date', message: '船期更新日期早于该产品当前生效日期，不能回退预测' })
   const inventoryRows = inventory.parsedRows.map((row) => {
     const previousDate = shipmentDateText(row.master.balance_date)
-    if (previousDate && row.balanceDate && previousDate > row.balanceDate) errors.push({ sheetName: row.sheetName ?? '', rowNumber: row.rowNumber, dataType: 'date', message: '库存日期早于该仓库产品现有库存日期，不能覆盖较新库存' })
+    if (previousDate && row.balanceDate && previousDate > row.balanceDate && row.master.update_source === 'feishu_sheets' && row.master.source_snapshot_id === context.settings.last_snapshot_id) errors.push({ sheetName: row.sheetName ?? '', rowNumber: row.rowNumber, dataType: 'date', message: '库存日期早于该仓库产品现有库存日期，不能覆盖较新库存' })
     const quantity = row.quantityTon ?? 0
     const previous = row.master.on_hand_qty_ton === null ? null : Number(row.master.on_hand_qty_ton)
     return { sheetName: row.sheetName ?? '', rowNumber: row.rowNumber, warehouseName: row.master.warehouse_name, productName: row.master.product_name,
       previousQuantityTon: previous === null ? null : toFixedTon(previous), quantityTon: toFixedTon(quantity), balanceDate: row.balanceDate!, previousBalanceDate: previousDate,
       changeTon: toFixedTon(quantity - (previous ?? 0)), status: previous === null ? 'new' as const : previous !== quantity || previousDate !== row.balanceDate ? 'changed' as const : 'unchanged' as const }
   })
+  const presentKeys = new Set(inventory.parsedRows.map((row) => `${row.master.warehouse_id}|${row.master.product_id}`))
+  const oldStock = await pool.query(`select i.*, w.warehouse_name, p.product_name from inventories i
+    join warehouses w on w.id = i.warehouse_id join products p on p.id = i.product_id
+    where i.status = 'normal' order by i.warehouse_id, i.product_id, i.id`)
+  const removedInventoryRows = oldStock.rows.filter((row) => !presentKeys.has(`${row.warehouse_id}|${row.product_id}`) && row.update_source !== 'feishu_sheets_absent').map((row) => ({
+    id: String(row.id), warehouseId: String(row.warehouse_id), productId: String(row.product_id),
+    warehouseName: String(row.warehouse_name), productName: String(row.product_name),
+    previousQuantityTon: toFixedTon(Number(row.on_hand_qty_ton)), previousBalanceDate: shipmentDateText(row.balance_date),
+  }))
   const previousLines = await pool.query(`select line.*, p.product_name, w.warehouse_name from shipment_schedule_lines line
     join products p on p.id = line.product_id join warehouses w on w.id = line.target_warehouse_id where line.snapshot_id = $1`, [current?.id ?? null])
   function lineKey(p: string, w: string, y: number, week: number) { return `${p}|${w}|${y}|${week}` }
@@ -148,10 +162,10 @@ async function parsePreview(pool: Queryable, context: Context, workbook: FeishuS
       inventoryTotalTon: sum(stockRows), transitTotalTon: sum(arrivalRows), inventoryRows: stockRows.length, transitRows: arrivalRows.length }
   })
   const summary = { inventoryRows: inventoryRows.length, inventoryChangedRows: inventoryRows.filter((r) => r.status !== 'unchanged').length, inventoryZeroRows: inventoryRows.filter((r) => Number(r.quantityTon) === 0).length,
-    transitRows: transitRows.length, transitTotalTon: sum(transitRows), inventoryTotalTon: sum(inventoryRows), removedTransitRows: removedTransitRows.length, errorCount: errors.length }
+    transitRows: transitRows.length, transitTotalTon: sum(transitRows), inventoryTotalTon: sum(inventoryRows), removedTransitRows: removedTransitRows.length, removedInventoryRows: removedInventoryRows.length, errorCount: errors.length }
   const response = { sourceTitle: workbook.title, sourceUrl: workbook.sourceUrl, readAt, expiresAt: null as string | null, sourceRevision: workbook.revision, templateName: context.template.name,
-    summary, sheets, inventoryRows, transitRows, removedTransitRows, errors }
-  return { response, inventory, transit, adapterFileSha256: createHash('sha256').update(prepared.buffer).digest('hex'), currentId: current?.id ?? null, inventoryDigest: await stockState(pool, context.template) }
+    summary, sheets, inventoryRows, transitRows, removedTransitRows, removedInventoryRows, errors }
+  return { response, inventory, transit, adapterFileSha256: createHash('sha256').update(prepared.buffer).digest('hex'), currentId: current?.id ?? null, inventoryDigest: await stockState(pool) }
 }
 
 export async function previewFeishuInventory(pool: Queryable, actorId: string | undefined, runtime: FeishuInventoryRuntime) {
@@ -190,6 +204,57 @@ export async function prepareFeishuInventoryConfirmation(pool: Queryable, actorI
   return { ...read, actorId, token, runtime }
 }
 
+/**
+ * The daily job deliberately uses the same read, lock, validation and write
+ * path as an operator confirmation.  It has no browser preview token because
+ * there is no human approval interval to protect; all source and local-state
+ * checks still run inside the mutation transaction before any data is written.
+ */
+export async function prepareScheduledFeishuInventorySync(pool: Queryable, runtime: FeishuInventoryRuntime) {
+  return { ...await readWorkbook(pool, runtime), runtime }
+}
+
+async function persistConfirmedFeishuInventory(
+  client: Queryable,
+  actorId: string | undefined,
+  prepared: Pick<Awaited<ReturnType<typeof prepareFeishuInventoryConfirmation>>, 'context' | 'workbook' | 'readAt' | 'runtime'>,
+  parsed: Awaited<ReturnType<typeof parsePreview>>,
+) {
+  const { context, workbook, readAt, runtime } = prepared
+  // Keep the legacy file hash tied to the actual XLSX adapter bytes. The original
+  // Feishu source and its canonical digest remain in sourceDocument and receipts.
+  const snapshotId = await persistShipmentWorkbook(client, actorId, parsed.transit, parsed.currentId, { fileSha256: parsed.adapterFileSha256, dateBaselineSnapshotId: context.settings.last_snapshot_id,
+    sourceDocument: { kind: 'feishu_sheets', title: workbook.title, spreadsheetToken: workbook.spreadsheetToken, sourceUrl: workbook.sourceUrl, revision: workbook.revision, readAt, sha256: feishuWorkbookDigest(workbook) } })
+  // Keep old evidence, but retire every old active balance before writing this
+  // full batch. Source rows reuse their stable inventory IDs via parsed masters.
+  const priorRows = await client.query("select id, warehouse_id, product_id from inventories where status = 'normal' order by id")
+  const priorIds = new Map(priorRows.rows.map((row) => [`${row.warehouse_id}|${row.product_id}`, row.id]))
+  await client.query("update inventories set status = 'retired', updated_at = now() where status = 'normal'")
+  for (const row of parsed.inventory.parsedRows) row.master.status = 'normal'
+  await persistParsedInventory(client, actorId, parsed.inventory, 'feishu_sheets', snapshotId)
+  const presentKeys = new Set(parsed.inventory.parsedRows.map((row) => `${row.master.warehouse_id}|${row.master.product_id}`))
+  const warehouses = await client.query("select id from warehouses where status = 'active' order by id")
+  // A complete mapped SKU sheet is also evidence of absent warehouses. Record
+  // that explicit zero with the sheet's date, never with an old local date.
+  for (const source of parsed.response.sheets) {
+    if (!source.inventoryDate) continue
+    for (const warehouse of warehouses.rows) {
+      if (presentKeys.has(`${warehouse.id}|${source.productId}`)) continue
+      await upsertInventory(client, actorId, {
+        id: priorIds.get(`${warehouse.id}|${source.productId}`),
+        warehouseId: warehouse.id, productId: source.productId, onHandQtyTon: 0,
+        allocatedQtyTon: 0, frozenQtyTon: 0, safetyStockQtyTon: 0,
+        balanceDate: source.inventoryDate, updateSource: 'feishu_sheets_absent', sourceSnapshotId: snapshotId,
+        snapshotReason: '本次完整飞书工作表中没有该仓库',
+      }, { skipOperationLog: true, assumeInventoryBucketLocked: true })
+    }
+  }
+  await logOperation(client, { userId: actorId, actionType: 'feishu_inventory_replace', objectType: 'shipment_schedule_snapshot', objectId: snapshotId,
+    newValue: { sourceSnapshotId: snapshotId, inventoryRows: parsed.response.summary.inventoryRows, retiredInventoryIds: parsed.response.removedInventoryRows.map((row) => row.id) } })
+  await client.query("update feishu_inventory_settings set last_sync_at = now(), last_sync_status = 'success', last_sync_error = null, last_snapshot_id = $1 where id = $2 and revision = $3", [snapshotId, context.settings.id, context.settings.revision])
+  return { summary: parsed.response.summary, snapshotId, status: await getFeishuInventorySettings(client, runtime) }
+}
+
 /** Must run inside withAutomaticCalculation: token, stock, arrivals, audit,
  * success status and derived calculation commit or roll back together. */
 export async function confirmFeishuInventory(client: Queryable, actorId: string | undefined, prepared: Awaited<ReturnType<typeof prepareFeishuInventoryConfirmation>>) {
@@ -205,11 +270,19 @@ export async function confirmFeishuInventory(client: Queryable, actorId: string 
   [tokenHash(prepared.token), actorId, context.settings.revision, context.credentialsDigest, feishuWorkbookDigest(workbook), workbook.revision,
     feishuInventorySourceRulesDigest(context.sourceRules), parsed.inventoryDigest, parsed.currentId])
   if (!receipt.rows[0]) badRequest('预览后库存或在途已变化，或预览已过期，请重新读取')
-  // Keep the legacy file hash tied to the actual XLSX adapter bytes. The original
-  // Feishu source and its canonical digest remain in sourceDocument and receipts.
-  const snapshotId = await persistShipmentWorkbook(client, actorId, parsed.transit, parsed.currentId, { fileSha256: parsed.adapterFileSha256,
-    sourceDocument: { kind: 'feishu_sheets', title: workbook.title, spreadsheetToken: workbook.spreadsheetToken, sourceUrl: workbook.sourceUrl, revision: workbook.revision, readAt, sha256: feishuWorkbookDigest(workbook) } })
-  await persistParsedInventory(client, actorId, parsed.inventory, 'feishu_sheets')
-  await client.query("update feishu_inventory_settings set last_sync_at = now(), last_sync_status = 'success', last_sync_error = null, last_snapshot_id = $1 where id = $2 and revision = $3", [snapshotId, context.settings.id, context.settings.revision])
-  return { summary: parsed.response.summary, snapshotId, status: await getFeishuInventorySettings(client, runtime) }
+  return persistConfirmedFeishuInventory(client, actorId, prepared, parsed)
+}
+
+/** Must run inside the scheduler's calculation transaction. */
+export async function confirmScheduledFeishuInventorySync(
+  client: Queryable,
+  prepared: Awaited<ReturnType<typeof prepareScheduledFeishuInventorySync>>,
+) {
+  const { context, workbook, readAt, runtime } = prepared
+  await lockContext(client, context, runtime)
+  const parsed = await parsePreview(client, context, workbook, readAt)
+  if (parsed.response.errors.length) {
+    badRequestWithDetails('飞书数据存在错误，尚未更新库存与在途', { errors: parsed.response.errors })
+  }
+  return persistConfirmedFeishuInventory(client, undefined, prepared, parsed)
 }

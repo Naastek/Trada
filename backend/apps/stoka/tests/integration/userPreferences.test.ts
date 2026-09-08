@@ -4,6 +4,8 @@ import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import { seedDatabase } from '../../server/db/seed'
 import { createSeededTestApp } from '../fixtures/testApp'
+import { createCurrentFeishuPlanFixture, installCurrentFeishuTestSource } from '../fixtures/feishuSource'
+import { installCurrentFeishuInventorySource } from '../fixtures/feishuInventorySource'
 
 async function login(app: Parameters<typeof request.agent>[0], username: string, password: string) {
   const agent = request.agent(app)
@@ -459,38 +461,37 @@ describe('user customer preferences', () => {
       (id, snapshot_date, schedule_year, template_id, template_name, template_rules, file_sha256, is_current, confirmed_by)
       values ('SCOPE-EMPTY-SCHEDULE', '2026-05-31', 2026, 'INV-IMPORT-TPL-AASTAR',
         'Scope empty schedule', '{}'::jsonb, 'fixture-scope-empty', true, 'USER-ADMIN')`)
+    await installCurrentFeishuInventorySource(pool, {
+      snapshotId: 'SCOPE-EMPTY-SCHEDULE',
+      snapshotDate: '2026-05-31',
+      inventoryIds: ['INV-SCOPE-001', 'INV-SCOPE-002'],
+    })
 
     await admin
       .put('/api/user-preferences/customer-scope')
       .send({ userId: 'USER-JESSIE', customerIds: ['CUST-001'] })
       .expect(200)
 
-    await admin
-      .post('/api/customer-plans')
-      .send({
+    const source = await installCurrentFeishuTestSource(pool)
+    await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
         id: 'PLAN-SCOPE-CUST-001',
         customerId: 'CUST-001',
         productId: 'SKU-001',
         planStartDate: '2026-06-20',
         planEndDate: '2026-06-20',
-        totalQtyTon: 16,
-        planningBufferPct: 100,
-        splits: [{ warehouseId: 'WH-001', splitQtyTon: 16 }],
-      })
-      .expect(201)
-    await admin
-      .post('/api/customer-plans')
-      .send({
+        totalBoxQty: 1000,
+        splits: [{ warehouseId: 'WH-001', splitBoxQty: 1000 }],
+      }, 'rec-scope-cust-001')
+    await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
         id: 'PLAN-SCOPE-CUST-002',
         customerId: 'CUST-002',
         productId: 'SKU-002',
         planStartDate: '2026-06-20',
         planEndDate: '2026-06-20',
-        totalQtyTon: 16,
-        planningBufferPct: 100,
-        splits: [{ warehouseId: 'WH-001', splitQtyTon: 16 }],
-      })
-      .expect(201)
+        totalBoxQty: 1000,
+        splits: [{ warehouseId: 'WH-001', splitBoxQty: 1000 }],
+      }, 'rec-scope-cust-002')
+    await admin.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
     await pool.query(
       `insert into alerts
         (id, alert_type, risk_level, warehouse_id, product_id, affected_qty_ton, affected_date, reason, suggested_action, status)
@@ -504,8 +505,7 @@ describe('user customer preferences', () => {
     const plans = await planner.get('/api/customer-plans').expect(200)
     expect(plans.body.rows.map((row: { id: string }) => row.id)).toEqual(['PLAN-SCOPE-CUST-001'])
 
-    const templates = await planner.get('/api/customer-plan-split-templates').expect(200)
-    expect(templates.body.rows.map((row: { customerId: string }) => row.customerId)).toEqual(['CUST-001'])
+    await planner.get('/api/customer-plan-split-templates').expect(410)
 
     await planner
       .post('/api/customer-plans')
@@ -519,12 +519,7 @@ describe('user customer preferences', () => {
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 16 }],
       })
-      .expect(403)
-
-    const adminTemplates = await admin.get('/api/customer-plan-split-templates').expect(200)
-    const outOfScopeTemplate = adminTemplates.body.rows.find((row: { customerId: string }) => row.customerId === 'CUST-002')
-    expect(outOfScopeTemplate).toBeTruthy()
-    await planner.delete(`/api/customer-plan-split-templates/${outOfScopeTemplate.id}`).expect(403)
+      .expect(410)
 
     await planner.patch('/api/product-customer-bindings/PCB-SKU-002-CUST-002').send({}).expect(403)
     await planner.delete('/api/product-customer-bindings/PCB-SKU-002-CUST-002').expect(403)

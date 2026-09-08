@@ -344,6 +344,8 @@
    SearchField sitting next to either in a toolbar row lines up without any
    app-level height override. */
 .trada-search-field {
+  /* Keep the absolute screen-reader label inside this scroll surface. */
+  position: relative;
   min-width: min(260px, 100%);
   min-height: var(--trada-control-height, 32px);
   display: inline-flex;

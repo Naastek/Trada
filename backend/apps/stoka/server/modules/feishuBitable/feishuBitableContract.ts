@@ -1,5 +1,37 @@
+import { createHash } from 'node:crypto'
+
 export const FEISHU_BITABLE_SETTING_ID = 'default'
 export const FEISHU_BITABLE_SOURCE = 'feishu_bitable'
+export const FEISHU_BITABLE_SOURCE_PATTERN = `${FEISHU_BITABLE_SOURCE}:%`
+
+/**
+ * A synchronized plan/order belongs to one concrete Bitable app, table and
+ * field/value mapping.
+ * Keeping that identity in the source marker lets every reader fail closed as
+ * soon as configuration switches, before the next successful synchronization
+ * retires rows from the previous source.
+ */
+export function feishuBitableSourceKey(appToken: unknown, tableId: unknown, mapping: unknown): string | null {
+  const normalizedAppToken = String(appToken ?? '').trim()
+  const normalizedTableId = String(tableId ?? '').trim()
+  if (!normalizedAppToken || !normalizedTableId) return null
+  const fingerprint = createHash('sha256')
+    .update(`${normalizedAppToken}\u0000${normalizedTableId}\u0000${canonicalJson(mapping)}`)
+    .digest('hex')
+  return `${FEISHU_BITABLE_SOURCE}:${fingerprint}`
+}
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
+  if (value && typeof value === 'object') {
+    return `{${Object.entries(value as Record<string, unknown>)
+      .filter(([, item]) => item !== undefined)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`)
+      .join(',')}}`
+  }
+  return JSON.stringify(value ?? null)
+}
 
 export const CAPABILITY_STATUSES = ['unconfigured', 'pending_verification', 'connected'] as const
 export type CapabilityStatus = (typeof CAPABILITY_STATUSES)[number]

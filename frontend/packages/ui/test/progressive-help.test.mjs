@@ -15,19 +15,9 @@ const persistentConstraints = new Map([
 
 // Exact-copy review records, not a file-wide exemption. Existing debt cannot grow.
 const summaryReviews = new Map([
-  ['frontend/apps/stoka/src/pages/entry/InventoryEffectiveDateModal.tsx:库存有效日期指该日结束时的盘点库存。例如，9 月 2 日晚的库存填写 9 月 2 日。每批最多修改 200 条。', {
-    kind: 'debt', owner: 'Stoka', reason: 'Existing mixed explanation and required batch limit',
-    exit: 'When this copy changes, move the example to HelpTip and keep the 200-row limit visible',
-  }],
-  ['frontend/apps/stoka/src/pages/entry/InventoryPage.tsx:尚未选择导入模板。请先管理模板并完成规则配置后再导入。', {
-    kind: 'constraint', owner: 'Stoka', reason: 'Missing template blocks importing', exit: 'Remove when this blocking state is retired',
-  }],
-  ['frontend/apps/stoka/src/pages/entry/InventoryPage.tsx:此模板不适用于“上传库存与在途”。统一导入要求 B 列仓库、C 列库存、D 列起在途、第 3 行开始、单位吨，并忽略合计行。', {
-    kind: 'debt', owner: 'Stoka', reason: 'Existing real blocker mixed with technical template structure',
-    exit: 'When this copy changes, keep the incompatible-template blocker and move template structure into the guide',
-  }],
-  ['frontend/apps/stoka/src/pages/entry/InventoryPage.tsx:逐条确认所选库存余量；共同原因会写入每条库存操作记录。', {
-    kind: 'constraint', owner: 'Stoka', reason: 'Explains the scope of the pending bulk write and audit reason', exit: 'Remove when bulk inventory editing is retired',
+  ['frontend/apps/stoka/src/pages/system/FeishuInventorySettings.tsx:更换来源链接后，需重新配置读取规则和映射。', {
+    kind: 'constraint', owner: 'Stoka', reason: 'Changing the saved source invalidates its current rules before the user saves',
+    exit: 'Remove when changing the source no longer clears its rules',
   }],
   ['frontend/apps/stoka/src/pages/workbench/ComponentDemoPage.tsx:汇总条：12用于显示换算、校验和导入摘要。', {
     kind: 'example', owner: 'Stoka', reason: 'User-opened component demonstration, not a business workspace explanation', exit: 'Remove when the component demo is retired',

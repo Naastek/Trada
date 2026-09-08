@@ -18,6 +18,7 @@ import {
   getFeishuInventorySettings,
   loadFeishuInventoryReader,
   recordFeishuInventorySyncResult,
+  saveFeishuInventoryConnection,
   saveFeishuInventorySettings,
   type FeishuInventoryRuntime,
 } from './feishuInventorySettings.js'
@@ -83,6 +84,16 @@ export function createFeishuInventoryRoutes(runtime: FeishuInventoryRuntime) {
     try {
       if (!request.currentUser) forbidden()
       await saveFeishuInventorySettings(request.pool, request.currentUser.id, request.body ?? {})
+      response.json(await getFeishuInventorySettings(request.pool, runtime))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.put('/feishu-inventory/connection', ...manageInventorySource, async (request, response, next) => {
+    try {
+      if (!request.currentUser) forbidden()
+      await saveFeishuInventoryConnection(request.pool, request.currentUser.id, request.body ?? {})
       response.json(await getFeishuInventorySettings(request.pool, runtime))
     } catch (error) {
       next(error)

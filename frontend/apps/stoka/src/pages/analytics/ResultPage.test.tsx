@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData } from '../../types'
 import { ResultPage } from './ResultPage'
+import { STOKA_DATA_CHANGED_EVENT } from '../../api/client'
 
 function jsonResponse(body: unknown) {
   return new Response(JSON.stringify(body), {
@@ -390,6 +391,15 @@ describe('ResultPage', () => {
     expect(dataRows[1]).toHaveTextContent('塔斯汀')
   })
 
+  it('keeps personal shortage projections read-only even for planners', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({ rows: [worklistRow], readOnly: true, isPersonalView: true }))
+    render(<ResultPage data={data} user={{ id: 'USER-PLANNER', username: 'planner', displayName: '计划员', role: 'planner' }} onOpenTrend={vi.fn()} onOpenShipments={vi.fn()} />)
+    const table = await screen.findByRole('table', { name: '补货优先级' })
+    expect(within(table).queryByRole('columnheader', { name: '处理' })).not.toBeInTheDocument()
+    expect(within(table).queryByRole('button', { name: /^编辑 / })).not.toBeInTheDocument()
+    expect(within(table).getByText('土维艺起酥油')).toBeInTheDocument()
+  })
+
   it('lets admin and planner users edit shortage owner and status from the worklist', async () => {
     const requests: Array<{ url: string; init?: RequestInit }> = []
     const toastMessages: string[] = []
@@ -475,7 +485,7 @@ describe('ResultPage', () => {
     const summary = await screen.findByRole('group', { name: '补货队列概览' })
     const table = screen.getAllByRole('table')[0]
     fail = true
-    act(() => window.dispatchEvent(new Event('focus')))
+    act(() => window.dispatchEvent(new CustomEvent(STOKA_DATA_CHANGED_EVENT, { detail: { reason: 'feishu-sync' } })))
     expect(await screen.findByRole('alert')).toHaveTextContent('刷新失败，当前显示上次结果，数据待确认')
     expect(screen.getByRole('group', { name: '补货队列概览' })).toBe(summary)
     expect(table.isConnected).toBe(true)

@@ -4,7 +4,7 @@ import request from 'supertest'
 import { describe, expect, it, vi } from 'vitest'
 import { createApp } from '../../server/createApp'
 import { createCustomerOrder, deleteCustomerOrder } from '../../server/modules/actualPickup/actualPickupService'
-import { deleteCustomerPlan } from '../../server/modules/customerPlan/customerPlanService'
+import { createCustomerPlan, deleteCustomerPlan } from '../../server/modules/customerPlan/customerPlanService'
 import type { Queryable, TransactionCapable, TransactionClient } from '../../server/shared/types'
 import { createTestPool } from '../fixtures/testDb'
 import { createListeningTestServer, createSeededTestApp } from '../fixtures/testApp'
@@ -121,14 +121,11 @@ describe('master data api', () => {
       .post('/api/product-customer-bindings')
       .send({ productId: 'SKU-PACKAGE-LOCK', customerId: 'CUST-001' })
       .expect(201)
-    await agent
-      .post('/api/customer-plans')
-      .send({
-        id: 'PLAN-PACKAGE-LOCK', customerId: 'CUST-001', productId: 'SKU-PACKAGE-LOCK',
-        planStartDate: '2026-06-01', planEndDate: '2026-06-01', totalQtyTon: 16,
-        splits: [{ warehouseId: 'WH-001', splitQtyTon: 16 }],
-      })
-      .expect(201)
+    await createCustomerPlan(pool, 'USER-ADMIN', {
+      id: 'PLAN-PACKAGE-LOCK', customerId: 'CUST-001', productId: 'SKU-PACKAGE-LOCK',
+      planStartDate: '2026-06-01', planEndDate: '2026-06-01', totalQtyTon: 16,
+      splits: [{ warehouseId: 'WH-001', splitQtyTon: 16 }],
+    })
 
     const packageUpdate = await agent.patch('/api/products/SKU-PACKAGE-LOCK').send({ packageUnit: '桶' }).expect(400)
     expect(packageUpdate.body.message).toContain('不能修改包装单位或每包装重量')
@@ -152,6 +149,38 @@ describe('master data api', () => {
     expect(productionLike.nestedConnect).not.toHaveBeenCalled()
   })
 
+  it('saves custom warehouse types and preserves identity and omitted metadata on updates', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    const created = await agent.post('/api/warehouses').send({
+      warehouseCode: 'TEST-CQ', warehouseName: ' 重庆仓 ', warehouseType: ' 自营仓 ', portName: null,
+    }).expect(201)
+    const id = created.body.row.id
+    expect(created.body.row).toMatchObject({ warehouseCode: 'TEST-CQ', warehouseName: '重庆仓', warehouseType: '自营仓', portName: '' })
+    await agent.patch(`/api/warehouses/${id}`).send({ status: 'inactive' }).expect(200)
+    expect((await pool.query('select * from warehouses where id = $1', [id])).rows[0]).toMatchObject({
+      id, warehouse_code: 'TEST-CQ', warehouse_name: '重庆仓', warehouse_type: '自营仓', status: 'inactive',
+    })
+    await agent.patch(`/api/warehouses/${id}`).send({ warehouseName: '重庆二仓', warehouseType: '中转仓' }).expect(200)
+    const listed = await agent.get('/api/warehouses').expect(200)
+    expect(listed.body.rows.find((row: { id: string }) => row.id === id)).toMatchObject({ id, warehouse_name: '重庆二仓', warehouse_type: '中转仓' })
+    const logs = await pool.query('select * from operation_logs where object_id = $1', [id])
+    expect(logs.rowCount).toBe(3)
+  })
+
+  it('rejects invalid warehouse names and types without overwriting a saved warehouse', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    const before = (await pool.query('select * from warehouses where id = $1', ['WH-001'])).rows[0]
+    for (const field of ['warehouseName', 'warehouseType']) {
+      for (const value of ['', '   ', {}, ['仓库'], '仓'.repeat(101)]) {
+        await agent.patch('/api/warehouses/WH-001').send({ [field]: value }).expect(400)
+        await agent.post('/api/warehouses').send({ warehouseName: '测试仓', warehouseType: '普通仓库', [field]: value }).expect(400)
+      }
+    }
+    expect((await pool.query('select * from warehouses where id = $1', ['WH-001'])).rows[0]).toEqual(before)
+  })
+
   it('creates product, customer, current supply relation and warehouse with logs', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
@@ -173,14 +202,14 @@ describe('master data api', () => {
       .send({
         id: 'WH-PORT-RULE',
         warehouseCode: '99-PORT-RULE',
-        warehouseName: '不应使用的仓库名',
+        warehouseName: '厦门仓',
         portName: '福建厦门港口',
-        warehouseType: '不应使用的类型',
+        warehouseType: '第三方仓',
       })
       .expect(201)
 
-    expect(warehouse.body.row.warehouseName).toBe('福建厦门仓')
-    expect(warehouse.body.row.warehouseType).toBe('星双耀港口大仓')
+    expect(warehouse.body.row.warehouseName).toBe('厦门仓')
+    expect(warehouse.body.row.warehouseType).toBe('第三方仓')
     const logs = await pool.query('select count(*)::int as count from operation_logs')
     expect(logs.rows[0].count).toBeGreaterThanOrEqual(4)
   })
@@ -544,7 +573,7 @@ describe('master data api', () => {
     expect(inactiveBinding.rowCount).toBe(1)
   })
 
-  it('updates product specs, customer details and warehouse port-derived fields', async () => {
+  it('updates product specs, customer details and explicit warehouse names', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -568,9 +597,9 @@ describe('master data api', () => {
 
     const warehouse = await agent
       .patch('/api/warehouses/WH-001')
-      .send({ warehouseName: '不应使用', portName: '浙江宁波' })
+      .send({ warehouseName: '宁波仓', portName: '浙江宁波' })
       .expect(200)
-    expect(warehouse.body.row.warehouseName).toBe('浙江宁波仓')
+    expect(warehouse.body.row.warehouseName).toBe('宁波仓')
     expect(warehouse.body.row.warehouseType).toBe('星双耀港口大仓')
 
     const logs = await pool.query(
@@ -596,18 +625,15 @@ describe('master data api', () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
-    await agent
-      .post('/api/customer-plans')
-      .send({
-        id: 'PLAN-SUPPLY-DELETE',
-        customerId: 'CUST-001',
-        productId: 'SKU-001',
-        planStartDate: '2026-06-01',
-        planEndDate: '2026-06-01',
-        totalQtyTon: 16,
-        splits: [{ warehouseId: 'WH-001', splitQtyTon: 16 }],
-      })
-      .expect(201)
+    await createCustomerPlan(pool, 'USER-ADMIN', {
+      id: 'PLAN-SUPPLY-DELETE',
+      customerId: 'CUST-001',
+      productId: 'SKU-001',
+      planStartDate: '2026-06-01',
+      planEndDate: '2026-06-01',
+      totalQtyTon: 16,
+      splits: [{ warehouseId: 'WH-001', splitQtyTon: 16 }],
+    })
 
     await agent.delete('/api/product-customer-bindings/PCB-SKU-001-CUST-001').expect(200)
 
@@ -772,18 +798,15 @@ describe('master data api', () => {
           portName: `已删计划港 ${scope}`,
         })
         .expect(201)
-      await agent
-        .post('/api/customer-plans')
-        .send({
-          id: planId,
-          customerId,
-          productId,
-          planStartDate: '2026-06-01',
-          planEndDate: '2026-06-01',
-          totalQtyTon: 16,
-          splits: [{ warehouseId, splitQtyTon: 16 }],
-        })
-        .expect(201)
+      await createCustomerPlan(pool, 'USER-ADMIN', {
+        id: planId,
+        customerId,
+        productId,
+        planStartDate: '2026-06-01',
+        planEndDate: '2026-06-01',
+        totalQtyTon: 16,
+        splits: [{ warehouseId, splitQtyTon: 16 }],
+      })
       await agent.delete(`/api/customer-plans/${planId}`).expect(410)
       await deleteCustomerPlan(pool, 'USER-ADMIN', planId)
 
@@ -864,7 +887,7 @@ describe('master data api', () => {
   })
 
   it('blocks product and warehouse deletion when business records still reference them', async () => {
-    const { app } = await createSeededTestApp()
+    const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
     await agent
@@ -875,18 +898,15 @@ describe('master data api', () => {
       .post('/api/product-customer-bindings')
       .send({ productId: 'SKU-HARD-BLOCK', customerId: 'CUST-001' })
       .expect(201)
-    await agent
-      .post('/api/customer-plans')
-      .send({
-        id: 'PLAN-HARD-BLOCK',
-        customerId: 'CUST-001',
-        productId: 'SKU-HARD-BLOCK',
-        planStartDate: '2026-06-01',
-        planEndDate: '2026-06-01',
-        totalQtyTon: 16,
-        splits: [{ warehouseId: 'WH-001', splitQtyTon: 16 }],
-      })
-      .expect(201)
+    await createCustomerPlan(pool, 'USER-ADMIN', {
+      id: 'PLAN-HARD-BLOCK',
+      customerId: 'CUST-001',
+      productId: 'SKU-HARD-BLOCK',
+      planStartDate: '2026-06-01',
+      planEndDate: '2026-06-01',
+      totalQtyTon: 16,
+      splits: [{ warehouseId: 'WH-001', splitQtyTon: 16 }],
+    })
 
     const productResponse = await agent.delete('/api/products/SKU-HARD-BLOCK/hard').expect(400)
     expect(productResponse.body.message).toContain('产品已有业务记录')

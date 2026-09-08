@@ -2,7 +2,7 @@ import type { Request } from 'express'
 import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
 import { badRequest } from '../../shared/errors.js'
 import { assertCanAccessCustomer, requireAuth, requirePermission, resolveCustomerIdFilter } from '../auth/permissions.js'
-import { getFullMatrix, getFullMatrixDetail, getSkuTrend, parsePlanScenario } from './inspectionService.js'
+import { getFullMatrix, getFullMatrixDetail, getSkuTrend } from './inspectionService.js'
 import { createSupplyDemandTableRoutes } from './supplyDemandTableRoutes.js'
 
 async function scopedQuery(request: Request) {
@@ -13,14 +13,9 @@ async function scopedQuery(request: Request) {
   const customerIds = await resolveCustomerIdFilter(request.pool, request.currentUser, query.customerIds)
   if (customerIds) query.customerIds = customerIds
   else delete query.customerIds
-  const planScenario = parsePlanScenario(query.planScenario, { includeBaseline: true })
-  for (const customerId of Object.keys(planScenario)) {
-    // 与其它 inspection 客户筛选相同，先按当前用户范围拒绝越权目标。
-    await assertCanAccessCustomer(request.pool, request.currentUser, customerId)
-    const customer = await request.pool.query('select 1 from customers where id = $1', [customerId])
-    if (customer.rowCount === 0) badRequest('计划推演客户不存在')
+  if (query.planScenario !== undefined) {
+    badRequest('旧计划推演参数已停用，请重新打开计划放大设置')
   }
-  query.planScenario = planScenario
   return query
 }
 

@@ -14,7 +14,9 @@ import { logOperation } from '../operationLog/operationLogService.js'
 import { nonNegativeNumeric12Scale3, planningBufferPercent, positiveNumeric12Scale3, requiredCalendarDate } from '../shared/inputValidation.js'
 import { allocateRoundedProductQuantities, resolveProductQuantity } from '../shared/productQuantity.js'
 import { assertExpectedProductPackaging } from '../shared/productPackaging.js'
+import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
 import { planPackageShareInRange } from './planPackageSchedule.js'
+import { effectivePlanAmplification, loadEffectivePlanAmplifications } from './personalPlanView.js'
 
 const postgresInt32Maximum = 2_147_483_647
 
@@ -543,8 +545,10 @@ export async function listCustomerPlans(
   filters: Record<string, unknown>,
   options: { amplificationOverrides?: ReadonlyMap<string, string | number> } = {},
 ) {
-  const clauses = ["p.status <> 'deleted'"]
-  const params: unknown[] = []
+  const { plans: currentPlanSource, orders: currentOrderSource } = await loadCurrentFeishuSourceKeys(pool)
+  const effectiveAmplifications = await loadEffectivePlanAmplifications(pool, currentPlanSource)
+  const clauses = ["p.status <> 'deleted'", 'p.source = $1', 'p.feishu_record_id is not null']
+  const params: unknown[] = [currentPlanSource]
   if (Array.isArray(filters.planIds)) {
     if (filters.planIds.length === 0) return []
     const placeholders = filters.planIds.map((id) => { params.push(String(id)); return `$${params.length}` })
@@ -567,7 +571,7 @@ export async function listCustomerPlans(
       clauses.push(`p.customer_id in (${placeholders})`)
     }
   }
-  const plans = await pool.query<CustomerPlanRow>(
+  const planResult = await pool.query<CustomerPlanRow>(
     `select p.*, product.box_weight_kg as package_weight_kg
      from customer_plans p
      left join products product on product.id = p.product_id
@@ -575,8 +579,9 @@ export async function listCustomerPlans(
      order by p.plan_start_date desc, p.created_at desc`,
     params,
   )
-  if (plans.rows.length === 0) return []
-  const planIds = plans.rows.map((row) => row.id)
+  const plans = planResult.rows
+  if (plans.length === 0) return []
+  const planIds = plans.map((row) => row.id)
   const planPlaceholders = planIds.map((_, index) => `$${index + 1}`).join(', ')
   const splitResult = await pool.query<CustomerPlanSplitRow>(
     `select *
@@ -602,15 +607,18 @@ export async function listCustomerPlans(
       and ap.product_id = s.product_id
       and ap.warehouse_id = s.warehouse_id
       and ap.status = 'posted'
+      and ap.source = $${planIds.length + 1}
+      and ap.feishu_record_id is not null
       and ap.outbound_date >= p.plan_start_date
       and ap.outbound_date <= p.plan_end_date
      where p.id in (${planPlaceholders})
      group by p.id`,
-    planIds,
+    [...planIds, currentOrderSource],
   )
   const orderedByPlan = new Map(orderedTotals.rows.map((row) => [row.plan_id, toNumber(row.ordered_qty)]))
-  return plans.rows.map((row) => {
-    const amplificationPct = options.amplificationOverrides?.get(row.id) ?? Number(row.amplification_pct)
+  return plans.map((row) => {
+    const amplificationPct = options.amplificationOverrides?.get(row.id)
+      ?? effectivePlanAmplification(row.id, effectiveAmplifications)
     const splits = splitsByPlan.get(row.id) ?? []
     const planStartDate = dateOnly(row.plan_start_date)
     const planEndDate = dateOnly(row.plan_end_date)
@@ -771,8 +779,10 @@ export async function listPlanSupplyInputs(
     validOnly?: boolean
   },
 ): Promise<PlanSupplyInputRow[]> {
-  const params: unknown[] = [options.today]
-  const clauses = ["p.status = 'active'", 'p.plan_end_date >= $1', 's.split_qty_ton > 0']
+  const { plans: currentPlanSource } = await loadCurrentFeishuSourceKeys(pool)
+  const effectiveAmplifications = await loadEffectivePlanAmplifications(pool, currentPlanSource)
+  const params: unknown[] = [options.today, currentPlanSource]
+  const clauses = ["p.status = 'active'", 'p.plan_end_date >= $1', 's.split_qty_ton > 0', 'p.source = $2', 'p.feishu_record_id is not null']
   const addFilter = (column: string, value: unknown) => {
     if (typeof value !== 'string' || value.length === 0) return
     params.push(value)
@@ -876,7 +886,7 @@ export async function listPlanSupplyInputs(
       packageWeightKg: Number(row.box_weight_kg),
       // Historical reserve fields remain stored, but never contribute to runtime demand.
       bufferedQtyTon: toNumber(row.split_qty_ton),
-      amplificationPct: toNumber(row.amplification_pct),
+      amplificationPct: toNumber(effectivePlanAmplification(row.plan_id, effectiveAmplifications)),
       horizon,
       lifecycleStatus: derivePlanLifecycleStatus(lifecycle),
       remainingStartDate: remaining?.start ?? null,

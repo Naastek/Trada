@@ -1,3 +1,4 @@
+import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
 import { newDb } from 'pg-mem'
 import { describe, expect, it } from 'vitest'
 
@@ -31,11 +32,18 @@ async function createTestPool() {
        'inventory', 'I-1', 'WH-1', '2026-06-14', '2026-06-14', 300),
       ('ALLOC-FALLBACK', 'RUN-1', 'iso_week_linear', 'D-2', 'CUST-1', 'PROD-ALLOCATED',
        'inventory', 'I-2', 'WH-1', '2026-06-14', '2026-06-14', 12)`)
+  await pool.query(`insert into feishu_bitable_settings (id, bitable_app_token, plan_table_id, order_table_id)
+    values ('default', 'test-current-app', 'test-current-plans', 'test-current-orders')`)
+  const sources = await loadCurrentFeishuSourceKeys(pool)
+  await pool.query("update actual_pickups set source = $1, feishu_record_id = 'current-record' where id = 'ORDER-1'", [sources.orders])
+  await pool.query(`insert into actual_pickups
+    (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
+    values ('LEGACY-ORDER', 'CUST-1', 'WH-1', 'PROD-ACTUAL', '2026-06-14', 900, 90000, 'posted', 'manual')`)
   return pool
 }
 
 describe('getConsumptionRateDetails', () => {
-  it('returns the actual-pickup source first, then the allocation fallback, in one batch', async () => {
+  it('uses only current Feishu orders and never falls back to legacy orders or allocations', async () => {
     const pool = await createTestPool()
     const keys = [
       { warehouseId: 'WH-1', productId: 'PROD-ACTUAL' },
@@ -46,13 +54,13 @@ describe('getConsumptionRateDetails', () => {
     const details = await getConsumptionRateDetails(pool, keys, 3, '2026-06-15')
 
     expect(details.get('WH-1::PROD-ACTUAL')).toEqual({ dailyRate: 10, source: 'actual_pickups' })
-    expect(details.get('WH-1::PROD-ALLOCATED')).toEqual({ dailyRate: 4, source: 'allocations' })
+    expect(details.get('WH-1::PROD-ALLOCATED')).toEqual({ dailyRate: 0, source: 'none' })
     expect(details.get('WH-1::PROD-NONE')).toEqual({ dailyRate: 0, source: 'none' })
 
     const compatibleRates = await getConsumptionRates(pool, keys, 3, '2026-06-15')
     expect(Object.fromEntries(compatibleRates)).toEqual({
       'WH-1::PROD-ACTUAL': 10,
-      'WH-1::PROD-ALLOCATED': 4,
+      'WH-1::PROD-ALLOCATED': 0,
       'WH-1::PROD-NONE': 0,
     })
   })

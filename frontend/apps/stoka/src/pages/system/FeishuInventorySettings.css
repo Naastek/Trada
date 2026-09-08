@@ -28,6 +28,32 @@
   font-size: 14px;
 }
 
+.feishu-inventory-sheet-rule {
+  display: grid;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border-panel);
+}
+
+.feishu-inventory-product-choice {
+  max-width: 420px;
+}
+
+.feishu-inventory-total-policy {
+  max-width: 420px;
+}
+
+.feishu-inventory-source-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+}
+
+.feishu-inventory-source-field__help {
+  padding-top: 30px;
+}
+
 @media (max-width: 600px) {
   .feishu-inventory-settings-modal { min-width: 0; }
 }

@@ -2,8 +2,17 @@
 import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
-import { createCustomerOrder } from '../../server/modules/actualPickup/actualPickupService'
 import { createSeededTestApp } from '../fixtures/testApp'
+import {
+  createCurrentFeishuOrderFixture,
+  createCurrentFeishuPlanFixture,
+  installCurrentFeishuTestSource,
+  type CurrentFeishuTestSource,
+} from '../fixtures/feishuSource'
+import {
+  createCurrentFeishuInventoryFixture,
+  installCurrentFeishuInventorySource,
+} from '../fixtures/feishuInventorySource'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
@@ -22,20 +31,23 @@ async function resetBusinessData(pool: { query: (sql: string, params?: unknown[]
         'Known empty transit fixture', '{}'::jsonb, 'fixture-known-empty', true, 'USER-ADMIN')`)
 }
 
-async function createJunePlan(agent: ReturnType<typeof request.agent>, id: string) {
-  await agent
-    .post('/api/customer-plans')
-    .send({
-      id,
-      customerId: 'CUST-001',
-      productId: 'SKU-001',
-      planStartDate: '2026-06-01',
-      planEndDate: '2026-06-30',
-      totalQtyTon: 300,
-      planningBufferPct: 100,
-      splits: [{ warehouseId: 'WH-001', splitQtyTon: 300 }],
-    })
-    .expect(201)
+async function prepareCurrentSources(pool: { query: (sql: string, params?: unknown[]) => Promise<unknown> }) {
+  const source = await installCurrentFeishuTestSource(pool)
+  await installCurrentFeishuInventorySource(pool, { snapshotId: 'KNOWN-EMPTY-SCHEDULE', snapshotDate: '2026-05-31' })
+  return source
+}
+
+async function createJunePlan(pool: { query: (sql: string, params?: unknown[]) => Promise<unknown> }, source: CurrentFeishuTestSource, id: string) {
+  await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
+    id,
+    customerId: 'CUST-001',
+    productId: 'SKU-001',
+    planStartDate: '2026-06-01',
+    planEndDate: '2026-06-30',
+    totalQtyTon: 300,
+    planningBufferPct: 100,
+    splits: [{ warehouseId: 'WH-001', splitQtyTon: 300 }],
+  })
 }
 
 describe('order line and plan line split', () => {
@@ -43,15 +55,16 @@ describe('order line and plan line split', () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
     await resetBusinessData(pool)
+    const source = await prepareCurrentSources(pool)
 
-    await createJunePlan(agent, 'PLAN-SPLIT-NO-DEPLETION')
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-SPLIT-NO-DEPLETION', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 100, balanceDate: '2026-05-31' })
-      .expect(201)
-    await createCustomerOrder(pool, 'USER-ADMIN', {
+    await createJunePlan(pool, source, 'PLAN-SPLIT-NO-DEPLETION')
+    await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', { id: 'INV-SPLIT-NO-DEPLETION', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 100, balanceDate: '2026-05-31' })
+    await createCurrentFeishuOrderFixture(pool, 'USER-ADMIN', source, {
       customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001', outboundDate: '2026-06-01', qtyTon: 50,
     })
+    expect((await pool.query('select source, feishu_record_id from actual_pickups')).rows).toEqual([
+      { source: source.orderSource, feishu_record_id: expect.any(String) },
+    ])
 
     await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
 
@@ -84,12 +97,10 @@ describe('order line and plan line split', () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
     await resetBusinessData(pool)
+    const source = await prepareCurrentSources(pool)
 
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-SPLIT-RUSH', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 20, balanceDate: '2026-05-31' })
-      .expect(201)
-    await createCustomerOrder(pool, 'USER-ADMIN', {
+    await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', { id: 'INV-SPLIT-RUSH', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 20, balanceDate: '2026-05-31' })
+    await createCurrentFeishuOrderFixture(pool, 'USER-ADMIN', source, {
       customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001', outboundDate: '2026-06-08', qtyTon: 50,
     })
 
@@ -162,8 +173,9 @@ describe('order line and plan line split', () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
     await resetBusinessData(pool)
+    const source = await prepareCurrentSources(pool)
 
-    await createCustomerOrder(pool, 'USER-ADMIN', {
+    await createCurrentFeishuOrderFixture(pool, 'USER-ADMIN', source, {
       customerId: 'CUST-001',
       warehouseId: 'WH-001',
       productId: 'SKU-001',
@@ -192,9 +204,10 @@ describe('order line and plan line split', () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
     await resetBusinessData(pool)
+    const source = await prepareCurrentSources(pool)
 
-    await createJunePlan(agent, 'PLAN-SPLIT-SUPERSEDED')
-    await createCustomerOrder(pool, 'USER-ADMIN', {
+    await createJunePlan(pool, source, 'PLAN-SPLIT-SUPERSEDED')
+    await createCurrentFeishuOrderFixture(pool, 'USER-ADMIN', source, {
       customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001', outboundDate: '2026-06-30', qtyTon: 200,
     })
 
@@ -226,11 +239,12 @@ describe('order line and plan line split', () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
     await resetBusinessData(pool)
+    const source = await prepareCurrentSources(pool)
 
-    await agent.post('/api/inventories').send({ id: 'INV-SPLIT-ZERO', warehouseId: 'WH-001',
-      productId: 'SKU-001', onHandQtyTon: 0, balanceDate: '2026-05-31' }).expect(201)
-    await createJunePlan(agent, 'PLAN-SPLIT-CONSISTENT')
-    await createCustomerOrder(pool, 'USER-ADMIN', {
+    await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', { id: 'INV-SPLIT-ZERO', warehouseId: 'WH-001',
+      productId: 'SKU-001', onHandQtyTon: 0, balanceDate: '2026-05-31' })
+    await createJunePlan(pool, source, 'PLAN-SPLIT-CONSISTENT')
+    await createCurrentFeishuOrderFixture(pool, 'USER-ADMIN', source, {
       customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001', outboundDate: '2026-06-10', qtyTon: 80,
     })
 

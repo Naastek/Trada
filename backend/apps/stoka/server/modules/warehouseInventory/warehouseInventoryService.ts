@@ -1,3 +1,4 @@
+import { feishuInventoriesSql, feishuInventorySnapshotsSql, feishuShipmentSnapshotsSql } from '../feishuSheets/feishuSourceSql.js'
 import { weeklyShipmentSupplySql } from '../shipment/shipmentScheduleSupply.js'
 import { addDays, dateOnly, daysBetween, isDateOnly, startOfIsoWeek, today as currentDate } from '../../shared/dates.js'
 import { badRequest } from '../../shared/errors.js'
@@ -381,7 +382,7 @@ export async function getWarehouseInventoryOverview(
       `select i.id, i.warehouse_id, i.product_id, i.on_hand_qty_ton, i.available_qty_ton,
               i.allocated_qty_ton, i.frozen_qty_ton, i.safety_stock_qty_ton,
               to_char(i.balance_date, 'YYYY-MM-DD') as balance_date
-       from inventories i
+       from ${feishuInventoriesSql()} i
        join products p on p.id = i.product_id and p.status = 'active'
        join warehouses w on w.id = i.warehouse_id and w.status = 'active'
        where i.status = 'normal'
@@ -404,7 +405,7 @@ export async function getWarehouseInventoryOverview(
     listPlanSupplyInputs(pool, { today, validOnly: true }),
     pool.query<{ id: string; snapshot_date: unknown; sheet_sources: unknown }>(
       `select id, snapshot_date, sheet_sources
-       from shipment_schedule_snapshots
+       from ${feishuShipmentSnapshotsSql()} shipment_schedule_snapshots
        where is_current = true
        limit 1`,
     ),
@@ -957,7 +958,7 @@ export async function getWarehouseInventoryHistory(
             ship.id as shipment_id,
             ship.shipment_code,
             ship.quantity_ton as shipment_quantity_ton
-     from inventory_snapshots snap
+     from ${feishuInventorySnapshotsSql()} snap
      join products p on p.id = snap.product_id
      left join users operator_user on operator_user.id = snap.operator_id
      left join shipments ship on snap.source in ('shipment:' || ship.id, 'shipment:' || ship.id || ':undo')

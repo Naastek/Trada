@@ -5,7 +5,6 @@ import {
   Customer,
   ActualPickupRow,
   CustomerPlanRow,
-  CustomerPlanSplitTemplateRow,
   emptyData,
   InventoryRow,
   ParameterRow,
@@ -19,7 +18,7 @@ import { requestErrorMessage, requestErrorStatus, rows } from '../api/client'
 import { useAutoDataSync } from './useAutoDataSync'
 import { CUSTOMER_OPERATION_ROLES } from '../demandOrderWorkspace'
 
-export function useAppData({ user }: { user: User }) {
+export function useAppData({ user, ready = true }: { user: User; ready?: boolean }) {
   const [data, setData] = useState<AppData>(emptyData)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -47,7 +46,6 @@ export function useAppData({ user }: { user: User }) {
       // use aggregate endpoints, but never authorizes either raw data request.
       const readsInventory = hasStokaPermission(user, 'entry.inventory.read', ['admin', 'sales_assistant', 'upstream_china', 'key_account'])
       const readsShipments = hasStokaPermission(user, 'entry.shipments.read', ['admin', 'sales_assistant', 'upstream_singapore', 'key_account'])
-      const readsPlans = hasStokaPermission(user, 'entry.demands.read', [...CUSTOMER_OPERATION_ROLES])
       const readsOrders = hasStokaPermission(user, 'entry.outbound_registration.read', [...CUSTOMER_OPERATION_ROLES])
       const [
         products,
@@ -55,7 +53,6 @@ export function useAppData({ user }: { user: User }) {
         warehouses,
         bindings,
         parameters,
-        planSplitTemplates,
         customerPlans,
         actualPickups,
         inventories,
@@ -66,7 +63,6 @@ export function useAppData({ user }: { user: User }) {
         rows<WarehouseRow>('/api/warehouses', requestInit),
         readsCustomerOperations ? rows<Binding>('/api/product-customer-bindings', requestInit) : Promise.resolve([]),
         rows<ParameterRow>('/api/parameters', requestInit),
-        readsPlans ? rows<CustomerPlanSplitTemplateRow>('/api/customer-plan-split-templates', requestInit) : Promise.resolve([]),
         readsSharedPlans ? rows<CustomerPlanRow>('/api/plan-amplifications', requestInit) : Promise.resolve([]),
         readsOrders ? rows<ActualPickupRow>('/api/customer-orders', requestInit) : Promise.resolve([]),
         readsInventory ? rows<InventoryRow>('/api/inventories', requestInit) : Promise.resolve([]),
@@ -82,7 +78,7 @@ export function useAppData({ user }: { user: User }) {
         warehouses,
         bindings,
         parameters,
-        planSplitTemplates,
+        planSplitTemplates: [],
         customerPlans,
         actualPickups,
         inventories,
@@ -137,11 +133,15 @@ export function useAppData({ user }: { user: User }) {
     }
   }
 
-  // Refresh only shared plans: replacing parameter/master-data arrays would erase
-  // unrelated unsaved forms. Keep unchanged plan identities and ignore old reads.
-  useAutoDataSync(refreshSharedPlans, { enabled: !loading && readsSharedPlans })
+  // Source sync refreshes all permitted source data; amplification only changes plans.
+  // reload preserves identities for unchanged arrays so open forms keep their drafts.
+  useAutoDataSync(async (change) => {
+    if (change?.reason === 'feishu-sync') await reload()
+    else await refreshSharedPlans()
+  }, { enabled: !loading })
 
   useEffect(() => {
+    if (!ready) return
     const controller = new AbortController()
     reload({ signal: controller.signal })
       .catch((error) => {
@@ -157,7 +157,7 @@ export function useAppData({ user }: { user: User }) {
     return () => { controller.abort(); requestSequence.current += 1; planRequestSequence.current += 1 }
     // Initial bootstrap only; operational views own logs and backups independently.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [ready])
 
   return { data, loading, loadError: loadError || (planReadRejected ? planLoadError : ''), planLoadError, reload, refreshSharedPlans }
 }

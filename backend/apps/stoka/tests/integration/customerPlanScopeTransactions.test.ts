@@ -81,17 +81,17 @@ async function splitTemplateWorkbook(): Promise<Buffer> {
 }
 
 describe('customer-plan transactional customer scope', () => {
-  it('checks create scope inside the same automatic-calculation transaction', async () => {
+  it('rejects legacy plan creation without opening a write transaction', async () => {
     const { base, pool } = await scopedPool(async (client) => {
       await client.query("update user_customer_scopes set customer_id = 'CUST-002' where user_id = 'USER-JOHNSON'")
     })
     const agent = await loginScopedUser(await createListeningTestServer(createApp({ pool, useMemorySession: true })))
 
-    await agent.post('/api/customer-plans').send(planPayload('PLAN-SCOPE-CREATE-RACE')).expect(403)
+    await agent.post('/api/customer-plans').send(planPayload('PLAN-SCOPE-CREATE-RACE')).expect(410)
     expect((await base.query("select 1 from customer_plans where id = 'PLAN-SCOPE-CREATE-RACE'")).rowCount).toBe(0)
   })
 
-  it.each(['patch', 'bulk-update'] as const)('locks and rechecks the current customer before plan %s', async (operation) => {
+  it.each(['patch', 'bulk-update'] as const)('rejects legacy plan %s without entering a business transaction', async (operation) => {
     const id = `PLAN-SCOPE-${operation.toUpperCase()}-RACE`
     const { base, pool } = await scopedPool(async (client) => {
       await client.query("update customer_plans set customer_id = 'CUST-002' where id = $1", [id])
@@ -102,12 +102,12 @@ describe('customer-plan transactional customer scope', () => {
     const response = operation === 'patch'
       ? agent.patch(`/api/customer-plans/${id}`).send({ planEndDate: '2026-06-21' })
       : agent.post('/api/customer-plans/bulk-update').send({ ids: [id], patch: { planEndDate: '2026-06-21' } })
-    await response.expect(403)
+    await response.expect(410)
     const row = (await base.query<{ customer_id: string; plan_end_date: unknown; status: string }>(
       'select customer_id, plan_end_date, status from customer_plans where id = $1',
       [id],
     )).rows[0]
-    expect(row.customer_id).toBe('CUST-002')
+    expect(row.customer_id).toBe('CUST-001')
     expect(row.plan_end_date instanceof Date
       ? row.plan_end_date.toISOString().slice(0, 10)
       : String(row.plan_end_date).slice(0, 10)).toBe('2026-06-20')
@@ -126,7 +126,7 @@ describe('customer-plan transactional customer scope', () => {
       .toMatchObject({ customer_id: 'CUST-001', status: 'active' })
   })
 
-  it('checks split-template confirm scope inside its automatic-calculation transaction', async () => {
+  it('rejects the retired split-template confirm without entering a transaction', async () => {
     const { base, pool } = await scopedPool(async (client) => {
       await client.query("update user_customer_scopes set customer_id = 'CUST-002' where user_id = 'USER-JOHNSON'")
     })
@@ -135,13 +135,13 @@ describe('customer-plan transactional customer scope', () => {
     await agent
       .post('/api/customer-plan-split-templates/import/confirm?customerId=CUST-001')
       .attach('file', await splitTemplateWorkbook(), 'templates.xlsx')
-      .expect(403)
+      .expect(410)
     expect((await base.query(
       "select 1 from customer_plan_split_templates where template_name = '事务范围模板'",
     )).rowCount).toBe(0)
   })
 
-  it('locks and rechecks a split template before deletion', async () => {
+  it('keeps a legacy split template unchanged when the retired delete endpoint is called', async () => {
     const templateId = 'TPL-SCOPE-DELETE-RACE'
     const { base, pool } = await scopedPool(async (client) => {
       await client.query("update customer_plan_split_templates set customer_id = 'CUST-002' where id = $1", [templateId])
@@ -154,7 +154,7 @@ describe('customer-plan transactional customer scope', () => {
     )
     const agent = await loginScopedUser(await createListeningTestServer(createApp({ pool, useMemorySession: true })))
 
-    await agent.delete(`/api/customer-plan-split-templates/${templateId}`).expect(403)
+    await agent.delete(`/api/customer-plan-split-templates/${templateId}`).expect(410)
     expect((await base.query('select 1 from customer_plan_split_templates where id = $1', [templateId])).rowCount).toBe(1)
   })
 })

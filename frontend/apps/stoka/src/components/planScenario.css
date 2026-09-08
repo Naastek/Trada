@@ -24,3 +24,21 @@
 .stoka-plan-scenario-modal__meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }.stoka-plan-scenario-modal__actions { gap: 10px; margin-top: 16px; }
 @media (max-width: 900px) { .stoka-plan-scenario-editor__stepper { grid-template-columns: 44px minmax(0, 1fr) 44px; }.stoka-plan-scenario-editor__stepper .icon-button, .stoka-plan-scenario-editor__stepper input { min-height: 44px; }.stoka-plan-scenario-editor__stepper .icon-button { min-width: 44px; }.stoka-plan-scenario-modal .stoka-plan-scenario-modal__actions > button { min-height: 44px; }.stoka-plan-scenario-editor__row { grid-template-columns: 1fr; gap: 10px; }.stoka-plan-scenario-editor__amounts { max-width: none; } }
 @media (max-width: 480px) { .stoka-plan-scenario-modal { width: min(100vw - 16px, 900px); }.stoka-plan-scenario-editor__amounts { gap: 5px; }.stoka-plan-scenario-editor__amounts dt { font-size: 10px; }.stoka-plan-scenario-editor__amounts dd { font-size: 11px; }.stoka-plan-scenario-modal__meta { align-items: flex-start; flex-direction: column; }.stoka-plan-scenario-modal__actions { justify-content: stretch; }.stoka-plan-scenario-modal__actions > * { flex: 1 1 auto; } }
+
+.trada-floating-action.stoka-plan-scenario__trigger {
+  color: var(--color-warning);
+  background: var(--color-warning-soft);
+  border-color: color-mix(in srgb, var(--color-warning) 45%, var(--color-border));
+}
+.trada-floating-action.stoka-plan-scenario__trigger:hover:not(:disabled),
+.trada-floating-action.stoka-plan-scenario__trigger[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--color-warning) 16%, var(--color-surface));
+  color: var(--color-warning);
+}
+.stoka-plan-scenario-modal__actions .stoka-plan-scenario__push { margin-right: auto; }
+.stoka-plan-publication__list { max-height: 45dvh; }
+.stoka-plan-publication__list ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.stoka-plan-publication__list li { display: flex; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--color-border); padding: 8px 0; font-size: 12px; }
+.stoka-plan-publication__list strong { color: var(--color-warning); white-space: nowrap; }
+
+.trada-floating-action.stoka-plan-scenario__trigger > svg { color: inherit; }

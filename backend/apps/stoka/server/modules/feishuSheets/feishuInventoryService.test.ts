@@ -1,3 +1,7 @@
+import { getFullMatrix, getFullMatrixDetail } from '../inspection/inspectionService.js'
+import { getDynamicInventory } from '../inspection/dynamicInventoryService.js'
+import { feishuInventoriesSql, feishuInventorySnapshotsSql, feishuShipmentSnapshotsSql } from './feishuSourceSql.js'
+import { listWeeklyShipmentSchedule } from '../shipment/shipmentWeeklyScheduleService.js'
 // @vitest-environment node
 import { randomUUID } from 'node:crypto'
 import { Pool } from 'pg'
@@ -9,7 +13,9 @@ import { getInventoryImportTemplate } from '../inventory/inventoryImportTemplate
 import { previewWeeklyShipmentSchedule } from '../shipment/shipmentWeeklyScheduleService.js'
 import { createSnapshotCapableTestPool, createTestPool } from '../../../tests/fixtures/testDb.js'
 import {
+  confirmScheduledFeishuInventorySync,
   confirmFeishuInventory,
+  prepareScheduledFeishuInventorySync,
   prepareFeishuInventoryConfirmation,
   previewFeishuInventory,
 } from './feishuInventoryService.js'
@@ -203,6 +209,65 @@ async function replaceSourceRules(pool: Queryable, rules: FeishuInventorySourceR
 }
 
 describe('Feishu inventory service', () => {
+  it('replaces the full source and prevents a removed Dalian SKU or legacy commitments from returning', async () => {
+    const pool = await createTestPool(true)
+    await installFixture(pool)
+    await pool.query(`insert into inventories (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton,
+      balance_date, update_source) values ('OLD-DALIAN', 'WH-009', 'SKU-001', 77, 77, '2026-09-08', 'alignment')`)
+    // Neither a legacy Excel balance nor an unproven old Feishu stamp is supply.
+    expect((await pool.query(`select * from ${feishuInventoriesSql()} stock`)).rows).toEqual([])
+    const { preview, prepared, runtime } = await previewAndPrepare(pool)
+    expect(preview.removedInventoryRows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'OLD-DALIAN', warehouseName: '辽宁大连仓', previousQuantityTon: '77.000' }),
+    ]))
+    const confirmed = await confirmInTransaction(pool, prepared)
+    const actual = (await pool.query(`select * from ${feishuInventoriesSql(false)} stock order by id`)).rows
+    expect(actual).toHaveLength(2)
+    expect(actual.every((row) => row.source_snapshot_id === confirmed.snapshotId)).toBe(true)
+    const absent = (await pool.query(`select * from ${feishuInventoriesSql()} stock where id = 'OLD-DALIAN'`)).rows[0]
+    expect(absent).toMatchObject({ on_hand_qty_ton: 0, allocated_qty_ton: 0, frozen_qty_ton: 0, update_source: 'feishu_sheets_absent' })
+    expect(new Date(absent.balance_date).toISOString().slice(0, 10)).toBe('2026-09-01')
+    expect(await listWeeklyShipmentSchedule(pool)).toHaveLength(1)
+    await pool.query(`insert into actual_pickups (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, source, feishu_record_id)
+      values ('OLD-MANUAL-ORDER', 'CUST-001', 'WH-009', 'SKU-001', '2026-09-10', 66, 4125, 'manual', null),
+      ('OLD-BITABLE-ORDER', 'CUST-001', 'WH-009', 'SKU-001', '2026-09-10', 55, 3437, 'feishu_bitable', 'old-record')`)
+    const dynamic = await getDynamicInventory(pool, { productId: 'SKU-001', days: 30, today: '2026-09-08' })
+    const dalian = dynamic.warehouses.find((row) => row.warehouseId === 'WH-009')!
+    expect(dalian).toBeDefined()
+    expect(JSON.stringify(dalian)).not.toContain('77.000')
+    const matrix = await getFullMatrix(pool, { from: '2026-09-08', to: '2026-09-14', today: '2026-09-08', productIds: ['SKU-001'], warehouseIds: ['WH-009'] })
+    expect(matrix.rows).toHaveLength(1)
+    expect(matrix.rows[0]).toMatchObject({ warehouseId: 'WH-009', currentInventoryQtyTon: '0.000', projectionAvailable: true })
+    for (const cell of Object.values(matrix.rows[0].cells)) expect(cell.customerOrderQtyTon).toBe('0.000')
+    const detail = await getFullMatrixDetail(pool, { from: '2026-09-08', to: '2026-09-14', today: '2026-09-08', productId: 'SKU-001', warehouseId: 'WH-009' })
+    expect(detail.orders).toEqual([])
+    expect(JSON.stringify(matrix)).not.toContain('77.000')
+
+    // Repeating a full sync reuses current balance IDs, rather than accumulating
+    // absent-warehouse balances or reviving a retired source.
+    const count = (await pool.query('select count(*)::int as count from inventories')).rows[0].count
+    const second = await previewAndPrepare(pool, runtime)
+    await confirmInTransaction(pool, second.prepared)
+    expect((await pool.query('select count(*)::int as count from inventories')).rows[0].count).toBe(count)
+    expect((await pool.query(`select * from ${feishuInventorySnapshotsSql()} history where warehouse_id = 'WH-009' and product_id = 'SKU-001'`)).rows).toHaveLength(1)
+    // Removing/replacing the configured source invalidates both stock and transit.
+    await pool.query("update feishu_inventory_settings set last_snapshot_id = null, source_url = 'https://new.feishu.cn/sheets/new'")
+    expect((await pool.query(`select * from ${feishuInventoriesSql()} stock`)).rows).toEqual([])
+    expect((await pool.query(`select * from ${feishuShipmentSnapshotsSql()} snapshot`)).rows).toEqual([])
+    expect(await listWeeklyShipmentSchedule(pool)).toEqual([])
+  })
+
+  it('includes obsolete unmapped inventory in preview consistency checks', async () => {
+    const pool = await createTestPool(true)
+    await installFixture(pool)
+    const { prepared } = await previewAndPrepare(pool)
+    await pool.query(`insert into inventories (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton,
+      balance_date, update_source) values ('CONCURRENT-OUTSIDE', 'WH-004', 'SKU-001', 99, 99, '2026-09-01', 'manual')`)
+    const before = await businessState(pool)
+    await expect(confirmInTransaction(pool, prepared)).rejects.toMatchObject({ status: 400 })
+    expect(await businessState(pool)).toEqual(before)
+  })
+
   it('persists product-specific stock and transit dates, including the source of a zero-arrival product', async () => {
     const pool = await createTestPool(true)
     await installFixture(pool)
@@ -237,7 +302,7 @@ describe('Feishu inventory service', () => {
     expect(inventories.map((row) => ({
       ...row,
       balance_date: row.balance_date instanceof Date ? row.balance_date.toISOString().slice(0, 10) : String(row.balance_date).slice(0, 10),
-      expiry_date: row.expiry_date instanceof Date ? row.expiry_date.toISOString().slice(0, 10) : String(row.expiry_date).slice(0, 10),
+      expiry_date: row.expiry_date === null ? null : row.expiry_date instanceof Date ? row.expiry_date.toISOString().slice(0, 10) : String(row.expiry_date).slice(0, 10),
       on_hand_qty_ton: Number(row.on_hand_qty_ton),
       available_qty_ton: Number(row.available_qty_ton),
       allocated_qty_ton: Number(row.allocated_qty_ton),
@@ -245,13 +310,13 @@ describe('Feishu inventory service', () => {
       safety_stock_qty_ton: Number(row.safety_stock_qty_ton),
     }))).toEqual([
       {
-        id: 'INV-FEISHU-A', on_hand_qty_ton: 12, available_qty_ton: 8, allocated_qty_ton: 2,
-        frozen_qty_ton: 2, safety_stock_qty_ton: 3, expiry_date: '2027-01-31',
+        id: 'INV-FEISHU-A', on_hand_qty_ton: 12, available_qty_ton: 12, allocated_qty_ton: 0,
+        frozen_qty_ton: 0, safety_stock_qty_ton: 0, expiry_date: null,
         balance_date: '2026-09-01', update_source: 'feishu_sheets',
       },
       {
-        id: 'INV-FEISHU-B', on_hand_qty_ton: 9, available_qty_ton: 7, allocated_qty_ton: 1,
-        frozen_qty_ton: 1, safety_stock_qty_ton: 2, expiry_date: '2027-02-28',
+        id: 'INV-FEISHU-B', on_hand_qty_ton: 9, available_qty_ton: 9, allocated_qty_ton: 0,
+        frozen_qty_ton: 0, safety_stock_qty_ton: 0, expiry_date: null,
         balance_date: '2026-09-03', update_source: 'feishu_sheets',
       },
     ])
@@ -462,6 +527,41 @@ describe('Feishu inventory service', () => {
     expect(await businessState(oncePool)).toEqual(afterFirstConfirmation)
   })
 
+  it('replaces a newer legacy shipment snapshot without treating it as the accepted Feishu date baseline', async () => {
+    const pool = await createTestPool(true)
+    await installFixture(pool)
+    await pool.query(`insert into shipment_schedule_snapshots
+      (id, snapshot_date, schedule_year, template_id, template_name, template_rules, file_sha256, is_current, confirmed_by, sheet_sources)
+      values ('LEGACY-NEWER', '2026-09-10', 2026, $1, '旧 Excel', '{}'::jsonb, 'legacy', true, $2, '[]'::jsonb)`, [templateId, actorId])
+    const { prepared } = await previewAndPrepare(pool)
+    const result = await confirmInTransaction(pool, prepared)
+    expect((await pool.query('select id from shipment_schedule_snapshots where is_current')).rows).toEqual([{ id: result.snapshotId }])
+    expect((await pool.query("select is_current from shipment_schedule_snapshots where id = 'LEGACY-NEWER'")).rows).toEqual([{ is_current: false }])
+    expect(await listWeeklyShipmentSchedule(pool)).toHaveLength(1)
+  })
+
+  it('uses the same full-batch validation and locked write path for the scheduled source refresh', async () => {
+    const pool = await createTestPool(true)
+    await installFixture(pool)
+    const prepared = await prepareScheduledFeishuInventorySync(pool, runtimeFor(validWorkbook()))
+    const client = await pool.connect()
+    await client.query('begin')
+    try {
+      const confirmed = await confirmScheduledFeishuInventorySync(client, prepared)
+      await client.query('commit')
+      expect(confirmed.snapshotId).toEqual(expect.any(String))
+    } catch (error) {
+      await client.query('rollback')
+      throw error
+    } finally {
+      client.release()
+    }
+    expect((await pool.query("select count(*)::int as count from shipment_schedule_snapshots where is_current")).rows[0].count).toBe(1)
+    expect((await pool.query("select on_hand_qty_ton, update_source from inventories where id = 'INV-FEISHU-A'")).rows)
+      .toEqual([{ on_hand_qty_ton: 12, update_source: 'feishu_sheets' }])
+    expect((await pool.query("select count(*)::int as count from feishu_inventory_source_previews")).rows[0].count).toBe(0)
+  })
+
   it('propagates a late failure so the transaction owner can preserve the old data and receipt', async () => {
     const database = await createSnapshotCapableTestPool(true)
     await installFixture(database.pool)
@@ -550,7 +650,8 @@ describe.skipIf(!postgresUrl)('Feishu inventory real PostgreSQL transaction and 
     expect(outcomes.filter((outcome) => outcome.status === 'rejected')).toHaveLength(1)
     expect((await pool.query('select count(*)::int as count from shipment_schedule_snapshots where is_current = true')).rows[0].count).toBe(1)
     expect((await pool.query('select count(*)::int as count from shipment_schedule_snapshots')).rows[0].count).toBe(1)
-    expect((await pool.query('select count(*)::int as count from inventory_snapshots')).rows[0].count).toBe(2)
+    expect((await pool.query("select count(*)::int as count from inventory_snapshots where source = 'feishu_sheets'")).rows[0].count).toBe(2)
+    expect((await pool.query("select count(*)::int as count from inventory_snapshots where source = 'feishu_sheets_absent'")).rows[0].count).toBe(2)
     expect((await pool.query('select count(*)::int as count from feishu_inventory_source_previews')).rows[0].count).toBe(1)
   })
 })

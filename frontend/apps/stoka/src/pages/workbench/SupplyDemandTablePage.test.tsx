@@ -32,6 +32,15 @@ function json(body: unknown) { return new Response(JSON.stringify(body), { heade
 describe('SupplyDemandTablePage', () => {
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); window.history.replaceState(null, '', '/') })
 
+  it('labels a personal projection without claiming its alerts have not been calculated', async () => {
+    const result = { ...response(), isPersonalView: true, readOnly: true, calculationRunId: null, calculationFreshness: { status: 'missing', message: '个人即时推演' } }
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => json(result))
+    render(<SupplyDemandTablePage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+    expect(await screen.findByText('当前为个人计划预测。')).toBeInTheDocument()
+    expect(screen.queryByText(/当前没有可用的预警批次/)).not.toBeInTheDocument()
+    expect(screen.queryByText('请重新计算预警')).not.toBeInTheDocument()
+  })
+
   it.each(['stale', 'missing'])('hides invalid persisted alert counts while preserving live forecasts when the calculation is %s', async (freshness) => {
     const result = response()
     result.calculationFreshness.status = freshness

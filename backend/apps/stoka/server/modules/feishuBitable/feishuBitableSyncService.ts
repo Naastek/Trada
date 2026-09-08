@@ -7,6 +7,8 @@ import { createCustomerPlan, deleteCustomerPlan, updateCustomerPlan } from '../c
 import { logOperation } from '../operationLog/operationLogService.js'
 import {
   FEISHU_BITABLE_SOURCE,
+  FEISHU_BITABLE_SOURCE_PATTERN,
+  feishuBitableSourceKey,
   unmappedRequiredOrderFieldLabels,
   unmappedRequiredPlanFieldLabels,
   type FeishuBitableSyncSummary,
@@ -55,7 +57,7 @@ export async function probeFeishuBitable(pool: Queryable, runtime: FeishuBitable
     await withLockedBitableSettings(pool, async (clientPool, settings) => {
       const resolved = runtimeWithStoredCredentials(runtime, settings)
       if (!credentialsConfigured(resolved)) {
-        badRequest('未配置 Stoka 飞书应用凭据。请在系统设置「连接飞书多维表格」填写 App ID 和 App Secret。')
+        badRequest('未配置 Stoka 飞书应用凭据。请在系统设置「计划与订单飞书连接」填写 App ID 和 App Secret。')
       }
       const appToken = settings.bitable_app_token?.trim() ?? ''
       if (!appToken) badRequest('请先粘贴飞书表格链接')
@@ -96,15 +98,17 @@ export async function probeFeishuBitable(pool: Queryable, runtime: FeishuBitable
 async function upsertPlan(
   pool: Queryable,
   userId: string | undefined,
+  sourceKey: string,
   draft: Awaited<ReturnType<typeof mapPlanRecords>>['drafts'][number],
 ): Promise<'created' | 'updated'> {
   const existing = await pool.query<{ id: string }>(
     `select id
      from customer_plans
      where feishu_record_id = $1
+       and (source = $2 or source like $3)
        and status <> 'deleted'
      for update`,
-    [draft.recordId],
+    [draft.recordId, FEISHU_BITABLE_SOURCE, FEISHU_BITABLE_SOURCE_PATTERN],
   )
   if (existing.rows.length > 1) {
     throw new Error(`飞书计划记录 ${draft.recordId} 对应多条本地计划，已停止同步以免覆盖错误行`)
@@ -119,7 +123,7 @@ async function upsertPlan(
     expectedPackageUnit: draft.packageUnit,
     expectedPackageWeightKg: draft.packageWeightKg,
     splits: draft.splits,
-    source: FEISHU_BITABLE_SOURCE,
+    source: sourceKey,
     feishuRecordId: draft.recordId,
   }
   if (existing.rows[0]) {
@@ -133,15 +137,17 @@ async function upsertPlan(
 async function upsertOrder(
   pool: Queryable,
   userId: string | undefined,
+  sourceKey: string,
   draft: Awaited<ReturnType<typeof mapOrderRecords>>['drafts'][number],
 ): Promise<'created' | 'updated'> {
   const existingByFeishu = await pool.query<{ id: string }>(
     `select id
      from actual_pickups
      where feishu_record_id = $1
+       and (source = $2 or source like $3)
        and status <> 'deleted'
      for update`,
-    [draft.recordId],
+    [draft.recordId, FEISHU_BITABLE_SOURCE, FEISHU_BITABLE_SOURCE_PATTERN],
   )
   if (existingByFeishu.rows.length > 1) {
     throw new Error(`飞书订单记录 ${draft.recordId} 对应多条本地订单，已停止同步以免覆盖错误行`)
@@ -157,14 +163,14 @@ async function upsertOrder(
       expectedPackageUnit: draft.packageUnit,
       expectedPackageWeightKg: draft.packageWeightKg,
       remark: draft.remark,
-      source: FEISHU_BITABLE_SOURCE,
+      source: sourceKey,
       feishuRecordId: draft.recordId,
     })
     return 'updated'
   }
   // Customer/warehouse/product/date are aggregation dimensions, not identity.
-  // A distinct source record is a separate order, including alongside manual or
-  // Excel orders; only the record-ID branch above may update an existing row.
+  // A distinct record in the currently configured source is a separate order;
+  // only the record-ID branch above may update a previously synchronized row.
   await createCustomerOrder(pool, userId, {
     customerId: draft.customerId,
     warehouseId: draft.warehouseId,
@@ -175,7 +181,7 @@ async function upsertOrder(
     expectedPackageUnit: draft.packageUnit,
     expectedPackageWeightKg: draft.packageWeightKg,
     remark: draft.remark,
-    source: FEISHU_BITABLE_SOURCE,
+    source: sourceKey,
     feishuRecordId: draft.recordId,
   })
   return 'created'
@@ -189,7 +195,7 @@ export async function syncFeishuBitable(
     syncPlans?: boolean
     syncOrders?: boolean
     scope?: 'operator' | 'system'
-    trigger?: 'manual' | 'login'
+    trigger?: 'manual' | 'scheduled'
   } = {},
 ): Promise<FeishuBitableSyncSummary> {
   // Serializes every full connector run, regardless of whether it was started
@@ -198,7 +204,7 @@ export async function syncFeishuBitable(
   const settings = await lockSettingsRowForSync(pool)
   const resolved = runtimeWithStoredCredentials(runtime, settings)
   if (!credentialsConfigured(resolved)) {
-    badRequest('未配置 Stoka 飞书应用凭据。请在系统设置「连接飞书多维表格」填写 App ID 和 App Secret。')
+    badRequest('未配置 Stoka 飞书应用凭据。请在系统设置「计划与订单飞书连接」填写 App ID 和 App Secret。')
   }
   const client = resolveFeishuBitableClient(resolved)
   const appToken = await resolveStoredBitableAppToken(pool, resolved, settings)
@@ -273,38 +279,25 @@ export async function syncFeishuBitable(
       orders: Boolean(syncOrders && configured.orderTableId),
     })
     configured.mapping = pruned.mapping
+    const planSourceKey = feishuBitableSourceKey(configured.appToken, configured.planTableId, configured.mapping.plans)
+    const orderSourceKey = feishuBitableSourceKey(configured.appToken, configured.orderTableId, configured.mapping.orders)
+    let planDrafts: Awaited<ReturnType<typeof mapPlanRecords>>['drafts'] = []
+    let orderDrafts: Awaited<ReturnType<typeof mapOrderRecords>>['drafts'] = []
+
+    // Validate and authorize the complete source batch before the first business
+    // write. Any invalid source record keeps the previous synchronized snapshot
+    // intact instead of committing a misleading partial refresh.
     if (syncPlans && configured.planTableId && !blockedTables.has('plans')) {
       const records = recordsByTable.get(configured.planTableId)!
       plansRead = records.length
       for (const record of records) seenPlanIds.add(record.recordId)
       const mapped = await mapPlanRecords(pool, records, configured.mapping.plans)
+      planDrafts = mapped.drafts
       issues.push(...mapped.issues)
-      for (const draft of mapped.drafts) {
+      for (const draft of planDrafts) {
         if (!canAccessCustomer(scope, draft.customerId)) {
           issues.push({ table: 'plans', recordId: draft.recordId, message: '当前账号无权同步该客户的计划' })
-          continue
         }
-        try {
-          await upsertPlan(pool, userId, draft)
-          plansUpserted += 1
-        } catch (error) {
-          const message = error instanceof Error ? error.message : '计划同步失败'
-          issues.push({ table: 'plans', recordId: draft.recordId, message })
-        }
-      }
-
-      const existingPlans = await pool.query<{ id: string; feishu_record_id: string; customer_id: string }>(
-        `select id, feishu_record_id, customer_id
-         from customer_plans
-         where source = $1
-           and status <> 'deleted'
-           and feishu_record_id is not null`,
-        [FEISHU_BITABLE_SOURCE],
-      )
-      for (const row of existingPlans.rows) {
-        if (seenPlanIds.has(row.feishu_record_id) || !canAccessCustomer(scope, row.customer_id)) continue
-        await deleteCustomerPlan(pool, userId, row.id)
-        plansRemoved += 1
       }
     }
 
@@ -313,33 +306,62 @@ export async function syncFeishuBitable(
       ordersRead = records.length
       for (const record of records) seenOrderIds.add(record.recordId)
       const mapped = await mapOrderRecords(pool, records, configured.mapping.orders)
+      orderDrafts = mapped.drafts
       issues.push(...mapped.issues)
-      for (const draft of mapped.drafts) {
+      for (const draft of orderDrafts) {
         if (!canAccessCustomer(scope, draft.customerId)) {
           issues.push({ table: 'orders', recordId: draft.recordId, message: '当前账号无权同步该客户的订单' })
-          continue
         }
-        try {
-          await upsertOrder(pool, userId, draft)
-          ordersUpserted += 1
-        } catch (error) {
-          const message = error instanceof Error ? error.message : '订单同步失败'
-          issues.push({ table: 'orders', recordId: draft.recordId, message })
+      }
+    }
+
+    if (issues.length === 0) {
+      if (syncPlans && configured.planTableId) {
+        if (!planSourceKey) badRequest('当前飞书计划来源配置不完整')
+        for (const draft of planDrafts) {
+          await upsertPlan(pool, userId, planSourceKey, draft)
+          plansUpserted += 1
+        }
+        const existingPlans = await pool.query<{
+          id: string; feishu_record_id: string; customer_id: string; source: string
+        }>(
+          `select id, feishu_record_id, customer_id, source
+           from customer_plans
+           where (source = $1 or source like $2)
+             and status <> 'deleted'
+             and feishu_record_id is not null`,
+          [FEISHU_BITABLE_SOURCE, FEISHU_BITABLE_SOURCE_PATTERN],
+        )
+        for (const row of existingPlans.rows) {
+          if (!canAccessCustomer(scope, row.customer_id)) continue
+          if (row.source === planSourceKey && seenPlanIds.has(row.feishu_record_id)) continue
+          await deleteCustomerPlan(pool, userId, row.id)
+          plansRemoved += 1
         }
       }
 
-      const existingOrders = await pool.query<{ id: string; feishu_record_id: string; customer_id: string }>(
-        `select id, feishu_record_id, customer_id
-         from actual_pickups
-         where source = $1
-           and status = 'posted'
-           and feishu_record_id is not null`,
-        [FEISHU_BITABLE_SOURCE],
-      )
-      for (const row of existingOrders.rows) {
-        if (seenOrderIds.has(row.feishu_record_id) || !canAccessCustomer(scope, row.customer_id)) continue
-        await deleteCustomerOrder(pool, userId, row.id)
-        ordersRemoved += 1
+      if (syncOrders && configured.orderTableId) {
+        if (!orderSourceKey) badRequest('当前飞书订单来源配置不完整')
+        for (const draft of orderDrafts) {
+          await upsertOrder(pool, userId, orderSourceKey, draft)
+          ordersUpserted += 1
+        }
+        const existingOrders = await pool.query<{
+          id: string; feishu_record_id: string; customer_id: string; source: string
+        }>(
+          `select id, feishu_record_id, customer_id, source
+           from actual_pickups
+           where (source = $1 or source like $2)
+             and status = 'posted'
+             and feishu_record_id is not null`,
+          [FEISHU_BITABLE_SOURCE, FEISHU_BITABLE_SOURCE_PATTERN],
+        )
+        for (const row of existingOrders.rows) {
+          if (!canAccessCustomer(scope, row.customer_id)) continue
+          if (row.source === orderSourceKey && seenOrderIds.has(row.feishu_record_id)) continue
+          await deleteCustomerOrder(pool, userId, row.id)
+          ordersRemoved += 1
+        }
       }
     }
 
@@ -352,7 +374,7 @@ export async function syncFeishuBitable(
       ordersRemoved,
       mappingIssues: issues,
     }
-    const status = issues.length === 0 ? 'success' : (plansUpserted + ordersUpserted > 0 ? 'partial' : 'failed')
+    const status = issues.length === 0 ? 'success' : 'failed'
     await recordSyncResult(pool, {
       status,
       error: issues.length ? `${issues.length} 条记录未能写入` : null,

@@ -48,6 +48,7 @@ const mutatingMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
 const backupTableSet = new Set<string>(backupTables)
 const optionalBackupTableSet = new Set<string>([
+  'plan_amplification_publications',
   'customer_plans',
   'customer_plan_splits',
   'customer_plan_split_templates',
@@ -720,6 +721,17 @@ function parseBackupPayload(raw: string): BackupPayload {
         throw new HttpError(400, '备份文件格式不正确')
       }
       if (table === 'alerts' && row.alert_type === 'backup_failure') continue
+      if (table === 'plan_amplification_publications') {
+        if (rows.length > 1 || row.id !== 1 || typeof row.version !== 'number' || !Number.isInteger(row.version)
+          || row.version < 0 || row.version >= 2_147_483_647 || typeof row.revision !== 'string'
+          || !/^[0-9a-f-]{36}$/i.test(row.revision) || typeof row.source_key !== 'string'
+          || row.source_key.length > 1000 || typeof row.published_by !== 'string' || typeof row.publisher_name !== 'string'
+          || !isRecord(row.settings_json)) throw new HttpError(400, '备份中的全员计划放大设置不正确')
+        for (const [planId, pct] of Object.entries(row.settings_json)) {
+          if (!planId || planId.length > 128) throw new HttpError(400, '备份中的计划标识不正确')
+          planningBufferPercent(pct, '备份中的全员计划放大比例')
+        }
+      }
       if (table === 'customer_plans') {
         if (row.amplification_pct !== undefined) planningBufferPercent(row.amplification_pct, '备份中的计划放大比例')
         if (row.amplification_revision !== undefined && (

@@ -9,26 +9,21 @@ import { InventoryPage } from './InventoryPage'
 export function ShipmentPage({
   data,
   reload,
-  canEdit = false,
   canReadInventory = false,
   canReadTransit = true,
-  canUploadInventoryTransit = false,
 }: {
   data: AppData
   reload: () => Promise<void>
   canEdit?: boolean
   canReadInventory?: boolean
   canReadTransit?: boolean
-  canUploadInventoryTransit?: boolean
 }) {
   return (
     <InventoryPage
       data={data}
       reload={reload}
-      canEdit={canEdit}
       canReadInventory={canReadInventory}
       canReadTransit={canReadTransit}
-      canUploadInventoryTransit={canUploadInventoryTransit}
     />
   )
 }

@@ -71,6 +71,8 @@ export type FeishuInventoryPreview = {
     transitTotalTon: string
     inventoryTotalTon: string
     removedTransitRows: number
+    /** Old local rows absent from this complete Feishu source are retired on confirmation. */
+    removedInventoryRows?: number
     errorCount: number
   }
   sheets: Array<{
@@ -96,6 +98,16 @@ export type FeishuInventoryPreview = {
     previousBalanceDate: string | null
     changeTon: string
     status: 'new' | 'changed' | 'unchanged'
+  }>
+  /** Optional during the API transition so an older preview remains readable. */
+  removedInventoryRows?: Array<{
+    id: string
+    warehouseId: string
+    productId: string
+    warehouseName: string
+    productName: string
+    previousQuantityTon: string
+    previousBalanceDate: string | null
   }>
   transitRows: Array<{
     sheetName: string

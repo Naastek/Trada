@@ -1,9 +1,10 @@
+import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
+import { getCalculationFreshness } from '../calculation/calculationFreshness.js'
+import { calculateReadOnlyProjection } from '../calculation/readOnlyCalculation.js'
+import { feishuInventoriesSql, feishuShipmentSnapshotsSql } from '../feishuSheets/feishuSourceSql.js'
 import { weeklyShipmentSupplySql } from '../shipment/shipmentScheduleSupply.js'
 import { addDays, dateOnly, daysBetween, endOfIsoWeek, getIsoWeek, isDateOnly, startOfIsoWeek, today as currentDate } from '../../shared/dates.js'
 import { badRequest, HttpError } from '../../shared/errors.js'
-import {
-  enteredShipmentArrivalPredicate,
-} from '../shared/shipmentArrival.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
 import { planningBufferPercent } from '../shared/inputValidation.js'
 import type { Queryable } from '../../shared/types.js'
@@ -15,9 +16,9 @@ import {
   type PlanModel,
   type PlanSupplyInputRow,
 } from '../customerPlan/customerPlanService.js'
+import { personalPlanViewIdentity } from '../customerPlan/personalPlanView.js'
 import { listOrderCoverageOrders } from '../actualPickup/actualPickupService.js'
 import { getConsumptionRate } from '../inventory/inventoryService.js'
-import { getCalculationFreshness } from '../calculation/calculationFreshness.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
 
 type SkuTrendOrderContributorRow = {
@@ -60,6 +61,7 @@ type SkuTrendInventoryBaselineRow = {
 type FullMatrixGrain = 'week' | 'day'
 type MatrixStatus = 'covered' | 'warning' | 'risk' | 'critical' | 'missing' | 'none'
 type RiskLevel = 'P0' | 'P1' | 'P2' | 'P3'
+type FullMatrixSort = 'urgency'
 
 type FullMatrixPeriod = {
   key: string
@@ -216,7 +218,7 @@ function sumDailyQtyBetween(bucket: ReadonlyMap<string, number>, from: string, t
 async function hasCurrentShipmentScheduleSnapshot(pool: Queryable) {
   const result = await pool.query<{ id: string }>(
     `select id
-     from shipment_schedule_snapshots
+     from ${feishuShipmentSnapshotsSql()} shipment_schedule_snapshots
      where is_current = true
      limit 1`,
   )
@@ -241,6 +243,79 @@ function parseFilterList(value: unknown) {
 function parseBoolean(value: unknown) {
   if (value === undefined || value === null || value === '') return false
   return ['1', 'true', 'yes', 'on'].includes(String(value).toLowerCase())
+}
+
+function parseFullMatrixSort(value: unknown): FullMatrixSort | null {
+  if (value === undefined || value === null || value === '') return null
+  if (value === 'urgency') return value
+  badRequest('全盘透视排序方式无效')
+}
+
+type MatrixUrgencyRank = 0 | 1 | 2 | 3 | 4
+
+function urgencyRankForMatrixCell(
+  row: RowAccumulator,
+  cell: CellAccumulator,
+  transitSnapshotAvailable: boolean,
+): MatrixUrgencyRank {
+  // The card can expose a same-day physical balance while its forecast is
+  // unavailable. That fact must not make an unknown projection sort as safe.
+  if (!row.projectionAvailable || !transitSnapshotAvailable || !Number.isFinite(cell.projectedBalanceQty)) return 3
+  if (cell.status === 'missing') return 0
+  if (cell.status === 'critical') return 1
+  if (cell.status === 'warning' || cell.status === 'risk') return 2
+  return 4
+}
+
+function compareUrgencyVectors(left: readonly MatrixUrgencyRank[], right: readonly MatrixUrgencyRank[]) {
+  for (let index = 0; index < left.length; index += 1) {
+    const difference = left[index]! - right[index]!
+    if (difference !== 0) return difference
+  }
+  return 0
+}
+
+function sortMatrixRowsByUrgency(
+  rows: RowAccumulator[],
+  periods: FullMatrixPeriod[],
+  transitSnapshotAvailable: boolean,
+) {
+  const indexedRows = rows.map((row, index) => ({
+    row,
+    index,
+    urgencyVector: periods.map((period) => urgencyRankForMatrixCell(
+      row,
+      row.cells[period.key],
+      transitSnapshotAvailable,
+    )),
+  }))
+  const warehouses = new Map<string, {
+    firstIndex: number
+    urgencyVector: MatrixUrgencyRank[]
+    rows: typeof indexedRows
+  }>()
+
+  for (const indexedRow of indexedRows) {
+    const warehouse = warehouses.get(indexedRow.row.warehouseId)
+    if (warehouse) {
+      warehouse.rows.push(indexedRow)
+      if (compareUrgencyVectors(indexedRow.urgencyVector, warehouse.urgencyVector) < 0) {
+        warehouse.urgencyVector = indexedRow.urgencyVector
+      }
+    } else {
+      warehouses.set(indexedRow.row.warehouseId, {
+        firstIndex: indexedRow.index,
+        urgencyVector: indexedRow.urgencyVector,
+        rows: [indexedRow],
+      })
+    }
+  }
+
+  return [...warehouses.values()]
+    .sort((left, right) => compareUrgencyVectors(left.urgencyVector, right.urgencyVector) || left.firstIndex - right.firstIndex)
+    .flatMap((warehouse) => warehouse.rows
+      .sort((left, right) => compareUrgencyVectors(left.urgencyVector, right.urgencyVector) || left.index - right.index)
+      .map(({ row }) => row))
 }
 
 // Retired URL input is validated, then rejected when it would override shared ratios.
@@ -598,7 +673,7 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
     `select i.warehouse_id, i.product_id,
             (i.on_hand_qty_ton - i.allocated_qty_ton - i.frozen_qty_ton) as qty,
             to_char(i.balance_date, 'YYYY-MM-DD') as balance_date
-     from inventories i
+     from ${feishuInventoriesSql()} i
      where ($1::text is null or i.product_id = $1)
        ${openingScopeClause}
        and i.status = 'normal'
@@ -613,46 +688,6 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
     .filter((date): date is string => hasUsableInventoryBaselineDate(date, today))
   const forecastStart = validBaselineDates.length ? addDays([...validBaselineDates].sort()[0], 1) : from
   const eventFrom = forecastStart < from ? forecastStart : from
-  const hasUsableCurrentBaseline = inventoryBaselines.length === 1
-    && validBaselineDates.length === 1
-    && from >= validBaselineDates[0]
-  const snapshotValues: unknown[] = [productId, warehouseId, from]
-  const snapshotFilters: string[] = []
-  addProductScopeFilter(snapshotValues, snapshotFilters, 'i.product_id', scopedProductIds)
-  const snapshotScopeClause = snapshotFilters.length ? `and ${snapshotFilters.join(' and ')}` : ''
-  const openingSnapshot = await pool.query<{ qty: string; snapshot_count: string; expected_count: string }>(
-    `with scoped_inventory as (
-       select distinct i.warehouse_id, i.product_id
-       from inventories i
-       where ($1::text is null or i.product_id = $1)
-         ${snapshotScopeClause}
-         and i.status = 'normal'
-         and ($2::text is null or i.warehouse_id = $2)
-     ),
-     latest as (
-       select snap.warehouse_id, snap.product_id, max(snap.snapshot_at) as snapshot_at
-       from inventory_snapshots snap
-       join scoped_inventory scoped on scoped.warehouse_id = snap.warehouse_id
-         and scoped.product_id = snap.product_id
-       where snap.balance_date = $3::date
-         and snap.superseded_at is null
-       group by snap.warehouse_id, snap.product_id
-     )
-     select coalesce(sum(snap.on_hand_qty_ton - snap.allocated_qty_ton - snap.frozen_qty_ton), 0) as qty,
-            count(snap.id)::int as snapshot_count,
-            (select count(*)::int from scoped_inventory) as expected_count
-     from scoped_inventory scoped
-     left join latest on latest.warehouse_id = scoped.warehouse_id
-       and latest.product_id = scoped.product_id
-     left join inventory_snapshots snap on snap.warehouse_id = latest.warehouse_id
-       and snap.product_id = latest.product_id
-       and snap.snapshot_at = latest.snapshot_at`,
-    snapshotValues,
-  )
-  const snapshotCount = Number(openingSnapshot.rows[0]?.snapshot_count ?? 0)
-  const expectedSnapshotCount = Number(openingSnapshot.rows[0]?.expected_count ?? 0)
-  const hasCompleteOpeningSnapshot = from < today && expectedSnapshotCount > 0 && snapshotCount === expectedSnapshotCount
-
   const planSupply = clipPlanRowsToInventoryBaselines(await listPlanSupplyInputs(pool, {
     // When a physical balance is older than the requested window, replay from
     // the earliest D+1.  Per-bucket clipping below then preserves each
@@ -743,25 +778,10 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
     })
   }
 
-  const usesBackCalculatedOpening = from < today && !hasCompleteOpeningSnapshot
-  const enteredShipmentDateExpression = 'coalesce(entry_snap.balance_date, s.inventory_entered_at::date)'
-  const enteredShipmentDateOperator = hasUsableCurrentBaseline
-    ? null
-    : hasCompleteOpeningSnapshot
-      ? '<'
-      : usesBackCalculatedOpening
-        ? '<='
-        : null
   const inboundValues: unknown[] = [productId, eventFrom, to, warehouseId]
   const inboundFilters: string[] = []
   addProductScopeFilter(inboundValues, inboundFilters, 's.product_id', scopedProductIds)
   const inboundScopeClause = inboundFilters.length ? `and ${inboundFilters.join(' and ')}` : ''
-  const enteredShipmentDateClause = enteredShipmentDateOperator
-    ? (() => {
-        inboundValues.push(eventFrom)
-        return `and $${inboundValues.length}::date ${enteredShipmentDateOperator} ${enteredShipmentDateExpression}`
-      })()
-    : 'and false'
   const inboundRows = await pool.query<SkuTrendShipmentContributorRow>(
     `with scoped_shipments as (
        select s.id, s.shipment_code, s.product_id,
@@ -773,20 +793,6 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
        where ($1::text is null or s.product_id = $1)
          ${inboundScopeClause}
          and s.status not in ('cancelled', 'deleted')
-         and ($4::text is null or s.target_warehouse_id = $4)
-       union all
-       select s.id, s.shipment_code, s.product_id,
-              s.target_warehouse_id as warehouse_id,
-              coalesce(entry_snap.balance_date, s.inventory_entered_at::date) as date,
-              s.quantity_ton, s.eta, s.expected_warehouse_date, s.expected_available_date,
-              s.status, s.remark, s.updated_at
-       from shipments s
-       left join inventory_snapshots entry_snap on entry_snap.id = s.inventory_entry_snapshot_id
-       where ($1::text is null or s.product_id = $1)
-         ${inboundScopeClause}
-         and s.status not in ('cancelled', 'deleted')
-         and ${enteredShipmentArrivalPredicate('s')}
-         ${enteredShipmentDateClause}
          and ($4::text is null or s.target_warehouse_id = $4)
      )
      select id, shipment_code, product_id, warehouse_id, to_char(date, 'YYYY-MM-DD') as date, quantity_ton, to_char(eta, 'YYYY-MM-DD') as eta,
@@ -973,7 +979,8 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
   }
 
   const scopedCustomerIds = customerId ? [customerId] : customerIds
-  const orderParams: unknown[] = [productId, warehouseId, from, to]
+  const sourceKeys = await loadCurrentFeishuSourceKeys(pool)
+  const orderParams: unknown[] = [productId, warehouseId, from, to, sourceKeys.orders]
   const orderFilters: string[] = []
   addListFilter(orderParams, orderFilters, 'ap.customer_id', scopedCustomerIds)
   const customerFilterClause = orderFilters.length ? `and ${orderFilters.join(' and ')}` : ''
@@ -985,7 +992,7 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
      join product_customer_bindings pcb on pcb.customer_id = ap.customer_id and pcb.product_id = ap.product_id
      where ap.product_id = $1
        and ap.warehouse_id = $2
-       and ap.status = 'posted'
+       and ap.status = 'posted' and ap.source = $5 and ap.feishu_record_id is not null
        and ap.outbound_date >= $3
        and ap.outbound_date <= $4
        ${customerFilterClause}
@@ -996,7 +1003,7 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
   const inventories = await pool.query<FullMatrixDetailInventoryRow>(
     `select id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton,
             safety_stock_qty_ton, to_char(balance_date, 'YYYY-MM-DD') as balance_date, update_source, update_time, status
-     from inventories
+     from ${feishuInventoriesSql()} inventories
      where product_id = $1
        and warehouse_id = $2
        and status = 'normal'
@@ -1120,6 +1127,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
   const planModel = parsePlanModel(query.planModel)
   const from = requiredDate(query.from, '开始日期')
   const to = requiredDate(query.to, '结束日期')
+  const sort = parseFullMatrixSort(query.sort)
   const grainText = String(query.grain ?? 'week')
   if (grainText !== 'week' && grainText !== 'day') {
     badRequest('检视颗粒度只能是 week 或 day')
@@ -1127,6 +1135,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
   const grain = grainText as FullMatrixGrain
   const periods = buildFullMatrixPeriods(from, to, grain)
   parsePlanScenario(query.planScenario)
+  const isPersonalPlanView = Boolean(personalPlanViewIdentity())
   const calculationFreshness = await getCalculationFreshness(pool)
   const hasCurrentShipmentSnapshot = await hasCurrentShipmentScheduleSnapshot(pool)
   const customerIds = parseFilterList(query.customerIds)
@@ -1134,6 +1143,9 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
   const warehouseIds = parseFilterList(query.warehouseIds)
   const riskOnly = parseBoolean(query.riskOnly)
   const today = observationDate(query.today)
+  const personalProjection = isPersonalPlanView
+    ? await calculateReadOnlyProjection(pool, { today, planModel })
+    : null
   const rows = new Map<string, RowAccumulator>()
 
   const ensureRow = (meta: RowMeta) => {
@@ -1178,7 +1190,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
   const baselineFilterClause = baselineFilters.length ? `and ${baselineFilters.join(' and ')}` : ''
   const inventoryBaselines = await pool.query<{ warehouse_id: string; product_id: string; balance_date: string | null }>(
     `select i.warehouse_id, i.product_id, to_char(i.balance_date, 'YYYY-MM-DD') as balance_date
-     from inventories i
+     from ${feishuInventoriesSql()} i
      where i.status = 'normal'
        ${baselineFilterClause}`,
     baselineValues,
@@ -1202,7 +1214,8 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
     (!warehouseIds.length || warehouseIds.includes(row.warehouseId))
   ))
 
-  const orderValues: unknown[] = [sourceFrom, to]
+  const sourceKeys = await loadCurrentFeishuSourceKeys(pool)
+  const orderValues: unknown[] = [sourceFrom, to, sourceKeys.orders]
   const orderFilters: string[] = []
   addListFilter(orderValues, orderFilters, 'ap.customer_id', customerIds)
   addListFilter(orderValues, orderFilters, 'ap.product_id', productIds)
@@ -1221,7 +1234,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
      join products p on p.id = ap.product_id
      join warehouses w on w.id = ap.warehouse_id
      join product_customer_bindings pcb on pcb.customer_id = ap.customer_id and pcb.product_id = ap.product_id
-     where ap.status = 'posted'
+     where ap.status = 'posted' and ap.source = $3 and ap.feishu_record_id is not null
        and p.status = 'active'
        and w.status = 'active'
        and ap.outbound_date >= $1
@@ -1254,7 +1267,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
             w.warehouse_name as "warehouseName",
             coalesce(sum(i.on_hand_qty_ton - i.allocated_qty_ton - i.frozen_qty_ton), 0) as current_inventory_qty_ton,
             to_char(i.balance_date, 'YYYY-MM-DD') as balance_date
-     from inventories i
+     from ${feishuInventoriesSql()} i
      join products p on p.id = i.product_id
      join warehouses w on w.id = i.warehouse_id
      where i.status = 'normal'
@@ -1303,13 +1316,14 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
     inboundValues,
   )
 
+  const savedCalculationCurrent = calculationFreshness.status === 'current'
   const shortageValues: unknown[] = [from, to, planModel]
   const shortageFilters: string[] = []
   addListFilter(shortageValues, shortageFilters, 'sg.customer_id', customerIds)
   addListFilter(shortageValues, shortageFilters, 'sg.product_id', productIds)
   addListFilter(shortageValues, shortageFilters, 'sg.warehouse_id', warehouseIds)
   const shortageFilterClause = shortageFilters.length ? `and ${shortageFilters.join(' and ')}` : ''
-  const shortages = await pool.query<FullMatrixSourceRow>(
+  const shortages = !isPersonalPlanView && savedCalculationCurrent ? await pool.query<FullMatrixSourceRow>(
     `select sg.product_id as "productId",
             p.product_code as "productCode",
             p.product_name as "productName",
@@ -1332,7 +1346,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
      group by sg.product_id, p.product_code, p.product_name,
               sg.warehouse_id, w.warehouse_code, w.warehouse_name, sg.demand_date`,
     shortageValues,
-  )
+  ) : { rows: [] as FullMatrixSourceRow[] }
 
   const alertValues: unknown[] = [planModel]
   const alertFilters: string[] = []
@@ -1347,7 +1361,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
   addListFilter(alertValues, alertFilters, 'al.product_id', productIds)
   addListFilter(alertValues, alertFilters, 'al.warehouse_id', warehouseIds)
   const alertFilterClause = alertFilters.length ? `and ${alertFilters.join(' and ')}` : ''
-  const alerts = await pool.query<FullMatrixAlertRow>(
+  const alerts = !isPersonalPlanView && savedCalculationCurrent ? await pool.query<FullMatrixAlertRow>(
     `select al.id,
             al.customer_id,
             al.product_id,
@@ -1361,7 +1375,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
        and al.alert_type <> 'overstock'
        ${alertFilterClause}`,
     alertValues,
-  )
+  ) : { rows: [] as FullMatrixAlertRow[] }
   const productMetaValues: unknown[] = []
   const productMetaFilters = ["status = 'active'"]
   addListFilter(productMetaValues, productMetaFilters, 'id', productIds)
@@ -1382,6 +1396,9 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
     warehouseMetaValues,
   )
   const warehouseMetaById = new Map(warehousesMeta.rows.map((warehouse) => [warehouse.id, warehouse]))
+  const personalVisibleProductIds = isPersonalPlanView && customerIds.length
+    ? new Set(await acceptedProductIdsForCustomers(pool, customerIds))
+    : null
 
   for (const inventory of inventories.rows) {
     const row = ensureRow(inventory)
@@ -1447,8 +1464,55 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
   }
 
   const countedAlertIds = new Set<string>()
-  // Shared amplification saves and recalculates atomically; only current-version warnings are valid.
-  if (calculationFreshness.status !== 'stale') {
+  // Persisted derived rows belong only to the formal published view. Personal
+  // ratios are projected in-memory and must never inherit a formal run's
+  // shortages, alert counts or alert ids.
+  if (personalProjection) {
+    for (const shortage of personalProjection.result.shortages) {
+      if (shortage.demandDate < from || shortage.demandDate > to) continue
+      if (customerIds.length && !customerIds.includes(shortage.customerId)) continue
+      if (productIds.length && !productIds.includes(shortage.productId)) continue
+      if (warehouseIds.length && !warehouseIds.includes(shortage.warehouseId)) continue
+      if (personalVisibleProductIds && !personalVisibleProductIds.has(shortage.productId)) continue
+      const periodKey = periodKeyForDate(shortage.demandDate, periods)
+      const product = productMetaById.get(shortage.productId)
+      const warehouse = warehouseMetaById.get(shortage.warehouseId)
+      if (!periodKey || !product || !warehouse) continue
+      const cell = ensureRow({
+        productId: product.id,
+        productCode: product.product_code,
+        productName: product.product_name,
+        warehouseId: warehouse.id,
+        warehouseCode: warehouse.warehouse_code,
+        warehouseName: warehouse.warehouse_name,
+      }).cells[periodKey]
+      cell.shortageQty += shortage.shortageQtyTon
+      cell.shortageRiskLevel = minRiskLevel(cell.shortageRiskLevel, shortage.riskLevel)
+    }
+
+    personalProjection.result.alerts.forEach((alert, index) => {
+      if (alert.alertType === 'overstock' || !alert.productId || !alert.warehouseId) return
+      if (alert.customerId && customerIds.length && !customerIds.includes(alert.customerId)) return
+      if (productIds.length && !productIds.includes(alert.productId)) return
+      if (warehouseIds.length && !warehouseIds.includes(alert.warehouseId)) return
+      if (personalVisibleProductIds && !personalVisibleProductIds.has(alert.productId)) return
+      const periodKey = periodKeyForDate(alert.affectedDate ?? from, periods)
+      const product = productMetaById.get(alert.productId)
+      const warehouse = warehouseMetaById.get(alert.warehouseId)
+      if (!periodKey || !product || !warehouse) return
+      const cell = ensureRow({
+        productId: product.id,
+        productCode: product.product_code,
+        productName: product.product_name,
+        warehouseId: warehouse.id,
+        warehouseCode: warehouse.warehouse_code,
+        warehouseName: warehouse.warehouse_name,
+      }).cells[periodKey]
+      cell.openAlertCount += 1
+      cell.alertRiskLevel = minRiskLevel(cell.alertRiskLevel, normalizeRiskLevel(alert.riskLevel))
+      countedAlertIds.add(`personal-${index}`)
+    })
+  } else if (calculationFreshness.status !== 'stale') {
     for (const shortage of shortages.rows) {
       const periodKey = periodKeyForDate(shortage.event_date, periods)
       if (!periodKey) continue
@@ -1597,14 +1661,26 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
     )
   })
 
+  const sortedRows = sort === 'urgency'
+    ? sortMatrixRowsByUrgency(filteredRows, periods, hasCurrentShipmentSnapshot)
+    : filteredRows
+
   const dimensionFiltered = productIds.length > 0 || warehouseIds.length > 0
-  const visibleRows = dimensionFiltered ? filteredRows : filteredRows.slice(0, 300)
+  const visibleRows = dimensionFiltered ? sortedRows : sortedRows.slice(0, 300)
   const openAlertCount = countedAlertIds.size
   const lowestProjected = visibleRows.reduce<number | null>((lowest, row) => {
     if (!row.projectionAvailable) return lowest
     if (lowest === null) return row.lowestProjectedBalanceQty
     return Math.min(lowest, row.lowestProjectedBalanceQty)
   }, null)
+
+  const responseCalculationFreshness = isPersonalPlanView ? {
+    status: 'current' as const,
+    calculationRunId: null,
+    asOf: null,
+    runDate: today,
+    message: null,
+  } : calculationFreshness
 
   return {
     from,
@@ -1614,15 +1690,17 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
     planModelLabel: planModelLabel(planModel),
     planPostingMode: 'linear',
     planScenario: {},
-    calculationRunId: calculationFreshness.calculationRunId,
-    asOf: calculationFreshness.asOf,
-    calculationFreshness,
+    isPersonalView: isPersonalPlanView,
+    readOnly: isPersonalPlanView,
+    calculationRunId: responseCalculationFreshness.calculationRunId,
+    asOf: responseCalculationFreshness.asOf,
+    calculationFreshness: responseCalculationFreshness,
     transitSnapshotAvailable: hasCurrentShipmentSnapshot,
     filters: { customerIds, productIds, warehouseIds, riskOnly },
     periods,
     summary: {
       comboCount: visibleRows.length,
-      totalRowCount: filteredRows.length,
+      totalRowCount: sortedRows.length,
       riskComboCount: visibleRows.filter((row) => row.hasRisk).length,
       p0p1ComboCount: visibleRows.filter((row) => row.nearestRiskLevel === 'P0' || row.nearestRiskLevel === 'P1').length,
       openAlertCount,
@@ -1663,7 +1741,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
         row.inventoryBalanceDate,
       )])),
     })),
-    truncated: !dimensionFiltered && filteredRows.length > visibleRows.length,
-    totalRowCount: filteredRows.length,
+    truncated: !dimensionFiltered && sortedRows.length > visibleRows.length,
+    totalRowCount: sortedRows.length,
   }
 }

@@ -13,7 +13,7 @@ type AutomaticCalculationResponseBuilder<T extends Record<string, unknown>, R> =
   result: AutomaticCalculationResult<T>,
 ) => Promise<R>
 
-async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>) {
+export async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>) {
   if (!isTransactionCapablePool(pool)) {
     throw new Error('Automatic calculation requires a transaction-capable database pool')
   }

@@ -31,7 +31,7 @@ describe('PlanScenarioControl', () => {
     expect(tooltip).toHaveTextContent('9月份 · 冻鸡翅中 · 16 kg/箱')
     expect(tooltip).toHaveTextContent('仓库：上海港仓')
     expect(tooltip).toHaveTextContent('100%')
-    expect(tooltip).toHaveTextContent('保存后所有有权限的同事可见')
+    expect(tooltip).toHaveTextContent('尚未推送的计划使用原始量')
     expect(screen.getByRole('button', { name: '打开计划放大设置' })).toBeInTheDocument()
   })
 
@@ -53,11 +53,30 @@ describe('PlanScenarioControl', () => {
     expect(within(firstPlan!).getByText('2 吨')).toBeInTheDocument()
     await user.click(screen.getByRole('tab', { name: /示例乙/ }))
     await user.clear(inputFor('10月份')); await user.type(inputFor('10月份'), '175.5')
-    await user.click(screen.getByRole('button', { name: '保存计划放大' }))
+    await user.click(screen.getByRole('button', { name: '应用到当前页面' }))
     await waitFor(() => expect(onApply).toHaveBeenCalledWith([
       { planId: 'PLAN-1', amplificationPct: '110.00', expectedRevision: 3 },
       { planId: 'PLAN-2', amplificationPct: '175.50', expectedRevision: 8 },
     ]))
+  })
+
+  it('keeps personal application private and requires explicit opt-in to push the full settings snapshot', async () => {
+    const user = userEvent.setup()
+    const onApply = vi.fn().mockResolvedValue(undefined)
+    renderControl({ onApply, canPush: true, publicationVersion: 4, personal: true })
+    expect(trigger()).toHaveClass('stoka-plan-scenario__trigger')
+    await user.click(trigger())
+    const push = screen.getByRole('checkbox', { name: '推送给所有人' })
+    expect(push).not.toBeChecked()
+    expect(screen.getByRole('dialog', { name: '计划放大设置' })).toHaveTextContent('仅当前页面生效')
+    await user.click(push)
+    await user.click(screen.getByRole('button', { name: '保存并推送' }))
+    expect(onApply).toHaveBeenCalledWith([
+      { planId: 'PLAN-1', amplificationPct: '100.00', expectedRevision: 3 },
+      { planId: 'PLAN-2', amplificationPct: '150.00', expectedRevision: 8 },
+    ], { publishToAll: true, expectedVersion: 4 })
+    await user.click(trigger())
+    expect(screen.getByRole('checkbox', { name: '推送给所有人' })).not.toBeChecked()
   })
 
   it('uses whole-package server previews and ignores an older draft response', async () => {
@@ -142,7 +161,7 @@ describe('PlanScenarioControl', () => {
     await user.clear(inputFor('9月份')); await user.type(inputFor('9月份'), '120.25')
     await user.click(screen.getByRole('tab', { name: /示例乙/ }))
     await user.clear(inputFor('10月份')); await user.type(inputFor('10月份'), '99')
-    await user.click(screen.getByRole('button', { name: '保存计划放大' }))
+    await user.click(screen.getByRole('button', { name: '应用到当前页面' }))
     expect(onApply).not.toHaveBeenCalled()
     expect(inputFor('10月份')).toHaveAttribute('aria-invalid', 'true')
     expect(inputFor('10月份')).toHaveFocus()
@@ -168,7 +187,7 @@ describe('PlanScenarioControl', () => {
     await user.clear(inputFor('9月份')); await user.type(inputFor('9月份'), '130')
     rerender(<PlanScenarioControl canEdit customers={customers} onApply={onApply} plans={plans.map((plan) => plan.id === 'PLAN-2' ? { ...plan, amplificationPct: '180.00', amplificationRevision: 9 } : plan)} products={products} warehouses={warehouses} />)
     expect(inputFor('9月份')).toHaveValue('130')
-    await user.click(screen.getByRole('button', { name: '保存计划放大' }))
+    await user.click(screen.getByRole('button', { name: '应用到当前页面' }))
     await waitFor(() => expect(onApply).toHaveBeenCalledWith([{ planId: 'PLAN-1', amplificationPct: '130.00', expectedRevision: 3 }]))
   })
 
@@ -178,7 +197,7 @@ describe('PlanScenarioControl', () => {
     renderControl({ onApply })
     await user.click(trigger())
     await user.clear(inputFor('9月份')); await user.type(inputFor('9月份'), '130')
-    await user.click(screen.getByRole('button', { name: '保存计划放大' }))
+    await user.click(screen.getByRole('button', { name: '应用到当前页面' }))
     expect(screen.getByRole('dialog', { name: '计划放大设置' })).toBeInTheDocument()
     expect(inputFor('9月份')).toHaveValue('130')
     expect(screen.getByText('未能确认保存结果。请关闭弹窗并重新读取，核对最新计划后再调整。')).toBeInTheDocument()
@@ -188,7 +207,7 @@ describe('PlanScenarioControl', () => {
     const user = userEvent.setup()
     renderControl({ canEdit: false })
     await user.click(trigger())
-    expect(screen.queryByRole('button', { name: '保存计划放大' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '应用到当前页面' })).not.toBeInTheDocument()
     expect(inputFor('9月份')).toBeDisabled()
   })
 
@@ -207,7 +226,7 @@ describe('PlanScenarioControl', () => {
     await user.click(trigger())
     await user.clear(inputFor('9月份')); await user.type(inputFor('9月份'), '130')
     rerender(<PlanScenarioControl canEdit customers={customers} onApply={onApply} plans={[]} products={products} warehouses={warehouses} />)
-    await user.click(screen.getByRole('button', { name: '保存计划放大' }))
+    await user.click(screen.getByRole('button', { name: '应用到当前页面' }))
     expect(onApply).toHaveBeenCalledWith([{ planId: 'PLAN-1', amplificationPct: '130.00', expectedRevision: 3 }])
     expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
@@ -254,7 +273,7 @@ describe('PlanScenarioControl', () => {
     await user.click(screen.getByRole('tab', { name: /示例乙/ }))
     await user.clear(inputFor('10月份')); await user.type(inputFor('10月份'), '99')
     await user.click(screen.getByRole('tab', { name: /示例甲/ }))
-    await user.click(screen.getByRole('button', { name: '保存计划放大' }))
+    await user.click(screen.getByRole('button', { name: '应用到当前页面' }))
     const invalidInput = inputFor('10月份')
     expect(screen.getByRole('tab', { name: /示例乙/ })).toHaveAttribute('aria-selected', 'true')
     expect(invalidInput).toHaveFocus()

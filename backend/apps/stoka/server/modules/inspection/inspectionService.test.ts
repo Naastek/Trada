@@ -3,8 +3,22 @@ import { describe, expect, it } from 'vitest'
 
 import { schemaSql } from '../../db/schemaSql'
 import { insertCurrentWeeklyShipmentFixture } from '../../../tests/fixtures/weeklyShipments'
-import { PLAN_CALCULATION_SEMANTICS } from '../calculation/calculationFreshness'
+import { currentSourceFingerprint, PLAN_CALCULATION_SEMANTICS } from '../calculation/calculationFreshness'
+import { feishuBitableSourceKey, parseFieldMapping } from '../feishuBitable/feishuBitableContract'
+import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings'
 import { getFullMatrix, getFullMatrixDetail, getSkuTrend } from './inspectionService'
+
+const FEISHU_INVENTORY_SOURCE_URL = 'https://fixture.feishu.cn/sheets/inventory'
+const FEISHU_INVENTORY_SNAPSHOT_ID = 'SCHEDULE-SNAPSHOT-1'
+const FEISHU_BITABLE_APP_TOKEN = 'fixture-bitable-app'
+const FEISHU_PLAN_TABLE_ID = 'fixture-plans'
+const FEISHU_ORDER_TABLE_ID = 'fixture-orders'
+const FEISHU_PLAN_SOURCE = feishuBitableSourceKey(
+  FEISHU_BITABLE_APP_TOKEN, FEISHU_PLAN_TABLE_ID, parseFieldMapping(null).plans,
+)!
+const FEISHU_ORDER_SOURCE = feishuBitableSourceKey(
+  FEISHU_BITABLE_APP_TOKEN, FEISHU_ORDER_TABLE_ID, parseFieldMapping(null).orders,
+)!
 
 async function createTestPool() {
   const db = newDb({ autoCreateForeignKeyIndices: true })
@@ -18,6 +32,10 @@ async function createTestPool() {
     },
   })
   db.public.none(schemaSql)
+  // pg-mem does not keep these partial indexes in sync after fixture inserts,
+  // so queries using `feishu_record_id is not null` would incorrectly return
+  // no rows. PostgreSQL maintains the indexes normally.
+  db.public.none('drop index idx_customer_plans_feishu_record_id; drop index idx_actual_pickups_feishu_record_id;')
   const { Pool } = db.adapters.createPg()
   const pool = new Pool()
 
@@ -60,24 +78,35 @@ async function createTestPool() {
      values ('PCB-2', 'PROD-1', 'CUST-2')`,
   )
   await pool.query(
+    `insert into feishu_bitable_settings
+       (id, bitable_app_token, plan_table_id, order_table_id, field_mapping_json)
+     values ('default', $1, $2, $3, '{}'::jsonb)`,
+    [FEISHU_BITABLE_APP_TOKEN, FEISHU_PLAN_TABLE_ID, FEISHU_ORDER_TABLE_ID],
+  )
+  await pool.query(
     `insert into inventories
-       (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, status)
-     values ('INV-1', 'WH-SH', 'PROD-1', 50, 50, 0, 0, 0, 'normal')`,
+       (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton,
+        safety_stock_qty_ton, update_source, source_snapshot_id, status)
+     values ('INV-1', 'WH-SH', 'PROD-1', 50, 50, 0, 0, 0,
+       'feishu_sheets', '${FEISHU_INVENTORY_SNAPSHOT_ID}', 'normal')`,
   )
   await pool.query(
     `insert into actual_pickups
-       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
-     values ('ORDER-1', 'CUST-1', 'WH-SH', 'PROD-1', '2026-06-16', 60, 6000, 'posted', 'manual')`,
+       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
+     values ('ORDER-1', 'CUST-1', 'WH-SH', 'PROD-1', '2026-06-16', 60, 6000,
+       'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-1')`,
   )
   await pool.query(
     `insert into actual_pickups
-       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
-     values ('ORDER-HISTORY', 'CUST-1', 'WH-SH', 'PROD-1', '2026-06-10', 30, 3000, 'posted', 'manual')`,
+       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
+     values ('ORDER-HISTORY', 'CUST-1', 'WH-SH', 'PROD-1', '2026-06-10', 30, 3000,
+       'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-HISTORY')`,
   )
   await pool.query(
     `insert into actual_pickups
-       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
-     values ('ORDER-2', 'CUST-1', 'WH-SH', 'PROD-1', '2026-06-17', 30, 3000, 'posted', 'manual')`,
+       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
+     values ('ORDER-2', 'CUST-1', 'WH-SH', 'PROD-1', '2026-06-17', 30, 3000,
+       'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-2')`,
   )
   await pool.query(
     `insert into shipments
@@ -86,7 +115,7 @@ async function createTestPool() {
      values ('SHIP-1', 'SHIP-001', 'PROD-1', 80, '上海', 'WH-SH', '2026-06-18', '2026-06-18', 'planned')`,
   )
   await insertCurrentWeeklyShipmentFixture(pool, {
-    snapshotId: 'SCHEDULE-SNAPSHOT-1',
+    snapshotId: FEISHU_INVENTORY_SNAPSHOT_ID,
     lineId: 'SCHEDULE-LINE-1',
     productId: 'PROD-1',
     warehouseId: 'WH-SH',
@@ -97,11 +126,40 @@ async function createTestPool() {
     snapshotDate: '2026-06-12',
   })
   await pool.query(
-    `insert into inventory_snapshots
-       (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, balance_date, snapshot_at, source)
-     values ('SNAP-PAST', 'WH-SH', 'PROD-1', 120, 10, 0, 0, '2026-06-10', '2026-06-10T08:00:00Z', 'test')`,
+    `update shipment_schedule_snapshots
+     set source_document = $2::jsonb
+     where id = $1`,
+    [FEISHU_INVENTORY_SNAPSHOT_ID, JSON.stringify({
+      kind: 'feishu_sheets',
+      sourceUrl: FEISHU_INVENTORY_SOURCE_URL,
+      revision: 1,
+    })],
   )
-  await pool.query("insert into calculation_runs (id, created_at) values ('RUN-1', '2026-06-12T00:00:00Z')")
+  await pool.query(
+    `insert into feishu_inventory_settings
+       (id, source_url, revision, last_snapshot_id)
+     values ('default', $1, 'fixture-revision', $2)`,
+    [FEISHU_INVENTORY_SOURCE_URL, FEISHU_INVENTORY_SNAPSHOT_ID],
+  )
+  await pool.query(
+    `insert into inventory_snapshots
+       (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton,
+        balance_date, snapshot_at, source, source_snapshot_id)
+     values ('SNAP-PAST', 'WH-SH', 'PROD-1', 120, 10, 0, 0,
+       '2026-06-10', '2026-06-10T08:00:00Z', 'feishu_sheets', '${FEISHU_INVENTORY_SNAPSHOT_ID}')`,
+  )
+  expect(await loadCurrentFeishuSourceKeys(pool)).toEqual({
+    plans: FEISHU_PLAN_SOURCE,
+    orders: FEISHU_ORDER_SOURCE,
+  })
+  await pool.query(
+    "insert into calculation_runs (id, created_at, summary_json) values ('RUN-1', '2026-06-12T00:00:00Z', $1)",
+    [JSON.stringify({
+      planCalculationSemantics: PLAN_CALCULATION_SEMANTICS,
+      sourceFingerprint: await currentSourceFingerprint(pool),
+      runDate: '2026-06-12',
+    })],
+  )
 
   return pool
 }
@@ -109,8 +167,9 @@ async function createTestPool() {
 async function addSkuTrendContributorRows(pool: Awaited<ReturnType<typeof createTestPool>>) {
   await pool.query(
     `insert into actual_pickups
-       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
-     values ('ORDER-CUST-2', 'CUST-2', 'WH-SH', 'PROD-1', '2026-06-17', 70, 7000, 'posted', 'manual')`,
+       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
+     values ('ORDER-CUST-2', 'CUST-2', 'WH-SH', 'PROD-1', '2026-06-17', 70, 7000,
+       'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-CUST-2')`,
   )
   await pool.query(
     `update shipment_schedule_lines
@@ -127,8 +186,28 @@ async function addSecondWarehouseInventory(pool: Awaited<ReturnType<typeof creat
   )
   await pool.query(
     `insert into inventories
-       (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, status)
-     values ('INV-2', 'WH-NB', 'PROD-1', 40, 40, 0, 0, 0, 'normal')`,
+       (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton,
+        safety_stock_qty_ton, update_source, source_snapshot_id, status)
+     values ('INV-2', 'WH-NB', 'PROD-1', 40, 40, 0, 0, 0,
+       'feishu_sheets', '${FEISHU_INVENTORY_SNAPSHOT_ID}', 'normal')`,
+  )
+}
+
+async function publishFixturePlanAmplification(
+  pool: Awaited<ReturnType<typeof createTestPool>>,
+  planId: string,
+  amplificationPct: number,
+) {
+  await pool.query(
+    `insert into plan_amplification_publications
+       (id, version, revision, published_by, publisher_name, source_key, settings_json)
+     values (1, 1, 'fixture-publication', 'USER-ADMIN', '管理员', $1, $2::jsonb)
+     on conflict (id) do update set
+       version = plan_amplification_publications.version + 1,
+       revision = excluded.revision,
+       source_key = excluded.source_key,
+       settings_json = excluded.settings_json`,
+    [FEISHU_PLAN_SOURCE, JSON.stringify({ [planId]: amplificationPct.toFixed(2) })],
   )
 }
 
@@ -139,19 +218,242 @@ async function insertEmptyCurrentTransitSnapshot(
   await pool.query(
     `insert into shipment_schedule_snapshots
        (id, snapshot_date, schedule_year, template_id, template_name, template_rules,
-        file_sha256, is_current, confirmed_by)
+        file_sha256, source_document, is_current, confirmed_by)
      values ($1, '2026-06-17', 2026, 'INV-IMPORT-TPL-AASTAR', 'fixture inventory template',
-       '{}'::jsonb, $2, true, 'USER-ADMIN')`,
-    [id, `fixture-${id}`],
+       '{}'::jsonb, $2, $3::jsonb, true, 'USER-ADMIN')`,
+    [id, `fixture-${id}`, JSON.stringify({ kind: 'feishu_sheets', sourceUrl: FEISHU_INVENTORY_SOURCE_URL, revision: 2 })],
+  )
+  await pool.query("update feishu_inventory_settings set last_snapshot_id = $1 where id = 'default'", [id])
+  await pool.query("update inventories set source_snapshot_id = $1 where update_source = 'feishu_sheets'", [id])
+}
+
+async function addUrgencySortRows(pool: Awaited<ReturnType<typeof createTestPool>>) {
+  await pool.query('delete from actual_pickups')
+  await pool.query('delete from shipment_schedule_lines')
+  await pool.query('delete from inventories')
+  await pool.query(
+    `insert into warehouses
+       (id, warehouse_code, warehouse_name, port_name, region, warehouse_type, status)
+     values
+       ('URG-A', 'URG-A', '紧急排序 A 仓', '上海', '华东', '港口大仓', 'active'),
+       ('URG-B', 'URG-B', '紧急排序 B 仓', '宁波', '华东', '港口大仓', 'active')`,
+  )
+
+  const products = [
+    { id: 'URG-A-MISSING', code: 'URG-A-MISSING', name: '丙同仓已覆盖 SKU', warehouseId: 'URG-A', qty: 50, balanceDate: '2026-06-14' },
+    { id: 'URG-A-COVERED', code: 'URG-A-COVERED', name: '丁同仓已覆盖 SKU', warehouseId: 'URG-A', qty: 50, balanceDate: '2026-06-14' },
+    ...Array.from({ length: 301 }, (_, index) => ({
+      id: `URG-B-${String(index).padStart(3, '0')}`,
+      code: `URG-B-${String(index).padStart(3, '0')}`,
+      name: `000${String(index).padStart(3, '0')}其他仓已覆盖 SKU`,
+      warehouseId: 'URG-B',
+      qty: 50,
+      balanceDate: '2026-06-14',
+    })),
+  ]
+  const productValues = products.flatMap((product) => [
+    product.id, product.code, product.name, '排序测试', '10kg/箱', 0.01, 'active',
+  ])
+  await pool.query(
+    `insert into products
+       (id, product_code, product_name, product_family, specification, box_conversion_rate, status)
+     values ${products.map((_, index) => {
+       const start = index * 7
+       return `($${start + 1}, $${start + 2}, $${start + 3}, $${start + 4}, $${start + 5}, $${start + 6}, $${start + 7})`
+     }).join(', ')}`,
+    productValues,
+  )
+  const inventoryValues = products.flatMap((product) => [
+    `INV-${product.id}`, product.warehouseId, product.id, product.qty, product.qty, product.balanceDate,
+  ])
+  await pool.query(
+    `insert into inventories
+       (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton,
+        safety_stock_qty_ton, balance_date, update_source, source_snapshot_id, status)
+     values ${products.map((_, index) => {
+       const start = index * 6
+       return `($${start + 1}, $${start + 2}, $${start + 3}, $${start + 4}, $${start + 5}, 0, 0, 0,
+         $${start + 6}, 'feishu_sheets', '${FEISHU_INVENTORY_SNAPSHOT_ID}', 'normal')`
+     }).join(', ')}`,
+    inventoryValues,
+  )
+  await pool.query("insert into product_customer_bindings (id, product_id, customer_id) values ('PCB-URG-A-MISSING', 'URG-A-MISSING', 'CUST-1')")
+  await pool.query(
+    `insert into actual_pickups
+       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
+     values ('ORDER-URG-A-MISSING', 'CUST-1', 'URG-A', 'URG-A-MISSING', '2026-06-15', 60, 6000,
+       'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-URG-A-MISSING')`,
+  )
+}
+
+async function addUrgencyVectorRows(pool: Awaited<ReturnType<typeof createTestPool>>) {
+  await pool.query('delete from actual_pickups')
+  await pool.query('delete from shipment_schedule_lines')
+  await pool.query('delete from inventories')
+  const definitions = [
+    ['URG-V-M', '缺货优先', '2026-06-14'],
+    ['URG-V-C', '临界优先', '2026-06-14'],
+    ['URG-V-R', '风险优先', '2026-06-14'],
+    ['URG-V-W', '预警优先', '2026-06-14'],
+    ['URG-V-P', '待确认 SKU', null],
+    ['URG-V-P-COVERED', '待确认仓已覆盖 SKU', '2026-06-14'],
+    ['URG-V-COVERED', '已覆盖仓 SKU', '2026-06-14'],
+  ] as const
+  const warehouseIds = ['URG-V-M', 'URG-V-C', 'URG-V-R', 'URG-V-W', 'URG-V-P', 'URG-V-COVERED']
+  await pool.query(
+    `insert into warehouses
+       (id, warehouse_code, warehouse_name, port_name, region, warehouse_type, status)
+     values ${warehouseIds.map((id, index) =>
+       `('${id}', '${id}', '向量排序${index}', '上海', '华东', '港口大仓', 'active')`).join(', ')}`,
+  )
+  const products = definitions.map(([id, name, balanceDate]) => ({
+    id,
+    name,
+    balanceDate,
+    warehouseId: id === 'URG-V-P-COVERED' ? 'URG-V-P' : id,
+  }))
+  const productValues = products.flatMap((product) => [
+    product.id, product.id, product.name, '向量排序', '10kg/箱', 0.01, 'active',
+  ])
+  await pool.query(
+    `insert into products
+       (id, product_code, product_name, product_family, specification, box_conversion_rate, status)
+     values ${products.map((_, index) => {
+       const start = index * 7
+       return `($${start + 1}, $${start + 2}, $${start + 3}, $${start + 4}, $${start + 5}, $${start + 6}, $${start + 7})`
+     }).join(', ')}`,
+    productValues,
+  )
+  const inventoryValues = products.flatMap((product) => [
+    `INV-${product.id}`, product.warehouseId, product.id, 50, 50, product.balanceDate,
+  ])
+  await pool.query(
+    `insert into inventories
+       (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton,
+        safety_stock_qty_ton, balance_date, update_source, source_snapshot_id, status)
+     values ${products.map((_, index) => {
+       const start = index * 6
+       return `($${start + 1}, $${start + 2}, $${start + 3}, $${start + 4}, $${start + 5}, 0, 0, 0,
+         $${start + 6}, 'feishu_sheets', '${FEISHU_INVENTORY_SNAPSHOT_ID}', 'normal')`
+     }).join(', ')}`,
+    inventoryValues,
+  )
+  const orderedProducts = [
+    ['URG-V-M', '2026-06-15'],
+    ['URG-V-C', '2026-06-18'],
+    ['URG-V-R', '2026-06-25'],
+    ['URG-V-W', '2026-07-05'],
+  ] as const
+  await pool.query(
+    `insert into product_customer_bindings (id, product_id, customer_id)
+     values ${orderedProducts.map(([productId]) => `('PCB-${productId}', '${productId}', 'CUST-1')`).join(', ')}`,
+  )
+  await pool.query(
+    `insert into actual_pickups
+       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
+     values ${orderedProducts.map(([productId, date]) =>
+       `('ORDER-${productId}', 'CUST-1', '${productId}', '${productId}', '${date}', 60, 6000,
+         'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-${productId}')`).join(', ')}`,
   )
 }
 
 describe('getFullMatrix', () => {
+  it('orders warehouse and SKU urgency vectors from the earliest visible card', async () => {
+    const pool = await createTestPool()
+    try {
+      await addUrgencyVectorRows(pool)
+      const query = { from: '2026-06-15', to: '2026-07-05', grain: 'day', today: '2026-06-15' }
+      const baseline = await getFullMatrix(pool, query)
+      const baselineRows = new Map(baseline.rows.map((row) => [row.rowKey, row]))
+      expect(baseline.transitSnapshotAvailable).toBe(true)
+      expect(baselineRows.get('URG-V-M::URG-V-M')?.cells['2026-06-15']?.status).toBe('missing')
+      expect(baselineRows.get('URG-V-C::URG-V-C')?.cells['2026-06-15']?.status).toBe('critical')
+      expect(baselineRows.get('URG-V-R::URG-V-R')?.cells['2026-06-15']?.status).toBe('risk')
+      expect(baselineRows.get('URG-V-W::URG-V-W')?.cells['2026-06-15']?.status).toBe('warning')
+      expect(baselineRows.get('URG-V-P::URG-V-P')?.projectionAvailable).toBe(false)
+      expect(baselineRows.get('URG-V-P::URG-V-P')?.cells['2026-06-15']).toMatchObject({
+        status: 'none', projectedBalanceQtyTon: null,
+      })
+      expect(baselineRows.get('URG-V-COVERED::URG-V-COVERED')?.cells['2026-06-15']?.status).toBe('none')
+
+      const urgency = await getFullMatrix(pool, { ...query, sort: 'urgency' })
+      expect(urgency.rows.map((row) => row.rowKey)).toEqual([
+        'URG-V-M::URG-V-M',
+        'URG-V-C::URG-V-C',
+        'URG-V-R::URG-V-R',
+        'URG-V-W::URG-V-W',
+        'URG-V-P::URG-V-P',
+        'URG-V-P-COVERED::URG-V-P',
+        'URG-V-COVERED::URG-V-COVERED',
+      ])
+    } finally {
+      await pool.end()
+    }
+  })
+
+  it('sorts complete warehouse blocks by visible urgency before the 300-row cap', async () => {
+    const pool = await createTestPool()
+    try {
+      await addUrgencySortRows(pool)
+      const query = { from: '2026-06-15', to: '2026-06-15', grain: 'day', today: '2026-06-15' }
+      const [defaultMatrix, urgencyMatrix] = await Promise.all([
+        getFullMatrix(pool, query),
+        getFullMatrix(pool, { ...query, sort: 'urgency' }),
+      ])
+
+      expect(defaultMatrix.rows[1]?.warehouseId).toBe('URG-B')
+      expect(urgencyMatrix).toMatchObject({
+        truncated: true,
+        totalRowCount: 303,
+      })
+      expect(urgencyMatrix.rows).toHaveLength(300)
+      expect(urgencyMatrix.rows.slice(0, 2).map((row) => row.rowKey)).toEqual([
+        'URG-A-MISSING::URG-A',
+        'URG-A-COVERED::URG-A',
+      ])
+      expect(urgencyMatrix.rows.slice(2).every((row) => row.warehouseId === 'URG-B')).toBe(true)
+      expect(urgencyMatrix.rows.slice(2).map((row) => row.rowKey)).toEqual(
+        defaultMatrix.rows.slice(1, 299).map((row) => row.rowKey),
+      )
+
+      const filtered = await getFullMatrix(pool, { ...query, sort: 'urgency', warehouseIds: 'URG-B' })
+      expect(filtered).toMatchObject({ truncated: false, totalRowCount: 301 })
+      expect(filtered.rows).toHaveLength(301)
+      expect(filtered.rows.every((row) => row.warehouseId === 'URG-B')).toBe(true)
+
+      const riskOnly = await getFullMatrix(pool, { ...query, sort: 'urgency', riskOnly: true })
+      expect(riskOnly.rows.map((row) => row.rowKey)).toEqual(['URG-A-MISSING::URG-A'])
+
+      await pool.query('update shipment_schedule_snapshots set is_current = false')
+      const unknown = await getFullMatrix(pool, {
+        ...query,
+        sort: 'urgency',
+        productIds: 'URG-A-MISSING,URG-A-COVERED',
+      })
+      expect(unknown.transitSnapshotAvailable).toBe(false)
+      expect(unknown.rows.map((row) => row.rowKey)).toEqual([
+        'URG-A-MISSING::URG-A',
+      ])
+      expect(unknown.rows[0]?.cells['2026-06-15']).toMatchObject({
+        status: 'none',
+        projectedBalanceQtyTon: null,
+      })
+
+      await expect(getFullMatrix(pool, { ...query, sort: 'priority' })).rejects.toThrow('全盘透视排序方式无效')
+    } finally {
+      await pool.end()
+    }
+  })
+
   it('keeps overstock separate from stockout colors, dates and risk filtering when the query start moves', async () => {
     const pool = await createTestPool()
     try {
       await pool.query("update inventories set on_hand_qty_ton = 1855, available_qty_ton = 1855, balance_date = '2026-06-14'")
-      await pool.query('update calculation_runs set summary_json = $1', [{ planCalculationSemantics: PLAN_CALCULATION_SEMANTICS }])
+      await pool.query('update calculation_runs set summary_json = $1', [JSON.stringify({
+        planCalculationSemantics: PLAN_CALCULATION_SEMANTICS,
+        sourceFingerprint: await currentSourceFingerprint(pool),
+        runDate: '2026-06-12',
+      })])
       await pool.query(`insert into alerts
         (id, calculation_run_id, alert_type, risk_level, warehouse_id, product_id, affected_qty_ton, reason, suggested_action)
         values ('OVERSTOCK', 'RUN-1', 'overstock', 'P2', 'WH-SH', 'PROD-1', 1000, '库存积压', 'fixture')`)
@@ -176,7 +478,11 @@ describe('getFullMatrix', () => {
     const pool = await createTestPool()
     try {
       await pool.query("update inventories set on_hand_qty_ton = 1855, available_qty_ton = 1855, balance_date = '2026-06-14'")
-      await pool.query('update calculation_runs set summary_json = $1', [{ planCalculationSemantics: PLAN_CALCULATION_SEMANTICS }])
+      await pool.query('update calculation_runs set summary_json = $1', [JSON.stringify({
+        planCalculationSemantics: PLAN_CALCULATION_SEMANTICS,
+        sourceFingerprint: await currentSourceFingerprint(pool),
+        runDate: '2026-06-12',
+      })])
       await pool.query(`insert into alerts
         (id, calculation_run_id, alert_type, risk_level, warehouse_id, product_id, affected_date, affected_qty_ton, reason, suggested_action)
         values ('SAVED-WARNING', 'RUN-1', 'plan_supply_shortage', 'P0', 'WH-SH', 'PROD-1', '2026-06-16', 20, 'fixture', 'fixture')`)
@@ -210,7 +516,7 @@ describe('getFullMatrix', () => {
       openingBalanceQtyTon: null,
       inboundQtyTon: null,
       netChangeQtyTon: null,
-      projectedBalanceQtyTon: '50.000',
+      projectedBalanceQtyTon: null,
     })
     expect(missingRow.cells['2026-06-18']).toMatchObject({
       openingBalanceQtyTon: null,
@@ -224,11 +530,11 @@ describe('getFullMatrix', () => {
       today: '2026-06-17', planModel: 'daily_linear',
     })
     expect(missingTrend.transitSnapshotAvailable).toBe(false)
-    expect(missingTrend.openingInventoryWarning).toContain('缺少当前在途快照')
+    expect(missingTrend.openingInventoryWarning).toContain('无当前库存余额')
     expect(missingTrend.points[0]).toMatchObject({
-      isInventoryBaseline: true,
       inboundQtyTon: null,
-      inventoryBalanceQtyTon: '50.000',
+      openingBalanceQtyTon: null,
+      inventoryBalanceQtyTon: null,
     })
     expect(missingTrend.points[1]).toMatchObject({
       inboundQtyTon: null,
@@ -260,9 +566,9 @@ describe('getFullMatrix', () => {
     await pool.query(
       `insert into customer_plans
          (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
-          planning_buffer_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton)
+          planning_buffer_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton, source, feishu_record_id)
        values ('PLAN-WEEKLY-D-REMAINDER', 'CUST-1', 'PROD-1', '2026-09-07', '2026-09-13', 70, 7000,
-          100, 70, 0)`,
+          100, 70, 0, '${FEISHU_PLAN_SOURCE}', 'REC-PLAN-WEEKLY-D-REMAINDER')`,
     )
     await pool.query(
       `insert into customer_plan_splits
@@ -290,15 +596,16 @@ describe('getFullMatrix', () => {
     await pool.query("update inventories set balance_date = '2026-06-21' where id = 'INV-1'")
     await pool.query(
       `insert into actual_pickups
-         (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
-       values ('ORDER-ON-BASELINE', 'CUST-2', 'WH-SH', 'PROD-1', '2026-06-21', 10, 1000, 'posted', 'manual')`,
+         (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
+       values ('ORDER-ON-BASELINE', 'CUST-2', 'WH-SH', 'PROD-1', '2026-06-21', 10, 1000,
+         'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-ON-BASELINE')`,
     )
     await pool.query(
       `insert into customer_plans
          (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
-          planning_buffer_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton)
+          planning_buffer_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton, source, feishu_record_id)
        values ('PLAN-ON-BASELINE', 'CUST-1', 'PROD-1', '2026-06-21', '2026-06-21', 10, 1000,
-          100, 10, 0)`,
+          100, 10, 0, '${FEISHU_PLAN_SOURCE}', 'REC-PLAN-ON-BASELINE')`,
     )
     await pool.query(
       `insert into customer_plan_splits
@@ -388,8 +695,9 @@ describe('getFullMatrix', () => {
     await pool.query('delete from actual_pickups')
     await pool.query("update inventories set balance_date = '2026-09-06' where id = 'INV-1'")
     await pool.query(`insert into actual_pickups
-      (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
-      values ('ORDER-W42', 'CUST-1', 'WH-SH', 'PROD-1', '2026-10-12', 60, 6000, 'posted', 'feishu')`)
+      (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
+      values ('ORDER-W42', 'CUST-1', 'WH-SH', 'PROD-1', '2026-10-12', 60, 6000,
+        'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-W42')`)
     await pool.query(`insert into shortages
       (id, calculation_run_id, demand_id, customer_id, warehouse_id, product_id, demand_date,
        required_qty_ton, allocated_qty_ton, shortage_qty_ton, reason, risk_level, suggested_action)
@@ -413,9 +721,9 @@ describe('getFullMatrix', () => {
     await pool.query(
       `insert into customer_plans
          (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
-          planning_buffer_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton)
+          planning_buffer_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton, source, feishu_record_id)
        values ('PLAN-RUNWAY-GRAIN', 'CUST-1', 'PROD-1', '2026-06-15', '2026-06-21', 70, 7000,
-          100, 70, 0)`,
+          100, 70, 0, '${FEISHU_PLAN_SOURCE}', 'REC-PLAN-RUNWAY-GRAIN')`,
     )
     await pool.query(
       `insert into customer_plan_splits
@@ -471,8 +779,9 @@ describe('getFullMatrix', () => {
     const pool = await createTestPool()
     await pool.query("update inventories set balance_date = '2026-06-15' where id = 'INV-1'")
     await pool.query(`insert into actual_pickups
-      (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
-      values ('ORDER-RECOVERY', 'CUST-1', 'WH-SH', 'PROD-1', '2026-06-23', 60, 6000, 'posted', 'feishu')`)
+      (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
+      values ('ORDER-RECOVERY', 'CUST-1', 'WH-SH', 'PROD-1', '2026-06-23', 60, 6000,
+        'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-RECOVERY')`)
     const matrix = await getFullMatrix(pool, {
       from: '2026-06-15', to: '2026-06-28', today: '2026-06-15', grain: 'week',
     })
@@ -486,13 +795,15 @@ describe('getFullMatrix', () => {
     await pool.query("update inventories set on_hand_qty_ton = 0.3, available_qty_ton = 0.3, balance_date = '2026-05-31' where id = 'INV-1'")
     await pool.query(`insert into customer_plans
       (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
-       planning_buffer_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton)
-      values ('PLAN-ROUNDING', 'CUST-1', 'PROD-1', '2026-06-01', '2026-06-01', 0.2, 20, 120, 0.24, 0.04)`)
+       planning_buffer_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton, source, feishu_record_id)
+      values ('PLAN-ROUNDING', 'CUST-1', 'PROD-1', '2026-06-01', '2026-06-01', 0.2, 20,
+        120, 0.24, 0.04, '${FEISHU_PLAN_SOURCE}', 'REC-PLAN-ROUNDING')`)
     await pool.query(`insert into customer_plan_splits
       (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty,
        buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
       values ('SPLIT-ROUNDING', 'PLAN-ROUNDING', 'CUST-1', 'WH-SH', 'PROD-1', 0.2, 20, 0.24, 24, 0.04)`)
     await pool.query("update customer_plans set amplification_pct = 150 where id = 'PLAN-ROUNDING'")
+    await publishFixturePlanAmplification(pool, 'PLAN-ROUNDING', 150)
     const result = await getFullMatrix(pool, {
       from: '2026-06-01', to: '2026-06-01', today: '2026-06-01', grain: 'day',
       planModel: 'daily_linear',
@@ -556,9 +867,9 @@ describe('getFullMatrix', () => {
     await pool.query(
       `insert into customer_plans
         (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
-         planning_buffer_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton)
+         planning_buffer_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton, source, feishu_record_id)
        values ('PLAN-SCENARIO-SERVICE', 'CUST-1', 'PROD-1', '2026-06-01', '2026-06-07', 70, 7000,
-         120, 84, 14)`,
+         120, 84, 14, '${FEISHU_PLAN_SOURCE}', 'REC-PLAN-SCENARIO-SERVICE')`,
     )
     await pool.query(
       `insert into customer_plan_splits
@@ -569,8 +880,9 @@ describe('getFullMatrix', () => {
     )
     await pool.query(
       `insert into actual_pickups
-        (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
-       values ('ORDER-SCENARIO-TAKEOVER', 'CUST-1', 'WH-SH', 'PROD-1', '2026-06-02', 10, 1000, 'posted', 'manual')`,
+        (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
+       values ('ORDER-SCENARIO-TAKEOVER', 'CUST-1', 'WH-SH', 'PROD-1', '2026-06-02', 10, 1000,
+         'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-SCENARIO-TAKEOVER')`,
     )
     const before = await pool.query<{ plans: string; orders: string; inventory: string }>(
       `select
@@ -580,6 +892,7 @@ describe('getFullMatrix', () => {
     )
 
     await pool.query("update customer_plans set amplification_pct = 150 where id = 'PLAN-SCENARIO-SERVICE'")
+    await publishFixturePlanAmplification(pool, 'PLAN-SCENARIO-SERVICE', 150)
     const matrix = await getFullMatrix(pool, {
       from: '2026-06-01',
       to: '2026-06-07',
@@ -619,6 +932,7 @@ describe('getFullMatrix', () => {
     expect(trend.points.reduce((sum, point) => sum + Number(point.customerOrderQtyTon), 0)).toBe(10)
 
     await pool.query("update customer_plans set amplification_pct = 100 where id = 'PLAN-SCENARIO-SERVICE'")
+    await publishFixturePlanAmplification(pool, 'PLAN-SCENARIO-SERVICE', 100)
     const baseline = await getFullMatrix(pool, {
       from: '2026-06-01', to: '2026-06-07', grain: 'week', today: '2026-06-01',
     })
@@ -658,9 +972,10 @@ describe('getSkuTrend', () => {
     await pool.query(
       `insert into customer_plans
         (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
-         planning_buffer_pct, amplification_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton, status)
+         planning_buffer_pct, amplification_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton,
+         status, source, feishu_record_id)
        values ('PLAN-DETAIL-D-CLIP', 'CUST-1', 'PROD-1', '2026-06-15', '2026-06-21', 70, 7000,
-         100, 100, 70, 0, 'active')`,
+         100, 100, 70, 0, 'active', '${FEISHU_PLAN_SOURCE}', 'REC-PLAN-DETAIL-D-CLIP')`,
     )
     await pool.query(
       `insert into customer_plan_splits
@@ -691,10 +1006,12 @@ describe('getSkuTrend', () => {
     await pool.query(
       `insert into customer_plans
          (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
-          planning_buffer_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton)
+          planning_buffer_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton, source, feishu_record_id)
        values
-         ('PLAN-SH-REPLAY', 'CUST-1', 'PROD-1', '2026-09-02', '2026-09-06', 50, 5000, 100, 50, 0),
-         ('PLAN-NB-REPLAY', 'CUST-1', 'PROD-1', '2026-09-02', '2026-09-06', 50, 5000, 100, 50, 0)`,
+         ('PLAN-SH-REPLAY', 'CUST-1', 'PROD-1', '2026-09-02', '2026-09-06', 50, 5000,
+          100, 50, 0, '${FEISHU_PLAN_SOURCE}', 'REC-PLAN-SH-REPLAY'),
+         ('PLAN-NB-REPLAY', 'CUST-1', 'PROD-1', '2026-09-02', '2026-09-06', 50, 5000,
+          100, 50, 0, '${FEISHU_PLAN_SOURCE}', 'REC-PLAN-NB-REPLAY')`,
     )
     await pool.query(
       `insert into customer_plan_splits
@@ -752,51 +1069,6 @@ describe('getSkuTrend', () => {
     expect(trend.points[0]).toMatchObject({
       openingBalanceQtyTon: '-10.000', customerOrderQtyTon: '30.000', inventoryBalanceQtyTon: '-40.000',
     })
-  })
-
-  it('uses the inventory snapshot date for marker-only entered shipments instead of the stale expected date', async () => {
-    const pool = await createTestPool()
-    await pool.query('delete from actual_pickups')
-    await pool.query(
-      `update inventories
-       set on_hand_qty_ton = 130,
-           available_qty_ton = 130
-       where id = 'INV-1'`,
-    )
-    await pool.query(
-      `insert into inventory_snapshots
-         (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton,
-          safety_stock_qty_ton, balance_date, snapshot_at, source)
-       values ('SNAP-MARKER-ONLY', 'WH-SH', 'PROD-1', 130, 0, 0, 0,
-        '2026-06-18', '2026-06-18T08:00:00Z', 'shipment:SHIP-1')`,
-    )
-    await pool.query(
-      `update shipments
-       set expected_warehouse_date = '2026-06-15',
-           expected_available_date = '2026-06-15',
-           inventory_entered_at = null,
-           inventory_entry_snapshot_id = 'SNAP-MARKER-ONLY'
-       where id = 'SHIP-1'`,
-    )
-
-    const trend = await getSkuTrend(pool, {
-      productId: 'PROD-1',
-      warehouseId: 'WH-SH',
-      from: '2026-06-15',
-      to: '2026-06-18',
-      today: '2026-06-20',
-      planModel: 'iso_week_linear',
-    })
-
-    expect(trend.points.find((point) => point.date === '2026-06-15')).toMatchObject({ inboundQtyTon: '0.000' })
-    expect(trend.points.find((point) => point.date === '2026-06-18')).toMatchObject({ inboundQtyTon: '80.000' })
-    expect(trend.points.find((point) => point.date === '2026-06-18')?.inboundShipments).toEqual([
-      expect.objectContaining({
-        id: 'SHIP-1',
-        inboundDate: '2026-06-18',
-        expectedWarehouseDate: '2026-06-15',
-      }),
-    ])
   })
 
   it('returns per-day shipment and customer order contributors while preserving aggregate fields', async () => {
@@ -914,10 +1186,13 @@ describe('getSkuTrend', () => {
     )
     await pool.query(
       `insert into inventories
-         (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, balance_date, status)
+         (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton,
+          safety_stock_qty_ton, balance_date, update_source, source_snapshot_id, status)
        values
-         ('INV-SUB', 'WH-SH', 'PROD-SUB', 20, 20, 0, 0, 0, '2026-06-16', 'normal'),
-         ('INV-OUT', 'WH-SH', 'PROD-OUT', 999, 999, 0, 0, 0, '2026-06-16', 'normal')`,
+         ('INV-SUB', 'WH-SH', 'PROD-SUB', 20, 20, 0, 0, 0, '2026-06-16',
+          'feishu_sheets', '${FEISHU_INVENTORY_SNAPSHOT_ID}', 'normal'),
+         ('INV-OUT', 'WH-SH', 'PROD-OUT', 999, 999, 0, 0, 0, '2026-06-16',
+          'feishu_sheets', '${FEISHU_INVENTORY_SNAPSHOT_ID}', 'normal')`,
     )
 
     await expect(getSkuTrend(pool, {
@@ -961,10 +1236,13 @@ describe('getSkuTrend', () => {
     )
     await pool.query(
       `insert into inventories
-         (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, status)
+         (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton,
+          safety_stock_qty_ton, update_source, source_snapshot_id, status)
        values
-         ('INV-SUB-ALL', 'WH-SH', 'PROD-SUB', 20, 20, 0, 0, 0, 'normal'),
-         ('INV-OUT-ALL', 'WH-SH', 'PROD-OUT', 999, 999, 0, 0, 0, 'normal')`,
+         ('INV-SUB-ALL', 'WH-SH', 'PROD-SUB', 20, 20, 0, 0, 0,
+          'feishu_sheets', '${FEISHU_INVENTORY_SNAPSHOT_ID}', 'normal'),
+         ('INV-OUT-ALL', 'WH-SH', 'PROD-OUT', 999, 999, 0, 0, 0,
+          'feishu_sheets', '${FEISHU_INVENTORY_SNAPSHOT_ID}', 'normal')`,
     )
     await pool.query(
       `insert into shipment_schedule_lines
@@ -1023,8 +1301,9 @@ describe('getSkuTrend', () => {
     await pool.query("update inventories set balance_date = null where id = 'INV-2'")
     await pool.query(
       `insert into actual_pickups
-         (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
-       values ('ORDER-NB-WITHOUT-D', 'CUST-1', 'WH-NB', 'PROD-1', '2026-06-17', 7, 700, 'posted', 'manual')`,
+         (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
+       values ('ORDER-NB-WITHOUT-D', 'CUST-1', 'WH-NB', 'PROD-1', '2026-06-17', 7, 700,
+         'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-NB-WITHOUT-D')`,
     )
     const missing = await getSkuTrend(pool, {
       productId: 'PROD-1', from: '2026-06-17', to: '2026-06-17', today: '2026-06-17', planModel: 'daily_linear',
@@ -1059,55 +1338,6 @@ describe('getSkuTrend', () => {
     expect(beyondLimit.openingInventoryQtyTon).toBeNull()
     expect(beyondLimit.openingInventoryWarning).toContain('366')
     expect(beyondLimit.points[0]).toMatchObject({ openingBalanceQtyTon: null, inventoryBalanceQtyTon: null })
-  })
-
-  it('backs out entered shipments and shows their inbound event in fallback trends without opening snapshots', async () => {
-    const pool = await createTestPool()
-    await pool.query('delete from inventory_snapshots')
-    await pool.query('delete from actual_pickups')
-    await pool.query(
-      `update inventories
-       set on_hand_qty_ton = 130,
-           available_qty_ton = 130
-       where id = 'INV-1'`,
-    )
-    await pool.query(
-      `update shipments
-       set inventory_entered_at = '2026-06-18T08:00:00Z'
-       where id = 'SHIP-1'`,
-    )
-
-    const trend = await getSkuTrend(pool, {
-      productId: 'PROD-1',
-      warehouseId: 'WH-SH',
-      from: '2026-06-17',
-      to: '2026-06-18',
-      today: '2026-06-19',
-      planModel: 'iso_week_linear',
-    })
-
-    expect(trend.openingInventoryQtyTon).toBeNull()
-    expect(trend.openingInventoryWarning).toContain('日期缺失')
-    expect(trend.points[0]).toMatchObject({
-      date: '2026-06-17',
-      openingBalanceQtyTon: null,
-      inboundQtyTon: '0.000',
-      inventoryBalanceQtyTon: null,
-    })
-    expect(trend.points[1]).toMatchObject({
-      date: '2026-06-18',
-      openingBalanceQtyTon: null,
-      inboundQtyTon: '80.000',
-      inventoryBalanceQtyTon: null,
-    })
-    expect(trend.points[1]?.inboundShipments).toEqual([
-      expect.objectContaining({
-        id: 'SHIP-1',
-        shipmentCode: 'SHIP-001',
-        inboundDate: '2026-06-18',
-        qtyTon: '80.000',
-      }),
-    ])
   })
 
   it('falls back with warning when historical snapshot coverage is partial for an all-warehouse view', async () => {
@@ -1178,86 +1408,4 @@ describe('getSkuTrend', () => {
     })
   })
 
-  it('keeps entered shipment source evidence when a historical snapshot predates inventory entry', async () => {
-    const pool = await createTestPool()
-    await pool.query(
-      `update shipments
-       set inventory_entered_at = '2026-06-12T08:00:00Z'
-       where id = 'SHIP-1'`,
-    )
-
-    const trend = await getSkuTrend(pool, {
-      productId: 'PROD-1',
-      warehouseId: 'WH-SH',
-      from: '2026-06-10',
-      to: '2026-06-18',
-      today: '2026-06-20',
-      planModel: 'iso_week_linear',
-    })
-
-    expect(trend.openingInventoryQtyTon).toBeNull()
-    expect(trend.openingInventoryWarning).toContain('日期缺失')
-    const inboundDay = trend.points.find((point) => point.date === '2026-06-12')
-    expect(inboundDay).toMatchObject({
-      openingBalanceQtyTon: null,
-      inboundQtyTon: '80.000',
-      inventoryBalanceQtyTon: null,
-    })
-    expect(inboundDay?.inboundShipments).toEqual([
-      expect.objectContaining({
-        id: 'SHIP-1',
-        shipmentCode: 'SHIP-001',
-        inboundDate: '2026-06-12',
-        qtyTon: '80.000',
-      }),
-    ])
-  })
-
-  it('retains entered shipment date evidence without fabricating a balance from a historical snapshot', async () => {
-    const pool = await createTestPool()
-    await pool.query(
-      `insert into inventory_snapshots
-       (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton,
-        safety_stock_qty_ton, balance_date, snapshot_at, source)
-       values ('SNAP-SHIP-ENTRY', 'WH-SH', 'PROD-1', 200, 10, 0, 0,
-        '2026-06-12', '2026-06-12T08:00:00Z', 'shipment:SHIP-1')`,
-    )
-    await pool.query(
-      `update shipments
-       set expected_warehouse_date = '2026-06-05',
-           expected_available_date = '2026-06-05',
-           inventory_entered_at = '2026-06-12T08:00:00Z',
-           inventory_entry_snapshot_id = 'SNAP-SHIP-ENTRY'
-       where id = 'SHIP-1'`,
-    )
-
-    const trend = await getSkuTrend(pool, {
-      productId: 'PROD-1',
-      warehouseId: 'WH-SH',
-      from: '2026-06-10',
-      to: '2026-06-12',
-      today: '2026-06-20',
-      planModel: 'iso_week_linear',
-    })
-
-    expect(trend.openingInventoryQtyTon).toBeNull()
-    expect(trend.openingInventoryWarning).toContain('日期缺失')
-    const staleExpectedDay = trend.points.find((point) => point.date === '2026-06-05')
-    expect(staleExpectedDay).toBeUndefined()
-    const entryDay = trend.points.find((point) => point.date === '2026-06-12')
-    expect(entryDay).toMatchObject({
-      inboundQtyTon: '80.000',
-      inventoryBalanceQtyTon: null,
-    })
-    expect(entryDay?.inboundShipments).toEqual([
-      expect.objectContaining({
-        id: 'SHIP-1',
-        shipmentCode: 'SHIP-001',
-        inboundDate: '2026-06-12',
-        expectedWarehouseDate: '2026-06-05',
-        expectedAvailableDate: '2026-06-05',
-        qtyTon: '80.000',
-      }),
-    ])
-  })
 })

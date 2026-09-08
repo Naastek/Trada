@@ -13,6 +13,7 @@ import {
   type PlanSupplyInputRow,
 } from './customerPlanService'
 import type { Queryable } from '../../shared/types'
+import { feishuBitableSourceKey, parseFieldMapping } from '../feishuBitable/feishuBitableContract'
 
 function supplyRow(overrides: Partial<PlanSupplyInputRow> = {}): PlanSupplyInputRow {
   return {
@@ -281,6 +282,17 @@ describe('listPlanSupplyInputs bounded reads', () => {
     const pool: Queryable = {
       query: async <T extends QueryResultRow = QueryResultRow>(text: string, params?: unknown[]) => {
         calls.push({ text, params })
+        if (text.includes('from feishu_bitable_settings')) {
+          return {
+            rows: [{ bitable_app_token: 'app-token', plan_table_id: 'plan-table', order_table_id: 'order-table' }],
+            rowCount: 1, command: 'SELECT', oid: 0, fields: [],
+          } as QueryResult<T>
+        }
+        if (text.includes('from plan_amplification_publications')) {
+          return {
+            rows: [], rowCount: 0, command: 'SELECT', oid: 0, fields: [],
+          } as QueryResult<T>
+        }
         if (text.includes('from customer_plan_splits s')) {
           return {
             rows: [{
@@ -313,11 +325,17 @@ describe('listPlanSupplyInputs bounded reads', () => {
     })
 
     expect(rows[0]).toMatchObject({ horizon: '2026-06-20', remainingStartDate: '2026-06-21' })
-    expect(calls[0]?.text).toContain("to_char(p.plan_start_date, 'YYYY-MM-DD') as plan_start_date")
-    expect(calls[0]?.text).toContain("to_char(p.plan_end_date, 'YYYY-MM-DD') as plan_end_date")
-    expect(calls[0]?.text).toContain('p.plan_start_date <= $2')
-    expect(calls[0]?.params).toEqual(['2026-06-10', '2026-06-21', 'CUST-001', 'WH-001', 'SKU-001'])
-    expect(calls[1]?.text).not.toContain('outbound_date <=')
-    expect(calls[1]?.params).toEqual(['CUST-001', 'WH-001', 'SKU-001'])
+    expect(calls[2]?.text).toContain("to_char(p.plan_start_date, 'YYYY-MM-DD') as plan_start_date")
+    expect(calls[2]?.text).toContain("to_char(p.plan_end_date, 'YYYY-MM-DD') as plan_end_date")
+    expect(calls[2]?.text).toContain('p.source = $2')
+    expect(calls[2]?.text).toContain('p.plan_start_date <= $3')
+    expect(calls[2]?.params).toEqual([
+      '2026-06-10', feishuBitableSourceKey('app-token', 'plan-table', parseFieldMapping(null).plans),
+      '2026-06-21', 'CUST-001', 'WH-001', 'SKU-001',
+    ])
+    expect(calls[4]?.text).not.toContain('outbound_date <=')
+    expect(calls[4]?.params).toEqual([
+      feishuBitableSourceKey('app-token', 'order-table', parseFieldMapping(null).orders), 'CUST-001', 'WH-001', 'SKU-001',
+    ])
   })
 })

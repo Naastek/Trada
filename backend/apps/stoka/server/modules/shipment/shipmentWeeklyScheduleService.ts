@@ -1,3 +1,4 @@
+import { feishuShipmentSnapshotsSql } from '../feishuSheets/feishuSourceSql.js'
 import ExcelJS from 'exceljs'
 import { createHash, randomBytes } from 'node:crypto'
 import type { QueryResultRow } from 'pg'
@@ -462,7 +463,7 @@ export async function listWeeklyShipmentSchedule(pool: Queryable) {
             line.schedule_year, line.schedule_week, line.available_date::text as available_date,
             product.product_name, warehouse.warehouse_name, snapshot.snapshot_date::text as snapshot_date, snapshot.sheet_sources
        from shipment_schedule_lines line
-       join shipment_schedule_snapshots snapshot on snapshot.id = line.snapshot_id and snapshot.is_current = true
+       join ${feishuShipmentSnapshotsSql()} snapshot on snapshot.id = line.snapshot_id and snapshot.is_current = true
        join products product on product.id = line.product_id
        join warehouses warehouse on warehouse.id = line.target_warehouse_id
       order by line.available_date, warehouse.warehouse_code, product.product_code, line.id`,
@@ -470,7 +471,7 @@ export async function listWeeklyShipmentSchedule(pool: Queryable) {
             line.schedule_year, line.schedule_week, line.available_date,
             product.product_name, warehouse.warehouse_name, snapshot.snapshot_date, snapshot.sheet_sources
        from shipment_schedule_lines line
-       join shipment_schedule_snapshots snapshot on snapshot.id = line.snapshot_id and snapshot.is_current = true
+       join ${feishuShipmentSnapshotsSql()} snapshot on snapshot.id = line.snapshot_id and snapshot.is_current = true
        join products product on product.id = line.product_id
        join warehouses warehouse on warehouse.id = line.target_warehouse_id
       order by line.available_date, warehouse.warehouse_code, product.product_code, line.id`,
@@ -487,13 +488,13 @@ export async function listWeeklyShipmentSnapshots(pool: Queryable) {
     `select snapshot.id, snapshot.snapshot_date::text as snapshot_date, snapshot.schedule_year, snapshot.template_id, snapshot.template_name,
             snapshot.file_sha256, snapshot.is_current, snapshot.confirmed_by, snapshot.confirmed_at, snapshot.sheet_sources,
             line.id as line_id, line.quantity_ton
-       from shipment_schedule_snapshots snapshot
+       from ${feishuShipmentSnapshotsSql()} snapshot
        left join shipment_schedule_lines line on line.snapshot_id = snapshot.id
       order by snapshot.snapshot_date desc, snapshot.confirmed_at desc, snapshot.id desc`,
     `select snapshot.id, snapshot.snapshot_date, snapshot.schedule_year, snapshot.template_id, snapshot.template_name,
             snapshot.file_sha256, snapshot.is_current, snapshot.confirmed_by, snapshot.confirmed_at, snapshot.sheet_sources,
             line.id as line_id, line.quantity_ton
-       from shipment_schedule_snapshots snapshot
+       from ${feishuShipmentSnapshotsSql()} snapshot
        left join shipment_schedule_lines line on line.snapshot_id = snapshot.id
       order by snapshot.snapshot_date desc, snapshot.confirmed_at desc, snapshot.id desc`,
   )
@@ -526,10 +527,11 @@ export async function listWeeklyShipmentSnapshots(pool: Queryable) {
   })
 }
 
-export async function persistShipmentWorkbook(client: Queryable, actorId: string | undefined, parsed: ParsedShipmentWorkbook, currentId: string | null, provenance: {fileSha256: string; sourceDocument?: Record<string, unknown>}) {
+export async function persistShipmentWorkbook(client: Queryable, actorId: string | undefined, parsed: ParsedShipmentWorkbook, currentId: string | null, provenance: {fileSha256: string; sourceDocument?: Record<string, unknown>; dateBaselineSnapshotId?: string | null}) {
     await lockAndRevalidateLineMasters(client, parsed.rows)
     const current = await currentSnapshotId(client, true)
-    if ((current?.id ?? null) !== currentId || olderShipmentSources(parsed.sheetSources, current).length) badRequest('船期快照已变化或来源日期更早，请重新读取')
+    const dateBaseline = provenance.dateBaselineSnapshotId === undefined || current?.id === provenance.dateBaselineSnapshotId ? current : null
+    if ((current?.id ?? null) !== currentId || olderShipmentSources(parsed.sheetSources, dateBaseline).length) badRequest('船期快照已变化或来源日期更早，请重新读取')
     if (currentId) await client.query('update shipment_schedule_snapshots set is_current = false where id = $1', [currentId])
     const snapshotId = createId('SHIPSNAP')
     await client.query(

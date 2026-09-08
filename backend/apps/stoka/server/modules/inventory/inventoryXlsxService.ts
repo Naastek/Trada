@@ -26,6 +26,8 @@ type MasterRow = {
   product_id: string
   product_name: string
   product_code: string
+  update_source: string | null
+  source_snapshot_id: string | null
   inventory_id: string | null
   on_hand_qty_ton: string | null
   allocated_qty_ton: string | null
@@ -50,6 +52,8 @@ type ProductMaster = {
 }
 
 type InventoryMaster = {
+  update_source: string | null
+  source_snapshot_id: string | null
   id: string
   warehouse_id: string
   product_id: string
@@ -255,6 +259,7 @@ async function getMasterRows(pool: Queryable): Promise<MasterRow[]> {
               warehouse_id,
               product_id,
               on_hand_qty_ton,
+              update_source, source_snapshot_id,
               allocated_qty_ton,
               frozen_qty_ton,
               safety_stock_qty_ton,
@@ -283,6 +288,8 @@ async function getMasterRows(pool: Queryable): Promise<MasterRow[]> {
         product_code: product.product_code,
         box_weight_kg: product.box_weight_kg,
         inventory_id: inventory?.id ?? null,
+        update_source: inventory?.update_source ?? null,
+        source_snapshot_id: inventory?.source_snapshot_id ?? null,
         on_hand_qty_ton: inventory?.on_hand_qty_ton ?? null,
         allocated_qty_ton: inventory?.allocated_qty_ton ?? null,
         frozen_qty_ton: inventory?.frozen_qty_ton ?? null,
@@ -436,7 +443,7 @@ async function consumePreviewConfirmationToken(
 export async function parseInventoryTemplateWorkbook(
   pool: Queryable,
   buffer: Buffer,
-  selection: { templateId: string; balanceDate: string; sheetDates?: Record<string, string> },
+  selection: { templateId: string; balanceDate: string; sheetDates?: Record<string, string>; sourceOnly?: boolean },
   templateOverride?: InventoryImportTemplate,
 ): Promise<{
   summary: ImportSummary
@@ -512,7 +519,7 @@ export async function parseInventoryTemplateWorkbook(
         errors.push({ ...errorContext, message: '当前库存余量必填且必须是大于等于 0 的数字' })
         continue
       }
-      const commitmentError = inventoryCommitmentError(quantityResult.value, master)
+      const commitmentError = selection.sourceOnly ? null : inventoryCommitmentError(quantityResult.value, master)
       if (commitmentError) {
         errors.push({ ...errorContext, message: commitmentError })
         continue
@@ -646,7 +653,7 @@ export async function confirmInventoryImport(
   }
 }
 
-export async function persistParsedInventory(client: Queryable, userId: string | undefined, parsed: Awaited<ReturnType<typeof parseInventoryTemplateWorkbook>>, source = importSource) {
+export async function persistParsedInventory(client: Queryable, userId: string | undefined, parsed: Awaited<ReturnType<typeof parseInventoryTemplateWorkbook>>, source = importSource, sourceSnapshotId?: string) {
   const updatedRows = parsed.parsedRows
     .filter((row) => row.quantityTon !== null)
     .sort((left, right) => left.master.warehouse_id.localeCompare(right.master.warehouse_id, 'en') ||
@@ -659,7 +666,7 @@ export async function persistParsedInventory(client: Queryable, userId: string |
   for (const row of updatedRows) {
     await lockInventoryBucket(client, row.master.warehouse_id, row.master.product_id)
     const current = await findLatestInventoryForPair(client, row.master.warehouse_id, row.master.product_id)
-    const commitmentError = inventoryCommitmentError(row.quantityTon ?? 0, {
+    const commitmentError = sourceSnapshotId ? null : inventoryCommitmentError(row.quantityTon ?? 0, {
       allocated_qty_ton: current?.allocated_qty_ton ?? row.master.allocated_qty_ton,
       frozen_qty_ton: current?.frozen_qty_ton ?? row.master.frozen_qty_ton,
     })
@@ -669,12 +676,13 @@ export async function persistParsedInventory(client: Queryable, userId: string |
       warehouseId: row.master.warehouse_id,
       productId: row.master.product_id,
       onHandQtyTon: row.quantityTon,
-      allocatedQtyTon: current?.allocated_qty_ton ?? row.master.allocated_qty_ton ?? 0,
-      frozenQtyTon: current?.frozen_qty_ton ?? row.master.frozen_qty_ton ?? 0,
-      safetyStockQtyTon: current?.safety_stock_qty_ton ?? row.master.safety_stock_qty_ton ?? 0,
-      expiryDate: dateText(current?.expiry_date ?? row.master.expiry_date),
+      allocatedQtyTon: sourceSnapshotId ? 0 : current?.allocated_qty_ton ?? row.master.allocated_qty_ton ?? 0,
+      frozenQtyTon: sourceSnapshotId ? 0 : current?.frozen_qty_ton ?? row.master.frozen_qty_ton ?? 0,
+      safetyStockQtyTon: sourceSnapshotId ? 0 : current?.safety_stock_qty_ton ?? row.master.safety_stock_qty_ton ?? 0,
+      expiryDate: sourceSnapshotId ? null : dateText(current?.expiry_date ?? row.master.expiry_date),
       balanceDate: row.balanceDate,
       updateSource: source,
+      sourceSnapshotId,
       status: current?.status ?? row.master.status ?? 'normal',
       snapshotReason: row.remark || null,
     }, { assumeInventoryBucketLocked: true })

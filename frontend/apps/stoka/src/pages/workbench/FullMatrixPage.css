@@ -1,7 +1,49 @@
 /* Keep compact matrix geometry local: coverage cards also use cell class names. */
 .full-matrix-page .full-matrix-table {
+  display: grid;
+  grid-template-columns: 164px repeat(var(--matrix-period-count), minmax(0, 1fr));
   table-layout: fixed;
   width: max(100%, calc(164px + var(--matrix-period-count) * 160px));
+  min-width: 0;
+}
+
+/* One set of intrinsic tracks per warehouse/SKU row keeps every period aligned,
+   including wrapped notices, large quantities and absent flow values. */
+.full-matrix-page .full-matrix-table colgroup {
+  display: none;
+}
+
+.full-matrix-page .full-matrix-table thead {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  grid-template-rows: auto auto;
+}
+
+.full-matrix-page .full-matrix-table thead tr,
+.full-matrix-page .full-matrix-table tbody {
+  display: contents;
+}
+
+.full-matrix-page .full-matrix-table thead .full-matrix-sticky--identity {
+  grid-row: 1 / span 2;
+}
+
+.full-matrix-page .full-matrix-table tbody tr {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  grid-template-rows: minmax(32px, auto) repeat(3, minmax(22px, auto)) minmax(28px, auto) minmax(38px, auto);
+  grid-auto-flow: column;
+}
+
+.full-matrix-page .full-matrix-table tbody :is(th, td) {
+  grid-row: 1 / span 6;
+}
+
+.full-matrix-page .full-matrix-table tbody td {
+  display: grid;
+  grid-template-rows: subgrid;
   min-width: 0;
 }
 
@@ -52,10 +94,12 @@
 .full-matrix-page .full-matrix-table .full-matrix-cell {
   /* Fixed table columns must also constrain the card's intrinsic grid track. */
   grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: subgrid;
+  grid-row: 1 / span 6;
   min-width: 0;
   min-height: 0;
   padding: 6px 8px;
-  gap: 3px;
+  row-gap: 0;
   box-shadow: none;
 }
 
@@ -63,6 +107,11 @@
   min-height: 18px;
   align-items: center;
   flex-wrap: wrap;
+  padding-bottom: 6px;
+}
+
+.full-matrix-page .full-matrix-table .full-matrix-cell__rows {
+  display: contents;
 }
 
 .full-matrix-page .full-matrix-table .full-matrix-cell__value {
@@ -117,8 +166,10 @@
 }
 
 .full-matrix-page .full-matrix-table .full-matrix-cell__ending {
-  margin-top: 2px;
-  padding-top: 3px;
+  margin-top: 4px;
+  padding-top: 5px;
+  border-top: 1px solid color-mix(in srgb, var(--matrix-ending-ink) 18%, transparent);
+  align-self: end;
 }
 
 .full-matrix-page .full-matrix-table .full-matrix-cell__ending .formula-value__content {
@@ -137,6 +188,20 @@
   min-height: 18px;
   margin-top: 0;
   gap: 3px;
+  display: flex;
+  align-items: stretch;
+  padding-top: 4px;
+  padding-bottom: 2px;
+}
+
+.full-matrix-page .full-matrix-table .full-matrix-cell__footer > :is(.full-matrix-cell__runway, .full-matrix-cell__stockout) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--matrix-ending-ink) 7%, transparent);
+  text-align: center;
 }
 
 .full-matrix-page .full-matrix-table .full-matrix-cell__stockout {
@@ -149,19 +214,16 @@
   line-height: 1.3;
 }
 
-/* Consumption stays unboxed; incoming stock has a stable contrasting surface,
-   including on red stockout cards. Scope the surface to the outer FormulaValue. */
+/* Amber consumption and green arrivals keep their meaning on every card tone. */
 .full-matrix-page .formula-value.full-matrix-cell__flow {
   padding: 1px 5px;
   text-align: right;
 }
 
 .full-matrix-page .full-matrix-cell__flow--out {
-  --matrix-flow-ink: var(--color-warning);
-}
-
-.full-matrix-page .full-matrix-cell--missing .full-matrix-cell__flow--out {
-  --matrix-flow-ink: #fff0cd;
+  --matrix-flow-ink: #87420c;
+  background: #ffebce;
+  border-radius: 4px;
 }
 
 .full-matrix-page .full-matrix-cell__flow--in {
@@ -174,7 +236,7 @@
   max-width: calc(100% - 30px);
   flex: 0 0 auto;
   background: #d4f4e4;
-  border: 1px solid #86c9a8;
+  border: 0;
   border-radius: 4px;
 }
 

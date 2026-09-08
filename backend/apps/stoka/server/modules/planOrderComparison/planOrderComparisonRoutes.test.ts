@@ -6,10 +6,15 @@ import { describe, expect, it } from 'vitest'
 import { schemaSql } from '../../db/schemaSql.js'
 import { createListeningTestServer } from '../../../tests/fixtures/testApp.js'
 import { createPlanOrderComparisonRoutes } from './planOrderComparisonRoutes.js'
+import { feishuBitableSourceKey, parseFieldMapping } from '../feishuBitable/feishuBitableContract.js'
 
 async function createTestApp() {
   const db = newDb({ autoCreateForeignKeyIndices: true })
   db.public.none(schemaSql)
+  // pg-mem can incorrectly use these partial query indexes for parameterized
+  // `source` predicates and hide matching non-null Feishu rows.
+  db.public.none('drop index if exists idx_customer_plans_feishu_record_id')
+  db.public.none('drop index if exists idx_actual_pickups_feishu_record_id')
   const { Pool } = db.adapters.createPg()
   const pool = new Pool()
   const app = express()
@@ -75,6 +80,29 @@ async function createTestApp() {
      values ('ORDER-PAST', 'CUST-1', 'WH-1', 'PROD-1', '2026-05-07', 80, 8000, 'posted', 'manual'),
             ('ORDER-CANCELLED', 'CUST-1', 'WH-1', 'PROD-1', '2026-05-08', 50, 5000, 'cancelled', 'manual'),
             ('ORDER-OTHER', 'CUST-2', 'WH-1', 'PROD-1', '2026-05-07', 999, 99900, 'posted', 'manual')`,
+  )
+  const appToken = 'bascn-plan-comparison-test'
+  const planTableId = 'tbl-plan-comparison-plans'
+  const orderTableId = 'tbl-plan-comparison-orders'
+  await pool.query(
+    `insert into feishu_bitable_settings
+       (id, bitable_app_token, plan_table_id, order_table_id, field_mapping_json)
+     values ('default', $1, $2, $3, '{}'::jsonb)
+     on conflict (id) do update set
+       bitable_app_token = excluded.bitable_app_token,
+       plan_table_id = excluded.plan_table_id,
+       order_table_id = excluded.order_table_id`,
+    [appToken, planTableId, orderTableId],
+  )
+  await pool.query(
+    `update customer_plans
+     set source = $1, feishu_record_id = id`,
+    [feishuBitableSourceKey(appToken, planTableId, parseFieldMapping(null).plans)],
+  )
+  await pool.query(
+    `update actual_pickups
+     set source = $1, feishu_record_id = id`,
+    [feishuBitableSourceKey(appToken, orderTableId, parseFieldMapping(null).orders)],
   )
 
   const server = await createListeningTestServer(app)

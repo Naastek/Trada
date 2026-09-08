@@ -59,18 +59,11 @@ describe('Stoka Design Mode', () => {
     expect(await response.json()).toMatchObject({ message: expect.stringContaining('静态计划') })
   })
 
-  it('auto-precheck fixtures cover inventory transit and plan templates', async () => {
+  it('auto-precheck fixtures cover plan templates', async () => {
     const designFetch = createStokaDesignModeFetch()
 
-    const templates = await designFetch('/api/inventory-transit/import/templates').then((response) => response.json())
-    const inventoryPreview = await designFetch('/api/inventory-transit/import/preview', { method: 'POST' }).then((response) => response.json())
     const planPreview = await designFetch('/api/customer-plan-split-templates/import/preview', { method: 'POST' }).then((response) => response.json())
 
-    expect(templates).toMatchObject({ rows: [{ id: 'DESIGN-INV-TPL', isDefault: true }] })
-    expect(inventoryPreview).toMatchObject({
-      summary: { updateRows: 1, arrivalRows: 1, errorRows: 0 },
-      confirmationToken: 'DESIGN-INV-TRANSIT-TOKEN',
-    })
     expect(planPreview).toMatchObject({ summary: { templateCount: 1, errorRows: 0 } })
   })
 

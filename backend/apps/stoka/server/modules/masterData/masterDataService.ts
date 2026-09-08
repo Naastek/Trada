@@ -11,13 +11,20 @@ import {
 import { assertProductWeightConfigured, normalizeProductMeasureUnit, normalizeProductPackageUnit, productWeightFromMeasure } from '../shared/productPackaging.js'
 import { isExplicitUnsupportedAdvisoryLockError } from '../shared/advisoryLocks.js'
 
-const ownedWarehouseType = '星双耀港口大仓'
+const ownedWarehouseType = '普通仓库'
 const internalUnpartitionedRegion = '未分区'
 
 function warehouseNameFromPort(portName: unknown): string {
   const port = String(portName ?? '').trim().replace(/港口$/, '')
   if (!port) return '未设置仓'
   return port.endsWith('仓') ? port : `${port}仓`
+}
+
+function warehouseText(value: unknown, label: string, maxLength = 100): string {
+  if (typeof value !== 'string' || !value.trim() || value.trim().length > maxLength) {
+    badRequest(`${label}须为 1–${maxLength} 个字符`)
+  }
+  return (value as string).trim()
 }
 
 function nullableNonNegativeNumeric12Scale3(value: unknown, label: string): string | null {
@@ -824,14 +831,15 @@ export async function deleteCustomer(pool: Queryable, userId: string | undefined
 
 export async function createWarehouse(pool: Queryable, userId: string | undefined, input: Record<string, unknown>) {
   const id = String(input.id || createId('WH'))
-  const portName = String(input.portName ?? input.warehouseName ?? '未设置')
+  const portName = input.portName == null ? '' : String(input.portName)
+  const warehouseName = warehouseText(input.warehouseName ?? (portName.trim() ? warehouseNameFromPort(portName) : ''), '仓库名称')
   const payload = {
     id,
-    warehouseCode: String(input.warehouseCode || id),
-    warehouseName: warehouseNameFromPort(portName),
+    warehouseCode: warehouseText(input.warehouseCode || id, '仓库编号'),
+    warehouseName,
     portName,
     region: String(input.region ?? internalUnpartitionedRegion),
-    warehouseType: ownedWarehouseType,
+    warehouseType: warehouseText(input.warehouseType ?? ownedWarehouseType, '仓库类型', 50),
     status: statusValue(input.status),
   }
   await pool.query(
@@ -864,11 +872,11 @@ export async function updateWarehouse(
   const portName = String(input.portName ?? oldValue.port_name)
   const payload = {
     id,
-    warehouseCode: String(input.warehouseCode ?? oldValue.warehouse_code),
-    warehouseName: warehouseNameFromPort(portName),
+    warehouseCode: warehouseText(input.warehouseCode ?? oldValue.warehouse_code, '仓库编号'),
+    warehouseName: warehouseText(input.warehouseName ?? oldValue.warehouse_name, '仓库名称'),
     portName,
     region: String(input.region ?? oldValue.region ?? internalUnpartitionedRegion),
-    warehouseType: ownedWarehouseType,
+    warehouseType: warehouseText(input.warehouseType ?? oldValue.warehouse_type, '仓库类型', 50),
     status: statusValue(input.status, String(oldValue.status)),
   }
   await pool.query(

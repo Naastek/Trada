@@ -14,6 +14,7 @@ import {
   type FeishuBitableSyncSummary,
   type TableCapability,
   FEISHU_BITABLE_SETTING_ID,
+  feishuBitableSourceKey,
   capabilityStatusForTable,
   maskSecret,
   overallCapabilityStatus,
@@ -178,6 +179,20 @@ export async function loadSettingsRow(pool: Queryable): Promise<SettingsRow | nu
     [FEISHU_BITABLE_SETTING_ID],
   )
   return result.rows[0] ?? null
+}
+
+export type CurrentFeishuSourceKeys = {
+  plans: string | null
+  orders: string | null
+}
+
+export async function loadCurrentFeishuSourceKeys(pool: Queryable): Promise<CurrentFeishuSourceKeys> {
+  const settings = await loadSettingsRow(pool)
+  const mapping = parseFieldMapping(settings?.field_mapping_json)
+  return {
+    plans: feishuBitableSourceKey(settings?.bitable_app_token, settings?.plan_table_id, mapping.plans),
+    orders: feishuBitableSourceKey(settings?.bitable_app_token, settings?.order_table_id, mapping.orders),
+  }
 }
 
 export async function ensureSettingsRow(pool: Queryable): Promise<SettingsRow> {
@@ -416,7 +431,7 @@ export function publicStatus(runtime: FeishuBitableRuntime, row: SettingsRow | n
   })
   const notes: string[] = []
   if (!credentialsConfigured(resolved)) {
-    notes.push('未配置 Stoka 自己的飞书 App ID / App Secret。请在系统设置「连接飞书多维表格」填写，不要复用 Seal 或 Expenses 凭据。')
+    notes.push('未配置 Stoka 自己的飞书 App ID / App Secret。请在系统设置「计划与订单飞书连接」填写，不要复用 Seal 或 Expenses 凭据。')
   }
   if (resolved.mode === 'mock') {
     notes.push('当前为本地 Mock，不是真实飞书接入。界面不得显示为已接入。')
@@ -493,6 +508,10 @@ export async function saveBitableSettings(
     const mapping = input.mapping === undefined
       ? parseFieldMapping(current.field_mapping_json)
       : parseFieldMapping(input.mapping)
+    const sourceContractChanged = bitableAppToken !== current.bitable_app_token
+      || resolvedPlanTableId !== current.plan_table_id
+      || resolvedOrderTableId !== current.order_table_id
+      || JSON.stringify(mapping) !== JSON.stringify(parseFieldMapping(current.field_mapping_json))
     assertProductionCredentials(appId, appSecret)
     const updated = await client.query<SettingsRow>(
     `update feishu_bitable_settings
@@ -503,10 +522,14 @@ export async function saveBitableSettings(
          order_table_id = $6,
          field_mapping_json = $7::jsonb,
          updated_by = $8,
-         updated_at = now()
+         updated_at = now(),
+         last_sync_at = case when $9 then null else last_sync_at end,
+         last_sync_status = case when $9 then null else last_sync_status end,
+         last_sync_error = case when $9 then null else last_sync_error end,
+         last_sync_summary_json = case when $9 then null else last_sync_summary_json end
      where id = $1
      returning *`,
-    [FEISHU_BITABLE_SETTING_ID, appId, appSecret, bitableAppToken, resolvedPlanTableId, resolvedOrderTableId, JSON.stringify(mapping), userId ?? null],
+    [FEISHU_BITABLE_SETTING_ID, appId, appSecret, bitableAppToken, resolvedPlanTableId, resolvedOrderTableId, JSON.stringify(mapping), userId ?? null, sourceContractChanged],
   )
     const row = updated.rows[0]
     if (!row) badRequest('飞书多维表格配置不存在')

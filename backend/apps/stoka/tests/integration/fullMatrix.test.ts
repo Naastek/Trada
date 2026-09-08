@@ -5,6 +5,15 @@ import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import { createSeededTestApp } from '../fixtures/testApp'
 import { setHistoricalPlanReserveFixture } from '../fixtures/historicalPlanReserve'
+import {
+  createCurrentFeishuOrderFixture,
+  createCurrentFeishuPlanFixture,
+  installCurrentFeishuTestSource,
+} from '../fixtures/feishuSource'
+import {
+  createCurrentFeishuInventoryFixture,
+  installCurrentFeishuInventorySource,
+} from '../fixtures/feishuInventorySource'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
@@ -44,9 +53,13 @@ describe('full matrix inspection', () => {
       `insert into shipments
          (id, shipment_code, product_id, quantity_ton, destination_port, target_warehouse_id,
           expected_warehouse_date, expected_available_date, status, inventory_entry_snapshot_id)
-       values ('SHIP-MATRIX-MARKER', 'SHIP-MATRIX-MARKER', 'SKU-001', 16, '上海', 'WH-001',
+      values ('SHIP-MATRIX-MARKER', 'SHIP-MATRIX-MARKER', 'SKU-001', 16, '上海', 'WH-001',
         '2026-06-05', '2026-06-05', 'planned', 'SNAP-MATRIX-MARKER')`,
     )
+    await installCurrentFeishuInventorySource(pool, {
+      snapshotId: 'KNOWN-EMPTY-SCHEDULE', snapshotDate: '2026-05-31',
+      inventoryIds: ['INV-MATRIX-MARKER'], historyIds: ['SNAP-MATRIX-MARKER'],
+    })
 
     const matrix = await agent
       .get('/api/inspection/full-matrix?from=2026-06-01&to=2026-06-07&grain=week&today=2026-06-01')
@@ -76,10 +89,10 @@ describe('full matrix inspection', () => {
       (id, snapshot_date, schedule_year, template_id, template_name, template_rules, file_sha256, is_current, confirmed_by)
       values ('KNOWN-EMPTY-SCHEDULE', '2026-05-31', 2026, 'INV-IMPORT-TPL-AASTAR',
         'Known empty transit fixture', '{}'::jsonb, 'fixture-known-empty', true, 'USER-ADMIN')`)
+    const source = await installCurrentFeishuTestSource(pool)
+    await installCurrentFeishuInventorySource(pool, { snapshotId: 'KNOWN-EMPTY-SCHEDULE', snapshotDate: '2026-05-31' })
 
-    await agent
-      .post('/api/customer-plans')
-      .send({
+    await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
         id: 'PLAN-FULL-MATRIX-MONTH',
         customerId: 'CUST-001',
         productId: 'SKU-001',
@@ -88,19 +101,15 @@ describe('full matrix inspection', () => {
         totalQtyTon: 300,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 300 }],
-      })
-      .expect(201)
+    })
 
-    await agent
-      .post('/api/inventories')
-      .send({
+    await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', {
         id: 'INV-FULL-MATRIX',
         warehouseId: 'WH-001',
         productId: 'SKU-001',
         onHandQtyTon: 200,
         balanceDate: '2026-05-31',
-      })
-      .expect(201)
+    })
 
     const response = await agent
       .get('/api/inspection/full-matrix?from=2026-06-01&to=2026-06-21&grain=week&today=2026-06-01')
@@ -129,10 +138,10 @@ describe('full matrix inspection', () => {
       (id, snapshot_date, schedule_year, template_id, template_name, template_rules, file_sha256, is_current, confirmed_by)
       values ('KNOWN-EMPTY-SCHEDULE', '2026-05-31', 2026, 'INV-IMPORT-TPL-AASTAR',
         'Known empty transit fixture', '{}'::jsonb, 'fixture-known-empty', true, 'USER-ADMIN')`)
+    const source = await installCurrentFeishuTestSource(pool)
+    await installCurrentFeishuInventorySource(pool, { snapshotId: 'KNOWN-EMPTY-SCHEDULE', snapshotDate: '2026-05-31' })
 
-    await agent
-      .post('/api/customer-plans')
-      .send({
+    await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
         id: 'PLAN-FULL-MATRIX-BUFFER',
         customerId: 'CUST-001',
         productId: 'SKU-001',
@@ -141,27 +150,22 @@ describe('full matrix inspection', () => {
         totalQtyTon: 300,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 300 }],
-      })
-      .expect(201)
+    })
 
     await setHistoricalPlanReserveFixture(pool, 'PLAN-FULL-MATRIX-BUFFER', 200)
 
-    await agent
-      .post('/api/inventories')
-      .send({
+    await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', {
         id: 'INV-FULL-MATRIX-BUFFER',
         warehouseId: 'WH-001',
         productId: 'SKU-001',
         onHandQtyTon: 200,
         balanceDate: '2026-05-31',
-      })
-      .expect(201)
+    })
 
-    await pool.query(
-      `insert into actual_pickups
-       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status)
-       values ('PICK-FULL-MATRIX-BUFFER', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-01', '50.000', 50, 'posted')`,
-    )
+    await createCurrentFeishuOrderFixture(pool, 'USER-ADMIN', source, {
+      id: 'PICK-FULL-MATRIX-BUFFER', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001',
+      outboundDate: '2026-06-01', qtyTon: 50,
+    })
 
     const response = await agent
       .get('/api/inspection/full-matrix?from=2026-06-01&to=2026-06-07&grain=week&today=2026-06-01')
@@ -187,10 +191,9 @@ describe('full matrix inspection', () => {
     await pool.query('delete from shipments')
     await pool.query('delete from inventories')
     await pool.query('delete from customer_plans')
+    const source = await installCurrentFeishuTestSource(pool)
 
-    await agent
-      .post('/api/customer-plans')
-      .send({
+    await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
         id: 'PLAN-FULL-MATRIX-DETAIL',
         customerId: 'CUST-001',
         productId: 'SKU-001',
@@ -199,12 +202,9 @@ describe('full matrix inspection', () => {
         totalQtyTon: 300,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 300 }],
-      })
-      .expect(201)
+    })
 
-    await agent
-      .post('/api/inventories')
-      .send({
+    await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', {
         id: 'INV-FULL-MATRIX-DETAIL',
         warehouseId: 'WH-001',
         productId: 'SKU-001',
@@ -212,14 +212,13 @@ describe('full matrix inspection', () => {
         allocatedQtyTon: 10,
         frozenQtyTon: 5,
         balanceDate: '2026-06-01',
-      })
-      .expect(201)
+    })
 
-    await pool.query(
-      `insert into actual_pickups
-       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, remark)
-       values ('PICK-FULL-MATRIX-DETAIL', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-02', '50.000', 50, 'posted', '门店补货')`,
-    )
+    await createCurrentFeishuOrderFixture(pool, 'USER-ADMIN', source, {
+      id: 'PICK-FULL-MATRIX-DETAIL', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001',
+      outboundDate: '2026-06-02', qtyTon: 50, remark: '门店补货',
+    })
+    await pool.query('update shipment_schedule_snapshots set is_current = false')
     await insertCurrentWeeklyShipmentFixture(pool, {
       snapshotId: 'SCHEDULE-FULL-MATRIX-DETAIL',
       lineId: 'SCHEDULE-LINE-FULL-MATRIX-DETAIL',
@@ -230,6 +229,9 @@ describe('full matrix inspection', () => {
       scheduleWeek: 23,
       availableDate: '2026-06-07',
       snapshotDate: '2026-06-01',
+    })
+    await installCurrentFeishuInventorySource(pool, {
+      snapshotId: 'SCHEDULE-FULL-MATRIX-DETAIL', snapshotDate: '2026-06-01', inventoryIds: ['INV-FULL-MATRIX-DETAIL'],
     })
     await pool.query(
       `insert into shipments
@@ -307,24 +309,24 @@ describe('full matrix inspection', () => {
       (id, snapshot_date, schedule_year, template_id, template_name, template_rules, file_sha256, is_current, confirmed_by)
       values ('ALERT-EMPTY-SCHEDULE', '2026-05-31', 2026, 'INV-IMPORT-TPL-AASTAR',
         'Known empty transit fixture', '{}'::jsonb, 'fixture-alert-empty', true, 'USER-ADMIN')`)
+    await installCurrentFeishuInventorySource(pool, { snapshotId: 'ALERT-EMPTY-SCHEDULE', snapshotDate: '2026-05-31' })
     await pool.query(
       `insert into product_customer_bindings (id, product_id, customer_id)
        values ('PCB-FULL-MATRIX-ALERT', 'SKU-001', 'CUST-002')
        on conflict do nothing`,
     )
-    await agent
-      .post('/api/inventories')
-      .send({
+    await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', {
         id: 'INV-FULL-MATRIX-ALERT',
         warehouseId: 'WH-001',
         productId: 'SKU-001',
         onHandQtyTon: 200,
-      })
-      .expect(201)
+    })
+    const calculation = await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
     await pool.query(
       `insert into alerts
-       (id, alert_type, risk_level, warehouse_id, product_id, affected_qty_ton, affected_date, reason, suggested_action, status)
-       values ('ALERT-FULL-MATRIX-SHARED', 'shipment_delay', 'P2', 'WH-001', 'SKU-001', '20.000', null, '船期安排延误', '确认新到仓日', 'open')`,
+       (id, calculation_run_id, alert_type, risk_level, warehouse_id, product_id, affected_qty_ton, affected_date, reason, suggested_action, status)
+       values ('ALERT-FULL-MATRIX-SHARED', $1, 'shipment_delay', 'P2', 'WH-001', 'SKU-001', '20.000', null, '船期安排延误', '确认新到仓日', 'open')`,
+      [calculation.body.calculationRunId],
     )
 
     const response = await agent
@@ -349,10 +351,8 @@ describe('full matrix inspection', () => {
     await pool.query('delete from customer_plans')
     await pool.query('delete from shortages')
     await pool.query('delete from alerts')
-    await pool.query("insert into calculation_runs (id, created_at) values ('RUN-FULL-MATRIX-SCENARIO', '2026-06-01T00:00:00Z')")
-    await agent
-      .post('/api/customer-plans')
-      .send({
+    const source = await installCurrentFeishuTestSource(pool)
+    await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
         id: 'PLAN-FULL-MATRIX-SCENARIO-RISK',
         customerId: 'CUST-001',
         productId: 'SKU-001',
@@ -361,26 +361,25 @@ describe('full matrix inspection', () => {
         totalQtyTon: 70,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 70 }],
-      })
-      .expect(201)
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-FULL-MATRIX-SCENARIO-RISK', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 500 })
-      .expect(201)
+    })
+    await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', { id: 'INV-FULL-MATRIX-SCENARIO-RISK', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 500 })
+    const calculation = await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
     await pool.query(
       `insert into shortages
         (id, calculation_run_id, demand_id, customer_id, warehouse_id, product_id, demand_date,
          required_qty_ton, allocated_qty_ton, shortage_qty_ton, reason, risk_level, suggested_action, status, plan_model)
-       values ('SHORTAGE-FULL-MATRIX-BASE', 'RUN-FULL-MATRIX-SCENARIO', 'DEMAND-FULL-MATRIX-BASE', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-01',
+       values ('SHORTAGE-FULL-MATRIX-BASE', $1, 'DEMAND-FULL-MATRIX-BASE', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-01',
          99, 0, 99, '基准计算缺口', 'P0', '无需用于推演', 'open', 'iso_week_linear')`,
+      [calculation.body.calculationRunId],
     )
     await pool.query(
       `insert into alerts
-        (id, alert_type, risk_level, customer_id, warehouse_id, product_id, affected_qty_ton, affected_date, reason, suggested_action, status, plan_model)
-       values ('ALERT-FULL-MATRIX-BASE', 'inventory_runway', 'P0', 'CUST-001', 'WH-001', 'SKU-001', 99, '2026-06-01', '基准计算告警', '无需用于推演', 'open', 'iso_week_linear')`,
+        (id, calculation_run_id, alert_type, risk_level, customer_id, warehouse_id, product_id, affected_qty_ton, affected_date, reason, suggested_action, status, plan_model)
+       values ('ALERT-FULL-MATRIX-BASE', $1, 'inventory_runway', 'P0', 'CUST-001', 'WH-001', 'SKU-001', 99, '2026-06-01', '基准计算告警', '无需用于推演', 'open', 'iso_week_linear')`,
+      [calculation.body.calculationRunId],
     )
 
-    const response = await agent
+    await agent
       .get('/api/inspection/full-matrix')
       .query({
         from: '2026-06-01',
@@ -389,19 +388,16 @@ describe('full matrix inspection', () => {
         today: '2026-06-01',
         planScenario: JSON.stringify({ 'CUST-001': '150' }),
       })
-      .expect(410)
-
-    expect(response.body.code).toBe('STOKA_PERSONAL_PLAN_SCENARIO_RETIRED')
+      .expect(400, { message: '旧计划推演参数已停用，请重新打开计划放大设置' })
 
     const baseQuery = { from: '2026-06-01', to: '2026-06-07', grain: 'week', today: '2026-06-01' }
     const base = await agent.get('/api/inspection/full-matrix').query(baseQuery).expect(200)
-    const restored = await agent.get('/api/inspection/full-matrix')
-      .query({ ...baseQuery, planScenario: JSON.stringify({ 'CUST-001': '100' }) }).expect(200)
+    const restored = await agent.get('/api/inspection/full-matrix').query(baseQuery).expect(200)
     expect(base.body.summary.openAlertCount).toBeGreaterThan(0)
     expect(restored.body).toEqual(base.body)
   })
 
-  it('validates plan scenario input and rejects scenario customers outside the current customer scope', async () => {
+  it('rejects retired plan scenario input before parsing or applying user scope', async () => {
     const { app, pool } = await createSeededTestApp()
     const admin = await loginAdmin(app)
     const matrixQuery = { from: '2026-06-01', to: '2026-06-07', grain: 'week', today: '2026-06-01' }
@@ -409,11 +405,11 @@ describe('full matrix inspection', () => {
     await admin
       .get('/api/inspection/full-matrix')
       .query({ ...matrixQuery, planScenario: JSON.stringify(['CUST-001']) })
-      .expect(400, { message: '计划推演参数必须是 JSON 对象' })
+      .expect(400, { message: '旧计划推演参数已停用，请重新打开计划放大设置' })
     await admin
       .get('/api/inspection/full-matrix')
       .query({ ...matrixQuery, planScenario: JSON.stringify({ 'CUST-001': '99.99' }) })
-      .expect(400, { message: '计划推演比例不能小于 100.00' })
+      .expect(400, { message: '旧计划推演参数已停用，请重新打开计划放大设置' })
     await admin
       .get('/api/inspection/full-matrix-detail')
       .query({
@@ -422,7 +418,7 @@ describe('full matrix inspection', () => {
         warehouseId: 'WH-001',
         planScenario: JSON.stringify({ 'CUST-MISSING': '150' }),
       })
-      .expect(410)
+      .expect(400, { message: '旧计划推演参数已停用，请重新打开计划放大设置' })
 
     await admin
       .put('/api/user-preferences/customer-scope')
@@ -433,9 +429,10 @@ describe('full matrix inspection', () => {
     await planner
       .get('/api/inspection/full-matrix')
       .query({ ...matrixQuery, planScenario: JSON.stringify({ 'CUST-002': '150' }) })
-      .expect(410)
+      .expect(400, { message: '旧计划推演参数已停用，请重新打开计划放大设置' })
     await planner.get('/api/inspection/full-matrix')
-      .query({ ...matrixQuery, planScenario: JSON.stringify({ 'CUST-002': '100' }) }).expect(403)
+      .query({ ...matrixQuery, planScenario: JSON.stringify({ 'CUST-002': '100' }) })
+      .expect(400, { message: '旧计划推演参数已停用，请重新打开计划放大设置' })
 
 
     // GET 推演不触发业务写入，也不会为越权尝试留下计划或订单副作用。

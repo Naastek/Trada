@@ -5,6 +5,15 @@ import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import { createSeededTestApp } from '../fixtures/testApp'
 import { getForecastWarningsForCustomerPlans } from '../../server/modules/warehouseInventory/warehouseInventoryService'
+import {
+  createCurrentFeishuOrderFixture,
+  createCurrentFeishuPlanFixture,
+  installCurrentFeishuTestSource,
+} from '../fixtures/feishuSource'
+import {
+  createCurrentFeishuInventoryFixture,
+  installCurrentFeishuInventorySource,
+} from '../fixtures/feishuInventorySource'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
@@ -18,7 +27,12 @@ async function login(app: Parameters<typeof request.agent>[0], username: string,
   return agent
 }
 
-async function insertEmptyCurrentTransitSnapshot(pool: { query: (text: string, params?: unknown[]) => Promise<unknown> }, id: string) {
+async function insertEmptyCurrentTransitSnapshot(
+  pool: { query: (text: string, params?: unknown[]) => Promise<unknown> },
+  id: string,
+  inventoryIds: string[] = [],
+) {
+  await pool.query('update shipment_schedule_snapshots set is_current = false')
   await pool.query(
     `insert into shipment_schedule_snapshots
        (id, snapshot_date, schedule_year, template_id, template_name, template_rules,
@@ -27,6 +41,7 @@ async function insertEmptyCurrentTransitSnapshot(pool: { query: (text: string, p
        '{}'::jsonb, $2, true, 'USER-ADMIN')`,
     [id, `fixture-${id}`],
   )
+  await installCurrentFeishuInventorySource(pool, { snapshotId: id, snapshotDate: '2026-06-09', inventoryIds })
 }
 
 describe('warehouse inventory overview', () => {
@@ -46,6 +61,9 @@ describe('warehouse inventory overview', () => {
           allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, status)
        values ('INV-OVERVIEW-MARKER', 'WH-001', 'SKU-001', 16, 16, 0, 0, 0, 'normal')`,
     )
+    await installCurrentFeishuInventorySource(pool, {
+      inventoryIds: ['INV-OVERVIEW-MARKER'], historyIds: ['SNAP-OVERVIEW-MARKER'],
+    })
     await pool.query(
       `insert into inventory_snapshots
          (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton,
@@ -89,28 +107,22 @@ describe('warehouse inventory overview', () => {
       `insert into product_customer_bindings (id, product_id, customer_id)
        values ('PCB-OVERVIEW-HISTORY', 'SKU-001', 'CUST-OVERVIEW-HISTORY')`,
     )
-    await agent
-      .post('/api/inventories')
-      .send({
+    const source = await installCurrentFeishuTestSource(pool)
+    await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', {
         id: 'INV-OVERVIEW-EFFECTIVE-DATE',
         warehouseId: 'WH-001',
         productId: 'SKU-001',
         onHandQtyTon: 100,
         balanceDate: '2026-09-01',
-      })
-      .expect(201)
-    await pool.query(
-      `insert into actual_pickups
-         (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
-       values
-         ('ORDER-OVERVIEW-TODAY', 'CUST-001', 'WH-001', 'SKU-001', '2026-09-02', 80, 5000, 'posted', 'manual')`,
-    )
+    })
+    await createCurrentFeishuOrderFixture(pool, 'USER-ADMIN', source, {
+      id: 'ORDER-OVERVIEW-TODAY', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001',
+      outboundDate: '2026-09-02', qtyTon: 80,
+    })
     for (const [id, start, end, quantity] of [
       ['PLAN-OVERVIEW-FUTURE', '2026-09-03', '2026-09-03', 50],
     ] as const) {
-      const response = await agent
-        .post('/api/customer-plans')
-        .send({
+      await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
           id,
           customerId: 'CUST-OVERVIEW-HISTORY',
           productId: 'SKU-001',
@@ -119,11 +131,10 @@ describe('warehouse inventory overview', () => {
           totalQtyTon: quantity,
           planningBufferPct: 100,
           splits: [{ warehouseId: 'WH-001', splitQtyTon: quantity }],
-        })
-      expect(response.status, JSON.stringify(response.body)).toBe(201)
+      })
     }
 
-    await insertEmptyCurrentTransitSnapshot(pool, 'SCHEDULE-OVERVIEW-HISTORY-EMPTY')
+    await insertEmptyCurrentTransitSnapshot(pool, 'SCHEDULE-OVERVIEW-HISTORY-EMPTY', ['INV-OVERVIEW-EFFECTIVE-DATE'])
 
     const overview = await agent.get('/api/warehouse-inventory/overview?today=2026-09-02&horizonDays=10').expect(200)
     const row = overview.body.rows.find((item: { warehouseId: string; productId: string }) =>
@@ -156,21 +167,19 @@ describe('warehouse inventory overview', () => {
     await pool.query('delete from shipment_schedule_lines')
     await pool.query('delete from shipment_schedule_snapshots')
     await pool.query('delete from inventories')
-    await agent
-      .post('/api/inventories')
-      .send({
+    const source = await installCurrentFeishuTestSource(pool)
+    await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', {
         id: 'INV-OVERVIEW-TODAY-ARRIVAL',
         warehouseId: 'WH-001',
         productId: 'SKU-001',
         onHandQtyTon: 100,
         balanceDate: '2026-09-05',
-      })
-      .expect(201)
-    await pool.query(
-      `insert into actual_pickups
-         (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
-       values ('ORDER-OVERVIEW-TODAY-ARRIVAL', 'CUST-001', 'WH-001', 'SKU-001', '2026-09-06', 110, 6875, 'posted', 'manual')`,
-    )
+    })
+    await createCurrentFeishuOrderFixture(pool, 'USER-ADMIN', source, {
+      id: 'ORDER-OVERVIEW-TODAY-ARRIVAL', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001',
+      outboundDate: '2026-09-06', qtyTon: 110,
+    })
+    await pool.query('update shipment_schedule_snapshots set is_current = false')
     await insertCurrentWeeklyShipmentFixture(pool, {
       snapshotId: 'SCHEDULE-OVERVIEW-TODAY-ARRIVAL',
       lineId: 'SCHEDULE-LINE-OVERVIEW-TODAY-ARRIVAL',
@@ -182,9 +191,10 @@ describe('warehouse inventory overview', () => {
       availableDate: '2026-09-06',
       snapshotDate: '2026-09-05',
     })
-    const response = await agent
-      .post('/api/customer-plans')
-      .send({
+    await installCurrentFeishuInventorySource(pool, {
+      snapshotId: 'SCHEDULE-OVERVIEW-TODAY-ARRIVAL', snapshotDate: '2026-09-05', inventoryIds: ['INV-OVERVIEW-TODAY-ARRIVAL'],
+    })
+    await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
         id: 'PLAN-OVERVIEW-TODAY-ARRIVAL',
         customerId: 'CUST-001',
         productId: 'SKU-001',
@@ -193,8 +203,7 @@ describe('warehouse inventory overview', () => {
         totalQtyTon: 20,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 20 }],
-      })
-    expect(response.status, JSON.stringify(response.body)).toBe(201)
+    })
 
     const overview = await agent.get('/api/warehouse-inventory/overview?today=2026-09-06&horizonDays=10').expect(200)
     const row = overview.body.rows.find((item: { warehouseId: string; productId: string }) =>
@@ -225,6 +234,8 @@ describe('warehouse inventory overview', () => {
        values ('INV-OVERVIEW-NEGATIVE-DATE', 'WH-001', 'SKU-001', 5, -5, 10, 0, 0,
         '2026-09-05', 'normal')`,
     )
+    const source = await installCurrentFeishuTestSource(pool)
+    await pool.query('update shipment_schedule_snapshots set is_current = false')
     await insertCurrentWeeklyShipmentFixture(pool, {
       snapshotId: 'SCHEDULE-OVERVIEW-NEGATIVE-DATE',
       lineId: 'SCHEDULE-LINE-OVERVIEW-NEGATIVE-DATE',
@@ -236,9 +247,10 @@ describe('warehouse inventory overview', () => {
       availableDate: '2026-09-06',
       snapshotDate: '2026-09-05',
     })
-    const response = await agent
-      .post('/api/customer-plans')
-      .send({
+    await installCurrentFeishuInventorySource(pool, {
+      snapshotId: 'SCHEDULE-OVERVIEW-NEGATIVE-DATE', snapshotDate: '2026-09-05', inventoryIds: ['INV-OVERVIEW-NEGATIVE-DATE'],
+    })
+    await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
         id: 'PLAN-OVERVIEW-NEGATIVE-DATE',
         customerId: 'CUST-001',
         productId: 'SKU-001',
@@ -247,8 +259,7 @@ describe('warehouse inventory overview', () => {
         totalQtyTon: 3.2,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 3.2 }],
-      })
-    expect(response.status, JSON.stringify(response.body)).toBe(201)
+    })
 
     const overview = await agent.get('/api/warehouse-inventory/overview?today=2026-09-06&horizonDays=10').expect(200)
     const row = overview.body.rows.find((item: { warehouseId: string; productId: string }) =>
@@ -282,17 +293,10 @@ describe('warehouse inventory overview', () => {
       `insert into product_customer_bindings (id, product_id, customer_id)
        values ('PCB-OVERVIEW-ISO-ORDER', 'SKU-002', 'CUST-OVERVIEW-ISO-ORDER')`,
     )
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-OVERVIEW-ISO-EARLY', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 1, balanceDate: '2026-09-01' })
-      .expect(201)
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-OVERVIEW-ISO-LATE', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 100, balanceDate: '2026-09-04' })
-      .expect(201)
-    const response = await agent
-      .post('/api/customer-plans')
-      .send({
+    const source = await installCurrentFeishuTestSource(pool)
+    await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', { id: 'INV-OVERVIEW-ISO-EARLY', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 1, balanceDate: '2026-09-01' })
+    await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', { id: 'INV-OVERVIEW-ISO-LATE', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 100, balanceDate: '2026-09-04' })
+    await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
         id: 'PLAN-OVERVIEW-ISO-LATE',
         customerId: 'CUST-002',
         productId: 'SKU-002',
@@ -301,15 +305,13 @@ describe('warehouse inventory overview', () => {
         totalQtyTon: 70,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 70 }],
-      })
-    expect(response.status, JSON.stringify(response.body)).toBe(201)
-    await pool.query(
-      `insert into actual_pickups
-         (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
-       values ('ORDER-OVERVIEW-ISO', 'CUST-OVERVIEW-ISO-ORDER', 'WH-001', 'SKU-002', '2026-09-08', 80, 5000, 'posted', 'manual')`,
-    )
+    })
+    await createCurrentFeishuOrderFixture(pool, 'USER-ADMIN', source, {
+      id: 'ORDER-OVERVIEW-ISO', customerId: 'CUST-OVERVIEW-ISO-ORDER', warehouseId: 'WH-001', productId: 'SKU-002',
+      outboundDate: '2026-09-08', qtyTon: 80,
+    })
 
-    await insertEmptyCurrentTransitSnapshot(pool, 'SCHEDULE-OVERVIEW-ISO-EMPTY')
+    await insertEmptyCurrentTransitSnapshot(pool, 'SCHEDULE-OVERVIEW-ISO-EMPTY', ['INV-OVERVIEW-ISO-EARLY', 'INV-OVERVIEW-ISO-LATE'])
 
     const overview = await agent.get('/api/warehouse-inventory/overview?today=2026-09-08&horizonDays=10').expect(200)
     const row = overview.body.rows.find((item: { warehouseId: string; productId: string }) =>
@@ -337,9 +339,8 @@ describe('warehouse inventory overview', () => {
           allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, status)
        values ('INV-OVERVIEW-UNKNOWN-DATE', 'WH-001', 'SKU-001', 10, 10, 0, 0, 0, 'normal')`,
     )
-    const response = await agent
-      .post('/api/customer-plans')
-      .send({
+    const source = await installCurrentFeishuTestSource(pool)
+    await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
         id: 'PLAN-OVERVIEW-UNKNOWN-DATE',
         customerId: 'CUST-001',
         productId: 'SKU-001',
@@ -348,10 +349,10 @@ describe('warehouse inventory overview', () => {
         totalQtyTon: 3.2,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 3.2 }],
-      })
-    expect(response.status, JSON.stringify(response.body)).toBe(201)
+    })
 
-    await insertEmptyCurrentTransitSnapshot(pool, 'SCHEDULE-OVERVIEW-UNKNOWN-DATE-EMPTY')
+    await insertEmptyCurrentTransitSnapshot(pool, 'SCHEDULE-OVERVIEW-UNKNOWN-DATE-EMPTY', ['INV-OVERVIEW-UNKNOWN-DATE'])
+    await installCurrentFeishuInventorySource(pool, { inventoryIds: ['INV-OVERVIEW-UNKNOWN-DATE'] })
 
     const overview = await agent.get('/api/warehouse-inventory/overview?today=2026-06-09&horizonDays=10').expect(200)
     const row = overview.body.rows.find((item: { warehouseId: string; productId: string }) =>
@@ -376,36 +377,31 @@ describe('warehouse inventory overview', () => {
     await pool.query('delete from shipment_schedule_lines')
     await pool.query('delete from shipment_schedule_snapshots')
     await pool.query('delete from inventories')
-    await agent.post('/api/inventories').send({
+    const source = await installCurrentFeishuTestSource(pool)
+    await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', {
       id: 'INV-OVERVIEW-MISSING-TRANSIT', warehouseId: 'WH-001', productId: 'SKU-001',
       onHandQtyTon: 10, balanceDate: '2026-06-09',
-    }).expect(201)
-    await agent.post('/api/customer-plans').send({
+    })
+    await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
       id: 'PLAN-OVERVIEW-MISSING-TRANSIT', customerId: 'CUST-001', productId: 'SKU-001',
       planStartDate: '2026-06-10', planEndDate: '2026-06-10', totalQtyTon: 20,
       planningBufferPct: 100, splits: [{ warehouseId: 'WH-001', splitQtyTon: 20 }],
-    }).expect(201)
+    })
+    await pool.query('update feishu_inventory_settings set last_snapshot_id = null')
 
     const missing = await agent.get('/api/warehouse-inventory/overview?today=2026-06-09&horizonDays=10').expect(200)
     const missingRow = missing.body.rows.find((item: { warehouseId: string; productId: string }) =>
       item.warehouseId === 'WH-001' && item.productId === 'SKU-001',
     )
     expect(missing.body.transitSnapshotAvailable).toBe(false)
-    expect(missingRow).toMatchObject({
-      currentAvailableQtyTon: '10.000',
-      currentShortageQtyTon: '0.000',
-      futureShortageQtyTon: '0.000',
-      nearestShortageDate: null,
-      riskLevel: 'unknown',
-      forecastKnown: false,
-      demandCustomers: [],
-    })
-    expect(missingRow.suggestedAction).toContain('缺少当前在途快照')
-    expect(missing.body.pools[0]).toMatchObject({
-      riskLevel: 'unknown', forecastKnown: false, currentShortageQtyTon: '0.000', futureShortageQtyTon: '0.000',
-    })
+    // Without a confirmed batch, the Sheets-only reader must not surface the
+    // last source-owned balance as a fallback fact.
+    expect(missingRow).toBeUndefined()
 
-    await insertEmptyCurrentTransitSnapshot(pool, 'SCHEDULE-OVERVIEW-EXPLICIT-EMPTY')
+    await insertEmptyCurrentTransitSnapshot(pool, 'SCHEDULE-OVERVIEW-EXPLICIT-EMPTY', ['INV-OVERVIEW-MISSING-TRANSIT'])
+    await installCurrentFeishuInventorySource(pool, {
+      snapshotId: 'SCHEDULE-OVERVIEW-EXPLICIT-EMPTY', snapshotDate: '2026-06-09', inventoryIds: ['INV-OVERVIEW-MISSING-TRANSIT'],
+    })
     const explicitEmpty = await agent.get('/api/warehouse-inventory/overview?today=2026-06-09&horizonDays=10').expect(200)
     const knownRow = explicitEmpty.body.rows.find((item: { warehouseId: string; productId: string }) =>
       item.warehouseId === 'WH-001' && item.productId === 'SKU-001',
@@ -468,23 +464,13 @@ describe('warehouse inventory overview', () => {
        values
         ('PCS-WH-TASTIEN-ZWY', 'CUST-001', 'SKU-001', 'SKU-002', 1)`,
     )
+    const source = await installCurrentFeishuTestSource(pool)
 
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-WH-TWY', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 100, balanceDate: '2026-06-09' })
-      .expect(201)
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-WH-ZWY', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 80, balanceDate: '2026-06-09' })
-      .expect(201)
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-WH-NON-SUB', warehouseId: 'WH-001', productId: 'SKU-003', onHandQtyTon: 30, balanceDate: '2026-06-09' })
-      .expect(201)
+    await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', { id: 'INV-WH-TWY', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 100, balanceDate: '2026-06-09' })
+    await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', { id: 'INV-WH-ZWY', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 80, balanceDate: '2026-06-09' })
+    await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', { id: 'INV-WH-NON-SUB', warehouseId: 'WH-001', productId: 'SKU-003', onHandQtyTon: 30, balanceDate: '2026-06-09' })
 
-    await agent
-      .post('/api/customer-plans')
-      .send({
+    await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
         id: 'PLAN-WH-TASTIEN',
         customerId: 'CUST-001',
         productId: 'SKU-001',
@@ -493,11 +479,8 @@ describe('warehouse inventory overview', () => {
         totalQtyTon: 120,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 120 }],
-      })
-      .expect(201)
-    await agent
-      .post('/api/customer-plans')
-      .send({
+    })
+    await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
         id: 'PLAN-WH-A',
         customerId: 'CUST-A',
         productId: 'SKU-001',
@@ -506,11 +489,8 @@ describe('warehouse inventory overview', () => {
         totalQtyTon: 70,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 70 }],
-      })
-      .expect(201)
-    await agent
-      .post('/api/customer-plans')
-      .send({
+    })
+    await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
         id: 'PLAN-WH-B',
         customerId: 'CUST-002',
         productId: 'SKU-002',
@@ -519,10 +499,9 @@ describe('warehouse inventory overview', () => {
         totalQtyTon: 50,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 50 }],
-      })
-      .expect(201)
+    })
 
-    await insertEmptyCurrentTransitSnapshot(pool, 'SCHEDULE-OVERVIEW-SUBSTITUTION-EMPTY')
+    await insertEmptyCurrentTransitSnapshot(pool, 'SCHEDULE-OVERVIEW-SUBSTITUTION-EMPTY', ['INV-WH-TWY', 'INV-WH-ZWY', 'INV-WH-NON-SUB'])
 
     const overview = await agent.get('/api/warehouse-inventory/overview?today=2026-06-09&horizonDays=60').expect(200)
     expect(overview.body.summary).toMatchObject({
@@ -642,25 +621,15 @@ describe('warehouse inventory overview', () => {
         ('PCB-LIMIT-TWY', 'SKU-001', 'CUST-LIMIT'),
         ('PCB-FLEX-TWY', 'SKU-001', 'CUST-FLEX'),
         ('PCB-FLEX-ZWY', 'SKU-002', 'CUST-FLEX'),
-        ('PCB-NON-SUB', 'SKU-003', 'CUST-NON-SUB')`,
+       ('PCB-NON-SUB', 'SKU-003', 'CUST-NON-SUB')`,
     )
+    const source = await installCurrentFeishuTestSource(pool)
 
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-LIMIT-TWY', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 10, balanceDate: '2026-06-09' })
-      .expect(201)
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-FLEX-ZWY', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 100, balanceDate: '2026-06-09' })
-      .expect(201)
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-NON-SUB', warehouseId: 'WH-001', productId: 'SKU-003', onHandQtyTon: 10, balanceDate: '2026-06-09' })
-      .expect(201)
+    await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', { id: 'INV-LIMIT-TWY', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 10, balanceDate: '2026-06-09' })
+    await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', { id: 'INV-FLEX-ZWY', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 100, balanceDate: '2026-06-09' })
+    await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', { id: 'INV-NON-SUB', warehouseId: 'WH-001', productId: 'SKU-003', onHandQtyTon: 10, balanceDate: '2026-06-09' })
 
-    await agent
-      .post('/api/customer-plans')
-      .send({
+    await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
         id: 'PLAN-LIMIT',
         customerId: 'CUST-LIMIT',
         productId: 'SKU-001',
@@ -669,11 +638,8 @@ describe('warehouse inventory overview', () => {
         totalQtyTon: 30,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 30 }],
-      })
-      .expect(201)
-    await agent
-      .post('/api/customer-plans')
-      .send({
+    })
+    await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
         id: 'PLAN-FLEX',
         customerId: 'CUST-FLEX',
         productId: 'SKU-002',
@@ -682,11 +648,8 @@ describe('warehouse inventory overview', () => {
         totalQtyTon: 10,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 10 }],
-      })
-      .expect(201)
-    await agent
-      .post('/api/customer-plans')
-      .send({
+    })
+    await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
         id: 'PLAN-NON-SUB',
         customerId: 'CUST-NON-SUB',
         productId: 'SKU-003',
@@ -695,10 +658,9 @@ describe('warehouse inventory overview', () => {
         totalQtyTon: 30,
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 30 }],
-      })
-      .expect(201)
+    })
 
-    await insertEmptyCurrentTransitSnapshot(pool, 'SCHEDULE-OVERVIEW-COVERAGE-EMPTY')
+    await insertEmptyCurrentTransitSnapshot(pool, 'SCHEDULE-OVERVIEW-COVERAGE-EMPTY', ['INV-LIMIT-TWY', 'INV-FLEX-ZWY', 'INV-NON-SUB'])
 
     const overview = await agent.get('/api/warehouse-inventory/overview?today=2026-06-09&horizonDays=60').expect(200)
     const poolRow = overview.body.pools.find((row: { warehouseId: string; productFamily: string }) =>
@@ -723,16 +685,13 @@ describe('warehouse inventory overview', () => {
     await pool.query('delete from inventory_snapshots')
     await pool.query('delete from inventories')
 
-    await agent
-      .post('/api/inventories')
-      .send({
+    await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', {
         id: 'INV-HISTORY-001',
         warehouseId: 'WH-001',
         productId: 'SKU-001',
         onHandQtyTon: '10.000',
         balanceDate: '2026-06-01',
-      })
-      .expect(201)
+    })
 
     await pool.query(
       `insert into inventory_snapshots
@@ -764,6 +723,7 @@ describe('warehouse inventory overview', () => {
            inventory_entry_snapshot_id = 'IS-HISTORY-SHIP'
        where id = 'SHIP-ENTERED'`,
     )
+    await pool.query('update shipment_schedule_snapshots set is_current = false')
     await insertCurrentWeeklyShipmentFixture(pool, {
       snapshotId: 'SCHEDULE-HISTORY-EXPECTED',
       lineId: 'SCHEDULE-LINE-HISTORY-EXPECTED',
@@ -774,6 +734,10 @@ describe('warehouse inventory overview', () => {
       scheduleWeek: 23,
       availableDate: '2026-06-07',
       snapshotDate: '2026-06-01',
+    })
+    await installCurrentFeishuInventorySource(pool, {
+      snapshotId: 'SCHEDULE-HISTORY-EXPECTED', snapshotDate: '2026-06-01',
+      inventoryIds: ['INV-HISTORY-001'], historyIds: ['IS-HISTORY-SHIP', 'IS-HISTORY-ALIGN', 'IS-HISTORY-UNDO'],
     })
     await pool.query(
       `insert into operation_logs
@@ -794,24 +758,21 @@ describe('warehouse inventory overview', () => {
     expect(history.body.points).toEqual(expect.arrayContaining([
       expect.objectContaining({
         kind: 'confirmed',
-        source: 'shipment:SHIP-ENTERED',
-        shipmentId: 'SHIP-ENTERED',
-        qtyTon: '16.000',
+        source: 'feishu_sheets',
+        qtyTon: '26.000',
         balanceQtyTon: '26.000',
       }),
       expect.objectContaining({
         kind: 'confirmed',
-        source: 'manual_alignment',
+        source: 'feishu_sheets',
         reason: '盘点差异对齐',
         qtyTon: '30.000',
         balanceQtyTon: '30.000',
       }),
       expect.objectContaining({
         kind: 'confirmed',
-        source: 'shipment:SHIP-ENTERED:undo',
-        sourceLabel: '船期撤销库存录入',
-        shipmentId: 'SHIP-ENTERED',
-        qtyTon: '16.000',
+        source: 'feishu_sheets',
+        qtyTon: '14.000',
         balanceQtyTon: '14.000',
       }),
       expect.objectContaining({
@@ -829,7 +790,7 @@ describe('warehouse inventory overview', () => {
 
   it('filters inventory history by the current user customer scope', async () => {
     const { app, pool } = await createSeededTestApp()
-    const admin = await loginAdmin(app)
+    await loginAdmin(app)
     const jessie = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
 
     await pool.query('delete from shipments')
@@ -841,26 +802,20 @@ describe('warehouse inventory overview', () => {
        on conflict (user_id, customer_id) do nothing`,
     )
 
-    await admin
-      .post('/api/inventories')
-      .send({
+    await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', {
         id: 'INV-HISTORY-SCOPE-IN',
         warehouseId: 'WH-001',
         productId: 'SKU-001',
         onHandQtyTon: '10.000',
         balanceDate: '2026-06-01',
-      })
-      .expect(201)
-    await admin
-      .post('/api/inventories')
-      .send({
+    })
+    await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', {
         id: 'INV-HISTORY-SCOPE-OUT',
         warehouseId: 'WH-001',
         productId: 'SKU-002',
         onHandQtyTon: '20.000',
         balanceDate: '2026-06-01',
-      })
-      .expect(201)
+    })
 
     const inScope = await jessie
       .get('/api/warehouses/WH-001/inventory-history?productId=SKU-001')
@@ -880,7 +835,7 @@ describe('warehouse inventory overview', () => {
 
   it('filters scoped overview inventory and shipments to primary bound products only', async () => {
     const { app, pool } = await createSeededTestApp()
-    const admin = await loginAdmin(app)
+    await loginAdmin(app)
     const jessie = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
 
     await pool.query('delete from actual_pickups')
@@ -915,18 +870,10 @@ describe('warehouse inventory overview', () => {
        values ('PCS-OVERVIEW-SCOPE-SUB', 'CUST-001', 'SKU-001', 'SKU-002', 1)`,
     )
 
-    await admin
-      .post('/api/inventories')
-      .send({ id: 'INV-OVERVIEW-SCOPE-REQ', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 10, balanceDate: '2026-06-01' })
-      .expect(201)
-    await admin
-      .post('/api/inventories')
-      .send({ id: 'INV-OVERVIEW-SCOPE-SUB', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 20, balanceDate: '2026-06-01' })
-      .expect(201)
-    await admin
-      .post('/api/inventories')
-      .send({ id: 'INV-OVERVIEW-SCOPE-OUT', warehouseId: 'WH-001', productId: 'SKU-SCOPE-OUT', onHandQtyTon: 999, balanceDate: '2026-06-01' })
-      .expect(201)
+    await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', { id: 'INV-OVERVIEW-SCOPE-REQ', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 10, balanceDate: '2026-06-01' })
+    await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', { id: 'INV-OVERVIEW-SCOPE-SUB', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 20, balanceDate: '2026-06-01' })
+    await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', { id: 'INV-OVERVIEW-SCOPE-OUT', warehouseId: 'WH-001', productId: 'SKU-SCOPE-OUT', onHandQtyTon: 999, balanceDate: '2026-06-01' })
+    await pool.query('update shipment_schedule_snapshots set is_current = false')
     await insertCurrentWeeklyShipmentFixture(pool, {
       snapshotId: 'SCHEDULE-OVERVIEW-SCOPE-OUT',
       lineId: 'SCHEDULE-LINE-OVERVIEW-SCOPE-OUT',
@@ -937,6 +884,10 @@ describe('warehouse inventory overview', () => {
       scheduleWeek: 23,
       availableDate: '2026-06-07',
       snapshotDate: '2026-06-01',
+    })
+    await installCurrentFeishuInventorySource(pool, {
+      snapshotId: 'SCHEDULE-OVERVIEW-SCOPE-OUT', snapshotDate: '2026-06-01',
+      inventoryIds: ['INV-OVERVIEW-SCOPE-REQ', 'INV-OVERVIEW-SCOPE-SUB', 'INV-OVERVIEW-SCOPE-OUT'],
     })
 
     const overview = await jessie

@@ -1,3 +1,4 @@
+import { feishuInventoriesSql, feishuShipmentSnapshotsSql } from '../feishuSheets/feishuSourceSql.js'
 import { addDays, dateOnly, daysBetween, endOfIsoWeek, isDateOnly } from '../../shared/dates.js'
 import { badRequest } from '../../shared/errors.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
@@ -247,14 +248,14 @@ export async function getDynamicInventory(pool: Queryable, query: DynamicInvento
       client.query<InventoryRow>(
         `select id, warehouse_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton,
                 to_char(balance_date, 'YYYY-MM-DD') as balance_date, update_time, created_at
-         from inventories
+         from ${feishuInventoriesSql()} inventories
          where product_id = $1 and status = 'normal'
          order by warehouse_id, update_time desc, created_at desc, id desc`,
         [productId],
       ),
       client.query<TransitSnapshotRow>(
         `select id, to_char(snapshot_date, 'YYYY-MM-DD') as snapshot_date, sheet_sources, confirmed_at
-         from shipment_schedule_snapshots
+         from ${feishuShipmentSnapshotsSql()} shipment_schedule_snapshots
          where is_current = true
          limit 1`,
       ),

@@ -1,3 +1,4 @@
+import { installCurrentFeishuTestSource, createCurrentFeishuPlanFixture } from '../fixtures/feishuSource'
 // @vitest-environment node
 import crypto from 'node:crypto'
 import { access, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
@@ -736,6 +737,7 @@ describe('backup api', () => {
     'customer_plan_split_template_lines',
     'customer_plans',
     'customer_plan_splits',
+    'plan_amplification_publications',
     'actual_pickups',
     'feishu_inventory_settings',
     'feishu_bitable_settings',
@@ -3442,9 +3444,7 @@ describe('backup api', () => {
     const planStartDate = addDays(today(), 1)
     const planEndDate = addDays(today(), 7)
 
-    await agent
-      .post('/api/customer-plans')
-      .send({
+    await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', await installCurrentFeishuTestSource(pool), {
         customerId: 'CUST-001',
         productId: 'SKU-001',
         planStartDate,
@@ -3453,7 +3453,6 @@ describe('backup api', () => {
         planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 16 }],
       })
-      .expect(201)
 
     const backup = await agent.post('/api/backups').send({}).expect(201)
     const payload = JSON.parse(await readFile(backup.body.row.filePath, 'utf8')) as {
@@ -3482,9 +3481,9 @@ describe('backup api', () => {
   it('preserves shared plan amplification in backups and defaults legacy backups without rewriting original quantities', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
-    await agent.post('/api/customer-plans').send({ id: 'PLAN-BACKUP-AMP', customerId: 'CUST-001', productId: 'SKU-001',
+    await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', await installCurrentFeishuTestSource(pool), { id: 'PLAN-BACKUP-AMP', customerId: 'CUST-001', productId: 'SKU-001',
       planStartDate: today(), planEndDate: addDays(today(), 7), totalQtyTon: 16,
-      splits: [{ warehouseId: 'WH-001', splitQtyTon: 16 }] }).expect(201)
+      splits: [{ warehouseId: 'WH-001', splitQtyTon: 16 }] })
     const tables: Record<string, Record<string, unknown>[]> = {}
     for (const table of backupTables) tables[table] = (await pool.query(`select * from ${table}`)).rows
     const plan = tables.customer_plans.find((row) => row.id === 'PLAN-BACKUP-AMP')!

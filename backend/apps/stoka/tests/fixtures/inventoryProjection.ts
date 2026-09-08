@@ -1,3 +1,5 @@
+import { installCurrentFeishuInventorySource } from './feishuInventorySource.js'
+import { installCurrentFeishuTestSource, markPlanOrderFixturesAsCurrentFeishu } from './feishuSource.js'
 import type { Queryable } from '../../server/shared/types.js'
 
 /** Synthetic facts for comparing independent inventory forecast entry points.
@@ -50,4 +52,11 @@ export async function insertInventoryProjectionFixture(pool: Queryable) {
      available_date, sheet_name, row_number, column_name)
     values ('PROJECTION-ARRIVAL-OLD', 'PROJECTION-TRANSIT', 'PROJECTION-SKU', 'PROJECTION-EAST', 777, 2026, 35, '2026-08-30', '示例', 3, 'D'),
            ('PROJECTION-ARRIVAL-NEXT', 'PROJECTION-TRANSIT', 'PROJECTION-SKU', 'PROJECTION-EAST', 40, 2026, 36, '2026-09-06', '示例', 3, 'E')`)
+  await installCurrentFeishuInventorySource(pool, {
+    snapshotId: 'PROJECTION-TRANSIT', inventoryIds: ['PROJECTION-INV-EAST', 'PROJECTION-INV-SOUTH'],
+  })
+  await markPlanOrderFixturesAsCurrentFeishu(pool, await installCurrentFeishuTestSource(pool), {
+    planIds: ['PROJECTION-PLAN'], orderIds: ['PROJECTION-ORDER-OLD', 'PROJECTION-ORDER-BASE', 'PROJECTION-ORDER-NEXT'],
+  })
+
 }

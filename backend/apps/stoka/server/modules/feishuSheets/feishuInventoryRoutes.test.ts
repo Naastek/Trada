@@ -88,6 +88,7 @@ describe('Feishu inventory routes', () => {
     await request(inventoryOnly.server).post('/api/feishu-inventory/preview').send({}).expect(403)
     await request(inventoryOnly.server).post('/api/feishu-inventory/confirm').send({}).expect(403)
     await request(inventoryOnly.server).post('/api/feishu-inventory/inspect').send({ sourceUrl }).expect(403)
+    await request(inventoryOnly.server).put('/api/feishu-inventory/connection').send({ sourceUrl, expectedRevision: null }).expect(403)
     await request(inventoryOnly.server).put('/api/feishu-inventory/settings').send({}).expect(403)
 
     const shipmentOnly = await testServer(users.shipments)
@@ -107,6 +108,10 @@ describe('Feishu inventory routes', () => {
     await request(jointWriter.server)
       .post('/api/feishu-inventory/inspect')
       .send({ sourceUrl })
+      .expect(403)
+    await request(jointWriter.server)
+      .put('/api/feishu-inventory/connection')
+      .send({ sourceUrl, expectedRevision: null })
       .expect(403)
     await request(jointWriter.server)
       .put('/api/feishu-inventory/settings')
@@ -143,6 +148,32 @@ describe('Feishu inventory routes', () => {
       .send({ sourceUrl, totalRowPolicy: 'sometimes' })
       .expect(400)
     expect(invalidPolicy.body.message).toContain('ignore 或 include')
+  })
+
+  it('persists a reusable source link before mappings and rejects stale connection updates', async () => {
+    const administrator = await testServer(users.admin)
+
+    const saved = await request(administrator.server)
+      .put('/api/feishu-inventory/connection')
+      .send({ sourceUrl: `${sourceUrl}&ignored=yes#ignored`, expectedRevision: null })
+      .expect(200)
+    expect(saved.body).toMatchObject({
+      configured: false,
+      sourceUrl,
+      rules: null,
+      templateId: null,
+      revision: expect.any(String),
+    })
+
+    await request(administrator.server)
+      .put('/api/feishu-inventory/connection')
+      .send({ sourceUrl, expectedRevision: null })
+      .expect(409)
+
+    const reloaded = await request(administrator.server)
+      .get('/api/feishu-inventory/settings')
+      .expect(200)
+    expect(reloaded.body).toMatchObject({ sourceUrl, revision: saved.body.revision, configured: false })
   })
 
   it('rejects injected workbook readers outside test and development', async () => {

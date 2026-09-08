@@ -149,6 +149,11 @@ describe('Shared Page chrome in Stoka', () => {
 
 describe('App account management', () => {
   beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+    vi.stubGlobal('ResizeObserver', class {
+      observe() {}
+      disconnect() {}
+    })
     const localStorageData = new Map<string, string>()
     const localStorageMock = {
       getItem: vi.fn((key: string) => localStorageData.get(key) ?? null),
@@ -173,6 +178,7 @@ describe('App account management', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
     window.localStorage.clear()
   })
 
@@ -3122,7 +3128,7 @@ describe('App account management', () => {
     expect(screen.queryByText('停用')).not.toBeInTheDocument()
   })
 
-  it('keeps decimal precision for customer split template percentage fields', async () => {
+  it('does not load retired customer split templates from the shared bootstrap', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'customer_workbench')
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -3180,14 +3186,11 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '客户管理' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('tab', { name: '分摊模板' }))
-    const templateRow = screen.getByRole('row', { name: /默认模板/ })
-
-    expect(within(templateRow).getByText(/33.33%/)).toBeInTheDocument()
-    expect(within(templateRow).queryByText('33%')).not.toBeInTheDocument()
+    expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes('/api/customer-plan-split-templates'))).toBe(false)
+    expect(screen.queryByRole('row', { name: /默认模板/ })).not.toBeInTheDocument()
   })
 
-  it('keeps split-template management inside the plan entry panel', async () => {
+  it('removes local plan management while preserving customer scope and the saved-plan view', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'demands')
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -3259,18 +3262,14 @@ describe('App account management', () => {
       return rowsResponse()
     })
 
-    const { container } = render(<App />)
+    render(<App />)
 
     expect(await screen.findByRole('heading', { level: 1, name: '计划与订单' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '操作客户' })).not.toBeInTheDocument()
-    const customerContextBar = container.querySelector('.customer-context-bar')
-    const headerActions = container.querySelector('.workspace-header .page-actions')
-
-    expect(customerContextBar).not.toBeNull()
-    expect(within(customerContextBar as HTMLElement).queryByRole('button', { name: /管理分摊模板/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('heading', { level: 2, name: '新增计划' })).not.toBeInTheDocument()
-    expect(headerActions).not.toBeNull()
-    expect(within(headerActions as HTMLElement).getByRole('button', { name: /管理分摊模板/ })).toBeInTheDocument()
+    expect(within(screen.getByRole('group', { name: '客户' })).getByRole('button', { name: '塔斯汀' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('heading', { level: 2, name: '已保存计划' })).toBeInTheDocument()
+    expect(screen.getByRole('table', { name: '已保存计划' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /新增计划|编辑计划|管理分摊模板|批量/ })).not.toBeInTheDocument()
   })
 
   it('keeps shared plan settings global and discards obsolete personal ratios without losing other navigation state', async () => {
@@ -3315,7 +3314,7 @@ describe('App account management', () => {
     expect(screen.queryByRole('button', { name: '订单录入' })).not.toBeInTheDocument()
   })
 
-  it('explains customer plan product as the preferred SKU with accepted substitute coverage', async () => {
+  it('keeps Feishu plan records readable without restoring local plan editing', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'demands')
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -3411,7 +3410,7 @@ describe('App account management', () => {
             planningBufferPct: '120.000',
             totalBufferedQtyTon: '120.000',
             totalBufferExtraQtyTon: '20.000',
-            source: 'manual',
+            source: 'feishu_bitable',
             status: 'active',
             createdBy: null,
             createdAt: '2026-06-09T00:00:00.000Z',
@@ -3439,22 +3438,10 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { level: 1, name: '计划与订单' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: '新增计划' }))
-    expect(screen.getByRole('dialog', { name: '新增计划' })).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: '选择需求首选 SKU' })).toBeInTheDocument()
-    expect(screen.getByText(/当前客户参考配置：主要产品 土维艺起酥油，备选产品 紫维艺起酥油/)).toBeInTheDocument()
-    expect(screen.getByText(/当前预测和缺口计算按产品独立计算，不自动替代/)).toBeInTheDocument()
-    expect(screen.queryByText(/当前客户参考配置：.*同系列不可替代起酥油/)).not.toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole('combobox', { name: '选择需求首选 SKU' }))
-    await userEvent.click(await screen.findByRole('option', { name: /紫维艺起酥油 \/ SKU-002/ }))
-    expect(screen.getByText('当前客户未为此主要产品指定备选产品，计算只使用主要产品库存。')).toBeInTheDocument()
-
-    await userEvent.click(within(screen.getByRole('dialog', { name: '新增计划' })).getByRole('button', { name: '取消' }))
-    fireEvent.contextMenu(within(screen.getByRole('table', { name: '已保存计划' })).getAllByRole('row', { name: /塔斯汀.*土维艺起酥油/ })[0])
-    await userEvent.click(screen.getByRole('menuitem', { name: '编辑计划' }))
-    expect(screen.getByRole('dialog', { name: '编辑计划' })).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: '编辑需求首选 SKU' })).toBeInTheDocument()
+    const planTable = screen.getByRole('table', { name: '已保存计划' })
+    expect(within(planTable).getByRole('columnheader', { name: '原始计划（吨）' })).toBeInTheDocument()
+    expect(within(planTable.closest('.panel') as HTMLElement).getByRole('button', { name: '导出 CSV' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: /新增计划|编辑计划|管理分摊模板|批量/ })).not.toBeInTheDocument()
   })
 
   it('uses direct customer tabs and removes legacy demand mode labels', async () => {
@@ -3577,8 +3564,7 @@ describe('App account management', () => {
 
     expect(await screen.findByRole('heading', { name: '正新鸡排' })).toBeInTheDocument()
     expect(nextCustomerTab).toHaveAttribute('aria-pressed', 'true')
-    await userEvent.click(screen.getByRole('tab', { name: '分摊模板' }))
-    expect(screen.getByRole('heading', { name: '分摊模板' })).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: '分摊模板' })).not.toBeInTheDocument()
   })
 
   it('uses the normal product delete action for permanent SKU deletion', async () => {

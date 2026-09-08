@@ -1,8 +1,19 @@
+import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import type { QueryResult, QueryResultRow } from 'pg'
 import { PLAN_CALCULATION_SEMANTICS } from '../calculation/calculationFreshness.js'
 import type { Queryable } from '../../shared/types.js'
 import { listActualPickups, listOrderCoverageInputs } from './actualPickupService.js'
+import { feishuBitableSourceKey, parseFieldMapping } from '../feishuBitable/feishuBitableContract.js'
+
+const currentOrderSource = feishuBitableSourceKey('app-token', 'order-table', parseFieldMapping(null).orders)!
+const settingsRow = { bitable_app_token: 'app-token', order_table_id: 'order-table' }
+const currentSourceFingerprint = createHash('sha256').update(JSON.stringify({
+  keys: { plans: null, orders: currentOrderSource },
+  stock: [],
+  demand: [settingsRow],
+  publication: [],
+})).digest('hex')
 
 function result<T extends QueryResultRow>(rows: T[]): QueryResult<T> {
   return { rows, rowCount: rows.length, command: 'SELECT', oid: 0, fields: [] }
@@ -18,7 +29,7 @@ function pickupRow(shortage: string | null, outboundDate = '2099-01-10', status 
     qty_ton: '8.000',
     box_qty: 500,
     status,
-    source: 'feishu_bitable',
+    source: currentOrderSource,
     feishu_record_id: 'RECORD-001',
     created_by: null,
     created_at: '2099-01-01T00:00:00.000Z',
@@ -43,7 +54,19 @@ function poolFor(options: {
         return result(options.run ? [{
           ...options.run,
           created_at: options.run.created_at ?? '2099-01-01T00:00:00.000Z',
+          summary_json: options.run.summary_json?.planCalculationSemantics === PLAN_CALCULATION_SEMANTICS
+            ? { ...options.run.summary_json, sourceFingerprint: currentSourceFingerprint }
+            : options.run.summary_json,
         }] : []) as QueryResult<T>
+      }
+      if (text.includes('from feishu_inventory_settings')) {
+        return result([]) as QueryResult<T>
+      }
+      if (text.includes('from plan_amplification_publications')) {
+        return result([]) as QueryResult<T>
+      }
+      if (text.includes('from feishu_bitable_settings')) {
+        return result([settingsRow]) as QueryResult<T>
       }
       if (text.includes('from operation_logs')) {
         return result(options.auditedRunDate
@@ -216,6 +239,9 @@ describe('listOrderCoverageInputs bounded reads', () => {
     const pool: Queryable = {
       query: async <T extends QueryResultRow = QueryResultRow>(text: string, params?: unknown[]) => {
         calls.push({ text, params })
+        if (text.includes('from feishu_bitable_settings')) {
+          return result([{ bitable_app_token: 'app-token', order_table_id: 'order-table' }]) as QueryResult<T>
+        }
         if (text.includes("to_char(max(outbound_date), 'YYYY-MM-DD') as horizon")) {
           return result([{
             customer_id: 'CUST-001', warehouse_id: 'WAREHOUSE-001', product_id: 'PRODUCT-001', horizon: '2099-12-31',
@@ -241,16 +267,18 @@ describe('listOrderCoverageInputs bounded reads', () => {
 
     expect(input.orders).toHaveLength(1)
     expect(input.horizons.get('CUST-001::WAREHOUSE-001::PRODUCT-001')).toBe('2099-12-31')
-    expect(calls[0]?.text).toContain("to_char(ap.outbound_date, 'YYYY-MM-DD') as outbound_date")
-    expect(calls[0]?.text).toContain('ap.outbound_date <= $2')
-    expect(calls[0]?.text).toContain('ap.customer_id in ($3)')
-    expect(calls[0]?.text).toContain('ap.warehouse_id in ($4)')
-    expect(calls[0]?.text).toContain('ap.product_id in ($5)')
-    expect(calls[0]?.params).toEqual([
-      '2099-01-01', '2099-01-31', 'CUST-001', 'WAREHOUSE-001', 'PRODUCT-001',
+    expect(calls[1]?.text).toContain("to_char(ap.outbound_date, 'YYYY-MM-DD') as outbound_date")
+    expect(calls[1]?.text).toContain('ap.source = $2')
+    expect(calls[1]?.text).toContain('ap.outbound_date <= $3')
+    expect(calls[1]?.text).toContain('ap.customer_id in ($4)')
+    expect(calls[1]?.text).toContain('ap.warehouse_id in ($5)')
+    expect(calls[1]?.text).toContain('ap.product_id in ($6)')
+    expect(calls[1]?.params).toEqual([
+      '2099-01-01', currentOrderSource, '2099-01-31', 'CUST-001', 'WAREHOUSE-001', 'PRODUCT-001',
     ])
-    expect(calls[1]?.text).not.toContain('outbound_date <=')
-    expect(calls[1]?.text).toContain("to_char(max(outbound_date), 'YYYY-MM-DD') as horizon")
-    expect(calls[1]?.params).toEqual(['CUST-001', 'WAREHOUSE-001', 'PRODUCT-001'])
+    expect(calls[3]?.text).not.toContain('outbound_date <=')
+    expect(calls[3]?.text).toContain("to_char(max(outbound_date), 'YYYY-MM-DD') as horizon")
+    expect(calls[3]?.text).toContain('source = $1')
+    expect(calls[3]?.params).toEqual([currentOrderSource, 'CUST-001', 'WAREHOUSE-001', 'PRODUCT-001'])
   })
 })

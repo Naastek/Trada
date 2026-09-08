@@ -1,3 +1,4 @@
+import { installCurrentFeishuInventorySource } from '../../../tests/fixtures/feishuInventorySource'
 import { describe, expect, it } from 'vitest'
 import { createTestPool } from '../../../tests/fixtures/testDb'
 import { calculateAllocationPlan } from '../calculation/calculationEngine'
@@ -27,6 +28,7 @@ describe('weekly arrival supply', () => {
        (id, shipment_code, product_id, target_warehouse_id, destination_port, quantity_ton, expected_available_date)
        values ('LEGACY-ONLY', 'LEGACY-ONLY', 'SKU-001', 'WH-001', '上海', 999, '2026-09-06')`,
     )
+    await installCurrentFeishuInventorySource(pool, {snapshotId: 'CURRENT-WEEKLY'})
     const readSupply = async () => (await pool.query<{ id: string }>(
       `select id from ${weeklyShipmentSupplySql()} supply order by id`,
     )).rows.map((row) => row.id)
@@ -36,6 +38,7 @@ describe('weekly arrival supply', () => {
        (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, balance_date)
        values ('WEEKLY-BALANCE', 'WH-001', 'SKU-001', 24, 24, '2026-09-06')`,
     )
+    await installCurrentFeishuInventorySource(pool, {snapshotId: 'CURRENT-WEEKLY', inventoryIds: ['WEEKLY-BALANCE']})
     expect(await readSupply()).toEqual(['NEXT-WEEK'])
     await pool.query("update inventories set balance_date = '2026-09-13' where id = 'WEEKLY-BALANCE'")
     expect(await readSupply()).toEqual([])

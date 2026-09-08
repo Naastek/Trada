@@ -7,6 +7,7 @@ import { createOperationLogRoutes } from '../../server/modules/operationLog/oper
 import type { Queryable } from '../../server/shared/types'
 import { createListeningTestServer, createSeededTestApp } from '../fixtures/testApp'
 import { createTestPool } from '../fixtures/testDb'
+import { createCurrentFeishuInventoryFixture } from '../fixtures/feishuInventorySource'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
@@ -48,14 +49,6 @@ async function seedScopedOperationLogObjects(pool: Queryable) {
       ('LOG-ORDER-IN', 'update', 'customer_order', 'ORDER-LOG-IN', '{"customerId":"CUST-001"}'),
       ('LOG-ORDER-OUT', 'update', 'customer_order', 'ORDER-LOG-OUT', '{"customerId":"CUST-002"}')`,
   )
-}
-
-function currentLocalDate() {
-  const date = new Date()
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
 }
 
 describe('operations api', () => {
@@ -308,7 +301,7 @@ describe('operations api', () => {
       .expect(404, { message: '操作日志对象不存在' })
   })
 
-  it('retires all per-vessel shipment writes without mutating legacy history', async () => {
+  it('retires every local inventory and shipment write without mutating retained history', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
     await pool.query(
@@ -321,87 +314,24 @@ describe('operations api', () => {
     await agent.post('/api/shipments').send({ productId: 'SKU-001', quantityTon: 16 }).expect(410)
     await agent.patch('/api/shipments/SHIP-LEGACY-HISTORY').send({ eta: '2026-06-02' }).expect(410)
     await agent.delete('/api/shipments/SHIP-LEGACY-HISTORY').expect(410)
-    await agent.post('/api/shipments/SHIP-LEGACY-HISTORY/enter-inventory').send({}).expect(404, { message: '接口不存在' })
+    await agent.post('/api/shipments/SHIP-LEGACY-HISTORY/enter-inventory').send({}).expect(410)
     await agent.post('/api/shipments/calculate-dates').send({}).expect(410)
+
+    await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', {
+      id: 'INV-LEGACY-HISTORY',
+      warehouseId: 'WH-001',
+      productId: 'SKU-001',
+      onHandQtyTon: 100,
+      balanceDate: '2026-06-01',
+    })
+    await agent.post('/api/inventories').send({ warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 16 }).expect(410)
+    await agent.patch('/api/inventories/INV-LEGACY-HISTORY').send({ onHandQtyTon: 120 }).expect(410)
+    await agent.delete('/api/inventories/INV-LEGACY-HISTORY').expect(410)
 
     const after = await pool.query('select count(*)::int as count from shipments')
     expect(after.rows[0].count).toBe(before.rows[0].count)
     expect((await pool.query("select eta from shipments where id = 'SHIP-LEGACY-HISTORY' ")).rows[0].eta).toEqual(expect.anything())
-  })
-
-  it('creates inventory rows without retaining removed batch fields', async () => {
-    const { app, pool } = await createSeededTestApp()
-    const agent = await loginAdmin(app)
-
-    const inventory = await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-001', warehouseId: 'WH-003', productId: 'SKU-001', batchNo: 'LEGACY-BATCH', onHandQtyTon: 300 })
-      .expect(201)
-    expect(inventory.body.row.availableQtyTon).toBe('300.000')
-    expect(inventory.body.row).not.toHaveProperty('batchNo')
-
-    const logs = await pool.query('select count(*)::int as count from operation_logs')
-    expect(logs.rows[0].count).toBeGreaterThanOrEqual(1)
-  })
-
-  it('updates inventory timestamps', async () => {
-    const { app, pool } = await createSeededTestApp()
-    const agent = await loginAdmin(app)
-
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-EDIT', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 100, balanceDate: '2026-01-01' })
-      .expect(201)
-    await pool.query(
-      `update inventories
-       set update_time = '2026-01-01T00:00:00.000Z',
-           updated_at = '2026-01-01T00:00:00.000Z'
-       where id = 'INV-EDIT'`,
-    )
-    const inventory = await agent
-      .patch('/api/inventories/INV-EDIT')
-      .send({ onHandQtyTon: 120, allocatedQtyTon: 20, frozenQtyTon: 5, safetyStockQtyTon: 10, status: 'normal' })
-      .expect(200)
-    expect(inventory.body.row.availableQtyTon).toBe('95.000')
-    expect(inventory.body.row.balanceDate).toBe(currentLocalDate())
-    const timestampResult = await pool.query<{ update_time: string; updated_at: string; balance_date: Date | string }>(
-      `select update_time, updated_at, balance_date from inventories where id = 'INV-EDIT'`,
-    )
-    expect(new Date(timestampResult.rows[0].update_time).getTime()).toBeGreaterThan(new Date('2026-01-01T00:00:00.000Z').getTime())
-    expect(new Date(timestampResult.rows[0].updated_at).getTime()).toBeGreaterThan(new Date('2026-01-01T00:00:00.000Z').getTime())
-    expect(new Date(timestampResult.rows[0].balance_date).toISOString().slice(0, 10)).toBe(currentLocalDate())
-
-  })
-
-  it('rejects invalid quantities instead of relying on database errors', async () => {
-    const { app } = await createSeededTestApp()
-    const agent = await loginAdmin(app)
-
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-NEGATIVE-QTY', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: -1 })
-      .expect(400)
-
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-BAD-QTY', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 100 })
-      .expect(201)
-    await agent.patch('/api/inventories/INV-BAD-QTY').send({ onHandQtyTon: 'abc' }).expect(400)
-    await agent.patch('/api/inventories/INV-BAD-QTY').send({ allocatedQtyTon: -5 }).expect(400)
-
-  })
-
-  it('deletes inventory records', async () => {
-    const { app, pool } = await createSeededTestApp()
-    const agent = await loginAdmin(app)
-
-    await agent
-      .post('/api/inventories')
-      .send({ id: 'INV-DELETE', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 100 })
-      .expect(201)
-    await agent.delete('/api/inventories/INV-DELETE').expect(200)
-
-    const inventory = await pool.query("select 1 from inventories where id = 'INV-DELETE'")
-    expect(inventory.rowCount).toBe(0)
+    expect((await pool.query("select on_hand_qty_ton, available_qty_ton from inventories where id = 'INV-LEGACY-HISTORY'")).rows[0])
+      .toEqual({ on_hand_qty_ton: 100, available_qty_ton: 100 })
   })
 })

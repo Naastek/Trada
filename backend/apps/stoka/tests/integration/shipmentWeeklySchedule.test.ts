@@ -1,3 +1,4 @@
+import { installCurrentFeishuInventorySource } from '../fixtures/feishuInventorySource'
 // @vitest-environment node
 import ExcelJS from 'exceljs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -33,7 +34,7 @@ describe('weekly shipment schedule snapshots', () => {
   })
   afterEach(() => vi.useRealTimers())
 
-  it('uses only D onward, makes Sunday available, and atomically replaces the current forecast', async () => {
+  it('parses the legacy workbook without exposing its output as current Feishu supply', async () => {
     const { pool } = await createSeededTestApp()
     const first = await weeklyWorkbook(36, 12.345, { cValue: 999_999 })
     const preview = await previewWeeklyShipmentSchedule(pool, 'USER-ADMIN', first, {
@@ -52,9 +53,7 @@ describe('weekly shipment schedule snapshots', () => {
     })
     expect(confirmed).toMatchObject({ importedRows: 2, totalQuantityTon: '24.690' })
     const firstCurrentRows = await listWeeklyShipmentSchedule(pool)
-    expect(firstCurrentRows).toEqual(expect.arrayContaining([
-      expect.objectContaining({ available_date: '2026-09-06', snapshot_date: '2026-09-01' }),
-    ]))
+    expect(firstCurrentRows).toEqual([]) // Legacy adapter output cannot become live supply.
 
     const second = await weeklyWorkbook(37, 20)
     const nextPreview = await previewWeeklyShipmentSchedule(pool, 'USER-ADMIN', second, {
@@ -70,12 +69,10 @@ describe('weekly shipment schedule snapshots', () => {
       confirmationToken: nextPreview.confirmationToken,
     })
     const currentRows = await listWeeklyShipmentSchedule(pool)
-    expect(currentRows).toHaveLength(2)
-    expect(currentRows).toEqual(expect.arrayContaining([expect.objectContaining({ schedule_week: 37, quantity_ton: '20.000' })]))
+    expect(currentRows).toEqual([])
     const snapshots = await listWeeklyShipmentSnapshots(pool)
-    expect(snapshots).toHaveLength(2)
-    expect(snapshots[0]).toMatchObject({ snapshot_date: '2026-09-02' })
-    expect(snapshots.filter((row: { is_current: boolean }) => row.is_current)).toHaveLength(1)
+    expect(snapshots).toEqual([])
+    expect((await pool.query('select id from shipment_schedule_snapshots')).rows).toHaveLength(2)
   })
 
   it('returns each shipment line with its own sheet transit date and exposes the mixed-date range', async () => {
@@ -96,6 +93,7 @@ describe('weekly shipment schedule snapshots', () => {
               ('MIXED-DATE-2', 'MIXED-DATE-SNAPSHOT', 'SKU-002', 'WH-001', 12, 2026, 36, '2026-09-06', '紫维艺', 3, 'D')`,
     )
 
+    await installCurrentFeishuInventorySource(pool, {snapshotId: 'MIXED-DATE-SNAPSHOT'})
     expect(await listWeeklyShipmentSchedule(pool)).toEqual(expect.arrayContaining([
       expect.objectContaining({ product_id: 'SKU-001', snapshot_date: '2026-09-02' }),
       expect.objectContaining({ product_id: 'SKU-002', snapshot_date: '2026-09-04' }),

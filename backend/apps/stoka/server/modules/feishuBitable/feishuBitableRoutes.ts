@@ -1,6 +1,5 @@
-import type { Request } from 'express'
 import type { CurrentUser, Queryable } from '../../shared/types.js'
-import { badRequest, forbidden, HttpError } from '../../shared/errors.js'
+import { badRequest, forbidden } from '../../shared/errors.js'
 import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
 import {
   getEffectivePermissionKeys,
@@ -9,23 +8,12 @@ import {
   requirePermission,
   requireRole,
 } from '../auth/permissions.js'
-import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
-import {
-  credentialsConfigured,
-  type FeishuBitableRuntime,
-  getPublicStatus,
-  loadSettingsRow,
-  runtimeWithStoredCredentials,
-  saveBitableSettings,
-} from './feishuBitableSettings.js'
+import { runCalculation } from '../calculation/calculationService.js'
+import { withTransaction } from '../calculation/autoCalculation.js'
+import { type FeishuBitableRuntime, getPublicStatus, loadSettingsRow, saveBitableSettings } from './feishuBitableSettings.js'
 import { probeFeishuBitable, syncFeishuBitable } from './feishuBitableSyncService.js'
 import { detectFeishuProductMappings } from './feishuBitableDetection.js'
 import { previewFeishuBitable } from './feishuBitablePreview.js'
-import {
-  parseFieldMapping,
-  unmappedRequiredOrderFieldLabels,
-  unmappedRequiredPlanFieldLabels,
-} from './feishuBitableContract.js'
 
 // Source values are mapping configuration for administrators, not ordinary readers.
 async function publicStatusForUser(pool: Queryable, runtime: FeishuBitableRuntime, user: CurrentUser | undefined) {
@@ -37,32 +25,8 @@ async function publicStatusForUser(pool: Queryable, runtime: FeishuBitableRuntim
   }
 }
 
-function loginSyncTargets(
-  runtime: FeishuBitableRuntime,
-  settings: Awaited<ReturnType<typeof loadSettingsRow>>,
-) {
-  const resolved = runtimeWithStoredCredentials(runtime, settings)
-  const mapping = parseFieldMapping(settings?.field_mapping_json)
-  const ready = credentialsConfigured(resolved) && Boolean(settings?.bitable_app_token?.trim())
-  const planConfigured = Boolean(settings?.plan_table_id?.trim())
-  const orderConfigured = Boolean(settings?.order_table_id?.trim())
-  const incompleteMapping = (planConfigured && unmappedRequiredPlanFieldLabels(mapping.plans, null).length > 0)
-    || (orderConfigured && unmappedRequiredOrderFieldLabels(mapping.orders, null).length > 0)
-  if (!ready || !planConfigured && !orderConfigured || incompleteMapping) {
-    return { syncPlans: false, syncOrders: false }
-  }
-  return { syncPlans: planConfigured, syncOrders: orderConfigured }
-}
-
-type LoginSyncOutcome = 'skipped' | 'success' | 'partial' | 'failed'
-type LoginSyncResponse = { performed: boolean; outcome: LoginSyncOutcome }
-
 export function createFeishuBitableRoutes(runtime: FeishuBitableRuntime) {
   const router = createMutationAwareRouter()
-  // A burst of users opening Stoka shares one in-process source refresh.  The
-  // database settings-row lock in syncFeishuBitable remains the cross-process
-  // protection and also serializes this run against manual synchronization.
-  let loginSyncInFlight: Promise<LoginSyncResponse> | null = null
   const readStatus = requireAnyPermission(
     'entry.demands.read',
     'entry.outbound_registration.read',
@@ -142,65 +106,25 @@ export function createFeishuBitableRoutes(runtime: FeishuBitableRuntime) {
       const syncPlans = keys.includes('entry.demands.write') && table !== 'orders'
       const syncOrders = keys.includes('entry.outbound_registration.write') && table !== 'plans'
       if (!syncPlans && !syncOrders) forbidden('无权同步飞书计划或订单')
-      response.json(await withAutomaticCalculation(request, async (client) => {
+      response.json(await withTransaction(request.pool, async (client) => {
         const summary = await syncFeishuBitable(client, runtime, request.currentUser, {
           syncPlans,
           syncOrders,
         })
-        return {
-          summary,
-          status: await publicStatusForUser(client, runtime, request.currentUser),
-        }
+        const result = { summary, status: await publicStatusForUser(client, runtime, request.currentUser) }
+        if (summary.mappingIssues.length > 0) return result
+        const calculation = await runCalculation(client, { actorId: request.currentUser?.id ?? null, trigger: 'automatic' })
+        return { ...result, calculation: { calculationRunId: calculation.calculationRunId } }
       }))
     } catch (error) {
       next(error)
     }
   })
 
-  // Entering Stoka refreshes the shared Feishu source once.  This is an
-  // application-level trigger, not a grant: ordinary users still cannot save
-  // connector settings or invoke the manual sync endpoint.
-  router.post('/feishu-bitable/login-sync', requireAuth, async (request, response, next) => {
-    try {
-      if (!request.currentUser) forbidden()
-      async function runLoginSync(sourceRequest: Request): Promise<LoginSyncResponse> {
-        const targets = loginSyncTargets(runtime, await loadSettingsRow(sourceRequest.pool))
-        if (!targets.syncPlans && !targets.syncOrders) return { performed: false, outcome: 'skipped' }
-        return withAutomaticCalculation(sourceRequest, async (client) => {
-          const summary = await syncFeishuBitable(client, runtime, sourceRequest.currentUser, {
-            ...targets,
-            scope: 'system',
-            trigger: 'login',
-          })
-          return { performed: true, summary }
-        }, async (_client, result) => {
-          const outcome: LoginSyncOutcome = result.summary.mappingIssues.length === 0
-            ? 'success'
-            : result.summary.plansUpserted + result.summary.ordersUpserted > 0
-              ? 'partial'
-              : 'failed'
-          return { performed: result.performed, outcome }
-        })
-      }
-
-      if (!loginSyncInFlight) {
-        const pending = runLoginSync(request)
-        loginSyncInFlight = pending
-        void pending.then(
-          () => { if (loginSyncInFlight === pending) loginSyncInFlight = null },
-          () => { if (loginSyncInFlight === pending) loginSyncInFlight = null },
-        )
-      }
-      response.json(await loginSyncInFlight)
-    } catch (error) {
-      if (error instanceof HttpError && error.details?.code === 'STOKA_COMMIT_OUTCOME_UNKNOWN') {
-        next(error)
-        return
-      }
-      // Do not expose source records, mappings, or another customer's context
-      // to a user who only triggered the application-level refresh.
-      next(new HttpError(502, '飞书自动同步失败，请稍后重试或联系管理员。'))
-    }
+  // Login-driven synchronization is retired.  Scheduled and explicitly manual
+  // runs keep the source refresh cadence predictable and auditable.
+  router.post('/feishu-bitable/login-sync', requireAuth, (_request, response) => {
+    response.status(410).json({ message: '登录自动同步已停用，请等待每日同步或手动同步飞书数据' })
   })
 
   return router

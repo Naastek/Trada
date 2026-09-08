@@ -124,7 +124,7 @@ describe('requestJson data change events', () => {
     vi.resetModules()
   })
 
-  it('emits a Stoka data changed event for successful mutating calculation responses', async () => {
+  it('emits a Stoka data changed event for a committed Feishu synchronization', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({
       row: { id: 'INV-001' },
       calculation: { calculationRunId: 'RUN-123' },
@@ -137,7 +137,7 @@ describe('requestJson data change events', () => {
     const { requestJson, STOKA_DATA_CHANGED_EVENT } = await import('./client')
     window.addEventListener(STOKA_DATA_CHANGED_EVENT, (event) => events.push(event as CustomEvent))
 
-    await requestJson('/api/inventories', { method: 'POST', body: JSON.stringify({}) })
+    await requestJson('/api/feishu-bitable/sync', { method: 'POST', body: JSON.stringify({}) })
 
     expect(events).toHaveLength(1)
     expect(events[0].detail).toMatchObject({ calculationRunId: 'RUN-123' })
@@ -159,6 +159,8 @@ describe('requestJson data change events', () => {
 
     await requestJson('/api/coverage/overview')
     await requestJson('/api/inventories/import/preview', { method: 'POST', body: new FormData() })
+    await requestJson('/api/parameters/x', { method: 'PATCH', body: '{}' })
+    await requestJson('/api/plan-amplifications', { method: 'PATCH', body: '{}' })
 
     expect(events).toHaveLength(0)
   })

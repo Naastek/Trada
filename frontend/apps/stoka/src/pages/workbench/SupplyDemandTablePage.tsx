@@ -1,3 +1,4 @@
+import { planViewHeaders } from '../../planViewContext'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AlertTriangle, Download, ExternalLink, Filter, RefreshCw, Save, Settings2, X } from 'lucide-react'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
@@ -46,7 +47,7 @@ type SupplyDemandItem = { key: string; rowKey: string; periodKey: string | null;
 type SupplyDemandSummary = { comboCount: number; recordCount: number; riskComboCount: number; stockoutComboCount: number; openAlertCount: number; undatedAlertCount: number; earliestStockoutDate: string | null; lowestBalanceQtyTon: number | null; totals: Record<string, number | null> }
 type SupplyDemandGroup = { key: string; parentKey: string | null; depth: number; field: string; label: string; path: string[]; summary: SupplyDemandSummary }
 type SupplyDemandQuery = { planModel: PlanModel; from: string; to: string; mode: SupplyDemandMode; horizonEnds: number[]; customEnds: string[]; layout: SupplyDemandLayout; customerIds: string[]; productIds: string[]; warehouseIds: string[]; includeEmpty: boolean; filter: SupplyDemandFilter | null; periodFilter: { quantifier: 'any' | 'all' | 'specific'; periodKey?: string; samePeriod: boolean; filter: SupplyDemandFilter } | null; sort: SupplyDemandSort[]; groupBy: string[]; groupSort: SupplyDemandSort[]; pageSize: number; queryId?: string; cursor?: string }
-type SupplyDemandResponse = { queryId: string; expiresAt: string; businessDate: string; readAt: string; planModel: string; calculationFreshness: { status: 'stale' | 'current' | 'missing'; message: string | null }; calculationRunId: string | null; calculatedAt: string | null; query: SupplyDemandQuery; periods: SupplyDemandPeriod[]; fields: SupplyDemandField[]; items: SupplyDemandItem[]; groups: SupplyDemandGroup[]; summary: SupplyDemandSummary; totalRecords: number; page: number; pageCount: number; nextCursor: string | null; previousCursor: string | null }
+type SupplyDemandResponse = { isPersonalView?: boolean; readOnly?: boolean; queryId: string; expiresAt: string; businessDate: string; readAt: string; planModel: string; calculationFreshness: { status: 'stale' | 'current' | 'missing'; message: string | null }; calculationRunId: string | null; calculatedAt: string | null; query: SupplyDemandQuery; periods: SupplyDemandPeriod[]; fields: SupplyDemandField[]; items: SupplyDemandItem[]; groups: SupplyDemandGroup[]; summary: SupplyDemandSummary; totalRecords: number; page: number; pageCount: number; nextCursor: string | null; previousCursor: string | null }
 type DetailRow = Record<string, TableValue> & { cells?: Record<string, Record<string, TableValue>> }
 type SupplyDemandSource = { id: string; kind: string; label: string; date: string | null; qtyTon: number | null; customerName?: string | null; facts: Array<{ label: string; value: TableScalar }> }
 type DetailResponse = { row: DetailRow; period: SupplyDemandPeriod | null; alerts: Array<{ id: string; type: string; riskLevel: string | null; status: string; affectedDate: string | null; reason: string; suggestedAction: string; qtyTon: number | null }>; sources: SupplyDemandSource[]; openingSources?: SupplyDemandSource[]; context: { warehouseId: string; productId: string; from: string; to: string } }
@@ -296,6 +297,7 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
   const metadata = loadedMetadataKey === metadataKey ? responseData : null
   const displayKey = JSON.stringify({ ...query, queryId: undefined, planModel, userId: user?.id })
   const response = loadedDisplayKey === displayKey ? responseData : null
+  const alertFreshnessStatus = response?.isPersonalView ? 'current' : response?.calculationFreshness.status
   const [loading, setLoading] = useState(true)
   const [readStatus, setReadStatus] = useState<{ key: string; error: string; at: Date | null }>({ key: '', error: '', at: null })
   const error = readStatus.key === displayKey ? readStatus.error : ''
@@ -567,7 +569,7 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
     if (!response || exportState.active) return
     const controller = new AbortController(); setExportState({ active: true, received: 0, error: '', controller })
     try {
-      const fetchResponse = await fetch(apiUrl('/api/inspection/supply-demand-table/export'), { method: 'POST', credentials: 'include', signal: controller.signal, headers: { Accept: format === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json' : 'text/csv, application/json', 'Content-Type': 'application/json' }, body: JSON.stringify({ queryId: response.queryId, format, scope, fields: (exportAllFields ? fields : [...activeFields].sort((a, b) => { const order = effectiveColumnSettings.order ?? []; const rank = (key: string) => order.includes(key) ? order.indexOf(key) : order.length; const pinned = (field: SupplyDemandField) => Number(effectiveColumnSettings.columns?.[field.key]?.pinned ?? Boolean(field.identity)); return pinned(b) - pinned(a) || rank(a.key) - rank(b.key) }).filter((field) => effectiveColumnSettings.columns?.[field.key]?.visible !== false || field.identity)).map((field) => field.key), ...(scope === 'page' ? { cursor: query.cursor } : {}) }) })
+      const fetchResponse = await fetch(apiUrl('/api/inspection/supply-demand-table/export'), { method: 'POST', credentials: 'include', signal: controller.signal, headers: { ...planViewHeaders('/api/inspection/supply-demand-table/export', 'POST'), Accept: format === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json' : 'text/csv, application/json', 'Content-Type': 'application/json' }, body: JSON.stringify({ queryId: response.queryId, format, scope, fields: (exportAllFields ? fields : [...activeFields].sort((a, b) => { const order = effectiveColumnSettings.order ?? []; const rank = (key: string) => order.includes(key) ? order.indexOf(key) : order.length; const pinned = (field: SupplyDemandField) => Number(effectiveColumnSettings.columns?.[field.key]?.pinned ?? Boolean(field.identity)); return pinned(b) - pinned(a) || rank(a.key) - rank(b.key) }).filter((field) => effectiveColumnSettings.columns?.[field.key]?.visible !== false || field.identity)).map((field) => field.key), ...(scope === 'page' ? { cursor: query.cursor } : {}) }) })
       if (!fetchResponse.ok) {
         if (fetchResponse.status === 401) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
         const body = await fetchResponse.json().catch(() => null) as { message?: string } | null
@@ -682,8 +684,9 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
         </div> : null}
       </Panel>
       {compatibilityNotice ? <div className="supply-demand-notice" role="status">{compatibilityNotice}<Button onClick={() => setCompatibilityNotice('')}>知道了</Button></div> : null}
-      {response?.calculationFreshness.status === 'stale' ? <div className="supply-demand-notice" role="status">预警批次已过期：当前表格仍读取现有库存、订单和计划快照；刷新只重新读取，不会重新计算预警。{response.calculationFreshness.message ? ` ${response.calculationFreshness.message}` : ''}</div> : null}
-      {response?.calculationFreshness.status === 'missing' ? <div className="supply-demand-notice" role="status">当前没有可用的预警批次：供需行仍可读取；预警统计和风险级别可能不完整。</div> : null}
+      {response?.isPersonalView ? <div className="supply-demand-notice" role="status">当前为个人计划预测。</div> : null}
+      {response && alertFreshnessStatus === 'stale' ? <div className="supply-demand-notice" role="status">预警批次已过期：当前表格仍读取现有库存、订单和计划快照；刷新只重新读取，不会重新计算预警。{response.calculationFreshness.message ? ` ${response.calculationFreshness.message}` : ''}</div> : null}
+      {alertFreshnessStatus === 'missing' ? <div className="supply-demand-notice" role="status">当前没有可用的预警批次：供需行仍可读取；预警统计和风险级别可能不完整。</div> : null}
       {response && response.businessDate !== today() ? <div className="supply-demand-notice" role="status">本快照基准日为 {displayDate(response.businessDate)}，已跨业务日，请刷新以避免跨午夜混用结果。</div> : null}
       {loading && !response ? <LoadingState message="正在读取供需快照" /> : null}
       {error ? <ErrorState title="供需明细表加载失败" message={response ? `刷新失败，当前显示上次结果，数据待确认。${error}` : error} action={<Button onClick={() => void reload()}>重试</Button>} /> : null}
@@ -709,19 +712,19 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
             },
             {
               id: 'undated-alerts', label: '预警日期待确认', value: response.summary.undatedAlertCount,
-              description: response.calculationFreshness.status !== 'current' ? '请重新计算预警'
+              description: alertFreshnessStatus !== 'current' ? '请重新计算预警'
                 : response.summary.undatedAlertCount > 0 ? `${response.summary.undatedAlertCount} 条预警无法确定发生日期` : '所有预警已有日期',
-              state: response.calculationFreshness.status === 'stale' ? 'stale' : response.calculationFreshness.status === 'missing' || response.summary.undatedAlertCount > 0 ? 'unknown' : 'ready',
-              statusLabel: response.calculationFreshness.status === 'stale' ? '预警已过期' : response.calculationFreshness.status === 'missing' ? '预警待计算' : '待确认',
-              active: response.calculationFreshness.status === 'current' && response.summary.undatedAlertCount > 0,
+              state: alertFreshnessStatus === 'stale' ? 'stale' : alertFreshnessStatus === 'missing' || response.summary.undatedAlertCount > 0 ? 'unknown' : 'ready',
+              statusLabel: alertFreshnessStatus === 'stale' ? '预警已过期' : alertFreshnessStatus === 'missing' ? '预警待计算' : '待确认',
+              active: alertFreshnessStatus === 'current' && response.summary.undatedAlertCount > 0,
               priority: 2,
             },
             {
               id: 'open-alerts', label: '未处理预警', value: response.summary.openAlertCount,
-              description: response.calculationFreshness.status !== 'current' ? '请重新计算预警' : '当前筛选和快照范围内仍未处理的预警',
-              state: response.calculationFreshness.status === 'stale' ? 'stale' : response.calculationFreshness.status === 'missing' ? 'unknown' : 'ready',
-              statusLabel: response.calculationFreshness.status === 'stale' ? '预警已过期' : '预警待计算',
-              severity: response.summary.openAlertCount > 0 ? 'attention' : 'normal', active: response.calculationFreshness.status === 'current' && response.summary.openAlertCount > 0,
+              description: alertFreshnessStatus !== 'current' ? '请重新计算预警' : '当前筛选和快照范围内仍未处理的预警',
+              state: alertFreshnessStatus === 'stale' ? 'stale' : alertFreshnessStatus === 'missing' ? 'unknown' : 'ready',
+              statusLabel: alertFreshnessStatus === 'stale' ? '预警已过期' : '预警待计算',
+              severity: response.summary.openAlertCount > 0 ? 'attention' : 'normal', active: alertFreshnessStatus === 'current' && response.summary.openAlertCount > 0,
             },
             {
               id: 'lowest-balance', label: '最低库存', value: response.summary.lowestBalanceQtyTon === null ? '待确认' : `${ton(response.summary.lowestBalanceQtyTon)} 吨`,

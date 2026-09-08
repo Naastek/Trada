@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { FloatingAction } from '@trada/ui/floating'
+import { ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
+import { FeishuInventorySyncModal } from '../pages/entry/FeishuInventorySyncModal'
+import { publishFeishuInventoryChanged } from '../feishuInventorySyncEvents'
+import { openFeishuBitableSettings } from '../settingsQuery'
 import { requestErrorMessage, requestJson } from '../api/client'
 import { dispatchToast } from './toastEvents'
 import { publishFeishuSyncStatus } from '../feishuSyncEvents'
@@ -9,149 +13,101 @@ import { isFeishuBitablePublicStatus, isFeishuBitableSyncSummary } from '../feis
 import type { User } from '../types'
 
 function canSyncFeishu(user: User): boolean {
-  if (user.role === 'admin') return true
   return (
     hasStokaPermission(user, 'entry.demands.write', ['admin', 'planner']) ||
     hasStokaPermission(user, 'entry.outbound_registration.write', ['admin', 'sales_assistant'])
   )
 }
 
-type LoginSyncResponse = {
-  performed: boolean
-  outcome: 'skipped' | 'success' | 'partial' | 'failed'
+type SyncProps = { user: User; onSynced?: () => void | Promise<void> }
+type PlanSyncResult = { message: string; error: boolean }
+
+export function StokaFeishuFloatingSync(props: SyncProps) {
+  return <FeishuSyncControl key={props.user.id} {...props} />
 }
 
-function isLoginSyncResponse(value: unknown): value is LoginSyncResponse {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
-  const response = value as Record<string, unknown>
-  if (typeof response.performed !== 'boolean') return false
-  if (!['skipped', 'success', 'partial', 'failed'].includes(String(response.outcome))) return false
-  return response.performed ? response.outcome !== 'skipped' : response.outcome === 'skipped'
-}
-
-// A successful Stoka workspace bootstrap asks the server to refresh the shared
-// source once.  This deliberately has no visible manual control: the server
-// keeps connector configuration and manual sync permissions unchanged.
-export function StokaFeishuLoginSync({
-  user,
-  onSynced,
-}: {
-  user: User
-  onSynced?: () => void | Promise<void>
-}) {
-  const attemptedUserId = useRef<string | null>(null)
-  const mountedUserId = useRef<string | null>(user.id)
-  const onSyncedRef = useRef(onSynced)
-
-  useEffect(() => {
-    onSyncedRef.current = onSynced
-  }, [onSynced])
-
-  useEffect(() => {
-    mountedUserId.current = user.id
-    return () => {
-      if (mountedUserId.current === user.id) mountedUserId.current = null
-    }
-  }, [user.id])
-
-  useEffect(() => {
-    if (attemptedUserId.current === user.id) return
-    attemptedUserId.current = user.id
-    const canDeliver = () => mountedUserId.current === user.id
-
-    void requestJson<unknown>('/api/feishu-bitable/login-sync', { method: 'POST' })
-      .then(async (payload) => {
-        if (!isLoginSyncResponse(payload)) {
-          throw new Error('自动同步后未返回完整的接入状态与同步结果，请重新读取状态')
-        }
-        if (!payload.performed) {
-          if (canDeliver()) dispatchToast('飞书自动同步未执行：连接尚未完整配置。', 'info')
-          return
-        }
-        if (!canDeliver()) return
-        try {
-          await onSyncedRef.current?.()
-        } catch {
-          if (!canDeliver()) return
-          dispatchToast(
-            payload.outcome === 'partial'
-              ? '飞书同步结果已保存，但页面刷新失败，请刷新页面。'
-              : payload.outcome === 'failed'
-                ? '飞书同步失败，且页面刷新失败，请刷新页面。'
-                : '飞书同步已完成，但页面刷新失败，请刷新页面。',
-            'error',
-          )
-          return
-        }
-        if (!canDeliver()) return
-        if (payload.outcome === 'partial') {
-          dispatchToast('飞书自动同步已完成，但有待处理记录，请联系管理员检查。', 'error')
-        } else if (payload.outcome === 'failed') {
-          dispatchToast('飞书自动同步失败，请联系管理员查看同步记录。', 'error')
-        }
-      })
-      .catch((error) => {
-        if (canDeliver()) dispatchToast(requestErrorMessage(error, '飞书多维表格自动同步失败'), 'error')
-      })
-  }, [user.id])
-
-  return null
-}
-
-export function StokaFeishuFloatingSync({
-  user,
-  onSynced,
-}: {
-  user: User
-  onSynced?: () => void | Promise<void>
-}) {
+function FeishuSyncControl({ user, onSynced }: SyncProps) {
   const [syncing, setSyncing] = useState(false)
+  const [inventoryOpen, setInventoryOpen] = useState(false)
+  const [planResult, setPlanResult] = useState<PlanSyncResult | null>(null)
+  const active = useRef(false)
+  const inFlight = useRef(false)
+  const canSyncPlans = canSyncFeishu(user)
+  const canSyncInventory = hasStokaPermission(user, 'entry.inventory.write', ['admin', 'sales_assistant', 'upstream_china'])
+    && hasStokaPermission(user, 'entry.shipments.write', ['admin', 'sales_assistant', 'upstream_singapore'])
+  const canManageSettings = hasStokaPermission(user, 'system.parameters.manage', ['admin'])
+
+  useEffect(() => {
+    active.current = true
+    return () => { active.current = false }
+  }, [])
 
   const handleSync = useCallback(async () => {
-    if (syncing) return
+    if (inFlight.current) return
+    setPlanResult(null)
+    if (canSyncInventory) setInventoryOpen(true)
+    if (!canSyncPlans) return
+    inFlight.current = true
     setSyncing(true)
     try {
       const response = await requestJson<{ summary?: unknown; status?: unknown }>(
-        '/api/feishu-bitable/sync',
-        { method: 'POST' },
+        '/api/feishu-bitable/sync', { method: 'POST' },
       )
+      if (!active.current) return
       if (!isFeishuBitablePublicStatus(response?.status) || !isFeishuBitableSyncSummary(response?.summary)) {
         throw new Error('同步后未返回完整的接入状态与同步结果，请重新读取状态')
       }
       publishFeishuSyncStatus(response.status, user.id)
-      const summary = response?.summary
-      const issuesCount = summary?.mappingIssues?.length ?? 0
-      const plansCount = summary?.plansUpserted ?? 0
-      const ordersCount = summary?.ordersUpserted ?? 0
-
-      if (issuesCount > 0) {
-        dispatchToast(
-          `已刷新飞书字段与选项，部分数据异常：更新 ${plansCount} 计划、${ordersCount} 订单，有 ${issuesCount} 项同步问题，请在飞书连接设置中检查列映射与新增项目。`,
-          'error',
-        )
-      } else {
-        dispatchToast(
-          `${response.status.mode === 'mock' ? '本地 Mock（不是真实飞书）' : ''}已刷新飞书字段与选项并同步成功：已更新 ${plansCount} 条计划、${ordersCount} 条订单。`,
-          response.status.mode === 'mock' ? 'info' : 'success',
-        )
+      const summary = response.summary
+      const issuesCount = summary.mappingIssues.length
+      let message = `${response.status.mode === 'mock' ? '本地模拟 · ' : ''}计划与订单：已更新 ${summary.plansUpserted} 条计划、${summary.ordersUpserted} 条订单。`
+      if (issuesCount > 0) message += `另有 ${issuesCount} 项同步问题，请在飞书连接设置中检查。`
+      setPlanResult({ message, error: issuesCount > 0 })
+      dispatchToast(message, issuesCount > 0 ? 'error' : response.status.mode === 'mock' ? 'info' : 'success')
+      try {
+        await onSynced?.()
+      } catch {
+        if (!active.current) return
+        const refreshError = `${message} 页面刷新失败，请刷新页面。`
+        setPlanResult({ message: refreshError, error: true })
+        dispatchToast(refreshError, 'error')
       }
-      await onSynced?.()
     } catch (error) {
-      dispatchToast(requestErrorMessage(error, '飞书多维表格同步失败'), 'error')
+      if (!active.current) return
+      const message = `计划与订单：${requestErrorMessage(error, '飞书同步失败，请重试。')}`
+      setPlanResult({ message, error: true })
+      dispatchToast(message, 'error')
     } finally {
-      setSyncing(false)
+      inFlight.current = false
+      if (active.current) setSyncing(false)
     }
-  }, [onSynced, syncing, user.id])
+  }, [onSynced, canSyncInventory, canSyncPlans, user.id])
 
-  if (!canSyncFeishu(user)) return null
+  if (!canSyncPlans && !canSyncInventory) return null
 
-  return (
+  const scope = canSyncPlans && canSyncInventory ? '计划与订单、库存与在途' : canSyncInventory ? '库存与在途' : '计划与订单'
+  return <>
     <FloatingAction
-      disabled={syncing}
+      disabled={syncing || inventoryOpen}
       icon={<RefreshCw aria-hidden="true" className={syncing ? 'stoka-feishu-floating__icon--spinning' : undefined} size={16} />}
       label={syncing ? '正在同步飞书' : '同步飞书'}
-      title={syncing ? '正在连接飞书多维表格同步数据…' : '刷新飞书字段与选项，并同步计划和订单'}
+      title={`同步${scope}${canSyncInventory ? '，库存与在途核对后确认更新' : ''}`}
       onClick={() => void handleSync()}
     />
-  )
+    {canSyncInventory ? <FeishuInventorySyncModal
+      open={inventoryOpen}
+      onClose={() => setInventoryOpen(false)}
+      reload={async () => { await onSynced?.() }}
+      onCompleted={(message) => dispatchToast(message, message.includes('刷新失败') ? 'error' : 'success')}
+      onStatusChanged={() => publishFeishuInventoryChanged(user.id)}
+      onOpenSettings={canManageSettings ? () => { setInventoryOpen(false); openFeishuBitableSettings() } : undefined}
+      syncPending={syncing}
+      headerContent={canSyncPlans ? syncing
+        ? <LoadingState message="计划与订单：正在同步…" />
+        : planResult ? planResult.error
+          ? <ErrorState message={planResult.message} />
+          : <SuccessState message={planResult.message} />
+        : null : undefined}
+    /> : null}
+  </>
 }

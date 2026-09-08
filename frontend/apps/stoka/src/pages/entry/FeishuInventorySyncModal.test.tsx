@@ -7,9 +7,9 @@ import { FeishuInventorySyncModal } from './FeishuInventorySyncModal'
 const settings = { configured: true, sourceUrl: 'https://feishu.example/sheet', templateId: 'tpl', template: null, credentialsConfigured: true, documentTitle: '库存源表', revision: '1', lastReadAt: null, lastReadStatus: null, lastReadError: null, lastSyncAt: null, lastSyncStatus: null, lastSyncError: null, lastSnapshotId: null }
 const preview = {
   sourceTitle: '库存源表', sourceUrl: 'https://feishu.example/sheet', readAt: '2026-09-08T01:00:00.000Z', expiresAt: null, sourceRevision: 2, templateName: '默认模板',
-  summary: { inventoryRows: 2, inventoryChangedRows: 1, inventoryZeroRows: 1, transitRows: 2, transitTotalTon: '30', inventoryTotalTon: '20', removedTransitRows: 1, errorCount: 0 },
+  summary: { inventoryRows: 2, inventoryChangedRows: 1, inventoryZeroRows: 1, transitRows: 2, transitTotalTon: '30', inventoryTotalTon: '20', removedTransitRows: 1, removedInventoryRows: 1, errorCount: 0 },
   sheets: [{ sheetName: 'SKU A', productId: 'p1', productName: 'SKU A', inventoryDate: '2026-09-01', transitDate: '2026-09-03', scheduleYear: 2026, inventoryTotalTon: '20', transitTotalTon: '30', inventoryRows: 2, transitRows: 2 }],
-  inventoryRows: [], transitRows: [], removedTransitRows: [], errors: [], confirmationToken: 'preview-token',
+  inventoryRows: [], transitRows: [], removedInventoryRows: [{ id: 'INV-OLD', warehouseId: 'WH-DL', productId: 'SKU-001', warehouseName: '辽宁大连仓', productName: '黄维艺起酥油', previousQuantityTon: '12.000', previousBalanceDate: '2026-09-01' }], errors: [], confirmationToken: 'preview-token',
 }
 
 function json(body: unknown, status = 200) { return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }) }
@@ -48,6 +48,20 @@ describe('FeishuInventorySyncModal', () => {
     const dialog = await screen.findByRole('dialog', { name: '确认同步飞书库存与在途' })
     await user.click(within(dialog).getByRole('button', { name: '确认同步' }))
     await waitFor(() => expect(onCompleted).toHaveBeenCalledWith('已同步飞书库存与在途，但当前页面刷新失败。请刷新页面确认最新数据。'))
+  })
+
+  it('identifies inventory absent from the complete source as a removal before confirmation', async () => {
+    const user = userEvent.setup()
+    installFetch()
+    render(<FeishuInventorySyncModal open onClose={vi.fn()} reload={async () => undefined} onCompleted={vi.fn()} />)
+    await screen.findByText('库存源表')
+    expect(screen.getByLabelText('同步影响')).toHaveTextContent('来源已无记录 1 条')
+    await user.click(screen.getByText('查看库存变化和在途变化'))
+    expect(screen.getByRole('table', { name: '来源已无记录的库存' })).toHaveTextContent('辽宁大连仓')
+    expect(screen.getByText('来源已无记录，确认后移除')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '确认同步' }))
+    expect(await screen.findByRole('dialog', { name: '确认同步飞书库存与在途' })).toHaveTextContent('来源已无记录')
   })
 
   it('discards an unsuccessful confirmation token and requires a fresh preview', async () => {

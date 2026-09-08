@@ -14,6 +14,30 @@ describe('useAppData', () => {
     vi.unstubAllGlobals()
   })
 
+  it('waits for the event handshake and re-reads a source change received during bootstrap', async () => {
+    const user: User = { id: 'admin', username: 'admin', displayName: '管理员', role: 'admin' }
+    let release!: (response: Response) => void
+    let first = true
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (first && String(input).endsWith('/inventories')) {
+        first = false
+        return new Promise<Response>((resolve) => { release = resolve })
+      }
+      return rowsResponse()
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const view = renderHook(({ ready }) => useAppData({ user, ready }), { initialProps: { ready: false } })
+    expect(fetchMock).not.toHaveBeenCalled()
+    view.rerender({ ready: true })
+    await waitFor(() => expect(release).toBeDefined())
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('stoka:data-changed', { detail: { reason: 'feishu-sync' } }))
+      release(rowsResponse())
+    })
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/inventories'))).toHaveLength(2))
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('customer-plan-split-templates'))).toBe(false)
+  })
+
   it('does not request raw inventory or transit data for a workbench-only explicit grant', async () => {
     const user: User = {
       id: 'USER-WORKBENCH', username: 'workbench', displayName: '工作台只读', role: 'dashboard_viewer',
@@ -81,7 +105,7 @@ describe('useAppData', () => {
     expect(result.current.data.actualPickups).toEqual([])
   })
 
-  it('refreshes only shared plans on focus and preserves unchanged data identities for open forms and selection', async () => {
+  it('refreshes only shared plans on amplification changes and preserves unchanged data identities for open forms and selection', async () => {
     const user: User = { id: 'admin', username: 'admin', displayName: '管理员', role: 'admin' }
     const plan = { id: 'plan-a', amplificationPct: '100.00', amplificationRevision: 0 }
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => new Response(JSON.stringify({
@@ -92,14 +116,14 @@ describe('useAppData', () => {
     await waitFor(() => expect(result.current.loading).toBe(false))
     const original = result.current.data
     fetchMock.mockClear()
-    act(() => window.dispatchEvent(new Event('focus')))
+    act(() => window.dispatchEvent(new CustomEvent('stoka:data-changed', { detail: { reason: 'plan-amplification' } })))
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     await act(async () => { await Promise.resolve() })
     expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/plan-amplifications$/)
     expect(result.current.data).toBe(original)
     plan.amplificationPct = '110.00'
     plan.amplificationRevision = 1
-    act(() => window.dispatchEvent(new Event('focus')))
+    act(() => window.dispatchEvent(new CustomEvent('stoka:data-changed', { detail: { reason: 'plan-amplification' } })))
     await waitFor(() => expect(result.current.data.customerPlans[0].amplificationPct).toBe('110.00'))
     expect(result.current.data.parameters).toBe(original.parameters)
     expect(result.current.data.products).toBe(original.products)

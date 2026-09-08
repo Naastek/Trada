@@ -105,6 +105,12 @@ async function createTestDatabase(seed: boolean) {
   openPools.add(pool)
   if (!baseline) {
     await applySchema(adapterPool as Queryable)
+    // pg-mem's partial-index optimizer can hide matching rows when a query
+    // combines `feishu_record_id is not null` with a parameterized source key.
+    // These are non-unique read indexes in production, so omit them only from
+    // the in-memory adapter while retaining the same business predicates.
+    await adapterPool.query('drop index if exists idx_customer_plans_feishu_record_id')
+    await adapterPool.query('drop index if exists idx_actual_pickups_feishu_record_id')
     if (seed) {
       await seedDatabase(adapterPool as Queryable & TransactionCapable, TEST_ONLY_SEED_OPTIONS)
       if (mayReuse) baseline = { db, snapshot: db.backup() }

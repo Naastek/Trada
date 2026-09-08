@@ -35,10 +35,4 @@ describe('ChoiceSelect usage', () => {
     expect(css).not.toMatch(/\.table-filter-options\s*\{[^}]*width:\s*max-content/s)
   })
 
-  it('keeps the unified import template selector on the shared SelectField', () => {
-    const importModalSource = readFileSync(path.join(sourceRoot, 'pages/entry/InventoryTransitImportModal.tsx'), 'utf8')
-
-    expect(importModalSource).toMatch(/<SelectField ariaLabel="导入模板" label="导入模板"/)
-    expect(importModalSource).toMatch(/required disabled=\{importFlow\.busy \|\| !templates\.length\}/)
-  })
 })

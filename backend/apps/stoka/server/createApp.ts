@@ -1,3 +1,6 @@
+import { createPersonalPlanRoutes } from './modules/customerPlan/personalPlanRoutes.js'
+import { withPersonalPlanView } from './modules/customerPlan/personalPlanView.js'
+import { createDataEventRoutes } from './modules/dataEvents/dataEvents.js'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import cookieParser from 'cookie-parser'
@@ -57,6 +60,12 @@ import {
   type BackupCreationOptions,
   type BackupFileIo,
 } from './modules/backup/backupService.js'
+import {
+  nodeCronFeishuDailySyncScheduler,
+  runFeishuDailySyncCycle,
+  startFeishuDailySyncScheduler,
+  type FeishuDailySyncScheduler,
+} from './modules/feishuSync/feishuDailySyncScheduler.js'
 import { createOperationLogRoutes } from './modules/operationLog/operationLogRoutes.js'
 import { createPlatformAdminRoutes } from './modules/platformAdminRoutes.js'
 import { createFeishuBitableRoutes } from './modules/feishuBitable/feishuBitableRoutes.js'
@@ -82,6 +91,7 @@ type CreateAppOptions = {
   backupNow?: () => Date
   backupRetentionDays?: number
   backupScheduler?: BackupScheduler
+  feishuDailySyncScheduler?: FeishuDailySyncScheduler
   frontendDistPath?: string
   pool?: Queryable
   restoreMaintenanceBarrier?: RestoreMaintenanceBarrier
@@ -196,6 +206,15 @@ export function createApp(options: CreateAppOptions = {}) {
           ...(options.backupAutomaticLock ? { lock: options.backupAutomaticLock } : {}),
         })
       },
+    })
+  }
+  const feishuDailySyncScheduler = options.feishuDailySyncScheduler
+    ?? (env.NODE_ENV === 'test' ? undefined : nodeCronFeishuDailySyncScheduler)
+  if (feishuDailySyncScheduler) {
+    startFeishuDailySyncScheduler({
+      scheduler: feishuDailySyncScheduler,
+      restoreMaintenanceBarrier,
+      run: () => runFeishuDailySyncCycle({ pool, feishuBitableRuntime, feishuInventoryRuntime }),
     })
   }
 
@@ -326,6 +345,9 @@ export function createApp(options: CreateAppOptions = {}) {
   app.get('/api/health', (_request, response) => {
     response.json({ ok: true })
   })
+  app.use('/api', withPersonalPlanView)
+  app.use('/api', createPersonalPlanRoutes())
+  app.use('/api', createDataEventRoutes())
   app.use('/api', createAuthRoutes(authBridgeSecret, platformAuthMode, {
     sessionCookieName: env.SESSION_COOKIE_NAME,
     sessionCookiePath: env.SESSION_COOKIE_PATH,

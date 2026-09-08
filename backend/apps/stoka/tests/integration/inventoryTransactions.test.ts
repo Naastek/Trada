@@ -1,10 +1,8 @@
 // @vitest-environment node
-import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import { describe, expect, it } from 'vitest'
-import request from 'supertest'
 import type { QueryResult, QueryResultRow } from 'pg'
 import type { Queryable, TransactionCapable, TransactionClient } from '../../server/shared/types'
-import { adjustInventoryOnHand, deleteInventories, deleteInventory, updateInventory } from '../../server/modules/inventory/inventoryService'
+import { adjustInventoryOnHand, deleteInventories, deleteInventory, updateInventory, upsertInventory } from '../../server/modules/inventory/inventoryService'
 import { createSeededTestApp } from '../fixtures/testApp'
 
 type TestPool = Queryable & TransactionCapable
@@ -17,12 +15,6 @@ function queryResult<T extends QueryResultRow>(rows: T[] = [], rowCount = rows.l
     oid: 0,
     fields: [],
   } as QueryResult<T>
-}
-
-async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
-  const agent = request.agent(app)
-  await agent.post('/api/auth/login').send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
-  return agent
 }
 
 function createAuditFailingPool() {
@@ -476,76 +468,42 @@ describe('inventory audit transactions', () => {
   })
 })
 
-describe('inventory current bucket integrity', () => {
+describe('inventory current bucket persistence integrity', () => {
   it('computes available inventory in exact scale-3 units', async () => {
-    const { app } = await createSeededTestApp()
-    const agent = await loginAdmin(app)
+    const { pool } = await createSeededTestApp()
     const base = { warehouseId: 'WH-001', productId: 'SKU-001', balanceDate: '2026-06-01' }
-
-    const exactZero = await agent.post('/api/inventories').send({
-      ...base,
-      id: 'INV-EXACT-SCALE3',
-      onHandQtyTon: '0.300',
-      allocatedQtyTon: '0.100',
-      frozenQtyTon: '0.200',
-      safetyStockQtyTon: '0.000',
-    }).expect(201)
-    expect(exactZero.body.row.availableQtyTon).toBe('0.000')
-
-    await agent.post('/api/inventories').send({
-      ...base,
-      id: 'INV-EXACT-NEGATIVE',
-      onHandQtyTon: '0.299',
-      allocatedQtyTon: '0.100',
-      frozenQtyTon: '0.200',
-      safetyStockQtyTon: '0.000',
-    }).expect(400, { message: '可用库存不能小于 0' })
+    const exactZero = await upsertInventory(pool, 'USER-ADMIN', {
+      ...base, id: 'INV-EXACT-SCALE3', onHandQtyTon: '0.300', allocatedQtyTon: '0.100', frozenQtyTon: '0.200', safetyStockQtyTon: '0.000',
+    })
+    expect(exactZero.availableQtyTon).toBe('0.000')
+    await expect(upsertInventory(pool, 'USER-ADMIN', {
+      ...base, id: 'INV-EXACT-NEGATIVE', onHandQtyTon: '0.299', allocatedQtyTon: '0.100', frozenQtyTon: '0.200', safetyStockQtyTon: '0.000',
+    })).rejects.toMatchObject({ status: 400, message: '可用库存不能小于 0' })
   })
 
-  it('rejects direct inventory values outside non-negative numeric(12,3) boundaries', async () => {
-    const { app } = await createSeededTestApp()
-    const agent = await loginAdmin(app)
+  it('rejects values outside non-negative numeric(12,3) boundaries at persistence', async () => {
+    const { pool } = await createSeededTestApp()
     const base = { warehouseId: 'WH-001', productId: 'SKU-001', balanceDate: '2026-06-01' }
-
-    await agent.post('/api/inventories').send({ ...base, onHandQtyTon: '1.0001' }).expect(400)
-    await agent.post('/api/inventories').send({ ...base, onHandQtyTon: '1000000000' }).expect(400)
-    await agent.post('/api/inventories').send({ ...base, onHandQtyTon: '-0.001' }).expect(400)
+    for (const onHandQtyTon of ['1.0001', '1000000000', '-0.001']) {
+      await expect(upsertInventory(pool, 'USER-ADMIN', { ...base, onHandQtyTon })).rejects.toMatchObject({status: 400})
+    }
   })
 
-  it('updates the existing normal warehouse/product row when POST omits an id', async () => {
-    const { app, pool } = await createSeededTestApp()
-    const agent = await loginAdmin(app)
-
+  it('reuses the normal warehouse and product identity when an adapter omits an id', async () => {
+    const { pool } = await createSeededTestApp()
     await pool.query('delete from shipments')
     await pool.query('delete from inventory_snapshots')
     await pool.query('delete from inventories')
-
-    const first = await agent
-      .post('/api/inventories')
-      .send({ warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 10 })
-      .expect(201)
-    const second = await agent
-      .post('/api/inventories')
-      .send({ warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 25 })
-      .expect(201)
-
-    expect(second.body.row.id).toBe(first.body.row.id)
-    const rows = await pool.query<{ id: string; on_hand_qty_ton: string }>(
-      `select id, on_hand_qty_ton
-       from inventories
-       where warehouse_id = 'WH-001'
-         and product_id = 'SKU-001'
-         and status = 'normal'`,
-    )
+    const first = await upsertInventory(pool, 'USER-ADMIN', {warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 10})
+    const second = await upsertInventory(pool, 'USER-ADMIN', {warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 25})
+    expect(second.id).toBe(first.id)
+    const rows = await pool.query(`select id, on_hand_qty_ton from inventories
+      where warehouse_id='WH-001' and product_id='SKU-001' and status='normal'`)
     expect(rows.rows).toHaveLength(1)
-    expect(rows.rows[0]?.id).toBe(first.body.row.id)
+    expect(rows.rows[0]?.id).toBe(first.id)
     expect(Number(rows.rows[0]?.on_hand_qty_ton)).toBe(25)
-    const snapshots = await pool.query<{ count: string }>(
-      `select count(*)::text as count
-       from inventory_snapshots
-       where warehouse_id = 'WH-001'
-         and product_id = 'SKU-001'`,
-    )
+    const snapshots = await pool.query(`select count(*)::text as count from inventory_snapshots
+      where warehouse_id='WH-001' and product_id='SKU-001'`)
     expect(snapshots.rows[0]?.count).toBe('2')
   })
 })

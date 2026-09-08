@@ -11,6 +11,7 @@ import { useApi } from '../../hooks/useApi'
 import { canAccessView, hasStokaPermission } from '../../navigation'
 import { createTableSortChips, moveTableSort, nextTableSort, removeTableSort, sameTableSortStack, tableSortLabelFromColumns } from '../../tableControls'
 import { AppData, User } from '../../types'
+import { getPlanViewToken } from '../../planViewContext'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import { normalizeShortageStatus, shortageStatusBadgeClass, shortageStatusLabel, shortageStatusOptions, type ShortageStatus } from '../../shortageWorklist'
 import { activeCustomers, activeProducts, activeWarehouses, alertTypeLabel, customerProducts, displayDate, displayDateRange, n, ton, warehouseName } from '../../utils/format'
@@ -35,6 +36,8 @@ type ShortageWorklistRow = CoverageContext & {
 }
 
 type ShortageWorklistResponse = {
+  readOnly?: boolean
+  isPersonalView?: boolean
   planModel?: PlanModel
   planModelLabel?: string
   rows: ShortageWorklistRow[]
@@ -284,7 +287,7 @@ export function ResultPage({
     `/api/shortage-worklist${queryString(filters, planModel)}`,
     emptyWorklist,
   )
-  const canEditShortageWorklist = !error && user
+  const canEditShortageWorklist = !error && !worklist.readOnly && !getPlanViewToken() && user
     ? hasStokaPermission(user, 'workbench.shortage_worklist.write', ['admin', 'planner'])
     : false
   const canOpenShipmentsFromWorklist = user
@@ -446,6 +449,7 @@ export function ResultPage({
   }
 
   function openEditShortage(row: ShortageWorklistRow) {
+    if (!canEditShortageWorklist) return
     setEditingShortage({
       row,
       owner: row.owner ?? '',
@@ -834,7 +838,7 @@ export function ResultPage({
             ) : null}
             <ModalActions align="end">
               <Button disabled={editSubmitting} onClick={closeEditShortage}>取消</Button>
-              <Button disabled={editSubmitting || Boolean(error)} icon={<Save aria-hidden="true" size={15} />} type="submit" variant="primary">
+              <Button disabled={editSubmitting || !canEditShortageWorklist} icon={<Save aria-hidden="true" size={15} />} type="submit" variant="primary">
                 {editSubmitting ? '保存中' : '保存'}
               </Button>
             </ModalActions>

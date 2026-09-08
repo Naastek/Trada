@@ -120,6 +120,7 @@ export type SupplyDemandSource = {
 }
 export type SupplyDemandDataset = {
   businessDate: string; readAt: string; planModel: string
+  isPersonalView?: boolean; readOnly?: boolean
   calculationFreshness: { status: 'stale' | 'current' | 'missing'; message: string | null }
   calculationRunId: string | null; calculatedAt: string | null
   periods: SupplyDemandPeriod[]; rows: SupplyDemandRow[]
@@ -146,6 +147,7 @@ export type SupplyDemandGroup = {
 }
 export type SupplyDemandResponse = {
   queryId: string; expiresAt: string; businessDate: string; readAt: string; planModel: string
+  isPersonalView?: boolean; readOnly?: boolean
   calculationFreshness: SupplyDemandDataset['calculationFreshness']
   calculationRunId: string | null; calculatedAt: string | null
   query: SupplyDemandQuery; periods: SupplyDemandPeriod[]; fields: SupplyDemandField[]

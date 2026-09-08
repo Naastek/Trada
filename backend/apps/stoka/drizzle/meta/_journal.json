@@ -337,6 +337,27 @@
       "when": 1788857465251,
       "tag": "0047_rainy_fixer",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1788870804058,
+      "tag": "0048_icy_scalphunter",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1788872389528,
+      "tag": "0049_cynical_chronomancer",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1788872675365,
+      "tag": "0050_modern_raider",
+      "breakpoints": true
     }
   ]
 }

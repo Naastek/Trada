@@ -1,3 +1,4 @@
+import { installCurrentFeishuTestSource, markPlanOrderFixturesAsCurrentFeishu } from '../fixtures/feishuSource.js'
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
 import { createTestPool } from '../fixtures/testDb.js'
@@ -118,6 +119,12 @@ describe('whole-package plan forecast contract', () => {
        buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
       values ('PROJECTION-SPLIT-B', 'PROJECTION-PLAN-B', 'PROJECTION-CUSTOMER-B', 'PROJECTION-EAST', 'PROJECTION-SKU',
        100.010, 10001, 100.010, 10001, 0)`)
+    const source = await installCurrentFeishuTestSource(pool)
+    await markPlanOrderFixturesAsCurrentFeishu(pool, source, {planIds: ['PROJECTION-PLAN-B']})
+    await pool.query(`insert into plan_amplification_publications
+      (id, version, revision, published_by, publisher_name, source_key, settings_json)
+      values (1,1,'00000000-0000-4000-8000-000000000001','PROJECTION-ADMIN','PROJECTION 管理员',$1,$2::jsonb)`,
+    [source.planSource, JSON.stringify({'PROJECTION-PLAN-B': '150.00'})])
     const reader = queryOnlyReader(pool)
 
     // Customer A remains at 8,002 boxes after its own 9/6 takeover. Customer B has no order horizon.

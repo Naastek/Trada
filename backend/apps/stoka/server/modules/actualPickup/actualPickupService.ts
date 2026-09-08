@@ -1,4 +1,3 @@
-import { weeklyShipmentSupplySql } from '../shipment/shipmentScheduleSupply.js'
 import { dateOnly, daysBetween, today } from '../../shared/dates.js'
 import { badRequest, notFound } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
@@ -18,6 +17,7 @@ import { logOperation } from '../operationLog/operationLogService.js'
 import { isExplicitUnsupportedAdvisoryLockError } from '../shared/advisoryLocks.js'
 import { getCalculationFreshness } from '../calculation/calculationFreshness.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
+import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
 
 type ProductRow = {
   id: string
@@ -177,55 +177,6 @@ export async function lockPickupBuckets(pool: Queryable, buckets: PickupBucket[]
   }
 }
 
-async function getActualPickupFeasibilityForResolved(pool: Queryable, resolved: ResolvedPickupInput) {
-  const stock = await pool.query<{ qty: string }>(
-    `select coalesce(sum(on_hand_qty_ton - allocated_qty_ton - frozen_qty_ton), 0) as qty
-     from inventories
-     where warehouse_id = $1
-       and product_id = $2
-       and status = 'normal'`,
-    [resolved.warehouseId, resolved.productId],
-  )
-  const inbound = await pool.query<{ qty: string }>(
-    `select coalesce(sum(quantity_ton), 0) as qty
-     from ${weeklyShipmentSupplySql()} shipments
-     where target_warehouse_id = $1
-       and product_id = $2
-       and status not in ('cancelled', 'deleted')
-       and coalesce(expected_warehouse_date, expected_available_date) <= $3`,
-    [resolved.warehouseId, resolved.productId, resolved.outboundDate],
-  )
-  const used = await pool.query<{ qty: string }>(
-    `select coalesce(sum(qty_ton), 0) as qty
-     from actual_pickups
-     where warehouse_id = $1
-       and product_id = $2
-       and status = 'posted'
-       and outbound_date <= $3`,
-    [resolved.warehouseId, resolved.productId, resolved.outboundDate],
-  )
-  const available = Math.max(0, toNumber(stock.rows[0]?.qty) + toNumber(inbound.rows[0]?.qty) - toNumber(used.rows[0]?.qty))
-  const shortage = Math.max(0, resolved.qtyTon - available)
-  return {
-    canSave: shortage <= 0.0005,
-    customerId: resolved.customerId,
-    warehouseId: resolved.warehouseId,
-    productId: resolved.productId,
-    outboundDate: resolved.outboundDate,
-    requestedQtyTon: toFixedTon(resolved.qtyTon),
-    boxQty: resolved.boxQty,
-    availableQtyTon: toFixedTon(available),
-    shortageQtyTon: toFixedTon(shortage),
-    currentStockQtyTon: toFixedTon(toNumber(stock.rows[0]?.qty)),
-    inboundBeforeOutboundQtyTon: toFixedTon(toNumber(inbound.rows[0]?.qty)),
-    alreadyPostedPickupQtyTon: toFixedTon(toNumber(used.rows[0]?.qty)),
-  }
-}
-
-export async function getActualPickupFeasibility(pool: Queryable, input: Record<string, unknown>) {
-  return getActualPickupFeasibilityForResolved(pool, await resolvePickupInput(pool, input))
-}
-
 export async function createCustomerOrder(pool: Queryable, userId: string | undefined, input: Record<string, unknown>) {
   return withTransaction(pool, async (client) => {
     const resolved = await resolvePickupInput(client, input)
@@ -271,8 +222,9 @@ export async function listActualPickups(pool: Queryable, filters: Record<string,
   const coverageLeadDays = calculationDate
     ? await getParameterNumber(pool, 'risk_lead_p1_days', 14)
     : null
-  const clauses = ["ap.status <> 'deleted'"]
-  const params: unknown[] = [planModel]
+  const { orders: currentOrderSource } = await loadCurrentFeishuSourceKeys(pool)
+  const clauses = ["ap.status <> 'deleted'", 'ap.source = $2', 'ap.feishu_record_id is not null']
+  const params: unknown[] = [planModel, currentOrderSource]
   for (const [field, column] of [
     ['customerId', 'ap.customer_id'],
     ['warehouseId', 'ap.warehouse_id'],
@@ -369,8 +321,9 @@ export async function listOrderCoverageHorizons(
   pool: Queryable,
   options: OrderCoverageScopeOptions = {},
 ): Promise<Map<string, string>> {
-  const params: unknown[] = []
-  const clauses = ["status = 'posted'"]
+  const { orders: currentOrderSource } = await loadCurrentFeishuSourceKeys(pool)
+  const params: unknown[] = [currentOrderSource]
+  const clauses = ["status = 'posted'", 'source = $1', 'feishu_record_id is not null']
   addCoverageListFilter(params, clauses, 'customer_id', options.customerIds)
   addCoverageListFilter(params, clauses, 'warehouse_id', options.warehouseIds)
   addCoverageListFilter(params, clauses, 'product_id', options.productIds)
@@ -396,8 +349,9 @@ export async function listOrderCoverageOrders(
   pool: Queryable,
   options: OrderCoverageInputOptions,
 ): Promise<OrderCoverageOrderInput[]> {
-  const params: unknown[] = [options.today]
-  const clauses = ["ap.status = 'posted'", 'ap.outbound_date >= $1']
+  const { orders: currentOrderSource } = await loadCurrentFeishuSourceKeys(pool)
+  const params: unknown[] = [options.today, currentOrderSource]
+  const clauses = ["ap.status = 'posted'", 'ap.outbound_date >= $1', 'ap.source = $2', 'ap.feishu_record_id is not null']
   if (options.to) {
     params.push(options.to)
     clauses.push(`ap.outbound_date <= $${params.length}`)

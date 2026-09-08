@@ -1,3 +1,4 @@
+import { installCurrentFeishuInventorySource } from '../../../tests/fixtures/feishuInventorySource'
 import { newDb } from 'pg-mem'
 import { describe, expect, it } from 'vitest'
 
@@ -57,6 +58,7 @@ async function createTestPool() {
     values ('SUPERSESSION-EMPTY-SCHEDULE', '2026-06-09', 2026, 'SUPERSESSION-TEMPLATE',
       'Confirmed empty schedule', '{}'::jsonb, 'fixture-supersession-empty', true)`)
 
+  await installCurrentFeishuInventorySource(pool, {snapshotId: 'SUPERSESSION-EMPTY-SCHEDULE', inventoryIds: ['INV-SUPERSESSION'], historyIds: ['SNAP-CORRECT-DATE']})
   return pool
 }
 

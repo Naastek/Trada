@@ -5,7 +5,9 @@ import { describe, expect, it } from 'vitest'
 
 import { schemaSql } from '../../db/schemaSql'
 import { createListeningTestServer } from '../../../tests/fixtures/testApp'
-import { PLAN_CALCULATION_SEMANTICS } from '../calculation/calculationFreshness'
+import { currentSourceFingerprint, PLAN_CALCULATION_SEMANTICS } from '../calculation/calculationFreshness'
+import { installCurrentFeishuInventorySource } from '../../../tests/fixtures/feishuInventorySource'
+import { installCurrentFeishuTestSource } from '../../../tests/fixtures/feishuSource'
 import { createCoverageRoutes } from './coverageRoutes'
 
 async function createTestApp() {
@@ -20,6 +22,9 @@ async function createTestApp() {
     },
   })
   db.public.none(schemaSql)
+  // pg-mem misplans IS NOT NULL through these non-unique partial indexes.
+  db.public.none('drop index if exists idx_customer_plans_feishu_record_id')
+  db.public.none('drop index if exists idx_actual_pickups_feishu_record_id')
   const { Pool } = db.adapters.createPg()
   const pool = new Pool()
   const app = express()
@@ -61,9 +66,15 @@ async function createTestApp() {
      values ('COVERAGE-ROUTES-EMPTY-SCHEDULE', '2026-05-04', 2026, 'COVERAGE-ROUTES-TEMPLATE',
        'Coverage routes empty schedule', '{}'::jsonb, 'fixture-coverage-routes-empty', true, 'USER-PLANNER')`,
   )
+  await installCurrentFeishuTestSource(pool)
+  await installCurrentFeishuInventorySource(pool, {
+    snapshotId: 'COVERAGE-ROUTES-EMPTY-SCHEDULE',
+    snapshotDate: '2026-05-04',
+  })
+  const sourceFingerprint = await currentSourceFingerprint(pool)
   await pool.query(
     "insert into calculation_runs (id, triggered_by, summary_json) values ('RUN-1', 'USER-PLANNER', $1::jsonb)",
-    [JSON.stringify({ planCalculationSemantics: PLAN_CALCULATION_SEMANTICS })],
+    [JSON.stringify({ planCalculationSemantics: PLAN_CALCULATION_SEMANTICS, sourceFingerprint })],
   )
   await pool.query(
     `insert into shortages
@@ -173,6 +184,12 @@ describe('Stoka coverage routes', () => {
     await pool.query(`insert into actual_pickups
       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
       values ('ORDER-ONLY', 'CUST-1', 'WH-1', 'PROD-1', '2026-05-06', 25, 2500, 'posted', 'feishu')`)
+    const source = await installCurrentFeishuTestSource(pool)
+    // pg-mem does not apply the shared fixture's `id = any($2::text[])` update.
+    await pool.query(
+      'update actual_pickups set source = $1, feishu_record_id = coalesce(feishu_record_id, id) where id = $2',
+      [source.orderSource, 'ORDER-ONLY'],
+    )
     await pool.query(`insert into alerts
       (id, calculation_run_id, plan_model, alert_type, risk_level, customer_id, warehouse_id, product_id,
        affected_qty_ton, affected_date, reason, suggested_action, status)
