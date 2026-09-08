@@ -14,11 +14,17 @@ export type InventoryImportTemplate = {
 
 export type InventoryImportTemplateDraft = Omit<InventoryImportTemplate, 'id'>
 
+export type FeishuInventorySourceRules = {
+  totalRowPolicy: 'ignore' | 'include'
+  sheetProductMappings: Record<string, string>
+  ignoredSheetNames: string[]
+  warehouseMappings: Record<string, string | null>
+}
+
 export type FeishuInventorySettings = {
   configured: boolean
   sourceUrl: string | null
-  templateId: string | null
-  template: InventoryImportTemplate | null
+  rules: FeishuInventorySourceRules | null
   credentialsConfigured: boolean
   documentTitle: string | null
   revision: string | null

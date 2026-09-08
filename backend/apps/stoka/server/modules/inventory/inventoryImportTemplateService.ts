@@ -102,7 +102,7 @@ export function inventoryImportTemplateRuleSnapshot(template: InventoryImportTem
   }
 }
 
-async function validateRules(pool: Queryable, input: unknown): Promise<InventoryImportTemplateRules> {
+export async function validateInventoryImportTemplateRules(pool: Queryable, input: unknown): Promise<InventoryImportTemplateRules> {
   const body = plainRecord(input, '库存导入模板')
   if (body.totalRowPolicy !== 'ignore' && body.totalRowPolicy !== 'include') {
     badRequest('合计行规则必须是 ignore 或 include')
@@ -249,7 +249,7 @@ export async function createInventoryImportTemplate(
   const name = typeof body.name === 'string' ? body.name.trim() : ''
   if (!name || name.length > 100) badRequest('模板名称必填且不能超过 100 个字符')
   if (body.isDefault !== undefined && typeof body.isDefault !== 'boolean') badRequest('默认模板标记格式不正确')
-  const rules = await validateRules(pool, body)
+  const rules = await validateInventoryImportTemplateRules(pool, body)
   const id = createId('INV-IMPORT-TPL')
 
   return withTransaction(pool, async (client) => {

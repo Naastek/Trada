@@ -5,21 +5,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData } from '../../types'
 import { FeishuInventorySettings } from './FeishuInventorySettings'
 
-const oldTemplate = {
-  id: 'old-template', name: '旧库存模板', isDefault: true, totalRowPolicy: 'ignore' as const,
-  sheetProductMappings: { 土维艺: 'soil-sku', 紫维艺: 'purple-sku' }, ignoredSheetNames: [],
-  warehouseColumn: 'B', quantityColumn: 'C', dataStartRow: 3, quantityUnit: 'ton' as const,
-  warehouseMappings: { 旧仓: 'old-warehouse' },
-}
-const selectedTemplate = {
-  ...oldTemplate,
-  id: 'current-template', name: '当前库存模板', isDefault: false,
-  sheetProductMappings: { 黄维艺: 'yellow-sku', 紫维艺: 'purple-sku' }, ignoredSheetNames: ['说明页'],
+const rules = {
+  totalRowPolicy: 'ignore' as const,
+  sheetProductMappings: { 黄维艺: 'yellow-sku', 紫维艺: 'purple-sku' },
+  ignoredSheetNames: ['说明页'],
   warehouseMappings: { 黄埔组合: 'huangpu', 蛇口组合: 'shekou' },
 }
-const status = { configured: true, sourceUrl: 'https://feishu.example/new-sheet', templateId: oldTemplate.id, template: oldTemplate, credentialsConfigured: true, documentTitle: '新库存源表', revision: '7', lastReadAt: null, lastReadStatus: null, lastReadError: null, lastSyncAt: null, lastSyncStatus: null, lastSyncError: null, lastSnapshotId: null }
+const unconfiguredStatus = { configured: false, sourceUrl: null, rules: null, credentialsConfigured: true, documentTitle: null, revision: null, lastReadAt: null, lastReadStatus: null, lastReadError: null, lastSyncAt: null, lastSyncStatus: null, lastSyncError: null, lastSnapshotId: null }
+const configuredStatus = { ...unconfiguredStatus, configured: true, sourceUrl: 'https://feishu.example/new-sheet', rules, documentTitle: '新库存源表', revision: '7' }
 const inspection = {
-  sourceUrl: status.sourceUrl, documentTitle: '新库存源表', readAt: '2026-09-08T01:00:00.000Z', revision: 8,
+  sourceUrl: 'https://feishu.example/new-sheet', documentTitle: '新库存源表', readAt: '2026-09-08T01:00:00.000Z', revision: 8,
   sheets: [
     { sheetId: 'yellow', sheetName: '黄维艺', rowCount: 8, sourceWarehouses: ['黄埔组合'], inventoryDate: '2026-09-01', transitDate: '2026-09-03', scheduleYear: 2026, errors: [] },
     { sheetId: 'purple', sheetName: '紫维艺', rowCount: 8, sourceWarehouses: ['蛇口组合'], inventoryDate: '2026-09-02', transitDate: '2026-09-04', scheduleYear: 2026, errors: [] },
@@ -40,86 +35,138 @@ const data: AppData = {
 
 function json(body: unknown) { return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }) }
 
+async function openEditor(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('button', { name: '配置来源表' }))
+}
+
 describe('FeishuInventorySettings', () => {
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
-  it('reconciles a new source sheet, requires explicit remapping, and saves a clean immutable template', async () => {
+  it('lets a first configuration choose SKU and warehouse mappings directly, then saves source-owned rules', async () => {
     const user = userEvent.setup()
     const saved: unknown[] = []
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input)
       if (path.includes('/api/feishu-inventory/settings') && init?.method === 'PUT') {
         saved.push(JSON.parse(String(init.body)))
-        return json(status)
+        return json(configuredStatus)
       }
-      if (path.includes('/api/feishu-inventory/settings')) return json(status)
-      if (path.includes('/api/inventory-import-templates')) return json({ rows: [oldTemplate] })
+      if (path.includes('/api/feishu-inventory/settings')) return json(unconfiguredStatus)
       if (path.includes('/api/feishu-inventory/inspect')) return json(inspection)
       return json({})
-    }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
     render(<FeishuInventorySettings data={data} canManage />)
-    await user.click(await screen.findByRole('button', { name: '配置来源表' }))
+    await openEditor(user)
+    expect(screen.getByRole('combobox', { name: '合计行处理' })).toHaveAttribute('data-choice-value', 'ignore')
+    expect(screen.queryByText('原库存导入模板')).not.toBeInTheDocument()
+    expect(screen.queryByText('编辑映射并另存模板')).not.toBeInTheDocument()
+    await user.type(screen.getByLabelText('飞书电子表格链接'), 'https://feishu.example/new-sheet')
     await user.click(screen.getByRole('button', { name: '读取并匹配' }))
-    await screen.findAllByText('黄维艺')
-
-    expect(screen.getByRole('combobox', { name: '选择工作表 黄维艺 对应 SKU' })).toBeDisabled()
-    await user.click(screen.getByRole('button', { name: '编辑映射并另存模板' }))
-    await user.clear(screen.getByLabelText('新模板名称'))
-    await user.type(screen.getByLabelText('新模板名称'), '黄紫库存模板')
-
-    await user.click(screen.getByRole('combobox', { name: '选择工作表 黄维艺 对应 SKU' }))
+    const yellow = await screen.findByRole('combobox', { name: '选择工作表 黄维艺 对应 SKU' })
+    expect(yellow).toBeEnabled()
+    await user.click(yellow)
     await user.click(screen.getByRole('option', { name: '黄维艺' }))
+    await user.click(screen.getByRole('combobox', { name: '选择工作表 紫维艺 对应 SKU' }))
+    await user.click(screen.getByRole('option', { name: '紫维艺' }))
     await user.click(screen.getByRole('combobox', { name: '选择工作表 说明页 对应 SKU' }))
     await user.click(screen.getByRole('option', { name: '忽略此工作表' }))
     await user.click(screen.getByRole('combobox', { name: '选择 黄埔组合 对应系统仓库' }))
     await user.click(screen.getByRole('option', { name: '黄埔仓' }))
     await user.click(screen.getByRole('combobox', { name: '选择 蛇口组合 对应系统仓库' }))
     await user.click(screen.getByRole('option', { name: '蛇口仓' }))
-    await user.click(screen.getByRole('button', { name: '保存为新模板并启用' }))
+    await user.click(screen.getByRole('button', { name: '保存配置' }))
 
-    await waitFor(() => expect(saved).toHaveLength(1))
-    expect(saved[0]).toEqual({
-      sourceUrl: status.sourceUrl,
-      expectedRevision: '7',
-      templateDraft: expect.objectContaining({
-        name: '黄紫库存模板', isDefault: false,
+    await waitFor(() => expect(saved).toEqual([{
+      sourceUrl: configuredStatus.sourceUrl,
+      expectedRevision: null,
+      rules: {
+        totalRowPolicy: 'ignore',
         sheetProductMappings: { 黄维艺: 'yellow-sku', 紫维艺: 'purple-sku' },
         ignoredSheetNames: ['说明页'],
         warehouseMappings: { 黄埔组合: 'huangpu', 蛇口组合: 'shekou' },
-      }),
-    })
+      },
+    }]))
+    expect(fetchMock.mock.calls.map(([path]) => String(path)).join('\n')).not.toContain('/api/inventory-import-templates')
   })
 
-  it('uses the template selected before inspection for both displayed mappings and saved configuration', async () => {
+  it('restores saved rules, excludes ignored sheets from warehouse mapping, and saves only current source rules', async () => {
     const user = userEvent.setup()
     const saved: unknown[] = []
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input)
       if (path.includes('/api/feishu-inventory/settings') && init?.method === 'PUT') {
         saved.push(JSON.parse(String(init.body)))
-        return json({ ...status, templateId: selectedTemplate.id, template: selectedTemplate })
+        return json(configuredStatus)
       }
-      if (path.includes('/api/feishu-inventory/settings')) return json(status)
-      if (path.includes('/api/inventory-import-templates')) return json({ rows: [oldTemplate, selectedTemplate] })
+      if (path.includes('/api/feishu-inventory/settings')) return json(configuredStatus)
       if (path.includes('/api/feishu-inventory/inspect')) return json(inspection)
       return json({})
     }))
     render(<FeishuInventorySettings data={data} canManage />)
-    await user.click(await screen.findByRole('button', { name: '配置来源表' }))
-    await user.click(screen.getByRole('combobox', { name: '选择原库存导入模板' }))
-    await user.click(screen.getByRole('option', { name: '当前库存模板' }))
+    await openEditor(user)
     await user.click(screen.getByRole('button', { name: '读取并匹配' }))
-
-    const yellow = await screen.findByRole('combobox', { name: '选择工作表 黄维艺 对应 SKU' })
-    expect(yellow).toHaveAttribute('data-choice-value', 'yellow-sku')
-    expect(screen.getByRole('combobox', { name: '选择工作表 紫维艺 对应 SKU' })).toHaveAttribute('data-choice-value', 'purple-sku')
+    await screen.findByRole('combobox', { name: '选择工作表 黄维艺 对应 SKU' })
+    expect(screen.getByRole('combobox', { name: '选择工作表 黄维艺 对应 SKU' })).toHaveAttribute('data-choice-value', 'yellow-sku')
+    expect(screen.getByRole('combobox', { name: '选择 黄埔组合 对应系统仓库' })).toHaveAttribute('data-choice-value', 'huangpu')
     expect(screen.queryByRole('combobox', { name: '选择 无关来源 对应系统仓库' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '保存配置' }))
-
     await waitFor(() => expect(saved).toEqual([{
-      sourceUrl: status.sourceUrl,
-      templateId: selectedTemplate.id,
-      expectedRevision: status.revision,
+      sourceUrl: configuredStatus.sourceUrl,
+      expectedRevision: '7',
+      rules,
     }]))
+  })
+
+  it('re-reads the source when total-row handling changes and keeps compatible mappings', async () => {
+    const user = userEvent.setup()
+    const requests: Array<{ sourceUrl: string; totalRowPolicy: string }> = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.includes('/api/feishu-inventory/settings')) return json(configuredStatus)
+      if (path.includes('/api/feishu-inventory/inspect')) {
+        requests.push(JSON.parse(String(init?.body)))
+        return json(inspection)
+      }
+      return json({})
+    }))
+    render(<FeishuInventorySettings data={data} canManage />)
+    await openEditor(user)
+    await user.click(screen.getByRole('button', { name: '读取并匹配' }))
+    await screen.findByRole('combobox', { name: '选择 黄埔组合 对应系统仓库' })
+    await user.click(screen.getByRole('combobox', { name: '合计行处理' }))
+    await user.click(screen.getByRole('option', { name: '读取合计行' }))
+    await waitFor(() => expect(requests).toEqual([
+      { sourceUrl: configuredStatus.sourceUrl, totalRowPolicy: 'ignore' },
+      { sourceUrl: configuredStatus.sourceUrl, totalRowPolicy: 'include' },
+    ]))
+    expect(await screen.findByRole('combobox', { name: '选择 黄埔组合 对应系统仓库' })).toHaveAttribute('data-choice-value', 'huangpu')
+  })
+
+  it('discards an old inspection response after the source changes', async () => {
+    const user = userEvent.setup()
+    let resolveInspection: ((response: Response) => void) | undefined
+    let inspectionReads = 0
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const path = String(input)
+      if (path.includes('/api/feishu-inventory/settings')) return Promise.resolve(json(unconfiguredStatus))
+      if (path.includes('/api/feishu-inventory/inspect')) {
+        inspectionReads += 1
+        if (inspectionReads === 1) return new Promise<Response>((resolve) => { resolveInspection = resolve })
+        return Promise.resolve(json({ ...inspection, sourceUrl: 'https://feishu.example/other-sheet' }))
+      }
+      return Promise.resolve(json({}))
+    }))
+    render(<FeishuInventorySettings data={data} canManage />)
+    await openEditor(user)
+    await user.type(screen.getByLabelText('飞书电子表格链接'), 'https://feishu.example/new-sheet')
+    await user.click(screen.getByRole('button', { name: '读取并匹配' }))
+    await user.clear(screen.getByLabelText('飞书电子表格链接'))
+    await user.type(screen.getByLabelText('飞书电子表格链接'), 'https://feishu.example/other-sheet')
+    resolveInspection?.(json(inspection))
+    await waitFor(() => expect(screen.queryByRole('combobox', { name: '选择工作表 黄维艺 对应 SKU' })).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.getByRole('button', { name: '读取并匹配' })).toBeEnabled())
+    await user.click(screen.getByRole('button', { name: '读取并匹配' }))
+    expect(await screen.findByRole('combobox', { name: '选择工作表 黄维艺 对应 SKU' })).toBeEnabled()
   })
 })

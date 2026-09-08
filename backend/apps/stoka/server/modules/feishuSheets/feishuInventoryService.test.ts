@@ -13,7 +13,7 @@ import {
   prepareFeishuInventoryConfirmation,
   previewFeishuInventory,
 } from './feishuInventoryService.js'
-import type { FeishuInventoryRuntime } from './feishuInventorySettings.js'
+import type { FeishuInventoryRuntime, FeishuInventorySourceRules } from './feishuInventorySettings.js'
 import { feishuWorkbookDigest, prepareFeishuInventoryWorkbook } from './feishuInventoryWorkbook.js'
 import type { FeishuSheetsWorkbook } from './feishuSheetsClient.js'
 
@@ -21,6 +21,12 @@ const actorId = 'USER-ADMIN'
 const otherActorId = 'USER-JESSIE'
 const templateId = 'INV-IMPORT-TPL-AASTAR'
 const sourceUrl = 'https://tenant.feishu.cn/sheets/sht_service_test'
+const sourceRules: FeishuInventorySourceRules = {
+  totalRowPolicy: 'ignore',
+  sheetProductMappings: { 土维艺: 'SKU-001', 紫维艺: 'SKU-002' },
+  ignoredSheetNames: [] as string[],
+  warehouseMappings: { SHANGHAI: 'WH-001', DALIAN: 'WH-009' },
+}
 
 type PreparedConfirmation = Awaited<ReturnType<typeof prepareFeishuInventoryConfirmation>>
 
@@ -130,9 +136,9 @@ async function installFixture(pool: Queryable) {
   await pool.query('delete from feishu_inventory_settings')
   await pool.query(
     `insert into feishu_inventory_settings
-      (id, source_url, template_id, revision, updated_by)
-     values ('default', $1, $2, 'settings-revision-1', $3)`,
-    [sourceUrl, templateId, actorId],
+      (id, source_url, template_id, source_rules, revision, updated_by)
+     values ('default', $1, null, $2::jsonb, 'settings-revision-1', $3)`,
+    [sourceUrl, JSON.stringify(sourceRules), actorId],
   )
 }
 
@@ -144,7 +150,7 @@ async function businessState(pool: Queryable) {
     pool.query("select * from inventory_snapshots where warehouse_id in ('WH-001', 'WH-009') order by id"),
     pool.query('select * from shipment_schedule_snapshots order by id'),
     pool.query('select * from shipment_schedule_lines order by id'),
-    pool.query('select * from feishu_inventory_previews order by token_hash'),
+    pool.query('select * from feishu_inventory_source_previews order by token_hash'),
   ])
   return JSON.parse(JSON.stringify({
     inventories: inventories.rows,
@@ -190,6 +196,10 @@ async function previewAndPrepare(pool: Queryable, runtime = runtimeFor(validWork
   expect(preview.confirmationToken).toMatch(/^[\w-]{43}$/)
   const prepared = await prepareFeishuInventoryConfirmation(pool, actorId, preview.confirmationToken, runtime)
   return { preview, prepared, runtime }
+}
+
+async function replaceSourceRules(pool: Queryable, rules: FeishuInventorySourceRules): Promise<void> {
+  await pool.query('update feishu_inventory_settings set source_rules = $1::jsonb', [JSON.stringify(rules)])
 }
 
 describe('Feishu inventory service', () => {
@@ -282,6 +292,45 @@ describe('Feishu inventory service', () => {
     expect(legacyPreview.confirmationToken).toBeUndefined()
   })
 
+  it('includes a configured total row as an independent warehouse in both inventory and transit', async () => {
+    const pool = await createTestPool(true)
+    await installFixture(pool)
+    const workbook = validWorkbook()
+    workbook.sheets[0].values.splice(3, 0, ['合计', 'TOTAL-WAREHOUSE', 15, 5])
+    await replaceSourceRules(pool, {
+      ...sourceRules,
+      totalRowPolicy: 'include',
+      warehouseMappings: { ...sourceRules.warehouseMappings, 'TOTAL-WAREHOUSE': 'WH-009' },
+    })
+
+    const preview = await previewFeishuInventory(pool, actorId, runtimeFor(workbook))
+
+    expect(preview.errors).toEqual([])
+    expect(preview.confirmationToken).toMatch(/^[\w-]{43}$/)
+    expect(preview.summary).toMatchObject({ inventoryRows: 3, transitRows: 2, transitTotalTon: '9.500' })
+    expect(preview.inventoryRows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ sheetName: '土维艺', warehouseName: '辽宁大连仓', quantityTon: '15.000' }),
+    ]))
+    expect(preview.transitRows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ sheetName: '土维艺', warehouseName: '辽宁大连仓', quantityTon: '5.000' }),
+    ]))
+  })
+
+  it('rejects an included total row that duplicates a detail warehouse', async () => {
+    const pool = await createTestPool(true)
+    await installFixture(pool)
+    const workbook = validWorkbook()
+    workbook.sheets[0].values.splice(3, 0, ['合计', 'SHANGHAI', 12, 3])
+    await replaceSourceRules(pool, { ...sourceRules, totalRowPolicy: 'include' })
+
+    const preview = await previewFeishuInventory(pool, actorId, runtimeFor(workbook))
+
+    expect(preview.confirmationToken).toBeUndefined()
+    expect(preview.errors).toEqual(expect.arrayContaining([
+      expect.objectContaining({ message: expect.stringMatching(/重复/) }),
+    ]))
+  })
+
   it.each([
     {
       label: 'invalid product date',
@@ -341,8 +390,12 @@ describe('Feishu inventory service', () => {
       mutate: async (pool: Queryable) => { await pool.query("update feishu_inventory_settings set revision = 'settings-revision-2'") },
     },
     {
-      label: 'template rules',
-      mutate: async (pool: Queryable) => { await pool.query('update inventory_import_templates set data_start_row = 4 where id = $1', [templateId]) },
+      label: 'source rules',
+      mutate: async (pool: Queryable) => {
+        await pool.query('update feishu_inventory_settings set source_rules = $1::jsonb', [
+          JSON.stringify({ ...sourceRules, totalRowPolicy: 'include' }),
+        ])
+      },
     },
     {
       label: 'current stock',
@@ -389,13 +442,13 @@ describe('Feishu inventory service', () => {
     const crossPreview = await previewFeishuInventory(crossActorPool, actorId, crossRuntime)
     await expect(prepareFeishuInventoryConfirmation(crossActorPool, otherActorId, crossPreview.confirmationToken, crossRuntime))
       .rejects.toMatchObject({ status: 400, message: expect.stringMatching(/过期|已使用/) })
-    expect((await crossActorPool.query('select count(*)::int as count from feishu_inventory_previews')).rows[0].count).toBe(1)
+    expect((await crossActorPool.query('select count(*)::int as count from feishu_inventory_source_previews')).rows[0].count).toBe(1)
 
     const expiredPool = await createTestPool(true)
     await installFixture(expiredPool)
     const expiredRuntime = runtimeFor(validWorkbook())
     const expiredPreview = await previewFeishuInventory(expiredPool, actorId, expiredRuntime)
-    await expiredPool.query("update feishu_inventory_previews set expires_at = now() - interval '1 minute'")
+    await expiredPool.query("update feishu_inventory_source_previews set expires_at = now() - interval '1 minute'")
     await expect(prepareFeishuInventoryConfirmation(expiredPool, actorId, expiredPreview.confirmationToken, expiredRuntime))
       .rejects.toMatchObject({ status: 400, message: expect.stringMatching(/过期|已使用/) })
 
@@ -498,6 +551,6 @@ describe.skipIf(!postgresUrl)('Feishu inventory real PostgreSQL transaction and 
     expect((await pool.query('select count(*)::int as count from shipment_schedule_snapshots where is_current = true')).rows[0].count).toBe(1)
     expect((await pool.query('select count(*)::int as count from shipment_schedule_snapshots')).rows[0].count).toBe(1)
     expect((await pool.query('select count(*)::int as count from inventory_snapshots')).rows[0].count).toBe(2)
-    expect((await pool.query('select count(*)::int as count from feishu_inventory_previews')).rows[0].count).toBe(1)
+    expect((await pool.query('select count(*)::int as count from feishu_inventory_source_previews')).rows[0].count).toBe(1)
   })
 })

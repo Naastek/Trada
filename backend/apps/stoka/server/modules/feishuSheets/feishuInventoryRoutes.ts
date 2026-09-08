@@ -67,9 +67,13 @@ export function createFeishuInventoryRoutes(runtime: FeishuInventoryRuntime) {
   router.post('/feishu-inventory/inspect', ...manageInventorySource, async (request, response, next) => {
     try {
       if (typeof request.body?.sourceUrl !== 'string') badRequest('请粘贴完整的飞书电子表格链接')
+      const totalRowPolicy = request.body?.totalRowPolicy ?? 'ignore'
+      if (totalRowPolicy !== 'ignore' && totalRowPolicy !== 'include') {
+        badRequest('合计行规则必须是 ignore 或 include')
+      }
       const sourceUrl = parseFeishuSheetsLocator(request.body.sourceUrl).sourceUrl
       const reader = await loadFeishuInventoryReader(request.pool, runtime)
-      response.json(inspectFeishuInventoryWorkbook(await reader.client.readWorkbook(sourceUrl)))
+      response.json(inspectFeishuInventoryWorkbook(await reader.client.readWorkbook(sourceUrl), undefined, totalRowPolicy))
     } catch (error) {
       next(error)
     }

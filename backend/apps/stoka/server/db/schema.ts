@@ -602,6 +602,7 @@ export const shipmentSchedulePreviews = pgTable(
 export const feishuInventorySettings = pgTable('feishu_inventory_settings', {
   id: text('id').primaryKey(),
   sourceUrl: text('source_url').notNull(),
+  sourceRules: jsonb('source_rules'),
   templateId: text('template_id').references(() => inventoryImportTemplates.id, { onDelete: 'set null' }),
   revision: text('revision').notNull(),
   documentTitle: text('document_title'),
@@ -630,6 +631,20 @@ export const feishuInventoryPreviews = pgTable('feishu_inventory_previews', {
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [index('idx_feishu_inventory_previews_expires_at').on(table.expiresAt)])
+
+export const feishuInventorySourcePreviews = pgTable('feishu_inventory_source_previews', {
+  tokenHash: text('token_hash').primaryKey(),
+  actorId: text('actor_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  settingsRevision: text('settings_revision').notNull(),
+  credentialsDigest: text('credentials_digest').notNull(),
+  sourceSha256: text('source_sha256').notNull(),
+  sourceRevision: integer('source_revision').notNull(),
+  sourceRulesDigest: text('source_rules_digest').notNull(),
+  currentSnapshotId: text('current_snapshot_id').references(() => shipmentScheduleSnapshots.id),
+  inventoryDigest: text('inventory_digest').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [index('idx_feishu_inventory_source_previews_expires_at').on(table.expiresAt)])
 
 export const shipments = pgTable(
   'shipments',

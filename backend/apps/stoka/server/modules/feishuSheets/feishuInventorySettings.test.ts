@@ -37,6 +37,13 @@ function runtime(overrides: Partial<FeishuInventoryRuntime> = {}): FeishuInvento
   }
 }
 
+const sourceRules = {
+  totalRowPolicy: 'ignore' as const,
+  sheetProductMappings: { 土维艺: 'SKU-001' },
+  ignoredSheetNames: [] as string[],
+  warehouseMappings: { SHANGHAI: 'WH-001' },
+}
+
 async function defaultTemplateId(pool: Awaited<ReturnType<typeof createTestPool>>) {
   const result = await pool.query<{ id: string }>(
     'select id from inventory_import_templates where is_default = true order by id limit 1',
@@ -54,6 +61,7 @@ describe('Feishu inventory settings', () => {
       sourceUrl: null,
       templateId: null,
       template: null,
+      rules: null,
       credentialsConfigured: true,
       documentTitle: null,
       revision: null,
@@ -71,12 +79,11 @@ describe('Feishu inventory settings', () => {
 
   it('saves a normalized source with optimistic concurrency and loads the bound context', async () => {
     const pool = await createTestPool(true)
-    const templateId = await defaultTemplateId(pool)
     const reader = runtime()
 
     const saved = await saveFeishuInventorySettings(pool, 'USER-ADMIN', {
       sourceUrl: `${sourceUrl}&unused=yes#ignored`,
-      templateId,
+      rules: sourceRules,
       expectedRevision: null,
     })
     const context = await loadFeishuInventoryContext(pool, reader)
@@ -84,24 +91,31 @@ describe('Feishu inventory settings', () => {
 
     expect(saved.source_url).toBe(sourceUrl)
     expect(context.settings.revision).toBe(saved.revision)
-    expect(context.template.id).toBe(templateId)
+    expect(context.template.id).toBe(`feishu-source:${saved.revision}`)
+    expect(context.sourceRules).toEqual(sourceRules)
     expect(context.credentialsDigest).toMatch(/^[a-f0-9]{64}$/)
     await expect(context.client.readWorkbook(sourceUrl)).resolves.toMatchObject({ title: '库存与在途' })
-    expect(settings).toMatchObject({ configured: true, sourceUrl, templateId, revision: saved.revision })
+    expect(settings).toMatchObject({
+      configured: true,
+      sourceUrl,
+      templateId: null,
+      template: null,
+      rules: sourceRules,
+      revision: saved.revision,
+    })
 
     await expect(saveFeishuInventorySettings(pool, 'USER-ADMIN', {
       sourceUrl,
-      templateId,
+      rules: sourceRules,
       expectedRevision: null,
     })).rejects.toMatchObject({ status: 409 })
   })
 
   it('keeps revision, successful status, preview, and audit unchanged for an idempotent save', async () => {
     const pool = await createTestPool(true)
-    const templateId = await defaultTemplateId(pool)
     const saved = await saveFeishuInventorySettings(pool, 'USER-ADMIN', {
       sourceUrl,
-      templateId,
+      rules: sourceRules,
       expectedRevision: null,
     })
     await pool.query(
@@ -115,11 +129,11 @@ describe('Feishu inventory settings', () => {
        where id = 'default'`,
     )
     await pool.query(
-      `insert into feishu_inventory_previews
+      `insert into feishu_inventory_source_previews
         (token_hash, actor_id, settings_revision, credentials_digest, source_sha256,
-         source_revision, template_id, template_rule_digest, inventory_digest, expires_at)
-       values ('preview-kept', 'USER-ADMIN', $1, 'credentials', 'source', 7, $2, 'template', 'inventory', '2099-01-01T00:00:00Z')`,
-      [saved.revision, templateId],
+         source_revision, source_rules_digest, inventory_digest, expires_at)
+       values ('preview-kept', 'USER-ADMIN', $1, 'credentials', 'source', 7, 'rules', 'inventory', '2099-01-01T00:00:00Z')`,
+      [saved.revision],
     )
     const auditBefore = Number((await pool.query<{ count: number }>(
       "select count(*)::int as count from operation_logs where object_type = 'feishu_inventory_settings'",
@@ -127,12 +141,15 @@ describe('Feishu inventory settings', () => {
 
     const unchanged = await saveFeishuInventorySettings(pool, 'USER-ADMIN', {
       sourceUrl: `${sourceUrl}&ignored=yes#fragment`,
-      templateId,
+      rules: {
+        ...sourceRules,
+        warehouseMappings: { ' shanghai ': 'WH-001' },
+      },
       expectedRevision: saved.revision,
     })
     const settings = await getFeishuInventorySettings(pool, runtime())
     const preview = await pool.query<{ token_hash: string }>(
-      "select token_hash from feishu_inventory_previews where token_hash = 'preview-kept'",
+      "select token_hash from feishu_inventory_source_previews where token_hash = 'preview-kept'",
     )
     const auditAfter = Number((await pool.query<{ count: number }>(
       "select count(*)::int as count from operation_logs where object_type = 'feishu_inventory_settings'",
@@ -152,7 +169,7 @@ describe('Feishu inventory settings', () => {
     expect(auditAfter).toBe(auditBefore)
   })
 
-  it('creates mapping changes as a new non-default template in the same transaction', async () => {
+  it('saves first-use mappings without creating or depending on an upload template', async () => {
     const pool = await createTestPool(true)
     const existing = await getFeishuInventorySettings(pool, runtime())
     expect(existing.configured).toBe(false)
@@ -161,34 +178,100 @@ describe('Feishu inventory settings', () => {
     const saved = await saveFeishuInventorySettings(pool, 'USER-ADMIN', {
       sourceUrl,
       expectedRevision: null,
-      templateDraft: {
-        name: '飞书库存映射测试',
-        isDefault: true,
-        totalRowPolicy: 'ignore',
-        sheetProductMappings: { 土维艺: 'SKU-001' },
-        ignoredSheetNames: [],
-        warehouseColumn: 'B',
-        quantityColumn: 'C',
-        dataStartRow: 3,
-        quantityUnit: 'ton',
-        warehouseMappings: { SHANGHAI: 'WH-001' },
-      },
+      rules: sourceRules,
     })
-    const created = await pool.query<{ is_default: boolean }>(
-      'select is_default from inventory_import_templates where id = $1',
-      [saved.template_id],
-    )
+    const countAfterSave = Number((await pool.query<{ count: number }>('select count(*)::int as count from inventory_import_templates')).rows[0].count)
+    const templateId = await defaultTemplateId(pool)
+    await pool.query("update inventory_import_templates set sheet_product_mappings = '{\"紫维艺\":\"SKU-002\"}'::jsonb where id = $1", [templateId])
+    await pool.query('delete from inventory_import_templates where id = $1', [templateId])
+    const context = await loadFeishuInventoryContext(pool, runtime())
     const countAfter = Number((await pool.query<{ count: number }>('select count(*)::int as count from inventory_import_templates')).rows[0].count)
 
-    expect(created.rows[0].is_default).toBe(false)
-    expect(countAfter).toBe(countBefore + 1)
+    expect(saved.template_id).toBeNull()
+    expect(saved.source_rules).toEqual(sourceRules)
+    expect(context.sourceRules).toEqual(sourceRules)
+    expect(countAfterSave).toBe(countBefore)
+    expect(countAfter).toBe(countBefore - 1)
+  })
+
+  it('returns stale mapped ids so an administrator can repair a disabled product mapping', async () => {
+    const pool = await createTestPool(true)
+    const saved = await saveFeishuInventorySettings(pool, 'USER-ADMIN', {
+      sourceUrl,
+      rules: sourceRules,
+      expectedRevision: null,
+    })
+    await pool.query("update products set status = 'inactive' where id = 'SKU-001'")
+
+    const stale = await getFeishuInventorySettings(pool, runtime())
+    expect(stale).toMatchObject({ configured: true, rules: sourceRules, revision: saved.revision })
+    await expect(loadFeishuInventoryContext(pool, runtime())).rejects.toMatchObject({
+      status: 400,
+      message: expect.stringMatching(/未启用/),
+    })
+
+    const repaired = await saveFeishuInventorySettings(pool, 'USER-ADMIN', {
+      sourceUrl,
+      rules: {
+        ...sourceRules,
+        sheetProductMappings: { 土维艺: 'SKU-002' },
+      },
+      expectedRevision: saved.revision,
+    })
+    expect(repaired.revision).not.toBe(saved.revision)
+    expect((await getFeishuInventorySettings(pool, runtime())).rules?.sheetProductMappings)
+      .toEqual({ 土维艺: 'SKU-002' })
+  })
+
+  it('returns a repairable unconfigured state when a deleted legacy template clears its reference', async () => {
+    const pool = await createTestPool(true)
+    const templateId = await defaultTemplateId(pool)
+    await pool.query(
+      `insert into feishu_inventory_settings (id, source_url, template_id, source_rules, revision)
+       values ('default', $1, $2, null, 'legacy-revision')`,
+      [sourceUrl, templateId],
+    )
+    await pool.query('delete from inventory_import_templates where id = $1', [templateId])
+
+    await expect(getFeishuInventorySettings(pool, runtime())).resolves.toMatchObject({
+      configured: false,
+      sourceUrl,
+      templateId: null,
+      template: null,
+      rules: null,
+      revision: 'legacy-revision',
+    })
+    await expect(loadFeishuInventoryContext(pool, runtime())).rejects.toMatchObject({ status: 400 })
+  })
+
+  it('reads an existing template-bound setting as a legacy fallback until it is resaved', async () => {
+    const pool = await createTestPool(true)
+    const templateId = await defaultTemplateId(pool)
+    await pool.query(
+      `insert into feishu_inventory_settings (id, source_url, template_id, source_rules, revision)
+       values ('default', $1, $2, null, 'legacy-revision')`,
+      [sourceUrl, templateId],
+    )
+
+    const context = await loadFeishuInventoryContext(pool, runtime())
+    const settings = await getFeishuInventorySettings(pool, runtime())
+
+    expect(context.legacyTemplateId).toBe(templateId)
+    expect(context.template.id).toBe('feishu-source:legacy-revision')
+    expect(settings).toMatchObject({
+      configured: true,
+      sourceUrl,
+      templateId,
+      template: expect.objectContaining({ id: templateId }),
+      rules: expect.objectContaining({ totalRowPolicy: 'ignore' }),
+    })
   })
 
   it('keeps the most recent successful timestamps and snapshot when later attempts fail', async () => {
     const pool = await createTestPool(true)
     const saved = await saveFeishuInventorySettings(pool, 'USER-ADMIN', {
       sourceUrl,
-      templateId: await defaultTemplateId(pool),
+      rules: sourceRules,
       expectedRevision: null,
     })
     await pool.query(

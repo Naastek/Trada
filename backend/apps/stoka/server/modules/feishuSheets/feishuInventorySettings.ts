@@ -4,9 +4,10 @@ import type { Queryable } from '../../shared/types.js'
 import { isTransactionCapablePool } from '../../shared/transactions.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import {
-  createInventoryImportTemplate,
   getInventoryImportTemplate,
+  validateInventoryImportTemplateRules,
   type InventoryImportTemplate,
+  type InventoryImportTemplateRules,
 } from '../inventory/inventoryImportTemplateService.js'
 import {
   loadSettingsRow,
@@ -31,6 +32,7 @@ export type FeishuInventorySettingsRow = {
   id: string
   source_url: string
   template_id: string | null
+  source_rules: FeishuInventorySourceRules | string | null
   revision: string
   document_title: string | null
   last_read_at: Date | string | null
@@ -44,11 +46,17 @@ export type FeishuInventorySettingsRow = {
   updated_at: Date | string
 }
 
+export type FeishuInventorySourceRules = Pick<
+  InventoryImportTemplateRules,
+  'totalRowPolicy' | 'sheetProductMappings' | 'ignoredSheetNames' | 'warehouseMappings'
+>
+
 export type FeishuInventoryPublicSettings = {
   configured: boolean
   sourceUrl: string | null
   templateId: string | null
   template: InventoryImportTemplate | null
+  rules: FeishuInventorySourceRules | null
   credentialsConfigured: boolean
   documentTitle: string | null
   revision: string | null
@@ -69,6 +77,123 @@ type ReaderContext = {
 export type FeishuInventoryContext = ReaderContext & {
   settings: FeishuInventorySettingsRow
   template: InventoryImportTemplate
+  sourceRules: FeishuInventorySourceRules
+  legacyTemplateId: string | null
+}
+
+function jsonValue<T>(value: T | string): T {
+  return (typeof value === 'string' ? JSON.parse(value) : value) as T
+}
+
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical)
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value)
+        .sort(([left], [right]) => left.localeCompare(right, 'en'))
+        .map(([key, entry]) => [key, canonical(entry)]),
+    )
+  }
+  return value
+}
+
+export function feishuInventorySourceRulesDigest(rules: FeishuInventorySourceRules): string {
+  return createHash('sha256').update(JSON.stringify(canonical(rules))).digest('hex')
+}
+
+function sourceRulesFromTemplate(template: InventoryImportTemplate): FeishuInventorySourceRules {
+  return {
+    totalRowPolicy: template.totalRowPolicy,
+    sheetProductMappings: template.sheetProductMappings,
+    ignoredSheetNames: [...template.ignoredSheetNames],
+    warehouseMappings: template.warehouseMappings,
+  }
+}
+
+function sourceTemplate(settings: FeishuInventorySettingsRow, rules: FeishuInventorySourceRules): InventoryImportTemplate {
+  return {
+    id: `feishu-source:${settings.revision}`,
+    name: '飞书库存与在途',
+    isDefault: false,
+    ...rules,
+    warehouseColumn: 'B',
+    quantityColumn: 'C',
+    dataStartRow: 3,
+    quantityUnit: 'ton',
+    createdAt: settings.updated_at,
+    updatedAt: settings.updated_at,
+  }
+}
+
+async function normalizeSourceRules(pool: Queryable, input: unknown): Promise<FeishuInventorySourceRules> {
+  const rules = await validateInventoryImportTemplateRules(pool, {
+    ...(input && typeof input === 'object' && !Array.isArray(input) ? input : {}),
+    warehouseColumn: 'B',
+    quantityColumn: 'C',
+    dataStartRow: 3,
+    quantityUnit: 'ton',
+  })
+  return sourceRulesFromTemplate({
+    id: '', name: '', isDefault: false, createdAt: '', updatedAt: '', ...rules,
+  })
+}
+
+function hydrateStoredSourceRules(input: FeishuInventorySourceRules | string): FeishuInventorySourceRules {
+  const value = jsonValue(input)
+  if (!value || typeof value !== 'object' || Array.isArray(value)) badRequest('已保存的飞书来源匹配规则格式不正确，请重新保存')
+  const body = value as Record<string, unknown>
+  if (body.totalRowPolicy !== 'ignore' && body.totalRowPolicy !== 'include') {
+    badRequest('已保存的合计行规则格式不正确，请重新保存')
+  }
+  if (!body.sheetProductMappings || typeof body.sheetProductMappings !== 'object' || Array.isArray(body.sheetProductMappings)) {
+    badRequest('已保存的工作表产品映射格式不正确，请重新保存')
+  }
+  if (!Array.isArray(body.ignoredSheetNames)) badRequest('已保存的忽略工作表规则格式不正确，请重新保存')
+  if (!body.warehouseMappings || typeof body.warehouseMappings !== 'object' || Array.isArray(body.warehouseMappings)) {
+    badRequest('已保存的仓库映射格式不正确，请重新保存')
+  }
+  const sheetProductMappings = Object.fromEntries(
+    Object.entries(body.sheetProductMappings as Record<string, unknown>)
+      .filter(([sheetName, productId]) => Boolean(sheetName) && typeof productId === 'string')
+      .map(([sheetName, productId]) => [sheetName, String(productId)]),
+  )
+  const ignoredSheetNames = body.ignoredSheetNames.filter((name): name is string => typeof name === 'string')
+  const warehouseMappings = Object.fromEntries(
+    Object.entries(body.warehouseMappings as Record<string, unknown>)
+      .filter(([, warehouseId]) => warehouseId === null || typeof warehouseId === 'string')
+      .filter(([source]) => Boolean(source))
+      .map(([source, warehouseId]) => [source, warehouseId as string | null]),
+  )
+  return { totalRowPolicy: body.totalRowPolicy, sheetProductMappings, ignoredSheetNames, warehouseMappings }
+}
+
+async function resolveStoredRules(
+  pool: Queryable,
+  settings: FeishuInventorySettingsRow,
+  validateActiveMappings = true,
+): Promise<{ rules: FeishuInventorySourceRules, legacyTemplate: InventoryImportTemplate | null }> {
+  if (settings.source_rules !== null && settings.source_rules !== undefined) {
+    const storedRules = hydrateStoredSourceRules(settings.source_rules)
+    return {
+      rules: validateActiveMappings ? await normalizeSourceRules(pool, storedRules) : storedRules,
+      legacyTemplate: null,
+    }
+  }
+  if (!settings.template_id) badRequest('请先配置飞书库存与在途来源表和匹配规则')
+  const legacyTemplate = await getInventoryImportTemplate(pool, settings.template_id)
+  if (
+    legacyTemplate.warehouseColumn !== 'B'
+    || legacyTemplate.quantityColumn !== 'C'
+    || legacyTemplate.dataStartRow !== 3
+    || legacyTemplate.quantityUnit !== 'ton'
+  ) {
+    badRequest('原库存模板格式与飞书库存来源不兼容，请重新保存来源匹配规则')
+  }
+  const legacyRules = sourceRulesFromTemplate(legacyTemplate)
+  return {
+    rules: validateActiveMappings ? await normalizeSourceRules(pool, legacyRules) : legacyRules,
+    legacyTemplate,
+  }
 }
 
 function iso(value: Date | string | null | undefined): string | null {
@@ -142,14 +267,16 @@ export async function loadFeishuInventoryContext(
   runtime: FeishuInventoryRuntime,
 ): Promise<FeishuInventoryContext> {
   const settings = await loadFeishuInventorySettingsRow(pool)
-  if (!settings?.source_url.trim() || !settings.template_id) {
-    badRequest('请先配置飞书库存与在途来源表和导入模板')
-  }
-  // Keep the same settings -> template -> stored credentials order used by
-  // confirmation locks so settings edits cannot form an inverse lock cycle.
-  const template = await getInventoryImportTemplate(pool, settings.template_id)
+  if (!settings?.source_url.trim()) badRequest('请先配置飞书库存与在途来源表和匹配规则')
+  const { rules, legacyTemplate } = await resolveStoredRules(pool, settings)
   const reader = await loadFeishuInventoryReader(pool, runtime)
-  return { settings, template, ...reader }
+  return {
+    settings,
+    template: sourceTemplate(settings, rules),
+    sourceRules: rules,
+    legacyTemplateId: legacyTemplate?.id ?? null,
+    ...reader,
+  }
 }
 
 export async function getFeishuInventorySettings(
@@ -161,16 +288,25 @@ export async function getFeishuInventorySettings(
     resolvedCredentials(pool, runtime),
   ])
   let template: InventoryImportTemplate | null = null
-  if (settings?.template_id) {
-    template = await getInventoryImportTemplate(pool, settings.template_id)
+  let rules: FeishuInventorySourceRules | null = null
+  if (settings?.source_url.trim() && (settings.source_rules !== null || settings.template_id)) {
+    const resolved = await resolveStoredRules(pool, settings, false)
+    template = resolved.legacyTemplate
+    rules = resolved.rules
   }
   const canUseInjectedReader = Boolean(runtime.readWorkbook && injectedReaderAllowed(runtime))
   const hasLiveCredentials = Boolean(credentials.appId?.trim() && credentials.appSecret?.trim())
   return {
-    configured: Boolean(settings?.source_url.trim() && settings.template_id && template),
+    configured: Boolean(
+      settings?.source_url.trim()
+      && rules
+      && Object.keys(rules.sheetProductMappings).length
+      && Object.keys(rules.warehouseMappings).length,
+    ),
     sourceUrl: settings?.source_url ?? null,
     templateId: settings?.template_id ?? null,
     template,
+    rules,
     credentialsConfigured: canUseInjectedReader || hasLiveCredentials,
     documentTitle: settings?.document_title ?? null,
     revision: settings?.revision ?? null,
@@ -236,19 +372,13 @@ export async function saveFeishuInventorySettings(
   userId: string | undefined,
   input: {
     sourceUrl?: unknown
-    templateId?: unknown
-    templateDraft?: unknown
+    rules?: unknown
     expectedRevision?: unknown
   },
 ): Promise<FeishuInventorySettingsRow> {
   if (typeof input.sourceUrl !== 'string') badRequest('请粘贴完整的飞书电子表格链接')
   const sourceUrl = parseFeishuSheetsLocator(input.sourceUrl).sourceUrl
   const revision = expectedRevision(input.expectedRevision)
-  const templateId = typeof input.templateId === 'string' ? input.templateId.trim() : ''
-  const hasTemplateDraft = input.templateDraft !== undefined && input.templateDraft !== null
-  if (Boolean(templateId) === hasTemplateDraft) {
-    badRequest('请选择一个现有模板，或将修改后的映射另存为新模板')
-  }
 
   return withSettingsTransaction(pool, async (client) => {
     const currentResult = await client.query<FeishuInventorySettingsRow>(
@@ -259,15 +389,11 @@ export async function saveFeishuInventorySettings(
     if ((!current && revision !== null) || (current && current.revision !== revision)) {
       throw new HttpError(409, '飞书库存与在途配置已被其他人更新，请刷新后重新保存')
     }
+    const rules = await normalizeSourceRules(client, input.rules)
 
-    const template = hasTemplateDraft
-      ? await createInventoryImportTemplate(client, userId, {
-          ...(input.templateDraft as Record<string, unknown>),
-          isDefault: false,
-        })
-      : await getInventoryImportTemplate(client, templateId)
-    if (!hasTemplateDraft && current && current.source_url === sourceUrl && current.template_id === template.id) {
-      return current
+    if (current && current.source_url === sourceUrl && current.source_rules !== null) {
+      const currentRules = hydrateStoredSourceRules(current.source_rules)
+      if (feishuInventorySourceRulesDigest(currentRules) === feishuInventorySourceRulesDigest(rules)) return current
     }
     const nextRevision = randomUUID()
     let saved: FeishuInventorySettingsRow | undefined
@@ -275,7 +401,8 @@ export async function saveFeishuInventorySettings(
       const result = await client.query<FeishuInventorySettingsRow>(
         `update feishu_inventory_settings
          set source_url = $2,
-             template_id = $3,
+             template_id = null,
+             source_rules = $3,
              revision = $4,
              document_title = null,
              last_read_at = null,
@@ -289,7 +416,7 @@ export async function saveFeishuInventorySettings(
              updated_at = now()
          where id = $1 and revision = $6
          returning *`,
-        [FEISHU_INVENTORY_SETTING_ID, sourceUrl, template.id, nextRevision, userId ?? null, revision],
+        [FEISHU_INVENTORY_SETTING_ID, sourceUrl, JSON.stringify(rules), nextRevision, userId ?? null, revision],
       )
       saved = result.rows[0]
       if (!saved) throw new HttpError(409, '飞书库存与在途配置已被其他人更新，请刷新后重新保存')
@@ -297,10 +424,10 @@ export async function saveFeishuInventorySettings(
       try {
         const result = await client.query<FeishuInventorySettingsRow>(
           `insert into feishu_inventory_settings
-            (id, source_url, template_id, revision, updated_by)
-           values ($1, $2, $3, $4, $5)
+            (id, source_url, template_id, source_rules, revision, updated_by)
+           values ($1, $2, null, $3, $4, $5)
            returning *`,
-          [FEISHU_INVENTORY_SETTING_ID, sourceUrl, template.id, nextRevision, userId ?? null],
+          [FEISHU_INVENTORY_SETTING_ID, sourceUrl, JSON.stringify(rules), nextRevision, userId ?? null],
         )
         saved = result.rows[0]
       } catch (error) {
@@ -312,13 +439,14 @@ export async function saveFeishuInventorySettings(
     }
     if (!saved) throw new Error('无法保存飞书库存与在途配置')
     await client.query('delete from feishu_inventory_previews')
+    await client.query('delete from feishu_inventory_source_previews')
     await logOperation(client, {
       userId,
       actionType: current ? 'update' : 'create',
       objectType: 'feishu_inventory_settings',
       objectId: FEISHU_INVENTORY_SETTING_ID,
-      oldValue: current ? { sourceUrl: current.source_url, templateId: current.template_id, revision: current.revision } : null,
-      newValue: { sourceUrl, templateId: template.id, revision: nextRevision },
+      oldValue: current ? { sourceUrl: current.source_url, rules: current.source_rules, revision: current.revision } : null,
+      newValue: { sourceUrl, rules, revision: nextRevision },
     })
     return saved
   })

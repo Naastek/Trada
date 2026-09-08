@@ -207,10 +207,10 @@ function numericCell(cell: ExcelJS.Cell): { value: string | null; error: string 
   }
 }
 
-export async function parseShipmentWorkbook(pool: Queryable, buffer: Buffer, options: ImportOptions, sheetSources?: ShipmentSheetSource[]): Promise<ParsedShipmentWorkbook> {
+export async function parseShipmentWorkbook(pool: Queryable, buffer: Buffer, options: ImportOptions, sheetSources?: ShipmentSheetSource[], templateOverride?: InventoryImportTemplate): Promise<ParsedShipmentWorkbook> {
   const selection = selectedOptions(options)
   const [template, products, warehouses] = await Promise.all([
-    getInventoryImportTemplate(pool, selection.templateId),
+    templateOverride ?? getInventoryImportTemplate(pool, selection.templateId),
     pool.query<{ id: string; product_name: string; box_weight_kg: unknown }>("select id, product_name, box_weight_kg from products where status = 'active'"),
     pool.query<{ id: string; warehouse_name: string }>("select id, warehouse_name from warehouses where status = 'active'"),
   ])
@@ -296,7 +296,7 @@ export async function parseShipmentWorkbook(pool: Queryable, buffer: Buffer, opt
       const row = worksheet.getRow(rowNumber)
       const sourceWarehouse = cellText(row.getCell(2))
       const isTotalRow = isTotalLabel(sourceWarehouse) || isTotalLabel(cellText(row.getCell(1)))
-      if (isTotalRow) continue
+      if (isTotalRow && (!templateOverride || template.totalRowPolicy === 'ignore')) continue
       const hasScheduleValue = Array.from({ length: Math.max(worksheet.columnCount - 3, 0) }, (_, index) => index + 4)
         .some((index) => cellText(row.getCell(index)) !== '')
       if (!sourceWarehouse) {

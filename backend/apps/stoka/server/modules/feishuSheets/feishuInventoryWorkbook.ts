@@ -148,7 +148,7 @@ function hasInvalidCellValue(value: unknown): boolean {
     && typeof value !== 'boolean'
 }
 
-function inspectSheet(sheet: FeishuSheetsWorkbook['sheets'][number], today: string): InspectedSheet {
+function inspectSheet(sheet: FeishuSheetsWorkbook['sheets'][number], today: string, totalRowPolicy: InventoryImportTemplate['totalRowPolicy']): InspectedSheet {
   const diagnostics: Diagnostic[] = []
   const dates: Record<keyof typeof metadataLabels, string | null> = { inventoryDate: null, transitDate: null }
   const dateRows = new Set<number>()
@@ -212,7 +212,7 @@ function inspectSheet(sheet: FeishuSheetsWorkbook['sheets'][number], today: stri
   for (let rowNumber = 3; rowNumber <= sheet.values.length; rowNumber += 1) {
     if (dateRows.has(rowNumber)) continue
     const warehouse = cellAt(sheet, rowNumber, 2)
-    if (isTotalLabel(warehouse) || isTotalLabel(cellAt(sheet, rowNumber, 1))) continue
+    if (totalRowPolicy === 'ignore' && (isTotalLabel(warehouse) || isTotalLabel(cellAt(sheet, rowNumber, 1)))) continue
     const normalized = normalizeWarehouseSourceValue(warehouse)
     if (normalized) sourceWarehouses.add(normalized)
   }
@@ -237,18 +237,18 @@ function inspectSheet(sheet: FeishuSheetsWorkbook['sheets'][number], today: stri
   }
 }
 
-function inspect(workbook: FeishuSheetsWorkbook, today: string): InspectedSheet[] {
-  return workbook.sheets.map((sheet) => inspectSheet(sheet, today))
+function inspect(workbook: FeishuSheetsWorkbook, today: string, totalRowPolicy: InventoryImportTemplate['totalRowPolicy']): InspectedSheet[] {
+  return workbook.sheets.map((sheet) => inspectSheet(sheet, today, totalRowPolicy))
 }
 
-export function inspectFeishuInventoryWorkbook(workbook: FeishuSheetsWorkbook, today?: string): FeishuInventoryWorkbookInspection {
+export function inspectFeishuInventoryWorkbook(workbook: FeishuSheetsWorkbook, today?: string, totalRowPolicy: InventoryImportTemplate['totalRowPolicy'] = 'ignore'): FeishuInventoryWorkbookInspection {
   const readAt = new Date().toISOString()
   return {
     sourceUrl: workbook.sourceUrl,
     documentTitle: workbook.title,
     readAt,
     revision: workbook.revision,
-    sheets: inspect(workbook, resolvedToday(today)).map((sheet) => sheet.public),
+    sheets: inspect(workbook, resolvedToday(today), totalRowPolicy).map((sheet) => sheet.public),
   }
 }
 
@@ -304,7 +304,7 @@ export async function prepareFeishuInventoryWorkbook(
   template: InventoryImportTemplate,
   today?: string,
 ): Promise<PreparedFeishuInventoryWorkbook> {
-  const inspected = inspect(workbook, resolvedToday(today))
+  const inspected = inspect(workbook, resolvedToday(today), template.totalRowPolicy)
   const inspection: FeishuInventoryWorkbookInspection = {
     sourceUrl: workbook.sourceUrl,
     documentTitle: workbook.title,
@@ -350,6 +350,8 @@ export async function prepareFeishuInventoryWorkbook(
     for (let rowNumber = 1; rowNumber <= sheet.values.length; rowNumber += 1) {
       const label = normalizeMetadataLabel(cellAt(sheet, rowNumber, 1))
       if (label === metadataLabels.inventoryDate || label === metadataLabels.transitDate) rows.add(rowNumber)
+      if (rowNumber >= 3 && template.totalRowPolicy === 'ignore'
+        && (isTotalLabel(cellAt(sheet, rowNumber, 1)) || isTotalLabel(cellAt(sheet, rowNumber, 2)))) rows.add(rowNumber)
     }
     metadataRows.set(sheet.sheetId, rows)
     const productId = template.sheetProductMappings[sheet.title]

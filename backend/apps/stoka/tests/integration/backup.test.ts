@@ -1887,11 +1887,16 @@ describe('backup api', () => {
     )
     await pool.query(
       `insert into feishu_inventory_settings
-        (id, source_url, template_id, revision, document_title, last_read_status,
+        (id, source_url, template_id, source_rules, revision, document_title, last_read_status,
          last_sync_status, last_snapshot_id, updated_by)
-       values ('singleton', 'https://example.feishu.cn/sheets/test-token', 'INV-IMPORT-TPL-BACKUP',
+       values ('singleton', 'https://example.feishu.cn/sheets/test-token', 'INV-IMPORT-TPL-BACKUP', $1,
          'settings-revision-1', '库存与在途测试表', 'success', 'success',
          'SHIP-SNAPSHOT-SHEETS-BACKUP', 'USER-ADMIN')`,
+      [JSON.stringify({
+        sheetProductMappings: { 土维艺: 'SKU-001', 紫维艺: 'SKU-002' },
+        warehouseMappings: { SHANGHAI: 'WH-001', DALIAN: 'WH-009' },
+        ignoredSheetNames: ['说明'],
+      })],
     )
 
     const backup = await agent.post('/api/backups').send({}).expect(201)
@@ -1899,9 +1904,18 @@ describe('backup api', () => {
       tables: Record<string, Array<Record<string, unknown>>>
     }
     expect(backupPayload.tables.feishu_inventory_settings).toEqual([
-      expect.objectContaining({ id: 'singleton', revision: 'settings-revision-1' }),
+      expect.objectContaining({
+        id: 'singleton',
+        revision: 'settings-revision-1',
+        source_rules: {
+          sheetProductMappings: { 土维艺: 'SKU-001', 紫维艺: 'SKU-002' },
+          warehouseMappings: { SHANGHAI: 'WH-001', DALIAN: 'WH-009' },
+          ignoredSheetNames: ['说明'],
+        },
+      }),
     ])
     expect(backupPayload.tables.feishu_inventory_previews).toBeUndefined()
+    expect(backupPayload.tables.feishu_inventory_source_previews).toBeUndefined()
     expect(backupPayload.tables.shipment_schedule_snapshots).toContainEqual(
       expect.objectContaining({
         id: 'SHIP-SNAPSHOT-SHEETS-BACKUP',
@@ -1934,8 +1948,17 @@ describe('backup api', () => {
          'SHIP-SNAPSHOT-SHEETS-BACKUP', 'inventory-digest', now() + interval '10 minutes')`,
     )
     await pool.query(
+      `insert into feishu_inventory_source_previews
+        (token_hash, actor_id, settings_revision, credentials_digest, source_sha256,
+         source_revision, source_rules_digest, current_snapshot_id, inventory_digest, expires_at)
+       values ('source-preview-after-backup', 'USER-ADMIN', 'settings-revision-1',
+         'credentials-digest', 'source-sha', 12, 'source-rules-digest',
+         'SHIP-SNAPSHOT-SHEETS-BACKUP', 'inventory-digest', now() + interval '10 minutes')`,
+    )
+    await pool.query(
       `update feishu_inventory_settings
-       set revision = 'settings-revision-after-backup', document_title = '已修改'
+       set revision = 'settings-revision-after-backup', document_title = '已修改',
+           source_rules = '{"sheetProductMappings":{"已修改":"SKU-002"}}'::jsonb
        where id = 'singleton'`,
     )
     await pool.query(
@@ -1954,8 +1977,16 @@ describe('backup api', () => {
       .toEqual([{ id: 'INV-IMPORT-TPL-BACKUP' }])
     expect((await pool.query("select id from inventory_import_templates where id = 'INV-IMPORT-TPL-TEMP'")).rowCount)
       .toBe(0)
-    expect((await pool.query("select revision, document_title from feishu_inventory_settings where id = 'singleton'")).rows)
-      .toEqual([{ revision: 'settings-revision-1', document_title: '库存与在途测试表' }])
+    expect((await pool.query("select revision, document_title, source_rules from feishu_inventory_settings where id = 'singleton'")).rows)
+      .toEqual([{
+        revision: 'settings-revision-1',
+        document_title: '库存与在途测试表',
+        source_rules: {
+          sheetProductMappings: { 土维艺: 'SKU-001', 紫维艺: 'SKU-002' },
+          warehouseMappings: { SHANGHAI: 'WH-001', DALIAN: 'WH-009' },
+          ignoredSheetNames: ['说明'],
+        },
+      }])
     expect((await pool.query(
       "select file_sha256, sheet_sources, source_document from shipment_schedule_snapshots where id = 'SHIP-SNAPSHOT-SHEETS-BACKUP'",
     )).rows).toEqual([{
@@ -1969,6 +2000,40 @@ describe('backup api', () => {
     expect((await pool.query(
       "select token_hash from feishu_inventory_previews where token_hash = 'sheets-preview-after-backup'",
     )).rowCount).toBe(0)
+    expect((await pool.query(
+      "select token_hash from feishu_inventory_source_previews where token_hash = 'source-preview-after-backup'",
+    )).rowCount).toBe(0)
+  })
+
+  it('restores settings from a backup created before source rules were embedded', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    await pool.query(
+      `insert into feishu_inventory_settings
+        (id, source_url, template_id, source_rules, revision, updated_by)
+       values ('singleton', 'https://example.feishu.cn/sheets/legacy-token',
+         'INV-IMPORT-TPL-AASTAR', '{"sheetProductMappings":{"土维艺":"SKU-001"}}'::jsonb,
+         'legacy-settings-revision', 'USER-ADMIN')`,
+    )
+    const backup = await agent.post('/api/backups').send({}).expect(201)
+    const legacyPayload = JSON.parse(await readFile(backup.body.row.filePath, 'utf8')) as {
+      tables: Record<string, Array<Record<string, unknown>>>
+    }
+    delete legacyPayload.tables.feishu_inventory_settings[0].source_rules
+    const imported = await agent
+      .post('/api/backups/import')
+      .attach('file', Buffer.from(JSON.stringify(legacyPayload)), 'before-embedded-source-rules.json')
+      .expect(201)
+    await pool.query(
+      `update feishu_inventory_settings
+       set source_rules = '{"sheetProductMappings":{"紫维艺":"SKU-002"}}'::jsonb
+       where id = 'singleton'`,
+    )
+
+    await agent.post(`/api/backups/${imported.body.row.id}/restore`).send({ confirmation: '确认恢复' }).expect(200)
+
+    expect((await pool.query("select revision, source_rules from feishu_inventory_settings where id = 'singleton'")).rows)
+      .toEqual([{ revision: 'legacy-settings-revision', source_rules: null }])
   })
 
   it('rejects a backup missing weekly arrival facts instead of silently clearing them', async () => {

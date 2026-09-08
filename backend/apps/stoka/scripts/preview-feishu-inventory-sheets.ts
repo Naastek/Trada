@@ -113,19 +113,22 @@ async function seed(pool: DisposablePool, workbook: FeishuSheetsWorkbook): Promi
     (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, balance_date, update_source, status) values
     ('FI-DEMO-INV-YELLOW', 'FI-DEMO-WH-HPSK', 'FI-DEMO-SKU-YELLOW', 80, 80, 0, 0, 0, $1, '本地示例旧库存', 'normal'),
     ('FI-DEMO-INV-PURPLE', 'FI-DEMO-WH-HPSK', 'FI-DEMO-SKU-PURPLE', 20, 20, 0, 0, 0, $2, '本地示例旧库存', 'normal')`, [yellowOldDate, purpleOldDate])
-  await pool.query(`insert into inventory_import_templates
-    (id, name, is_default, total_row_policy, sheet_product_mappings, ignored_sheet_names, warehouse_column, quantity_column, data_start_row, quantity_unit, warehouse_mappings, created_by) values
-    ('FI-DEMO-TEMPLATE', '飞书电子表格库存与在途本地模板', true, 'ignore', $1::jsonb, '[]'::jsonb, 'B', 'C', 3, 'ton', $2::jsonb, 'FI-DEMO-ADMIN')`, [
-    JSON.stringify({ '黄色油库存': 'FI-DEMO-SKU-YELLOW', '紫色油库存': 'FI-DEMO-SKU-PURPLE' }),
-    JSON.stringify({ 'HUANGPU\nSHEKOU': 'FI-DEMO-WH-HPSK' }),
-  ])
   // The same Stoka app credentials are synthetic fixture values. They exist only
   // in pg-mem so the connector's normal development configuration guard runs.
   await pool.query(`insert into feishu_bitable_settings (id, app_id, app_secret, field_mapping_json)
     values ('default', $1, $2, '{}'::jsonb)`, [fixtureAppId, fixtureAppSecret])
   await pool.query(`insert into feishu_inventory_settings
-    (id, source_url, template_id, revision, document_title, last_read_status, updated_by)
-    values ('default', $1, 'FI-DEMO-TEMPLATE', '1', $2, 'never', 'FI-DEMO-ADMIN')`, [workbook.sourceUrl, workbook.title])
+    (id, source_url, template_id, source_rules, revision, document_title, last_read_status, updated_by)
+    values ('default', $1, null, $2::jsonb, '1', $3, 'never', 'FI-DEMO-ADMIN')`, [
+    workbook.sourceUrl,
+    JSON.stringify({
+      totalRowPolicy: 'ignore',
+      sheetProductMappings: { '黄色油库存': 'FI-DEMO-SKU-YELLOW', '紫色油库存': 'FI-DEMO-SKU-PURPLE' },
+      ignoredSheetNames: [],
+      warehouseMappings: { 'HUANGPU\nSHEKOU': 'FI-DEMO-WH-HPSK' },
+    }),
+    workbook.title,
+  ])
 }
 
 await assertPortAvailable(apiPort)

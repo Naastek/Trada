@@ -10,6 +10,12 @@ import { createFeishuInventoryRoutes } from './feishuInventoryRoutes.js'
 import type { FeishuInventoryRuntime } from './feishuInventorySettings.js'
 
 const sourceUrl = 'https://ytbkvvs8wb.feishu.cn/wiki/RqPlwz2BQiqmSakAbo8cnZuNnwg?sheet=1kOJyy'
+const sourceRules = {
+  totalRowPolicy: 'include',
+  sheetProductMappings: { 土维艺: 'SKU-001' },
+  ignoredSheetNames: [],
+  warehouseMappings: { SHANGHAI: 'WH-001' },
+}
 
 const users: Record<string, CurrentUser> = {
   admin: { id: 'USER-ADMIN', username: 'admin', displayName: '管理员', role: 'admin' },
@@ -104,13 +110,13 @@ describe('Feishu inventory routes', () => {
       .expect(403)
     await request(jointWriter.server)
       .put('/api/feishu-inventory/settings')
-      .send({ sourceUrl, templateId: 'INV-IMPORT-TPL-AASTAR', expectedRevision: null })
+      .send({ sourceUrl, rules: sourceRules, expectedRevision: null })
       .expect(403)
 
     const administrator = await testServer(users.admin)
     const inspection = await request(administrator.server)
       .post('/api/feishu-inventory/inspect')
-      .send({ sourceUrl })
+      .send({ sourceUrl, totalRowPolicy: 'include' })
       .expect(200)
     expect(inspection.body).toMatchObject({
       sourceUrl,
@@ -121,16 +127,22 @@ describe('Feishu inventory routes', () => {
 
     const saved = await request(administrator.server)
       .put('/api/feishu-inventory/settings')
-      .send({ sourceUrl, templateId: 'INV-IMPORT-TPL-AASTAR', expectedRevision: null })
+      .send({ sourceUrl, rules: sourceRules, expectedRevision: null })
       .expect(200)
-    expect(saved.body).toMatchObject({ configured: true, sourceUrl, templateId: 'INV-IMPORT-TPL-AASTAR' })
+    expect(saved.body).toMatchObject({ configured: true, sourceUrl, templateId: null, template: null, rules: sourceRules })
     expect(saved.text).not.toContain('test-secret-inventory')
     expect(saved.text).not.toContain('cli_test_inventory')
 
     await request(administrator.server)
       .put('/api/feishu-inventory/settings')
-      .send({ sourceUrl, templateId: 'INV-IMPORT-TPL-AASTAR', expectedRevision: null })
+      .send({ sourceUrl, rules: sourceRules, expectedRevision: null })
       .expect(409)
+
+    const invalidPolicy = await request(administrator.server)
+      .post('/api/feishu-inventory/inspect')
+      .send({ sourceUrl, totalRowPolicy: 'sometimes' })
+      .expect(400)
+    expect(invalidPolicy.body.message).toContain('ignore 或 include')
   })
 
   it('rejects injected workbook readers outside test and development', async () => {

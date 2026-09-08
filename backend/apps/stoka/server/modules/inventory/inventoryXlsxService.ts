@@ -437,6 +437,7 @@ export async function parseInventoryTemplateWorkbook(
   pool: Queryable,
   buffer: Buffer,
   selection: { templateId: string; balanceDate: string; sheetDates?: Record<string, string> },
+  templateOverride?: InventoryImportTemplate,
 ): Promise<{
   summary: ImportSummary
   errors: RowError[]
@@ -445,7 +446,7 @@ export async function parseInventoryTemplateWorkbook(
 }> {
   const [workbook, template, masterRows] = await Promise.all([
     loadWorkbook(buffer),
-    getInventoryImportTemplate(pool, selection.templateId),
+    templateOverride ?? getInventoryImportTemplate(pool, selection.templateId),
     getMasterRows(pool),
   ])
   const mastersBySystemKey = new Map(masterRows.map((row) => [systemKey(row.warehouse_id, row.product_id), row]))

@@ -1,6 +1,7 @@
 .feishu-inventory-status,
 .feishu-inventory-inspection-summary,
-.feishu-inventory-mapping-heading {
+.feishu-inventory-mapping-heading,
+.feishu-inventory-field-label {
   display: flex;
   align-items: center;
   flex-wrap: wrap;

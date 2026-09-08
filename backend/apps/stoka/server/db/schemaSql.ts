@@ -371,6 +371,7 @@ CREATE INDEX IF NOT EXISTS idx_shipment_schedule_previews_expires_at
 CREATE TABLE IF NOT EXISTS feishu_inventory_settings (
   id text PRIMARY KEY,
   source_url text NOT NULL,
+  source_rules jsonb,
   template_id text REFERENCES inventory_import_templates(id) ON DELETE SET NULL,
   revision text NOT NULL,
   document_title text,
@@ -401,6 +402,22 @@ CREATE TABLE IF NOT EXISTS feishu_inventory_previews (
 );
 CREATE INDEX IF NOT EXISTS idx_feishu_inventory_previews_expires_at
   ON feishu_inventory_previews (expires_at);
+
+CREATE TABLE IF NOT EXISTS feishu_inventory_source_previews (
+  token_hash text PRIMARY KEY,
+  actor_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  settings_revision text NOT NULL,
+  credentials_digest text NOT NULL,
+  source_sha256 text NOT NULL,
+  source_revision integer NOT NULL,
+  source_rules_digest text NOT NULL,
+  current_snapshot_id text REFERENCES shipment_schedule_snapshots(id),
+  inventory_digest text NOT NULL,
+  expires_at timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_feishu_inventory_source_previews_expires_at
+  ON feishu_inventory_source_previews (expires_at);
 
 CREATE TABLE IF NOT EXISTS shipments (
   id text PRIMARY KEY,

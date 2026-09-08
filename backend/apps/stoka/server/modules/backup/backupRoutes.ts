@@ -788,6 +788,7 @@ function restoreColumnValue(table: (typeof backupTables)[number], column: string
       column === 'sheet_sources'
       || column === 'source_document'
     ))
+    || (table === 'feishu_inventory_settings' && column === 'source_rules')
     || (table === 'feishu_bitable_settings' && (
       column === 'field_mapping_json'
       || column === 'last_probe_tables_json'
@@ -1216,6 +1217,7 @@ async function restoreBackup(
         await client.query('delete from shipment_schedule_previews')
         await client.query('delete from inventory_import_previews')
         await client.query('delete from feishu_inventory_previews')
+        await client.query('delete from feishu_inventory_source_previews')
         for (const table of [...backupTables].reverse()) {
           if (preserveExistingRowsWhenMissingBackupTableSet.has(table) && payload.tables[table] === undefined) {
             continue

@@ -34,7 +34,7 @@ function validWorkbook(): FeishuSheetsWorkbook {
         ['产品 A', '仓库', '库存', '36', '37'],
         [null, null, null, 36, 37],
         [null, '上海仓', null, null, 5],
-        [' 总 计：', '上海仓', 1, 2, 3],
+        [' 总计：', '上海仓', 1, 2, 3],
         [' 库 存 日期 ： ', 46266],
         ['船期 更新日期:', '2026年9月2日'],
         ['说明保留'],
@@ -68,7 +68,7 @@ describe('Feishu inventory workbook adapter', () => {
     expect(inspection.readAt).toMatch(/^\d{4}-\d{2}-\d{2}T/)
   })
 
-  it('creates an ExcelJS view that clears only metadata rows and preserves row indexes, blank values, and per-sheet sources', async () => {
+  it('clears metadata and ignored totals while preserving row indexes, blank values, and per-sheet sources', async () => {
     const prepared = await prepareFeishuInventoryWorkbook(validWorkbook(), template, '2026-09-10')
     const excel = new ExcelJS.Workbook()
     await excel.xlsx.load(prepared.buffer as unknown as Parameters<typeof excel.xlsx.load>[0])
@@ -82,10 +82,23 @@ describe('Feishu inventory workbook adapter', () => {
     ])
     expect(productA?.getRow(3).getCell(3).value).toBeNull()
     expect(productA?.getRow(3).getCell(4).value).toBeNull()
+    expect(productA?.getRow(4).getCell(2).value).toBeNull()
     expect(productA?.getRow(5).getCell(1).value).toBeNull()
     expect(productA?.getRow(5).getCell(2).value).toBeNull()
     expect(productA?.getRow(7).getCell(1).value).toBe('说明保留')
     expect(productB?.getRow(3).getCell(3).value).toBe(0)
+  })
+
+  it('includes total labels in warehouse matching only when the source rule includes totals', async () => {
+    const workbook = validWorkbook()
+    workbook.sheets[0].values[3] = [null, '合计', 6, 0, 3]
+    expect(inspectFeishuInventoryWorkbook(workbook, '2026-09-10').sheets[0].sourceWarehouses).toEqual(['上海仓'])
+    expect(inspectFeishuInventoryWorkbook(workbook, '2026-09-10', 'include').sheets[0].sourceWarehouses).toEqual(expect.arrayContaining(['上海仓', '合计']))
+    const prepared = await prepareFeishuInventoryWorkbook(workbook, { ...template, totalRowPolicy: 'include' }, '2026-09-10')
+    expect(prepared.inspection.sheets[0].sourceWarehouses).toContain('合计')
+    const excel = new ExcelJS.Workbook()
+    await excel.xlsx.load(prepared.buffer as unknown as Parameters<typeof excel.xlsx.load>[0])
+    expect(excel.getWorksheet('产品 A')?.getRow(4).getCell(3).value).toBe(6)
   })
 
   it('reports duplicate, missing, invalid, future, and non-tail date metadata in place', () => {
