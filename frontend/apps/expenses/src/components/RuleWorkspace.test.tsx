@@ -18,8 +18,9 @@ describe('RuleWorkspace', () => {
   it('shows every entry as a current rule without source labels or restore actions', () => {
     render(<RuleWorkspace categories={categories} itemTypes={[{ ...itemTypes[0], overridden: true }]} onDeleteCategory={vi.fn()} onEditCategory={vi.fn()} onRefresh={vi.fn().mockResolvedValue(undefined)} />)
 
-    expect(screen.queryByText(/制度|自定义|来源/)).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /恢复/ })).not.toBeInTheDocument()
+    const workspace = screen.getByRole('heading', { name: '分类文件夹' }).closest<HTMLElement>('.rule-workspace')!
+    expect(within(workspace).queryByText(/制度|自定义|来源/)).not.toBeInTheDocument()
+    expect(within(workspace).queryByRole('button', { name: /恢复/ })).not.toBeInTheDocument()
   })
 
   it('creates an invoice item directly in the selected category', async () => {

@@ -1,9 +1,3 @@
-@media (min-width: 1024px) {
-  .workbench-sync-status {
-    padding-right: 44px;
-  }
-}
-
 .workbench-toolbar {
   display: flex;
   align-items: center;

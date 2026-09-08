@@ -3,6 +3,7 @@ import { requestErrorMessage, requestJson } from '../../api/client'
 import { DrillDrawer } from '../../components/DrillDrawer'
 import { DataSyncStatus, DataTable, Field, Page, Panel, SegmentedControl, Stack } from '../../components/Primitives'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
+import { DynamicSummary } from '@trada/ui/dynamicSummary'
 import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import { useApi } from '../../hooks/useApi'
@@ -379,24 +380,26 @@ export function CoverageBoardPage({
         {error ? <ErrorState message={error} /> : null}
         {!loading && !error && !hasOverviewRows ? <EmptyState title="暂无覆盖数据" /> : null}
 
-        {visiblePeriods.length > 0 && !error ? <Panel title="供货概况" titleHint="四个周期分别统计，周与月可能重叠，不能相加。缺少资料的组合保留待确认；已知缺口不受其它组合影响。点击指标查看来源。">
-          <section className="coverage-periods" aria-label="供货状态摘要">
-            {periodSummaries.map(({ period, label, required, shortage, alerts, unknownCount, known, status, coverage }) => <section key={period.key} className="coverage-period" data-state={!known ? 'unknown' : shortage > 0 ? 'risk' : 'ok'} aria-label={`${label}供货摘要`}>
-              <header><h3>{label}</h3><span>{displayDateRange(period.start, period.end)}</span></header>
-              <div className="coverage-period__status"><strong>{status}</strong>{unknownCount > 0 ? <span>{unknownCount} 个组合待确认</span> : null}</div>
-              <dl className="coverage-period__metrics">
-                {[
-                  { mode: 'demands' as const, label: '需求', value: `${ton(required)} 吨`, enabled: true },
-                  { mode: 'coverage' as const, label: '覆盖率', value: known ? coverage === null ? '无需求' : `${coverage.toFixed(1)}%` : '待确认', enabled: known },
-                  { mode: 'shortages' as const, label: known ? '缺口' : '已知缺口', value: `${ton(shortage)} 吨`, enabled: known || shortage > 0 },
-                  { mode: 'alerts' as const, label: known ? '预警' : '已知预警', value: String(alerts), enabled: known || alerts > 0 },
-                ].map((metric) => <div key={metric.mode}>
-                  <dt>{metric.label}</dt><dd>{metric.enabled ? <button type="button" aria-label={`${label}${metric.label}，${metric.value}，查看明细`} onClick={() => void openPeriodDetail(metric.mode, period)}>{metric.value}</button> : metric.value}</dd>
-                </div>)}
-              </dl>
-            </section>)}
-          </section>
-        </Panel> : null}
+        {visiblePeriods.length > 0 && !error ? <DynamicSummary
+          preferenceKey="coverage-board"
+          title="供货概况"
+          defaultVisibleCount={5}
+          scopeLabel="本周、下周、本月和下月分别计算；重叠周期不相加"
+          items={periodSummaries.map(({ period, label, required, shortage, alerts, unknownCount, known, status, coverage }) => ({
+            id: `period-${period.key}`,
+            label: `${label}供货`,
+            value: known ? shortage > 0 ? `${ton(shortage)} 吨缺口` : coverage === null ? '无需求' : `${coverage.toFixed(1)}% 覆盖` : '待确认',
+            description: known
+              ? `${status}，需求 ${ton(required)} 吨，预警 ${alerts} 条`
+              : `已知缺口 ${ton(shortage)} 吨，${unknownCount} 个组合待确认`,
+            severity: shortage > 0 ? 'critical' : alerts > 0 ? 'warning' : 'normal',
+            state: known ? 'ready' : 'unknown',
+            statusLabel: '待确认',
+            active: shortage > 0 || alerts > 0 || unknownCount > 0,
+            dueAt: period.start,
+            onClick: () => void openPeriodDetail('coverage', period),
+          }))}
+        /> : null}
 
         {canReadShortage ? <Panel title="客户缺口" titleHint="同一条缺口仅列一次，所属周期可以重叠。周线性显示缺口所在周，日线性显示需求日期；无日期缺口不计入周期汇总。点行查看原因和处理记录。">
           {shortageError ? <ErrorState message={shortageError} /> : shortageLoading && shortageRows.length === 0 ? <LoadingState message="缺口明细加载中" /> : <>
@@ -438,7 +441,7 @@ export function CoverageBoardPage({
             {periodDetailError ? <ErrorState message={periodDetailError} /> : null}
             {periodDetail ? (
               <>
-                {summaryDrill.mode === 'alerts' ? (
+                {summaryDrill.mode === 'alerts' || summaryDrill.mode === 'coverage' ? (
                   <Panel title="具体预警" hint={`${periodDetail.alerts.length} 条`}>
                     {renderAlertTable(periodDetail.alerts)}
                   </Panel>

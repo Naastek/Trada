@@ -3,6 +3,7 @@ import { Building2, ExternalLink, Eye, KeyRound, Link2, Pencil, Plus, Save, Sear
 import { Button } from '@trada/ui/controls'
 import { Field, FormGrid, SelectField } from '@trada/ui/form'
 import { CollapsiblePanel, Panel, useConfirmDialog } from '@trada/ui/surfaces'
+import { DynamicSummary, type DynamicSummaryItem } from '@trada/ui/dynamicSummary'
 import { EmptyState, ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
 
 import { deleteFeishuConnectionDraft, feishuAuthorizeUrl, fetchFeishuOptions, fetchFeishuStatus, readFeishuDefinition, saveDefaultFeishuConnection, saveFeishuConnection, saveFeishuConnectionDraft, subscribeFeishuApprovalEvents, verifyFeishuConnection, type FeishuConnection, type FeishuFieldMapping, type FeishuStatus } from '../api/client'
@@ -40,6 +41,7 @@ function hasMeaningfulDraft(value: ReturnType<typeof emptyDraft>) {
 export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdentityMappings }: { categories: string[]; isPlatformAdmin: boolean; onOpenIdentityMappings?: (connectionId: string) => void }) {
   const [status, setStatus] = useState<FeishuStatus | null>(null)
   const [loading, setLoading] = useState(true)
+  const [statusReadFailed, setStatusReadFailed] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -131,7 +133,8 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
       const options = connection?.enabled && selectedId ? await fetchFeishuOptions(selectedId) : { accountOptions: [], accountWidgetType: '', categoryOptions: [] }
       if (sequence !== loadSequenceRef.current) return
       setReimbursementTypeOptions(options.categoryOptions)
-    } catch (cause) { if (sequence === loadSequenceRef.current) setError(message(cause)) } finally { if (sequence === loadSequenceRef.current) setLoading(false) }
+      setStatusReadFailed(false)
+    } catch (cause) { if (sequence === loadSequenceRef.current) { setStatusReadFailed(true); setError(message(cause)) } } finally { if (sequence === loadSequenceRef.current) setLoading(false) }
   }, [isPlatformAdmin, selectedConnectionId])
   useEffect(() => { void load() }, [load])
   useEffect(() => {
@@ -273,11 +276,23 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
   const verificationTokenConfigured = Boolean(connection?.hasVerificationToken || connectionDraft?.verificationTokenConfigured)
   const eventCallbackUrl = `${window.location.origin}/trada/expenses/api/integrations/feishu/events/${encodeURIComponent(selectedConnectionId)}`
   const selectedSummary = connectionRows.find((entry) => entry.id === selectedConnectionId)
+  const defaultConnection = statusConnections.find((entry) => entry.id === status?.defaultConnectionId)
+  const matchedEnabledCount = identityConnections.filter((connection) => statusIdentities.some((identity) => identity.connectionId === connection.id)).length
+  const eventSyncAttention = (status?.eventSync?.pending ?? 0) + (status?.eventSync?.failed ?? 0)
+  const summaryState = statusReadFailed ? status ? 'stale' : 'error' : status ? 'ready' : 'unknown'
+  const summaryItems: DynamicSummaryItem[] = [
+    { id: 'enabled-subjects', label: '可用飞书主体', value: `${identityConnections.length} 个`, severity: identityConnections.length ? 'normal' : 'warning', state: summaryState, active: identityConnections.length === 0, priority: 1 },
+    { id: 'matched-subjects', label: '已匹配账号主体', value: `${matchedEnabledCount} 个`, severity: identityConnections.length && matchedEnabledCount === 0 ? 'warning' : 'normal', state: summaryState, active: identityConnections.length > matchedEnabledCount, priority: 2 },
+    { id: 'default-subject', label: '默认提交主体', value: defaultConnection?.name || '未设置', severity: defaultConnection ? 'normal' : 'warning', state: summaryState, active: !defaultConnection, priority: 3 },
+    { id: 'subject-configurations', label: '已保存主体', value: `${statusConnections.length} 个`, state: summaryState, active: statusConnections.length > 0, priority: 4 },
+    { id: 'approval-sync', label: '审批同步待处理', value: `${eventSyncAttention} 项`, severity: eventSyncAttention ? 'attention' : 'normal', state: summaryState, active: eventSyncAttention > 0, priority: 5 },
+  ]
 
   if (loading) return <LoadingState message="正在读取飞书集成配置..." />
   return <div className="feishu-integration">
     {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
     {notice ? <SuccessState message={notice} /> : null}
+    <DynamicSummary defaultVisibleCount={5} items={summaryItems} preferenceKey="feishu" scopeLabel="当前账号与飞书主体" title="飞书提交摘要" />
     <Panel title="我的飞书" titleHint="每个飞书主体分别匹配对应账号；Expenses 统一整理发票，并提交到该主体的审批流程。">
       {!identityConnections.length ? <EmptyState message="暂无可用的飞书主体，请联系管理员。" /> : <div className="feishu-subject-grid">{identityConnections.map((subject) => {
         const subjectIdentity = statusIdentities.find((entry) => entry.connectionId === subject.id)

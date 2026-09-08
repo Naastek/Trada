@@ -115,14 +115,16 @@ async function openWorkbenchOverviewTab() {
   expect(screen.getByRole('toolbar', { name: '工作台视角切换' })).toBeInTheDocument()
   await expectWorkbenchToolbarSyncStatus()
   expect(screen.queryByText(/总览：结论\/摘要/)).not.toBeInTheDocument()
-  await screen.findByRole('heading', { name: /本(?:周|月)/ })
+  await screen.findByRole('group', { name: '供货概况' })
 }
 
 async function expectWorkbenchToolbarSyncStatus() {
   const toolbar = screen.getByRole('toolbar', { name: '工作台视角切换' })
   expect(within(toolbar).getByRole('tablist', { name: '工作台视角' })).toBeInTheDocument()
+  expect(within(toolbar).queryByRole('status')).not.toBeInTheDocument()
+  expect(within(screen.getByRole('group', { name: '数据时效' })).getByRole('status', { name: '飞书拉取状态' })).toBeInTheDocument()
   await waitFor(() => {
-    expect(within(toolbar).getByRole('status', { name: '数据同步状态' })).toHaveTextContent('已同步')
+    expect(within(screen.getByRole('group', { name: '数据时效' })).getByRole('status', { name: '数据读取状态' })).toHaveTextContent('数据读取')
   })
 }
 
@@ -728,7 +730,7 @@ describe('App account management', () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       if (String(input) === '/api/me') return jsonResponse({ user: adminUser })
       if (String(input) === '/api/feishu-bitable/login-sync') return appFetchFallback(String(input))
-      if (initialFailurePending) {
+      if (initialFailurePending && String(input) === '/api/products') {
         initialFailurePending = false
         return jsonResponse({ message: '测试数据加载失败' }, 500)
       }
@@ -1030,7 +1032,7 @@ describe('App account management', () => {
     expect(within(mainNav).queryByRole('button', { name: '补货队列' })).not.toBeInTheDocument()
     expect(within(mainNav).queryByText('库存信息')).not.toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '库存走势' })).not.toBeInTheDocument()
-    expect(await screen.findByRole('button', { name: /观察周期，6 周，查看明细/ })).toBeInTheDocument()
+    expect(await screen.findByRole('group', { name: '全盘透视摘要' })).toBeInTheDocument()
     const matrix = screen.getByRole('table', { name: '全盘透视矩阵' })
     expect(within(matrix).queryByText('SKU-001')).not.toBeInTheDocument()
     const planCellButton = within(matrix).queryByRole('button', { name: /来源 计划尾段 [−-]\s*300 吨/ }) ??
@@ -1701,9 +1703,9 @@ describe('App account management', () => {
     render(<App />)
 
     await openWorkbenchOverviewTab()
-    const supplySummary = await screen.findByRole('region', { name: '供货状态摘要' })
-    await waitFor(() => expect(supplySummary).toHaveTextContent('76.0%'))
-    expect(supplySummary).toHaveTextContent('2026/05/04 至 2026/05/10')
+    const supplySummary = await screen.findByRole('group', { name: '供货概况' })
+    await waitFor(() => expect(supplySummary).toHaveTextContent('120 吨缺口'))
+    expect(supplySummary).toHaveTextContent('需求 500 吨，预警 1 条')
     expect(screen.queryByRole('table', { name: '周期摘要' })).not.toBeInTheDocument()
     expect(screen.queryByRole('table', { name: '供货矩阵' })).not.toBeInTheDocument()
     expect(screen.queryByText('大数字：覆盖率/缺口 · 明细：需求 / 已供 / 预警')).not.toBeInTheDocument()
@@ -1895,12 +1897,13 @@ describe('App account management', () => {
     render(<App />)
 
     await openWorkbenchOverviewTab()
-    expect(await screen.findByRole('region', { name: '本周供货摘要' })).toBeInTheDocument()
-    expect(screen.getByText('缺口 120 吨')).toBeInTheDocument()
+    const summary = await screen.findByRole('group', { name: '供货概况' })
+    expect(summary).toHaveTextContent('缺口 120 吨')
 
-    await userEvent.click(screen.getByRole('button', { name: /预警，1/ }))
+    await userEvent.click(screen.getByRole('button', { name: /本周供货.*120 吨缺口/ }))
 
-    expect(await screen.findByRole('heading', { name: '供货预警明细' })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: '覆盖率明细' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '缺口明细' })).toBeInTheDocument()
     expect(screen.getAllByText('订单覆盖不足').length).toBeGreaterThan(0)
     expect(screen.getAllByText('广州黄埔仓').length).toBeGreaterThan(0)
     expect(screen.getAllByText('2026/05/08').length).toBeGreaterThan(0)
@@ -1970,10 +1973,10 @@ describe('App account management', () => {
 
     await openWorkbenchOverviewTab()
     expect(screen.queryByText('2026/06/01 当周')).not.toBeInTheDocument()
-    expect(within(screen.getByRole('button', { name: '本月缺口，0 吨，查看明细' })).getByText('0 吨')).toBeInTheDocument()
-    expect(within(screen.getByRole('button', { name: /预警，0/ })).getByText('0')).toBeInTheDocument()
+    const monthSummary = screen.getByRole('button', { name: /本月供货/ })
+    expect(monthSummary).toHaveTextContent('预警 0 条')
 
-    await userEvent.click(screen.getByRole('button', { name: '本月缺口，0 吨，查看明细' }))
+    await userEvent.click(monthSummary)
 
     expect((await screen.findAllByRole('heading', { name: '缺口明细' })).length).toBeGreaterThan(0)
     expect(screen.getAllByText('当前周期没有缺口').length).toBeGreaterThan(0)
@@ -2095,7 +2098,7 @@ describe('App account management', () => {
     render(<App />)
 
     await openWorkbenchOverviewTab()
-    await userEvent.click(await screen.findByRole('button', { name: '本周覆盖率，76.0%，查看明细' }))
+    await userEvent.click(await screen.findByRole('button', { name: /本周供货.*120 吨缺口/ }))
 
     expect(await screen.findByRole('dialog', { name: '覆盖率明细' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '需求明细' })).toBeInTheDocument()
@@ -3454,7 +3457,7 @@ describe('App account management', () => {
     expect(screen.getByRole('combobox', { name: '编辑需求首选 SKU' })).toBeInTheDocument()
   })
 
-  it('uses the customer list as the selector and removes legacy demand mode labels', async () => {
+  it('uses direct customer tabs and removes legacy demand mode labels', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'customer_workbench')
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -3550,7 +3553,8 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '客户管理' })).toBeInTheDocument()
-    const customerSelector = await screen.findByRole('combobox', { name: '当前客户' })
+    const customerSelector = await screen.findByRole('group', { name: '当前客户' })
+    const selectedCustomerTab = await screen.findByRole('button', { name: /^塔斯汀\d+ SKU$/ })
     const selectedCustomerHeading = await screen.findByRole('heading', { name: '塔斯汀' })
     const selectedProductsHeading = await screen.findByRole('heading', { name: '供应产品' })
 
@@ -3561,15 +3565,18 @@ describe('App account management', () => {
     expect(screen.queryByText(/客户 DC/)).not.toBeInTheDocument()
     expect(screen.queryByText(/启用 DC/)).not.toBeInTheDocument()
     expect(customerSelector).toBeInTheDocument()
+    expect(selectedCustomerTab).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByRole('combobox', { name: '当前客户' })).not.toBeInTheDocument()
     expect(selectedCustomerHeading).toBeInTheDocument()
     expect(selectedProductsHeading).toBeInTheDocument()
 
     expect(screen.queryByRole('list', { name: '客户列表' })).not.toBeInTheDocument()
-    await userEvent.click(customerSelector)
-    expect(screen.getByRole('option', { name: '塔斯汀 · 1 SKU' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('option', { name: '正新鸡排 · 1 SKU' }))
+    const nextCustomerTab = screen.getByRole('button', { name: /^正新鸡排\d+ SKU$/ })
+    expect(nextCustomerTab).toHaveAttribute('aria-pressed', 'false')
+    await userEvent.click(nextCustomerTab)
 
     expect(await screen.findByRole('heading', { name: '正新鸡排' })).toBeInTheDocument()
+    expect(nextCustomerTab).toHaveAttribute('aria-pressed', 'true')
     await userEvent.click(screen.getByRole('tab', { name: '分摊模板' }))
     expect(screen.getByRole('heading', { name: '分摊模板' })).toBeInTheDocument()
   })

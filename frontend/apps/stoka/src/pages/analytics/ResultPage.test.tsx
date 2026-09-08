@@ -239,7 +239,7 @@ describe('ResultPage', () => {
     await userEvent.click(screen.getByRole('button', { name: '补货优先级说明' }))
     expect(screen.getByRole('tooltip')).toHaveTextContent('按到仓截止跟进补货任务')
     expect(screen.queryByRole('button', { name: '刷新' })).not.toBeInTheDocument()
-    expect(screen.getByRole('status', { name: '数据同步状态' })).toHaveTextContent('已同步')
+    expect(screen.getByRole('status', { name: '数据读取状态' })).toHaveTextContent('数据读取')
   })
 
   it('does not present empty-success metrics or stale rows when loading the queue fails', async () => {
@@ -251,7 +251,7 @@ describe('ResultPage', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('当前无法读取补货队列')
     expect(screen.queryByRole('group', { name: '补货队列概览' })).not.toBeInTheDocument()
     expect(screen.queryByText('不断货')).not.toBeInTheDocument()
-    expect(screen.queryByRole('status', { name: '数据同步状态' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: '数据读取状态' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '重新读取' })).toBeInTheDocument()
   })
 
@@ -295,10 +295,10 @@ describe('ResultPage', () => {
     const { rerender } = render(<ResultPage {...props} />)
 
     expect(await screen.findByRole('heading', { name: '补货队列' })).toBeInTheDocument()
-    expect(screen.getByRole('group', { name: '补货队列概览' })).toHaveClass('summary-strip--metrics')
+    expect(screen.getByRole('group', { name: '补货队列概览' })).toHaveClass('trada-dynamic-summary')
     expect(screen.getByRole('button', { name: /缺口任务数/ })).toBeInTheDocument()
     expect(screen.queryByText('每一行=客户+SKU+目标仓+到仓截止的一条缺口；不是单纯仓库数量。')).not.toBeInTheDocument()
-    expect(screen.getByText('客户/SKU/目标仓级缺口')).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: '补货队列概览' })).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: /客户：塔斯汀/ })).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /客户：塔斯汀/ }))

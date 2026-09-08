@@ -25,6 +25,10 @@
     "typescript": "~5.9.3"
   },
   "exports": {
+    "./dynamicSummary": {
+      "types": "./src/dynamicSummary.tsx",
+      "default": "./src/dynamicSummary.tsx"
+    },
     "./displayRemark": {
       "types": "./src/displayRemark.ts",
       "default": "./src/displayRemark.ts"

@@ -435,7 +435,7 @@ describe('WarehouseInventoryPage', () => {
     expect(await screen.findByRole('heading', { name: '仓库产品池' })).toBeInTheDocument()
     await screen.findByRole('heading', { name: '仓库产品池风险' })
     expect(screen.queryByRole('button', { name: '刷新' })).not.toBeInTheDocument()
-    expect(screen.getByRole('status', { name: '数据同步状态' })).toHaveTextContent('已同步')
+    expect(screen.getByRole('status', { name: '数据读取状态' })).toHaveTextContent('数据读取')
 
     await user.clear(screen.getByLabelText('起始日期'))
     await user.type(screen.getByLabelText('起始日期'), '2026-06-18')
@@ -459,7 +459,7 @@ describe('WarehouseInventoryPage', () => {
     await screen.findByRole('heading', { name: '仓库产品池风险' })
     expect(screen.queryByRole('heading', { name: '仓库产品池', level: 1 })).not.toBeInTheDocument()
     expect(screen.queryByText(/仓库产品池：大仓 x 产品系列 库存与备选覆盖/)).not.toBeInTheDocument()
-    expect(screen.queryByRole('status', { name: '数据同步状态' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: '数据读取状态' })).not.toBeInTheDocument()
     await waitFor(() => {
       expect(onSyncStatusChange).toHaveBeenCalledWith(expect.any(Object))
     })

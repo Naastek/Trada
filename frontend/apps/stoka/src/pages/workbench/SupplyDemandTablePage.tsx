@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AlertTriangle, Download, ExternalLink, Filter, RefreshCw, Save, Settings2, X } from 'lucide-react'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
+import { DynamicSummary } from '@trada/ui/dynamicSummary'
 import { apiUrl, requestErrorMessage, requestJson, SESSION_EXPIRED_EVENT, STOKA_DATA_CHANGED_EVENT } from '../../api/client'
 import {
   Button,
   ChoiceSelectField,
   DataTable,
+  DataSyncStatus,
   defaultTableColumnWidth,
   Field,
   Modal,
@@ -49,7 +51,7 @@ type DetailRow = Record<string, TableValue> & { cells?: Record<string, Record<st
 type SupplyDemandSource = { id: string; kind: string; label: string; date: string | null; qtyTon: number | null; customerName?: string | null; facts: Array<{ label: string; value: TableScalar }> }
 type DetailResponse = { row: DetailRow; period: SupplyDemandPeriod | null; alerts: Array<{ id: string; type: string; riskLevel: string | null; status: string; affectedDate: string | null; reason: string; suggestedAction: string; qtyTon: number | null }>; sources: SupplyDemandSource[]; openingSources?: SupplyDemandSource[]; context: { warehouseId: string; productId: string; from: string; to: string } }
 type ViewState = Pick<SupplyDemandQuery, 'from' | 'to' | 'mode' | 'horizonEnds' | 'customEnds' | 'layout' | 'customerIds' | 'productIds' | 'warehouseIds' | 'includeEmpty' | 'filter' | 'periodFilter' | 'sort' | 'groupBy' | 'groupSort'>
-type View = { id: string; name: string; isDefault?: boolean; state: ViewState; columnSettings: TableColumnSettingsState; relativeRange?: { fromOffset: number; toOffset: number } }
+type View = { columnDefaults?: 'focused' | 'all'; id: string; name: string; isDefault?: boolean; state: ViewState; columnSettings: TableColumnSettingsState; relativeRange?: { fromOffset: number; toOffset: number } }
 type TableRecord = Record<string, unknown> & { __item: SupplyDemandItem }
 
 const pageSize = 100
@@ -271,7 +273,8 @@ function SupplyDemandDetailProcess({ detail, fields, periods, selectedPeriodKey 
 
 export type SupplyDemandContext = { warehouseId?: string | null; productId?: string | null; from?: string; to?: string; rowKey?: string; periodKey?: string }
 
-export function SupplyDemandTablePage({ data, user, embedded = false, planModel = DEFAULT_PLAN_MODEL, onOpenShortage, onOpenTrend, canOpenShortage = true, canOpenTrend = true }: {
+export function SupplyDemandTablePage({ data, user, embedded = false, planModel = DEFAULT_PLAN_MODEL, onOpenShortage, onOpenTrend, onSyncStatusChange, canOpenShortage = true, canOpenTrend = true }: {
+  onSyncStatusChange?: (status: ReactNode | null) => void
   data: AppData; user?: User; embedded?: boolean; planModel?: PlanModel; onOpenShortage: (context: SupplyDemandContext) => void; onOpenTrend: (context: SupplyDemandContext) => void; canOpenShortage?: boolean; canOpenTrend?: boolean
 }) {
   const initial = useMemo<SupplyDemandQuery>(() => {
@@ -289,6 +292,7 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
   const [response, setResponse] = useState<SupplyDemandResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null)
   const [search, setSearch] = useState('')
   const [appliedSearch, setAppliedSearch] = useState('')
   const [advancedOpen, setAdvancedOpen] = useState(false)
@@ -309,6 +313,8 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
   const [renamingViewId, setRenamingViewId] = useState<string | null>(null)
   const [saveRelativeRange, setSaveRelativeRange] = useState(false)
   const [views, setViews] = useState<View[]>(() => loadViews(user))
+  const [columnDefaults, setColumnDefaults] = useState<'focused' | 'all'>('focused')
+  const [sortExpanded, setSortExpanded] = useState(false)
   const [columnSettings, setColumnSettings] = useState<TableColumnSettingsState>({})
   const [collapsedGroupKeys, setCollapsedGroupKeys] = useState<Set<string>>(() => new Set())
   const [exportState, setExportState] = useState<{ active: boolean; received: number; error: string; controller: AbortController | null }>({ active: false, received: 0, error: '', controller: null })
@@ -353,8 +359,11 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
   }, [data.customers, data.products, data.warehouses, query.customerIds, query.productIds, query.warehouseIds, updateQuery])
   useEffect(() => {
     const loaded = loadViews(user)
-    setViews(loaded); setColumnSettings({})
+    setViews(loaded)
     const defaultView = loaded.find((view) => view.isDefault)
+    const appliedView = !entryHasValidUrl.current ? defaultView : undefined
+    setColumnSettings(appliedView?.columnSettings ?? {})
+    setColumnDefaults(appliedView ? appliedView.columnDefaults ?? 'all' : 'focused')
     if (initialUserId.current !== user?.id) {
       closeDetail()
       if (defaultView && !entryHasValidUrl.current) setQuery((current) => ({ ...current, ...materializeViewState(defaultView), queryId: undefined, cursor: undefined, pageSize }))
@@ -384,6 +393,7 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
         closeDetail()
       }
       setResponse(next)
+      setLastSyncedAt(new Date())
       // Keep the response snapshot id in state for paging/export. Do not replace
       // the whole request with a new object here: that would immediately issue
       // the same snapshot request again in the effect below.
@@ -407,6 +417,13 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
     setReloadNonce((value) => value + 1)
   }, [updateQuery])
 
+  const syncStatus = useMemo(() => <DataSyncStatus loading={loading} error={error} lastSyncedAt={lastSyncedAt} onRetry={refreshSnapshot} />, [loading, error, lastSyncedAt, refreshSnapshot])
+  useEffect(() => {
+    if (!embedded || !onSyncStatusChange) return
+    onSyncStatusChange(syncStatus)
+    return () => onSyncStatusChange(null)
+  }, [embedded, onSyncStatusChange, syncStatus])
+
   const fields = useMemo(() => response?.fields ?? [], [response?.fields])
   const fieldOptions = fields.map((field) => ({ value: field.key, label: field.label }))
   const warehouseOptions = activeWarehouses(data).map((warehouse) => ({ value: warehouse.id, label: warehouse.warehouse_name }))
@@ -414,9 +431,19 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
   const customerOptions = data.customers.map((customer) => ({ value: customer.id, label: customer.customer_name }))
   const records = useMemo<TableRecord[]>(() => (response?.items ?? []).map((item) => ({ ...item.values, __item: item })), [response])
   const activeFields = useMemo(() => {
-    const primary = new Set(['warehouseName', 'productName', 'projectedCurrentInventoryQtyTon', 'currentInventoryQtyTon', 'inventoryEffectiveDate', 'earliestStockoutDate', 'dataStatus'])
-    return [...fields.filter((field) => field.identity || primary.has(field.key)), ...fields.filter((field) => field.periodKey || field.key.startsWith('cell:') || ['periodLabel', 'periodStart', 'periodEnd'].includes(field.key)), ...fields.filter((field) => !field.identity && !primary.has(field.key) && !field.periodKey && !field.key.startsWith('cell:') && !['periodLabel', 'periodStart', 'periodEnd'].includes(field.key))]
+    const priority = ['warehouseName', 'productName', 'earliestStockoutDate', 'nearestRiskLevel', 'dataStatus', 'periodLabel', 'periodStart', 'periodEnd']
+    const first = priority.flatMap((key) => fields.filter((field) => field.key === key))
+    return [...first, ...fields.filter((field) => !priority.includes(field.key) && (field.periodKey || field.key.startsWith('cell:'))).sort((a, b) => { if (a.periodKey !== b.periodKey) return 0; const metrics = ['inboundQtyTon', 'projectedDemandQtyTon', 'projectedBalanceQtyTon']; const rank = (field: SupplyDemandField) => { const index = metrics.indexOf(rawMetric(field)); return index < 0 ? metrics.length : index }; return rank(a) - rank(b) }), ...fields.filter((field) => !priority.includes(field.key) && !field.periodKey && !field.key.startsWith('cell:'))]
   }, [fields])
+  // Defaults affect presentation only; explicit personal column preferences always win.
+  const effectiveColumnSettings = useMemo<TableColumnSettingsState>(() => ({
+    ...columnSettings,
+    columns: { ...columnSettings.columns, ...Object.fromEntries(activeFields.map((field) => [field.key, {
+      visible: columnDefaults === 'all' || Boolean(field.identity) || ['earliestStockoutDate', 'nearestRiskLevel', 'dataStatus', 'periodLabel', 'periodStart', 'periodEnd'].includes(field.key)
+        || ((Boolean(field.periodKey) || field.key.startsWith('cell:')) && ['inboundQtyTon', 'projectedDemandQtyTon', 'projectedBalanceQtyTon'].includes(rawMetric(field))),
+      ...columnSettings.columns?.[field.key],
+    }])) },
+  }), [activeFields, columnDefaults, columnSettings])
   const groupsByPath = useMemo(() => new Map((response?.groups ?? []).map((group) => [group.path.join('\u001f'), group])), [response])
   const pageGroupCounts = useMemo(() => {
     const counts = new Map<string, number>()
@@ -480,14 +507,14 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
   const columns = useMemo<Array<DataTableColumn<Record<string, unknown>>>>(() => activeFields.map((field) => ({
     key: field.key,
     title: field.label,
-    titleContent: <span className="supply-demand-column-title"><strong>{field.label}</strong>{field.unit || field.periodKey ? <small>{[field.periodKey ? response?.periods.find((period) => period.key === field.periodKey)?.label : null, field.unit ? displayUnit(field.unit) : null].filter(Boolean).join(' · ')}</small> : null}</span>,
+    titleContent: <span className={`supply-demand-column-title${field.kind === 'number' ? ' supply-demand-column-title--numeric' : ''}`}><strong>{field.key === 'earliestStockoutDate' ? '预计断货日' : field.key === 'nearestRiskLevel' ? '风险等级' : field.label}</strong>{field.unit ? <small>（{displayUnit(field.unit)}）</small> : null}</span>,
     groupTitle: field.periodKey ? (() => {
       const period = response?.periods.find((period) => period.key === field.periodKey)
       if (!period) return field.group
       const sameYear = period.start.slice(0, 4) === period.end.slice(0, 4)
       return `${period.label} · ${sameYear ? period.start.slice(5) : period.start} 至 ${sameYear ? period.end.slice(5) : period.end}`
     })() : field.group === '身份' ? '仓库与产品' : field.group,
-    pixelWidth: field.identity ? 176 : field.kind === 'date' ? 168 : Math.max(140, Math.min(224, field.label.length * 13 + 48)),
+    pixelWidth: field.key === 'warehouseName' ? 156 : field.identity ? 152 : field.key === 'dataStatus' ? 160 : field.kind === 'date' ? 148 : field.kind === 'number' ? 132 : 140,
     width: field.identity ? 'identity' : field.kind === 'number' ? 'quantity' : 'content',
     pinned: Boolean(field.identity),
     required: Boolean(field.identity),
@@ -501,8 +528,15 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
       if (field.kind === 'date') return <TableFilterDateRange value={current?.op === 'empty' ? { empty: true } : current?.op === 'between' && Array.isArray(current.value) ? { from: String(current.value[0] ?? ''), to: String(current.value[1] ?? '') } : null} onChange={(value) => setColumnFilter(field, !value ? null : value.empty ? { kind: 'rule', field: field.key, op: 'empty' } : { kind: 'rule', field: field.key, op: 'between', value: [value.from ?? null, value.to ?? null] })} />
       return <Field label={`${field.label}包含`} value={String(current?.value ?? '')} onChange={(value) => setColumnFilter(field, value ? { kind: 'rule', field: field.key, op: 'contains', value } : null)} />
     })(),
-    render: (record) => field.periodKey ? <button className="supply-demand-cell-action" type="button" data-row-click-ignore onClick={() => void openDetail((record as TableRecord).__item, field.periodKey)}>{valueText((record[field.key] as TableValue) ?? null, field)}</button> : valueText((record[field.key] as TableValue) ?? null, field),
-    footer: field.kind === 'number' && field.additive ? numberText(response?.summary.totals[field.key] ?? null, displayUnit(field.unit)) : undefined,
+    render: (record) => {
+      const value = (record[field.key] as TableValue) ?? null
+      const negative = field.key.includes('Balance') && typeof value === 'number' && value < 0
+      const content = field.kind === 'number' ? numberText(value) : valueText(value, field)
+      const className = [field.kind === 'number' ? 'supply-demand-number' : '', negative ? 'supply-demand-negative-value' : '', field.key === 'earliestStockoutDate' && value ? 'supply-demand-stockout-date' : ''].filter(Boolean).join(' ')
+      if (field.key === 'productName') return <button className="supply-demand-record-link" type="button" data-row-click-ignore aria-label={`${String(record.warehouseName ?? '')} ${String(value)}供需明细`} onClick={() => void openDetail((record as TableRecord).__item)}><span>{content}</span><ExternalLink size={12} aria-hidden="true" /></button>
+      return field.periodKey ? <button className={`supply-demand-cell-action ${className}`} type="button" data-row-click-ignore aria-label={`${field.label} ${valueText(value, field)}，查看明细`} onClick={() => void openDetail((record as TableRecord).__item, field.periodKey)}>{content}</button> : <span className={className} aria-label={negative ? valueText(value, field) : undefined}>{content}</span>
+    },
+    footer: field.key === 'warehouseName' ? '合计' : field.kind === 'number' && field.additive ? <span className="supply-demand-number">{numberText(response?.summary.totals[field.key] ?? null)}</span> : undefined,
   })), [activeFields, openDetail, query.filter, response?.periods, response?.summary.totals, setColumnFilter])
   const displaySort = useMemo(() => query.sort.filter((sort) => columns.some((column) => column.sortField === sort.field)), [columns, query.sort])
 
@@ -510,16 +544,16 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
     const name = viewName.trim(); if (!name) return
     const state = (({ from, to, mode, horizonEnds, customEnds, layout, customerIds, productIds, warehouseIds, includeEmpty, filter, periodFilter, sort, groupBy, groupSort }) => ({ from, to, mode, horizonEnds, customEnds, layout, customerIds, productIds, warehouseIds, includeEmpty, filter, periodFilter, sort, groupBy, groupSort }))(query)
     const relativeRange = saveRelativeRange ? { fromOffset: Math.max(0, Math.round((new Date(`${query.from}T00:00:00Z`).getTime() - new Date(`${today()}T00:00:00Z`).getTime()) / 86_400_000)), toOffset: Math.max(0, Math.round((new Date(`${query.to}T00:00:00Z`).getTime() - new Date(`${today()}T00:00:00Z`).getTime()) / 86_400_000)) } : undefined
-    setViews((current) => renamingViewId ? current.map((view) => view.id === renamingViewId ? { ...view, name } : view) : [...current, { id: crypto.randomUUID(), name, state, columnSettings, relativeRange }]); setViewName(''); setRenamingViewId(null); setSaveRelativeRange(false); setViewDialog(false)
+    setViews((current) => renamingViewId ? current.map((view) => view.id === renamingViewId ? { ...view, name } : view) : [...current, { id: crypto.randomUUID(), name, state, columnSettings, columnDefaults, relativeRange }]); setViewName(''); setRenamingViewId(null); setSaveRelativeRange(false); setViewDialog(false)
   }
-  const loadView = (view: View) => { updateQuery({ ...materializeViewState(view) }, true); setReloadNonce((value) => value + 1); setColumnSettings(view.columnSettings ?? {}); setViewDialog(false) }
-  const restoreBuiltinView = () => { const builtin = { planModel, from: today(), to: addDays(today(), 89), mode: 'horizon' as const, horizonEnds: [7, 30, 90], customEnds: [], layout: 'wide' as const, customerIds: user?.defaultCustomerIds ?? [], productIds: [], warehouseIds: [], includeEmpty: false, filter: null, periodFilter: null, sort: defaultSort, groupBy: [], groupSort: [], pageSize }; updateQuery(builtin, true); setReloadNonce((value) => value + 1); setColumnSettings({}); setViewDialog(false) }
+  const loadView = (view: View) => { updateQuery({ ...materializeViewState(view) }, true); setReloadNonce((value) => value + 1); setColumnSettings(view.columnSettings ?? {}); setColumnDefaults(view.columnDefaults ?? 'all'); setViewDialog(false) }
+  const restoreBuiltinView = () => { const builtin = { planModel, from: today(), to: addDays(today(), 89), mode: 'horizon' as const, horizonEnds: [7, 30, 90], customEnds: [], layout: 'wide' as const, customerIds: user?.defaultCustomerIds ?? [], productIds: [], warehouseIds: [], includeEmpty: false, filter: null, periodFilter: null, sort: defaultSort, groupBy: [], groupSort: [], pageSize }; updateQuery(builtin, true); setReloadNonce((value) => value + 1); setColumnSettings({}); setColumnDefaults('focused'); setViewDialog(false) }
 
   const runExport = async (format: 'xlsx' | 'csv', scope: 'all' | 'page') => {
     if (!response || exportState.active) return
     const controller = new AbortController(); setExportState({ active: true, received: 0, error: '', controller })
     try {
-      const fetchResponse = await fetch(apiUrl('/api/inspection/supply-demand-table/export'), { method: 'POST', credentials: 'include', signal: controller.signal, headers: { Accept: format === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json' : 'text/csv, application/json', 'Content-Type': 'application/json' }, body: JSON.stringify({ queryId: response.queryId, format, scope, fields: (exportAllFields ? fields : activeFields.filter((field) => columnSettings.columns?.[field.key]?.visible !== false || field.identity)).map((field) => field.key), ...(scope === 'page' ? { cursor: query.cursor } : {}) }) })
+      const fetchResponse = await fetch(apiUrl('/api/inspection/supply-demand-table/export'), { method: 'POST', credentials: 'include', signal: controller.signal, headers: { Accept: format === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json' : 'text/csv, application/json', 'Content-Type': 'application/json' }, body: JSON.stringify({ queryId: response.queryId, format, scope, fields: (exportAllFields ? fields : [...activeFields].sort((a, b) => { const order = effectiveColumnSettings.order ?? []; const rank = (key: string) => order.includes(key) ? order.indexOf(key) : order.length; const pinned = (field: SupplyDemandField) => Number(effectiveColumnSettings.columns?.[field.key]?.pinned ?? Boolean(field.identity)); return pinned(b) - pinned(a) || rank(a.key) - rank(b.key) }).filter((field) => effectiveColumnSettings.columns?.[field.key]?.visible !== false || field.identity)).map((field) => field.key), ...(scope === 'page' ? { cursor: query.cursor } : {}) }) })
       if (!fetchResponse.ok) {
         if (fetchResponse.status === 401) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
         const body = await fetchResponse.json().catch(() => null) as { message?: string } | null
@@ -605,17 +639,18 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
         </div>
 
         {query.mode === 'custom' ? <div className="supply-demand-horizon"><Field type="date" label="自定义第一段结束" value={query.customEnds[0] ?? ''} onChange={(value) => { const customEnds = canonicalCustomEnds(query.from, query.to, [value, ...query.customEnds.slice(1)]); updateQuery({ customEnds }, true); setReloadNonce((current) => current + 1) }} /><Field type="date" label="自定义第二段结束" value={query.customEnds[1] ?? ''} onChange={(value) => { const customEnds = canonicalCustomEnds(query.from, query.to, [query.customEnds[0] ?? '', value, ...query.customEnds.slice(2)]); updateQuery({ customEnds }, true); setReloadNonce((current) => current + 1) }} /><Field type="date" label="自定义第三段结束" value={query.customEnds[2] ?? ''} onChange={(value) => { const customEnds = canonicalCustomEnds(query.from, query.to, [...query.customEnds.slice(0, 2), value]); updateQuery({ customEnds }, true); setReloadNonce((current) => current + 1) }} /></div> : null}
-        <div className="supply-demand-controls supply-demand-filter-row">
+        <div className="supply-demand-controls supply-demand-filter-row supply-demand-search-row">
           <Field label="编码或名称搜索" value={search} onChange={setSearch} placeholder="产品、仓库、系列或规格" />
           <Button icon={<Filter size={15} />} onClick={applySearch}>应用搜索</Button>
+          <Button aria-expanded={advancedOpen} onClick={() => setAdvancedOpen((open) => !open)}>{advancedOpen ? '收起高级条件' : '高级条件'}{query.groupBy.length ? ` · ${query.groupBy.length} 级分组` : ''}</Button>
+        </div>
+        {advancedOpen ? <div className="supply-demand-advanced">
           <ChoiceSelectField label="第一级分组" selectedValues={query.groupBy.slice(0, 1)} onSelectedValuesChange={(values) => updateQuery({ groupBy: [...values, ...query.groupBy.slice(1)] })} options={fields.filter((field) => groupFields.has(field.key) && (query.layout === 'long' || field.key !== 'periodLabel')).map((field) => ({ value: field.key, label: field.label }))} allLabel="不分组" />
           <ChoiceSelectField label="第二级分组" selectedValues={query.groupBy.slice(1, 2)} onSelectedValuesChange={(values) => updateQuery({ groupBy: [query.groupBy[0], ...values, query.groupBy[2]].filter(Boolean) })} options={fields.filter((field) => groupFields.has(field.key) && (query.layout === 'long' || field.key !== 'periodLabel')).map((field) => ({ value: field.key, label: field.label }))} allLabel="不分组" />
           <ChoiceSelectField label="第三级分组" selectedValues={query.groupBy.slice(2, 3)} onSelectedValuesChange={(values) => updateQuery({ groupBy: [...query.groupBy.slice(0, 2), ...values].filter(Boolean) })} options={fields.filter((field) => groupFields.has(field.key) && (query.layout === 'long' || field.key !== 'periodLabel')).map((field) => ({ value: field.key, label: field.label }))} allLabel="不分组" />
           <ChoiceSelectField label="组排序字段" selectedValues={query.groupSort[0]?.field ? [query.groupSort[0].field] : []} onSelectedValuesChange={(values) => updateQuery({ groupSort: values[0] ? [{ field: values[0], direction: query.groupSort[0]?.direction ?? 'asc' }] : [] })} options={groupSortOptions} allLabel="按分组默认顺序" />
           {query.groupSort[0] ? <Button onClick={() => updateQuery({ groupSort: [{ ...query.groupSort[0], direction: query.groupSort[0].direction === 'asc' ? 'desc' : 'asc' }] })}>组排序：{query.groupSort[0].direction === 'asc' ? '升序' : '降序'}</Button> : null}
-          <Button onClick={() => setAdvancedOpen((open) => !open)}>{advancedOpen ? '收起高级条件' : '高级条件'}</Button>
-        </div>
-        {advancedOpen ? <div className="supply-demand-advanced">
+
           <ChoiceSelectField label="字段条件" selectedValues={ruleField ? [ruleField] : []} onSelectedValuesChange={(values) => setRuleField(values[0] ?? '')} options={fieldOptions} allLabel="选择字段" />
           <ChoiceSelectField label="与已有条件" selectedValues={[ruleLogic]} onSelectedValuesChange={(values) => setRuleLogic((values[0] ?? 'and') as 'and' | 'or')} options={[{ value: 'and', label: '同时满足（AND）' }, { value: 'or', label: '满足其一（OR）' }]} sortOptions={false} />
           <ChoiceSelectField label="比较" selectedValues={[ruleOperator]} onSelectedValuesChange={(values) => setRuleOperator((values[0] ?? 'contains') as typeof ruleOperator)} options={selectedRuleField?.kind === 'number' || selectedRuleField?.kind === 'date' ? [{ value: 'eq', label: '等于' }, { value: 'neq', label: '不等于' }, { value: 'gt', label: '大于' }, { value: 'gte', label: '大于等于' }, { value: 'lt', label: '小于' }, { value: 'lte', label: '小于等于' }, { value: 'between', label: '介于' }, { value: 'empty', label: '为空' }, { value: 'not_empty', label: '不为空' }] : selectedRuleField?.kind === 'enum' || selectedRuleField?.kind === 'boolean' ? [{ value: 'eq', label: '等于' }, { value: 'neq', label: '不等于' }, { value: 'in', label: '属于' }, { value: 'not_in', label: '不属于' }, { value: 'empty', label: '为空' }, { value: 'not_empty', label: '不为空' }] : [{ value: 'contains', label: '包含' }, { value: 'eq', label: '等于' }, { value: 'neq', label: '不等于' }, { value: 'empty', label: '为空' }, { value: 'not_empty', label: '不为空' }]} sortOptions={false} />
@@ -638,9 +673,52 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
       {response && response.businessDate !== today() ? <div className="supply-demand-notice" role="status">本快照基准日为 {displayDate(response.businessDate)}，已跨业务日，请刷新以避免跨午夜混用结果。</div> : null}
       {loading && !response ? <LoadingState message="正在读取供需快照" /> : null}
       {error ? <ErrorState title="供需明细表加载失败" message={error} action={<Button onClick={() => void reload()}>重试</Button>} /> : null}
-      {response && !loading && !error ? <Panel title="供需明细表" titleHint="表头上层是日期段，下层是指标和单位。期初库存加预计入仓、减需求合计，形成预计期末库存；未接管计划是尚未被订单覆盖的计划需求。空值表示资料待确认，不等于零。" hint={`共 ${response.summary.comboCount} 个仓库 × SKU 组合，本页 ${response.items.length} 条记录；快照至 ${new Date(response.readAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}`}>
-        <div className="supply-demand-summary"><span>风险组合 {response.summary.riskComboCount}</span><span>预计断货 {response.summary.stockoutComboCount}</span><span>未处理预警 {response.summary.openAlertCount}</span><span>日期待确认预警 {response.summary.undatedAlertCount}</span><span>最早断货 {response.summary.earliestStockoutDate ? displayDate(response.summary.earliestStockoutDate) : '—'}</span></div>
-        {records.length ? <>{allGroupKeys.length > 0 ? <PageActions><Button disabled={!allGroupKeys.length} onClick={() => setCollapsedGroupKeys(new Set(allGroupKeys))}>全部折叠</Button><Button disabled={!collapsedGroupKeys.size} onClick={() => setCollapsedGroupKeys(new Set())}>全部展开</Button></PageActions> : null}<DataTable ariaLabel="供需明细表" rows={records} columns={columns} columnSettings={columnSettings} onColumnResize={(key, pixelWidth) => setColumnSettings((current) => ({ ...current, columns: { ...current.columns, [key]: { ...current.columns?.[key], pixelWidth } } }))} controlMode sort={displaySort} onSort={(field) => updateQuery({ sort: nextTableSort(displaySort, field) as SupplyDemandSort[] })} controlSummary={<TableControlSummary sortLabel="默认风险优先" sortChips={createTableSortChips(displaySort, columns, (field) => updateQuery({ sort: removeTableSort(displaySort, field) }))} onSortReorder={(from, to) => updateQuery({ sort: moveTableSort(displaySort, from, to) })} filters={filterChips} />} rowGroupPath={(row) => {
+      {response && !loading && !error ? <>
+        <DynamicSummary
+          preferenceKey="supply-demand-table"
+          title="供需明细摘要"
+          defaultVisibleCount={5}
+          scopeLabel={`${displayDate(query.from)} 至 ${displayDate(query.to)}，${response.summary.comboCount} 个仓库 / SKU 组合`}
+          items={[
+            {
+              id: 'predicted-stockout', label: '预计断货组合', value: response.summary.stockoutComboCount,
+              description: response.summary.stockoutComboCount > 0
+                ? response.summary.earliestStockoutDate ? `最早 ${displayDate(response.summary.earliestStockoutDate)}` : '断货日期待确认'
+                : '当前快照未发现预计断货',
+              severity: response.summary.stockoutComboCount > 0 ? 'critical' : 'normal', active: response.summary.stockoutComboCount > 0,
+              dueAt: response.summary.earliestStockoutDate ?? undefined,
+            },
+            {
+              id: 'risk-combinations', label: '风险组合', value: response.summary.riskComboCount,
+              description: '按当前筛选快照统计，需要优先跟进的仓库 / SKU 组合',
+              severity: response.summary.riskComboCount > 0 ? 'warning' : 'normal', active: response.summary.riskComboCount > 0,
+            },
+            {
+              id: 'undated-alerts', label: '预警日期待确认', value: response.summary.undatedAlertCount,
+              description: response.calculationFreshness.status !== 'current' ? '请重新计算预警'
+                : response.summary.undatedAlertCount > 0 ? `${response.summary.undatedAlertCount} 条预警无法确定发生日期` : '所有预警已有日期',
+              state: response.calculationFreshness.status === 'stale' ? 'stale' : response.calculationFreshness.status === 'missing' || response.summary.undatedAlertCount > 0 ? 'unknown' : 'ready',
+              statusLabel: response.calculationFreshness.status === 'stale' ? '预警已过期' : response.calculationFreshness.status === 'missing' ? '预警待计算' : '待确认',
+              active: response.calculationFreshness.status === 'current' && response.summary.undatedAlertCount > 0,
+              priority: 2,
+            },
+            {
+              id: 'open-alerts', label: '未处理预警', value: response.summary.openAlertCount,
+              description: response.calculationFreshness.status !== 'current' ? '请重新计算预警' : '当前筛选和快照范围内仍未处理的预警',
+              state: response.calculationFreshness.status === 'stale' ? 'stale' : response.calculationFreshness.status === 'missing' ? 'unknown' : 'ready',
+              statusLabel: response.calculationFreshness.status === 'stale' ? '预警已过期' : '预警待计算',
+              severity: response.summary.openAlertCount > 0 ? 'attention' : 'normal', active: response.calculationFreshness.status === 'current' && response.summary.openAlertCount > 0,
+            },
+            {
+              id: 'lowest-balance', label: '最低库存', value: response.summary.lowestBalanceQtyTon === null ? '待确认' : `${ton(response.summary.lowestBalanceQtyTon)} 吨`,
+              description: '来自当前供需快照的最低预测库存余额',
+              state: response.summary.lowestBalanceQtyTon === null ? 'unknown' : 'ready', statusLabel: '待确认',
+              severity: response.summary.lowestBalanceQtyTon !== null && response.summary.lowestBalanceQtyTon < 0 ? 'warning' : 'info', active: response.summary.lowestBalanceQtyTon !== null,
+            },
+          ]}
+        />
+        <Panel title="供需明细表" titleHint="表头上层是日期段，下层是指标和单位。期初库存加预计入仓、减需求合计，形成预计期末库存；未接管计划是尚未被订单覆盖的计划需求。空值表示资料待确认，不等于零。" hint={`共 ${response.summary.comboCount} 个仓库 × SKU 组合，本页 ${response.items.length} 条记录；快照至 ${new Date(response.readAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}`}>
+        {records.length ? <>{allGroupKeys.length > 0 ? <PageActions><Button disabled={!allGroupKeys.length} onClick={() => setCollapsedGroupKeys(new Set(allGroupKeys))}>全部折叠</Button><Button disabled={!collapsedGroupKeys.size} onClick={() => setCollapsedGroupKeys(new Set())}>全部展开</Button></PageActions> : null}<DataTable ariaLabel="供需明细表" rows={records} columns={columns} columnSettings={effectiveColumnSettings} onColumnResize={(key, pixelWidth) => setColumnSettings((current) => ({ ...current, columns: { ...current.columns, [key]: { ...current.columns?.[key], pixelWidth } } }))} controlMode sort={displaySort} onSort={(field) => updateQuery({ sort: nextTableSort(displaySort, field) as SupplyDemandSort[] })} controlSummary={<div className="supply-demand-table-controls"><Button aria-expanded={sortExpanded} onClick={() => setSortExpanded((value) => !value)}>{JSON.stringify(query.sort) === JSON.stringify(defaultSort) ? '断货优先' : query.sort.length ? `自定义排序 · ${query.sort.length}` : '默认顺序'}</Button>{sortExpanded ? <TableControlSummary sortLabel="默认风险优先" sortChips={createTableSortChips(displaySort, columns, (field) => updateQuery({ sort: removeTableSort(displaySort, field) }))} onSortReorder={(from, to) => updateQuery({ sort: moveTableSort(displaySort, from, to) })} filters={filterChips} /> : filterChips.length ? <div className="supply-demand-filter-chips">{filterChips.map((chip) => <Button key={chip.key} onClick={chip.onClear} aria-label={`移除筛选：${chip.label}`} icon={<X size={12} />}>{chip.label}</Button>)}</div> : null}</div>} rowGroupPath={(row) => {
           const item = (row as TableRecord).__item
           return item.groupPath.map((segment, index) => {
             const key = item.groupPath.slice(0, index + 1).join('\u001f')
@@ -649,13 +727,13 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
           })
         }} collapsedGroupKeys={collapsedGroupKeys} onToggleGroup={(key) => setCollapsedGroupKeys((current) => { const next = new Set(current); if (next.has(key)) next.delete(key); else next.add(key); return next })} horizontalWindow virtualRows={{ height: 640 }} onRowClick={(row) => void openDetail((row as TableRecord).__item)} /></> : <EmptyState title="当前筛选没有供需记录" message="可清除筛选，或选择包含无记录组合检查启用的仓库和产品范围。" />}
         <div className="supply-demand-pagination"><span>第 {response.page} / {response.pageCount || 1} 页，共 {response.totalRecords} 条</span><PageActions><Button disabled={!response.previousCursor || loading} onClick={() => updateQuery({ cursor: response.previousCursor ?? undefined }, false)}>上一页</Button><Button disabled={!response.nextCursor || loading} onClick={() => updateQuery({ cursor: response.nextCursor ?? undefined }, false)}>下一页</Button></PageActions></div>
-      </Panel> : null}
+      </Panel></> : null}
     </Stack></section>
   )
 
   return <>
     {embedded ? body : <Page title="供需明细表">{body}</Page>}
-    <TableColumnSettings open={columnDialog} onClose={() => setColumnDialog(false)} columns={columns.map((column) => ({ key: column.key, label: column.title, group: column.groupTitle, required: column.required, pinned: column.pinned, pixelWidth: defaultTableColumnWidth(column) }))} value={columnSettings} onChange={setColumnSettings} />
+    <TableColumnSettings open={columnDialog} onClose={() => setColumnDialog(false)} columns={columns.map((column) => ({ key: column.key, label: column.title, group: column.groupTitle, required: column.required, pinned: column.pinned, pixelWidth: defaultTableColumnWidth(column) }))} value={effectiveColumnSettings} onChange={(next) => { if (next.columns && Object.keys(next.columns).length === 0) setColumnDefaults('all'); setColumnSettings(next) }} />
     <Modal title="个人命名视图" open={viewDialog} onClose={() => { setViewDialog(false); setRenamingViewId(null); setSaveRelativeRange(false) }}><Stack><p className="muted">仅保存在此浏览器，按当前账号隔离；不保存业务结果。重命名只会改名称，不会覆盖已保存的查询条件。</p><Field label="视图名称" value={viewName} onChange={setViewName} maxLength={40} placeholder="例如：南沙仓本月风险" />{!renamingViewId ? <SwitchField label="按相对日期保存" checked={saveRelativeRange} onCheckedChange={setSaveRelativeRange} /> : null}{saveRelativeRange ? <p className="muted">打开时将按今天偏移恢复观察范围。</p> : null}<ModalActions align="end"><Button onClick={restoreBuiltinView}>恢复内置视图</Button><Button icon={<Save size={15} />} disabled={!viewName.trim()} onClick={saveView}>{renamingViewId ? '保存重命名' : '保存当前视图'}</Button></ModalActions>{views.length ? <div className="supply-demand-view-list">{views.map((view) => <div key={view.id}><strong>{view.name}{view.isDefault ? '（默认）' : ''}</strong><span>{view.state.layout === 'wide' ? '横向对比' : '日期明细'} · {view.state.mode}{view.relativeRange ? ' · 相对日期' : ''}</span><PageActions><Button onClick={() => loadView(view)}>打开</Button><Button onClick={() => { setRenamingViewId(view.id); setViewName(view.name); setSaveRelativeRange(false) }}>重命名</Button><Button onClick={() => setViews((current) => current.map((entry) => ({ ...entry, isDefault: entry.id === view.id ? !view.isDefault : false })))}>{view.isDefault ? '取消默认' : '设为默认'}</Button><Button variant="danger" icon={<X size={15} />} aria-label={`删除视图 ${view.name}`} onClick={() => setViews((current) => current.filter((entry) => entry.id !== view.id))}>删除</Button></PageActions></div>)}</div> : <EmptyState title="尚未保存个人视图" />}</Stack></Modal>
     <Modal title="导出供需明细" open={exportDialog} onClose={() => { if (!exportState.active) setExportDialog(false) }} hideCloseButton={exportState.active}><Stack><p className="muted">导出使用当前筛选快照；全部匹配不受当前页或分组折叠影响。CSV 将按日期明细布局输出。</p><SwitchField label="导出全部字段" checked={exportAllFields} onCheckedChange={setExportAllFields} />{exportState.active ? <p role="status">正在接收导出数据：{Math.ceil(exportState.received / 1024)} KB</p> : null}{exportState.error ? <ErrorState title="导出失败" message={exportState.error} /> : null}<ModalActions align="end">{exportState.active ? <Button variant="danger" onClick={() => exportState.controller?.abort()}>取消导出</Button> : <><Button onClick={() => void runExport('csv', 'page')}>本页 CSV</Button><Button onClick={() => void runExport('xlsx', 'page')}>本页 Excel</Button><Button onClick={() => void runExport('csv', 'all')}>全部匹配 CSV</Button><Button variant="primary" onClick={() => void runExport('xlsx', 'all')}>全部匹配 Excel</Button></>}</ModalActions></Stack></Modal>
     <Modal title="供需与预警明细" open={Boolean(detail)} onClose={closeDetail}>{detail ? <Stack>

@@ -9,6 +9,7 @@ import { Button, IconButton } from '@trada/ui/controls'
 import { Checkbox } from '@trada/ui/checkbox'
 import { SearchField, SelectField } from '@trada/ui/form'
 import { HelpTip, Modal, ModalActions, Page, Section, useConfirmDialog } from '@trada/ui/surfaces'
+import { DynamicSummary, type DynamicSummaryItem } from '@trada/ui/dynamicSummary'
 import { EmptyState, ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
 import { TableEmptyState } from '@trada/ui/table'
 
@@ -533,6 +534,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
   const [accountTypeFilter, setAccountTypeFilter] = useState<'all' | AccountType>('all')
   const [moduleFilter, setModuleFilter] = useState<ModuleFilter>('all')
   const [isLoading, setIsLoading] = useState(true)
+  const [accountsLoadFailed, setAccountsLoadFailed] = useState(false)
   const [error, setError] = useState('')
   const [showDiagnostics, setShowDiagnostics] = useState(false)
   const [createAccountOpen, setCreateAccountOpen] = useState(false)
@@ -561,7 +563,9 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
       try {
         const response = await listAccounts()
         setAccounts(response.accounts)
+        setAccountsLoadFailed(false)
       } catch (requestError) {
+        setAccountsLoadFailed(true)
         setError(requestError instanceof Error ? requestError.message : '无法加载账号')
       } finally {
         setIsLoading(false)
@@ -936,6 +940,24 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
   }
 
   const canCreateAccount = newUsername.trim().length >= 2 && !isCreating
+  const accountSummaryItems = useMemo<DynamicSummaryItem[]>(() => {
+    const state = isLoading ? 'loading' : accountsLoadFailed ? 'error' : 'ready'
+    const activeCount = accounts.filter((account) => account.status === 'active').length
+    const disabledCount = accounts.length - activeCount
+    const mustChangePasswordCount = accounts.filter((account) => account.mustChangePassword).length
+    const platformAdminCount = accounts.filter((account) => account.isPlatformAdmin).length
+    const enabledGrantCount = accounts.filter((account) => account.status === 'active').reduce((count, account) => count + (account.isPlatformAdmin
+      ? MODULE_KEYS.length
+      : account.grants.filter((grant) => grant.enabled).length), 0)
+    return [
+      { id: 'active-accounts', label: '启用账号', value: `${activeCount} 个`, state, active: activeCount > 0, priority: 1 },
+      { id: 'disabled-accounts', label: '已停用账号', value: `${disabledCount} 个`, severity: 'normal', state, active: disabledCount > 0, priority: 2 },
+      { id: 'password-changes', label: '需修改密码', value: `${mustChangePasswordCount} 个`, severity: mustChangePasswordCount ? 'attention' : 'normal', state, active: mustChangePasswordCount > 0, priority: 3 },
+      { id: 'platform-admins', label: '平台管理员', value: `${platformAdminCount} 个`, state, active: platformAdminCount > 0, priority: 4 },
+      { id: 'enabled-app-access', label: '已开通 App 访问', value: `${enabledGrantCount} 项`, state, active: enabledGrantCount > 0, priority: 5 },
+      { id: 'unsaved-account-detail', label: '当前编辑', value: hasUnsavedDetailChanges ? '有待保存修改' : '已保存', severity: hasUnsavedDetailChanges ? 'attention' : 'normal', state, active: hasUnsavedDetailChanges, priority: 6 },
+    ]
+  }, [accounts, hasUnsavedDetailChanges, isLoading, accountsLoadFailed])
 
   return (
     <Page
@@ -970,6 +992,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
     >
 
       <ToastMessage value={createMessage} />
+      <DynamicSummary defaultVisibleCount={5} items={accountSummaryItems} preferenceKey="user-permissions" scopeLabel="全部账号" title="账号与访问摘要" />
       <p className="summary-copy account-permission-guide">先管理账号与 App 开通，再按 App 配置业务角色、功能权限和数据范围。平台管理员管理全部 App；普通账号在各 App 的角色独立生效。</p>
 
       <section className="filters-bar" aria-label="账号筛选">

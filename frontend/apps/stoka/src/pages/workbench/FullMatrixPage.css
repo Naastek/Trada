@@ -1,0 +1,171 @@
+/* Keep compact matrix geometry local: coverage cards also use cell class names. */
+.full-matrix-page .full-matrix-table {
+  table-layout: fixed;
+  width: max(100%, calc(164px + var(--matrix-period-count) * 160px));
+  min-width: 0;
+}
+
+.full-matrix-page .full-matrix-table :is(th, td) {
+  padding: 4px;
+}
+
+.full-matrix-page .full-matrix-table .full-matrix-sticky--identity {
+  width: 164px;
+  min-width: 164px;
+  padding: 6px 8px;
+}
+
+.full-matrix-page .full-matrix-table .full-matrix-period-heading,
+.full-matrix-page .full-matrix-table .full-matrix-period-status {
+  min-width: 142px;
+  padding: 4px 6px;
+  height: auto;
+}
+
+.full-matrix-dimension-filters {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.full-matrix-page .full-matrix-table .full-matrix-dimension-filters .choice-select-trigger {
+  min-height: 28px;
+  padding: 3px 6px;
+}
+
+.full-matrix-page .full-matrix-table .full-matrix-dimension-filters span {
+  margin-top: 0;
+}
+
+.full-matrix-page .full-matrix-table .full-matrix-dimension__warehouse {
+  font-size: 14px;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.full-matrix-page .full-matrix-table .full-matrix-dimension__product {
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  font-size: 12px;
+}
+
+.full-matrix-page .full-matrix-table .full-matrix-cell {
+  min-height: 0;
+  padding: 6px 8px;
+  gap: 3px;
+  box-shadow: none;
+}
+
+.full-matrix-page .full-matrix-table .full-matrix-cell__headline {
+  min-height: 18px;
+  align-items: center;
+}
+
+.full-matrix-page .full-matrix-table .full-matrix-cell__value {
+  min-height: 0;
+  font-size: 14px;
+  line-height: 1.2;
+}
+
+.full-matrix-page .full-matrix-cell__headline .formula-value__content {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.full-matrix-page .full-matrix-table .full-matrix-cell__unit {
+  margin: 0;
+  font-size: 10px;
+}
+
+.full-matrix-page .full-matrix-table .full-matrix-cell__row {
+  font-size: 12px;
+  line-height: 1.2;
+  align-items: center;
+}
+
+.full-matrix-page .full-matrix-table .full-matrix-cell__ending {
+  margin-top: 2px;
+  padding-top: 3px;
+}
+
+.full-matrix-page .full-matrix-table .full-matrix-cell__ending .formula-value__content {
+  font-size: 20px;
+  line-height: 1.1;
+}
+
+.full-matrix-page .full-matrix-table .full-matrix-cell__footer {
+  min-height: 18px;
+  margin-top: 0;
+  gap: 3px;
+}
+
+.full-matrix-page .full-matrix-table .full-matrix-cell__stockout {
+  min-height: 18px;
+  padding: 2px 4px;
+}
+
+/* Signed quantity chips use independent inks; the card still communicates risk. */
+.full-matrix-page .formula-value.full-matrix-cell__flow {
+  --matrix-flow-ink: var(--color-text-secondary);
+  border: 1px solid color-mix(in srgb, var(--matrix-flow-ink) 24%, transparent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--matrix-flow-ink) 8%, transparent);
+  padding: 1px 5px;
+  min-width: 45px;
+  text-align: right;
+}
+
+.full-matrix-page .full-matrix-cell__flow--out {
+  --matrix-flow-ink: var(--color-warning);
+}
+
+.full-matrix-page .full-matrix-cell__flow--in {
+  --matrix-flow-ink: var(--color-ok);
+}
+
+.full-matrix-page .full-matrix-cell--missing .full-matrix-cell__flow--out {
+  --matrix-flow-ink: #fff0cd;
+}
+
+.full-matrix-page .full-matrix-cell--missing .full-matrix-cell__flow--in {
+  --matrix-flow-ink: #d4ffe9;
+}
+
+.full-matrix-page .full-matrix-table .full-matrix-cell .full-matrix-cell__flow .formula-value__content,
+.full-matrix-page .full-matrix-table .full-matrix-cell .full-matrix-cell__flow .formula-value__content span {
+  color: var(--matrix-flow-ink);
+}
+
+.full-matrix-page .full-matrix-toolbar {
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.full-matrix-page .full-matrix-overview {
+  min-height: 0;
+}
+
+.full-matrix-page .full-matrix-overview__metric,
+.full-matrix-page .full-matrix-overview__range {
+  padding: 8px 12px;
+  gap: 3px;
+}
+
+.full-matrix-page .full-matrix-overview__metric strong {
+  font-size: 24px;
+}
+
+.full-matrix-page .full-matrix-legend {
+  min-height: 36px;
+  padding: 6px 12px;
+}
+
+.full-matrix-page .full-matrix-table .full-matrix-dimension__warehouse > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

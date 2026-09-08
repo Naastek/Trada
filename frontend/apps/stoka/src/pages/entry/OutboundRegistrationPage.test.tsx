@@ -452,9 +452,9 @@ describe('DemandOrderPage order workflow UI', () => {
 
     const headerActions = container.querySelector('.workspace-header .page-actions')
     expect(headerActions).not.toBeNull()
-    expect(screen.getByRole('group', { name: '计划与订单概览' })).toHaveClass('summary-strip--metrics')
-    expect(screen.getByRole('button', { name: /待出货订单/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /未来两周缺口/ })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: '计划与订单概览' })).toHaveClass('trada-dynamic-summary')
+    expect(screen.getByRole('button', { name: /^待出货订单/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /两周已知缺口/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /本周待出货/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /已选/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '操作客户' })).not.toBeInTheDocument()

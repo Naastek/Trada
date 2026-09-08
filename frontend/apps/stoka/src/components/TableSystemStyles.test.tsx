@@ -32,3 +32,29 @@ it('keeps controlled headers sticky after the application table styles load', ()
     style.remove()
   }
 })
+
+it('keeps the supply-demand resize handle and filter in the title row without changing sticky geometry', () => {
+  const style = document.createElement('style')
+  style.textContent = [
+    resolve(__dirname, 'tableEnhancements.css'),
+    resolve(__dirname, '../pages/workbench/SupplyDemandTablePage.css'),
+    resolve(__dirname, '../styles/tables.css'),
+    resolve(__dirname, '../styles/trada-redesign.css'),
+  ].map((file) => readFileSync(file, 'utf8')).join('\n')
+  document.head.append(style)
+  try {
+    render(<section className="supply-demand-workspace"><DataTable ariaLabel="供需表头布局回归" controlMode virtualRows={{ height: 640 }} rows={[{ id: 'row' }]} onColumnResize={() => {}} columns={[
+      { key: 'qty', title: '预计入仓', width: 'quantity', sortField: 'qty', filterControl: <span>筛选</span>, render: () => <button className="supply-demand-cell-action supply-demand-number">10</button> },
+    ]} /></section>)
+    const table = screen.getByRole('table', { name: '供需表头布局回归' })
+    const filter = within(table).getByRole('button', { name: '预计入仓筛选' })
+    const resize = within(table).getByRole('separator', { name: '调整预计入仓列宽' })
+    expect(getComputedStyle(filter).gridRow).toBe('1')
+    expect(getComputedStyle(filter).gridColumn).toBe('2')
+    expect(getComputedStyle(resize).gridRow).toBe('1')
+    expect(getComputedStyle(resize).gridColumn).toBe('3')
+    expect(getComputedStyle(table.querySelector('thead')!).position).toBe('sticky')
+    expect(getComputedStyle(table.querySelector('thead')!).top).toBe('0px')
+    expect(getComputedStyle(within(table).getByRole('button', { name: '10' })).textAlign).toBe('right')
+  } finally { style.remove() }
+})

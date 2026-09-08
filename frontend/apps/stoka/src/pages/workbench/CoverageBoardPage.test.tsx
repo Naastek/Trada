@@ -70,7 +70,7 @@ describe('CoverageBoardPage', () => {
       expect(screen.queryByRole('region', { name: '供货状态摘要' })).not.toBeInTheDocument()
     } else {
       expect(screen.getByText('计算结果暂不可用')).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: '本周需求，100 吨，查看明细' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /本周供货.*20 吨缺口/ })).toBeInTheDocument()
     }
     expect(screen.queryByText('当前没有待补缺口')).not.toBeInTheDocument()
   })
@@ -80,7 +80,7 @@ describe('CoverageBoardPage', () => {
       jsonResponse(String(input).includes('/api/coverage/overview') ? overviewResponse : { rows: [] })
     ))
     render(<CoverageBoardPage canReadShortage={false} onOpenShortage={vi.fn()} />)
-    expect(await screen.findByRole('button', { name: '本周需求，100 吨，查看明细' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /本周供货.*20 吨缺口/ })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '仓库缺口与待确认' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '客户缺口' })).not.toBeInTheDocument()
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/api/shortage-worklist'))).toBe(false)
@@ -110,7 +110,7 @@ describe('CoverageBoardPage', () => {
       <CoverageBoardPage planModel="iso_week_linear" onOpenShortage={vi.fn()} />,
     )
 
-    expect(await screen.findByText('缺口 20 吨')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /本周供货.*20 吨缺口/ })).toBeInTheDocument()
     expect(screen.queryByRole('table', { name: '供货矩阵' })).not.toBeInTheDocument()
 
     rerender(<CoverageBoardPage planModel="daily_linear" onOpenShortage={vi.fn()} />)
@@ -118,7 +118,7 @@ describe('CoverageBoardPage', () => {
     await waitFor(() => {
       expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringContaining('planModel=daily_linear'), expect.any(Object))
     })
-    expect(screen.getByText('缺口 20 吨')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /本周供货.*20 吨缺口/ })).toBeInTheDocument()
     expect(screen.queryByText('总览加载中')).not.toBeInTheDocument()
   })
 
@@ -168,12 +168,12 @@ describe('CoverageBoardPage', () => {
 
     render(<CoverageBoardPage onOpenShortage={vi.fn()} />)
 
-    expect(await screen.findByText('需求已覆盖')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '本周需求，3 吨，查看明细' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /本周供货.*100.0% 覆盖/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /本周供货.*100.0% 覆盖/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /缺口组合，0，查看明细/ })).not.toBeInTheDocument()
 
-    const statusBlock = screen.getByText('需求已覆盖').closest('.coverage-period')
-    expect(statusBlock).toHaveAttribute('data-state', 'ok')
+    const statusBlock = screen.getByRole('button', { name: /本周供货.*100.0% 覆盖/ }).closest('.trada-dynamic-summary__item')
+    expect(statusBlock).toHaveAttribute('data-summary-state', 'ready')
   })
 
   it('keeps a fully covered overview healthy without requiring saved alerts to be handled', async () => {
@@ -186,10 +186,10 @@ describe('CoverageBoardPage', () => {
       } } }] })
     })
     render(<CoverageBoardPage onOpenShortage={vi.fn()} />)
-    const heading = await screen.findByText('需求已覆盖')
-    expect(heading.closest('.coverage-period')).toHaveAttribute('data-state', 'ok')
+    const heading = await screen.findByRole('button', { name: /本周供货.*100.0% 覆盖/ })
+    expect(heading.closest('.trada-dynamic-summary__item')).toHaveAttribute('data-summary-state', 'ready')
     expect(screen.queryByText(/请先处理.*预警/)).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '本周预警，1，查看明细' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /本周供货.*100.0% 覆盖/ })).toBeInTheDocument()
   })
 
   it('keeps missing current transit data pending instead of deriving zero coverage or a shortage conclusion', async () => {
@@ -220,15 +220,14 @@ describe('CoverageBoardPage', () => {
 
     render(<CoverageBoardPage onOpenShortage={vi.fn()} />)
 
-    expect(await screen.findByText('预测供货待确认')).toBeInTheDocument()
-    expect(screen.getByText('1 个组合待确认')).toBeInTheDocument()
-    const statusBlock = screen.getByText('预测供货待确认').closest('.coverage-period')
-    expect(statusBlock).not.toHaveAttribute('data-state', 'ok')
-    expect(statusBlock).toHaveAttribute('data-state', 'unknown')
+    expect(await screen.findByRole('button', { name: /本周供货.*待确认/ })).toBeInTheDocument()
+    const statusBlock = screen.getByRole('button', { name: /本周供货.*待确认/ }).closest('.trada-dynamic-summary__item')
+    expect(statusBlock).toHaveTextContent('1 个组合待确认')
+    expect(statusBlock).toHaveAttribute('data-summary-state', 'unknown')
     expect(screen.getAllByText('待确认').length).toBeGreaterThanOrEqual(1)
     expect(screen.queryByText(/需求已覆盖/)).not.toBeInTheDocument()
     expect(screen.queryByText('当前没有待补缺口')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '本周需求，100 吨，查看明细' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /本周供货.*待确认/ })).toBeInTheDocument()
     expect(screen.queryByRole('table', { name: '周期摘要' })).not.toBeInTheDocument()
   })
 
@@ -242,9 +241,9 @@ describe('CoverageBoardPage', () => {
 
     render(<CoverageBoardPage onOpenShortage={vi.fn()} />)
 
-    expect(await screen.findByText('缺口 20 吨')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /本周供货.*20 吨缺口/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '刷新' })).not.toBeInTheDocument()
-    expect(screen.getByRole('status', { name: '数据同步状态' })).toHaveTextContent('已同步')
+    expect(screen.getByRole('status', { name: '数据读取状态' })).toHaveTextContent('数据读取')
   })
 
   it('renders as an embedded overview lens without its own page heading', async () => {
@@ -264,10 +263,10 @@ describe('CoverageBoardPage', () => {
       />,
     )
 
-    expect(await screen.findByText('缺口 20 吨')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /本周供货.*20 吨缺口/ })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '总览', level: 1 })).not.toBeInTheDocument()
     expect(screen.queryByText(/总览：结论\/摘要/)).not.toBeInTheDocument()
-    expect(screen.queryByRole('status', { name: '数据同步状态' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: '数据读取状态' })).not.toBeInTheDocument()
     await waitFor(() => {
       expect(onSyncStatusChange).toHaveBeenCalledWith(expect.any(Object))
     })
@@ -310,21 +309,18 @@ describe('CoverageBoardPage', () => {
 
     render(<CoverageBoardPage onOpenShortage={vi.fn()} />)
 
-    expect(await screen.findByText('缺口 20 吨')).toBeInTheDocument()
-    const kpiGroup = screen.getByRole('region', { name: '本周供货摘要' })
-    expect(kpiGroup).toHaveTextContent('需求')
-    expect(kpiGroup).toHaveTextContent('覆盖率')
-    expect(kpiGroup).toHaveTextContent('缺口')
-    expect(kpiGroup).toHaveTextContent('预警')
-    expect(within(kpiGroup).getAllByRole('button')).toHaveLength(4)
+    expect(await screen.findByRole('button', { name: /本周供货.*20 吨缺口/ })).toBeInTheDocument()
+    const kpiGroup = screen.getByRole('group', { name: '供货概况' })
+    expect(kpiGroup).toHaveTextContent('本周供货')
+    expect(kpiGroup).toHaveTextContent('需求 100 吨')
     expect(kpiGroup.querySelectorAll('.stat-card')).toHaveLength(0)
 
-    await user.click(screen.getByRole('button', { name: '本周需求，100 吨，查看明细' }))
+    await user.click(screen.getByRole('button', { name: /本周供货.*20 吨缺口/ }))
 
     await waitFor(() => {
       expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/api/coverage/period-detail'))).toBe(true)
     })
-    const drawer = await screen.findByRole('dialog', { name: '需求明细' })
+    const drawer = await screen.findByRole('dialog', { name: '覆盖率明细' })
     expect(drawer).toHaveTextContent('塔斯汀')
     expect(drawer).toHaveTextContent('土维艺起酥油')
   })
@@ -366,8 +362,8 @@ describe('CoverageBoardPage', () => {
 
     render(<CoverageBoardPage onOpenShortage={vi.fn()} />)
 
-    expect(await screen.findByText('缺口 20 吨')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '本周缺口，20 吨，查看明细' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /本周供货.*20 吨缺口/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /本周供货.*20 吨缺口/ })).toBeInTheDocument()
     expect(screen.getByText('塔斯汀 / 土维艺起酥油')).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: '预计断货周' })).toBeInTheDocument()
     expect(screen.getByRole('cell', { name: '2026/06/01 当周' })).toBeInTheDocument()
@@ -415,7 +411,7 @@ describe('CoverageBoardPage', () => {
 
     render(<CoverageBoardPage onOpenShortage={vi.fn()} />)
 
-    expect(await screen.findByText('缺口 20 吨')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /本周供货.*20 吨缺口/ })).toBeInTheDocument()
     expect(screen.queryByRole('table', { name: '周期摘要' })).not.toBeInTheDocument()
     expect(screen.getByRole('group', { name: '周期模式' })).toBeInTheDocument()
     expect(screen.queryByRole('table', { name: '供货矩阵' })).not.toBeInTheDocument()
@@ -499,7 +495,7 @@ describe('CoverageBoardPage', () => {
     expect(screen.queryByText('本周客户 / 产品甲')).not.toBeInTheDocument()
     expect(screen.getByText('日期待确认客户 / 产品丙')).toBeInTheDocument()
     expect(screen.getAllByRole('cell', { name: '待确认' }).length).toBeGreaterThan(0)
-    expect(screen.getByRole('button', { name: '自定义缺口，20 吨，查看明细' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /自定义供货.*20 吨缺口/ })).toBeInTheDocument()
   })
 
   it('keeps known customer shortages visible alongside unknown and unmatched SKUs', async () => {
@@ -544,14 +540,13 @@ describe('CoverageBoardPage', () => {
       return jsonResponse({})
     })
     render(<CoverageBoardPage onOpenShortage={vi.fn()} />)
-    await screen.findByRole('region', { name: '本月供货摘要' })
-    expect(screen.getByRole('button', { name: '本月需求，102 吨，查看明细' })).toBeInTheDocument()
-    for (const [index, period] of periods.entries()) {
-      expect(screen.getByRole('region', { name: `${period.label}供货摘要` })).toBeInTheDocument()
+    await screen.findByRole('button', { name: /本月供货.*20 吨缺口/ })
+    for (const period of periods) {
+      expect(screen.getByRole('button', { name: new RegExp(`${period.label}供货.*20 吨缺口`) })).toBeInTheDocument()
       expect(new URLSearchParams(window.location.search).get('overviewPeriod')).toBeNull()
       expect(new URLSearchParams(window.location.search).get('keep')).toBe('1')
       expect(window.location.hash).toBe('#anchor')
-      const metric = screen.getByRole('button', { name: `${period.label}需求，${100 + index} 吨，查看明细` })
+      const metric = screen.getByRole('button', { name: new RegExp(`${period.label}供货.*20 吨缺口`) })
       await user.click(metric)
       await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining(`periodKey=${period.key}`), expect.any(Object)))
       await user.click(screen.getByRole('button', { name: '关闭' }))

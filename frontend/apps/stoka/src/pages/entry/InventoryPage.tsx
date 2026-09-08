@@ -26,7 +26,6 @@ import {
   PageActions,
   Panel,
   Stack,
-  SummaryStrip,
   SearchField,
   SelectField,
   TableControlSummary,
@@ -43,6 +42,7 @@ import { isDateFilterActive, isNumberFilterActive } from '../../tableColumnFilte
 import { createTableSortChips, moveTableSort, nextTableSort, removeTableSort, sameTableSortStack, tableSortLabelFromColumns } from '../../tableControls'
 import { Badge } from '../../components/Badge'
 import { useConfirmDialog } from '@trada/ui/surfaces'
+import { DynamicSummary } from '@trada/ui/dynamicSummary'
 import { parseNumeric12Scale3Text } from '../../businessInputValidation'
 import { pruneSelection, toggleAllSelection, toggleSelection } from '../../demandBulkSelection'
 import { InventoryTransitImportModal } from './InventoryTransitImportModal'
@@ -842,9 +842,18 @@ export function InventoryPage({
   const inventoryAttentionDescription = inventoryAttention.total > 0
     ? `${inventoryAttention.missingCount} 组未建记录，${inventoryAttention.staleCount} 组待确认，${inventoryAttention.exceptionCount} 组异常`
     : '筛选范围内库存记录齐全'
-  const inventoryAttentionTone = inventoryAttention.exceptionCount > 0
-    ? 'danger'
-    : inventoryAttention.total > 0 ? 'warn' : 'ok'
+  const thisWeekTransit = useMemo(() => {
+    const today = todayLocalDate()
+    const end = new Date(`${today}T00:00:00.000Z`)
+    end.setUTCDate(end.getUTCDate() + (7 - (end.getUTCDay() || 7)))
+    const weekEnd = end.toISOString().slice(0, 10)
+    const rows = data.shipments.filter((row) => row.available_date >= today && row.available_date <= weekEnd)
+    return {
+      weekEnd,
+      count: new Set(rows.map((row) => row.id)).size,
+      qtyTon: rows.reduce((total, row) => total + n(row.quantity_ton), 0),
+    }
+  }, [data.shipments])
 
   useEffect(() => {
     setSelectedInventoryKeys((current) => pruneSelection(current, inventoryRows.map((row) => row.key)))
@@ -1180,26 +1189,43 @@ export function InventoryPage({
     >
       {inventoryView === 'dynamic' ? <Suspense fallback={<LoadingState message="正在打开动态库存…" />}><DynamicInventoryPanel data={data} planModel={planModel} /></Suspense> : <Stack>
         {canReadInventory ? <>
-        <SummaryStrip
-          label="库存录入概览"
+        <DynamicSummary
+          preferenceKey="inventory-transit"
+          title="库存与在途概览"
+          defaultVisibleCount={5}
           items={[
             {
-              key: 'attention',
+              id: 'inventory-attention',
               label: '待确认项',
               value: inventoryAttention.total,
-              tone: inventoryAttentionTone === 'warn' ? 'warning' : inventoryAttentionTone,
-              note: inventoryAttentionDescription,
+              description: inventoryAttentionDescription,
               icon: <AlertTriangle size={14} aria-hidden="true" />,
+              severity: inventoryAttention.exceptionCount > 0 ? 'critical' : 'attention',
+              state: inventoryAttention.exceptionCount > 0 ? 'error' : inventoryAttention.missingCount > 0 ? 'unknown' : inventoryAttention.staleCount > 0 ? 'stale' : 'ready',
+              statusLabel: inventoryAttention.exceptionCount > 0 ? '异常' : inventoryAttention.missingCount > 0 ? '待确认' : inventoryAttention.staleCount > 0 ? '已过期' : undefined,
+              active: inventoryAttention.total > 0,
               onClick: () => scrollToSection('inventory-table-panel'),
             },
             {
-              key: 'on-hand',
+              id: 'current-inventory',
               label: '当前库存',
               value: `${ton(tableInventoryTotals.onHandQtyTon)} 吨`,
-              note: `可用 ${ton(tableInventoryTotals.unallocatedQtyTon)} 吨；已分配 ${ton(tableInventoryTotals.allocatedQtyTon)} 吨；冻结 ${ton(tableInventoryTotals.frozenQtyTon)} 吨`,
+              description: `可用 ${ton(tableInventoryTotals.unallocatedQtyTon)} 吨，已分配 ${ton(tableInventoryTotals.allocatedQtyTon)} 吨，冻结 ${ton(tableInventoryTotals.frozenQtyTon)} 吨`,
               icon: <Warehouse size={14} aria-hidden="true" />,
+              severity: 'info',
+              active: tableInventoryTotals.onHandQtyTon > 0,
               onClick: () => scrollToSection('inventory-table-panel'),
             },
+            ...(canReadTransit ? [{
+              id: 'this-week-inbound-plan',
+              label: '本周预计入仓',
+              value: `${ton(thisWeekTransit.qtyTon)} 吨`,
+              description: `${thisWeekTransit.count} 条在途计划，按计划可用日统计，截至 ${displayDate(thisWeekTransit.weekEnd)}；不代表船舶数量`,
+              icon: <CalendarDays size={14} aria-hidden="true" />,
+              severity: 'attention' as const,
+              active: thisWeekTransit.count > 0,
+              onClick: () => scrollToSection('transit-schedule-panel'),
+            }] : []),
           ]}
         />
         <Message value={message} />

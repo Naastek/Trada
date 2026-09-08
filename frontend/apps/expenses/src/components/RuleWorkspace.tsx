@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Button, TextAction } from '@trada/ui/controls'
 import { CheckboxField, SelectField } from '@trada/ui/form'
 import { HelpTip, useConfirmDialog } from '@trada/ui/surfaces'
+import { DynamicSummary, type DynamicSummaryItem } from '@trada/ui/dynamicSummary'
 import { EmptyState, ErrorState } from '@trada/ui/states'
 import { deleteItemType, isRuleWritePartialFailure, saveItemType, type ItemType, type RuleCategory } from '../api/client'
 
@@ -67,6 +68,13 @@ export function RuleWorkspace({ categories, itemTypes, onRefresh, onEditCategory
   const exactSelectedItem = itemTypes.find((item) => item.key === selectedKey) ?? null
   const selectedItem = draft?.originalKey === null ? null : exactSelectedItem
   const dirty = Boolean(draft && baselineDraft && !sameDraft(draft, baselineDraft))
+  const summaryItems: DynamicSummaryItem[] = [
+    { id: 'categories', label: '分类文件夹', value: `${categories.length} 个`, state: 'ready', active: categories.length > 0, priority: 1 },
+    { id: 'item-types', label: '开票项目', value: `${itemTypes.length} 项`, state: 'ready', active: itemTypes.length > 0, priority: 2 },
+    { id: 'custom-categories', label: '自定义分类', value: `${categories.filter((category) => category.is_custom).length} 个`, state: 'ready', active: categories.some((category) => category.is_custom), priority: 3 },
+    { id: 'context-sensitive', label: '按用途调整', value: `${itemTypes.filter((item) => item.context_sensitive).length} 项`, state: 'ready', active: itemTypes.some((item) => item.context_sensitive), priority: 4 },
+    { id: 'draft-status', label: '当前编辑', value: dirty ? '有待保存修改' : '已保存', severity: dirty ? 'attention' : 'normal', state: 'ready', active: dirty, priority: 5 },
+  ]
 
   function openDraft(nextDraft: Draft | null) {
     setDraft(nextDraft)
@@ -221,7 +229,7 @@ export function RuleWorkspace({ categories, itemTypes, onRefresh, onEditCategory
     }
   }
 
-  return <><div className="rule-workspace">
+  return <><DynamicSummary defaultVisibleCount={5} items={summaryItems} preferenceKey="rules" scopeLabel="当前有效规则" title="规则摘要" /><div className="rule-workspace">
     <aside className="rule-categories" aria-label="报销类目">
       <header><div><h2>分类文件夹</h2><span>{categories.length}</span></div></header>
       <label className="rule-search"><Search aria-hidden="true" size={15} /><input aria-label="搜索报销类目" placeholder="搜索类目" value={query} onChange={(event) => setQuery(event.target.value)} /></label>

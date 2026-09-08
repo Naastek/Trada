@@ -72,7 +72,7 @@ describe('InventoryPage', () => {
     render(<InventoryPage data={data} reload={async () => undefined} canUploadInventoryTransit />)
 
     expect(screen.getByRole('heading', { name: '库存与在途' })).toHaveClass('sr-only')
-    expect(screen.getByRole('group', { name: '库存录入概览' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: '库存与在途概览' })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: '库存有效日期' })).toBeInTheDocument()
     expect(screen.getByRole('row', { name: /上海仓.*土维艺起酥油.*2026\/09\/01.*2026\/09\/02/ })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '周度到港' })).toBeInTheDocument()
@@ -88,9 +88,9 @@ describe('InventoryPage', () => {
     installFetch()
     const fixture = { ...data, inventories: [{ ...data.inventories[0], available_qty_ton: '75.000' }] }
     render(<InventoryPage data={fixture} reload={async () => undefined} />)
-    const overview = screen.getByRole('group', { name: '库存录入概览' })
+    const overview = screen.getByRole('group', { name: '库存与在途概览' })
     expect(within(overview).getByRole('button', { name: /当前库存/ })).toHaveTextContent('100 吨')
-    expect(overview).toHaveTextContent('可用 75 吨；已分配 20 吨；冻结 5 吨')
+    expect(overview).toHaveTextContent('可用 75 吨')
     expect(within(overview).queryByRole('button', { name: /^可用库存|^账面库存/ })).not.toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: '冻结' })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: /可用库存/ })).toBeInTheDocument()
@@ -100,9 +100,18 @@ describe('InventoryPage', () => {
     installFetch()
     const fixture = { ...data, inventories: [{ ...data.inventories[0], available_qty_ton: '100.000', allocated_qty_ton: '0.000', frozen_qty_ton: '0.000' }] }
     render(<InventoryPage data={fixture} reload={async () => undefined} />)
-    const overview = screen.getByRole('group', { name: '库存录入概览' })
-    expect(within(overview).getAllByRole('button')).toHaveLength(2)
-    expect(overview).toHaveTextContent('可用 100 吨；已分配 0 吨；冻结 0 吨')
+    const overview = screen.getByRole('group', { name: '库存与在途概览' })
+    expect(overview.querySelectorAll('.trada-dynamic-summary__metric')).toHaveLength(3)
+    expect(overview).toHaveTextContent('可用 100 吨')
+  })
+
+  it('omits the inbound summary and its unavailable scroll action without transit permission', () => {
+    installFetch()
+    render(<InventoryPage data={data} reload={async () => undefined} canReadTransit={false} />)
+
+    const overview = screen.getByRole('group', { name: '库存与在途概览' })
+    expect(within(overview).queryByRole('button', { name: /本周预计入仓/ })).not.toBeInTheDocument()
+    expect(within(overview).queryByText('不适用')).not.toBeInTheDocument()
   })
 
   it('binds the combined file and fields to preview, invalidates the token, then confirms a full replacement', async () => {
@@ -153,7 +162,7 @@ describe('InventoryPage', () => {
     installFetch()
     render(<InventoryPage data={data} reload={async () => undefined} canEdit={false} canReadInventory={false} canReadTransit canUploadInventoryTransit={false} />)
 
-    expect(screen.queryByRole('group', { name: '库存录入概览' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: '库存与在途概览' })).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '周度到港' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '上传库存与在途' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '管理导入模板' })).not.toBeInTheDocument()

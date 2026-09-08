@@ -127,7 +127,7 @@ describe('Stoka Design Mode', () => {
     const toolbar = screen.getByRole('toolbar', { name: '工作台视角切换' })
     expect(within(toolbar).getByRole('tablist', { name: '工作台视角' })).toBeInTheDocument()
     await waitFor(() => {
-      expect(within(toolbar).getByRole('status', { name: '数据同步状态' })).toHaveTextContent('已同步')
+      expect(within(screen.getByRole('group', { name: '数据时效' })).getByRole('status', { name: '数据读取状态' })).toHaveTextContent('数据读取')
     })
     expect(screen.getByRole('tab', { name: '总览' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '矩阵' })).toHaveAttribute('aria-selected', 'true')
@@ -145,7 +145,7 @@ describe('Stoka Design Mode', () => {
     expect(screen.queryByRole('heading', { name: '总览', level: 1 })).not.toBeInTheDocument()
     expect(screen.queryByText(/总览：结论\/摘要/)).not.toBeInTheDocument()
     await waitFor(() => {
-      expect(within(screen.getByRole('toolbar', { name: '工作台视角切换' })).getByRole('status', { name: '数据同步状态' })).toHaveTextContent('已同步')
+      expect(within(screen.getByRole('group', { name: '数据时效' })).getByRole('status', { name: '数据读取状态' })).toHaveTextContent('数据读取')
     })
     expect((await screen.findAllByText(/黄油鸡排客户/)).length).toBeGreaterThan(0)
 

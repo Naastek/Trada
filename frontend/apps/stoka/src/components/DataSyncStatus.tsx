@@ -1,10 +1,6 @@
-import { RefreshCw } from 'lucide-react'
-
-function formatSyncTime(value: Date) {
-  const hours = String(value.getHours()).padStart(2, '0')
-  const minutes = String(value.getMinutes()).padStart(2, '0')
-  return `${hours}:${minutes}`
-}
+import { RefreshCw, Server } from 'lucide-react'
+import { dataFreshnessTime } from './dataFreshnessTime'
+import { FreshnessReadout } from './FreshnessReadout'
 
 export function DataSyncStatus({
   loading,
@@ -19,16 +15,16 @@ export function DataSyncStatus({
 }) {
   const failed = Boolean(error)
   const label = loading
-    ? '正在同步'
+    ? '数据读取中'
     : failed
-      ? '同步失败'
+      ? '数据读取失败'
       : lastSyncedAt
-        ? `已同步 ${formatSyncTime(lastSyncedAt)}`
-        : '等待同步'
+        ? `数据读取 ${dataFreshnessTime(lastSyncedAt)}`
+        : '等待读取数据'
 
   return (
     <span
-      aria-label="数据同步状态"
+      aria-label="数据读取状态"
       className={[
         'data-sync-status',
         loading ? 'data-sync-status--loading' : '',
@@ -36,13 +32,14 @@ export function DataSyncStatus({
       ].filter(Boolean).join(' ')}
       role="status"
     >
-      <span className="data-sync-status__dot" aria-hidden="true" />
-      <span>{label}</span>
+      <FreshnessReadout icon={<Server size={16} aria-hidden="true" />} label={label}
+        value={loading ? '读取中' : failed ? '失败' : lastSyncedAt ? dataFreshnessTime(lastSyncedAt) : '—'}
+        description={`后端数据：当前视角最近成功读取的时间（北京时间）。${label}`} />
       {failed ? (
         <button
-          aria-label="重新同步当前数据"
+          aria-label="重新读取当前数据"
           className="data-sync-status__retry"
-          title="重新同步当前数据"
+          title="重新读取当前数据"
           type="button"
           onClick={onRetry}
         >

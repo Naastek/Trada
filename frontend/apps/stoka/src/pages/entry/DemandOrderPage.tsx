@@ -12,7 +12,6 @@ import {
   Modal,
   Page,
   Stack,
-  SummaryStrip,
 } from '../../components/Primitives'
 import { PlanOrderComparisonPanel } from '../../components/PlanOrderComparisonPanel'
 import {
@@ -38,6 +37,7 @@ import { FeishuBitablePanel } from '../../components/FeishuBitablePanel'
 import { hasStokaPermission } from '../../navigation'
 import { ALL_CUSTOMERS_VALUE, DEFAULT_CUSTOMERS_VALUE } from '../../demandOrderQuery'
 import { isAllCustomersScope } from '../../demandOrderWorkspace'
+import { DynamicSummary } from '@trada/ui/dynamicSummary'
 import './planWorkspace.css'
 
 function focusSection(focus: DemandOrderFocus) {
@@ -159,43 +159,52 @@ export function DemandOrderPage({
   ]
   const summaryItems = [
     ...(canReadPlans ? [{
-      key: 'plans',
+      id: 'current-plans',
       label: '未过期计划',
       value: <>{summary.currentPlanCount.toLocaleString('zh-CN')}<small className="plan-metric-unit">条</small></>,
-      actionLabel: `未过期计划，${summary.currentPlanCount} 条，查看计划`,
-      note: `${isDefaultGroup ? '我的默认客户' : isAllCustomersScope(customerId) ? '全部客户' : selectedCustomer?.customer_name ?? '未选择客户'} · 不含历史计划`,
+      description: `${isDefaultGroup ? '我的默认客户' : isAllCustomersScope(customerId) ? '全部客户' : selectedCustomer?.customer_name ?? '未选择客户'}，不含历史计划`,
       icon: <ClipboardList size={14} aria-hidden="true" />,
+      severity: 'info' as const,
+      active: summary.currentPlanCount > 0,
       onClick: () => jumpTo('plans'),
     }] : []),
     ...(canReadOrders ? [{
-      key: 'orders',
+      id: 'upcoming-orders',
       label: '待出货订单',
       value: <>{ton(summary.upcomingOrderQtyTon)}<small className="plan-metric-unit">吨</small></>,
-      actionLabel: `待出货订单，${ton(summary.upcomingOrderQtyTon)} 吨，查看订单`,
-      note: `${summary.upcomingOrderCount} 条已发布订单 · 今天及以后`,
+      description: `${summary.upcomingOrderCount} 条已发布订单，今天及以后`,
       icon: <ReceiptText size={14} aria-hidden="true" />,
+      severity: 'attention' as const,
+      active: summary.upcomingOrderCount > 0,
       onClick: () => jumpTo('orders'),
     }, {
-      key: 'coverage',
-      label: '未来两周缺口',
-      value: summary.coverageUnknownCount > 0 && summary.riskShortageQtyTon === 0
-        ? '待确认'
-        : <>{summary.coverageUnknownCount > 0 ? '≥ ' : ''}{ton(summary.riskShortageQtyTon)}<small className="plan-metric-unit">吨</small></>,
-      actionLabel: `未来两周缺口，${summary.coverageUnknownCount > 0 ? '部分订单待确认，' : ''}${summary.riskShortageQtyTon > 0 ? `已知 ${ton(summary.riskShortageQtyTon)} 吨，` : ''}查看订单`,
-      tone: summary.riskCount > 0 ? 'danger' as const : 'neutral' as const,
-      note: summary.coverageUnknownCount > 0
-        ? `${summary.coverageUnknownCount} 条订单缺少覆盖结果 · 请更新计划预警`
-        : summary.nearTermOrderCount === 0 ? '未来两周无待出货订单' : `${summary.riskCount} 条订单有缺口 · 按已返回覆盖结果`,
+      id: 'two-week-known-shortage',
+      label: '两周已知缺口',
+      value: <>{ton(summary.riskShortageQtyTon)}<small className="plan-metric-unit">吨</small></>,
+      description: summary.nearTermOrderCount === 0 ? '未来两周无待出货订单' : `${summary.riskCount} 条订单有已知缺口`,
       icon: <AlertTriangle size={14} aria-hidden="true" />,
+      severity: summary.riskShortageQtyTon > 0 ? 'warning' as const : 'normal' as const,
+      active: summary.riskShortageQtyTon > 0,
       onClick: () => jumpTo('orders'),
     }, {
-      key: 'week',
+      id: 'coverage-pending',
+      label: '订单覆盖待确认',
+      value: summary.coverageUnknownCount,
+      description: summary.coverageUnknownCount > 0 ? `${summary.coverageUnknownCount} 条订单缺少覆盖结果，请更新计划预警` : '所有近期待出货订单已有覆盖结果',
+      icon: <AlertTriangle size={14} aria-hidden="true" />,
+      state: summary.coverageUnknownCount > 0 ? 'unknown' as const : 'ready' as const,
+      statusLabel: '待确认',
+      active: summary.coverageUnknownCount > 0,
+      priority: 2,
+      onClick: () => jumpTo('orders'),
+    }, {
+      id: 'this-week-orders',
       label: '本周待出货',
       value: <>{ton(summary.weekQtyTon)}<small className="plan-metric-unit">吨</small></>,
-      actionLabel: `本周待出货，${ton(summary.weekQtyTon)} 吨，查看订单`,
-      tone: summary.weekCount > 0 ? 'ok' as const : 'neutral' as const,
-      note: `${summary.weekCount} 条订单 · 截至 ${displayDate(summary.currentWeekEnd)}`,
+      description: `${summary.weekCount} 条订单，截至 ${displayDate(summary.currentWeekEnd)}`,
       icon: <CalendarCheck size={14} aria-hidden="true" />,
+      severity: 'attention' as const,
+      active: summary.weekCount > 0,
       onClick: () => jumpTo('orders'),
     }] : []),
   ]
@@ -220,7 +229,7 @@ export function DemandOrderPage({
           onOpenSettings={() => setShowFeishuSettings(true)}
         />
         {summaryItems.length > 0 ? (
-          <SummaryStrip label={summaryLabel} items={summaryItems} />
+          <DynamicSummary preferenceKey="plan-orders" title={summaryLabel} items={summaryItems} defaultVisibleCount={5} />
         ) : null}
         {customerId && !isAllCustomersScope(customerId) && !isDefaultGroup ? (
           <CollapsiblePanel

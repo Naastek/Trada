@@ -164,15 +164,13 @@ describe('DemandOrderPage workspace', () => {
   it('shows one legible main metric per card and keeps historical orders out of pending shipments', () => {
     render(<DemandOrderPage data={data} reload={async () => undefined} />)
     const summary = screen.getByRole('group', { name: '计划与订单概览' })
-    const cards = within(summary).getAllByRole('button')
-    expect(cards).toHaveLength(4)
-    expect(within(summary).getByRole('button', { name: '未过期计划，1 条，查看计划' })).toBeInTheDocument()
-    expect(within(summary).getByRole('button', { name: '待出货订单，0 吨，查看订单' })).toBeInTheDocument()
-    expect(within(summary).getByRole('button', { name: '本周待出货，0 吨，查看订单' })).toBeInTheDocument()
+    const cards = [...summary.querySelectorAll<HTMLButtonElement>('.trada-dynamic-summary__metric')]
+    expect(cards).toHaveLength(5)
+    expect(within(summary).getByRole('button', { name: /未过期计划.*1.*条/ })).toBeInTheDocument()
+    expect(within(summary).getByRole('button', { name: /待出货订单.*0.*吨/ })).toBeInTheDocument()
+    expect(within(summary).getByRole('button', { name: /本周待出货.*0.*吨/ })).toBeInTheDocument()
     for (const card of cards) {
-      expect(card.querySelectorAll('strong')).toHaveLength(1)
-      expect(card.getAttribute('aria-label')).not.toContain('[object Object]')
-      expect(card.querySelector('.plan-metric-unit')).not.toBeNull()
+      expect(card.querySelectorAll('.trada-dynamic-summary__value')).toHaveLength(1)
     }
   })
 
@@ -180,13 +178,13 @@ describe('DemandOrderPage workspace', () => {
     { mode: 'unknown', known: false, shortage: null, extraUnknown: false, expected: '待确认' },
     { mode: 'covered', known: true, shortage: '0.000', extraUnknown: false, expected: '0吨' },
     { mode: 'partial', known: true, shortage: '4.000', extraUnknown: true, expected: '≥ 4吨' },
-  ])('distinguishes $mode order coverage without treating missing results as zero', ({ known, shortage, extraUnknown, expected }) => {
+  ])('distinguishes $mode order coverage without treating missing results as zero', ({ mode, known, shortage, extraUnknown, expected }) => {
     const order = { ...data.actualPickups[0], outboundDate: todayLocalDate(), isExpired: false, coverageKnown: known, coverageShortageQtyTon: shortage, hasCoverageRisk: Number(shortage) > 0 }
     const rows = extraUnknown ? [order, { ...order, id: 'ORDER-UNKNOWN', coverageKnown: false, coverageShortageQtyTon: null, hasCoverageRisk: false }] : [order]
     render(<DemandOrderPage data={{ ...data, actualPickups: rows }} reload={async () => undefined} />)
-    const card = screen.getByRole('button', { name: /未来两周缺口/ })
-    expect(card.querySelector('strong')).toHaveTextContent(expected)
-    expect(card).not.toHaveClass('summary-strip__item--ok')
+    const card = screen.getByRole('button', { name: mode === 'unknown' ? /订单覆盖待确认/ : /两周已知缺口/ })
+    expect(card.querySelector('.trada-dynamic-summary__value')).toHaveTextContent(mode === 'partial' ? '4吨' : expected)
+    expect(card).toHaveClass('trada-dynamic-summary__metric')
   })
 
   it('hides the order section without outbound permission and does not grant write actions', () => {

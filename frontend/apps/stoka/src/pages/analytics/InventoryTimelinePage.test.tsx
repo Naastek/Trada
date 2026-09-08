@@ -88,7 +88,7 @@ describe('InventoryTimelinePage', () => {
     render(<InventoryTimelinePage data={data} initialContext={{ warehouseId: 'WH-001', productId: 'SKU-001', from: '2026-09-07', to: '2026-09-08' }} />)
 
     expect(await screen.findByText('缺少当前在途快照，预计到货及预测库存余额待确认')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /窗口入仓.*待确认/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /窗口预计入仓.*待确认/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /最早断货.*待确认/ })).toBeInTheDocument()
     expect(within(screen.getByRole('table', { name: '库存变更总表' })).getAllByText('待确认').length).toBeGreaterThan(0)
     expect(screen.queryByText('所选周期内预测库存余量未跌破 0')).not.toBeInTheDocument()
@@ -160,16 +160,40 @@ describe('InventoryTimelinePage', () => {
     )
 
     await waitFor(() => {
-      expect(screen.getByRole('status', { name: '数据同步状态' })).toHaveTextContent('同步失败')
+      expect(screen.getByRole('status', { name: '数据读取状态' })).toHaveTextContent('数据读取失败')
     })
     expect(screen.queryByRole('button', { name: '刷新' })).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: '重新同步当前数据' }))
+    await user.click(screen.getByRole('button', { name: '重新读取当前数据' }))
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledTimes(2)
-      expect(screen.getByRole('status', { name: '数据同步状态' })).toHaveTextContent('已同步')
+      expect(screen.getByRole('status', { name: '数据读取状态' })).toHaveTextContent('数据读取')
     })
+  })
+
+  it('clears old timeline evidence and marks every summary item failed after a refresh error', async () => {
+    let requestCount = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      requestCount += 1
+      if (requestCount === 1) return jsonResponse({
+        productId: 'SKU-001', customerId: null, warehouseId: null,
+        from: '2026-05-04', to: '2026-05-05', openingInventoryQtyTon: '32.000', openingInventoryWarning: null,
+        points: [{ date: '2026-05-04', customerOrderQtyTon: '8.000', inboundQtyTon: '0.000', inventoryBalanceQtyTon: '24.000' }],
+      })
+      return new Response(JSON.stringify({ message: '趋势加载失败' }), { status: 500, headers: { 'Content-Type': 'application/json' } })
+    })
+    const view = render(<InventoryTimelinePage data={data} initialContext={{ productId: 'SKU-001', from: '2026-05-04', to: '2026-05-05' }} />)
+    await screen.findByRole('button', { name: /期初库存.*32 吨/ })
+
+    view.rerender(<InventoryTimelinePage data={data} initialContext={{ productId: 'SKU-001', from: '2026-05-11', to: '2026-05-12' }} />)
+
+    await waitFor(() => expect(screen.getByRole('status', { name: '数据读取状态' })).toHaveTextContent('数据读取失败'))
+    const summary = screen.getByRole('group', { name: 'SKU 时间线摘要' })
+    await userEvent.setup().click(within(summary).getByRole('button', { name: /全部展开/ }))
+    expect(within(summary).getAllByText('读取失败')).toHaveLength(7)
+    expect(summary).not.toHaveTextContent('32 吨')
+    expect(summary).not.toHaveTextContent('8 吨')
   })
 
   it('keeps rendering an empty timeline when the trend response omits points', async () => {
@@ -357,13 +381,13 @@ describe('InventoryTimelinePage', () => {
       productId: 'SKU-001', customerId: null, warehouseId: null,
       from: '2026-06-01', to: '2026-06-08', openingInventoryQtyTon: '222.000', openingInventoryWarning: null, points: [],
     })) })
-    expect(await screen.findByRole('button', { name: '期初库存，222 吨，查看明细' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /期初库存.*222 吨/ })).toBeInTheDocument()
     await act(async () => { resolveFirst(jsonResponse({
       productId: 'SKU-001', customerId: null, warehouseId: null,
       from: '2026-06-01', to: '2026-06-08', openingInventoryQtyTon: '111.000', openingInventoryWarning: null, points: [],
     })) })
-    await waitFor(() => expect(screen.queryByRole('button', { name: '期初库存，111 吨，查看明细' })).not.toBeInTheDocument())
-    expect(screen.getByRole('button', { name: '期初库存，222 吨，查看明细' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('button', { name: /期初库存.*111 吨/ })).not.toBeInTheDocument())
+    expect(screen.getByRole('button', { name: /期初库存.*222 吨/ })).toBeInTheDocument()
   })
 
   it('defaults to a today-centered 61 day window and marks today on the chart', async () => {

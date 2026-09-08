@@ -1,4 +1,5 @@
 @import './floating.css';
+@import './dynamicSummary.css';
 
 /* Shared component styling backing @trada/ui React primitives.
    Used by both FormDesk and Stoka. Business-specific layout stays in each app. */

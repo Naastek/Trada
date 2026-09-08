@@ -1,0 +1,184 @@
+/* One persistent summary surface shared by all apps; business severity comes from adapters. */
+.trada-dynamic-summary {
+  min-width: 0;
+  border: 1px solid var(--color-border-panel);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.trada-dynamic-summary__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 6px 12px 0;
+}
+
+.trada-dynamic-summary__heading,
+.trada-dynamic-summary__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+}
+
+.trada-dynamic-summary__heading h2 {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.trada-dynamic-summary__scope {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.trada-dynamic-summary__actions .text-action {
+  min-height: var(--trada-control-height);
+  font-size: 12px;
+}
+
+.trada-dynamic-summary__items {
+  display: grid;
+  grid-template-columns: repeat(var(--summary-visible-count, 5), minmax(0, 1fr));
+  padding: 4px 6px 10px;
+  gap: 4px 0;
+}
+
+.trada-dynamic-summary__item {
+  position: relative;
+  min-width: 0;
+  border-inline-start: 1px solid var(--color-divider);
+  --summary-accent: var(--color-text);
+  --summary-fill: transparent;
+  color: var(--summary-accent);
+  background: var(--summary-fill);
+}
+
+.trada-dynamic-summary__item:first-child { border-inline-start-color: transparent; }
+
+.trada-dynamic-summary__item--critical {
+  --summary-accent: var(--color-danger);
+  --summary-fill: var(--color-danger-soft);
+}
+
+.trada-dynamic-summary__item--warning {
+  --summary-accent: var(--color-warning);
+  --summary-fill: var(--color-warning-soft);
+}
+
+.trada-dynamic-summary__item--attention { --summary-accent: var(--color-warning); }
+.trada-dynamic-summary__item--info { --summary-accent: var(--color-brand); }
+.trada-dynamic-summary__item--unknown { --summary-accent: var(--color-text-secondary); }
+
+.trada-dynamic-summary__metric {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+button.trada-dynamic-summary__metric { cursor: pointer; }
+button.trada-dynamic-summary__metric:hover { background: color-mix(in srgb, var(--color-brand) 5%, transparent); }
+button.trada-dynamic-summary__metric:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: -2px;
+}
+
+.trada-dynamic-summary__label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding-inline-end: 16px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.trada-dynamic-summary__label > span { display: inline-flex; }
+.trada-dynamic-summary__label svg { flex-shrink: 0; width: 14px; height: 14px; }
+
+.trada-dynamic-summary__value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  max-width: 100%;
+  font-family: var(--font-numeric);
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+.trada-dynamic-summary__value small {
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 500;
+}
+.trada-dynamic-summary__description {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.trada-dynamic-summary__help { position: absolute; inset-block-start: 7px; inset-inline-end: 8px; }
+.trada-dynamic-summary__notice { margin: 0; padding: 8px 12px 12px; color: var(--color-text-secondary); }
+.trada-dynamic-summary__attention { margin: 0 12px 8px; color: var(--color-warning); }
+
+.trada-summary-settings { width: min(720px, calc(100vw - 28px)); }
+.trada-summary-settings__context {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-block-end: 12px;
+}
+.trada-summary-settings__context span { color: var(--color-text-secondary); font-size: 12px; }
+.trada-summary-settings > .field,
+.trada-summary-settings > .switch-field { margin-block-end: 10px; }
+.trada-summary-settings__section-title { display: flex; gap: 6px; align-items: center; margin-block: 12px 8px; }
+.trada-summary-settings__section-title h3 { margin: 0; font-size: 14px; }
+.trada-summary-settings__order { list-style: none; margin: 0; padding: 0; }
+.trada-summary-settings__row {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 136px auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-block: 8px;
+  border-block-end: 1px solid var(--color-divider);
+}
+.trada-summary-settings__row[data-dragging] { opacity: 0.55; }
+.trada-summary-settings__drag { display: inline-flex; cursor: grab; color: var(--color-text-secondary); }
+.trada-summary-settings__label { overflow-wrap: anywhere; }
+.trada-summary-settings__move { display: flex; gap: 4px; }
+.trada-summary-settings__error { color: var(--color-danger); }
+
+@media (max-width: 1100px) {
+  .trada-dynamic-summary__items { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) {
+  .trada-dynamic-summary__items { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .trada-dynamic-summary__header { align-items: flex-start; }
+  .trada-dynamic-summary__value { font-size: 20px; }
+  .trada-summary-settings__row { grid-template-columns: 16px minmax(0, 1fr) auto; gap: 6px; }
+  .trada-summary-settings__row > .choice-select { grid-column: 2; grid-row: 2; }
+  .trada-summary-settings__move { grid-column: 3; grid-row: 1 / 3; }
+}

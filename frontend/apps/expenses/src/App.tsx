@@ -10,6 +10,7 @@ import { Field, FileInput, FormGrid, SelectField } from '@trada/ui/form'
 import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
 import { HelpTip, Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
+import { SummaryPreferencesProvider } from '@trada/ui/dynamicSummary'
 import { EmptyState, ErrorState, FullscreenState, LoadingState, SuccessState } from '@trada/ui/states'
 import { clearWorkbench, createFeishuApprovalRevision, deleteCategory, downloadCurrentRules, downloadRuleBackup, fetchAudit, fetchBatches, fetchExpensesSetupStatus, fetchPassAuthAccount, fetchRuleBackups, fetchState, importRules, isRuleWritePartialFailure, refreshPassAuthSession, revokePassAuthSession, saveCategory, SESSION_EXPIRED_EVENT, testRules, type AuditEntry, type ExpensesSetupStatus, type FeishuApprovalRecord, type RuleBackupSummary, type RuleCategory, type RuleTestResponse, type StatePayload } from './api/client'
 import { AuditLog } from './components/AuditLog'
@@ -358,7 +359,7 @@ export default function App() {
   const repairedConnectionName = setupStatus?.defaultConnectionResolution === 'auto_repaired'
     ? setupStatus.eligibleConnections?.find((connection) => connection.id === setupStatus.defaultConnectionId)?.name
     : ''
-  return <AppShell
+  return <SummaryPreferencesProvider appId="expenses" userId={authUserId}><AppShell
     collapsed={sidebarCollapsed} onToggleCollapsed={() => setSidebarCollapsed((value) => !value)} brand={{ title: 'Expenses', subtitle: '费用报销' }} appSwitchOptions={APP_SWITCH_OPTIONS} version={getAppReleaseVersion('expenses')}
     nav={<nav aria-label="Expenses 主导航" className="nav-list">{NAV_GROUPS.map((group) => { const items = visibleNav.filter((item) => item.group === group); return items.length ? <div className="nav-group" key={group}><span className="nav-group__label">{group}</span>{items.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'nav-item nav-item--active' : 'nav-item'} key={target} type="button" onClick={() => void navigateTo(target)}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span></button>)}</div> : null })}</nav>}
     footer={<><div><strong>{currentUserName}</strong><span>{isPlatformAdmin ? '管理员' : '普通用户'}</span></div><IconButton disabled={loggingOut} icon={<LogOut size={15} />} label="退出到登录页" light={false} onClick={() => void logout()} /></>}
@@ -411,7 +412,7 @@ export default function App() {
     <Modal className="rule-editor-modal" open={Boolean(editor)} title={editor?.category ? `编辑规则：${editor.category.name}` : '新建分类文件夹'} onClose={() => setEditor(null)}>
       {editor ? <>{editorError ? <ErrorState message={editorError} /> : null}<FormGrid variant="default"><Field id="rule-name" label="分类名称" readOnly={Boolean(editor.category && !editor.category.is_custom)} value={editor.name} onChange={(value) => setEditor({ ...editor, name: value })} /><SelectField ariaLabel="报销单据类型" label="报销单据类型" options={FORM_OPTIONS} sortOptions={false} value={editor.form} onChange={(value) => setEditor({ ...editor, form: value })} /><Field label="备注" value={editor.note} onChange={(value) => setEditor({ ...editor, note: value })} /></FormGrid><ModalActions align="end"><Button disabled={saving} icon={<Save size={15} />} variant="primary" onClick={() => void saveEditor()}>保存规则</Button><Button onClick={() => setEditor(null)}>取消</Button></ModalActions></> : null}
     </Modal>
-  </AppShell>
+  </AppShell></SummaryPreferencesProvider>
 }
 
 function ReferenceTables({ state }: { state: StatePayload }) { return <details className="advanced-rule-details"><summary>查看系统识别规则</summary><div className="reference-tables table-viewport"><table><caption>开票项目识别规则</caption><thead><tr><th>项目类型</th><th>默认分类</th><th>识别关键词</th><th>业务用途调整</th></tr></thead><tbody>{state.item_types.map((itemType) => <tr key={itemType.key}><td>{itemType.key}</td><td>{itemType.default_category}</td><td>{itemType.keywords.join('、') || '-'}</td><td>{itemType.context_sensitive ? '会根据出差、接待等用途调整' : '不调整'}</td></tr>)}</tbody></table><table><caption>业务用途关键词</caption><thead><tr><th>用途关键词</th><th>调整到分类</th></tr></thead><tbody>{state.context_resolvers.map((rule) => <tr key={rule.category}><td>{rule.keywords.join('、')}</td><td>{rule.category}</td></tr>)}</tbody></table></div></details> }

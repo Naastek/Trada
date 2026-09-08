@@ -7,6 +7,7 @@ import { Checkbox } from '@trada/ui/checkbox'
 import { FileInput, SelectField, TextAreaField } from '@trada/ui/form'
 import { FloatingPopover } from '@trada/ui/floating'
 import { HelpTip, Modal, ModalActions, useConfirmDialog } from '@trada/ui/surfaces'
+import { DynamicSummary, type DynamicSummaryItem } from '@trada/ui/dynamicSummary'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { batchAttachmentFileUrl, batchItemFileUrl, batchItemReadablePreviewUrl, createBatch, deleteBatch, deleteBatchAttachment, deleteBatchItem, downloadBatchExport, fetchBatch, fetchBatches, fetchFeishuStatus, fetchReceiptAccountSetting, isRuleWritePartialFailure, previewFeishuSubmission, recognizeMissingBatchItems, reclassifyItems, reorderItems, rerecognizeBatchItem, resolveException, saveReceiptAccountSetting, submitFeishuApproval, updateBatchItem, uploadBatchAttachments, uploadBatchItems, type BatchAttachment, type BatchItem, type BatchSummary, type Exception, type FeishuApprovalRecord, type FeishuConnection, type FeishuPreview } from '../api/client'
 import { SubmissionReviewModal } from './SubmissionReviewModal'
@@ -968,6 +969,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     reviewRef.current?.focus({ preventScroll: true })
   }
   const restoringBatch = Boolean(targetBatchId && data?.batch.id !== targetBatchId)
+  const summaryState = authoritativeFetchFailed ? 'error' : restoringBatch ? 'loading' : 'ready'
   const overviewStatus = readOnlyApproval
     ? { tone: readOnlyApproval.status === 'approved' ? 'ready' : readOnlyApproval.status === 'pending' ? 'neutral' : 'attention', title: { pending: '飞书审批中', approved: '飞书已通过', rejected: '飞书已拒绝', canceled: '飞书已撤销', returned: '飞书退回待修改' }[readOnlyApproval.status], detail: '这是提交时的只读报销快照。' }
     : !data && !restoringBatch && files.length === 0 && itineraryFiles.length === 0
@@ -975,6 +977,14 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     : workbenchSubmitRequirements.length
       ? { tone: 'attention', title: '还不能提交飞书审批', detail: `请完成：${workbenchSubmitRequirements.join('；')}` }
       : { tone: 'ready', title: '批次资料已齐全', detail: '点击提交后，还需逐票核对并选择所属公司及必填关联审批。' }
+  const summaryItems: DynamicSummaryItem[] = [
+    { id: 'batch-readiness', label: '当前批次', value: overviewStatus.title, hint: overviewStatus.detail, severity: overviewStatus.tone === 'attention' ? 'warning' : 'normal', state: summaryState, active: overviewStatus.tone === 'attention', priority: 1 },
+    { id: 'invoice-count', label: '发票', value: `${exportItems.length} 张`, state: summaryState, active: exportItems.length > 0, priority: 2 },
+    { id: 'reimbursement-total', label: '报销金额', value: formatAmount(totalAmount(exportItems)), state: summaryState === 'ready' && missingAmountItems.length ? 'unknown' : summaryState, statusLabel: summaryState === 'ready' && missingAmountItems.length ? '金额待补齐' : undefined, active: exportItems.length > 0, priority: 3 },
+    { id: 'review-required', label: '待处理', value: `${reviewRequiredCount} 项`, hint: reviewRequiredCount ? reviewRequiredLabel : undefined, severity: reviewRequiredCount ? 'warning' : 'normal', state: summaryState, active: reviewRequiredCount > 0, priority: 4, onClick: reviewRequiredCount ? focusReview : undefined },
+    { id: 'other-attachments', label: '其他附件', value: `${attachments.length} 个`, state: summaryState, active: attachments.length > 0, priority: 5 },
+    { id: 'saved-batches', label: '未提交批次', value: batchesLoading ? '正在读取' : `${batches.length} 个`, state: batchesLoading ? 'loading' : batchesError ? 'error' : 'ready', statusLabel: batchesError ? '读取失败' : undefined, active: batches.length > 0, priority: 6 },
+  ]
   const classificationBoard = data ? <DndContext
     accessibility={{ screenReaderInstructions: { draggable: '按空格键拾取文件，再用方向键选择目标分类，按空格键放下。勾选多张发票后，拖动任意一张已选发票可批量移动。也可以聚焦卡片后按 Shift 加 F10 打开分类菜单。' } }}
     collisionDetection={pointerFirstCollisionDetection}
@@ -1007,9 +1017,8 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     <section className="workbench-overview" aria-labelledby="workbench-title">
       <div className="workbench-overview__primary">
         <div className="workbench-overview__identity">{readOnlyApproval ? <span>审批记录 · 只读</span> : data?.batch.feishuRevision ? <span>退回修改{data.batch.feishuRevision.serialNumber ? ` · 编号 ${data.batch.feishuRevision.serialNumber}` : ''}</span> : null}<h2 id="workbench-title">{data ? batchLabel(data.batch) : restoringBatch ? '正在恢复报销批次' : '新报销批次'}</h2></div>
-        <div className={`workbench-readiness workbench-readiness--${overviewStatus.tone}`} role="status">{overviewStatus.tone === 'attention' ? <AlertTriangle aria-hidden="true" size={16} /> : <CheckCircle2 aria-hidden="true" size={16} />}<span><strong>{overviewStatus.title}</strong>{overviewStatus.detail ? <small>{overviewStatus.detail}</small> : null}</span></div>
       </div>
-      <dl className="workbench-summary"><div><dt>发票</dt><dd>{exportItems.length} 张</dd></div><div><dt>金额</dt><dd>{formatAmount(totalAmount(exportItems))}</dd></div><div><dt>待处理</dt><dd>{reviewRequiredCount} 项</dd></div></dl>
+      <DynamicSummary defaultVisibleCount={5} items={summaryItems} preferenceKey="workbench" scopeLabel={data ? batchLabel(data.batch) : '当前工作台'} title="批次摘要" />
       {readOnlyApproval ? <div className="workbench-readonly-banner" role="status"><span><strong>正在查看已提交报销</strong><small>审批状态：{{ pending: '审批中', approved: '已通过', rejected: '已拒绝', canceled: '已撤销', returned: '退回待修改' }[readOnlyApproval.status]}。此处仅供核对，不能修改或再次提交。</small></span><Button onClick={onCloseReadOnly}>返回审批进展</Button></div> : <>{data?.batch.feishuRevision ? <div className="workbench-revision-banner" role="status"><strong>退回意见</strong><small>{data.batch.feishuRevision.returnReason || '请修改报销资料，核对后重新提交原审批。'}</small></div> : null}<div className="workbench-export-actions">
         <div className="workbench-export-actions__primary"><Button aria-label="同时导出 Excel 和 PDF" disabled={exportBlocked} icon={<Download size={15} />} onClick={() => void downloadBoth()}>{downloading === 'both' ? '正在导出两个文件…' : '导出 Excel + PDF'}</Button><Button aria-label={data?.batch.feishuRevision ? '重新提交原飞书审批' : '提交飞书费用报销'} disabled={exportBlocked || feishuSubmitting} icon={<Send size={15} />} variant="primary" onClick={() => void submitToFeishu()}>{feishuSubmitting ? data?.batch.feishuRevision ? '正在重新提交…' : '正在提交飞书…' : data?.batch.feishuRevision ? '重新提交原审批' : '提交飞书审批'}</Button></div>
         <div className="workbench-export-actions__utility"><Button aria-label="一键复制信息" disabled={exportBlocked || copying} icon={<Copy size={15} />} onClick={() => void copyReimbursementInfo()}>{copying ? '正在复制…' : '复制信息'}</Button><Button aria-label="收款账户设置" icon={<Settings size={15} />} onClick={() => void openReceiptAccountSettings()}>收款账户</Button></div>

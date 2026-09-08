@@ -3,6 +3,7 @@ import { Ban, CheckCircle2, Clock3, ExternalLink, FilePenLine, RefreshCw, XCircl
 import { Button, TextAction } from '@trada/ui/controls'
 import { TableActions } from '@trada/ui/layout'
 import { Panel } from '@trada/ui/surfaces'
+import { DynamicSummary, type DynamicSummaryItem } from '@trada/ui/dynamicSummary'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { DataTableColumnGroup, type DataTableColumnSpec } from '@trada/ui/table'
 
@@ -64,10 +65,22 @@ export function FeishuInboxPage({ isPlatformAdmin = false, openingId = null, onO
         ? <ApprovalTable approvals={records} openingId={openingId} showSubmitter={showSubmitter} onOpenApproval={onOpenApproval} onReviseApproval={onReviseApproval} />
         : <EmptyState message={emptyMessage} />
 
-  if (!isPlatformAdmin) return <Panel title="报销审批" actions={refresh}>{content(approvals, '暂无报销审批。')}</Panel>
+  const pendingCount = approvals.filter((approval) => approval.status === 'pending').length
+  const returnedCount = approvals.filter((approval) => approval.status === 'returned').length
+  const rejectedCount = approvals.filter((approval) => approval.status === 'rejected').length
+  const approvedCount = approvals.filter((approval) => approval.status === 'approved').length
+  const summaryItems: DynamicSummaryItem[] = [
+    { id: 'pending', label: '审批中', value: `${pendingCount} 笔`, state: loading ? 'loading' : error ? 'error' : 'ready', statusLabel: error ? '读取失败' : undefined, severity: pendingCount ? 'attention' : 'normal', active: pendingCount > 0, priority: 1 },
+    { id: 'returned', label: '已退回', value: `${returnedCount} 笔`, state: loading ? 'loading' : error ? 'error' : 'ready', statusLabel: error ? '读取失败' : undefined, severity: returnedCount ? 'warning' : 'normal', active: returnedCount > 0, priority: 2 },
+    { id: 'rejected', label: '已拒绝', value: `${rejectedCount} 笔`, state: loading ? 'loading' : error ? 'error' : 'ready', statusLabel: error ? '读取失败' : undefined, severity: rejectedCount ? 'warning' : 'normal', active: rejectedCount > 0, priority: 3 },
+    { id: 'approved', label: '已通过', value: `${approvedCount} 笔`, state: loading ? 'loading' : error ? 'error' : 'ready', statusLabel: error ? '读取失败' : undefined, active: approvedCount > 0, priority: 4 },
+    { id: 'visible-records', label: '可见审批', value: `${approvals.length} 笔`, state: loading ? 'loading' : error ? 'error' : 'ready', statusLabel: error ? '读取失败' : undefined, active: approvals.length > 0, priority: 5 },
+  ]
+  if (!isPlatformAdmin) return <><DynamicSummary defaultVisibleCount={5} items={summaryItems} preferenceKey="approval-progress" scopeLabel="本人审批" title="审批摘要" /><Panel title="报销审批" actions={refresh}>{content(approvals, '暂无报销审批。')}</Panel></>
   const ownApprovals = approvals.filter((approval) => approval.isOwn)
   const otherApprovals = approvals.filter((approval) => !approval.isOwn)
   return <div className="stack">
+    <DynamicSummary defaultVisibleCount={5} items={summaryItems} preferenceKey="approval-progress" scopeLabel="全部可见审批" title="审批摘要" />
     <Panel title="我的流程" actions={refresh}>{content(ownApprovals, '暂无本人流程记录。')}</Panel>
     <Panel title="其他用户流程">{content(otherApprovals, '暂无其他用户流程记录。', true)}</Panel>
   </div>

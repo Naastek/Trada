@@ -4,7 +4,8 @@ import { requestJson } from '../../api/client'
 import { AppData } from '../../types'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import { activeCustomers, activeProducts, activeWarehouses, displayDate, n, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
-import { Button, DataSyncStatus, DataTable, Field, FilterGrid, FormSummary, Message, Page, PageActions, Panel, SegmentedControl, SelectField, Stack, StatGrid } from '../../components/Primitives'
+import { Button, DataSyncStatus, DataTable, Field, FilterGrid, FormSummary, Message, Page, PageActions, Panel, SegmentedControl, SelectField, Stack } from '../../components/Primitives'
+import { DynamicSummary } from '@trada/ui/dynamicSummary'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import type { CoverageContext } from '../workbench/CoverageBoardPage'
 
@@ -348,6 +349,7 @@ export function InventoryTimelinePage({
     const minBalance = incomplete ? null : Math.min(...points.map((point) => Number(point.inventoryBalanceQtyTon)))
     return { firstStockout, inbound, orders, endingBalance, minBalance, incomplete }
   }, [trend])
+  const summaryDataState = loading ? 'loading' as const : syncError ? 'error' as const : undefined
   const chartBalancePoints = useMemo(() => (trend ? makeBalancePoints(trend.points, chartScale.min, chartScale.max) : []), [trend, chartScale])
   const stockoutWindows = useMemo(() => findStockoutWindows(trend?.points ?? []), [trend])
   const xAxisTickIndexes = useMemo(() => makeAxisTickIndexes(trend?.points ?? []), [trend])
@@ -463,6 +465,10 @@ export function InventoryTimelinePage({
       return
     }
     const requestId = ++trendRequest.current
+    // A trend is scoped to the active filters. Never retain a previous scope as
+    // if it were evidence for a loading or failed request.
+    setTrend(null)
+    setActivePointIndex(null)
     setLoading(true)
     setMessage('')
     setSyncError('')
@@ -545,14 +551,52 @@ export function InventoryTimelinePage({
       <Stack>
         <Message value={message} />
         {trend?.openingInventoryWarning ? <FormSummary>{trend.openingInventoryWarning}</FormSummary> : null}
-        <StatGrid
-          stats={[
-            { label: '期初库存', value: balanceLabel(trend?.openingInventoryQtyTon), formula: '以各仓 SKU 的有效日日终实盘可用量为基线，从次日起推演至查询开始日；资料不足时待确认。', onClick: () => selectTrendPoint(0) },
-            { label: '窗口入仓', value: balanceLabel(trendSummary.inbound), formula: '窗口入仓 = 查询窗口内预计入仓可发货船期吨数求和；缺少当前在途快照时待确认。', onClick: () => selectFirstTrendPoint((point) => n(point.inboundQtyTon) > 0) },
-            { label: '订单需求', value: `${ton(trendSummary.orders)} 吨`, formula: '订单需求 = 查询窗口内已发布客户订单吨数求和。', onClick: () => selectFirstTrendPoint((point) => n(point.customerOrderQtyTon) > 0) },
-            { label: '最早断货', value: trendSummary.firstStockout ? displayDate(trendSummary.firstStockout.date) : trendSummary.incomplete ? '待确认' : '不断货', formula: '最早断货 = 预测库存余量首次小于 0 的日期；日期或库存资料不足时待确认。', tone: trendSummary.firstStockout ? 'danger' : trendSummary.incomplete ? 'default' : 'ok', onClick: () => selectFirstTrendPoint((point) => n(point.inventoryBalanceQtyTon) < 0) },
-            { label: '最低库存', value: balanceLabel(trendSummary.minBalance), formula: '最低库存 = 查询窗口内每日预测库存余量的最小值。', tone: trendSummary.minBalance === null ? 'default' : trendSummary.minBalance < 0 ? 'danger' : 'ok', onClick: selectMinBalancePoint },
-            { label: '期末库存', value: balanceLabel(trendSummary.endingBalance), formula: '期末库存 = 查询窗口最后一天的预测库存余量。', tone: trendSummary.endingBalance === null ? 'default' : trendSummary.endingBalance < 0 ? 'danger' : 'ok', onClick: () => selectTrendPoint((trend?.points.length ?? 0) > 0 ? (trend?.points.length ?? 1) - 1 : null) },
+        <DynamicSummary
+          preferenceKey="sku-timeline"
+          title="SKU 时间线摘要"
+          defaultVisibleCount={5}
+          scopeLabel={trend ? `${displayDate(trend.from)} 至 ${displayDate(trend.to)}` : undefined}
+          items={[
+            {
+              id: 'opening-inventory', label: '期初库存', value: balanceLabel(trend?.openingInventoryQtyTon),
+              description: summaryDataState ? undefined : '查询起点的库存基线',
+              severity: 'info', state: summaryDataState ?? (trend?.openingInventoryQtyTon === null || trend?.openingInventoryQtyTon === undefined ? 'unknown' : 'ready'), statusLabel: summaryDataState === 'error' ? '读取失败' : summaryDataState === 'loading' ? '读取中' : '待确认', active: !summaryDataState && trend?.openingInventoryQtyTon !== null && trend?.openingInventoryQtyTon !== undefined,
+              onClick: summaryDataState ? undefined : () => selectTrendPoint(0),
+            },
+            {
+              id: 'first-stockout', label: '最早断货', value: trendSummary.firstStockout ? displayDate(trendSummary.firstStockout.date) : '不断货',
+              description: summaryDataState ? undefined : trendSummary.firstStockout ? '预测库存余量首次小于零的日期' : '当前已知预测范围未出现负库存',
+              severity: trendSummary.firstStockout ? 'critical' : 'normal', state: summaryDataState ?? (trendSummary.incomplete && !trendSummary.firstStockout ? 'unknown' : 'ready'), statusLabel: summaryDataState === 'error' ? '读取失败' : summaryDataState === 'loading' ? '读取中' : '待确认', active: !summaryDataState && Boolean(trendSummary.firstStockout), dueAt: summaryDataState ? undefined : trendSummary.firstStockout?.date,
+              onClick: summaryDataState ? undefined : () => selectFirstTrendPoint((point) => n(point.inventoryBalanceQtyTon) < 0),
+            },
+            {
+              id: 'timeline-pending', label: '预测资料待确认', value: trend?.points.length ?? 0,
+              description: summaryDataState ? undefined : trendSummary.incomplete ? '所选周期缺少预测库存或入仓资料' : '所选周期预测资料完整',
+              state: summaryDataState ?? (trendSummary.incomplete ? 'unknown' : 'ready'), statusLabel: summaryDataState === 'error' ? '读取失败' : summaryDataState === 'loading' ? '读取中' : '待确认', active: !summaryDataState && trendSummary.incomplete, priority: 2,
+              onClick: summaryDataState ? undefined : () => selectTrendPoint(0),
+            },
+            {
+              id: 'inbound', label: '窗口预计入仓', value: balanceLabel(trendSummary.inbound),
+              description: summaryDataState ? undefined : '按所选 SKU 和仓库的预计入仓吨数统计，不代表船舶或航次数量',
+              severity: 'attention', state: summaryDataState ?? (trend?.transitSnapshotAvailable === false || trendSummary.inbound === null ? 'unknown' : 'ready'), statusLabel: summaryDataState === 'error' ? '读取失败' : summaryDataState === 'loading' ? '读取中' : '待确认', active: !summaryDataState && (trendSummary.inbound ?? 0) > 0,
+              onClick: summaryDataState ? undefined : () => selectFirstTrendPoint((point) => n(point.inboundQtyTon) > 0),
+            },
+            {
+              id: 'minimum-balance', label: '最低库存', value: balanceLabel(trendSummary.minBalance),
+              description: summaryDataState ? undefined : '所选周期每日预测库存余量的最小值',
+              severity: trendSummary.minBalance !== null && trendSummary.minBalance < 0 ? 'warning' : 'info', state: summaryDataState ?? (trendSummary.minBalance === null ? 'unknown' : 'ready'), statusLabel: summaryDataState === 'error' ? '读取失败' : summaryDataState === 'loading' ? '读取中' : '待确认', active: !summaryDataState && trendSummary.minBalance !== null,
+              onClick: summaryDataState ? undefined : selectMinBalancePoint,
+            },
+            {
+              id: 'orders', label: '订单需求', value: `${ton(trendSummary.orders)} 吨`,
+              description: summaryDataState ? undefined : '查询窗口内已发布客户订单吨数', severity: 'info', state: summaryDataState ?? 'ready', statusLabel: summaryDataState === 'error' ? '读取失败' : summaryDataState === 'loading' ? '读取中' : undefined, active: !summaryDataState && trendSummary.orders > 0,
+              onClick: summaryDataState ? undefined : () => selectFirstTrendPoint((point) => n(point.customerOrderQtyTon) > 0),
+            },
+            {
+              id: 'ending-balance', label: '期末库存', value: balanceLabel(trendSummary.endingBalance),
+              description: summaryDataState ? undefined : '查询窗口最后一天的预测库存余量', severity: trendSummary.endingBalance !== null && trendSummary.endingBalance < 0 ? 'warning' : 'info', state: summaryDataState ?? (trendSummary.endingBalance === null ? 'unknown' : 'ready'), statusLabel: summaryDataState === 'error' ? '读取失败' : summaryDataState === 'loading' ? '读取中' : '待确认', active: !summaryDataState && trendSummary.endingBalance !== null,
+              onClick: summaryDataState ? undefined : () => selectTrendPoint((trend?.points.length ?? 0) > 0 ? (trend?.points.length ?? 1) - 1 : null),
+            },
           ]}
         />
         <Panel title="筛选条件" titleHint="调整筛选后自动刷新走势">

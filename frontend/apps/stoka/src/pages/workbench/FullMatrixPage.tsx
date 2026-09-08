@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { AlertTriangle, ArrowRight, BarChart3, CalendarClock, ClipboardList, TrendingDown, Warehouse } from 'lucide-react'
 import { requestErrorMessage, requestJson, STOKA_DATA_CHANGED_EVENT } from '../../api/client'
 import type { AppData, User } from '../../types'
 import { DrillDrawer } from '../../components/DrillDrawer'
-import { Button, ChoiceSelectField, DataSyncStatus, DataTable, Field, FormulaValue, MatrixTable, Page, PageActions, Panel, Section, SegmentedControl, Stack, SwitchField } from '../../components/Primitives'
+import { Button, DataSyncStatus, DataTable, Field, FormulaValue, MatrixTable, Page, PageActions, Section, SegmentedControl, Stack, SwitchField } from '../../components/Primitives'
+import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
+import './FullMatrixPage.css'
 import { FloatingPopover } from '@trada/ui/floating'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
+import { DynamicSummary } from '@trada/ui/dynamicSummary'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import { useInspectionData } from './useInspectionData'
 import { DEFAULT_PLAN_MODEL, PLAN_MODEL_LABELS, type PlanModel } from '../../planModel'
@@ -367,16 +370,6 @@ function compactMonthDateRange(start: string, end: string) {
   return compactDateRange(start, end)
 }
 
-function daysUntilLabel(date: string | null | undefined) {
-  if (!date) return '不断货'
-  const today = new Date(`${todayLocalDate()}T00:00:00.000Z`)
-  const target = new Date(`${date}T00:00:00.000Z`)
-  const diffDays = Math.round((target.getTime() - today.getTime()) / 86400000)
-  if (!Number.isFinite(diffDays)) return displayDate(date)
-  if (diffDays === 0) return '今天'
-  return diffDays > 0 ? `${diffDays} 天后` : `已过 ${Math.abs(diffDays)} 天`
-}
-
 function inboundLabelText(cell: FullMatrixCell) {
   const events = cell.inboundEvents ?? []
   if (events.length === 0) return '到货'
@@ -506,6 +499,88 @@ function stockoutDate(row: FullMatrixRow) {
     ?? null
 }
 
+function overlapsWindow(cell: FullMatrixCell, window: { from: string; to: string }) {
+  return cell.periodStart <= window.to && cell.periodEnd >= window.from
+}
+
+function hasNegativeBalance(value: string | null | undefined) {
+  return value !== null && value !== undefined && n(value) < 0
+}
+
+// A recovered weekly balance can still hide a stockout inside that week; a negative
+// period-end balance can also continue a shortage that began in an earlier period.
+function hasForecastRiskInWindow(cell: FullMatrixCell, window: { from: string; to: string }) {
+  if (!overlapsWindow(cell, window)) return false
+  if (cell.intraPeriodStockoutDate && cell.intraPeriodStockoutDate >= window.from && cell.intraPeriodStockoutDate <= window.to) return true
+  // The period-end balance has a known date, unlike the period minimum.
+  if (hasNegativeBalance(cell.projectedBalanceQtyTon) && cell.periodEnd >= window.from && cell.periodEnd <= window.to) return true
+  // A minimum without its day can only be assigned to a window when the full period is inside it.
+  return !cell.intraPeriodStockoutDate
+    && hasNegativeBalance(cell.intraPeriodLowestBalanceQtyTon)
+    && cell.periodStart >= window.from
+    && cell.periodEnd <= window.to
+}
+
+function hasUnattributedForecastRiskInWindow(cell: FullMatrixCell, window: { from: string; to: string }) {
+  if (!overlapsWindow(cell, window) || cell.intraPeriodStockoutDate) return false
+  return (hasNegativeBalance(cell.projectedBalanceQtyTon) && cell.periodEnd > window.to)
+    || (hasNegativeBalance(cell.intraPeriodLowestBalanceQtyTon)
+      && (cell.periodStart < window.from || cell.periodEnd > window.to))
+}
+
+function hasCompleteWindowCoverage(periods: FullMatrixPeriod[], window: { from: string; to: string }) {
+  let cursor = window.from
+  for (const period of [...periods].sort((left, right) => left.start.localeCompare(right.start))) {
+    if (period.end < cursor || period.start > window.to) continue
+    if (period.start > cursor) return false
+    if (period.end >= cursor) cursor = addDays(period.end, 1)
+    if (cursor > window.to) return true
+  }
+  return false
+}
+
+function riskDateInWindow(row: FullMatrixRow, window: { from: string; to: string }) {
+  const dates = Object.values(row.cells)
+    .filter((cell) => hasForecastRiskInWindow(cell, window))
+    .flatMap((cell) => cell.intraPeriodStockoutDate && cell.intraPeriodStockoutDate >= window.from && cell.intraPeriodStockoutDate <= window.to
+      ? [cell.intraPeriodStockoutDate]
+      : hasNegativeBalance(cell.projectedBalanceQtyTon) && cell.periodEnd >= window.from && cell.periodEnd <= window.to ? [cell.periodEnd] : [])
+    .sort((left, right) => left.localeCompare(right))
+  return dates[0] ?? null
+}
+
+function hasUndatedRiskInWindow(cell: FullMatrixCell, window: { from: string; to: string }) {
+  return hasForecastRiskInWindow(cell, window)
+    && !cell.intraPeriodStockoutDate
+    && !hasNegativeBalance(cell.projectedBalanceQtyTon)
+}
+
+function isDailyCellForDate(cell: FullMatrixCell, date: string) {
+  return cell.periodStart === date && cell.periodEnd === date
+}
+
+function hasTodayForecastRisk(cell: FullMatrixCell, date: string) {
+  return cell.intraPeriodStockoutDate === date
+    || (isDailyCellForDate(cell, date) && hasForecastRiskInWindow(cell, { from: date, to: date }))
+}
+
+function startOfIsoWeek(date: string) {
+  const value = new Date(`${date}T00:00:00.000Z`)
+  const weekday = value.getUTCDay() || 7
+  value.setUTCDate(value.getUTCDate() - weekday + 1)
+  return value.toISOString().slice(0, 10)
+}
+
+function startOfMonth(date: string) {
+  return `${date.slice(0, 7)}-01`
+}
+
+function addMonths(date: string, months: number) {
+  const value = new Date(`${date.slice(0, 7)}-01T00:00:00.000Z`)
+  value.setUTCMonth(value.getUTCMonth() + months)
+  return value.toISOString().slice(0, 10)
+}
+
 function compactDateSummary(dates: Array<string | null | undefined>) {
   const uniqueDates = [...new Set(dates.filter((date): date is string => Boolean(date)))]
     .sort((left, right) => left.localeCompare(right))
@@ -626,25 +701,71 @@ export function FullMatrixPage({
   const hasRows = rows.length > 0
   const initialMatrixLoading = loading && !hasRows
   const summary = matrix.summary ?? emptyMatrix.summary
-  const hasUnknownProjection = matrix.transitSnapshotAvailable === false || rows.some((row) => row.projectionAvailable === false || row.lowestProjectedBalanceQtyTon === null)
+  const unknownProjectionRows = useMemo(
+    () => rows.filter((row) => matrix.transitSnapshotAvailable === false || row.projectionAvailable === false || row.lowestProjectedBalanceQtyTon === null),
+    [matrix.transitSnapshotAvailable, rows],
+  )
+  // An empty response contains no forecast evidence. It must not turn an unavailable
+  // transit snapshot or an empty scope into a "complete" prediction.
+  const hasForecastEvidence = rows.length > 0
+  const hasUnknownProjection = matrix.transitSnapshotAvailable === false || !hasForecastEvidence || unknownProjectionRows.length > 0
+  const summaryReadState = loading ? 'loading' as const : error ? 'error' as const : undefined
+  const summaryReadStatusLabel = summaryReadState === 'error' ? '读取失败' : summaryReadState === 'loading' ? '读取中' : '待确认'
   const matrixVersion = calculationVersionKey(matrix)
   const lowestRow = useMemo(
     () => [...rows].filter((row) => row.lowestProjectedBalanceQtyTon !== null).sort(compareLowestBalance)[0] ?? null,
     [rows],
   )
-  const earliestStockoutRow = useMemo(
-    () => summary.earliestStockoutDate
-      ? rows.find((row) => stockoutDate(row) === summary.earliestStockoutDate) ?? null
-      : null,
-    [rows, summary.earliestStockoutDate],
-  )
   const highRiskCount = summary.p0p1ComboCount
   const followRiskCount = Math.max(0, summary.riskComboCount - highRiskCount)
-  const periodLabel = periods.length === 0
-    ? '0 周'
-    : grain === 'week'
-      ? `${periods.length} 周`
-      : `${periods.length} 天`
+  const currentDate = todayLocalDate()
+  const todayRiskRows = useMemo(
+    () => rows.filter((row) => Object.values(row.cells).some((cell) => hasTodayForecastRisk(cell, currentDate))),
+    [currentDate, rows],
+  )
+  const hasCompleteTodayProjection = useMemo(
+    () => matrix.transitSnapshotAvailable !== false && rows.length > 0 && rows.every((row) => row.projectionAvailable !== false
+      && Object.values(row.cells).some((cell) => isDailyCellForDate(cell, currentDate) && cell.projectedBalanceQtyTon !== null)),
+    [currentDate, matrix.transitSnapshotAvailable, rows],
+  )
+  const overviewWindows = useMemo(() => {
+    const thisWeekStart = startOfIsoWeek(currentDate)
+    const nextWeekStart = addDays(thisWeekStart, 7)
+    const thisMonthStart = startOfMonth(currentDate)
+    const nextMonthStart = addMonths(currentDate, 1)
+    const afterNextMonthStart = addMonths(currentDate, 2)
+    return [
+      { id: 'this-week', label: '本周预计缺口', from: thisWeekStart, to: addDays(nextWeekStart, -1) },
+      { id: 'next-week', label: '下周预计缺口', from: nextWeekStart, to: addDays(nextWeekStart, 6) },
+      { id: 'this-month', label: '本月预计缺口', from: thisMonthStart, to: addDays(nextMonthStart, -1) },
+      { id: 'next-month', label: '下月预计缺口', from: nextMonthStart, to: addDays(afterNextMonthStart, -1) },
+    ].map((window) => {
+      const rowsInWindow = rows.filter((row) => Object.values(row.cells)
+        .some((cell) => hasForecastRiskInWindow(cell, window)))
+        .sort((left, right) => String(riskDateInWindow(left, window)).localeCompare(String(riskDateInWindow(right, window))))
+      return {
+        ...window,
+        complete: hasCompleteWindowCoverage(periods, window),
+        attributionIncomplete: rows.some((row) => Object.values(row.cells)
+          .some((cell) => hasUnattributedForecastRiskInWindow(cell, window))),
+        riskDateIncomplete: rows.some((row) => Object.values(row.cells)
+          .some((cell) => hasUndatedRiskInWindow(cell, window))),
+        rows: rowsInWindow,
+      }
+    })
+  }, [currentDate, periods, rows])
+  const inboundForecast = useMemo(() => {
+    const combinations = rows.filter((row) => Object.values(row.cells).some((cell) => (cell.inboundEvents ?? [])
+      .some((event) => event.date >= from && event.date <= to)))
+    return {
+      combinationCount: combinations.length,
+    }
+  }, [from, rows, to])
+  const inboundRows = useMemo(
+    () => rows.filter((row) => Object.values(row.cells).some((cell) => (cell.inboundEvents ?? [])
+      .some((event) => event.date >= from && event.date <= to))),
+    [from, rows, to],
+  )
   const periodSummaries = useMemo(
     () => Object.fromEntries(periods.map((period) => [period.key, periodStatusSummary(rows, period.key)])),
     [periods, rows],
@@ -822,115 +943,85 @@ export function FullMatrixPage({
         ) : null}
         {recalculationError ? <ErrorState message={recalculationError} /> : null}
         {matrix.transitSnapshotAvailable === false ? <p className="muted" role="status">缺少当前在途快照，预计到货及预测库存余额待确认。</p> : null}
-        <section className="full-matrix-overview" aria-label="全盘透视摘要">
-          <div className="full-matrix-overview__metrics">
-            <button
-              aria-label={`风险组合，${summary.riskComboCount}，查看明细`}
-              className="full-matrix-overview__metric full-matrix-overview__metric--risk"
-              type="button"
-              onClick={() => openSummaryDrawer('风险组合', '按当前订单、计划和到货预测，存在断货风险的组合。', rows.filter((row) => row.hasRisk), (cell) => cell.status !== 'covered' && cell.status !== 'none')}
-            >
-              <span className="full-matrix-overview__label">
-                <AlertTriangle aria-hidden="true" size={16} />
-                风险组合
-              </span>
-              <strong>
-                <FormulaValue label="高风险" formula={fullMatrixFormula.highRisk}>
-                  <span>{highRiskCount}</span>
-                </FormulaValue>
-                <small>高风险</small>
-                <FormulaValue label="风险" formula={fullMatrixFormula.followRisk}>
-                  <span>{followRiskCount}</span>
-                </FormulaValue>
-                <small>风险</small>
-              </strong>
-              <em>高风险需优先 · 风险 30 天内跟进</em>
-            </button>
-            <button
-              aria-label={`最早断货，${hasUnknownProjection ? '待确认' : summary.earliestStockoutDate ? displayDate(summary.earliestStockoutDate) : '不断货'}，查看明细`}
-              className="full-matrix-overview__metric full-matrix-overview__metric--calendar"
-              type="button"
-              onClick={() => openSummaryDrawer(
-                '最早断货',
-                '观察范围内逐日预测曾出现负余量的组合。',
-                rows.filter((row) => stockoutDate(row)).sort((left, right) => String(stockoutDate(left)).localeCompare(String(stockoutDate(right)))),
-                (cell) => Boolean(cell.intraPeriodStockoutDate),
-                'stockout',
-              )}
-            >
-              <span className="full-matrix-overview__label">
-                <CalendarClock aria-hidden="true" size={16} />
-                最早断货
-              </span>
-              <strong>
-                <FormulaValue label="最早断货" formula={fullMatrixFormula.earliestStockout}>
-                  <span>{hasUnknownProjection ? '待确认' : summary.earliestStockoutDate ? shortDate(summary.earliestStockoutDate) : '—'}</span>
-                </FormulaValue>
-                <small>{hasUnknownProjection ? '资料不完整' : daysUntilLabel(summary.earliestStockoutDate)}</small>
-              </strong>
-              <em>{hasUnknownProjection ? '部分库存基线待确认' : earliestStockoutRow ? `${earliestStockoutRow.productName} · ${earliestStockoutRow.warehouseName}` : summary.earliestStockoutDate ? '断货组合待确认' : '当前筛选范围内不断货'}</em>
-            </button>
-            <button
-              aria-label={`最低期末，${hasUnknownProjection ? '待确认' : summary.lowestProjectedBalanceQtyTon ? `${ton(summary.lowestProjectedBalanceQtyTon)} 吨` : '无'}，查看明细`}
-              className="full-matrix-overview__metric full-matrix-overview__metric--balance"
-              type="button"
-              onClick={() => openSummaryDrawer('最低期末', '期末余量最低的组合，用于判断最容易断供的位置。', [...rows].sort(compareLowestBalance))}
-            >
-              <span className="full-matrix-overview__label">
-                <TrendingDown aria-hidden="true" size={16} />
-                最低期末
-              </span>
-              <strong>
-                <FormulaValue label="最低期末" formula={fullMatrixFormula.lowestBalance}>
-                  <span>{hasUnknownProjection ? '待确认' : summary.lowestProjectedBalanceQtyTon ? ton(summary.lowestProjectedBalanceQtyTon) : '—'}</span>
-                </FormulaValue>
-                <small>吨</small>
-              </strong>
-              <em>{lowestRow ? `${lowestRow.productName} · ${lowestRow.warehouseName}` : '暂无组合'}</em>
-            </button>
-          </div>
-          <button
-            aria-label={`观察周期，${periodLabel}，查看明细`}
-            className="full-matrix-overview__range"
-            type="button"
-            onClick={() => openSummaryDrawer('观察周期', `${displayDate(matrix.from)} 至 ${displayDate(matrix.to)}，当前按${grain === 'week' ? '周' : '日'}查看。`, rows)}
-          >
-            <span>范围</span>
-            <strong>观察 {periodLabel} <i>组合 {summary.comboCount}</i></strong>
-            <small>
-              <FormulaValue label="观察周期" formula={fullMatrixFormula.period}>
-                {matrix.from && matrix.to ? `${shortDate(matrix.from)}-${shortDate(matrix.to)}` : '暂无日期'}
-              </FormulaValue>
-              {' · '}
-              <FormulaValue label="组合数" formula={fullMatrixFormula.comboCount}>
-                口径 {matrix.planModelLabel ?? PLAN_MODEL_LABELS[planModel]}
-              </FormulaValue>
-            </small>
-          </button>
-        </section>
+        <DynamicSummary
+          preferenceKey="full-matrix"
+          title="全盘透视摘要"
+          defaultVisibleCount={5}
+          scopeLabel={summaryReadState ? undefined : `${displayDate(matrix.from)} 至 ${displayDate(matrix.to)}，${grain === 'week' ? '按周' : '按日'}观察`}
+          items={[
+            {
+              id: 'today-stockout', label: '今日预计缺口', value: todayRiskRows.length, unit: '组',
+              description: summaryReadState ? undefined : todayRiskRows.length > 0
+                ? `${todayRiskRows[0].productName} · ${todayRiskRows[0].warehouseName}${hasCompleteTodayProjection ? '' : '；其他组合待确认'}`
+                : hasCompleteTodayProjection ? '今日已知预测范围内没有缺口' : '周粒度或预测资料不足，不能判断今日',
+              icon: <AlertTriangle aria-hidden="true" size={16} />, severity: todayRiskRows.length > 0 ? 'critical' : 'normal', active: !summaryReadState && todayRiskRows.length > 0,
+              state: summaryReadState ?? (todayRiskRows.length > 0 || hasCompleteTodayProjection ? 'ready' : 'unknown'), statusLabel: summaryReadStatusLabel,
+              dueAt: summaryReadState ? undefined : currentDate,
+              onClick: summaryReadState ? undefined : () => openSummaryDrawer('今日预计缺口', '仅包含可定位到今日的预测缺口组合；周粒度不能用于推断今日状态。', todayRiskRows, (cell) => hasTodayForecastRisk(cell, currentDate), 'stockout'),
+            },
+            ...overviewWindows.map((window) => ({
+              id: window.id,
+              label: window.label,
+              value: window.rows.length, unit: '组',
+              description: summaryReadState ? undefined : window.rows.length > 0
+                ? window.complete && !window.attributionIncomplete && !hasUnknownProjection && !window.riskDateIncomplete
+                  ? `最早 ${displayDate(riskDateInWindow(window.rows[0], window) ?? window.from)}，${window.rows[0].productName} · ${window.rows[0].warehouseName}`
+                  : `已发现 ${window.rows.length} 个组合；${window.attributionIncomplete ? '跨窗口周期的风险日期待确认' : window.riskDateIncomplete ? '发生日期待确认' : !window.complete ? '观察范围未完整覆盖' : hasUnknownProjection ? '部分预测资料待确认' : '待确认'}`
+                : !window.complete ? '观察范围未完整覆盖，待确认'
+                  : window.attributionIncomplete ? '跨窗口周期的风险日期待确认'
+                  : hasUnknownProjection ? '预测资料待确认，不能判断' : '已观察范围内没有缺口',
+              icon: <CalendarClock aria-hidden="true" size={16} />,
+              severity: window.rows.length > 0 ? 'warning' as const : 'normal' as const,
+              state: summaryReadState ?? (!window.complete || window.attributionIncomplete || hasUnknownProjection ? 'unknown' as const : 'ready' as const),
+              statusLabel: summaryReadStatusLabel,
+              active: !summaryReadState && window.rows.length > 0,
+              dueAt: summaryReadState || window.riskDateIncomplete || !window.rows[0] ? undefined : riskDateInWindow(window.rows[0], window) ?? undefined,
+              onClick: summaryReadState ? undefined : () => openSummaryDrawer(window.label, `${displayDate(window.from)} 至 ${displayDate(window.to)}观察到的预测缺口组合。`, window.rows, (cell) => hasForecastRiskInWindow(cell, window), 'stockout'),
+            })),
+            {
+              id: 'forecast-pending', label: '预测待确认', value: unknownProjectionRows.length, unit: '组',
+              description: summaryReadState ? undefined : matrix.transitSnapshotAvailable === false
+                ? '缺少当前在途快照'
+                : !hasForecastEvidence ? '当前范围没有可用预测组合'
+                  : hasUnknownProjection ? '部分库存基线或预测余额待确认' : '观察范围预测资料完整',
+              icon: <AlertTriangle aria-hidden="true" size={16} />, state: summaryReadState ?? (hasUnknownProjection ? 'unknown' : 'ready'), statusLabel: summaryReadStatusLabel, active: !summaryReadState && hasUnknownProjection,
+              priority: 2,
+              onClick: summaryReadState ? undefined : () => openSummaryDrawer('预测待确认', '库存基线、在途快照或预测余额不完整的组合。', unknownProjectionRows),
+            },
+            {
+              id: 'forecast-inbound', label: '有预计入仓的组合', value: inboundForecast.combinationCount, unit: '组',
+              description: summaryReadState || matrix.transitSnapshotAvailable === false || !hasForecastEvidence
+                ? undefined
+                : inboundForecast.combinationCount > 0 ? '按同仓 SKU 组合计数；跨观察周期不汇总入仓吨数' : undefined,
+              icon: <Warehouse aria-hidden="true" size={16} />, severity: 'attention', active: !summaryReadState && inboundForecast.combinationCount > 0,
+              state: summaryReadState ?? (matrix.transitSnapshotAvailable === false || !hasForecastEvidence ? 'unknown' : 'ready'), statusLabel: summaryReadStatusLabel,
+              onClick: summaryReadState ? undefined : () => openSummaryDrawer('观察范围预计入仓', '按同仓 SKU 的预计入仓吨数汇总，不代表船舶或航次数量。', inboundRows, (cell) => (cell.inboundEvents ?? []).some((event) => event.date >= from && event.date <= to)),
+            },
+            {
+              id: 'lowest-projected-balance', label: '最低期末余量', value: `${ton(summary.lowestProjectedBalanceQtyTon)} 吨`,
+              description: summaryReadState ? undefined : lowestRow ? `${lowestRow.productName} · ${lowestRow.warehouseName}` : '当前筛选范围暂无组合',
+              icon: <TrendingDown aria-hidden="true" size={16} />, severity: summary.lowestProjectedBalanceQtyTon !== null && n(summary.lowestProjectedBalanceQtyTon) < 0 ? 'warning' : 'info',
+              state: summaryReadState ?? (hasUnknownProjection || summary.lowestProjectedBalanceQtyTon === null ? 'unknown' : 'ready'), statusLabel: summaryReadStatusLabel, active: !summaryReadState && summary.lowestProjectedBalanceQtyTon !== null,
+              onClick: summaryReadState ? undefined : () => openSummaryDrawer('最低期末余量', '期末余量最低的组合，用于判断最容易断供的位置。', [...rows].sort(compareLowestBalance)),
+            },
+            {
+              id: 'risk-combinations', label: '风险组合', value: summary.riskComboCount, unit: '组',
+              description: summaryReadState ? undefined : summary.riskComboCount > 0
+                ? `高风险 ${highRiskCount} 个，30 天内跟进 ${followRiskCount} 个${hasUnknownProjection ? '；部分预测待确认' : ''}`
+                : hasUnknownProjection ? '预测资料待确认，不能判断风险组合' : '当前观察范围内没有风险组合',
+              icon: <AlertTriangle aria-hidden="true" size={16} />, severity: summary.riskComboCount > 0 ? 'warning' : 'normal', active: !summaryReadState && summary.riskComboCount > 0,
+              state: summaryReadState ?? (hasUnknownProjection && summary.riskComboCount === 0 ? 'unknown' : 'ready'), statusLabel: summaryReadStatusLabel,
+              onClick: summaryReadState ? undefined : () => openSummaryDrawer('风险组合', '按当前订单、计划和预计入仓预测，存在断货风险的同仓 SKU 组合。', rows.filter((row) => row.hasRisk), (cell) => cell.status !== 'covered' && cell.status !== 'none'),
+            },
+          ]}
+        />
 
         <div id="full-matrix-filters-panel">
-          <Panel title="筛选" titleHint="期末余量 = 库存 + 入仓 − 需求。" hint={`当前口径：${matrix.planModelLabel ?? '周线性'}`}>
+          <div className="full-matrix-toolbar">
             <div className="full-matrix-filters" aria-label="全盘透视筛选">
               <div className="full-matrix-filter-grid">
                 <Field label="开始" type="date" value={from} onChange={(value) => applyMatrixRange({ from: value })} />
                 <Field label="结束" type="date" value={to} onChange={(value) => applyMatrixRange({ to: value })} />
-                <ChoiceSelectField
-                  label="产品"
-                  selectedValues={productIds}
-                  options={productOptions}
-                  allLabel="全部产品"
-                  allowMultiSelect
-                  onSelectedValuesChange={setProductIds}
-                />
-                <ChoiceSelectField
-                  label="大仓"
-                  selectedValues={warehouseIds}
-                  options={warehouseOptions}
-                  allLabel="全部大仓"
-                  allowMultiSelect
-                  onSelectedValuesChange={setWarehouseIds}
-                />
                 <div className="full-matrix-control">
                   <span>颗粒度</span>
                   <SegmentedControl
@@ -951,7 +1042,7 @@ export function FullMatrixPage({
                 />
               </div>
             </div>
-          </Panel>
+          </div>
         </div>
 
         {rangeTruncated ? <p className="muted" role="status">供需明细表的观察范围超过矩阵容量；当前矩阵仅保留 {displayDate(from)} 至 {displayDate(to)}。完整范围仍保留在供需明细表。</p> : null}
@@ -960,8 +1051,8 @@ export function FullMatrixPage({
         {error ? <ErrorState message={error} /> : null}
         {!loading && !error && !hasRows ? <EmptyState title="暂无可透视组合" /> : null}
 
-        {hasRows ? (
-          <div className="full-matrix-board" id="full-matrix-board">
+        {(hasRows || !initialMatrixLoading) ? (
+          <div className="full-matrix-board" id="full-matrix-board" style={{ '--matrix-period-count': periods.length } as CSSProperties}>
             <div className="full-matrix-legend">
               <span className="full-matrix-legend__items" role="group" aria-label="颜色说明">
                 <span className="full-matrix-legend__label">状态</span>
@@ -971,9 +1062,34 @@ export function FullMatrixPage({
               </span>
             </div>
             <MatrixTable wrapClassName="full-matrix-scroll" tableClassName="full-matrix-table" ariaLabel="全盘透视矩阵">
+              <colgroup>
+                <col style={{ width: 164 }} />
+                {periods.map((period) => <col key={period.key} />)}
+              </colgroup>
               <thead>
                 <tr>
-                  <th className="full-matrix-sticky full-matrix-sticky--identity" rowSpan={2}>大仓 · 产品</th>
+                  <th className="full-matrix-sticky full-matrix-sticky--identity" rowSpan={2} scope="col" aria-label="大仓 · 产品">
+                    <div className="full-matrix-dimension-filters" aria-label="大仓和产品筛选">
+                      <ChoiceSelectControl
+                        label="大仓"
+                        ariaLabel="选择大仓"
+                        selectedValues={warehouseIds}
+                        options={warehouseOptions}
+                        allLabel="全部大仓"
+                        allowMultiSelect
+                        onSelectedValuesChange={setWarehouseIds}
+                      />
+                      <ChoiceSelectControl
+                        label="产品"
+                        ariaLabel="选择产品"
+                        selectedValues={productIds}
+                        options={productOptions}
+                        allLabel="全部产品"
+                        allowMultiSelect
+                        onSelectedValuesChange={setProductIds}
+                      />
+                    </div>
+                  </th>
                   {periods.map((period) => (
                     <th
                       aria-label={periodHeaderAccessibleLabel(period, matrix.grain)}
@@ -1011,7 +1127,7 @@ export function FullMatrixPage({
                     <th className="full-matrix-dimension full-matrix-sticky full-matrix-sticky--identity" scope="row">
                       <strong className="full-matrix-dimension__warehouse">
                         <Warehouse aria-hidden="true" size={14} />
-                        <span>{row.warehouseName}</span>
+                        <span title={row.warehouseName}>{row.warehouseName}</span>
                       </strong>
                       <span className="full-matrix-dimension__product">
                         <span>{row.productName}</span>
@@ -1065,19 +1181,19 @@ export function FullMatrixPage({
                             <span className="full-matrix-cell__rows">
                               <span className="full-matrix-cell__row full-matrix-cell__row--out">
                                 <span>订单</span>
-                                <FormulaValue label="订单消耗" formula={fullMatrixFormula.order}>
+                                <FormulaValue label="订单消耗" formula={fullMatrixFormula.order} className="full-matrix-cell__flow full-matrix-cell__flow--out">
                                   <span>{signedConsumption(cell.customerOrderQtyTon)}</span>
                                 </FormulaValue>
                               </span>
                               <span className="full-matrix-cell__row full-matrix-cell__row--out">
                                 <span>计划</span>
-                                <FormulaValue label="计划消耗" formula={fullMatrixFormula.plan}>
+                                <FormulaValue label="计划消耗" formula={fullMatrixFormula.plan} className="full-matrix-cell__flow full-matrix-cell__flow--out">
                                   <span>{signedConsumption(cell.uncoveredPlannedQtyTon)}</span>
                                 </FormulaValue>
                               </span>
                               <span className="full-matrix-cell__row">
                                 <span>入仓</span>
-                                <FormulaValue label="入仓补充" formula={fullMatrixFormula.inbound} className="full-matrix-cell__num--in">
+                                <FormulaValue label="入仓补充" formula={fullMatrixFormula.inbound} className="full-matrix-cell__flow full-matrix-cell__flow--in">
                                   <span>{signedInbound(cell.inboundQtyTon)}</span>
                                 </FormulaValue>
                               </span>

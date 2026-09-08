@@ -24,12 +24,14 @@ import { StokaFeishuFloatingSync, StokaFeishuLoginSync } from './components/Stok
 import { PlanScenarioControl } from './components/PlanScenarioControl'
 import { InventoryCalculationHelp } from './components/InventoryCalculationHelp'
 import { ContentRefreshTransition } from './components/ContentRefreshTransition'
-import { Button } from './components/Primitives'
+import { Button, DataSyncStatus } from './components/Primitives'
+import { StokaFeishuPullStatus } from './components/StokaFeishuPullStatus'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import { IconButton } from '@trada/ui/controls'
 import { FloatingToolbar } from '@trada/ui/floating'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { notifySessionRevoked } from '@trada/ui/sessionGuard'
+import { SummaryPreferencesProvider } from '@trada/ui/dynamicSummary'
 import { AppShell, MobileMenuLogoutAction, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { DEFAULT_PLAN_MODEL, normalizePlanModel, type PlanModel } from './planModel'
@@ -504,6 +506,7 @@ function StokaWorkspace({
         return (
           <Suspense fallback={<PageLoadingFallback />}>
             <SupplyDemandTablePage
+              onSyncStatusChange={setWorkbenchSyncStatus}
               key={user.id}
               data={data}
               user={user}
@@ -597,7 +600,6 @@ function StokaWorkspace({
             setWorkbenchSubview(nextSubview)
           }
         }}
-        actions={workbenchSyncStatus ? <div className="workbench-sync-status">{workbenchSyncStatus}</div> : null}
       >
         <InventoryCalculationHelp data={data} onOpenRules={hasStokaPermission(user, 'system.parameters.manage') ? () => {
           replaceSearchParams({ view: 'settings', section: 'parameters', panel: null })
@@ -833,7 +835,14 @@ function StokaWorkspace({
         onExit={() => void exitPermissionDebug()}
         user={user}
       />
-      <FloatingToolbar className="stoka-plan-toolbar" label="全局计划工具">
+      <FloatingToolbar className={`stoka-plan-toolbar${activeView === 'full_matrix' ? ' stoka-plan-toolbar--with-status' : ''}`} label="全局计划工具">
+        {activeView === 'full_matrix' ? (
+          <div className="stoka-data-freshness" role="group" aria-label="数据时效">
+            {workbenchSyncStatus ?? <DataSyncStatus loading={loading} error={loadError} lastSyncedAt={null} onRetry={() => void reload().catch(() => undefined)} />}
+            <StokaFeishuPullStatus key={user.id} user={user} />
+          </div>
+        ) : null}
+        <div className="stoka-plan-toolbar__actions">
         {(hasStokaPermission(user, 'entry.demands.read', [...CUSTOMER_OPERATION_ROLES]) || canAccessWorkbenchSubview('matrix', user)) ? (
           <PlanScenarioControl customers={data.customers} products={data.products} warehouses={data.warehouses}
             editorRequest={planEditorRequest}
@@ -848,6 +857,7 @@ function StokaWorkspace({
             onChange={(nextPlanModel) => void changePlanModel(nextPlanModel)}
           />
         ) : null}
+        </div>
       </FloatingToolbar>
       <ContentRefreshTransition preserveScroll={false} transitionKey={activeView}>
         <Suspense fallback={<PageLoadingFallback />}>
@@ -915,15 +925,17 @@ export function App() {
   }
 
   return (
-    <StokaWorkspace
-      user={user}
-      onLogout={() => {
-        setAccessDeniedMessage('')
-        setUser(null)
-      }}
-      onPermissionDebugExit={loadCurrentUser}
-      onUserPreferencesChange={mergeUserPreferences}
-    />
+    <SummaryPreferencesProvider appId="stoka" userId={user.id}>
+      <StokaWorkspace
+        user={user}
+        onLogout={() => {
+          setAccessDeniedMessage('')
+          setUser(null)
+        }}
+        onPermissionDebugExit={loadCurrentUser}
+        onUserPreferencesChange={mergeUserPreferences}
+      />
+    </SummaryPreferencesProvider>
   )
 }
 

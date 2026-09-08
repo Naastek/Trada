@@ -19,6 +19,10 @@ async function openAdminEditor() {
   fireEvent.click(await screen.findByRole('button', { name: '编辑配置' }))
 }
 
+function findSubjectCard(name: string) {
+  return screen.findByText(name, { selector: '.feishu-subject-card strong' })
+}
+
 describe('FeishuIntegrationPage', () => {
   beforeEach(() => {
     vi.useRealTimers()
@@ -32,6 +36,27 @@ describe('FeishuIntegrationPage', () => {
     api.subscribeFeishuApprovalEvents.mockResolvedValue({ ok: true, approvalCode: 'approval-code' })
     api.verifyFeishuConnection.mockResolvedValue({ ok: true, approvalCode: 'approval-code', definitionName: '费用报销', checkedFields: 8 })
     api.readFeishuDefinition.mockResolvedValue({ ok: true, approvalCode: 'approval-code', definitionName: '费用报销', fields, categoryOptions: { 差旅费: 'travel-option' }, categoryChoices: [{ value: 'travel-option', label: '差旅费' }], accountChoices: [{ value: 'bank-option', label: '工资卡' }], accountWidgetType: 'radioV2' })
+  })
+
+  it('marks an initial Feishu status read failure without presenting zero subjects as configuration data', async () => {
+    api.fetchFeishuStatus.mockRejectedValueOnce(new Error('飞书状态暂不可读'))
+    render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
+
+    const summary = await screen.findByRole('group', { name: '飞书提交摘要' })
+    await waitFor(() => expect(summary.querySelector('[data-summary-id="enabled-subjects"]')).toHaveAttribute('data-summary-state', 'error'))
+    expect(within(summary).getAllByText('读取失败')).toHaveLength(5)
+    expect(within(summary).queryByText('0 个')).not.toBeInTheDocument()
+    expect(within(summary).queryByText('未设置')).not.toBeInTheDocument()
+  })
+
+  it('marks cached Feishu status as stale when a subsequent refresh fails', async () => {
+    api.fetchFeishuStatus.mockResolvedValueOnce(feishuStatus()).mockRejectedValueOnce(new Error('飞书状态刷新失败'))
+    render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
+
+    const summary = await screen.findByRole('group', { name: '飞书提交摘要' })
+    await waitFor(() => expect(summary.querySelector('[data-summary-id="default-subject"]')).toHaveAttribute('data-summary-state', 'stale'))
+    expect(within(summary).getAllByText('待更新')).toHaveLength(5)
+    expect(within(summary).queryByText('总部飞书')).not.toBeInTheDocument()
   })
 
   it('shows a fixed encrypted placeholder without exposing the stored app secret', async () => {
@@ -70,7 +95,7 @@ describe('FeishuIntegrationPage', () => {
   it('uses the selected connection in the read-only event callback URL', async () => {
     api.fetchFeishuStatus.mockResolvedValue({ connections: [{ id: 'primary', name: '主飞书', enabled: true, submitMode: 'review' }, { id: 'second', name: '备用飞书', enabled: true, submitMode: 'review' }], identities: [], defaultConnectionId: 'primary' })
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
-    await screen.findByText('主飞书')
+    await findSubjectCard('主飞书')
     await openAdminEditor()
     await screen.findByLabelText('飞书主体名称')
     fireEvent.click(screen.getByText('高级连接信息'))
@@ -97,7 +122,7 @@ describe('FeishuIntegrationPage', () => {
   it('saves an enabled OpenAPI connection without the legacy AppLink definition id', async () => {
     api.fetchFeishuStatus.mockResolvedValue(feishuStatus({ ...primaryConnection, approvalDefinitionId: '' }, null))
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
-    await screen.findByText('总部飞书')
+    await findSubjectCard('总部飞书')
     await openAdminEditor()
     await screen.findByLabelText('Approval Code')
 
@@ -108,7 +133,7 @@ describe('FeishuIntegrationPage', () => {
 
   it('keeps a newly added connection selected until it is explicitly saved', async () => {
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
-    await screen.findByText('总部飞书')
+    await findSubjectCard('总部飞书')
     await openAdminEditor()
     await screen.findByLabelText('Approval Code')
 
@@ -278,7 +303,7 @@ describe('FeishuIntegrationPage', () => {
     api.fetchFeishuStatus.mockResolvedValue(feishuStatus({ ...primaryConnection, name: '已保存连接', appId: 'cli_saved', approvalCode: 'saved-code' }, null, [{ id: 'primary', name: '未提交连接', appId: 'cli_draft', appSecretConfigured: true, tenantKey: 'tenant-draft', approvalCode: 'draft-code', oauthRedirectUrl: 'https://example.com/draft-callback', enabled: false, submitMode: 'automatic', fields, categoryOptions: { 差旅费: 'travel-option' }, updatedAt: '2026-07-20T07:00:00.000Z' }]))
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
 
-    await screen.findByText('已保存连接')
+    await findSubjectCard('已保存连接')
     await openAdminEditor()
     expect(await screen.findByDisplayValue('未提交连接')).toBeInTheDocument()
     expect(screen.getByText(/已恢复未提交草稿/)).toBeInTheDocument()
@@ -305,7 +330,7 @@ describe('FeishuIntegrationPage', () => {
     })
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin onOpenIdentityMappings={openMappings} />)
 
-    await screen.findByText('总部飞书')
+    await findSubjectCard('总部飞书')
     fireEvent.click(screen.getByRole('button', { name: '飞书集成' }))
     const row = await screen.findByRole('row', { name: /华东主体 费用报销 cli_east/ })
     expect(row).toBeInTheDocument()
@@ -330,9 +355,9 @@ describe('FeishuIntegrationPage', () => {
     }]))
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
 
-    await screen.findByText('总部飞书')
+    await findSubjectCard('总部飞书')
     fireEvent.click(screen.getByRole('button', { name: '飞书集成' }))
-    const row = (await screen.findByText('尚未完成的华南主体')).closest('tr')!
+    const row = await screen.findByRole('row', { name: /尚未完成的华南主体/ })
     expect(row).toHaveTextContent('已保存草稿，未正式启用')
     expect(row).toHaveTextContent('草稿')
     expect(row).not.toHaveTextContent('已启用')
@@ -345,7 +370,7 @@ describe('FeishuIntegrationPage', () => {
 
   it('does not create a server draft until a new subject contains meaningful input', async () => {
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
-    await screen.findByText('总部飞书')
+    await findSubjectCard('总部飞书')
     fireEvent.click(screen.getByRole('button', { name: '飞书集成' }))
     fireEvent.click(screen.getByRole('button', { name: '新增飞书主体' }))
     await screen.findByLabelText('飞书主体名称')
@@ -365,7 +390,7 @@ describe('FeishuIntegrationPage', () => {
       categoryOptions: {}, updatedAt: '2026-07-25T09:00:00.000Z',
     }]))
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
-    await screen.findByText('总部飞书')
+    await findSubjectCard('总部飞书')
     fireEvent.click(screen.getByRole('button', { name: '飞书集成' }))
     const row = screen.getByRole('row', { name: /幽灵草稿/ })
     fireEvent.click(within(row).getByRole('button', { name: '查看配置' }))
@@ -394,7 +419,7 @@ describe('FeishuIntegrationPage', () => {
       finishAutosave = () => resolve({ draft: { ...savedDraft, appSecretConfigured: false, updatedAt: '2026-07-25T09:01:00.000Z' } })
     }))
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
-    await screen.findByText('总部飞书')
+    await findSubjectCard('总部飞书')
     fireEvent.click(screen.getByRole('button', { name: '飞书集成' }))
     const row = screen.getByRole('row', { name: /待删除草稿/ })
     fireEvent.click(within(row).getByRole('button', { name: '查看配置' }))

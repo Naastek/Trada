@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createTestPool } from '../fixtures/testDb.js'
 import { insertInventoryProjectionFixture } from '../fixtures/inventoryProjection.js'
 import { listCustomerPlans } from '../../server/modules/customerPlan/customerPlanService.js'
@@ -136,10 +136,18 @@ describe('whole-package plan forecast contract', () => {
     expect(atSeven.points.at(-1)?.balanceQtyTon).toBe(299.96)
     expect(atTen.points.at(-1)?.balanceQtyTon).toBe(299.96)
 
-    const plans = await listCustomerPlans(reader, { planIds: ['PROJECTION-PLAN', 'PROJECTION-PLAN-B'] })
-    const customerA = plans.find((plan) => plan.id === 'PROJECTION-PLAN')!
-    const customerB = plans.find((plan) => plan.id === 'PROJECTION-PLAN-B')!
-    expect(customerA.splits[0]).toMatchObject({ remainingStartDate: '2026-09-07', remainingQtyTon: '80.020', adjustedQtyTon: '80.020', extraQtyTon: '0.000' })
-    expect(customerB.splits[0]).toMatchObject({ remainingStartDate: '2026-09-07', remainingQtyTon: '80.030', adjustedQtyTon: '120.020', extraQtyTon: '39.990' })
+    // Unlike the forecast readers above, the plan list uses the current date.
+    // Keep its remaining-window comparison on this fixture's business day.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(`${businessDate}T12:00:00.000Z`))
+    try {
+      const plans = await listCustomerPlans(reader, { planIds: ['PROJECTION-PLAN', 'PROJECTION-PLAN-B'] })
+      const customerA = plans.find((plan) => plan.id === 'PROJECTION-PLAN')!
+      const customerB = plans.find((plan) => plan.id === 'PROJECTION-PLAN-B')!
+      expect(customerA.splits[0]).toMatchObject({ remainingStartDate: '2026-09-07', remainingQtyTon: '80.020', adjustedQtyTon: '80.020', extraQtyTon: '0.000' })
+      expect(customerB.splits[0]).toMatchObject({ remainingStartDate: '2026-09-07', remainingQtyTon: '80.030', adjustedQtyTon: '120.020', extraQtyTon: '39.990' })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

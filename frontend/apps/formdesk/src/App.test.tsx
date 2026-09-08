@@ -1496,7 +1496,7 @@ describe('App', () => {
     expect(appStyles).toContain('.recognition-action-stack--multiline')
     expect(appStyles).toContain('.recognition-cargo-input__copy')
     expect(appStyles).toContain('grid-template-columns: repeat(2, minmax(118px, 1fr));')
-    expect(appStyles).toContain('grid-template-rows: minmax(34px, auto);')
+    expect(appStyles).toMatch(/\.recognition-action-stack\s*\{[^}]*grid-template-rows:\s*minmax\(var\(--trada-control-height\), auto\);/)
     expect(appStyles).toContain('grid-template-columns: repeat(2, minmax(0, 1fr));')
     expect(appStyles).not.toContain('grid-template-columns: repeat(2, minmax(76px, 1fr));')
     expect(appStyles).toContain('container: draft-workspace / inline-size;')
@@ -1564,7 +1564,7 @@ describe('App', () => {
     expect(appStyles).toContain('grid-template-columns: minmax(0, 1fr) auto;')
     expect(appStyles).toContain('justify-self: start;')
     expect(appStyles).toContain('grid-template-columns: repeat(2, minmax(118px, 1fr));')
-    expect(appStyles).toContain('grid-template-rows: minmax(34px, auto);')
+    expect(appStyles).toMatch(/@container draft-raw-panel \(max-width: 640px\)[\s\S]*?\.recognition-action-stack\s*\{[^}]*grid-template-rows:\s*minmax\(var\(--trada-control-height\), auto\);/)
   })
 
   it('keeps nested work areas and narrow-screen tables in their original row structure', () => {

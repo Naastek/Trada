@@ -9,7 +9,6 @@ import {
   Button,
   Checkbox,
   CheckboxField,
-  ChoiceSelectControl,
   DataTable,
   Field,
   FormActions,
@@ -126,7 +125,6 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
   }, [productOptions])
   const customerOptions = [...data.customers]
     .sort((left, right) => left.customer_name.localeCompare(right.customer_name, 'zh-Hans-CN'))
-    .map((row) => ({ value: row.id, label: `${row.customer_name} · ${customerSkuCount(row.id)} SKU` }))
 
   useEffect(() => {
     if (data.customers.some((row) => row.id === selectedCustomerId)) return
@@ -526,16 +524,21 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
         {confirmDialog}
         <div className="customer-center-content">
           <div className="customer-center-toolbar">
-            <ChoiceSelectControl
-              ariaLabel="当前客户"
-              label="当前客户"
-              options={customerOptions}
-              selectedValues={selectedCustomerId ? [selectedCustomerId] : []}
-              allLabel="请选择客户"
-              rootClassName="customer-center-customer-select"
-              sortOptions={false}
-              onSelectedValuesChange={(values) => void requestCustomerSelection(values[0] ?? '')}
-            />
+            <div aria-label="当前客户" className="customer-center-customer-tabs" role="group">
+              {customerOptions.map((customer) => {
+                const selected = customer.id === selectedCustomerId
+                return <button
+                  aria-pressed={selected}
+                  className={selected ? 'customer-center-customer-tab customer-center-customer-tab--selected' : 'customer-center-customer-tab'}
+                  key={customer.id}
+                  type="button"
+                  onClick={() => void requestCustomerSelection(customer.id)}
+                >
+                  <span>{customer.customer_name}</span>
+                  <small>{customerSkuCount(customer.id)} SKU</small>
+                </button>
+              })}
+            </div>
           </div>
             {selectedCustomer ? <>
               <Panel

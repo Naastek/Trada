@@ -1136,6 +1136,21 @@ describe('PassAuth UI', () => {
     if (remark.trim()) expect(screen.getByText('显示备注')).toBeInTheDocument()
   })
 
+  it('keeps summaries in account management without duplicating the personal account page', async () => {
+    mockFetchForAdmin()
+    const user = userEvent.setup()
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /我的账号/i })
+    expect(screen.queryByRole('group', { name: '账号摘要' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /用户与权限/i }))
+    const summary = await screen.findByRole('group', { name: '账号与访问摘要' })
+    expect(summary).toBeInTheDocument()
+    await waitFor(() => expect(within(summary).getByText('8 项')).toBeInTheDocument())
+    expect(within(summary).queryByText('9 项')).not.toBeInTheDocument()
+  })
+
   it('receives the App-owned toast event through the real workspace listener', async () => {
     mockFetchForAdmin()
     render(<App />)

@@ -4,6 +4,8 @@
 
 ## Public entry points
 
+- `dynamicSummary`: `DynamicSummary` is the permanent, compact page-summary surface; `SummaryPreferencesProvider` supplies the current authenticated actor and app identity. App adapters supply authorized items, evidence states, urgency, real deadlines and drill actions. The shared module owns deterministic presentation ordering, expand/collapse, count/order/pin/details-only settings, drag and keyboard reordering, and interaction-stable positions. It never fetches data, infers business risk or persists metric values. Preferences are schema-versioned and scoped to actor + app + page in local browser storage; only identifiers and display choices are stored. Anonymous scopes use temporary in-memory preferences. Stoka forecast, Expenses batch and Richer evidence are long-lived adapters; removing any one leaves the module and other adapters unchanged. No application source or domain rules enter the shared package.
+
 - `displayRemark`: trims a display remark and suppresses exact duplicates of caller-supplied labels, ignoring case. FormDesk, Stoka, Seal and PassAuth are long-lived independent adapters. Apps own role resolution and aliases; this helper owns no permissions, persistence or business rules. Removing any adapter leaves the helper and other consumers unchanged.
 
 - `appSwitch`: manifest-backed switch entries for all runtime-enabled apps, with explicit presentation metadata and ordering.

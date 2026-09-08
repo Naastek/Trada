@@ -1,4 +1,4 @@
-import { StrictMode } from 'react'
+import { StrictMode, useState, type ReactNode } from 'react'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -32,6 +32,44 @@ function json(body: unknown) { return new Response(JSON.stringify(body), { heade
 describe('SupplyDemandTablePage', () => {
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); window.history.replaceState(null, '', '/') })
 
+  it.each(['stale', 'missing'])('hides invalid persisted alert counts while preserving live forecasts when the calculation is %s', async (freshness) => {
+    const result = response()
+    result.calculationFreshness.status = freshness
+    result.summary.openAlertCount = 7
+    result.summary.undatedAlertCount = 3
+    if (freshness === 'missing') result.summary.stockoutComboCount = 0
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(json(result))
+    render(<SupplyDemandTablePage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+    const summary = await screen.findByRole('group', { name: '供需明细摘要' })
+    for (const id of ['undated-alerts', 'open-alerts']) {
+      const item = summary.querySelector(`[data-summary-id="${id}"]`)
+      expect(item).toHaveAttribute('data-summary-state', freshness === 'stale' ? 'stale' : 'unknown')
+      expect(item).toHaveTextContent(freshness === 'stale' ? '预警已过期' : '预警待计算')
+      expect(item?.querySelector('.trada-dynamic-summary__value')).not.toHaveTextContent(/[37]/)
+      expect(item).not.toHaveTextContent('3 条预警无法确定发生日期')
+    }
+    for (const id of ['predicted-stockout', 'risk-combinations', 'lowest-balance']) {
+      expect(summary.querySelector(`[data-summary-id="${id}"]`)).toHaveAttribute('data-summary-state', 'ready')
+    }
+    if (freshness === 'missing') {
+      expect(summary.querySelector('[data-summary-id="predicted-stockout"] .trada-dynamic-summary__value')).toHaveTextContent(/^0$/)
+      expect(summary).not.toHaveTextContent('预警批次不完整，不能判断是否预计断货')
+    }
+  })
+
+  it('reports the current table read failure and retries before showing a successful read time', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('读取失败')).mockImplementation(async () => json(response()))
+    function Host() {
+      const [status, setStatus] = useState<ReactNode>(null)
+      return <>{status}<SupplyDemandTablePage embedded data={data} onSyncStatusChange={setStatus} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} /></>
+    }
+    render(<Host />)
+    await waitFor(() => expect(screen.getByRole('status', { name: '数据读取状态' })).toHaveTextContent('数据读取失败'))
+    await userEvent.click(screen.getByRole('button', { name: '重新读取当前数据' }))
+    await waitFor(() => expect(screen.getByRole('status', { name: '数据读取状态' })).toHaveTextContent(/数据读取 \d{2}:\d{2}/))
+    expect(screen.queryByRole('button', { name: '重新读取当前数据' })).not.toBeInTheDocument()
+  })
+
   it('uses standard date fields, keeps calendar selection, and permits correcting a cleared date', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => json(response()))
     render(<SupplyDemandTablePage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
@@ -60,16 +98,17 @@ describe('SupplyDemandTablePage', () => {
     await screen.findByRole('table', { name: '供需明细表' })
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: '列设置' }))
-    expect(screen.getByRole('spinbutton', { name: '仓库列宽' })).toHaveValue(176)
-    expect(screen.getByRole('spinbutton', { name: '期末余量列宽' })).toHaveValue(140)
+    expect(screen.getByRole('spinbutton', { name: '仓库列宽' })).toHaveValue(156)
+    expect(screen.getByRole('spinbutton', { name: '期末余量列宽' })).toHaveValue(132)
     await user.click(screen.getByRole('button', { name: '完成' }))
     fireEvent.keyDown(screen.getByRole('separator', { name: '调整仓库列宽' }), { key: 'ArrowRight' })
     await user.click(screen.getByRole('button', { name: '列设置' }))
-    expect(screen.getByRole('spinbutton', { name: '仓库列宽' })).toHaveValue(184)
+    expect(screen.getByRole('spinbutton', { name: '仓库列宽' })).toHaveValue(164)
     await user.click(screen.getByRole('button', { name: '恢复完整默认列' }))
-    expect(screen.getByRole('spinbutton', { name: '仓库列宽' })).toHaveValue(176)
+    expect(screen.getByRole('spinbutton', { name: '仓库列宽' })).toHaveValue(156)
+    expect(screen.getByRole('checkbox', { name: '显示当前预计覆盖天数' })).toBeChecked()
     await user.click(screen.getByRole('button', { name: '完成' }))
-    expect(screen.getByRole('separator', { name: '调整仓库列宽' })).toHaveAttribute('aria-valuenow', '176')
+    expect(screen.getByRole('separator', { name: '调整仓库列宽' })).toHaveAttribute('aria-valuenow', '156')
   })
 
   it('does not show collapse actions when the result has no groups', async () => {
@@ -83,7 +122,7 @@ describe('SupplyDemandTablePage', () => {
     expect(screen.queryByRole('button', { name: '全部展开' })).not.toBeInTheDocument()
   })
 
-  it('queries a server snapshot, retains all returned fields by default, and sends queryId for paging-safe refreshes', async () => {
+  it('queries a server snapshot, shows primary period fields by default, and sends queryId for paging-safe refreshes', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(json(response()))
     render(<SupplyDemandTablePage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
     expect(await screen.findByRole('table', { name: '供需明细表' })).toBeInTheDocument()
@@ -124,11 +163,13 @@ describe('SupplyDemandTablePage', () => {
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes(`periodKey=${today()}`))).toBe(true)
   })
 
-  it('leaves an unknown current runway as missing instead of treating it as zero days', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(json(response()))
+  it('leaves an unknown period balance as missing instead of treating it as zero', async () => {
+    const result = response()
+    result.items[0].values.projectedBalanceQtyTon = null as unknown as number
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(json(result))
     render(<SupplyDemandTablePage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
     const table = await screen.findByRole('table', { name: '供需明细表' })
-    expect(within(table).getByText('—')).toBeInTheDocument()
+    expect(within(table).getByRole('button', { name: '期末余量 —，查看明细' })).toHaveTextContent('—')
     expect(within(table).queryByText('—（已无法覆盖）')).not.toBeInTheDocument()
   })
 
@@ -168,7 +209,11 @@ describe('SupplyDemandTablePage', () => {
   })
 
   it('creates valid custom periods and keeps the last custom end synchronized with the observation end', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(json(response()))
+    const result = response()
+    result.query.to = addDays(today(), 89)
+    result.query.horizonEnds = [7, 30, 90]
+    window.history.replaceState(null, '', `/?sdt=${encodeURIComponent(JSON.stringify(result.query))}`)
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(json(result))
     const user = userEvent.setup()
     render(<SupplyDemandTablePage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
     await screen.findByRole('table', { name: '供需明细表' })
@@ -321,4 +366,74 @@ describe('SupplyDemandTablePage', () => {
     expect(await screen.findByRole('table', { name: '供需明细表' })).toBeInTheDocument()
     expect(fetchMock.mock.calls.length).toBeGreaterThan(1)
   })
+
+  it('puts stockout risk before period metrics and keeps inventory evidence available in column settings', async () => {
+    const result = response()
+    result.fields.push(
+      { key: 'currentInventoryQtyTon', label: '实盘可用库存', kind: 'number', group: '实盘库存' },
+      { key: 'earliestStockoutDate', label: '最早预计断货日', kind: 'date', group: '观察范围' },
+      { key: 'nearestRiskLevel', label: '最高严重程度', kind: 'enum', group: '观察范围' },
+      { key: 'dataStatus', label: '库存资料状态', kind: 'enum', group: '观察范围' },
+    )
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(json(result))
+    const user = userEvent.setup()
+    render(<SupplyDemandTablePage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+    const table = await screen.findByRole('table', { name: '供需明细表' })
+    const headers = Array.from(table.querySelectorAll('th[scope="col"]')).map((element) => element.textContent)
+    expect(headers.slice(0, 5).map((text) => text?.replace(/[12↑]/g, ''))).toEqual(['仓库', '产品', '预计断货日', '风险等级', '库存资料状态'])
+    expect(within(table).queryByText('实盘可用库存')).not.toBeInTheDocument()
+    expect(within(table).getByRole('button', { name: /-10.*吨/ })).toHaveTextContent('-10')
+    expect(within(table).getByRole('button', { name: /-10.*吨/ })).not.toHaveTextContent('吨')
+    await user.click(screen.getByRole('button', { name: '列设置' }))
+    expect(screen.getByRole('checkbox', { name: '显示实盘可用库存' })).not.toBeChecked()
+    await user.click(screen.getByRole('checkbox', { name: '显示实盘可用库存' }))
+    await user.click(screen.getByRole('button', { name: '完成' }))
+    expect(within(table).getByText('实盘可用库存')).toBeInTheDocument()
+  })
+
+  it('expands the actual sort rules without changing the query', async () => {
+    const result = response()
+    result.fields.push({ key: 'earliestStockoutDate', label: '最早预计断货日', kind: 'date', group: '观察范围' })
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(json(result))
+    const user = userEvent.setup()
+    render(<SupplyDemandTablePage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+    await screen.findByRole('table', { name: '供需明细表' })
+    const count = fetchMock.mock.calls.length
+    const toggle = screen.getByRole('button', { name: '断货优先' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(fetchMock).toHaveBeenCalledTimes(count)
+  })
+
+  it('restores legacy default view columns, preserves absent field preferences, and exports the visible order', async () => {
+    const savedView = {
+      id: 'saved', name: '已保存视图', isDefault: true,
+      state: { ...response().query, sort: [], groupBy: [] },
+      columnSettings: { order: ['productName', 'warehouseName', 'currentProjectedRunwayDays', 'projectedBalanceQtyTon'], columns: { productName: { pinned: false }, warehouseName: { pinned: false }, currentProjectedRunwayDays: { visible: true, pixelWidth: 200, pinned: true }, projectedBalanceQtyTon: { visible: false }, 'cell:openingBalanceQtyTon': { visible: true, pixelWidth: 240 } } },
+    }
+    const storage = new Map([['stoka:supply-demand-table:viewer', JSON.stringify([savedView])]])
+    vi.stubGlobal('localStorage', { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) })
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => String(input).includes('/export') ? new Response('test export rejected', { status: 500 }) : json(response()))
+    const user = userEvent.setup()
+    render(<SupplyDemandTablePage data={data} user={{ id: 'viewer', username: 'viewer', displayName: '查看者', role: 'viewer' }} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+    const table = await screen.findByRole('table', { name: '供需明细表' })
+    expect(Array.from(table.querySelectorAll('th[scope="col"]')).map((element) => element.textContent)).toEqual(['当前预计覆盖天数', '产品', '仓库'])
+    await user.click(screen.getByRole('button', { name: '列设置' }))
+    expect(screen.getByRole('spinbutton', { name: '当前预计覆盖天数列宽' })).toHaveValue(200)
+    fireEvent.change(screen.getByRole('spinbutton', { name: '当前预计覆盖天数列宽' }), { target: { value: '208' } })
+    await user.click(screen.getByRole('button', { name: '完成' }))
+    await user.click(screen.getByRole('button', { name: '导出' }))
+    await user.click(screen.getByRole('button', { name: '全部匹配 Excel' }))
+    await screen.findByText('导出失败')
+    const exportCall = fetchMock.mock.calls.find(([input]) => String(input).includes('/export'))
+    expect(JSON.parse(String(exportCall?.[1]?.body)).fields).toEqual(['currentProjectedRunwayDays', 'productName', 'warehouseName'])
+    await user.click(screen.getByRole('button', { name: '关闭弹窗' }))
+    await user.click(screen.getByRole('button', { name: '个人视图' }))
+    await user.type(screen.getByLabelText('视图名称'), '保留偏好')
+    await user.click(screen.getByRole('button', { name: '保存当前视图' }))
+    const saved = JSON.parse(storage.get('stoka:supply-demand-table:viewer')!).find((view: { name: string }) => view.name === '保留偏好')
+    expect(saved.columnSettings.columns['cell:openingBalanceQtyTon']).toEqual({ visible: true, pixelWidth: 240 })
+  })
+
 })

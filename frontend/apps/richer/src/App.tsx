@@ -37,6 +37,7 @@ import {
 import { BusinessDealOrders, BusinessDealSettlements, BusinessDealDocuments } from "./BusinessDealRecords";
 import { appSwitchOptionsFor } from "@trada/ui/appSwitch";
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect";
+import { DynamicSummary, SummaryPreferencesProvider } from "@trada/ui/dynamicSummary";
 import { getAppReleaseVersion } from "@trada/shared/releaseVersions";
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from "@trada/shared/runtimeTopology";
 import {
@@ -115,6 +116,15 @@ import { notify } from "./toast";
 import { DeleteResolutionProvider } from "./DeleteResolution";
 import { useDeleteResolution } from "./deleteContext";
 import type { DeleteReference } from "./deletionPlan";
+import {
+  analysisSummaryItems,
+  businessSituationSummaryItems,
+  dealSummaryItems,
+  globalLedgerSummaryItems,
+  nonReadyAnalysisSummaryItems,
+  settingsSummaryItems,
+  type RicherSummaryItem,
+} from "./summaryItems";
 
 type View =
   | "business"
@@ -996,6 +1006,7 @@ export default function App() {
     if (target.kind === "entities") openWorkflow({ kind: "ownEntityEdit", ownEntity: boot.ownEntities.find(row => row.id === target.id) });
   };
   return (
+    <SummaryPreferencesProvider appId="richer" userId={boot.actor.authUserId}>
     <DeleteResolutionProvider boot={boot} onBeforeOpen={closeWorkflow} onInspect={inspectDeletionReference} onRefresh={async () => { const next = await richerApi.bootstrap(); if (next.capabilities.manageMasterData) next.customerTitles = await richerApi.customerTitleReferences(); setBoot(next); return next; }}>
     <AppShell
       appSwitchOptions={appSwitchOptionsFor("richer")}
@@ -1115,6 +1126,7 @@ export default function App() {
       /> : null}
     </AppShell>
     </DeleteResolutionProvider>
+    </SummaryPreferencesProvider>
   );
 }
 
@@ -1620,6 +1632,10 @@ function GlobalLedgerView({
     { value: "orders", label: "订单" },
     { value: "reconciliation", label: "对账" },
   ];
+  const summaryItems = globalLedgerSummaryItems(boot).map((item) => ({
+    ...item,
+    onClick: () => onTabChange(item.id.startsWith("contracts") || item.id === "scheduled-legal-events" || item.id === "documents" ? "contracts" : item.id === "orders" || item.id === "costs-unreconciled" ? "orders" : "reconciliation"),
+  }));
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, value: GlobalLedgerTab) => {
     const current = tabs.findIndex((item) => item.value === value);
     const target = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : event.key === "ArrowRight" ? (current + 1) % tabs.length : event.key === "ArrowLeft" ? (current - 1 + tabs.length) % tabs.length : -1;
@@ -1631,6 +1647,7 @@ function GlobalLedgerView({
   };
   return (
     <Stack>
+      <DynamicSummary preferenceKey="global-ledger" title="全局台账摘要" scopeLabel="当前账号可见记录" items={summaryItems} defaultVisibleCount={5} />
       <Panel title="全局台账" titleHint="跨业务检索原始记录；每条记录都可回到所属业务继续处理。">
         <p className="richer-ledger-description">{tab === "contracts" ? "合同：查签约主体、采销关系和执行准备情况。价格时间轴在具体业务的“合同与价格”中查看。" : tab === "orders" ? "订单：查已登记的履行数量、执行日期和冻结的采销价格，核对经营结果的来源。" : "对账：查各合同的应收应付周期、确认状态和未结清事项；实际收付款仍以凭证为准。"}</p>
         <div className="richer-map-tabs" role="tablist" aria-label="全局台账分类">
@@ -1886,19 +1903,22 @@ function BusinessScopeOverview({ boot, deals, title, portfolio, customerGroup, o
   const gapDeals = deals.filter(hasClosureGap);
   const unanalysed = deals.filter((deal) => !currentRows.some((row) => row.dealId === deal.id) && !fullRows.some((row) => row.dealId === deal.id && row.contributionMarginAmount !== null));
   const currentHealth = businessHealthByDeal(currentRows);
-  const atRisk = deals.filter((deal) => ["loss", "thin"].includes(currentHealth.get(deal.id) ?? ""));
+  const loss = deals.filter((deal) => currentHealth.get(deal.id) === "loss").length;
+  const scopeSummaryItems: RicherSummaryItem[] = [
+    { id: "loss", label: "亏损业务", value: `${loss} 笔`, description: "已登记订单预计", severity: loss ? "critical" : "normal", active: loss > 0, priority: 0 },
+    { id: "closure-gaps", label: "合同待就绪", value: `${gapDeals.length} 笔`, description: "合同或执行依据不完整", hint: "缺采购或销售合同、执行依据、当前有效价格或采销关系。", severity: gapDeals.length ? "warning" : "normal", active: gapDeals.length > 0, priority: 1 },
+    { id: "unanalysed", label: "经营结果待核对", value: `${unanalysed.length} 笔`, description: "当前无可用经营结果", hint: "缺少可用经营结果时不能判断盈利，也不能将利润记为 0。", severity: unanalysed.length ? "attention" : "normal", active: unanalysed.length > 0, priority: 2 },
+    { id: "contracts", label: "合同", value: `${contracts.length} 份`, description: "当前范围内采购与销售合同", severity: "info", priority: 3 },
+    { id: "orders", label: "已登记订单", value: `${orders.length} 笔`, description: "当前范围内已冻结价格的履行记录", severity: "info", priority: 4 },
+    { id: "settlements", label: "对账周期", value: `${settlements.length} 个`, description: "当前范围内应收与应付周期", severity: "normal", active: false, priority: 5 },
+  ];
   return <section className="richer-deal-workspace richer-scope-workspace" aria-label="集团与业务组详情">
     <header className="richer-deal-workspace__header">
       <div className="richer-deal-workspace__identity"><div><span className="richer-eyebrow">{portfolio ? `${customerGroup?.name ?? boot.customerGroups.find((group) => group.id === portfolio.customerGroupId)?.name ?? "客户集团"} / 业务组` : customerGroup ? "客户集团" : "业务总览"}</span><h2>{title}</h2><p>具体业务、合同准备情况与经营分析</p></div>
       <PageActions>{portfolio && boot.capabilities.manageBusinessPortfolios ? <Button onClick={() => onOpen({ kind: "businessPortfolioEdit", businessPortfolio: portfolio })}>编辑业务组</Button> : null}{portfolio?.status === "active" && boot.capabilities.createDeals ? <Button icon={<Plus size={15} />} onClick={() => onOpen({ kind: "deal", businessPortfolio: portfolio })}>新建具体业务</Button> : !portfolio && customerGroup && boot.capabilities.createBusinessPortfolios ? <Button icon={<Plus size={15} />} onClick={() => onOpen({ kind: "businessPortfolio", customerGroup })}>新建业务组</Button> : null}</PageActions></div>
     </header>
     <div className="richer-deal-workspace__body">
-      <div className="richer-scope-facts" aria-label="业务范围统计"><span><strong>{deals.length}</strong> 笔业务（进行中 {deals.filter((deal) => deal.status === "active").length}）</span><span><strong>{contracts.length}</strong> 份合同</span><span><strong>{orders.length}</strong> 笔订单</span><span><strong>{settlements.length}</strong> 个对账周期</span></div>
-      <section className="richer-scope-analysis" aria-label="范围经营分析"><h3>经营分析与待核对</h3><p>仅覆盖当前账号可见业务。订单预计、合同全周期预计与核实利润分别查看，金额不跨币种或单位合计。</p>
-        <ul><li>{gapDeals.length ? `${gapDeals.length} 笔进行中业务的合同尚未就绪：先补齐采销合同、执行依据、有效价格或采销关系。` : "当前范围没有已知的合同准备缺口。"}{deals.some((deal) => !deal.contractClosureStatus) ? " 部分业务的合同状态仍待确认。" : ""}</li>
-        <li>{atRisk.length ? `${atRisk.length} 笔已登记订单的预计结果为薄利或亏损，需逐笔核对采购、售价及费用。` : "当前已登记订单的分析中，尚未发现薄利或亏损标记。"}</li>
-        <li>{unanalysed.length ? `${unanalysed.length} 笔业务缺少可用的经营结果，不能判断盈利或将利润记为 0。` : "已有结果仍需核对价格覆盖、费用和收付日期，预估不等同于核实。"}</li></ul>
-      </section>
+      <DynamicSummary preferenceKey="business-scope" title="业务范围摘要" scopeLabel={`${title} · ${deals.length} 笔业务`} items={scopeSummaryItems} defaultVisibleCount={5} />
       {deals.length ? <Table label="范围内具体业务" className="richer-scope-table"><thead><tr><th>业务 / 负责人</th><th>合同与履行</th><th>已登记订单预计</th><th>合同全周期预计</th></tr></thead><tbody>{deals.map((deal) => {
         const cue = contractClosureCue(deal.contractClosureStatus);
         const current = currentRows.filter((row) => row.dealId === deal.id);
@@ -1993,6 +2013,15 @@ function BusinessMapView({ boot, contractViewMode, onContractViewModeChange, onO
     onBusinessMapDealSelectedChange(Boolean(selectedDeal));
   }, [onBusinessMapDealSelectedChange, selectedDeal]);
   const selectedActions = useMemo(() => selectedDeal ? businessActionsForDeal(boot, selectedDeal) : [], [boot, selectedDeal]);
+  const selectedSummaryItems = selectedDeal ? dealSummaryItems(
+    boot,
+    selectedDeal,
+    selectedActions.length,
+    selectedActions.some((action) => action.tone === "critical"),
+  ).map((item) => ({
+    ...item,
+    onClick: () => selectDetailTab(item.id === "contracts" ? "contracts" : item.id === "orders" ? "orders" : item.id === "settlements" ? "settlements" : item.id === "documents" ? "documents" : "outcome"),
+  })) : [];
   const selectDetailTab = (tab: BusinessMapTab) => navigate({ tab });
   const runBusinessAction = async (action: BusinessAction) => {
     if (action.kind === "restore_contract" && action.contract) {
@@ -2072,6 +2101,7 @@ function BusinessMapView({ boot, contractViewMode, onContractViewModeChange, onO
           <div className="richer-deal-workspace__meta"><Status tone={selectedDeal.status === "active" ? "positive" : "neutral"}>{selectedDeal.status === "active" ? "进行中" : selectedDeal.status === "draft" ? "草稿" : "已关闭"}</Status><span>负责人：{labelOfOwner(boot, selectedDeal.ownerAuthUserId)}</span></div>
         </div>
       </header>
+      <DynamicSummary preferenceKey="business-detail" title="当前业务摘要" scopeLabel={selectedDeal.code} items={selectedSummaryItems} defaultVisibleCount={5} />
       <div className="richer-map-tabs" role="tablist" aria-label="业务详情">
         {(["outcome", "contracts", "orders", "settlements", "documents"] as const).map((tab) => <button id={`richer-business-detail-tab-${tab}`} key={tab} role="tab" type="button" aria-controls={`richer-business-detail-panel-${tab}`} aria-selected={detailTab === tab} tabIndex={detailTab === tab ? 0 : -1} onClick={() => selectDetailTab(tab)} onKeyDown={(event) => onDetailTabKeyDown(event, tab)}>{({ overview: "结果", next: "下一步", outcome: "经营结果", contracts: "合同与价格", orders: "订单与费用", settlements: "对账", documents: "附件" })[tab]}</button>)}
       </div>
@@ -2247,9 +2277,9 @@ function SettingsView({ boot, onReload }: { boot: Bootstrap; onReload: () => voi
   if (loading) return <LoadingState message="正在读取 Richer 系统设置…" />;
   if (!status) return <ErrorState title="系统设置未能加载" message={error || "Richer API 设置暂不可用"} action={<Button onClick={() => void loadSettings()}>重新加载</Button>} />;
 
-  const settingState = status.enabled ? "已配置" : status.configured ? "已停用" : "未配置";
-  const settingTone = status.enabled ? "positive" : "warning";
   return (
+    <Stack>
+    <DynamicSummary preferenceKey="settings" title="系统状态摘要" scopeLabel="AI 与经营分析" items={settingsSummaryItems(boot, status)} defaultVisibleCount={4} />
     <div className="richer-settings-layout">
       <aside aria-label="系统设置分类" className="richer-settings-categories" role="tablist" aria-orientation="vertical">
         <button aria-controls="richer-settings-ai-panel" aria-selected="true" className="is-active" id="richer-settings-ai-tab" role="tab" type="button">
@@ -2265,17 +2295,6 @@ function SettingsView({ boot, onReload }: { boot: Bootstrap; onReload: () => voi
       <div className="richer-settings-detail">
       <Panel title="Qwen（千问）合同识别" titleHint="使用 Qwen 视觉模型识别合同和订单文件">
         <div aria-labelledby="richer-settings-ai-tab" id="richer-settings-ai-panel" role="tabpanel">
-          <div className="richer-settings-readiness">
-            <div className="richer-settings-readiness__headline">
-              <Status tone={settingTone}>{settingState}</Status>
-              <strong>{status.enabled ? "合同识别可用" : "合同识别当前不可用"}</strong>
-            </div>
-            <div className="richer-settings-dependencies" aria-label="合同识别依赖能力">
-              <span>视觉输入 <strong className={boot.capabilities.contractVisionInput ? "is-ready" : "is-pending"}>{boot.capabilities.contractVisionInput ? "可用" : "不可用"}</strong></span>
-              <span aria-hidden="true">/</span>
-              <span>结构化识别 <strong className={status.enabled ? "is-ready" : "is-pending"}>{status.enabled ? "可用" : "待配置"}</strong></span>
-            </div>
-          </div>
           <div className="richer-settings-form">
             <div className="richer-settings-form__intro">
               <strong>配置</strong>
@@ -2304,6 +2323,7 @@ function SettingsView({ boot, onReload }: { boot: Bootstrap; onReload: () => voi
       {reportingMaintenance}
       </div>
     </div>
+    </Stack>
   );
 }
 
@@ -2609,26 +2629,14 @@ function BusinessCashOccupationCell({ cash, scopeLabel }: { cash: BusinessCashOc
   return <div title={cash.warnings.join("；")}><strong>{formatAmount(cash.peakAmount, cash.currency)}</strong><br /><span className="richer-cell-muted">{scopeLabel ? `${scopeLabel} · ` : ""}{cash.coverage === "partial" ? "已覆盖事件峰值" : "口径已覆盖"} · {cash.peakDate ? `峰值 ${formatBusinessDate(cash.peakDate)}` : "当前无资金峰值"}{cash.coverage === "partial" && cash.warnings.length ? ` · 缺失 ${cash.warnings.length} 项` : ""}</span></div>;
 }
 function BusinessSituationSummary({ boot, deals, ledgerView }: { boot: Bootstrap; deals: TradeDeal[]; ledgerView: "current" | "full_cycle" }) {
-  const dealIds = new Set(deals.map((deal) => deal.id));
-  const portfolio = ledgerView === "current" ? boot.reporting.portfolio : (boot.reporting.fullCyclePortfolio ?? []);
-  const healthByDeal = businessHealthByDeal(portfolio.filter((item) => dealIds.has(item.dealId)));
-  const healthValues = [...healthByDeal.values()];
-  const healthy = healthValues.filter((health) => health === "healthy").length;
-  const thin = healthValues.filter((health) => health === "thin").length;
-  const loss = healthValues.filter((health) => health === "loss").length;
-  const pending = deals.length - healthByDeal.size;
   return (
-    <Panel
-      title="业务情况概览"
-      hint={`${deals.length} 笔业务 · 经营结果来自${ledgerView === "current" ? "订单快照" : "已生效采销合同"}`}
-    >
-      <div className="richer-metrics" role="region" aria-label="业务情况分布">
-        <Metric label="经营健康" value={`${healthy} 笔`} tone="positive" note="毛利率达到健康阈值" />
-        <Metric label="薄利业务" value={`${thin} 笔`} tone={thin ? "warning" : undefined} note="毛利为正但低于健康阈值" />
-        <Metric label="亏损业务" value={`${loss} 笔`} tone={loss ? "critical" : undefined} note="预估经营毛利小于零" />
-        <Metric label="待分析" value={`${pending} 笔`} note={ledgerView === "current" ? "未登记订单" : "待补齐已生效采销合同"} />
-      </div>
-    </Panel>
+    <DynamicSummary
+      preferenceKey={`business-ledger-${ledgerView}`}
+      title="业务情况摘要"
+      scopeLabel={`${deals.length} 笔业务 · ${ledgerView === "current" ? "已登记订单预计" : "合同全周期预计"}`}
+      items={businessSituationSummaryItems(boot, deals, ledgerView)}
+      defaultVisibleCount={5}
+    />
   );
 }
 
@@ -3566,15 +3574,15 @@ function Reports({
     .filter((deal) => !filters.month || reportedDealIds.has(deal.id))
     .map((deal) => ({ deal, labels: attentionLabelsForDeal(deal, reporting.portfolio) }))
     .filter((item) => item.labels.length > 0);
-  const marginAmount = Number(reporting.estimatedContributionMarginAmount ?? 0);
-  const marginTone: "critical" | "positive" | undefined =
-    reporting.estimatedContributionMarginAmount === null
-      ? undefined
-      : Number.isFinite(marginAmount) && marginAmount < 0
-      ? "critical"
-      : "positive";
+  const currentAnalysisItems = analysisSummaryItems(reporting, attentionDeals.length);
+  const analysisItems = pending
+    ? nonReadyAnalysisSummaryItems(currentAnalysisItems, "loading")
+    : loadError
+    ? nonReadyAnalysisSummaryItems(currentAnalysisItems, "error")
+    : currentAnalysisItems;
   return (
     <Stack>
+      <DynamicSummary preferenceKey="analysis" title={reporting.scope === "owner" ? "我的经营摘要" : "经营摘要"} scopeLabel={activeFilterLabels.length ? activeFilterLabels.join(" · ") : "全部可见业务"} items={analysisItems} defaultVisibleCount={5} />
       <ContributionDashboard boot={boot} onOpenDeal={(deal) => onNavigateToBusinessDeal(deal, "overview")} />
       <details className="richer-analysis-detail-toggle"><summary>现金占用与经营明细</summary><Stack>
       <Panel
@@ -3584,12 +3592,7 @@ function Reports({
       >
         {pending ? <LoadingState message="正在更新经营分析…" /> : null}
         {loadError ? <ErrorState message={loadError} action={<Button onClick={() => setRetryNonce((value) => value + 1)}>重试</Button>} /> : null}
-        {resultsReady ? <><div className="richer-metrics">
-          <Metric label="预估经营毛利" value={formatAmount(reporting.estimatedContributionMarginAmount, reporting.currency)} title={reporting.estimatedContributionMarginAmount ?? undefined} tone={marginTone} note={reporting.currency === "MIXED" ? "多币种暂不合并" : reporting.estimatedContributionMarginRate ? `预计毛利率 ${formatPercent(reporting.estimatedContributionMarginRate)}` : "当前数据不足"} />
-          <Metric label="预计最大现金占用" value={formatAmount(peakCash.peakAmount, peakCash.currency)} title={peakCash.peakAmount} tone={peakCash.coverage === "partial" ? "warning" : undefined} note={peakCash.peakDate ? `预计峰值 ${formatBusinessDate(peakCash.peakDate)}` : "收付日期不足，暂无法测算"} />
-          <Metric label="需关注业务" value={`${attentionDeals.length} 笔`} tone={attentionDeals.length ? "critical" : reporting.portfolio.length ? "positive" : undefined} note="合同、收付日期或经营结果待处理" />
-        </div>
-        {peakCash.coverage === "partial" ? <div className="richer-coverage-note richer-coverage-note--warning" role="status"><Status tone="warning">现金数据不完整</Status><span>部分付款或回款日期尚未补齐，现金占用仅供参考。</span></div> : null}</> : null}
+        {resultsReady && peakCash.coverage === "partial" ? <div className="richer-coverage-note richer-coverage-note--warning" role="status"><Status tone="warning">现金数据不完整</Status><span>部分付款或回款日期尚未补齐，现金占用仅供参考。</span></div> : null}
       </Panel>
 
       {resultsReady ? <>

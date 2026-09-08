@@ -100,8 +100,10 @@ function parseScalar(value: unknown) {
 async function insertFixture(pool: DisposablePool) {
   const businessDay = today()
   const d = (days: number) => addDays(businessDay, days)
-  const weekArrival = d(6)
-  const futureArrival = d(27)
+  // Weekly schedule rows must land on Sunday, even when acceptance runs midweek.
+  const firstCandidate = d(6)
+  const weekArrival = addDays(firstCandidate, (7 - new Date(`${firstCandidate}T00:00:00Z`).getUTCDay()) % 7)
+  const futureArrival = addDays(weekArrival, 21)
   const weekly = getIsoWeek(weekArrival)
   const nextWeekly = getIsoWeek(futureArrival)
 

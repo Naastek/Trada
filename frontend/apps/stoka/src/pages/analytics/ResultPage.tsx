@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { AlertTriangle, BarChart3, CalendarClock, PackageCheck, Pencil, Save, Scale, Ship } from 'lucide-react'
 import { PermissionGate } from '@trada/ui/states'
 import { patchJson, requestErrorMessage, requestJson } from '../../api/client'
-import { Button, ButtonLink, DataSyncStatus, DataTable, DateInput, Field, FormGrid, FormSummary, Modal, ModalActions, Page, PageActions, Panel, SegmentedControl, Stack, SummaryStrip, TableControlSummary, TableFilterSelect, TextAction, type DataTableColumn, type TableFilterChip } from '../../components/Primitives'
+import { Button, ButtonLink, DataSyncStatus, DataTable, DateInput, Field, FormGrid, FormSummary, Modal, ModalActions, Page, PageActions, Panel, SegmentedControl, Stack, TableControlSummary, TableFilterSelect, TextAction, type DataTableColumn, type TableFilterChip } from '../../components/Primitives'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
+import { DynamicSummary } from '@trada/ui/dynamicSummary'
 import { dispatchToast } from '../../components/toastEvents'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import { useApi } from '../../hooks/useApi'
@@ -613,42 +614,46 @@ export function ResultPage({
     <>
       <Stack>
         {!initialWorklistLoading && !error ? (
-          <SummaryStrip
-            label="补货队列概览"
+          <DynamicSummary
+            preferenceKey="shortage-worklist"
+            title="补货队列概览"
+            defaultVisibleCount={5}
             items={[
               {
-                key: 'shortage-count',
+                id: 'shortage-tasks',
                 label: '缺口任务数',
                 value: worklist.rows.length,
-                tone: worklist.rows.length > 0 ? 'danger' : 'ok',
-                note: '客户/SKU/目标仓级缺口',
+                description: '客户、SKU、目标仓级缺口',
                 icon: <AlertTriangle size={14} aria-hidden="true" />,
+                severity: worklist.rows.length > 0 ? 'critical' : 'normal', active: worklist.rows.length > 0,
                 onClick: () => scrollToSection('shortage-priority-panel'),
               },
               {
-                key: 'shortage-ton',
+                id: 'shortage-quantity',
                 label: '待补总吨数',
                 value: `${ton(totals.shortage)} 吨`,
-                tone: totals.shortage > 0 ? 'danger' : 'ok',
-                note: '当前筛选条件下所有缺口的合计吨数。',
+                description: '当前筛选条件下所有缺口的合计吨数',
                 icon: <Scale size={14} aria-hidden="true" />,
+                severity: totals.shortage > 0 ? 'critical' : 'normal', active: totals.shortage > 0,
+                dueAt: urgent?.demandDate,
                 onClick: () => scrollToSection('shortage-priority-panel'),
               },
               {
-                key: 'deadline',
+                id: 'earliest-deadline',
                 label: '最早入仓截止',
                 value: urgent ? displayDate(urgent.demandDate) : '不断货',
-                tone: urgent ? 'danger' : 'ok',
-                note: '最早一条缺口必须入仓的日期。',
+                description: urgent ? '最早一条缺口必须在该日期前入仓' : '当前筛选范围没有待补缺口',
                 icon: <CalendarClock size={14} aria-hidden="true" />,
+                severity: urgent ? 'critical' : 'normal', active: Boolean(urgent), dueAt: urgent?.demandDate,
                 onClick: () => openFirstMatchingRow(() => true),
               },
               {
-                key: 'covered-source',
+                id: 'covered-supply',
                 label: '已覆盖来源',
                 value: `${ton(totals.allocated)} 吨`,
-                note: '已由当前库存或船期安排分配覆盖的吨数。',
+                description: '已由当前库存或船期安排分配覆盖的吨数',
                 icon: <PackageCheck size={14} aria-hidden="true" />,
+                severity: 'info', active: totals.allocated > 0,
                 onClick: () => openFirstMatchingRow((row) => n(row.allocatedQtyTon) > 0),
               },
             ]}

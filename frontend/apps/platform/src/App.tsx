@@ -17,6 +17,7 @@ import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { Button, IconButton } from '@trada/ui/controls'
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import { Page, Panel } from '@trada/ui/surfaces'
+import { SummaryPreferencesProvider } from '@trada/ui/dynamicSummary'
 import { AppSwitchMenu, MobileMenuLogoutAction, SidebarCollapseButton, SidebarReleaseVersion, useMobileNavigationDisclosure } from '@trada/ui/shell'
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
@@ -297,6 +298,7 @@ function PassAuthWorkspace({
   }
 
   return (
+    <SummaryPreferencesProvider appId="passauth" userId={account.id}>
     <div className={sidebarCollapsed ? 'passauth-layout passauth-layout--sidebar-collapsed trada-root-ready' : 'passauth-layout trada-root-ready'}>
       <header className="mobile-header passauth-mobile-header" ref={mobileHeaderRef}>
         <div className="mobile-header__brand">
@@ -395,6 +397,7 @@ function PassAuthWorkspace({
         loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.passauth}`}
       />
     </div>
+    </SummaryPreferencesProvider>
   )
 }
 
