@@ -62,6 +62,9 @@ const ResultPage = lazy(() =>
 const InventoryTimelinePage = lazy(() =>
   import('./pages/analytics/InventoryTimelinePage').then((module) => ({ default: module.InventoryTimelinePage })),
 )
+const PlanAnalysisPage = lazy(() =>
+  import('./pages/analytics/PlanAnalysisPage').then((module) => ({ default: module.PlanAnalysisPage })),
+)
 const DemandOrderPage = lazy(() =>
   import('./pages/entry/DemandOrderPage').then((module) => ({ default: module.DemandOrderPage })),
 )
@@ -97,7 +100,7 @@ const STOKA_ROLE_LABELS: Record<string, string> = {
   dashboard_viewer: '总览看板',
 }
 
-const PLAN_MODEL_VIEWS = new Set(['coverage_board', 'full_matrix', 'warehouse_inventory', 'shortage_worklist', 'sku_trend', 'demands', 'outbound_registration'])
+const PLAN_MODEL_VIEWS = new Set(['coverage_board', 'full_matrix', 'warehouse_inventory', 'shortage_worklist', 'sku_trend', 'demands', 'outbound_registration', 'inventory'])
 const INTERNAL_DRILLDOWN_VIEWS = new Set(['sku_trend'])
 const INVENTORY_WRITE_ROLES = new Set(['admin', 'sales_assistant', 'upstream_china'])
 const SHIPMENT_WRITE_ROLES = new Set(['admin', 'sales_assistant', 'upstream_singapore'])
@@ -259,8 +262,9 @@ function StokaWorkspace({
   }, [activeView, user.id, workbenchSubview])
   const [workbenchSyncStatus, setWorkbenchSyncStatus] = useState<ReactNode>(null)
   const [analysisContext, setAnalysisContext] = useState<AnalysisContext>(readSupplyDemandNavigationContext)
-  const [planModel, setPlanModel] = useState<PlanModel>(() => normalizePlanModel(user.defaultPlanModel ?? DEFAULT_PLAN_MODEL))
-  const [savingPlanModel, setSavingPlanModel] = useState(false)
+  const defaultPlanModel = normalizePlanModel(user.defaultPlanModel ?? DEFAULT_PLAN_MODEL)
+  const [sessionPlanModelOverride, setSessionPlanModelOverride] = useState<PlanModel | null>(null)
+  const planModel = sessionPlanModelOverride ?? defaultPlanModel
   const [planEditorRequest, setPlanEditorRequest] = useState<{ planId?: string; customerId?: string; requestId: number }>()
 
   const openPlanAmplification = useCallback((target: { planId?: string; customerId?: string }) => {
@@ -434,10 +438,6 @@ function StokaWorkspace({
   }, [activeView, user, workbenchSubview])
 
   useEffect(() => {
-    setPlanModel(normalizePlanModel(user.defaultPlanModel ?? DEFAULT_PLAN_MODEL))
-  }, [user.defaultPlanModel])
-
-  useEffect(() => {
     setMobileMenuOpen(false)
   }, [activeView])
 
@@ -530,20 +530,8 @@ function StokaWorkspace({
     }
   }
 
-  async function changePlanModel(nextPlanModel: PlanModel) {
-    setPlanModel(nextPlanModel)
-    setSavingPlanModel(true)
-    try {
-      const preferences = await requestJson<UserPreferenceUpdate>('/api/user-preferences/default-plan-model', {
-        method: 'PUT',
-        body: JSON.stringify({ planModel: nextPlanModel }),
-      })
-      onUserPreferencesChange(preferences)
-    } catch (error) {
-      dispatchToast(error instanceof Error ? error.message : '计划口径偏好保存失败。', 'error')
-    } finally {
-      setSavingPlanModel(false)
-    }
+  function changePlanModel(nextPlanModel: PlanModel) {
+    setSessionPlanModelOverride(nextPlanModel)
   }
 
   function renderWorkbenchSubview() {
@@ -696,6 +684,8 @@ function StokaWorkspace({
             onRestoreCompleted={requireReloginAfterRestore}
           />
         )
+      case 'plan_analysis':
+        return <PlanAnalysisPage user={user} data={data} />
       case 'demands':
       case 'outbound_registration':
         return (
@@ -886,7 +876,7 @@ function StokaWorkspace({
           </div>
         )}
         <div className="stoka-plan-toolbar__actions">
-        {(hasStokaPermission(user, 'entry.demands.read', [...CUSTOMER_OPERATION_ROLES]) || canAccessWorkbenchSubview('matrix', user)) ? (
+        {activeView !== 'plan_analysis' && (hasStokaPermission(user, 'entry.demands.read', [...CUSTOMER_OPERATION_ROLES]) || canAccessWorkbenchSubview('matrix', user)) ? (
           <PlanScenarioControl customers={data.customers} products={data.products} warehouses={data.warehouses}
             editorRequest={planEditorRequest}
             plans={data.customerPlans} canEdit canPush={hasStokaPermission(user, 'entry.demands.write', [...CUSTOMER_OPERATION_ROLES]) && Boolean(planPublication.status)} publicationVersion={planPublication.status?.version ?? 0} personal={personalPlanActive} onApply={applyPlanAmplifications} onPreview={previewPlanAmplification}
@@ -896,7 +886,6 @@ function StokaWorkspace({
         <StokaFeishuFloatingSync user={user} />
         {PLAN_MODEL_VIEWS.has(activeView) ? (
           <PlanModelSelector
-            saving={savingPlanModel}
             value={planModel}
             onChange={(nextPlanModel) => void changePlanModel(nextPlanModel)}
           />
@@ -971,6 +960,7 @@ export function App() {
   return (
     <SummaryPreferencesProvider appId="stoka" userId={user.id}>
       <StokaWorkspace
+        key={user.id}
         user={user}
         onLogout={() => {
           setAccessDeniedMessage('')

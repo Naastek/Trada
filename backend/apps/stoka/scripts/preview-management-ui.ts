@@ -76,9 +76,9 @@ await pool.query(`insert into customer_plan_split_template_lines
   ('MGMT-SPLIT-NORTH-SH', 'MGMT-SPLIT-NORTH', 'MGMT-CUST-NORTH', 'MGMT-WH-SH', 60),
   ('MGMT-SPLIT-NORTH-SZ', 'MGMT-SPLIT-NORTH', 'MGMT-CUST-NORTH', 'MGMT-WH-SZ', 40)`)
 await pool.query(`insert into inventories
-  (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, balance_date, update_source) values
-  ('MGMT-INV-SH-CLASSIC', 'MGMT-WH-SH', 'MGMT-SKU-CLASSIC', 100, 75, 20, 5, 10, '2026-09-04', 'management-demo'),
-  ('MGMT-INV-SZ-LIGHT', 'MGMT-WH-SZ', 'MGMT-SKU-LIGHT', 50, 50, 0, 0, 5, '2026-09-04', 'management-demo')`)
+  (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, update_source) values
+  ('MGMT-INV-SH-CLASSIC', 'MGMT-WH-SH', 'MGMT-SKU-CLASSIC', 100, '2026-09-04', 'management-demo'),
+  ('MGMT-INV-SZ-LIGHT', 'MGMT-WH-SZ', 'MGMT-SKU-LIGHT', 50, '2026-09-04', 'management-demo')`)
 const demoAsOfDate = new Date().toISOString().slice(0, 10)
 const earlierPickupDate = new Date(`${demoAsOfDate}T00:00:00Z`)
 earlierPickupDate.setUTCDate(earlierPickupDate.getUTCDate() - 7)
@@ -94,14 +94,14 @@ await pool.query(`insert into operation_logs
   ('MGMT-LOG-PRODUCT', 'MGMT-ADMIN', 'update', 'product', 'MGMT-SKU-INACTIVE',
    $3::jsonb, $4::jsonb, '旧规格停售', '2026-09-04T10:20:00Z'),
   ('MGMT-LOG-INVENTORY', 'MGMT-OPERATOR', 'update', 'inventory', 'MGMT-INV-SH-CLASSIC',
-   $5::jsonb, $6::jsonb, '盘点后锁定 5 吨待质检库存', '2026-09-04T11:30:00Z'),
+   $5::jsonb, $6::jsonb, '飞书库存同步更新库存数量', '2026-09-04T11:30:00Z'),
   ('MGMT-LOG-BINDING', 'MGMT-PLANNER', 'update', 'product_customer_binding', 'MGMT-BIND-NORTH-CLASSIC',
    $7::jsonb, $8::jsonb, '为北区客户设置同系列备选产品', '2026-09-04T14:00:00Z')`, [
   JSON.stringify({ customer_name: '北区客户' }),
   JSON.stringify({ customerName: '北区示范客户' }),
   JSON.stringify({ status: 'active' }), JSON.stringify({ status: 'inactive' }),
-  JSON.stringify({ onHandQtyTon: 100, allocatedQtyTon: 20, frozenQtyTon: 0, availableQtyTon: 80 }),
-  JSON.stringify({ onHandQtyTon: 100, allocatedQtyTon: 20, frozenQtyTon: 5, availableQtyTon: 75 }),
+  JSON.stringify({ onHandQtyTon: 95 }),
+  JSON.stringify({ onHandQtyTon: 100 }),
   JSON.stringify({ substituteProductIds: [] }), JSON.stringify({ substituteProductIds: ['MGMT-SKU-LIGHT'] }),
 ])
 

@@ -11,7 +11,7 @@ import {
   assertWarehouseActive,
 } from '../masterData/masterDataService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
-import { nonNegativeNumeric12Scale3, planningBufferPercent, positiveNumeric12Scale3, requiredCalendarDate } from '../shared/inputValidation.js'
+import { nonNegativeNumeric12Scale3, positiveNumeric12Scale3, requiredCalendarDate } from '../shared/inputValidation.js'
 import { allocateRoundedProductQuantities, resolveProductQuantity } from '../shared/productQuantity.js'
 import { assertExpectedProductPackaging } from '../shared/productPackaging.js'
 import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
@@ -40,12 +40,9 @@ type CustomerPlanRow = {
   plan_end_date: unknown
   total_qty_ton: string
   total_box_qty: number
-  planning_buffer_pct: string
   amplification_pct: string
   amplification_revision: number
   package_weight_kg?: string
-  total_buffered_qty_ton: string
-  total_buffer_extra_qty_ton: string
   source: string
   status: string
   feishu_record_id: string | null
@@ -62,9 +59,6 @@ type CustomerPlanSplitRow = {
   product_id: string
   split_qty_ton: string
   split_box_qty: number
-  buffered_qty_ton: string
-  buffered_box_qty: number
-  buffer_extra_qty_ton: string
 }
 
 type PreparedCustomerPlanSplit = {
@@ -74,9 +68,6 @@ type PreparedCustomerPlanSplit = {
   productId: string
   splitQtyTon: string
   splitBoxQty: number
-  bufferedQtyTon: string
-  bufferedBoxQty: number
-  bufferExtraQtyTon: string
 }
 
 type PreparedCustomerPlan = {
@@ -88,9 +79,6 @@ type PreparedCustomerPlan = {
     planEndDate: string
     totalQtyTon: string
     totalBoxQty: number
-    planningBufferPct: string
-    totalBufferedQtyTon: string
-    totalBufferExtraQtyTon: string
     source: string
     status: string
     feishuRecordId: string | null
@@ -123,7 +111,6 @@ export type CustomerPlanDemandRow = {
   source_tier: string
   source_demand_id: string
   source_demand_ids: string[]
-  safety_stock_ratio: string
   customer_name?: string
   warehouse_name?: string
   product_name?: string
@@ -173,27 +160,6 @@ async function getProduct(pool: Queryable, productId: string): Promise<ProductRo
   return product
 }
 
-function ceilBufferedBoxesExact(splitBoxQty: number, planningBufferPct: string): number {
-  const [integer, fraction = ''] = planningBufferPct.split('.')
-  const percentHundredths = BigInt(integer) * 100n + BigInt(fraction.padEnd(2, '0'))
-  const numerator = BigInt(splitBoxQty) * percentHundredths
-  const boxes = (numerator + 9_999n) / 10_000n
-  if (boxes > BigInt(postgresInt32Maximum)) {
-    badRequest(`放大后箱数不能超过 ${postgresInt32Maximum}`)
-  }
-  return Number(boxes)
-}
-
-function scale3FromMillis(value: number, label: string): string {
-  const normalized = `${Math.trunc(value / 1000)}.${String(value % 1000).padStart(3, '0')}`
-  return nonNegativeNumeric12Scale3(normalized, label)
-}
-
-function scale3Millis(value: string): number {
-  const [integer, fraction = ''] = value.split('.')
-  return Number(integer) * 1000 + Number(fraction.padEnd(3, '0'))
-}
-
 function splitInputRows(input: Record<string, unknown>): Array<Record<string, unknown>> {
   const splits = Array.isArray(input.splits) ? input.splits : []
   if (splits.length === 0) {
@@ -228,11 +194,6 @@ async function prepareCustomerPlanInput(
     boxQty: input.totalBoxQty ?? (input.totalQtyTon === undefined ? defaults.totalBoxQty : undefined),
   }, product, '计划总量', '计划总箱数', { allowZero: true })
   const allowZeroPlan = totalQuantity.boxQty === 0
-  if (input.planningBufferPct !== undefined && planningBufferPercent(input.planningBufferPct, '计划比例') !== '100.00') {
-    badRequest('旧预留库存比例已停用，请使用右上角计划放大；保存计划仅接受 100%')
-  }
-  const planningBufferPct = '100.00'
-
   const splitInput = Array.isArray(input.splits) ? input : { ...input, splits: defaults.splits ?? [] }
   const splitDrafts: Array<{
     id: string
@@ -276,19 +237,8 @@ async function prepareCustomerPlanInput(
       badRequest('大仓拆分量与箱数分配结果不一致')
     }
   })
-  const bufferedBoxQuantities = splitQuantities.map((split) => ceilBufferedBoxesExact(split.boxQty, planningBufferPct))
-  const bufferedQuantities = allocateRoundedProductQuantities(
-    bufferedBoxQuantities,
-    product,
-    '放大后数量',
-    '放大后箱数',
-    { allowZero: allowZeroPlan },
-  )
   const preparedSplits: PreparedCustomerPlanSplit[] = splitDrafts.map((split, index) => {
     const splitQuantity = splitQuantities[index]
-    const bufferedQuantity = bufferedQuantities[index]
-    const splitQuantityMillis = scale3Millis(splitQuantity.qtyTon)
-    const bufferedQuantityMillis = scale3Millis(bufferedQuantity.qtyTon)
     return {
       id: split.id,
       customerId: split.customerId,
@@ -296,18 +246,8 @@ async function prepareCustomerPlanInput(
       productId: split.productId,
       splitQtyTon: splitQuantity.qtyTon,
       splitBoxQty: splitQuantity.boxQty,
-      bufferedQtyTon: bufferedQuantity.qtyTon,
-      bufferedBoxQty: bufferedQuantity.boxQty,
-      bufferExtraQtyTon: scale3FromMillis(bufferedQuantityMillis - splitQuantityMillis, '放大增量'),
     }
   })
-  const splitMillis = splitQuantities.reduce((sum, split) => sum + scale3Millis(split.qtyTon), 0)
-  const totalBufferedMillis = bufferedQuantities.reduce((sum, split) => sum + scale3Millis(split.qtyTon), 0)
-  const totalMillis = scale3Millis(totalQuantity.qtyTon)
-  if (splitMillis !== totalMillis) {
-    badRequest('大仓拆分总量必须完全等于计划总量')
-  }
-
   return {
     payload: {
       id,
@@ -317,9 +257,6 @@ async function prepareCustomerPlanInput(
       planEndDate,
       totalQtyTon: totalQuantity.qtyTon,
       totalBoxQty: totalQuantity.boxQty,
-      planningBufferPct,
-      totalBufferedQtyTon: scale3FromMillis(totalBufferedMillis, '放大后总量'),
-      totalBufferExtraQtyTon: scale3FromMillis(totalBufferedMillis - totalMillis, '放大总增量'),
       source: String(input.source ?? defaults.source ?? 'manual'),
       status: String(input.status ?? defaults.status ?? 'active'),
       feishuRecordId: optionalFeishuRecordId(input.feishuRecordId ?? defaults.feishuRecordId),
@@ -343,11 +280,8 @@ function planDto(row: CustomerPlanRow, splits: CustomerPlanSplitRow[]) {
     planEndDate: dateOnly(row.plan_end_date),
     totalQtyTon: toFixedTon(toNumber(row.total_qty_ton)),
     totalBoxQty: Number(row.total_box_qty),
-    planningBufferPct: Number(row.planning_buffer_pct).toFixed(2),
     amplificationPct: Number(row.amplification_pct).toFixed(2),
     amplificationRevision: Number(row.amplification_revision),
-    totalBufferedQtyTon: toFixedTon(toNumber(row.total_buffered_qty_ton)),
-    totalBufferExtraQtyTon: toFixedTon(toNumber(row.total_buffer_extra_qty_ton)),
     source: row.source,
     status: row.status,
     feishuRecordId: row.feishu_record_id,
@@ -363,9 +297,6 @@ function planDto(row: CustomerPlanRow, splits: CustomerPlanSplitRow[]) {
       warehouseId: split.warehouse_id,
       splitQtyTon: toFixedTon(toNumber(split.split_qty_ton)),
       splitBoxQty: Number(split.split_box_qty),
-      bufferedQtyTon: toFixedTon(toNumber(split.buffered_qty_ton)),
-      bufferedBoxQty: Number(split.buffered_box_qty),
-      bufferExtraQtyTon: toFixedTon(toNumber(split.buffer_extra_qty_ton)),
     })),
   }
 }
@@ -376,9 +307,8 @@ export async function createCustomerPlan(pool: Queryable, userId: string | undef
     const inserted = await client.query<CustomerPlanRow>(
       `insert into customer_plans
         (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton,
-         total_box_qty, planning_buffer_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton,
-         source, status, feishu_record_id, created_by)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+         total_box_qty, source, status, feishu_record_id, created_by)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
        returning *`,
       [
         payload.id,
@@ -388,9 +318,6 @@ export async function createCustomerPlan(pool: Queryable, userId: string | undef
         payload.planEndDate,
         payload.totalQtyTon,
         payload.totalBoxQty,
-        payload.planningBufferPct,
-        payload.totalBufferedQtyTon,
-        payload.totalBufferExtraQtyTon,
         payload.source,
         payload.status,
         payload.feishuRecordId,
@@ -401,9 +328,8 @@ export async function createCustomerPlan(pool: Queryable, userId: string | undef
     for (const split of splits) {
       const insertedSplit = await client.query<CustomerPlanSplitRow>(
         `insert into customer_plan_splits
-          (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty,
-           buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+          (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty)
+         values ($1, $2, $3, $4, $5, $6, $7)
          returning *`,
         [
           split.id,
@@ -413,9 +339,6 @@ export async function createCustomerPlan(pool: Queryable, userId: string | undef
           split.productId,
           split.splitQtyTon,
           split.splitBoxQty,
-          split.bufferedQtyTon,
-          split.bufferedBoxQty,
-          split.bufferExtraQtyTon,
         ],
       )
       splitRows.push(insertedSplit.rows[0])
@@ -475,12 +398,9 @@ export async function updateCustomerPlan(pool: Queryable, userId: string | undef
            plan_end_date = $5,
            total_qty_ton = $6,
            total_box_qty = $7,
-           planning_buffer_pct = $8,
-           total_buffered_qty_ton = $9,
-           total_buffer_extra_qty_ton = $10,
-           source = $11,
-           status = $12,
-           feishu_record_id = $13,
+           source = $8,
+           status = $9,
+           feishu_record_id = $10,
            amplification_revision = amplification_revision + 1,
            updated_at = now()
        where id = $1
@@ -493,9 +413,6 @@ export async function updateCustomerPlan(pool: Queryable, userId: string | undef
         payload.planEndDate,
         payload.totalQtyTon,
         payload.totalBoxQty,
-        payload.planningBufferPct,
-        payload.totalBufferedQtyTon,
-        payload.totalBufferExtraQtyTon,
         payload.source,
         payload.status,
         payload.feishuRecordId,
@@ -507,9 +424,8 @@ export async function updateCustomerPlan(pool: Queryable, userId: string | undef
     for (const split of splits) {
       const insertedSplit = await client.query<CustomerPlanSplitRow>(
         `insert into customer_plan_splits
-          (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty,
-           buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+          (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty)
+         values ($1, $2, $3, $4, $5, $6, $7)
          returning *`,
         [
           split.id,
@@ -519,9 +435,6 @@ export async function updateCustomerPlan(pool: Queryable, userId: string | undef
           split.productId,
           split.splitQtyTon,
           split.splitBoxQty,
-          split.bufferedQtyTon,
-          split.bufferedBoxQty,
-          split.bufferExtraQtyTon,
         ],
       )
       splitRows.push(insertedSplit.rows[0])
@@ -692,7 +605,6 @@ export async function listPlanWeeklyDemandRows(
       source_tier: 'customer_plan',
       source_demand_id: point.demandId,
       source_demand_ids: [point.splitId],
-      safety_stock_ratio: '0',
       customer_name: row?.customerName,
       warehouse_name: row?.warehouseName,
       product_name: row?.productName,
@@ -830,8 +742,6 @@ export async function listPlanSupplyInputs(
     split_qty_ton: string
     split_box_qty: number
     box_weight_kg: string
-    buffered_qty_ton: string
-    amplification_pct: string
     customer_name?: string
     warehouse_name?: string
     product_name?: string
@@ -846,8 +756,6 @@ export async function listPlanSupplyInputs(
             s.split_qty_ton,
             s.split_box_qty,
             product.box_weight_kg,
-            s.buffered_qty_ton,
-            p.amplification_pct,
             c.customer_name,
             warehouse.warehouse_name,
             product.product_name
@@ -884,7 +792,6 @@ export async function listPlanSupplyInputs(
       splitQtyTon: toNumber(row.split_qty_ton),
       splitBoxQty: Number(row.split_box_qty),
       packageWeightKg: Number(row.box_weight_kg),
-      // Historical reserve fields remain stored, but never contribute to runtime demand.
       bufferedQtyTon: toNumber(row.split_qty_ton),
       amplificationPct: toNumber(effectivePlanAmplification(row.plan_id, effectiveAmplifications)),
       horizon,

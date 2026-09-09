@@ -7,18 +7,20 @@ export type DemandInput = {
   acceptedProductIds?: string[]
   demandDate: string
   quantityTon: number
-  safetyStockRatio: number
 }
 
+/** Confirmed Feishu Sheets closing balance, the only inventory fact. */
 export type InventoryInput = {
   id: string
   warehouseId: string
   productId: string
   productFamily?: string
-  availableQtyTon: number
-  onHandQtyTon?: number
-  safetyStockQtyTon?: number
-  frozenQtyTon?: number
+  onHandQtyTon: number
+}
+
+/** Request-local balance after replaying events from a dated inventory fact. */
+export type ProjectedInventoryInput = InventoryInput & {
+  projectedQtyTon: number
 }
 
 export type ShipmentInput = {
@@ -107,7 +109,7 @@ export type CalculationInput = {
   params?: AlertParams
   demands: DemandInput[]
   customerOrders?: CustomerOrderInput[]
-  inventories: InventoryInput[]
+  inventories: Array<InventoryInput | ProjectedInventoryInput>
   shipments: ShipmentInput[]
   consumptionRates?: Map<string, number>
 }

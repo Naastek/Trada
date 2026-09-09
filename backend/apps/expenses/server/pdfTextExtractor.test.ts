@@ -192,7 +192,7 @@ describe('PDF text extraction', () => {
     expect(ocrPage).not.toHaveBeenCalled()
     expect(extracted).toMatchObject({ method: 'pdf_text', pagesProcessed: 1, pagesTotal: 1, truncated: false })
     expect(extracted.text).toContain('电子发票（铁路电子客票）')
-    expect(extracted.text).toContain('票价:212.00')
+    expect(extracted.text.normalize('NFKC')).toContain('票价:212.00')
   })
 
   it('does not recover an invisible Foxit GBK text layer', async () => {
@@ -208,6 +208,18 @@ describe('PDF text extraction', () => {
   it('bounds recovered overlay text from highly compressible content streams', async () => {
     const recovered = await extractDirectUnicodeOverlayText(await directOverlayPdf('餐'.repeat(140 * 1024)))
     expect(recovered.length).toBeLessThanOrEqual(128 * 1024)
+  })
+
+  it.each(['unavailable', 'rejected'])('retains established text and OCR paths when optional layout recovery is %s', async (failure) => {
+    const unavailable = vi.fn(async () => { if (failure === 'rejected') throw new Error('optional layout unavailable'); return null })
+    const ocr = vi.fn(async () => '电子发票 项目名称 *餐饮服务*餐费')
+    const extracted = await extractPdfText(await chinesePdf('电子发票 项目名称 *餐饮服务*餐费'), ocr, '', { layout: unavailable })
+    expect(extracted.method).toBe('pdf_text')
+    expect(ocr).not.toHaveBeenCalled()
+    expect(unavailable).toHaveBeenCalledOnce()
+    const scan = await extractPdfText(await pdf('SCAN'), ocr, '', { layout: unavailable })
+    expect(scan.method).toBe('ocr')
+    expect(ocr).toHaveBeenCalledOnce()
   })
 
   it('surfaces OCR infrastructure failures instead of reporting an unreadable invoice', async () => {

@@ -454,9 +454,9 @@ describe('user customer preferences', () => {
     // Permission checks below require real shortage rows: explicitly confirm
     // zero stock and no arrivals instead of treating missing inputs as zero.
     await pool.query(`insert into inventories
-      (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, balance_date)
-      values ('INV-SCOPE-001', 'WH-001', 'SKU-001', 0, 0, '2026-05-31'),
-             ('INV-SCOPE-002', 'WH-001', 'SKU-002', 0, 0, '2026-05-31')`)
+      (id, warehouse_id, product_id, on_hand_qty_ton, balance_date)
+      values ('INV-SCOPE-001', 'WH-001', 'SKU-001', 0, '2026-05-31'),
+             ('INV-SCOPE-002', 'WH-001', 'SKU-002', 0, '2026-05-31')`)
     await pool.query(`insert into shipment_schedule_snapshots
       (id, snapshot_date, schedule_year, template_id, template_name, template_rules, file_sha256, is_current, confirmed_by)
       values ('SCOPE-EMPTY-SCHEDULE', '2026-05-31', 2026, 'INV-IMPORT-TPL-AASTAR',
@@ -516,7 +516,6 @@ describe('user customer preferences', () => {
         planStartDate: '2026-06-21',
         planEndDate: '2026-06-21',
         totalQtyTon: 16,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 16 }],
       })
       .expect(410)

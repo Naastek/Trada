@@ -184,7 +184,7 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-readonly-banner { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface-subtle); }
 .workbench-readonly-banner > span { display: grid; gap: 2px; }
 .workbench-readonly-banner small { color: var(--color-text-muted); }
-.workbench-revision-banner { display: grid; gap: 4px; min-width: 0; margin-top: 10px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--color-warning) 35%, var(--color-border)); border-radius: 8px; background: var(--color-warning-surface); }
+.workbench-revision-banner { display: grid; grid-column: 1 / -1; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 4px 10px; min-width: 0; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--color-warning) 35%, var(--color-border)); border-radius: 8px; background: var(--color-warning-surface); }
 .workbench-revision-banner strong { color: var(--color-warning); }
 .workbench-revision-banner small { color: var(--color-text-secondary); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .workbench--readonly .workbench-queue__check,
@@ -378,7 +378,7 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-queue__index--attention { background: #fff0d5; color: #9b6417; }
 .workbench-queue__row--unrecognized .workbench-queue__index--attention { background: #ffe0dc; color: #b82f27; }
 .workbench-queue__title { display: grid; min-width: 0; justify-items: start; gap: 3px; }
-.workbench-queue__item strong { display: -webkit-box; overflow: hidden; font-size: 11px; line-height: 1.25; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.workbench-queue__item strong { display: -webkit-box; min-width: 0; width: 100%; overflow: hidden; overflow-wrap: anywhere; font-size: 11px; line-height: 1.25; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .workbench-queue__item b { justify-self: end; color: var(--color-heading); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .workbench-queue__check { align-self: center; justify-self: center; }
 .workbench-queue__delete { justify-self: end; }

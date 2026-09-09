@@ -29,7 +29,6 @@ export function dataForDefaultCustomers(data: AppData, customerIds: string[]): A
     ...data,
     customerPlans: data.customerPlans.filter((row) => selected.has(row.customerId)),
     actualPickups: data.actualPickups.filter((row) => selected.has(row.customerId)),
-    planSplitTemplates: data.planSplitTemplates.filter((row) => selected.has(row.customerId)),
   }
 }
 
@@ -177,7 +176,6 @@ export function buildDemandOrderSummary(data: AppData, customerId: string, today
     nearTermOrderCount: nearTermOrders.length,
     riskCount: riskRows.length,
     riskShortageQtyTon: [...shortageByGroup.values()].reduce((sum, quantity) => sum + quantity, 0),
-    templateCount: planRowsForCustomerScope(data.planSplitTemplates, customerId).filter((row) => row.status === 'active').length,
     weekCount: weekRows.length,
     weekQtyTon: weekRows.reduce((sum, row) => sum + n(row.qtyTon), 0),
   }

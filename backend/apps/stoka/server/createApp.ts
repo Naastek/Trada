@@ -41,6 +41,7 @@ import { createCalculationRoutes } from './modules/calculation/calculationRoutes
 import { createCoverageRoutes } from './modules/coverage/coverageRoutes.js'
 import { createActualPickupRoutes } from './modules/actualPickup/actualPickupRoutes.js'
 import { createPlanOrderComparisonRoutes } from './modules/planOrderComparison/planOrderComparisonRoutes.js'
+import { createPlanAnalysisRoutes } from './modules/planAnalysis/planAnalysisRoutes.js'
 import { createInspectionRoutes } from './modules/inspection/inspectionRoutes.js'
 import { createDynamicInventoryRoutes } from './modules/inspection/dynamicInventoryRoutes.js'
 import { createWarehouseInventoryRoutes } from './modules/warehouseInventory/warehouseInventoryRoutes.js'
@@ -364,6 +365,7 @@ export function createApp(options: CreateAppOptions = {}) {
   app.use('/api', createWarehouseInventoryRoutes())
   app.use('/api', createActualPickupRoutes())
   app.use('/api', createPlanOrderComparisonRoutes())
+  app.use('/api', createPlanAnalysisRoutes())
   app.use('/api', createInspectionRoutes())
   app.use('/api', createDynamicInventoryRoutes())
   app.use('/api', createBackupRoutes(backupOptions, restoreMaintenanceBarrier))

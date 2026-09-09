@@ -20,29 +20,22 @@ export async function insertInventoryProjectionFixture(pool: Queryable) {
   await pool.query(`insert into product_customer_bindings (id, product_id, customer_id)
     values ('PROJECTION-BINDING', 'PROJECTION-SKU', 'PROJECTION-CUSTOMER')`)
   await pool.query(`insert into inventories
-    (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton,
-     available_qty_ton, safety_stock_qty_ton, balance_date, update_source, status)
-    values ('PROJECTION-INV-EAST', 'PROJECTION-EAST', 'PROJECTION-SKU', 100, 0, 0, 100, 0, '2026-09-01', 'PROJECTION 日终实盘', 'normal'),
-           ('PROJECTION-INV-SOUTH', 'PROJECTION-SOUTH', 'PROJECTION-SKU', 50, 0, 0, 50, 0, '2026-09-06', 'PROJECTION 日终实盘', 'normal')`)
+    (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, update_source, status)
+    values ('PROJECTION-INV-EAST', 'PROJECTION-EAST', 'PROJECTION-SKU', 100, '2026-09-01', 'PROJECTION 日终实盘', 'normal'),
+           ('PROJECTION-INV-SOUTH', 'PROJECTION-SOUTH', 'PROJECTION-SKU', 50, '2026-09-06', 'PROJECTION 日终实盘', 'normal')`)
   await pool.query(`insert into actual_pickups
     (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
     values ('PROJECTION-ORDER-OLD', 'PROJECTION-CUSTOMER', 'PROJECTION-EAST', 'PROJECTION-SKU', '2026-08-31', 999, 99900, 'posted', 'feishu'),
            ('PROJECTION-ORDER-BASE', 'PROJECTION-CUSTOMER', 'PROJECTION-EAST', 'PROJECTION-SKU', '2026-09-01', 888, 88800, 'posted', 'feishu'),
            ('PROJECTION-ORDER-NEXT', 'PROJECTION-CUSTOMER', 'PROJECTION-EAST', 'PROJECTION-SKU', '2026-09-02', 20, 2000, 'posted', 'feishu')`)
   await pool.query(`insert into customer_plans
-    (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
-     planning_buffer_pct, amplification_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton, status)
+    (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, amplification_pct, status)
     values ('PROJECTION-PLAN', 'PROJECTION-CUSTOMER', 'PROJECTION-SKU', '2026-09-01', '2026-09-30',
-      600, 60000, 100, 100, 600, 0, 'active')`)
+      600, 60000, 100, 'active')`)
   await pool.query(`insert into customer_plan_splits
-    (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty,
-     buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
-    values ('PROJECTION-SPLIT-EAST', 'PROJECTION-PLAN', 'PROJECTION-CUSTOMER', 'PROJECTION-EAST', 'PROJECTION-SKU', 300, 30000, 300, 30000, 0),
-           ('PROJECTION-SPLIT-SOUTH', 'PROJECTION-PLAN', 'PROJECTION-CUSTOMER', 'PROJECTION-SOUTH', 'PROJECTION-SKU', 300, 30000, 300, 30000, 0)`)
-  await pool.query(`insert into inventory_import_templates
-    (id, name, is_default, total_row_policy, sheet_product_mappings, warehouse_column, quantity_column,
-     data_start_row, quantity_unit, warehouse_mappings)
-    values ('PROJECTION-TEMPLATE', 'PROJECTION 模板', true, 'ignore', '{}'::jsonb, 'B', 'C', 3, 'ton', '{}'::jsonb)`)
+    (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty)
+    values ('PROJECTION-SPLIT-EAST', 'PROJECTION-PLAN', 'PROJECTION-CUSTOMER', 'PROJECTION-EAST', 'PROJECTION-SKU', 300, 30000),
+           ('PROJECTION-SPLIT-SOUTH', 'PROJECTION-PLAN', 'PROJECTION-CUSTOMER', 'PROJECTION-SOUTH', 'PROJECTION-SKU', 300, 30000)`)
   await pool.query(`insert into shipment_schedule_snapshots
     (id, snapshot_date, schedule_year, template_id, template_name, template_rules, file_sha256, is_current, confirmed_by)
     values ('PROJECTION-TRANSIT', '2026-09-01', 2026, 'PROJECTION-TEMPLATE', 'PROJECTION 模板', '{}'::jsonb,

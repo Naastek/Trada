@@ -260,21 +260,7 @@ describe('CustomerCenterPage', () => {
   })
 
   it('falls back from the retired template URL to supply products while keeping unrelated navigation state', async () => {
-    const dataWithStaleTemplate: AppData = {
-      ...customerCenterData,
-      planSplitTemplates: [{
-        id: 'TEMPLATE-RETIRED',
-        customerId: 'CUST-001',
-        templateName: '旧分摊模板',
-        seasonLabel: null,
-        status: 'active',
-        createdBy: null,
-        createdAt: '2026-09-01T00:00:00.000Z',
-        updatedAt: '2026-09-01T00:00:00.000Z',
-        lines: [],
-      }],
-    }
-    render(<CustomerCenterPage data={dataWithStaleTemplate} reload={vi.fn(async () => undefined)} />)
+    render(<CustomerCenterPage data={customerCenterData} reload={vi.fn(async () => undefined)} />)
     await act(async () => {
       window.history.replaceState(null, '', '?view=customer_workbench&customerId=CUST-001&customerSection=templates&keep=yes#anchor')
       window.dispatchEvent(new PopStateEvent('popstate'))
@@ -283,7 +269,6 @@ describe('CustomerCenterPage', () => {
     expect(screen.getByRole('tab', { name: '供应产品' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.queryByRole('tab', { name: '分摊模板' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '分摊模板' })).not.toBeInTheDocument()
-    expect(screen.queryByText('旧分摊模板')).not.toBeInTheDocument()
     expect(window.location.search).toContain('customerSection=supply-products')
     expect(window.location.search).toContain('keep=yes')
     expect(window.location.hash).toBe('#anchor')

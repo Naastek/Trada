@@ -100,9 +100,6 @@ export type CustomerPlanSplitRow = {
   remainingQtyTon?: string
   adjustedQtyTon?: string
   extraQtyTon?: string
-  bufferedQtyTon: string
-  bufferedBoxQty: number
-  bufferExtraQtyTon: string
 }
 
 export type PlanLifecycleStatus = 'not_started' | 'in_progress' | 'superseded' | 'expired'
@@ -115,12 +112,9 @@ export type CustomerPlanRow = {
   planEndDate: string
   totalQtyTon: string
   totalBoxQty: number
-  planningBufferPct: string
   /** Shared per-plan forecast ratio; never changes source quantities. */
   amplificationPct?: string
   amplificationRevision?: number
-  totalBufferedQtyTon: string
-  totalBufferExtraQtyTon: string
   source: string
   status: string
   feishuRecordId?: string | null
@@ -167,27 +161,6 @@ export type CustomerPlanBulkSaveResponse = {
   forecastWarnings?: ForecastWarning[]
 }
 
-export type CustomerPlanSplitTemplateLineRow = {
-  id: string
-  templateId: string
-  customerId: string
-  warehouseId: string
-  warehouseName?: string
-  splitRatioPct: string
-}
-
-export type CustomerPlanSplitTemplateRow = {
-  id: string
-  customerId: string
-  templateName: string
-  seasonLabel: string | null
-  status: string
-  createdBy: string | null
-  createdAt: string
-  updatedAt: string
-  lines: CustomerPlanSplitTemplateLineRow[]
-}
-
 export type ActualPickupRow = {
   id: string
   customerId: string
@@ -215,12 +188,6 @@ export type InventoryRow = {
   warehouse_id: string
   product_id: string
   on_hand_qty_ton: string
-  available_qty_ton: string
-  allocated_qty_ton: string
-  frozen_qty_ton: string
-  safety_stock_qty_ton: string
-  daily_consumption_ton: string
-  runway_days: string | null
   balance_date?: string | null
   update_source: string
   update_time: string
@@ -265,11 +232,8 @@ export type WarehouseInventoryRow = {
   productCode: string
   productName: string
   productFamily: string
-  currentOnHandQtyTon: string
-  currentAvailableQtyTon: string
-  currentAllocatedQtyTon: string
-  frozenQtyTon: string
-  safetyStockQtyTon: string
+  /** 当前飞书库存事实；不再扣减已分配、冻结或安全库存。 */
+  currentInventoryQtyTon: string | null
   futureInboundQtyTon: string
   currentShortageQtyTon: string
   futureShortageQtyTon: string
@@ -304,7 +268,8 @@ export type WarehouseInventoryPoolRow = {
   productLabels: string[]
   acceptedCoverageProductIds: string[]
   acceptedCoverageProductLabels: string[]
-  currentAvailableQtyTon: string
+  /** 当前飞书库存事实之和；不再使用“可用库存”旧模型。 */
+  currentInventoryQtyTon: string | null
   futureInboundQtyTon: string
   currentShortageQtyTon: string
   futureShortageQtyTon: string
@@ -405,7 +370,6 @@ export type AppData = {
   warehouses: WarehouseRow[]
   bindings: Binding[]
   parameters: ParameterRow[]
-  planSplitTemplates: CustomerPlanSplitTemplateRow[]
   customerPlans: CustomerPlanRow[]
   actualPickups: ActualPickupRow[]
   inventories: InventoryRow[]
@@ -420,7 +384,6 @@ export const emptyData: AppData = {
   warehouses: [],
   bindings: [],
   parameters: [],
-  planSplitTemplates: [],
   customerPlans: [],
   actualPickups: [],
   inventories: [],

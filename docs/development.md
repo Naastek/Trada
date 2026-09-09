@@ -21,7 +21,7 @@
 3. **Implement**：保持改动小而聚焦；复用现有目录、命名、错误处理和测试方式。共享 UI 变更先确认授权，并检查全部 runtime-enabled 前端。
 4. **Verify**：先跑聚焦测试，再按影响范围跑 lint、build、架构与边界门禁。环境限制与产品回归要分开记录。
 5. **Run locally**：按 `AGENTS.md` 的「本地可验收交付」启动受影响服务，在安全隔离的本地开发数据源中准备幂等示例数据，并实际检查本次改动的关键流程。
-6. **Deliver**：保持本地服务运行并报告访问地址、示例数据/账号、准备与清理方式、验证证据和未覆盖风险。提交、push、部署是三个不同授权动作；commit 不会触发或授权生产部署。
+6. **Deliver**：按 `AGENTS.md` 的「本地可验收交付」完成临时服务清理或明确保留，报告服务状态、复现命令及启动后的访问地址、示例数据/账号、准备与清理方式、验证证据和未覆盖风险。提交、push、部署是三个不同授权动作；commit 不会触发或授权生产部署。
 
 ## 变更范围与最小验证
 
@@ -38,17 +38,20 @@
 
 验证半径跟随依赖和风险，而不是跟随仓库规模。单 App 的高风险改动应加强该 App 内部的迁移、事务、权限和回归验证，不因风险高而自动运行无关 App 的业务测试。低成本的全局静态门禁（例如目录边界与敏感文件检查）可以保留；扫描全仓不等于测试或构建全部 App。
 
+本机多 Session 工作时，启动大范围测试或构建前先检查已有验证进程及 CPU、内存负载。已有重负载任务时，默认等待或先做独立的轻量检查，不叠加大套测试；通过协调、串行或分批执行完成必要验证，不降低验证范围，也不擅自终止其他任务。证据仅在对应输入未变且范围一致时复用。
+
 使用标准入口避免误跑根级全仓命令：
 
 ```bash
 npm run verify:app -- richer        # 明确验证单个 App 的前后端
 npm run verify:affected             # 根据当前 Git diff 自动选择最小安全范围
 npm run verify:affected -- --dry-run # 只查看判定结果和计划命令
+node scripts/verify-affected.mjs --json # 输出含基线、归属和命令的 JSON，不执行验证
 npm run verify:full                 # 显式运行完整 test + lint + build
 npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)" # 仅明确授权的生产发布
 ```
 
-`verify:affected` 以 App manifest 的 workspace 归属为依据：纯业务前端改动只验证前端；业务后端改动继续验证该 App 的前后端，因为局部响应、权限和错误码也可能影响前端消费者，而不经过共享 contracts。`@trada/ui` 扩大到全部前端，同时仍追加本轮有改动的业务后端，不能因共享 UI 覆盖而漏验后端。FormDesk domain 同时验证 FormDesk 两端及 domain 包。共享 package、Platform/PassAuth、根依赖与工具链、部署设施及未知路径 fail closed 到全仓；`docs/ops/*.md` 等普通运维文档不单独触发全仓，配置、脚本与测试仍触发。显式 `verify:app` 保持指定 App 的前后端完整验证，不能覆盖同一工作区内其它未提交改动的交付结论。
+`verify:affected` 以 App manifest 的 workspace 归属为依据：纯业务前端改动只验证前端；业务后端改动继续验证该 App 的前后端，因为局部响应、权限和错误码也可能影响前端消费者，而不经过共享 contracts。`@trada/ui` 扩大到全部前端，同时仍追加本轮有改动的业务后端，不能因共享 UI 覆盖而漏验后端。FormDesk domain 同时验证 FormDesk 两端及 domain 包。共享 package、Platform/PassAuth、全局工具链及无法归属的路径保守扩大到全仓。已登记的发布工具与验证工具分别追加 ops 和 tooling 检查组，与实际业务 App 范围取并集；运维配置和未登记脚本仍保守全仓。根 `package.json` 区分测试命令与运行配置，npm v3 锁文件比较前后依赖解析及所有消费者；仅业务 App 私有依赖变化时保留该 App 范围，根工具链、共享消费者、无法解析或无法归属的依赖仍扩大。`docs/ops/*.md` 等普通运维文档不单独触发全仓，已登记原型执行独立临时构建。具体规则、失败回退和维护方式见 [范围验证](development/verification-scope.md)。显式 `verify:app` 保持指定 App 的前后端完整验证，不能覆盖同一工作区内其它未提交改动的交付结论。
 
 验证入口必须能在只有 `npm ci` 结果的干净检出中独立运行，不能依赖工作区残留的 `dist`。因此非文档型 `verify:affected` 计划会在 App 或前端测试前执行 `build:packages`，全量验证中的 `test:packages` 也会先构建共享 package，再进入任何会加载其 package exports 的测试；`test:delete-auth` 会先构建 Platform 后端，再运行依赖其迁移产物的运维回归；`test:ops:core` 会先执行 Seal 后端的独立构建，再验证生产资源重压缩命令只加载已编译 JavaScript。Expenses API 集成测试统一通过自己的 test server registry 显式监听 `127.0.0.1`，并在 fixture 清理前等待关闭，不能依赖 Supertest `listen(0)` 的默认地址族；否则并发进程可能在 IPv4/IPv6 上复用同一端口，使请求命中错误服务。
 
@@ -109,7 +112,7 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)"
 
 该 launcher 在读取私有部署环境或发起网络操作前，要求确认值与完整当前 `HEAD` 完全一致；它会归档确认提交、校验 launcher/controller 字节，并在传输前再次检查 `HEAD`。这既避免意外部署，也使实际发布版本可复现、可审计。既有的备份、锁、回滚、schema 预检和健康检查继续生效，不能用 commit 或 CI 成功替代。
 
-入口现在自动选择发布模式：一个或多个业务 App 的前端源码变化时，批量构建并替换这些 App 的静态资源；共享 UI 的 `frontend/packages/ui/src/**` 变化则更新全部七个前端。每批只安装目标前端及必要共享依赖，优先复用 npm 下载缓存，共享 UI 只构建一次；按 CPU/可用内存最多并发构建两个独立 App，全部候选通过校验后再切换，成功时一次写入组合源码状态；确认前失败则整批回滚。后端、依赖、PassAuth 自有源码及配置等变更仍走完整发布。前端模式不执行数据库或服务变更，保留静态回滚副本、统一部署锁、架构检查、Nginx 配置一致性检查、目标页面/文件哈希/版本与受保护 API 验证。完整模式维持原数据库备份、schema 预检、维护页、服务切换和回滚。Stoka 使用专用宿主机静态父目录的只读挂载，后端镜像不再构建或内置前端；首次发布需配置 `TRADA_STOKA_STATIC_PARENT` 并完整执行，以建立可信源码和静态目录基线；详细范围、版本读法、强制完整发布及异常恢复见 [按范围发布](ops/scoped-release.md)。
+入口现在自动选择发布模式：一个或多个业务 App 的前端源码变化时，批量构建并替换这些 App 的静态资源；共享 UI 的 `frontend/packages/ui/src/**` 变化则更新全部七个前端。每批只安装目标前端及必要共享依赖，优先复用 npm 下载缓存，共享 UI 只构建一次；按 CPU/可用内存最多并发构建两个独立 App，全部候选通过校验后再切换，成功时一次写入组合源码状态；确认前失败则整批回滚。业务后端普通源码变化进入按应用发布，可同时带上实际变化的业务前端；只安装和构建选中 workspace 及其必要依赖，临时维护门禁、备份、停止和启动仅针对选中后端；对外开放前完成版本提交，开放后的检查失败不再自动回退代码。仅后端变化时前端保留原版本。共享依赖、PassAuth 自有源码、数据库结构/启动迁移及配置等变更仍走完整发布；`--app <business-app>` 是范围上限，不能强行略过其他尚未上线的差异。前端模式不执行数据库或服务变更，保留静态回滚副本、统一部署锁、架构检查、Nginx 配置一致性检查、目标页面/文件哈希/版本与受保护 API 验证。完整模式维持原数据库备份、schema 预检、维护页、服务切换和回滚。Stoka 使用专用宿主机静态父目录的只读挂载，后端镜像不再构建或内置前端；首次发布需配置 `TRADA_STOKA_STATIC_PARENT` 并完整执行，以建立可信源码和静态目录基线；详细范围、版本读法、强制完整发布及异常恢复见 [按范围发布](ops/scoped-release.md)。
 
 `.github/workflows/verify.yml` 定义 PR 验证：它以最小权限，针对精确 PR base 执行 `verify:affected`，且从不部署。该定义必须推送到 GitHub 后才会运行；在 GitHub 配置对应分支保护之前，它不是强制合并门禁。
 
@@ -152,7 +155,7 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)"
 - 新增后端能力已判断 required field、workflow action、permission、error code、async job 是否需要前端入口；无需入口时记录明确豁免原因。
 - 没有提交密钥、生产环境、数据库、备份、上传文件或本地会话产物。
 - 文档描述当前事实；计划和历史结论有明确状态，不与当前规范并列冒充 source of truth。
-- 存在可运行入口时，受影响的本地服务已启动，安全的示例数据已准备，关键流程已实际检查，并已提供可直接验收的地址和说明；无法完成时明确标记为阻塞而不是完整交付。
+- 存在可运行入口时，受影响的本地服务已运行，安全的示例数据已准备，关键流程已实际检查，并已按 `AGENTS.md` 完成临时资源清理或明确保留，提供复现方式与服务状态；无法完成验收时明确标记为阻塞而不是完整交付。
 - 最终交付列出已运行和未运行的验证；未获授权时不 commit、不 push、不部署。
 
 ## 快速入口

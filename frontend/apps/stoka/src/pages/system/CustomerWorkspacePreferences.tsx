@@ -3,7 +3,8 @@ import { ArrowDown, ArrowUp, GripVertical, RefreshCw, Save } from 'lucide-react'
 import { ErrorState, LoadingState } from '@trada/ui/states'
 import { HelpTip } from '@trada/ui/surfaces'
 import { putJson, requestErrorMessage, requestJson } from '../../api/client'
-import { Button, Checkbox, CheckboxField, DataTable, IconButton, Panel } from '../../components/Primitives'
+import { Button, Checkbox, CheckboxField, SelectField, DataTable, IconButton, Panel } from '../../components/Primitives'
+import { DEFAULT_PLAN_MODEL, normalizePlanModel, PLAN_MODEL_LABELS, PLAN_MODELS } from '../../planModel'
 import type { AppData, Customer, User } from '../../types'
 import './CustomerWorkspacePreferences.css'
 
@@ -33,7 +34,7 @@ type CustomerWorkspaceDraft = {
 
 export type CustomerWorkspacePreferenceResponse = Partial<Pick<
   User,
-  'responsibleCustomerIds' | 'defaultCustomerIds' | 'defaultAllCustomers' | 'defaultCustomerId' | 'defaultManagedCustomerIds'
+  'responsibleCustomerIds' | 'defaultCustomerIds' | 'defaultAllCustomers' | 'defaultCustomerId' | 'defaultManagedCustomerIds' | 'defaultPlanModel'
 >> & {
   userId?: string
 }
@@ -211,6 +212,69 @@ function OrderedCustomerPicker({
   </section>
 }
 
+function PlanModelPreference({ user, onUserPreferencesChange }: {
+  user: User
+  onUserPreferencesChange: (preferences: CustomerWorkspacePreferenceResponse) => void
+}) {
+  const preferredModel = normalizePlanModel(user.defaultPlanModel ?? DEFAULT_PLAN_MODEL)
+  const [savedModel, setSavedModel] = useState(preferredModel)
+  const [draftModel, setDraftModel] = useState(preferredModel)
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState('')
+  const [saveMessage, setSaveMessage] = useState('')
+
+  useEffect(() => {
+    if (saving || preferredModel === savedModel) return
+    setSavedModel(preferredModel)
+    setDraftModel(preferredModel)
+  }, [preferredModel, savedModel, saving])
+
+  async function save() {
+    setSaving(true)
+    setSaveError('')
+    setSaveMessage('')
+    try {
+      const response = await putJson<CustomerWorkspacePreferenceResponse>('/api/user-preferences/default-plan-model', { planModel: draftModel })
+      const persisted = normalizePlanModel(response.defaultPlanModel ?? draftModel)
+      setSavedModel(persisted)
+      setDraftModel(persisted)
+      onUserPreferencesChange(response)
+      setSaveMessage('默认计划口径已保存。')
+    } catch (error) {
+      setSaveError(requestErrorMessage(error, '保存默认计划口径失败，请重试。'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return <Panel title="计划需求口径" titleHint="每次进入 Stoka 时用此默认值初始化；右上角切换只影响当前会话。">
+    <div className="plan-model-preference">
+      <SelectField
+        ariaLabel="默认计划口径"
+        disabled={saving}
+        fieldClassName="plan-model-preference__field"
+        label="默认计划口径"
+        onChange={(next) => {
+          if (!next) return
+          setDraftModel(normalizePlanModel(next))
+          setSaveError('')
+          setSaveMessage('')
+        }}
+        options={PLAN_MODELS.map((model) => ({ value: model, label: PLAN_MODEL_LABELS[model] }))}
+        required
+        sortOptions={false}
+        value={draftModel}
+      />
+      {saveError ? <ErrorState message={saveError} /> : null}
+      {saveMessage ? <p className="plan-model-preference__success" role="status">{saveMessage}</p> : null}
+      <div className="plan-model-preference__actions">
+        {draftModel !== savedModel && !saving ? <small aria-live="polite">有未保存的修改</small> : null}
+        <Button disabled={saving || draftModel === savedModel} icon={<Save aria-hidden="true" size={15} />} onClick={() => void save()} variant="primary">{saving ? '正在保存' : '保存默认口径'}</Button>
+      </div>
+    </div>
+  </Panel>
+}
+
 export function CustomerWorkspacePreferences({
   data,
   user,
@@ -318,6 +382,7 @@ export function CustomerWorkspacePreferences({
   }
 
   return <div className="customer-workspace-preferences">
+    <PlanModelPreference user={user} onUserPreferencesChange={onUserPreferencesChange} />
     <Panel title="我的客户工作区" titleHint="此处编辑本人的客户分工与默认顺序，不改变客户数据权限。">
       <div className="customer-workspace-preferences__editor">
         {(initialStaleResponsible.length || initialStaleDefaults.length) ? <p className="customer-workspace-preferences__stale" role="status">

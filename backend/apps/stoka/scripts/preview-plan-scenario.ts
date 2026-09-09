@@ -102,10 +102,10 @@ await pool.query(`insert into warehouses (id, warehouse_code, warehouse_name, po
 await pool.query(`insert into product_customer_bindings (id, product_id, customer_id) values
   ('SCENARIO-BA', 'SCENARIO-SKU', 'SCENARIO-A'), ('SCENARIO-BB', 'SCENARIO-SKU', 'SCENARIO-B'),
   ('SCENARIO-BC', 'SCENARIO-SKU-B', 'SCENARIO-B'), ('SCENARIO-CA', 'SCENARIO-SKU-C', 'SCENARIO-C')`)
-await pool.query(`insert into inventories (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, status)
-  values ('SCENARIO-INV', 'SCENARIO-WH', 'SCENARIO-SKU', 70, 70, 0, 0, 0, 'normal'),
-  ('SCENARIO-INV-B', 'SCENARIO-WH-B', 'SCENARIO-SKU', 20, 20, 0, 0, 0, 'normal'),
-  ('SCENARIO-INV-C', 'SCENARIO-WH-C', 'SCENARIO-SKU-C', 18, 18, 0, 0, 0, 'normal')`)
+await pool.query(`insert into inventories (id, warehouse_id, product_id, on_hand_qty_ton, status)
+  values ('SCENARIO-INV', 'SCENARIO-WH', 'SCENARIO-SKU', 70, 'normal'),
+  ('SCENARIO-INV-B', 'SCENARIO-WH-B', 'SCENARIO-SKU', 20, 'normal'),
+  ('SCENARIO-INV-C', 'SCENARIO-WH-C', 'SCENARIO-SKU-C', 18, 'normal')`)
 for (const [customerId, totalBoxQty] of [['SCENARIO-A', 2500], ['SCENARIO-B', 1250]] as const) {
   const plan = await createCustomerPlan(pool, 'SCENARIO-USER', {
     customerId, productId: 'SCENARIO-SKU', planStartDate: start, planEndDate: end,
@@ -114,11 +114,10 @@ for (const [customerId, totalBoxQty] of [['SCENARIO-A', 2500], ['SCENARIO-B', 12
       ? [{ warehouseId: 'SCENARIO-WH', splitBoxQty: 1875 }, { warehouseId: 'SCENARIO-WH-B', splitBoxQty: 625 }]
       : [{ warehouseId: 'SCENARIO-WH', splitBoxQty: totalBoxQty }],
   })
-  // Historical compatibility fixture only: old 120% metadata must not affect current calculation.
-  await pool.query(`update customer_plans set planning_buffer_pct = 120,
-    total_buffered_qty_ton = total_qty_ton * 1.2, total_buffer_extra_qty_ton = total_qty_ton * 0.2 where id = $1`, [plan.id])
-  await pool.query(`update customer_plan_splits set buffered_qty_ton = split_qty_ton * 1.2,
-    buffer_extra_qty_ton = split_qty_ton * 0.2 where plan_id = $1`, [plan.id])
+  // Historical reserve evidence has no active fields or effect on the source plan.
+  await pool.query(`insert into retired_model_audit (retirement_key, source_table, source_record_id, payload)
+    values ('scenario-legacy-plan', 'customer_plans', $1, '{"planning_buffer_pct":120}'::jsonb)
+    on conflict (retirement_key, source_table, source_record_id) do nothing`, [plan.id])
 }
 await createCustomerPlan(pool, 'SCENARIO-USER', {
   customerId: 'SCENARIO-A', productId: 'SCENARIO-SKU', planStartDate: nextStart, planEndDate: nextEnd,

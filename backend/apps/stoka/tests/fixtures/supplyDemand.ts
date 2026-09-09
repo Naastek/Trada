@@ -22,8 +22,7 @@ export function supplyDemandTestDataset(count = 3): SupplyDemandDataset {
     return {
       rowKey: `SKU-${index}::WH-${index % 2}`, warehouseId: `WH-${index % 2}`, warehouseCode: `WH-${index % 2}`,
       warehouseName: index % 2 ? '青岛仓' : '上海仓', productId: `SKU-${index}`, productCode: `SKU-${index}`, productName: index <= 1 ? '同名产品' : `产品${index}`,
-      productFamily: '系列A', specification: '16kg/箱', unit: '吨', onHandQtyTon: stock, allocatedQtyTon: stock === null ? null : 0,
-      frozenQtyTon: stock === null ? null : 0, currentInventoryQtyTon: stock, balanceDate: stock === null ? null : '2026-09-06', balanceDateTo: stock === null ? null : '2026-09-06',
+      productFamily: '系列A', specification: '16kg/箱', unit: '吨', currentInventoryQtyTon: stock, balanceDate: stock === null ? null : '2026-09-06', balanceDateTo: stock === null ? null : '2026-09-06',
       updateSource: stock === null ? [] : ['import'], inventoryUpdatedAt: stock === null ? null : '2026-09-06T08:00:00Z', dailyConsumptionQtyTon: 1,
       consumptionSource: 'actual_pickups', consumptionLookbackDays: 30, consumptionBaseDate: '2026-09-07', currentRunwayDays: stock,
       projectedCurrentInventoryQtyTon: stock, inventoryEffectiveDate: stock === null ? null : '2026-09-06',
@@ -45,7 +44,7 @@ export function supplyDemandTestDataset(count = 3): SupplyDemandDataset {
       { id: 'alert-undated', rowKey: rows[1].rowKey, type: 'master_data_missing', riskLevel: 'P2', status: 'open', affectedDate: null, qtyTon: null,
         reason: '缺少资料', suggestedAction: '补齐资料', customerId: 'C-A', customerName: '客户甲', owner: null, calculationRunId: 'test-run' },
     ] : [],
-    sources: rows.map((row, index) => ({ id: `inventory-${index}`, kind: 'inventory', rowKey: row.rowKey, date: row.balanceDate, label: '库存来源', qtyTon: row.onHandQtyTon,
+    sources: rows.map((row, index) => ({ id: `inventory-${index}`, kind: 'inventory', rowKey: row.rowKey, date: row.balanceDate, label: '库存来源', qtyTon: row.currentInventoryQtyTon,
       facts: [{ label: '当前可用库存', value: row.currentInventoryQtyTon }] })),
   }
 }

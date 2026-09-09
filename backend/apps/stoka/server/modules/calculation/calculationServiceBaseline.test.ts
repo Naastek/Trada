@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createTestPool } from '../../../tests/fixtures/testDb'
 import { insertInventoryProjectionFixture } from '../../../tests/fixtures/inventoryProjection'
 import { installCurrentFeishuInventorySource } from '../../../tests/fixtures/feishuInventorySource'
@@ -27,6 +27,47 @@ async function installProjectionFeishuSources(pool: Awaited<ReturnType<typeof cr
 }
 
 describe('calculation service inventory baseline state', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it.each([
+    ['2026-09-01T15:59:59.999Z', '2026-09-01'],
+    ['2026-09-01T16:00:00.000Z', '2026-09-02'],
+  ])('uses one Asia/Shanghai run date when today is omitted at %s', async (instant, expectedRunDate) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(instant)
+    const pool = await createTestPool(false)
+    await insertInventoryProjectionFixture(pool)
+    await installProjectionFeishuSources(pool)
+
+    await pool.query("update inventories set balance_date = $1 where id = 'PROJECTION-INV-EAST'", [expectedRunDate])
+    // The clock can cross midnight during the transaction; all downstream reads
+    // must keep the date resolved before the run record was inserted.
+    const driver = {
+      query: async <T>(text: string, params?: unknown[]) => {
+        const result = await pool.query<T>(text, params)
+        if (text.startsWith('insert into calculation_runs')) {
+          vi.setSystemTime(new Date(`${expectedRunDate}T16:00:00.000Z`))
+        }
+        return result
+      },
+    }
+    const result = await runCalculation(driver, { trigger: 'automatic', actorId: 'PROJECTION-ADMIN' })
+    const audit = await pool.query<{ new_value: { runDate: string } }>(
+      `select new_value from operation_logs
+       where object_type = 'calculation_run' and object_id = $1`,
+      [result.calculationRunId],
+    )
+
+    expect(audit.rows[0]?.new_value.runDate).toBe(expectedRunDate)
+    const futureAlerts = await pool.query(
+      `select id from alerts where warehouse_id = 'PROJECTION-EAST'
+       and reason = '库存有效日期晚于计算日期，无法确定当前库存'`,
+    )
+    expect(futureAlerts.rows).toEqual([])
+  })
+
   it('emits an explicit missing-baseline alert without normal outputs for an unknown bucket', async () => {
     const pool = await createTestPool(false)
     await insertInventoryProjectionFixture(pool)
@@ -48,8 +89,8 @@ describe('calculation service inventory baseline state', () => {
        order by plan_model, alert_type`,
     )
     expect(alerts.rows).toEqual([
-      { plan_model: 'daily_linear', alert_type: 'master_data_missing', reason: '缺少库存基线，无法确定当前可用库存' },
-      { plan_model: 'iso_week_linear', alert_type: 'master_data_missing', reason: '缺少库存基线，无法确定当前可用库存' },
+      { plan_model: 'daily_linear', alert_type: 'master_data_missing', reason: '缺少库存基线，无法确定当前库存' },
+      { plan_model: 'iso_week_linear', alert_type: 'master_data_missing', reason: '缺少库存基线，无法确定当前库存' },
     ])
     expect(Number((await pool.query<{ count: number }>(
       "select count(*) as count from allocations where source_warehouse_id = 'PROJECTION-EAST'",

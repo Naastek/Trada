@@ -1,6 +1,6 @@
 import { createId } from '../../shared/ids.js'
 import { toFixedTon } from '../../shared/numbers.js'
-import { isDateOnly, today } from '../../shared/dates.js'
+import { isDateOnly, stokaBusinessDate } from '../../shared/dates.js'
 import { badRequest } from '../../shared/errors.js'
 import { isTransactionCapablePool } from '../../shared/transactions.js'
 import type { Queryable } from '../../shared/types.js'
@@ -40,7 +40,7 @@ async function lockCalculationRun(pool: Queryable) {
 }
 
 function calculationToday(value: unknown): string {
-  if (value === undefined || value === null || value === '') return today()
+  if (value === undefined || value === null || value === '') return stokaBusinessDate()
   if (!isDateOnly(value)) {
     badRequest('计算日期必须是有效的 YYYY-MM-DD 日期')
   }
@@ -145,7 +145,7 @@ async function runCalculationWithoutPersonalView(pool: Queryable, options: RunCa
             invalid.customer_id,
             invalid.warehouse_id,
             invalid.product_id,
-            invalid.buffered_qty_ton,
+            invalid.split_qty_ton,
             dateOnly(invalid.plan_start_date),
             invalid.invalid_reason,
             '修正计划仓库或客户供应产品后系统会自动刷新计算',

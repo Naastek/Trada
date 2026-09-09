@@ -10,7 +10,7 @@ describe('PlanModelSelector', () => {
     const onChange = vi.fn()
     const user = userEvent.setup()
 
-    render(<PlanModelSelector saving={false} value="iso_week_linear" onChange={onChange} />)
+    render(<PlanModelSelector value="iso_week_linear" onChange={onChange} />)
 
     const trigger = screen.getByRole('button', { name: '计划口径：周线性' })
 
@@ -26,11 +26,12 @@ describe('PlanModelSelector', () => {
     expect(within(group).queryByRole('menuitemradio', { name: /月线性/ })).not.toBeInTheDocument()
     expect(within(group).queryByText('计划口径')).not.toBeInTheDocument()
     expect(within(group).queryByText('计划口径 · 备齐时点')).not.toBeInTheDocument()
-    expect(within(group).getByRole('menuitemradio', { name: /周线性 默认/ })).toHaveAttribute('aria-checked', 'true')
+    expect(within(group).getByRole('menuitemradio', { name: '周线性' })).toHaveAttribute('aria-checked', 'true')
+    expect(within(group).queryByText('默认')).not.toBeInTheDocument()
     expect(within(group).queryByText(PLAN_MODEL_DESCRIPTIONS.daily_linear)).not.toBeInTheDocument()
 
     await user.hover(within(group).getByRole('menuitemradio', { name: /日线性/ }))
-    expect(within(group).getByRole('tooltip')).toHaveTextContent('每天开始前备齐当天应供应份额')
+    expect(within(group).getByRole('tooltip')).toHaveTextContent('按完整计划天数分配整包装，最后两天补足余量，按日检查备货。')
 
     await user.click(within(group).getByRole('menuitemradio', { name: /日线性/ }))
 
@@ -38,11 +39,10 @@ describe('PlanModelSelector', () => {
     expect(screen.queryByRole('menu', { name: '计划口径选项' })).not.toBeInTheDocument()
   })
 
-  it('does not render save feedback inside the compact floating selector', async () => {
+  it('only exposes the current-session choice inside the compact floating selector', async () => {
     const user = userEvent.setup()
-    render(<PlanModelSelector saving value="daily_linear" onChange={vi.fn()} />)
+    render(<PlanModelSelector value="daily_linear" onChange={vi.fn()} />)
 
-    expect(screen.queryByText('保存中')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '计划口径：日线性' }))
 
@@ -57,6 +57,8 @@ describe('PlanModelSelector', () => {
     expect(selector).toContain("from '@trada/ui/floating'")
     expect(selector).toContain('<FloatingAction')
     expect(selector).toContain('<FloatingPopover')
+    expect(selector).toContain('width={192}')
+    expect(selector).not.toContain('默认')
     expect(shell).not.toContain('.plan-model-floating')
   })
 
@@ -66,7 +68,7 @@ describe('PlanModelSelector', () => {
     render(
       <>
         <button type="button">矩阵单元格</button>
-        <PlanModelSelector saving={false} value="iso_week_linear" onChange={vi.fn()} />
+        <PlanModelSelector value="iso_week_linear" onChange={vi.fn()} />
       </>,
     )
 
@@ -87,19 +89,19 @@ describe('PlanModelSelector', () => {
 
   it('opens from keyboard with the first menu option focused', async () => {
     const user = userEvent.setup()
-    render(<PlanModelSelector saving={false} value="iso_week_linear" onChange={vi.fn()} />)
+    render(<PlanModelSelector value="iso_week_linear" onChange={vi.fn()} />)
 
     const trigger = screen.getByRole('button', { name: '计划口径：周线性' })
     trigger.focus()
     await user.keyboard('{ArrowDown}')
 
     const menu = screen.getByRole('menu', { name: '计划口径选项' })
-    expect(within(menu).getByRole('menuitemradio', { name: /周线性 默认/ })).toHaveFocus()
+    expect(within(menu).getByRole('menuitemradio', { name: '周线性' })).toHaveFocus()
   })
 
   it('does not retain keyboard focus behavior when reopened with a pointer', async () => {
     const user = userEvent.setup()
-    render(<PlanModelSelector saving={false} value="iso_week_linear" onChange={vi.fn()} />)
+    render(<PlanModelSelector value="iso_week_linear" onChange={vi.fn()} />)
 
     const trigger = screen.getByRole('button', { name: '计划口径：周线性' })
     trigger.focus()
@@ -109,6 +111,6 @@ describe('PlanModelSelector', () => {
 
     const menu = screen.getByRole('menu', { name: '计划口径选项' })
     expect(trigger).toHaveFocus()
-    expect(within(menu).getByRole('menuitemradio', { name: /周线性 默认/ })).not.toHaveFocus()
+    expect(within(menu).getByRole('menuitemradio', { name: '周线性' })).not.toHaveFocus()
   })
 })

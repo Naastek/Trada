@@ -50,7 +50,7 @@ describe('customer plan and customer order flow', () => {
 
     const plan = await createCustomerPlan(pool, 'USER-ADMIN', {
       id: 'PLAN-12KG-EXACT', customerId: 'CUST-001', productId: 'SKU-12KG-EXACT',
-      planStartDate: '2026-06-20', planEndDate: '2026-06-20', totalQtyTon: '0.012', planningBufferPct: '100.00',
+      planStartDate: '2026-06-20', planEndDate: '2026-06-20', totalQtyTon: '0.012',
       splits: [{ warehouseId: 'WH-001', splitQtyTon: '0.012' }],
     })
     expect(plan).toMatchObject({ totalQtyTon: '0.012', totalBoxQty: 1 })
@@ -89,13 +89,12 @@ describe('customer plan and customer order flow', () => {
     const plan = await createCustomerPlan(pool, 'USER-ADMIN', {
       id: 'PLAN-16-5KG-ROUNDING', customerId: 'CUST-001', productId: 'SKU-16-5KG-PLAN',
       planStartDate: '2026-06-20', planEndDate: '2026-06-20', totalQtyTon: '0.033', totalBoxQty: 2,
-      planningBufferPct: '100.00',
       splits: [
         { warehouseId: 'WH-001', splitQtyTon: '0.017', splitBoxQty: 1 },
         { warehouseId: 'WH-003', splitQtyTon: '0.016', splitBoxQty: 1 },
       ],
     })
-    expect(plan).toMatchObject({ totalQtyTon: '0.033', totalBoxQty: 2, totalBufferedQtyTon: '0.033' })
+    expect(plan).toMatchObject({ totalQtyTon: '0.033', totalBoxQty: 2 })
     expect(plan.splits).toEqual(expect.arrayContaining([
       expect.objectContaining({ warehouseId: 'WH-001', splitQtyTon: '0.017', splitBoxQty: 1 }),
       expect.objectContaining({ warehouseId: 'WH-003', splitQtyTon: '0.016', splitBoxQty: 1 }),
@@ -112,7 +111,6 @@ describe('customer plan and customer order flow', () => {
     await expect(createCustomerPlan(pool, 'USER-ADMIN', {
       id: 'PLAN-16-5KG-BOX-MISMATCH', customerId: 'CUST-001', productId: 'SKU-16-5KG-PLAN',
       planStartDate: '2026-06-20', planEndDate: '2026-06-20', totalQtyTon: '0.033', totalBoxQty: 2,
-      planningBufferPct: '100.00',
       splits: [
         { warehouseId: 'WH-001', splitBoxQty: 1 },
         { warehouseId: 'WH-003', splitBoxQty: 2 },
@@ -120,24 +118,6 @@ describe('customer plan and customer order flow', () => {
     })).rejects.toMatchObject({ status: 400, message: '计划总箱数必须等于大仓拆分箱数合计' })
   })
 
-  it('rejects non-exact planning-buffer percentages without inserting plans or logs', async () => {
-    const { pool } = await createSeededTestApp()
-    for (const [suffix, planningBufferPct] of [
-      ['BELOW_MIN', '99.99'], ['ZERO', '0'], ['PRECISION', '120.001'], ['RANGE', '10000'], ['SCIENTIFIC', '1e2'],
-    ]) {
-      await expect(createCustomerPlan(pool, 'USER-ADMIN', {
-        id: `PLAN-BUFFER-${suffix}`, customerId: 'CUST-001', productId: 'SKU-001',
-        planStartDate: '2026-06-20', planEndDate: '2026-06-20', totalQtyTon: '16.000', planningBufferPct,
-        splits: [{ warehouseId: 'WH-001', splitQtyTon: '16.000' }],
-      })).rejects.toMatchObject({ status: 400 })
-    }
-    expect((await pool.query<{ count: number }>(
-      "select count(*)::int as count from customer_plans where id like 'PLAN-BUFFER-%'",
-    )).rows[0]?.count).toBe(0)
-    expect((await pool.query<{ count: number }>(
-      "select count(*)::int as count from operation_logs where object_id like 'PLAN-BUFFER-%'",
-    )).rows[0]?.count).toBe(0)
-  })
 
   it('rejects a JSON singleton-array plan date instead of coercing it to text', async () => {
     const { pool } = await createSeededTestApp()
@@ -145,7 +125,6 @@ describe('customer plan and customer order flow', () => {
     await expect(createCustomerPlan(pool, 'USER-ADMIN', {
       id: 'PLAN-ARRAY-DATE', customerId: 'CUST-001', productId: 'SKU-001',
       planStartDate: ['2026-06-20'], planEndDate: '2026-06-20', totalQtyTon: '16.000',
-      planningBufferPct: '100.00',
       splits: [{ warehouseId: 'WH-001', splitQtyTon: '16.000' }],
     })).rejects.toMatchObject({ status: 400, message: '计划开始日期必须是有效的 YYYY-MM-DD 日期' })
 
@@ -158,7 +137,6 @@ describe('customer plan and customer order flow', () => {
     await expect(createCustomerPlan(pool, 'USER-ADMIN', {
       id: 'PLAN-ARRAY-QUANTITY', customerId: 'CUST-001', productId: 'SKU-001',
       planStartDate: '2026-06-20', planEndDate: '2026-06-20', totalQtyTon: ['16.000'],
-      planningBufferPct: '100.00',
       splits: [{ warehouseId: 'WH-001', splitQtyTon: '16.000' }],
     })).rejects.toMatchObject({ status: 400, message: '计划总量数字格式不正确' })
 
@@ -169,7 +147,7 @@ describe('customer plan and customer order flow', () => {
     const { pool } = await createSeededTestApp()
     const base = {
       customerId: 'CUST-001', productId: 'SKU-001', planStartDate: '2026-06-20',
-      planEndDate: '2026-06-20', planningBufferPct: 100,
+      planEndDate: '2026-06-20',
     }
 
     await expect(createCustomerPlan(pool, 'USER-ADMIN', {
@@ -184,10 +162,6 @@ describe('customer plan and customer order flow', () => {
       ...base, id: 'PLAN-BOX-OVERFLOW', totalQtyTon: '34359738.368',
       splits: [{ warehouseId: 'WH-001', splitQtyTon: '34359738.368' }],
     })).rejects.toMatchObject({ status: 400, message: '计划总箱数不能超过 2147483647' })
-    await expect(createCustomerPlan(pool, 'USER-ADMIN', {
-      ...base, id: 'PLAN-BUFFERED-BOX-OVERFLOW', totalQtyTon: '34359738.352', planningBufferPct: 120,
-      splits: [{ warehouseId: 'WH-001', splitQtyTon: '34359738.352' }],
-    })).rejects.toMatchObject({ status: 400, message: '旧预留库存比例已停用，请使用右上角计划放大；保存计划仅接受 100%' })
   })
 
   it('rejects customer plan splits that do not sum to the total quantity or whole boxes', async () => {
@@ -199,7 +173,6 @@ describe('customer plan and customer order flow', () => {
         planStartDate: '2026-06-01',
         planEndDate: '2026-06-10',
         totalQtyTon: '16.000',
-        planningBufferPct: '100',
         splits: [
           { warehouseId: 'WH-001', splitQtyTon: '8.000' },
           { warehouseId: 'WH-003', splitQtyTon: '7.984' },
@@ -212,7 +185,6 @@ describe('customer plan and customer order flow', () => {
         planStartDate: '2026-06-01',
         planEndDate: '2026-06-10',
         totalQtyTon: '16.008',
-        planningBufferPct: '100',
         splits: [
           { warehouseId: 'WH-001', splitQtyTon: '8.000' },
           { warehouseId: 'WH-003', splitQtyTon: '8.008' },
@@ -231,7 +203,6 @@ describe('customer plan and customer order flow', () => {
         planStartDate: '2026-06-01',
         planEndDate: '2026-06-10',
         totalQtyTon: '16.000',
-        planningBufferPct: '100',
         splits: [
           { warehouseId: 'WH-001', splitQtyTon: '8.000' },
           { warehouseId: 'WH-003', splitQtyTon: '8.000' },
@@ -239,15 +210,11 @@ describe('customer plan and customer order flow', () => {
       })
 
     expect(response.totalBoxQty).toBe(1000)
-    expect(response.totalBufferedQtyTon).toBe('16.000')
-    expect(response.totalBufferExtraQtyTon).toBe('0.000')
     expect(response.splits).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           warehouseId: 'WH-001',
           splitBoxQty: 500,
-          bufferedQtyTon: '8.000',
-          bufferExtraQtyTon: '0.000',
           mappedWarehouseId: 'WH-001',
         }),
       ]),
@@ -267,7 +234,6 @@ describe('customer plan and customer order flow', () => {
         planStartDate: '2026-06-01',
         planEndDate: '2026-06-10',
         totalQtyTon: '16.000',
-        planningBufferPct: '100',
         splits: [
           { warehouseId: 'WH-001', splitQtyTon: '8.000' },
           { warehouseId: 'WH-003', splitQtyTon: '8.000' },
@@ -280,7 +246,6 @@ describe('customer plan and customer order flow', () => {
         planStartDate: '2026-06-03',
         planEndDate: '2026-06-12',
         totalQtyTon: '24.000',
-        planningBufferPct: '100',
         splits: [
           { warehouseId: 'WH-001', splitQtyTon: '16.000' },
           { warehouseId: 'WH-003', splitQtyTon: '8.000' },
@@ -293,9 +258,6 @@ describe('customer plan and customer order flow', () => {
       planEndDate: '2026-06-12',
       totalQtyTon: '24.000',
       totalBoxQty: 1500,
-      planningBufferPct: '100.00',
-      totalBufferedQtyTon: '24.000',
-      totalBufferExtraQtyTon: '0.000',
     })
     expect(updated.splits).toEqual(
       expect.arrayContaining([
@@ -303,13 +265,11 @@ describe('customer plan and customer order flow', () => {
           warehouseId: 'WH-001',
           splitQtyTon: '16.000',
           splitBoxQty: 1000,
-          bufferedQtyTon: '16.000',
         }),
         expect.objectContaining({
           warehouseId: 'WH-003',
           splitQtyTon: '8.000',
           splitBoxQty: 500,
-          bufferedQtyTon: '8.000',
         }),
       ]),
     )
@@ -540,7 +500,6 @@ describe('customer plan and customer order flow', () => {
         planStartDate: '2026-06-01',
         planEndDate: '2026-06-02',
         totalQtyTon: '16.000',
-        planningBufferPct: '100',
         splits: [{ warehouseId: 'WH-001', splitQtyTon: '16.000' }],
       })
     await createCustomerOrder(pool, 'USER-ADMIN', {

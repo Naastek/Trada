@@ -14,11 +14,7 @@ type WeeklyShipmentFixture = {
 
 /** Inserts the current weekly-arrival forecast directly for pg-mem integration tests. */
 export async function insertCurrentWeeklyShipmentFixture(pool: Queryable, fixture: WeeklyShipmentFixture) {
-  const template = await pool.query<{ id: string; name: string }>(
-    `select id, name from inventory_import_templates where id = 'INV-IMPORT-TPL-AASTAR'`,
-  )
-  const seededTemplate = template.rows[0]
-  if (!seededTemplate) throw new Error('The seeded AAStar import template is required by weekly-shipment fixtures')
+  const sourceRules = { id: 'FEISHU-WEEKLY-FIXTURE', name: '飞书周度到货示例' }
 
   await pool.query(
     `insert into shipment_schedule_snapshots
@@ -28,9 +24,9 @@ export async function insertCurrentWeeklyShipmentFixture(pool: Queryable, fixtur
       fixture.snapshotId,
       fixture.snapshotDate ?? fixture.availableDate,
       fixture.scheduleYear,
-      seededTemplate.id,
-      seededTemplate.name,
-      JSON.stringify({ templateId: seededTemplate.id, fixture: true }),
+      sourceRules.id,
+      sourceRules.name,
+      JSON.stringify({ templateId: sourceRules.id, fixture: true }),
       `fixture-${fixture.snapshotId}`,
     ],
   )

@@ -82,11 +82,11 @@ describe('Stoka role permissions', () => {
     const jessie = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
 
     await pool.query("update users set role = 'admin' where username = 'jessie'")
-    await jessie.patch('/api/parameters/safety_stock_ratio').send({ value: 11 }).expect(200)
+    await jessie.patch('/api/parameters/alert_runway_warning_days').send({ value: 11 }).expect(200)
 
     for (const role of ['planner', 'sales_assistant', 'key_account', 'upstream_china', 'upstream_singapore', 'dashboard_viewer']) {
       await pool.query('update users set role = $1 where username = $2', [role, 'jessie'])
-      await jessie.patch('/api/parameters/safety_stock_ratio').send({ value: 11 }).expect(403)
+      await jessie.patch('/api/parameters/alert_runway_warning_days').send({ value: 11 }).expect(403)
     }
   })
 

@@ -40,11 +40,6 @@ async function createTestPool() {
   const pool = new Pool()
   await pool.query(`insert into users (id, username, display_name, role, password_hash)
     values ('USER-ADMIN', 'admin', '管理员', 'admin', 'fixture')`)
-  await pool.query(`insert into inventory_import_templates
-    (id, name, is_default, total_row_policy, sheet_product_mappings,
-     warehouse_column, quantity_column, data_start_row, quantity_unit, warehouse_mappings)
-    values ('INV-IMPORT-TPL-AASTAR', 'fixture inventory template', true, 'ignore', '{}'::jsonb,
-      'B', 'C', 3, 'ton', '{}'::jsonb)`)
   await pool.query(`insert into customers (id, customer_code, customer_name)
     values ('CUST-1', 'C001', '测试客户一'), ('CUST-2', 'C002', '测试客户二')`)
   await pool.query(`insert into products
@@ -71,9 +66,8 @@ async function createTestPool() {
     FEISHU_BITABLE_APP_TOKEN, FEISHU_PLAN_TABLE_ID, FEISHU_ORDER_TABLE_ID,
   ])
   await pool.query(`insert into inventories
-    (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton,
-     frozen_qty_ton, safety_stock_qty_ton, balance_date, update_source, source_snapshot_id, update_time, status)
-    values ('INV-1', 'WH-1', 'PROD-1', 100, 70, 20, 10, 0, '2026-06-15',
+    (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, update_source, source_snapshot_id, update_time, status)
+    values ('INV-1', 'WH-1', 'PROD-1', 100, '2026-06-15',
       'feishu_sheets', '${FEISHU_INVENTORY_SNAPSHOT_ID}', '2026-06-15T08:00:00Z', 'normal')`)
   await pool.query(`insert into actual_pickups
     (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
@@ -82,14 +76,11 @@ async function createTestPool() {
       ('ORDER-IN', 'CUST-1', 'WH-1', 'PROD-1', '2026-06-17', 20, 2000, 'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-IN'),
       ('ORDER-OTHER', 'CUST-2', 'WH-1', 'PROD-1', '2026-06-18', 200, 20000, 'posted', '${FEISHU_ORDER_SOURCE}', 'REC-ORDER-OTHER')`)
   await pool.query(`insert into customer_plans
-    (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
-     planning_buffer_pct, amplification_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton, source, feishu_record_id)
-    values ('PLAN-1', 'CUST-1', 'PROD-1', '2026-06-15', '2026-06-21', 70, 7000,
-      100, 150, 70, 0, '${FEISHU_PLAN_SOURCE}', 'REC-PLAN-1')`)
+    (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, amplification_pct, source, feishu_record_id)
+    values ('PLAN-1', 'CUST-1', 'PROD-1', '2026-06-15', '2026-06-21', 70, 7000, 150, '${FEISHU_PLAN_SOURCE}', 'REC-PLAN-1')`)
   await pool.query(`insert into customer_plan_splits
-    (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty,
-     buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
-    values ('SPLIT-1', 'PLAN-1', 'CUST-1', 'WH-1', 'PROD-1', 70, 7000, 70, 7000, 0)`)
+    (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty)
+    values ('SPLIT-1', 'PLAN-1', 'CUST-1', 'WH-1', 'PROD-1', 70, 7000)`)
   await pool.query(`insert into plan_amplification_publications
     (id, version, revision, published_by, publisher_name, source_key, settings_json)
     values (1, 1, 'fixture-publication', 'USER-ADMIN', '管理员', $1, $2::jsonb)`, [
@@ -198,10 +189,7 @@ describe('loadSupplyDemandDataset', () => {
     expect(dataset.rows).toHaveLength(2)
     const row = dataset.rows.find((candidate) => candidate.rowKey === 'PROD-1::WH-1')!
     expect(row).toMatchObject({
-      onHandQtyTon: 100,
-      allocatedQtyTon: 20,
-      frozenQtyTon: 10,
-      currentInventoryQtyTon: 70,
+      currentInventoryQtyTon: 100,
       projectedCurrentInventoryQtyTon: null,
       balanceDate: '2026-06-15',
       balanceDateTo: '2026-06-15',
@@ -211,31 +199,31 @@ describe('loadSupplyDemandDataset', () => {
       forecastUnavailableReason: null,
       consumptionSource: 'actual_pickups',
       consumptionBaseDate: '2026-06-15',
-      currentRunwayDays: 270,
+      currentRunwayDays: 300,
       currentProjectedRunwayDays: null,
       dataStatus: 'complete',
       earliestStockoutDate: null,
-      lowestProjectedBalanceQtyTon: 5,
+      lowestProjectedBalanceQtyTon: 35,
       hasDemand: true,
       hasInbound: true,
     })
     expect(row.cells.near).toMatchObject({
-      openingBalanceQtyTon: 70,
+      openingBalanceQtyTon: 100,
       customerOrderQtyTon: 20,
       uncoveredPlannedQtyTon: 15,
       projectedDemandQtyTon: 35,
       inboundQtyTon: 0,
-      projectedBalanceQtyTon: 35,
-      intraPeriodLowestBalanceQtyTon: 35,
+      projectedBalanceQtyTon: 65,
+      intraPeriodLowestBalanceQtyTon: 65,
       intraPeriodStockoutDate: null,
     })
     expect(row.cells.far).toMatchObject({
-      openingBalanceQtyTon: 35,
+      openingBalanceQtyTon: 65,
       customerOrderQtyTon: 0,
       uncoveredPlannedQtyTon: 45,
       inboundQtyTon: 30,
-      projectedBalanceQtyTon: 20,
-      intraPeriodLowestBalanceQtyTon: 5,
+      projectedBalanceQtyTon: 50,
+      intraPeriodLowestBalanceQtyTon: 35,
       intraPeriodStockoutDate: null,
       intraPeriodStockoutGapQtyTon: null,
       status: 'covered',
@@ -269,29 +257,29 @@ describe('loadSupplyDemandDataset', () => {
     const inventorySource = dataset.sources.find((source) => source.id === 'INV-1')!
 
     expect(row).toMatchObject({
-      currentInventoryQtyTon: 70,
-      projectedCurrentInventoryQtyTon: 75,
+      currentInventoryQtyTon: 100,
+      projectedCurrentInventoryQtyTon: 105,
       balanceDate: '2026-06-13',
       inventoryEffectiveDate: '2026-06-13',
       projectionStartDate: '2026-06-15',
       replayedUntil: '2026-06-14',
       forecastUnavailableReason: null,
       dataStatus: 'dated',
-      currentRunwayDays: 270,
-      currentProjectedRunwayDays: 225,
+      currentRunwayDays: 300,
+      currentProjectedRunwayDays: 315,
       hasRisk: false,
     })
     // The 2026-06-15 order is applied once from D; events are not replayed from the older report date.
     expect(row.cells.near).toMatchObject({
-      openingBalanceQtyTon: 65,
-      projectedBalanceQtyTon: 30,
+      openingBalanceQtyTon: 95,
+      projectedBalanceQtyTon: 60,
       status: 'covered',
     })
     expect(inventorySource.facts).toEqual(expect.arrayContaining([
       { label: '库存截止日', value: '2026-06-13' },
       { label: '历史推演', value: '2026-06-14 至 2026-06-14 已按订单、未接管计划与可用入仓事件推演' },
       { label: '预测起算日', value: '2026-06-15' },
-      { label: '实盘可撑天数口径', value: '按原始日终实盘可用量估算' },
+      { label: '实盘可撑天数口径', value: '按飞书日终实盘库存估算' },
     ]))
   })
 
@@ -309,7 +297,7 @@ describe('loadSupplyDemandDataset', () => {
     const row = dataset.rows.find((candidate) => candidate.rowKey === 'PROD-1::WH-1')!
 
     expect(row).toMatchObject({
-      currentInventoryQtyTon: 70,
+      currentInventoryQtyTon: 100,
       projectedCurrentInventoryQtyTon: null,
       inventoryEffectiveDate: '2026-06-15',
       projectionStartDate: '2026-06-16',
@@ -322,13 +310,13 @@ describe('loadSupplyDemandDataset', () => {
       customerOrderQtyTon: 0,
       uncoveredPlannedQtyTon: 0,
       inboundQtyTon: 0,
-      projectedBalanceQtyTon: 70,
+      projectedBalanceQtyTon: 100,
       status: 'covered',
     })
     expect(row.cells.next).toMatchObject({
       isInventoryBaseline: undefined,
-      openingBalanceQtyTon: 70,
-      projectedBalanceQtyTon: 70,
+      openingBalanceQtyTon: 100,
+      projectedBalanceQtyTon: 100,
     })
     expect(dataset.sources.some((source) => source.id === 'ORDER-PRE')).toBe(false)
   })
@@ -394,7 +382,7 @@ describe('loadSupplyDemandDataset', () => {
     const row = dataset.rows.find((candidate) => candidate.rowKey === 'PROD-1::WH-1')!
 
     expect(row).toMatchObject({
-      currentInventoryQtyTon: 70,
+      currentInventoryQtyTon: 100,
       dataStatus: 'missing',
       currentRunwayDays: null,
       lowestProjectedBalanceQtyTon: null,
@@ -442,7 +430,7 @@ describe('loadSupplyDemandDataset', () => {
     const row = dataset.rows.find((candidate) => candidate.rowKey === 'PROD-1::WH-1')!
 
     expect(row).toMatchObject({
-      currentInventoryQtyTon: 70,
+      currentInventoryQtyTon: 100,
       projectedCurrentInventoryQtyTon: null,
       inventoryEffectiveDate: '2025-06-13',
       projectionStartDate: null,
@@ -464,7 +452,7 @@ describe('loadSupplyDemandDataset', () => {
           ...result,
           rows: [
             ...result.rows,
-            { ...result.rows[0], id: 'INV-2', balance_date: '2026-06-14', on_hand_qty_ton: '5', available_qty_ton: '5', allocated_qty_ton: '0', frozen_qty_ton: '0' },
+            { ...result.rows[0], id: 'INV-2', balance_date: '2026-06-14', on_hand_qty_ton: '5' },
           ],
           rowCount: result.rows.length + 1,
         } as QueryResult<T>
@@ -475,7 +463,7 @@ describe('loadSupplyDemandDataset', () => {
     const row = dataset.rows.find((candidate) => candidate.rowKey === 'PROD-1::WH-1')!
 
     expect(row).toMatchObject({
-      currentInventoryQtyTon: 75,
+      currentInventoryQtyTon: 105,
       dataStatus: 'mixed_dates',
       currentRunwayDays: null,
       lowestProjectedBalanceQtyTon: null,
@@ -494,9 +482,8 @@ describe('loadSupplyDemandDataset', () => {
       (id, warehouse_code, warehouse_name, port_name, region, warehouse_type, status)
       values ('WH-ZERO', 'W005', '零库存仓', '厦门', '华南', '星双耀港口大仓', 'active')`)
     await pool.query(`insert into inventories
-      (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton,
-       frozen_qty_ton, safety_stock_qty_ton, balance_date, update_source, source_snapshot_id, status)
-      values ('INV-ZERO', 'WH-ZERO', 'PROD-1', 0, 0, 0, 0, 0, '2026-06-15',
+      (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, update_source, source_snapshot_id, status)
+      values ('INV-ZERO', 'WH-ZERO', 'PROD-1', 0, '2026-06-15',
         'feishu_sheets', '${FEISHU_INVENTORY_SNAPSHOT_ID}', 'normal')`)
 
     const dataset = await loadSupplyDemandDataset(pool, query({ includeEmpty: true }), periods, '2026-06-15')
@@ -528,7 +515,6 @@ describe('loadSupplyDemandDataset', () => {
     expect(noRecords.cells.near.status).toBe('none')
     const zeroInventory = dataset.rows.find((row) => row.warehouseId === 'WH-ZERO')!
     expect(zeroInventory).toMatchObject({
-      onHandQtyTon: 0,
       currentInventoryQtyTon: 0,
       dataStatus: 'complete',
     })
@@ -634,9 +620,9 @@ describe('loadSupplyDemandDataset', () => {
     const longCell = longDataset.rows.find((row) => row.rowKey === 'PROD-1::WH-1')!.cells.day
 
     expect(shortCell).toMatchObject({
-      openingBalanceQtyTon: 50,
+      openingBalanceQtyTon: 80,
       uncoveredPlannedQtyTon: 60,
-      projectedBalanceQtyTon: -10,
+      projectedBalanceQtyTon: 20,
     })
     expect(shortCell).toEqual(longCell)
   })

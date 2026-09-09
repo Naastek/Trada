@@ -57,18 +57,16 @@ describe('warehouse inventory overview', () => {
 
     await pool.query(
       `insert into inventories
-         (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton,
-          allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, status)
-       values ('INV-OVERVIEW-MARKER', 'WH-001', 'SKU-001', 16, 16, 0, 0, 0, 'normal')`,
+         (id, warehouse_id, product_id, on_hand_qty_ton, status)
+       values ('INV-OVERVIEW-MARKER', 'WH-001', 'SKU-001', 16, 'normal')`,
     )
     await installCurrentFeishuInventorySource(pool, {
       inventoryIds: ['INV-OVERVIEW-MARKER'], historyIds: ['SNAP-OVERVIEW-MARKER'],
     })
     await pool.query(
       `insert into inventory_snapshots
-         (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton,
-          safety_stock_qty_ton, balance_date, snapshot_at, source)
-       values ('SNAP-OVERVIEW-MARKER', 'WH-001', 'SKU-001', 16, 0, 0, 0,
+         (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, snapshot_at, source)
+       values ('SNAP-OVERVIEW-MARKER', 'WH-001', 'SKU-001', 16,
         '2026-06-01', '2026-06-01T08:00:00Z', 'shipment:SHIP-OVERVIEW-MARKER')`,
     )
     await pool.query(
@@ -84,10 +82,58 @@ describe('warehouse inventory overview', () => {
       item.warehouseId === 'WH-001' && item.productId === 'SKU-001',
     )
     expect(row).toMatchObject({
-      currentOnHandQtyTon: '16.000',
-      currentAvailableQtyTon: '16.000',
+      currentInventoryQtyTon: '16.000',
       futureInboundQtyTon: '0.000',
     })
+  })
+
+  it('returns an unknown current inventory fact as null and does not total it in its product pool', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+
+    await pool.query('delete from shipment_schedule_lines')
+    await pool.query('delete from shipment_schedule_snapshots')
+    await pool.query('delete from inventories')
+    await pool.query("update products set product_family = '库存事实待确认测试' where id in ('SKU-001', 'SKU-002')")
+    await pool.query(
+      `insert into inventories
+         (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, update_source, source_snapshot_id, status)
+       values ('INV-OVERVIEW-KNOWN', 'WH-001', 'SKU-001', 12, '2026-06-09', 'feishu_sheets',
+        'SCHEDULE-OVERVIEW-UNKNOWN-FACT', 'normal')`,
+    )
+    await insertCurrentWeeklyShipmentFixture(pool, {
+      snapshotId: 'SCHEDULE-OVERVIEW-UNKNOWN-FACT',
+      lineId: 'LINE-OVERVIEW-UNKNOWN-FACT',
+      productId: 'SKU-002',
+      warehouseId: 'WH-001',
+      quantityTon: 4,
+      scheduleYear: 2026,
+      scheduleWeek: 24,
+      availableDate: '2026-06-14',
+      snapshotDate: '2026-06-09',
+    })
+    await installCurrentFeishuInventorySource(pool, {
+      snapshotId: 'SCHEDULE-OVERVIEW-UNKNOWN-FACT',
+      snapshotDate: '2026-06-09',
+      inventoryIds: ['INV-OVERVIEW-KNOWN'],
+    })
+
+    const overview = await agent.get('/api/warehouse-inventory/overview?today=2026-06-09&horizonDays=10').expect(200)
+    const knownRow = overview.body.rows.find((item: { warehouseId: string; productId: string }) =>
+      item.warehouseId === 'WH-001' && item.productId === 'SKU-001',
+    )
+    const unknownRow = overview.body.rows.find((item: { warehouseId: string; productId: string }) =>
+      item.warehouseId === 'WH-001' && item.productId === 'SKU-002',
+    )
+    const poolRow = overview.body.pools.find((item: { warehouseId: string; productFamily: string }) =>
+      item.warehouseId === 'WH-001' && item.productFamily === '库存事实待确认测试',
+    )
+
+    expect(knownRow).toMatchObject({ currentInventoryQtyTon: '12.000' })
+    expect(unknownRow).toMatchObject({ currentInventoryQtyTon: null })
+    expect(unknownRow).not.toHaveProperty('currentOnHandQtyTon')
+    expect(unknownRow).not.toHaveProperty('currentAvailableQtyTon')
+    expect(poolRow).toMatchObject({ currentInventoryQtyTon: null })
   })
 
   it('lets an older D baseline cover today’s order before a future plan uses the same balance', async () => {
@@ -129,7 +175,6 @@ describe('warehouse inventory overview', () => {
           planStartDate: start,
           planEndDate: end,
           totalQtyTon: quantity,
-          planningBufferPct: 100,
           splits: [{ warehouseId: 'WH-001', splitQtyTon: quantity }],
       })
     }
@@ -144,8 +189,7 @@ describe('warehouse inventory overview', () => {
     // An older D=09-01 balance is available on 09-02: 100 - 80 (today's order)
     // leaves 20 for the 09-03 plan, so its 50-ton requirement has a 30-ton gap.
     expect(row).toMatchObject({
-      currentOnHandQtyTon: '100.000',
-      currentAvailableQtyTon: '100.000',
+      currentInventoryQtyTon: '100.000',
       futureInboundQtyTon: '0.000',
       currentShortageQtyTon: '0.000',
       futureShortageQtyTon: '30.000',
@@ -201,7 +245,6 @@ describe('warehouse inventory overview', () => {
         planStartDate: '2026-09-07',
         planEndDate: '2026-09-07',
         totalQtyTon: 20,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 20 }],
     })
 
@@ -218,7 +261,7 @@ describe('warehouse inventory overview', () => {
     })
   })
 
-  it('keeps a negative D balance as debt until a later inbound has repaid it', async () => {
+  it('uses the confirmed Feishu current inventory fact without a retired allocation debt', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -229,9 +272,8 @@ describe('warehouse inventory overview', () => {
     await pool.query('delete from inventories')
     await pool.query(
       `insert into inventories
-         (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton,
-          allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, balance_date, status)
-       values ('INV-OVERVIEW-NEGATIVE-DATE', 'WH-001', 'SKU-001', 5, -5, 10, 0, 0,
+         (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, status)
+       values ('INV-OVERVIEW-NEGATIVE-DATE', 'WH-001', 'SKU-001', 5,
         '2026-09-05', 'normal')`,
     )
     const source = await installCurrentFeishuTestSource(pool)
@@ -257,7 +299,6 @@ describe('warehouse inventory overview', () => {
         planStartDate: '2026-09-07',
         planEndDate: '2026-09-07',
         totalQtyTon: 3.2,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 3.2 }],
     })
 
@@ -266,15 +307,15 @@ describe('warehouse inventory overview', () => {
       item.warehouseId === 'WH-001' && item.productId === 'SKU-001',
     )
 
-    // The 3-ton arrival first offsets the 5-ton debt from D=09-05. It must
-    // not be allocated to the 09-07 plan, which therefore remains short 3.2t.
+    // Current inventory is the confirmed 5-ton Feishu fact. Retired allocation
+    // debt is not carried forward, so the 3.2-ton plan remains covered.
     expect(row).toMatchObject({
-      currentAvailableQtyTon: '-5.000',
+      currentInventoryQtyTon: '5.000',
       futureInboundQtyTon: '3.000',
       currentShortageQtyTon: '0.000',
-      futureShortageQtyTon: '3.200',
-      nearestShortageDate: '2026-09-07',
-      riskLevel: 'warning',
+      futureShortageQtyTon: '0.000',
+      nearestShortageDate: null,
+      riskLevel: 'ok',
     })
   })
 
@@ -303,7 +344,6 @@ describe('warehouse inventory overview', () => {
         planStartDate: '2026-09-01',
         planEndDate: '2026-09-07',
         totalQtyTon: 70,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 70 }],
     })
     await createCurrentFeishuOrderFixture(pool, 'USER-ADMIN', source, {
@@ -335,9 +375,8 @@ describe('warehouse inventory overview', () => {
     await pool.query('delete from inventories')
     await pool.query(
       `insert into inventories
-         (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton,
-          allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, status)
-       values ('INV-OVERVIEW-UNKNOWN-DATE', 'WH-001', 'SKU-001', 10, 10, 0, 0, 0, 'normal')`,
+         (id, warehouse_id, product_id, on_hand_qty_ton, status)
+       values ('INV-OVERVIEW-UNKNOWN-DATE', 'WH-001', 'SKU-001', 10, 'normal')`,
     )
     const source = await installCurrentFeishuTestSource(pool)
     await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
@@ -347,7 +386,6 @@ describe('warehouse inventory overview', () => {
         planStartDate: '2026-06-10',
         planEndDate: '2026-06-10',
         totalQtyTon: 3.2,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 3.2 }],
     })
 
@@ -359,7 +397,7 @@ describe('warehouse inventory overview', () => {
       item.warehouseId === 'WH-001' && item.productId === 'SKU-001',
     )
     expect(row).toMatchObject({
-      currentAvailableQtyTon: '10.000',
+      currentInventoryQtyTon: '10.000',
       futureShortageQtyTon: '0.000',
       nearestShortageDate: null,
       riskLevel: 'unknown',
@@ -385,7 +423,7 @@ describe('warehouse inventory overview', () => {
     await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
       id: 'PLAN-OVERVIEW-MISSING-TRANSIT', customerId: 'CUST-001', productId: 'SKU-001',
       planStartDate: '2026-06-10', planEndDate: '2026-06-10', totalQtyTon: 20,
-      planningBufferPct: 100, splits: [{ warehouseId: 'WH-001', splitQtyTon: 20 }],
+      splits: [{ warehouseId: 'WH-001', splitQtyTon: 20 }],
     })
     await pool.query('update feishu_inventory_settings set last_snapshot_id = null')
 
@@ -477,7 +515,6 @@ describe('warehouse inventory overview', () => {
         planStartDate: '2026-06-20',
         planEndDate: '2026-06-20',
         totalQtyTon: 120,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 120 }],
     })
     await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
@@ -487,7 +524,6 @@ describe('warehouse inventory overview', () => {
         planStartDate: '2026-06-20',
         planEndDate: '2026-06-20',
         totalQtyTon: 70,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 70 }],
     })
     await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
@@ -497,7 +533,6 @@ describe('warehouse inventory overview', () => {
         planStartDate: '2026-06-20',
         planEndDate: '2026-06-20',
         totalQtyTon: 50,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 50 }],
     })
 
@@ -521,7 +556,7 @@ describe('warehouse inventory overview', () => {
       productFamily: '起酥油',
       productIds: ['SKU-001', 'SKU-002', 'SKU-003'],
       acceptedCoverageProductIds: ['SKU-001'],
-      currentAvailableQtyTon: '210.000',
+      currentInventoryQtyTon: '210.000',
       futureShortageQtyTon: '90.000',
       nearestShortageDate: '2026-06-20',
       riskLevel: 'warning',
@@ -553,7 +588,7 @@ describe('warehouse inventory overview', () => {
       warehouseId: 'WH-001',
       productId: 'SKU-001',
       productFamily: '起酥油',
-      currentAvailableQtyTon: '100.000',
+      currentInventoryQtyTon: '100.000',
       futureShortageQtyTon: '90.000',
       nearestShortageDate: '2026-06-20',
       nearestShortageCustomerId: 'CUST-001',
@@ -573,7 +608,7 @@ describe('warehouse inventory overview', () => {
     expect(purpleRow).toMatchObject({
       warehouseId: 'WH-001',
       productId: 'SKU-002',
-      currentAvailableQtyTon: '80.000',
+      currentInventoryQtyTon: '80.000',
       futureShortageQtyTon: '0.000',
       riskLevel: 'ok',
     })
@@ -636,7 +671,6 @@ describe('warehouse inventory overview', () => {
         planStartDate: '2026-06-20',
         planEndDate: '2026-06-20',
         totalQtyTon: 30,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 30 }],
     })
     await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
@@ -646,7 +680,6 @@ describe('warehouse inventory overview', () => {
         planStartDate: '2026-06-20',
         planEndDate: '2026-06-20',
         totalQtyTon: 10,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 10 }],
     })
     await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
@@ -656,7 +689,6 @@ describe('warehouse inventory overview', () => {
         planStartDate: '2026-06-20',
         planEndDate: '2026-06-20',
         totalQtyTon: 30,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 30 }],
     })
 
@@ -695,12 +727,11 @@ describe('warehouse inventory overview', () => {
 
     await pool.query(
       `insert into inventory_snapshots
-        (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton,
-         safety_stock_qty_ton, balance_date, snapshot_at, source)
+        (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, snapshot_at, source)
        values
-        ('IS-HISTORY-SHIP', 'WH-001', 'SKU-001', 26, 0, 0, 0, '2026-06-02', '2026-06-02T08:00:00Z', 'shipment:SHIP-ENTERED'),
-        ('IS-HISTORY-ALIGN', 'WH-001', 'SKU-001', 30, 0, 0, 0, '2026-06-03', '2026-06-03T08:00:00Z', 'manual_alignment'),
-        ('IS-HISTORY-UNDO', 'WH-001', 'SKU-001', 14, 0, 0, 0, '2026-06-04', '2026-06-04T08:00:00Z', 'shipment:SHIP-ENTERED:undo')`,
+        ('IS-HISTORY-SHIP', 'WH-001', 'SKU-001', 26, '2026-06-02', '2026-06-02T08:00:00Z', 'shipment:SHIP-ENTERED'),
+        ('IS-HISTORY-ALIGN', 'WH-001', 'SKU-001', 30, '2026-06-03', '2026-06-03T08:00:00Z', 'manual_alignment'),
+        ('IS-HISTORY-UNDO', 'WH-001', 'SKU-001', 14, '2026-06-04', '2026-06-04T08:00:00Z', 'shipment:SHIP-ENTERED:undo')`,
     )
 
     await pool.query(
@@ -898,8 +929,8 @@ describe('warehouse inventory overview', () => {
     expect(productIds).toContain('SKU-001')
     expect(productIds).not.toContain('SKU-002')
     expect(productIds).not.toContain('SKU-SCOPE-OUT')
-    expect(overview.body.rows.reduce((sum: number, row: { currentAvailableQtyTon: string; futureInboundQtyTon: string }) =>
-      sum + Number(row.currentAvailableQtyTon) + Number(row.futureInboundQtyTon),
+    expect(overview.body.rows.reduce((sum: number, row: { currentInventoryQtyTon: string; futureInboundQtyTon: string }) =>
+      sum + Number(row.currentInventoryQtyTon) + Number(row.futureInboundQtyTon),
     0)).toBe(10)
     expect((await pool.query(
       `select count(*)::int as count

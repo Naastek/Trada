@@ -58,21 +58,17 @@ async function createTestApp() {
   await pool.query(
     `insert into customer_plans
        (id, customer_id, product_id, plan_start_date, plan_end_date,
-        total_qty_ton, total_box_qty, planning_buffer_pct, total_buffered_qty_ton,
-        total_buffer_extra_qty_ton, source, status)
+        total_qty_ton, total_box_qty, source, status)
      values ('PLAN-EXPIRED', 'CUST-1', 'PROD-1', '2026-05-01', '2026-05-31',
-             310, 31000, 120, 372, 62, 'manual', 'active'),
+             310, 31000, 'manual', 'active'),
             ('PLAN-OTHER', 'CUST-2', 'PROD-1', '2026-05-01', '2026-05-31',
-             999, 99900, 120, 1198.8, 199.8, 'manual', 'active')`,
+             999, 99900, 'manual', 'active')`,
   )
   await pool.query(
     `insert into customer_plan_splits
-       (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton,
-        split_box_qty, buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
-     values ('SPLIT-EXPIRED', 'PLAN-EXPIRED', 'CUST-1', 'WH-1', 'PROD-1',
-             310, 31000, 372, 37200, 62),
-            ('SPLIT-OTHER', 'PLAN-OTHER', 'CUST-2', 'WH-1', 'PROD-1',
-             999, 99900, 1198.8, 119880, 199.8)`,
+       (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty)
+     values ('SPLIT-EXPIRED', 'PLAN-EXPIRED', 'CUST-1', 'WH-1', 'PROD-1', 310, 31000),
+            ('SPLIT-OTHER', 'PLAN-OTHER', 'CUST-2', 'WH-1', 'PROD-1', 999, 99900)`,
   )
   await pool.query(
     `insert into actual_pickups
@@ -104,13 +100,22 @@ async function createTestApp() {
      set source = $1, feishu_record_id = id`,
     [feishuBitableSourceKey(appToken, orderTableId, parseFieldMapping(null).orders)],
   )
+  await pool.query(
+    `insert into plan_amplification_publications
+       (id, version, revision, published_by, publisher_name, source_key, settings_json)
+     values (1, 1, '11111111-1111-4111-8111-111111111111', 'USER-PLANNER', '计划员', $1, $2::jsonb)`,
+    [
+      feishuBitableSourceKey(appToken, planTableId, parseFieldMapping(null).plans),
+      JSON.stringify({ 'PLAN-EXPIRED': '150.00' }),
+    ],
+  )
 
   const server = await createListeningTestServer(app)
   return { pool, server }
 }
 
 describe('Stoka plan-order comparison routes', () => {
-  it('compares expired active plans with historical posted orders by selected plan model', async () => {
+  it('uses the published amplification over the original split quantity when comparing plans and orders', async () => {
     const { server } = await createTestApp()
 
     const response = await request(server)
@@ -132,10 +137,10 @@ describe('Stoka plan-order comparison routes', () => {
       planModel: 'iso_week_linear',
       planModelLabel: '周线性',
       summary: {
-        plannedQtyTon: '310.000',
+        plannedQtyTon: '465.000',
         orderQtyTon: '80.000',
-        varianceQtyTon: '-230.000',
-        fillRatePct: 25.8,
+        varianceQtyTon: '-385.000',
+        fillRatePct: 17.2,
         rowCount: 1,
       },
     })
@@ -154,22 +159,22 @@ describe('Stoka plan-order comparison routes', () => {
       warehouseName: '华南仓',
     })
     expect(response.body.rows[0].cells['2026-04-27']).toMatchObject({
-      plannedQtyTon: '30.000',
+      plannedQtyTon: '45.000',
       orderQtyTon: '0.000',
-      varianceQtyTon: '-30.000',
+      varianceQtyTon: '-45.000',
       fillRatePct: 0,
-      uncoveredPlannedQtyTon: '30.000',
+      uncoveredPlannedQtyTon: '45.000',
       status: 'no_order',
       orderCount: 0,
       planCount: 1,
     })
     expect(response.body.rows[0].cells['2026-05-04']).toMatchObject({
-      plannedQtyTon: '70.000',
+      plannedQtyTon: '105.000',
       orderQtyTon: '80.000',
-      varianceQtyTon: '10.000',
-      fillRatePct: 114.3,
-      uncoveredPlannedQtyTon: '0.000',
-      status: 'over_ordered',
+      varianceQtyTon: '-25.000',
+      fillRatePct: 76.2,
+      uncoveredPlannedQtyTon: '25.000',
+      status: 'under_ordered',
       orderCount: 1,
       planCount: 1,
     })
@@ -200,10 +205,10 @@ describe('Stoka plan-order comparison routes', () => {
     expect(response.body).toMatchObject({
       customerId: null,
       summary: {
-        plannedQtyTon: '1309.000',
+        plannedQtyTon: '1464.000',
         orderQtyTon: '1079.000',
-        varianceQtyTon: '-230.000',
-        fillRatePct: 82.4,
+        varianceQtyTon: '-385.000',
+        fillRatePct: 73.7,
         rowCount: 1,
       },
     })
@@ -274,7 +279,7 @@ describe('Stoka plan-order comparison routes', () => {
       .expect(200)
 
     expect(response.body.summary).toMatchObject({
-      plannedQtyTon: '310.000',
+      plannedQtyTon: '465.000',
       orderQtyTon: '80.000',
     })
     expect(response.body.rows[0].cells['2026-05-04'].orders).toEqual([

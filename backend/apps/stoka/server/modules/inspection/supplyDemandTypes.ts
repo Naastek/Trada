@@ -69,9 +69,6 @@ export type SupplyDemandRow = {
   productFamily: string | null
   specification: string | null
   unit: string
-  onHandQtyTon: number | null
-  allocatedQtyTon: number | null
-  frozenQtyTon: number | null
   currentInventoryQtyTon: number | null
   projectedCurrentInventoryQtyTon: number | null
   balanceDate: string | null

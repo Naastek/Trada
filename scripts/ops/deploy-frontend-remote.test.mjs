@@ -64,6 +64,7 @@ async function writeRelease(releaseRoot, inventory) {
   await mkdir(path.join(releaseRoot, 'scripts', 'ops'), { recursive: true })
   await mkdir(path.join(releaseRoot, 'packages', 'shared', 'src'), { recursive: true })
   await Promise.all([
+    ...['app-release-plan.mjs', 'app-release-runtime.mjs'].map((file) => readFile(path.join('scripts/ops', file)).then((contents) => writeFile(path.join(releaseRoot, 'scripts/ops', file), contents))),
     writeFile(path.join(releaseRoot, '.trada-source.json'), `${JSON.stringify(inventory)}\n`),
     writeFile(path.join(releaseRoot, '.trada-release.json'), `${JSON.stringify({ source: { commit: inventory.commit, dirty: false } })}\n`),
     writeFile(path.join(releaseRoot, 'packages', 'shared', 'src', 'app-manifest.json'), `${JSON.stringify(manifest())}\n`),

@@ -7,13 +7,11 @@ import { weeklyShipmentSupplySql } from './shipmentScheduleSupply'
 describe('weekly arrival supply', () => {
   it('reads only the current snapshot and excludes quantities already in a dated stock balance', async () => {
     const pool = await createTestPool()
-    const template = await pool.query<{ id: string }>('select id from inventory_import_templates limit 1')
     await pool.query(
       `insert into shipment_schedule_snapshots
        (id, snapshot_date, schedule_year, template_id, template_name, template_rules, file_sha256, is_current)
-       values ('OLD-WEEKLY', '2026-08-25', 2026, $1, 'test', '{}', 'old', false),
-              ('CURRENT-WEEKLY', '2026-09-01', 2026, $1, 'test', '{}', 'current', true)`,
-      [template.rows[0].id],
+       values ('OLD-WEEKLY', '2026-08-25', 2026, 'feishu-source:test', '飞书库存与在途', '{}', 'old', false),
+              ('CURRENT-WEEKLY', '2026-09-01', 2026, 'feishu-source:test', '飞书库存与在途', '{}', 'current', true)`,
     )
     await pool.query(
       `insert into shipment_schedule_lines
@@ -35,8 +33,8 @@ describe('weekly arrival supply', () => {
     expect(await readSupply()).toEqual(['CURRENT-LINE', 'NEXT-WEEK'])
     await pool.query(
       `insert into inventories
-       (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, balance_date)
-       values ('WEEKLY-BALANCE', 'WH-001', 'SKU-001', 24, 24, '2026-09-06')`,
+       (id, warehouse_id, product_id, on_hand_qty_ton, balance_date)
+       values ('WEEKLY-BALANCE', 'WH-001', 'SKU-001', 24, '2026-09-06')`,
     )
     await installCurrentFeishuInventorySource(pool, {snapshotId: 'CURRENT-WEEKLY', inventoryIds: ['WEEKLY-BALANCE']})
     expect(await readSupply()).toEqual(['NEXT-WEEK'])

@@ -59,14 +59,6 @@ describe('Stoka Design Mode', () => {
     expect(await response.json()).toMatchObject({ message: expect.stringContaining('静态计划') })
   })
 
-  it('auto-precheck fixtures cover plan templates', async () => {
-    const designFetch = createStokaDesignModeFetch()
-
-    const planPreview = await designFetch('/api/customer-plan-split-templates/import/preview', { method: 'POST' }).then((response) => response.json())
-
-    expect(planPreview).toMatchObject({ summary: { templateCount: 1, errorRows: 0 } })
-  })
-
   it('serves an honest Feishu Bitable fixture that is never marked connected', async () => {
     const designFetch = createStokaDesignModeFetch()
     const status = await designFetch('/api/feishu-bitable/status').then((response) => response.json())
@@ -90,23 +82,66 @@ describe('Stoka Design Mode', () => {
     expect(loginSync).toEqual({ performed: false, outcome: 'skipped' })
   })
 
-  it('serves the spreadsheet template fixture with its binary content and MIME type', async () => {
-    const response = await createStokaDesignModeFetch()('/api/customer-plan-split-templates/template')
-
-    expect(response.headers.get('Content-Type')).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-    const blob = await response.blob()
-    expect(blob.type).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-    await expect(blob.text()).resolves.toBe('design-mode-xlsx')
-  })
-
   it.each([
+    ['/api/inventories', 'POST'],
+    ['/api/inventories/old-row', 'PATCH'],
+    ['/api/inventories/old-row', 'DELETE'],
+    ['/api/inventories/bulk-update', 'POST'],
+    ['/api/inventories/import/preview', 'POST'],
+    ['/api/inventory-transit/import/confirm', 'POST'],
+    ['/api/inventory-import-templates', 'GET'],
+    ['/api/inventory-import-templates/import/preview', 'POST'],
+    ['/api/customer-plan-split-templates', 'GET'],
+    ['/api/customer-plan-split-templates/template', 'GET'],
+    ['/api/customer-plan-split-templates/import/preview', 'POST'],
+    ['/api/customer-plan-split-templates/import/confirm', 'POST'],
+    ['/api/customer-plan-split-templates/old-template', 'DELETE'],
+    ['/api/customer-plans', 'POST'],
+    ['/api/customer-plans/old-plan', 'PATCH'],
+    ['/api/customer-plans/old-plan', 'DELETE'],
+    ['/api/customer-plans/bulk-update', 'POST'],
+    ['/api/customer-plans/bulk-delete', 'POST'],
     ['/api/customer-orders', 'POST'],
+    ['/api/customer-orders/old-order', 'PATCH'],
+    ['/api/customer-orders/old-order', 'DELETE'],
+    ['/api/customer-orders/bulk-update', 'POST'],
+    ['/api/customer-orders/bulk-delete', 'POST'],
+    ['/api/customer-orders/feasibility', 'POST'],
     ['/api/customer-orders/template', 'GET'],
     ['/api/customer-orders/import/preview', 'POST'],
     ['/api/customer-orders/import/confirm', 'POST'],
-  ])('keeps retired order endpoint %s unavailable in design mode', async (path, method) => {
+    ['/api/shipments', 'POST'],
+    ['/api/shipments/old-shipment', 'PATCH'],
+    ['/api/shipments/import/templates', 'GET'],
+    ['/api/shipments/import/preview', 'POST'],
+    ['/api/shipments/import/confirm', 'POST'],
+    ['/trada/stoka/api/inventories/?keep=yes', 'POST'],
+    ['/stoka/api/customer-plan-split-templates/', 'GET'],
+  ])('keeps retired endpoint %s (%s) unavailable in design mode', async (path, method) => {
     const response = await createStokaDesignModeFetch()(path, { method })
     expect(response.status).toBe(410)
+    const body = await response.json()
+    expect(body.message).toEqual(expect.stringContaining('飞书'))
+    expect(body).not.toHaveProperty('ok')
+    expect(body).not.toHaveProperty('confirmationToken')
+    expect(body).not.toHaveProperty('calculation')
+  })
+
+  it.each([
+    '/api/inventories', '/api/customer-plans', '/api/customer-orders',
+    '/api/shipments', '/api/shipments/snapshots', '/api/plan-amplifications',
+    '/trada/stoka/api/inventories/?keep=yes',
+  ])('preserves the current read endpoint %s', async (path) => {
+    const response = await createStokaDesignModeFetch()(path)
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ rows: expect.any(Array) })
+  })
+
+  it('honors Request methods and an explicit init override', async () => {
+    const designFetch = createStokaDesignModeFetch()
+    const request = new Request('http://127.0.0.1/trada/stoka/api/inventories', { method: 'POST' })
+    expect((await designFetch(request)).status).toBe(410)
+    expect((await designFetch(request, { method: 'GET' })).status).toBe(200)
   })
 
   it('renders full matrix by default with workbench tabs and shipment pages without backend services', async () => {

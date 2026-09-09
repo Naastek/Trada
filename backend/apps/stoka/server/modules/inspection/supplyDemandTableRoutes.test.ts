@@ -40,25 +40,25 @@ function cell(projectedBalanceQtyTon = 0) {
   }
 }
 
-function row(rowKey: string, productName: string, onHandQtyTon: number, allocatedQtyTon: number | null = null): SupplyDemandRow {
+function row(rowKey: string, productName: string, currentInventoryQtyTon: number): SupplyDemandRow {
   return {
     rowKey,
     warehouseId: 'WH-1', warehouseCode: 'W001', warehouseName: '上海仓',
     productId: `PROD-${rowKey}`, productCode: rowKey, productName, productFamily: '油脂', specification: null, unit: '吨',
-    onHandQtyTon, allocatedQtyTon, frozenQtyTon: null, currentInventoryQtyTon: onHandQtyTon, balanceDate: '2026-09-07', balanceDateTo: '2026-09-07',
+    currentInventoryQtyTon, balanceDate: '2026-09-07', balanceDateTo: '2026-09-07',
     updateSource: ['manual'], inventoryUpdatedAt: '2026-09-07T00:00:00.000Z',
     dailyConsumptionQtyTon: null, consumptionSource: 'none', consumptionLookbackDays: 28, consumptionBaseDate: '2026-09-06', currentRunwayDays: null,
-    projectedCurrentInventoryQtyTon: onHandQtyTon, inventoryEffectiveDate: '2026-09-07', projectionStartDate: '2026-09-08',
+    projectedCurrentInventoryQtyTon: currentInventoryQtyTon, inventoryEffectiveDate: '2026-09-07', projectionStartDate: '2026-09-08',
     replayedUntil: '2026-09-07', currentProjectedRunwayDays: null, forecastUnavailableReason: null,
-    dataStatus: 'complete', earliestRiskDate: null, earliestStockoutDate: null, lowestProjectedBalanceQtyTon: allocatedQtyTon,
+    dataStatus: 'complete', earliestRiskDate: null, earliestStockoutDate: null, lowestProjectedBalanceQtyTon: currentInventoryQtyTon,
     openAlertCount: 0, alertTypes: [], alertStatuses: [], nearestRiskLevel: null, hasRisk: false, hasDemand: false, hasInbound: false,
     undatedAlertCount: 0, alertIds: [], cells: {},
   }
 }
 
 function dataset(periods: SupplyDemandPeriod[]): SupplyDemandDataset {
-  const first = row('ROW-1', '=formula text', 0, -12.5)
-  const second = row('ROW-2', '+second formula', -3, null)
+  const first = row('ROW-1', '=formula text', 0)
+  const second = row('ROW-2', '+second formula', -3)
   for (const current of [first, second]) {
     current.cells = Object.fromEntries(periods.map((period, index) => [period.key, cell(index === 0 ? -1 : 2)]))
   }
@@ -168,7 +168,7 @@ describe('supply-demand table routes', () => {
     const { server } = await createTestApp({ loader: async (_pool, _query, periods) => { loads++; return dataset(periods) } })
     const original = await request(server).post('/api/inspection/supply-demand-table/query').set('x-test-user', 'ADMIN').send(validQuery()).expect(200)
     const filtered = await request(server).post('/api/inspection/supply-demand-table/query').set('x-test-user', 'ADMIN')
-      .send({ queryId: original.body.queryId, filter: { kind: 'rule', field: 'onHandQtyTon', op: 'eq', value: 0 } }).expect(200)
+      .send({ queryId: original.body.queryId, filter: { kind: 'rule', field: 'currentInventoryQtyTon', op: 'eq', value: 0 } }).expect(200)
     expect(filtered.body.totalRecords).toBe(1)
     expect(filtered.body.queryId).not.toBe(original.body.queryId)
     expect(loads).toBe(1)
@@ -177,7 +177,7 @@ describe('supply-demand table routes', () => {
     const prior = await request(server).post('/api/inspection/supply-demand-table/query').set('x-test-user', 'ADMIN')
       .send({ queryId: original.body.queryId, cursor: original.body.nextCursor }).expect(200)
     expect(prior.body.totalRecords).toBe(2)
-    expect(prior.body.items[0].rowKey).toBe('ROW-2')
+    expect(prior.body.items[0].rowKey).toBe('ROW-1')
   })
 
   it('expires a short-lived result and rolls back its repeatable-read snapshot when loading fails', async () => {
@@ -226,17 +226,16 @@ describe('supply-demand table routes', () => {
   it('exports actual XLSX values, preserving zero, negatives and null while escaping formula-like text', async () => {
     const { server } = await createTestApp()
     const query = await request(server).post('/api/inspection/supply-demand-table/query').set('x-test-user', 'ADMIN').send(validQuery()).expect(200)
-    const body = { queryId: query.body.queryId, format: 'xlsx', scope: 'all', fields: ['productName', 'onHandQtyTon', 'allocatedQtyTon', 'frozenQtyTon'] }
+    const body = { queryId: query.body.queryId, format: 'xlsx', scope: 'all', fields: ['productName', 'currentInventoryQtyTon', 'forecastUnavailableReason'] }
     const all = await request(server).post('/api/inspection/supply-demand-table/export').set('x-test-user', 'ADMIN').send(body).buffer(true).parse(parseBinary).expect(200)
     const workbook = new ExcelJS.Workbook()
     await workbook.xlsx.load(all.body)
     const sheet = workbook.getWorksheet('供需明细1')!
     expect(all.headers['x-export-record-count']).toBe('2')
-    expect(sheet.getRow(2).values.slice(1)).toEqual(["'=formula text", 0, -12.5])
-    expect(sheet.getRow(2).getCell(4).value).toBeNull()
-    expect(sheet.getRow(3).values.slice(1)).toEqual(["'+second formula", -3])
+    expect(sheet.getRow(2).values.slice(1)).toEqual(["'+second formula", -3])
+    expect(sheet.getRow(2).getCell(3).value).toBeNull()
+    expect(sheet.getRow(3).values.slice(1)).toEqual(["'=formula text", 0])
     expect(sheet.getRow(3).getCell(3).value).toBeNull()
-    expect(sheet.getRow(3).getCell(4).value).toBeNull()
 
     const page = await request(server).post('/api/inspection/supply-demand-table/export').set('x-test-user', 'ADMIN')
       .send({ ...body, scope: 'page' }).buffer(true).parse(parseBinary).expect(200)

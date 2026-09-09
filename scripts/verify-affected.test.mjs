@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -12,7 +12,9 @@ import {
   createVerificationPlan,
   executePlan,
   formatDuration,
+  loadDependencyContext,
 } from './verify-affected.mjs'
+import { groupsForRootScripts, verificationGroups } from './verification-groups.mjs'
 
 const manifest = {
   apps: [
@@ -236,11 +238,11 @@ test('checks copy policy when its normative instructions change', () => {
   }
 })
 
-test('treats executable ops docs and the affected verifier as full-scope tooling', () => {
+test('keeps unregistered infrastructure and tooling changes full-scope', () => {
   for (const file of [
     'docs/ops/nginx-trada-dual-app.conf',
     'docs/ops/nginx-trada-dual-app.test.mjs',
-    'scripts/verify-affected.mjs',
+    'scripts/new-unregistered-tool.mjs',
   ]) {
     const result = classifyChangedFiles([file], manifest)
     assert.equal(result.scope, 'full', file)
@@ -325,4 +327,231 @@ test('collects deleted paths and both sides of a rename so moves cannot shrink s
   } finally {
     await rm(root, { recursive: true, force: true })
   }
+})
+
+
+function dependencyContext() {
+  const rootPackage = { name: 'fixture', scripts: {}, workspaces: ['frontend/apps/*', 'backend/apps/*'] }
+  const lock = { lockfileVersion: 3, packages: { '': { workspaces: rootPackage.workspaces } } }
+  return {
+    basePackage: structuredClone(rootPackage), headPackage: structuredClone(rootPackage),
+    baseLock: structuredClone(lock), headLock: structuredClone(lock),
+  }
+}
+
+test('unions business, ops, tooling, and prototype checks without unrelated App suites', () => {
+  const result = classifyChangedFiles([
+    'frontend/apps/richer/src/App.tsx',
+    'backend/apps/formdesk/server/business.ts',
+    'scripts/ops/deploy-production.sh',
+    'scripts/ops/delete-auth-user.mjs',
+    'scripts/verify-affected.mjs',
+    'docs/prototypes/user-guide/main.tsx',
+  ], manifest)
+  assert.equal(result.scope, 'apps')
+  assert.deepEqual(result.groups, ['ops', 'tooling'])
+  assert.deepEqual(result.prototypes, ['user-guide'])
+  const commands = commandText(createVerificationPlan(result, manifest))
+  assert.ok(commands.includes('npm run test:ops:core'))
+  assert.ok(commands.includes('npm run verify:architecture:prepared'))
+  assert.ok(commands.includes('node scripts/verification-prototypes.mjs user-guide'))
+  assert.ok(commands.includes('npm --workspace ./frontend/apps/formdesk run test:run --if-present'))
+  assert.ok(commands.includes('npm --workspace ./backend/apps/formdesk run test:run --if-present'))
+  assert.ok(!commands.some((command) => /verify:full|test:api|test:web|platform/.test(command)))
+  assert.equal(commands.filter((command) => command === 'npm run build:packages').length, 1)
+  assert.equal(commands.filter((command) => command === 'npm run verify:architecture:prepared').length, 1)
+})
+
+test('every registered ops/tooling file has an executable verification group', () => {
+  for (const [group, files] of Object.entries(verificationGroups)) {
+    for (const file of files) {
+      const result = classifyChangedFiles([file], manifest)
+      assert.equal(result.scope, 'checks', file)
+      const commands = commandText(createVerificationPlan(result, manifest))
+      assert.ok(commands.includes('npm run verify:architecture:prepared'), file)
+      if (group === 'ops') assert.ok(commands.includes('npm run test:ops:core'), file)
+    }
+  }
+  for (const file of ['scripts/ops/new-deployer.sh', 'scripts/release/unknown.mjs', 'docs/prototypes/new-app/index.html']) {
+    assert.equal(classifyChangedFiles([file], manifest).scope, 'full', file)
+  }
+})
+
+test('shared UI plus ops retains all frontend and changed backend gates without duplicate architecture', () => {
+  const result = classifyChangedFiles([
+    'frontend/packages/ui/src/form.tsx',
+    'backend/apps/richer/server/api.ts',
+    'scripts/ops/frontend-release-build.mjs',
+  ], manifest)
+  const commands = commandText(createVerificationPlan(result, manifest, { availablePrototypes: ['user-guide'] }))
+  assert.ok(commands.includes('npm run test:web'))
+  assert.ok(commands.includes('npm run test:ops:core'))
+  assert.ok(commands.includes('npm --workspace ./backend/apps/richer run test:run --if-present'))
+  assert.ok(commands.includes('node scripts/verification-prototypes.mjs user-guide'))
+  assert.equal(commands.filter((command) => command === 'npm run verify:architecture:prepared').length, 1)
+})
+
+test('full fallback still verifies registered prototypes and explicit opt-in container fixtures', () => {
+  const result = classifyChangedFiles([
+    'packages/contracts/src/index.ts',
+    'scripts/ops/app-release-containers.test.mjs',
+    'docs/prototypes/user-guide/model.ts',
+  ], manifest)
+  const commands = commandText(createVerificationPlan(result, manifest, { availablePrototypes: ['user-guide'] }))
+  assert.ok(commands.includes('npm run verify:full'))
+  assert.ok(commands.includes('node --test --test-concurrency=1 scripts/ops/app-release-containers.test.mjs'))
+  assert.equal(commands.filter((command) => command === 'node scripts/verification-prototypes.mjs user-guide').length, 1)
+  assert.ok(!commands.includes('npm run test:ops:core')) // already owned by verify:full
+})
+
+test('root test script additions select their group while lifecycle and build scripts remain full', () => {
+  const context = dependencyContext()
+  context.headPackage.scripts['test:ops:app'] = 'node --test scripts/ops/app-release-plan.test.mjs'
+  const result = classifyChangedFiles(['package.json'], manifest, { dependencyContext: context })
+  assert.equal(result.scope, 'checks')
+  assert.deepEqual(result.groups, ['ops', 'tooling'])
+  assert.ok(commandText(createVerificationPlan(result, manifest)).includes('npm run test:ops:core'))
+  for (const name of ['build:packages', 'postinstall', 'deploy:production', 'new-script']) {
+    const candidate = structuredClone(context)
+    candidate.headPackage.scripts[name] = 'node something.mjs'
+    assert.equal(classifyChangedFiles(['package.json'], manifest, { dependencyContext: candidate }).scope, 'full', name)
+  }
+  assert.equal(groupsForRootScripts(null, {}), null)
+})
+
+test('root runtime/toolchain config and unreadable dependency context cannot narrow scope', () => {
+  for (const file of ['package.json', 'package-lock.json']) {
+    assert.equal(classifyChangedFiles([file], manifest, { dependencyContext: null }).scope, 'full')
+  }
+  for (const key of ['engines', 'overrides', 'dependencies', 'devDependencies', 'workspaces']) {
+    const context = dependencyContext()
+    context.headPackage[key] = key === 'workspaces' ? ['new/*'] : { changed: '1' }
+    assert.equal(classifyChangedFiles(['package.json'], manifest, { dependencyContext: context }).scope, 'full', key)
+  }
+})
+
+test('a dependency-only change reaches its owning App even when no App source changed', () => {
+  const context = dependencyContext()
+  context.baseLock.packages['frontend/apps/richer'] = { dependencies: { chart: '1' } }
+  context.baseLock.packages['node_modules/chart'] = { version: '1', integrity: 'old' }
+  context.headLock = structuredClone(context.baseLock)
+  context.headLock.packages['node_modules/chart'].integrity = 'new'
+  const result = classifyChangedFiles(['package-lock.json'], manifest, { dependencyContext: context })
+  assert.equal(result.scope, 'apps')
+  assert.deepEqual(result.frontendApps, ['richer'])
+  assert.deepEqual(result.backendApps, [])
+  assert.deepEqual(result.files, ['package-lock.json'])
+  const commands = commandText(createVerificationPlan(result, manifest))
+  assert.ok(commands.includes('npm --workspace ./frontend/apps/richer run test:run --if-present'))
+  assert.ok(!commands.some((command) => command.includes('backend/apps/richer')))
+})
+
+test('real CLI JSON is a dry run, resolves the base, and rejects missing history', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-verifier-cli-'))
+  try {
+    await mkdir(path.join(root, 'scripts'), { recursive: true })
+    await mkdir(path.join(root, 'packages/shared/src'), { recursive: true })
+    for (const file of ['verify-affected.mjs', 'verification-groups.mjs', 'verification-dependencies.mjs']) {
+      await writeFile(path.join(root, 'scripts', file), await readFile(new URL(file, import.meta.url)))
+    }
+    await writeFile(path.join(root, 'packages/shared/src/app-manifest.json'), JSON.stringify(manifest))
+    const context = dependencyContext()
+    await writeFile(path.join(root, 'package.json'), JSON.stringify(context.basePackage))
+    await writeFile(path.join(root, 'package-lock.json'), JSON.stringify(context.baseLock))
+    const git = (...args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' })
+    assert.equal(git('init', '--quiet').status, 0)
+    assert.equal(git('add', '.').status, 0)
+    assert.equal(git('-c', 'user.name=Trada Test', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'fixture').status, 0)
+    const sha = git('rev-parse', 'HEAD').stdout.trim()
+    context.headPackage.scripts['test:ops:app'] = 'node --test scripts/ops/app-release-plan.test.mjs'
+    await writeFile(path.join(root, 'package.json'), JSON.stringify(context.headPackage))
+    const cli = (...args) => spawnSync(process.execPath, ['scripts/verify-affected.mjs', ...args], { cwd: root, encoding: 'utf8' })
+    const output = cli('--json', '--base', sha)
+    assert.equal(output.status, 0, output.stderr)
+    const report = JSON.parse(output.stdout)
+    assert.equal(report.base, sha)
+    assert.equal(report.scope, 'checks')
+    assert.deepEqual(report.groups, ['ops', 'tooling'])
+    assert.ok(report.commands.some(([command, args]) => command === 'npm' && args.includes('test:ops:core')))
+    assert.equal(loadDependencyContext(sha, root).headPackage.scripts['test:ops:app'], 'node --test scripts/ops/app-release-plan.test.mjs')
+    assert.equal(loadDependencyContext('missing-base', root), null)
+    assert.notEqual(cli('--json', '--base', 'missing-base').status, 0)
+    assert.notEqual(cli('--json', '--base', '--all').status, 0)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('real CLI executes only the selected workspaces and stops before lint/build after failure', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-verifier-execution-'))
+  try {
+    const files = {
+      'packages/shared/src/app-manifest.json': JSON.stringify(manifest),
+      'package.json': JSON.stringify({
+        name: 'verification-fixture', private: true, workspaces: ['frontend/apps/*'],
+        scripts: { 'build:packages': 'node record.mjs prepare', 'check:boundaries': 'node record.mjs boundaries' },
+      }),
+      'record.mjs': "import {appendFileSync} from 'node:fs'; appendFileSync('executed.txt', process.argv[2]+'\\n');",
+      'frontend/apps/richer/package.json': JSON.stringify({
+        name: 'richer-fixture', private: true,
+        scripts: { 'test:run': 'node fail.mjs', lint: 'node forbidden.mjs', 'build:workspace': 'node forbidden.mjs' },
+      }),
+      'frontend/apps/richer/fail.mjs': 'process.exit(17)',
+      'frontend/apps/richer/forbidden.mjs': "throw new Error('must not execute after failed tests')",
+      'frontend/apps/richer/src/App.tsx': 'export const example = 1',
+      'frontend/packages/ui/test/progressive-help.test.mjs': "import test from 'node:test'; test('synthetic guard', () => {});",
+    }
+    for (const file of ['verify-affected.mjs', 'verification-groups.mjs', 'verification-dependencies.mjs']) {
+      files[`scripts/${file}`] = await readFile(new URL(file, import.meta.url), 'utf8')
+    }
+    for (const [file, contents] of Object.entries(files)) {
+      await mkdir(path.dirname(path.join(root, file)), { recursive: true })
+      await writeFile(path.join(root, file), contents)
+    }
+    const git = (...args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' })
+    assert.equal(git('init', '--quiet').status, 0)
+    assert.equal(git('add', '.').status, 0)
+    assert.equal(git('-c', 'user.name=Trada Test', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'fixture').status, 0)
+    await writeFile(path.join(root, 'frontend/apps/richer/src/App.tsx'), 'export const example = 2\n')
+    const output = spawnSync(process.execPath, ['scripts/verify-affected.mjs'], { cwd: root, encoding: 'utf8' })
+    assert.equal(output.status, 17, output.stderr)
+    assert.match(output.stdout, /Verification scope: apps/)
+    assert.match(output.stdout, /Verification failed: 4\/7 commands passed/)
+    assert.doesNotMatch(output.stdout, /> npm .*run (lint|build:workspace)/)
+    assert.equal(await readFile(path.join(root, 'executed.txt'), 'utf8'), 'prepare\nboundaries\n')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+
+test('registered root scripts allow additive tests but reject removing or bypassing existing gates', () => {
+  const basePackage = { scripts: {
+    'test:ops:core': 'npm run test:delete-auth && node --test --test-concurrency=1 scripts/ops/deploy-production.test.mjs',
+    'test:tooling': 'node --test scripts/verify-affected.test.mjs scripts/dependency-security.test.mjs',
+  } }
+  const added = structuredClone(basePackage)
+  added.scripts['test:ops:app'] = 'node --test --test-concurrency=1 scripts/ops/app-release-plan.test.mjs'
+  added.scripts['test:ops:core'] += ' && npm run test:ops:app'
+  added.scripts['test:tooling'] = 'node --test scripts/verify-affected.test.mjs scripts/verification-dependencies.test.mjs scripts/dependency-security.test.mjs'
+  assert.deepEqual(groupsForRootScripts(basePackage, added), ['ops', 'tooling'])
+  for (const [name, body] of [
+    ['test:ops:core', 'true'],
+    ['test:ops:core', 'echo skipped'],
+    ['test:ops:core', 'node --test --test-concurrency=1 scripts/ops/deploy-production.test.mjs'],
+    ['test:ops:core', basePackage.scripts['test:ops:core'] + ' || true'],
+    ['test:tooling', 'node --test scripts/verify-affected.test.mjs'],
+    ['test:tooling', 'node --test --test-name-pattern=never scripts/verify-affected.test.mjs'],
+    ['test:tooling', basePackage.scripts['test:tooling'] + ' && node unregistered.mjs'],
+  ]) {
+    const candidate = structuredClone(basePackage)
+    candidate.scripts[name] = body
+    assert.equal(groupsForRootScripts(basePackage, candidate), null, body)
+  }
+  const context = dependencyContext()
+  context.basePackage.scripts = basePackage.scripts
+  context.headPackage.scripts = { ...basePackage.scripts, 'test:ops:core': 'true' }
+  const rejected = classifyChangedFiles(['package.json', 'scripts/ops/deploy-production.sh'], manifest, { dependencyContext: context })
+  assert.equal(rejected.scope, 'full')
+  assert.ok(rejected.reasons.includes('root-script:requires-full:test:ops:core'))
 })

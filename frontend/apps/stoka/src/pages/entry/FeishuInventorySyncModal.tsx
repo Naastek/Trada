@@ -134,7 +134,7 @@ export function FeishuInventorySyncModal({ open, onClose, reload, onCompleted, o
 function PreviewContent({ preview, confirming, hasError, onReadAgain, onConfirm, cannotConfirm }: { preview: FeishuInventoryPreview; confirming: boolean; hasError: boolean; onReadAgain: () => void; onConfirm: () => void; cannotConfirm: boolean }) {
   return <>
     <div className="feishu-inventory-preview-summary">
-      <strong>{preview.sourceTitle}</strong><span>{preview.templateName}</span>
+      <strong>{preview.sourceTitle}</strong>
       <span>读取于 {new Date(preview.readAt).toLocaleString('zh-CN', { hour12: false })}</span>
     </div>
     <DataTable ariaLabel="按工作表汇总" empty="来源表没有可同步的数据。" rows={preview.sheets} columns={[

@@ -34,7 +34,7 @@ async function installWholePackageBaseline(pool: Awaited<ReturnType<typeof creat
   // 9/6 is an end-of-day physical fact.  The historical cancelled records and
   // the 9/6 arrival must therefore not be replayed after this baseline.
   await pool.query(`update inventories
-    set on_hand_qty_ton = 100, available_qty_ton = 100, allocated_qty_ton = 0, frozen_qty_ton = 0, balance_date = '2026-09-06'
+    set on_hand_qty_ton = 100, balance_date = '2026-09-06'
     where id = 'PROJECTION-INV-EAST'`)
   await pool.query(`update actual_pickups set status = 'cancelled'
     where id in ('PROJECTION-ORDER-OLD', 'PROJECTION-ORDER-NEXT')`)
@@ -42,11 +42,10 @@ async function installWholePackageBaseline(pool: Awaited<ReturnType<typeof creat
     set outbound_date = '2026-09-06', qty_ton = 19.980, box_qty = 1998, status = 'posted'
     where id = 'PROJECTION-ORDER-BASE'`)
   await pool.query(`update customer_plans
-    set total_qty_ton = 100, total_box_qty = 10000, planning_buffer_pct = 100, amplification_pct = 100,
-        total_buffered_qty_ton = 100, total_buffer_extra_qty_ton = 0
+    set total_qty_ton = 100, total_box_qty = 10000, amplification_pct = 100
     where id = 'PROJECTION-PLAN'`)
   await pool.query(`update customer_plan_splits
-    set split_qty_ton = 100, split_box_qty = 10000, buffered_qty_ton = 100, buffered_box_qty = 10000, buffer_extra_qty_ton = 0
+    set split_qty_ton = 100, split_box_qty = 10000
     where id = 'PROJECTION-SPLIT-EAST'`)
   await pool.query(`delete from customer_plan_splits where id = 'PROJECTION-SPLIT-SOUTH'`)
   await pool.query(`update shipment_schedule_lines
@@ -104,21 +103,20 @@ describe('whole-package plan forecast contract', () => {
   it('keeps customer horizons independent and applies a 150% package amplification with the final-day remainder once', async () => {
     const pool = await createTestPool(false)
     await installWholePackageBaseline(pool)
-    await pool.query(`update inventories set on_hand_qty_ton = 500, available_qty_ton = 500 where id = 'PROJECTION-INV-EAST'`)
+    await pool.query(`update inventories set on_hand_qty_ton = 500 where id = 'PROJECTION-INV-EAST'`)
     await pool.query(`insert into customers (id, customer_code, customer_name)
       values ('PROJECTION-CUSTOMER-B', 'PROJECTION-C-B', 'PROJECTION 客户乙')`)
     await pool.query(`insert into product_customer_bindings (id, product_id, customer_id)
       values ('PROJECTION-BINDING-B', 'PROJECTION-SKU', 'PROJECTION-CUSTOMER-B')`)
     await pool.query(`insert into customer_plans
       (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
-       planning_buffer_pct, amplification_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton, status)
+       amplification_pct, status)
       values ('PROJECTION-PLAN-B', 'PROJECTION-CUSTOMER-B', 'PROJECTION-SKU', '2026-09-01', '2026-09-30',
-       100.010, 10001, 100, 150, 100.010, 0, 'active')`)
+       100.010, 10001, 150, 'active')`)
     await pool.query(`insert into customer_plan_splits
-      (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty,
-       buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
+      (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty)
       values ('PROJECTION-SPLIT-B', 'PROJECTION-PLAN-B', 'PROJECTION-CUSTOMER-B', 'PROJECTION-EAST', 'PROJECTION-SKU',
-       100.010, 10001, 100.010, 10001, 0)`)
+       100.010, 10001)`)
     const source = await installCurrentFeishuTestSource(pool)
     await markPlanOrderFixturesAsCurrentFeishu(pool, source, {planIds: ['PROJECTION-PLAN-B']})
     await pool.query(`insert into plan_amplification_publications

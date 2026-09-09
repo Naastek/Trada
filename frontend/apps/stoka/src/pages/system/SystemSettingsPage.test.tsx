@@ -23,19 +23,11 @@ const data: AppData = {
   ],
   parameters: [
     { key: 'demand_consumption_lookback_days', value_json: 30, label: '消耗速率回看天数', category: 'inventory', updated_at: '2026-06-01T08:00:00.000Z' },
-    { key: 'safety_stock_ratio', value_json: 10, label: '安全库存比例', category: 'inventory', updated_at: '2026-06-01T08:00:00.000Z' },
     {
       key: 'arrival_delay_days',
       value_json: 2,
       label: '可能延迟到港天数',
       category: 'time',
-      updated_at: '2026-06-01T08:00:00.000Z',
-    },
-    {
-      key: 'planning_buffer_pct',
-      value_json: 120,
-      label: '计划安全库存放大比例',
-      category: 'inventory',
       updated_at: '2026-06-01T08:00:00.000Z',
     },
   ],
@@ -294,8 +286,6 @@ describe('SystemSettingsPage', () => {
 
     expect(screen.queryByText('船期默认天数')).not.toBeInTheDocument()
     expect(screen.queryByText('可能延迟到港天数')).not.toBeInTheDocument()
-    expect(screen.queryByText('计划安全库存放大比例')).not.toBeInTheDocument()
-    expect(screen.queryByText('安全库存比例')).not.toBeInTheDocument()
     expect(screen.getByText('消耗速率回看天数')).toBeInTheDocument()
     expect(screen.queryByText(/优先使用实际出库量/)).not.toBeInTheDocument()
     expect(screen.getByText('天 · 1–365')).toBeInTheDocument()
@@ -499,10 +489,9 @@ describe('SystemSettingsPage', () => {
     expect(reload).not.toHaveBeenCalled()
   })
 
-  it('hides retired plan reserve settings and preserves other parameter validation', async () => {
+  it('preserves other parameter validation', async () => {
     const user = userEvent.setup()
-    const planningParameter = data.parameters.find((row) => row.key === 'safety_stock_ratio')
-    const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(async () => new Response(JSON.stringify({ row: planningParameter }), {
+    const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(async () => new Response(JSON.stringify({ ok: true }), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
     }))
@@ -515,7 +504,6 @@ describe('SystemSettingsPage', () => {
 
     renderSettings({ reload, canManageBackups: false, section: 'parameters' })
 
-    expect(screen.queryByLabelText('计划安全库存放大比例 当前值')).not.toBeInTheDocument()
     const input = screen.getByLabelText('消耗速率回看天数 当前值')
     await user.clear(input)
     await user.type(input, '   ')

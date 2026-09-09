@@ -5,7 +5,7 @@ Trada 是 FormDesk、Stoka、Seal、Expenses、Richer、Calculator 和 PassAuth 
 ## 应用组成
 
 - `frontend/apps/formdesk/`、`backend/apps/formdesk/`：FormDesk 制单台。负责新单录入、资料维护、双 A4 预览、提货单/送货单 PDF 导出，以及当前账号的 FormDesk 签名维护。
-- `frontend/apps/stoka/`、`backend/apps/stoka/`：Stoka 供应链需求与库存匹配应用。工作台默认进入全盘透视主驾驶舱，内部二级视角包含总览、矩阵和供需明细表；总览同时展开本周、下周、本月和下月，只展开缺口与待确认项，已满足项汇总显示；缺口明细保留原补货队列的处置能力与独立权限；SKU 时间线保留库存走势图表能力，作为各视角的下钻入口；数据录入覆盖库存与在途、计划与订单；配置系统包含客户管理（含同系列备选产品链）、产品与仓库、系统设置（原参数页已并入）和操作日志；另有角色权限、备份和恢复。
+- `frontend/apps/stoka/`、`backend/apps/stoka/`：Stoka 供应链需求与库存匹配应用。工作台默认进入全盘透视主驾驶舱，内部二级视角包含总览、矩阵和供需明细表；总览同时展开本周、下周、本月和下月，只展开缺口与待确认项，已满足项汇总显示；缺口明细保留原补货队列的处置能力与独立权限；SKU 时间线保留库存走势图表能力，作为各视角的下钻入口；独立计划分析按原始 100% 计划进行客户、SKU、仓库和月份的多维对比，区分达成率与已结束月份准确率；数据录入覆盖库存与在途、计划与订单；配置系统包含客户管理（含同系列备选产品链）、产品与仓库、系统设置（原参数页已并入）和操作日志；另有角色权限、备份和恢复。
 - `frontend/apps/seal/`、`backend/apps/seal/`：Seal 用印归档系统。负责 OA 审批截图留档、PDF/Word/PNG/JPEG 合同上传、PDF 预览内盖章/签名/日期/骑缝章编辑、正式归档、搜索和 PDF 导出。图片合同会先规范化为单页 PDF。
 - `frontend/apps/expenses/`、`backend/apps/expenses/`：独立的 Expenses 报销工具，拥有自己的规则、工作台、SQLite、上传目录、路由和 App grant；后续发票与报销业务只在这里演进。
 - `frontend/apps/richer/`、`backend/apps/richer/`：Richer 管理会计 App。独立拥有业务中心、采购与销售条款、执行、运费、结算、利润投影、PostgreSQL、文件、权限、审计和备份，并通过统一软件切换器进入。
@@ -119,6 +119,8 @@ npm run dev:calculator
 根目录命令：
 
 ```bash
+npm run verify:affected -- --dry-run
+npm run verify:affected
 npm run verify:architecture
 npm run check:boundaries
 npm run build
@@ -131,7 +133,7 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)"
 
 提交、push 和生产部署是独立动作：commit 不会触发或授权生产部署。只有在获得明确生产授权后，才使用上述唯一正式部署命令；它要求确认值与完整当前 `HEAD` 完全一致，并在读取私有环境或发起网络操作前拒绝不匹配的版本。部署会归档确认提交、校验 launcher/controller 字节并在传输前重查 `HEAD`，使发布版本可复现、可审计；既有备份、锁、回滚和健康检查仍会执行。
 
-生产入口自动识别一个或多个业务 App 的前端更新；共享 UI 源码改动会批量更新七个前端。静态发布不重启业务服务，Stoka 静态文件通过只读父目录挂载与后端镜像分离；后端、依赖及配置等变更继续完整发布。首次安装新流程会完整发布以建立源码与静态目录基线。范围、版本追溯、回滚和本地验证见 [按范围发布](docs/ops/scoped-release.md)。
+生产入口自动识别业务 App 的前端、后端或两端更新，只构建、替换实际受影响的部分；后端更新仅停止并备份目标应用，再启动新版本；解除目标维护门禁前失败恢复原服务，对外开放后失败保留新版本供核对。共享 UI 源码改动仍批量更新七个前端；共享依赖、PassAuth 自身、数据库结构/启动迁移及配置等变更继续完整发布。`--app expenses` 可限制发布范围，无法满足时拒绝扩大。首次安装新流程须完整发布，建立源码、静态目录及后端运行身份基线。范围、版本追溯、回滚和本地验证见 [按范围发布](docs/ops/scoped-release.md)。
 
 仓库包含 `.github/workflows/verify.yml`：PR 中以最小权限按精确 PR base 执行 `verify:affected`，从不部署生产。该工作流只有推送到 GitHub 后才会运行；还需在 GitHub 配置分支保护，才会成为强制合并门禁。
 

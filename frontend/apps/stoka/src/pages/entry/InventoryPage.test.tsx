@@ -10,7 +10,7 @@ const data: AppData = {
   ...emptyData,
   products: [{ id: 'SKU-001', product_code: 'SKU-001', product_name: '起酥油', product_family: '起酥油', specification: '10kg/箱', box_weight_kg: '10', box_conversion_rate: '100', shelf_life_days: null, min_production_qty: null, status: 'active' }],
   warehouses: [{ id: 'WH-001', warehouse_code: 'WH-001', warehouse_name: '上海仓', port_name: '上海', region: '华东', warehouse_type: '港口大仓', status: 'active' }],
-  inventories: [{ id: 'INV-001', warehouse_id: 'WH-001', product_id: 'SKU-001', on_hand_qty_ton: '100.000', available_qty_ton: '65.000', allocated_qty_ton: '20.000', frozen_qty_ton: '5.000', safety_stock_qty_ton: '10.000', daily_consumption_ton: '3.000', runway_days: '21.7', balance_date: '2026-09-01', update_source: 'feishu', update_time: '2026-09-02T08:00:00.000Z', status: 'normal', warehouse_name: '上海仓', product_name: '起酥油' }],
+  inventories: [{ id: 'INV-001', warehouse_id: 'WH-001', product_id: 'SKU-001', on_hand_qty_ton: '100.000', balance_date: '2026-09-01', update_source: 'feishu', update_time: '2026-09-02T08:00:00.000Z', status: 'normal', warehouse_name: '上海仓', product_name: '起酥油' }],
   shipments: [shipment],
 }
 
@@ -23,6 +23,10 @@ describe('InventoryPage', () => {
     const inventory = screen.getByRole('table', { name: '库存表' })
     expect(within(inventory).getByText('上海仓')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '导出 CSV' })).toBeEnabled()
+    expect(within(inventory).getByText('库存有效日期')).toBeInTheDocument()
+    expect(within(inventory).queryByText('可用（吨）')).not.toBeInTheDocument()
+    expect(within(inventory).queryByText('已分配（吨）')).not.toBeInTheDocument()
+    expect(within(inventory).queryByText('冻结（吨）')).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '周度到港' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /上传|导入|模板|手动|批量|修改有效日期|删除/ })).not.toBeInTheDocument()
 

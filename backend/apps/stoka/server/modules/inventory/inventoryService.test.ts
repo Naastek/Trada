@@ -1,9 +1,9 @@
 import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
 import { newDb } from 'pg-mem'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { schemaSql } from '../../db/schemaSql.js'
-import { getConsumptionRateDetails, getConsumptionRates } from './inventoryService.js'
+import { getConsumptionRate, getConsumptionRateDetails, getConsumptionRates } from './inventoryService.js'
 
 async function createTestPool() {
   const db = newDb({ autoCreateForeignKeyIndices: true })
@@ -43,6 +43,10 @@ async function createTestPool() {
 }
 
 describe('getConsumptionRateDetails', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it('uses only current Feishu orders and never falls back to legacy orders or allocations', async () => {
     const pool = await createTestPool()
     const keys = [
@@ -63,5 +67,29 @@ describe('getConsumptionRateDetails', () => {
       'WH-1::PROD-ALLOCATED': 0,
       'WH-1::PROD-NONE': 0,
     })
+  })
+
+  it('uses the Asia/Shanghai date for the default consumption-rate window', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime('2026-06-15T16:00:00.000Z')
+    const pool = await createTestPool()
+    const sources = await loadCurrentFeishuSourceKeys(pool)
+    await pool.query(
+      `insert into actual_pickups
+        (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
+       values ('ORDER-SHANGHAI-MIDNIGHT', 'CUST-1', 'WH-1', 'PROD-ACTUAL', '2026-06-16', 12, 1200,
+         'posted', $1, 'current-record-midnight')`,
+      [sources.orders],
+    )
+
+    const details = await getConsumptionRateDetails(
+      pool,
+      [{ warehouseId: 'WH-1', productId: 'PROD-ACTUAL' }],
+      1,
+    )
+
+    expect(details.get('WH-1::PROD-ACTUAL')).toEqual({ dailyRate: 12, source: 'actual_pickups' })
+    expect(await getConsumptionRate(pool, 'WH-1', 'PROD-ACTUAL', 1)).toBe(12)
+    expect(await getConsumptionRate(pool, 'WH-1', 'PROD-ACTUAL', 1, '2026-06-15')).toBe(0)
   })
 })

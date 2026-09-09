@@ -133,15 +133,15 @@ async function insertFixture(pool: DisposablePool) {
     ('TABLE-DEMO-BIND-A2', 'TABLE-DEMO-SKU-A', 'TABLE-DEMO-CUSTOMER-B'),
     ('TABLE-DEMO-BIND-C2', 'TABLE-DEMO-SKU-C', 'TABLE-DEMO-CUSTOMER-B')`)
 
-  // A has allocated and frozen stock. B is a true zero (not missing). C intentionally has no inventory fact.
+  // A has confirmed source stock. B is a true zero (not missing). C intentionally has no inventory fact.
   await pool.query(`insert into inventories
-    (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, balance_date, update_source, update_time, status) values
-    ('TABLE-DEMO-INV-A-EAST', 'TABLE-DEMO-WH-EAST', 'TABLE-DEMO-SKU-A', 42, 24, 10, 8, 4, $1, 'TABLE-DEMO 盘点', $2, 'normal'),
-    ('TABLE-DEMO-INV-B-SOUTH', 'TABLE-DEMO-WH-SOUTH', 'TABLE-DEMO-SKU-B', 0, 0, 0, 0, 0, $1, 'TABLE-DEMO 盘点', $2, 'normal')`,
+    (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, update_source, update_time, status) values
+    ('TABLE-DEMO-INV-A-EAST', 'TABLE-DEMO-WH-EAST', 'TABLE-DEMO-SKU-A', 24, $1, 'TABLE-DEMO 盘点', $2, 'normal'),
+    ('TABLE-DEMO-INV-B-SOUTH', 'TABLE-DEMO-WH-SOUTH', 'TABLE-DEMO-SKU-B', 0, $1, 'TABLE-DEMO 盘点', $2, 'normal')`,
   [businessDay, `${businessDay}T02:00:00Z`])
   await pool.query(`insert into inventory_snapshots
-    (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, balance_date, snapshot_at, source, operator_id, reason) values
-    ('TABLE-DEMO-SNAPSHOT-A-EAST', 'TABLE-DEMO-WH-EAST', 'TABLE-DEMO-SKU-A', 42, 10, 8, 4, $1, $2, 'TABLE-DEMO 盘点', 'TABLE-DEMO-USER-ADMIN', '演示分配与冻结库存')`,
+    (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, snapshot_at, source, operator_id, reason) values
+    ('TABLE-DEMO-SNAPSHOT-A-EAST', 'TABLE-DEMO-WH-EAST', 'TABLE-DEMO-SKU-A', 24, $1, $2, 'TABLE-DEMO 盘点', 'TABLE-DEMO-USER-ADMIN', '演示飞书来源库存')`,
   [businessDay, `${businessDay}T02:00:00Z`])
 
   // These plans are deliberately future-facing; product A runs out before the real weekly arrival and recovers after it.
@@ -152,12 +152,12 @@ async function insertFixture(pool: DisposablePool) {
   ] as const
   for (const [id, customerId, productId, warehouseId, start, end, qty, boxes] of plans) {
     await pool.query(`insert into customer_plans
-      (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, planning_buffer_pct, amplification_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton, source, status, feishu_record_id, created_by)
-      values ($1, $2, $3, $4, $5, $6, $7, 100, 100, $6, 0, 'TABLE-DEMO fixture', 'active', $8, 'TABLE-DEMO-USER-ADMIN')`,
+      (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, amplification_pct, source, status, feishu_record_id, created_by)
+      values ($1, $2, $3, $4, $5, $6, $7, 100, 'TABLE-DEMO fixture', 'active', $8, 'TABLE-DEMO-USER-ADMIN')`,
     [id, customerId, productId, start, end, qty, boxes, `${id}-FEISHU-PLAN`])
     await pool.query(`insert into customer_plan_splits
-      (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty, buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
-      values ($1, $2, $3, $4, $5, $6, $7, $6, $7, 0)`,
+      (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty)
+      values ($1, $2, $3, $4, $5, $6, $7)`,
     [`${id}-SPLIT`, id, customerId, warehouseId, productId, qty, boxes])
   }
   // Distinct Feishu record IDs prove separate dated orders are neither collapsed nor contact external Feishu.
@@ -169,9 +169,6 @@ async function insertFixture(pool: DisposablePool) {
     ('TABLE-DEMO-ORDER-B-D4', 'TABLE-DEMO-CUSTOMER-A', 'TABLE-DEMO-WH-SOUTH', 'TABLE-DEMO-SKU-B', $3, 4.8, 400, 'posted', 'feishu_bitable', 'TABLE-DEMO-FEISHU-ORDER-B-D4', 'TABLE-DEMO-USER-ADMIN', 'TABLE-DEMO 飞书订单：零库存风险')`,
   [d(2), d(9), d(4)])
 
-  await pool.query(`insert into inventory_import_templates
-    (id, name, is_default, total_row_policy, sheet_product_mappings, warehouse_column, quantity_column, data_start_row, quantity_unit, warehouse_mappings, ignored_sheet_names, created_by)
-    values ('TABLE-DEMO-SHIPMENT-TEMPLATE', 'TABLE-DEMO 周到货模板', true, 'ignore', '{}'::jsonb, '仓库', '数量', 2, 'ton', '{}'::jsonb, '[]'::jsonb, 'TABLE-DEMO-USER-ADMIN')`)
   await pool.query(`insert into shipment_schedule_snapshots
     (id, snapshot_date, schedule_year, template_id, template_name, template_rules, file_sha256, is_current, confirmed_by, confirmed_at)
     values ('TABLE-DEMO-WEEKLY-SNAPSHOT', $1, $2, 'TABLE-DEMO-SHIPMENT-TEMPLATE', 'TABLE-DEMO 周到货模板', $3::jsonb, 'table-demo-weekly-arrival', true, 'TABLE-DEMO-USER-ADMIN', $4)`,
@@ -216,14 +213,14 @@ async function insertFixture(pool: DisposablePool) {
       const productId = `TABLE-DEMO-SCALE-SKU-${String(Math.floor(combination / warehouseCount) + 1).padStart(4, '0')}`
       const id = `TABLE-DEMO-SCALE-${String(combination + 1).padStart(5, '0')}`
       await pool.query(`insert into inventories
-        (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, balance_date, update_source, status)
-        values ($1, $2, $3, 100, 100, 0, 0, 0, $4, 'TABLE-DEMO scale', 'normal')`, [id, warehouseId, productId, businessDay])
+        (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, update_source, status)
+        values ($1, $2, $3, 100, $4, 'TABLE-DEMO scale', 'normal')`, [id, warehouseId, productId, businessDay])
       await pool.query(`insert into customer_plans
-        (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, planning_buffer_pct, amplification_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton, source, status, created_by)
-        values ($1, 'TABLE-DEMO-CUSTOMER-SCALE', $2, $3, $4, 90, 9000, 100, 100, 90, 0, 'TABLE-DEMO scale', 'active', 'TABLE-DEMO-USER-ADMIN')`, [id, productId, d(1), d(90)])
+        (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, amplification_pct, source, status, created_by)
+        values ($1, 'TABLE-DEMO-CUSTOMER-SCALE', $2, $3, $4, 90, 9000, 100, 'TABLE-DEMO scale', 'active', 'TABLE-DEMO-USER-ADMIN')`, [id, productId, d(1), d(90)])
       await pool.query(`insert into customer_plan_splits
-        (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty, buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
-        values ($1, $2, 'TABLE-DEMO-CUSTOMER-SCALE', $3, $4, 90, 9000, 90, 9000, 0)`, [`${id}-SPLIT`, id, warehouseId, productId])
+        (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty)
+        values ($1, $2, 'TABLE-DEMO-CUSTOMER-SCALE', $3, $4, 90, 9000)`, [`${id}-SPLIT`, id, warehouseId, productId])
     }
   }
 
@@ -289,10 +286,10 @@ async function verifyFixture(pool: DisposablePool, fixture: Awaited<ReturnType<t
   assert.equal(parseScalar(counts.alerts), 6)
   assert.equal(parseScalar(counts.undated_alerts), 2)
   assert.equal(parseScalar(counts.completed_alerts), 2)
-  const allocatedFrozen = await pool.query(`select on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton, available_qty_ton
+  const sourceStock = await pool.query(`select on_hand_qty_ton
     from inventories where id = 'TABLE-DEMO-INV-A-EAST'`)
-  assert.deepEqual(allocatedFrozen.rows[0], {
-    on_hand_qty_ton: 42, allocated_qty_ton: 10, frozen_qty_ton: 8, available_qty_ton: 24,
+  assert.deepEqual(sourceStock.rows[0], {
+    on_hand_qty_ton: 24,
   })
   const weekly = await pool.query(`select available_date from shipment_schedule_lines where id = 'TABLE-DEMO-WEEKLY-A-EAST'`)
   assert.equal(dateOnly(weekly.rows[0]?.available_date), fixture.weekArrival)

@@ -6,6 +6,10 @@ import { createCustomerOrder, deleteCustomerOrder, updateCustomerOrder } from '.
 import { createCustomerPlan, deleteCustomerPlan, updateCustomerPlan } from '../customerPlan/customerPlanService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import {
+  refreshFuturePlanAnalysisBaselineCandidates,
+  sealEligiblePlanAnalysisBaselines,
+} from '../planAnalysis/planAnalysisBaselineService.js'
+import {
   FEISHU_BITABLE_SOURCE,
   FEISHU_BITABLE_SOURCE_PATTERN,
   feishuBitableSourceKey,
@@ -316,6 +320,7 @@ export async function syncFeishuBitable(
     }
 
     if (issues.length === 0) {
+      await sealEligiblePlanAnalysisBaselines(pool, userId)
       if (syncPlans && configured.planTableId) {
         if (!planSourceKey) badRequest('当前飞书计划来源配置不完整')
         for (const draft of planDrafts) {
@@ -338,6 +343,7 @@ export async function syncFeishuBitable(
           await deleteCustomerPlan(pool, userId, row.id)
           plansRemoved += 1
         }
+        await refreshFuturePlanAnalysisBaselineCandidates(pool, planSourceKey)
       }
 
       if (syncOrders && configured.orderTableId) {

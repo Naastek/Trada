@@ -47,9 +47,6 @@ type InventoryRow = {
   warehouse_id: string
   product_id: string
   on_hand_qty_ton: string
-  available_qty_ton: string
-  allocated_qty_ton: string
-  frozen_qty_ton: string
   balance_date: unknown
   update_source: string
   update_time: unknown
@@ -264,8 +261,7 @@ export async function loadSupplyDemandDataset(
   addInFilter(inventoryParams, inventoryClauses, 'i.warehouse_id', warehouses.rows.map((warehouse) => warehouse.id))
   const inventoryRows = products.rows.length && warehouses.rows.length
     ? await pool.query<InventoryRow>(
-      `select i.id, i.warehouse_id, i.product_id, i.on_hand_qty_ton, i.available_qty_ton,
-              i.allocated_qty_ton, i.frozen_qty_ton,
+      `select i.id, i.warehouse_id, i.product_id, i.on_hand_qty_ton,
               to_char(i.balance_date, 'YYYY-MM-DD') as balance_date,
               i.update_source, i.update_time
        from ${feishuInventoriesSql()} i
@@ -336,8 +332,6 @@ export async function loadSupplyDemandDataset(
     row.inventories.push(inventory)
     row.hasRecord = true
     const onHand = toNumber(inventory.on_hand_qty_ton)
-    const allocated = toNumber(inventory.allocated_qty_ton)
-    const frozen = toNumber(inventory.frozen_qty_ton)
     const inventoryBalanceDate = validDate(inventory.balance_date)
     const replayAgeDays = inventoryBalanceDate && inventoryBalanceDate <= businessDate
       ? daysBetween(inventoryBalanceDate, businessDate)
@@ -356,12 +350,12 @@ export async function loadSupplyDemandDataset(
                   ? `${addDays(inventoryBalanceDate, 1)} 至 ${addDays(businessDate, -1)} 已按订单、未接管计划与可用入仓事件推演`
                   : '业务日前无额外历史日期需要推演' },
                 { label: '预测起算日', value: businessDate },
-                { label: '实盘可撑天数口径', value: '按原始日终实盘可用量估算' },
+                { label: '实盘可撑天数口径', value: '按飞书日终实盘库存估算' },
               ]
             : [
                 { label: '预测起算日', value: addDays(businessDate, 1) },
                 { label: '预测采用状态', value: '业务日库存为当日日终实盘，当日需求与入仓不再重复计入' },
-                { label: '实盘可撑天数口径', value: '按原始日终实盘可用量估算' },
+                { label: '实盘可撑天数口径', value: '按飞书日终实盘库存估算' },
               ]
     sources.push({
       id: inventory.id,
@@ -369,12 +363,9 @@ export async function loadSupplyDemandDataset(
       rowKey: row.rowKey,
       date: inventoryBalanceDate,
       label: `库存记录 ${inventory.id}`,
-      qtyTon: roundTon(onHand - allocated - frozen),
+      qtyTon: roundTon(onHand),
       facts: [
-        { label: '账面在库（吨）', value: roundTon(onHand) },
-        { label: '已分配（吨）', value: roundTon(allocated) },
-        { label: '冻结（吨）', value: roundTon(frozen) },
-        { label: '存储可用量（吨）', value: roundTon(toNumber(inventory.available_qty_ton)) },
+        { label: '当前库存（吨）', value: roundTon(onHand) },
         { label: '库存截止日', value: inventoryBalanceDate },
         { label: '更新来源', value: inventory.update_source },
         { label: '更新时间', value: timestamp(inventory.update_time) },
@@ -686,21 +677,13 @@ export async function loadSupplyDemandDataset(
     const onHandQtyTon = row.inventories.length
       ? row.inventories.reduce((sum, inventory) => sum + toNumber(inventory.on_hand_qty_ton), 0)
       : null
-    const allocatedQtyTon = row.inventories.length
-      ? row.inventories.reduce((sum, inventory) => sum + toNumber(inventory.allocated_qty_ton), 0)
-      : null
-    const frozenQtyTon = row.inventories.length
-      ? row.inventories.reduce((sum, inventory) => sum + toNumber(inventory.frozen_qty_ton), 0)
-      : null
-    const currentInventoryQtyTon = onHandQtyTon === null || allocatedQtyTon === null || frozenQtyTon === null
-      ? null
-      : onHandQtyTon - allocatedQtyTon - frozenQtyTon
+    const currentInventoryQtyTon = onHandQtyTon
     const consumption = consumptionDetails.get(`${row.warehouse.id}::${row.product.id}`)
       ?? { dailyRate: 0, source: 'none' as const }
     const currentRunwayDays = !['complete', 'dated'].includes(dataStatus)
-      || onHandQtyTon === null || frozenQtyTon === null || consumption.dailyRate <= 0
+      || onHandQtyTon === null || consumption.dailyRate <= 0
       ? null
-      : roundRunway((onHandQtyTon - frozenQtyTon) / consumption.dailyRate)
+      : roundRunway(onHandQtyTon / consumption.dailyRate)
     const periodState = new Map<string, MutablePeriod>(periods.map((period) => [period.key, {
       isInventoryBaseline: false,
       hasStarted: false,
@@ -848,9 +831,6 @@ export async function loadSupplyDemandDataset(
       productFamily: row.product.product_family,
       specification: row.product.specification,
       unit: row.product.base_unit,
-      onHandQtyTon: onHandQtyTon === null ? null : roundTon(onHandQtyTon),
-      allocatedQtyTon: allocatedQtyTon === null ? null : roundTon(allocatedQtyTon),
-      frozenQtyTon: frozenQtyTon === null ? null : roundTon(frozenQtyTon),
       currentInventoryQtyTon: currentInventoryQtyTon === null ? null : roundTon(currentInventoryQtyTon),
       projectedCurrentInventoryQtyTon: projectedCurrentInventoryQtyTon === null
         ? null

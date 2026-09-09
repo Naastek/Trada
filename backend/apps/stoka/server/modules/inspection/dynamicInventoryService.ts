@@ -1,5 +1,5 @@
 import { feishuInventoriesSql, feishuShipmentSnapshotsSql } from '../feishuSheets/feishuSourceSql.js'
-import { addDays, dateOnly, daysBetween, endOfIsoWeek, isDateOnly } from '../../shared/dates.js'
+import { addDays, dateOnly, daysBetween, endOfIsoWeek, isDateOnly, stokaBusinessDate } from '../../shared/dates.js'
 import { badRequest } from '../../shared/errors.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
 import { isTransactionCapablePool } from '../../shared/transactions.js'
@@ -25,8 +25,6 @@ type InventoryRow = {
   id: string
   warehouse_id: string
   on_hand_qty_ton: string
-  allocated_qty_ton: string
-  frozen_qty_ton: string
   balance_date: unknown
   update_time: unknown
   created_at: unknown
@@ -138,10 +136,7 @@ function resolvedDays(value: unknown): DynamicInventoryDays {
 }
 
 export function dynamicInventoryBusinessDate(now = new Date()) {
-  const values = new Map(new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
-  }).formatToParts(now).map((part) => [part.type, part.value]))
-  return `${values.get('year')}-${values.get('month')}-${values.get('day')}`
+  return stokaBusinessDate(now)
 }
 
 function resolvedToday(value: unknown) {
@@ -246,7 +241,7 @@ export async function getDynamicInventory(pool: Queryable, query: DynamicInvento
          order by warehouse_code, id`,
       ),
       client.query<InventoryRow>(
-        `select id, warehouse_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton,
+        `select id, warehouse_id, on_hand_qty_ton,
                 to_char(balance_date, 'YYYY-MM-DD') as balance_date, update_time, created_at
          from ${feishuInventoriesSql()} inventories
          where product_id = $1 and status = 'normal'
@@ -399,7 +394,7 @@ export async function getDynamicInventory(pool: Queryable, query: DynamicInvento
       const inventoryTooOld = inventoryAgeDays !== null && inventoryAgeDays > 366
       const hasUsableInventory = Boolean(inventory && hasValidInventoryDate && !inventoryDateIsFuture && !inventoryTooOld)
       const recordedOpeningQtyTon = hasUsableInventory
-        ? toNumber(inventory!.on_hand_qty_ton) - toNumber(inventory!.allocated_qty_ton) - toNumber(inventory!.frozen_qty_ton)
+        ? toNumber(inventory!.on_hand_qty_ton)
         : null
       const carriedInEstimate = Boolean(hasUsableInventory && inventoryDate! < today)
       const projectionStartDate = hasUsableInventory

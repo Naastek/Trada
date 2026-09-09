@@ -9,7 +9,7 @@ import { Field } from '@trada/ui/form'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { Modal, ModalActions } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
-import { parsePlanningBufferPercentText } from '../businessInputValidation'
+import { parsePlanAmplificationPercentText } from '../businessInputValidation'
 import { formatPlanPeriod } from '../demandOrderWorkspace'
 import { productSpecification } from '../productSpecification'
 import type { Customer, CustomerPlanRow, Product, WarehouseRow } from '../types'
@@ -35,7 +35,7 @@ function sumPlanSplit(plan: CustomerPlanRow, field: 'remainingQtyTon' | 'adjuste
 }
 
 function normalizedPercent(value: string) {
-  const parsed = parsePlanningBufferPercentText(value)
+  const parsed = parsePlanAmplificationPercentText(value)
   return parsed.ok ? parsed.value : null
 }
 

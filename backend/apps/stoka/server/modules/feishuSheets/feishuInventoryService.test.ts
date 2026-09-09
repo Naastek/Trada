@@ -9,8 +9,6 @@ import { beforeAll, beforeEach, afterAll, describe, expect, it } from 'vitest'
 
 import { schemaSql } from '../../db/schemaSql.js'
 import type { Queryable, TransactionCapable } from '../../shared/types.js'
-import { getInventoryImportTemplate } from '../inventory/inventoryImportTemplateService.js'
-import { previewWeeklyShipmentSchedule } from '../shipment/shipmentWeeklyScheduleService.js'
 import { createSnapshotCapableTestPool, createTestPool } from '../../../tests/fixtures/testDb.js'
 import {
   confirmScheduledFeishuInventorySync,
@@ -20,12 +18,11 @@ import {
   previewFeishuInventory,
 } from './feishuInventoryService.js'
 import type { FeishuInventoryRuntime, FeishuInventorySourceRules } from './feishuInventorySettings.js'
-import { feishuWorkbookDigest, prepareFeishuInventoryWorkbook } from './feishuInventoryWorkbook.js'
+import { feishuWorkbookDigest } from './feishuInventoryWorkbook.js'
 import type { FeishuSheetsWorkbook } from './feishuSheetsClient.js'
 
 const actorId = 'USER-ADMIN'
 const otherActorId = 'USER-JESSIE'
-const templateId = 'INV-IMPORT-TPL-AASTAR'
 const sourceUrl = 'https://tenant.feishu.cn/sheets/sht_service_test'
 const sourceRules: FeishuInventorySourceRules = {
   totalRowPolicy: 'ignore',
@@ -111,47 +108,25 @@ async function installFixture(pool: Queryable) {
             ('WH-009', '09-DL', '辽宁大连仓', '辽宁大连', '测试', '星双耀港口大仓', 'active')
      on conflict (id) do nothing`,
   )
-  await pool.query(
-    `insert into inventory_import_templates
-      (id, name, is_default, total_row_policy, sheet_product_mappings, warehouse_column,
-       quantity_column, data_start_row, quantity_unit, warehouse_mappings, ignored_sheet_names)
-     values ($1, 'AAStar 货代模板', true, 'ignore', $2::jsonb, 'B', 'C', 3, 'ton', $3::jsonb, '[]'::jsonb)
-     on conflict (id) do update set
-       total_row_policy = excluded.total_row_policy,
-       sheet_product_mappings = excluded.sheet_product_mappings,
-       warehouse_column = excluded.warehouse_column,
-       quantity_column = excluded.quantity_column,
-       data_start_row = excluded.data_start_row,
-       quantity_unit = excluded.quantity_unit,
-       warehouse_mappings = excluded.warehouse_mappings,
-       ignored_sheet_names = excluded.ignored_sheet_names`,
-    [
-      templateId,
-      JSON.stringify({ 土维艺: 'SKU-001', 紫维艺: 'SKU-002' }),
-      JSON.stringify({ SHANGHAI: 'WH-001', DALIAN: 'WH-009' }),
-    ],
-  )
   await pool.query("delete from inventories where id in ('INV-FEISHU-A', 'INV-FEISHU-B')")
   await pool.query(
     `insert into inventories
-      (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton,
-       frozen_qty_ton, safety_stock_qty_ton, expiry_date, balance_date, update_source, status)
-     values ('INV-FEISHU-A', 'WH-001', 'SKU-001', 10, 6, 2, 2, 3, '2027-01-31', '2026-08-20', 'manual', 'normal'),
-            ('INV-FEISHU-B', 'WH-009', 'SKU-002', 8, 6, 1, 1, 2, '2027-02-28', '2026-08-20', 'manual', 'normal')`,
+      (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, update_source, status)
+     values ('INV-FEISHU-A', 'WH-001', 'SKU-001', 10, '2026-08-20', 'manual', 'normal'),
+            ('INV-FEISHU-B', 'WH-009', 'SKU-002', 8, '2026-08-20', 'manual', 'normal')`,
   )
   await pool.query('delete from feishu_inventory_settings')
   await pool.query(
     `insert into feishu_inventory_settings
-      (id, source_url, template_id, source_rules, revision, updated_by)
-     values ('default', $1, null, $2::jsonb, 'settings-revision-1', $3)`,
+      (id, source_url, source_rules, revision, updated_by)
+     values ('default', $1, $2::jsonb, 'settings-revision-1', $3)`,
     [sourceUrl, JSON.stringify(sourceRules), actorId],
   )
 }
 
 async function businessState(pool: Queryable) {
   const [inventories, inventorySnapshots, shipmentSnapshots, shipmentLines, previews] = await Promise.all([
-    pool.query(`select id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton,
-      safety_stock_qty_ton, expiry_date, balance_date, update_source, status
+    pool.query(`select id, on_hand_qty_ton, balance_date, update_source, status
       from inventories where id in ('INV-FEISHU-A', 'INV-FEISHU-B') order by id`),
     pool.query("select * from inventory_snapshots where warehouse_id in ('WH-001', 'WH-009') order by id"),
     pool.query('select * from shipment_schedule_snapshots order by id'),
@@ -285,8 +260,8 @@ describe('Feishu inventory service', () => {
   it('replaces the full source and prevents a removed Dalian SKU or legacy commitments from returning', async () => {
     const pool = await createTestPool(true)
     await installFixture(pool)
-    await pool.query(`insert into inventories (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton,
-      balance_date, update_source) values ('OLD-DALIAN', 'WH-009', 'SKU-001', 77, 77, '2026-09-08', 'alignment')`)
+    await pool.query(`insert into inventories (id, warehouse_id, product_id, on_hand_qty_ton,
+      balance_date, update_source) values ('OLD-DALIAN', 'WH-009', 'SKU-001', 77, '2026-09-08', 'alignment')`)
     // Neither a legacy Excel balance nor an unproven old Feishu stamp is supply.
     expect((await pool.query(`select * from ${feishuInventoriesSql()} stock`)).rows).toEqual([])
     const { preview, prepared, runtime } = await previewAndPrepare(pool)
@@ -298,7 +273,7 @@ describe('Feishu inventory service', () => {
     expect(actual).toHaveLength(2)
     expect(actual.every((row) => row.source_snapshot_id === confirmed.snapshotId)).toBe(true)
     const absent = (await pool.query(`select * from ${feishuInventoriesSql()} stock where id = 'OLD-DALIAN'`)).rows[0]
-    expect(absent).toMatchObject({ on_hand_qty_ton: 0, allocated_qty_ton: 0, frozen_qty_ton: 0, update_source: 'feishu_sheets_absent' })
+    expect(absent).toMatchObject({ on_hand_qty_ton: 0, update_source: 'feishu_sheets_absent' })
     expect(new Date(absent.balance_date).toISOString().slice(0, 10)).toBe('2026-09-01')
     expect(await listWeeklyShipmentSchedule(pool)).toHaveLength(1)
     await pool.query(`insert into actual_pickups (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, source, feishu_record_id)
@@ -334,8 +309,8 @@ describe('Feishu inventory service', () => {
     const pool = await createTestPool(true)
     await installFixture(pool)
     const { prepared } = await previewAndPrepare(pool)
-    await pool.query(`insert into inventories (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton,
-      balance_date, update_source) values ('CONCURRENT-OUTSIDE', 'WH-004', 'SKU-001', 99, 99, '2026-09-01', 'manual')`)
+    await pool.query(`insert into inventories (id, warehouse_id, product_id, on_hand_qty_ton,
+      balance_date, update_source) values ('CONCURRENT-OUTSIDE', 'WH-004', 'SKU-001', 99, '2026-09-01', 'manual')`)
     const before = await businessState(pool)
     await expect(confirmInTransaction(pool, prepared)).rejects.toMatchObject({ status: 400 })
     expect(await businessState(pool)).toEqual(before)
@@ -368,28 +343,20 @@ describe('Feishu inventory service', () => {
     const confirmed = await confirmInTransaction(pool, prepared)
 
     const inventories = (await pool.query(
-      `select id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton,
-              safety_stock_qty_ton, expiry_date, balance_date, update_source
+      `select id, on_hand_qty_ton, balance_date, update_source
        from inventories where id in ('INV-FEISHU-A', 'INV-FEISHU-B') order by id`,
     )).rows
     expect(inventories.map((row) => ({
       ...row,
       balance_date: row.balance_date instanceof Date ? row.balance_date.toISOString().slice(0, 10) : String(row.balance_date).slice(0, 10),
-      expiry_date: row.expiry_date === null ? null : row.expiry_date instanceof Date ? row.expiry_date.toISOString().slice(0, 10) : String(row.expiry_date).slice(0, 10),
       on_hand_qty_ton: Number(row.on_hand_qty_ton),
-      available_qty_ton: Number(row.available_qty_ton),
-      allocated_qty_ton: Number(row.allocated_qty_ton),
-      frozen_qty_ton: Number(row.frozen_qty_ton),
-      safety_stock_qty_ton: Number(row.safety_stock_qty_ton),
     }))).toEqual([
       {
-        id: 'INV-FEISHU-A', on_hand_qty_ton: 12, available_qty_ton: 12, allocated_qty_ton: 0,
-        frozen_qty_ton: 0, safety_stock_qty_ton: 0, expiry_date: null,
+        id: 'INV-FEISHU-A', on_hand_qty_ton: 12,
         balance_date: '2026-09-01', update_source: 'feishu_sheets',
       },
       {
-        id: 'INV-FEISHU-B', on_hand_qty_ton: 9, available_qty_ton: 9, allocated_qty_ton: 0,
-        frozen_qty_ton: 0, safety_stock_qty_ton: 0, expiry_date: null,
+        id: 'INV-FEISHU-B', on_hand_qty_ton: 9,
         balance_date: '2026-09-03', update_source: 'feishu_sheets',
       },
     ])
@@ -417,17 +384,7 @@ describe('Feishu inventory service', () => {
     expect((await pool.query('select product_id, quantity_ton from shipment_schedule_lines where snapshot_id = $1', [confirmed.snapshotId])).rows)
       .toEqual([{ product_id: 'SKU-002', quantity_ton: 4.5 }])
 
-    const template = await getInventoryImportTemplate(pool, templateId)
-    const xlsx = await prepareFeishuInventoryWorkbook(workbook, template, '2026-09-08')
-    const legacyPreview = await previewWeeklyShipmentSchedule(pool, actorId, xlsx.buffer, {
-      templateId,
-      snapshotDate: '2026-09-03',
-      scheduleYear: 2026,
-    })
-    expect(legacyPreview.errors).toEqual(expect.arrayContaining([
-      expect.objectContaining({ message: expect.stringMatching(/不能回退预测/) }),
-    ]))
-    expect(legacyPreview.confirmationToken).toBeUndefined()
+
   })
 
   it('includes a configured total row as an independent warehouse in both inventory and transit', async () => {
@@ -538,7 +495,7 @@ describe('Feishu inventory service', () => {
     {
       label: 'current stock',
       mutate: async (pool: Queryable) => {
-        await pool.query("update inventories set on_hand_qty_ton = 11, available_qty_ton = 7 where id = 'INV-FEISHU-A'")
+        await pool.query("update inventories set on_hand_qty_ton = 11 where id = 'INV-FEISHU-A'")
       },
     },
     {
@@ -550,7 +507,7 @@ describe('Feishu inventory service', () => {
              file_sha256, is_current, confirmed_by, sheet_sources)
            values ('SHIP-SNAPSHOT-CONCURRENT', '2026-09-01', 2026, $1, 'AAStar 货代模板',
              '{}'::jsonb, 'concurrent-xlsx', true, $2, '[]'::jsonb)`,
-          [templateId, actorId],
+          ['legacy-template-evidence', actorId],
         )
       },
     },
@@ -605,7 +562,7 @@ describe('Feishu inventory service', () => {
     await installFixture(pool)
     await pool.query(`insert into shipment_schedule_snapshots
       (id, snapshot_date, schedule_year, template_id, template_name, template_rules, file_sha256, is_current, confirmed_by, sheet_sources)
-      values ('LEGACY-NEWER', '2026-09-10', 2026, $1, '旧 Excel', '{}'::jsonb, 'legacy', true, $2, '[]'::jsonb)`, [templateId, actorId])
+      values ('LEGACY-NEWER', '2026-09-10', 2026, $1, '旧 Excel', '{}'::jsonb, 'legacy', true, $2, '[]'::jsonb)`, ['legacy-template-evidence', actorId])
     const { prepared } = await previewAndPrepare(pool)
     const result = await confirmInTransaction(pool, prepared)
     expect((await pool.query('select id from shipment_schedule_snapshots where is_current')).rows).toEqual([{ id: result.snapshotId }])

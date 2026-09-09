@@ -10,7 +10,7 @@ import {
 } from './tableColumnFilters'
 import { optionLabel, inventoryStatusOptions } from './utils/format'
 
-export type InventorySortField = 'warehouse' | 'product' | 'onHand' | 'allocated' | 'available' | 'balanceDate' | 'updated' | 'status'
+export type InventorySortField = 'warehouse' | 'product' | 'onHand' | 'balanceDate' | 'updated' | 'status'
 export type InventorySortDirection = 'asc' | 'desc'
 
 export type InventoryTableRow = {
@@ -21,8 +21,6 @@ export type InventoryTableRow = {
   warehouse_name: string
   product_name: string
   on_hand_qty_ton: string
-  allocated_qty_ton: string
-  available_qty_ton: string
   balance_date?: string | null
 }
 
@@ -32,8 +30,6 @@ export type InventoryTableFilters = {
   productIds: string[]
   statuses: string[]
   onHand: NumberColumnFilter | null
-  allocated: NumberColumnFilter | null
-  available: NumberColumnFilter | null
   balanceDate: DateColumnFilter | null
   updated: DateColumnFilter | null
 }
@@ -51,8 +47,6 @@ export const emptyInventoryFilters: InventoryTableFilters = {
   productIds: [],
   statuses: [],
   onHand: null,
-  allocated: null,
-  available: null,
   balanceDate: null,
   updated: null,
 }
@@ -63,8 +57,6 @@ export const inventorySortFields = [
   'warehouse',
   'product',
   'onHand',
-  'allocated',
-  'available',
   'balanceDate',
   'updated',
   'status',
@@ -77,8 +69,6 @@ export function isInventoryFilterActive(filters: InventoryTableFilters) {
     || filters.productIds.length
     || filters.statuses.length
     || isNumberFilterActive(filters.onHand)
-    || isNumberFilterActive(filters.allocated)
-    || isNumberFilterActive(filters.available)
     || isDateFilterActive(filters.balanceDate)
     || isDateFilterActive(filters.updated),
   )
@@ -95,8 +85,6 @@ export function filterAndSortInventoryRows<T extends InventoryTableRow>(
     if (!matchSelectedIds(row.product_id, filters.productIds)) return false
     if (!matchSelectedIds(row.status, filters.statuses)) return false
     if (!matchNumberFilter(row.on_hand_qty_ton, filters.onHand)) return false
-    if (!matchNumberFilter(row.allocated_qty_ton, filters.allocated)) return false
-    if (!matchNumberFilter(row.available_qty_ton, filters.available)) return false
     if (!matchDateFilter(row.balance_date, filters.balanceDate)) return false
     if (!matchDateFilter(row.update_time, filters.updated)) return false
     return matchTextQuery(filters.query, [
@@ -127,10 +115,6 @@ function compareInventoryRowsBySort<T extends InventoryTableRow>(a: T, b: T, sor
       return compareUpdateTime(a.balance_date ?? '', b.balance_date ?? '', sort.direction)
     case 'onHand':
       return compareNumberValues(a.on_hand_qty_ton, b.on_hand_qty_ton, sort.direction)
-    case 'allocated':
-      return compareNumberValues(a.allocated_qty_ton, b.allocated_qty_ton, sort.direction)
-    case 'available':
-      return compareNumberValues(a.available_qty_ton, b.available_qty_ton, sort.direction)
     case 'warehouse':
       return a.warehouse_name.localeCompare(b.warehouse_name, 'zh-Hans-CN') * direction
     case 'product':

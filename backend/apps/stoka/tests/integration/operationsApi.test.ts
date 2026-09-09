@@ -28,11 +28,10 @@ async function seedScopedOperationLogObjects(pool: Queryable) {
   )
   await pool.query(
     `insert into customer_plans
-      (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
-       total_buffered_qty_ton, total_buffer_extra_qty_ton)
+      (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty)
      values
-      ('PLAN-LOG-IN', 'CUST-001', 'SKU-001', '2026-06-01', '2026-06-30', 16, 1000, 19.2, 3.2),
-      ('PLAN-LOG-OUT', 'CUST-002', 'SKU-002', '2026-06-01', '2026-06-30', 16, 1000, 19.2, 3.2)`,
+      ('PLAN-LOG-IN', 'CUST-001', 'SKU-001', '2026-06-01', '2026-06-30', 16, 1000),
+      ('PLAN-LOG-OUT', 'CUST-002', 'SKU-002', '2026-06-01', '2026-06-30', 16, 1000)`,
   )
   await pool.query(
     `insert into actual_pickups
@@ -76,11 +75,10 @@ describe('operations api', () => {
 
     await pool.query(
       `insert into customer_plans
-        (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
-         total_buffered_qty_ton, total_buffer_extra_qty_ton)
+        (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty)
        values
-        ('PLAN-FILTER-1', 'CUST-001', 'SKU-001', '2026-06-01', '2026-06-30', 16, 1000, 19.2, 3.2),
-        ('PLAN-FILTER-2', 'CUST-001', 'SKU-001', '2026-07-01', '2026-07-31', 16, 1000, 19.2, 3.2)`,
+        ('PLAN-FILTER-1', 'CUST-001', 'SKU-001', '2026-06-01', '2026-06-30', 16, 1000),
+        ('PLAN-FILTER-2', 'CUST-001', 'SKU-001', '2026-07-01', '2026-07-31', 16, 1000)`,
     )
     await pool.query(
       `insert into actual_pickups
@@ -331,7 +329,7 @@ describe('operations api', () => {
     const after = await pool.query('select count(*)::int as count from shipments')
     expect(after.rows[0].count).toBe(before.rows[0].count)
     expect((await pool.query("select eta from shipments where id = 'SHIP-LEGACY-HISTORY' ")).rows[0].eta).toEqual(expect.anything())
-    expect((await pool.query("select on_hand_qty_ton, available_qty_ton from inventories where id = 'INV-LEGACY-HISTORY'")).rows[0])
-      .toEqual({ on_hand_qty_ton: 100, available_qty_ton: 100 })
+    expect((await pool.query("select on_hand_qty_ton from inventories where id = 'INV-LEGACY-HISTORY'")).rows[0])
+      .toEqual({ on_hand_qty_ton: 100 })
   })
 })

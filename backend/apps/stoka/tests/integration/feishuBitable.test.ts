@@ -15,7 +15,6 @@ import {
   createMockFeishuBitableClient,
 } from '../../server/modules/feishuBitable/feishuBitableMockFixture'
 import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
-import { setHistoricalPlanReserveFixture } from '../fixtures/historicalPlanReserve'
 import { createListeningTestServer } from '../fixtures/testApp'
 import { createTestPool } from '../fixtures/testDb'
 import { assertProductionCredentials } from '../../server/modules/feishuBitable/feishuBitableSettings'
@@ -96,11 +95,7 @@ describe('Stoka Feishu Bitable connector', () => {
           [synced.body.calculation.calculationRunId],
         )
         expect(requirements.rows).toEqual([])
-        expect(Number(plan.total_buffered_qty_ton)).toBe(0)
-        expect(Number(plan.total_buffer_extra_qty_ton)).toBe(0)
         expect(Number(splits.rows[0].split_qty_ton)).toBe(0)
-        expect(Number(splits.rows[0].buffered_box_qty)).toBe(0)
-        expect(Number(splits.rows[0].buffered_qty_ton)).toBe(0)
       }
     }
     await agent.patch(`/api/customer-plans/${planId}`).send({
@@ -145,16 +140,15 @@ describe('Stoka Feishu Bitable connector', () => {
       mappingIssues: [],
     })
 
-    const plans = await pool.query<{ feishu_record_id: string; planning_buffer_pct: string; total_buffered_qty_ton: string }>(
-      `select feishu_record_id, planning_buffer_pct, total_buffered_qty_ton
+    const plans = await pool.query<{ feishu_record_id: string; total_qty_ton: string }>(
+      `select feishu_record_id, total_qty_ton
        from customer_plans
        where status <> 'deleted'`,
     )
     expect(plans.rows).toEqual([expect.objectContaining({
       feishu_record_id: MOCK_PLAN_RECORD_ID,
     })])
-    expect(Number(plans.rows[0].planning_buffer_pct)).toBe(100)
-    expect(Number(plans.rows[0].total_buffered_qty_ton)).toBe(16)
+    expect(Number(plans.rows[0].total_qty_ton)).toBe(16)
 
     const orders = await pool.query<{ feishu_record_id: string; remark: string | null }>(
       `select feishu_record_id, remark from actual_pickups where status = 'posted'`,
@@ -284,13 +278,11 @@ describe('Stoka Feishu Bitable connector', () => {
     await saveMockSettings(agent)
     await agent.post('/api/feishu-bitable/sync').expect(200)
 
-    const created = await pool.query<{ id: string; total_buffered_qty_ton: string }>(
-      `select id, total_buffered_qty_ton from customer_plans where feishu_record_id = $1`,
+    const created = await pool.query<{ id: string; total_qty_ton: string }>(
+      `select id, total_qty_ton from customer_plans where feishu_record_id = $1`,
       [MOCK_PLAN_RECORD_ID],
     )
-    const baselineBuffered = Number(created.rows[0].total_buffered_qty_ton)
-    await agent.patch(`/api/customer-plans/${created.rows[0].id}`).send({ planningBufferPct: '150.00' }).expect(410)
-    await setHistoricalPlanReserveFixture(pool, created.rows[0].id, 150)
+    const sourceQtyTon = Number(created.rows[0].total_qty_ton)
     await agent.post('/api/plan-amplifications/publish').send({ expectedVersion: 0, items: [{
       planId: created.rows[0].id, amplificationPct: '160.00', expectedRevision: 0,
     }] }).expect(200)
@@ -298,15 +290,14 @@ describe('Stoka Feishu Bitable connector', () => {
     await agent.post('/api/feishu-bitable/sync').expect(200)
     await agent.post('/api/feishu-bitable/sync').expect(200)
 
-    const plans = await pool.query<{ id: string; planning_buffer_pct: string; total_buffered_qty_ton: string }>(
-      `select id, planning_buffer_pct, total_buffered_qty_ton
+    const plans = await pool.query<{ id: string; total_qty_ton: string }>(
+      `select id, total_qty_ton
        from customer_plans
        where status <> 'deleted'`,
     )
     expect(plans.rows).toHaveLength(1)
     expect(plans.rows[0].id).toBe(created.rows[0].id)
-    expect(Number(plans.rows[0].planning_buffer_pct)).toBe(100)
-    expect(Number(plans.rows[0].total_buffered_qty_ton)).toBe(baselineBuffered)
+    expect(Number(plans.rows[0].total_qty_ton)).toBe(sourceQtyTon)
     const amplification = (await pool.query('select amplification_pct, amplification_revision from customer_plans where id=$1', [created.rows[0].id])).rows[0]
     expect(Number(amplification.amplification_pct)).toBe(160)
     expect(amplification.amplification_revision).toBe(3)

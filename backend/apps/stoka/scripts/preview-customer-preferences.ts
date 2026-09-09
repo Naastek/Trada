@@ -104,15 +104,13 @@ await pool.query(`insert into product_customer_bindings (id, product_id, custome
 for (const [letter, boxes] of [['A', 100], ['B', 200], ['C', 300]] as const) {
   const customerId = `CUSTOMER-PREF-DEMO-CUSTOMER-${letter}`
   await pool.query(`insert into customer_plans
-    (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
-     planning_buffer_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton, source, created_by)
-    values ($1, $2, 'CUSTOMER-PREF-DEMO-PRODUCT', $3, $4, $5, $6, 100, $5, 0, 'manual', 'CUSTOMER-PREF-DEMO-USER-ALICE')`, [
+    (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, source, created_by)
+    values ($1, $2, 'CUSTOMER-PREF-DEMO-PRODUCT', $3, $4, $5, $6, 'manual', 'CUSTOMER-PREF-DEMO-USER-ALICE')`, [
     `CUSTOMER-PREF-DEMO-PLAN-${letter}`, customerId, monthStart, monthEnd, boxes / 100, boxes,
   ])
   await pool.query(`insert into customer_plan_splits
-    (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty,
-     buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
-    values ($1, $2, $3, 'CUSTOMER-PREF-DEMO-WAREHOUSE', 'CUSTOMER-PREF-DEMO-PRODUCT', $4, $5, $4, $5, 0)`, [
+    (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty)
+    values ($1, $2, $3, 'CUSTOMER-PREF-DEMO-WAREHOUSE', 'CUSTOMER-PREF-DEMO-PRODUCT', $4, $5)`, [
     `CUSTOMER-PREF-DEMO-SPLIT-${letter}`, `CUSTOMER-PREF-DEMO-PLAN-${letter}`, customerId, boxes / 100, boxes,
   ])
   await pool.query(`insert into actual_pickups

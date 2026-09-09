@@ -55,20 +55,9 @@ describe('seed data', () => {
        order by table_name`,
     )
     const parameterLabels = await pool.query(
-      "select key, label, value_json from parameters where key = 'safety_stock_ratio'",
+      "select key, label, value_json from parameters where key = 'demand_consumption_lookback_days'",
     )
     const users = await pool.query("select count(*)::int as count from users where username = 'admin'")
-    const inventoryImportTemplate = await pool.query<{
-      id: string
-      name: string
-      is_default: boolean
-      warehouse_mappings: Record<string, string | null>
-      ignored_sheet_names: string[]
-    }>(
-      `select id, name, is_default, warehouse_mappings, ignored_sheet_names
-       from inventory_import_templates
-       where id = 'INV-IMPORT-TPL-AASTAR'`,
-    )
 
     expect(
       products.rows.map((row) => ({
@@ -121,75 +110,10 @@ describe('seed data', () => {
       { customer_id: 'CUST-002', template_name: '正新默认模板', ratio_sum: 100 },
     ])
     expect(legacyTables.rows).toEqual([])
-    expect(parameterLabels.rows).toEqual([{ key: 'safety_stock_ratio', label: '默认安全库存比例', value_json: 10 }])
+    expect(parameterLabels.rows).toEqual([{ key: 'demand_consumption_lookback_days', label: '消耗速率回看天数', value_json: 30 }])
     expect(users.rows[0].count).toBe(1)
-    expect(inventoryImportTemplate.rows[0]).toMatchObject({
-      id: 'INV-IMPORT-TPL-AASTAR',
-      name: 'AAStar 货代模板',
-      is_default: true,
-      ignored_sheet_names: [],
-      warehouse_mappings: expect.objectContaining({
-        CHONGQING: 'WH-007',
-        'HUANGPU\nSHEKOU': 'WH-003',
-      }),
-    })
-    expect(inventoryImportTemplate.rows[0].warehouse_mappings).not.toHaveProperty('HUANGPU')
-    expect(inventoryImportTemplate.rows[0].warehouse_mappings).not.toHaveProperty('SHEKOU')
   })
 
-  it('does not overwrite an existing AAStar inventory import template when seed runs again', async () => {
-    const pool = await createTestPool()
-    await pool.query(
-      `update inventory_import_templates
-       set name = '用户维护的 AAStar 规则',
-           is_default = false,
-           warehouse_mappings = $1
-       where id = 'INV-IMPORT-TPL-AASTAR'`,
-      [JSON.stringify({ CUSTOM: 'WH-009' })],
-    )
-
-    await seedDatabase(pool)
-
-    const template = await pool.query<{
-      name: string
-      is_default: boolean
-      warehouse_mappings: Record<string, string>
-    }>(
-      `select name, is_default, warehouse_mappings
-       from inventory_import_templates
-       where id = 'INV-IMPORT-TPL-AASTAR'`,
-    )
-    expect(template.rows[0]).toEqual({
-      name: '用户维护的 AAStar 规则',
-      is_default: false,
-      warehouse_mappings: { CUSTOM: 'WH-009' },
-    })
-  })
-
-  it('does not rewrite user-maintained AAStar warehouse mappings on later seed runs', async () => {
-    const pool = await createTestPool()
-    await pool.query(
-      `update inventory_import_templates
-       set warehouse_mappings = $1
-       where id = 'INV-IMPORT-TPL-AASTAR'`,
-      [JSON.stringify({
-        CHONGQING: 'WH-007',
-        'HUANGPU\nSHEKOU': 'WH-009',
-      })],
-    )
-
-    await seedDatabase(pool)
-
-    const template = await pool.query<{ warehouse_mappings: Record<string, string | null> }>(
-      `select warehouse_mappings
-       from inventory_import_templates
-       where id = 'INV-IMPORT-TPL-AASTAR'`,
-    )
-    expect(template.rows[0].warehouse_mappings).toEqual({
-      CHONGQING: 'WH-007',
-      'HUANGPU\nSHEKOU': 'WH-009',
-    })
-  })
 
   it('does not overwrite user-edited master data when seed runs again', async () => {
     const pool = await createTestPool()
@@ -266,7 +190,6 @@ describe('seed data', () => {
 
   it('does not mistake an initialized database with all operator-managed master data deleted for a fresh database', async () => {
     const pool = await createTestPool()
-    await pool.query('delete from inventory_import_templates')
     await pool.query('delete from product_customer_bindings')
     await pool.query('delete from customer_plan_split_templates')
     await pool.query('delete from products')
@@ -278,7 +201,6 @@ describe('seed data', () => {
     expect((await pool.query('select id from products')).rows).toEqual([])
     expect((await pool.query('select id from customers')).rows).toEqual([])
     expect((await pool.query('select id from warehouses')).rows).toEqual([])
-    expect((await pool.query('select id from inventory_import_templates')).rows).toEqual([])
   })
 
   it('rolls back instead of committing when fresh operator-managed initialization fails', async () => {
@@ -318,35 +240,30 @@ describe('seed data', () => {
     ))).toBe(false)
   })
 
-  it('does not overwrite admin-tuned parameter values when seed runs again', async () => {
+  it('does not overwrite admin-tuned active parameter values when seed runs again', async () => {
     const pool = await createTestPool()
 
-    // Operator tunes calculation-driving parameters through the parameters UI.
-    await pool.query("update parameters set value_json = '15' where key = 'safety_stock_ratio'")
-    await pool.query("update parameters set value_json = '200' where key = 'planning_buffer_pct'")
+    await pool.query("update parameters set value_json = '15' where key = 'demand_consumption_lookback_days'")
     await pool.query("update parameters set value_json = '21' where key = 'alert_runway_warning_days'")
 
-    // The production container re-runs the seed on every start.
     await seedDatabase(pool)
 
     const tuned = await pool.query<{ key: string; value_json: unknown; label: string }>(
       `select key, value_json, label from parameters
-       where key in ('safety_stock_ratio', 'planning_buffer_pct', 'alert_runway_warning_days')
+       where key in ('demand_consumption_lookback_days', 'alert_runway_warning_days')
        order by key`,
     )
     const byKey = Object.fromEntries(tuned.rows.map((row) => [row.key, row]))
 
-    expect(Number(byKey.safety_stock_ratio.value_json)).toBe(15)
-    expect(Number(byKey.planning_buffer_pct.value_json)).toBe(200)
+    expect(Number(byKey.demand_consumption_lookback_days.value_json)).toBe(15)
     expect(Number(byKey.alert_runway_warning_days.value_json)).toBe(21)
-    // Cosmetic metadata still tracks the seed defaults.
-    expect(byKey.safety_stock_ratio.label).toBe('默认安全库存比例')
+    expect(byKey.demand_consumption_lookback_days.label).toBe('消耗速率回看天数')
   })
 
   it('re-inserts a missing active default parameter on a later seed run without touching tuned values', async () => {
     const pool = await createTestPool()
 
-    await pool.query("update parameters set value_json = '15' where key = 'safety_stock_ratio'")
+    await pool.query("update parameters set value_json = '15' where key = 'demand_consumption_lookback_days'")
     await pool.query("delete from parameters where key = 'overstock_dos_threshold_days'")
 
     await seedDatabase(pool)
@@ -355,7 +272,7 @@ describe('seed data', () => {
       "select value_json from parameters where key = 'overstock_dos_threshold_days'",
     )
     const preserved = await pool.query<{ value_json: unknown }>(
-      "select value_json from parameters where key = 'safety_stock_ratio'",
+      "select value_json from parameters where key = 'demand_consumption_lookback_days'",
     )
 
     expect(reinserted.rowCount).toBe(1)
@@ -363,28 +280,20 @@ describe('seed data', () => {
     expect(Number(preserved.rows[0].value_json)).toBe(15)
   })
 
-  it('preserves historical retired timing parameter values without recreating deleted defaults', async () => {
+  it('does not recreate any retired parameter after a later seed run', async () => {
     const pool = await createTestPool()
     await pool.query(
-      `insert into parameters (key, value_json, label, category)
-       values ('customs_days', '93', '历史清关时间', 'time')`,
+      `delete from parameters
+       where key in ('safety_stock_ratio', 'planning_buffer_pct', 'customs_days', 'inspection_delay_days')`,
     )
 
     await seedDatabase(pool)
 
-    const retained = await pool.query(
-      `select key, value_json, label, category
-       from parameters
-       where key = 'customs_days'`,
+    const retired = await pool.query(
+      `select key from parameters
+       where key in ('safety_stock_ratio', 'planning_buffer_pct', 'customs_days', 'inspection_delay_days')`,
     )
-    expect(retained.rows).toEqual([
-      {
-        key: 'customs_days',
-        value_json: 93,
-        label: '历史清关时间',
-        category: 'time',
-      },
-    ])
+    expect(retired.rows).toEqual([])
   })
 
   it('does not recreate deleted seeded bindings or split templates when seed runs again', async () => {

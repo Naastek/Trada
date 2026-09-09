@@ -10,7 +10,6 @@ import { Badge } from '../../components/Badge'
 import { StokaOperationGuideEntry } from './StokaOperationGuide'
 import { FeishuBitablePanel } from '../../components/FeishuBitablePanel'
 import { FeishuInventorySettings } from './FeishuInventorySettings'
-import { parsePlanningBufferPercentText } from '../../businessInputValidation'
 import { FEISHU_SETTINGS_ELEMENT_ID, readSettingsSection, replaceSettingsSection, type StokaSettingsSection } from '../../settingsQuery'
 import { hasStokaPermission } from '../../navigation'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
@@ -38,8 +37,10 @@ const BOUNDED_DAY_PARAMETER_KEYS = new Set([
   'demand_consumption_lookback_days',
 ])
 
-const NON_NEGATIVE_NUMBER_PARAMETER_KEYS = new Set(['safety_stock_ratio'])
 const BOOLEAN_PARAMETER_KEYS = new Set<string>()
+
+// Do not revive retired values from a stale bootstrap payload while the server migration rolls out.
+const RETIRED_PARAMETER_KEYS = new Set(['planning_buffer_pct', 'safety_stock_ratio'])
 
 function parameterCategoryMeta(category: string) {
   return PARAMETER_CATEGORY_META[category] ?? {
@@ -60,17 +61,6 @@ function parseParameterInputValue(key: string, rawValue: string): ParsedParamete
   if (BOUNDED_DAY_PARAMETER_KEYS.has(key)) {
     if (!Number.isInteger(parsedNumber) || parsedNumber < 1 || parsedNumber > 365) {
       return { ok: false, message: '必须是 1-365 的整数' }
-    }
-    return { ok: true, value: parsedNumber }
-  }
-
-  if (key === 'planning_buffer_pct') {
-    return parsePlanningBufferPercentText(trimmed)
-  }
-
-  if (NON_NEGATIVE_NUMBER_PARAMETER_KEYS.has(key)) {
-    if (!Number.isFinite(parsedNumber) || parsedNumber < 0) {
-      return { ok: false, message: '不能小于 0' }
     }
     return { ok: true, value: parsedNumber }
   }
@@ -203,7 +193,7 @@ type UserPreferenceResponse = CustomerWorkspacePreferenceResponse
 
 function BusinessParameterSettings({ data, reload }: { data: AppData; reload: () => Promise<void> }) {
   const parameters = useMemo(
-    () => data.parameters.filter((row) => row.category !== 'time' && row.key !== 'planning_buffer_pct' && row.key !== 'safety_stock_ratio'),
+    () => data.parameters.filter((row) => row.category !== 'time' && !RETIRED_PARAMETER_KEYS.has(row.key)),
     [data.parameters],
   )
   const [values, setValues] = useState<Record<string, string>>({})
@@ -285,13 +275,6 @@ function BusinessParameterSettings({ data, reload }: { data: AppData; reload: ()
                         <input
                           aria-label={`${parameterLabel(row)} 当前值`}
                           className="table-input settings-parameter-input"
-                          inputMode={String(row.key) === 'planning_buffer_pct' ? 'decimal' : undefined}
-                          max={String(row.key) === 'planning_buffer_pct' ? 9999.99 : undefined}
-                          min={String(row.key) === 'planning_buffer_pct' ? 100 : undefined}
-                          step={String(row.key) === 'planning_buffer_pct' ? 0.01 : undefined}
-                          title={String(row.key) === 'planning_buffer_pct'
-                            ? '请输入 100-9999.99，最多 2 位小数'
-                            : undefined}
                           type="text"
                           value={values[String(row.key)] ?? ''}
                           onChange={(event) => setValues((prev) => ({ ...prev, [String(row.key)]: event.target.value }))}

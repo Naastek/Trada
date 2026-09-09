@@ -133,9 +133,9 @@ async function seed(pool: DisposablePool) {
     ('ORDER-PLAN-DEMO-BIND-B', 'ORDER-PLAN-DEMO-10KG', 'ORDER-PLAN-DEMO-CUSTOMER-B'),
     ('ORDER-PLAN-DEMO-BIND-C', 'ORDER-PLAN-DEMO-20KG-BUCKET', 'ORDER-PLAN-DEMO-CUSTOMER-C')`)
   await pool.query(`insert into inventories
-    (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, balance_date, update_source, status) values
-    ('ORDER-PLAN-DEMO-INV-10KG', 'ORDER-PLAN-DEMO-WH', 'ORDER-PLAN-DEMO-10KG', 5, 5, 0, 0, 0, $1, 'ORDER-PLAN-DEMO 月内盘点基线', 'normal'),
-    ('ORDER-PLAN-DEMO-INV-20KG', 'ORDER-PLAN-DEMO-BUCKET-WH', 'ORDER-PLAN-DEMO-20KG-BUCKET', 2, 2, 0, 0, 0, $1, 'ORDER-PLAN-DEMO 月内盘点基线', 'normal')`, [balanceDate])
+    (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, update_source, status) values
+    ('ORDER-PLAN-DEMO-INV-10KG', 'ORDER-PLAN-DEMO-WH', 'ORDER-PLAN-DEMO-10KG', 5, $1, 'ORDER-PLAN-DEMO 月内盘点基线', 'normal'),
+    ('ORDER-PLAN-DEMO-INV-20KG', 'ORDER-PLAN-DEMO-BUCKET-WH', 'ORDER-PLAN-DEMO-20KG-BUCKET', 2, $1, 'ORDER-PLAN-DEMO 月内盘点基线', 'normal')`, [balanceDate])
   await pool.query(`insert into shipment_schedule_snapshots
     (id, snapshot_date, schedule_year, template_id, template_name, template_rules, file_sha256, is_current, confirmed_by) values
     ('ORDER-PLAN-DEMO-SNAPSHOT', $1, $2, 'ORDER-PLAN-DEMO-TEMPLATE', 'ORDER-PLAN-DEMO 空在途快照', '{}'::jsonb, 'ORDER-PLAN-DEMO', true, 'ORDER-PLAN-DEMO-ADMIN')`,

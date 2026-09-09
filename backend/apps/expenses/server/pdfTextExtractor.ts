@@ -4,9 +4,10 @@ import { recognizeChinesePage, terminateChineseOcrWorker } from '@trada/document
 import sharp from 'sharp'
 import { renderPdfPageWithPoppler } from './pdfPreviewRenderer.js'
 import { shouldOcrRailwayInvoiceText } from './railwayTicket.js'
+import { extractPdfLayoutText, type InvoiceLayoutEvidence } from './pdfLayoutText.js'
 
 export type PdfTextMethod = 'pdf_text' | 'ocr' | 'none'
-export interface PdfTextExtraction { text: string; method: PdfTextMethod; pagesProcessed: number; pagesTotal: number; truncated: boolean }
+export interface PdfTextExtraction { text: string; method: PdfTextMethod; pagesProcessed: number; pagesTotal: number; truncated: boolean; layout?: InvoiceLayoutEvidence }
 export interface ImageTextExtraction { text: string; method: 'ocr' | 'none'; pagesProcessed: number; pagesTotal: number; truncated: false }
 export type OcrPage = (image: Buffer) => Promise<string>
 
@@ -302,12 +303,19 @@ export async function extractPdfText(
   input: Buffer | string,
   ocrPage: OcrPage = recognizeChineseInvoicePage,
   filename = '',
-  renderers: { standard?: typeof renderPdfPage; poppler?: typeof renderPdfPageWithPoppler } = {},
+  renderers: { standard?: typeof renderPdfPage; poppler?: typeof renderPdfPageWithPoppler; layout?: typeof extractPdfLayoutText } = {},
 ): Promise<PdfTextExtraction> {
   return queueExtractionJob(async () => {
     try {
       const data = typeof input === 'string' ? await readFile(input) : input
       const { text: embedded, pagesTotal } = await extractEmbeddedText(data, filename)
+      // Keep mixed/multi-page documents on the established OCR/truncation path.
+      if (pagesTotal === 1) {
+        const recovered = await (renderers.layout ?? extractPdfLayoutText)(data).catch(() => null)
+        if (recovered && hasUsablePdfText(recovered.text) && !shouldOcrRailwayInvoiceText(recovered.text)) {
+          return { ...recovered, method: 'pdf_text', pagesProcessed: 1, pagesTotal, truncated: false }
+        }
+      }
       const forceRailwayOcrFromEmbedded = shouldOcrRailwayInvoiceText(embedded)
       if (!forceRailwayOcrFromEmbedded && hasUsablePdfText(embedded)) return { text: embedded, method: 'pdf_text', pagesProcessed: pagesTotal, pagesTotal, truncated: false }
       const recoveredOverlay = await extractDirectUnicodeOverlayText(data)

@@ -42,32 +42,6 @@ const warehouses = [
   ['WH-009', '09-DL', '辽宁大连仓', '辽宁大连', '未分区', '星双耀港口大仓'],
 ] as const
 
-const aaStarInventoryImportTemplate = {
-  id: 'INV-IMPORT-TPL-AASTAR',
-  name: 'AAStar 货代模板',
-  totalRowPolicy: 'ignore',
-  sheetProductMappings: {
-    土维艺: 'SKU-001',
-    紫维艺: 'SKU-002',
-  },
-  warehouseColumn: 'B',
-  quantityColumn: 'C',
-  dataStartRow: 3,
-  quantityUnit: 'ton',
-  ignoredSheetNames: [],
-  warehouseMappings: {
-    CHONGQING: 'WH-007',
-    DALIAN: 'WH-009',
-    QINGDAO: 'WH-005',
-    SHANGHAI: 'WH-001',
-    WUHAN: 'WH-002',
-    XIAMEN: 'WH-006',
-    XINGANG: 'WH-004',
-    // AAStar exposes Huangpu/Shekou as one combined source value.
-    'HUANGPU\nSHEKOU': 'WH-003',
-  },
-} as const
-
 const defaultSplitTemplates = [
   {
     id: 'SPLIT-TPL-CUST-001-DEFAULT',
@@ -112,8 +86,6 @@ const managedStokaUsers = [
 ] as const
 
 const defaultParameters = [
-  ['safety_stock_ratio', 10, '默认安全库存比例', 'inventory'],
-  ['planning_buffer_pct', 120, '预留库存百分比', 'inventory'],
   ['alert_runway_warning_days', 14, '库存见底预警天数 (P1)', 'alert'],
   ['alert_runway_critical_days', 7, '库存见底紧急天数 (P0)', 'alert'],
   ['overstock_dos_threshold_days', 60, '压仓 DOS 阈值', 'alert'],
@@ -276,14 +248,12 @@ async function seedOperatorManagedMasterData(pool: Queryable & TransactionCapabl
        union all select 1 from products
        union all select 1 from customers
        union all select 1 from warehouses
-       union all select 1 from inventory_import_templates
        limit 1`,
     )
     if (!existingState.rowCount) {
       await seedProducts(client)
       await seedCustomers(client)
       await seedWarehouses(client)
-      await seedInventoryImportTemplates(client)
     }
     await markSeedDataMigration(client, operatorManagedMasterDataSeedMigration)
   })
@@ -295,8 +265,7 @@ async function seedParameters(pool: Queryable): Promise<void> {
     // label/category metadata. value_json must never be overwritten here: the
     // production container re-runs the seed on every start (see Dockerfile CMD),
     // and these parameters are admin-editable runtime config that drives the
-    // calculation engine (safety stock, planning buffer, alert thresholds,
-    // lead times). Overwriting value_json would silently revert operator tuning
+    // calculation engine (alert thresholds and lead times). Overwriting value_json would silently revert operator tuning
     // on each restart.
     await pool.query(
       `insert into parameters (key, value_json, label, category)
@@ -334,35 +303,6 @@ async function seedDefaultSplitTemplates(pool: Queryable): Promise<void> {
     }
   }
   await markSeedDataMigration(pool, splitTemplateSeedMigration)
-}
-
-async function seedInventoryImportTemplates(pool: Queryable): Promise<void> {
-  const existing = await pool.query('select 1 from inventory_import_templates where id = $1', [
-    aaStarInventoryImportTemplate.id,
-  ])
-  if (existing.rowCount && existing.rowCount > 0) return
-  const hasAnyTemplate = await pool.query('select 1 from inventory_import_templates limit 1')
-  if (hasAnyTemplate.rowCount && hasAnyTemplate.rowCount > 0) return
-  await pool.query(
-    `insert into inventory_import_templates
-      (id, name, is_default, total_row_policy, sheet_product_mappings, warehouse_column,
-       quantity_column, data_start_row, quantity_unit, warehouse_mappings, ignored_sheet_names)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-     on conflict do nothing`,
-    [
-      aaStarInventoryImportTemplate.id,
-      aaStarInventoryImportTemplate.name,
-      true,
-      aaStarInventoryImportTemplate.totalRowPolicy,
-      JSON.stringify(aaStarInventoryImportTemplate.sheetProductMappings),
-      aaStarInventoryImportTemplate.warehouseColumn,
-      aaStarInventoryImportTemplate.quantityColumn,
-      aaStarInventoryImportTemplate.dataStartRow,
-      aaStarInventoryImportTemplate.quantityUnit,
-      JSON.stringify(aaStarInventoryImportTemplate.warehouseMappings),
-      JSON.stringify(aaStarInventoryImportTemplate.ignoredSheetNames),
-    ],
-  )
 }
 
 export async function seedDatabase(pool: Queryable & TransactionCapable = createPool(), options: SeedOptions = {}): Promise<void> {

@@ -61,7 +61,7 @@ export async function runBuilds(tasks, concurrency, run, isCancelled = () => fal
   if (isCancelled()) throw new Error('Frontend build cancelled')
 }
 
-function commandRunner(cwd) {
+export function commandRunner(cwd) {
   const children = new Set()
   let cancelled = false
   let signalExitCode = 0

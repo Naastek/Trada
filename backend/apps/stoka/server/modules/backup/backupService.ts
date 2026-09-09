@@ -30,11 +30,11 @@ export const backupTables = [
   'product_customer_substitutions',
   'warehouses',
   'parameters',
-  'inventory_import_templates',
   'customer_plan_split_templates',
   'customer_plan_split_template_lines',
   'customer_plans',
   'customer_plan_splits',
+  'plan_analysis_month_baselines',
   'plan_amplification_publications',
   'actual_pickups',
   'feishu_inventory_settings',
@@ -337,7 +337,13 @@ async function readAllBackupTables(executor: Queryable): Promise<BackupPayload['
   for (const table of backupTables) {
     const result = await executor.query(table === 'alerts'
       ? "select * from alerts where alert_type <> 'backup_failure'"
-      : `select * from ${table}`)
+      : table === 'plan_analysis_month_baselines'
+        // Preserve SQL DATE values through JSON in every Node process timezone.
+        ? `select to_char(month, 'YYYY-MM-DD') as month, state, source_key,
+                  to_char(captured_business_date, 'YYYY-MM-DD') as captured_business_date,
+                  captured_at, frozen_at, row_count, rows_json, created_at, updated_at
+           from plan_analysis_month_baselines`
+        : `select * from ${table}`)
     tables[table] = result.rows as Record<string, unknown>[]
   }
   return tables

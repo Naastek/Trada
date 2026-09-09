@@ -107,7 +107,7 @@ export function nonNegativeNumeric6Scale2(value: unknown, label: string): string
   return normalized
 }
 
-export function planningBufferPercent(value: unknown, label: string): string {
+export function planAmplificationPercent(value: unknown, label: string): string {
   const normalized = nonNegativeNumeric6Scale2(value, label)
   if (Number(normalized) < 100) {
     badRequest(`${label}不能小于 100.00`)

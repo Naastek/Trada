@@ -54,7 +54,7 @@ async function listInvalidCustomerPlanSplits(pool: Queryable, asOf: string) {
     warehouse_id: string
     product_id: string
     plan_start_date: string
-    buffered_qty_ton: string
+    split_qty_ton: string
     invalid_reason: string
   }>(
     `select s.id,
@@ -62,7 +62,7 @@ async function listInvalidCustomerPlanSplits(pool: Queryable, asOf: string) {
             s.warehouse_id,
             s.product_id,
             to_char(p.plan_start_date, 'YYYY-MM-DD') as plan_start_date,
-            s.split_qty_ton as buffered_qty_ton,
+            s.split_qty_ton,
             case
               when c.id is null then '客户不存在'
               when product.id is null or product.status <> 'active' then '产品已停用'
@@ -137,10 +137,10 @@ async function listInvalidCustomerOrders(pool: Queryable, asOf: string) {
 
 export function inventoryBaselineIssueReason(status: InventoryBaselineStatus | 'missing_inventory') {
   switch (status) {
-    case 'future_date': return '库存有效日期晚于计算日期，无法确定当前可用库存'
+    case 'future_date': return '库存有效日期晚于计算日期，无法确定当前库存'
     case 'stale_date': return '库存有效日期距计算日超过 366 天，无法可靠回放当前库存'
     case 'missing_date': return '库存缺少有效日期，无法确定需求起算边界'
-    default: return '缺少库存基线，无法确定当前可用库存'
+    default: return '缺少库存基线，无法确定当前库存'
   }
 }
 
@@ -179,17 +179,12 @@ export async function loadCalculationProjectionInputs(
   const invalidCustomerPlanSplits = await listInvalidCustomerPlanSplits(pool, runDate)
   const invalidCustomerOrders = await listInvalidCustomerOrders(pool, runDate)
   const inventories = await pool.query<InventoryInput & {
-    available_qty_ton: string
     balanceDate: string | null
     onHandQtyTon: string
-    allocatedQtyTon: string
-    safetyStockQtyTon: string
-    frozenQtyTon: string
   }>(
-    `select i.id, i.warehouse_id as "warehouseId", i.product_id as "productId", i.available_qty_ton,
+    `select i.id, i.warehouse_id as "warehouseId", i.product_id as "productId",
             to_char(i.balance_date, 'YYYY-MM-DD') as "balanceDate",
-            i.on_hand_qty_ton as "onHandQtyTon", i.safety_stock_qty_ton as "safetyStockQtyTon",
-            i.allocated_qty_ton as "allocatedQtyTon", i.frozen_qty_ton as "frozenQtyTon"
+            i.on_hand_qty_ton as "onHandQtyTon"
      from ${feishuInventoriesSql()} i
      join products p on p.id = i.product_id and p.status = 'active'
      join warehouses w on w.id = i.warehouse_id and w.status = 'active'
@@ -229,11 +224,7 @@ export async function loadCalculationProjectionInputs(
   const datedInventoryInputs: DatedInventoryInput[] = inventories.rows.map((row) => ({
     ...row,
     balanceDate: row.balanceDate == null ? null : dateOnly(row.balanceDate),
-    availableQtyTon: toNumber(row.onHandQtyTon) - toNumber(row.allocatedQtyTon) - toNumber(row.frozenQtyTon),
     onHandQtyTon: toNumber(row.onHandQtyTon),
-    allocatedQtyTon: toNumber(row.allocatedQtyTon),
-    safetyStockQtyTon: toNumber(row.safetyStockQtyTon),
-    frozenQtyTon: toNumber(row.frozenQtyTon),
   }))
   const customerOrderInputs = filterOrdersAfterInventoryBalance(customerOrders, datedInventoryInputs, runDate)
     .map((row): CustomerOrderInput => ({
@@ -330,7 +321,6 @@ export function calculateProjectionForModel(
     productId: point.productId,
     demandDate: point.demandDate,
     quantityTon: point.bufferedQtyTon,
-    safetyStockRatio: 0,
   }))
   const historicalPlanDemands = planTimelineDemands.filter((demand) => demand.demandDate < input.runDate)
   const effectiveBaseline = replayEffectiveInventoryBaseline({

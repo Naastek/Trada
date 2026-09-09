@@ -16,6 +16,7 @@ import {
   backupSqliteDatabase,
   buildStokaApplySql,
   buildStokaOperationLogScrubSql,
+  buildStokaRetiredModelAuditScrubSql,
   buildStokaSummarySql,
   buildStokaTargetSnapshotSql,
   expensesTargetFingerprint,
@@ -621,7 +622,11 @@ async function writeCommittedDeployGitFixture(binDir) {
     readFile(new URL('./deploy-production-remote.sh', import.meta.url)).then((contents) => (
       writeFile(path.join(repository, 'scripts', 'ops', 'deploy-production-remote.sh'), contents)
     )),
-    ...['frontend-release-plan.mjs', 'frontend-release-artifacts.mjs', 'frontend-release-build.mjs', 'deploy-frontend-remote.sh'].map(async (name) => (
+    ...[
+      'frontend-release-plan.mjs', 'frontend-release-artifacts.mjs', 'frontend-release-build.mjs', 'deploy-frontend-remote.sh',
+      'app-release-plan.mjs', 'app-release-build.mjs', 'app-release-runtime.mjs', 'app-release-schema.mjs',
+      'create-app-maintenance-nginx.mjs', 'deploy-app-remote.sh', 'stoka-retirement-release.mjs',
+    ].map(async (name) => (
       writeFile(path.join(repository, 'scripts', 'ops', name), await readFile(new URL(name, import.meta.url)))
     )),
     writeFile(path.join(repository, 'docs', 'ops', 'fixture.md'), 'committed deploy fixture\n'),
@@ -4838,22 +4843,20 @@ test('Stoka SQL clears all user references before deleting the profile', () => {
 
   assert.match(summarySql, /from users\s+where auth_user_id = :'auth_user_id'/)
   assert.match(summarySql, /'operation_logs'/)
+  assert.match(summarySql, /'plan_amplification_receipts'.*from plan_amplification_receipts/s)
+  assert.match(summarySql, /'retired_model_audit'.*from retired_model_audit/s)
   assert.match(
     snapshotSql,
     /'operation_logs'.*exists\s*\(\s*select 1 from target.*target\.username.*target\.display_name/s,
   )
   assert.match(summarySql, /user_permission_overrides/)
   assert.match(summarySql, /'user_responsible_customers'.*from user_responsible_customers where user_id in \(select id from target\)/s)
-  assert.match(summarySql, /'inventory_import_previews'.*from inventory_import_previews/s)
-  assert.match(summarySql, /'inventory_import_templates_created_by'.*from inventory_import_templates/s)
   assert.match(summarySql, /inventory_snapshots_operator_id/)
   assert.match(summarySql, /feishu_bitable_settings_updated_by/)
   assert.match(summarySql, /feishu_bitable_sync_runs_triggered_by/)
-  assert.match(summarySql, /feishu_inventory_previews/)
   assert.match(summarySql, /feishu_inventory_source_previews/)
   assert.match(summarySql, /feishu_inventory_settings_updated_by/)
   assert.match(summarySql, /shipment_import_mappings_updated_by/)
-  assert.match(summarySql, /shipment_schedule_previews/)
   assert.match(summarySql, /shipment_schedule_snapshots_confirmed_by/)
   assert.match(summarySql, /shipments_inventory_entered_by/)
   assert.match(summarySql, /platform_account_id = :'auth_user_id'/)
@@ -4861,14 +4864,8 @@ test('Stoka SQL clears all user references before deleting the profile', () => {
   assert.match(applySql, /update customer_plans\s+set created_by = null/)
   assert.match(applySql, /update customer_plan_split_templates\s+set created_by = null/)
   assert.match(applySql, /update actual_pickups\s+set created_by = null,\s+cancelled_by = null/)
-  assert.match(applySql, /delete from inventory_import_previews\s+where actor_id in \(select id from target\)/)
-  assert.match(applySql, /update inventory_import_templates\s+set created_by = null/)
-  assert.match(applySql, /union all select 1 from inventory_import_previews where actor_id in \(select id from target\)/)
-  assert.match(applySql, /union all select 1 from inventory_import_templates where created_by in \(select id from target\)/)
   assert.match(applySql, /union all select 1 from feishu_bitable_settings where updated_by in \(select id from target\)/)
   assert.match(applySql, /union all select 1 from feishu_bitable_sync_runs where triggered_by in \(select id from target\)/)
-  assert.match(applySql, /delete from feishu_inventory_previews\s+where actor_id in \(select id from target\)/)
-  assert.match(applySql, /union all select 1 from feishu_inventory_previews where actor_id in \(select id from target\)/)
   assert.match(applySql, /delete from feishu_inventory_source_previews\s+where actor_id in \(select id from target\)/)
   assert.match(applySql, /union all select 1 from feishu_inventory_source_previews where actor_id in \(select id from target\)/)
   assert.match(applySql, /update feishu_inventory_settings\s+set updated_by = null/)
@@ -4877,13 +4874,14 @@ test('Stoka SQL clears all user references before deleting the profile', () => {
   assert.match(applySql, /update feishu_bitable_settings\s+set updated_by = null/)
   assert.match(applySql, /update feishu_bitable_sync_runs\s+set triggered_by = null/)
   assert.match(applySql, /update shipment_import_mappings\s+set updated_by = null/)
-  assert.match(applySql, /delete from shipment_schedule_previews\s+where actor_id in \(select id from target\)/)
   assert.match(applySql, /update shipment_schedule_snapshots\s+set confirmed_by = null/)
-  assert.match(applySql, /union all select 1 from shipment_schedule_previews where actor_id in \(select id from target\)/)
   assert.match(applySql, /union all select 1 from shipment_schedule_snapshots where confirmed_by in \(select id from target\)/)
   assert.match(applySql, /update shipments\s+set inventory_reminder_notified_by = null,\s+inventory_entered_by = null/)
   assert.match(applySql, /update calculation_runs\s+set triggered_by = null/)
   assert.match(applySql, /update allocations\s+set adjusted_by = null/)
+  assert.match(applySql, /delete from plan_amplification_receipts\s+where user_id in \(select id from target\)/)
+  assert.match(applySql, /update retired_model_audit\s+set payload = pg_temp\.trada_scrub_identity_jsonb/)
+  assert.doesNotMatch(applySql, /delete from retired_model_audit/)
   assert.match(applySql, /update backup_files\s+set created_by = null/)
   assert.match(applySql, /update restore_jobs\s+set requested_by = null/)
   assert.match(
@@ -4906,23 +4904,29 @@ test('Stoka SQL clears all user references before deleting the profile', () => {
   assert.match(applySql, /delete from user_responsible_customers\s+where user_id in \(select id from target\)/)
   assert.match(applySql, /union all select 1 from user_responsible_customers where user_id in \(select id from target\)/)
   assert.match(applySql, /delete from users/)
+  for (const retiredTable of [
+    'feishu_inventory_previews',
+    'inventory_import_previews',
+    'inventory_import_templates',
+    'shipment_schedule_previews',
+  ]) {
+    assert.doesNotMatch([summarySql, snapshotSql, applySql].join('\n'), new RegExp(`\\b${retiredTable}\\b`))
+  }
   for (const ownershipTable of [
     'user_permission_overrides',
     'user_responsible_customers',
-    'inventory_import_previews',
-    'inventory_import_templates',
     'inventory_snapshots',
     'feishu_bitable_settings',
     'feishu_bitable_sync_runs',
-    'feishu_inventory_previews',
     'feishu_inventory_source_previews',
     'feishu_inventory_settings',
     'shipment_import_mappings',
-    'shipment_schedule_previews',
     'shipment_schedule_snapshots',
     'shipments',
     'shortages',
     'alerts',
+    'plan_amplification_receipts',
+    'retired_model_audit',
     'platform_session_reauth_blocks',
   ]) {
     assert.match(snapshotSql, new RegExp(ownershipTable))
@@ -4988,6 +4992,17 @@ test('Stoka users FK contract is derived from the current Drizzle source schema'
 
   const currentContract = currentEntries.join('|')
   assert.equal(assertStokaUserReferenceContract(currentContract), true)
+  const retiredInventoryContract = [
+    ...currentEntries.filter((entry) => !entry.includes('plan_amplification_receipts.user_id')),
+    'public.feishu_inventory_previews.actor_id:NO:CASCADE',
+    'public.inventory_import_previews.actor_id:NO:CASCADE',
+    'public.inventory_import_templates.created_by:YES:NO ACTION',
+    'public.shipment_schedule_previews.actor_id:NO:CASCADE',
+  ].sort().join('|')
+  assert.throws(
+    () => assertStokaUserReferenceContract(retiredInventoryContract),
+    /schema changed outside the explicit account-erasure contract/i,
+  )
   assert.throws(
     () => assertStokaUserReferenceContract(
       `${currentContract}|public.future_records.approved_by:YES:NO ACTION`,
@@ -5008,17 +5023,15 @@ test('Stoka erasure summary is an executable complete-contract zero-residual gat
     'customer_plans_created_by',
     'feishu_bitable_settings_updated_by',
     'feishu_bitable_sync_runs_triggered_by',
-    'feishu_inventory_previews',
     'feishu_inventory_source_previews',
     'feishu_inventory_settings_updated_by',
-    'inventory_import_previews',
-    'inventory_import_templates_created_by',
     'inventory_snapshots_operator_id',
     'operation_logs',
+    'plan_amplification_receipts',
     'platform_session_reauth_blocks',
+    'retired_model_audit',
     'restore_jobs_requested_by',
     'shipment_import_mappings_updated_by',
-    'shipment_schedule_previews',
     'shipment_schedule_snapshots_confirmed_by',
     'shipments_inventory_entered_by',
     'shipments_inventory_reminder_notified_by',
@@ -5037,10 +5050,10 @@ test('Stoka erasure summary is an executable complete-contract zero-residual gat
     /residual ownership.*operation_logs/i,
   )
   for (const key of [
-    'feishu_inventory_previews',
     'feishu_inventory_source_previews',
     'feishu_inventory_settings_updated_by',
-    'shipment_schedule_previews',
+    'plan_amplification_receipts',
+    'retired_model_audit',
     'shipment_schedule_snapshots_confirmed_by',
     'user_responsible_customers',
   ]) {
@@ -5056,7 +5069,7 @@ test('Stoka erasure summary is an executable complete-contract zero-residual gat
   )
 })
 
-test('Stoka operation-log SQL scrubs nested name-only JSON without breaking quotes or backslashes', async () => {
+test('Stoka retained audit SQL scrubs nested identities and preserves unrelated evidence', async () => {
   const { DataType, newDb } = await import('pg-mem')
   const memory = newDb({ noAstCoverageCheck: true })
   const temporaryFunctions = memory.createSchema('pg_temp')
@@ -5140,6 +5153,11 @@ test('Stoka operation-log SQL scrubs nested name-only JSON without breaking quot
     create table operation_logs (
       id text primary key, user_id text, old_value jsonb, new_value jsonb, reason text
     );
+    create table retired_model_audit (
+      retirement_key text not null, source_table text not null,
+      source_record_id text not null, payload jsonb not null,
+      primary key (retirement_key, source_table, source_record_id)
+    );
   `)
   const { Pool } = memory.adapters.createPg()
   const pool = new Pool()
@@ -5170,8 +5188,29 @@ test('Stoka operation-log SQL scrubs nested name-only JSON without breaking quot
       new_value: null,
       reason: null,
     })
-
+    memory.public.getTable('retired_model_audit').insert({
+      retirement_key: 'stoka_inventory_model_v1',
+      source_table: 'inventory_snapshots',
+      source_record_id: 'snapshot-target',
+      payload: {
+        operator_id: 'stoka-target',
+        nested: { authUserId: targetAuthUserId, username, displayName },
+        quantity: '12.500',
+      },
+    })
+    const unrelatedPayload = {
+      operator_id: 'stoka-other',
+      nested: { authUserId: 'auth-user-other', username: 'other-user', displayName: '保留用户' },
+      quantity: '99.000',
+    }
+    memory.public.getTable('retired_model_audit').insert({
+      retirement_key: 'stoka_inventory_model_v1',
+      source_table: 'inventory_snapshots',
+      source_record_id: 'snapshot-other',
+      payload: unrelatedPayload,
+    })
     await pool.query(buildStokaOperationLogScrubSql())
+    await pool.query(buildStokaRetiredModelAuditScrubSql())
     const { rows } = await pool.query(
       'select id, user_id, old_value, new_value, reason from operation_logs order by id',
     )
@@ -5184,6 +5223,20 @@ test('Stoka operation-log SQL scrubs nested name-only JSON without breaking quot
     assert.equal(retained.includes(displayName), false)
     assert.equal(retained.includes(username), false)
     assert.equal(retained.includes('已删除账号'), true)
+    const audits = (await pool.query(
+      'select source_record_id, payload from retired_model_audit order by source_record_id',
+    )).rows
+    const targetAudit = audits.find((entry) => entry.source_record_id === 'snapshot-target')
+    const unrelatedAudit = audits.find((entry) => entry.source_record_id === 'snapshot-other')
+    const targetPayload = JSON.stringify(targetAudit.payload)
+    assert.equal(targetAudit.payload.quantity, '12.500')
+    assert.equal(targetPayload.includes(targetAuthUserId), false)
+    assert.equal(targetPayload.includes('stoka-target'), false)
+    assert.equal(targetPayload.includes(username), false)
+    assert.equal(targetPayload.includes(displayName), false)
+    assert.equal(targetPayload.includes(pseudonym), true)
+    assert.equal(targetPayload.includes('已删除账号'), true)
+    assert.deepEqual(unrelatedAudit.payload, unrelatedPayload)
   } finally {
     await pool.end()
   }

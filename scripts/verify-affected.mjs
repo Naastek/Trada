@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
+import { analyzeDependencyChanges } from './verification-dependencies.mjs'
+import { groupForFile, analyzeRootScripts, prototypeForFile, prototypes } from './verification-groups.mjs'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -47,12 +49,16 @@ export function loadAppManifest(root = repoRoot) {
   return JSON.parse(readFileSync(path.join(root, 'packages/shared/src/app-manifest.json'), 'utf8'))
 }
 
-export function classifyChangedFiles(inputFiles, manifest) {
+export function classifyChangedFiles(inputFiles, manifest, { dependencyContext } = {}) {
   const files = [...new Set(inputFiles.map(normalizeFile).filter(Boolean))].sort()
   const apps = new Set()
   const frontendApps = new Set()
   const backendApps = new Set()
   const reasons = new Set()
+  const groups = new Set()
+  const affectedPrototypes = new Set()
+  const expandedFiles = new Set(files)
+  const classifiedRootFiles = new Set()
   let hasSharedUi = false
   let hasFormdeskDomain = false
   let requiresFull = false
@@ -62,7 +68,39 @@ export function classifyChangedFiles(inputFiles, manifest) {
     { key: app.key, side: 'backend', workspace: `${app.backend.workspace}/` },
   ])
 
-  for (const file of files) {
+  if (files.some((file) => file === 'package.json' || file === 'package-lock.json') && dependencyContext) {
+    const dependencyResult = analyzeDependencyChanges({ ...dependencyContext, manifest })
+    const scriptAnalysis = analyzeRootScripts(dependencyContext.basePackage, dependencyContext.headPackage)
+    if (dependencyResult.safe && scriptAnalysis.unsafe.length === 0) {
+      for (const file of dependencyResult.files) expandedFiles.add(file)
+      for (const group of scriptAnalysis.groups) groups.add(group)
+      for (const reason of dependencyResult.reasons) reasons.add(reason)
+      // Dependency changes keep the dependency policy and graph gates even
+      // when there are no business consumers, e.g. metadata-only changes.
+      groups.add('tooling')
+      classifiedRootFiles.add('package.json')
+      classifiedRootFiles.add('package-lock.json')
+      reasons.add('root-config:dependency-and-script-analysis')
+    } else {
+      for (const reason of dependencyResult.reasons) reasons.add(reason)
+      for (const name of scriptAnalysis.unsafe) reasons.add(`root-script:requires-full:${name}`)
+    }
+  }
+
+  for (const file of [...expandedFiles].sort()) {
+    if (classifiedRootFiles.has(file)) continue
+    const group = groupForFile(file)
+    if (group) {
+      groups.add(group)
+      reasons.add(`group:${group}:${file}`)
+      continue
+    }
+    const prototype = prototypeForFile(file)
+    if (prototype) {
+      affectedPrototypes.add(prototype)
+      reasons.add(`prototype:${prototype}`)
+      continue
+    }
     if (isRootConfiguration(file) || fullVerificationRoots.some((root) => file.startsWith(root))) {
       // The ops directory also contains runbooks. Only its Markdown records
       // are lightweight; executable configs and tests remain full-scope.
@@ -114,7 +152,9 @@ export function classifyChangedFiles(inputFiles, manifest) {
       ? 'frontend'
       : apps.size > 0
         ? 'apps'
-        : 'docs'
+        : groups.size > 0 || affectedPrototypes.size > 0
+          ? 'checks'
+          : 'docs'
 
   return {
     scope,
@@ -123,6 +163,8 @@ export function classifyChangedFiles(inputFiles, manifest) {
     backendApps: [...backendApps].sort(),
     hasSharedUi,
     hasFormdeskDomain,
+    groups: [...groups].sort(),
+    prototypes: [...affectedPrototypes].sort(),
     files,
     reasons: [...reasons].sort(),
   }
@@ -189,9 +231,24 @@ function appWorkspaceVerificationCommands(app, { frontend, backend }) {
   return commands
 }
 
-export function createVerificationPlan(classification, manifest, { base = 'HEAD' } = {}) {
+export function createVerificationPlan(classification, manifest, { base = 'HEAD', availablePrototypes = [] } = {}) {
   const commands = [['git', ['diff', '--check', base]]]
   const copyGuard = ['node', ['--test', 'frontend/packages/ui/test/progressive-help.test.mjs']]
+  const groups = new Set(classification.groups ?? [])
+  const needsArchitecture = groups.has('tooling') || groups.has('ops')
+  const prototypeNames = selectedPrototypes(classification, availablePrototypes)
+  const appendAdditionalChecks = () => {
+    if (groups.has('ops') && classification.scope !== 'full') commands.push(npmRun('test:ops:core'))
+    // Preserve the existing environment switches and visible skips for Docker
+    // acceptance tests outside test:ops:core. Skips are not runtime proof.
+    const extraOpsTests = classification.files.filter((file) => [
+      'scripts/ops/app-release-containers.test.mjs',
+      'scripts/ops/app-release-maintenance.test.mjs',
+    ].includes(file))
+    if (extraOpsTests.length) commands.push(['node', ['--test', '--test-concurrency=1', ...extraOpsTests]])
+    for (const name of prototypeNames) commands.push(['node', ['scripts/verification-prototypes.mjs', name]])
+    return commands
+  }
 
   if (classification.scope === 'docs') {
     if (classification.files.some((file) => file === 'AGENTS.md'
@@ -201,10 +258,11 @@ export function createVerificationPlan(classification, manifest, { base = 'HEAD'
 
   if (classification.scope === 'full') {
     commands.push(npmRun('verify:full'))
-    return commands
+    return appendAdditionalChecks()
   }
 
   commands.push(npmRun('build:packages'))
+  if (needsArchitecture && classification.scope !== 'frontend') commands.push(...packageVerificationCommands())
 
   if (classification.scope === 'frontend') {
     const hasFormdeskDomain = classification.hasFormdeskDomain
@@ -226,7 +284,7 @@ export function createVerificationPlan(classification, manifest, { base = 'HEAD'
       if (!app) throw new Error(`Unknown app key in verification plan: ${key}`)
       commands.push(...appWorkspaceVerificationCommands(app, { frontend: false, backend: true }))
     }
-    return commands
+    return appendAdditionalChecks()
   }
 
   commands.push(npmRun('check:boundaries'))
@@ -255,7 +313,34 @@ export function createVerificationPlan(classification, manifest, { base = 'HEAD'
       backend: backendApps.has(key),
     }))
   }
-  return commands
+  return appendAdditionalChecks()
+}
+
+function selectedPrototypes(classification, availablePrototypes) {
+  return [...new Set([
+    ...(classification.prototypes ?? []),
+    ...(classification.scope === 'full' || classification.hasSharedUi || classification.groups?.includes('tooling') ? availablePrototypes : []),
+  ])].sort()
+}
+
+export function loadDependencyContext(base = 'HEAD', root = repoRoot) {
+  try {
+    const readBase = (file) => {
+      const result = spawnSync('git', ['show', `${base}:${file}`], { cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 })
+      if (result.status !== 0) throw new Error(`Cannot read base ${file}`)
+      return JSON.parse(result.stdout)
+    }
+    return {
+      baseLock: readBase('package-lock.json'),
+      headLock: JSON.parse(readFileSync(path.join(root, 'package-lock.json'), 'utf8')),
+      basePackage: readBase('package.json'),
+      headPackage: JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')),
+    }
+  } catch {
+    // Missing history, removed files, or malformed JSON cannot prove a narrow
+    // dependency scope. Retain the full path-based fallback.
+    return null
+  }
 }
 
 function gitLines(args, root = repoRoot) {
@@ -272,10 +357,13 @@ export function collectChangedFiles(base = 'HEAD', root = repoRoot) {
 }
 
 function parseArguments(argv, manifest) {
-  const options = { app: null, base: 'HEAD', dryRun: false }
+  const options = { app: null, base: 'HEAD', dryRun: false, json: false }
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index]
     if (argument === '--dry-run') {
+      options.dryRun = true
+    } else if (argument === '--json') {
+      options.json = true
       options.dryRun = true
     } else if (argument === '--base') {
       options.base = argv[++index]
@@ -345,12 +433,31 @@ export function executePlan(plan, {
 function main() {
   const manifest = loadAppManifest()
   const options = parseArguments(process.argv.slice(2), manifest)
+  const baseResult = spawnSync('git', ['rev-parse', '--verify', `${options.base}^{commit}`], { cwd: repoRoot, encoding: 'utf8' })
+  if (baseResult.status !== 0) throw new Error(`Invalid verification base: ${options.base}`)
+  // Resolve once: dependency reads and whitespace checks use the same base
+  // even when another session advances HEAD.
+  options.base = baseResult.stdout.trim()
   const classification = options.app
     ? createExplicitAppClassification(options.app)
-    : classifyChangedFiles(collectChangedFiles(options.base), manifest)
+    : classifyChangedFiles(collectChangedFiles(options.base), manifest, {
+      dependencyContext: loadDependencyContext(options.base),
+    })
+  const availablePrototypes = Object.entries(prototypes)
+    .filter(([, project]) => existsSync(path.join(repoRoot, project.config)))
+    .map(([name]) => name)
+  const plan = createVerificationPlan(classification, manifest, { base: options.base, availablePrototypes })
+  if (options.json) {
+    console.log(JSON.stringify({ base: options.base, ...classification, commands: plan }, null, 2))
+    return
+  }
 
   console.log(`Verification scope: ${classification.scope}`)
+  console.log(`Base: ${options.base}`)
   if (classification.apps.length > 0) console.log(`Apps: ${classification.apps.join(', ')}`)
+  if (classification.groups?.length) console.log(`Check groups: ${classification.groups.join(', ')}`)
+  const prototypeNames = selectedPrototypes(classification, availablePrototypes)
+  if (prototypeNames.length) console.log(`Prototypes: ${prototypeNames.join(', ')}`)
   if (classification.reasons.length > 0) console.log(`Reasons: ${classification.reasons.join(', ')}`)
 
   if (!options.app && classification.files.length === 0) {
@@ -358,7 +465,6 @@ function main() {
     return
   }
 
-  const plan = createVerificationPlan(classification, manifest, { base: options.base })
   if (options.dryRun) {
     console.log('\nPlanned commands:')
     for (const command of plan) console.log(`- ${displayCommand(command)}`)

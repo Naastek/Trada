@@ -113,21 +113,31 @@ export function InvoicePdfReview({ amountCents, category, infoBandText = '', ite
 
   useEffect(() => {
     let cancelled = false
+    const controller = new AbortController()
     let loadingTask: ReturnType<(typeof import('pdfjs-dist'))['getDocument']> | undefined
     setPageSet({ sourceUrl: url, pages: [] })
     setRenderedPages(new Set())
     setError('')
     onStatusChange('loading')
     void import('pdfjs-dist').then(async ({ getDocument, GlobalWorkerOptions, Util }) => {
+      if (cancelled) return
       GlobalWorkerOptions.workerSrc = pdfWorkerUrl
-      const response = await fetch(url, { credentials: 'include' })
+      const response = await fetch(url, { credentials: 'include', signal: controller.signal })
+      if (cancelled) return
       if (!response.ok) throw new Error('PDF preview request failed')
-      loadingTask = getDocument({ data: await response.arrayBuffer() })
+      const data = await response.arrayBuffer()
+      if (cancelled) return
+      loadingTask = getDocument({ data })
       const nextDocument = await loadingTask.promise
       if (cancelled) return
       if (nextDocument.numPages > MAX_VISUAL_REVIEW_PAGES) throw new Error(`PDF 超过 ${MAX_VISUAL_REVIEW_PAGES} 页，请拆分后重新上传再提交。`)
       const prepared: RenderPage[] = []
-      for (let pageNumber = 1; pageNumber <= nextDocument.numPages; pageNumber += 1) prepared.push(await preparePage(await nextDocument.getPage(pageNumber), terms, amountTerms, Util))
+      for (let pageNumber = 1; pageNumber <= nextDocument.numPages; pageNumber += 1) {
+        if (cancelled) return
+        const page = await nextDocument.getPage(pageNumber)
+        if (cancelled) return
+        prepared.push(await preparePage(page, terms, amountTerms, Util))
+      }
       if (!cancelled) setPageSet({ sourceUrl: url, pages: prepared })
     }).catch((cause: unknown) => {
       if (!cancelled) {
@@ -137,6 +147,7 @@ export function InvoicePdfReview({ amountCents, category, infoBandText = '', ite
     })
     return () => {
       cancelled = true
+      controller.abort()
       void loadingTask?.destroy()
     }
   }, [amountTerms, onStatusChange, retryRevision, terms, url])

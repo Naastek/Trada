@@ -2,14 +2,6 @@ export type ParsedBusinessInput<T> =
   | { ok: true; value: T }
   | { ok: false; message: string }
 
-export function parseSupplyCycleDayText(rawValue: string): ParsedBusinessInput<number> {
-  const parsed = /^(0|[1-9]\d*)$/.test(rawValue) ? Number(rawValue) : Number.NaN
-  if (!Number.isInteger(parsed) || parsed < 0 || parsed > 365) {
-    return { ok: false, message: '必须是 0-365 的整数' }
-  }
-  return { ok: true, value: parsed }
-}
-
 export function parseNumeric12Scale3Text(
   rawValue: string,
   label: string,
@@ -50,11 +42,11 @@ export function parseNumeric6Scale2Text(
   return { ok: true, value: normalized }
 }
 
-export function parsePlanningBufferPercentText(rawValue: string): ParsedBusinessInput<string> {
-  const parsed = parseNumeric6Scale2Text(rawValue, '预留库存百分比')
+export function parsePlanAmplificationPercentText(rawValue: string): ParsedBusinessInput<string> {
+  const parsed = parseNumeric6Scale2Text(rawValue, '计划放大比例')
   if (!parsed.ok) return parsed
   if (Number(parsed.value) < 100) {
-    return { ok: false, message: '预留库存百分比不能小于 100.00' }
+    return { ok: false, message: '计划放大比例不能小于 100.00' }
   }
   return parsed
 }

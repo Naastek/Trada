@@ -524,7 +524,7 @@ async function loadPersonalCoverageData(pool: Queryable, options: LoadCoverageDa
   projection.inputs.invalidCustomerPlanSplits.forEach((row) => addAlert({
     alert_type: 'master_data_invalid', risk_level: 'P1',
     customer_id: row.customer_id, warehouse_id: row.warehouse_id, product_id: row.product_id,
-    affected_qty_ton: row.buffered_qty_ton, affected_date: row.plan_start_date,
+    affected_qty_ton: row.split_qty_ton, affected_date: row.plan_start_date,
     reason: row.invalid_reason, suggested_action: '修正计划仓库或客户供应产品后系统会自动刷新计算',
     customer_name: customerName(row.customer_id), warehouse_name: warehouseName(row.warehouse_id), product_name: productName(row.product_id),
   }))

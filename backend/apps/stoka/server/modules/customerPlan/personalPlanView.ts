@@ -4,7 +4,7 @@ import type { NextFunction, Request, Response } from 'express'
 import { HttpError } from '../../shared/errors.js'
 import type { Queryable } from '../../shared/types.js'
 import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
-import { planningBufferPercent } from '../shared/inputValidation.js'
+import { planAmplificationPercent } from '../shared/inputValidation.js'
 
 export const PERSONAL_PLAN_VIEW_HEADER = 'X-Stoka-Plan-View'
 export const PERSONAL_PLAN_VIEW_TTL_MS = 30 * 60_000
@@ -228,7 +228,7 @@ function publishedSettings(value: unknown): ReadonlyMap<string, string> {
       })
     }
     try {
-      settings.set(planId, planningBufferPercent(percentage, '已推送的计划放大比例'))
+      settings.set(planId, planAmplificationPercent(percentage, '已推送的计划放大比例'))
     } catch {
       throw new HttpError(500, '全员计划放大设置异常，请联系管理员核对', {
         code: 'STOKA_PLAN_AMPLIFICATION_PUBLICATION_INVALID',

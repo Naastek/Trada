@@ -6,6 +6,9 @@ import { DynamicInventoryPanel } from './DynamicInventoryPanel'
 import { InventoryPage } from '../entry/InventoryPage'
 import { addInventoryDays, inventoryBusinessDate, inventoryTimestamp, inventoryPeriods, periodBalance, readDynamicState, type DynamicInventoryResponse } from './dynamicInventory'
 
+vi.mock('./InventoryChart', () => ({ InventoryChart: ({ warehouse }: { warehouse: { name: string; points: { balanceQtyTon: number | null }[] } }) =>
+  warehouse.points.some((point) => point.balanceQtyTon !== null) ? <div role="img" aria-label={`${warehouse.name}预计库存走势图`} /> : <div>库存资料待确认</div> }))
+
 const today = '2026-09-07'
 const data: AppData = {
   ...emptyData,
@@ -23,7 +26,7 @@ function fixture(): DynamicInventoryResponse {
     transitSnapshot: { snapshotDate: today, confirmedAt: `${today}T03:00:00Z` },
     warehouses: [
       { warehouseId: 'WH-A', name: '上海仓', inventoryDate: addInventoryDays(today, -1), projectionStartDate: today, inventoryUpdatedAt: `${today}T02:00:00Z`, openingQtyTon: 10, warning: null, points },
-      { warehouseId: 'WH-B', name: '青岛仓', inventoryDate: null, inventoryUpdatedAt: null, openingQtyTon: null, warning: '尚未提供库存基准', points: points.map((point) => ({ ...point, openingQtyTon: null, balanceQtyTon: null, events: [] })) },
+      { warehouseId: 'WH-B', name: '青岛仓', inventoryDate: null, inventoryUpdatedAt: null, openingQtyTon: null, warning: '尚未提供库存有效日期', points: points.map((point) => ({ ...point, openingQtyTon: null, balanceQtyTon: null, events: [] })) },
     ],
   }
 }
@@ -104,16 +107,62 @@ describe('动态库存', () => {
     await act(async () => { resolveOld(response(stale)) })
     expect(screen.queryByText(/旧响应仓库/)).not.toBeInTheDocument()
   })
-  it('exposes the dynamic inventory disclosure only with explicit permission and closes it for a revoked grant', async () => {
+  it('restores the forecast tab from URL and falls back when permission is revoked', async () => {
     window.history.replaceState({}, '', '/?view=inventory&invView=dynamic&keep=yes')
     installFetch()
     const view = render(<InventoryPage data={data} reload={async () => {}} canReadDynamicInventory canEdit={false} canReadTransit={false} />)
-    fireEvent.click(screen.getByRole('button', { name: '查看库存动态' }))
+    expect(screen.getByRole('tab', { name: '库存预测' })).toHaveAttribute('aria-selected', 'true')
     await screen.findByRole('slider')
     view.rerender(<InventoryPage data={data} reload={async () => {}} canReadDynamicInventory={false} canEdit={false} canReadTransit={false} />)
-    expect(screen.queryByRole('button', { name: '查看库存动态' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: '库存预测' })).not.toBeInTheDocument()
     expect(screen.queryByRole('slider')).not.toBeInTheDocument()
+    expect(window.location.search).toContain('invView=snapshot')
     expect(window.location.search).toContain('keep=yes')
+  })
+  it('forwards the global model and isolates the forecast from inventory and transit tables', async () => {
+    const fetch = installFetch()
+    const view = render(<InventoryPage data={data} reload={async () => {}} canReadDynamicInventory planModel="daily_linear" />)
+    expect(screen.getByRole('table', { name: '库存表' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: '库存预测' }))
+    const table = await screen.findByRole('table', { name: '各仓动态库存表' })
+    expect(screen.queryByRole('table', { name: '库存表' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '周度到港' })).not.toBeInTheDocument()
+    expect(within(table).queryByRole('columnheader', { name: '数据说明' })).not.toBeInTheDocument()
+    expect(within(table).getByRole('row', { name: /青岛仓/ })).toHaveTextContent('资料待确认')
+    fireEvent.click(screen.getByRole('button', { name: '青岛仓库存状态说明' }))
+    expect(screen.getByRole('tooltip')).toHaveTextContent('尚未提供库存有效日期')
+    expect(fetch.mock.calls.some(([url]) => String(url).includes('planModel=daily_linear'))).toBe(true)
+    fireEvent.change(screen.getByRole('slider'), { target: { value: '6' } })
+    view.rerender(<InventoryPage data={data} reload={async () => {}} canReadDynamicInventory planModel="iso_week_linear" />)
+    await screen.findByRole('table', { name: '各仓动态库存表' })
+    expect(fetch.mock.calls.some(([url]) => String(url).includes('planModel=iso_week_linear'))).toBe(true)
+    expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', '2026-09-13')
+    fireEvent.click(screen.getByRole('tab', { name: '库存与船期' }))
+    expect(screen.queryByRole('slider')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: '库存预测' }))
+    await screen.findByRole('slider')
+    expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', '2026-09-13')
+    expect(window.location.search).toContain('keep=yes')
+    expect(window.location.hash).toBe('#anchor')
+  })
+  it('restores forecast navigation after remount and handles browser history and invalid tabs', async () => {
+    window.history.replaceState({}, '', '/?view=inventory&invView=dynamic&diSku=SKU-A&diWh=WH-B&diDate=2026-09-13&diMode=week&keep=yes#anchor')
+    installFetch()
+    const view = render(<InventoryPage data={data} reload={async () => {}} canReadDynamicInventory />)
+    await screen.findByRole('table', { name: '各仓动态库存表' })
+    expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', '2026-09-13')
+    view.unmount()
+    render(<InventoryPage data={data} reload={async () => {}} canReadDynamicInventory />)
+    await screen.findByRole('table', { name: '各仓动态库存表' })
+    expect(screen.getByRole('tab', { name: '库存预测' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('button', { name: '按周表格' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('heading', { name: '青岛仓 · 库存走势与变动' })).toBeInTheDocument()
+    act(() => {
+      window.history.replaceState({}, '', '/?view=inventory&invView=invalid&keep=yes#anchor')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    expect(screen.getByRole('tab', { name: '库存与船期' })).toHaveAttribute('aria-selected', 'true')
+    expect(window.location.search).toContain('invView=snapshot')
   })
   it('keeps unknown arrivals and dependent balances unknown when the current transit snapshot is absent', async () => {
     const value = fixture()
@@ -135,7 +184,7 @@ describe('动态库存', () => {
     expect(await screen.findByText('今天的期初是估算值')).toBeInTheDocument()
     const explanation = screen.getByLabelText('今日起点推演依据')
     expect(explanation).toHaveTextContent('2026-09-03 至 2026-09-06')
-    expect(explanation).toHaveTextContent('库存基准 100 ＋ 期间到货 30 − 期间订单 20 − 期间剩余计划 0 ＝ 今天预计期初 110 吨')
+    expect(explanation).toHaveTextContent('日终库存 100 ＋ 期间到货 30 − 期间订单 20 − 期间剩余计划 0 ＝ 今天预计期初 110 吨')
   })
   it('labels a restricted customer projection as incomplete warehouse demand', async () => {
     const value = fixture(); value.scoped = true
@@ -151,19 +200,19 @@ describe('动态库存', () => {
     installFetch(value)
     render(<DynamicInventoryPanel data={data} />)
     const table = await screen.findByRole('table', { name: '各仓动态库存表' })
-    expect(within(table).getByRole('row', { name: /上海仓/ })).toHaveTextContent('日终盘点可用基准')
-    expect(screen.getByText(/2026-09-07 日终盘点可用基准：/)).toHaveTextContent('从 2026-09-08 起计算变动')
+    expect(within(table).getByRole('row', { name: /上海仓/ })).toHaveTextContent('日终盘点库存')
+    expect(screen.getByText(/2026-09-07 日终盘点库存：/)).toHaveTextContent('从 2026-09-08 起计算变动')
     expect(screen.getByText(/日终盘点基线：2026-09-07/)).toHaveTextContent('预测起算日：2026-09-08')
     expect(screen.getByRole('table', { name: '所选日期变动明细' })).not.toHaveTextContent('订单 A')
     fireEvent.change(screen.getByRole('slider'), { target: { value: '1' } })
-    expect(screen.queryByText(/2026-09-07 日终盘点可用基准：/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/2026-09-07 日终盘点库存：/)).not.toBeInTheDocument()
   })
   it('does not invent an intervening replay interval for yesterday’s closing inventory', async () => {
     const value = fixture()
     Object.assign(value.warehouses[0], { carriedInEstimate: true, rollforwardOpeningQtyTon: 10, rollforwardInboundQtyTon: 0, rollforwardOrderQtyTon: 0, rollforwardPlanQtyTon: 0 })
     installFetch(value)
     render(<DynamicInventoryPanel data={data} />)
-    expect(await screen.findByText('今天期初承接昨日盘点可用量')).toBeInTheDocument()
+    expect(await screen.findByText('今天期初承接昨日盘点库存')).toBeInTheDocument()
     expect(screen.getByLabelText('今日起点推演依据')).not.toHaveTextContent('2026-09-07 至 2026-09-06')
   })
 })

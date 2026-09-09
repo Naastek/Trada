@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { QueryResult, QueryResultRow } from 'pg'
 import type { Queryable, TransactionCapable, TransactionClient } from '../../server/shared/types'
-import { adjustInventoryOnHand, deleteInventories, deleteInventory, updateInventory, upsertInventory } from '../../server/modules/inventory/inventoryService'
+import { upsertInventory } from '../../server/modules/inventory/inventoryService'
 import { createSeededTestApp } from '../fixtures/testApp'
 
 type TestPool = Queryable & TransactionCapable
@@ -24,11 +24,7 @@ function createAuditFailingPool() {
     warehouse_id: 'WH-AUDIT-TXN',
     product_id: 'SKU-AUDIT-TXN',
     on_hand_qty_ton: '10.000',
-    available_qty_ton: '10.000',
-    allocated_qty_ton: '0.000',
-    frozen_qty_ton: '0.000',
-    safety_stock_qty_ton: '0.000',
-    expiry_date: null,
+
     balance_date: '2026-06-01',
     update_source: 'manual',
     status: 'normal',
@@ -93,137 +89,14 @@ function createAuditFailingPool() {
   return { events, pool }
 }
 
-function createBulkDeleteLockOrderPool() {
-  const rows = [
-    { id: 'INV-Z', warehouse_id: 'WH-Z', product_id: 'SKU-A' },
-    { id: 'INV-A', warehouse_id: 'WH-A', product_id: 'SKU-Z' },
-    { id: 'INV-B', warehouse_id: 'WH-A', product_id: 'SKU-A' },
-  ].map((row) => ({
-    ...row,
-    on_hand_qty_ton: '10.000',
-    allocated_qty_ton: '0.000',
-    frozen_qty_ton: '0.000',
-    safety_stock_qty_ton: '0.000',
-    expiry_date: null,
-    balance_date: '2026-06-01',
-    update_source: 'manual',
-    status: 'normal',
-  }))
-  const events: Array<{ text: string; values: unknown[] }> = []
-
-  async function runQuery<T extends QueryResultRow>(text: string, values: unknown[] = []): Promise<QueryResult<T>> {
-    const normalized = text.replace(/\s+/g, ' ').trim()
-    events.push({ text: normalized, values })
-    if (['begin', 'commit', 'rollback'].includes(normalized)) return queryResult<T>()
-    if (normalized.startsWith('select id, warehouse_id, product_id from inventories where id in')) {
-      return queryResult(rows.map(({ id, warehouse_id, product_id }) => ({ id, warehouse_id, product_id })) as T[])
-    }
-    if (normalized.startsWith('select pg_advisory_xact_lock')) return queryResult<T>()
-    if (normalized.startsWith('select * from inventories where id = $1 for update')) {
-      return queryResult(rows.filter((row) => row.id === values[0]) as T[])
-    }
-    if (
-      normalized.startsWith('insert into inventory_snapshots')
-      || normalized.startsWith('delete from inventories')
-      || normalized.startsWith('insert into operation_logs')
-    ) {
-      return queryResult<T>([], 1)
-    }
-    throw new Error(`unexpected query: ${normalized}`)
-  }
-
-  const pool: TestPool = {
-    query: <T extends QueryResultRow = QueryResultRow>(text: string, values?: unknown[]) => runQuery<T>(text, values),
-    async connect(): Promise<TransactionClient> {
-      return {
-        query: <T extends QueryResultRow = QueryResultRow>(text: string, values?: unknown[]) => runQuery<T>(text, values),
-        release: () => undefined,
-      }
-    },
-  }
-  return { events, pool }
-}
-
-function createDeltaPool() {
-  const events: string[] = []
-  const inventoryRow = {
-    id: 'INV-DELTA-TXN',
-    warehouse_id: 'WH-DELTA-TXN',
-    product_id: 'SKU-DELTA-TXN',
-    on_hand_qty_ton: '10.000',
-    available_qty_ton: '10.000',
-    allocated_qty_ton: '2.000',
-    frozen_qty_ton: '1.000',
-    safety_stock_qty_ton: '0.500',
-    expiry_date: null,
-    balance_date: '2026-06-01',
-    update_source: 'manual',
-    status: 'normal',
-  }
-
-  async function runQuery<T extends QueryResultRow>(
-    target: 'pool' | 'client',
-    text: string,
-  ): Promise<QueryResult<T>> {
-    const normalized = text.replace(/\s+/g, ' ').trim()
-    events.push(`${target}:${normalized}`)
-
-    if (['begin', 'commit', 'rollback'].includes(normalized)) {
-      return queryResult<T>()
-    }
-    if (normalized.startsWith('select pg_advisory_xact_lock')) {
-      return queryResult<T>()
-    }
-    if (normalized.startsWith('select 1 from warehouses where id = $1')) {
-      return queryResult([{ exists: 1 }] as T[], 1)
-    }
-    if (normalized.startsWith('select box_weight_kg from products where id = $1')) {
-      return queryResult([{ box_weight_kg: '16' }] as unknown as T[], 1)
-    }
-    if (
-      normalized.startsWith('select id, warehouse_id, product_id, on_hand_qty_ton') &&
-      normalized.includes('for update')
-    ) {
-      return queryResult([inventoryRow] as T[])
-    }
-    if (
-      normalized.startsWith('insert into inventories') ||
-      normalized.startsWith('insert into inventory_snapshots')
-    ) {
-      return queryResult<T>([], 1)
-    }
-
-    throw new Error(`unexpected query: ${normalized}`)
-  }
-
-  const pool: TestPool = {
-    query: <T extends QueryResultRow = QueryResultRow>(text: string) => runQuery<T>('pool', text),
-    async connect(): Promise<TransactionClient> {
-      const client: TransactionClient = {
-        query: <T extends QueryResultRow = QueryResultRow>(text: string) => runQuery<T>('client', text),
-        release: () => {
-          events.push('client:release')
-        },
-      }
-      return client
-    },
-  }
-
-  return { events, pool }
-}
-
-function createConcurrentNewPairDeltaPool() {
+function createConcurrentNewPairPool() {
   const events: string[] = []
   const inventories: Array<{
     id: string
     warehouse_id: string
     product_id: string
     on_hand_qty_ton: string
-    available_qty_ton: string
-    allocated_qty_ton: string
-    frozen_qty_ton: string
-    safety_stock_qty_ton: string
-    expiry_date: string | null
+
     balance_date: string | null
     update_source: string
     status: string
@@ -296,11 +169,6 @@ function createConcurrentNewPairDeltaPool() {
         warehouseId,
         productId,
         onHandQtyTon,
-        availableQtyTon,
-        allocatedQtyTon,
-        frozenQtyTon,
-        safetyStockQtyTon,
-        expiryDate,
         balanceDate,
         updateSource,
         status,
@@ -311,11 +179,7 @@ function createConcurrentNewPairDeltaPool() {
         warehouse_id: warehouseId,
         product_id: productId,
         on_hand_qty_ton: onHandQtyTon,
-        available_qty_ton: availableQtyTon,
-        allocated_qty_ton: allocatedQtyTon,
-        frozen_qty_ton: frozenQtyTon,
-        safety_stock_qty_ton: safetyStockQtyTon,
-        expiry_date: expiryDate,
+
         balance_date: balanceDate,
         update_source: updateSource,
         status,
@@ -360,7 +224,8 @@ describe('inventory audit transactions', () => {
   it('keeps inventory updates, snapshots and operation logs in one rollbackable transaction', async () => {
     const { events, pool } = createAuditFailingPool()
 
-    await expect(updateInventory(pool, 'USER-ADMIN', 'INV-AUDIT-TXN', {
+    await expect(upsertInventory(pool, 'USER-ADMIN', {
+      id: 'INV-AUDIT-TXN', warehouseId: 'WH-AUDIT-TXN', productId: 'SKU-AUDIT-TXN',
       onHandQtyTon: 25,
       balanceDate: '2026-06-02',
     })).rejects.toThrow('audit log unavailable')
@@ -374,119 +239,18 @@ describe('inventory audit transactions', () => {
     expect(events.some((event) => event.startsWith('pool:insert into operation_logs'))).toBe(false)
   })
 
-  it('keeps inventory deletion and operation logs in one rollbackable transaction', async () => {
-    const { events, pool } = createAuditFailingPool()
-
-    await expect(deleteInventory(pool, 'USER-ADMIN', 'INV-AUDIT-TXN')).rejects.toThrow('audit log unavailable')
-
-    expect(events).toContain('client:begin')
-    expect(events).toContain('client:rollback')
-    expect(events).toContain('client:release')
-    expect(events).not.toContain('client:commit')
-    expect(events.some((event) => event.startsWith('pool:delete from inventories'))).toBe(false)
-    expect(events.some((event) => event.startsWith('pool:insert into operation_logs'))).toBe(false)
-    expect(events.findIndex((event) => event.includes('select pg_advisory_xact_lock'))).toBeLessThan(
-      events.findIndex((event) => event.includes('select * from inventories where id = $1 for update')),
-    )
-  })
-
-  it('locks every inventory bucket before rows and uses one stable order for bulk deletion', async () => {
-    const { events, pool } = createBulkDeleteLockOrderPool()
-
-    await expect(deleteInventories(pool, 'USER-ADMIN', ['INV-Z', 'INV-A', 'INV-B'])).resolves.toHaveLength(3)
-
-    const advisoryLocks = events.filter((event) => event.text.startsWith('select pg_advisory_xact_lock'))
-    expect(advisoryLocks.map((event) => event.values)).toEqual([
-      ['WH-A', 'SKU-A'],
-      ['WH-A', 'SKU-Z'],
-      ['WH-Z', 'SKU-A'],
-    ])
-    const lastAdvisoryLockIndex = events.findLastIndex((event) => event.text.startsWith('select pg_advisory_xact_lock'))
-    const firstRowLockIndex = events.findIndex((event) => event.text.startsWith('select * from inventories where id = $1 for update'))
-    expect(lastAdvisoryLockIndex).toBeLessThan(firstRowLockIndex)
-    expect(events
-      .filter((event) => event.text.startsWith('select * from inventories where id = $1 for update'))
-      .map((event) => event.values[0])).toEqual(['INV-B', 'INV-A', 'INV-Z'])
-  })
-
-  it('locks the current inventory row before applying a shipment inventory delta', async () => {
-    const { events, pool } = createDeltaPool()
-
-    await expect(adjustInventoryOnHand(pool, 'USER-ADMIN', {
-      warehouseId: 'WH-DELTA-TXN',
-      productId: 'SKU-DELTA-TXN',
-      deltaQtyTon: 5,
-      source: 'shipment:SHIP-DELTA-TXN',
-      balanceDate: '2026-06-02',
-    })).resolves.toMatchObject({
-      id: 'INV-DELTA-TXN',
-      onHandQtyTon: '15.000',
-      updateSource: 'shipment:SHIP-DELTA-TXN',
-    })
-
-    const lockIndex = events.findIndex((event) =>
-      event.startsWith('client:select id, warehouse_id, product_id, on_hand_qty_ton') &&
-      event.includes('for update'),
-    )
-    const writeIndex = events.findIndex((event) => event.startsWith('client:insert into inventories'))
-    expect(lockIndex).toBeGreaterThan(-1)
-    expect(writeIndex).toBeGreaterThan(lockIndex)
-    expect(events).toContain('client:commit')
-    expect(events).toContain('client:release')
-  })
-
-  it('serializes concurrent shipment inventory deltas for a brand-new warehouse and SKU', async () => {
-    const { events, inventories, pool } = createConcurrentNewPairDeltaPool()
-
+  it('serializes source updates for a new warehouse and SKU without creating duplicate current balances', async () => {
+    const { events, inventories, pool } = createConcurrentNewPairPool()
+    const input = { warehouseId: 'WH-NEW-PAIR', productId: 'SKU-NEW-PAIR', balanceDate: '2026-06-02',
+      updateSource: 'feishu_sheets', sourceSnapshotId: 'SOURCE-BATCH' }
     const [first, second] = await Promise.all([
-      adjustInventoryOnHand(pool, 'USER-ADMIN', {
-        warehouseId: 'WH-NEW-PAIR',
-        productId: 'SKU-NEW-PAIR',
-        deltaQtyTon: 10,
-        source: 'shipment:SHIP-NEW-PAIR-A',
-        balanceDate: '2026-06-02',
-      }),
-      adjustInventoryOnHand(pool, 'USER-ADMIN', {
-        warehouseId: 'WH-NEW-PAIR',
-        productId: 'SKU-NEW-PAIR',
-        deltaQtyTon: 15,
-        source: 'shipment:SHIP-NEW-PAIR-B',
-        balanceDate: '2026-06-02',
-      }),
+      upsertInventory(pool, 'USER-ADMIN', { ...input, onHandQtyTon: 10 }, { skipOperationLog: true }),
+      upsertInventory(pool, 'USER-ADMIN', { ...input, onHandQtyTon: 20 }, { skipOperationLog: true }),
     ])
-
-    expect(first).toMatchObject({ onHandQtyTon: '10.000' })
-    expect(second).toMatchObject({ onHandQtyTon: '25.000' })
+    expect(first.id).toBe(second.id)
     expect(inventories).toHaveLength(1)
-    expect(inventories[0]).toMatchObject({
-      warehouse_id: 'WH-NEW-PAIR',
-      product_id: 'SKU-NEW-PAIR',
-      on_hand_qty_ton: '25.000',
-      update_source: 'shipment:SHIP-NEW-PAIR-B',
-    })
-    expect(events.filter((event) => event.includes('select pg_advisory_xact_lock'))).toHaveLength(2)
-  })
-})
-
-describe('inventory current bucket persistence integrity', () => {
-  it('computes available inventory in exact scale-3 units', async () => {
-    const { pool } = await createSeededTestApp()
-    const base = { warehouseId: 'WH-001', productId: 'SKU-001', balanceDate: '2026-06-01' }
-    const exactZero = await upsertInventory(pool, 'USER-ADMIN', {
-      ...base, id: 'INV-EXACT-SCALE3', onHandQtyTon: '0.300', allocatedQtyTon: '0.100', frozenQtyTon: '0.200', safetyStockQtyTon: '0.000',
-    })
-    expect(exactZero.availableQtyTon).toBe('0.000')
-    await expect(upsertInventory(pool, 'USER-ADMIN', {
-      ...base, id: 'INV-EXACT-NEGATIVE', onHandQtyTon: '0.299', allocatedQtyTon: '0.100', frozenQtyTon: '0.200', safetyStockQtyTon: '0.000',
-    })).rejects.toMatchObject({ status: 400, message: '可用库存不能小于 0' })
-  })
-
-  it('rejects values outside non-negative numeric(12,3) boundaries at persistence', async () => {
-    const { pool } = await createSeededTestApp()
-    const base = { warehouseId: 'WH-001', productId: 'SKU-001', balanceDate: '2026-06-01' }
-    for (const onHandQtyTon of ['1.0001', '1000000000', '-0.001']) {
-      await expect(upsertInventory(pool, 'USER-ADMIN', { ...base, onHandQtyTon })).rejects.toMatchObject({status: 400})
-    }
+    expect(inventories[0].on_hand_qty_ton).toBe('20.000')
+    expect(events.filter((event) => event.endsWith(':commit'))).toHaveLength(2)
   })
 
   it('reuses the normal warehouse and product identity when an adapter omits an id', async () => {

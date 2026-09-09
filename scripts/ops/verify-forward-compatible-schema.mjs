@@ -1738,6 +1738,16 @@ function verifySqliteSources(previousRoot, releaseRoot) {
   return added
 }
 
+export function verifyForwardCompatibleSqliteSchema(previousRoot, releaseRoot) {
+  if (!previousRoot || !releaseRoot) {
+    throw new Error('Forward-compatible SQLite schema gate requires previous and release roots')
+  }
+  return {
+    compatibility: 'forward-only-additive-sqlite',
+    additions: verifySqliteSources(previousRoot, releaseRoot),
+  }
+}
+
 function migrationFiles(root) {
   const directory = path.join(root, 'backend/apps/stoka/drizzle')
   if (!existsSync(directory)) {
@@ -1866,7 +1876,7 @@ export function verifyForwardCompatibleSchema(previousRoot, releaseRoot) {
     throw new Error('Forward-compatible schema gate requires previous and release roots')
   }
   const additions = [
-    ...verifySqliteSources(previousRoot, releaseRoot),
+    ...verifyForwardCompatibleSqliteSchema(previousRoot, releaseRoot).additions,
     ...verifyStokaMigrations(previousRoot, releaseRoot),
   ]
   return {

@@ -67,7 +67,7 @@ const overviewResponse = {
       productLabels: ['土维艺起酥油'],
       acceptedCoverageProductIds: ['SKU-001'],
       acceptedCoverageProductLabels: ['土维艺起酥油'],
-      currentAvailableQtyTon: '20.000',
+      currentInventoryQtyTon: '20.000',
       futureInboundQtyTon: '0.000',
       currentShortageQtyTon: '40.000',
       futureShortageQtyTon: '0.000',
@@ -99,7 +99,7 @@ const overviewResponse = {
       productLabels: ['稀奶油'],
       acceptedCoverageProductIds: ['SKU-002'],
       acceptedCoverageProductLabels: ['稀奶油'],
-      currentAvailableQtyTon: '80.000',
+      currentInventoryQtyTon: '80.000',
       futureInboundQtyTon: '0.000',
       currentShortageQtyTon: '0.000',
       futureShortageQtyTon: '25.000',
@@ -131,11 +131,7 @@ const overviewResponse = {
       productCode: 'SKU-001',
       productName: '土维艺起酥油',
       productFamily: '起酥油',
-      currentOnHandQtyTon: '20.000',
-      currentAvailableQtyTon: '20.000',
-      currentAllocatedQtyTon: '0.000',
-      frozenQtyTon: '0.000',
-      safetyStockQtyTon: '0.000',
+      currentInventoryQtyTon: '20.000',
       futureInboundQtyTon: '0.000',
       currentShortageQtyTon: '40.000',
       futureShortageQtyTon: '0.000',
@@ -164,11 +160,7 @@ const overviewResponse = {
       productCode: 'SKU-002',
       productName: '稀奶油',
       productFamily: '奶油',
-      currentOnHandQtyTon: '80.000',
-      currentAvailableQtyTon: '80.000',
-      currentAllocatedQtyTon: '0.000',
-      frozenQtyTon: '0.000',
-      safetyStockQtyTon: '0.000',
+      currentInventoryQtyTon: '80.000',
       futureInboundQtyTon: '0.000',
       currentShortageQtyTon: '0.000',
       futureShortageQtyTon: '25.000',
@@ -420,6 +412,25 @@ describe('WarehouseInventoryPage', () => {
     expect(within(skuPanel).getByRole('row', { name: /预测待确认.*南沙仓.*土维艺起酥油.*待确认.*待确认.*待确认/ })).toHaveClass('table-row--risk-neutral')
     expect(screen.getByRole('button', { name: '预测待确认' })).toBeInTheDocument()
     expect(screen.queryByText('不断货')).not.toBeInTheDocument()
+  })
+
+  it('marks missing current inventory as pending instead of displaying zero', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({
+      ...overviewResponse,
+      pools: [{ ...overviewResponse.pools[0], currentInventoryQtyTon: null }],
+      rows: [{ ...overviewResponse.rows[0], currentInventoryQtyTon: null }],
+    }))
+
+    render(<WarehouseInventoryPage />)
+
+    const poolPanel = (await screen.findByRole('heading', { name: '仓库产品池风险' })).closest('section') as HTMLElement
+    const skuPanel = screen.getByRole('heading', { name: 'SKU 明细追溯' }).closest('section') as HTMLElement
+    const poolRow = within(poolPanel).getByRole('row', { name: /南沙仓.*起酥油.*待确认/ }) as HTMLTableRowElement
+    const skuRow = within(skuPanel).getByRole('row', { name: /南沙仓.*土维艺起酥油.*待确认/ }) as HTMLTableRowElement
+    expect(poolRow.cells[3]).toHaveTextContent('待确认')
+    expect(poolRow.cells[3]).not.toHaveTextContent('0 吨')
+    expect(skuRow.cells[3]).toHaveTextContent('待确认')
+    expect(skuRow.cells[3]).not.toHaveTextContent('0 吨')
   })
 
   it('shows sync status instead of a refresh button and reloads when date controls change', async () => {

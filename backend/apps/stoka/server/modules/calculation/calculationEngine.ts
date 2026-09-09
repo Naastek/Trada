@@ -8,6 +8,7 @@ import type {
   CustomerOrderInput,
   DemandInput,
   InventoryInput,
+  ProjectedInventoryInput,
   ReplenishmentRequirementOutput,
   ShipmentInput,
   ShortageOutput,
@@ -28,14 +29,6 @@ const defaultAlertParams: AlertParams = {
   overstockDosThresholdDays: 60,
 }
 
-export function calculateCurrentAvailableInventory(input: {
-  onHandQtyTon: number
-  allocatedQtyTon: number
-  safetyStockQtyTon: number
-}): number {
-  return input.onHandQtyTon - input.allocatedQtyTon - input.safetyStockQtyTon
-}
-
 export function sortDemandsForAllocation(demands: DemandInput[]): DemandInput[] {
   return [...demands].sort((a, b) => {
     if (a.demandDate !== b.demandDate) return a.demandDate.localeCompare(b.demandDate)
@@ -53,6 +46,12 @@ function riskLevel(today: string, date: string, params: AlertParams): 'P0' | 'P1
 
 function key(productId: string, warehouseId: string): string {
   return `${productId}::${warehouseId}`
+}
+
+type CalculationInventory = InventoryInput | ProjectedInventoryInput
+
+function inventoryQuantity(inventory: CalculationInventory) {
+  return 'projectedQtyTon' in inventory ? inventory.projectedQtyTon : inventory.onHandQtyTon
 }
 
 function startOfWeek(date: string): string {
@@ -101,17 +100,17 @@ function addReplenishmentRequirement(
 
 export function simulateOrderCoverage(input: {
   orders: CustomerOrderInput[]
-  inventories: InventoryInput[]
+  inventories: CalculationInventory[]
   shipments: ShipmentInput[]
   today: string
   params: AlertParams
 }): AlertOutput[] {
   const alerts: AlertOutput[] = []
-  const inventoryBuckets = new Map<string, InventoryInput[]>()
+  const inventoryBuckets = new Map<string, Array<{ remainingQtyTon: number }>>()
   const shipmentBuckets = new Map<string, ShipmentInput[]>()
   for (const inventory of input.inventories) {
     const bucketKey = key(inventory.productId, inventory.warehouseId)
-    inventoryBuckets.set(bucketKey, [...(inventoryBuckets.get(bucketKey) ?? []), { ...inventory }])
+    inventoryBuckets.set(bucketKey, [...(inventoryBuckets.get(bucketKey) ?? []), { remainingQtyTon: inventoryQuantity(inventory) }])
   }
   for (const shipment of input.shipments) {
     const bucketKey = key(shipment.productId, shipment.warehouseId)
@@ -133,9 +132,9 @@ export function simulateOrderCoverage(input: {
 
     for (const inventory of inventoryBucket) {
       if (remaining <= 0) break
-      const qty = Math.min(remaining, inventory.availableQtyTon)
+      const qty = Math.min(remaining, inventory.remainingQtyTon)
       if (qty <= 0) continue
-      inventory.availableQtyTon -= qty
+      inventory.remainingQtyTon -= qty
       remaining -= qty
     }
 
@@ -168,7 +167,7 @@ export function simulateOrderCoverage(input: {
 }
 
 export function calculateInventoryRunway(input: {
-  inventories: InventoryInput[]
+  inventories: CalculationInventory[]
   consumptionRates: Map<string, number>
 }): Array<{
   warehouseId: string
@@ -178,13 +177,11 @@ export function calculateInventoryRunway(input: {
 }> {
   return input.inventories.map((inventory) => {
     const dailyConsumptionTon = input.consumptionRates.get(bucketKeyFromParts(inventory.warehouseId, inventory.productId)) ?? 0
-    const onHand = inventory.onHandQtyTon ?? inventory.availableQtyTon
-    const safety = inventory.safetyStockQtyTon ?? 0
-    const frozen = inventory.frozenQtyTon ?? 0
+    const balance = inventoryQuantity(inventory)
     return {
       warehouseId: inventory.warehouseId,
       productId: inventory.productId,
-      runwayDays: dailyConsumptionTon > 0 ? (onHand - safety - frozen) / dailyConsumptionTon : Infinity,
+      runwayDays: dailyConsumptionTon > 0 ? balance / dailyConsumptionTon : Infinity,
       dailyConsumptionTon,
     }
   })
@@ -207,7 +204,7 @@ export function detectInventoryAlerts(
         affectedQtyTon: runway.dailyConsumptionTon,
         affectedDate: null,
         reason: `库存可撑 ${runway.runwayDays.toFixed(1)} 天，低于紧急阈值`,
-        suggestedAction: '补充船期安排或调整安全库存',
+        suggestedAction: '核对订单与到货安排，必要时补货',
       })
     } else if (runway.runwayDays < params.runwayWarningDays) {
       alerts.push({
@@ -263,7 +260,7 @@ export function simulateSharedSupplyTimeline(
   const lots: MutableSupplyLot[] = []
   const deficitByBucket = new Map<string, number>()
   for (const inventory of input.inventories) {
-    const quantity = inventory.availableQtyTon
+    const quantity = inventoryQuantity(inventory)
     if (quantity < 0) {
       deficitByBucket.set(
         bucketKeyFromParts(inventory.warehouseId, inventory.productId),
@@ -374,7 +371,7 @@ export function simulateSharedSupplyTimeline(
           warehouseId: demand.warehouseId,
           productId: demand.productId,
           demandDate: demand.demandDate,
-          qtyTon: demand.quantityTon * (1 + demand.safetyStockRatio / 100),
+          qtyTon: demand.quantityTon,
         })),
       })
       applyAllocations(planReplay.allocations)
@@ -427,7 +424,7 @@ export function calculateAllocationPlan(input: CalculationInput): CalculationRes
   }
 
   for (const demand of sortDemandsForAllocation(input.demands)) {
-    const requiredQtyTon = demand.quantityTon * (1 + demand.safetyStockRatio / 100)
+    const requiredQtyTon = demand.quantityTon
     const demandResult = planner.demandResults.find((row) => row.demandId === demand.id)
     const allocated = demandResult?.allocatedQtyTon ?? 0
     const remaining = demandResult?.shortageQtyTon ?? requiredQtyTon

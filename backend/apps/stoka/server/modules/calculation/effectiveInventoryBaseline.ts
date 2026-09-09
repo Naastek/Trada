@@ -1,11 +1,9 @@
 import { addDays, daysBetween, isDateOnly } from '../../shared/dates.js'
-import type { CustomerOrderInput, DemandInput, InventoryInput, ShipmentInput } from './calculationTypes.js'
+import type { CustomerOrderInput, DemandInput, InventoryInput, ProjectedInventoryInput, ShipmentInput } from './calculationTypes.js'
 import { planExactSkuAllocation } from './exactSkuAllocation.js'
 
 export type DatedInventoryInput = InventoryInput & {
   balanceDate: string | null
-  allocatedQtyTon: number
-  frozenQtyTon: number
 }
 
 export const MAX_INVENTORY_BASELINE_AGE_DAYS = 366
@@ -78,7 +76,7 @@ export function clipPlanSupplyInputsAfterInventoryBalance<Row extends {
  * writes inventories or snapshots.
  */
 export function replayEffectiveInventoryBaseline(input: EffectiveInventoryBaselineInput): {
-  inventories: InventoryInput[]
+  inventories: ProjectedInventoryInput[]
   shipments: ShipmentInput[]
 } {
   const validInventories = input.inventories.filter((inventory) => (
@@ -120,7 +118,7 @@ export function replayEffectiveInventoryBaseline(input: EffectiveInventoryBaseli
   ])].sort()
   const balanceByBucket = new Map(validInventories.map((inventory) => [
     bucketKey(inventory.warehouseId, inventory.productId),
-    inventory.availableQtyTon,
+    inventory.onHandQtyTon,
   ]))
 
   for (const eventDate of eventDates) {
@@ -155,7 +153,7 @@ export function replayEffectiveInventoryBaseline(input: EffectiveInventoryBaseli
         warehouseId: demand.warehouseId,
         productId: demand.productId,
         demandDate: demand.demandDate,
-        qtyTon: Math.max(demand.quantityTon * (1 + demand.safetyStockRatio / 100), 0),
+        qtyTon: Math.max(demand.quantityTon, 0),
       })),
     })
     for (const allocation of planReplay.allocations) {
@@ -169,11 +167,10 @@ export function replayEffectiveInventoryBaseline(input: EffectiveInventoryBaseli
   }
 
   const projectedInventories = validInventories.map((inventory) => {
-    const availableQtyTon = Number((balanceByBucket.get(bucketKey(inventory.warehouseId, inventory.productId)) ?? 0).toFixed(6))
+    const projectedQtyTon = Number((balanceByBucket.get(bucketKey(inventory.warehouseId, inventory.productId)) ?? 0).toFixed(6))
     return {
       ...inventory,
-      availableQtyTon,
-      onHandQtyTon: availableQtyTon + inventory.allocatedQtyTon + inventory.frozenQtyTon,
+      projectedQtyTon,
     }
   })
   return {

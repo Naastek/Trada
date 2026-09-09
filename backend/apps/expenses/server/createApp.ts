@@ -17,6 +17,9 @@ import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest 
 import { HttpError } from './httpError.js'
 import { sortInvoicesByIssueDate } from './invoiceDate.js'
 import { recognizeInvoiceTax } from './invoiceTax.js'
+import { extractInvoiceIdentity } from './invoiceIdentity.js'
+import type { InvoiceLayoutEvidence } from './pdfLayoutText.js'
+export { extractInvoiceIdentity } from './invoiceIdentity.js'
 import type { ExpensesFeishuIntegration } from './feishuIntegration.js'
 import { extractImageText, extractPdfText, hasTollInvoiceTable, InvalidPdfError, isTollInvoiceText, PdfOcrError, type OcrPage } from './pdfTextExtractor.js'
 import { PdfPreviewError, renderPdfPageWithPoppler } from './pdfPreviewRenderer.js'
@@ -251,7 +254,7 @@ function recognizeTollOcrAmountCents(text: string) {
   const total = subtotal! + tax!
   return total <= MAX_INVOICE_AMOUNT_CENTS ? total : null
 }
-export function recognizeInvoiceAmount(text: string): InvoiceAmountRecognition {
+function recognizeTextInvoiceAmount(text: string): InvoiceAmountRecognition {
   const normalized = text.normalize('NFKC').replace(/[，,]/gu, '').replace(/\s+/gu, '')
   const railwayFareCents = extractRailwayTicketFareCents(text)
   if (railwayFareCents !== null) return { amountCents: railwayFareCents, status: 'verified' }
@@ -267,8 +270,14 @@ export function recognizeInvoiceAmount(text: string): InvoiceAmountRecognition {
   if (uppercaseLabel < 0 || lowercaseLabel < 0 || lowercaseLabel <= uppercaseLabel) return { amountCents: null, status: 'missing' }
   const uppercaseText = totalLine.slice(uppercaseLabel + 2, lowercaseLabel)
   const uppercaseCents = parseFinancialAmountCents(uppercaseText)
-  const lowercaseMatch = totalLine.slice(lowercaseLabel + 2).match(/[¥￥]?(\d+(?:\.\d{1,2})?|\.\d{1,2})/u)
-  const lowercaseValue = lowercaseMatch ? Number(lowercaseMatch[1]) : Number.NaN
+  const lowercaseRegion = totalLine.slice(lowercaseLabel + 2).split(/税额|备注|销售方|购买方|开票人|收款人|复核人/u)[0]!
+  const lowercaseMatch = lowercaseRegion.match(/^[)）:：]*[¥￥]?([\d.]+)/u)
+  // Consume the entire numeric token before validating cents; never accept a valid prefix.
+  const validLowercase = lowercaseMatch && /^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/u.test(lowercaseMatch[1]!)
+  if (uppercaseCents !== null && lowercaseMatch && (!validLowercase || /\d/u.test(lowercaseRegion.slice(lowercaseMatch[0].length).split(/\p{L}/u)[0]!))) {
+    return { amountCents: null, status: 'mismatch' }
+  }
+  const lowercaseValue = validLowercase ? Number(lowercaseMatch[1]) : Number.NaN
   if (uppercaseCents !== null && Number.isFinite(lowercaseValue) && lowercaseValue >= 0 && lowercaseValue <= 100_000_000) {
     const lowercaseCents = Math.round(lowercaseValue * 100)
     return uppercaseCents === lowercaseCents ? { amountCents: lowercaseCents, status: 'verified' } : { amountCents: null, status: 'mismatch' }
@@ -289,24 +298,17 @@ export function recognizeInvoiceAmount(text: string): InvoiceAmountRecognition {
   return crossChecked
 }
 export function extractInvoiceAmountCents(text: string): number | null { return recognizeInvoiceAmount(text).amountCents }
-export function extractInvoiceIdentity(text: string): string | null {
-  const lines = text.normalize('NFKC').split(/\r?\n/u).map((line) => line.replace(/[ \t]/gu, ''))
-  const labeledDigits = (matchesLabel: (line: string) => boolean, allowedLengths: ReadonlySet<number>) => {
-    for (let index = 0; index < lines.length; index += 1) {
-      if (!matchesLabel(lines[index]!)) continue
-      const candidates = [lines[index]!, lines[index + 1] ?? '']
-      for (const candidate of candidates) {
-        const digits = candidate.match(/\d+/gu)?.join('') ?? ''
-        if (allowedLengths.has(digits.length)) return digits
-      }
-    }
-    return null
+export function recognizeInvoiceAmount(text: string, layout?: InvoiceLayoutEvidence): InvoiceAmountRecognition {
+  if (layout?.multipleTotals || layout?.conflictingInvoiceNumbers) return { amountCents: null, status: 'mismatch' }
+  const fromText = recognizeTextInvoiceAmount(text)
+  if (!layout?.totalText) return fromText
+  const fromPosition = recognizeTextInvoiceAmount(layout.totalText)
+  // Coordinates locate evidence; they never override a conflict or manufacture a total.
+  if (fromText.status === 'mismatch' || fromPosition.status === 'mismatch'
+    || (fromText.amountCents !== null && fromPosition.amountCents !== null && fromText.amountCents !== fromPosition.amountCents)) {
+    return { amountCents: null, status: 'mismatch' }
   }
-  const code = labeledDigits((line) => line.includes('发票代码'), new Set([10, 12]))
-    ?? labeledDigits((line) => line.includes('发') && line.includes('代'), new Set([10, 12]))
-  const number = labeledDigits((line) => line.includes('发票号码'), new Set([8, 20]))
-    ?? labeledDigits((line) => line.includes('发') && line.includes('号'), new Set([8, 20]))
-  return code && number ? `${code}:${number}` : null
+  return fromText.amountCents !== null ? fromText : fromPosition
 }
 type StoredMediaType = 'application/pdf' | 'image/jpeg' | 'image/png'
 function storedMediaType(data: Buffer, filename: string): StoredMediaType {
@@ -928,7 +930,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         const classificationCategory = requestedCategory || result.category
         const isException = !requestedCategory && (result.category === REVIEW_DIR || result.category === UNREADABLE_DIR)
         const matchedItemTypeKeys = repository.effectiveItemTypes().filter((itemType) => itemType.keywords.some((keyword) => result.matched_keywords.includes(keyword))).map((itemType) => itemType.key)
-        const amount = recognizeInvoiceAmount(text)
+        const amount = recognizeInvoiceAmount(text, 'layout' in extraction ? extraction.layout : undefined)
         const tax = recognizeInvoiceTax(text, amount.amountCents)
         prepared.push({
           id,
@@ -939,7 +941,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
           mediaType,
           recognitionMethod: extraction.method,
           contentSha256: createHash('sha256').update(fileData).digest('hex'),
-          invoiceIdentity: extractInvoiceIdentity(text),
+          invoiceIdentity: extractInvoiceIdentity(text, 'layout' in extraction ? extraction.layout : undefined),
           extractedText: text.slice(0, MAX_CLASSIFICATION_TEXT_CHARS),
           extractedTextExcerpt: text.trim().slice(0, 2_000),
           matchedItemTypeKeys,
@@ -1044,11 +1046,12 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       for (const item of detail.items.filter((entry) => entry.media_type === 'application/pdf' && entry.recognition_method === 'none')) {
         const data = await readPdfFile(item.stored_path)
         const extraction = await extractPdfText(data, options.ocrPage, item.original_filename)
-        const amount = recognizeInvoiceAmount(extraction.text)
+        const amount = recognizeInvoiceAmount(extraction.text, 'layout' in extraction ? extraction.layout : undefined)
         const tax = recognizeInvoiceTax(extraction.text, amount.amountCents)
         repository.refreshBatchItemRecognition(batchId, item.id, {
           recognitionMethod: extraction.method,
           extractedText: extraction.text.slice(0, MAX_CLASSIFICATION_TEXT_CHARS),
+          invoiceIdentity: extractInvoiceIdentity(extraction.text, 'layout' in extraction ? extraction.layout : undefined),
           amountCents: amount.amountCents,
           amountVerificationStatus: amount.status,
           invoiceType: tax.invoiceType,
@@ -1081,11 +1084,12 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       const matchedItemTypeKeys = repository.effectiveItemTypes()
         .filter((itemType) => itemType.keywords.some((keyword) => classified.matched_keywords.includes(keyword)))
         .map((itemType) => itemType.key)
-      const amount = recognizeInvoiceAmount(extraction.text)
+      const amount = recognizeInvoiceAmount(extraction.text, 'layout' in extraction ? extraction.layout : undefined)
       const tax = recognizeInvoiceTax(extraction.text, amount.amountCents)
       response.json({ item: repository.rerecognizeBatchItem(batchId, itemId, {
         recognitionMethod: extraction.method,
         extractedText: extraction.text.slice(0, MAX_CLASSIFICATION_TEXT_CHARS),
+        invoiceIdentity: extractInvoiceIdentity(extraction.text, 'layout' in extraction ? extraction.layout : undefined),
         matchedItemTypeKeys,
         classificationCategory: category,
         amountCents: amount.amountCents,

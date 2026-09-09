@@ -10,7 +10,7 @@ import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import { setHistoricalPlanReserveFixture } from '../fixtures/historicalPlanReserve'
 
 describe('original plan baseline', () => {
-  it('rejects all legacy plan edits without changing historical reserve evidence', async () => {
+  it('rejects direct modifications to current Feishu plans without changing retired plan evidence', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = request.agent(app)
     await agent.post('/api/auth/login').send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
@@ -31,11 +31,12 @@ describe('original plan baseline', () => {
       ids: ['PLAN-EDIT-OLD', 'PLAN-KEEP-OLD'], patch: { planningBufferPct: 120 },
     }).expect(410)
     expect((await pool.query('select count(*)::int as count from calculation_runs')).rows).toEqual(before.rows)
-    expect(Number((await pool.query("select planning_buffer_pct from customer_plans where id = 'PLAN-EDIT-OLD'")).rows[0].planning_buffer_pct)).toBe(120)
+    const retiredEvidence = await pool.query(
+      `select source_record_id from retired_model_audit
+       where source_table = 'customer_plans' and source_record_id in ('PLAN-EDIT-OLD', 'PLAN-KEEP-OLD')`,
+    )
+    expect(retiredEvidence.rows.map((row) => row.source_record_id).sort()).toEqual(['PLAN-EDIT-OLD', 'PLAN-KEEP-OLD'])
     await agent.patch('/api/customer-plans/PLAN-EDIT-OLD').send({ planEndDate: addDays(today(), 10) }).expect(410)
-    const untouched = await pool.query("select planning_buffer_pct, total_buffer_extra_qty_ton from customer_plans where id = 'PLAN-KEEP-OLD'")
-    expect(Number(untouched.rows[0].planning_buffer_pct)).toBe(120)
-    expect(Number(untouched.rows[0].total_buffer_extra_qty_ton)).toBe(3.2)
   })
 
   it('hides retired history and rejects legacy runs even when the latest run is current', async () => {
@@ -61,11 +62,10 @@ describe('original plan baseline', () => {
     expect((await pool.query("select summary_json from calculation_runs where id = 'RUN-HISTORY-OLD'")).rows[0].summary_json).toEqual({})
   })
 
-  it('ignores the legacy global default and keeps historical reserve metadata out of remaining warehouse demand', async () => {
+  it('keeps retired plan evidence out of remaining warehouse demand', async () => {
     const { pool } = await createSeededTestApp()
     const start = today()
     const end = addDays(start, 9)
-    await pool.query("update parameters set value_json = '200' where key = 'planning_buffer_pct'")
     const base = {
       customerId: 'CUST-001', productId: 'SKU-001', planStartDate: start, planEndDate: end,
       totalQtyTon: '32.000', splits: [
@@ -74,7 +74,7 @@ describe('original plan baseline', () => {
       ],
     }
     const fresh = await createCurrentFeishuPlanFixture(pool, undefined, await installCurrentFeishuTestSource(pool), { ...base, id: 'PLAN-BASELINE-NEW' })
-    expect(fresh).toMatchObject({ planningBufferPct: '100.00', totalBufferedQtyTon: '32.000', totalBufferExtraQtyTon: '0.000' })
+    expect(fresh).toMatchObject({ totalQtyTon: '32.000', amplificationPct: '100.00' })
     await createCurrentFeishuPlanFixture(pool, undefined, await installCurrentFeishuTestSource(pool), { ...base, id: 'PLAN-BASELINE-LEGACY' })
     await setHistoricalPlanReserveFixture(pool, 'PLAN-BASELINE-LEGACY', 120)
     await createCurrentFeishuOrderFixture(pool, undefined, await installCurrentFeishuTestSource(pool), {
@@ -83,8 +83,7 @@ describe('original plan baseline', () => {
     })
     const rows = await listCustomerPlans(pool, { customerId: 'CUST-001' })
     const historical = rows.find((row) => row.id === 'PLAN-BASELINE-LEGACY')!
-    expect(historical.planningBufferPct).toBe('120.00')
-    expect(historical.totalBufferExtraQtyTon).toBe('6.400')
+    expect(historical).toMatchObject({ totalQtyTon: '32.000', amplificationPct: '100.00' })
     expect(historical.splits).toEqual(expect.arrayContaining([
       expect.objectContaining({ warehouseId: 'WH-001', remainingQtyTon: '8.000', remainingStartDate: addDays(start, 5), remainingEndDate: end }),
       expect.objectContaining({ warehouseId: 'WH-003', remainingQtyTon: '16.000', remainingStartDate: start, remainingEndDate: end }),
@@ -95,9 +94,11 @@ describe('original plan baseline', () => {
     }
     const demands = await listPlanWeeklyDemandRows(pool, { today: start })
     expect(demands.reduce((sum, row) => sum + Number(row.quantity_ton), 0)).toBeCloseTo(48, 2)
-    const stored = await pool.query("select planning_buffer_pct, total_buffer_extra_qty_ton from customer_plans where id = 'PLAN-BASELINE-LEGACY'")
-    expect(Number(stored.rows[0].planning_buffer_pct)).toBe(120)
-    expect(Number(stored.rows[0].total_buffer_extra_qty_ton)).toBe(6.4)
+    const retiredEvidence = await pool.query(
+      `select source_record_id from retired_model_audit
+       where source_table = 'customer_plans' and source_record_id = 'PLAN-BASELINE-LEGACY'`,
+    )
+    expect(retiredEvidence.rows).toHaveLength(1)
   })
 
   it.each([

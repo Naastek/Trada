@@ -23,7 +23,6 @@ describe('customer plan calculation helpers', () => {
         productId: 'SKU-001',
         demandDate: '2026-06-08',
         quantityTon: 100,
-        safetyStockRatio: 0,
       }],
       inventories: [],
       shipments: [],
@@ -33,16 +32,13 @@ describe('customer plan calculation helpers', () => {
     expect(result.shortages[0].riskLevel).toBe('P2')
   })
 
-  it('calculates runway from inventory minus safety and frozen stock', () => {
+  it('calculates runway from the confirmed on-hand balance', () => {
     const runways = calculateInventoryRunway({
       inventories: [{
         id: 'INV-RUNWAY',
         warehouseId: 'WH-001',
         productId: 'SKU-001',
-        availableQtyTon: 80,
-        onHandQtyTon: 100,
-        safetyStockQtyTon: 20,
-        frozenQtyTon: 0,
+        onHandQtyTon: 80,
       }],
       consumptionRates: new Map([['WH-001::SKU-001', 10]]),
     })
@@ -63,7 +59,6 @@ describe('customer plan calculation helpers', () => {
           productId: 'SKU-001',
           demandDate: '2026-06-08',
           quantityTon: 100,
-          safetyStockRatio: 0,
         },
         {
           id: 'DEM-Q2',
@@ -72,12 +67,11 @@ describe('customer plan calculation helpers', () => {
           productId: 'SKU-001',
           demandDate: '2026-06-09',
           quantityTon: 100,
-          safetyStockRatio: 0,
         },
       ],
       inventories: [
-        { id: 'INV-DEFAULT', warehouseId: 'WH-001', productId: 'SKU-001', availableQtyTon: 100 },
-        { id: 'INV-BACKUP', warehouseId: 'WH-002', productId: 'SKU-001', availableQtyTon: 100 },
+        { id: 'INV-DEFAULT', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 100 },
+        { id: 'INV-BACKUP', warehouseId: 'WH-002', productId: 'SKU-001', onHandQtyTon: 100 },
       ],
       shipments: [],
       consumptionRates: new Map(),
@@ -94,10 +88,7 @@ describe('customer plan calculation helpers', () => {
         id: 'INV-ZERO',
         warehouseId: 'WH-001',
         productId: 'SKU-001',
-        availableQtyTon: 100,
         onHandQtyTon: 100,
-        safetyStockQtyTon: 0,
-        frozenQtyTon: 0,
       }],
       consumptionRates: new Map([['WH-001::SKU-001', 0]]),
     })
@@ -108,10 +99,7 @@ describe('customer plan calculation helpers', () => {
         id: 'INV-OVERSTOCK',
         warehouseId: 'WH-002',
         productId: 'SKU-001',
-        availableQtyTon: 600,
         onHandQtyTon: 600,
-        safetyStockQtyTon: 0,
-        frozenQtyTon: 0,
       }],
       consumptionRates: new Map([['WH-002::SKU-001', 10]]),
     })

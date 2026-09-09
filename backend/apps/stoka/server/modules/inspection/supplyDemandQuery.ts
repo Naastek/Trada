@@ -137,7 +137,7 @@ export const baseFields: SupplyDemandField[] = [
   field('warehouseName', '仓库', 'text', '身份', { identity: true }), field('warehouseCode', '仓库编码', 'text', '身份'),
   field('productName', '产品', 'text', '身份', { identity: true }), field('productCode', '产品编码', 'text', '身份'),
   field('productFamily', '产品系列', 'enum', '身份'), field('specification', '规格', 'enum', '身份'), field('unit', '单位', 'text', '身份'),
-  ...[['onHandQtyTon', '实盘账面在库'], ['allocatedQtyTon', '已分配'], ['frozenQtyTon', '冻结'], ['currentInventoryQtyTon', '实盘可用库存']].map(([key, label]) => field(key, label, 'number', '实盘库存', { unit: '吨', additive: true })),
+  field('currentInventoryQtyTon', '当前库存', 'number', '实盘库存', { unit: '吨', additive: true }),
   field('projectedCurrentInventoryQtyTon', '推演期初可用量', 'number', '库存推演', { unit: '吨', additive: true }),
   field('inventoryEffectiveDate', '实盘有效日（日终）', 'date', '库存推演'),
   field('projectionStartDate', '预测起算日', 'date', '库存推演'),

@@ -161,8 +161,8 @@ describe('SubmissionReviewModal', () => {
     expect(highlights).toHaveTextContent('类别')
     expect(highlights).toHaveTextContent('交通费')
     expect(highlights).toHaveTextContent('交通服务')
-    expect(screen.getByLabelText('PDF 下方信息栏')).toHaveTextContent('报销日期 2026-07-24')
-    expect(screen.getByLabelText('PDF 下方信息栏')).toHaveTextContent('备注 客户拜访')
+    expect(screen.getAllByLabelText('PDF 下方信息栏').find((element) => !element.closest('[hidden]'))).toHaveTextContent('报销日期 2026-07-24')
+    expect(screen.getAllByLabelText('PDF 下方信息栏').find((element) => !element.closest('[hidden]'))).toHaveTextContent('备注 客户拜访')
     expect(screen.getByRole('button', { name: '请先核对全部 2 张发票' })).toBeDisabled()
 
     fireEvent.click(screen.getByRole('button', { name: '确认本张并查看下一张' }))

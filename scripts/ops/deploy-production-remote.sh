@@ -100,6 +100,18 @@ stoka_lock_heartbeat_seconds="${TRADA_DEPLOY_DB_LOCK_HEARTBEAT_SECONDS:-10}"
 deployment_backups_root="$deploy_root/backups"
 deployment_backup_stage="$deployment_backups_root/.stage-$release_id"
 deployment_backup_root="$deployment_backups_root/$release_id"
+stoka_retirement_pending="$deploy_root/stoka-retirement-pending.json"
+stoka_retirement_backups_root="$deploy_root/stoka-retirement-backups"
+stoka_retirement_backup_stage="$stoka_retirement_backups_root/.stage-$release_id"
+stoka_retirement_backup_root="$stoka_retirement_backups_root/$release_id"
+stoka_retirement_receipt="$stoka_retirement_backup_root/snapshot-receipt.json"
+stoka_retirement_restored_receipt="$stoka_retirement_backup_root/restored-snapshot-receipt.json"
+stoka_release_mode="ordinary"
+stoka_retirement_active=0
+stoka_retirement_app_stopped=0
+stoka_retirement_migration_started=0
+stoka_retirement_traffic_may_open=0
+stoka_retirement_database_restored=0
 stoka_lock_root="$deploy_root/locks/$release_id"
 stoka_lock_fifo="$stoka_lock_root/psql.stdin"
 stoka_lock_output="$stoka_lock_root/psql.stdout"
@@ -711,14 +723,175 @@ restore_stoka_environment() {
 }
 
 restore_stoka_container() {
-  [[ "$stoka_stable_tag_mutated" == 1 ]] || return 0
-  [[ -n "$previous_stoka_image" ]] || return 1
-  sudo docker image tag "$previous_stoka_image" "$stoka_stable_image" || return 1
-  [[ "$stoka_container_switch_attempted" == 1 ]] || return 0
+  if [[ "$stoka_stable_tag_mutated" == 1 ]]; then
+    [[ -n "$previous_stoka_image" ]] || return 1
+    sudo docker image tag "$previous_stoka_image" "$stoka_stable_image" || return 1
+  fi
+  [[ "$stoka_container_switch_attempted" == 1 || "$stoka_retirement_app_stopped" == 1 ]] || return 0
   sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" \
     --env-file "$stoka_env_file" \
     -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" \
     up -d --no-build
+}
+
+retirement_node() {
+  node "$release_root/scripts/ops/stoka-retirement-release.mjs" "$@"
+}
+
+assert_stoka_retirement_topology() {
+  local services
+  services="$(sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" \
+    --env-file "$stoka_env_file" -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" \
+    config --services | LC_ALL=C sort)"
+  [[ "$services" == $'app\npostgres' ]] || {
+    echo "Controlled Stoka retirement requires exactly app and postgres compose services; found: $services" >&2
+    return 1
+  }
+}
+
+assert_stoka_retirement_stopped_and_quiet() {
+  local running other_connections
+  running="$(sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" \
+    --env-file "$stoka_env_file" -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" \
+    ps --services --status running | LC_ALL=C sort)"
+  [[ "$running" == postgres ]] || {
+    echo "Controlled Stoka retirement requires only postgres to remain running; found: $running" >&2
+    return 1
+  }
+  other_connections="$(sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" \
+    --env-file "$stoka_env_file" -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" \
+    exec -T -e "PGAPPNAME=trada-retirement-connection-check-$release_id" postgres \
+    psql -X -v ON_ERROR_STOP=1 -Atq -U stoka -d stoka -c \
+    "select count(*) from pg_stat_activity where datname = current_database() and backend_type = 'client backend' and pid <> pg_backend_pid() and application_name <> 'trada-deploy-$release_id';")"
+  [[ "$other_connections" == 0 ]] || {
+    echo "Controlled Stoka retirement found $other_connections unexpected database connection(s) after stopping the sole app writer." >&2
+    return 1
+  }
+}
+
+capture_stoka_snapshot_receipt() {
+  local output="$1" work_root="$2"
+  local names_file="$work_root/table-names.txt"
+  local rows_root="$work_root/table-rows"
+  local table index=0 row_file
+  rm -rf -- "$work_root"
+  install -d -m 700 -- "$work_root" "$rows_root"
+  sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" \
+    --env-file "$stoka_env_file" -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" \
+    exec -T -e "PGAPPNAME=trada-retirement-snapshot-$release_id" postgres \
+    psql -X -v ON_ERROR_STOP=1 -Atq -U stoka -d stoka -c \
+    "select tablename from pg_tables where schemaname = 'public' order by tablename;" > "$names_file"
+  chmod 600 "$names_file"
+  while IFS= read -r table; do
+    [[ "$table" =~ ^[a-z_][a-z0-9_]*$ ]] || {
+      echo "Unsupported Stoka public table identifier during retirement snapshot: $table" >&2
+      return 1
+    }
+    printf -v row_file '%s/%06d.rows' "$rows_root" "$index"
+    sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" \
+      --env-file "$stoka_env_file" -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" \
+      exec -T -e "PGAPPNAME=trada-retirement-snapshot-$release_id" postgres \
+      psql -X -v ON_ERROR_STOP=1 -Atq -U stoka -d stoka -c \
+      "copy (select to_jsonb(t)::text from public.\"$table\" t order by to_jsonb(t)::text) to stdout;" > "$row_file"
+    chmod 600 "$row_file"
+    index=$((index + 1))
+  done < "$names_file"
+  retirement_node snapshot-receipt --output "$output" --release-id "$release_id" \
+    --names-file "$names_file" --rows-directory "$rows_root"
+  rm -rf -- "$work_root"
+}
+
+create_stoka_retirement_backup() {
+  [[ ! -e "$stoka_retirement_backup_root" && ! -L "$stoka_retirement_backup_root" ]] || {
+    echo "Stoka retirement backup already exists: $stoka_retirement_backup_root" >&2
+    return 1
+  }
+  rm -rf -- "$stoka_retirement_backup_stage"
+  install -d -m 700 -- "$stoka_retirement_backups_root" "$stoka_retirement_backup_stage"
+  retirement_node expected-ledger "$previous_active_release" > "$stoka_retirement_backup_stage/expected-schema-migrations.txt"
+  sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" --env-file "$stoka_env_file" -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" exec -T -e "PGAPPNAME=trada-retirement-ledger-check-$release_id" postgres psql -X -v ON_ERROR_STOP=1 -Atq -U stoka -d stoka -c "select migration_name from schema_migrations order by migration_name;" > "$stoka_retirement_backup_stage/actual-schema-migrations.txt"
+  chmod 600 "$stoka_retirement_backup_stage/expected-schema-migrations.txt" "$stoka_retirement_backup_stage/actual-schema-migrations.txt"
+  cmp -s "$stoka_retirement_backup_stage/expected-schema-migrations.txt" "$stoka_retirement_backup_stage/actual-schema-migrations.txt" || {
+    echo 'Live Stoka migration ledger does not exactly match the admitted 0050 release.' >&2
+    return 1
+  }
+  local unexpected_new_tables
+  unexpected_new_tables="$(sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" --env-file "$stoka_env_file" -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" exec -T -e "PGAPPNAME=trada-retirement-schema-check-$release_id" postgres psql -X -v ON_ERROR_STOP=1 -Atq -U stoka -d stoka -c "select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind in ('r','p') and c.relname in ('retired_model_audit','plan_analysis_month_baselines');")"
+  [[ "$unexpected_new_tables" == 0 ]] || {
+    echo 'Controlled Stoka retirement found a post-0050 table before migration.' >&2
+    return 1
+  }
+  capture_stoka_snapshot_receipt \
+    "$stoka_retirement_backup_stage/snapshot-receipt.json" \
+    "$rollback_root/stoka-retirement-snapshot-before"
+  if ! (
+    umask 077
+    sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" \
+      --env-file "$stoka_env_file" -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" \
+      exec -T -e "PGAPPNAME=trada-retirement-backup-$release_id" postgres pg_dump \
+      --format=p --clean --if-exists --no-owner --no-privileges --serializable-deferrable \
+      -U stoka -d stoka > "$stoka_retirement_backup_stage/stoka.sql"
+  ); then
+    echo 'Controlled Stoka retirement pg_dump failed.' >&2
+    return 1
+  fi
+  chmod 600 "$stoka_retirement_backup_stage/stoka.sql"
+  node "$release_root/scripts/ops/create-deploy-backups.mjs" app-manifest \
+    --directory "$stoka_retirement_backup_stage" \
+    --operation "stoka-controlled-retirement:$release_id" --apps stoka
+  mv -- "$stoka_retirement_backup_stage" "$stoka_retirement_backup_root"
+  node "$release_root/scripts/ops/create-deploy-backups.mjs" fsync-directory \
+    --directory "$stoka_retirement_backups_root"
+  assert_stoka_retirement_stopped_and_quiet
+}
+
+restore_stoka_retirement_database() {
+  [[ "$stoka_retirement_traffic_may_open" != 1 ]] || {
+    echo 'Traffic may have opened after Stoka retirement; refusing database rollback.' >&2
+    return 1
+  }
+  sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" \
+    --env-file "$stoka_env_file" -f "$release_root/backend/apps/stoka/docker-compose.yml" stop app || return 1
+  assert_stoka_retirement_stopped_and_quiet || return 1
+  assert_stoka_deploy_locks_held || return 1
+  retirement_node assert-restorable --journal "$stoka_retirement_pending" --release-id "$release_id" --commit "$confirmed_release_head" --previous-root "$previous_active_release" --candidate-root "$release_root" --rollback-root "$rollback_root" --backup-root "$stoka_retirement_backup_root" || return 1
+  {
+    printf '%s\n' \
+      'DROP TABLE IF EXISTS public.plan_analysis_month_baselines;' \
+      'DROP TABLE IF EXISTS public.retired_model_audit;'
+    cat -- "$stoka_retirement_backup_root/stoka.sql"
+  } | sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" \
+    --env-file "$stoka_env_file" -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" \
+    exec -T -e "PGAPPNAME=trada-retirement-restore-$release_id" postgres \
+    psql -X -v ON_ERROR_STOP=1 --single-transaction -U stoka -d stoka || return 1
+  assert_stoka_deploy_locks_held || return 1
+  assert_stoka_retirement_stopped_and_quiet || return 1
+  capture_stoka_snapshot_receipt \
+    "$stoka_retirement_restored_receipt" \
+    "$rollback_root/stoka-retirement-snapshot-restored" || return 1
+  retirement_node snapshot-verify --expected "$stoka_retirement_receipt" \
+    --actual "$stoka_retirement_restored_receipt" || return 1
+  retirement_node pending-update --journal "$stoka_retirement_pending" \
+    --phase database-restored || return 1
+  stoka_retirement_database_restored=1
+}
+
+preserve_post_traffic_retirement_failure() {
+  local status=0
+  if [[ "$maintenance_active" != 1 ]]; then
+    if activate_trada_maintenance "$maintenance_rollback_backup"; then
+      maintenance_active=1
+    else
+      echo 'Failed to restore maintenance after post-traffic Stoka retirement failure.' >&2
+      status=1
+    fi
+  fi
+  sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" --env-file "$stoka_env_file" -f "$release_root/backend/apps/stoka/docker-compose.yml" stop app || status=1
+  stoka_retirement_app_stopped=1
+  retirement_node pending-update --journal "$stoka_retirement_pending" \
+    --phase recovery-required || status=1
+  echo "Stoka retirement crossed the traffic boundary; candidate and recovery evidence remain under maintenance. Journal: $stoka_retirement_pending" >&2
+  return "$status"
 }
 
 restore_richer_container() {
@@ -834,6 +1007,14 @@ rollback_deployment() {
     fi
     maintenance_active=1
   fi
+  if [[ "$stoka_retirement_active" == 1 && "$stoka_retirement_migration_started" == 1 ]]; then
+    if ! run_with_stoka_lock_watchdog restore_stoka_retirement_database; then
+      retirement_node pending-update --journal "$stoka_retirement_pending" --phase recovery-required || true
+      echo 'Stoka database restore failed; old application code will not be started.' >&2
+      set -e
+      return 1
+    fi
+  fi
   restore_stoka_environment || rollback_status=1
   restore_stoka_container || rollback_status=1
   restore_richer_container || rollback_status=1
@@ -853,6 +1034,13 @@ rollback_deployment() {
     fi
   fi
   checkpoint rollback-complete || rollback_status=$?
+  if [[ "$rollback_status" == 0 && "$stoka_retirement_active" == 1 ]]; then
+    rm -rf -- "$stoka_retirement_backup_stage" || rollback_status=1
+    install -d -m 700 -- "$stoka_retirement_backup_root" || rollback_status=1
+    if [[ "$rollback_status" == 0 ]]; then
+      retirement_node pending-resolve --journal "$stoka_retirement_pending"         --archive "$stoka_retirement_backup_root/release-journal.json"         --phase rolled-back || rollback_status=1
+    fi
+  fi
   set -e
   return "$rollback_status"
 }
@@ -916,7 +1104,7 @@ cleanup_success_artifacts() {
   if candidates="$(find "$releases_root" -mindepth 1 -maxdepth 1 -type d -print)"; then
     while IFS= read -r candidate; do
       [[ -z "$candidate" ]] && continue
-      if [[ "$candidate" -ef "$release_root" || "$candidate" -ef "$previous_active_release" ]]; then
+      if [[ "$candidate" -ef "$release_root" || "$candidate" -ef "$previous_active_release" ]] || grep -Fqx -- "$candidate" "$release_root/.trada-retained-backend-roots"; then
         continue
       fi
       rm -rf -- "$candidate" || cleanup_status=1
@@ -951,7 +1139,9 @@ handle_exit() {
   trap - ERR EXIT
   trap '' HUP INT TERM USR1
   terminate_stoka_guard_child
-  if [[ "$status" != 0 && "$maintenance_activation_failed" == 1 && "$deployment_committed" != 1 ]]; then
+  if [[ "$status" != 0 && "$stoka_retirement_active" == 1 && "$stoka_retirement_traffic_may_open" == 1 && "$deployment_committed" != 1 ]]; then
+    preserve_post_traffic_retirement_failure || status=1
+  elif [[ "$status" != 0 && "$maintenance_activation_failed" == 1 && "$deployment_committed" != 1 ]]; then
     echo 'Maintenance activation failed before application mutation; refusing rollback mutations and retaining evidence.' >&2
     status=1
   elif [[ "$status" != 0 && "$mutation_started" == 1 && "$deployment_committed" != 1 ]]; then
@@ -1002,11 +1192,16 @@ fi
 [[ -d "$previous_active_release" ]] || { echo "Previous active release is unavailable" >&2; exit 1; }
 # The common flock covers both full and frontend releases. An interrupted static
 # cutover must be recovered before either path can touch the active deployment.
+[[ ! -e "$deploy_root/app-pending" && ! -L "$deploy_root/app-pending" ]] || { echo 'Interrupted App release requires recovery before deployment.' >&2; exit 1; }
 [[ ! -e "$deploy_root/frontend-pending" ]] || { echo 'Interrupted frontend release requires recovery before deployment.' >&2; exit 1; }
+[[ ! -e "$stoka_retirement_pending" && ! -L "$stoka_retirement_pending" ]] || { echo 'Interrupted Stoka retirement requires recovery before deployment.' >&2; exit 1; }
 stoka_static_reserved=("$remote_root" "$passauth_web_root" "$trada_selector_root" "$formdesk_web_root" "$seal_web_root" "$expenses_web_root" "$richer_web_root" "$calculator_web_root" "$passauth_data_dir" "$formdesk_data_dir" "$seal_storage_dir" "$expenses_data_dir" "$expenses_storage_dir" "$richer_storage_dir" "$richer_backup_dir" "$calculator_data_dir" "$formdesk_sqlite_path" "$seal_sqlite_path" "$expenses_sqlite_path" "$calculator_sqlite_path" "$nginx_site")
 sudo node "$release_root/scripts/ops/frontend-release-artifacts.mjs" static-parent "$stoka_static_parent" "$previous_active_release" "${stoka_static_reserved[@]}"
+source "$release_root/scripts/ops/deploy-app-remote.sh"
 source "$release_root/scripts/ops/deploy-frontend-remote.sh"
 try_frontend_release
+try_app_release
+node "$release_root/scripts/ops/frontend-release-artifacts.mjs" retained-backends "$previous_active_release" "$deploy_root/frontend-source.json" > "$release_root/.trada-retained-backend-roots"
 [[ -r "$stoka_env_file" ]] || { echo "Stoka production env is not readable" >&2; exit 1; }
 
 verify_private_richer_env() {
@@ -1467,6 +1662,7 @@ sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_pr
 checkpoint stoka-image
 sudo docker build \
   --build-arg TRADA_RELEASE_COMMIT="$TRADA_RELEASE_COMMIT" \
+  --label "org.opencontainers.image.revision=$confirmed_release_head" \
   --file "$release_root/backend/apps/stoka/Dockerfile" \
   --tag "$stoka_candidate_image" \
   "$release_root"
@@ -1475,12 +1671,17 @@ checkpoint richer-image
 sudo docker build \
   --build-arg VITE_API_BASE_PATH=/trada/richer/api \
   --build-arg TRADA_RELEASE_COMMIT="$TRADA_RELEASE_COMMIT" \
+  --label "org.opencontainers.image.revision=$confirmed_release_head" \
   --file "$release_root/backend/apps/richer/Dockerfile" \
   --tag "$richer_candidate_image" \
   "$release_root"
 richer_candidate_image_built=1
 checkpoint schema-and-backup
-node "$release_root/scripts/ops/verify-forward-compatible-schema.mjs" "$previous_active_release" "$release_root"
+stoka_release_mode="$(node "$release_root/scripts/ops/stoka-retirement-release.mjs" mode   "$previous_active_release" "$release_root")"
+[[ "$stoka_release_mode" == ordinary || "$stoka_release_mode" == controlled-retirement ]] || {
+  echo "Unknown Stoka release mode: $stoka_release_mode" >&2
+  exit 1
+}
 passauth_sqlite_path="$(read_passauth_sqlite_path)"
 acquire_stoka_deploy_locks
 run_with_stoka_lock_watchdog create_deployment_backups "$passauth_sqlite_path"
@@ -1531,6 +1732,17 @@ if ! run_with_stoka_lock_watchdog activate_trada_maintenance "$nginx_site_bak"; 
 fi
 maintenance_active=1
 checkpoint maintenance-active
+if [[ "$stoka_release_mode" == controlled-retirement ]]; then
+  stoka_retirement_active=1
+  retirement_node pending-create --journal "$stoka_retirement_pending"     --release-id "$release_id" --commit "$confirmed_release_head"     --previous-root "$previous_active_release" --candidate-root "$release_root"     --rollback-root "$rollback_root" --backup-root "$stoka_retirement_backup_root"
+  assert_stoka_retirement_topology
+  stoka_retirement_app_stopped=1
+  sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project"     --env-file "$stoka_env_file" -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" stop app
+  assert_stoka_retirement_stopped_and_quiet
+  retirement_node pending-update --journal "$stoka_retirement_pending" --phase stoka-stopped
+  run_with_stoka_lock_watchdog create_stoka_retirement_backup
+  retirement_node pending-update --journal "$stoka_retirement_pending" --phase backup-verified
+fi
 if [[ "$previous_richer_running" == 1 ]]; then
   richer_app_stopped=1
   sudo env RICHER_APP_IMAGE="$previous_richer_image" docker compose -p "$richer_project" \
@@ -1624,9 +1836,20 @@ run_with_stoka_lock_watchdog sudo docker image tag "$previous_stoka_image" "$sto
 stoka_stable_tag_mutated=1
 run_with_stoka_lock_watchdog sudo docker image tag "$stoka_candidate_image" "$stoka_stable_image"
 stoka_container_switch_attempted=1
+if [[ "$stoka_retirement_active" == 1 ]]; then
+  retirement_node pending-update --journal "$stoka_retirement_pending" --phase migration-started
+  stoka_retirement_migration_started=1
+fi
 run_with_stoka_lock_watchdog sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" --env-file "$stoka_env_file" -f "$release_root/backend/apps/stoka/docker-compose.yml" up -d --no-build
 run_with_stoka_lock_watchdog wait_for_http_status stoka http://127.0.0.1:3000/api/health '200'
 assert_stoka_deploy_locks_held
+if [[ "$stoka_retirement_active" == 1 ]]; then
+  retirement_node pending-update --journal "$stoka_retirement_pending" --phase candidate-healthy
+  checkpoint stoka-retirement-candidate-healthy
+  stoka_retirement_traffic_may_open=1
+  retirement_node pending-update --journal "$stoka_retirement_pending" --phase traffic-may-open
+  checkpoint stoka-retirement-traffic-may-open
+fi
 # Delegation contract: bash scripts/ops/install-nginx-config.sh
 maintenance_active=0
 run_with_stoka_lock_watchdog install_final_nginx
@@ -1655,6 +1878,7 @@ run_with_stoka_lock_watchdog wait_for_http_status public-fapiao-retired "$public
 run_with_stoka_lock_watchdog wait_for_http_status public-fapiaorule-retired "$public_origin/trada/fapiaorule/" '404'
 assert_stoka_deploy_locks_held
 checkpoint late-health
+record_full_backend_baseline
 
 commit_current_release() {
   local stage="$deploy_root/.current.trada-stage-$release_id"
@@ -1663,6 +1887,9 @@ commit_current_release() {
 }
 commit_current_release
 deployment_committed=1
+if [[ "$stoka_retirement_active" == 1 ]]; then
+  retirement_node pending-resolve --journal "$stoka_retirement_pending" --archive "$stoka_retirement_backup_root/release-journal.json" --phase committed
+fi
 printf 'TRADA_DEPLOY_RESULT full - %s\n' "$confirmed_release_head"
 # A complete release replaces every frontend. Reset even a malformed optional
 # overlay, so it cannot keep forcing subsequent small changes onto the full path.

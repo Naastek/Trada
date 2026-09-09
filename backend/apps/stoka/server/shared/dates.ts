@@ -8,6 +8,15 @@ export function addDays(date: DateOnly, days: number): DateOnly {
   return value.toISOString().slice(0, 10)
 }
 
+const businessDateFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+})
+
+export function stokaBusinessDate(now = new Date()): DateOnly {
+  const values = new Map(businessDateFormatter.formatToParts(now).map((part) => [part.type, part.value]))
+  return `${values.get('year')}-${values.get('month')}-${values.get('day')}`
+}
+
 export function today(): DateOnly {
   return new Date().toISOString().slice(0, 10)
 }

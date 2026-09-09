@@ -9,6 +9,7 @@ import {
   jsonb,
   numeric,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -245,9 +246,6 @@ export const customerPlans = pgTable(
     totalBoxQty: integer('total_box_qty').notNull(),
     amplificationPct: numeric('amplification_pct', { precision: 6, scale: 2 }).notNull().default(sql`100`),
     amplificationRevision: integer('amplification_revision').notNull().default(0),
-    planningBufferPct: numeric('planning_buffer_pct', { precision: 6, scale: 2 }).notNull().default('120'),
-    totalBufferedQtyTon: numeric('total_buffered_qty_ton', { precision: 12, scale: 3 }).notNull(),
-    totalBufferExtraQtyTon: numeric('total_buffer_extra_qty_ton', { precision: 12, scale: 3 }).notNull(),
     source: text('source').notNull().default('manual'),
     status: text('status').notNull().default('active'),
     feishuRecordId: text('feishu_record_id'),
@@ -288,12 +286,31 @@ export const customerPlanSplits = pgTable(
       .references(() => products.id),
     splitQtyTon: numeric('split_qty_ton', { precision: 12, scale: 3 }).notNull(),
     splitBoxQty: integer('split_box_qty').notNull(),
-    bufferedQtyTon: numeric('buffered_qty_ton', { precision: 12, scale: 3 }).notNull(),
-    bufferedBoxQty: integer('buffered_box_qty').notNull(),
-    bufferExtraQtyTon: numeric('buffer_extra_qty_ton', { precision: 12, scale: 3 }).notNull(),
     ...timestamps,
   },
   (table) => [unique().on(table.planId, table.warehouseId)],
+)
+
+export const planAnalysisMonthBaselines = pgTable(
+  'plan_analysis_month_baselines',
+  {
+    month: date('month').notNull(),
+    state: text('state').notNull(),
+    sourceKey: text('source_key').notNull(),
+    capturedBusinessDate: date('captured_business_date').notNull(),
+    capturedAt: timestamp('captured_at', { withTimezone: true }).notNull().defaultNow(),
+    frozenAt: timestamp('frozen_at', { withTimezone: true }),
+    rowCount: integer('row_count').notNull(),
+    rowsJson: jsonb('rows_json').notNull().default(sql`'[]'::jsonb`),
+    ...timestamps,
+  },
+  (table) => [
+    check('plan_analysis_month_baselines_state_check', sql`${table.state} in ('candidate', 'frozen')`),
+    check('plan_analysis_month_baselines_month_start_check', sql`extract(day from ${table.month}) = 1`),
+    check('plan_analysis_month_baselines_row_count_check', sql`${table.rowCount} >= 0`),
+    primaryKey({ columns: [table.month, table.sourceKey], name: 'plan_analysis_month_baselines_pk' }),
+    index('idx_plan_analysis_month_baselines_state_month').on(table.state, table.month),
+  ],
 )
 
 export const customerPlanSplitTemplates = pgTable('customer_plan_split_templates', {
@@ -415,6 +432,28 @@ export const parameters = pgTable('parameters', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
+// Append-only evidence captured before retired runtime models are removed.
+// It deliberately has no business-table foreign keys and is excluded from
+// application backup/restore so a restore can never erase or reactivate it.
+export const retiredModelAudit = pgTable(
+  'retired_model_audit',
+  {
+    retirementKey: text('retirement_key').notNull(),
+    sourceTable: text('source_table').notNull(),
+    sourceRecordId: text('source_record_id').notNull(),
+    payload: jsonb('payload').notNull(),
+    archivedAt: timestamp('archived_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique('retired_model_audit_record_unique').on(
+      table.retirementKey,
+      table.sourceTable,
+      table.sourceRecordId,
+    ),
+    index('idx_retired_model_audit_source').on(table.sourceTable, table.sourceRecordId),
+  ],
+)
+
 export const inventories = pgTable(
   'inventories',
   {
@@ -426,11 +465,6 @@ export const inventories = pgTable(
       .notNull()
       .references(() => products.id),
     onHandQtyTon: numeric('on_hand_qty_ton', { precision: 12, scale: 3 }).notNull().default('0'),
-    availableQtyTon: numeric('available_qty_ton', { precision: 12, scale: 3 }).notNull().default('0'),
-    allocatedQtyTon: numeric('allocated_qty_ton', { precision: 12, scale: 3 }).notNull().default('0'),
-    frozenQtyTon: numeric('frozen_qty_ton', { precision: 12, scale: 3 }).notNull().default('0'),
-    safetyStockQtyTon: numeric('safety_stock_qty_ton', { precision: 12, scale: 3 }).notNull().default('0'),
-    expiryDate: date('expiry_date'),
     balanceDate: date('balance_date'),
     updateSource: text('update_source').notNull().default('manual'),
     sourceSnapshotId: text('source_snapshot_id'),
@@ -457,9 +491,6 @@ export const inventorySnapshots = pgTable(
       .notNull()
       .references(() => products.id),
     onHandQtyTon: numeric('on_hand_qty_ton', { precision: 12, scale: 3 }).notNull(),
-    allocatedQtyTon: numeric('allocated_qty_ton', { precision: 12, scale: 3 }).notNull(),
-    frozenQtyTon: numeric('frozen_qty_ton', { precision: 12, scale: 3 }).notNull(),
-    safetyStockQtyTon: numeric('safety_stock_qty_ton', { precision: 12, scale: 3 }).notNull(),
     balanceDate: date('balance_date'),
     snapshotAt: timestamp('snapshot_at', { withTimezone: true }).notNull().defaultNow(),
     supersededAt: timestamp('superseded_at', { withTimezone: true }),
@@ -469,53 +500,6 @@ export const inventorySnapshots = pgTable(
     reason: text('reason'),
   },
   (table) => [unique().on(table.warehouseId, table.productId, table.snapshotAt)],
-)
-
-export const inventoryImportTemplates = pgTable(
-  'inventory_import_templates',
-  {
-    id: text('id').primaryKey(),
-    name: text('name').notNull().unique(),
-    isDefault: boolean('is_default').notNull().default(false),
-    totalRowPolicy: text('total_row_policy').notNull(),
-    sheetProductMappings: jsonb('sheet_product_mappings').notNull(),
-    warehouseColumn: text('warehouse_column').notNull(),
-    quantityColumn: text('quantity_column').notNull(),
-    dataStartRow: integer('data_start_row').notNull(),
-    quantityUnit: text('quantity_unit').notNull(),
-    warehouseMappings: jsonb('warehouse_mappings').notNull(),
-    ignoredSheetNames: jsonb('ignored_sheet_names').notNull().default(sql`'[]'::jsonb`),
-    createdBy: text('created_by').references(() => users.id),
-    ...timestamps,
-  },
-  (table) => [
-    uniqueIndex('idx_inventory_import_templates_one_default').on(table.isDefault)
-      .where(sql`${table.isDefault} = true`),
-    check('chk_inventory_import_templates_total_row_policy', sql`${table.totalRowPolicy} in ('ignore', 'include')`),
-    check('chk_inventory_import_templates_quantity_unit', sql`${table.quantityUnit} in ('ton', 'kilogram')`),
-    check('chk_inventory_import_templates_data_start_row', sql`${table.dataStartRow} >= 1`),
-  ],
-)
-
-export const inventoryImportPreviews = pgTable(
-  'inventory_import_previews',
-  {
-    tokenHash: text('token_hash').primaryKey(),
-    actorId: text('actor_id')
-      .notNull()
-      .references(() => users.id, { onDelete: 'cascade' }),
-    fileSha256: text('file_sha256').notNull(),
-    templateId: text('template_id')
-      .notNull()
-      .references(() => inventoryImportTemplates.id, { onDelete: 'cascade' }),
-    templateRuleDigest: text('template_rule_digest').notNull(),
-    balanceDate: date('balance_date').notNull(),
-    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => [
-    index('idx_inventory_import_previews_expires_at').on(table.expiresAt),
-  ],
 )
 
 /** Immutable weekly-arrival workbook snapshots. Only one snapshot can supply the
@@ -576,36 +560,12 @@ export const shipmentScheduleLines = pgTable(
   ],
 )
 
-/** One-use preview receipts bind a confirmation to the exact workbook, template,
- * requested date/year and the snapshot that was current during preflight. */
-export const shipmentSchedulePreviews = pgTable(
-  'shipment_schedule_previews',
-  {
-    tokenHash: text('token_hash').primaryKey(),
-    actorId: text('actor_id')
-      .notNull()
-      .references(() => users.id, { onDelete: 'cascade' }),
-    fileSha256: text('file_sha256').notNull(),
-    templateId: text('template_id')
-      .notNull()
-      .references(() => inventoryImportTemplates.id, { onDelete: 'cascade' }),
-    templateRuleDigest: text('template_rule_digest').notNull(),
-    snapshotDate: date('snapshot_date').notNull(),
-    scheduleYear: integer('schedule_year').notNull(),
-    currentSnapshotId: text('current_snapshot_id').references(() => shipmentScheduleSnapshots.id),
-    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => [index('idx_shipment_schedule_previews_expires_at').on(table.expiresAt)],
-)
-
 /** The Sheets source reuses Stoka's application credentials, but never its
  * Bitable document/mapping or automatic plan/order synchronization state. */
 export const feishuInventorySettings = pgTable('feishu_inventory_settings', {
   id: text('id').primaryKey(),
   sourceUrl: text('source_url').notNull(),
   sourceRules: jsonb('source_rules'),
-  templateId: text('template_id').references(() => inventoryImportTemplates.id, { onDelete: 'set null' }),
   revision: text('revision').notNull(),
   documentTitle: text('document_title'),
   lastReadAt: timestamp('last_read_at', { withTimezone: true }),
@@ -618,21 +578,6 @@ export const feishuInventorySettings = pgTable('feishu_inventory_settings', {
   updatedBy: text('updated_by').references(() => users.id),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 })
-
-export const feishuInventoryPreviews = pgTable('feishu_inventory_previews', {
-  tokenHash: text('token_hash').primaryKey(),
-  actorId: text('actor_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
-  settingsRevision: text('settings_revision').notNull(),
-  credentialsDigest: text('credentials_digest').notNull(),
-  sourceSha256: text('source_sha256').notNull(),
-  sourceRevision: integer('source_revision').notNull(),
-  templateId: text('template_id').notNull().references(() => inventoryImportTemplates.id, { onDelete: 'cascade' }),
-  templateRuleDigest: text('template_rule_digest').notNull(),
-  currentSnapshotId: text('current_snapshot_id').references(() => shipmentScheduleSnapshots.id),
-  inventoryDigest: text('inventory_digest').notNull(),
-  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-}, (table) => [index('idx_feishu_inventory_previews_expires_at').on(table.expiresAt)])
 
 export const feishuInventorySourcePreviews = pgTable('feishu_inventory_source_previews', {
   tokenHash: text('token_hash').primaryKey(),

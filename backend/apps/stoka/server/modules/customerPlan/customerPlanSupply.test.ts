@@ -298,9 +298,8 @@ describe('listPlanSupplyInputs bounded reads', () => {
             rows: [{
               split_id: 'SPLIT-001', plan_id: 'PLAN-001', customer_id: 'CUST-001',
               warehouse_id: 'WH-001', product_id: 'SKU-001', plan_start_date: '2026-06-01',
-              plan_end_date: '2026-06-30', split_qty_ton: '300', buffered_qty_ton: '300',
-              split_box_qty: 30000, box_weight_kg: '10',
-              amplification_pct: '100', customer_name: '客户', warehouse_name: '仓库', product_name: '产品',
+              plan_end_date: '2026-06-30', split_qty_ton: '300',
+              split_box_qty: 30000, box_weight_kg: '10', customer_name: '客户', warehouse_name: '仓库', product_name: '产品',
             }],
             rowCount: 1, command: 'SELECT', oid: 0, fields: [],
           } as QueryResult<T>

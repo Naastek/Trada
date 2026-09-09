@@ -4,7 +4,6 @@ import type { Queryable } from '../../shared/types.js'
 import { isTransactionCapablePool } from '../../shared/transactions.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import {
-  getInventoryImportTemplate,
   validateInventoryImportTemplateRules,
   type InventoryImportTemplate,
   type InventoryImportTemplateRules,
@@ -31,7 +30,6 @@ export type FeishuInventoryRuntime = {
 export type FeishuInventorySettingsRow = {
   id: string
   source_url: string
-  template_id: string | null
   source_rules: FeishuInventorySourceRules | string | null
   revision: string
   document_title: string | null
@@ -54,8 +52,6 @@ export type FeishuInventorySourceRules = Pick<
 export type FeishuInventoryPublicSettings = {
   configured: boolean
   sourceUrl: string | null
-  templateId: string | null
-  template: InventoryImportTemplate | null
   rules: FeishuInventorySourceRules | null
   credentialsConfigured: boolean
   documentTitle: string | null
@@ -78,7 +74,6 @@ export type FeishuInventoryContext = ReaderContext & {
   settings: FeishuInventorySettingsRow
   template: InventoryImportTemplate
   sourceRules: FeishuInventorySourceRules
-  legacyTemplateId: string | null
 }
 
 function jsonValue<T>(value: T | string): T {
@@ -171,29 +166,12 @@ async function resolveStoredRules(
   pool: Queryable,
   settings: FeishuInventorySettingsRow,
   validateActiveMappings = true,
-): Promise<{ rules: FeishuInventorySourceRules, legacyTemplate: InventoryImportTemplate | null }> {
-  if (settings.source_rules !== null && settings.source_rules !== undefined) {
-    const storedRules = hydrateStoredSourceRules(settings.source_rules)
-    return {
-      rules: validateActiveMappings ? await normalizeSourceRules(pool, storedRules) : storedRules,
-      legacyTemplate: null,
-    }
+): Promise<FeishuInventorySourceRules> {
+  if (settings.source_rules === null || settings.source_rules === undefined) {
+    badRequest('请先配置飞书库存与在途来源表和匹配规则')
   }
-  if (!settings.template_id) badRequest('请先配置飞书库存与在途来源表和匹配规则')
-  const legacyTemplate = await getInventoryImportTemplate(pool, settings.template_id)
-  if (
-    legacyTemplate.warehouseColumn !== 'B'
-    || legacyTemplate.quantityColumn !== 'C'
-    || legacyTemplate.dataStartRow !== 3
-    || legacyTemplate.quantityUnit !== 'ton'
-  ) {
-    badRequest('原库存模板格式与飞书库存来源不兼容，请重新保存来源匹配规则')
-  }
-  const legacyRules = sourceRulesFromTemplate(legacyTemplate)
-  return {
-    rules: validateActiveMappings ? await normalizeSourceRules(pool, legacyRules) : legacyRules,
-    legacyTemplate,
-  }
+  const storedRules = hydrateStoredSourceRules(settings.source_rules)
+  return validateActiveMappings ? normalizeSourceRules(pool, storedRules) : storedRules
 }
 
 function iso(value: Date | string | null | undefined): string | null {
@@ -268,13 +246,12 @@ export async function loadFeishuInventoryContext(
 ): Promise<FeishuInventoryContext> {
   const settings = await loadFeishuInventorySettingsRow(pool)
   if (!settings?.source_url.trim()) badRequest('请先配置飞书库存与在途来源表和匹配规则')
-  const { rules, legacyTemplate } = await resolveStoredRules(pool, settings)
+  const rules = await resolveStoredRules(pool, settings)
   const reader = await loadFeishuInventoryReader(pool, runtime)
   return {
     settings,
     template: sourceTemplate(settings, rules),
     sourceRules: rules,
-    legacyTemplateId: legacyTemplate?.id ?? null,
     ...reader,
   }
 }
@@ -287,12 +264,9 @@ export async function getFeishuInventorySettings(
     loadFeishuInventorySettingsRow(pool),
     resolvedCredentials(pool, runtime),
   ])
-  let template: InventoryImportTemplate | null = null
   let rules: FeishuInventorySourceRules | null = null
-  if (settings?.source_url.trim() && (settings.source_rules !== null || settings.template_id)) {
-    const resolved = await resolveStoredRules(pool, settings, false)
-    template = resolved.legacyTemplate
-    rules = resolved.rules
+  if (settings?.source_url.trim() && settings.source_rules !== null) {
+    rules = await resolveStoredRules(pool, settings, false)
   }
   const canUseInjectedReader = Boolean(runtime.readWorkbook && injectedReaderAllowed(runtime))
   const hasLiveCredentials = Boolean(credentials.appId?.trim() && credentials.appSecret?.trim())
@@ -304,8 +278,6 @@ export async function getFeishuInventorySettings(
       && Object.keys(rules.warehouseMappings).length,
     ),
     sourceUrl: settings?.source_url ?? null,
-    templateId: settings?.template_id ?? null,
-    template,
     rules,
     credentialsConfigured: canUseInjectedReader || hasLiveCredentials,
     documentTitle: settings?.document_title ?? null,
@@ -368,7 +340,6 @@ function expectedRevision(value: unknown): string | null {
 }
 
 async function clearFeishuInventoryPreviews(client: Queryable): Promise<void> {
-  await client.query('delete from feishu_inventory_previews')
   await client.query('delete from feishu_inventory_source_previews')
 }
 
@@ -401,7 +372,6 @@ export async function saveFeishuInventoryConnection(
       const result = await client.query<FeishuInventorySettingsRow>(
         `update feishu_inventory_settings
          set source_url = $2,
-             template_id = null,
              source_rules = null,
              revision = $3,
              document_title = null,
@@ -424,8 +394,8 @@ export async function saveFeishuInventoryConnection(
       try {
         const result = await client.query<FeishuInventorySettingsRow>(
           `insert into feishu_inventory_settings
-            (id, source_url, template_id, source_rules, revision, updated_by)
-           values ($1, $2, null, null, $3, $4)
+            (id, source_url, source_rules, revision, updated_by)
+           values ($1, $2, null, $3, $4)
            returning *`,
           [FEISHU_INVENTORY_SETTING_ID, sourceUrl, nextRevision, userId ?? null],
         )
@@ -485,7 +455,6 @@ export async function saveFeishuInventorySettings(
       const result = await client.query<FeishuInventorySettingsRow>(
         `update feishu_inventory_settings
          set source_url = $2,
-             template_id = null,
              source_rules = $3,
              revision = $4,
              document_title = null,
@@ -508,8 +477,8 @@ export async function saveFeishuInventorySettings(
       try {
         const result = await client.query<FeishuInventorySettingsRow>(
           `insert into feishu_inventory_settings
-            (id, source_url, template_id, source_rules, revision, updated_by)
-           values ($1, $2, null, $3, $4, $5)
+            (id, source_url, source_rules, revision, updated_by)
+           values ($1, $2, $3, $4, $5)
            returning *`,
           [FEISHU_INVENTORY_SETTING_ID, sourceUrl, JSON.stringify(rules), nextRevision, userId ?? null],
         )

@@ -30,13 +30,6 @@ async function createTestPool() {
             ('USER-ADMIN', 'admin', '管理员', 'admin', 'hash')`,
   )
   await pool.query(
-    `insert into inventory_import_templates
-       (id, name, is_default, total_row_policy, sheet_product_mappings,
-        warehouse_column, quantity_column, data_start_row, quantity_unit, warehouse_mappings)
-     values ('INV-IMPORT-TPL-AASTAR', 'fixture inventory template', true, 'ignore', '{}'::jsonb,
-       'B', 'C', 3, 'ton', '{}'::jsonb)`,
-  )
-  await pool.query(
     `insert into customers (id, customer_code, customer_name)
      values ('CUST-1', 'C001', '客户甲'), ('CUST-2', 'C002', '客户乙')`,
   )
@@ -58,15 +51,13 @@ async function createTestPool() {
   )
   await pool.query(
     `insert into inventories
-       (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton,
-        safety_stock_qty_ton, balance_date, update_time, status)
-     values ('INV-1', 'WH-1', 'PROD-1', 100, 100, 0, 0, 0, '2026-06-15', '2026-06-15T08:00:00Z', 'normal')`,
+       (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, update_time, status)
+     values ('INV-1', 'WH-1', 'PROD-1', 100, '2026-06-15', '2026-06-15T08:00:00Z', 'normal')`,
   )
   await pool.query(
     `insert into inventories
-       (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton,
-        safety_stock_qty_ton, balance_date, update_time, status)
-     values ('INV-2', 'WH-2', 'PROD-1', 0, 0, 0, 0, 0, '2026-06-15', '2026-06-15T08:00:00Z', 'normal')`,
+       (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, update_time, status)
+     values ('INV-2', 'WH-2', 'PROD-1', 0, '2026-06-15', '2026-06-15T08:00:00Z', 'normal')`,
   )
   await pool.query(
     `insert into actual_pickups
@@ -77,16 +68,13 @@ async function createTestPool() {
   )
   await pool.query(
     `insert into customer_plans
-       (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
-        planning_buffer_pct, amplification_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton, source, status)
-     values ('PLAN-1', 'CUST-1', 'PROD-1', '2026-06-15', '2026-06-16', 20, 2000,
-       100, 150, 20, 0, 'manual', 'active')`,
+       (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, amplification_pct, source, status)
+     values ('PLAN-1', 'CUST-1', 'PROD-1', '2026-06-15', '2026-06-16', 20, 2000, 150, 'manual', 'active')`,
   )
   await pool.query(
     `insert into customer_plan_splits
-       (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty,
-        buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
-     values ('SPLIT-1', 'PLAN-1', 'CUST-1', 'WH-1', 'PROD-1', 20, 2000, 20, 2000, 0)`,
+       (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty)
+     values ('SPLIT-1', 'PLAN-1', 'CUST-1', 'WH-1', 'PROD-1', 20, 2000)`,
   )
   await insertCurrentWeeklyShipmentFixture(pool, {
     snapshotId: 'SNAPSHOT-1', lineId: 'LINE-1', productId: 'PROD-1', warehouseId: 'WH-1',
@@ -257,16 +245,13 @@ describe('getDynamicInventory', () => {
     )
     await pool.query(
       `insert into customer_plans
-       (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
-        planning_buffer_pct, amplification_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton, source, status)
-       values ('PLAN-BASELINE', 'CUST-1', 'PROD-1', '2026-06-21', '2026-06-21', 12, 1200,
-         100, 100, 12, 0, 'manual', 'active')`,
+       (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, amplification_pct, source, status)
+       values ('PLAN-BASELINE', 'CUST-1', 'PROD-1', '2026-06-21', '2026-06-21', 12, 1200, 100, 'manual', 'active')`,
     )
     await pool.query(
       `insert into customer_plan_splits
-       (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty,
-        buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
-       values ('SPLIT-BASELINE', 'PLAN-BASELINE', 'CUST-1', 'WH-1', 'PROD-1', 12, 1200, 12, 1200, 0)`,
+       (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty)
+       values ('SPLIT-BASELINE', 'PLAN-BASELINE', 'CUST-1', 'WH-1', 'PROD-1', 12, 1200)`,
     )
     await markCurrentPlanOrder(pool, { planIds: ['PLAN-BASELINE'], orderIds: ['ORDER-BASELINE'] })
 
@@ -367,12 +352,12 @@ describe('getDynamicInventory', () => {
     await pool.query('delete from shipment_schedule_lines')
     await pool.query(
       `update inventories
-       set on_hand_qty_ton = 100, allocated_qty_ton = 0, frozen_qty_ton = 0, balance_date = '2026-09-02'
+       set on_hand_qty_ton = 100, balance_date = '2026-09-02'
        where id = 'INV-1'`,
     )
     await pool.query(
       `update inventories
-       set on_hand_qty_ton = 50, allocated_qty_ton = 0, frozen_qty_ton = 0, balance_date = '2026-09-06'
+       set on_hand_qty_ton = 50, balance_date = '2026-09-06'
        where id = 'INV-2'`,
     )
     await pool.query("update shipment_schedule_snapshots set snapshot_date = '2026-09-06' where id = 'SNAPSHOT-1'")
@@ -417,16 +402,13 @@ describe('getDynamicInventory', () => {
     await pool.query("update inventories set on_hand_qty_ton = 100, balance_date = '2026-09-02' where id = 'INV-1'")
     await pool.query(
       `insert into customer_plans
-       (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
-        planning_buffer_pct, amplification_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton, source, status)
-       values ('PLAN-ROLL', 'CUST-1', 'PROD-1', '2026-09-03', '2026-09-07', 50, 5000,
-         100, 100, 50, 0, 'manual', 'active')`,
+       (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, amplification_pct, source, status)
+       values ('PLAN-ROLL', 'CUST-1', 'PROD-1', '2026-09-03', '2026-09-07', 50, 5000, 100, 'manual', 'active')`,
     )
     await pool.query(
       `insert into customer_plan_splits
-       (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty,
-        buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
-       values ('SPLIT-ROLL', 'PLAN-ROLL', 'CUST-1', 'WH-1', 'PROD-1', 50, 5000, 50, 5000, 0)`,
+       (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty)
+       values ('SPLIT-ROLL', 'PLAN-ROLL', 'CUST-1', 'WH-1', 'PROD-1', 50, 5000)`,
     )
     await markCurrentPlanOrder(pool, { planIds: ['PLAN-ROLL'] })
 
@@ -450,19 +432,17 @@ describe('getDynamicInventory', () => {
     await pool.query("update products set box_weight_kg = 0.333 where id = 'PROD-1'")
     await pool.query(
       `insert into customer_plans
-       (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
-        planning_buffer_pct, amplification_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton, source, status)
-       values ('PLAN-SMALL-1', 'CUST-2', 'PROD-1', '2026-06-15', '2026-06-17', 0.001, 3, 100, 100, 0.001, 0, 'manual', 'active'),
-              ('PLAN-SMALL-2', 'CUST-2', 'PROD-1', '2026-06-15', '2026-06-17', 0.001, 3, 100, 100, 0.001, 0, 'manual', 'active'),
-              ('PLAN-SMALL-3', 'CUST-2', 'PROD-1', '2026-06-15', '2026-06-17', 0.001, 3, 100, 100, 0.001, 0, 'manual', 'active')`,
+       (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, amplification_pct, source, status)
+       values ('PLAN-SMALL-1', 'CUST-2', 'PROD-1', '2026-06-15', '2026-06-17', 0.001, 3, 100, 'manual', 'active'),
+              ('PLAN-SMALL-2', 'CUST-2', 'PROD-1', '2026-06-15', '2026-06-17', 0.001, 3, 100, 'manual', 'active'),
+              ('PLAN-SMALL-3', 'CUST-2', 'PROD-1', '2026-06-15', '2026-06-17', 0.001, 3, 100, 'manual', 'active')`,
     )
     await pool.query(
       `insert into customer_plan_splits
-       (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty,
-        buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
-       values ('SPLIT-SMALL-1', 'PLAN-SMALL-1', 'CUST-2', 'WH-1', 'PROD-1', 0.001, 3, 0.001, 3, 0),
-              ('SPLIT-SMALL-2', 'PLAN-SMALL-2', 'CUST-2', 'WH-1', 'PROD-1', 0.001, 3, 0.001, 3, 0),
-              ('SPLIT-SMALL-3', 'PLAN-SMALL-3', 'CUST-2', 'WH-1', 'PROD-1', 0.001, 3, 0.001, 3, 0)`,
+       (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty)
+       values ('SPLIT-SMALL-1', 'PLAN-SMALL-1', 'CUST-2', 'WH-1', 'PROD-1', 0.001, 3),
+              ('SPLIT-SMALL-2', 'PLAN-SMALL-2', 'CUST-2', 'WH-1', 'PROD-1', 0.001, 3),
+              ('SPLIT-SMALL-3', 'PLAN-SMALL-3', 'CUST-2', 'WH-1', 'PROD-1', 0.001, 3)`,
     )
     await markCurrentPlanOrder(pool, { planIds: ['PLAN-SMALL-1', 'PLAN-SMALL-2', 'PLAN-SMALL-3'] })
 
@@ -488,15 +468,13 @@ describe('getDynamicInventory', () => {
     await pool.query("update inventories set on_hand_qty_ton = 100, balance_date = '2026-09-03' where id = 'INV-2'")
     await pool.query(
       `insert into customer_plans
-       (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
-        planning_buffer_pct, amplification_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton, source, status)
-       values ('PLAN-WH-B', 'CUST-1', 'PROD-1', '2026-09-02', '2026-09-07', 60, 6000, 100, 100, 60, 0, 'manual', 'active')`,
+       (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, amplification_pct, source, status)
+       values ('PLAN-WH-B', 'CUST-1', 'PROD-1', '2026-09-02', '2026-09-07', 60, 6000, 100, 'manual', 'active')`,
     )
     await pool.query(
       `insert into customer_plan_splits
-       (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty,
-        buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
-       values ('SPLIT-WH-B', 'PLAN-WH-B', 'CUST-1', 'WH-2', 'PROD-1', 60, 6000, 60, 6000, 0)`,
+       (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty)
+       values ('SPLIT-WH-B', 'PLAN-WH-B', 'CUST-1', 'WH-2', 'PROD-1', 60, 6000)`,
     )
     await markCurrentPlanOrder(pool, { planIds: ['PLAN-WH-B'] })
 
@@ -514,15 +492,13 @@ describe('getDynamicInventory', () => {
     const pool = await createTestPool()
     await pool.query(
       `insert into customer_plans
-       (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
-        planning_buffer_pct, amplification_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton, source, status)
-       values ('PLAN-PREFIX', 'CUST-1', 'PROD-1', '2026-07-01', '2026-08-31', 62, 6200, 100, 100, 62, 0, 'manual', 'active')`,
+       (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, amplification_pct, source, status)
+       values ('PLAN-PREFIX', 'CUST-1', 'PROD-1', '2026-07-01', '2026-08-31', 62, 6200, 100, 'manual', 'active')`,
     )
     await pool.query(
       `insert into customer_plan_splits
-       (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty,
-        buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
-       values ('SPLIT-PREFIX', 'PLAN-PREFIX', 'CUST-1', 'WH-1', 'PROD-1', 62, 6200, 62, 6200, 0)`,
+       (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty)
+       values ('SPLIT-PREFIX', 'PLAN-PREFIX', 'CUST-1', 'WH-1', 'PROD-1', 62, 6200)`,
     )
     await markCurrentPlanOrder(pool, { planIds: ['PLAN-PREFIX'] })
 
@@ -555,9 +531,8 @@ describe('getDynamicInventory', () => {
     )
     await pool.query(
       `insert into inventories
-         (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton,
-          safety_stock_qty_ton, balance_date, status)
-       values ('INV-SECRET', 'WH-1', 'PROD-SECRET', 999, 999, 0, 0, 0, '2026-06-15', 'normal')`,
+         (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, status)
+       values ('INV-SECRET', 'WH-1', 'PROD-SECRET', 999, '2026-06-15', 'normal')`,
     )
 
     await expect(getDynamicInventory(pool, {

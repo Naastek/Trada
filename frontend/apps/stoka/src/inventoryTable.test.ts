@@ -10,8 +10,6 @@ const rows: InventoryTableRow[] = [
     warehouse_name: '上海仓',
     product_name: 'B 产品',
     on_hand_qty_ton: '50',
-    allocated_qty_ton: '12',
-    available_qty_ton: '38',
     balance_date: '2026-04-28',
   },
   {
@@ -22,8 +20,6 @@ const rows: InventoryTableRow[] = [
     warehouse_name: '宁波仓',
     product_name: 'A 产品',
     on_hand_qty_ton: '100',
-    allocated_qty_ton: '20',
-    available_qty_ton: '80',
     balance_date: '2026-04-30',
   },
   {
@@ -34,8 +30,6 @@ const rows: InventoryTableRow[] = [
     warehouse_name: '宁波仓',
     product_name: 'B 产品',
     on_hand_qty_ton: '0',
-    allocated_qty_ton: '0',
-    available_qty_ton: '0',
     balance_date: null,
   },
 ]
@@ -83,23 +77,13 @@ describe('filterAndSortInventoryRows', () => {
     ])
   })
 
-  it('sorts inventory rows by every quantity column', () => {
+  it('sorts inventory rows by the actual inventory quantity', () => {
     const byOnHand = filterAndSortInventoryRows(rows, {
       filters: emptyInventoryFilters,
       sort: { field: 'onHand', direction: 'desc' },
     })
-    const byAllocated = filterAndSortInventoryRows(rows, {
-      filters: emptyInventoryFilters,
-      sort: { field: 'allocated', direction: 'asc' },
-    })
-    const byAvailable = filterAndSortInventoryRows(rows, {
-      filters: emptyInventoryFilters,
-      sort: { field: 'available', direction: 'desc' },
-    })
 
     expect(byOnHand.map((row) => row.on_hand_qty_ton)).toEqual(['100', '50', '0'])
-    expect(byAllocated.map((row) => row.allocated_qty_ton)).toEqual(['0', '12', '20'])
-    expect(byAvailable.map((row) => row.available_qty_ton)).toEqual(['80', '38', '0'])
   })
 
   it('applies later sort options when earlier values are equal', () => {

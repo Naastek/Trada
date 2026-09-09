@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-deploy_usage='Usage: npm run deploy:production -- --confirm-production-head <full-current-HEAD-sha> [--full]'
+deploy_usage='Usage: npm run deploy:production -- --confirm-production-head <full-current-HEAD-sha> [--full | --app <business-app>]'
 
-if [[ ( "$#" -ne 2 && "$#" -ne 3 ) || "${1:-}" != "--confirm-production-head" || ( "$#" -eq 3 && "${3:-}" != --full ) ]]; then
+if [[ "${1:-}" != "--confirm-production-head" || !( "$#" -eq 2 || ( "$#" -eq 3 && "${3:-}" == --full ) || ( "$#" -eq 4 && "${3:-}" == --app && "${4:-}" =~ ^(formdesk|stoka|seal|expenses|richer|calculator)$ ) ) ]]; then
   echo "Production deployment requires an explicit, exact commit confirmation." >&2
   echo "$deploy_usage" >&2
   exit 2
@@ -11,6 +11,7 @@ fi
 
 confirmed_head="$2"
 requested_release_mode="${3:-auto}"
+requested_app_scope="${4:-}"
 if [[ ! "$confirmed_head" =~ ^[0-9a-f]{40}$ ]]; then
   echo "Production deployment confirmation must be a full 40-character lowercase commit SHA." >&2
   echo "$deploy_usage" >&2
@@ -289,7 +290,7 @@ if ! cmp -s "$archived_controller" scripts/ops/deploy-production-remote.sh; then
   echo 'Working-tree deploy controller differs from the confirmed commit; commit or discard it before deployment.' >&2
   exit 1
 fi
-for frontend_helper in frontend-release-plan.mjs frontend-release-artifacts.mjs frontend-release-build.mjs deploy-frontend-remote.sh; do
+for frontend_helper in frontend-release-plan.mjs frontend-release-artifacts.mjs frontend-release-build.mjs deploy-frontend-remote.sh app-release-plan.mjs app-release-build.mjs app-release-runtime.mjs app-release-schema.mjs create-app-maintenance-nginx.mjs deploy-app-remote.sh stoka-retirement-release.mjs; do
   if ! cmp -s "$tmpdir/scripts/ops/$frontend_helper" "scripts/ops/$frontend_helper"; then
     echo "Working-tree deployment helper $frontend_helper differs from the confirmed commit; commit it before deployment." >&2
     exit 1
@@ -299,6 +300,7 @@ node "$tmpdir/scripts/ops/frontend-release-plan.mjs" inventory \
   "$repo_root" "$confirmed_head" "$nginx_config" "$tmpdir/.trada-source.json"
 [[ -s "$tmpdir/.trada-source.json" ]] || { echo 'Source inventory was not generated.' >&2; exit 1; }
 if [[ "$requested_release_mode" == --full ]]; then : > "$tmpdir/.trada-force-full"; fi
+if [[ -n "$requested_app_scope" ]]; then printf '%s\n' "$requested_app_scope" > "$tmpdir/.trada-app-scope"; fi
 # Resolve from the confirmed archive's generator and Git objects, never local edits.
 node "$tmpdir/scripts/release/resolve-release-metadata.mjs" \
   --repo-root "$repo_root" --revision "$confirmed_head" --write "$tmpdir/.trada-release.json"
@@ -449,6 +451,32 @@ else
   fi
   cleanup_partial_incoming || true
   exit "$controller_status"
+fi
+
+release_result_json="$(node "$tmpdir/scripts/ops/frontend-release-artifacts.mjs" result-json "$control_tmpdir/deployment-result.log" "$confirmed_head")"
+if [[ -n "$requested_app_scope" ]]; then
+  node "$tmpdir/scripts/ops/frontend-release-artifacts.mjs" result-scope "$control_tmpdir/deployment-result.log" "$confirmed_head" "$requested_app_scope"
+fi
+release_mode="$(node -p 'JSON.parse(process.argv[1]).mode' "$release_result_json")"
+if [[ "$release_mode" == app ]]; then
+  # The local launcher independently re-reads the committed backend overlay and
+  # verifies real running process/image identity over the authenticated transport.
+  backend_scope="$(node -p 'JSON.parse(process.argv[1]).backendApps.join(" ")' "$release_result_json")"
+  proof_root_encoded="$(encode_arg "$remote_root/.trada-deploy")"
+  proof_helper_encoded="$(encode_arg "$remote_root/.trada-deploy/releases/$release_token/scripts/ops/frontend-release-artifacts.mjs")"
+  ssh "${ssh_args[@]}" "$remote" "root=\$(printf %s $proof_root_encoded | base64 -d); helper=\$(printf %s $proof_helper_encoded | base64 -d); exec node \"\$helper\" backend-proof \"\$root\" $confirmed_head $backend_scope" < /dev/null
+  while IFS= read -r app; do
+    [[ -n "$app" ]] || continue
+    wait_for_public_status "public-$app" "$public_origin/trada/$app/"
+    api_path="/trada/$app/api/bootstrap"
+    case "$app" in stoka) api_path="/trada/stoka/api/me" ;; expenses) api_path="/trada/expenses/api/rules/state" ;; esac
+    wait_for_public_status "public-$app-api" "$public_origin$api_path" 401
+  done < <(node -e 'for(const app of JSON.parse(process.argv[1]).apps) console.log(app)' "$release_result_json")
+  while IFS= read -r app; do
+    [[ -n "$app" ]] || continue
+    node "$tmpdir/scripts/ops/frontend-release-artifacts.mjs" public-identity "$public_origin" "$app" "$confirmed_head"
+  done < <(node -e 'for(const app of JSON.parse(process.argv[1]).frontendApps) console.log(app)' "$release_result_json")
+  exit 0
 fi
 
 deployed_frontend_apps="$(node "$tmpdir/scripts/ops/frontend-release-artifacts.mjs" result "$control_tmpdir/deployment-result.log" "$confirmed_head")"

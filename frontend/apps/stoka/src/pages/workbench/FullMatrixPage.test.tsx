@@ -185,10 +185,6 @@ const detailResponse = {
   inventories: [{
     id: 'INV-FULL-MATRIX-DETAIL',
     onHandQtyTon: '200.000',
-    availableQtyTon: '185.000',
-    allocatedQtyTon: '10.000',
-    frozenQtyTon: '5.000',
-    safetyStockQtyTon: '0.000',
     balanceDate: '2026-06-01',
     updateSource: 'manual',
     updateTime: '2026-06-01T08:00:00.000Z',
@@ -1311,7 +1307,9 @@ describe('FullMatrixPage', () => {
     expect(within(drawer).getByRole('heading', { name: '计划' })).toBeInTheDocument()
     expect(screen.getByText('PLAN-FULL-MATRIX-DETAIL')).toBeInTheDocument()
     expect(screen.getByText('2026/06/03 至 2026/06/07')).toBeInTheDocument()
-    expect(screen.getByText('185 吨')).toBeInTheDocument()
+expect(screen.getByText('200 吨')).toBeInTheDocument()
+    expect(screen.getByText('库存有效日期 2026/06/01 · 来源 manual')).toBeInTheDocument()
+    expect(within(drawer).queryByText('冻结')).not.toBeInTheDocument()
     expect(within(drawer).getByRole('heading', { name: '入仓' })).toBeInTheDocument()
     expect(screen.getByText('SHIP-DETAIL-001')).toBeInTheDocument()
     expect(screen.getByText('已订舱')).toBeInTheDocument()

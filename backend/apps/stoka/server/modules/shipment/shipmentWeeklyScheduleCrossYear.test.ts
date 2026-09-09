@@ -3,8 +3,23 @@ import ExcelJS from 'exceljs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createTestPool } from '../../../tests/fixtures/testDb.js'
 import { parseShipmentWorkbook } from './shipmentWeeklyScheduleService.js'
+import type { InventoryImportTemplate } from '../inventory/inventoryImportTemplateService.js'
 
-const templateId = 'INV-IMPORT-TPL-AASTAR'
+const template: InventoryImportTemplate = {
+  id: 'feishu-source:test',
+  name: '飞书库存与在途',
+  isDefault: false,
+  totalRowPolicy: 'ignore',
+  sheetProductMappings: { 土维艺: 'SKU-001', 紫维艺: 'SKU-002' },
+  ignoredSheetNames: [],
+  warehouseColumn: 'B',
+  quantityColumn: 'C',
+  dataStartRow: 3,
+  quantityUnit: 'ton',
+  warehouseMappings: { SHANGHAI: 'WH-001' },
+  createdAt: '2026-09-01T00:00:00.000Z',
+  updatedAt: '2026-09-01T00:00:00.000Z',
+}
 
 async function workbookStartingAtWeekOne() {
   const workbook = new ExcelJS.Workbook()
@@ -33,8 +48,8 @@ describe('weekly shipment sheet source dates across ISO years', () => {
     const pool = await createTestPool()
 
     const parsed = await parseShipmentWorkbook(pool, await workbookStartingAtWeekOne(), {
-      templateId, snapshotDate: '2026-12-30', scheduleYear: 2026,
-    }, sources('2026-12-30'))
+      snapshotDate: '2026-12-30', scheduleYear: 2026,
+    }, sources('2026-12-30'), template)
 
     expect(parsed.errors).toEqual([])
     expect(parsed.rows).toEqual(expect.arrayContaining([
@@ -51,8 +66,8 @@ describe('weekly shipment sheet source dates across ISO years', () => {
     const pool = await createTestPool()
 
     const parsed = await parseShipmentWorkbook(pool, await workbookStartingAtWeekOne(), {
-      templateId, snapshotDate: '2026-09-08', scheduleYear: 2026,
-    }, sources('2026-09-08'))
+      snapshotDate: '2026-09-08', scheduleYear: 2026,
+    }, sources('2026-09-08'), template)
 
     expect(parsed.errors).toEqual(expect.arrayContaining([
       expect.objectContaining({ sheetName: '土维艺', rowNumber: 3, message: '非零到港量不能早于本次快照日期' }),

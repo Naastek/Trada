@@ -107,7 +107,7 @@ async function verify() {
   assert.equal(Number(matrixCell.projectedBalanceQtyTon), 70)
   const overview = await getWarehouseInventoryOverview(pool, { today: '2026-09-07', horizonDays: 30, planModel: 'daily_linear' })
   const overviewRow = overview.rows.find((row) => row.warehouseId === 'PROJECTION-EAST')!
-  assert.equal(overviewRow.currentOnHandQtyTon, '100.000')
+  assert.equal(overviewRow.currentInventoryQtyTon, '100.000')
   assert.equal(overviewRow.demandCustomers[0].allocatedQtyTon, '80.000')
   assert.equal(overviewRow.demandCustomers[0].shortageQtyTon, '160.000')
   const isoQuery = { ...query, planModel: 'iso_week_linear' as const }

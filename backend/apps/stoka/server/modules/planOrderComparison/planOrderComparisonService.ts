@@ -10,6 +10,7 @@ import {
   type PlanSupplyInputRow,
 } from '../customerPlan/customerPlanService.js'
 import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
+import { effectivePlanAmplification, loadEffectivePlanAmplifications } from '../customerPlan/personalPlanView.js'
 
 type ComparisonGrain = 'week' | 'day'
 type ComparisonStatus = 'matched' | 'under_ordered' | 'over_ordered' | 'no_order' | 'unplanned_order' | 'empty'
@@ -32,7 +33,6 @@ type PlanComparisonRow = {
   split_qty_ton: string
   split_box_qty: number
   box_weight_kg: string
-  buffered_qty_ton: string
   product_name: string
   warehouse_name: string
 }
@@ -227,6 +227,7 @@ async function resolveCustomerIds(pool: Queryable, user: CurrentUser | undefined
 export async function getPlanOrderComparison(pool: Queryable, query: Record<string, unknown>, user?: CurrentUser) {
   const customerScope = await resolveCustomerIds(pool, user, query.customerId)
   const { plans: currentPlanSource, orders: currentOrderSource } = await loadCurrentFeishuSourceKeys(pool)
+  const effectiveAmplifications = await loadEffectivePlanAmplifications(pool, currentPlanSource)
 
   const defaultToday = today()
   const from = optionalDate(query.from, monthStart(defaultToday), '开始日期')
@@ -268,7 +269,6 @@ export async function getPlanOrderComparison(pool: Queryable, query: Record<stri
             s.split_qty_ton,
             s.split_box_qty,
             product.box_weight_kg,
-            s.buffered_qty_ton,
             product.product_name,
             warehouse.warehouse_name
      from customer_plan_splits s
@@ -296,7 +296,8 @@ export async function getPlanOrderComparison(pool: Queryable, query: Record<stri
       splitQtyTon: toNumber(row.split_qty_ton),
       splitBoxQty: Number(row.split_box_qty),
       packageWeightKg: Number(row.box_weight_kg),
-      bufferedQtyTon: toNumber(row.buffered_qty_ton),
+      bufferedQtyTon: toNumber(row.split_qty_ton),
+      amplificationPct: toNumber(effectivePlanAmplification(row.plan_id, effectiveAmplifications)),
       horizon: null,
       lifecycleStatus: planEndDate < defaultToday ? 'expired' : planStartDate <= defaultToday ? 'in_progress' : 'not_started',
       remainingStartDate: planStartDate,
@@ -319,7 +320,8 @@ export async function getPlanOrderComparison(pool: Queryable, query: Record<stri
       warehouseName: meta.warehouse_name,
     })
     const cell = ensureCell(row, periodKey)
-    cell.plannedQty += point.splitQtyTon
+    // Runtime demand uses the effective published or personal amplification.
+    cell.plannedQty += point.bufferedQtyTon
     cell.planIds.add(point.splitId)
   }
 

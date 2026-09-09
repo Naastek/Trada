@@ -170,3 +170,36 @@
     min-height: 42px;
   }
 }
+
+.plan-model-preference {
+  display: grid;
+  gap: 12px;
+}
+
+.plan-model-preference__field {
+  max-width: 240px;
+}
+
+.plan-model-preference__success {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--color-brand-soft);
+  color: var(--color-brand-strong);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.plan-model-preference__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.plan-model-preference__actions small {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}

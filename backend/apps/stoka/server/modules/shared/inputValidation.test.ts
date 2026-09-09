@@ -3,7 +3,7 @@ import {
   nonNegativeNumeric6Scale2,
   nonNegativeNumeric12Scale3,
   optionalCalendarDate,
-  planningBufferPercent,
+  planAmplificationPercent,
   positiveNumeric12Scale3,
   requiredCalendarDate,
   supplyCycleDay,
@@ -68,10 +68,10 @@ describe('numeric(12,3) input validation', () => {
   })
 
   it('enforces the planning-buffer business range from 100.00 through 9999.99', () => {
-    expect(planningBufferPercent('100', '计划放大比例')).toBe('100.00')
-    expect(planningBufferPercent('9999.99', '计划放大比例')).toBe('9999.99')
+    expect(planAmplificationPercent('100', '计划放大比例')).toBe('100.00')
+    expect(planAmplificationPercent('9999.99', '计划放大比例')).toBe('9999.99')
     for (const value of ['99.99', '0', 99.999, '10000']) {
-      expect(() => planningBufferPercent(value, '计划放大比例')).toThrow()
+      expect(() => planAmplificationPercent(value, '计划放大比例')).toThrow()
     }
   })
 })

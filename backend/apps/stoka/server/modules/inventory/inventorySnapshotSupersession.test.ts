@@ -35,21 +35,16 @@ async function createTestPool() {
   )
   await pool.query(
     `insert into inventories
-       (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton,
-        allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, balance_date, status)
+       (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, status)
      values
-       ('INV-SUPERSESSION', 'WH-SUPERSESSION', 'PROD-SUPERSESSION', 50, 50,
-        0, 0, 0, '2026-06-09', 'normal')`,
+       ('INV-SUPERSESSION', 'WH-SUPERSESSION', 'PROD-SUPERSESSION', 50, '2026-06-09', 'normal')`,
   )
   await pool.query(
     `insert into inventory_snapshots
-       (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton,
-        frozen_qty_ton, safety_stock_qty_ton, balance_date, snapshot_at, superseded_at, source)
+       (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, snapshot_at, superseded_at, source)
      values
-       ('SNAP-WRONG-DATE', 'WH-SUPERSESSION', 'PROD-SUPERSESSION', 120, 10,
-        0, 0, '2026-06-10', '2026-06-12T08:00:00Z', '2026-06-13T08:00:00Z', 'inventory_xlsx'),
-       ('SNAP-CORRECT-DATE', 'WH-SUPERSESSION', 'PROD-SUPERSESSION', 50, 0,
-        0, 0, '2026-06-09', '2026-06-13T08:00:00Z', null, 'manual_date_correction')`,
+       ('SNAP-WRONG-DATE', 'WH-SUPERSESSION', 'PROD-SUPERSESSION', 120, '2026-06-10', '2026-06-12T08:00:00Z', '2026-06-13T08:00:00Z', 'inventory_xlsx'),
+       ('SNAP-CORRECT-DATE', 'WH-SUPERSESSION', 'PROD-SUPERSESSION', 50, '2026-06-09', '2026-06-13T08:00:00Z', null, 'manual_date_correction')`,
   )
 
   // The replay assertion assumes confirmed zero inbound, not an unknown schedule.

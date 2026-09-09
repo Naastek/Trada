@@ -1,3 +1,4 @@
+import { extractInvoiceIdentity } from './invoiceIdentity.js'
 import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { extname, join } from 'node:path'
@@ -35,7 +36,7 @@ export interface BatchDeletion { storedPaths: string[] }
 export interface WorkbenchDeletion extends BatchDeletion { batchIds: string[] }
 export interface BatchItemDeletion { storedPaths: string[] }
 export interface BatchRevisionCopy { sourcePath: string; destinationPath: string }
-export interface DuplicateWarning { duplicate_of_item_id: string; reason: '文件内容完全相同' | '发票代码和号码相同' }
+export interface DuplicateWarning { duplicate_of_item_id: string; reason: '文件内容完全相同' | '发票代码和号码相同' | '发票号码相同' }
 export type AmountVerificationStatus = 'verified' | 'uppercase_verified' | 'missing' | 'mismatch' | 'manual'
 export type RecognitionMethod = 'pdf_text' | 'ocr' | 'none'
 export interface BatchItem { id: string; batch_id: string; kind: 'invoice' | 'itinerary'; original_filename: string; stored_size_bytes: number; extracted_text_excerpt: string; matched_item_type_keys: string[]; classification_category: string | null; classification_status: 'auto' | 'confirmed' | 'exception' | 'deleting'; amount_cents: number | null; amount_verification_status: AmountVerificationStatus; invoice_type: InvoiceType; invoice_date?: string | null; tax_amount_cents: number | null; information_confirmed: boolean; media_type: 'application/pdf' | 'image/jpeg' | 'image/png'; recognition_method: RecognitionMethod; requires_manual_review: boolean; note: string; paired_item_id: string | null; sort_order: number; upload_sequence: number; duplicate_warning: DuplicateWarning | null; created_at: string; updated_at: string }
@@ -52,8 +53,8 @@ export interface Repository {
   reclassifyRuleAffectedInvoices(actor: AuditActor, trigger?: 'rule-change' | 'startup'): number
   recalculateOpenBatchAmounts(recognize: (text: string) => { amountCents: number | null; status: Exclude<AmountVerificationStatus, 'manual'> }, actor: AuditActor): number
   getPdfExportSettings(): PdfExportSettings; updatePdfExportSettings(input: unknown, actor: AuditActor): PdfExportSettings
-  refreshBatchItemRecognition(batchId: string, itemId: string, input: { recognitionMethod: RecognitionMethod; extractedText: string; amountCents: number | null; amountVerificationStatus: Exclude<AmountVerificationStatus, 'manual'>; invoiceType: InvoiceType; taxAmountCents: number | null }, actor: AuditActor): void
-  rerecognizeBatchItem(batchId: string, itemId: string, input: { recognitionMethod: RecognitionMethod; extractedText: string; matchedItemTypeKeys: string[]; classificationCategory: string; amountCents: number | null; amountVerificationStatus: Exclude<AmountVerificationStatus, 'manual'>; invoiceType: InvoiceType; taxAmountCents: number | null }, actor: AuditActor): BatchItem
+  refreshBatchItemRecognition(batchId: string, itemId: string, input: { recognitionMethod: RecognitionMethod; extractedText: string; invoiceIdentity?: string | null; amountCents: number | null; amountVerificationStatus: Exclude<AmountVerificationStatus, 'manual'>; invoiceType: InvoiceType; taxAmountCents: number | null }, actor: AuditActor): void
+  rerecognizeBatchItem(batchId: string, itemId: string, input: { recognitionMethod: RecognitionMethod; extractedText: string; invoiceIdentity?: string | null; matchedItemTypeKeys: string[]; classificationCategory: string; amountCents: number | null; amountVerificationStatus: Exclude<AmountVerificationStatus, 'manual'>; invoiceType: InvoiceType; taxAmountCents: number | null }, actor: AuditActor): BatchItem
   createBatch(title: unknown, actor: AuditActor): Batch; updateBatchPdfCorners(batchId: string, input: unknown, actor: AuditActor): Batch; listBatches(ownerAuthUserId: string): BatchSummary[]; getBatch(id: string, ownerAuthUserId: string): Batch | undefined; getBatchDetail(id: string, ownerAuthUserId: string): { batch: BatchSummary; items: BatchItem[]; attachments: BatchAttachment[]; exceptions: BatchException[] } | undefined; getBatchExportDetail(id: string, ownerAuthUserId: string): { batch: Batch; items: BatchItemForExport[]; attachments: BatchAttachmentForExport[]; exceptions: BatchException[] } | undefined; beginBatchExport(batchId: string, ownerAuthUserId: string): { batch: Batch; items: BatchItemForExport[]; attachments: BatchAttachmentForExport[]; exceptions: BatchException[] }; releaseBatchExport(batchId: string, ownerAuthUserId: string): void; markBatchSubmitted(batchId: string, ownerAuthUserId: string): void; beginWorkbenchDeletion(actor: AuditActor): WorkbenchDeletion; deleteMarkedWorkbench(batchIds: string[], actor: AuditActor): void; beginBatchDeletion(batchId: string, actor: AuditActor): BatchDeletion; deleteMarkedBatch(batchId: string, actor: AuditActor): void; deleteBatch(batchId: string, actor: AuditActor): { storedPaths: string[] }; beginBatchItemDeletion(batchId: string, itemId: string, actor: AuditActor): BatchItemDeletion; deleteMarkedBatchItem(batchId: string, itemId: string, actor: AuditActor): void; addBatchUpload(batchId: string, ownerAuthUserId: string, items: UploadBatchItem[], attachments: UploadBatchAttachment[], actor: AuditActor): { items: BatchItem[]; attachments: BatchAttachment[]; exceptions: BatchException[] }; addBatchItems(batchId: string, ownerAuthUserId: string, items: UploadBatchItem[], actor: AuditActor): { items: BatchItem[]; exceptions: BatchException[] }; addBatchAttachments(batchId: string, ownerAuthUserId: string, attachments: UploadBatchAttachment[], actor: AuditActor): BatchAttachment[]; beginBatchAttachmentDeletion(batchId: string, attachmentId: string, actor: AuditActor): BatchAttachmentForExport; deleteMarkedBatchAttachment(batchId: string, attachmentId: string, actor: AuditActor): void; updateBatchItem(batchId: string, itemId: string, input: unknown, actor: AuditActor): { item: BatchItem; resolvedException: BatchException | null }; reclassifyBatchItems(batchId: string, input: unknown, actor: AuditActor): { batch: Batch; items: BatchItem[]; exceptions: BatchException[] }; reorderBatchItems(batchId: string, order: unknown, actor: AuditActor): BatchItem[]; resolveBatchException(batchId: string, exceptionId: string, input: unknown, actor: AuditActor): { item: BatchItem; exception: BatchException }; recordBatchExport(batchId: string, ownerAuthUserId: string, type: 'xlsx' | 'pdf', actor: AuditActor): void; recordBatchFeishuSubmission(batchId: string, ownerAuthUserId: string, instanceCode: string, actor: AuditActor, connectionId?: string): void
   prepareBatchRevision(sourceBatchId: string, revisionBatchId: string, destinationDirectory: string, revision: FeishuBatchRevision, actor: AuditActor): { batchId: string; copies: BatchRevisionCopy[] }
   finalizeBatchRevision(batchId: string, actor: AuditActor): Batch
@@ -299,12 +300,13 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
   const withDuplicateWarnings = (rows: BatchItemRow[]): BatchItem[] => {
     const hashes = new Map<string, string>(); const identities = new Map<string, string>()
     return rows.map((row) => {
-      const duplicateOfIdentity = row.kind === 'invoice' && row.invoice_identity ? identities.get(row.invoice_identity) : undefined
+      const identity = row.invoice_identity
+      const duplicateOfIdentity = row.kind === 'invoice' && identity ? identities.get(identity) : undefined
       const duplicateOfHash = row.kind === 'invoice' && row.content_sha256 ? hashes.get(row.content_sha256) : undefined
       const item = rowToBatchItem(row)
       if (row.kind === 'invoice' && row.content_sha256 && !hashes.has(row.content_sha256)) hashes.set(row.content_sha256, row.id)
-      if (row.kind === 'invoice' && row.invoice_identity && !identities.has(row.invoice_identity)) identities.set(row.invoice_identity, row.id)
-      return { ...item, duplicate_warning: duplicateOfIdentity ? { duplicate_of_item_id: duplicateOfIdentity, reason: '发票代码和号码相同' } : duplicateOfHash ? { duplicate_of_item_id: duplicateOfHash, reason: '文件内容完全相同' } : null }
+      if (row.kind === 'invoice' && identity && !identities.has(identity)) identities.set(identity, row.id)
+      return { ...item, duplicate_warning: duplicateOfIdentity ? { duplicate_of_item_id: duplicateOfIdentity, reason: identity?.startsWith('digital:') ? '发票号码相同' as const : '发票代码和号码相同' as const } : duplicateOfHash ? { duplicate_of_item_id: duplicateOfHash, reason: '文件内容完全相同' } : null }
     })
   }
   const withDuplicateWarningsForExport = (rows: BatchItemRow[]): BatchItemForExport[] => {
@@ -911,8 +913,8 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       if (item.media_type !== 'application/pdf') throw new HttpError(400, '只有电子 PDF 可以自动重新识别')
       if (item.recognition_method !== 'none') return
       const preserveExistingAmount = item.amount_cents !== null || item.amount_verification_status === 'manual'
-      const result = db.prepare("update expenses_batch_items set recognition_method = ?, extracted_text = ?, extracted_text_excerpt = ?, amount_cents = ?, amount_verification_status = ?, invoice_type = ?, tax_amount_cents = ?, information_confirmed = ?, updated_at = ? where id = ? and batch_id = ? and recognition_method = 'none'")
-        .run(input.recognitionMethod, input.extractedText, input.extractedText.trim().slice(0, 2_000), preserveExistingAmount ? item.amount_cents : input.amountCents, preserveExistingAmount ? item.amount_verification_status : input.amountVerificationStatus, input.invoiceType, input.invoiceType === '增值税专用发票' ? input.taxAmountCents : null, input.recognitionMethod === 'pdf_text' ? 1 : 0, now(), itemId, batchId)
+      const result = db.prepare("update expenses_batch_items set recognition_method = ?, extracted_text = ?, extracted_text_excerpt = ?, invoice_identity = ?, amount_cents = ?, amount_verification_status = ?, invoice_type = ?, tax_amount_cents = ?, information_confirmed = ?, updated_at = ? where id = ? and batch_id = ? and recognition_method = 'none'")
+        .run(input.recognitionMethod, input.extractedText, input.extractedText.trim().slice(0, 2_000), input.invoiceIdentity === undefined ? extractInvoiceIdentity(input.extractedText) : input.invoiceIdentity, preserveExistingAmount ? item.amount_cents : input.amountCents, preserveExistingAmount ? item.amount_verification_status : input.amountVerificationStatus, input.invoiceType, input.invoiceType === '增值税专用发票' ? input.taxAmountCents : null, input.recognitionMethod === 'pdf_text' ? 1 : 0, now(), itemId, batchId)
       if (!result.changes) return
       touchBatch(batchId)
       writeAudit(actor, 'batch_item_recognized', null, `重新识别电子 PDF：${itemId}`)
@@ -927,7 +929,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         if (item.kind !== 'invoice') throw new HttpError(400, '只有发票可以重新识别')
         if (input.recognitionMethod === 'none') throw new HttpError(422, '未能从该发票读取可识别内容')
         db.prepare(`update expenses_batch_items
-          set recognition_method = ?, extracted_text = ?, extracted_text_excerpt = ?,
+          set recognition_method = ?, extracted_text = ?, extracted_text_excerpt = ?, invoice_identity = ?,
               matched_item_type_keys_json = ?, classification_category = ?, classification_status = 'confirmed',
               amount_cents = ?, amount_verification_status = ?, invoice_type = ?, tax_amount_cents = ?,
               information_confirmed = 1, updated_at = ?
@@ -936,6 +938,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
             input.recognitionMethod,
             input.extractedText,
             input.extractedText.trim().slice(0, 2_000),
+            input.invoiceIdentity === undefined ? extractInvoiceIdentity(input.extractedText) : input.invoiceIdentity,
             JSON.stringify(input.matchedItemTypeKeys),
             category,
             input.amountCents,

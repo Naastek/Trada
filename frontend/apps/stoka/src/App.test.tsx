@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
+import type { PlanModel } from './planModel'
 import { requestJson } from './api/client'
 import { Page } from './components/Primitives'
 import { STOKA_TOAST_EVENT } from './components/toastEvents'
@@ -1733,16 +1734,22 @@ describe('App account management', () => {
     expect(screen.getAllByText('120 吨').length).toBeGreaterThan(0)
   })
 
-  it('switches the global plan model and reloads workbench requests with the selected model', async () => {
+  it('keeps the current session plan model after saving a different default and initializes a new session from that default', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'full_matrix')
     const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined)
+    let persistedDefaultPlanModel: PlanModel = 'daily_linear'
     const requests: Array<{ url: string; init?: RequestInit }> = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = String(input)
       requests.push({ url, init })
 
       if (url === '/api/me') {
-        return jsonResponse({ user: { ...adminUser, defaultPlanModel: 'iso_week_linear' } })
+        return jsonResponse({ user: { ...adminUser, defaultPlanModel: persistedDefaultPlanModel } })
+      }
+
+      if (url === '/api/user-preferences/default-plan-model') {
+        persistedDefaultPlanModel = 'iso_week_linear'
+        return jsonResponse({ userId: adminUser.id, defaultPlanModel: persistedDefaultPlanModel })
       }
 
       if (isWarehouseProductOverviewUrl(url)) {
@@ -1753,33 +1760,46 @@ describe('App account management', () => {
         return jsonResponse({ planModel: 'iso_week_linear', rows: [] })
       }
 
-      if (url === '/api/user-preferences/default-plan-model' && init?.method === 'PUT') {
-        return jsonResponse({ defaultPlanModel: 'daily_linear' })
-      }
-
       return rowsResponse()
     })
 
-    render(<App />)
+    const mounted = render(<App />)
 
     expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '计划口径：周线性' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByRole('button', { name: '计划口径：日线性' })).toHaveAttribute('aria-expanded', 'false')
 
-    await userEvent.click(screen.getByRole('button', { name: '计划口径：周线性' }))
+    await userEvent.click(screen.getByRole('button', { name: '计划口径：日线性' }))
     expect(screen.getByRole('menu', { name: '计划口径选项' })).toBeInTheDocument()
-    expect(screen.getByRole('menuitemradio', { name: '周线性 默认' })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('menuitemradio', { name: '日线性' })).toHaveAttribute('aria-checked', 'true')
 
     await userEvent.click(screen.getByRole('menuitemradio', { name: '日线性' }))
 
     await waitFor(() => {
-      expect(requests).toContainEqual(expect.objectContaining({
-        url: expect.stringContaining('/api/user-preferences/default-plan-model'),
-        init: expect.objectContaining({ method: 'PUT' }),
-      }))
+      expect(requests.some((request) => request.url.startsWith('/api/user-preferences/default-plan-model'))).toBe(false)
       expect(requests.some((request) => request.url.includes('/api/inspection/full-matrix') && request.url.includes('planModel=daily_linear'))).toBe(true)
     })
     expect(screen.getByRole('button', { name: '计划口径：日线性' })).toHaveAttribute('aria-expanded', 'false')
+
+    await userEvent.click(screen.getByRole('button', { name: '系统设置' }))
+    expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('combobox', { name: '默认计划口径' }))
+    await userEvent.click(screen.getByRole('option', { name: '周线性' }))
+    await userEvent.click(screen.getByRole('button', { name: '保存默认口径' }))
+
+    await waitFor(() => expect(requests).toContainEqual(expect.objectContaining({
+      url: '/api/user-preferences/default-plan-model',
+      init: expect.objectContaining({ method: 'PUT', body: JSON.stringify({ planModel: 'iso_week_linear' }) }),
+    })))
+
+    await userEvent.click(screen.getByRole('button', { name: '全盘透视' }))
+    expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '计划口径：日线性' })).toBeInTheDocument()
     expect(scrollTo).not.toHaveBeenCalled()
+
+    mounted.unmount()
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '计划口径：周线性' })).toBeInTheDocument()
   })
 
   it('explains overview metrics and opens warning details from the supply overview', async () => {
@@ -2554,7 +2574,7 @@ describe('App account management', () => {
             productLabels: ['土维艺起酥油 / SKU-001', '紫维艺起酥油 / SKU-002'],
             acceptedCoverageProductIds: ['SKU-001', 'SKU-002'],
             acceptedCoverageProductLabels: ['土维艺起酥油 / SKU-001', '紫维艺起酥油 / SKU-002'],
-            currentAvailableQtyTon: '180.000',
+            currentInventoryQtyTon: '180.000',
             futureInboundQtyTon: '0.000',
             currentShortageQtyTon: '0.000',
             futureShortageQtyTon: '60.000',
@@ -2584,11 +2604,7 @@ describe('App account management', () => {
               productCode: 'SKU-001',
               productName: '土维艺起酥油',
               productFamily: '起酥油',
-              currentOnHandQtyTon: '100.000',
-              currentAvailableQtyTon: '100.000',
-              currentAllocatedQtyTon: '0.000',
-              frozenQtyTon: '0.000',
-              safetyStockQtyTon: '0.000',
+              currentInventoryQtyTon: '100.000',
               futureInboundQtyTon: '0.000',
               currentShortageQtyTon: '0.000',
               futureShortageQtyTon: '60.000',
@@ -2608,11 +2624,7 @@ describe('App account management', () => {
               productCode: 'SKU-002',
               productName: '紫维艺起酥油',
               productFamily: '起酥油',
-              currentOnHandQtyTon: '80.000',
-              currentAvailableQtyTon: '80.000',
-              currentAllocatedQtyTon: '0.000',
-              frozenQtyTon: '0.000',
-              safetyStockQtyTon: '0.000',
+              currentInventoryQtyTon: '80.000',
               futureInboundQtyTon: '0.000',
               currentShortageQtyTon: '0.000',
               futureShortageQtyTon: '0.000',
@@ -3407,9 +3419,6 @@ describe('App account management', () => {
             planEndDate: '2026-06-30',
             totalQtyTon: '100.000',
             totalBoxQty: 6250,
-            planningBufferPct: '120.000',
-            totalBufferedQtyTon: '120.000',
-            totalBufferExtraQtyTon: '20.000',
             source: 'feishu_bitable',
             status: 'active',
             createdBy: null,
@@ -3424,9 +3433,6 @@ describe('App account management', () => {
               warehouseId: 'WH-001',
               splitQtyTon: '100.000',
               splitBoxQty: 6250,
-              bufferedQtyTon: '120.000',
-              bufferedBoxQty: 7500,
-              bufferExtraQtyTon: '20.000',
             }],
           },
         ])

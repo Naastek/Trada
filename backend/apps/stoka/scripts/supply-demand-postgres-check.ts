@@ -114,27 +114,24 @@ async function seedBase(pool: Pool) {
     ('TABLE-DEMO-BIND-A2', 'TABLE-DEMO-SKU-A', 'TABLE-DEMO-CUSTOMER-B'),
     ('TABLE-DEMO-BIND-C2', 'TABLE-DEMO-SKU-C', 'TABLE-DEMO-CUSTOMER-B')`)
   await pool.query(`insert into inventories
-    (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, balance_date, update_source, status) values
-    ('TABLE-DEMO-INV-A-EAST', 'TABLE-DEMO-WH-EAST', 'TABLE-DEMO-SKU-A', 42, 24, 10, 8, 4, $1, 'TABLE-DEMO fixture', 'normal'),
-    ('TABLE-DEMO-INV-B-SOUTH', 'TABLE-DEMO-WH-SOUTH', 'TABLE-DEMO-SKU-B', 0, 0, 0, 0, 0, $1, 'TABLE-DEMO fixture', 'normal')`, [businessDate])
+    (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, update_source, status) values
+    ('TABLE-DEMO-INV-A-EAST', 'TABLE-DEMO-WH-EAST', 'TABLE-DEMO-SKU-A', 24, $1, 'TABLE-DEMO fixture', 'normal'),
+    ('TABLE-DEMO-INV-B-SOUTH', 'TABLE-DEMO-WH-SOUTH', 'TABLE-DEMO-SKU-B', 0, $1, 'TABLE-DEMO fixture', 'normal')`, [businessDate])
   await pool.query(`insert into customer_plans
-    (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, planning_buffer_pct, amplification_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton, source, status, created_by) values
-    ('TABLE-DEMO-PLAN-A', 'TABLE-DEMO-CUSTOMER-A', 'TABLE-DEMO-SKU-A', $1, $2, 90, 5625, 100, 100, 90, 0, 'TABLE-DEMO fixture', 'active', 'TABLE-DEMO-USER-ADMIN'),
-    ('TABLE-DEMO-PLAN-B', 'TABLE-DEMO-CUSTOMER-A', 'TABLE-DEMO-SKU-B', $1, $2, 36, 3000, 100, 100, 36, 0, 'TABLE-DEMO fixture', 'active', 'TABLE-DEMO-USER-ADMIN'),
-    ('TABLE-DEMO-PLAN-C', 'TABLE-DEMO-CUSTOMER-B', 'TABLE-DEMO-SKU-C', $1, $2, 30, 1500, 100, 100, 30, 0, 'TABLE-DEMO fixture', 'active', 'TABLE-DEMO-USER-ADMIN')`, [d(1), d(90)])
+    (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, amplification_pct, source, status, created_by) values
+    ('TABLE-DEMO-PLAN-A', 'TABLE-DEMO-CUSTOMER-A', 'TABLE-DEMO-SKU-A', $1, $2, 90, 5625, 100, 'TABLE-DEMO fixture', 'active', 'TABLE-DEMO-USER-ADMIN'),
+    ('TABLE-DEMO-PLAN-B', 'TABLE-DEMO-CUSTOMER-A', 'TABLE-DEMO-SKU-B', $1, $2, 36, 3000, 100, 'TABLE-DEMO fixture', 'active', 'TABLE-DEMO-USER-ADMIN'),
+    ('TABLE-DEMO-PLAN-C', 'TABLE-DEMO-CUSTOMER-B', 'TABLE-DEMO-SKU-C', $1, $2, 30, 1500, 100, 'TABLE-DEMO fixture', 'active', 'TABLE-DEMO-USER-ADMIN')`, [d(1), d(90)])
   await pool.query(`insert into customer_plan_splits
-    (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty, buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton) values
-    ('TABLE-DEMO-PLAN-A-SPLIT', 'TABLE-DEMO-PLAN-A', 'TABLE-DEMO-CUSTOMER-A', 'TABLE-DEMO-WH-EAST', 'TABLE-DEMO-SKU-A', 90, 5625, 90, 5625, 0),
-    ('TABLE-DEMO-PLAN-B-SPLIT', 'TABLE-DEMO-PLAN-B', 'TABLE-DEMO-CUSTOMER-A', 'TABLE-DEMO-WH-SOUTH', 'TABLE-DEMO-SKU-B', 36, 3000, 36, 3000, 0),
-    ('TABLE-DEMO-PLAN-C-SPLIT', 'TABLE-DEMO-PLAN-C', 'TABLE-DEMO-CUSTOMER-B', 'TABLE-DEMO-WH-SOUTH', 'TABLE-DEMO-SKU-C', 30, 1500, 30, 1500, 0)`)
+    (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty) values
+    ('TABLE-DEMO-PLAN-A-SPLIT', 'TABLE-DEMO-PLAN-A', 'TABLE-DEMO-CUSTOMER-A', 'TABLE-DEMO-WH-EAST', 'TABLE-DEMO-SKU-A', 90, 5625),
+    ('TABLE-DEMO-PLAN-B-SPLIT', 'TABLE-DEMO-PLAN-B', 'TABLE-DEMO-CUSTOMER-A', 'TABLE-DEMO-WH-SOUTH', 'TABLE-DEMO-SKU-B', 36, 3000),
+    ('TABLE-DEMO-PLAN-C-SPLIT', 'TABLE-DEMO-PLAN-C', 'TABLE-DEMO-CUSTOMER-B', 'TABLE-DEMO-WH-SOUTH', 'TABLE-DEMO-SKU-C', 30, 1500)`)
   await pool.query(`insert into actual_pickups
     (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id, created_by, remark) values
     ('TABLE-DEMO-ORDER-A-D2', 'TABLE-DEMO-CUSTOMER-A', 'TABLE-DEMO-WH-EAST', 'TABLE-DEMO-SKU-A', $1, 12, 750, 'posted', 'feishu_bitable', 'TABLE-DEMO-FEISHU-ORDER-A-D2', 'TABLE-DEMO-USER-ADMIN', 'TABLE-DEMO 飞书来源订单'),
     ('TABLE-DEMO-ORDER-A-D9', 'TABLE-DEMO-CUSTOMER-A', 'TABLE-DEMO-WH-EAST', 'TABLE-DEMO-SKU-A', $2, 8, 500, 'posted', 'feishu_bitable', 'TABLE-DEMO-FEISHU-ORDER-A-D9', 'TABLE-DEMO-USER-ADMIN', 'TABLE-DEMO 飞书来源订单'),
     ('TABLE-DEMO-ORDER-B-D4', 'TABLE-DEMO-CUSTOMER-A', 'TABLE-DEMO-WH-SOUTH', 'TABLE-DEMO-SKU-B', $3, 4.8, 400, 'posted', 'feishu_bitable', 'TABLE-DEMO-FEISHU-ORDER-B-D4', 'TABLE-DEMO-USER-ADMIN', 'TABLE-DEMO 飞书来源订单')`, [d(2), d(9), d(4)])
-  await pool.query(`insert into inventory_import_templates
-    (id, name, is_default, total_row_policy, sheet_product_mappings, warehouse_column, quantity_column, data_start_row, quantity_unit, warehouse_mappings, ignored_sheet_names, created_by)
-    values ('TABLE-DEMO-SHIPMENT-TEMPLATE', 'TABLE-DEMO 周到货模板', true, 'ignore', '{}'::jsonb, '仓库', '数量', 2, 'ton', '{}'::jsonb, '[]'::jsonb, 'TABLE-DEMO-USER-ADMIN')`)
   await pool.query(`insert into shipment_schedule_snapshots
     (id, snapshot_date, schedule_year, template_id, template_name, template_rules, file_sha256, is_current, confirmed_by)
     values ('TABLE-DEMO-WEEKLY-SNAPSHOT', $1, $2, 'TABLE-DEMO-SHIPMENT-TEMPLATE', 'TABLE-DEMO 周到货模板', '{}'::jsonb, 'table-demo-weekly', true, 'TABLE-DEMO-USER-ADMIN')`, [businessDate, weekly.isoYear])
@@ -171,13 +168,13 @@ async function seedCapacity(pool: Pool, combinations: number, days: number, busi
     const productId = `TABLE-DEMO-CAPACITY-SKU-${String(Math.floor(index / warehouseCount) + 1).padStart(5, '0')}`
     const warehouseId = `TABLE-DEMO-CAPACITY-WH-${String((index % warehouseCount) + 1).padStart(2, '0')}`
     const id = `TABLE-DEMO-CAPACITY-${suffix}`
-    inventories.push([id, warehouseId, productId, 100, 100, 0, 0, 0, businessDate, 'TABLE-DEMO capacity', 'normal'])
-    plans.push([id, 'TABLE-DEMO-CAPACITY-CUSTOMER', productId, addDays(businessDate, 1), addDays(businessDate, days), 90, 9000, 100, 100, 90, 0, 'TABLE-DEMO capacity', 'active', 'TABLE-DEMO-USER-ADMIN'])
-    splits.push([`${id}-SPLIT`, id, 'TABLE-DEMO-CAPACITY-CUSTOMER', warehouseId, productId, 90, 9000, 90, 9000, 0])
+    inventories.push([id, warehouseId, productId, 100, businessDate, 'TABLE-DEMO capacity', 'normal'])
+    plans.push([id, 'TABLE-DEMO-CAPACITY-CUSTOMER', productId, addDays(businessDate, 1), addDays(businessDate, days), 90, 9000, 100, 'TABLE-DEMO capacity', 'active', 'TABLE-DEMO-USER-ADMIN'])
+    splits.push([`${id}-SPLIT`, id, 'TABLE-DEMO-CAPACITY-CUSTOMER', warehouseId, productId, 90, 9000])
   }
-  await insertBatches(pool, 'inventories', 'id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, balance_date, update_source, status', inventories)
-  await insertBatches(pool, 'customer_plans', 'id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, planning_buffer_pct, amplification_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton, source, status, created_by', plans)
-  await insertBatches(pool, 'customer_plan_splits', 'id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty, buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton', splits)
+  await insertBatches(pool, 'inventories', 'id, warehouse_id, product_id, on_hand_qty_ton, balance_date, update_source, status', inventories)
+  await insertBatches(pool, 'customer_plans', 'id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, amplification_pct, source, status, created_by', plans)
+  await insertBatches(pool, 'customer_plan_splits', 'id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty', splits)
 }
 
 async function verifyDefault(pool: Pool, businessDate: string) {
@@ -207,8 +204,8 @@ async function verifySnapshot(pool: Pool, businessDate: string) {
     const firstCount = first.rows.length
     await pool.query(`insert into products (id, product_code, product_name, product_family, specification, box_weight_kg, box_conversion_rate, status)
       values ('TABLE-DEMO-SNAPSHOT-SKU', 'TABLE-DEMO-SNAPSHOT-SKU', 'TABLE-DEMO 快照后写入产品', 'TABLE-DEMO', '10kg/箱', 10, 100, 'active')`)
-    await pool.query(`insert into inventories (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, balance_date, update_source, status)
-      values ('TABLE-DEMO-SNAPSHOT-INV', 'TABLE-DEMO-WH-EAST', 'TABLE-DEMO-SNAPSHOT-SKU', 1, 1, 0, 0, 0, $1, 'TABLE-DEMO snapshot', 'normal')`, [businessDate])
+    await pool.query(`insert into inventories (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, update_source, status)
+      values ('TABLE-DEMO-SNAPSHOT-INV', 'TABLE-DEMO-WH-EAST', 'TABLE-DEMO-SNAPSHOT-SKU', 1, $1, 'TABLE-DEMO snapshot', 'normal')`, [businessDate])
     const inside = await loadSupplyDemandDataset(read, snapshotQuery, periods, businessDate)
     assert.equal(inside.rows.length, firstCount)
     await read.query('commit')

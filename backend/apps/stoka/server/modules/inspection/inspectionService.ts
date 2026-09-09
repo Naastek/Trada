@@ -6,7 +6,7 @@ import { weeklyShipmentSupplySql } from '../shipment/shipmentScheduleSupply.js'
 import { addDays, dateOnly, daysBetween, endOfIsoWeek, getIsoWeek, isDateOnly, startOfIsoWeek, today as currentDate } from '../../shared/dates.js'
 import { badRequest, HttpError } from '../../shared/errors.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
-import { planningBufferPercent } from '../shared/inputValidation.js'
+import { planAmplificationPercent } from '../shared/inputValidation.js'
 import type { Queryable } from '../../shared/types.js'
 import {
   expandPlanSupplyDemands,
@@ -110,10 +110,6 @@ type FullMatrixDetailOrderRow = {
 type FullMatrixDetailInventoryRow = {
   id: string
   on_hand_qty_ton: string
-  available_qty_ton: string
-  allocated_qty_ton: string
-  frozen_qty_ton: string
-  safety_stock_qty_ton: string
   balance_date: unknown
   update_source: string
   update_time: unknown
@@ -267,55 +263,35 @@ function urgencyRankForMatrixCell(
   return 4
 }
 
-function compareUrgencyVectors(left: readonly MatrixUrgencyRank[], right: readonly MatrixUrgencyRank[]) {
-  for (let index = 0; index < left.length; index += 1) {
-    const difference = left[index]! - right[index]!
-    if (difference !== 0) return difference
-  }
-  return 0
-}
-
 function sortMatrixRowsByUrgency(
   rows: RowAccumulator[],
   periods: FullMatrixPeriod[],
   transitSnapshotAvailable: boolean,
+  from: string,
 ) {
-  const indexedRows = rows.map((row, index) => ({
-    row,
-    index,
-    urgencyVector: periods.map((period) => urgencyRankForMatrixCell(
-      row,
-      row.cells[period.key],
-      transitSnapshotAvailable,
-    )),
-  }))
-  const warehouses = new Map<string, {
-    firstIndex: number
-    urgencyVector: MatrixUrgencyRank[]
-    rows: typeof indexedRows
-  }>()
-
-  for (const indexedRow of indexedRows) {
-    const warehouse = warehouses.get(indexedRow.row.warehouseId)
-    if (warehouse) {
-      warehouse.rows.push(indexedRow)
-      if (compareUrgencyVectors(indexedRow.urgencyVector, warehouse.urgencyVector) < 0) {
-        warehouse.urgencyVector = indexedRow.urgencyVector
+  // Each warehouse/SKU is independent. First compare the most severe status
+  // reached in the selected window, then when it is first reached. Warehouse
+  // grouping and weekly card boundaries must not hide an earlier stockout.
+  const indexedRows = rows.map((row, index) => {
+    let rank: MatrixUrgencyRank = 4
+    let firstDate: string | null = null
+    for (const period of periods) {
+      const cell = row.cells[period.key]
+      const cellRank = urgencyRankForMatrixCell(row, cell, transitSnapshotAvailable)
+      const periodStart = period.start < from ? from : period.start
+      const date = cellRank === 0 ? cell.intraPeriodStockoutDate ?? periodStart : periodStart
+      if (cellRank < rank || (cellRank === rank && (firstDate === null || date < firstDate))) {
+        rank = cellRank
+        firstDate = date
       }
-    } else {
-      warehouses.set(indexedRow.row.warehouseId, {
-        firstIndex: indexedRow.index,
-        urgencyVector: indexedRow.urgencyVector,
-        rows: [indexedRow],
-      })
     }
-  }
-
-  return [...warehouses.values()]
-    .sort((left, right) => compareUrgencyVectors(left.urgencyVector, right.urgencyVector) || left.firstIndex - right.firstIndex)
-    .flatMap((warehouse) => warehouse.rows
-      .sort((left, right) => compareUrgencyVectors(left.urgencyVector, right.urgencyVector) || left.index - right.index)
-      .map(({ row }) => row))
+    return { row, index, rank, firstDate }
+  })
+  return indexedRows.sort((left, right) =>
+    left.rank - right.rank
+      || (left.firstDate ?? '').localeCompare(right.firstDate ?? '')
+      || left.index - right.index,
+  ).map(({ row }) => row)
 }
 
 // Retired URL input is validated, then rejected when it would override shared ratios.
@@ -348,7 +324,7 @@ export function parsePlanScenario(value: unknown, options: { includeBaseline?: b
     if (!customerId.trim() || customerId.length > 128 || customerId !== customerId.trim()) {
       badRequest('计划推演客户标识不正确')
     }
-    const normalizedPercent = planningBufferPercent(percent, '计划推演比例')
+    const normalizedPercent = planAmplificationPercent(percent, '计划推演比例')
     if (options.includeBaseline || normalizedPercent !== '100.00') normalized[customerId] = normalizedPercent
   }
   if (Object.values(normalized).some((percent) => percent !== '100.00')) {
@@ -671,7 +647,7 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
   // corrected historical snapshot when forecasting forward.
   const currentInventoryDateResult = await pool.query<SkuTrendInventoryBaselineRow>(
     `select i.warehouse_id, i.product_id,
-            (i.on_hand_qty_ton - i.allocated_qty_ton - i.frozen_qty_ton) as qty,
+            i.on_hand_qty_ton as qty,
             to_char(i.balance_date, 'YYYY-MM-DD') as balance_date
      from ${feishuInventoriesSql()} i
      where ($1::text is null or i.product_id = $1)
@@ -1001,8 +977,7 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
   )
 
   const inventories = await pool.query<FullMatrixDetailInventoryRow>(
-    `select id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton,
-            safety_stock_qty_ton, to_char(balance_date, 'YYYY-MM-DD') as balance_date, update_source, update_time, status
+    `select id, on_hand_qty_ton, to_char(balance_date, 'YYYY-MM-DD') as balance_date, update_source, update_time, status
      from ${feishuInventoriesSql()} inventories
      where product_id = $1
        and warehouse_id = $2
@@ -1099,10 +1074,6 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
     inventories: inventories.rows.map((row) => ({
       id: row.id,
       onHandQtyTon: toFixedTon(toNumber(row.on_hand_qty_ton)),
-      availableQtyTon: toFixedTon(toNumber(row.available_qty_ton)),
-      allocatedQtyTon: toFixedTon(toNumber(row.allocated_qty_ton)),
-      frozenQtyTon: toFixedTon(toNumber(row.frozen_qty_ton)),
-      safetyStockQtyTon: toFixedTon(toNumber(row.safety_stock_qty_ton)),
       balanceDate: row.balance_date ? dateOnly(row.balance_date) : null,
       updateSource: row.update_source,
       updateTime: row.update_time,
@@ -1265,7 +1236,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
             i.warehouse_id as "warehouseId",
             w.warehouse_code as "warehouseCode",
             w.warehouse_name as "warehouseName",
-            coalesce(sum(i.on_hand_qty_ton - i.allocated_qty_ton - i.frozen_qty_ton), 0) as current_inventory_qty_ton,
+            coalesce(sum(i.on_hand_qty_ton), 0) as current_inventory_qty_ton,
             to_char(i.balance_date, 'YYYY-MM-DD') as balance_date
      from ${feishuInventoriesSql()} i
      join products p on p.id = i.product_id
@@ -1662,7 +1633,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
   })
 
   const sortedRows = sort === 'urgency'
-    ? sortMatrixRowsByUrgency(filteredRows, periods, hasCurrentShipmentSnapshot)
+    ? sortMatrixRowsByUrgency(filteredRows, periods, hasCurrentShipmentSnapshot, from)
     : filteredRows
 
   const dimensionFiltered = productIds.length > 0 || warehouseIds.length > 0

@@ -1,0 +1,47 @@
+.plan-analysis-workspace { min-width: 0; }
+.plan-analysis-toolbar, .plan-analysis-tools, .plan-analysis-month-range, .plan-analysis-pivot-tools { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; min-width: 0; }
+.plan-analysis-toolbar { padding-top: 2px; }
+.plan-analysis-basis { display: inline-flex; align-items: center; gap: 5px; padding: 7px 10px; border: 1px solid var(--color-border-panel); border-radius: 8px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.plan-analysis-month-range > .field { min-width: 130px; }
+.plan-analysis-month-range > span { padding-bottom: 8px; color: var(--color-text-muted); }
+.plan-analysis-toolbar-spacer { flex: 1 1 auto; }
+.plan-analysis-tools { border-block: 1px solid var(--color-border-panel); padding: 8px 0; }
+.plan-analysis-tools .trada-search-field { flex: 0 1 240px; min-width: 160px; }
+.plan-analysis-tools button[aria-expanded="true"] { border-color: var(--color-brand); }
+.plan-analysis-tool-panel { padding: 12px; background: var(--color-bg-subtle); border: 1px solid var(--color-border-panel); border-radius: 8px; }
+.plan-analysis-tool-panel .page-actions > .choice-select-field { flex: 1 1 150px; min-width: 120px; }
+.plan-analysis-group-editor { display: grid; gap: 8px; margin-bottom: 8px; }
+.plan-analysis-group-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.plan-analysis-group-line > span:first-child { color: var(--color-text-muted); min-width: 16px; }
+.plan-analysis-pivot-tools { font-size: 12px; }
+.plan-analysis-pivot-tools > span { align-self: center; }
+.plan-analysis-result-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; color: var(--color-text-muted); font-size: 12px; }
+.plan-analysis-baseline-warning { color: var(--color-warning-text, #9a6700); display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.plan-analysis-number { display: block; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.plan-analysis-number--negative { color: var(--color-danger, #b42318); }
+.plan-analysis-cell-link { background: transparent; padding: 2px 0; border: 0; width: 100%; color: inherit; font: inherit; text-align: right; font-variant-numeric: tabular-nums; cursor: pointer; }
+.plan-analysis-cell-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.plan-analysis-cell-link:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; border-radius: 3px; }
+.plan-analysis-group-summary { display: inline-flex; gap: 12px; align-items: center; font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.plan-analysis-status { display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 12px; background: var(--color-bg-subtle); }
+.plan-analysis-status--under_ordered, .plan-analysis-status--no_order { color: var(--color-danger, #b42318); background: var(--color-danger-bg, #fff1f0); }
+.plan-analysis-status--over_ordered, .plan-analysis-status--unplanned_order { color: var(--color-warning-text, #9a6700); background: var(--color-warning-bg, #fff7df); }
+.plan-analysis-status--matched { color: var(--color-success-text, #16814b); }
+.plan-analysis-saved-view { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--color-border-panel); }
+.plan-analysis-saved-view > strong { flex: 1 1 160px; }
+.plan-analysis-detail-title { font-weight: 600; }
+.plan-analysis-detail-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.plan-analysis-detail-metrics > div { display: grid; gap: 4px; }
+.plan-analysis-detail-metrics span { color: var(--color-text-muted); font-size: 12px; }
+.plan-analysis-detail-metrics strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+.plan-analysis-workspace .data-table thead { position: sticky; top: 0; z-index: 5; }
+@media (max-width: 720px) {
+  .plan-analysis-month-range { flex: 1 1 100%; order: 1; }
+  .plan-analysis-month-range input { width: 100%; min-width: 0; max-width: 100%; padding-inline: 8px; font-size: 12px; }
+  .plan-analysis-month-range > .field { flex: 1 1 120px; min-width: 0; }
+  .plan-analysis-tools .trada-search-field { flex: 1 1 160px; }
+  .plan-analysis-basis { margin-right: auto; }
+  .plan-analysis-toolbar-spacer { display: none; }
+  .plan-analysis-tools > .segmented-control { flex: 1 1 100%; }
+  .plan-analysis-detail-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

@@ -68,17 +68,14 @@ const STOKA_USER_REFERENCE_CONTRACT = Object.freeze([
   'public.customer_plans.created_by:YES:NO ACTION',
   'public.feishu_bitable_settings.updated_by:YES:NO ACTION',
   'public.feishu_bitable_sync_runs.triggered_by:YES:NO ACTION',
-  'public.feishu_inventory_previews.actor_id:NO:CASCADE',
   'public.feishu_inventory_settings.updated_by:YES:NO ACTION',
   'public.feishu_inventory_source_previews.actor_id:NO:CASCADE',
-  'public.inventory_import_previews.actor_id:NO:CASCADE',
-  'public.inventory_import_templates.created_by:YES:NO ACTION',
   'public.inventory_snapshots.operator_id:YES:NO ACTION',
   'public.operation_logs.user_id:YES:NO ACTION',
+  'public.plan_amplification_receipts.user_id:NO:NO ACTION',
   'public.platform_session_reauth_blocks.stoka_user_id:NO:NO ACTION',
   'public.restore_jobs.requested_by:YES:NO ACTION',
   'public.shipment_import_mappings.updated_by:YES:NO ACTION',
-  'public.shipment_schedule_previews.actor_id:NO:CASCADE',
   'public.shipment_schedule_snapshots.confirmed_by:YES:NO ACTION',
   'public.shipments.inventory_entered_by:YES:NO ACTION',
   'public.shipments.inventory_reminder_notified_by:YES:NO ACTION',
@@ -99,17 +96,15 @@ const STOKA_ERASURE_SUMMARY_KEYS = Object.freeze([
   'customer_plans_created_by',
   'feishu_bitable_settings_updated_by',
   'feishu_bitable_sync_runs_triggered_by',
-  'feishu_inventory_previews',
   'feishu_inventory_source_previews',
   'feishu_inventory_settings_updated_by',
-  'inventory_import_previews',
-  'inventory_import_templates_created_by',
   'inventory_snapshots_operator_id',
   'operation_logs',
+  'plan_amplification_receipts',
   'platform_session_reauth_blocks',
+  'retired_model_audit',
   'restore_jobs_requested_by',
   'shipment_import_mappings_updated_by',
-  'shipment_schedule_previews',
   'shipment_schedule_snapshots_confirmed_by',
   'shipments_inventory_entered_by',
   'shipments_inventory_reminder_notified_by',
@@ -5586,6 +5581,23 @@ function stokaOperationLogPredicate(authExpr) {
   )`
 }
 
+function stokaRetiredModelAuditPredicate(authExpr, payloadExpr = 'payload') {
+  return `(
+    pg_temp.trada_jsonb_contains_identity(${payloadExpr}, ${authExpr})
+    or pg_temp.trada_jsonb_contains_identity(${payloadExpr}, (select id from target limit 1))
+    or exists (
+      select 1 from target
+      where (
+        target.username <> ''
+        and pg_temp.trada_jsonb_contains_identity(${payloadExpr}, target.username)
+      ) or (
+        target.display_name <> ''
+        and pg_temp.trada_jsonb_contains_identity(${payloadExpr}, target.display_name)
+      )
+    )
+  )`
+}
+
 function stokaOwnerPredicate(authExpr) {
   return `owner = ${authExpr}
     or owner in (select id from target)
@@ -5596,6 +5608,14 @@ function stokaOwnerPredicate(authExpr) {
 function stokaJsonRows(tableName, predicate, orderColumn = 'id') {
   return `(select coalesce(jsonb_agg(to_jsonb(row_value) order by row_value.${orderColumn}), '[]'::jsonb)
     from (select * from ${tableName} where ${predicate}) row_value)`
+}
+
+function stokaRetiredModelAuditJsonRows(predicate) {
+  return `(select coalesce(jsonb_agg(
+      to_jsonb(row_value)
+      order by row_value.retirement_key, row_value.source_table, row_value.source_record_id
+    ), '[]'::jsonb)
+    from (select * from retired_model_audit where ${predicate}) row_value)`
 }
 
 function stokaTargetSnapshotExpression(authExpr) {
@@ -5613,15 +5633,11 @@ function stokaTargetSnapshotExpression(authExpr) {
       'customer_plan_split_templates', ${stokaJsonRows('customer_plan_split_templates', 'created_by in (select id from target)')},
       'feishu_bitable_settings', ${stokaJsonRows('feishu_bitable_settings', 'updated_by in (select id from target)')},
       'feishu_bitable_sync_runs', ${stokaJsonRows('feishu_bitable_sync_runs', 'triggered_by in (select id from target)')},
-      'feishu_inventory_previews', ${stokaJsonRows('feishu_inventory_previews', 'actor_id in (select id from target)', 'token_hash')},
       'feishu_inventory_source_previews', ${stokaJsonRows('feishu_inventory_source_previews', 'actor_id in (select id from target)', 'token_hash')},
       'feishu_inventory_settings', ${stokaJsonRows('feishu_inventory_settings', 'updated_by in (select id from target)')},
       'actual_pickups', ${stokaJsonRows('actual_pickups', 'created_by in (select id from target) or cancelled_by in (select id from target)')},
-      'inventory_import_previews', ${stokaJsonRows('inventory_import_previews', 'actor_id in (select id from target)', 'token_hash')},
-      'inventory_import_templates', ${stokaJsonRows('inventory_import_templates', 'created_by in (select id from target)')},
       'inventory_snapshots', ${stokaJsonRows('inventory_snapshots', 'operator_id in (select id from target)')},
       'shipment_import_mappings', ${stokaJsonRows('shipment_import_mappings', 'updated_by in (select id from target)')},
-      'shipment_schedule_previews', ${stokaJsonRows('shipment_schedule_previews', 'actor_id in (select id from target)', 'token_hash')},
       'shipment_schedule_snapshots', ${stokaJsonRows('shipment_schedule_snapshots', 'confirmed_by in (select id from target)')},
       'shipments', ${stokaJsonRows('shipments', 'inventory_reminder_notified_by in (select id from target) or inventory_entered_by in (select id from target)')},
       'calculation_runs', ${stokaJsonRows('calculation_runs', 'triggered_by in (select id from target)')},
@@ -5629,6 +5645,8 @@ function stokaTargetSnapshotExpression(authExpr) {
       'shortages', ${stokaJsonRows('shortages', ownerPredicate)},
       'alerts', ${stokaJsonRows('alerts', ownerPredicate)},
       'operation_logs', ${stokaJsonRows('operation_logs', operationLogPredicate)},
+      'plan_amplification_receipts', ${stokaJsonRows('plan_amplification_receipts', 'user_id in (select id from target)', 'user_id')},
+      'retired_model_audit', ${stokaRetiredModelAuditJsonRows(stokaRetiredModelAuditPredicate(authExpr))},
       'backup_files', ${stokaJsonRows('backup_files', 'created_by in (select id from target)')},
       'restore_jobs', ${stokaJsonRows('restore_jobs', 'requested_by in (select id from target)')},
       'platform_session_reauth_blocks', ${stokaJsonRows(
@@ -5662,16 +5680,12 @@ union all select 'customer_plans_created_by', count(*)::bigint from customer_pla
 union all select 'customer_plan_split_templates_created_by', count(*)::bigint from customer_plan_split_templates where created_by in (select id from target)
 union all select 'feishu_bitable_settings_updated_by', count(*)::bigint from feishu_bitable_settings where updated_by in (select id from target)
 union all select 'feishu_bitable_sync_runs_triggered_by', count(*)::bigint from feishu_bitable_sync_runs where triggered_by in (select id from target)
-union all select 'feishu_inventory_previews', count(*)::bigint from feishu_inventory_previews where actor_id in (select id from target)
 union all select 'feishu_inventory_source_previews', count(*)::bigint from feishu_inventory_source_previews where actor_id in (select id from target)
 union all select 'feishu_inventory_settings_updated_by', count(*)::bigint from feishu_inventory_settings where updated_by in (select id from target)
 union all select 'actual_pickups_created_by', count(*)::bigint from actual_pickups where created_by in (select id from target)
 union all select 'actual_pickups_cancelled_by', count(*)::bigint from actual_pickups where cancelled_by in (select id from target)
-union all select 'inventory_import_previews', count(*)::bigint from inventory_import_previews where actor_id in (select id from target)
-union all select 'inventory_import_templates_created_by', count(*)::bigint from inventory_import_templates where created_by in (select id from target)
 union all select 'inventory_snapshots_operator_id', count(*)::bigint from inventory_snapshots where operator_id in (select id from target)
 union all select 'shipment_import_mappings_updated_by', count(*)::bigint from shipment_import_mappings where updated_by in (select id from target)
-union all select 'shipment_schedule_previews', count(*)::bigint from shipment_schedule_previews where actor_id in (select id from target)
 union all select 'shipment_schedule_snapshots_confirmed_by', count(*)::bigint from shipment_schedule_snapshots where confirmed_by in (select id from target)
 union all select 'shipments_inventory_reminder_notified_by', count(*)::bigint from shipments where inventory_reminder_notified_by in (select id from target)
 union all select 'shipments_inventory_entered_by', count(*)::bigint from shipments where inventory_entered_by in (select id from target)
@@ -5680,6 +5694,8 @@ union all select 'allocations_adjusted_by', count(*)::bigint from allocations wh
 union all select 'shortages_owner', count(*)::bigint from shortages where ${ownerPredicate}
 union all select 'alerts_owner', count(*)::bigint from alerts where ${ownerPredicate}
 union all select 'operation_logs', count(*)::bigint from operation_logs where ${operationLogPredicate}
+union all select 'plan_amplification_receipts', count(*)::bigint from plan_amplification_receipts where user_id in (select id from target)
+union all select 'retired_model_audit', count(*)::bigint from retired_model_audit where ${stokaRetiredModelAuditPredicate(authExpr)}
 union all select 'backup_files_created_by', count(*)::bigint from backup_files where created_by in (select id from target)
 union all select 'restore_jobs_requested_by', count(*)::bigint from restore_jobs where requested_by in (select id from target)
 union all select 'platform_session_reauth_blocks', count(*)::bigint from platform_session_reauth_blocks where stoka_user_id in (select id from target) or platform_account_id = ${authExpr}
@@ -5927,6 +5943,41 @@ select 'operation_logs_residual_auth', count(*)::bigint from updated;
 `
 }
 
+export function buildStokaRetiredModelAuditScrubSql() {
+  return `
+with target as (
+  select id, username, display_name
+  from users where auth_user_id = current_setting('trada.auth_user_id')
+), updated as (
+  update retired_model_audit
+  set payload = pg_temp.trada_scrub_identity_jsonb(
+        retired_model_audit.payload,
+        current_setting('trada.auth_user_id'),
+        current_setting('trada.pseudonym_auth_user_id'),
+        target.id,
+        target.username,
+        target.display_name
+      )
+  from target
+  where pg_temp.trada_jsonb_contains_identity(
+          retired_model_audit.payload,
+          current_setting('trada.auth_user_id')
+        )
+     or pg_temp.trada_jsonb_contains_identity(retired_model_audit.payload, target.id)
+     or (
+       target.username <> ''
+       and pg_temp.trada_jsonb_contains_identity(retired_model_audit.payload, target.username)
+     )
+     or (
+       target.display_name <> ''
+       and pg_temp.trada_jsonb_contains_identity(retired_model_audit.payload, target.display_name)
+     )
+  returning 1
+)
+select 'retired_model_audit', count(*)::bigint from updated;
+`
+}
+
 export function buildStokaApplySql(authUserId, expectedTargetSnapshotBase64 = null) {
   const authExpr = stokaAuthSqlExpression(authUserId)
   const pseudonymExpr = stokaPseudonymSqlExpression(authUserId)
@@ -5971,6 +6022,7 @@ end
 $target_snapshot_guard$;
 
 ${buildStokaOperationLogScrubSql()}
+${buildStokaRetiredModelAuditScrubSql()}
 
 with target as (select id from users where auth_user_id = current_setting('trada.auth_user_id')),
 updated as (
@@ -6013,14 +6065,6 @@ select 'feishu_bitable_sync_runs_triggered_by', count(*)::bigint from updated;
 
 with target as (select id from users where auth_user_id = current_setting('trada.auth_user_id')),
 deleted as (
-  delete from feishu_inventory_previews
-  where actor_id in (select id from target)
-  returning 1
-)
-select 'feishu_inventory_previews', count(*)::bigint from deleted;
-
-with target as (select id from users where auth_user_id = current_setting('trada.auth_user_id')),
-deleted as (
   delete from feishu_inventory_source_previews
   where actor_id in (select id from target)
   returning 1
@@ -6049,24 +6093,6 @@ updated as (
 select 'actual_pickups_user_refs', count(*)::bigint from updated;
 
 with target as (select id from users where auth_user_id = current_setting('trada.auth_user_id')),
-deleted as (
-  delete from inventory_import_previews
-  where actor_id in (select id from target)
-  returning 1
-)
-select 'inventory_import_previews', count(*)::bigint from deleted;
-
-with target as (select id from users where auth_user_id = current_setting('trada.auth_user_id')),
-updated as (
-  update inventory_import_templates
-  set created_by = null,
-      updated_at = now()
-  where created_by in (select id from target)
-  returning 1
-)
-select 'inventory_import_templates_created_by', count(*)::bigint from updated;
-
-with target as (select id from users where auth_user_id = current_setting('trada.auth_user_id')),
 updated as (
   update inventory_snapshots
   set operator_id = null
@@ -6084,14 +6110,6 @@ updated as (
   returning 1
 )
 select 'shipment_import_mappings_updated_by', count(*)::bigint from updated;
-
-with target as (select id from users where auth_user_id = current_setting('trada.auth_user_id')),
-deleted as (
-  delete from shipment_schedule_previews
-  where actor_id in (select id from target)
-  returning 1
-)
-select 'shipment_schedule_previews', count(*)::bigint from deleted;
 
 with target as (select id from users where auth_user_id = current_setting('trada.auth_user_id')),
 updated as (
@@ -6159,6 +6177,14 @@ with target as (
   returning 1
 )
 select 'alerts_owner', count(*)::bigint from updated;
+
+with target as (select id from users where auth_user_id = current_setting('trada.auth_user_id')),
+deleted as (
+  delete from plan_amplification_receipts
+  where user_id in (select id from target)
+  returning 1
+)
+select 'plan_amplification_receipts', count(*)::bigint from deleted;
 
 with target as (select id from users where auth_user_id = current_setting('trada.auth_user_id')),
 updated as (
@@ -6243,15 +6269,11 @@ begin
     union all select 1 from customer_plan_split_templates where created_by in (select id from target)
     union all select 1 from feishu_bitable_settings where updated_by in (select id from target)
     union all select 1 from feishu_bitable_sync_runs where triggered_by in (select id from target)
-    union all select 1 from feishu_inventory_previews where actor_id in (select id from target)
     union all select 1 from feishu_inventory_source_previews where actor_id in (select id from target)
     union all select 1 from feishu_inventory_settings where updated_by in (select id from target)
     union all select 1 from actual_pickups where created_by in (select id from target) or cancelled_by in (select id from target)
-    union all select 1 from inventory_import_previews where actor_id in (select id from target)
-    union all select 1 from inventory_import_templates where created_by in (select id from target)
     union all select 1 from inventory_snapshots where operator_id in (select id from target)
     union all select 1 from shipment_import_mappings where updated_by in (select id from target)
-    union all select 1 from shipment_schedule_previews where actor_id in (select id from target)
     union all select 1 from shipment_schedule_snapshots where confirmed_by in (select id from target)
     union all select 1 from shipments where inventory_reminder_notified_by in (select id from target) or inventory_entered_by in (select id from target)
     union all select 1 from calculation_runs where triggered_by in (select id from target)
@@ -6259,6 +6281,8 @@ begin
     union all select 1 from shortages where ${stokaOwnerPredicate("current_setting('trada.auth_user_id')")}
     union all select 1 from alerts where ${stokaOwnerPredicate("current_setting('trada.auth_user_id')")}
     union all select 1 from operation_logs where ${stokaOperationLogPredicate("current_setting('trada.auth_user_id')")}
+    union all select 1 from plan_amplification_receipts where user_id in (select id from target)
+    union all select 1 from retired_model_audit where ${stokaRetiredModelAuditPredicate("current_setting('trada.auth_user_id')")}
     union all select 1 from backup_files where created_by in (select id from target)
     union all select 1 from restore_jobs where requested_by in (select id from target)
     union all select 1 from platform_session_reauth_blocks

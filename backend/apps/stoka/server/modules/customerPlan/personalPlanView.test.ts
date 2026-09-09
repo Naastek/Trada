@@ -159,18 +159,16 @@ describe('personal plan view isolation', () => {
     await pool.query(
       `insert into customer_plans
         (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
-         amplification_pct, amplification_revision, planning_buffer_pct, total_buffered_qty_ton,
-         total_buffer_extra_qty_ton, source, status, feishu_record_id)
+         amplification_pct, amplification_revision, source, status, feishu_record_id)
        values ('PLAN-PERSONAL-VIEW', 'CUST-001', 'SKU-001', '2026-09-01', '2026-09-30',
-               16, 1000, 180, 3, 100, 16, 0, $1, 'active', 'rec-personal-view')`,
+               16, 1000, 180, 3, $1, 'active', 'rec-personal-view')`,
       [source.plans],
     )
     await pool.query(
       `insert into customer_plan_splits
-        (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty,
-         buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
+        (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty)
        values ('SPLIT-PERSONAL-VIEW', 'PLAN-PERSONAL-VIEW', 'CUST-001', 'WH-001', 'SKU-001',
-               16, 1000, 16, 1000, 0)`,
+               16, 1000)`,
     )
     expect((await loadCurrentFeishuSourceKeys(pool)).plans).toBe(source.plans)
     expect((await pool.query(

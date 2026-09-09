@@ -81,6 +81,10 @@ function forecastQuantityLabel(value: string, forecastKnown: boolean | undefined
   return forecastKnown !== false ? `${ton(value)} 吨` : '待确认'
 }
 
+function currentInventoryLabel(value: string | null) {
+  return value === null ? '待确认' : `${ton(value)} 吨`
+}
+
 function shortageLabel(row: Pick<WarehouseInventoryPoolRow | WarehouseInventoryRow, 'currentShortageQtyTon' | 'futureShortageQtyTon' | 'forecastKnown'>) {
   if (!forecastIsKnown(row)) return '待确认 / 待确认'
   return `${ton(row.currentShortageQtyTon)} / ${ton(row.futureShortageQtyTon)} 吨`
@@ -366,7 +370,7 @@ export function WarehouseInventoryPage({
               } },
               { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String((row as unknown as WarehouseInventoryPoolRow).warehouseName) },
               { key: 'family', title: '产品系列', width: 'identity', render: (row) => String((row as unknown as WarehouseInventoryPoolRow).productFamily) },
-              { key: 'stock', title: '系列可用', width: 'quantity', render: (row) => `${ton((row as unknown as WarehouseInventoryPoolRow).currentAvailableQtyTon)} 吨` },
+              { key: 'stock', title: '系列库存', width: 'quantity', render: (row) => currentInventoryLabel((row as unknown as WarehouseInventoryPoolRow).currentInventoryQtyTon) },
               { key: 'inbound', title: '窗口入仓', width: 'quantity', render: (row) => {
                 const item = row as unknown as WarehouseInventoryPoolRow
                 return forecastQuantityLabel(item.futureInboundQtyTon, item.forecastKnown)
@@ -467,7 +471,7 @@ export function WarehouseInventoryPage({
                 const item = row as unknown as WarehouseInventoryRow
                 return `${item.productName} / ${item.productFamily}`
               } },
-              { key: 'stock', title: '当前可用', width: 'quantity', render: (row) => `${ton((row as unknown as WarehouseInventoryRow).currentAvailableQtyTon)} 吨` },
+              { key: 'stock', title: '当前库存', width: 'quantity', render: (row) => currentInventoryLabel((row as unknown as WarehouseInventoryRow).currentInventoryQtyTon) },
               { key: 'inbound', title: '窗口入仓', width: 'quantity', render: (row) => {
                 const item = row as unknown as WarehouseInventoryRow
                 return forecastQuantityLabel(item.futureInboundQtyTon, item.forecastKnown)

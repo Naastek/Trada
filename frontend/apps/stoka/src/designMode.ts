@@ -78,28 +78,6 @@ const designAppData: AppData = {
       updated_at: now,
     },
   ],
-  planSplitTemplates: [
-    {
-      id: 'DESIGN-STOKA-TEMPLATE',
-      customerId: 'DESIGN-STOKA-CUSTOMER',
-      templateName: '设计模式默认拆仓',
-      seasonLabel: '常规',
-      status: 'active',
-      createdBy: 'design.stoka',
-      createdAt: now,
-      updatedAt: now,
-      lines: [
-        {
-          id: 'DESIGN-STOKA-TEMPLATE-LINE',
-          templateId: 'DESIGN-STOKA-TEMPLATE',
-          customerId: 'DESIGN-STOKA-CUSTOMER',
-          warehouseId: 'DESIGN-STOKA-WAREHOUSE',
-          warehouseName: '上海港一仓',
-          splitRatioPct: '100.000',
-        },
-      ],
-    },
-  ],
   customerPlans: [
     {
       id: 'DESIGN-STOKA-PLAN',
@@ -109,9 +87,6 @@ const designAppData: AppData = {
       planEndDate: '2026-07-12',
       totalQtyTon: '360.000',
       totalBoxQty: 36000,
-      planningBufferPct: '120.00',
-      totalBufferedQtyTon: '396.000',
-      totalBufferExtraQtyTon: '36.000',
       source: 'manual',
       status: 'active',
       lifecycleStatus: 'in_progress',
@@ -131,9 +106,6 @@ const designAppData: AppData = {
           warehouseId: 'DESIGN-STOKA-WAREHOUSE',
           splitQtyTon: '360.000',
           splitBoxQty: 36000,
-          bufferedQtyTon: '396.000',
-          bufferedBoxQty: 39600,
-          bufferExtraQtyTon: '36.000',
         },
       ],
     },
@@ -162,12 +134,6 @@ const designAppData: AppData = {
       warehouse_id: 'DESIGN-STOKA-WAREHOUSE',
       product_id: 'DESIGN-STOKA-SKU',
       on_hand_qty_ton: '180.000',
-      available_qty_ton: '160.000',
-      allocated_qty_ton: '20.000',
-      frozen_qty_ton: '0.000',
-      safety_stock_qty_ton: '40.000',
-      daily_consumption_ton: '18.000',
-      runway_days: '8.9',
       balance_date: '2026-06-18',
       update_source: 'design-mode',
       update_time: now,
@@ -180,12 +146,6 @@ const designAppData: AppData = {
       warehouse_id: 'DESIGN-STOKA-WAREHOUSE-2',
       product_id: 'DESIGN-STOKA-SKU',
       on_hand_qty_ton: '70.000',
-      available_qty_ton: '60.000',
-      allocated_qty_ton: '10.000',
-      frozen_qty_ton: '0.000',
-      safety_stock_qty_ton: '20.000',
-      daily_consumption_ton: '8.000',
-      runway_days: '7.5',
       balance_date: '2026-06-18',
       update_source: 'design-mode',
       update_time: now,
@@ -320,7 +280,7 @@ const shortageWorklist = {
       allocatedQtyTon: '160.000',
       shortageQtyTon: '60.000',
       riskLevel: 'P1',
-      reason: '当前可用库存不足',
+      reason: '当前库存不足',
       suggestedAction: '优先确认 DESIGN-SHIP-001 入仓时间',
       status: 'open',
       rowKey: 'DESIGN-STOKA-CUSTOMER::DESIGN-STOKA-SKU',
@@ -450,10 +410,6 @@ const detailPayload = {
     {
       id: 'DESIGN-STOKA-INVENTORY',
       onHandQtyTon: '180.000',
-      availableQtyTon: '160.000',
-      allocatedQtyTon: '20.000',
-      frozenQtyTon: '0.000',
-      safetyStockQtyTon: '40.000',
       balanceDate: '2026-06-18',
       updateSource: 'design-mode',
       updateTime: now,
@@ -560,11 +516,7 @@ const warehouseInventoryOverview: WarehouseInventoryOverview = {
       productCode: 'DS-SKU-001',
       productName: '设计模式黄油鸡排',
       productFamily: '黄油鸡排',
-      currentOnHandQtyTon: '180.000',
-      currentAvailableQtyTon: '160.000',
-      currentAllocatedQtyTon: '20.000',
-      frozenQtyTon: '0.000',
-      safetyStockQtyTon: '40.000',
+      currentInventoryQtyTon: '180.000',
       futureInboundQtyTon: '240.000',
       currentShortageQtyTon: '60.000',
       futureShortageQtyTon: '0.000',
@@ -597,13 +549,6 @@ function jsonResponse(body: unknown, status = 200) {
   })
 }
 
-function blobResponse() {
-  return new Response(new TextEncoder().encode('design-mode-xlsx'), {
-    status: 200,
-    headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
-  })
-}
-
 function requestPath(input: RequestInfo | URL) {
   const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
   const url = new URL(raw, 'http://127.0.0.1')
@@ -624,6 +569,25 @@ function replaceApiPrefix(pathname: string, prefix: string, target: string) {
   return pathname.startsWith(`${prefix}/`) ? `${target}${pathname.slice(prefix.length)}` : pathname
 }
 
+function retiredSourceEndpointResponse(pathname: string, method: string) {
+  const matches = (root: string) => pathname === root || pathname.startsWith(`${root}/`)
+  const isRead = method === 'GET'
+  if (matches('/api/inventory-import-templates') || matches('/api/inventory-transit/import')
+    || (matches('/api/inventories') && !(isRead && pathname === '/api/inventories'))
+    || (matches('/api/shipments') && !(isRead && ['/api/shipments', '/api/shipments/snapshots'].includes(pathname)))) {
+    return jsonResponse({ code: 'FEISHU_SOURCE_ONLY', message: '库存与在途仅从飞书表格同步，请在飞书修改后重新同步' }, 410)
+  }
+  if (matches('/api/customer-plan-split-templates')) {
+    return jsonResponse({ message: '客户计划分摊模板及 Excel 导入已退役；请在飞书多维表格中维护每条计划的港口大仓' }, 410)
+  }
+  for (const [root, label] of [['/api/customer-plans', '客户计划'], ['/api/customer-orders', '客户订单']]) {
+    if (matches(root) && !(isRead && pathname === root)) {
+      return jsonResponse({ message: `${label}仅以当前飞书多维表格为准；手工新增、编辑、批量编辑和旧导入接口均已退役` }, 410)
+    }
+  }
+  return null
+}
+
 function rowPayload(pathname: string) {
   const rowsByPath: Record<string, unknown[]> = {
     '/api/products': designAppData.products,
@@ -631,7 +595,6 @@ function rowPayload(pathname: string) {
     '/api/warehouses': designAppData.warehouses,
     '/api/product-customer-bindings': designAppData.bindings,
     '/api/parameters': designAppData.parameters,
-    '/api/customer-plan-split-templates': designAppData.planSplitTemplates,
     '/api/customer-plans': designAppData.customerPlans,
     '/api/plan-amplifications': designAppData.customerPlans,
     '/api/customer-orders': designAppData.actualPickups,
@@ -642,7 +605,6 @@ function rowPayload(pathname: string) {
       template_id: 'DESIGN-TEMPLATE', template_name: '设计模式周度模板', is_current: true,
       confirmed_by: 'DESIGN-STOKA-USER', confirmed_at: now, line_count: 2, total_quantity_ton: '300.000',
     }],
-    '/api/shipments/import/templates': [{ id: 'DESIGN-TEMPLATE', name: '设计模式周度模板', isDefault: true }],
     '/api/backups': designAppData.backups,
     '/api/operation-logs': designAppData.logs,
   }
@@ -654,21 +616,17 @@ function designCalculation() {
   return { calculation: { calculationRunId: 'DESIGN-STOKA-CALC' } }
 }
 
-const designPlanSplitTemplateImportPreview = {
-  summary: { totalRows: 2, templateRows: 2, templateCount: 1, overwriteTemplates: 0, errorRows: 0 },
-  errors: [],
-  confirmationToken: 'DESIGN-PLAN-TEMPLATE-TOKEN',
-}
-
 export function isStokaDesignModeEnabled(env: DesignModeEnv) {
   return env.DEV === true && env.VITE_DESIGN_MODE === 'true'
 }
 
 export function createStokaDesignModeFetch(): typeof fetch {
   return async (input, init) => {
-    const method = (init?.method ?? 'GET').toUpperCase()
+    const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
     const path = requestPath(input)
-    const { pathname } = new URL(path, 'http://127.0.0.1')
+    const pathname = new URL(path, 'http://127.0.0.1').pathname.replace(/\/+$/, '')
+    const retiredResponse = retiredSourceEndpointResponse(pathname, method)
+    if (retiredResponse) return retiredResponse
     const rows = rowPayload(pathname)
 
     if (pathname === '/api/me') {
@@ -730,7 +688,7 @@ export function createStokaDesignModeFetch(): typeof fetch {
           product_name: '设计模式黄油鸡排',
           warehouse_name: '上海港一仓',
           shortage_qty_ton: '60.000',
-          reason: '当前可用库存不足',
+          reason: '当前库存不足',
         }],
         replenishmentRequirements: [{
           warehouse_name: '上海港一仓',
@@ -748,7 +706,7 @@ export function createStokaDesignModeFetch(): typeof fetch {
           product_name: '设计模式黄油鸡排',
           warehouse_name: '上海港一仓',
           affected_qty_ton: '60.000',
-          reason: '当前可用库存不足',
+          reason: '当前库存不足',
         }],
       })
     }
@@ -775,20 +733,6 @@ export function createStokaDesignModeFetch(): typeof fetch {
         defaultManagedCustomerIds: ['DESIGN-STOKA-CUSTOMER'],
         defaultManagedCustomers: [{ customerId: 'DESIGN-STOKA-CUSTOMER', customerName: '黄油鸡排客户' }],
       })
-    }
-
-    if ((pathname === '/api/customer-orders' && method === 'POST')
-      || pathname === '/api/customer-orders/template'
-      || pathname.startsWith('/api/customer-orders/import/')) {
-      return jsonResponse({ message: '新订单请在飞书维护后同步，不再提供手工新增或订单文件导入。' }, 410)
-    }
-
-    if (pathname === '/api/customer-plan-split-templates/template') {
-      return blobResponse()
-    }
-
-    if (pathname === '/api/customer-plan-split-templates/import/preview' && method === 'POST') {
-      return jsonResponse(designPlanSplitTemplateImportPreview)
     }
 
     if (pathname === '/api/feishu-bitable/status' && method === 'GET') {

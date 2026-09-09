@@ -11,6 +11,8 @@ export type NavItem = {
   permissionKey?: string
   /** An explicit grant for any listed key exposes a composite workspace. */
   permissionKeysAny?: string[]
+  /** All keys are required for analysis across independent business lines. */
+  permissionKeysAll?: string[]
 }
 
 export type NavGroup = {
@@ -29,6 +31,7 @@ export const navGroups: NavGroup[] = [
         roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer', 'upstream_singapore'],
         permissionKeysAny: ['workbench.full_matrix.read', 'workbench.shortage_worklist.read'],
       },
+      { id: 'plan_analysis', label: '计划分析', icon: ClipboardList, roles: ['admin', 'planner', 'sales_assistant', 'key_account'], permissionKeysAll: ['entry.demands.read', 'entry.outbound_registration.read'] },
     ],
   },
   {
@@ -108,6 +111,10 @@ export function canAccessNavItem(item: NavItem, input: NavigationUserInput) {
   const user = navigationUser(input)
   if (item.adminOnly && user.role !== 'admin') {
     return false
+  }
+
+  if (item.permissionKeysAll) {
+    return item.permissionKeysAll.every((permissionKey) => hasStokaPermission(user, permissionKey, item.roles ?? ['admin']))
   }
 
   if (item.permissionKeysAny && explicitPermissionKeys(user)) {

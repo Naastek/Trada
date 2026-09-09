@@ -161,11 +161,8 @@ CREATE TABLE IF NOT EXISTS customer_plans (
   plan_end_date date NOT NULL,
   total_qty_ton numeric(12,3) NOT NULL,
   total_box_qty integer NOT NULL,
-  planning_buffer_pct numeric(6,2) NOT NULL DEFAULT 120,
   amplification_pct numeric(6,2) NOT NULL DEFAULT 100 CHECK (amplification_pct >= 100 AND amplification_pct <= 9999.99),
   amplification_revision integer NOT NULL DEFAULT 0 CHECK (amplification_revision >= 0),
-  total_buffered_qty_ton numeric(12,3) NOT NULL,
-  total_buffer_extra_qty_ton numeric(12,3) NOT NULL,
   source text NOT NULL DEFAULT 'manual',
   status text NOT NULL DEFAULT 'active',
   feishu_record_id text,
@@ -182,13 +179,27 @@ CREATE TABLE IF NOT EXISTS customer_plan_splits (
   product_id text NOT NULL REFERENCES products(id),
   split_qty_ton numeric(12,3) NOT NULL,
   split_box_qty integer NOT NULL,
-  buffered_qty_ton numeric(12,3) NOT NULL,
-  buffered_box_qty integer NOT NULL,
-  buffer_extra_qty_ton numeric(12,3) NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE(plan_id, warehouse_id)
 );
+
+CREATE TABLE IF NOT EXISTS plan_analysis_month_baselines (
+  month date NOT NULL,
+  state text NOT NULL CHECK (state IN ('candidate', 'frozen')),
+  source_key text NOT NULL,
+  captured_business_date date NOT NULL,
+  captured_at timestamptz NOT NULL DEFAULT now(),
+  frozen_at timestamptz,
+  row_count integer NOT NULL CHECK (row_count >= 0),
+  rows_json jsonb NOT NULL DEFAULT '[]'::jsonb,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (extract(day from month) = 1),
+  PRIMARY KEY (month, source_key)
+);
+CREATE INDEX IF NOT EXISTS idx_plan_analysis_month_baselines_state_month
+  ON plan_analysis_month_baselines (state, month);
 
 CREATE TABLE IF NOT EXISTS customer_plan_split_templates (
   id text PRIMARY KEY,
@@ -246,44 +257,23 @@ CREATE TABLE IF NOT EXISTS parameters (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE TABLE IF NOT EXISTS inventory_import_templates (
-  id text PRIMARY KEY,
-  name text NOT NULL UNIQUE,
-  is_default boolean NOT NULL DEFAULT false,
-  total_row_policy text NOT NULL CHECK(total_row_policy IN ('ignore', 'include')),
-  sheet_product_mappings jsonb NOT NULL,
-  warehouse_column text NOT NULL,
-  quantity_column text NOT NULL,
-  data_start_row integer NOT NULL CHECK(data_start_row >= 1),
-  quantity_unit text NOT NULL CHECK(quantity_unit IN ('ton', 'kilogram')),
-  warehouse_mappings jsonb NOT NULL,
-  ignored_sheet_names jsonb NOT NULL DEFAULT '[]'::jsonb,
-  created_by text REFERENCES users(id),
-  created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now()
+CREATE TABLE IF NOT EXISTS retired_model_audit (
+  retirement_key text NOT NULL,
+  source_table text NOT NULL,
+  source_record_id text NOT NULL,
+  payload jsonb NOT NULL,
+  archived_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT retired_model_audit_record_unique UNIQUE (retirement_key, source_table, source_record_id)
 );
 
-CREATE TABLE IF NOT EXISTS inventory_import_previews (
-  token_hash text PRIMARY KEY,
-  actor_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  file_sha256 text NOT NULL,
-  template_id text NOT NULL REFERENCES inventory_import_templates(id) ON DELETE CASCADE,
-  template_rule_digest text NOT NULL,
-  balance_date date NOT NULL,
-  expires_at timestamptz NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT now()
-);
+CREATE INDEX IF NOT EXISTS idx_retired_model_audit_source
+  ON retired_model_audit (source_table, source_record_id);
 
 CREATE TABLE IF NOT EXISTS inventories (
   id text PRIMARY KEY,
   warehouse_id text NOT NULL REFERENCES warehouses(id),
   product_id text NOT NULL REFERENCES products(id),
   on_hand_qty_ton numeric(12,3) NOT NULL DEFAULT 0,
-  available_qty_ton numeric(12,3) NOT NULL DEFAULT 0,
-  allocated_qty_ton numeric(12,3) NOT NULL DEFAULT 0,
-  frozen_qty_ton numeric(12,3) NOT NULL DEFAULT 0,
-  safety_stock_qty_ton numeric(12,3) NOT NULL DEFAULT 0,
-  expiry_date date,
   balance_date date,
   update_source text NOT NULL DEFAULT 'manual',
   source_snapshot_id text,
@@ -298,9 +288,6 @@ CREATE TABLE IF NOT EXISTS inventory_snapshots (
   warehouse_id text NOT NULL REFERENCES warehouses(id),
   product_id text NOT NULL REFERENCES products(id),
   on_hand_qty_ton numeric(12,3) NOT NULL,
-  allocated_qty_ton numeric(12,3) NOT NULL,
-  frozen_qty_ton numeric(12,3) NOT NULL,
-  safety_stock_qty_ton numeric(12,3) NOT NULL,
   balance_date date,
   snapshot_at timestamptz NOT NULL DEFAULT now(),
   superseded_at timestamptz,
@@ -354,27 +341,10 @@ CREATE TABLE IF NOT EXISTS shipment_schedule_lines (
 CREATE INDEX IF NOT EXISTS idx_shipment_schedule_lines_available
   ON shipment_schedule_lines (snapshot_id, available_date, product_id, target_warehouse_id);
 
-CREATE TABLE IF NOT EXISTS shipment_schedule_previews (
-  token_hash text PRIMARY KEY,
-  actor_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  file_sha256 text NOT NULL,
-  template_id text NOT NULL REFERENCES inventory_import_templates(id) ON DELETE CASCADE,
-  template_rule_digest text NOT NULL,
-  snapshot_date date NOT NULL,
-  schedule_year integer NOT NULL,
-  current_snapshot_id text REFERENCES shipment_schedule_snapshots(id),
-  expires_at timestamptz NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT now()
-);
-
-CREATE INDEX IF NOT EXISTS idx_shipment_schedule_previews_expires_at
-  ON shipment_schedule_previews (expires_at);
-
 CREATE TABLE IF NOT EXISTS feishu_inventory_settings (
   id text PRIMARY KEY,
   source_url text NOT NULL,
   source_rules jsonb,
-  template_id text REFERENCES inventory_import_templates(id) ON DELETE SET NULL,
   revision text NOT NULL,
   document_title text,
   last_read_at timestamptz,
@@ -387,23 +357,6 @@ CREATE TABLE IF NOT EXISTS feishu_inventory_settings (
   updated_by text REFERENCES users(id),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
-
-CREATE TABLE IF NOT EXISTS feishu_inventory_previews (
-  token_hash text PRIMARY KEY,
-  actor_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  settings_revision text NOT NULL,
-  credentials_digest text NOT NULL,
-  source_sha256 text NOT NULL,
-  source_revision integer NOT NULL,
-  template_id text NOT NULL REFERENCES inventory_import_templates(id) ON DELETE CASCADE,
-  template_rule_digest text NOT NULL,
-  current_snapshot_id text REFERENCES shipment_schedule_snapshots(id),
-  inventory_digest text NOT NULL,
-  expires_at timestamptz NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT now()
-);
-CREATE INDEX IF NOT EXISTS idx_feishu_inventory_previews_expires_at
-  ON feishu_inventory_previews (expires_at);
 
 CREATE TABLE IF NOT EXISTS feishu_inventory_source_previews (
   token_hash text PRIMARY KEY,
@@ -717,13 +670,6 @@ CREATE INDEX IF NOT EXISTS idx_shipments_unentered_expected_wh_product
 CREATE INDEX IF NOT EXISTS idx_inventories_normal_product_wh
   ON inventories (product_id, warehouse_id)
   WHERE status = 'normal';
-
-CREATE UNIQUE INDEX IF NOT EXISTS idx_inventory_import_templates_one_default
-  ON inventory_import_templates (is_default)
-  WHERE is_default = true;
-
-CREATE INDEX IF NOT EXISTS idx_inventory_import_previews_expires_at
-  ON inventory_import_previews (expires_at);
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_inventories_current_wh_product_unique
   ON inventories (warehouse_id, product_id)

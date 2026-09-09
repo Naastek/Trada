@@ -8,7 +8,6 @@ export function PlanModelSelector({
   onChange,
 }: {
   value: PlanModel
-  saving: boolean
   onChange: (value: PlanModel) => void
 }) {
   const [open, setOpen] = useState(false)
@@ -51,7 +50,7 @@ export function PlanModelSelector({
         open={open}
         placement="bottom-end"
         role="menu"
-        width={264}
+        width={192}
         onClose={closePopover}
       >
         <div className="plan-model-popover__options">
@@ -59,7 +58,7 @@ export function PlanModelSelector({
             const selected = model === value
             return (
               <button
-                aria-label={`${PLAN_MODEL_LABELS[model]}${model === 'iso_week_linear' ? ' 默认' : ''}`}
+                aria-label={PLAN_MODEL_LABELS[model]}
                 aria-checked={selected}
                 className={selected ? 'plan-model-option plan-model-option--active' : 'plan-model-option'}
                 key={model}
@@ -78,7 +77,6 @@ export function PlanModelSelector({
                   <span className="plan-model-option__check-slot" aria-hidden="true" />
                   <strong>
                     {PLAN_MODEL_LABELS[model]}
-                    {model === 'iso_week_linear' ? <small> 默认</small> : null}
                   </strong>
                   <span className="plan-model-option__check-slot" aria-hidden="true">
                     {selected ? <Check aria-hidden="true" size={14} /> : null}

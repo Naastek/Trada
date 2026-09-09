@@ -78,7 +78,6 @@ export function useAppData({ user, ready = true }: { user: User; ready?: boolean
         warehouses,
         bindings,
         parameters,
-        planSplitTemplates: [],
         customerPlans,
         actualPickups,
         inventories,

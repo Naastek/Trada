@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type ActualPickupRow, type AppData } from '../../types'
 import { OrderEntrySection } from './OrderEntrySection'
 
@@ -21,6 +21,7 @@ const data: AppData = {
 }
 
 describe('OrderEntrySection', () => {
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
   it('keeps Feishu orders readable and searchable without any local write action', async () => {
     const user = userEvent.setup()
     render(<OrderEntrySection data={data} reload={async () => undefined} customerId="__all_customers__" canEdit />)
@@ -28,6 +29,10 @@ describe('OrderEntrySection', () => {
     const table = screen.getByRole('table', { name: '客户订单记录表' })
     expect(within(table).getByText('甲客户')).toBeInTheDocument()
     expect(within(table).getByText('12')).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: '规格' })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: '规格数量' })).toBeInTheDocument()
+    expect(within(table).getByText('10 kg/箱')).toBeInTheDocument()
+    expect(within(table).getByText('1,200 箱')).toBeInTheDocument()
     expect(within(table).queryByRole('columnheader', { name: '订单覆盖' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '导出 CSV' })).toBeEnabled()
     expect(screen.queryByRole('button', { name: /新增|编辑|批量|保存/ })).not.toBeInTheDocument()
@@ -35,4 +40,53 @@ describe('OrderEntrySection', () => {
     await user.type(screen.getByRole('searchbox', { name: '搜索客户订单' }), '不存在')
     expect(within(table).queryByText('甲客户')).not.toBeInTheDocument()
   })
+
+  it.each([
+    ['桶', '20', '1.000', '20 kg/桶', '50 桶'],
+    ['瓶', '0.5', '1.000', '0.5 kg/瓶', '2,000 瓶'],
+    ['袋', '16', '0.020', '16 kg/袋', '1.25 袋'],
+    ['箱', '10', '0', '10 kg/箱', '0 箱'],
+    ['桶', null, '1.000', '旧规格说明', '待配置'],
+    ['桶', '0', '1.000', '旧规格说明', '待配置'],
+    ['桶', 'invalid', '1.000', '旧规格说明', '待配置'],
+    ['桶', '20', '', '20 kg/桶', '待确认'],
+    ['桶', '20', 'invalid', '20 kg/桶', '待确认'],
+    ['桶', '20', '-1', '20 kg/桶', '待确认'],
+  ])('shows package unit %s with weight %s and tonnage %s honestly', (packageUnit, weight, qtyTon, specification, quantity) => {
+    render(<OrderEntrySection data={{
+      ...data,
+      products: [{ ...data.products[0], package_unit: packageUnit, box_weight_kg: weight, specification: '旧规格说明' }],
+      actualPickups: [{ ...order, qtyTon }],
+    }} reload={async () => undefined} customerId="__all_customers__" />)
+    const table = screen.getByRole('table', { name: '客户订单记录表' })
+    expect(within(table).getByText(specification)).toBeInTheDocument()
+    expect(within(table).getByText(quantity)).toBeInTheDocument()
+  })
+
+  it('keeps unknown products unconfirmed instead of inventing box quantities', () => {
+    render(<OrderEntrySection data={{ ...data, products: [] }} reload={async () => undefined} customerId="__all_customers__" />)
+    const table = screen.getByRole('table', { name: '客户订单记录表' })
+    expect(within(table).getAllByText('待确认')).toHaveLength(2)
+    expect(within(table).queryByText(/\d+ 箱/)).not.toBeInTheDocument()
+  })
+
+  it('exports the displayed specification and package quantity for filtered orders', async () => {
+    const user = userEvent.setup()
+    const blobs: Blob[] = []
+    vi.stubGlobal('URL', { createObjectURL: vi.fn((blob: Blob) => { blobs.push(blob); return 'blob:orders' }), revokeObjectURL: vi.fn() })
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+    render(<OrderEntrySection data={{ ...data, actualPickups: [order, { ...order, id: 'other', outboundDate: '2026-09-10' }] }} reload={async () => undefined} customerId="__all_customers__" />)
+    await user.type(screen.getByRole('searchbox', { name: '搜索客户订单' }), '2026/09/08')
+    await user.click(screen.getByRole('button', { name: '导出 CSV' }))
+    const csv = await new Promise<string>((resolve) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result))
+      reader.readAsText(blobs[0])
+    })
+    expect(csv).toContain('"规格","规格数量"')
+    expect(csv).toContain('"10 kg/箱","1,200 箱"')
+    expect(csv).toContain('2026/09/08')
+    expect(csv).not.toContain('2026/09/10')
+  })
+
 })

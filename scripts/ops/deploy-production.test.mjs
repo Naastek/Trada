@@ -12,7 +12,7 @@ const deployBackupScript = path.join('scripts', 'ops', 'create-deploy-backups.mj
 const forwardSchemaScript = path.join('scripts', 'ops', 'verify-forward-compatible-schema.mjs')
 const realGit = execFileSync('bash', ['-lc', 'command -v git'], { encoding: 'utf8' }).trim()
 const productionHead = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
-const frontendDeployHelpers = ['frontend-release-plan.mjs', 'frontend-release-artifacts.mjs', 'frontend-release-build.mjs', 'deploy-frontend-remote.sh']
+const frontendDeployHelpers = ['frontend-release-plan.mjs', 'frontend-release-artifacts.mjs', 'frontend-release-build.mjs', 'deploy-frontend-remote.sh', 'app-release-plan.mjs', 'app-release-build.mjs', 'app-release-runtime.mjs', 'app-release-schema.mjs', 'create-app-maintenance-nginx.mjs', 'deploy-app-remote.sh', 'stoka-retirement-release.mjs']
 
 async function copyFrontendDeployHelpers(destination) {
   for (const filename of frontendDeployHelpers) {
@@ -118,6 +118,10 @@ test('production launcher rejects implicit or stale confirmation before loading 
       productionDeployArgs(productionHead.slice(0, 12)),
       productionDeployArgs('0'.repeat(40)),
       [...productionDeployArgs(), '--skip-checks'],
+      [...productionDeployArgs(), '--app'],
+      [...productionDeployArgs(), '--app', 'passauth'],
+      [...productionDeployArgs(), '--app', 'unknown'],
+      [...productionDeployArgs(), '--app', 'expenses', '--full'],
     ]) {
       const rejected = spawnSync('bash', args, { cwd: process.cwd(), encoding: 'utf8', env })
       assert.equal(rejected.status, 2, rejected.stderr)
@@ -134,6 +138,8 @@ test('production launcher rejects implicit or stale confirmation before loading 
     assert.equal(await readFile(sourcedMarker, 'utf8'), 'sourced')
     const forced = spawnSync('bash', [...productionDeployArgs(), '--full'], { cwd: process.cwd(), encoding: 'utf8', env })
     assert.equal(forced.status, 19, forced.stderr)
+    const scoped = spawnSync('bash', [...productionDeployArgs(), '--app', 'expenses'], { cwd: process.cwd(), encoding: 'utf8', env })
+    assert.equal(scoped.status, 19, scoped.stderr)
   } finally {
     await rm(root, { recursive: true, force: true })
   }
@@ -174,6 +180,44 @@ esac
     assert.doesNotMatch(probes, /\/trada\/(?:stoka|seal|formdesk|expenses|calculator|passauth)\//)
   } finally { await rm(root, { recursive: true, force: true }) }
 })
+
+for (const proofFails of [false, true]) {
+  test(`launcher independently verifies backend-only Expenses${proofFails ? ' and rejects stale backend proof' : ' without expecting a new frontend'}`, async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'trada-backend-launcher-'))
+    try {
+      const bin = path.join(root, 'bin'), key = path.join(root, 'key.pem'), nginxConfig = path.join(root, 'nginx.conf'), log = path.join(root, 'probes.log')
+      await mkdir(bin)
+      await writeFile(key, 'fixture-only'); await writeFile(nginxConfig, 'fixture nginx')
+      const committedDeploy = await createCommittedDeployRepository(root)
+      await executable(path.join(bin, 'git'), '#!/usr/bin/env bash\nexec "$TRADA_TEST_REAL_GIT" -C "$TRADA_TEST_DEPLOY_REPO" "$@"\n')
+      await executable(path.join(bin, 'rsync'), '#!/usr/bin/env bash\n[[ "$*" != *--version* ]]\n')
+      await executable(path.join(bin, 'ssh'), `#!/usr/bin/env bash
+if [[ "$*" == *backend-proof* ]]; then
+  printf 'backend-proof\\n' >> "$TRADA_TEST_PUBLIC_LOG"
+  exit ${proofFails ? 71 : 0}
+fi
+printf 'TRADA_DEPLOY_RESULT app - expenses %s\\n' "$TRADA_TEST_COMMIT"
+`)
+      await executable(path.join(bin, 'curl'), `#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "$TRADA_TEST_PUBLIC_LOG"
+case "$*" in
+  */api/rules/state*) printf 401 ;;
+  *release-metadata.json*) exit 92 ;;
+  */trada/expenses/*) printf 200 ;;
+  *) exit 91 ;;
+esac
+`)
+      const result = spawnSync('bash', [...productionDeployArgs(committedDeploy.head), '--app', 'expenses'], {
+        cwd: process.cwd(), encoding: 'utf8', env: { ...launcherTransportEnv({ bin, committedDeploy, key, nginxConfig, root, transportMarker: path.join(root, 'transport') }), TRADA_TEST_COMMIT: committedDeploy.head, TRADA_TEST_PUBLIC_LOG: log, TRADA_HEALTH_ATTEMPTS: '1' },
+      })
+      assert.equal(result.status, proofFails ? 71 : 0, result.stderr)
+      const probes = await readFile(log, 'utf8')
+      assert.match(probes, /backend-proof/)
+      assert.doesNotMatch(probes, /release-metadata|stoka|richer|passauth/)
+      if (!proofFails) assert.match(probes, /expenses\/api\/rules\/state/)
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+}
 
 for (const { scope, failApi } of [
   { scope: ['stoka', 'richer'] },
@@ -2618,6 +2662,46 @@ case "\${1:-}" in
   *verify-forward-compatible-schema.mjs)
     [[ "\${TRADA_TEST_SCHEMA_CONFLICT:-}" != 1 ]] || exit 73
     ;;
+  *stoka-retirement-release.mjs)
+    shift
+    command="$1"
+    shift
+    case "$command" in
+      mode)
+        [[ "\${TRADA_TEST_SCHEMA_CONFLICT:-}" != 1 ]] || exit 73
+        if printenv TRADA_TEST_STOKA_RELEASE_MODE >/dev/null 2>&1; then printf '%s
+' "$TRADA_TEST_STOKA_RELEASE_MODE"; else printf 'ordinary
+'; fi
+        ;;
+      pending-create)
+        journal=""
+        while (( $# > 0 )); do key="$1"; value="$2"; shift 2; [[ "$key" != --journal ]] || journal="$value"; done
+        (umask 077; printf '{"schemaVersion":1}
+' > "$journal")
+        ;;
+      pending-update) printf 'retirement-pending-update:%s
+' "$*" >> "$state/log" ;;
+      pending-resolve)
+        journal=""; archive=""
+        while (( $# > 0 )); do
+          key="$1"; value="$2"; shift 2
+          [[ "$key" != --journal ]] || journal="$value"
+          [[ "$key" != --archive ]] || archive="$value"
+        done
+        mkdir -p "$(dirname "$archive")"; cp "$journal" "$archive"; rm -f "$journal"
+        ;;
+      expected-ledger) printf '0050_modern_raider.sql
+' ;;
+      snapshot-receipt)
+        output=""
+        while (( $# > 0 )); do key="$1"; value="$2"; shift 2; [[ "$key" != --output ]] || output="$value"; done
+        (umask 077; printf '{"schemaVersion":1,"database":"stoka","ordering":"table-name-and-to-jsonb-row-text-ascending-v1","tables":[{"name":"schema_migrations","rowCount":1,"sizeBytes":3,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}
+' > "$output")
+        ;;
+      snapshot-verify) if printenv TRADA_TEST_FAIL_SNAPSHOT_VERIFY >/dev/null 2>&1; then exit 81; fi ;;
+      assert-restorable) if printenv TRADA_TEST_FAIL_ASSERT_RESTORABLE >/dev/null 2>&1; then exit 82; fi ;;
+    esac
+    ;;
   *create-deploy-backups.mjs)
     mode="\${2:-}"
     destination=""; directory=""
@@ -2631,7 +2715,7 @@ case "\${1:-}" in
     if [[ "$mode" == sqlite ]]; then
       install -d -m 700 "$(dirname "$destination")"
       (umask 077; printf sqlite-backup > "$destination")
-    elif [[ "$mode" == manifest ]]; then
+    elif [[ "$mode" == manifest || "$mode" == app-manifest ]]; then
       (umask 077; printf '{"schemaVersion":2}\n' > "$directory/backup-manifest.json")
     fi
     if [[ "\${TRADA_TEST_BACKUP_BLOCK:-}" == 1 && ! -e "$state/backup-block-consumed" ]]; then
@@ -2724,14 +2808,43 @@ if [[ "$1" == compose ]]; then
     case "$value" in ps|config|build|up|stop|exec) action="$value"; break ;; esac
   done
   case "$action" in
-    ps) printf old-container ;;
-    config) ;;
+    ps)
+      if [[ "$*" == *"--services --status running"* ]]; then printf 'postgres
+'; else printf old-container; fi
+      ;;
+    config)
+      if [[ "$*" == *"--services"* ]]; then printf 'app
+postgres
+'; fi
+      ;;
     build) printf new-image > "$state/docker-tag" ;;
     up) cat "$state/docker-tag" > "$state/docker-image" ;;
     stop) ;;
     exec)
       if [[ "$*" == *pg_dump* ]]; then
-        printf '%s\n' '-- PostgreSQL database dump' '-- PostgreSQL database dump complete'
+        printf '%s
+' '-- PostgreSQL database dump' '-- PostgreSQL database dump complete'
+      elif [[ "$*" == *"--single-transaction"* ]]; then
+        cat >/dev/null
+        printf 'retirement-database-restore
+' >> "$state/log"
+        if printenv TRADA_TEST_FAIL_DATABASE_RESTORE >/dev/null 2>&1; then exit 83; fi
+      elif [[ "$*" == *"select migration_name from schema_migrations"* ]]; then
+        printf '0050_modern_raider.sql
+'
+      elif [[ "$*" == *"c.relname in"* ]]; then
+        printf '0
+'
+      elif [[ "$*" == *"pg_stat_activity"* ]]; then
+        if printenv TRADA_TEST_UNEXPECTED_STOKA_CONNECTIONS >/dev/null 2>&1; then printf '1
+'; else printf '0
+'; fi
+      elif [[ "$*" == *"select tablename from pg_tables"* ]]; then
+        printf 'schema_migrations
+'
+      elif [[ "$*" == *"copy (select to_jsonb"* ]]; then
+        printf '{}
+'
       else
         printf 'lock-session-start\n' >> "$state/log"
         if [[ "\${TRADA_TEST_LOCK_EXIT_ALWAYS:-}" == 1 ]] ||
@@ -2965,7 +3078,7 @@ test('deployment uploads into an isolated incoming tree and validates the full r
   const expensesPreflight = remote.indexOf('preflight_expenses_production_env')
   const composeConfig = remote.indexOf('config --quiet')
   const candidateBuild = remote.indexOf('sudo docker build')
-  const schemaGate = remote.indexOf('verify-forward-compatible-schema.mjs')
+  const schemaGate = remote.indexOf('stoka-retirement-release.mjs')
   const acquireDatabaseLocks = remote.lastIndexOf('acquire_stoka_deploy_locks')
   const createDatabaseBackups = remote.lastIndexOf('create_deployment_backups')
   const mutation = remote.indexOf('mutation_started=1')
@@ -2994,7 +3107,16 @@ test('deployment uploads into an isolated incoming tree and validates the full r
   assert.match(remote, /created_at <= now\(\) - interval '1 hour'/)
   assert.match(remote, /backup_interrupted/)
   assert.doesNotMatch(remote, /update restore_jobs set status/)
-  assert.match(remote, /trap .*HUP.*INT.*TERM|trap .*TERM.*INT.*HUP/)
+  assert.match(remote, /stoka-retirement-pending\.json/)
+  assert.match(remote, /assert-restorable/)
+  assert.match(remote, /DROP TABLE IF EXISTS public\.plan_analysis_month_baselines;/)
+  assert.match(remote, /DROP TABLE IF EXISTS public\.retired_model_audit;/)
+  assert.doesNotMatch(remote, /DROP TABLE IF EXISTS public\.(?:plan_analysis_month_baselines|retired_model_audit) CASCADE/)
+  assert.match(remote, /--single-transaction/)
+  assert.match(remote, /select migration_name from schema_migrations order by migration_name/)
+  assert.match(remote, /application_name <> 'trada-deploy-\$release_id'/)
+  assert.match(remote, /stoka_retirement_traffic_may_open=1[\s\S]*--phase traffic-may-open/)
+  assert.match(remote, /deployment_committed=1[\s\S]*pending-resolve/)
 })
 
 test('launcher never uploads its local SSH wrapper and removes a partial incoming tree after rsync failure', async () => {
@@ -3642,6 +3764,146 @@ test('an early restore failure is accumulated even when later rollback checks su
     assert.equal([...log.matchAll(/docker:compose -p richer .*\bup\b/g)].length, 2)
     assert.equal([...log.matchAll(/docker:compose -p stoka .*\bup\b/g)].length, 1)
     assert.doesNotMatch(log, /systemctl:reload nginx/)
+    await readFile(path.join(fixture.state, 'maintenance-active'), 'utf8')
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('common deployment gate refuses an unresolved Stoka retirement before frontend, App, or full release paths', async () => {
+  const controller = await readFile(remoteUrl, 'utf8')
+  const pendingGuard = controller.indexOf("[[ ! -e \"$stoka_retirement_pending\"")
+  assert.ok(pendingGuard >= 0)
+  for (const releasePath of [
+    controller.indexOf('try_frontend_release\n', pendingGuard),
+    controller.indexOf('try_app_release\n', pendingGuard),
+    controller.indexOf('stoka_release_mode=', pendingGuard),
+  ]) assert.ok(releasePath > pendingGuard, 'pending gate must precede every release mode')
+
+  const fixture = await deployFixture()
+  try {
+    const pending = path.join(fixture.remoteRoot, '.trada-deploy/stoka-retirement-pending.json')
+    await writeFile(pending, '{"schemaVersion":1}\n', { mode: 0o600 })
+    const before = await liveSnapshot(fixture)
+    const result = runRemote(fixture)
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /Stoka retirement requires recovery/)
+    assert.deepEqual(await liveSnapshot(fixture), before)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.doesNotMatch(log, /npm:ci|docker:build|nginx-install/)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('controlled Stoka retirement stops writes, retains a dedicated verified backup, and clears pending only after commit', async () => {
+  const fixture = await deployFixture()
+  try {
+    const result = runRemote(fixture, '', { TRADA_TEST_STOKA_RELEASE_MODE: 'controlled-retirement' })
+    assert.equal(result.status, 0, result.stderr)
+    const deployRoot = path.join(fixture.remoteRoot, '.trada-deploy')
+    const backupRoot = path.join(deployRoot, 'stoka-retirement-backups/test-release')
+    await Promise.all([
+      readFile(path.join(backupRoot, 'stoka.sql'), 'utf8'),
+      readFile(path.join(backupRoot, 'backup-manifest.json'), 'utf8'),
+      readFile(path.join(backupRoot, 'snapshot-receipt.json'), 'utf8'),
+      readFile(path.join(backupRoot, 'expected-schema-migrations.txt'), 'utf8'),
+      readFile(path.join(backupRoot, 'actual-schema-migrations.txt'), 'utf8'),
+      readFile(path.join(backupRoot, 'release-journal.json'), 'utf8'),
+    ])
+    await assert.rejects(readFile(path.join(deployRoot, 'stoka-retirement-pending.json')), /ENOENT/)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    const maintenance = log.indexOf('nginx-install:maintenance')
+    const stop = log.search(/docker:compose -p stoka .*stop app/)
+    const backup = log.indexOf('PGAPPNAME=trada-retirement-backup-test-release')
+    const migration = log.indexOf('--phase migration-started')
+    const candidate = log.search(/docker:compose -p stoka .*up -d --no-build/)
+    const traffic = log.lastIndexOf('--phase traffic-may-open')
+    const finalNginx = log.indexOf('nginx-install:final')
+    assert.ok(maintenance >= 0 && stop > maintenance && backup > stop, log)
+    assert.ok(migration > backup && candidate > migration && traffic > candidate && finalNginx > traffic, log)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('controlled Stoka retirement restarts old code when stop-write admission fails before migration', async () => {
+  const fixture = await deployFixture()
+  try {
+    const result = runRemote(fixture, '', {
+      TRADA_TEST_STOKA_RELEASE_MODE: 'controlled-retirement',
+      TRADA_TEST_UNEXPECTED_STOKA_CONNECTIONS: '1',
+    })
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /unexpected database connection/i)
+    const deployRoot = path.join(fixture.remoteRoot, '.trada-deploy')
+    await assert.rejects(readFile(path.join(deployRoot, 'stoka-retirement-pending.json')), /ENOENT/)
+    await readFile(path.join(deployRoot, 'stoka-retirement-backups/test-release/release-journal.json'), 'utf8')
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.match(log, /docker:compose -p stoka .*up -d --no-build/)
+    assert.doesNotMatch(log, /--phase migration-started/)
+    await assert.rejects(readFile(path.join(fixture.state, 'maintenance-active')), /ENOENT/)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('controlled Stoka retirement restores the verified database before old code on pre-traffic failure', async () => {
+  const fixture = await deployFixture()
+  try {
+    const result = runRemote(fixture, 'stoka-retirement-candidate-healthy', {
+      TRADA_TEST_STOKA_RELEASE_MODE: 'controlled-retirement',
+    })
+    assert.notEqual(result.status, 0)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    const restore = log.indexOf('retirement-database-restore')
+    const oldTag = log.indexOf('docker:image tag old-image stoka-app:latest')
+    assert.ok(restore >= 0 && oldTag > restore, log)
+    assert.match(log, /assert-restorable/)
+    assert.match(log, /snapshot-verify/)
+    assert.match(log, /--phase database-restored/)
+    const deployRoot = path.join(fixture.remoteRoot, '.trada-deploy')
+    await assert.rejects(readFile(path.join(deployRoot, 'stoka-retirement-pending.json')), /ENOENT/)
+    await assert.rejects(readFile(path.join(fixture.state, 'maintenance-active')), /ENOENT/)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('controlled Stoka retirement keeps maintenance and pending state when database restore fails', async () => {
+  const fixture = await deployFixture()
+  try {
+    const result = runRemote(fixture, 'stoka-retirement-candidate-healthy', {
+      TRADA_TEST_STOKA_RELEASE_MODE: 'controlled-retirement',
+      TRADA_TEST_FAIL_DATABASE_RESTORE: '1',
+    })
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /database restore failed|Rollback incomplete/i)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.doesNotMatch(log, /docker:image tag old-image stoka-app:latest/)
+    await readFile(path.join(fixture.remoteRoot, '.trada-deploy/stoka-retirement-pending.json'), 'utf8')
+    await readFile(path.join(fixture.state, 'maintenance-active'), 'utf8')
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('controlled Stoka retirement never restores old state after the durable traffic boundary', async () => {
+  const fixture = await deployFixture()
+  try {
+    const result = runRemote(fixture, 'stoka-retirement-traffic-may-open', {
+      TRADA_TEST_STOKA_RELEASE_MODE: 'controlled-retirement',
+    })
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /crossed the traffic boundary/i)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.doesNotMatch(log, /retirement-database-restore/)
+    assert.doesNotMatch(log, /docker:image tag old-image stoka-app:latest/)
+    assert.match(log, /--phase recovery-required/)
+    const traffic = log.lastIndexOf('--phase traffic-may-open')
+    const stoppedCandidate = log.lastIndexOf('docker:compose -p stoka')
+    assert.ok(stoppedCandidate > traffic && log.slice(stoppedCandidate).includes('stop app'), log)
+    await readFile(path.join(fixture.remoteRoot, '.trada-deploy/stoka-retirement-pending.json'), 'utf8')
     await readFile(path.join(fixture.state, 'maintenance-active'), 'utf8')
   } finally {
     await rm(fixture.root, { recursive: true, force: true })

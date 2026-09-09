@@ -39,7 +39,7 @@ describe('Stoka navigation', () => {
   it('shows only the consolidated workbench entry points in the sidebar', () => {
     const workbenchGroup = navGroups.find((group) => group.label === '工作台')
 
-    expect(workbenchGroup?.items.map((item) => item.label)).toEqual(['全盘透视'])
+    expect(workbenchGroup?.items.map((item) => item.label)).toEqual(['全盘透视', '计划分析'])
   })
 
   it('removes redundant inventory analysis from sidebar-level navigation', () => {
@@ -234,5 +234,19 @@ describe('Stoka navigation', () => {
     expect(canAccessView('logs', 'planner')).toBe(true)
     expect(canAccessView('logs', 'sales_assistant')).toBe(false)
     expect(canAccessView('logs', 'dashboard_viewer')).toBe(false)
+  })
+})
+
+
+describe('plan analysis navigation', () => {
+  it('requires both plan and order grants and restores its direct URL', () => {
+    const user: User = { id: 'analysis-user', username: 'analysis', displayName: '分析员', role: 'planner', modulePermissions: { effectivePermissionKeys: ['entry.demands.read'] } }
+    expect(canAccessView('plan_analysis', user)).toBe(false)
+    user.modulePermissions!.effectivePermissionKeys!.push('entry.outbound_registration.read')
+    expect(canAccessView('plan_analysis', user)).toBe(true)
+    window.history.replaceState(null, '', '/?view=plan_analysis&paView=warehouses#keep')
+    expect(readStoredActiveView(user)).toBe('plan_analysis')
+    expect(window.location.hash).toBe('#keep')
+    window.history.replaceState(null, '', '/')
   })
 })

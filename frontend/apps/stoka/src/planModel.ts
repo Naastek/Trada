@@ -10,8 +10,8 @@ export const PLAN_MODEL_LABELS: Record<PlanModel, string> = {
 }
 
 export const PLAN_MODEL_DESCRIPTIONS: Record<PlanModel, string> = {
-  iso_week_linear: '按 ISO 周拆分计划需求，要求每个周一前备齐本周应供应份额。',
-  daily_linear: '按有效天数平均拆分计划需求，要求每天开始前备齐当天应供应份额。',
+  iso_week_linear: '按日历周汇总整包装日计划，按周检查备货。',
+  daily_linear: '按完整计划天数分配整包装，最后两天补足余量，按日检查备货。',
 }
 
 export function isPlanModel(value: unknown): value is PlanModel {

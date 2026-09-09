@@ -11,10 +11,9 @@ vi.mock('../../components/FeishuBitablePanel', () => ({ FeishuBitablePanel: () =
 function plan(id: string, start: string, end: string, qty: string, customerId = 'C1'): CustomerPlanRow {
   return {
     id, customerId, productId: 'SKU1', planStartDate: start, planEndDate: end,
-    totalQtyTon: qty, totalBoxQty: Number(qty) * 100, amplificationPct: '200', planningBufferPct: '100',
-    totalBufferedQtyTon: qty, totalBufferExtraQtyTon: '0', status: 'active', source: 'feishu_bitable',
+    totalQtyTon: qty, totalBoxQty: Number(qty) * 100, amplificationPct: '200', status: 'active', source: 'feishu_bitable',
     createdBy: null, createdAt: '', updatedAt: '', lifecycleStatus: 'in_progress',
-    splits: [{ id: `${id}-split`, planId: id, customerId, productId: 'SKU1', warehouseId: 'W1', mappedWarehouseId: 'W1', splitQtyTon: qty, splitBoxQty: Number(qty) * 100, bufferedQtyTon: qty, bufferedBoxQty: Number(qty) * 100, bufferExtraQtyTon: '0', remainingQtyTon: qty, adjustedQtyTon: qty, extraQtyTon: '0' }],
+    splits: [{ id: `${id}-split`, planId: id, customerId, productId: 'SKU1', warehouseId: 'W1', mappedWarehouseId: 'W1', splitQtyTon: qty, splitBoxQty: Number(qty) * 100, remainingQtyTon: qty, adjustedQtyTon: qty, extraQtyTon: '0' }],
   }
 }
 function order(id: string, date: string, qty: string, status = 'posted'): ActualPickupRow {

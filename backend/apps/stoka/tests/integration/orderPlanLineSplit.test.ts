@@ -45,7 +45,6 @@ async function createJunePlan(pool: { query: (sql: string, params?: unknown[]) =
     planStartDate: '2026-06-01',
     planEndDate: '2026-06-30',
     totalQtyTon: 300,
-    planningBufferPct: 100,
     splits: [{ warehouseId: 'WH-001', splitQtyTon: 300 }],
   })
 }

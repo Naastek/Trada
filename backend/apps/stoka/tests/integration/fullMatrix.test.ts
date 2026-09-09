@@ -38,15 +38,13 @@ describe('full matrix inspection', () => {
 
     await pool.query(
       `insert into inventories
-         (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton,
-          allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, balance_date, status)
-       values ('INV-MATRIX-MARKER', 'WH-001', 'SKU-001', 16, 16, 0, 0, 0, '2026-05-31', 'normal')`,
+         (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, status)
+       values ('INV-MATRIX-MARKER', 'WH-001', 'SKU-001', 16, '2026-05-31', 'normal')`,
     )
     await pool.query(
       `insert into inventory_snapshots
-         (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton,
-          safety_stock_qty_ton, balance_date, snapshot_at, source)
-       values ('SNAP-MATRIX-MARKER', 'WH-001', 'SKU-001', 16, 0, 0, 0,
+         (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, snapshot_at, source)
+       values ('SNAP-MATRIX-MARKER', 'WH-001', 'SKU-001', 16,
         '2026-05-31', '2026-06-01T08:00:00Z', 'shipment:SHIP-MATRIX-MARKER')`,
     )
     await pool.query(
@@ -99,7 +97,6 @@ describe('full matrix inspection', () => {
         planStartDate: '2026-06-01',
         planEndDate: '2026-06-30',
         totalQtyTon: 300,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 300 }],
     })
 
@@ -148,7 +145,6 @@ describe('full matrix inspection', () => {
         planStartDate: '2026-06-01',
         planEndDate: '2026-06-30',
         totalQtyTon: 300,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 300 }],
     })
 
@@ -200,7 +196,6 @@ describe('full matrix inspection', () => {
         planStartDate: '2026-06-01',
         planEndDate: '2026-06-30',
         totalQtyTon: 300,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 300 }],
     })
 
@@ -209,8 +204,6 @@ describe('full matrix inspection', () => {
         warehouseId: 'WH-001',
         productId: 'SKU-001',
         onHandQtyTon: 200,
-        allocatedQtyTon: 10,
-        frozenQtyTon: 5,
         balanceDate: '2026-06-01',
     })
 
@@ -270,11 +263,12 @@ describe('full matrix inspection', () => {
       expect.objectContaining({
         id: 'INV-FULL-MATRIX-DETAIL',
         onHandQtyTon: '200.000',
-        availableQtyTon: '185.000',
-        allocatedQtyTon: '10.000',
-        frozenQtyTon: '5.000',
+        balanceDate: '2026-06-01',
       }),
     ])
+    for (const key of ['availableQtyTon', 'allocatedQtyTon', 'frozenQtyTon', 'safetyStockQtyTon']) {
+      expect(response.body.inventories[0]).not.toHaveProperty(key)
+    }
     expect(response.body.shipments).toEqual([
       expect.objectContaining({
         id: 'SCHEDULE-LINE-FULL-MATRIX-DETAIL',
@@ -359,7 +353,6 @@ describe('full matrix inspection', () => {
         planStartDate: '2026-06-01',
         planEndDate: '2026-06-07',
         totalQtyTon: 70,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 70 }],
     })
     await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', { id: 'INV-FULL-MATRIX-SCENARIO-RISK', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 500 })

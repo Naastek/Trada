@@ -166,10 +166,6 @@ type FullMatrixDetailPlan = {
 type FullMatrixDetailInventory = {
   id: string
   onHandQtyTon: string
-  availableQtyTon: string
-  allocatedQtyTon: string
-  frozenQtyTon: string
-  safetyStockQtyTon: string
   balanceDate: string | null
   updateSource: string
   updateTime: string
@@ -420,13 +416,13 @@ function periodHeaderAccessibleLabel(period: FullMatrixPeriod, grain: 'week' | '
 
 const fullMatrixFormula = {
   period: '周期 = 当前筛选开始/结束日期按周或日颗粒度切分后生成。',
-  currentInventory: '当前库存 = 当前产品在该港口大仓的可用库存快照。',
+  currentInventory: '当前库存 = 当前产品在该港口大仓的飞书实盘库存快照。',
   highRisk: '高风险 = 当前筛选范围内状态为高风险或断供的产品 × 大仓组合数量。',
   followRisk: '风险 = 当前筛选范围内需 30 天内跟进的产品 × 大仓组合数量。',
   earliestStockout: '最早断货 = 当前筛选范围内逐日预测余量首次为负的日期，包括周中断货后又补足的情况。',
   lowestBalance: '最低期末 = 当前筛选范围内所有周期期末余量的最小值。',
   comboCount: '组合数 = 当前筛选范围内产品 × 港口大仓组合数量。',
-  opening: '期初库存 = 上周期期末余量；首周期从各仓 SKU 有效日日终可用量逐日推演，缺少基线时待确认。',
+  opening: '期初库存 = 上周期期末余量；首周期从各仓 SKU 库存有效日期的日终库存逐日推演，缺少基线时待确认。',
   order: '订单消耗 = 本周期已发布客户订单吨数合计。',
   plan: '计划消耗 = 当前计划口径下未被订单接管的计划需求吨数。',
   inbound: '入仓补充 = 本周期预计入仓可发货船期吨数合计。',
@@ -1371,8 +1367,8 @@ export function FullMatrixPage({
                 {detail.inventories.length ? (
                   <div className="full-matrix-inventory-strip" aria-label="库存快照">
                     <span>库存快照</span>
-                    <strong>{ton(detail.inventories[0].availableQtyTon)} 吨</strong>
-                    <small>可用 · 账面 {ton(detail.inventories[0].onHandQtyTon)} 吨 · 冻结 {ton(detail.inventories[0].frozenQtyTon)} 吨</small>
+                    <strong>{ton(detail.inventories[0].onHandQtyTon)} 吨</strong>
+                    <small>库存有效日期 {displayDate(detail.inventories[0].balanceDate)} · 来源 {detail.inventories[0].updateSource}</small>
                   </div>
                 ) : null}
               </Section>

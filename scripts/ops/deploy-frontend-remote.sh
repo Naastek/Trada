@@ -8,6 +8,7 @@ try_frontend_release() {
   local pending="$deploy_root/frontend-pending"
   [[ ! -e "$pending" ]] || { echo 'An interrupted frontend cutover needs recovery; see frontend-pending before any release.' >&2; exit 1; }
   if [[ -f "$release_root/.trada-force-full" ]]; then
+    [[ ! -e "$release_root/.trada-app-scope" ]] || { echo 'Explicit App scope cannot be widened to a full release.' >&2; exit 1; }
     echo '{"mode":"full","apps":[],"reasons":["explicit-full-release"]}'
     return 0
   fi
@@ -15,6 +16,9 @@ try_frontend_release() {
   node "$helper" plan "$previous_active_release" "$release_root" "$state" "$confirmed_release_head" \
     passauth "$passauth_web_root" formdesk "$formdesk_web_root" stoka "${stoka_web_root:-}" seal "$seal_web_root" expenses "$expenses_web_root" richer "$richer_web_root" calculator "$calculator_web_root" > "$rollback_root/frontend-plan.json"
   cat "$rollback_root/frontend-plan.json"
+  if [[ -f "$release_root/.trada-app-scope" ]]; then
+    node "$helper" scope "$rollback_root/frontend-plan.json" "$release_root/.trada-app-scope"
+  fi
   local mode app i j root_variable workspace old_commit api_path candidate
   mode="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1])).mode' "$rollback_root/frontend-plan.json")"
   [[ "$mode" == frontend ]] || return 0

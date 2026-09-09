@@ -121,11 +121,11 @@ async function seed(pool: DisposablePool) {
     values ('RISK-DEMO-SUBSTITUTION', 'RISK-DEMO-CUSTOMER', 'RISK-DEMO-TU', 'RISK-DEMO-ZI', 1),
            ('RISK-DEMO-PRIMARY-SUBSTITUTION', 'RISK-DEMO-CUSTOMER', 'RISK-DEMO-PRIMARY', 'RISK-DEMO-ZI', 1)`)
   await pool.query(`insert into inventories
-    (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, balance_date, update_source, status) values
-    ('RISK-DEMO-INV-TU', 'RISK-DEMO-SH', 'RISK-DEMO-TU', 1855, 1855, 0, 0, 0, $1, 'RISK-DEMO 充足库存基线', 'normal'),
-    ('RISK-DEMO-INV-ZI', 'RISK-DEMO-SH', 'RISK-DEMO-ZI', 500, 500, 0, 0, 0, $2, 'RISK-DEMO 备选 SKU 库存', 'normal'),
-    ('RISK-DEMO-INV-PRIMARY', 'RISK-DEMO-SH', 'RISK-DEMO-PRIMARY', 50, 50, 0, 0, 0, $2, 'RISK-DEMO 主 SKU 库存', 'normal'),
-    ('RISK-DEMO-INV-MID', 'RISK-DEMO-SH', 'RISK-DEMO-MID', 20, 20, 0, 0, 0, $2, 'RISK-DEMO 周中断货库存', 'normal')`, [priorBalanceDate, weekStart])
+    (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, update_source, status) values
+    ('RISK-DEMO-INV-TU', 'RISK-DEMO-SH', 'RISK-DEMO-TU', 1855, $1, 'RISK-DEMO 充足库存基线', 'normal'),
+    ('RISK-DEMO-INV-ZI', 'RISK-DEMO-SH', 'RISK-DEMO-ZI', 500, $2, 'RISK-DEMO 备选 SKU 库存', 'normal'),
+    ('RISK-DEMO-INV-PRIMARY', 'RISK-DEMO-SH', 'RISK-DEMO-PRIMARY', 50, $2, 'RISK-DEMO 主 SKU 库存', 'normal'),
+    ('RISK-DEMO-INV-MID', 'RISK-DEMO-SH', 'RISK-DEMO-MID', 20, $2, 'RISK-DEMO 周中断货库存', 'normal')`, [priorBalanceDate, weekStart])
   await pool.query(`insert into actual_pickups
     (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id, remark) values
     ('RISK-DEMO-TU-HISTORY', 'RISK-DEMO-CUSTOMER', 'RISK-DEMO-SH', 'RISK-DEMO-TU', $1, 150, 150000, 'posted', 'feishu_bitable', 'RISK-DEMO-HISTORY', '查询期初前已发生 150 吨'),
@@ -134,14 +134,11 @@ async function seed(pool: DisposablePool) {
     ('RISK-DEMO-PRIMARY-ORDER', 'RISK-DEMO-CUSTOMER', 'RISK-DEMO-SH', 'RISK-DEMO-PRIMARY', $2, 100, 100000, 'posted', 'feishu_bitable', 'RISK-DEMO-PRIMARY-ORDER', '主 SKU 需求 100 吨'),
     ('RISK-DEMO-MID-ORDER', 'RISK-DEMO-CUSTOMER', 'RISK-DEMO-SH', 'RISK-DEMO-MID', $2, 30, 30000, 'posted', 'feishu_bitable', 'RISK-DEMO-MID-ORDER', '周中出库早于周日到货')`, [priorWeekEnd, midWeek])
   await pool.query(`insert into customer_plans
-    (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, planning_buffer_pct, amplification_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton, source, status)
-    values ('RISK-DEMO-TU-PLAN', 'RISK-DEMO-PLAN-CUSTOMER', 'RISK-DEMO-TU', $1, $2, 52.960, 52960, 100, 100, 52.960, 0, 'manual', 'active')`, [weekStart, weekEnd])
+    (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, amplification_pct, source, status)
+    values ('RISK-DEMO-TU-PLAN', 'RISK-DEMO-PLAN-CUSTOMER', 'RISK-DEMO-TU', $1, $2, 52.960, 52960, 100, 'manual', 'active')`, [weekStart, weekEnd])
   await pool.query(`insert into customer_plan_splits
-    (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty, buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
-    values ('RISK-DEMO-TU-SPLIT', 'RISK-DEMO-TU-PLAN', 'RISK-DEMO-PLAN-CUSTOMER', 'RISK-DEMO-SH', 'RISK-DEMO-TU', 52.960, 52960, 52.960, 52960, 0)`)
-  await pool.query(`insert into inventory_import_templates
-    (id, name, is_default, total_row_policy, sheet_product_mappings, warehouse_column, quantity_column, data_start_row, quantity_unit, warehouse_mappings)
-    values ('RISK-DEMO-TEMPLATE', 'RISK-DEMO 临时模板', true, 'ignore', '{}'::jsonb, 'B', 'C', 3, 'ton', '{}'::jsonb)`)
+    (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty)
+    values ('RISK-DEMO-TU-SPLIT', 'RISK-DEMO-TU-PLAN', 'RISK-DEMO-PLAN-CUSTOMER', 'RISK-DEMO-SH', 'RISK-DEMO-TU', 52.960, 52960)`)
   await pool.query(`insert into shipment_schedule_snapshots
     (id, snapshot_date, schedule_year, template_id, template_name, template_rules, file_sha256, is_current, confirmed_by)
     values ('RISK-DEMO-TRANSIT', $1, $2, 'RISK-DEMO-TEMPLATE', 'RISK-DEMO 在途快照', '{}'::jsonb, 'risk-demo-ephemeral', true, 'RISK-DEMO-ADMIN')`, [weekStart, isoYear])

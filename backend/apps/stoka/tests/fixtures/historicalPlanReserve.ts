@@ -1,6 +1,6 @@
 import type { Queryable } from '../../server/shared/types'
 
-/** Model pre-retirement storage in isolated test databases, never via the current write API. */
+/** Keep pre-retirement evidence in the audit archive, never in active plan columns. */
 export async function setHistoricalPlanReserveFixture(pool: Queryable, planId: string, percent: number) {
   if (process.env.NODE_ENV !== 'test') throw new Error('Historical plan fixtures are test-only')
   const factor = percent / 100
@@ -15,12 +15,16 @@ export async function setHistoricalPlanReserveFixture(pool: Queryable, planId: s
     originalTotal += original
     bufferedTotal += buffered
     await pool.query(
-      'update customer_plan_splits set buffered_qty_ton = $2, buffered_box_qty = $3, buffer_extra_qty_ton = $4 where id = $1',
-      [split.id, buffered.toFixed(3), Math.ceil(Number(split.split_box_qty) * factor), (buffered - original).toFixed(3)],
+      `insert into retired_model_audit (retirement_key, source_table, source_record_id, payload)
+       values ('test-only-plan-buffer', 'customer_plan_splits', $1, $2::jsonb)
+       on conflict (retirement_key, source_table, source_record_id) do nothing`,
+      [split.id, JSON.stringify({ buffered_qty_ton: buffered.toFixed(3), buffered_box_qty: Math.ceil(Number(split.split_box_qty) * factor), buffer_extra_qty_ton: (buffered - original).toFixed(3) })],
     )
   }
   await pool.query(
-    'update customer_plans set planning_buffer_pct = $2, total_buffered_qty_ton = $3, total_buffer_extra_qty_ton = $4 where id = $1',
-    [planId, String(percent), bufferedTotal.toFixed(3), (bufferedTotal - originalTotal).toFixed(3)],
+    `insert into retired_model_audit (retirement_key, source_table, source_record_id, payload)
+     values ('test-only-plan-buffer', 'customer_plans', $1, $2::jsonb)
+     on conflict (retirement_key, source_table, source_record_id) do nothing`,
+    [planId, JSON.stringify({ planning_buffer_pct: percent, total_buffered_qty_ton: bufferedTotal.toFixed(3), total_buffer_extra_qty_ton: (bufferedTotal - originalTotal).toFixed(3) })],
   )
 }

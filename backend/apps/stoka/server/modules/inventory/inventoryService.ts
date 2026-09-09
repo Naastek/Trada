@@ -1,8 +1,8 @@
 import { createId } from '../../shared/ids.js'
 import { isTransactionCapablePool, isTransactionClient } from '../../shared/transactions.js'
 import type { Queryable } from '../../shared/types.js'
-import { badRequest, notFound } from '../../shared/errors.js'
-import { parseDateOnly } from '../../shared/dates.js'
+import { badRequest } from '../../shared/errors.js'
+import { parseDateOnly, stokaBusinessDate } from '../../shared/dates.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import { assertProductActive, assertWarehouseActive } from '../masterData/masterDataService.js'
 import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
@@ -72,33 +72,10 @@ function numberFieldMillis(value: unknown, fallback = 0): number {
   return normalizedScale3Millis(normalized)
 }
 
-function signedNumberFieldMillis(value: unknown, fallback = 0): number {
-  const raw = value === '' || value === undefined || value === null ? fallback : value
-  if (typeof raw !== 'string' && typeof raw !== 'number') {
-    badRequest('库存数字字段格式不正确')
-  }
-  const match = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(String(raw))
-  if (!match || (match[3] ?? '').length > 3) {
-    badRequest('库存数字字段格式不正确')
-  }
-  const integer = match[2].replace(/^0+(?=\d)/, '')
-  if (integer.length > 9) {
-    badRequest('库存数字字段不能超过 999999999.999')
-  }
-  const absoluteMillis = Number(integer) * 1000 + Number((match[3] ?? '').padEnd(3, '0'))
-  return match[1] === '-' ? -absoluteMillis : absoluteMillis
-}
-
 function scale3MillisText(value: number): string {
   const absolute = Math.abs(value)
   const sign = value < 0 ? '-' : ''
   return `${sign}${Math.trunc(absolute / 1000)}.${String(absolute % 1000).padStart(3, '0')}`
-}
-
-function requiredText(value: unknown, message: string): string {
-  const text = String(value ?? '').trim()
-  if (!text) badRequest(message)
-  return text
 }
 
 export type InventoryCurrentRow = {
@@ -106,10 +83,6 @@ export type InventoryCurrentRow = {
   warehouse_id: string
   product_id: string
   on_hand_qty_ton: string
-  allocated_qty_ton: string
-  frozen_qty_ton: string
-  safety_stock_qty_ton: string
-  expiry_date: string | null
   balance_date: string | null
   update_source: string
   status: string
@@ -125,10 +98,6 @@ export async function findLatestInventoryForPair(
             warehouse_id,
             product_id,
             on_hand_qty_ton,
-            allocated_qty_ton,
-            frozen_qty_ton,
-            safety_stock_qty_ton,
-            expiry_date,
             balance_date,
             update_source,
             status
@@ -160,13 +129,6 @@ export async function upsertInventory(
       await lockInventoryBucket(client, warehouseId, productId)
     }
     const onHandMillis = numberFieldMillis(input.onHandQtyTon)
-    const allocatedMillis = numberFieldMillis(input.allocatedQtyTon)
-    const frozenMillis = numberFieldMillis(input.frozenQtyTon)
-    const safetyMillis = numberFieldMillis(input.safetyStockQtyTon)
-    const availableMillis = onHandMillis - allocatedMillis - frozenMillis
-    if (availableMillis < 0) {
-      badRequest('可用库存不能小于 0')
-    }
     const status = String(input.status ?? 'normal')
     if (!id && status === 'normal') {
       id = (await findLatestInventoryForPair(client, warehouseId, productId))?.id ?? null
@@ -177,11 +139,6 @@ export async function upsertInventory(
       warehouseId,
       productId,
       onHandQtyTon: scale3MillisText(onHandMillis),
-      allocatedQtyTon: scale3MillisText(allocatedMillis),
-      safetyStockQtyTon: scale3MillisText(safetyMillis),
-      availableQtyTon: scale3MillisText(availableMillis),
-      frozenQtyTon: scale3MillisText(frozenMillis),
-      expiryDate: optionalText(input.expiryDate),
       balanceDate: optionalDate(input.balanceDate === undefined && input.onHandQtyTon !== undefined ? currentLocalDate() : input.balanceDate),
       updateSource: String(input.updateSource ?? 'manual'),
       sourceSnapshotId: optionalText(input.sourceSnapshotId),
@@ -191,18 +148,12 @@ export async function upsertInventory(
     const snapshotReason = optionalText(input.snapshotReason ?? input.reason)
     await client.query(
       `insert into inventories
-        (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton,
-         frozen_qty_ton, safety_stock_qty_ton, expiry_date, balance_date, update_source, status, source_snapshot_id)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+        (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, update_source, status, source_snapshot_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8)
        on conflict (id) do update set
          warehouse_id = excluded.warehouse_id,
          product_id = excluded.product_id,
          on_hand_qty_ton = excluded.on_hand_qty_ton,
-         available_qty_ton = excluded.available_qty_ton,
-         allocated_qty_ton = excluded.allocated_qty_ton,
-         frozen_qty_ton = excluded.frozen_qty_ton,
-         safety_stock_qty_ton = excluded.safety_stock_qty_ton,
-         expiry_date = excluded.expiry_date,
          balance_date = excluded.balance_date,
          update_source = excluded.update_source,
          source_snapshot_id = excluded.source_snapshot_id,
@@ -214,11 +165,6 @@ export async function upsertInventory(
         payload.warehouseId,
         payload.productId,
         payload.onHandQtyTon,
-        payload.availableQtyTon,
-        payload.allocatedQtyTon,
-        payload.frozenQtyTon,
-        payload.safetyStockQtyTon,
-        payload.expiryDate,
         payload.balanceDate,
         payload.updateSource,
         payload.status,
@@ -227,17 +173,13 @@ export async function upsertInventory(
     )
     await client.query(
       `insert into inventory_snapshots
-        (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton,
-         safety_stock_qty_ton, balance_date, source, operator_id, reason, source_snapshot_id)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+        (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, source, operator_id, reason, source_snapshot_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [
         snapshotId,
         payload.warehouseId,
         payload.productId,
         payload.onHandQtyTon,
-        payload.allocatedQtyTon,
-        payload.frozenQtyTon,
-        payload.safetyStockQtyTon,
         payload.balanceDate,
         payload.updateSource,
         userId ?? null,
@@ -252,141 +194,12 @@ export async function upsertInventory(
   })
 }
 
-export async function adjustInventoryOnHand(
-  pool: Queryable,
-  userId: string | undefined,
-  input: {
-    warehouseId: string
-    productId: string
-    deltaQtyTon: unknown
-    source: string
-    balanceDate?: unknown
-  },
-) {
-  return withTransaction(pool, async (client) => {
-    const warehouseId = requiredText(input.warehouseId, '仓库不能为空')
-    const productId = requiredText(input.productId, '产品不能为空')
-    const source = requiredText(input.source, '库存来源不能为空')
-    await lockInventoryBucket(client, warehouseId, productId)
-    await assertWarehouseActive(client, warehouseId)
-    await assertProductActive(client, productId)
-
-    const current = await findLatestInventoryForPair(client, warehouseId, productId)
-    const deltaMillis = signedNumberFieldMillis(input.deltaQtyTon)
-    const currentOnHandMillis = numberFieldMillis(current?.on_hand_qty_ton ?? 0)
-    const nextOnHandMillis = currentOnHandMillis + deltaMillis
-    if (nextOnHandMillis < 0) {
-      badRequest('撤销后库存余量不能小于 0')
-    }
-
-    return upsertInventory(client, userId, {
-      id: current?.id ?? createId('INV'),
-      warehouseId,
-      productId,
-      onHandQtyTon: scale3MillisText(nextOnHandMillis),
-      allocatedQtyTon: current?.allocated_qty_ton ?? 0,
-      frozenQtyTon: current?.frozen_qty_ton ?? 0,
-      safetyStockQtyTon: current?.safety_stock_qty_ton ?? 0,
-      expiryDate: current?.expiry_date ?? null,
-      balanceDate: input.balanceDate ?? currentLocalDate(),
-      updateSource: source,
-      status: current?.status ?? 'normal',
-    }, { skipOperationLog: true, assumeInventoryBucketLocked: true })
-  })
-}
-
-export async function alignInventory(
-  pool: Queryable,
-  userId: string | undefined,
-  input: Record<string, unknown>,
-) {
-  return withTransaction(pool, async (client) => {
-    const reason = requiredText(input.reason, '请填写库存对齐原因')
-    const id = input.id === undefined || input.id === null || input.id === '' ? undefined : String(input.id)
-    const warehouseId = requiredText(input.warehouseId, '仓库不能为空')
-    const productId = requiredText(input.productId, '产品不能为空')
-    await lockInventoryBucket(client, warehouseId, productId)
-    const current = id
-      ? (await client.query<InventoryCurrentRow>('select * from inventories where id = $1 for update', [id])).rows[0] ?? null
-      : await findLatestInventoryForPair(client, warehouseId, productId)
-
-    if (current && (current.warehouse_id !== warehouseId || current.product_id !== productId)) {
-      badRequest('库存记录与仓库或产品不匹配')
-    }
-
-    const payload = await upsertInventory(client, userId, {
-      id: current?.id ?? id ?? createId('INV'),
-      warehouseId,
-      productId,
-      onHandQtyTon: input.onHandQtyTon,
-      allocatedQtyTon: current?.allocated_qty_ton ?? 0,
-      frozenQtyTon: current?.frozen_qty_ton ?? 0,
-      safetyStockQtyTon: current?.safety_stock_qty_ton ?? 0,
-      expiryDate: current?.expiry_date ?? null,
-      balanceDate: input.balanceDate ?? currentLocalDate(),
-      updateSource: 'manual_alignment',
-      status: current?.status ?? 'normal',
-      snapshotReason: reason,
-    }, { skipOperationLog: true, assumeInventoryBucketLocked: true })
-
-    await logOperation(client, {
-      userId,
-      actionType: 'inventory_manual_alignment',
-      objectType: 'inventory',
-      objectId: payload.id,
-      oldValue: current,
-      newValue: payload,
-      reason,
-    })
-    return payload
-  })
-}
-
-export async function updateInventory(
-  pool: Queryable,
-  userId: string | undefined,
-  id: string,
-  input: Record<string, unknown>,
-) {
-  return withTransaction(pool, async (client) => {
-    const current = await client.query<Record<string, string | null>>('select * from inventories where id = $1', [id])
-    const oldValue = current.rows[0]
-    if (!oldValue) notFound('库存记录不存在')
-    const payload = await upsertInventory(client, userId, {
-      id,
-      warehouseId: input.warehouseId ?? oldValue.warehouse_id,
-      productId: input.productId ?? oldValue.product_id,
-      onHandQtyTon: input.onHandQtyTon ?? oldValue.on_hand_qty_ton,
-      allocatedQtyTon: input.allocatedQtyTon ?? oldValue.allocated_qty_ton,
-      frozenQtyTon: input.frozenQtyTon ?? oldValue.frozen_qty_ton,
-      safetyStockQtyTon: input.safetyStockQtyTon ?? oldValue.safety_stock_qty_ton,
-      expiryDate: input.expiryDate === undefined ? oldValue.expiry_date : input.expiryDate,
-      balanceDate: input.balanceDate === undefined
-        ? input.onHandQtyTon !== undefined
-          ? currentLocalDate()
-          : oldValue.balance_date
-        : input.balanceDate,
-      updateSource: input.updateSource ?? oldValue.update_source,
-      status: input.status ?? oldValue.status,
-    }, { skipOperationLog: true })
-    await logOperation(client, {
-      userId,
-      actionType: 'update',
-      objectType: 'inventory',
-      objectId: id,
-      oldValue,
-      newValue: payload,
-    })
-    return payload
-  })
-}
-
 type ConsumptionRateKey = {
   warehouseId: string
   productId: string
 }
 
-export type ConsumptionRateSource = 'actual_pickups' | 'allocations' | 'none'
+export type ConsumptionRateSource = 'actual_pickups' | 'none'
 
 export type ConsumptionRateDetail = {
   dailyRate: number
@@ -407,7 +220,7 @@ export async function getConsumptionRateDetails(
   pool: Queryable,
   keys: ConsumptionRateKey[],
   lookbackDays: number,
-  asOfDate = new Date().toISOString().slice(0, 10),
+  asOfDate = stokaBusinessDate(),
 ): Promise<Map<string, ConsumptionRateDetail>> {
   const uniqueKeys = new Map<string, ConsumptionRateKey>()
   for (const key of keys) {
@@ -459,7 +272,7 @@ export async function getConsumptionRates(
   pool: Queryable,
   keys: ConsumptionRateKey[],
   lookbackDays: number,
-  asOfDate = new Date().toISOString().slice(0, 10),
+  asOfDate = stokaBusinessDate(),
 ): Promise<Map<string, number>> {
   const details = await getConsumptionRateDetails(pool, keys, lookbackDays, asOfDate)
   return new Map([...details].map(([key, detail]) => [key, detail.dailyRate]))
@@ -470,95 +283,8 @@ export async function getConsumptionRate(
   warehouseId: string,
   productId: string,
   lookbackDays: number,
-  asOfDate = new Date().toISOString().slice(0, 10),
+  asOfDate = stokaBusinessDate(),
 ): Promise<number> {
   const rates = await getConsumptionRates(pool, [{ warehouseId, productId }], lookbackDays, asOfDate)
   return rates.get(consumptionRateMapKey(warehouseId, productId)) ?? 0
-}
-
-type InventoryDeleteTarget = Pick<InventoryCurrentRow, 'id' | 'warehouse_id' | 'product_id'>
-
-function compareInventoryDeleteTargets(left: InventoryDeleteTarget, right: InventoryDeleteTarget) {
-  return left.warehouse_id.localeCompare(right.warehouse_id)
-    || left.product_id.localeCompare(right.product_id)
-    || left.id.localeCompare(right.id)
-}
-
-async function lockInventoriesForDeletion(client: Queryable, ids: string[]) {
-  if (!ids.length) badRequest('请选择要删除的库存记录')
-  const placeholders = ids.map((_, index) => `$${index + 1}`).join(', ')
-  const initial = await client.query<InventoryDeleteTarget>(
-    `select id, warehouse_id, product_id
-     from inventories
-     where id in (${placeholders})`,
-    ids,
-  )
-  const initialById = new Map(initial.rows.map((row) => [row.id, row]))
-  for (const id of ids) {
-    if (!initialById.has(id)) notFound('库存记录不存在')
-  }
-  const targets = ids.map((id) => initialById.get(id)!).sort(compareInventoryDeleteTargets)
-
-  let previousBucket = ''
-  for (const target of targets) {
-    const bucket = `${target.warehouse_id}\u0000${target.product_id}`
-    if (bucket === previousBucket) continue
-    await lockInventoryBucket(client, target.warehouse_id, target.product_id)
-    previousBucket = bucket
-  }
-
-  const lockedRows: InventoryCurrentRow[] = []
-  for (const target of targets) {
-    const current = await client.query<InventoryCurrentRow>(
-      'select * from inventories where id = $1 for update',
-      [target.id],
-    )
-    const row = current.rows[0]
-    if (!row) notFound('库存记录不存在')
-    if (row.warehouse_id !== target.warehouse_id || row.product_id !== target.product_id) {
-      badRequest('库存记录已变化，请刷新后重试')
-    }
-    lockedRows.push(row)
-  }
-  return lockedRows
-}
-
-async function deleteLockedInventory(client: Queryable, userId: string | undefined, oldValue: InventoryCurrentRow) {
-  if (numberFieldMillis(oldValue.allocated_qty_ton) > 0 || numberFieldMillis(oldValue.frozen_qty_ton) > 0) {
-    badRequest('已分配或冻结的库存不能删除')
-  }
-  await client.query(
-    `insert into inventory_snapshots
-      (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton,
-       safety_stock_qty_ton, balance_date, source, operator_id, reason)
-     values ($1, $2, $3, 0, 0, 0, 0, $4, 'manual_deletion', $5, '删除当前库存记录')`,
-    [createId('IS'), oldValue.warehouse_id, oldValue.product_id, currentLocalDate(), userId ?? null],
-  )
-  await client.query('delete from inventories where id = $1', [oldValue.id])
-  const deleted = { id: oldValue.id, deleted: true }
-  await logOperation(client, {
-    userId,
-    actionType: 'delete',
-    objectType: 'inventory',
-    objectId: oldValue.id,
-    oldValue,
-    newValue: deleted,
-  })
-  return deleted
-}
-
-export async function deleteInventories(pool: Queryable, userId: string | undefined, ids: string[]) {
-  return withTransaction(pool, async (client) => {
-    const lockedRows = await lockInventoriesForDeletion(client, ids)
-    const rows = []
-    for (const row of lockedRows) {
-      rows.push(await deleteLockedInventory(client, userId, row))
-    }
-    return rows
-  })
-}
-
-export async function deleteInventory(pool: Queryable, userId: string | undefined, id: string) {
-  const rows = await deleteInventories(pool, userId, [id])
-  return rows[0]
 }

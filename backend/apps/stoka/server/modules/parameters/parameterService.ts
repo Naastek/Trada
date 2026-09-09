@@ -2,7 +2,15 @@ import { badRequest } from '../../shared/errors.js'
 import type { Queryable } from '../../shared/types.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 
-const retiredParameterKeys = [
+/**
+ * Keys from retired shipment, stock-reserve, and planning models.
+ *
+ * A migration removes persisted rows. Until then, this live boundary keeps
+ * every retired key out of reads and writes, including old-backup restores.
+ */
+export const RETIRED_PARAMETER_KEYS = [
+  'safety_stock_ratio',
+  'planning_buffer_pct',
   'arrival_delay_days',
   'customs_inspection_days',
   'customs_days',
@@ -12,8 +20,18 @@ const retiredParameterKeys = [
   'planning_horizon_days',
   'safety_stock_days',
   'shipment_delay_alert_days',
+  'inspection_delay_days',
+  'quota_period_granularity',
+  'snapshot_retention_days',
+  'production_days',
+  'ocean_days',
+  'use_business_days_for_clearance',
 ] as const
-const retiredParameterKeySet = new Set<string>(retiredParameterKeys)
+const retiredParameterKeySet = new Set<string>(RETIRED_PARAMETER_KEYS)
+
+export function isRetiredParameterKey(key: string) {
+  return retiredParameterKeySet.has(key)
+}
 const boundedDayParameterKeys = new Set([
   'alert_runway_warning_days',
   'alert_runway_critical_days',
@@ -24,8 +42,6 @@ const boundedDayParameterKeys = new Set([
   'demand_consumption_lookback_days',
 ])
 const riskLeadKeys = ['risk_lead_p0_days', 'risk_lead_p1_days', 'risk_lead_p2_days'] as const
-const nonNegativeNumberParameterKeys = new Set(['safety_stock_ratio'])
-const booleanParameterKeys = new Set<string>()
 function validatedParameterValue(key: string, value: unknown) {
   const parsed = Number(value)
   if (boundedDayParameterKeys.has(key)) {
@@ -33,18 +49,6 @@ function validatedParameterValue(key: string, value: unknown) {
       badRequest('周期参数必须是 1-365 的整数')
     }
     return parsed
-  }
-  if (nonNegativeNumberParameterKeys.has(key)) {
-    if (!Number.isFinite(parsed) || parsed < 0) {
-      badRequest('比例参数不能小于 0')
-    }
-    return parsed
-  }
-  if (booleanParameterKeys.has(key)) {
-    if (typeof value === 'boolean') return value
-    if (String(value) === 'true') return true
-    if (String(value) === 'false') return false
-    badRequest('开关参数只能是 true 或 false')
   }
   return value
 }
@@ -80,6 +84,9 @@ async function assertParameterRelationships(pool: Queryable, key: string, nextVa
 }
 
 export async function getParameterNumber(pool: Queryable, key: string, fallback: number): Promise<number> {
+  if (isRetiredParameterKey(key)) {
+    badRequest('参数已停用')
+  }
   const result = await pool.query<{ value_json: unknown }>('select value_json from parameters where key = $1', [key])
   if (!result.rows[0]) return fallback
   return Number(result.rows[0].value_json)
@@ -98,7 +105,7 @@ export async function listParameters(pool: Queryable) {
       end,
       key
   `)
-  return result.rows.filter((row) => !retiredParameterKeySet.has(row.key))
+  return result.rows.filter((row) => !isRetiredParameterKey(String(row.key)))
 }
 
 export async function updateParameter(
@@ -107,10 +114,7 @@ export async function updateParameter(
   key: string,
   value: unknown,
 ) {
-  if (key === 'planning_buffer_pct') {
-    badRequest('旧预留库存百分比已停用，请使用右上角全局计划放大')
-  }
-  if (retiredParameterKeySet.has(key)) {
+  if (isRetiredParameterKey(key)) {
     badRequest('参数已停用')
   }
   const nextValue = validatedParameterValue(key, value)

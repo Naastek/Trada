@@ -134,7 +134,9 @@ describe('Feishu inventory routes', () => {
       .put('/api/feishu-inventory/settings')
       .send({ sourceUrl, rules: sourceRules, expectedRevision: null })
       .expect(200)
-    expect(saved.body).toMatchObject({ configured: true, sourceUrl, templateId: null, template: null, rules: sourceRules })
+    expect(saved.body).toMatchObject({ configured: true, sourceUrl, rules: sourceRules })
+    expect(saved.body).not.toHaveProperty('templateId')
+    expect(saved.body).not.toHaveProperty('template')
     expect(saved.text).not.toContain('test-secret-inventory')
     expect(saved.text).not.toContain('cli_test_inventory')
 
@@ -161,7 +163,6 @@ describe('Feishu inventory routes', () => {
       configured: false,
       sourceUrl,
       rules: null,
-      templateId: null,
       revision: expect.any(String),
     })
 

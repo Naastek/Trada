@@ -4,9 +4,9 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FeishuInventorySyncModal } from './FeishuInventorySyncModal'
 
-const settings = { configured: true, sourceUrl: 'https://feishu.example/sheet', templateId: 'tpl', template: null, credentialsConfigured: true, documentTitle: '库存源表', revision: '1', lastReadAt: null, lastReadStatus: null, lastReadError: null, lastSyncAt: null, lastSyncStatus: null, lastSyncError: null, lastSnapshotId: null }
+const settings = { configured: true, sourceUrl: 'https://feishu.example/sheet', credentialsConfigured: true, documentTitle: '库存源表', revision: '1', lastReadAt: null, lastReadStatus: null, lastReadError: null, lastSyncAt: null, lastSyncStatus: null, lastSyncError: null, lastSnapshotId: null }
 const preview = {
-  sourceTitle: '库存源表', sourceUrl: 'https://feishu.example/sheet', readAt: '2026-09-08T01:00:00.000Z', expiresAt: null, sourceRevision: 2, templateName: '默认模板',
+  sourceTitle: '库存源表', sourceUrl: 'https://feishu.example/sheet', readAt: '2026-09-08T01:00:00.000Z', expiresAt: null, sourceRevision: 2,
   summary: { inventoryRows: 2, inventoryChangedRows: 1, inventoryZeroRows: 1, transitRows: 2, transitTotalTon: '30', inventoryTotalTon: '20', removedTransitRows: 1, removedInventoryRows: 1, errorCount: 0 },
   sheets: [{ sheetName: 'SKU A', productId: 'p1', productName: 'SKU A', inventoryDate: '2026-09-01', transitDate: '2026-09-03', scheduleYear: 2026, inventoryTotalTon: '20', transitTotalTon: '30', inventoryRows: 2, transitRows: 2 }],
   inventoryRows: [], transitRows: [], removedInventoryRows: [{ id: 'INV-OLD', warehouseId: 'WH-DL', productId: 'SKU-001', warehouseName: '辽宁大连仓', productName: '黄维艺起酥油', previousQuantityTon: '12.000', previousBalanceDate: '2026-09-01' }], errors: [], confirmationToken: 'preview-token',

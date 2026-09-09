@@ -144,9 +144,9 @@ describe('schema', () => {
       'feishu_bitable_settings',
       'feishu_bitable_sync_runs',
       'inventories',
-      'inventory_import_templates',
-      'inventory_import_previews',
       'inventory_snapshots',
+      'feishu_inventory_source_previews',
+      'retired_model_audit',
       'shipments',
       'allocations',
       'shortages',
@@ -164,58 +164,69 @@ describe('schema', () => {
     expect(tableNames).not.toContain('outbound_logs')
     expect(tableNames).not.toContain('dc_warehouse_quotas')
     expect(tableNames).not.toContain('plan_snapshots')
+    expect(tableNames).not.toContain('inventory_import_templates')
+    expect(tableNames).not.toContain('inventory_import_previews')
+    expect(tableNames).not.toContain('shipment_schedule_previews')
+    expect(tableNames).not.toContain('feishu_inventory_previews')
   })
 
-  it('stores immutable template ignore rules and ephemeral preview bindings', async () => {
+  it('removes retired inventory fields while keeping source facts and audit storage', async () => {
     const pool = await createTestPool(false)
-    const columns = await pool.query<{ table_name: string; column_name: string; is_nullable: string }>(
-      `select table_name, column_name, is_nullable
+    const columns = await pool.query<{ table_name: string; column_name: string }>(
+      `select table_name, column_name
        from information_schema.columns
        where table_schema = 'public'
-         and table_name in ('inventory_import_templates', 'inventory_import_previews')`,
+         and table_name in (
+           'inventories',
+           'inventory_snapshots',
+           'customer_plans',
+           'customer_plan_splits',
+           'retired_model_audit'
+         )`,
     )
     const byTable = new Map<string, string[]>()
     for (const row of columns.rows) {
       byTable.set(row.table_name, [...(byTable.get(row.table_name) ?? []), row.column_name])
-      if (row.column_name === 'ignored_sheet_names') expect(row.is_nullable).toBe('NO')
     }
 
-    expect(byTable.get('inventory_import_templates')).toContain('ignored_sheet_names')
-    expect(byTable.get('inventory_import_previews')).toEqual(expect.arrayContaining([
-      'token_hash',
-      'actor_id',
-      'file_sha256',
-      'template_id',
-      'template_rule_digest',
+    expect(byTable.get('inventories')).toEqual(expect.arrayContaining([
+      'id',
+      'warehouse_id',
+      'product_id',
+      'on_hand_qty_ton',
       'balance_date',
-      'expires_at',
-      'created_at',
+      'update_source',
+      'source_snapshot_id',
     ]))
-
-    await pool.query(
-      `insert into users (id, username, display_name, role, password_hash)
-       values ('USER-IMPORT-FK', 'import-fk-user', '导入外键用户', 'inventory_operator', 'test-only-hash')`,
-    )
-    await pool.query(
-      `insert into inventory_import_templates
-        (id, name, total_row_policy, sheet_product_mappings, warehouse_column, quantity_column,
-         data_start_row, quantity_unit, warehouse_mappings, created_by)
-       values ('INV-IMPORT-TPL-FK', '导入外键模板', 'ignore', '{}'::jsonb, 'B', 'C', 3, 'ton', '{}'::jsonb,
-         'USER-IMPORT-FK')`,
-    )
-    await expect(pool.query("delete from users where id = 'USER-IMPORT-FK'"))
-      .rejects.toThrow()
-
-    await pool.query("update inventory_import_templates set created_by = null where id = 'INV-IMPORT-TPL-FK'")
-    await pool.query(
-      `insert into inventory_import_previews
-        (token_hash, actor_id, file_sha256, template_id, template_rule_digest, balance_date, expires_at)
-       values ('preview-fk-token', 'USER-IMPORT-FK', 'file-sha', 'INV-IMPORT-TPL-FK', 'rule-sha',
-         '2026-09-01', now() + interval '15 minutes')`,
-    )
-    await pool.query("delete from users where id = 'USER-IMPORT-FK'")
-    expect((await pool.query("select 1 from inventory_import_previews where token_hash = 'preview-fk-token'")).rowCount)
-      .toBe(0)
+    expect(byTable.get('inventories')).not.toEqual(expect.arrayContaining([
+      'available_qty_ton',
+      'allocated_qty_ton',
+      'frozen_qty_ton',
+      'safety_stock_qty_ton',
+      'expiry_date',
+    ]))
+    expect(byTable.get('inventory_snapshots')).not.toEqual(expect.arrayContaining([
+      'allocated_qty_ton',
+      'frozen_qty_ton',
+      'safety_stock_qty_ton',
+    ]))
+    expect(byTable.get('customer_plans')).not.toEqual(expect.arrayContaining([
+      'planning_buffer_pct',
+      'total_buffered_qty_ton',
+      'total_buffer_extra_qty_ton',
+    ]))
+    expect(byTable.get('customer_plan_splits')).not.toEqual(expect.arrayContaining([
+      'buffered_qty_ton',
+      'buffered_box_qty',
+      'buffer_extra_qty_ton',
+    ]))
+    expect(byTable.get('retired_model_audit')).toEqual(expect.arrayContaining([
+      'retirement_key',
+      'source_table',
+      'source_record_id',
+      'payload',
+      'archived_at',
+    ]))
   })
 
   it('stores customer plans and generated results by warehouse instead of DC', async () => {
@@ -401,6 +412,218 @@ describe('schema', () => {
     ]))
   })
 
+  it('archives retired model values before dropping them and stays safe on repeat', async () => {
+    const database = newDb({ autoCreateForeignKeyIndices: true, noAstCoverageCheck: true })
+    const { Pool } = database.adapters.createPg()
+    const pool = new Pool()
+    await applySchema(pool, { maxMigrationIndex: 50 })
+
+    await pool.query(`
+      insert into users (id, username, display_name, role, password_hash)
+      values ('USER-RETIRE', 'retire-user', 'Retire User', 'admin', 'test-only-hash');
+      insert into customers (id, customer_code, customer_name)
+      values ('CUST-RETIRE', 'CUST-RETIRE', 'Retire Customer');
+      insert into products
+        (id, product_code, product_name, product_family, box_conversion_rate)
+      values ('SKU-RETIRE', 'SKU-RETIRE', 'Retire Product', 'Retire Family', 0.01);
+      insert into warehouses
+        (id, warehouse_code, warehouse_name, port_name, region)
+      values ('WH-RETIRE', 'WH-RETIRE', 'Retire Warehouse', 'Retire Port', 'Retire Region');
+
+      insert into inventories
+        (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton,
+         allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, expiry_date,
+         balance_date, update_source, source_snapshot_id)
+      values
+        ('INV-RETIRE', 'WH-RETIRE', 'SKU-RETIRE', 19.5, 11.25, 4.5, 2.25, 1.5,
+         '2027-12-31', '2026-09-08', 'feishu_sheets', 'SHEET-SNAPSHOT-1');
+
+      insert into inventory_snapshots
+        (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton,
+         frozen_qty_ton, safety_stock_qty_ton, balance_date, source,
+         source_snapshot_id, operator_id, reason)
+      values
+        ('INV-SNAPSHOT-RETIRE', 'WH-RETIRE', 'SKU-RETIRE', 19.5, 4.5, 2.25, 1.5,
+         '2026-09-08', 'feishu_sheets', 'SHEET-SNAPSHOT-1', 'USER-RETIRE', 'legacy');
+
+      insert into inventory_import_templates
+        (id, name, total_row_policy, sheet_product_mappings, warehouse_column,
+         quantity_column, data_start_row, quantity_unit, warehouse_mappings,
+         ignored_sheet_names, created_by)
+      values
+        ('TPL-RETIRE', 'Retire Template', 'ignore', '{"Sheet A":"SKU-RETIRE"}'::jsonb,
+         'B', 'C', 3, 'ton', '{"WAREHOUSE A":"WH-RETIRE"}'::jsonb, '[]'::jsonb,
+         'USER-RETIRE');
+
+      insert into feishu_inventory_settings
+        (id, source_url, source_rules, template_id, revision, last_snapshot_id, updated_by)
+      values
+        ('SETTINGS-LEGACY', 'https://example.test/legacy', null, 'TPL-RETIRE',
+         'revision-legacy', 'SHEET-SNAPSHOT-1', 'USER-RETIRE'),
+        ('SETTINGS-CURRENT', 'https://example.test/current',
+         '{"totalRowPolicy":"include","sheetProductMappings":{"Current":"SKU-RETIRE"},"ignoredSheetNames":[],"warehouseMappings":{"CURRENT":"WH-RETIRE"}}'::jsonb,
+         'TPL-RETIRE', 'revision-current', 'SHEET-SNAPSHOT-1', 'USER-RETIRE');
+
+      insert into inventory_import_previews
+        (token_hash, actor_id, file_sha256, template_id, template_rule_digest,
+         balance_date, expires_at)
+      values ('INV-PREVIEW-RETIRE', 'USER-RETIRE', 'file', 'TPL-RETIRE', 'rules',
+        '2026-09-08', now() + interval '15 minutes');
+
+      insert into shipment_schedule_previews
+        (token_hash, actor_id, file_sha256, template_id, template_rule_digest,
+         snapshot_date, schedule_year, expires_at)
+      values ('SHIP-PREVIEW-RETIRE', 'USER-RETIRE', 'file', 'TPL-RETIRE', 'rules',
+        '2026-09-08', 2026, now() + interval '15 minutes');
+
+      insert into feishu_inventory_previews
+        (token_hash, actor_id, settings_revision, credentials_digest, source_sha256,
+         source_revision, template_id, template_rule_digest, inventory_digest, expires_at)
+      values ('FEISHU-PREVIEW-RETIRE', 'USER-RETIRE', 'revision-legacy', 'credentials',
+        'source', 1, 'TPL-RETIRE', 'rules', 'inventory', now() + interval '15 minutes');
+
+      insert into parameters (key, value_json, label, category)
+      values
+        ('safety_stock_ratio', '17'::jsonb, 'Legacy ratio', 'inventory'),
+        ('planning_horizon_days', '120'::jsonb, 'Legacy horizon', 'time'),
+        ('demand_consumption_lookback_days', '30'::jsonb, 'Current lookback', 'time');
+
+      insert into customer_plans
+        (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton,
+         total_box_qty, planning_buffer_pct, total_buffered_qty_ton,
+         total_buffer_extra_qty_ton, source, status, created_by)
+      values
+        ('PLAN-RETIRE', 'CUST-RETIRE', 'SKU-RETIRE', '2026-09-01', '2026-09-30',
+         20, 2000, 135, 27, 7, 'feishu', 'active', 'USER-RETIRE');
+
+      insert into customer_plan_splits
+        (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton,
+         split_box_qty, buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
+      values
+        ('SPLIT-RETIRE', 'PLAN-RETIRE', 'CUST-RETIRE', 'WH-RETIRE', 'SKU-RETIRE',
+         20, 2000, 27, 2700, 7);
+    `)
+
+    await applySchema(pool)
+
+    const inventory = await pool.query(
+      `select id, warehouse_id, product_id, on_hand_qty_ton, balance_date,
+              update_source, source_snapshot_id
+       from inventories where id = 'INV-RETIRE'`,
+    )
+    expect(inventory.rows[0]).toMatchObject({
+      id: 'INV-RETIRE',
+      warehouse_id: 'WH-RETIRE',
+      product_id: 'SKU-RETIRE',
+      balance_date: expect.anything(),
+      update_source: 'feishu_sheets',
+      source_snapshot_id: 'SHEET-SNAPSHOT-1',
+    })
+    expect(Number(inventory.rows[0]?.on_hand_qty_ton)).toBe(19.5)
+
+    const plan = await pool.query(
+      `select id, total_qty_ton, total_box_qty, amplification_pct, amplification_revision
+       from customer_plans where id = 'PLAN-RETIRE'`,
+    )
+    expect(plan.rows[0]).toMatchObject({
+      id: 'PLAN-RETIRE',
+      amplification_revision: 0,
+    })
+    expect(Number(plan.rows[0]?.total_qty_ton)).toBe(20)
+    expect(Number(plan.rows[0]?.total_box_qty)).toBe(2000)
+    expect(Number(plan.rows[0]?.amplification_pct)).toBe(100)
+
+    const split = await pool.query(
+      `select id, split_qty_ton, split_box_qty
+       from customer_plan_splits where id = 'SPLIT-RETIRE'`,
+    )
+    expect(Number(split.rows[0]?.split_qty_ton)).toBe(20)
+    expect(Number(split.rows[0]?.split_box_qty)).toBe(2000)
+
+    const legacyRules = await pool.query<{ source_rules: Record<string, unknown> }>(
+      `select source_rules from feishu_inventory_settings where id = 'SETTINGS-LEGACY'`,
+    )
+    expect(legacyRules.rows[0]?.source_rules).toMatchObject({
+      totalRowPolicy: 'ignore',
+      sheetProductMappings: { 'Sheet A': 'SKU-RETIRE' },
+      warehouseMappings: { 'WAREHOUSE A': 'WH-RETIRE' },
+    })
+    const currentRules = await pool.query<{ source_rules: Record<string, unknown> }>(
+      `select source_rules from feishu_inventory_settings where id = 'SETTINGS-CURRENT'`,
+    )
+    expect(currentRules.rows[0]?.source_rules).toMatchObject({
+      totalRowPolicy: 'include',
+      sheetProductMappings: { Current: 'SKU-RETIRE' },
+    })
+
+    const parameters = await pool.query<{ key: string }>('select key from parameters order by key')
+    expect(parameters.rows).toEqual([{ key: 'demand_consumption_lookback_days' }])
+
+    const archive = await pool.query<{
+      payload: Record<string, unknown>
+      source_record_id: string
+      source_table: string
+    }>(
+      `select source_table, source_record_id, payload
+       from retired_model_audit
+       order by source_table, source_record_id`,
+    )
+    expect(archive.rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        source_table: 'inventories',
+        source_record_id: 'INV-RETIRE',
+        payload: expect.objectContaining({
+          allocated_qty_ton: 4.5,
+          frozen_qty_ton: 2.25,
+          safety_stock_qty_ton: 1.5,
+          available_qty_ton: 11.25,
+          expiry_date: expect.anything(),
+        }),
+      }),
+      expect.objectContaining({
+        source_table: 'customer_plans.retired_buffer_fields',
+        source_record_id: 'PLAN-RETIRE',
+        payload: expect.objectContaining({
+          planning_buffer_pct: 135,
+          total_buffered_qty_ton: 27,
+          total_buffer_extra_qty_ton: 7,
+        }),
+      }),
+      expect.objectContaining({
+        source_table: 'customer_plan_splits.retired_buffer_fields',
+        source_record_id: 'SPLIT-RETIRE',
+        payload: expect.objectContaining({
+          buffered_qty_ton: 27,
+          buffered_box_qty: 2700,
+          buffer_extra_qty_ton: 7,
+        }),
+      }),
+      expect.objectContaining({
+        source_table: 'parameters',
+        source_record_id: 'safety_stock_ratio',
+        payload: expect.objectContaining({ value_json: 17 }),
+      }),
+      expect.objectContaining({
+        source_table: 'inventory_import_templates',
+        source_record_id: 'TPL-RETIRE',
+      }),
+    ]))
+
+    const tableNames = (await pool.query<{ table_name: string }>(
+      `select table_name from information_schema.tables where table_schema = 'public'`,
+    )).rows.map((row) => row.table_name)
+    expect(tableNames).not.toEqual(expect.arrayContaining([
+      'inventory_import_templates',
+      'inventory_import_previews',
+      'shipment_schedule_previews',
+      'feishu_inventory_previews',
+    ]))
+
+    const archivedCount = archive.rowCount
+    await applySchema(pool)
+    expect((await pool.query('select 1 from retired_model_audit')).rowCount).toBe(archivedCount)
+  })
+
   it('tracks and reuses drizzle migrations', async () => {
     const pool = await createTestPool(false)
 
@@ -433,8 +656,8 @@ describe('schema', () => {
       'public.user_default_managed_customers',
       'public.user_responsible_customers',
       'public.platform_session_reauth_blocks',
-      'public.inventory_import_previews',
-      'public.inventory_import_templates',
+      'public.retired_model_audit',
+      'public.feishu_inventory_source_previews',
       'public.feishu_bitable_settings',
       'public.feishu_bitable_sync_runs',
     ]))

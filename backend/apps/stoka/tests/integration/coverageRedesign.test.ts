@@ -38,8 +38,8 @@ describe('coverage redesigned read model', () => {
     await pool.query('delete from shipment_schedule_snapshots')
     await pool.query(
       `insert into inventories
-         (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, balance_date)
-       values ('INV-COVERAGE-MISSING-TRANSIT', 'WH-001', 'SKU-001', 0, 0, $1)`,
+         (id, warehouse_id, product_id, on_hand_qty_ton, balance_date)
+       values ('INV-COVERAGE-MISSING-TRANSIT', 'WH-001', 'SKU-001', 0, $1)`,
       [addDays(runDate, -1)],
     )
 
@@ -51,7 +51,6 @@ describe('coverage redesigned read model', () => {
         planStartDate: runDate,
         planEndDate: runDate,
         totalQtyTon: 24,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 24 }],
     })
     await agent.post('/api/calculation/run').send({ today: runDate }).expect(200)
@@ -156,8 +155,8 @@ describe('coverage redesigned read model', () => {
     )
     await pool.query(
       `insert into inventories
-         (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, balance_date)
-       values ('INV-COVERAGE-KNOWN-BASELINE', 'WH-001', 'SKU-002', 0, 0, $1)`,
+         (id, warehouse_id, product_id, on_hand_qty_ton, balance_date)
+       values ('INV-COVERAGE-KNOWN-BASELINE', 'WH-001', 'SKU-002', 0, $1)`,
       [addDays(runDate, -1)],
     )
     const source = await installCurrentFeishuTestSource(pool)
@@ -174,7 +173,6 @@ describe('coverage redesigned read model', () => {
         planStartDate: runDate,
         planEndDate: runDate,
         totalQtyTon: 24,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 24 }],
       })
     }
@@ -218,7 +216,6 @@ describe('coverage redesigned read model', () => {
         planStartDate: runDate,
         planEndDate: runDate,
         totalQtyTon: 24,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 24 }],
     })
     await agent.post('/api/calculation/run').send({ today: runDate }).expect(200)
@@ -272,7 +269,6 @@ describe('coverage redesigned read model', () => {
         planStartDate: runDate,
         planEndDate: runDate,
         totalQtyTon: 24,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 24 }],
     })
     await agent.post('/api/calculation/run').send({ today: runDate }).expect(200)
@@ -374,7 +370,6 @@ describe('coverage redesigned read model', () => {
         planStartDate: '2026-05-08',
         planEndDate: '2026-05-08',
         totalQtyTon: 24,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 24 }],
     })
     await createCurrentFeishuPlanFixture(pool, 'USER-ADMIN', source, {
@@ -384,7 +379,6 @@ describe('coverage redesigned read model', () => {
         planStartDate: '2026-05-12',
         planEndDate: '2026-05-12',
         totalQtyTon: 32,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 32 }],
     })
 
@@ -531,7 +525,6 @@ describe('coverage redesigned read model', () => {
         planStartDate: '2026-04-01',
         planEndDate: '2026-04-01',
         totalQtyTon: 18,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 18 }],
     })
 

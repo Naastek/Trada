@@ -1,16 +1,25 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { calculateAllocationPlan, calculateCurrentAvailableInventory } from './calculationEngine'
+import { calculateAllocationPlan } from './calculationEngine'
 
 describe('calculation engine', () => {
-  it('calculates current available inventory', () => {
-    expect(
-      calculateCurrentAvailableInventory({
-        onHandQtyTon: 500,
-        allocatedQtyTon: 100,
-        safetyStockQtyTon: 25,
-      }),
-    ).toBe(375)
+  it('uses the source on-hand fact even when an untyped legacy available field is present', () => {
+    const inventories = [{
+      id: 'INV-LEGACY-FIELD', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 100,
+      availableQtyTon: 0,
+    }] as unknown as Array<{ id: string; warehouseId: string; productId: string; onHandQtyTon: number }>
+    const result = calculateAllocationPlan({
+      today: '2026-06-01',
+      demands: [{
+        id: 'DEM-LEGACY-FIELD', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001',
+        demandDate: '2026-06-02', quantityTon: 100,
+      }],
+      inventories,
+      shipments: [],
+    })
+
+    expect(result.allocations).toEqual([expect.objectContaining({ allocatedQtyTon: 100 })])
+    expect(result.shortages).toEqual([])
   })
 
   it('does not substitute SKU-001 demand with SKU-002 inventory', () => {
@@ -24,10 +33,9 @@ describe('calculation engine', () => {
           productId: 'SKU-001',
           demandDate: '2026-06-10',
           quantityTon: 100,
-          safetyStockRatio: 0,
         },
       ],
-      inventories: [{ id: 'INV-001', warehouseId: 'WH-001', productId: 'SKU-002', availableQtyTon: 100 }],
+      inventories: [{ id: 'INV-001', warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 100 }],
       shipments: [],
     })
     expect(result.allocations).toHaveLength(0)
@@ -47,11 +55,10 @@ describe('calculation engine', () => {
           acceptedProductIds: ['SKU-TWY', 'SKU-ZWY'],
           demandDate: '2026-06-20',
           quantityTon: 120,
-          safetyStockRatio: 0,
         },
       ],
       inventories: [
-        { id: 'INV-ZWY', warehouseId: 'WH-001', productId: 'SKU-ZWY', productFamily: '起酥油', availableQtyTon: 80 },
+        { id: 'INV-ZWY', warehouseId: 'WH-001', productId: 'SKU-ZWY', productFamily: '起酥油', onHandQtyTon: 80 },
       ],
       shipments: [],
     })
@@ -78,12 +85,11 @@ describe('calculation engine', () => {
           productId: 'SKU-001',
           demandDate: '2026-06-20',
           quantityTon: 500,
-          safetyStockRatio: 0,
         },
       ],
       inventories: [
-        { id: 'INV-DEFAULT', warehouseId: 'WH-003', productId: 'SKU-001', availableQtyTon: 300 },
-        { id: 'INV-BACKUP', warehouseId: 'WH-002', productId: 'SKU-001', availableQtyTon: 100 },
+        { id: 'INV-DEFAULT', warehouseId: 'WH-003', productId: 'SKU-001', onHandQtyTon: 300 },
+        { id: 'INV-BACKUP', warehouseId: 'WH-002', productId: 'SKU-001', onHandQtyTon: 100 },
       ],
       shipments: [],
     })
@@ -102,7 +108,6 @@ describe('calculation engine', () => {
           productId: 'SKU-001',
           demandDate: '2026-06-20',
           quantityTon: 100,
-          safetyStockRatio: 0,
         },
       ],
       inventories: [],
@@ -123,10 +128,9 @@ describe('calculation engine', () => {
           productId: 'SKU-001',
           demandDate: '2026-06-03',
           quantityTon: 100,
-          safetyStockRatio: 0,
         },
       ],
-      inventories: [{ id: 'INV-001', warehouseId: 'WH-003', productId: 'SKU-001', availableQtyTon: 100 }],
+      inventories: [{ id: 'INV-001', warehouseId: 'WH-003', productId: 'SKU-001', onHandQtyTon: 100 }],
       shipments: [],
     })
 
@@ -146,7 +150,6 @@ describe('calculation engine', () => {
           productId: 'SKU-001',
           demandDate: '2026-06-20',
           quantityTon: 100,
-          safetyStockRatio: 0,
         },
       ],
       inventories: [],
@@ -179,10 +182,9 @@ describe('calculation engine', () => {
           productId: 'SKU-001',
           demandDate: '2026-06-20',
           quantityTon: 80,
-          safetyStockRatio: 0,
         },
       ],
-      inventories: [{ id: 'INV-001', warehouseId: 'WH-001', productId: 'SKU-001', availableQtyTon: 100 }],
+      inventories: [{ id: 'INV-001', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 100 }],
       shipments: [],
     })
 
@@ -202,9 +204,9 @@ describe('calculation engine', () => {
       }],
       demands: [{
         id: 'DEM-001', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001',
-        demandDate: '2026-09-03', quantityTon: 50, safetyStockRatio: 0,
+        demandDate: '2026-09-03', quantityTon: 50,
       }],
-      inventories: [{ id: 'INV-001', warehouseId: 'WH-001', productId: 'SKU-001', availableQtyTon: 100 }],
+      inventories: [{ id: 'INV-001', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 100 }],
       shipments: [],
     })
 
@@ -221,9 +223,9 @@ describe('calculation engine', () => {
       }],
       demands: [{
         id: 'DEM-001', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001',
-        demandDate: '2026-09-03', quantityTon: 20, safetyStockRatio: 0,
+        demandDate: '2026-09-03', quantityTon: 20,
       }],
-      inventories: [{ id: 'INV-001', warehouseId: 'WH-001', productId: 'SKU-001', availableQtyTon: 10 }],
+      inventories: [{ id: 'INV-001', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 10 }],
       shipments: [{
         id: 'SHIP-001', warehouseId: 'WH-001', productId: 'SKU-001',
         expectedAvailableDate: '2026-09-03', quantityTon: 30,
@@ -259,7 +261,7 @@ describe('calculation engine', () => {
         },
       ],
       demands: [],
-      inventories: [{ id: 'INV-001', warehouseId: 'WH-001', productId: 'SKU-001', availableQtyTon: 60 }],
+      inventories: [{ id: 'INV-001', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 60 }],
       shipments: [],
     })
 
@@ -283,7 +285,7 @@ describe('calculation engine', () => {
         },
       ],
       demands: [],
-      inventories: [{ id: 'INV-001', warehouseId: 'WH-001', productId: 'SKU-001', availableQtyTon: 20 }],
+      inventories: [{ id: 'INV-001', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 20 }],
       shipments: [],
     })
 

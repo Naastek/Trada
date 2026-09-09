@@ -720,11 +720,10 @@ describe('master data api', () => {
     )
     await pool.query(
       `insert into inventory_snapshots
-        (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton,
-         safety_stock_qty_ton, balance_date, source)
+        (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, source)
        values
-        ('IS-HIST-PRODUCT', 'WH-001', 'SKU-001', 1, 0, 0, 0, '2026-06-01', 'manual'),
-        ('IS-HIST-WAREHOUSE', 'WH-DELETE', 'SKU-002', 1, 0, 0, 0, '2026-06-01', 'manual')`,
+        ('IS-HIST-PRODUCT', 'WH-001', 'SKU-001', 1, '2026-06-01', 'manual'),
+        ('IS-HIST-WAREHOUSE', 'WH-DELETE', 'SKU-002', 1, '2026-06-01', 'manual')`,
     )
 
     await agent.delete('/api/products/SKU-001').expect(200)

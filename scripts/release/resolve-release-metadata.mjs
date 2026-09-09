@@ -18,6 +18,7 @@ const BUMP_RANK = { patch: 1, minor: 2, major: 3 }
 
 // Reviewed Chinese summaries for the existing version history, keyed by full commit.
 const HISTORICAL_RELEASE_NOTES_ZH = {
+  "16640dd66cefb05101910b00370a8d1b0f71eaa7": "招待费支持关联活动类型为“其他”的已通过活动经费申请，保留申请人和流程校验。",
   "b55414c4f7ccfd60c16370249c0c0de37964be86": "加强账号同步与应用异常处理。",
   "44d651eb206a9783adf22e016f4dc610cae485a5": "修复通过符号链接路径运行归档版本工具时的问题。",
   "6805070e3dd198b7432dce23a822febaf7363cd7": "统一账号权限管理，为各应用工作区接入版本记录。",

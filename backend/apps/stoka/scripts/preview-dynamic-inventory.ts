@@ -1,5 +1,7 @@
 // Disposable local acceptance fixture for dynamic inventory. It never opens a real database.
 import assert from 'node:assert/strict'
+import { installCurrentFeishuInventorySource } from '../tests/fixtures/feishuInventorySource.js'
+import { installCurrentFeishuTestSource, markPlanOrderFixturesAsCurrentFeishu } from '../tests/fixtures/feishuSource.js'
 import { randomBytes } from 'node:crypto'
 import express from 'express'
 import { newDb } from 'pg-mem'
@@ -115,18 +117,18 @@ async function insertFixture(pool: DisposablePool) {
 
   // South deliberately has no inventory record: missing is distinct from zero.
   await pool.query(`insert into inventories
-    (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, balance_date, update_source, update_time, status) values
-    ('DYNAMIC-INV-EAST', 'DYNAMIC-WH-EAST', 'DYNAMIC-SKU-001', 34, 24, 6, 4, 0, $1, 'DYNAMIC 盘点', $2, 'normal'),
-    ('DYNAMIC-INV-NORTH', 'DYNAMIC-WH-NORTH', 'DYNAMIC-SKU-001', 18, 16, 1, 1, 0, $3, 'DYNAMIC 盘点', $4, 'normal')`,
+    (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, update_source, update_time, status) values
+    ('DYNAMIC-INV-EAST', 'DYNAMIC-WH-EAST', 'DYNAMIC-SKU-001', 24, $1, 'DYNAMIC 盘点', $2, 'normal'),
+    ('DYNAMIC-INV-NORTH', 'DYNAMIC-WH-NORTH', 'DYNAMIC-SKU-001', 16, $3, 'DYNAMIC 盘点', $4, 'normal')`,
   [businessDay, `${businessDay}T02:00:00Z`, d(-2), `${d(-2)}T02:00:00Z`])
 
   await pool.query(`insert into inventory_snapshots
-    (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, balance_date, snapshot_at, source, operator_id, reason)
-    values ('DYNAMIC-SNAPSHOT-EAST', 'DYNAMIC-WH-EAST', 'DYNAMIC-SKU-001', 34, 6, 4, 0, $1, $2, 'DYNAMIC 盘点', 'DYNAMIC-USER-ADMIN', 'DYNAMIC 可用库存为 24 吨')`,
+    (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, snapshot_at, source, operator_id, reason)
+    values ('DYNAMIC-SNAPSHOT-EAST', 'DYNAMIC-WH-EAST', 'DYNAMIC-SKU-001', 24, $1, $2, 'DYNAMIC 盘点', 'DYNAMIC-USER-ADMIN', 'DYNAMIC 可用库存为 24 吨')`,
   [businessDay, `${businessDay}T02:00:00Z`])
   await pool.query(`insert into inventory_snapshots
-    (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, balance_date, snapshot_at, source, operator_id, reason)
-    values ('DYNAMIC-SNAPSHOT-NORTH', 'DYNAMIC-WH-NORTH', 'DYNAMIC-SKU-001', 18, 1, 1, 0, $1, $2, 'DYNAMIC 盘点', 'DYNAMIC-USER-ADMIN', 'DYNAMIC 可用库存为 16 吨')`,
+    (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, snapshot_at, source, operator_id, reason)
+    values ('DYNAMIC-SNAPSHOT-NORTH', 'DYNAMIC-WH-NORTH', 'DYNAMIC-SKU-001', 16, $1, $2, 'DYNAMIC 盘点', 'DYNAMIC-USER-ADMIN', 'DYNAMIC 可用库存为 16 吨')`,
   [d(-2), `${d(-2)}T02:00:00Z`])
 
   // East runs out in the middle of the first week and recovers on the Sunday weekly arrival.
@@ -137,12 +139,12 @@ async function insertFixture(pool: DisposablePool) {
   ] as const
   for (const [id, customerId, warehouseId, start, end, quantity, boxes] of plans) {
     await pool.query(`insert into customer_plans
-      (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, planning_buffer_pct, amplification_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton, source, status, feishu_record_id, created_by)
-      values ($1, $2, 'DYNAMIC-SKU-001', $3, $4, $5, $6, 100, 100, $5, 0, 'DYNAMIC fixture', 'active', $7, 'DYNAMIC-USER-ADMIN')`,
+      (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, amplification_pct, source, status, feishu_record_id, created_by)
+      values ($1, $2, 'DYNAMIC-SKU-001', $3, $4, $5, $6, 100, 'DYNAMIC fixture', 'active', $7, 'DYNAMIC-USER-ADMIN')`,
     [id, customerId, start, end, quantity, boxes, `${id}-FEISHU-PLAN`])
     await pool.query(`insert into customer_plan_splits
-      (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty, buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
-      values ($1, $2, $3, $4, 'DYNAMIC-SKU-001', $5, $6, $5, $6, 0)`,
+      (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty)
+      values ($1, $2, $3, $4, 'DYNAMIC-SKU-001', $5, $6)`,
     [`${id}-SPLIT`, id, customerId, warehouseId, quantity, boxes])
   }
   await pool.query(`insert into actual_pickups
@@ -168,6 +170,15 @@ async function insertFixture(pool: DisposablePool) {
     ('DYNAMIC-ARRIVAL-NORTH-SUNDAY', 'DYNAMIC-WEEKLY-CURRENT', 'DYNAMIC-SKU-001', 'DYNAMIC-WH-NORTH', 12, $1, $2, $3, 'DYNAMIC 周到货', 5, 'E')`,
   [weekly.isoYear, weekly.isoWeek, sundayArrival])
 
+  await installCurrentFeishuInventorySource(pool, {
+    snapshotId: 'DYNAMIC-WEEKLY-CURRENT', snapshotDate: businessDay,
+    inventoryIds: ['DYNAMIC-INV-EAST', 'DYNAMIC-INV-NORTH'],
+    historyIds: ['DYNAMIC-SNAPSHOT-EAST', 'DYNAMIC-SNAPSHOT-NORTH'],
+  })
+  await markPlanOrderFixturesAsCurrentFeishu(pool, await installCurrentFeishuTestSource(pool), {
+    planIds: plans.map(([id]) => id),
+    orderIds: (await pool.query<{ id: string }>("select id from actual_pickups where id like 'DYNAMIC-%'")).rows.map((row) => row.id),
+  })
   return { businessDay, sundayArrival }
 }
 
@@ -183,12 +194,12 @@ async function verifyFixture(pool: DisposablePool, fixture: Awaited<ReturnType<t
   assert.deepEqual(Object.fromEntries(Object.entries(counts).map(([key, value]) => [key, scalar(value)])), {
     warehouses: 3, inventories: 2, south_inventory: 0, posted_orders: 5, plans: 3, weekly_arrivals: 2, reader_inventory_permission: 1,
   })
-  const eastInventory = (await pool.query(`select on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton, available_qty_ton, balance_date
+  const eastInventory = (await pool.query(`select on_hand_qty_ton, balance_date
     from inventories where id = 'DYNAMIC-INV-EAST'`)).rows[0] as Record<string, unknown>
   assert.deepEqual({
-    onHand: scalar(eastInventory.on_hand_qty_ton), allocated: scalar(eastInventory.allocated_qty_ton), frozen: scalar(eastInventory.frozen_qty_ton), available: scalar(eastInventory.available_qty_ton),
+    onHand: scalar(eastInventory.on_hand_qty_ton),
     balanceDate: dateOnly(eastInventory.balance_date),
-  }, { onHand: 34, allocated: 6, frozen: 4, available: 24, balanceDate: fixture.businessDay })
+  }, { onHand: 24, balanceDate: fixture.businessDay })
   const sunday = (await pool.query(`select available_date, quantity_ton from shipment_schedule_lines where id = 'DYNAMIC-ARRIVAL-EAST-SUNDAY'`)).rows[0] as Record<string, unknown>
   assert.equal(dateOnly(sunday.available_date), fixture.sundayArrival)
   assert.equal(scalar(sunday.quantity_ton), 40)
@@ -218,6 +229,10 @@ async function verifyFixture(pool: DisposablePool, fixture: Awaited<ReturnType<t
 }
 
 const pool = createDisposablePool()
+// pg-mem misplans these non-unique partial read indexes; use the same
+// in-memory workaround as tests/fixtures/testDb without changing predicates.
+await pool.query('drop index if exists idx_customer_plans_feishu_record_id')
+await pool.query('drop index if exists idx_actual_pickups_feishu_record_id')
 const fixture = await insertFixture(pool)
 if (verifyOnly) {
   try {

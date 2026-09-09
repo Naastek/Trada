@@ -3,7 +3,7 @@ import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import { currentSourceFingerprint, PLAN_CALCULATION_SEMANTICS } from '../../server/modules/calculation/calculationFreshness'
 import { insertCurrentWeeklyShipmentFixture } from '../fixtures/weeklyShipments'
 import request from 'supertest'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Queryable, TransactionCapable, TransactionClient } from '../../server/shared/types'
 import { createSeededTestApp } from '../fixtures/testApp'
 import { setHistoricalPlanReserveFixture } from '../fixtures/historicalPlanReserve'
@@ -16,7 +16,9 @@ import {
   createCurrentFeishuInventoryFixture,
   installCurrentFeishuInventorySource,
 } from '../fixtures/feishuInventorySource'
-import { today } from '../../server/shared/dates'
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
@@ -73,9 +75,8 @@ describe('calculation flow', () => {
     })
     await pool.query(
       `insert into inventory_snapshots
-         (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton,
-          safety_stock_qty_ton, balance_date, snapshot_at, source)
-       values ('SNAP-CALC-MARKER', 'WH-001', 'SKU-001', 16, 0, 0, 0,
+         (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, snapshot_at, source)
+       values ('SNAP-CALC-MARKER', 'WH-001', 'SKU-001', 16,
         '2026-05-31', '2026-06-01T08:00:00Z', 'shipment:SHIP-CALC-MARKER')`,
     )
     await pool.query(
@@ -122,6 +123,8 @@ describe('calculation flow', () => {
   })
 
   it('audits manual and automatic runs by run id', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime('2026-09-01T16:00:00.000Z')
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -171,7 +174,7 @@ describe('calculation flow', () => {
       [automaticRunId],
     )).rows[0].summary_json).toMatchObject({
       planCalculationSemantics: PLAN_CALCULATION_SEMANTICS,
-      runDate: today(),
+      runDate: '2026-09-02',
     })
   })
 
@@ -191,7 +194,6 @@ describe('calculation flow', () => {
         planStartDate: '2026-06-01',
         planEndDate: '2026-06-30',
         totalQtyTon: 300,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 300 }],
     })
 
@@ -238,7 +240,6 @@ describe('calculation flow', () => {
         planStartDate: '2026-06-01',
         planEndDate: '2026-06-30',
         totalQtyTon: 300,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 300 }],
     })
 
@@ -411,7 +412,6 @@ describe('calculation flow', () => {
         planStartDate: '2026-06-20',
         planEndDate: '2026-06-20',
         totalQtyTon: 500,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-003', splitQtyTon: 500 }],
     })
 
@@ -499,7 +499,6 @@ describe('calculation flow', () => {
         planStartDate: '2026-06-20',
         planEndDate: '2026-06-20',
         totalQtyTon: 120,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 120 }],
     })
     await createFeishuPlan(pool, {
@@ -509,7 +508,6 @@ describe('calculation flow', () => {
         planStartDate: '2026-06-20',
         planEndDate: '2026-06-20',
         totalQtyTon: 70,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 70 }],
     })
     await createFeishuPlan(pool, {
@@ -519,7 +517,6 @@ describe('calculation flow', () => {
         planStartDate: '2026-06-20',
         planEndDate: '2026-06-20',
         totalQtyTon: 50,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 50 }],
     })
 
@@ -588,7 +585,6 @@ describe('calculation flow', () => {
         planStartDate: '2026-06-20',
         planEndDate: '2026-06-20',
         totalQtyTon: 80,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 80 }],
     })
 
@@ -666,7 +662,6 @@ describe('calculation flow', () => {
         planStartDate: '2026-06-20',
         planEndDate: '2026-06-20',
         totalQtyTon: 100,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 100 }],
     })
 
@@ -736,7 +731,6 @@ describe('calculation flow', () => {
         planStartDate: '2026-06-20',
         planEndDate: '2026-06-20',
         totalQtyTon: 60,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 60 }],
     })
 
@@ -767,7 +761,6 @@ describe('calculation flow', () => {
         planStartDate: '2026-06-20',
         planEndDate: '2026-06-20',
         totalQtyTon: 16,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 16 }],
     })
     await agent.delete('/api/product-customer-bindings/PCB-SKU-001-CUST-001').expect(200)
@@ -794,7 +787,6 @@ describe('calculation flow', () => {
         planStartDate: '2026-06-20',
         planEndDate: '2026-06-20',
         totalQtyTon: 100,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 100 }],
     })
     await setHistoricalPlanReserveFixture(pool, 'PLAN-SAFETY-001', 110)
@@ -862,7 +854,6 @@ describe('calculation flow', () => {
         planStartDate: '2026-06-20',
         planEndDate: '2026-06-20',
         totalQtyTon: 64,
-        planningBufferPct: 100,
         splits: [{ warehouseId: 'WH-001', splitQtyTon: 64 }],
     })
     await confirmEmptyTransitSchedule(pool)

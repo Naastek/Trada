@@ -1,22 +1,15 @@
 import ExcelJS from 'exceljs'
 import { assertProductWeightConfigured } from '../shared/productPackaging.js'
-import { createHash, randomBytes } from 'node:crypto'
-import { badRequest, badRequestWithDetails, HttpError } from '../../shared/errors.js'
+import { HttpError } from '../../shared/errors.js'
 import { parseDateOnly } from '../../shared/dates.js'
-import { isTransactionCapablePool } from '../../shared/transactions.js'
 import type { Queryable } from '../../shared/types.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import { findLatestInventoryForPair, lockInventoryBucket, upsertInventory } from './inventoryService.js'
 import { nonNegativeNumeric12Scale3Number } from '../shared/inputValidation.js'
 import {
-  getInventoryImportTemplate,
-  inventoryImportTemplateRuleSnapshot,
   normalizeWarehouseSourceValue,
   type InventoryImportTemplate,
 } from './inventoryImportTemplateService.js'
-
-const importSource = 'alignment'
-const previewTokenTtlMs = 15 * 60 * 1_000
 
 type MasterRow = {
   box_weight_kg: unknown
@@ -30,10 +23,7 @@ type MasterRow = {
   source_snapshot_id: string | null
   inventory_id: string | null
   on_hand_qty_ton: string | null
-  allocated_qty_ton: string | null
-  frozen_qty_ton: string | null
-  safety_stock_qty_ton: string | null
-  expiry_date: string | Date | null
+
   balance_date: string | Date | null
   status: string | null
 }
@@ -58,10 +48,7 @@ type InventoryMaster = {
   warehouse_id: string
   product_id: string
   on_hand_qty_ton: string
-  allocated_qty_ton: string
-  frozen_qty_ton: string
-  safety_stock_qty_ton: string
-  expiry_date: string | Date | null
+
   balance_date: string | Date | null
   status: string
 }
@@ -93,56 +80,6 @@ type ImportSummary = {
   errorRows: number
 }
 
-export type InventoryImportPreview = {
-  summary: ImportSummary
-  errors: RowError[]
-  rows: Array<{
-    rowNumber: number
-    warehouseName: string
-    productName: string
-    quantityTon: string | null
-    balanceDate: string | null
-    remark: string
-    sheetName?: string
-    sourceWarehouseValue?: string
-  }>
-  confirmationToken?: string
-}
-
-export type InventoryImportOptions = {
-  templateId?: unknown
-  balanceDate?: unknown
-  confirmationToken?: unknown
-}
-
-export type InventoryWorkbookInspection = {
-  sheets: Array<{
-    sheetName: string
-    rowCount: number
-    columns: Array<{
-      column: string
-      header: string
-      distinctValues: string[]
-    }>
-  }>
-}
-
-async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>) {
-  if (!isTransactionCapablePool(pool)) return work(pool)
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
-    const result = await work(client)
-    await client.query('commit')
-    return result
-  } catch (error) {
-    await client.query('rollback')
-    throw error
-  } finally {
-    client.release()
-  }
-}
-
 function dateText(value: unknown): string | null {
   return parseDateOnly(value)
 }
@@ -167,41 +104,6 @@ async function loadWorkbook(buffer: Buffer): Promise<ExcelJS.Workbook> {
   return workbook
 }
 
-export async function inspectInventoryWorkbook(
-  buffer: Buffer,
-  requestedDataStartRow: unknown = 2,
-): Promise<InventoryWorkbookInspection> {
-  const dataStartRow = typeof requestedDataStartRow === 'number'
-    ? requestedDataStartRow
-    : typeof requestedDataStartRow === 'string' && /^[1-9]\d*$/.test(requestedDataStartRow)
-      ? Number(requestedDataStartRow)
-      : Number.NaN
-  if (!Number.isInteger(dataStartRow) || dataStartRow < 1 || dataStartRow > 1_048_576) {
-    badRequest('数据起始行必须是 1-1048576 的整数')
-  }
-  const workbook = await loadWorkbook(buffer)
-  if (workbook.worksheets.length === 0) badRequest('库存数据文件没有工作表')
-  return {
-    sheets: workbook.worksheets.map((sheet) => ({
-      sheetName: sheet.name,
-      rowCount: sheet.rowCount,
-      columns: Array.from({ length: sheet.columnCount }, (_, columnIndex) => {
-        const columnNumber = columnIndex + 1
-        const distinctValues = new Set<string>()
-        for (let rowNumber = dataStartRow; rowNumber <= sheet.rowCount; rowNumber += 1) {
-          const value = cellText(sheet.getRow(rowNumber).getCell(columnNumber))
-          if (value) distinctValues.add(value)
-        }
-        return {
-          column: sheet.getColumn(columnNumber).letter,
-          header: cellText(sheet.getRow(1).getCell(columnNumber)),
-          distinctValues: [...distinctValues],
-        }
-      }),
-    })),
-  }
-}
-
 type ParsedQuantity = { value: number | null; error: string | null }
 
 function quantityValue(cell: ExcelJS.Cell): ParsedQuantity {
@@ -221,23 +123,6 @@ function quantityValue(cell: ExcelJS.Cell): ParsedQuantity {
 
 function systemKey(warehouseId: string, productId: string): string {
   return `${warehouseId}\u0000${productId}`
-}
-
-function scale3Millis(value: string | number | null | undefined): number {
-  return Math.round(Number(value ?? 0) * 1_000)
-}
-
-function inventoryCommitmentMillis(master: Pick<MasterRow, 'allocated_qty_ton' | 'frozen_qty_ton'>): number {
-  return scale3Millis(master.allocated_qty_ton) + scale3Millis(master.frozen_qty_ton)
-}
-
-function inventoryCommitmentError(
-  quantityTon: number,
-  master: Pick<MasterRow, 'allocated_qty_ton' | 'frozen_qty_ton'>,
-): string | null {
-  return scale3Millis(quantityTon) < inventoryCommitmentMillis(master)
-    ? '当前库存余量不能小于已分配库存与冻结库存之和'
-    : null
 }
 
 async function getMasterRows(pool: Queryable): Promise<MasterRow[]> {
@@ -260,10 +145,6 @@ async function getMasterRows(pool: Queryable): Promise<MasterRow[]> {
               product_id,
               on_hand_qty_ton,
               update_source, source_snapshot_id,
-              allocated_qty_ton,
-              frozen_qty_ton,
-              safety_stock_qty_ton,
-              expiry_date,
               balance_date,
               status
        from inventories
@@ -291,10 +172,7 @@ async function getMasterRows(pool: Queryable): Promise<MasterRow[]> {
         update_source: inventory?.update_source ?? null,
         source_snapshot_id: inventory?.source_snapshot_id ?? null,
         on_hand_qty_ton: inventory?.on_hand_qty_ton ?? null,
-        allocated_qty_ton: inventory?.allocated_qty_ton ?? null,
-        frozen_qty_ton: inventory?.frozen_qty_ton ?? null,
-        safety_stock_qty_ton: inventory?.safety_stock_qty_ton ?? null,
-        expiry_date: inventory?.expiry_date ?? null,
+
         balance_date: inventory?.balance_date ?? null,
         status: inventory?.status ?? null,
       }
@@ -350,110 +228,19 @@ function templateQuantityValue(cell: ExcelJS.Cell, unit: InventoryImportTemplate
   return { value: Number(`${tonInteger}.${tonFraction}`), error: null }
 }
 
-function selectedTemplateImport(options: InventoryImportOptions): { templateId: string; balanceDate: string } {
-  if (typeof options.templateId !== 'string' || !options.templateId.trim()) badRequest('请选择库存导入模板')
-  if (typeof options.balanceDate !== 'string') badRequest('请选择本次库存有效日期')
-  const balanceDate = parseDateOnly(options.balanceDate)
-  if (!balanceDate) badRequest('库存有效日期必须是有效的 YYYY-MM-DD 日期')
-  return { templateId: options.templateId.trim(), balanceDate }
-}
-
-function sha256(value: Buffer | string): string {
-  return createHash('sha256').update(value).digest('hex')
-}
-
-function canonicalJsonValue(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonicalJsonValue)
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(
-      Object.entries(value as Record<string, unknown>)
-        .sort(([left], [right]) => left.localeCompare(right, 'en'))
-        .map(([key, child]) => [key, canonicalJsonValue(child)]),
-    )
-  }
-  return value
-}
-
-function templateRuleDigest(template: InventoryImportTemplate): string {
-  return sha256(JSON.stringify(canonicalJsonValue(inventoryImportTemplateRuleSnapshot(template))))
-}
-
-async function issuePreviewConfirmationToken(
-  pool: Queryable,
-  actorId: string | undefined,
-  buffer: Buffer,
-  template: InventoryImportTemplate,
-  balanceDate: string,
-): Promise<string> {
-  if (!actorId) badRequest('无法绑定库存导入预览，请重新登录后再试')
-  const token = randomBytes(32).toString('base64url')
-  const expiresAt = new Date(Date.now() + previewTokenTtlMs)
-  await withTransaction(pool, async (client) => {
-    await client.query('delete from inventory_import_previews where expires_at <= now()')
-    await client.query(
-      `insert into inventory_import_previews
-        (token_hash, actor_id, file_sha256, template_id, template_rule_digest, balance_date, expires_at)
-       values ($1, $2, $3, $4, $5, $6, $7)`,
-      [
-        sha256(token),
-        actorId,
-        sha256(buffer),
-        template.id,
-        templateRuleDigest(template),
-        balanceDate,
-        expiresAt,
-      ],
-    )
-  })
-  return token
-}
-
-async function consumePreviewConfirmationToken(
-  client: Queryable,
-  actorId: string | undefined,
-  buffer: Buffer,
-  template: InventoryImportTemplate,
-  balanceDate: string,
-  rawToken: unknown,
-): Promise<void> {
-  const token = typeof rawToken === 'string' ? rawToken.trim() : ''
-  if (!actorId || !token) badRequest('请先完成库存导入预览，再使用本次预览确认')
-  const consumed = await client.query<{ token_hash: string }>(
-    `delete from inventory_import_previews
-     where token_hash = $1
-       and actor_id = $2
-       and file_sha256 = $3
-       and template_id = $4
-       and template_rule_digest = $5
-       and balance_date = $6
-       and expires_at > now()
-     returning token_hash`,
-    [
-      sha256(token),
-      actorId,
-      sha256(buffer),
-      template.id,
-      templateRuleDigest(template),
-      balanceDate,
-    ],
-  )
-  if (!consumed.rows[0]) badRequest('库存导入预览已失效或与本次确认不匹配，请重新预览')
-}
-
 export async function parseInventoryTemplateWorkbook(
   pool: Queryable,
   buffer: Buffer,
-  selection: { templateId: string; balanceDate: string; sheetDates?: Record<string, string>; sourceOnly?: boolean },
-  templateOverride?: InventoryImportTemplate,
+  selection: { balanceDate: string; sheetDates: Record<string, string> },
+  template: InventoryImportTemplate,
 ): Promise<{
   summary: ImportSummary
   errors: RowError[]
   parsedRows: ParsedRow[]
   template: InventoryImportTemplate
 }> {
-  const [workbook, template, masterRows] = await Promise.all([
+  const [workbook, masterRows] = await Promise.all([
     loadWorkbook(buffer),
-    templateOverride ?? getInventoryImportTemplate(pool, selection.templateId),
     getMasterRows(pool),
   ])
   const mastersBySystemKey = new Map(masterRows.map((row) => [systemKey(row.warehouse_id, row.product_id), row]))
@@ -519,11 +306,6 @@ export async function parseInventoryTemplateWorkbook(
         errors.push({ ...errorContext, message: '当前库存余量必填且必须是大于等于 0 的数字' })
         continue
       }
-      const commitmentError = selection.sourceOnly ? null : inventoryCommitmentError(quantityResult.value, master)
-      if (commitmentError) {
-        errors.push({ ...errorContext, message: commitmentError })
-        continue
-      }
       const rowKey = systemKey(warehouseId, productId)
       if (seenKeys.has(rowKey)) {
         errors.push({ ...errorContext, message: '同一个仓库和产品在数据文件中重复出现' })
@@ -560,135 +342,28 @@ export async function parseInventoryTemplateWorkbook(
   }
 }
 
-async function parseWorkbook(
-  pool: Queryable,
-  buffer: Buffer,
-  options: InventoryImportOptions = {},
-): Promise<{
-  summary: ImportSummary
-  errors: RowError[]
-  parsedRows: ParsedRow[]
-  template: InventoryImportTemplate
-}> {
-  const selection = selectedTemplateImport(options)
-  return parseInventoryTemplateWorkbook(pool, buffer, selection)
-}
-
-export async function previewInventoryImport(
-  pool: Queryable,
-  userId: string | undefined,
-  buffer: Buffer,
-  options: InventoryImportOptions = {},
-): Promise<InventoryImportPreview> {
-  const parsed = await parseWorkbook(pool, buffer, options)
-  const preview: InventoryImportPreview = {
-    summary: parsed.summary,
-    errors: parsed.errors,
-    rows: parsed.parsedRows
-      .filter((row) => row.quantityTon !== null)
-      .map((row) => ({
-        rowNumber: row.rowNumber,
-        warehouseName: row.master.warehouse_name,
-        productName: row.master.product_name,
-        quantityTon: row.quantityTon === null ? null : row.quantityTon.toFixed(3),
-        balanceDate: row.balanceDate,
-        remark: row.remark,
-        ...(row.sheetName ? { sheetName: row.sheetName } : {}),
-        ...(row.sourceWarehouseValue !== undefined ? { sourceWarehouseValue: row.sourceWarehouseValue } : {}),
-      })),
-  }
-  const selection = selectedTemplateImport(options)
-  if (parsed.errors.length === 0) {
-    preview.confirmationToken = await issuePreviewConfirmationToken(
-      pool,
-      userId,
-      buffer,
-      parsed.template,
-      selection.balanceDate,
-    )
-  }
-  return preview
-}
-
-export async function confirmInventoryImport(
-  pool: Queryable,
-  userId: string | undefined,
-  buffer: Buffer,
-  options: InventoryImportOptions = {},
-) {
-  const parsed = await parseWorkbook(pool, buffer, options)
-  if (parsed.errors.length) {
-    badRequestWithDetails('库存数据文件存在错误', { summary: parsed.summary, errors: parsed.errors })
-  }
-
+export async function persistParsedInventory(client: Queryable, userId: string | undefined, parsed: Awaited<ReturnType<typeof parseInventoryTemplateWorkbook>>, sourceSnapshotId: string) {
   const updatedRows = parsed.parsedRows
     .filter((row) => row.quantityTon !== null)
     .sort((left, right) => left.master.warehouse_id.localeCompare(right.master.warehouse_id, 'en') ||
       left.master.product_id.localeCompare(right.master.product_id, 'en'))
-  await withTransaction(pool, async (client) => {
-    const selection = selectedTemplateImport(options)
-    await consumePreviewConfirmationToken(
-      client,
-      userId,
-      buffer,
-      parsed.template,
-      selection.balanceDate,
-      options.confirmationToken,
-    )
-    await persistParsedInventory(client, userId, parsed)
-  })
-
-  return {
-    summary: parsed.summary,
-    rows: updatedRows.map((row) => ({
-      rowNumber: row.rowNumber,
-      warehouseName: row.master.warehouse_name,
-      productName: row.master.product_name,
-      quantityTon: row.quantityTon?.toFixed(3) ?? null,
-      balanceDate: row.balanceDate,
-      remark: row.remark,
-      ...(row.sheetName ? { sheetName: row.sheetName } : {}),
-      ...(row.sourceWarehouseValue !== undefined ? { sourceWarehouseValue: row.sourceWarehouseValue } : {}),
-    })),
-  }
-}
-
-export async function persistParsedInventory(client: Queryable, userId: string | undefined, parsed: Awaited<ReturnType<typeof parseInventoryTemplateWorkbook>>, source = importSource, sourceSnapshotId?: string) {
-  const updatedRows = parsed.parsedRows
-    .filter((row) => row.quantityTon !== null)
-    .sort((left, right) => left.master.warehouse_id.localeCompare(right.master.warehouse_id, 'en') ||
-      left.master.product_id.localeCompare(right.master.product_id, 'en'))
-  const templateAudit = {
-    templateId: parsed.template.id,
-    templateName: parsed.template.name,
-    ruleSnapshot: inventoryImportTemplateRuleSnapshot(parsed.template),
-  }
   for (const row of updatedRows) {
     await lockInventoryBucket(client, row.master.warehouse_id, row.master.product_id)
     const current = await findLatestInventoryForPair(client, row.master.warehouse_id, row.master.product_id)
-    const commitmentError = sourceSnapshotId ? null : inventoryCommitmentError(row.quantityTon ?? 0, {
-      allocated_qty_ton: current?.allocated_qty_ton ?? row.master.allocated_qty_ton,
-      frozen_qty_ton: current?.frozen_qty_ton ?? row.master.frozen_qty_ton,
-    })
-    if (commitmentError) badRequest(commitmentError)
     const payload = await upsertInventory(client, userId, {
       id: current?.id ?? row.master.inventory_id ?? undefined,
       warehouseId: row.master.warehouse_id,
       productId: row.master.product_id,
       onHandQtyTon: row.quantityTon,
-      allocatedQtyTon: sourceSnapshotId ? 0 : current?.allocated_qty_ton ?? row.master.allocated_qty_ton ?? 0,
-      frozenQtyTon: sourceSnapshotId ? 0 : current?.frozen_qty_ton ?? row.master.frozen_qty_ton ?? 0,
-      safetyStockQtyTon: sourceSnapshotId ? 0 : current?.safety_stock_qty_ton ?? row.master.safety_stock_qty_ton ?? 0,
-      expiryDate: sourceSnapshotId ? null : dateText(current?.expiry_date ?? row.master.expiry_date),
       balanceDate: row.balanceDate,
-      updateSource: source,
+      updateSource: 'feishu_sheets',
       sourceSnapshotId,
       status: current?.status ?? row.master.status ?? 'normal',
       snapshotReason: row.remark || null,
     }, { assumeInventoryBucketLocked: true })
     await logOperation(client, {
       userId,
-      actionType: source === 'feishu_sheets' ? 'inventory_feishu_sync' : 'inventory_xlsx_import',
+      actionType: 'inventory_feishu_sync',
       objectType: 'inventory',
       objectId: payload.id,
       oldValue: current
@@ -711,7 +386,6 @@ export async function persistParsedInventory(client: Queryable, userId: string |
         sourceRow: row.rowNumber,
         ...(row.sheetName ? { sourceSheet: row.sheetName } : {}),
         ...(row.sourceWarehouseValue !== undefined ? { sourceWarehouseValue: row.sourceWarehouseValue } : {}),
-        ...templateAudit,
       },
     })
   }

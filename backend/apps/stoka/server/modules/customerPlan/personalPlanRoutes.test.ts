@@ -5,6 +5,7 @@ import { addDays, today } from '../../shared/dates.js'
 import { createSeededTestApp } from '../../../tests/fixtures/testApp.js'
 import { TEST_ONLY_PASSWORDS } from '../../../tests/fixtures/testCredentials.js'
 import { createCurrentFeishuPlanFixture, installCurrentFeishuTestSource } from '../../../tests/fixtures/feishuSource.js'
+import { supplyDemandBusinessDate } from '../inspection/supplyDemandQuery.js'
 
 async function login(app: Parameters<typeof request.agent>[0], username: string) {
   const agent = request.agent(app)
@@ -49,10 +50,11 @@ describe('personal plan scenario routes', () => {
       })
     expect(await state()).toEqual(before)
 
+    const businessDate = supplyDemandBusinessDate()
     const tableQuery = await admin.post('/api/inspection/supply-demand-table/query')
       .set('X-Stoka-Plan-View', scenario.body.viewToken)
       .send({
-        planModel: 'daily_linear', from: today(), to: addDays(today(), 6), mode: 'day', layout: 'wide',
+        planModel: 'daily_linear', from: businessDate, to: addDays(businessDate, 6), mode: 'day', layout: 'wide',
         customerIds: [], productIds: [], warehouseIds: [], includeEmpty: false,
         filter: null, periodFilter: null, sort: [], groupBy: [], groupSort: [], pageSize: 50,
       }).expect(200)

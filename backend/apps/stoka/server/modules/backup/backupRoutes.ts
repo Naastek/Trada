@@ -20,8 +20,9 @@ import {
 import { runCalculation } from '../calculation/calculationService.js'
 import { assertProductCatalogIntegrity } from '../masterData/masterDataService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
+import { RETIRED_PARAMETER_KEYS } from '../parameters/parameterService.js'
 import { isExplicitUnsupportedAdvisoryLockError } from '../shared/advisoryLocks.js'
-import { planningBufferPercent } from '../shared/inputValidation.js'
+import { planAmplificationPercent } from '../shared/inputValidation.js'
 import {
   backupTables,
   createBackup,
@@ -47,10 +48,25 @@ const restoreConfirmationText = '确认恢复'
 const mutatingMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
 const backupTableSet = new Set<string>(backupTables)
+const retiredBackupTableSet = new Set<string>(['inventory_import_templates'])
+const retiredBackupColumnsByTable: Partial<Record<(typeof backupTables)[number], readonly string[]>> = {
+  customer_plans: ['planning_buffer_pct', 'total_buffered_qty_ton', 'total_buffer_extra_qty_ton'],
+  customer_plan_splits: ['buffered_qty_ton', 'buffered_box_qty', 'buffer_extra_qty_ton'],
+  feishu_inventory_settings: ['template_id'],
+  inventories: [
+    'available_qty_ton',
+    'allocated_qty_ton',
+    'frozen_qty_ton',
+    'safety_stock_qty_ton',
+    'expiry_date',
+  ],
+  inventory_snapshots: ['allocated_qty_ton', 'frozen_qty_ton', 'safety_stock_qty_ton'],
+}
 const optionalBackupTableSet = new Set<string>([
   'plan_amplification_publications',
   'customer_plans',
   'customer_plan_splits',
+  'plan_analysis_month_baselines',
   'customer_plan_split_templates',
   'customer_plan_split_template_lines',
   'actual_pickups',
@@ -62,15 +78,13 @@ const optionalBackupTableSet = new Set<string>([
   'shipment_import_mapping_revisions',
   'shipment_import_mappings',
 ])
-// schemaVersion 3 predates inventory import templates. Unlike the older optional
-// business tables above, an absent template table must not be normalized to an
-// empty snapshot: doing so would delete the templates seeded after that backup.
+// schemaVersion 3 predates these catalog tables. Missing rows preserve the
+// current catalog because older backups never owned their lifecycle.
 const preserveExistingRowsWhenMissingBackupTableSet = new Set<string>([
-  'inventory_import_templates',
   'product_units',
   'pending_product_specifications',
 ])
-const retiredParameterKeys = new Set(['planning_horizon_days', 'safety_stock_days', 'shipment_delay_alert_days'])
+const retiredParameterKeys = new Set<string>(RETIRED_PARAMETER_KEYS)
 
 function backupDir(options: BackupCreationOptions = {}) {
   return path.resolve(options.directory ?? env.BACKUP_DIR)
@@ -680,6 +694,38 @@ function quoteIdentifier(value: string) {
   return `"${value}"`
 }
 
+function materializeRetiredTemplateSourceRules(tables: Record<string, unknown>) {
+  const templates = tables.inventory_import_templates
+  const settings = tables.feishu_inventory_settings
+  if (!Array.isArray(templates) || !Array.isArray(settings)) return
+  const templatesById = new Map(
+    templates
+      .filter(isRecord)
+      .map((template) => [String(template.id ?? ''), template]),
+  )
+  for (const setting of settings) {
+    if (
+      !isRecord(setting)
+      || (setting.source_rules !== null && setting.source_rules !== undefined)
+      || typeof setting.template_id !== 'string'
+    ) continue
+    const template = templatesById.get(setting.template_id)
+    if (
+      !template
+      || template.warehouse_column !== 'B'
+      || template.quantity_column !== 'C'
+      || Number(template.data_start_row) !== 3
+      || template.quantity_unit !== 'ton'
+    ) continue
+    setting.source_rules = {
+      totalRowPolicy: template.total_row_policy,
+      sheetProductMappings: template.sheet_product_mappings,
+      ignoredSheetNames: template.ignored_sheet_names ?? [],
+      warehouseMappings: template.warehouse_mappings,
+    }
+  }
+}
+
 function parseBackupPayload(raw: string): BackupPayload {
   let parsed: unknown
   try {
@@ -693,9 +739,20 @@ function parseBackupPayload(raw: string): BackupPayload {
   }
 
   const tableNames = Object.keys(parsed.tables)
-  if (tableNames.some((table) => !backupTableSet.has(table))) {
+  if (tableNames.some((table) => !backupTableSet.has(table) && !retiredBackupTableSet.has(table))) {
     throw new HttpError(400, '备份文件格式不正确')
   }
+  for (const table of retiredBackupTableSet) {
+    const rows = parsed.tables[table]
+    if (rows !== undefined && (
+      !Array.isArray(rows)
+      || rows.some((row) => !isRecord(row) || Object.keys(row).some((column) => !isSafeIdentifier(column)))
+    )) {
+      throw new HttpError(400, '备份文件格式不正确')
+    }
+  }
+  materializeRetiredTemplateSourceRules(parsed.tables)
+  for (const table of retiredBackupTableSet) delete parsed.tables[table]
 
   for (const table of backupTables) {
     const rows = parsed.tables[table]
@@ -729,11 +786,11 @@ function parseBackupPayload(raw: string): BackupPayload {
           || !isRecord(row.settings_json)) throw new HttpError(400, '备份中的全员计划放大设置不正确')
         for (const [planId, pct] of Object.entries(row.settings_json)) {
           if (!planId || planId.length > 128) throw new HttpError(400, '备份中的计划标识不正确')
-          planningBufferPercent(pct, '备份中的全员计划放大比例')
+          planAmplificationPercent(pct, '备份中的全员计划放大比例')
         }
       }
       if (table === 'customer_plans') {
-        if (row.amplification_pct !== undefined) planningBufferPercent(row.amplification_pct, '备份中的计划放大比例')
+        if (row.amplification_pct !== undefined) planAmplificationPercent(row.amplification_pct, '备份中的计划放大比例')
         if (row.amplification_revision !== undefined && (
           typeof row.amplification_revision !== 'number' || !Number.isInteger(row.amplification_revision)
           || row.amplification_revision < 0 || row.amplification_revision >= 2_147_483_647
@@ -762,33 +819,24 @@ async function readBackupTableColumns(pool: Queryable): Promise<Map<string, Set<
 }
 
 function normalizeBackupRow(table: (typeof backupTables)[number], row: Record<string, unknown>) {
-  if (table === 'alerts' && row.alert_type === 'backup_failure') {
+  const retiredColumns = new Set(retiredBackupColumnsByTable[table] ?? [])
+  const currentRow = Object.fromEntries(
+    Object.entries(row).filter(([column]) => !retiredColumns.has(column)),
+  )
+  if (table === 'alerts' && currentRow.alert_type === 'backup_failure') {
     return null
   }
-  if (table === 'product_customer_bindings' && row.status !== undefined && row.status !== 'active') {
+  if (
+    table === 'product_customer_bindings'
+    && currentRow.status !== undefined
+    && currentRow.status !== 'active'
+  ) {
     return null
   }
-  if (table === 'parameters') {
-    const key = String(row.key ?? '')
-    if (retiredParameterKeys.has(key)) {
-      return null
-    }
-    if (key === 'safety_stock_ratio') {
-      return {
-        ...row,
-        value_json: row.value_json === 0.1 || row.value_json === '0.1' ? 10 : row.value_json,
-        label: '默认安全库存比例',
-        category: 'inventory',
-      }
-    }
-    if (key === 'planning_buffer_pct') {
-      return { ...row, label: '预留库存百分比', category: 'inventory' }
-    }
-    if (key === 'ciq_days') {
-      return { ...row, label: 'CIQ 发证周期', category: 'time' }
-    }
+  if (table === 'parameters' && retiredParameterKeys.has(String(currentRow.key ?? ''))) {
+    return null
   }
-  return row
+  return currentRow
 }
 
 function restoreColumnValue(table: (typeof backupTables)[number], column: string, value: unknown) {
@@ -807,6 +855,7 @@ function restoreColumnValue(table: (typeof backupTables)[number], column: string
       || column === 'last_sync_summary_json'
     ))
     || (table === 'feishu_bitable_sync_runs' && column === 'summary_json')
+    || (table === 'plan_analysis_month_baselines' && column === 'rows_json')
   ) {
     return value == null ? value : JSON.stringify(value)
   }
@@ -1224,11 +1273,8 @@ async function restoreBackup(
       const calculation = await withRestoreBusinessTransaction(pool, async (client) => {
         phase = 'data_restore'
         const columnsByTable = await readBackupTableColumns(client)
-        // Pending confirmations are tied to the state being replaced, including
-        // snapshot and template references. Revoke them before deleting parents.
-        await client.query('delete from shipment_schedule_previews')
-        await client.query('delete from inventory_import_previews')
-        await client.query('delete from feishu_inventory_previews')
+        // Pending source confirmation receipts are tied to the state being
+        // replaced and must not survive a restored business snapshot.
         await client.query('delete from feishu_inventory_source_previews')
         for (const table of [...backupTables].reverse()) {
           if (preserveExistingRowsWhenMissingBackupTableSet.has(table) && payload.tables[table] === undefined) {

@@ -180,4 +180,29 @@ describe('InvoicePdfReview responsive page fit', () => {
     fireEvent.load(retriedPage)
     await waitFor(() => expect(onStatusChange).toHaveBeenLastCalledWith('ready'))
   })
+  it('aborts an in-flight source download on unmount and does not create a late PDF worker', async () => {
+    let resolveDownload!: (response: Response) => void
+    const arrayBuffer = vi.fn(async () => new ArrayBuffer(1))
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise((resolve) => { resolveDownload = resolve }))
+    const view = render(<InvoicePdfReview amountCents={4800} category="交通费" itemTypeKeys={[]} onStatusChange={vi.fn()} readablePreviewUrl={() => '/preview.png'} title="发票" url="/slow.pdf" />)
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+    const signal = vi.mocked(fetch).mock.calls[0]![1]!.signal!
+    view.unmount()
+    expect(signal.aborted).toBe(true)
+    await act(async () => resolveDownload({ ok: true, arrayBuffer } as unknown as Response))
+    expect(arrayBuffer).not.toHaveBeenCalled()
+    expect(pdf.getDocument).not.toHaveBeenCalled()
+  })
+
+  it('does not create a worker after an evicted source finishes reading its body', async () => {
+    let resolveBody!: (data: ArrayBuffer) => void
+    const arrayBuffer = vi.fn(() => new Promise<ArrayBuffer>((resolve) => { resolveBody = resolve }))
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, arrayBuffer } as unknown as Response)
+    const view = render(<InvoicePdfReview amountCents={4800} category="交通费" itemTypeKeys={[]} onStatusChange={vi.fn()} readablePreviewUrl={() => '/preview.png'} title="发票" url="/slow.pdf" />)
+    await waitFor(() => expect(arrayBuffer).toHaveBeenCalled())
+    view.unmount()
+    await act(async () => resolveBody(new ArrayBuffer(1)))
+    expect(pdf.getDocument).not.toHaveBeenCalled()
+  })
+
 })

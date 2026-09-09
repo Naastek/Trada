@@ -45,10 +45,6 @@ type InventoryRow = {
   warehouse_id: string
   product_id: string
   on_hand_qty_ton: string
-  available_qty_ton: string
-  allocated_qty_ton: string
-  frozen_qty_ton: string
-  safety_stock_qty_ton: string
   balance_date: unknown
 }
 
@@ -61,11 +57,7 @@ type ShipmentRow = {
 }
 
 type ProductMetric = {
-  currentOnHandQtyTon: number
-  currentAvailableQtyTon: number
-  currentAllocatedQtyTon: number
-  frozenQtyTon: number
-  safetyStockQtyTon: number
+  currentInventoryQtyTon: number
   futureInboundQtyTon: number
 }
 
@@ -86,11 +78,8 @@ type WarehouseInventorySkuRow = {
   productCode: string
   productName: string
   productFamily: string
-  currentOnHandQtyTon: string
-  currentAvailableQtyTon: string
-  currentAllocatedQtyTon: string
-  frozenQtyTon: string
-  safetyStockQtyTon: string
+  /** Confirmed Feishu inventory fact. Null means this SKU has no current fact. */
+  currentInventoryQtyTon: string | null
   futureInboundQtyTon: string
   currentShortageQtyTon: string
   futureShortageQtyTon: string
@@ -134,11 +123,7 @@ function productFamilyKey(warehouseId: string, productFamily: string) {
 
 function blankMetrics(): ProductMetric {
   return {
-    currentOnHandQtyTon: 0,
-    currentAvailableQtyTon: 0,
-    currentAllocatedQtyTon: 0,
-    frozenQtyTon: 0,
-    safetyStockQtyTon: 0,
+    currentInventoryQtyTon: 0,
     futureInboundQtyTon: 0,
   }
 }
@@ -269,6 +254,9 @@ function buildPoolRows(rows: WarehouseInventorySkuRow[], hasCurrentShipmentSnaps
       return product ? `${product.productName} / ${product.productCode}` : productId
     })
     const shortageQtyTon = currentShortageQtyTon + futureShortageQtyTon
+    const currentInventoryQtyTon = sortedSkuRows.every((row) => row.currentInventoryQtyTon !== null)
+      ? toFixedTon(sortedSkuRows.reduce((sum, row) => sum + toNumber(row.currentInventoryQtyTon), 0))
+      : null
     const affectedNames = affectedCustomers.map((customer) => customer.customerName).join('、')
 
     return {
@@ -281,7 +269,7 @@ function buildPoolRows(rows: WarehouseInventorySkuRow[], hasCurrentShipmentSnaps
       productLabels,
       acceptedCoverageProductIds,
       acceptedCoverageProductLabels,
-      currentAvailableQtyTon: toFixedTon(sortedSkuRows.reduce((sum, row) => sum + toNumber(row.currentAvailableQtyTon), 0)),
+      currentInventoryQtyTon,
       futureInboundQtyTon: toFixedTon(sortedSkuRows.reduce((sum, row) => sum + toNumber(row.futureInboundQtyTon), 0)),
       currentShortageQtyTon: toFixedTon(currentShortageQtyTon),
       futureShortageQtyTon: toFixedTon(futureShortageQtyTon),
@@ -379,8 +367,7 @@ export async function getWarehouseInventoryOverview(
        order by pcb.customer_id, pcb.product_id`,
     ),
     pool.query<InventoryRow>(
-      `select i.id, i.warehouse_id, i.product_id, i.on_hand_qty_ton, i.available_qty_ton,
-              i.allocated_qty_ton, i.frozen_qty_ton, i.safety_stock_qty_ton,
+      `select i.id, i.warehouse_id, i.product_id, i.on_hand_qty_ton,
               to_char(i.balance_date, 'YYYY-MM-DD') as balance_date
        from ${feishuInventoriesSql()} i
        join products p on p.id = i.product_id and p.status = 'active'
@@ -438,21 +425,13 @@ export async function getWarehouseInventoryOverview(
   const datedInventories: DatedInventoryInput[] = inventories.rows.map((inventory) => {
     const product = productById.get(inventory.product_id)
     const onHandQtyTon = toNumber(inventory.on_hand_qty_ton)
-    const allocatedQtyTon = toNumber(inventory.allocated_qty_ton)
-    const frozenQtyTon = toNumber(inventory.frozen_qty_ton)
     return {
       id: inventory.id,
       warehouseId: inventory.warehouse_id,
       productId: inventory.product_id,
       productFamily: product?.product_family ?? inventory.product_id,
       balanceDate: inventory.balance_date == null ? null : dateOnly(inventory.balance_date),
-      // A recorded over-allocation is a real planning debt. Preserve it so
-      // later arrivals repay the debt before they can cover new demand.
-      availableQtyTon: onHandQtyTon - allocatedQtyTon - frozenQtyTon,
       onHandQtyTon,
-      allocatedQtyTon,
-      frozenQtyTon,
-      safetyStockQtyTon: toNumber(inventory.safety_stock_qty_ton),
     }
   })
   const rawShipmentInputs: ShipmentInput[] = shipments.rows.filter((shipment) => transitKnownForProduct(shipment.product_id)).map((shipment) => {
@@ -493,7 +472,6 @@ export async function getWarehouseInventoryOverview(
     productId: point.productId,
     demandDate: point.demandDate,
     quantityTon: point.bufferedQtyTon,
-    safetyStockRatio: 0,
   }))
   const effectiveBaseline = replayEffectiveInventoryBaseline({
     runDate: today,
@@ -519,6 +497,7 @@ export async function getWarehouseInventoryOverview(
     .filter((order) => !scopedCustomerSet || scopedCustomerSet.has(order.customerId))
 
   const metrics = new Map<string, ProductMetric>()
+  const inventoryFactKeys = new Set<string>()
   const rowKeys = new Set<string>()
   for (const inventory of inventories.rows) {
     if (scopedAllowedProductIds && !scopedAllowedProductIds.has(inventory.product_id)) continue
@@ -526,12 +505,9 @@ export async function getWarehouseInventoryOverview(
     if (!product) continue
     const key = productKey(inventory.warehouse_id, inventory.product_id)
     rowKeys.add(key)
+    inventoryFactKeys.add(key)
     addMetric(metrics, key, (metric) => {
-      metric.currentOnHandQtyTon += toNumber(inventory.on_hand_qty_ton)
-      metric.currentAvailableQtyTon += toNumber(inventory.available_qty_ton)
-      metric.currentAllocatedQtyTon += toNumber(inventory.allocated_qty_ton)
-      metric.frozenQtyTon += toNumber(inventory.frozen_qty_ton)
-      metric.safetyStockQtyTon += toNumber(inventory.safety_stock_qty_ton)
+      metric.currentInventoryQtyTon += toNumber(inventory.on_hand_qty_ton)
     })
   }
 
@@ -558,21 +534,18 @@ export async function getWarehouseInventoryOverview(
   // Represent positive balances as dated arrivals so the shared simulation
   // can honor that boundary independently for every warehouse/SKU.
   const baselineSupplies: ShipmentInput[] = effectiveBaseline.inventories
-    .filter((inventory) => inventory.availableQtyTon > 0)
+    .filter((inventory) => inventory.projectedQtyTon > 0)
     .map((inventory) => ({
       id: `effective-balance:${inventory.id}`,
       warehouseId: inventory.warehouseId,
       productId: inventory.productId,
       productFamily: inventory.productFamily ?? inventory.productId,
       expectedAvailableDate: forecastStartFor(inventory.warehouseId, inventory.productId),
-      quantityTon: inventory.availableQtyTon,
+      quantityTon: inventory.projectedQtyTon,
     }))
   const negativeBaselines = effectiveBaseline.inventories
-    .filter((inventory) => inventory.availableQtyTon < 0)
-    .map((inventory) => ({
-      ...inventory,
-      availableQtyTon: inventory.availableQtyTon,
-    }))
+    .filter((inventory) => inventory.projectedQtyTon < 0)
+    .map((inventory) => ({ ...inventory }))
   const shipmentsForTimeline: ShipmentInput[] = [
     ...baselineSupplies,
     ...effectiveBaseline.shipments
@@ -602,7 +575,6 @@ export async function getWarehouseInventoryOverview(
       productId: point.productId,
       demandDate: point.demandDate,
       quantityTon: point.bufferedQtyTon,
-      safetyStockRatio: 0,
     })
   }
 
@@ -675,11 +647,7 @@ export async function getWarehouseInventoryOverview(
       productCode: product?.product_code ?? productId,
       productName: product?.product_name ?? productId,
       productFamily: product?.product_family ?? productId,
-      currentOnHandQtyTon: toFixedTon(metric.currentOnHandQtyTon),
-      currentAvailableQtyTon: toFixedTon(metric.currentAvailableQtyTon),
-      currentAllocatedQtyTon: toFixedTon(metric.currentAllocatedQtyTon),
-      frozenQtyTon: toFixedTon(metric.frozenQtyTon),
-      safetyStockQtyTon: toFixedTon(metric.safetyStockQtyTon),
+      currentInventoryQtyTon: inventoryFactKeys.has(key) ? toFixedTon(metric.currentInventoryQtyTon) : null,
       futureInboundQtyTon: toFixedTon(metric.futureInboundQtyTon),
       currentShortageQtyTon: toFixedTon(currentShortageQtyTon),
       futureShortageQtyTon: toFixedTon(futureShortageQtyTon),
@@ -931,8 +899,6 @@ export async function getWarehouseInventoryHistory(
     product_id: string
     product_name: string
     on_hand_qty_ton: string
-    allocated_qty_ton: string
-    frozen_qty_ton: string
     balance_date: unknown
     snapshot_at: unknown
     source: string
@@ -947,8 +913,6 @@ export async function getWarehouseInventoryHistory(
             snap.product_id,
             p.product_name,
             snap.on_hand_qty_ton,
-            snap.allocated_qty_ton,
-            snap.frozen_qty_ton,
             snap.balance_date,
             snap.snapshot_at,
             snap.source,
@@ -1018,8 +982,6 @@ export async function getWarehouseInventoryHistory(
   const points = [
     ...confirmed.rows.map((row) => {
       const onHand = toNumber(row.on_hand_qty_ton)
-      const allocated = toNumber(row.allocated_qty_ton)
-      const frozen = toNumber(row.frozen_qty_ton)
       return {
         id: row.id,
         kind: 'confirmed' as const,
@@ -1031,7 +993,6 @@ export async function getWarehouseInventoryHistory(
         effectiveDate: dateOnly(row.balance_date ?? row.snapshot_at),
         qtyTon: toFixedTon(row.shipment_quantity_ton ? toNumber(row.shipment_quantity_ton) : onHand),
         balanceQtyTon: toFixedTon(onHand),
-        availableQtyTon: toFixedTon(Math.max(0, onHand - allocated - frozen)),
         operatorId: row.operator_id,
         operatorName: row.operator_name,
         reason: row.reason ?? operationReasonBySnapshotId.get(row.id) ?? null,
@@ -1050,7 +1011,6 @@ export async function getWarehouseInventoryHistory(
       effectiveDate: dateOnly(row.expected_warehouse_date ?? row.expected_available_date),
       qtyTon: toFixedTon(toNumber(row.quantity_ton)),
       balanceQtyTon: null,
-      availableQtyTon: null,
       operatorId: null,
       operatorName: null,
       reason: null,

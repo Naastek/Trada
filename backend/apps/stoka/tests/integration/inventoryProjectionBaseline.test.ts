@@ -109,7 +109,7 @@ describe('end-of-day inventory baseline across forecast entry points', () => {
       today: '2026-09-07', horizonDays: 30, planModel: 'daily_linear',
     })
     const eastOverview = overview.rows.find((row) => row.warehouseId === 'PROJECTION-EAST')!
-    expect(eastOverview.currentOnHandQtyTon).toBe('100.000')
+    expect(eastOverview.currentInventoryQtyTon).toBe('100.000')
     expect(eastOverview.demandCustomers[0]).toMatchObject({
       requiredQtyTon: '240.000', allocatedQtyTon: '80.000', shortageQtyTon: '160.000',
     })

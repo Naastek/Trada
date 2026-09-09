@@ -23,6 +23,14 @@ describe('inventoryTransitQuery', () => {
     expect(readInventoryTableState(`?${params.toString()}`)).toEqual({ filters, sort })
   })
 
+  it('ignores and clears retired inventory quantity filters from copied URLs', () => {
+    expect(readInventoryTableState('?invAlloc=gte:10&invAvail=lte:20')).toEqual({
+      filters: emptyInventoryFilters,
+      sort: defaultInventorySorts,
+    })
+    expect(inventoryTableStateUpdates(emptyInventoryFilters, defaultInventorySorts)).toMatchObject({ invAlloc: null, invAvail: null })
+  })
+
   it('omits default inventory sort and restores it when the param is absent', () => {
     expect(inventoryTableStateUpdates(emptyInventoryFilters, defaultInventorySorts).invSort).toBeNull()
     expect(readInventoryTableState('').sort).toEqual(defaultInventorySorts)

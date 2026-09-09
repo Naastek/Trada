@@ -49,7 +49,6 @@ function planPayload(id: string) {
     planStartDate: '2026-06-20',
     planEndDate: '2026-06-20',
     totalQtyTon: '16.000',
-    planningBufferPct: '100.00',
     splits: [{ warehouseId: 'WH-001', splitQtyTon: '16.000' }],
   }
 }
@@ -57,17 +56,14 @@ function planPayload(id: string) {
 async function insertPlan(pool: Queryable, id: string) {
   await pool.query(
     `insert into customer_plans
-      (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty,
-       planning_buffer_pct, total_buffered_qty_ton, total_buffer_extra_qty_ton, source, status)
-     values ($1, 'CUST-001', 'SKU-001', '2026-06-20', '2026-06-20', 16.000, 1000,
-       120.00, 19.200, 3.200, 'manual', 'active')`,
+      (id, customer_id, product_id, plan_start_date, plan_end_date, total_qty_ton, total_box_qty, source, status)
+     values ($1, 'CUST-001', 'SKU-001', '2026-06-20', '2026-06-20', 16.000, 1000, 'manual', 'active')`,
     [id],
   )
   await pool.query(
     `insert into customer_plan_splits
-      (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty,
-       buffered_qty_ton, buffered_box_qty, buffer_extra_qty_ton)
-     values ($1, $2, 'CUST-001', 'WH-001', 'SKU-001', 16.000, 1000, 19.200, 1200, 3.200)`,
+      (id, plan_id, customer_id, warehouse_id, product_id, split_qty_ton, split_box_qty)
+     values ($1, $2, 'CUST-001', 'WH-001', 'SKU-001', 16.000, 1000)`,
     [`${id}-SPLIT`, id],
   )
 }

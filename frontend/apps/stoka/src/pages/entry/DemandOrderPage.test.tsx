@@ -77,13 +77,11 @@ const data: AppData = {
   }],
   customerPlans: [{
     id: 'PLAN-001', customerId: 'CUST-001', productId: 'SKU-001', planStartDate: '2026-05-01', planEndDate: '2026-05-31',
-    totalQtyTon: '50.000', totalBoxQty: 5000, planningBufferPct: '120', totalBufferedQtyTon: '60.000',
-    totalBufferExtraQtyTon: '10.000', source: 'feishu_bitable', status: 'confirmed', createdBy: null,
+    totalQtyTon: '50.000', totalBoxQty: 5000, source: 'feishu_bitable', status: 'confirmed', createdBy: null,
     createdAt: '2026-05-01T08:00:00.000Z', updatedAt: '2026-05-01T08:00:00.000Z', splits: [],
   }, {
     id: 'PLAN-002', customerId: 'CUST-002', productId: 'SKU-001', planStartDate: '2026-06-01', planEndDate: '2026-06-30',
-    totalQtyTon: '80.000', totalBoxQty: 8000, planningBufferPct: '120', totalBufferedQtyTon: '96.000',
-    totalBufferExtraQtyTon: '16.000', source: 'feishu_bitable', status: 'confirmed', createdBy: null,
+    totalQtyTon: '80.000', totalBoxQty: 8000, source: 'feishu_bitable', status: 'confirmed', createdBy: null,
     createdAt: '2026-05-02T08:00:00.000Z', updatedAt: '2026-05-02T08:00:00.000Z', splits: [],
   }],
   actualPickups: [{

@@ -1,3 +1,4 @@
+import { stokaBusinessDate } from '../../shared/dates.js'
 import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
 import { requireAuth, requirePermission } from '../auth/permissions.js'
 import { getConsumptionRate } from './inventoryService.js'
@@ -9,16 +10,12 @@ export function createInventoryRoutes() {
   const readInventory = requirePermission('entry.inventory.read')
   router.get('/inventories', requireAuth, readInventory, async (request, response, next) => {
     try {
+      const asOfDate = stokaBusinessDate()
       const result = await request.pool.query(
         `select i.id,
                 i.warehouse_id,
                 i.product_id,
                 i.on_hand_qty_ton,
-                i.available_qty_ton,
-                i.allocated_qty_ton,
-                i.frozen_qty_ton,
-                i.safety_stock_qty_ton,
-                i.expiry_date,
                 to_char(i.balance_date, 'YYYY-MM-DD') as balance_date,
                 i.update_source,
                 i.update_time,
@@ -40,14 +37,13 @@ export function createInventoryRoutes() {
           String(row.warehouse_id),
           String(row.product_id),
           lookbackDays,
+          asOfDate,
         )
         const onHand = Number(row.on_hand_qty_ton ?? 0)
-        const safety = Number(row.safety_stock_qty_ton ?? 0)
-        const frozen = Number(row.frozen_qty_ton ?? 0)
         rows.push({
           ...row,
           daily_consumption_ton: dailyConsumptionTon.toFixed(3),
-          runway_days: dailyConsumptionTon > 0 ? ((onHand - safety - frozen) / dailyConsumptionTon).toFixed(1) : null,
+          runway_days: dailyConsumptionTon > 0 ? (onHand / dailyConsumptionTon).toFixed(1) : null,
         })
       }
       response.json({ rows })

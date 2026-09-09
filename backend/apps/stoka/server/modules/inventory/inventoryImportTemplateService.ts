@@ -1,8 +1,5 @@
-import { badRequest, notFound } from '../../shared/errors.js'
-import { createId } from '../../shared/ids.js'
-import { isTransactionCapablePool } from '../../shared/transactions.js'
+import { badRequest } from '../../shared/errors.js'
 import type { Queryable } from '../../shared/types.js'
-import { logOperation } from '../operationLog/operationLogService.js'
 
 export type InventoryImportTemplateRules = {
   totalRowPolicy: 'ignore' | 'include'
@@ -23,29 +20,9 @@ export type InventoryImportTemplate = InventoryImportTemplateRules & {
   updatedAt: string | Date
 }
 
-type TemplateDbRow = {
-  id: string
-  name: string
-  is_default: boolean
-  total_row_policy: 'ignore' | 'include'
-  sheet_product_mappings: Record<string, string> | string
-  ignored_sheet_names: string[] | string
-  warehouse_column: string
-  quantity_column: string
-  data_start_row: number
-  quantity_unit: 'ton' | 'kilogram'
-  warehouse_mappings: Record<string, string | null> | string
-  created_at: string | Date
-  updated_at: string | Date
-}
-
 function plainRecord(value: unknown, label: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) badRequest(`${label}格式不正确`)
   return value as Record<string, unknown>
-}
-
-function jsonRecord<T>(value: T | string): T {
-  return (typeof value === 'string' ? JSON.parse(value) : value) as T
 }
 
 function excelColumn(value: unknown, label: string): string {
@@ -69,24 +46,6 @@ export function normalizeWarehouseSourceValue(value: unknown): string {
     .filter(Boolean)
     .sort((left, right) => left.localeCompare(right, 'en'))
     .join('\n')
-}
-
-function templateFromRow(row: TemplateDbRow): InventoryImportTemplate {
-  return {
-    id: row.id,
-    name: row.name,
-    isDefault: row.is_default,
-    totalRowPolicy: row.total_row_policy,
-    sheetProductMappings: jsonRecord(row.sheet_product_mappings),
-    ignoredSheetNames: jsonRecord(row.ignored_sheet_names),
-    warehouseColumn: row.warehouse_column,
-    quantityColumn: row.quantity_column,
-    dataStartRow: Number(row.data_start_row),
-    quantityUnit: row.quantity_unit,
-    warehouseMappings: jsonRecord(row.warehouse_mappings),
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  }
 }
 
 export function inventoryImportTemplateRuleSnapshot(template: InventoryImportTemplate): InventoryImportTemplateRules {
@@ -183,185 +142,4 @@ export async function validateInventoryImportTemplateRules(pool: Queryable, inpu
     quantityUnit: body.quantityUnit,
     warehouseMappings,
   }
-}
-
-async function withTransaction<T>(pool: Queryable, work: (client: Queryable) => Promise<T>): Promise<T> {
-  if (!isTransactionCapablePool(pool)) return work(pool)
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
-    const result = await work(client)
-    await client.query('commit')
-    return result
-  } catch (error) {
-    await client.query('rollback')
-    throw error
-  } finally {
-    client.release()
-  }
-}
-
-export async function listInventoryImportTemplates(pool: Queryable): Promise<InventoryImportTemplate[]> {
-  const result = await pool.query<TemplateDbRow>(
-    `select id, name, is_default, total_row_policy, sheet_product_mappings, ignored_sheet_names,
-            warehouse_column, quantity_column, data_start_row, quantity_unit,
-            warehouse_mappings, created_at, updated_at
-     from inventory_import_templates
-     order by is_default desc, created_at desc, id`,
-  )
-  return result.rows.map(templateFromRow)
-}
-
-async function readInventoryImportTemplate(pool: Queryable, id: string): Promise<InventoryImportTemplate> {
-  const result = await pool.query<TemplateDbRow>(
-    `select id, name, is_default, total_row_policy, sheet_product_mappings, ignored_sheet_names,
-            warehouse_column, quantity_column, data_start_row, quantity_unit,
-            warehouse_mappings, created_at, updated_at
-     from inventory_import_templates
-     where id = $1`,
-    [id],
-  )
-  if (!result.rows[0]) notFound('库存导入模板不存在')
-  return templateFromRow(result.rows[0])
-}
-
-export async function getInventoryImportTemplate(pool: Queryable, id: string): Promise<InventoryImportTemplate> {
-  const template = await readInventoryImportTemplate(pool, id)
-  const sourceTargets = new Map<string, string | null>()
-  for (const [source, target] of Object.entries(template.warehouseMappings)) {
-    const normalized = normalizeWarehouseSourceValue(source)
-    // Legacy rows remain listable for repair, but cannot be used for import
-    // when two equivalent source names point to different destinations.
-    if (sourceTargets.has(normalized) && sourceTargets.get(normalized) !== target) {
-      badRequest('模板存在同名来源仓库的冲突映射，请在模板管理中修改规则并保存为新模板')
-    }
-    sourceTargets.set(normalized, target)
-  }
-  return template
-}
-
-export async function createInventoryImportTemplate(
-  pool: Queryable,
-  userId: string | undefined,
-  input: unknown,
-): Promise<InventoryImportTemplate> {
-  const body = plainRecord(input, '库存导入模板')
-  const name = typeof body.name === 'string' ? body.name.trim() : ''
-  if (!name || name.length > 100) badRequest('模板名称必填且不能超过 100 个字符')
-  if (body.isDefault !== undefined && typeof body.isDefault !== 'boolean') badRequest('默认模板标记格式不正确')
-  const rules = await validateInventoryImportTemplateRules(pool, body)
-  const id = createId('INV-IMPORT-TPL')
-
-  return withTransaction(pool, async (client) => {
-    const duplicateName = await client.query<{ id: string }>(
-      'select id from inventory_import_templates where name = $1 limit 1',
-      [name],
-    )
-    if (duplicateName.rows[0]) badRequest('模板名称已存在，请换一个名称')
-    if (body.isDefault === true) {
-      await client.query('update inventory_import_templates set is_default = false, updated_at = now() where is_default = true')
-    }
-    let inserted
-    try {
-      inserted = await client.query<TemplateDbRow>(
-      `insert into inventory_import_templates
-        (id, name, is_default, total_row_policy, sheet_product_mappings, ignored_sheet_names, warehouse_column,
-         quantity_column, data_start_row, quantity_unit, warehouse_mappings, created_by)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-       returning id, name, is_default, total_row_policy, sheet_product_mappings, ignored_sheet_names,
-                 warehouse_column, quantity_column, data_start_row, quantity_unit,
-                 warehouse_mappings, created_at, updated_at`,
-      [
-        id,
-        name,
-        body.isDefault === true,
-        rules.totalRowPolicy,
-        JSON.stringify(rules.sheetProductMappings),
-        JSON.stringify(rules.ignoredSheetNames),
-        rules.warehouseColumn,
-        rules.quantityColumn,
-        rules.dataStartRow,
-        rules.quantityUnit,
-        JSON.stringify(rules.warehouseMappings),
-        userId ?? null,
-      ],
-      )
-    } catch (error) {
-      if (typeof error === 'object' && error !== null && 'code' in error && error.code === '23505') {
-        badRequest('模板名称已存在，请换一个名称')
-      }
-      throw error
-    }
-    const template = templateFromRow(inserted.rows[0])
-    await logOperation(client, {
-      userId,
-      actionType: 'create_inventory_import_template',
-      objectType: 'inventory_import_template',
-      objectId: id,
-      newValue: template,
-    })
-    return template
-  })
-}
-
-export async function setDefaultInventoryImportTemplate(
-  pool: Queryable,
-  userId: string | undefined,
-  id: string,
-): Promise<InventoryImportTemplate> {
-  return withTransaction(pool, async (client) => {
-    const template = await getInventoryImportTemplate(client, id)
-    await client.query('update inventory_import_templates set is_default = false, updated_at = now() where is_default = true')
-    await client.query(
-      'update inventory_import_templates set is_default = true, updated_at = now() where id = $1',
-      [id],
-    )
-    const updated = await readInventoryImportTemplate(client, id)
-    await logOperation(client, {
-      userId,
-      actionType: 'set_default_inventory_import_template',
-      objectType: 'inventory_import_template',
-      objectId: id,
-      oldValue: { isDefault: template.isDefault },
-      newValue: { isDefault: true },
-    })
-    return updated
-  })
-}
-
-export async function deleteInventoryImportTemplate(
-  pool: Queryable,
-  userId: string | undefined,
-  id: string,
-): Promise<InventoryImportTemplate> {
-  return withTransaction(pool, async (client) => {
-    const template = await readInventoryImportTemplate(client, id)
-    const remaining = await client.query<{ n: number }>(
-      'select count(*)::int as n from inventory_import_templates',
-    )
-    if (Number(remaining.rows[0]?.n) <= 1) badRequest('至少保留一份库存导入模板')
-    await client.query('delete from inventory_import_templates where id = $1', [id])
-    if (template.isDefault) {
-      const nextDefault = await client.query<{ id: string }>(
-        `select id
-         from inventory_import_templates
-         order by created_at desc, id
-         limit 1`,
-      )
-      if (nextDefault.rows[0]) {
-        await client.query(
-          'update inventory_import_templates set is_default = true, updated_at = now() where id = $1',
-          [nextDefault.rows[0].id],
-        )
-      }
-    }
-    await logOperation(client, {
-      userId,
-      actionType: 'delete_inventory_import_template',
-      objectType: 'inventory_import_template',
-      objectId: id,
-      oldValue: template,
-    })
-    return template
-  })
 }

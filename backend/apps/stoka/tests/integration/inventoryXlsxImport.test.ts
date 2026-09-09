@@ -1,10 +1,12 @@
 // @vitest-environment node
 import request from 'supertest'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSeededTestApp } from '../fixtures/testApp'
 import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import { createCurrentFeishuInventoryFixture } from '../fixtures/feishuInventorySource'
+import { installCurrentFeishuTestSource } from '../fixtures/feishuSource'
 import { upsertInventory } from '../../server/modules/inventory/inventoryService'
+import { loadCurrentFeishuSourceKeys } from '../../server/modules/feishuBitable/feishuBitableSettings'
 
 const retired = [
   ['get', '/inventories/template'],
@@ -47,6 +49,10 @@ async function state(pool: { query: (sql: string) => Promise<{rows: unknown[]}> 
 }
 
 describe('legacy inventory, arrival and template routes are retired', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it('requires authentication and permission before exposing the retirement response', async () => {
     const { app, pool } = await createSeededTestApp()
     await pool.query("update users set role='dashboard_viewer' where username='johnson'")
@@ -91,5 +97,40 @@ describe('legacy inventory, arrival and template routes are retired', () => {
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({id: source.id, update_source: 'feishu_sheets'})
     expect(Number(rows[0].on_hand_qty_ton)).toBe(12)
+    expect(rows[0].balance_date).toBe('2026-09-01')
+    for (const key of ['available_qty_ton', 'allocated_qty_ton', 'frozen_qty_ton', 'safety_stock_qty_ton', 'expiry_date']) {
+      expect(rows[0]).not.toHaveProperty(key)
+    }
+  })
+
+  it('uses one Asia/Shanghai as-of date for the inventory list consumption rate', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const admin = request.agent(app)
+    await admin.post('/api/auth/login').send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
+    await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', {
+      id: 'INV-SHANGHAI-MIDNIGHT', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 12,
+      balanceDate: '2026-06-16',
+    })
+    await installCurrentFeishuTestSource(pool)
+    const sources = await loadCurrentFeishuSourceKeys(pool)
+    await pool.query(
+      `insert into actual_pickups
+        (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source, feishu_record_id)
+       values ('ORDER-SHANGHAI-MIDNIGHT', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-16', 12, 1200,
+         'posted', $1, 'current-record-midnight')`,
+      [sources.orders],
+    )
+    await pool.query("update parameters set value_json = '1'::jsonb where key = 'demand_consumption_lookback_days'")
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime('2026-06-15T16:00:00.000Z')
+
+    const rows = (await admin.get('/api/inventories').expect(200)).body.rows
+
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({
+      id: 'INV-SHANGHAI-MIDNIGHT',
+      daily_consumption_ton: '12.000',
+      runway_days: '1.0',
+    })
   })
 })

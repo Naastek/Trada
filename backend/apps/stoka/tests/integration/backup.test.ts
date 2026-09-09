@@ -732,11 +732,11 @@ describe('backup api', () => {
     'product_customer_substitutions',
     'warehouses',
     'parameters',
-    'inventory_import_templates',
     'customer_plan_split_templates',
     'customer_plan_split_template_lines',
     'customer_plans',
     'customer_plan_splits',
+    'plan_analysis_month_baselines',
     'plan_amplification_publications',
     'actual_pickups',
     'feishu_inventory_settings',
@@ -1865,13 +1865,6 @@ describe('backup api', () => {
     const adapterFileSha256 = crypto.createHash('sha256').update('test-only XLSX adapter bytes').digest('hex')
 
     await pool.query(
-      `insert into inventory_import_templates
-        (id, name, is_default, total_row_policy, sheet_product_mappings, warehouse_column,
-         quantity_column, data_start_row, quantity_unit, warehouse_mappings)
-       values ('INV-IMPORT-TPL-BACKUP', '备份内模板', false, 'ignore', $1, 'B', 'C', 3, 'ton', $2)`,
-      [JSON.stringify({ 土维艺: 'SKU-001' }), JSON.stringify({ SHANGHAI: 'WH-001' })],
-    )
-    await pool.query(
       `insert into shipment_schedule_snapshots
         (id, snapshot_date, schedule_year, template_id, template_name, template_rules,
          file_sha256, sheet_sources, source_document, is_current, confirmed_by)
@@ -1889,9 +1882,9 @@ describe('backup api', () => {
     )
     await pool.query(
       `insert into feishu_inventory_settings
-        (id, source_url, template_id, source_rules, revision, document_title, last_read_status,
+        (id, source_url, source_rules, revision, document_title, last_read_status,
          last_sync_status, last_snapshot_id, updated_by)
-       values ('singleton', 'https://example.feishu.cn/sheets/test-token', 'INV-IMPORT-TPL-BACKUP', $1,
+       values ('singleton', 'https://example.feishu.cn/sheets/test-token', $1,
          'settings-revision-1', '库存与在途测试表', 'success', 'success',
          'SHIP-SNAPSHOT-SHEETS-BACKUP', 'USER-ADMIN')`,
       [JSON.stringify({
@@ -1916,6 +1909,7 @@ describe('backup api', () => {
         },
       }),
     ])
+    expect(backupPayload.tables.inventory_import_templates).toBeUndefined()
     expect(backupPayload.tables.feishu_inventory_previews).toBeUndefined()
     expect(backupPayload.tables.feishu_inventory_source_previews).toBeUndefined()
     expect(backupPayload.tables.shipment_schedule_snapshots).toContainEqual(
@@ -1933,22 +1927,6 @@ describe('backup api', () => {
       .post('/api/products')
       .send({ id: 'SKU-TEMP', productCode: 'SKU-TEMP', productName: '临时产品', boxConversionRate: 10 })
       .expect(201)
-    await pool.query(
-      `insert into inventory_import_templates
-        (id, name, is_default, total_row_policy, sheet_product_mappings, warehouse_column,
-         quantity_column, data_start_row, quantity_unit, warehouse_mappings)
-       values ('INV-IMPORT-TPL-TEMP', '备份后临时模板', false, 'ignore', $1, 'B', 'C', 3, 'ton', $2)`,
-      [JSON.stringify({ 紫维艺: 'SKU-002' }), JSON.stringify({ DALIAN: 'WH-009' })],
-    )
-    await pool.query(
-      `insert into feishu_inventory_previews
-        (token_hash, actor_id, settings_revision, credentials_digest, source_sha256,
-         source_revision, template_id, template_rule_digest, current_snapshot_id,
-         inventory_digest, expires_at)
-       values ('sheets-preview-after-backup', 'USER-ADMIN', 'settings-revision-1',
-         'credentials-digest', 'source-sha', 12, 'INV-IMPORT-TPL-BACKUP', 'template-digest',
-         'SHIP-SNAPSHOT-SHEETS-BACKUP', 'inventory-digest', now() + interval '10 minutes')`,
-    )
     await pool.query(
       `insert into feishu_inventory_source_previews
         (token_hash, actor_id, settings_revision, credentials_digest, source_sha256,
@@ -1975,10 +1953,6 @@ describe('backup api', () => {
     expect(result.rowCount).toBe(0)
     const restoredSeedProduct = await pool.query("select 1 from products where id = 'SKU-001'")
     expect(restoredSeedProduct.rowCount).toBe(1)
-    expect((await pool.query("select id from inventory_import_templates where id = 'INV-IMPORT-TPL-BACKUP'")).rows)
-      .toEqual([{ id: 'INV-IMPORT-TPL-BACKUP' }])
-    expect((await pool.query("select id from inventory_import_templates where id = 'INV-IMPORT-TPL-TEMP'")).rowCount)
-      .toBe(0)
     expect((await pool.query("select revision, document_title, source_rules from feishu_inventory_settings where id = 'singleton'")).rows)
       .toEqual([{
         revision: 'settings-revision-1',
@@ -2000,21 +1974,18 @@ describe('backup api', () => {
       source_document: { type: 'feishu_sheets', documentTitle: '库存与在途测试表', sourceRevision: 12 },
     }])
     expect((await pool.query(
-      "select token_hash from feishu_inventory_previews where token_hash = 'sheets-preview-after-backup'",
-    )).rowCount).toBe(0)
-    expect((await pool.query(
       "select token_hash from feishu_inventory_source_previews where token_hash = 'source-preview-after-backup'",
     )).rowCount).toBe(0)
   })
 
-  it('restores settings from a backup created before source rules were embedded', async () => {
+  it('materializes source rules when restoring a backup from the retired template model', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
     await pool.query(
       `insert into feishu_inventory_settings
-        (id, source_url, template_id, source_rules, revision, updated_by)
+        (id, source_url, source_rules, revision, updated_by)
        values ('singleton', 'https://example.feishu.cn/sheets/legacy-token',
-         'INV-IMPORT-TPL-AASTAR', '{"sheetProductMappings":{"土维艺":"SKU-001"}}'::jsonb,
+         '{"sheetProductMappings":{"土维艺":"SKU-001"}}'::jsonb,
          'legacy-settings-revision', 'USER-ADMIN')`,
     )
     const backup = await agent.post('/api/backups').send({}).expect(201)
@@ -2022,6 +1993,18 @@ describe('backup api', () => {
       tables: Record<string, Array<Record<string, unknown>>>
     }
     delete legacyPayload.tables.feishu_inventory_settings[0].source_rules
+    legacyPayload.tables.feishu_inventory_settings[0].template_id = 'INV-IMPORT-TPL-AASTAR'
+    legacyPayload.tables.inventory_import_templates = [{
+      id: 'INV-IMPORT-TPL-AASTAR',
+      total_row_policy: 'ignore',
+      sheet_product_mappings: { 土维艺: 'SKU-001', 紫维艺: 'SKU-002' },
+      ignored_sheet_names: ['说明'],
+      warehouse_column: 'B',
+      quantity_column: 'C',
+      data_start_row: 3,
+      quantity_unit: 'ton',
+      warehouse_mappings: { SHANGHAI: 'WH-001', DALIAN: 'WH-009' },
+    }]
     const imported = await agent
       .post('/api/backups/import')
       .attach('file', Buffer.from(JSON.stringify(legacyPayload)), 'before-embedded-source-rules.json')
@@ -2035,7 +2018,15 @@ describe('backup api', () => {
     await agent.post(`/api/backups/${imported.body.row.id}/restore`).send({ confirmation: '确认恢复' }).expect(200)
 
     expect((await pool.query("select revision, source_rules from feishu_inventory_settings where id = 'singleton'")).rows)
-      .toEqual([{ revision: 'legacy-settings-revision', source_rules: null }])
+      .toEqual([{
+        revision: 'legacy-settings-revision',
+        source_rules: {
+          totalRowPolicy: 'ignore',
+          sheetProductMappings: { 土维艺: 'SKU-001', 紫维艺: 'SKU-002' },
+          ignoredSheetNames: ['说明'],
+          warehouseMappings: { SHANGHAI: 'WH-001', DALIAN: 'WH-009' },
+        },
+      }])
   })
 
   it('rejects a backup missing weekly arrival facts instead of silently clearing them', async () => {
@@ -2052,31 +2043,21 @@ describe('backup api', () => {
     expect(response.body.message).toContain('备份不包含周度到货快照')
   })
 
-  it('preserves current templates when a backup with weekly tables omits template configuration', async () => {
+  it('preserves current catalog rows and ignores retired templates from an older backup', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
     const backup = await agent.post('/api/backups').send({}).expect(201)
     const legacyPayload = JSON.parse(await readFile(backup.body.row.filePath, 'utf8')) as {
       tables: Record<string, unknown[]>
     }
-    delete legacyPayload.tables.inventory_import_templates
+    legacyPayload.tables.inventory_import_templates = [{
+      id: 'INV-IMPORT-TPL-IGNORED',
+      name: '已退役模板',
+    }]
     delete legacyPayload.tables.product_units
     delete legacyPayload.tables.pending_product_specifications
     await agent.post('/api/product-units').send({ kind: 'package', name: '提' }).expect(201)
     await agent.post('/api/products').send({ id: 'PENDING-LEGACY-RESTORE', productName: '旧备份后维护的待配置产品', packageQuantity: 2, measureUnit: 'L', packageUnit: '瓶' }).expect(201)
-
-    await pool.query(
-      `insert into inventory_import_templates
-        (id, name, is_default, total_row_policy, sheet_product_mappings, warehouse_column,
-         quantity_column, data_start_row, quantity_unit, warehouse_mappings)
-       values ('INV-IMPORT-TPL-PRESERVED', '旧备份后维护的模板', false, 'ignore', $1, 'B', 'C', 3, 'ton', $2)`,
-      [JSON.stringify({ 土维艺: 'SKU-001' }), JSON.stringify({ SHANGHAI: 'WH-001' })],
-    )
-    await pool.query(
-      `insert into inventory_import_previews
-        (token_hash, actor_id, file_sha256, template_id, template_rule_digest, balance_date, expires_at)
-       values ('legacy-restore-preview', 'USER-ADMIN', 'file-sha', 'INV-IMPORT-TPL-PRESERVED', 'rule-digest', '2026-06-01', now() + interval '10 minutes')`,
-    )
     await agent
       .post('/api/products')
       .send({ id: 'SKU-LEGACY-TEMP', productCode: 'SKU-LEGACY-TEMP', productName: '待恢复删除产品', boxConversionRate: 10 })
@@ -2084,7 +2065,7 @@ describe('backup api', () => {
 
     const imported = await agent
       .post('/api/backups/import')
-      .attach('file', Buffer.from(JSON.stringify(legacyPayload)), 'schema-v3-before-templates.json')
+      .attach('file', Buffer.from(JSON.stringify(legacyPayload)), 'schema-v3-before-template-retirement.json')
       .expect(201)
 
     await agent.post(`/api/backups/${imported.body.row.id}/restore`).send({ confirmation: '确认恢复' }).expect(200)
@@ -2092,10 +2073,6 @@ describe('backup api', () => {
     expect((await pool.query("select id from products where id = 'SKU-LEGACY-TEMP'")).rowCount).toBe(0)
     expect((await pool.query("select name from product_units where kind = 'package' and name = '提'")).rows).toEqual([{ name: '提' }])
     expect((await pool.query("select lifecycle from pending_product_specifications where id = 'PENDING-LEGACY-RESTORE'")).rows).toEqual([{ lifecycle: 'pending' }])
-    expect((await pool.query("select id from inventory_import_templates where id = 'INV-IMPORT-TPL-PRESERVED'")).rows)
-      .toEqual([{ id: 'INV-IMPORT-TPL-PRESERVED' }])
-    expect((await pool.query("select token_hash from inventory_import_previews where token_hash = 'legacy-restore-preview'")).rowCount)
-      .toBe(0)
   })
 
   it('backs up and restores pending product specifications independently of operational products', async () => {

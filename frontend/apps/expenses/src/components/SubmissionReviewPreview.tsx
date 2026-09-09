@@ -1,0 +1,65 @@
+import { useCallback, useEffect, useState } from 'react'
+import { batchItemFileUrl, batchItemReadablePreviewUrl, type BatchItem } from '../api/client'
+import { InvoicePdfReview } from './InvoicePdfReview'
+
+type PreviewStatus = 'loading' | 'ready' | 'error'
+const EMPTY_ITEM_TYPES: string[] = []
+
+function previewKey(batchId: string, item: BatchItem) {
+  // Recognition and edits invalidate both readiness and highlights.
+  return JSON.stringify([batchId, item.id, item.updated_at, item.amount_cents, item.tax_amount_cents, item.classification_category, item.matched_item_type_keys])
+}
+
+function PreviewSlot({ active, batchId, infoBandText, item, onStatusChange }: {
+  active: boolean
+  batchId: string
+  infoBandText: string
+  item: BatchItem
+  onStatusChange: (status: PreviewStatus) => void
+}) {
+  const [status, setStatus] = useState<PreviewStatus>('loading')
+  useEffect(() => {
+    if (active) onStatusChange(status)
+  }, [active, onStatusChange, status])
+  return <div hidden={!active}>
+    {item.media_type.startsWith('image/') || (item.media_type === 'application/pdf' && item.matched_item_type_keys?.includes('铁路电子客票'))
+      ? <div className="submission-review__image-review"><img alt={`发票预览：${item.original_filename}`} onError={() => setStatus('error')} onLoad={() => setStatus('ready')} src={item.media_type === 'application/pdf' ? batchItemReadablePreviewUrl(batchId, item.id) : batchItemFileUrl(batchId, item.id)} /><div aria-label="PDF 下方信息栏" className="invoice-pdf-review__info-band"><strong>发票信息</strong><span>{infoBandText}</span></div></div>
+      : <InvoicePdfReview amountCents={item.amount_cents} category={item.classification_category} infoBandText={infoBandText} itemTypeKeys={item.matched_item_type_keys ?? EMPTY_ITEM_TYPES} onStatusChange={setStatus} readablePreviewUrl={(pageNumber) => batchItemReadablePreviewUrl(batchId, item.id, pageNumber)} taxAmountCents={item.tax_amount_cents} title={`发票预览：${item.original_filename}`} url={batchItemFileUrl(batchId, item.id)} />}
+  </div>
+}
+
+/** Modal-owned, bounded look-ahead; never preloads the whole batch. */
+export function SubmissionReviewPreview({ batchId, currentIndex, infoBandText, items, onStatusChange }: {
+  batchId: string
+  currentIndex: number
+  infoBandText: string
+  items: BatchItem[]
+  onStatusChange: (status: PreviewStatus) => void
+}) {
+  const currentItem = items[currentIndex]!
+  const currentKey = previewKey(batchId, currentItem)
+  const nextItem = items[currentIndex + 1]
+  const nextKey = nextItem ? previewKey(batchId, nextItem) : ''
+  const [preparedKeys, setPreparedKeys] = useState<string[]>([])
+  const [activeState, setActiveState] = useState({ key: '', status: 'loading' as PreviewStatus })
+  const handleStatusChange = useCallback((status: PreviewStatus) => {
+    setActiveState((previous) => previous.key === currentKey && previous.status === status ? previous : { key: currentKey, status })
+    onStatusChange(status)
+  }, [currentKey, onStatusChange])
+
+  useEffect(() => {
+    const ready = activeState.key === currentKey && activeState.status === 'ready'
+    setPreparedKeys((previous) => {
+      const adjacent = items.slice(Math.max(0, currentIndex - 1), currentIndex + 2).map((item) => previewKey(batchId, item))
+      const next = adjacent.filter((key) => key === currentKey || previous.includes(key) || (ready && key === nextKey))
+      return next.length === previous.length && next.every((key, index) => key === previous[index]) ? previous : next
+    })
+  }, [activeState, batchId, currentIndex, currentKey, items, nextKey])
+
+  return items.slice(Math.max(0, currentIndex - 1), currentIndex + 2).map((item) => {
+    const key = previewKey(batchId, item)
+    const active = key === currentKey
+    if (!active && !preparedKeys.includes(key)) return null
+    return <PreviewSlot active={active} batchId={batchId} infoBandText={active ? infoBandText : ''} item={item} key={key} onStatusChange={handleStatusChange} />
+  })
+}

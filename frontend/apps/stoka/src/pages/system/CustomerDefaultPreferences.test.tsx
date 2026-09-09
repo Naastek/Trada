@@ -98,6 +98,47 @@ describe('Customer workspace preferences', () => {
     expect(onUserPreferencesChange).toHaveBeenCalledWith(expect.objectContaining({ responsibleCustomerIds: ['CUST-002', 'CUST-001'] }))
   })
 
+  it('saves the default plan model from personal preferences and reports success', async () => {
+    const actor = userEvent.setup()
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === '/api/user-preferences/customer-directory') return response({ rows: directoryRows })
+      if (String(input) === '/api/user-preferences/default-plan-model') return response({ userId: 'USER-001', defaultPlanModel: 'daily_linear' })
+      return response({})
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const onUserPreferencesChange = vi.fn()
+    renderSettings({ ...self, defaultPlanModel: 'iso_week_linear' }, onUserPreferencesChange)
+
+    expect(screen.getByRole('combobox', { name: '默认计划口径' })).toHaveTextContent('周线性')
+    await actor.click(screen.getByRole('combobox', { name: '默认计划口径' }))
+    await actor.click(screen.getByRole('option', { name: '日线性' }))
+    await actor.click(screen.getByRole('button', { name: '保存默认口径' }))
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/user-preferences/default-plan-model', expect.objectContaining({
+      method: 'PUT', body: JSON.stringify({ planModel: 'daily_linear' }),
+    })))
+    expect(onUserPreferencesChange).toHaveBeenCalledWith(expect.objectContaining({ defaultPlanModel: 'daily_linear' }))
+    expect(screen.getByText('默认计划口径已保存。')).toBeInTheDocument()
+  })
+
+  it('keeps the selected default plan model editable after a failed save', async () => {
+    const actor = userEvent.setup()
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === '/api/user-preferences/customer-directory') return response({ rows: directoryRows })
+      if (String(input) === '/api/user-preferences/default-plan-model') return response({ message: '暂时无法保存默认口径' }, 500)
+      return response({})
+    }))
+    renderSettings({ ...self, defaultPlanModel: 'iso_week_linear' })
+
+    await actor.click(screen.getByRole('combobox', { name: '默认计划口径' }))
+    await actor.click(screen.getByRole('option', { name: '日线性' }))
+    await actor.click(screen.getByRole('button', { name: '保存默认口径' }))
+
+    expect(await screen.findByText('暂时无法保存默认口径')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '默认计划口径' })).toHaveTextContent('日线性')
+    expect(screen.getByRole('button', { name: '保存默认口径' })).toBeEnabled()
+  })
+
   it('shows every user to a non-admin without offering another user edit controls', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => response({ rows: directoryRows })))
     renderSettings()

@@ -3,7 +3,7 @@ import type { CurrentUser, Queryable } from '../../shared/types.js'
 import { assertCanAccessCustomer } from '../auth/permissions.js'
 import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
 import { logOperation } from '../operationLog/operationLogService.js'
-import { planningBufferPercent } from '../shared/inputValidation.js'
+import { planAmplificationPercent } from '../shared/inputValidation.js'
 import { assertPlanRevisionCanAdvance, listCustomerPlans } from './customerPlanService.js'
 
 export type PlanAmplificationChange = {
@@ -32,7 +32,7 @@ export function parsePlanAmplificationChanges(value: unknown): PlanAmplification
       || item.expectedRevision < 0 || item.expectedRevision >= 2_147_483_647) badRequest('计划版本不正确，请刷新后重试')
     return {
       planId: item.planId,
-      amplificationPct: planningBufferPercent(item.amplificationPct, '计划放大比例'),
+      amplificationPct: planAmplificationPercent(item.amplificationPct, '计划放大比例'),
       expectedRevision: item.expectedRevision,
     }
   }).sort((left, right) => left.planId.localeCompare(right.planId))

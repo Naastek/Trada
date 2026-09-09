@@ -156,13 +156,13 @@ async function seed(pool: DisposablePool, workbook: FeishuSheetsWorkbook): Promi
     (id, template_id, customer_id, warehouse_id, split_ratio_pct) values
     ('FI-DEMO-SPLIT-LINE-BITABLE', 'FI-DEMO-SPLIT-BITABLE', $1, $2, 100)`, [bitableCustomerId, bitableWarehouseId])
   await pool.query(`insert into inventories
-    (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, allocated_qty_ton, frozen_qty_ton, safety_stock_qty_ton, balance_date, update_source, status) values
-    ('FI-DEMO-INV-YELLOW', 'FI-DEMO-WH-HPSK', 'FI-DEMO-SKU-YELLOW', 80, 80, 0, 0, 0, $1, '本地示例旧库存', 'normal'),
-    ('FI-DEMO-INV-PURPLE', 'FI-DEMO-WH-HPSK', 'FI-DEMO-SKU-PURPLE', 20, 20, 0, 0, 0, $2, '本地示例旧库存', 'normal')`, [yellowOldDate, purpleOldDate])
+    (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, update_source, status) values
+    ('FI-DEMO-INV-YELLOW', 'FI-DEMO-WH-HPSK', 'FI-DEMO-SKU-YELLOW', 80, $1, '本地示例旧库存', 'normal'),
+    ('FI-DEMO-INV-PURPLE', 'FI-DEMO-WH-HPSK', 'FI-DEMO-SKU-PURPLE', 20, $2, '本地示例旧库存', 'normal')`, [yellowOldDate, purpleOldDate])
   await pool.query(`insert into warehouses (id, warehouse_code, warehouse_name, port_name, region, warehouse_type, status)
     values ('FI-DEMO-WH-OLD', 'FI-OLD', '辽宁大连仓（退役验收）', '大连', '测试', '港口大仓', 'active')`)
-  await pool.query(`insert into inventories (id, warehouse_id, product_id, on_hand_qty_ton, available_qty_ton, balance_date, update_source)
-    values ('FI-DEMO-LEGACY-DALIAN', 'FI-DEMO-WH-OLD', 'FI-DEMO-SKU-YELLOW', 320, 320, $1, 'demo_10ton_30delivery')`, [yellowOldDate])
+  await pool.query(`insert into inventories (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, update_source)
+    values ('FI-DEMO-LEGACY-DALIAN', 'FI-DEMO-WH-OLD', 'FI-DEMO-SKU-YELLOW', 320, $1, 'demo_10ton_30delivery')`, [yellowOldDate])
   // The same Stoka app credentials are synthetic fixture values. They exist only
   // in pg-mem so the connector's normal development configuration guard runs.
   await pool.query(`insert into feishu_bitable_settings
@@ -176,8 +176,8 @@ async function seed(pool: DisposablePool, workbook: FeishuSheetsWorkbook): Promi
     JSON.stringify(fixtureBitableMapping()),
   ])
   await pool.query(`insert into feishu_inventory_settings
-    (id, source_url, template_id, source_rules, revision, document_title, last_read_status, updated_by)
-    values ('default', $1, null, $2::jsonb, '1', $3, 'never', 'FI-DEMO-ADMIN')`, [
+    (id, source_url, source_rules, revision, document_title, last_read_status, updated_by)
+    values ('default', $1, $2::jsonb, '1', $3, 'never', 'FI-DEMO-ADMIN')`, [
     workbook.sourceUrl,
     JSON.stringify({
       totalRowPolicy: 'ignore',
@@ -359,6 +359,12 @@ if (verifyBitable) {
   assert(confirmation.body.snapshotId)
   const stockRows = await agent.get('/api/inventories').expect(200)
   assert.equal(stockRows.body.rows.length, 2)
+  for (const row of stockRows.body.rows) {
+    for (const key of ['available_qty_ton', 'allocated_qty_ton', 'frozen_qty_ton', 'safety_stock_qty_ton', 'expiry_date']) {
+      assert(!Object.hasOwn(row, key), `retired field leaked into inventory API: ${key}`)
+    }
+    assert(row.balance_date, 'source inventory date must remain available')
+  }
   assert(!stockRows.body.rows.some((row: { warehouse_id: string }) => row.warehouse_id === 'FI-DEMO-WH-OLD'))
   const matrix = await agent.get(`/api/inspection/full-matrix?from=${today()}&to=${addDays(today(), 6)}&productIds=FI-DEMO-SKU-YELLOW&warehouseIds=FI-DEMO-WH-OLD`).expect(200)
   assert.equal(matrix.body.rows[0].currentInventoryQtyTon, '0.000')

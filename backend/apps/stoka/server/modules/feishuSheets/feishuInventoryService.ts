@@ -69,9 +69,7 @@ async function lockContext(client: Queryable, context: Context, runtime: FeishuI
   }
   await lockWeeklySnapshot(client)
   await client.query('select id from feishu_inventory_settings where id = $1 for update', [context.settings.id])
-  if (context.legacyTemplateId) {
-    await client.query('select id from inventory_import_templates where id = $1 for update', [context.legacyTemplateId])
-  }
+
   // Stored credentials can be changed independently of the inventory settings.
   await client.query('select id from feishu_bitable_settings for update')
   const latest = await loadFeishuInventoryContext(client, runtime)
@@ -109,11 +107,11 @@ async function parsePreview(pool: Queryable, context: Context, workbook: FeishuS
   // inputs for collecting additional errors and can never authorize a token.
   const minDate = sources.map((s) => s.transitDate).sort()[0] ?? '2000-01-01'
   const inventory = await parseInventoryTemplateWorkbook(pool, prepared.buffer, {
-    templateId: context.template.id, balanceDate: minDate, sourceOnly: true,
+    balanceDate: minDate,
     sheetDates: Object.fromEntries(sources.map((s) => [s.sheetName, s.inventoryDate!])),
   }, context.template)
   const transit = await parseShipmentWorkbook(pool, prepared.buffer, {
-    templateId: context.template.id, snapshotDate: minDate, scheduleYear: sources[0]?.scheduleYear ?? 2000,
+    snapshotDate: minDate, scheduleYear: sources[0]?.scheduleYear ?? 2000,
   }, sources, context.template)
   errors.push(...inventory.errors.map((e) => ({ sheetName: e.sheetName ?? '', rowNumber: e.rowNumber, dataType: 'inventory' as const, message: e.message, sourceWarehouse: e.sourceWarehouseValue })))
   errors.push(...transit.errors.map((e) => ({ sheetName: e.sheetName, rowNumber: e.rowNumber, dataType: 'transit' as const, message: e.message })))
@@ -175,7 +173,7 @@ async function parsePreview(pool: Queryable, context: Context, workbook: FeishuS
   })
   const summary = { inventoryRows: inventoryRows.length, inventoryChangedRows: inventoryRows.filter((r) => r.status !== 'unchanged').length, inventoryZeroRows: inventoryRows.filter((r) => Number(r.quantityTon) === 0).length,
     transitRows: transitRows.length, transitTotalTon: sum(transitRows), inventoryTotalTon: sum(inventoryRows), removedTransitRows: removedTransitRows.length, removedInventoryRows: removedInventoryRows.length, errorCount: errors.length }
-  const response = { sourceTitle: workbook.title, sourceUrl: workbook.sourceUrl, readAt, expiresAt: null as string | null, sourceRevision: workbook.revision, templateName: context.template.name,
+  const response = { sourceTitle: workbook.title, sourceUrl: workbook.sourceUrl, readAt, expiresAt: null as string | null, sourceRevision: workbook.revision,
     summary, sheets, inventoryRows, transitRows, removedTransitRows, removedInventoryRows, errors }
   return { response, inventory, transit, adapterFileSha256: createHash('sha256').update(prepared.buffer).digest('hex'), currentId: current?.id ?? null, inventoryDigest: await stockState(pool) }
 }
@@ -243,7 +241,7 @@ async function persistConfirmedFeishuInventory(
   const priorIds = new Map(priorRows.rows.map((row) => [`${row.warehouse_id}|${row.product_id}`, row.id]))
   await client.query("update inventories set status = 'retired', updated_at = now() where status = 'normal'")
   for (const row of parsed.inventory.parsedRows) row.master.status = 'normal'
-  await persistParsedInventory(client, actorId, parsed.inventory, 'feishu_sheets', snapshotId)
+  await persistParsedInventory(client, actorId, parsed.inventory, snapshotId)
   const presentKeys = new Set(parsed.inventory.parsedRows.map((row) => `${row.master.warehouse_id}|${row.master.product_id}`))
   const warehouses = await client.query("select id from warehouses where status = 'active' order by id")
   // A complete mapped SKU sheet is also evidence of absent warehouses. Record
@@ -255,7 +253,6 @@ async function persistConfirmedFeishuInventory(
       await upsertInventory(client, actorId, {
         id: priorIds.get(`${warehouse.id}|${source.productId}`),
         warehouseId: warehouse.id, productId: source.productId, onHandQtyTon: 0,
-        allocatedQtyTon: 0, frozenQtyTon: 0, safetyStockQtyTon: 0,
         balanceDate: source.inventoryDate, updateSource: 'feishu_sheets_absent', sourceSnapshotId: snapshotId,
         snapshotReason: '本次完整飞书工作表中没有该仓库',
       }, { skipOperationLog: true, assumeInventoryBucketLocked: true })

@@ -17,11 +17,7 @@ function inventory(overrides: Partial<DatedInventoryInput> = {}): DatedInventory
     productId: 'SKU-A',
     productFamily: 'FAMILY-A',
     balanceDate: '2026-09-01',
-    availableQtyTon: 100,
-    onHandQtyTon: 115,
-    allocatedQtyTon: 10,
-    frozenQtyTon: 5,
-    safetyStockQtyTon: 0,
+    onHandQtyTon: 100,
     ...overrides,
   }
 }
@@ -48,7 +44,6 @@ function demand(overrides: Partial<DemandInput> = {}): DemandInput {
     acceptedProductIds: ['SKU-A'],
     demandDate: '2026-09-03',
     quantityTon: 10,
-    safetyStockRatio: 0,
     ...overrides,
   }
 }
@@ -110,7 +105,7 @@ describe('effective inventory baseline', () => {
       ],
     })
 
-    expect(result.inventories[0]).toMatchObject({ availableQtyTon: 80, onHandQtyTon: 95 })
+    expect(result.inventories[0]).toMatchObject({ projectedQtyTon: 80, onHandQtyTon: 100 })
     expect(result.shipments).toEqual([expect.objectContaining({ id: 'SHIP-TODAY', quantityTon: 5 })])
   })
 
@@ -118,9 +113,9 @@ describe('effective inventory baseline', () => {
     const result = replayEffectiveInventoryBaseline({
       runDate: '2026-09-04',
       inventories: [
-        inventory({ id: 'INV-A', availableQtyTon: 10, onHandQtyTon: 10, allocatedQtyTon: 0, frozenQtyTon: 0 }),
-        inventory({ id: 'INV-B', productId: 'SKU-B', availableQtyTon: 20, onHandQtyTon: 20, allocatedQtyTon: 0, frozenQtyTon: 0 }),
-        inventory({ id: 'INV-OTHER-WH', warehouseId: 'WH-B', availableQtyTon: 50, onHandQtyTon: 50, allocatedQtyTon: 0, frozenQtyTon: 0 }),
+        inventory({ id: 'INV-A', onHandQtyTon: 10 }),
+        inventory({ id: 'INV-B', productId: 'SKU-B', onHandQtyTon: 20 }),
+        inventory({ id: 'INV-OTHER-WH', warehouseId: 'WH-B', onHandQtyTon: 50 }),
       ],
       historicalOrders: [],
       historicalPlanDemands: [demand({
@@ -130,7 +125,7 @@ describe('effective inventory baseline', () => {
       shipments: [],
     })
 
-    expect(result.inventories.map((row) => [row.id, row.availableQtyTon])).toEqual([
+    expect(result.inventories.map((row) => [row.id, row.projectedQtyTon])).toEqual([
       ['INV-A', -15],
       ['INV-B', 20],
       ['INV-OTHER-WH', 50],
@@ -140,7 +135,7 @@ describe('effective inventory baseline', () => {
   it('carries a historical shortage forward so a later arrival offsets it exactly once', () => {
     const source = {
       runDate: '2026-09-04',
-      inventories: [inventory({ availableQtyTon: 10, onHandQtyTon: 10, allocatedQtyTon: 0, frozenQtyTon: 0 })],
+      inventories: [inventory({ onHandQtyTon: 10 })],
       historicalOrders: [order({ quantityTon: 20 })],
       historicalPlanDemands: [],
       shipments: [shipment({ expectedAvailableDate: '2026-09-03', quantityTon: 30 })],
@@ -149,7 +144,7 @@ describe('effective inventory baseline', () => {
     const first = replayEffectiveInventoryBaseline(source)
     const second = replayEffectiveInventoryBaseline(source)
 
-    expect(first.inventories[0].availableQtyTon).toBe(20)
+    expect(first.inventories[0].projectedQtyTon).toBe(20)
     expect(first.shipments).toEqual([])
     expect(second).toEqual(first)
     expect(source).toEqual(before)
@@ -202,22 +197,6 @@ describe('effective inventory baseline', () => {
     expect(downstream).toMatchObject({ allocations: [], shortages: [], replenishmentRequirements: [] })
   })
 
-  it('preserves a negative net physical balance until later events offset the debt', () => {
-    const result = replayEffectiveInventoryBaseline({
-      runDate: '2026-09-04',
-      inventories: [inventory({
-        onHandQtyTon: 5,
-        allocatedQtyTon: 8,
-        frozenQtyTon: 2,
-        availableQtyTon: -5,
-      })],
-      historicalOrders: [],
-      historicalPlanDemands: [],
-      shipments: [shipment({ expectedAvailableDate: '2026-09-03', quantityTon: 3 })],
-    })
-    expect(result.inventories[0]).toMatchObject({ availableQtyTon: -2, onHandQtyTon: 8 })
-  })
-
   it('replays ISO-week and daily plan models independently without consuming a substitute arrival', () => {
     const rows: PlanSupplyInputRow[] = ['fixed', 'flex'].map((customer) => ({
       splitId: `SPLIT-${customer}`,
@@ -238,8 +217,8 @@ describe('effective inventory baseline', () => {
       remainingEndDate: '2026-09-11',
     }))
     const inventories = [
-      inventory({ id: 'INV-A', balanceDate: '2026-09-07', availableQtyTon: 10, onHandQtyTon: 10, allocatedQtyTon: 0, frozenQtyTon: 0 }),
-      inventory({ id: 'INV-B', productId: 'SKU-B', balanceDate: '2026-09-07', availableQtyTon: 0, onHandQtyTon: 0, allocatedQtyTon: 0, frozenQtyTon: 0 }),
+      inventory({ id: 'INV-A', balanceDate: '2026-09-07', onHandQtyTon: 10 }),
+      inventory({ id: 'INV-B', productId: 'SKU-B', balanceDate: '2026-09-07', onHandQtyTon: 0 }),
     ]
     const arrival = shipment({ id: 'SHIP-B', productId: 'SKU-B', expectedAvailableDate: '2026-09-09', quantityTon: 20 })
     const clippedRows = clipPlanSupplyInputsAfterInventoryBalance(rows, inventories, '2026-09-10')
@@ -253,7 +232,6 @@ describe('effective inventory baseline', () => {
         acceptedProductIds: point.customerId === 'flex' ? ['SKU-A', 'SKU-B'] : ['SKU-A'],
         demandDate: point.demandDate,
         quantityTon: point.bufferedQtyTon,
-        safetyStockRatio: 0,
       }))
     const isoTimeline = timelineDemandsFor('iso_week_linear')
     const dailyTimeline = timelineDemandsFor('daily_linear')
@@ -266,10 +244,10 @@ describe('effective inventory baseline', () => {
       runDate: '2026-09-10', inventories, shipments: [arrival], historicalOrders: [],
       historicalPlanDemands: dailyTimeline.filter((demand) => demand.demandDate < '2026-09-10'),
     })
-    expect(isoBaseline.inventories.map((row) => [row.productId, row.availableQtyTon])).toEqual([
+    expect(isoBaseline.inventories.map((row) => [row.productId, row.projectedQtyTon])).toEqual([
       ['SKU-A', -70], ['SKU-B', 20],
     ])
-    expect(dailyBaseline.inventories.map((row) => [row.productId, row.availableQtyTon])).toEqual([
+    expect(dailyBaseline.inventories.map((row) => [row.productId, row.projectedQtyTon])).toEqual([
       ['SKU-A', -30], ['SKU-B', 20],
     ])
 

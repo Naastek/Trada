@@ -1168,13 +1168,6 @@ textarea {
   background: color-mix(in srgb, var(--color-surface) 96%, transparent);
 }
 
-.plan-model-popover__title {
-  color: var(--color-text-muted);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0;
-}
-
 .plan-model-popover__options {
   display: grid;
   gap: 4px;
@@ -1219,11 +1212,6 @@ textarea {
   justify-content: center;
 }
 
-.plan-model-option__heading small {
-  color: var(--color-text-muted);
-  font-size: 11px;
-}
-
 .plan-model-option__tooltip {
   color: var(--color-text-secondary);
   font-size: 12px;
@@ -1237,8 +1225,7 @@ textarea {
   color: color-mix(in srgb, var(--color-brand-contrast) 82%, transparent);
 }
 
-.plan-model-option--active .plan-model-option__heading,
-.plan-model-option--active .plan-model-option__heading small {
+.plan-model-option--active .plan-model-option__heading {
   color: var(--color-brand-contrast);
 }
 

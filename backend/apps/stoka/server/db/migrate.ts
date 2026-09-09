@@ -7,6 +7,10 @@ type MigrationJournal = {
   entries: Array<{ idx: number; tag: string }>
 }
 
+type SchemaMigrationOptions = {
+  maxMigrationIndex?: number
+}
+
 const migrationsDir = path.resolve(process.cwd(), 'drizzle')
 const migrationTable = 'schema_migrations'
 const initialRuntimeTables = [
@@ -86,6 +90,168 @@ function isPgMemPool(pool: Queryable): boolean {
   return (pool as { constructor?: { name?: string } }).constructor?.name === 'MemPg'
 }
 
+const retiredInventoryModelKey = 'stoka_inventory_model_v1'
+const retiredInventoryParameterKeys = [
+  'safety_stock_ratio',
+  'planning_buffer_pct',
+  'arrival_delay_days',
+  'customs_inspection_days',
+  'customs_days',
+  'ciq_days',
+  'port_to_warehouse_days',
+  'shipment_delay_warn_days',
+  'planning_horizon_days',
+  'safety_stock_days',
+  'shipment_delay_alert_days',
+  'inspection_delay_days',
+  'quota_period_granularity',
+  'snapshot_retention_days',
+  'production_days',
+  'ocean_days',
+  'use_business_days_for_clearance',
+] as const
+
+async function pgMemTableExists(pool: Queryable, tableName: string): Promise<boolean> {
+  const result = await pool.query<{ table_name: string }>(
+    `select table_name
+     from information_schema.tables
+     where table_schema = 'public' and table_name = $1`,
+    [tableName],
+  )
+  return result.rows.length > 0
+}
+
+async function pgMemColumnExists(
+  pool: Queryable,
+  tableName: string,
+  columnName: string,
+): Promise<boolean> {
+  const result = await pool.query<{ column_name: string }>(
+    `select column_name
+     from information_schema.columns
+     where table_schema = 'public' and table_name = $1 and column_name = $2`,
+    [tableName, columnName],
+  )
+  return result.rows.length > 0
+}
+
+async function archivePgMemRows(
+  pool: Queryable,
+  sourceTable: string,
+  idColumn: string,
+  rows?: Record<string, unknown>[],
+): Promise<void> {
+  if (!(await pgMemTableExists(pool, sourceTable))) return
+  const sourceRows = rows ?? (await pool.query<Record<string, unknown>>(
+    `select * from "${sourceTable}"`,
+  )).rows
+  for (const row of sourceRows) {
+    await pool.query(
+      `insert into retired_model_audit
+        (retirement_key, source_table, source_record_id, payload)
+       values ($1, $2, $3, $4::jsonb)
+       on conflict (retirement_key, source_table, source_record_id) do nothing`,
+      [retiredInventoryModelKey, sourceTable, String(row[idColumn]), JSON.stringify(row)],
+    )
+  }
+}
+
+async function applyPgMemRetiredInventoryModelArchive(pool: Queryable): Promise<void> {
+  if (await pgMemColumnExists(pool, 'inventories', 'available_qty_ton')) {
+    await archivePgMemRows(pool, 'inventories', 'id')
+  }
+  if (await pgMemColumnExists(pool, 'inventory_snapshots', 'allocated_qty_ton')) {
+    await archivePgMemRows(pool, 'inventory_snapshots', 'id')
+  }
+
+  if (
+    await pgMemTableExists(pool, 'feishu_inventory_settings')
+    && await pgMemColumnExists(pool, 'feishu_inventory_settings', 'template_id')
+  ) {
+    const settings = await pool.query<Record<string, unknown>>(
+      'select * from feishu_inventory_settings where template_id is not null',
+    )
+    for (const row of settings.rows) {
+      await pool.query(
+        `insert into retired_model_audit
+          (retirement_key, source_table, source_record_id, payload)
+         values ($1, 'feishu_inventory_settings.template_id', $2, $3::jsonb)
+         on conflict (retirement_key, source_table, source_record_id) do nothing`,
+        [retiredInventoryModelKey, String(row.id), JSON.stringify(row)],
+      )
+    }
+    if (await pgMemTableExists(pool, 'inventory_import_templates')) {
+      const templates = await pool.query<Record<string, unknown>>('select * from inventory_import_templates')
+      const templatesById = new Map(templates.rows.map((row) => [String(row.id), row]))
+      for (const setting of settings.rows) {
+        if (setting.source_rules !== null && setting.source_rules !== undefined) continue
+        const template = templatesById.get(String(setting.template_id))
+        if (
+          !template
+          || template.warehouse_column !== 'B'
+          || template.quantity_column !== 'C'
+          || Number(template.data_start_row) !== 3
+          || template.quantity_unit !== 'ton'
+        ) continue
+        await pool.query(
+          'update feishu_inventory_settings set source_rules = $2::jsonb where id = $1',
+          [
+            setting.id,
+            JSON.stringify({
+              totalRowPolicy: template.total_row_policy,
+              sheetProductMappings: template.sheet_product_mappings,
+              ignoredSheetNames: template.ignored_sheet_names,
+              warehouseMappings: template.warehouse_mappings,
+            }),
+          ],
+        )
+      }
+    }
+  }
+
+  await archivePgMemRows(pool, 'inventory_import_templates', 'id')
+  await archivePgMemRows(pool, 'inventory_import_previews', 'token_hash')
+  await archivePgMemRows(pool, 'shipment_schedule_previews', 'token_hash')
+  await archivePgMemRows(pool, 'feishu_inventory_previews', 'token_hash')
+
+  if (await pgMemTableExists(pool, 'parameters')) {
+    const retired = new Set<string>(retiredInventoryParameterKeys)
+    const rows = (await pool.query<Record<string, unknown>>('select * from parameters')).rows
+      .filter((row) => retired.has(String(row.key)))
+    await archivePgMemRows(pool, 'parameters', 'key', rows)
+    for (const key of retiredInventoryParameterKeys) {
+      await pool.query('delete from parameters where key = $1', [key])
+    }
+  }
+}
+
+async function applyPgMemRetiredPlanBufferArchive(pool: Queryable): Promise<void> {
+  if (await pgMemColumnExists(pool, 'customer_plans', 'planning_buffer_pct')) {
+    const rows = (await pool.query<Record<string, unknown>>('select * from customer_plans')).rows
+    for (const row of rows) {
+      await pool.query(
+        `insert into retired_model_audit
+          (retirement_key, source_table, source_record_id, payload)
+         values ('stoka_plan_buffer_model_v1', 'customer_plans.retired_buffer_fields', $1, $2::jsonb)
+         on conflict (retirement_key, source_table, source_record_id) do nothing`,
+        [String(row.id), JSON.stringify(row)],
+      )
+    }
+  }
+  if (await pgMemColumnExists(pool, 'customer_plan_splits', 'buffered_qty_ton')) {
+    const rows = (await pool.query<Record<string, unknown>>('select * from customer_plan_splits')).rows
+    for (const row of rows) {
+      await pool.query(
+        `insert into retired_model_audit
+          (retirement_key, source_table, source_record_id, payload)
+         values ('stoka_plan_buffer_model_v1', 'customer_plan_splits.retired_buffer_fields', $1, $2::jsonb)
+         on conflict (retirement_key, source_table, source_record_id) do nothing`,
+        [String(row.id), JSON.stringify(row)],
+      )
+    }
+  }
+}
+
 function isPgMemSkippedMigrationStatement(pool: Queryable, statement: string): boolean {
   return isPgMemPool(pool) && statement.includes('@pg-mem-skip')
 }
@@ -155,12 +321,18 @@ async function applyPgMemCompatibility(pool: Queryable): Promise<void> {
   `)
 }
 
-export async function applySchema(pool: Queryable = createPool()): Promise<void> {
+export async function applySchema(
+  pool: Queryable = createPool(),
+  options: SchemaMigrationOptions = {},
+): Promise<void> {
   await createMigrationTable(pool)
   const journal = await readMigrationJournal()
   const legacySchemaAlreadyPresent = await hasLegacyRuntimeSchema(pool)
+  const entries = [...journal.entries]
+    .filter((entry) => options.maxMigrationIndex === undefined || entry.idx <= options.maxMigrationIndex)
+    .sort((left, right) => left.idx - right.idx)
 
-  for (const entry of [...journal.entries].sort((left, right) => left.idx - right.idx)) {
+  for (const entry of entries) {
     const migrationName = `${entry.tag}.sql`
     const applied = await pool.query(`select 1 from ${migrationTable} where migration_name = $1`, [migrationName])
     if (applied.rowCount && applied.rowCount > 0) {
@@ -176,6 +348,14 @@ export async function applySchema(pool: Queryable = createPool()): Promise<void>
     await pool.query('begin')
     try {
       for (const statement of splitMigration(migrationSql)) {
+        if (isPgMemPool(pool) && statement.includes('@pg-mem-retired-inventory-model-archive')) {
+          await applyPgMemRetiredInventoryModelArchive(pool)
+          continue
+        }
+        if (isPgMemPool(pool) && statement.includes('@pg-mem-retired-plan-buffer-archive')) {
+          await applyPgMemRetiredPlanBufferArchive(pool)
+          continue
+        }
         if (isPgMemSkippedMigrationStatement(pool, statement)) {
           continue
         }

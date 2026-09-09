@@ -82,17 +82,6 @@ describe('demandOrderWorkspace', () => {
   it('summarizes current plans and near-term order coverage for one customer', () => {
     const data: AppData = {
       ...emptyData,
-      planSplitTemplates: [{
-        id: 'TPL-001',
-        customerId: 'CUST-001',
-        templateName: '默认模板',
-        seasonLabel: null,
-        status: 'active',
-        createdBy: null,
-        createdAt: '2026-05-01T08:00:00.000Z',
-        updatedAt: '2026-05-01T08:00:00.000Z',
-        lines: [],
-      }],
       customerPlans: [
         {
           id: 'PLAN-001',
@@ -102,9 +91,6 @@ describe('demandOrderWorkspace', () => {
           planEndDate: '2026-05-31',
           totalQtyTon: '50.000',
           totalBoxQty: 5000,
-          planningBufferPct: '120',
-          totalBufferedQtyTon: '60.000',
-          totalBufferExtraQtyTon: '10.000',
           source: 'manual',
           status: 'confirmed',
           createdBy: null,
@@ -121,9 +107,6 @@ describe('demandOrderWorkspace', () => {
           planEndDate: '2026-04-30',
           totalQtyTon: '20.000',
           totalBoxQty: 2000,
-          planningBufferPct: '120',
-          totalBufferedQtyTon: '24.000',
-          totalBufferExtraQtyTon: '4.000',
           source: 'manual',
           status: 'confirmed',
           createdBy: null,
@@ -186,7 +169,6 @@ describe('demandOrderWorkspace', () => {
       nearTermOrderCount: 1,
       riskCount: 1,
       riskShortageQtyTon: 4,
-      templateCount: 1,
       weekCount: 1,
       weekQtyTon: 12,
     })

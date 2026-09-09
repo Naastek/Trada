@@ -1,19 +1,3 @@
-export type InventoryImportTemplate = {
-  id: string
-  name: string
-  isDefault: boolean
-  totalRowPolicy: 'ignore' | 'include'
-  sheetProductMappings: Record<string, string>
-  ignoredSheetNames: string[]
-  warehouseColumn: string
-  quantityColumn: string
-  dataStartRow: number
-  quantityUnit: 'ton' | 'kilogram'
-  warehouseMappings: Record<string, string | null>
-}
-
-export type InventoryImportTemplateDraft = Omit<InventoryImportTemplate, 'id'>
-
 export type FeishuInventorySourceRules = {
   totalRowPolicy: 'ignore' | 'include'
   sheetProductMappings: Record<string, string>
@@ -62,7 +46,6 @@ export type FeishuInventoryPreview = {
   readAt: string
   expiresAt: string | null
   sourceRevision: number
-  templateName: string
   summary: {
     inventoryRows: number
     inventoryChangedRows: number
