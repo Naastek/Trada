@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import test from 'node:test'
 
 import { evaluateDependencyBoundaries, isIgnoredRelativePath } from './check-boundaries.mjs'
+import { copyWorkspaceManifests } from './ops/verify-seal-production-layout.mjs'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 
@@ -533,6 +534,32 @@ test('build-only Vite and tsx packages are not production runtime dependencies',
     ))
     assert.equal(backendManifest.dependencies?.tsx, undefined, `${app.key} must not ship tsx in the compiled runtime`)
     assert.match(backendManifest.devDependencies?.tsx ?? '', /^\^4\./)
+  }
+})
+
+test('Seal production layout copies declared workspaces without retired parent directories', async () => {
+  const fixtureRoot = await mkdtemp(path.join(os.tmpdir(), 'trada-seal-workspaces-'))
+  const sourceRoot = path.join(fixtureRoot, 'source')
+  const layoutRoot = path.join(fixtureRoot, 'production')
+  const workspaces = ['frontend/apps/*', 'backend/apps/*', 'packages/*', 'trada/foundation/*', 'trada/design-system']
+  const packages = ['frontend/apps/seal', 'backend/apps/seal', 'packages/document-text', 'trada/foundation/shared', 'trada/foundation/contracts', 'trada/foundation/backend-kit', 'trada/design-system']
+  try {
+    await writeFixtureFile(sourceRoot, 'package.json', JSON.stringify({ private: true, workspaces }))
+    await writeFixtureFile(sourceRoot, 'package-lock.json', JSON.stringify({ lockfileVersion: 3 }))
+    for (const workspace of packages) {
+      await writeFixtureFile(sourceRoot, `${workspace}/package.json`, JSON.stringify({ name: workspace }))
+    }
+    copyWorkspaceManifests(layoutRoot, sourceRoot)
+    for (const workspace of packages) {
+      assert.equal(
+        await readFile(path.join(layoutRoot, workspace, 'package.json'), 'utf8'),
+        await readFile(path.join(sourceRoot, workspace, 'package.json'), 'utf8'),
+      )
+    }
+    assert.deepEqual(JSON.parse(await readFile(path.join(layoutRoot, 'package.json'), 'utf8')).workspaces, workspaces)
+    assert.equal(await readFile(path.join(layoutRoot, 'package-lock.json'), 'utf8'), await readFile(path.join(sourceRoot, 'package-lock.json'), 'utf8'))
+  } finally {
+    await rm(fixtureRoot, { recursive: true, force: true })
   }
 })
 

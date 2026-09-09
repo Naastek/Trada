@@ -8,6 +8,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
 } from 'node:fs'
@@ -17,23 +18,29 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..')
-const workspaceParents = ['frontend/apps', 'frontend/packages', 'backend/apps', 'packages']
 
 function copyFileIntoLayout(source, destination) {
   mkdirSync(path.dirname(destination), { recursive: true })
   copyFileSync(source, destination)
 }
 
-function copyWorkspaceManifests(layoutRoot) {
-  copyFileIntoLayout(path.join(repoRoot, 'package.json'), path.join(layoutRoot, 'package.json'))
-  copyFileIntoLayout(path.join(repoRoot, 'package-lock.json'), path.join(layoutRoot, 'package-lock.json'))
+export function copyWorkspaceManifests(layoutRoot, sourceRoot = repoRoot) {
+  copyFileIntoLayout(path.join(sourceRoot, 'package.json'), path.join(layoutRoot, 'package.json'))
+  copyFileIntoLayout(path.join(sourceRoot, 'package-lock.json'), path.join(layoutRoot, 'package-lock.json'))
 
-  for (const parent of workspaceParents) {
-    const sourceParent = path.join(repoRoot, parent)
+  const { workspaces } = JSON.parse(readFileSync(path.join(sourceRoot, 'package.json'), 'utf8'))
+  for (const workspace of workspaces) {
+    if (!workspace.endsWith('/*')) {
+      copyFileIntoLayout(
+        path.join(sourceRoot, workspace, 'package.json'),
+        path.join(layoutRoot, workspace, 'package.json'),
+      )
+      continue
+    }
+    const parent = workspace.slice(0, -2)
+    const sourceParent = path.join(sourceRoot, parent)
     for (const entry of readdirSync(sourceParent, { withFileTypes: true })) {
-      if (!entry.isDirectory()) {
-        continue
-      }
+      if (!entry.isDirectory()) continue
       const manifest = path.join(sourceParent, entry.name, 'package.json')
       if (existsSync(manifest)) {
         copyFileIntoLayout(manifest, path.join(layoutRoot, parent, entry.name, 'package.json'))
