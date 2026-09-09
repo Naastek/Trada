@@ -9,8 +9,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { createApp } from './createApp.js'
 import { createRepository, type Repository } from './repository.js'
+import { createTestServerRegistry } from './testServer.js'
 
 describe('Seal case deletion', () => {
+  const testServers = createTestServerRegistry()
   let runtimeDir = ''
   let repository: Repository
 
@@ -27,6 +29,7 @@ describe('Seal case deletion', () => {
   })
 
   afterEach(async () => {
+    await testServers.closeAll()
     repository.close()
     await rm(runtimeDir, { force: true, recursive: true })
   })
@@ -35,11 +38,11 @@ describe('Seal case deletion', () => {
     const pdf = await PDFDocument.create()
     pdf.addPage([595.28, 841.89])
     const pdfBytes = Buffer.from(await pdf.save())
-    const app = createApp(repository, {
+    const app = await testServers.listen(createApp(repository, {
       authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
       pdfConverter: async (input) => input,
       pdfRenderer: async () => Buffer.from('%PDF-1.4 sealed'),
-    })
+    }))
     const agent = request.agent(app)
 
     const draft = await agent

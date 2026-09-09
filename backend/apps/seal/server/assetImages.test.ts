@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from './createApp.js'
 import { ASSET_IMAGE_MAX_SIDE_PX, createRepository, normalizeAssetImage, type Repository } from './repository.js'
 import { recompressAssets } from './scripts/recompressAssets.js'
+import { createTestServerRegistry } from './testServer.js'
 
 function stampSvg(width: number, height: number) {
   return Buffer.from(`
@@ -73,6 +74,7 @@ async function tableColumns(sqlitePath: string, table: string) {
 }
 
 describe('Seal asset image handling', () => {
+  const testServers = createTestServerRegistry()
   let runtimeDir = ''
   let repository: Repository
   let sqlitePath = ''
@@ -90,6 +92,7 @@ describe('Seal asset image handling', () => {
   })
 
   afterEach(async () => {
+    await testServers.closeAll()
     repository.close()
     await rm(runtimeDir, { force: true, recursive: true })
   })
@@ -142,9 +145,9 @@ describe('Seal asset image handling', () => {
   })
 
   it('returns 304 without image bytes when If-None-Match matches the asset ETag', async () => {
-    const app = createApp(repository, {
+    const app = await testServers.listen(createApp(repository, {
       authOverride: { authUserId: 'auth-user-1', displayName: 'Operator', username: 'operator' },
-    })
+    }))
     const agent = request.agent(app)
     const image = await sharp(stampSvg(320, 180)).png().toBuffer()
     const created = await agent
@@ -179,9 +182,9 @@ describe('Seal asset image handling', () => {
       role: 'admin',
       actor: { authUserId: 'test-admin', displayName: 'Test Admin', username: 'test-admin' },
     })
-    const app = createApp(repository, {
+    const app = await testServers.listen(createApp(repository, {
       authOverride: { authUserId: 'auth-user-1', displayName: 'Operator', username: 'operator' },
-    })
+    }))
     const agent = request.agent(app)
     const image = await sharp(stampSvg(400, 200)).png().toBuffer()
     await agent

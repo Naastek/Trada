@@ -9,10 +9,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from './createApp.js'
 import { roleFromDatabase } from './permissions.js'
 import { createRepository, type Repository } from './repository.js'
+import { createTestServerRegistry } from './testServer.js'
 
 const INTERNAL_TOKEN = 'internal-secret'
 
 describe('Seal PassAuth business permissions', () => {
+  const testServers = createTestServerRegistry()
   let runtimeDir = ''
   let sqlitePath = ''
   let repository: Repository
@@ -31,19 +33,20 @@ describe('Seal PassAuth business permissions', () => {
   })
 
   afterEach(async () => {
+    await testServers.closeAll()
     repository.close()
     await rm(runtimeDir, { force: true, recursive: true })
   })
 
   function appWithOperator() {
-    return createApp(repository, {
+    return testServers.listen(createApp(repository, {
       authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
       internalPlatformToken: INTERNAL_TOKEN,
-    })
+    }))
   }
 
   it('returns the Seal permission catalog and resolves role defaults plus allow/deny overrides', async () => {
-    const app = appWithOperator()
+    const app = await appWithOperator()
 
     const initial = await request(app)
       .get('/internal/platform/users/auth-user-1/permissions')
@@ -105,7 +108,7 @@ describe('Seal PassAuth business permissions', () => {
   })
 
   it('exposes the PassAuth business-permissions endpoint with the permission state', async () => {
-    const app = appWithOperator()
+    const app = await appWithOperator()
 
     const response = await request(app)
       .get('/internal/platform/users/auth-user-1/business-permissions')
@@ -132,7 +135,7 @@ describe('Seal PassAuth business permissions', () => {
     db.prepare("update seal_profiles set role = 'viewer' where auth_user_id = 'auth-user-1'").run()
     db.close()
 
-    const app = appWithOperator()
+    const app = await appWithOperator()
     const response = await request(app)
       .get('/internal/platform/users/auth-user-1/permissions')
       .set('X-Trada-Internal-Token', INTERNAL_TOKEN)
@@ -153,7 +156,7 @@ describe('Seal PassAuth business permissions', () => {
   })
 
   it('locks platform administrators to the effective Seal administrator role', async () => {
-    const app = appWithOperator()
+    const app = await appWithOperator()
 
     const response = await request(app)
       .get('/internal/platform/users/auth-user-1/permissions')
@@ -196,7 +199,7 @@ describe('Seal PassAuth business permissions', () => {
   })
 
   it('updates the local Seal role through the PassAuth-facing setter and audits the change', async () => {
-    const app = appWithOperator()
+    const app = await appWithOperator()
 
     const response = await request(app)
       .put('/internal/platform/users/auth-user-1/role')
@@ -227,7 +230,7 @@ describe('Seal PassAuth business permissions', () => {
   })
 
   it('disables and restores an ordinary Seal profile through the PassAuth-facing setter', async () => {
-    const app = appWithOperator()
+    const app = await appWithOperator()
 
     const disabled = await request(app)
       .put('/internal/platform/users/auth-user-1/status')
@@ -275,7 +278,7 @@ describe('Seal PassAuth business permissions', () => {
   })
 
   it('validates Seal status updates and locks platform administrators to active', async () => {
-    const app = appWithOperator()
+    const app = await appWithOperator()
 
     await request(app)
       .put('/internal/platform/users/auth-user-1/status')
@@ -304,7 +307,7 @@ describe('Seal PassAuth business permissions', () => {
   })
 
   it('enforces effective permissions on Seal API routes', async () => {
-    const app = appWithOperator()
+    const app = await appWithOperator()
 
     await request(app)
       .put('/internal/platform/users/auth-user-1/permission-overrides')
@@ -322,7 +325,7 @@ describe('Seal PassAuth business permissions', () => {
   })
 
   it('requires the search permission only when the cases endpoint is queried', async () => {
-    const app = appWithOperator()
+    const app = await appWithOperator()
 
     await request(app)
       .post('/api/cases')
@@ -349,7 +352,7 @@ describe('Seal PassAuth business permissions', () => {
   })
 
   it('protects audit log reads with the effective audit permission', async () => {
-    const app = appWithOperator()
+    const app = await appWithOperator()
 
     await request(app)
       .post('/api/cases')
@@ -388,7 +391,7 @@ describe('Seal PassAuth business permissions', () => {
     db.close()
     let isPlatformAdmin = false
 
-    const app = createApp(repository, {
+    const app = await testServers.listen(createApp(repository, {
       internalPlatformToken: INTERNAL_TOKEN,
       platformAuthMode: 'required',
       verifyPlatformAccess: async () => ({
@@ -399,7 +402,7 @@ describe('Seal PassAuth business permissions', () => {
         moduleKey: 'seal',
       }),
       listTransferUsers: async () => [],
-    })
+    }))
 
     await request(app)
       .get('/api/bootstrap')
@@ -436,7 +439,7 @@ describe('Seal PassAuth business permissions', () => {
   })
 
   it('keeps role and overrides intact when schema initialization and profile provisioning re-run', async () => {
-    let app = appWithOperator()
+    let app = await appWithOperator()
     await request(app)
       .put('/internal/platform/users/auth-user-1/role')
       .set('X-Trada-Internal-Token', INTERNAL_TOKEN)
@@ -466,7 +469,7 @@ describe('Seal PassAuth business permissions', () => {
       username: 'operator-renamed',
       displayName: 'Operator Renamed',
     })
-    app = appWithOperator()
+    app = await appWithOperator()
 
     const response = await request(app)
       .get('/internal/platform/users/auth-user-1/permissions')

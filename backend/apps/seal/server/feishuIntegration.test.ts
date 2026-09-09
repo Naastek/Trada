@@ -12,6 +12,7 @@ import { createPdfConverter } from './documentConverter.js'
 import { createFeishuApiClient, FeishuApprovalImporter, type FeishuApiClient, type FeishuConnectionConfig } from './feishuIntegration.js'
 import { createRepository, type Repository, type SealActor } from './repository.js'
 import { createFeishuStore, type FeishuStore } from './feishuStore.js'
+import { createTestServerRegistry } from './testServer.js'
 
 const pngBytes = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAHUlEQVQ4jWM4IiLynxLMMGrA/9EwEBkNA5FhEQYAPfvrEFFuGbUAAAAASUVORK5CYII=',
@@ -147,10 +148,15 @@ it('uses the Feishu download response filename when attachment metadata omits it
 })
 
 describe('Feishu approval importer', () => {
+  const testServers = createTestServerRegistry()
   let runtimeDir = ''
   let repository: Repository
   let admin: SealActor
   let store: FeishuStore
+
+  function createTestApp(...args: Parameters<typeof createApp>) {
+    return testServers.listen(createApp(...args))
+  }
 
   beforeEach(async () => {
     runtimeDir = await mkdtemp(join(tmpdir(), 'seal-feishu-integration-'))
@@ -163,6 +169,7 @@ describe('Feishu approval importer', () => {
   })
 
   afterEach(async () => {
+    await testServers.closeAll()
     store.close()
     repository.close()
     await rm(runtimeDir, { force: true, recursive: true })
@@ -548,12 +555,12 @@ describe('Feishu approval importer', () => {
       authUserId: 'operator-2', username: 'other', displayName: '其他人',
     })).toEqual([])
 
-    const ownerApp = createApp(repository, {
+    const ownerApp = await createTestApp(repository, {
       allowManualCases: false,
       authOverride: { authUserId: 'operator-1', username: 'operator', displayName: '经办人' },
       feishuImporter: importer,
     })
-    const otherApp = createApp(repository, {
+    const otherApp = await createTestApp(repository, {
       allowManualCases: false,
       authOverride: { authUserId: 'operator-2', username: 'other', displayName: '其他人' },
       feishuImporter: importer,

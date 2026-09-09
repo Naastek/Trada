@@ -11,6 +11,7 @@ import { createApp } from './createApp.js'
 import { createPdfConverter } from './documentConverter.js'
 import { createRepository, type Repository, type SealActor } from './repository.js'
 import { createFeishuStore, type FeishuStore } from './feishuStore.js'
+import { createTestServerRegistry } from './testServer.js'
 
 const pngBytes = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAHUlEQVQ4jWM4IiLynxLMMGrA/9EwEBkNA5FhEQYAPfvrEFFuGbUAAAAASUVORK5CYII=',
@@ -18,11 +19,16 @@ const pngBytes = Buffer.from(
 )
 
 describe('Feishu approval imports', () => {
+  const testServers = createTestServerRegistry()
   let runtimeDir = ''
   let repository: Repository
   let store: FeishuStore
   let admin: SealActor
   let operator: SealActor
+
+  function createTestApp(...args: Parameters<typeof createApp>) {
+    return testServers.listen(createApp(...args))
+  }
 
   beforeEach(async () => {
     runtimeDir = await mkdtemp(join(tmpdir(), 'seal-feishu-'))
@@ -39,6 +45,7 @@ describe('Feishu approval imports', () => {
   })
 
   afterEach(async () => {
+    await testServers.closeAll()
     store.close()
     repository.close()
     await rm(runtimeDir, { force: true, recursive: true })
@@ -582,9 +589,9 @@ describe('Feishu approval imports', () => {
     await expect(access(importedRecord!.normalizedPdfPath)).resolves.toBeUndefined()
     await expect(access(importedRecord!.previewPdfPath)).resolves.toBeUndefined()
 
-    const otherApp = createApp(repository, { allowManualCases: false, authOverride: other })
+    const otherApp = await createTestApp(repository, { allowManualCases: false, authOverride: other })
     await request(otherApp).delete(`/api/cases/${caseId}`).expect(403, { message: '无权访问该用印记录' })
-    const ownerApp = createApp(repository, { allowManualCases: false, authOverride: operator })
+    const ownerApp = await createTestApp(repository, { allowManualCases: false, authOverride: operator })
     await request(ownerApp).delete(`/api/cases/${caseId}`).expect(409, {
       message: '飞书待办不能彻底删除，请使用关闭并保留文字记录',
     })
@@ -655,17 +662,17 @@ describe('Feishu approval imports', () => {
     await expect(access(record.normalizedPdfPath)).resolves.toBeUndefined()
     await expect(access(record.previewPdfPath)).resolves.toBeUndefined()
 
-    const collaboratorApp = createApp(repository, { allowManualCases: false, authOverride: collaborator })
+    const collaboratorApp = await createTestApp(repository, { allowManualCases: false, authOverride: collaborator })
     await request(collaboratorApp).post(`/api/cases/${record.id}/close`).expect(403, {
       message: '只有待办当前负责人或 Seal 管理员可以关闭该用印任务',
     })
 
-    const adminApp = createApp(repository, { allowManualCases: false, authOverride: admin })
+    const adminApp = await createTestApp(repository, { allowManualCases: false, authOverride: admin })
     await request(adminApp).post(`/api/cases/${record.id}/close`).expect(409, {
       message: '多附件飞书批次不能单独关闭，请先完成并批量归档',
     })
 
-    const ownerApp = createApp(repository, { allowManualCases: false, authOverride: operator })
+    const ownerApp = await createTestApp(repository, { allowManualCases: false, authOverride: operator })
     await request(ownerApp).post(`/api/cases/${imported.cases[1].id}/close`).expect(409)
     expect(repository.getCase(record.id)).toEqual(expect.objectContaining({ status: 'ready', sourceFilePath: record.sourceFilePath }))
     expect(repository.getCase(imported.cases[1].id)).toEqual(expect.objectContaining({ status: 'ready' }))
@@ -766,25 +773,25 @@ describe('Feishu approval imports', () => {
     })
     const caseId = imported.cases[0].id
     const colleague: SealActor = { authUserId: 'operator-2', username: 'colleague', displayName: '同事' }
-    const colleagueApp = createApp(repository, { allowManualCases: false, authOverride: colleague })
+    const colleagueApp = await createTestApp(repository, { allowManualCases: false, authOverride: colleague })
     const eligibleUsers = [
       { authUserId: 'operator-1', displayName: '经办人', isPlatformAdmin: false },
       { authUserId: 'operator-2', displayName: '同事', isPlatformAdmin: false },
       { authUserId: 'admin-1', displayName: '管理员', isPlatformAdmin: false },
       { authUserId: 'platform-admin-1', displayName: '平台管理员', isPlatformAdmin: true },
     ]
-    const ownerApp = createApp(repository, {
+    const ownerApp = await createTestApp(repository, {
       allowManualCases: false,
       authOverride: operator,
       listTransferUsers: async () => eligibleUsers,
     })
-    const adminApp = createApp(repository, {
+    const adminApp = await createTestApp(repository, {
       allowManualCases: false,
       authOverride: admin,
       listTransferUsers: async () => eligibleUsers,
     })
 
-    const revokedGrantApp = createApp(repository, {
+    const revokedGrantApp = await createTestApp(repository, {
       allowManualCases: false,
       authOverride: operator,
       listTransferUsers: async () => eligibleUsers.filter((user) => user.authUserId !== 'operator-2'),
