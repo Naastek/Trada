@@ -16,7 +16,8 @@
   left: var(--table-pinned-offset);
   z-index: 3;
   background: var(--color-surface);
-  box-shadow: 1px 0 0 var(--color-border-medium), 8px 0 10px -10px color-mix(in srgb, var(--color-heading) 72%, transparent);
+  border-right: 1px solid var(--color-border-medium);
+  box-shadow: none;
 }
 
 .data-table thead .data-table-column--pinned {
@@ -54,15 +55,35 @@
   z-index: 6;
 }
 
+/* Keep the resize hit area at the real cell boundary, outside the title /
+   filter grid. This also serves plain pivot headers without filter controls. */
+.table-header-title-row.table-header-title-row--resizable {
+  gap: 2px;
+}
+
+.table-header-title-row--resizable > .table-header-title,
+.data-table-column--resizable > .table-header-title {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.table-header-title-row--resizable > .table-header-title > span:first-child {
+  min-width: 0;
+}
+
 .data-table-column-resize-handle {
-  align-self: stretch;
-  width: 10px;
-  min-width: 10px;
-  margin: -7px -8px -7px 2px;
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 8px;
+  min-width: 8px;
+  margin: 0;
   padding: 0;
   border: 0;
   border-radius: 0;
-  background: linear-gradient(90deg, transparent 42%, var(--color-border-medium) 42%, var(--color-border-medium) 58%, transparent 58%);
+  background: linear-gradient(90deg, transparent calc(100% - 1px), var(--color-border-medium) calc(100% - 1px));
   cursor: col-resize;
 }
 

@@ -626,7 +626,7 @@ export function DataTable({
                 const filterMenuId = `${tableId}-${column.key}-filter-menu`
                 const isFilterOpen = openFilterKey === column.key
                 const filterButtonLabel = column.filterActive ? `${column.title}筛选，已筛选` : `${column.title}筛选`
-                const headerClassName = tableControlsEnabled
+                const headerClassName = tableControlsEnabled || onColumnResize
                   ? [
                     'table-control-head',
                     isFilterOpen ? 'table-control-head--filter-open' : undefined,
@@ -640,14 +640,14 @@ export function DataTable({
                 return (
                   <th
                     aria-colindex={entry.sourceIndex + 1}
-                    className={[headerClassName, entry.pinnedOffset !== undefined ? 'data-table-column--pinned' : undefined].filter(Boolean).join(' ')}
+                    className={[headerClassName, onColumnResize ? 'data-table-column--resizable' : undefined, entry.pinnedOffset !== undefined ? 'data-table-column--pinned' : undefined].filter(Boolean).join(' ')}
                     key={column.key}
                     scope="col"
                     style={pinnedStyle(entry)}
                   >
                     {tableControlsEnabled ? (
                       <div className="table-header-control">
-                        <div className="table-header-title-row">
+                        <div className={`table-header-title-row${onColumnResize ? ' table-header-title-row--resizable' : ''}`}>
                           {column.sortField ? (
                             <button
                               aria-label={activeSort ? `${column.title}${activeSort.direction === 'asc' ? '↑' : '↓'}` : undefined}
@@ -669,7 +669,6 @@ export function DataTable({
                           ) : (
                             <span className="table-header-title">{column.titleContent ?? column.title}</span>
                           )}
-                          {renderResizeHandle(column, entry.pixelWidth)}
                           {column.filterControl ? (
                             <button
                               aria-controls={filterMenuId}
@@ -690,7 +689,8 @@ export function DataTable({
                           )}
                         </div>
                       </div>
-                    ) : <><span className="table-header-title">{column.titleContent ?? column.title}</span>{renderResizeHandle(column, entry.pixelWidth)}</>}
+                    ) : <span className="table-header-title">{column.titleContent ?? column.title}</span>}
+                    {renderResizeHandle(column, entry.pixelWidth)}
                   </th>
                 )
               })}

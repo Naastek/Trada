@@ -921,7 +921,11 @@ describe('FullMatrixPage', () => {
         card.className = `full-matrix-cell full-matrix-cell--${status}`
         expect(getComputedStyle(card).gridTemplateColumns, status).toBe('minmax(0, 1fr)')
         const ending = card.querySelector('.full-matrix-cell__ending')!
-        expect(getComputedStyle(ending).flexWrap, status).toBe('wrap')
+        expect(getComputedStyle(ending).display, status).toBe('grid')
+        expect(getComputedStyle(ending).alignSelf, status).toBe('stretch')
+        expect(getComputedStyle(ending).gridTemplateRows, status).toBe('auto minmax(22px, auto)')
+        expect(ending.querySelector('.full-matrix-cell__ending-label > i')).not.toBeNull()
+        expect(ending.querySelector('.formula-value__content > i')).toBeNull()
         expect(getComputedStyle(ending.firstElementChild!).whiteSpace, status).toBe('nowrap')
         const number = ending.querySelector('.formula-value__content > span')!
         expect(number).toHaveTextContent('-1,777.766')

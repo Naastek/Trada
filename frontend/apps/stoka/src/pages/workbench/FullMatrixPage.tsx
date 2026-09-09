@@ -1224,10 +1224,12 @@ export function FullMatrixPage({
                               )}
                             </span>
                             <span className="full-matrix-cell__row full-matrix-cell__ending">
-                              <span>{isRecordedInventoryBalance ? '日终实绩' : '期末'}</span>
+                              <span className="full-matrix-cell__ending-label">
+                                {isRecordedInventoryBalance ? '日终实绩' : '期末'}
+                                <i aria-label={balanceDelta.label}>{balanceDelta.icon}</i>
+                              </span>
                               <FormulaValue label={endingBalanceLabel} formula={fullMatrixFormula.ending} className={balanceQty < 0 ? 'full-matrix-cell__num--neg' : undefined}>
                                 <span>{projectedBalanceLabel}</span>
-                                <i aria-label={balanceDelta.label}>{balanceDelta.icon}</i>
                               </FormulaValue>
                             </span>
                           </button>
