@@ -11,13 +11,13 @@ frontend/apps/platform   PassAuth React/Vite web package
 frontend/apps/formdesk   FormDesk React/Vite web package
 frontend/apps/stoka      Stoka React/Vite web package
 frontend/apps/seal       Seal React/Vite web package
-frontend/packages/ui     shared frontend UI package
+trada/design-system     shared frontend UI package
 backend/apps/platform    PassAuth Express API package
 backend/apps/formdesk    FormDesk Express API package
 backend/apps/stoka       Stoka Express API/Postgres package
 backend/apps/seal        Seal Express API package
-packages/shared          pure shared module access/runtime topology helpers
-packages/contracts       pure contract package
+trada/foundation/shared          pure shared module access/runtime topology helpers
+trada/foundation/contracts       pure contract package
 ```
 
 Root `package.json` currently lists:
@@ -44,9 +44,9 @@ Root `package.json` currently lists:
 
 | Package | Current path | Current role | Target |
 |---|---|---|---|
-| `@trada/ui` | `frontend/packages/ui` | Shared business-agnostic UI primitives, styles, shell helpers | stays `frontend/packages/ui` |
-| `@trada/contracts` | `packages/contracts` | Pure DTO/schema/API contracts | stays root `packages/contracts` |
-| `@trada/shared` | `packages/shared` | Pure runtime topology/module access helpers | stays root `packages/shared` |
+| `@trada/ui` | `trada/design-system` | Shared business-agnostic UI primitives, styles, shell helpers | stays `trada/design-system` |
+| `@trada/contracts` | `trada/foundation/contracts` | Pure DTO/schema/API contracts | stays root `trada/foundation/contracts` |
+| `@trada/shared` | `trada/foundation/shared` | Pure runtime topology/module access helpers | stays root `trada/foundation/shared` |
 
 ## Runtime, Generated, and Local-Only Data
 

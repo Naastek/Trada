@@ -11,7 +11,7 @@ const packageJson = JSON.parse(await readFile(new URL('../../package.json', impo
 
 describe('Stoka package metadata', () => {
   it('starts the production server and database boot steps from compiled JavaScript', () => {
-    expect(packageJson.scripts?.build).toBe('npm --prefix ../../../packages/contracts run build && npm --prefix ../../../packages/shared run build && npm --prefix ../../../packages/backend-kit run build && npm run build:workspace')
+    expect(packageJson.scripts?.build).toBe('npm --prefix ../../../trada/foundation/contracts run build && npm --prefix ../../../trada/foundation/shared run build && npm --prefix ../../../trada/foundation/backend-kit run build && npm run build:workspace')
     expect(packageJson.scripts?.['build:workspace']).toBe('tsc -p tsconfig.json')
     expect(packageJson.scripts?.start).toBe('node dist-server/server/index.js')
     expect(packageJson.scripts?.['db:migrate:server']).toBe('node dist-server/server/db/migrate.js')

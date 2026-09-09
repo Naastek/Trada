@@ -8,7 +8,7 @@ import { FloatingAction, FloatingToolbar } from '@trada/ui/floating'
 it('uses compact toolbar elevation and right-aligned period controls through the Stoka cascade', () => {
   const style = document.createElement('style')
   style.textContent = [
-    '../../../../packages/ui/src/styles/floating.css',
+    '../../../../../trada/design-system/src/styles/floating.css',
     '../styles/shell.css',
     '../styles/workbench.css',
     '../styles/trada-redesign.css',

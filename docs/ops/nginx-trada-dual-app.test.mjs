@@ -6,7 +6,7 @@ import test from 'node:test'
 const config = await readFile(new URL('./nginx-trada-dual-app.conf', import.meta.url), 'utf8')
 const selectorHtml = await readFile(new URL('../../frontend/apps/platform/static/index.html', import.meta.url), 'utf8')
 const appManifest = JSON.parse(
-  await readFile(new URL('../../packages/shared/src/app-manifest.json', import.meta.url), 'utf8'),
+  await readFile(new URL('../../trada/foundation/shared/src/app-manifest.json', import.meta.url), 'utf8'),
 )
 const runtimeEnabledApps = appManifest.apps.filter((app) => app.runtimeEnabled)
 const appEntryHtml = Object.fromEntries(

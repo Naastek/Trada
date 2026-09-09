@@ -1,0 +1,136 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync, realpathSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import { assertRuntimeConfig, backendArtifacts, captureBackend, verifyBackendEntries, rewriteBackendUnit } from './app-release-runtime.mjs'
+import { appCleanupPlan, assertAppScope, atomicJson, parseReleaseResult } from './frontend-release-artifacts.mjs'
+
+const commit = 'a'.repeat(40)
+function fixture(t) {
+  const temporary = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'trada-app-runtime-')))
+  t.after(() => rmSync(temporary, { recursive: true, force: true }))
+  const deployRoot = path.join(temporary, 'deploy')
+  const root = path.join(deployRoot, 'releases', 'full-a')
+  const unitDir = path.join(temporary, 'units')
+  const save = (file, data) => { mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, data) }
+  save(path.join(root, '.trada-release.json'), JSON.stringify({ source: { commit, dirty: false } }))
+  save(path.join(root, 'package.json'), '{}')
+  save(path.join(root, 'package-lock.json'), '{"version":1}')
+  save(path.join(root, 'backend/apps/expenses/package.json'), JSON.stringify({ dependencies: { '@trada/shared': 'file:../../../trada/foundation/shared' } }))
+  save(path.join(root, 'backend/apps/expenses/dist-server/server/index.js'), 'export const version = 1')
+  save(path.join(root, 'trada/foundation/shared/package.json'), '{}')
+  save(path.join(root, 'trada/foundation/shared/dist/appManifest.js'), 'export const manifest = 1')
+  const envFile = path.join(temporary, 'expenses.env')
+  const sqlitePath = path.join(temporary, 'expenses.sqlite')
+  const storageDir = path.join(temporary, 'expenses-files')
+  save(path.join(unitDir, 'expenses.service'), `[Service]\nWorkingDirectory=${root}\nEnvironment=\"SQLITE_PATH=${sqlitePath}\"\nEnvironment=\"EXPENSES_STORAGE_DIR=${storageDir}\"\nEnvironmentFile=${envFile}\nExecStart=/usr/bin/npm --workspace ./backend/apps/expenses run start\nReadWritePaths=\"${path.dirname(sqlitePath)}\" \"${storageDir}\" /tmp\n`)
+  const config = { unitDir, envFile, project: '', staticParent: '', imageName: '', sqlitePath, storageDir, backupDir: '' }
+  const state = { cwd: root, active: 'active', dropins: '', env: 'fixture only', image: `sha256:${'b'.repeat(64)}`, imageCommit: commit, running: true }
+  const run = (command, args) => {
+    assert.equal(command, 'sudo')
+    if (args[0] === 'cat') return state.env
+    if (args[0] === 'systemctl') {
+      const property = args.find((arg) => arg.startsWith('--property=')).slice(11)
+      const properties = { FragmentPath: path.join(unitDir, 'expenses.service'), DropInPaths: state.dropins, WorkingDirectory: root, ActiveState: state.active, MainPID: '101' }
+      return properties[property]
+    }
+    if (args[0] === 'readlink') return state.cwd
+    if (args[0] === 'env' && args.includes('ps')) return 'a'.repeat(64)
+    if (args[0] === 'env' && args.includes('config')) return '{"fixture":"compose"}'
+    if (args[0] === 'docker' && args[1] === 'inspect') return JSON.stringify([{ State: { Running: state.running }, Image: state.image }])
+    if (args[0] === 'docker' && args[1] === 'image') return JSON.stringify([{ Config: { Labels: { 'org.opencontainers.image.revision': state.imageCommit } } }])
+    throw new Error(`Unexpected command ${command} ${args.join(' ')}`)
+  }
+  return { temporary, root, deployRoot, unitDir, config, state, run, save }
+}
+
+test('backend identity proves running cwd, unit, env, App bytes and shared runtime dependencies', (t) => {
+  const f = fixture(t)
+  const entry = captureBackend(f.root, 'expenses', commit, f.config, f.run)
+  verifyBackendEntries({ expenses: entry }, f.deployRoot, f.run)
+  f.state.cwd = path.join(f.root, 'old')
+  assert.throws(() => verifyBackendEntries({ expenses: entry }, f.deployRoot, f.run), /process/)
+  f.state.cwd = f.root
+  f.state.env = 'changed fixture'
+  assert.throws(() => verifyBackendEntries({ expenses: entry }, f.deployRoot, f.run), /drift/)
+  f.state.env = 'fixture only'
+  f.save(path.join(f.root, 'trada/foundation/shared/dist/appManifest.js'), 'changed shared runtime')
+  assert.throws(() => verifyBackendEntries({ expenses: entry }, f.deployRoot, f.run), /drift/)
+})
+
+test('controller paths and the systemd data bindings must match the recorded runtime', (t) => {
+  const f = fixture(t)
+  assertRuntimeConfig('expenses', f.config, { ...f.config })
+  assert.throws(
+    () => assertRuntimeConfig('expenses', f.config, { ...f.config, sqlitePath: path.join(f.temporary, 'other.sqlite') }),
+    /controller configuration drift/,
+  )
+  assert.throws(
+    () => captureBackend(f.root, 'expenses', commit, { ...f.config, envFile: path.join(f.temporary, 'other.env') }, f.run),
+    /systemd configuration/,
+  )
+  const legacy = Object.fromEntries(Object.entries(f.config).filter(([key]) => key !== 'sqlitePath'))
+  assert.throws(() => assertRuntimeConfig('expenses', legacy, f.config), /Invalid backend runtime configuration/)
+})
+
+test('reject inactive units, drop-ins, symlink artifacts and source identity mismatches', (t) => {
+  const f = fixture(t)
+  f.state.active = 'inactive'
+  assert.throws(() => captureBackend(f.root, 'expenses', commit, f.config, f.run), /not active/)
+  f.state.active = 'active'; f.state.dropins = '/unexpected.conf'
+  assert.throws(() => captureBackend(f.root, 'expenses', commit, f.config, f.run), /topology/)
+  f.state.dropins = ''
+  assert.throws(() => captureBackend(f.root, 'expenses', 'b'.repeat(40), f.config, f.run), /identity/)
+  symlinkSync('index.js', path.join(f.root, 'backend/apps/expenses/dist-server/server/alias.js'))
+  assert.throws(() => backendArtifacts(f.root, 'expenses'), /symlink/)
+})
+
+test('container identity is the running immutable image with matching revision, not a mutable tag', (t) => {
+  const f = fixture(t)
+  const config = { ...f.config, project: 'stoka', staticParent: path.join(f.temporary, 'static'), imageName: 'stoka-app:latest', sqlitePath: '', storageDir: '', backupDir: '' }
+  const entry = captureBackend(f.root, 'stoka', commit, config, f.run)
+  verifyBackendEntries({ stoka: entry }, f.deployRoot, f.run)
+  f.state.image = `sha256:${'c'.repeat(64)}`
+  assert.throws(() => verifyBackendEntries({ stoka: entry }, f.deployRoot, f.run), /drift/)
+  f.state.imageCommit = 'b'.repeat(40)
+  assert.throws(() => captureBackend(f.root, 'stoka', commit, config, f.run), /commit/)
+  f.state.running = false
+  assert.throws(() => captureBackend(f.root, 'stoka', commit, config, f.run), /running/)
+})
+
+test('systemd rewrite preserves service policy and changes exactly the immutable working directory', () => {
+  const original = '[Service]\nWorkingDirectory=/releases/a\nEnvironmentFile=/private/config\nExecStart=/usr/bin/npm --workspace ./backend/apps/expenses run start\nRestart=always\n'
+  assert.equal(rewriteBackendUnit(original, 'expenses', '/releases/a', '/releases/b'), original.replace('WorkingDirectory=/releases/a', 'WorkingDirectory=/releases/b'))
+  assert.throws(() => rewriteBackendUnit(`${original}WorkingDirectory=/evil\n`, 'expenses', '/releases/a', '/releases/b'), /Unrecognized/)
+  assert.throws(() => rewriteBackendUnit(original, 'expenses', '/releases/a', '/releases/%n'), /Unsafe/)
+  assert.throws(() => rewriteBackendUnit(original, 'seal', '/releases/a', '/releases/b'), /Unrecognized/)
+})
+
+test('scope upper bound refuses full or multi-App release and result distinguishes front/back', () => {
+  assertAppScope({ mode: 'app', apps: ['expenses'] }, 'expenses')
+  assert.throws(() => assertAppScope({ mode: 'full', apps: [] }, 'expenses'), /refusing/)
+  assert.throws(() => assertAppScope({ mode: 'app', apps: ['expenses', 'stoka'] }, 'expenses'), /refusing/)
+  const line = `TRADA_DEPLOY_RESULT app - expenses ${commit}`
+  assert.deepEqual(parseReleaseResult(line, commit), { mode: 'app', apps: ['expenses'], frontendApps: [], backendApps: ['expenses'] })
+  assert.throws(() => parseReleaseResult(`${line}\n${line}`, commit), /ambiguous/)
+  assert.throws(() => parseReleaseResult(`TRADA_DEPLOY_RESULT app - passauth ${commit}`, commit), /scope/)
+  assert.throws(() => parseReleaseResult(line, 'b'.repeat(40)), /commit/)
+})
+
+test('cleanup retains full anchor and each active/rollback backend; deletes only owned obsolete releases', (t) => {
+  const f = fixture(t)
+  symlinkSync(f.root, path.join(f.deployRoot, 'current'))
+  const releases = path.dirname(f.root)
+  const make = (name, owned) => {
+    const root = path.join(releases, name)
+    mkdirSync(root)
+    if (owned) atomicJson(path.join(root, '.trada-app-release.json'), { schemaVersion: 1, root, rollbackRoot: path.join(f.deployRoot, 'rollbacks', name), apps: ['expenses'] })
+    return root
+  }
+  const active = make('app-c', true), rollback = make('app-b', true), obsolete = make('app-a', true)
+  make('unknown', false)
+  const plan = appCleanupPlan(f.deployRoot, { backends: { expenses: { root: active } }, backendRollbacks: { expenses: { root: rollback, rollbackRoot: path.join(f.deployRoot, 'rollbacks', 'app-c') } } })
+  assert.deepEqual(plan.roots, [obsolete])
+  assert.throws(() => appCleanupPlan(f.deployRoot, { backends: { expenses: { root: f.temporary } } }), /Unsafe/)
+})

@@ -1,8 +1,8 @@
-import { createTradaReleasePlugin } from '../../../tooling/config-presets/release'
+import { createTradaReleasePlugin } from '../../../trada/tooling/config-presets/release'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { defaultViteApiProxyTarget } from '@trada/shared/runtimeTopology'
-import { createTradaApiProxy } from '../../../tooling/config-presets/vite'
+import { createTradaApiProxy } from '../../../trada/tooling/config-presets/vite'
 
 const apiProxyTarget = process.env.STOKA_DEV_SERVER_URL?.trim() || defaultViteApiProxyTarget('stoka')
 const passAuthApiProxyTarget = process.env.PASSAUTH_DEV_SERVER_URL?.trim() || defaultViteApiProxyTarget('passauth')

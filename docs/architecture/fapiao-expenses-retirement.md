@@ -12,7 +12,7 @@ Fapiao 已完成历史使命。当前仓库不再包含 Fapiao 前后端工作�
 - Fapiao 历史 SQLite、SQLite sidecar、上传文件和专属隔离残留已于 2026-08-12 按明确授权永久擦除；未保留 Fapiao 业务数据归档，Expenses 数据未被触碰。
 - 账号删除工具只在 Fapiao SQLite、`-wal`/`-shm`/`-journal` sidecar 与上传目录全部不存在时跳过该历史阶段；任何遗留物（包括主库和悬空符号链接）均 fail closed。专属业务擦除和备份 adapter 已移除。
 - 为兼容已在退役状态生成的账号擦除检查点，保留 schema v1/v2 的具名 `fapiaorule` 阶段和空 fingerprint；不得把该阶段映射到 Expenses 或其它应用。携带 Fapiao 备份 artifact 或非空 fingerprint 的旧检查点拒绝恢复，保留原证据等待离线核对。
-- 检查点兼容责任归 `scripts/ops/delete-auth-user.mjs` 维护者；只有确认现存 schema v1/v2 恢复任务全部完成或经单独验证迁移后，才可移除该历史阶段。它不允许注册业务 adapter。
+- 检查点兼容责任归 `trada/tooling/scripts/ops/delete-auth-user.mjs` 维护者；只有确认现存 schema v1/v2 恢复任务全部完成或经单独验证迁移后，才可移除该历史阶段。它不允许注册业务 adapter。
 - 旧 Fapiao CLI/env 路径参数仅作只读残留检测提示；部署始终额外检查原安装的标准静态、SQLite、sidecar 和上传路径，账号工具也始终检查标准 SQLite、sidecar 和上传路径，旧参数为空也不能绕过检测。不再提供 `inventory` / `retirement-manifest` 部署备份命令。现有历史文件、备份和平台审计不由本次代码清理改写或删除。
 
 ## 已移除的表面

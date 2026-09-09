@@ -24,7 +24,7 @@ The plan file is treated as task context and is not modified by DR0.
 ## Current UI Architecture
 
 - Frontend and backend packages are physically separated under `frontend/apps/*` and `backend/apps/*`.
-- `frontend/packages/ui` owns only business-neutral primitives, shell helpers, design tokens, themes and shared auth screens.
+- `trada/design-system` owns only business-neutral primitives, shell helpers, design tokens, themes and shared auth screens.
 - App-specific business pages and fixtures remain inside each app.
 - Root workspace globs are `frontend/apps/*`, `frontend/packages/*`, `backend/apps/*` and `packages/*`.
 - Frontend API clients use Trada-prefixed module API bases: `/trada/passauth/api`, `/trada/formdesk/api`, `/trada/stoka/api` and `/trada/seal/api`.

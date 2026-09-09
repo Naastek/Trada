@@ -1,10 +1,10 @@
-import { createTradaReleasePlugin } from '../../../tooling/config-presets/release'
+import { createTradaReleasePlugin } from '../../../trada/tooling/config-presets/release'
 import { fileURLToPath, URL } from 'node:url'
 
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 import { defaultViteApiProxyTarget } from '@trada/shared/runtimeTopology'
-import { createTradaApiProxy } from '../../../tooling/config-presets/vite'
+import { createTradaApiProxy } from '../../../trada/tooling/config-presets/vite'
 
 const apiProxyTarget = process.env.FORMDESK_DEV_SERVER_URL?.trim() || defaultViteApiProxyTarget('formdesk')
 const passAuthApiProxyTarget = process.env.PASSAUTH_DEV_SERVER_URL?.trim() || defaultViteApiProxyTarget('passauth')

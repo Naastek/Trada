@@ -2,37 +2,37 @@
 
 ## Summary
 
-A5.1 completed the repo hygiene false-positive fix. A6 added a skeleton `packages/contracts` package and extended dependency-boundary scanning to cover it. A7 extracted the FormDesk browser API client boundary from `App.tsx`. A8 moved the Stoka shipment list route SQL behind service/repository boundaries. A9 replaced Platform's local theme choice controls with the shared `ThemeChoiceGroup`.
+A5.1 completed the repo hygiene false-positive fix. A6 added a skeleton `trada/foundation/contracts` package and extended dependency-boundary scanning to cover it. A7 extracted the FormDesk browser API client boundary from `App.tsx`. A8 moved the Stoka shipment list route SQL behind service/repository boundaries. A9 replaced Platform's local theme choice controls with the shared `ThemeChoiceGroup`.
 
 Final cross-workspace verification:
 
 - `npm run check:boundaries`: passed.
-- `node --check scripts/check-boundaries.mjs`: passed.
+- `node --check trada/tooling/scripts/check-boundaries.mjs`: passed.
 - `npm run build`: passed.
 - `git diff --check`: passed.
 
 ## Phase A5.1 - Repo Hygiene False Positive Fix
 
 - Status: completed
-- Files changed: `.gitignore`, `docs/ops/repo-hygiene-checklist.md`, `docs/architecture/codex-a0-a5-execution-report.md`, `docs/architecture/codex-a5-1-a9-execution-report.md`
+- Files changed: `.gitignore`, `trada/docs/ops/repo-hygiene-checklist.md`, `docs/architecture/codex-a0-a5-execution-report.md`, `docs/architecture/codex-a5-1-a9-execution-report.md`
 - Validation:
   - `git ls-files -ci --exclude-standard`: passed; Stoka `server/modules/coverage` source files no longer appear. Tracked app `.env.production` paths still appear and remain documented owner-review items.
   - `npm run check:boundaries`: passed.
-  - `node --check scripts/check-boundaries.mjs`: passed.
+  - `node --check trada/tooling/scripts/check-boundaries.mjs`: passed.
   - `git diff --check`: passed.
 - Risks: No tracked env cleanup was performed. The remaining tracked `.env.production` paths still require owner confirmation before any index cleanup.
 
 ## Phase A6 - Contracts Skeleton
 
 - Status: completed
-- Files changed: `packages/contracts/**`, `scripts/check-boundaries.mjs`, `docs/architecture/target-architecture.md`, `docs/architecture/dependency-boundaries.md`, `docs/architecture/codex-a5-1-a9-execution-report.md`
+- Files changed: `trada/foundation/contracts/**`, `trada/tooling/scripts/check-boundaries.mjs`, `docs/architecture/target-architecture.md`, `trada/docs/architecture/dependency-boundaries.md`, `docs/architecture/codex-a5-1-a9-execution-report.md`
 - Validation:
-  - `npm --workspace ./packages/contracts run build`: passed.
-  - `npm run check:boundaries`: passed; scanned source files increased from 186 to 190 because `packages/contracts/src` is now scanned.
-  - `node --check scripts/check-boundaries.mjs`: passed.
+  - `npm --workspace ./trada/foundation/contracts run build`: passed.
+  - `npm run check:boundaries`: passed; scanned source files increased from 186 to 190 because `trada/foundation/contracts/src` is now scanned.
+  - `node --check trada/tooling/scripts/check-boundaries.mjs`: passed.
   - `git diff --check`: passed.
   - `npm run build --workspaces --if-present`: passed.
-- Risks: `packages/contracts` is intentionally a skeleton. No existing endpoint behavior or DTO ownership was migrated, so consumers should not treat it as the source of truth for app API contracts yet.
+- Risks: `trada/foundation/contracts` is intentionally a skeleton. No existing endpoint behavior or DTO ownership was migrated, so consumers should not treat it as the source of truth for app API contracts yet.
 
 ## Phase A7 - FormDesk API Client Boundary
 
@@ -41,7 +41,7 @@ Final cross-workspace verification:
 - Validation:
   - `npm --workspace ./apps/formdesk run test:run -- src/api/client.test.ts`: failed before `client.ts` existed, then passed after extraction.
   - `npm run check:boundaries`: passed.
-  - `node --check scripts/check-boundaries.mjs`: passed.
+  - `node --check trada/tooling/scripts/check-boundaries.mjs`: passed.
   - `npm --workspace ./apps/formdesk run test:run`: passed; 13 files, 200 tests. Existing jsdom navigation messages and Node SQLite experimental warnings appeared.
   - `npm --workspace ./apps/formdesk run build`: passed.
   - `git diff --check`: passed.
@@ -54,7 +54,7 @@ Final cross-workspace verification:
 - Validation:
   - `npm --workspace ./apps/stoka run test:run -- server/modules/shipment/shipmentRepository.test.ts`: failed before `shipmentRepository.ts` existed, then passed after extraction.
   - `npm run check:boundaries`: passed.
-  - `node --check scripts/check-boundaries.mjs`: passed.
+  - `node --check trada/tooling/scripts/check-boundaries.mjs`: passed.
   - `npm --workspace ./apps/stoka run build`: passed.
   - `git diff --check`: passed.
   - `npm --workspace ./apps/stoka run test:run`: started but produced no additional output for several minutes and was stopped with exit code 130.
@@ -67,7 +67,7 @@ Final cross-workspace verification:
 - Validation:
   - `npm --workspace ./apps/platform run test:run -- src/App.test.tsx -t "renders PassAuth theme choices through the shared shell component"`: failed before the import/usage existed, then passed after the swap.
   - `npm run check:boundaries`: passed.
-  - `node --check scripts/check-boundaries.mjs`: passed.
+  - `node --check trada/tooling/scripts/check-boundaries.mjs`: passed.
   - `npm --workspace ./apps/platform run test:run`: passed; 8 files, 109 tests. Existing jsdom navigation messages and Node SQLite experimental warnings appeared.
   - `npm --workspace ./apps/platform run build`: passed.
   - `git diff --check`: passed.

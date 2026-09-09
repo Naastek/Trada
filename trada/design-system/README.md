@@ -1,0 +1,62 @@
+# @trada/ui
+
+`@trada/ui` owns business-agnostic UI primitives and visual invariants shared by every runtime-enabled Trada frontend. The normative product rules and exception registry live in [`trada/docs/ui/trada-ui-design-system.md`](../../../trada/docs/ui/trada-ui-design-system.md); this file documents the package contract.
+
+## Public entry points
+
+- `dynamicSummary`: `DynamicSummary` is the permanent, compact page-summary surface; `SummaryPreferencesProvider` supplies the current authenticated actor and app identity. App adapters supply authorized items, evidence states, urgency, real deadlines and drill actions. The shared module owns deterministic presentation ordering, expand/collapse, count/order/pin/details-only settings, drag and keyboard reordering, and interaction-stable positions. It never fetches data, infers business risk or persists metric values. Preferences are schema-versioned and scoped to actor + app + page in local browser storage; only identifiers and display choices are stored. Anonymous scopes use temporary in-memory preferences. Stoka forecast, Expenses batch and Richer evidence are long-lived adapters; removing any one leaves the module and other adapters unchanged. No application source or domain rules enter the shared package.
+
+- `displayRemark`: trims a display remark and suppresses exact duplicates of caller-supplied labels, ignoring case. FormDesk, Stoka, Seal and PassAuth are long-lived independent adapters. Apps own role resolution and aliases; this helper owns no permissions, persistence or business rules. Removing any adapter leaves the helper and other consumers unchanged.
+
+- `appSwitch`: manifest-backed switch entries for all runtime-enabled apps, with explicit presentation metadata and ordering.
+- `shell`, `layout`, and `surfaces`: shared AppShell, navigation, page, card, modal, and `HelpTip` primitives. `HelpTip` accepts a short, noninteractive `content` explanation plus a required accessible `label`; it opens on hover, focus, and tap, then body-portals above scroll surfaces and Modal content. `Panel` / `CollapsiblePanel` expose the same behavior through `titleHint`, whose trigger name is `${title}说明`. AppShell owns the app sub-version (`vX.Y.Z`) above the software-switch divider, with a 12px positioning offset and reserved space above the switch cluster so it does not overlap scrolling navigation. The subdued version button opens shared, app-filtered Git history and identifies development builds.
+- `form`, `controls`, `checkbox`, and `choiceSelect`: generic inputs, buttons, shared checkbox/switch controls, derived-value display fields, and custom selectors.
+- `workspaceTabs`: `WorkspaceTabsPage` composes `Page` with sticky, horizontally scrollable tabs and an associated panel. Supply a nonempty permitted `options` list and a valid `value`; callers own URL validation, permissions and child lifetimes. `actions` holds secondary status/actions. Stoka settings and supply workbench are the two long-lived adapters; removing either leaves this module and the other adapter independent. It contains no business imports or navigation persistence.
+- `table`: shared empty-body presentation plus ordinary operational-table column geometry; it does not own business rows, filtering, sorting, permissions, or data fetching.
+- `scrollArea`: interactive shared scroll surface; scrollbar visual tokens remain owned by `styles/foundation.css`.
+- `states` and `toast`: shared loading, empty, error, success, permission, and transient feedback UI.
+- `authScreens` and `sessionGuard`: shared authentication/session-expiry presentation and client behavior.
+- `styles.css` and `styles/*`: shared design tokens, z-index ladder, shell styles, and component foundations. `styles/typography.css` owns font roles and self-hosted variable fonts for all seven Apps and the independent launcher; see [font provenance](src/styles/fonts/README.md).
+- `motion` and `motion.css`: shared motion tokens, React helpers, and reduced-motion safeguards.
+- `floating`: `FloatingToolbar` / `FloatingAction` group workspace actions in a stable compact location; `FloatingPopover` owns anchored or pointer placement, shared surfaces, nested portals, menu navigation, explicit keyboard entry, focus return, same-group exclusivity and interruptible enter/exit motion. `HelpTip`, date/choice selectors and the software switch consume this layer. Keep a popover mounted and change `open`; closing immediately makes its retained exit frame inert and hidden from assistive technology. Business data, authorization and persistence remain in app adapters.
+
+Consumers import declared package entry points; deep imports from `src/` are not part of the contract.
+
+## Ownership boundary
+
+Add a primitive here only when at least two long-lived consumers share the same business-agnostic invariant. Keep app pages, domain state, business permissions, workflow rules, API clients, business-specific tables/drawers, and production configuration in the owning app. Similar markup alone is not a shared contract.
+
+Changes to an existing shared primitive require explicit scope confirmation, review of all seven runtime-enabled frontends, and focused regression coverage. Prefer extending a narrow semantic prop or slot over exposing app CSS/class internals.
+
+`HelpTip` supports independent long-lived app adapters through `Panel` / `CollapsiblePanel` `titleHint`; removing an adapter requires no change to the primitive or other adapters. It owns only progressive disclosure mechanics, never business data, workflow links, permissions, or help-page content.
+
+`floating` has independent long-lived adapters in FormDesk and Stoka action groups, and Expenses and Richer pointer menus. Their common invariant is presentation and interaction, not business actions. Deleting either adapter requires no change in another consumer; the shared module imports no app source. A supplied `returnFocusRef` may be cleared when a menu launches a subsequent dialog so exit cannot steal its focus. Same-level interactive panels opt into an `exclusiveGroup`; children retain their own lifecycle. Specialized PDF previews, transient Toasts and the session hard gate retain their dedicated shared contracts.
+
+## Non-negotiable invariants
+
+- `Page` is the only page-header implementation and always wraps its children in the shared `workspace-content` vertical rhythm. Apps do not recreate page-section spacing with sibling margins; visible-title exceptions are registered in the design-system document.
+- Business choices use `SelectField` or `ChoiceSelectControl`, never a native `<select>` in app code. For a user-maintainable option source, pass `createAction` so the dropdown ends with a real `＋ 新增…` action; do not place a sibling plus button beside the field or encode creation as a fake option value. Fixed enums, filters, permissions, external synchronized directories, and historical references do not expose create actions.
+- Use `DisplayField` for a value automatically derived from a choice or supplied by preselected context. Do not simulate it with `Field` plus an empty `onChange` and `disabled`; when the user can still choose the reference, use `SelectField` instead.
+- Uploads use `FileInput`; app code does not render native file inputs.
+- Checkbox-style selection uses `Checkbox` / `CheckboxField`, while binary on/off settings use `Switch` / `SwitchField`. These controls render shared button-based semantics and visuals; neither app code nor shared UI code renders a native `<input type="checkbox">`. Authorization, table selection, bulk selection, and compact option lists keep their business logic in the owning App but still consume the shared control. App CSS may position the control, but it must not redraw its indicator, checked state, focus ring, or disabled state.
+- A table that keeps useful column headers renders `TableEmptyState` inside `tbody`; do not leave an empty `tbody`, hand-write a plain `colSpan` message, or append generic `EmptyState` after the table. If the entire table is intentionally omitted, use standalone `EmptyState` instead.
+- Generic dialogs use `Modal`; durable states use `states`; transient feedback uses the single app-level `ToastProvider`.
+- Every runtime App uses `useIdleSessionGuard` plus `SessionExpiredDialog`. Authenticated-request 401s dispatch the App event, successful logout awaits PassAuth (and any required local revocation) before `notifySessionRevoked()`, and the shared non-sensitive storage signal hard-locks other tabs. Idle keepalive is activity-gated; background polling must not keep abandoned sessions alive.
+- `LoadingState` and `ErrorState` own status content and semantics, not full-viewport placement. Root bootstrap and blocking-failure branches use `FullscreenState`; shared authorization screens use the same full-screen shell. The shell centers the complete indicator/title/message/action group on both axes and uses shared motion for the loading cue and state transition; apps never return a bare state primitive or raw status text at the root.
+- Text buttons preserve their complete short action label and do not shrink inside flex toolbars. When a panel action row runs out of room, wrap or stack whole controls; never solve the collision by breaking a Chinese action label character by character.
+- Scrollbar chrome and the z-index ladder are owned by shared styles. Apps may own overflow geometry, not duplicate or hide the visual treatment. A table inside `ScrollArea` puts `table-viewport` on `viewportClassName` and customizes its inherited `--trada-table-viewport-max-height`; a root-only `max-height` is invalid because it does not constrain a percentage-height viewport.
+- Session tokens, app-specific permissions, domain data, and production configuration never enter this package.
+
+## Verification
+
+From the repository root:
+
+```bash
+npm --workspace ./trada/design-system test
+npm --workspace ./trada/design-system run lint
+npm run lint:web
+npm run build:web
+npm run verify:architecture
+```
+
+Start with focused UI tests while iterating. Shared behavior changes also need the affected app tests and, where behavior is visual or interactive, representative desktop/narrow-screen verification. The full change-to-verification matrix is in [`trada/docs/development.md`](../../../trada/docs/development.md).

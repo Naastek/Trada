@@ -38,7 +38,7 @@
 
 ## Affected Components（涉及组件）
 
-- 共享：`frontend/packages/ui/src/surfaces.tsx` 的 `Page`（声称是 workspace 头部来源，渲染 `<h1>{title}</h1>` + 可选 description）。
+- 共享：`trada/design-system/src/surfaces.tsx` 的 `Page`（声称是 workspace 头部来源，渲染 `<h1>{title}</h1>` + 可选 description）。
 - Stoka：`frontend/apps/stoka/src/components/Primitives.ts` 的本地 `Page`（覆盖共享 `Page`）。
 - FormDesk：`frontend/apps/formdesk/src/App.tsx` 内联页头 + `frontend/apps/formdesk/src/App.css`。
 - Seal：`frontend/apps/seal/src/App.tsx` 内联页头 + `frontend/apps/seal/src/App.css`。
@@ -48,7 +48,7 @@
 
 文档与代码不一致：
 
-- 设计系统文档 `docs/ui/trada-ui-design-system.md:204` 写：「`@trada/ui/surfaces`：`Page`（workspace 头部）」——把共享 `Page` 声明为 workspace 头部来源。
+- 设计系统文档 `trada/docs/ui/trada-ui-design-system.md:204` 写：「`@trada/ui/surfaces`：`Page`（workspace 头部）」——把共享 `Page` 声明为 workspace 头部来源。
 - 实际只有 Stoka 走 `@trada/ui/surfaces`（再 import 计数验证：只有 Stoka 引用 surfaces 的 `Page`，且引用的是 Stoka 本地覆盖版）。
 - FormDesk / Seal / Platform 完全不 import `@trada/ui/surfaces`，自己硬编码页头。
 
@@ -71,14 +71,14 @@
 
 ## Evidence（证据）
 
-- `frontend/packages/ui/src/surfaces.tsx:10-36` —— 共享 `Page` 渲染 `<h1>{title}</h1>` + `{description ? <p className="workspace-header__description">…}`。
+- `trada/design-system/src/surfaces.tsx:10-36` —— 共享 `Page` 渲染 `<h1>{title}</h1>` + `{description ? <p className="workspace-header__description">…}`。
 - `frontend/apps/stoka/src/components/Primitives.ts:8` `export * from '@trada/ui/surfaces'`，`:10-55` 本地 `Page`（`showTitle=false` 时 `<h1 className="sr-only">`，丢弃 description），覆盖共享版。
 - `frontend/apps/stoka/src/pages/**/*.tsx` —— 一律 `import { …, Page, … } from '../../components/Primitives'`（拿到本地覆盖版）。
 - `git show e83f9ba5 -- frontend/apps/stoka/src/components/Primitives.ts` —— 本地 `Page` 为该提交新增。
 - `frontend/apps/formdesk/src/App.tsx:2179` `<div className="workspace-header"><div><h1>制单台</h1>` —— FormDesk 内联硬编码页头；`App.css:174/796` 自带 `.workspace-header` 样式。
 - `frontend/apps/seal/src/App.tsx:1330` `<header className="workspace-header"><h1>…` —— Seal 内联硬编码页头；`App.css:197` 自带样式。
 - `frontend/apps/platform/src/App.tsx:229/287/538`、`routes/IdManager.tsx:689`、`routes/PermissionDebug.tsx:229` —— Platform 各路由内联 `<h1>`，多数无 `workspace-header` 容器。
-- `docs/ui/trada-ui-design-system.md:204` —— 文档声明 `Page` 为 workspace 头部来源（与实际 1/4 采用率不符）。
+- `trada/docs/ui/trada-ui-design-system.md:204` —— 文档声明 `Page` 为 workspace 头部来源（与实际 1/4 采用率不符）。
 - import 计数：`grep -rln "from '@trada/ui/surfaces'"` 仅命中 Stoka；FormDesk/Seal/Platform 为 0。
 
 ## Required Fix（必要修复，交付 Codex 实施）
@@ -100,4 +100,4 @@
 - **设计系统文档新增硬规则**：页头标题/描述只有一个 source of truth（共享 `Page`/`PageHeader`），禁止应用内联实现；业务例外必须用显式 prop 声明并在文档登记。
 - **PR Review Checklist 新增**：凡涉及页头/标题/描述/AppShell/PageHeader 的改动，必须检查全部 4 个应用是否一致，并说明是否需要同步。
 - **Regression Checklist 新增**：「统一 UI 组件」改动必须跑跨应用一致性测试。
-- 文档需修正 `docs/ui/trada-ui-design-system.md:204` 的描述，使「声明的 source of truth」与「实际强制的 source of truth」一致。
+- 文档需修正 `trada/docs/ui/trada-ui-design-system.md:204` 的描述，使「声明的 source of truth」与「实际强制的 source of truth」一致。

@@ -4,7 +4,7 @@
 
 - Trada remains an npm workspaces monorepo with physically separated frontend and backend application packages.
 - PassAuth, FormDesk, Stoka, Seal, and Expenses remain separate runtime and data owners; they must not be merged into one SPA, one backend, or one business database.
-- `packages/shared/src/app-manifest.json` is the source of truth for App identity, lifecycle, workspace ownership, paths, ports, runtime enablement, and grantability.
+- `trada/foundation/shared/src/app-manifest.json` is the source of truth for App identity, lifecycle, workspace ownership, paths, ports, runtime enablement, and grantability.
 - Shared packages contain only proven, business-agnostic invariants. App-specific permissions, workflows, external integration state, files, persistence, and audit policy stay inside the owning App.
 - Fapiao remains retired. Historical data retention or account erasure does not justify recreating its runtime, manifest entry, grant, route, or shared interface.
 
@@ -72,23 +72,23 @@ Application pages, services, repositories, runtime config, data, business permis
 
 ## 4. Package Responsibilities
 
-### `frontend/packages/ui`
+### `trada/design-system`
 
 - Owns: AppShell, navigation, layout, generic controls/forms/tables, page/modal surfaces, common states, auth/session presentation, toast, motion, and design tokens.
 - Must not own: App routes, business copy tied to a workflow, module permissions, server code, data access, vendor integrations, or production config.
 - A shared UI change must be evaluated across all five active Apps.
 
-### `packages/shared`
+### `trada/foundation/shared`
 
 - Owns: App manifest/generated metadata, module-access helpers, runtime topology, navigation state, browser transport, and other pure cross-App utilities.
 - Must not own: React UI, Express apps, database drivers, env loading, repositories, backups, credentials, or App-specific business state.
 
-### `packages/contracts`
+### `trada/foundation/contracts`
 
 - Owns: stable, schema-level wire DTOs and generated App/module key types with real cross-package consumers.
 - Must not own: route handlers, services, repositories, database access, React, CSS, env loading, or speculative copies of app-local response types.
 
-### `packages/backend-kit`
+### `trada/foundation/backend-kit`
 
 - Owns: backend transport invariants that have at least two active long-lived adapters, a genuinely shared invariant, a deletion test, and explicit exclusions.
 - Must not own: actor creation, profiles, permissions, workflows, Feishu state, persistence, business errors, or audit policy.
@@ -150,7 +150,7 @@ business App
 ## 9. Non-goals
 
 - Do not merge App data models, databases, files, business permissions, audit logs, or vendor integrations.
-- Do not turn `packages/shared`, `packages/contracts`, `packages/backend-kit`, or `frontend/packages/ui` into generic dumping grounds.
+- Do not turn `trada/foundation/shared`, `trada/foundation/contracts`, `trada/foundation/backend-kit`, or `trada/design-system` into generic dumping grounds.
 - Do not migrate every app-local API type into Contracts or every repeated component into shared UI.
 - Do not redesign all pages while changing architecture boundaries.
 - Do not edit generated `dist`/`dist-server` output or rewrite applied Stoka migrations.

@@ -2,7 +2,7 @@
 
 > 状态：实现已进入当前本地工作区；自动化、隔离 Postgres 和浏览器验收已完成。没有提交、推送或生产变动。
 >
-> 日期：2026-09-05。本文件说明已实现的产品边界和仍未实现的范围，不替代 [Richer 领域规则](../domain/richer-rules.md)、[开发规范](../development.md) 或 [UI 规范](../ui/trada-ui-design-system.md)。
+> 日期：2026-09-05。本文件说明已实现的产品边界和仍未实现的范围，不替代 [Richer 领域规则](../domain/richer-rules.md)、[开发规范](../../trada/docs/development.md) 或 [UI 规范](../../trada/docs/ui/trada-ui-design-system.md)。
 
 ## 1. 已确认目标
 

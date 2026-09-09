@@ -27,4 +27,4 @@ npm run build
 
 ## 前端 UI 约束
 
-统一界面规范见 `../../../docs/ui/trada-ui-design-system.md`。分类、发票类型、飞书映射等业务选择统一使用 `@trada/ui/form` 的 `SelectField`；紧凑场景使用 `@trada/ui/choiceSelect` 的 `ChoiceSelectControl`，不得直接渲染原生 `<select>` 或建立本地兼容包装。
+统一界面规范见 `../../../trada/docs/ui/trada-ui-design-system.md`。分类、发票类型、飞书映射等业务选择统一使用 `@trada/ui/form` 的 `SelectField`；紧凑场景使用 `@trada/ui/choiceSelect` 的 `ChoiceSelectControl`，不得直接渲染原生 `<select>` 或建立本地兼容包装。

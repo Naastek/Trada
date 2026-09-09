@@ -7,7 +7,7 @@
 
 > 历史审计说明：本文矩阵与 F1–F7 仅保留 2026-06-30 的起点证据，不再表示当前状态。2026-07-29 起，Platform、FormDesk、Stoka、Seal、Expenses 五个应用的业务选择已统一到 `SelectField` / `ChoiceSelectControl`，原生 `<select>` 与 native select 兼容组件已由全库护栏禁止；AppShell、表单基元和应用范围等现状以 `trada-ui-design-system.md` 与 `UI_UNIFICATION_STRATEGY.md` 为准。
 
-审计对象：`frontend/apps/{platform,formdesk,stoka,seal}`，共享层 `frontend/packages/ui`（`@trada/ui`）。标准：内部 B 端运营工具——紧凑、表格优先、状态完整、权限清晰、可一致扩展到新应用。
+审计对象：`frontend/apps/{platform,formdesk,stoka,seal}`，共享层 `trada/design-system`（`@trada/ui`）。标准：内部 B 端运营工具——紧凑、表格优先、状态完整、权限清晰、可一致扩展到新应用。
 
 > **收敛状态（2026-07-29 更新）**：本报告记录的是统一化前的分叉现状。页头、壳层 CSS、共享 AppShell、简单 Modal、共享状态组件、PermissionGate、表单基元、业务选择控件和回归护栏均已纳入五应用统一治理。详见 [UI_UNIFICATION_STRATEGY.md](UI_UNIFICATION_STRATEGY.md) 与 [FINAL_UI_UNIFICATION_EXECUTION_LEDGER.md](FINAL_UI_UNIFICATION_EXECUTION_LEDGER.md)。因此下文矩阵/发现（F1–F7、十维度矩阵）只描述历史起点。
 
@@ -72,7 +72,7 @@
 
 ## 4. 与设计系统文档的偏差（doc drift）
 
-- `docs/ui/trada-ui-design-system.md:196` 仅写「FormDesk 和 Stoka 共用同一份实现」——未把 Seal/Platform 纳入共享组件强制范围，事实上它们正是最大的手写来源。
+- `trada/docs/ui/trada-ui-design-system.md:196` 仅写「FormDesk 和 Stoka 共用同一份实现」——未把 Seal/Platform 纳入共享组件强制范围，事实上它们正是最大的手写来源。
 - doc:204 把 `Page` 声明为 workspace 头部来源，但未规定「全应用必须消费 + 标题/描述显示规则」（Goal B 根因）。
 - doc:268/305 要求完整状态组件，但无共享实现，落地靠各应用自觉（F5）。
 - doc:211 要求不手写控件 class，Platform/Seal 实际违反（F7）。

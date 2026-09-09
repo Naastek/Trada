@@ -3,8 +3,8 @@
 ## 范围
 
 - 本地仓库：`/Users/junyu/DevProjects/Trada`
-- 已检查应用：`apps/formdesk`、`apps/stoka`、`apps/platform`、`packages/shared`
-- 已检查支撑文件：`README.md`、`AGENTS.md`、`docs/architecture/auth-boundaries.md`、`docs/domain/stoka-rules.md`、`docs/ui/trada-ui-design-system.md`、`docs/ops/platform-auth-deployment.md`、`docs/ops/online-dual-app-runbook.md`、`docs/ops/nginx-trada-dual-app.conf`、Stoka Docker Compose、各应用 `package.json`、各应用 `vite.config.ts`、运行时 env 加载逻辑、迁移/seed/备份代码、平台/模块内部管理 API、权限测试，以及前端 API 调用代码。
+- 已检查应用：`apps/formdesk`、`apps/stoka`、`apps/platform`、`trada/foundation/shared`
+- 已检查支撑文件：`README.md`、`AGENTS.md`、`trada/docs/architecture/auth-boundaries.md`、`docs/domain/stoka-rules.md`、`trada/docs/ui/trada-ui-design-system.md`、`docs/ops/platform-auth-deployment.md`、`trada/docs/ops/online-dual-app-runbook.md`、`docs/ops/nginx-trada-dual-app.conf`、Stoka Docker Compose、各应用 `package.json`、各应用 `vite.config.ts`、运行时 env 加载逻辑、迁移/seed/备份代码、平台/模块内部管理 API、权限测试，以及前端 API 调用代码。
 
 本审计只列出当前仓库代码能支撑的问题，不列没有证据的猜测。
 
@@ -21,7 +21,7 @@
 - 前端应用使用构建时 API base path 或根据路径推断 API base path，没有运行时设置界面。
 - PassAuth 调用模块内部 API 的 URL 只靠 env 配置，没有 UI 诊断，也没有运行时配置入口。
 
-当前没有证据显示 `packages/shared` 或 Platform SQLite schema 持久化了 FormDesk/Stoka 业务数据。当前共享边界总体被遵守：Platform 保存共享账号、session、旧密码别名、模块授权和平台审计日志；业务权限通过模块内部 API 获取和写入，没有持久化到 Platform 业务表。
+当前没有证据显示 `trada/foundation/shared` 或 Platform SQLite schema 持久化了 FormDesk/Stoka 业务数据。当前共享边界总体被遵守：Platform 保存共享账号、session、旧密码别名、模块授权和平台审计日志；业务权限通过模块内部 API 获取和写入，没有持久化到 Platform 业务表。
 
 但统一平台的权限落地仍有几处别扭的真实问题：
 
@@ -156,8 +156,8 @@
 
 证据：
 
-- `docs/architecture/auth-boundaries.md` 写的目标 API 是 `/api/auth/*`、`/api/formdesk/*`、`/api/stoka/*`。
-- `docs/ops/platform-auth-deployment.md`、`docs/ops/online-dual-app-runbook.md` 和 Nginx 模板实际使用 `/passauth/api/auth/*`、`/passauth/api/passauth/*`、`/formdesk/api/*`、`/stoka/api/*`。
+- `trada/docs/architecture/auth-boundaries.md` 写的目标 API 是 `/api/auth/*`、`/api/formdesk/*`、`/api/stoka/*`。
+- `docs/ops/platform-auth-deployment.md`、`trada/docs/ops/online-dual-app-runbook.md` 和 Nginx 模板实际使用 `/passauth/api/auth/*`、`/passauth/api/passauth/*`、`/formdesk/api/*`、`/stoka/api/*`。
 - 当前前端也按部署路径工作：PassAuth 在 `/passauth` 下推断 `/passauth/api`，FormDesk/Stoka 部署时依赖各自模块前缀。
 
 影响：
@@ -166,7 +166,7 @@
 
 执行结果：
 
-- `docs/architecture/auth-boundaries.md`、`docs/ops/platform-auth-deployment.md` 和 `docs/ops/online-dual-app-runbook.md` 已明确当前部署契约是 `/passauth/api/*`、`/formdesk/api/*`、`/stoka/api/*`。
+- `trada/docs/architecture/auth-boundaries.md`、`docs/ops/platform-auth-deployment.md` 和 `trada/docs/ops/online-dual-app-runbook.md` 已明确当前部署契约是 `/passauth/api/*`、`/formdesk/api/*`、`/stoka/api/*`。
 - 根 `/api/*` 已明确为 FormDesk 兼容路由，不作为新接口默认入口。
 
 ### A10. Stoka `module-permissions` 内部接口像兼容别名，不是独立权限模型
@@ -190,9 +190,9 @@
 | FormDesk API 监听端口 | `apps/formdesk/server/runtimeConfig.ts`，`PORT` 默认 `8791` | 无 UI；FormDesk 前端请求 `/api` 或构建时 `VITE_API_BASE_PATH` | 改端口必须在 UI 外同步调整 env 和代理 |
 | Stoka API 监听端口 | `apps/stoka/server/env.ts`，`PORT` 默认 `3000` | 无 UI；Stoka 前端请求 `/api` 或构建时 `VITE_API_BASE_PATH` | 改端口必须同步调整 env、Docker、Vite proxy、Nginx |
 | PassAuth API 监听端口 | `apps/platform/server/env.ts`，`PORT` 默认 `5176` | 无 UI；PassAuth 前端在部署路径下推断 `/passauth/api` | 改端口必须同步调整 env、Vite proxy、Nginx |
-| FormDesk 本地开发代理目标 | `FORMDESK_DEV_SERVER_URL`，默认来自 `packages/shared/src/runtimeTopology.ts` | 无 UI | 后端端口变化需要同步 env |
-| Stoka 本地开发代理目标 | `STOKA_DEV_SERVER_URL`，默认来自 `packages/shared/src/runtimeTopology.ts` | 无 UI | 后端端口变化需要同步 env |
-| PassAuth 本地开发代理目标 | `PASSAUTH_DEV_SERVER_URL`，默认来自 `packages/shared/src/runtimeTopology.ts` | 无 UI | 后端端口变化需要同步 env |
+| FormDesk 本地开发代理目标 | `FORMDESK_DEV_SERVER_URL`，默认来自 `trada/foundation/shared/src/runtimeTopology.ts` | 无 UI | 后端端口变化需要同步 env |
+| Stoka 本地开发代理目标 | `STOKA_DEV_SERVER_URL`，默认来自 `trada/foundation/shared/src/runtimeTopology.ts` | 无 UI | 后端端口变化需要同步 env |
+| PassAuth 本地开发代理目标 | `PASSAUTH_DEV_SERVER_URL`，默认来自 `trada/foundation/shared/src/runtimeTopology.ts` | 无 UI | 后端端口变化需要同步 env |
 | PassAuth 到 FormDesk 内部管理 URL | `apps/platform/server/env.ts`，`FORMDESK_INTERNAL_BASE_URL` 默认 `http://127.0.0.1:8791/internal/platform` | 无 UI 诊断或编辑入口 | URL 错误会阻塞 FormDesk 业务权限管理 |
 | PassAuth 到 Stoka 内部管理 URL | `apps/platform/server/env.ts`，`STOKA_INTERNAL_BASE_URL` 默认 `http://127.0.0.1:3000/internal/platform` | 无 UI 诊断或编辑入口 | URL 错误会阻塞 Stoka 角色/profile 管理 |
 | FormDesk/Stoka 到 PassAuth 校验 URL | 模块 env `PLATFORM_AUTH_VERIFY_URL` | 无 UI | URL 错误会破坏 `required` 模式，在 `bridge` 模式下还可能静默回退 |
@@ -348,7 +348,7 @@ Stoka 角色变更的 operation log 已支持 PassAuth platform actor snapshot�
 
 ## 已确认不是问题的部分
 
-- 当前代码没有证据显示 `packages/shared` 存储了应用专属客户、产品、仓库、权限、操作日志、备份、签章、电话或数据库凭据。
+- 当前代码没有证据显示 `trada/foundation/shared` 存储了应用专属客户、产品、仓库、权限、操作日志、备份、签章、电话或数据库凭据。
 - Platform schema 当前存储的是共享认证状态和模块授权，不是模块业务权限。
 - PassAuth 的业务权限 API 通过模块内部 API 调整 FormDesk 客户权限和 Stoka 角色/profile，没有把这些业务权限持久化到 Platform 表。
 - FormDesk 和 Stoka 的本地账号生命周期接口返回 410 是有意的迁移保护，不是业务权限仍留在模块内的证据。
@@ -409,10 +409,10 @@ Stoka 角色变更的 operation log 已支持 PassAuth platform actor snapshot�
 
 涉及文件：
 
-- 修改：`docs/architecture/auth-boundaries.md`
+- 修改：`trada/docs/architecture/auth-boundaries.md`
 - 修改：`docs/domain/stoka-rules.md`
 - 修改：`docs/ops/platform-auth-deployment.md`
-- 修改：`docs/ops/online-dual-app-runbook.md`
+- 修改：`trada/docs/ops/online-dual-app-runbook.md`
 - 可选新增：`docs/architecture/module-access-gates.md`
 
 步骤：
@@ -509,7 +509,7 @@ Stoka 角色变更的 operation log 已支持 PassAuth platform actor snapshot�
 
 - 修改：`apps/stoka/server/modules/platformAdminRoutes.ts`
 - 修改：`apps/platform/server/createApp.ts`
-- 修改：`docs/architecture/auth-boundaries.md`
+- 修改：`trada/docs/architecture/auth-boundaries.md`
 - 修改：`docs/domain/stoka-rules.md`
 - 测试：`apps/stoka/tests/integration/platformAdmin.test.ts`
 - 测试：`apps/platform/tests/integration/idManager.test.ts`
@@ -575,7 +575,7 @@ Stoka 角色变更的 operation log 已支持 PassAuth platform actor snapshot�
 
 可能涉及文件：
 
-- 新建：`packages/shared/src/runtimeTopology.ts`
+- 新建：`trada/foundation/shared/src/runtimeTopology.ts`
 - 修改：`apps/formdesk/vite.config.ts`
 - 修改：`apps/stoka/vite.config.ts`
 - 修改：`apps/platform/vite.config.ts`
@@ -639,7 +639,7 @@ Stoka 角色变更的 operation log 已支持 PassAuth platform actor snapshot�
 
 执行结果（2026-05-05）：
 
-- [x] 新增并运行 `scripts/ops/check-compat-retirement-gates.mjs`。
+- [x] 新增并运行 `trada/tooling/scripts/ops/check-compat-retirement-gates.mjs`。
 - [x] 本轮 gate 结果为 `ready: false`；以下移除 gate 均需要生产数据、访问日志或完整发布窗口证据，因此兼容路径继续保留。
 - [x] 已确认当前兼容表面仍存在：根 `/api` FormDesk 兼容代理、FormDesk/Stoka `/api/users*` 410、FormDesk impersonation 拒绝路径、Stoka `module-permissions` role-only 兼容接口、`shared_password_aliases`。
 
@@ -673,7 +673,7 @@ Stoka 角色变更的 operation log 已支持 PassAuth platform actor snapshot�
 建议：
 
 - 正式采用 `/passauth/api/*`、`/formdesk/api/*`、`/stoka/api/*`。
-- 放弃 `docs/architecture/auth-boundaries.md` 中旧写法 `/api/formdesk/*`、`/api/stoka/*` 作为目标路由。
+- 放弃 `trada/docs/architecture/auth-boundaries.md` 中旧写法 `/api/formdesk/*`、`/api/stoka/*` 作为目标路由。
 - 根 `/api/*` 只保留为 FormDesk 兼容路由，并进入访问观察和退休 gate。
 
 理由：

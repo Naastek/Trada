@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 function resolveCssImport(fromFile: string, importPath: string): string {
   if (importPath.startsWith('@trada/ui/')) {
-    return resolve(__dirname, '../../../packages/ui/src', importPath.slice('@trada/ui/'.length))
+    return resolve(__dirname, '../../../../trada/design-system/src', importPath.slice('@trada/ui/'.length))
   }
   return resolve(dirname(fromFile), importPath)
 }
@@ -24,7 +24,7 @@ const formGridFieldRule = appStyles.match(/\.form-grid > \.field \{[^}]+\}/)?.[0
 const modalBackdropRule = appStyles.match(/\.modal-backdrop \{[^}]+\}/)?.[0] ?? ''
 const sessionExpiredActionsRule = appStyles.match(/\.session-expired-modal \.form-actions \{[^}]+\}/)?.[0] ?? ''
 const primaryButtonRule = appStyles.match(/\.primary-button \{[^}]+\}/)?.[0] ?? ''
-const sharedComponentStyles = readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/components.css'), 'utf8')
+const sharedComponentStyles = readFileSync(resolve(__dirname, '../../../../trada/design-system/src/styles/components.css'), 'utf8')
 const sharedModalPanelRule = sharedComponentStyles.match(/\.modal-panel \{[^}]+\}/)?.[0] ?? ''
 
 function listTsxFiles(dirPath: string): string[] {
@@ -36,7 +36,7 @@ function listTsxFiles(dirPath: string): string[] {
 }
 
 // Modal markup now lives in the shared @trada/ui surfaces module.
-const modalComponentPath = resolve(__dirname, '../../../packages/ui/src/surfaces.tsx')
+const modalComponentPath = resolve(__dirname, '../../../../trada/design-system/src/surfaces.tsx')
 const modalBackdropMarkupOwners = listTsxFiles(resolve(__dirname))
   .filter((filePath) => !filePath.endsWith('.test.tsx'))
   .filter((filePath) => readFileSync(filePath, 'utf8').includes('modal-backdrop'))
@@ -90,7 +90,7 @@ describe('Stoka form layout', () => {
     expect(appStyles).toContain('.info-popover__bubble {')
     expect(appStyles).not.toContain('.segmented-control__tooltip {')
     expect(appStyles).not.toContain('.formula-value__bubble--layer')
-    expect(readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/floating.css'), 'utf8')).toContain(
+    expect(readFileSync(resolve(__dirname, '../../../../trada/design-system/src/styles/floating.css'), 'utf8')).toContain(
       'animation: trada-floating-enter var(--trada-motion-duration-fast)',
     )
     expect(appStyles).not.toContain('border-bottom: 1px dotted color-mix(in srgb, currentColor 38%, transparent);')

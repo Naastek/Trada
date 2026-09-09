@@ -76,7 +76,7 @@ No broad API rewrite was performed in A4.
 - App API clients own base path normalization, credentials mode, content-type handling, 401/session-expired handling, and error normalization.
 - Blob/download APIs are client functions too, not ad hoc page logic.
 - Request/response types live near the app API client or in an app-local `contracts/` folder.
-- Shared `packages/contracts` should be added only for genuinely cross-app contracts.
+- Shared `trada/foundation/contracts` should be added only for genuinely cross-app contracts.
 - API clients should expose typed functions for stable workflows and a lower-level `requestJson<T>` only for incremental migration.
 
 ## 6. Recommended Server Standard
@@ -102,7 +102,7 @@ Practical interpretation for this repo:
 2. Extract `frontend/apps/formdesk/src/api/client.ts` with existing `apiUrl`, `requestJson`, and session-expired behavior; do not change endpoints. Completed in A7.
 3. Pick Stoka shipment APIs as a golden path: move direct shipment list SQL behind a shipment service/query helper while keeping route behavior unchanged. Shipment list completed in A8.
 4. Extract Platform auth/account route groups from `createApp.ts` after adding focused tests around each group.
-5. Add request/response DTOs for the golden path before considering `packages/contracts`.
+5. Add request/response DTOs for the golden path before considering `trada/foundation/contracts`.
 6. Repeat page by page or route family by route family; avoid a repo-wide API rewrite.
 
 ## Phase A7 - FormDesk API Client Boundary
@@ -121,7 +121,7 @@ Validation:
 
 - Focused TDD check: `npm --workspace ./frontend/apps/formdesk run test:run -- src/api/client.test.ts` failed before `client.ts` existed, then passed after extraction.
 - `npm run check:boundaries`: passed.
-- `node --check scripts/check-boundaries.mjs`: passed.
+- `node --check trada/tooling/scripts/check-boundaries.mjs`: passed.
 - `npm --workspace ./frontend/apps/formdesk run test:run`: passed.
 - `npm --workspace ./frontend/apps/formdesk run build`: passed.
 - `git diff --check`: passed.
@@ -146,7 +146,7 @@ Validation:
 
 - Focused TDD check: `npm --workspace ./backend/apps/stoka run test:run -- server/modules/shipment/shipmentRepository.test.ts` failed before `shipmentRepository.ts` existed, then passed after extraction.
 - `npm run check:boundaries`: passed.
-- `node --check scripts/check-boundaries.mjs`: passed.
+- `node --check trada/tooling/scripts/check-boundaries.mjs`: passed.
 - `npm --workspace ./backend/apps/stoka run build`: passed.
 - `git diff --check`: passed.
 - `npm --workspace ./backend/apps/stoka run test:run`: started but produced no additional output for several minutes and was stopped with exit code 130. The focused shipment test and Stoka build passed; the broad suite hang remains a historical validation gap to investigate separately.

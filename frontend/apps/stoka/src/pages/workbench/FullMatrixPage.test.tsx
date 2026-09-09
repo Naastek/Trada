@@ -9,7 +9,7 @@ import { FullMatrixPage } from './FullMatrixPage'
 
 function resolveCssImport(fromFile: string, importPath: string): string {
   if (importPath.startsWith('@trada/ui/')) {
-    return resolve(__dirname, '../../../../../packages/ui/src', importPath.slice('@trada/ui/'.length))
+    return resolve(__dirname, '../../../../../../trada/design-system/src', importPath.slice('@trada/ui/'.length))
   }
   return resolve(dirname(fromFile), importPath)
 }

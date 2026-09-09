@@ -1,5 +1,5 @@
 {
-  "extends": "../../../tooling/config-presets/tsconfig/node-app.json",
+  "extends": "../../../trada/tooling/config-presets/tsconfig/node-app.json",
   "compilerOptions": {
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.server.tsbuildinfo",
     "noUnusedLocals": true,

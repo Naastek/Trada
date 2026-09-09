@@ -70,7 +70,7 @@ env -u DATABASE_URL NODE_ENV=test node --import tsx backend/apps/stoka/scripts/p
 ## 2026-09-09 续办验证
 
 - 当前工作区 `npm --workspace ./frontend/apps/stoka run build` 通过：共享依赖准备、TypeScript 与 Vite 产物生成全部成功。发布标识为 `development`、`dirty: true`，未冒充生产发布；构建源码基于 `16640dd66cefb05101910b00370a8d1b0f71eaa7` 和当前未提交改动。
-- `node --import tsx --test tooling/config-presets/release.test.ts`：5/5 通过，包括错误提交身份仍拒绝构建的门禁回归。
+- `node --import tsx --test trada/tooling/config-presets/release.test.ts`：5/5 通过，包括错误提交身份仍拒绝构建的门禁回归。
 - 两类飞书来源的 `--verify-source-retirement` 重新通过：完整替换、重复同步身份、旧字段缺失、旧写入口 410 均有效。
 - 上一轮服务已停止，本次重新启动上文两个隔离服务，重新准备 `FI-DEMO` 示例。实际 API 健康、前端 HTTP 200、100 吨与明确 0 吨库存及各自来源日期、受限账号同步 403 均复核通过。
 - 续办没有修改业务代码、提交、推送或部署，仅更新验收记录；复用上一轮仍适用的业务测试与浏览器证据，没有将其记作本轮新跑。

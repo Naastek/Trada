@@ -104,7 +104,7 @@ Backend `.env.example` should contain server-only placeholders. Do not put backe
 Prefer root shared contracts first:
 
 ```txt
-packages/contracts
+trada/foundation/contracts
 ```
 
 Create an app-specific contract package only if the contract becomes too large or independently versioned. Do not put Express routes, DB code, env loading, CSS, or React UI in contracts.
@@ -114,7 +114,7 @@ Create an app-specific contract package only if the contract becomes too large o
 Use shared primitives from:
 
 ```txt
-frontend/packages/ui
+trada/design-system
 ```
 
 Keep app-specific business components in:
@@ -123,7 +123,7 @@ Keep app-specific business components in:
 frontend/apps/<app-name>/src/components
 ```
 
-Promote to `frontend/packages/ui` only when a component is business-agnostic, has stable behavior, and is needed by at least two apps.
+Promote to `trada/design-system` only when a component is business-agnostic, has stable behavior, and is needed by at least two apps.
 
 Keep the scaffold-generated URL navigation contract in place. Top-level pages, business tabs, sidebar records, and drilldowns that replace the main workspace must survive refresh through validated URL state. Permission or stale-data fallbacks must normalize the URL while preserving unrelated query parameters and hashes. When adding navigation values, extend the generated navigation model and its real-DOM refresh regression test instead of introducing React-memory-only page state.
 
@@ -144,7 +144,7 @@ Frontend package scripts:
 ```json
 {
   "dev": "vite",
-  "build": "npm --prefix ../../../packages/shared run build && tsc -b && vite build",
+  "build": "npm --prefix ../../../trada/foundation/shared run build && tsc -b && vite build",
   "lint": "eslint .",
   "test:run": "vitest run --fileParallelism=false"
 }
@@ -155,7 +155,7 @@ Backend package scripts:
 ```json
 {
   "dev": "tsx watch server/index.ts",
-  "build": "npm --prefix ../../../packages/shared run build && tsc -p tsconfig.json",
+  "build": "npm --prefix ../../../trada/foundation/shared run build && tsc -p tsconfig.json",
   "start": "node dist-server/server/index.js",
   "lint": "eslint .",
   "test:run": "vitest run --fileParallelism=false"
@@ -181,7 +181,7 @@ The scaffold adds `dev:<key>` and appends the frontend/backend workspace to the 
 
 ## Boundary Guard Updates
 
-The scaffold updates `packages/shared/src/app-manifest.json`; the boundary guard discovers the new source roots from that manifest. Update `scripts/check-boundaries.mjs` only if the new app introduces a genuinely new forbidden dependency class not covered by existing rules.
+The scaffold updates `trada/foundation/shared/src/app-manifest.json`; the boundary guard discovers the new source roots from that manifest. Update `trada/tooling/scripts/check-boundaries.mjs` only if the new app introduces a genuinely new forbidden dependency class not covered by existing rules.
 
 Required validation:
 
@@ -200,8 +200,8 @@ git diff --check
 ## Do Not Do
 
 - Do not add the new app to an existing frontend SPA.
-- Do not place business components in `frontend/packages/ui` by default.
-- Do not place app-specific permissions, data models, backup logic, env loading, or database code in `packages/shared`.
+- Do not place business components in `trada/design-system` by default.
+- Do not place app-specific permissions, data models, backup logic, env loading, or database code in `trada/foundation/shared`.
 - Do not introduce root `/api/*` compatibility routes as the default API surface.
 - Do not track `.env.production` or real deployment secrets.
 - Do not set `runtimeEnabled=true` or `grantable=true` merely because the generated health-only shell builds.

@@ -46,7 +46,7 @@ docker compose config
 ## Ubuntu + Docker Compose
 
 1. 安装 Docker 和 Docker Compose。
-2. 上传完整 Trada 仓库到服务器。Stoka Docker build 使用仓库根目录作为 build context，以读取根 `package-lock.json`、`packages/shared`、`frontend/packages/ui`、`frontend/apps/stoka` 和 `backend/apps/stoka`。
+2. 上传完整 Trada 仓库到服务器。Stoka Docker build 使用仓库根目录作为 build context，以读取根 `package-lock.json`、`trada/foundation/shared`、`trada/design-system`、`frontend/apps/stoka` 和 `backend/apps/stoka`。
 3. 在共享服务器信息目录记录的 Trada 远端根目录下，为 Stoka compose 目录设置生产环境变量，至少修改：
 
 ```env

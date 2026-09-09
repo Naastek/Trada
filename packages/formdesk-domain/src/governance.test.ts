@@ -16,6 +16,11 @@ const allowedConsumerSourceRoots = [
   'frontend/apps/formdesk/',
   'packages/formdesk-domain/',
 ]
+// Guard declarations contain the package name as policy data, not runtime imports.
+const governanceEvidenceFiles = new Set([
+  'trada/tooling/scripts/check-boundaries.mjs',
+  'trada/tooling/scripts/check-boundaries.test.mjs',
+])
 const ignoredDirectories = new Set([
   '.git',
   '.codex-local',
@@ -100,6 +105,7 @@ describe('FormDesk domain ownership', () => {
       if (!sourceExtensions.has(path.extname(absolutePath))) continue
       const source = await readFile(absolutePath, 'utf8')
       if (!source.includes(packageName)) continue
+      if (governanceEvidenceFiles.has(relativePath)) continue
       if (!allowedConsumerSourceRoots.some((root) => relativePath.startsWith(root))) {
         invalidSourceConsumers.push(relativePath)
       }

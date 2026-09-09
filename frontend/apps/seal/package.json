@@ -5,15 +5,15 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5177",
-    "build": "npm --prefix ../../../packages/shared run build && npm run build:workspace",
+    "build": "npm --prefix ../../../trada/foundation/shared run build && npm run build:workspace",
     "build:workspace": "tsc -b && vite build",
     "test": "vitest",
     "test:run": "vitest run --fileParallelism=false",
     "lint": "eslint ."
   },
   "dependencies": {
-    "@trada/shared": "file:../../../packages/shared",
-    "@trada/ui": "file:../../packages/ui",
+    "@trada/shared": "file:../../../trada/foundation/shared",
+    "@trada/ui": "file:../../../trada/design-system",
     "lucide-react": "^1.8.0",
     "pdfjs-dist": "^6.2.108",
     "react": "^19.2.4",

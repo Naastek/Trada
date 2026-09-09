@@ -59,4 +59,4 @@ Stoka 计划/订单对象历史保持 Covered，已有行内入口与权限回�
 
 ## 7. 与 UI 治理的关系
 
-覆盖治理回答「能力是否有入口」，UI 治理（[trada-ui-design-system.md](../ui/trada-ui-design-system.md)）回答「入口是否一致、是否复用共享组件」。两者共用同一套 PR/Regression checklist 入口（见 PR_REVIEW_CHECKLIST / REGRESSION_CHECKLIST）。
+覆盖治理回答「能力是否有入口」，UI 治理（[trada-ui-design-system.md](../../trada/docs/ui/trada-ui-design-system.md)）回答「入口是否一致、是否复用共享组件」。两者共用同一套 PR/Regression checklist 入口（见 PR_REVIEW_CHECKLIST / REGRESSION_CHECKLIST）。

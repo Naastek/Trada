@@ -17,14 +17,14 @@ Each backend app owns its runtime service, persistence access, uploads, operatio
 Shared root packages have narrow roles:
 
 ```txt
-packages/contracts       stable wire DTOs and schemas
-packages/shared          App manifest and pure cross-app runtime utilities
-packages/backend-kit     proven backend transport invariants
+trada/foundation/contracts       stable wire DTOs and schemas
+trada/foundation/shared          App manifest and pure cross-app runtime utilities
+trada/foundation/backend-kit     proven backend transport invariants
 packages/formdesk-domain FormDesk-only pure intake parsing
 packages/document-text   server-side PDF/image text extraction used by Expenses
 ```
 
-The seven application workspaces above are the active backend set declared by `packages/shared/src/app-manifest.json`. Fapiao is retired; only retired-path guards, audit evidence, and fail-closed checkpoint validation remain.
+The seven application workspaces above are the active backend set declared by `trada/foundation/shared/src/app-manifest.json`. Fapiao is retired; only retired-path guards, audit evidence, and fail-closed checkpoint validation remain.
 
 Run all backend builds, lint checks, or tests from the repository root with:
 

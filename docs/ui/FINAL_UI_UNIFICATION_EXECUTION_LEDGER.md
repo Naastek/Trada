@@ -2,14 +2,14 @@
 
 > 归属：UI 治理 / Phase 6（CX3–CX10 收尾 + 表单基元 + AppShell 抽取）
 > 角色（当时）：Claude Code = Orchestrator；代码改动由 Codex Agent 执行，编排者负责验证 / commit / deploy。
-> 关联：[UI_UNIFICATION_STRATEGY.md](UI_UNIFICATION_STRATEGY.md)、[UI_AUDIT_REPORT.md](UI_AUDIT_REPORT.md)、[trada-ui-design-system.md](trada-ui-design-system.md)
+> 关联：[UI_UNIFICATION_STRATEGY.md](UI_UNIFICATION_STRATEGY.md)、[UI_AUDIT_REPORT.md](UI_AUDIT_REPORT.md)、[trada-ui-design-system.md](../../trada/docs/ui/trada-ui-design-system.md)
 >
-> **现行状态警告（2026-08-31）：本文只保留历史实施与发布证据，不是当前操作手册。** 文中的 Git `post-commit` 自动部署、`commit == deploy`、`TRADA_SKIP_DEPLOY` 和直接运行旧部署脚本等机制已由 `a5ad5959` 退役，不得按本文执行。当前 commit、push、生产部署彼此独立；获得明确生产授权后，唯一正式入口见 [开发规范](../development.md#提交ci-与生产发布) 和 [生产运行手册](../ops/online-dual-app-runbook.md#deployment-notes)。
+> **现行状态警告（2026-08-31）：本文只保留历史实施与发布证据，不是当前操作手册。** 文中的 Git `post-commit` 自动部署、`commit == deploy`、`TRADA_SKIP_DEPLOY` 和直接运行旧部署脚本等机制已由 `a5ad5959` 退役，不得按本文执行。当前 commit、push、生产部署彼此独立；获得明确生产授权后，唯一正式入口见 [开发规范](../../trada/docs/development.md#提交ci-与生产发布) 和 [生产运行手册](../../trada/docs/ops/online-dual-app-runbook.md#deployment-notes)。
 >
 > 其它历史状态说明：本文关于 `NativeSelectField` 的内容仅用于解释历史 commit。该 API 已于 2026-07-29 退役，当前五个应用禁止原生 `<select>`，统一使用 `SelectField` / `ChoiceSelectControl`；当前规则以设计系统和统一化策略为准。
 
 本 ledger 逐项记录：任务 / 负责 Agent / 改动文件 / 测试 / commit / deploy / smoke / 风险 / rollback。
-**当时的部署硬事实（现已失效）：2026-06-30 时，本仓库 `.git/hooks/post-commit` 会在每次 commit 后自动执行 `scripts/ops/deploy-production.sh`，即 commit 当时会立即部署到腾讯云生产。** 当时的部署会 rsync 源码到远端、远端构建、rsync `dist/` 到 web root，并 **`systemctl restart passauth/formdesk/seal` + `nginx -s reload`**；当时可用 `TRADA_SKIP_DEPLOY=1` 跳过部署。该段只解释下方历史记录，不描述现行行为。
+**当时的部署硬事实（现已失效）：2026-06-30 时，本仓库 `.git/hooks/post-commit` 会在每次 commit 后自动执行 `trada/tooling/scripts/ops/deploy-production.sh`，即 commit 当时会立即部署到腾讯云生产。** 当时的部署会 rsync 源码到远端、远端构建、rsync `dist/` 到 web root，并 **`systemctl restart passauth/formdesk/seal` + `nginx -s reload`**；当时可用 `TRADA_SKIP_DEPLOY=1` 跳过部署。该段只解释下方历史记录，不描述现行行为。
 
 ### 历史部署节奏策略（用户 2026-06-30 决定，现已失效）
 - **当时按检查点批量部署**：文档/测试-only 的 wave 使用 `TRADA_SKIP_DEPLOY=1` 提交（不重启生产）；只在通过全部 gate 的**代码 wave** 后触发真实部署 + smoke。下一次真实部署会发布 branch HEAD（含此前 skip 的文档）。这是历史做法，不得用于当前发布。
@@ -40,13 +40,13 @@
 | CX10 | Modal z-index fix | `ccca6192` | ✅ 存在 |
 
 ### A.3 共享 `@trada/ui` 资产（exports 校验）
-`frontend/packages/ui/package.json` exports 含：`surfaces`（Page/Modal）、`form`、`states`、`shell`、`controls`、`choiceSelect`、`layout`、`authScreens`、`sessionGuard`、`motion`，以及 CSS：`styles/foundation.css`、`styles/components.css`、`styles/shell.css`、`styles.css`、`motion.css`。主题切换 API 已退役，foundation 只提供唯一松石绿 token。
+`trada/design-system/package.json` exports 含：`surfaces`（Page/Modal）、`form`、`states`、`shell`、`controls`、`choiceSelect`、`layout`、`authScreens`、`sessionGuard`、`motion`，以及 CSS：`styles/foundation.css`、`styles/components.css`、`styles/shell.css`、`styles.css`、`motion.css`。主题切换 API 已退役，foundation 只提供唯一松石绿 token。
 - `@trada/ui/form` 导出：`DateInput`、`Field`、`SelectField`、`FormGrid`、`FilterGrid`、`FormActions`、`FormSummary`。
 - `@trada/ui/shell` 导出：`AppShell`、`SidebarCollapseButton`、`AppSwitchMenu`、`PermissionDebugFloatingNotice`。
 - `@trada/ui/states`：`states.test.mjs` 守护（LoadingState/EmptyState/ErrorState/SuccessState/PermissionGate）。
 
 ### A.4 z-index ladder（核心不可破坏规则）— ✅ 正确
-`frontend/packages/ui/src/styles/foundation.css`：
+`trada/design-system/src/styles/foundation.css`：
 - `--trada-z-modal: 1000`
 - `--trada-z-popover: 2147483000`
 - 注释明确：「Modal sits above the mobile header (z-index 120)」
@@ -54,7 +54,7 @@
 → 阶梯 **mobile-header (120) < modal (1000) < popover (2147483000)** 成立。
 
 ### A.5 回归护栏（存在且通过）
-`frontend/packages/ui/test/`：`ui-unification-guards.test.mjs`（今日更新）、`page-header-consistency.test.mjs`、`states.test.mjs`、`design-tokens.test.mjs`、`package-metadata.test.mjs`。
+`trada/design-system/test/`：`ui-unification-guards.test.mjs`（今日更新）、`page-header-consistency.test.mjs`、`states.test.mjs`、`design-tokens.test.mjs`、`package-metadata.test.mjs`。
 
 ### A.6 基线验证 — ✅ 全绿
 - `npm run lint:web`：通过（ui + 4 应用 ESLint/tsc 无错）。
@@ -63,7 +63,7 @@
 
 ### A.7 当时的进程 / 部署事实
 - 无独立 Codex inline 编辑进程在改仓库（仅桌面 Codex.app / codex app-server 在跑，git tree clean）。
-- 当时部署路径 = `.git/hooks/post-commit` → `scripts/ops/deploy-production.sh`（SSH/rsync 到腾讯云，配置取自仓库外 `SC Server Info/tencent cloud 1/trada/trada-deploy.env`，当时已确认可读；该路径现已退役）。
+- 当时部署路径 = `.git/hooks/post-commit` → `trada/tooling/scripts/ops/deploy-production.sh`（SSH/rsync 到腾讯云，配置取自仓库外 `SC Server Info/tencent cloud 1/trada/trada-deploy.env`，当时已确认可读；该路径现已退役）。
 - 当时的 rollback 路径：nginx 配置有 `.bak`；回滚代码为检出上一个 good commit 后重新部署，或通过 `TRADA_SKIP_DEPLOY` 控制。当前回滚必须遵循生产运行手册和显式 HEAD 确认入口。
 
 ### A.8 与本轮 prompt 的事实差异（以仓库为准）
@@ -85,19 +85,19 @@
 
 ## C. Docs sync（CX3–CX10）— ✅ 完成（改动留工作区，随本 wave commit）
 - 负责：Orchestrator。
-- 改动文件：`docs/codex/CODEX_UI_AND_FRONTEND_COVERAGE_AGENT_TASKS.md`（交付状态表 + AppShell 待办）、`docs/ui/UI_UNIFICATION_STRATEGY.md`（§8 标记完成 + z-index 阶梯）、`docs/ui/UI_AUDIT_REPORT.md`（收敛状态）、`docs/ui/trada-ui-design-system.md`（`@trada/ui/states` 边界 + z-index 阶梯硬规则）、`docs/checklists/REGRESSION_CHECKLIST.md`（z-index/states/Modal 迁移护栏行）、`AGENTS.md`（Modal/states/z-index 硬约束）、`README.md`（新文档索引）、本 ledger。
+- 改动文件：`docs/codex/CODEX_UI_AND_FRONTEND_COVERAGE_AGENT_TASKS.md`（交付状态表 + AppShell 待办）、`docs/ui/UI_UNIFICATION_STRATEGY.md`（§8 标记完成 + z-index 阶梯）、`docs/ui/UI_AUDIT_REPORT.md`（收敛状态）、`trada/docs/ui/trada-ui-design-system.md`（`@trada/ui/states` 边界 + z-index 阶梯硬规则）、`trada/docs/checklists/REGRESSION_CHECKLIST.md`（z-index/states/Modal 迁移护栏行）、`AGENTS.md`（Modal/states/z-index 硬约束）、`README.md`（新文档索引）、本 ledger。
 - 未写不存在路径；顶层 `apps/` 未当源码；checklist 用真实文件名（`*_CHECKLIST.md`）。
 
 ## D. Form primitives unification — ✅ 完成工程闭环（D1 升级 + D2 迁移 + D3 deferred + D4 gate）
 
-### D1 — Shared primitive capability upgrade（`frontend/packages/ui/src/form.tsx`）
+### D1 — Shared primitive capability upgrade（`trada/design-system/src/form.tsx`）
 新增/增强（最小必要，非表单框架；向后兼容 Stoka 现有用法，DOM 在不传新 prop 时 byte-identical）：
 - `FieldHighlight` 类型 + `fieldStateClassName` + **`FieldFrame`**（`.field` 包裹 + `field--missing`/`field--optional` 状态类 + 可选 label/hint/error/description，单一来源）。
 - `DateInput` 增 `readOnly`。
 - `Field` 增 `highlight`/`readOnly`/`name`/`id`/`autoComplete`/`maxLength`/`inputMode` + `aria-invalid`（仅 highlight 时），复用 FieldFrame。
 - **`NativeSelectField`**：原生 `<select>`（保留 native 提交/键盘/option 语义，**不**换成 ChoiceSelect popover），支持 children/options/highlight/disabled/required/name/id。
 - **`TextAreaField`**：原生 `<textarea>`，支持 highlight/readOnly/disabled/maxLength/rows + blur-commit。
-- 测试：`frontend/packages/ui/test/form-primitives.test.mjs`（23 ui 测试全绿，含 5 项新基元守护）。
+- 测试：`trada/design-system/test/form-primitives.test.mjs`（23 ui 测试全绿，含 5 项新基元守护）。
 
 ### D2 — Safe migration（行为等价，已上线验证）
 - **FormDesk** 删除本地重复 `TextField`/`SelectField` 包装，`import { Field as TextField, NativeSelectField as SelectField } from '@trada/ui/form'`。~58 处调用零改动；DOM 对 text/select byte-identical；date 经 DateInput 但 native date input 只产出 ISO，`normalizeDateInputValue` 对 ISO 为恒等 → value 流等价，且补了 `readOnly`。保留 `ArrivalDateField`（复合业务控件）与 `FieldHighlight` 本地类型（与共享结构同构）。
@@ -144,7 +144,7 @@
 - 风险/rollback：每应用独立 commit==部署；smoke 异常 `git revert` 该 commit + 重新部署即回滚。
 ## F. Regression / smoke strengthening — ✅ 完成（Codex 实现，Orchestrator gate）
 
-新增护栏（`frontend/packages/ui/test/ui-unification-guards.test.mjs`，务实非 snapshot）：
+新增护栏（`trada/design-system/test/ui-unification-guards.test.mjs`，务实非 snapshot）：
 - **AppShell usage guard**：`formdesk`/`seal`/`stoka` 的 `App.tsx` 必须含 `<AppShell` 且**不得**手写 `<aside className="sidebar"` / `<header className="mobile-header"`（壳层骨架归共享 AppShell，应用经 slot 采用）；**Platform 显式豁免**（注释引用 UI_UNIFICATION_STRATEGY.md AppShell 例外）。
 - **Form primitive guard**：`frontend/apps/*/src` 不得本地 `function TextField(`/`function SelectField(` 重声明（已迁移到 `@trada/ui/form`；只禁本地 function 重声明，允许 alias import）。
 - **Coverage note**：注释登记其余维度已有护栏覆盖处（z-index 阶梯、modal-backdrop token、Page shadowing、共享壳层选择器、迁移弹窗类、`states.test.mjs`、stoka `ResultPage.test.tsx` shortage-worklist）。
@@ -168,7 +168,7 @@ Gate：lint:web ✓ / test:web ✓（ui **25** / platform 56 / formdesk 119 / st
 
 - 范围：Phase G 4 个 docs-drift 修复（Codex Report Agent）+ [FINAL_UI_UNIFICATION_COMPLETION_REPORT.md](FINAL_UI_UNIFICATION_COMPLETION_REPORT.md) 定稿（Codex 核对仓库事实撰写）。
 - 报告 commit `304077d6`（历史 docs-only skip-deploy 动作；现行流程不得照此执行）。
-- **最终 release deploy**：显式运行 `scripts/ops/deploy-production.sh` 发布 branch HEAD `304077d6`（远端构建 + stoka 容器 recreate/started + passauth/formdesk/seal 重启 + `nginx -t` 通过）。运行时与 `c6484ad7` 一致（Stoka wave 后无代码改动，`503640dd`/`d4b1c97b`/报告均 docs/test-only），故本次部署再发布相同 bundle 并把生产 commit 推进到 branch HEAD。
+- **最终 release deploy**：显式运行 `trada/tooling/scripts/ops/deploy-production.sh` 发布 branch HEAD `304077d6`（远端构建 + stoka 容器 recreate/started + passauth/formdesk/seal 重启 + `nginx -t` 通过）。运行时与 `c6484ad7` 一致（Stoka wave 后无代码改动，`503640dd`/`d4b1c97b`/报告均 docs/test-only），故本次部署再发布相同 bundle 并把生产 commit 推进到 branch HEAD。
 - Final smoke（`https://111.231.23.215`）：`/trada/` `/trada/login` `/trada/passauth/` `/trada/formdesk/` `/trada/stoka/` `/trada/seal/` 全 **200**；`/trada/stoka/api/health` **200**；`/trada/passauth/api/auth/me`（未登录）**200**（guest payload，既有行为非回归）。**SMOKE_OK**，无 5xx / 启动 / 迁移错误。
 - **最终 branch HEAD == 生产 HEAD**：本 H 段落所在的 docs 盖章 commit（在 `304077d6` 功能发布之上再发布一次 docs 盖章），部署后 `git rev-parse HEAD` == 生产。git status：clean。
 - 建议：进入稳定观察期，完成报告 §「Human Visual Verification Checklist」人工验收。
@@ -203,8 +203,8 @@ Gate：lint:web ✓ / test:web ✓（ui **25** / platform 56 / formdesk 119 / st
 ### 独立 Codex Review 结论（read-only，2026-06-30）
 - Reviewer 配置：实际使用 **GPT-5 Codex / high reasoning / normal speed**（非要求的 gpt-5.5/xhigh/1.5x；agent 声明该环境无 gpt-5.5，已说明替代——非 hard-stop，但记录差异）。
 - 结论：**BLOCKERS_FOUND（2）**，已读源码复核确认属实：
-  1. **B1（我的 Phase D 改动引入）** `frontend/packages/ui/src/form.tsx`：`Field` 的 `type="date"` 分支走 `DateInput`，未传 `aria-invalid`；旧 FormDesk 本地 `TextField` 对所有类型（含 date）在同一 `<input>` 上设 `aria-invalid`。→ FormDesk 高亮 date 字段（提货日期/填表日期/发货日期）丢失输入级 `aria-invalid`（a11y 回归）。
-  2. **B2（既有，非本轮引入）** `frontend/packages/ui/src/styles/shell.css:436` `.mobile-header` 用 `var(--trada-z-popover, 2147483000)`，使移动页头位于 popover 层（高于 modal 1000），违反文档阶梯 `mobile-header(120) < modal < popover` 与 CX10 意图；护栏 `ui-unification-guards.test.mjs:215` 仅检查 `z-index: 120` 是否出现（被无关的 `.permission-debug-floating` 满足），属假阳性，未真正护住 `.mobile-header`。
+  1. **B1（我的 Phase D 改动引入）** `trada/design-system/src/form.tsx`：`Field` 的 `type="date"` 分支走 `DateInput`，未传 `aria-invalid`；旧 FormDesk 本地 `TextField` 对所有类型（含 date）在同一 `<input>` 上设 `aria-invalid`。→ FormDesk 高亮 date 字段（提货日期/填表日期/发货日期）丢失输入级 `aria-invalid`（a11y 回归）。
+  2. **B2（既有，非本轮引入）** `trada/design-system/src/styles/shell.css:436` `.mobile-header` 用 `var(--trada-z-popover, 2147483000)`，使移动页头位于 popover 层（高于 modal 1000），违反文档阶梯 `mobile-header(120) < modal < popover` 与 CX10 意图；护栏 `ui-unification-guards.test.mjs:215` 仅检查 `z-index: 120` 是否出现（被无关的 `.permission-debug-floating` 满足），属假阳性，未真正护住 `.mobile-header`。
 - 非阻塞：form 基元测试为源码 grep（不能捕获 B1）；Seal 移动菜单/折叠缺运行时测试。
 - 维度表：1 字段语义=FAIL(B1)、7 z-index=FAIL(B2)、2/8/9=CONCERN、3/4/5/6/10=PASS。
 - 处置：派 Codex Fix Agent 修复 B1+B2（含护栏强化），re-review 直到 no blockers。**修 B2 = mobile-header z-index 跨四应用 CSS 改动，需人工移动端视觉验收（列入人工清单）。**

@@ -26,7 +26,7 @@
 总控已完成只读审计 + 复核（等价于原计划 Agent 1/5/6 的产出，并纠正了 FormDesk/Seal/Platform 覆盖类假阳性）。因此本任务包**重心是 UI 统一化**（高价值、真问题），覆盖类实现已大幅收敛为少量 P2/P3。
 
 通用约束（所有 Codex Agent）：
-- 业务数据隔离边界不得破坏（FormDesk/Stoka/Seal 业务数据不进 platform/auth 或 `packages/shared`、`frontend/packages/ui`）。
+- 业务数据隔离边界不得破坏（FormDesk/Stoka/Seal 业务数据不进 platform/auth 或 `trada/foundation/shared`、`trada/design-system`）。
 - 改可复用/共享组件时，必须同步检查并迁移所有调用方，保证四应用展示/交互/权限一致。
 - Critical/High/Medium 修复必须带可重复回归测试。
 - 完成后按范围跑验证：单应用在应用目录 `npm run test:run`/`lint`/`build`；跨应用/共享包在根目录 `npm run test`/`lint`/`build`。
@@ -42,8 +42,8 @@
 - **Task ID**: CX2-header-sot
 - **Role**: 共享页头单一来源实现者
 - **Business Goal**: 让四个应用的页头（标题/描述）走唯一共享组件，使「Stoka 移除页头标题/描述」这类决策能一致生效；直接修复用户原始问题。
-- **Scope**: `frontend/packages/ui/src/surfaces.tsx`、`frontend/apps/{stoka,formdesk,seal,platform}/src` 页头相关、相关 CSS。
-- **Must Inspect**: `frontend/packages/ui/src/surfaces.tsx`（`Page`）、`frontend/apps/stoka/src/components/Primitives.ts`（本地 `Page` 覆盖）、FormDesk `App.tsx:2179` 等内联页头、Seal `App.tsx:1330`、Platform `App.tsx`/`routes/*` 内联 `<h1>`、各应用 `App.css`/`styles.css` 的 `.workspace-header`。
+- **Scope**: `trada/design-system/src/surfaces.tsx`、`frontend/apps/{stoka,formdesk,seal,platform}/src` 页头相关、相关 CSS。
+- **Must Inspect**: `trada/design-system/src/surfaces.tsx`（`Page`）、`frontend/apps/stoka/src/components/Primitives.ts`（本地 `Page` 覆盖）、FormDesk `App.tsx:2179` 等内联页头、Seal `App.tsx:1330`、Platform `App.tsx`/`routes/*` 内联 `<h1>`、各应用 `App.css`/`styles.css` 的 `.workspace-header`。
 - **Allowed to Modify**: 上述前端 + 共享 `surfaces.tsx` + 相关测试。
 - **Forbidden to Modify**: 业务逻辑、权限校验、后端、约束文档。
 - **Required Work**:
@@ -63,7 +63,7 @@
 - **Task ID**: CX3-shell-css
 - **Role**: 壳层样式上移者
 - **Business Goal**: 消除 `.sidebar`/`.nav-item`/`.mobile-header`/`.workspace-header` 在四应用各一份的重复。
-- **Scope**: `frontend/packages/ui/src/styles/shell.css` + 四应用 `App.css`/`styles.css`/`styles/*`。
+- **Scope**: `trada/design-system/src/styles/shell.css` + 四应用 `App.css`/`styles.css`/`styles/*`。
 - **Required Work**: 把四应用重复的壳层 CSS 收敛到 `@trada/ui/styles/shell.css`；各应用仅保留布局位置微调；主题 token 散落项收敛到共享 token。
 - **Acceptance Criteria**: 四应用壳层视觉不回归；重复 CSS 显著减少；active/导航/软件切换/移动菜单视觉由共享样式统一控制（符合 design-system doc:116-120）。
 - **Verification Commands**: `npm run lint:web`、`npm run build:web`，并人工/截图核对四应用壳层。

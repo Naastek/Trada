@@ -16,10 +16,10 @@
 | `git ls-files "apps/*/src/**" "apps/*/server/**" "apps/*/vite.config.*" "apps/*/package.json"` | pass | No tracked old source/runtime package files remain under `apps/*`. |
 | `git ls-files \| grep "\.env.production" \|\| true` | pass | No `.env.production` files are tracked in the current index. |
 | `npm run check:boundaries` | pass | Strict guard scanned split source roots and package manifests. |
-| `node --test scripts/check-boundaries.test.mjs` | pass | Negative boundary fixtures passed. |
+| `node --test trada/tooling/scripts/check-boundaries.test.mjs` | pass | Negative boundary fixtures passed. |
 | `npm run lint` | pass | `lint:packages`, `lint:web`, and `lint:api` all passed. |
 | `npm run build` | pass | Root `build:web` and `build:api` passed. |
-| `npm --workspace ./frontend/packages/ui run build` | pass | UI package build passed. |
+| `npm --workspace ./trada/design-system run build` | pass | UI package build passed. |
 | `npm --workspace ./frontend/apps/platform run build` | pass | Platform web build passed. |
 | `npm --workspace ./frontend/apps/formdesk run build` | pass | FormDesk web build passed. |
 | `npm --workspace ./frontend/apps/stoka run build` | pass | Stoka web build passed. |
@@ -47,7 +47,7 @@
 ## Boundary Guard
 
 - Strict mode: pass
-- Negative test performed: yes, `node --test scripts/check-boundaries.test.mjs`
+- Negative test performed: yes, `node --test trada/tooling/scripts/check-boundaries.test.mjs`
 - Notes: Guard checks split source roots, direct import boundaries, package manifest runtime dependency boundaries, generated coverage ignores, and business source folders named `coverage`.
 
 ## Build
@@ -55,7 +55,7 @@
 - Web apps: pass for Platform, FormDesk, and Stoka.
 - API apps: pass for Platform, FormDesk, and Stoka.
 - UI package: pass.
-- Shared packages: pass for `packages/contracts` and `packages/shared` through root/package build scripts.
+- Shared packages: pass for `trada/foundation/contracts` and `trada/foundation/shared` through root/package build scripts.
 
 ## Test
 

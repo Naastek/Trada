@@ -2,13 +2,13 @@
 
 ## Summary
 
-A9.1, A9.2, A9.3, and A10 completed. The dependency boundary guard now runs in strict mode through `npm run check:boundaries`, no longer globally ignores every directory named `coverage`, and has a focused Node test for coverage source scanning and strict-mode failure behavior. The workspace lockfile now includes `packages/contracts`. A9.3 found that default Stoka test output is weak for a slow suite, but full Stoka tests completed successfully in the final validation. A10 completed the shipment backend vertical slice by moving shipment persistence SQL from service into repository helpers while preserving route behavior, operation logs, and automatic calculation orchestration.
+A9.1, A9.2, A9.3, and A10 completed. The dependency boundary guard now runs in strict mode through `npm run check:boundaries`, no longer globally ignores every directory named `coverage`, and has a focused Node test for coverage source scanning and strict-mode failure behavior. The workspace lockfile now includes `trada/foundation/contracts`. A9.3 found that default Stoka test output is weak for a slow suite, but full Stoka tests completed successfully in the final validation. A10 completed the shipment backend vertical slice by moving shipment persistence SQL from service into repository helpers while preserving route behavior, operation logs, and automatic calculation orchestration.
 
 ## Phase Status
 
 | Phase | Status | Files Changed | Validation | Notes |
 |---|---|---|---|---|
-| A9.1 Boundary Guard | completed | `package.json`, `scripts/check-boundaries.mjs`, `scripts/check-boundaries.test.mjs`, this report | passed | Hard gate passed. |
+| A9.1 Boundary Guard | completed | `package.json`, `trada/tooling/scripts/check-boundaries.mjs`, `trada/tooling/scripts/check-boundaries.test.mjs`, this report | passed | Hard gate passed. |
 | A9.2 Workspace Lockfile | completed | `package-lock.json`, this report | passed | Hard gate passed. |
 | A9.3 Validation / Test Hang Diagnosis | completed | `docs/architecture/stoka-test-hang-investigation.md`, this report | completed with documented root `npm run test` stop | A10 safe to proceed. |
 | A10 Shipment Backend Boundary | completed | `apps/stoka/server/modules/shipment/shipmentRepository.ts`, `apps/stoka/server/modules/shipment/shipmentRepository.test.ts`, `apps/stoka/server/modules/shipment/shipmentService.ts`, this report | passed | No frontend UI, API path, response shape, or DB schema changes. |
@@ -17,13 +17,13 @@ A9.1, A9.2, A9.3, and A10 completed. The dependency boundary guard now runs in s
 
 Changes:
 
-- Updated root `check:boundaries` script to run `node scripts/check-boundaries.mjs --strict`.
+- Updated root `check:boundaries` script to run `node trada/tooling/scripts/check-boundaries.mjs --strict`.
 - Replaced basename-only coverage ignoring with relative path checks:
   - ignored: `coverage/`
   - ignored: `apps/*/coverage/`
   - ignored: `packages/*/coverage/`
   - not ignored: `apps/stoka/server/modules/coverage/`
-- Added `scripts/check-boundaries.test.mjs` using a temporary fixture repo to verify:
+- Added `trada/tooling/scripts/check-boundaries.test.mjs` using a temporary fixture repo to verify:
   - Stoka source modules named `coverage` are scanned.
   - generated coverage report paths are ignored by the path predicate.
   - backend imports of React or `@trada/ui` are reported.
@@ -43,8 +43,8 @@ Changes:
 
 - Ran `npm install --package-lock-only --ignore-scripts`.
 - `package-lock.json` now contains:
-  - `node_modules/@trada/contracts` as a workspace link to `packages/contracts`.
-  - `packages/contracts` package metadata.
+  - `node_modules/@trada/contracts` as a workspace link to `trada/foundation/contracts`.
+  - `trada/foundation/contracts` package metadata.
 
 Diff scope:
 
@@ -72,7 +72,7 @@ Diagnosis:
 A10 proceed decision:
 
 - Answer: yes.
-- Reason: A9.1 and A9.2 hard gates passed, strict boundaries pass, `package-lock.json` contains `packages/contracts`, Stoka build/server validation passes, full Stoka verbose tests pass, and focused shipment validation can run.
+- Reason: A9.1 and A9.2 hard gates passed, strict boundaries pass, `package-lock.json` contains `trada/foundation/contracts`, Stoka build/server validation passes, full Stoka verbose tests pass, and focused shipment validation can run.
 
 ## A10 Shipment Backend Boundary
 
@@ -139,11 +139,11 @@ A10 scope confirmations:
 
 | Phase | Command | Exit Code | Result | Notes |
 |---|---:|---:|---|---|
-| A9.1 | `node --test scripts/check-boundaries.test.mjs` | 1 | failed as expected | Red state: source `apps/stoka/server/modules/coverage/coverageRoutes.ts` was not scanned before the fix. |
-| A9.1 | `node --test scripts/check-boundaries.test.mjs` | 0 | passed | Guard test passed after scanner fix. |
-| A9.1 | `node --check scripts/check-boundaries.mjs` | 0 | passed | Syntax check passed. |
+| A9.1 | `node --test trada/tooling/scripts/check-boundaries.test.mjs` | 1 | failed as expected | Red state: source `apps/stoka/server/modules/coverage/coverageRoutes.ts` was not scanned before the fix. |
+| A9.1 | `node --test trada/tooling/scripts/check-boundaries.test.mjs` | 0 | passed | Guard test passed after scanner fix. |
+| A9.1 | `node --check trada/tooling/scripts/check-boundaries.mjs` | 0 | passed | Syntax check passed. |
 | A9.1 | `npm run check:boundaries` | 0 | passed | Strict boundary check passed; scanned 194 source files. |
-| A9.1 | `node scripts/check-boundaries.mjs --strict` | 0 | passed | Direct strict invocation passed; scanned 194 source files. |
+| A9.1 | `node trada/tooling/scripts/check-boundaries.mjs --strict` | 0 | passed | Direct strict invocation passed; scanned 194 source files. |
 | A9.1 | `git diff --check` | 0 | passed | No whitespace errors. |
 | A9.1 | `git check-ignore -v apps/stoka/server/modules/coverage/coverageRoutes.ts || true` | 0 | passed | No output; source file not ignored. |
 | A9.1 | `git check-ignore -v apps/stoka/server/modules/coverage/coverageService.ts || true` | 0 | passed | No output; source file not ignored. |
@@ -151,10 +151,10 @@ A10 scope confirmations:
 | A9.1 | `git check-ignore -v apps/stoka/coverage/example.txt || true` | 0 | passed | App generated coverage path ignored. |
 | A9.1 | `git check-ignore -v packages/ui/coverage/example.txt || true` | 0 | passed | Package generated coverage path ignored. |
 | A9.2 | `npm install --package-lock-only --ignore-scripts` | 0 | passed | Lockfile-only install completed; npm reported 12 existing vulnerabilities. |
-| A9.2 | `grep -n "packages/contracts" package-lock.json` | 0 | passed | Found workspace link and package metadata entries. |
-| A9.2 | `git diff -- package-lock.json package.json packages/contracts/package.json` | 0 | passed | Lockfile contains only contracts workspace additions; package.json includes strict boundary script from A9.1. |
+| A9.2 | `grep -n "trada/foundation/contracts" package-lock.json` | 0 | passed | Found workspace link and package metadata entries. |
+| A9.2 | `git diff -- package-lock.json package.json trada/foundation/contracts/package.json` | 0 | passed | Lockfile contains only contracts workspace additions; package.json includes strict boundary script from A9.1. |
 | A9.2 | `git diff --check` | 0 | passed | No whitespace errors. |
-| A9.2 | `git status --short \| rg 'node_modules\|package-lock\|package.json\|packages/contracts'` | 0 | passed | Showed package changes and untracked contracts package only; no `node_modules` entries. |
+| A9.2 | `git status --short \| rg 'node_modules\|package-lock\|package.json\|trada/foundation/contracts'` | 0 | passed | Showed package changes and untracked contracts package only; no `node_modules` entries. |
 | A9.3 | `command -v timeout` | 1 | unavailable | No Unix `timeout` wrapper in this environment. |
 | A9.3 | `command -v gtimeout` | 1 | unavailable | No GNU timeout wrapper in this environment. |
 | A9.3 | `npm run check:boundaries` | 0 | passed | Strict boundary check passed; scanned 194 source files. |
@@ -165,7 +165,7 @@ A10 scope confirmations:
 | A9.3 | `npm --workspace ./apps/stoka run test:run -- --reporter=verbose --testTimeout=10000 --hookTimeout=10000` | 0 | passed | Full Stoka suite passed; 69 files, 418 tests. |
 | A9.3 | `npm --workspace ./apps/stoka run test:run -- --reporter=verbose server/modules/shipment` | 0 | passed | Focused shipment repository test passed. |
 | A9.3 | `npm --workspace ./apps/stoka run build:server` | 0 | passed | Stoka server TypeScript build passed. |
-| A9.3 | `npm --workspace ./packages/contracts run lint` | 0 | passed | Contracts package TypeScript lint passed. |
+| A9.3 | `npm --workspace ./trada/foundation/contracts run lint` | 0 | passed | Contracts package TypeScript lint passed. |
 | A9.3 | `npm --workspace ./packages/ui run lint` | 0 | passed | UI package TypeScript lint passed. |
 | A9.3 | `npm --workspace ./apps/formdesk run build:server` | 0 | passed | FormDesk server TypeScript build passed. |
 | A9.3 | `npm --workspace ./apps/platform run build:server` | 0 | passed | Platform server TypeScript build passed. |

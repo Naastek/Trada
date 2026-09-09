@@ -8,7 +8,7 @@ import {
   collectCssRules,
   selectorTargetsClass,
   splitSelectorList,
-} from '../../../packages/ui/test/css-test-utils.mjs'
+} from '../../../../trada/design-system/test/css-test-utils.mjs'
 
 const html = await readFile(new URL('./index.html', import.meta.url), 'utf8')
 const favicon = await readFile(new URL('../public/assets/trada-favicon.svg', import.meta.url), 'utf8')
@@ -24,20 +24,20 @@ const stokaAuthPages = await readFile(new URL('../../stoka/src/pages/auth/AuthPa
 const stokaNavigation = await readFile(new URL('../../stoka/src/navigation.ts', import.meta.url), 'utf8')
 const platformApp = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8')
 const platformStyles = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8')
-const uiAppSwitch = await readFile(new URL('../../../packages/ui/src/appSwitch.ts', import.meta.url), 'utf8')
-const uiPackage = await readFile(new URL('../../../packages/ui/package.json', import.meta.url), 'utf8')
-const uiAuthScreens = await readFile(new URL('../../../packages/ui/src/authScreens.tsx', import.meta.url), 'utf8')
-const uiShell = await readFile(new URL('../../../packages/ui/src/shell.tsx', import.meta.url), 'utf8')
-const uiFoundationStyles = await readFile(new URL('../../../packages/ui/src/styles/foundation.css', import.meta.url), 'utf8')
-const uiShellStyles = await readFile(new URL('../../../packages/ui/src/styles/shell.css', import.meta.url), 'utf8')
-const designSystem = await readFile(new URL('../../../../docs/ui/trada-ui-design-system.md', import.meta.url), 'utf8')
+const uiAppSwitch = await readFile(new URL('../../../../trada/design-system/src/appSwitch.ts', import.meta.url), 'utf8')
+const uiPackage = await readFile(new URL('../../../../trada/design-system/package.json', import.meta.url), 'utf8')
+const uiAuthScreens = await readFile(new URL('../../../../trada/design-system/src/authScreens.tsx', import.meta.url), 'utf8')
+const uiShell = await readFile(new URL('../../../../trada/design-system/src/shell.tsx', import.meta.url), 'utf8')
+const uiFoundationStyles = await readFile(new URL('../../../../trada/design-system/src/styles/foundation.css', import.meta.url), 'utf8')
+const uiShellStyles = await readFile(new URL('../../../../trada/design-system/src/styles/shell.css', import.meta.url), 'utf8')
+const designSystem = await readFile(new URL('../../../../trada/docs/ui/trada-ui-design-system.md', import.meta.url), 'utf8')
 const {
   TRADA_APP_SWITCH_OPTIONS,
   appSwitchOptionsFor,
   buildTradaAppSwitchOptions,
-} = await tsImport('../../../packages/ui/src/appSwitch.ts', import.meta.url)
+} = await tsImport('../../../../trada/design-system/src/appSwitch.ts', import.meta.url)
 const appManifest = JSON.parse(await readFile(
-  new URL('../../../../packages/shared/src/app-manifest.json', import.meta.url),
+  new URL('../../../../trada/foundation/shared/src/app-manifest.json', import.meta.url),
   'utf8',
 ))
 const runtimeEnabledManifestApps = appManifest.apps.filter((app) => app.runtimeEnabled)

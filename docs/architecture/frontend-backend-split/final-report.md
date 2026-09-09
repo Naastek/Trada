@@ -34,13 +34,13 @@ packages/
 | `@trada/formdesk-web` | `frontend/apps/formdesk` | frontend app |
 | `@trada/stoka-web` | `frontend/apps/stoka` | frontend app |
 | `@trada/seal-web` | `frontend/apps/seal` | frontend app |
-| `@trada/ui` | `frontend/packages/ui` | frontend shared UI |
+| `@trada/ui` | `trada/design-system` | frontend shared UI |
 | `@trada/platform-api` | `backend/apps/platform` | backend app |
 | `@trada/formdesk-api` | `backend/apps/formdesk` | backend app |
 | `@trada/stoka-api` | `backend/apps/stoka` | backend app |
 | `@trada/seal-api` | `backend/apps/seal` | backend app |
-| `@trada/contracts` | `packages/contracts` | shared contracts |
-| `@trada/shared` | `packages/shared` | shared utilities |
+| `@trada/contracts` | `trada/foundation/contracts` | shared contracts |
+| `@trada/shared` | `trada/foundation/shared` | shared utilities |
 
 Root workspaces:
 
@@ -57,10 +57,10 @@ Root workspaces:
 
 - Frontend apps may use `@trada/ui`, `@trada/contracts`, `@trada/shared`, app-local browser code, and browser-safe libraries.
 - Backend apps may use `@trada/contracts`, `@trada/shared`, app-local server code, and server/runtime libraries.
-- `frontend/packages/ui` is frontend-only and must not import app business code or backend/server/db/env code.
-- `packages/contracts` is type/schema-only and must not import React, Express, DB, env, CSS, or app runtime modules.
-- `packages/shared` remains pure cross-app utilities and must not own app business data, database access, backup logic, env loading, or production config.
-- `npm run check:boundaries` runs `node scripts/check-boundaries.mjs --strict` and checks both source imports and package manifests.
+- `trada/design-system` is frontend-only and must not import app business code or backend/server/db/env code.
+- `trada/foundation/contracts` is type/schema-only and must not import React, Express, DB, env, CSS, or app runtime modules.
+- `trada/foundation/shared` remains pure cross-app utilities and must not own app business data, database access, backup logic, env loading, or production config.
+- `npm run check:boundaries` runs `node trada/tooling/scripts/check-boundaries.mjs --strict` and checks both source imports and package manifests.
 
 ## Runtime Model
 
@@ -93,7 +93,7 @@ Root workspaces:
 - Old tracked frontend source under `apps/*`: no.
 - Old tracked backend source under `apps/*`: no.
 - Old tracked runtime package manifests under `apps/*`: no.
-- `@trada/ui` location: `frontend/packages/ui`.
+- `@trada/ui` location: `trada/design-system`.
 - Tracked `.env.production`: no.
 - Local old app directories may still contain ignored user/local/generated files; they were not deleted.
 
@@ -129,7 +129,7 @@ Root workspaces:
 - No database schema changes.
 - No deletion of local env files, data files, backups, `node_modules`, `dist`, or generated assets.
 - No migration of FormDesk/Stoka/Seal business permissions into Platform.
-- No promotion of app-specific business components into `frontend/packages/ui`.
+- No promotion of app-specific business components into `trada/design-system`.
 - No broad route/service/repository refactor beyond path and package-boundary fixes required for the split.
 
 ## Next Recommended Phase

@@ -49,17 +49,17 @@ test('Richer image runs generated migrations before the compiled server', () => 
 
 test('Richer image builds its runtime dependency closure without the OCR package', () => {
   assert.match(dockerfile, /^FROM node:24-bookworm AS build/m)
-  assert.match(dockerfile, /COPY packages\/contracts\/package\.json \.\/packages\/contracts\/package\.json/)
-  assert.match(dockerfile, /RUN npm ci[^\n]*--workspace \.\/packages\/contracts/)
-  assert.match(dockerfile, /COPY packages\/contracts \.\/packages\/contracts/)
-  assert.match(dockerfile, /RUN npm --workspace \.\/packages\/contracts run build/)
-  assert.match(dockerfile, /COPY --from=build \/app\/packages\/contracts\/dist \.\/packages\/contracts\/dist/)
+  assert.match(dockerfile, /COPY trada\/foundation\/contracts\/package\.json \.\/trada\/foundation\/contracts\/package\.json/)
+  assert.match(dockerfile, /RUN npm ci[^\n]*--workspace \.\/trada\/foundation\/contracts/)
+  assert.match(dockerfile, /COPY trada\/foundation\/contracts \.\/trada\/foundation\/contracts/)
+  assert.match(dockerfile, /RUN npm --workspace \.\/trada\/foundation\/contracts run build/)
+  assert.match(dockerfile, /COPY --from=build \/app\/trada\/foundation\/contracts\/dist \.\/trada\/foundation\/contracts\/dist/)
   assert.doesNotMatch(dockerfile, /packages\/document-text/)
 
   const runtimeStage = dockerfile.split('FROM node:24-slim AS runtime')[1] ?? ''
-  assert.match(runtimeStage, /COPY packages\/contracts\/package\.json \.\/packages\/contracts\/package\.json/)
-  assert.match(runtimeStage, /RUN npm ci[^\n]*--workspace \.\/packages\/contracts/)
-  assert.match(runtimeStage, /COPY --from=build \/app\/packages\/contracts\/dist \.\/packages\/contracts\/dist/)
+  assert.match(runtimeStage, /COPY trada\/foundation\/contracts\/package\.json \.\/trada\/foundation\/contracts\/package\.json/)
+  assert.match(runtimeStage, /RUN npm ci[^\n]*--workspace \.\/trada\/foundation\/contracts/)
+  assert.match(runtimeStage, /COPY --from=build \/app\/trada\/foundation\/contracts\/dist \.\/trada\/foundation\/contracts\/dist/)
   assert.doesNotMatch(runtimeStage, /packages\/document-text/)
 })
 
@@ -93,7 +93,7 @@ test('Richer restore requires confirmation, pre-restore backup and transactional
 test('Richer Docker build receives the same archived version metadata as the host build', () => {
   assert.match(compose, /TRADA_RELEASE_COMMIT:\s+\$\{TRADA_RELEASE_COMMIT:-\}/)
   assert.match(dockerfile, /TRADA_RELEASE_COMMIT must be the full Git SHA/)
-  assert.match(dockerfile, /^COPY scripts\/release \.\/scripts\/release$/m)
+  assert.match(dockerfile, /^COPY trada\/tooling\/scripts\/release \.\/trada\/tooling\/scripts\/release$/m)
   assert.match(dockerfile, /^COPY \.trada-release\.json \.\/\.trada-release\.json$/m)
   assert.match(dockerfile, /^ARG TRADA_RELEASE_COMMIT$/m)
   assert.match(dockerfile, /^ENV TRADA_RELEASE_COMMIT=\$TRADA_RELEASE_COMMIT$/m)

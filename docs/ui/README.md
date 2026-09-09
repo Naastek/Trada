@@ -1,12 +1,12 @@
 # Trada UI 文档索引
 
-UI 规则只有一个当前 source of truth：[trada-ui-design-system.md](trada-ui-design-system.md)。代码公开入口、组件职责和维护命令见 [`@trada/ui` README](../../frontend/packages/ui/README.md)。
+UI 规则只有一个当前 source of truth：[trada-ui-design-system.md](../../trada/docs/ui/trada-ui-design-system.md)。代码公开入口、组件职责和维护命令见 [`@trada/ui` README](../../trada/design-system/README.md)。
 
 ## 当前规范
 
-- [trada-ui-design-system.md](trada-ui-design-system.md)：视觉 token、组件选择、共享/业务边界、交互、权限展示、新 App 接入和例外登记。
-- [PR_REVIEW_CHECKLIST.md](../checklists/PR_REVIEW_CHECKLIST.md)：提交前 review 清单。
-- [REGRESSION_CHECKLIST.md](../checklists/REGRESSION_CHECKLIST.md)：跨应用回归清单。
+- [trada-ui-design-system.md](../../trada/docs/ui/trada-ui-design-system.md)：视觉 token、组件选择、共享/业务边界、交互、权限展示、新 App 接入和例外登记。
+- [PR_REVIEW_CHECKLIST.md](../../trada/docs/checklists/PR_REVIEW_CHECKLIST.md)：提交前 review 清单。
+- [REGRESSION_CHECKLIST.md](../../trada/docs/checklists/REGRESSION_CHECKLIST.md)：跨应用回归清单。
 - [BACKEND_FRONTEND_COVERAGE_STRATEGY.md](../product/BACKEND_FRONTEND_COVERAGE_STRATEGY.md)：后端能力到前端入口的治理规则。
 
 Checklist 只引用并检查规范，不新增设计规则。新增或修改 UI 规则时，先更新主规范和共享实现/护栏，再同步 checklist。

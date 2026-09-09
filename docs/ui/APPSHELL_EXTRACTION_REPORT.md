@@ -32,7 +32,7 @@
 
 差异集中在 **nav 结构、移动菜单内容、footer 用户信息显示**——这些是业务/导航模型差异，**不应**塞进共享组件。因此共享 `AppShell` 只统一**不变的 chrome 骨架**，把可变部分作为 slot 透传。这样每个应用迁移近似 identity，保留各自 nav/footer/mobile-menu 原样，风险最低。
 
-提议导出（加到 `frontend/packages/ui/src/shell.tsx`，经 `@trada/ui/shell`）：
+提议导出（加到 `trada/design-system/src/shell.tsx`，经 `@trada/ui/shell`）：
 
 ```tsx
 export function AppShell({

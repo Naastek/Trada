@@ -9,7 +9,7 @@
 ```bash
 node node_modules/typescript/bin/tsc --noEmit --jsx react-jsx --target ES2022 --module ESNext --moduleResolution bundler --resolveJsonModule --esModuleInterop --skipLibCheck docs/prototypes/user-guide/main.tsx docs/prototypes/user-guide/model.ts
 node node_modules/vite/bin/vite.js build --config docs/prototypes/user-guide/vite.config.mjs
-node --test frontend/packages/ui/test/progressive-help.test.mjs
+node --test trada/design-system/test/progressive-help.test.mjs
 git diff --check
 ```
 

@@ -33,6 +33,6 @@ These are the first pages Claude Design should inspect and preserve as priority-
 
 ## Editing Boundaries
 
-Claude Design may tune visual hierarchy, spacing, typography, density, empty states, loading states and interaction clarity inside frontend code. Shared, business-neutral primitives belong in `frontend/packages/ui`.
+Claude Design may tune visual hierarchy, spacing, typography, density, empty states, loading states and interaction clarity inside frontend code. Shared, business-neutral primitives belong in `trada/design-system`.
 
-Claude Design must not move directories, fork pages, create static handoff HTML, change API payloads, change permission logic, change business calculations, change persisted schemas, introduce new themes, or put app-specific business UI into `frontend/packages/ui`.
+Claude Design must not move directories, fork pages, create static handoff HTML, change API payloads, change permission logic, change business calculations, change persisted schemas, introduce new themes, or put app-specific business UI into `trada/design-system`.

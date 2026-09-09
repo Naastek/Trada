@@ -1,7 +1,7 @@
 node_modules/
 dist/
-!packages/shared/dist/
-!packages/shared/dist/**
+!trada/foundation/shared/dist/
+!trada/foundation/shared/dist/**
 dist-server/
 /frontend/apps/platform/dist-selector/
 /.trada-release.json

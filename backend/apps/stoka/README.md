@@ -4,7 +4,7 @@ Stoka API owns Stoka's PostgreSQL data, role permissions, operation logs, backup
 
 PassAuth platform administrators always receive the effective Stoka `admin` role, all Stoka permissions, and unrestricted customer scope. Stoka-local roles, overrides, and scopes remain authoritative for ordinary accounts.
 
-These business records must not move into FormDesk, Platform/PassAuth, `packages/shared`, or `packages/contracts`.
+These business records must not move into FormDesk, Platform/PassAuth, `trada/foundation/shared`, or `trada/foundation/contracts`.
 
 Stoka owns a dedicated Feishu Bitable connector. Configure it in Stoka system settings (`?view=settings&section=feishu`); `STOKA_FEISHU_*` env vars are fallback only. Do not reuse Seal or Expenses credentials. Mock mode is development/test only; production rejects it and placeholder secrets.
 

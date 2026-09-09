@@ -1,4 +1,4 @@
-import { loadRuntimeConfig } from '../../backend/apps/expenses/dist-server/server/runtimeConfig.js'
-
-loadRuntimeConfig(process.env, process.cwd())
-console.log('Expenses production environment verified.')
+#!/usr/bin/env node
+// Compatibility entry; implementation lives in trada/tooling.
+import { forwardCli } from '../../trada/tooling/scripts/compat-cli.mjs'
+await forwardCli(import.meta.url, new URL('../../trada/tooling/scripts/ops/expenses-production-preflight.mjs', import.meta.url))

@@ -4,7 +4,7 @@
 
 ## 1. Summary
 
-`frontend/packages/ui` is already the intended shared UI foundation for Trada. It exports generic controls, forms, layout helpers, surfaces, shell chrome, auth screens, app switching, themes, and motion primitives. Stoka has the strongest adoption through `frontend/apps/stoka/src/components/Primitives.ts`, which re-exports shared primitives and keeps Stoka-specific business components local.
+`trada/design-system` is already the intended shared UI foundation for Trada. It exports generic controls, forms, layout helpers, surfaces, shell chrome, auth screens, app switching, themes, and motion primitives. Stoka has the strongest adoption through `frontend/apps/stoka/src/components/Primitives.ts`, which re-exports shared primitives and keeps Stoka-specific business components local.
 
 The main risks are uneven stylesheet adoption and duplicated token definitions:
 
@@ -14,21 +14,21 @@ The main risks are uneven stylesheet adoption and duplicated token definitions:
 
 No broad visual rewrite was performed in A5.
 
-## 2. Current `frontend/packages/ui` Map
+## 2. Current `trada/design-system` Map
 
 | Area | Files | Exports | Consumers | Risk |
 |---|---|---|---|---|
-| App switch metadata | `frontend/packages/ui/src/appSwitch.ts` | `TRADA_APP_SWITCH_OPTIONS`, `appSwitchOptionsFor` | Platform, FormDesk, Stoka navigation | Low |
-| Theme model | `frontend/packages/ui/src/theme.ts` | `ThemeMode`, `THEME_MODES`, `DEFAULT_THEME_MODE`, `TRADA_THEME_OPTIONS`, `isTradaThemeMode` | Platform, FormDesk, Stoka | Low |
-| Controls | `frontend/packages/ui/src/controls.tsx` | `Button`, `ButtonLink`, `IconButton`, `TextAction` | Stoka via `Primitives`, FormDesk shell/actions, direct app imports | Medium: Platform still handwrites primitive button markup. |
-| Choice select | `frontend/packages/ui/src/choiceSelect.tsx` | `ChoiceSelectMenu`, `ChoiceSelectField`, `ChoiceSelectControl` | Stoka forms/tables, shared `SelectField` | Low |
-| Forms | `frontend/packages/ui/src/form.tsx` | `Field`, `SelectField`, `DateInput`, `FormGrid`, `FilterGrid`, `FormActions`, `FormSummary` | Stoka via `Primitives`; partial FormDesk/Platform CSS class compatibility | Medium: FormDesk intentionally keeps app-local form grid layout. |
-| Layout | `frontend/packages/ui/src/layout.tsx` | `Stack`, `PageActions`, `RowActions`, `TableActions`, `ChipList`, `Chip` | Stoka via `Primitives`; app CSS class usage elsewhere | Medium |
-| Surfaces | `frontend/packages/ui/src/surfaces.tsx` | `Page`, `Panel`, `CollapsiblePanel`, `Modal`, `ModalActions` | Stoka pages, Stoka/App session modal, some FormDesk/Platform class equivalents | Medium: FormDesk and Platform still use app-local panel/workspace markup. |
-| Shell | `frontend/packages/ui/src/shell.tsx` | `AppSwitchMenu`, `SidebarCollapseButton`, `ThemeChoiceGroup`, `PermissionDebugFloatingNotice` | FormDesk and Stoka; Platform uses shared app switch metadata but has local theme panel/shell markup | Medium |
-| Auth screens | `frontend/packages/ui/src/authScreens.tsx` | `PassAuthRedirectScreen`, `AccessDeniedScreen` | FormDesk and Stoka | Low |
-| Motion | `frontend/packages/ui/src/motion.tsx`, `frontend/packages/ui/src/motion.css` | `ContentRefreshTransition`, `MotionSurface`, `MotionList`, duration tokens, motion CSS | All app entry points import `@trada/ui/motion.css`; Platform/Stoka/FormDesk use motion components | Low |
-| Styles | `frontend/packages/ui/src/styles.css`, `styles/foundation.css`, `styles/components.css`, `styles/shell.css` | full stylesheet and sub-entry exports | Stoka full import, FormDesk partial import, Platform not importing shared CSS | High: token drift risk remains in app CSS. |
+| App switch metadata | `trada/design-system/src/appSwitch.ts` | `TRADA_APP_SWITCH_OPTIONS`, `appSwitchOptionsFor` | Platform, FormDesk, Stoka navigation | Low |
+| Theme model | `trada/design-system/src/theme.ts` | `ThemeMode`, `THEME_MODES`, `DEFAULT_THEME_MODE`, `TRADA_THEME_OPTIONS`, `isTradaThemeMode` | Platform, FormDesk, Stoka | Low |
+| Controls | `trada/design-system/src/controls.tsx` | `Button`, `ButtonLink`, `IconButton`, `TextAction` | Stoka via `Primitives`, FormDesk shell/actions, direct app imports | Medium: Platform still handwrites primitive button markup. |
+| Choice select | `trada/design-system/src/choiceSelect.tsx` | `ChoiceSelectMenu`, `ChoiceSelectField`, `ChoiceSelectControl` | Stoka forms/tables, shared `SelectField` | Low |
+| Forms | `trada/design-system/src/form.tsx` | `Field`, `SelectField`, `DateInput`, `FormGrid`, `FilterGrid`, `FormActions`, `FormSummary` | Stoka via `Primitives`; partial FormDesk/Platform CSS class compatibility | Medium: FormDesk intentionally keeps app-local form grid layout. |
+| Layout | `trada/design-system/src/layout.tsx` | `Stack`, `PageActions`, `RowActions`, `TableActions`, `ChipList`, `Chip` | Stoka via `Primitives`; app CSS class usage elsewhere | Medium |
+| Surfaces | `trada/design-system/src/surfaces.tsx` | `Page`, `Panel`, `CollapsiblePanel`, `Modal`, `ModalActions` | Stoka pages, Stoka/App session modal, some FormDesk/Platform class equivalents | Medium: FormDesk and Platform still use app-local panel/workspace markup. |
+| Shell | `trada/design-system/src/shell.tsx` | `AppSwitchMenu`, `SidebarCollapseButton`, `ThemeChoiceGroup`, `PermissionDebugFloatingNotice` | FormDesk and Stoka; Platform uses shared app switch metadata but has local theme panel/shell markup | Medium |
+| Auth screens | `trada/design-system/src/authScreens.tsx` | `PassAuthRedirectScreen`, `AccessDeniedScreen` | FormDesk and Stoka | Low |
+| Motion | `trada/design-system/src/motion.tsx`, `trada/design-system/src/motion.css` | `ContentRefreshTransition`, `MotionSurface`, `MotionList`, duration tokens, motion CSS | All app entry points import `@trada/ui/motion.css`; Platform/Stoka/FormDesk use motion components | Low |
+| Styles | `trada/design-system/src/styles.css`, `styles/foundation.css`, `styles/components.css`, `styles/shell.css` | full stylesheet and sub-entry exports | Stoka full import, FormDesk partial import, Platform not importing shared CSS | High: token drift risk remains in app CSS. |
 
 ## 3. Shared UI Candidates
 
@@ -37,17 +37,17 @@ No broad visual rewrite was performed in A5.
 | Platform primitive buttons and icon buttons | `frontend/apps/platform/src/App.tsx`, `frontend/apps/platform/src/routes/*.tsx`, `frontend/apps/platform/src/components/*.tsx` | `@trada/ui/controls` | Business-agnostic controls already exist. | Medium: needs careful visual comparison in account-center workflows. |
 | Platform theme picker | `frontend/apps/platform/src/App.tsx` local `ThemePanel` | `@trada/ui/shell` `ThemeChoiceGroup` | Same allowed themes and swatch behavior as FormDesk/Stoka. | Low |
 | Platform panels/empty/error text states | `frontend/apps/platform/src/routes/*.tsx`, `frontend/apps/platform/src/styles.css` | `@trada/ui/surfaces` plus future generic state components | Account-center page chrome is generic, although content is business-specific. | Medium |
-| Generic Empty/Error/Skeleton states | `frontend/apps/stoka/src/components/states/*` | `frontend/packages/ui` after API is agreed | These are business-agnostic state surfaces used by many Stoka pages and likely useful in Platform/FormDesk. | Medium: current class names and compact density must be preserved. |
-| Confirm dialog wrapper | `frontend/apps/stoka/src/components/ConfirmDialog.tsx` | Possibly `frontend/packages/ui` later | Generic confirmation modal on top of shared `Modal`. | Medium: danger confirmation copy/threshold semantics should stay app-configurable. |
-| InfoPopover | `frontend/apps/stoka/src/components/InfoPopover.tsx` | Possibly `frontend/packages/ui` later | Generic help popover if Platform/FormDesk need the same interaction. | Low |
+| Generic Empty/Error/Skeleton states | `frontend/apps/stoka/src/components/states/*` | `trada/design-system` after API is agreed | These are business-agnostic state surfaces used by many Stoka pages and likely useful in Platform/FormDesk. | Medium: current class names and compact density must be preserved. |
+| Confirm dialog wrapper | `frontend/apps/stoka/src/components/ConfirmDialog.tsx` | Possibly `trada/design-system` later | Generic confirmation modal on top of shared `Modal`. | Medium: danger confirmation copy/threshold semantics should stay app-configurable. |
+| InfoPopover | `frontend/apps/stoka/src/components/InfoPopover.tsx` | Possibly `trada/design-system` later | Generic help popover if Platform/FormDesk need the same interaction. | Low |
 
 ## 4. App-local Components That Should Stay Local
 
 ### Stoka-local
 
-| Component/pattern | Reason to stay local | Risk if moved to frontend/packages/ui |
+| Component/pattern | Reason to stay local | Risk if moved to trada/design-system |
 |---|---|---|
-| `TableSystem` / `DataTable` / `MatrixTable` | Encodes Stoka table density, filters, bulk actions, and matrix behavior tied to supply-chain pages. | Would turn `frontend/packages/ui` into a business-table framework before cross-app requirements are proven. |
+| `TableSystem` / `DataTable` / `MatrixTable` | Encodes Stoka table density, filters, bulk actions, and matrix behavior tied to supply-chain pages. | Would turn `trada/design-system` into a business-table framework before cross-app requirements are proven. |
 | `CoverageBadge`, `StatusCell`, coverage classes/tokens | Encodes coverage thresholds and supply risk semantics. | Other apps may misuse coverage risk colors for unrelated states. |
 | `DrillDrawer`, `MiniTimeline` | Current usage is coverage/matrix/workbench drilldown. | Moving now would freeze Stoka-specific terms into the shared package. |
 | `ImportFlow`, `useXlsxImport` | Stoka-specific Excel import workflow and validation flow. | FormDesk import/export flows differ and should not inherit Stoka assumptions. |
@@ -56,18 +56,18 @@ No broad visual rewrite was performed in A5.
 
 ### FormDesk-local
 
-| Component/pattern | Reason to stay local | Risk if moved to frontend/packages/ui |
+| Component/pattern | Reason to stay local | Risk if moved to trada/design-system |
 |---|---|---|
 | `DocumentPreview` | Deeply tied to pickup/delivery document layout, editable fields, signature layers, and PDF preview. | Would put FormDesk document semantics in the shared UI package. |
 | Draft workstation layout in `App.tsx` | FormDesk-specific document input, recognition, preview, signing, and export workflow. | Shared UI would inherit document-workstation constraints. |
 | Signature/stamp panels and signing preset preview | FormDesk account/signature business behavior. | Would mix app-specific signing data with generic UI. |
-| FormDesk master-data forms/tables | Tied to FormDesk resources such as customers, subjects, upstream companies, contracts, warehouses, and signing presets. | Would make `frontend/packages/ui` responsible for FormDesk data shapes. |
+| FormDesk master-data forms/tables | Tied to FormDesk resources such as customers, subjects, upstream companies, contracts, warehouses, and signing presets. | Would make `trada/design-system` responsible for FormDesk data shapes. |
 
 ## 5. Duplicated UI Patterns
 
 ### Duplication: Foundation Tokens and Theme CSS
 
-- Found in: `frontend/packages/ui/src/styles/foundation.css`, `frontend/apps/platform/src/styles.css`, `frontend/apps/formdesk/src/App.css`, `frontend/apps/stoka/src/styles/trada-redesign.css`.
+- Found in: `trada/design-system/src/styles/foundation.css`, `frontend/apps/platform/src/styles.css`, `frontend/apps/formdesk/src/App.css`, `frontend/apps/stoka/src/styles/trada-redesign.css`.
 - Existing shared alternative: `@trada/ui/styles.css` or `@trada/ui/styles/foundation.css`.
 - Recommended fix: Keep current imports for A5. Later, normalize Platform to import shared foundation/styles first, then remove duplicate token blocks only after visual regression checks.
 - Safe to fix now: no
@@ -81,7 +81,7 @@ No broad visual rewrite was performed in A5.
 
 ### Duplication: Panel / Workspace / Form Grid Classes
 
-- Found in: `frontend/packages/ui/surfaces`, Platform app CSS/markup, FormDesk `App.tsx`/`App.css`, and Stoka page layouts.
+- Found in: `trada/design-system/surfaces`, Platform app CSS/markup, FormDesk `App.tsx`/`App.css`, and Stoka page layouts.
 - Existing shared alternative: `@trada/ui/surfaces`, `@trada/ui/form`, `@trada/ui/layout`.
 - Recommended fix: Do not force FormDesk into full shared component styles yet. Use Stoka as the golden path and migrate Platform gradually.
 - Safe to fix now: no
@@ -105,7 +105,7 @@ No broad visual rewrite was performed in A5.
 
 - Theme names outside `sage | blue | mono`: not found in the A5 scans. The shared `ThemeMode` restricts allowed themes to `sage`, `blue`, and `mono`.
 - Hardcoded colors: present in shared foundation and app styles. This is expected in token definition files but risky when duplicated across app styles.
-- Duplicated CSS variables: present across Platform, FormDesk, Stoka, and `frontend/packages/ui`. Platform is the most obvious drift risk because it duplicates foundation tokens without importing `@trada/ui/styles.css`.
+- Duplicated CSS variables: present across Platform, FormDesk, Stoka, and `trada/design-system`. Platform is the most obvious drift risk because it duplicates foundation tokens without importing `@trada/ui/styles.css`.
 - App-local overrides of global tokens: present in FormDesk and Stoka by design; FormDesk comments explicitly avoid importing the shared component-layout layer because of layout leakage.
 - Inconsistent sidebar width: no value mismatch found. `--sidebar-width: 184px` and `--sidebar-collapsed-width: 72px` are repeated in shared CSS and app styles/tests.
 - Inconsistent collapsed sidebar width: no value mismatch found, but the duplication means future changes must touch multiple files or centralize the token.
@@ -114,7 +114,7 @@ No broad visual rewrite was performed in A5.
 ## 7. Recommended Design System Implementation Order
 
 1. Confirm tokens and allowed themes.
-2. Confirm `frontend/packages/ui` style entry points.
+2. Confirm `trada/design-system` style entry points.
 3. Normalize shared primitives.
 4. Keep business components app-local.
 5. Implement one golden page first, preferably Stoka shipment page.
@@ -126,7 +126,7 @@ Practical next order for this repo:
 2. Replace Platform local `ThemePanel` with `ThemeChoiceGroup`. Completed in A9 for the control markup.
 3. Convert a small Platform button/action row to `@trada/ui/controls`.
 4. Consolidate Stoka coverage tokens inside Stoka CSS.
-5. Evaluate whether Stoka `EmptyState`, `ErrorState`, and `Skeleton` should move to `frontend/packages/ui`.
+5. Evaluate whether Stoka `EmptyState`, `ErrorState`, and `Skeleton` should move to `trada/design-system`.
 
 ## Phase A9 - UI Package Boundary Improvement
 
@@ -136,7 +136,7 @@ Validation:
 
 - Focused TDD check: `npm --workspace ./frontend/apps/platform run test:run -- src/App.test.tsx -t "renders PassAuth theme choices through the shared shell component"` failed before the import/usage existed, then passed after the swap.
 - `npm run check:boundaries`: passed.
-- `node --check scripts/check-boundaries.mjs`: passed.
+- `node --check trada/tooling/scripts/check-boundaries.mjs`: passed.
 - `npm --workspace ./frontend/apps/platform run test:run`: passed.
 - `npm --workspace ./frontend/apps/platform run build`: passed.
 - `git diff --check`: passed.
@@ -146,7 +146,7 @@ Validation:
 - Do not copy Claude Design HTML directly.
 - Do not add random CSS variables per page.
 - Do not add unsupported themes.
-- Do not move Stoka business components into `frontend/packages/ui` just because they are reusable inside Stoka.
+- Do not move Stoka business components into `trada/design-system` just because they are reusable inside Stoka.
 - Do not rewrite all pages at once.
 - Do not make FormDesk import the full shared component stylesheet without checking its document-workstation layout.
-- Do not move FormDesk document/signature/PDF components into `frontend/packages/ui`.
+- Do not move FormDesk document/signature/PDF components into `trada/design-system`.

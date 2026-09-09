@@ -43,7 +43,7 @@ describe('Stoka design token guardrails', () => {
     const responsiveStyles = readFileSync(join(stylesDir, 'settings-responsive.css'), 'utf8')
     const appMobileHeaderRule = responsiveStyles.match(/\.mobile-header\s*\{[^}]*\}/s)?.[0] ?? ''
     const sharedShellStyles = readFileSync(
-      join(process.cwd(), '../../packages/ui/src/styles/shell.css'),
+      join(process.cwd(), '../../../trada/design-system/src/styles/shell.css'),
       'utf8',
     )
 
@@ -55,10 +55,10 @@ describe('Stoka design token guardrails', () => {
 
   it('keeps drawers and transient overlays on the shared z-index ladder', () => {
     const workbenchStyles = readFileSync(join(stylesDir, 'workbench.css'), 'utf8')
-    const sharedToastStyles = readFileSync(join(process.cwd(), '../../packages/ui/src/toast.css'), 'utf8')
+    const sharedToastStyles = readFileSync(join(process.cwd(), '../../../trada/design-system/src/toast.css'), 'utf8')
     const tableStyles = readFileSync(join(stylesDir, 'tables.css'), 'utf8')
     const redesignStyles = readFileSync(join(stylesDir, 'trada-redesign.css'), 'utf8')
-    const sharedFloatingSource = readFileSync(join(process.cwd(), '../../packages/ui/src/floating.tsx'), 'utf8')
+    const sharedFloatingSource = readFileSync(join(process.cwd(), '../../../trada/design-system/src/floating.tsx'), 'utf8')
 
     expect(cssRule(workbenchStyles, '.drill-drawer')).toMatch(
       /z-index:\s*var\(--trada-z-modal\)\s*;/,

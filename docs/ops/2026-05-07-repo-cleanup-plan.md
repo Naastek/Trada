@@ -29,7 +29,7 @@
 - Stoka `module-permissions` role-only 兼容接口已退役，PassAuth 只通过 Stoka `/role` 内部接口设置角色和状态。
 - `shared_password_aliases` 兼容登录别名已退役；PassAuth 只校验共享账号主密码。
 
-这些兼容面现在由 `scripts/ops/check-compat-retirement-gates.mjs` 反向守护；如果旧入口或旧表引用重新出现，测试会失败。
+这些兼容面现在由 `trada/tooling/scripts/ops/check-compat-retirement-gates.mjs` 反向守护；如果旧入口或旧表引用重新出现，测试会失败。
 
 ## 后续观察项
 

@@ -25,7 +25,7 @@ PassAuth 平台管理员进入 Stoka 时固定按 Stoka 管理员生效，不受
 统一登录、账号中心和跨模块身份边界见：
 
 ```text
-../../../docs/architecture/auth-boundaries.md
+../../../trada/docs/architecture/auth-boundaries.md
 ```
 
 ## 本地运行
@@ -60,7 +60,7 @@ npm --workspace ./frontend/apps/stoka run dev
 
 Stoka 的服务、PostgreSQL 数据、角色权限、操作日志、备份、客户、港口大仓、产品、客户计划、客户订单、库存、船期和计算结果只属于 Stoka 后端。
 
-这些数据不能进入 FormDesk、共享 platform/auth 或 `packages/shared/`。
+这些数据不能进入 FormDesk、共享 platform/auth 或 `trada/foundation/shared/`。
 
 账号创建、共享账号状态、密码修改或重置统一在 PassAuth 完成。Stoka 不提供本地账号管理页面；Stoka 本地 profile 只保留 `auth_user_id` 绑定、显示名、角色、状态和操作日志归属，并由 PassAuth 通过内部管理 API 初始化 profile、同步显示名、调整角色和状态。
 
@@ -78,7 +78,7 @@ npm --workspace ./frontend/apps/stoka run build
 
 ## 前端 UI 约束
 
-统一界面规范见 `../../../docs/ui/trada-ui-design-system.md`。业务选择字段使用共享 `SelectField`；表格筛选等紧凑场景使用共享 `ChoiceSelectControl`，不得直接渲染原生 `<select>` 或建立本地兼容包装。Stoka 的本地采用护栏继续作为全库 UI 护栏的补充。
+统一界面规范见 `../../../trada/docs/ui/trada-ui-design-system.md`。业务选择字段使用共享 `SelectField`；表格筛选等紧凑场景使用共享 `ChoiceSelectControl`，不得直接渲染原生 `<select>` 或建立本地兼容包装。Stoka 的本地采用护栏继续作为全库 UI 护栏的补充。
 
 ### 后台读取与页面稳定性
 

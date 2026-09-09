@@ -1,3 +1,3 @@
-import { tradaNodeEslintConfig } from '../../../tooling/config-presets/eslint.js'
+import { tradaNodeEslintConfig } from '../../../trada/tooling/config-presets/eslint.js'
 
 export default tradaNodeEslintConfig()

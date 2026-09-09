@@ -17,9 +17,9 @@ The implementation keeps mock API fixtures inside each frontend app. No fixture 
 | Stoka logout focused loop: `src/App.test.tsx -t "logs out of PassAuth when leaving Stoka"` | PASS, 5/5 runs |
 | Stoka Design Mode focused loop: `src/designMode.test.tsx` | PASS, 5/5 runs |
 | `npm install --package-lock-only --ignore-scripts` | PASS |
-| `npm --workspace ./frontend/packages/ui run lint` | PASS |
-| `npm --workspace ./frontend/packages/ui run test` | PASS, 7 tests |
-| `npm --workspace ./frontend/packages/ui run build` | PASS |
+| `npm --workspace ./trada/design-system run lint` | PASS |
+| `npm --workspace ./trada/design-system run test` | PASS, 7 tests |
+| `npm --workspace ./trada/design-system run build` | PASS |
 | `node frontend/apps/platform/static/index.test.mjs` | PASS, 8 tests |
 | `npm run check:boundaries` | PASS |
 | `npm run lint:web` | PASS |
@@ -79,20 +79,20 @@ Claude Design may edit these paths for frontend visual hierarchy, density, layou
 - `frontend/apps/formdesk/src/`
 - `frontend/apps/stoka/src/`
 - `frontend/apps/seal/src/`
-- `frontend/packages/ui/src/`
-- `frontend/packages/ui/test/`
+- `trada/design-system/src/`
+- `trada/design-system/test/`
 - `docs/ui/`
 
-App-specific business components must stay inside their app. Shared primitives must stay business-neutral in `frontend/packages/ui`.
+App-specific business components must stay inside their app. Shared primitives must stay business-neutral in `trada/design-system`.
 
 ## Claude Forbidden Paths
 
 Claude Design must not edit these paths for visual work:
 
 - `backend/`
-- `packages/shared/`
-- `packages/contracts/`
-- `scripts/ops/`
+- `trada/foundation/shared/`
+- `trada/foundation/contracts/`
+- `trada/tooling/scripts/ops/`
 - database migrations, schemas, seeds and production data files
 - `.private/`
 - `.codex-local/`

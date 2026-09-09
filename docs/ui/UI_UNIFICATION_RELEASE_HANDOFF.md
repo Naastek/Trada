@@ -1,6 +1,6 @@
 ## UI Unification Release Handoff
 
-> **Historical snapshot only (2026-07-01); this is not a current release handoff or operating procedure.** It preserves the branch, deployment and smoke context at that time. The Git `post-commit` auto-deploy and `TRADA_SKIP_DEPLOY` mechanisms described below were retired by `a5ad5959` on 2026-08-31. Do not use those instructions today. Current commit, push and production deployment are separate; after explicit production authorization, follow the sole formal entry documented in [development.md](../development.md#提交ci-与生产发布) and the [production runbook](../ops/online-dual-app-runbook.md#deployment-notes).
+> **Historical snapshot only (2026-07-01); this is not a current release handoff or operating procedure.** It preserves the branch, deployment and smoke context at that time. The Git `post-commit` auto-deploy and `TRADA_SKIP_DEPLOY` mechanisms described below were retired by `a5ad5959` on 2026-08-31. Do not use those instructions today. Current commit, push and production deployment are separate; after explicit production authorization, follow the sole formal entry documented in [development.md](../../trada/docs/development.md#提交ci-与生产发布) and the [production runbook](../../trada/docs/ops/online-dual-app-runbook.md#deployment-notes).
 >
 > Original status: release handoff ready; main deliverable branch was clean at `67e8dad8fd2d420c611795c175fec4899fc87f74`; post-handoff production deploy/smoke fields were to be stamped after the real close-out deploy.
 
@@ -24,7 +24,7 @@ Notes:
 ## Historical Production Runtime
 
 Historical deploy mechanism (retired on 2026-08-31):
-- At that time, the Git `post-commit` hook ran `scripts/ops/deploy-production.sh`; it no longer does so.
+- At that time, the Git `post-commit` hook ran `trada/tooling/scripts/ops/deploy-production.sh`; it no longer does so.
 - Target: `ubuntu@111.231.23.215:/opt/trada`（Tencent Cloud）.
 - Historical pipeline: `git archive HEAD` → `rsync` → `npm ci` → per-app builds (`platform/passauth`, `formdesk`, `seal`) → systemd restart `passauth` / `formdesk` / `seal` → Stoka `docker compose up -d --build` → nginx copy + `nginx -t` + reload.
 - Pre-handoff production commit: `67e8dad8`.

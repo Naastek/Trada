@@ -6,17 +6,17 @@
   "scripts": {
     "dev": "tsx watch server/index.ts",
     "start": "node dist-server/server/index.js",
-    "build": "npm --prefix ../../../packages/contracts run build && npm --prefix ../../../packages/shared run build && npm --prefix ../../../packages/backend-kit run build && npm --prefix ../../../packages/document-text run build && npm run build:workspace",
+    "build": "npm --prefix ../../../trada/foundation/contracts run build && npm --prefix ../../../trada/foundation/shared run build && npm --prefix ../../../trada/foundation/backend-kit run build && npm --prefix ../../../packages/document-text run build && npm run build:workspace",
     "build:workspace": "tsc -p tsconfig.json",
     "test": "vitest",
     "test:run": "vitest run --fileParallelism=false",
     "lint": "eslint ."
   },
   "dependencies": {
-    "@trada/backend-kit": "file:../../../packages/backend-kit",
+    "@trada/backend-kit": "file:../../../trada/foundation/backend-kit",
     "@trada/document-text": "file:../../../packages/document-text",
     "@pdf-lib/fontkit": "^1.1.1",
-    "@trada/shared": "file:../../../packages/shared",
+    "@trada/shared": "file:../../../trada/foundation/shared",
     "exceljs": "^4.4.0",
     "express": "^5.2.1",
     "multer": "^2.2.0",

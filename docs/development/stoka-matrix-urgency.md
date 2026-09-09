@@ -46,7 +46,7 @@ export GIT_WORK_TREE=/private/tmp/trada-matrix-urgency-isolated
 ```bash
 npm --workspace ./frontend/apps/stoka run test:run -- src/pages/workbench/FullMatrixPage.test.tsx src/inspectionContext.test.ts src/navigation.test.ts
 npm --workspace ./backend/apps/stoka run test:run -- server/modules/inspection/inspectionService.test.ts
-node --test frontend/packages/ui/test/progressive-help.test.mjs
+node --test trada/design-system/test/progressive-help.test.mjs
 ```
 
 卡片布局在 1440、1024、768、390、320px 实测同一行高度、提示和期末纵坐标差为 0，文档宽度等于视口宽度；表头和卡片列宽一致，矩阵横向滚动及卡片明细保持可用。前后端 lint/build 和上述聚焦回归按本次隔离范围验证。

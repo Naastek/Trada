@@ -20,10 +20,10 @@ const appSource = readFileSync(resolve(__dirname, 'App.tsx'), 'utf8')
 const appEntrySource = readFileSync(resolve(__dirname, 'main.tsx'), 'utf8')
 const toastEventsSource = readFileSync(resolve(__dirname, 'components/toastEvents.ts'), 'utf8')
 const documentPreviewSource = readFileSync(resolve(__dirname, 'components/DocumentPreview.tsx'), 'utf8')
-const sharedShellStyles = readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/shell.css'), 'utf8')
-const sharedComponentStyles = readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/components.css'), 'utf8')
-const sharedFoundationStyles = readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/foundation.css'), 'utf8')
-const sharedFloatingStyles = readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/floating.css'), 'utf8')
+const sharedShellStyles = readFileSync(resolve(__dirname, '../../../../trada/design-system/src/styles/shell.css'), 'utf8')
+const sharedComponentStyles = readFileSync(resolve(__dirname, '../../../../trada/design-system/src/styles/components.css'), 'utf8')
+const sharedFoundationStyles = readFileSync(resolve(__dirname, '../../../../trada/design-system/src/styles/foundation.css'), 'utf8')
+const sharedFloatingStyles = readFileSync(resolve(__dirname, '../../../../trada/design-system/src/styles/floating.css'), 'utf8')
 const CARGO_RAW_INPUT_TEMPLATE_FOR_TEST = `产品：
 装运数量：
 批次：；

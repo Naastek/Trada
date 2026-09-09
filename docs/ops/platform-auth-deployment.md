@@ -171,7 +171,7 @@ non-retryable and reports `committed: true`.
    directory, run `nginx -t`, and reload Nginx only after the test succeeds.
 8. Require `TRADA_PUBLIC_ORIGIN=<https-origin>` in the private deployment env;
    the deploy script performs normal-TLS shell checks through that origin.
-9. Verify the broader public routes with `docs/ops/online-dual-app-runbook.md`.
+9. Verify the broader public routes with `trada/docs/ops/online-dual-app-runbook.md`.
 
 ## Migration Gate
 
@@ -186,7 +186,7 @@ Before switching either module to `PLATFORM_AUTH_MODE=required`:
 5. Inspect the artifacts and write their versioned `backup-manifest.json`:
 
 ```bash
-node scripts/ops/passauth-required-cutover.mjs manifest --backup-dir <backup-dir>
+node trada/tooling/scripts/ops/passauth-required-cutover.mjs manifest --backup-dir <backup-dir>
 ```
 
    Schema version 2 of the manifest binds each fixed filename to its logical

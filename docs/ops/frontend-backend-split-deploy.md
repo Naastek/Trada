@@ -14,7 +14,7 @@ frontend/apps/seal
 frontend/apps/expenses
 frontend/apps/richer
 frontend/apps/calculator
-frontend/packages/ui
+trada/design-system
 backend/apps/platform
 backend/apps/formdesk
 backend/apps/stoka
@@ -22,8 +22,8 @@ backend/apps/seal
 backend/apps/expenses
 backend/apps/richer
 backend/apps/calculator
-packages/contracts
-packages/shared
+trada/foundation/contracts
+trada/foundation/shared
 ```
 
 The old combined app roots under `apps/*` are no longer workspace package roots. They may still contain untracked local env/data/generated files during migration, but they must not contain tracked source, server, Vite config, or package manifest files.

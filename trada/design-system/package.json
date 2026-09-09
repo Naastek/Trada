@@ -1,0 +1,112 @@
+{
+  "name": "@trada/ui",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "lint": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test test/*.test.mjs"
+  },
+  "peerDependencies": {
+    "lucide-react": "^1.14.0",
+    "react": "^19.2.5",
+    "react-dom": "^19.2.5"
+  },
+  "dependencies": {
+    "@trada/shared": "file:../foundation/shared"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "lucide-react": "^1.14.0",
+    "react": "^19.2.5",
+    "react-dom": "^19.2.5",
+    "typescript": "~5.9.3"
+  },
+  "exports": {
+    "./dynamicSummary": {
+      "types": "./src/dynamicSummary.tsx",
+      "default": "./src/dynamicSummary.tsx"
+    },
+    "./displayRemark": {
+      "types": "./src/displayRemark.ts",
+      "default": "./src/displayRemark.ts"
+    },
+    "./floating": {
+      "types": "./src/floating.tsx",
+      "default": "./src/floating.tsx"
+    },
+    "./appSwitch": {
+      "types": "./src/appSwitch.ts",
+      "default": "./src/appSwitch.ts"
+    },
+    "./choiceSelect": {
+      "types": "./src/choiceSelect.tsx",
+      "default": "./src/choiceSelect.tsx"
+    },
+    "./checkbox": {
+      "types": "./src/checkbox.tsx",
+      "default": "./src/checkbox.tsx"
+    },
+    "./controls": {
+      "types": "./src/controls.tsx",
+      "default": "./src/controls.tsx"
+    },
+    "./layout": {
+      "types": "./src/layout.tsx",
+      "default": "./src/layout.tsx"
+    },
+    "./form": {
+      "types": "./src/form.tsx",
+      "default": "./src/form.tsx"
+    },
+    "./surfaces": {
+      "types": "./src/surfaces.tsx",
+      "default": "./src/surfaces.tsx"
+    },
+    "./states": {
+      "types": "./src/states.tsx",
+      "default": "./src/states.tsx"
+    },
+    "./table": {
+      "types": "./src/table.tsx",
+      "default": "./src/table.tsx"
+    },
+    "./shell": {
+      "types": "./src/shell.tsx",
+      "default": "./src/shell.tsx"
+    },
+    "./scrollArea": {
+      "types": "./src/scrollArea.tsx",
+      "default": "./src/scrollArea.tsx"
+    },
+    "./authScreens": {
+      "types": "./src/authScreens.tsx",
+      "default": "./src/authScreens.tsx"
+    },
+    "./sessionGuard": {
+      "types": "./src/sessionGuard.ts",
+      "default": "./src/sessionGuard.ts"
+    },
+    "./motion": {
+      "types": "./src/motion.tsx",
+      "default": "./src/motion.tsx"
+    },
+    "./toast": {
+      "types": "./src/toast.tsx",
+      "default": "./src/toast.tsx"
+    },
+    "./toast.css": "./src/toast.css",
+    "./motion.css": "./src/motion.css",
+    "./styles.css": "./src/styles.css",
+    "./styles/foundation.css": "./src/styles/foundation.css",
+    "./styles/typography.css": "./src/styles/typography.css",
+    "./styles/components.css": "./src/styles/components.css",
+    "./styles/shell.css": "./src/styles/shell.css",
+    "./workspaceTabs": {
+      "types": "./src/workspaceTabs.tsx",
+      "default": "./src/workspaceTabs.tsx"
+    }
+  }
+}

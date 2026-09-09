@@ -72,7 +72,7 @@ env -u DATABASE_URL NODE_ENV=test TZ=Asia/Shanghai PLAN_ANALYSIS_TEST_DATABASE_U
 
 ## 自动验证与文案分层
 
-聚焦用例覆盖精度、基础粒度、跨月、放大隔离、空值、百分比汇总、URL/个人视图、竞态、4xx/5xx、权限及来源冻结。使用 Stoka 应用 lint/build，并运行 `frontend/packages/ui/test/ui-unification-guards.test.mjs`、`frontend/packages/ui/test/progressive-help.test.mjs` 与边界检查；具体结果需以当前工作区日志为准，其他任务并发改动不视为本功能验证证据。
+聚焦用例覆盖精度、基础粒度、跨月、放大隔离、空值、百分比汇总、URL/个人视图、竞态、4xx/5xx、权限及来源冻结。使用 Stoka 应用 lint/build，并运行 `trada/design-system/test/ui-unification-guards.test.mjs`、`trada/design-system/test/progressive-help.test.mjs` 与边界检查；具体结果需以当前工作区日志为准，其他任务并发改动不视为本功能验证证据。
 
 文案分类：数量、单位、周期、基准和有风险的回看/读取错误直接显示；公式、冻结解释和保存范围放 HelpTip；完整操作和验收方法放本文。工具栏不重复描述业务背景，不展示数据库、来源 token 或接口术语。
 

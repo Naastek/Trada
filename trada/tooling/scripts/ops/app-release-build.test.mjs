@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+
+import { createAppBuildPlan } from './app-release-build.mjs'
+
+const manifest = JSON.parse(await readFile('trada/foundation/shared/src/app-manifest.json', 'utf8'))
+
+test('installs and builds only selected app surfaces and their local workspace dependencies', () => {
+  const plan = createAppBuildPlan(manifest, ['formdesk'], ['expenses'])
+  assert.deepEqual(plan.frontendApps, [{ key: 'formdesk', workspace: 'frontend/apps/formdesk', surface: 'frontend' }])
+  assert.deepEqual(plan.backendApps, [{ key: 'expenses', workspace: 'backend/apps/expenses', surface: 'backend' }])
+  assert.deepEqual(plan.installWorkspaces, [
+    'packages/formdesk-domain', 'trada/foundation/shared', 'trada/design-system', 'frontend/apps/formdesk',
+    'trada/foundation/contracts', 'trada/foundation/backend-kit', 'packages/document-text', 'backend/apps/expenses',
+  ])
+  assert.deepEqual(plan.packageBuilds, [
+    'packages/formdesk-domain', 'trada/foundation/shared', 'trada/design-system', 'trada/foundation/contracts', 'trada/foundation/backend-kit', 'packages/document-text',
+  ])
+  assert.deepEqual(plan.installArgs.slice(0, 7), ['ci', '--include=dev', '--include-workspace-root=false', '--prefer-offline', '--no-audit', '--no-fund', '--workspace'])
+  assert.equal(plan.installArgs.includes('./backend/apps/stoka'), false)
+  assert.equal(plan.installArgs.includes('./frontend/apps/expenses'), false)
+})
+
+test('backend-only release does not install or build the UI workspace', () => {
+  const plan = createAppBuildPlan(manifest, [], ['stoka', 'richer'])
+  assert.deepEqual(plan.appBuilds, [
+    { key: 'stoka', workspace: 'backend/apps/stoka', surface: 'backend' },
+    { key: 'richer', workspace: 'backend/apps/richer', surface: 'backend' },
+  ])
+  assert.equal(plan.installWorkspaces.includes('trada/design-system'), false)
+  assert.equal(plan.appBuilds.some((app) => app.surface === 'frontend'), false)
+})
+
+test('rejects empty, duplicate, platform, and unknown app selections', () => {
+  for (const [frontend, backend] of [
+    [[], []],
+    [['expenses', 'expenses'], []],
+    [['passauth'], []],
+    [[], ['unknown']],
+  ]) assert.throws(() => createAppBuildPlan(manifest, frontend, backend), /App release build/)
+})

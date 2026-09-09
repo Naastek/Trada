@@ -28,7 +28,7 @@ Trada 是 FormDesk（制单台）、Stoka（进销存/调度）、Seal（用印�
 **绝不要做：**
 
 - 提交密码、token、密钥、生产 `.env`、数据库/备份文件（完整清单见「安全和私密信息」）。
-- 把 FormDesk / Stoka / Seal 的业务数据或业务权限混进 platform/auth、`packages/shared/`、`packages/contracts/` 或 `frontend/packages/ui/`。
+- 把 FormDesk / Stoka / Seal 的业务数据或业务权限混进 platform/auth、`trada/foundation/shared/`、`trada/foundation/contracts/` 或 `trada/design-system/`。
 - 手改构建产物 `dist/`、`dist-server/`；改写已应用的 `backend/apps/stoka/drizzle/*.sql` 迁移文件。
 - 在 seed 里覆盖用户维护的值；在运行期裸复制 SQLite 主文件当备份。
 - 把会话令牌写入 `localStorage` / `sessionStorage`；前端吞掉 API 错误展示假成功。
@@ -39,13 +39,13 @@ Trada 是 FormDesk（制单台）、Stoka（进销存/调度）、Seal（用印�
 开始改动前先查看：
 
 - 根目录 `README.md`
-- 日常工作流、验证范围和完成标准：`docs/development.md`
+- 日常工作流、验证范围和完成标准：`trada/docs/development.md`
 - 当前应用自己的 README，例如 `frontend/apps/formdesk/README.md` 或 `backend/apps/formdesk/README.md`
 - 根目录和目标应用的 `package.json`
-- 认证、边界或账号相关任务：`docs/architecture/auth-boundaries.md`
+- 认证、边界或账号相关任务：`trada/docs/architecture/auth-boundaries.md`
 - Stoka 业务规则相关任务：`docs/domain/stoka-rules.md`
 - Richer 财务、利润、现金占用、合同、对账或特殊单相关任务：`docs/domain/richer-rules.md`
-- UI、壳层、权限展示或新软件接入任务：`docs/ui/trada-ui-design-system.md`
+- UI、壳层、权限展示或新软件接入任务：`trada/docs/ui/trada-ui-design-system.md`
 - 新增功能或增改任何用户可见文案（含字段、弹窗、提示、空态）：改动前必须读 UI 规范的「文案准入与交付门槛」及「信息分层与按需说明」，先决定删除、直接显示、按需提示或帮助页，再写 JSX；完成时提供分类依据并运行该节指定的文案护栏。纯文案改动也适用。
 - 与任务相关的 `docs/`、测试和已有实现
 
@@ -59,13 +59,13 @@ Trada 是 FormDesk（制单台）、Stoka（进销存/调度）、Seal（用印�
 - `frontend/apps/expenses/`、`backend/apps/expenses/`：Expenses 独立报销工具，拥有独立 SQLite、上传目录、路由和 `module_grants` 授权；发票规则、报销工作台和飞书费用流程均只在此模块演进。
 - `frontend/apps/richer/`、`backend/apps/richer/`：Richer 管理会计应用，拥有自己的采销业务、执行、运费、结算、利润证据、PostgreSQL 数据和审计边界。
 - `frontend/apps/platform/`、`backend/apps/platform/`：PassAuth 共享登录、会话加载、模块切换和账号中心壳层。
-- `packages/shared/`：仅放跨应用安全共享的代码（模块授权模型、运行时端口拓扑等）。
-- `packages/contracts/`：跨包共享且已经稳定下来的 TypeScript 请求/响应 DTO 与 schema，不放组件、路由、数据库客户端或业务运行时逻辑。
-- `packages/backend-kit/`：只放通过共享准入的后端传输不变量；当前包括 PassAuth 校验请求和内部 token 校验，不放 actor、业务权限、工作流、数据库或飞书实现。
+- `trada/foundation/shared/`：仅放跨应用安全共享的代码（模块授权模型、运行时端口拓扑等）。
+- `trada/foundation/contracts/`：跨包共享且已经稳定下来的 TypeScript 请求/响应 DTO 与 schema，不放组件、路由、数据库客户端或业务运行时逻辑。
+- `trada/foundation/backend-kit/`：只放通过共享准入的后端传输不变量；当前包括 PassAuth 校验请求和内部 token 校验，不放 actor、业务权限、工作流、数据库或飞书实现。
 - `packages/formdesk-domain/`：FormDesk 前后端 adapter 共用的纯原文解析领域逻辑；它属于 FormDesk，不是跨 App 共享层，不放 React、Express、认证、权限、数据库、PDF 或 I/O。
-- `frontend/packages/ui/`：跨应用共享的 AppShell、布局、表单、表格、状态、弹窗、会话保护、主题和设计 token，同样不能放业务数据或权限逻辑。
+- `trada/design-system/`：跨应用共享的 AppShell、布局、表单、表格、状态、弹窗、会话保护、主题和设计 token，同样不能放业务数据或权限逻辑。
 - `docs/`：迁移、运维、设计和执行计划文档。
-- `scripts/ops/`：生产部署脚本、PassAuth required 模式切换工具和兼容退役门禁检查。
+- `trada/tooling/scripts/ops/`：生产部署脚本、PassAuth required 模式切换工具和兼容退役门禁检查。
 - `.codex-local/`、`.private/`：本地私有目录，不进入版本控制；服务器访问、SSH、生产 env 和共享服务器资源清单统一放在仓库外共享目录。
 
 自动生成的内容不要手改：`dist/`、`dist-server/` 是构建产物（已被 gitignore）；`backend/apps/stoka/drizzle/` 下的迁移 SQL 用 `npm run db:generate` 生成，已应用的迁移文件不要改写。
@@ -112,16 +112,16 @@ npm run db:seed       # 必须幂等：容器每次启动都会重跑 migrate + 
   ```
 
   该入口在读取私有环境或发起网络操作前校验传入值与完整当前 `HEAD` 完全一致；发布过程归档该确认提交、校验 launcher/controller 字节，并在传输前再次校验 `HEAD`。这样可杜绝意外部署，并让实际发布的版本可复现、可审计。既有备份、锁、回滚和健康检查仍是部署前提，不能以提交或 CI 结果替代。
-- 正式入口按生产源码基线选择业务 App 前端、后端或两端发布；普通业务后端改动须通过启动/数据库结构不变检查，只备份和切换目标应用。首次建立基线、共享依赖、PassAuth 自身、迁移/seed/启动结构、配置和未知改动走完整发布。发布前读取 [按范围发布与中断恢复](docs/ops/scoped-release.md)，保留对应范围的备份、部署锁、架构门禁、回滚和独立在线证明。`--full` 明确选择完整发布；`--app <business-app>` 只限制范围，无法满足时必须拒绝扩大。
+- 正式入口按生产源码基线选择业务 App 前端、后端或两端发布；普通业务后端改动须通过启动/数据库结构不变检查，只备份和切换目标应用。首次建立基线、共享依赖、PassAuth 自身、迁移/seed/启动结构、配置和未知改动走完整发布。发布前读取 [按范围发布与中断恢复](trada/docs/ops/scoped-release.md)，保留对应范围的备份、部署锁、架构门禁、回滚和独立在线证明。`--full` 明确选择完整发布；`--app <business-app>` 只限制范围，无法满足时必须拒绝扩大。
 - 仓库当前配置了 `origin`，但不要自行执行 push / pull、创建 PR 或同步远端；只有用户明确要求时才进行远端操作，并在操作前复核目标分支和提交范围。
 
 ## 数据和权限规则
 
-- FormDesk、Stoka 和 Seal 的业务数据必须隔离，不能把客户、产品、仓库、单据、库存、操作日志、签章、用印记录、合同文件、印章库、签名库、归档 PDF 等数据混进共享 platform、`packages/shared/`、`packages/contracts/` 或 `packages/backend-kit/`。
+- FormDesk、Stoka 和 Seal 的业务数据必须隔离，不能把客户、产品、仓库、单据、库存、操作日志、签章、用印记录、合同文件、印章库、签名库、归档 PDF 等数据混进共享 platform、`trada/foundation/shared/`、`trada/foundation/contracts/` 或 `trada/foundation/backend-kit/`。
 - Platform/auth 只能持久化共享账号用户名、显示名、密码哈希、账号状态、平台管理员标记、模块访问授权和登录会话状态。
 - PassAuth 可以作为管理员统一入口调用 FormDesk/Stoka/Seal 的内部管理 API 来查询和初始化模块 profile；业务权限仍由各自应用存储、校验和审计，不能持久化到 platform/auth。Seal 的用印权限、资产、归档、搜索和审计只属于 Seal。
 - `authUserId` 是跨应用唯一稳定身份桥。业务权限、业务 profile 和操作日志归属仍由各应用自己维护。
-- `packages/shared/`、`packages/contracts/`、`packages/backend-kit/` 和 `frontend/packages/ui/` 不能包含应用专属权限、业务资料、数据库凭据、备份逻辑或生产配置。`packages/formdesk-domain/` 只能包含 FormDesk 自己的纯领域解析规则，不能承载运行时或被当作跨 App 共享层。
+- `trada/foundation/shared/`、`trada/foundation/contracts/`、`trada/foundation/backend-kit/` 和 `trada/design-system/` 不能包含应用专属权限、业务资料、数据库凭据、备份逻辑或生产配置。`packages/formdesk-domain/` 只能包含 FormDesk 自己的纯领域解析规则，不能承载运行时或被当作跨 App 共享层。
 - 任何跨应用认证桥接都必须显式校验边界，并避免把一个应用的业务权限隐式带到另一个应用。
 
 ## 认证和账号中心
@@ -134,7 +134,7 @@ npm run db:seed       # 必须幂等：容器每次启动都会重跑 migrate + 
 - 共享 session 只保存最小认证信息，例如 `authUserId`。不要把模块业务权限塞进共享 session。
 - 账号迁移必须先 dry-run，列出将创建、将关联、冲突和未关联的账号/profile；密码哈希冲突不能静默选择来源。
 
-详细规则见 `docs/architecture/auth-boundaries.md`。
+详细规则见 `trada/docs/architecture/auth-boundaries.md`。
 
 ## Stoka 业务规则
 
@@ -157,7 +157,7 @@ npm run db:seed       # 必须幂等：容器每次启动都会重跑 migrate + 
 - 组件修改完成后，应检查并同步调整其他调用该组件的模块；必要时补充对应测试或验证，确保调用方展示、交互和权限行为一致。
 - 前端改动要遵循现有视觉风格和交互密度，避免把业务工具做成营销页。
 - 内部运营 UI 保持紧凑、表格优先、8px 圆角、lucide-react 图标；不要做营销页、大 Hero 或装饰性强的页面。
-- PassAuth、FormDesk、Stoka、Seal、Expenses、Richer 和新软件的 UI 壳层、侧栏、主题、权限展示必须遵循 `docs/ui/trada-ui-design-system.md`。
+- PassAuth、FormDesk、Stoka、Seal、Expenses、Richer 和新软件的 UI 壳层、侧栏、主题、权限展示必须遵循 `trada/docs/ui/trada-ui-design-system.md`。
 - 后端改动要明确输入校验、错误返回、会话权限和数据持久化边界。
 - 文档要写当前真实状态；不确定的规划内容标明是未来目标。
 
@@ -166,21 +166,21 @@ npm run db:seed       # 必须幂等：容器每次启动都会重跑 migrate + 
 - 新建或提升共享 module 前，必须在实现说明或测试中确认：至少两个**长期存在**的 adapter、真正相同的 invariant、明确排除的业务职责、deletion test，以及调用方生命周期。仅文件相似、使用同一第三方平台或复制代码，不足以证明共享 seam。
 - 生命周期为 `retiring` / `retired` 的 App 不得塑造新的永久共享 interface。Fapiao 已从 manifest、源码、授权和运行时中删除；后续发票与报销业务只在 Expenses 演进。历史 Fapiao 数据的保留或擦除不构成恢复运行时的理由。
 - 不同外部 App、租户、权限范围或业务流程默认保持独立。例如 Seal 与 Expenses 使用不同飞书 App 和流程，不共享飞书连接、token、secret、映射、审批状态或业务实现。
-- App 身份、源码根、路径、端口与生命周期以 `packages/shared/src/app-manifest.json` 为机器可读来源；新增、退役或改名 App 时必须同步通过 manifest 完整性测试，禁止只改手写列表。
+- App 身份、源码根、路径、端口与生命周期以 `trada/foundation/shared/src/app-manifest.json` 为机器可读来源；新增、退役或改名 App 时必须同步通过 manifest 完整性测试，禁止只改手写列表。
 - 新建 App 必须先运行 `npm run scaffold:app -- ...` 的默认 dry-run 并审查计划，再显式追加 `--write`；生成结果保持 `runtimeEnabled=false`、`grantable=false`，不得由 scaffold 自动接入 App switch、Nginx、systemd 或生产部署。
 - 完成跨 App、共享 package、目录边界、AppShell 或基础设施改动前，必须运行 `npm run verify:architecture`；该命令通过不替代对应应用的 lint/test/build。
 - 架构例外必须有可搜索的原因、owner 和退出条件；不得用无期限 allowlist 掩盖未纳管的新 App 或跨 App import。
 
 ## UI 一致性与前端入口覆盖（硬约束）
 
-同类 UI 必须优先走共享 `@trada/ui` / Layout / Config，禁止各应用重复造同名组件或同名 CSS。当前 UI 规则只以 `docs/ui/trada-ui-design-system.md` 为 source of truth；`docs/ui/UI_UNIFICATION_STRATEGY.md` 等审计/实施文档只作历史证据。后端入口覆盖见 `docs/product/BACKEND_FRONTEND_COVERAGE_STRATEGY.md`，PR 与回归勾选 `docs/checklists/`。
+同类 UI 必须优先走共享 `@trada/ui` / Layout / Config，禁止各应用重复造同名组件或同名 CSS。当前 UI 规则只以 `trada/docs/ui/trada-ui-design-system.md` 为 source of truth；`docs/ui/UI_UNIFICATION_STRATEGY.md` 等审计/实施文档只作历史证据。后端入口覆盖见 `docs/product/BACKEND_FRONTEND_COVERAGE_STRATEGY.md`，PR 与回归勾选 `docs/checklists/`。
 
 1. **页头单一来源**：标题/描述只走 `@trada/ui/surfaces` `Page`，默认紧凑（标题 `sr-only`、无装饰描述）；禁止手写 `className="workspace-header"` + `<h1>` 或本地覆盖共享 `Page`。
 2. **AppHeader/PageHeader 标题和描述必须有统一 source of truth**；业务例外用显式 prop 声明并在 `trada-ui-design-system.md` 的例外登记表中登记。
 3. **涉及统一 UI（页头/AppShell/侧栏/移动菜单/Modal/状态/通知/权限/上传）的修改必须检查全部 7 个运行中应用**；改共享组件时同步迁移所有调用方并补测试。
    - **导航刷新定位是平台硬约束**：顶层页面、业务 Tab、侧栏记录及改变主工作区语义的下钻必须使用可校验的 URL 状态，刷新、保存后 reload 和权限 bootstrap 后保持原位置；无权限/失效位置回退到角色默认或首个可访问位置，并保留无关 query/hash。新 App 必须继承 scaffold 生成的导航状态与回归测试，禁止只把页面状态放在 React 内存。
    - 通用确认/编辑弹窗一律走 `@trada/ui/surfaces` `Modal`（业务专用抽屉如 Seal PDF 工作区、FormDesk 文档预览除外，不得误迁移）。加载/空/错误/成功/无权限走 `@trada/ui/states`（`LoadingState`/`EmptyState`/`ErrorState`/`SuccessState`/`PermissionGate`；前端显隐不替代后端鉴权）。
-   - 瞬时 `info/loading/success/error` 通知一律走 `@trada/ui/toast`：七应用入口各挂载一个共享 `ToastProvider`，应用只保留自己的事件 adapter 和业务文案，不得自建队列、定时器、视口或通知 CSS，不得使用浏览器 `alert` 或系统 `Notification`。loading Toast 必须用同一 id 更新为终态或 dismiss；页面加载、字段校验、可重试错误和持久业务状态仍留在 `@trada/ui/states` / 表单 / 业务页面。完整调用边界见 `docs/ui/trada-ui-design-system.md`。
+   - 瞬时 `info/loading/success/error` 通知一律走 `@trada/ui/toast`：七应用入口各挂载一个共享 `ToastProvider`，应用只保留自己的事件 adapter 和业务文案，不得自建队列、定时器、视口或通知 CSS，不得使用浏览器 `alert` 或系统 `Notification`。loading Toast 必须用同一 id 更新为终态或 dismiss；页面加载、字段校验、可重试错误和持久业务状态仍留在 `@trada/ui/states` / 表单 / 业务页面。完整调用边界见 `trada/docs/ui/trada-ui-design-system.md`。
    - **z-index 阶梯不可破坏**：`mobile-header(120) < modal(1000) < popover(2147483000) < session-gate(2147483600)`，token 唯一定义在 `@trada/ui/styles/foundation.css`；普通 `.modal-backdrop` 使用 `--trada-z-modal`，不可关闭的 `.session-expired-backdrop` 使用最高层 `--trada-z-session-gate`。护栏 `ui-unification-guards.test.mjs`。
    - **会话生命周期必须统一且 fail-closed**：所有 `runtimeEnabled` App 都必须接入 `@trada/ui/sessionGuard` 和不可关闭的 `SessionExpiredDialog`；任一已认证业务请求（含下载）返回 401、客户端连续闲置达到共享阈值、或其它标签页成功退出时，当前工作区必须立即进入硬门禁，不能继续点击或只保留陈旧 UI。退出动作必须先真实 `POST /trada/passauth/api/auth/logout`，失败时保留工作区并提供重试，成功且必要的模块本地退出完成后调用共享 `notifySessionRevoked()` 再跳转；禁止只导航到登录页。`/trada/` 应用切换器必须监听同一非敏感跨标签页撤销信号，并在每次 launcher 点击前重新校验 `/auth/me`，校验失败不得进入 App。覆盖清单由 manifest 驱动的 `app-entrypoints.test.mjs` 与静态切换器测试锁定。
    - **滚动条只能走共享定制视觉**：横向、纵向、双向和 `html/body` 根滚动统一由 `@trada/ui/styles/foundation.css` 的 `--trada-scrollbar-*` token 与全局规则接管。业务应用及其它共享样式不得声明 `scrollbar-width`、`scrollbar-color`、`::-webkit-scrollbar`，不得隐藏或复制滚动条视觉；只在业务布局处维护 `overflow*`、高度、overscroll 和 gutter。护栏 `scrollbar-theme.test.mjs`。
@@ -231,7 +231,7 @@ npm run db:seed       # 必须幂等：容器每次启动都会重跑 migrate + 
 
 ### 验证与回归
 
-- 验证范围必须依据实际变更和依赖关系确定。单 App 内部改动默认只验证目标 App；共享包、认证、根依赖、架构、部署或未知范围改动自动扩大验证。高风险的 App 内部改动应加强该 App 的专项回归，不因风险高而无条件运行无关 App 的业务测试。标准入口和范围矩阵见 `docs/development.md`。
+- 验证范围必须依据实际变更和依赖关系确定。单 App 内部改动默认只验证目标 App；共享包、认证、根依赖、架构、部署或未知范围改动自动扩大验证。高风险的 App 内部改动应加强该 App 的专项回归，不因风险高而无条件运行无关 App 的业务测试。标准入口和范围矩阵见 `trada/docs/development.md`。
 - 同一轮工作先用 `verify:affected -- --dry-run` 确认范围。已通过的检查记录命令、对应版本/工作区状态和环境；仅在相关输入变化、失败或出现具体未覆盖风险时重跑。提交和发布阶段复用仍适用的验证证据，部署过程另行完成真实环境检查。
 - Critical / High / Medium 级别的修复必须带可重复的回归测试，证明问题被锁定。
 

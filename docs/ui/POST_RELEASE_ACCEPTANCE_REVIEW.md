@@ -53,17 +53,17 @@
 - branch / HEAD / `git status --porcelain`（clean）/ `main..HEAD`=365 / 无 remote，均确认。
 - final commit = `d8a567be`；report + ledger 存在非空。
 - 关键 commit（`ef42babc` `7913d916` `70439883` `ac7de9b7` `c6484ad7` `503640dd` `d4b1c97b` `304077d6` `d8a567be` 等）均解析为真实、描述一致的 commit。
-- 无游离 tracked debug/generated 文件；`.gitignore` 的 build 产物（node_modules/dist/.DS_Store/top-level `apps/`）为预期。`frontend/apps/platform/src/routes/PermissionDebug.tsx`（已接线的 admin 权限调试功能，非遗留）、`packages/shared/dist/`（导出指向 dist，有意 track）——非 blocker。
+- 无游离 tracked debug/generated 文件；`.gitignore` 的 build 产物（node_modules/dist/.DS_Store/top-level `apps/`）为预期。`frontend/apps/platform/src/routes/PermissionDebug.tsx`（已接线的 admin 权限调试功能，非遗留）、`trada/foundation/shared/dist/`（导出指向 dist，有意 track）——非 blocker。
 - 证据边界：未 SSH 生产；「生产运行时 == d8a567be」由 git + 部署 hook/脚本 + 权威文档三方对账，未在服务器上独立观测（由 §5 Orchestrator live smoke 补足运行时侧证据）。
 
 ### R2 — Production Health / Smoke · **PASS**
 - 独立 curl 生产（Codex 沙箱有网）：`/trada/` `/trada/login` `/trada/passauth/` `/trada/formdesk/` `/trada/stoka/` `/trada/seal/` `/trada/stoka/api/health` `/trada/passauth/api/auth/me` 全 200，与文档记录一致。
-- 部署脚本（`scripts/ops/deploy-production.sh`）：`set -euo pipefail`、env 必填校验、PassAuth 生产 preflight、`systemctl restart`（passauth/formdesk/seal）、`docker compose up -d --build`（stoka）、`nginx -t` 通过后才 `reload`，失败回滚旧站点配置并中止。
+- 部署脚本（`trada/tooling/scripts/ops/deploy-production.sh`）：`set -euo pipefail`、env 必填校验、PassAuth 生产 preflight、`systemctl restart`（passauth/formdesk/seal）、`docker compose up -d --build`（stoka）、`nginx -t` 通过后才 `reload`，失败回滚旧站点配置并中止。
 - **非 blocking 观察 → backlog**：部署脚本在服务重启 / `docker compose up -d` 之后**无显式应用级健康门**；Stoka 容器 CMD 为 `db:migrate && db:seed && start`（detached），迁移/seed/启动失败可能在 `up -d` 返回成功之后才暴露，脚本本身不会捕获。本轮 smoke 未见此类失败。
 - 可见性 gap：无 live 进程/日志视图（未跑 `journalctl`/`docker logs`/`docker ps`/`nginx -T`）——仅能确认当前端点健康，无法确认历史部署输出。
 
 ### R3 — UI Regression / Visual Acceptance · **PASS**
-- AppShell（`frontend/packages/ui/src/shell.tsx:106`）被 Seal（`App.tsx:1230`）、FormDesk（`:3961`）、Stoka（`:516`）采用；Platform 明确**未**迁移（保留 `passauth-layout`，`App.tsx:369`）。
+- AppShell（`trada/design-system/src/shell.tsx:106`）被 Seal（`App.tsx:1230`）、FormDesk（`:3961`）、Stoka（`:516`）采用；Platform 明确**未**迁移（保留 `passauth-layout`，`App.tsx:369`）。
 - Seal PDF workspace（`App.tsx:1375`）、FormDesk DocumentPreview（`:2376`/`:3410`）业务组件保留未误迁移。
 - FormDesk 高亮到货日 `aria-invalid`（`App.tsx:1045` + 共享 `form.tsx:82,133`）存在；PDF 导出流（`App.tsx:1864` `downloadDocumentPdf`）与制单核心行项表单保留。
 - Stoka `collapsedModifier="app-shell--collapsed"`（`App.tsx:521` + `styles/shell.css:5`）；shortage-worklist 编辑列仅 admin/planner 追加并包 `PermissionGate`（`ResultPage.tsx:238,492,498`）。
@@ -76,7 +76,7 @@
 - R1/R3/R5 交叉证据支持改判：R3 证明 AppShell 抽取**已完成**（三应用均渲染 AppShell），故 ledger 的 `🔵 进行中` 字样仅为**过期中间态**（其结论 L137「AppShell 抽取完成」与 completion report 均正确），本轮已做一处 surgical 状态字样校正（§7）。
 
 ### R5 — Security / Permission / Data Non-regression · **PASS**
-- 本轮唯一数据提交语义变更 `0f974a75`（shortage-worklist owner/status 入口）为**纯前端**；其余 UI/AppShell/form/Modal commit 均 frontend/docs/test only。`git log main..HEAD -- backend/ packages/shared/` 对本轮 `(ui)` scope + 相关 hash **无命中**。
+- 本轮唯一数据提交语义变更 `0f974a75`（shortage-worklist owner/status 入口）为**纯前端**；其余 UI/AppShell/form/Modal commit 均 frontend/docs/test only。`git log main..HEAD -- backend/ trada/foundation/shared/` 对本轮 `(ui)` scope + 相关 hash **无命中**。
 - Stoka shortage-worklist 为**纵深防御**：前端 `PermissionGate` 仅隐藏入口（`states.tsx:83` 纯渲染 helper），后端 `coverage/coverageRoutes.ts:95` 独立强制 auth + `requireRole('admin','planner')`、customer scope（`:106`）、owner/status 校验、事务写入（`coverageService.ts:950`）、操作日志（`:988`）；集成测试 `tests/integration/userPreferences.test.ts:206` 断言越权 PATCH → **403**。
 - 澄清假阳性：`git diff main...HEAD --stat -- backend/`（247 文件）之大仅因分支整体领先 main，**非本轮 UI commit 所作**。PassAuth 边界完好（accounts/sessions/module-grants/audit）。
 

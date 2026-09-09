@@ -9,7 +9,7 @@ const envExample = readFileSync(new URL('../../backend/apps/stoka/.env.example',
 test('Stoka Docker build receives the same archived version metadata as the host build', () => {
   assert.match(compose, /TRADA_RELEASE_COMMIT:\s+\$\{TRADA_RELEASE_COMMIT:-\}/)
   assert.match(dockerfile, /TRADA_RELEASE_COMMIT must be the full Git SHA/)
-  assert.match(dockerfile, /^COPY scripts\/release \.\/scripts\/release$/m)
+  assert.match(dockerfile, /^COPY trada\/tooling\/scripts\/release \.\/trada\/tooling\/scripts\/release$/m)
   assert.match(dockerfile, /^COPY \.trada-release\.json \.\/\.trada-release\.json$/m)
   assert.match(dockerfile, /^ARG TRADA_RELEASE_COMMIT$/m)
   assert.match(dockerfile, /^ENV TRADA_RELEASE_COMMIT=\$TRADA_RELEASE_COMMIT$/m)
@@ -24,7 +24,7 @@ test('Stoka compose port follows the centralized topology default through STOKA_
 test('Stoka backend image does not rebuild or embed the separately released frontend', () => {
   assert.doesNotMatch(dockerfile, /VITE_API_BASE_PATH/)
   assert.doesNotMatch(dockerfile, /frontend\/apps\/stoka/)
-  assert.doesNotMatch(dockerfile, /frontend\/packages\/ui/)
+  assert.doesNotMatch(dockerfile, /trada\/design-system/)
   assert.doesNotMatch(dockerfile, /FRONTEND_DIST_PATH/)
   assert.doesNotMatch(dockerfile, /npm --workspace \.\/frontend\/apps\/stoka run build/)
 })
@@ -41,20 +41,20 @@ test('Stoka mounts a stable host parent read-only and resolves the replaceable l
 test('Stoka production image includes every local backend-kit workspace dependency', () => {
   assert.match(dockerfile, /^FROM node:24-bookworm AS build/m)
   assert.doesNotMatch(dockerfile, /apt-get|deb\.debian\.org|mirrors\.aliyun\.com/)
-  assert.match(dockerfile, /^COPY tooling\/config-presets \.\/tooling\/config-presets$/m)
+  assert.match(dockerfile, /^COPY trada\/tooling\/config-presets \.\/trada\/tooling\/config-presets$/m)
 
   for (const packageName of ['contracts', 'shared', 'backend-kit']) {
     assert.match(
       dockerfile,
-      new RegExp(`^COPY packages/${packageName}/package\\.json \\./packages/${packageName}/package\\.json$`, 'm'),
+      new RegExp(`^COPY trada/foundation/${packageName}/package\\.json \\./trada/foundation/${packageName}/package\\.json$`, 'm'),
     )
     assert.match(
       dockerfile,
-      new RegExp(`^COPY packages/${packageName} \\./packages/${packageName}$`, 'm'),
+      new RegExp(`^COPY trada/foundation/${packageName} \\./trada/foundation/${packageName}$`, 'm'),
     )
     assert.match(
       dockerfile,
-      new RegExp(`^COPY --from=build /app/packages/${packageName}/dist \\./packages/${packageName}/dist$`, 'm'),
+      new RegExp(`^COPY --from=build /app/trada/foundation/${packageName}/dist \\./trada/foundation/${packageName}/dist$`, 'm'),
     )
   }
 })

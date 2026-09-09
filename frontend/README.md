@@ -15,12 +15,12 @@ frontend/apps/calculator
 Shared frontend UI lives under:
 
 ```txt
-frontend/packages/ui
+trada/design-system
 ```
 
-Each frontend app owns its routes, business pages, browser-side API adapter, and app-specific styles. Shared business-agnostic shell, layout, table, form, state, modal, session, design-token, and motion primitives live in `frontend/packages/ui`.
+Each frontend app owns its routes, business pages, browser-side API adapter, and app-specific styles. Shared business-agnostic shell, layout, table, form, state, modal, session, design-token, and motion primitives live in `trada/design-system`.
 
-The seven application workspaces above are the active frontend set declared by `packages/shared/src/app-manifest.json`. Fapiao is retired and must not be recreated as a frontend workspace or route.
+The seven application workspaces above are the active frontend set declared by `trada/foundation/shared/src/app-manifest.json`. Fapiao is retired and must not be recreated as a frontend workspace or route.
 
 Run all frontend builds, lint checks, or tests from the repository root with:
 

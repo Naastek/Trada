@@ -9,7 +9,7 @@
 
 CX2–CX10 的核心不变量在代码级与自动护栏层面**全部成立**，基线 `lint:web`/`test:web`/`build:web` 全绿。未发现 blocker。少量纯运行时视觉/交互项（移动端 modal 覆盖、modal 内 popover 叠放）已被 z-index 护栏与 token 锁定，但仍建议人工在真机/浏览器抽验一次（§4）。
 
-## 1. 自动护栏已锁定的项（`frontend/packages/ui/test/ui-unification-guards.test.mjs` 通过）
+## 1. 自动护栏已锁定的项（`trada/design-system/test/ui-unification-guards.test.mjs` 通过）
 
 | 不变量 | 护栏断言 | 状态 |
 |---|---|---|

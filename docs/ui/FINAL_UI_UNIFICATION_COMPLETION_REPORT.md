@@ -4,7 +4,7 @@
 > 最后更新：2026-07-01  
 > 配套：[FINAL_UI_UNIFICATION_EXECUTION_LEDGER.md](FINAL_UI_UNIFICATION_EXECUTION_LEDGER.md)、[POST_CX_UI_VISUAL_VERIFICATION.md](POST_CX_UI_VISUAL_VERIFICATION.md)、[APPSHELL_EXTRACTION_REPORT.md](APPSHELL_EXTRACTION_REPORT.md)、[UI_UNIFICATION_STRATEGY.md](UI_UNIFICATION_STRATEGY.md)
 >
-> 历史状态说明：本文主体记录 2026-07-01 的交付快照。2026-07-29 起，`NativeSelectField` 已从共享 API 删除，五个应用的业务选择统一使用 `SelectField` / `ChoiceSelectControl`；当前约束以 [trada-ui-design-system.md](trada-ui-design-system.md) 与 [UI_UNIFICATION_STRATEGY.md](UI_UNIFICATION_STRATEGY.md) 为准。
+> 历史状态说明：本文主体记录 2026-07-01 的交付快照。2026-07-29 起，`NativeSelectField` 已从共享 API 删除，五个应用的业务选择统一使用 `SelectField` / `ChoiceSelectControl`；当前约束以 [trada-ui-design-system.md](../../trada/docs/ui/trada-ui-design-system.md) 与 [UI_UNIFICATION_STRATEGY.md](UI_UNIFICATION_STRATEGY.md) 为准。
 
 ## Executive Summary
 
@@ -59,8 +59,8 @@ Recorded mechanical gate:
 
 Codex-side Node/static checks recorded and file-count verified:
 
-- `frontend/packages/ui/test/ui-unification-guards.test.mjs`: 6 tests.
-- `frontend/packages/ui/test/form-primitives.test.mjs`: 5 tests.
+- `trada/design-system/test/ui-unification-guards.test.mjs`: 6 tests.
+- `trada/design-system/test/form-primitives.test.mjs`: 5 tests.
 - `frontend/apps/platform/static/index.test.mjs`: 8 tests.
 
 Phase H did not rerun build/test by instruction scope; this run only read files/git facts and edited Markdown.
@@ -74,14 +74,14 @@ Phase H did not rerun build/test by instruction scope; this run only read files/
 
 ## Form Primitives Migration
 
-- Current shared primitive surface in `frontend/packages/ui/src/form.tsx`: `FieldFrame`, `DateInput`, `Field`, `SelectField`, `TextAreaField`, `FormGrid`, `FilterGrid`, `FormActions`, `FormSummary`; native select compatibility has been retired.
+- Current shared primitive surface in `trada/design-system/src/form.tsx`: `FieldFrame`, `DateInput`, `Field`, `SelectField`, `TextAreaField`, `FormGrid`, `FilterGrid`, `FormActions`, `FormSummary`; native select compatibility has been retired.
 - FormDesk now imports `Field as TextField` and the custom `SelectField` directly from `@trada/ui/form`.
 - Stoka already re-exports `@trada/ui/form` through `frontend/apps/stoka/src/components/Primitives.ts`; `ImportFlow` imports shared form layout primitives directly.
 - Deferred: Platform auth/admin controls, Seal PDF/workbench/search/asset controls, FormDesk compact line-item grid and `DocumentPreview`, Stoka table-inline/import/checkbox/business-specific controls.
 
 ## Unified Components
 
-Verified under `frontend/packages/ui/src/`:
+Verified under `trada/design-system/src/`:
 
 - `controls`: `Button`, `IconButton`, text/link actions.
 - `form`: shared form primitives listed above.
@@ -101,8 +101,8 @@ Verified under `frontend/packages/ui/src/`:
 
 ## New Regression Tests
 
-- Added in `ef42babc`: `frontend/packages/ui/test/form-primitives.test.mjs`.
-- Strengthened through `ac7de9b7` and `d4b1c97b`: `frontend/packages/ui/test/ui-unification-guards.test.mjs`, including z-index ladder, AppShell adoption, and local form-wrapper guards.
+- Added in `ef42babc`: `trada/design-system/test/form-primitives.test.mjs`.
+- Strengthened through `ac7de9b7` and `d4b1c97b`: `trada/design-system/test/ui-unification-guards.test.mjs`, including z-index ladder, AppShell adoption, and local form-wrapper guards.
 - Strengthened across AppShell waves: `frontend/apps/platform/static/index.test.mjs`.
 - App-specific AppShell assertions updated in `frontend/apps/formdesk/src/App.test.tsx` and `frontend/apps/stoka/src/App.test.tsx`.
 
@@ -136,7 +136,7 @@ Verified under `frontend/packages/ui/src/`:
 
 ## Final Release Fields (stamped by orchestrator)
 
-- Functional release commit: **`304077d6`** — deployed via `scripts/ops/deploy-production.sh` (remote build + stoka container recreate/started + passauth/formdesk/seal restart + `nginx -t` OK). Runtime is identical to `c6484ad7` (no code changed after the Stoka wave; `503640dd`/`d4b1c97b`/this report are docs/test-only), so the final deploy re-publishes identical bundles and advances the deployed commit to branch HEAD.
+- Functional release commit: **`304077d6`** — deployed via `trada/tooling/scripts/ops/deploy-production.sh` (remote build + stoka container recreate/started + passauth/formdesk/seal restart + `nginx -t` OK). Runtime is identical to `c6484ad7` (no code changed after the Stoka wave; `503640dd`/`d4b1c97b`/this report are docs/test-only), so the final deploy re-publishes identical bundles and advances the deployed commit to branch HEAD.
 - Final branch HEAD == production deployed HEAD: this post-release stamp commit (a docs-only stamp re-deployed on top of the `304077d6` functional release, so `git rev-parse HEAD` == production). Verified `branch HEAD == production` after the stamp deploy.
 - Final smoke/health (`https://111.231.23.215`, self-signed cert): `/trada/` `/trada/login` `/trada/passauth/` `/trada/formdesk/` `/trada/stoka/` `/trada/seal/` all **200**; `/trada/stoka/api/health` **200**; `/trada/passauth/api/auth/me` (unauthenticated) **200** (guest payload — pre-existing behavior, not a regression). **SMOKE_OK**. No 5xx, no startup/migration errors observed in deploy output.
 - git status at release: clean working tree.

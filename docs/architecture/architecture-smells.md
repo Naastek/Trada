@@ -45,19 +45,19 @@ This document tracks current architecture risks after the physical frontend/back
 ## Smell: Shared UI Adoption Is Uneven
 
 - Priority: P2
-- Evidence: `frontend/packages/ui` exports shared controls, forms, layout, surfaces, shell, auth screens, motion, and styles. Platform and FormDesk still keep app-local primitive markup and CSS, while Stoka uses `components/Primitives` but retains substantial app-local state/table/style primitives.
+- Evidence: `trada/design-system` exports shared controls, forms, layout, surfaces, shell, auth screens, motion, and styles. Platform and FormDesk still keep app-local primitive markup and CSS, while Stoka uses `components/Primitives` but retains substantial app-local state/table/style primitives.
 - Risk: Visual behavior, accessibility, and interaction density can drift across PassAuth, FormDesk, and Stoka.
 - Recommended fix: Classify generic patterns in the UI boundary audit, then migrate one golden page or primitive family at a time.
-- Files involved: `frontend/packages/ui/src`, `frontend/apps/platform/src`, `frontend/apps/formdesk/src`, `frontend/apps/stoka/src`.
+- Files involved: `trada/design-system/src`, `frontend/apps/platform/src`, `frontend/apps/formdesk/src`, `frontend/apps/stoka/src`.
 - Can be auto-fixed now: no
 - Reason: This migration explicitly does not redesign UI or move business components into shared UI.
 
 ## Smell: Generated Shared Package Dist Is Tracked
 
 - Priority: P3
-- Evidence: `.gitignore` ignores `dist/` but explicitly unignores `packages/shared/dist/`; `packages/shared/package.json` exports built `dist` files.
+- Evidence: `.gitignore` ignores `dist/` but explicitly unignores `trada/foundation/shared/dist/`; `trada/foundation/shared/package.json` exports built `dist` files.
 - Risk: Generated output can create noisy diffs and stale build artifacts, but removing it may break current local file-based consumers.
 - Recommended fix: Keep as-is for this split. Revisit after a package build/export strategy decision.
-- Files involved: `.gitignore`, `packages/shared/package.json`, `packages/shared/dist/`.
+- Files involved: `.gitignore`, `trada/foundation/shared/package.json`, `trada/foundation/shared/dist/`.
 - Can be auto-fixed now: no
 - Reason: The repo appears to intentionally track this package output; changing it is outside the current phase scope.

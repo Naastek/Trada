@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ContentRefreshTransition } from './ContentRefreshTransition'
 
-const sharedMotionCss = readFileSync(resolve(__dirname, '../../../../packages/ui/src/motion.css'), 'utf8')
+const sharedMotionCss = readFileSync(resolve(__dirname, '../../../../../trada/design-system/src/motion.css'), 'utf8')
 
 function setWindowScrollPosition({ x, y }: { x: number; y: number }) {
   Object.defineProperty(window, 'scrollX', { configurable: true, value: x })

@@ -1,34 +1,4 @@
-import { evaluateDependencyBoundaries } from './check-boundaries.mjs'
-import { evaluateAppManifestArtifacts } from '../packages/shared/scripts/generate-app-manifest.mjs'
-
-const [report, artifacts] = await Promise.all([
-  evaluateDependencyBoundaries(),
-  evaluateAppManifestArtifacts(),
-])
-
-console.log(`Architecture verification: ${report.ok && artifacts.ok ? 'ok' : 'violations found'}`)
-console.log(`Scanned source files: ${report.scannedFiles}`)
-console.log(`Scanned package manifests: ${report.scannedManifests}`)
-
-if (!report.ok) {
-  console.log('\nViolations:')
-  for (const violation of report.violations) {
-    const target = violation.import
-      ? `imports ${violation.import}`
-      : violation.dependency
-        ? `declares ${violation.dependencySection ?? 'value'} ${violation.dependency}`
-        : 'has an invalid architecture declaration'
-    console.log(`- ${violation.file} [${violation.rule}] ${target}`)
-  }
-  process.exitCode = 1
-}
-
-if (!artifacts.ok) {
-  console.log('\nStale app manifest artifacts:')
-  for (const file of artifacts.staleFiles) {
-    const displayPath = file.startsWith('packages/') ? file : `packages/shared/${file}`
-    console.log(`- ${displayPath}`)
-  }
-  console.log('\nRun npm run generate:app-manifest, then rerun npm run verify:architecture.')
-  process.exitCode = 1
-}
+#!/usr/bin/env node
+// Compatibility entry; implementation lives in trada/tooling.
+import { forwardCli } from '../trada/tooling/scripts/compat-cli.mjs'
+await forwardCli(import.meta.url, new URL('../trada/tooling/scripts/verify-architecture.mjs', import.meta.url))

@@ -6,7 +6,7 @@
 - 决策日期：2026-05-06
 - 目标读者：业务确认者、实施工程师、review agent
 - 配套流程图：[stoka-business-flow.md](stoka-business-flow.md)
-- UI 规范：[docs/ui/trada-ui-design-system.md](../ui/trada-ui-design-system.md)
+- UI 规范：[trada/docs/ui/trada-ui-design-system.md](../../trada/docs/ui/trada-ui-design-system.md)
 
 ---
 
@@ -52,7 +52,7 @@ Stoka 的需求与库存计算改为两条业务线：
 - 不做客户订单状态流转。
 - 不做自动调货建议或调货执行模块。
 - 不做 ML 需求预测。
-- 不把 Stoka 业务数据放入 platform/auth 或 `packages/shared/`。
+- 不把 Stoka 业务数据放入 platform/auth 或 `trada/foundation/shared/`。
 
 ## 4. 核心业务对象
 
@@ -542,7 +542,7 @@ GET /api/inspection/sku-trend?productId=&from=&to=&customerId=&dcId=&warehouseId
 - [x] SKU 趋势图能显示计划、120% 计划、实际提货、库存余额。
 - [x] 没有期初库存快照时，趋势图明确提示风险。
 - [x] 所有关键写操作都有 operation log。
-- [x] Stoka 业务数据仍只在 `backend/apps/stoka/` 内，不进入 platform/auth 或 `packages/shared/`；Stoka 前端业务 UI 留在 `frontend/apps/stoka/`。
+- [x] Stoka 业务数据仍只在 `backend/apps/stoka/` 内，不进入 platform/auth 或 `trada/foundation/shared/`；Stoka 前端业务 UI 留在 `frontend/apps/stoka/`。
 
 ## 11. 待实现时注意的风险
 
