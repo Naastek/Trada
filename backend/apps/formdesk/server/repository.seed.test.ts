@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { createApp } from './createApp'
 import { createRepository, type Repository } from './repository'
+import { createTestServerRegistry } from './testServer'
 
 const testInitialPasswordFor = (username: string) => `TestOnly-${username}-InitialPassword!`
 
@@ -20,6 +21,7 @@ function passwordHash(password: string): string {
 }
 
 describe('FormDesk repository seed password safety', () => {
+  const testServers = createTestServerRegistry()
   let tempDir = ''
   let repository: Repository | null = null
 
@@ -28,6 +30,7 @@ describe('FormDesk repository seed password safety', () => {
   })
 
   afterEach(async () => {
+    await testServers.closeAll()
     repository?.close()
     repository = null
     await rm(tempDir, { recursive: true, force: true })
@@ -427,7 +430,7 @@ describe('FormDesk repository seed password safety', () => {
 
   it('allows local admin login through an explicit test provider without creating guest access', async () => {
     const sqlitePath = join(tempDir, 'local-login.sqlite')
-    const app = createApp(openRepository(sqlitePath), { sessionCookieName: 'test_session' })
+    const app = await testServers.listen(createApp(openRepository(sqlitePath), { sessionCookieName: 'test_session' }))
 
     await request(app)
       .post('/api/auth/login')

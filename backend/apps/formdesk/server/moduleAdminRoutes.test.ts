@@ -8,9 +8,15 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { createApp } from './createApp'
 import { createRepository, type Repository } from './repository'
+import { createTestServerRegistry } from './testServer'
 
 let tempDir = ''
 let repository: Repository
+const testServers = createTestServerRegistry()
+
+function createTestApp(...args: Parameters<typeof createApp>) {
+  return testServers.listen(createApp(...args))
+}
 
 function databasePath() {
   return join(tempDir, 'test.sqlite')
@@ -63,6 +69,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  await testServers.closeAll()
   repository.close()
   await rm(tempDir, { recursive: true, force: true })
 })
@@ -70,7 +77,7 @@ afterEach(async () => {
 describe('FormDesk internal platform admin routes', () => {
   it('rejects missing and wrong internal tokens', async () => {
     linkAuthUser('junyu', 'auth-user-junyu')
-    const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
+    const app = await createTestApp(repository, { internalPlatformToken: 'internal-secret' })
 
     await request(app).get('/internal/platform/users/auth-user-junyu/profile').expect(401)
     await request(app)
@@ -81,7 +88,7 @@ describe('FormDesk internal platform admin routes', () => {
 
   it('returns the FormDesk-owned display name in platform profiles', async () => {
     linkAuthUser('junyu', 'auth-user-junyu')
-    const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
+    const app = await createTestApp(repository, { internalPlatformToken: 'internal-secret' })
 
     const response = await request(app)
       .get('/internal/platform/users/auth-user-junyu/profile')
@@ -98,7 +105,7 @@ describe('FormDesk internal platform admin routes', () => {
   })
 
   it('exposes token-protected health for PassAuth connection diagnostics', async () => {
-    const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
+    const app = await createTestApp(repository, { internalPlatformToken: 'internal-secret' })
 
     await request(app).get('/internal/platform/health').expect(401)
 
@@ -111,7 +118,7 @@ describe('FormDesk internal platform admin routes', () => {
   })
 
   it('allows PassAuth to provision a minimal FormDesk profile without owning FormDesk-only fields', async () => {
-    const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
+    const app = await createTestApp(repository, { internalPlatformToken: 'internal-secret' })
 
     const response = await request(app)
       .put('/internal/platform/users/auth-user-junyu/profile')
@@ -153,7 +160,7 @@ describe('FormDesk internal platform admin routes', () => {
     const legacyUser = repository.getUserByUsername('junyu')
     expect(legacyUser).not.toBeNull()
     expect(repository.getUserByAuthUserId('auth-user-junyu')).toBeNull()
-    const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
+    const app = await createTestApp(repository, { internalPlatformToken: 'internal-secret' })
 
     await request(app)
       .put('/internal/platform/users/auth-user-junyu/profile')
@@ -177,7 +184,7 @@ describe('FormDesk internal platform admin routes', () => {
     linkAuthUser('jessie', 'auth-user-jessie')
     const existingCustomerIds = repository.getUserByAuthUserId('auth-user-jessie')?.customerIds ?? []
     const customerIds = repository.listRecords('customers').slice(0, 2).map((customer) => customer.id)
-    const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
+    const app = await createTestApp(repository, { internalPlatformToken: 'internal-secret' })
 
     const response = await request(app)
       .put('/internal/platform/users/auth-user-jessie/customer-permissions')
@@ -219,7 +226,7 @@ describe('FormDesk internal platform admin routes', () => {
   })
 
   it('lists customers for the PassAuth customer permission editor', async () => {
-    const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
+    const app = await createTestApp(repository, { internalPlatformToken: 'internal-secret' })
 
     const response = await request(app)
       .get('/internal/platform/customers')
@@ -243,7 +250,7 @@ describe('FormDesk internal platform admin routes', () => {
     linkAuthUser('jessie', 'auth-user-jessie')
     const existingCustomerIds = repository.listRecords('customers').slice(0, 1).map((customer) => customer.id)
     repository.setUserCustomerPermissionsByAuthUserId('auth-user-jessie', existingCustomerIds)
-    const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
+    const app = await createTestApp(repository, { internalPlatformToken: 'internal-secret' })
 
     await request(app)
       .put('/internal/platform/users/auth-user-jessie/customer-permissions')
@@ -265,7 +272,7 @@ describe('FormDesk internal platform admin routes', () => {
       { customerIds: 'customer-tastient' },
       { customerIds: [...existingCustomerIds, 123] },
     ]
-    const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
+    const app = await createTestApp(repository, { internalPlatformToken: 'internal-secret' })
 
     for (const payload of malformedPayloads) {
       repository.setUserCustomerPermissionsByAuthUserId('auth-user-jessie', existingCustomerIds)
@@ -287,7 +294,7 @@ describe('FormDesk internal platform admin routes', () => {
     linkAuthUser('jessie', 'auth-user-jessie')
     const existingCustomerIds = repository.getUserByAuthUserId('auth-user-jessie')?.customerIds ?? []
     const customerIds = repository.listRecords('customers').slice(0, 1).map((customer) => customer.id)
-    const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
+    const app = await createTestApp(repository, { internalPlatformToken: 'internal-secret' })
 
     await request(app)
       .put('/internal/platform/users/auth-user-jessie/customer-permissions')
@@ -301,7 +308,7 @@ describe('FormDesk internal platform admin routes', () => {
 
   it('returns the FormDesk permission catalog and resolves role defaults with allow and deny overrides', async () => {
     linkAuthUser('jessie', 'auth-user-jessie')
-    const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
+    const app = await createTestApp(repository, { internalPlatformToken: 'internal-secret' })
 
     const initial = await request(app)
       .get('/internal/platform/users/auth-user-jessie/permissions')
@@ -362,7 +369,7 @@ describe('FormDesk internal platform admin routes', () => {
 
   it('returns PassAuth business permissions with customer options and page permission defaults', async () => {
     linkAuthUser('jessie', 'auth-user-jessie')
-    const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
+    const app = await createTestApp(repository, { internalPlatformToken: 'internal-secret' })
 
     const response = await request(app)
       .get('/internal/platform/users/auth-user-jessie/business-permissions')
@@ -401,7 +408,7 @@ describe('FormDesk internal platform admin routes', () => {
     const attemptedCustomerIds = customerIds.filter((customerId) => !initialCustomerIds.includes(customerId)).slice(0, 1)
     expect(attemptedCustomerIds).toHaveLength(1)
     repository.setUserCustomerPermissionsByAuthUserId('auth-user-jessie', initialCustomerIds)
-    const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
+    const app = await createTestApp(repository, { internalPlatformToken: 'internal-secret' })
 
     const response = await request(app)
       .get('/internal/platform/users/auth-user-jessie/permissions?targetIsPlatformAdmin=true')
@@ -465,7 +472,7 @@ describe('FormDesk internal platform admin routes', () => {
 
   it('rejects the retired guest role without changing the FormDesk profile', async () => {
     linkAuthUser('jessie', 'auth-user-jessie')
-    const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
+    const app = await createTestApp(repository, { internalPlatformToken: 'internal-secret' })
 
     await request(app)
       .put('/internal/platform/users/auth-user-jessie/role')
@@ -485,7 +492,7 @@ describe('FormDesk internal platform admin routes', () => {
   it('keeps permission overrides intact across idempotent schema initialization', async () => {
     linkAuthUser('jessie', 'auth-user-jessie')
     const sqlitePath = databasePath()
-    const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
+    const app = await createTestApp(repository, { internalPlatformToken: 'internal-secret' })
 
     await request(app)
       .put('/internal/platform/users/auth-user-jessie/permission-overrides')
@@ -499,7 +506,7 @@ describe('FormDesk internal platform admin routes', () => {
 
     repository.close()
     repository = createRepository({ sqlitePath })
-    const restartedApp = createApp(repository, { internalPlatformToken: 'internal-secret' })
+    const restartedApp = await createTestApp(repository, { internalPlatformToken: 'internal-secret' })
 
     const response = await request(restartedApp)
       .get('/internal/platform/users/auth-user-jessie/permissions')
