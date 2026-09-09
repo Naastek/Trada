@@ -788,11 +788,12 @@ capture_stoka_snapshot_receipt() {
       return 1
     }
     printf -v row_file '%s/%06d.rows' "$rows_root" "$index"
+    # compose exec must not consume the table-name stream owned by this loop.
     sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" \
       --env-file "$stoka_env_file" -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" \
       exec -T -e "PGAPPNAME=trada-retirement-snapshot-$release_id" postgres \
       psql -X -v ON_ERROR_STOP=1 -Atq -U stoka -d stoka -c \
-      "copy (select to_jsonb(t)::text from public.\"$table\" t order by to_jsonb(t)::text) to stdout;" > "$row_file"
+      "copy (select to_jsonb(t)::text from public.\"$table\" t order by to_jsonb(t)::text) to stdout;" < /dev/null > "$row_file"
     chmod 600 "$row_file"
     index=$((index + 1))
   done < "$names_file"

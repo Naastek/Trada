@@ -2693,12 +2693,12 @@ case "\${1:-}" in
       expected-ledger) printf '0050_modern_raider.sql
 ' ;;
       snapshot-receipt)
-        output=""
-        while (( $# > 0 )); do key="$1"; value="$2"; shift 2; [[ "$key" != --output ]] || output="$value"; done
-        (umask 077; printf '{"schemaVersion":1,"database":"stoka","ordering":"table-name-and-to-jsonb-row-text-ascending-v1","tables":[{"name":"schema_migrations","rowCount":1,"sizeBytes":3,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}
-' > "$output")
+        "${process.execPath}" "${path.resolve('scripts/ops/stoka-retirement-release.mjs')}" snapshot-receipt "$@"
         ;;
-      snapshot-verify) if printenv TRADA_TEST_FAIL_SNAPSHOT_VERIFY >/dev/null 2>&1; then exit 81; fi ;;
+      snapshot-verify)
+        if printenv TRADA_TEST_FAIL_SNAPSHOT_VERIFY >/dev/null 2>&1; then exit 81; fi
+        "${process.execPath}" "${path.resolve('scripts/ops/stoka-retirement-release.mjs')}" snapshot-verify "$@"
+        ;;
       assert-restorable) if printenv TRADA_TEST_FAIL_ASSERT_RESTORABLE >/dev/null 2>&1; then exit 82; fi ;;
     esac
     ;;
@@ -2840,9 +2840,12 @@ postgres
 '; else printf '0
 '; fi
       elif [[ "$*" == *"select tablename from pg_tables"* ]]; then
-        printf 'schema_migrations
+        printf 'inventories
+schema_migrations
 '
       elif [[ "$*" == *"copy (select to_jsonb"* ]]; then
+        # docker compose exec consumes its inherited stdin unless explicitly isolated.
+        cat >/dev/null
         printf '{}
 '
       else
@@ -3812,6 +3815,9 @@ test('controlled Stoka retirement stops writes, retains a dedicated verified bac
       readFile(path.join(backupRoot, 'release-journal.json'), 'utf8'),
     ])
     await assert.rejects(readFile(path.join(deployRoot, 'stoka-retirement-pending.json')), /ENOENT/)
+    const receipt = JSON.parse(await readFile(path.join(backupRoot, 'snapshot-receipt.json'), 'utf8'))
+    assert.deepEqual(receipt.tables.map((table) => table.name), ['inventories', 'schema_migrations'])
+    assert.ok(receipt.tables.every((table) => table.rowCount === 1))
     const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
     const maintenance = log.indexOf('nginx-install:maintenance')
     const stop = log.search(/docker:compose -p stoka .*stop app/)
