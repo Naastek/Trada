@@ -129,7 +129,7 @@ describe('Seal Design Mode', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '操作日志' })).toBeInTheDocument()
-    expect(window.location.search).toBe('?view=archive&source=design')
+    await waitFor(() => expect(window.location.search).toBe('?view=archive&source=design'))
     expect(window.location.hash).toBe('#keep')
   })
 })
