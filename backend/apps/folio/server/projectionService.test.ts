@@ -9,7 +9,8 @@ import { loadProjectionConfig, prepareProjectionService, type BaselineInput, typ
 import { createRepository } from './repository.js'
 
 const config: ProjectionConfig = { formdesk: { baseUrl: 'http://127.0.0.1:9999', token: 'synthetic-only' } }
-const response = (fields: Record<string, unknown>, status = 200) => new Response(JSON.stringify(status === 200 ? { app: 'formdesk', collection: 'customers', sourceId: 'source-1', fields } : { message: 'synthetic error' }), { status, headers: { 'content-type': 'application/json' } })
+const sourceResponse = (collection: string, fields: Record<string, unknown>, status = 200) => new Response(JSON.stringify(status === 200 ? { app: 'formdesk', collection, sourceId: 'source-1', fields } : { message: 'synthetic error' }), { status, headers: { 'content-type': 'application/json' } })
+const response = (fields: Record<string, unknown>, status = 200) => sourceResponse('customers', fields, status)
 const group = (name: string) => normalizeFields('groups', { 集团名称: name, 资料状态: '使用中' })
 
 type Fixture = ReturnType<typeof setup>
@@ -24,6 +25,23 @@ function setup(fetcher: typeof fetch) {
   repository.registerSourceMapping({ kind: 'groups', sourceSystem: 'formdesk', sourceTable: 'customers', sourceRecordId: 'source-1', recordId: record.id, externalId: 'rec_group_1' })
   const service = prepareProjectionService(sqlitePath, repository, config, fetcher)
   const baseline: BaselineInput = { sourceSystem: 'formdesk', sourceTable: 'customers', sourceRecordId: 'source-1', fields: { name: '旧名', shortName: '' }, fieldBindings: { name: { recordId: record.id, fieldName: '集团名称' } } }
+  const fixture = { directory, sqlitePath, repository, service, record, baseline }
+  fixtures.push(fixture)
+  return fixture
+}
+function setupOptionalSource(fetcher: typeof fetch, sourceTable: 'service_companies' | 'upstream_companies' | 'warehouses') {
+  const directory = mkdtempSync(join(tmpdir(), 'folio-optional-projection-test-'))
+  const sqlitePath = join(directory, 'folio.sqlite')
+  const repository = createRepository(sqlitePath)
+  const kind = sourceTable === 'warehouses' ? 'locations' : 'entities'
+  const fields = kind === 'locations'
+    ? normalizeFields(kind, { 地点名称: 'QA仓', 地点类型: '仓库', 详细地址: null })
+    : normalizeFields(kind, { 全名: 'QA主体', 简称: null })
+  const record = repository.upsertSyncRecord({ kind, externalId: 'rec_optional_1', fields, baseline: fields, actorAuthUserId: 'system:feishu' })
+  repository.registerSourceMapping({ kind, sourceSystem: 'formdesk', sourceTable, sourceRecordId: 'source-1', recordId: record.id, externalId: 'rec_optional_1' })
+  const service = prepareProjectionService(sqlitePath, repository, config, fetcher)
+  const fieldName = sourceTable === 'warehouses' ? 'receiverAddress' : 'shortName'
+  const baseline: BaselineInput = { sourceSystem: 'formdesk', sourceTable, sourceRecordId: 'source-1', fields: { [fieldName]: '旧值' }, fieldBindings: { [fieldName]: { recordId: record.id, fieldName: sourceTable === 'warehouses' ? '详细地址' : '简称' } } }
   const fixture = { directory, sqlitePath, repository, service, record, baseline }
   fixtures.push(fixture)
   return fixture
@@ -175,14 +193,85 @@ describe('Folio application projections', () => {
     expect(storedBaseline(fixture.sqlitePath).name).toBe('新名')
   })
 
-  it('does not send unknown null to a text-only destination', async () => {
+  it('clears a FormDesk optional short name to its stored empty string and stays converged on repeat sync', async () => {
+    let remote = '旧简称'; const writes: Array<Record<string, unknown>> = []
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>
+        writes.push(body)
+        remote = String((body.fields as Record<string, unknown>).shortName)
+      }
+      return response({ name: '旧名', shortName: remote })
+    })
+    const fixture = setup(fetcher)
+    fixture.service.registerBaseline({ ...fixture.baseline, fields: { name: '旧名', shortName: '旧简称' }, fieldBindings: { shortName: { recordId: fixture.record.id, fieldName: '简称' } } })
+    expect(await fixture.service.run()).toMatchObject({ status: 'succeeded', updated: 1, conflicts: 0 })
+    expect(writes).toEqual([{ app: 'formdesk', folioRecordId: fixture.record.id, fieldRecords: { shortName: fixture.record.id }, expected: { shortName: '旧简称' }, fields: { shortName: '' } }])
+    expect(storedBaseline(fixture.sqlitePath).shortName).toBe('')
+    expect(await fixture.service.run()).toMatchObject({ status: 'succeeded', updated: 0, conflicts: 0 })
+    expect(writes).toHaveLength(1)
+  })
+
+  it.each(['service_companies', 'upstream_companies', 'warehouses'] as const)('clears optional FormDesk %s text without changing other fields', async (table) => {
+    const fieldName = table === 'warehouses' ? 'receiverAddress' : 'shortName'
+    let remote = '旧值'; const writes: Array<Record<string, unknown>> = []
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>
+        writes.push(body)
+        remote = String((body.fields as Record<string, unknown>)[fieldName])
+      }
+      return sourceResponse(table, { [fieldName]: remote })
+    })
+    const fixture = setupOptionalSource(fetcher, table)
+    fixture.service.registerBaseline(fixture.baseline)
+    expect(await fixture.service.run()).toMatchObject({ status: 'succeeded', updated: 1, conflicts: 0 })
+    expect(writes).toEqual([{ app: 'formdesk', folioRecordId: fixture.record.id, fieldRecords: { [fieldName]: fixture.record.id }, expected: { [fieldName]: '旧值' }, fields: { [fieldName]: '' } }])
+    expect(storedBaseline(fixture.sqlitePath)[fieldName]).toBe('')
+    expect(await fixture.service.run()).toMatchObject({ status: 'succeeded', updated: 0, conflicts: 0 })
+    expect(writes).toHaveLength(1)
+  })
+
+  it('does not overwrite an independently changed FormDesk optional field while clearing it', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => response({ name: '旧名', shortName: '人工改名' }))
+    const fixture = setup(fetcher)
+    fixture.service.registerBaseline({ ...fixture.baseline, fields: { name: '旧名', shortName: '旧简称' }, fieldBindings: { shortName: { recordId: fixture.record.id, fieldName: '简称' } } })
+    expect(await fixture.service.run()).toMatchObject({ status: 'failed', updated: 0, conflicts: 1 })
+    expect(fixture.service.status().conflicts[0]).toMatchObject({ fieldName: 'shortName', expected: '旧简称', current: '人工改名', desired: null, reason: '来源资料已变化' })
+    expect(fetcher.mock.calls.every(([, init]) => init?.method !== 'PUT')).toBe(true)
+    expect(storedBaseline(fixture.sqlitePath).shortName).toBe('旧简称')
+  })
+
+  it('resolves a FormDesk optional clear with Folio choice using the fresh source value as CAS', async () => {
+    let remote = '人工改名'; const writes: Array<Record<string, unknown>> = []
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>
+        writes.push(body)
+        remote = String((body.fields as Record<string, unknown>).shortName)
+      }
+      return response({ name: '旧名', shortName: remote })
+    })
+    const fixture = setup(fetcher)
+    fixture.service.registerBaseline({ ...fixture.baseline, fields: { name: '旧名', shortName: '旧简称' }, fieldBindings: { shortName: { recordId: fixture.record.id, fieldName: '简称' } } })
+    await fixture.service.run()
+    const conflict = fixture.service.status().conflicts[0]!
+    await expect(fixture.service.resolveConflict({ sourceSystem: conflict.sourceSystem, sourceTable: conflict.sourceTable, sourceRecordId: conflict.sourceRecordId, fieldName: conflict.fieldName, version: conflict.version, baselineVersion: conflict.baselineVersion, recordVersion: conflict.recordVersion, choice: 'folio', actorAuthUserId: 'admin' })).resolves.toMatchObject({ choice: 'folio' })
+    expect(writes).toEqual([{ app: 'formdesk', folioRecordId: fixture.record.id, fieldRecords: { shortName: fixture.record.id }, expected: { shortName: '人工改名' }, fields: { shortName: '' } }])
+    expect(fixture.service.status().conflicts).toEqual([])
+    expect(storedBaseline(fixture.sqlitePath).shortName).toBe('')
+    expect(await fixture.service.run()).toMatchObject({ status: 'succeeded', updated: 0, conflicts: 0 })
+    expect(writes).toHaveLength(1)
+  })
+
+  it('does not send null to a required FormDesk name', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => response({ name: '旧名', shortName: '' }))
     const fixture = setup(fetcher)
-    const binding = { ...fixture.baseline, fieldBindings: { shortName: { recordId: fixture.record.id, fieldName: '简称' } } }
+    const binding = { ...fixture.baseline, fieldBindings: { name: { recordId: fixture.record.id, fieldName: '简称' } } }
     fixture.service.registerBaseline(binding)
     expect(await fixture.service.run()).toMatchObject({ status: 'failed', conflicts: 1 })
     expect(fetcher.mock.calls.every(([, init]) => init?.method !== 'PUT')).toBe(true)
-    expect(storedBaseline(fixture.sqlitePath).shortName).toBe('')
+    expect(storedBaseline(fixture.sqlitePath).name).toBe('旧名')
   })
 
   it('keeps a failed authentication visible without changing the baseline', async () => {

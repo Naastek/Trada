@@ -21,6 +21,8 @@
 
 受控投影通过三应用各自的 `GET/PUT /internal/folio/projections/:collection/:sourceId`，使用独立 `x-folio-service-token`。写入同时核验来源 ID、逐字段 Folio UUID、字段白名单和前值；来源先变化时保留冲突。FormDesk 仓库的两个当前名称字段作为同一显示值同步更新，不改历史草稿与单据。原应用只修改自身字段时保留省略的受管字段。
 
+FormDesk 的可选文本使用空字符串存储。投影仅对已绑定的 `shortName`、产品 `specification` 和仓库 `receiverAddress` 按表白名单将 Folio 的 `null` 转成 `''`，基线及写后读回使用目标表示，来源前值核对仍使用原值。Folio 自身的必填校验不变，例如规格名称仍不得清空；Stoka 不采用此转换。自动投影和人工选择 Folio 值使用同一规则。
+
 管理员可通过 `GET /api/projection` 查看应用同步，通过 `POST /api/projection/conflicts/resolve` 按冲突、基线和资料版本选择 Folio 或来源值。Feishu 创建响应不确定时，通过 `POST /api/sync/uncertain/:id/resolve` 核对远端候选身份后恢复；不盲目重建。`GET /api/records/:kind/:id/history` 提供保存版本，冲突裁决和维护动作保留操作者。
 
 ## 首次启用与验证

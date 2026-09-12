@@ -30,6 +30,16 @@ const allowed: Record<App, Record<string, readonly string[]>> = {
   stoka: { customers: ['customerName'], products: ['productName'], warehouses: ['warehouseName', 'region'] },
   richer: { customer_groups: ['name'], own_entities: ['name', 'shortName', 'taxId'], parties: ['name', 'taxId'], products: ['name', 'specification'] },
 }
+const formdeskEmptyTextFields: Record<string, readonly string[]> = {
+  customers: ['shortName'],
+  service_companies: ['shortName'],
+  upstream_companies: ['shortName'],
+  products: ['specification'],
+  warehouses: ['receiverAddress'],
+}
+function projectionTargetValue(source: Pick<BaselineInput, 'sourceSystem' | 'sourceTable'>, fieldName: string, value: string | null): string | null {
+  return value === null && source.sourceSystem === 'formdesk' && formdeskEmptyTextFields[source.sourceTable]?.includes(fieldName) ? '' : value
+}
 const now = () => new Date().toISOString()
 const json = (value: unknown) => JSON.stringify(value)
 const same = (left: unknown, right: unknown) => isDeepStrictEqual(left, right)
@@ -206,16 +216,17 @@ export function prepareProjectionService(sqlitePath: string, repository: Reposit
     const snapshot = desired(source)
     // Read every bound source on every cycle. A source-side edit is a conflict even when Folio has no delta.
     const current = await read(source)
-    const delta = Object.fromEntries(Object.entries(snapshot.values).filter(([name, value]) => !same(value, source.fields[name]))) as JsonFields
+    const delta = Object.fromEntries(Object.entries(snapshot.values).filter(([name, value]) => !same(projectionTargetValue(source, name, value), source.fields[name]))) as JsonFields
     const safe: Record<string, JsonFields> = {}; let conflictCount = 0
-    for (const [name, value] of Object.entries(snapshot.values)) {
+    for (const [name, folioValue] of Object.entries(snapshot.values)) {
+      const value = projectionTargetValue(source, name, folioValue)
       const sourceChanged = !same(current[name], source.fields[name])
       const folioChanged = Object.hasOwn(delta, name)
-      if (!folioChanged && sourceChanged) { setConflict(source, name, source.fields[name] ?? null, current[name] ?? null, value, '来源资料已变化'); conflictCount++; continue }
+      if (!folioChanged && sourceChanged) { setConflict(source, name, source.fields[name] ?? null, current[name] ?? null, folioValue, '来源资料已变化'); conflictCount++; continue }
       if (!folioChanged) continue
-      if (value === null && source.sourceSystem !== 'richer') { setConflict(source, name, source.fields[name] ?? null, current[name] ?? null, value, '目标应用不支持空值'); conflictCount++; continue }
+      if (value === null && source.sourceSystem !== 'richer') { setConflict(source, name, source.fields[name] ?? null, current[name] ?? null, folioValue, '目标应用不支持空值'); conflictCount++; continue }
       if (same(current[name], value)) { advance(source, { [name]: value }); continue }
-      if (sourceChanged) { setConflict(source, name, source.fields[name] ?? null, current[name] ?? null, value, '来源资料已变化'); conflictCount++; continue }
+      if (sourceChanged) { setConflict(source, name, source.fields[name] ?? null, current[name] ?? null, folioValue, '来源资料已变化'); conflictCount++; continue }
       const recordId = source.fieldBindings[name]!.recordId
       ;(safe[recordId] ??= {})[name] = value
     }
@@ -230,13 +241,13 @@ export function prepareProjectionService(sqlitePath: string, repository: Reposit
         // A lost response may follow a committed update. A fresh read below resolves it.
         const fresh = await read(source).catch(() => null)
         if (!fresh || Object.entries(fields).some(([name, value]) => !same(fresh[name], value))) {
-          for (const [name, value] of Object.entries(fields)) setConflict(source, name, source.fields[name] ?? null, fresh?.[name] ?? null, value, error instanceof HttpError && error.status === 409 ? '来源资料已变化' : '投影结果待核对')
+          for (const name of Object.keys(fields)) setConflict(source, name, source.fields[name] ?? null, fresh?.[name] ?? null, snapshot.values[name] ?? null, error instanceof HttpError && error.status === 409 ? '来源资料已变化' : '投影结果待核对')
           conflictCount += Object.keys(fields).length; continue
         }
       }
       const readback = await read(source).catch(() => null)
       if (!readback || Object.entries(fields).some(([name, value]) => !same(readback[name], value))) {
-        for (const [name, value] of Object.entries(fields)) setConflict(source, name, source.fields[name] ?? null, readback?.[name] ?? null, value, '投影读回不一致')
+        for (const name of Object.keys(fields)) setConflict(source, name, source.fields[name] ?? null, readback?.[name] ?? null, snapshot.values[name] ?? null, '投影读回不一致')
         conflictCount += Object.keys(fields).length; continue
       }
       advance(source, fields); updated += Object.keys(fields).length
@@ -275,15 +286,17 @@ export function prepareProjectionService(sqlitePath: string, repository: Reposit
     if (!same(fresh[input.fieldName], currentConflict.current)) throw new HttpError(409, '来源资料已变化，请刷新后重试')
     if (input.choice === 'folio') {
       const desiredValue = record.fields[binding.fieldName]
-      if (!textValue(desiredValue) || desiredValue === null && input.sourceSystem !== 'richer') throw new HttpError(409, '当前 Folio 值不能写入该来源')
+      if (!textValue(desiredValue)) throw new HttpError(409, '当前 Folio 值不能写入该来源')
+      const targetValue = projectionTargetValue(source, input.fieldName, desiredValue)
+      if (targetValue === null && input.sourceSystem !== 'richer') throw new HttpError(409, '当前 Folio 值不能写入该来源')
       if (repository.getSyncRecord(mapping.kind, binding.recordId).version !== input.recordVersion) throw new HttpError(409, 'Folio 资料已变化，请刷新后重试')
-      if (!same(fresh[input.fieldName], desiredValue)) {
-        await request(input.sourceSystem, source, 'PUT', { app: input.sourceSystem, folioRecordId: record.id, fieldRecords: { [input.fieldName]: record.id }, expected: { [input.fieldName]: fresh[input.fieldName] }, fields: { [input.fieldName]: desiredValue } })
+      if (!same(fresh[input.fieldName], targetValue)) {
+        await request(input.sourceSystem, source, 'PUT', { app: input.sourceSystem, folioRecordId: record.id, fieldRecords: { [input.fieldName]: record.id }, expected: { [input.fieldName]: fresh[input.fieldName] }, fields: { [input.fieldName]: targetValue } })
         const readback = await read(source)
-        if (!same(readback[input.fieldName], desiredValue)) throw new HttpError(409, '来源写入结果待核对，请刷新后重试')
+        if (!same(readback[input.fieldName], targetValue)) throw new HttpError(409, '来源写入结果待核对，请刷新后重试')
       }
       if (repository.getSyncRecord(mapping.kind, binding.recordId).version !== input.recordVersion) throw new HttpError(409, 'Folio 资料已变化，请刷新后重试')
-      commitResolution(input, desiredValue)
+      commitResolution(input, targetValue)
       return { recordId: record.id, recordVersion: record.version, choice: input.choice }
     }
     const nextFields = normalizeFields(mapping.kind, { ...record.fields, [binding.fieldName]: fresh[input.fieldName] })
