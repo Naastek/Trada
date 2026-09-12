@@ -1551,6 +1551,36 @@ test('forward-only schema gate includes direct SQL added to the Repository start
   }
 })
 
+test('forward-only schema gate excludes an uncalled repository projection helper but rejects a startup call to it', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-forward-schema-projection-helper-'))
+  const previous = path.join(root, 'previous')
+  const release = path.join(root, 'release')
+  const schema = 'function ensureSchema(db) { db.exec(`create table if not exists users (id text primary key);`) }'
+  const helper = [
+    '  function projectFolioRecord() {',
+    "    db.prepare('update users set id = ? where id = ?').run('next', 'old')",
+    "    db.prepare('insert into folio_projection_audit_logs(id) values(?)').run('audit')",
+    '  }',
+  ].join('\n')
+  try {
+    await writeSchemaFixture(previous)
+    await writeSchemaFixture(release)
+    await writeFile(path.join(previous, 'backend/apps/formdesk/server/repository.ts'), `${schema}\nexport function createRepository(db) { ensureSchema(db); return {} }\n`)
+    const releaseSource = (startupCall = '') => `${schema}\nexport function createRepository(db) {\n  ensureSchema(db)\n${helper}\n${startupCall}  return { projectFolioRecord }\n}\n`
+    const releasePath = path.join(release, 'backend/apps/formdesk/server/repository.ts')
+    await writeFile(releasePath, releaseSource())
+    let result = spawnSync(process.execPath, [forwardSchemaScript, previous, release], { cwd: process.cwd(), encoding: 'utf8' })
+    assert.equal(result.status, 0, result.stderr)
+
+    await writeFile(releasePath, releaseSource('  projectFolioRecord()\n'))
+    result = spawnSync(process.execPath, [forwardSchemaScript, previous, release], { cwd: process.cwd(), encoding: 'utf8' })
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /unsafe data mutation|update users|insert into folio_projection_audit_logs/i)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('forward-only schema gate resolves shadowed helper functions within the startup scope', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'trada-forward-schema-shadowed-helper-'))
   const previous = path.join(root, 'previous')
