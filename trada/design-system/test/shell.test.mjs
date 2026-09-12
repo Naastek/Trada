@@ -27,10 +27,10 @@ test('PassAuth redirect supports manifest apps while keeping development origins
   assert.doesNotMatch(source, /5178/)
 })
 
-test('every current app consumes the shared mobile logout chrome without sharing logout policy', async () => {
+test('every runtime-enabled app consumes the shared mobile logout chrome without sharing logout policy', async () => {
   const manifest = JSON.parse(await readFile(appManifestUrl, 'utf8'))
 
-  for (const app of manifest.apps) {
+  for (const app of manifest.apps.filter((entry) => entry.runtimeEnabled)) {
     const source = await readFile(new URL(`${app.frontend.workspace}/src/App.tsx`, repoRoot), 'utf8')
     assert.match(source, /MobileMenuLogoutAction/, `${app.key} must consume the shared mobile logout action`)
   }

@@ -188,6 +188,32 @@ export const RAW_TRADA_APP_MANIFEST = {
                     "server"
                 ]
             }
+        },
+        {
+            "key": "folio",
+            "technicalKey": "folio",
+            "label": "资料中心",
+            "kind": "business-app",
+            "lifecycle": "active",
+            "runtimeEnabled": false,
+            "grantable": false,
+            "localPort": 8797,
+            "publicBasePath": "/trada/folio/",
+            "apiBasePath": "/trada/folio/api",
+            "frontend": {
+                "workspace": "frontend/apps/folio",
+                "packageName": "@trada/folio-web",
+                "sourceRoots": [
+                    "src"
+                ]
+            },
+            "backend": {
+                "workspace": "backend/apps/folio",
+                "packageName": "@trada/folio-api",
+                "sourceRoots": [
+                    "server"
+                ]
+            }
         }
     ]
 };

@@ -147,5 +147,26 @@ export declare const RAW_TRADA_APP_MANIFEST: {
             readonly packageName: "@trada/calculator-api";
             readonly sourceRoots: readonly ["server"];
         };
+    }, {
+        readonly key: "folio";
+        readonly technicalKey: "folio";
+        readonly label: "资料中心";
+        readonly kind: "business-app";
+        readonly lifecycle: "active";
+        readonly runtimeEnabled: false;
+        readonly grantable: false;
+        readonly localPort: 8797;
+        readonly publicBasePath: "/trada/folio/";
+        readonly apiBasePath: "/trada/folio/api";
+        readonly frontend: {
+            readonly workspace: "frontend/apps/folio";
+            readonly packageName: "@trada/folio-web";
+            readonly sourceRoots: readonly ["src"];
+        };
+        readonly backend: {
+            readonly workspace: "backend/apps/folio";
+            readonly packageName: "@trada/folio-api";
+            readonly sourceRoots: readonly ["server"];
+        };
     }];
 };

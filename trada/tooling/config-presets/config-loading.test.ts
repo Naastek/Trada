@@ -36,6 +36,9 @@ test('root test and architecture verification execute the tooling preset regress
 test('aggregate verification builds and tests shared packages only once', async () => {
   const packageJson = JSON.parse(await readFile(resolve(repositoryRoot, 'package.json'), 'utf8'))
   const scripts = packageJson.scripts as Record<string, string>
+  const manifest = JSON.parse(await readFile(resolve(repositoryRoot, 'trada/foundation/shared/src/app-manifest.json'), 'utf8')) as {
+    apps: Array<{ frontend: { workspace: string }; backend: { workspace: string } }>
+  }
 
   assert.equal(scripts.build, 'npm run verify:architecture && npm run build:web:apps && npm run build:api:apps')
   assert.equal(scripts['verify:architecture'], 'npm run test:packages && node scripts/verify-architecture.mjs')
@@ -47,8 +50,12 @@ test('aggregate verification builds and tests shared packages only once', async 
   assert.doesNotMatch(scripts['build:api:apps'], /build:packages/)
   assert.doesNotMatch(scripts['build:web:apps'], /frontend\/apps\/[^ ]+ run build(?:\s|$)/)
   assert.doesNotMatch(scripts['build:api:apps'], /backend\/apps\/[^ ]+ run build(?:\s|$)/)
-  assert.equal((scripts['build:web:apps'].match(/run build:workspace/g) ?? []).length, 7)
-  assert.equal((scripts['build:api:apps'].match(/run build:workspace/g) ?? []).length, 7)
+  for (const [script, layer] of [['build:web:apps', 'frontend'], ['build:api:apps', 'backend']] as const) {
+    const commands = scripts[script].split(' && ')
+    if (layer === 'frontend') assert.equal(commands.shift(), 'npm --workspace ./trada/design-system run build')
+    const expected = manifest.apps.map((app) => `npm --workspace ./${app[layer].workspace} run build:workspace`)
+    assert.deepEqual(commands.toSorted(), expected.toSorted(), `${script} must compile every registered workspace exactly once`)
+  }
 
   assert.equal(scripts.test, 'npm run verify:architecture && npm run test:web && npm run test:api && npm run test:ops:core')
   assert.equal(scripts['test:ops'], 'npm run test:ops:core && npm run test:packages')

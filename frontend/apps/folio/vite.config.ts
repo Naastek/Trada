@@ -1,0 +1,14 @@
+import react from '@vitejs/plugin-react'
+import { defineConfig } from 'vitest/config'
+import { defaultViteApiProxyTarget } from '@trada/shared/runtimeTopology'
+import { createTradaApiProxy } from '../../../trada/tooling/config-presets/vite'
+
+const apiProxyTarget = process.env.FOLIO_DEV_SERVER_URL?.trim() || defaultViteApiProxyTarget('folio')
+const passAuthApiProxyTarget = process.env.PASSAUTH_DEV_SERVER_URL?.trim() || defaultViteApiProxyTarget('passauth')
+
+export default defineConfig({
+  base: './',
+  plugins: [react()],
+  server: { proxy: createTradaApiProxy({ application: 'folio', apiProxyTarget, passAuthApiProxyTarget }) },
+  test: { environment: 'jsdom', setupFiles: './src/test/setup.ts', globals: true },
+})
