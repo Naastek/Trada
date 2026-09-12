@@ -89,6 +89,27 @@ test('Expenses-only app manifest requires only its online SQLite backup', async 
   }
 })
 
+test('Folio-only backup records its verified SQLite schema identity', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-app-backup-folio-'))
+  try {
+    const source = path.join(root, 'source.sqlite')
+    const directory = path.join(root, 'backups')
+    createSqlite(source, 'folio_records')
+    await backupSqliteDatabaseOnline({
+      source,
+      destination: path.join(directory, 'folio.sqlite'),
+      databaseIdentity: 'folio',
+      requiredTable: 'folio_records',
+    })
+    const result = createAppDeploymentBackupManifest(directory, 'app-release:folio', ['folio'])
+    assert.deepEqual(Object.keys(result.manifest.artifacts), ['folio'])
+    assert.equal(result.manifest.artifacts.folio.schemaIdentity, 'folio_records')
+    assert.deepEqual(JSON.parse(await readFile(result.manifestPath, 'utf8')).artifacts, result.manifest.artifacts)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('Stoka dump and Richer verified-manifest evidence are independently recorded', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'trada-app-backup-stoka-richer-'))
   try {

@@ -364,11 +364,12 @@ export async function updateProduct(
   userId: string | undefined,
   id: string,
   input: Record<string, unknown>,
+  folioAudit?: { service: 'folio'; sourceId: string; fieldRecords: Record<string, string> },
 ): Promise<Record<string, unknown>> {
   // Routes already provide the calculation transaction.  Service callers that
   // do not get the same row lock and reference check as one atomic operation.
   if (isTransactionCapablePool(pool)) {
-    return withTransaction(pool, (client) => updateProduct(client, userId, id, input))
+    return withTransaction(pool, (client) => updateProduct(client, userId, id, input, folioAudit))
   }
   await lockProductCatalog(pool)
   rejectRetiredSubstitutionFields(input)
@@ -408,7 +409,9 @@ export async function updateProduct(
       await pool.query("update pending_product_specifications set lifecycle = 'promoted', promoted_at = now(), updated_at = now() where id = $1 and lifecycle = 'pending'", [id])
     }
     const result = withProductStorageState(payload)
-    await logOperation(pool, { userId, actionType: payload.boxWeightKg === null ? 'update' : 'promote', objectType: 'product', objectId: id, oldValue, newValue: result })
+    await logOperation(pool, folioAudit
+      ? { userId, actionType: 'folio_projection', objectType: 'product', objectId: id, newValue: folioAudit, reason: 'Folio 共同资料投影' }
+      : { userId, actionType: payload.boxWeightKg === null ? 'update' : 'promote', objectType: 'product', objectId: id, oldValue, newValue: result })
     return result
   }
   const packagingChanged = payload.packageUnit !== normalizeProductPackageUnit(oldValue.package_unit, '箱')
@@ -474,7 +477,10 @@ export async function updateProduct(
       payload.specificationNotes,
     ],
   )
-  await logOperation(pool, {
+  await logOperation(pool, folioAudit ? {
+    userId, actionType: 'folio_projection', objectType: 'product', objectId: id,
+    newValue: folioAudit, reason: 'Folio 共同资料投影',
+  } : {
     userId,
     actionType: 'update',
     objectType: 'product',
@@ -734,6 +740,7 @@ export async function updateCustomer(
   userId: string | undefined,
   id: string,
   input: Record<string, unknown>,
+  folioAudit?: { service: 'folio'; sourceId: string; fieldRecords: Record<string, string> },
 ) {
   rejectRetiredCustomerPlanningFields(input)
   const current = await pool.query<Record<string, string | null>>('select * from customers where id = $1', [id])
@@ -756,7 +763,10 @@ export async function updateCustomer(
       payload.customerName,
     ],
   )
-  await logOperation(pool, {
+  await logOperation(pool, folioAudit ? {
+    userId, actionType: 'folio_projection', objectType: 'customer', objectId: id,
+    newValue: folioAudit, reason: 'Folio 共同资料投影',
+  } : {
     userId,
     actionType: 'update',
     objectType: 'customer',
@@ -865,6 +875,7 @@ export async function updateWarehouse(
   userId: string | undefined,
   id: string,
   input: Record<string, unknown>,
+  folioAudit?: { service: 'folio'; sourceId: string; fieldRecords: Record<string, string> },
 ) {
   const current = await pool.query<Record<string, string>>('select * from warehouses where id = $1', [id])
   const oldValue = current.rows[0]
@@ -899,7 +910,10 @@ export async function updateWarehouse(
       payload.status,
     ],
   )
-  await logOperation(pool, {
+  await logOperation(pool, folioAudit ? {
+    userId, actionType: 'folio_projection', objectType: 'warehouse', objectId: id,
+    newValue: folioAudit, reason: 'Folio 共同资料投影',
+  } : {
     userId,
     actionType: 'update',
     objectType: 'warehouse',

@@ -3,6 +3,7 @@
   "apps": {
     "calculator": "1.0.0",
     "expenses": "1.0.0",
+    "folio": "1.0.0",
     "formdesk": "1.0.0",
     "passauth": "1.0.0",
     "richer": "1.0.0",

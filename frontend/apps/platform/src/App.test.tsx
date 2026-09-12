@@ -165,6 +165,9 @@ const adminAccount = {
     { accountId: 'auth-user-admin', moduleKey: 'stoka', enabled: true },
     { accountId: 'auth-user-admin', moduleKey: 'seal', enabled: true },
     { accountId: 'auth-user-admin', moduleKey: 'expenses', enabled: true },
+    { accountId: 'auth-user-admin', moduleKey: 'richer', enabled: false },
+    { accountId: 'auth-user-admin', moduleKey: 'calculator', enabled: false },
+    { accountId: 'auth-user-admin', moduleKey: 'folio', enabled: false },
   ],
 }
 
@@ -175,6 +178,9 @@ const adminListAccount = {
     { accountId: 'auth-user-admin', moduleKey: 'stoka', enabled: false },
     { accountId: 'auth-user-admin', moduleKey: 'seal', enabled: false },
     { accountId: 'auth-user-admin', moduleKey: 'expenses', enabled: false },
+    { accountId: 'auth-user-admin', moduleKey: 'richer', enabled: false },
+    { accountId: 'auth-user-admin', moduleKey: 'calculator', enabled: false },
+    { accountId: 'auth-user-admin', moduleKey: 'folio', enabled: false },
   ],
 }
 
@@ -191,6 +197,9 @@ const operatorAccount = {
     { accountId: 'auth-user-operator', moduleKey: 'stoka', enabled: false },
     { accountId: 'auth-user-operator', moduleKey: 'seal', enabled: false },
     { accountId: 'auth-user-operator', moduleKey: 'expenses', enabled: true },
+    { accountId: 'auth-user-operator', moduleKey: 'richer', enabled: false },
+    { accountId: 'auth-user-operator', moduleKey: 'calculator', enabled: false },
+    { accountId: 'auth-user-operator', moduleKey: 'folio', enabled: false },
   ],
 }
 
@@ -207,6 +216,9 @@ const disabledAccount = {
     { accountId: 'auth-user-disabled', moduleKey: 'stoka', enabled: true },
     { accountId: 'auth-user-disabled', moduleKey: 'seal', enabled: false },
     { accountId: 'auth-user-disabled', moduleKey: 'expenses', enabled: false },
+    { accountId: 'auth-user-disabled', moduleKey: 'richer', enabled: false },
+    { accountId: 'auth-user-disabled', moduleKey: 'calculator', enabled: false },
+    { accountId: 'auth-user-disabled', moduleKey: 'folio', enabled: false },
   ],
 }
 
@@ -560,6 +572,14 @@ function mockFetchForAdmin() {
           canOpen: false,
           blockingReason: '管理会计共享访问开关未打开',
         },
+        folio: {
+          moduleKey: 'folio',
+          grantEnabled: false,
+          profileLinked: true,
+          localStatus: 'active',
+          canOpen: false,
+          blockingReason: 'Folio 共享访问开关未打开',
+        },
       })
     }
 
@@ -599,6 +619,14 @@ function mockFetchForAdmin() {
         },
         richer: {
           moduleKey: 'richer',
+          grantEnabled: true,
+          profileLinked: true,
+          localStatus: 'active',
+          canOpen: true,
+          blockingReason: null,
+        },
+        folio: {
+          moduleKey: 'folio',
           grantEnabled: true,
           profileLinked: true,
           localStatus: 'active',
@@ -1147,8 +1175,8 @@ describe('PassAuth UI', () => {
     await user.click(screen.getByRole('button', { name: /用户与权限/i }))
     const summary = await screen.findByRole('group', { name: '账号与访问摘要' })
     expect(summary).toBeInTheDocument()
-    await waitFor(() => expect(within(summary).getByText('8 项')).toBeInTheDocument())
-    expect(within(summary).queryByText('9 项')).not.toBeInTheDocument()
+    await waitFor(() => expect(within(summary).getByText('9 项')).toBeInTheDocument())
+    expect(within(summary).queryByText('10 项')).not.toBeInTheDocument()
   })
 
   it('receives the App-owned toast event through the real workspace listener', async () => {
@@ -1180,15 +1208,16 @@ describe('PassAuth UI', () => {
     const operatorRow = getAccountRow('operator')
 
     expect(table).toHaveClass('trada-data-table')
-    expect(columns).toHaveLength(13)
+    expect(columns).toHaveLength(14)
     expect(columns[0]).toHaveClass('trada-data-table__column--identity')
     expect(columns[2]).toHaveClass('trada-data-table__column--status')
-    expect([...columns].filter((column) => column.classList.contains('trada-data-table__column--compact-control'))).toHaveLength(6)
-    expect(columns[10]).toHaveClass('trada-data-table__column--date')
-    expect(columns[11]).toHaveClass('trada-data-table__column--wide-actions')
+    expect([...columns].filter((column) => column.classList.contains('trada-data-table__column--compact-control'))).toHaveLength(7)
+    expect(columns[11]).toHaveClass('trada-data-table__column--date')
     expect(columns[12]).toHaveClass('trada-data-table__column--wide-actions')
+    expect(columns[13]).toHaveClass('trada-data-table__column--wide-actions')
     expect(table).toHaveStyle({ '--trada-data-table-min-width': '84rem' })
-    expect(within(operatorRow).getAllByRole('checkbox')).toHaveLength(6)
+    expect(within(operatorRow).getAllByRole('checkbox')).toHaveLength(7)
+    expect(within(operatorRow).getByRole('checkbox', { name: /Folio/ })).not.toBeChecked()
     const resetPasswordAction = within(operatorRow).getByRole('button', { name: /重置 operator 密码/i })
     expect(resetPasswordAction).toHaveClass('text-action--danger')
     expect(resetPasswordAction.closest('.table-actions')).not.toBeNull()
@@ -1458,7 +1487,7 @@ describe('PassAuth UI', () => {
 
     expect(stokaOption).toBeChecked()
     expect(stokaOption).toHaveAttribute('value', '/trada/stoka/?view=inventory')
-    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(7)
+    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(8)
     expect(within(destinationGroup).queryByRole('radio', { name: /Trada 平台.*总入口/i })).not.toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /Stoka.*计划/i })).toBeInTheDocument()
@@ -1466,6 +1495,7 @@ describe('PassAuth UI', () => {
     expect(within(destinationGroup).getByRole('radio', { name: /Expenses.*报销/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /管理会计/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /Calculator.*盈利测算/i })).toBeInTheDocument()
+    expect(within(destinationGroup).getByRole('radio', { name: /Folio.*资料中心/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /PassAuth.*账号/i })).toBeInTheDocument()
     expect(within(destinationGroup).queryByText(/默认优先回到登录前页面/i)).not.toBeInTheDocument()
   })
@@ -1486,9 +1516,10 @@ describe('PassAuth UI', () => {
     const destinationGroup = await screen.findByRole('radiogroup', { name: /登录后打开/i })
 
     expect(within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })).toBeChecked()
-    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(7)
+    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(8)
     expect(within(destinationGroup).getByRole('radio', { name: /Expenses.*报销/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /管理会计/i })).toBeInTheDocument()
+    expect(within(destinationGroup).getByRole('radio', { name: /Folio.*资料中心/i })).toBeInTheDocument()
   })
 
   it('shows the Trada platform version on login above the software destination picker', async () => {
@@ -1530,7 +1561,7 @@ describe('PassAuth UI', () => {
 
     const destinationGroup = await screen.findByRole('radiogroup', { name: /登录后打开/i })
 
-    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(7)
+    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(8)
     expect(within(destinationGroup).getByRole('radio', { name: /PassAuth.*账号/i })).toBeChecked()
     expect(within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /Stoka.*计划/i })).toBeInTheDocument()
@@ -1538,6 +1569,7 @@ describe('PassAuth UI', () => {
     expect(within(destinationGroup).getByRole('radio', { name: /Expenses.*报销/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /Richer.*管理会计/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /Calculator.*盈利测算/i })).toBeInTheDocument()
+    expect(within(destinationGroup).getByRole('radio', { name: /Folio.*资料中心/i })).toBeInTheDocument()
   })
 
   it('uses the matching software shortcut directly instead of a duplicate return option', async () => {
@@ -3337,8 +3369,9 @@ describe('PassAuth UI', () => {
     const richerModule = within(businessRegion).getByRole('region', { name: /^管理会计模块$/i })
     const expensesModule = within(businessRegion).getByRole('region', { name: /^Expenses 模块$/i })
     const calculatorModule = within(businessRegion).getByRole('region', { name: /^Calculator 模块$/i })
+    const folioModule = within(businessRegion).getByRole('region', { name: /^资料中心 模块$/i })
 
-    expect(summaryRegion).toHaveTextContent('可进入模块2/6')
+    expect(summaryRegion).toHaveTextContent('可进入模块2/7')
     expect(summaryRegion).toHaveTextContent('FormDesk 客户1/2')
     expect(summaryRegion).toHaveTextContent('Stoka计划员 · 启用')
     expect(summaryRegion).toHaveTextContent('Seal用印员 · 启用')
@@ -3349,12 +3382,15 @@ describe('PassAuth UI', () => {
     expect(sealModule.compareDocumentPosition(richerModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(richerModule.compareDocumentPosition(expensesModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(expensesModule.compareDocumentPosition(calculatorModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(calculatorModule.compareDocumentPosition(folioModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(within(formDeskModule).getByRole('heading', { name: /^FormDesk 客户权限$/i })).toBeInTheDocument()
     expect(within(stokaModule).getByRole('heading', { name: /^Stoka 角色权限$/i })).toBeInTheDocument()
     expect(within(sealModule).getByRole('heading', { name: /^Seal 角色与页面权限$/i })).toBeInTheDocument()
     expect(within(richerModule).getByRole('heading', { name: /^管理会计角色与业务权限$/i })).toBeInTheDocument()
     expect(within(expensesModule).getByText(/普通用户（由 PassAuth 派生）/i)).toBeInTheDocument()
     expect(within(calculatorModule).getByText(/普通用户（由 PassAuth 派生）/i)).toBeInTheDocument()
+    expect(within(folioModule).getByText(/只读用户（由 PassAuth 派生）/i)).toBeInTheDocument()
+    expect(folioModule).toHaveTextContent('Folio 共享访问开关未打开')
   })
 
   it('saves Richer user function overrides through the account center', async () => {

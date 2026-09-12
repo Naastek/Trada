@@ -25,6 +25,7 @@ const APP_SWITCH_PRESENTATION = {
   expenses: { description: '报销', order: 40 },
   richer: { description: '管理会计', order: 50 },
   calculator: { description: '盈利测算', order: 60 },
+  folio: { description: '资料中心', order: 65 },
   passauth: { description: '账号', order: 70 },
 } satisfies Record<RuntimeEnabledAppKey, AppSwitchPresentation>
 

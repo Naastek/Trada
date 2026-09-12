@@ -21,12 +21,17 @@ import type { ContractVisionPreparer } from './contractVision.js'
 import type { ApiSettingsStore } from './apiSettings.js'
 import type { InputDraftRepository } from './inputDraftRepository.js'
 import { createDraftRecognitionFileLoader, createInputDraftRouter } from './inputDraftRoutes.js'
-import type { PoolClient } from 'pg'
+import type { Pool, PoolClient } from 'pg'
+import { createFolioProjectionRoutes } from './folioProjectionRoutes.js'
+import { createFolioManagedSourceGuard } from './folioManagedSources.js'
 
 const appDefinition = getTradaApp("richer")
 
 export type CreateAppOptions = {
   internalPlatformToken?: string
+  folioServiceToken?: string
+  folioManagedSourcesPath?: string
+  folioProjectionPool?: Pick<Pool, 'connect'>
   profileRepository?: ProfileRepository
   businessRepository?: RicherBusinessRepository
   documentStorage?: DocumentStorage
@@ -93,11 +98,28 @@ export function createApp(options: CreateAppOptions = {}) {
     response.json({ status: 'ok', app: appDefinition.key, runtimeEnabled: appDefinition.runtimeEnabled })
   })
 
+  if (options.folioProjectionPool && options.createBusinessRepositoryForTransaction) {
+    app.use('/internal/folio', createFolioProjectionRoutes({
+      token: options.folioServiceToken,
+      managedSourcesPath: options.folioManagedSourcesPath,
+      pool: options.folioProjectionPool,
+      repositoryForTransaction: options.createBusinessRepositoryForTransaction,
+    }))
+  }
+
   if (options.profileRepository && options.businessRepository && options.documentStorage) {
     app.use('/api', async (request: RicherAuthenticatedRequest, _response, next) => {
       try { await attachRicherActor(request, options.profileRepository!, options.auth ?? {}); next() }
       catch (error) { next(error) }
     })
+    if (options.folioManagedSourcesPath) {
+      if (!options.folioProjectionPool || !options.createBusinessRepositoryForTransaction) throw new Error('Folio 受管来源需要 Richer 事务连接')
+      app.use('/api/:collection/:sourceId', createFolioManagedSourceGuard({
+        path: options.folioManagedSourcesPath,
+        pool: options.folioProjectionPool,
+        repositoryForTransaction: options.createBusinessRepositoryForTransaction,
+      }))
+    }
     const loadDraftRecognitionFile = options.inputDraftRepository
       ? createDraftRecognitionFileLoader({
           repository: options.inputDraftRepository,

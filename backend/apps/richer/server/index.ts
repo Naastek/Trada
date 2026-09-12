@@ -29,6 +29,9 @@ await runPendingDocumentCleanup(businessRepository, documentStorage)
 
 const server = createApp({
   internalPlatformToken: config.internalPlatformToken,
+  folioServiceToken: config.folioServiceToken,
+  folioManagedSourcesPath: config.folioManagedSourcesPath,
+  folioProjectionPool: pool,
   profileRepository,
   businessRepository,
   documentStorage,

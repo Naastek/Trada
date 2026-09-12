@@ -217,7 +217,7 @@ Stoka 数据恢复后的强制重新认证也归 Stoka 边界：Stoka 对已经�
 
 Session 中只保存共享身份需要的最小信息，例如 `authUserId`。不要把 FormDesk、Stoka、Seal 或 Richer 业务权限塞进共享 session。
 
-服务端会话和客户端工作区必须 fail-closed 地联动：任一 App 的已认证请求返回 401 时，API adapter 派发本 App 的 session-expired 事件，由共享 `@trada/ui/sessionGuard` 立即显示不可关闭的 `SessionExpiredDialog` 并阻止全部业务交互。七个运行中 App 都必须接入该 guard；不能只在首次 bootstrap 处理 401，也不能在过期后继续保留可点击的旧工作区。
+服务端会话和客户端工作区必须 fail-closed 地联动：任一 App 的已认证请求返回 401 时，API adapter 派发本 App 的 session-expired 事件，由共享 `@trada/ui/sessionGuard` 立即显示不可关闭的 `SessionExpiredDialog` 并阻止全部业务交互。manifest 中所有运行中 App 都必须接入该 guard；不能只在首次 bootstrap 处理 401，也不能在过期后继续保留可点击的旧工作区。
 
 主动退出不是一次页面导航。每个 App 必须先等待 PassAuth `POST /trada/passauth/api/auth/logout` 成功；有模块本地会话时继续按该 App 的安全顺序完成本地撤销。失败必须保留工作区和重试入口，不得展示假成功；全部必要撤销成功后调用共享 `notifySessionRevoked()`，再进入登录页。共享通知只通过同源浏览器事件和非敏感 `localStorage` nonce 传播，不包含 cookie、账号、权限或业务数据；其它标签页收到后立即进入会话硬门禁。
 
@@ -294,3 +294,9 @@ rg -n "signature|phone|customerIds|backup|operationLog|warehouse|product" backen
 ```
 
 命中结果必须逐条解释；共享 auth 不应持久化业务数据。
+
+## Folio 资料中心
+
+Folio 是独立业务 App，保存共同资料与同步审计，不把这些数据写入 PassAuth。它要求有效 PassAuth 会话及显式 Folio grant（平台管理员按现有管理员规则放行）；首期平台管理员编辑、普通授权账号只读。Folio 不创建模块 profile，不继承来源应用的业务角色。
+
+FormDesk、Stoka、Richer 的受控投影端点分别验证各自独立的 Folio 服务令牌、已确认来源 ID 与逐字段 Folio 身份映射。仅共同字段纳入投影，签章、业务角色、联系人、财务与历史单据保持应用归属。服务身份不能通过外部用户参数冒充。账号中心只管理模块授权，不读取 Folio 主档。

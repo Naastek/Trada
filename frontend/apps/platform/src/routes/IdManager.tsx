@@ -215,7 +215,7 @@ function moduleDefaultRoleLabel(account: PublicAccount, moduleKey: ModuleKey, sn
   if (account.isPlatformAdmin) {
     return '平台管理员'
   }
-  if (moduleKey === 'expenses' || moduleKey === 'calculator') return '普通用户'
+  if (moduleKey === 'expenses' || moduleKey === 'calculator' || moduleKey === 'folio') return '普通用户'
   if (snapshot?.isLoading) return '正在读取角色'
   const result = snapshot?.permissions?.[moduleKey]
   if (!result || !result.ok) return '角色暂不可用'
@@ -251,6 +251,7 @@ function currentProjectRoleLabelText(account: AccountWithGrants, project: RoleLa
 
 function moduleDataScopeSummary(account: PublicAccount, moduleKey: ModuleKey, permissions: BusinessPermissions | null) {
   if (moduleKey === 'calculator') return '仅本人保存的测算，平台管理员也不例外'
+  if (moduleKey === 'folio') return '共享资料；普通账号只读，平台管理员可维护'
   if (moduleKey === 'expenses') return '本人报销；平台管理员另可维护共享规则'
   if (moduleKey === 'seal') return '按用印记录归属和授权；印章、签名另行授权'
   if (moduleKey === 'formdesk') return account.isPlatformAdmin ? '全部客户与资料' : '按客户授权；主体与产品另有可见范围'
@@ -2593,6 +2594,7 @@ function BusinessPermissionPanel({
   const richerAccessStatus = moduleAccessStatus?.richer
   const expensesAccessStatus = moduleAccessStatus?.expenses
   const calculatorAccessStatus = moduleAccessStatus?.calculator
+  const folioAccessStatus = moduleAccessStatus?.folio
   const openModuleCount = moduleAccessStatus
     ? MODULE_OPTIONS.filter((module) => moduleAccessStatus[module.key]?.canOpen).length
     : null
@@ -3144,6 +3146,12 @@ function BusinessPermissionPanel({
           accessStatus={calculatorAccessStatus}
           moduleLabel="Calculator"
           roleLabel={account.isPlatformAdmin ? '管理员（由 PassAuth 派生）' : '普通用户（由 PassAuth 派生）'}
+        />
+
+        <DerivedRoleModuleCard
+          accessStatus={folioAccessStatus}
+          moduleLabel="资料中心"
+          roleLabel={account.isPlatformAdmin ? '管理员（由 PassAuth 派生）' : '只读用户（由 PassAuth 派生）'}
         />
       </fieldset>
     </section>

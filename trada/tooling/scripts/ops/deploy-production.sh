@@ -3,7 +3,7 @@ set -euo pipefail
 
 deploy_usage='Usage: npm run deploy:production -- --confirm-production-head <full-current-HEAD-sha> [--full | --app <business-app>]'
 
-if [[ "${1:-}" != "--confirm-production-head" || !( "$#" -eq 2 || ( "$#" -eq 3 && "${3:-}" == --full ) || ( "$#" -eq 4 && "${3:-}" == --app && "${4:-}" =~ ^(formdesk|stoka|seal|expenses|richer|calculator)$ ) ) ]]; then
+if [[ "${1:-}" != "--confirm-production-head" || !( "$#" -eq 2 || ( "$#" -eq 3 && "${3:-}" == --full ) || ( "$#" -eq 4 && "${3:-}" == --app && "${4:-}" =~ ^(formdesk|stoka|seal|expenses|richer|calculator|folio)$ ) ) ]]; then
   echo "Production deployment requires an explicit, exact commit confirmation." >&2
   echo "$deploy_usage" >&2
   exit 2
@@ -85,6 +85,7 @@ deployment_helpers=(
   install-nginx-config.sh
   passauth-production-preflight.mjs
   expenses-production-preflight.mjs
+  folio-production-preflight.mjs
 )
 for deployment_helper in "${deployment_helpers[@]}"; do
   verify_archived_deploy_file \
@@ -119,6 +120,7 @@ seal_web_root="${TRADA_SEAL_WEB_ROOT:-}"
 expenses_web_root="${TRADA_EXPENSES_WEB_ROOT:-}"
 richer_web_root="${TRADA_RICHER_WEB_ROOT:-}"
 calculator_web_root="${TRADA_CALCULATOR_WEB_ROOT:-/var/www/calculator}"
+folio_web_root="${TRADA_FOLIO_WEB_ROOT:-/var/www/folio}"
 stoka_static_parent="${TRADA_STOKA_STATIC_PARENT:-}"
 # Compatibility hints only: the remote preflight refuses surviving retired artifacts.
 fapiaorule_web_root="${TRADA_FAPIAORULE_WEB_ROOT:-}"
@@ -137,6 +139,7 @@ richer_env_file="${TRADA_RICHER_ENV_FILE:-}"
 richer_storage_dir="${TRADA_RICHER_STORAGE_DIR:-}"
 richer_backup_dir="${TRADA_RICHER_BACKUP_DIR:-}"
 calculator_sqlite_path="${TRADA_CALCULATOR_SQLITE_PATH:-/var/lib/calculator/calculator.sqlite}"
+folio_sqlite_path="${TRADA_FOLIO_SQLITE_PATH:-/var/lib/folio/folio.sqlite}"
 fapiaorule_sqlite_path="${TRADA_FAPIAORULE_SQLITE_PATH:-}"
 fapiaorule_storage_dir="${TRADA_FAPIAORULE_STORAGE_DIR:-}"
 if [[ -z "$fapiaorule_storage_dir" && -n "$fapiaorule_sqlite_path" ]]; then
@@ -235,6 +238,7 @@ require_value TRADA_SEAL_WEB_ROOT "$seal_web_root"
 require_value TRADA_EXPENSES_WEB_ROOT "$expenses_web_root"
 require_value TRADA_RICHER_WEB_ROOT "$richer_web_root"
 require_value TRADA_CALCULATOR_WEB_ROOT "$calculator_web_root"
+require_value TRADA_FOLIO_WEB_ROOT "$folio_web_root"
 require_value TRADA_STOKA_STATIC_PARENT "$stoka_static_parent"
 require_value TRADA_PASSAUTH_ENV_FILE "$passauth_env_file"
 require_value TRADA_PASSAUTH_DATA_DIR "$passauth_data_dir"
@@ -250,6 +254,7 @@ require_value TRADA_RICHER_ENV_FILE "$richer_env_file"
 require_value TRADA_RICHER_STORAGE_DIR "$richer_storage_dir"
 require_value TRADA_RICHER_BACKUP_DIR "$richer_backup_dir"
 require_value TRADA_CALCULATOR_SQLITE_PATH "$calculator_sqlite_path"
+require_value TRADA_FOLIO_SQLITE_PATH "$folio_sqlite_path"
 require_value TRADA_NGINX_SITE "$nginx_site"
 require_value TRADA_PUBLIC_ORIGIN "$public_origin"
 
@@ -267,6 +272,7 @@ for remote_path_entry in \
   "TRADA_EXPENSES_WEB_ROOT:$expenses_web_root" \
   "TRADA_RICHER_WEB_ROOT:$richer_web_root" \
   "TRADA_CALCULATOR_WEB_ROOT:$calculator_web_root" \
+  "TRADA_FOLIO_WEB_ROOT:$folio_web_root" \
   "TRADA_STOKA_STATIC_PARENT:$stoka_static_parent" \
   "TRADA_PASSAUTH_ENV_FILE:$passauth_env_file" \
   "TRADA_PASSAUTH_DATA_DIR:$passauth_data_dir" \
@@ -283,6 +289,7 @@ for remote_path_entry in \
   "TRADA_RICHER_STORAGE_DIR:$richer_storage_dir" \
   "TRADA_RICHER_BACKUP_DIR:$richer_backup_dir" \
   "TRADA_CALCULATOR_SQLITE_PATH:$calculator_sqlite_path" \
+  "TRADA_FOLIO_SQLITE_PATH:$folio_sqlite_path" \
   "TRADA_NGINX_SITE:$nginx_site"; do
   require_absolute_remote_path "${remote_path_entry%%:*}" "${remote_path_entry#*:}"
 done
@@ -472,6 +479,8 @@ remote_values=(
   "$richer_backup_dir"
   "$calculator_web_root"
   "$calculator_sqlite_path"
+  "$folio_web_root"
+  "$folio_sqlite_path"
   "$confirmed_head"
   "$stoka_static_parent"
 )
@@ -543,3 +552,4 @@ wait_for_public_status public-seal "$public_origin/trada/seal/"
 wait_for_public_status public-expenses "$public_origin/trada/expenses/"
 wait_for_public_status public-richer "$public_origin/trada/richer/"
 wait_for_public_status public-calculator "$public_origin/trada/calculator/"
+wait_for_public_status public-folio "$public_origin/trada/folio/"

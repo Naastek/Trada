@@ -226,6 +226,7 @@ describe('PassAuth module grants', () => {
       { accountId: target.id, moduleKey: 'expenses', enabled: false },
       { accountId: target.id, moduleKey: 'richer', enabled: false },
       { accountId: target.id, moduleKey: 'calculator', enabled: false },
+      { accountId: target.id, moduleKey: 'folio', enabled: false },
     ])
 
     const auditLog = repository.listAuditLogs().find((log) => log.action === 'update_module_grant')
@@ -272,6 +273,47 @@ describe('PassAuth module grants', () => {
     const wireResponse: PlatformModuleAccessResponseDto = response.body
     expect(wireResponse.access).not.toHaveProperty('sessionToken')
     expect(wireResponse.access).not.toHaveProperty('modulePermissions')
+  })
+
+  it('keeps Folio closed by default and opens only an explicitly granted account without a local profile', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const target = await createAccount('operator')
+    const provisionedModules: ModuleKey[] = []
+    const app = await testServerRegistry.listen(createApp(repository, {
+      moduleAdminClient: createProvisioningModuleAdminClient(provisionedModules),
+    }))
+    const admin = request.agent(app)
+    const operator = request.agent(app)
+    await login(admin, 'admin')
+    await login(operator, 'operator')
+
+    await operator.get('/internal/passauth/module-access/folio').expect(403, { message: '模块访问未启用' })
+    await admin.get(`/api/passauth/accounts/${target.id}/module-access-status`).expect(200)
+      .then(({ body }) => expect(body.folio).toEqual({
+        moduleKey: 'folio', grantEnabled: false, profileLinked: true,
+        localStatus: 'active', canOpen: false, blockingReason: 'Folio 共享访问开关未打开',
+      }))
+
+    await admin.put(`/api/passauth/accounts/${target.id}/module-grants/folio`)
+      .send({ enabled: true }).expect(200, {
+        grant: { accountId: target.id, moduleKey: 'folio', enabled: true },
+      })
+    await operator.get('/internal/passauth/module-access/folio').expect(200, {
+      access: { accountId: target.id, username: 'operator', displayName: 'operator',
+        isPlatformAdmin: false, moduleKey: 'folio' },
+    })
+    await admin.get(`/api/passauth/accounts/${target.id}/module-access-status`).expect(200)
+      .then(({ body }) => expect(body.folio).toEqual({
+        moduleKey: 'folio', grantEnabled: true, profileLinked: true,
+        localStatus: 'active', canOpen: true, blockingReason: null,
+      }))
+    expect(provisionedModules).toEqual([])
+
+    await admin.put(`/api/passauth/accounts/${target.id}/module-grants/folio`)
+      .send({ enabled: false, confirmation: 'operator' }).expect(200, {
+        grant: { accountId: target.id, moduleKey: 'folio', enabled: false },
+      })
+    await operator.get('/internal/passauth/module-access/folio').expect(403, { message: '模块访问未启用' })
   })
 
   it('stores editable module role labels and exposes them to module access checks', async () => {

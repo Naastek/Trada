@@ -87,6 +87,8 @@ import {
   SESSION_EXPIRED_EVENT,
 } from './api/client'
 import { dispatchFormDeskToast } from './components/toastEvents'
+import { FolioSourceLink } from './components/FolioSourceLink'
+import { useFolioSource } from './components/useFolioSource'
 import type {
   BootstrapPayload,
   ContractRecord,
@@ -3182,6 +3184,9 @@ function SettingsWorkspace({
   onToast: (text: string, tone?: ToastTone) => void
 }) {
   const [editingRecord, setEditingRecord] = useState<{ resource: SettingsPanel; id: string } | null>(null)
+  const editingFolioTable = editingRecord?.resource === 'serviceCompanies' ? 'service_companies' : editingRecord?.resource === 'upstreamCompanies' ? 'upstream_companies' : editingRecord?.resource ?? ''
+  const editingFolio = useFolioSource(editingFolioTable, editingRecord?.id ?? '', editingFolioTable === 'products' ? 'products' : undefined)
+  const editingFolioStatus = editingFolio.status
   const [warehouseCustomerFilter, setWarehouseCustomerFilter] = useState(() => defaultWarehouseCustomerFilter(bootstrap))
   const [signingFile, setSigningFile] = useState<File | null>(null)
   const [serviceStampFile, setServiceStampFile] = useState<File | null>(null)
@@ -3518,11 +3523,13 @@ function SettingsWorkspace({
   }
 
   function renderMasterDataFields(resource: MasterDataSettingsPanel) {
+    const commonReadOnly = (field: string) => editingRecord?.resource === resource &&
+      (editingFolioStatus === 'mapped' ? editingFolio.managedFields.includes(field) : editingFolioStatus !== 'unknown')
     if (resource === 'customers') {
       return (
         <div className="form-grid settings-inline-grid">
-          <TextField label="客户全称" value={customerForm.name} onChange={(value) => setCustomerForm((current) => ({ ...current, name: value }))} />
-          <TextField label="客户简称" value={customerForm.shortName} onChange={(value) => setCustomerForm((current) => ({ ...current, shortName: value }))} />
+          <TextField label="客户全称" value={customerForm.name} readOnly={commonReadOnly('name')} onChange={(value) => setCustomerForm((current) => ({ ...current, name: value }))} />
+          <TextField label="客户简称" value={customerForm.shortName} readOnly={commonReadOnly('shortName')} onChange={(value) => setCustomerForm((current) => ({ ...current, shortName: value }))} />
           <SelectField
             ariaLabel="默认提货抬头"
             emptyLabel="不指定"
@@ -3549,8 +3556,8 @@ function SettingsWorkspace({
       const stamp = serviceForm.stamp ?? createEmptyServiceCompanyForm().stamp!
       return (
         <div className="form-grid settings-inline-grid settings-inline-grid--service-company">
-          <TextField label="公司名称" value={serviceForm.name} onChange={(value) => setServiceForm((current) => ({ ...current, name: value }))} />
-          <TextField label="简称" value={serviceForm.shortName} onChange={(value) => setServiceForm((current) => ({ ...current, shortName: value }))} />
+          <TextField label="公司名称" value={serviceForm.name} readOnly={commonReadOnly('name')} onChange={(value) => setServiceForm((current) => ({ ...current, name: value }))} />
+          <TextField label="简称" value={serviceForm.shortName} readOnly={commonReadOnly('shortName')} onChange={(value) => setServiceForm((current) => ({ ...current, shortName: value }))} />
           <TextField
             label="用章名称"
             value={stamp.name}
@@ -3584,11 +3591,13 @@ function SettingsWorkspace({
           <TextField
             label="上游公司全称"
             value={upstreamCompanyForm.name}
+            readOnly={commonReadOnly('name')}
             onChange={(value) => setUpstreamCompanyForm((current) => ({ ...current, name: value }))}
           />
           <TextField
             label="上游公司简称"
             value={upstreamCompanyForm.shortName}
+            readOnly={commonReadOnly('shortName')}
             onChange={(value) => setUpstreamCompanyForm((current) => ({ ...current, shortName: value }))}
           />
         </div>
@@ -3598,9 +3607,10 @@ function SettingsWorkspace({
     if (resource === 'products') {
       return (
         <div className="form-grid settings-inline-grid">
-          <TextField label="正式名称" value={productForm.officialName} onChange={(value) => setProductForm((current) => ({ ...current, officialName: value }))} />
+          <TextField label="正式名称" value={productForm.officialName} readOnly={commonReadOnly('officialName')} onChange={(value) => setProductForm((current) => ({ ...current, officialName: value }))} />
           <TextField label="内部别称" value={productForm.aliasName} onChange={(value) => setProductForm((current) => ({ ...current, aliasName: value }))} />
-          <TextField label="规格" value={productForm.specification} onChange={(value) => setProductForm((current) => ({ ...current, specification: value }))} />
+          <TextField label="规格" value={productForm.specification} readOnly={commonReadOnly('specification')} onChange={(value) => setProductForm((current) => ({ ...current, specification: value }))} />
+          {editingRecord?.resource === 'products' ? <FolioSourceLink table="products" sourceId={editingRecord.id} kind="skus" label="管理规格" /> : null}
           <TextField label="单位" value={productForm.unit} onChange={(value) => setProductForm((current) => ({ ...current, unit: value }))} />
           <CheckboxField
             checked={productForm.requiresContract}
@@ -3626,6 +3636,7 @@ function SettingsWorkspace({
           <TextField
             label="到货仓/目的地"
             value={warehouseForm.destinationName}
+            readOnly={commonReadOnly('warehouseName')}
             onChange={(value) =>
               setWarehouseForm((current) => ({
                 ...current,
@@ -3647,6 +3658,7 @@ function SettingsWorkspace({
           <TextField
             label="收货地址"
             value={warehouseForm.receiverAddress}
+            readOnly={commonReadOnly('receiverAddress')}
             onChange={(value) => setWarehouseForm((current) => ({ ...current, receiverAddress: value }))}
           />
         </div>
@@ -3831,6 +3843,7 @@ function SettingsWorkspace({
     return (
       <td className={tableCellClassName(actionsColumn, 'settings-actions-cell')} data-label="操作">
         <div className="data-table__actions">
+          {resource !== 'contracts' ? <FolioSourceLink table={resource === 'serviceCompanies' ? 'service_companies' : resource === 'upstreamCompanies' ? 'upstream_companies' : resource} sourceId={record.id} kind={resource === 'products' ? 'products' : undefined} label={resource === 'products' ? '管理产品' : '共同资料'} /> : null}
           <button
             aria-label={`编辑${actionLabel} ${label}`}
             className="table-action"
@@ -3867,6 +3880,7 @@ function SettingsWorkspace({
       <tr className="settings-edit-row">
         <td colSpan={settingsTableColumns[resource].length} data-label="编辑">
           <section aria-label={`编辑${recordActionLabel(resource)} ${label}`} className="settings-inline-editor" role="region">
+            <div className="form-actions"><FolioSourceLink table={editingFolioTable} sourceId={id} kind={editingFolioTable === 'products' ? 'products' : undefined} label={editingFolioTable === 'products' ? '管理产品' : '共同资料'} status={editingFolioStatus} />{editingFolioStatus === 'loading' ? <span role="status">正在核对共同资料…</span> : null}</div>
             {renderMasterDataFields(resource)}
             <div className="form-actions">
               <Button variant="primary" onClick={() => void saveRecord(resource)}>

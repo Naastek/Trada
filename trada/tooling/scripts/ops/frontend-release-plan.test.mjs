@@ -25,6 +25,7 @@ const manifest = {
     { key: 'expenses', kind: 'business-app', runtimeEnabled: true, frontend: { workspace: 'frontend/apps/expenses', sourceRoots: ['src'] } },
     { key: 'richer', kind: 'business-app', runtimeEnabled: true, frontend: { workspace: 'frontend/apps/richer', sourceRoots: ['src'] } },
     { key: 'calculator', kind: 'business-app', runtimeEnabled: true, frontend: { workspace: 'frontend/apps/calculator', sourceRoots: ['src'] } },
+    { key: 'folio', kind: 'business-app', runtimeEnabled: true, frontend: { workspace: 'frontend/apps/folio', sourceRoots: ['src'] } },
   ],
 }
 
@@ -46,6 +47,13 @@ test('planFrontendRelease accepts business frontend Apps with ordinary Markdown'
 
   assert.deepEqual(planFrontendRelease(baseline, candidate, manifest), {
     mode: 'frontend', apps: ['richer'], reasons: ['business-frontend-source'],
+  })
+})
+
+test('Folio frontend source is eligible after the runtime is enabled', () => {
+  const [baseline, candidate] = [withChanges({ 'frontend/apps/folio/src/App.tsx': `100644:${'1'.repeat(40)}` }), withChanges({ 'frontend/apps/folio/src/App.tsx': `100644:${'2'.repeat(40)}` })]
+  assert.deepEqual(planFrontendRelease(baseline, candidate, manifest), {
+    mode: 'frontend', apps: ['folio'], reasons: ['business-frontend-source'],
   })
 })
 
@@ -83,7 +91,7 @@ test('planFrontendRelease rebuilds every runtime frontend for shared UI source c
     'trada/design-system/src/styles/foundation.css': `100644:${'3'.repeat(40)}`,
     'frontend/apps/richer/src/App.tsx': `100644:${'2'.repeat(40)}`,
   })
-  const allRuntimeFrontends = ['passauth', 'formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator']
+  const allRuntimeFrontends = ['passauth', 'formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio']
   assert.deepEqual(planFrontendRelease(baseline, uiOnly, manifest), {
     mode: 'frontend', apps: allRuntimeFrontends, reasons: ['shared-ui-frontend-source'],
   })

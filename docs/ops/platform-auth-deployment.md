@@ -45,6 +45,8 @@ The detailed production deployment note that used to live here has been moved to
 /trada/richer/api/*
 /trada/calculator/
 /trada/calculator/api/*
+/trada/folio/
+/trada/folio/api/*
 ```
 
 These module-prefixed API routes are the current Trada deployment contract. Root

@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 
-export const backendApps = ['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator']
+export const backendApps = ['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio']
 export const hash = (bytes) => createHash('sha256').update(bytes).digest('hex')
 const json = (file) => JSON.parse(readFileSync(file, 'utf8'))
 const command = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }).trim()
@@ -94,7 +94,7 @@ function assertSystemdConfig(contents, app, config) {
   }
   if (app === 'seal') assertDirective(contents, `Environment="SEAL_STORAGE_DIR=${systemdEscape(config.storageDir)}"`)
   if (app === 'expenses') assertDirective(contents, `Environment="EXPENSES_STORAGE_DIR=${systemdEscape(config.storageDir)}"`)
-  const writable = app === 'formdesk' || app === 'calculator'
+  const writable = app === 'formdesk' || app === 'calculator' || app === 'folio'
     ? `ReadWritePaths="${systemdEscape(config.storageDir)}" /tmp`
     : `ReadWritePaths="${systemdEscape(path.dirname(config.sqlitePath))}" "${systemdEscape(config.storageDir)}" /tmp`
   assertDirective(contents, writable)
@@ -125,11 +125,12 @@ export function captureBackend(root, app, commit, config, run = command) {
     const configuration = run('sudo', [...args, 'config', '--format', 'json'])
     return { kind: 'compose', root, commit, config, envHash, image: inspected.Image, composeHash: hash(configuration) }
   }
-  const unit = path.join(config.unitDir, `${app}.service`)
+  const service = app === 'folio' ? 'trada-folio' : app
+  const unit = path.join(config.unitDir, `${service}.service`)
   if (!lstatSync(unit).isFile() || realpathSync(unit) !== unit) throw new Error('Backend unit must be a real regular file')
   const unitContents = readFileSync(unit, 'utf8')
   assertSystemdConfig(unitContents, app, config)
-  const property = (name) => run('sudo', ['systemctl', 'show', `${app}.service`, `--property=${name}`, '--value'])
+  const property = (name) => run('sudo', ['systemctl', 'show', `${service}.service`, `--property=${name}`, '--value'])
   if (property('FragmentPath') !== unit || property('DropInPaths') !== '' || property('WorkingDirectory') !== root) throw new Error('Backend systemd topology drift; full release required')
   if (property('ActiveState') !== 'active') throw new Error('Backend service is not active')
   const pid = property('MainPID')

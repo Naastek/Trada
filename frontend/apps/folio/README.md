@@ -1,11 +1,13 @@
 # Folio 资料中心前端
 
-当前为未启用的 P1 页面骨架，复用既有 `@trada/ui` AppShell、Page 和 EmptyState。页面只显示未启用状态；没有资料编辑、登录、业务权限、飞书同步或跨应用嵌入能力。manifest 的 `runtimeEnabled`、`grantable` 仍为 `false`，不进入现有应用切换器。
+Folio 使用共享 AppShell、Page、表格、表单和会话保护。六类资料提供查看、新增、编辑、修改记录、附件、引用影响及同步冲突处理；普通编辑直接保存，无修改申请或审批流程。manifest 已开启运行与模块授权，生产发布结果另由部署记录证明。
 
-资料中心尚未纳入正式运行应用的发布元数据，因此传入空版本，由共享 Shell 隐藏版本入口，避免把平台回退版本误显示为本应用发布版本。启用时须接入既有 release 插件。
+平台管理员可维护资料；普通账号须先取得显式 Folio 授权，当前只读。无会话、无授权和同步未配置均显示实际阻断，不伪造成功。退出调用真实 PassAuth 接口后撤销共享会话。
 
-根目录运行 `npm run dev:folio`，默认前端地址为 `http://127.0.0.1:5173/trada/folio/`（启动前检查端口，冲突时以 Vite 输出为准）。页面位置保存在 `?view=overview`；失效的 view 回退到概览，保留其他 query 和 hash。
+根目录运行 `npm run dev:folio`。后端默认 `http://127.0.0.1:8797`；前端访问 Vite 输出地址下的 `/trada/folio/`，并确保 PassAuth 可用。页面位置由 `?view=groups&record=<id>` 保存；类别还包括 `entities`、`memberships`、`products`、`skus`、`locations`。失效类别回退客户集团，保留其他参数。`sourceApp`、`sourceTable`、`sourceId` 通过服务器映射定位原应用资料，不能以名称猜测。`embed=1` 使用同一资料维护能力。
 
-文案分类：直接显示“资料中心 尚未启用”和“当前资料请继续在原应用中维护。”，因为它们说明当前阻塞及可采取的动作。实现细节留在本 README，无需业务帮助页。未修改共享组件本体。
+编号首列由飞书自动编号；新资料同步前显示“待编号”。名称、关联、税号和附件直接显示，来源证据和实现说明不进入维护字段。已有 Stoka 来源规格的包装事实保持只读，避免重定义历史库存单位。
 
-启用之前须完成资料中心自己的会话保护、后端权限、数据与用户流程验收。当前无需账号或业务示例数据。回归命令：`npm --workspace ./frontend/apps/folio run test:run`。
+文案分类：字段与保存操作用于当前维护，直接显示；未保存、停用影响、权限、失败与冲突值用于当前决策，在发生位置显示；同步算法、表字段配置与迁移细节仅留在开发文档。状态枚举转换为中文，不把后台注释当作说明。
+
+回归命令：`npm --workspace ./frontend/apps/folio run test:run`、`npm --workspace ./frontend/apps/folio run lint`、`npm --workspace ./frontend/apps/folio run build`。本地验收须使用隔离数据库及标有 QA 的合成资料，不能对未知数据库准备示例。

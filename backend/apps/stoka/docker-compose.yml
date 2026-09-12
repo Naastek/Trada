@@ -26,6 +26,8 @@ services:
       SESSION_SECRET: ${STOKA_SESSION_SECRET:?STOKA_SESSION_SECRET is required}
       AUTH_BRIDGE_SECRET: ${AUTH_BRIDGE_SECRET:?AUTH_BRIDGE_SECRET is required}
       TRADA_INTERNAL_TOKEN: ${TRADA_INTERNAL_TOKEN:?TRADA_INTERNAL_TOKEN is required}
+      FOLIO_SERVICE_TOKEN: ${FOLIO_SERVICE_TOKEN:-}
+      FOLIO_MANAGED_SOURCES_PATH: ${FOLIO_MANAGED_SOURCES_PATH:+/app/config/folio-managed-sources.json}
       PLATFORM_AUTH_MODE: ${PLATFORM_AUTH_MODE:?PLATFORM_AUTH_MODE is required}
       PLATFORM_AUTH_VERIFY_URL: ${PLATFORM_AUTH_VERIFY_URL:-http://host.docker.internal/internal/passauth}
       PLATFORM_SESSION_COOKIE_NAME: ${PLATFORM_SESSION_COOKIE_NAME:-passauth_session}
@@ -50,6 +52,12 @@ services:
         condition: service_healthy
     volumes:
       - backups:/app/backups
+      - type: bind
+        source: ${FOLIO_MANAGED_SOURCES_PATH:-/dev/null}
+        target: /app/config/folio-managed-sources.json
+        read_only: true
+        bind:
+          create_host_path: false
       - type: bind
         source: ${STOKA_STATIC_PARENT:?STOKA_STATIC_PARENT is required}
         target: /app/frontend-static

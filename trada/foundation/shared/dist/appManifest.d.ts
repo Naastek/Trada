@@ -177,11 +177,11 @@ export declare const TRADA_APP_MANIFEST: readonly [{
 }, {
     readonly key: "folio";
     readonly technicalKey: "folio";
-    readonly label: "资料中心";
+    readonly label: "Folio";
     readonly kind: "business-app";
     readonly lifecycle: "active";
-    readonly runtimeEnabled: false;
-    readonly grantable: false;
+    readonly runtimeEnabled: true;
+    readonly grantable: true;
     readonly localPort: 8797;
     readonly publicBasePath: "/trada/folio/";
     readonly apiBasePath: "/trada/folio/api";

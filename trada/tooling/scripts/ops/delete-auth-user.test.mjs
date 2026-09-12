@@ -631,6 +631,7 @@ async function writeCommittedDeployGitFixture(binDir) {
       'create-deploy-backups.mjs', 'backup-integrity.mjs', 'verify-forward-compatible-schema.mjs',
       'create-trada-maintenance-nginx.mjs', 'verify-preserved-nginx-locations.mjs', 'install-nginx-config.sh',
       'passauth-production-preflight.mjs', 'expenses-production-preflight.mjs',
+      'folio-production-preflight.mjs',
     ].map(async (name) => (
       writeFile(path.join(repository, 'trada', 'tooling', 'scripts', 'ops', name), await readFile(new URL(name, import.meta.url)))
     )),
@@ -6641,6 +6642,10 @@ test('deploy uses real rsync for special-character paths accepted by the systemd
     "/var/www/Calculator O'Hare",
     "/var/lib/Calculator O'Hare/calculator.sqlite",
   ]
+  const folioValues = [
+    "/var/www/Folio O'Hare",
+    "/var/lib/Folio O'Hare/folio.sqlite",
+  ]
   const activeRemoteValues = [
     ...remoteValues.slice(0, 5),
     ...remoteValues.slice(6, 14),
@@ -6758,6 +6763,8 @@ exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} $
           TRADA_RICHER_BACKUP_DIR: richerValues[3],
           TRADA_CALCULATOR_WEB_ROOT: calculatorValues[0],
           TRADA_CALCULATOR_SQLITE_PATH: calculatorValues[1],
+          TRADA_FOLIO_WEB_ROOT: folioValues[0],
+          TRADA_FOLIO_SQLITE_PATH: folioValues[1],
         },
       }),
     })
@@ -6768,7 +6775,7 @@ exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} $
     const remoteCommand = sshArgs.at(-1) ?? ''
     const encodedArgs = remoteCommand.match(/deploy-production-remote\.sh" ([A-Za-z0-9+/= ]+)$/)?.[1].split(' ') ?? []
     const decodedArgs = encodedArgs.map((value) => Buffer.from(value, 'base64').toString('utf8'))
-    assert.equal(decodedArgs.length, 33)
+    assert.equal(decodedArgs.length, 35)
     assert.deepEqual(decodedArgs.slice(0, 16), activeRemoteValues)
     assert.match(decodedArgs[16], /^[a-f0-9]+-[0-9]{8}T[0-9]{6}Z-[0-9]+$/)
     assert.equal(decodedArgs[17], 'https://public.example.invalid')
@@ -6776,8 +6783,9 @@ exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} $
     assert.deepEqual(decodedArgs.slice(22, 25), [remoteValues[5], remoteValues[14], remoteValues[15]])
     assert.deepEqual(decodedArgs.slice(25, 29), richerValues)
     assert.deepEqual(decodedArgs.slice(29, 31), calculatorValues)
-    assert.equal(decodedArgs[31], committedDeploy.head)
-    assert.equal(decodedArgs[32], '/var/www/stoka-static')
+    assert.deepEqual(decodedArgs.slice(31, 33), folioValues)
+    assert.equal(decodedArgs[33], committedDeploy.head)
+    assert.equal(decodedArgs[34], '/var/www/stoka-static')
 
     const rsyncSshArgs = (await readFile(rsyncSshCapturePath)).toString('utf8').split('\0').filter(Boolean)
     assert.deepEqual(rsyncSshArgs.slice(0, 5), ['-i', keyPath, '-p', '2222', 'deploy@example.invalid'])

@@ -59,11 +59,11 @@ test('current UI governance follows the runtime-enabled app manifest', async () 
   const activeLabels = manifest.apps.filter((app) => app.runtimeEnabled && app.frontend).map((app) => app.label)
   const currentDocs = [designSystem, reviewChecklist, regressionChecklist].join('\n')
 
-  assert.equal(activeLabels.length, 7)
+  assert.equal(activeLabels.length, 8)
   for (const label of activeLabels) assert.match(designSystem, new RegExp(`\\b${label}\\b`))
   assert.doesNotMatch(currentDocs, /五应用|五个应用|全部 5 个应用|5 个应用/)
-  assert.match(reviewChecklist, /全部 7 个运行中应用/)
-  assert.match(regressionChecklist, /七应用/)
+  assert.match(reviewChecklist, /全部 8 个运行中应用/)
+  assert.match(regressionChecklist, /八应用/)
 })
 
 test('runtime app roots use the shared fullscreen state contract', async () => {
@@ -74,6 +74,8 @@ test('runtime app roots use the shared fullscreen state contract', async () => {
     'seal',
     'expenses',
     'richer',
+    'calculator',
+    'folio',
   ]
   const appSources = await Promise.all(appKeys.map((app) => readRepoFile(`frontend/apps/${app}/src/App.tsx`)))
   const appStyles = await Promise.all([
@@ -83,6 +85,8 @@ test('runtime app roots use the shared fullscreen state contract', async () => {
     readRepoFile('frontend/apps/seal/src/App.css'),
     readRepoFile('frontend/apps/expenses/src/App.css'),
     readRepoFile('frontend/apps/richer/src/styles.css'),
+    readRepoFile('frontend/apps/calculator/src/styles.css'),
+    readRepoFile('frontend/apps/folio/src/styles.css'),
   ])
   const [statesSource, authScreensSource, foundation, motion] = await Promise.all([
     readRepoFile('trada/design-system/src/states.tsx'),

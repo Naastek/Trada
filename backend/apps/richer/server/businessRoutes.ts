@@ -164,7 +164,7 @@ function parseParty(value: unknown): CreatePartyInput {
   return { name: stringValue(body.name, 'name')!, taxId: stringValue(body.taxId, 'taxId', { required: false }), customerGroupId: stringValue(body.customerGroupId, 'customerGroupId', { required: false, max: 120 }), roles, contactName: stringValue(body.contactName, 'contactName', { required: false }), contactPhone: stringValue(body.contactPhone, 'contactPhone', { required: false }) }
 }
 
-function parseCustomerGroup(value: unknown, requireStatus = false): CustomerGroupInput & { status?: 'active' | 'inactive' } {
+export function parseCustomerGroup(value: unknown, requireStatus = false): CustomerGroupInput & { status?: 'active' | 'inactive' } {
   const body = objectValue(value)
   return { name: stringValue(body.name, 'name', { max: 200 })!, ...(requireStatus ? { status: enumValue(body.status, 'status', ['active', 'inactive'] as const) } : {}) }
 }
@@ -179,17 +179,17 @@ function parseBusinessPortfolioUpdate(value: unknown): UpdateBusinessPortfolioIn
   return { name: stringValue(body.name, 'name', { max: 200 })!, status: enumValue(body.status, 'status', ['active', 'archived'] as const) }
 }
 
-function parsePartyUpdate(value: unknown): UpdatePartyInput {
+export function parsePartyUpdate(value: unknown): UpdatePartyInput {
   const body = objectValue(value)
   return { ...parseParty(body), status: enumValue(body.status, 'status', ['active', 'inactive'] as const) }
 }
 
-function parseOwnEntity(value: unknown, requireStatus = false) {
+export function parseOwnEntity(value: unknown, requireStatus = false) {
   const body = objectValue(value)
   return { name: stringValue(body.name, 'name', { max: 200 })!, shortName: stringValue(body.shortName, 'shortName', { required: false, max: 120 }), taxId: stringValue(body.taxId, 'taxId', { required: false, max: 120 }), ...(requireStatus ? { status: enumValue(body.status, 'status', ['active', 'inactive'] as const) } : {}) }
 }
 
-function parseProduct(value: unknown, requireStatus = false) {
+export function parseProduct(value: unknown, requireStatus = false) {
   const body = objectValue(value)
   if (body.code !== undefined) throw new HttpError(400, '产品编号由系统自动生成，不能手动填写或修改')
   if (body.unit !== undefined) throw new HttpError(400, '产品不再维护计量单位，请在合同中填写')

@@ -21,6 +21,15 @@ test('business backend runtime source selects only its backend surface', () => {
   })
 })
 
+test('Folio ordinary backend updates are scoped but SQLite startup stays full', () => {
+  const [baseline, candidate] = changed('backend/apps/folio/server/domain/fieldReconciliation.ts')
+  assert.deepEqual(planAppRelease(baseline, candidate, manifest), {
+    mode: 'app', apps: ['folio'], frontendApps: [], backendApps: ['folio'], reasons: ['business-backend-source'],
+  })
+  const [startup, changedStartup] = changed('backend/apps/folio/server/repository.ts')
+  assert.equal(planAppRelease(startup, changedStartup, manifest).mode, 'full')
+})
+
 test('combines changed business frontend and backend apps in manifest order', () => {
   const [baseline, candidate] = changed(
     'frontend/apps/richer/src/App.tsx',

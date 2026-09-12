@@ -35,6 +35,8 @@ import { createAuthBridgeToken, verifyAuthBridgeToken } from './authBridge.js'
 import { createBootstrapEtag } from './bootstrapCache.js'
 import type { FormDeskPermissionKey } from './formdeskPermissions.js'
 import { createModuleAdminRoutes } from './moduleAdminRoutes.js'
+import { createFolioProjectionRoutes } from './folioProjectionRoutes.js'
+import { createFolioManagedSourceGuard } from './folioManagedSources.js'
 
 type AuthenticatedRequest = express.Request & {
   currentUser?: UserRecord | null
@@ -52,6 +54,8 @@ export interface CreateAppOptions {
   platformAuthVerifyUrl?: string
   platformSessionCookieName?: string
   internalPlatformToken?: string
+  folioServiceToken?: string
+  folioManagedSourcesPath?: string
   verifyPlatformAccess?: VerifyPlatformModuleAccess
   listAssignableUsers?: () => Promise<AssignableUserAccount[]>
   renderPdf?: (input: ReturnType<typeof resolveDocument>, side: ExportDocumentSide) => Promise<Buffer>
@@ -404,6 +408,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.use('/api', requestTimingMiddleware())
   app.use(express.json({ limit: '12mb' }))
+  app.use('/internal/folio', createFolioProjectionRoutes(repository, options.folioServiceToken, options.folioManagedSourcesPath))
   app.use('/internal', createModuleAdminRoutes(repository, internalPlatformToken))
   app.use('/api', (request, response, next) => {
     if (isRetiredApiPath(request.path)) {
@@ -711,6 +716,16 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       eligibleAccounts,
     ))
   })
+
+  app.use('/api/master-data/:resource/:id', (request, _response, next) => {
+    try {
+      if (request.method === 'PUT' || request.method === 'DELETE') {
+        const resource = extractResource(String(request.params.resource))
+        requirePermissions(repository, request as AuthenticatedRequest, [masterDataPermissionKeys[resource].page, masterDataPermissionKeys[resource].write], { mutable: true })
+      }
+      next()
+    } catch (error) { next(error) }
+  }, createFolioManagedSourceGuard(repository, options.folioManagedSourcesPath))
 
   app.get('/api/master-data/:resource', (request, response) => {
     const authRequest = request as AuthenticatedRequest

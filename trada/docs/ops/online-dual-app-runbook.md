@@ -30,6 +30,7 @@ Trada owns only the `/trada/` prefixed routes on the shared origin:
 /trada/expenses/
 /trada/richer/
 /trada/calculator/
+/trada/folio/
 /trada/passauth/api/*
 /trada/formdesk/api/*
 /trada/stoka/api/*
@@ -37,6 +38,7 @@ Trada owns only the `/trada/` prefixed routes on the shared origin:
 /trada/expenses/api/*
 /trada/richer/api/*
 /trada/calculator/api/*
+/trada/folio/api/*
 ```
 
 Root `/api/*` is retired and must not be used as a compatibility entry point,
@@ -70,6 +72,7 @@ curl -sS -o /tmp/verify-seal.html -w 'seal:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN
 curl -sS -o /tmp/verify-expenses.html -w 'expenses:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/expenses/"
 curl -sS -o /tmp/verify-richer.html -w 'richer:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/richer/"
 curl -sS -o /tmp/verify-calculator.html -w 'calculator:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/calculator/"
+curl -sS -o /tmp/verify-folio.html -w 'folio:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/folio/"
 curl -sS -o /tmp/verify-retired-fapiao.html -w 'fapiao_retired:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/fapiao/"
 curl -sS -o /tmp/verify-passauth-me.json -w 'passauth_me:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/passauth/api/auth/me"
 curl -sS -o /tmp/verify-formdesk-bootstrap.json -w 'formdesk_api:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/formdesk/api/bootstrap"
@@ -79,6 +82,7 @@ curl -sS -o /tmp/verify-seal-bootstrap.json -w 'seal_api:%{http_code}\n' "$TRADA
 curl -sS -o /tmp/verify-expenses-rules.json -w 'expenses_api:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/expenses/api/rules"
 curl -sS -o /tmp/verify-richer-health.json -w 'richer_health:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/richer/api/health"
 curl -sS -o /tmp/verify-calculator-bootstrap.json -w 'calculator_api:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/calculator/api/bootstrap"
+curl -sS -o /tmp/verify-folio-bootstrap.json -w 'folio_api:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/folio/api/bootstrap"
 ```
 
 Expected status codes for Trada routes:
@@ -94,6 +98,7 @@ seal:200
 expenses:200
 richer:200
 calculator:200
+folio:200
 fapiao_retired:404
 passauth_me:200
 formdesk_api:401
@@ -103,6 +108,7 @@ seal_api:401
 expenses_api:401
 richer_health:200
 calculator_api:401
+folio_api:401
 ```
 
 ## Deployment Notes
@@ -184,13 +190,13 @@ bounded idle timeout and exits on FIFO EOF, so an interrupted SSH parent cannot
 retain locks indefinitely.
 
 While those locks are held, deploy creates a release-bound evidence set under
-`.trada-deploy/backups/<release-id>/`. The directory is mode `0700`; the five
+`.trada-deploy/backups/<release-id>/`. The directory is mode `0700`; the six
 SQLite artifacts, PostgreSQL dump, and manifest are mode `0600` from creation.
-PassAuth, FormDesk, Seal, Expenses, and Calculator require Node.js `>=22.16.0`, use SQLite's online
+PassAuth, FormDesk, Seal, Expenses, Calculator, and Folio require Node.js `>=22.16.0`, use SQLite's online
 backup API, and must pass
 `quick_check`, database-identity, size, and SHA-256 verification. Stoka uses a
 plain `pg_dump` with a consistent serializable-deferrable snapshot and must pass
-the critical-schema/COPY/footer validator. The versioned manifest binds all six
+the critical-schema/COPY/footer validator. The versioned manifest binds all seven
 artifacts and is written atomically; directory entries are synced after rename.
 Every SQLite source is opened no-follow and checked as a stable, single-link
 regular inode before `DatabaseSync` or any destination directory/file is created.

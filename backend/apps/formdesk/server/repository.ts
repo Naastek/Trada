@@ -127,6 +127,13 @@ export interface Repository {
     payload: UpdateRecordInputMap[K],
     user?: UserRecord,
   ): MasterDataSet[K][number]
+  projectFolioRecord<K extends MasterDataResourceName>(
+    resource: K,
+    id: string,
+    expected: Record<string, unknown>,
+    fields: Record<string, unknown>,
+    fieldRecords: Record<string, string>,
+  ): MasterDataSet[K][number]
   deleteRecord(resource: MasterDataResourceName, id: string, user?: UserRecord): void
   listSigningPresets(user?: UserRecord): SigningPresetRecord[]
   createSigningPreset(input: SigningPresetInput, user?: UserRecord): SigningPresetRecord
@@ -413,6 +420,15 @@ function ensureSchema(db: DatabaseSync, initialPasswordForUsername: InitialPassw
       record_id text not null,
       old_user_ids text not null,
       new_user_ids text not null,
+      created_at text not null
+    );
+
+    create table if not exists folio_projection_audit_logs (
+      id text primary key,
+      service_identity text not null,
+      source_collection text not null,
+      source_id text not null,
+      field_records_json text not null check(json_valid(field_records_json)),
       created_at text not null
     );
 
@@ -3379,6 +3395,39 @@ export function createRepository({
       bumpDataVersion()
 
       return updated
+    },
+    projectFolioRecord(resource, id, expected, fields, fieldRecords) {
+      db.exec('begin immediate')
+      try {
+        const current = this.listRecords(resource).find((record) => record.id === id)
+        if (!current) throw new HttpError(404, 'Folio 来源记录不存在')
+        const values = current as unknown as Record<string, unknown>
+        if (Object.keys(fields).some((field) => values[field] !== expected[field])) throw new HttpError(409, '来源资料已变化，请重新核对')
+        let updated: MasterDataSet[typeof resource][number]
+        if (resource === 'serviceCompanies') {
+          const next = { ...current, ...fields } as ServiceCompanyRecord
+          db.prepare('update service_companies set name = ?, short_name = ? where id = ?').run(
+            validateName(next.name, '我方抬头不能为空'), next.shortName?.trim() ?? '', id,
+          )
+          updated = this.listRecords(resource).find((record) => record.id === id)!
+        } else {
+          const updateFields = resource === 'warehouses' && Object.hasOwn(fields, 'warehouseName')
+            ? { ...fields, destinationName: fields.warehouseName }
+            : fields
+          updated = this.updateRecord(resource, id, { ...current, ...updateFields } as never)
+        }
+        db.prepare(`insert into folio_projection_audit_logs
+          (id, service_identity, source_collection, source_id, field_records_json, created_at)
+          values (?, ?, ?, ?, ?, ?)`).run(
+          randomUUID(), 'folio:service', resource, id, JSON.stringify(fieldRecords), new Date().toISOString(),
+        )
+        db.exec('commit')
+        if (resource === 'serviceCompanies') bumpDataVersion()
+        return updated
+      } catch (error) {
+        db.exec('rollback')
+        throw error
+      }
     },
     deleteRecord(resource, id, user) {
       assertResource(resource)

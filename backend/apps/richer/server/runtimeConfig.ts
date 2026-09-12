@@ -13,6 +13,8 @@ export type RicherRuntimeConfig = {
   port: number
   databaseUrl: string
   internalPlatformToken: string
+  folioServiceToken?: string
+  folioManagedSourcesPath?: string
   platformAuthMode: PlatformAuthMode
   platformAuthVerifyUrl: string
   platformSessionCookieName: string
@@ -60,6 +62,8 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): RicherR
   }
 
   const internalPlatformToken = env.TRADA_INTERNAL_TOKEN?.trim()
+  const folioServiceToken = env.FOLIO_SERVICE_TOKEN?.trim()
+  const folioManagedSourcesPath = env.FOLIO_MANAGED_SOURCES_PATH?.trim()
   const platformAuthMode = parsePlatformAuthMode(env.PLATFORM_AUTH_MODE, 'required')
   if (platformAuthMode !== 'required') throw new Error('Richer 仅支持 PassAuth required 模式')
   const platformAuthVerifyUrl = parsePlatformAuthVerifyUrl(env.PLATFORM_AUTH_VERIFY_URL, platformAuthMode)!
@@ -81,6 +85,9 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): RicherR
   }
   if (isProductionLike) {
     assertStrongProductionSecret('TRADA_INTERNAL_TOKEN', internalPlatformToken)
+    if (folioServiceToken) assertStrongProductionSecret('FOLIO_SERVICE_TOKEN', folioServiceToken)
+    if (folioServiceToken && !folioManagedSourcesPath) throw new Error('FOLIO_MANAGED_SOURCES_PATH 在启用 Folio 投影时必须配置')
+    if (folioManagedSourcesPath && !path.isAbsolute(folioManagedSourcesPath)) throw new Error('FOLIO_MANAGED_SOURCES_PATH 在生产环境必须是绝对路径')
     assertStrongProductionSecret('RICHER_DATABASE_URL password', decodeURIComponent(parsedDatabaseUrl.password))
     if (!env.RICHER_STORAGE_DIR?.trim() || !path.isAbsolute(env.RICHER_STORAGE_DIR.trim())) throw new Error('RICHER_STORAGE_DIR 在生产环境必须是显式绝对路径')
     if (!env.RICHER_BACKUP_DIR?.trim() || !path.isAbsolute(env.RICHER_BACKUP_DIR.trim())) throw new Error('RICHER_BACKUP_DIR 在生产环境必须是显式绝对路径')
@@ -95,6 +102,8 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): RicherR
     port,
     databaseUrl,
     internalPlatformToken: internalPlatformToken || 'dev-internal-token',
+    folioServiceToken,
+    folioManagedSourcesPath,
     platformAuthMode,
     platformAuthVerifyUrl,
     platformSessionCookieName: env.PLATFORM_SESSION_COOKIE_NAME?.trim() || 'passauth_session',

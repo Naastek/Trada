@@ -30,6 +30,8 @@ import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import { parseNumeric12Scale3Text, parseOptionalPositiveInt32Text } from '../../businessInputValidation'
 import { DEFAULT_PRODUCT_UNITS, normalizeMeasureUnit, packageWeightPreview, productQuantityText, productSpecification, specificationText, type ProductUnit } from '../../productSpecification'
 import './productManagement.css'
+import { FolioSourceLink } from '../../components/FolioSourceLink'
+import { useFolioSource } from '../../components/useFolioSource'
 type MasterDataSection = 'products' | 'warehouses'
 
 function readSelectedProductId(search?: string) {
@@ -115,6 +117,12 @@ function MasterDataPage({
   const [warehouse, setWarehouse] = useState(blankWarehouse)
   const [editingProductId, setEditingProductId] = useState<string | null>(null)
   const [editingWarehouseId, setEditingWarehouseId] = useState<string | null>(null)
+  const productFolio = useFolioSource('products', editingProductId ?? '', 'products')
+  const warehouseFolio = useFolioSource('warehouses', editingWarehouseId ?? '')
+  const productFolioStatus = productFolio.status
+  const warehouseFolioStatus = warehouseFolio.status
+  const productCommonReadOnly = Boolean(editingProductId) && (productFolioStatus === 'mapped' ? productFolio.managedFields.includes('productName') : productFolioStatus !== 'unknown')
+  const warehouseCommonReadOnly = Boolean(editingWarehouseId) && (warehouseFolioStatus === 'mapped' ? warehouseFolio.managedFields.includes('warehouseName') : warehouseFolioStatus !== 'unknown')
   const [showProductEditor, setShowProductEditor] = useState(false)
   const [showWarehouseModal, setShowWarehouseModal] = useState(false)
   const [addingWarehouseType, setAddingWarehouseType] = useState(false)
@@ -474,7 +482,7 @@ function MasterDataPage({
         {section === 'warehouses' ? <Modal title={editingWarehouseId ? '编辑仓库' : '新增仓库'} open={showWarehouseModal} onClose={() => setShowWarehouseModal(false)}>
           <FormGrid variant="compact" onSubmit={(event) => void saveWarehouse(event)}>
               <Field label="仓库编号" value={warehouse.warehouseCode} onChange={(warehouseCode) => setWarehouse({ ...warehouse, warehouseCode })} placeholder="留空自动生成" />
-              <Field label="仓库名称" required value={warehouse.warehouseName} onChange={(warehouseName) => setWarehouse({ ...warehouse, warehouseName })} placeholder="例如上海仓" />
+              <Field label="仓库名称" required readOnly={warehouseCommonReadOnly} value={warehouse.warehouseName} onChange={(warehouseName) => setWarehouse({ ...warehouse, warehouseName })} placeholder="例如上海仓" />
               {warehouseTypeEditor()}
               {message ? <ErrorState message={message} /> : null}
               <SelectField label="状态" value={warehouse.status} onChange={(status) => setWarehouse({ ...warehouse, status })} options={activeStatusOptions} />
@@ -498,9 +506,10 @@ function MasterDataPage({
           <div className="product-management-detail">
             {canManage && showProductEditor ? <Panel title={editingProductId ? '编辑产品规格' : '新增产品规格'} titleHint="在当前工作区直接编辑，保存后保留产品系列与 SKU 定位。">
               <FormGrid variant="compact" onSubmit={(event) => void saveProduct(event)}>
+                {editingProductId ? <div className="product-form-feedback"><FolioSourceLink table="products" sourceId={editingProductId} kind="products" label="管理产品" status={productFolioStatus} />{productFolioStatus === 'loading' ? <span role="status">正在核对共同资料…</span> : null}</div> : null}
                 {productError ? <div className="product-form-feedback" ref={productErrorRef} tabIndex={-1}><ErrorState message={productError} /></div> : null}
                 {unitLoadError ? <div className="product-form-feedback"><ErrorState message={`单位列表加载失败：${unitLoadError}。已保存的产品单位仍可选择，请重新打开页面重试。`} /></div> : null}
-                <section className="product-form-group"><div className="product-form-group__heading"><strong>基本资料</strong></div><div className="product-form-group__fields"><Field label="产品名称" required value={product.productName} onChange={(productName) => setProduct({ ...product, productName })} /><Field label="产品系列" value={product.productFamily} onChange={(productFamily) => setProduct({ ...product, productFamily })} /><Field label="备注" value={product.specificationNotes} onChange={(specificationNotes) => setProduct({ ...product, specificationNotes })} /></div></section>
+                <section className="product-form-group"><div className="product-form-group__heading"><strong>基本资料</strong></div><div className="product-form-group__fields"><Field label="产品名称" required readOnly={productCommonReadOnly} value={product.productName} onChange={(productName) => setProduct({ ...product, productName })} /><Field label="产品系列" value={product.productFamily} onChange={(productFamily) => setProduct({ ...product, productFamily })} /><Field label="备注" value={product.specificationNotes} onChange={(specificationNotes) => setProduct({ ...product, specificationNotes })} /></div></section>
                 <section className="product-form-group"><div className="product-form-group__heading"><strong>包装与换算</strong><HelpTip label="包装与换算说明" content="规格由每包装数值、计量单位和包装单位自动生成。" /></div><div className="product-form-group__fields"><label className="field"><span>每包装数值</span><input required aria-label="每包装数值" inputMode="decimal" value={product.packageQuantity} onChange={(event) => setProduct({ ...product, packageQuantity: event.target.value })} aria-describedby={weightPreview.error ? 'product-weight-error' : undefined} aria-invalid={Boolean(weightPreview.error)} />{weightPreview.error ? <span id="product-weight-error" role="alert">{weightPreview.error}</span> : null}</label><SelectField label="计量单位" required value={product.measureUnit} onChange={(measureUnit) => setProduct({ ...product, measureUnit })} options={unitOptions('measure')} sortOptions={false} disabled={savingUnit} createAction={{ label: '新增计量单位', onSelect: () => startUnitCreation('measure'), disabled: savingUnit }} /><SelectField label="包装单位" required value={product.packageUnit} onChange={(packageUnit) => setProduct({ ...product, packageUnit })} options={unitOptions('package')} sortOptions={false} disabled={savingUnit} createAction={{ label: '新增包装单位', onSelect: () => startUnitCreation('package'), disabled: savingUnit }} /><DisplayField label="规格说明" value={specification || '填写数值并选择单位后自动生成'} /></div>
                   {addingUnit ? <Stack compact><label className="field"><span>{addingUnit === 'measure' ? '新增计量单位名称' : '新增包装单位名称'}</span><input ref={unitInputRef} aria-label={addingUnit === 'measure' ? '新增计量单位名称' : '新增包装单位名称'} maxLength={12} value={unitName} disabled={savingUnit} onChange={(event) => setUnitName(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); if (unitName.trim()) void saveUnit() } if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!savingUnit) setAddingUnit(null) } }} /></label>{unitError ? <ErrorState message={unitError} /> : null}<FormActions><Button disabled={!unitName.trim() || savingUnit} onClick={() => void saveUnit()}>{savingUnit ? '正在保存…' : '新增并选中'}</Button><Button disabled={savingUnit} onClick={() => setAddingUnit(null)}>取消新增</Button></FormActions></Stack> : null}
                 </section>
@@ -511,6 +520,7 @@ function MasterDataPage({
             </Panel> : null}
             {!showProductEditor && selectedProduct ? <>
               <Panel title={selectedProduct.product_name} titleHint={`${selectedProduct.product_code} · 当前 SKU`} actions={canManage ? <TableActions>
+                <FolioSourceLink table="products" sourceId={selectedProduct.id} kind="products" label="管理产品" />
                 <TextAction icon={<Edit3 size={13} aria-hidden="true" />} onClick={() => openProduct(selectedProduct)}>编辑</TextAction>
                 <TextAction danger icon={<Trash2 size={13} aria-hidden="true" />} onClick={() => void deleteProductRow(selectedProduct.id)}>删除</TextAction>
               </TableActions> : undefined}>
@@ -547,7 +557,7 @@ function MasterDataPage({
             <DataTable rows={data.warehouses as unknown as Record<string, unknown>[]} columns={[
               { key: 'code', title: '仓库编号', width: 'identity', render: (row) => String(row.warehouse_code || row.id) },
               { key: 'name', title: '仓库名称', width: 'identity', render: (row) => editingWarehouseId === row.id ? (
-                <input aria-label="编辑仓库名称" className="table-input table-input--wide" required value={warehouse.warehouseName} onChange={(event) => setWarehouse({ ...warehouse, warehouseName: event.target.value })} />
+                <input aria-label="编辑仓库名称" className="table-input table-input--wide" required readOnly={warehouseCommonReadOnly} value={warehouse.warehouseName} onChange={(event) => setWarehouse({ ...warehouse, warehouseName: event.target.value })} />
               ) : formatWarehouseName(row as unknown as WarehouseRow) },
               { key: 'type', title: '类型', width: 'content', render: (row) => editingWarehouseId === row.id ? warehouseTypeEditor(true) : formatWarehouseType(String(row.warehouse_type ?? '')) },
               { key: 'status', title: '状态', width: 'status', render: (row) => editingWarehouseId === row.id ? (
@@ -563,11 +573,14 @@ function MasterDataPage({
               ) : <Badge value={String(row.status)} /> },
               { key: 'action', title: '操作', width: 'wide-actions', render: (row) => !canManage ? null : editingWarehouseId === row.id ? (
                 <TableActions>
+                  <FolioSourceLink table="warehouses" sourceId={String(row.id)} status={warehouseFolioStatus} />
+                  {warehouseFolioStatus === 'loading' ? <span role="status">正在核对共同资料…</span> : null}
                   <TextAction disabled={savingWarehouse} onClick={() => void saveWarehouse()}>保存</TextAction>
                   <TextAction disabled={savingWarehouse} onClick={() => setEditingWarehouseId(null)}>取消</TextAction>
                 </TableActions>
               ) : (
                   <TableActions>
+                    <FolioSourceLink table="warehouses" sourceId={String(row.id)} />
                     <TextAction icon={<Edit3 size={13} />} onClick={() => openWarehouse(row as unknown as WarehouseRow)}>编辑</TextAction>
                     <TextAction danger icon={<Trash2 size={13} />} onClick={() => void deleteWarehouseRow(String(row.id))}>删除</TextAction>
                   </TableActions>

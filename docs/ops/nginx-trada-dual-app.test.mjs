@@ -86,6 +86,7 @@ test('HTML app shells stay no-cache', () => {
   assert.match(locationBlock('/trada/seal/'), /add_header\s+Cache-Control\s+"no-cache";/)
   assert.match(locationBlock('/trada/richer/'), /add_header\s+Cache-Control\s+"no-cache";/)
   assert.match(locationBlock('/trada/calculator/'), /add_header\s+Cache-Control\s+"no-cache";/)
+  assert.match(locationBlock('/trada/folio/'), /add_header\s+Cache-Control\s+"no-cache";/)
 })
 
 test('selector typography and vendored font files resolve only from its own static root', () => {
@@ -298,6 +299,15 @@ test('Calculator routes proxy the dedicated API and serve the independent static
   assert.match(shell, /try_files\s+\/calculator\/index\.html\s+=404;/)
 })
 
+test('Folio routes proxy its dedicated API and serve independent static identity', () => {
+  assert.match(locationBlock('/trada/folio'), /return\s+308\s+\/trada\/folio\/\$is_args\$args;/)
+  const api = locationBlock('/trada/folio/api/')
+  assert.match(api, /proxy_pass\s+http:\/\/127\.0\.0\.1:8797\/api\//)
+  assert.ok(api.indexOf('proxy_cookie_path /folio /trada/folio;') < api.indexOf('proxy_cookie_path / /trada/folio;'))
+  assert.match(locationBlock('/trada/folio/assets/'), /rewrite\s+\^\/trada\/folio\/\(assets\/\.\*\)\$\s+\/folio\/\$1\s+break;/)
+  assert.match(locationBlock('/trada/folio/'), /try_files\s+\/folio\/index\.html\s+=404;/)
+})
+
 test('baseline security headers are present at server scope and on HTML shells', () => {
   // Server scope is inherited by locations without their own add_header (API proxies).
   assert.match(config, /add_header\s+X-Content-Type-Options\s+"nosniff"\s+always;/)
@@ -310,7 +320,7 @@ test('baseline security headers are present at server scope and on HTML shells',
 
   // Nginx does not merge add_header across levels, so HTML shells that set their
   // own Cache-Control header must also repeat the clickjacking/sniffing headers.
-  for (const shell of ['/trada/login', '/trada/formdesk/', '/trada/stoka/', '/trada/seal/', '/trada/expenses/', '/trada/richer/', '/trada/calculator/']) {
+  for (const shell of ['/trada/login', '/trada/formdesk/', '/trada/stoka/', '/trada/seal/', '/trada/expenses/', '/trada/richer/', '/trada/calculator/', '/trada/folio/']) {
     const block = locationBlock(shell)
     assert.match(block, /add_header\s+X-Frame-Options\s+"SAMEORIGIN"\s+always;/, `expected X-Frame-Options in ${shell}`)
     assert.match(block, /add_header\s+X-Content-Type-Options\s+"nosniff"\s+always;/, `expected nosniff in ${shell}`)

@@ -1,4 +1,6 @@
 import { HelpTip } from '@trada/ui/surfaces'
+import { FolioSourceLink } from '../../components/FolioSourceLink'
+import { useFolioSource } from '../../components/useFolioSource'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Check, ChevronDown, ChevronUp, Edit3, GripVertical, Plus, Trash2 } from 'lucide-react'
 import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
@@ -96,6 +98,9 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
   const [activeSection, setActiveSection] = useState<CustomerSection>(() => readCustomerSection())
   const [customerForm, setCustomerForm] = useState<CustomerForm>(blankCustomer)
   const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null)
+  const customerFolio = useFolioSource('customers', editingCustomerId ?? '')
+  const customerFolioStatus = customerFolio.status
+  const customerNameReadOnly = Boolean(editingCustomerId) && (customerFolioStatus === 'mapped' ? customerFolio.managedFields.includes('customerName') : customerFolioStatus !== 'unknown')
   const [showCustomerModal, setShowCustomerModal] = useState(false)
   const [guidedProductDrafts, setGuidedProductDrafts] = useState<AcceptedProductDraft[]>([])
   const [acceptedDrafts, setAcceptedDrafts] = useState<AcceptedProductDraft[]>([])
@@ -509,7 +514,8 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
         <Message value={message} />
         {canManage ? <Modal title={editingCustomerId ? '编辑客户' : '新增客户'} open={showCustomerModal} onClose={() => setShowCustomerModal(false)}>
           <FormGrid onSubmit={(event) => void saveCustomer(event)}>
-            <Field label="客户名称" required value={customerForm.customerName} onChange={(customerNameValue) => setCustomerForm({ ...customerForm, customerName: customerNameValue })} />
+            {editingCustomerId ? <div><FolioSourceLink table="customers" sourceId={editingCustomerId} status={customerFolioStatus} />{customerFolioStatus === 'loading' ? <span role="status">正在核对共同资料…</span> : null}</div> : null}
+            <Field label="客户名称" required readOnly={customerNameReadOnly} value={customerForm.customerName} onChange={(customerNameValue) => setCustomerForm({ ...customerForm, customerName: customerNameValue })} />
             {!editingCustomerId ? (
               <FormSummary>
                 <span>初始供应产品</span>
@@ -517,7 +523,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
               </FormSummary>
             ) : null}
             <FormActions>
-              <Button type="submit" variant="primary">{editingCustomerId ? '保存客户' : '新增客户'}</Button>
+              <Button type="submit" variant="primary" disabled={customerNameReadOnly && !customerForm.customerName.trim()}>{editingCustomerId ? '保存客户' : '新增客户'}</Button>
               <Button onClick={() => setShowCustomerModal(false)}>取消</Button>
             </FormActions>
           </FormGrid>
@@ -546,6 +552,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
                 title={selectedCustomer.customer_name}
                 titleHint="当前客户的配置会保存在客户维度，不会影响其他客户。"
                 actions={canManage ? <TableActions>
+                  <FolioSourceLink table="customers" sourceId={selectedCustomer.id} />
                   <TextAction icon={<Edit3 size={13} aria-hidden="true" />} onClick={() => openCustomer(selectedCustomer)}>编辑客户</TextAction>
                   <TextAction danger icon={<Trash2 size={13} aria-hidden="true" />} onClick={() => void deleteCustomer(selectedCustomer)}>删除客户</TextAction>
                 </TableActions> : undefined}

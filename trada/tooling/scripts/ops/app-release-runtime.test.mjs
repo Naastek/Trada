@@ -74,6 +74,29 @@ test('controller paths and the systemd data bindings must match the recorded run
   assert.throws(() => assertRuntimeConfig('expenses', legacy, f.config), /Invalid backend runtime configuration/)
 })
 
+test('Folio backend identity binds trada-folio.service to its SQLite path and immutable release', (t) => {
+  const f = fixture(t)
+  f.save(path.join(f.root, 'backend/apps/folio/package.json'), JSON.stringify({ dependencies: { '@trada/shared': 'file:../../../trada/foundation/shared' } }))
+  f.save(path.join(f.root, 'backend/apps/folio/dist-server/server/index.js'), 'export const folio = true')
+  const sqlitePath = path.join(f.temporary, 'folio.sqlite')
+  const storageDir = path.join(f.temporary, 'folio-data')
+  const envFile = path.join(f.temporary, 'folio.env')
+  const unit = path.join(f.unitDir, 'trada-folio.service')
+  f.save(unit, `[Service]\nWorkingDirectory=${f.root}\nEnvironment="SQLITE_PATH=${sqlitePath}"\nEnvironmentFile=${envFile}\nExecStart=/usr/bin/npm --workspace ./backend/apps/folio run start\nReadWritePaths="${storageDir}" /tmp\n`)
+  const config = { ...f.config, envFile, sqlitePath, storageDir }
+  const run = (command, args) => {
+    if (args[0] === 'systemctl') {
+      assert.equal(args[2], 'trada-folio.service')
+      if (args.includes('--property=FragmentPath')) return unit
+    }
+    return f.run(command, args)
+  }
+  const entry = captureBackend(f.root, 'folio', commit, config, run)
+  assert.equal(typeof entry.envHash, 'string')
+  verifyBackendEntries({ folio: entry }, f.deployRoot, run)
+  assert.throws(() => assertRuntimeConfig('folio', config, { ...config, sqlitePath: f.config.sqlitePath }), /drift/)
+})
+
 test('reject inactive units, drop-ins, symlink artifacts and source identity mismatches', (t) => {
   const f = fixture(t)
   f.state.active = 'inactive'

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-if [[ "$#" -ne 33 ]]; then
-  echo "deploy-production-remote.sh expected 33 encoded arguments, received $#" >&2
+if [[ "$#" -ne 35 ]]; then
+  echo "deploy-production-remote.sh expected 35 encoded arguments, received $#" >&2
   exit 2
 fi
 
@@ -47,11 +47,15 @@ richer_storage_dir="$(decode_arg "${28}")"
 richer_backup_dir="$(decode_arg "${29}")"
 calculator_web_root="$(decode_arg "${30}")"
 calculator_sqlite_path="$(decode_arg "${31}")"
-confirmed_release_head="$(decode_arg "${32}")"
-stoka_static_parent="$(decode_arg "${33}")"
+folio_web_root="$(decode_arg "${32}")"
+folio_sqlite_path="$(decode_arg "${33}")"
+confirmed_release_head="$(decode_arg "${34}")"
+stoka_static_parent="$(decode_arg "${35}")"
 stoka_web_root="$stoka_static_parent/live"
 [[ "$confirmed_release_head" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid confirmed release commit' >&2; exit 2; }
 calculator_data_dir="$(dirname "$calculator_sqlite_path")"
+folio_data_dir="$(dirname "$folio_sqlite_path")"
+folio_env_file="${TRADA_FOLIO_ENV_FILE:-/etc/trada/folio.env}"
 if [[ -z "$fapiaorule_storage_dir" && -n "$fapiaorule_sqlite_path" ]]; then
   fapiaorule_storage_dir="$(dirname "$fapiaorule_sqlite_path")/uploads"
 fi
@@ -82,6 +86,8 @@ require_systemd_unquoted_path TRADA_FORMDESK_AUTH_BRIDGE_ENV_FILE "$formdesk_aut
 require_systemd_unquoted_path TRADA_SEAL_AUTH_BRIDGE_ENV_FILE "$seal_auth_bridge_env_file"
 require_systemd_unquoted_path TRADA_EXPENSES_ENV_FILE "$expenses_env_file"
 require_systemd_unquoted_path TRADA_CALCULATOR_SQLITE_PATH "$calculator_sqlite_path"
+require_systemd_unquoted_path TRADA_FOLIO_SQLITE_PATH "$folio_sqlite_path"
+require_systemd_unquoted_path TRADA_FOLIO_ENV_FILE "$folio_env_file"
 
 richer_project="${TRADA_RICHER_COMPOSE_PROJECT:-richer}"
 richer_candidate_image="trada-richer-candidate:$release_id"
@@ -149,6 +155,7 @@ previous_nginx_present=0
 previous_seal_enabled_state="disabled"
 previous_expenses_enabled_state="disabled"
 previous_calculator_enabled_state="disabled"
+previous_folio_enabled_state="disabled"
 passauth_swapped=0
 selector_swapped=0
 formdesk_swapped=0
@@ -156,17 +163,20 @@ seal_swapped=0
 expenses_swapped=0
 richer_swapped=0
 calculator_swapped=0
+folio_swapped=0
 stoka_swapped=0
 passauth_unit_swapped=0
 formdesk_unit_swapped=0
 seal_unit_swapped=0
 expenses_unit_swapped=0
 calculator_unit_swapped=0
+folio_unit_swapped=0
 stoka_env_had_legacy=0
 stoka_sanitized_env=""
 expenses_data_dir_created=0
 expenses_storage_dir_created=0
 calculator_data_dir_created=0
+folio_data_dir_created=0
 richer_candidate_image_built=0
 richer_stable_tag_mutated=0
 richer_rollback_tag_created=0
@@ -582,26 +592,28 @@ curl -sS -o /dev/null -w "%{http_code}" --connect-timeout 2 --max-time 5 -H "x-t
 
 capture_service_state() {
   local service="$1"
-  local enabled active
-  enabled="$(sudo systemctl is-enabled "$service" 2>/dev/null || true)"
-  active="$(sudo systemctl is-active "$service" 2>/dev/null || true)"
+  local enabled active unit="$service"
+  [[ "$service" != folio ]] || unit=trada-folio
+  enabled="$(sudo systemctl is-enabled "$unit" 2>/dev/null || true)"
+  active="$(sudo systemctl is-active "$unit" 2>/dev/null || true)"
   printf '%s\n%s\n' "${enabled:-not-found}" "${active:-inactive}" > "$rollback_root/$service.state"
 }
 
 restore_service_state() {
-  local service="$1" enabled active
+  local service="$1" enabled active unit="$1"
+  [[ "$service" != folio ]] || unit=trada-folio
   local status=0
   enabled="$(sed -n '1p' "$rollback_root/$service.state")"
   active="$(sed -n '2p' "$rollback_root/$service.state")"
   case "$enabled" in
-    enabled|enabled-runtime|linked|linked-runtime|alias) sudo systemctl enable "$service" >/dev/null || status=1 ;;
-    masked|masked-runtime) sudo systemctl mask "$service" >/dev/null || status=1 ;;
-    *) sudo systemctl disable "$service" >/dev/null 2>&1 || status=1 ;;
+    enabled|enabled-runtime|linked|linked-runtime|alias) sudo systemctl enable "$unit" >/dev/null || status=1 ;;
+    masked|masked-runtime) sudo systemctl mask "$unit" >/dev/null || status=1 ;;
+    *) sudo systemctl disable "$unit" >/dev/null 2>&1 || status=1 ;;
   esac
   if [[ "$active" == "active" ]]; then
-    sudo systemctl restart "$service" || status=1
+    sudo systemctl restart "$unit" || status=1
   else
-    sudo systemctl stop "$service" >/dev/null 2>&1 || status=1
+    sudo systemctl stop "$unit" >/dev/null 2>&1 || status=1
   fi
   return "$status"
 }
@@ -690,6 +702,7 @@ restore_web_roots() {
   [[ "$expenses_swapped" != 1 ]] || restore_one_web_root "$expenses_web_root" "$expenses_old" "${expenses_live_present:-1}" || status=1
   [[ "$richer_swapped" != 1 ]] || restore_one_web_root "$richer_web_root" "$richer_old" "${richer_live_present:-1}" || status=1
   [[ "$calculator_swapped" != 1 ]] || restore_one_web_root "$calculator_web_root" "$calculator_old" "${calculator_live_present:-1}" || status=1
+  [[ "$folio_swapped" != 1 ]] || restore_one_web_root "$folio_web_root" "$folio_old" "${folio_live_present:-1}" || status=1
   [[ "$stoka_swapped" != 1 ]] || restore_one_web_root "$stoka_web_root" "$stoka_old" "${stoka_live_present:-1}" || status=1
   return "$status"
 }
@@ -697,18 +710,19 @@ restore_web_roots() {
 restore_systemd_units() {
   local service live old live_was_present_variable live_was_present
   local status=0
-  for service in passauth formdesk seal expenses calculator; do
+  for service in passauth formdesk seal expenses calculator folio; do
     local flag="${service}_unit_swapped"
     [[ "${!flag}" == 1 ]] || continue
-    live="$systemd_unit_dir/$service.service"
-    old="$systemd_unit_dir/.$service.service.trada-old-$release_id"
+    local unit="$service"; [[ "$service" != folio ]] || unit=trada-folio
+    live="$systemd_unit_dir/$unit.service"
+    old="$systemd_unit_dir/.$unit.service.trada-old-$release_id"
     live_was_present_variable="${service}_unit_live_present"
     live_was_present="${!live_was_present_variable:-1}"
     if sudo test -e "$old"; then
       sudo rm -f -- "$live" || status=1
       sudo mv -- "$old" "$live" || status=1
     elif [[ "$live_was_present" != 1 ]]; then
-      sudo systemctl disable --now "$service" >/dev/null 2>&1 || status=1
+      sudo systemctl disable --now "$unit" >/dev/null 2>&1 || status=1
       sudo rm -f -- "$live" || status=1
     fi
   done
@@ -719,6 +733,9 @@ restore_systemd_units() {
   restore_service_state expenses || status=1
   if [[ "$(sed -n '1p' "$rollback_root/calculator.state")" != not-found ]]; then
     restore_service_state calculator || status=1
+  fi
+  if [[ "$(sed -n '1p' "$rollback_root/folio.state")" != not-found ]]; then
+    restore_service_state folio || status=1
   fi
   return "$status"
 }
@@ -979,11 +996,13 @@ install_final_nginx() {
 }
 
 verify_previous_services() {
-  local service active
+  local service unit active
   local status=0
-  for service in passauth formdesk seal expenses calculator; do
+  for service in passauth formdesk seal expenses calculator folio; do
     active="$(sed -n '2p' "$rollback_root/$service.state")"
-    if [[ "$active" == active ]]; then sudo systemctl is-active --quiet "$service" || status=1; fi
+    unit="$service"
+    [[ "$service" != folio ]] || unit=trada-folio
+    if [[ "$active" == active ]]; then sudo systemctl is-active --quiet "$unit" || status=1; fi
   done
   wait_for_http_status rollback-passauth http://127.0.0.1:5176/api/auth/me '200' || status=1
   wait_for_http_status rollback-formdesk http://127.0.0.1:8791/api/bootstrap '401' || status=1
@@ -996,6 +1015,9 @@ verify_previous_services() {
   fi
   if [[ "$(sed -n '2p' "$rollback_root/calculator.state")" == active ]]; then
     wait_for_http_status rollback-calculator http://127.0.0.1:8796/api/bootstrap '401' || status=1
+  fi
+  if [[ "$(sed -n '2p' "$rollback_root/folio.state")" == active ]]; then
+    wait_for_http_status rollback-folio http://127.0.0.1:8797/api/bootstrap '401' || status=1
   fi
   if [[ "$previous_richer_running" == 1 ]]; then
     wait_for_http_status rollback-richer http://127.0.0.1:8795/api/health '200' || status=1
@@ -1058,8 +1080,8 @@ rollback_deployment() {
 cleanup_failed_release() {
   local cleanup_status=0 path
   for path in \
-    "${passauth_stage:-}" "${selector_stage:-}" "${formdesk_stage:-}" "${seal_stage:-}" "${expenses_stage:-}" "${richer_stage:-}" "${calculator_stage:-}" "${stoka_stage:-}" \
-    "${passauth_unit_stage:-}" "${formdesk_unit_stage:-}" "${seal_unit_stage:-}" "${expenses_unit_stage:-}" "${calculator_unit_stage:-}" \
+    "${passauth_stage:-}" "${selector_stage:-}" "${formdesk_stage:-}" "${seal_stage:-}" "${expenses_stage:-}" "${richer_stage:-}" "${calculator_stage:-}" "${folio_stage:-}" "${stoka_stage:-}" \
+    "${passauth_unit_stage:-}" "${formdesk_unit_stage:-}" "${seal_unit_stage:-}" "${expenses_unit_stage:-}" "${calculator_unit_stage:-}" "${folio_unit_stage:-}" \
     "${stoka_sanitized_env:-}"; do
     [[ -z "$path" ]] && continue
     sudo rm -rf -- "$path" || cleanup_status=1
@@ -1069,6 +1091,7 @@ cleanup_failed_release() {
   [[ "$expenses_storage_dir_created" == 1 ]] && sudo rmdir -- "$expenses_storage_dir" 2>/dev/null || true
   [[ "$expenses_data_dir_created" == 1 ]] && sudo rmdir -- "$expenses_data_dir" 2>/dev/null || true
   [[ "$calculator_data_dir_created" == 1 ]] && sudo rmdir -- "$calculator_data_dir" 2>/dev/null || true
+  [[ "$folio_data_dir_created" == 1 ]] && sudo rmdir -- "$folio_data_dir" 2>/dev/null || true
   rm -rf -- "$incoming_release" "$release_root" "$rollback_root" || cleanup_status=1
   if [[ "$stoka_candidate_image_built" == 1 ]] &&
     ! sudo docker image rm "$stoka_candidate_image" >/dev/null 2>&1; then
@@ -1095,12 +1118,12 @@ cleanup_failed_release() {
 
 cleanup_success_artifacts() {
   local cleanup_status=0 path
-  for path in "$passauth_old" "$selector_old" "$formdesk_old" "$seal_old" "$expenses_old" "$richer_old" "$calculator_old" "$stoka_old" \
+  for path in "$passauth_old" "$selector_old" "$formdesk_old" "$seal_old" "$expenses_old" "$richer_old" "$calculator_old" "$folio_old" "$stoka_old" \
     "$systemd_unit_dir/.passauth.service.trada-old-$release_id" \
     "$systemd_unit_dir/.formdesk.service.trada-old-$release_id" \
     "$systemd_unit_dir/.seal.service.trada-old-$release_id" \
     "$systemd_unit_dir/.expenses.service.trada-old-$release_id" \
-    "$systemd_unit_dir/.calculator.service.trada-old-$release_id"; do
+    "$systemd_unit_dir/.calculator.service.trada-old-$release_id" "$systemd_unit_dir/.trada-folio.service.trada-old-$release_id"; do
     sudo rm -rf -- "$path" || cleanup_status=1
   done
   [[ -z "${systemd_unit_stage_dir:-}" ]] || sudo rm -rf -- "$systemd_unit_stage_dir" || cleanup_status=1
@@ -1205,7 +1228,7 @@ fi
 [[ ! -e "$deploy_root/app-pending" && ! -L "$deploy_root/app-pending" ]] || { echo 'Interrupted App release requires recovery before deployment.' >&2; exit 1; }
 [[ ! -e "$deploy_root/frontend-pending" ]] || { echo 'Interrupted frontend release requires recovery before deployment.' >&2; exit 1; }
 [[ ! -e "$stoka_retirement_pending" && ! -L "$stoka_retirement_pending" ]] || { echo 'Interrupted Stoka retirement requires recovery before deployment.' >&2; exit 1; }
-stoka_static_reserved=("$remote_root" "$passauth_web_root" "$trada_selector_root" "$formdesk_web_root" "$seal_web_root" "$expenses_web_root" "$richer_web_root" "$calculator_web_root" "$passauth_data_dir" "$formdesk_data_dir" "$seal_storage_dir" "$expenses_data_dir" "$expenses_storage_dir" "$richer_storage_dir" "$richer_backup_dir" "$calculator_data_dir" "$formdesk_sqlite_path" "$seal_sqlite_path" "$expenses_sqlite_path" "$calculator_sqlite_path" "$nginx_site")
+stoka_static_reserved=("$remote_root" "$passauth_web_root" "$trada_selector_root" "$formdesk_web_root" "$seal_web_root" "$expenses_web_root" "$richer_web_root" "$calculator_web_root" "$folio_web_root" "$passauth_data_dir" "$formdesk_data_dir" "$seal_storage_dir" "$expenses_data_dir" "$expenses_storage_dir" "$richer_storage_dir" "$richer_backup_dir" "$calculator_data_dir" "$folio_data_dir" "$formdesk_sqlite_path" "$seal_sqlite_path" "$expenses_sqlite_path" "$calculator_sqlite_path" "$folio_sqlite_path" "$nginx_site")
 sudo node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" static-parent "$stoka_static_parent" "$previous_active_release" "${stoka_static_reserved[@]}"
 source "$release_root/trada/tooling/scripts/ops/deploy-app-remote.sh"
 source "$release_root/trada/tooling/scripts/ops/deploy-frontend-remote.sh"
@@ -1213,6 +1236,20 @@ try_frontend_release
 try_app_release
 node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" retained-backends "$previous_active_release" "$deploy_root/frontend-source.json" > "$release_root/.trada-retained-backend-roots"
 [[ -r "$stoka_env_file" ]] || { echo "Stoka production env is not readable" >&2; exit 1; }
+sudo bash -c '
+set -euo pipefail
+env_file="$1"
+[[ -f "$env_file" && ! -L "$env_file" && -s "$env_file" ]]
+[[ "$(stat -c %u -- "$env_file")" == 0 && "$(stat -c %a -- "$env_file")" == 600 ]]
+set -a; source "$env_file"; set +a
+[[ "${FOLIO_FEISHU_CONFIG_PATH:-}" == /* && "${FOLIO_PROJECTION_CONFIG_PATH:-}" == /* ]]
+[[ -n "${FOLIO_FEISHU_APP_ID:-}" && -n "${FOLIO_FEISHU_APP_SECRET:-}" ]]
+[[ "${FOLIO_SYNC_INTERVAL_MS:-}" =~ ^[1-9][0-9]*$ ]]
+for config_file in "$FOLIO_FEISHU_CONFIG_PATH" "$FOLIO_PROJECTION_CONFIG_PATH"; do
+  [[ -f "$config_file" && ! -L "$config_file" && -s "$config_file" ]]
+  sudo -u ubuntu test -r "$config_file"
+done
+' bash "$folio_env_file" || { echo 'Folio production env and config files must exist, be private, and be readable by the service account' >&2; exit 1; }
 
 verify_private_richer_env() {
   sudo bash -c 'set -euo pipefail
@@ -1308,6 +1345,7 @@ create_deployment_backups() {
   local passauth_sqlite_path="$1"
   local expenses_backup_created=1
   local calculator_backup_created=1
+  local folio_backup_created=1
   [[ ! -e "$deployment_backup_root" ]] || { echo "Deployment backup already exists: $deployment_backup_root" >&2; return 1; }
   rm -rf -- "$deployment_backup_stage"
   install -d -m 700 -- "$deployment_backups_root" "$deployment_backup_stage"
@@ -1370,6 +1408,20 @@ NODE
       --database-identity calculator \
       --required-table calculator_saved_calculations
   fi
+  if [[ ! -e "$folio_sqlite_path" ]]; then
+    if [[ "$(sed -n '1p' "$rollback_root/folio.state")" != not-found ]]; then
+      echo "Folio service exists but its SQLite database is missing; refusing production cutover." >&2
+      return 1
+    fi
+    echo "Skipping Folio deployment backup: database is not initialized yet ($folio_sqlite_path)"
+    folio_backup_created=0
+  else
+    node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" sqlite \
+      --source "$folio_sqlite_path" \
+      --destination "$deployment_backup_stage/folio.sqlite" \
+      --database-identity folio \
+      --required-table folio_records
+  fi
 
   if ! (
     umask 077
@@ -1391,6 +1443,9 @@ NODE
   fi
   if [[ "$calculator_backup_created" -eq 0 ]]; then
     manifest_args+=(--optional-database-identities calculator)
+  fi
+  if [[ "$folio_backup_created" -eq 0 ]]; then
+    manifest_args+=(--optional-database-identities folio)
   fi
   node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" "${manifest_args[@]}"
   [[ -s "$deployment_backup_stage/backup-manifest.json" ]] || { echo 'Deployment backup manifest is missing' >&2; return 1; }
@@ -1418,9 +1473,37 @@ create_richer_deployment_backup() {
 preflight_passauth_production_env
 preflight_expenses_production_env
 preflight_richer_production_env
-command -v soffice >/dev/null 2>&1 || { echo 'LibreOffice soffice is required before deployment' >&2; exit 1; }
 sudo test -s "$formdesk_auth_bridge_env_file" || { echo 'FormDesk auth bridge env must exist before deployment' >&2; exit 1; }
 sudo test -s "$seal_auth_bridge_env_file" || { echo 'Seal auth bridge env must exist before deployment' >&2; exit 1; }
+sudo bash -c '
+set -euo pipefail
+set -a
+source "$1"
+FOLIO_PREFLIGHT_FORMDESK_TOKEN="${FOLIO_SERVICE_TOKEN:-}"
+FOLIO_PREFLIGHT_FORMDESK_MANAGED="${FOLIO_MANAGED_SOURCES_PATH:-}"
+source "$2"
+FOLIO_PREFLIGHT_STOKA_TOKEN="${FOLIO_SERVICE_TOKEN:-}"
+FOLIO_PREFLIGHT_STOKA_MANAGED="${FOLIO_MANAGED_SOURCES_PATH:-}"
+source "$3"
+FOLIO_PREFLIGHT_RICHER_TOKEN="${FOLIO_SERVICE_TOKEN:-}"
+FOLIO_PREFLIGHT_RICHER_MANAGED="${FOLIO_MANAGED_SOURCES_PATH:-}"
+source "$4"
+export FOLIO_PREFLIGHT_FORMDESK_TOKEN FOLIO_PREFLIGHT_FORMDESK_MANAGED
+export FOLIO_PREFLIGHT_STOKA_TOKEN FOLIO_PREFLIGHT_STOKA_MANAGED
+export FOLIO_PREFLIGHT_RICHER_TOKEN FOLIO_PREFLIGHT_RICHER_MANAGED
+export FOLIO_PREFLIGHT_PROJECTIONS="${FOLIO_PROJECTION_CONFIG_PATH:-}"
+for managed_file in "$FOLIO_PREFLIGHT_FORMDESK_MANAGED" "$FOLIO_PREFLIGHT_STOKA_MANAGED" "$FOLIO_PREFLIGHT_RICHER_MANAGED"; do
+  [[ -n "$managed_file" && "$managed_file" == /* ]]
+  sudo -u ubuntu test -r "$managed_file"
+done
+sudo -u ubuntu test -r "$6"
+cd "$5"
+node trada/tooling/scripts/ops/folio-production-preflight.mjs "$6"
+' bash "$formdesk_auth_bridge_env_file" "$stoka_env_file" "$richer_env_file" "$folio_env_file" "$release_root" "$folio_sqlite_path" || {
+  echo 'Folio production projection identity preflight failed; no application data or service changed.' >&2
+  exit 1
+}
+command -v soffice >/dev/null 2>&1 || { echo 'LibreOffice soffice is required before deployment' >&2; exit 1; }
 
 sudo node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" init-static-parent "$stoka_static_parent" "$previous_active_release" "${stoka_static_reserved[@]}"
 node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" static-topology "$release_root/.trada-static-topology.json" "$stoka_static_parent"
@@ -1432,6 +1515,7 @@ stage_web_root "$release_root/frontend/apps/seal/dist" "$seal_web_root" seal
 stage_web_root "$release_root/frontend/apps/expenses/dist" "$expenses_web_root" expenses
 stage_web_root "$release_root/frontend/apps/richer/dist" "$richer_web_root" richer
 stage_web_root "$release_root/frontend/apps/calculator/dist" "$calculator_web_root" calculator
+stage_web_root "$release_root/frontend/apps/folio/dist" "$folio_web_root" folio
 
 release_root_unit="$(systemd_escape "$release_root")"
 passauth_env_file_unit="$(systemd_escape "$passauth_env_file")"
@@ -1446,6 +1530,8 @@ expenses_sqlite_path_unit="$(systemd_escape "$expenses_sqlite_path")"
 expenses_storage_dir_unit="$(systemd_escape "$expenses_storage_dir")"
 expenses_env_file_unit="$(systemd_escape "$expenses_env_file")"
 calculator_sqlite_path_unit="$(systemd_escape "$calculator_sqlite_path")"
+folio_sqlite_path_unit="$(systemd_escape "$folio_sqlite_path")"
+folio_env_file_unit="$(systemd_escape "$folio_env_file")"
 sudo install -d -- "$systemd_unit_dir"
 systemd_unit_stage_dir="$systemd_unit_dir/.trada-stage-$release_id"
 sudo install -d -m 700 -- "$systemd_unit_stage_dir"
@@ -1454,6 +1540,7 @@ formdesk_unit_stage="$systemd_unit_stage_dir/formdesk.service"
 seal_unit_stage="$systemd_unit_stage_dir/seal.service"
 expenses_unit_stage="$systemd_unit_stage_dir/expenses.service"
 calculator_unit_stage="$systemd_unit_stage_dir/calculator.service"
+folio_unit_stage="$systemd_unit_stage_dir/trada-folio.service"
 
 # Final atomic target: sudo tee /etc/systemd/system/passauth.service
 sudo tee "$passauth_unit_stage" >/dev/null <<PASSAUTH_UNIT
@@ -1605,13 +1692,46 @@ WantedBy=multi-user.target
 CALCULATOR_UNIT
 # CALCULATOR_UNIT_CONTENT_END
 
-sudo systemd-analyze verify \
-  "$passauth_unit_stage" "$formdesk_unit_stage" "$seal_unit_stage" "$expenses_unit_stage" "$calculator_unit_stage"
+# FOLIO_UNIT_CONTENT
+sudo tee "$folio_unit_stage" >/dev/null <<FOLIO_UNIT
+[Unit]
+Description=Folio API
+After=network.target passauth.service
+Wants=passauth.service
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+UMask=0077
+WorkingDirectory=$release_root_unit
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=8797
+Environment="SQLITE_PATH=$folio_sqlite_path_unit"
+Environment=PLATFORM_AUTH_MODE=required
+Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176
+Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session
+EnvironmentFile=$folio_env_file_unit
+ExecStart=/usr/bin/npm --workspace ./backend/apps/folio run start
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths="$(systemd_escape "$folio_data_dir")" /tmp
+[Install]
+WantedBy=multi-user.target
+FOLIO_UNIT
+# FOLIO_UNIT_CONTENT_END
 
-for service in passauth formdesk seal expenses calculator; do capture_service_state "$service"; done
+sudo systemd-analyze verify \
+  "$passauth_unit_stage" "$formdesk_unit_stage" "$seal_unit_stage" "$expenses_unit_stage" "$calculator_unit_stage" "$folio_unit_stage"
+
+for service in passauth formdesk seal expenses calculator folio; do capture_service_state "$service"; done
 previous_seal_enabled_state="$(sed -n '1p' "$rollback_root/seal.state")"
 previous_expenses_enabled_state="$(sed -n '1p' "$rollback_root/expenses.state")"
 previous_calculator_enabled_state="$(sed -n '1p' "$rollback_root/calculator.state")"
+previous_folio_enabled_state="$(sed -n '1p' "$rollback_root/folio.state")"
 assert_fapiaorule_retired
 if sudo test -e "$nginx_site"; then
   sudo cp -p -- "$nginx_site" "$rollback_root/nginx.site"
@@ -1661,6 +1781,12 @@ if sudo systemctl is-active --quiet calculator; then
   wait_for_http_status baseline-calculator http://127.0.0.1:8796/api/bootstrap '401'
 elif sudo test -e "$systemd_unit_dir/calculator.service"; then
   echo 'Existing Calculator unit is inactive; refusing deployment.' >&2
+  exit 1
+fi
+if sudo systemctl is-active --quiet trada-folio; then
+  wait_for_http_status baseline-folio http://127.0.0.1:8797/api/bootstrap '401'
+elif sudo test -e "$systemd_unit_dir/trada-folio.service"; then
+  echo 'Existing Folio unit is inactive; refusing deployment.' >&2
   exit 1
 fi
 wait_for_http_status baseline-stoka http://127.0.0.1:3000/api/health '200'
@@ -1729,6 +1855,20 @@ sudo -u ubuntu test -w "$calculator_data_dir" || {
   exit 1
 }
 
+[[ "$folio_data_dir" == /* ]] || { echo "Folio data directory must be absolute: $folio_data_dir" >&2; exit 2; }
+if sudo test -L "$folio_data_dir"; then
+  echo "Folio data directory must not be a symbolic link: $folio_data_dir" >&2
+  exit 1
+fi
+if ! sudo test -d "$folio_data_dir"; then
+  folio_data_dir_created=1
+  sudo install -d -o ubuntu -g ubuntu -m 700 -- "$folio_data_dir"
+fi
+sudo -u ubuntu test -w "$folio_data_dir" || {
+  echo "Folio data directory must be writable by ubuntu: $folio_data_dir" >&2
+  exit 1
+}
+
 checkpoint preflight-complete
 prepare_trada_maintenance
 
@@ -1776,14 +1916,17 @@ swap_web_root "$richer_web_root" "$richer_stage" "$richer_old" richer_swapped
 checkpoint after-richer-swap
 swap_web_root "$calculator_web_root" "$calculator_stage" "$calculator_old" calculator_swapped
 checkpoint after-calculator-swap
+swap_web_root "$folio_web_root" "$folio_stage" "$folio_old" folio_swapped
+checkpoint after-folio-swap
 checkpoint before-stoka-static-swap
 swap_web_root "$stoka_web_root" "$stoka_stage" "$stoka_old" stoka_swapped
 checkpoint after-stoka-static-swap
 
-for service in passauth formdesk seal expenses calculator; do
-  live="$systemd_unit_dir/$service.service"
+for service in passauth formdesk seal expenses calculator folio; do
+  unit="$service"; [[ "$service" != folio ]] || unit=trada-folio
+  live="$systemd_unit_dir/$unit.service"
   stage_variable="${service}_unit_stage"
-  old="$systemd_unit_dir/.$service.service.trada-old-$release_id"
+  old="$systemd_unit_dir/.$unit.service.trada-old-$release_id"
   live_present_variable="${service}_unit_live_present"
   if sudo test -e "$live"; then
     printf -v "$live_present_variable" '%s' 1
@@ -1808,17 +1951,20 @@ run_with_stoka_lock_watchdog sudo systemctl daemon-reload
 run_with_stoka_lock_watchdog sudo systemctl enable seal >/dev/null
 run_with_stoka_lock_watchdog sudo systemctl enable expenses >/dev/null
 run_with_stoka_lock_watchdog sudo systemctl enable calculator >/dev/null
-run_with_stoka_lock_watchdog sudo systemctl restart passauth formdesk seal expenses calculator
+run_with_stoka_lock_watchdog sudo systemctl enable trada-folio >/dev/null
+run_with_stoka_lock_watchdog sudo systemctl restart passauth formdesk seal expenses calculator trada-folio
 run_with_stoka_lock_watchdog wait_for_systemd passauth
 run_with_stoka_lock_watchdog wait_for_systemd formdesk
 run_with_stoka_lock_watchdog wait_for_systemd seal
 run_with_stoka_lock_watchdog wait_for_systemd expenses
 run_with_stoka_lock_watchdog wait_for_systemd calculator
+run_with_stoka_lock_watchdog wait_for_systemd trada-folio
 run_with_stoka_lock_watchdog wait_for_http_status passauth http://127.0.0.1:5176/api/auth/me '200'
 run_with_stoka_lock_watchdog wait_for_http_status formdesk http://127.0.0.1:8791/api/bootstrap '401'
 run_with_stoka_lock_watchdog wait_for_http_status seal http://127.0.0.1:8792/api/bootstrap '401'
 run_with_stoka_lock_watchdog wait_for_expenses_health expenses http://127.0.0.1:8794/internal/platform/health
 run_with_stoka_lock_watchdog wait_for_http_status calculator http://127.0.0.1:8796/api/bootstrap '401'
+run_with_stoka_lock_watchdog wait_for_http_status folio http://127.0.0.1:8797/api/bootstrap '401'
 if sudo systemctl is-active --quiet fapiaorule; then
   echo 'Retired Fapiao service became active during deployment.' >&2
   exit 1
@@ -1875,6 +2021,8 @@ run_with_stoka_lock_watchdog wait_for_http_status expenses-edge https://127.0.0.
 run_with_stoka_lock_watchdog wait_for_http_status richer-edge https://127.0.0.1/trada/richer/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status calculator-edge https://127.0.0.1/trada/calculator/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status calculator-api-edge https://127.0.0.1/trada/calculator/api/bootstrap '401' insecure
+run_with_stoka_lock_watchdog wait_for_http_status folio-edge https://127.0.0.1/trada/folio/ '200' insecure
+run_with_stoka_lock_watchdog wait_for_http_status folio-api-edge https://127.0.0.1/trada/folio/api/bootstrap '401' insecure
 run_with_stoka_lock_watchdog wait_for_http_status public-trada-selector "$public_origin/trada/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-passauth "$public_origin/trada/passauth/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-formdesk "$public_origin/trada/formdesk/" '200'
@@ -1884,6 +2032,8 @@ run_with_stoka_lock_watchdog wait_for_http_status public-expenses "$public_origi
 run_with_stoka_lock_watchdog wait_for_http_status public-richer "$public_origin/trada/richer/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-calculator "$public_origin/trada/calculator/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-calculator-api "$public_origin/trada/calculator/api/bootstrap" '401'
+run_with_stoka_lock_watchdog wait_for_http_status public-folio "$public_origin/trada/folio/" '200'
+run_with_stoka_lock_watchdog wait_for_http_status public-folio-api "$public_origin/trada/folio/api/bootstrap" '401'
 run_with_stoka_lock_watchdog wait_for_http_status public-fapiao-retired "$public_origin/trada/fapiao/" '404'
 run_with_stoka_lock_watchdog wait_for_http_status public-fapiaorule-retired "$public_origin/trada/fapiaorule/" '404'
 assert_stoka_deploy_locks_held

@@ -32,6 +32,8 @@ services:
       RICHER_DATABASE_NAME: ${RICHER_DATABASE_NAME:-richer}
       RICHER_DATABASE_USER: ${RICHER_DATABASE_USER:-richer_app}
       TRADA_INTERNAL_TOKEN: ${TRADA_INTERNAL_TOKEN:?TRADA_INTERNAL_TOKEN is required}
+      FOLIO_SERVICE_TOKEN: ${FOLIO_SERVICE_TOKEN:-}
+      FOLIO_MANAGED_SOURCES_PATH: ${FOLIO_MANAGED_SOURCES_PATH:+/app/config/folio-managed-sources.json}
       PLATFORM_AUTH_MODE: required
       PLATFORM_AUTH_VERIFY_URL: http://host.docker.internal/internal/passauth/module-access
       PLATFORM_SESSION_COOKIE_NAME: passauth_session
@@ -47,6 +49,12 @@ services:
     volumes:
       - ${RICHER_STORAGE_DIR:?RICHER_STORAGE_DIR is required}:/app/storage
       - ${RICHER_BACKUP_DIR:?RICHER_BACKUP_DIR is required}:/app/backups
+      - type: bind
+        source: ${FOLIO_MANAGED_SOURCES_PATH:-/dev/null}
+        target: /app/config/folio-managed-sources.json
+        read_only: true
+        bind:
+          create_host_path: false
     depends_on:
       postgres:
         condition: service_healthy

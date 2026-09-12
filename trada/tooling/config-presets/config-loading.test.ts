@@ -106,7 +106,7 @@ test('active React apps load the shared Vite proxy preset without changing their
     {
       app: 'formdesk',
       configPath: 'frontend/apps/formdesk/vite.config.ts',
-      expectedRoutes: ['/trada/passauth/api', '/trada/formdesk/api', '/formdesk/api', '/api'],
+      expectedRoutes: ['/trada/passauth/api', '/trada/formdesk/api', '/formdesk/api', '/api', '/trada/folio/api'],
       appTarget: process.env.FORMDESK_DEV_SERVER_URL?.trim() || 'http://127.0.0.1:8791',
       passAuthTarget: process.env.PASSAUTH_DEV_SERVER_URL?.trim() || 'http://127.0.0.1:5176',
       rewrites: [['/trada/passauth/api', '/trada/passauth/api/session', '/api/session'], ['/trada/formdesk/api', '/trada/formdesk/api/documents', '/api/documents'], ['/formdesk/api', '/formdesk/api/documents', '/api/documents']],
@@ -114,7 +114,7 @@ test('active React apps load the shared Vite proxy preset without changing their
     {
       app: 'stoka',
       configPath: 'frontend/apps/stoka/vite.config.ts',
-      expectedRoutes: ['/trada/passauth/api', '/trada/stoka/api', '/stoka/api', '/api'],
+      expectedRoutes: ['/trada/passauth/api', '/trada/stoka/api', '/stoka/api', '/api', '/trada/folio/api'],
       appTarget: process.env.STOKA_DEV_SERVER_URL?.trim() || 'http://127.0.0.1:3000',
       passAuthTarget: process.env.PASSAUTH_DEV_SERVER_URL?.trim() || 'http://127.0.0.1:5176',
       rewrites: [['/trada/passauth/api', '/trada/passauth/api/session', '/api/session'], ['/trada/stoka/api', '/trada/stoka/api/inventory', '/api/inventory'], ['/stoka/api', '/stoka/api/inventory', '/api/inventory']],
@@ -138,7 +138,7 @@ test('active React apps load the shared Vite proxy preset without changing their
     {
       app: 'richer',
       configPath: 'frontend/apps/richer/vite.config.ts',
-      expectedRoutes: ['/trada/passauth/api', '/trada/richer/api', '/api'],
+      expectedRoutes: ['/trada/passauth/api', '/trada/richer/api', '/api', '/trada/folio/api'],
       appTarget: process.env.RICHER_DEV_SERVER_URL?.trim() || 'http://127.0.0.1:8795',
       passAuthTarget: process.env.PASSAUTH_DEV_SERVER_URL?.trim() || 'http://127.0.0.1:5176',
       rewrites: [['/trada/passauth/api', '/trada/passauth/api/session', '/api/session'], ['/trada/richer/api', '/trada/richer/api/health', '/api/health']],
@@ -168,6 +168,13 @@ test('active React apps load the shared Vite proxy preset without changing their
       assert.equal(proxy.target, proxyRoute === '/trada/passauth/api' && passAuthTarget ? passAuthTarget : appTarget)
       assert.equal(proxy.changeOrigin, true, `${app} ${proxyRoute} must retain changeOrigin`)
       assert.equal(proxy.rewrite(requestPath), expectedPath, `${app} ${proxyRoute} rewrite changed`)
+    }
+
+    if (app === 'formdesk' || app === 'stoka' || app === 'richer') {
+      const folioProxy = config.server.proxy['/trada/folio/api']
+      assert.equal(folioProxy.target, process.env.FOLIO_DEV_SERVER_URL?.trim() || 'http://127.0.0.1:8797')
+      assert.equal(folioProxy.changeOrigin, true)
+      assert.equal(folioProxy.rewrite('/trada/folio/api/source?app=formdesk'), '/api/source?app=formdesk')
     }
 
     const rootApiProxy = config.server.proxy['/api']

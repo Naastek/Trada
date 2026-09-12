@@ -2,7 +2,7 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData } from '../../types'
 import { ProductPage, WarehousePage } from './MasterDataPage'
 import { postJson, rows, patchJson } from '../../api/client'
@@ -38,10 +38,22 @@ const multipleProducts: AppData = { ...masterData, products: [masterData.product
 }] }
 
 describe('MasterDataPage', () => {
+  afterEach(() => vi.unstubAllGlobals())
   beforeEach(() => {
     vi.resetAllMocks()
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404 })))
     vi.mocked(rows).mockResolvedValue([])
     window.history.replaceState(null, '', '/trada/stoka/?view=products')
+  })
+  it('locks only shared fields for a mapped SKU and leaves the local series editable', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ record: { id: 'folio-sku-1' }, managedFields: ['productName'] }) })))
+    const user = userEvent.setup()
+    render(<ProductPage data={masterData} reload={vi.fn(async () => undefined)} />)
+    await user.click(screen.getByRole('button', { name: '编辑' }))
+    expect(await screen.findByRole('link', { name: '管理产品' })).toBeInTheDocument()
+    expect(screen.getByLabelText('产品名称')).toHaveAttribute('readonly')
+    expect(screen.getByRole('textbox', { name: '产品系列' })).not.toHaveAttribute('readonly')
+    expect(screen.getByLabelText('每包装数值')).not.toBeDisabled()
   })
   it('creates a warehouse with an editable name, code and custom type', async () => {
     const user = userEvent.setup()

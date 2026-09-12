@@ -105,4 +105,14 @@ describe('PassAuth module-access request seam', () => {
     expect(access).toMatchObject({ accountId: 'auth-user-4', moduleKey: 'calculator' })
     expect(verifyPlatformAccess).toHaveBeenCalledWith({ moduleKey: 'calculator', sessionToken: 'session-calculator', debugToken: undefined })
   })
+
+  it('verifies Folio through its explicit manifest grant', async () => {
+    const verifyPlatformAccess = vi.fn(async () => ({ accountId: 'auth-user-5', moduleKey: 'folio' as const }))
+    const access = await authenticatePassAuthModuleRequest({
+      cookieHeader: 'passauth_session=session-folio', moduleKey: 'folio', platformAuthMode: 'required', verifyPlatformAccess,
+      createHttpError: (status, message) => new HttpError(status, message), appLabel: '资料中心',
+    })
+    expect(access).toMatchObject({ accountId: 'auth-user-5', moduleKey: 'folio' })
+    expect(verifyPlatformAccess).toHaveBeenCalledWith({ moduleKey: 'folio', sessionToken: 'session-folio', debugToken: undefined })
+  })
 })

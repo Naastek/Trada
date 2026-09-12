@@ -16,6 +16,7 @@
     "lint": "eslint ."
   },
   "dependencies": {
+    "@trada/backend-kit": "file:../../../trada/foundation/backend-kit",
     "@trada/shared": "file:../../../trada/foundation/shared",
     "express": "^5.2.1"
   },

@@ -1,13 +1,20 @@
 # Folio 资料中心后端
 
-当前为未启用的 P1 基础。只提供 `GET /api/health`，返回 `runtimeEnabled: false`；没有业务路由、数据库、PassAuth adapter 或飞书连接。默认监听本机 `127.0.0.1:8797`，由根目录 `npm run dev:folio` 启动。
+Folio 在自己的 SQLite 中保存六类共同资料、来源映射、飞书同步基线、冲突、任务、附件登记与最小审计元数据。它不访问或写入 FormDesk、Stoka、Richer 的业务数据库。
 
-`server/domain/sourceMappings.ts` 是本应用自有的纯领域模块：以应用/表/记录 ID 或飞书连接/Base/表/记录 ID 定位来源，登记经确认的目标身份，保留原类型与决定编号；重复请求幂等，冲突或重复来源快照拒绝处理，类型更正必须显式声明。调用方要求法律主体时，映射为集团的旧编号返回类型不适用；没有名称匹配或自动合并。
+接口契约见 [FOLIO_RUNTIME_CONTRACT.md](../../../docs/product/master-data-center/FOLIO_RUNTIME_CONTRACT.md)。`GET /api/health` 无需认证；其余 `/api/*` 使用 PassAuth required。平台管理员可编辑，具备 Folio grant 的普通账号当前仅可查看。
 
-该模块尚未接入任何运行时路由。`confirmation` 是内部断言，不是权限凭据，也不能证明调用者已获授权；后续服务层须验证真实权限、目标存在性及决定证据，使用事务、唯一约束和版本控制落库。当前不提供持久化、并发写入、审计存储、记录合并或历史迁移。前端入口豁免：该纯模块目前仅供测试，属于未来业务能力。
+资料类别是 `groups`、`entities`、`memberships`、`products`、`skus` 和 `locations`。维护字段由 `server/catalog.ts` 定义，只包含飞书日常维护字段；隐藏来源证据不会重现为业务表单字段。编号、飞书记录 ID 与来源映射由后端独立保存，不用名称合并。空标量值是 `null`，资料状态可为 `null`（待确认），新建记录默认明确写入“使用中”。
 
-`server/domain/fieldReconciliation.ts` 比较上次共同基线与两端字段修改：分别处理单端修改、相同修改、同字段冲突和外部来源缺失；省略字段表示未修改，显式 `null` 表示清空。只接受明确允许的 JSON 字段，并要求调用方提供整对象校验器；校验与返回内容均隔离、冻结且不继承对象原型。冲突和来源缺失不会返回可提交候选。它仍是纯规则，没有实际飞书读写、版本事务、重试任务或操作者鉴权，不能据此报告同步成功。
+运行前从 `.env.example` 创建本地环境文件。开发环境未配置三个 `FOLIO_FEISHU_*` 值时，服务保持可用但同步和附件存储返回“尚未配置”；不会用示例数据伪造已接入状态。飞书字段 ID 配置文件必须留在本地私有目录，不能提交。
 
-认证、权限、业务存储、迁移、备份、审计和飞书连接均由资料中心自己拥有。启用 manifest 之前必须完成 PassAuth/module grant 接入、服务端越权测试和实际业务验收；不能把业务逻辑放进共享库。
+```bash
+npm --workspace ./backend/apps/folio run test:run
+npm --workspace ./backend/apps/folio run lint
+npm --workspace ./backend/apps/folio run build
+npm run dev:folio
+```
 
-本地回归：`npm --workspace ./backend/apps/folio run test:run`。用例均为合成 ID，不连接数据库、不写入真实资料，无需示例账号或数据清理。
+默认本地地址为 `http://127.0.0.1:8797`。开发数据库默认位于本应用工作目录下的 `data/folio.sqlite`；测试使用系统临时目录的合成资料，不会写入生产 seed 或真实飞书资料。
+
+生产环境必须提供有效飞书应用凭据、绝对配置路径和独立来源投影令牌。来源应用的逐记录字段映射与 Folio 投影基线由同一审核产物生成；新增受管来源后须原子更新各应用配置并重启相应服务。未绑定字段继续在原应用维护。

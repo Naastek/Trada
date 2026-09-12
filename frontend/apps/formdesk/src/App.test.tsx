@@ -305,6 +305,10 @@ describe('App', () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
 
+      if (url.startsWith('/trada/folio/api/source?')) {
+        return new Response(JSON.stringify({ message: '来源映射未建立' }), { status: 404 })
+      }
+
       if (url.endsWith('/api/bootstrap')) {
         return new Response(JSON.stringify(bootstrap), { status: 200 })
       }
@@ -2867,6 +2871,23 @@ describe('App', () => {
         body: expect.stringContaining('塔斯汀新'),
       }),
     )
+  })
+
+  it('keeps mapped warehouse identity read-only while allowing FormDesk delivery contacts', async () => {
+    const fetchMock = vi.mocked(fetch)
+    const base = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) => String(input).startsWith('/trada/folio/api/source?') && String(input).includes('id=warehouse-xuzhou')
+      ? new Response(JSON.stringify({ record: { id: 'folio-location-1' }, managedFields: ['warehouseName', 'receiverAddress'] }), { status: 200 })
+      : base(input, init))
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('button', { name: '仓库' }))
+    await userEvent.click(screen.getByRole('button', { name: '编辑仓库 徐州' }))
+    const editor = screen.getByRole('region', { name: '编辑仓库 徐州' })
+    expect(await within(editor).findByRole('link', { name: '共同资料' })).toHaveAttribute('target', '_blank')
+    expect(within(editor).getByLabelText('到货仓/目的地')).toHaveAttribute('readonly')
+    expect(within(editor).getByLabelText('收货地址')).toHaveAttribute('readonly')
+    expect(within(editor).getByLabelText('收货电话')).not.toHaveAttribute('readonly')
   })
 
   it('opens the warehouse page for non-admin users with their responsible customer selected by default', async () => {

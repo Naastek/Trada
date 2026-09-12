@@ -23,10 +23,10 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)" -
 
 | 条件 | 模式 |
 | --- | --- |
-| FormDesk、Stoka、Seal、Expenses、Richer、Calculator 中一个或多个 App 的 manifest 前端 sourceRoots 发生变化，可附带普通 Markdown 文档 | 批量前端 |
-| 共享 UI 的 `trada/design-system/src/**` 源码变化，可同时包含业务前端变化；但 `styles/typography.css` 与 `styles/fonts/**` 除外 | 七个前端（含 PassAuth） |
+| FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio 中一个或多个 App 的 manifest 前端 sourceRoots 发生变化，可附带普通 Markdown 文档 | 批量前端 |
+| 共享 UI 的 `trada/design-system/src/**` 源码变化，可同时包含业务前端变化；但 `styles/typography.css` 与 `styles/fonts/**` 除外 | 八个前端（含 PassAuth） |
 | 共享排版定义 `trada/design-system/src/styles/typography.css` 或其 `styles/fonts/**` 字体资源变化 | 完整 |
-| 六个业务 App 的普通后端源码变化，可附带业务前端源码和普通说明文档；启动/数据库结构指纹不变、后端运行基线有效 | 按应用前后端 |
+| 七个业务 App 的普通后端源码变化，可附带业务前端源码和普通说明文档；启动/数据库结构指纹不变、后端运行基线有效 | 按应用前后端 |
 | PassAuth 自有源码、其它共享包、UI package/config/test、迁移、seed、数据库结构、启动入口、根依赖、构建配置、运维文件、符号链接或未知路径变化；共享 UI 与业务后端混合变化 | 完整 |
 | 生产源码基线缺失、损坏或前端叠加状态无法证明一致 | 完整 |
 | 本地 Nginx 模板变化或显式 `--full` | 完整 |
@@ -41,7 +41,7 @@ Stoka 继续通过原后端容器和 Nginx 路由提供静态文件，但文件�
 
 ## 按应用前后端模式
 
-六个业务 App（FormDesk、Stoka、Seal、Expenses、Richer、Calculator）共用 `app` 模式。计划分别输出 `frontendApps` 与 `backendApps`：Expenses 后端活动类型匹配规则变化只更新 Expenses API；同一候选还改了它的页面才替换对应静态文件。多个业务 App 的变化可组成一批，所有候选构建通过后才开始切换。`--app expenses` 要求整批实际范围恰好为 Expenses；如果存在其他未发布改动、需要完整发布或首次基线尚未建立，则明确拒绝，不自动扩大授权范围。
+七个业务 App（FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio）共用 `app` 模式。计划分别输出 `frontendApps` 与 `backendApps`：Expenses 后端活动类型匹配规则变化只更新 Expenses API；同一候选还改了它的页面才替换对应静态文件。多个业务 App 的变化可组成一批，所有候选构建通过后才开始切换。`--app expenses` 要求整批实际范围恰好为 Expenses；如果存在其他未发布改动、需要完整发布或首次基线尚未建立，则明确拒绝，不自动扩大授权范围。Folio 首次从禁用骨架启用、建立数据库与服务拓扑须完整发布；后续普通业务代码且启动/结构指纹不变时才能使用 `--app folio`。生产 SQLite 在 `/var/lib/folio/folio.sqlite`，两种模式都使用 Node SQLite 在线备份、验证表身份与备份清单。失败回滚恢复代码和单元，不覆盖可能已有写入的数据库。首次发布前须准备 root 持有、权限 0600 的 `/etc/trada/folio.env`，并使该文件指向的飞书配置和投影配置 JSON 可由 `ubuntu` 读取；部署 preflight 会拒绝缺失或无法读取的配置。Stoka、Richer 的 Folio 管理来源文件由各自私有 env 指向，只以单文件只读挂载进入容器；缺失的显式挂载路径不能由 Docker 自动创建。
 
 后端路径判定之外还比较目标旧版本与候选的启动/结构 AST 指纹，涵盖构造函数、建表、迁移、seed、动态 SQL、模块顶层执行及所解析的本地/namespace/re-export 依赖。同一文件里的普通业务函数可以独立变化，因此 Expenses `feishuIntegration.ts` 的活动类型修复可以走此路径。`db/`、`drizzle/`、启动入口、repository、runtimeConfig 等保守路径仍完整发布；新增或删除运行模块、导入或启动指纹无法证明不变时也回退完整发布。它不是数据库兼容性的任意代码证明，不能用新增的动态加载或间接执行绕过迁移门禁。
 

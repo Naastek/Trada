@@ -33,6 +33,7 @@ const deploymentHelpers = [
   'install-nginx-config.sh',
   'passauth-production-preflight.mjs',
   'expenses-production-preflight.mjs',
+  'folio-production-preflight.mjs',
 ]
 
 async function copyDeploymentHelpers(destination) {
@@ -304,9 +305,9 @@ test('release metadata is generated from the confirmed archive and the full SHA 
   const remote = await readFile(remoteUrl, 'utf8')
   assert.match(launcher, /node "\$tmpdir\/trada\/tooling\/scripts\/release\/resolve-release-metadata\.mjs"/)
   assert.match(launcher, /--revision "\$confirmed_head" --write "\$tmpdir\/\.trada-release\.json"/)
-  assert.match(launcher, /"\$calculator_sqlite_path"\s+"\$confirmed_head"\s+"\$stoka_static_parent"\s*\)/)
-  assert.match(remote, /confirmed_release_head="\$\(decode_arg "\$\{32\}"\)"/)
-  assert.match(remote, /stoka_static_parent="\$\(decode_arg "\$\{33\}"\)"/)
+  assert.match(launcher, /"\$calculator_sqlite_path"\s+"\$folio_web_root"\s+"\$folio_sqlite_path"\s+"\$confirmed_head"\s+"\$stoka_static_parent"\s*\)/)
+  assert.match(remote, /confirmed_release_head="\$\(decode_arg "\$\{34\}"\)"/)
+  assert.match(remote, /stoka_static_parent="\$\(decode_arg "\$\{35\}"\)"/)
   assert.match(remote, /export TRADA_RELEASE_COMMIT="\$confirmed_release_head"/)
   assert.equal((remote.match(/--build-arg TRADA_RELEASE_COMMIT="\$TRADA_RELEASE_COMMIT"/g) ?? []).length, 2)
   assert.match(remote, /stage_web_root "\$release_root\/frontend\/apps\/platform\/dist-selector"/)
@@ -397,6 +398,26 @@ function createSqlite(pathname, requiredTable) {
   try {
     db.exec(`create table ${requiredTable} (id text primary key, value text not null)`)
     db.prepare(`insert into ${requiredTable} (id, value) values (?, ?)`).run('row-1', 'preserved')
+  } finally {
+    db.close()
+  }
+}
+
+function createPreparedFolioSqlite(pathname) {
+  const db = new DatabaseSync(pathname)
+  try {
+    db.exec(`
+      create table folio_records(id text primary key, kind text not null);
+      create table folio_source_mappings(source_system text, source_table text, source_record_id text, record_id text, kind text);
+      create table folio_projection_baselines(source_system text, source_table text, source_record_id text, bindings_json text);
+    `)
+    for (const app of ['formdesk', 'stoka', 'richer']) {
+      const table = app === 'richer' ? 'parties' : 'customers'
+      const field = app === 'stoka' ? 'customerName' : 'name'
+      db.prepare('insert into folio_records values (?,?)').run(`${app}-record`, 'groups')
+      db.prepare('insert into folio_source_mappings values (?,?,?,?,?)').run(app, table, `${app}-source`, `${app}-record`, 'groups')
+      db.prepare('insert into folio_projection_baselines values (?,?,?,?)').run(app, table, `${app}-source`, JSON.stringify({ [field]: { recordId: `${app}-record`, fieldName: '集团名称' } }))
+    }
   } finally {
     db.close()
   }
@@ -618,6 +639,7 @@ test('deployment backup manifest verifies all database identities and keeps ever
       ['seal', 'seal_cases'],
       ['expenses', 'custom_rule_categories'],
       ['calculator', 'calculator_saved_calculations'],
+      ['folio', 'folio_records'],
     ]
     for (const [identity, table] of specs) {
       const source = path.join(sourceRoot, `${identity}.sqlite`)
@@ -648,14 +670,14 @@ test('deployment backup manifest verifies all database identities and keeps ever
     const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
     assert.equal(manifest.schemaVersion, 2)
     assert.equal(manifest.operation, 'production-deploy:test-release')
-    assert.deepEqual(Object.keys(manifest.artifacts).sort(), ['calculator', 'expenses', 'formdesk', 'passauth', 'seal', 'stoka'])
+    assert.deepEqual(Object.keys(manifest.artifacts).sort(), ['calculator', 'expenses', 'folio', 'formdesk', 'passauth', 'seal', 'stoka'])
     assert.equal((await stat(backupRoot)).mode & 0o777, 0o700)
-    for (const file of ['passauth.sqlite', 'formdesk.sqlite', 'seal.sqlite', 'expenses.sqlite', 'calculator.sqlite', 'stoka.sql', 'backup-manifest.json']) {
+    for (const file of ['passauth.sqlite', 'formdesk.sqlite', 'seal.sqlite', 'expenses.sqlite', 'calculator.sqlite', 'folio.sqlite', 'stoka.sql', 'backup-manifest.json']) {
       assert.equal((await stat(path.join(backupRoot, file))).mode & 0o777, 0o600, file)
     }
     assert.deepEqual(
       (await readdir(backupRoot)).sort(),
-      ['backup-manifest.json', 'calculator.sqlite', 'expenses.sqlite', 'formdesk.sqlite', 'passauth.sqlite', 'seal.sqlite', 'stoka.sql'],
+      ['backup-manifest.json', 'calculator.sqlite', 'expenses.sqlite', 'folio.sqlite', 'formdesk.sqlite', 'passauth.sqlite', 'seal.sqlite', 'stoka.sql'],
     )
     const directorySync = spawnSync(process.execPath, [
       deployBackupScript,
@@ -712,7 +734,7 @@ test('deployment backup manifest omits only explicitly optional uninitialized ap
       'manifest',
       '--directory', backupRoot,
       '--operation', 'production-deploy:first-apps',
-      '--optional-database-identities', 'expenses,calculator',
+      '--optional-database-identities', 'expenses,calculator,folio',
     ], { cwd: process.cwd(), encoding: 'utf8' })
 
     assert.equal(manifest.status, 0, manifest.stderr)
@@ -2521,7 +2543,7 @@ async function deployFixture({ legacyFapiao = false } = {}) {
   const bin = path.join(root, 'bin')
   const state = path.join(root, 'state')
   const units = path.join(root, 'units')
-  const web = Object.fromEntries(['passauth', 'selector', 'formdesk', 'seal', 'expenses', 'richer', 'calculator'].map((name) => [name, path.join(root, 'web', name)]))
+  const web = Object.fromEntries(['passauth', 'selector', 'formdesk', 'seal', 'expenses', 'richer', 'calculator', 'folio'].map((name) => [name, path.join(root, 'web', name)]))
   const stokaStaticParent = path.join(root, 'stoka-static')
   web.stoka = path.join(stokaStaticParent, 'live')
   const fapiaoruleWeb = path.join(root, 'web', 'fapiaorule')
@@ -2533,6 +2555,8 @@ async function deployFixture({ legacyFapiao = false } = {}) {
   const formdeskBridge = path.join(root, 'formdesk-bridge.env')
   const sealBridge = path.join(root, 'seal-bridge.env')
   const expensesEnv = path.join(root, 'expenses.env')
+  const folioEnv = path.join(root, 'folio.env')
+  const folioSqlite = path.join(root, 'folio-data/folio.sqlite')
   const richerEnv = path.join(root, 'richer.env')
   const paths = [
     incoming, bin, state, units,
@@ -2546,11 +2570,12 @@ async function deployFixture({ legacyFapiao = false } = {}) {
     path.join(incoming, 'frontend/apps/expenses/dist'),
     path.join(incoming, 'frontend/apps/richer/dist'),
     path.join(incoming, 'frontend/apps/calculator/dist'),
+    path.join(incoming, 'frontend/apps/folio/dist'),
     path.join(incoming, 'backend/apps/stoka'),
     path.join(incoming, 'backend/apps/richer/scripts'),
     path.join(incoming, 'trada/tooling/scripts/ops'),
     path.join(incoming, 'docs/ops'),
-    path.join(root, 'passauth-data'), path.join(root, 'formdesk-data'), path.join(root, 'seal-data'), path.join(root, 'expenses-data'), path.join(root, 'calculator-data'),
+    path.join(root, 'passauth-data'), path.join(root, 'formdesk-data'), path.join(root, 'seal-data'), path.join(root, 'expenses-data'), path.join(root, 'calculator-data'), path.join(root, 'folio-data'),
     path.join(root, 'richer-data', 'storage'), path.join(root, 'richer-data', 'backups'),
     ...Object.values(web),
     ...(legacyFapiao ? [fapiaoruleWeb, path.join(fapiaoruleStorage, 'nested')] : []),
@@ -2568,7 +2593,7 @@ async function deployFixture({ legacyFapiao = false } = {}) {
   }
   for (const target of [
     'frontend/apps/platform/dist', 'frontend/apps/platform/dist-selector',
-    'frontend/apps/stoka/dist', 'frontend/apps/formdesk/dist', 'frontend/apps/seal/dist', 'frontend/apps/expenses/dist', 'frontend/apps/richer/dist', 'frontend/apps/calculator/dist',
+    'frontend/apps/stoka/dist', 'frontend/apps/formdesk/dist', 'frontend/apps/seal/dist', 'frontend/apps/expenses/dist', 'frontend/apps/richer/dist', 'frontend/apps/calculator/dist', 'frontend/apps/folio/dist',
   ]) {
     await writeFile(path.join(incoming, target, 'index.txt'), `new-${target}\n`)
   }
@@ -2584,6 +2609,8 @@ async function deployFixture({ legacyFapiao = false } = {}) {
     'TRADA_INTERNAL_TOKEN=test-only',
     'PLATFORM_AUTH_MODE=required',
     'STOKA_INITIAL_ADMIN_PASSWORD=legacy-test-only',
+    'FOLIO_SERVICE_TOKEN=synthetic-stoka-projection-token-0123456789',
+    `FOLIO_MANAGED_SOURCES_PATH=${path.join(root, 'stoka-folio-managed-sources.json')}`,
     '',
   ].join('\n'))
   await writeFile(passauthEnv, [
@@ -2595,6 +2622,8 @@ async function deployFixture({ legacyFapiao = false } = {}) {
     'AUTH_BRIDGE_SECRET=test-only',
     'TRADA_INTERNAL_TOKEN=test-only',
     'PLATFORM_AUTH_MODE=required',
+    'FOLIO_SERVICE_TOKEN=synthetic-formdesk-projection-token-0123456789',
+    `FOLIO_MANAGED_SOURCES_PATH=${path.join(root, 'formdesk-folio-managed-sources.json')}`,
     '',
   ].join('\n'))
   await writeFile(sealBridge, 'TRADA_INTERNAL_TOKEN=test-only\n')
@@ -2611,9 +2640,35 @@ async function deployFixture({ legacyFapiao = false } = {}) {
     `RICHER_STORAGE_DIR=${path.join(root, 'richer-data/storage')}`,
     `RICHER_BACKUP_DIR=${path.join(root, 'richer-data/backups')}`,
     'RICHER_COMPOSE_PROJECT=richer',
+    'FOLIO_SERVICE_TOKEN=synthetic-richer-projection-token-0123456789',
+    `FOLIO_MANAGED_SOURCES_PATH=${path.join(root, 'richer-folio-managed-sources.json')}`,
     '',
   ].join('\n'))
   await chmod(richerEnv, 0o600)
+  const folioFeishu = path.join(root, 'folio-feishu.json')
+  const folioProjections = path.join(root, 'folio-projections.json')
+  const folioProjectionTokens = Object.fromEntries(['formdesk', 'stoka', 'richer'].map((app) => [app, {
+    baseUrl: 'http://127.0.0.1:8791',
+    token: `synthetic-${app}-projection-token-0123456789`,
+  }]))
+  for (const app of ['formdesk', 'stoka', 'richer']) {
+    const table = app === 'richer' ? 'parties' : 'customers'
+    const field = app === 'stoka' ? 'customerName' : 'name'
+    await writeFile(path.join(root, `${app}-folio-managed-sources.json`), JSON.stringify({
+      [table]: { [`${app}-source`]: { [field]: `${app}-record` } },
+    }), { mode: 0o644 })
+  }
+  createPreparedFolioSqlite(folioSqlite)
+  await writeFile(folioFeishu, '{}\n', { mode: 0o600 })
+  await writeFile(folioProjections, JSON.stringify(folioProjectionTokens), { mode: 0o600 })
+  await writeFile(folioEnv, [
+    `FOLIO_FEISHU_CONFIG_PATH=${folioFeishu}`,
+    'FOLIO_FEISHU_APP_ID=test-only-app-id',
+    'FOLIO_FEISHU_APP_SECRET=test-only-app-secret',
+    `FOLIO_PROJECTION_CONFIG_PATH=${folioProjections}`,
+    'FOLIO_SYNC_INTERVAL_MS=60000',
+    '',
+  ].join('\n'), { mode: 0o600 })
   await writeFile(nginx, 'old nginx\n')
   await writeFile(path.join(incoming, 'docs/ops/nginx-trada-dual-app.conf'), 'new nginx\n')
   await executable(path.join(incoming, 'trada/tooling/scripts/ops/install-nginx-config.sh'), `#!/usr/bin/env bash
@@ -2701,6 +2756,9 @@ state="$TRADA_TEST_STATE"
 printf 'node:%s\n' "$*" >> "$state/log"
 if [[ "\${1:-}" == --input-type=module ]]; then exit 0; fi
 case "\${1:-}" in
+  *folio-production-preflight.mjs)
+    exec "${process.execPath}" "$@"
+    ;;
   *create-trada-maintenance-nginx.mjs)
     cp -- "$2" "$3"
     printf '\n# TRADA_MAINTENANCE_GATE\n' >> "$3"
@@ -2781,9 +2839,10 @@ exit 0
 url="\${!#}"
 case "$url" in
   *\/trada\/calculator\/api\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf 401; fi ;;
+  *\/trada\/folio\/api\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf 401; fi ;;
   *\/trada\/fapiao\/*|*\/trada\/fapiaorule\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf '%s' "\${TRADA_TEST_RETIRED_ROUTE_STATUS:-404}"; fi ;;
   *\/trada\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf 200; fi ;;
-  *127.0.0.1:8791*|*127.0.0.1:8792*|*127.0.0.1:8796*) printf 401 ;;
+  *127.0.0.1:8791*|*127.0.0.1:8792*|*127.0.0.1:8796*|*127.0.0.1:8797*) printf 401 ;;
   *) printf 200 ;;
 esac
 `)
@@ -2969,6 +3028,9 @@ fi
 if [[ "$*" == *${JSON.stringify(path.join(units, 'calculator.service'))}* ]]; then
   /bin/rm -f "$TRADA_TEST_STATE/enabled-calculator"
 fi
+if [[ "$*" == *${JSON.stringify(path.join(units, 'trada-folio.service'))}* ]]; then
+  /bin/rm -f "$TRADA_TEST_STATE/enabled-trada-folio"
+fi
 exec /bin/rm "$@"
 `)
 
@@ -2981,11 +3043,12 @@ exec /bin/rm "$@"
     web.expenses, path.join(root, 'expenses-data/expenses.sqlite'), path.join(root, 'expenses-data/uploads'), expensesEnv,
     ...(legacyFapiao ? [fapiaoruleWeb, fapiaoruleSqlite, fapiaoruleStorage] : ['', '', '']),
     web.richer, richerEnv, path.join(root, 'richer-data/storage'), path.join(root, 'richer-data/backups'),
-    web.calculator, path.join(root, 'calculator-data/calculator.sqlite'), productionHead, stokaStaticParent,
+    web.calculator, path.join(root, 'calculator-data/calculator.sqlite'),
+    web.folio, path.join(root, 'folio-data/folio.sqlite'), productionHead, stokaStaticParent,
   ]
   const args = values.map((value) => Buffer.from(value).toString('base64'))
   return {
-    root, remoteRoot, bin, state, units, web, nginx, formdeskBridge, args,
+    root, remoteRoot, bin, state, units, web, nginx, formdeskBridge, folioEnv, args,
     fapiaoruleWeb, fapiaoruleSqlite, fapiaoruleStorage, richerEnv,
   }
 }
@@ -2999,6 +3062,7 @@ function runRemote(fixture, failAt = '', extraEnv = {}, script = 'trada/tooling/
       PATH: `${fixture.bin}:${process.env.PATH ?? ''}`,
       TRADA_DEPLOY_TEST_FAIL_AT: failAt,
       TRADA_SYSTEMD_UNIT_DIR: fixture.units,
+      TRADA_FOLIO_ENV_FILE: fixture.folioEnv,
       TRADA_TEST_STATE: fixture.state,
       ...extraEnv,
     },
@@ -3012,6 +3076,7 @@ function runRemoteAsync(fixture, extraEnv = {}) {
       ...process.env,
       PATH: `${fixture.bin}:${process.env.PATH ?? ''}`,
       TRADA_SYSTEMD_UNIT_DIR: fixture.units,
+      TRADA_FOLIO_ENV_FILE: fixture.folioEnv,
       TRADA_TEST_STATE: fixture.state,
       ...extraEnv,
     },
@@ -3054,7 +3119,7 @@ async function liveSnapshot(fixture) {
     .catch((error) => error?.code === 'ENOENT' ? null : Promise.reject(error))
   return {
     web: await Promise.all(Object.values(fixture.web).map((directory) => readFile(path.join(directory, 'index.txt'), 'utf8'))),
-    units: await Promise.all(['passauth', 'formdesk', 'seal', 'expenses', 'calculator'].map((service) => (
+    units: await Promise.all(['passauth', 'formdesk', 'seal', 'expenses', 'calculator', 'trada-folio'].map((service) => (
       readFile(path.join(fixture.units, `${service}.service`), 'utf8')
         .catch((error) => error?.code === 'ENOENT' ? null : Promise.reject(error))
     ))),
@@ -3069,6 +3134,9 @@ async function liveSnapshot(fixture) {
       .catch((error) => error?.code === 'ENOENT' ? 'not-found' : Promise.reject(error)),
     expensesEnabled: (await readFile(path.join(fixture.state, 'enabled-expenses'), 'utf8')).trim(),
     calculatorEnabled: await readFile(path.join(fixture.state, 'enabled-calculator'), 'utf8')
+      .then((value) => value.trim())
+      .catch((error) => error?.code === 'ENOENT' ? 'not-found' : Promise.reject(error)),
+    folioEnabled: await readFile(path.join(fixture.state, 'enabled-trada-folio'), 'utf8')
       .then((value) => value.trim())
       .catch((error) => error?.code === 'ENOENT' ? 'not-found' : Promise.reject(error)),
     dockerImage: (await readFile(path.join(fixture.state, 'docker-image'), 'utf8')).trim(),
@@ -3114,6 +3182,8 @@ test('deployment uploads into an isolated incoming tree and validates the full r
   assert.match(remote, /richer_backup_dir="\$\(decode_arg "\$\{29\}"\)"/)
   assert.match(remote, /calculator_web_root="\$\(decode_arg "\$\{30\}"\)"/)
   assert.match(remote, /calculator_sqlite_path="\$\(decode_arg "\$\{31\}"\)"/)
+  assert.match(remote, /folio_web_root="\$\(decode_arg "\$\{32\}"\)"/)
+  assert.match(remote, /folio_sqlite_path="\$\(decode_arg "\$\{33\}"\)"/)
   assert.match(remote, /verify_private_richer_env\(\)/)
   assert.match(remote, /stat -c %u -- "\$env_file"\)" == 0/)
   assert.match(remote, /stat -c %a -- "\$env_file"\)" == 600/)
@@ -3595,6 +3665,7 @@ test('remote deployment captures and rolls back every live surface on late failu
   assert.match(remote, /previous_seal_enabled_state/)
   assert.match(remote, /previous_expenses_enabled_state/)
   assert.match(remote, /previous_calculator_enabled_state/)
+  assert.match(remote, /previous_folio_enabled_state/)
   assert.doesNotMatch(remote, /fapiaorule_unit_retired/)
   assert.doesNotMatch(remote, /fapiaorule_static_retired/)
   assert.doesNotMatch(remote, /create_fapiaorule_retirement_evidence/)
@@ -3629,6 +3700,7 @@ test('success commits the release only after internal, edge and normal-TLS check
   assert.doesNotMatch(remote, /systemctl disable --now fapiaorule/)
   assert.match(remote, /systemctl enable expenses/)
   assert.match(remote, /systemctl enable calculator/)
+  assert.match(remote, /systemctl enable trada-folio/)
   assert.match(remote, /install-nginx-config\.sh[\s\S]*--allow-managed-location-additions/)
   assert.match(remote, /systemd-analyze verify[\s\S]*passauth_unit_stage[\s\S]*seal_unit_stage[\s\S]*expenses_unit_stage/)
   assert.doesNotMatch(remote, /fapiaorule_unit_stage/)
@@ -3646,6 +3718,7 @@ test('success commits the release only after internal, edge and normal-TLS check
   assert.doesNotMatch(expensesUnit, /SESSION_COOKIE_PATH/)
   assert.ok(remote.lastIndexOf('public-expenses') < commitRelease)
   assert.ok(remote.lastIndexOf('public-calculator') < commitRelease)
+  assert.ok(remote.lastIndexOf('public-folio') < commitRelease)
 })
 
 test('retired Fapiao artifacts refuse deployment without touching legacy data or current services', async () => {
@@ -3749,6 +3822,8 @@ test('retired Fapiao route exposure rolls back and does not commit current relea
     assert.notEqual(result.status, 0)
     assert.match(result.stderr, /fapiao-retired/)
     assert.deepEqual(await liveSnapshot(fixture), before)
+    assert.equal((await liveSnapshot(fixture)).folioEnabled, 'not-found')
+    await assert.rejects(readFile(path.join(fixture.units, 'trada-folio.service')), /ENOENT/)
     assert.equal(await realpath(currentPath), currentBefore)
   } finally {
     await rm(fixture.root, { recursive: true, force: true })
@@ -3772,6 +3847,22 @@ test('mocked build failure performs zero live mutation', async () => {
   }
 })
 
+test('Folio private env is mandatory before building or changing the live release', async () => {
+  const fixture = await deployFixture()
+  try {
+    const before = await liveSnapshot(fixture)
+    await rm(fixture.folioEnv)
+    const result = runRemote(fixture)
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /Folio production env and config files must exist/)
+    assert.deepEqual(await liveSnapshot(fixture), before)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.doesNotMatch(log, /systemctl:(restart|enable|daemon-reload)|docker:.*\bbuild\b/)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
 test('mocked late-health failure restores static roots, units, env, Seal enablement and old Stoka image', async () => {
   const fixture = await deployFixture()
   try {
@@ -3779,6 +3870,8 @@ test('mocked late-health failure restores static roots, units, env, Seal enablem
     const result = runRemote(fixture, 'late-health')
     assert.notEqual(result.status, 0, result.stdout)
     assert.deepEqual(await liveSnapshot(fixture), before)
+    assert.equal((await liveSnapshot(fixture)).folioEnabled, 'not-found')
+    await assert.rejects(readFile(path.join(fixture.units, 'trada-folio.service')), /ENOENT/)
     assert.match(await readlink(path.join(fixture.remoteRoot, '.trada-deploy/current')), /\/remote$/)
     const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
     assert.match(log, /docker:image tag old-image stoka-app:latest/)
@@ -3794,6 +3887,44 @@ test('mocked late-health failure restores static roots, units, env, Seal enablem
     assert.ok(rollbackMaintenance >= 0 && rollbackContainer > rollbackMaintenance, log)
     assert.ok(nginxRestoreReload > rollbackContainer, log)
     await assert.rejects(readFile(path.join(fixture.state, 'maintenance-active')), /ENOENT/)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('rollback restores an existing Folio service and its verified SQLite backup', async () => {
+  const fixture = await deployFixture()
+  try {
+    await writeFile(path.join(fixture.units, 'trada-folio.service'), 'old-trada-folio-unit\n')
+    await writeFile(path.join(fixture.state, 'enabled-trada-folio'), 'enabled\n')
+    await writeFile(path.join(fixture.state, 'active-trada-folio'), 'active\n')
+    const before = await liveSnapshot(fixture)
+    const result = runRemote(fixture, 'late-health')
+    assert.notEqual(result.status, 0, result.stdout)
+    assert.deepEqual(await liveSnapshot(fixture), before)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.match(log, /systemctl:is-active --quiet trada-folio/)
+    assert.match(log, /node:.*create-deploy-backups\.mjs sqlite .*--database-identity folio/)
+    assert.match(log, /nginx-install:final/)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('existing Folio service without SQLite database refuses release before live mutation', async () => {
+  const fixture = await deployFixture()
+  try {
+    await rm(path.join(fixture.root, 'folio-data/folio.sqlite'))
+    await writeFile(path.join(fixture.units, 'trada-folio.service'), 'old-trada-folio-unit\n')
+    await writeFile(path.join(fixture.state, 'enabled-trada-folio'), 'enabled\n')
+    await writeFile(path.join(fixture.state, 'active-trada-folio'), 'active\n')
+    const before = await liveSnapshot(fixture)
+    const result = runRemote(fixture)
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /Folio production projection identity preflight failed/)
+    assert.deepEqual(await liveSnapshot(fixture), before)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.doesNotMatch(log, /systemctl:(restart|enable|daemon-reload)/)
   } finally {
     await rm(fixture.root, { recursive: true, force: true })
   }
@@ -4030,6 +4161,8 @@ test('mocked successful deployment commits current release and removes only the 
     assert.equal(after.sealEnabled, 'enabled')
     assert.equal(after.expensesEnabled, 'enabled')
     assert.equal(after.calculatorEnabled, 'enabled')
+    assert.equal(after.folioEnabled, 'enabled')
+    assert.match(after.units.at(-1) ?? '', /backend\/apps\/folio run start/)
     assert.equal(after.fapiaoruleEnabled, 'not-found')
     assert.equal(after.fapiaoruleUnit, null)
     assert.equal(after.fapiaoruleActive, false)

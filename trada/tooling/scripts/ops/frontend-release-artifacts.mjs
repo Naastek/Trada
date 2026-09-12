@@ -9,7 +9,7 @@ import { assertRuntimeConfig, captureBackend, verifyBackendEntries, readBackends
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex')
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'))
-export const frontendApps = ['passauth', 'formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator']
+export const frontendApps = ['passauth', 'formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio']
 const isFrontendApp = (app) => frontendApps.includes(app)
 
 export function atomicJson(file, value) {
@@ -291,7 +291,7 @@ function main(args) {
 }
 
 export function assertAppScope(plan, app) {
-  if (!['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator'].includes(app)
+  if (!['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio'].includes(app)
     || !['app', 'frontend'].includes(plan.mode) || plan.apps?.length !== 1 || plan.apps[0] !== app) throw new Error(`Requested App scope ${app} cannot be met; refusing to widen the release`)
 }
 
@@ -312,7 +312,7 @@ export function appCleanupPlan(deployRoot, state) {
     if (!existsSync(markerFile) || lstatSync(markerFile).isSymbolicLink()) continue
     const marker = readJson(markerFile)
     if (marker.schemaVersion !== 1 || marker.root !== root || marker.rollbackRoot !== path.join(deployRoot, 'rollbacks', name)) throw new Error('Invalid App release ownership marker')
-    if (!Array.isArray(marker.apps) || marker.apps.some((app) => !['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator'].includes(app))) throw new Error('Invalid owned backend scope')
+    if (!Array.isArray(marker.apps) || marker.apps.some((app) => !['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio'].includes(app))) throw new Error('Invalid owned backend scope')
     for (const app of marker.apps.filter((app) => ['stoka', 'richer'].includes(app))) images.push(`trada-${app}-candidate:${name}`, `trada-${app}-rollback:${name}`)
     roots.push(root)
     if (!retainedEvidence.has(marker.rollbackRoot)) evidence.push(marker.rollbackRoot)
@@ -333,7 +333,7 @@ export function parseReleaseResult(contents, commit) {
   if (scoped) {
     if (scoped[3] !== commit) throw new Error('Remote release commit mismatch')
     const frontendApps = decode(scoped[1])
-    const backendApps = decode(scoped[2], ['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator'])
+    const backendApps = decode(scoped[2], ['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio'])
     return { mode: 'app', apps: [...new Set([...frontendApps, ...backendApps])], frontendApps, backendApps }
   }
   if (!standard || standard[3] !== commit || (standard[1] === 'full') !== (standard[2] === '-')) throw new Error('Remote release result does not match confirmed release')

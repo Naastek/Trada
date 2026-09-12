@@ -763,6 +763,7 @@ const MODULE_PROFILE_STRATEGIES = {
   expenses: 'profileless',
   richer: 'richer',
   calculator: 'profileless',
+  folio: 'profileless',
 } as const satisfies Record<ModuleKey, ModuleProfileStrategy>
 
 async function ensureModuleProfile(

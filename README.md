@@ -1,6 +1,6 @@
 # Trada
 
-Trada 是 FormDesk、Stoka、Seal、Expenses、Richer、Calculator 和 PassAuth 共享 platform/auth host 的统一工作区。Richer（管理会计）是独立的管理会计前后端应用；Calculator 是按用户隔离保存的盈利测算工具。仓库是 npm workspaces monorepo，要求 Node.js `>=22.16.0`。Fapiao 已退役，其源码、授权、路由和部署单元已从当前系统移除。
+Trada 是 FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio 和 PassAuth 共享 platform/auth host 的统一工作区。Richer（管理会计）是独立的管理会计前后端应用；Calculator 是按用户隔离保存的盈利测算工具。仓库是 npm workspaces monorepo，要求 Node.js `>=22.16.0`。Fapiao 已退役，其源码、授权、路由和部署单元已从当前系统移除。
 
 ## 应用组成
 
@@ -10,6 +10,7 @@ Trada 是 FormDesk、Stoka、Seal、Expenses、Richer、Calculator 和 PassAuth 
 - `frontend/apps/expenses/`、`backend/apps/expenses/`：独立的 Expenses 报销工具，拥有自己的规则、工作台、SQLite、上传目录、路由和 App grant；后续发票与报销业务只在这里演进。
 - `frontend/apps/richer/`、`backend/apps/richer/`：Richer 管理会计 App。独立拥有业务中心、采购与销售条款、执行、运费、结算、利润投影、PostgreSQL、文件、权限、审计和备份，并通过统一软件切换器进入。
 - `frontend/apps/calculator/`、`backend/apps/calculator/`：Calculator 盈利测算 App。按明确计价单位计算采购、销售、采购预付款资金成本、销售回款资金成本、运费、仓储费和其他成本，并用独立 SQLite 按 PassAuth 用户保存命名记录。
+- `frontend/apps/folio/`、`backend/apps/folio/`：Folio 资料中心。独立保存客户集团、主体、关系、产品、规格与地点，通过稳定来源身份向业务应用投影共同字段，并与飞书多维表格同步；普通资料编辑不需要审批。
 - `frontend/apps/platform/`、`backend/apps/platform/`：PassAuth 共享登录、会话加载、模块切换和账号中心壳层。
 - `trada/foundation/shared/`：App manifest、模块授权模型、运行时端口拓扑、浏览器导航与传输等跨应用安全共享代码。
 - `trada/foundation/contracts/`：跨包稳定的纯 TypeScript 请求/响应 DTO 与 schema。
@@ -32,7 +33,7 @@ Trada 是 FormDesk、Stoka、Seal、Expenses、Richer、Calculator 和 PassAuth 
 - `docs/domain/stoka-rules.md`：Stoka 业务、计算、权限、备份和 UI 规则。
 - `docs/domain/richer-rules.md`：Richer 管理会计的经营毛利、最大现金占用、合同/对账、特殊单和试点规则。
 - `docs/user/stoka-user-guide.md`：Stoka 面向使用者的操作说明书。
-- `trada/docs/ui/trada-ui-design-system.md`：七应用及未来新软件的 UI 唯一规范与例外登记。
+- `trada/docs/ui/trada-ui-design-system.md`：运行中应用及未来新软件的 UI 唯一规范与例外登记。
 - `docs/ui/README.md`：UI 当前规范、checklist 与历史证据的分层索引。
 - `docs/product/BACKEND_FRONTEND_COVERAGE_AUDIT.md`、`docs/product/BACKEND_FRONTEND_COVERAGE_STRATEGY.md`：后端能力→前端入口覆盖审计与治理策略。
 - `trada/docs/checklists/`：PR Review、Regression、API→UI Coverage 检查清单。
@@ -135,7 +136,7 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)"
 
 提交、push 和生产部署是独立动作：commit 不会触发或授权生产部署。只有在获得明确生产授权后，才使用上述唯一正式部署命令；它要求确认值与完整当前 `HEAD` 完全一致，并在读取私有环境或发起网络操作前拒绝不匹配的版本。部署会归档确认提交、校验 launcher/controller 字节并在传输前重查 `HEAD`，使发布版本可复现、可审计；既有备份、锁、回滚和健康检查仍会执行。
 
-生产入口自动识别业务 App 的前端、后端或两端更新，只构建、替换实际受影响的部分；后端更新仅停止并备份目标应用，再启动新版本；解除目标维护门禁前失败恢复原服务，对外开放后失败保留新版本供核对。共享 UI 源码改动仍批量更新七个前端；共享依赖、PassAuth 自身、数据库结构/启动迁移及配置等变更继续完整发布。`--app expenses` 可限制发布范围，无法满足时拒绝扩大。首次安装新流程须完整发布，建立源码、静态目录及后端运行身份基线。范围、版本追溯、回滚和本地验证见 [按范围发布](trada/docs/ops/scoped-release.md)。
+生产入口自动识别业务 App 的前端、后端或两端更新，只构建、替换实际受影响的部分；后端更新仅停止并备份目标应用，再启动新版本；解除目标维护门禁前失败恢复原服务，对外开放后失败保留新版本供核对。共享 UI 源码改动仍批量更新 manifest 中的运行前端；共享依赖、PassAuth 自身、数据库结构/启动迁移及配置等变更继续完整发布。`--app expenses` 可限制发布范围，无法满足时拒绝扩大。首次安装新流程须完整发布，建立源码、静态目录及后端运行身份基线。范围、版本追溯、回滚和本地验证见 [按范围发布](trada/docs/ops/scoped-release.md)。
 
 仓库包含 `.github/workflows/verify.yml`：PR 中以最小权限按精确 PR base 执行 `verify:affected`，从不部署生产。该工作流只有推送到 GitHub 后才会运行；还需在 GitHub 配置分支保护，才会成为强制合并门禁。
 

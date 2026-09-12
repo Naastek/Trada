@@ -46,6 +46,8 @@ import {
   SessionExpiredDialog,
 } from "@trada/ui/authScreens";
 import { Button, IconButton, TextAction } from "@trada/ui/controls";
+import { FolioSourceLink } from "./FolioSourceLink";
+import { useFolioSource } from "./useFolioSource";
 import { FloatingPopover } from "@trada/ui/floating";
 import {
   CheckboxField,
@@ -2168,20 +2170,20 @@ function BusinessMapView({ boot, contractViewMode, onContractViewModeChange, onO
 }
 
 
-function MasterRowActions({ deleting, onEdit, onDelete }: { deleting: boolean; onEdit: () => void; onDelete: () => void }) {
-  return <div className="richer-master-row-actions"><TextAction disabled={deleting} onClick={onEdit}>编辑</TextAction><TextAction danger disabled={deleting} icon={<Trash2 size={14} />} onClick={onDelete}>{deleting ? "正在删除…" : "删除"}</TextAction></div>;
+function MasterRowActions({ deleting, onEdit, onDelete, table, sourceId }: { deleting: boolean; onEdit: () => void; onDelete: () => void; table?: string; sourceId?: string }) {
+  return <div className="richer-master-row-actions">{table && sourceId ? <FolioSourceLink table={table} sourceId={sourceId} kind={table === "products" ? "products" : undefined} label={table === "products" ? "管理产品" : "共同资料"} /> : null}<TextAction disabled={deleting} onClick={onEdit}>编辑</TextAction><TextAction danger disabled={deleting} icon={<Trash2 size={14} />} onClick={onDelete}>{deleting ? "正在删除…" : "删除"}</TextAction></div>;
 }
 function OwnEntitiesTable({ boot, rows, onOpen, onDelete, deletingId }: { boot: Bootstrap; rows: OwnEntity[]; onOpen: (selection: Selection) => void; onDelete: (row: OwnEntity) => void; deletingId: string }) {
   if (!rows.length) return <EmptyState title="暂无自有主体" message="新增参与采销或结算的我方公司。" />;
-  return <Table label="自有主体"><thead><tr><th>主体名称</th><th>简称</th><th>税号</th><th>状态</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.name}</strong></td><td>{row.shortName || "—"}</td><td>{row.taxId || "—"}</td><td><Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status></td><td>{boot.capabilities.manageMasterData ? <MasterRowActions deleting={deletingId === row.id} onEdit={() => onOpen({ kind: "ownEntityEdit", ownEntity: row })} onDelete={() => onDelete(row)} /> : <span className="richer-cell-muted">只读</span>}</td></tr>)}</tbody></Table>;
+  return <Table label="自有主体"><thead><tr><th>主体名称</th><th>简称</th><th>税号</th><th>状态</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.name}</strong></td><td>{row.shortName || "—"}</td><td>{row.taxId || "—"}</td><td><Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status></td><td>{boot.capabilities.manageMasterData ? <MasterRowActions deleting={deletingId === row.id} onEdit={() => onOpen({ kind: "ownEntityEdit", ownEntity: row })} onDelete={() => onDelete(row)} table="own_entities" sourceId={row.id} /> : <span className="richer-cell-muted">只读</span>}</td></tr>)}</tbody></Table>;
 }
 function CustomerGroupsTable({ boot, rows, onOpen, onDelete, deletingId }: { boot: Bootstrap; rows: CustomerGroup[]; onOpen: (selection: Selection) => void; onDelete: (row: CustomerGroup) => void; deletingId: string }) {
   if (!rows.length) return <EmptyState title="暂无客户集团" message="先新增集团，再归入客户往来单位。" />;
-  return <Table label="客户集团"><thead><tr><th>集团名称</th><th>往来单位</th><th>进行中业务</th><th>状态</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.name}</strong></td><td>{boot.parties.filter((party) => party.customerGroupId === row.id).length} 个</td><td>{boot.deals.filter((deal) => deal.customerGroupId === row.id && deal.status === "active").length} 笔</td><td><Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status></td><td>{boot.capabilities.manageMasterData ? <MasterRowActions deleting={deletingId === row.id} onEdit={() => onOpen({ kind: "customerGroupEdit", customerGroup: row })} onDelete={() => onDelete(row)} /> : <span className="richer-cell-muted">只读</span>}</td></tr>)}</tbody></Table>;
+  return <Table label="客户集团"><thead><tr><th>集团名称</th><th>往来单位</th><th>进行中业务</th><th>状态</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.name}</strong></td><td>{boot.parties.filter((party) => party.customerGroupId === row.id).length} 个</td><td>{boot.deals.filter((deal) => deal.customerGroupId === row.id && deal.status === "active").length} 笔</td><td><Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status></td><td>{boot.capabilities.manageMasterData ? <MasterRowActions deleting={deletingId === row.id} onEdit={() => onOpen({ kind: "customerGroupEdit", customerGroup: row })} onDelete={() => onDelete(row)} table="customer_groups" sourceId={row.id} /> : <span className="richer-cell-muted">只读</span>}</td></tr>)}</tbody></Table>;
 }
 function PartiesTable({ boot, rows, onOpen, onDelete, deletingId }: { boot: Bootstrap; rows: Party[]; onOpen: (selection: Selection) => void; onDelete: (row: Party) => void; deletingId: string }) {
   if (!rows.length) return <EmptyState title="暂无往来单位" message="新增客户、供应商或物流商。" />;
-  return <Table label="往来单位"><thead><tr><th>名称 / 税号</th><th>角色</th><th>客户集团</th><th>联系人</th><th>状态</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.name}</strong><br/><span className="richer-cell-muted">{row.taxId || "未填写税号"}</span></td><td>{row.roles.map((role) => PARTY_ROLE_LABELS[role]).join("、")}</td><td>{row.roles.includes("customer") ? row.customerGroupName || "未归组" : "—"}</td><td>{row.contactName || "—"}</td><td><Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status></td><td>{boot.capabilities.manageMasterData ? <MasterRowActions deleting={deletingId === row.id} onEdit={() => onOpen({ kind: "partyEdit", party: row })} onDelete={() => onDelete(row)} /> : <span className="richer-cell-muted">只读</span>}</td></tr>)}</tbody></Table>;
+  return <Table label="往来单位"><thead><tr><th>名称 / 税号</th><th>角色</th><th>客户集团</th><th>联系人</th><th>状态</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.name}</strong><br/><span className="richer-cell-muted">{row.taxId || "未填写税号"}</span></td><td>{row.roles.map((role) => PARTY_ROLE_LABELS[role]).join("、")}</td><td>{row.roles.includes("customer") ? row.customerGroupName || "未归组" : "—"}</td><td>{row.contactName || "—"}</td><td><Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status></td><td>{boot.capabilities.manageMasterData ? <MasterRowActions deleting={deletingId === row.id} onEdit={() => onOpen({ kind: "partyEdit", party: row })} onDelete={() => onDelete(row)} table="parties" sourceId={row.id} /> : <span className="richer-cell-muted">只读</span>}</td></tr>)}</tbody></Table>;
 }
 function CategoriesTable({ boot, rows, onOpen, onDelete, deletingId }: { boot: Bootstrap; rows: Category[]; onOpen: (selection: Selection) => void; onDelete: (row: Category) => void; deletingId: string }) {
   if (!rows.length) return <EmptyState title="暂无品类" message="先新增品类，再新增产品。" />;
@@ -2189,7 +2191,7 @@ function CategoriesTable({ boot, rows, onOpen, onDelete, deletingId }: { boot: B
 }
 function ProductsTable({ boot, rows, onOpen, onDelete, deletingId }: { boot: Bootstrap; rows: Product[]; onOpen: (selection: Selection) => void; onDelete: (row: Product) => void; deletingId: string }) {
   if (!rows.length) return <EmptyState title="暂无产品信息" message="新增产品并关联品类。" />;
-  return <Table label="产品信息"><thead><tr><th>产品编码</th><th>品名</th><th>品类</th><th>规格</th><th>状态</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.code}</strong></td><td>{row.name}</td><td>{boot.categories.find((category) => category.id === row.categoryId)?.name ?? "—"}</td><td>{row.specification || "—"}</td><td><Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status></td><td>{boot.capabilities.manageMasterData ? <MasterRowActions deleting={deletingId === row.id} onEdit={() => onOpen({ kind: "productEdit", product: row })} onDelete={() => onDelete(row)} /> : <span className="richer-cell-muted">只读</span>}</td></tr>)}</tbody></Table>;
+  return <Table label="产品信息"><thead><tr><th>产品编码</th><th>品名</th><th>品类</th><th>规格</th><th>状态</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.code}</strong></td><td>{row.name}</td><td>{boot.categories.find((category) => category.id === row.categoryId)?.name ?? "—"}</td><td>{row.specification || "—"}</td><td><Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status></td><td>{boot.capabilities.manageMasterData ? <MasterRowActions deleting={deletingId === row.id} onEdit={() => onOpen({ kind: "productEdit", product: row })} onDelete={() => onDelete(row)} table="products" sourceId={row.id} /> : <span className="richer-cell-muted">只读</span>}</td></tr>)}</tbody></Table>;
 }
 
 function SettingsView({ boot, onReload }: { boot: Bootstrap; onReload: () => void }) {
@@ -3814,6 +3816,11 @@ function WorkflowModal({
   onSwitchContractDirection: (direction: "purchase" | "sale") => void;
 }) {
   const openDelete = useDeleteResolution();
+  const folioTable = selection.kind === "ownEntityEdit" ? "own_entities" : selection.kind === "customerGroupEdit" ? "customer_groups" : selection.kind === "partyEdit" ? "parties" : selection.kind === "productEdit" ? "products" : "";
+  const folioSourceId = selection.kind === "ownEntityEdit" ? selection.ownEntity?.id ?? "" : selection.kind === "customerGroupEdit" ? selection.customerGroup?.id ?? "" : selection.kind === "partyEdit" ? selection.party?.id ?? "" : selection.kind === "productEdit" ? selection.product?.id ?? "" : "";
+  const folioSource = useFolioSource(folioTable, folioTable ? folioSourceId : "", folioTable === "products" ? "products" : undefined);
+  const folioStatus = folioSource.status;
+  const folioReadOnly = (field: string) => Boolean(folioTable) && (folioStatus === "mapped" ? folioSource.managedFields.includes(field) : folioStatus !== "unknown");
   const [formReady, setFormReady] = useState(false);
   const [pendingAttachmentCount, setPendingAttachmentCount] = useState(0);
   const lastRecognizedDraftAttachment = useRef<string | null>(null);
@@ -5103,16 +5110,18 @@ function WorkflowModal({
           {currentDraftAttachments.length > 1 ? <SelectField label="本次识别或金额核对的主凭证" value={form.primaryAttachmentId} options={currentDraftAttachments.map(row => ({ value: row.id, label: row.fileName }))} onChange={set("primaryAttachmentId")} /> : null}
         </details>{["legalContract", "contractRevision", "executionBasis", "document", "contractFile"].includes(selection.kind) ? <DraftAttachmentPreview draftId={inputDraft.draft?.id} attachment={selectedDraftAttachment} /> : null}</aside> : null}
         <div className="richer-input-workspace__form">
+        {folioTable ? <div className="richer-guidance"><FolioSourceLink table={folioTable} sourceId={folioSourceId} kind={folioTable === "products" ? "products" : undefined} label={folioTable === "products" ? "管理产品" : "共同资料"} status={folioStatus} />{folioStatus === "loading" ? <span role="status">正在核对共同资料…</span> : null}</div> : null}
         {selection.kind === "party" || selection.kind === "partyEdit" ? (
           <Stack compact>
           <FormGrid>
             <Field
               label="单位名称"
               required
+              readOnly={folioReadOnly("name")}
               value={form.name}
               onChange={set("name")}
             />
-            <Field label="统一社会信用代码 / 税号" value={form.taxId} onChange={set("taxId")} />
+            <Field label="统一社会信用代码 / 税号" value={form.taxId} readOnly={folioReadOnly("taxId")} onChange={set("taxId")} />
             {selectedPartyRoles.includes("customer") ? <SelectField label="归属客户集团" required options={customerGroupOptions} value={form.customerGroupId} onChange={(value) => { set("customerGroupId")(value); setAddingCustomerGroup(false); }} createAction={boot.capabilities.createCustomers ? { label: "新增客户集团", onSelect: () => setAddingCustomerGroup(true) } : undefined} /> : null}
             <Field
               label="联系人"
@@ -5136,7 +5145,7 @@ function WorkflowModal({
           <Stack compact>
             <div className="richer-customer-title-note"><ShieldCheck aria-hidden="true" size={18} /><div><strong>客户集团仅用于归总</strong><span>签约、开票和收付款主体在往来单位维护。</span></div></div>
             <FormGrid>
-              <Field label="客户集团名称" required value={form.name} onChange={set("name")} />
+              <Field label="客户集团名称" required readOnly={folioReadOnly("name")} value={form.name} onChange={set("name")} />
               {selection.kind === "customerGroupEdit" ? <SelectField label="状态" options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} value={form.masterStatus} onChange={set("masterStatus")} sortOptions={false} /> : null}
             </FormGrid>
           </Stack>
@@ -5151,9 +5160,9 @@ function WorkflowModal({
             </FormGrid>
           </Stack>
         ) : null}
-        {selection.kind === "ownEntity" || selection.kind === "ownEntityEdit" ? <FormGrid><Field label="主体名称" required value={form.name} onChange={set("name")} /><Field label="主体简称" value={form.shortName} onChange={set("shortName")} /><Field label="统一社会信用代码 / 税号" value={form.taxId} onChange={set("taxId")} />{selection.kind === "ownEntityEdit" ? <SelectField label="状态" options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} value={form.masterStatus} onChange={set("masterStatus")} sortOptions={false} /> : null}</FormGrid> : null}
+        {selection.kind === "ownEntity" || selection.kind === "ownEntityEdit" ? <FormGrid><Field label="主体名称" required readOnly={folioReadOnly("name")} value={form.name} onChange={set("name")} /><Field label="主体简称" readOnly={folioReadOnly("shortName")} value={form.shortName} onChange={set("shortName")} /><Field label="统一社会信用代码 / 税号" readOnly={folioReadOnly("taxId")} value={form.taxId} onChange={set("taxId")} />{selection.kind === "ownEntityEdit" ? <SelectField label="状态" options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} value={form.masterStatus} onChange={set("masterStatus")} sortOptions={false} /> : null}</FormGrid> : null}
         {selection.kind === "category" || selection.kind === "categoryEdit" ? <FormGrid><Field label="品类名称" required value={form.category} onChange={set("category")} />{selection.kind === "categoryEdit" ? <SelectField label="状态" options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} value={form.masterStatus} onChange={set("masterStatus")} sortOptions={false} /> : null}</FormGrid> : null}
-        {selection.kind === "product" || selection.kind === "productEdit" ? <Stack compact>{selection.kind === "productEdit" ? <DisplayField label="产品编号" value={form.productCode} hint="自动生成，不可修改" /> : <p className="richer-guidance">保存后生成产品编号；计量单位在每份合同中维护。</p>}<FormGrid><Field label="品名" required value={form.productName} onChange={set("productName")} /><SelectField label="所属品类" required options={productCategoryOptions} value={form.productCategoryId} onChange={(value) => { set("productCategoryId")(value); setAddingCategory(false); }} sortOptions={false} createAction={boot.capabilities.manageMasterData ? { label: "新增品类", onSelect: () => setAddingCategory(true) } : undefined} /><Field label="规格型号" value={form.specification} onChange={set("specification")} />{selection.kind === "productEdit" ? <SelectField label="状态" options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} value={form.masterStatus} onChange={set("masterStatus")} sortOptions={false} /> : null}</FormGrid></Stack> : null}
+        {selection.kind === "product" || selection.kind === "productEdit" ? <Stack compact>{selection.kind === "productEdit" ? <DisplayField label="产品编号" value={form.productCode} hint="自动生成，不可修改" /> : <p className="richer-guidance">保存后生成产品编号；计量单位在每份合同中维护。</p>}<FormGrid><Field label="品名" required readOnly={folioReadOnly("name")} value={form.productName} onChange={set("productName")} /><SelectField label="所属品类" required options={productCategoryOptions} value={form.productCategoryId} onChange={(value) => { set("productCategoryId")(value); setAddingCategory(false); }} sortOptions={false} createAction={boot.capabilities.manageMasterData ? { label: "新增品类", onSelect: () => setAddingCategory(true) } : undefined} /><Field label="规格型号" readOnly={folioReadOnly("specification")} value={form.specification} onChange={set("specification")} />{selection.kind === "productEdit" ? <FolioSourceLink table="products" sourceId={folioSourceId} kind="skus" label="管理规格" /> : null}{selection.kind === "productEdit" ? <SelectField label="状态" options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} value={form.masterStatus} onChange={set("masterStatus")} sortOptions={false} /> : null}</FormGrid></Stack> : null}
         {(selection.kind === "product" || selection.kind === "productEdit") && addingCategory ? <div className="richer-inline-create"><Field label="新品类名称" required value={newCategory} onChange={setNewCategory} /><Button disabled={!newCategory.trim() || inlineSaving} onClick={() => void createInlineCategory()}>{inlineSaving ? "正在保存…" : "保存品类"}</Button></div> : null}
         {selection.kind === "deal" || selection.kind === "dealEdit" ? (
           <div className="richer-deal-form-sections">

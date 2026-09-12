@@ -1,25 +1,261 @@
-import { render, screen, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it } from 'vitest'
-
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ToastProvider } from '@trada/ui/toast'
 import App from './App'
 
-describe("资料中心 disabled shell", () => {
-  beforeEach(() => { window.history.replaceState(null, '', '/trada/folio/') })
+const catalog = { key: 'groups', label: '客户集团', nameField: '集团名称', fields: [{ name: '集团名称', type: 'text', required: true }, { name: '资料状态', type: 'select', options: ['使用中', '停用'] }, { name: '营业执照', type: 'attachment' }] } as const
+const record = { id: 'group-1', kind: 'groups', code: 'GRP-001', fields: { '集团名称': '华东集团', '资料状态': '使用中', '营业执照': [] }, version: 1, createdAt: '', updatedAt: '', syncStatus: 'synced', readonlyFields: [] }
+const boot = { actor: { authUserId: 'u1', displayName: '管理员', isPlatformAdmin: true, canEdit: true }, catalogs: [catalog, { key: 'entities', label: '主体', nameField: '主体全名', fields: [{ name: '主体全名', type: 'text' }, { name: '简称', type: 'text' }, { name: '税号', type: 'text' }] }, { key: 'memberships', label: '集团主体关系', nameField: '关系名称', fields: [] }, { key: 'products', label: '产品', nameField: '产品名称', fields: [] }, { key: 'skus', label: '产品规格', nameField: '规格名称', fields: [] }, { key: 'locations', label: '地点', nameField: '地点名称', fields: [] }], records: [record], sync: { configured: true, running: false, lastRun: null, counts: { pending: 0, synced: 1, conflict: 0, error: 0, missing: 0, uncertain: 0 }, conflicts: [] } }
+function json(body: unknown, status = 200) { return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }) }
+function renderFolio() { return render(<ToastProvider eventName="folio:toast"><App /></ToastProvider>) }
 
-  it('renders the shared shell and disabled state', () => {
-    render(<App />)
-    expect(screen.getByRole('heading', { name: "资料中心" })).toBeInTheDocument()
-    expect(screen.getByText("资料中心 尚未启用")).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /版本/ })).not.toBeInTheDocument()
+describe('Folio runtime', () => {
+  beforeEach(() => { window.history.replaceState(null, '', '/trada/folio/?view=groups'); vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(boot) : json({ record })) ) })
+  it('renders all six catalogs and restores a selected record from the URL', async () => {
+    window.history.replaceState(null, '', '/trada/folio/?view=groups&record=group-1&source=stoka#detail')
+    renderFolio()
+    expect(await screen.findByRole('button', { name: '客户集团' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('button', { name: '主体' })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: '编辑客户集团' })).toBeInTheDocument()
+    expect(window.location.search).toContain('record=group-1')
+    expect(screen.getByText('已同步')).toBeInTheDocument()
+    expect(screen.queryByText('synced')).not.toBeInTheDocument()
   })
-
-  it('keeps the current navigation value in the URL without losing unrelated state', async () => {
-    window.history.replaceState(null, '', '/trada/folio/?view=retired&filter=mine#latest')
-
-    render(<App />)
-
-    expect(screen.getByRole('button', { name: '概览' })).toHaveAttribute('aria-current', 'page')
-    await waitFor(() => expect(window.location.search).toBe('?view=overview&filter=mine'))
-    expect(window.location.hash).toBe('#latest')
+  it('filters the current catalog by name, abbreviation, or code', async () => {
+    const searchableBoot = { ...boot, records: [{ ...record, fields: { ...record.fields, '简称': '华东' } }] }
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(searchableBoot) : json({ record }))
+    renderFolio(); await screen.findByText('华东集团')
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索客户集团' }), { target: { value: 'GRP-001' } })
+    expect(screen.getByText('华东集团')).toBeInTheDocument()
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索客户集团' }), { target: { value: '不存在' } })
+    expect(await screen.findByText('没有匹配的资料。')).toBeInTheDocument()
+  })
+  it('creates through catalog metadata and keeps a created record in the URL', async () => {
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => String(url).includes('/bootstrap') ? json(boot) : init?.method === 'POST' ? json({ record: { ...record, id: 'group-2', code: 'GRP-002', fields: { ...record.fields, '集团名称': '新集团' }, version: 1 } }) : json({ record }))
+    renderFolio(); await screen.findByText('华东集团')
+    fireEvent.click(screen.getByRole('button', { name: '新建客户集团' }))
+    fireEvent.change(screen.getByLabelText('集团名称'), { target: { value: '新集团' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存资料' }))
+    await waitFor(() => expect(window.location.search).toContain('record=group-2'))
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '编辑客户集团' })).not.toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '主体' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '主体' })).toHaveAttribute('aria-current', 'page'))
+  })
+  it('shows a real version-conflict response and sends the current version', async () => {
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => String(url).includes('/bootstrap') ? json(boot) : init?.method === 'PUT' ? json({ message: 'conflict' }, 409) : json({ record }))
+    renderFolio(); await screen.findByText('华东集团')
+    fireEvent.click(screen.getByRole('button', { name: '查看' }))
+    fireEvent.change(screen.getByLabelText('集团名称'), { target: { value: '已修改' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存资料' }))
+    expect(await screen.findByText('conflict')).toBeInTheDocument()
+    expect(vi.mocked(fetch)).toHaveBeenCalledWith('/trada/folio/api/records/groups/group-1', expect.objectContaining({ method: 'PUT' }))
+  })
+  it('uses the shared file control and uploads selected attachments', async () => {
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(boot) : String(url).includes('/attachments') ? json({ attachment: { fileToken: 'file-1', name: 'license.pdf' } }) : json({ record }))
+    renderFolio(); await screen.findByText('华东集团')
+    fireEvent.click(screen.getByRole('button', { name: '查看' }))
+    const input = screen.getByLabelText('营业执照')
+    fireEvent.change(input, { target: { files: [new File(['ok'], 'license.pdf', { type: 'application/pdf' })] } })
+    await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledWith('/trada/folio/api/attachments', expect.objectContaining({ method: 'POST' })))
+  })
+  it('submits an optional catalog select as null rather than an empty string', async () => {
+    renderFolio(); await screen.findByText('华东集团')
+    fireEvent.click(screen.getByRole('button', { name: '新建客户集团' }))
+    fireEvent.change(screen.getByLabelText('集团名称'), { target: { value: '空选项集团' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存资料' }))
+    await waitFor(() => {
+      const request = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith('/records/groups') && init?.method === 'POST')
+      expect(request).toBeTruthy()
+      expect(JSON.parse(String(request?.[1]?.body)).fields['资料状态']).toBeNull()
+    })
+  })
+  it('submits omitted membership dates as null', async () => {
+    const membershipCatalog = { key: 'memberships', label: '集团主体关系', nameField: '关系类型', fields: [{ name: '客户集团', type: 'link', target: 'groups', single: true, required: true }, { name: '主体', type: 'link', target: 'entities', single: true, required: true }, { name: '关系类型', type: 'select', options: ['客户'], required: true }, { name: '有效起日', type: 'date' }, { name: '有效止日', type: 'date' }] }
+    const membershipBoot = { ...boot, catalogs: [...boot.catalogs.filter((item) => item.key !== 'memberships'), membershipCatalog], records: [] }
+    window.history.replaceState(null, '', '/trada/folio/?view=memberships')
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => String(url).includes('/bootstrap') ? json(membershipBoot) : init?.method === 'POST' ? json({ record: { ...record, id: 'membership-1', kind: 'memberships', fields: {} } }) : json({ record }))
+    renderFolio(); await screen.findByRole('button', { name: '新建集团主体关系' })
+    fireEvent.click(screen.getByRole('button', { name: '新建集团主体关系' }))
+    fireEvent.click(screen.getByRole('button', { name: '保存资料' }))
+    await waitFor(() => {
+      const request = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith('/records/memberships') && init?.method === 'POST')
+      const fields = JSON.parse(String(request?.[1]?.body)).fields
+      expect(fields['有效起日']).toBeNull()
+      expect(fields['有效止日']).toBeNull()
+    })
+  })
+  it('submits an SKU quantity as a number', async () => {
+    const skuCatalog = { key: 'skus', label: '产品规格', nameField: '规格名称', fields: [{ name: '所属产品', type: 'link', target: 'products', single: true, required: true }, { name: '规格名称', type: 'text', required: true }, { name: '包装内数量', type: 'number' }] }
+    const skuBoot = { ...boot, catalogs: [...boot.catalogs.filter((item) => item.key !== 'skus'), skuCatalog], records: [] }
+    window.history.replaceState(null, '', '/trada/folio/?view=skus')
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => String(url).includes('/bootstrap') ? json(skuBoot) : init?.method === 'POST' ? json({ record: { ...record, id: 'sku-1', kind: 'skus', fields: {} } }) : json({ record }))
+    renderFolio(); await screen.findByRole('button', { name: '新建产品规格' })
+    fireEvent.click(screen.getByRole('button', { name: '新建产品规格' }))
+    const quantity = screen.getByLabelText('包装内数量')
+    fireEvent.change(quantity, { target: { value: '9' } })
+    fireEvent.change(quantity, { target: { value: '9.' } })
+    expect(quantity).toHaveValue('9.')
+    fireEvent.change(quantity, { target: { value: '9.5' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存资料' }))
+    await waitFor(() => {
+      const request = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith('/records/skus') && init?.method === 'POST')
+      expect(JSON.parse(String(request?.[1]?.body)).fields['包装内数量']).toBe(9.5)
+    })
+  })
+  it('keeps an invalid decimal in place and does not submit it', async () => {
+    const skuCatalog = { key: 'skus', label: '产品规格', nameField: '规格名称', fields: [{ name: '规格名称', type: 'text', required: true }, { name: '包装内数量', type: 'number' }] }
+    const sku = { id: 'sku-1', kind: 'skus', code: 'SKU-001', fields: { '规格名称': '500ml', '包装内数量': 12 }, version: 1, createdAt: '', updatedAt: '', syncStatus: 'synced', readonlyFields: [] }
+    const skuBoot = { ...boot, catalogs: [...boot.catalogs.filter((item) => item.key !== 'skus'), skuCatalog], records: [sku] }
+    window.history.replaceState(null, '', '/trada/folio/?view=skus&record=sku-1')
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(skuBoot) : json({ record: sku }))
+    renderFolio(); await screen.findByRole('dialog', { name: '编辑产品规格' })
+    fireEvent.change(screen.getByLabelText('包装内数量'), { target: { value: '9..5' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存资料' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('请输入有效数字。')
+    expect(screen.getByLabelText('包装内数量')).toHaveValue('9..5')
+    expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
+  })
+  it('asks before discarding a dirty edit when switching catalog views', async () => {
+    renderFolio(); await screen.findByText('华东集团')
+    fireEvent.click(screen.getByRole('button', { name: '查看' }))
+    fireEvent.change(screen.getByLabelText('集团名称'), { target: { value: '未保存集团' } })
+    fireEvent.click(screen.getByRole('button', { name: '主体' }))
+    expect(await screen.findByRole('dialog', { name: '放弃未保存修改' })).toBeInTheDocument()
+  })
+  it('shows the backend sync failure instead of a completed-success message', async () => {
+    const failed = { ...boot.sync, lastRun: { status: 'failed', finishedAt: '2026-09-13T00:00:00.000Z', error: '飞书连接失败' } }
+    let bootstrapCount = 0
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => String(url).includes('/bootstrap') ? json(++bootstrapCount === 1 ? boot : { ...boot, sync: failed }) : String(url).includes('/sync/run') && init?.method === 'POST' ? json(failed) : json({ record }))
+    renderFolio(); await screen.findByText('华东集团')
+    fireEvent.click(screen.getByRole('button', { name: '同步' }))
+    expect(await screen.findByText('同步失败：飞书连接失败')).toBeInTheDocument()
+  })
+  it('refreshes synced records and assigned codes from bootstrap without changing the URL', async () => {
+    const syncedRecord = { ...record, code: 'GRP-009', fields: { ...record.fields, '集团名称': '同步后集团' }, version: 2 }
+    const synced = { ...boot.sync, lastRun: { status: 'completed', finishedAt: '2026-09-13T00:00:00.000Z', error: null } }
+    let bootstrapCount = 0
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(++bootstrapCount === 1 ? boot : { ...boot, records: [syncedRecord], sync: synced }) : String(url).includes('/sync/run') ? json(synced) : json({ record }))
+    renderFolio(); await screen.findByText('华东集团')
+    fireEvent.click(screen.getByRole('button', { name: '同步' }))
+    expect(await screen.findByText('同步后集团')).toBeInTheDocument()
+    expect(screen.getByText('GRP-009')).toBeInTheDocument()
+    expect(window.location.search).toBe('?view=groups')
+    expect(bootstrapCount).toBe(2)
+  })
+  it('preserves an edit started while a sync refresh is still loading', async () => {
+    const synced = { ...boot.sync, lastRun: { status: 'completed', finishedAt: '2026-09-13T00:00:00.000Z', error: null } }
+    const refreshedRecord = { ...record, code: 'GRP-009', fields: { ...record.fields, '集团名称': '同步后集团' }, version: 2 }
+    let bootstrapCount = 0
+    let resolveRefresh: (response: Response) => void = () => undefined
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).includes('/bootstrap')) return ++bootstrapCount === 1 ? json(boot) : new Promise<Response>((resolve) => { resolveRefresh = resolve })
+      if (String(url).includes('/sync/run')) return json(synced)
+      if (init?.method === 'PUT') return json({ record: { ...record, fields: { ...record.fields, '集团名称': '手工修改' } } })
+      return json({ record })
+    })
+    renderFolio(); await screen.findByText('华东集团')
+    fireEvent.click(screen.getByRole('button', { name: '同步' }))
+    await waitFor(() => expect(bootstrapCount).toBe(2))
+    fireEvent.click(screen.getByRole('button', { name: '查看' }))
+    fireEvent.change(await screen.findByLabelText('集团名称'), { target: { value: '手工修改' } })
+    resolveRefresh(json({ ...boot, records: [refreshedRecord], sync: synced }))
+    await waitFor(() => expect(screen.getByLabelText('集团名称')).toHaveValue('手工修改'))
+    fireEvent.click(screen.getByRole('button', { name: '保存资料' }))
+    await waitFor(() => {
+      const request = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === 'PUT')
+      expect(JSON.parse(String(request?.[1]?.body)).fields['集团名称']).toBe('手工修改')
+    })
+  })
+  it('shows a failed logout retry in the workspace', async () => {
+    let attempts = 0
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(boot) : String(url).includes('/auth/logout') ? (attempts += 1, json({ message: '退出失败' }, 500)) : json({ record }))
+    renderFolio(); await screen.findByText('华东集团')
+    fireEvent.click(screen.getByRole('button', { name: '退出到登录页' }))
+    const retry = await screen.findByRole('button', { name: '重试退出' })
+    expect(retry.closest('.workspace')).not.toBeNull()
+    fireEvent.click(retry)
+    await waitFor(() => expect(attempts).toBe(2))
+  })
+  it('loads revision history on demand using the repository response shape', async () => {
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(boot) : String(url).includes('/history') ? json({ revisions: [{ recordId: 'group-1', version: 2, fields: record.fields, externalId: null, source: 'manual', actorAuthUserId: 'u1', createdAt: '2026-09-13T00:00:00.000Z' }] }) : json({ record }))
+    renderFolio(); await screen.findByText('华东集团')
+    fireEvent.click(screen.getByRole('button', { name: '查看' }))
+    fireEvent.click(screen.getByRole('button', { name: '修改记录' }))
+    expect(await screen.findByText(/版本 2 · 管理员 ·/)).toBeInTheDocument()
+    expect(screen.queryByText('u1')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '查看内容' }))
+    expect(screen.getAllByText('集团名称').length).toBeGreaterThan(1)
+    expect(screen.getAllByText('华东集团').length).toBeGreaterThan(1)
+  })
+  it('shows field differences before confirming an uncertain external creation', async () => {
+    const uncertain = { record, candidates: [{ externalId: 'feishu-1', code: 'FS-001', fields: { ...record.fields, '集团名称': '飞书华东集团', '资料状态': '停用' } }] }
+    const uncertainBoot = { ...boot, sync: { ...boot.sync, counts: { ...boot.sync.counts, uncertain: 1 }, uncertainRecords: [uncertain] } }
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => String(url).includes('/bootstrap') ? json(uncertainBoot) : String(url).includes('/sync/uncertain/group-1/resolve') && init?.method === 'POST' ? json({ record }) : json({ record }))
+    renderFolio(); await screen.findByText('待核对新增')
+    fireEvent.click(screen.getByRole('button', { name: '核对新增结果' }))
+    expect(await screen.findByText('确认所选飞书记录就是这条资料，并采用其当前内容。')).toBeInTheDocument()
+    expect(screen.getByText('集团名称：华东集团 → 飞书华东集团；资料状态：使用中 → 停用')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '确认关联此记录' }))
+    await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledWith('/trada/folio/api/sync/uncertain/group-1/resolve', expect.objectContaining({ method: 'POST', body: JSON.stringify({ version: 1, externalId: 'feishu-1' }) })))
+  })
+  it('shows projection values and resolves a source conflict with all CAS versions', async () => {
+    const projection = { configured: true, running: false, lastRun: { id: 'job-1', status: 'failed', error: '来源资料已变化', createdAt: '2026-09-13T00:00:00.000Z', finishedAt: '2026-09-13T00:01:00.000Z' }, conflicts: [{ sourceSystem: 'formdesk', sourceTable: 'customers', sourceRecordId: 'customer-1', fieldName: 'name', expected: '原客户', current: '来源客户', desired: 'Folio客户', reason: '来源资料已变化', version: 3, baselineVersion: 5, recordId: 'group-1', recordKind: 'groups', recordVersion: 7, createdAt: '2026-09-13T00:01:00.000Z' }] }
+    const projectionBoot = { ...boot, sync: { ...boot.sync, projection } }
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => String(url).includes('/bootstrap') ? json(projectionBoot) : String(url).includes('/projection/conflicts/resolve') && init?.method === 'POST' ? json({ result: { recordId: 'group-1', recordVersion: 7, choice: 'folio' } }) : String(url).includes('/projection/conflicts') ? json({ conflicts: projection.conflicts }) : String(url).endsWith('/projection') ? json(projection) : json({ record }))
+    renderFolio(); await screen.findByRole('button', { name: '采用 Folio' })
+    expect(screen.getByRole('region', { name: '应用同步' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '采用 Folio' }))
+    await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledWith('/trada/folio/api/projection/conflicts/resolve', expect.objectContaining({ method: 'POST', body: JSON.stringify({ sourceSystem: 'formdesk', sourceTable: 'customers', sourceRecordId: 'customer-1', fieldName: 'name', version: 3, baselineVersion: 5, recordVersion: 7, choice: 'folio' }) })))
+  })
+  it('keeps Stoka-used SKU packaging fields read-only', async () => {
+    const skuCatalog = { key: 'skus', label: '产品规格', nameField: '规格名称', fields: [{ name: '规格名称', type: 'text', required: true }, { name: '包装单位', type: 'text' }, { name: '包装内数量', type: 'number' }, { name: '计量单位', type: 'text' }, { name: '每包装净重（kg）', type: 'number' }] }
+    const sku = { id: 'sku-1', kind: 'skus', code: 'SKU-001', fields: { '规格名称': '500ml', '包装单位': '箱', '包装内数量': 12, '计量单位': '瓶', '每包装净重（kg）': 6 }, version: 1, createdAt: '', updatedAt: '', syncStatus: 'synced', readonlyFields: ['包装单位', '包装内数量', '计量单位', '每包装净重（kg）'] }
+    const skuBoot = { ...boot, catalogs: [...boot.catalogs.filter((item) => item.key !== 'skus'), skuCatalog], records: [sku] }
+    window.history.replaceState(null, '', '/trada/folio/?view=skus&record=sku-1')
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(skuBoot) : json({ record: sku }))
+    renderFolio()
+    expect(await screen.findByText('该规格已用于 Stoka，调整包装请新增规格。')).toBeInTheDocument()
+    expect(screen.getByLabelText('包装单位')).toBeDisabled()
+    expect(screen.getByLabelText('包装内数量')).toBeDisabled()
+  })
+  it('uses the target catalog name for linked values in the table and editor', async () => {
+    const productCatalog = { key: 'products', label: '产品', nameField: '产品名称', fields: [{ name: '产品名称', type: 'text', required: true }] }
+    const skuCatalog = { key: 'skus', label: '产品规格', nameField: '规格名称', fields: [{ name: '所属产品', type: 'link', target: 'products', single: true, required: true }, { name: '规格名称', type: 'text', required: true }] }
+    const product = { id: 'product-1', kind: 'products', code: 'PRD-001', fields: { '产品名称': 'QA Folio 产品名称' }, version: 1, createdAt: '', updatedAt: '', syncStatus: 'synced', readonlyFields: [] }
+    const sku = { id: 'sku-1', kind: 'skus', code: 'SKU-001', fields: { '所属产品': ['product-1'], '规格名称': '500ml' }, version: 1, createdAt: '', updatedAt: '', syncStatus: 'synced', readonlyFields: [] }
+    const skuBoot = { ...boot, catalogs: [...boot.catalogs.filter((item) => item.key !== 'products' && item.key !== 'skus'), productCatalog, skuCatalog], records: [product, sku] }
+    window.history.replaceState(null, '', '/trada/folio/?view=skus&record=sku-1')
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(skuBoot) : json({ record: sku }))
+    renderFolio()
+    expect(await screen.findByText('PRD-001 QA Folio 产品名称')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '查看' }))
+    expect(await screen.findByRole('combobox', { name: '选择所属产品' })).toHaveTextContent('PRD-001 QA Folio 产品名称')
+  })
+  it('passes sourceKind to locate the correct SKU when source records share an id', async () => {
+    const sku = { id: 'sku-1', kind: 'skus', code: 'SKU-001', fields: { '规格名称': '500ml' }, version: 1, createdAt: '', updatedAt: '', syncStatus: 'synced', readonlyFields: [] }
+    window.history.replaceState(null, '', '/trada/folio/?sourceApp=stoka&sourceTable=products&sourceId=shared-id&sourceKind=skus')
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(boot) : String(url).includes('/source?') ? json({ record: sku, managedFields: [] }) : json({ record }))
+    renderFolio()
+    expect(await screen.findByRole('dialog', { name: '编辑产品规格' })).toBeInTheDocument()
+    expect(vi.mocked(fetch)).toHaveBeenCalledWith('/trada/folio/api/source?app=stoka&table=products&id=shared-id&kind=skus', expect.objectContaining({ credentials: 'include' }))
+    expect(window.location.search).toContain('view=skus&record=sku-1')
+  })
+  it('enters the shared session-expired gate when an authenticated API request returns 401', async () => {
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => String(url).includes('/bootstrap') ? json(boot) : init?.method === 'PUT' ? json({ message: '登录已失效' }, 401) : json({ record }))
+    renderFolio(); await screen.findByText('华东集团')
+    fireEvent.click(screen.getByRole('button', { name: '查看' }))
+    fireEvent.change(screen.getByLabelText('集团名称'), { target: { value: '会话失效' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存资料' }))
+    expect(await screen.findByRole('dialog', { name: '登录已过期' })).toBeInTheDocument()
+  })
+  it('keeps the session-expired hard gate in embedded mode', async () => {
+    window.history.replaceState(null, '', '/trada/folio/?view=groups&embed=1')
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => String(url).includes('/bootstrap') ? json(boot) : init?.method === 'PUT' ? json({ message: '登录已失效' }, 401) : json({ record }))
+    renderFolio(); await screen.findByText('华东集团')
+    fireEvent.click(screen.getByRole('button', { name: '查看' }))
+    fireEvent.change(screen.getByLabelText('集团名称'), { target: { value: '嵌入会话失效' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存资料' }))
+    expect(await screen.findByRole('dialog', { name: '登录已过期' })).toBeInTheDocument()
   })
 })

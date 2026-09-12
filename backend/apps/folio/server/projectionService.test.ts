@@ -1,0 +1,226 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { normalizeFields } from './catalog.js'
+import { loadProjectionConfig, prepareProjectionService, type BaselineInput, type ProjectionConfig } from './projectionService.js'
+import { createRepository } from './repository.js'
+
+const config: ProjectionConfig = { formdesk: { baseUrl: 'http://127.0.0.1:9999', token: 'synthetic-only' } }
+const response = (fields: Record<string, unknown>, status = 200) => new Response(JSON.stringify(status === 200 ? { app: 'formdesk', collection: 'customers', sourceId: 'source-1', fields } : { message: 'synthetic error' }), { status, headers: { 'content-type': 'application/json' } })
+const group = (name: string) => normalizeFields('groups', { 集团名称: name, 资料状态: '使用中' })
+
+type Fixture = ReturnType<typeof setup>
+const fixtures: Fixture[] = []
+afterEach(() => { for (const fixture of fixtures.splice(0)) { fixture.service.close(); fixture.repository.close(); rmSync(fixture.directory, { recursive: true, force: true }) } })
+
+function setup(fetcher: typeof fetch) {
+  const directory = mkdtempSync(join(tmpdir(), 'folio-projection-test-'))
+  const sqlitePath = join(directory, 'folio.sqlite')
+  const repository = createRepository(sqlitePath)
+  const record = repository.upsertSyncRecord({ kind: 'groups', externalId: 'rec_group_1', fields: group('旧名'), baseline: group('旧名'), actorAuthUserId: 'system:feishu' })
+  repository.registerSourceMapping({ kind: 'groups', sourceSystem: 'formdesk', sourceTable: 'customers', sourceRecordId: 'source-1', recordId: record.id, externalId: 'rec_group_1' })
+  const service = prepareProjectionService(sqlitePath, repository, config, fetcher)
+  const baseline: BaselineInput = { sourceSystem: 'formdesk', sourceTable: 'customers', sourceRecordId: 'source-1', fields: { name: '旧名', shortName: '' }, fieldBindings: { name: { recordId: record.id, fieldName: '集团名称' } } }
+  const fixture = { directory, sqlitePath, repository, service, record, baseline }
+  fixtures.push(fixture)
+  return fixture
+}
+function edit(fixture: Fixture, name: string) {
+  const current = fixture.repository.getSyncRecord('groups', fixture.record.id)
+  fixture.repository.updateRecord({ kind: 'groups', id: current.id, fields: group(name), expectedVersion: current.version, actorAuthUserId: 'admin' })
+}
+function storedBaseline(sqlitePath: string) {
+  const db = new DatabaseSync(sqlitePath)
+  try { const row = db.prepare('select fields_json from folio_projection_baselines').get() as { fields_json: string }; return JSON.parse(row.fields_json) as Record<string, unknown> }
+  finally { db.close() }
+}
+function storedResolutionAudit(sqlitePath: string) {
+  const db = new DatabaseSync(sqlitePath)
+  try { return db.prepare('select actor_auth_user_id,choice from folio_projection_conflict_audit').all() }
+  finally { db.close() }
+}
+
+describe('Folio application projections', () => {
+  it('initializes once and patches only a bound changed field after compare-and-swap', async () => {
+    let remote = '旧名'; const writes: Array<Record<string, unknown>> = []
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method === 'PUT') { const body = JSON.parse(String(init.body)) as Record<string, unknown>; writes.push(body); remote = String((body.fields as Record<string, unknown>).name); return response({ name: remote, shortName: '' }) }
+      return response({ name: remote, shortName: '' })
+    })
+    const fixture = setup(fetcher)
+    expect(fixture.service.registerBaseline(fixture.baseline)).toEqual({ created: true })
+    expect(fixture.service.getManagedFields('formdesk', 'customers', 'source-1')).toEqual(['name'])
+    expect(fixture.service.getManagedFields('formdesk', 'customers', 'unknown')).toEqual([])
+    expect(fixture.service.registerBaseline({ ...fixture.baseline, fields: { name: '不可覆盖', shortName: '' } })).toEqual({ created: false })
+    edit(fixture, '新名')
+    expect(await fixture.service.run()).toMatchObject({ status: 'succeeded', updated: 1 })
+    expect(writes).toEqual([{ app: 'formdesk', folioRecordId: fixture.record.id, fieldRecords: { name: fixture.record.id }, expected: { name: '旧名' }, fields: { name: '新名' } }])
+    expect(storedBaseline(fixture.sqlitePath)).toEqual({ name: '新名', shortName: '' })
+    expect(fetcher.mock.calls.every(([, init]) => new Headers(init?.headers).get('x-folio-service-token') === 'synthetic-only')).toBe(true)
+  })
+
+  it('persists source drift as a conflict and never writes over it', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => response({ name: '来源新名', shortName: '' }))
+    const fixture = setup(fetcher)
+    fixture.service.registerBaseline(fixture.baseline); edit(fixture, 'Folio新名')
+    expect(await fixture.service.run()).toMatchObject({ status: 'failed', conflicts: 1 })
+    expect(fixture.service.status().conflicts).toMatchObject([{ fieldName: 'name', expected: '旧名', current: '来源新名', desired: 'Folio新名' }])
+    expect(fetcher.mock.calls.every(([, init]) => init?.method !== 'PUT')).toBe(true)
+    expect(storedBaseline(fixture.sqlitePath).name).toBe('旧名')
+  })
+
+  it('checks source drift even when Folio has no local delta', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => response({ name: '来源新名', shortName: '' }))
+    const fixture = setup(fetcher)
+    fixture.service.registerBaseline(fixture.baseline)
+    expect(await fixture.service.run()).toMatchObject({ status: 'failed', conflicts: 1, updated: 0 })
+    const conflict = fixture.service.status().conflicts[0]!
+    expect(conflict).toMatchObject({ expected: '旧名', current: '来源新名', desired: '旧名', reason: '来源资料已变化' })
+    await fixture.service.run()
+    expect(fixture.service.status().conflicts[0]?.version).toBe(conflict.version)
+    expect(fetcher.mock.calls.every(([, init]) => init?.method !== 'PUT')).toBe(true)
+  })
+
+  it('resolves a conflict with the Folio value after fresh source and version CAS checks', async () => {
+    let remote = '来源新名'; const writes: Array<Record<string, unknown>> = []
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method === 'PUT') { const body = JSON.parse(String(init.body)) as Record<string, unknown>; writes.push(body); remote = String((body.fields as Record<string, unknown>).name) }
+      return response({ name: remote, shortName: '' })
+    })
+    const fixture = setup(fetcher)
+    fixture.service.registerBaseline(fixture.baseline); edit(fixture, 'Folio新名')
+    await fixture.service.run()
+    const conflict = fixture.service.status().conflicts[0]!
+    await expect(fixture.service.resolveConflict({ sourceSystem: conflict.sourceSystem, sourceTable: conflict.sourceTable, sourceRecordId: conflict.sourceRecordId, fieldName: conflict.fieldName, version: conflict.version, baselineVersion: conflict.baselineVersion, recordVersion: conflict.recordVersion, choice: 'folio', actorAuthUserId: 'admin' })).resolves.toMatchObject({ recordId: fixture.record.id, recordVersion: conflict.recordVersion, choice: 'folio' })
+    expect(writes).toEqual([{ app: 'formdesk', folioRecordId: fixture.record.id, fieldRecords: { name: fixture.record.id }, expected: { name: '来源新名' }, fields: { name: 'Folio新名' } }])
+    expect(fixture.service.status().conflicts).toEqual([])
+    expect(storedBaseline(fixture.sqlitePath).name).toBe('Folio新名')
+    expect(storedResolutionAudit(fixture.sqlitePath)).toEqual([{ actor_auth_user_id: 'admin', choice: 'folio' }])
+  })
+
+  it('resolves a conflict with the source value through the repository and marks it pending', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => response({ name: '来源新名', shortName: '' }))
+    const fixture = setup(fetcher)
+    fixture.service.registerBaseline(fixture.baseline); edit(fixture, 'Folio新名')
+    await fixture.service.run()
+    const conflict = fixture.service.status().conflicts[0]!
+    const result = await fixture.service.resolveConflict({ sourceSystem: conflict.sourceSystem, sourceTable: conflict.sourceTable, sourceRecordId: conflict.sourceRecordId, fieldName: conflict.fieldName, version: conflict.version, baselineVersion: conflict.baselineVersion, recordVersion: conflict.recordVersion, choice: 'source', actorAuthUserId: 'admin' })
+    expect(result).toMatchObject({ recordId: fixture.record.id, recordVersion: conflict.recordVersion + 1, choice: 'source' })
+    expect(fixture.repository.getSyncRecord('groups', fixture.record.id)).toMatchObject({ syncStatus: 'pending', fields: { '集团名称': '来源新名' } })
+    expect(fixture.service.status().conflicts).toEqual([])
+    expect(storedBaseline(fixture.sqlitePath).name).toBe('来源新名')
+    expect(fetcher.mock.calls.every(([, init]) => init?.method !== 'PUT')).toBe(true)
+  })
+
+  it('rejects a source resolution made against an obsolete Folio version', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => response({ name: '来源新名', shortName: '' }))
+    const fixture = setup(fetcher)
+    fixture.service.registerBaseline(fixture.baseline); edit(fixture, 'Folio新名')
+    await fixture.service.run()
+    const conflict = fixture.service.status().conflicts[0]!
+    edit(fixture, '之后的本地修改')
+    await expect(fixture.service.resolveConflict({ sourceSystem: conflict.sourceSystem, sourceTable: conflict.sourceTable, sourceRecordId: conflict.sourceRecordId, fieldName: conflict.fieldName, version: conflict.version, baselineVersion: conflict.baselineVersion, recordVersion: conflict.recordVersion, choice: 'source', actorAuthUserId: 'admin' })).rejects.toMatchObject({ status: 409 })
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    expect(fixture.service.status().conflicts).toHaveLength(1)
+  })
+
+  it('rejects a manual resolution while a scheduled projection owns the baseline', async () => {
+    let release!: () => void; let entered!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const sawRead = new Promise<void>((resolve) => { entered = resolve })
+    const fetcher = vi.fn<typeof fetch>(async () => { entered(); await gate; return response({ name: '旧名', shortName: '' }) })
+    const fixture = setup(fetcher)
+    fixture.service.registerBaseline(fixture.baseline)
+    const running = fixture.service.run()
+    await sawRead
+    expect(() => fixture.service.resolveConflict({ sourceSystem: 'formdesk', sourceTable: 'customers', sourceRecordId: 'source-1', fieldName: 'name', version: 1, baselineVersion: 1, recordVersion: fixture.record.version, choice: 'source', actorAuthUserId: 'admin' })).toThrow('投影正在执行')
+    release()
+    await running
+  })
+
+  it('waits for a manual resolution before starting the next scheduled projection', async () => {
+    const remote = '来源新名'; let block = false; let release!: () => void; let entered!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const sawRead = new Promise<void>((resolve) => { entered = resolve })
+    const fetcher = vi.fn<typeof fetch>(async () => { if (block) { entered(); await gate } return response({ name: remote, shortName: '' }) })
+    const fixture = setup(fetcher)
+    fixture.service.registerBaseline(fixture.baseline); edit(fixture, 'Folio新名')
+    await fixture.service.run()
+    const conflict = fixture.service.status().conflicts[0]!
+    block = true
+    const resolving = fixture.service.resolveConflict({ sourceSystem: conflict.sourceSystem, sourceTable: conflict.sourceTable, sourceRecordId: conflict.sourceRecordId, fieldName: conflict.fieldName, version: conflict.version, baselineVersion: conflict.baselineVersion, recordVersion: conflict.recordVersion, choice: 'source', actorAuthUserId: 'admin' })
+    await sawRead
+    const queued = fixture.service.run()
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    release()
+    await resolving
+    await queued
+    expect(fetcher).toHaveBeenCalledTimes(3)
+  })
+
+  it('recovers a lost PUT response when GET confirms the desired value', async () => {
+    let remote = '旧名'; let writes = 0
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method === 'PUT') { remote = '新名'; writes++; throw new TypeError('synthetic connection lost') }
+      return response({ name: remote, shortName: '' })
+    })
+    const fixture = setup(fetcher)
+    fixture.service.registerBaseline(fixture.baseline); edit(fixture, '新名')
+    expect(await fixture.service.run()).toMatchObject({ status: 'succeeded', updated: 1 })
+    expect(await fixture.service.run()).toMatchObject({ status: 'succeeded', updated: 0 })
+    expect(writes).toBe(1)
+    expect(storedBaseline(fixture.sqlitePath).name).toBe('新名')
+  })
+
+  it('does not send unknown null to a text-only destination', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => response({ name: '旧名', shortName: '' }))
+    const fixture = setup(fetcher)
+    const binding = { ...fixture.baseline, fieldBindings: { shortName: { recordId: fixture.record.id, fieldName: '简称' } } }
+    fixture.service.registerBaseline(binding)
+    expect(await fixture.service.run()).toMatchObject({ status: 'failed', conflicts: 1 })
+    expect(fetcher.mock.calls.every(([, init]) => init?.method !== 'PUT')).toBe(true)
+    expect(storedBaseline(fixture.sqlitePath).shortName).toBe('')
+  })
+
+  it('keeps a failed authentication visible without changing the baseline', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => response({}, 401))
+    const fixture = setup(fetcher)
+    fixture.service.registerBaseline(fixture.baseline); edit(fixture, '新名')
+    expect(await fixture.service.run()).toMatchObject({ status: 'failed', errors: 1 })
+    expect(fixture.service.status().lastRun?.status).toBe('failed')
+    expect(fixture.service.status().lastRun?.error).toBe('应用资料同步失败，请重试')
+    expect(storedBaseline(fixture.sqlitePath).name).toBe('旧名')
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not send a stale Folio value when the record changes during source verification', async () => {
+    let release!: () => void; let entered!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const sawRead = new Promise<void>((resolve) => { entered = resolve })
+    const fetcher = vi.fn<typeof fetch>(async () => { entered(); await gate; return response({ name: '旧名', shortName: '' }) })
+    const fixture = setup(fetcher)
+    fixture.service.registerBaseline(fixture.baseline); edit(fixture, '第一版')
+    const running = fixture.service.run()
+    await sawRead
+    edit(fixture, '第二版')
+    release()
+    expect(await running).toMatchObject({ status: 'failed', errors: 1 })
+    expect(fetcher.mock.calls.every(([, init]) => init?.method !== 'PUT')).toBe(true)
+    expect(storedBaseline(fixture.sqlitePath).name).toBe('旧名')
+  })
+
+  it('requires an absolute configuration path and non-placeholder token in production', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'folio-projection-config-'))
+    const path = join(directory, 'projection.json')
+    try {
+      writeFileSync(path, JSON.stringify({ formdesk: { baseUrl: 'https://formdesk.example.test', token: 'test-token-is-not-allowed-in-production' } }))
+      expect(() => loadProjectionConfig({ NODE_ENV: 'production', FOLIO_PROJECTION_CONFIG_PATH: path })).toThrow('Folio 投影配置无效')
+      expect(() => loadProjectionConfig({ NODE_ENV: 'production', FOLIO_PROJECTION_CONFIG_PATH: 'projection.json' })).toThrow('绝对路径')
+      writeFileSync(path, JSON.stringify({ formdesk: { baseUrl: 'https://formdesk.example.test', token: 'production-only-projection-token-0123456789' } }))
+      expect(loadProjectionConfig({ NODE_ENV: 'production', FOLIO_PROJECTION_CONFIG_PATH: path })).toEqual({ formdesk: { baseUrl: 'https://formdesk.example.test', token: 'production-only-projection-token-0123456789' } })
+    } finally { rmSync(directory, { recursive: true, force: true }) }
+  })
+})
