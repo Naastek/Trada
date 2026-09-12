@@ -2896,6 +2896,7 @@ schema_migrations
 '
       else
         printf 'lock-session-start\n' >> "$state/log"
+        printf '%s\n' "$$" > "$state/lock-session-pid"
         if [[ "\${TRADA_TEST_LOCK_EXIT_ALWAYS:-}" == 1 ]] ||
            [[ "\${TRADA_TEST_LOCK_EXIT_ONCE:-}" == 1 && ! -e "$state/lock-session-exited-once" ]]; then
           : > "$state/lock-session-exited-once"
@@ -2910,6 +2911,7 @@ schema_migrations
           printf 'TRADA_DEPLOY_RUNNING_JOB_CONFLICT restore=1 backup=1\n'
           exit 76
         fi
+        if [[ "\${TRADA_TEST_LOCK_READY_DELAY:-}" == 1 ]]; then sleep 0.5; fi
         printf 'TRADA_DEPLOY_LOCK_READY\n'
         while IFS= read -r line; do
           if [[ "$line" == *trada_deploy_lock_heartbeat* ]]; then
@@ -2988,8 +2990,8 @@ exec /bin/rm "$@"
   }
 }
 
-function runRemote(fixture, failAt = '', extraEnv = {}) {
-  return spawnSync('bash', ['trada/tooling/scripts/ops/deploy-production-remote.sh', ...fixture.args], {
+function runRemote(fixture, failAt = '', extraEnv = {}, script = 'trada/tooling/scripts/ops/deploy-production-remote.sh') {
+  return spawnSync('bash', [script, ...fixture.args], {
     cwd: process.cwd(),
     encoding: 'utf8',
     env: {
@@ -3474,6 +3476,55 @@ test('deployment lock watchdog heartbeats throughout a long backup phase', async
     const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
     assert.match(log, /lock-heartbeat-query/, result.stderr || result.stdout)
     assert.match(log, /lock-heartbeat:TRADA_DEPLOY_LOCK_HEARTBEAT_WATCHDOG_/, result.stderr || result.stdout)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('live Stoka lock session survives a denied kill -0 probe while READY and heartbeats still prove ownership', async () => {
+  const fixture = await deployFixture()
+  try {
+    const bashEnv = path.join(fixture.root, 'deny-lock-kill-zero.bashenv')
+    await writeFile(bashEnv, `kill() {
+  if [[ "\${TRADA_TEST_LOCK_KILL_EPERM:-}" == 1 && "\${1:-}" == -0 && -r "$TRADA_TEST_STATE/lock-session-pid" ]]; then
+    IFS= read -r lock_session_pid < "$TRADA_TEST_STATE/lock-session-pid"
+    if [[ "\${2:-}" == "$lock_session_pid" ]]; then
+      lock_session_state="$(ps -o stat= -p "$lock_session_pid" 2>/dev/null)" || lock_session_state=""
+      if [[ "$lock_session_state" =~ ^[[:space:]]*[RSDTtIW] ]]; then
+        printf 'lock-kill-zero-denied-alive:%s\\n' "$2" >> "$TRADA_TEST_STATE/log"
+        return 1
+      fi
+    fi
+  fi
+  builtin kill "$@"
+}
+`)
+    const env = { BASH_ENV: bashEnv, TRADA_TEST_LOCK_KILL_EPERM: '1', TRADA_TEST_LOCK_READY_DELAY: '1' }
+    const remote = await readFile(remoteUrl, 'utf8')
+    const currentProbe = 'if [[ -n "$stoka_lock_pid" ]] && ! stoka_lock_session_alive "$stoka_lock_pid"; then'
+    assert.ok(remote.includes(currentProbe), 'lock marker wait must use the shared process-state probe')
+    const legacyScript = path.join(fixture.root, 'legacy-kill-zero-remote.sh')
+    await writeFile(legacyScript, remote.replace(currentProbe, 'if [[ -n "$stoka_lock_pid" ]] && ! kill -0 "$stoka_lock_pid" 2>/dev/null; then'))
+
+    const legacyFixture = await deployFixture()
+    try {
+      const before = await liveSnapshot(legacyFixture)
+      const legacy = runRemote(legacyFixture, '', env, legacyScript)
+      assert.notEqual(legacy.status, 0, 'legacy kill -0 probe must fail under simulated EPERM')
+      assert.deepEqual(await liveSnapshot(legacyFixture), before)
+      const legacyLog = await readFile(path.join(legacyFixture.state, 'log'), 'utf8')
+      assert.match(legacyLog, /lock-kill-zero-denied-alive:/)
+      assert.equal(legacyLog.match(/lock-session-start/g)?.length, 2, legacyLog)
+    } finally {
+      await rm(legacyFixture.root, { recursive: true, force: true })
+    }
+
+    const result = runRemote(fixture, '', env)
+    assert.equal(result.status, 0, result.stderr)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.match(log, /lock-session-start/)
+    assert.match(log, /lock-heartbeat:/)
+    assert.doesNotMatch(log, /lock-kill-zero-denied-alive:/)
   } finally {
     await rm(fixture.root, { recursive: true, force: true })
   }

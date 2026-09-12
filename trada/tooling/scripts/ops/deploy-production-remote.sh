@@ -195,6 +195,15 @@ checkpoint() {
   fi
 }
 
+stoka_lock_session_alive() {
+  # sudo can change the child's UID while it is alive, making kill -0 return EPERM.
+  # Process state only guards early exits; READY and heartbeat ACK prove the lock.
+  local pid="$1" state
+  [[ "$pid" =~ ^[1-9][0-9]*$ ]] || return 1
+  state="$(ps -o stat= -p "$pid" 2>/dev/null)" || return 1
+  [[ "$state" != *$'\n'* && "$state" =~ ^[[:space:]]*[RSDTtIW] ]]
+}
+
 wait_for_lock_marker() {
   local marker="$1"
   for ((attempt = 1; attempt <= 100; attempt += 1)); do
@@ -202,7 +211,7 @@ wait_for_lock_marker() {
       || { [[ -r "$stoka_lock_error" ]] && grep -Fqx -- "$marker" "$stoka_lock_error"; }; then
       return 0
     fi
-    if [[ -n "$stoka_lock_pid" ]] && ! kill -0 "$stoka_lock_pid" 2>/dev/null; then
+    if [[ -n "$stoka_lock_pid" ]] && ! stoka_lock_session_alive "$stoka_lock_pid"; then
       [[ ! -s "$stoka_lock_output" ]] || sed 's/^/Stoka lock stdout: /' "$stoka_lock_output" >&2
       [[ ! -s "$stoka_lock_error" ]] || cat "$stoka_lock_error" >&2
       if grep -Fq 'TRADA_DEPLOY_RUNNING_JOB_CONFLICT' "$stoka_lock_output" "$stoka_lock_error" 2>/dev/null; then
@@ -248,7 +257,7 @@ start_stoka_lock_watchdog() {
       watchdog_iteration=$((watchdog_iteration + 1))
       marker="TRADA_DEPLOY_LOCK_HEARTBEAT_WATCHDOG_${main_pid}_$watchdog_iteration"
       failure=""
-      if ! kill -0 "$lock_pid" 2>/dev/null; then
+      if ! stoka_lock_session_alive "$lock_pid"; then
         failure='Stoka deployment lock PostgreSQL session exited during watchdog monitoring.'
       elif ! printf '%s\n' \
         'select 1 as trada_deploy_lock_heartbeat;' \
@@ -273,7 +282,7 @@ stoka_lock_guard_failed() {
   [[ "$stoka_locks_acquired" == 1 ]] || return 0
   [[ ! -s "$stoka_lock_watchdog_failure" ]] || return 0
   [[ -n "$stoka_lock_watchdog_pid" ]] && kill -0 "$stoka_lock_watchdog_pid" 2>/dev/null || return 0
-  [[ -n "$stoka_lock_pid" ]] && kill -0 "$stoka_lock_pid" 2>/dev/null || return 0
+  [[ -n "$stoka_lock_pid" ]] && stoka_lock_session_alive "$stoka_lock_pid" || return 0
   return 1
 }
 
@@ -342,19 +351,19 @@ release_stoka_deploy_locks() {
   fi
 
   if [[ -n "$stoka_lock_pid" ]]; then
-    kill -0 "$stoka_lock_pid" 2>/dev/null && session_was_alive=1
+    stoka_lock_session_alive "$stoka_lock_pid" && session_was_alive=1
     for ((attempt = 1; attempt <= 50; attempt += 1)); do
-      kill -0 "$stoka_lock_pid" 2>/dev/null || break
+      stoka_lock_session_alive "$stoka_lock_pid" || break
       sleep 0.1
     done
-    if kill -0 "$stoka_lock_pid" 2>/dev/null; then
+    if stoka_lock_session_alive "$stoka_lock_pid"; then
       kill -TERM "$stoka_lock_pid" 2>/dev/null || true
       for ((attempt = 1; attempt <= 20; attempt += 1)); do
-        kill -0 "$stoka_lock_pid" 2>/dev/null || break
+        stoka_lock_session_alive "$stoka_lock_pid" || break
         sleep 0.1
       done
     fi
-    if kill -0 "$stoka_lock_pid" 2>/dev/null; then
+    if stoka_lock_session_alive "$stoka_lock_pid"; then
       kill -KILL "$stoka_lock_pid" 2>/dev/null || true
       status=1
     fi
@@ -483,7 +492,7 @@ assert_stoka_deploy_locks_held() {
     echo 'Stoka deployment lock watchdog is no longer alive; refusing to continue.' >&2
     return 1
   fi
-  if [[ "$stoka_locks_acquired" != 1 || -z "$stoka_lock_pid" ]] || ! kill -0 "$stoka_lock_pid" 2>/dev/null; then
+  if [[ "$stoka_locks_acquired" != 1 || -z "$stoka_lock_pid" ]] || ! stoka_lock_session_alive "$stoka_lock_pid"; then
     [[ ! -s "$stoka_lock_error" ]] || cat "$stoka_lock_error" >&2
     echo 'Stoka deployment lock session is no longer alive; refusing to continue.' >&2
     return 1
