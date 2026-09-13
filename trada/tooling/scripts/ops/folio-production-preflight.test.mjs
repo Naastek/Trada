@@ -25,6 +25,7 @@ function fixture() {
   writeFileSync(projectionConfigPath, JSON.stringify(tokens))
   const db = new DatabaseSync(sqlitePath)
   db.exec(`
+    pragma user_version = 2;
     create table folio_records(id text primary key,kind text not null);
     create table folio_source_mappings(source_system text,source_table text,source_record_id text,record_id text,kind text);
     create table folio_projection_baselines(source_system text,source_table text,source_record_id text,bindings_json text);
@@ -45,6 +46,16 @@ test('accepts a prepared SQLite identity exactly matching three source guards an
   const input = fixture()
   try { assert.deepEqual(verifyFolioProductionProjection(input), { sources: 3, bindings: 3, mappings: 3 }) }
   finally { rmSync(input.dir, { recursive: true, force: true }) }
+})
+
+test('rejects otherwise consistent legacy catalogs before the v2 runtime starts', () => {
+  const input = fixture()
+  try {
+    const db = new DatabaseSync(input.sqlitePath)
+    db.exec('pragma user_version = 0')
+    db.close()
+    assert.throws(() => verifyFolioProductionProjection(input), /catalog v2 migration has not been applied/)
+  } finally { rmSync(input.dir, { recursive: true, force: true }) }
 })
 
 test('rejects empty and unmapped Folio databases before source guards can be activated', () => {
@@ -73,5 +84,29 @@ test('rejects mismatched field UUID, missing managed field, and wrong source tok
     writeFileSync(managedPath, JSON.stringify(original))
     input.appConfig.formdesk.token = 'different-' + 'y'.repeat(48)
     assert.throws(() => verifyFolioProductionProjection(input), /projection token differs/)
+  } finally { rmSync(input.dir, { recursive: true, force: true }) }
+})
+
+test('warehouse contacts require exact confirmed warehouse identity and exclude customer ownership', () => {
+  const input = fixture()
+  try {
+    const db = new DatabaseSync(input.sqlitePath)
+    db.prepare('insert into folio_records values (?,?)').run('warehouse-record', 'locations')
+    db.prepare('insert into folio_source_mappings values (?,?,?,?,?)').run('formdesk', 'warehouses', 'warehouse-source', 'warehouse-record', 'locations')
+    const bindings = Object.fromEntries(['receiverName', 'receiverPhone'].map((field) => [field, { recordId: 'warehouse-record', fieldName: field === 'receiverName' ? '联系人' : '联系电话' }]))
+    db.prepare('insert into folio_projection_baselines values (?,?,?,?)').run('formdesk', 'warehouses', 'warehouse-source', JSON.stringify(bindings))
+    db.close()
+    const managedPath = input.appConfig.formdesk.managedPath
+    const managed = JSON.parse(readFileSync(managedPath, 'utf8'))
+    managed.warehouses = { 'warehouse-source': { receiverName: 'warehouse-record', receiverPhone: 'warehouse-record' } }
+    writeFileSync(managedPath, JSON.stringify(managed))
+    assert.deepEqual(verifyFolioProductionProjection(input), { sources: 4, bindings: 5, mappings: 4 })
+    managed.warehouses['warehouse-source'].receiverPhone = 'formdesk-record'
+    writeFileSync(managedPath, JSON.stringify(managed))
+    assert.throws(() => verifyFolioProductionProjection(input), /managed field UUIDs differ/)
+    managed.warehouses['warehouse-source'].receiverPhone = 'warehouse-record'
+    managed.warehouses['warehouse-source'].customerId = 'warehouse-record'
+    writeFileSync(managedPath, JSON.stringify(managed))
+    assert.throws(() => verifyFolioProductionProjection(input), /managed field is invalid/)
   } finally { rmSync(input.dir, { recursive: true, force: true }) }
 })

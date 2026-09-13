@@ -1,113 +1,30 @@
-import { displayRemark } from '@trada/ui/displayRemark'
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type DragEvent,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type PointerEvent as ReactPointerEvent,
-} from 'react'
-import {
-  Archive,
-  CircleAlert,
-  CircleX,
-  CheckCircle2,
-  Crop,
-  FileSignature,
-  FileText,
-  FolderPlus,
-  Inbox,
-  Link2,
-  LogOut,
-  PanelLeft,
-  Pencil,
-  PenLine,
-  Plus,
-  RotateCw,
-  Save,
-  Stamp,
-  Trash2,
-  Upload,
-} from 'lucide-react'
-import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
-import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
+import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
-import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
-import {
-  AccessDeniedScreen as SharedAccessDeniedScreen,
-  PassAuthRedirectScreen as SharedPassAuthRedirectScreen,
-  SessionExpiredDialog,
-} from '@trada/ui/authScreens'
+import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
+import { SessionExpiredDialog, AccessDeniedScreen as SharedAccessDeniedScreen, PassAuthRedirectScreen as SharedPassAuthRedirectScreen, } from '@trada/ui/authScreens'
+import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, ButtonLink, IconButton, TextAction, TextActionLink } from '@trada/ui/controls'
-import { CheckboxField, FileInput, SearchField, SelectField } from '@trada/ui/form'
+import { displayRemark } from '@trada/ui/displayRemark'
+import { FileInput, SearchField, SelectField } from '@trada/ui/form'
 import { TableActions } from '@trada/ui/layout'
-import { HelpTip, Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
-import { EmptyState, FullscreenState, LoadingState } from '@trada/ui/states'
-import { TableEmptyState } from '@trada/ui/table'
-import { ErrorState } from '@trada/ui/states'
-import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
+import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
+import { EmptyState, ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
+import { HelpTip, Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
+import { TableEmptyState } from '@trada/ui/table'
 import { ToastMessage } from '@trada/ui/toast'
+import { Archive, CheckCircle2, CircleAlert, CircleX, Crop, FileSignature, FileText, FolderPlus, Inbox, Link2, LogOut, PanelLeft, Pencil, PenLine, Plus, Save, Stamp, Trash2, Upload, } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, } from 'react'
+import { FeishuAdminWorkspace, type FeishuAdminWorkspaceHandle } from './workspaces/FeishuAdminWorkspace'
 
-import {
-  acknowledgeFeishuImportFailure,
-  caseApprovalProofUrl,
-  assetImageUrl,
-  casePdfUrl,
-  closeInboxCase,
-  createCase,
-  createAssetFolder,
-  deleteCase,
-  deleteAsset,
-  deleteCaseFile,
-  fetchBootstrap,
-  fetchFeishuBindUrl,
-  skipFeishuBinding,
-  fetchFeishuAdminConfiguration,
-  fetchFeishuApprovalOptions,
-  fetchFeishuBatch,
-  completeFeishuBatchItem,
-  finalizeFeishuBatch,
-  finalizeCase,
-  previewContractPdf,
-  refreshPassAuthSession,
-  replaceAssetImage,
-  restoreAssetImageCrop,
-  revokePassAuthSession,
-  requestErrorMessage,
-  sealedPdfUrl,
-  saveLayers,
-  saveFeishuConnectionMapping,
-  saveFeishuConnection,
-  saveFeishuConnectionDraft,
-  saveFeishuIdentityLink,
-  deleteFeishuIdentityLink,
-  SESSION_EXPIRED_EVENT,
-  transferInboxCase,
-  updateCaseInfo,
-  updateAssetFolder,
-  updateAsset,
-  updateAssetImageSettings,
-  uploadAsset,
-  uploadCaseFile,
-  type BootstrapPayload,
-  type FeishuAdminConfiguration,
-} from './api/client'
-import { PdfWorkspace, type PdfWorkspaceDropInput, type PdfWorkspaceDropTool } from './components/PdfWorkspace'
+import type { FeishuBatchFinalizeFile, FeishuBatchWorkbench, FeishuImportFailure, SealAssetFolder, SealAssetVersion, SealCaseRecord, SealLayer } from '../shared/types'
+import { acknowledgeFeishuImportFailure, assetImageUrl, caseApprovalProofUrl, casePdfUrl, closeInboxCase, completeFeishuBatchItem, createAssetFolder, createCase, deleteAsset, deleteCase, deleteCaseFile, fetchBootstrap, fetchFeishuBatch, fetchFeishuBindUrl, finalizeCase, finalizeFeishuBatch, previewContractPdf, refreshPassAuthSession, replaceAssetImage, requestErrorMessage, revokePassAuthSession, saveLayers, sealedPdfUrl, SESSION_EXPIRED_EVENT, skipFeishuBinding, transferInboxCase, updateAsset, updateAssetFolder, updateCaseInfo, uploadAsset, uploadCaseFile, type BootstrapPayload } from './api/client'
 import { FeishuBatchAttachmentSelector } from './components/FeishuBatchAttachmentSelector'
+import { PdfWorkspace, type PdfWorkspaceDropInput, type PdfWorkspaceDropTool } from './components/PdfWorkspace'
 import { dispatchToast } from './components/toastEvents'
-import type { FeishuApprovalFieldMapping, FeishuApprovalOptionControl, FeishuBatchFinalizeFile, FeishuBatchWorkbench, FeishuImportFailure, SealAssetFolder, SealAssetVersion, SealCaseRecord, SealLayer } from '../shared/types'
-import {
-  createConsecutiveSealLayers,
-  createDateLayer,
-  createNormalStampLayer,
-  layerWidthMillimeters,
-  synchronizeConsecutiveSealLayers,
-  type PageSizeMillimeters,
-} from './layerGeometry'
+import { createConsecutiveSealLayers, createDateLayer, createNormalStampLayer, layerWidthMillimeters, synchronizeConsecutiveSealLayers, type PageSizeMillimeters, } from './layerGeometry'
+import { AssetImageSettingsDialog } from './workspaces/AssetImageSettingsDialog'
 
 type ViewKey = 'workbench' | 'drafts' | 'archive' | 'assets' | 'feishu'
 type SealPermissionKey =
@@ -142,15 +59,6 @@ interface LocalDraftFiles {
   sourceRemoved: boolean
 }
 
-type CropCorner = 'bottom-left' | 'bottom-right' | 'top-left' | 'top-right'
-
-interface CropSelection {
-  bottom: number
-  left: number
-  right: number
-  top: number
-}
-
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('seal')
 const SEAL_NAV_ITEMS: Array<{ view: ViewKey; label: string; icon: typeof FileSignature; permissionKey: SealPermissionKey }> = [
   { view: 'workbench', label: '工作台', icon: FileSignature, permissionKey: 'page.workbench' },
@@ -175,100 +83,6 @@ const EMPTY_LOCAL_DRAFT_FILES: LocalDraftFiles = {
   sourceFileName: '',
   sourcePreviewUrl: '',
   sourceRemoved: false,
-}
-const FULL_IMAGE_CROP: CropSelection = { bottom: 100, left: 0, right: 100, top: 0 }
-const MIN_CROP_SIZE_PERCENT = 5
-const EMPTY_FEISHU_FIELDS: FeishuApprovalFieldMapping = {
-  company: '', stampTypes: '', reason: '', attachments: '', title: '',
-}
-
-function clampCropCoordinate(value: number) {
-  return Math.max(0, Math.min(100, Math.round(value * 100) / 100))
-}
-
-function resizeCropSelection(current: CropSelection, corner: CropCorner, x: number, y: number): CropSelection {
-  const next = { ...current }
-  const horizontal = clampCropCoordinate(x)
-  const vertical = clampCropCoordinate(y)
-
-  if (corner.endsWith('left')) next.left = Math.min(horizontal, current.right - MIN_CROP_SIZE_PERCENT)
-  if (corner.endsWith('right')) next.right = Math.max(horizontal, current.left + MIN_CROP_SIZE_PERCENT)
-  if (corner.startsWith('top')) next.top = Math.min(vertical, current.bottom - MIN_CROP_SIZE_PERCENT)
-  if (corner.startsWith('bottom')) next.bottom = Math.max(vertical, current.top + MIN_CROP_SIZE_PERCENT)
-
-  return next
-}
-
-interface FeishuCompanyRow {
-  rowId: string
-  optionId: string
-  companyName: string
-  folderId: string
-}
-
-interface FeishuStampRow {
-  rowId: string
-  companyOptionId: string
-  optionId: string
-  stampName: string
-  assetId: string
-}
-
-interface FeishuConnectionForm {
-  id: string
-  expectedUpdatedAt: string
-  name: string
-  appId: string
-  appSecret: string
-  verificationToken: string
-  tenantKey: string
-  approvalCode: string
-  oauthRedirectUrl: string
-  enabled: boolean
-}
-
-const EMPTY_FEISHU_CONNECTION_FORM: FeishuConnectionForm = {
-  id: '', expectedUpdatedAt: '', name: '', appId: '', appSecret: '', verificationToken: '', tenantKey: '',
-  approvalCode: '', oauthRedirectUrl: '', enabled: true,
-}
-
-type FeishuDraftSaveStatus = 'idle' | 'pending' | 'saving' | 'saved' | 'restored' | 'error'
-
-function feishuConnectionDraftSignature(form: FeishuConnectionForm) {
-  return JSON.stringify({
-    id: form.id.trim(),
-    name: form.name.trim(),
-    appId: form.appId.trim(),
-    appSecret: form.appSecret,
-    verificationToken: form.verificationToken,
-    tenantKey: form.tenantKey.trim(),
-    approvalCode: form.approvalCode.trim(),
-    oauthRedirectUrl: form.oauthRedirectUrl.trim(),
-    enabled: form.enabled,
-  })
-}
-
-function hasFeishuConnectionDraftContent(form: FeishuConnectionForm) {
-  return Object.entries(form).some(([key, value]) => key !== 'enabled' && key !== 'expectedUpdatedAt' && String(value).trim())
-}
-
-function mappingRowId() {
-  return `mapping-${Date.now()}-${Math.random().toString(16).slice(2)}`
-}
-
-function feishuMappingSignature(fields: FeishuApprovalFieldMapping, companies: FeishuCompanyRow[], stamps: FeishuStampRow[]) {
-  return JSON.stringify({
-    fields: {
-      company: fields.company?.trim() ?? '', stampTypes: fields.stampTypes?.trim() ?? '', reason: fields.reason?.trim() ?? '',
-      attachments: fields.attachments?.trim() ?? '', title: fields.title?.trim() ?? '',
-    },
-    companies: companies.map(({ optionId, companyName, folderId }) => ({
-      optionId: optionId.trim(), companyName: companyName.trim(), folderId,
-    })).sort((left, right) => left.optionId.localeCompare(right.optionId)),
-    stamps: stamps.map(({ companyOptionId, optionId, stampName, assetId }) => ({
-      companyOptionId: companyOptionId.trim(), optionId: optionId.trim(), stampName: stampName.trim(), assetId,
-    })).sort((left, right) => `${left.companyOptionId}:${left.optionId}`.localeCompare(`${right.companyOptionId}:${right.optionId}`)),
-  })
 }
 const SEAL_DATE_TIME_FORMATTER = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric',
@@ -296,11 +110,6 @@ function formatFeishuFailureIdentity(failure: FeishuImportFailure) {
   return identities.join('；') || '未识别飞书用户'
 }
 
-function formatDraftSavedTime(value: string) {
-  if (!value) return ''
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString('zh-CN', { hour12: false })
-}
 
 function canCreateObjectUrl() {
   return typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
@@ -559,38 +368,21 @@ function writeCaseIdToUrl(caseId: string) {
 }
 
 export default function App() {
-  const cropPreviewRef = useRef<HTMLDivElement>(null)
-  const activeCropDragRef = useRef<{ corner: CropCorner; pointerId: number } | null>(null)
+  const feishuWorkspaceRef = useRef<FeishuAdminWorkspaceHandle>(null)
   const [bootstrap, setBootstrap] = useState<BootstrapPayload | null>(null)
-  const [feishuAdmin, setFeishuAdmin] = useState<FeishuAdminConfiguration | null>(null)
-  const [feishuFields, setFeishuFields] = useState<FeishuApprovalFieldMapping>(EMPTY_FEISHU_FIELDS)
-  const [feishuCompanyRows, setFeishuCompanyRows] = useState<FeishuCompanyRow[]>([])
-  const [feishuStampRows, setFeishuStampRows] = useState<FeishuStampRow[]>([])
-  const [feishuApprovalControls, setFeishuApprovalControls] = useState<FeishuApprovalOptionControl[]>([])
-  const [feishuApprovalOptionsLoading, setFeishuApprovalOptionsLoading] = useState(false)
-  const [selectedFeishuConnectionId, setSelectedFeishuConnectionId] = useState('')
-  const [feishuIdentityForm, setFeishuIdentityForm] = useState({ connectionId: '', feishuUserId: '', feishuUserName: '', authUserId: '' })
-  const [feishuConnectionForm, setFeishuConnectionForm] = useState<FeishuConnectionForm>(EMPTY_FEISHU_CONNECTION_FORM)
-  const [creatingFeishuConnection, setCreatingFeishuConnection] = useState(false)
-  const [feishuConfigModalOpen, setFeishuConfigModalOpen] = useState(false)
   const [feishuBindingModalOpen, setFeishuBindingModalOpen] = useState(false)
   const [finalizedCase, setFinalizedCase] = useState<SealCaseRecord | null>(null)
   const [finalizedBatchFiles, setFinalizedBatchFiles] = useState<FeishuBatchFinalizeFile[] | null>(null)
   const [feishuBatch, setFeishuBatch] = useState<FeishuBatchWorkbench | null>(null)
-  const [feishuDraftSaveStatus, setFeishuDraftSaveStatus] = useState<FeishuDraftSaveStatus>('idle')
-  const [feishuDraftSavedAt, setFeishuDraftSavedAt] = useState('')
-  const [feishuDraftSecrets, setFeishuDraftSecrets] = useState({ appSecretConfigured: false, verificationTokenConfigured: false })
   const [activeView, setActiveView] = useState<ViewKey>(initialView)
   const [activeCaseId, setActiveCaseId] = useState('')
+  const [editingImageAssetId, setEditingImageAssetId] = useState('')
   const [assetDialog, setAssetDialog] = useState<'folder' | 'image' | 'stamp' | ''>('')
   const [assetKind, setAssetKind] = useState<SealAssetVersion['kind']>('stamp')
   const [caseForm, setCaseForm] = useState({ sealReason: '' })
   const [editingAssetFolderId, setEditingAssetFolderId] = useState('')
   const [editingAssetId, setEditingAssetId] = useState('')
   const [editingAssetName, setEditingAssetName] = useState('')
-  const [editingImageAssetId, setEditingImageAssetId] = useState('')
-  const [editingImageCrop, setEditingImageCrop] = useState<CropSelection>(FULL_IMAGE_CROP)
-  const [editingImageDefaultRotation, setEditingImageDefaultRotation] = useState(0)
   const [editingFolderId, setEditingFolderId] = useState('')
   const [error, setError] = useState('')
   const [failureAcknowledgeError, setFailureAcknowledgeError] = useState('')
@@ -623,10 +415,6 @@ export default function App() {
   const [loggingOut, setLoggingOut] = useState(false)
   const [logoutError, setLogoutError] = useState('')
   const localDraftFilesRef = useRef(localDraftFiles)
-  const feishuConnectionFormRef = useRef(feishuConnectionForm)
-  const lastSavedFeishuDraftSignatureRef = useRef('')
-  const feishuDraftSaveInFlightRef = useRef<Promise<boolean> | null>(null)
-  const feishuConnectionValidationInFlightRef = useRef(false)
   const pendingCreatedCaseRef = useRef<SealCaseRecord | null>(null)
   const { confirm, confirmDialog } = useConfirmDialog()
   const sessionExpired = useIdleSessionGuard({
@@ -723,41 +511,6 @@ export default function App() {
 
     return counts
   }, [stampLibraryAssets])
-  const selectedFeishuConnection = feishuAdmin?.connections.find((item) => item.id === selectedFeishuConnectionId)
-  const feishuCompanyControl = feishuApprovalControls.find((control) => control.id === feishuFields.company)
-  const feishuCompanyOptions = feishuCompanyControl?.options ?? []
-  const feishuStampControl = feishuApprovalControls.find((control) => control.id === feishuFields.stampTypes)
-  const feishuStampOptions = feishuStampControl?.options ?? []
-  const feishuConnectionDirty = useMemo(() => {
-    if (creatingFeishuConnection) {
-      return hasFeishuConnectionDraftContent(feishuConnectionForm)
-    }
-    if (!selectedFeishuConnection) return false
-    return Boolean(
-      feishuConnectionForm.appSecret.trim() ||
-      feishuConnectionForm.verificationToken.trim() ||
-      feishuConnectionForm.name.trim() !== selectedFeishuConnection.name ||
-      feishuConnectionForm.appId.trim() !== selectedFeishuConnection.appId ||
-      feishuConnectionForm.tenantKey.trim() !== selectedFeishuConnection.tenantKey ||
-      feishuConnectionForm.approvalCode.trim() !== selectedFeishuConnection.approvalCode ||
-      feishuConnectionForm.oauthRedirectUrl.trim() !== selectedFeishuConnection.oauthRedirectUrl ||
-      feishuConnectionForm.enabled !== selectedFeishuConnection.enabled
-    )
-  }, [creatingFeishuConnection, feishuConnectionForm, selectedFeishuConnection])
-  const feishuMappingDirty = useMemo(() => {
-    if (!selectedFeishuConnection) return false
-    const persistedCompanies = Object.entries(selectedFeishuConnection.companyOptions).map(([optionId, mapping]) => ({
-      rowId: optionId, optionId, companyName: mapping.companyName, folderId: mapping.folderId,
-    }))
-    const persistedStamps = Object.entries(selectedFeishuConnection.stampMappings).flatMap(([companyOptionId, mappings]) =>
-      Object.entries(mappings).map(([optionId, mapping]) => ({
-        rowId: `${companyOptionId}:${optionId}`, companyOptionId, optionId,
-        stampName: mapping.stampName ?? '', assetId: mapping.assetId,
-      })),
-    )
-    return feishuMappingSignature(feishuFields, feishuCompanyRows, feishuStampRows) !==
-      feishuMappingSignature(selectedFeishuConnection.fields, persistedCompanies, persistedStamps)
-  }, [feishuCompanyRows, feishuFields, feishuStampRows, selectedFeishuConnection])
   const activeCase = cases.find((record) => record.id === activeCaseId) ?? null
   const activeFeishuBatch = activeCase?.source === 'feishu' && activeCase.feishuBatchId && feishuBatch?.batchId === activeCase.feishuBatchId
     ? feishuBatch
@@ -794,7 +547,6 @@ export default function App() {
   const selectedLayer = layers.find((layer) => layer.id === selectedLayerId) ?? null
   const selectedAsset = enabledAssets.find((asset) => asset.id === selectedAssetId && asset.kind === assetKind) ?? selectPreferredAsset(enabledAssets, assetKind)
   const selectedLibraryAsset = libraryAssets.find((asset) => asset.id === selectedLibraryAssetId) ?? null
-  const editingImageAsset = libraryAssets.find((asset) => asset.id === editingImageAssetId) ?? null
   const pdfUrl = localDraftFiles.sourcePreviewUrl || (activeCase?.sourceFileName && !localDraftFiles.sourceRemoved ? casePdfUrl(activeCase.id, activeCase.updatedAt) : '')
   const documentPageCount = Math.max(1, pageSizes.length || (localDraftFiles.sourcePreviewUrl ? 1 : activeCase?.pageCount) || 1)
   const approvalProofUrl =
@@ -876,7 +628,7 @@ export default function App() {
     } finally {
       setIsLoading(false)
     }
-  }, [])
+  }, [setError])
 
   useEffect(() => {
     void loadBootstrap()
@@ -916,123 +668,6 @@ export default function App() {
     setActiveView('workbench')
   }, [bootstrap])
 
-  const loadFeishuAdmin = useCallback(async () => {
-    setIsSaving(true)
-    setError('')
-    try {
-      const configuration = await fetchFeishuAdminConfiguration()
-      setFeishuAdmin(configuration)
-      setSelectedFeishuConnectionId((current) => current || configuration.connections[0]?.id || '')
-      setFeishuIdentityForm((current) => ({
-        ...current,
-        connectionId: current.connectionId || configuration.connections[0]?.id || '',
-        authUserId: current.authUserId || configuration.profiles.find((profile) => profile.feishuCaseEligible)?.authUserId || '',
-      }))
-    } catch (loadError) {
-      setError(requestErrorMessage(loadError, '飞书集成配置加载失败'))
-    } finally {
-      setIsSaving(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    if (activeView !== 'feishu' || feishuAdmin) return
-    void loadFeishuAdmin()
-  }, [activeView, feishuAdmin, loadFeishuAdmin])
-
-  const loadFeishuApprovalOptions = useCallback(async (connectionId: string) => {
-    if (!connectionId) {
-      setFeishuApprovalControls([])
-      return
-    }
-    setFeishuApprovalOptionsLoading(true)
-    setError('')
-    try {
-      const response = await fetchFeishuApprovalOptions(connectionId)
-      setFeishuApprovalControls(Array.isArray(response.controls) ? response.controls : [])
-    } catch (loadError) {
-      setFeishuApprovalControls([])
-      setError(requestErrorMessage(loadError, '获取飞书审批选项失败'))
-    } finally {
-      setFeishuApprovalOptionsLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    if (!feishuConfigModalOpen || !selectedFeishuConnectionId) return
-    void loadFeishuApprovalOptions(selectedFeishuConnectionId)
-  }, [feishuConfigModalOpen, loadFeishuApprovalOptions, selectedFeishuConnectionId])
-
-  const resetFeishuEditor = useCallback((connection?: FeishuAdminConfiguration['connections'][number]) => {
-    if (!connection) {
-      setFeishuConnectionForm({ ...EMPTY_FEISHU_CONNECTION_FORM })
-      setFeishuFields({ ...EMPTY_FEISHU_FIELDS })
-      setFeishuCompanyRows([])
-      setFeishuStampRows([])
-      return
-    }
-    setCreatingFeishuConnection(false)
-    setFeishuConnectionForm({
-      id: connection.id,
-      expectedUpdatedAt: connection.connectionUpdatedAt,
-      name: connection.name,
-      appId: connection.appId,
-      appSecret: '',
-      verificationToken: '',
-      tenantKey: connection.tenantKey,
-      approvalCode: connection.approvalCode,
-      oauthRedirectUrl: connection.oauthRedirectUrl,
-      enabled: connection.enabled,
-    })
-    setFeishuFields({ ...EMPTY_FEISHU_FIELDS, ...connection.fields })
-    setFeishuCompanyRows(Object.entries(connection.companyOptions).map(([optionId, mapping]) => ({
-      rowId: mappingRowId(), optionId, companyName: mapping.companyName, folderId: mapping.folderId,
-    })))
-    setFeishuStampRows(Object.entries(connection.stampMappings).flatMap(([companyOptionId, mappings]) =>
-      Object.entries(mappings).map(([optionId, mapping]) => ({
-        rowId: mappingRowId(), companyOptionId, optionId, stampName: mapping.stampName ?? '', assetId: mapping.assetId,
-      })),
-    ))
-  }, [])
-
-  const persistFeishuConnectionDraft = useCallback(async (form: FeishuConnectionForm) => {
-    if (!hasFeishuConnectionDraftContent(form)) return true
-    const signature = feishuConnectionDraftSignature(form)
-    if (signature === lastSavedFeishuDraftSignatureRef.current) return true
-    if (feishuDraftSaveInFlightRef.current) {
-      const saved = await feishuDraftSaveInFlightRef.current
-      if (!saved) return false
-      if (signature === lastSavedFeishuDraftSignatureRef.current) return true
-    }
-    setFeishuDraftSaveStatus('saving')
-    setError('')
-    const request = saveFeishuConnectionDraft(form).then(({ draft }) => {
-      lastSavedFeishuDraftSignatureRef.current = signature
-      setFeishuDraftSavedAt(draft.updatedAt)
-      setFeishuDraftSecrets({
-        appSecretConfigured: draft.appSecretConfigured,
-        verificationTokenConfigured: draft.verificationTokenConfigured,
-      })
-      setFeishuAdmin((current) => current ? { ...current, connectionDraft: draft } : current)
-      setFeishuDraftSaveStatus('saved')
-      return true
-    }).catch((saveError) => {
-      setFeishuDraftSaveStatus('error')
-      setError(requestErrorMessage(saveError, '飞书连接草稿保存失败'))
-      return false
-    }).finally(() => {
-      feishuDraftSaveInFlightRef.current = null
-    })
-    feishuDraftSaveInFlightRef.current = request
-    return request
-  }, [])
-
-  useEffect(() => {
-    const connection = feishuAdmin?.connections.find((item) => item.id === selectedFeishuConnectionId)
-    if (!connection) return
-    resetFeishuEditor(connection)
-  }, [feishuAdmin, resetFeishuEditor, selectedFeishuConnectionId])
-
   useEffect(() => {
     if (!bootstrap) return
     if (!manualCaseCreationEnabled && activeView === 'workbench' && activeCase) return
@@ -1048,25 +683,6 @@ export default function App() {
   useEffect(() => {
     localDraftFilesRef.current = localDraftFiles
   }, [localDraftFiles])
-
-  useEffect(() => {
-    feishuConnectionFormRef.current = feishuConnectionForm
-    if (!creatingFeishuConnection || !hasFeishuConnectionDraftContent(feishuConnectionForm)) return
-    if (feishuConnectionDraftSignature(feishuConnectionForm) !== lastSavedFeishuDraftSignatureRef.current) {
-      setFeishuDraftSaveStatus('pending')
-    }
-  }, [creatingFeishuConnection, feishuConnectionForm])
-
-  useEffect(() => {
-    if (!creatingFeishuConnection || !feishuConfigModalOpen) return
-    const intervalId = window.setInterval(() => {
-      const form = feishuConnectionFormRef.current
-      const signature = feishuConnectionDraftSignature(form)
-      if (feishuConnectionValidationInFlightRef.current || !hasFeishuConnectionDraftContent(form) || signature === lastSavedFeishuDraftSignatureRef.current) return
-      void persistFeishuConnectionDraft(form)
-    }, 10_000)
-    return () => window.clearInterval(intervalId)
-  }, [creatingFeishuConnection, feishuConfigModalOpen, persistFeishuConnectionDraft])
 
   useEffect(() => () => revokeLocalDraftFileUrls(localDraftFilesRef.current), [])
 
@@ -1295,7 +911,7 @@ export default function App() {
       startNewDraftImmediately()
       return
     }
-    setFeishuConfigModalOpen(false)
+    feishuWorkspaceRef.current?.closeForNavigation()
     if (activeView === 'workbench' && intent.view !== 'workbench') writeCaseIdToUrl('')
     setActiveView(intent.view)
   }
@@ -1303,21 +919,9 @@ export default function App() {
   function requestLeave(intent: LeaveIntent) {
     if (intent.type === 'view' && intent.view === activeView) return
     if (intent.type === 'view' && !canOpenView(intent.view)) return
-    if (activeView === 'feishu' && creatingFeishuConnection) {
-      void saveCurrentFeishuConnectionDraftIfNeeded().then((saved) => {
-        if (saved) applyLeaveIntent(intent)
-      })
-      return
-    }
-    if (activeView === 'feishu' && (feishuConnectionDirty || feishuMappingDirty)) {
-      void confirm({
-        title: '放弃未保存的飞书配置',
-        message: '当前连接信息或流程映射尚未保存。离开后，这些修改不会生效。',
-        confirmLabel: '放弃修改并离开',
-      }).then((confirmed) => {
-        if (!confirmed) return
-        resetFeishuEditor(selectedFeishuConnection)
-        applyLeaveIntent(intent)
+    if (activeView === 'feishu') {
+      void feishuWorkspaceRef.current?.prepareLeave().then((allowed) => {
+        if (allowed) applyLeaveIntent(intent)
       })
       return
     }
@@ -1455,6 +1059,15 @@ export default function App() {
         : current,
     )
   }, [])
+
+  const editingImageAsset = libraryAssets.find((asset) => asset.id === editingImageAssetId) ?? null
+
+  function onAssetImageSaved(previousId: string, asset: SealAssetVersion) {
+    if (asset.id === previousId) replaceAsset(asset)
+    else replaceAssetVersion(previousId, asset)
+    setSelectedLibraryAssetId(asset.id)
+    setSelectedAssetId((current) => current === previousId ? asset.id : current)
+  }
 
   async function uploadProofFile(file: File | undefined) {
     if (!file) return
@@ -1880,209 +1493,6 @@ export default function App() {
     }
   }
 
-  async function saveCurrentFeishuMapping() {
-    if (!selectedFeishuConnectionId) return
-    const companyOptionIds = feishuCompanyRows.map((row) => row.optionId.trim())
-    const stampKeys = feishuStampRows.map((row) => `${row.companyOptionId.trim()}::${row.optionId.trim()}`)
-    if (new Set(companyOptionIds).size !== companyOptionIds.length || new Set(stampKeys).size !== stampKeys.length) {
-      setError('飞书公司选项 ID 或公司内印章选项 ID 不能重复')
-      return
-    }
-    const companyOptions = Object.fromEntries(feishuCompanyRows.map((row) => [row.optionId.trim(), {
-      companyName: feishuCompanyOptions.find((option) => option.id === row.optionId.trim())?.label ?? row.companyName.trim(),
-      folderId: row.folderId,
-    }]))
-    const stampMappings: Record<string, Record<string, { assetId: string; stampName?: string }>> = {}
-    for (const row of feishuStampRows) {
-      const companyOptionId = row.companyOptionId.trim()
-      stampMappings[companyOptionId] ??= {}
-      stampMappings[companyOptionId][row.optionId.trim()] = { assetId: row.assetId, stampName: row.stampName.trim() || undefined }
-    }
-    setIsSaving(true)
-    setError('')
-    try {
-      const response = await saveFeishuConnectionMapping(selectedFeishuConnectionId, {
-        expectedUpdatedAt: selectedFeishuConnection?.updatedAt ?? '', fields: feishuFields, companyOptions, stampMappings,
-      })
-      setFeishuAdmin((current) => current ? {
-        ...current,
-        connections: current.connections.map((connection) => connection.id === response.connection.id ? response.connection : connection),
-      } : current)
-      dispatchToast('飞书审批字段及印章映射已保存。', 'success')
-    } catch (saveError) {
-      setError(requestErrorMessage(saveError, '飞书流程映射保存失败'))
-    } finally {
-      setIsSaving(false)
-    }
-  }
-
-  async function startNewFeishuConnection() {
-    if (feishuMappingDirty) {
-      const confirmed = await confirm({
-        title: '新增飞书连接',
-        message: '当前流程映射尚未保存。继续后，这些修改不会保留。',
-        confirmLabel: '放弃修改并新增',
-      })
-      if (!confirmed) return
-    }
-    setError('')
-    const draft = feishuAdmin?.connectionDraft
-    const draftForm: FeishuConnectionForm = draft ? {
-      id: draft.id,
-      expectedUpdatedAt: '',
-      name: draft.name,
-      appId: draft.appId,
-      appSecret: '',
-      verificationToken: '',
-      tenantKey: draft.tenantKey,
-      approvalCode: draft.approvalCode,
-      oauthRedirectUrl: draft.oauthRedirectUrl,
-      enabled: draft.enabled,
-    } : { ...EMPTY_FEISHU_CONNECTION_FORM }
-    setCreatingFeishuConnection(true)
-    setSelectedFeishuConnectionId('')
-    setFeishuConnectionForm(draftForm)
-    feishuConnectionFormRef.current = draftForm
-    lastSavedFeishuDraftSignatureRef.current = draft ? feishuConnectionDraftSignature(draftForm) : ''
-    setFeishuDraftSecrets({
-      appSecretConfigured: draft?.appSecretConfigured ?? false,
-      verificationTokenConfigured: draft?.verificationTokenConfigured ?? false,
-    })
-    setFeishuDraftSavedAt(draft?.updatedAt ?? '')
-    setFeishuDraftSaveStatus(draft ? 'restored' : 'idle')
-    setFeishuFields({ ...EMPTY_FEISHU_FIELDS })
-    setFeishuCompanyRows([])
-    setFeishuStampRows([])
-    setFeishuApprovalControls([])
-    setFeishuIdentityForm((current) => ({ ...current, connectionId: '', feishuUserId: '', feishuUserName: '' }))
-    setFeishuConfigModalOpen(true)
-  }
-
-  async function saveCurrentFeishuConnection() {
-    const connectionId = feishuConnectionForm.id.trim()
-    if (!connectionId) {
-      setError('请先填写连接 ID')
-      return
-    }
-    if (feishuDraftSaveInFlightRef.current && !await feishuDraftSaveInFlightRef.current) return
-    feishuConnectionValidationInFlightRef.current = true
-    setIsSaving(true)
-    setError('')
-    try {
-      const response = await saveFeishuConnection(connectionId, feishuConnectionForm)
-      setFeishuAdmin((current) => current ? {
-        ...current,
-        connectionDraft: null,
-        connections: [...current.connections.filter((connection) => connection.id !== response.connection.id), response.connection]
-          .sort((left, right) => left.name.localeCompare(right.name, 'zh-Hans-CN')),
-      } : current)
-      setSelectedFeishuConnectionId(response.connection.id)
-      setFeishuIdentityForm((current) => ({ ...current, connectionId: response.connection.id }))
-      setCreatingFeishuConnection(false)
-      lastSavedFeishuDraftSignatureRef.current = ''
-      setFeishuDraftSaveStatus('idle')
-      setFeishuConnectionForm((current) => ({
-        ...current,
-        expectedUpdatedAt: response.connection.connectionUpdatedAt,
-        appSecret: '',
-        verificationToken: '',
-      }))
-      if (response.connection.id === selectedFeishuConnectionId) {
-        await loadFeishuApprovalOptions(response.connection.id)
-      }
-      await loadBootstrap()
-      dispatchToast('飞书连接已验证并保存。', 'success')
-    } catch (saveError) {
-      setError(requestErrorMessage(saveError, '飞书连接验证或保存失败'))
-    } finally {
-      feishuConnectionValidationInFlightRef.current = false
-      setIsSaving(false)
-    }
-  }
-
-  async function selectFeishuConnection(connectionId: string) {
-    if (connectionId === selectedFeishuConnectionId) return true
-    if (feishuMappingDirty) {
-      const confirmed = await confirm({
-        title: '切换飞书连接',
-        message: '当前连接的流程映射尚未保存。切换后，这些修改不会保留。',
-        confirmLabel: '放弃修改并切换',
-      })
-      if (!confirmed) return false
-    }
-    setSelectedFeishuConnectionId(connectionId)
-    setFeishuIdentityForm((current) => ({ ...current, connectionId }))
-    return true
-  }
-
-  async function openFeishuConnectionConfig(connectionId: string) {
-    if (!await selectFeishuConnection(connectionId)) return
-    setError('')
-    setCreatingFeishuConnection(false)
-    setFeishuConfigModalOpen(true)
-  }
-
-  async function closeFeishuConnectionConfig() {
-    if (creatingFeishuConnection) {
-      if (!await saveCurrentFeishuConnectionDraftIfNeeded()) return
-      setFeishuConfigModalOpen(false)
-      return
-    }
-    if (feishuConnectionDirty || feishuMappingDirty) {
-      const confirmed = await confirm({
-        title: '关闭飞书配置',
-        message: '当前连接信息或流程映射尚未保存。关闭后，这些修改不会保留。',
-        confirmLabel: '放弃修改并关闭',
-      })
-      if (!confirmed) return
-      resetFeishuEditor(selectedFeishuConnection)
-    }
-    setFeishuConfigModalOpen(false)
-  }
-
-  async function saveCurrentFeishuConnectionDraftIfNeeded() {
-    return persistFeishuConnectionDraft(feishuConnectionFormRef.current)
-  }
-
-  async function saveCurrentFeishuIdentity() {
-    setIsSaving(true)
-    setError('')
-    try {
-      const response = await saveFeishuIdentityLink(feishuIdentityForm)
-      setFeishuAdmin((current) => current ? {
-        ...current,
-        identityLinks: [...current.identityLinks.filter((link) => link.id !== response.link.id && !(
-          link.connectionId === response.link.connectionId && (link.feishuUserId === response.link.feishuUserId || link.authUserId === response.link.authUserId)
-        )), response.link],
-      } : current)
-      setFeishuIdentityForm((current) => ({ ...current, feishuUserId: '', feishuUserName: '' }))
-      dispatchToast('飞书用户匹配已保存。', 'success')
-    } catch (saveError) {
-      setError(requestErrorMessage(saveError, '飞书用户匹配保存失败'))
-    } finally {
-      setIsSaving(false)
-    }
-  }
-
-  async function removeFeishuIdentity(id: string) {
-    const confirmed = await confirm({
-      title: '解除飞书用户匹配',
-      message: '解除后，新通过的飞书审批将无法推送给该 Trada 用户，直到重新匹配。',
-      confirmLabel: '解除匹配',
-    })
-    if (!confirmed) return
-    setIsSaving(true)
-    setError('')
-    try {
-      await deleteFeishuIdentityLink(id)
-      setFeishuAdmin((current) => current ? { ...current, identityLinks: current.identityLinks.filter((link) => link.id !== id) } : current)
-    } catch (deleteError) {
-      setError(requestErrorMessage(deleteError, '飞书用户匹配解除失败'))
-    } finally {
-      setIsSaving(false)
-    }
-  }
-
   function closeAssetDialog() {
     setAssetDialog('')
     setEditingFolderId('')
@@ -2092,9 +1502,6 @@ export default function App() {
     setNewStampName('')
     setNewStampDefaultRotation(0)
     setEditingImageAssetId('')
-    activeCropDragRef.current = null
-    setEditingImageCrop(FULL_IMAGE_CROP)
-    setEditingImageDefaultRotation(0)
   }
 
   function openNewFolderDialog() {
@@ -2233,100 +1640,7 @@ export default function App() {
   function openAssetImageSettings(asset: SealAssetVersion) {
     setError('')
     setEditingImageAssetId(asset.id)
-    activeCropDragRef.current = null
-    setEditingImageCrop(FULL_IMAGE_CROP)
-    setEditingImageDefaultRotation(asset.defaultRotation)
     setAssetDialog('image')
-  }
-
-  function updateCropFromPointer(event: ReactPointerEvent<HTMLDivElement>) {
-    const activeDrag = activeCropDragRef.current
-    const preview = cropPreviewRef.current
-    if (!activeDrag || activeDrag.pointerId !== event.pointerId || !preview) return
-    const bounds = preview.getBoundingClientRect()
-    if (bounds.width <= 0 || bounds.height <= 0) return
-    const x = ((event.clientX - bounds.left) / bounds.width) * 100
-    const y = ((event.clientY - bounds.top) / bounds.height) * 100
-    setEditingImageCrop((current) => resizeCropSelection(current, activeDrag.corner, x, y))
-  }
-
-  function startCropCornerDrag(event: ReactPointerEvent<HTMLButtonElement>, corner: CropCorner) {
-    event.preventDefault()
-    activeCropDragRef.current = { corner, pointerId: event.pointerId }
-    event.currentTarget.setPointerCapture?.(event.pointerId)
-  }
-
-  function stopCropCornerDrag(event: ReactPointerEvent<HTMLElement>) {
-    if (activeCropDragRef.current?.pointerId !== event.pointerId) return
-    activeCropDragRef.current = null
-    const target = event.target
-    if (target instanceof Element && 'releasePointerCapture' in target) {
-      const pointerTarget = target as Element & { hasPointerCapture?: (pointerId: number) => boolean; releasePointerCapture: (pointerId: number) => void }
-      if (pointerTarget.hasPointerCapture?.(event.pointerId)) pointerTarget.releasePointerCapture(event.pointerId)
-    }
-  }
-
-  function nudgeCropCorner(event: ReactKeyboardEvent<HTMLButtonElement>, corner: CropCorner) {
-    const delta = event.shiftKey ? 5 : 1
-    const isArrow = ['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp'].includes(event.key)
-    if (!isArrow) return
-    event.preventDefault()
-    setEditingImageCrop((current) => resizeCropSelection(
-      current,
-      corner,
-      (corner.endsWith('left') ? current.left : current.right) + (event.key === 'ArrowLeft' ? -delta : event.key === 'ArrowRight' ? delta : 0),
-      (corner.startsWith('top') ? current.top : current.bottom) + (event.key === 'ArrowUp' ? -delta : event.key === 'ArrowDown' ? delta : 0),
-    ))
-  }
-
-  async function saveAssetImageSettings() {
-    if (!editingImageAsset) return
-    setIsSaving(true)
-    setError('')
-    try {
-      const { bottom, left, right, top } = editingImageCrop
-      const hasCrop = left > 0 || right < 100 || top > 0 || bottom < 100
-      const response = await updateAssetImageSettings(editingImageAsset.id, {
-        crop: hasCrop
-          ? {
-              xRatio: left / 100,
-              yRatio: top / 100,
-              widthRatio: (right - left) / 100,
-              heightRatio: (bottom - top) / 100,
-            }
-          : undefined,
-        defaultRotation: editingImageDefaultRotation,
-      })
-      if (response.asset.id === editingImageAsset.id) {
-        replaceAsset(response.asset)
-      } else {
-        replaceAssetVersion(editingImageAsset.id, response.asset)
-        if (selectedAssetId === editingImageAsset.id) setSelectedAssetId(response.asset.id)
-      }
-      setSelectedLibraryAssetId(response.asset.id)
-      closeAssetDialog()
-    } catch (assetError) {
-      setError(requestErrorMessage(assetError, '印章图片设置保存失败'))
-    } finally {
-      setIsSaving(false)
-    }
-  }
-
-  async function restoreAssetCrop() {
-    if (!editingImageAsset) return
-    setIsSaving(true)
-    setError('')
-    try {
-      const response = await restoreAssetImageCrop(editingImageAsset.id)
-      replaceAssetVersion(editingImageAsset.id, response.asset)
-      if (selectedAssetId === editingImageAsset.id) setSelectedAssetId(response.asset.id)
-      setSelectedLibraryAssetId(response.asset.id)
-      closeAssetDialog()
-    } catch (assetError) {
-      setError(requestErrorMessage(assetError, '裁剪前图片恢复失败'))
-    } finally {
-      setIsSaving(false)
-    }
   }
 
   async function deleteAssetFromLibrary(asset: SealAssetVersion) {
@@ -2381,7 +1695,7 @@ export default function App() {
     } finally {
       setIsSaving(false)
     }
-  }, [replaceAssetVersion, selectedAssetId])
+  }, [replaceAssetVersion, selectedAssetId, setError, setIsSaving, setSelectedLibraryAssetId])
 
   const pasteAssetImageFromLibrary = useCallback((asset: SealAssetVersion, clipboardData: DataTransfer | null) => {
     const file = imageFileFromClipboardData(clipboardData)
@@ -2731,7 +2045,7 @@ export default function App() {
         <Page
           title={activeViewTitle}
           action={!activeViewAccessible ? null : activeView === 'feishu' ? (
-            <Button disabled={isSaving} icon={<Plus size={15} />} variant="primary" onClick={() => void startNewFeishuConnection()}>新建连接</Button>
+            <Button disabled={isSaving} icon={<Plus size={15} />} variant="primary" onClick={() => void feishuWorkspaceRef.current?.startNewConnection()}>新建连接</Button>
           ) : activeView === 'assets' ? (
             <>
               <Button disabled={!canManageStampAssets || isSaving} icon={<Stamp size={15} />} onClick={openNewStampDialog}>
@@ -3290,253 +2604,17 @@ export default function App() {
           </section>
         ) : null}
 
-        {activeView === 'feishu' && activeViewAccessible ? (
-          <section className="feishu-admin-view" aria-label="飞书集成配置">
-            {!feishuAdmin ? (
-              <LoadingState message="正在加载飞书集成配置..." />
-            ) : (
-              <>
-                <Panel title="飞书连接" titleHint="一个 Seal 可以连接多个飞书租户；每个连接分别维护审批字段、公司印章和用户匹配。">
-                  <div className="feishu-connection-summary">
-                    <div className="feishu-connection-count" aria-label={`已配置 ${feishuAdmin.connections.length} 个飞书连接`}>
-                      <strong>{feishuAdmin.connections.length}</strong>
-                      <span>个连接</span>
-                    </div>
-                  </div>
-                  {feishuAdmin.connections.length === 0 ? (
-                    <div className="feishu-empty-state">
-                      <EmptyState title="尚未配置飞书连接" message="新建后可继续设置附件等审批字段、公司印章，以及飞书用户 ID 与 Trada 用户匹配。" />
-                    </div>
-                  ) : (
-                    <div className="feishu-connection-list">
-                      {feishuAdmin.connections.map((connection) => {
-                        const identityCount = feishuAdmin.identityLinks.filter((link) => link.connectionId === connection.id).length
-                        const fieldCount = [connection.fields.company, connection.fields.stampTypes, connection.fields.reason, connection.fields.attachments].filter(Boolean).length
-                        return (
-                          <article className="feishu-connection-card" key={connection.id}>
-                            <div>
-                              <strong>{connection.name}</strong>
-                              <span>{connection.id}</span>
-                            </div>
-                            <dl>
-                              <div><dt>状态</dt><dd>{connection.enabled ? '已启用' : '已停用'}</dd></div>
-                              <div><dt>必填字段</dt><dd>{fieldCount}/4</dd></div>
-                              <div><dt>用户匹配</dt><dd>{identityCount}</dd></div>
-                            </dl>
-                            <Button disabled={isSaving} onClick={() => void openFeishuConnectionConfig(connection.id)}>配置</Button>
-                          </article>
-                        )
-                      })}
-                    </div>
-                  )}
-                </Panel>
-
-                <Modal
-                  className="feishu-config-modal"
-                  closeOnEscape={!isSaving}
-                  hideCloseButton={isSaving}
-                  open={feishuConfigModalOpen}
-                  title={creatingFeishuConnection ? '新建飞书连接' : `配置飞书连接 · ${selectedFeishuConnection?.name ?? ''}`}
-                  onClose={isSaving ? () => undefined : () => void closeFeishuConnectionConfig()}
-                >
-                  <div className="feishu-config-modal__body">
-                  <Panel title="1. 基础连接" titleHint="填写企业自建应用信息并验证。密钥只会加密保存，不会回显。">
-                  <form className="feishu-connection-form" onSubmit={(event) => { event.preventDefault(); void saveCurrentFeishuConnection() }}>
-                  <div className="feishu-field-grid feishu-connection-fields">
-                    <label>连接 ID<input disabled={!creatingFeishuConnection && Boolean(selectedFeishuConnectionId)} placeholder="tenant-a" value={feishuConnectionForm.id} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, id: event.target.value }))} /></label>
-                    <label>连接名称<input placeholder="主体 A 飞书" value={feishuConnectionForm.name} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, name: event.target.value }))} /></label>
-                    <label>App ID<input placeholder="cli_xxx" value={feishuConnectionForm.appId} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, appId: event.target.value }))} /></label>
-                    <label>App Secret<input autoComplete="new-password" placeholder={selectedFeishuConnection?.appSecretConfigured || feishuDraftSecrets.appSecretConfigured ? '已安全保存；留空保持不变' : '必填'} type="password" value={feishuConnectionForm.appSecret} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, appSecret: event.target.value }))} /></label>
-                    <label>Verification Token<input autoComplete="new-password" placeholder={selectedFeishuConnection?.verificationTokenConfigured || feishuDraftSecrets.verificationTokenConfigured ? '已安全保存；留空保持不变' : '必填'} type="password" value={feishuConnectionForm.verificationToken} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, verificationToken: event.target.value }))} /></label>
-                    <label>Tenant Key（可选）<input value={feishuConnectionForm.tenantKey} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, tenantKey: event.target.value }))} /></label>
-                    <label>审批定义 Code<input value={feishuConnectionForm.approvalCode} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, approvalCode: event.target.value }))} /></label>
-                    <label>OAuth 回调地址<input placeholder="https://.../oauth/callback" value={feishuConnectionForm.oauthRedirectUrl} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, oauthRedirectUrl: event.target.value }))} /></label>
-                    <CheckboxField
-                      checked={feishuConnectionForm.enabled}
-                      className="feishu-enabled-field"
-                      label="启用该连接"
-                      onCheckedChange={(enabled) => setFeishuConnectionForm((current) => ({ ...current, enabled }))}
-                    />
-                  </div>
-                  {feishuConnectionForm.id.trim() ? (
-                    <p className="muted">飞书事件回调地址：{window.location.origin}/trada/seal/api/integrations/feishu/{encodeURIComponent(feishuConnectionForm.id.trim())}/events</p>
-                  ) : null}
-                  {creatingFeishuConnection ? (
-                    <p aria-live="polite" className={`feishu-draft-status feishu-draft-status--${feishuDraftSaveStatus}`}>
-                      {feishuDraftSaveStatus === 'saving' ? '正在自动保存草稿…' : null}
-                      {feishuDraftSaveStatus === 'pending' ? '已修改，将在 10 秒内自动保存草稿。' : null}
-                      {feishuDraftSaveStatus === 'saved' ? `草稿已自动保存${formatDraftSavedTime(feishuDraftSavedAt) ? ` · ${formatDraftSavedTime(feishuDraftSavedAt)}` : ''}` : null}
-                      {feishuDraftSaveStatus === 'restored' ? `已恢复上次草稿${formatDraftSavedTime(feishuDraftSavedAt) ? ` · 保存于 ${formatDraftSavedTime(feishuDraftSavedAt)}` : ''}` : null}
-                      {feishuDraftSaveStatus === 'error' ? '草稿保存失败，请检查提示后重试。' : null}
-                      {feishuDraftSaveStatus === 'idle' ? '开始填写后，系统每 10 秒自动保存草稿。' : null}
-                    </p>
-                  ) : null}
-                  <div className="feishu-connection-actions">
-                    <Button disabled={isSaving} icon={<Save size={14} />} type="submit" variant="primary">
-                      {creatingFeishuConnection ? '验证并继续配置' : '验证并保存连接'}
-                    </Button>
-                  </div>
-                  </form>
-                </Panel>
-
-                {selectedFeishuConnection ? <>
-                <Panel title="2. 审批字段匹配" titleHint="从当前飞书审批定义中选择控件，流程调整后可刷新并重新匹配。">
-                  <div className="feishu-option-source">
-                    <span>{feishuApprovalOptionsLoading
-                      ? '正在从飞书读取审批定义…'
-                      : `已从飞书读取 ${feishuApprovalControls.length} 个审批控件`}</span>
-                    <Button disabled={feishuApprovalOptionsLoading || isSaving} onClick={() => void loadFeishuApprovalOptions(selectedFeishuConnectionId)}>
-                      刷新飞书选项
-                    </Button>
-                  </div>
-                  <div className="feishu-field-grid">
-                    {([
-                      ['company', '公司主体控件'],
-                      ['stampTypes', '印章类型控件'],
-                      ['reason', '用印事由控件'],
-                      ['attachments', '附件控件'],
-                      ['title', '用印标题控件（可选）'],
-                    ] as const).map(([key, label]) => (
-                      <SelectField
-                        ariaLabel={label}
-                        emptyLabel={key === 'title' ? '不匹配用印标题' : '请选择飞书控件'}
-                        key={key}
-                        label={label}
-                        options={feishuApprovalControls.map((control) => ({ value: control.id, label: control.name || control.id }))}
-                        sortOptions={false}
-                        value={feishuFields[key] ?? ''}
-                        onChange={(value) => setFeishuFields((current) => ({ ...current, [key]: value }))}
-                      />
-                    ))}
-                  </div>
-                </Panel>
-
-                <Panel title="3. 公司主体匹配" titleHint="飞书公司主体选项对应 Seal 印章文件夹；名称直接采用飞书选项，不再重复填写。">
-                  <p className="muted">{feishuCompanyControl
-                    ? `已读取“${feishuCompanyControl.name || feishuCompanyControl.id}”的 ${feishuCompanyOptions.length} 个公司主体选项`
-                    : '当前公司主体控件没有可用飞书选项，请先在第 2 步选择控件。'}</p>
-                  <div className="archive-table-wrap table-viewport">
-                    <table className="archive-table feishu-mapping-table">
-                      <thead><tr><th>飞书公司主体</th><th>Seal 公司文件夹</th><th>操作</th></tr></thead>
-                      <tbody>
-                        {feishuCompanyRows.map((row) => {
-                          const currentOption = feishuCompanyOptions.find((option) => option.id === row.optionId)
-                          const optionChoices = currentOption || !row.optionId
-                            ? feishuCompanyOptions
-                            : [...feishuCompanyOptions, { id: row.optionId, label: `${row.companyName || row.optionId}（飞书已移除）` }]
-                          return <tr key={row.rowId}>
-                            <td><ChoiceSelectControl ariaLabel="飞书公司主体" label="飞书公司主体" selectedValues={row.optionId ? [row.optionId] : []} onSelectedValuesChange={(values) => {
-                              const previous = row.optionId
-                              const next = values[0] ?? ''
-                              const companyName = feishuCompanyOptions.find((option) => option.id === next)?.label ?? ''
-                              setFeishuStampRows((current) => current.map((item) => item.companyOptionId === previous ? { ...item, companyOptionId: next } : item))
-                              setFeishuCompanyRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, optionId: next, companyName } : item))
-                            }} options={optionChoices.map((option) => ({ value: option.id, label: option.label }))} allLabel="请选择" sortOptions={false} /></td>
-                            <td><ChoiceSelectControl ariaLabel="Seal 公司文件夹" label="Seal 公司文件夹" selectedValues={row.folderId ? [row.folderId] : []} onSelectedValuesChange={(values) => setFeishuCompanyRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, folderId: values[0] ?? '' } : item))} options={assetFolders.map((folder) => ({ value: folder.id, label: folder.name }))} allLabel="请选择" sortOptions={false} /></td>
-                            <td><TextAction danger disabled={isSaving} onClick={() => {
-                              setFeishuCompanyRows((current) => current.filter((item) => item.rowId !== row.rowId))
-                              setFeishuStampRows((current) => current.filter((item) => item.companyOptionId !== row.optionId))
-                            }}>删除</TextAction></td>
-                          </tr>
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                  <Button disabled={isSaving || feishuCompanyOptions.length === 0} icon={<Plus size={14} />} onClick={() => setFeishuCompanyRows((current) => {
-                    const option = feishuCompanyOptions.find((candidate) => !current.some((row) => row.optionId === candidate.id)) ?? feishuCompanyOptions[0]
-                    return [...current, { rowId: mappingRowId(), optionId: option?.id ?? '', companyName: option?.label ?? '', folderId: assetFolders[0]?.id ?? '' }]
-                  })}>添加公司主体</Button>
-                </Panel>
-
-                <Panel title="4. 公司 × 印章匹配" titleHint="飞书印章选项从当前审批定义实时读取，不再手填选项 ID。">
-                  <div className="feishu-option-source">
-                    <span>{feishuApprovalOptionsLoading
-                      ? '正在从飞书读取审批选项…'
-                      : feishuStampControl
-                        ? `已读取“${feishuStampControl.name || feishuStampControl.id}”的 ${feishuStampOptions.length} 个选项`
-                        : '当前印章类型控件没有可用飞书选项，请先检查第 2 步的控件 ID。'}</span>
-                  </div>
-                  <div className="archive-table-wrap table-viewport">
-                    <table className="archive-table feishu-mapping-table">
-                      <thead><tr><th>公司主体</th><th>飞书印章选项</th><th>Seal 印章</th><th>操作</th></tr></thead>
-                      <tbody>
-                        {feishuStampRows.map((row) => {
-                          const company = feishuCompanyRows.find((item) => item.optionId === row.companyOptionId)
-                          const availableStamps = stampLibraryAssets.filter((asset) => asset.enabled && asset.folderId === company?.folderId)
-                          const currentOption = feishuStampOptions.find((option) => option.id === row.optionId)
-                          const optionChoices = currentOption || !row.optionId
-                            ? feishuStampOptions
-                            : [...feishuStampOptions, { id: row.optionId, label: `${row.stampName || row.optionId}（飞书已移除）` }]
-                          return <tr key={row.rowId}>
-                            <td><ChoiceSelectControl ariaLabel="印章所属公司" label="印章所属公司" selectedValues={row.companyOptionId ? [row.companyOptionId] : []} onSelectedValuesChange={(values) => setFeishuStampRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, companyOptionId: values[0] ?? '', assetId: '' } : item))} options={feishuCompanyRows.filter((item) => item.optionId.trim()).map((item) => ({ value: item.optionId, label: item.companyName || item.optionId }))} allLabel="请选择" sortOptions={false} /></td>
-                            <td><ChoiceSelectControl ariaLabel="飞书印章选项" label="飞书印章选项" selectedValues={row.optionId ? [row.optionId] : []} onSelectedValuesChange={(values) => {
-                              const optionId = values[0] ?? ''
-                              const stampName = feishuStampOptions.find((option) => option.id === optionId)?.label ?? ''
-                              setFeishuStampRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, optionId, stampName } : item))
-                            }} options={optionChoices.map((option) => ({ value: option.id, label: option.label }))} allLabel="请选择" sortOptions={false} /></td>
-                            <td><ChoiceSelectControl ariaLabel="Seal 印章" label="Seal 印章" selectedValues={row.assetId ? [row.assetId] : []} onSelectedValuesChange={(values) => setFeishuStampRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, assetId: values[0] ?? '' } : item))} options={availableStamps.map((asset) => ({ value: asset.assetId, label: asset.name }))} allLabel="请选择" sortOptions={false} /></td>
-                            <td><TextAction danger disabled={isSaving} onClick={() => setFeishuStampRows((current) => current.filter((item) => item.rowId !== row.rowId))}>删除</TextAction></td>
-                          </tr>
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                  <Button disabled={isSaving || feishuCompanyRows.length === 0 || feishuStampOptions.length === 0} icon={<Plus size={14} />} onClick={() => setFeishuStampRows((current) => {
-                    const companyOptionId = feishuCompanyRows[0]?.optionId ?? ''
-                    const option = feishuStampOptions.find((candidate) => !current.some((item) => item.companyOptionId === companyOptionId && item.optionId === candidate.id)) ?? feishuStampOptions[0]
-                    return [...current, {
-                      rowId: mappingRowId(), companyOptionId, optionId: option?.id ?? '', stampName: option?.label ?? '', assetId: '',
-                    }]
-                  })}>添加公司印章</Button>
-                </Panel>
-
-                <Panel title="5. 账号绑定纠错（管理员）" titleHint="用户默认通过飞书授权页面自助绑定；这里只用于管理员纠错或特殊情况兜底。">
-                  <div className="archive-table-wrap table-viewport">
-                    <table className="archive-table feishu-mapping-table">
-                      <thead><tr><th>飞书连接</th><th>飞书用户</th><th>飞书用户 ID</th><th>Trada 用户</th><th>操作</th></tr></thead>
-                      <tbody>
-                        {feishuAdmin.identityLinks.filter((link) => link.connectionId === selectedFeishuConnectionId).map((link) => {
-                          const connection = feishuAdmin.connections.find((item) => item.id === link.connectionId)
-                          const profile = feishuAdmin.profiles.find((item) => item.authUserId === link.authUserId)
-                          return <tr key={link.id}>
-                            <td>{connection?.name ?? link.connectionId}</td><td>{link.feishuUserName || '未填写'}</td><td>{link.feishuUserId}</td>
-                            <td>{profile ? `${profile.displayName}（${profile.username}）` : link.authUserId}</td>
-                            <td><TableActions><TextAction onClick={() => setFeishuIdentityForm({ connectionId: link.connectionId, feishuUserId: link.feishuUserId, feishuUserName: link.feishuUserName, authUserId: link.authUserId })}>编辑</TextAction><TextAction danger disabled={isSaving} onClick={() => void removeFeishuIdentity(link.id)}>解除</TextAction></TableActions></td>
-                          </tr>
-                        })}
-                        {feishuAdmin.identityLinks.filter((link) => link.connectionId === selectedFeishuConnectionId).length === 0 ? (
-                          <TableEmptyState
-                            colSpan={5}
-                            message="请优先让用户从 Seal 的“飞书账号”窗口自助绑定；特殊情况可在下方手动纠错。"
-                            title="当前连接暂无绑定"
-                          />
-                        ) : null}
-                      </tbody>
-                    </table>
-                  </div>
-                  <div className="feishu-identity-form">
-                    <label>当前飞书连接<input disabled value={selectedFeishuConnection?.name ?? selectedFeishuConnectionId} /></label>
-                    <label>飞书用户 ID<input value={feishuIdentityForm.feishuUserId} onChange={(event) => setFeishuIdentityForm((current) => ({ ...current, feishuUserId: event.target.value }))} /></label>
-                    <label>飞书用户名称<input value={feishuIdentityForm.feishuUserName} onChange={(event) => setFeishuIdentityForm((current) => ({ ...current, feishuUserName: event.target.value }))} /></label>
-                    <SelectField ariaLabel="Trada 用户" emptyLabel="请选择" label="Trada 用户" options={feishuAdmin.profiles.map((profile) => ({ value: profile.authUserId, label: `${profile.displayName}（${profile.username}）${profile.status !== 'active' ? ' · 已停用' : !profile.feishuCaseEligible ? ' · 缺少用印权限' : ''}`, disabled: !profile.feishuCaseEligible }))} sortOptions={false} value={feishuIdentityForm.authUserId} onChange={(authUserId) => setFeishuIdentityForm((current) => ({ ...current, authUserId }))} />
-                    <Button disabled={isSaving || !feishuIdentityForm.connectionId || !feishuIdentityForm.feishuUserId || !feishuAdmin.profiles.some((profile) => profile.authUserId === feishuIdentityForm.authUserId && profile.feishuCaseEligible)} icon={<Link2 size={14} />} variant="primary" onClick={() => void saveCurrentFeishuIdentity()}>保存用户匹配</Button>
-                  </div>
-                </Panel>
-                </> : <EmptyState title="先验证基础连接" message="验证成功后，弹窗会继续显示附件等审批字段、公司印章和用户 ID 匹配设置。" />}
-                  </div>
-                  <ModalActions align="end" className="feishu-config-modal__actions">
-                    <Button disabled={isSaving} onClick={() => void closeFeishuConnectionConfig()}>关闭</Button>
-                    {selectedFeishuConnection ? (
-                      <Button disabled={isSaving} icon={<Save size={14} />} variant="primary" onClick={() => void saveCurrentFeishuMapping()}>
-                        保存字段及印章映射
-                      </Button>
-                    ) : null}
-                  </ModalActions>
-                </Modal>
-              </>
-            )}
-          </section>
-        ) : null}
+        <FeishuAdminWorkspace
+          ref={feishuWorkspaceRef}
+          active={activeView === 'feishu' && activeViewAccessible}
+          assetFolders={assetFolders}
+          stampLibraryAssets={stampLibraryAssets}
+          isSaving={isSaving}
+          setIsSaving={setIsSaving}
+          setError={setError}
+          loadBootstrap={loadBootstrap}
+          confirm={confirm}
+        />
 
         {activeView === 'assets' && activeViewAccessible ? (
           <section className="assets-view">
@@ -3815,129 +2893,16 @@ export default function App() {
                 </div>
               </form>
             </Modal>
-            <Modal
-              className="asset-image-settings-modal"
-              closeOnEscape={!isSaving}
-              hideCloseButton={isSaving}
-              open={assetDialog === 'image' && Boolean(editingImageAsset)}
-              title={editingImageAsset ? `管理图片 · ${editingImageAsset.name}` : '管理印章图片'}
-              onClose={isSaving ? () => undefined : closeAssetDialog}
-            >
-              {editingImageAsset ? (
-                <form
-                  className="asset-image-settings"
-                  onSubmit={(event) => {
-                    event.preventDefault()
-                    void saveAssetImageSettings()
-                  }}
-                >
-                  <p className="muted">在图片上拖动裁剪框的四个角，明亮区域会被保留。裁剪会生成新版本，历史归档不受影响。</p>
-                  <div className="asset-crop-preview-frame">
-                    <div
-                      aria-label="裁剪图片区域"
-                      className="asset-crop-preview"
-                      ref={cropPreviewRef}
-                      style={{
-                        aspectRatio: `${editingImageAsset.widthPx} / ${editingImageAsset.heightPx}`,
-                        width: `min(100%, ${Math.min(420, 300 * editingImageAsset.widthPx / editingImageAsset.heightPx)}px)`,
-                      }}
-                      onPointerCancel={stopCropCornerDrag}
-                      onPointerMove={updateCropFromPointer}
-                      onPointerUp={stopCropCornerDrag}
-                    >
-                      <img alt={`${editingImageAsset.name} 裁剪预览`} src={assetImageUrl(editingImageAsset.id)} />
-                      <span className="asset-crop-mask asset-crop-mask--top" style={{ height: `${editingImageCrop.top}%` }} />
-                      <span className="asset-crop-mask asset-crop-mask--bottom" style={{ height: `${100 - editingImageCrop.bottom}%` }} />
-                      <span
-                        className="asset-crop-mask asset-crop-mask--left"
-                        style={{
-                          height: `${editingImageCrop.bottom - editingImageCrop.top}%`,
-                          top: `${editingImageCrop.top}%`,
-                          width: `${editingImageCrop.left}%`,
-                        }}
-                      />
-                      <span
-                        className="asset-crop-mask asset-crop-mask--right"
-                        style={{
-                          height: `${editingImageCrop.bottom - editingImageCrop.top}%`,
-                          top: `${editingImageCrop.top}%`,
-                          width: `${100 - editingImageCrop.right}%`,
-                        }}
-                      />
-                      <div
-                        aria-label="裁剪保留区域"
-                        className="asset-crop-preview__selection"
-                        style={{
-                          height: `${editingImageCrop.bottom - editingImageCrop.top}%`,
-                          left: `${editingImageCrop.left}%`,
-                          top: `${editingImageCrop.top}%`,
-                          width: `${editingImageCrop.right - editingImageCrop.left}%`,
-                        }}
-                      >
-                        {([
-                          ['top-left', '左上'],
-                          ['top-right', '右上'],
-                          ['bottom-left', '左下'],
-                          ['bottom-right', '右下'],
-                        ] as const).map(([corner, label]) => (
-                          <button
-                            aria-label={`${label}裁剪手柄`}
-                            className={`asset-crop-handle asset-crop-handle--${corner}`}
-                            key={corner}
-                            type="button"
-                            onKeyDown={(event) => nudgeCropCorner(event, corner)}
-                            onLostPointerCapture={stopCropCornerDrag}
-                            onPointerDown={(event) => startCropCornerDrag(event, corner)}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                  <div aria-live="polite" className="asset-crop-summary">
-                    保留区域 {Math.round(editingImageCrop.right - editingImageCrop.left)}% × {Math.round(editingImageCrop.bottom - editingImageCrop.top)}%
-                  </div>
-                  <div className="asset-crop-actions">
-                    <Button
-                      disabled={isSaving}
-                      onClick={() => setEditingImageCrop(FULL_IMAGE_CROP)}
-                    >
-                      重置选框
-                    </Button>
-                    <Button disabled={isSaving || !editingImageAsset.canRestoreCrop} onClick={() => void restoreAssetCrop()}>
-                      恢复上次裁剪
-                    </Button>
-                  </div>
-                  {!editingImageAsset.canRestoreCrop ? <p className="muted asset-crop-restore-hint">尚无已保存的裁剪可恢复</p> : null}
-                  <label className="asset-rotation-field">
-                    <span>用印时默认旋转角度</span>
-                    <span className="asset-rotation-field__control">
-                      <RotateCw size={14} />
-                      <input
-                        aria-label="用印时默认旋转角度"
-                        max="180"
-                        min="-180"
-                        step="1"
-                        type="number"
-                        value={editingImageDefaultRotation}
-                        onChange={(event) => setEditingImageDefaultRotation(Number(event.target.value))}
-                      />
-                      <span>度</span>
-                    </span>
-                  </label>
-                  <div className="asset-rotation-presets" aria-label="常用旋转角度">
-                    {[-90, 0, 90, 180].map((angle) => (
-                      <Button disabled={isSaving} key={angle} onClick={() => setEditingImageDefaultRotation(angle)}>
-                        {angle}°
-                      </Button>
-                    ))}
-                  </div>
-                  <ModalActions align="end">
-                    <Button disabled={isSaving} onClick={closeAssetDialog}>取消</Button>
-                    <Button disabled={isSaving} icon={<Save size={14} />} type="submit" variant="primary">保存图片设置</Button>
-                  </ModalActions>
-                </form>
-              ) : null}
-            </Modal>
+            {assetDialog === 'image' && editingImageAsset ? (
+              <AssetImageSettingsDialog
+                key={editingImageAsset.id}
+                asset={editingImageAsset}
+                onClose={closeAssetDialog}
+                onError={setError}
+                onSaved={onAssetImageSaved}
+                onSavingChange={setIsSaving}
+              />
+            ) : null}
           </section>
         ) : null}
         <Modal

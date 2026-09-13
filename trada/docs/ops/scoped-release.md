@@ -129,6 +129,29 @@ node "$candidate_root/scripts/ops/stoka-retirement-release.mjs" inspect "$deploy
 
 例外 owner 为 Trada 发布维护者；退出条件为所有受管生产环境完成 0052，且相关失败发布的恢复证据已核对关闭。届时可删除此组合的准入分支，既有迁移文件和必要备份仍按审计规则保留。
 
+## Folio 目录 v2 一次性联合切换
+
+本次旧版非空 Folio 库与新目录字段不兼容，完整发布只接受已核定的独立切换标记。先在服务器保留原 Nginx 文件的私有字节副本，对 Folio、FormDesk、Stoka、Richer 使用 `create-app-maintenance-nginx.mjs` 生成并安装应用路由 503 门，验证四个 App 的页面与写入路由为 503、非 Trada 路由不变；停止 `trada-folio`，确认后台同步已退出。使用 Node SQLite 在线备份制作**独立、私有、不可覆盖**的 v1 Folio 库，并校验 `quick_check`、107 条资料、118 条来源映射、105 份投影基线、195 个字段绑定及 5 条历史关系。正式发布内随后创建的备份已经是 v2，不能代替这份 v1 恢复证据。切换保护不能预先占用正式发布使用的 `deploy.lock`，该锁由正式远端控制器取得后核验标记。
+
+飞书脚本完整读回后，将两条新集团的真实 `record_id` 填入最终 `catalog-v2-plan.json` 的 `newGroups[].externalId`；用该计划显式迁移线上 Folio 库并更新私有字段配置、来源受管配置。完成投影 preflight 后，把**最终已提交 HEAD** 的 `folio-catalog-v2-release.mjs` 与相邻 `create-app-maintenance-nginx.mjs` 按原字节暂存到服务器私有目录，校验两者与提交归档的 SHA-256 一致，再从暂存目录创建标记。暂存工具不代替正式发布入口的源码归档与字节门禁：
+
+```bash
+sudo node <已校验的私有暂存目录>/folio-catalog-v2-release.mjs prepare \
+  <私有切换清单.json> <部署目录>/.trada-deploy <线上Nginx站点文件> <线上Folio数据库>
+npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)" --full
+```
+
+清单只接受 `candidateSha`（完整 40 位提交）、`v1Backup`、`beforeConfig`、`nginxBefore`、`plan`、`feishuReceipt`、`folioFeishuConfig`（实际安装的 0600 飞书字段配置）与 `afterConfigs`。后者至少两项，写成 `{ "path": "/absolute/config.json", "kind": "private" }`；仅 root 持有、不含凭据的受管来源 ID 映射可写 `"kind": "id-mapping"` 并保持现有 0644，仍按字节摘要锁定，禁止可写给组或其他用户。工具要求实际飞书配置摘要与脚本读回收据一致，再校验目录 v1/v2 身份、计划与飞书新集团 ID、四 App 维护配置字节及旧 Folio 已停用，以 0600 保存持久标记。正式入口归档校验该工具；远端持有 `deploy.lock` 后再次核验标记和候选 SHA，才允许已停用的旧 Folio 跳过通常的活动服务基线。预置维护门被正式完整发布的 Trada 维护门接管。部署成功时仅提交候选版本，四 App 仍返回 503，输出 `TRADA_FOLIO_V2_MAINTENANCE_PENDING <SHA>`；这不是公网 200 验收完成。失败时保留维护门、停止旧 Folio，并保留候选与回滚证据；不得只恢复旧代码来读取 v2 库或新飞书字段。
+
+在维护下独立逐 ID 核对原 107 条、新 2 集团、118 映射、315 绑定及 5 条历史关系，验证飞书读回、来源投影、同步与实际运行版本。将结果写入权限 0600 的独立核验收据，字段为 `candidateSha`、`oldRecordIdsVerified:107`、`newGroupIdsVerified:2`、`sourceMappingsVerified:118`、`fieldBindingsVerified:315`、`historicalMembershipsVerified:5`、`feishuReadbackVerified:true`、`sourceProjectionVerified:true`、`syncVerified:true`、`runningIdentityVerified:true`、`publicOrigin`（HTTPS 源站）。完成动作再次核验当前版本、文件摘要、v2 库和维护门，在同一部署锁下安装最终 Nginx 并探测四 App 的 200 与 Folio 匿名 API 的 401；探测失败恢复 503 门并保留标记：
+
+```bash
+sudo node <当前发布目录>/trada/tooling/scripts/ops/folio-catalog-v2-release.mjs complete \
+  <部署目录>/.trada-deploy <完整候选SHA> <线上Nginx站点文件> <私有核验收据.json>
+```
+
+完成标记与独立 v1 备份、旧配置、飞书执行 journal、切换回滚目录均保留供审计和必要时人工整体恢复。任何不确定的飞书写入先按记录/字段 ID 对账，不能整体重跑；整体回退必须把 v1 库、旧字段配置和飞书结构共同恢复，并在核验后才恢复旧 Folio 与流量。
+
 ## 本地验收
 
 ```bash

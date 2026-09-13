@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 import { createFeishuClient, FeishuError, FOLIO_KINDS, loadFeishuConfig, type FeishuConfig } from './feishuClient.js'
 
@@ -14,6 +17,16 @@ describe('Feishu client response safety', () => {
     expect(() => loadFeishuConfig({ NODE_ENV: 'production' })).toThrow('生产环境')
     expect(() => loadFeishuConfig({ NODE_ENV: 'production', FOLIO_FEISHU_CONFIG_PATH: '/missing/private/config.json', FOLIO_FEISHU_APP_ID: 'cli_abcdefghijkl', FOLIO_FEISHU_APP_SECRET: 'change-me-change-me-change-me' })).toThrow('生产环境')
     expect(loadFeishuConfig({ NODE_ENV: 'test' })).toBeNull()
+  })
+  it('loads the active catalog without requiring a historical membership table binding', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'folio-feishu-config-'))
+    try {
+      const path = join(directory, 'config.json')
+      writeFileSync(path, JSON.stringify({ appToken: 'bascatalog001', tables: config.tables }))
+      const loaded = loadFeishuConfig({ NODE_ENV: 'test', FOLIO_FEISHU_CONFIG_PATH: path, FOLIO_FEISHU_APP_ID: 'cli_synthetic', FOLIO_FEISHU_APP_SECRET: 'synthetic_secret' })
+      expect(Object.keys(loaded!.tables)).toEqual([...FOLIO_KINDS])
+      expect(Object.keys(loaded!.tables)).not.toContain('memberships')
+    } finally { rmSync(directory, { recursive: true, force: true }) }
   })
   it('rejects a broken later page rather than returning a partial snapshot', async () => {
     const fetcher = vi.fn<typeof fetch>()

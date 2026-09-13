@@ -631,7 +631,7 @@ async function writeCommittedDeployGitFixture(binDir) {
       'create-deploy-backups.mjs', 'backup-integrity.mjs', 'verify-forward-compatible-schema.mjs',
       'create-trada-maintenance-nginx.mjs', 'verify-preserved-nginx-locations.mjs', 'install-nginx-config.sh',
       'passauth-production-preflight.mjs', 'expenses-production-preflight.mjs',
-      'folio-production-preflight.mjs',
+      'folio-production-preflight.mjs', 'folio-catalog-v2-release.mjs',
     ].map(async (name) => (
       writeFile(path.join(repository, 'trada', 'tooling', 'scripts', 'ops', name), await readFile(new URL(name, import.meta.url)))
     )),

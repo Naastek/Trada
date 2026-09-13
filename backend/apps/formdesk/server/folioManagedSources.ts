@@ -9,7 +9,7 @@ const sharedFields = {
   service_companies: ['name', 'shortName'],
   upstream_companies: ['name', 'shortName'],
   products: ['officialName', 'specification'],
-  warehouses: ['warehouseName', 'receiverAddress'],
+  warehouses: ['warehouseName', 'receiverName', 'receiverPhone', 'receiverAddress'],
 } as const
 type Collection = keyof typeof sharedFields
 

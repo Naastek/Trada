@@ -138,6 +138,8 @@ rollback_running=0
 termination_signal=""
 nginx_mutated=0
 maintenance_active=0
+folio_v2_cutover=0
+folio_v2_marker_seen=0
 maintenance_activation_failed=0
 stoka_env_mutated=0
 previous_stoka_container=""
@@ -187,6 +189,7 @@ previous_richer_image=""
 previous_richer_running=0
 richer_backup_path=""
 maintenance_candidate="$rollback_root/nginx.trada-maintenance.conf"
+folio_v2_release_gate="$rollback_root/nginx.folio-v2-release-gate.conf"
 nginx_readable_snapshot="$rollback_root/nginx.site.readable"
 maintenance_live_backup="$rollback_root/nginx.maintenance-live"
 maintenance_rollback_backup="$rollback_root/nginx.pre-rollback-final"
@@ -959,7 +962,12 @@ restore_nginx() {
     sudo rm -f -- "$nginx_site" || status=1
   fi
   if sudo nginx -t; then
-    if sudo systemctl reload nginx; then maintenance_active=0; else status=1; fi
+    if sudo systemctl reload nginx; then
+      maintenance_active=0
+      if [[ "$folio_v2_cutover" == 1 ]]; then
+        wait_for_http_status folio-v2-rollback-gate https://127.0.0.1/trada/folio/ '503' insecure || status=1
+      fi
+    else status=1; fi
   else
     status=1
   fi
@@ -1031,6 +1039,10 @@ rollback_deployment() {
   set +e
   echo "Deployment failed after live mutation; restoring previous release." >&2
   local rollback_status=0
+  if [[ "$folio_v2_cutover" == 1 ]]; then
+    # The old Folio binary must never run its timer against a migrated DB/Base.
+    sudo systemctl stop trada-folio || rollback_status=1
+  fi
   if [[ "$nginx_mutated" == 1 && "$maintenance_active" != 1 ]]; then
     if ! activate_trada_maintenance "$maintenance_rollback_backup"; then
       echo 'Rollback maintenance gate could not be activated; refusing any further stack mutation.' >&2
@@ -1172,6 +1184,17 @@ handle_exit() {
   trap - ERR EXIT
   trap '' HUP INT TERM USR1
   terminate_stoka_guard_child
+  if [[ "$status" != 0 && "$folio_v2_marker_seen" == 1 ]]; then
+    # Verification itself can fail because the old timer restarted. Only the
+    # exact committed cutover marker plus its migrated DB permits stopping it.
+    if sudo node "$release_root/trada/tooling/scripts/ops/folio-catalog-v2-release.mjs" \
+      guard-stop "$deploy_root" "$confirmed_release_head" "$folio_sqlite_path"; then
+      sudo systemctl stop trada-folio || status=1
+    else
+      echo 'Folio v2 marker/database identity is uncertain; leaving service state unchanged for operator reconciliation.' >&2
+      status=1
+    fi
+  fi
   if [[ "$status" != 0 && "$stoka_retirement_active" == 1 && "$stoka_retirement_traffic_may_open" == 1 && "$deployment_committed" != 1 ]]; then
     preserve_post_traffic_retirement_failure || status=1
   elif [[ "$status" != 0 && "$maintenance_activation_failed" == 1 && "$deployment_committed" != 1 ]]; then
@@ -1195,6 +1218,8 @@ handle_exit() {
     echo "Interruption evidence retained for ${termination_signal:-unknown-signal} at $rollback_root; release retained at $release_root" >&2
   elif [[ "$status" != 0 && "$maintenance_activation_failed" == 1 && "$deployment_committed" != 1 ]]; then
     echo "Maintenance activation evidence retained at $rollback_root; release retained at $release_root" >&2
+  elif [[ "$status" != 0 && "$folio_v2_marker_seen" == 1 ]]; then
+    echo "Folio v2 cutover remains pending; maintenance, candidate and recovery evidence must be reconciled. Marker: $deploy_root/folio-v2-pending.json" >&2
   elif [[ "$status" != 0 && "$deployment_committed" != 1 && ( "$mutation_started" != 1 || "$rollback_complete" == 1 ) ]]; then
     cleanup_failed_release || status=1
   elif [[ "$status" != 0 && "$mutation_started" == 1 && "$rollback_complete" != 1 ]]; then
@@ -1228,6 +1253,13 @@ fi
 [[ ! -e "$deploy_root/app-pending" && ! -L "$deploy_root/app-pending" ]] || { echo 'Interrupted App release requires recovery before deployment.' >&2; exit 1; }
 [[ ! -e "$deploy_root/frontend-pending" ]] || { echo 'Interrupted frontend release requires recovery before deployment.' >&2; exit 1; }
 [[ ! -e "$stoka_retirement_pending" && ! -L "$stoka_retirement_pending" ]] || { echo 'Interrupted Stoka retirement requires recovery before deployment.' >&2; exit 1; }
+if sudo test -e "$deploy_root/folio-v2-pending.json" || sudo test -L "$deploy_root/folio-v2-pending.json"; then
+  folio_v2_marker_seen=1
+  [[ -f "$release_root/.trada-force-full" ]] || { echo 'Folio v2 pending cutover requires explicit --full release.' >&2; exit 1; }
+  sudo node "$release_root/trada/tooling/scripts/ops/folio-catalog-v2-release.mjs" verify \
+    "$deploy_root" "$confirmed_release_head" "$nginx_site" "$folio_sqlite_path"
+  folio_v2_cutover=1
+fi
 stoka_static_reserved=("$remote_root" "$passauth_web_root" "$trada_selector_root" "$formdesk_web_root" "$seal_web_root" "$expenses_web_root" "$richer_web_root" "$calculator_web_root" "$folio_web_root" "$passauth_data_dir" "$formdesk_data_dir" "$seal_storage_dir" "$expenses_data_dir" "$expenses_storage_dir" "$richer_storage_dir" "$richer_backup_dir" "$calculator_data_dir" "$folio_data_dir" "$formdesk_sqlite_path" "$seal_sqlite_path" "$expenses_sqlite_path" "$calculator_sqlite_path" "$folio_sqlite_path" "$nginx_site")
 sudo node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" static-parent "$stoka_static_parent" "$previous_active_release" "${stoka_static_reserved[@]}"
 source "$release_root/trada/tooling/scripts/ops/deploy-app-remote.sh"
@@ -1783,7 +1815,9 @@ elif sudo test -e "$systemd_unit_dir/calculator.service"; then
   echo 'Existing Calculator unit is inactive; refusing deployment.' >&2
   exit 1
 fi
-if sudo systemctl is-active --quiet trada-folio; then
+if [[ "$folio_v2_cutover" == 1 ]]; then
+  sudo systemctl is-active --quiet trada-folio && { echo 'Old Folio timer must remain stopped throughout v2 cutover.' >&2; exit 1; }
+elif sudo systemctl is-active --quiet trada-folio; then
   wait_for_http_status baseline-folio http://127.0.0.1:8797/api/bootstrap '401'
 elif sudo test -e "$systemd_unit_dir/trada-folio.service"; then
   echo 'Existing Folio unit is inactive; refusing deployment.' >&2
@@ -2007,33 +2041,42 @@ if [[ "$stoka_retirement_active" == 1 ]]; then
   checkpoint stoka-retirement-traffic-may-open
 fi
 # Delegation contract: bash trada/tooling/scripts/ops/install-nginx-config.sh
-maintenance_active=0
-run_with_stoka_lock_watchdog install_final_nginx
-checkpoint maintenance-released
+if [[ "$folio_v2_cutover" == 1 ]]; then
+  node "$release_root/trada/tooling/scripts/ops/create-app-maintenance-nginx.mjs" \
+    "$release_root/docs/ops/nginx-trada-dual-app.conf" "$folio_v2_release_gate" folio formdesk stoka richer
+  run_with_stoka_lock_watchdog bash "$release_root/trada/tooling/scripts/ops/install-nginx-config.sh" \
+    "$folio_v2_release_gate" "$nginx_site" "$maintenance_live_backup" --allow-managed-location-additions
+  maintenance_active=1
+  checkpoint folio-v2-maintenance-retained
+else
+  maintenance_active=0
+  run_with_stoka_lock_watchdog install_final_nginx
+  checkpoint maintenance-released
+fi
 run_with_stoka_lock_watchdog wait_for_http_status fapiao-retired-edge https://127.0.0.1/trada/fapiao/ '404' insecure
 run_with_stoka_lock_watchdog wait_for_http_status fapiaorule-retired-edge https://127.0.0.1/trada/fapiaorule/ '404' insecure
 run_with_stoka_lock_watchdog wait_for_http_status trada-selector https://127.0.0.1/trada/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status passauth-edge https://127.0.0.1/trada/passauth/ '200' insecure
-run_with_stoka_lock_watchdog wait_for_http_status formdesk-edge https://127.0.0.1/trada/formdesk/ '200' insecure
-run_with_stoka_lock_watchdog wait_for_http_status stoka-edge https://127.0.0.1/trada/stoka/ '200' insecure
+run_with_stoka_lock_watchdog wait_for_http_status formdesk-edge https://127.0.0.1/trada/formdesk/ "$([[ "$folio_v2_cutover" == 1 ]] && echo 503 || echo 200)" insecure
+run_with_stoka_lock_watchdog wait_for_http_status stoka-edge https://127.0.0.1/trada/stoka/ "$([[ "$folio_v2_cutover" == 1 ]] && echo 503 || echo 200)" insecure
 run_with_stoka_lock_watchdog wait_for_http_status seal-edge https://127.0.0.1/trada/seal/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status expenses-edge https://127.0.0.1/trada/expenses/ '200' insecure
-run_with_stoka_lock_watchdog wait_for_http_status richer-edge https://127.0.0.1/trada/richer/ '200' insecure
+run_with_stoka_lock_watchdog wait_for_http_status richer-edge https://127.0.0.1/trada/richer/ "$([[ "$folio_v2_cutover" == 1 ]] && echo 503 || echo 200)" insecure
 run_with_stoka_lock_watchdog wait_for_http_status calculator-edge https://127.0.0.1/trada/calculator/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status calculator-api-edge https://127.0.0.1/trada/calculator/api/bootstrap '401' insecure
-run_with_stoka_lock_watchdog wait_for_http_status folio-edge https://127.0.0.1/trada/folio/ '200' insecure
-run_with_stoka_lock_watchdog wait_for_http_status folio-api-edge https://127.0.0.1/trada/folio/api/bootstrap '401' insecure
+run_with_stoka_lock_watchdog wait_for_http_status folio-edge https://127.0.0.1/trada/folio/ "$([[ "$folio_v2_cutover" == 1 ]] && echo 503 || echo 200)" insecure
+run_with_stoka_lock_watchdog wait_for_http_status folio-api-edge https://127.0.0.1/trada/folio/api/bootstrap "$([[ "$folio_v2_cutover" == 1 ]] && echo 503 || echo 401)" insecure
 run_with_stoka_lock_watchdog wait_for_http_status public-trada-selector "$public_origin/trada/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-passauth "$public_origin/trada/passauth/" '200'
-run_with_stoka_lock_watchdog wait_for_http_status public-formdesk "$public_origin/trada/formdesk/" '200'
-run_with_stoka_lock_watchdog wait_for_http_status public-stoka "$public_origin/trada/stoka/" '200'
+run_with_stoka_lock_watchdog wait_for_http_status public-formdesk "$public_origin/trada/formdesk/" "$([[ "$folio_v2_cutover" == 1 ]] && echo 503 || echo 200)"
+run_with_stoka_lock_watchdog wait_for_http_status public-stoka "$public_origin/trada/stoka/" "$([[ "$folio_v2_cutover" == 1 ]] && echo 503 || echo 200)"
 run_with_stoka_lock_watchdog wait_for_http_status public-seal "$public_origin/trada/seal/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-expenses "$public_origin/trada/expenses/" '200'
-run_with_stoka_lock_watchdog wait_for_http_status public-richer "$public_origin/trada/richer/" '200'
+run_with_stoka_lock_watchdog wait_for_http_status public-richer "$public_origin/trada/richer/" "$([[ "$folio_v2_cutover" == 1 ]] && echo 503 || echo 200)"
 run_with_stoka_lock_watchdog wait_for_http_status public-calculator "$public_origin/trada/calculator/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-calculator-api "$public_origin/trada/calculator/api/bootstrap" '401'
-run_with_stoka_lock_watchdog wait_for_http_status public-folio "$public_origin/trada/folio/" '200'
-run_with_stoka_lock_watchdog wait_for_http_status public-folio-api "$public_origin/trada/folio/api/bootstrap" '401'
+run_with_stoka_lock_watchdog wait_for_http_status public-folio "$public_origin/trada/folio/" "$([[ "$folio_v2_cutover" == 1 ]] && echo 503 || echo 200)"
+run_with_stoka_lock_watchdog wait_for_http_status public-folio-api "$public_origin/trada/folio/api/bootstrap" "$([[ "$folio_v2_cutover" == 1 ]] && echo 503 || echo 401)"
 run_with_stoka_lock_watchdog wait_for_http_status public-fapiao-retired "$public_origin/trada/fapiao/" '404'
 run_with_stoka_lock_watchdog wait_for_http_status public-fapiaorule-retired "$public_origin/trada/fapiaorule/" '404'
 assert_stoka_deploy_locks_held
@@ -2046,11 +2089,19 @@ commit_current_release() {
   mv -Tf -- "$stage" "$current_release_link"
 }
 commit_current_release
+if [[ "$folio_v2_cutover" == 1 ]]; then
+  sudo node "$release_root/trada/tooling/scripts/ops/folio-catalog-v2-release.mjs" mark-deployed \
+    "$deploy_root" "$confirmed_release_head" "$nginx_site" \
+    "$release_root/docs/ops/nginx-trada-dual-app.conf" "$release_root"
+fi
 deployment_committed=1
 if [[ "$stoka_retirement_active" == 1 ]]; then
   retirement_node pending-resolve --journal "$stoka_retirement_pending" --archive "$stoka_retirement_backup_root/release-journal.json" --phase committed
 fi
 printf 'TRADA_DEPLOY_RESULT full - %s\n' "$confirmed_release_head"
+if [[ "$folio_v2_cutover" == 1 ]]; then
+  printf 'TRADA_FOLIO_V2_MAINTENANCE_PENDING %s\n' "$confirmed_release_head"
+fi
 # A complete release replaces every frontend. Reset even a malformed optional
 # overlay, so it cannot keep forcing subsequent small changes onto the full path.
 rm -f -- "$deploy_root/frontend-source.json"
@@ -2058,7 +2109,9 @@ if ! release_stoka_deploy_locks; then
   echo 'Production release is committed and healthy, but Stoka deployment-lock cleanup needs operator attention; rollback was not attempted.' >&2
   exit 1
 fi
-if ! cleanup_success_artifacts; then
+if [[ "$folio_v2_cutover" == 1 ]]; then
+  echo "Folio v2 candidate committed under maintenance; keep recovery evidence at $rollback_root until explicit completion."
+elif ! cleanup_success_artifacts; then
   echo 'Release committed, but bounded rollback artifact cleanup needs operator attention.' >&2
   exit 1
 fi

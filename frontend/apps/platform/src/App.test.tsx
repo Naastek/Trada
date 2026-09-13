@@ -27,6 +27,7 @@ const appSource = readFileSync(resolve(__dirname, 'App.tsx'), 'utf8')
 const loginSource = readFileSync(resolve(__dirname, 'routes/Login.tsx'), 'utf8')
 const changeOwnPasswordPanelSource = readFileSync(resolve(__dirname, 'components/ChangeOwnPasswordPanel.tsx'), 'utf8')
 const idManagerSource = readFileSync(resolve(__dirname, 'routes/IdManager.tsx'), 'utf8')
+const businessPermissionSource = readFileSync(resolve(__dirname, 'routes/BusinessPermissionPanel.tsx'), 'utf8')
 const accountTableSource = readFileSync(resolve(__dirname, 'components/AccountTable.tsx'), 'utf8')
 const permissionDebugSource = readFileSync(resolve(__dirname, 'routes/PermissionDebug.tsx'), 'utf8')
 
@@ -3690,6 +3691,7 @@ describe('PassAuth UI', () => {
       ['routes/Login.tsx', loginSource],
       ['components/ChangeOwnPasswordPanel.tsx', changeOwnPasswordPanelSource],
       ['routes/IdManager.tsx', idManagerSource],
+      ['routes/BusinessPermissionPanel.tsx', businessPermissionSource],
       ['components/AccountTable.tsx', accountTableSource],
       ['routes/PermissionDebug.tsx', permissionDebugSource],
     ]
@@ -3706,11 +3708,12 @@ describe('PassAuth UI', () => {
     const platformStateSources = [
       ['App.tsx', appSource],
       ['routes/IdManager.tsx', idManagerSource],
+      ['routes/BusinessPermissionPanel.tsx', businessPermissionSource],
       ['routes/PermissionDebug.tsx', permissionDebugSource],
     ] as const
 
     for (const [file, source] of platformStateSources) {
-      expect(source, file).toMatch(/from '@trada\/ui\/states'/)
+      expect(source, file).toMatch(/from ['"]@trada\/ui\/states['"]/)
       expect(source, file).not.toMatch(/<p className="(?:loading-state|error-message|empty-state)"/)
     }
 

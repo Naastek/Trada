@@ -1,5 +1,5 @@
 import { ApiError, type Bootstrap, type RecognitionDocumentType } from './api'
-import type { Selection } from './App'
+import type { Selection } from './workflowTypes'
 import type { InputDraft, InputDraftFormKind } from './inputDraftApi'
 import { workflowDraftFieldKeys } from './workflowDraftFieldKeys'
 
@@ -28,7 +28,7 @@ export function workflowDraftFields(input: {
   selection: Selection
   form: Record<string, string>
   productIds: string[]
-  confirmedAmounts: Record<string, string>
+  confirmedAmounts?: Record<string, string>
   selectedExecutionIds: string[]
   executionOrderDirection: 'purchase' | 'sale'
   documentType: RecognitionDocumentType
@@ -58,7 +58,7 @@ export function workflowDraftFields(input: {
       const separator = line.indexOf('=')
       return { label: separator < 0 ? line : line.slice(0, separator), amount: separator < 0 ? '' : line.slice(separator + 1) }
     }),
-    confirmedAmounts: input.confirmedAmounts,
+    confirmedAmounts: input.confirmedAmounts ?? {},
     selectedExecutionIds: input.selectedExecutionIds,
     executionIds: input.selectedExecutionIds,
     executionOrderDirection: input.executionOrderDirection,

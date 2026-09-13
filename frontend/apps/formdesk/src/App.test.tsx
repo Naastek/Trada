@@ -1,12 +1,13 @@
 import { act, fireEvent, render as renderWithProviders, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { type ReactElement, useMemo, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ToastProvider } from '@trada/ui/toast'
 
 import App from './App'
+import { canAccessFormDeskView } from './workspaceModel'
 import { DocumentPreview, type PreviewFieldValues } from './components/DocumentPreview'
 import { createBlankDraftValues, todayInputValue } from '../shared/draftModel'
 import { resolveDocument } from '../shared/documentResolver'
@@ -17,6 +18,13 @@ import { FORMDESK_TOAST_EVENT } from './components/toastEvents'
 
 const appStyles = readFileSync(resolve(__dirname, 'App.css'), 'utf8')
 const appSource = readFileSync(resolve(__dirname, 'App.tsx'), 'utf8')
+const workspaceSources = [
+  ['App.tsx', appSource],
+  ...readdirSync(resolve(__dirname, 'features'), { recursive: true })
+    .filter((file): file is string => typeof file === 'string' && file.endsWith('.tsx') && !file.includes('.test.'))
+    .map((file) => [file, readFileSync(resolve(__dirname, 'features', file), 'utf8')]),
+] as [string, string][]
+const workspaceSource = workspaceSources.map(([, source]) => source).join('\n')
 const appEntrySource = readFileSync(resolve(__dirname, 'main.tsx'), 'utf8')
 const toastEventsSource = readFileSync(resolve(__dirname, 'components/toastEvents.ts'), 'utf8')
 const documentPreviewSource = readFileSync(resolve(__dirname, 'components/DocumentPreview.tsx'), 'utf8')
@@ -552,12 +560,12 @@ describe('App', () => {
   })
 
   it('renders generic FormDesk action controls through shared control components', () => {
-    expect(appSource).toContain("import { Button, IconButton } from '@trada/ui/controls'")
+    expect(appSource).toMatch(/import\s*\{[^}]*\bButton\b[^}]*\bIconButton\b[^}]*\}\s*from\s*['"]@trada\/ui\/controls['"]/)
     expect(appSource).toContain('SessionExpiredDialog')
     expect(documentPreviewSource).toContain("import { Button, IconButton } from '@trada/ui/controls'")
 
     for (const [fileName, source] of [
-      ['App.tsx', appSource],
+      ...workspaceSources,
       ['DocumentPreview.tsx', documentPreviewSource],
     ] as const) {
       expect(source.match(/className=["'`](?:primary|secondary|danger|icon)-button/g), fileName).toBeNull()
@@ -565,16 +573,27 @@ describe('App', () => {
   })
 
   it('uses shared state components for compact FormDesk loading and empty displays', () => {
-    expect(appSource).toContain("import { EmptyState, ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'")
+    for (const component of ['EmptyState', 'ErrorState', 'FullscreenState', 'LoadingState']) {
+      expect(workspaceSource).toMatch(new RegExp(`import\\s*\\{[^}]*\\b${component}\\b[^}]*\\}\\s*from\\s*['"]@trada/ui/states['"]`))
+    }
     expect(appSource).toContain('<LoadingState message="正在准备制单台。" />')
-    expect(appSource).toContain('<EmptyState className="muted signing-empty-state" title={null} message="暂无签章图层。" />')
-    expect(appSource).toContain('<EmptyState className="muted account-signature-empty" title={null} message="未配置签名图片。" />')
+    expect(workspaceSource).toContain('<EmptyState className="muted signing-empty-state" title={null} message="暂无签章图层。" />')
+    expect(workspaceSource).toContain('<EmptyState className="muted account-signature-empty" title={null} message="未配置签名图片。" />')
   })
 
   it('uses FormDesk effective page permissions for navigation visibility', () => {
-    expect(appSource).toContain('effectivePermissionKeys')
-    expect(appSource).toContain('formdesk.page.draft')
-    expect(appSource).toContain('canAccessFormDeskView')
+    const user: BootstrapPayload['currentUser'] = {
+      ...bootstrap.currentUser,
+      role: 'admin',
+      modulePermissions: {
+        mode: 'role-defaults-plus-overrides', role: 'admin', locked: false,
+        defaultPermissionKeys: [], overrides: { allow: [], deny: [] },
+        effectivePermissionKeys: ['formdesk.page.products'],
+      },
+    }
+    expect(canAccessFormDeskView(user, 'products')).toBe(true)
+    expect(canAccessFormDeskView(user, 'draft')).toBe(false)
+    expect(canAccessFormDeskView(user, 'settings')).toBe(false)
   })
 
   it('uses effective FormDesk action permissions instead of role-only write gates', async () => {
@@ -1576,7 +1595,7 @@ describe('App', () => {
     expect(appStyles).toContain('.signing-preset-item')
     expect(appStyles).toContain('border-bottom: 1px solid var(--color-border-subtle);')
     expect(appStyles).not.toMatch(/\.data-table,\s*\.data-table thead,\s*\.data-table tbody,[\s\S]*?display:\s*block/)
-    expect(appSource).toContain('className="table-viewport settings-table-viewport"')
+    expect(workspaceSource).toContain('className="table-viewport settings-table-viewport"')
     expect(appStyles).toContain('background: transparent;')
   })
 
@@ -2873,11 +2892,11 @@ describe('App', () => {
     )
   })
 
-  it('keeps mapped warehouse identity read-only while allowing FormDesk delivery contacts', async () => {
+  it('keeps mapped warehouse identity, contacts and address read-only', async () => {
     const fetchMock = vi.mocked(fetch)
     const base = fetchMock.getMockImplementation()!
     fetchMock.mockImplementation(async (input, init) => String(input).startsWith('/trada/folio/api/source?') && String(input).includes('id=warehouse-xuzhou')
-      ? new Response(JSON.stringify({ record: { id: 'folio-location-1' }, managedFields: ['warehouseName', 'receiverAddress'] }), { status: 200 })
+      ? new Response(JSON.stringify({ record: { id: 'folio-location-1' }, managedFields: ['warehouseName', 'receiverName', 'receiverPhone', 'receiverAddress'] }), { status: 200 })
       : base(input, init))
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
@@ -2886,8 +2905,9 @@ describe('App', () => {
     const editor = screen.getByRole('region', { name: '编辑仓库 徐州' })
     expect(await within(editor).findByRole('link', { name: '共同资料' })).toHaveAttribute('target', '_blank')
     expect(within(editor).getByLabelText('到货仓/目的地')).toHaveAttribute('readonly')
+    expect(within(editor).getByLabelText('收货人')).toHaveAttribute('readonly')
+    expect(within(editor).getByLabelText('收货电话')).toHaveAttribute('readonly')
     expect(within(editor).getByLabelText('收货地址')).toHaveAttribute('readonly')
-    expect(within(editor).getByLabelText('收货电话')).not.toHaveAttribute('readonly')
   })
 
   it('opens the warehouse page for non-admin users with their responsible customer selected by default', async () => {

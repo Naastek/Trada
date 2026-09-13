@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { selectChoice } from './testChoice'
@@ -71,7 +71,12 @@ vi.mock('@trada/ui/authScreens', async () => {
 import App from './App'
 import type { BootstrapPayload } from './api/client'
 
-const appSource = readFileSync(resolve(__dirname, 'App.tsx'), 'utf8')
+const appSource = [
+  readFileSync(resolve(__dirname, 'App.tsx'), 'utf8'),
+  ...readdirSync(resolve(__dirname, 'workspaces'))
+    .filter((file) => file.endsWith('.tsx') && !file.includes('.test.'))
+    .map((file) => readFileSync(resolve(__dirname, 'workspaces', file), 'utf8')),
+].join('\n')
 const appStyles = readFileSync(resolve(__dirname, 'App.css'), 'utf8')
 const pdfWorkspaceSource = readFileSync(resolve(__dirname, 'components/PdfWorkspace.tsx'), 'utf8')
 const viteConfigSource = readFileSync(resolve(__dirname, '../vite.config.ts'), 'utf8')
@@ -691,7 +696,9 @@ describe('Seal workspace', () => {
   })
 
   it('uses shared state components for compact Seal loading and empty displays', () => {
-    expect(appSource).toContain("import { EmptyState, FullscreenState, LoadingState } from '@trada/ui/states'")
+    for (const component of ['EmptyState', 'FullscreenState', 'LoadingState']) {
+      expect(appSource).toMatch(new RegExp(`import\\s*\\{[^}]*\\b${component}\\b[^}]*\\}\\s*from\\s*['"]@trada/ui/states['"]`))
+    }
     expect(appSource).toContain('<LoadingState message="Seal 正在加载..." />')
     expect(appSource).toContain('<EmptyState className="asset-list-empty" title={null} message="当前文件夹暂无印章。" />')
     expect(pdfWorkspaceSource).toContain("import { EmptyState, ErrorState } from '@trada/ui/states'")

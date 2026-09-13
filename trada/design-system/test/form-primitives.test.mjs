@@ -43,6 +43,21 @@ function appCssFiles() {
   return files
 }
 
+function appSource(app) {
+  const root = new URL(`../../../frontend/apps/${app}/src/`, import.meta.url)
+  const pending = [root]
+  const sources = []
+  while (pending.length) {
+    const directory = pending.pop()
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const url = new URL(entry.name, directory)
+      if (entry.isDirectory()) pending.push(new URL(`${entry.name}/`, directory))
+      else if (/\.(ts|tsx)$/.test(entry.name) && !/\.test\./.test(entry.name)) sources.push(readFileSync(url, 'utf8'))
+    }
+  }
+  return sources.join('\n')
+}
+
 test('@trada/ui/form is exported and exposes the shared primitive set', () => {
   assert.deepEqual(packageJson.exports?.['./form'], {
     types: './src/form.tsx',
@@ -91,12 +106,12 @@ test('HelpTip exposes a business-neutral body-ported disclosure contract', () =>
 test('ordinary search and checkbox seams are adopted without absorbing business semantics', () => {
   const sourceFor = (path) => readFileSync(new URL(`../../../frontend/apps/${path}`, import.meta.url), 'utf8')
   const platformIdentityManager = sourceFor('platform/src/routes/IdManager.tsx')
-  const sealApp = sourceFor('seal/src/App.tsx')
+  const sealApp = appSource('seal')
   const customerCenter = sourceFor('stoka/src/pages/config/CustomerCenterPage.tsx')
   const inventoryPage = sourceFor('stoka/src/pages/entry/InventoryPage.tsx')
   const transitPanel = sourceFor('stoka/src/pages/entry/TransitSchedulePanel.tsx')
   const fullMatrix = sourceFor('stoka/src/pages/workbench/FullMatrixPage.tsx')
-  const formdeskApp = sourceFor('formdesk/src/App.tsx')
+  const formdeskApp = appSource('formdesk')
   const expensesRules = sourceFor('expenses/src/components/RuleWorkspace.tsx')
 
   for (const [name, appSource] of [
@@ -423,7 +438,7 @@ test('Stoka weekly-arrival toolbar uses label-less ChoiceSelectControl and stays
 
 test('Platform account filters and Richer contract/order filters use label-less ChoiceSelectControl next to SearchField', () => {
   const idManager = readFileSync(new URL('../../../frontend/apps/platform/src/routes/IdManager.tsx', import.meta.url), 'utf8')
-  const richerApp = readFileSync(new URL('../../../frontend/apps/richer/src/App.tsx', import.meta.url), 'utf8')
+  const richerApp = appSource('richer')
 
   const filtersBarSection = idManager.slice(idManager.indexOf('className="filters-bar" aria-label="账号筛选"'), idManager.indexOf('</section>', idManager.indexOf('className="filters-bar" aria-label="账号筛选"')))
   assert.doesNotMatch(filtersBarSection, /<SelectField\b/, 'Platform account filter row must not mix a labeled SelectField with the unlabeled SearchField')

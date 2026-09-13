@@ -29,19 +29,20 @@ function setup(fetcher: typeof fetch) {
   fixtures.push(fixture)
   return fixture
 }
-function setupOptionalSource(fetcher: typeof fetch, sourceTable: 'service_companies' | 'upstream_companies' | 'warehouses') {
+function setupOptionalSource(fetcher: typeof fetch, sourceTable: 'service_companies' | 'upstream_companies' | 'warehouses', warehouseField: 'receiverAddress' | 'receiverName' | 'receiverPhone' = 'receiverAddress') {
   const directory = mkdtempSync(join(tmpdir(), 'folio-optional-projection-test-'))
   const sqlitePath = join(directory, 'folio.sqlite')
   const repository = createRepository(sqlitePath)
   const kind = sourceTable === 'warehouses' ? 'locations' : 'entities'
   const fields = kind === 'locations'
-    ? normalizeFields(kind, { 地点名称: 'QA仓', 地点类型: '仓库', 详细地址: null })
+    ? normalizeFields(kind, { 仓库名称: 'QA仓', 详细地址: null })
     : normalizeFields(kind, { 全名: 'QA主体', 简称: null })
   const record = repository.upsertSyncRecord({ kind, externalId: 'rec_optional_1', fields, baseline: fields, actorAuthUserId: 'system:feishu' })
   repository.registerSourceMapping({ kind, sourceSystem: 'formdesk', sourceTable, sourceRecordId: 'source-1', recordId: record.id, externalId: 'rec_optional_1' })
   const service = prepareProjectionService(sqlitePath, repository, config, fetcher)
-  const fieldName = sourceTable === 'warehouses' ? 'receiverAddress' : 'shortName'
-  const baseline: BaselineInput = { sourceSystem: 'formdesk', sourceTable, sourceRecordId: 'source-1', fields: { [fieldName]: '旧值' }, fieldBindings: { [fieldName]: { recordId: record.id, fieldName: sourceTable === 'warehouses' ? '详细地址' : '简称' } } }
+  const fieldName = sourceTable === 'warehouses' ? warehouseField : 'shortName'
+  const folioField = sourceTable === 'warehouses' ? { receiverAddress: '详细地址', receiverName: '联系人', receiverPhone: '联系电话' }[warehouseField] : '简称'
+  const baseline: BaselineInput = { sourceSystem: 'formdesk', sourceTable, sourceRecordId: 'source-1', fields: { [fieldName]: '旧值' }, fieldBindings: { [fieldName]: { recordId: record.id, fieldName: folioField } } }
   const fixture = { directory, sqlitePath, repository, service, record, baseline }
   fixtures.push(fixture)
   return fixture
@@ -230,6 +231,50 @@ describe('Folio application projections', () => {
     expect(storedBaseline(fixture.sqlitePath)[fieldName]).toBe('')
     expect(await fixture.service.run()).toMatchObject({ status: 'succeeded', updated: 0, conflicts: 0 })
     expect(writes).toHaveLength(1)
+  })
+
+  it.each(['receiverName', 'receiverPhone'] as const)('clears optional warehouse %s with a CAS and empty-string source value', async (fieldName) => {
+    let remote = '旧值'; const writes: Array<Record<string, unknown>> = []
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method === 'PUT') { const body = JSON.parse(String(init.body)) as Record<string, unknown>; writes.push(body); remote = String((body.fields as Record<string, unknown>)[fieldName]) }
+      return sourceResponse('warehouses', { [fieldName]: remote })
+    })
+    const fixture = setupOptionalSource(fetcher, 'warehouses', fieldName)
+    fixture.service.registerBaseline(fixture.baseline)
+    expect(await fixture.service.run()).toMatchObject({ status: 'succeeded', updated: 1, conflicts: 0 })
+    expect(writes).toEqual([{ app: 'formdesk', folioRecordId: fixture.record.id, fieldRecords: { [fieldName]: fixture.record.id }, expected: { [fieldName]: '旧值' }, fields: { [fieldName]: '' } }])
+    expect(storedBaseline(fixture.sqlitePath)[fieldName]).toBe('')
+  })
+
+  it('projects a changed warehouse contact name without touching the phone or address', async () => {
+    let remote = '旧值'; const writes: Array<Record<string, unknown>> = []
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method === 'PUT') { const body = JSON.parse(String(init.body)) as Record<string, unknown>; writes.push(body); remote = String((body.fields as Record<string, unknown>).receiverName) }
+      return sourceResponse('warehouses', { receiverName: remote, receiverPhone: '保留电话', receiverAddress: '保留地址' })
+    })
+    const fixture = setupOptionalSource(fetcher, 'warehouses', 'receiverName')
+    fixture.service.registerBaseline(fixture.baseline)
+    const current = fixture.repository.getSyncRecord('locations', fixture.record.id)
+    fixture.repository.updateRecord({ kind: 'locations', id: current.id, expectedVersion: current.version, actorAuthUserId: 'admin', fields: { ...current.fields, 联系人: '新联系人' } })
+    expect(await fixture.service.run()).toMatchObject({ status: 'succeeded', updated: 1, conflicts: 0 })
+    expect(writes).toEqual([{ app: 'formdesk', folioRecordId: fixture.record.id, fieldRecords: { receiverName: fixture.record.id }, expected: { receiverName: '旧值' }, fields: { receiverName: '新联系人' } }])
+    expect(storedBaseline(fixture.sqlitePath).receiverName).toBe('新联系人')
+  })
+
+  it('adopts the Folio warehouse phone after an independently changed source value', async () => {
+    let remote = '人工改号'; const writes: Array<Record<string, unknown>> = []
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method === 'PUT') { const body = JSON.parse(String(init.body)) as Record<string, unknown>; writes.push(body); remote = String((body.fields as Record<string, unknown>).receiverPhone) }
+      return sourceResponse('warehouses', { receiverPhone: remote })
+    })
+    const fixture = setupOptionalSource(fetcher, 'warehouses', 'receiverPhone')
+    fixture.service.registerBaseline(fixture.baseline)
+    expect(await fixture.service.run()).toMatchObject({ status: 'failed', conflicts: 1, updated: 0 })
+    const conflict = fixture.service.status().conflicts[0]!
+    expect(conflict).toMatchObject({ fieldName: 'receiverPhone', expected: '旧值', current: '人工改号', desired: null })
+    await fixture.service.resolveConflict({ sourceSystem: conflict.sourceSystem, sourceTable: conflict.sourceTable, sourceRecordId: conflict.sourceRecordId, fieldName: conflict.fieldName, version: conflict.version, baselineVersion: conflict.baselineVersion, recordVersion: conflict.recordVersion, choice: 'folio', actorAuthUserId: 'admin' })
+    expect(writes).toEqual([{ app: 'formdesk', folioRecordId: fixture.record.id, fieldRecords: { receiverPhone: fixture.record.id }, expected: { receiverPhone: '人工改号' }, fields: { receiverPhone: '' } }])
+    expect(storedBaseline(fixture.sqlitePath).receiverPhone).toBe('')
   })
 
   it('does not overwrite an independently changed FormDesk optional field while clearing it', async () => {

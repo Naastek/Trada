@@ -25,10 +25,10 @@ describe('Folio HTTP 边界', () => {
     await request(server).put(`/api/records/groups/${created.body.record.id}`).send({ version: created.body.record.version, fields: { '集团名称': '合成集团二号', '集团类型': null, '简称': null, '资料状态': '使用中' } }).expect(200)
     await request(server).put(`/api/records/groups/${created.body.record.id}`).send({ version: created.body.record.version, fields: { '集团名称': '过期写入', '集团类型': null, '简称': null, '资料状态': '使用中' } }).expect(409)
   })
-  it('rejects hidden evidence fields, invalid dates and unknown source identifiers', async () => {
+  it('rejects hidden evidence fields, retired relationship writes and unknown source identifiers', async () => {
     await request(server).post('/api/records/groups').send({ fields: { '集团名称': '合成集团', '说明': '不得出现' } }).expect(400)
     await request(server).get('/api/source').query({ app: 'stoka', table: 'customers', id: 'synthetic' }).expect(404)
-    await request(server).post('/api/records/memberships').send({ fields: { '客户集团': [], '主体': [], '关系类型': '客户归属', '有效起日': '2026-02-31' } }).expect(400)
+    await request(server).post('/api/records/memberships').send({ fields: { '客户集团': [], '主体': [], '关系类型': '客户归属' } }).expect(404)
   })
   it('exposes source projection conflicts and resolves them only for platform administrators', async () => {
     const resolveConflict = vi.fn(async (input: { actorAuthUserId: string }) => ({ recordId: 'folio-group-1', recordVersion: 4, choice: 'source' as const, actor: input.actorAuthUserId }))

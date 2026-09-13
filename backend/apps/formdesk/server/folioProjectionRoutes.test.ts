@@ -107,7 +107,7 @@ it('enforces separate product and SKU Folio identities for fields on one source 
   expect(repository.listRecords('products').find((record) => record.id === source.id)).toMatchObject({ officialName: '合成产品新名', specification: '20kg/箱', aliasName: '内部别称', unit: '箱' })
 })
 
-it('keeps the FormDesk warehouse display name in sync without changing its customer or receiver details', async () => {
+it('projects one warehouse record\'s identity and contact fields without changing its customer binding', async () => {
   directory = mkdtempSync(join(tmpdir(), 'formdesk-folio-warehouse-'))
   repository = createRepository({ sqlitePath: join(directory, 'test.sqlite') })
   const customer = repository.createRecord('customers', { name: 'QA客户', shortName: 'QA' })
@@ -116,7 +116,9 @@ it('keeps the FormDesk warehouse display name in sync without changing its custo
     receiverName: '原收货人', receiverPhone: '000', receiverAddress: 'QA旧地址',
   })
   const path = join(directory, 'managed.json')
-  writeFileSync(path, JSON.stringify({ warehouses: { [warehouse.id]: { warehouseName: 'folio-location-1', receiverAddress: 'folio-location-1' } } }))
+  writeFileSync(path, JSON.stringify({ warehouses: { [warehouse.id]: {
+    warehouseName: 'folio-location-1', receiverName: 'folio-location-1', receiverPhone: 'folio-location-1', receiverAddress: 'folio-location-1',
+  } } }))
   const app = express()
   app.use(express.json())
   app.use('/api/master-data/:resource/:id', createFolioManagedSourceGuard(repository, path))
@@ -124,13 +126,57 @@ it('keeps the FormDesk warehouse display name in sync without changing its custo
   app.use((error: { status?: number }, _req: express.Request, res: express.Response, next: express.NextFunction) => { void next; res.status(error.status ?? 500).end() })
   const url = `/api/master-data/warehouses/${warehouse.id}`
   await request(app).put(url).send({ ...warehouse, destinationName: '绕过 Folio', warehouseName: 'QA旧仓' }).expect(409)
+  await request(app).put(url).send({ ...warehouse, receiverName: '绕过 Folio' }).expect(409)
+  await request(app).put(url).send({ ...warehouse, receiverPhone: '111' }).expect(409)
   repository.projectFolioRecord('warehouses', warehouse.id,
-    { warehouseName: 'QA旧仓', receiverAddress: 'QA旧地址' },
-    { warehouseName: 'QA新仓', receiverAddress: 'QA新地址' },
-    { warehouseName: 'folio-location-1', receiverAddress: 'folio-location-1' })
+    { warehouseName: 'QA旧仓', receiverName: '原收货人', receiverPhone: '000', receiverAddress: 'QA旧地址' },
+    { warehouseName: 'QA新仓', receiverName: '新收货人', receiverPhone: '', receiverAddress: 'QA新地址' },
+    { warehouseName: 'folio-location-1', receiverName: 'folio-location-1', receiverPhone: 'folio-location-1', receiverAddress: 'folio-location-1' })
   expect(repository.listRecords('warehouses').find((record) => record.id === warehouse.id)).toMatchObject({
-    customerId: customer.id, destinationName: 'QA新仓', warehouseName: 'QA新仓', receiverAddress: 'QA新地址', receiverName: '原收货人', receiverPhone: '000',
+    customerId: customer.id, destinationName: 'QA新仓', warehouseName: 'QA新仓', receiverAddress: 'QA新地址', receiverName: '新收货人', receiverPhone: '',
   })
-  await request(app).put(url).send({ ...warehouse, destinationName: 'QA新仓', warehouseName: 'QA新仓', receiverAddress: 'QA新地址', receiverName: '新收货人' }).expect(200)
-  expect(repository.listRecords('warehouses').find((record) => record.id === warehouse.id)).toMatchObject({ customerId: customer.id, receiverName: '新收货人' })
+  await request(app).put(url).send({
+    ...warehouse,
+    destinationName: 'QA新仓', warehouseName: 'QA新仓', receiverAddress: 'QA新地址', receiverName: '新收货人', receiverPhone: '', customerId: customer.id,
+  }).expect(200)
+  expect(repository.listRecords('warehouses').find((record) => record.id === warehouse.id)).toMatchObject({ customerId: customer.id, receiverName: '新收货人', receiverPhone: '' })
+})
+
+it('reads and projects warehouse contacts as optional text with field-level CAS', async () => {
+  directory = mkdtempSync(join(tmpdir(), 'formdesk-folio-warehouse-contacts-'))
+  repository = createRepository({ sqlitePath: join(directory, 'test.sqlite') })
+  const customer = repository.createRecord('customers', { name: 'QA客户', shortName: 'QA' })
+  const warehouse = repository.createRecord('warehouses', {
+    customerId: customer.id, destinationName: 'QA仓', warehouseName: 'QA仓',
+    receiverName: '原收货人', receiverPhone: '000', receiverAddress: 'QA地址',
+  })
+  const path = join(directory, 'managed.json')
+  writeFileSync(path, JSON.stringify({ warehouses: { [warehouse.id]: {
+    receiverName: 'folio-location-1', receiverPhone: 'folio-location-1',
+  } } }))
+  const app = createApp(repository, { folioServiceToken: 'test-folio-service-token', folioManagedSourcesPath: path })
+  const url = `/internal/folio/projections/warehouses/${warehouse.id}`
+  const headers = { 'x-folio-service-token': 'test-folio-service-token' }
+  const payload = {
+    app: 'formdesk', folioRecordId: 'folio-location-1',
+    expected: { receiverName: '原收货人', receiverPhone: '000' },
+    fields: { receiverName: '新收货人', receiverPhone: '' },
+    fieldRecords: { receiverName: 'folio-location-1', receiverPhone: 'folio-location-1' },
+  }
+
+  const snapshot = await request(app).get(url).set(headers).expect(200)
+  expect(snapshot.body.fields).toEqual({
+    warehouseName: 'QA仓', receiverName: '原收货人', receiverPhone: '000', receiverAddress: 'QA地址',
+  })
+  await request(app).put(url).set(headers).send({ ...payload, fields: { receiverName: 123, receiverPhone: '' } }).expect(400)
+  await request(app).put(url).set(headers).send({ ...payload, expected: { receiverName: '原收货人', receiverPhone: '过时电话' } }).expect(409)
+  await request(app).put(url).set(headers).send({ ...payload, fieldRecords: { receiverName: 'wrong-record', receiverPhone: 'folio-location-1' } }).expect(409)
+  await request(app).put(url).set(headers).send(payload).expect(200)
+  expect(repository.listRecords('warehouses').find((record) => record.id === warehouse.id)).toMatchObject({
+    customerId: customer.id, destinationName: 'QA仓', warehouseName: 'QA仓', receiverName: '新收货人', receiverPhone: '', receiverAddress: 'QA地址',
+  })
+  const auditDb = new DatabaseSync(join(directory, 'test.sqlite'))
+  const audit = auditDb.prepare('select field_records_json from folio_projection_audit_logs').get() as { field_records_json: string }
+  expect(JSON.parse(audit.field_records_json)).toEqual(payload.fieldRecords)
+  auditDb.close()
 })

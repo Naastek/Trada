@@ -2525,6 +2525,42 @@ describe('Richer management accounting workspace', () => {
     openGlobalLedger('订单'); expect(screen.queryByRole('button', { name: '登记订单' })).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '录入运费' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '资料中心' })); fireEvent.click(screen.getByRole('tab', { name: /往来单位/ })); expect(screen.getByRole('button', { name: '新增往来单位' })).toBeInTheDocument(); expect(screen.queryByRole('button', { name: '上传资料' })).not.toBeInTheDocument()
   })
+  it('keeps a newly created category selected and available while creating a product', async () => {
+    const newCategory = { id: 'cat-new', name: '精炼铜', status: 'active' as const }
+    mockApi({ [`POST ${API}/categories`]: { category: newCategory } })
+    render(<App />)
+    await screen.findByText('预估经营毛利')
+    fireEvent.click(screen.getByRole('button', { name: '资料中心' }))
+    fireEvent.click(screen.getByRole('tab', { name: /产品信息/ }))
+    fireEvent.click(screen.getByRole('button', { name: '新增产品' }))
+    const dialog = await screen.findByRole('dialog', { name: '新增产品' })
+    const categorySelect = within(dialog).getByRole('combobox', { name: '选择所属品类' })
+    fireEvent.click(categorySelect)
+    fireEvent.click(screen.getByRole('button', { name: '新增品类' }))
+    fireEvent.change(within(dialog).getByLabelText('新品类名称'), { target: { value: newCategory.name } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存品类' }))
+    await waitFor(() => expect(categorySelect).toHaveTextContent(newCategory.name))
+    fireEvent.click(categorySelect)
+    expect(screen.getByRole('option', { name: newCategory.name })).toBeInTheDocument()
+  })
+  it('confirms only the selected contract executions and excludes legacy executions without a terms version', async () => {
+    const matchingExecution = { ...execution, id: 'e-match', reference: 'EX-MATCH', saleContractId: saleContract.id, profitSnapshot: { ...execution.profitSnapshot, id: 'ps-match', executionId: 'e-match' } }
+    const otherContractExecution = { ...matchingExecution, id: 'e-other-contract', reference: 'EX-OTHER-CONTRACT', saleContractId: 'lc-sale-other', profitSnapshot: { ...matchingExecution.profitSnapshot, id: 'ps-other-contract', executionId: 'e-other-contract' } }
+    const legacyExecution = { ...matchingExecution, id: 'e-legacy-no-terms', reference: 'EX-LEGACY-NO-TERMS', purchaseContractId: null, saleContractId: null, purchaseContractRevisionId: null, saleContractRevisionId: null, profitSnapshot: { ...matchingExecution.profitSnapshot, id: 'ps-legacy-no-terms', executionId: 'e-legacy-no-terms' } }
+    const period = { id: 's-contract-scope', dealId: deal.id, contractId: saleContract.id, partyId: saleContract.partyId, direction: 'receivable' as const, periodStart: '2026-08-01', periodEnd: '2026-08-31', status: 'under_review' as const, currentRevision: 0, revisions: [], adjustments: [], createdAt: '', updatedAt: '' }
+    mockApi({
+      [`${API}/trade-deals`]: { tradeDeals: [{ ...deal, currentTermsVersion: 0, terms: [] }] },
+      [`${API}/executions`]: { executions: [matchingExecution, otherContractExecution, legacyExecution] },
+      [`${API}/settlement-periods`]: { settlementPeriods: [period] },
+    })
+    render(<App />)
+    await screen.findByText('预估经营毛利')
+    openGlobalLedger('对账')
+    fireEvent.click(screen.getByRole('button', { name: '确认' }))
+    expect(await screen.findByText('EX-MATCH')).toBeInTheDocument()
+    expect(screen.queryByText('EX-OTHER-CONTRACT')).not.toBeInTheDocument()
+    expect(screen.queryByText('EX-LEGACY-NO-TERMS')).not.toBeInTheDocument()
+  })
   it('confirms every execution inside a period and never includes an out-of-period execution', async () => {
     const legacyExecution = { ...execution, purchaseContractId: null, saleContractId: null, purchaseContractRevisionId: null, saleContractRevisionId: null }
     const insideExecution = { ...legacyExecution, id: 'e-2', executionDate: '2026-08-03', reference: 'EX-002', profitSnapshot: { ...execution.profitSnapshot, id: 'ps-2', executionId: 'e-2' } }

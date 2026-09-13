@@ -2,6 +2,8 @@ import { HttpError } from './httpError.js'
 
 export const RECORD_KINDS = ['groups', 'entities', 'memberships', 'products', 'skus', 'locations'] as const
 export type RecordKind = (typeof RECORD_KINDS)[number]
+export const ACTIVE_RECORD_KINDS = ['groups', 'entities', 'products', 'skus', 'locations'] as const
+export type ActiveRecordKind = (typeof ACTIVE_RECORD_KINDS)[number]
 export type FieldType = 'text' | 'number' | 'date' | 'select' | 'multiSelect' | 'link' | 'attachment'
 
 export interface AttachmentValue { fileToken: string; name: string; size?: number; type?: string }
@@ -18,16 +20,21 @@ const link = (name: string, target: RecordKind, required = false, single = false
 const attachment = (name: string): CatalogField => ({ name, type: 'attachment' })
 
 export const CATALOGS: readonly Catalog[] = [
-  { key: 'groups', label: '客户集团', nameField: '集团名称', fields: [text('集团名称', true), select('集团类型', ['集团', '品牌']), text('简称'), select('资料状态', status)] },
-  { key: 'entities', label: '主体', nameField: '全名', fields: [text('全名', true), text('简称'), multiSelect('主体用途', ['我方主体', '往来主体']), text('税号'), text('登记地址'), attachment('营业执照'), attachment('其他资质'), select('资料状态', status)] },
-  { key: 'memberships', label: '集团主体关系', nameField: '关系类型', fields: [link('客户集团', 'groups', true, true), link('主体', 'entities', true, true), text('关系类型', true), date('有效起日'), date('有效止日'), attachment('依据附件'), select('资料状态', status)] },
+  { key: 'groups', label: '往来集团', nameField: '集团名称', fields: [text('集团名称', true), select('集团类型', ['集团', '品牌']), text('简称'), multiSelect('往来角色', ['客户', '供应商']), select('资料状态', status)] },
+  { key: 'entities', label: '主体', nameField: '全名', fields: [text('全名', true), text('简称'), multiSelect('主体用途', ['我方主体', '往来主体']), link('所属集团', 'groups', false, true), text('税号'), text('登记地址'), attachment('营业执照'), attachment('其他资质'), select('资料状态', status)] },
   { key: 'products', label: '产品', nameField: '产品名称', fields: [text('产品名称', true), text('品牌'), select('资料状态', status)] },
-  { key: 'skus', label: '产品规格', nameField: '规格名称', fields: [link('所属产品', 'products', true, true), text('规格名称', true), text('计量单位'), text('包装单位'), { name: '包装内数量', type: 'number' }, { name: '每包装净重（kg）', type: 'number' }, select('资料状态', status)] },
-  { key: 'locations', label: '地点', nameField: '地点名称', fields: [text('地点名称', true), select('地点类型', ['港口', '仓库', '收货地点', '其他'], true), text('所在地区'), text('详细地址'), link('客户集团', 'groups'), link('收货主体', 'entities'), select('资料状态', status)] },
+  // Matches Stoka's built-in product_units choices. Existing custom units must be
+  // audited and added to the migration plan before this catalog is enabled.
+  { key: 'skus', label: '产品规格', nameField: '规格名称', fields: [link('所属产品', 'products', true, true), text('规格名称', true), select('计量单位', ['kg', 'g', '吨']), select('包装单位', ['箱', '桶', '瓶', '袋', '罐', '托盘', '车']), { name: '包装内数量', type: 'number' }, { name: '每包装净重（kg）', type: 'number' }, select('资料状态', status)] },
+  { key: 'locations', label: '仓库资料', nameField: '仓库名称', fields: [text('仓库名称', true), link('所属集团', 'groups', false, true), text('所在地区'), text('详细地址'), text('联系人'), text('联系电话'), select('资料状态', status)] },
 ]
 
-const catalogByKind = new Map(CATALOGS.map((catalog) => [catalog.key, catalog]))
+// Historical relationship records stay readable with their original schema and
+// revision/attachment evidence, but have no daily maintenance or sync path.
+const historicalMembershipCatalog: Catalog = { key: 'memberships', label: '集团主体关系（历史）', nameField: '关系类型', fields: [link('客户集团', 'groups', true, true), link('主体', 'entities', true, true), text('关系类型', true), date('有效起日'), date('有效止日'), attachment('依据附件'), select('资料状态', status)] }
+const catalogByKind = new Map([...CATALOGS, historicalMembershipCatalog].map((catalog) => [catalog.key, catalog]))
 export function isRecordKind(value: string): value is RecordKind { return (RECORD_KINDS as readonly string[]).includes(value) }
+export function isActiveRecordKind(value: string): value is ActiveRecordKind { return (ACTIVE_RECORD_KINDS as readonly string[]).includes(value) }
 export function getCatalog(kind: string): Catalog { const catalog = catalogByKind.get(kind as RecordKind); if (!catalog) throw new HttpError(404, '资料类别不存在'); return catalog }
 
 function plainObject(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && Object.getPrototypeOf(value) === Object.prototype }
@@ -50,7 +57,7 @@ export function normalizeFields(kind: RecordKind, input: unknown): CatalogFields
     if (field.type === 'date') { if (typeof source !== 'string' || !validDate(source)) throw new HttpError(400, `${field.name}必须是 YYYY-MM-DD 日期`); normalized[field.name] = source; continue }
     if (field.type === 'select') { if (typeof source !== 'string' || !field.options?.includes(source)) throw new HttpError(400, `${field.name}选项无效`); normalized[field.name] = source; continue }
     if (field.type === 'multiSelect') { if (!Array.isArray(source) || source.some((value) => typeof value !== 'string' || !field.options?.includes(value)) || new Set(source).size !== source.length) throw new HttpError(400, `${field.name}选项无效`); normalized[field.name] = [...source].sort((left, right) => left.localeCompare(right)); continue }
-    if (field.type === 'link') { if (!Array.isArray(source) || source.some((value) => !nonBlank(value)) || new Set(source).size !== source.length || (field.required && source.length === 0) || (field.single && source.length !== 1)) throw new HttpError(400, `${field.name}关联无效`); normalized[field.name] = [...source].sort((left, right) => left.localeCompare(right)); continue }
+    if (field.type === 'link') { if (!Array.isArray(source) || source.some((value) => !nonBlank(value)) || new Set(source).size !== source.length || (field.required && source.length === 0) || (field.single && source.length > 1)) throw new HttpError(400, `${field.name}关联无效`); normalized[field.name] = [...source].sort((left, right) => left.localeCompare(right)); continue }
     if (!Array.isArray(source) || source.some((value) => !plainObject(value) || !nonBlank(value.fileToken) || !nonBlank(value.name) || (value.size !== undefined && (typeof value.size !== 'number' || !Number.isFinite(value.size) || value.size < 0)) || (value.type !== undefined && typeof value.type !== 'string'))) throw new HttpError(400, `${field.name}附件无效`)
     normalized[field.name] = source.map((value) => ({ fileToken: String(value.fileToken), name: String(value.name), ...(typeof value.size === 'number' ? { size: value.size } : {}), ...(typeof value.type === 'string' ? { type: value.type } : {}) })).sort((left, right) => left.fileToken.localeCompare(right.fileToken))
   }

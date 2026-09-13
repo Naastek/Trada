@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 
 const API_ORIGIN = 'https://open.feishu.cn/open-apis/'
-export const FOLIO_KINDS = ['groups', 'entities', 'products', 'skus', 'memberships', 'locations'] as const
+export const FOLIO_KINDS = ['groups', 'entities', 'products', 'skus', 'locations'] as const
 export type FeishuKind = typeof FOLIO_KINDS[number]
 export interface FeishuTableConfig { tableId: string; codeFieldId: string; fields: Record<string, string> }
 export interface FeishuConfig { appId: string; appSecret: string; appToken: string; tables: Record<FeishuKind, FeishuTableConfig> }

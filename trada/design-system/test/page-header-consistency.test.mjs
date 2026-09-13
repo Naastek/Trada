@@ -50,20 +50,22 @@ test('Stoka re-exports the shared Page instead of shadowing it locally', async (
 })
 
 test('all app page-header entry points import and render shared Page', async () => {
-  const entryPoints = [
-    'frontend/apps/formdesk/src/App.tsx',
-    'frontend/apps/seal/src/App.tsx',
-    'frontend/apps/expenses/src/App.tsx',
-    'frontend/apps/richer/src/App.tsx',
-    'frontend/apps/platform/src/App.tsx',
-    'frontend/apps/platform/src/routes/IdManager.tsx',
-    'frontend/apps/platform/src/routes/PermissionDebug.tsx',
+  const entryPointRoots = [
+    'frontend/apps/formdesk/src/',
+    'frontend/apps/seal/src/',
+    'frontend/apps/expenses/src/',
+    'frontend/apps/richer/src/',
+    'frontend/apps/platform/src/',
   ]
 
-  for (const path of entryPoints) {
-    const source = await readRepoFile(path)
-    assert.match(source, /from ["']@trada\/ui\/surfaces["']/, `${path} must import shared Page`)
-    assert.match(source, /<Page[\s>]/, `${path} must render shared Page`)
+  for (const path of entryPointRoots) {
+    const files = await appSourceFiles(new URL(path, repoRoot))
+    const sources = await Promise.all(files.map(async (file) => ({ file, source: await readFile(file, 'utf8') })))
+    const pageEntryPoints = sources.filter(({ source }) => /<Page[\s>]/.test(source))
+    assert.ok(pageEntryPoints.length, `${path} must render shared Page`)
+    for (const { file, source } of pageEntryPoints) {
+      assert.match(source, /from ["']@trada\/ui\/surfaces["']/, `${file.pathname} must import shared Page`)
+    }
   }
 })
 

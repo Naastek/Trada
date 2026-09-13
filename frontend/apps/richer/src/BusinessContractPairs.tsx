@@ -13,7 +13,7 @@ import type {
   SettlementPeriod,
 } from "./api";
 import { richerApi } from "./api";
-import type { Selection } from "./App";
+import type { Selection } from "./workflowTypes";
 import { ContractPairProfit } from "./ContractPairProfitPanel";
 import { notify } from "./toast";
 import "./BusinessContractPairs.css";

@@ -26,7 +26,7 @@ export interface ResolveProjectionConflictInput { sourceSystem: App; sourceTable
 export interface ResolveProjectionConflictResult { recordId: string; recordVersion: number; choice: 'folio' | 'source' }
 
 const allowed: Record<App, Record<string, readonly string[]>> = {
-  formdesk: { customers: ['name', 'shortName'], service_companies: ['name', 'shortName'], upstream_companies: ['name', 'shortName'], products: ['officialName', 'specification'], warehouses: ['warehouseName', 'receiverAddress'] },
+  formdesk: { customers: ['name', 'shortName'], service_companies: ['name', 'shortName'], upstream_companies: ['name', 'shortName'], products: ['officialName', 'specification'], warehouses: ['warehouseName', 'receiverAddress', 'receiverName', 'receiverPhone'] },
   stoka: { customers: ['customerName'], products: ['productName'], warehouses: ['warehouseName', 'region'] },
   richer: { customer_groups: ['name'], own_entities: ['name', 'shortName', 'taxId'], parties: ['name', 'taxId'], products: ['name', 'specification'] },
 }
@@ -35,7 +35,7 @@ const formdeskEmptyTextFields: Record<string, readonly string[]> = {
   service_companies: ['shortName'],
   upstream_companies: ['shortName'],
   products: ['specification'],
-  warehouses: ['receiverAddress'],
+  warehouses: ['receiverAddress', 'receiverName', 'receiverPhone'],
 }
 function projectionTargetValue(source: Pick<BaselineInput, 'sourceSystem' | 'sourceTable'>, fieldName: string, value: string | null): string | null {
   return value === null && source.sourceSystem === 'formdesk' && formdeskEmptyTextFields[source.sourceTable]?.includes(fieldName) ? '' : value

@@ -86,6 +86,7 @@ deployment_helpers=(
   passauth-production-preflight.mjs
   expenses-production-preflight.mjs
   folio-production-preflight.mjs
+  folio-catalog-v2-release.mjs
 )
 for deployment_helper in "${deployment_helpers[@]}"; do
   verify_archived_deploy_file \
@@ -502,6 +503,13 @@ else
 fi
 
 release_result_json="$(node "$tmpdir/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" result-json "$control_tmpdir/deployment-result.log" "$confirmed_head")"
+if grep -Fqx "TRADA_FOLIO_V2_MAINTENANCE_PENDING $confirmed_head" "$control_tmpdir/deployment-result.log"; then
+  for app in folio formdesk stoka richer; do
+    wait_for_public_status "public-$app-maintenance" "$public_origin/trada/$app/" 503
+  done
+  echo 'Folio v2 candidate is deployed under maintenance; independent data verification and explicit cutover completion are still required.'
+  exit 0
+fi
 if [[ -n "$requested_app_scope" ]]; then
   node "$tmpdir/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" result-scope "$control_tmpdir/deployment-result.log" "$confirmed_head" "$requested_app_scope"
 fi

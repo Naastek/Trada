@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url'
 
 const apps = ['formdesk', 'stoka', 'richer']
 const allowed = {
-  formdesk: { customers: ['name', 'shortName'], service_companies: ['name', 'shortName'], upstream_companies: ['name', 'shortName'], products: ['officialName', 'specification'], warehouses: ['warehouseName', 'receiverAddress'] },
+  formdesk: { customers: ['name', 'shortName'], service_companies: ['name', 'shortName'], upstream_companies: ['name', 'shortName'], products: ['officialName', 'specification'], warehouses: ['warehouseName', 'receiverName', 'receiverPhone', 'receiverAddress'] },
   stoka: { customers: ['customerName'], products: ['productName'], warehouses: ['warehouseName', 'region'] },
   richer: { customer_groups: ['name'], own_entities: ['name', 'shortName', 'taxId'], parties: ['name', 'taxId'], products: ['name', 'specification'] },
 }
@@ -61,6 +61,7 @@ export function verifyFolioProductionProjection({ sqlitePath, projectionConfigPa
   privateFile(sqlitePath, 'Folio SQLite')
   const db = new DatabaseSync(sqlitePath, { readOnly: true })
   try {
+    if (db.prepare('pragma user_version').get().user_version !== 2) fail('Folio catalog v2 migration has not been applied')
     const integrity = db.prepare('pragma quick_check').all()
     if (integrity.length !== 1 || integrity[0].quick_check !== 'ok') fail('Folio SQLite integrity check failed')
     const mappings = db.prepare('select source_system,source_table,source_record_id,record_id,kind from folio_source_mappings').all()

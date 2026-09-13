@@ -3,7 +3,7 @@
 本文件记录本轮实施约定，不是上线完成证明。
 
 - Folio 独立 SQLite 保存共同资料、版本、来源映射、同步基线、任务与审计；沿用 Calculator 的 Node SQLite 运维模式，不访问其他应用数据库。
-- 资料类别：`groups` 客户集团、`entities` 主体、`memberships` 集团主体关系、`products` 产品、`skus` 产品规格、`locations` 地点。合同与参与方仍由 Richer 管理。
+- 日常资料类别：`groups` 往来集团、`entities` 主体、`products` 产品、`skus` 产品规格、`locations` 仓库资料。`memberships` 仅保留历史读取，不再维护或同步。集团角色、可选归属、联系人及生产切换要求见 [目录 v2](FOLIO_CATALOG_V2.md)。合同与参与方仍由 Richer 管理。
 - 业务字段使用飞书整理后的中文名称；后端 `catalog.ts` 是可维护字段与校验来源。编号由系统生成，关联值为 Folio 记录 ID 数组，附件值为 `{fileToken,name,size?,type?}` 数组。空值为 `null`，关联、多选、附件空值为 `[]`。来源说明不进入维护表单。
 - 记录返回 `{id,kind,code,fields,version,createdAt,updatedAt,syncStatus}`；后端保留飞书编号与记录映射，不以名称判定身份。
 - `GET /api/bootstrap` 返回 `{actor:{authUserId,displayName,isPlatformAdmin,canEdit},catalogs,records,sync}`。catalog 为 `{key,label,nameField,fields:[{name,type,required?,options?,target?}]}`，type 为 `text|number|date|select|multiSelect|link|attachment`。
@@ -21,7 +21,7 @@
 
 受控投影通过三应用各自的 `GET/PUT /internal/folio/projections/:collection/:sourceId`，使用独立 `x-folio-service-token`。写入同时核验来源 ID、逐字段 Folio UUID、字段白名单和前值；来源先变化时保留冲突。FormDesk 仓库的两个当前名称字段作为同一显示值同步更新，不改历史草稿与单据。原应用只修改自身字段时保留省略的受管字段。
 
-FormDesk 的可选文本使用空字符串存储。投影仅对已绑定的 `shortName`、产品 `specification` 和仓库 `receiverAddress` 按表白名单将 Folio 的 `null` 转成 `''`，基线及写后读回使用目标表示，来源前值核对仍使用原值。Folio 自身的必填校验不变，例如规格名称仍不得清空；Stoka 不采用此转换。自动投影和人工选择 Folio 值使用同一规则。
+FormDesk 的可选文本使用空字符串存储。投影仅对已绑定的 `shortName`、产品 `specification` 和仓库 `receiverAddress`、`receiverName`、`receiverPhone` 按表白名单将 Folio 的 `null` 转成 `''`，基线及写后读回使用目标表示，来源前值核对仍使用原值。Folio 自身的必填校验不变，例如规格名称仍不得清空；Stoka 不采用此转换。自动投影和人工选择 Folio 值使用同一规则。
 
 管理员可通过 `GET /api/projection` 查看应用同步，通过 `POST /api/projection/conflicts/resolve` 按冲突、基线和资料版本选择 Folio 或来源值。Feishu 创建响应不确定时，通过 `POST /api/sync/uncertain/:id/resolve` 核对远端候选身份后恢复；不盲目重建。`GET /api/records/:kind/:id/history` 提供保存版本，冲突裁决和维护动作保留操作者。
 

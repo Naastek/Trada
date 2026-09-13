@@ -1,0 +1,209 @@
+import { richerApi,type Bootstrap,type BusinessDocument,type BusinessHealth,type Currency,type Execution,type LegalContract,type OwnEntity,type Party,type SettlementPeriod,type TradeDeal } from "./api";
+import { notify } from "./toast";
+
+export type View =
+  | "business"
+  | "globalLedger"
+  | "analysis"
+  | "masterData"
+  | "access"
+  | "settings";
+
+export type BusinessLedgerView = "current" | "full_cycle";
+
+export type BusinessMapTab = "overview" | "next" | "outcome" | "contracts" | "orders" | "settlements" | "documents";
+
+export type GlobalLedgerTab = "contracts" | "orders" | "reconciliation";
+
+export type ContractViewMode = "calendar" | "ledger";
+
+export type MasterDataSection = "entities" | "customerGroups" | "parties" | "categories" | "products";
+
+const BUSINESS_MAP_TABS = new Set<BusinessMapTab>(["overview", "next", "outcome", "contracts", "orders", "settlements", "documents"]);
+
+export type BusinessMapLocation = { customerGroupId: string; businessPortfolioId: string; dealId: string; tab: BusinessMapTab };
+
+export function readBusinessMapLocation(): BusinessMapLocation {
+  const params = new URLSearchParams(window.location.search);
+  const tab = params.get("tab");
+  return {
+    customerGroupId: params.get("customerGroup") ?? "",
+    businessPortfolioId: params.get("businessPortfolio") ?? "",
+    dealId: params.get("deal") ?? "",
+    tab: BUSINESS_MAP_TABS.has(tab as BusinessMapTab) ? tab as BusinessMapTab : "overview",
+  };
+}
+
+export function replaceBusinessMapLocation(location: Partial<BusinessMapLocation>) {
+  const params = new URLSearchParams(window.location.search);
+  params.set("view", "business");
+  params.set("layout", "tree");
+  const fields: Array<[keyof Omit<BusinessMapLocation, "tab">, string]> = [["customerGroupId", "customerGroup"], ["businessPortfolioId", "businessPortfolio"], ["dealId", "deal"]];
+  for (const [field, queryName] of fields) {
+    const value = location[field];
+    if (value === undefined) continue;
+    if (value) params.set(queryName, value); else params.delete(queryName);
+  }
+  if (location.tab) params.set("tab", location.tab);
+  const query = params.toString();
+  window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
+}
+
+export const SETTLEMENT_STATUS_LABELS: Record<SettlementPeriod["status"], string> = {
+  open: "待核对",
+  under_review: "核对中",
+  confirmed: "已确认",
+  reopened: "已重开",
+};
+
+export function hasCompleteCommercialTerms(contract: LegalContract) {
+  return Boolean(
+    contract.currency &&
+    contract.quantity &&
+    contract.quantityUnit &&
+    (contract.pricingMode === "unit_price" ? contract.unitPrice !== null : contract.totalAmount !== null) &&
+    contract.taxBasis &&
+    contract.taxRate !== null &&
+    contract.priceBasis &&
+    contract.paymentDays !== null &&
+    contract.executionStartDate &&
+    contract.executionEndDate,
+  );
+}
+
+export function formatAmount(value?: string | null, currency: Currency | 'MIXED' | null = 'CNY') {
+  if (!value || !/^-?\d+(\.\d+)?$/.test(value)) return "—";
+  const negative = value.startsWith("-");
+  const [whole, fraction = ""] = (negative ? value.slice(1) : value).split(".");
+  const formatted =
+    whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",") +
+    (fraction ? `.${fraction.slice(0, 2)}` : "");
+  const symbols: Record<Currency, string> = { CNY: '¥', USD: '$', HKD: 'HK$', EUR: '€' };
+  const effectiveCurrency = currency ?? 'CNY';
+  return `${negative ? "-" : ""}${effectiveCurrency === 'MIXED' ? '' : symbols[effectiveCurrency]}${formatted}`;
+}
+
+export function formatQuantity(value?: string, scale = 3) {
+  if (!value || !/^-?\d+(\.\d+)?$/.test(value)) return "—";
+  const negative = value.startsWith("-");
+  const [whole, fraction = ""] = (negative ? value.slice(1) : value).split(".");
+  const formatted = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return `${negative ? "-" : ""}${formatted}${
+    scale ? `.${fraction.padEnd(scale, "0").slice(0, scale)}` : ""
+  }`;
+}
+
+export function formatBusinessDate(value?: string) {
+  return value && /^\d{4}-\d{2}-\d{2}/.test(value)
+    ? value.slice(0, 10)
+    : value || "—";
+}
+
+export function formatPercent(value?: string | null) {
+  if (!value || !/^-?\d+(\.\d+)?$/.test(value)) return "—";
+  return `${Number(value).toLocaleString("zh-CN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}%`;
+}
+
+export function labelOfParty(parties: Party[], id: string) {
+  return parties.find((row) => row.id === id)?.name ?? "—";
+}
+
+export function labelOfOwnEntity(entities: OwnEntity[], id: string | null) {
+  const row = entities.find((entity) => entity.id === id);
+  return row ? (row.shortName || row.name) : "历史合同未记录抬头";
+}
+
+export function labelOfDeal(deals: TradeDeal[], id: string) {
+  const row = deals.find((deal) => deal.id === id);
+  return row ? `${row.customerGroupName ?? row.customerName ?? "历史业务未绑定客户集团"} · ${row.category} · ${row.productName ?? "历史品名"}` : "—";
+}
+
+function controlledRecordNumber(id: string, peerIds: string[]) {
+  const compact = id.replaceAll("-", "").toUpperCase();
+  const prefix = compact.slice(0, 4);
+  for (let suffixLength = 2; suffixLength <= compact.length; suffixLength += 1) {
+    const candidate = `${prefix}-${compact.slice(-suffixLength)}`;
+    const conflicts = peerIds.some((peerId) => peerId !== id && `${peerId.replaceAll("-", "").toUpperCase().slice(0, 4)}-${peerId.replaceAll("-", "").toUpperCase().slice(-suffixLength)}` === candidate);
+    if (!conflicts) return candidate;
+  }
+  return compact;
+}
+
+function executionPrimaryLabel(row: Execution, deals: TradeDeal[]) {
+  if (row.reference.trim()) return row.reference.trim();
+  const businessCode = deals.find((deal) => deal.id === row.dealId)?.code;
+  return ["未填写订单参考号", formatBusinessDate(row.executionDate), formatQuantity(row.quantity), businessCode ? `业务 ${businessCode}` : null]
+    .filter((value): value is string => Boolean(value))
+    .join(" · ");
+}
+
+export function labelOfExecution(executions: Execution[], id: string, deals: TradeDeal[] = []) {
+  const row = executions.find((execution) => execution.id === id);
+  if (!row) return "订单已不可见";
+  const primary = executionPrimaryLabel(row, deals);
+  const peers = executions.filter((execution) => executionPrimaryLabel(execution, deals) === primary);
+  return peers.length > 1 ? `${primary} · 记录号 ${controlledRecordNumber(row.id, peers.map((execution) => execution.id))}` : primary;
+}
+
+export function labelOfSettlementPeriod(periods: SettlementPeriod[], id: string) {
+  const row = periods.find((period) => period.id === id);
+  return row ? `${row.periodStart} 至 ${row.periodEnd}` : "对账期已不可见";
+}
+
+export function dealDisplayName(row: TradeDeal) {
+  return `${row.customerGroupName ?? row.customerName ?? "历史业务未绑定客户集团"} · ${row.category} · ${row.productName ?? "历史业务未关联品名"}`;
+}
+
+export function dealBusinessPath(boot: Bootstrap, deal: TradeDeal) {
+  const group = boot.customerGroups.find((item) => item.id === deal.customerGroupId)?.name ?? deal.customerGroupName ?? "未归类历史业务";
+  const portfolio = boot.businessPortfolios.find((item) => item.id === deal.businessPortfolioId)?.name ?? deal.businessPortfolioName ?? "未归业务组";
+  return `${group} / ${portfolio} / ${deal.code}`;
+}
+
+export function businessPortfolioFilterOptions(boot: Bootstrap) {
+  const groupsById = new Map(boot.customerGroups.map((group) => [group.id, group.name]));
+  return boot.businessPortfolios.map((portfolio) => ({
+    value: portfolio.id,
+    label: `${groupsById.get(portfolio.customerGroupId) ?? "未归类客户集团"} / ${portfolio.name}`,
+  }));
+}
+
+export function labelOfOwner(boot: Bootstrap, authUserId: string) {
+  if (authUserId === boot.actor.authUserId) return boot.actor.displayName;
+  return (
+    boot.profiles.find((profile) => profile.authUserId === authUserId)
+      ?.displayName ?? "已停用账号"
+  );
+}
+
+export function errorMessage(cause: unknown) {
+  return cause instanceof Error ? cause.message : "请求失败，请稍后重试。";
+}
+
+export async function downloadDocument(row: BusinessDocument) {
+  try {
+    const blob = await richerApi.downloadDocument(row.id);
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = row.fileName;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  } catch (cause) {
+    notify(errorMessage(cause), "error");
+  }
+}
+
+export function businessHealthByDeal(portfolio: Array<{ dealId: string; health: BusinessHealth | null }>) {
+  const severity: Record<BusinessHealth, number> = { healthy: 0, thin: 1, loss: 2 };
+  const healthByDeal = new Map<string, BusinessHealth>();
+  for (const item of portfolio) {
+    if (!item.health) continue;
+    const current = healthByDeal.get(item.dealId);
+    if (!current || severity[item.health] > severity[current]) healthByDeal.set(item.dealId, item.health);
+  }
+  return healthByDeal;
+}

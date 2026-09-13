@@ -8,7 +8,7 @@ import { TableEmptyState } from "@trada/ui/table";
 import { EmptyState, ErrorState, LoadingState } from "@trada/ui/states";
 import { Modal } from "@trada/ui/surfaces";
 import { richerApi, type Bootstrap, type BusinessDocument, type Currency, type SettlementPeriod, type TradeDeal } from "./api";
-import type { Selection } from "./App";
+import type { Selection } from "./workflowTypes";
 import "./BusinessDealRecords.css";
 
 type DealRecordsProps = {

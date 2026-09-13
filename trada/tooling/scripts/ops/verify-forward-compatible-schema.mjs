@@ -763,6 +763,20 @@ function namedFunctions(sourceFile) {
   return byName
 }
 
+function namedClasses(sourceFile) {
+  const byName = new Map()
+  function visit(node) {
+    if ((ts.isClassDeclaration(node) || ts.isClassExpression(node)) && node.name) {
+      const entries = byName.get(node.name.text) ?? []
+      entries.push({ node, position: node.getStart(sourceFile), scope: node.parent })
+      byName.set(node.name.text, entries)
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(sourceFile)
+  return byName
+}
+
 function hasModifier(node, kind) {
   return node.modifiers?.some((modifier) => modifier.kind === kind) ?? false
 }
@@ -805,7 +819,7 @@ function collectModuleLinkage(context, root) {
       continue
     }
 
-    if (ts.isFunctionDeclaration(statement) && statement.name && hasModifier(statement, ts.SyntaxKind.ExportKeyword)) {
+    if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) && statement.name && hasModifier(statement, ts.SyntaxKind.ExportKeyword)) {
       addExport(exportsByName, hasModifier(statement, ts.SyntaxKind.DefaultKeyword) ? 'default' : statement.name.text, {
         kind: 'local',
         localName: statement.name.text,
@@ -865,6 +879,9 @@ function collectModuleLinkage(context, root) {
 function topLevelLocalDefinitions(context, localName, seen) {
   const definitions = []
   for (const entry of context.functions.get(localName) ?? []) {
+    if (entry.scope === context.sourceFile) definitions.push({ node: entry.node, owner: context })
+  }
+  for (const entry of context.classes.get(localName) ?? []) {
     if (entry.scope === context.sourceFile) definitions.push({ node: entry.node, owner: context })
   }
   for (const binding of context.bindings) {
@@ -935,9 +952,144 @@ function visitExecutedSubtree(root, visitor) {
   function visit(node, isRoot = false) {
     if (!isRoot && isNamedFunctionDefinition(node)) return
     visitor(node)
+    if (ts.isClassDeclaration(node) || ts.isClassExpression(node)) {
+      // Defining a class evaluates heritage, computed names, decorators, static
+      // fields, and static blocks. Instance fields and the constructor run on
+      // `new`; methods run only when invoked.
+      for (const modifier of node.modifiers ?? []) if (ts.isDecorator(modifier)) visit(modifier)
+      for (const heritage of node.heritageClauses ?? []) visit(heritage)
+      for (const member of node.members) {
+        for (const modifier of member.modifiers ?? []) if (ts.isDecorator(modifier)) visit(modifier)
+        if (member.name && ts.isComputedPropertyName(member.name)) visit(member.name.expression)
+        if (ts.isClassStaticBlockDeclaration(member)) visit(member.body)
+        else if (ts.isPropertyDeclaration(member) && hasModifier(member, ts.SyntaxKind.StaticKeyword) && member.initializer) {
+          const initializer = unwrapExpression(member.initializer)
+          if (!ts.isArrowFunction(initializer) && !ts.isFunctionExpression(initializer)) visit(member.initializer)
+        }
+      }
+      return
+    }
     ts.forEachChild(node, (child) => visit(child, false))
   }
   visit(root, true)
+}
+
+function resolveClassDefinitions(node, context, seen = new Set()) {
+  const expression = unwrapExpression(node)
+  if (ts.isClassDeclaration(expression) || ts.isClassExpression(expression)) return new Set([expression])
+  if (ts.isPropertyAccessExpression(expression) || ts.isElementAccessExpression(expression)) {
+    const receiver = memberReceiver(expression)
+    const exportedName = resolvedMemberName(expression, context)
+    if (!receiver || !ts.isIdentifier(receiver) || !exportedName) return new Set()
+    const namespace = context.importBindings.get(receiver.text)
+    if (!namespace?.local || namespace.importedName !== '*' || !namespace.targetRelativePath) return new Set()
+    const target = context.contextsByRelativePath.get(namespace.targetRelativePath)
+    const classes = new Set()
+    for (const definition of target ? resolveExportedSymbol(target, exportedName, seen) : []) {
+      for (const resolved of resolveClassDefinitions(definition.node, definition.owner, seen)) classes.add(resolved)
+    }
+    return classes
+  }
+  if (!ts.isIdentifier(expression)) return new Set()
+  const key = `${context.relativePath}:class:${expression.text}:${expression.getStart(context.sourceFile)}`
+  if (seen.has(key)) return new Set()
+  const nextSeen = new Set(seen).add(key)
+  const classes = new Set()
+  for (const entry of context.classes.get(expression.text) ?? []) {
+    if (ancestorDistance(expression, entry.scope) !== null && entry.position <= expression.getStart(context.sourceFile)) classes.add(entry.node)
+  }
+  for (const definition of definitionExpressions(expression, context)) {
+    const owner = context.contextsBySourceFile.get(definition.sourceFile) ?? context
+    for (const resolved of resolveClassDefinitions(definition.expression, owner, nextSeen)) classes.add(resolved)
+  }
+  for (const definition of importedDefinitions(expression, context, nextSeen)) {
+    for (const resolved of resolveClassDefinitions(definition.node, definition.owner, nextSeen)) classes.add(resolved)
+  }
+  return classes
+}
+
+function resolveInstanceClasses(node, context, seen = new Set()) {
+  const expression = unwrapExpression(node)
+  if (ts.isNewExpression(expression)) return resolveClassDefinitions(expression.expression, context, seen)
+  if (ts.isCallExpression(expression)) {
+    const key = `${context.relativePath}:instance-call:${expression.getStart(context.sourceFile)}`
+    if (seen.has(key)) return new Set()
+    const nextSeen = new Set(seen).add(key)
+    const classes = new Set()
+    for (const callable of resolveCallableFunctions(expression.expression, context, nextSeen)) {
+      const owner = context.contextsBySourceFile.get(callable.getSourceFile()) ?? context
+      visitExecutedSubtree(callable, (part) => {
+        if (!ts.isReturnStatement(part) || !part.expression) return
+        for (const resolved of resolveInstanceClasses(part.expression, owner, nextSeen)) classes.add(resolved)
+      })
+    }
+    return classes
+  }
+  if (!ts.isIdentifier(expression)) return new Set()
+  const key = `${context.relativePath}:instance:${expression.text}:${expression.getStart(context.sourceFile)}`
+  if (seen.has(key)) return new Set()
+  const nextSeen = new Set(seen).add(key)
+  const classes = new Set()
+  for (const definition of definitionExpressions(expression, context)) {
+    const owner = context.contextsBySourceFile.get(definition.sourceFile) ?? context
+    for (const resolved of resolveInstanceClasses(definition.expression, owner, nextSeen)) classes.add(resolved)
+  }
+  return classes
+}
+
+function enclosingClass(node) {
+  for (let current = node.parent; current; current = current.parent) {
+    if (ts.isClassDeclaration(current) || ts.isClassExpression(current)) return current
+  }
+  return null
+}
+
+function classCallableMembers(classNode, name, context, staticOnly = false) {
+  const members = []
+  for (const member of classNode.members) {
+    if (!member.name || (staticOnly && !hasModifier(member, ts.SyntaxKind.StaticKeyword))) continue
+    const memberKey = ts.isIdentifier(member.name) || ts.isStringLiteral(member.name)
+      ? member.name.text
+      : ts.isComputedPropertyName(member.name) ? evaluateString(member.name.expression, context) : null
+    if (memberKey !== name) continue
+    if (ts.isMethodDeclaration(member) || ts.isGetAccessorDeclaration(member) || ts.isSetAccessorDeclaration(member)) members.push(member)
+    else if (ts.isPropertyDeclaration(member) && member.initializer) {
+      const initializer = unwrapExpression(member.initializer)
+      if (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer)) members.push(initializer)
+    }
+  }
+  return members
+}
+
+function classHierarchyCallableMembers(classNode, name, context, staticOnly = false, seen = new Set()) {
+  if (seen.has(classNode)) return []
+  const nextSeen = new Set(seen).add(classNode)
+  const members = classCallableMembers(classNode, name, context, staticOnly)
+  if (members.length > 0) return members
+  for (const heritage of classNode.heritageClauses ?? []) {
+    if (heritage.token !== ts.SyntaxKind.ExtendsKeyword) continue
+    for (const base of heritage.types) {
+      for (const baseClass of resolveClassDefinitions(base.expression, context)) {
+        const owner = context.contextsBySourceFile.get(baseClass.getSourceFile()) ?? context
+        members.push(...classHierarchyCallableMembers(baseClass, name, owner, staticOnly, nextSeen))
+      }
+    }
+  }
+  return members
+}
+
+function superCallableMembers(classNode, name, context) {
+  const members = []
+  for (const heritage of classNode.heritageClauses ?? []) {
+    if (heritage.token !== ts.SyntaxKind.ExtendsKeyword) continue
+    for (const base of heritage.types) {
+      for (const baseClass of resolveClassDefinitions(base.expression, context)) {
+        const owner = context.contextsBySourceFile.get(baseClass.getSourceFile()) ?? context
+        members.push(...classHierarchyCallableMembers(baseClass, name, owner))
+      }
+    }
+  }
+  return members
 }
 
 function resolveCallableFunctions(node, context, seen = new Set()) {
@@ -957,6 +1109,29 @@ function resolveCallableFunctions(node, context, seen = new Set()) {
   if (ts.isPropertyAccessExpression(expression) || ts.isElementAccessExpression(expression)) {
     const receiver = memberReceiver(expression)
     const importedMember = resolvedMemberName(expression, context)
+    if ((receiver?.kind === ts.SyntaxKind.ThisKeyword || receiver?.kind === ts.SyntaxKind.SuperKeyword) && importedMember) {
+      const classNode = enclosingClass(expression)
+      if (classNode) {
+        const targets = receiver.kind === ts.SyntaxKind.ThisKeyword
+          ? classHierarchyCallableMembers(classNode, importedMember, context)
+          : superCallableMembers(classNode, importedMember, context)
+        return new Set(targets)
+      }
+    }
+    if (receiver && importedMember) {
+      const targets = new Set()
+      if (ts.isIdentifier(receiver)) {
+        for (const classNode of resolveClassDefinitions(receiver, context)) {
+          const owner = context.contextsBySourceFile.get(classNode.getSourceFile()) ?? context
+          for (const member of classHierarchyCallableMembers(classNode, importedMember, owner, true)) targets.add(member)
+        }
+      }
+      for (const classNode of resolveInstanceClasses(receiver, context)) {
+        const owner = context.contextsBySourceFile.get(classNode.getSourceFile()) ?? context
+        for (const member of classHierarchyCallableMembers(classNode, importedMember, owner)) targets.add(member)
+      }
+      if (targets.size > 0) return targets
+    }
     if (receiver && ts.isIdentifier(receiver) && importedMember) {
       const namespace = context.importBindings.get(receiver.text)
       if (namespace?.local && namespace.importedName === '*' && namespace.targetRelativePath) {
@@ -1005,12 +1180,76 @@ function startupRoots(context, entrypoints) {
   ])]
 
   const reachable = new Set(roots)
+  const unresolvedConstructors = []
+  const constructedClasses = new Set()
   for (const candidate of context.contextsBySourceFile.values()) candidate.startupFunctionNodes = reachable
   const queue = [...roots]
+  function enqueue(node) {
+    if (!node || reachable.has(node)) return
+    reachable.add(node)
+    queue.push(node)
+  }
+  function enqueueClassConstruction(classNode) {
+    if (constructedClasses.has(classNode)) return
+    constructedClasses.add(classNode)
+    const classOwner = context.contextsBySourceFile.get(classNode.getSourceFile()) ?? context
+    for (const heritage of classNode.heritageClauses ?? []) {
+      if (heritage.token !== ts.SyntaxKind.ExtendsKeyword) continue
+      for (const base of heritage.types) {
+        const bases = resolveClassDefinitions(base.expression, classOwner)
+        if (bases.size === 0 && isLocalImportedCallable(base.expression, classOwner)) {
+          unresolvedConstructors.push({
+            description: `unresolved startup base class: ${compactSource(base.getText(classOwner.sourceFile))}`,
+            fingerprint: `unresolved-base-class:${expressionFingerprint(base, classOwner)}`,
+          })
+        }
+        for (const resolved of bases) enqueueClassConstruction(resolved)
+      }
+    }
+    for (const member of classNode.members) {
+      if (ts.isConstructorDeclaration(member)) enqueue(member)
+      else if (ts.isPropertyDeclaration(member) && !hasModifier(member, ts.SyntaxKind.StaticKeyword) && member.initializer) {
+        const initializer = unwrapExpression(member.initializer)
+        if (!ts.isArrowFunction(initializer) && !ts.isFunctionExpression(initializer)) enqueue(member.initializer)
+      }
+    }
+  }
   while (queue.length > 0) {
     const current = queue.shift()
     const owner = context.contextsBySourceFile.get(current.getSourceFile()) ?? context
     visitExecutedSubtree(current, (node) => {
+      if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
+        const receiver = memberReceiver(node)
+        const member = resolvedMemberName(node, owner)
+        const classes = receiver?.kind === ts.SyntaxKind.ThisKeyword
+          ? [enclosingClass(node)].filter(Boolean)
+          : receiver?.kind === ts.SyntaxKind.SuperKeyword
+            ? [enclosingClass(node)].filter(Boolean)
+            : receiver && ts.isIdentifier(receiver)
+              ? [...resolveClassDefinitions(receiver, owner), ...resolveInstanceClasses(receiver, owner)] : []
+        for (const classNode of classes) {
+          const classOwner = context.contextsBySourceFile.get(classNode.getSourceFile()) ?? owner
+          const accessors = receiver?.kind === ts.SyntaxKind.SuperKeyword
+            ? superCallableMembers(classNode, member, classOwner)
+            : classHierarchyCallableMembers(classNode, member, classOwner)
+          for (const callable of member ? accessors : []) {
+            if (ts.isGetAccessorDeclaration(callable) || ts.isSetAccessorDeclaration(callable)) enqueue(callable)
+          }
+        }
+      }
+      if (ts.isNewExpression(node)) {
+        const classes = resolveClassDefinitions(node.expression, owner)
+        if (classes.size === 0 && (
+          isLocalImportedCallable(node.expression, owner) ||
+          node.arguments?.some((argument) => isDatabaseHandleExpression(argument, owner))
+        )) {
+          unresolvedConstructors.push({
+            description: `unresolved startup constructor: ${compactSource(node.getText(owner.sourceFile))}`,
+            fingerprint: `unresolved-constructor:${expressionFingerprint(node, owner)}`,
+          })
+        }
+        for (const classNode of classes) enqueueClassConstruction(classNode)
+      }
       if (!ts.isCallExpression(node)) return
       const callee = unwrapExpression(node.expression)
       const invocationMethod = memberName(callee)
@@ -1019,19 +1258,30 @@ function startupRoots(context, entrypoints) {
         : callee
       if (!callable) return
       const calledFunctions = new Set(resolveCallableFunctions(callable, owner))
+      const instanceReceiver = memberReceiver(callable)
+      if (instanceReceiver &&
+          resolveInstanceClasses(instanceReceiver, owner).size > 0 && calledFunctions.size === 0) {
+        unresolvedConstructors.push({
+          description: `unresolved startup instance call: ${compactSource(node.getText(owner.sourceFile))}`,
+          fingerprint: `unresolved-instance-call:${expressionFingerprint(node, owner)}`,
+        })
+      }
+      if (memberReceiver(callable)?.kind === ts.SyntaxKind.ThisKeyword && calledFunctions.size === 0 &&
+          (resolvedMemberName(callable, owner) === null || suspiciousUnresolvedStartupCall(node, owner))) {
+        unresolvedConstructors.push({
+          description: `unresolved startup instance call: ${compactSource(node.getText(owner.sourceFile))}`,
+          fingerprint: `unresolved-instance-call:${expressionFingerprint(node, owner)}`,
+        })
+      }
       if (invocationMethod && traversedCollectionCallbackMethods.has(invocationMethod)) {
         for (const argument of node.arguments) {
           for (const callback of resolveCallableFunctions(argument, owner)) calledFunctions.add(callback)
         }
       }
-      for (const called of calledFunctions) {
-        if (reachable.has(called)) continue
-        reachable.add(called)
-        queue.push(called)
-      }
+      for (const called of calledFunctions) enqueue(called)
     })
   }
-  return { roots: [...reachable] }
+  return { roots: [...reachable], unresolvedConstructors }
 }
 
 function topLevelInitializers(sourceFile) {
@@ -1361,6 +1611,7 @@ function buildDatabaseAnalyses(root, sourceSpecs) {
       bindings,
       contextsBySourceFile,
       contextsByRelativePath,
+      classes: namedClasses(record.sourceFile),
       functions: namedFunctions(record.sourceFile),
       globalInitializers,
       relativePath: record.relativePath,
@@ -1373,9 +1624,9 @@ function buildDatabaseAnalyses(root, sourceSpecs) {
 
   return entries.map((entry) => {
     const context = contextsBySourceFile.get(entry.sourceFile)
-    const { roots } = startupRoots(context, entry.entrypoints)
+    const { roots, unresolvedConstructors } = startupRoots(context, entry.entrypoints)
     const statements = []
-    const dynamicCalls = []
+    const dynamicCalls = [...unresolvedConstructors]
     const visitStartup = (visitor) => roots.forEach((rootNode) => {
       const owner = contextsBySourceFile.get(rootNode.getSourceFile()) ?? context
       visitExecutedSubtree(rootNode, (node) => visitor(node, owner))

@@ -6,13 +6,13 @@ import type { Repository } from './repository.js'
 import { loadFolioManagedSources } from './folioManagedSources.js'
 
 type Collection = 'customers' | 'service_companies' | 'upstream_companies' | 'products' | 'warehouses'
-type ProjectionField = 'name' | 'shortName' | 'officialName' | 'specification' | 'warehouseName' | 'receiverAddress'
+type ProjectionField = 'name' | 'shortName' | 'officialName' | 'specification' | 'warehouseName' | 'receiverName' | 'receiverPhone' | 'receiverAddress'
 const allowedFields: Record<Collection, readonly ProjectionField[]> = {
   customers: ['name', 'shortName'],
   service_companies: ['name', 'shortName'],
   upstream_companies: ['name', 'shortName'],
   products: ['officialName', 'specification'],
-  warehouses: ['warehouseName', 'receiverAddress'],
+  warehouses: ['warehouseName', 'receiverName', 'receiverPhone', 'receiverAddress'],
 }
 
 function validToken(provided: string | undefined, expected: string | undefined) {

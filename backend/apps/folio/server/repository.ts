@@ -61,6 +61,13 @@ function parseRun(row: DbRow): SyncRun { return { id: String(row.id), status: St
 
 export function createRepository(sqlitePath: string): Repository {
   const db = new DatabaseSync(sqlitePath)
+  const catalogVersion = Number((db.prepare('pragma user_version').get() as DbRow).user_version)
+  const hasRecordsTable = Boolean(db.prepare("select 1 from sqlite_master where type='table' and name='folio_records'").get())
+  const hasExistingRecords = hasRecordsTable && Boolean(db.prepare('select 1 from folio_records limit 1').get())
+  if (catalogVersion < 2 && hasExistingRecords) {
+    db.close()
+    throw new Error('Folio 资料库仍使用旧字段；请先执行经核对的 catalog v2 离线迁移')
+  }
   db.exec(`
     pragma journal_mode = WAL; pragma foreign_keys = on;
     create table if not exists folio_records (id text primary key, kind text not null check(kind in ('groups','entities','memberships','products','skus','locations')), code text, external_id text unique, fields_json text not null, version integer not null check(version > 0), sync_status text not null check(sync_status in ('pending','synced','conflict','error','missing','uncertain')), sync_error text, created_at text not null, updated_at text not null);
@@ -77,6 +84,7 @@ export function createRepository(sqlitePath: string): Repository {
     create table if not exists folio_record_revisions (record_id text not null references folio_records(id), version integer not null check(version > 0), fields_json text not null, external_id text, source text not null, actor_auth_user_id text not null, created_at text not null, primary key(record_id, version));
     create table if not exists folio_audit_log (id text primary key, actor_auth_user_id text not null, action text not null, record_id text, metadata_json text not null, created_at text not null);
   `)
+  if (catalogVersion < 2) db.exec('pragma user_version = 2')
   const mappingPrimaryKey = (db.prepare('pragma table_info(folio_source_mappings)').all() as DbRow[]).filter((row) => Number(row.pk) > 0).map((row) => String(row.name))
   if (!mappingPrimaryKey.includes('kind')) {
     db.exec(`begin immediate;

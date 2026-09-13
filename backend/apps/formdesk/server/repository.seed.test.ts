@@ -49,6 +49,22 @@ describe('FormDesk repository seed password safety', () => {
     repository = null
   }
 
+  it('keeps detached repository methods bound across runtime initialization', () => {
+    const sqlitePath = join(tempDir, 'bound-runtime.sqlite')
+    const opened = openRepository(sqlitePath)
+    const { getUserByUsername, listSigningPresets, getDataVersion } = opened
+
+    expect(getUserByUsername('junyu')).toMatchObject({ id: 'user-admin' })
+    expect(listSigningPresets()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'signing-preset-default-stamp' }),
+    ]))
+    const version = getDataVersion()
+    expect(version).toBeGreaterThan(0)
+
+    closeRepository()
+    expect(openRepository(sqlitePath).getDataVersion()).toBe(version)
+  })
+
   it('preserves customized default-admin fields and password across repeated restarts', () => {
     const sqlitePath = join(tempDir, 'admin.sqlite')
     const customPassword = 'Custom-Admin-Password!'

@@ -34,6 +34,7 @@ const deploymentHelpers = [
   'passauth-production-preflight.mjs',
   'expenses-production-preflight.mjs',
   'folio-production-preflight.mjs',
+  'folio-catalog-v2-release.mjs',
 ]
 
 async function copyDeploymentHelpers(destination) {
@@ -407,6 +408,7 @@ function createPreparedFolioSqlite(pathname) {
   const db = new DatabaseSync(pathname)
   try {
     db.exec(`
+      pragma user_version = 2;
       create table folio_records(id text primary key, kind text not null);
       create table folio_source_mappings(source_system text, source_table text, source_record_id text, record_id text, kind text);
       create table folio_projection_baselines(source_system text, source_table text, source_record_id text, bindings_json text);
@@ -1514,6 +1516,175 @@ test('forward-only schema gate ignores normal runtime Repository DML outside the
     })
 
     assert.equal(result.status, 0, result.stderr)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('forward-only schema gate separates imported class methods from construction and class evaluation', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-forward-schema-runtime-class-'))
+  const previous = path.join(root, 'previous')
+  const release = path.join(root, 'release')
+  const repositorySource = [
+    "import { RuntimeRepository } from './repositoryRuntime.js'",
+    "function ensureSchema(db) { db.exec('create table if not exists users (id text primary key)') }",
+    'export function createRepository(db) { ensureSchema(db); return new RuntimeRepository(db) }',
+    '',
+  ].join('\n')
+  const runtimeSource = (businessSql) => [
+    'export class RuntimeRepository {',
+    '  constructor(readonly db) {}',
+    `  updateBusinessRecord() { this.db.prepare('${businessSql}').run('a') }`,
+    '}',
+    '',
+  ].join('\n')
+  try {
+    await writeSchemaFixture(previous)
+    await writeSchemaFixture(release)
+    for (const fixtureRoot of [previous, release]) {
+      await writeFile(path.join(fixtureRoot, 'backend/apps/formdesk/server/repository.ts'), repositorySource)
+    }
+    await writeFile(path.join(previous, 'backend/apps/formdesk/server/repositoryRuntime.ts'), runtimeSource('update users set id = ?'))
+    await writeFile(path.join(release, 'backend/apps/formdesk/server/repositoryRuntime.ts'), runtimeSource('delete from users where id = ?'))
+
+    const result = spawnSync(process.execPath, [forwardSchemaScript, previous, release], { cwd: process.cwd(), encoding: 'utf8' })
+    assert.equal(result.status, 0, result.stderr)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('forward-only schema gate checks class startup effects without treating business methods as startup', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-forward-schema-class-startup-'))
+  const previous = path.join(root, 'previous')
+  const release = path.join(root, 'release')
+  const repositorySource = [
+    "import { RuntimeRepository } from './repositoryRuntime.js'",
+    "function ensureSchema(db) { db.exec('create table if not exists users (id text primary key)') }",
+    'export function createRepository(db) { ensureSchema(db); return new RuntimeRepository(db) }',
+    '',
+  ].join('\n')
+  const cases = [
+    ['constructor', "constructor(readonly db) { db.exec('drop table if exists users') }"],
+    ['constructor method', "constructor(readonly db) { this.migrate() } migrate() { this.db.exec('drop table if exists users') }"],
+    ['computed constructor method', "constructor(readonly db) { this['migrate']() } ['migrate']() { this.db.exec('drop table if exists users') }"],
+    ['instance field', "migration = this.db.exec('delete from users'); constructor(readonly db) {}"],
+    ['instance function field called by constructor', "migration = () => this.db.exec('delete from users'); constructor(readonly db) { this.migration() }"],
+    ['static field', "static migration = db.exec('delete from users'); constructor(readonly db) {}"],
+    ['static block', "static { db.exec('drop table if exists users') } constructor(readonly db) {}"],
+    ['computed property name', "[db.exec('drop table if exists users')]() {} constructor(readonly db) {}"],
+    ['dynamic constructor SQL', "constructor(readonly db) { db.exec(['drop', 'table users'].join(' ')) }"],
+    ['unresolved constructor call', 'constructor(readonly db) { this[method](db) }'],
+  ]
+  try {
+    await writeSchemaFixture(previous)
+    await writeSchemaFixture(release)
+    for (const fixtureRoot of [previous, release]) {
+      await writeFile(path.join(fixtureRoot, 'backend/apps/formdesk/server/repository.ts'), repositorySource)
+    }
+    const runtimePath = path.join(release, 'backend/apps/formdesk/server/repositoryRuntime.ts')
+    await writeFile(path.join(previous, 'backend/apps/formdesk/server/repositoryRuntime.ts'), 'export class RuntimeRepository { constructor(readonly db) {} }\n')
+    for (const [name, memberSource] of cases) {
+      await writeFile(runtimePath, `export class RuntimeRepository { ${memberSource} }\n`)
+      const result = spawnSync(process.execPath, [forwardSchemaScript, previous, release], { cwd: process.cwd(), encoding: 'utf8' })
+      assert.notEqual(result.status, 0, name)
+      assert.match(result.stderr, /unsafe|mutation|dynamic|drop|delete|unresolved|forward/i, name)
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('forward-only schema gate follows methods and accessors invoked on constructed instances', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-forward-schema-instance-calls-'))
+  const previous = path.join(root, 'previous')
+  const release = path.join(root, 'release')
+  const safeRuntime = 'export class RuntimeRepository { constructor(readonly db) {} migrate() {} get migration() { return true } }\n'
+  const cases = [
+    {
+      name: 'direct instance method',
+      repository: "import { RuntimeRepository } from './repositoryRuntime.js'\nexport function createRepository(db) { const repo = new RuntimeRepository(db); repo.migrate(); return repo }\n",
+      runtime: "export class RuntimeRepository { constructor(readonly db) {} migrate() { this.db.exec('delete from users') } }\n",
+    },
+    {
+      name: 'immediate temporary instance',
+      repository: "import { RuntimeRepository } from './repositoryRuntime.js'\nexport function createRepository(db) { new RuntimeRepository(db).migrate() }\n",
+      runtime: "export class RuntimeRepository { constructor(readonly db) {} migrate() { this.db.exec('delete from users') } }\n",
+    },
+    {
+      name: 'namespace imported class',
+      repository: "import * as runtime from './repositoryRuntime.js'\nexport function createRepository(db) { const repo = new runtime.RuntimeRepository(db); repo.migrate(); return repo }\n",
+      runtime: "export class RuntimeRepository { constructor(readonly db) {} migrate() { this.db.exec('delete from users') } }\n",
+    },
+    {
+      name: 'factory returned instance',
+      repository: "import { RuntimeRepository } from './repositoryRuntime.js'\nfunction makeRuntime(db) { return new RuntimeRepository(db) }\nexport function createRepository(db) { const repo = makeRuntime(db); repo.migrate(); return repo }\n",
+      runtime: "export class RuntimeRepository { constructor(readonly db) {} migrate() { this.db.exec('delete from users') } }\n",
+    },
+    {
+      name: 'inherited this method',
+      repository: "import { RuntimeRepository } from './repositoryRuntime.js'\nexport function createRepository(db) { const repo = new RuntimeRepository(db); repo.migrate(); return repo }\n",
+      runtime: "class Base { constructor(readonly db) {} migrate() { this.db.exec('delete from users') } } export class RuntimeRepository extends Base {}\n",
+    },
+    {
+      name: 'super method',
+      repository: "import { RuntimeRepository } from './repositoryRuntime.js'\nexport function createRepository(db) { const repo = new RuntimeRepository(db); repo.migrate(); return repo }\n",
+      runtime: "class Base { constructor(readonly db) {} migrate() { this.db.exec('delete from users') } } export class RuntimeRepository extends Base { migrate() { super.migrate() } }\n",
+    },
+    {
+      name: 'instance getter',
+      repository: "import { RuntimeRepository } from './repositoryRuntime.js'\nexport function createRepository(db) { const repo = new RuntimeRepository(db); repo.migration; return repo }\n",
+      runtime: "export class RuntimeRepository { constructor(readonly db) {} get migration() { this.db.exec('delete from users'); return true } }\n",
+    },
+    {
+      name: 'unknown instance method',
+      repository: "import { RuntimeRepository } from './repositoryRuntime.js'\nexport function createRepository(db) { const repo = new RuntimeRepository(db); repo[method](); return repo }\n",
+      runtime: safeRuntime,
+    },
+  ]
+  try {
+    await writeSchemaFixture(previous)
+    await writeSchemaFixture(release)
+    const previousRepository = "import { RuntimeRepository } from './repositoryRuntime.js'\nexport function createRepository(db) { return new RuntimeRepository(db) }\n"
+    await writeFile(path.join(previous, 'backend/apps/formdesk/server/repository.ts'), previousRepository)
+    await writeFile(path.join(previous, 'backend/apps/formdesk/server/repositoryRuntime.ts'), safeRuntime)
+    for (const fixtureCase of cases) {
+      await writeFile(path.join(release, 'backend/apps/formdesk/server/repository.ts'), fixtureCase.repository)
+      await writeFile(path.join(release, 'backend/apps/formdesk/server/repositoryRuntime.ts'), fixtureCase.runtime)
+      const result = spawnSync(process.execPath, [forwardSchemaScript, previous, release], { cwd: process.cwd(), encoding: 'utf8' })
+      assert.notEqual(result.status, 0, fixtureCase.name)
+      assert.match(result.stderr, /unsafe|mutation|dynamic|delete|unresolved|forward/i, fixtureCase.name)
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('forward-only schema gate preserves inline callback and unresolved-call change detection', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-forward-schema-callback-'))
+  const previous = path.join(root, 'previous')
+  const release = path.join(root, 'release')
+  const schema = "function ensureSchema(db) { db.exec('create table if not exists users (id text primary key)') }\n"
+  try {
+    await writeSchemaFixture(previous)
+    await writeSchemaFixture(release)
+    const previousPath = path.join(previous, 'backend/apps/formdesk/server/repository.ts')
+    const releasePath = path.join(release, 'backend/apps/formdesk/server/repository.ts')
+    await writeFile(previousPath, `${schema}function helper(callback) { callback() }\nexport function createRepository(db) { ensureSchema(db); helper(() => {}) }\n`)
+    await writeFile(releasePath, `${schema}function helper(callback) { callback() }\nexport function createRepository(db) { ensureSchema(db); helper(() => db.exec('delete from users')) }\n`)
+    let result = spawnSync(process.execPath, [forwardSchemaScript, previous, release], { cwd: process.cwd(), encoding: 'utf8' })
+    assert.notEqual(result.status, 0, 'inline callback')
+    assert.match(result.stderr, /delete|unsafe|mutation|dynamic/i)
+
+    const runtimeSource = 'export class RuntimeRepository { constructor(readonly db) {} }\n'
+    for (const fixtureRoot of [previous, release]) {
+      await writeFile(path.join(fixtureRoot, 'backend/apps/formdesk/server/repositoryRuntime.ts'), runtimeSource)
+    }
+    await writeFile(previousPath, "import { RuntimeRepository } from './repositoryRuntime.js'\nexport function createRepository(db) { const repo = new RuntimeRepository(db); repo[method]('select 1') }\n")
+    await writeFile(releasePath, "import { RuntimeRepository } from './repositoryRuntime.js'\nexport function createRepository(db) { const repo = new RuntimeRepository(db); repo[method]('delete from users') }\n")
+    result = spawnSync(process.execPath, [forwardSchemaScript, previous, release], { cwd: process.cwd(), encoding: 'utf8' })
+    assert.notEqual(result.status, 0, 'changed unresolved call')
+    assert.match(result.stderr, /unresolved|dynamic|unsafe/i)
   } finally {
     await rm(root, { recursive: true, force: true })
   }
@@ -2719,8 +2890,13 @@ if grep -q TRADA_MAINTENANCE_GATE "$1"; then
   printf 'nginx-install:maintenance\n' >> "$TRADA_TEST_STATE/log"
 else
   cp "$1" "$2"
-  rm -f "$TRADA_TEST_STATE/maintenance-active"
-  printf 'nginx-install:final\n' >> "$TRADA_TEST_STATE/log"
+  rm -f "$TRADA_TEST_STATE/maintenance-active" "$TRADA_TEST_STATE/app-maintenance-active"
+  if grep -q TRADA_APP_MAINTENANCE_GATE "$1"; then
+    : > "$TRADA_TEST_STATE/app-maintenance-active"
+    printf 'nginx-install:app-maintenance\n' >> "$TRADA_TEST_STATE/log"
+  else
+    printf 'nginx-install:final\n' >> "$TRADA_TEST_STATE/log"
+  fi
 fi
 `)
   await writeFile(path.join(incoming, 'trada/tooling/scripts/ops/passauth-production-preflight.mjs'), '')
@@ -2792,6 +2968,25 @@ case "\${1:-}" in
   *create-trada-maintenance-nginx.mjs)
     cp -- "$2" "$3"
     printf '\n# TRADA_MAINTENANCE_GATE\n' >> "$3"
+    ;;
+  *create-app-maintenance-nginx.mjs)
+    cp -- "$2" "$3"
+    printf '\n# TRADA_APP_MAINTENANCE_GATE:folio\n' >> "$3"
+    ;;
+  *folio-catalog-v2-release.mjs)
+    case "\${2:-}" in
+      verify)
+        [[ "\${4:-}" == "\${TRADA_TEST_CUTOVER_SHA:-}" && ! -e "$state/active-trada-folio" ]] || exit 78
+        ;;
+      guard-stop)
+        [[ "\${4:-}" == "\${TRADA_TEST_CUTOVER_SHA:-}" ]] || exit 81
+        ;;
+      mark-deployed)
+        [[ "\${4:-}" == "\${TRADA_TEST_CUTOVER_SHA:-}" ]] || exit 79
+        printf 'cutover:marked-deployed\n' >> "$state/log"
+        ;;
+      *) exit 80 ;;
+    esac
     ;;
   *verify-forward-compatible-schema.mjs)
     [[ "\${TRADA_TEST_SCHEMA_CONFLICT:-}" != 1 ]] || exit 73
@@ -2869,8 +3064,9 @@ exit 0
 url="\${!#}"
 case "$url" in
   *\/trada\/calculator\/api\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf 401; fi ;;
-  *\/trada\/folio\/api\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf 401; fi ;;
+  *\/trada\/folio\/api\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" || -e "$TRADA_TEST_STATE/app-maintenance-active" ]]; then printf 503; else printf 401; fi ;;
   *\/trada\/fapiao\/*|*\/trada\/fapiaorule\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf '%s' "\${TRADA_TEST_RETIRED_ROUTE_STATUS:-404}"; fi ;;
+  *\/trada\/folio\/*|*\/trada\/formdesk\/*|*\/trada\/stoka\/*|*\/trada\/richer\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" || -e "$TRADA_TEST_STATE/app-maintenance-active" ]]; then printf 503; else printf 200; fi ;;
   *\/trada\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf 200; fi ;;
   *127.0.0.1:8791*|*127.0.0.1:8792*|*127.0.0.1:8796*|*127.0.0.1:8797*) printf 401 ;;
   *) printf 200 ;;
@@ -3472,6 +3668,101 @@ test('deployment keeps only Trada behind maintenance until every new API is heal
   } finally {
     await rm(fixture.root, { recursive: true, force: true })
   }
+})
+
+test('Folio v2 pending cutover requires exact SHA and stopped old timer before any release mutation', async () => {
+  const fixture = await deployFixture()
+  try {
+    const deployRoot = path.join(fixture.remoteRoot, '.trada-deploy')
+    await writeFile(path.join(deployRoot, 'folio-v2-pending.json'), '{}\n', { mode: 0o600 })
+    await writeFile(path.join(deployRoot, 'incoming-test-release/.trada-force-full'), '')
+    await writeFile(path.join(fixture.units, 'trada-folio.service'), 'old-folio-unit\n')
+    await writeFile(path.join(fixture.state, 'enabled-trada-folio'), 'enabled\n')
+    await writeFile(path.join(fixture.state, 'active-trada-folio'), 'active\n')
+    await writeFile(fixture.nginx, 'old nginx\n# TRADA_APP_MAINTENANCE_GATE:folio\n')
+    await writeFile(path.join(fixture.state, 'app-maintenance-active'), '')
+    const result = runRemote(fixture, '', { TRADA_TEST_CUTOVER_SHA: productionHead })
+    assert.equal(result.status, 78)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.match(log, /systemctl:stop trada-folio/)
+    assert.doesNotMatch(log, /nginx-install:maintenance|systemctl:restart/)
+    await readFile(path.join(deployRoot, 'folio-v2-pending.json'))
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
+})
+
+test('Folio v2 full release retains affected App gate and recovery evidence after candidate health', async () => {
+  const fixture = await deployFixture()
+  try {
+    const deployRoot = path.join(fixture.remoteRoot, '.trada-deploy')
+    await writeFile(path.join(deployRoot, 'folio-v2-pending.json'), '{}\n', { mode: 0o600 })
+    await writeFile(path.join(deployRoot, 'incoming-test-release/.trada-force-full'), '')
+    await writeFile(path.join(fixture.units, 'trada-folio.service'), 'old-folio-unit\n')
+    await writeFile(path.join(fixture.state, 'enabled-trada-folio'), 'enabled\n')
+    await writeFile(fixture.nginx, 'old nginx\n# TRADA_APP_MAINTENANCE_GATE:folio\n')
+    await writeFile(path.join(fixture.state, 'app-maintenance-active'), '')
+    const result = runRemote(fixture, '', { TRADA_TEST_CUTOVER_SHA: productionHead })
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout, new RegExp(`TRADA_FOLIO_V2_MAINTENANCE_PENDING ${productionHead}`))
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.match(log, /nginx-install:app-maintenance/)
+    assert.doesNotMatch(log, /nginx-install:final/)
+    assert.match(log, /cutover:marked-deployed/)
+    await readFile(path.join(fixture.state, 'app-maintenance-active'))
+    await readFile(path.join(deployRoot, 'folio-v2-pending.json'))
+    await readFile(path.join(deployRoot, 'rollbacks/test-release/nginx.site'))
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
+})
+
+test('Folio v2 failed full release keeps previous App gate, stopped old timer and recovery evidence', async () => {
+  const fixture = await deployFixture()
+  try {
+    const deployRoot = path.join(fixture.remoteRoot, '.trada-deploy')
+    await writeFile(path.join(deployRoot, 'folio-v2-pending.json'), '{}\n', { mode: 0o600 })
+    await writeFile(path.join(deployRoot, 'incoming-test-release/.trada-force-full'), '')
+    await writeFile(path.join(fixture.units, 'trada-folio.service'), 'old-folio-unit\n')
+    await writeFile(path.join(fixture.state, 'enabled-trada-folio'), 'enabled\n')
+    await writeFile(fixture.nginx, 'old nginx\n# TRADA_APP_MAINTENANCE_GATE:folio\n')
+    await writeFile(path.join(fixture.state, 'app-maintenance-active'), '')
+    const result = runRemote(fixture, 'after-folio-swap', { TRADA_TEST_CUTOVER_SHA: productionHead })
+    assert.notEqual(result.status, 0)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.match(log, /systemctl:stop trada-folio/)
+    assert.doesNotMatch(log, /systemctl:restart trada-folio/)
+    assert.match(await readFile(fixture.nginx, 'utf8'), /TRADA_APP_MAINTENANCE_GATE:folio/)
+    await readFile(path.join(deployRoot, 'folio-v2-pending.json'))
+    await readFile(path.join(deployRoot, 'rollbacks/test-release/nginx.site'))
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
+})
+
+test('Folio v2 pre-mutation failure still stops old timer and retains gate', async () => {
+  const fixture = await deployFixture()
+  try {
+    const deployRoot = path.join(fixture.remoteRoot, '.trada-deploy')
+    await writeFile(path.join(deployRoot, 'folio-v2-pending.json'), '{}\n', { mode: 0o600 })
+    await writeFile(path.join(deployRoot, 'incoming-test-release/.trada-force-full'), '')
+    await writeFile(path.join(fixture.units, 'trada-folio.service'), 'old-folio-unit\n')
+    await writeFile(path.join(fixture.state, 'enabled-trada-folio'), 'enabled\n')
+    await writeFile(fixture.nginx, 'old nginx\n# TRADA_APP_MAINTENANCE_GATE:folio\n')
+    await writeFile(path.join(fixture.state, 'app-maintenance-active'), '')
+    const result = runRemote(fixture, 'schema-and-backup', { TRADA_TEST_CUTOVER_SHA: productionHead })
+    assert.notEqual(result.status, 0)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.match(log, /systemctl:stop trada-folio/)
+    assert.doesNotMatch(log, /nginx-install:final|systemctl:restart trada-folio/)
+    await readFile(path.join(deployRoot, 'folio-v2-pending.json'))
+    assert.match(await readFile(fixture.nginx, 'utf8'), /TRADA_APP_MAINTENANCE_GATE:folio/)
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
+})
+
+test('Folio v2 maintenance result remains parseable as an exact full candidate', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'folio-v2-result-'))
+  try {
+    const log = path.join(root, 'result.log')
+    await writeFile(log, `TRADA_DEPLOY_RESULT full - ${productionHead}\nTRADA_FOLIO_V2_MAINTENANCE_PENDING ${productionHead}\n`)
+    const parsed = JSON.parse(execFileSync(process.execPath, ['trada/tooling/scripts/ops/frontend-release-artifacts.mjs', 'result-json', log, productionHead], { encoding: 'utf8' }))
+    assert.equal(parsed.mode, 'full')
+    assert.deepEqual(parsed.apps, [])
+  } finally { await rm(root, { recursive: true, force: true }) }
 })
 
 test('maintenance activation failure stops before any application stack mutation and retains evidence', async () => {

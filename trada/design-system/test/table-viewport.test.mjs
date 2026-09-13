@@ -1,11 +1,25 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { readFile, readdir } from 'node:fs/promises'
 import test from 'node:test'
 
 const repoRoot = new URL('../../../', import.meta.url)
 
 async function source(path) {
   return readFile(new URL(path, repoRoot), 'utf8')
+}
+
+async function sourceTree(path) {
+  const directory = new URL(path, repoRoot)
+  const entries = await readdir(directory, { withFileTypes: true })
+  const nested = await Promise.all(entries.map((entry) => {
+    const entryUrl = new URL(entry.name + (entry.isDirectory() ? '/' : ''), directory)
+    return entry.isDirectory()
+      ? sourceTree(new URL(`${entry.name}/`, directory).pathname.replace(repoRoot.pathname, ''))
+      : /\.(ts|tsx)$/.test(entry.name) && !/\.test\./.test(entry.name)
+        ? readFile(entryUrl, 'utf8')
+        : ''
+  }))
+  return nested.flat().join('\n')
 }
 
 function count(value, pattern) {
@@ -40,12 +54,12 @@ test('all interactive table implementations consume the shared viewport', async 
     source('frontend/apps/stoka/src/components/TableSystem.tsx'),
     source('frontend/apps/platform/src/components/AccountTable.tsx'),
     source('frontend/apps/platform/src/routes/IdManager.tsx'),
-    source('frontend/apps/formdesk/src/App.tsx'),
+    sourceTree('frontend/apps/formdesk/src/'),
     source('frontend/apps/formdesk/src/App.css'),
-    source('frontend/apps/seal/src/App.tsx'),
+    sourceTree('frontend/apps/seal/src/'),
     source('frontend/apps/expenses/src/App.tsx'),
     source('frontend/apps/expenses/src/components/AuditLog.tsx'),
-    source('frontend/apps/richer/src/App.tsx'),
+    sourceTree('frontend/apps/richer/src/'),
   ])
 
   assert.match(stoka, /className=\{\['table-wrap', 'table-viewport', virtualConfig \? 'table-wrap--virtual' : undefined\]\.filter\(Boolean\)\.join\(' '\)\}/)

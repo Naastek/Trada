@@ -1,0 +1,53 @@
+import { type Bootstrap, type TradeDeal } from "../api"
+import { type Selection } from "../workflowTypes"
+import { type View, type BusinessLedgerView, type GlobalLedgerTab, type ContractViewMode, type MasterDataSection, type BusinessMapTab } from "../workspaceModel";
+import { DealsView } from "./DealsView"
+import { GlobalLedgerView } from "./GlobalLedgerView"
+import { ManagementCockpitView } from "./ManagementCockpitView"
+import { MasterDataView } from "./MasterDataView"
+import { SettingsView } from "./SettingsView"
+import { AccessView } from "./AccessView"
+
+export function ViewContent({
+  boot,
+  view,
+  businessLedgerView,
+  globalLedgerTab,
+  contractViewMode,
+  masterDataSection,
+  onBusinessLedgerViewChange,
+  onGlobalLedgerTabChange,
+  onContractViewModeChange,
+  onMasterDataSectionChange,
+  onNavigate,
+  onNavigateToBusinessDeal,
+  onNavigateToGlobalLedger,
+  onBusinessMapDealSelectedChange,
+  onOpen,
+  onReload,
+}: {
+  boot: Bootstrap;
+  view: View;
+  businessLedgerView: BusinessLedgerView;
+  globalLedgerTab: GlobalLedgerTab;
+  contractViewMode: ContractViewMode;
+  masterDataSection: MasterDataSection;
+  onBusinessLedgerViewChange: (view: BusinessLedgerView) => void;
+  onGlobalLedgerTabChange: (tab: GlobalLedgerTab) => void;
+  onContractViewModeChange: (view: ContractViewMode) => void;
+  onMasterDataSectionChange: (section: MasterDataSection) => void;
+  onNavigate: (view: View) => void;
+  onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab) => void;
+  onNavigateToGlobalLedger: (tab: GlobalLedgerTab) => void;
+  onBusinessMapDealSelectedChange: (selected: boolean) => void;
+  onOpen: (selection: Selection) => void;
+  onReload: () => void;
+}) {
+  if (view === "business") return <DealsView boot={boot} ledgerView={businessLedgerView} contractViewMode={contractViewMode} onLedgerViewChange={onBusinessLedgerViewChange} onContractViewModeChange={onContractViewModeChange} onNavigate={onNavigate} onNavigateToGlobalLedger={onNavigateToGlobalLedger} onBusinessMapDealSelectedChange={onBusinessMapDealSelectedChange} onOpen={onOpen} onReload={onReload} />;
+  if (view === "globalLedger") return <GlobalLedgerView boot={boot} tab={globalLedgerTab} contractViewMode={contractViewMode} onTabChange={onGlobalLedgerTabChange} onContractViewModeChange={onContractViewModeChange} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} onReload={onReload} />;
+  if (view === "analysis")
+    return <ManagementCockpitView boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} />;
+  if (view === "masterData") return <MasterDataView boot={boot} section={masterDataSection} onSectionChange={onMasterDataSectionChange} onOpen={onOpen} />;
+  if (view === "settings") return <SettingsView boot={boot} onReload={onReload} />;
+  return <AccessView boot={boot} />;
+}

@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
-import { getCatalog, normalizeFields, type AttachmentValue, type CatalogFields, type CatalogField, type RecordKind } from './catalog.js'
+import { getCatalog, isActiveRecordKind, normalizeFields, type ActiveRecordKind, type AttachmentValue, type CatalogFields, type CatalogField, type RecordKind } from './catalog.js'
 import { reconcileFields } from './domain/fieldReconciliation.js'
 import { FeishuError, FOLIO_KINDS, type ExternalRecord, type FeishuClient } from './feishuClient.js'
 import type { Repository, SyncRecord, SyncRun, SyncConflict, FolioRecord } from './repository.js'
@@ -103,7 +103,7 @@ export function createSyncService(repository: Repository, client: FeishuClient |
       if (entry && typeof entry === 'object' && 'fileToken' in entry && !repository.getAttachment(entry.fileToken)) repository.registerAttachment({ ...entry, ownerAuthUserId: SYSTEM_ACTOR, createdAt: new Date().toISOString() })
     }
   }
-  async function reconcileRecord(kind: RecordKind, external: ExternalRecord) {
+  async function reconcileRecord(kind: ActiveRecordKind, external: ExternalRecord) {
     if (!client) return
     const remote = decodeExternalFields(kind, external, repository)
     registerAttachments(remote)
@@ -142,6 +142,7 @@ export function createSyncService(repository: Repository, client: FeishuClient |
   }
   async function createExternal(local: SyncRecord) {
     if (!client || local.syncStatus === 'uncertain') return
+    if (!isActiveRecordKind(local.kind)) throw new FeishuError('历史关系不再写入飞书')
     const encoded = encodeFields(local.kind, local.fields, repository)
     const pending = repository.markSyncStatus(local.id, { status: 'uncertain', error: '正在确认飞书新增结果', expectedVersion: local.version })
     let created = false
@@ -221,7 +222,7 @@ export function createSyncService(repository: Repository, client: FeishuClient |
       if (!client) throw new HttpError(503, '飞书尚未配置')
       if (inFlight) throw new HttpError(409, '同步正在运行，请完成后再核对')
       const record = repository.listRecords().find((item) => item.id === recordId)
-      if (!record || record.syncStatus !== 'uncertain' || record.version !== version) throw new HttpError(409, '待核对资料已变化，请刷新')
+      if (!record || !isActiveRecordKind(record.kind) || record.syncStatus !== 'uncertain' || record.version !== version) throw new HttpError(409, '待核对资料已变化，请刷新')
       const selected = candidates.get(record.kind)?.find((candidate) => candidate.externalId === externalId)
       if (!selected) throw new HttpError(409, '请先同步并选择待核对的飞书记录')
       if (repository.findRecordByExternalId(record.kind, externalId)) throw new HttpError(409, '所选飞书记录已关联其他资料')

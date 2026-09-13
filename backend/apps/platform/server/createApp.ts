@@ -41,6 +41,7 @@ import {
   PlatformAdminOperationLockTimeoutError,
   PlatformAdminOperationLockUnavailableError,
 } from './db/adminOperationLock.js'
+import { createModuleAccessStatusResolver, type ModuleAccessStatus } from './moduleAccessStatus.js'
 
 type AccountType = 'standard' | 'platform_admin'
 type TrustProxyConfig = boolean | number | string | string[]
@@ -148,17 +149,6 @@ function persistProfileFailureEvidence(
 type ModulePermissionResult<T> =
   | { ok: true; data: T }
   | { ok: false; error: { status: number; message: string; category: string } }
-
-type ModuleAccessLocalStatus = 'active' | 'inactive' | null
-
-interface ModuleAccessStatus {
-  moduleKey: ModuleKey
-  grantEnabled: boolean
-  profileLinked: boolean
-  localStatus: ModuleAccessLocalStatus
-  canOpen: boolean
-  blockingReason: string | null
-}
 
 const SAFE_HTTP_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 const PASSWORD_CHANGE_ALLOWED_PATHS = new Set([
@@ -1102,350 +1092,6 @@ async function finalizeCommittedModuleProfiles(
 
   return repairVerified.account
 }
-
-function moduleAccessStatus({
-  accountStatus,
-  moduleKey,
-  grantEnabled,
-  profileLinked,
-  localStatus,
-  moduleErrorMessage,
-}: {
-  accountStatus: PlatformAccountStatus
-  moduleKey: ModuleKey
-  grantEnabled: boolean
-  profileLinked: boolean
-  localStatus: ModuleAccessLocalStatus
-  moduleErrorMessage?: string
-}): ModuleAccessStatus {
-  const label = moduleLabel(moduleKey)
-  const blockingReason =
-    accountStatus === 'disabled'
-      ? '共享账号已停用'
-      : !grantEnabled
-        ? `${label} 共享访问开关未打开`
-        : moduleErrorMessage
-          ? moduleErrorMessage
-          : !profileLinked
-            ? `${label} 模块资料未初始化`
-            : localStatus === 'inactive'
-              ? `${label} 本地状态停用，模块仍不可进入`
-              : null
-
-  return {
-    moduleKey,
-    grantEnabled,
-    profileLinked,
-    localStatus,
-    canOpen: blockingReason === null,
-    blockingReason,
-  }
-}
-
-async function formDeskAccessStatus(
-  repository: PlatformRepository,
-  moduleAdminClient: ModuleAdminClient | null,
-  account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
-  actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
-) {
-  let currentAccount = account
-  let grantEnabled = (account.status === 'active' && account.isPlatformAdmin) || repository.getModuleGrant(account.id, 'formdesk').enabled
-
-  if (!moduleAdminClient) {
-    return moduleAccessStatus({
-      accountStatus: account.status,
-      moduleKey: 'formdesk',
-      grantEnabled,
-      profileLinked: false,
-      localStatus: null,
-      moduleErrorMessage: 'FormDesk 模块权限管理未配置',
-    })
-  }
-
-  if (account.status === 'active' && grantEnabled && moduleAdminClient.provisionFormDeskProfile) {
-    const provisionResult = await modulePermissionResult(() =>
-      provisionModuleProfileForRead(repository, moduleAdminClient, 'formdesk', account.id, actor),
-    )
-
-    if (!provisionResult.ok) {
-      return moduleAccessStatus({
-        accountStatus: account.status,
-        moduleKey: 'formdesk',
-        grantEnabled,
-        profileLinked: false,
-        localStatus: null,
-        moduleErrorMessage: provisionResult.error.message,
-      })
-    }
-    currentAccount = provisionResult.data
-    grantEnabled = (currentAccount.status === 'active' && currentAccount.isPlatformAdmin) || repository.getModuleGrant(currentAccount.id, 'formdesk').enabled
-  }
-
-  const result = await modulePermissionResult(() =>
-    moduleAdminClient.getFormDeskProfile
-      ? moduleAdminClient.getFormDeskProfile(currentAccount.id)
-      : moduleAdminClient.getFormDeskPermissions(currentAccount.id).then((permissions) => permissions.profile),
-  )
-
-  if (!result.ok) {
-    return moduleAccessStatus({
-      accountStatus: currentAccount.status,
-      moduleKey: 'formdesk',
-      grantEnabled,
-      profileLinked: false,
-      localStatus: null,
-      moduleErrorMessage: result.error.message,
-    })
-  }
-
-  const profileLinked = Boolean(result.data)
-
-  return moduleAccessStatus({
-    accountStatus: currentAccount.status,
-    moduleKey: 'formdesk',
-    grantEnabled,
-    profileLinked,
-    localStatus: profileLinked ? 'active' : null,
-  })
-}
-
-async function stokaAccessStatus(
-  repository: PlatformRepository,
-  moduleAdminClient: ModuleAdminClient | null,
-  account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
-  actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
-) {
-  let currentAccount = account
-  let grantEnabled = (account.status === 'active' && account.isPlatformAdmin) || repository.getModuleGrant(account.id, 'stoka').enabled
-
-  if (!moduleAdminClient) {
-    return moduleAccessStatus({
-      accountStatus: account.status,
-      moduleKey: 'stoka',
-      grantEnabled,
-      profileLinked: false,
-      localStatus: null,
-      moduleErrorMessage: 'Stoka 模块权限管理未配置',
-    })
-  }
-
-  if (account.status === 'active' && grantEnabled && moduleAdminClient.provisionStokaProfile) {
-    const provisionResult = await modulePermissionResult(() =>
-      provisionModuleProfileForRead(repository, moduleAdminClient, 'stoka', account.id, actor),
-    )
-
-    if (!provisionResult.ok) {
-      return moduleAccessStatus({
-        accountStatus: account.status,
-        moduleKey: 'stoka',
-        grantEnabled,
-        profileLinked: false,
-        localStatus: null,
-        moduleErrorMessage: provisionResult.error.message,
-      })
-    }
-    currentAccount = provisionResult.data
-    grantEnabled = (currentAccount.status === 'active' && currentAccount.isPlatformAdmin) || repository.getModuleGrant(currentAccount.id, 'stoka').enabled
-  }
-
-  const result = await modulePermissionResult(() =>
-    moduleAdminClient.getStokaProfile
-      ? moduleAdminClient.getStokaProfile(currentAccount.id)
-      : moduleAdminClient.getStokaPermissions(currentAccount.id).then((permissions) => permissions.profile),
-  )
-
-  if (!result.ok) {
-    return moduleAccessStatus({
-      accountStatus: currentAccount.status,
-      moduleKey: 'stoka',
-      grantEnabled,
-      profileLinked: false,
-      localStatus: null,
-      moduleErrorMessage: result.error.message,
-    })
-  }
-
-  const status = result.data?.status === 'inactive' ? 'inactive' : result.data ? 'active' : null
-
-  return moduleAccessStatus({
-    accountStatus: currentAccount.status,
-    moduleKey: 'stoka',
-    grantEnabled,
-    profileLinked: Boolean(result.data),
-    localStatus: status,
-  })
-}
-
-async function sealAccessStatus(
-  repository: PlatformRepository,
-  moduleAdminClient: ModuleAdminClient | null,
-  account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
-  actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
-) {
-  let currentAccount = account
-  let grantEnabled = (account.status === 'active' && account.isPlatformAdmin) || repository.getModuleGrant(account.id, 'seal').enabled
-
-  if (!moduleAdminClient) {
-    return moduleAccessStatus({
-      accountStatus: account.status,
-      moduleKey: 'seal',
-      grantEnabled,
-      profileLinked: false,
-      localStatus: null,
-      moduleErrorMessage: 'Seal 模块权限管理未配置',
-    })
-  }
-
-  if (account.status === 'active' && grantEnabled && moduleAdminClient.provisionSealProfile) {
-    const provisionResult = await modulePermissionResult(() =>
-      provisionModuleProfileForRead(repository, moduleAdminClient, 'seal', account.id, actor),
-    )
-
-    if (!provisionResult.ok) {
-      return moduleAccessStatus({
-        accountStatus: account.status,
-        moduleKey: 'seal',
-        grantEnabled,
-        profileLinked: false,
-        localStatus: null,
-        moduleErrorMessage: provisionResult.error.message,
-      })
-    }
-    currentAccount = provisionResult.data
-    grantEnabled = (currentAccount.status === 'active' && currentAccount.isPlatformAdmin) || repository.getModuleGrant(currentAccount.id, 'seal').enabled
-  }
-
-  const result = await modulePermissionResult(() =>
-    moduleAdminClient.getSealProfile
-      ? moduleAdminClient.getSealProfile(currentAccount.id)
-      : moduleAdminClient.getSealPermissions
-        ? moduleAdminClient.getSealPermissions(currentAccount.id).then((permissions) => permissions.profile)
-        : Promise.reject(new ModuleAdminHttpError(503, 'Seal profile 查询接口未配置')),
-  )
-
-  if (!result.ok) {
-    return moduleAccessStatus({
-      accountStatus: currentAccount.status,
-      moduleKey: 'seal',
-      grantEnabled,
-      profileLinked: false,
-      localStatus: null,
-      moduleErrorMessage: result.error.message,
-    })
-  }
-
-  const status = result.data
-    ? currentAccount.isPlatformAdmin
-      ? 'active'
-      : result.data.status === 'inactive'
-        ? 'inactive'
-        : 'active'
-    : null
-
-  return moduleAccessStatus({
-    accountStatus: currentAccount.status,
-    moduleKey: 'seal',
-    grantEnabled,
-    profileLinked: Boolean(result.data),
-    localStatus: status,
-  })
-}
-
-async function richerAccessStatus(
-  repository: PlatformRepository,
-  moduleAdminClient: ModuleAdminClient | null,
-  account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
-  actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
-) {
-  let currentAccount = account
-  let grantEnabled = (account.status === 'active' && account.isPlatformAdmin) || repository.getModuleGrant(account.id, 'richer').enabled
-
-  if (!moduleAdminClient) {
-    return moduleAccessStatus({
-      accountStatus: account.status,
-      moduleKey: 'richer',
-      grantEnabled,
-      profileLinked: false,
-      localStatus: null,
-      moduleErrorMessage: '管理会计模块权限管理未配置',
-    })
-  }
-
-  if (account.status === 'active' && grantEnabled && moduleAdminClient.provisionRicherProfile) {
-    const provisionResult = await modulePermissionResult(() =>
-      provisionModuleProfileForRead(repository, moduleAdminClient, 'richer', account.id, actor),
-    )
-    if (!provisionResult.ok) {
-      return moduleAccessStatus({
-        accountStatus: account.status,
-        moduleKey: 'richer',
-        grantEnabled,
-        profileLinked: false,
-        localStatus: null,
-        moduleErrorMessage: provisionResult.error.message,
-      })
-    }
-    currentAccount = provisionResult.data
-    grantEnabled = (currentAccount.status === 'active' && currentAccount.isPlatformAdmin) || repository.getModuleGrant(currentAccount.id, 'richer').enabled
-  }
-
-  const result = await modulePermissionResult(() =>
-    moduleAdminClient.getRicherProfile
-      ? moduleAdminClient.getRicherProfile(currentAccount.id, modulePermissionContext(currentAccount))
-      : moduleAdminClient.getRicherPermissions
-        ? moduleAdminClient.getRicherPermissions(currentAccount.id, modulePermissionContext(currentAccount)).then((permissions) => permissions.profile)
-        : Promise.reject(new ModuleAdminHttpError(503, '管理会计 profile 查询接口未配置')),
-  )
-
-  if (!result.ok) {
-    return moduleAccessStatus({
-      accountStatus: currentAccount.status,
-      moduleKey: 'richer',
-      grantEnabled,
-      profileLinked: false,
-      localStatus: null,
-      moduleErrorMessage: result.error.message,
-    })
-  }
-
-  const status = result.data?.status === 'inactive' ? 'inactive' : result.data ? 'active' : null
-  return moduleAccessStatus({
-    accountStatus: currentAccount.status,
-    moduleKey: 'richer',
-    grantEnabled,
-    profileLinked: Boolean(result.data),
-    localStatus: status,
-  })
-}
-
-function moduleAccessStatusForModule(
-  moduleKey: ModuleKey,
-  repository: PlatformRepository,
-  moduleAdminClient: ModuleAdminClient | null,
-  account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
-  actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
-) {
-  const strategy = MODULE_PROFILE_STRATEGIES[moduleKey]
-  if (strategy === 'profileless') {
-    const grantEnabled = (account.status === 'active' && account.isPlatformAdmin) || repository.getModuleGrant(account.id, moduleKey).enabled
-    return moduleAccessStatus({
-      accountStatus: account.status,
-      moduleKey,
-      grantEnabled,
-      profileLinked: true,
-      localStatus: 'active',
-    })
-  }
-
-  const profileAdapters: Record<Exclude<ModuleProfileStrategy, 'profileless'>, () => Promise<ModuleAccessStatus>> = {
-    formdesk: () => formDeskAccessStatus(repository, moduleAdminClient, account, actor),
-    stoka: () => stokaAccessStatus(repository, moduleAdminClient, account, actor),
-    seal: () => sealAccessStatus(repository, moduleAdminClient, account, actor),
-    richer: () => richerAccessStatus(repository, moduleAdminClient, account, actor),
-  }
-  return profileAdapters[strategy]()
-}
-
 async function accountDisplayName(moduleAdminClient: ModuleAdminClient | null, account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>) {
   const platformDisplayName = account.displayName.trim()
 
@@ -1487,6 +1133,14 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   const secureSessionCookie = options.secureSessionCookie ?? false
   const internalToken = options.internalToken ?? 'dev-internal-token'
   const moduleAdminClient = options.moduleAdminClient ?? null
+  // Read-time profile repair remains in this app's reconciliation coordinator; this
+  // resolver only owns the module-specific access-status strategy.
+  const resolveModuleAccessStatus = createModuleAccessStatusResolver({
+    repository,
+    moduleAdminClient,
+    provisionProfileForRead: (moduleKey, accountId, actor) =>
+      provisionModuleProfileForRead(repository, moduleAdminClient!, moduleKey, accountId, actor),
+  })
   const accountMutationQueues = new Map<string, Promise<void>>()
   const loginRateLimiter = options.loginRateLimiter ?? createRepositoryLoginRateLimiter(repository, 'ip-account')
   const loginIpRateLimiter = options.loginIpRateLimiter ?? createRepositoryLoginRateLimiter(repository, 'ip')
@@ -2290,7 +1944,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
       const statuses = await settleAllBeforeThrowing(MODULE_KEYS.map(async (moduleKey) => [
         moduleKey,
-        await moduleAccessStatusForModule(moduleKey, repository, moduleAdminClient, account, actor),
+        await resolveModuleAccessStatus(moduleKey, account, actor),
       ] as const))
       return Object.fromEntries(statuses) as Record<ModuleKey, ModuleAccessStatus>
     }))
@@ -2516,7 +2170,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     const launch = await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
       if (account.id === actor.id) throw new HttpError(400, '不能对当前登录管理员自己启动权限调试')
 
-      const accessStatus = await moduleAccessStatusForModule(moduleKey, repository, moduleAdminClient, account, actor)
+      const accessStatus = await resolveModuleAccessStatus(moduleKey, account, actor)
       if (!accessStatus.canOpen) {
         throw new HttpError(400, accessStatus.blockingReason ?? `${moduleLabel(moduleKey)} 入口条件未满足`)
       }
