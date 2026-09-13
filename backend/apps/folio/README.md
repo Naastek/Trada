@@ -28,3 +28,17 @@ npm run dev:folio
 默认本地地址为 `http://127.0.0.1:8797`。开发数据库默认位于本应用工作目录下的 `data/folio.sqlite`；测试使用系统临时目录的合成资料，不会写入生产 seed 或真实飞书资料。
 
 生产环境必须提供有效飞书应用凭据、绝对配置路径和独立来源投影令牌。来源应用的逐记录字段映射与 Folio 投影基线由同一审核产物生成；新增受管来源后须原子更新各应用配置并重启相应服务。未绑定字段继续在原应用维护。
+
+## SKU 包装字段（catalog v3）
+
+日常规格改由“每包装净含量 + 计量单位 + 包装单位”生成，不再维护原始规格文字。计量单位为 kg、g、MT（公吨）、mL、L；每包装净重另有 g、kg、MT 单位。重量净含量可以自动补出净重，独立填写的净重必须与其相等；容量不推算重量，未知净重保留为空。已关联 Stoka 的包装事实继续锁定，不改变历史计算。
+
+v2 非空数据库必须显式离线迁移到 v3，服务启动拒绝未迁移库。先停止 Folio 写入和同步、执行 SQLite 在线备份、生成并逐条核对迁移计划，再按计划修改飞书字段与记录、核验实际单元格并生成回执，最后应用 SQLite 迁移并切换匹配的服务版本和字段配置。飞书、配置、数据库和服务版本须作为同一切换及回滚范围，不能提前给运行中的旧服务改名字段。
+
+```bash
+node --import tsx backend/apps/folio/scripts/migrateSkuPackaging.ts --db /absolute/folio.sqlite --write-plan /absolute/private-plan.json
+node --import tsx backend/apps/folio/scripts/migrateSkuPackaging.ts --db /absolute/folio.sqlite --plan /absolute/private-plan.json
+node --import tsx backend/apps/folio/scripts/migrateSkuPackaging.ts --db /absolute/folio.sqlite --plan /absolute/private-plan.json --receipt /absolute/feishu-readback.json --apply
+```
+
+回执包含计划 SHA-256、`verified: true` 和逐条实际飞书读回映射得到的 `{recordId, externalId, fields}`；其字段必须与审核计划的飞书基线完全一致。真实计划、回执和备份不提交。迁移保留 ID、来源映射、旧规格审计快照及修订；首次同步不发布新的派生规格文本，只有后续包装事实发生变化才向原绑定应用投影。修改资料状态不会解除这个保护。SKU 的净含量、单位、包装和净重同步冲突按整组裁决，避免混用两端数值及单位。

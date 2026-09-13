@@ -67,10 +67,10 @@ describe('catalog v2 explicit migration', () => {
     expect(JSON.parse((db.prepare('select bindings_json from folio_projection_baselines').get() as { bindings_json: string }).bindings_json).warehouseName.fieldName).toBe('仓库名称')
     expect(JSON.parse((db.prepare('select fields_json from folio_projection_baselines').get() as { fields_json: string }).fields_json).unboundSourceFact).toBe('保留原值')
     expect((db.prepare('select count(*) as count from folio_record_revisions where record_id=?').get(location.id) as { count: number }).count).toBe(2)
+    expect(JSON.parse((db.prepare('select fields_json from folio_records where id=?').get(location.id) as { fields_json: string }).fields_json)['联系人']).toBe('合成联系人')
     db.close()
-    const repository = createRepository(path)
-    expect(repository.getRecord('locations', location.id).fields['联系人']).toBe('合成联系人')
-    repository.close()
+    // v2 is a historical intermediate step, not the current runtime schema.
+    expect(() => createRepository(path)).toThrow('catalog v3')
   })
 
   it('rejects changed records and rolls back every write', () => {

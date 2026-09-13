@@ -408,7 +408,7 @@ function createPreparedFolioSqlite(pathname) {
   const db = new DatabaseSync(pathname)
   try {
     db.exec(`
-      pragma user_version = 2;
+      pragma user_version = 3;
       create table folio_records(id text primary key, kind text not null);
       create table folio_source_mappings(source_system text, source_table text, source_record_id text, record_id text, kind text);
       create table folio_projection_baselines(source_system text, source_table text, source_record_id text, bindings_json text);

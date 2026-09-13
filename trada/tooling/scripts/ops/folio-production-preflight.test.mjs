@@ -25,7 +25,7 @@ function fixture() {
   writeFileSync(projectionConfigPath, JSON.stringify(tokens))
   const db = new DatabaseSync(sqlitePath)
   db.exec(`
-    pragma user_version = 2;
+    pragma user_version = 3;
     create table folio_records(id text primary key,kind text not null);
     create table folio_source_mappings(source_system text,source_table text,source_record_id text,record_id text,kind text);
     create table folio_projection_baselines(source_system text,source_table text,source_record_id text,bindings_json text);
@@ -48,13 +48,13 @@ test('accepts a prepared SQLite identity exactly matching three source guards an
   finally { rmSync(input.dir, { recursive: true, force: true }) }
 })
 
-test('rejects otherwise consistent legacy catalogs before the v2 runtime starts', () => {
+test('rejects otherwise consistent legacy catalogs before the v3 runtime starts', () => {
   const input = fixture()
   try {
     const db = new DatabaseSync(input.sqlitePath)
     db.exec('pragma user_version = 0')
     db.close()
-    assert.throws(() => verifyFolioProductionProjection(input), /catalog v2 migration has not been applied/)
+    assert.throws(() => verifyFolioProductionProjection(input), /catalog v3 migration has not been applied/)
   } finally { rmSync(input.dir, { recursive: true, force: true }) }
 })
 

@@ -47,6 +47,23 @@ function setupOptionalSource(fetcher: typeof fetch, sourceTable: 'service_compan
   fixtures.push(fixture)
   return fixture
 }
+function setupSkuProjection(fetcher: typeof fetch) {
+  const directory = mkdtempSync(join(tmpdir(), 'folio-sku-projection-test-'))
+  const sqlitePath = join(directory, 'folio.sqlite')
+  const repository = createRepository(sqlitePath)
+  const product = repository.createRecord({ kind: 'products', actorAuthUserId: 'admin', fields: { 产品名称: 'QA 产品', 品牌: null, 资料状态: null } })
+  const fields = normalizeFields('skus', { 所属产品: [product.id], 每包装净含量: 500, 计量单位: 'mL', 包装单位: '瓶', 每包装净重: null, 净重单位: null, 资料状态: '使用中' })
+  const record = repository.upsertSyncRecord({ kind: 'skus', externalId: 'rec_sku_1', fields, baseline: fields, actorAuthUserId: 'system:feishu' })
+  repository.registerSourceMapping({ kind: 'skus', sourceSystem: 'formdesk', sourceTable: 'products', sourceRecordId: 'source-1', recordId: record.id, externalId: 'rec_sku_1' })
+  const service = prepareProjectionService(sqlitePath, repository, config, fetcher)
+  const baseline: BaselineInput = {
+    sourceSystem: 'formdesk', sourceTable: 'products', sourceRecordId: 'source-1', fields: { specification: '旧规格' },
+    fieldBindings: { specification: { recordId: record.id, fieldName: '规格名称', publishAfterVersion: record.version } },
+  }
+  const fixture = { directory, sqlitePath, repository, service, record, fields, baseline }
+  fixtures.push(fixture)
+  return fixture
+}
 function edit(fixture: Fixture, name: string) {
   const current = fixture.repository.getSyncRecord('groups', fixture.record.id)
   fixture.repository.updateRecord({ kind: 'groups', id: current.id, fields: group(name), expectedVersion: current.version, actorAuthUserId: 'admin' })
@@ -344,6 +361,41 @@ describe('Folio application projections', () => {
     expect(await running).toMatchObject({ status: 'failed', errors: 1 })
     expect(fetcher.mock.calls.every(([, init]) => init?.method !== 'PUT')).toBe(true)
     expect(storedBaseline(fixture.sqlitePath).name).toBe('旧名')
+  })
+
+  it('keeps a migrated generated specification out of its source until a local packaging edit', async () => {
+    let remote = '旧规格'; const writes: Array<Record<string, unknown>> = []
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method === 'PUT') { const body = JSON.parse(String(init.body)) as Record<string, unknown>; writes.push(body); remote = String((body.fields as Record<string, unknown>).specification) }
+      return sourceResponse('products', { officialName: 'QA 产品', specification: remote })
+    })
+    const fixture = setupSkuProjection(fetcher)
+    fixture.service.registerBaseline(fixture.baseline)
+    // A Feishu revision may change other Folio metadata, but must not release
+    // the old raw source specification through the migration guard.
+    const synced = fixture.repository.upsertSyncRecord({ kind: 'skus', id: fixture.record.id, expectedVersion: fixture.record.version, externalId: 'rec_sku_1', actorAuthUserId: 'system:feishu', fields: { ...fixture.fields, 资料状态: null } })
+    expect(synced.version).toBeGreaterThan(fixture.record.version)
+    expect(await fixture.service.run()).toMatchObject({ status: 'succeeded', updated: 0 })
+    expect(writes).toEqual([])
+    expect(storedBaseline(fixture.sqlitePath).specification).toBe('旧规格')
+
+    const updated = fixture.repository.updateRecord({ kind: 'skus', id: synced.id, expectedVersion: synced.version, actorAuthUserId: 'admin', fields: { ...synced.fields, 每包装净含量: 600 } })
+    expect(await fixture.service.run()).toMatchObject({ status: 'succeeded', updated: 1 })
+    expect(writes).toEqual([{ app: 'formdesk', folioRecordId: updated.id, fieldRecords: { specification: updated.id }, expected: { specification: '旧规格' }, fields: { specification: '600 mL/瓶' } }])
+    expect(storedBaseline(fixture.sqlitePath).specification).toBe('600 mL/瓶')
+  })
+
+  it('rejects selecting the legacy source text for a derived specification without changing the baseline', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => sourceResponse('products', { officialName: 'QA 产品', specification: '来源规格' }))
+    const fixture = setupSkuProjection(fetcher)
+    fixture.service.registerBaseline(fixture.baseline)
+    const updated = fixture.repository.updateRecord({ kind: 'skus', id: fixture.record.id, expectedVersion: fixture.record.version, actorAuthUserId: 'admin', fields: { ...fixture.fields, 每包装净含量: 600 } })
+    expect(await fixture.service.run()).toMatchObject({ status: 'failed', conflicts: 1 })
+    const conflict = fixture.service.status().conflicts[0]!
+    await expect(fixture.service.resolveConflict({ sourceSystem: conflict.sourceSystem, sourceTable: conflict.sourceTable, sourceRecordId: conflict.sourceRecordId, fieldName: conflict.fieldName, version: conflict.version, baselineVersion: conflict.baselineVersion, recordVersion: conflict.recordVersion, choice: 'source', actorAuthUserId: 'admin' })).rejects.toMatchObject({ status: 409 })
+    expect(fixture.repository.getSyncRecord('skus', updated.id).fields['规格名称']).toBe('600 mL/瓶')
+    expect(storedBaseline(fixture.sqlitePath).specification).toBe('旧规格')
+    expect(fetcher.mock.calls.every(([, init]) => init?.method !== 'PUT')).toBe(true)
   })
 
   it('requires an absolute configuration path and non-placeholder token in production', () => {

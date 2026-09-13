@@ -152,6 +152,14 @@ sudo node <当前发布目录>/trada/tooling/scripts/ops/folio-catalog-v2-releas
 
 完成标记与独立 v1 备份、旧配置、飞书执行 journal、切换回滚目录均保留供审计和必要时人工整体恢复。任何不确定的飞书写入先按记录/字段 ID 对账，不能整体重跑；整体回退必须把 v1 库、旧字段配置和飞书结构共同恢复，并在核验后才恢复旧 Folio 与流量。
 
+## Folio SKU 包装字段 v3 联合切换
+
+v3 沿用上述 `folio-catalog-v2-release.mjs` 的 `prepare`、正式完整部署和 `complete` 命令，以及 `folio-v2-pending.json` 文件名与四 App 503 维护门；标记内容的 `kind` 为 `folio-sku-v3`，由计划的 `catalogVersion:3` 决定。清单字段保持不变，其中历史命名的 `v1Backup` 此次指**停写后、飞书改动前**独立制作的 v2 在线备份。不得以正式发布中已是 v3 的数据库备份替代它。
+
+先封闭四 App、停 Folio 与同步并核对已停用，再备份 v2 数据库。逐条核定计划的 8 条 SKU、101 条其他资料、118 条来源映射、105 份投影基线及 315 个绑定；执行飞书字段与八条 SKU 记录改动并逐条读回。`feishuReceipt` 必须含计划 JSON 的 SHA-256、`verified:true`、八条 `{recordId,externalId,fields}` 读回及 `configSha256`，字段逐项等于计划的 `baselineFields`，配置摘要等于已安装的 Folio 飞书配置。显式迁移 SQLite 后用最终候选提交的工具创建标记；它逐条核对 v2 备份的记录版本、字段摘要、同步基线和来源投影摘要，以及 v3 库应有的版本递增、字段、同步基线、投影绑定，保留全部 109 条原记录 ID 与类别、8 条 SKU、118 映射、105 份基线、315 个绑定、5 条历史关系、8 份旧 SKU 和 105 份旧投影快照，并核对 v3 迁移标记与计划哈希。创建后仍从上述正式发布入口部署，部署成功仅保持维护门，不代表业务恢复。
+
+独立核验收据沿用 v2 字段，v3 的 `oldRecordIdsVerified` 为 109、`newGroupIdsVerified` 为 0，并增加 `skuRecordsVerified:8`；其余字段与上述 v2 核验收据一致。`complete` 再确认运行版本、配置、库、维护门和收据，通过公网四 App 页面 200 与 Folio 匿名 API 401 探针后才解除 503。探针或安装失败恢复维护门并保留待切换标记；每次完成尝试另存不可覆盖的门禁与 Nginx 备份证据，可核对后重试。整体回退须同时处理 v2 数据库、旧飞书字段与记录、旧配置和旧服务，不得只换回代码。
+
 ## 本地验收
 
 ```bash

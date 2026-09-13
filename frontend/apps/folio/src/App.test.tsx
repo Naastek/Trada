@@ -114,22 +114,30 @@ describe('Folio runtime', () => {
     expect(screen.getByText('李测试')).toBeInTheDocument()
     expect(screen.getByText('13800000000')).toBeInTheDocument()
   })
-  it('submits an SKU quantity as a number', async () => {
-    const skuCatalog = { key: 'skus', label: '产品规格', nameField: '规格名称', fields: [{ name: '所属产品', type: 'link', target: 'products', single: true, required: true }, { name: '规格名称', type: 'text', required: true }, { name: '包装内数量', type: 'number' }] }
-    const skuBoot = { ...boot, catalogs: [...boot.catalogs.filter((item) => item.key !== 'skus'), skuCatalog], records: [] }
+  it('submits volume packaging facts without submitting the generated SKU name', async () => {
+    const productCatalog = { key: 'products', label: '产品', nameField: '产品名称', fields: [{ name: '产品名称', type: 'text', required: true }] }
+    const skuCatalog = { key: 'skus', label: '产品规格', nameField: '规格名称', fields: [{ name: '所属产品', type: 'link', target: 'products', single: true, required: true }, { name: '规格名称', type: 'text', required: true, derived: true }, { name: '每包装净含量', type: 'number', required: true }, { name: '计量单位', type: 'select', options: ['kg', 'g', 'MT', 'mL', 'L'], required: true }, { name: '包装单位', type: 'select', options: ['箱', '瓶'], required: true }, { name: '每包装净重', type: 'number' }, { name: '净重单位', type: 'select', options: ['g', 'kg', 'MT'] }, { name: '资料状态', type: 'select', options: ['使用中', '停用'] }] }
+    const product = { id: 'product-1', kind: 'products', code: 'PRD-001', fields: { '产品名称': '测试饮品' }, version: 1, createdAt: '', updatedAt: '', syncStatus: 'synced', readonlyFields: [] }
+    const skuBoot = { ...boot, catalogs: [...boot.catalogs.filter((item) => item.key !== 'products' && item.key !== 'skus'), productCatalog, skuCatalog], records: [product] }
     window.history.replaceState(null, '', '/trada/folio/?view=skus')
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => String(url).includes('/bootstrap') ? json(skuBoot) : init?.method === 'POST' ? json({ record: { ...record, id: 'sku-1', kind: 'skus', fields: {} } }) : json({ record }))
     renderFolio(); await screen.findByRole('button', { name: '新建产品规格' })
     fireEvent.click(screen.getByRole('button', { name: '新建产品规格' }))
-    const quantity = screen.getByLabelText('包装内数量')
-    fireEvent.change(quantity, { target: { value: '9' } })
-    fireEvent.change(quantity, { target: { value: '9.' } })
-    expect(quantity).toHaveValue('9.')
-    fireEvent.change(quantity, { target: { value: '9.5' } })
+    expect(screen.getByLabelText('规格名称')).toHaveAttribute('readonly')
+    expect(screen.getByLabelText('每包装净含量').closest('.folio-sku-field-pair')).toHaveTextContent('计量单位')
+    expect(screen.getByLabelText('每包装净重').closest('.folio-sku-field-pair')).toHaveTextContent('净重单位')
+    fireEvent.click(screen.getByRole('combobox', { name: '选择所属产品' })); fireEvent.click(await screen.findByRole('option', { name: '测试饮品' }))
+    fireEvent.change(screen.getByLabelText('每包装净含量'), { target: { value: '500' } })
+    fireEvent.click(screen.getByRole('combobox', { name: '选择计量单位' })); fireEvent.click(await screen.findByRole('option', { name: 'mL' }))
+    fireEvent.click(screen.getByRole('combobox', { name: '选择包装单位' })); fireEvent.click(await screen.findByRole('option', { name: '瓶' }))
+    fireEvent.change(screen.getByLabelText('每包装净重'), { target: { value: '520' } })
+    fireEvent.click(screen.getByRole('combobox', { name: '选择净重单位' })); fireEvent.click(await screen.findByRole('option', { name: 'g' }))
     fireEvent.click(screen.getByRole('button', { name: '保存资料' }))
     await waitFor(() => {
       const request = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith('/records/skus') && init?.method === 'POST')
-      expect(JSON.parse(String(request?.[1]?.body)).fields['包装内数量']).toBe(9.5)
+      const fields = JSON.parse(String(request?.[1]?.body)).fields
+      expect(fields).toMatchObject({ '所属产品': ['product-1'], '每包装净含量': 500, '计量单位': 'mL', '包装单位': '瓶', '每包装净重': 520, '净重单位': 'g' })
+      expect(fields).not.toHaveProperty('规格名称')
     })
   })
   it('keeps an invalid decimal in place and does not submit it', async () => {
@@ -144,6 +152,25 @@ describe('Folio runtime', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('请输入有效数字。')
     expect(screen.getByLabelText('包装内数量')).toHaveValue('9..5')
     expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
+  })
+  it('preserves an equivalent mass net-weight representation when saving an unrelated SKU field', async () => {
+    const skuCatalog = { key: 'skus', label: '产品规格', nameField: '规格名称', fields: [{ name: '所属产品', type: 'link', target: 'products', single: true, required: true }, { name: '规格名称', type: 'text', derived: true }, { name: '每包装净含量', type: 'number' }, { name: '计量单位', type: 'select', options: ['kg', 'g', 'MT', 'mL', 'L'] }, { name: '包装单位', type: 'select', options: ['箱', '瓶'] }, { name: '每包装净重', type: 'number' }, { name: '净重单位', type: 'select', options: ['g', 'kg', 'MT'] }, { name: '资料状态', type: 'select', options: ['使用中', '停用'] }] }
+    const productCatalog = { key: 'products', label: '产品', nameField: '产品名称', fields: [{ name: '产品名称', type: 'text' }] }
+    const product = { id: 'product-1', kind: 'products', code: 'PRD-001', fields: { '产品名称': '测试原料' }, version: 1, createdAt: '', updatedAt: '', syncStatus: 'synced', readonlyFields: [] }
+    const sku = { id: 'sku-1', kind: 'skus', code: 'SKU-001', fields: { '所属产品': ['product-1'], '规格名称': '0.5 kg/箱', '每包装净含量': 0.5, '计量单位': 'kg', '包装单位': '箱', '每包装净重': 500, '净重单位': 'g', '资料状态': '使用中' }, version: 1, createdAt: '', updatedAt: '', syncStatus: 'synced', readonlyFields: [] }
+    const skuBoot = { ...boot, catalogs: [...boot.catalogs.filter((item) => item.key !== 'products' && item.key !== 'skus'), productCatalog, skuCatalog], records: [product, sku] }
+    window.history.replaceState(null, '', '/trada/folio/?view=skus&record=sku-1')
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => String(url).includes('/bootstrap') ? json(skuBoot) : String(url).includes('/impact') ? json({ references: [] }) : init?.method === 'PUT' ? json({ record: { ...sku, fields: { ...sku.fields, '资料状态': '停用' }, version: 2 } }) : json({ record: sku }))
+    renderFolio(); await screen.findByRole('dialog', { name: '编辑产品规格' })
+    expect(screen.getByLabelText('每包装净重')).toHaveValue('500')
+    fireEvent.click(screen.getByRole('combobox', { name: '选择资料状态' })); fireEvent.click(await screen.findByRole('option', { name: '停用' }))
+    fireEvent.click(screen.getByRole('button', { name: '保存资料' }))
+    await waitFor(() => {
+      const request = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith('/records/skus/sku-1') && init?.method === 'PUT')
+      const fields = JSON.parse(String(request?.[1]?.body)).fields
+      expect(fields).toMatchObject({ '每包装净含量': 0.5, '计量单位': 'kg', '每包装净重': 500, '净重单位': 'g', '资料状态': '停用' })
+      expect(fields).not.toHaveProperty('规格名称')
+    })
   })
   it('asks before discarding a dirty edit when switching catalog views', async () => {
     renderFolio(); await screen.findByText('华东集团')
@@ -205,6 +232,16 @@ describe('Folio runtime', () => {
     expect(retry.closest('.workspace')).not.toBeNull()
     fireEvent.click(retry)
     await waitFor(() => expect(attempts).toBe(2))
+  })
+  it('labels SKU packaging conflict choices as an atomic packaging decision', async () => {
+    const sku = { id: 'sku-1', kind: 'skus', code: 'SKU-001', fields: { '规格名称': '500 g/袋' }, version: 1, createdAt: '', updatedAt: '', syncStatus: 'conflict', readonlyFields: [] }
+    const packagingConflict = { id: 'conflict-1', recordId: 'sku-1', fieldName: '每包装净重', localValue: 0.5, externalValue: 500, baselineValue: 0.5, version: 1, status: 'open' as const }
+    const conflictBoot = { ...boot, records: [sku], sync: { ...boot.sync, counts: { ...boot.sync.counts, conflict: 1 }, conflicts: [packagingConflict] } }
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(conflictBoot) : json({ sync: { conflicts: [] } }))
+    renderFolio()
+    const keepPackaging = await screen.findByRole('button', { name: '保留本地包装' })
+    expect(keepPackaging.closest('.folio-conflict')).toHaveTextContent('关联的包装字段会一并处理。')
+    expect(screen.getByRole('button', { name: '采用飞书包装' })).toBeInTheDocument()
   })
   it('loads revision history on demand using the repository response shape', async () => {
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(boot) : String(url).includes('/history') ? json({ revisions: [{ recordId: 'group-1', version: 2, fields: record.fields, externalId: null, source: 'manual', actorAuthUserId: 'u1', createdAt: '2026-09-13T00:00:00.000Z' }] }) : json({ record }))

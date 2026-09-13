@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
-import { ACTIVE_RECORD_KINDS, getCatalog, normalizeFields, type CatalogFields, type RecordKind } from '../server/catalog.js'
+import { ACTIVE_RECORD_KINDS, getCatalog, normalizeFields, type CatalogFields, type RecordKind } from './catalogV2.js'
 
 type Row = Record<string, unknown>
 type PlannedRecord = {

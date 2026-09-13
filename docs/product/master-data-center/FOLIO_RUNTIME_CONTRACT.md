@@ -21,7 +21,7 @@
 
 受控投影通过三应用各自的 `GET/PUT /internal/folio/projections/:collection/:sourceId`，使用独立 `x-folio-service-token`。写入同时核验来源 ID、逐字段 Folio UUID、字段白名单和前值；来源先变化时保留冲突。FormDesk 仓库的两个当前名称字段作为同一显示值同步更新，不改历史草稿与单据。原应用只修改自身字段时保留省略的受管字段。
 
-FormDesk 的可选文本使用空字符串存储。投影仅对已绑定的 `shortName`、产品 `specification` 和仓库 `receiverAddress`、`receiverName`、`receiverPhone` 按表白名单将 Folio 的 `null` 转成 `''`，基线及写后读回使用目标表示，来源前值核对仍使用原值。Folio 自身的必填校验不变，例如规格名称仍不得清空；Stoka 不采用此转换。自动投影和人工选择 Folio 值使用同一规则。
+FormDesk 的可选文本使用空字符串存储。投影仅对已绑定的 `shortName`、产品 `specification` 和仓库 `receiverAddress`、`receiverName`、`receiverPhone` 按表白名单将 Folio 的 `null` 转成 `''`，基线及写后读回使用目标表示，来源前值核对仍使用原值。Folio 自身的必填校验不变，规格名称由包装字段生成，不再接受来源文字反向覆盖；Stoka 不采用此转换。自动投影和人工选择 Folio 值使用同一规则。
 
 管理员可通过 `GET /api/projection` 查看应用同步，通过 `POST /api/projection/conflicts/resolve` 按冲突、基线和资料版本选择 Folio 或来源值。Feishu 创建响应不确定时，通过 `POST /api/sync/uncertain/:id/resolve` 核对远端候选身份后恢复；不盲目重建。`GET /api/records/:kind/:id/history` 提供保存版本，冲突裁决和维护动作保留操作者。
 
@@ -32,3 +32,11 @@ FormDesk 的可选文本使用空字符串存储。投影仅对已绑定的 `sho
 生产运行使用独立 SQLite、`trada-folio` 服务与 8797 端口，正式部署走确认当前完整提交的生产入口，并验证八应用发布元数据、后端运行身份、备份和权限。初次开启结果以发布收据为准，不以 manifest 开关或本文件代替在线证明。
 
 文案：业务名称、字段、当前同步错误与停用影响直接显示；来源证据、迁移过程和接口细节仅在开发文档与审计中保存。
+
+## SKU 包装 v3
+
+- 字段顺序：所属产品、规格名称（只读派生）、每包装净含量、计量单位、包装单位、每包装净重、净重单位、资料状态。旧“包装内数量”和“每包装净重（kg）”退出当前契约，历史修订保留。
+- 净含量数值与计量单位成对填写；净重数值与净重单位成对填写。允许未知整对为空，不以零代替未知。数值为正、最多三位小数；重量换算精确到整克，不自动舍入。
+- 计量单位支持 kg/g/MT/mL/L，净重单位只支持 g/kg/MT。MT 为公吨。净重可保留不同但等重的单位表达；容量不默认密度。
+- 规格名称由服务端统一生成，客户端不能用自由文本覆盖。SKU 包装五字段作为一组处理双端冲突，并在事务中同时更新记录、基线和审计；Stoka 已使用 SKU 的锁定对本地、同步及冲突裁决均生效。
+- 数据库迁移及飞书切换步骤见后端 README 的 catalog v3 小节。迁移本身不授权改写来源业务规格，后续实际包装变化才通过原有 CAS 投影。

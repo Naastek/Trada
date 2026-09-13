@@ -17,6 +17,17 @@ function textCell(value: unknown): unknown {
   }
   return value
 }
+function skuComputedCell(record: ExternalRecord, name: string): unknown {
+  let raw = record.fields[name] === undefined ? null : textCell(record.fields[name])
+  if (name === '每包装净重' && typeof raw === 'string' && /^\d+(?:\.\d+)?$/.test(raw)) raw = Number(raw)
+  return raw
+}
+function verifySkuComputedCells(record: ExternalRecord, fields: CatalogFields) {
+  for (const name of ['规格名称', '每包装净重', '净重单位']) {
+    if (!same(skuComputedCell(record, name), fields[name])) throw new FeishuError('飞书规格字段写回结果待核对', true)
+  }
+}
+
 function externalLinks(value: unknown): string[] {
   if (value === undefined || value === null) return []
   if (!Array.isArray(value)) throw new FeishuError('飞书关联字段格式已变化')
@@ -113,7 +124,22 @@ export function createSyncService(repository: Repository, client: FeishuClient |
     if (repository.listSyncConflicts().some((conflict) => conflict.recordId === localId)) return
     const baseline = repository.getSyncBaseline(local.id)
     if (!baseline) throw new FeishuError('同步基线缺失，请先核对来源映射')
-    const merged = reconcileFields({ base: baseline.fields, center: local.fields, external: remote, allowedFields: getCatalog(kind).fields.map((field) => field.name), validateCandidate(candidate) { normalizeFields(kind, { ...candidate }); return true } })
+    if (kind === 'skus') {
+      const packaging = ['每包装净含量', '计量单位', '包装单位', '每包装净重', '净重单位']
+      const localChanged = packaging.some((name) => !same(local!.fields[name], baseline.fields[name]))
+      const remoteChanged = packaging.some((name) => !same(remote[name], baseline.fields[name]))
+      if (localChanged && remoteChanged && packaging.some((name) => !same(local!.fields[name], remote[name]))) {
+        // Amounts and their units are one fact: never combine concurrent halves.
+        for (const name of packaging) {
+          local = repository.getSyncRecord(kind, local.id)
+          repository.createSyncConflict({ recordId: local.id, fieldName: name, localValue: local.fields[name], externalValue: remote[name], baselineValue: baseline.fields[name], expectedRecordVersion: local.version })
+        }
+        return
+      }
+    }
+    const allowedFields = getCatalog(kind).fields.filter((field) => !field.derived).map((field) => field.name)
+    const maintained = (fields: CatalogFields) => Object.fromEntries(allowedFields.map((name) => [name, fields[name]]))
+    const merged = reconcileFields({ base: maintained(baseline.fields), center: maintained(local.fields), external: maintained(remote), allowedFields, validateCandidate(candidate) { normalizeFields(kind, { ...candidate }); return true } })
     if (merged.status !== 'ready') {
       for (const decision of merged.decisions.filter((item) => item.outcome === 'conflict')) {
         local = repository.getSyncRecord(kind, local.id)
@@ -123,13 +149,23 @@ export function createSyncService(repository: Repository, client: FeishuClient |
     }
     const candidate = normalizeFields(kind, { ...merged.candidate })
     const changed = new Set(getCatalog(kind).fields.filter((field) => !same(candidate[field.name], remote[field.name])).map((field) => field.name))
+    if (kind === 'skus') {
+      // Derived display and mass defaults must be written back even when remote
+      // normalization has already computed the same logical value.
+      for (const name of ['规格名称', '每包装净重', '净重单位']) {
+        const raw = skuComputedCell(external, name)
+        if (!same(candidate[name], raw)) changed.add(name)
+      }
+    }
     if (changed.size) {
       // The remote API has no record compare-and-swap. Re-read immediately before a minimal field patch.
       const latest = decodeExternalFields(kind, await client.getRecord(kind, external.record_id), repository)
       if (!same(latest, remote)) throw new FeishuError('飞书记录刚刚发生变化，已暂停本次写回')
       if (repository.getSyncRecord(kind, local.id).version !== local.version) throw new FeishuError('资料已被修改，下次同步将重新核对')
       await client.updateRecord(kind, external.record_id, encodeFields(kind, candidate, repository, changed))
-      const readback = decodeExternalFields(kind, await client.getRecord(kind, external.record_id), repository)
+      const rawReadback = await client.getRecord(kind, external.record_id)
+      const readback = decodeExternalFields(kind, rawReadback, repository)
+      if (kind === 'skus') verifySkuComputedCells(rawReadback, candidate)
       if (!same(candidate, readback)) throw new FeishuError('飞书写回结果与预期不同，已保留基线等待核对', true)
     }
     if (!same(local.fields, candidate) || local.code !== code(external)) repository.upsertSyncRecord({ kind, id: local.id, externalId: external.record_id, code: code(external), fields: candidate, baseline: candidate, expectedVersion: local.version, actorAuthUserId: SYSTEM_ACTOR })
@@ -151,6 +187,7 @@ export function createSyncService(repository: Repository, client: FeishuClient |
       created = true
       const readback = await client.getRecord(local.kind, external.record_id)
       const fields = decodeExternalFields(local.kind, readback, repository)
+      if (local.kind === 'skus') verifySkuComputedCells(readback, local.fields)
       if (!same(fields, local.fields)) throw new FeishuError('新增记录读回不一致，请核对飞书记录', true)
       repository.upsertSyncRecord({ id: local.id, kind: local.kind, externalId: external.record_id, code: code(readback), fields: local.fields, baseline: local.fields, expectedVersion: pending.version, actorAuthUserId: SYSTEM_ACTOR })
     } catch (error) {

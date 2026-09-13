@@ -20,8 +20,15 @@ describe('Folio catalog normalization', () => {
     expect(normalizeFields('locations', { 仓库名称: 'QA 仓库', 所属集团: [] })['所属集团']).toEqual([])
     expect(() => normalizeFields('locations', { 仓库名称: 'QA 仓库', 所属集团: ['one', 'two'] })).toThrow('所属集团关联无效')
   })
-  it('restricts SKU units to the Stoka built-in choices', () => {
-    expect(normalizeFields('skus', { 所属产品: ['product-id'], 规格名称: 'QA 规格', 计量单位: 'kg', 包装单位: '箱' })['包装单位']).toBe('箱')
-    expect(() => normalizeFields('skus', { 所属产品: ['product-id'], 规格名称: 'QA 规格', 计量单位: '未知单位', 包装单位: '箱' })).toThrow('计量单位选项无效')
+  it('generates SKU specification metadata and accepts the legacy tonne alias as canonical MT', () => {
+    const fields = normalizeFields('skus', {
+      所属产品: ['product-id'], 规格名称: 'ignored generated value', 每包装净含量: 0.5, 计量单位: '吨', 包装单位: '箱', 每包装净重: null, 净重单位: null,
+    })
+    expect(fields).toMatchObject({ 规格名称: '0.5 MT/箱', 计量单位: 'MT', 每包装净重: 0.5, 净重单位: 'MT' })
+    expect(() => normalizeFields('skus', { 所属产品: ['product-id'], 每包装净含量: 10, 计量单位: '未知单位', 包装单位: '箱' })).toThrow('计量单位选项无效')
+  })
+  it('does not require an unknown legacy package unit and keeps incomplete specs explicit', () => {
+    expect(normalizeFields('skus', { 所属产品: ['product-id'], 每包装净含量: 12, 计量单位: 'kg', 包装单位: null })['规格名称']).toBe('12 kg')
+    expect(normalizeFields('skus', { 所属产品: ['product-id'] })['规格名称']).toBe('待完善规格')
   })
 })

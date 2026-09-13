@@ -1,4 +1,5 @@
 import { HttpError } from './httpError.js'
+import { CONTENT_UNITS, NET_WEIGHT_UNITS, normalizeContentUnit, normalizeNetWeightUnit, normalizeSkuPackaging } from './domain/skuPackaging.js'
 
 export const RECORD_KINDS = ['groups', 'entities', 'memberships', 'products', 'skus', 'locations'] as const
 export type RecordKind = (typeof RECORD_KINDS)[number]
@@ -8,7 +9,7 @@ export type FieldType = 'text' | 'number' | 'date' | 'select' | 'multiSelect' | 
 
 export interface AttachmentValue { fileToken: string; name: string; size?: number; type?: string }
 export type CatalogFields = Record<string, string | number | null | string[] | AttachmentValue[]>
-export interface CatalogField { name: string; type: FieldType; required?: boolean; options?: readonly string[]; target?: RecordKind; single?: boolean }
+export interface CatalogField { name: string; type: FieldType; required?: boolean; options?: readonly string[]; target?: RecordKind; single?: boolean; derived?: boolean }
 export interface Catalog { key: RecordKind; label: string; nameField: string; fields: readonly CatalogField[] }
 
 const status = ['使用中', '停用'] as const
@@ -23,9 +24,8 @@ export const CATALOGS: readonly Catalog[] = [
   { key: 'groups', label: '往来集团', nameField: '集团名称', fields: [text('集团名称', true), select('集团类型', ['集团', '品牌']), text('简称'), multiSelect('往来角色', ['客户', '供应商']), select('资料状态', status)] },
   { key: 'entities', label: '主体', nameField: '全名', fields: [text('全名', true), text('简称'), multiSelect('主体用途', ['我方主体', '往来主体']), link('所属集团', 'groups', false, true), text('税号'), text('登记地址'), attachment('营业执照'), attachment('其他资质'), select('资料状态', status)] },
   { key: 'products', label: '产品', nameField: '产品名称', fields: [text('产品名称', true), text('品牌'), select('资料状态', status)] },
-  // Matches Stoka's built-in product_units choices. Existing custom units must be
-  // audited and added to the migration plan before this catalog is enabled.
-  { key: 'skus', label: '产品规格', nameField: '规格名称', fields: [link('所属产品', 'products', true, true), text('规格名称', true), select('计量单位', ['kg', 'g', '吨']), select('包装单位', ['箱', '桶', '瓶', '袋', '罐', '托盘', '车']), { name: '包装内数量', type: 'number' }, { name: '每包装净重（kg）', type: 'number' }, select('资料状态', status)] },
+  // 规格名称由包装事实生成；它不是另一个可编辑或同步冲突来源。
+  { key: 'skus', label: '产品规格', nameField: '规格名称', fields: [link('所属产品', 'products', true, true), { name: '规格名称', type: 'text', derived: true }, { name: '每包装净含量', type: 'number' }, select('计量单位', CONTENT_UNITS), select('包装单位', ['箱', '桶', '瓶', '袋', '罐', '托盘', '车']), { name: '每包装净重', type: 'number' }, select('净重单位', NET_WEIGHT_UNITS), select('资料状态', status)] },
   { key: 'locations', label: '仓库资料', nameField: '仓库名称', fields: [text('仓库名称', true), link('所属集团', 'groups', false, true), text('所在地区'), text('详细地址'), text('联系人'), text('联系电话'), select('资料状态', status)] },
 ]
 
@@ -47,6 +47,7 @@ export function normalizeFields(kind: RecordKind, input: unknown): CatalogFields
   for (const name of Object.keys(input)) if (!allowed.has(name)) throw new HttpError(400, `不支持字段：${name}`)
   for (const field of catalog.fields) {
     const source = input[field.name]
+    if (field.derived) continue
     if (source === undefined || source === null) {
       if (field.required) throw new HttpError(400, `${field.name}为必填项`)
       normalized[field.name] = field.type === 'link' || field.type === 'multiSelect' || field.type === 'attachment' ? [] : null
@@ -55,11 +56,27 @@ export function normalizeFields(kind: RecordKind, input: unknown): CatalogFields
     if (field.type === 'text') { if (!nonBlank(source) && field.required) throw new HttpError(400, `${field.name}为必填项`); if (typeof source !== 'string' || source.trim().length > 2_000) throw new HttpError(400, `${field.name}格式无效`); normalized[field.name] = source.trim() || null; continue }
     if (field.type === 'number') { if (typeof source !== 'number' || !Number.isFinite(source) || source < 0) throw new HttpError(400, `${field.name}必须是非负数字`); normalized[field.name] = source; continue }
     if (field.type === 'date') { if (typeof source !== 'string' || !validDate(source)) throw new HttpError(400, `${field.name}必须是 YYYY-MM-DD 日期`); normalized[field.name] = source; continue }
-    if (field.type === 'select') { if (typeof source !== 'string' || !field.options?.includes(source)) throw new HttpError(400, `${field.name}选项无效`); normalized[field.name] = source; continue }
+    if (field.type === 'select') {
+      if (kind === 'skus' && field.name === '计量单位') { normalized[field.name] = normalizeContentUnit(source); continue }
+      if (kind === 'skus' && field.name === '净重单位') { normalized[field.name] = normalizeNetWeightUnit(source); continue }
+      if (typeof source !== 'string' || !field.options?.includes(source)) throw new HttpError(400, `${field.name}选项无效`); normalized[field.name] = source; continue
+    }
     if (field.type === 'multiSelect') { if (!Array.isArray(source) || source.some((value) => typeof value !== 'string' || !field.options?.includes(value)) || new Set(source).size !== source.length) throw new HttpError(400, `${field.name}选项无效`); normalized[field.name] = [...source].sort((left, right) => left.localeCompare(right)); continue }
     if (field.type === 'link') { if (!Array.isArray(source) || source.some((value) => !nonBlank(value)) || new Set(source).size !== source.length || (field.required && source.length === 0) || (field.single && source.length > 1)) throw new HttpError(400, `${field.name}关联无效`); normalized[field.name] = [...source].sort((left, right) => left.localeCompare(right)); continue }
     if (!Array.isArray(source) || source.some((value) => !plainObject(value) || !nonBlank(value.fileToken) || !nonBlank(value.name) || (value.size !== undefined && (typeof value.size !== 'number' || !Number.isFinite(value.size) || value.size < 0)) || (value.type !== undefined && typeof value.type !== 'string'))) throw new HttpError(400, `${field.name}附件无效`)
     normalized[field.name] = source.map((value) => ({ fileToken: String(value.fileToken), name: String(value.name), ...(typeof value.size === 'number' ? { size: value.size } : {}), ...(typeof value.type === 'string' ? { type: value.type } : {}) })).sort((left, right) => left.fileToken.localeCompare(right.fileToken))
+  }
+  if (kind === 'skus') {
+    const packaging = normalizeSkuPackaging({
+      contentAmount: normalized['每包装净含量'], contentUnit: normalized['计量单位'], packageUnit: normalized['包装单位'],
+      netWeightAmount: normalized['每包装净重'], netWeightUnit: normalized['净重单位'],
+    })
+    normalized['每包装净含量'] = packaging.contentAmount
+    normalized['计量单位'] = packaging.contentUnit
+    normalized['包装单位'] = packaging.packageUnit
+    normalized['每包装净重'] = packaging.netWeightAmount
+    normalized['净重单位'] = packaging.netWeightUnit
+    normalized['规格名称'] = packaging.specification
   }
   return normalized
 }

@@ -94,3 +94,53 @@ describe('Folio sync safety', () => {
     } finally { repository.close() }
   })
 })
+
+describe('structured SKU synchronization', () => {
+  function setup() {
+    const repository = createRepository(':memory:')
+    const productFields = normalizeFields('products', { '产品名称': 'QA 包装' })
+    const product = repository.upsertSyncRecord({ kind: 'products', externalId: 'rec_product', fields: productFields, baseline: productFields, actorAuthUserId: 'test' })
+    const fields = normalizeFields('skus', { '所属产品': [product.id], '每包装净含量': 1, '计量单位': 'kg', '包装单位': '箱' })
+    const sku = repository.upsertSyncRecord({ kind: 'skus', externalId: 'rec_sku', fields, baseline: fields, actorAuthUserId: 'test' })
+    const remote: ExternalRecord = { record_id: 'rec_sku', fields: { ...fields, '所属产品': ['rec_product'] } }
+    const client = fakeClient({ products: [{ record_id: 'rec_product', fields: productFields }], skus: [remote] })
+    vi.mocked(client.getRecord).mockImplementation(async () => structuredClone(remote))
+    vi.mocked(client.updateRecord).mockImplementation(async (_kind, _id, patch) => { Object.assign(remote.fields, patch); return structuredClone(remote) })
+    return { repository, fields, sku, remote, client }
+  }
+  it('syncs a linked SKU and repairs its actual derived name without false conflicts', async () => {
+    const { repository, sku, remote, client } = setup()
+    try {
+      remote.fields['规格名称'] = '旧自由文本'
+      const result = await createSyncService(repository, client).run('admin')
+      expect(result.lastRun?.status).toBe('succeeded')
+      expect(repository.listSyncConflicts()).toHaveLength(0)
+      expect(remote.fields['规格名称']).toBe('1 kg/箱')
+      expect(repository.getSyncRecord('skus', sku.id).syncStatus).toBe('synced')
+    } finally { repository.close() }
+  })
+  it('does not report success if actual computed cells remain unchanged after a write', async () => {
+    const { repository, sku, remote, client } = setup()
+    try {
+      remote.fields['规格名称'] = '旧自由文本'
+      vi.mocked(client.updateRecord).mockImplementation(async () => structuredClone(remote))
+      const result = await createSyncService(repository, client).run('admin')
+      expect(result.lastRun?.status).toBe('failed')
+      expect(repository.getSyncRecord('skus', sku.id).syncStatus).not.toBe('synced')
+    } finally { repository.close() }
+  })
+  it('resolves simultaneous mass changes as one complete packaging fact', async () => {
+    const { repository, fields, sku, remote, client } = setup()
+    try {
+      repository.updateRecord({ kind: 'skus', id: sku.id, expectedVersion: sku.version, actorAuthUserId: 'admin', fields: { ...fields, '每包装净含量': 2, '每包装净重': 2 } })
+      Object.assign(remote.fields, { '每包装净含量': 3, '每包装净重': 3, '规格名称': '3 kg/箱' })
+      await createSyncService(repository, client).run('admin')
+      const conflicts = repository.listSyncConflicts()
+      expect(conflicts).toHaveLength(5)
+      expect(client.updateRecord).not.toHaveBeenCalled()
+      repository.resolveSyncConflict(conflicts[0].id, { expectedVersion: conflicts[0].version, choice: 'external', actorAuthUserId: 'admin' })
+      expect(repository.listSyncConflicts()).toHaveLength(0)
+      expect(repository.getSyncRecord('skus', sku.id).fields).toMatchObject({ '每包装净含量': 3, '每包装净重': 3, '规格名称': '3 kg/箱' })
+    } finally { repository.close() }
+  })
+})

@@ -31,7 +31,7 @@ describe('Folio SQLite repository', () => {
   })
   it('keeps separate product and SKU mappings for one external source identity', () => {
     const product = repository.createRecord({ kind: 'products', actorAuthUserId: 'admin', fields: { '产品名称': '合成产品', '品牌': null, '资料状态': null } })
-    const sku = repository.createRecord({ kind: 'skus', actorAuthUserId: 'admin', fields: { '所属产品': [product.id], '规格名称': '合成规格', '计量单位': null, '包装单位': null, '包装内数量': null, '每包装净重（kg）': null, '资料状态': null } })
+    const sku = repository.createRecord({ kind: 'skus', actorAuthUserId: 'admin', fields: { '所属产品': [product.id], '每包装净含量': null, '计量单位': null, '包装单位': null, '每包装净重': null, '净重单位': null, '资料状态': null } })
     repository.registerSourceMapping({ kind: 'products', sourceSystem: 'stoka', sourceTable: 'products', sourceRecordId: 'synthetic-product', recordId: product.id, externalId: null })
     repository.registerSourceMapping({ kind: 'skus', sourceSystem: 'stoka', sourceTable: 'products', sourceRecordId: 'synthetic-product', recordId: sku.id, externalId: null })
     expect(repository.findRecordBySource('stoka', 'products', 'synthetic-product')).toMatchObject({ id: product.id })
@@ -39,11 +39,68 @@ describe('Folio SQLite repository', () => {
   })
   it('locks Stoka-used SKU packaging facts for local and synchronization writes', () => {
     const product = repository.createRecord({ kind: 'products', actorAuthUserId: 'admin', fields: { '产品名称': 'Stoka 产品', '品牌': null, '资料状态': null } })
-    const skuFields = { '所属产品': [product.id], '规格名称': 'Stoka 规格', '计量单位': '箱', '包装单位': '箱', '包装内数量': 12, '每包装净重（kg）': 8.5, '资料状态': null }
+    const skuFields = { '所属产品': [product.id], '每包装净含量': 500, '计量单位': 'g', '包装单位': '箱', '每包装净重': 500, '净重单位': 'g', '资料状态': null }
     const sku = repository.createRecord({ kind: 'skus', actorAuthUserId: 'admin', fields: skuFields })
     repository.registerSourceMapping({ kind: 'skus', sourceSystem: 'stoka', sourceTable: 'products', sourceRecordId: 'stoka-sku', recordId: sku.id, externalId: null })
-    expect(repository.getRecord('skus', sku.id).readonlyFields).toEqual(['包装单位', '包装内数量', '计量单位', '每包装净重（kg）'])
-    expect(() => repository.updateRecord({ kind: 'skus', id: sku.id, expectedVersion: sku.version, actorAuthUserId: 'admin', fields: { ...skuFields, '包装内数量': 24 } })).toThrow('该规格已用于 Stoka，调整包装请新增规格')
-    expect(() => repository.upsertSyncRecord({ kind: 'skus', id: sku.id, expectedVersion: sku.version, actorAuthUserId: 'system:feishu', fields: { ...skuFields, '每包装净重（kg）': 9 } })).toThrow('该规格已用于 Stoka，调整包装请新增规格')
+    expect(repository.getRecord('skus', sku.id).readonlyFields).toEqual(['包装单位', '每包装净含量', '计量单位', '每包装净重', '净重单位'])
+    expect(() => repository.updateRecord({ kind: 'skus', id: sku.id, expectedVersion: sku.version, actorAuthUserId: 'admin', fields: { ...skuFields, '每包装净含量': 600, '每包装净重': 600 } })).toThrow('该规格已用于 Stoka，调整包装请新增规格')
+    expect(() => repository.upsertSyncRecord({ kind: 'skus', id: sku.id, expectedVersion: sku.version, actorAuthUserId: 'system:feishu', fields: { ...skuFields, '每包装净重': 0.5, '净重单位': 'kg' } })).toThrow('该规格已用于 Stoka，调整包装请新增规格')
+  })
+  it('rejects a capacity value presented as a mass unit without creating a SKU', () => {
+    const product = repository.createRecord({ kind: 'products', actorAuthUserId: 'admin', fields: { '产品名称': '容量产品', '品牌': null, '资料状态': null } })
+    expect(() => repository.createRecord({
+      kind: 'skus', actorAuthUserId: 'admin',
+      fields: { '所属产品': [product.id], '每包装净含量': 500, '计量单位': 'mL', '包装单位': '瓶', '每包装净重': 500, '净重单位': 'mL', '资料状态': null },
+    })).toThrow('净重单位选项无效')
+    expect(repository.listRecords().filter((record) => record.kind === 'skus')).toEqual([])
+  })
+  it('resolves all related SKU packaging conflicts together before normalizing the external facts', () => {
+    const product = repository.createRecord({ kind: 'products', actorAuthUserId: 'admin', fields: { 产品名称: '冲突产品', 品牌: null, 资料状态: null } })
+    const initial = repository.createRecord({
+      kind: 'skus', actorAuthUserId: 'admin',
+      fields: { 所属产品: [product.id], 每包装净含量: 1, 计量单位: 'kg', 包装单位: '箱', 每包装净重: 1, 净重单位: 'kg', 资料状态: null },
+    })
+    repository.putSyncBaseline({ recordId: initial.id, externalId: null, fields: initial.fields })
+    const local = repository.updateRecord({ kind: 'skus', id: initial.id, expectedVersion: initial.version, actorAuthUserId: 'admin', fields: { ...initial.fields, 每包装净含量: 2, 每包装净重: 2 } })
+    const localFields = repository.getSyncRecord('skus', local.id).fields
+    const external = { ...localFields, 每包装净含量: 3, 每包装净重: 3 }
+    const conflicts = ['每包装净含量', '计量单位', '包装单位', '每包装净重', '净重单位'].map((fieldName) => {
+      const current = repository.getSyncRecord('skus', local.id)
+      return repository.createSyncConflict({
+        recordId: local.id, fieldName, localValue: current.fields[fieldName], externalValue: external[fieldName], baselineValue: initial.fields[fieldName], expectedRecordVersion: current.version,
+      })
+    })
+
+    const resolved = repository.resolveSyncConflict(conflicts[0]!.id, { expectedVersion: conflicts[0]!.version, choice: 'external', actorAuthUserId: 'admin' })
+    expect(resolved).toMatchObject({ status: 'resolved', resolution: 'external' })
+    expect(repository.getSyncRecord('skus', local.id)).toMatchObject({
+      syncStatus: 'pending', fields: { 每包装净含量: 3, 计量单位: 'kg', 包装单位: '箱', 每包装净重: 3, 净重单位: 'kg', 规格名称: '3 kg/箱' },
+    })
+    expect(repository.getSyncBaseline(local.id)?.fields).toMatchObject({ 每包装净含量: 3, 每包装净重: 3 })
+    expect(conflicts.map((conflict) => repository.getSyncConflict(conflict.id))).toEqual(expect.arrayContaining(conflicts.map((conflict) => expect.objectContaining({ id: conflict.id, status: 'resolved', resolution: 'external' }))))
+    expect(repository.listSyncConflicts()).toEqual([])
+  })
+  it('does not resolve a grouped external SKU packaging conflict when Stoka has locked the SKU', () => {
+    const product = repository.createRecord({ kind: 'products', actorAuthUserId: 'admin', fields: { 产品名称: '锁定冲突产品', 品牌: null, 资料状态: null } })
+    const initial = repository.createRecord({
+      kind: 'skus', actorAuthUserId: 'admin',
+      fields: { 所属产品: [product.id], 每包装净含量: 1, 计量单位: 'kg', 包装单位: '箱', 每包装净重: 1, 净重单位: 'kg', 资料状态: null },
+    })
+    repository.putSyncBaseline({ recordId: initial.id, externalId: null, fields: initial.fields })
+    const local = repository.updateRecord({ kind: 'skus', id: initial.id, expectedVersion: initial.version, actorAuthUserId: 'admin', fields: { ...initial.fields, 每包装净含量: 2, 每包装净重: 2 } })
+    repository.registerSourceMapping({ kind: 'skus', sourceSystem: 'stoka', sourceTable: 'products', sourceRecordId: 'locked-sku', recordId: local.id, externalId: null })
+    const localFields = repository.getSyncRecord('skus', local.id).fields
+    const external = { ...localFields, 每包装净含量: 3, 每包装净重: 3 }
+    const conflicts = ['每包装净含量', '计量单位', '包装单位', '每包装净重', '净重单位'].map((fieldName) => {
+      const current = repository.getSyncRecord('skus', local.id)
+      return repository.createSyncConflict({
+        recordId: local.id, fieldName, localValue: current.fields[fieldName], externalValue: external[fieldName], baselineValue: initial.fields[fieldName], expectedRecordVersion: current.version,
+      })
+    })
+
+    expect(() => repository.resolveSyncConflict(conflicts[0]!.id, { expectedVersion: conflicts[0]!.version, choice: 'external', actorAuthUserId: 'admin' })).toThrow('该规格已用于 Stoka，调整包装请新增规格')
+    expect(repository.getSyncRecord('skus', local.id).fields).toMatchObject({ 每包装净含量: 2, 每包装净重: 2 })
+    expect(conflicts.map((conflict) => repository.getSyncConflict(conflict.id))).toEqual(expect.arrayContaining(conflicts.map((conflict) => expect.objectContaining({ id: conflict.id, status: 'open' }))))
+    expect(repository.getSyncBaseline(local.id)?.fields).toMatchObject({ 每包装净含量: 1, 每包装净重: 1 })
   })
 })

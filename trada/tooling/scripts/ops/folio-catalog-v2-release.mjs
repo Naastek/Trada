@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// One-off Folio catalog v2 release journal. It never migrates business data.
-import { createHash } from 'node:crypto'
+// Folio catalog release journal. It never migrates business data.
+import { createHash, randomUUID } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { constants, existsSync, lstatSync, readFileSync, realpathSync, renameSync, openSync, closeSync, fsyncSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -48,25 +48,74 @@ function assertEvidence(evidence, label, options) {
   const actual = fileEvidence(evidence.path, label, options)
   if (actual.sha256 !== evidence.sha256 || actual.size !== evidence.size) fail(`${label} changed after cutover preparation`)
 }
-function sqliteEvidence(file, version, count) {
+function catalogVersion(marker) { return marker.kind === 'folio-sku-v3' ? 3 : 2 }
+function objectJson(value) {
+  try { const parsed = JSON.parse(value); return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) } catch { return false }
+}
+function checkV3Rows(db, plan, version, mode) {
+  const runtime = mode === 'runtime'
+  const records = new Map(db.prepare('select id,kind,version,fields_json,external_id from folio_records').all().map((row) => [row.id, row]))
+  const baselines = new Map(db.prepare('select record_id,version,fields_json from folio_sync_baselines').all().map((row) => [row.record_id, row]))
+  for (const item of [...plan.records, ...plan.otherRecords]) {
+    const row = records.get(item.id)
+    const sku = item.kind === 'skus'
+    const migratedVersion = item.version + (version === 3 && sku ? 1 : 0)
+    const migratedHash = version === 3 && sku ? digest(JSON.stringify(item.fields)) : item.fieldsHash
+    if (!row || row.kind !== item.kind || !Number.isSafeInteger(row.version) || row.version < migratedVersion || !runtime && row.version !== migratedVersion || !objectJson(row.fields_json) || row.version === migratedVersion && digest(row.fields_json) !== migratedHash) fail(`Folio ${version === 2 ? 'v2 guard' : 'v3 migrated'} record ${item.id} changed`)
+    if (sku && row.external_id !== item.externalId) fail(`Folio SKU ${item.id} external ID changed`)
+    const baseline = baselines.get(item.id)
+    const expectedBaselineVersion = item.baselineVersion === null ? null : item.baselineVersion + (version === 3 && sku ? 1 : 0)
+    const expectedBaselineHash = version === 3 && sku ? digest(JSON.stringify(item.baselineFields)) : item.baselineHash
+    if (expectedBaselineVersion === null) {
+      if (!runtime && baseline) fail(`Folio record ${item.id} gained an unexpected baseline`)
+    } else if (!baseline || !Number.isSafeInteger(baseline.version) || baseline.version < expectedBaselineVersion || !runtime && baseline.version !== expectedBaselineVersion || !objectJson(baseline.fields_json) || baseline.version === expectedBaselineVersion && digest(baseline.fields_json) !== expectedBaselineHash) fail(`Folio record ${item.id} sync baseline changed`)
+  }
+  const projections = new Map(db.prepare('select source_system,source_table,source_record_id,version,fields_json,bindings_json from folio_projection_baselines').all().map((row) => [`${row.source_system}\u0000${row.source_table}\u0000${row.source_record_id}`, row]))
+  for (const item of plan.projectionBaselines) {
+    const key = `${item.sourceSystem}\u0000${item.sourceTable}\u0000${item.sourceRecordId}`
+    const row = projections.get(key)
+    const migratedVersion = item.version + (version === 3 ? 1 : 0)
+    const migratedBindingsHash = version === 3 ? digest(JSON.stringify(item.bindings)) : item.bindingsHash
+    if (!row || !Number.isSafeInteger(row.version) || row.version < migratedVersion || !runtime && row.version !== migratedVersion || !objectJson(row.fields_json) || !objectJson(row.bindings_json) || row.version === migratedVersion && (digest(row.fields_json) !== item.fieldsHash || digest(row.bindings_json) !== migratedBindingsHash)) fail(`Folio projection baseline ${key} changed`)
+  }
+}
+function sqliteEvidence(file, version, count, expectedRecords, expectedMappings, v3Plan, mode = 'strict') {
   regular(file, 'Folio SQLite', { privateFile: false })
   const db = new DatabaseSync(file, { readOnly: true })
+  db.exec('begin')
   try {
     if (Number(db.prepare('pragma user_version').get().user_version) !== version) fail(`Folio SQLite must be catalog v${version === 0 ? 1 : version}`)
     if (db.prepare('pragma quick_check').get()?.quick_check !== 'ok') fail('Folio SQLite quick_check failed')
     if (Number(db.prepare('select count(*) as n from folio_records').get().n) !== count) fail(`Folio SQLite record count must be ${count}`)
+    if (expectedRecords) {
+      const actual = db.prepare('select id,kind from folio_records').all()
+      const expected = new Map(expectedRecords.map((row) => [row.id, row.kind]))
+      if (actual.length !== expectedRecords.length || expected.size !== actual.length || actual.some((row) => expected.get(row.id) !== row.kind)) fail('Folio record IDs or kinds changed during cutover')
+    }
+    if (version === 3 && Number(db.prepare("select count(*) as n from folio_records where kind='skus'").get().n) !== 8) fail('Folio SKU count changed')
     if (Number(db.prepare('select count(*) as n from folio_source_mappings').get().n) !== 118) fail('Folio source mapping count changed')
+    if (expectedMappings) {
+      const actual = db.prepare('select * from folio_source_mappings').all()
+      const planned = new Map(expectedMappings.map((row) => [row.key, row.hash]))
+      if (planned.size !== actual.length || actual.some((row) => planned.get(`${row.source_system}\u0000${row.source_table}\u0000${row.source_record_id}\u0000${row.kind}`) !== digest(JSON.stringify(row)))) fail('Folio source mapping identities or contents changed during cutover')
+    }
     if (Number(db.prepare("select count(*) as n from folio_records where kind='memberships'").get().n) !== 5) fail('Folio historical relationship count changed')
     const projections = db.prepare('select bindings_json from folio_projection_baselines').all()
     const bindings = projections.reduce((sum, row) => sum + Object.keys(JSON.parse(row.bindings_json)).length, 0)
-    if (projections.length !== 105 || bindings !== (version === 2 ? 315 : 195)) fail('Folio projection baseline or field binding count changed')
-    if (version === 2) {
-      const marker = db.prepare('select plan_hash from folio_catalog_migrations where version=2').get()
-      if (!marker || !HASH.test(marker.plan_hash)) fail('Folio v2 migration marker is missing')
+    if (projections.length !== 105 || bindings !== (version === 0 ? 195 : 315)) fail('Folio projection baseline or field binding count changed')
+    if (v3Plan) checkV3Rows(db, v3Plan, version, mode)
+    if (version === 2 || version === 3) {
+      const marker = db.prepare('select plan_hash from folio_catalog_migrations where version=?').get(version)
+      if (!marker || !HASH.test(marker.plan_hash)) fail(`Folio v${version} migration marker is missing`)
+      if (version === 3) {
+        const archivedRecords = db.prepare("select count(*) as n from folio_catalog_legacy_snapshots where object_type='sku-packaging-v3-record'").get().n
+        const archivedProjections = db.prepare("select count(*) as n from folio_catalog_legacy_snapshots where object_type='sku-packaging-v3-projection'").get().n
+        if (archivedRecords !== 8 || archivedProjections !== 105) fail('Folio v3 legacy archive count changed')
+      }
       return marker.plan_hash
     }
     return null
-  } finally { db.close() }
+  } finally { db.exec('rollback'); db.close() }
 }
 function writeDurably(file, value, { exclusive = false } = {}) {
   if (exclusive && existsSync(file)) fail('cutover marker or receipt already exists')
@@ -78,6 +127,12 @@ function writeDurably(file, value, { exclusive = false } = {}) {
   const dir = openSync(path.dirname(file), constants.O_RDONLY)
   try { fsyncSync(dir) } finally { closeSync(dir) }
 }
+function writeRecoveryGate(file, bytes) {
+  const fd = openSync(file, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600)
+  try { writeFileSync(fd, bytes); fsyncSync(fd) } finally { closeSync(fd) }
+  const dir = openSync(path.dirname(file), constants.O_RDONLY)
+  try { fsyncSync(dir) } finally { closeSync(dir) }
+}
 function markerPath(deployRoot) {
   if (typeof deployRoot !== 'string' || !path.isAbsolute(deployRoot) || path.basename(deployRoot) !== '.trada-deploy') fail('invalid deployment root')
   return path.join(deployRoot, markerName)
@@ -86,7 +141,7 @@ function readMarker(deployRoot) {
   const file = markerPath(deployRoot)
   regular(file, 'cutover marker')
   const marker = JSON.parse(readFileSync(file, 'utf8'))
-  if (marker.schemaVersion !== 1 || marker.kind !== 'folio-catalog-v2' || !SHA.test(marker.candidateSha ?? '') || !['prepared', 'deployed'].includes(marker.phase)) fail('cutover marker is invalid')
+  if (marker.schemaVersion !== 1 || !['folio-catalog-v2', 'folio-sku-v3'].includes(marker.kind) || !SHA.test(marker.candidateSha ?? '') || !['prepared', 'deployed'].includes(marker.phase)) fail('cutover marker is invalid')
   return marker
 }
 function requireStopped(serviceState) {
@@ -95,9 +150,23 @@ function requireStopped(serviceState) {
 function validatePlan(planFile, receiptFile) {
   const plan = JSON.parse(readFileSync(planFile, 'utf8'))
   const receipt = JSON.parse(readFileSync(receiptFile, 'utf8'))
-  if (plan.catalogVersion !== 2 || plan.records?.length !== 102 || plan.historicalMemberships?.length !== 5 || plan.projectionBaselines?.length !== 105 || plan.newGroups?.length !== 2 || !plan.records.every((row) => row.reviewed === true) || !plan.projectionBaselines.every((row) => row.reviewed === true)) fail('catalog plan has an unexpected or unreviewed scope')
-  if (!receipt.newGroupRecordIds || !HASH.test(receipt.dataPlanSha256 ?? '') || !HASH.test(receipt.configSha256 ?? '')) fail('Feishu migration receipt is incomplete')
-  for (const group of plan.newGroups) if (!group.reviewed || !group.externalId || group.externalId !== receipt.newGroupRecordIds[group.id]) fail('new group external IDs are not the verified Feishu record IDs')
+  if (plan.catalogVersion === 2) {
+    if (plan.records?.length !== 102 || plan.historicalMemberships?.length !== 5 || plan.projectionBaselines?.length !== 105 || plan.newGroups?.length !== 2 || !plan.records.every((row) => row.reviewed === true) || !plan.projectionBaselines.every((row) => row.reviewed === true)) fail('catalog plan has an unexpected or unreviewed scope')
+    if (!receipt.newGroupRecordIds || !HASH.test(receipt.dataPlanSha256 ?? '') || !HASH.test(receipt.configSha256 ?? '')) fail('Feishu migration receipt is incomplete')
+    for (const group of plan.newGroups) if (!group.reviewed || !group.externalId || group.externalId !== receipt.newGroupRecordIds[group.id]) fail('new group external IDs are not the verified Feishu record IDs')
+  } else if (plan.catalogVersion === 3) {
+    if (plan.records?.length !== 8 || plan.otherRecords?.length !== 101 || plan.sourceMappings?.length !== 118 || plan.projectionBaselines?.length !== 105 || !plan.records.every((row) => row.kind === 'skus' && row.reviewed === true && row.issues?.length === 0 && row.externalId && row.baselineFields) || !plan.projectionBaselines.every((row) => row.reviewed === true)) fail('catalog v3 plan has an unexpected or unreviewed scope')
+    const identity = [...plan.records, ...plan.otherRecords].map(({ id, kind }) => ({ id, kind }))
+    if (identity.some((row) => typeof row.id !== 'string' || !row.id || typeof row.kind !== 'string' || !row.kind) || new Set(identity.map((row) => row.id)).size !== 109 || new Set(plan.sourceMappings.map((row) => row.key)).size !== 118 || new Set(plan.projectionBaselines.map((row) => `${row.sourceSystem}\u0000${row.sourceTable}\u0000${row.sourceRecordId}`)).size !== 105) fail('catalog v3 plan contains duplicate or invalid identities')
+    if (receipt.verified !== true || receipt.planHash !== digest(JSON.stringify(plan)) || !HASH.test(receipt.configSha256 ?? '') || receipt.records?.length !== 8) fail('Feishu v3 migration receipt is incomplete or for a different plan')
+    const readbacks = new Map(receipt.records.map((row) => [row.recordId, row]))
+    if (readbacks.size !== 8) fail('Feishu v3 migration receipt contains duplicate records')
+    for (const sku of plan.records) {
+      const row = readbacks.get(sku.id)
+      const fields = row?.fields
+      if (!row || row.externalId !== sku.externalId || !fields || typeof fields !== 'object' || Array.isArray(fields) || Object.keys(fields).length !== Object.keys(sku.baselineFields).length || Object.keys(sku.baselineFields).some((key) => !own(fields, key) || JSON.stringify(fields[key]) !== JSON.stringify(sku.baselineFields[key]))) fail(`Feishu v3 readback differs from reviewed SKU ${sku.id}`)
+    }
+  } else fail('catalog plan version is unsupported')
   return plan
 }
 
@@ -111,11 +180,13 @@ export function prepareFolioV2Release(manifest, { serviceState, deployRoot, ngin
   if (JSON.parse(readFileSync(manifest.feishuReceipt, 'utf8')).configSha256 !== evidence.folioFeishuConfig.sha256) fail('installed Folio Feishu field config differs from Feishu readback receipt')
   evidence.nginxGate = fileEvidence(nginxSite, 'live App maintenance Nginx', { privateFile: false })
   if (createAppMaintenanceNginx(readFileSync(manifest.nginxBefore, 'utf8'), APPS) !== readFileSync(nginxSite, 'utf8')) fail('live Nginx is not the exact four-App maintenance gate over the saved original')
-  sqliteEvidence(manifest.v1Backup, 0, 107)
   const plan = validatePlan(manifest.plan, manifest.feishuReceipt)
-  const actualPlanHash = sqliteEvidence(sqlitePath, 2, 109)
-  if (actualPlanHash !== digest(JSON.stringify(plan))) fail('live Folio v2 migration hash does not match reviewed plan')
-  const marker = { schemaVersion: 1, kind: 'folio-catalog-v2', phase: 'prepared', candidateSha: manifest.candidateSha, createdAt: new Date().toISOString(), sqlitePath, nginxSite, planHash: actualPlanHash, evidence }
+  const version = plan.catalogVersion
+  const identities = version === 3 ? [...plan.records, ...plan.otherRecords].map(({ id, kind }) => ({ id, kind })) : undefined
+  sqliteEvidence(manifest.v1Backup, version === 3 ? 2 : 0, version === 3 ? 109 : 107, identities, plan.sourceMappings, version === 3 ? plan : undefined)
+  const actualPlanHash = sqliteEvidence(sqlitePath, version, 109, identities, plan.sourceMappings, version === 3 ? plan : undefined)
+  if (actualPlanHash !== digest(JSON.stringify(plan))) fail(`live Folio v${version} migration hash does not match reviewed plan`)
+  const marker = { schemaVersion: 1, kind: version === 3 ? 'folio-sku-v3' : 'folio-catalog-v2', phase: 'prepared', candidateSha: manifest.candidateSha, createdAt: new Date().toISOString(), sqlitePath, nginxSite, planHash: actualPlanHash, evidence }
   writeDurably(markerPath(deployRoot), marker, { exclusive: true })
   return { phase: marker.phase, candidateSha: marker.candidateSha, planHash: marker.planHash }
 }
@@ -127,15 +198,23 @@ export function verifyFolioV2Release(deployRoot, sha, nginxSite, sqlitePath, ser
   for (const key of ['beforeConfig', 'feishuReceipt', 'folioFeishuConfig', 'nginxBefore', 'plan', 'v1Backup', 'nginxGate']) assertEvidence(marker.evidence[key], key, { privateFile: key !== 'nginxGate' })
   for (const entry of marker.evidence.afterConfigs) assertConfigEvidence(entry)
   if (createAppMaintenanceNginx(readFileSync(marker.evidence.nginxBefore.path, 'utf8'), APPS) !== readFileSync(nginxSite, 'utf8')) fail('four-App maintenance gate is no longer exact')
-  sqliteEvidence(marker.evidence.v1Backup.path, 0, 107)
-  if (sqliteEvidence(sqlitePath, 2, 109) !== marker.planHash) fail('live Folio v2 migration changed')
+  const version = catalogVersion(marker)
+  const plan = validatePlan(marker.evidence.plan.path, marker.evidence.feishuReceipt.path)
+  if (plan.catalogVersion !== version || digest(JSON.stringify(plan)) !== marker.planHash) fail('catalog plan changed after cutover preparation')
+  const identities = version === 3 ? [...plan.records, ...plan.otherRecords].map(({ id, kind }) => ({ id, kind })) : undefined
+  sqliteEvidence(marker.evidence.v1Backup.path, version === 3 ? 2 : 0, version === 3 ? 109 : 107, identities, plan.sourceMappings, version === 3 ? plan : undefined)
+  if (sqliteEvidence(sqlitePath, version, 109, identities, plan.sourceMappings, version === 3 ? plan : undefined) !== marker.planHash) fail(`live Folio v${version} migration changed`)
   return { phase: marker.phase, candidateSha: marker.candidateSha }
 }
 
 export function assertFolioV2StoppedHazard(deployRoot, sha, sqlitePath) {
   const marker = readMarker(deployRoot)
   if (marker.candidateSha !== sha || marker.sqlitePath !== sqlitePath) fail('cutover hazard marker identity does not match')
-  if (sqliteEvidence(sqlitePath, 2, 109) !== marker.planHash) fail('cutover hazard live database is not the reviewed v2 plan')
+  const version = catalogVersion(marker)
+  const plan = validatePlan(marker.evidence.plan.path, marker.evidence.feishuReceipt.path)
+  if (plan.catalogVersion !== version || digest(JSON.stringify(plan)) !== marker.planHash) fail('cutover hazard plan changed')
+  const identities = version === 3 ? [...plan.records, ...plan.otherRecords].map(({ id, kind }) => ({ id, kind })) : undefined
+  if (sqliteEvidence(sqlitePath, version, 109, identities, plan.sourceMappings, version === 3 ? plan : undefined, version === 3 ? 'runtime' : 'strict') !== marker.planHash) fail(`cutover hazard live database is not the reviewed v${version} plan`)
   return true
 }
 
@@ -143,7 +222,10 @@ export function markFolioV2Deployed(deployRoot, sha, nginxSite, finalConfig, rel
   const marker = readMarker(deployRoot)
   if (marker.phase !== 'prepared' || marker.candidateSha !== sha || marker.nginxSite !== nginxSite || !path.isAbsolute(releaseRoot)) fail('cannot mark another Folio release deployed')
   if (readFileSync(nginxSite, 'utf8') !== createAppMaintenanceNginx(readFileSync(finalConfig, 'utf8'), APPS)) fail('final release did not retain the exact four-App gate')
-  if (sqliteEvidence(marker.sqlitePath, 2, 109) !== marker.planHash) fail('live Folio migration changed')
+  const version = catalogVersion(marker)
+  const plan = validatePlan(marker.evidence.plan.path, marker.evidence.feishuReceipt.path)
+  const identities = version === 3 ? [...plan.records, ...plan.otherRecords].map(({ id, kind }) => ({ id, kind })) : undefined
+  if (plan.catalogVersion !== version || sqliteEvidence(marker.sqlitePath, version, 109, identities, plan.sourceMappings, version === 3 ? plan : undefined, 'runtime') !== marker.planHash) fail('live Folio migration changed')
   marker.phase = 'deployed'
   marker.releaseRoot = realpathSync(releaseRoot)
   marker.finalConfig = fileEvidence(finalConfig, 'final Nginx config', { privateFile: false })
@@ -160,10 +242,13 @@ export function verifyFolioV2Completion(deployRoot, sha, nginxSite, verification
   if (readFileSync(nginxSite, 'utf8') !== createAppMaintenanceNginx(readFileSync(marker.finalConfig.path, 'utf8'), APPS)) fail('four-App maintenance gate is no longer exact')
   for (const key of ['beforeConfig', 'feishuReceipt', 'folioFeishuConfig', 'nginxBefore', 'plan', 'v1Backup']) assertEvidence(marker.evidence[key], key)
   for (const entry of marker.evidence.afterConfigs) assertConfigEvidence(entry)
-  if (sqliteEvidence(marker.sqlitePath, 2, 109) !== marker.planHash) fail('live Folio migration changed')
+  const version = catalogVersion(marker)
+  const plan = validatePlan(marker.evidence.plan.path, marker.evidence.feishuReceipt.path)
+  const identities = version === 3 ? [...plan.records, ...plan.otherRecords].map(({ id, kind }) => ({ id, kind })) : undefined
+  if (plan.catalogVersion !== version || sqliteEvidence(marker.sqlitePath, version, 109, identities, plan.sourceMappings, version === 3 ? plan : undefined, 'runtime') !== marker.planHash) fail('live Folio migration changed')
   regular(verificationReceipt, 'independent verification receipt')
   const proof = JSON.parse(readFileSync(verificationReceipt, 'utf8'))
-  if (proof.candidateSha !== sha || proof.oldRecordIdsVerified !== 107 || proof.newGroupIdsVerified !== 2 || proof.sourceMappingsVerified !== 118 || proof.fieldBindingsVerified !== 315 || proof.historicalMembershipsVerified !== 5 || proof.feishuReadbackVerified !== true || proof.sourceProjectionVerified !== true || proof.syncVerified !== true || proof.runningIdentityVerified !== true || typeof proof.publicOrigin !== 'string' || !/^https:\/\/[^/]+$/.test(proof.publicOrigin)) fail('independent verification receipt is incomplete')
+  if (proof.candidateSha !== sha || proof.oldRecordIdsVerified !== (version === 3 ? 109 : 107) || proof.newGroupIdsVerified !== (version === 3 ? 0 : 2) || version === 3 && proof.skuRecordsVerified !== 8 || proof.sourceMappingsVerified !== 118 || proof.fieldBindingsVerified !== 315 || proof.historicalMembershipsVerified !== 5 || proof.feishuReadbackVerified !== true || proof.sourceProjectionVerified !== true || proof.syncVerified !== true || proof.runningIdentityVerified !== true || typeof proof.publicOrigin !== 'string' || !/^https:\/\/[^/]+$/.test(proof.publicOrigin)) fail('independent verification receipt is incomplete')
   return { marker, proofSha256: digest(readFileSync(verificationReceipt)) }
 }
 
@@ -179,23 +264,24 @@ function serviceState() { return spawnSync('systemctl', ['is-active', 'trada-fol
 export function completeFolioV2Release(deployRoot, sha, nginxSite, proof, { state = serviceState, install, probe = publicStatus } = {}) {
   const { marker, proofSha256 } = verifyFolioV2Completion(deployRoot, sha, nginxSite, proof)
   if (state() !== 'active') fail('new Folio service is not active')
-  const gatePath = path.join(deployRoot, `folio-v2-final-gate-${sha}.conf`)
-  if (existsSync(gatePath)) fail('final gate recovery file already exists')
-  writeFileSync(gatePath, readFileSync(nginxSite), { mode: 0o600, flag: 'wx' })
+  const artifactPrefix = marker.kind === 'folio-sku-v3' ? 'folio-v3' : 'folio-v2'
+  const attempt = randomUUID()
+  const gatePath = path.join(deployRoot, `${artifactPrefix}-final-gate-${sha}-${attempt}.conf`)
+  writeRecoveryGate(gatePath, readFileSync(nginxSite))
   const installer = path.join(marker.releaseRoot, 'trada/tooling/scripts/ops/install-nginx-config.sh')
   const apply = install ?? ((candidate, backup) => command(['bash', installer, candidate, nginxSite, backup, '--allow-managed-location-additions']))
   try {
-    apply(marker.finalConfig.path, path.join(deployRoot, 'folio-v2-final-nginx-backup'))
+    apply(marker.finalConfig.path, path.join(deployRoot, `${artifactPrefix}-final-nginx-backup-${sha}-${attempt}`))
     const origin = JSON.parse(readFileSync(proof, 'utf8')).publicOrigin
     for (const app of APPS) probe(`${origin}/trada/${app}/`, 200)
     probe(`${origin}/trada/folio/api/bootstrap`, 401)
     const completed = { ...marker, phase: 'completed', completedAt: new Date().toISOString(), verificationReceipt: fileEvidence(proof, 'independent verification receipt'), verificationReceiptSha256: proofSha256 }
-    const completedFile = path.join(deployRoot, `folio-v2-completed-${sha}.json`)
+    const completedFile = path.join(deployRoot, `${artifactPrefix}-completed-${sha}.json`)
     writeDurably(completedFile, completed, { exclusive: true })
-    renameSync(markerPath(deployRoot), path.join(deployRoot, `folio-v2-closed-${sha}.json`))
+    renameSync(markerPath(deployRoot), path.join(deployRoot, `${artifactPrefix}-closed-${sha}.json`))
     return { phase: 'completed', candidateSha: sha }
   } catch (error) {
-    apply(gatePath, path.join(deployRoot, 'folio-v2-failed-open-nginx-backup'))
+    apply(gatePath, path.join(deployRoot, `${artifactPrefix}-failed-open-nginx-backup-${sha}-${attempt}`))
     throw error
   }
 }

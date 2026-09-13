@@ -10,7 +10,7 @@ import type { Repository } from './repository.js'
 
 type App = 'formdesk' | 'stoka' | 'richer'
 type JsonFields = Record<string, string | null>
-type Binding = { recordId: string; fieldName: string }
+type Binding = { recordId: string; fieldName: string; publishAfterVersion?: number }
 export interface BaselineInput {
   sourceSystem: App
   sourceTable: string
@@ -106,6 +106,7 @@ export function prepareProjectionService(sqlitePath: string, repository: Reposit
       const mapping = mappings.find((item) => item.recordId === binding.recordId)
       if (!mapping) throw new HttpError(409, '投影字段缺少已确认的来源身份映射')
       const field = getCatalog(mapping.kind).fields.find((item) => item.name === binding.fieldName)
+      if (binding.publishAfterVersion !== undefined && (!field?.derived || !Number.isSafeInteger(binding.publishAfterVersion) || binding.publishAfterVersion < 1)) throw new HttpError(400, '规格投影迁移版本无效')
       if (!field || field.type !== 'text') throw new HttpError(400, '投影仅支持已绑定的共同文本字段')
     }
     if (Object.entries(input.fields).some(([name, value]) => !allowed[input.sourceSystem][input.sourceTable]!.includes(name) || !textValue(value))) throw new HttpError(400, '投影基线包含未知字段')
@@ -203,7 +204,13 @@ export function prepareProjectionService(sqlitePath: string, repository: Reposit
       if (!['pending', 'synced'].includes(record.syncStatus)) throw new Error('Folio 资料仍待核对，暂不投影')
       const value = record.fields[binding.fieldName]
       if (!textValue(value)) throw new Error('Folio 投影字段类型已变化')
-      values[name] = value; versions[binding.recordId] = record.version
+      let migratedPackagingUnchanged = false
+      if (binding.publishAfterVersion !== undefined) {
+        const migrated = repository.listRecordRevisions(mapping.kind as RecordKind, record.id).find((revision) => revision.version === binding.publishAfterVersion)
+        if (!migrated) throw new Error('规格迁移版本缺失，暂不投影')
+        migratedPackagingUnchanged = ['每包装净含量', '计量单位', '包装单位', '每包装净重', '净重单位'].every((field) => same(migrated.fields[field], record.fields[field]))
+      }
+      values[name] = migratedPackagingUnchanged ? source.fields[name] : value; versions[binding.recordId] = record.version
     }
     return { values, versions }
   }
@@ -299,6 +306,7 @@ export function prepareProjectionService(sqlitePath: string, repository: Reposit
       commitResolution(input, targetValue)
       return { recordId: record.id, recordVersion: record.version, choice: input.choice }
     }
+    if (getCatalog(mapping.kind).fields.find((field) => field.name === binding.fieldName)?.derived) throw new HttpError(409, '规格名称由净含量和包装生成，请在 Folio 核对结构化字段')
     const nextFields = normalizeFields(mapping.kind, { ...record.fields, [binding.fieldName]: fresh[input.fieldName] })
     const updated = repository.updateRecord({ kind: mapping.kind, id: record.id, fields: nextFields, expectedVersion: input.recordVersion, actorAuthUserId: input.actorAuthUserId })
     commitResolution(input, fresh[input.fieldName])

@@ -1,7 +1,7 @@
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 
 export type FieldType = 'text' | 'number' | 'date' | 'select' | 'multiSelect' | 'link' | 'attachment'
-export type CatalogField = { name: string; type: FieldType; required?: boolean; options?: string[]; target?: string; single?: boolean }
+export type CatalogField = { name: string; type: FieldType; required?: boolean; options?: string[]; target?: string; single?: boolean; derived?: boolean }
 export type Catalog = { key: string; label: string; nameField: string; fields: CatalogField[] }
 export type Attachment = { fileToken: string; name: string; size?: number; type?: string }
 export type FolioRecord = { id: string; kind: string; code: string | null; fields: Record<string, unknown>; version: number; createdAt: string; updatedAt: string; syncStatus: 'pending' | 'synced' | 'conflict' | 'error' | 'missing' | 'uncertain'; readonlyFields: string[] }

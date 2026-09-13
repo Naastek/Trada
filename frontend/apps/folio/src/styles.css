@@ -11,6 +11,9 @@
 .folio-empty { margin: 14px 0; color: var(--color-text-muted, #666); }
 .folio-readonly { margin: 0 0 12px; color: var(--color-text-muted, #666); }
 .folio-editor { width: min(820px, calc(100vw - 32px)); }
+.folio-sku-field-pair { display: flex; align-items: flex-end; gap: 8px; flex: 1 1 360px; min-width: min(320px, 100%); max-width: 460px; }
+.folio-sku-field-pair > .field:first-child { flex: 1 1 200px; min-width: 0; }
+.folio-sku-field-pair > .field:last-child { flex: 0 1 140px; min-width: 120px; }
 .folio-attachments { display: grid; gap: 7px; }
 .folio-attachments > div:not(.file-input-field) { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 7px 9px; border: 1px solid var(--color-border, #ddd); border-radius: 6px; }
 .folio-conflicts { margin-top: 18px; }
@@ -22,4 +25,4 @@
 .folio-conflict { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px; border-bottom: 1px solid var(--color-border, #ddd); }
 .folio-conflict > span:last-child { display: flex; gap: 6px; flex-wrap: wrap; }
 .folio-embedded { min-height: 100%; background: var(--color-canvas, #fff); }
-@media (max-width: 640px) { .folio-page-actions { width: 100%; } .folio-page-actions .primary-button, .folio-page-actions .secondary-button { flex: 1; } .folio-conflict { align-items: flex-start; flex-direction: column; } }
+@media (max-width: 640px) { .folio-page-actions { width: 100%; } .folio-page-actions .primary-button, .folio-page-actions .secondary-button { flex: 1; } .folio-conflict { align-items: flex-start; flex-direction: column; } .folio-sku-field-pair { flex-basis: 100%; } }
