@@ -21,3 +21,18 @@ verify the current implementation. The fixture renders the real shared
 `SearchField` and `Page`, and loads the full shared stylesheet. It uses no API,
 account, database or persisted data. Stop the Vite process with Ctrl-C to clean
 up; there is no data to remove.
+
+## Sidebar bottom regression
+
+Using the same Vite command, open `http://127.0.0.1:5199/sidebar-bottom.html`.
+This renders the real AppShell with synthetic navigation and the selected app's
+stylesheet; it does not exercise authentication or business APIs.
+Use `?app=folio`, `formdesk`, `stoka`, `seal`, `expenses`, `richer`, `calculator`,
+or `scaffold`. FormDesk includes multiple navigation roots. Append `&long=1`
+for overflow and `&collapsed=1` for collapsed navigation. Check desktop and
+mobile viewports. The visible result and `data-result` must report `pass`.
+The checks measure footer bottom alignment, version clearance, scrollability,
+last-item reachability, and footer stability while scrolling.
+`?app=folio&baseline=1` removes the new navigation container in the fixture only;
+it must fail desktop bottom alignment, proving the original regression is caught.
+The data is synthetic and in memory; no account or cleanup script is needed.

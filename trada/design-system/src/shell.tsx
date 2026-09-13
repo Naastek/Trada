@@ -245,7 +245,8 @@ export function SidebarReleaseVersion({
  * switcher + footer slot) and the scrollable `main-content`. App-specific structure
  * stays in the caller's slots — `nav` (flat list / nav groups / multiple navs),
  * `footer` (session/user display), `mobile.menu` (mobile nav content) and `children`
- * (page content). The desktop `nav` root consumes `nav-list`; the `footer` uses a
+ * (page content). The shell owns the flexible, scrollable desktop navigation
+ * region independently of the caller's nav classes; the `footer` uses a
  * user-detail `div` followed by shared `IconButton` actions so the shell can keep
  * bottom alignment, collapsed behavior and action geometry consistent. The app
  * sub-version is owned by this shell, rendered above the software switch, and hidden
@@ -342,7 +343,7 @@ export function AppShell({
             onToggle={onToggleCollapsed}
           />
         </div>
-        {nav}
+        <div className="sidebar-navigation">{nav}</div>
         {collapsed ? null : (
           <div className="sidebar-switch-cluster">
             <SidebarReleaseVersion version={version} appKey={appSwitchOptions.find((option) => option.current)?.key} />

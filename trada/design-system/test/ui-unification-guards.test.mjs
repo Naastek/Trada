@@ -23,6 +23,7 @@ const shellSelectors = [
   '.brand-block',
   '.mobile-header',
   '.sidebar-footer',
+  '.sidebar-navigation',
   '.sidebar-version',
   '.sidebar-switch-cluster',
   '.sidebar-end',

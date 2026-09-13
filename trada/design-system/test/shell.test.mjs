@@ -8,6 +8,16 @@ const authScreensUrl = new URL('../src/authScreens.tsx', import.meta.url)
 const repoRoot = new URL('../../../', import.meta.url)
 const appManifestUrl = new URL('trada/foundation/shared/src/app-manifest.json', repoRoot)
 
+test('AppShell bounds arbitrary navigation slots separately from the fixed footer', async () => {
+  const source = await readFile(shellUrl, 'utf8')
+  const css = await readFile(shellCssUrl, 'utf8')
+  assert.match(source, /<div className="sidebar-navigation">\{nav\}<\/div>\s*\{collapsed \? null :/)
+  assert.match(css, /\.sidebar-navigation\s*\{[^}]*flex:\s*1;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/s)
+  assert.match(css, /\.sidebar-navigation > \*\s*\{[^}]*flex:\s*0 0 auto;/s)
+  assert.match(css, /\.sidebar-navigation > \.nav-list\s*\{[^}]*flex:\s*0 0 auto;[^}]*overflow-y:\s*visible;/s)
+  assert.match(css, /\.sidebar > :not\(\.sidebar-navigation\)\s*\{[^}]*flex-shrink:\s*0;/s)
+})
+
 test('shared shell owns the consistent mobile logout action while apps own the logout callback', async () => {
   const source = await readFile(shellUrl, 'utf8')
 
