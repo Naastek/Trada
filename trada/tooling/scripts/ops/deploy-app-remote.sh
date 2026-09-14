@@ -98,17 +98,16 @@ try_app_release() {
   for app in "${app_backend_keys[@]}"; do
     previous_root="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1])).expectedBackends[process.argv[2]].root' "$app_plan" "$app")"
     if ! node "$release_root/trada/tooling/scripts/ops/app-release-schema.mjs" "$previous_root" "$release_root" "$app"; then
-      echo '{"mode":"full","apps":[],"reasons":["app-schema-or-startup-changed"]}'
-      [[ ! -f "$release_root/.trada-app-scope" ]] || { echo 'Requested App scope requires full release; refusing to widen scope.' >&2; exit 1; }
-      return 0
+      echo "{\"mode\":\"blocked\",\"apps\":[\"$app\"],\"reasons\":[\"app-schema-or-startup-review-required\"]}"
+      echo 'Startup/schema changes need an explicit migration or coordinated release plan; no other App will be restarted.' >&2
+      exit 1
     fi
   done
   for app in "${app_backend_keys[@]}"; do
     app_runtime_config "$app" "$rollback_root/backend-config.json"
     if ! node "$app_helper" backend-config "$app_plan" "$app" "$rollback_root/backend-config.json"; then
-      [[ ! -f "$release_root/.trada-app-scope" ]] || { echo 'Requested App runtime configuration changed; full release required.' >&2; exit 1; }
-      echo '{"mode":"full","apps":[],"reasons":["app-runtime-configuration-changed"]}'
-      return 0
+      echo "{\"mode\":\"blocked\",\"apps\":[\"$app\"],\"reasons\":[\"app-runtime-configuration-review-required\"]}"
+      exit 1
     fi
   done
   app_runtime_commit="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1])).runtimeCommit' "$app_plan")"
@@ -171,10 +170,12 @@ try_app_release() {
   done
   for ((i=0; i<${#app_frontend_keys[@]}; i++)); do
     app="${app_frontend_keys[$i]}"
-    node "$app_helper" inventory "$release_root/frontend/apps/$app/dist" "$rollback_root/frontend-candidate-$app.json"
+    workspace="frontend/apps/$app"
+    [[ "$app" != passauth ]] || workspace=frontend/apps/platform
+    node "$app_helper" inventory "$release_root/$workspace/dist" "$rollback_root/frontend-candidate-$app.json"
     node "$app_helper" inventory "${app_lives[$i]}" "$rollback_root/frontend-previous-$app.json"
     sudo mkdir -- "${app_stages[$i]}"
-    sudo rsync -a --delete "$release_root/frontend/apps/$app/dist/" "${app_stages[$i]}/"
+    sudo rsync -a --delete "$release_root/$workspace/dist/" "${app_stages[$i]}/"
     node "$app_helper" compare "${app_stages[$i]}" "$rollback_root/frontend-candidate-$app.json"
   done
   node "$release_root/trada/tooling/scripts/ops/create-app-maintenance-nginx.mjs" "$rollback_root/app-nginx.conf" "$rollback_root/app-maintenance.conf" "${app_backend_keys[@]}"
@@ -275,7 +276,7 @@ try_app_release() {
   done
   for app in "${app_backend_keys[@]}" ${app_frontend_keys[@]+"${app_frontend_keys[@]}"}; do
     api_path="/trada/$app/api/bootstrap"
-    case "$app" in stoka) api_path="/trada/stoka/api/me" ;; expenses) api_path="/trada/expenses/api/rules/state" ;; esac
+    case "$app" in stoka) api_path="/trada/stoka/api/me" ;; expenses) api_path="/trada/expenses/api/rules/state" ;; passauth) api_path="/trada/passauth/api/passauth/accounts" ;; esac
     app_guarded wait_for_http_status "app-public-$app" "$public_origin$api_path" 401
   done
   for ((i=0; i<${#app_frontend_keys[@]}; i++)); do

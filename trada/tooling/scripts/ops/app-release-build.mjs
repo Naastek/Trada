@@ -37,36 +37,39 @@ function readPackage(workspace) {
 
 function appEntries(manifest) {
   if (!manifest || manifest.schemaVersion !== 1 || !Array.isArray(manifest.apps)) fail('manifest is invalid')
-  const entries = new Map()
+  const frontends = new Map()
+  const backends = new Map()
   for (const entry of manifest.apps) {
-    if (!entry || entry.runtimeEnabled !== true || entry.kind !== 'business-app') continue
-    if (typeof entry.key !== 'string' || entries.has(entry.key)
+    if (!entry || entry.runtimeEnabled !== true) continue
+    if (typeof entry.key !== 'string' || frontends.has(entry.key)
       || !validWorkspace(entry.frontend?.workspace) || !validWorkspace(entry.backend?.workspace)) fail('business app manifest entry is invalid')
-    entries.set(entry.key, {
+    const app = {
       key: entry.key,
       frontendWorkspace: entry.frontend.workspace,
       backendWorkspace: entry.backend.workspace,
-    })
+    }
+    frontends.set(entry.key, app)
+    if (entry.kind === 'business-app') backends.set(entry.key, app)
   }
-  if (!entries.size) fail('manifest has no business apps')
-  return entries
+  if (!frontends.size || !backends.size) fail('manifest has no runtime frontend or business backend')
+  return { frontends, backends }
 }
 
 function validateKeys(entries, frontendApps, backendApps) {
   if (!Array.isArray(frontendApps) || !Array.isArray(backendApps)) fail('frontendApps and backendApps must be arrays')
-  const check = (keys, label) => {
+  const check = (keys, label, allowed) => {
     if (new Set(keys).size !== keys.length) fail(`${label} contains duplicate app keys`)
-    for (const key of keys) if (typeof key !== 'string' || !entries.has(key)) fail(`unsupported ${label} app ${String(key)}`)
+    for (const key of keys) if (typeof key !== 'string' || !allowed.has(key)) fail(`unsupported ${label} app ${String(key)}`)
   }
-  check(frontendApps, 'frontend')
-  check(backendApps, 'backend')
+  check(frontendApps, 'frontend', entries.frontends)
+  check(backendApps, 'backend', entries.backends)
   if (frontendApps.length + backendApps.length === 0) fail('at least one app surface is required')
 }
 
 function workspaceGraph(entries) {
   const workspaces = new Set(SUPPORT_WORKSPACES)
-  for (const entry of entries.values()) {
-    workspaces.add(entry.frontendWorkspace)
+  for (const entry of entries.frontends.values()) workspaces.add(entry.frontendWorkspace)
+  for (const entry of entries.backends.values()) {
     workspaces.add(entry.backendWorkspace)
   }
   const byName = new Map()
@@ -110,8 +113,8 @@ function dependencyOrder(byName, targets) {
 export function createAppBuildPlan(manifest, frontendApps, backendApps) {
   const entries = appEntries(manifest)
   validateKeys(entries, frontendApps, backendApps)
-  const frontend = frontendApps.map((key) => ({ key, workspace: entries.get(key).frontendWorkspace, surface: 'frontend' }))
-  const backend = backendApps.map((key) => ({ key, workspace: entries.get(key).backendWorkspace, surface: 'backend' }))
+  const frontend = frontendApps.map((key) => ({ key, workspace: entries.frontends.get(key).frontendWorkspace, surface: 'frontend' }))
+  const backend = backendApps.map((key) => ({ key, workspace: entries.backends.get(key).backendWorkspace, surface: 'backend' }))
   const targets = [...frontend, ...backend]
   const byName = workspaceGraph(entries)
   const installWorkspaces = dependencyOrder(byName, targets.map((target) => target.workspace))

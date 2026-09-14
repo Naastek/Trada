@@ -626,7 +626,7 @@ async function writeCommittedDeployGitFixture(binDir) {
     )),
     ...[
       'frontend-release-plan.mjs', 'frontend-release-artifacts.mjs', 'frontend-release-build.mjs', 'deploy-frontend-remote.sh',
-      'app-release-plan.mjs', 'app-release-build.mjs', 'app-release-runtime.mjs', 'app-release-schema.mjs',
+      'app-release-plan.mjs', 'app-release-build.mjs', 'app-release-runtime.mjs', 'app-release-schema.mjs', 'tooling-release-state.mjs',
       'create-app-maintenance-nginx.mjs', 'deploy-app-remote.sh', 'stoka-retirement-release.mjs',
       'create-deploy-backups.mjs', 'backup-integrity.mjs', 'verify-forward-compatible-schema.mjs',
       'create-trada-maintenance-nginx.mjs', 'verify-preserved-nginx-locations.mjs', 'install-nginx-config.sh',

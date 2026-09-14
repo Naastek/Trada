@@ -3,24 +3,29 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
-import { planFrontendRelease, validateInventory } from './frontend-release-plan.mjs'
+import { validateInventory } from './frontend-release-plan.mjs'
+import { isToolingPath } from './tooling-release-state.mjs'
 
 const BUSINESS_KIND = 'business-app'
 const MARKDOWN = /\.(?:md|mdx)$/i
-const ROOT_DOCUMENTS = new Set(['README.md', 'AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', 'SECURITY.md'])
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/i
 const TEST_FILE = /(?:\.(?:test|spec)|(?:^|\/)tests?\/).*[cm]?[jt]sx?$/i
-const STARTUP_OR_SCHEMA_FILE = /(?:^|\/)(?:index|repository|runtimeConfig|bootstrap|seed|migrate|migration|schema|database|drizzle)(?:\.[cm]?[jt]sx?)?$/i
+const ROOT_DOCUMENTS = new Set(['README.md', 'AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', 'SECURITY.md'])
+const SELECTOR_TYPOGRAPHY_PATH = 'trada/design-system/src/styles/typography.css'
+const SELECTOR_FONT_PREFIX = 'trada/design-system/src/styles/fonts/'
 
-function full(reasons) {
-  return { mode: 'full', apps: [], reasons: [...new Set(reasons)].sort() }
+function plan(mode, apps, reasons, surfaces = {}) {
+  return { mode, apps, ...surfaces, reasons: [...new Set(reasons)].sort() }
+}
+
+function blocked(apps, reasons) {
+  return plan('blocked', apps, reasons)
 }
 
 function ordinaryDocumentation(sourcePath) {
-  if (MARKDOWN.test(sourcePath) && sourcePath.startsWith('trada/docs/')) return !sourcePath.startsWith('trada/docs/ops/')
-  return MARKDOWN.test(sourcePath) && (sourcePath.startsWith('docs/')
-    ? !sourcePath.startsWith('docs/ops/')
-    : !sourcePath.includes('/') && ROOT_DOCUMENTS.has(sourcePath))
+  if (!MARKDOWN.test(sourcePath)) return false
+  return sourcePath.startsWith('trada/docs/') || sourcePath.startsWith('docs/')
+    || (!sourcePath.includes('/') && ROOT_DOCUMENTS.has(sourcePath))
 }
 
 function changedPaths(baseline, candidate) {
@@ -37,24 +42,24 @@ function manifestApps(manifest) {
   for (const entry of manifest.apps) {
     if (!entry || typeof entry !== 'object' || entry.runtimeEnabled !== true) continue
     if (typeof entry.key !== 'string' || keys.has(entry.key) || !entry.frontend || !entry.backend) throw new Error('invalid manifest app')
-    const frontendRoots = entry.frontend.sourceRoots
-    const backendRoots = entry.backend.sourceRoots
-    if (!Array.isArray(frontendRoots) || !Array.isArray(backendRoots)
-      || typeof entry.frontend.workspace !== 'string' || typeof entry.backend.workspace !== 'string') throw new Error('invalid manifest source roots')
-    const toPrefixes = (workspace, roots, side) => roots.map((root) => {
-      if (typeof root !== 'string' || !root || root.includes('..') || root.startsWith('/')) throw new Error('invalid manifest source root')
-      const prefix = `${workspace}/${root}/`
-      const unique = `${side}:${prefix}`
-      if (prefixes.has(unique)) throw new Error('overlapping manifest source roots')
-      prefixes.add(unique)
-      return prefix
-    })
+    const toPrefixes = (workspace, roots, side) => {
+      if (typeof workspace !== 'string' || !Array.isArray(roots) || roots.length === 0) throw new Error('invalid manifest source roots')
+      return roots.map((root) => {
+        if (typeof root !== 'string' || !root || root.includes('..') || root.startsWith('/')) throw new Error('invalid manifest source root')
+        const prefix = `${workspace}/${root}/`
+        const unique = `${side}:${prefix}`
+        if (prefixes.has(unique)) throw new Error('overlapping manifest source roots')
+        prefixes.add(unique)
+        return prefix
+      })
+    }
     keys.add(entry.key)
     apps.push({
       key: entry.key,
       kind: entry.kind,
-      frontendPrefixes: toPrefixes(entry.frontend.workspace, frontendRoots, 'frontend'),
-      backendPrefixes: toPrefixes(entry.backend.workspace, backendRoots, 'backend'),
+      frontendPrefixes: toPrefixes(entry.frontend.workspace, entry.frontend.sourceRoots, 'frontend'),
+      backendPrefixes: toPrefixes(entry.backend.workspace, entry.backend.sourceRoots, 'backend'),
+      backendWorkspace: entry.backend.workspace,
     })
   }
   if (!apps.length) throw new Error('manifest has no runtime apps')
@@ -67,23 +72,25 @@ function appForPath(sourcePath, apps, side) {
   return matches[0] ?? null
 }
 
-function backendPathKind(sourcePath, app) {
-  if (!SOURCE_FILE.test(sourcePath)) return 'unsafe'
-  const prefix = app.backendPrefixes.find((candidate) => sourcePath.startsWith(candidate))
-  const relative = sourcePath.slice(prefix.length)
-  // A release that changes startup, migration, seed, or schema code can alter
-  // persistent data before ordinary request handling starts. SQLite Apps keep
-  // some schema work in repository.ts; treating that filename uniformly as
-  // startup code also protects future Apps that adopt the same pattern.
-  if (relative.startsWith('scripts/') || relative.startsWith('db/') || STARTUP_OR_SCHEMA_FILE.test(relative)) return 'unsafe'
-  if (TEST_FILE.test(relative)) return 'test'
-  return 'runtime'
+function appForBackendWorkspacePath(sourcePath, apps) {
+  const matches = apps.filter((app) => sourcePath.startsWith(`${app.backendWorkspace}/`))
+  if (matches.length > 1) throw new Error('overlapping manifest backend workspaces')
+  return matches[0] ?? null
+}
+
+function isMigrationOrSeedPath(sourcePath, app) {
+  const relative = sourcePath.slice(app.backendWorkspace.length + 1)
+  return /(?:^|\/)(?:db|drizzle|migrations?|seeds?)(?:\/|$)/.test(relative)
+}
+
+function orderedApps(apps, selected) {
+  return apps.filter((app) => selected.has(app.key)).map((app) => app.key)
 }
 
 /**
- * Classify a release candidate for a business-App frontend/backend update.
- * The established frontend planner remains the source of truth whenever no
- * eligible backend runtime source changed, preserving its existing behaviour.
+ * Decide the narrowest release action that the current executors can prove.
+ * `blocked` is deliberately distinct from `full`: callers must make the
+ * explicit full-release decision after handling the stated safety condition.
  */
 export function planAppRelease(baselineValue, candidateValue, manifestValue) {
   let baseline
@@ -91,60 +98,87 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue) {
   let apps
   try {
     baseline = validateInventory(baselineValue)
+  } catch {
+    return blocked([], ['baseline-inventory-invalid'])
+  }
+  try {
     candidate = validateInventory(candidateValue)
+  } catch {
+    return blocked([], ['candidate-inventory-invalid'])
+  }
+  try {
     apps = manifestApps(manifestValue)
   } catch {
-    return planFrontendRelease(baselineValue, candidateValue, manifestValue)
+    return blocked([], ['manifest-invalid'])
   }
-  if (baseline.nginxHash !== candidate.nginxHash) return full(['nginx-config-changed'])
+  if (baseline.nginxHash !== candidate.nginxHash) return blocked([], ['nginx-config-changed'])
 
   const paths = changedPaths(baseline, candidate)
+  if (paths.length === 0) return plan('noop', [], ['no-source-changes'])
+
   const frontendApps = new Set()
   const backendApps = new Set()
   const reasons = new Set()
   let sharedUiSource = false
+  let toolingChanged = false
   for (const sourcePath of paths) {
-    if (baseline.files[sourcePath]?.startsWith('120000:') || candidate.files[sourcePath]?.startsWith('120000:')) return full(['changed-symbolic-link'])
-    if (sourcePath.startsWith('trada/design-system/src/')) {
-      sharedUiSource = true
+    if (baseline.files[sourcePath]?.startsWith('120000:') || candidate.files[sourcePath]?.startsWith('120000:')) {
+      return blocked([], ['changed-symbolic-link'])
+    }
+    if (isToolingPath(sourcePath)) {
+      toolingChanged = true
       continue
     }
+    if (sourcePath === SELECTOR_TYPOGRAPHY_PATH || sourcePath.startsWith(SELECTOR_FONT_PREFIX)) {
+      return blocked(orderedApps(apps, new Set(apps.map((app) => app.key))), ['shared-ui-selector-typography-changed'])
+    }
+    if (sourcePath.startsWith('trada/design-system/src/')) {
+      sharedUiSource = true
+      reasons.add('shared-ui-frontend-source')
+      continue
+    }
+    if (TEST_FILE.test(sourcePath) || ordinaryDocumentation(sourcePath)) continue
+
     const frontend = appForPath(sourcePath, apps, 'frontend')
     if (frontend) {
-      if (frontend.kind !== BUSINESS_KIND) return full(['changed-path-outside-eligible-app'])
       frontendApps.add(frontend.key)
-      reasons.add('business-frontend-source')
+      reasons.add(frontend.kind === BUSINESS_KIND ? 'business-frontend-source' : 'passauth-frontend-source')
       continue
     }
     const backend = appForPath(sourcePath, apps, 'backend')
     if (backend) {
-      if (backend.kind !== BUSINESS_KIND) return full(['changed-path-outside-eligible-app'])
-      const kind = backendPathKind(sourcePath, backend)
-      if (kind === 'unsafe') return full(['changed-path-outside-eligible-backend'])
-      if (kind === 'runtime') {
-        backendApps.add(backend.key)
-        reasons.add('business-backend-source')
-      }
+      if (backend.kind !== BUSINESS_KIND) return blocked([backend.key], ['passauth-backend-changed'])
+      if (!SOURCE_FILE.test(sourcePath)) return blocked([backend.key], ['unknown-backend-source-changed'])
+      if (isMigrationOrSeedPath(sourcePath, backend)) return blocked([backend.key], ['migration-review-required'])
+      backendApps.add(backend.key)
+      reasons.add('business-backend-source')
       continue
     }
-    if (ordinaryDocumentation(sourcePath)) continue
-    return full(['changed-path-outside-eligible-app'])
+    const backendWorkspace = appForBackendWorkspacePath(sourcePath, apps)
+    if (backendWorkspace && isMigrationOrSeedPath(sourcePath, backendWorkspace)) {
+      return blocked([backendWorkspace.key], ['migration-review-required'])
+    }
+    if (sourcePath.startsWith('trada/foundation/') || sourcePath.startsWith('packages/')) {
+      return blocked([], ['shared-runtime-changed'])
+    }
+    if (sourcePath === 'package.json' || sourcePath === 'package-lock.json' || sourcePath.startsWith('.github/')
+      || /(?:^|\/)package\.json$/.test(sourcePath) || /(?:^|\/)(?:vite|tsconfig|eslint|vitest|docker-compose)[^/]*\.(?:[cm]?js|json|ya?ml)$/.test(sourcePath)) {
+      return blocked([], ['configuration-or-root-dependency-changed'])
+    }
+    return blocked([], ['unknown-path-changed'])
   }
 
-  // Retain the original planner exactly for frontend-only (including test-only
-  // backend) candidates. In particular, selector typography remains full.
-  if (backendApps.size === 0) return planFrontendRelease(baselineValue, candidateValue, manifestValue)
-  if (sharedUiSource) return full(['shared-ui-and-business-backend-source'])
-
+  if (sharedUiSource) for (const app of apps) frontendApps.add(app.key)
   const selected = new Set([...frontendApps, ...backendApps])
-  const orderedApps = apps.filter((app) => app.kind === BUSINESS_KIND && selected.has(app.key)).map((app) => app.key)
-  return {
-    mode: 'app',
-    apps: orderedApps,
-    frontendApps: apps.filter((app) => frontendApps.has(app.key)).map((app) => app.key),
-    backendApps: apps.filter((app) => backendApps.has(app.key)).map((app) => app.key),
-    reasons: [...reasons].sort(),
-  }
+  const ordered = orderedApps(apps, selected)
+  if (toolingChanged && ordered.length > 0) return blocked(ordered, ['deployment-tools-update-required'])
+  if (toolingChanged) return plan('tooling', [], ['deployment-tools-changed'])
+  if (ordered.length === 0) return plan('noop', [], ['documentation-or-test-only-changes'])
+  if (backendApps.size === 0) return plan('frontend', ordered, reasons)
+  return plan('app', ordered, reasons, {
+    frontendApps: orderedApps(apps, frontendApps),
+    backendApps: orderedApps(apps, backendApps),
+  })
 }
 
 function readJson(filename) {

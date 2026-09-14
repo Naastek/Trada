@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { validateInventory } from './frontend-release-plan.mjs'
 import { planAppRelease } from './app-release-plan.mjs'
+import { applyToolingState, retainedToolingRoots } from './tooling-release-state.mjs'
 import { assertRuntimeConfig, captureBackend, verifyBackendEntries, readBackends, rewriteBackendUnit } from './app-release-runtime.mjs'
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex')
@@ -31,7 +32,7 @@ export function selectPlan(runtimeRoot, candidateRoot, stateFile, expectedCommit
     const runtimeIdentity = readJson(path.join(runtimeRoot, '.trada-release.json'))
     if (runtimeIdentity.source?.commit !== runtime.commit || runtimeIdentity.source?.dirty !== false) throw new Error('Runtime source identity mismatch')
   }
-  catch { return { mode: 'full', apps: [], reasons: ['production-source-baseline-unavailable'] } }
+  catch { return { mode: 'blocked', apps: [], reasons: ['production-source-baseline-unavailable'] } }
   let baseline = runtime
   let frontends = {}
   let overlay = null
@@ -54,8 +55,10 @@ export function selectPlan(runtimeRoot, candidateRoot, stateFile, expectedCommit
         frontends = state.frontends
         overlay = state
       }
-    } catch { return { mode: 'full', apps: [], reasons: ['frontend-state-invalid'] } }
+    } catch { return { mode: 'blocked', apps: [], reasons: ['frontend-state-invalid'] } }
   }
+  try { baseline = applyToolingState(baseline, path.join(path.dirname(stateFile), 'tooling-source.json'), runtimeRoot) }
+  catch { return { mode: 'blocked', apps: [], reasons: ['deployment-tooling-state-invalid'] } }
   const plan = planAppRelease(baseline, candidate, readJson(path.join(candidateRoot, 'trada/foundation/shared/src/app-manifest.json')))
   let backends = {}
   if (plan.mode === 'app' || Object.keys(overlay?.backends ?? {}).length) {
@@ -63,9 +66,9 @@ export function selectPlan(runtimeRoot, candidateRoot, stateFile, expectedCommit
       backends = readBackends(runtimeRoot, overlay)
       if (plan.mode === 'app' && plan.backendApps.some((app) => !backends[app])) throw new Error('Missing backend baseline')
       verifyBackendEntries(backends, path.dirname(stateFile))
-    } catch { return { mode: 'full', apps: [], reasons: ['backend-state-unavailable-or-drifted'] } }
+    } catch { return { mode: 'blocked', apps: [], reasons: ['backend-state-unavailable-or-drifted'] } }
   }
-  if (plan.apps.includes('stoka') && (!roots.stoka || !existsSync(roots.stoka))) return { mode: 'full', apps: [], reasons: ['stoka-static-baseline-unavailable'] }
+  if (plan.apps.includes('stoka') && (!roots.stoka || !existsSync(roots.stoka))) return { mode: 'blocked', apps: [], reasons: ['stoka-static-baseline-unavailable'] }
   return { ...plan, runtimeCommit: runtime.commit, ...(plan.mode === 'app' ? { expectedBackends: backends } : {}), expectedFrontendCommits: Object.fromEntries((plan.frontendApps ?? plan.apps).map((app) => [app, frontends[app]?.commit ?? runtime.commit])) }
 }
 
@@ -241,7 +244,7 @@ function main(args) {
   } else if (command === 'backend-unit') {
     const [planFile, app, candidateRoot, output] = values
     const entry = readJson(planFile).expectedBackends[app]
-    const contents = readFileSync(path.join(entry.config.unitDir, `${app}.service`), 'utf8')
+    const contents = readFileSync(path.join(entry.config.unitDir, `${app === 'folio' ? 'trada-folio' : app}.service`), 'utf8')
     writeFileSync(output, rewriteBackendUnit(contents, app, entry.root, candidateRoot), { flag: 'wx', mode: 0o600 })
   } else if (command === 'backend-proof') {
     const [deployRoot, commit, ...apps] = values
@@ -275,7 +278,8 @@ function main(args) {
     const [runtimeRoot, stateFile] = values
     const state = existsSync(stateFile) ? readJson(stateFile) : null
     const entries = readBackends(runtimeRoot, state)
-    for (const root of new Set(Object.values(entries).map((entry) => entry.root))) {
+    const toolingRoots = retainedToolingRoots(path.join(path.dirname(stateFile), 'tooling-source.json'), runtimeRoot)
+    for (const root of new Set([...Object.values(entries).map((entry) => entry.root), ...toolingRoots])) {
       if (typeof root !== 'string' || path.dirname(root) !== path.dirname(runtimeRoot)) throw new Error('Invalid retained backend root')
       console.log(root)
     }
@@ -291,7 +295,7 @@ function main(args) {
 }
 
 export function assertAppScope(plan, app) {
-  if (!['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio'].includes(app)
+  if (!frontendApps.includes(app) || plan.backendApps?.includes('passauth')
     || !['app', 'frontend'].includes(plan.mode) || plan.apps?.length !== 1 || plan.apps[0] !== app) throw new Error(`Requested App scope ${app} cannot be met; refusing to widen the release`)
 }
 
@@ -299,6 +303,7 @@ export function appCleanupPlan(deployRoot, state) {
   const releases = path.join(deployRoot, 'releases')
   const current = realpathSync(path.join(deployRoot, 'current'))
   const retained = new Set([current, ...Object.values(state.backends ?? {}).map((entry) => entry.root), ...Object.values(state.backendRollbacks ?? {}).map((entry) => entry.root)])
+  for (const root of retainedToolingRoots(path.join(deployRoot, 'tooling-source.json'), current)) retained.add(root)
   for (const root of retained) if (path.dirname(root) !== releases) throw new Error('Unsafe retained backend path')
   const roots = []
   const images = []
@@ -323,6 +328,11 @@ export function appCleanupPlan(deployRoot, state) {
 export function parseReleaseResult(contents, commit) {
   const lines = contents.split('\n').filter((line) => line.startsWith('TRADA_DEPLOY_RESULT '))
   if (lines.length !== 1) throw new Error('Remote release result is missing or ambiguous; inspect server state before retrying')
+  const noRuntime = /^TRADA_DEPLOY_RESULT (tooling|noop) - ([0-9a-f]{40})$/.exec(lines[0])
+  if (noRuntime) {
+    if (noRuntime[2] !== commit) throw new Error('Remote release commit mismatch')
+    return { mode: noRuntime[1], apps: [], frontendApps: [], backendApps: [] }
+  }
   const scoped = /^TRADA_DEPLOY_RESULT app (-|[a-z,]+) ([a-z,]+) ([0-9a-f]{40})$/.exec(lines[0])
   const standard = /^TRADA_DEPLOY_RESULT (full|frontend) (-|[a-z,]+) ([0-9a-f]{40})$/.exec(lines[0])
   const decode = (text, allowed = frontendApps) => {

@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+
+import { applyToolingState, commitToolingState, isToolingPath, proveToolingState, retainedToolingRoot, retainedToolingRoots, rollbackToolingState } from './tooling-release-state.mjs'
+
+const sha = (character) => String(character).repeat(40)
+const blob = (contents) => createHash('sha1').update(`blob ${Buffer.byteLength(contents)}\0`).update(contents).digest('hex')
+const entry = (contents, mode = '100644') => `${mode}:${blob(contents)}`
+
+function write(root, sourcePath, contents, mode = '100644') {
+  const file = path.join(root, sourcePath)
+  mkdirSync(path.dirname(file), { recursive: true })
+  writeFileSync(file, contents)
+  chmodSync(file, mode === '100755' ? 0o755 : 0o644)
+  return entry(contents, mode)
+}
+
+function inventory(commit, files) {
+  return { schemaVersion: 1, commit, nginxHash: `sha256:${'e'.repeat(64)}`, files }
+}
+
+function release(root, commit, files) {
+  mkdirSync(root, { recursive: true })
+  writeFileSync(path.join(root, '.trada-source.json'), `${JSON.stringify(inventory(commit, files))}\n`)
+  writeFileSync(path.join(root, '.trada-release.json'), `${JSON.stringify({ source: { commit, dirty: false } })}\n`)
+}
+
+function fixture() {
+  const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'trada-tooling-state-')))
+  const deploy = path.join(root, 'deploy')
+  const runtime = path.join(deploy, 'releases', 'runtime')
+  const candidate = path.join(deploy, 'releases', 'candidate')
+  const runtimeTool = 'trada/tooling/scripts/ops/deploy-production.sh'
+  const candidateTool = 'trada/tooling/scripts/ops/deploy-production.sh'
+  const runtimeFiles = {
+    [runtimeTool]: write(runtime, runtimeTool, '#!/usr/bin/env bash\necho runtime\n', '100755'),
+    'frontend/apps/richer/src/App.tsx': write(runtime, 'frontend/apps/richer/src/App.tsx', 'runtime business\n'),
+    'package.json': write(runtime, 'package.json', '{"runtime":true}\n'),
+  }
+  const candidateFiles = {
+    [candidateTool]: write(candidate, candidateTool, '#!/usr/bin/env bash\necho candidate\n', '100755'),
+    'frontend/apps/richer/src/App.tsx': write(candidate, 'frontend/apps/richer/src/App.tsx', 'candidate business\n'),
+    'package.json': write(candidate, 'package.json', '{"candidate":true}\n'),
+  }
+  release(runtime, sha('a'), runtimeFiles)
+  release(candidate, sha('b'), candidateFiles)
+  return { root, deploy, runtime, candidate, runtimeFiles, candidateFiles, runtimeTool }
+}
+
+test('tooling state overlays only verified tool paths and retains its immutable candidate root', () => {
+  const f = fixture()
+  try {
+    const state = commitToolingState(f.deploy, f.runtime, f.candidate, sha('b'))
+    assert.equal(state.runtimeCommit, sha('a'))
+    assert.equal(state.toolCommit, sha('b'))
+    assert.equal(state.files[f.runtimeTool], f.candidateFiles[f.runtimeTool])
+    const applied = applyToolingState(f.runtimeFiles && inventory(sha('a'), f.runtimeFiles), path.join(f.deploy, 'tooling-source.json'), f.runtime)
+    assert.equal(applied.files[f.runtimeTool], f.candidateFiles[f.runtimeTool])
+    assert.equal(applied.files['frontend/apps/richer/src/App.tsx'], f.runtimeFiles['frontend/apps/richer/src/App.tsx'])
+    assert.equal(retainedToolingRoot(path.join(f.deploy, 'tooling-source.json'), f.runtime), f.candidate)
+    assert.deepEqual(proveToolingState(f.deploy, f.runtime, sha('b')), state)
+  } finally { rmSync(f.root, { recursive: true, force: true }) }
+})
+
+test('tooling state records deletions and rejects missing, symlinked, tampered or mismatched source files', () => {
+  const f = fixture()
+  try {
+    const removed = 'scripts/ops/legacy.mjs'
+    const runtimeFiles = JSON.parse(readFileSync(path.join(f.runtime, '.trada-source.json'))).files
+    runtimeFiles[removed] = write(f.runtime, removed, 'legacy\n')
+    release(f.runtime, sha('a'), runtimeFiles)
+    const state = commitToolingState(f.deploy, f.runtime, f.candidate, sha('b'))
+    assert.equal(state.files[removed], null)
+    assert.equal(existsSync(path.join(f.candidate, removed)), false)
+    writeFileSync(path.join(f.candidate, f.runtimeTool), 'tampered\n')
+    assert.throws(() => applyToolingState(inventory(sha('a'), runtimeFiles), path.join(f.deploy, 'tooling-source.json'), f.runtime), /content differs/)
+    write(f.candidate, f.runtimeTool, '#!/usr/bin/env bash\necho candidate\n', '100755')
+    symlinkSync('/tmp', path.join(f.candidate, 'trada/tooling/scripts/ops/linked.mjs'))
+    const candidateSource = JSON.parse(readFileSync(path.join(f.candidate, '.trada-source.json')))
+    candidateSource.files['trada/tooling/scripts/ops/linked.mjs'] = entry('linked\n')
+    writeFileSync(path.join(f.candidate, '.trada-source.json'), JSON.stringify(candidateSource))
+    assert.throws(() => commitToolingState(f.deploy, f.runtime, f.candidate, sha('b')), /symbolic-link/)
+  } finally { rmSync(f.root, { recursive: true, force: true }) }
+})
+
+test('state validation refuses tool scope expansion, root escape, runtime-anchor drift and bad persisted state', () => {
+  const f = fixture()
+  try {
+    assert.equal(isToolingPath('trada/tooling/scripts/ops/a.test.mjs'), true)
+    assert.equal(isToolingPath('scripts/release/resolve-release-metadata.mjs'), true)
+    for (const sourcePath of ['package.json', 'package-lock.json', 'docs/ops/nginx-trada-dual-app.conf', 'backend/apps/stoka/drizzle/0001.sql', 'trada/tooling/scripts/ops/readme.md']) assert.equal(isToolingPath(sourcePath), false)
+    const state = commitToolingState(f.deploy, f.runtime, f.candidate, sha('b'))
+    const originalState = JSON.stringify(state)
+    state.files['package.json'] = f.candidateFiles['package.json']
+    writeFileSync(path.join(f.deploy, 'tooling-source.json'), JSON.stringify(state))
+    assert.throws(() => retainedToolingRoot(path.join(f.deploy, 'tooling-source.json'), f.runtime), /invalid file mapping/)
+    writeFileSync(path.join(f.deploy, 'tooling-source.json'), originalState)
+    rmSync(path.join(f.deploy, 'tooling-source.json'))
+    symlinkSync(path.join(f.deploy, 'missing-state.json'), path.join(f.deploy, 'tooling-source.json'))
+    assert.throws(() => applyToolingState(inventory(sha('a'), f.runtimeFiles), path.join(f.deploy, 'tooling-source.json'), f.runtime), /regular non-symlink/)
+    rmSync(path.join(f.deploy, 'tooling-source.json'))
+    writeFileSync(path.join(f.deploy, 'tooling-source.json'), originalState)
+    commitToolingState(f.deploy, f.runtime, f.candidate, sha('b'))
+    const shifted = path.join(f.deploy, 'releases', 'runtime-next')
+    release(shifted, sha('c'), f.runtimeFiles)
+    assert.equal(retainedToolingRoot(path.join(f.deploy, 'tooling-source.json'), shifted), null)
+    assert.deepEqual(applyToolingState(inventory(sha('c'), f.runtimeFiles), path.join(f.deploy, 'tooling-source.json'), shifted), inventory(sha('c'), f.runtimeFiles))
+    assert.throws(() => commitToolingState(f.deploy, f.runtime, path.join(f.root, 'outside'), sha('b')), /unavailable|outside/)
+  } finally { rmSync(f.root, { recursive: true, force: true }) }
+})
+
+test('a failed state commit preserves the prior atomic state', () => {
+  const f = fixture()
+  try {
+    const initial = commitToolingState(f.deploy, f.runtime, f.candidate, sha('b'))
+    const previous = readFileSync(path.join(f.deploy, 'tooling-source.json'), 'utf8')
+    const candidateRelease = JSON.parse(readFileSync(path.join(f.candidate, '.trada-release.json')))
+    candidateRelease.source.dirty = true
+    writeFileSync(path.join(f.candidate, '.trada-release.json'), JSON.stringify(candidateRelease))
+    assert.throws(() => commitToolingState(f.deploy, f.runtime, f.candidate, sha('b')), /clean full-SHA/)
+    assert.equal(readFileSync(path.join(f.deploy, 'tooling-source.json'), 'utf8'), previous)
+    assert.deepEqual(JSON.parse(previous), initial)
+    assert.equal(lstatSync(path.join(f.deploy, 'tooling-source.json')).isSymbolicLink(), false)
+  } finally { rmSync(f.root, { recursive: true, force: true }) }
+})
+
+test('the previous verified tooling state is retained and rollback swaps it with a SHA compare-and-set', () => {
+  const f = fixture()
+  try {
+    const first = commitToolingState(f.deploy, f.runtime, f.candidate, sha('b'))
+    const next = path.join(f.deploy, 'releases', 'candidate-next')
+    const nextFiles = {
+      [f.runtimeTool]: write(next, f.runtimeTool, '#!/usr/bin/env bash\necho next\n', '100755'),
+      'frontend/apps/richer/src/App.tsx': write(next, 'frontend/apps/richer/src/App.tsx', 'candidate business\n'),
+      'package.json': write(next, 'package.json', '{"candidate":true}\n'),
+    }
+    release(next, sha('c'), nextFiles)
+    const second = commitToolingState(f.deploy, f.runtime, next, sha('c'))
+    const previousFile = path.join(f.deploy, 'tooling-source.previous.json')
+    assert.deepEqual(JSON.parse(readFileSync(previousFile)), first)
+    assert.deepEqual(retainedToolingRoots(path.join(f.deploy, 'tooling-source.json'), f.runtime).sort(), [f.candidate, next].sort())
+    assert.throws(() => rollbackToolingState(f.deploy, f.runtime, sha('b')), /does not match/)
+    assert.deepEqual(rollbackToolingState(f.deploy, f.runtime, sha('c')), first)
+    assert.deepEqual(JSON.parse(readFileSync(path.join(f.deploy, 'tooling-source.json'))), first)
+    assert.deepEqual(JSON.parse(readFileSync(previousFile)), second)
+    assert.equal(retainedToolingRoot(path.join(f.deploy, 'tooling-source.json'), f.runtime), f.candidate)
+    assert.deepEqual(retainedToolingRoots(path.join(f.deploy, 'tooling-source.json'), f.runtime).sort(), [f.candidate, next].sort())
+  } finally { rmSync(f.root, { recursive: true, force: true }) }
+})

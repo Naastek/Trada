@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-deploy_usage='Usage: npm run deploy:production -- --confirm-production-head <full-current-HEAD-sha> [--full | --app <business-app>]'
+deploy_usage='Usage: npm run deploy:production -- --confirm-production-head <full-current-HEAD-sha> [--full | --tools-only | --app <app>]'
 
-if [[ "${1:-}" != "--confirm-production-head" || !( "$#" -eq 2 || ( "$#" -eq 3 && "${3:-}" == --full ) || ( "$#" -eq 4 && "${3:-}" == --app && "${4:-}" =~ ^(formdesk|stoka|seal|expenses|richer|calculator|folio)$ ) ) ]]; then
+if [[ "${1:-}" != "--confirm-production-head" || !( "$#" -eq 2 || ( "$#" -eq 3 && ( "${3:-}" == --full || "${3:-}" == --tools-only ) ) || ( "$#" -eq 4 && "${3:-}" == --app && "${4:-}" =~ ^(passauth|formdesk|stoka|seal|expenses|richer|calculator|folio)$ ) ) ]]; then
   echo "Production deployment requires an explicit, exact commit confirmation." >&2
   echo "$deploy_usage" >&2
   exit 2
@@ -74,6 +74,7 @@ deployment_helpers=(
   app-release-build.mjs
   app-release-runtime.mjs
   app-release-schema.mjs
+  tooling-release-state.mjs
   create-app-maintenance-nginx.mjs
   deploy-app-remote.sh
   stoka-retirement-release.mjs
@@ -347,6 +348,7 @@ node "$tmpdir/trada/tooling/scripts/ops/frontend-release-plan.mjs" inventory \
   "$repo_root" "$confirmed_head" "$nginx_config" "$tmpdir/.trada-source.json"
 [[ -s "$tmpdir/.trada-source.json" ]] || { echo 'Source inventory was not generated.' >&2; exit 1; }
 if [[ "$requested_release_mode" == --full ]]; then : > "$tmpdir/.trada-force-full"; fi
+if [[ "$requested_release_mode" == --tools-only ]]; then : > "$tmpdir/.trada-tools-only"; fi
 if [[ -n "$requested_app_scope" ]]; then printf '%s\n' "$requested_app_scope" > "$tmpdir/.trada-app-scope"; fi
 # Resolve from the confirmed archive's generator and Git objects, never local edits.
 node "$tmpdir/trada/tooling/scripts/release/resolve-release-metadata.mjs" \
@@ -514,6 +516,17 @@ if [[ -n "$requested_app_scope" ]]; then
   node "$tmpdir/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" result-scope "$control_tmpdir/deployment-result.log" "$confirmed_head" "$requested_app_scope"
 fi
 release_mode="$(node -p 'JSON.parse(process.argv[1]).mode' "$release_result_json")"
+if [[ "$release_mode" == tooling ]]; then
+  [[ "$requested_release_mode" == --tools-only ]] || { echo 'Unexpected deployment-tool update result' >&2; exit 1; }
+  proof_root_encoded="$(encode_arg "$remote_root/.trada-deploy")"
+  proof_helper_encoded="$(encode_arg "$remote_root/.trada-deploy/releases/$release_token/trada/tooling/scripts/ops/tooling-release-state.mjs")"
+  ssh "${ssh_args[@]}" "$remote" "root=\$(printf %s $proof_root_encoded | base64 -d); helper=\$(printf %s $proof_helper_encoded | base64 -d); runtime=\$(readlink -f \"\$root/current\"); exec node \"\$helper\" proof \"\$root\" \"\$runtime\" $confirmed_head" < /dev/null
+  exit 0
+fi
+if [[ "$release_mode" == noop ]]; then
+  echo 'No application runtime changes to publish.'
+  exit 0
+fi
 if [[ "$release_mode" == app ]]; then
   # The local launcher independently re-reads the committed backend overlay and
   # verifies real running process/image identity over the authenticated transport.
@@ -525,7 +538,7 @@ if [[ "$release_mode" == app ]]; then
     [[ -n "$app" ]] || continue
     wait_for_public_status "public-$app" "$public_origin/trada/$app/"
     api_path="/trada/$app/api/bootstrap"
-    case "$app" in stoka) api_path="/trada/stoka/api/me" ;; expenses) api_path="/trada/expenses/api/rules/state" ;; esac
+    case "$app" in stoka) api_path="/trada/stoka/api/me" ;; expenses) api_path="/trada/expenses/api/rules/state" ;; passauth) api_path="/trada/passauth/api/passauth/accounts" ;; esac
     wait_for_public_status "public-$app-api" "$public_origin$api_path" 401
   done < <(node -e 'for(const app of JSON.parse(process.argv[1]).apps) console.log(app)' "$release_result_json")
   while IFS= read -r app; do

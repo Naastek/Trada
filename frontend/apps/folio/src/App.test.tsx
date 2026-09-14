@@ -22,6 +22,29 @@ describe('Folio runtime', () => {
     expect(screen.getByText('已同步')).toBeInTheDocument()
     expect(screen.queryByText('synced')).not.toBeInTheDocument()
   })
+  it('renders semantic SVG icons for every catalog in the shared sidebar navigation', async () => {
+    renderFolio()
+    const navigation = await screen.findByRole('navigation', { name: '资料类别' })
+    const iconClasses: string[] = []
+    for (const item of boot.catalogs) {
+      const button = navigation.querySelector(`button[title="${item.label}"]`)
+      expect(button).toHaveClass('nav-item')
+      expect(button).toHaveAttribute('title', item.label)
+      expect(button?.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+      expect(button?.querySelector('.nav-item__label')).toHaveTextContent(item.label)
+      iconClasses.push(button?.querySelector('svg')?.getAttribute('class') ?? '')
+    }
+    expect(new Set(iconClasses).size).toBe(boot.catalogs.length)
+    expect(navigation.querySelector('[aria-current="page"]')).toHaveClass('nav-item--active')
+    fireEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
+    const mobileNavigation = screen.getByRole('navigation', { name: '手机导航' }).querySelector('.folio-nav')
+    for (const item of boot.catalogs) {
+      const button = mobileNavigation?.querySelector(`button[title="${item.label}"]`)
+      expect(button).toHaveClass('mobile-menu__item')
+      expect(button?.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+    }
+    expect(mobileNavigation?.querySelector('[aria-current="page"]')).toHaveClass('mobile-menu__item--active')
+  })
   it.each(['failed', 'unconfigured'])('reports saved center data and incomplete %s application sync separately', async (status) => {
     window.history.replaceState(null, '', '/trada/folio/?view=groups&record=group-1')
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => String(url).includes('/bootstrap') ? json(boot) : init?.method === 'PUT' ? json({ record: { ...record, version: 2, fields: { ...record.fields, 集团名称: '已保存集团' } }, projection: { status, errors: status === 'failed' ? 1 : 0, conflicts: 0 } }) : json({ record }))

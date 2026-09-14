@@ -73,7 +73,7 @@ npm --workspace ./backend/apps/stoka run test:run -- tests/fixtures/testDb.test.
 
 ## 版本追溯
 
-界面版本由 `trada/tooling/scripts/release/resolve-release-metadata.mjs` 根据 Git 提交生成，七个前端通过共享 Vite 插件注入同一份构建标识。无需逐个修改 `package.json`、版本常量或快照；npm 包版本不是界面发布版本。
+界面版本由 `trada/tooling/scripts/release/resolve-release-metadata.mjs` 根据 Git 提交生成，8 个运行前端通过共享 Vite 插件注入同一份构建标识。无需逐个修改 `package.json`、版本常量或快照；npm 包版本不是界面发布版本。
 
 - 从 `trada/foundation/shared/releaseVersionPolicy.json` 的固定基线开始，逐个处理主线提交，按实际文件与共享依赖识别受影响 App；未受影响 App 保留原版本及最近修改提交。`appBumpMode: independent` 生效后，测试、Markdown 文档和策略中排除的发布/运维/工具文件不触发 App 升级；真正交付给 App 的共享 UI、共享运行时代码及依赖变更仍覆盖受影响 App。
 - 独立模式按每个 App 自己的改动决定升级级别：默认 patch；`feat:` 命中本 App 代码时增加 minor；`feat(app):` 仅给对应 App 增加 minor，同次共享支持改动给其他 App 增加 patch，避免把其它 App 的修订号清零。`!` 或 `BREAKING CHANGE:` 的重大升级同样按 App 范围处理；App scope 明确表示该 App 的破坏性变更，同提交的共享修复仍为 patch；共享接口真正破坏兼容性时，使用 `feat(shared)!` 或显式 `Release-Bump: major` 覆盖所有消费者。明确的 `Release-Bump: minor` / `major` / `patch` 可统一指定本提交受影响 App 的等级。合并提交按各 App 实际引入的提交分别取最高等级，只计算一个主线事件；平台版本按本次各 App 的最高等级递增。
@@ -112,7 +112,9 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)"
 
 该 launcher 在读取私有部署环境或发起网络操作前，要求确认值与完整当前 `HEAD` 完全一致；它会归档确认提交、校验 launcher/controller 字节，并在传输前再次检查 `HEAD`。这既避免意外部署，也使实际发布版本可复现、可审计。既有的备份、锁、回滚、schema 预检和健康检查继续生效，不能用 commit 或 CI 成功替代。
 
-入口现在自动选择发布模式：一个或多个业务 App 的前端源码变化时，批量构建并替换这些 App 的静态资源；共享 UI 的 `trada/design-system/src/**` 变化则更新全部七个前端。每批只安装目标前端及必要共享依赖，优先复用 npm 下载缓存，共享 UI 只构建一次；按 CPU/可用内存最多并发构建两个独立 App，全部候选通过校验后再切换，成功时一次写入组合源码状态；确认前失败则整批回滚。业务后端普通源码变化进入按应用发布，可同时带上实际变化的业务前端；只安装和构建选中 workspace 及其必要依赖，临时维护门禁、备份、停止和启动仅针对选中后端；对外开放前完成版本提交，开放后的检查失败不再自动回退代码。仅后端变化时前端保留原版本。共享依赖、PassAuth 自有源码、数据库结构/启动迁移及配置等变更仍走完整发布；`--app <business-app>` 是范围上限，不能强行略过其他尚未上线的差异。前端模式不执行数据库或服务变更，保留静态回滚副本、统一部署锁、架构检查、Nginx 配置一致性检查、目标页面/文件哈希/版本与受保护 API 验证。完整模式维持原数据库备份、schema 预检、维护页、服务切换和回滚。Stoka 使用专用宿主机静态父目录的只读挂载，后端镜像不再构建或内置前端；首次发布需配置 `TRADA_STOKA_STATIC_PARENT` 并完整执行，以建立可信源码和静态目录基线；详细范围、版本读法、强制完整发布及异常恢复见 [按范围发布](ops/scoped-release.md)。
+入口以 manifest 判定发布范围，再按变更风险选择验证，不能用小范围构建代替 schema、备份、权限或线上验证。8 个运行前端（PassAuth、FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio）可按实际前端范围发布；7 个业务后端可与实际变化的前端组成 `app` 计划，PassAuth 后端不在该模式。共享 UI 会选择全部 8 个前端，同时保留实际变化的业务后端。每批只构建目标 workspace 与必要依赖；前端模式不读写业务数据库、不迁移、不重启服务或容器。按应用后端发布只对目标应用执行维护、备份、切换和独立健康/授权验证，开放流量后的失败保留新版本供核对，回滚不覆盖业务数据库。
+
+基线或叠加状态漂移、Nginx/配置/根依赖、共享运行时、PassAuth 后端、符号链接、schema 指纹、迁移/seed 或未知路径会得到 `blocked`，必须复核原因后显式选择 `--full` 或准备专门发布计划；规划器不会自动扩大。`--full` 只接受显式完整发布，`--app <business-app>` 只是范围上限。`--tools-only` 仅发布已验证的工具状态，不改业务数据库、静态资源或服务；工具与业务变更混合时，必须先以同一 SHA 显式完成工具发布，再运行业务发布。工具状态的 proof 与回滚接口仍在收敛，运行命令以正式入口的帮助和 [按范围发布](ops/scoped-release.md) 为准。Folio 没有范围豁免，和其它运行 App 使用同一判定与验证规则。Stoka 使用专用宿主机静态父目录的只读挂载；首次建立可信运行/静态基线或执行迁移仍须专门计划，不能由普通按应用发布替代。
 
 `.github/workflows/verify.yml` 定义 PR 验证：它以最小权限，针对精确 PR base 执行 `verify:affected`，且从不部署。该定义必须推送到 GitHub 后才会运行；在 GitHub 配置对应分支保护之前，它不是强制合并门禁。
 

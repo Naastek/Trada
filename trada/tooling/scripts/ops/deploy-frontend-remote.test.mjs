@@ -39,8 +39,8 @@ function manifest() {
   return {
     schemaVersion: 1,
     apps: [
-      { key: 'passauth', kind: 'platform-host', runtimeEnabled: true, frontend: { workspace: 'frontend/apps/platform', sourceRoots: ['src'] } },
-      ...frontendApps.filter((key) => key !== 'passauth').map((key) => ({ key, kind: 'business-app', runtimeEnabled: true, frontend: { workspace: `frontend/apps/${key}`, sourceRoots: ['src'] } })),
+      { key: 'passauth', kind: 'platform-host', runtimeEnabled: true, frontend: { workspace: 'frontend/apps/platform', sourceRoots: ['src'] }, backend: { workspace: 'backend/apps/platform', sourceRoots: ['server'] } },
+      ...frontendApps.filter((key) => key !== 'passauth').map((key) => ({ key, kind: 'business-app', runtimeEnabled: true, frontend: { workspace: `frontend/apps/${key}`, sourceRoots: ['src'] }, backend: { workspace: `backend/apps/${key}`, sourceRoots: ['server'] } })),
     ],
   }
 }
@@ -64,7 +64,7 @@ async function writeRelease(releaseRoot, inventory) {
   await mkdir(path.join(releaseRoot, 'trada', 'tooling', 'scripts', 'ops'), { recursive: true })
   await mkdir(path.join(releaseRoot, 'trada', 'foundation', 'shared', 'src'), { recursive: true })
   await Promise.all([
-    ...['app-release-plan.mjs', 'app-release-runtime.mjs'].map((file) => readFile(path.join('trada/tooling/scripts/ops', file)).then((contents) => writeFile(path.join(releaseRoot, 'trada/tooling/scripts/ops', file), contents))),
+    ...['app-release-plan.mjs', 'app-release-runtime.mjs', 'tooling-release-state.mjs'].map((file) => readFile(path.join('trada/tooling/scripts/ops', file)).then((contents) => writeFile(path.join(releaseRoot, 'trada/tooling/scripts/ops', file), contents))),
     writeFile(path.join(releaseRoot, '.trada-source.json'), `${JSON.stringify(inventory)}\n`),
     writeFile(path.join(releaseRoot, '.trada-release.json'), `${JSON.stringify({ source: { commit: inventory.commit, dirty: false } })}\n`),
     writeFile(path.join(releaseRoot, 'trada', 'foundation', 'shared', 'src', 'app-manifest.json'), `${JSON.stringify(manifest())}\n`),
@@ -253,6 +253,83 @@ function runFixture(fixture, extraEnvironment = {}) {
 async function staticLabel(root) {
   return readFile(path.join(root, 'index.html'), 'utf8')
 }
+
+async function contentsOrEmpty(file) {
+  return readFile(file, 'utf8').catch(() => '')
+}
+
+test('blocked, tooling, and implicit full frontend plans stop before build or public mutation', async () => {
+  const cases = [
+    {
+      name: 'blocked baseline',
+      prepare: async (fixture) => writeFile(path.join(fixture.previous, '.trada-source.json'), '{invalid'),
+      expected: /production-source-baseline-unavailable/,
+    },
+    {
+      name: 'tooling-only plan',
+      prepare: async (fixture) => writeRelease(
+        fixture.releaseRoot,
+        sourceInventory('c'.repeat(40), {
+          ...sourceFile('richer', '1'),
+          'trada/tooling/scripts/ops/deploy-frontend-remote.sh': `100644:${'3'.repeat(40)}`,
+        }, fixture.nginxHash),
+      ),
+      expected: /deployment-tools-changed/,
+    },
+    {
+      name: 'implicit full plan',
+      prepare: async (fixture) => writeFile(
+        path.join(fixture.releaseRoot, 'trada', 'tooling', 'scripts', 'ops', 'frontend-release-artifacts.mjs'),
+        "process.stdout.write('{\\\"mode\\\":\\\"full\\\",\\\"apps\\\":[],\\\"reasons\\\":[\\\"fixture-full\\\"]}\\n')\n",
+      ),
+      expected: /fixture-full/,
+    },
+  ]
+  for (const entry of cases) {
+    const fixture = await createFixture()
+    try {
+      await entry.prepare(fixture)
+      const result = runFixture(fixture)
+      assert.equal(result.status, 1, `${entry.name}: ${result.stderr}\n${result.stdout}`)
+      assert.match(`${result.stdout}\n${result.stderr}`, entry.expected)
+      assert.match(await staticLabel(fixture.webRoots.richer), /richer baseline/)
+      assert.equal(await contentsOrEmpty(fixture.npmLog), '')
+      await assert.rejects(readFile(path.join(fixture.deployRoot, 'frontend-source.json')), /ENOENT/)
+    } finally {
+      await rm(fixture.root, { recursive: true, force: true })
+    }
+  }
+})
+
+test('a noop frontend plan emits its receipt without building or mutating release state', async () => {
+  const fixture = await createFixture()
+  try {
+    await writeRelease(fixture.releaseRoot, sourceInventory('c'.repeat(40), sourceFiles(['richer'], '1'), fixture.nginxHash))
+    const result = runFixture(fixture)
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(result.stdout.trim(), `{"mode":"noop","apps":[],"reasons":["no-source-changes"],"runtimeCommit":"${runtimeCommit}","expectedFrontendCommits":{}}\nTRADA_DEPLOY_RESULT noop - ${'c'.repeat(40)}`)
+    assert.match(await staticLabel(fixture.webRoots.richer), /richer baseline/)
+    assert.equal(await contentsOrEmpty(fixture.npmLog), '')
+    await assert.rejects(readFile(path.join(fixture.deployRoot, 'frontend-source.json')), /ENOENT/)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('an explicit full marker remains a handoff to the full controller without frontend mutation', async () => {
+  const fixture = await createFixture()
+  try {
+    await writeFile(path.join(fixture.releaseRoot, '.trada-force-full'), '')
+    const result = runFixture(fixture)
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout, /"mode":"full","apps":\[\],"reasons":\["explicit-full-release"\]/)
+    assert.match(await staticLabel(fixture.webRoots.richer), /richer baseline/)
+    assert.equal(await contentsOrEmpty(fixture.npmLog), '')
+    await assert.rejects(readFile(path.join(fixture.deployRoot, 'frontend-source.json')), /ENOENT/)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
 
 test('single-app release swaps only the selected static tree and preserves the backend current release', async () => {
   const fixture = await createFixture()
@@ -451,12 +528,12 @@ test('a shared UI source release rebuilds all seven App surfaces while leaving t
   }
 })
 
-test('a first Stoka frontend release without an established static root falls back to the full release path', async () => {
+test('a first Stoka frontend release without an established static root blocks before mutation', async () => {
   const fixture = await createFixture({ changedApps: ['stoka'] })
   try {
     const result = runFixture(fixture, { stoka_web_root: '' })
-    assert.equal(result.status, 0, result.stderr)
-    assert.match(result.stdout, /"mode":"full","apps":\[\]/)
+    assert.equal(result.status, 1, result.stderr)
+    assert.match(result.stdout, /"mode":"blocked","apps":\[\],"reasons":\["stoka-static-baseline-unavailable"\]/)
     assert.match(await staticLabel(fixture.webRoots.stoka), /stoka baseline/)
     await assert.rejects(readFile(path.join(fixture.deployRoot, 'frontend-source.json')), /ENOENT/)
   } finally {

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import test from 'node:test'
-import { artifactInventory, atomicJson, selectPlan, validateWebRoot, validateStaticParent } from './frontend-release-artifacts.mjs'
+import { artifactInventory, assertAppScope, atomicJson, parseReleaseResult, selectPlan, validateWebRoot, validateStaticParent } from './frontend-release-artifacts.mjs'
 
 const script = new URL('./frontend-release-artifacts.mjs', import.meta.url).pathname
 const manifest = JSON.parse(readFileSync(new URL('../../../foundation/shared/src/app-manifest.json', import.meta.url)))
@@ -38,9 +38,9 @@ test('source inventories are cross-checked against runtime and confirmed release
     assert.equal(selectPlan(f.runtime, f.candidate, f.state, commit(2)).mode, 'frontend')
     assert.throws(() => selectPlan(f.runtime, f.candidate, f.state, commit(3)), /confirmed commit/)
     atomicJson(path.join(f.runtime, '.trada-release.json'), identity(commit(9)))
-    assert.equal(selectPlan(f.runtime, f.candidate, f.state, commit(2)).mode, 'full')
+    assert.equal(selectPlan(f.runtime, f.candidate, f.state, commit(2)).mode, 'blocked')
     rmSync(path.join(f.runtime, '.trada-source.json'))
-    assert.equal(selectPlan(f.runtime, f.candidate, f.state, commit(2)).mode, 'full')
+    assert.equal(selectPlan(f.runtime, f.candidate, f.state, commit(2)).mode, 'blocked')
   } finally { rmSync(f.root, { recursive: true, force: true }) }
 })
 
@@ -54,7 +54,7 @@ test('continuous frontend releases validate prior app artifacts and invalidate o
     const plan = () => selectPlan(f.runtime, f.candidate, f.state, commit(3), 'richer', f.live)
     assert.deepEqual(plan().apps, ['seal'])
     writeFileSync(path.join(f.live, 'index.html'), '<html>unexpected manual rollback</html>')
-    assert.equal(plan().mode, 'full')
+    assert.equal(plan().mode, 'blocked')
     // Same runtime commit, different deployment instance: the overlay is stale.
     const previous = JSON.parse(readFileSync(f.state))
     previous.runtimeRelease = 'runtime-before-redeploy'
@@ -63,12 +63,12 @@ test('continuous frontend releases validate prior app artifacts and invalidate o
   } finally { rmSync(f.root, { recursive: true, force: true }) }
 })
 
-test('invalid optional frontend state safely selects a full release', () => {
+test('invalid optional frontend state blocks automatic release widening', () => {
   const f = fixture()
   try {
     for (const contents of ['{broken', '{"schemaVersion":99}', JSON.stringify({ schemaVersion: 1, runtimeCommit: commit(1), runtimeRelease: 'runtime-1', inventory: {} })]) {
       writeFileSync(f.state, contents)
-      assert.equal(selectPlan(f.runtime, f.candidate, f.state, commit(2)).mode, 'full')
+      assert.equal(selectPlan(f.runtime, f.candidate, f.state, commit(2)).mode, 'blocked')
     }
   } finally { rmSync(f.root, { recursive: true, force: true }) }
 })
@@ -110,9 +110,23 @@ test('local post-release scope requires one unambiguous result for the confirmed
     assert.equal(parse(`build output\nTRADA_DEPLOY_RESULT frontend richer ${commit(2)}\n`).stdout.trim(), 'richer')
     assert.equal(parse(`TRADA_DEPLOY_RESULT full - ${commit(2)}\n`).stdout.trim(), '-')
     assert.equal(parse(`TRADA_DEPLOY_RESULT frontend passauth,stoka,richer ${commit(2)}\n`).stdout.trim(), 'passauth,stoka,richer')
+    assert.equal(parse(`TRADA_DEPLOY_RESULT tooling - ${commit(2)}\n`).stdout.trim(), '')
+    assert.equal(parse(`TRADA_DEPLOY_RESULT noop - ${commit(2)}\n`).stdout.trim(), '')
     assert.notEqual(parse(`TRADA_DEPLOY_RESULT frontend richer,richer ${commit(2)}`).status, 0)
     for (const text of ['', `TRADA_DEPLOY_RESULT frontend richer ${commit(3)}`, `TRADA_DEPLOY_RESULT full richer ${commit(2)}`, `TRADA_DEPLOY_RESULT frontend unknown ${commit(2)}`, `TRADA_DEPLOY_RESULT full - ${commit(2)}\nTRADA_DEPLOY_RESULT frontend richer ${commit(2)}`]) assert.notEqual(parse(text).status, 0)
   } finally { rmSync(f.root, { recursive: true, force: true }) }
+})
+
+test('non-runtime release receipts preserve their mode and scope rejects a PassAuth backend', () => {
+  assert.deepEqual(parseReleaseResult(`TRADA_DEPLOY_RESULT tooling - ${commit(2)}\n`, commit(2)), {
+    mode: 'tooling', apps: [], frontendApps: [], backendApps: [],
+  })
+  assert.deepEqual(parseReleaseResult(`TRADA_DEPLOY_RESULT noop - ${commit(2)}\n`, commit(2)), {
+    mode: 'noop', apps: [], frontendApps: [], backendApps: [],
+  })
+  assert.throws(() => parseReleaseResult(`TRADA_DEPLOY_RESULT noop - ${commit(3)}\n`, commit(2)), /commit mismatch/)
+  assert.doesNotThrow(() => assertAppScope({ mode: 'frontend', apps: ['passauth'], frontendApps: ['passauth'], backendApps: [] }, 'passauth'))
+  assert.throws(() => assertAppScope({ mode: 'app', apps: ['passauth'], frontendApps: [], backendApps: ['passauth'] }, 'passauth'), /cannot be met/)
 })
 
 

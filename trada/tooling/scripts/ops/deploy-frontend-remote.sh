@@ -21,6 +21,16 @@ try_frontend_release() {
   fi
   local mode app i j root_variable workspace old_commit api_path candidate
   mode="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1])).mode' "$rollback_root/frontend-plan.json")"
+  if [[ "$mode" == noop ]]; then
+    deployment_committed=1
+    echo "TRADA_DEPLOY_RESULT noop - $confirmed_release_head"
+    exit 0
+  fi
+  if [[ "$mode" == blocked || "$mode" == tooling || "$mode" == full ]]; then
+    echo 'Release stopped before mutation. Review the listed blockers; deployment-tool changes require --tools-only. Automatic widening to a full release is disabled.' >&2
+    exit 1
+  fi
+  [[ "$mode" == frontend || "$mode" == app ]] || { echo 'Unknown release plan; refusing execution.' >&2; exit 1; }
   [[ "$mode" == frontend ]] || return 0
 
   frontend_helper="$helper"

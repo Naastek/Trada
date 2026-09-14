@@ -72,6 +72,7 @@ async function writeRelease(root, releaseCommit) {
     writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'verify-architecture.mjs'), "process.exit(0)\n"),
     writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'app-release-schema.mjs'), "process.exit(process.env.TRADA_TEST_SCHEMA_FAIL === '1' ? 1 : 0)\n"),
     readFile(artifacts).then((contents) => writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'frontend-release-artifacts.mjs'), contents)),
+    readFile('trada/tooling/scripts/ops/tooling-release-state.mjs').then((contents) => writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'tooling-release-state.mjs'), contents)),
     readFile(runtime).then((contents) => writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'app-release-runtime.mjs'), contents)),
     readFile(appPlan).then((contents) => writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'app-release-plan.mjs'), contents)),
     readFile(frontendPlan).then((contents) => writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'frontend-release-plan.mjs'), contents)),
@@ -350,12 +351,12 @@ test('SIGTERM rolls back, while a hard interruption retains app-pending and bloc
   } finally { await rm(killed.root, { recursive: true, force: true }) }
 })
 
-test('a schema gate refusal requests full release before controller mutation', async () => {
+test('a schema gate refusal blocks the App release before controller mutation', async () => {
   const fixture = await createFixture()
   try {
     const result = run(fixture, { TRADA_TEST_SCHEMA_FAIL: '1' })
-    assert.equal(result.status, 0, result.stderr)
-    assert.match(result.stdout, /"mode":"full","apps":\[\],"reasons":\["app-schema-or-startup-changed"\]/)
+    assert.equal(result.status, 1, result.stderr)
+    assert.match(result.stdout, /"mode":"blocked","apps":\["expenses"\],"reasons":\["app-schema-or-startup-review-required"\]/)
     assert.equal(await unitRoot(fixture, 'expenses'), fixture.previous)
     assert.equal(await contentsOrEmpty(fixture.serviceEvents), '')
     await assert.rejects(readFile(path.join(fixture.deployRoot, 'app-pending')), /ENOENT/)
@@ -381,12 +382,27 @@ test('private SQLite or env target drift refuses an explicit App scope before st
       await writeFile(path.join(fixture.releaseRoot, '.trada-app-scope'), 'expenses\n')
       const result = run(fixture, { [key]: path.join(fixture.root, `changed-${key}`) })
       assert.notEqual(result.status, 0)
+      assert.match(result.stdout, /"mode":"blocked","apps":\["expenses"\],"reasons":\["app-runtime-configuration-review-required"\]/)
       assert.match(result.stderr, /configuration drift|configuration changed/)
       assert.equal(await contentsOrEmpty(fixture.serviceEvents), '')
       assert.equal(await readFile(fixture.environment.nginx_site, 'utf8'), nginxSource)
       await assert.rejects(readFile(path.join(fixture.deployRoot, 'app-pending')), /ENOENT/)
     } finally { await rm(fixture.root, { recursive: true, force: true }) }
   }
+})
+
+test('Folio candidate unit is derived from trada-folio.service', async () => {
+  const fixture = await createFixture()
+  try {
+    const plan = path.join(fixture.root, 'folio-plan.json')
+    const output = path.join(fixture.root, 'folio.candidate.service')
+    const unit = path.join(fixture.unitDir, 'trada-folio.service')
+    await writeFile(unit, `[Service]\nWorkingDirectory=${fixture.previous}\nExecStart=/usr/bin/npm --workspace ./backend/apps/folio run start\n`)
+    await writeFile(plan, `${JSON.stringify({ expectedBackends: { folio: { root: fixture.previous, config: { unitDir: fixture.unitDir } } } })}\n`)
+    const result = spawnSync(process.execPath, [artifacts, 'backend-unit', plan, 'folio', fixture.releaseRoot, output], { encoding: 'utf8', env: fixture.environment })
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(await readFile(output, 'utf8'), new RegExp(`WorkingDirectory=${fixture.releaseRoot}`))
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
 })
 
 test('a failure after reopening routes preserves the committed candidate and recovery journal', async () => {

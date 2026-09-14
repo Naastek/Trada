@@ -89,8 +89,87 @@ function methodName(ts, node) {
   return null
 }
 
+function functionLike(ts, node) {
+  return ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node) || ts.isArrowFunction(node) || ts.isMethodDeclaration(node) || ts.isGetAccessorDeclaration(node) || ts.isSetAccessorDeclaration(node)
+}
+
+function unwrappedFunction(ts, node) {
+  let current = node
+  while (ts.isParenthesizedExpression(current) || ts.isAsExpression(current) || ts.isTypeAssertionExpression(current) || ts.isNonNullExpression(current)) current = current.expression
+  return functionLike(ts, current) ? current : null
+}
+
+function hasDecorators(ts, node) {
+  if (typeof ts.canHaveDecorators === 'function' && ts.canHaveDecorators(node)) return (ts.getDecorators(node)?.length ?? 0) > 0
+  return Boolean(node.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.Decorator))
+}
+
+function requiresCompleteClassProtection(ts, node) {
+  if (node.heritageClauses?.length || hasDecorators(ts, node)) return true
+  return node.members.some((member) =>
+    ts.isClassStaticBlockDeclaration(member) ||
+    hasDecorators(ts, member) ||
+    Boolean(member.name && ts.isComputedPropertyName(member.name)),
+  )
+}
+
+function returnedMethods(ts, node) {
+  const body = functionLike(ts, node) ? node.body : null
+  if (!body) return []
+  const methods = []
+  const visit = (child) => {
+    if (functionLike(ts, child) && child !== node) return
+    if (ts.isReturnStatement(child) && child.expression && ts.isObjectLiteralExpression(child.expression)) {
+      for (const property of child.expression.properties) {
+        const name = methodName(ts, property)
+        if (!name) continue
+        if (ts.isMethodDeclaration(property)) methods.push([name, property])
+        else if (ts.isPropertyAssignment(property) && functionLike(ts, property.initializer)) methods.push([name, property.initializer])
+      }
+    }
+    ts.forEachChild(child, visit)
+  }
+  visit(body)
+  return methods
+}
+
+function deferredCallback(ts, call, argument) {
+  const name = calleeName(ts, call.expression)
+  if (!['setTimeout', 'setInterval', 'setImmediate', 'requestAnimationFrame'].includes(name)) return false
+  return call.arguments[0] === argument
+}
+
 function printed(ts, sourceFile, node) {
   return ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind.LineFeed }).printNode(ts.EmitHint.Unspecified, node, sourceFile)
+}
+
+function startupPrinted(ts, sourceFile, node) {
+  const directlyCalled = new Set()
+  const nested = new Map()
+  const discover = (child, root = false) => {
+    if (!root && functionLike(ts, child)) {
+      const name = declarationName(ts, child) ?? (ts.isVariableDeclaration(child.parent) ? declarationName(ts, child.parent) : null)
+      if (name) nested.set(name, child)
+      return
+    }
+    if (ts.isCallExpression(child) && ts.isIdentifier(child.expression)) directlyCalled.add(child.expression.text)
+    ts.forEachChild(child, (next) => discover(next))
+  }
+  discover(node, true)
+  const transformed = ts.transform([node], [context => (root) => {
+    const visit = (child, isRoot = false) => {
+      if (!isRoot && functionLike(ts, child)) {
+        if (child.parent && ts.isCallExpression(child.parent) && !deferredCallback(ts, child.parent, child)) return ts.visitEachChild(child, (next) => visit(next), context)
+        const name = declarationName(ts, child) ?? (ts.isVariableDeclaration(child.parent) ? declarationName(ts, child.parent) : null)
+        if (name && directlyCalled.has(name) && nested.get(name) === child) return ts.visitEachChild(child, (next) => visit(next), context)
+        return ts.factory.createIdentifier('__deferred_function__')
+      }
+      return ts.visitEachChild(child, (next) => visit(next), context)
+    }
+    return visit(root, true)
+  }])
+  try { return printed(ts, sourceFile, transformed.transformed[0]) }
+  finally { transformed.dispose() }
 }
 
 function staticText(ts, node) {
@@ -141,14 +220,6 @@ function schemaSensitiveNode(ts, node, displayName) {
   return sensitive
 }
 
-function executesInitializer(ts, node) {
-  if (!node || ts.isArrowFunction(node) || ts.isFunctionExpression(node)) return false
-  if (ts.isCallExpression(node) || ts.isNewExpression(node) || ts.isAwaitExpression(node) || ts.isTaggedTemplateExpression(node)) return true
-  let found = false
-  ts.forEachChild(node, (child) => { if (executesInitializer(ts, child)) found = true })
-  return found
-}
-
 function sourceModel(ts, serverRoot) {
   const files = runtimeTypeScriptFiles(serverRoot)
   if (files.length === 0) fail(`no runtime TypeScript files found under ${serverRoot}`)
@@ -158,6 +229,11 @@ function sourceModel(ts, serverRoot) {
   const locals = new Map()
   const classMembers = new Map()
   const imports = new Map()
+  const factoryMethods = new Map()
+  const factoryBindings = new Map()
+  const instanceBindings = new Map()
+  const ambiguousFactoryMethods = new Set()
+  const ambiguousClassMethods = new Set()
 
   const addDefinition = (sourceFile, name, node, kind, className = null) => {
     const relative = path.relative(serverRoot, sourceFile.fileName).split(path.sep).join('/')
@@ -185,13 +261,17 @@ function sourceModel(ts, serverRoot) {
       } else if (ts.isVariableStatement(statement)) {
         for (const declaration of statement.declarationList.declarations) {
           const name = declarationName(ts, declaration)
-          if (name) local.set(name, addDefinition(sourceFile, name, declaration, executesInitializer(ts, declaration.initializer) ? 'initializer' : 'variable'))
+          // A non-function initializer executes while the module loads. Keep it
+          // in the startup fingerprint even when it is a seemingly inert value:
+          // it can carry a configuration, alias or object with an initializer.
+          if (name) local.set(name, addDefinition(sourceFile, name, declaration, functionLike(ts, declaration.initializer) ? 'variable' : 'initializer'))
         }
       } else if (ts.isClassDeclaration(statement)) {
         const className = declarationName(ts, statement)
         if (!className) continue
         const classMap = new Map()
         members.set(className, classMap)
+        if (requiresCompleteClassProtection(ts, statement)) addDefinition(sourceFile, `${className}.complete`, statement, 'class')
         for (const member of statement.members) {
           if (ts.isConstructorDeclaration(member)) {
             const key = addDefinition(sourceFile, 'constructor', member, 'constructor', className)
@@ -219,6 +299,19 @@ function sourceModel(ts, serverRoot) {
     }
   }
 
+  // A factory may construct a long-lived service at module startup while only
+  // one of its returned methods is invoked there. Keep those methods separate:
+  // following the whole returned object would turn request handlers and timers
+  // into startup work, while ignoring a direct `service.start()` would hide it.
+  for (const definition of [...definitions.values()]) {
+    if (!['function', 'variable'].includes(definition.kind) || !functionLike(ts, definition.node.initializer ?? definition.node)) continue
+    const owner = definition.node.initializer ?? definition.node
+    for (const [name, member] of returnedMethods(ts, owner)) {
+      const key = addDefinition(definition.sourceFile, `${definition.displayName}.return.${name}`, member, 'returned-method')
+      factoryMethods.set(`${definition.key}:${name}`, key)
+    }
+  }
+
   for (const [file, sourceFile] of sources) {
     const imported = imports.get(file)
     for (const statement of sourceFile.statements) {
@@ -242,6 +335,79 @@ function sourceModel(ts, serverRoot) {
     return locals.get(imported.file)?.get(imported.name) ?? null
   }
 
+  const factoryMethodKeys = (factory) => [...factoryMethods.entries()]
+    .filter(([key]) => key.startsWith(`${factory}:`))
+    .map(([, key]) => key)
+
+  const initializerOrigins = (file, node) => {
+    const factories = new Set()
+    const classes = new Set()
+    const visit = (child) => {
+      if (functionLike(ts, child)) return
+      if (ts.isCallExpression(child) && ts.isIdentifier(child.expression)) {
+        const key = resolveName(file, child.expression.text)
+        if (key && factoryMethodKeys(key).length > 0) factories.add(key)
+      } else if (ts.isNewExpression(child) && ts.isIdentifier(child.expression) && classMembers.get(file)?.has(child.expression.text)) {
+        classes.add(child.expression.text)
+      }
+      ts.forEachChild(child, visit)
+    }
+    visit(node)
+    return { factories, classes }
+  }
+
+  for (const [file, sourceFile] of sources) {
+    const bindings = new Map()
+    const instances = new Map()
+    factoryBindings.set(file, bindings)
+    instanceBindings.set(file, instances)
+    for (const statement of sourceFile.statements) {
+      if (!ts.isVariableStatement(statement)) continue
+      for (const declaration of statement.declarationList.declarations) {
+        if (!declaration.initializer) continue
+        const initializer = declaration.initializer
+        const factoryFromCall = (value) => ts.isCallExpression(value) && ts.isIdentifier(value.expression)
+          ? resolveName(file, value.expression.text)
+          : null
+        const factory = factoryFromCall(initializer)
+        const name = declarationName(ts, declaration)
+        if (name && factory) bindings.set(name, factory)
+        else if (name && ts.isIdentifier(initializer) && bindings.has(initializer.text)) bindings.set(name, bindings.get(initializer.text))
+        if (name && ts.isNewExpression(initializer) && ts.isIdentifier(initializer.expression) && classMembers.get(file)?.has(initializer.expression.text)) instances.set(name, initializer.expression.text)
+        else if (name && ts.isIdentifier(initializer) && instances.has(initializer.text)) instances.set(name, instances.get(initializer.text))
+
+        // Destructuring and extracting a method create a callable alias whose
+        // target cannot be proven with this lightweight model. Preserve every
+        // returned/member method rather than allowing a partial deployment.
+        if (ts.isObjectBindingPattern(declaration.name) && factory) for (const key of factoryMethodKeys(factory)) ambiguousFactoryMethods.add(key)
+        if (name && (ts.isPropertyAccessExpression(initializer) || ts.isElementAccessExpression(initializer)) && ts.isIdentifier(initializer.expression)) {
+          const sourceFactory = bindings.get(initializer.expression.text)
+          if (sourceFactory) for (const key of factoryMethodKeys(sourceFactory)) ambiguousFactoryMethods.add(key)
+          const sourceClass = instances.get(initializer.expression.text)
+          if (sourceClass) for (const key of classMembers.get(file)?.get(sourceClass)?.values() ?? []) ambiguousClassMethods.add(key)
+        }
+        if (ts.isObjectBindingPattern(declaration.name) && ts.isNewExpression(initializer) && ts.isIdentifier(initializer.expression)) {
+          for (const key of classMembers.get(file)?.get(initializer.expression.text)?.values() ?? []) ambiguousClassMethods.add(key)
+        }
+        if (ts.isObjectBindingPattern(declaration.name) && ts.isIdentifier(initializer)) {
+          const sourceFactory = bindings.get(initializer.text)
+          if (sourceFactory) for (const key of factoryMethodKeys(sourceFactory)) ambiguousFactoryMethods.add(key)
+          const sourceClass = instances.get(initializer.text)
+          if (sourceClass) for (const key of classMembers.get(file)?.get(sourceClass)?.values() ?? []) ambiguousClassMethods.add(key)
+        }
+        // Conditional, awaited, logical and sequence initializers may produce
+        // one of several services. Their runtime target is not provable here,
+        // so preserve every known factory/class method they can construct.
+        const directClass = ts.isNewExpression(initializer) && ts.isIdentifier(initializer.expression) && classMembers.get(file)?.has(initializer.expression.text)
+        if (!factory && !directClass) {
+          const origins = initializerOrigins(file, initializer)
+          for (const sourceFactory of origins.factories) for (const key of factoryMethodKeys(sourceFactory)) ambiguousFactoryMethods.add(key)
+          for (const sourceClass of origins.classes) for (const key of classMembers.get(file)?.get(sourceClass)?.values() ?? []) ambiguousClassMethods.add(key)
+        }
+      }
+    }
+  }
+
   const dependencies = new Map()
   for (const definition of definitions.values()) {
     const refs = new Set()
@@ -254,7 +420,12 @@ function sourceModel(ts, serverRoot) {
       const sameClass = classMembers.get(definition.sourceFile.fileName)?.get(definition.className)
       for (const [name, key] of sameClass ?? []) if (name !== 'constructor' && definitions.get(key)?.kind === 'property') refs.add(key)
     }
-    const visit = (node) => {
+    const visit = (node, root = false) => {
+      // Function bodies are delayed unless this definition is itself called.
+      // The exception is an inline callback whose caller may run it now. Timers
+      // are the only callbacks treated as reliably delayed; unknown registrars,
+      // Promise continuations and collection callbacks remain conservative.
+      if (!root && functionLike(ts, node)) return
       if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
         const expression = node.expression
         if (ts.isIdentifier(expression)) {
@@ -265,7 +436,39 @@ function sourceModel(ts, serverRoot) {
         } else if (ts.isPropertyAccessExpression(expression) && expression.expression.kind === ts.SyntaxKind.ThisKeyword && definition.className) {
           const key = classMembers.get(definition.sourceFile.fileName)?.get(definition.className)?.get(expression.name.text)
           if (key && key !== definition.key) refs.add(key)
+        } else if (ts.isPropertyAccessExpression(expression) && ts.isIdentifier(expression.expression)) {
+          const factory = factoryBindings.get(definition.sourceFile.fileName)?.get(expression.expression.text)
+          const key = factory ? factoryMethods.get(`${factory}:${expression.name.text}`) : null
+          if (key && key !== definition.key) refs.add(key)
+          if (factory && !key) for (const method of factoryMethodKeys(factory)) refs.add(method)
+          const namespace = imports.get(definition.sourceFile.fileName)?.get(expression.expression.text)
+          if (namespace?.name === '*') {
+            for (const other of definitions.values()) if (other.sourceFile.fileName === namespace.file) refs.add(other.key)
+          }
+          const className = instanceBindings.get(definition.sourceFile.fileName)?.get(expression.expression.text)
+          const classMethod = className ? classMembers.get(definition.sourceFile.fileName)?.get(className)?.get(expression.name.text) : null
+          if (classMethod && classMethod !== definition.key) refs.add(classMethod)
+          if (className && !classMethod) for (const method of classMembers.get(definition.sourceFile.fileName)?.get(className)?.values() ?? []) refs.add(method)
+        } else if (ts.isElementAccessExpression(expression) && ts.isIdentifier(expression.expression)) {
+          const name = staticText(ts, expression.argumentExpression)
+          const factory = factoryBindings.get(definition.sourceFile.fileName)?.get(expression.expression.text)
+          const className = instanceBindings.get(definition.sourceFile.fileName)?.get(expression.expression.text)
+          const factoryMethod = factory && name !== null ? factoryMethods.get(`${factory}:${name}`) : null
+          const classMethod = className && name !== null ? classMembers.get(definition.sourceFile.fileName)?.get(className)?.get(name) : null
+          if (factoryMethod && factoryMethod !== definition.key) refs.add(factoryMethod)
+          else if (factory) for (const method of factoryMethodKeys(factory)) refs.add(method)
+          if (classMethod && classMethod !== definition.key) refs.add(classMethod)
+          else if (className) for (const method of classMembers.get(definition.sourceFile.fileName)?.get(className)?.values() ?? []) refs.add(method)
         }
+        const inlineCallee = unwrappedFunction(ts, expression)
+        if (inlineCallee) visit(inlineCallee, true)
+        for (const argument of node.arguments) {
+          if (functionLike(ts, argument) && deferredCallback(ts, node, argument)) continue
+          visit(argument, true)
+        }
+        // Arguments were handled above so a deferred callback cannot be reached
+        // again through the generic child walk.
+        return
       }
       if (ts.isIdentifier(node)) {
         const parent = node.parent
@@ -278,16 +481,21 @@ function sourceModel(ts, serverRoot) {
           if (key && key !== definition.key) refs.add(key)
         }
       }
-      ts.forEachChild(node, visit)
+      ts.forEachChild(node, (child) => visit(child))
     }
-    visit(definition.node)
+    const executionRoot = definition.node.initializer && functionLike(ts, definition.node.initializer)
+      ? definition.node.initializer
+      : definition.node
+    visit(executionRoot, true)
     dependencies.set(definition.key, refs)
   }
 
   const protectedKeys = new Set()
   for (const definition of definitions.values()) {
-    if (['constructor', 'module', 'initializer', 'import', 'export'].includes(definition.kind) || schemaSensitiveNode(ts, definition.node, definition.displayName)) protectedKeys.add(definition.key)
+    if (['class', 'constructor', 'module', 'initializer', 'import', 'export'].includes(definition.kind) || schemaSensitiveNode(ts, definition.node, definition.displayName)) protectedKeys.add(definition.key)
   }
+  for (const key of ambiguousFactoryMethods) protectedKeys.add(key)
+  for (const key of ambiguousClassMethods) protectedKeys.add(key)
   const queue = [...protectedKeys]
   while (queue.length) {
     const key = queue.pop()
@@ -301,7 +509,8 @@ function sourceModel(ts, serverRoot) {
 
   const entries = [...protectedKeys].sort().map((key) => {
     const definition = definitions.get(key)
-    return [key, printed(ts, definition.sourceFile, definition.node)]
+    const startup = ['function', 'variable', 'returned-method'].includes(definition.kind)
+    return [key, startup ? startupPrinted(ts, definition.sourceFile, definition.node) : printed(ts, definition.sourceFile, definition.node)]
   })
   return {
     entries,

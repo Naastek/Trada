@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { chmod, link, lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { DatabaseSync } from 'node:sqlite'
+import { createHash } from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -22,6 +23,7 @@ const deploymentHelpers = [
   'app-release-build.mjs',
   'app-release-runtime.mjs',
   'app-release-schema.mjs',
+  'tooling-release-state.mjs',
   'create-app-maintenance-nginx.mjs',
   'deploy-app-remote.sh',
   'stoka-retirement-release.mjs',
@@ -152,7 +154,7 @@ test('production launcher rejects implicit or stale confirmation before loading 
       productionDeployArgs('0'.repeat(40)),
       [...productionDeployArgs(committedDeploy.head), '--skip-checks'],
       [...productionDeployArgs(committedDeploy.head), '--app'],
-      [...productionDeployArgs(committedDeploy.head), '--app', 'passauth'],
+      [...productionDeployArgs(committedDeploy.head), '--app', 'unknown'],
       [...productionDeployArgs(committedDeploy.head), '--app', 'unknown'],
       [...productionDeployArgs(committedDeploy.head), '--app', 'expenses', '--full'],
     ]) {
@@ -2784,6 +2786,9 @@ async function deployFixture({ legacyFapiao = false } = {}) {
   await Promise.all(paths.map((entry) => mkdir(entry, { recursive: true })))
   await writeFile(path.join(stokaStaticParent, '.trada-stoka-static'), 'trada-stoka-static-v1\n')
   await copyDeploymentHelpers(path.join(incoming, 'trada', 'tooling', 'scripts', 'ops'))
+  // This fixture exercises the explicit full-release controller. Automatic
+  // planning is covered separately and must never imply this authorization.
+  await writeFile(path.join(incoming, '.trada-force-full'), '')
   for (const [name, directory] of Object.entries(web)) {
     await writeFile(path.join(directory, 'index.txt'), `old-${name}\n`)
   }
@@ -4599,3 +4604,88 @@ test('lock-release failure after healthy commit preserves the committed release 
     await rm(fixture.root, { recursive: true, force: true })
   }
 })
+
+
+test('tools-only controller commits tooling identity without touching any live application surface', async () => {
+  const fixture = await deployFixture()
+  await executable(path.join(fixture.bin, 'node'), `#!/usr/bin/env bash\nexec '${process.execPath}' \"$@\"\n`)
+  try {
+    const deployRoot = path.join(fixture.remoteRoot, '.trada-deploy')
+    const incoming = path.join(deployRoot, 'incoming-test-release')
+    const runtime = path.join(deployRoot, 'releases', 'runtime')
+    await mkdir(runtime, { recursive: true })
+    await rm(path.join(deployRoot, 'current'))
+    await symlink(runtime, path.join(deployRoot, 'current'))
+    await rm(path.join(incoming, '.trada-force-full'))
+    await writeFile(path.join(incoming, '.trada-tools-only'), '')
+    const toolPath = 'trada/tooling/scripts/ops/deploy-production-remote.sh'
+    await writeFile(path.join(incoming, toolPath), await readFile(remoteUrl))
+    const hashEntry = (bytes) => `100644:${createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex')}`
+    await mkdir(path.dirname(path.join(runtime, toolPath)), { recursive: true })
+    await writeFile(path.join(runtime, toolPath), 'old tooling\n')
+    const oldCommit = 'a'.repeat(40)
+    for (const [root, commit] of [[runtime, oldCommit], [incoming, productionHead]]) {
+      const bytes = await readFile(path.join(root, toolPath))
+      await chmod(path.join(root, toolPath), 0o644)
+      await writeFile(path.join(root, '.trada-source.json'), JSON.stringify({ schemaVersion: 1, commit, nginxHash: `sha256:${'e'.repeat(64)}`, files: { [toolPath]: hashEntry(bytes) } }))
+      await writeFile(path.join(root, '.trada-release.json'), JSON.stringify({ source: { commit, dirty: false } }))
+    }
+    const before = await liveSnapshot(fixture)
+    const result = runRemote(fixture)
+    assert.equal(result.status, 0, result.stdout + result.stderr)
+    assert.match(result.stdout, new RegExp(`TRADA_DEPLOY_RESULT tooling - ${productionHead}`))
+    assert.deepEqual(await liveSnapshot(fixture), before)
+    assert.equal(await realpath(path.join(deployRoot, 'current')), runtime)
+    const state = JSON.parse(await readFile(path.join(deployRoot, 'tooling-source.json'), 'utf8'))
+    assert.equal(state.toolCommit, productionHead)
+    assert.equal(state.runtimeCommit, oldCommit)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8').catch(() => '')
+    assert.doesNotMatch(log, /npm:|nginx-install:|systemctl:(?:stop|start|restart)|pg_dump|docker:.*(?:build|up)/)
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
+})
+
+test('controller refuses unavailable automatic baseline before build or live mutation', async () => {
+  const fixture = await deployFixture()
+  await executable(path.join(fixture.bin, 'node'), `#!/usr/bin/env bash\nexec '${process.execPath}' \"$@\"\n`)
+  try {
+    const incoming = path.join(fixture.remoteRoot, '.trada-deploy/incoming-test-release')
+    await rm(path.join(incoming, '.trada-force-full'))
+    await writeFile(path.join(incoming, '.trada-source.json'), JSON.stringify({ schemaVersion: 1, commit: productionHead, nginxHash: `sha256:${'e'.repeat(64)}`, files: { 'README.md': `100644:${'a'.repeat(40)}` } }))
+    await writeFile(path.join(incoming, '.trada-release.json'), JSON.stringify({ source: { commit: productionHead, dirty: false } }))
+    const before = await liveSnapshot(fixture)
+    const result = runRemote(fixture)
+    assert.notEqual(result.status, 0)
+    assert.match(result.stdout + result.stderr, /production-source-baseline-unavailable/)
+    assert.deepEqual(await liveSnapshot(fixture), before)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8').catch(() => '')
+    assert.doesNotMatch(log, /npm:|nginx-install:|systemctl:(?:stop|start|restart)|pg_dump/)
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
+})
+
+for (const proofFails of [false, true]) {
+  test(`launcher independently proves tooling-only state${proofFails ? ' and rejects failed proof' : ' without business probes'}`, async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'trada-tooling-launcher-'))
+    try {
+      const bin = path.join(root, 'bin'), key = path.join(root, 'key.pem'), nginxConfig = path.join(root, 'nginx.conf'), log = path.join(root, 'proof.log')
+      await mkdir(bin)
+      await writeFile(key, 'fixture-only'); await writeFile(nginxConfig, 'fixture nginx')
+      const committedDeploy = await createCommittedDeployRepository(root)
+      await executable(path.join(bin, 'git'), '#!/usr/bin/env bash\nexec "$TRADA_TEST_REAL_GIT" -C "$TRADA_TEST_DEPLOY_REPO" "$@"\n')
+      await executable(path.join(bin, 'rsync'), '#!/usr/bin/env bash\n[[ "$*" != *--version* ]]\n')
+      await executable(path.join(bin, 'ssh'), `#!/usr/bin/env bash
+if [[ "$*" == *' proof '* ]]; then
+  printf 'independent-proof\\n' >> "$TRADA_TEST_PUBLIC_LOG"
+  [[ "$*" == *"$TRADA_TEST_COMMIT"* && "$*" == *'readlink -f'* ]] || exit 92
+  exit ${proofFails ? 71 : 0}
+fi
+printf 'TRADA_DEPLOY_RESULT tooling - %s\\n' "$TRADA_TEST_COMMIT"
+`)
+      await executable(path.join(bin, 'curl'), '#!/usr/bin/env bash\nprintf unexpected-business-probe >> "$TRADA_TEST_PUBLIC_LOG"\nexit 91\n')
+      const result = spawnSync('bash', [...productionDeployArgs(committedDeploy.head), '--tools-only'], {
+        cwd: process.cwd(), encoding: 'utf8', env: { ...launcherTransportEnv({ bin, committedDeploy, key, nginxConfig, root, transportMarker: path.join(root, 'transport') }), TRADA_TEST_COMMIT: committedDeploy.head, TRADA_TEST_PUBLIC_LOG: log },
+      })
+      assert.equal(result.status, proofFails ? 71 : 0, result.stderr)
+      assert.equal(await readFile(log, 'utf8'), 'independent-proof\n')
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+}

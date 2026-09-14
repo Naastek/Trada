@@ -32,11 +32,18 @@ test('backend-only release does not install or build the UI workspace', () => {
   assert.equal(plan.appBuilds.some((app) => app.surface === 'frontend'), false)
 })
 
-test('rejects empty, duplicate, platform, and unknown app selections', () => {
+test('allows PassAuth only as a frontend and rejects it as a backend', () => {
+  const plan = createAppBuildPlan(manifest, ['passauth'], [])
+  assert.deepEqual(plan.frontendApps, [{ key: 'passauth', workspace: 'frontend/apps/platform', surface: 'frontend' }])
+  assert.equal(plan.backendApps.length, 0)
+  assert.equal(plan.installWorkspaces.includes('frontend/apps/platform'), true)
+  assert.throws(() => createAppBuildPlan(manifest, [], ['passauth']), /App release build/)
+})
+
+test('rejects empty, duplicate, and unknown app selections', () => {
   for (const [frontend, backend] of [
     [[], []],
     [['expenses', 'expenses'], []],
-    [['passauth'], []],
     [[], ['unknown']],
   ]) assert.throws(() => createAppBuildPlan(manifest, frontend, backend), /App release build/)
 })

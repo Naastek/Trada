@@ -1262,10 +1262,21 @@ if sudo test -e "$deploy_root/folio-v2-pending.json" || sudo test -L "$deploy_ro
 fi
 stoka_static_reserved=("$remote_root" "$passauth_web_root" "$trada_selector_root" "$formdesk_web_root" "$seal_web_root" "$expenses_web_root" "$richer_web_root" "$calculator_web_root" "$folio_web_root" "$passauth_data_dir" "$formdesk_data_dir" "$seal_storage_dir" "$expenses_data_dir" "$expenses_storage_dir" "$richer_storage_dir" "$richer_backup_dir" "$calculator_data_dir" "$folio_data_dir" "$formdesk_sqlite_path" "$seal_sqlite_path" "$expenses_sqlite_path" "$calculator_sqlite_path" "$folio_sqlite_path" "$nginx_site")
 sudo node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" static-parent "$stoka_static_parent" "$previous_active_release" "${stoka_static_reserved[@]}"
+if [[ -f "$release_root/.trada-tools-only" ]]; then
+  [[ ! -f "$release_root/.trada-force-full" && ! -f "$release_root/.trada-app-scope" ]] || { echo 'Tooling approval cannot include application mutation.' >&2; exit 1; }
+  node "$release_root/trada/tooling/scripts/ops/tooling-release-state.mjs" commit "$deploy_root" "$previous_active_release" "$release_root" "$confirmed_release_head"
+  # The durable tooling receipt is committed before proof. A failed proof must
+  # retain its immutable source directory for diagnosis and safe retry.
+  deployment_committed=1
+  node "$release_root/trada/tooling/scripts/ops/tooling-release-state.mjs" proof "$deploy_root" "$previous_active_release" "$confirmed_release_head"
+  echo "TRADA_DEPLOY_RESULT tooling - $confirmed_release_head"
+  exit 0
+fi
 source "$release_root/trada/tooling/scripts/ops/deploy-app-remote.sh"
 source "$release_root/trada/tooling/scripts/ops/deploy-frontend-remote.sh"
 try_frontend_release
 try_app_release
+[[ -f "$release_root/.trada-force-full" ]] || { echo 'Full release requires explicit --full; no automatic scope widening.' >&2; exit 1; }
 node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" retained-backends "$previous_active_release" "$deploy_root/frontend-source.json" > "$release_root/.trada-retained-backend-roots"
 [[ -r "$stoka_env_file" ]] || { echo "Stoka production env is not readable" >&2; exit 1; }
 sudo bash -c '
@@ -2104,7 +2115,7 @@ if [[ "$folio_v2_cutover" == 1 ]]; then
 fi
 # A complete release replaces every frontend. Reset even a malformed optional
 # overlay, so it cannot keep forcing subsequent small changes onto the full path.
-rm -f -- "$deploy_root/frontend-source.json"
+rm -f -- "$deploy_root/frontend-source.json" "$deploy_root/tooling-source.json" "$deploy_root/tooling-source.previous.json"
 if ! release_stoka_deploy_locks; then
   echo 'Production release is committed and healthy, but Stoka deployment-lock cleanup needs operator attention; rollback was not attempted.' >&2
   exit 1

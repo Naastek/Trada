@@ -51,11 +51,15 @@ test('admits only the fixed 0050 to 0052 retirement transition and uses ordinary
       path.join(previous, 'backend/apps/stoka/drizzle/meta/_journal.json'),
       JSON.stringify({ ...fullJournal, entries: fullJournal.entries.filter(({ idx }) => idx <= 50) }),
     )
-    await writeFile(path.join(release, 'backend/apps/stoka/drizzle/meta/_journal.json'), JSON.stringify(fullJournal))
+    const releaseJournal = {
+      ...fullJournal,
+      entries: fullJournal.entries.filter(({ idx }) => idx <= 52),
+    }
+    await writeFile(path.join(release, 'backend/apps/stoka/drizzle/meta/_journal.json'), JSON.stringify(releaseJournal))
 
     assert.equal(admitStokaRelease(previous, release).mode, 'controlled-retirement')
-    fullJournal.entries.at(-1).tag = '0052_wrong'
-    await writeFile(path.join(release, 'backend/apps/stoka/drizzle/meta/_journal.json'), JSON.stringify(fullJournal))
+    releaseJournal.entries.at(-1).tag = '0052_wrong'
+    await writeFile(path.join(release, 'backend/apps/stoka/drizzle/meta/_journal.json'), JSON.stringify(releaseJournal))
     assert.throws(() => admitStokaRelease(previous, release), /journal/)
   } finally {
     await rm(root, { recursive: true, force: true })

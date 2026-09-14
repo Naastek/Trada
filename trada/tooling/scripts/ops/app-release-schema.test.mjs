@@ -23,6 +23,19 @@ async function roots(previousSource, candidateSource, app = 'expenses') {
   return { root, previous, candidate }
 }
 
+async function rootsWithModules(previousSource, candidateSource, previousModules, candidateModules, app = 'expenses') {
+  const fixture = await roots(previousSource, candidateSource, app)
+  const relativeRoot = path.join('backend', 'apps', app, 'server')
+  for (const [root, modules] of [[fixture.previous, previousModules], [fixture.candidate, candidateModules]]) {
+    for (const [name, source] of Object.entries(modules)) {
+      const target = path.join(root, relativeRoot, name)
+      await mkdir(path.dirname(target), { recursive: true })
+      await writeFile(target, source)
+    }
+  }
+  return fixture
+}
+
 test('allows an unrelated business helper change beside inline constructor DDL', async () => {
   const before = `
     const schema = 'create table if not exists records(id text primary key)'
@@ -146,4 +159,187 @@ test('complete Expenses source trees still admit the original one-line business 
     }
     assert.equal(verifyAppSchemaUnchanged(previous, candidate, 'expenses').app, 'expenses')
   } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+test('tracks factory setup and only the returned method called during startup', async () => {
+  const baseline = `
+    function createService() {
+      const startupSetting = 'stable'
+      function requestOnly() { return 'old request behavior' }
+      return {
+        start() { return startupSetting },
+        request() { return requestOnly() },
+      }
+    }
+    const service = createService()
+    const alias = service
+    alias.start()
+  `
+  const allowed = await roots(baseline, baseline.replace('old request behavior', 'new request behavior'))
+  try { assert.equal(verifyAppSchemaUnchanged(allowed.previous, allowed.candidate, 'expenses').app, 'expenses') }
+  finally { await rm(allowed.root, { recursive: true, force: true }) }
+
+  const blocked = await roots(baseline, baseline.replace("'stable'", "'changed'"))
+  try { assert.throws(() => verifyAppSchemaUnchanged(blocked.previous, blocked.candidate, 'expenses'), /fingerprint changed/) }
+  finally { await rm(blocked.root, { recursive: true, force: true }) }
+})
+
+test('tracks immediate class methods through an alias and keeps shadowed delayed values isolated', async () => {
+  const baseline = `
+    class Boot {
+      constructor() { this.config = 'stable' }
+      start() { return this.config + ' ready' }
+      requestOnly() { return 'old request behavior' }
+    }
+    const boot = new Boot()
+    const alias = boot
+    alias.start()
+    function later() {
+      const alias = { start() { return 'shadow old' } }
+      setTimeout(() => alias.start(), 1)
+    }
+  `
+  const allowed = await roots(baseline, baseline.replace('old request behavior', 'new request behavior').replace('shadow old', 'shadow new'))
+  try { assert.equal(verifyAppSchemaUnchanged(allowed.previous, allowed.candidate, 'expenses').app, 'expenses') }
+  finally { await rm(allowed.root, { recursive: true, force: true }) }
+
+  const blocked = await roots(baseline, baseline.replace("' ready'", "' changed'"))
+  try { assert.throws(() => verifyAppSchemaUnchanged(blocked.previous, blocked.candidate, 'expenses'), /fingerprint changed/) }
+  finally { await rm(blocked.root, { recursive: true, force: true }) }
+})
+
+test('keeps delayed timer bodies out of startup while retaining unknown callback and dynamic SQL hazards', async () => {
+  const baseline = `
+    function boot() {
+      setInterval(() => delayedBusiness('old'), 10)
+      unknownRegister(() => immediateBusiness('stable'))
+    }
+    boot()
+  `
+  const delayed = await roots(baseline, baseline.replace("delayedBusiness('old')", "delayedBusiness('new')"))
+  try { assert.equal(verifyAppSchemaUnchanged(delayed.previous, delayed.candidate, 'expenses').app, 'expenses') }
+  finally { await rm(delayed.root, { recursive: true, force: true }) }
+
+  const callback = await roots(baseline, baseline.replace("immediateBusiness('stable')", "immediateBusiness('changed')"))
+  try { assert.throws(() => verifyAppSchemaUnchanged(callback.previous, callback.candidate, 'expenses'), /fingerprint changed/) }
+  finally { await rm(callback.root, { recursive: true, force: true }) }
+
+  const dynamicSql = await roots(baseline, `${baseline}\nfunction laterMigration(db, sql) { db['exec'](sql) }`)
+  try { assert.throws(() => verifyAppSchemaUnchanged(dynamicSql.previous, dynamicSql.candidate, 'expenses'), /fingerprint changed/) }
+  finally { await rm(dynamicSql.root, { recursive: true, force: true }) }
+})
+
+test('includes IIFEs, synchronous callbacks and Promise continuations in startup analysis', async () => {
+  const baseline = `
+    (() => immediate('iife stable'))()
+    ;[1].forEach(() => immediate('collection stable'))
+    Promise.resolve().then(() => immediate('promise stable'))
+  `
+  for (const changed of [
+    baseline.replace('iife stable', 'iife changed'),
+    baseline.replace('collection stable', 'collection changed'),
+    baseline.replace('promise stable', 'promise changed'),
+  ]) {
+    const fixture = await roots(baseline, changed)
+    try { assert.throws(() => verifyAppSchemaUnchanged(fixture.previous, fixture.candidate, 'expenses'), /fingerprint changed/) }
+    finally { await rm(fixture.root, { recursive: true, force: true }) }
+  }
+})
+
+test('the full Folio server tree admits 53c30bbb to fa99e4fd without a Folio exception', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'trada-app-schema-folio-tree-')))
+  try {
+    const previous = path.join(root, 'previous'), candidate = path.join(root, 'candidate')
+    for (const [destination, revision] of [[previous, '53c30bbb'], [candidate, 'fa99e4fd']]) {
+      await mkdir(destination)
+      const archive = execFileSync('git', ['-C', repoRoot, 'archive', revision, 'backend/apps/folio/server'], { maxBuffer: 64 * 1024 * 1024 })
+      const unpacked = spawnSync('tar', ['-xf', '-', '-C', destination], { input: archive })
+      assert.equal(unpacked.status, 0, unpacked.stderr.toString())
+    }
+    assert.equal(verifyAppSchemaUnchanged(previous, candidate, 'folio').app, 'folio')
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+test('fails closed for class evaluation shapes the startup model cannot safely decompose', async () => {
+  const fixtures = [
+    [
+      "class Boot { constructor() {} static { globalThis.db.exec('create table records_v1(id text)') } }",
+      "class Boot { constructor() {} static { globalThis.db.exec('create table records_v2(id text)') } }",
+    ],
+    [
+      "class Boot { constructor() {} [globalThis.db.exec('create table records_v1(id text)')]() {} }",
+      "class Boot { constructor() {} [globalThis.db.exec('create table records_v2(id text)')]() {} }",
+    ],
+    [
+      "@globalThis.db.exec('create table records_v1(id text)') class Boot { constructor() {} }",
+      "@globalThis.db.exec('create table records_v2(id text)') class Boot { constructor() {} }",
+    ],
+    [
+      "class Boot extends globalThis.makeBase('v1') { constructor() { super() } }",
+      "class Boot extends globalThis.makeBase('v2') { constructor() { super() } }",
+    ],
+  ]
+  for (const [before, after] of fixtures) {
+    const fixture = await roots(before, after)
+    try { assert.throws(() => verifyAppSchemaUnchanged(fixture.previous, fixture.candidate, 'expenses'), /fingerprint changed/) }
+    finally { await rm(fixture.root, { recursive: true, force: true }) }
+  }
+})
+
+test('follows imported helpers through IIFEs and immediate callbacks', async () => {
+  const scenarios = [
+    '(() => helper())()',
+    'new Promise(() => helper())',
+    ';[1].forEach(() => helper())',
+  ]
+  for (const expression of scenarios) {
+    const fixture = await rootsWithModules(`import { helper } from './helper.js'\n${expression}`, `import { helper } from './helper.js'\n${expression}`, {
+      'helper.ts': "export function helper() { return 'old startup behavior' }",
+    }, {
+      'helper.ts': "export function helper() { return 'new startup behavior' }",
+    })
+    try { assert.throws(() => verifyAppSchemaUnchanged(fixture.previous, fixture.candidate, 'expenses'), /helper\.ts::helper/) }
+    finally { await rm(fixture.root, { recursive: true, force: true }) }
+  }
+})
+
+test('fails closed for imported, computed and destructured factory methods at startup', async () => {
+  const serviceBefore = `export function createService() { return { start() { return 'old startup write' }, request() { return 'old request' } } }`
+  const serviceAfter = serviceBefore.replace('old startup write', 'new startup write')
+  const cases = [
+    {
+      feature: "import { createService } from './service.js'\nconst service = createService()\nservice.start()",
+      modules: { 'service.ts': serviceBefore },
+      candidateModules: { 'service.ts': serviceAfter },
+    },
+    {
+      feature: "function createService() { return { start() { return 'old startup write' }, request() { return 'old request' } } }\nconst service = createService()\nconst method = 'start'\nservice[method]()",
+      modules: {},
+      candidateModules: {},
+      candidateFeature: "function createService() { return { start() { return 'new startup write' }, request() { return 'old request' } } }\nconst service = createService()\nconst method = 'start'\nservice[method]()",
+    },
+    {
+      feature: "function createService() { return { start() { return 'old startup write' }, request() { return 'old request' } } }\nconst { start } = createService()\nstart()",
+      modules: {},
+      candidateModules: {},
+      candidateFeature: "function createService() { return { start() { return 'new startup write' }, request() { return 'old request' } } }\nconst { start } = createService()\nstart()",
+    },
+    {
+      feature: "function createService() { return { start() { return 'old startup write' }, request() { return 'old request' } } }\nconst service = createService()\nconst { start } = service\nstart()",
+      modules: {},
+      candidateModules: {},
+      candidateFeature: "function createService() { return { start() { return 'new startup write' }, request() { return 'old request' } } }\nconst service = createService()\nconst { start } = service\nstart()",
+    },
+    {
+      feature: "function createService() { return { start() { return 'old startup write' }, request() { return 'old request' } } }\nconst service = globalThis.enabled ? createService() : createService()\nservice.start()",
+      modules: {},
+      candidateModules: {},
+      candidateFeature: "function createService() { return { start() { return 'new startup write' }, request() { return 'old request' } } }\nconst service = globalThis.enabled ? createService() : createService()\nservice.start()",
+    },
+  ]
+  for (const item of cases) {
+    const fixture = await rootsWithModules(item.feature, item.candidateFeature ?? item.feature, item.modules, item.candidateModules)
+    try { assert.throws(() => verifyAppSchemaUnchanged(fixture.previous, fixture.candidate, 'expenses'), /fingerprint changed/) }
+    finally { await rm(fixture.root, { recursive: true, force: true }) }
+  }
 })

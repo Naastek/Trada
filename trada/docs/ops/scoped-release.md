@@ -17,33 +17,34 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)" -
 npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)" --full
 ```
 
-`--full` 只扩大范围，`--app` 只限制范围，两者不能同时使用；不存在跳过门禁的参数。源码、环境、依赖等输入未变且已通过的本轮验证可以复用；当前未实现跨环境的测试结果缓存。验证入口显示每条命令和总耗时，部署 controller 在阶段切换和退出时显示耗时。使用这些实测数据评估收益，不把 fixture 耗时当作生产发布速度。
+`--full` 只接受显式完整发布，`--app` 只限制范围，两者不能同时使用；不存在跳过门禁的参数。`--tools-only` 是独立的工具状态发布，不与 `--app` 或 `--full` 组合。源码、环境、依赖等输入未变且已通过的本轮验证可以复用；当前未实现跨环境的测试结果缓存。验证入口显示每条命令和总耗时，部署 controller 在阶段切换和退出时显示耗时。使用这些实测数据评估收益，不把 fixture 耗时当作生产发布速度。
 
 ## 模式选择
 
 | 条件 | 模式 |
 | --- | --- |
-| FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio 中一个或多个 App 的 manifest 前端 sourceRoots 发生变化，可附带普通 Markdown 文档 | 批量前端 |
-| 共享 UI 的 `trada/design-system/src/**` 源码变化，可同时包含业务前端变化；但 `styles/typography.css` 与 `styles/fonts/**` 除外 | 八个前端（含 PassAuth） |
-| 共享排版定义 `trada/design-system/src/styles/typography.css` 或其 `styles/fonts/**` 字体资源变化 | 完整 |
-| 七个业务 App 的普通后端源码变化，可附带业务前端源码和普通说明文档；启动/数据库结构指纹不变、后端运行基线有效 | 按应用前后端 |
-| PassAuth 自有源码、其它共享包、UI package/config/test、迁移、seed、数据库结构、启动入口、根依赖、构建配置、运维文件、符号链接或未知路径变化；共享 UI 与业务后端混合变化 | 完整 |
-| 生产源码基线缺失、损坏或前端叠加状态无法证明一致 | 完整 |
-| 本地 Nginx 模板变化或显式 `--full` | 完整 |
-| 实际在线 Nginx 与已记录的模板不一致 | 快速路径拒绝，核对漂移后选择完整发布 |
+| 8 个运行 App 中一个或多个 manifest 前端 sourceRoots 变化，可附带文档或测试；PassAuth 与 Folio 同样适用 | `frontend` |
+| 共享 UI 的 `trada/design-system/src/**` 源码变化，可同时包含业务前端或普通业务后端变化；排版 selector 与字体资源除外 | `frontend`，或含后端的 `app`（8 个前端 + 实际业务后端） |
+| 7 个业务 App 的普通后端源码变化，可附带实际前端变化；启动/结构 guard 与运行基线均通过 | `app` |
+| 仅发布工具或其受控 wrapper/测试变化 | `tooling`；必须显式 `--tools-only` |
+| 工具与业务源码混合 | `blocked`：先以同一 SHA 显式 `--tools-only`，再运行业务发布 |
+| selector 排版/字体、PassAuth 后端、共享运行时、Nginx/配置/根依赖、迁移/seed、schema guard、符号链接、未知路径、基线或叠加状态无法证明一致 | `blocked`：复核后显式 `--full` 或另行制定迁移/恢复计划 |
+| 显式 `--full` | 完整 |
 | 上次切换留下 `frontend-pending`、`app-pending` 或 `stoka-retirement-pending.json` | 拒绝所有发布模式，先恢复 |
 
-Stoka 继续通过原后端容器和 Nginx 路由提供静态文件，但文件来自只读挂载的宿主机目录，更新文件无需重启容器。PassAuth 仅在共享 UI 源码更新时随批次重建，其自有源码变化仍完整发布。应用切换器是独立静态模板；构建时会复制共享排版样式与字体，但前端快速发布不会替换它，所以这些排版源文件必须走完整发布。前端 sourceRoots 以 manifest 为准；App 根目录配置、`index.html`、`public` 等未声明为 sourceRoots 的路径仍保守完整发布。纯文档或无源码差异也不会被当成一次前端更新；无需上线时不要调用部署命令。
+范围判定不降低验证强度：按应用后端仍需 schema guard、目标备份、维护、身份、健康和授权验证；前端仍需构建、文件哈希、版本与匿名门禁验证。`blocked` 不是完整发布的别名，必须由维护者在已知原因和备份/回滚条件下显式决定。迁移和 seed 尚未支持自动按 App 发布，任何此类候选必须有单独的执行、备份、恢复和验证计划。Folio 没有白名单或例外。Stoka 继续通过原后端容器和 Nginx 路由提供只读挂载的宿主机静态文件。应用切换器的独立 selector 复制共享排版与字体，因此这些源文件不能局部切换。纯文档或测试不构成发布；无需上线时不要调用部署命令。
 
-首次发布这套改造必然走完整模式，以建立后端运行身份基线；后续局部更新才可复用。先在仓库外私有部署配置中设置绝对路径 `TRADA_STOKA_STATIC_PARENT`，其父目录必须已存在，目标应为专用、空的目录或尚未创建的路径，不能与其它静态目录、业务数据或项目资源重叠。发布器创建 `.trada-stoka-static` 所有权标记，非空且无有效标记的目录会被拒绝。`live` 子目录保存当前静态文件，稳定父目录只读挂入容器 `/app/frontend-static`，容器读取 `/app/frontend-static/live`；不要直接绑定会被更名的 `live` 子目录。Compose 使用 long syntax 和 `create_host_path:false`，避免配置错误时自动创建任意路径。
+`--tools-only` 仅把已验证的发布工具状态叠加到当前完整运行基线；它不构建或替换业务静态文件、不读写业务数据库、不迁移、不重启服务或容器，也不修改 Nginx。它保存当前和上一份工具状态及不可变源码根；launcher 在收到结果后通过独立 SSH 再次核验工具 SHA、运行基线和文件字节。需要回退时，取得同一部署锁，使用该不可变源码根内的 `tooling-release-state.mjs rollback <deployRoot> <runtimeRoot> <当前工具完整SHA>`；SHA 不符或旧状态无法验证时拒绝回退。
 
-首次完整发布会记录 `.trada-static-topology.json`；后续修改静态父目录参数会被拒绝，须另行受控迁移，不能借发布命令隐式迁移。完整发布保留旧镜像和旧静态树，既支持首次从内置静态文件迁移失败的回滚，也支持之后已挂载容器的回滚。后续按**已上线源码组合到候选完整提交**比较全部路径及删除项，既不只看最后一个 commit，也不使用本地未提交 diff 代替生产基线。部分发布后再次发布另一个 App，仍检查所有此前部分发布 App 的实际静态版本与文件哈希，漂移时回退完整模式。
+尚未建立后端运行身份或 Stoka 静态拓扑基线时，需要专门初始化计划；已有可信基线的部署可先发布工具，再直接按应用发布，无需为工具升级重复完整发布。先在仓库外私有部署配置中设置绝对路径 `TRADA_STOKA_STATIC_PARENT`，其父目录必须已存在，目标应为专用、空的目录或尚未创建的路径，不能与其它静态目录、业务数据或项目资源重叠。发布器创建 `.trada-stoka-static` 所有权标记，非空且无有效标记的目录会被拒绝。`live` 子目录保存当前静态文件，稳定父目录只读挂入容器 `/app/frontend-static`，容器读取 `/app/frontend-static/live`；不要直接绑定会被更名的 `live` 子目录。Compose 使用 long syntax 和 `create_host_path:false`，避免配置错误时自动创建任意路径。
+
+首次完整发布会记录 `.trada-static-topology.json`；后续修改静态父目录参数会被拒绝，须另行受控迁移，不能借发布命令隐式迁移。完整发布保留旧镜像和旧静态树，既支持首次从内置静态文件迁移失败的回滚，也支持之后已挂载容器的回滚。后续按**已上线源码组合到候选完整提交**比较全部路径及删除项，既不只看最后一个 commit，也不使用本地未提交 diff 代替生产基线。部分发布后再次发布另一个 App，仍检查所有此前部分发布 App 的实际静态版本与文件哈希；漂移时输出 `blocked`，由维护者复核后显式选择恢复或 `--full`。
 
 ## 按应用前后端模式
 
-七个业务 App（FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio）共用 `app` 模式。计划分别输出 `frontendApps` 与 `backendApps`：Expenses 后端活动类型匹配规则变化只更新 Expenses API；同一候选还改了它的页面才替换对应静态文件。多个业务 App 的变化可组成一批，所有候选构建通过后才开始切换。`--app expenses` 要求整批实际范围恰好为 Expenses；如果存在其他未发布改动、需要完整发布或首次基线尚未建立，则明确拒绝，不自动扩大授权范围。Folio 首次从禁用骨架启用、建立数据库与服务拓扑须完整发布；后续普通业务代码且启动/结构指纹不变时才能使用 `--app folio`。生产 SQLite 在 `/var/lib/folio/folio.sqlite`，两种模式都使用 Node SQLite 在线备份、验证表身份与备份清单。失败回滚恢复代码和单元，不覆盖可能已有写入的数据库。首次发布前须准备 root 持有、权限 0600 的 `/etc/trada/folio.env`，并使该文件指向的飞书配置和投影配置 JSON 可由 `ubuntu` 读取；部署 preflight 会拒绝缺失或无法读取的配置。Stoka、Richer 的 Folio 管理来源文件由各自私有 env 指向，只以单文件只读挂载进入容器；缺失的显式挂载路径不能由 Docker 自动创建。
+七个业务 App（FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio）共用 `app` 模式，Folio 没有范围豁免。计划分别输出 `frontendApps` 与 `backendApps`：Expenses 后端活动类型匹配规则变化只更新 Expenses API；同一候选还改了它的页面才替换对应静态文件。多个业务 App 的变化可组成一批，所有候选构建通过后才开始切换。`--app expenses` 要求整批实际范围恰好为 Expenses；如果存在其他未发布改动、`blocked` 条件或首次基线尚未建立，则明确拒绝，不自动扩大授权范围。任何 App 的首次运行基线、数据库建立或迁移均须专门发布计划。生产 SQLite 使用 Node SQLite 在线备份、验证表身份与备份清单；失败回滚恢复代码和单元，不覆盖可能已有写入的数据库。应用私有环境、来源映射和只读挂载仍须由对应 preflight 验证，缺失的显式挂载路径不能由 Docker 自动创建。
 
-后端路径判定之外还比较目标旧版本与候选的启动/结构 AST 指纹，涵盖构造函数、建表、迁移、seed、动态 SQL、模块顶层执行及所解析的本地/namespace/re-export 依赖。同一文件里的普通业务函数可以独立变化，因此 Expenses `feishuIntegration.ts` 的活动类型修复可以走此路径。`db/`、`drizzle/`、启动入口、repository、runtimeConfig 等保守路径仍完整发布；新增或删除运行模块、导入或启动指纹无法证明不变时也回退完整发布。它不是数据库兼容性的任意代码证明，不能用新增的动态加载或间接执行绕过迁移门禁。
+后端路径判定之外还比较目标旧版本与候选的启动/结构 AST 指纹，涵盖构造函数、建表、迁移、seed、动态 SQL、模块顶层执行及所解析的本地/namespace/re-export 依赖。同一文件里的普通业务函数、`repository` 或 `index` 可以独立变化，因此 Expenses `feishuIntegration.ts` 的活动类型修复可以走此路径。`db/`、`drizzle/`、迁移和 seed 路径直接输出 `blocked` 并要求迁移计划；新增或删除运行模块、导入或启动指纹无法证明不变时同样输出 `blocked`。它不是数据库兼容性的任意代码证明，不能用新增的动态加载或间接执行绕过迁移门禁。
 
 执行顺序：
 
@@ -59,7 +60,7 @@ Stoka 继续通过原后端容器和 Nginx 路由提供静态文件，但文件�
 ## 前端模式执行内容
 
 1. 确认完整 SHA，校验归档内发布工具字节，生成不含源码正文的 Git tree 清单 `.trada-source.json`；使用原有 SSH 传输和部署锁。
-2. 核对运行中完整发布的身份、部分发布叠加状态、各个静态目录边界、Nginx 配置，以及所有目标 App 旧版本的公网文件哈希。Stoka 静态根尚未建立时回退完整发布。
+2. 核对运行中完整发布的身份、部分发布叠加状态、各个静态目录边界、Nginx 配置，以及所有目标 App 旧版本的公网文件哈希。Stoka 静态根尚未建立时输出 `blocked`，由维护者建立可信基线后显式选择后续发布。
 3. 在隔离候选目录执行一次按 workspace 限定的 `npm ci`，只安装目标前端、共享 UI、contracts/shared 及需要的 FormDesk domain 依赖，显式保留构建用 devDependencies，排除根工作区及无关后端。`--prefer-offline` 优先复用 npm 下载缓存，缓存缺失仍正常下载并由 lockfile 校验；不复用旧 `node_modules`，不缓存测试结果或构建产物。构建必要共享依赖、执行架构/目录边界检查，共享 UI 只构建一次，再按资源容量构建独立前端。
 4. 全部候选产物构建、暂存和校验通过后，写入包含整批目录的恢复 journal。逐个将旧目录保留为同目录下带 release ID 的回滚副本，再替换目标目录。
 5. 通过正常 TLS 核对整批 HTML、发布身份、全部产出文件哈希和匿名 API 的 401，文件检查允许短暂重试但绝不接受旧字节；全部成功后一次原子记录源码叠加状态。本地 launcher 再逐个独立检查目标页面、API 与完整提交号。
