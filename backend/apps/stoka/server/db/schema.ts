@@ -230,6 +230,27 @@ export const warehouses = pgTable('warehouses', {
   ...timestamps,
 })
 
+// Folio owns the shared identity and the fields listed in fieldBindings.  This
+// app keeps only the local source identity and its activation state; it never
+// derives a mapping from a display name.
+export const folioSourceBindings = pgTable('folio_source_bindings', {
+  id: text('id').primaryKey(),
+  sourceTable: text('source_table').notNull(),
+  sourceId: text('source_id').notNull(),
+  folioRecordId: text('folio_record_id').notNull(),
+  fieldBindings: jsonb('field_bindings').notNull(),
+  recordVersions: jsonb('record_versions').notNull(),
+  createdByAuthUserId: text('created_by_auth_user_id'),
+  bindingFingerprint: text('binding_fingerprint'),
+  status: text('status').notNull().default('pending'),
+  ...timestamps,
+}, (table) => [
+  uniqueIndex('uq_folio_source_bindings_source').on(table.sourceTable, table.sourceId),
+  uniqueIndex('uq_folio_source_bindings_folio').on(table.sourceTable, table.folioRecordId),
+  index('idx_folio_source_bindings_active_source').on(table.status, table.sourceTable, table.sourceId),
+  check('chk_folio_source_bindings_status', sql`${table.status} in ('pending', 'active')`),
+])
+
 export const customerPlans = pgTable(
   'customer_plans',
   {
@@ -324,6 +345,11 @@ export const customerPlanSplitTemplates = pgTable('customer_plan_split_templates
   createdBy: text('created_by').references(() => users.id),
   ...timestamps,
 })
+
+export const folioSourceAvailability = pgTable('folio_source_availability', {
+  sourceTable: text('source_table').notNull(), sourceId: text('source_id').notNull(), availability: text('availability').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [primaryKey({ columns: [table.sourceTable, table.sourceId] }), check('chk_folio_source_availability', sql`${table.availability} in ('available', 'archived')`)])
 
 export const customerPlanSplitTemplateLines = pgTable(
   'customer_plan_split_template_lines',

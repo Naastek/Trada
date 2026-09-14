@@ -78,6 +78,7 @@ const envSchema = z.object({
   AUTH_BRIDGE_SECRET: z.string().optional(),
   TRADA_INTERNAL_TOKEN: z.string().optional(),
   FOLIO_SERVICE_TOKEN: z.string().optional(),
+  FOLIO_API_BASE_URL: z.string().optional(),
   FOLIO_MANAGED_SOURCES_PATH: z.string().optional(),
   PLATFORM_AUTH_MODE: z.enum(['off', 'bridge', 'required']).default('bridge'),
   PLATFORM_AUTH_VERIFY_URL: z.string().optional(),
@@ -104,6 +105,7 @@ const sessionSecret = process.env.SESSION_SECRET?.trim()
 const authBridgeSecret = process.env.AUTH_BRIDGE_SECRET?.trim()
 const internalToken = process.env.TRADA_INTERNAL_TOKEN?.trim()
 const folioServiceToken = process.env.FOLIO_SERVICE_TOKEN?.trim()
+const folioApiBaseUrl = process.env.FOLIO_API_BASE_URL?.trim()
 const folioManagedSourcesPath = process.env.FOLIO_MANAGED_SOURCES_PATH?.trim()
 const initialAdminPassword = process.env.INITIAL_ADMIN_PASSWORD?.trim()
 const platformAuthMode = process.env.PLATFORM_AUTH_MODE?.trim()
@@ -159,6 +161,7 @@ export const env = {
   AUTH_BRIDGE_SECRET: parsedEnv.AUTH_BRIDGE_SECRET?.trim() || parsedEnv.SESSION_SECRET,
   TRADA_INTERNAL_TOKEN: parsedEnv.TRADA_INTERNAL_TOKEN?.trim() || 'dev-internal-token',
   FOLIO_SERVICE_TOKEN: folioServiceToken || undefined,
+  FOLIO_API_BASE_URL: folioApiBaseUrl || undefined,
   FOLIO_MANAGED_SOURCES_PATH: folioManagedSourcesPath || undefined,
   PLATFORM_AUTH_VERIFY_URL: platformAuthVerifyUrl,
   COMPAT_USER_PASSWORDS_JSON: compatUserPasswordsJson,

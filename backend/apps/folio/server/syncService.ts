@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { getCatalog, isActiveRecordKind, normalizeFields, type ActiveRecordKind, type AttachmentValue, type CatalogFields, type CatalogField, type RecordKind } from './catalog.js'
 import { reconcileFields } from './domain/fieldReconciliation.js'
 import { FeishuError, FOLIO_KINDS, type ExternalRecord, type FeishuClient } from './feishuClient.js'
-import type { Repository, SyncRecord, SyncRun, SyncConflict, FolioRecord } from './repository.js'
+import type { Repository, SyncRecord, SyncRun, SyncConflict, FolioRecord, SourceMapping } from './repository.js'
 import { HttpError } from './httpError.js'
 import type { ProjectionStatus, ProjectionSummary } from './projectionService.js'
 
@@ -99,7 +99,8 @@ function code(record: ExternalRecord): string | null {
 
 export interface UncertainCandidate { externalId: string; code: string | null; fields: CatalogFields }
 function syncErrorMessage(error: unknown, fallback: string): string { return error instanceof FeishuError || error instanceof HttpError ? error.message : fallback }
-export interface SyncServiceStatus { configured: boolean; running: boolean; lastRun: SyncRun | null; conflicts: SyncConflict[]; counts: Record<string, number>; projection?: ProjectionStatus; uncertainRecords: Array<{ record: FolioRecord; candidates: UncertainCandidate[] }> }
+export interface MissingRecord { record: FolioRecord; references: Array<{ id: string; kind: RecordKind; code: string | null; label: string }>; sourceMappings: SourceMapping[] }
+export interface SyncServiceStatus { configured: boolean; running: boolean; lastRun: SyncRun | null; conflicts: SyncConflict[]; counts: Record<string, number>; projection?: ProjectionStatus; uncertainRecords: Array<{ record: FolioRecord; candidates: UncertainCandidate[] }>; missingRecords: MissingRecord[] }
 export function createSyncService(repository: Repository, client: FeishuClient | null, projection?: { run(): Promise<ProjectionSummary>; status(): ProjectionStatus }) {
   let inFlight: Promise<SyncServiceStatus> | null = null
   const candidates = new Map<RecordKind, UncertainCandidate[]>()
@@ -108,7 +109,14 @@ export function createSyncService(repository: Repository, client: FeishuClient |
     for (const record of repository.listRecords()) result[record.syncStatus] = (result[record.syncStatus] ?? 0) + 1
     return result
   }
-  function status(): SyncServiceStatus { return { configured: Boolean(client), running: Boolean(inFlight), lastRun: repository.listSyncRuns()[0] ?? null, conflicts: repository.listSyncConflicts(), counts: counts(), ...(projection ? { projection: projection.status() } : {}), uncertainRecords: repository.listRecords().filter((record) => record.syncStatus === 'uncertain').map((record) => ({ record, candidates: candidates.get(record.kind) ?? [] })) } }
+  function status(): SyncServiceStatus {
+    const sourceMappings = repository.listSourceMappings()
+    return {
+      configured: Boolean(client), running: Boolean(inFlight), lastRun: repository.listSyncRuns()[0] ?? null, conflicts: repository.listSyncConflicts(), counts: counts(), ...(projection ? { projection: projection.status() } : {}),
+      uncertainRecords: repository.listRecords().filter((record) => record.syncStatus === 'uncertain').map((record) => ({ record, candidates: candidates.get(record.kind) ?? [] })),
+      missingRecords: repository.listRecords().filter((record) => record.syncStatus === 'missing' && record.availability === 'available').map((record) => ({ record, references: repository.listReferences(record.id), sourceMappings: sourceMappings.filter((mapping) => mapping.recordId === record.id) })),
+    }
+  }
   function registerAttachments(fields: CatalogFields) {
     for (const value of Object.values(fields)) if (Array.isArray(value)) for (const entry of value) {
       if (entry && typeof entry === 'object' && 'fileToken' in entry && !repository.getAttachment(entry.fileToken)) repository.registerAttachment({ ...entry, ownerAuthUserId: SYSTEM_ACTOR, createdAt: new Date().toISOString() })

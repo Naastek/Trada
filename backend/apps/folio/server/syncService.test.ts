@@ -43,6 +43,22 @@ describe('Folio sync safety', () => {
     } finally { repository.close() }
   })
 
+  it('offers a deleted product for confirmation while retaining the SKU that still references it', async () => {
+    const repository = createRepository(':memory:')
+    try {
+      const productFields = normalizeFields('products', { 产品名称: '飞书已删除产品', 资料状态: '使用中' })
+      const product = repository.upsertSyncRecord({ kind: 'products', externalId: 'rec-product', fields: productFields, baseline: productFields, actorAuthUserId: 'system:feishu' })
+      const skuFields = normalizeFields('skus', { 所属产品: [product.id], 每包装净含量: 1, 计量单位: 'kg', 包装单位: '箱', 每包装净重: 1, 净重单位: 'kg', 资料状态: '使用中' })
+      const sku = repository.upsertSyncRecord({ kind: 'skus', externalId: 'rec-sku', fields: skuFields, baseline: skuFields, actorAuthUserId: 'system:feishu' })
+      const client = fakeClient({ skus: [{ record_id: 'rec-sku', fields: { 所属产品: [] } }] })
+      const result = await createSyncService(repository, client).run('admin')
+      expect(result.lastRun?.status).toBe('failed')
+      expect(result.missingRecords).toEqual([expect.objectContaining({ record: expect.objectContaining({ id: product.id, availability: 'available', syncStatus: 'missing' }), references: [expect.objectContaining({ id: sku.id })] })])
+      expect(repository.getSyncRecord('skus', sku.id).fields.所属产品).toEqual([product.id])
+      expect(repository.getSyncRecord('skus', sku.id).syncStatus).toBe('error')
+    } finally { repository.close() }
+  })
+
   it('does not patch a stale local candidate after an editor changes the record during remote verification', async () => {
     const repository = createRepository(':memory:')
     try {

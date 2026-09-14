@@ -9,6 +9,7 @@ import type { Queryable } from '../../shared/types.js'
 import { isExplicitUnsupportedAdvisoryLockError } from '../shared/advisoryLocks.js'
 import { nonNegativeNumeric12Scale3 } from '../shared/inputValidation.js'
 import { assertProductWeightConfigured } from '../shared/productPackaging.js'
+import { assertProductActive, assertWarehouseActive } from '../masterData/masterDataService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import {
   inventoryImportTemplateRuleSnapshot,
@@ -123,10 +124,12 @@ async function lockAndRevalidateLineMasters(client: Queryable, rows: ParsedLine[
     const result = await client.query<{id: string; box_weight_kg: unknown}>("select id, box_weight_kg from products where id = $1 and status = 'active' for update", [productId])
     if (!result.rows[0]) badRequest('产品不存在或已停用，请重新读取飞书库存与在途')
     assertProductWeightConfigured(result.rows[0])
+    await assertProductActive(client, productId)
   }
   for (const warehouseId of warehouseIds) {
     const result = await client.query("select id from warehouses where id = $1 and status = 'active' for update", [warehouseId])
     if (!result.rows[0]) badRequest('港口仓库不存在或已停用，请重新读取飞书库存与在途')
+    await assertWarehouseActive(client, warehouseId)
   }
 }
 

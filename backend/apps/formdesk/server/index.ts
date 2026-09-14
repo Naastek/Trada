@@ -12,6 +12,7 @@ const app = createApp(repository, {
   authBridgeSecret: config.authBridgeSecret,
   internalPlatformToken: config.internalPlatformToken,
   folioServiceToken: config.folioServiceToken,
+  folioApiBaseUrl: config.folioApiBaseUrl,
   folioManagedSourcesPath: config.folioManagedSourcesPath,
   platformAuthMode: config.platformAuthMode,
   platformAuthVerifyUrl: config.platformAuthVerifyUrl,

@@ -156,6 +156,10 @@ export type CreateContractAmountItemInput = {
   notes?: string
 }
 export type InsertDocumentInput = Omit<RicherDocument, 'id' | 'createdAt' | 'contractRevisionId' | 'rootDocumentId' | 'version' | 'isCurrent' | 'documentKind' | 'changeReason'> & { replacesDocumentId?: string; documentKind?: RicherDocument['documentKind']; changeReason?: string }
+export type PartyBusinessSettingsInput = Omit<Partial<Pick<UpdatePartyInput, 'customerGroupId' | 'roles' | 'contactName' | 'contactPhone' | 'status'>>, 'customerGroupId' | 'contactName' | 'contactPhone'> & { customerGroupId?: string | null; contactName?: string | null; contactPhone?: string | null }
+export type CustomerGroupBusinessSettingsInput = Partial<Pick<CustomerGroup, 'status'>>
+export type OwnEntityBusinessSettingsInput = Partial<Pick<OwnEntity, 'status'>>
+export type ProductBusinessSettingsInput = Partial<Pick<UpdateProductInput, 'categoryId' | 'status'>>
 
 export interface RicherBusinessRepository {
   listCategories(actor: RicherActor): Promise<Category[]>
@@ -165,18 +169,22 @@ export interface RicherBusinessRepository {
   listOwnEntities(actor: RicherActor): Promise<OwnEntity[]>
   createOwnEntity(input: OwnEntityInput, actor: RicherActor): Promise<OwnEntity>
   updateOwnEntity(id: string, input: OwnEntityInput & { status: OwnEntity['status'] }, actor: RicherActor): Promise<OwnEntity>
+  updateOwnEntityBusinessSettings(id: string, input: OwnEntityBusinessSettingsInput, actor: RicherActor): Promise<OwnEntity>
   deleteOwnEntity(id: string, actor: RicherActor): Promise<void>
   listProducts(actor: RicherActor): Promise<Product[]>
   createProduct(input: CreateProductInput, actor: RicherActor): Promise<Product>
   updateProduct(id: string, input: UpdateProductInput, actor: RicherActor): Promise<Product>
+  updateProductBusinessSettings(id: string, input: ProductBusinessSettingsInput, actor: RicherActor): Promise<Product>
   deleteProduct(id: string, actor: RicherActor): Promise<void>
   listParties(actor: RicherActor): Promise<Party[]>
   createParty(input: CreatePartyInput, actor: RicherActor): Promise<Party>
   updateParty(id: string, input: UpdatePartyInput, actor: RicherActor): Promise<Party>
+  updatePartyBusinessSettings(id: string, input: PartyBusinessSettingsInput, actor: RicherActor): Promise<Party>
   deleteParty(id: string, actor: RicherActor): Promise<void>
   listCustomerGroups(actor: RicherActor): Promise<CustomerGroup[]>
   createCustomerGroup(input: CustomerGroupInput, actor: RicherActor): Promise<CustomerGroup>
   updateCustomerGroup(id: string, input: CustomerGroupInput & { status: CustomerGroup['status'] }, actor: RicherActor): Promise<CustomerGroup>
+  updateCustomerGroupBusinessSettings(id: string, input: CustomerGroupBusinessSettingsInput, actor: RicherActor): Promise<CustomerGroup>
   deleteCustomerGroup(id: string, actor: RicherActor): Promise<void>
   listBusinessPortfolios(actor: RicherActor): Promise<BusinessPortfolio[]>
   createBusinessPortfolio(input: BusinessPortfolioInput, actor: RicherActor): Promise<BusinessPortfolio>
@@ -556,6 +564,17 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     this.auditEvent('customer_group.updated', 'customer_group', id, actor)
     return group
   }
+  async updateCustomerGroupBusinessSettings(id: string, input: CustomerGroupBusinessSettingsInput, actor: RicherActor) {
+    const current = this.customerGroups.get(id)
+    if (!current) throw new HttpError(404, '客户集团不存在')
+    const status = input.status ?? current.status
+    if (!['active', 'inactive'].includes(status)) throw new HttpError(400, '客户集团状态无效')
+    if (status === 'inactive' && ([...this.parties.values()].some((row) => row.customerGroupId === id && row.status === 'active') || [...this.businessPortfolios.values()].some((row) => row.customerGroupId === id && row.status === 'active') || [...this.deals.values()].some((row) => row.customerGroupId === id && row.status === 'active'))) throw new HttpError(409, '客户集团仍有关联的启用往来单位、启用业务组或进行中业务，不能停用')
+    const group = { ...current, status, updatedAt: new Date().toISOString() }
+    this.customerGroups.set(id, group)
+    this.auditEvent('customer_group.updated', 'customer_group', id, actor)
+    return group
+  }
   async deleteCustomerGroup(id: string, actor: RicherActor) {
     if (!this.customerGroups.has(id)) throw new HttpError(404, '客户集团不存在')
     if ([...this.parties.values()].some((party) => party.customerGroupId === id) || [...this.businessPortfolios.values()].some((portfolio) => portfolio.customerGroupId === id) || [...this.deals.values()].some((deal) => deal.customerGroupId === id)) throw new HttpError(409, '客户集团已有往来单位、业务组或业务引用，不能删除')
@@ -647,6 +666,17 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     this.ownEntities.set(id, entity); this.auditEvent('own_entity.updated', 'own_entity', id, actor)
     return entity
   }
+  async updateOwnEntityBusinessSettings(id: string, input: OwnEntityBusinessSettingsInput, actor: RicherActor) {
+    const current = this.ownEntities.get(id)
+    if (!current) throw new HttpError(404, '自有主体不存在')
+    const status = input.status ?? current.status
+    if (!['active', 'inactive'].includes(status)) throw new HttpError(400, '自有主体状态无效')
+    if (status === 'inactive' && [...this.legalContracts.values()].some((contract) => contract.ownEntityId === id && contract.status === 'effective')) throw new HttpError(409, '自有主体仍被生效合同作为抬头使用，不能停用')
+    const entity = { ...current, status, updatedAt: new Date().toISOString() }
+    this.ownEntities.set(id, entity)
+    this.auditEvent('own_entity.updated', 'own_entity', id, actor)
+    return entity
+  }
   async deleteOwnEntity(id: string, actor: RicherActor) {
     if (!this.ownEntities.has(id)) throw new HttpError(404, '自有主体不存在')
     if ([...this.legalContracts.values()].some((contract) => contract.ownEntityId === id || contract.revisions.some((revision) => revision.ownEntityId === id))) throw new HttpError(409, '自有主体已有合同引用，不能删除')
@@ -670,6 +700,19 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     const product = this.buildProduct(id, current.code, input, current.createdAt)
     this.products.set(id, product)
     for (const [dealId, deal] of this.deals) if (deal.productId === id) this.deals.set(dealId, { ...deal, productName: product.name, updatedAt: new Date().toISOString() })
+    this.auditEvent('product.updated', 'product', id, actor)
+    return product
+  }
+  async updateProductBusinessSettings(id: string, input: ProductBusinessSettingsInput, actor: RicherActor) {
+    const current = this.products.get(id)
+    if (!current) throw new HttpError(404, '产品不存在')
+    const categoryId = input.categoryId ?? current.categoryId
+    const category = this.categories.get(categoryId)
+    if (!category || category.status !== 'active') throw new HttpError(400, '请选择有效品类')
+    const status = input.status ?? current.status
+    if (!['active', 'inactive'].includes(status)) throw new HttpError(400, '产品状态无效')
+    const product = { ...current, categoryId, status, updatedAt: new Date().toISOString() }
+    this.products.set(id, product)
     this.auditEvent('product.updated', 'product', id, actor)
     return product
   }
@@ -736,6 +779,32 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     if ([...referencedRoles].some((role) => !roles.includes(role))) throw new HttpError(409, '已被业务引用的单位角色不能移除')
     if (input.status === 'inactive' && ([...this.deals.values()].some((deal) => deal.status === 'active' && (deal.customerPartyId === id || deal.terms.some((terms) => terms.purchasePartyId === id || terms.salePartyId === id))) || [...this.legalContracts.values()].some((contract) => contract.partyId === id && contract.status === 'effective'))) throw new HttpError(409, '存在进行中业务或生效合同，不能停用该单位')
     Object.assign(party, { name, taxId: input.taxId?.trim() || null, customerGroupId: customerGroup?.id ?? null, customerGroupName: customerGroup?.name ?? null, roles, contactName: input.contactName?.trim() || null, contactPhone: input.contactPhone?.trim() || null, status: input.status, updatedAt: new Date().toISOString() })
+    this.auditEvent('party.updated', 'party', party.id, actor)
+    return party
+  }
+  async updatePartyBusinessSettings(id: string, input: PartyBusinessSettingsInput, actor: RicherActor) {
+    const party = this.parties.get(id)
+    if (!party) throw new HttpError(404, '往来单位不存在')
+    const roles = input.roles ?? party.roles
+    if (!roles.length || roles.some((role) => !['customer', 'supplier', 'carrier'].includes(role))) throw new HttpError(400, '至少选择一个有效往来单位角色')
+    const customerGroupId = input.customerGroupId === undefined ? party.customerGroupId : input.customerGroupId
+    const customerGroup = customerGroupId ? this.customerGroups.get(customerGroupId) : undefined
+    if (roles.includes('customer') && (!customerGroup || customerGroup.status !== 'active')) throw new HttpError(400, '客户往来单位必须归属启用的客户集团')
+    if (!roles.includes('customer') && customerGroupId) throw new HttpError(400, '只有客户往来单位可以归属客户集团')
+    if (party.customerGroupId && party.customerGroupId !== customerGroup?.id && [...this.legalContracts.values()].some((contract) => contract.direction === 'sale' && contract.partyId === id)) throw new HttpError(409, '该往来单位已有销售合同，不能更换客户集团')
+    const referencedRoles = new Set<PartyRole>()
+    for (const deal of this.deals.values()) for (const terms of deal.terms) {
+      if (terms.purchasePartyId === id) referencedRoles.add('supplier')
+      if (terms.salePartyId === id) referencedRoles.add('customer')
+    }
+    if ([...this.deals.values()].some(deal => deal.customerPartyId === id)) referencedRoles.add('customer')
+    if ([...this.customerTitles.values()].some((title) => title.customerPartyId === id)) referencedRoles.add('customer')
+    if ([...this.freight.values()].some((row) => row.carrierPartyId === id)) referencedRoles.add('carrier')
+    if ([...referencedRoles].some((role) => !roles.includes(role))) throw new HttpError(409, '已被业务引用的单位角色不能移除')
+    const status = input.status ?? party.status
+    if (!['active', 'inactive'].includes(status)) throw new HttpError(400, '往来单位状态无效')
+    if (status === 'inactive' && ([...this.deals.values()].some((deal) => deal.status === 'active' && (deal.customerPartyId === id || deal.terms.some((terms) => terms.purchasePartyId === id || terms.salePartyId === id))) || [...this.legalContracts.values()].some((contract) => contract.partyId === id && contract.status === 'effective'))) throw new HttpError(409, '存在进行中业务或生效合同，不能停用该单位')
+    Object.assign(party, { customerGroupId: customerGroup?.id ?? null, customerGroupName: customerGroup?.name ?? null, roles: [...new Set(roles)], contactName: input.contactName === undefined ? party.contactName : input.contactName, contactPhone: input.contactPhone === undefined ? party.contactPhone : input.contactPhone, status, updatedAt: new Date().toISOString() })
     this.auditEvent('party.updated', 'party', party.id, actor)
     return party
   }

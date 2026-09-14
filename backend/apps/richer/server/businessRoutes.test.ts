@@ -83,11 +83,11 @@ describe('Richer first vertical business slice', () => {
 
   async function createDeal(includeLegacyFields = false) {
     const app = appFor(admin)
-    const supplier = (await request(app).post('/api/parties').send({ name: '上游公司', taxId: 'SUP-1', roles: ['supplier'] }).expect(201)).body.party
-    const customerGroup = (await request(app).post('/api/customer-groups').send({ name: '下游集团' }).expect(201)).body.customerGroup
+    const supplier = await repository.createParty({ name: '上游公司', taxId: 'SUP-1', roles: ['supplier'] }, admin)
+    const customerGroup = await repository.createCustomerGroup({ name: '下游集团' }, admin)
     const businessPortfolio = (await request(app).post('/api/business-portfolios').send({ customerGroupId: customerGroup.id, name: '常规业务组' }).expect(201)).body.businessPortfolio
-    const customer = (await request(app).post('/api/parties').send({ name: '下游公司', taxId: 'CUS-1', customerGroupId: customerGroup.id, roles: ['customer'] }).expect(201)).body.party
-    const carrier = (await request(app).post('/api/parties').send({ name: '物流公司', taxId: 'CAR-1', roles: ['carrier'] }).expect(201)).body.party
+    const customer = await repository.createParty({ name: '下游公司', taxId: 'CUS-1', customerGroupId: customerGroup.id, roles: ['customer'] }, admin)
+    const carrier = await repository.createParty({ name: '物流公司', taxId: 'CAR-1', roles: ['carrier'] }, admin)
     const deal = (await request(app).post('/api/trade-deals').send({ productId, businessPortfolioId: businessPortfolio.id, customerGroupId: customerGroup.id, ownerAuthUserId: sales.authUserId, ...(includeLegacyFields ? { currency: 'CNY', committedQuantity: '100.000', executionStartDate: '2026-08-01', executionEndDate: '2026-09-30', terms: { taxBasis: 'tax_inclusive' } } : {}) }).expect(201)).body.tradeDeal
     const common = { dealId: deal.id, contractStructure: 'complete' as const, ownEntityId, currency: 'CNY', quantity: '100.000', quantityUnit: '吨', taxBasis: 'tax_inclusive', paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-09-30' }
     const purchaseContract = (await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'PO-BASE', unitPrice: '80', taxRate: '9', priceBasis: 'ex_works' }).expect(201)).body.legalContract
@@ -221,13 +221,13 @@ describe('Richer first vertical business slice', () => {
     await request(appFor(admin)).post('/api/trade-deals').send({ productId, businessPortfolioId: businessPortfolio.id, ownerAuthUserId: sales.authUserId }).expect(400, { message: '请选择启用的业务组' })
     await request(appFor(sales)).patch(`/api/trade-deals/${deal.id}`).send({ businessPortfolioId: businessPortfolio.id }).expect(409, { message: '归档业务组不能接收业务' })
 
-    const otherGroup = (await request(appFor(admin)).post('/api/customer-groups').send({ name: '跨集团测试' }).expect(201)).body.customerGroup
+    const otherGroup = await repository.createCustomerGroup({ name: '跨集团测试' }, admin)
     const otherPortfolio = (await request(appFor(admin)).post('/api/business-portfolios').send({ customerGroupId: otherGroup.id, name: '同集团第二业务组' }).expect(201)).body.businessPortfolio
     await request(appFor(sales)).patch(`/api/trade-deals/${deal.id}`).send({ businessPortfolioId: otherPortfolio.id }).expect(409, { message: '业务只能移动到同一客户集团的业务组' })
     await request(appFor(admin)).post('/api/business-portfolios').send({ customerGroupId: customerGroup.id, name: second.name }).expect(409, { message: '该客户集团下业务组名称已存在' })
-    await request(appFor(finance)).patch(`/api/customer-groups/${otherGroup.id}`).send({ name: otherGroup.name, status: 'inactive' }).expect(409, { message: '客户集团仍有关联的启用往来单位、启用业务组或进行中业务，不能停用' })
+    await request(appFor(finance)).patch(`/api/customer-groups/${otherGroup.id}/business-settings`).send({ status: 'inactive' }).expect(409, { message: '客户集团仍有关联的启用往来单位、启用业务组或进行中业务，不能停用' })
     await request(appFor(finance)).patch(`/api/business-portfolios/${otherPortfolio.id}`).send({ name: otherPortfolio.name, status: 'archived' }).expect(200)
-    await request(appFor(finance)).patch(`/api/customer-groups/${otherGroup.id}`).send({ name: otherGroup.name, status: 'inactive' }).expect(200)
+    await request(appFor(finance)).patch(`/api/customer-groups/${otherGroup.id}/business-settings`).send({ status: 'inactive' }).expect(200)
     await request(appFor(finance)).patch(`/api/business-portfolios/${otherPortfolio.id}`).send({ name: otherPortfolio.name, status: 'active' }).expect(409, { message: '停用客户集团下的业务组不能启用' })
     await request(appFor(finance)).delete(`/api/business-portfolios/${second.id}`).expect(409, { message: '业务组已有业务引用，不能删除' })
     const emptyPortfolio = (await request(appFor(admin)).post('/api/business-portfolios').send({ customerGroupId: customerGroup.id, name: '可删除空业务组' }).expect(201)).body.businessPortfolio
@@ -254,8 +254,8 @@ describe('Richer first vertical business slice', () => {
 
   it('exposes guarded active-business editing and preserves the customer-bound contract identity', async () => {
     const { deal, customer, common, businessPortfolio } = await createDeal()
-    const otherGroup = (await request(appFor(admin)).post('/api/customer-groups').send({ name: '其他集团' }).expect(201)).body.customerGroup
-    const otherCustomer = (await request(appFor(admin)).post('/api/parties').send({ name: '其他客户', customerGroupId: otherGroup.id, roles: ['customer'] }).expect(201)).body.party
+    const otherGroup = await repository.createCustomerGroup({ name: '其他集团' }, admin)
+    const otherCustomer = await repository.createParty({ name: '其他客户', customerGroupId: otherGroup.id, roles: ['customer'] }, admin)
     await request(appFor(sales)).patch(`/api/trade-deals/${deal.id}`).send({ customerGroupId: otherGroup.id }).expect(400)
     await request(appFor(sales)).patch(`/api/trade-deals/${deal.id}`).send({ ownerAuthUserId: otherSales.authUserId }).expect(403)
     await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: otherCustomer.id, contractNumber: 'SO-WRONG', unitPrice: '100', taxRate: '13', priceBasis: 'delivered' }).expect(400, { message: '销售合同往来单位必须属于业务客户集团' })
@@ -341,10 +341,11 @@ describe('Richer first vertical business slice', () => {
       viewAudit: false,
     })
     await request(appFor(dealOnlySales)).get('/api/parties').expect(200)
+    const party = await repository.createParty({ name: '权限测试供应商', roles: ['supplier'] }, admin)
     await request(appFor(dealOnlySales))
-      .post('/api/parties')
-      .send({ name: '越权供应商', roles: ['supplier'] })
-      .expect(403, { message: '没有 Richer 往来单位新增权限' })
+      .patch(`/api/parties/${party.id}/business-settings`)
+      .send({ contactName: '越权联系人' })
+      .expect(403, { message: '没有 Richer 基础资料维护权限' })
     await request(appFor(dealOnlySales)).get('/api/profiles').expect(403)
     await request(appFor(dealOnlySales)).get('/api/audit').expect(403)
 
@@ -495,7 +496,7 @@ describe('Richer first vertical business slice', () => {
 
   it('closes the Party and contract lifecycle through guarded routes', async () => {
     const { customer, common } = await createDeal(); const salesApp = appFor(sales)
-    const updated = (await request(appFor(finance)).patch(`/api/parties/${customer.id}`).send({ name: customer.name, customerGroupId: customer.customerGroupId, roles: ['customer', 'supplier'], status: 'active', contactName: '采购联系人' }).expect(200)).body.party
+    const updated = (await request(appFor(finance)).patch(`/api/parties/${customer.id}/business-settings`).send({ roles: ['customer', 'supplier'], contactName: '采购联系人' }).expect(200)).body.party
     expect(updated.roles).toEqual(expect.arrayContaining(['customer', 'supplier']))
     const contract = (await request(salesApp).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: customer.id, contractNumber: 'SO-LIFE', unitPrice: '100', taxRate: '13', priceBasis: 'delivered', effectiveDate: '2026-08-01', expiryDate: '2027-08-01' }).expect(201)).body.legalContract
     await request(appFor(finance)).post(`/api/legal-contracts/${contract.id}/activate`).expect(409, { message: '启用前必须上传合同主件' })
@@ -519,10 +520,13 @@ describe('Richer first vertical business slice', () => {
     expect(storage.files.size).toBe(2)
   })
 
-  it('manages customer groups, customer parties, own entities, categories, and products through guarded master-data routes', async () => {
+  it('keeps Folio-managed data read-only while retaining local business settings and categories', async () => {
     const app = appFor(finance)
-    const group = (await request(app).post('/api/customer-groups').send({ name: '抬头测试客户集团' }).expect(201)).body.customerGroup
-    const customer = (await request(app).post('/api/parties').send({ name: '抬头测试客户上海公司', taxId: 'TITLE-ROUTE-1', customerGroupId: group.id, roles: ['customer'] }).expect(201)).body.party
+    const group = await repository.createCustomerGroup({ name: '抬头测试客户集团' }, admin)
+    const customer = await repository.createParty({ name: '抬头测试客户上海公司', taxId: 'TITLE-ROUTE-1', customerGroupId: group.id, roles: ['customer'] }, admin)
+    const category = await repository.createCategory('精矿', admin)
+    const entity = await repository.createOwnEntity({ name: '上海自有贸易有限公司', shortName: '上海自营', taxId: '91310000TEST' }, admin)
+    const product = await repository.createProduct({ name: '标准铜精矿', categoryId: category.id, specification: 'Cu 25%' }, admin)
     const customerTitle = await repository.createCustomerTitle({ customerPartyId: customer.id, name: '抬头测试客户上海公司', taxId: '91310000TITLE-ROUTE' }, admin)
     await request(appFor(sales)).get('/api/customer-titles').expect(403, { message: '没有 Richer 基础资料维护权限' })
     await request(appFor(sales)).delete(`/api/customer-titles/${customerTitle.id}`).expect(403, { message: '没有 Richer 基础资料维护权限' })
@@ -531,35 +535,55 @@ describe('Richer first vertical business slice', () => {
     await request(app).delete(`/api/customer-titles/${customerTitle.id}`).expect(404, { message: '客户抬头不存在' })
     expect((await request(app).get('/api/customer-groups').expect(200)).body.customerGroups).toContainEqual(expect.objectContaining({ id: group.id }))
     expect((await request(app).get('/api/parties').expect(200)).body.parties).toContainEqual(expect.objectContaining({ id: customer.id, customerGroupId: group.id }))
-    await request(app).patch(`/api/parties/${customer.id}`).send({ name: '抬头测试客户华东公司', taxId: 'TITLE-ROUTE-1', customerGroupId: group.id, roles: ['customer'], status: 'active' }).expect(200)
-    const category = (await request(app).post('/api/categories').send({ name: '精矿' }).expect(201)).body.category
-    const entity = (await request(app).post('/api/own-entities').send({ name: '上海自有贸易有限公司', shortName: '上海自营', taxId: '91310000TEST' }).expect(201)).body.ownEntity
-    await request(app).post('/api/products').send({ code: 'CU-001', name: '手工编号产品', categoryId: category.id }).expect(400, { message: '产品编号由系统自动生成，不能手动填写或修改' })
-    await request(app).post('/api/products').send({ name: '旧版单位产品', categoryId: category.id, unit: '吨' }).expect(400, { message: '产品不再维护计量单位，请在合同中填写' })
-    const product = (await request(app).post('/api/products').send({ name: '标准铜精矿', categoryId: category.id, specification: 'Cu 25%' }).expect(201)).body.product
+    await request(app).post('/api/parties').send({ name: '仅 Folio 新增单位', roles: ['supplier'] }).expect(409, { message: '共同资料已由 Folio 维护，请先在资料中心新增，再配置 Richer 业务资料' })
+    await request(app).patch(`/api/parties/${customer.id}`).send({ name: '仅 Folio 修改单位' }).expect(409, { message: '共同资料已由 Folio 维护，请在资料中心修改' })
+    await request(app).delete(`/api/parties/${customer.id}`).expect(409, { message: '共同资料已由 Folio 维护，不能在 Richer 删除' })
+    expect((await request(app).patch(`/api/parties/${customer.id}/business-settings`).send({ roles: ['customer', 'supplier'], contactName: '采购联系人' }).expect(200)).body.party).toMatchObject({ id: customer.id, name: customer.name, taxId: customer.taxId, roles: ['customer', 'supplier'], contactName: '采购联系人' })
     expect(product.code).toMatch(/^PRD-\d{6}$/)
     expect((await request(app).get('/api/own-entities').expect(200)).body.ownEntities).toContainEqual(expect.objectContaining({ id: entity.id, shortName: '上海自营' }))
     expect((await request(app).get('/api/products').expect(200)).body.products).toEqual(expect.arrayContaining([expect.not.objectContaining({ unit: expect.anything() })]))
-    await request(app).patch(`/api/products/${product.id}`).send({ code: 'CU-002', name: '标准铜精矿', categoryId: category.id, specification: 'Cu 26%', status: 'active' }).expect(400, { message: '产品编号由系统自动生成，不能手动填写或修改' })
-    await request(app).patch(`/api/products/${product.id}`).send({ name: '标准铜精矿', categoryId: category.id, specification: 'Cu 26%', unit: '吨', status: 'active' }).expect(400, { message: '产品不再维护计量单位，请在合同中填写' })
-    expect((await request(app).patch(`/api/products/${product.id}`).send({ name: '标准铜精矿', categoryId: category.id, specification: 'Cu 26%', status: 'active' }).expect(200)).body.product.code).toBe(product.code)
-    await request(app).patch(`/api/own-entities/${entity.id}`).send({ name: '上海自有贸易有限公司', shortName: '上海主体', taxId: '91310000TEST', status: 'inactive' }).expect(200)
-    const salesGroup = (await request(appFor(sales)).post('/api/customer-groups').send({ name: '销售新增客户集团' }).expect(201)).body.customerGroup
-    const salesCustomer = (await request(appFor(sales)).post('/api/parties').send({ name: '销售新增客户', customerGroupId: salesGroup.id, roles: ['customer'] }).expect(201)).body.party
-    const salesSupplier = (await request(appFor(sales)).post('/api/parties').send({ name: '销售新增供应商', roles: ['supplier'] }).expect(201)).body.party
-    expect(salesSupplier).toMatchObject({ name: '销售新增供应商', roles: ['supplier'] })
-    await request(appFor(sales)).post('/api/parties').send({ name: '销售无权新增多角色单位', roles: ['customer', 'supplier'] }).expect(403, { message: '普通用户只能新增单一角色的往来单位' })
-    const salesProduct = (await request(appFor(sales)).post('/api/products').send({ name: '销售新增产品', categoryId: category.id }).expect(201)).body.product
-    await request(appFor(sales)).patch(`/api/products/${salesProduct.id}`).send({ name: '销售尝试修改产品', categoryId: category.id, status: 'active' }).expect(403)
-    await request(appFor(sales)).delete(`/api/products/${product.id}`).expect(403)
-    await request(app).delete(`/api/products/${salesProduct.id}`).expect(204)
-    await request(app).delete(`/api/products/${product.id}`).expect(204)
-    await request(app).delete(`/api/categories/${category.id}`).expect(204)
-    await request(app).delete(`/api/own-entities/${entity.id}`).expect(204)
-    await request(app).delete(`/api/parties/${salesCustomer.id}`).expect(204)
-    await request(app).delete(`/api/customer-groups/${salesGroup.id}`).expect(204)
-    await request(app).delete(`/api/parties/${customer.id}`).expect(204)
-    await request(app).delete(`/api/customer-groups/${group.id}`).expect(204)
+    await request(app).post('/api/customer-groups').send({ name: '仅 Folio 新建客户集团' }).expect(409, { message: '共同资料已由 Folio 维护，请先在资料中心新增，再配置 Richer 业务资料' })
+    await request(app).post('/api/own-entities').send({ name: '仅 Folio 新建主体' }).expect(409, { message: '共同资料已由 Folio 维护，请先在资料中心新增，再配置 Richer 业务资料' })
+    await request(app).post('/api/products').send({ name: '仅 Folio 新建产品', categoryId: category.id }).expect(409, { message: '共同资料已由 Folio 维护，请先在资料中心新增，再配置 Richer 业务资料' })
+    expect((await request(app).patch(`/api/products/${product.id}/business-settings`).send({ status: 'inactive' }).expect(200)).body.product).toMatchObject({ id: product.id, name: product.name, specification: product.specification, status: 'inactive' })
+    expect((await request(app).patch(`/api/own-entities/${entity.id}/business-settings`).send({ status: 'inactive' }).expect(200)).body.ownEntity).toMatchObject({ id: entity.id, name: entity.name, shortName: entity.shortName, taxId: entity.taxId, status: 'inactive' })
+    await request(app).delete(`/api/categories/${category.id}`).expect(409, { message: '品类已有产品或业务引用，不能删除' })
+  })
+
+  it('allows an unreferenced customer to become supplier-only and clear its customer group', async () => {
+    const group = await repository.createCustomerGroup({ name: '可解除客户集团' }, admin)
+    const party = await repository.createParty({ name: '可转换往来单位', taxId: 'PARTY-CLEAR-1', customerGroupId: group.id, roles: ['customer'] }, admin)
+
+    const response = await request(appFor(finance))
+      .patch(`/api/parties/${party.id}/business-settings`)
+      .send({ roles: ['supplier'], customerGroupId: null })
+      .expect(200)
+
+    expect(response.body.party).toMatchObject({
+      id: party.id,
+      name: party.name,
+      taxId: party.taxId,
+      roles: ['supplier'],
+      customerGroupId: null,
+      customerGroupName: null,
+    })
+  })
+
+  it('clears local party contact details without changing Folio identity fields', async () => {
+    const party = await repository.createParty({ name: '可清空联系人单位', taxId: 'PARTY-CONTACT-CLEAR-1', roles: ['supplier'], contactName: '原联系人', contactPhone: '13800000000' }, admin)
+
+    const response = await request(appFor(finance))
+      .patch(`/api/parties/${party.id}/business-settings`)
+      .send({ contactName: null, contactPhone: '' })
+      .expect(200)
+
+    expect(response.body.party).toMatchObject({
+      id: party.id,
+      name: party.name,
+      taxId: party.taxId,
+      contactName: null,
+      contactPhone: null,
+    })
   })
 
   it('requires PassAuth for every public business route', async () => {

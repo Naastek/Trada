@@ -45,7 +45,7 @@ it('protects bound party names while preserving local roles and contacts through
     await request(server).put(url).set('x-folio-service-token', 'synthetic-folio-service-token').send({ ...payload, expected: { name: 'stale' } }).expect(409)
     await request(server).put(url).set('x-folio-service-token', 'synthetic-folio-service-token').send(payload).expect(200)
     await request(server).patch(`/api/parties/${party.id}`).send({ name: '绕过 Folio', roles: ['supplier'], contactName: '新联系人', status: 'active' }).expect(409)
-    await request(server).patch(`/api/parties/${party.id}`).send({ name: 'QA供应商新名', roles: ['supplier'], contactName: '新联系人', status: 'active' }).expect(200)
+    await request(server).patch(`/api/parties/${party.id}/business-settings`).send({ roles: ['supplier'], contactName: '新联系人', status: 'active' }).expect(200)
     expect((await repository.listParties(actor)).find((row) => row.id === party.id)).toMatchObject({ name: 'QA供应商新名', roles: ['supplier'], contactName: '新联系人' })
     expect(audit).toHaveLength(1)
     expect(audit[0]?.[4]).toBe(party.id)

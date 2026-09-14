@@ -24,6 +24,14 @@ For local full-stack development from the repo root:
 npm run dev:stoka
 ```
 
+## Folio common-master integration
+
+When `FOLIO_SERVICE_TOKEN` is configured, local development defaults `FOLIO_API_BASE_URL` to `http://127.0.0.1:8797`. Docker and production must set `FOLIO_API_BASE_URL` explicitly to an HTTPS, host-gateway, or private-network Folio address; do not use a container-local loopback address. The service token is dedicated to Folio and is not a PassAuth credential.
+
+Products, customers, and warehouses are created and named only through Folio. Stoka rejects their old `POST`, common-field `PATCH`, and `DELETE` endpoints with 409. `POST /api/folio-bindings` creates a pending local identity from an existing Folio ID and activates it only after Folio records the exact source receipt. Pending or Folio-archived sources cannot be selected for new business.
+
+Stoka-only settings remain available with `config.master_data.write`: `PATCH /api/products/:id/business-settings` permits only `productFamily`, `specificationNotes`, `shelfLifeDays`, and `minProductionQty`; `PATCH /api/warehouses/:id/business-settings` permits only `portName` and `warehouseType`. Product-customer relations remain Stoka business configuration. These writes retain Stoka audit records.
+
 ## Production static files
 
 The production container contains the Stoka API and migrations only. The release controller builds Stoka Web once on the host, keeps the active files in the `live` child of a dedicated stable host directory, and passes that parent as `STOKA_STATIC_PARENT` to Docker Compose. Compose mounts the parent read-only at `/app/frontend-static`; the API serves `/app/frontend-static/live` through the existing Stoka routes.
@@ -134,3 +142,5 @@ The fixture has two customers sharing one warehouse and 10kg/box SKU, with separ
 Add `--verify` to the API command for the fixture's HTTP permission and forecast-reader checks. This starts only temporary test listeners. The independent hand-calculated regression is `tests/integration/planPackageForecast.test.ts`. Stop these two task-owned processes with Ctrl+C to clean up; the API discards all in-memory data, and restarting restores the original examples without accumulating records.
 
 New user-facing messages are limited to blocking invalid package data and failed preview reads; they appear only in the relevant error state. No permanent explanatory text or production seed was added to the business pages.
+
+Production Docker consumers use `FOLIO_API_BASE_URL=http://host.docker.internal/trada/folio`. Nginx restricts `/trada/folio/internal/consumers/` to loopback and the Docker private network, and Folio additionally validates each application's dedicated service token. Public requests are denied.

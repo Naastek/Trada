@@ -80,6 +80,37 @@ function storedResolutionAudit(sqlitePath: string) {
 }
 
 describe('Folio application projections', () => {
+  it('projects missing-record archival and restoration without rewriting source fields', async () => {
+    const fetcher = vi.fn<typeof fetch>(async (url, init) => {
+      if (String(url).endsWith('/availability')) {
+        const body = JSON.parse(String(init?.body))
+        return new Response(JSON.stringify({ app: 'formdesk', collection: 'customers', sourceId: 'source-1', availability: body.availability }))
+      }
+      return response({ name: '旧名', shortName: '' })
+    })
+    const f = setup(fetcher)
+    f.service.registerBaseline(f.baseline)
+    f.repository.markSyncStatus(f.record.id, { status: 'missing' })
+    const missing = f.repository.getRecord('groups', f.record.id)
+    f.repository.archiveMissingRecord({ id: missing.id, expectedVersion: missing.version, actorAuthUserId: 'admin' })
+    expect(await f.service.run()).toMatchObject({ status: 'succeeded' })
+    expect(fetcher.mock.calls).toHaveLength(1)
+    expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toMatchObject({ availability: 'archived', fieldRecords: { name: f.record.id } })
+    const archived = f.repository.getSyncRecord('groups', f.record.id)
+    f.repository.upsertSyncRecord({ kind: 'groups', id: archived.id, externalId: archived.externalId!, fields: archived.fields, baseline: archived.fields, expectedVersion: archived.version, actorAuthUserId: 'system:feishu' })
+    expect(await f.service.run()).toMatchObject({ status: 'succeeded' })
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/availability')).map(([, init]) => JSON.parse(String(init?.body)).availability)).toEqual(['archived', 'available'])
+  })
+
+  it('propagates explicit deactivation and does not claim success after an invalid availability receipt', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ app: 'wrong' })))
+    const f = setup(fetcher)
+    f.service.registerBaseline(f.baseline)
+    f.repository.updateRecord({ kind: 'groups', id: f.record.id, expectedVersion: f.record.version, fields: normalizeFields('groups', { 集团名称: '旧名', 资料状态: '停用' }), actorAuthUserId: 'admin', confirmDeactivate: true })
+    expect(await f.service.run()).toMatchObject({ status: 'failed', errors: 1 })
+    expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body)).availability).toBe('archived')
+    expect(storedBaseline(f.sqlitePath).name).toBe('旧名')
+  })
   it('initializes once and patches only a bound changed field after compare-and-swap', async () => {
     let remote = '旧名'; const writes: Array<Record<string, unknown>> = []
     const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
@@ -361,6 +392,26 @@ describe('Folio application projections', () => {
     expect(await running).toMatchObject({ status: 'failed', errors: 1 })
     expect(fetcher.mock.calls.every(([, init]) => init?.method !== 'PUT')).toBe(true)
     expect(storedBaseline(fixture.sqlitePath).name).toBe('旧名')
+  })
+
+  it('runs a fresh projection after an in-flight read when local fields change', async () => {
+    let release!: () => void; let entered!: () => void; let first = true; let remote = '旧名'
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const sawRead = new Promise<void>((resolve) => { entered = resolve })
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (first) { first = false; entered(); await gate }
+      if (init?.method === 'PUT') remote = JSON.parse(String(init.body)).fields.name
+      return response({ name: remote, shortName: '' })
+    })
+    const fixture = setup(fetcher); fixture.service.registerBaseline(fixture.baseline)
+    edit(fixture, '第一版')
+    const running = fixture.service.run(); await sawRead
+    edit(fixture, '第二版')
+    const queued = fixture.service.runAfterChanges(); release()
+    expect(await running).toMatchObject({ status: 'failed', errors: 1 })
+    expect(await queued).toMatchObject({ status: 'succeeded', updated: 1 })
+    expect(remote).toBe('第二版')
+    expect(storedBaseline(fixture.sqlitePath).name).toBe('第二版')
   })
 
   it('keeps a migrated generated specification out of its source until a local packaging edit', async () => {

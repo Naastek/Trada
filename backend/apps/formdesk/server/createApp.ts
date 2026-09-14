@@ -17,15 +17,18 @@ import { applyAutomaticSigningLayers } from '../shared/signingLayers.js'
 import type {
   CreateRecordInputMap,
   AssignableUserAccount,
+  CustomerSettingsInput,
   ExportDocumentInput,
   ExportDocumentSide,
   MasterDataSet,
   MasterDataResourceName,
   MasterDataVisibilityResource,
+  ProductSettingsInput,
   ResolvedDeliveryDocument,
   SigningPresetInput,
   UpdateRecordInputMap,
   UserRecord,
+  WarehouseSettingsInput,
 } from '../shared/types.js'
 import { HttpError } from './httpError.js'
 import { renderDocumentPdf } from './documentPdfRenderer.js'
@@ -36,6 +39,7 @@ import { createBootstrapEtag } from './bootstrapCache.js'
 import type { FormDeskPermissionKey } from './formdeskPermissions.js'
 import { createModuleAdminRoutes } from './moduleAdminRoutes.js'
 import { createFolioProjectionRoutes } from './folioProjectionRoutes.js'
+import { createFolioConsumerRoutes } from './folioConsumerRoutes.js'
 import { createFolioManagedSourceGuard } from './folioManagedSources.js'
 
 type AuthenticatedRequest = express.Request & {
@@ -55,6 +59,8 @@ export interface CreateAppOptions {
   platformSessionCookieName?: string
   internalPlatformToken?: string
   folioServiceToken?: string
+  folioApiBaseUrl?: string
+  folioFetch?: typeof fetch
   folioManagedSourcesPath?: string
   verifyPlatformAccess?: VerifyPlatformModuleAccess
   listAssignableUsers?: () => Promise<AssignableUserAccount[]>
@@ -199,6 +205,21 @@ function visibilityResourceValue(value: string): MasterDataVisibilityResource {
     return value
   }
   throw new HttpError(404, '资料可见范围不存在')
+}
+
+function isFolioManagedMasterDataResource(resource: MasterDataResourceName): boolean {
+  return resource !== 'contracts'
+}
+
+function retiredMasterDataWriteError(): HttpError {
+  return new HttpError(410, '共同资料已迁移至 Folio，请在资料中心维护')
+}
+
+function favoriteValue(value: unknown): boolean {
+  if (typeof value !== 'boolean') {
+    throw new HttpError(400, '常用产品设置无效')
+  }
+  return value
 }
 
 function buildBootstrapForUsers(
@@ -591,6 +612,25 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     next()
   })
 
+  app.use('/api', createFolioConsumerRoutes(repository, {
+    baseUrl: options.folioApiBaseUrl, token: options.folioServiceToken, fetcher: options.folioFetch,
+    async authorize(request, resource, write) {
+      const actor = request as AuthenticatedRequest
+      const user = requirePermissions(repository, actor, [masterDataPermissionKeys[resource].page, write ? masterDataPermissionKeys[resource].write : masterDataPermissionKeys[resource].read], { mutable: write })
+      const sessionToken = parseCookies(request.headers.cookie)[platformSessionCookieName]
+      if (!verifyPlatformAccess || !sessionToken) throw new HttpError(403, '请先开通 Folio 访问权限')
+      try {
+        const access = await verifyPlatformAccess({ moduleKey: 'folio', sessionToken })
+        if (actor.platformAccess?.accountId !== access.accountId) throw new HttpError(403, 'Folio 登录身份不一致')
+      } catch (error) {
+        if (error instanceof HttpError) throw error
+        const normalized = normalizePlatformModuleAccessError(error)
+        throw new HttpError(normalized.status, normalized.status === 403 ? '请先开通 Folio 访问权限' : normalized.message)
+      }
+      return repositoryUserForRequest(user)
+    },
+  }))
+
   app.get('/api/auth/switch-token', (request, response) => {
     const target = request.query.target
 
@@ -682,6 +722,63 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     response.json(repository.setCustomerAssignedUsers(request.params.customerId, userIdsValue(payload.userIds), eligibleAccounts))
   })
 
+  app.put('/api/product-preferences/:productId', (request, response) => {
+    const user = requirePermissions(
+      repository,
+      request as AuthenticatedRequest,
+      ['formdesk.page.products', 'formdesk.masterData.products.read'],
+      { mutable: true },
+    )
+    const payload = isPlainObject(request.body) ? request.body : {}
+    const productId = request.params.productId
+    if (!repository.listRecords('products', repositoryUserForRequest(user)).some((product) => product.id === productId)) {
+      throw new HttpError(404, '产品不存在')
+    }
+    response.json({ favoriteProductIds: repository.setUserFavoriteProduct(user.id, productId, favoriteValue(payload.favorite)) })
+  })
+
+  app.put('/api/customer-settings/:id', (request, response) => {
+    const user = requirePermissions(
+      repository,
+      request as AuthenticatedRequest,
+      ['formdesk.page.customers', 'formdesk.customerSettings.write'],
+      { mutable: true },
+    )
+    response.json(repository.updateCustomerSettings(
+      request.params.id,
+      request.body as CustomerSettingsInput,
+      repositoryUserForRequest(user),
+    ))
+  })
+
+  app.put('/api/product-settings/:id', (request, response) => {
+    const user = requirePermissions(
+      repository,
+      request as AuthenticatedRequest,
+      ['formdesk.page.products', 'formdesk.productSettings.write'],
+      { mutable: true },
+    )
+    response.json(repository.updateProductSettings(
+      request.params.id,
+      request.body as ProductSettingsInput,
+      repositoryUserForRequest(user),
+    ))
+  })
+
+  app.put('/api/warehouse-settings/:id', (request, response) => {
+    const user = requirePermissions(
+      repository,
+      request as AuthenticatedRequest,
+      ['formdesk.page.warehouses', 'formdesk.warehouseSettings.write'],
+      { mutable: true },
+    )
+    response.json(repository.updateWarehouseSettings(
+      request.params.id,
+      request.body as WarehouseSettingsInput,
+      repositoryUserForRequest(user),
+    ))
+  })
+
   app.get('/api/master-data-visibility/:resource', async (request, response) => {
     const resource = visibilityResourceValue(request.params.resource)
     requirePermissions(
@@ -721,6 +818,9 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     try {
       if (request.method === 'PUT' || request.method === 'DELETE') {
         const resource = extractResource(String(request.params.resource))
+        if (isFolioManagedMasterDataResource(resource)) {
+          throw retiredMasterDataWriteError()
+        }
         requirePermissions(repository, request as AuthenticatedRequest, [masterDataPermissionKeys[resource].page, masterDataPermissionKeys[resource].write], { mutable: true })
       }
       next()
@@ -742,6 +842,9 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   app.post('/api/master-data/:resource', (request, response) => {
     const authRequest = request as AuthenticatedRequest
     const resource = extractResource(request.params.resource)
+    if (isFolioManagedMasterDataResource(resource)) {
+      throw retiredMasterDataWriteError()
+    }
     const currentUser = requirePermissions(
       repository,
       authRequest,
@@ -756,6 +859,9 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   app.put('/api/master-data/:resource/:id', (request, response) => {
     const authRequest = request as AuthenticatedRequest
     const resource = extractResource(request.params.resource)
+    if (isFolioManagedMasterDataResource(resource)) {
+      throw retiredMasterDataWriteError()
+    }
     const currentUser = requirePermissions(
       repository,
       authRequest,
@@ -772,6 +878,9 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   app.delete('/api/master-data/:resource/:id', (request, response) => {
     const authRequest = request as AuthenticatedRequest
     const resource = extractResource(request.params.resource)
+    if (isFolioManagedMasterDataResource(resource)) {
+      throw retiredMasterDataWriteError()
+    }
     const currentUser = requirePermissions(
       repository,
       authRequest,

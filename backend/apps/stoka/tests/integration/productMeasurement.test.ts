@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import { createSeededTestApp } from '../fixtures/testApp'
 import { backupTables } from '../../server/modules/backup/backupService'
-import { assertProductActive, createProduct, updateProduct } from '../../server/modules/masterData/masterDataService'
+import { assertProductActive, createProduct, deleteProduct, updateProduct } from '../../server/modules/masterData/masterDataService'
 import { createSnapshotCapableTestPool } from '../fixtures/testDb'
 import type { Queryable, TransactionCapable, TransactionClient } from '../../server/shared/types'
 import { productWeightFromMeasure } from '../../server/modules/shared/productPackaging'
@@ -23,30 +23,33 @@ async function fixture() {
 describe('structured product measurement and persistent inline unit choices', () => {
   it('promotes a pending specification atomically with the same id and never duplicates the visible product', async () => {
     const { agent, pool } = await fixture()
-    await agent.post('/api/products').send({ id: 'UNIT-PROMOTE', productCode: 'PROMOTE-1', productName: '待转正规格', packageQuantity: 500, measureUnit: 'mL', packageUnit: '瓶' }).expect(201)
-    const changed = await agent.patch('/api/products/UNIT-PROMOTE').send({ packageQuantity: 500, measureUnit: 'g' }).expect(200)
-    expect(changed.body.row).toMatchObject({ id: 'UNIT-PROMOTE', specification: '500 g/瓶', storageState: 'ready', boxWeightKg: '0.500' })
+    const input = { id: 'UNIT-PROMOTE', productCode: 'PROMOTE-1', productName: '待转正规格', packageQuantity: 500, measureUnit: 'mL', packageUnit: '瓶' }
+    await agent.post('/api/products').send(input).expect(409)
+    await createProduct(pool, 'USER-ADMIN', input)
+    const changed = await updateProduct(pool, 'USER-ADMIN', 'UNIT-PROMOTE', { packageQuantity: 500, measureUnit: 'g' })
+    expect(changed).toMatchObject({ id: 'UNIT-PROMOTE', specification: '500 g/瓶', storageState: 'ready', boxWeightKg: '0.500' })
     const rows = (await agent.get('/api/products').expect(200)).body.rows.filter((p: { id: string }) => p.id === 'UNIT-PROMOTE')
     expect(rows).toHaveLength(1)
     expect(rows[0].storage_state).toBe('ready')
     expect((await pool.query("select lifecycle from pending_product_specifications where id = 'UNIT-PROMOTE'")).rows[0]).toEqual({ lifecycle: 'promoted' })
-    const downgrade = await agent.patch('/api/products/UNIT-PROMOTE').send({ measureUnit: 'L' }).expect(400)
-    expect(downgrade.body.message).toContain('请新增待配置产品')
+    await expect(updateProduct(pool, 'USER-ADMIN', 'UNIT-PROMOTE', { measureUnit: 'L' })).rejects.toThrow('请新增待配置产品')
     expect((await pool.query("select box_weight_kg from products where id = 'UNIT-PROMOTE'")).rows[0].box_weight_kg).toBe(0.5)
   })
 
   it('rejects id and code collisions across both stores before create, edit or promotion', async () => {
-    const { agent } = await fixture()
+    const { agent, pool } = await fixture()
     const pending = { id: 'UNIT-IDENTITY', productCode: 'CODE-PENDING', productName: '待配置', packageQuantity: 2, measureUnit: 'L', packageUnit: '瓶' }
-    await agent.post('/api/products').send(pending).expect(201)
-    await agent.post('/api/products').send({ ...pending, id: 'SKU-001' }).expect(400)
-    await agent.post('/api/products').send({ ...pending, id: 'UNIT-OTHER', productCode: 'SKU-001' }).expect(400)
-    await agent.post('/api/products').send({ ...pending, id: 'UNIT-OTHER', measureUnit: 'kg' }).expect(400)
-    await agent.post('/api/products').send({ ...pending, measureUnit: 'kg', productCode: 'CODE-OTHER' }).expect(400)
-    await agent.patch('/api/products/UNIT-IDENTITY').send({ productCode: 'SKU-001', measureUnit: 'kg' }).expect(400)
-    await agent.patch('/api/products/SKU-001').send({ productCode: 'CODE-PENDING' }).expect(400)
-    await agent.delete('/api/products/UNIT-IDENTITY').expect(200)
-    await agent.post('/api/products').send({ ...pending, measureUnit: 'kg' }).expect(400)
+    await createProduct(pool, 'USER-ADMIN', pending)
+    await expect(createProduct(pool, 'USER-ADMIN', { ...pending, id: 'SKU-001' })).rejects.toThrow()
+    await expect(createProduct(pool, 'USER-ADMIN', { ...pending, id: 'UNIT-OTHER', productCode: 'SKU-001' })).rejects.toThrow()
+    await expect(createProduct(pool, 'USER-ADMIN', { ...pending, id: 'UNIT-OTHER', measureUnit: 'kg' })).rejects.toThrow()
+    await expect(createProduct(pool, 'USER-ADMIN', { ...pending, measureUnit: 'kg', productCode: 'CODE-OTHER' })).rejects.toThrow()
+    await expect(updateProduct(pool, 'USER-ADMIN', 'UNIT-IDENTITY', { productCode: 'SKU-001', measureUnit: 'kg' })).rejects.toThrow()
+    await expect(updateProduct(pool, 'USER-ADMIN', 'SKU-001', { productCode: 'CODE-PENDING' })).rejects.toThrow()
+    await deleteProduct(pool, 'USER-ADMIN', 'UNIT-IDENTITY')
+    await expect(createProduct(pool, 'USER-ADMIN', { ...pending, measureUnit: 'kg' })).rejects.toThrow()
+    await agent.patch('/api/products/UNIT-IDENTITY').send({ measureUnit: 'kg' }).expect(409)
+    await agent.delete('/api/products/UNIT-IDENTITY').expect(409)
   })
 
   it('rolls back an inserted product and lifecycle promotion when the audit fails', async () => {
@@ -92,32 +95,34 @@ describe('structured product measurement and persistent inline unit choices', ()
 
   it('normalizes grams and tons without rounding, preserves legacy description, and prevents history changes', async () => {
     const { agent, pool } = await fixture()
-    const response = await agent.post('/api/products').send({
+    const response = await createProduct(pool, 'USER-ADMIN', {
       id: 'UNIT-BOTTLE', productName: '计量验收', packageQuantity: '500', measureUnit: 'G', packageUnit: '瓶', specification: '不能覆盖生成规格',
-    }).expect(201)
-    expect(response.body.row).toMatchObject({ specification: '500 g/瓶', boxWeightKg: '0.500', packageQuantity: '500.000', measureUnit: 'g' })
+    })
+    expect(response).toMatchObject({ specification: '500 g/瓶', boxWeightKg: '0.500', packageQuantity: '500.000', measureUnit: 'g' })
     const products = await agent.get('/api/products').expect(200)
     expect(products.body.rows.find((p: {id: string}) => p.id === 'UNIT-BOTTLE')).toMatchObject({ measure_unit: 'g', package_unit: '瓶' })
     await pool.query(`insert into inventories (id, warehouse_id, product_id, on_hand_qty_ton, status)
       values ('UNIT-HISTORY', 'WH-001', 'UNIT-BOTTLE', 1, 'normal')`)
-    await agent.patch('/api/products/UNIT-BOTTLE').send({ packageQuantity: '0.5', measureUnit: '千克' }).expect(200)
-    const changed = await agent.patch('/api/products/UNIT-BOTTLE').send({ packageQuantity: '0.6', measureUnit: 'kg' }).expect(400)
-    expect(changed.body.message).toContain('已有业务记录')
-    await agent.patch('/api/products/UNIT-BOTTLE').send({ packageUnit: '桶' }).expect(400)
+    await updateProduct(pool, 'USER-ADMIN', 'UNIT-BOTTLE', { packageQuantity: '0.5', measureUnit: '千克' })
+    await expect(updateProduct(pool, 'USER-ADMIN', 'UNIT-BOTTLE', { packageQuantity: '0.6', measureUnit: 'kg' })).rejects.toThrow('已有业务记录')
+    await expect(updateProduct(pool, 'USER-ADMIN', 'UNIT-BOTTLE', { packageUnit: '桶' })).rejects.toThrow('已有业务记录')
     const old = (await pool.query('select specification from products where id = $1', ['SKU-001'])).rows[0]
-    const edit = await agent.patch('/api/products/SKU-001').send({ packageQuantity: '16', measureUnit: 'kg', packageUnit: '箱' }).expect(200)
-    expect(edit.body.row.specificationNotes).toBe(old.specification)
+    const edit = await updateProduct(pool, 'USER-ADMIN', 'SKU-001', { packageQuantity: '16', measureUnit: 'kg', packageUnit: '箱' })
+    expect(edit.specificationNotes).toBe(old.specification)
+    const businessSettings = await agent.patch('/api/products/UNIT-BOTTLE/business-settings').send({ specificationNotes: '本地业务备注' }).expect(200)
+    expect(businessSettings.body.row).toMatchObject({ id: 'UNIT-BOTTLE', specificationNotes: '本地业务备注' })
+    await agent.patch('/api/products/UNIT-BOTTLE').send({ specificationNotes: '不能从旧入口修改' }).expect(409)
     expect(productWeightFromMeasure('0.2', '吨')).toBe('200.000')
   })
 
   it('saves custom units without invented weight and rejects business quantities until configured', async () => {
     const { agent, pool } = await fixture()
-    const response = await agent.post('/api/products').send({ id: 'UNIT-VOLUME', productName: '容量验收', packageQuantity: 2, measureUnit: 'L', packageUnit: '瓶' }).expect(201)
-    expect(response.body.row).toMatchObject({ specification: '2 L/瓶', boxWeightKg: null, boxConversionRate: null, storageState: 'pending' })
+    const response = await createProduct(pool, 'USER-ADMIN', { id: 'UNIT-VOLUME', productName: '容量验收', packageQuantity: 2, measureUnit: 'L', packageUnit: '瓶' })
+    expect(response).toMatchObject({ specification: '2 L/瓶', boxWeightKg: null, boxConversionRate: null, storageState: 'pending' })
     await agent.get('/api/me').expect(200)
     const listed = await agent.get('/api/products').expect(200)
     expect(listed.body.rows.find((p: { id: string }) => p.id === 'UNIT-VOLUME')).toMatchObject({ storage_state: 'pending', box_weight_kg: null })
-    await agent.patch('/api/products/UNIT-VOLUME').send({ productName: '容量验收重命名' }).expect(200)
+    await updateProduct(pool, 'USER-ADMIN', 'UNIT-VOLUME', { productName: '容量验收重命名' })
     await expect(assertProductActive(pool, 'UNIT-VOLUME')).rejects.toThrow('重量换算待配置')
     await agent.post('/api/inventories').send({ warehouseId: 'WH-001', productId: 'UNIT-VOLUME', onHandQtyTon: 1 }).expect(410)
     expect(() => resolveProductQuantity({ boxQty: 1000 }, { id: 'UNIT-VOLUME', box_weight_kg: null }, '数量', '包装数')).toThrow('重量换算待配置')
@@ -140,8 +145,8 @@ describe('structured product measurement and persistent inline unit choices', ()
     await agent.post('/api/product-units').send({ kind: 'other', name: 'L' }).expect(400)
     const count = await pool.query("select count(*)::int as n from product_units where kind = 'measure' and name = 'kg'")
     expect(count.rows[0].n).toBe(1)
-    await agent.post('/api/products').send({ id: 'UNIT-EPHEMERAL', productName: '一次性', packageQuantity: 1, measureUnit: 'L', packageUnit: '提' }).expect(201)
-    await agent.delete('/api/products/UNIT-EPHEMERAL').expect(200)
+    await createProduct(pool, 'USER-ADMIN', { id: 'UNIT-EPHEMERAL', productName: '一次性', packageQuantity: 1, measureUnit: 'L', packageUnit: '提' })
+    await deleteProduct(pool, 'USER-ADMIN', 'UNIT-EPHEMERAL')
     expect((await pool.query("select lifecycle from pending_product_specifications where id = 'UNIT-EPHEMERAL'")).rows[0]).toEqual({ lifecycle: 'deleted' })
     expect((await agent.get('/api/products').expect(200)).body.rows.some((p: { id: string }) => p.id === 'UNIT-EPHEMERAL')).toBe(false)
     const choices = await agent.get('/api/product-units').expect(200)
@@ -160,7 +165,7 @@ describe('structured product measurement and persistent inline unit choices', ()
     { packageQuantity: '1e2', measureUnit: 'kg' },
     { packageQuantity: '0', measureUnit: 'kg' },
   ])('rejects invalid or lossy specification %j', async (input) => {
-    const { agent } = await fixture()
-    await agent.post('/api/products').send({ productName: '无效', packageUnit: '箱', ...input }).expect(400)
+    const { pool } = await fixture()
+    await expect(createProduct(pool, 'USER-ADMIN', { productName: '无效', packageUnit: '箱', ...input })).rejects.toThrow()
   })
 })

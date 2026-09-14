@@ -22,7 +22,7 @@ it('rejects other credentials, unknown fields and stale source values before any
   const app = express()
   app.use(express.json())
   app.use((req, _res, next) => {
-    req.pool = { query: async () => ({ rows: [{ id: 'C-1', customer_name: '合成客户', customer_code: 'C-1' }] }) } as never
+    req.pool = { query: async (sql: string) => ({ rows: sql.includes('from folio_source_bindings') ? [] : [{ id: 'C-1', customer_name: '合成客户', customer_code: 'C-1' }] }) } as never
     next()
   })
   const directory = mkdtempSync(join(tmpdir(), 'stoka-folio-projection-'))
@@ -35,7 +35,7 @@ it('rejects other credentials, unknown fields and stale source values before any
 
   await request(app).get(url).expect(401)
   const snapshot = await request(app).get(url).set('x-folio-service-token', 'folio-test-token').expect(200)
-  expect(snapshot.body).toEqual({ app: 'stoka', collection: 'customers', sourceId: 'C-1', fields: { customerName: '合成客户' } })
+  expect(snapshot.body).toEqual({ app: 'stoka', collection: 'customers', sourceId: 'C-1', fields: { customerName: '合成客户' }, recordLinks: [] })
   await request(app).put(url).send(payload).expect(401)
   await request(app).put(url).set('x-trada-internal-token', 'folio-test-token').send(payload).expect(401)
   await request(app).put(url).set('x-folio-service-token', 'folio-test-token').send({ ...payload, fields: { customerCode: 'other' }, expected: { customerCode: 'C-1' } }).expect(400)
@@ -45,4 +45,19 @@ it('rejects other credentials, unknown fields and stale source values before any
   await request(app).put(url).set('x-folio-service-token', 'folio-test-token').send(payload).expect(200)
   expect(updateCustomer).toHaveBeenCalledWith(expect.anything(), undefined, 'C-1', { customerName: '合成客户新名' }, { service: 'folio', sourceId: 'C-1', fieldRecords: { customerName: 'folio-G-1' } })
   rmSync(directory, { recursive: true, force: true })
+})
+
+it('returns registered binding metadata for a pending source only to the Folio service', async () => {
+  const app = express()
+  app.use((req, _res, next) => {
+    req.pool = { query: async (sql: string) => ({ rows: sql.includes('from folio_source_bindings')
+      ? [{ status: 'pending', folio_record_id: 'folio-customer', field_bindings: { fields: { customerName: { recordId: 'folio-customer', fieldName: '主体名称' } }, recordLinks: [] } }]
+      : [{ id: 'C-1', customer_name: '合成客户' }] }) } as never
+    next()
+  })
+  app.use('/internal/folio', createFolioProjectionRoutes('folio-test-token', undefined))
+  const url = '/internal/folio/projections/customers/C-1'
+  await request(app).get(url).expect(401)
+  const snapshot = await request(app).get(url).set('x-folio-service-token', 'folio-test-token').expect(200)
+  expect(snapshot.body.registeredBinding).toEqual({ status: 'pending', folioRecordId: 'folio-customer', fieldRecords: { customerName: 'folio-customer' }, fieldNames: { customerName: '主体名称' }, recordLinks: [] })
 })

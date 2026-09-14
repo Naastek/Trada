@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { SESSION_EXPIRED_EVENT } from '../api/client'
 
 export type FolioSourceStatus = 'idle' | 'loading' | 'mapped' | 'unknown' | 'forbidden' | 'error'
 export type FolioSourceResolution = { status: FolioSourceStatus; managedFields: readonly string[] }
@@ -14,6 +15,7 @@ export function useFolioSource(table: string, sourceId: string, sourceKind?: str
     void fetch(`/trada/folio/api/source?${query}`, { credentials: 'include', signal: controller.signal })
       .then(async (response) => {
         if (controller.signal.aborted) return
+        if (response.status === 401) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
         let status: FolioSourceStatus = response.status === 404 ? 'unknown' : response.status === 403 ? 'forbidden' : 'error'
         let managedFields: string[] = []
         if (response.ok) {

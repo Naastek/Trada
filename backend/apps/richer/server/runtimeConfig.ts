@@ -14,6 +14,7 @@ export type RicherRuntimeConfig = {
   databaseUrl: string
   internalPlatformToken: string
   folioServiceToken?: string
+  folioApiBaseUrl?: string
   folioManagedSourcesPath?: string
   platformAuthMode: PlatformAuthMode
   platformAuthVerifyUrl: string
@@ -63,6 +64,7 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): RicherR
 
   const internalPlatformToken = env.TRADA_INTERNAL_TOKEN?.trim()
   const folioServiceToken = env.FOLIO_SERVICE_TOKEN?.trim()
+  const folioApiBaseUrl = env.FOLIO_API_BASE_URL?.trim()
   const folioManagedSourcesPath = env.FOLIO_MANAGED_SOURCES_PATH?.trim()
   const platformAuthMode = parsePlatformAuthMode(env.PLATFORM_AUTH_MODE, 'required')
   if (platformAuthMode !== 'required') throw new Error('Richer 仅支持 PassAuth required 模式')
@@ -103,6 +105,7 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): RicherR
     databaseUrl,
     internalPlatformToken: internalPlatformToken || 'dev-internal-token',
     folioServiceToken,
+    folioApiBaseUrl,
     folioManagedSourcesPath,
     platformAuthMode,
     platformAuthVerifyUrl,

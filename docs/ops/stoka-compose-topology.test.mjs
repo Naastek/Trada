@@ -3,6 +3,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 const compose = readFileSync(new URL('../../backend/apps/stoka/docker-compose.yml', import.meta.url), 'utf8')
+
+test('stoka passes the Folio consumer address into its isolated container', () => {
+  assert.match(compose, /FOLIO_API_BASE_URL:\s+\$\{FOLIO_API_BASE_URL:-\}/)
+})
 const dockerfile = readFileSync(new URL('../../backend/apps/stoka/Dockerfile', import.meta.url), 'utf8')
 const envExample = readFileSync(new URL('../../backend/apps/stoka/.env.example', import.meta.url), 'utf8')
 

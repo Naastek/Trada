@@ -14,8 +14,12 @@ import type {
   CreatePartyInput,
   CreateSettlementPeriodInput,
   CreateTradeDealInput,
+  CustomerGroupBusinessSettingsInput,
   CustomerGroupInput,
   ExecutionBasisInput,
+  OwnEntityBusinessSettingsInput,
+  PartyBusinessSettingsInput,
+  ProductBusinessSettingsInput,
   ReviseLegalContractInput,
   ReconcileOtherCostInput,
   RicherBusinessRepository,
@@ -194,6 +198,35 @@ export function parseProduct(value: unknown, requireStatus = false) {
   if (body.code !== undefined) throw new HttpError(400, '产品编号由系统自动生成，不能手动填写或修改')
   if (body.unit !== undefined) throw new HttpError(400, '产品不再维护计量单位，请在合同中填写')
   return { name: stringValue(body.name, 'name', { max: 200 })!, categoryId: stringValue(body.categoryId, 'categoryId', { max: 120 })!, specification: stringValue(body.specification, 'specification', { required: false, max: 200 }), ...(requireStatus ? { status: enumValue(body.status, 'status', ['active', 'inactive'] as const) } : {}) }
+}
+
+function parsePartyBusinessSettings(value: unknown): PartyBusinessSettingsInput {
+  const body = objectValue(value)
+  const result: PartyBusinessSettingsInput = {}
+  if (body.roles !== undefined) result.roles = stringArray(body.roles, 'roles').map((role) => enumValue(role, 'roles', ['customer', 'supplier', 'carrier'] as const)) as PartyRole[]
+  if (body.customerGroupId !== undefined) result.customerGroupId = body.customerGroupId === null || body.customerGroupId === '' ? null : stringValue(body.customerGroupId, 'customerGroupId', { max: 120 })!
+  if (body.contactName !== undefined) result.contactName = body.contactName === null || body.contactName === '' ? null : stringValue(body.contactName, 'contactName', { required: false }) ?? null
+  if (body.contactPhone !== undefined) result.contactPhone = body.contactPhone === null || body.contactPhone === '' ? null : stringValue(body.contactPhone, 'contactPhone', { required: false }) ?? null
+  if (body.status !== undefined) result.status = enumValue(body.status, 'status', ['active', 'inactive'] as const)
+  return result
+}
+
+function parseCustomerGroupBusinessSettings(value: unknown): CustomerGroupBusinessSettingsInput {
+  const body = objectValue(value)
+  return body.status === undefined ? {} : { status: enumValue(body.status, 'status', ['active', 'inactive'] as const) }
+}
+
+function parseOwnEntityBusinessSettings(value: unknown): OwnEntityBusinessSettingsInput {
+  const body = objectValue(value)
+  return body.status === undefined ? {} : { status: enumValue(body.status, 'status', ['active', 'inactive'] as const) }
+}
+
+function parseProductBusinessSettings(value: unknown): ProductBusinessSettingsInput {
+  const body = objectValue(value)
+  const result: ProductBusinessSettingsInput = {}
+  if (body.categoryId !== undefined) result.categoryId = stringValue(body.categoryId, 'categoryId', { max: 120 })!
+  if (body.status !== undefined) result.status = enumValue(body.status, 'status', ['active', 'inactive'] as const)
+  return result
 }
 
 function parseDeal(value: unknown): CreateTradeDealInput {
@@ -402,6 +435,12 @@ async function recognitionIsConfigured(contractRecognizer?: ConfigurableContract
 
 export function createBusinessRouter(repository: RicherBusinessRepository, storage: DocumentStorage, profiles?: ProfileRepository, contractRecognizer?: ConfigurableContractRecognizer, contractVisionPreparer?: ContractVisionPreparer, apiSettingsStore?: ApiSettingsStore, loadDraftRecognitionFile?: DraftRecognitionFileLoader) {
   const router = express.Router()
+  function localSettings(value: unknown, allowed: readonly string[]) {
+    const body = objectValue(value)
+    if (!Object.keys(body).length) throw new HttpError(400, '请至少提供一项业务配置')
+    if (Object.keys(body).some(key => !allowed.includes(key))) throw new HttpError(400, '只能修改本地业务配置字段')
+    return body
+  }
   router.get('/bootstrap', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
     const manageMasterData = canManageMasterData(actor)
@@ -442,15 +481,17 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     response.json({ profiles: (await profiles.listActive()).filter(({ role }) => role === 'sales').map(({ authUserId, displayName, role }) => ({ authUserId, displayName, role })) })
   })
   router.get('/parties', async (request: RicherAuthenticatedRequest, response) => response.json({ parties: await repository.listParties(requireRicherActor(request)) }))
-  router.post('/parties', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'master_data.parties.create', '没有 Richer 往来单位新增权限'); const input = parseParty(request.body); if (!canManageMasterData(actor) && input.roles.length !== 1) throw new HttpError(403, '普通用户只能新增单一角色的往来单位'); response.status(201).json({ party: await repository.createParty(input, actor) }) })
-  router.patch('/parties/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.json({ party: await repository.updateParty(requiredString(request.params.id, 'id'), parsePartyUpdate(request.body), actor) }) })
-  router.delete('/parties/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); await repository.deleteParty(requiredString(request.params.id, 'id'), actor); response.status(204).end() })
+  router.post('/parties', async () => { throw new HttpError(409, '共同资料已由 Folio 维护，请先在资料中心新增，再配置 Richer 业务资料') })
+  router.patch('/parties/:id/business-settings', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); const id = requiredString(request.params.id, 'id'); const body = localSettings(request.body, ['roles', 'customerGroupId', 'contactName', 'contactPhone', 'status']); response.json({ party: await repository.updatePartyBusinessSettings(id, parsePartyBusinessSettings(body), actor) }) })
+  router.patch('/parties/:id', async () => { throw new HttpError(409, '共同资料已由 Folio 维护，请在资料中心修改') })
+  router.delete('/parties/:id', async () => { throw new HttpError(409, '共同资料已由 Folio 维护，不能在 Richer 删除') })
   router.get('/customer-titles', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.json({ customerTitles: (await repository.listCustomerTitles(actor)).map(({ id, customerPartyId, name, status }) => ({ id, customerPartyId, name, status })) }) })
   router.delete('/customer-titles/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); await repository.deleteCustomerTitle(requiredString(request.params.id, 'id'), actor); response.status(204).end() })
   router.get('/customer-groups', async (request: RicherAuthenticatedRequest, response) => response.json({ customerGroups: await repository.listCustomerGroups(requireRicherActor(request)) }))
-  router.post('/customer-groups', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'master_data.customer_groups.create', '没有 Richer 客户集团新增权限'); response.status(201).json({ customerGroup: await repository.createCustomerGroup(parseCustomerGroup(request.body), actor) }) })
-  router.patch('/customer-groups/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.json({ customerGroup: await repository.updateCustomerGroup(requiredString(request.params.id, 'id'), parseCustomerGroup(request.body, true) as CustomerGroupInput & { status: 'active' | 'inactive' }, actor) }) })
-  router.delete('/customer-groups/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); await repository.deleteCustomerGroup(requiredString(request.params.id, 'id'), actor); response.status(204).end() })
+  router.post('/customer-groups', async () => { throw new HttpError(409, '共同资料已由 Folio 维护，请先在资料中心新增，再配置 Richer 业务资料') })
+  router.patch('/customer-groups/:id/business-settings', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); const id = requiredString(request.params.id, 'id'); const body = localSettings(request.body, ['status']); response.json({ customerGroup: await repository.updateCustomerGroupBusinessSettings(id, parseCustomerGroupBusinessSettings(body), actor) }) })
+  router.patch('/customer-groups/:id', async () => { throw new HttpError(409, '共同资料已由 Folio 维护，请在资料中心修改') })
+  router.delete('/customer-groups/:id', async () => { throw new HttpError(409, '共同资料已由 Folio 维护，不能在 Richer 删除') })
   router.get('/business-portfolios', async (request: RicherAuthenticatedRequest, response) => response.json({ businessPortfolios: await repository.listBusinessPortfolios(requireRicherActor(request)) }))
   router.post('/business-portfolios', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'deals.manage', '没有 Richer 业务维护权限'); response.status(201).json({ businessPortfolio: await repository.createBusinessPortfolio(parseBusinessPortfolio(request.body), actor) }) })
   router.patch('/business-portfolios/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'deals.manage', '没有 Richer 业务维护权限'); if (actor.role === 'sales') throw new HttpError(403, '只有 Richer 管理员或财务可以管理业务组'); response.json({ businessPortfolio: await repository.updateBusinessPortfolio(requiredString(request.params.id, 'id'), parseBusinessPortfolioUpdate(request.body), actor) }) })
@@ -460,13 +501,15 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   router.patch('/categories/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); const body = objectValue(request.body); response.json({ category: await repository.updateCategory(requiredString(request.params.id, 'id'), stringValue(body.name, 'name', { max: 120 })!, enumValue(body.status, 'status', ['active', 'inactive'] as const), actor) }) })
   router.delete('/categories/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); await repository.deleteCategory(requiredString(request.params.id, 'id'), actor); response.status(204).end() })
   router.get('/own-entities', async (request: RicherAuthenticatedRequest, response) => response.json({ ownEntities: await repository.listOwnEntities(requireRicherActor(request)) }))
-  router.post('/own-entities', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.status(201).json({ ownEntity: await repository.createOwnEntity(parseOwnEntity(request.body), actor) }) })
-  router.patch('/own-entities/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.json({ ownEntity: await repository.updateOwnEntity(requiredString(request.params.id, 'id'), parseOwnEntity(request.body, true) as ReturnType<typeof parseOwnEntity> & { status: 'active' | 'inactive' }, actor) }) })
-  router.delete('/own-entities/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); await repository.deleteOwnEntity(requiredString(request.params.id, 'id'), actor); response.status(204).end() })
+  router.post('/own-entities', async () => { throw new HttpError(409, '共同资料已由 Folio 维护，请先在资料中心新增，再配置 Richer 业务资料') })
+  router.patch('/own-entities/:id/business-settings', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); const id = requiredString(request.params.id, 'id'); const body = localSettings(request.body, ['status']); response.json({ ownEntity: await repository.updateOwnEntityBusinessSettings(id, parseOwnEntityBusinessSettings(body), actor) }) })
+  router.patch('/own-entities/:id', async () => { throw new HttpError(409, '共同资料已由 Folio 维护，请在资料中心修改') })
+  router.delete('/own-entities/:id', async () => { throw new HttpError(409, '共同资料已由 Folio 维护，不能在 Richer 删除') })
   router.get('/products', async (request: RicherAuthenticatedRequest, response) => response.json({ products: await repository.listProducts(requireRicherActor(request)) }))
-  router.post('/products', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'master_data.products.create', '没有 Richer 产品新增权限'); response.status(201).json({ product: await repository.createProduct(parseProduct(request.body), actor) }) })
-  router.patch('/products/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.json({ product: await repository.updateProduct(requiredString(request.params.id, 'id'), parseProduct(request.body, true) as ReturnType<typeof parseProduct> & { status: 'active' | 'inactive' }, actor) }) })
-  router.delete('/products/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); await repository.deleteProduct(requiredString(request.params.id, 'id'), actor); response.status(204).end() })
+  router.post('/products', async () => { throw new HttpError(409, '共同资料已由 Folio 维护，请先在资料中心新增，再配置 Richer 业务资料') })
+  router.patch('/products/:id/business-settings', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); const id = requiredString(request.params.id, 'id'); const body = localSettings(request.body, ['categoryId', 'status']); response.json({ product: await repository.updateProductBusinessSettings(id, parseProductBusinessSettings(body), actor) }) })
+  router.patch('/products/:id', async () => { throw new HttpError(409, '共同资料已由 Folio 维护，请在资料中心修改') })
+  router.delete('/products/:id', async () => { throw new HttpError(409, '共同资料已由 Folio 维护，不能在 Richer 删除') })
   router.get('/trade-deals', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
     const [tradeDeals, legalContracts, contractLinks] = await Promise.all([

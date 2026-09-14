@@ -8,7 +8,8 @@ import { Stack } from '@trada/ui/layout'
 import { richerApi, type Bootstrap } from './api'
 import { deletionPlan, deleteLabels, type DeleteReference, type DeleteTarget } from './deletionPlan'
 
-const deleteRecord = (target: DeleteTarget) => ({ contractLinks: richerApi.deleteContractLink, customerTitles: richerApi.deleteCustomerTitle, entities: richerApi.deleteOwnEntity, customerGroups: richerApi.deleteCustomerGroup, parties: richerApi.deleteParty, categories: richerApi.deleteCategory, products: richerApi.deleteProduct, portfolios: richerApi.deleteBusinessPortfolio, deals: richerApi.deleteDeal, contracts: richerApi.deleteLegalContract })[target.kind](target.id)
+const folioMasterDataKinds = new Set<DeleteTarget['kind']>(['entities', 'customerGroups', 'parties', 'products'])
+const deleteRecord = (target: DeleteTarget) => ({ contractLinks: richerApi.deleteContractLink, customerTitles: richerApi.deleteCustomerTitle, categories: richerApi.deleteCategory, portfolios: richerApi.deleteBusinessPortfolio, deals: richerApi.deleteDeal, contracts: richerApi.deleteLegalContract })[target.kind as 'contractLinks' | 'customerTitles' | 'categories' | 'portfolios' | 'deals' | 'contracts'](target.id)
 const messageOf = (error: unknown) => error instanceof Error ? error.message : '操作失败，请重试。'
 
 export function DeleteResolutionProvider({ boot, children, onRefresh, onInspect, onBeforeOpen }: { boot: Bootstrap; children: ReactNode; onRefresh: () => Promise<Bootstrap | undefined>; onInspect: (reference: DeleteReference) => void; onBeforeOpen: () => void }) {
@@ -35,6 +36,10 @@ export function DeleteResolutionProvider({ boot, children, onRefresh, onInspect,
   }
   const open = (next: DeleteTarget) => {
     if (busyRef.current) return
+    if (folioMasterDataKinds.has(next.kind)) {
+      onInspect({ key: `${next.kind}:${next.id}`, label: deleteLabels[next.kind], name: next.name, target: next })
+      return
+    }
     onBeforeOpen(); setPath([next]); setCompleted(false); setSuccess(''); void refresh()
   }
   const remove = async () => {

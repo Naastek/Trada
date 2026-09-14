@@ -37,14 +37,39 @@ describe('Folio SQLite repository', () => {
     expect(repository.findRecordBySource('stoka', 'products', 'synthetic-product')).toMatchObject({ id: product.id })
     expect(repository.findRecordBySource('stoka', 'products', 'synthetic-product', 'skus')).toMatchObject({ id: sku.id })
   })
+  it('archives a confirmed Feishu deletion without dropping its stable ID, mappings, or references', () => {
+    const productFields = { 产品名称: '已删除产品', 品牌: null, 资料状态: '使用中' }
+    const product = repository.upsertSyncRecord({ kind: 'products', externalId: 'rec-product', fields: productFields, baseline: productFields, actorAuthUserId: 'system:feishu' })
+    const sku = repository.createRecord({ kind: 'skus', actorAuthUserId: 'admin', fields: { 所属产品: [product.id], 每包装净含量: 1, 计量单位: 'kg', 包装单位: '箱', 每包装净重: 1, 净重单位: 'kg', 资料状态: '使用中' } })
+    repository.registerSourceMapping({ kind: 'products', sourceSystem: 'formdesk', sourceTable: 'products', sourceRecordId: 'product-source-1', recordId: product.id, externalId: 'product-source-1' })
+    const missing = repository.markSyncStatus(product.id, { status: 'missing', error: '飞书来源已缺失，等待确认移出可用资料', expectedVersion: product.version })
+    const archived = repository.archiveMissingRecord({ id: missing.id, expectedVersion: missing.version, actorAuthUserId: 'admin' })
+    expect(archived).toMatchObject({ id: product.id, availability: 'archived', syncStatus: 'missing' })
+    expect(repository.getSyncRecord('products', product.id).externalId).toBe('rec-product')
+    expect(repository.getRecord('skus', sku.id).fields.所属产品).toEqual([product.id])
+    expect(repository.listSourceMappings()).toEqual(expect.arrayContaining([expect.objectContaining({ recordId: product.id })]))
+    expect(repository.listRecordRevisions('products', product.id)[0]).toMatchObject({ source: 'feishu-missing-archive' })
+  })
   it('locks Stoka-used SKU packaging facts for local and synchronization writes', () => {
     const product = repository.createRecord({ kind: 'products', actorAuthUserId: 'admin', fields: { '产品名称': 'Stoka 产品', '品牌': null, '资料状态': null } })
     const skuFields = { '所属产品': [product.id], '每包装净含量': 500, '计量单位': 'g', '包装单位': '箱', '每包装净重': 500, '净重单位': 'g', '资料状态': null }
     const sku = repository.createRecord({ kind: 'skus', actorAuthUserId: 'admin', fields: skuFields })
     repository.registerSourceMapping({ kind: 'skus', sourceSystem: 'stoka', sourceTable: 'products', sourceRecordId: 'stoka-sku', recordId: sku.id, externalId: null })
-    expect(repository.getRecord('skus', sku.id).readonlyFields).toEqual(['包装单位', '每包装净含量', '计量单位', '每包装净重', '净重单位'])
+    expect(repository.getRecord('skus', sku.id).readonlyFields).toEqual(['包装单位', '每包装净含量', '计量单位', '每包装净重', '净重单位', '所属产品'])
     expect(() => repository.updateRecord({ kind: 'skus', id: sku.id, expectedVersion: sku.version, actorAuthUserId: 'admin', fields: { ...skuFields, '每包装净含量': 600, '每包装净重': 600 } })).toThrow('该规格已用于 Stoka，调整包装请新增规格')
     expect(() => repository.upsertSyncRecord({ kind: 'skus', id: sku.id, expectedVersion: sku.version, actorAuthUserId: 'system:feishu', fields: { ...skuFields, '每包装净重': 0.5, '净重单位': 'kg' } })).toThrow('该规格已用于 Stoka，调整包装请新增规格')
+  })
+  it.each(['stoka', 'richer', 'formdesk'])('preserves the parent product of a SKU already used by %s', (sourceSystem) => {
+    const product = repository.createRecord({ kind: 'products', actorAuthUserId: 'admin', fields: { 产品名称: '原产品' } })
+    const other = repository.createRecord({ kind: 'products', actorAuthUserId: 'admin', fields: { 产品名称: '另一产品' } })
+    const sku = repository.createRecord({ kind: 'skus', actorAuthUserId: 'admin', fields: { 所属产品: [product.id], 每包装净含量: 1, 计量单位: 'kg', 包装单位: '箱', 每包装净重: 1, 净重单位: 'kg' } })
+    repository.registerSourceMapping({ kind: 'skus', sourceSystem, sourceTable: 'products', sourceRecordId: 'bound-product', recordId: sku.id, externalId: null })
+    const changed = { ...sku.fields, 所属产品: [other.id] }
+    expect(repository.getRecord('skus', sku.id).readonlyFields).toContain('所属产品')
+    expect(() => repository.updateRecord({ kind: 'skus', id: sku.id, expectedVersion: sku.version, actorAuthUserId: 'admin', fields: changed })).toThrow('调整所属产品请新增规格')
+    expect(() => repository.upsertSyncRecord({ kind: 'skus', id: sku.id, expectedVersion: sku.version, actorAuthUserId: 'system:feishu', fields: changed })).toThrow('调整所属产品请新增规格')
+    expect(repository.getRecord('skus', sku.id).fields['所属产品']).toEqual([product.id])
+    expect(repository.listRecordRevisions('skus', sku.id)).toHaveLength(1)
   })
   it('rejects a capacity value presented as a mass unit without creating a SKU', () => {
     const product = repository.createRecord({ kind: 'products', actorAuthUserId: 'admin', fields: { '产品名称': '容量产品', '品牌': null, '资料状态': null } })

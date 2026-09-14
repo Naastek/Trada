@@ -2,7 +2,7 @@
 
 Folio 在自己的 SQLite 中保存五类日常共同资料、历史集团主体关系、来源映射、飞书同步基线、冲突、任务、附件登记与最小审计元数据。它不访问或写入 FormDesk、Stoka、Richer 的业务数据库。
 
-接口契约见 [FOLIO_RUNTIME_CONTRACT.md](../../../docs/product/master-data-center/FOLIO_RUNTIME_CONTRACT.md)。`GET /api/health` 无需认证；其余 `/api/*` 使用 PassAuth required。平台管理员可编辑，具备 Folio grant 的普通账号当前仅可查看。
+接口契约见 [FOLIO_RUNTIME_CONTRACT.md](../../../docs/product/master-data-center/FOLIO_RUNTIME_CONTRACT.md)。`GET /api/health` 无需认证；其余 `/api/*` 使用 PassAuth required。具备 Folio grant 的账号可维护资料；来源投影冲突仍只允许平台管理员处理。
 
 日常资料类别是 `groups`（往来集团）、`entities`（主体）、`products`、`skus` 和 `locations`（仓库资料）。`memberships` 只保留历史记录、来源映射和修订供读取，不再新增、编辑或同步。维护字段由 `server/catalog.ts` 定义；自动编号、飞书记录 ID、旧仓库客户/收货主体关联和来源证据仍独立保存，不用名称合并，也不把客户关联推断为仓库所属。空标量值是 `null`，可选单条关联是 `[]`，资料状态可为 `null`（待确认），新建记录默认明确写入“使用中”。
 

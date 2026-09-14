@@ -3,15 +3,15 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { postJson, putJson } from '../../api/client'
+import { putJson } from '../../api/client'
 import { emptyData, type AppData } from '../../types'
 import { CustomerCenterPage } from './CustomerCenterPage'
 
 vi.mock('../../api/client', () => ({
-  deleteJson: vi.fn(),
-  patchJson: vi.fn(),
-  postJson: vi.fn(async () => ({ row: {} })),
   putJson: vi.fn(),
+  postJson: vi.fn(),
+  requestErrorStatus: vi.fn(() => null),
+  requestJson: vi.fn(async () => ({ records: [], mappings: [] })),
 }))
 
 const customerCenterData: AppData = {
@@ -99,45 +99,22 @@ describe('CustomerCenterPage', () => {
     expect(customerCenterStyles).not.toContain('.panel-heading')
   })
 
-  it('keeps customer selection in direct top tabs and edit actions in the selected customer context', () => {
+  it('keeps customer selection in direct top tabs and retires shared customer mutations', () => {
     render(<CustomerCenterPage data={customerCenterData} reload={vi.fn(async () => undefined)} />)
 
     expect(screen.getByRole('group', { name: '当前客户' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '塔斯汀1 SKU' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.queryByRole('combobox', { name: '当前客户' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '编辑客户' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '删除客户' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /编辑客户|删除客户|新增客户/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '配置业务资料' })).toBeInTheDocument()
   })
 
-  it('uses the backend generated customer code when adding a guided customer', async () => {
+  it('opens Folio customer selection instead of the retired guided customer form', async () => {
     const user = userEvent.setup()
-    const reload = vi.fn(async () => undefined)
-
-    render(<CustomerCenterPage data={customerCenterData} reload={reload} />)
-
-    await user.click(screen.getByRole('button', { name: /新增客户/ }))
-
-    const dialog = screen.getByRole('dialog', { name: '新增客户' })
-    expect(within(dialog).queryByLabelText('客户编码')).not.toBeInTheDocument()
-
-    await user.type(within(dialog).getByLabelText('客户名称'), '自动编码客户')
-    await user.click(within(dialog).getByRole('button', { name: '新增客户' }))
-
-    await waitFor(() => expect(postJson).toHaveBeenCalledWith('/api/customers/guided', expect.objectContaining({
-      acceptedProducts: [{ productId: 'SKU-001', substituteProductIds: [] }],
-      customerName: '自动编码客户',
-    })))
-    const payload = vi.mocked(postJson).mock.calls[0][1]
-    expect(payload).not.toHaveProperty('id')
-    expect(payload).not.toHaveProperty('customerCode')
-  })
-
-  it('does not offer pending product specifications as a customer supply product', async () => {
-    const user = userEvent.setup()
-    const pending = { ...customerCenterData.products[0], id: 'PENDING', product_name: '待配置容量产品', storage_state: 'pending' as const, box_weight_kg: null, box_conversion_rate: null }
-    render(<CustomerCenterPage data={{ ...customerCenterData, products: [pending] }} reload={vi.fn(async () => undefined)} />)
-    await user.click(screen.getByRole('button', { name: /新增客户/ }))
-    expect(within(screen.getByRole('dialog', { name: '新增客户' })).queryByText(/待配置容量产品/)).not.toBeInTheDocument()
+    render(<CustomerCenterPage data={customerCenterData} reload={vi.fn(async () => undefined)} />)
+    await user.click(screen.getByRole('button', { name: '配置业务资料' }))
+    expect(screen.getByRole('dialog', { name: '配置 Stoka 客户' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('客户名称')).not.toBeInTheDocument()
   })
 
   it('switches customers from the horizontal tabs and preserves the compact product chips', async () => {

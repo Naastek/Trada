@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
+import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
-import { verifyFolioProductionProjection } from './folio-production-preflight.mjs'
+import { fetchDynamicProjectionBindings, verifyFolioProductionProjection } from './folio-production-preflight.mjs'
 
 function fixture() {
   const dir = mkdtempSync(join(tmpdir(), 'folio-release-gate-'))
@@ -108,5 +109,68 @@ test('warehouse contacts require exact confirmed warehouse identity and exclude 
     managed.warehouses['warehouse-source'].customerId = 'warehouse-record'
     writeFileSync(managedPath, JSON.stringify(managed))
     assert.throws(() => verifyFolioProductionProjection(input), /managed field is invalid/)
+  } finally { rmSync(input.dir, { recursive: true, force: true }) }
+})
+
+test('verifies non-static registered fields, names, status, primary identity and SKU links against Folio', async () => {
+  const input = fixture()
+  try {
+    const db = new DatabaseSync(input.sqlitePath)
+    for (const [id, kind] of [['dynamic-product', 'products'], ['dynamic-sku', 'skus']]) db.prepare('insert into folio_records values (?,?)').run(id, kind)
+    for (const [id, kind] of [['dynamic-product', 'products'], ['dynamic-sku', 'skus']]) db.prepare('insert into folio_source_mappings values (?,?,?,?,?)').run('richer', 'products', 'dynamic-source', id, kind)
+    db.prepare('insert into folio_projection_baselines values (?,?,?,?)').run('richer', 'products', 'dynamic-source', JSON.stringify({ name: { recordId: 'dynamic-product', fieldName: '产品名称' }, specification: { recordId: 'dynamic-sku', fieldName: '规格名称' } }))
+    db.close()
+    const binding = { status: 'active', folioRecordId: 'dynamic-sku', fieldRecords: { name: 'dynamic-product', specification: 'dynamic-sku' }, fieldNames: { name: '产品名称', specification: '规格名称' }, recordLinks: [{ recordId: 'dynamic-sku', kind: 'skus' }] }
+    const fetcher = async (url, options) => {
+      assert.match(url, /\/internal\/folio\/projections\/products\/dynamic-source$/)
+      assert.equal(options.headers['x-folio-service-token'], input.appConfig.richer.token)
+      return { ok: true, json: async () => ({ app: 'richer', collection: 'products', sourceId: 'dynamic-source', registeredBinding: binding }) }
+    }
+    const dynamicSourceBindings = await fetchDynamicProjectionBindings(input, fetcher)
+    assert.deepEqual(verifyFolioProductionProjection({ ...input, dynamicSourceBindings }), { sources: 4, bindings: 5, mappings: 5 })
+    assert.deepEqual(verifyFolioProductionProjection({ ...input, dynamicSourceBindings: [{ ...dynamicSourceBindings[0], binding: { ...binding, status: 'pending' } }] }), { sources: 4, bindings: 5, mappings: 5 })
+    assert.throws(() => verifyFolioProductionProjection(input), /managed and dynamic source count differs/)
+    for (const changed of [
+      { fieldRecords: { ...binding.fieldRecords, name: 'dynamic-sku' } },
+      { fieldNames: { ...binding.fieldNames, name: '错误字段' } },
+      { folioRecordId: 'dynamic-product' },
+      { status: 'invalid' },
+      { recordLinks: [{ recordId: 'dynamic-product', kind: 'skus' }] },
+    ]) assert.throws(() => verifyFolioProductionProjection({ ...input, dynamicSourceBindings: [{ ...dynamicSourceBindings[0], binding: { ...binding, ...changed } }] }), /dynamic/)
+    await assert.rejects(fetchDynamicProjectionBindings(input, async () => ({ ok: false })), /dynamic source readback failed/)
+  } finally { rmSync(input.dir, { recursive: true, force: true }) }
+})
+
+test('static-only sources require no remote source readback', async () => {
+  const input = fixture()
+  try { assert.deepEqual(await fetchDynamicProjectionBindings(input, () => { throw new Error('must not fetch') }), []) }
+  finally { rmSync(input.dir, { recursive: true, force: true }) }
+})
+
+test('rejects a FormDesk field-name drift even when UUIDs and status match', () => {
+  const input = fixture()
+  try {
+    const db = new DatabaseSync(input.sqlitePath)
+    db.prepare('insert into folio_records values (?,?)').run('dynamic-entity', 'entities')
+    db.prepare('insert into folio_source_mappings values (?,?,?,?,?)').run('formdesk', 'service_companies', 'dynamic-company', 'dynamic-entity', 'entities')
+    db.prepare('insert into folio_projection_baselines values (?,?,?,?)').run('formdesk', 'service_companies', 'dynamic-company', JSON.stringify({ name: { recordId: 'dynamic-entity', fieldName: '全名' } }))
+    db.close()
+    const source = { app: 'formdesk', collection: 'service_companies', sourceId: 'dynamic-company', binding: { status: 'active', folioRecordId: 'dynamic-entity', fieldRecords: { name: 'dynamic-entity' }, fieldNames: { name: '全名' }, recordLinks: [] } }
+    assert.deepEqual(verifyFolioProductionProjection({ ...input, dynamicSourceBindings: [source] }), { sources: 4, bindings: 4, mappings: 4 })
+    assert.throws(() => verifyFolioProductionProjection({ ...input, dynamicSourceBindings: [{ ...source, binding: { ...source.binding, fieldNames: { name: '简称' } } }] }), /dynamic field names differ/)
+  } finally { rmSync(input.dir, { recursive: true, force: true }) }
+})
+
+test('production CLI exits successfully for a static-only prepared catalog', () => {
+  const input = fixture()
+  try {
+    const env = { ...process.env, FOLIO_PREFLIGHT_PROJECTIONS: input.projectionConfigPath }
+    for (const [app, config] of Object.entries(input.appConfig)) {
+      env[`FOLIO_PREFLIGHT_${app.toUpperCase()}_TOKEN`] = config.token
+      env[`FOLIO_PREFLIGHT_${app.toUpperCase()}_MANAGED`] = config.managedPath
+    }
+    const result = spawnSync(process.execPath, [new URL('./folio-production-preflight.mjs', import.meta.url).pathname, input.sqlitePath], { env, encoding: 'utf8' })
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout, /3 sources, 3 fields, 3 mappings/)
   } finally { rmSync(input.dir, { recursive: true, force: true }) }
 })

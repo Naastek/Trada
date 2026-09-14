@@ -28,6 +28,18 @@ function locationBlock(path) {
   return match[0]
 }
 
+test('Folio consumer gateway is reachable internally without HTTP redirect and denied externally', () => {
+  const blocks = [...config.matchAll(/location \/trada\/folio\/internal\/consumers\/ \{([\s\S]*?)\n    \}/g)]
+  assert.equal(blocks.length, 2)
+  for (const [, block] of blocks) {
+    assert.match(block, /allow 127\.0\.0\.1;/)
+    assert.match(block, /allow 172\.16\.0\.0\/12;/)
+    assert.match(block, /deny all;/)
+    assert.match(block, /proxy_pass http:\/\/127\.0\.0\.1:8797\/internal\/consumers\/;/)
+    assert.doesNotMatch(block, /return 30[128]|allow all;/)
+  }
+})
+
 test('static release identities have exact JSON routes without SPA fallback', () => {
   assert.doesNotMatch(config, /location\s+=\s+\/trada\/stoka\/release-metadata\.json/)
   for (const app of runtimeEnabledApps.filter((app) => app.key !== 'stoka')) {

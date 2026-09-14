@@ -14,7 +14,7 @@ import { DOCUMENT_DETAIL_LINE_COUNT } from "../../../shared/documentLines"
 import { optimizeSigningImageDataUrl, readOptimizedSigningImage } from "../../signingImage"
 import { requestErrorMessage, requestJson } from "../../api/client"
 import { FolioSourceLink } from "../../components/FolioSourceLink"
-import { useFolioSource } from "../../components/useFolioSource"
+import { FolioMasterDataActions } from "../../components/FolioMasterDataActions"
 import type { BootstrapPayload, ContractRecord, CustomerAssignmentsPayload, CreateRecordInputMap, MasterDataSet, MasterDataVisibilityPayload, MasterDataVisibilityResource, ResolvedDocumentDraft, ResolvedDocumentLineItem, SignatureLayer, SignatureLayerState, SigningLayerGeometry, SigningPresetDefaultLayers, SigningPresetInput, SigningPresetKind, SigningPresetRecord, UserRecord } from "../../../shared/types"
 import { type DocumentSide, signingKindLabel, type MasterDataSettingsPanel, formDeskEffectivePermissionKeys, canAccessFormDeskView, canAccessFormDeskPermission, type SettingsPanel, isSigningPresetVisibleForUser, sortContractsByAddedDateDesc, formatCustomerName, sideLabel, displayDate, settingsPanelLabels } from "../../workspaceModel"
 
@@ -168,18 +168,6 @@ function createEmptySigningPresetForm(
     isDefault: false,
     documentSides: ['pickup', 'delivery'],
     defaultLayers: getSigningPresetDefaultLayers({ kind }),
-  }
-}
-
-function createEmptyServiceCompanyForm(): CreateRecordInputMap['serviceCompanies'] {
-  return {
-    name: '',
-    shortName: '',
-    stamp: {
-      name: '',
-      imageData: '',
-      documentSides: ['pickup', 'delivery'],
-    },
   }
 }
 
@@ -346,11 +334,8 @@ const settingsTableColumns: Record<MasterDataSettingsPanel, DataTableColumn[]> =
   ],
   products: [
     { label: '正式名称', kind: 'name' },
-    { label: '内部别称', kind: 'alias' },
     { label: '规格', kind: 'spec' },
-    { label: '单位', kind: 'unit', nowrap: true },
-    { label: '是否有合同', kind: 'requirement', nowrap: true },
-    { label: '可见用户', kind: 'assignees' },
+    { label: '我的常用', kind: 'assignees', nowrap: true },
     { label: '操作', kind: 'actions', nowrap: true },
   ],
   contracts: [
@@ -375,7 +360,7 @@ const settingsTableEmptyCopy: Record<MasterDataSettingsPanel, { title: string; m
   customers: { title: '暂无客户', message: '新增客户后会显示在这里。' },
   serviceCompanies: { title: '暂无主体', message: '新增主体后会显示在这里。' },
   upstreamCompanies: { title: '暂无上游公司', message: '新增上游公司后会显示在这里。' },
-  products: { title: '暂无产品', message: '新增产品后会显示在这里。' },
+  products: { title: '暂无产品', message: '在 Folio 新建并选用产品后会显示在这里。' },
   contracts: { title: '暂无合同', message: '新增合同后会显示在这里。' },
   warehouses: { title: '暂无仓库', message: '新增仓库后会显示在这里。' },
 }
@@ -396,6 +381,19 @@ function canWriteMasterDataPanel(user: UserRecord, resource: MasterDataSettingsP
 
   return canAccessFormDeskView(user, resource) &&
     canAccessFormDeskPermission(user, masterDataWritePermissionKeys[resource])
+}
+
+function canWriteLocalMasterDataSettings(user: UserRecord, resource: Exclude<MasterDataSettingsPanel, 'contracts' | 'serviceCompanies' | 'upstreamCompanies'>): boolean {
+  if (!formDeskEffectivePermissionKeys(user)) {
+    return true
+  }
+
+  const permission = resource === 'customers'
+    ? 'formdesk.customerSettings.write'
+    : resource === 'products'
+      ? 'formdesk.productSettings.write'
+      : 'formdesk.warehouseSettings.write'
+  return canAccessFormDeskView(user, resource) && canAccessFormDeskPermission(user, permission)
 }
 
 function canManageVisibilityAssignmentsForUser(
@@ -431,31 +429,12 @@ export function SettingsWorkspace({
   onToast: (text: string, tone?: ToastTone) => void
 }) {
   const [editingRecord, setEditingRecord] = useState<{ resource: SettingsPanel; id: string } | null>(null)
-  const editingFolioTable = editingRecord?.resource === 'serviceCompanies' ? 'service_companies' : editingRecord?.resource === 'upstreamCompanies' ? 'upstream_companies' : editingRecord?.resource ?? ''
-  const editingFolio = useFolioSource(editingFolioTable, editingRecord?.id ?? '', editingFolioTable === 'products' ? 'products' : undefined)
-  const editingFolioStatus = editingFolio.status
   const [warehouseCustomerFilter, setWarehouseCustomerFilter] = useState(() => defaultWarehouseCustomerFilter(bootstrap))
   const [signingFile, setSigningFile] = useState<File | null>(null)
-  const [serviceStampFile, setServiceStampFile] = useState<File | null>(null)
   const [signingPreviewSelection, setSigningPreviewSelection] =
     useState<{ side: DocumentSide; id: string } | null>({ side: 'pickup', id: 'signing-default-preview-pickup' })
-  const [customerForm, setCustomerForm] = useState<CreateRecordInputMap['customers']>({
-    name: '',
-    shortName: '',
-    pickupServiceCompanyId: '',
-    deliveryServiceCompanyId: '',
-  })
-  const [upstreamCompanyForm, setUpstreamCompanyForm] = useState({ name: '', shortName: '' })
-  const [serviceForm, setServiceForm] = useState<CreateRecordInputMap['serviceCompanies']>(
-    createEmptyServiceCompanyForm,
-  )
-  const [productForm, setProductForm] = useState({
-    officialName: '',
-    aliasName: '',
-    specification: '',
-    unit: '',
-    requiresContract: true,
-  })
+  const [customerForm, setCustomerForm] = useState({ pickupServiceCompanyId: '', deliveryServiceCompanyId: '' })
+  const [productForm, setProductForm] = useState({ aliasName: '', unit: '', requiresContract: true })
   const [contractForm, setContractForm] = useState<CreateRecordInputMap['contracts']>({
     customerId: bootstrap.masterData.customers[0]?.id ?? '',
     contractNumber: '',
@@ -463,14 +442,7 @@ export function SettingsWorkspace({
     addedDate: todayInputValue(),
     description: '',
   })
-  const [warehouseForm, setWarehouseForm] = useState<CreateRecordInputMap['warehouses']>({
-    customerId: bootstrap.masterData.customers[0]?.id ?? '',
-    destinationName: '',
-    warehouseName: '',
-    receiverName: '',
-    receiverPhone: '',
-    receiverAddress: '',
-  })
+  const [warehouseForm, setWarehouseForm] = useState({ customerId: bootstrap.masterData.customers[0]?.id ?? '' })
   const [signingPresetForm, setSigningPresetForm] = useState<SigningPresetInput>(() =>
     createEmptySigningPresetForm('signature', bootstrap.currentUser),
   )
@@ -479,6 +451,7 @@ export function SettingsWorkspace({
   const [savingCustomerAssignmentId, setSavingCustomerAssignmentId] = useState<string | null>(null)
   const [masterDataVisibility, setMasterDataVisibility] = useState<MasterDataVisibilityPayload | null>(null)
   const [savingMasterDataVisibilityId, setSavingMasterDataVisibilityId] = useState<string | null>(null)
+  const [savingFavoriteProductId, setSavingFavoriteProductId] = useState<string | null>(null)
   const { confirm, confirmDialog } = useConfirmDialog()
   const canWriteActivePanel =
     activePanel !== 'signingPresets' && canWriteMasterDataPanel(bootstrap.currentUser, activePanel)
@@ -524,10 +497,8 @@ export function SettingsWorkspace({
         : settingsTableEmptyCopy[activePanel]
 
   const resetForms = useCallback(() => {
-    setCustomerForm({ name: '', shortName: '', pickupServiceCompanyId: '', deliveryServiceCompanyId: '' })
-    setUpstreamCompanyForm({ name: '', shortName: '' })
-    setServiceForm(createEmptyServiceCompanyForm())
-    setProductForm({ officialName: '', aliasName: '', specification: '', unit: '', requiresContract: true })
+    setCustomerForm({ pickupServiceCompanyId: '', deliveryServiceCompanyId: '' })
+    setProductForm({ aliasName: '', unit: '', requiresContract: true })
     setContractForm({
       customerId: bootstrap.masterData.customers[0]?.id ?? '',
       contractNumber: '',
@@ -535,17 +506,9 @@ export function SettingsWorkspace({
       addedDate: todayInputValue(),
       description: '',
     })
-    setWarehouseForm({
-      customerId: bootstrap.masterData.customers[0]?.id ?? '',
-      destinationName: '',
-      warehouseName: '',
-      receiverName: '',
-      receiverPhone: '',
-      receiverAddress: '',
-    })
+    setWarehouseForm({ customerId: bootstrap.masterData.customers[0]?.id ?? '' })
     setSigningPresetForm(createEmptySigningPresetForm('signature', bootstrap.currentUser))
     setSigningFile(null)
-    setServiceStampFile(null)
     setSigningPreviewSelection({ side: 'pickup', id: 'signing-default-preview-pickup' })
     setEditingRecord(null)
   }, [bootstrap.currentUser, bootstrap.masterData.customers])
@@ -590,7 +553,7 @@ export function SettingsWorkspace({
   }, [activePanel, canManageCustomerAssignments, onToast])
 
   useEffect(() => {
-    if ((activePanel !== 'serviceCompanies' && activePanel !== 'products') || !canManageActiveVisibility) {
+    if (activePanel !== 'serviceCompanies' || !canManageActiveVisibility) {
       return
     }
 
@@ -609,36 +572,17 @@ export function SettingsWorkspace({
     }
   }, [activePanel, canManageActiveVisibility, onToast])
 
-  function getFormPayload(resource: MasterDataSettingsPanel): CreateRecordInputMap[MasterDataSettingsPanel] {
-    if (resource === 'customers') {
-      return customerForm
-    }
-    if (resource === 'upstreamCompanies') {
-      return upstreamCompanyForm
-    }
-    if (resource === 'serviceCompanies') {
-      return {
-        ...serviceForm,
-        stamp: serviceForm.stamp
-          ? { ...serviceForm.stamp, documentSides: ['pickup', 'delivery'] }
-          : undefined,
-      }
-    }
-    if (resource === 'products') {
-      return productForm
-    }
-    if (resource === 'contracts') {
-      return contractForm
-    }
-
-    return {
-      ...warehouseForm,
-      warehouseName: warehouseForm.destinationName,
-    }
+  function getFormPayload(): CreateRecordInputMap['contracts'] {
+    return contractForm
   }
 
   function editRecord(resource: MasterDataSettingsPanel, record: MasterDataSet[MasterDataSettingsPanel][number]) {
-    if (!canWriteMasterDataPanel(bootstrap.currentUser, resource)) {
+    const canEdit = resource === 'contracts'
+      ? canWriteMasterDataPanel(bootstrap.currentUser, resource)
+      : resource === 'customers' || resource === 'products' || resource === 'warehouses'
+        ? canWriteLocalMasterDataSettings(bootstrap.currentUser, resource)
+        : false
+    if (!canEdit) {
       return
     }
 
@@ -647,38 +591,12 @@ export function SettingsWorkspace({
     if (resource === 'customers') {
       const body = record as BootstrapPayload['masterData']['customers'][number]
       setCustomerForm({
-        name: body.name,
-        shortName: body.shortName,
         pickupServiceCompanyId: body.pickupServiceCompanyId ?? '',
         deliveryServiceCompanyId: body.deliveryServiceCompanyId ?? '',
       })
-    } else if (resource === 'upstreamCompanies') {
-      const body = record as BootstrapPayload['masterData']['upstreamCompanies'][number]
-      setUpstreamCompanyForm({ name: body.name, shortName: body.shortName })
-    } else if (resource === 'serviceCompanies') {
-      const body = record as BootstrapPayload['masterData']['serviceCompanies'][number]
-      const stamp = bootstrap.signingPresets.find(
-        (preset) => preset.kind === 'stamp' && preset.serviceCompanyId === body.id,
-      )
-      setServiceForm({
-        name: body.name,
-        shortName: body.shortName,
-        stamp: {
-          name: stamp?.name ?? '',
-          imageData: stamp?.imageData ?? '',
-          documentSides: stamp?.documentSides ?? ['pickup', 'delivery'],
-        },
-      })
-      setServiceStampFile(null)
     } else if (resource === 'products') {
       const body = record as BootstrapPayload['masterData']['products'][number]
-      setProductForm({
-        officialName: body.officialName,
-        aliasName: body.aliasName,
-        specification: body.specification,
-        unit: body.unit,
-        requiresContract: body.requiresContract,
-      })
+      setProductForm({ aliasName: body.aliasName, unit: body.unit, requiresContract: body.requiresContract })
     } else if (resource === 'contracts') {
       const body = record as BootstrapPayload['masterData']['contracts'][number]
       setContractForm({
@@ -690,48 +608,72 @@ export function SettingsWorkspace({
       })
     } else {
       const body = record as BootstrapPayload['masterData']['warehouses'][number]
-      setWarehouseForm({
-        customerId: body.customerId,
-        destinationName: body.destinationName,
-        warehouseName: body.destinationName,
-        receiverName: body.receiverName,
-        receiverPhone: body.receiverPhone,
-        receiverAddress: body.receiverAddress,
-      })
+      setWarehouseForm({ customerId: body.customerId })
     }
   }
 
   async function saveRecord(resource: MasterDataSettingsPanel) {
-    if (!canWriteMasterDataPanel(bootstrap.currentUser, resource)) {
+    const canSave = resource === 'contracts'
+      ? canWriteMasterDataPanel(bootstrap.currentUser, resource)
+      : resource === 'customers' || resource === 'products' || resource === 'warehouses'
+        ? canWriteLocalMasterDataSettings(bootstrap.currentUser, resource)
+        : false
+    if (!canSave) {
       return
     }
 
     try {
-      const payload = getFormPayload(resource)
+      if (resource !== 'contracts') {
+        const editing = editingRecord?.resource === resource ? editingRecord : null
+        if (!editing) return
+        const endpoint = resource === 'customers'
+          ? `/api/customer-settings/${editing.id}`
+          : resource === 'products'
+            ? `/api/product-settings/${editing.id}`
+            : `/api/warehouse-settings/${editing.id}`
+        const payload = resource === 'customers'
+          ? {
+              pickupServiceCompanyId: customerForm.pickupServiceCompanyId ?? '',
+              deliveryServiceCompanyId: customerForm.deliveryServiceCompanyId ?? '',
+            }
+          : resource === 'products'
+            ? {
+                aliasName: productForm.aliasName,
+                unit: productForm.unit,
+                requiresContract: productForm.requiresContract,
+              }
+            : { customerId: warehouseForm.customerId }
+        const saved = await requestJson<MasterDataSet[MasterDataSettingsPanel][number]>(endpoint, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        })
+        onBootstrapChange({
+          ...bootstrap,
+          masterData: {
+            ...bootstrap.masterData,
+            [resource]: bootstrap.masterData[resource].map((record) => record.id === editing.id ? saved : record),
+          },
+        })
+        resetForms()
+        onToast('制单设置已更新。', 'success')
+        return
+      }
+      const payload = getFormPayload()
       const editing = editingRecord?.resource === resource ? editingRecord : null
       const saved = await requestJson<MasterDataSet[MasterDataSettingsPanel][number]>(
         editing ? `/api/master-data/${resource}/${editing.id}` : `/api/master-data/${resource}`,
         { method: editing ? 'PUT' : 'POST', body: JSON.stringify(payload) },
       )
       const nextRecords = editing
-        ? bootstrap.masterData[resource].map((record) => (record.id === editing.id ? saved : record))
-        : [...bootstrap.masterData[resource], saved]
-      const orderedRecords =
-        resource === 'contracts'
-          ? sortContractsByAddedDateDesc(nextRecords as ContractRecord[])
-          : nextRecords
-
-      if (resource === 'serviceCompanies') {
-        onBootstrapChange(await requestJson<BootstrapPayload>('/api/bootstrap'))
-      } else {
-        onBootstrapChange({
-          ...bootstrap,
-          masterData: {
-            ...bootstrap.masterData,
-            [resource]: orderedRecords,
-          },
-        })
-      }
+        ? bootstrap.masterData.contracts.map((record) => (record.id === editing.id ? saved as ContractRecord : record))
+        : [...bootstrap.masterData.contracts, saved as ContractRecord]
+      onBootstrapChange({
+        ...bootstrap,
+        masterData: {
+          ...bootstrap.masterData,
+          contracts: sortContractsByAddedDateDesc(nextRecords),
+        },
+      })
       resetForms()
       onToast(editing ? '资料已更新。' : '资料已保存。', 'success')
     } catch (error) {
@@ -769,151 +711,7 @@ export function SettingsWorkspace({
     }
   }
 
-  function renderMasterDataFields(resource: MasterDataSettingsPanel) {
-    const commonReadOnly = (field: string) => editingRecord?.resource === resource &&
-      (editingFolioStatus === 'mapped' ? editingFolio.managedFields.includes(field) : editingFolioStatus !== 'unknown')
-    if (resource === 'customers') {
-      return (
-        <div className="form-grid settings-inline-grid">
-          <TextField label="客户全称" value={customerForm.name} readOnly={commonReadOnly('name')} onChange={(value) => setCustomerForm((current) => ({ ...current, name: value }))} />
-          <TextField label="客户简称" value={customerForm.shortName} readOnly={commonReadOnly('shortName')} onChange={(value) => setCustomerForm((current) => ({ ...current, shortName: value }))} />
-          <SelectField
-            ariaLabel="默认提货抬头"
-            emptyLabel="不指定"
-            label="默认提货抬头"
-            options={bootstrap.masterData.serviceCompanies.map((company) => ({ value: company.id, label: company.shortName || company.name }))}
-            sortOptions={false}
-            value={customerForm.pickupServiceCompanyId ?? ''}
-            onChange={(value) => setCustomerForm((current) => ({ ...current, pickupServiceCompanyId: value }))}
-          />
-          <SelectField
-            ariaLabel="默认送货抬头"
-            emptyLabel="不指定"
-            label="默认送货抬头"
-            options={bootstrap.masterData.serviceCompanies.map((company) => ({ value: company.id, label: company.shortName || company.name }))}
-            sortOptions={false}
-            value={customerForm.deliveryServiceCompanyId ?? ''}
-            onChange={(value) => setCustomerForm((current) => ({ ...current, deliveryServiceCompanyId: value }))}
-          />
-        </div>
-      )
-    }
-
-    if (resource === 'serviceCompanies') {
-      const stamp = serviceForm.stamp ?? createEmptyServiceCompanyForm().stamp!
-      return (
-        <div className="form-grid settings-inline-grid settings-inline-grid--service-company">
-          <TextField label="公司名称" value={serviceForm.name} readOnly={commonReadOnly('name')} onChange={(value) => setServiceForm((current) => ({ ...current, name: value }))} />
-          <TextField label="简称" value={serviceForm.shortName} readOnly={commonReadOnly('shortName')} onChange={(value) => setServiceForm((current) => ({ ...current, shortName: value }))} />
-          <TextField
-            label="用章名称"
-            value={stamp.name}
-            onChange={(value) => setServiceForm((current) => ({
-              ...current,
-              stamp: { ...(current.stamp ?? stamp), name: value },
-            }))}
-          />
-          <FileInput
-            accept="image/*"
-            file={serviceStampFile}
-            label="用章图片"
-            placeholder="未选择图片"
-            instruction="选择、拖拽或粘贴图片"
-            onFileSelect={(file) => void readServiceStampFile(file)}
-            onReject={(message) => onToast(message, 'error')}
-          />
-          {stamp.imageData ? (
-            <div className="signing-preset-preview">
-              <img alt="主体用章预览" src={stamp.imageData} />
-              <span className="muted">{serviceStampFile?.name || '已配置用章'}</span>
-            </div>
-          ) : null}
-        </div>
-      )
-    }
-
-    if (resource === 'upstreamCompanies') {
-      return (
-        <div className="form-grid settings-inline-grid">
-          <TextField
-            label="上游公司全称"
-            value={upstreamCompanyForm.name}
-            readOnly={commonReadOnly('name')}
-            onChange={(value) => setUpstreamCompanyForm((current) => ({ ...current, name: value }))}
-          />
-          <TextField
-            label="上游公司简称"
-            value={upstreamCompanyForm.shortName}
-            readOnly={commonReadOnly('shortName')}
-            onChange={(value) => setUpstreamCompanyForm((current) => ({ ...current, shortName: value }))}
-          />
-        </div>
-      )
-    }
-
-    if (resource === 'products') {
-      return (
-        <div className="form-grid settings-inline-grid">
-          <TextField label="正式名称" value={productForm.officialName} readOnly={commonReadOnly('officialName')} onChange={(value) => setProductForm((current) => ({ ...current, officialName: value }))} />
-          <TextField label="内部别称" value={productForm.aliasName} onChange={(value) => setProductForm((current) => ({ ...current, aliasName: value }))} />
-          <TextField label="规格" value={productForm.specification} readOnly={commonReadOnly('specification')} onChange={(value) => setProductForm((current) => ({ ...current, specification: value }))} />
-          {editingRecord?.resource === 'products' ? <FolioSourceLink table="products" sourceId={editingRecord.id} kind="skus" label="管理规格" /> : null}
-          <TextField label="单位" value={productForm.unit} onChange={(value) => setProductForm((current) => ({ ...current, unit: value }))} />
-          <CheckboxField
-            checked={productForm.requiresContract}
-            label="该产品有合同，制单时必须填写"
-            onCheckedChange={(requiresContract) => setProductForm((current) => ({ ...current, requiresContract }))}
-          />
-        </div>
-      )
-    }
-
-    if (resource === 'warehouses') {
-      return (
-        <div className="form-grid form-grid--warehouse settings-inline-grid">
-          <SelectField
-            ariaLabel="绑定客户"
-            emptyLabel="请选择"
-            label="绑定客户"
-            options={bootstrap.masterData.customers.map((customer) => ({ value: customer.id, label: formatCustomerName(customer) }))}
-            sortOptions={false}
-            value={warehouseForm.customerId}
-            onChange={(value) => setWarehouseForm((current) => ({ ...current, customerId: value }))}
-          />
-          <TextField
-            label="到货仓/目的地"
-            value={warehouseForm.destinationName}
-            readOnly={commonReadOnly('warehouseName')}
-            onChange={(value) =>
-              setWarehouseForm((current) => ({
-                ...current,
-                destinationName: value,
-                warehouseName: value,
-              }))
-            }
-          />
-          <TextField
-            label="收货人"
-            value={warehouseForm.receiverName}
-            readOnly={commonReadOnly('receiverName')}
-            onChange={(value) => setWarehouseForm((current) => ({ ...current, receiverName: value }))}
-          />
-          <TextField
-            label="收货电话"
-            value={warehouseForm.receiverPhone}
-            readOnly={commonReadOnly('receiverPhone')}
-            onChange={(value) => setWarehouseForm((current) => ({ ...current, receiverPhone: value }))}
-          />
-          <TextField
-            label="收货地址"
-            value={warehouseForm.receiverAddress}
-            readOnly={commonReadOnly('receiverAddress')}
-            onChange={(value) => setWarehouseForm((current) => ({ ...current, receiverAddress: value }))}
-          />
-        </div>
-      )
-    }
-
+  function renderMasterDataFields() {
     return (
       <div className="form-grid settings-inline-grid">
         <SelectField
@@ -926,25 +724,8 @@ export function SettingsWorkspace({
           onChange={(value) => setContractForm((current) => ({ ...current, customerId: value }))}
         />
         <TextField label="合同编号" value={contractForm.contractNumber} onChange={(value) => setContractForm((current) => ({ ...current, contractNumber: value }))} />
-        <SelectField
-          ariaLabel="合同类型"
-          label="合同类型"
-          options={[{ value: 'upstream', label: '上游采购' }, { value: 'downstream', label: '下游销售' }, { value: 'general', label: '通用' }]}
-          sortOptions={false}
-          value={contractForm.contractType}
-          onChange={(value) =>
-            setContractForm((current) => ({
-              ...current,
-              contractType: value as CreateRecordInputMap['contracts']['contractType'],
-            }))
-          }
-        />
-        <TextField
-          label="添加日期"
-          type="date"
-          value={contractForm.addedDate}
-          onChange={(value) => setContractForm((current) => ({ ...current, addedDate: value }))}
-        />
+        <SelectField ariaLabel="合同类型" label="合同类型" options={[{ value: 'upstream', label: '上游采购' }, { value: 'downstream', label: '下游销售' }, { value: 'general', label: '通用' }]} sortOptions={false} value={contractForm.contractType} onChange={(value) => setContractForm((current) => ({ ...current, contractType: value as CreateRecordInputMap['contracts']['contractType'] }))} />
+        <TextField label="添加日期" type="date" value={contractForm.addedDate} onChange={(value) => setContractForm((current) => ({ ...current, addedDate: value }))} />
         <TextField label="说明" value={contractForm.description} onChange={(value) => setContractForm((current) => ({ ...current, description: value }))} />
       </div>
     )
@@ -1077,6 +858,38 @@ export function SettingsWorkspace({
     )
   }
 
+  async function updateFavoriteProduct(recordId: string, favorite: boolean) {
+    setSavingFavoriteProductId(recordId)
+    try {
+      const payload = await requestJson<{ favoriteProductIds: string[] }>(`/api/product-preferences/${recordId}`, {
+        method: 'PUT',
+        body: JSON.stringify({ favorite }),
+      })
+      onBootstrapChange({
+        ...bootstrap,
+        currentUser: { ...bootstrap.currentUser, favoriteProductIds: payload.favoriteProductIds },
+      })
+    } catch (error) {
+      onToast(requestErrorMessage(error, '常用产品更新失败。'), 'error')
+    } finally {
+      setSavingFavoriteProductId(null)
+    }
+  }
+
+  function renderFavoriteProductCell(recordId: string) {
+    const favoriteProductIds = new Set(bootstrap.currentUser.favoriteProductIds ?? [])
+    return (
+      <Checkbox
+        ariaLabel="设为常用产品"
+        checked={favoriteProductIds.has(recordId)}
+        disabled={savingFavoriteProductId === recordId}
+        onCheckedChange={(favorite) => void updateFavoriteProduct(recordId, favorite)}
+      >
+        常用
+      </Checkbox>
+    )
+  }
+
   function renderRecordActions(
     resource: MasterDataSettingsPanel,
     record: MasterDataSet[MasterDataSettingsPanel][number],
@@ -1084,6 +897,29 @@ export function SettingsWorkspace({
   ) {
     const actionLabel = recordActionLabel(resource)
     const actionsColumn = settingsTableColumns[resource][settingsTableColumns[resource].length - 1]
+
+    if (resource !== 'contracts') {
+      const hasLocalSettings = resource === 'customers' || resource === 'products' || resource === 'warehouses'
+      const canEditSettings = hasLocalSettings && canWriteLocalMasterDataSettings(bootstrap.currentUser, resource)
+      return (
+        <td className={tableCellClassName(actionsColumn, 'settings-actions-cell')} data-label="操作">
+          <div className="data-table__actions">
+            <FolioSourceLink table={resource === 'serviceCompanies' ? 'service_companies' : resource === 'upstreamCompanies' ? 'upstream_companies' : resource} sourceId={record.id} kind={resource === 'products' ? 'products' : undefined} label="在 Folio 查看" />
+            {canEditSettings ? (
+              <button
+                aria-label={`编辑${actionLabel}制单设置 ${label}`}
+                className="table-action"
+                onClick={() => editRecord(resource, record)}
+                type="button"
+              >
+                <Pencil aria-hidden="true" size={14} />
+                制单设置
+              </button>
+            ) : null}
+          </div>
+        </td>
+      )
+    }
 
     if (!canWriteMasterDataPanel(bootstrap.currentUser, resource)) {
       return <td className={tableCellClassName(actionsColumn, 'settings-actions-cell')} data-label="操作" />
@@ -1117,7 +953,14 @@ export function SettingsWorkspace({
   }
 
   function renderInlineEditRow(resource: MasterDataSettingsPanel, id: string, label: string) {
-    if (!canWriteMasterDataPanel(bootstrap.currentUser, resource)) {
+    const supportsLocalSettings = resource === 'customers' || resource === 'products' || resource === 'warehouses'
+    if (resource !== 'contracts' && !supportsLocalSettings) {
+      return null
+    }
+    const canEdit = resource === 'contracts'
+      ? canWriteMasterDataPanel(bootstrap.currentUser, resource)
+      : canWriteLocalMasterDataSettings(bootstrap.currentUser, resource)
+    if (!canEdit) {
       return null
     }
 
@@ -1129,8 +972,20 @@ export function SettingsWorkspace({
       <tr className="settings-edit-row">
         <td colSpan={settingsTableColumns[resource].length} data-label="编辑">
           <section aria-label={`编辑${recordActionLabel(resource)} ${label}`} className="settings-inline-editor" role="region">
-            <div className="form-actions"><FolioSourceLink table={editingFolioTable} sourceId={id} kind={editingFolioTable === 'products' ? 'products' : undefined} label={editingFolioTable === 'products' ? '管理产品' : '共同资料'} status={editingFolioStatus} />{editingFolioStatus === 'loading' ? <span role="status">正在核对共同资料…</span> : null}</div>
-            {renderMasterDataFields(resource)}
+            {resource === 'customers' ? (
+              <div className="form-grid settings-inline-grid">
+                <SelectField ariaLabel="默认提货抬头" emptyLabel="不指定" label="默认提货抬头" options={bootstrap.masterData.serviceCompanies.map((company) => ({ value: company.id, label: company.shortName || company.name }))} sortOptions={false} value={customerForm.pickupServiceCompanyId ?? ''} onChange={(value) => setCustomerForm((current) => ({ ...current, pickupServiceCompanyId: value }))} />
+                <SelectField ariaLabel="默认送货抬头" emptyLabel="不指定" label="默认送货抬头" options={bootstrap.masterData.serviceCompanies.map((company) => ({ value: company.id, label: company.shortName || company.name }))} sortOptions={false} value={customerForm.deliveryServiceCompanyId ?? ''} onChange={(value) => setCustomerForm((current) => ({ ...current, deliveryServiceCompanyId: value }))} />
+              </div>
+            ) : resource === 'products' ? (
+              <div className="form-grid settings-inline-grid">
+                <TextField label="内部别称" value={productForm.aliasName} onChange={(value) => setProductForm((current) => ({ ...current, aliasName: value }))} />
+                <TextField label="制单单位" value={productForm.unit} onChange={(value) => setProductForm((current) => ({ ...current, unit: value }))} />
+                <CheckboxField checked={productForm.requiresContract} label="该产品有合同，制单时必须填写" onCheckedChange={(requiresContract) => setProductForm((current) => ({ ...current, requiresContract }))} />
+              </div>
+            ) : resource === 'warehouses' ? (
+              <SelectField ariaLabel="服务客户" emptyLabel="请选择" label="服务客户" options={bootstrap.masterData.customers.map((customer) => ({ value: customer.id, label: formatCustomerName(customer) }))} sortOptions={false} value={warehouseForm.customerId} onChange={(value) => setWarehouseForm((current) => ({ ...current, customerId: value }))} />
+            ) : renderMasterDataFields()}
             <div className="form-actions">
               <Button variant="primary" onClick={() => void saveRecord(resource)}>
                 保存修改
@@ -1160,27 +1015,6 @@ export function SettingsWorkspace({
       }))
     } catch (error) {
       onToast(requestErrorMessage(error, '图片读取失败。'), 'error')
-    }
-  }
-
-  async function readServiceStampFile(file: File | null) {
-    if (!file) {
-      return
-    }
-
-    setServiceStampFile(file)
-
-    try {
-      const imageData = await readOptimizedSigningImage(file, 'stamp')
-      setServiceForm((current) => ({
-        ...current,
-        stamp: {
-          ...(current.stamp ?? createEmptyServiceCompanyForm().stamp!),
-          imageData,
-        },
-      }))
-    } catch (error) {
-      onToast(requestErrorMessage(error, '用章图片读取失败。'), 'error')
     }
   }
 
@@ -1456,11 +1290,8 @@ export function SettingsWorkspace({
           <Fragment key={record.id}>
             <tr>
               <td className={tableCellClassName(columns[0])} data-label="正式名称">{record.officialName || '/'}</td>
-              <td className={tableCellClassName(columns[1])} data-label="内部别称">{record.aliasName || '/'}</td>
-              <td className={tableCellClassName(columns[2])} data-label="规格">{record.specification || '/'}</td>
-              <td className={tableCellClassName(columns[3])} data-label="单位">{record.unit || '/'}</td>
-              <td className={tableCellClassName(columns[4])} data-label="是否有合同">{record.requiresContract ? '有合同' : '无合同'}</td>
-              <td className={tableCellClassName(columns[5])} data-label="可见用户">{renderMasterDataVisibilityCell('products', record.id)}</td>
+              <td className={tableCellClassName(columns[1])} data-label="规格">{record.specification || '/'}</td>
+              <td className={tableCellClassName(columns[2])} data-label="我的常用">{renderFavoriteProductCell(record.id)}</td>
               {renderRecordActions('products', record, label)}
             </tr>
             {renderInlineEditRow('products', record.id, label)}
@@ -1515,13 +1346,18 @@ export function SettingsWorkspace({
   return (
     <Page title={settingsPanelLabels[activePanel]}>
       <div className={activePanel === 'signingPresets' ? 'settings-layout settings-layout--signing' : 'settings-layout settings-layout--single'}>
-        {activePanel !== 'signingPresets' && !isEditingCurrentPanel && canWriteActivePanel ? (
-          <section className={`panel settings-create-panel${activePanel === 'serviceCompanies' ? ' settings-create-panel--service-company' : ''}`}>
+        {activePanel !== 'signingPresets' && activePanel !== 'contracts' ? (
+          <section className="panel settings-create-panel">
+            <FolioMasterDataActions resource={activePanel} bootstrap={bootstrap} onBootstrapChange={onBootstrapChange} onToast={onToast} />
+          </section>
+        ) : null}
+        {activePanel === 'contracts' && !isEditingCurrentPanel && canWriteActivePanel ? (
+          <section className="panel settings-create-panel">
             <div className="panel-heading">
               <h2>新增</h2>
             </div>
-            <div className={activePanel === 'serviceCompanies' ? 'settings-create-form settings-create-form--service-company' : 'settings-create-form'}>
-              {renderMasterDataFields(activePanel)}
+            <div className="settings-create-form">
+              {renderMasterDataFields()}
               <div className="form-actions">
                 <Button variant="primary" onClick={() => void saveRecord(activePanel)}>
                   保存资料

@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { check, date, foreignKey, index, integer, jsonb, numeric, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core'
+import { check, date, foreignKey, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core'
 
 const timestamps = {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -351,6 +351,24 @@ export const documentLinks = pgTable('document_links', {
 export const contractDocumentHeads = pgTable('contract_document_heads', {
   contractId: text('contract_id').primaryKey().references(() => legalContracts.id), documentId: text('document_id').notNull().unique().references(() => documents.id), updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 })
+
+// Folio owns shared identity and field values.  Richer owns the local business
+// configuration and records the binding without ever matching on display name.
+export const folioSourceBindings = pgTable('folio_source_bindings', {
+  id: text('id').primaryKey(), sourceTable: text('source_table').notNull(), sourceId: text('source_id').notNull(),
+  folioRecordId: text('folio_record_id').notNull(), fieldBindings: jsonb('field_bindings').notNull(), recordVersions: jsonb('record_versions').notNull(), createdByAuthUserId: text('created_by_auth_user_id'), bindingFingerprint: text('binding_fingerprint'),
+  status: text('status').notNull().default('pending'), ...timestamps,
+}, (table) => [
+  uniqueIndex('uq_folio_source_bindings_source').on(table.sourceTable, table.sourceId),
+  uniqueIndex('uq_folio_source_bindings_folio').on(table.sourceTable, table.folioRecordId),
+  index('idx_folio_source_bindings_active_source').on(table.status, table.sourceTable, table.sourceId),
+  check('chk_folio_source_bindings_status', sql`${table.status} in ('pending', 'active')`),
+])
+
+export const folioSourceAvailability = pgTable('folio_source_availability', {
+  sourceTable: text('source_table').notNull(), sourceId: text('source_id').notNull(), availability: text('availability').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [primaryKey({ columns: [table.sourceTable, table.sourceId] }), check('chk_folio_source_availability', sql`${table.availability} in ('available', 'archived')`)])
 
 export const documentCleanupJobs = pgTable('document_cleanup_jobs', {
   id: text('id').primaryKey(), storageKey: text('storage_key').notNull().unique(), attempts: integer('attempts').notNull().default(0), lastError: text('last_error').notNull().default(''), ...timestamps,

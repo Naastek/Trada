@@ -39,7 +39,7 @@ it('projects only shared party fields and preserves Richer roles and contacts', 
 
   await request(app).get(url).expect(401)
   const snapshot = await request(app).get(url).set('x-folio-service-token', 'folio-test-token').expect(200)
-  expect(snapshot.body).toEqual({ app: 'richer', collection: 'parties', sourceId: party.id, fields: { name: '合成供应商', taxId: null } })
+  expect(snapshot.body).toEqual({ app: 'richer', collection: 'parties', sourceId: party.id, fields: { name: '合成供应商', taxId: null }, recordLinks: [] })
   await request(app).put(url).send(payload).expect(401)
   await request(app).put(url).set('x-trada-internal-token', 'folio-test-token').send(payload).expect(401)
   await request(app).put(url).set('x-folio-service-token', 'folio-test-token').send({ ...payload, fields: { roles: [] }, expected: { roles: [] } }).expect(400)
@@ -54,4 +54,16 @@ it('projects only shared party fields and preserves Richer roles and contacts', 
   await request(app).put(url).set('x-folio-service-token', 'folio-test-token').send(payload).expect(409)
   expect(commands).toContain('rollback')
   rmSync(directory, { recursive: true, force: true })
+})
+
+it('returns registered binding metadata for a pending source only to the Folio service', async () => {
+  const client = { query: async (sql: string) => ({ rows: sql.includes('from folio_source_bindings')
+    ? [{ status: 'pending', folio_record_id: 'folio-party', field_bindings: { fields: { name: { recordId: 'folio-party', fieldName: '主体名称' } }, recordLinks: [] } }]
+    : [{ id: 'P-1', name: '合成主体', tax_id: null }] }), release: () => undefined } as unknown as PoolClient
+  const app = express()
+  app.use('/internal/folio', createFolioProjectionRoutes({ token: 'folio-test-token', managedSourcesPath: undefined, pool: { connect: async () => client } as never, repositoryForTransaction: () => new MemoryRicherBusinessRepository() }))
+  const url = '/internal/folio/projections/parties/P-1'
+  await request(app).get(url).expect(401)
+  const snapshot = await request(app).get(url).set('x-folio-service-token', 'folio-test-token').expect(200)
+  expect(snapshot.body.registeredBinding).toEqual({ status: 'pending', folioRecordId: 'folio-party', fieldRecords: { name: 'folio-party' }, fieldNames: { name: '主体名称' }, recordLinks: [] })
 })

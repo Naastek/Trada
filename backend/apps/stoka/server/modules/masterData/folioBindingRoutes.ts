@@ -1,0 +1,136 @@
+import { createId } from '../../shared/ids.js'
+import { HttpError } from '../../shared/errors.js'
+import { authenticatePassAuthModuleRequest } from '@trada/backend-kit/passauthRequest'
+import type { PlatformAuthMode, VerifyPlatformModuleAccess } from '@trada/shared/moduleAccess'
+import { localHttpOrigin } from '@trada/shared/runtimeTopology'
+import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
+import { getEffectivePermissionKeys, requireAuth } from '../auth/permissions.js'
+import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
+import { createCustomer, createProduct, createWarehouse } from './masterDataService.js'
+import type { CurrentUser, Queryable } from '../../shared/types.js'
+
+const sourceFields = { products: ['productName'], customers: ['customerName'], warehouses: ['warehouseName'] } as const
+type SourceTable = keyof typeof sourceFields
+type FolioRecord = { id: string; kind: string; fields: Record<string, unknown>; version: number; availability: string }
+
+function object(value: unknown, label: string): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpError(400, `${label}无效`)
+  return value as Record<string, unknown>
+}
+function text(value: unknown, label: string) {
+  if (typeof value !== 'string' || !value.trim()) throw new HttpError(400, `${label}不能为空`)
+  return value.trim()
+}
+function sourceTable(value: unknown): SourceTable {
+  const table = String(value ?? '') as SourceTable
+  if (!Object.hasOwn(sourceFields, table)) throw new HttpError(400, '资料类型无效')
+  return table
+}
+function folioBaseUrl(value: string | undefined) {
+  if (!value?.trim()) return null
+  let url: URL
+  try { url = new URL(value) } catch { throw new Error('FOLIO_API_BASE_URL 无效') }
+  if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && ['127.0.0.1', 'localhost', 'host.docker.internal'].includes(url.hostname))) || url.username || url.password || url.search || url.hash) throw new Error('FOLIO_API_BASE_URL 必须是无认证、无查询参数的 HTTPS 地址，或明确本地 HTTP 地址')
+  return url.toString().replace(/\/$/, '')
+}
+async function folioRequest(baseUrl: string | null, token: string | undefined, path: string, init?: RequestInit) {
+  if (!baseUrl || !token) throw new HttpError(503, 'Folio 资料中心尚未配置')
+  const response = await fetch(`${baseUrl}${path}`, { ...init, redirect: 'error', headers: { 'x-folio-service-token': token, accept: 'application/json', ...(init?.body ? { 'content-type': 'application/json' } : {}), ...init?.headers } })
+  const body = await response.json().catch(() => null)
+  if (!response.ok) throw new HttpError(response.status === 401 || response.status === 403 ? 503 : response.status, body && typeof body === 'object' && 'message' in body ? String(body.message) : 'Folio 资料中心请求失败')
+  return body
+}
+function record(records: FolioRecord[], id: string, kind: string) {
+  const found = records.find((row) => row.id === id)
+  if (!found || found.kind !== kind || found.availability !== 'available' || found.fields['资料状态'] === '停用') throw new HttpError(409, '所选 Folio 资料不存在、已停用或不可用于当前配置')
+  return found
+}
+function includesOption(value: unknown, option: string) { return Array.isArray(value) && value.includes(option) }
+function bindingFor(table: SourceTable, records: FolioRecord[], body: Record<string, unknown>) {
+  const configuration = object(body.configuration, '业务配置')
+  if (table === 'customers') {
+    const group = record(records, text(body.folioRecordId, 'Folio 资料 ID'), 'groups')
+    if (!includesOption(group.fields['往来角色'], '客户')) throw new HttpError(409, 'Folio 往来集团未标记为客户，不能配置 Stoka 客户')
+    return { folioRecordId: group.id, fields: { customerName: text(group.fields['集团名称'], 'Folio 集团名称') }, fieldBindings: { customerName: { recordId: group.id, fieldName: '集团名称' } }, recordVersions: { [group.id]: group.version }, configuration }
+  }
+  if (table === 'warehouses') {
+    const location = record(records, text(body.folioRecordId, 'Folio 资料 ID'), 'locations')
+    return { folioRecordId: location.id, fields: { warehouseName: text(location.fields['仓库名称'], 'Folio 仓库名称') }, fieldBindings: { warehouseName: { recordId: location.id, fieldName: '仓库名称' } }, recordVersions: { [location.id]: location.version }, configuration }
+  }
+  const product = record(records, text(body.folioRecordId, 'Folio 产品 ID'), 'products')
+  const sku = record(records, text(body.folioSkuRecordId, 'Folio 产品规格 ID'), 'skus')
+  if (!Array.isArray(sku.fields['所属产品']) || sku.fields['所属产品'].length !== 1 || sku.fields['所属产品'][0] !== product.id) throw new HttpError(409, '所选产品规格不属于该 Folio 产品')
+  const netWeight = sku.fields['每包装净重']; const netWeightUnit = sku.fields['净重单位']; const packageUnit = sku.fields['包装单位']
+  if (typeof netWeight !== 'number' || !Number.isFinite(netWeight) || typeof packageUnit !== 'string' || !packageUnit || typeof netWeightUnit !== 'string' || !netWeightUnit) throw new HttpError(409, 'Folio 产品规格尚未完成每包装净重和净重单位，不能配置可计算的 Stoka SKU')
+  return { folioRecordId: sku.id, fields: { productName: text(product.fields['产品名称'], 'Folio 产品名称') }, fieldBindings: { productName: { recordId: product.id, fieldName: '产品名称' } }, recordLinks: [{ recordId: sku.id, kind: 'skus' }], recordVersions: { [product.id]: product.version, [sku.id]: sku.version }, configuration: { ...configuration, packageQuantity: String(netWeight), packageUnit, measureUnit: netWeightUnit } }
+}
+function localCreateInput(table: SourceTable, fields: Record<string, string>, configuration: Record<string, unknown>) {
+  if (table === 'products') return { productName: fields.productName, productFamily: text(configuration.productFamily, '产品系列'), packageUnit: text(configuration.packageUnit, '包装单位'), packageQuantity: text(configuration.packageQuantity, '每包装净含量'), measureUnit: text(configuration.measureUnit, '净含量单位'), specificationNotes: typeof configuration.specificationNotes === 'string' ? configuration.specificationNotes : '', shelfLifeDays: configuration.shelfLifeDays, minProductionQty: configuration.minProductionQty, status: 'active' }
+  if (table === 'customers') return { customerName: fields.customerName }
+  return { warehouseName: fields.warehouseName, portName: text(configuration.portName, '港口'), region: text(configuration.region, '所在地区'), warehouseType: text(configuration.warehouseType, '仓库类型'), status: 'active' }
+}
+async function createSource(client: Parameters<typeof createProduct>[0], table: SourceTable, fields: Record<string, string>, config: Record<string, unknown>, actorAuthUserId: string) {
+  const input = localCreateInput(table, fields, config)
+  if (table === 'products') return createProduct(client, actorAuthUserId, input)
+  if (table === 'customers') return createCustomer(client, actorAuthUserId, input)
+  return createWarehouse(client, actorAuthUserId, input)
+}
+
+export function createFolioBindingRoutes(options: {
+  token: string | undefined
+  baseUrl: string | undefined
+  platformAuthMode: PlatformAuthMode
+  platformAuthVerifyUrl?: string
+  platformSessionCookieName?: string
+  verifyPlatformAccess?: VerifyPlatformModuleAccess
+}) {
+  const router = createMutationAwareRouter(); const baseUrl = folioBaseUrl(options.baseUrl ?? (process.env.NODE_ENV === 'production' ? undefined : localHttpOrigin(8797)))
+  const catalog = async () => {
+    const body = object(await folioRequest(baseUrl, options.token, '/internal/consumers/stoka/catalog'), 'Folio 资料目录')
+    if (!Array.isArray(body.records)) throw new HttpError(503, 'Folio 资料目录响应无效')
+    return { body, records: body.records as FolioRecord[], mappings: Array.isArray(body.mappings) ? body.mappings as Array<{ sourceTable?: unknown; sourceRecordId?: unknown; recordId?: unknown }> : [] }
+  }
+  async function authorize(request: { currentUser?: CurrentUser; pool: Queryable }, table: SourceTable) {
+    if (!request.currentUser) throw new HttpError(401, '请先登录')
+    const permission = table === 'customers' ? 'config.customer_workbench.write' : 'config.master_data.write'
+    if (!(await getEffectivePermissionKeys(request.pool, request.currentUser)).includes(permission)) throw new HttpError(403, '没有资料配置权限')
+  }
+  async function requireFolioGrant(request: { headers: { cookie?: string }; platformAuth?: { accountId: string } }) {
+    const access = await authenticatePassAuthModuleRequest({
+      cookieHeader: request.headers.cookie,
+      moduleKey: 'folio', appLabel: 'Folio 资料中心',
+      platformAuthMode: options.platformAuthMode,
+      platformAuthVerifyUrl: options.platformAuthVerifyUrl,
+      platformSessionCookieName: options.platformSessionCookieName,
+      verifyPlatformAccess: options.verifyPlatformAccess,
+      createHttpError: (status, message) => new HttpError(status, message),
+    })
+    if (!request.platformAuth || access.accountId !== request.platformAuth.accountId) throw new HttpError(403, 'Folio 授权身份不匹配')
+  }
+  router.get('/folio-catalog', requireAuth, async (request, response, next) => {
+    try { const table = sourceTable(request.query.sourceTable); await authorize(request, table); await requireFolioGrant(request); response.json((await catalog()).body) } catch (error) { next(error) }
+  })
+  router.post('/folio-bindings', requireAuth, async (request, response, next) => {
+    try {
+      const table = sourceTable(request.body?.sourceTable); await authorize(request, table); await requireFolioGrant(request)
+      const body = object(request.body, '绑定请求'); const folioCatalog = await catalog(); const binding = bindingFor(table, folioCatalog.records, body)
+      const fingerprint = JSON.stringify({ fields: binding.fields, fieldBindings: binding.fieldBindings, recordLinks: binding.recordLinks ?? [], configuration: binding.configuration, recordVersions: binding.recordVersions })
+      const created = await withAutomaticCalculation(request, async (transaction) => {
+        const existing = await transaction.query<{ source_id: string; status: string; created_by_auth_user_id: string | null; binding_fingerprint: string | null }>('select source_id, status, created_by_auth_user_id, binding_fingerprint from folio_source_bindings where source_table=$1 and folio_record_id=$2 for update', [table, binding.folioRecordId])
+        const mapped = folioCatalog.mappings.find((mapping) => mapping.sourceTable === table && mapping.recordId === binding.folioRecordId)
+        if (mapped && (!existing.rows[0] || mapped.sourceRecordId !== existing.rows[0].source_id)) throw new HttpError(409, '该 Folio 资料已接入既有 Stoka 资料，请先核对原资料，不能重复配置')
+        if (existing.rows[0]) { if (existing.rows[0].created_by_auth_user_id && existing.rows[0].created_by_auth_user_id !== request.platformAuth!.accountId) throw new HttpError(403, '该 Folio 资料正由另一位用户配置'); if (existing.rows[0].binding_fingerprint && existing.rows[0].binding_fingerprint !== fingerprint) throw new HttpError(409, '该 Folio 资料已有不同的待登记配置，请重新核对'); return existing.rows[0] }
+        const source = await createSource(transaction, table, binding.fields as unknown as Record<string, string>, binding.configuration, request.currentUser!.id); const sourceId = String(source.id)
+        await transaction.query(`insert into folio_source_bindings(id, source_table, source_id, folio_record_id, field_bindings, record_versions, created_by_auth_user_id, binding_fingerprint, status) values($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7,$8,'pending')`, [createId('FOLIO-BIND'), table, sourceId, binding.folioRecordId, JSON.stringify({ fields: binding.fieldBindings, recordLinks: binding.recordLinks ?? [] }), JSON.stringify(binding.recordVersions), request.platformAuth!.accountId, fingerprint])
+        return { source_id: sourceId, status: 'pending' }
+      })
+      if (created.status === 'active') { response.json({ sourceTable: table, sourceId: created.source_id, status: 'active', registration: { registered: true, replayed: true } }); return }
+      const registration = object(await folioRequest(baseUrl, options.token, '/internal/consumers/stoka/bindings', { method: 'POST', body: JSON.stringify({ sourceTable: table, sourceRecordId: created.source_id, fields: binding.fields, fieldBindings: binding.fieldBindings, recordLinks: binding.recordLinks ?? [], recordVersions: binding.recordVersions }) }), 'Folio 绑定回执')
+      if (registration.registered !== true || registration.sourceSystem !== 'stoka' || registration.sourceTable !== table || registration.sourceRecordId !== created.source_id) throw new HttpError(503, 'Folio 绑定回执无效，本地资料仍待登记')
+      const activated = await request.pool.query("update folio_source_bindings set status='active', updated_at=now() where source_table=$1 and source_id=$2 and status='pending' returning source_id", [table, created.source_id])
+      if (!activated.rows[0]) throw new HttpError(409, '本地待登记资料状态已变化，请重新核对')
+      response.status(created.status === 'pending' ? 201 : 200).json({ sourceTable: table, sourceId: created.source_id, status: 'active', registration })
+    } catch (error) { next(error) }
+  })
+  return router
+}

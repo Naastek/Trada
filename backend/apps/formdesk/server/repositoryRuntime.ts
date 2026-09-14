@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
-import type { CreateRecordInputMap, CreateUserInput, AssignableUserAccount, ContractRecord, ContractType, CustomerAssignmentsPayload, CustomerRecord, FormDeskModulePermissions, FormDeskPermissionOverrides, MasterDataResourceName, MasterDataSet, MasterDataVisibilityPayload, MasterDataVisibilityResource, ProductRecord, ProvisionPlatformUserProfileInput, ServiceCompanyRecord, ServiceCompanyStampInput, SigningDocumentSide, SigningPresetInput, SigningPresetDefaultLayers, SigningPresetKind, SigningPresetRecord, UpdateUserInput, UpdateRecordInputMap, UpstreamCompanyRecord, UserRole, UserRecord, WarehouseRecord } from '../shared/types.js'
+import type { CreateRecordInputMap, CreateUserInput, AssignableUserAccount, ContractRecord, ContractType, CustomerAssignmentsPayload, CustomerRecord, CustomerSettingsInput, FolioAvailability, FolioManagedMasterDataResource, FormDeskModulePermissions, FormDeskPermissionOverrides, MasterDataResourceName, MasterDataSet, MasterDataVisibilityPayload, MasterDataVisibilityResource, ProductRecord, ProductSettingsInput, ProvisionPlatformUserProfileInput, ServiceCompanyRecord, ServiceCompanyStampInput, SigningDocumentSide, SigningPresetInput, SigningPresetDefaultLayers, SigningPresetKind, SigningPresetRecord, UpdateUserInput, UpdateRecordInputMap, UpstreamCompanyRecord, UserRole, UserRecord, WarehouseRecord, WarehouseSettingsInput } from '../shared/types.js'
 import { allFormDeskPermissionKeys, isFormDeskPermissionKey, resolveFormDeskModulePermissions, type FormDeskPermissionKey } from './formdeskPermissions.js'
 import { HttpError } from './httpError.js'
 import { todayInputValue } from '../shared/draftModel.js'
@@ -16,7 +16,7 @@ function mapUser(row: {
   signatureImage?: string
   createdAt: string
   updatedAt: string
-}, customerIds: string[] = []): UserRecord {
+}, customerIds: string[] = [], favoriteProductIds: string[] = []): UserRecord {
   return {
     id: row.id,
     username: row.username,
@@ -25,6 +25,7 @@ function mapUser(row: {
     phone: row.phone,
     signatureImage: row.signatureImage ?? '',
     customerIds,
+    favoriteProductIds,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   }
@@ -70,6 +71,14 @@ function validateName(value: string, message: string): string {
   }
 
   return normalized
+}
+
+function sameFolioFieldRecords(left: Record<string, string>, right: Record<string, string>): boolean {
+  const leftEntries = Object.entries(left).sort(([leftKey], [rightKey]) => leftKey.localeCompare(rightKey))
+  const rightEntries = Object.entries(right).sort(([leftKey], [rightKey]) => leftKey.localeCompare(rightKey))
+  return leftEntries.length === rightEntries.length && leftEntries.every(
+    ([key, value], index) => rightEntries[index]?.[0] === key && rightEntries[index]?.[1] === value,
+  )
 }
 
 function normalizeRequiresContract(value: unknown, preserveWhenMissing = false): number | null {
@@ -266,6 +275,19 @@ listCustomerIdsForUser(userId: string): string[] {
       .all(userId) as Array<{ customerId: string }>
 
     return rows.map((row) => row.customerId)
+  }
+
+listFavoriteProductIdsForUser(userId: string): string[] {
+    const rows = this.db
+      .prepare(
+        `select product_id as productId
+         from user_product_preferences
+         where user_id = ? and is_favorite = 1
+         order by updated_at desc, product_id asc`,
+      )
+      .all(userId) as Array<{ productId: string }>
+
+    return rows.map((row) => row.productId)
   }
 
 parseCustomerIdSnapshot(value: string): string[] {
@@ -515,7 +537,7 @@ getUserById(id: string): UserRecord | null {
         }
       | undefined
 
-    return row ? mapUser(row, this.listCustomerIdsForUser(row.id)) : null
+    return row ? mapUser(row, this.listCustomerIdsForUser(row.id), this.listFavoriteProductIdsForUser(row.id)) : null
   }
 
 getUserByUsername(username: string): UserRecord | null {
@@ -547,7 +569,7 @@ getUserByUsername(username: string): UserRecord | null {
         }
       | undefined
 
-    return row ? mapUser(row, this.listCustomerIdsForUser(row.id)) : null
+    return row ? mapUser(row, this.listCustomerIdsForUser(row.id), this.listFavoriteProductIdsForUser(row.id)) : null
   }
 
 getUserByAuthUserId(authUserId: string): UserRecord | null {
@@ -584,7 +606,7 @@ getUserByAuthUserId(authUserId: string): UserRecord | null {
         }
       | undefined
 
-    return row ? mapUser(row, this.listCustomerIdsForUser(row.id)) : null
+    return row ? mapUser(row, this.listCustomerIdsForUser(row.id), this.listFavoriteProductIdsForUser(row.id)) : null
   }
 
 getUserModulePermissions(
@@ -1185,6 +1207,13 @@ canUserSeeMasterDataRecord(
     recordId: string,
     user: UserRecord,
   ): boolean {
+    // Products are shared master data. Historic administrator white-lists are
+    // deliberately no longer an access boundary; each user now keeps their own
+    // favourites solely to make document selection faster.
+    if (resource === 'products') {
+      return true
+    }
+
     if (this.isAdminUserRecord(user)) {
       return true
     }
@@ -1210,7 +1239,7 @@ listMasterDataVisibility(
     return { resource, users, assignments }
   }
 
-setMasterDataVisibleUsers(
+  setMasterDataVisibleUsers(
     resource: MasterDataVisibilityResource,
     recordId: string,
     userIds: string[],
@@ -1263,6 +1292,438 @@ setMasterDataVisibleUsers(
 
     this.bumpDataVersion()
     return this.listMasterDataVisibility(resource, eligibleAccounts)
+  }
+
+setUserFavoriteProduct(userId: string, productId: string, favorite: boolean): string[] {
+    const user = this.getUserById(userId)
+    if (!user) {
+      throw new HttpError(404, '账号不存在')
+    }
+
+    const product = this.db.prepare('select id from products where id = ?').get(productId)
+    if (!product) {
+      throw new HttpError(404, '产品不存在')
+    }
+
+    this.db.exec('begin immediate')
+    try {
+      if (favorite) {
+        this.db.prepare(
+          `insert into user_product_preferences(user_id, product_id, is_favorite, updated_at)
+           values(?, ?, 1, ?)
+           on conflict(user_id, product_id) do update set is_favorite = 1, updated_at = excluded.updated_at`,
+        ).run(user.id, productId, nowIso())
+      } else {
+        this.db.prepare(
+          'delete from user_product_preferences where user_id = ? and product_id = ?',
+        ).run(user.id, productId)
+      }
+      this.db.exec('commit')
+    } catch (error) {
+      this.db.exec('rollback')
+      throw error
+    }
+
+    this.bumpDataVersion()
+    return this.listFavoriteProductIdsForUser(user.id)
+  }
+
+updateCustomerSettings(id: string, input: CustomerSettingsInput, user?: UserRecord): CustomerRecord {
+    this.assertExistingRecordAccess('customers', id, user)
+    if (typeof input.pickupServiceCompanyId !== 'string' || typeof input.deliveryServiceCompanyId !== 'string') {
+      throw new HttpError(400, '客户制单设置无效')
+    }
+
+    const pickupServiceCompanyId = this.normalizeServiceCompanyId(input.pickupServiceCompanyId)
+    const deliveryServiceCompanyId = this.normalizeServiceCompanyId(input.deliveryServiceCompanyId)
+    const visibleServiceCompanyIds = new Set(this.listRecords('serviceCompanies', user).map((company) => company.id))
+    if ((pickupServiceCompanyId && !visibleServiceCompanyIds.has(pickupServiceCompanyId)) ||
+      (deliveryServiceCompanyId && !visibleServiceCompanyIds.has(deliveryServiceCompanyId))) {
+      throw new HttpError(403, '无权使用该制单主体')
+    }
+
+    this.db.prepare(
+      `update customers
+       set pickup_service_company_id = ?, delivery_service_company_id = ?
+       where id = ?`,
+    ).run(
+      pickupServiceCompanyId,
+      deliveryServiceCompanyId,
+      id,
+    )
+    const updated = this.listCustomers().find((customer) => customer.id === id)
+    if (!updated) throw new HttpError(404, '客户不存在')
+    this.bumpDataVersion()
+    return updated
+  }
+
+updateProductSettings(id: string, input: ProductSettingsInput, user?: UserRecord): ProductRecord {
+    this.assertExistingRecordAccess('products', id, user)
+    if (typeof input.aliasName !== 'string' || typeof input.unit !== 'string' || typeof input.requiresContract !== 'boolean') {
+      throw new HttpError(400, '制单产品设置无效')
+    }
+
+    this.db.prepare(
+      `update products
+       set alias_name = ?, unit = ?, requires_contract = ?
+       where id = ?`,
+    ).run(input.aliasName.trim(), input.unit.trim(), input.requiresContract ? 1 : 0, id)
+
+    const updated = this.listProducts().find((product) => product.id === id)
+    if (!updated) {
+      throw new HttpError(404, '产品不存在')
+    }
+
+    this.bumpDataVersion()
+    return updated
+  }
+
+updateWarehouseSettings(id: string, input: WarehouseSettingsInput, user?: UserRecord): WarehouseRecord {
+    this.assertExistingRecordAccess('warehouses', id, user)
+    if (typeof input.customerId !== 'string') {
+      throw new HttpError(400, '仓库制单设置无效')
+    }
+    const customerId = validateName(input.customerId, '绑定客户不能为空')
+    this.assertCustomerAccess(user, customerId)
+    this.db.prepare('update warehouses set customer_id = ? where id = ?').run(customerId, id)
+    const updated = this.listWarehouses().find((warehouse) => warehouse.id === id)
+    if (!updated) throw new HttpError(404, '仓库不存在')
+    this.bumpDataVersion()
+    return updated
+  }
+
+assertFolioManagedResource(resource: MasterDataResourceName): asserts resource is FolioManagedMasterDataResource {
+    if (resource === 'contracts') {
+      throw new HttpError(400, '合同不属于共同资料')
+    }
+  }
+
+normalizeFolioFieldRecords(value: Record<string, string>): Record<string, string> {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      throw new HttpError(400, 'Folio 字段绑定无效')
+    }
+
+    const entries = Object.entries(value).map(([field, recordId]) => {
+      if (!field.trim() || typeof recordId !== 'string' || !recordId.trim()) {
+        throw new HttpError(400, 'Folio 字段绑定无效')
+      }
+      return [field, recordId.trim()] as const
+    })
+
+    return Object.fromEntries(entries)
+  }
+
+pendingFolioSourceIds(resource: FolioManagedMasterDataResource): Set<string> {
+    return new Set((this.db.prepare(
+      `select source_id as sourceId
+       from folio_source_bindings
+       where resource_type = ? and status = 'pending'`,
+    ).all(resource) as Array<{ sourceId: string }>).map((row) => row.sourceId))
+  }
+
+filterPendingFolioRecords(masterData: MasterDataSet): MasterDataSet {
+    const withoutPending = <K extends FolioManagedMasterDataResource>(resource: K, records: MasterDataSet[K]) => {
+      const pendingIds = this.pendingFolioSourceIds(resource)
+      return records.filter((record) => !pendingIds.has(record.id)) as MasterDataSet[K]
+    }
+
+    return {
+      ...masterData,
+      customers: withoutPending('customers', masterData.customers),
+      upstreamCompanies: withoutPending('upstreamCompanies', masterData.upstreamCompanies),
+      serviceCompanies: withoutPending('serviceCompanies', masterData.serviceCompanies),
+      products: withoutPending('products', masterData.products),
+      warehouses: withoutPending('warehouses', masterData.warehouses),
+    }
+  }
+
+filterArchivedFolioRecords(masterData: MasterDataSet): MasterDataSet {
+    const archivedByResource = new Map<FolioManagedMasterDataResource, Set<string>>()
+    const rows = this.db.prepare(
+      `select resource_type as resource, source_id as sourceId
+       from folio_source_availability
+       where availability = 'archived'`,
+    ).all() as Array<{ resource: FolioManagedMasterDataResource; sourceId: string }>
+    for (const row of rows) {
+      const ids = archivedByResource.get(row.resource) ?? new Set<string>()
+      ids.add(row.sourceId)
+      archivedByResource.set(row.resource, ids)
+    }
+    const withoutArchived = <K extends FolioManagedMasterDataResource>(resource: K, records: MasterDataSet[K]) => {
+      const archivedIds = archivedByResource.get(resource) ?? new Set<string>()
+      return records.filter((record) => !archivedIds.has(record.id)) as MasterDataSet[K]
+    }
+
+    return {
+      ...masterData,
+      customers: withoutArchived('customers', masterData.customers),
+      upstreamCompanies: withoutArchived('upstreamCompanies', masterData.upstreamCompanies),
+      serviceCompanies: withoutArchived('serviceCompanies', masterData.serviceCompanies),
+      products: withoutArchived('products', masterData.products),
+      warehouses: withoutArchived('warehouses', masterData.warehouses),
+    }
+  }
+
+rawMasterDataRecord<K extends FolioManagedMasterDataResource>(
+    resource: K,
+    id: string,
+  ): MasterDataSet[K][number] | null {
+    const records: MasterDataSet[K] = resource === 'customers'
+      ? this.listCustomers() as MasterDataSet[K]
+      : resource === 'upstreamCompanies'
+        ? this.listUpstreamCompanies() as MasterDataSet[K]
+        : resource === 'serviceCompanies'
+          ? this.listServiceCompanies() as MasterDataSet[K]
+          : resource === 'products'
+            ? this.listProducts() as MasterDataSet[K]
+            : this.listWarehouses() as MasterDataSet[K]
+
+    return records.find((record) => record.id === id) ?? null
+  }
+
+getFolioSourceRecord<K extends FolioManagedMasterDataResource>(
+    resource: K,
+    sourceId: string,
+  ): MasterDataSet[K][number] | null {
+    return this.rawMasterDataRecord(resource, sourceId)
+  }
+
+provisionFolioRecord<K extends FolioManagedMasterDataResource>(
+    resource: K,
+    folioRecordId: string,
+    payload: CreateRecordInputMap[K],
+    fieldRecords: Record<string, string>,
+    user?: UserRecord,
+  ): { record: MasterDataSet[K][number]; created: boolean } {
+    this.assertFolioManagedResource(resource)
+    const normalizedFolioRecordId = validateName(folioRecordId, 'Folio 资料 ID 不能为空')
+    const normalizedFieldRecords = this.normalizeFolioFieldRecords(fieldRecords)
+    const existing = this.db.prepare(
+      `select source_id as sourceId, creator_user_id as creatorUserId,
+              field_records_json as fieldRecords
+       from folio_source_bindings
+       where resource_type = ? and folio_record_id = ?`,
+    ).get(resource, normalizedFolioRecordId) as {
+      sourceId: string
+      creatorUserId: string
+      fieldRecords: string
+    } | undefined
+
+    if (existing) {
+      if (existing.creatorUserId && user && existing.creatorUserId !== user.id) {
+        throw new HttpError(403, '该 Folio 资料正在由其他用户接入')
+      }
+      let existingFieldRecords: Record<string, string>
+      try {
+        existingFieldRecords = this.normalizeFolioFieldRecords(JSON.parse(existing.fieldRecords) as Record<string, string>)
+      } catch {
+        throw new HttpError(409, 'Folio 资料绑定不完整，请重新绑定')
+      }
+      if (!sameFolioFieldRecords(existingFieldRecords, normalizedFieldRecords)) {
+        throw new HttpError(409, 'Folio 资料已选择不同字段绑定，请刷新后重试')
+      }
+      const record = this.rawMasterDataRecord(resource, existing.sourceId)
+      if (!record) {
+        throw new HttpError(409, 'Folio 资料绑定不完整，请重新绑定')
+      }
+      return { record, created: false }
+    }
+
+    const id = createId(tableForResource(resource).replace('_', '-'))
+    const timestamp = nowIso()
+    this.db.exec('begin immediate')
+    try {
+      if (resource === 'customers') {
+        const body = payload as CreateRecordInputMap['customers']
+        const customerName = validateName(body.name, '客户名称不能为空')
+        this.assertCustomerNameAvailable(customerName)
+        this.db.prepare(
+          `insert into customers(
+             id, name, short_name, created_by_user_id,
+             pickup_service_company_id, delivery_service_company_id
+           ) values(?, ?, ?, ?, ?, ?)`,
+        ).run(
+          id,
+          customerName,
+          body.shortName?.trim() ?? '',
+          user?.id ?? '',
+          this.normalizeServiceCompanyId(body.pickupServiceCompanyId),
+          this.normalizeServiceCompanyId(body.deliveryServiceCompanyId),
+        )
+      } else if (resource === 'upstreamCompanies') {
+        const body = payload as CreateRecordInputMap['upstreamCompanies']
+        this.db.prepare('insert into upstream_companies(id, name, short_name) values(?, ?, ?)').run(
+          id,
+          validateName(body.name, '上游公司不能为空'),
+          body.shortName?.trim() ?? '',
+        )
+      } else if (resource === 'serviceCompanies') {
+        const body = payload as CreateRecordInputMap['serviceCompanies']
+        this.db.prepare('insert into service_companies(id, name, short_name) values(?, ?, ?)').run(
+          id,
+          validateName(body.name, '我方抬头不能为空'),
+          body.shortName?.trim() ?? '',
+        )
+      } else if (resource === 'products') {
+        insertProduct(this.db, id, payload as CreateRecordInputMap['products'])
+      } else {
+        const body = payload as CreateRecordInputMap['warehouses']
+        const customerId = validateName(body.customerId, '绑定客户不能为空')
+        this.assertCustomerAccess(user, customerId)
+        const destinationName = validateName(body.destinationName, '目的地仓库不能为空')
+        this.db.prepare(
+          `insert into warehouses(
+             id, customer_id, destination_name, warehouse_name,
+             receiver_name, receiver_phone, receiver_address
+           ) values(?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          id,
+          customerId,
+          destinationName,
+          body.warehouseName?.trim() || destinationName,
+          body.receiverName?.trim() ?? '',
+          body.receiverPhone?.trim() ?? '',
+          body.receiverAddress?.trim() ?? '',
+        )
+      }
+      this.db.prepare(
+        `insert into folio_source_bindings(
+           resource_type, source_id, folio_record_id, creator_user_id, field_records_json,
+           status, created_at, activated_at, updated_at
+         ) values(?, ?, ?, ?, ?, 'pending', ?, null, ?)`,
+      ).run(resource, id, normalizedFolioRecordId, user?.id ?? '', JSON.stringify(normalizedFieldRecords), timestamp, timestamp)
+      this.db.prepare(
+        `insert into folio_source_binding_audit_logs(
+           id, resource_type, source_id, folio_record_id, actor_user_id,
+           action_type, field_records_json, created_at
+         ) values(?, ?, ?, ?, ?, 'provisioned', ?, ?)`,
+      ).run(createId('FSBA'), resource, id, normalizedFolioRecordId, user?.id ?? '', JSON.stringify(normalizedFieldRecords), timestamp)
+      this.db.exec('commit')
+    } catch (error) {
+      this.db.exec('rollback')
+      if (error instanceof Error && error.message.includes('UNIQUE')) {
+        throw new HttpError(409, '同名资料已存在，Folio 身份待核对')
+      }
+      throw error
+    }
+
+    const record = this.rawMasterDataRecord(resource, id)
+    if (!record) {
+      throw new HttpError(500, '共同资料绑定创建失败')
+    }
+    this.bumpDataVersion()
+    return { record, created: true }
+  }
+
+findFolioBindingSource(resource: FolioManagedMasterDataResource, folioRecordId: string): string | undefined {
+    const normalizedFolioRecordId = validateName(folioRecordId, 'Folio 资料 ID 不能为空')
+    const row = this.db.prepare(
+      `select source_id as sourceId
+       from folio_source_bindings
+       where resource_type = ? and folio_record_id = ?`,
+    ).get(resource, normalizedFolioRecordId) as { sourceId: string } | undefined
+    return row?.sourceId
+  }
+
+getFolioBindings(resource: FolioManagedMasterDataResource, sourceId: string): Record<string, string> | undefined {
+    const row = this.db.prepare(
+      `select field_records_json as fieldRecords
+       from folio_source_bindings
+       where resource_type = ? and source_id = ? and status = 'active'`,
+    ).get(resource, sourceId) as { fieldRecords: string } | undefined
+    if (!row) return undefined
+
+    try {
+      return this.normalizeFolioFieldRecords(JSON.parse(row.fieldRecords) as Record<string, string>)
+    } catch {
+      return undefined
+    }
+  }
+
+getFolioBindingMetadata(resource: FolioManagedMasterDataResource, sourceId: string): { status: 'pending' | 'active'; folioRecordId: string; fieldRecords: Record<string, string> } | undefined {
+    const row = this.db.prepare(
+      `select status, folio_record_id as folioRecordId, field_records_json as fieldRecords
+       from folio_source_bindings where resource_type = ? and source_id = ?`,
+    ).get(resource, sourceId) as { status: 'pending' | 'active'; folioRecordId: string; fieldRecords: string } | undefined
+    if (!row) return undefined
+    return { status: row.status, folioRecordId: row.folioRecordId, fieldRecords: this.normalizeFolioFieldRecords(JSON.parse(row.fieldRecords) as Record<string, string>) }
+}
+
+activateFolioRecord(resource: FolioManagedMasterDataResource, sourceId: string, actor?: UserRecord): void {
+    const timestamp = nowIso()
+    const existing = this.db.prepare(
+      `select status
+       from folio_source_bindings
+       where resource_type = ? and source_id = ?`,
+    ).get(resource, sourceId) as { status: 'pending' | 'active' } | undefined
+    if (!existing) {
+      throw new HttpError(404, 'Folio 资料绑定不存在')
+    }
+    if (existing.status === 'active') {
+      return
+    }
+    this.db.exec('begin immediate')
+    try {
+      const result = this.db.prepare(
+        `update folio_source_bindings
+         set status = 'active', activated_at = coalesce(activated_at, ?), updated_at = ?
+         where resource_type = ? and source_id = ? and status = 'pending'`,
+      ).run(timestamp, timestamp, resource, sourceId)
+      if (Number(result.changes) === 0) {
+        throw new HttpError(404, 'Folio 资料绑定不存在')
+      }
+
+      const binding = this.db.prepare(
+        `select folio_record_id as folioRecordId, field_records_json as fieldRecords,
+                creator_user_id as creatorUserId
+         from folio_source_bindings where resource_type = ? and source_id = ?`,
+      ).get(resource, sourceId) as { folioRecordId: string; fieldRecords: string; creatorUserId: string }
+      if (resource === 'customers' && binding.creatorUserId) {
+        this.db.prepare(
+          `insert or ignore into user_customer_permissions(user_id, customer_id)
+           values(?, ?)`,
+        ).run(binding.creatorUserId, sourceId)
+      }
+      this.db.prepare(
+        `insert into folio_source_binding_audit_logs(
+           id, resource_type, source_id, folio_record_id, actor_user_id,
+           action_type, field_records_json, created_at
+         ) values(?, ?, ?, ?, ?, 'activated', ?, ?)`,
+      ).run(createId('FSBA'), resource, sourceId, binding.folioRecordId, actor?.id ?? binding.creatorUserId, binding.fieldRecords, timestamp)
+      this.db.exec('commit')
+    } catch (error) {
+      this.db.exec('rollback')
+      throw error
+    }
+    this.bumpDataVersion()
+  }
+
+setFolioAvailability(
+    resource: FolioManagedMasterDataResource,
+    sourceId: string,
+    availability: FolioAvailability,
+    fieldRecords: Record<string, string>,
+  ): void {
+    if (availability !== 'active' && availability !== 'archived') {
+      throw new HttpError(400, 'Folio 资料状态无效')
+    }
+    if (!this.rawMasterDataRecord(resource, sourceId)) {
+      throw new HttpError(404, 'Folio 来源资料不存在')
+    }
+    const normalizedFieldRecords = this.normalizeFolioFieldRecords(fieldRecords)
+    if (Object.keys(normalizedFieldRecords).length === 0) {
+      throw new HttpError(400, 'Folio 来源身份未验证')
+    }
+    this.db.prepare(
+      `insert into folio_source_availability(
+         resource_type, source_id, availability, field_records_json, updated_at
+       ) values(?, ?, ?, ?, ?)
+       on conflict(resource_type, source_id) do update set
+         availability = excluded.availability,
+         field_records_json = excluded.field_records_json,
+         updated_at = excluded.updated_at`,
+    ).run(resource, sourceId, availability, JSON.stringify(normalizedFieldRecords), nowIso())
+    this.bumpDataVersion()
   }
 
 listServiceCompanies(): ServiceCompanyRecord[] {
@@ -1788,7 +2249,7 @@ authenticateUser(username: string, password: string): UserRecord | null {
         return null
       }
 
-      return mapUser(row, this.listCustomerIdsForUser(row.id))
+      return mapUser(row, this.listCustomerIdsForUser(row.id), this.listFavoriteProductIdsForUser(row.id))
     }
 
 createSession(userId: string): string {
@@ -1861,7 +2322,7 @@ getUserBySessionToken(token: string): UserRecord | null {
           }
         | undefined
 
-      return row ? mapUser(row, this.listCustomerIdsForUser(row.id)) : null
+      return row ? mapUser(row, this.listCustomerIdsForUser(row.id), this.listFavoriteProductIdsForUser(row.id)) : null
     }
 
 listUsers(): UserRecord[] {
@@ -1891,7 +2352,7 @@ listUsers(): UserRecord[] {
           createdAt: string
           updatedAt: string
         }>
-      ).map((row) => mapUser(row, this.listCustomerIdsForUser(row.id)))
+      ).map((row) => mapUser(row, this.listCustomerIdsForUser(row.id), this.listFavoriteProductIdsForUser(row.id)))
     }
 
 createUser(input: CreateUserInput): UserRecord {
@@ -2095,14 +2556,14 @@ resetUserToInitialPassword(id: string): UserRecord {
     }
 
 listMasterData(user?: UserRecord): MasterDataSet {
-      return this.filterMasterDataForUser({
+      return this.filterMasterDataForUser(this.filterArchivedFolioRecords(this.filterPendingFolioRecords({
         customers: this.listCustomers(),
         upstreamCompanies: this.listUpstreamCompanies(),
         serviceCompanies: this.listServiceCompanies(),
         products: this.listProducts(),
         contracts: this.listContracts(),
         warehouses: this.listWarehouses(),
-      }, user)
+      })), user)
     }
 
 listRecords<K extends MasterDataResourceName>(resource: K, user?: UserRecord): MasterDataSet[K] {

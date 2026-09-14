@@ -2063,106 +2063,70 @@ describe('App', () => {
     expect(screen.queryByRole('dialog', { name: '提货单放大审阅' })).not.toBeInTheDocument()
   })
 
-  it('surfaces remembered data sections as first-level sidebar destinations', async () => {
+  it('shows Folio actions for common records and keeps contracts local', async () => {
     const { container } = render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
-
-    expect(screen.queryByRole('button', { name: '资料设置' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '常用客户' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '我方抬头' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '上游公司' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '产品设定' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '合同编码' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '仓库设置' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '签章素材' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '客户' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '主体' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '上游' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '产品' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '合同' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '仓库' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '签章' })).toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole('button', { name: '客户' }))
-
-    expect(screen.getByRole('heading', { name: '客户' })).toBeInTheDocument()
-    expect(screen.queryByText('共享后台记忆')).not.toBeInTheDocument()
-    expect(container.querySelector('.settings-layout')).toHaveClass('settings-layout--single')
-    expect(container.querySelector('.settings-layout')).not.toHaveClass('settings-layout--records')
-    expect(container.querySelector('.settings-tabs')).not.toBeInTheDocument()
-    expect(container.querySelector('.settings-table-panel')).toBeInTheDocument()
-    expect(container.querySelector('.settings-form-panel')).not.toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '客户全称' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '客户简称' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '默认提货抬头' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '默认送货抬头' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '负责用户' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '删除客户 塔斯汀餐饮管理有限公司' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '编辑客户 塔斯汀餐饮管理有限公司' })).toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole('button', { name: '上游' }))
-
-    expect(screen.getByRole('heading', { name: '上游' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '上游公司全称' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '上游公司简称' })).toBeInTheDocument()
-    expect(screen.getByLabelText('上游公司全称')).toBeInTheDocument()
-    expect(screen.getByLabelText('上游公司简称')).toBeInTheDocument()
-    expect(container.querySelector('.settings-form-panel')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '删除上游公司 星双耀食品供应链有限公司' })).toBeInTheDocument()
-
     await userEvent.click(screen.getByRole('button', { name: '产品' }))
-
-    expect(screen.getByRole('heading', { name: '产品' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '是否有合同' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '可见用户' })).toBeInTheDocument()
-    expect(screen.getByText('有合同')).toBeInTheDocument()
-    expect(screen.getByLabelText('该产品有合同，制单时必须填写')).toBeChecked()
-
-    await userEvent.click(screen.getByRole('button', { name: '编辑产品 起酥油（维艺起酥油）' }))
-    const productEditor = screen.getByRole('region', { name: '编辑产品 起酥油（维艺起酥油）' })
-    const requiresContractCheckbox = within(productEditor).getByLabelText('该产品有合同，制单时必须填写')
-    await userEvent.click(requiresContractCheckbox)
-    await userEvent.click(within(productEditor).getByRole('button', { name: '保存修改' }))
-
-    await waitFor(() => expect(screen.getByText('无合同')).toBeInTheDocument())
-    expect(fetch).toHaveBeenCalledWith(
-      '/trada/formdesk/api/master-data/products/product-butter',
-      expect.objectContaining({
-        method: 'PUT',
-        body: expect.stringContaining('"requiresContract":false'),
-      }),
-    )
-
+    expect(screen.getByRole('link', { name: '在 Folio 新建产品' })).toHaveAttribute('href', expect.stringContaining('/trada/folio/?kind=products&action=create'))
+    expect(screen.getByRole('button', { name: '选用 Folio 产品' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '我的常用' })).toBeInTheDocument()
+    expect(screen.queryByRole('columnheader', { name: '可见用户' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /删除产品/ })).not.toBeInTheDocument()
+    expect(container.querySelector('.settings-form-panel')).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '合同' }))
-
-    expect(screen.getByRole('heading', { name: '合同' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '绑定客户' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '合同编号' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '合同类型' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '添加日期' })).toBeInTheDocument()
     expect(screen.getByLabelText('合同编号')).toBeInTheDocument()
-    expect(screen.getByLabelText('添加日期')).toHaveValue(todayInputValue())
-    expect(screen.getByText('2026/04/28')).toBeInTheDocument()
-    expect(screen.getByLabelText('绑定客户')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '删除合同 UP-2026-001' })).toBeInTheDocument()
+  })
 
-    await userEvent.click(screen.getByRole('button', { name: '仓库' }))
+  it('defaults product selection to personal favourites and can show all products', async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('/api/bootstrap')) {
+        return new Response(JSON.stringify({
+          ...bootstrap,
+          currentUser: { ...bootstrap.currentUser, favoriteProductIds: ['product-butter'] },
+          masterData: {
+            ...bootstrap.masterData,
+            products: [
+              ...bootstrap.masterData.products,
+              { id: 'product-oil', officialName: '特级食用油', aliasName: '食用油', specification: '20kg/箱', unit: '箱', requiresContract: false },
+            ],
+          },
+        }), { status: 200 })
+      }
+      return new Response('{}', { status: 200 })
+    })
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('combobox', { name: '产品' }))
+    expect(await screen.findByRole('option', { name: '起酥油（维艺起酥油）' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: '食用油（特级食用油）' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('combobox', { name: '产品' }))
+    expect(screen.getByRole('button', { name: '显示全部产品' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '显示全部产品' }))
+    expect(screen.getByRole('button', { name: '仅看常用产品' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('combobox', { name: '产品' }))
+    expect(await screen.findByRole('option', { name: '食用油（特级食用油）' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('option', { name: '食用油（特级食用油）' }))
+    await userEvent.click(screen.getByRole('button', { name: '仅看常用产品' }))
+    expect(screen.getByRole('combobox', { name: '产品' })).toHaveTextContent('食用油（特级食用油）')
+  })
 
-    expect(screen.getByRole('heading', { name: '仓库' })).toBeInTheDocument()
-    expect(screen.getByLabelText('绑定客户')).toBeInTheDocument()
-    expect(screen.getByLabelText('到货仓/目的地')).toBeInTheDocument()
-    expect(screen.queryByLabelText('收货仓')).not.toBeInTheDocument()
-    expect(screen.getByLabelText('筛选客户')).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '收货地址' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '删除仓库 徐州' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '编辑仓库 徐州' })).toBeInTheDocument()
+  it('keeps the product scope switch available in multi-vehicle mode', async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('/api/bootstrap')) {
+        return new Response(JSON.stringify({
+          ...bootstrap,
+          currentUser: { ...bootstrap.currentUser, favoriteProductIds: ['product-butter'] },
+        }), { status: 200 })
+      }
+      return new Response('{}', { status: 200 })
+    })
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
 
-    await userEvent.click(screen.getByRole('button', { name: '签章' }))
+    await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
+    await userEvent.click(screen.getByRole('button', { name: '显示全部产品' }))
 
-    expect(screen.getByRole('heading', { name: '签章' })).toBeInTheDocument()
-    expect(screen.getByLabelText('素材类型')).toBeInTheDocument()
-    expect(screen.getByText('默认图章')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '删除签章素材 默认图章' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '仅看常用产品' })).toBeInTheDocument()
   })
 
   it('lets admins adjust customer assignees directly on the customer page', async () => {
@@ -2189,59 +2153,26 @@ describe('App', () => {
     expect(await screen.findByText('客户权限已更新。')).toBeInTheDocument()
   })
 
-  it('lets admins independently multi-select visible users for subjects and products', async () => {
+  it('keeps subject visibility administration and product favourites separate', async () => {
     const fetchMock = vi.mocked(fetch)
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
-
     await userEvent.click(screen.getByRole('button', { name: '主体' }))
     const subjectRow = (await screen.findByText('吉维尼（上海）实业发展有限公司')).closest('tr')!
-    expect(within(subjectRow).getByRole('checkbox', { name: 'Jessie' })).toBeChecked()
     await userEvent.click(within(subjectRow).getByRole('checkbox', { name: '李子钊' }))
-    expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringContaining('/api/master-data-visibility/serviceCompanies/'),
-      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ userIds: ['user-jessie', 'user-lizizhao'] }) }),
-    )
-    expect(await screen.findByText('主体可见用户已更新。')).toBeInTheDocument()
-
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/master-data-visibility/serviceCompanies/'), expect.objectContaining({ method: 'PUT' }))
     await userEvent.click(screen.getByRole('button', { name: '产品' }))
-    const productRow = (await screen.findByText('维艺起酥油')).closest('tr')!
-    expect(within(productRow).getByRole('checkbox', { name: 'Jessie' })).toBeChecked()
-    await userEvent.click(within(productRow).getByRole('checkbox', { name: '李子钊' }))
-    expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringContaining('/api/master-data-visibility/products/'),
-      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ userIds: ['user-jessie', 'user-lizizhao'] }) }),
-    )
-    expect(await screen.findByText('产品可见用户已更新。')).toBeInTheDocument()
+    const favorite = screen.getAllByRole('checkbox', { name: '设为常用产品' })[0]!
+    await userEvent.click(favorite)
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/product-preferences/'), expect.objectContaining({ method: 'PUT', body: JSON.stringify({ favorite: true }) }))
   })
-
-  it('uses the shared confirmation Modal and preserves master data when deletion fails', async () => {
-    const fetchMock = vi.mocked(fetch)
-    const baseImplementation = fetchMock.getMockImplementation()!
-    fetchMock.mockImplementation(async (input, init) => {
-      if (
-        String(input).endsWith('/api/master-data/customers/customer-tastient') &&
-        init?.method === 'DELETE'
-      ) {
-        return new Response(JSON.stringify({ message: '客户删除失败：仍被引用' }), { status: 409 })
-      }
-      return baseImplementation(input, init)
-    })
-
+  it('does not offer local deletion for Folio-managed customer records', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
     await userEvent.click(screen.getByRole('button', { name: '客户' }))
-    await userEvent.click(screen.getByRole('button', { name: '删除客户 塔斯汀餐饮管理有限公司' }))
-
-    const dialog = await screen.findByRole('dialog', { name: '确认删除客户' })
-    expect(window.confirm).not.toHaveBeenCalled()
-    await userEvent.click(within(dialog).getByRole('button', { name: '删除' }))
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('客户删除失败：仍被引用')
-    expect(screen.getByRole('button', { name: '删除客户 塔斯汀餐饮管理有限公司' })).toBeInTheDocument()
-    expect(screen.queryByText('资料已删除。')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '删除客户 塔斯汀餐饮管理有限公司' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '在 Folio 新建客户' })).toBeInTheDocument()
   })
-
   it('uses the shared confirmation Modal and preserves signing assets when deletion fails', async () => {
     const fetchMock = vi.mocked(fetch)
     const baseImplementation = fetchMock.getMockImplementation()!
@@ -2493,44 +2424,16 @@ describe('App', () => {
     expect(screen.queryByRole('option', { name: '默认图章（默认）' })).not.toBeInTheDocument()
   })
 
-  it('keeps one-time stamp choices in the workbench instead of subject settings', async () => {
+  it('keeps one-time stamp choices in the workbench while subjects open in Folio', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
     await userEvent.click(screen.getByRole('button', { name: '签章设置' }))
-
-    const pickupStampCheckbox = screen.getByRole('checkbox', { name: '提货单使用主体用章' })
-    const deliveryStampCheckbox = screen.getByRole('checkbox', { name: '送货单使用主体用章' })
-    expect(pickupStampCheckbox).toBeChecked()
-    expect(deliveryStampCheckbox).toBeChecked()
-    await userEvent.click(pickupStampCheckbox)
-    expect(pickupStampCheckbox).not.toBeChecked()
-    expect(screen.queryByText('吉维尼业务章 · 提货单')).not.toBeInTheDocument()
-    expect(screen.getByText('吉维尼业务章 · 送货单')).toBeInTheDocument()
-
+    expect(screen.getByRole('checkbox', { name: '提货单使用主体用章' })).toBeChecked()
     await userEvent.click(screen.getByRole('button', { name: '主体' }))
-    await userEvent.click(await screen.findByRole('button', { name: '放弃并继续' }))
-
-    expect(await screen.findByRole('button', { name: '用章图片上传区' })).toHaveTextContent('选择、拖拽或粘贴图片')
-    expect(screen.getByRole('button', { name: '用章图片上传区' }).closest('.settings-inline-grid')).toHaveClass(
-      'settings-inline-grid--service-company',
-    )
-    expect(screen.getByRole('button', { name: '保存资料' }).closest('.settings-create-form')).toHaveClass(
-      'settings-create-form--service-company',
-    )
-    expect(screen.queryByRole('checkbox', { name: '提货单默认用章' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('checkbox', { name: '送货单默认用章' })).not.toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole('button', { name: '编辑主体 吉维尼（上海）实业发展有限公司' }))
-
-    expect(screen.getByLabelText('用章名称')).toHaveValue('吉维尼业务章')
-    expect(screen.getByRole('img', { name: '主体用章预览' })).toHaveAttribute(
-      'src',
-      'data:image/png;base64,giverny',
-    )
-    expect(screen.queryByRole('checkbox', { name: '提货单默认用章' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('checkbox', { name: '送货单默认用章' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '在 Folio 新建主体' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /编辑主体/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '用章图片上传区' })).not.toBeInTheDocument()
   })
-
   it('preserves one-time stamp choices when recognizing pasted text', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
@@ -2845,71 +2748,30 @@ describe('App', () => {
     expect(screen.getByText('切换其他客户或新增仓库。')).toBeInTheDocument()
   })
 
-  it('filters warehouses by customer and edits remembered records', async () => {
+  it('filters warehouses and saves only their local service-customer setting', async () => {
     const fetchMock = vi.mocked(fetch)
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
-
     await userEvent.click(screen.getByRole('button', { name: '仓库' }))
-
-    expect(screen.getByText('徐州')).toBeInTheDocument()
-    expect(screen.getByText('上海')).toBeInTheDocument()
-
     selectChoice(screen.getByLabelText('筛选客户'), 'customer-tastient')
-
     expect(screen.getByText('徐州')).toBeInTheDocument()
     expect(screen.queryByText('上海')).not.toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: '编辑仓库 徐州' })).not.toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole('button', { name: '编辑仓库 徐州' }))
-    expect(screen.getByRole('region', { name: '编辑仓库 徐州' })).toBeInTheDocument()
-    await userEvent.clear(screen.getByLabelText('收货电话'))
-    await userEvent.type(screen.getByLabelText('收货电话'), '19999999999')
-    await userEvent.click(screen.getByRole('button', { name: '保存修改' }))
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/trada/formdesk/api/master-data/warehouses/warehouse-xuzhou',
-      expect.objectContaining({
-        method: 'PUT',
-        body: expect.stringContaining('19999999999'),
-      }),
-    )
-
-    await userEvent.click(screen.getByRole('button', { name: '客户' }))
-    expect(screen.queryByRole('region', { name: '编辑客户 塔斯汀餐饮管理有限公司' })).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: '编辑客户 塔斯汀餐饮管理有限公司' }))
-    expect(screen.getByRole('region', { name: '编辑客户 塔斯汀餐饮管理有限公司' })).toBeInTheDocument()
-    await userEvent.clear(screen.getByLabelText('客户简称'))
-    await userEvent.type(screen.getByLabelText('客户简称'), '塔斯汀新')
-    await userEvent.click(screen.getByRole('button', { name: '保存修改' }))
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/trada/formdesk/api/master-data/customers/customer-tastient',
-      expect.objectContaining({
-        method: 'PUT',
-        body: expect.stringContaining('塔斯汀新'),
-      }),
-    )
+    await userEvent.click(screen.getByRole('button', { name: '编辑仓库制单设置 徐州' }))
+    const editor = screen.getByRole('region', { name: '编辑仓库 徐州' })
+    selectChoice(within(editor).getByLabelText('服务客户'), 'customer-fresh')
+    await userEvent.click(within(editor).getByRole('button', { name: '保存修改' }))
+    expect(fetchMock).toHaveBeenCalledWith('/trada/formdesk/api/warehouse-settings/warehouse-xuzhou', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ customerId: 'customer-fresh' }) }))
   })
-
-  it('keeps mapped warehouse identity, contacts and address read-only', async () => {
-    const fetchMock = vi.mocked(fetch)
-    const base = fetchMock.getMockImplementation()!
-    fetchMock.mockImplementation(async (input, init) => String(input).startsWith('/trada/folio/api/source?') && String(input).includes('id=warehouse-xuzhou')
-      ? new Response(JSON.stringify({ record: { id: 'folio-location-1' }, managedFields: ['warehouseName', 'receiverName', 'receiverPhone', 'receiverAddress'] }), { status: 200 })
-      : base(input, init))
+  it('does not expose Folio-managed warehouse fields for local editing', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
     await userEvent.click(screen.getByRole('button', { name: '仓库' }))
-    await userEvent.click(screen.getByRole('button', { name: '编辑仓库 徐州' }))
+    await userEvent.click(screen.getByRole('button', { name: '编辑仓库制单设置 徐州' }))
     const editor = screen.getByRole('region', { name: '编辑仓库 徐州' })
-    expect(await within(editor).findByRole('link', { name: '共同资料' })).toHaveAttribute('target', '_blank')
-    expect(within(editor).getByLabelText('到货仓/目的地')).toHaveAttribute('readonly')
-    expect(within(editor).getByLabelText('收货人')).toHaveAttribute('readonly')
-    expect(within(editor).getByLabelText('收货电话')).toHaveAttribute('readonly')
-    expect(within(editor).getByLabelText('收货地址')).toHaveAttribute('readonly')
+    expect(within(editor).getByLabelText('服务客户')).toBeInTheDocument()
+    expect(within(editor).queryByLabelText('收货电话')).not.toBeInTheDocument()
+    expect(within(editor).queryByRole('link', { name: '共同资料' })).not.toBeInTheDocument()
   })
-
   it('opens the warehouse page for non-admin users with their responsible customer selected by default', async () => {
     vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input)

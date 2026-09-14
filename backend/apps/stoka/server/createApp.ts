@@ -34,6 +34,7 @@ import { createUserPreferencesRoutes } from './modules/userPreferences/userPrefe
 import { createMasterDataRoutes } from './modules/masterData/masterDataRoutes.js'
 import { createFolioProjectionRoutes } from './modules/masterData/folioProjectionRoutes.js'
 import { createFolioManagedSourceGuard } from './modules/masterData/folioManagedSources.js'
+import { createFolioBindingRoutes } from './modules/masterData/folioBindingRoutes.js'
 import { createParameterRoutes } from './modules/parameters/parameterRoutes.js'
 import { createCustomerPlanRoutes } from './modules/customerPlan/customerPlanRoutes.js'
 import { createInventoryRoutes } from './modules/inventory/inventoryRoutes.js'
@@ -88,6 +89,7 @@ type CreateAppOptions = {
   platformSessionCookieName?: string
   internalPlatformToken?: string
   folioServiceToken?: string
+  folioApiBaseUrl?: string
   folioManagedSourcesPath?: string
   verifyPlatformAccess?: VerifyPlatformModuleAccess
   backupAutomaticLock?: AutomaticBackupLock
@@ -359,6 +361,14 @@ export function createApp(options: CreateAppOptions = {}) {
     sessionCookiePath: env.SESSION_COOKIE_PATH,
   }))
   app.use('/api', createUserPreferencesRoutes())
+  app.use('/api', createFolioBindingRoutes({
+    token: options.folioServiceToken ?? env.FOLIO_SERVICE_TOKEN,
+    baseUrl: options.folioApiBaseUrl ?? env.FOLIO_API_BASE_URL,
+    platformAuthMode,
+    platformAuthVerifyUrl,
+    platformSessionCookieName,
+    verifyPlatformAccess,
+  }))
   app.use('/api/:collection/:sourceId', createFolioManagedSourceGuard(options.folioManagedSourcesPath ?? env.FOLIO_MANAGED_SOURCES_PATH))
   app.use('/api', createMasterDataRoutes())
   app.use('/api', createParameterRoutes())

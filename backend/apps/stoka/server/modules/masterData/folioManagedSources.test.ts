@@ -35,3 +35,26 @@ it('blocks managed shared changes and deletion but passes local edits and unknow
     await request(app).patch('/api/products/P-2').send({ productName: '修改名称' }).expect(200)
   } finally { rmSync(directory, { recursive: true, force: true }) }
 })
+
+it('protects a dynamically bound pending source before Folio registration completes', async () => {
+  const app = express()
+  app.use(express.json())
+  app.use((req, _res, next) => {
+    req.currentUser = { id: 'fixture', username: 'fixture', displayName: '合成用户', role: 'admin' }
+    req.pool = {
+      query: async (sql: string) => {
+        if (sql.includes('from folio_source_bindings')) return { rows: [{ status: 'pending', field_bindings: { fields: { productName: { recordId: 'folio-product-1', fieldName: '产品名称' } } } }] }
+        if (sql.includes('user_permission_overrides')) return { rows: [] }
+        return { rows: [] }
+      },
+    } as never
+    next()
+  })
+  app.use('/api/:collection/:sourceId', createFolioManagedSourceGuard(undefined))
+  app.patch('/api/:collection/:sourceId', (_req, res) => res.json({ passthrough: true }))
+  app.delete('/api/:collection/:sourceId', (_req, res) => res.status(204).end())
+  app.use((error: { status?: number; message?: string }, _req: express.Request, res: express.Response, next: express.NextFunction) => { void next; res.status(error.status ?? 500).json({ message: error.message }) })
+
+  await request(app).patch('/api/products/P-pending').send({ productName: '不应修改' }).expect(409)
+  await request(app).delete('/api/products/P-pending').expect(409)
+})

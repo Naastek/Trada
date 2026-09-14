@@ -30,6 +30,7 @@ const allowed: Record<App, Record<string, readonly string[]>> = {
   stoka: { customers: ['customerName'], products: ['productName'], warehouses: ['warehouseName', 'region'] },
   richer: { customer_groups: ['name'], own_entities: ['name', 'shortName', 'taxId'], parties: ['name', 'taxId'], products: ['name', 'specification'] },
 }
+export const projectionFields = allowed
 const formdeskEmptyTextFields: Record<string, readonly string[]> = {
   customers: ['shortName'],
   service_companies: ['shortName'],
@@ -68,6 +69,11 @@ export function prepareProjectionService(sqlitePath: string, repository: Reposit
   const db = new DatabaseSync(sqlitePath)
   db.exec(`
     pragma journal_mode=WAL;
+    create table if not exists folio_projection_availability (
+      source_system text not null, source_table text not null, source_record_id text not null,
+      availability text not null, updated_at text not null,
+      primary key(source_system,source_table,source_record_id)
+    );
     create table if not exists folio_projection_baselines (
       source_system text not null, source_table text not null, source_record_id text not null,
       fields_json text not null, bindings_json text not null, version integer not null default 1,
@@ -269,7 +275,26 @@ export function prepareProjectionService(sqlitePath: string, repository: Reposit
     const failures: string[] = []
     for (const row of db.prepare('select * from folio_projection_baselines order by source_system,source_table,source_record_id').all() as Row[]) {
       summary.checked++
-      try { const result = await project(row); summary.updated += result.updated; summary.conflicts += result.conflicts; summary.errors += result.errors }
+      try {
+        const source = baseline(String(row.source_system) as App, String(row.source_table), String(row.source_record_id))
+        const mappings = repository.listSourceMappings().filter(mapping => mapping.sourceSystem === source.sourceSystem && mapping.sourceTable === source.sourceTable && mapping.sourceRecordId === source.sourceRecordId)
+        const bound = mappings.map(mapping => repository.listRecords().find(record => record.id === mapping.recordId))
+        if (bound.some(record => !record)) throw new HttpError(409, '共同资料映射不完整')
+        const availability = bound.some(record => record?.availability === 'archived' || record?.fields['资料状态'] === '停用') ? 'archived' : 'available'
+        const previous = db.prepare('select availability from folio_projection_availability where source_system=? and source_table=? and source_record_id=?').get(source.sourceSystem, source.sourceTable, source.sourceRecordId) as Row | undefined
+        if (availability === 'archived' || previous) {
+          const target = config[source.sourceSystem]
+          if (!target) throw new HttpError(503, '应用资料连接尚未配置')
+          const fieldRecords = Object.fromEntries(Object.entries(source.fieldBindings).map(([name, binding]) => [name, binding.recordId]))
+          const response = await fetcher(`${target.baseUrl}/internal/folio/projections/${encodeURIComponent(source.sourceTable)}/${encodeURIComponent(source.sourceRecordId)}/availability`, { method: 'PUT', headers: { 'x-folio-service-token': target.token, 'content-type': 'application/json' }, body: json({ app: source.sourceSystem, availability, fieldRecords }), signal: AbortSignal.timeout(15000), redirect: 'error' })
+          if (!response.ok) throw new HttpError(503, '应用停用状态同步失败，请重试')
+          const receipt = object(await response.json())
+          if (receipt.app !== source.sourceSystem || receipt.collection !== source.sourceTable || receipt.sourceId !== source.sourceRecordId || receipt.availability !== availability) throw new HttpError(409, '应用停用状态回执不一致')
+          if (bound.some(record => repository.getRecord(record!.kind, record!.id).version !== record!.version)) throw new HttpError(409, '共同资料已变化，请重试')
+          db.prepare('insert into folio_projection_availability values(?,?,?,?,?) on conflict(source_system,source_table,source_record_id) do update set availability=excluded.availability,updated_at=excluded.updated_at').run(source.sourceSystem, source.sourceTable, source.sourceRecordId, availability, now())
+        }
+        if (availability === 'available') { const result = await project(row); summary.updated += result.updated; summary.conflicts += result.conflicts; summary.errors += result.errors }
+      }
       catch (error) { summary.errors++; failures.push(error instanceof HttpError && error.status === 409 ? error.message : '应用资料同步失败，请重试') }
     }
     summary.conflicts = conflicts().length
@@ -324,5 +349,6 @@ export function prepareProjectionService(sqlitePath: string, repository: Reposit
     inFlight = execute().finally(() => { inFlight = null })
     return inFlight
   }
-  return { registerBaseline, status, getManagedFields, resolveConflict, run, close() { db.close() } }
+  async function runAfterChanges() { if (inFlight) await inFlight; return run() }
+  return { runAfterChanges, registerBaseline, getBaseline: baseline, status, getManagedFields, resolveConflict, run, close() { db.close() } }
 }

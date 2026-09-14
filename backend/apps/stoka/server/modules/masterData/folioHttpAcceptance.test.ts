@@ -28,7 +28,9 @@ it('serves Folio projection and permits local product family through the real HT
     const admin = request.agent(server)
     await admin.post('/api/auth/login').send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
     await admin.patch(`/api/products/${sourceId}`).send({ productName: '绕过 Folio' }).expect(409)
-    await admin.patch(`/api/products/${sourceId}`).send({ productFamily: 'QA本地产品系列' }).expect(200)
+    await admin.patch(`/api/products/${sourceId}`).send({ productFamily: 'QA本地产品系列' }).expect(409)
+    await admin.patch(`/api/products/${sourceId}/business-settings`).send({ productFamily: 'QA本地产品系列' }).expect(200)
+    await admin.patch(`/api/products/${sourceId}/business-settings`).send({ productName: '绕过 Folio' }).expect(409)
     const after = (await pool.query<{ product_name: string; product_family: string }>('select product_name, product_family from products where id=$1', [sourceId])).rows[0]!
     expect(after).toMatchObject({ product_name: 'QA产品新名', product_family: 'QA本地产品系列' })
     expect(original.product_family).not.toBe('QA本地产品系列')

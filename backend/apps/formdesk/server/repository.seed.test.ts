@@ -444,6 +444,84 @@ describe('FormDesk repository seed password safety', () => {
     expect(repository.authenticateUser('guest', 'hwscguest111')).toBeNull()
   })
 
+  it('keeps a Folio provision pending until its exact source binding is activated', () => {
+    const sqlitePath = join(tempDir, 'folio-provision.sqlite')
+    const opened = openRepository(sqlitePath)
+    const before = opened.getDataVersion()
+    const first = opened.provisionFolioRecord(
+      'products',
+      'folio-product-palm-oil',
+      {
+        officialName: '棕榈液油',
+        aliasName: '',
+        specification: '20kg/箱',
+        unit: '箱',
+        requiresContract: true,
+      },
+      { officialName: 'folio-product-palm-oil', specification: 'folio-sku-palm-oil' },
+    )
+
+    expect(first.created).toBe(true)
+    expect(opened.getDataVersion()).toBeGreaterThan(before)
+    expect(opened.listRecords('products')).not.toContainEqual(expect.objectContaining({ id: first.record.id }))
+    expect(opened.getFolioSourceRecord('products', first.record.id)).toMatchObject({
+      id: first.record.id,
+      officialName: '棕榈液油',
+    })
+    expect(opened.getFolioBindings('products', first.record.id)).toBeUndefined()
+
+    const retried = opened.provisionFolioRecord(
+      'products',
+      'folio-product-palm-oil',
+      {
+        officialName: '不应按名称覆盖',
+        aliasName: '',
+        specification: '20kg/箱',
+        unit: '箱',
+        requiresContract: true,
+      },
+      { specification: 'folio-sku-palm-oil', officialName: 'folio-product-palm-oil' },
+    )
+    expect(retried).toEqual({ record: first.record, created: false })
+
+    expect(() => opened.provisionFolioRecord(
+      'products',
+      'folio-product-palm-oil',
+      {
+        officialName: '不应按名称覆盖',
+        aliasName: '',
+        specification: '',
+        unit: '',
+        requiresContract: false,
+      },
+      { officialName: 'folio-product-palm-oil' },
+    )).toThrow('Folio 资料已选择不同字段绑定')
+
+    opened.activateFolioRecord('products', first.record.id)
+    expect(opened.listRecords('products')).toContainEqual(expect.objectContaining({ id: first.record.id }))
+    expect(opened.getFolioBindings('products', first.record.id)).toEqual({
+      officialName: 'folio-product-palm-oil',
+      specification: 'folio-sku-palm-oil',
+    })
+  })
+
+  it('stores product favourites per user without making them a product visibility rule', () => {
+    const sqlitePath = join(tempDir, 'product-favourites.sqlite')
+    const opened = openRepository(sqlitePath)
+    const productId = opened.listRecords('products')[0]?.id
+    const jessie = opened.getUserByUsername('jessie')
+    const lizizhao = opened.getUserByUsername('lizizhao')
+
+    expect(productId).toBeTruthy()
+    expect(jessie).not.toBeNull()
+    expect(lizizhao).not.toBeNull()
+    expect(opened.setUserFavoriteProduct(jessie!.id, productId!, true)).toEqual([productId])
+    expect(opened.getUserByUsername('jessie')?.favoriteProductIds).toEqual([productId])
+    expect(opened.getUserByUsername('lizizhao')?.favoriteProductIds).toEqual([])
+    expect(opened.listRecords('products', jessie!)).toContainEqual(expect.objectContaining({ id: productId }))
+    expect(opened.setUserFavoriteProduct(jessie!.id, productId!, false)).toEqual([])
+  })
+
   it('allows local admin login through an explicit test provider without creating guest access', async () => {
     const sqlitePath = join(tempDir, 'local-login.sqlite')
     const app = await testServers.listen(createApp(openRepository(sqlitePath), { sessionCookieName: 'test_session' }))

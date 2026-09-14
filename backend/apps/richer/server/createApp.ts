@@ -24,12 +24,14 @@ import { createDraftRecognitionFileLoader, createInputDraftRouter } from './inpu
 import type { Pool, PoolClient } from 'pg'
 import { createFolioProjectionRoutes } from './folioProjectionRoutes.js'
 import { createFolioManagedSourceGuard } from './folioManagedSources.js'
+import { createFolioBindingRoutes } from './folioBindingRoutes.js'
 
 const appDefinition = getTradaApp("richer")
 
 export type CreateAppOptions = {
   internalPlatformToken?: string
   folioServiceToken?: string
+  folioApiBaseUrl?: string
   folioManagedSourcesPath?: string
   folioProjectionPool?: Pick<Pool, 'connect'>
   profileRepository?: ProfileRepository
@@ -112,12 +114,21 @@ export function createApp(options: CreateAppOptions = {}) {
       try { await attachRicherActor(request, options.profileRepository!, options.auth ?? {}); next() }
       catch (error) { next(error) }
     })
-    if (options.folioManagedSourcesPath) {
+    if (options.folioManagedSourcesPath || (options.folioProjectionPool && options.createBusinessRepositoryForTransaction)) {
       if (!options.folioProjectionPool || !options.createBusinessRepositoryForTransaction) throw new Error('Folio 受管来源需要 Richer 事务连接')
       app.use('/api/:collection/:sourceId', createFolioManagedSourceGuard({
         path: options.folioManagedSourcesPath,
         pool: options.folioProjectionPool,
         repositoryForTransaction: options.createBusinessRepositoryForTransaction,
+      }))
+    }
+    if (options.folioProjectionPool && options.createBusinessRepositoryForTransaction) {
+      app.use('/api', createFolioBindingRoutes({
+        token: options.folioServiceToken,
+        baseUrl: options.folioApiBaseUrl,
+        pool: options.folioProjectionPool,
+        repositoryForTransaction: options.createBusinessRepositoryForTransaction,
+        auth: options.auth ?? {},
       }))
     }
     const loadDraftRecognitionFile = options.inputDraftRepository

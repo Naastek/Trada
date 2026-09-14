@@ -72,6 +72,20 @@ it('accepts only a Folio token, exact source ID, allowed fields and matching pre
   await request(app).put(url).set('x-folio-service-token', 'test-folio-service-token').send(payload).expect(409)
 })
 
+it('reads pending and active registered binding identity only with the Folio token', async () => {
+  directory = mkdtempSync(join(tmpdir(), 'formdesk-folio-readback-'))
+  repository = createRepository({ sqlitePath: join(directory, 'test.sqlite') })
+  const provision = repository.provisionFolioRecord('serviceCompanies', 'folio-entity-dynamic', { name: '合成新主体', shortName: '' }, { name: 'folio-entity-dynamic' })
+  const app = createApp(repository, { folioServiceToken: 'test-folio-service-token' })
+  const url = `/internal/folio/projections/service_companies/${provision.record.id}`
+  await request(app).get(url).expect(401)
+  const pending = await request(app).get(url).set('x-folio-service-token', 'test-folio-service-token').expect(200)
+  expect(pending.body.registeredBinding).toEqual({ status: 'pending', folioRecordId: 'folio-entity-dynamic', fieldRecords: { name: 'folio-entity-dynamic' }, fieldNames: { name: '全名' }, recordLinks: [] })
+  repository.activateFolioRecord('serviceCompanies', provision.record.id)
+  const active = await request(app).get(url).set('x-folio-service-token', 'test-folio-service-token').expect(200)
+  expect(active.body.registeredBinding.status).toBe('active')
+})
+
 it('keeps Folio audit rows across initialization and rolls back source changes if audit insert fails', () => {
   directory = mkdtempSync(join(tmpdir(), 'formdesk-folio-audit-'))
   const sqlitePath = join(directory, 'test.sqlite')

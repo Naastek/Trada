@@ -1,100 +1,11 @@
-import { useState } from 'react'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { DeleteResolutionProvider } from './DeleteResolution'
-import { useDeleteResolution } from './deleteContext'
+import { describe, expect, it } from 'vitest'
 import { deletionPlan, type DeleteTarget } from './deletionPlan'
-import { richerApi, type Bootstrap } from './api'
+import { type Bootstrap } from './api'
 
 function fixture(): Bootstrap {
   return { actor: { role: 'admin', authUserId: 'admin' }, capabilities: { manageMasterData: true, manageBusinessPortfolios: true, createDeals: true, manageContracts: true }, customerGroups: [{ id: 'g', name: '待清理集团' }], businessPortfolios: [{ id: 'p', customerGroupId: 'g', name: '空业务组' }], parties: [{ id: 'c', customerGroupId: 'g', name: '客户主体' }], categories: [], products: [], deals: [], legalContracts: [], contractLinks: [], otherCosts: [], executions: [], freightOrders: [], settlementPeriods: [], documents: [] } as unknown as Bootstrap
 }
 const group: DeleteTarget = { kind: 'customerGroups', id: 'g', name: '待清理集团' }
-function Trigger({ target = group }: { target?: DeleteTarget }) { const open = useDeleteResolution(); return <button onClick={() => open(target)}>开始删除</button> }
-function harness(initial: Bootstrap, refresh: () => Promise<Bootstrap>) {
-  function Harness() { const [boot, setBoot] = useState(initial); return <DeleteResolutionProvider boot={boot} onBeforeOpen={() => {}} onInspect={() => {}} onRefresh={async () => { const next = await refresh(); setBoot(next); return next }}><Trigger /></DeleteResolutionProvider> }
-  render(<Harness />)
-}
-async function remove(label: string) {
-  const button = screen.getByRole('button', { name: `删除当前${label}` })
-  await waitFor(() => expect(button).toBeEnabled())
-  fireEvent.click(button)
-  fireEvent.click(within(await screen.findByRole('dialog', { name: `确认删除${label}` })).getByRole('button', { name: '确认永久删除' }))
-}
-afterEach(() => { cleanup(); vi.restoreAllMocks() })
-
-describe('guided deletion', () => {
-  it('deletes each child only after confirmation, refreshes, and returns to the parent', async () => {
-    let data = fixture()
-    data.customerTitles = [{ id: 'title', name: '旧客户抬头', customerPartyId: 'c', status: 'active' }]
-    data.deals = [{ id: 'd', code: '待清理业务', businessPortfolioId: 'p', customerGroupId: 'g', status: 'active', terms: [] }] as unknown as Bootstrap['deals']
-    data.legalContracts = [{ id: 'lc', dealId: 'd', contractNumber: '草稿合同', status: 'draft', productIds: [], revisions: [] }] as unknown as Bootstrap['legalContracts']
-    const calls: string[] = []
-    vi.spyOn(richerApi, 'deleteLegalContract').mockImplementation(async id => { calls.push(`contract:${id}`); data = { ...data, legalContracts: [] } })
-    vi.spyOn(richerApi, 'deleteDeal').mockImplementation(async id => { calls.push(`deal:${id}`); data = { ...data, deals: [] } })
-    vi.spyOn(richerApi, 'deleteCustomerTitle').mockImplementation(async id => { calls.push(`title:${id}`); data = { ...data, customerTitles: [] } })
-    vi.spyOn(richerApi, 'deleteBusinessPortfolio').mockImplementation(async id => { calls.push(`portfolio:${id}`); data = { ...data, businessPortfolios: [] } })
-    vi.spyOn(richerApi, 'deleteParty').mockImplementation(async id => { calls.push(`party:${id}`); data = { ...data, parties: [] } })
-    vi.spyOn(richerApi, 'deleteCustomerGroup').mockImplementation(async id => { calls.push(`group:${id}`); data = { ...data, customerGroups: [] } })
-    harness(data, async () => data)
-    fireEvent.click(screen.getByRole('button', { name: '开始删除' }))
-    await waitFor(() => expect(screen.queryByText('正在核对关联记录')).not.toBeInTheDocument())
-    expect(screen.getByRole('button', { name: '删除当前客户集团' })).toBeDisabled()
-    fireEvent.click(within(screen.getByText('业务组：空业务组').closest('li')!).getByRole('button', { name: '处理关联' }))
-    expect(calls).toEqual([])
-    fireEvent.click(within(screen.getByText('业务：待清理业务').closest('li')!).getByRole('button', { name: '处理关联' }))
-    fireEvent.click(within(screen.getByText('合同：草稿合同').closest('li')!).getByRole('button', { name: '处理关联' }))
-    await remove('合同')
-    await waitFor(() => expect(screen.getByRole('button', { name: '删除当前业务' })).toBeEnabled())
-    await remove('业务')
-    await waitFor(() => expect(screen.getByRole('button', { name: '删除当前业务组' })).toBeEnabled())
-    await remove('业务组')
-    await waitFor(() => expect(screen.getByRole('button', { name: '删除当前客户集团' })).toBeDisabled())
-    expect(calls).toEqual(['contract:lc', 'deal:d', 'portfolio:p'])
-    fireEvent.click(within(screen.getByText('往来单位：客户主体').closest('li')!).getByRole('button', { name: '处理关联' }))
-    expect(screen.getByRole('button', { name: '删除当前往来单位' })).toBeDisabled()
-    fireEvent.click(within(screen.getByText('历史客户抬头：旧客户抬头').closest('li')!).getByRole('button', { name: '处理关联' }))
-    await remove('历史客户抬头')
-    await waitFor(() => expect(screen.getByRole('button', { name: '删除当前往来单位' })).toBeEnabled())
-    await remove('往来单位')
-    await waitFor(() => expect(screen.getByRole('button', { name: '删除当前客户集团' })).toBeEnabled())
-    await remove('客户集团')
-    expect(await screen.findByText('“待清理集团”已删除。关闭后可继续维护其他资料。')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '删除当前客户集团' })).toBeDisabled()
-    expect(calls).toEqual(['contract:lc', 'deal:d', 'portfolio:p', 'title:title', 'party:c', 'group:g'])
-  })
-
-  it('retains the parent after a server-side hidden-reference conflict and requires refresh', async () => {
-    const data = { ...fixture(), parties: [], businessPortfolios: [] }
-    const removeGroup = vi.spyOn(richerApi, 'deleteCustomerGroup').mockRejectedValue(new Error('客户集团已有引用，不能删除'))
-    harness(data, async () => data)
-    fireEvent.click(screen.getByRole('button', { name: '开始删除' }))
-    await remove('客户集团')
-    expect(await screen.findByText(/未列出的历史引用需由管理员核查/)).toBeInTheDocument()
-    expect(screen.getByRole('dialog', { name: '删除前处理' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '删除当前客户集团' })).toBeDisabled()
-    expect(removeGroup).toHaveBeenCalledTimes(1)
-  })
-
-  it('fails closed when refreshing references fails', async () => {
-    harness({ ...fixture(), parties: [], businessPortfolios: [] }, async () => { throw new Error('无法加载资料') })
-    fireEvent.click(screen.getByRole('button', { name: '开始删除' }))
-    expect(await screen.findByText('无法加载资料')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '删除当前客户集团' })).toBeDisabled()
-  })
-
-  it('supports cancel without deleting any record', async () => {
-    const removeGroup = vi.spyOn(richerApi, 'deleteCustomerGroup')
-    harness({ ...fixture(), parties: [], businessPortfolios: [] }, async () => ({ ...fixture(), parties: [], businessPortfolios: [] }))
-    fireEvent.click(screen.getByRole('button', { name: '开始删除' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: '删除当前客户集团' })).toBeEnabled())
-    fireEvent.click(screen.getByRole('button', { name: '删除当前客户集团' }))
-    fireEvent.click(within(await screen.findByRole('dialog', { name: '确认删除客户集团' })).getByRole('button', { name: '取消' }))
-    expect(removeGroup).not.toHaveBeenCalled()
-    expect(screen.getByRole('dialog', { name: '删除前处理' })).toBeInTheDocument()
-  })
-})
-
 describe('deletion reference navigation', () => {
   it('includes closed children and historical contract references across master-data types', () => {
     const boot = fixture()

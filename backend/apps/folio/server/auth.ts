@@ -11,7 +11,7 @@ export interface AuthOptions { authOverride?: FolioActor; platformAuthMode?: Pla
 export async function attachActor(request: AuthenticatedRequest, options: AuthOptions) {
   if (options.authOverride) { request.actor = options.authOverride; return }
   const access = await authenticatePassAuthModuleRequest({ cookieHeader: request.headers.cookie, moduleKey: 'folio', appLabel: 'Folio 资料中心', platformAuthMode: options.platformAuthMode, platformAuthVerifyUrl: options.platformAuthVerifyUrl, platformSessionCookieName: options.platformSessionCookieName, verifyPlatformAccess: options.verifyPlatformAccess, createHttpError: (status, message) => new HttpError(status, message) })
-  request.actor = { authUserId: access.accountId, username: access.username, displayName: access.displayName?.trim() || access.username, isPlatformAdmin: access.isPlatformAdmin === true, canEdit: access.isPlatformAdmin === true }
+  request.actor = { authUserId: access.accountId, username: access.username, displayName: access.displayName?.trim() || access.username, isPlatformAdmin: access.isPlatformAdmin === true, canEdit: true }
 }
 export function requireActor(request: AuthenticatedRequest) { if (!request.actor) throw new HttpError(401, '请先登录 PassAuth'); return request.actor }
 export function requireEditor(request: AuthenticatedRequest) { const actor = requireActor(request); if (!actor.canEdit) throw new HttpError(403, '当前账号仅可查看资料'); return actor }

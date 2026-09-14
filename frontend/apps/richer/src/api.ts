@@ -82,6 +82,9 @@ export type EvidenceFilePayload = { fileName: string; mimeType: string; base64: 
 
 export type Bootstrap = { customerTitles?: CustomerTitleReference[]; actor: Actor; capabilities: Capabilities; contractRecognition: { provider: 'qwen'; model: string } | null; currencies: Currency[]; taxBasisRequired: true; profiles: OwnerProfile[]; customerGroups: CustomerGroup[]; businessPortfolios: BusinessPortfolio[]; businessPortfoliosSupported: boolean; parties: Party[]; categories: Category[]; ownEntities: OwnEntity[]; products: Product[]; deals: TradeDeal[]; legalContracts: LegalContract[]; contractLinks: ContractLink[]; otherCosts: OtherCostItem[]; executions: Execution[]; freightOrders: FreightOrder[]; settlementPeriods: SettlementPeriod[]; documents: BusinessDocument[]; reporting: ReportingSummary; audit: AuditEvent[] }
 
+export type FolioCatalogRecord = { id: string; kind: string; availability: 'available' | 'archived'; fields: Record<string, unknown>; version: number }
+export type FolioCatalog = { records: FolioCatalogRecord[]; mappings: unknown[] }
+
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) { super(message); this.name = 'ApiError' }
 }
@@ -148,6 +151,8 @@ export const richerApi = {
     return { actor, capabilities: { ...capabilities, createBusinessPortfolios: capabilities.createBusinessPortfolios ?? false, manageBusinessPortfolios: capabilities.manageBusinessPortfolios ?? false }, contractRecognition, currencies: requiredArray<Currency>(raw.currencies, 'currencies'), taxBasisRequired: requiredValue<true>(raw.taxBasisRequired, 'taxBasisRequired'), profiles, customerGroups, businessPortfolios, businessPortfoliosSupported: Array.isArray(raw.businessPortfolios), parties, categories, ownEntities, products, deals, legalContracts, contractLinks, otherCosts, executions, freightOrders, settlementPeriods, documents, reporting, audit }
   },
   profiles: async () => listEnvelope<OwnerProfile>(await request<unknown>('/profiles'), 'profiles'),
+  folioCatalog: async (sourceTable: 'customer_groups' | 'own_entities' | 'parties' | 'products') => request<FolioCatalog>(`/folio-catalog?${new URLSearchParams({ sourceTable })}`),
+  createFolioBinding: async (payload: { sourceTable: 'customer_groups' | 'own_entities' | 'parties' | 'products'; folioRecordId: string; folioSkuRecordId?: string; configuration: Record<string, unknown> }) => request<{ sourceTable: string; sourceId: string; status: 'active' }>('/folio-bindings', { method: 'POST', body: JSON.stringify(payload) }),
   parties: async () => listEnvelope<Party>(await request<unknown>('/parties'), 'parties'),
   customerGroups: async () => listEnvelope<CustomerGroup>(await request<unknown>('/customer-groups'), 'customerGroups'),
   businessPortfolios: async () => listEnvelope<BusinessPortfolio>(await request<unknown>('/business-portfolios'), 'businessPortfolios'),
@@ -156,24 +161,16 @@ export const richerApi = {
   deleteBusinessPortfolio: async (id: string) => request<void>(`/business-portfolios/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   createBusinessPortfolio: async (payload: { customerGroupId: string; name: string }) => unwrap<BusinessPortfolio>(await request<unknown>('/business-portfolios', { method: 'POST', body: JSON.stringify(payload) }), 'businessPortfolio'),
   updateBusinessPortfolio: async (id: string, payload: { name: string; status: BusinessPortfolio['status'] }) => unwrap<BusinessPortfolio>(await request<unknown>(`/business-portfolios/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }), 'businessPortfolio'),
-  createCustomerGroup: async (payload: { name: string }) => unwrap<CustomerGroup>(await request<unknown>('/customer-groups', { method: 'POST', body: JSON.stringify(payload) }), 'customerGroup'),
-  updateCustomerGroup: async (id: string, payload: { name: string; status: CustomerGroup['status'] }) => unwrap<CustomerGroup>(await request<unknown>(`/customer-groups/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }), 'customerGroup'),
-  deleteCustomerGroup: async (id: string) => request<void>(`/customer-groups/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  updateCustomerGroupBusinessSettings: async (id: string, payload: { status: CustomerGroup['status'] }) => unwrap<CustomerGroup>(await request<unknown>(`/customer-groups/${encodeURIComponent(id)}/business-settings`, { method: 'PATCH', body: JSON.stringify(payload) }), 'customerGroup'),
   categories: async () => listEnvelope<Category>(await request<unknown>('/categories'), 'categories'),
   createCategory: async (name: string) => unwrap<Category>(await request<unknown>('/categories', { method: 'POST', body: JSON.stringify({ name }) }), 'category'),
   updateCategory: async (id: string, payload: { name: string; status: Category['status'] }) => unwrap<Category>(await request<unknown>(`/categories/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }), 'category'),
   deleteCategory: async (id: string) => request<void>(`/categories/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   ownEntities: async () => listEnvelope<OwnEntity>(await request<unknown>('/own-entities'), 'ownEntities'),
-  createOwnEntity: async (payload: { name: string; shortName?: string; taxId?: string }) => unwrap<OwnEntity>(await request<unknown>('/own-entities', { method: 'POST', body: JSON.stringify(payload) }), 'ownEntity'),
-  updateOwnEntity: async (id: string, payload: { name: string; shortName?: string; taxId?: string; status: OwnEntity['status'] }) => unwrap<OwnEntity>(await request<unknown>(`/own-entities/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }), 'ownEntity'),
-  deleteOwnEntity: async (id: string) => request<void>(`/own-entities/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  updateOwnEntityBusinessSettings: async (id: string, payload: { status: OwnEntity['status'] }) => unwrap<OwnEntity>(await request<unknown>(`/own-entities/${encodeURIComponent(id)}/business-settings`, { method: 'PATCH', body: JSON.stringify(payload) }), 'ownEntity'),
   products: async () => listEnvelope<Product>(await request<unknown>('/products'), 'products'),
-  createProduct: async (payload: { name: string; categoryId: string; specification?: string }) => unwrap<Product>(await request<unknown>('/products', { method: 'POST', body: JSON.stringify(payload) }), 'product'),
-  updateProduct: async (id: string, payload: { name: string; categoryId: string; specification?: string; status: Product['status'] }) => unwrap<Product>(await request<unknown>(`/products/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }), 'product'),
-  deleteProduct: async (id: string) => request<void>(`/products/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  createParty: async (payload: { name: string; taxId?: string; customerGroupId?: string; roles: PartyRole[]; contactName?: string; contactPhone?: string }) => unwrap<Party>(await request<unknown>('/parties', { method: 'POST', body: JSON.stringify(payload) }), 'party'),
-  updateParty: async (id: string, payload: { name: string; taxId?: string; customerGroupId?: string; roles: PartyRole[]; contactName?: string; contactPhone?: string; status: Party['status'] }) => unwrap<Party>(await request<unknown>(`/parties/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }), 'party'),
-  deleteParty: async (id: string) => request<void>(`/parties/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  updateProductBusinessSettings: async (id: string, payload: { categoryId: string; status: Product['status'] }) => unwrap<Product>(await request<unknown>(`/products/${encodeURIComponent(id)}/business-settings`, { method: 'PATCH', body: JSON.stringify(payload) }), 'product'),
+  updatePartyBusinessSettings: async (id: string, payload: { roles: PartyRole[]; customerGroupId?: string | null; contactName?: string | null; contactPhone?: string | null; status: Party['status'] }) => unwrap<Party>(await request<unknown>(`/parties/${encodeURIComponent(id)}/business-settings`, { method: 'PATCH', body: JSON.stringify(payload) }), 'party'),
   deals: async () => listEnvelope<TradeDeal>(await request<unknown>('/trade-deals'), 'tradeDeals'),
   createDeal: async (payload: { customerGroupId: string; businessPortfolioId?: string; productId: string; ownerAuthUserId?: string }) => unwrap<TradeDeal>(await request<unknown>('/trade-deals', { method: 'POST', body: JSON.stringify(payload) }), 'tradeDeal'),
   updateDeal: async (id: string, payload: { customerGroupId?: string; businessPortfolioId?: string; productId?: string; ownerAuthUserId?: string }) => unwrap<TradeDeal>(await request<unknown>(`/trade-deals/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }), 'tradeDeal'),

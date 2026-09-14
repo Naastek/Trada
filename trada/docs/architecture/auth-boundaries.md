@@ -199,7 +199,7 @@ PassAuth 管理员操作还必须跨进程全局线性化。所有进入 `serial
 
 业务应用内的账号入口必须收敛：
 
-- FormDesk 显示当前账号的 FormDesk 本地 profile：角色、客户权限和签名。签名可以由本人修改；客户资料新增属于 FormDesk 本地业务，普通用户新增的客户默认只授权创建人且管理员可见，管理员可在 FormDesk 客户页调配负责用户；同名客户不重复创建，用户应找管理员开通权限。账号创建、密码和共享账号字段在 PassAuth 完成；PassAuth 通过 FormDesk 内部接口读取和调整同一份客户权限，不在 platform/auth 中保存客户归属。
+- FormDesk 显示当前账号的 FormDesk 本地 profile：角色、客户权限和签名。签名可以由本人修改；共同客户资料在 Folio 新增；在 FormDesk 选用并完成本地配置后默认只授权该创建人且管理员可见，管理员可在 FormDesk 客户页调配负责用户；同名客户不重复创建，用户应找管理员开通权限。账号创建、密码和共享账号字段在 PassAuth 完成；PassAuth 通过 FormDesk 内部接口读取和调整同一份客户权限，不在 platform/auth 中保存客户归属。
 - Stoka 不显示本地账号管理页面。Stoka 本地 profile 只保留 `auth_user_id` 绑定、显示名、角色、状态和操作日志归属；profile 初始化、显示名同步、角色和状态由 PassAuth 通过 Stoka 内部管理 API 调整。
 - Seal 不通过 PassAuth 管理印章库、签名库、用印记录或归档。PassAuth 可以通过 Seal 内部 API 初始化/查询普通账号的 Seal profile、入口状态、管理员/用印员角色和页面权限，并转发角色/页面权限变更；Seal 应用内自行保存、校验并审计用印权限、资产版本、搜索索引和归档记录。平台管理员始终按 Seal 管理员生效。
 - Richer 不在 PassAuth 保存业务权限或财务数据。PassAuth 可以通过 Richer 内部 API 初始化/查询 profile、入口状态、角色、本地启停状态和功能权限覆盖，并转发管理员变更；Richer 后端独立强制角色、用户级功能权限、Deal Owner 数据范围、写入事务和审计。平台管理员始终按 Richer 管理员完整权限生效。
@@ -297,6 +297,6 @@ rg -n "signature|phone|customerIds|backup|operationLog|warehouse|product" backen
 
 ## Folio 资料中心
 
-Folio 是独立业务 App，保存共同资料与同步审计，不把这些数据写入 PassAuth。它要求有效 PassAuth 会话及显式 Folio grant（平台管理员按现有管理员规则放行）；首期平台管理员编辑、普通授权账号只读。Folio 不创建模块 profile，不继承来源应用的业务角色。
+Folio 是独立业务 App，保存共同资料与同步审计，不把这些数据写入 PassAuth。它要求有效 PassAuth 会话及显式 Folio grant（平台管理员按现有管理员规则放行）；已开通 Folio 的用户可以直接新增、编辑，来源投影冲突管理仍仅平台管理员可操作。Folio 不创建模块 profile，不继承来源应用的业务角色。
 
 FormDesk、Stoka、Richer 的受控投影端点分别验证各自独立的 Folio 服务令牌、已确认来源 ID 与逐字段 Folio 身份映射。仅共同字段纳入投影，签章、业务角色、联系人、财务与历史单据保持应用归属。服务身份不能通过外部用户参数冒充。账号中心只管理模块授权，不读取 Folio 主档。

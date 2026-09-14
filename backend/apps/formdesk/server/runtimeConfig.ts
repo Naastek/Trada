@@ -14,6 +14,7 @@ export interface RuntimeConfig {
   host: string
   internalPlatformToken: string
   folioServiceToken?: string
+  folioApiBaseUrl?: string
   folioManagedSourcesPath?: string
   port: number
   platformAuthMode: PlatformAuthMode
@@ -75,6 +76,7 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env, cwd = pr
     host: env.HOST?.trim() || '127.0.0.1',
     internalPlatformToken: internalPlatformToken || 'dev-internal-token',
     folioServiceToken,
+    folioApiBaseUrl: env.FOLIO_API_BASE_URL?.trim(),
     folioManagedSourcesPath,
     port,
     platformAuthMode,

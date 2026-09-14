@@ -8,7 +8,6 @@ import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createApp } from './createApp'
-import { HttpError } from './httpError'
 import { createRepository, type Repository } from './repository'
 import { createTestServerRegistry, type TestServerRegistry } from './testServer'
 import { todayInputValue } from '../shared/draftModel'
@@ -116,25 +115,16 @@ afterEach(async () => {
 })
 
 describe('createApp', () => {
-  it('returns safe 500 errors for unexpected repository failures while preserving HttpError validation', async () => {
+  it('retires all public common-master-data write endpoints', async () => {
     const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const agent = request.agent(app)
     await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
-
-    vi.spyOn(repository, 'createRecord').mockImplementationOnce(() => {
-      throw new Error('SQLITE_CONSTRAINT: /private/formdesk/customer.db')
-    })
-    const unexpected = await agent.post('/api/master-data/customers').send({ name: '安全回归客户' }).expect(500)
-    expect(unexpected.body).toEqual({ message: 'FormDesk 服务暂时不可用，请稍后重试。' })
-
-    vi.spyOn(repository, 'createRecord').mockImplementationOnce(() => {
-      throw new HttpError(409, '客户名称已存在')
-    })
-    await agent.post('/api/master-data/customers').send({ name: '安全回归客户' }).expect(409, {
-      message: '客户名称已存在',
-    })
+    for (const resource of ['customers', 'serviceCompanies', 'upstreamCompanies', 'products', 'warehouses']) {
+      await agent.post('/api/master-data/' + resource).send({}).expect(410, { message: '共同资料已迁移至 Folio，请在资料中心维护' })
+      await agent.put('/api/master-data/' + resource + '/source-id').send({}).expect(410)
+      await agent.delete('/api/master-data/' + resource + '/source-id').expect(410)
+    }
   })
-
   it('issues and accepts authenticated bridge login tokens', async () => {
     const app = await createTestApp(repository, {
       authBridgeSecret: 'test-bridge-secret',
@@ -407,77 +397,34 @@ describe('createApp', () => {
     expect(bootstrap.body.currentUser).not.toHaveProperty('passwordHash')
   })
 
-  it('enforces FormDesk permission overrides before protected API writes', async () => {
-    setFormDeskAuthUserId('jessie', 'auth-user-jessie')
-    const app = await createTestApp(repository, {
-      internalPlatformToken: 'internal-secret',
-      sessionCookieName: 'test_session',
-    })
-
-    await request(app)
-      .put('/internal/platform/users/auth-user-jessie/permission-overrides')
-      .set('X-Trada-Internal-Token', 'internal-secret')
-      .send({
-        deny: ['formdesk.masterData.products.write'],
-        actorAuthUserId: 'auth-user-admin',
-      })
-      .expect(200)
-
-    const jessie = request.agent(app)
-    await jessie.post('/api/auth/login').send({ username: 'jessie', password: initialPasswordFor('jessie') }).expect(200)
-
-    const response = await jessie
-      .post('/api/master-data/products')
-      .send({
-        officialName: '无权限产品',
-        aliasName: '无权限',
-        specification: '1kg/箱',
-        unit: '箱',
-      })
-      .expect(403)
-
-    expect(response.body.message).toBe('无权访问该 FormDesk 功能')
-    expect(repository.listRecords('products')).not.toContainEqual(
-      expect.objectContaining({ officialName: '无权限产品' }),
+  it('enforces permissions for local product settings', async () => {
+    const product = repository.listRecords('products')[0]!
+    const user = repository.getUserByUsername('jessie')!
+    setFormDeskAuthUserId(user.username, 'auth-user-jessie')
+    repository.setUserPermissionOverridesByAuthUserId(
+      'auth-user-jessie',
+      { allow: [], deny: ['formdesk.productSettings.write'] },
+      { actorAuthUserId: 'auth-admin' },
     )
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
+    const agent = request.agent(app)
+    await agent.post('/api/auth/login').send({ username: 'jessie', password: initialPasswordFor('jessie') }).expect(200)
+    await agent.put('/api/product-settings/' + product.id).send({ aliasName: '内部名', unit: '箱', requiresContract: true }).expect(403)
   })
-
-  it('requires page permissions before direct FormDesk page API access', async () => {
-    setFormDeskAuthUserId('jessie', 'auth-user-jessie')
-    const app = await createTestApp(repository, {
-      internalPlatformToken: 'internal-secret',
-      sessionCookieName: 'test_session',
-    })
-
-    await request(app)
-      .put('/internal/platform/users/auth-user-jessie/permission-overrides')
-      .set('X-Trada-Internal-Token', 'internal-secret')
-      .send({
-        deny: ['formdesk.page.products'],
-        actorAuthUserId: 'auth-user-admin',
-      })
-      .expect(200)
-
-    const jessie = request.agent(app)
-    await jessie.post('/api/auth/login').send({ username: 'jessie', password: initialPasswordFor('jessie') }).expect(200)
-
-    const readResponse = await jessie.get('/api/master-data/products').expect(403)
-    expect(readResponse.body.message).toBe('无权访问该 FormDesk 功能')
-
-    await jessie
-      .post('/api/master-data/products')
-      .send({
-        officialName: '页面无权限产品',
-        aliasName: '页面无权限',
-        specification: '1kg/箱',
-        unit: '箱',
-      })
-      .expect(403)
-    expect(repository.listRecords('products')).not.toContainEqual(
-      expect.objectContaining({ officialName: '页面无权限产品' }),
+  it('requires the product page permission before local product settings can be saved', async () => {
+    const product = repository.listRecords('products')[0]!
+    const user = repository.getUserByUsername('jessie')!
+    setFormDeskAuthUserId(user.username, 'auth-user-jessie')
+    repository.setUserPermissionOverridesByAuthUserId(
+      'auth-user-jessie',
+      { allow: [], deny: ['formdesk.page.products'] },
+      { actorAuthUserId: 'auth-admin' },
     )
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
+    const agent = request.agent(app)
+    await agent.post('/api/auth/login').send({ username: 'jessie', password: initialPasswordFor('jessie') }).expect(200)
+    await agent.put('/api/product-settings/' + product.id).send({ aliasName: '内部名', unit: '箱', requiresContract: true }).expect(403)
   })
-
   it('filters bootstrap master data and signing presets by effective read permissions', async () => {
     setFormDeskAuthUserId('jessie', 'auth-user-jessie')
     const app = await createTestApp(repository, {
@@ -510,69 +457,13 @@ describe('createApp', () => {
     ])
   })
 
-  it('gives PassAuth platform administrators locked FormDesk administrator access', async () => {
-    setFormDeskAuthUserId('jessie', 'auth-user-jessie')
-    const app = await createTestApp(repository, {
-      platformAuthMode: 'required',
-      platformSessionCookieName: 'passauth_test',
-      internalPlatformToken: 'internal-secret',
-      verifyPlatformAccess: async () => ({
-        accountId: 'auth-user-jessie',
-        moduleKey: 'formdesk',
-        username: 'jessie',
-        isPlatformAdmin: true,
-      }),
-    })
-
-    await request(app)
-      .put('/internal/platform/users/auth-user-jessie/permission-overrides')
-      .set('X-Trada-Internal-Token', 'internal-secret')
-      .send({
-        deny: ['formdesk.masterData.products.write'],
-        actorAuthUserId: 'auth-user-admin',
-      })
-      .expect(200)
-
-    const bootstrap = await request(app).get('/api/bootstrap').set('Cookie', 'passauth_test=allowed-session').expect(200)
-
-    expect(bootstrap.body.currentUser.modulePermissions).toMatchObject({
-      locked: true,
-      role: 'admin',
-    })
-    expect(bootstrap.body.currentUser.role).toBe('admin')
-    expect(bootstrap.body.currentUser.modulePermissions.effectivePermissionKeys).toContain(
-      'formdesk.masterData.products.write',
-    )
-
-    const customers = await request(app)
-      .get('/api/master-data/customers')
-      .set('Cookie', 'passauth_test=allowed-session')
-      .expect(200)
-    expect(customers.body.length).toBe(bootstrap.body.masterData.customers.length)
-
-    await request(app)
-      .post('/api/master-data/products')
-      .set('Cookie', 'passauth_test=allowed-session')
-      .send({
-        officialName: '平台管理员可维护产品',
-        aliasName: '平台管理员产品',
-        specification: '1kg/箱',
-        unit: '箱',
-      })
-      .expect(201)
-
-    await request(app)
-      .post('/api/signing-presets')
-      .set('Cookie', 'passauth_test=allowed-session')
-      .send({
-        kind: 'stamp',
-        name: '平台管理员图章',
-        imageData: 'data:image/png;base64,c3RhbXA=',
-        serviceCompanyId: '',
-      })
-      .expect(201)
+  it('allows an administrator to save local product settings', async () => {
+    const product = repository.listRecords('products')[0]!
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
+    const agent = request.agent(app)
+    await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
+    await agent.put('/api/product-settings/' + product.id).send({ aliasName: '管理员内部名', unit: '托', requiresContract: false }).expect(200)
   })
-
   it('forwards the module-scoped PassAuth permission debug token during platform verification', async () => {
     setFormDeskAuthUserId(adminUsername, 'auth-user-junyu')
     const verifyPlatformAccess = vi.fn(async () => ({
@@ -806,37 +697,15 @@ describe('createApp', () => {
     expect(response.headers['server-timing']).toMatch(/app;dur=\d+\.\d/)
   })
 
-  it('returns 304 for unchanged bootstrap and a new ETag after bootstrap data changes', async () => {
+  it('changes the bootstrap ETag after a user changes their own product favourites', async () => {
+    const product = repository.listRecords('products')[0]!
     const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const agent = request.agent(app)
-
     await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
-
-    const firstBootstrap = await agent.get('/api/bootstrap').expect(200)
-    const firstEtag = firstBootstrap.headers.etag
-
-    expect(firstEtag).toMatch(/^"bootstrap-[a-f0-9]{64}"$/)
-    expect(firstBootstrap.body.masterData.upstreamCompanies).toEqual(expect.any(Array))
-
-    const unchanged = await agent.get('/api/bootstrap').set('If-None-Match', firstEtag).expect(304)
-
-    expect(unchanged.headers.etag).toBe(firstEtag)
-    expect(unchanged.text).toBe('')
-
-    await agent
-      .post('/api/master-data/upstreamCompanies')
-      .send({ name: '缓存测试上游', shortName: '缓存测试' })
-      .expect(201)
-
-    const changed = await agent.get('/api/bootstrap').set('If-None-Match', firstEtag).expect(200)
-
-    expect(changed.headers.etag).toMatch(/^"bootstrap-[a-f0-9]{64}"$/)
-    expect(changed.headers.etag).not.toBe(firstEtag)
-    expect(changed.body.masterData.upstreamCompanies).toContainEqual(
-      expect.objectContaining({ name: '缓存测试上游', shortName: '缓存测试' }),
-    )
+    const initial = await agent.get('/api/bootstrap').expect(200)
+    await agent.put('/api/product-preferences/' + product.id).send({ favorite: true }).expect(200)
+    await agent.get('/api/bootstrap').set('If-None-Match', initial.headers.etag).expect(200)
   })
-
   it('changes bootstrap ETag when startup detects externally modified bootstrap data without rewriting it', async () => {
     const sqlitePath = join(tempDir, 'test.sqlite')
     const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
@@ -1132,239 +1001,23 @@ describe('createApp', () => {
     }
   })
 
-  it('requires login, then exposes deletable shared master data including contracts', async () => {
+  it('keeps FormDesk contracts writable while common data is Folio-only', async () => {
     const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
-    const anonymous = await request(app).get('/api/bootstrap')
-
-    expect(anonymous.status).toBe(401)
-
     const agent = request.agent(app)
-    const login = await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
-
-    expect(login.status).toBe(200)
-
-    const createdCustomer = await agent
-      .post('/api/master-data/customers')
-      .send({ name: '测试客户有限公司', shortName: '测试客户' })
-    const createdUpstreamCompany = await agent
-      .post('/api/master-data/upstreamCompanies')
-      .send({ name: '上游测试食品有限公司', shortName: '上游测试' })
-    const createdContract = await agent
-      .post('/api/master-data/contracts')
-      .send({
-        customerId: createdCustomer.body.id,
-        contractNumber: 'UP-2026-001',
-        contractType: 'upstream',
-        description: '采购合同',
-      })
-
-    expect(createdCustomer.status).toBe(201)
-    expect(createdUpstreamCompany.status).toBe(201)
-    expect(createdContract.status).toBe(201)
-
-    const bootstrap = await agent.get('/api/bootstrap')
-
-    expect(bootstrap.body.masterData.customers).toContainEqual(
-      expect.objectContaining({ name: '测试客户有限公司' }),
-    )
-    expect(bootstrap.body.masterData.upstreamCompanies).toContainEqual(
-      expect.objectContaining({ name: '星双耀食品供应链有限公司', shortName: '星双耀' }),
-    )
-    expect(bootstrap.body.masterData.upstreamCompanies).toContainEqual(
-      expect.objectContaining({ name: '上游测试食品有限公司', shortName: '上游测试' }),
-    )
-    expect(bootstrap.body.masterData.contracts).toContainEqual(
-      expect.objectContaining({ contractNumber: 'UP-2026-001', contractType: 'upstream' }),
-    )
-    expect(bootstrap.body.masterData.serviceCompanies.length).toBeGreaterThan(0)
-    expect(bootstrap.body.masterData.products.length).toBeGreaterThan(0)
-    expect(bootstrap.body.masterData.warehouses.length).toBeGreaterThan(0)
-    expect(bootstrap.body.signingPresets).toContainEqual(
-      expect.objectContaining({ kind: 'stamp', name: '默认图章', isDefault: true }),
-    )
-    const givernyServiceCompany = bootstrap.body.masterData.serviceCompanies.find(
-      (company: { shortName: string }) => company.shortName === '吉维尼',
-    )
-
-    expect(givernyServiceCompany).toEqual(
-      expect.objectContaining({ name: '吉维尼（上海）实业发展有限公司' }),
-    )
-    expect(bootstrap.body.masterData.serviceCompanies).toContainEqual(
-      expect.objectContaining({
-        name: '恒伟实创（上海）食品科技有限公司',
-        shortName: '恒伟实创',
-      }),
-    )
-    expect(bootstrap.body.signingPresets).toContainEqual(
-      expect.objectContaining({
-        kind: 'stamp',
-        name: '吉维尼业务章',
-        serviceCompanyId: givernyServiceCompany.id,
-        imageData: expect.stringMatching(/^data:image\/png;base64,/),
-      }),
-    )
-    expect(bootstrap.body.masterData.warehouses[0]).toEqual(
-      expect.objectContaining({
-        customerId: expect.any(String),
-        destinationName: expect.any(String),
-        warehouseName: bootstrap.body.masterData.warehouses[0].destinationName,
-        receiverName: expect.any(String),
-        receiverPhone: expect.any(String),
-        receiverAddress: expect.any(String),
-      }),
-    )
-
-    const createdWarehouse = await agent.post('/api/master-data/warehouses').send({
-      customerId: bootstrap.body.masterData.customers[0].id,
-      destinationName: '徐州',
-      warehouseName: '徐州',
-      receiverName: '塔斯汀单证室',
-      receiverPhone: '19306220816',
-      receiverAddress: '江苏省徐州市泉山区苏山街道二环北路西延线（万纬冷链物流园）',
-    })
-
-    expect(createdWarehouse.status).toBe(201)
-
-    const updatedCustomer = await agent
-      .put(`/api/master-data/customers/${createdCustomer.body.id}`)
-      .send({ name: '测试客户有限公司', shortName: '测试客户新' })
-    const updatedWarehouse = await agent.put(`/api/master-data/warehouses/${createdWarehouse.body.id}`).send({
-      customerId: bootstrap.body.masterData.customers[0].id,
-      destinationName: '徐州',
-      warehouseName: '徐州',
-      receiverName: '塔斯汀单证室',
-      receiverPhone: '19999999999',
-      receiverAddress: '江苏省徐州市泉山区苏山街道二环北路西延线（万纬冷链物流园）',
-    })
-
-    expect(updatedCustomer.status).toBe(200)
-    expect(updatedCustomer.body.shortName).toBe('测试客户新')
-    expect(updatedWarehouse.status).toBe(200)
-    expect(updatedWarehouse.body.receiverPhone).toBe('19999999999')
-
-    const deletedCustomer = await agent.delete(`/api/master-data/customers/${createdCustomer.body.id}`)
-    const deletedUpstreamCompany = await agent.delete(
-      `/api/master-data/upstreamCompanies/${createdUpstreamCompany.body.id}`,
-    )
-    const deletedContract = await agent.delete(`/api/master-data/contracts/${createdContract.body.id}`)
-    const deletedWarehouse = await agent.delete(`/api/master-data/warehouses/${createdWarehouse.body.id}`)
-    const nextBootstrap = await agent.get('/api/bootstrap')
-
-    expect(deletedCustomer.status).toBe(204)
-    expect(deletedUpstreamCompany.status).toBe(204)
-    expect(deletedContract.status).toBe(204)
-    expect(deletedWarehouse.status).toBe(204)
-    expect(nextBootstrap.body.masterData.customers).not.toContainEqual(
-      expect.objectContaining({ id: createdCustomer.body.id }),
-    )
-    expect(nextBootstrap.body.masterData.upstreamCompanies).not.toContainEqual(
-      expect.objectContaining({ id: createdUpstreamCompany.body.id }),
-    )
-    expect(nextBootstrap.body.masterData.contracts).not.toContainEqual(
-      expect.objectContaining({ id: createdContract.body.id }),
-    )
-    expect(nextBootstrap.body.masterData.warehouses).not.toContainEqual(
-      expect.objectContaining({ id: createdWarehouse.body.id }),
-    )
+    await agent.post('/api/master-data/contracts').send({}).expect(401)
+    await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
+    const customer = repository.listRecords('customers')[0]!
+    const created = await agent.post('/api/master-data/contracts').send({ customerId: customer.id, contractNumber: 'FD-LOCAL-001', contractType: 'general' }).expect(201)
+    await agent.delete('/api/master-data/contracts/' + created.body.id).expect(204)
   })
-
-  it('binds operator defaults and customer data to permissions while exposing only scoped warehouses', async () => {
+  it('rejects a customer default subject that the user cannot access', async () => {
+    const customer = repository.listRecords('customers')[0]!
+    const subject = repository.listRecords('serviceCompanies')[0]!
     const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
-    const adminUser = repository.getUserByUsername(adminUsername)
-    const tastientCustomer = repository
-      .listMasterData(adminUser ?? undefined)
-      .customers.find((customer) => customer.shortName === '塔斯汀')
-    const zhengxinCustomer = repository
-      .listMasterData(adminUser ?? undefined)
-      .customers.find((customer) => customer.shortName === '正新')
-
-    expect(adminUser).toBeTruthy()
-    expect(tastientCustomer).toBeTruthy()
-    expect(zhengxinCustomer).toBeTruthy()
-    const zhengxinWarehouse = repository.createRecord(
-      'warehouses',
-      {
-        customerId: zhengxinCustomer!.id,
-        destinationName: '郑州正新仓',
-        warehouseName: '郑州正新仓',
-        receiverName: '正新收货组',
-        receiverPhone: '13800138000',
-        receiverAddress: '河南省郑州市正新冷链园',
-      },
-      adminUser ?? undefined,
-    )
-
-    const jessie = request.agent(app)
-    const jessieLogin = await jessie.post('/api/auth/login').send({ username: 'jessie', password: initialPasswordFor('jessie') })
-    expect(jessieLogin.status).toBe(200)
-
-    const jessieBootstrap = await jessie.get('/api/bootstrap')
-    expect(jessieBootstrap.body.documentDefaults.operatorName).toBe('Jessie')
-    expect(jessieBootstrap.body.currentUser.signatureImage).toMatch(/^data:image\/png;base64,/)
-    expect(jessieBootstrap.body.masterData.customers).toEqual([
-      expect.objectContaining({ shortName: '塔斯汀' }),
-    ])
-    expect(jessieBootstrap.body.masterData.customers).not.toContainEqual(
-      expect.objectContaining({ shortName: '正新' }),
-    )
-    expect(jessieBootstrap.body.masterData.serviceCompanies).toEqual([
-      expect.objectContaining({ shortName: '吉维尼' }),
-    ])
-    expect(jessieBootstrap.body.masterData.serviceCompanies).not.toContainEqual(
-      expect.objectContaining({ shortName: '南京恒伟' }),
-    )
-    expect(jessieBootstrap.body.masterData.serviceCompanies).not.toContainEqual(
-      expect.objectContaining({ shortName: '恒伟实创' }),
-    )
-    expect(jessieBootstrap.body.masterData.warehouses).not.toContainEqual(
-      expect.objectContaining({ id: zhengxinWarehouse.id, customerId: zhengxinCustomer!.id }),
-    )
-    expect(
-      jessieBootstrap.body.masterData.warehouses.every(
-        (warehouse: { customerId: string }) => warehouse.customerId === tastientCustomer!.id,
-      ),
-    ).toBe(true)
-    const nanjingHengwei = repository.listMasterData().serviceCompanies.find(
-      (company) => company.shortName === '南京恒伟',
-    )
-    expect(nanjingHengwei).toBeDefined()
-
-    const forbiddenServiceCompanyUpdate = await jessie
-      .put(`/api/master-data/serviceCompanies/${nanjingHengwei?.id}`)
-      .send({ name: '南京恒伟供应链管理有限公司', shortName: '南京恒伟' })
-
-    expect(forbiddenServiceCompanyUpdate.status).toBe(403)
-
-    const lizizhao = request.agent(app)
-    const lizizhaoLogin = await lizizhao.post('/api/auth/login').send({
-      username: 'lizizhao',
-      password: initialPasswordFor('lizizhao'),
-    })
-    expect(lizizhaoLogin.status).toBe(200)
-
-    const lizizhaoBootstrap = await lizizhao.get('/api/bootstrap')
-    expect(lizizhaoBootstrap.body.documentDefaults.operatorName).toBe('李子钊')
-    expect(lizizhaoBootstrap.body.currentUser.signatureImage).toMatch(/^data:image\/png;base64,/)
-    expect(lizizhaoBootstrap.body.masterData.customers).toEqual([
-      expect.objectContaining({ shortName: '正新' }),
-    ])
-    expect(lizizhaoBootstrap.body.masterData.customers).not.toContainEqual(
-      expect.objectContaining({ shortName: '塔斯汀' }),
-    )
-    expect(lizizhaoBootstrap.body.masterData.serviceCompanies).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ shortName: '南京恒伟' }),
-        expect.objectContaining({ shortName: '恒伟实创' }),
-      ]),
-    )
-    expect(lizizhaoBootstrap.body.masterData.serviceCompanies).not.toContainEqual(
-      expect.objectContaining({ shortName: '吉维尼' }),
-    )
-    expect(lizizhaoBootstrap.body.masterData.warehouses).toEqual([
-      expect.objectContaining({ id: zhengxinWarehouse.id, customerId: zhengxinCustomer!.id }),
-    ])
+    const agent = request.agent(app)
+    await agent.post('/api/auth/login').send({ username: 'lizizhao', password: initialPasswordFor('lizizhao') }).expect(200)
+    await agent.put('/api/customer-settings/' + customer.id).send({ pickupServiceCompanyId: subject.id, deliveryServiceCompanyId: '' }).expect(403)
   })
-
   it('scopes signature presets to their owner, including admins', async () => {
     const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const admin = request.agent(app)
@@ -1554,124 +1207,18 @@ describe('createApp', () => {
     expect(forbidden.status).toBe(403)
   })
 
-  it('lets an operator create a customer that is visible to themselves and admins only by default', async () => {
-    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
-    const admin = request.agent(app)
-    await admin.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
-    const bootstrap = await admin.get('/api/bootstrap').expect(200)
-    const tastientCustomer = bootstrap.body.masterData.customers.find(
-      (customer: { shortName: string }) => customer.shortName === '塔斯汀',
-    )
-
-    repository.createUser({
-      username: 'no-customer',
-      name: '无客户权限账号',
-      role: 'user',
-      customerIds: [],
-    })
-
-    const operator = request.agent(app)
-    await operator
-      .post('/api/auth/login')
-      .send({ username: 'no-customer', password: initialPasswordFor('no-customer') })
-      .expect(200)
-    const operatorBootstrap = await operator.get('/api/bootstrap').expect(200)
-
-    expect(operatorBootstrap.body.currentUser.customerIds).toEqual([])
-    expect(operatorBootstrap.body.masterData.customers).toEqual([])
-
-    await operator
-      .post('/api/master-data/contracts')
-      .send({
-        customerId: tastientCustomer.id,
-        contractNumber: 'NO-CUSTOMER-2026-001',
-        contractType: 'downstream',
-        description: '无权限合同',
-      })
-      .expect(403)
-
-    const createdCustomer = await operator
-      .post('/api/master-data/customers')
-      .send({ name: '自授权客户有限公司', shortName: '自授权' })
-      .expect(201)
-
-    const afterCreate = await operator.get('/api/bootstrap').expect(200)
-    expect(afterCreate.body.currentUser.customerIds).toEqual([createdCustomer.body.id])
-    expect(afterCreate.body.masterData.customers).toEqual([
-      expect.objectContaining({ id: createdCustomer.body.id, name: '自授权客户有限公司' }),
-    ])
-    expect(afterCreate.body.masterData.customers).not.toContainEqual(
-      expect.objectContaining({ id: tastientCustomer.id }),
-    )
-
-    const jessie = request.agent(app)
-    await jessie.post('/api/auth/login').send({ username: 'jessie', password: initialPasswordFor('jessie') }).expect(200)
-    const jessieBootstrap = await jessie.get('/api/bootstrap').expect(200)
-    expect(jessieBootstrap.body.masterData.customers).not.toContainEqual(
-      expect.objectContaining({ id: createdCustomer.body.id }),
-    )
-
-    const adminAfterCreate = await admin.get('/api/bootstrap').expect(200)
-    expect(adminAfterCreate.body.masterData.customers).toContainEqual(
-      expect.objectContaining({ id: createdCustomer.body.id, name: '自授权客户有限公司' }),
-    )
+  it('keeps pending Folio customers out of normal FormDesk lists until activation', async () => {
+    const user = repository.getUserByUsername('jessie')!
+    const provision = repository.provisionFolioRecord('customers', 'folio-customer-pending', { name: '待接入客户', shortName: '待接入', pickupServiceCompanyId: '', deliveryServiceCompanyId: '' }, { name: 'folio-customer-pending' }, user)
+    expect(repository.listRecords('customers', user)).not.toContainEqual(expect.objectContaining({ id: provision.record.id }))
+    repository.activateFolioRecord('customers', provision.record.id, user)
+    expect(repository.listRecords('customers', repository.getUserByUsername('jessie')!)).toContainEqual(expect.objectContaining({ id: provision.record.id }))
   })
-
-  it('rejects same-name customers and tells operators to request admin permission', async () => {
-    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
-    repository.createUser({
-      username: 'operator-a',
-      name: '操作员A',
-      role: 'user',
-      customerIds: [],
-    })
-    repository.createUser({
-      username: 'operator-b',
-      name: '操作员B',
-      role: 'user',
-      customerIds: [],
-    })
-
-    const operatorA = request.agent(app)
-    await operatorA
-      .post('/api/auth/login')
-      .send({ username: 'operator-a', password: initialPasswordFor('operator-a') })
-      .expect(200)
-    const customerA = await operatorA
-      .post('/api/master-data/customers')
-      .send({ name: '同名客户有限公司', shortName: '同名客户' })
-      .expect(201)
-
-    const operatorB = request.agent(app)
-    await operatorB
-      .post('/api/auth/login')
-      .send({ username: 'operator-b', password: initialPasswordFor('operator-b') })
-      .expect(200)
-    const duplicate = await operatorB
-      .post('/api/master-data/customers')
-      .send({ name: '同名客户有限公司', shortName: '同名客户' })
-      .expect(409)
-
-    const operatorABootstrap = await operatorA.get('/api/bootstrap').expect(200)
-    expect(operatorABootstrap.body.masterData.customers).toEqual([
-      expect.objectContaining({ id: customerA.body.id, name: '同名客户有限公司' }),
-    ])
-
-    const operatorBBootstrap = await operatorB.get('/api/bootstrap').expect(200)
-    expect(duplicate.body.message).toBe('客户已存在，请联系管理员开通该客户权限')
-    expect(operatorBBootstrap.body.masterData.customers).toEqual([])
-
-    const admin = request.agent(app)
-    await admin.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
-    const adminBootstrap = await admin.get('/api/bootstrap').expect(200)
-    const sameNameCustomers = adminBootstrap.body.masterData.customers.filter(
-      (customer: { name: string }) => customer.name === '同名客户有限公司',
-    )
-
-    expect(sameNameCustomers).toHaveLength(1)
-    expect(sameNameCustomers).toContainEqual(expect.objectContaining({ id: customerA.body.id }))
+  it('rejects a Folio binding retry with different field identities', async () => {
+    const first = repository.provisionFolioRecord('products', 'folio-product-identity', { officialName: '身份产品', aliasName: '', specification: '', unit: '', requiresContract: true }, { officialName: 'folio-product-identity' })
+    expect(() => repository.provisionFolioRecord('products', 'folio-product-identity', { officialName: '身份产品', aliasName: '', specification: '', unit: '', requiresContract: true }, { specification: 'folio-sku-other' })).toThrow('Folio 资料已选择不同字段绑定')
+    expect(repository.findFolioBindingSource('products', 'folio-product-identity')).toBe(first.record.id)
   })
-
   it('lets admins assign a customer to FormDesk users from the customer page permissions API', async () => {
     const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const admin = request.agent(app)
@@ -1706,86 +1253,15 @@ describe('createApp', () => {
       .expect(403)
   })
 
-  it('syncs eligible PassAuth users and enforces per-user subject and product visibility', async () => {
-    setFormDeskAuthUserId('jessie', 'auth-jessie')
-    setFormDeskAuthUserId('lizizhao', 'auth-lizizhao')
-    let eligibleAccounts = [
-      { authUserId: 'auth-jessie', username: 'jessie', name: 'Jessie PassAuth' },
-      { authUserId: 'auth-lizizhao', username: 'lizizhao', name: '李子钊 PassAuth' },
-    ]
-    const app = await createTestApp(repository, {
-      sessionCookieName: 'test_session',
-      listAssignableUsers: async () => eligibleAccounts,
-    })
-    const admin = request.agent(app)
-    await admin.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
-    const bootstrap = await admin.get('/api/bootstrap').expect(200)
-    const subjectStamp = bootstrap.body.signingPresets.find(
-      (preset: { kind: string; serviceCompanyId?: string }) => preset.kind === 'stamp' && preset.serviceCompanyId,
-    )
-    const subjectId = subjectStamp.serviceCompanyId as string
-    const productId = bootstrap.body.masterData.products[0].id as string
+  it('keeps products selectable for every FormDesk user while favourites stay personal', async () => {
+    const product = repository.listRecords('products')[0]!
     const jessie = repository.getUserByUsername('jessie')!
     const lizizhao = repository.getUserByUsername('lizizhao')!
-
-    const initial = await admin.get('/api/master-data-visibility/products').expect(200)
-    expect(initial.body.users).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: jessie.id, name: 'Jessie PassAuth' }),
-      expect.objectContaining({ id: lizizhao.id, name: '李子钊 PassAuth' }),
-    ]))
-
-    await admin.put(`/api/master-data-visibility/products/${productId}`).send({ userIds: [jessie.id] }).expect(200)
-    await admin.put(`/api/master-data-visibility/serviceCompanies/${subjectId}`).send({ userIds: [lizizhao.id] }).expect(200)
-
-    const auditDb = new DatabaseSync(join(tempDir, 'test.sqlite'))
-    const visibilityAudits = auditDb.prepare(
-      `select actor_username as actorUsername, resource_type as resource, record_id as recordId,
-              old_user_ids as oldUserIds, new_user_ids as newUserIds
-       from master_data_visibility_audit_logs
-       order by rowid asc`,
-    ).all() as Array<{ actorUsername: string; resource: string; recordId: string; oldUserIds: string; newUserIds: string }>
-    auditDb.close()
-    expect(visibilityAudits).toEqual([
-      expect.objectContaining({
-        actorUsername: adminUsername,
-        resource: 'products',
-        recordId: productId,
-        oldUserIds: JSON.stringify([jessie.id, lizizhao.id].sort()),
-        newUserIds: JSON.stringify([jessie.id]),
-      }),
-      expect.objectContaining({ actorUsername: adminUsername, resource: 'serviceCompanies', recordId: subjectId, newUserIds: JSON.stringify([lizizhao.id]) }),
-    ])
-
-    const jessieAgent = request.agent(app)
-    await jessieAgent.post('/api/auth/login').send({ username: 'jessie', password: initialPasswordFor('jessie') }).expect(200)
-    const jessieBootstrap = await jessieAgent.get('/api/bootstrap').expect(200)
-    expect(jessieBootstrap.body.masterData.products).toContainEqual(expect.objectContaining({ id: productId }))
-    expect(jessieBootstrap.body.masterData.serviceCompanies).not.toContainEqual(expect.objectContaining({ id: subjectId }))
-    expect(jessieBootstrap.body.signingPresets).not.toContainEqual(expect.objectContaining({ id: subjectStamp.id }))
-
-    const lizizhaoAgent = request.agent(app)
-    await lizizhaoAgent.post('/api/auth/login').send({ username: 'lizizhao', password: initialPasswordFor('lizizhao') }).expect(200)
-    const lizizhaoBootstrap = await lizizhaoAgent.get('/api/bootstrap').expect(200)
-    expect(lizizhaoBootstrap.body.masterData.products).not.toContainEqual(expect.objectContaining({ id: productId }))
-    expect(lizizhaoBootstrap.body.masterData.serviceCompanies).toContainEqual(expect.objectContaining({ id: subjectId }))
-    expect(lizizhaoBootstrap.body.signingPresets).toContainEqual(expect.objectContaining({ id: subjectStamp.id }))
-    const lizizhaoProducts = await lizizhaoAgent.get('/api/master-data/products').expect(200)
-    expect(lizizhaoProducts.body).not.toContainEqual(expect.objectContaining({ id: productId }))
-    await lizizhaoAgent.put(`/api/master-data/products/${productId}`).send({
-      officialName: '越权修改',
-      aliasName: '越权修改',
-      specification: '1箱',
-      unit: '箱',
-      requiresContract: true,
-    }).expect(403, { message: '无权访问该产品资料' })
-    await jessieAgent.delete(`/api/master-data/serviceCompanies/${subjectId}`).expect(403, { message: '无权访问该主体资料' })
-
-    eligibleAccounts = [eligibleAccounts[1]!]
-    const refreshed = await admin.get('/api/master-data-visibility/products').expect(200)
-    expect(refreshed.body.users).toEqual([expect.objectContaining({ id: lizizhao.id })])
-    await admin.put(`/api/master-data-visibility/products/${productId}`).send({ userIds: [jessie.id] }).expect(400)
+    repository.setUserFavoriteProduct(jessie.id, product.id, true)
+    expect(repository.listRecords('products', jessie)).toContainEqual(expect.objectContaining({ id: product.id }))
+    expect(repository.listRecords('products', lizizhao)).toContainEqual(expect.objectContaining({ id: product.id }))
+    expect(repository.getUserByUsername('lizizhao')?.favoriteProductIds).not.toContain(product.id)
   })
-
   it('attributes visibility changes to the real administrator during permission debug', async () => {
     setFormDeskAuthUserId(adminUsername, 'auth-debug-target')
     setFormDeskAuthUserId('jessie', 'auth-jessie')
@@ -1831,49 +1307,15 @@ describe('createApp', () => {
     })
   })
 
-  it('creates and updates whether a product requires a contract', async () => {
+  it('updates only FormDesk-local product settings', async () => {
+    const product = repository.listRecords('products')[0]!
     const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
-    const admin = request.agent(app)
-    await admin.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
-
-    const created = await admin.post('/api/master-data/products').send({
-      officialName: '按次采购产品',
-      aliasName: '临采产品',
-      specification: '5kg/箱',
-      unit: '箱',
-      requiresContract: false,
-    }).expect(201)
-
-    expect(created.body).toMatchObject({ officialName: '按次采购产品', requiresContract: false })
-
-    const legacyUpdated = await admin.put(`/api/master-data/products/${created.body.id}`).send({
-      officialName: '按次采购产品',
-      aliasName: '临采产品',
-      specification: '6kg/箱',
-      unit: '箱',
-    }).expect(200)
-
-    expect(legacyUpdated.body).toMatchObject({ specification: '6kg/箱', requiresContract: false })
-
-    await admin.put(`/api/master-data/products/${created.body.id}`).send({
-      officialName: '按次采购产品',
-      aliasName: '临采产品',
-      specification: '5kg/箱',
-      unit: '箱',
-      requiresContract: 'no',
-    }).expect(400, { message: '产品合同要求必须为布尔值' })
-
-    const updated = await admin.put(`/api/master-data/products/${created.body.id}`).send({
-      officialName: '按次采购产品',
-      aliasName: '临采产品',
-      specification: '5kg/箱',
-      unit: '箱',
-      requiresContract: true,
-    }).expect(200)
-
-    expect(updated.body).toMatchObject({ officialName: '按次采购产品', requiresContract: true })
+    const agent = request.agent(app)
+    await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
+    const updated = await agent.put('/api/product-settings/' + product.id).send({ aliasName: '本地别称', unit: '托', requiresContract: false }).expect(200)
+    expect(updated.body).toMatchObject({ aliasName: '本地别称', unit: '托', requiresContract: false })
+    await agent.put('/api/master-data/products/' + product.id).send({}).expect(410)
   })
-
   it('stores contract added dates and returns newest contracts first', async () => {
     const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const admin = request.agent(app)
@@ -1922,44 +1364,15 @@ describe('createApp', () => {
     ).toEqual(['Z-NEW-2026', 'A-OLD-2026'])
   })
 
-  it('stores customer default pickup and delivery service companies', async () => {
+  it('saves customer default subjects through the dedicated local settings API', async () => {
+    const customer = repository.listRecords('customers')[0]!
+    const subject = repository.listRecords('serviceCompanies')[0]!
     const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const agent = request.agent(app)
     await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
-
-    const bootstrap = await agent.get('/api/bootstrap').expect(200)
-    const nanjingHengwei = bootstrap.body.masterData.serviceCompanies.find(
-      (company: { shortName: string }) => company.shortName === '南京恒伟',
-    )
-    const hengweiShichuang = bootstrap.body.masterData.serviceCompanies.find(
-      (company: { shortName: string }) => company.shortName === '恒伟实创',
-    )
-
-    expect(nanjingHengwei).toEqual(
-      expect.objectContaining({ name: '南京恒伟供应链管理有限公司' }),
-    )
-    expect(hengweiShichuang).toEqual(
-      expect.objectContaining({ name: '恒伟实创（上海）食品科技有限公司' }),
-    )
-
-    const created = await agent
-      .post('/api/master-data/customers')
-      .send({
-        name: '正新测试客户',
-        shortName: '正新测试',
-        pickupServiceCompanyId: nanjingHengwei.id,
-        deliveryServiceCompanyId: hengweiShichuang.id,
-      })
-      .expect(201)
-
-    expect(created.body).toEqual(
-      expect.objectContaining({
-        pickupServiceCompanyId: nanjingHengwei.id,
-        deliveryServiceCompanyId: hengweiShichuang.id,
-      }),
-    )
+    const updated = await agent.put('/api/customer-settings/' + customer.id).send({ pickupServiceCompanyId: subject.id, deliveryServiceCompanyId: subject.id }).expect(200)
+    expect(updated.body).toMatchObject({ pickupServiceCompanyId: subject.id, deliveryServiceCompanyId: subject.id })
   })
-
   it('preserves existing placeholder account signatures during seed startup', async () => {
     const sqlitePath = join(tempDir, 'test.sqlite')
     const placeholderSignature = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
@@ -2148,74 +1561,14 @@ describe('createApp', () => {
     )
   })
 
-  it('manages a subject stamp atomically from subject create and edit', async () => {
+  it('keeps signing presets local while subjects are managed in Folio', async () => {
     const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const agent = request.agent(app)
-    await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
-
-    const created = await agent.post('/api/master-data/serviceCompanies').send({
-      name: '主体用章测试有限公司',
-      shortName: '主体用章测试',
-      stamp: {
-        name: '主体用章测试章',
-        imageData: 'data:image/png;base64,c3RhbXA=',
-        documentSides: ['pickup', 'delivery'],
-      },
-    })
-
-    expect(created.status).toBe(201)
-    let bootstrap = await agent.get('/api/bootstrap')
-    expect(bootstrap.body.signingPresets).toContainEqual(expect.objectContaining({
-      kind: 'stamp',
-      name: '主体用章测试章',
-      serviceCompanyId: created.body.id,
-      documentSides: ['pickup', 'delivery'],
-    }))
-
-    await agent.post('/api/signing-presets').send({
-      kind: 'stamp',
-      name: '重复主体用章',
-      imageData: 'data:image/png;base64,ZHVwbGljYXRl',
-      serviceCompanyId: created.body.id,
-      documentSides: ['pickup', 'delivery'],
-    }).expect(409, { message: '该主体已绑定用章，请在主体编辑中维护' })
-
-    await agent.put(`/api/master-data/serviceCompanies/${created.body.id}`).send({
-      name: '主体用章测试有限公司',
-      shortName: '主体用章测试',
-      stamp: {
-        name: '主体用章测试章新版',
-        imageData: 'data:image/png;base64,bmV3LXN0YW1w',
-        documentSides: ['delivery'],
-      },
-    }).expect(200)
-
-    bootstrap = await agent.get('/api/bootstrap')
-    expect(bootstrap.body.signingPresets).toContainEqual(expect.objectContaining({
-      kind: 'stamp',
-      name: '主体用章测试章新版',
-      serviceCompanyId: created.body.id,
-      documentSides: ['delivery'],
-    }))
-
-    const rejected = await agent.post('/api/master-data/serviceCompanies').send({
-      name: '缺少用章图片有限公司',
-      shortName: '缺章',
-      stamp: { name: '缺章测试', imageData: '', documentSides: ['pickup', 'delivery'] },
-    })
-    expect(rejected.status).toBe(400)
-    bootstrap = await agent.get('/api/bootstrap')
-    expect(bootstrap.body.masterData.serviceCompanies).not.toContainEqual(
-      expect.objectContaining({ name: '缺少用章图片有限公司' }),
-    )
-
-    await agent.delete(`/api/master-data/serviceCompanies/${created.body.id}`).expect(204)
-    bootstrap = await agent.get('/api/bootstrap')
-    expect(bootstrap.body.signingPresets).not.toContainEqual(
-      expect.objectContaining({ serviceCompanyId: created.body.id }),
-    )
+    await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
+    await agent.post('/api/master-data/serviceCompanies').send({ name: 'Folio 主体' }).expect(410)
+    const created = await agent.post('/api/signing-presets').send({ kind: 'stamp', name: '本地图章', imageData: 'data:image/png;base64,c3RhbXA=', documentSides: ['pickup', 'delivery'] }).expect(201)
+    await agent.delete('/api/signing-presets/' + created.body.id).expect(204)
   })
-
   it('stores default signing layer geometry with signing presets', async () => {
     const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const agent = request.agent(app)

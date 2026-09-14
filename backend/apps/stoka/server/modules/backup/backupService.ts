@@ -24,6 +24,8 @@ import {
 export const backupTables = [
   'product_units',
   'pending_product_specifications',
+  'folio_source_bindings',
+  'folio_source_availability',
   'products',
   'customers',
   'product_customer_bindings',

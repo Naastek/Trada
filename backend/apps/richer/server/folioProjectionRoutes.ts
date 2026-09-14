@@ -46,6 +46,14 @@ function parseBody(body: unknown, collection: Collection) {
   return { fields, expected, names, folioRecordId: value.folioRecordId, fieldRecords }
 }
 
+function dynamicBindings(value: unknown, collection: Collection): Record<string, string> | undefined {
+  if (value && typeof value === 'object' && !Array.isArray(value) && 'fields' in value) value = (value as Record<string, unknown>).fields
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const entries = Object.entries(value as Record<string, unknown>)
+  if (!entries.length || entries.some(([field, binding]) => !Object.hasOwn(columns[collection], field) || !binding || typeof binding !== 'object' || Array.isArray(binding) || typeof (binding as Record<string, unknown>).recordId !== 'string' || !String((binding as Record<string, unknown>).recordId).trim())) return undefined
+  return Object.fromEntries(entries.map(([field, binding]) => [field, String((binding as Record<string, unknown>).recordId)]))
+}
+
 /** Richer keeps commercial roles, categories, contacts and historical references locally. */
 export function createFolioProjectionRoutes(options: {
   token: string | undefined
@@ -67,7 +75,14 @@ export function createFolioProjectionRoutes(options: {
         const result = await client.query<Record<string, string | null>>(`select * from ${collection} where id = $1`, [sourceId])
         const row = result.rows[0]
         if (!row) throw new HttpError(404, 'Folio 来源记录不存在')
-        response.json({ app: 'richer', collection, sourceId, fields: Object.fromEntries(Object.entries(columns[collection]).map(([name, column]) => [name, row[column]])) })
+        const dynamic = await client.query<{ status: string; folio_record_id: string; field_bindings: unknown }>('select status,folio_record_id,field_bindings from folio_source_bindings where source_table=$1 and source_id=$2', [collection, sourceId])
+        const metadata = dynamic.rows[0]?.field_bindings
+        const recordLinks = metadata && typeof metadata === 'object' && !Array.isArray(metadata) && Array.isArray((metadata as Record<string, unknown>).recordLinks) ? (metadata as Record<string, unknown>).recordLinks : []
+        const rawFields = metadata && typeof metadata === 'object' && !Array.isArray(metadata) && 'fields' in metadata ? (metadata as Record<string, unknown>).fields : metadata
+        const fields = rawFields && typeof rawFields === 'object' && !Array.isArray(rawFields) ? rawFields as Record<string, { recordId?: unknown; fieldName?: unknown }> : {}
+        const registeredBinding = dynamic.rows[0] ? { status: dynamic.rows[0].status, folioRecordId: dynamic.rows[0].folio_record_id,
+          fieldRecords: dynamicBindings(metadata, collection), fieldNames: Object.fromEntries(Object.entries(fields).map(([name, binding]) => [name, binding?.fieldName])), recordLinks } : undefined
+        response.json({ app: 'richer', collection, sourceId, fields: Object.fromEntries(Object.entries(columns[collection]).map(([name, column]) => [name, row[column]])), recordLinks, ...(registeredBinding ? { registeredBinding } : {}) })
       } finally { client.release() }
     } catch (error) { next(error) }
   })
@@ -79,13 +94,14 @@ export function createFolioProjectionRoutes(options: {
       const sourceId = String(request.params.sourceId ?? '').trim()
       if (!sourceId) throw new HttpError(400, 'Folio 来源 ID 不能为空')
       const { fields, expected, names, folioRecordId, fieldRecords } = parseBody(request.body, collection)
-      const bindings = managed.get(collection)?.get(sourceId)
-      if (!bindings) throw new HttpError(403, 'Folio 来源未受管')
-      if (names.some((name) => bindings[name] !== fieldRecords[name])) throw new HttpError(409, 'Folio 字段绑定不匹配')
       const client = await options.pool.connect()
       try {
         await client.query('begin')
         await client.query("set local statement_timeout='10s'")
+        const dynamic = await client.query<{ field_bindings: unknown }>("select field_bindings from folio_source_bindings where source_table=$1 and source_id=$2 and status='active'", [collection, sourceId])
+        const bindings = dynamicBindings(dynamic.rows[0]?.field_bindings, collection) ?? managed.get(collection)?.get(sourceId)
+        if (!bindings) throw new HttpError(403, 'Folio 来源未受管')
+        if (names.some((name) => bindings[name] !== fieldRecords[name])) throw new HttpError(409, 'Folio 字段绑定不匹配')
         const current = await client.query<Record<string, string | null>>(`select * from ${collection} where id = $1 for update`, [sourceId])
         const raw = current.rows[0]
         if (!raw) throw new HttpError(404, 'Folio 来源记录不存在')
@@ -142,6 +158,25 @@ export function createFolioProjectionRoutes(options: {
         await client.query('rollback')
         throw error
       } finally { client.release() }
+    } catch (error) { next(error) }
+  })
+  router.put('/projections/:collection/:sourceId/availability', async (request, response, next) => {
+    try {
+      if (!validToken(request.get('x-folio-service-token'), options.token)) throw new HttpError(401, 'Folio 服务认证失败')
+      const collection = String(request.params.collection) as Collection
+      if (!Object.hasOwn(columns, collection)) throw new HttpError(404, 'Folio 来源类型不存在')
+      const sourceId = String(request.params.sourceId ?? '').trim()
+      const body = request.body && typeof request.body === 'object' && !Array.isArray(request.body) ? request.body as Record<string, unknown> : null
+      if (!sourceId || !body || body.app !== 'richer' || !['available', 'archived'].includes(String(body.availability)) || !body.fieldRecords || typeof body.fieldRecords !== 'object' || Array.isArray(body.fieldRecords)) throw new HttpError(400, 'Folio 可用状态请求无效')
+      const fieldRecords = body.fieldRecords as Record<string, unknown>
+      const client = await options.pool.connect()
+      try {
+        const dynamic = await client.query<{ field_bindings: unknown }>('select field_bindings from folio_source_bindings where source_table=$1 and source_id=$2', [collection, sourceId])
+        const bindings = dynamicBindings(dynamic.rows[0]?.field_bindings, collection) ?? managed.get(collection)?.get(sourceId)
+        if (!bindings || Object.keys(fieldRecords).length !== Object.keys(bindings).length || Object.entries(bindings).some(([field, recordId]) => fieldRecords[field] !== recordId)) throw new HttpError(409, 'Folio 字段绑定不匹配')
+        await client.query(`insert into folio_source_availability(source_table, source_id, availability, updated_at) values($1,$2,$3,now()) on conflict(source_table, source_id) do update set availability=excluded.availability, updated_at=now()`, [collection, sourceId, body.availability])
+      } finally { client.release() }
+      response.json({ app: 'richer', collection, sourceId, availability: body.availability })
     } catch (error) { next(error) }
   })
   return router

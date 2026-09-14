@@ -4,6 +4,7 @@ import { Router } from 'express'
 import { HttpError } from './httpError.js'
 import type { Repository } from './repository.js'
 import { loadFolioManagedSources } from './folioManagedSources.js'
+import { folioFieldName } from './folioConsumerRoutes.js'
 
 type Collection = 'customers' | 'service_companies' | 'upstream_companies' | 'products' | 'warehouses'
 type ProjectionField = 'name' | 'shortName' | 'officialName' | 'specification' | 'warehouseName' | 'receiverName' | 'receiverPhone' | 'receiverAddress'
@@ -55,6 +56,21 @@ function projection(body: unknown, collection: Collection) {
 export function createFolioProjectionRoutes(repository: Repository, token: string | undefined, managedPath: string | undefined) {
   const managed = loadFolioManagedSources(managedPath)
   const router = Router()
+  router.put('/projections/:collection/:sourceId/availability', (request, response) => {
+    if (!validToken(request.get('x-folio-service-token'), token)) throw new HttpError(401, 'Folio 服务认证失败')
+    const collection = request.params.collection as Collection
+    if (!Object.hasOwn(allowedFields, collection)) throw new HttpError(404, 'Folio 来源类型不存在')
+    const sourceId = String(request.params.sourceId)
+    const resource = collection === 'service_companies' ? 'serviceCompanies' : collection === 'upstream_companies' ? 'upstreamCompanies' : collection
+    const bindings = repository.getFolioBindings(resource, sourceId) ?? managed.get(collection)?.get(sourceId)
+    if (!bindings || !Object.keys(bindings).length) throw new HttpError(403, 'Folio 来源未受管')
+    const body = request.body as Record<string, unknown> | undefined
+    if (!body || body.app !== 'formdesk' || !['available', 'archived'].includes(String(body.availability)) || Object.keys(body).some(key => !['app', 'availability', 'fieldRecords'].includes(key))) throw new HttpError(400, 'Folio 可用状态无效')
+    const records = body.fieldRecords
+    if (!records || typeof records !== 'object' || Array.isArray(records) || Object.keys(records).length !== Object.keys(bindings).length || Object.entries(bindings).some(([name, id]) => (records as Record<string, unknown>)[name] !== id)) throw new HttpError(409, 'Folio 字段绑定不匹配')
+    repository.setFolioAvailability(resource, sourceId, body.availability === 'archived' ? 'archived' : 'active', bindings)
+    response.json({ app: 'formdesk', collection, sourceId, availability: body.availability })
+  })
   router.get('/projections/:collection/:sourceId', (request, response) => {
     if (!validToken(request.get('x-folio-service-token'), token)) throw new HttpError(401, 'Folio 服务认证失败')
     const collection = request.params.collection as Collection
@@ -62,10 +78,11 @@ export function createFolioProjectionRoutes(repository: Repository, token: strin
     const sourceId = String(request.params.sourceId ?? '').trim()
     if (!sourceId) throw new HttpError(400, 'Folio 来源 ID 不能为空')
     const resource = collection === 'service_companies' ? 'serviceCompanies' : collection === 'upstream_companies' ? 'upstreamCompanies' : collection
-    const record = repository.listRecords(resource).find((item) => item.id === sourceId)
+    const record = repository.getFolioSourceRecord(resource, sourceId)
     if (!record) throw new HttpError(404, 'Folio 来源记录不存在')
     const values = record as unknown as Record<string, unknown>
-    response.json({ app: 'formdesk', collection, sourceId, fields: Object.fromEntries(allowedFields[collection].map((name) => [name, values[name]])) })
+    const metadata = repository.getFolioBindingMetadata(resource, sourceId)
+    response.json({ app: 'formdesk', collection, sourceId, fields: Object.fromEntries(allowedFields[collection].map((name) => [name, values[name]])), ...(metadata ? { registeredBinding: { ...metadata, fieldNames: Object.fromEntries(Object.keys(metadata.fieldRecords).map((field) => [field, folioFieldName(resource, field)])), recordLinks: [] } } : {}) })
   })
   router.put('/projections/:collection/:sourceId', (request, response) => {
     if (!validToken(request.get('x-folio-service-token'), token)) throw new HttpError(401, 'Folio 服务认证失败')
@@ -74,10 +91,10 @@ export function createFolioProjectionRoutes(repository: Repository, token: strin
     const sourceId = String(request.params.sourceId ?? '').trim()
     if (!sourceId) throw new HttpError(400, 'Folio 来源 ID 不能为空')
     const { next, before, names, records } = projection(request.body, collection)
-    const bindings = managed.get(collection)?.get(sourceId)
+    const resource = collection === 'service_companies' ? 'serviceCompanies' : collection === 'upstream_companies' ? 'upstreamCompanies' : collection
+    const bindings = repository.getFolioBindings(resource, sourceId) ?? managed.get(collection)?.get(sourceId)
     if (!bindings) throw new HttpError(403, 'Folio 来源未受管')
     if (names.some((name) => bindings[name] !== records[name])) throw new HttpError(409, 'Folio 字段绑定不匹配')
-    const resource = collection === 'service_companies' ? 'serviceCompanies' : collection === 'upstream_companies' ? 'upstreamCompanies' : collection
     repository.projectFolioRecord(resource, sourceId, before, next, Object.fromEntries(names.map((name) => [name, String(records[name])])))
     response.json({ app: 'formdesk', collection, sourceId, folioRecordId: (request.body as { folioRecordId: string }).folioRecordId })
   })

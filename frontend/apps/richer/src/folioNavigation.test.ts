@@ -1,0 +1,16 @@
+import { describe, expect, it } from "vitest";
+import { folioUrl } from "./folioNavigation";
+
+describe("folio navigation", () => {
+  it("uses the configured local Folio origin and stable catalog kinds", () => {
+    expect(folioUrl("customer_groups", "create")).toBe(
+      "http://127.0.0.1:5173/trada/folio/?kind=groups&action=create",
+    );
+    expect(folioUrl("own_entities", "create")).toBe(
+      "http://127.0.0.1:5173/trada/folio/?kind=entities&action=create",
+    );
+    expect(folioUrl("products", "create")).toBe(
+      "http://127.0.0.1:5173/trada/folio/?kind=products&action=create",
+    );
+  });
+});

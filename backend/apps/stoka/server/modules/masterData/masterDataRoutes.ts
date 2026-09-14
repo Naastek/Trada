@@ -1,24 +1,16 @@
 import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
+import { HttpError } from '../../shared/errors.js'
 import { assertCanAccessCustomer, customerScopeQuery, requireAnyPermission, requireAuth, requirePermission } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import {
   bindProductToCustomer,
-  createGuidedCustomer,
-  createCustomer,
-  createProduct,
   createProductUnit,
   listProductUnits,
-  createWarehouse,
-  deleteCustomer,
-  deleteProduct,
   deleteProductCustomerBinding,
-  deleteWarehouse,
-  hardDeleteProduct,
   replaceCustomerAcceptedProducts,
-  updateCustomer,
-  updateProduct,
+  updateProductBusinessSettings,
   updateProductCustomerBinding,
-  updateWarehouse,
+  updateWarehouseBusinessSettings,
 } from './masterDataService.js'
 
 export function createMasterDataRoutes() {
@@ -36,6 +28,14 @@ export function createMasterDataRoutes() {
   )
   const manageCustomers = [requireAuth, requirePermission('config.customer_workbench.write')]
   const manageMasterData = [requireAuth, requirePermission('config.master_data.write')]
+
+  function localSettings(body: unknown, allowed: readonly string[]) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, '业务配置无效')
+    const value = body as Record<string, unknown>
+    if (Object.keys(value).some((key) => !allowed.includes(key))) throw new HttpError(400, '只能修改本地业务配置字段')
+    if (Object.keys(value).length === 0) throw new HttpError(400, '请至少提供一项业务配置')
+    return value
+  }
 
   async function assertBindingCustomerScope(request: Parameters<typeof withAutomaticCalculation>[0], bindingId: string) {
     const result = await request.pool.query<{ customer_id: string }>(
@@ -79,42 +79,16 @@ export function createMasterDataRoutes() {
       })))
     } catch (error) { next(error) }
   })
-  router.post('/products', ...manageMasterData, async (request, response, next) => {
+  router.post('/products', ...manageMasterData, async (_request, _response, next) => { next(new HttpError(409, '共同资料已由 Folio 维护，请先在资料中心新增，再配置 Stoka 业务资料')) })
+  router.patch('/products/:id/business-settings', ...manageMasterData, async (request, response, next) => {
     try {
-      response.status(201).json(await withAutomaticCalculation(request, async (client) => ({
-        row: await createProduct(client, request.currentUser?.id, request.body),
-      })))
-    } catch (error) {
-      next(error)
-    }
+      const settings = localSettings(request.body, ['productFamily', 'specificationNotes', 'shelfLifeDays', 'minProductionQty'])
+      response.json(await withAutomaticCalculation(request, async client => ({ row: await updateProductBusinessSettings(client, request.currentUser?.id, String(request.params.id), settings) })))
+    } catch (error) { next(error) }
   })
-  router.patch('/products/:id', ...manageMasterData, async (request, response, next) => {
-    try {
-      response.json(await withAutomaticCalculation(request, async (client) => ({
-        row: await updateProduct(client, request.currentUser?.id, String(request.params.id), request.body),
-      })))
-    } catch (error) {
-      next(error)
-    }
-  })
-  router.delete('/products/:id', ...manageMasterData, async (request, response, next) => {
-    try {
-      response.json(await withAutomaticCalculation(request, async (client) => ({
-        row: await deleteProduct(client, request.currentUser?.id, String(request.params.id)),
-      })))
-    } catch (error) {
-      next(error)
-    }
-  })
-  router.delete('/products/:id/hard', requireAuth, requirePermission('config.master_data.hard_delete'), async (request, response, next) => {
-    try {
-      response.json(await withAutomaticCalculation(request, async (client) => ({
-        row: await hardDeleteProduct(client, request.currentUser?.id, String(request.params.id)),
-      })))
-    } catch (error) {
-      next(error)
-    }
-  })
+  router.patch('/products/:id', ...manageMasterData, async (_request, _response, next) => { next(new HttpError(409, '共同资料已由 Folio 维护，请在资料中心修改')) })
+  router.delete('/products/:id', ...manageMasterData, async (_request, _response, next) => { next(new HttpError(409, '共同资料已由 Folio 维护，不能在 Stoka 删除')) })
+  router.delete('/products/:id/hard', requireAuth, requirePermission('config.master_data.hard_delete'), async (_request, _response, next) => { next(new HttpError(409, '共同资料已由 Folio 维护，不能在 Stoka 删除')) })
 
   router.get('/customers', requireAuth, readCustomers, async (request, response, next) => {
     try {
@@ -131,24 +105,8 @@ export function createMasterDataRoutes() {
       next(error)
     }
   })
-  router.post('/customers', ...manageCustomers, async (request, response, next) => {
-    try {
-      response.status(201).json(await withAutomaticCalculation(request, async (client) => ({
-        row: await createCustomer(client, request.currentUser?.id, request.body),
-      })))
-    } catch (error) {
-      next(error)
-    }
-  })
-  router.post('/customers/guided', ...manageCustomers, async (request, response, next) => {
-    try {
-      response.status(201).json(await withAutomaticCalculation(request, async (client) => ({
-        row: await createGuidedCustomer(client, request.currentUser?.id, request.body ?? {}),
-      })))
-    } catch (error) {
-      next(error)
-    }
-  })
+  router.post('/customers', ...manageCustomers, async (_request, _response, next) => { next(new HttpError(409, '共同资料已由 Folio 维护，请先在资料中心新增，再配置 Stoka 业务资料')) })
+  router.post('/customers/guided', ...manageCustomers, async (_request, _response, next) => { next(new HttpError(409, '共同资料已由 Folio 维护，请先在资料中心新增，再配置 Stoka 业务资料')) })
   router.put('/customers/:id/accepted-products', ...manageCustomers, async (request, response, next) => {
     try {
       await assertCanAccessCustomer(request.pool, request.currentUser, String(request.params.id))
@@ -164,26 +122,8 @@ export function createMasterDataRoutes() {
       next(error)
     }
   })
-  router.patch('/customers/:id', ...manageCustomers, async (request, response, next) => {
-    try {
-      await assertCanAccessCustomer(request.pool, request.currentUser, String(request.params.id))
-      response.json(await withAutomaticCalculation(request, async (client) => ({
-        row: await updateCustomer(client, request.currentUser?.id, String(request.params.id), request.body),
-      })))
-    } catch (error) {
-      next(error)
-    }
-  })
-  router.delete('/customers/:id', ...manageCustomers, async (request, response, next) => {
-    try {
-      await assertCanAccessCustomer(request.pool, request.currentUser, String(request.params.id))
-      response.json(await withAutomaticCalculation(request, async (client) => ({
-        row: await deleteCustomer(client, request.currentUser?.id, String(request.params.id)),
-      })))
-    } catch (error) {
-      next(error)
-    }
-  })
+  router.patch('/customers/:id', ...manageCustomers, async (_request, _response, next) => { next(new HttpError(409, '共同资料已由 Folio 维护，请在资料中心修改')) })
+  router.delete('/customers/:id', ...manageCustomers, async (_request, _response, next) => { next(new HttpError(409, '共同资料已由 Folio 维护，不能在 Stoka 删除')) })
 
   router.get('/product-customer-bindings', requireAuth, readCustomerOperations, async (request, response, next) => {
     try {
@@ -281,33 +221,15 @@ export function createMasterDataRoutes() {
       next(error)
     }
   })
-  router.post('/warehouses', ...manageMasterData, async (request, response, next) => {
+  router.post('/warehouses', ...manageMasterData, async (_request, _response, next) => { next(new HttpError(409, '共同资料已由 Folio 维护，请先在资料中心新增，再配置 Stoka 业务资料')) })
+  router.patch('/warehouses/:id/business-settings', ...manageMasterData, async (request, response, next) => {
     try {
-      response.status(201).json(await withAutomaticCalculation(request, async (client) => ({
-        row: await createWarehouse(client, request.currentUser?.id, request.body),
-      })))
-    } catch (error) {
-      next(error)
-    }
+      const settings = localSettings(request.body, ['portName', 'warehouseType'])
+      response.json(await withAutomaticCalculation(request, async client => ({ row: await updateWarehouseBusinessSettings(client, request.currentUser?.id, String(request.params.id), settings) })))
+    } catch (error) { next(error) }
   })
-  router.patch('/warehouses/:id', ...manageMasterData, async (request, response, next) => {
-    try {
-      response.json(await withAutomaticCalculation(request, async (client) => ({
-        row: await updateWarehouse(client, request.currentUser?.id, String(request.params.id), request.body),
-      })))
-    } catch (error) {
-      next(error)
-    }
-  })
-  router.delete('/warehouses/:id', ...manageMasterData, async (request, response, next) => {
-    try {
-      response.json(await withAutomaticCalculation(request, async (client) => ({
-        row: await deleteWarehouse(client, request.currentUser?.id, String(request.params.id)),
-      })))
-    } catch (error) {
-      next(error)
-    }
-  })
+  router.patch('/warehouses/:id', ...manageMasterData, async (_request, _response, next) => { next(new HttpError(409, '共同资料已由 Folio 维护，请在资料中心修改')) })
+  router.delete('/warehouses/:id', ...manageMasterData, async (_request, _response, next) => { next(new HttpError(409, '共同资料已由 Folio 维护，不能在 Stoka 删除')) })
 
   return router
 }

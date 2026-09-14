@@ -7,6 +7,7 @@ import type { FeishuBitableClient } from '../../server/modules/feishuBitable/fei
 import { createTestPool } from '../fixtures/testDb'
 import { createListeningTestServer } from '../fixtures/testApp'
 import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
+import { createGuidedCustomer, createProduct } from '../../server/modules/masterData/masterDataService'
 
 async function setup(client: FeishuBitableClient) {
   const pool = await createTestPool(true)
@@ -55,8 +56,12 @@ describe('sync refresh and new customer onboarding', () => {
     const { agent, pool } = await setup({ ...base, async listRecords(token, tableId) {
       return (await base.listRecords(token, tableId)).map(record => ({ ...record, fields: { ...record.fields, 客户: '新增客户', 产品: '新增产品' } }))
     } })
-    await agent.post('/api/products').send({ id: 'SKU-NEW', productCode: 'SKU-NEW', productName: '新增产品', packageQuantity: 16, measureUnit: 'kg', packageUnit: '箱' }).expect(201)
-    await agent.post('/api/customers/guided').send({ id: 'CUST-NEW', customerCode: 'CUST-NEW', customerName: '新增客户', acceptedProducts: [{ productId: 'SKU-NEW' }] }).expect(201)
+    const product = { id: 'SKU-NEW', productCode: 'SKU-NEW', productName: '新增产品', packageQuantity: 16, measureUnit: 'kg', packageUnit: '箱' }
+    const customer = { id: 'CUST-NEW', customerCode: 'CUST-NEW', customerName: '新增客户', acceptedProducts: [{ productId: 'SKU-NEW' }] }
+    await agent.post('/api/products').send(product).expect(409)
+    await agent.post('/api/customers/guided').send(customer).expect(409)
+    await createProduct(pool, 'USER-ADMIN', product)
+    await createGuidedCustomer(pool, 'USER-ADMIN', customer)
     const before = await agent.post('/api/feishu-bitable/sync').expect(200)
     expect(before.body.summary).toMatchObject({ plansUpserted: 0, ordersUpserted: 0 })
     const mapping = {

@@ -10,6 +10,14 @@ const columns = {
 } as const
 type Collection = keyof typeof columns
 
+function dynamicBindings(value: unknown, collection: Collection): Record<string, string> | undefined {
+  if (value && typeof value === 'object' && !Array.isArray(value) && 'fields' in value) value = (value as Record<string, unknown>).fields
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const entries = Object.entries(value as Record<string, unknown>)
+  if (!entries.length || entries.some(([field, binding]) => !Object.hasOwn(columns[collection], field) || !binding || typeof binding !== 'object' || Array.isArray(binding) || typeof (binding as Record<string, unknown>).recordId !== 'string' || !(binding as Record<string, unknown>).recordId)) return undefined
+  return Object.fromEntries(entries.map(([field, binding]) => [field, String((binding as Record<string, unknown>).recordId)]))
+}
+
 export function loadFolioManagedSources(path: string | undefined) {
   const result = new Map<string, Map<string, Record<string, string>>>()
   if (!path) return result
@@ -39,13 +47,19 @@ export function createFolioManagedSourceGuard(path: string | undefined): Request
       const collection = String(request.params.collection ?? '') as Collection
       if (!Object.hasOwn(columns, collection)) { next(); return }
       const sourceId = String(request.params.sourceId ?? '')
-      const bindings = managed.get(collection)?.get(sourceId)
+      const dynamic = await request.pool.query<{ status: 'pending' | 'active'; field_bindings: unknown }>(
+        "select status,field_bindings from folio_source_bindings where source_table=$1 and source_id=$2 and status in ('pending','active')",
+        [collection, sourceId],
+      )
+      const dynamicRow = dynamic.rows[0]
+      const bindings = dynamicBindings(dynamicRow?.field_bindings, collection) ?? managed.get(collection)?.get(sourceId)
       if (!bindings || Object.keys(bindings).length === 0) { next(); return }
       const user = request.currentUser
       if (!user) throw new HttpError(401, '请先登录')
       const permission = collection === 'customers' ? 'config.customer_workbench.write' : 'config.master_data.write'
       if (!(await getEffectivePermissionKeys(request.pool, user)).includes(permission)) throw new HttpError(403, '没有资料维护权限')
       if (collection === 'customers') await assertCanAccessCustomer(request.pool, user, sourceId)
+      if (dynamicRow?.status === 'pending') throw new HttpError(409, '该资料正在登记 Folio，完成前不能修改或删除')
       if (request.method === 'DELETE') throw new HttpError(409, '共同资料已由 Folio 维护，请在资料中心处理')
       const payload = request.body && typeof request.body === 'object' && !Array.isArray(request.body) ? request.body as Record<string, unknown> : {}
       const sql = collection === 'products'

@@ -3,7 +3,6 @@ import type { RequestHandler } from 'express'
 import type { Pool, PoolClient } from 'pg'
 
 import { requireRicherActor, type RicherAuthenticatedRequest } from './auth.js'
-import { parseCustomerGroup, parseOwnEntity, parsePartyUpdate, parseProduct } from './businessRoutes.js'
 import type { RicherBusinessRepository } from './businessRepository.js'
 import { canManageMasterData } from './domain.js'
 import { HttpError } from './httpError.js'
@@ -15,6 +14,23 @@ const columns = {
   products: { name: 'name', specification: 'specification' },
 } as const
 type Collection = keyof typeof columns
+
+function dynamicBindings(value: unknown, collection: Collection): Record<string, string> | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const wrapped = value as Record<string, unknown>
+  const fields = wrapped.fields && typeof wrapped.fields === 'object' && !Array.isArray(wrapped.fields)
+    ? wrapped.fields as Record<string, unknown>
+    : wrapped
+  const allowed = columns[collection]
+  const result: Record<string, string> = {}
+  for (const [field, recordId] of Object.entries(fields)) {
+    if (Object.hasOwn(allowed, field) && typeof recordId === 'object' && recordId && !Array.isArray(recordId)) {
+      const id = (recordId as Record<string, unknown>).recordId
+      if (typeof id === 'string' && id.trim()) result[field] = id
+    }
+  }
+  return Object.keys(result).length ? result : undefined
+}
 
 export function loadFolioManagedSources(path: string | undefined) {
   const result = new Map<string, Map<string, Record<string, string>>>()
@@ -44,53 +60,32 @@ export function createFolioManagedSourceGuard(options: {
   repositoryForTransaction: (client: PoolClient) => RicherBusinessRepository
 }): RequestHandler {
   const managed = loadFolioManagedSources(options.path)
-  return async (request: RicherAuthenticatedRequest, response, next) => {
+  return async (request: RicherAuthenticatedRequest, _response, next) => {
     try {
       if (request.method !== 'PATCH' && request.method !== 'DELETE') { next(); return }
       const routeCollection = String(request.params.collection ?? '')
       const collection = (({ 'customer-groups': 'customer_groups', 'own-entities': 'own_entities' } as Record<string, string>)[routeCollection] ?? routeCollection) as Collection
       if (!Object.hasOwn(columns, collection)) { next(); return }
       const sourceId = String(request.params.sourceId ?? '')
-      const bindings = managed.get(collection)?.get(sourceId)
+      const dynamicClient = await options.pool.connect()
+      let dynamic: { status: 'pending' | 'active'; bindings: Record<string, string> } | undefined
+      try {
+        const result = await dynamicClient.query<{ status: 'pending' | 'active'; field_bindings: unknown }>(
+          "select status,field_bindings from folio_source_bindings where source_table=$1 and source_id=$2 and status in ('pending','active')",
+          [collection, sourceId],
+        )
+        const row = result.rows[0]
+        const bindings = row && dynamicBindings(row.field_bindings, collection)
+        if (row && bindings) dynamic = { status: row.status, bindings }
+      } finally { dynamicClient.release() }
+      const bindings = dynamic?.bindings ?? managed.get(collection)?.get(sourceId)
       if (!bindings || Object.keys(bindings).length === 0) { next(); return }
       const actor = requireRicherActor(request)
       if (!canManageMasterData(actor)) throw new HttpError(403, '没有 Richer 基础资料维护权限')
+      if (dynamic?.status === 'pending') throw new HttpError(409, '该资料正在登记 Folio，完成前不能修改或删除')
       if (request.method === 'DELETE') throw new HttpError(409, '共同资料已由 Folio 维护，请在资料中心处理')
-      const body = request.body as unknown
-      const parsed = collection === 'customer_groups' ? parseCustomerGroup(body, true)
-        : collection === 'own_entities' ? parseOwnEntity(body, true)
-          : collection === 'parties' ? parsePartyUpdate(body) : parseProduct(body, true)
-      const client = await options.pool.connect()
-      try {
-        await client.query('begin')
-        await client.query("set local statement_timeout='10s'")
-        const current = await client.query<Record<string, string | null>>(`select * from ${collection} where id = $1 for update`, [sourceId])
-        const row = current.rows[0]
-        if (!row) throw new HttpError(404, '来源资料不存在')
-        const values = parsed as Record<string, unknown>
-        const supplied = body && typeof body === 'object' && !Array.isArray(body) ? body as Record<string, unknown> : {}
-        for (const [field, column] of Object.entries(columns[collection])) {
-          if (!Object.hasOwn(bindings, field)) continue
-          if (!Object.hasOwn(supplied, field)) values[field] = row[column] ?? undefined
-          if ((values[field] ?? null) !== (row[column] ?? null)) throw new HttpError(409, '共同字段已由 Folio 维护，请在资料中心修改')
-        }
-        const repository = options.repositoryForTransaction(client)
-        let result: Record<string, unknown>
-        if (collection === 'customer_groups') {
-          result = { customerGroup: await repository.updateCustomerGroup(sourceId, parsed as ReturnType<typeof parseCustomerGroup> & { status: 'active' | 'inactive' }, actor) }
-        } else if (collection === 'own_entities') {
-          result = { ownEntity: await repository.updateOwnEntity(sourceId, parsed as ReturnType<typeof parseOwnEntity> & { status: 'active' | 'inactive' }, actor) }
-        } else if (collection === 'parties') {
-          result = { party: await repository.updateParty(sourceId, parsed as ReturnType<typeof parsePartyUpdate>, actor) }
-        } else {
-          result = { product: await repository.updateProduct(sourceId, parsed as ReturnType<typeof parseProduct> & { status: 'active' | 'inactive' }, actor) }
-        }
-        await client.query('commit')
-        response.json(result)
-      } catch (error) {
-        await client.query('rollback')
-        throw error
-      } finally { client.release() }
+      if (request.path === '/business-settings') { next(); return }
+      throw new HttpError(409, '共同资料已由 Folio 维护，请在资料中心修改')
     } catch (error) { next(error) }
   }
 }

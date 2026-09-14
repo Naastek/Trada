@@ -290,6 +290,10 @@ async function purgeLegacySoftDeletedOperationalRows(pool: Queryable): Promise<v
 }
 
 export async function assertProductActive(pool: Queryable, productId: string): Promise<void> {
+  const availability = await pool.query<{ availability: string }>('select availability from folio_source_availability where source_table=$1 and source_id=$2', ['products', productId])
+  if (availability.rows[0]?.availability === 'archived') badRequest('该产品已在 Folio 归档，不能用于新业务')
+  const binding = await pool.query<{ status: string }>('select status from folio_source_bindings where source_table=$1 and source_id=$2', ['products', productId])
+  if (binding.rows[0]?.status === 'pending') badRequest('该产品正在登记 Folio 资料，完成前不能用于业务')
   const result = await pool.query<{box_weight_kg: unknown}>("select box_weight_kg from products where id = $1 and status = 'active' for share", [productId])
   if (result.rowCount === 0) {
     const pending = await pool.query("select id from pending_product_specifications where id = $1 and lifecycle = 'pending'", [productId])
@@ -310,6 +314,10 @@ export async function assertProductCatalogIntegrity(pool: Queryable): Promise<vo
 }
 
 export async function assertWarehouseActive(pool: Queryable, warehouseId: string): Promise<void> {
+  const availability = await pool.query<{ availability: string }>('select availability from folio_source_availability where source_table=$1 and source_id=$2', ['warehouses', warehouseId])
+  if (availability.rows[0]?.availability === 'archived') badRequest('该仓库已在 Folio 归档，不能用于新业务')
+  const binding = await pool.query<{ status: string }>('select status from folio_source_bindings where source_table=$1 and source_id=$2', ['warehouses', warehouseId])
+  if (binding.rows[0]?.status === 'pending') badRequest('该仓库正在登记 Folio 资料，完成前不能用于业务')
   const result = await pool.query("select 1 from warehouses where id = $1 and status = 'active'", [warehouseId])
   if (result.rowCount === 0) {
     badRequest('仓库已停用')
@@ -321,6 +329,10 @@ export async function assertCustomerProductBinding(
   customerId: string,
   productId: string,
 ): Promise<void> {
+  const availability = await pool.query<{ availability: string }>('select availability from folio_source_availability where source_table=$1 and source_id=$2', ['customers', customerId])
+  if (availability.rows[0]?.availability === 'archived') badRequest('该客户已在 Folio 归档，不能用于新业务')
+  const binding = await pool.query<{ status: string }>('select status from folio_source_bindings where source_table=$1 and source_id=$2', ['customers', customerId])
+  if (binding.rows[0]?.status === 'pending') badRequest('该客户正在登记 Folio 资料，完成前不能用于业务')
   const result = await pool.query(
     `select 1
 	     from product_customer_bindings pcb
@@ -489,6 +501,24 @@ export async function updateProduct(
     newValue: payload,
   })
   return withProductStorageState(payload)
+}
+
+/** Updates Stoka-only settings without reading and writing Folio-owned columns. */
+export async function updateProductBusinessSettings(pool: Queryable, userId: string | undefined, id: string, input: Record<string, unknown>) {
+  const current = await pool.query<Record<string, unknown>>('select product_family,specification_notes,shelf_life_days,min_production_qty from products where id=$1 for update', [id])
+  const row = current.rows[0]
+  if (!row) notFound('产品不存在')
+  const productFamily = input.productFamily === undefined ? warehouseText(row.product_family, '产品系列', 120) : warehouseText(input.productFamily, '产品系列', 120)
+  const specificationNotes = input.specificationNotes === undefined ? String(row.specification_notes ?? '') : (() => {
+    if (typeof input.specificationNotes !== 'string' || input.specificationNotes.length > 2_000) badRequest('规格备注须为不超过 2000 个字符的文本')
+    return input.specificationNotes
+  })()
+  const shelfLifeDays = input.shelfLifeDays === undefined ? row.shelf_life_days : nullablePositiveInt32(input.shelfLifeDays, '保质期天数')
+  const minProductionQty = input.minProductionQty === undefined ? row.min_production_qty : nullableNonNegativeNumeric12Scale3(input.minProductionQty, '最小生产量')
+  await pool.query('update products set product_family=$2,specification_notes=$3,shelf_life_days=$4,min_production_qty=$5,updated_at=now() where id=$1', [id, productFamily, specificationNotes, shelfLifeDays, minProductionQty])
+  const result = { id, productFamily, specificationNotes, shelfLifeDays, minProductionQty }
+  await logOperation(pool, { userId, actionType: 'update_business_settings', objectType: 'product', objectId: id, oldValue: row, newValue: result })
+  return result
 }
 
 export async function deleteProduct(pool: Queryable, userId: string | undefined, id: string) {
@@ -877,7 +907,7 @@ export async function updateWarehouse(
   input: Record<string, unknown>,
   folioAudit?: { service: 'folio'; sourceId: string; fieldRecords: Record<string, string> },
 ) {
-  const current = await pool.query<Record<string, string>>('select * from warehouses where id = $1', [id])
+  const current = await pool.query<Record<string, string>>('select * from warehouses where id = $1 for update', [id])
   const oldValue = current.rows[0]
   if (!oldValue) notFound('仓库不存在')
   const portName = String(input.portName ?? oldValue.port_name)
@@ -922,6 +952,19 @@ export async function updateWarehouse(
     newValue: payload,
   })
   return payload
+}
+
+/** Updates Stoka-only warehouse configuration without replaying Folio fields. */
+export async function updateWarehouseBusinessSettings(pool: Queryable, userId: string | undefined, id: string, input: Record<string, unknown>) {
+  const current = await pool.query<Record<string, unknown>>('select port_name,warehouse_type from warehouses where id=$1 for update', [id])
+  const row = current.rows[0]
+  if (!row) notFound('仓库不存在')
+  const portName = input.portName === undefined ? warehouseText(row.port_name, '港口', 120) : warehouseText(input.portName, '港口', 120)
+  const warehouseType = input.warehouseType === undefined ? String(row.warehouse_type) : warehouseText(input.warehouseType, '仓库类型', 50)
+  await pool.query('update warehouses set port_name=$2,warehouse_type=$3,updated_at=now() where id=$1', [id, portName, warehouseType])
+  const result = { id, portName, warehouseType }
+  await logOperation(pool, { userId, actionType: 'update_business_settings', objectType: 'warehouse', objectId: id, oldValue: row, newValue: result })
+  return result
 }
 
 export async function deleteWarehouse(pool: Queryable, userId: string | undefined, id: string) {

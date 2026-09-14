@@ -48,7 +48,7 @@ function parseManaged(path, app) {
   return result
 }
 
-export function verifyFolioProductionProjection({ sqlitePath, projectionConfigPath, appConfig }) {
+function configuredSources(projectionConfigPath, appConfig) {
   const projections = JSON.parse(readFileSync(privateFile(projectionConfigPath, 'Folio projections'), 'utf8'))
   if (!object(projections) || Object.keys(projections).sort().join(',') !== apps.slice().sort().join(',')) fail('projection target set differs from the three source apps')
   const managed = new Map()
@@ -56,6 +56,46 @@ export function verifyFolioProductionProjection({ sqlitePath, projectionConfigPa
     const config = appConfig[app]
     if (!config || !equalToken(config.token, projections[app]?.token)) fail(`${app} projection token differs from its source service token`)
     for (const [key, fields] of parseManaged(config.managedPath, app)) managed.set(key, fields)
+  }
+  return { projections, managed }
+}
+
+export function listDynamicProjectionSources({ sqlitePath, projectionConfigPath, appConfig }) {
+  const { managed } = configuredSources(projectionConfigPath, appConfig)
+  privateFile(sqlitePath, 'Folio SQLite')
+  const db = new DatabaseSync(sqlitePath, { readOnly: true })
+  try {
+    return db.prepare('select source_system,source_table,source_record_id from folio_projection_baselines').all()
+      .filter((row) => !managed.has(sourceKey(row.source_system, row.source_table, row.source_record_id)))
+      .map((row) => ({ app: row.source_system, collection: row.source_table, sourceId: row.source_record_id }))
+  } finally { db.close() }
+}
+
+export async function fetchDynamicProjectionBindings(input, fetcher = fetch) {
+  const targets = listDynamicProjectionSources(input)
+  const { projections } = configuredSources(input.projectionConfigPath, input.appConfig)
+  const result = []
+  for (const target of targets) {
+    const url = new URL(projections[target.app]?.baseUrl ?? '')
+    if (url.username || url.password || url.search || url.hash || (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)))) fail('projection source endpoint is invalid')
+    const endpoint = `${url.toString().replace(/\/$/, '')}/internal/folio/projections/${encodeURIComponent(target.collection)}/${encodeURIComponent(target.sourceId)}`
+    const response = await fetcher(endpoint, { headers: { 'x-folio-service-token': input.appConfig[target.app].token }, redirect: 'error', signal: AbortSignal.timeout(10000) })
+    if (!response.ok) fail('dynamic source readback failed')
+    const body = await response.json()
+    if (!object(body) || body.app !== target.app || body.collection !== target.collection || body.sourceId !== target.sourceId) fail('dynamic source readback identity differs from Folio baseline')
+    result.push({ ...target, binding: body.registeredBinding })
+  }
+  return result
+}
+
+export function verifyFolioProductionProjection({ sqlitePath, projectionConfigPath, appConfig, dynamicSourceBindings = [] }) {
+  const { managed } = configuredSources(projectionConfigPath, appConfig)
+  const dynamic = new Map()
+  for (const source of dynamicSourceBindings) {
+    if (!object(source) || !apps.includes(source.app) || typeof source.collection !== 'string' || typeof source.sourceId !== 'string' || !source.sourceId.trim() || !object(source.binding)) fail('dynamic source binding is invalid')
+    const key = sourceKey(source.app, source.collection, source.sourceId)
+    if (managed.has(key) || dynamic.has(key)) fail('dynamic source binding duplicates a managed source')
+    dynamic.set(key, source.binding)
   }
 
   privateFile(sqlitePath, 'Folio SQLite')
@@ -68,8 +108,13 @@ export function verifyFolioProductionProjection({ sqlitePath, projectionConfigPa
     const baselines = db.prepare('select source_system,source_table,source_record_id,bindings_json from folio_projection_baselines').all()
     if (mappings.length === 0 || baselines.length === 0) fail('Folio source mappings or projection baselines are empty')
     const recordKinds = new Map(db.prepare('select id,kind from folio_records').all().map((row) => [row.id, row.kind]))
+    const mappingsBySource = new Map()
     const mapped = new Set(mappings.map((row) => {
       if (recordKinds.get(row.record_id) !== row.kind) fail('source mapping has no matching Folio record identity')
+      const key = sourceKey(row.source_system, row.source_table, row.source_record_id)
+      const group = mappingsBySource.get(key) ?? []
+      group.push(row)
+      mappingsBySource.set(key, group)
       return JSON.stringify([row.source_system, row.source_table, row.source_record_id, row.record_id])
     }))
     const expected = new Map()
@@ -87,12 +132,29 @@ export function verifyFolioProductionProjection({ sqlitePath, projectionConfigPa
         fields[field] = binding.recordId
         bindingCount++
       }
-      expected.set(key, fields)
+      expected.set(key, { fields, bindings, app: row.source_system, table: row.source_table, sourceId: row.source_record_id })
     }
-    if (expected.size !== managed.size) fail('managed source count differs from Folio baselines')
-    for (const [key, fields] of expected) {
-      const actual = managed.get(key)
-      if (!actual || Object.keys(actual).length !== Object.keys(fields).length || Object.entries(fields).some(([field, id]) => actual[field] !== id)) fail('managed field UUIDs differ from Folio baselines')
+    if (expected.size !== managed.size + dynamic.size) fail('managed and dynamic source count differs from Folio baselines')
+    for (const [key, fields] of managed) {
+      const baseline = expected.get(key)
+      if (!baseline || Object.keys(fields).length !== Object.keys(baseline.fields).length || Object.entries(fields).some(([field, id]) => baseline.fields[field] !== id)) fail('managed field UUIDs differ from Folio baselines')
+    }
+    for (const [key, binding] of dynamic) {
+      const baseline = expected.get(key)
+      if (!baseline || !['active', 'pending'].includes(binding.status) || typeof binding.folioRecordId !== 'string' || !binding.folioRecordId.trim() || !object(binding.fieldRecords) || !Array.isArray(binding.recordLinks)) fail('dynamic source is not a confirmed Folio binding')
+      const fields = Object.entries(binding.fieldRecords)
+      if (fields.length !== Object.keys(baseline.fields).length || fields.some(([field, id]) => baseline.fields[field] !== id)) fail('dynamic field UUIDs differ from Folio baselines')
+      if (!object(binding.fieldNames) || Object.keys(binding.fieldNames).length !== fields.length || fields.some(([field]) => binding.fieldNames[field] !== baseline.bindings[field]?.fieldName)) fail('dynamic field names differ from Folio baselines')
+      const sourceMappings = mappingsBySource.get(key) ?? []
+      const expectedPrimary = sourceMappings.find((row) => row.kind === 'skus')?.record_id ?? (sourceMappings.length === 1 ? sourceMappings[0].record_id : undefined)
+      if (!expectedPrimary || binding.folioRecordId !== expectedPrimary) fail('dynamic primary Folio identity differs from source mappings')
+      const identities = new Map(fields.map(([, id]) => [id, undefined]))
+      identities.set(binding.folioRecordId, undefined)
+      for (const link of binding.recordLinks) {
+        if (!object(link) || typeof link.recordId !== 'string' || typeof link.kind !== 'string' || !sourceMappings.some((row) => row.record_id === link.recordId && row.kind === link.kind)) fail('dynamic record link has no confirmed Folio source mapping')
+        identities.set(link.recordId, link.kind)
+      }
+      if (sourceMappings.length !== identities.size || sourceMappings.some((row) => !identities.has(row.record_id)) || !sourceMappings.some((row) => row.record_id === binding.folioRecordId)) fail('dynamic source identities differ from Folio mappings')
     }
     return { sources: expected.size, bindings: bindingCount, mappings: mappings.length }
   } finally {
@@ -102,14 +164,16 @@ export function verifyFolioProductionProjection({ sqlitePath, projectionConfigPa
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    const result = verifyFolioProductionProjection({
+    const input = {
       sqlitePath: process.argv[2],
       projectionConfigPath: process.env.FOLIO_PREFLIGHT_PROJECTIONS,
       appConfig: Object.fromEntries(apps.map((app) => [app, {
         token: process.env[`FOLIO_PREFLIGHT_${app.toUpperCase()}_TOKEN`],
         managedPath: process.env[`FOLIO_PREFLIGHT_${app.toUpperCase()}_MANAGED`],
       }])),
-    })
+    }
+    const dynamicSourceBindings = await fetchDynamicProjectionBindings(input)
+    const result = verifyFolioProductionProjection({ ...input, dynamicSourceBindings })
     console.log(`Folio projection preflight verified: ${result.sources} sources, ${result.bindings} fields, ${result.mappings} mappings.`)
   } catch {
     console.error('Folio projection preflight failed; inspect prepared database and source config identities privately.')

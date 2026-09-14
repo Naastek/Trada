@@ -3,6 +3,10 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
 const compose = await readFile(new URL('../../backend/apps/richer/docker-compose.yml', import.meta.url), 'utf8')
+
+test('richer passes the Folio consumer address into its isolated container', () => {
+  assert.match(compose, /FOLIO_API_BASE_URL:\s+\$\{FOLIO_API_BASE_URL:-\}/)
+})
 const dockerfile = await readFile(new URL('../../backend/apps/richer/Dockerfile', import.meta.url), 'utf8')
 const stokaDockerfile = await readFile(new URL('../../backend/apps/stoka/Dockerfile', import.meta.url), 'utf8')
 const migrationEntrypoint = await readFile(new URL('../../backend/apps/richer/server/db/migrate.ts', import.meta.url), 'utf8')

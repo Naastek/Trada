@@ -19,6 +19,12 @@ Run new additive migrations with:
 npm run db:migrate
 ```
 
+## Folio common-master integration
+
+`FOLIO_SERVICE_TOKEN` is a dedicated service credential. When it is set, development defaults `FOLIO_API_BASE_URL` to `http://127.0.0.1:8797`; Docker and production must set an explicit HTTPS, host-gateway, or private-network Folio address. Shared parties, customer groups, own entities, and products are selected from Folio through `POST /api/folio-bindings`, which creates a pending local identity and activates it only after Folio returns the exact registered source receipt. Users also require their own Folio PassAuth grant to read the consumer catalog or configure a new binding.
+
+The old common-master `POST`, `PATCH`, and `DELETE` routes return 409. Richer keeps only local business settings: `PATCH /api/parties/:id/business-settings` accepts roles, customer-group relation, contacts, and status; customer groups and own entities accept status; products accept category and status. Contracts, business groups, categories, relations, and historical evidence remain Richer-owned. Pending or Folio-archived sources cannot become new business candidates.
+
 ## HTTP contract
 
 All amounts, quantities, and tax rates are decimal strings. Trade Deals support `CNY`, `USD`, `HKD`, and `EUR`; reporting never adds unlike currencies and returns a mixed-currency state instead. Every Deal Terms version declares `taxBasis`, and both legs declare `priceBasis` plus a tax rate from `0` through `100` with at most two decimal places. Retryable financial creates require `Idempotency-Key`.
@@ -152,3 +158,5 @@ npm run build
 ```
 
 PostgreSQL migration checks are operational contract tests. A production release must also apply the migration to the isolated Richer database, run the repository smoke workflow, verify backup/restore artifacts, and prove protected routes return `401` without a PassAuth session.
+
+Production Docker consumers use `FOLIO_API_BASE_URL=http://host.docker.internal/trada/folio`. Nginx restricts `/trada/folio/internal/consumers/` to loopback and the Docker private network, and Folio additionally validates each application's dedicated service token. Public requests are denied.

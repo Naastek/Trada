@@ -53,6 +53,10 @@ function createAuditFailingPool() {
     if (normalized.startsWith('select * from inventories where id = $1')) {
       return queryResult([inventoryRow] as T[])
     }
+    if (normalized === 'select availability from folio_source_availability where source_table=$1 and source_id=$2' ||
+        normalized === 'select status from folio_source_bindings where source_table=$1 and source_id=$2') {
+      return queryResult<T>()
+    }
     if (normalized.startsWith('select 1 from warehouses where id = $1')) {
       return queryResult([{ exists: 1 }] as T[], 1)
     }
@@ -143,6 +147,10 @@ function createConcurrentNewPairPool() {
     }
     if (normalized.startsWith('select pg_advisory_xact_lock')) {
       await acquireAdvisoryLock(clientId)
+      return queryResult<T>()
+    }
+    if (normalized === 'select availability from folio_source_availability where source_table=$1 and source_id=$2' ||
+        normalized === 'select status from folio_source_bindings where source_table=$1 and source_id=$2') {
       return queryResult<T>()
     }
     if (normalized.startsWith('select 1 from warehouses where id = $1')) {
@@ -251,6 +259,19 @@ describe('inventory audit transactions', () => {
     expect(inventories).toHaveLength(1)
     expect(inventories[0].on_hand_qty_ton).toBe('20.000')
     expect(events.filter((event) => event.endsWith(':commit'))).toHaveLength(2)
+  })
+
+  it('rejects new inventory for archived or pending Folio warehouse identities before creating snapshots', async () => {
+    const { pool } = await createSeededTestApp()
+    const input = { warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: 10 }
+    const before = await pool.query('select count(*)::text as count from inventory_snapshots')
+    await pool.query("insert into folio_source_availability(source_table,source_id,availability) values('warehouses','WH-001','archived')")
+    await expect(upsertInventory(pool, 'USER-ADMIN', input)).rejects.toThrow('仓库')
+    await pool.query("delete from folio_source_availability where source_table='warehouses' and source_id='WH-001'")
+    await pool.query("insert into folio_source_bindings(id,source_table,source_id,folio_record_id,field_bindings,record_versions,status) values('fixture-binding','warehouses','WH-001','fixture-folio','{}','{}','pending')")
+    await expect(upsertInventory(pool, 'USER-ADMIN', input)).rejects.toThrow('仓库')
+    const after = await pool.query('select count(*)::text as count from inventory_snapshots')
+    expect(after.rows).toEqual(before.rows)
   })
 
   it('reuses the normal warehouse and product identity when an adapter omits an id', async () => {

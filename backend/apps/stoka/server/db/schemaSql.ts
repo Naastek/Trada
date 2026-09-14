@@ -711,4 +711,31 @@ CREATE TABLE IF NOT EXISTS plan_amplification_receipts (
   seen_revision text NOT NULL,
   seen_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS folio_source_bindings (
+  id text PRIMARY KEY,
+  source_table text NOT NULL,
+  source_id text NOT NULL,
+  folio_record_id text NOT NULL,
+  field_bindings jsonb NOT NULL,
+  record_versions jsonb NOT NULL,
+  created_by_auth_user_id text,
+  binding_fingerprint text,
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'active')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (source_table, source_id),
+  UNIQUE (source_table, folio_record_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_folio_source_bindings_active_source
+  ON folio_source_bindings (status, source_table, source_id);
+
+CREATE TABLE IF NOT EXISTS folio_source_availability (
+  source_table text NOT NULL,
+  source_id text NOT NULL,
+  availability text NOT NULL CHECK (availability IN ('available', 'archived')),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (source_table, source_id)
+);
 `

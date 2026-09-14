@@ -26,6 +26,8 @@ export interface UserRecord {
   phone: string
   signatureImage?: string
   customerIds?: string[]
+  /** FormDesk-only selection preference. It never changes Folio product data or access. */
+  favoriteProductIds?: string[]
   createdAt: string
   updatedAt: string
 }

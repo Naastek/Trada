@@ -2,6 +2,11 @@
 .folio-nav__item { width: 100%; min-height: 36px; padding: 8px 10px; border: 0; border-radius: 7px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .folio-nav__item--active { color: var(--color-sidebar-active-text, #dcefce); background: var(--color-sidebar-hover, rgba(205, 231, 196, .16)); }
 .folio-page-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.folio-sync-toolbar { margin-left: 0; margin-right: auto; }
+.folio-feishu-mark { width: 16px; height: 16px; flex: 0 0 auto; }
+.folio-sync-readout { display: grid; gap: 3px; }
+.folio-sync-readout p { margin: 0 0 6px; }
+.folio-sync-readout p:last-child { margin-bottom: 0; }
 .folio-table-wrap { overflow: auto; border: 1px solid var(--color-border, #d9d9d9); border-radius: 8px; }
 .folio-table-toolbar { display: flex; justify-content: flex-end; margin: 8px 0; }
 .folio-table { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 13px; }

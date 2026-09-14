@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { todayInputValue } from '../shared/draftModel.js'
-import type { SigningPresetKind, CreateRecordInputMap, CreateUserInput, AssignableUserAccount, CustomerAssignmentsPayload, FormDeskModulePermissions, FormDeskPermissionOverrides, MasterDataResourceName, MasterDataSet, MasterDataVisibilityPayload, MasterDataVisibilityResource, ProvisionPlatformUserProfileInput, SigningPresetInput, SigningPresetRecord, UpdateUserInput, UpdateRecordInputMap, UserRole, UserRecord } from '../shared/types.js'
+import type { SigningPresetKind, CreateRecordInputMap, CreateUserInput, AssignableUserAccount, CustomerAssignmentsPayload, CustomerRecord, CustomerSettingsInput, FolioAvailability, FolioManagedMasterDataResource, FormDeskModulePermissions, FormDeskPermissionOverrides, MasterDataResourceName, MasterDataSet, MasterDataVisibilityPayload, MasterDataVisibilityResource, ProductRecord, ProductSettingsInput, ProvisionPlatformUserProfileInput, SigningPresetInput, SigningPresetRecord, UpdateUserInput, UpdateRecordInputMap, UserRole, UserRecord, WarehouseRecord, WarehouseSettingsInput } from '../shared/types.js'
 import { FormDeskRuntimeRepository } from './repositoryRuntime.js'
 
 export interface CustomerPermissionAuditActor {
@@ -80,6 +80,23 @@ export interface Repository {
   setCustomerAssignedUsers(customerId: string, userIds: string[], eligibleAccounts?: AssignableUserAccount[]): CustomerAssignmentsPayload
   listMasterDataVisibility(resource: MasterDataVisibilityResource, eligibleAccounts?: AssignableUserAccount[]): MasterDataVisibilityPayload
   setMasterDataVisibleUsers(resource: MasterDataVisibilityResource, recordId: string, userIds: string[], actor: PermissionAuditActor, eligibleAccounts?: AssignableUserAccount[]): MasterDataVisibilityPayload
+  setUserFavoriteProduct(userId: string, productId: string, favorite: boolean): string[]
+  updateCustomerSettings(id: string, input: CustomerSettingsInput, user?: UserRecord): CustomerRecord
+  updateProductSettings(id: string, input: ProductSettingsInput, user?: UserRecord): ProductRecord
+  updateWarehouseSettings(id: string, input: WarehouseSettingsInput, user?: UserRecord): WarehouseRecord
+  provisionFolioRecord<K extends FolioManagedMasterDataResource>(
+    resource: K,
+    folioRecordId: string,
+    payload: CreateRecordInputMap[K],
+    fieldRecords: Record<string, string>,
+    user?: UserRecord,
+  ): { record: MasterDataSet[K][number]; created: boolean }
+  findFolioBindingSource(resource: FolioManagedMasterDataResource, folioRecordId: string): string | undefined
+  getFolioBindings(resource: FolioManagedMasterDataResource, sourceId: string): Record<string, string> | undefined
+  getFolioBindingMetadata(resource: FolioManagedMasterDataResource, sourceId: string): { status: 'pending' | 'active'; folioRecordId: string; fieldRecords: Record<string, string> } | undefined
+  getFolioSourceRecord<K extends FolioManagedMasterDataResource>(resource: K, sourceId: string): MasterDataSet[K][number] | null
+  activateFolioRecord(resource: FolioManagedMasterDataResource, sourceId: string, actor?: UserRecord): void
+  setFolioAvailability(resource: FolioManagedMasterDataResource, sourceId: string, availability: FolioAvailability, fieldRecords: Record<string, string>): void
   createRecord<K extends MasterDataResourceName>(
     resource: K,
     payload: CreateRecordInputMap[K],
@@ -368,6 +385,14 @@ function ensureSchema(db: DatabaseSync, initialPasswordForUsername: InitialPassw
       primary key (user_id, customer_id)
     );
 
+    create table if not exists user_product_preferences (
+      user_id text not null references users(id) on delete cascade,
+      product_id text not null references products(id) on delete cascade,
+      is_favorite integer not null check(is_favorite in (0, 1)),
+      updated_at text not null,
+      primary key (user_id, product_id)
+    );
+
     create table if not exists master_data_visibility_configurations (
       resource_type text not null check(resource_type in ('serviceCompanies', 'products')),
       record_id text not null,
@@ -394,6 +419,40 @@ function ensureSchema(db: DatabaseSync, initialPasswordForUsername: InitialPassw
       source_id text not null,
       field_records_json text not null check(json_valid(field_records_json)),
       created_at text not null
+    );
+
+    create table if not exists folio_source_bindings (
+      resource_type text not null,
+      source_id text not null,
+      folio_record_id text not null,
+      creator_user_id text not null default '',
+      field_records_json text not null check(json_valid(field_records_json)),
+      status text not null check(status in ('pending', 'active')),
+      created_at text not null,
+      activated_at text,
+      updated_at text not null,
+      primary key (resource_type, source_id),
+      unique (resource_type, folio_record_id)
+    );
+
+    create table if not exists folio_source_binding_audit_logs (
+      id text primary key,
+      resource_type text not null,
+      source_id text not null,
+      folio_record_id text not null,
+      actor_user_id text not null default '',
+      action_type text not null check(action_type in ('provisioned', 'activated')),
+      field_records_json text not null check(json_valid(field_records_json)),
+      created_at text not null
+    );
+
+    create table if not exists folio_source_availability (
+      resource_type text not null,
+      source_id text not null,
+      availability text not null check(availability in ('active', 'archived')),
+      field_records_json text not null check(json_valid(field_records_json)),
+      updated_at text not null,
+      primary key (resource_type, source_id)
     );
 
     create table if not exists customer_permission_audit_logs (
@@ -569,6 +628,20 @@ function ensureSchema(db: DatabaseSync, initialPasswordForUsername: InitialPassw
 
   if (!productColumns.includes('requires_contract')) {
     db.exec('alter table products add column requires_contract integer not null default 1')
+  }
+
+  const folioBindingColumns = (
+    db.prepare('pragma table_info(folio_source_bindings)').all() as Array<{ name: string }>
+  ).map((row) => row.name)
+  if (!folioBindingColumns.includes('creator_user_id')) {
+    db.exec("alter table folio_source_bindings add column creator_user_id text not null default ''")
+  }
+
+  const folioBindingAuditColumns = (
+    db.prepare('pragma table_info(folio_source_binding_audit_logs)').all() as Array<{ name: string }>
+  ).map((row) => row.name)
+  if (!folioBindingAuditColumns.includes('actor_user_id')) {
+    db.exec("alter table folio_source_binding_audit_logs add column actor_user_id text not null default ''")
   }
 
   migrateCustomerNameUniqueness(db)
@@ -1088,6 +1161,17 @@ export function createRepository({ sqlitePath, initialPasswordProvider, initialP
     setCustomerAssignedUsers: runtime.setCustomerAssignedUsers.bind(runtime),
     listMasterDataVisibility: runtime.listMasterDataVisibility.bind(runtime),
     setMasterDataVisibleUsers: runtime.setMasterDataVisibleUsers.bind(runtime),
+    setUserFavoriteProduct: runtime.setUserFavoriteProduct.bind(runtime),
+    updateCustomerSettings: runtime.updateCustomerSettings.bind(runtime),
+    updateProductSettings: runtime.updateProductSettings.bind(runtime),
+    updateWarehouseSettings: runtime.updateWarehouseSettings.bind(runtime),
+    provisionFolioRecord: runtime.provisionFolioRecord.bind(runtime),
+    findFolioBindingSource: runtime.findFolioBindingSource.bind(runtime),
+    getFolioBindings: runtime.getFolioBindings.bind(runtime),
+    getFolioBindingMetadata: runtime.getFolioBindingMetadata.bind(runtime),
+    getFolioSourceRecord: runtime.getFolioSourceRecord.bind(runtime),
+    activateFolioRecord: runtime.activateFolioRecord.bind(runtime),
+    setFolioAvailability: runtime.setFolioAvailability.bind(runtime),
     createRecord: runtime.createRecord.bind(runtime),
     updateRecord: runtime.updateRecord.bind(runtime),
     projectFolioRecord: runtime.projectFolioRecord.bind(runtime),

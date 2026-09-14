@@ -20,10 +20,33 @@ describe('Folio HTTP 边界', () => {
     await request(publicApp).get('/api/bootstrap').expect(401)
   })
   it('creates and updates full fields with a version CAS', async () => {
-    const created = await request(server).post('/api/records/groups').send({ fields: { '集团名称': '合成集团' } }).expect(201)
+    const created = await request(server).post('/api/records/groups').send({ fields: { '集团名称': '合成集团', '资料状态': null } }).expect(201)
     expect(created.body.record.fields['资料状态']).toBe('使用中')
     await request(server).put(`/api/records/groups/${created.body.record.id}`).send({ version: created.body.record.version, fields: { '集团名称': '合成集团二号', '集团类型': null, '简称': null, '资料状态': '使用中' } }).expect(200)
     await request(server).put(`/api/records/groups/${created.body.record.id}`).send({ version: created.body.record.version, fields: { '集团名称': '过期写入', '集团类型': null, '简称': null, '资料状态': '使用中' } }).expect(409)
+  })
+  it('allows a granted Folio user to maintain records while keeping projection administration restricted', async () => {
+    const granted = createApp(repository, {
+      platformAuthMode: 'required',
+      verifyPlatformAccess: async () => ({ accountId: 'editor', username: 'editor', displayName: '资料维护人', moduleKey: 'folio', isPlatformAdmin: false }),
+      projection: { status: () => ({ configured: true, running: false, lastRun: null, conflicts: [] }), getManagedFields: () => [], resolveConflict: async () => ({ recordId: 'unused', recordVersion: 1, choice: 'folio' as const, actor: 'unused' }) },
+    })
+    await request(granted).post('/api/records/groups').set('cookie', 'passauth_session=synthetic').send({ fields: { 集团名称: '授权维护资料' } }).expect(201)
+    await request(granted).get('/api/projection').set('cookie', 'passauth_session=synthetic').expect(403)
+  })
+  it('propagates local deactivation and missing archival without requiring Feishu', async () => {
+    const run = vi.fn(async () => ({ status: 'unconfigured', errors: 0, conflicts: 0 }))
+    const app = createApp(repository, { authOverride: { authUserId: 'editor', username: 'editor', displayName: '维护人', isPlatformAdmin: false, canEdit: true }, projection: { run, status: () => ({ configured: true, running: false, lastRun: null, conflicts: [] }), getManagedFields: () => [], resolveConflict: async () => ({ recordId: '', recordVersion: 1, choice: 'folio' }) } })
+    const record = repository.createRecord({ kind: 'products', fields: { 产品名称: '同步验收产品', 品牌: null, 资料状态: '使用中' }, actorAuthUserId: 'editor' })
+    const updated = await request(app).put(`/api/records/products/${record.id}`).send({ version: record.version, fields: { ...record.fields, 资料状态: '停用' } }).expect(200)
+    expect(updated.body.projection).toMatchObject({ status: 'unconfigured', errors: 0 })
+    expect(run).toHaveBeenCalledTimes(1)
+    run.mockRejectedValueOnce(new Error('synthetic projection failure'))
+    const missing = repository.markSyncStatus(record.id, { status: 'missing' })
+    const archived = await request(app).post(`/api/sync/missing/${record.id}/archive`).send({ version: missing.version }).expect(200)
+    expect(archived.body.record.availability).toBe('archived')
+    expect(archived.body.projection.errors).toBe(1)
+    expect(run).toHaveBeenCalledTimes(2)
   })
   it('rejects hidden evidence fields, retired relationship writes and unknown source identifiers', async () => {
     await request(server).post('/api/records/groups').send({ fields: { '集团名称': '合成集团', '说明': '不得出现' } }).expect(400)

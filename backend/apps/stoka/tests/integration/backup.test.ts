@@ -20,6 +20,11 @@ import type { Queryable, TransactionCapable } from '../../server/shared/types'
 import { createListeningTestServer, createSeededTestApp } from '../fixtures/testApp'
 import { createSnapshotCapableTestPool, createTestPool } from '../fixtures/testDb'
 import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
+import { createProduct, updateProduct } from '../../server/modules/masterData/masterDataService'
+
+async function createBackupFixtureProduct(pool: Queryable, input: Record<string, unknown>) {
+  return createProduct(pool, 'USER-ADMIN', input)
+}
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   const server = typeof app === 'function'
@@ -726,6 +731,8 @@ describe('backup api', () => {
   const businessBackupTables = [
     'product_units',
     'pending_product_specifications',
+    'folio_source_bindings',
+    'folio_source_availability',
     'products',
     'customers',
     'product_customer_bindings',
@@ -1923,10 +1930,7 @@ describe('backup api', () => {
         source_document: expect.objectContaining({ type: 'feishu_sheets', sourceRevision: 12 }),
       }),
     )
-    await agent
-      .post('/api/products')
-      .send({ id: 'SKU-TEMP', productCode: 'SKU-TEMP', productName: '临时产品', boxConversionRate: 10 })
-      .expect(201)
+    await createBackupFixtureProduct(pool, { id: 'SKU-TEMP', productCode: 'SKU-TEMP', productName: '临时产品', boxConversionRate: 10 })
     await pool.query(
       `insert into feishu_inventory_source_previews
         (token_hash, actor_id, settings_revision, credentials_digest, source_sha256,
@@ -2057,11 +2061,8 @@ describe('backup api', () => {
     delete legacyPayload.tables.product_units
     delete legacyPayload.tables.pending_product_specifications
     await agent.post('/api/product-units').send({ kind: 'package', name: '提' }).expect(201)
-    await agent.post('/api/products').send({ id: 'PENDING-LEGACY-RESTORE', productName: '旧备份后维护的待配置产品', packageQuantity: 2, measureUnit: 'L', packageUnit: '瓶' }).expect(201)
-    await agent
-      .post('/api/products')
-      .send({ id: 'SKU-LEGACY-TEMP', productCode: 'SKU-LEGACY-TEMP', productName: '待恢复删除产品', boxConversionRate: 10 })
-      .expect(201)
+    await createBackupFixtureProduct(pool, { id: 'PENDING-LEGACY-RESTORE', productName: '旧备份后维护的待配置产品', packageQuantity: 2, measureUnit: 'L', packageUnit: '瓶' })
+    await createBackupFixtureProduct(pool, { id: 'SKU-LEGACY-TEMP', productCode: 'SKU-LEGACY-TEMP', productName: '待恢复删除产品', boxConversionRate: 10 })
 
     const imported = await agent
       .post('/api/backups/import')
@@ -2078,12 +2079,12 @@ describe('backup api', () => {
   it('backs up and restores pending product specifications independently of operational products', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
-    await agent.post('/api/products').send({ id: 'PENDING-BACKUP', productName: '备份待配置产品', packageQuantity: 2, measureUnit: 'L', packageUnit: '瓶' }).expect(201)
+    await createBackupFixtureProduct(pool, { id: 'PENDING-BACKUP', productName: '备份待配置产品', packageQuantity: 2, measureUnit: 'L', packageUnit: '瓶' })
     const backup = await agent.post('/api/backups').send({}).expect(201)
     const payload = JSON.parse(await readFile(backup.body.row.filePath, 'utf8')) as { tables: Record<string, Array<Record<string, unknown>>> }
     expect(payload.tables.pending_product_specifications.find((p) => p.id === 'PENDING-BACKUP')).toMatchObject({ lifecycle: 'pending', measure_unit: 'L' })
     expect(payload.tables.products.some((p) => p.id === 'PENDING-BACKUP')).toBe(false)
-    await agent.patch('/api/products/PENDING-BACKUP').send({ packageQuantity: 9 }).expect(200)
+    await updateProduct(pool, 'USER-ADMIN', 'PENDING-BACKUP', { packageQuantity: 9 })
     await agent.post(`/api/backups/${backup.body.row.id}/restore`).send({ confirmation: '确认恢复' }).expect(200)
     expect((await pool.query("select package_quantity, lifecycle from pending_product_specifications where id = 'PENDING-BACKUP'")).rows[0]).toMatchObject({ package_quantity: 2, lifecycle: 'pending' })
     expect((await pool.query("select id from products where id = 'PENDING-BACKUP'")).rows).toEqual([])
@@ -2123,15 +2124,7 @@ describe('backup api', () => {
       const pool = testDatabase.pool
       const setupAgent = await loginAdmin(createApp({ pool, useMemorySession: true }))
       const backup = await setupAgent.post('/api/backups').send({}).expect(201)
-      await setupAgent
-        .post('/api/products')
-        .send({
-          id: `SKU-ATOMIC-${stage.toUpperCase()}`,
-          productCode: `SKU-ATOMIC-${stage.toUpperCase()}`,
-          productName: '恢复事务回滚验证',
-          boxConversionRate: 10,
-        })
-        .expect(201)
+      await createBackupFixtureProduct(pool, { id: `SKU-ATOMIC-${stage.toUpperCase()}`, productCode: `SKU-ATOMIC-${stage.toUpperCase()}`, productName: '恢复事务回滚验证', boxConversionRate: 10 })
 
       const app = createApp({
         pool: injectRestoreTransactionFailure(pool, stage, testDatabase.snapshot),
@@ -2186,10 +2179,7 @@ describe('backup api', () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
     const backup = await agent.post('/api/backups').send({}).expect(201)
-    await agent
-      .post('/api/products')
-      .send({ id: 'SKU-SUCCESS-ATOMIC', productCode: 'SKU-SUCCESS-ATOMIC', productName: '待覆盖产品', boxConversionRate: 10 })
-      .expect(201)
+    await createBackupFixtureProduct(pool, { id: 'SKU-SUCCESS-ATOMIC', productCode: 'SKU-SUCCESS-ATOMIC', productName: '待覆盖产品', boxConversionRate: 10 })
 
     const response = await agent
       .post(`/api/backups/${backup.body.row.id}/restore`)
@@ -2455,15 +2445,7 @@ describe('backup api', () => {
     const pool = await createTestPool(true)
     const setupAgent = await loginAdmin(createApp({ pool, useMemorySession: true }))
     const backup = await setupAgent.post('/api/backups').send({}).expect(201)
-    await setupAgent
-      .post('/api/products')
-      .send({
-        id: 'SKU-RELEASE-RESULT',
-        productCode: 'SKU-RELEASE-RESULT',
-        productName: '维护锁释放结果验证',
-        boxConversionRate: 10,
-      })
-      .expect(201)
+    await createBackupFixtureProduct(pool, { id: 'SKU-RELEASE-RESULT', productCode: 'SKU-RELEASE-RESULT', productName: '维护锁释放结果验证', boxConversionRate: 10 })
     const releaseFailure = Object.assign(new Error('secret /private/maintenance-lock state'), { code: 'EIO' })
     const app = createApp({
       pool,
@@ -3109,13 +3091,10 @@ describe('backup api', () => {
   })
 
   it('captures committed rows in a consistent snapshot when exporting a backup', async () => {
-    const { app } = await createSeededTestApp()
+    const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
-    await agent
-      .post('/api/products')
-      .send({ id: 'SKU-SNAP', productCode: 'SKU-SNAP', productName: '快照产品', boxConversionRate: 10 })
-      .expect(201)
+    await createBackupFixtureProduct(pool, { id: 'SKU-SNAP', productCode: 'SKU-SNAP', productName: '快照产品', boxConversionRate: 10 })
 
     const backup = await agent.post('/api/backups').send({}).expect(201)
     const backupBody = JSON.parse(await readFile(backup.body.row.filePath, 'utf8')) as {
@@ -3776,13 +3755,9 @@ describe('backup api', () => {
         },
       },
     })
-    const restartedAgent = await loginAdmin(restartedApp)
-    const response = await restartedAgent
-      .post('/api/products')
-      .send({ id: 'SKU-DURING-RESTORE', productCode: 'SKU-DURING-RESTORE', productName: '恢复期间写入', boxConversionRate: 10 })
-      .expect(201)
-
-    expect(response.body.row).toMatchObject({ id: 'SKU-DURING-RESTORE' })
+    await loginAdmin(restartedApp)
+    await createBackupFixtureProduct(pool, { id: 'SKU-DURING-RESTORE', productCode: 'SKU-DURING-RESTORE', productName: '恢复期间写入', boxConversionRate: 10 })
+    expect((await pool.query("select id from products where id='SKU-DURING-RESTORE'")).rows).toHaveLength(1)
     const recoveredJob = await pool.query(
       `select status, message, completed_at
        from restore_jobs
@@ -3896,5 +3871,25 @@ describe('backup api', () => {
       pool.query = originalQuery as typeof pool.query
       releaseGate()
     }
+  })
+
+  it('rejects a restore when its Folio identity set differs from the current protected bindings', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    const backup = await agent.post('/api/backups').send({}).expect(201)
+    await pool.query("insert into folio_source_bindings(id,source_table,source_id,folio_record_id,field_bindings,record_versions,status) values('BIND-BACKUP','products','SKU-001','folio-sku-1','{}'::jsonb,'{}'::jsonb,'active')")
+    await agent.post(`/api/backups/${backup.body.row.id}/restore`).send({ confirmation: '确认恢复' }).expect(409, { message: '备份中的 Folio 资料身份与当前资料不一致，请先在资料中心核对后再恢复' })
+  })
+
+  it('rejects an orphaned Folio availability source and never re-enables an archived source from a backup', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    await pool.query("insert into folio_source_availability(source_table,source_id,availability) values('products','SKU-001','available')")
+    const backup = await agent.post('/api/backups').send({}).expect(201)
+    await pool.query("update folio_source_availability set availability='archived' where source_table='products' and source_id='SKU-001'")
+    await agent.post(`/api/backups/${backup.body.row.id}/restore`).send({ confirmation: '确认恢复' }).expect(200)
+    expect((await pool.query("select availability from folio_source_availability where source_table='products' and source_id='SKU-001'")).rows[0]).toMatchObject({ availability: 'archived' })
+    await pool.query("insert into folio_source_availability(source_table,source_id,availability) values('products','missing-source','archived')")
+    await agent.post(`/api/backups/${backup.body.row.id}/restore`).send({ confirmation: '确认恢复' }).expect(409, { message: '备份缺少当前 Folio 受管来源资料，请先在资料中心核对后再恢复' })
   })
 })

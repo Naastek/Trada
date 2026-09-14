@@ -22,6 +22,16 @@ describe('Folio runtime', () => {
     expect(screen.getByText('已同步')).toBeInTheDocument()
     expect(screen.queryByText('synced')).not.toBeInTheDocument()
   })
+  it.each(['failed', 'unconfigured'])('reports saved center data and incomplete %s application sync separately', async (status) => {
+    window.history.replaceState(null, '', '/trada/folio/?view=groups&record=group-1')
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => String(url).includes('/bootstrap') ? json(boot) : init?.method === 'PUT' ? json({ record: { ...record, version: 2, fields: { ...record.fields, 集团名称: '已保存集团' } }, projection: { status, errors: status === 'failed' ? 1 : 0, conflicts: 0 } }) : json({ record }))
+    renderFolio()
+    await screen.findByRole('dialog', { name: '编辑往来集团' })
+    fireEvent.change(screen.getByLabelText('集团名称'), { target: { value: '已保存集团' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存资料' }))
+    expect(await screen.findByText('资料已保存，应用同步未完成，请查看同步状态。')).toBeInTheDocument()
+    expect(screen.getByLabelText('集团名称')).toHaveValue('已保存集团')
+  })
   it('filters the current catalog by name, abbreviation, or code', async () => {
     const searchableBoot = { ...boot, records: [{ ...record, fields: { ...record.fields, '简称': '华东' } }] }
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(searchableBoot) : json({ record }))
@@ -42,6 +52,26 @@ describe('Folio runtime', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '编辑往来集团' })).not.toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: '主体' }))
     await waitFor(() => expect(screen.getByRole('button', { name: '主体' })).toHaveAttribute('aria-current', 'page'))
+  })
+  it('opens the requested Folio category create form and clears the one-time action from the URL', async () => {
+    window.history.replaceState(null, '', '/trada/folio/?kind=products&action=create#new')
+    const productCatalog = { key: 'products', label: '产品', nameField: '产品名称', fields: [{ name: '产品名称', type: 'text', required: true }] }
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json({ ...boot, catalogs: [...boot.catalogs.filter((item) => item.key !== 'products'), productCatalog] }) : json({ record }))
+    renderFolio()
+    expect(await screen.findByRole('dialog', { name: '新建产品' })).toBeInTheDocument()
+    expect(window.location.search).toContain('view=products')
+    expect(window.location.search).not.toContain('action=create')
+    expect(window.location.hash).toBe('#new')
+  })
+  it('asks before moving a Feishu-deleted product out of available lists and shows its preserved SKU reference', async () => {
+    const product = { id: 'product-1', kind: 'products', code: 'PRD-001', fields: { 产品名称: '棕榈液油' }, version: 3, createdAt: '', updatedAt: '', syncStatus: 'missing', availability: 'available', readonlyFields: [] }
+    const sku = { id: 'sku-1', kind: 'skus', code: 'SKU-001', fields: { 所属产品: ['product-1'], 规格名称: '1 kg/箱' }, version: 2, createdAt: '', updatedAt: '', syncStatus: 'error', availability: 'available', readonlyFields: [] }
+    const missingBoot = { ...boot, records: [product, sku], sync: { ...boot.sync, lastRun: { status: 'failed', finishedAt: '', error: '产品规格：所属产品关联无效' }, counts: { ...boot.sync.counts, missing: 1, error: 1 }, missingRecords: [{ record: product, references: [{ id: sku.id, kind: sku.kind, code: sku.code, label: '1 kg/箱' }], sourceMappings: [{ sourceSystem: 'formdesk', sourceTable: 'products', sourceRecordId: 'product-source-1' }] }] } }
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(missingBoot) : String(url).includes('/sync/run') ? json(missingBoot.sync) : json({ record }))
+    renderFolio(); await screen.findByRole('button', { name: '同步' })
+    fireEvent.click(screen.getByRole('button', { name: '同步' }))
+    expect(await screen.findByRole('dialog', { name: '确认移出可用资料' })).toHaveTextContent('SKU-001 1 kg/箱')
+    expect(screen.getByRole('dialog', { name: '确认移出可用资料' })).toHaveTextContent('业务应用映射：1 条会继续保留。')
   })
   it('shows a real version-conflict response and sends the current version', async () => {
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => String(url).includes('/bootstrap') ? json(boot) : init?.method === 'PUT' ? json({ message: 'conflict' }, 409) : json({ record }))

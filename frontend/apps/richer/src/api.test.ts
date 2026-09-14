@@ -135,29 +135,7 @@ describe('Richer API adapter', () => {
     expect(fetch).toHaveBeenNthCalledWith(1, '/trada/richer/api/contract-links/link-1/other-costs', expect.objectContaining({ method: 'POST', headers: expect.any(Headers), body: JSON.stringify({ costType: 'freight', label: '8 月干线运费', currency: 'CNY', entryType: 'estimate', amount: '28000', occurredOn: '2026-08-05', idempotencyKey: 'estimate-1' }) }))
     expect(fetch).toHaveBeenNthCalledWith(2, '/trada/richer/api/other-costs/cost-1/reconcile', expect.objectContaining({ method: 'POST', headers: expect.any(Headers), body: JSON.stringify({ actualAmount: '26480', occurredOn: '2026-09-02', fileName: '运费对账单.pdf', mimeType: 'application/pdf', base64: 'YWJj', idempotencyKey: 'actual-1' }) }))
   })
-  it('creates customer groups as the business rollup identity', async () => {
-    const fetch = vi.fn(() => json({ customerGroup: { id: 'group-1', name: '华东客户集团' } }, 201)); vi.stubGlobal('fetch', fetch)
-    const { richerApi } = await import('./api')
-    await richerApi.createCustomerGroup({ name: '华东客户集团' })
-    expect(fetch).toHaveBeenCalledWith('/trada/richer/api/customer-groups', expect.objectContaining({ method: 'POST', body: JSON.stringify({ name: '华东客户集团' }) }))
-  })
-  it('deletes each editable master-data type through its guarded endpoint', async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>(() => Promise.resolve(new Response(null, { status: 204 }))); vi.stubGlobal('fetch', fetch)
-    const { richerApi } = await import('./api')
-    await richerApi.deleteCustomerGroup('group-1')
-    await richerApi.deleteParty('party-1')
-    await richerApi.deleteOwnEntity('entity-1')
-    await richerApi.deleteCategory('category-1')
-    await richerApi.deleteProduct('product-1')
-    expect(fetch.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
-      ['/trada/richer/api/customer-groups/group-1', 'DELETE'],
-      ['/trada/richer/api/parties/party-1', 'DELETE'],
-      ['/trada/richer/api/own-entities/entity-1', 'DELETE'],
-      ['/trada/richer/api/categories/category-1', 'DELETE'],
-      ['/trada/richer/api/products/product-1', 'DELETE'],
-    ])
-  })
-  it('uses the exact freight, settlement and base64 document contracts', async () => {
+it('uses the exact freight, settlement and base64 document contracts', async () => {
     const fetch = vi.fn((input: RequestInfo | URL) => {
       if (String(input).endsWith('/freight-orders')) return json({ freightOrder: { id: 'f-1' } }, 201)
       if (String(input).includes('/confirm')) return json({ settlementPeriod: { id: 's-1' } })

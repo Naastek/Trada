@@ -83,6 +83,11 @@ const optionalBackupTableSet = new Set<string>([
 const preserveExistingRowsWhenMissingBackupTableSet = new Set<string>([
   'product_units',
   'pending_product_specifications',
+  // Backups created before Folio consumer bindings did not own these records.
+  // Preserve current rows when restoring such a snapshot rather than deleting
+  // identity mappings or archive state.
+  'folio_source_bindings',
+  'folio_source_availability',
 ])
 const retiredParameterKeys = new Set<string>(RETIRED_PARAMETER_KEYS)
 
@@ -1227,6 +1232,7 @@ async function restoreBackup(
     }
     throw error
   }
+  const folioTables = ['folio_source_bindings', 'folio_source_availability'] as const
   let restoreRunJobId = ''
   return withRestoreRunLock(pool, async () => {
     let phase = 'maintenance'
@@ -1272,11 +1278,26 @@ async function restoreBackup(
 
       const calculation = await withRestoreBusinessTransaction(pool, async (client) => {
         phase = 'data_restore'
+        const incomingBindings = payload.tables.folio_source_bindings
+        const currentBindings = (await client.query<{ source_table: string; source_id: string; folio_record_id: string }>('select source_table,source_id,folio_record_id from folio_source_bindings order by source_table,source_id for update')).rows
+        const incomingIdentity = Array.isArray(incomingBindings) ? incomingBindings.map(row => `${row.source_table}\u0000${row.source_id}\u0000${row.folio_record_id}`).sort() : []
+        const currentIdentity = currentBindings.map(row => `${row.source_table}\u0000${row.source_id}\u0000${row.folio_record_id}`).sort()
+        if (incomingIdentity.join('\n') !== currentIdentity.join('\n')) throw new HttpError(409, '备份中的 Folio 资料身份与当前资料不一致，请先在资料中心核对后再恢复')
+        const retainedSources = (await client.query<{ source_table: string; source_id: string }>(
+          'select source_table,source_id from folio_source_bindings union select source_table,source_id from folio_source_availability',
+        )).rows
+        for (const binding of retainedSources) {
+          const sources = binding.source_table === 'products'
+            ? [...(payload.tables.products ?? []), ...(payload.tables.pending_product_specifications ?? [])]
+            : payload.tables[binding.source_table] ?? []
+          if (!sources.some(row => row.id === binding.source_id)) throw new HttpError(409, '备份缺少当前 Folio 受管来源资料，请先在资料中心核对后再恢复')
+        }
         const columnsByTable = await readBackupTableColumns(client)
         // Pending source confirmation receipts are tied to the state being
         // replaced and must not survive a restored business snapshot.
         await client.query('delete from feishu_inventory_source_previews')
         for (const table of [...backupTables].reverse()) {
+          if (folioTables.includes(table as typeof folioTables[number])) continue
           if (preserveExistingRowsWhenMissingBackupTableSet.has(table) && payload.tables[table] === undefined) {
             continue
           }
@@ -1287,6 +1308,7 @@ async function restoreBackup(
         // Preview records authorize only a pending import. They are intentionally
         // not business backup data and must not survive a restored data state.
         for (const table of backupTables) {
+          if (folioTables.includes(table as typeof folioTables[number])) continue
           const rows = payload.tables[table] ?? []
           for (const row of rows) {
             const normalizedRow = normalizeBackupRow(table, row)

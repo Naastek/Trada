@@ -5,19 +5,19 @@
 - Folio 独立 SQLite 保存共同资料、版本、来源映射、同步基线、任务与审计；沿用 Calculator 的 Node SQLite 运维模式，不访问其他应用数据库。
 - 日常资料类别：`groups` 往来集团、`entities` 主体、`products` 产品、`skus` 产品规格、`locations` 仓库资料。`memberships` 仅保留历史读取，不再维护或同步。集团角色、可选归属、联系人及生产切换要求见 [目录 v2](FOLIO_CATALOG_V2.md)。合同与参与方仍由 Richer 管理。
 - 业务字段使用飞书整理后的中文名称；后端 `catalog.ts` 是可维护字段与校验来源。编号由系统生成，关联值为 Folio 记录 ID 数组，附件值为 `{fileToken,name,size?,type?}` 数组。空值为 `null`，关联、多选、附件空值为 `[]`。来源说明不进入维护表单。
-- 记录返回 `{id,kind,code,fields,version,createdAt,updatedAt,syncStatus}`；后端保留飞书编号与记录映射，不以名称判定身份。
+- 记录返回 `{id,kind,code,fields,version,createdAt,updatedAt,syncStatus,availability}`；后端保留飞书编号与记录映射，不以名称判定身份。
 - `GET /api/bootstrap` 返回 `{actor:{authUserId,displayName,isPlatformAdmin,canEdit},catalogs,records,sync}`。catalog 为 `{key,label,nameField,fields:[{name,type,required?,options?,target?}]}`，type 为 `text|number|date|select|multiSelect|link|attachment`。
 - `POST /api/records/:kind` 接收 `{fields}`，`PUT /api/records/:kind/:id` 接收 `{fields,version}`，返回 `{record}`。更新是完整可维护字段提交，未知字段拒绝；乐观锁冲突返回 409。无硬删除；停用通过资料状态字段，引用影响须明确展示并由专门确认处理。
 - `GET /api/records/:kind/:id/impact` 返回 `{references:[{id,kind,code,label}]}`；停用更新需要 `confirmDeactivate:true`，不得抹去旧引用。
 - `GET /api/sync` 返回状态与冲突；`POST /api/sync/run` 触发任务，`POST /api/sync/conflicts/:id/resolve` 接收 `{version,choice:'local'|'external'}`。普通编辑不需要审批。
 - `POST /api/attachments` 上传原始文件字节，`x-file-name` 为 URL 编码文件名；返回 `{attachment}`。后端校验大小与允许文件类型，保存已验证附件归属；业务写入不得接受未知文件令牌。下载通过已鉴权的附件 API。
-- 初次开放仅平台管理员编辑；普通账号只有显式 Folio module grant 才可进入，默认只读。业务权限不继承 FormDesk、Stoka 或 Richer。
+- 有效 Folio module grant 的用户可以直接新增、编辑共同资料；未开通者不能进入。来源投影冲突管理仍仅平台管理员可操作。业务权限不继承 FormDesk、Stoka 或 Richer。
 - 用户会话接口只接受 PassAuth Cookie，服务调用使用 Folio 专属内部凭据及应用身份，不能以普通请求参数冒充操作者。
 - 飞书同步保存共同基线，逐字段三方合并；冲突与源缺失不覆盖双方。先完整读取分页，再判定缺失；不确定的创建不盲目重试。每次远端写回只提交本轮变化的业务字段，保留未纳入 Folio 的字段和原表。
 
 ## 来源应用与同步范围
 
-`GET /api/source?app=&table=&id=&kind=` 按稳定来源 ID 定位，返回资料和已绑定的 `managedFields`。同一原产品可分别关联产品与规格；不传 `kind` 时优先产品。原应用只锁定已绑定的共同字段，并提供 Folio 维护入口；客户权限、签章、产品品类、库存单位及历史单据等仍由所属应用管理。新建 Folio 资料会进入飞书同步；新增来源应用身份及字段绑定仍需核对和登记，不按同名自动归并或为所有应用自动建档。
+`GET /api/source?app=&table=&id=&kind=` 按稳定来源 ID 定位，返回资料和已绑定的 `managedFields`。同一原产品可分别关联产品与规格；不传 `kind` 时优先产品。原应用共同资料的新建、共同字段编辑和删除入口退役，并提供 Folio 维护入口；客户权限、签章、产品品类、库存单位及历史单据等仍由所属应用管理。新建 Folio 资料会进入飞书同步；新增来源应用身份及字段绑定仍需核对和登记，不按同名自动归并或为所有应用自动建档。
 
 受控投影通过三应用各自的 `GET/PUT /internal/folio/projections/:collection/:sourceId`，使用独立 `x-folio-service-token`。写入同时核验来源 ID、逐字段 Folio UUID、字段白名单和前值；来源先变化时保留冲突。FormDesk 仓库的两个当前名称字段作为同一显示值同步更新，不改历史草稿与单据。原应用只修改自身字段时保留省略的受管字段。
 
@@ -40,3 +40,19 @@ FormDesk 的可选文本使用空字符串存储。投影仅对已绑定的 `sho
 - 计量单位支持 kg/g/MT/mL/L，净重单位只支持 g/kg/MT。MT 为公吨。净重可保留不同但等重的单位表达；容量不默认密度。
 - 规格名称由服务端统一生成，客户端不能用自由文本覆盖。SKU 包装五字段作为一组处理双端冲突，并在事务中同时更新记录、基线和审计；Stoka 已使用 SKU 的锁定对本地、同步及冲突裁决均生效。
 - 数据库迁移及飞书切换步骤见后端 README 的 catalog v3 小节。迁移本身不授权改写来源业务规格，后续实际包装变化才通过原有 CAS 投影。
+
+## 共同资料写入口收口与应用选用
+
+共同资料在 Folio 新建与编辑；业务 App 的新增入口打开 `/trada/folio/?kind=<catalog-key>&action=create`。左侧资料页保留查询与查看，制单操作不跳转。应用专属的权限、别称、合同、签章、客户关系和业务分类继续由所属 App 管理。旧公开共同资料写 API 必须明确拒绝，不因记录缺少旧静态映射而重新允许本地创建或共同字段修改。
+
+新建共同资料不按名称与旧资料合并，也不替所有应用猜测业务角色。用户在业务 App 选择 Folio 稳定 ID，并填写本应用必需配置。选择新资料和登记都要求本应用写权限及同一 PassAuth 身份的 Folio grant；已登记资料的日常业务读取仍按原应用权限。
+
+消费者以独立令牌调用 `GET /internal/consumers/:app/catalog` 取得最小资料字段，以 `POST /internal/consumers/:app/bindings` 登记 source ID、共同字段绑定及记录版本；没有可写投影字段的 SKU 关联通过 `recordLinks` 单独登记，必须回读相同身份并核对所属产品。已被应用使用的 SKU 不得更换所属产品，需要调整时新增 SKU。配置由 `FOLIO_API_BASE_URL` 指向 Folio 后端，必须明确配置；不得把浏览器 origin 或用户输入当服务地址。消费者先在本地事务创建 pending 记录，Folio 回读消费者来源身份和值、复查中心版本后登记映射和基线，消费者核对登记回执后才激活。失败保留 pending，不能进入业务候选；同一稳定身份重试不得重复建档、重复激活或改写其他用户配置。
+
+飞书完整读取后发现旧记录缺失，只标记 missing；确认移除才将 availability 设为 archived，保留记录、修订、来源 ID 和引用。飞书同一记录 ID 恢复后可恢复 available，不用名称寻找替代。源读取失败或分页失败不能解释为删除。SKU 因飞书产品关联被清空而校验失败时保留原关联和错误，不伪造成功。
+
+应用投影通过 `PUT /internal/folio/projections/:collection/:sourceId/availability` 同步可选状态；必须验证独立服务身份、来源 ID 和完整字段绑定。归档或显式停用阻止新业务选择，历史存储不删除；恢复后按原权限重新可选。共同资料修改及确认归档后立即执行应用投影；另有独立于飞书连接的每分钟投影重试。跨应用写入不是分布式事务，投影失败期间来源仍可能持有旧状态，必须以应用投影结果判断传播是否完成。界面分别展示飞书同步与应用投影结果，不能用中心保存成功替代消费者成功。
+
+FormDesk 产品不再由管理员配置可见用户。每个用户维护自己的常用产品，制单默认常用并可切换全部；客户授权和主体权限不随此偏好改变。
+
+文案分类：新建、选用、常用、制单设置作为直接操作标签；同步错误、缺失确认及引用影响是当前状态/操作后果，在发生处显示；来源 ID、pending 和登记协议只记录于本契约，不作为业务界面教学。

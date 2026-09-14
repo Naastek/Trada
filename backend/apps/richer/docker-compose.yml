@@ -33,6 +33,7 @@ services:
       RICHER_DATABASE_USER: ${RICHER_DATABASE_USER:-richer_app}
       TRADA_INTERNAL_TOKEN: ${TRADA_INTERNAL_TOKEN:?TRADA_INTERNAL_TOKEN is required}
       FOLIO_SERVICE_TOKEN: ${FOLIO_SERVICE_TOKEN:-}
+      FOLIO_API_BASE_URL: ${FOLIO_API_BASE_URL:-}
       FOLIO_MANAGED_SOURCES_PATH: ${FOLIO_MANAGED_SOURCES_PATH:+/app/config/folio-managed-sources.json}
       PLATFORM_AUTH_MODE: required
       PLATFORM_AUTH_VERIFY_URL: http://host.docker.internal/internal/passauth/module-access

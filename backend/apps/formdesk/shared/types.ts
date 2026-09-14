@@ -32,6 +32,8 @@ export interface UserRecord {
   phone: string
   signatureImage?: string
   customerIds?: string[]
+  /** FormDesk-only selection preference. It never changes Folio product data or access. */
+  favoriteProductIds?: string[]
   createdAt: string
   updatedAt: string
 }
@@ -88,6 +90,22 @@ export interface ProductRecord {
   requiresContract: boolean
 }
 
+/** Fields FormDesk owns for making documents; shared product identity stays in Folio. */
+export interface ProductSettingsInput {
+  aliasName: string
+  unit: string
+  requiresContract: boolean
+}
+
+export interface CustomerSettingsInput {
+  pickupServiceCompanyId: string
+  deliveryServiceCompanyId: string
+}
+
+export interface WarehouseSettingsInput {
+  customerId: string
+}
+
 export type ContractType = 'upstream' | 'downstream' | 'general'
 
 export interface ContractRecord {
@@ -119,6 +137,8 @@ export interface MasterDataSet {
 }
 
 export type MasterDataResourceName = keyof MasterDataSet
+export type FolioManagedMasterDataResource = Exclude<MasterDataResourceName, 'contracts'>
+export type FolioAvailability = 'active' | 'archived'
 
 export interface CreateRecordInputMap {
   customers: Omit<CustomerRecord, 'id'>

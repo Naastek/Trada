@@ -1,22 +1,19 @@
 import { HelpTip } from '@trada/ui/surfaces'
 import { FolioSourceLink } from '../../components/FolioSourceLink'
-import { useFolioSource } from '../../components/useFolioSource'
+import { FolioBindingDialog } from '../../components/FolioBindingDialog'
+import { goToFolioCreate } from '../../components/folioNavigation'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Check, ChevronDown, ChevronUp, Edit3, GripVertical, Plus, Trash2 } from 'lucide-react'
+import { Check, ChevronDown, ChevronUp, GripVertical, Plus } from 'lucide-react'
 import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
-import { AppData, Customer, Product } from '../../types'
-import { deleteJson, patchJson, postJson, putJson } from '../../api/client'
+import { AppData, Product } from '../../types'
+import { putJson } from '../../api/client'
 import { activeProducts } from '../../utils/format'
 import {
   Button,
   Checkbox,
   CheckboxField,
-  Field,
   FormActions,
-  FormGrid,
-  FormSummary,
   Message,
-  Modal,
   Panel,
   Stack,
   TableActions,
@@ -26,11 +23,6 @@ import { useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState } from '@trada/ui/states'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import './customerCenter.css'
-
-type CustomerForm = {
-  id: string
-  customerName: string
-}
 
 type AcceptedProductDraft = {
   productId: string
@@ -90,19 +82,12 @@ function productFallback(productId: string): Product {
 const supplyPriorityHelp = '备选产品配置仅保留为参考。当前库存预测和缺口计算按各产品独立计算，不自动替代。'
 
 export function CustomerCenterPage({ data, reload, title = '客户中心', canManage = true }: { data: AppData; reload: () => Promise<void>; title?: string; canManage?: boolean }) {
-  const blankCustomer: CustomerForm = { id: '', customerName: '' }
   const [selectedCustomerId, setSelectedCustomerId] = useState(() => {
     const requestedCustomerId = readCustomerId()
     return data.customers.some((row) => row.id === requestedCustomerId) ? requestedCustomerId : data.customers[0]?.id ?? ''
   })
   const [activeSection, setActiveSection] = useState<CustomerSection>(() => readCustomerSection())
-  const [customerForm, setCustomerForm] = useState<CustomerForm>(blankCustomer)
-  const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null)
-  const customerFolio = useFolioSource('customers', editingCustomerId ?? '')
-  const customerFolioStatus = customerFolio.status
-  const customerNameReadOnly = Boolean(editingCustomerId) && (customerFolioStatus === 'mapped' ? customerFolio.managedFields.includes('customerName') : customerFolioStatus !== 'unknown')
-  const [showCustomerModal, setShowCustomerModal] = useState(false)
-  const [guidedProductDrafts, setGuidedProductDrafts] = useState<AcceptedProductDraft[]>([])
+  const [showCustomerBinding, setShowCustomerBinding] = useState(false)
   const [acceptedDrafts, setAcceptedDrafts] = useState<AcceptedProductDraft[]>([])
   const [draggedSubstitute, setDraggedSubstitute] = useState<{ productId: string; substituteProductId: string } | null>(null)
   const [message, setMessage] = useState('')
@@ -193,69 +178,6 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
   }, [data.customers, requestCustomerSelection])
-
-  function openCustomer(row?: Customer) {
-    if (!canManage) return
-    if (!row) {
-      setEditingCustomerId(null)
-      setCustomerForm(blankCustomer)
-      setGuidedProductDrafts(productOptions[0]
-        ? [{ productId: productOptions[0].id, substituteProductIds: [] }]
-        : [])
-      setShowCustomerModal(true)
-      return
-    }
-    setEditingCustomerId(row.id)
-    setCustomerForm({
-      id: row.id,
-      customerName: row.customer_name,
-    })
-    setShowCustomerModal(true)
-  }
-
-  async function saveCustomer(event: React.FormEvent) {
-    event.preventDefault()
-    if (!canManage) return
-    setMessage('')
-    try {
-      if (editingCustomerId) {
-        await patchJson(`/api/customers/${editingCustomerId}`, {
-          customerName: customerForm.customerName,
-        })
-      } else {
-        if (guidedProductDrafts.length === 0) throw new Error('请至少选择一个正在供应产品')
-        const acceptedProducts = acceptedProductsPayload(guidedProductDrafts)
-        await postJson('/api/customers/guided', {
-          customerName: customerForm.customerName,
-          acceptedProducts,
-        })
-      }
-      await reload()
-      setShowCustomerModal(false)
-      setMessage(editingCustomerId ? '客户已更新' : '客户已新增')
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : '保存失败')
-    }
-  }
-
-  async function deleteCustomer(row: Customer) {
-    if (!canManage) return
-    setMessage('')
-    const confirmed = await confirm({
-      title: '确认删除客户',
-      message: `确认彻底删除客户 ${row.customer_name}？已有计划或客户订单时会被系统拦截。`,
-      confirmLabel: '删除客户',
-    })
-    if (!confirmed) return
-    try {
-      await deleteJson(`/api/customers/${row.id}`)
-      await reload()
-      setSelectedCustomerId((prev) => (prev === row.id ? data.customers.find((item) => item.id !== row.id)?.id ?? '' : prev))
-      setMessage('客户已删除')
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : '删除失败')
-    }
-  }
 
   function sameFamilyProducts(productId: string) {
     const product = productById.get(productId)
@@ -508,26 +430,11 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
         { value: 'supply-products', label: '供应产品' },
         { value: 'priorities', label: '供应优先级' },
       ]}
-      actions={canManage ? <Button icon={<Plus size={15} aria-hidden="true" />} variant="primary" onClick={() => openCustomer()}>新增客户</Button> : undefined}
+      actions={canManage ? <TableActions><Button icon={<Plus size={15} aria-hidden="true" />} variant="primary" onClick={() => setShowCustomerBinding(true)}>配置业务资料</Button><TextAction onClick={() => goToFolioCreate('customers')}>去 Folio 新增</TextAction></TableActions> : undefined}
     >
       <Stack>
         <Message value={message} />
-        {canManage ? <Modal title={editingCustomerId ? '编辑客户' : '新增客户'} open={showCustomerModal} onClose={() => setShowCustomerModal(false)}>
-          <FormGrid onSubmit={(event) => void saveCustomer(event)}>
-            {editingCustomerId ? <div><FolioSourceLink table="customers" sourceId={editingCustomerId} status={customerFolioStatus} />{customerFolioStatus === 'loading' ? <span role="status">正在核对共同资料…</span> : null}</div> : null}
-            <Field label="客户名称" required readOnly={customerNameReadOnly} value={customerForm.customerName} onChange={(customerNameValue) => setCustomerForm({ ...customerForm, customerName: customerNameValue })} />
-            {!editingCustomerId ? (
-              <FormSummary>
-                <span>初始供应产品</span>
-                {renderProductPool(guidedProductDrafts, setGuidedProductDrafts)}
-              </FormSummary>
-            ) : null}
-            <FormActions>
-              <Button type="submit" variant="primary" disabled={customerNameReadOnly && !customerForm.customerName.trim()}>{editingCustomerId ? '保存客户' : '新增客户'}</Button>
-              <Button onClick={() => setShowCustomerModal(false)}>取消</Button>
-            </FormActions>
-          </FormGrid>
-        </Modal> : null}
+        <FolioBindingDialog sourceTable={showCustomerBinding ? 'customers' : null} open={showCustomerBinding} onClose={() => setShowCustomerBinding(false)} onSaved={reload} />
         {confirmDialog}
         <div className="customer-center-content">
           <div className="customer-center-toolbar">
@@ -552,9 +459,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
                 title={selectedCustomer.customer_name}
                 titleHint="当前客户的配置会保存在客户维度，不会影响其他客户。"
                 actions={canManage ? <TableActions>
-                  <FolioSourceLink table="customers" sourceId={selectedCustomer.id} />
-                  <TextAction icon={<Edit3 size={13} aria-hidden="true" />} onClick={() => openCustomer(selectedCustomer)}>编辑客户</TextAction>
-                  <TextAction danger icon={<Trash2 size={13} aria-hidden="true" />} onClick={() => void deleteCustomer(selectedCustomer)}>删除客户</TextAction>
+                  <FolioSourceLink table="customers" sourceId={selectedCustomer.id} label="在 Folio 管理" />
                 </TableActions> : undefined}
               >
                 <div className="customer-management-summary" aria-label={`${selectedCustomer.customer_name} 配置摘要`}>
@@ -582,7 +487,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
                   </Button>
                 </FormActions></div> : null}
               </Panel> : null}
-            </> : <EmptyState title="还没有客户" message="新增客户后，即可维护供应产品和备选顺序。" />}
+            </> : <EmptyState title="还没有客户" message="请在 Folio 新增资料，再返回配置供应产品和优先级。" />}
         </div>
       </Stack>
     </WorkspaceTabsPage>

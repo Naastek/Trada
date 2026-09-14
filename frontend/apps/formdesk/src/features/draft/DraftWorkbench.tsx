@@ -23,6 +23,7 @@ import { displayDate, sortContractsByAddedDateDesc, type DocumentSide, canAccess
 type FieldHighlight = false | 'required' | 'optional'
 
 type RecognitionMode = 'single' | 'multi'
+type ProductSelectionScope = 'favorites' | 'all'
 
 type DraftVehicleGroup = { key: string; lineIndexes: number[] }
 
@@ -575,6 +576,7 @@ export function DraftWorkbench({
   const [rawInputs, setRawInputs] = useState<string[]>(createEmptyRawInputs)
   const [vehicleRawInputs, setVehicleRawInputs] = useState<string[]>(createEmptyRawInputs)
   const [recognitionMode, setRecognitionMode] = useState<RecognitionMode>('single')
+  const [productSelectionScope, setProductSelectionScope] = useState<ProductSelectionScope>('favorites')
   const [isMultiLineMode, setIsMultiLineMode] = useState(false)
   const [expandedLineItems, setExpandedLineItems] = useState<Set<number>>(() => new Set([0]))
   const [unrecognizedItems, setUnrecognizedItems] = useState<string[]>([])
@@ -649,6 +651,14 @@ export function DraftWorkbench({
     : recognitionSlotGroups
   const upstreamContracts = filterContracts(bootstrap.masterData.contracts, 'upstream')
   const downstreamContracts = filterContracts(bootstrap.masterData.contracts, 'downstream')
+  const selectableProducts = useMemo(() => {
+    const favorites = new Set(bootstrap.currentUser.favoriteProductIds ?? [])
+    if (productSelectionScope === 'all' || favorites.size === 0) {
+      return bootstrap.masterData.products
+    }
+    const selected = new Set([draft.productId, ...draft.lineItems.map((item) => item.productId)])
+    return bootstrap.masterData.products.filter((product) => favorites.has(product.id) || selected.has(product.id))
+  }, [bootstrap.currentUser.favoriteProductIds, bootstrap.masterData.products, productSelectionScope, draft.productId, draft.lineItems])
   const selectedUpstreamCompany =
     bootstrap.masterData.upstreamCompanies.find((company) => company.name === draft.upstreamCompanyName) ??
     null
@@ -1743,9 +1753,12 @@ export function DraftWorkbench({
         <div className="panel-heading">
           <h2>产品和运输信息</h2>
         </div>
-        {recognitionMode === 'single' ? <div className="line-items__global-controls">
-          <SelectField ariaLabel="产品" disabled={isReadOnly} label="产品" options={bootstrap.masterData.products.map((product) => ({ value: product.id, label: getProductInternalName(product) }))} sortOptions={false} value={draft.productId} onChange={(value) => updateDraft('productId', value)} highlight={hasMissingField('产品')} />
-        </div> : null}
+        <div className="line-items__global-controls">
+          {recognitionMode === 'single' ? <SelectField ariaLabel="产品" disabled={isReadOnly} label="产品" options={selectableProducts.map((product) => ({ value: product.id, label: getProductInternalName(product) }))} sortOptions={false} value={draft.productId} onChange={(value) => updateDraft('productId', value)} highlight={hasMissingField('产品')} /> : null}
+          <Button disabled={isReadOnly} onClick={() => setProductSelectionScope((current) => current === 'favorites' ? 'all' : 'favorites')}>
+            {productSelectionScope === 'favorites' ? '显示全部产品' : '仅看常用产品'}
+          </Button>
+        </div>
         <div className="line-items">
           {vehicleGroups.map((group, vehicleOffset) => {
             const primaryIndex = group.lineIndexes[0] ?? 0
@@ -1791,7 +1804,7 @@ export function DraftWorkbench({
                         const item = draft.lineItems[lineIndex] ?? createEmptyLineItem()
                         return <div className="cargo-row" key={lineIndex}>
                           <strong>货物 {cargoIndex + 1}</strong>
-                          <ChoiceSelectControl ariaLabel={`第${vehicleIndex}车货物${cargoIndex + 1}产品`} label="产品" options={bootstrap.masterData.products.map((product) => ({ value: product.id, label: getProductInternalName(product) }))} rootClassName="choice-select line-item__choice-select" selectedValues={item.productId ? [item.productId] : []} onSelectedValuesChange={(values) => updateLineItem(lineIndex, 'productId', values[0] ?? '')} sortOptions={false} triggerClassName="choice-select-trigger line-item__choice-trigger" />
+                          <ChoiceSelectControl ariaLabel={`第${vehicleIndex}车货物${cargoIndex + 1}产品`} label="产品" options={selectableProducts.map((product) => ({ value: product.id, label: getProductInternalName(product) }))} rootClassName="choice-select line-item__choice-select" selectedValues={item.productId ? [item.productId] : []} onSelectedValuesChange={(values) => updateLineItem(lineIndex, 'productId', values[0] ?? '')} sortOptions={false} triggerClassName="choice-select-trigger line-item__choice-trigger" />
                           <input aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}提货件数`} placeholder="提货件数" readOnly={isReadOnly} value={item.pickupQuantity} onChange={(event) => updateLineItem(lineIndex, 'pickupQuantity', event.target.value)} />
                           <input aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}送货件数`} placeholder="送货件数" readOnly={isReadOnly} value={item.deliveryQuantity} onBlur={() => commitLineItem(lineIndex, 'deliveryQuantity')} onChange={(event) => updateLineItem(lineIndex, 'deliveryQuantity', event.target.value)} />
                           <input aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}提货吨数`} placeholder="提货吨数" readOnly={isReadOnly} value={item.pickupTonnage} onChange={(event) => updateLineItem(lineIndex, 'pickupTonnage', event.target.value)} />
