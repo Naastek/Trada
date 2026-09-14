@@ -28,6 +28,44 @@ function fakeClient(records: Partial<Record<RecordKind, ExternalRecord[]>> = {})
 }
 
 describe('Folio sync safety', () => {
+  it('recovers an entity with the native null empty-link cell without writing to Feishu', async () => {
+    const repository = createRepository(':memory:')
+    try {
+      const fields = normalizeFields('entities', { 全名: '合成独立主体', 所属集团: [], 资料状态: '使用中' })
+      const local = repository.upsertSyncRecord({ kind: 'entities', externalId: 'rec_entity_empty', fields, baseline: fields, actorAuthUserId: 'system:feishu' })
+      repository.markSyncStatus(local.id, { status: 'error', error: '飞书关联字段缺少记录编号' })
+      const client = fakeClient({ entities: [{ record_id: 'rec_entity_empty', fields: { ...fields, 所属集团: [{ record_ids: null, table_id: 'tbl_groups', text: null, text_arr: [], type: 'text' }] } }] })
+      const result = await createSyncService(repository, client).run('admin')
+      expect(result.lastRun?.status).toBe('succeeded')
+      expect(repository.getSyncRecord('entities', local.id)).toMatchObject({ syncStatus: 'synced', fields: { 所属集团: [] } })
+      expect(repository.getSyncBaseline(local.id)?.fields).toEqual(fields)
+      expect(client.updateRecord).not.toHaveBeenCalled()
+      expect(client.createRecord).not.toHaveBeenCalled()
+    } finally { repository.close() }
+  })
+
+  it.each([
+    { record_ids: null, text: '仍有关联文字', text_arr: [], type: 'text', table_id: 'tbl_groups' },
+    { record_ids: null, text: null, text_arr: ['仍有关联文字'], type: 'text', table_id: 'tbl_groups' },
+    { record_ids: 'rec_group_1', text: null, text_arr: [], type: 'text', table_id: 'tbl_groups' },
+    { record_ids: null, text: null, text_arr: [], type: 'unknown', table_id: 'tbl_groups' },
+    { record_ids: null, text: null, text_arr: [], type: 'text', table_id: 'tbl_groups', record_id: 'rec_group_1' },
+    { record_ids: null, text: null, text_arr: [], type: 'text', table_id: '' },
+  ])('retains the existing entity link when a cell lacks trustworthy IDs: %j', async (cell) => {
+    const repository = createRepository(':memory:')
+    try {
+      const group = repository.upsertSyncRecord({ kind: 'groups', externalId: 'rec_group_1', fields: groupFields('旧名'), baseline: groupFields('旧名'), actorAuthUserId: 'system:feishu' })
+      const fields = normalizeFields('entities', { 全名: '合成关联主体', 所属集团: [group.id], 资料状态: '使用中' })
+      const local = repository.upsertSyncRecord({ kind: 'entities', externalId: 'rec_entity_linked', fields, baseline: fields, actorAuthUserId: 'system:feishu' })
+      const client = fakeClient({ groups: [externalGroup('旧名')], entities: [{ record_id: 'rec_entity_linked', fields: { ...fields, 所属集团: [cell] } }] })
+      const result = await createSyncService(repository, client).run('admin')
+      expect(result.lastRun?.status).toBe('failed')
+      expect(repository.getSyncRecord('entities', local.id).fields.所属集团).toEqual([group.id])
+      expect(repository.getSyncBaseline(local.id)?.fields.所属集团).toEqual([group.id])
+      expect(client.updateRecord).not.toHaveBeenCalled()
+    } finally { repository.close() }
+  })
+
   it('keeps existing source mappings intact when a later table snapshot fails', async () => {
     const repository = createRepository(':memory:')
     try {

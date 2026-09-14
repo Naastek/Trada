@@ -33,10 +33,16 @@ function externalLinks(value: unknown): string[] {
   if (!Array.isArray(value)) throw new FeishuError('飞书关联字段格式已变化')
   const ids: string[] = []
   for (const part of value) {
+    const cell = object(part)
     if (typeof part === 'string') ids.push(part)
     else if (Array.isArray(object(part).record_ids)) {
       for (const id of object(part).record_ids as unknown[]) { if (typeof id !== 'string') throw new FeishuError('飞书关联编号无效'); ids.push(id) }
     } else if (typeof object(part).id === 'string') ids.push(object(part).id as string)
+    // Native empty links can include explicit null IDs and text. Only accept
+    // this exact empty shape; missing IDs alongside display text remain unsafe.
+    else if (cell.record_ids === null && cell.text === null && cell.type === 'text' && Array.isArray(cell.text_arr) && cell.text_arr.length === 0
+      && typeof cell.table_id === 'string' && cell.table_id.trim().length > 0
+      && Object.keys(cell).every((key) => ['record_ids', 'table_id', 'text', 'text_arr', 'type'].includes(key))) continue
     else if (!Object.hasOwn(object(part), 'record_ids') && object(part).type === 'text' && Array.isArray(object(part).text_arr) && (object(part).text_arr as unknown[]).length === 0) continue
     else throw new FeishuError('飞书关联字段缺少记录编号')
   }
