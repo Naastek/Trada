@@ -36,6 +36,8 @@ import { StokaFeishuPullStatus } from './components/StokaFeishuPullStatus'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import { IconButton } from '@trada/ui/controls'
 import { FloatingToolbar } from '@trada/ui/floating'
+import { SyncStatusBar } from '@trada/ui/syncStatus'
+import { DeletionNoticeCenter, type DeletionNoticeAdapter } from '@trada/ui/deletionNotices'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { notifySessionRevoked } from '@trada/ui/sessionGuard'
 import { SummaryPreferencesProvider } from '@trada/ui/dynamicSummary'
@@ -298,6 +300,12 @@ function StokaWorkspace({
   const { data, loading, loadError, planLoadError, reload, refreshSharedPlans } = useAppData({ user, ready: eventsReady })
   const [personalPlanActive, setPersonalPlanActive] = useState(false)
   const planPublication = usePlanPublication(user.id, eventsReady)
+  const deletionNoticeAdapter = useMemo<DeletionNoticeAdapter>(() => ({
+    load: (signal) => requestJson('/trada/folio/api/deletion-notices?app=stoka', { signal }),
+    markRead: (id) => requestJson(`/trada/folio/api/deletion-notices/${encodeURIComponent(id)}/read?app=stoka`, { method: 'POST', body: JSON.stringify({}) }),
+    restore: (id, version) => requestJson(`/trada/folio/api/deletions/${encodeURIComponent(id)}/restore`, { method: 'POST', body: JSON.stringify({ version }) }),
+    bindRestore: (id, version, externalId) => requestJson(`/trada/folio/api/deletions/${encodeURIComponent(id)}/restore-binding`, { method: 'POST', body: JSON.stringify({ version, externalId, confirmed: true }) }),
+  }), [])
   useEffect(() => {
     const handleSharedChange = () => setPersonalPlanActive(Boolean(getPlanViewToken()))
     const reset = (event: Event) => {
@@ -868,14 +876,15 @@ function StokaWorkspace({
         onExit={() => void exitPermissionDebug()}
         user={user}
       />
-      <FloatingToolbar className="stoka-plan-toolbar stoka-plan-toolbar--with-status" label="全局计划工具">
+      <FloatingToolbar bare className="stoka-plan-toolbar stoka-plan-toolbar--with-status" label="全局计划工具">
         {(
-          <div className="stoka-data-freshness" role="group" aria-label="数据时效">
+          <SyncStatusBar className="stoka-data-freshness" label="数据时效">
             {activeView === 'full_matrix' && workbenchSyncStatus ? workbenchSyncStatus : <StokaBackendReadStatus />}
             <StokaFeishuPullStatus key={user.id} user={user} />
-          </div>
+          </SyncStatusBar>
         )}
         <div className="stoka-plan-toolbar__actions">
+        <DeletionNoticeCenter identityKey={user.id} adapter={deletionNoticeAdapter} />
         {activeView !== 'plan_analysis' && (hasStokaPermission(user, 'entry.demands.read', [...CUSTOMER_OPERATION_ROLES]) || canAccessWorkbenchSubview('matrix', user)) ? (
           <PlanScenarioControl customers={data.customers} products={data.products} warehouses={data.warehouses}
             editorRequest={planEditorRequest}

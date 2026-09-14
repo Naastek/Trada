@@ -9,9 +9,11 @@ import { notifySessionRevoked,useIdleSessionGuard } from "@trada/ui/sessionGuard
 import { AppShell,MobileMenuLogoutAction } from "@trada/ui/shell"
 import { ErrorState,FullscreenState,LoadingState,SuccessState } from "@trada/ui/states"
 import { Page } from "@trada/ui/surfaces"
+import { FloatingToolbar } from "@trada/ui/floating"
+import { DeletionNoticeCenter, type DeletionNoticeAdapter } from "@trada/ui/deletionNotices"
 import { BarChart3,BookOpenCheck,Building2,FileText,Gauge,LogOut,Plus,RefreshCw,Settings,ShieldCheck } from "lucide-react"
 import { useCallback,useEffect,useMemo,useRef,useState } from "react"
-import { ApiError,RICHER_SESSION_EXPIRED_EVENT,richerApi,type Bootstrap,type TradeDeal } from "./api"
+import { ApiError,folioNoticeRequest,RICHER_SESSION_EXPIRED_EVENT,richerApi,type Bootstrap,type TradeDeal } from "./api"
 import { DeleteResolutionProvider } from "./DeleteResolution"
 import type { DeleteReference } from "./deletionPlan"
 import { inputDraftApi,type InputDraft } from "./inputDraftApi"
@@ -202,6 +204,12 @@ export default function App() {
     passAuthKeepAlive: richerApi.refreshPassAuthSession,
     sessionExpiredEventName: RICHER_SESSION_EXPIRED_EVENT,
   });
+  const deletionNoticeAdapter = useMemo<DeletionNoticeAdapter>(() => ({
+    load: (signal) => folioNoticeRequest('/deletion-notices?app=richer', { signal }),
+    markRead: (id) => folioNoticeRequest(`/deletion-notices/${encodeURIComponent(id)}/read?app=richer`, { method: 'POST', body: JSON.stringify({}) }),
+    restore: (id, version) => folioNoticeRequest(`/deletions/${encodeURIComponent(id)}/restore`, { method: 'POST', body: JSON.stringify({ version }) }),
+    bindRestore: (id, version, externalId) => folioNoticeRequest(`/deletions/${encodeURIComponent(id)}/restore-binding`, { method: 'POST', body: JSON.stringify({ version, externalId, confirmed: true }) }),
+  }), []);
   const initialViewApplied = useRef(false);
   const workflowReturnFocusRef = useRef<HTMLElement | null>(null);
   const load = useCallback(async () => {
@@ -500,6 +508,7 @@ export default function App() {
         </>
       }
     >
+      <FloatingToolbar bare label="资料变更通知"><DeletionNoticeCenter identityKey={boot.actor.authUserId} adapter={deletionNoticeAdapter} /></FloatingToolbar>
       <Page
         title={title}
         action={view === "settings" || (view === "business" && (boot.businessPortfoliosSupported || businessMapDealSelected)) ? undefined : (

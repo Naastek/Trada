@@ -1,0 +1,43 @@
+.trada-deletion-notice-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--color-border-medium);
+  border-radius: 7px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+}
+.trada-deletion-notice-trigger:hover { background: var(--color-brand-soft); color: var(--color-brand); }
+.trada-deletion-notice-trigger:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+.trada-deletion-notice-trigger__count {
+  position: absolute;
+  top: -6px;
+  right: -7px;
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--color-danger);
+  color: var(--color-surface);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+}
+.trada-deletion-notice-popover { display: grid; gap: 10px; }
+.trada-deletion-notice-popover__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.trada-deletion-notice-popover__header .secondary-button { min-height: 30px; }
+.trada-deletion-notice-popover > p { margin: 0; color: var(--color-text-secondary); }
+.trada-deletion-notice { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid var(--color-border); }
+.trada-deletion-notice[data-unread] { border-left: 3px solid var(--color-brand); padding-left: 8px; }
+.trada-deletion-notice__heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.trada-deletion-notice__heading > span { color: var(--color-text-secondary); font-size: 11px; }
+.trada-deletion-notice p { margin: 0; color: var(--color-text-secondary); }
+.trada-deletion-notice__record { color: var(--color-text) !important; font-weight: 600; }
+.trada-deletion-notice__actions { display: flex; align-items: center; gap: 8px; margin-top: 2px; color: var(--color-text-secondary); }
+.trada-deletion-notice__actions .secondary-button { min-height: 30px; }
+.trada-deletion-notice-error { margin: 0; color: var(--color-danger) !important; }

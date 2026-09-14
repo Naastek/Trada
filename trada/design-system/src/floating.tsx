@@ -274,7 +274,7 @@ export function FloatingPopover({ open: requestedOpen, onClose, anchorRef, ancho
 }
 
 /** Long-lived adapters: FormDesk draft actions and Stoka planning tools; no business state lives here. */
-export function FloatingToolbar({ label, children, className = '' }: { label: string; children: ReactNode; className?: string }) {
+export function FloatingToolbar({ label, children, className = '', bare = false, align = 'end' }: { label: string; children: ReactNode; className?: string; bare?: boolean; align?: 'start' | 'end' }) {
   const ref = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
     const bar = ref.current
@@ -286,7 +286,7 @@ export function FloatingToolbar({ label, children, className = '' }: { label: st
     observer?.observe(header)
     return () => observer?.disconnect()
   }, [])
-  return <div ref={ref} className={`trada-floating-toolbar ${className}`.trim()} role="group" aria-label={label}>{children}</div>
+  return <div ref={ref} className={`trada-floating-toolbar trada-floating-toolbar--${align}${bare ? ' trada-floating-toolbar--bare' : ''} ${className}`.trim()} role="group" aria-label={label}>{children}</div>
 }
 
 export function FloatingAction({ label, icon, active = false, className = '', ref, ...props }:

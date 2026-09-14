@@ -478,7 +478,8 @@ describe('App', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
-    expect(fetch).toHaveBeenCalledTimes(1)
+    const bootstrapCalls = vi.mocked(fetch).mock.calls.filter(([input]) => String(input).includes('/api/bootstrap'))
+    expect(bootstrapCalls).toHaveLength(1)
   })
 
   it('replaces cached bootstrap after the server sends a new payload', async () => {

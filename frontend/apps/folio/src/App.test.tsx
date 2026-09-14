@@ -63,15 +63,15 @@ describe('Folio runtime', () => {
     expect(window.location.search).not.toContain('action=create')
     expect(window.location.hash).toBe('#new')
   })
-  it('asks before moving a Feishu-deleted product out of available lists and shows its preserved SKU reference', async () => {
+  it('does not turn a Feishu-deleted product into an approval-style archive dialog', async () => {
     const product = { id: 'product-1', kind: 'products', code: 'PRD-001', fields: { 产品名称: '棕榈液油' }, version: 3, createdAt: '', updatedAt: '', syncStatus: 'missing', availability: 'available', readonlyFields: [] }
     const sku = { id: 'sku-1', kind: 'skus', code: 'SKU-001', fields: { 所属产品: ['product-1'], 规格名称: '1 kg/箱' }, version: 2, createdAt: '', updatedAt: '', syncStatus: 'error', availability: 'available', readonlyFields: [] }
     const missingBoot = { ...boot, records: [product, sku], sync: { ...boot.sync, lastRun: { status: 'failed', finishedAt: '', error: '产品规格：所属产品关联无效' }, counts: { ...boot.sync.counts, missing: 1, error: 1 }, missingRecords: [{ record: product, references: [{ id: sku.id, kind: sku.kind, code: sku.code, label: '1 kg/箱' }], sourceMappings: [{ sourceSystem: 'formdesk', sourceTable: 'products', sourceRecordId: 'product-source-1' }] }] } }
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(missingBoot) : String(url).includes('/sync/run') ? json(missingBoot.sync) : json({ record }))
     renderFolio(); await screen.findByRole('button', { name: '同步' })
     fireEvent.click(screen.getByRole('button', { name: '同步' }))
-    expect(await screen.findByRole('dialog', { name: '确认移出可用资料' })).toHaveTextContent('SKU-001 1 kg/箱')
-    expect(screen.getByRole('dialog', { name: '确认移出可用资料' })).toHaveTextContent('业务应用映射：1 条会继续保留。')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '确认移出可用资料' })).not.toBeInTheDocument())
+    expect(screen.getByText(/来源缺失 1/)).toBeInTheDocument()
   })
   it('shows a real version-conflict response and sends the current version', async () => {
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => String(url).includes('/bootstrap') ? json(boot) : init?.method === 'PUT' ? json({ message: 'conflict' }, 409) : json({ record }))
@@ -216,6 +216,40 @@ describe('Folio runtime', () => {
     renderFolio(); await screen.findByText('华东集团')
     fireEvent.click(screen.getByRole('button', { name: '同步' }))
     expect(await screen.findByText('同步失败：飞书连接失败')).toBeInTheDocument()
+  })
+  it('keeps failed Feishu sync separate from a successful application projection without displaying the failed job time', async () => {
+    const failed = { ...boot.sync, lastRun: { status: 'failed', finishedAt: '2026-09-13T01:42:00.000Z', error: '产品规格关联无效' } }
+    const projection = { configured: true, running: false, lastRun: { id: 'projection-1', status: 'succeeded', error: null, createdAt: '2026-09-13T01:41:00.000Z', finishedAt: '2026-09-13T01:42:00.000Z' }, conflicts: [] }
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => {
+      const path = String(url)
+      if (path.includes('/bootstrap')) return json({ ...boot, sync: { ...failed, projection } })
+      if (path.endsWith('/projection/conflicts')) return json({ conflicts: [] })
+      if (path.endsWith('/projection')) return json(projection)
+      return json({ record })
+    })
+    renderFolio()
+    const source = await screen.findByRole('button', { name: '飞书资料同步失败' })
+    expect(source).toHaveTextContent('失败')
+    expect(source).not.toHaveTextContent('2026-09-13')
+    expect(await screen.findByRole('button', { name: /应用资料更新最近成功/ })).toHaveTextContent('2026-09-13 09:42')
+  })
+  it.each([
+    ['succeeded', '应用资料更新最近成功', '2026-09-13 09:42'],
+    ['failed', '应用资料更新失败', '失败'],
+  ])('shows the bootstrap application-update summary to a non-admin after %s', async (status, label, value) => {
+    const projection = { configured: true, running: false, lastRun: { id: 'projection-1', status, error: status === 'failed' ? '资料更新冲突' : null, createdAt: '2026-09-13T01:41:00.000Z', finishedAt: '2026-09-13T01:42:00.000Z' }, conflicts: [] }
+    const nonAdminBoot = { ...boot, actor: { ...boot.actor, isPlatformAdmin: false }, sync: { ...boot.sync, projection } }
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(nonAdminBoot) : json({ record }))
+    renderFolio()
+    expect(await screen.findByRole('button', { name: new RegExp(label) })).toHaveTextContent(value)
+    expect(vi.mocked(fetch)).not.toHaveBeenCalledWith('/trada/folio/api/projection', expect.anything())
+    expect(vi.mocked(fetch)).not.toHaveBeenCalledWith('/trada/folio/api/projection/conflicts', expect.anything())
+  })
+  it('keeps the shared sync bar at the application workspace top rather than inside the page content', async () => {
+    renderFolio()
+    const bar = await screen.findByRole('group', { name: '同步状态' })
+    expect(bar.closest('.workspace')).toBeNull()
+    expect(bar.parentElement).toHaveClass('main-content')
   })
   it('refreshes synced records and assigned codes from bootstrap without changing the URL', async () => {
     const syncedRecord = { ...record, code: 'GRP-009', fields: { ...record.fields, '集团名称': '同步后集团' }, version: 2 }

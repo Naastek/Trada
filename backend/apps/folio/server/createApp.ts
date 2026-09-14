@@ -6,6 +6,7 @@ import { CATALOGS, isActiveRecordKind, isRecordKind, normalizeFields, type Attac
 import { HttpError } from './httpError.js'
 import type { ProjectionStatus, ResolveProjectionConflictInput, ResolveProjectionConflictResult } from './projectionService.js'
 import type { Repository } from './repository.js'
+import { createDeletionNoticeRoutes } from './deletionNoticeRoutes.js'
 
 const appDefinition = getTradaApp('folio')
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
@@ -17,9 +18,11 @@ export interface FolioSyncService {
   resolveUncertain?(recordId: string, version: number, externalId: string, actorAuthUserId: string): Promise<unknown>
   uploadAttachment?(input: { data: Buffer; name: string; type: string; actorAuthUserId: string }): Promise<AttachmentValue>
   downloadAttachment?(fileToken: string): Promise<{ data: Uint8Array; type: string; name: string }>
+  restoreDeletion?(id: string, version: number, actor: { authUserId: string; displayName: string }): Promise<unknown>
+  resolveUncertainDeletionRestore?(id: string, version: number, externalId: string, actor: { authUserId: string; displayName: string }): Promise<unknown>
 }
 export interface FolioProjectionService { run?(): Promise<unknown>; status(): ProjectionStatus; getManagedFields(sourceSystem: string, sourceTable: string, sourceRecordId: string): string[]; resolveConflict(input: ResolveProjectionConflictInput): Promise<ResolveProjectionConflictResult> }
-export interface CreateAppOptions extends AuthOptions { sync?: FolioSyncService; projection?: FolioProjectionService; consumerRouter?: express.Router }
+export interface CreateAppOptions extends AuthOptions { sync?: FolioSyncService; projection?: FolioProjectionService; consumerRouter?: express.Router; feishuEventRouter?: express.Router }
 function version(value: unknown, label = '版本号') { if (!Number.isInteger(value) || Number(value) < 1) throw new HttpError(400, `${label}无效`); return Number(value) }
 function kind(value: string) { if (!isRecordKind(value)) throw new HttpError(404, '资料类别不存在'); return value }
 function editableKind(value: string) { if (!isActiveRecordKind(value)) throw new HttpError(404, '资料类别不存在'); return value }
@@ -31,7 +34,14 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   const app = express(); app.disable('x-powered-by')
   app.get('/api/health', (_request, response) => response.json({ status: 'ok', app: appDefinition.key, runtimeEnabled: appDefinition.runtimeEnabled }))
   if (options.consumerRouter) app.use('/internal/consumers', options.consumerRouter)
+  if (options.feishuEventRouter) app.use('/api/integrations/feishu/events', options.feishuEventRouter)
   app.use('/api', express.json({ limit: '256kb' }))
+  app.use('/api', createDeletionNoticeRoutes({
+    list: (authUserId, appKey) => repository.listDeletionNotices(authUserId, appKey),
+    read: (id, authUserId, appKey) => repository.ackDeletionNotice(id, authUserId, appKey),
+    restore: options.sync?.restoreDeletion,
+    bindRestore: options.sync?.resolveUncertainDeletionRestore,
+  }, options))
   app.use('/api', async (request, _response, next) => { try { await attachActor(request as AuthenticatedRequest, options); next() } catch (error) { next(error) } })
   const propagateChanges = async () => {
     try { return await options.projection?.run?.() ?? { status: 'unconfigured', errors: 0, conflicts: 0 } }

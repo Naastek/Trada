@@ -36,4 +36,16 @@ describe('ComponentDemoPage', () => {
     await user.hover(screen.getByRole('button', { name: '查看提示' }))
     expect(screen.getByRole('tooltip', { name: '快捷工具提示' })).toHaveTextContent('可用 Tab 聚焦动作')
   })
+
+  it('demonstrates compact shared sync status without inventing a success time for a failure', async () => {
+    const user = userEvent.setup()
+    render(<ComponentDemoPage />)
+
+    expect(screen.getByRole('button', { name: '后端数据最近成功 15:42' })).toHaveTextContent('15:42')
+    const failed = screen.getByRole('button', { name: '飞书资料同步失败' })
+    expect(failed).toHaveTextContent('失败')
+    expect(failed).not.toHaveTextContent('15:42')
+    await user.click(failed)
+    expect(screen.getByRole('tooltip', { name: '飞书资料同步失败' })).toHaveTextContent('最近一次失败')
+  })
 })

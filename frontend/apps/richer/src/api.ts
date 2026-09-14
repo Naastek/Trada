@@ -116,6 +116,21 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   return response.json() as Promise<T>
 }
 
+/** Richer owns session handling while Folio owns the shared deletion-notice feed. */
+export async function folioNoticeRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers)
+  if (init.body && !headers.has('content-type')) headers.set('content-type', 'application/json')
+  const response = await fetch(`${TRADA_API_BASE_PATHS.folio}${path}`, { ...init, credentials: 'include', headers })
+  if (!response.ok) {
+    if (response.status === 401) notifySessionExpired()
+    const body = await response.json().catch(() => null)
+    const message = isRecord(body) && typeof body.message === 'string' ? body.message : `请求失败（${response.status}）`
+    throw new ApiError(message, response.status)
+  }
+  if (response.status === 204) return undefined as T
+  return response.json() as Promise<T>
+}
+
 function key(): string { return globalThis.crypto?.randomUUID?.() ?? `richer-${Date.now()}-${Math.random().toString(36).slice(2)}` }
 function idempotent(body: Record<string, unknown>, idempotencyKey = key()) { return { body: JSON.stringify({ ...body, idempotencyKey }), headers: { 'Idempotency-Key': idempotencyKey } } }
 

@@ -430,7 +430,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
         { value: 'supply-products', label: '供应产品' },
         { value: 'priorities', label: '供应优先级' },
       ]}
-      actions={canManage ? <TableActions><Button icon={<Plus size={15} aria-hidden="true" />} variant="primary" onClick={() => setShowCustomerBinding(true)}>配置业务资料</Button><TextAction onClick={() => goToFolioCreate('customers')}>去 Folio 新增</TextAction></TableActions> : undefined}
+      actions={canManage ? <TableActions><Button icon={<Plus size={15} aria-hidden="true" />} variant="primary" onClick={() => setShowCustomerBinding(true)}>配置业务资料</Button><Button onClick={() => goToFolioCreate('customers')}>去 Folio 新增</Button></TableActions> : undefined}
     >
       <Stack>
         <Message value={message} />

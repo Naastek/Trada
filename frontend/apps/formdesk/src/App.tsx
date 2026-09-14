@@ -5,6 +5,8 @@ import { appSwitchOptionsFor } from "@trada/ui/appSwitch"
 import { getAppReleaseVersion } from "@trada/shared/releaseVersions"
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from "@trada/shared/runtimeTopology"
 import { ContentRefreshTransition } from "@trada/ui/motion"
+import { FloatingToolbar } from "@trada/ui/floating"
+import { DeletionNoticeCenter, type DeletionNoticeAdapter } from "@trada/ui/deletionNotices"
 import { Button, IconButton } from "@trada/ui/controls"
 import { useConfirmDialog } from "@trada/ui/surfaces"
 import { ErrorState, FullscreenState, LoadingState } from "@trada/ui/states"
@@ -327,6 +329,12 @@ export default function App() {
   })
   const { confirm, confirmDialog } = useConfirmDialog()
   const sessionExpired = useSessionGuard(Boolean(bootstrap) && !needsLogin && !loggingOut)
+  const deletionNoticeAdapter = useMemo<DeletionNoticeAdapter>(() => ({
+    load: (signal) => requestJson('/trada/folio/api/deletion-notices?app=formdesk', { signal }),
+    markRead: (id) => requestJson(`/trada/folio/api/deletion-notices/${encodeURIComponent(id)}/read?app=formdesk`, { method: 'POST', body: JSON.stringify({}) }),
+    restore: (id, version) => requestJson(`/trada/folio/api/deletions/${encodeURIComponent(id)}/restore`, { method: 'POST', body: JSON.stringify({ version }) }),
+    bindRestore: (id, version, externalId) => requestJson(`/trada/folio/api/deletions/${encodeURIComponent(id)}/restore-binding`, { method: 'POST', body: JSON.stringify({ version, externalId, confirmed: true }) }),
+  }), [])
 
   function pushToast(text: string, tone: ToastTone = 'info') {
     dispatchFormDeskToast(text, tone)
@@ -660,6 +668,7 @@ export default function App() {
             permissionDebug={bootstrap.permissionDebug}
           />
         ) : null}
+        <FloatingToolbar bare label="资料变更通知"><DeletionNoticeCenter identityKey={bootstrap.currentUser.id} adapter={deletionNoticeAdapter} /></FloatingToolbar>
         <ContentRefreshTransition preserveScroll={false} transitionKey={activeView}>
           {activeView === 'draft' ? (
             <DraftWorkbench

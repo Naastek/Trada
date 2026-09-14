@@ -70,7 +70,7 @@ function MasterDataPage({ data, reload, section, canManage = true }: { data: App
     if (section === 'products') replaceSearchParams({ productId: selectedProductId || null, productFamily: activeProductFamily === 'all' ? null : activeProductFamily, productSection: null })
   }, [activeProductFamily, section, selectedProductId])
 
-  const actions = canManage ? <TableActions><Button icon={<Plus size={15} aria-hidden="true" />} variant="primary" onClick={() => setBindingTable(section)}>配置业务资料</Button><TextAction onClick={() => goToFolioCreate(section === 'products' ? 'products' : 'warehouses')}>去 Folio 新增</TextAction></TableActions> : undefined
+  const actions = canManage ? <TableActions><Button icon={<Plus size={15} aria-hidden="true" />} variant="primary" onClick={() => setBindingTable(section)}>配置业务资料</Button><Button onClick={() => goToFolioCreate(section === 'products' ? 'products' : 'warehouses')}>去 Folio 新增</Button></TableActions> : undefined
   const pageContent = <Stack>
     <FolioBindingDialog sourceTable={bindingTable} open={Boolean(bindingTable)} onClose={() => setBindingTable(null)} onSaved={reload} />
     <BusinessSettingsDialog target={businessSettingsTarget} open={Boolean(businessSettingsTarget)} onClose={() => setBusinessSettingsTarget(null)} onSaved={reload} />

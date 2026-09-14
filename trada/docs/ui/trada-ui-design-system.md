@@ -395,6 +395,8 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
     - **下拉内新增**：凡选项来自当前 App 可由用户维护的业务资料（例如客户、供应商、物流商、品名、品类、报销分类），下拉弹层底部必须通过共享 `createAction` 显示完整短句 `＋ 新增…`，并打开真实、可保存且有权限校验的新增流程。禁止把新增编码成伪选项值，禁止在字段外侧并排放置“＋”，保存成功后应刷新选项并自动选中新记录。
     - **不提供新增的边界**：固定枚举（状态、方向、币种、含税/不含税、系统角色）、筛选器、只读历史引用、权限目录、外部系统同步选项，以及当前用户无创建权限的数据源，不显示装饰性或不可用的“＋”。如果新增动作属于另一个 App，使用明确的导航动作，不在当前表单伪造本地新增。
   - `@trada/ui/workspaceTabs`：`WorkspaceTabsPage`（顶部吸顶工作区 Tab、横向溢出和键盘导航；URL 与业务生命周期由调用方负责）。
+- `@trada/ui/syncStatus`：`SyncStatusBar` / `SyncStatusReadout`（紧凑共享状态条、图标 + 调用方提供的状态/时间，悬停、聚焦或点击按需展示详情）及共享的真实彩色 `FeishuMark`。Stoka 的后端/飞书读取与 Folio 的飞书资料/应用投影是两个长期 adapter；共享的只是容器、呈现、焦点和披露行为，状态判断、时间来源、错误翻译、API 与权限仍由各应用持有。删除任一 adapter 不改动另一个调用方或共享组件。
+- `@trada/ui/deletionNotices`：`DeletionNoticeCenter` 是顶部非阻断资料变更入口。它只管理列表呈现、当前用户切换后的清空、焦点刷新和 30–60 秒轮询；调用方提供读取、已知晓和恢复回调，并自行保持 API、会话、权限和业务数据边界。打开通知不会自动标记已读，普通用户的“已知晓”不影响其他用户，恢复操作仅在调用方授权后显示并需二次确认。
   - `@trada/ui/layout`：`Stack`（`compact`）、`PageActions`、`RowActions`、`TableActions`、`ChipList` / `Chip`。
   - `@trada/ui/table`：`TableEmptyState`（保留表头时唯一的空数据表体表达）与 `DataTableColumnGroup`（普通运营表的列宽几何）；不承载业务行、查询、筛选、排序或权限。
   - `@trada/ui/surfaces`：`Page`（**所有应用页头和页面纵向节奏的唯一来源**，见下「页头单一来源与显示规则」）、`Section`（>=2 个相关面板的外部分组标题唯一模式）、`Panel` / `CollapsiblePanel`、`Modal` / `ModalActions` / `ConfirmDialog` / `useConfirmDialog`（通用确认/编辑弹窗一律走共享 Modal，禁止手写 dialog 或调用 `window.confirm`；只有浏览器同步离页/`beforeunload` 契约允许保留原生确认）。共享 Modal 负责初始聚焦、Tab 焦点约束、允许时 Escape 或点击弹窗外遮罩关闭，以及关闭后恢复触发点；隐藏关闭按钮的不可关闭状态默认同时禁用 Escape 与遮罩关闭。业务专用抽屉如 Seal PDF 工作区除外。

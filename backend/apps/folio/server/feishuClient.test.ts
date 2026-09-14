@@ -69,4 +69,34 @@ describe('Feishu client response safety', () => {
     const client = createFeishuClient(config, fetcher)
     await expect(client.createRecord('groups', { 集团名称: '合成集团' }, 'fixed-operation-id')).rejects.toMatchObject({ uncertain: true } satisfies Partial<FeishuError>)
   })
+
+  it('treats only Feishu RecordNotFound as an absent record', async () => {
+    const missingFetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(token())
+      .mockResolvedValueOnce(json({ code: 1254043, msg: 'record not found' }, 404))
+    await expect(createFeishuClient(config, missingFetcher).getRecordIfExists('groups', 'rec_missing')).resolves.toBeNull()
+
+    const forbiddenFetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(token())
+      .mockResolvedValueOnce(json({ code: 99991663, msg: 'forbidden' }, 403))
+    await expect(createFeishuClient(config, forbiddenFetcher).getRecordIfExists('groups', 'rec_forbidden')).rejects.toMatchObject({ code: 99991663 } satisfies Partial<FeishuError>)
+  })
+
+  it('uses tenant identity to resolve event operators and manages the configured Base subscription', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(token())
+      .mockResolvedValueOnce(json({ code: 0, data: { users: [{ user_id: 'ou_synthetic', name: '测试用户' }] } }))
+      .mockResolvedValueOnce(json({ code: 0, data: {} }))
+      .mockResolvedValueOnce(json({ code: 0, data: { is_subscribe: true } }))
+    const client = createFeishuClient(config, fetcher)
+    await expect(client.resolveUserName({ openId: 'ou_synthetic', userId: 'u_synthetic', unionId: 'on_synthetic' })).resolves.toEqual({ openId: 'ou_synthetic', userId: 'u_synthetic', unionId: 'on_synthetic', name: '测试用户' })
+    await expect(client.subscribeDeletionEvents()).resolves.toBeUndefined()
+    await expect(client.getDeletionEventSubscriptionStatus()).resolves.toEqual({ subscribed: true })
+    expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual(expect.arrayContaining([
+      expect.stringContaining('/contact/v3/users/basic_batch?user_id_type=open_id'),
+      expect.stringContaining('/drive/v1/files/synthetic_base/subscribe?file_type=bitable'),
+      expect.stringContaining('/drive/v1/files/synthetic_base/get_subscribe?file_type=bitable'),
+    ]))
+    expect(fetcher.mock.calls[1]?.[1]).toMatchObject({ method: 'POST', body: JSON.stringify({ user_ids: ['ou_synthetic'] }) })
+  })
 })

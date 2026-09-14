@@ -20,7 +20,7 @@ describe('StokaFeishuPullStatus', () => {
   it.each(['partial', 'failed'])('does not present %s as a successful pull', async (lastSyncStatus) => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(response({ ...status, lastSyncStatus }))
     render(<StokaFeishuPullStatus user={user} />)
-    await waitFor(() => expect(screen.getByRole('status')).toHaveClass('stoka-feishu-pull-status--error'))
+    await waitFor(() => expect(screen.getByRole('button', { name: /飞书拉取/ })).toHaveAttribute('data-tone', 'danger'))
     expect(screen.getByRole('status')).not.toHaveTextContent('成功')
   })
   it('fails closed for malformed responses', async () => {

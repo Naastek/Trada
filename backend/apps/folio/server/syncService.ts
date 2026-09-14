@@ -93,6 +93,20 @@ function encodeFields(kind: RecordKind, fields: CatalogFields, repository: Repos
   for (const field of getCatalog(kind).fields) if (!only || only.has(field.name)) result[field.name] = encodeValue(field, fields[field.name], repository)
   return result
 }
+function verifyRestoreReadback(kind: ActiveRecordKind, readback: ExternalRecord, expected: CatalogFields, beforeFields: Record<string, unknown> | null, repository: Repository) {
+  const decoded = decodeExternalFields(kind, readback, repository)
+  if (!same(decoded, expected)) throw new FeishuError('恢复后的飞书资料与保留资料不一致，请核对后重试', true)
+  if (!beforeFields) return decoded
+  const managed = new Set([...getCatalog(kind).fields.map((field) => field.name), '编号'])
+  for (const [name, value] of Object.entries(beforeFields)) {
+    if (managed.has(name)) continue
+    // Unknown/extra columns are deliberately strict: the previous value must
+    // be present in the readback exactly as captured, otherwise a changed
+    // Feishu schema or a lossy restore would be reported as success.
+    if (!Object.hasOwn(readback.fields, name) || !same(readback.fields[name], value)) throw new FeishuError(`恢复后的飞书扩展字段“${name}”未保留，请核对后重试`, true)
+  }
+  return decoded
+}
 function code(record: ExternalRecord): string | null {
   const value = textCell(record.fields['编号']); return typeof value === 'string' && value ? value : null
 }
@@ -124,9 +138,13 @@ export function createSyncService(repository: Repository, client: FeishuClient |
   }
   async function reconcileRecord(kind: ActiveRecordKind, external: ExternalRecord) {
     if (!client) return
+    let local = repository.findRecordByExternalId(kind, external.record_id)
+    // A product confirmed as deleted makes a linked SKU unavailable. Feishu
+    // clears that required link; retain the historical Folio relation instead
+    // of turning a known dependency into a malformed-record sync failure.
+    if (kind === 'skus' && local && repository.isKnownDeletedSkuParent(local.id) && externalLinks(external.fields['所属产品']).length === 0) return
     const remote = decodeExternalFields(kind, external, repository)
     registerAttachments(remote)
-    let local = repository.findRecordByExternalId(kind, external.record_id)
     if (!local) { repository.upsertSyncRecord({ kind, externalId: external.record_id, code: code(external), fields: remote, baseline: remote, actorAuthUserId: SYSTEM_ACTOR }); return }
     const localId = local.id
     if (repository.listSyncConflicts().some((conflict) => conflict.recordId === localId)) return
@@ -224,6 +242,25 @@ export function createSyncService(repository: Repository, client: FeishuClient |
         snapshots.set(kind, records)
       }
       const failures: string[] = []
+      // A complete listing is only preliminary deletion evidence. Probe each
+      // absent stable ID: a permission or pagination anomaly must never be
+      // interpreted as a deletion.
+      const probe = (client as FeishuClient & { getRecordIfExists?: (kind: ActiveRecordKind, id: string) => Promise<ExternalRecord | null> }).getRecordIfExists
+      for (const kind of FOLIO_KINDS) {
+        const externalIds = new Set(snapshots.get(kind)!.map((record) => record.record_id))
+        for (const record of repository.listRecords().filter((item) => item.kind === kind)) {
+          const local = repository.getSyncRecord(kind, record.id)
+          if (!local.externalId || externalIds.has(local.externalId)) continue
+          const evidence = repository.recordExternalDeletionEvidence({ recordId: local.id, externalId: local.externalId })
+          if (!probe) { failures.push('飞书删除逐条复核能力尚未配置') ; continue }
+          const checked = await probe(kind, local.externalId)
+          if (checked === null) repository.confirmExternalDeletionEvidence(evidence.id)
+          else {
+            repository.dismissExternalDeletionEvidence(local.id, local.externalId)
+            failures.push(`${getCatalog(kind).label}：完整快照未包含仍可读取的飞书记录`)
+          }
+        }
+      }
       for (const kind of FOLIO_KINDS) {
         const hasUncertain = repository.listRecords().some((record) => record.kind === kind && record.syncStatus === 'uncertain')
         candidates.set(kind, [])
@@ -241,11 +278,9 @@ export function createSyncService(repository: Repository, client: FeishuClient |
             failures.push(`${getCatalog(kind).label}：${message}`)
           }
         }
-        const externalIds = new Set(snapshots.get(kind)!.map((record) => record.record_id))
         for (const record of repository.listRecords().filter((item) => item.kind === kind)) {
           const local = repository.getSyncRecord(kind, record.id)
-          if (local.externalId && !externalIds.has(local.externalId)) repository.markSyncStatus(local.id, { status: 'missing', error: '飞书来源已缺失，资料与引用继续保留' })
-          else if (!local.externalId) {
+          if (!local.externalId && local.availability === 'available') {
             try { await createExternal(local) } catch (error) { failures.push(syncErrorMessage(error, '飞书新增失败，请重试')) }
           }
         }
@@ -278,6 +313,109 @@ export function createSyncService(repository: Repository, client: FeishuClient |
       repository.upsertSyncRecord({ id: record.id, kind: record.kind, externalId, code: code(external), fields, baseline: fields, expectedVersion: version, actorAuthUserId })
       candidates.set(record.kind, (candidates.get(record.kind) ?? []).filter((candidate) => candidate.externalId !== externalId))
       return status()
+    },
+    async restoreDeletion(id: string, version: number, actor: { authUserId: string; displayName: string }) {
+      if (!client) throw new HttpError(503, '飞书尚未配置')
+      if (inFlight) throw new HttpError(409, '同步正在运行，请完成后再恢复')
+      const restore = (async () => {
+        const claim = repository.beginDeletionRestore(id, version, actor)
+        const restoreVersion = claim.notice.version
+        let uncertainCreate = false
+        try {
+          if (!isActiveRecordKind(claim.record.kind)) throw new HttpError(409, '历史关系不能恢复到飞书')
+          const getRecordIfExists = (client as FeishuClient & { getRecordIfExists?: (kind: ActiveRecordKind, id: string) => Promise<ExternalRecord | null> }).getRecordIfExists
+          if (!getRecordIfExists) throw new HttpError(503, '飞书恢复逐条复核能力尚未配置')
+          let externalId = claim.restoredExternalId
+          if (!externalId) {
+            const restoredInPlace = await getRecordIfExists(claim.record.kind, claim.record.externalId!)
+            if (restoredInPlace) externalId = restoredInPlace.record_id
+            else {
+              const encoded = { ...(claim.externalFields ?? {}), ...encodeFields(claim.record.kind, claim.record.fields, repository) }
+              repository.markRestoreCreateStarted(id)
+              try { externalId = (await client.createRecord(claim.record.kind, encoded, claim.notice.id)).record_id }
+              catch (error) {
+                if (error instanceof FeishuError && error.uncertain) {
+                  uncertainCreate = true
+                  repository.markRestoreCreationUncertain(id, restoreVersion, '飞书恢复新增结果待核对，已停止重试以避免重复创建')
+                } else repository.clearRestoreCreateStarted(id)
+                throw error
+              }
+            }
+          }
+          if (!claim.restorationBound) repository.recordRestoreExternalReceipt(id, externalId)
+          const readback = await client.getRecord(claim.record.kind, externalId)
+          verifyRestoreReadback(claim.record.kind, readback, claim.record.fields, claim.externalFields, repository)
+          if (claim.record.kind === 'skus') verifySkuComputedCells(readback, claim.record.fields)
+          if (!claim.restorationBound) repository.bindRestoredExternal({ deletionId: id, recordId: claim.record.id, expectedRecordVersion: claim.record.version, externalId, code: code(readback), fields: claim.record.fields, actorAuthUserId: actor.authUserId })
+          for (const dependentId of claim.dependentRecordIds) {
+            const dependent = repository.getSyncRecord('skus', dependentId)
+            if (!dependent.externalId) throw new HttpError(409, '受影响规格缺少飞书记录，不能自动恢复')
+            // Read first and patch only the lost parent link. The stable Folio
+            // IDs stay unchanged; the newly created Feishu record gets a new ID.
+            const before = await client.getRecord('skus', dependent.externalId)
+            const currentLinks = externalLinks(before.fields['所属产品'])
+            const expectedLinks = encodeFields('skus', dependent.fields, repository, new Set(['所属产品']))['所属产品'] as string[]
+            if (currentLinks.length && !same(currentLinks, expectedLinks)) throw new HttpError(409, '规格所属产品已在飞书改为其他资料，不能覆盖')
+            if (!same(currentLinks, expectedLinks)) await client.updateRecord('skus', dependent.externalId, { 所属产品: expectedLinks })
+            const dependentReadback = await client.getRecord('skus', dependent.externalId)
+            const decoded = decodeExternalFields('skus', dependentReadback, repository)
+            if (!same(decoded['所属产品'], dependent.fields['所属产品'])) throw new FeishuError('规格所属产品恢复结果不一致，请核对后重试', true)
+            repository.restoreDependentRecord({ deletionId: id, recordId: dependent.id, expectedRecordVersion: dependent.version, actorAuthUserId: actor.authUserId })
+          }
+          if (!projection) throw new HttpError(503, '应用资料投影尚未配置，不能确认恢复完成')
+          const projected = await projection.run()
+          if (projected.status !== 'succeeded') throw new HttpError(503, '应用资料恢复尚未完成，请稍后重试')
+          return repository.finishDeletionRestore(id, restoreVersion, actor)
+        } catch (error) {
+          const message = syncErrorMessage(error, '恢复失败，请重试')
+          if (!uncertainCreate) try { repository.finishDeletionRestore(id, restoreVersion, actor, message) } catch { /* The original failure is more useful to the caller. */ }
+          throw error
+        }
+      })()
+      const running = restore.finally(() => { inFlight = null })
+      inFlight = running.then(() => status(), () => status())
+      return running
+    },
+    async resolveUncertainDeletionRestore(id: string, version: number, externalId: string, actor: { authUserId: string; displayName: string }) {
+      if (!client) throw new HttpError(503, '飞书尚未配置')
+      if (inFlight) throw new HttpError(409, '同步正在运行，请完成后再核对恢复结果')
+      const restore = (async () => {
+        const claim = repository.beginUncertainDeletionRestore(id, version, externalId, actor)
+        const restoreVersion = claim.notice.version
+        try {
+          if (!isActiveRecordKind(claim.record.kind)) throw new HttpError(409, '历史关系不能恢复到飞书')
+          const readback = await client.getRecord(claim.record.kind as ActiveRecordKind, externalId)
+          const occupied = repository.findRecordByExternalId(claim.record.kind, externalId)
+          if (occupied && occupied.id !== claim.record.id) throw new HttpError(409, '所选飞书记录已关联其他 Folio 资料，不能绑定')
+          verifyRestoreReadback(claim.record.kind, readback, claim.record.fields, claim.externalFields, repository)
+          repository.recordRestoreExternalReceipt(id, externalId)
+          repository.bindRestoredExternal({ deletionId: id, recordId: claim.record.id, expectedRecordVersion: claim.record.version, externalId, code: code(readback), fields: claim.record.fields, actorAuthUserId: actor.authUserId })
+          for (const dependentId of claim.dependentRecordIds) {
+            const dependent = repository.getSyncRecord('skus', dependentId)
+            if (!dependent.externalId) throw new HttpError(409, '受影响规格缺少飞书记录，不能自动恢复')
+            const before = await client.getRecord('skus', dependent.externalId)
+            const currentLinks = externalLinks(before.fields['所属产品'])
+            const expectedLinks = encodeFields('skus', dependent.fields, repository, new Set(['所属产品']))['所属产品'] as string[]
+            if (currentLinks.length && !same(currentLinks, expectedLinks)) throw new HttpError(409, '规格所属产品已在飞书改为其他资料，不能覆盖')
+            if (!same(currentLinks, expectedLinks)) await client.updateRecord('skus', dependent.externalId, { 所属产品: expectedLinks })
+            const dependentReadback = await client.getRecord('skus', dependent.externalId)
+            const decoded = decodeExternalFields('skus', dependentReadback, repository)
+            if (!same(decoded['所属产品'], dependent.fields['所属产品'])) throw new FeishuError('规格所属产品恢复结果不一致，请核对后重试', true)
+            repository.restoreDependentRecord({ deletionId: id, recordId: dependent.id, expectedRecordVersion: dependent.version, actorAuthUserId: actor.authUserId })
+          }
+          if (!projection) throw new HttpError(503, '应用资料投影尚未配置，不能确认恢复完成')
+          const projected = await projection.run()
+          if (projected.status !== 'succeeded') throw new HttpError(503, '应用资料恢复尚未完成，请稍后重试')
+          return repository.finishDeletionRestore(id, restoreVersion, actor)
+        } catch (error) {
+          const message = syncErrorMessage(error, '恢复核对失败，请重试')
+          try { repository.finishDeletionRestore(id, restoreVersion, actor, message) } catch { /* The original failure is more useful to the caller. */ }
+          throw error
+        }
+      })()
+      const running = restore.finally(() => { inFlight = null })
+      inFlight = running.then(() => status(), () => status())
+      return running
     },
     run(actorAuthUserId: string) {
       if (!inFlight) inFlight = execute(actorAuthUserId).finally(() => { inFlight = null })

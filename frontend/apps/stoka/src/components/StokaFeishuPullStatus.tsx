@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
+import { FeishuMark, SyncStatusReadout } from '@trada/ui/syncStatus'
 import { requestJson } from '../api/client'
 import { isFeishuBitablePublicStatus, type FeishuBitablePublicStatus } from '../feishuBitable'
 import { subscribeFeishuSyncStatus } from '../feishuSyncEvents'
@@ -7,7 +8,6 @@ import { useAutoDataSync } from '../hooks/useAutoDataSync'
 import { hasStokaPermission } from '../navigation'
 import type { User } from '../types'
 import { dataFreshnessTime } from './dataFreshnessTime'
-import { FeishuMark, FreshnessReadout } from './FreshnessReadout'
 
 export function StokaFeishuPullStatus({ user }: { user: User }) {
   const allowed = ['entry.demands.read', 'entry.outbound_registration.read', 'system.parameters.manage']
@@ -50,9 +50,9 @@ export function StokaFeishuPullStatus({ user }: { user: User }) {
     ? `${dataFreshnessTime(new Date(status.lastSyncAt))}${outcome === 'success' ? '' : ` · ${outcome === 'partial' ? '异常' : result}`}` : '—'
   const mock = allowed && status?.mode === 'mock' ? '（模拟）' : ''
   return (
-    <span className={`stoka-feishu-pull-status${failed ? ' stoka-feishu-pull-status--error' : ''}`} role="status" aria-label="飞书拉取状态">
-      <FreshnessReadout icon={<FeishuMark />} label={`${label}${mock}`} value={`${value}${mock}`}
-        description={`飞书：服务器记录的最近拉取时间与结果（北京时间）。${label}${mock}`} />
+    <span className="stoka-feishu-pull-status" role="status" aria-label="飞书拉取状态">
+      <SyncStatusReadout icon={<FeishuMark />} label={`${label}${mock}`} value={`${value}${mock}`} tone={failed ? 'danger' : 'default'}
+        detail={`飞书：服务器记录的最近拉取时间与结果（北京时间）。${label}${mock}`} />
       {error ? <button type="button" className="data-sync-status__retry" aria-label="重新读取飞书状态" onClick={() => void reload()}><RefreshCw size={14} aria-hidden="true" /></button> : null}
     </span>
   )

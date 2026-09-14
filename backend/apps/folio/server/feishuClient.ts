@@ -9,8 +9,10 @@ export interface FeishuConfig { appId: string; appSecret: string; appToken: stri
 export interface ExternalRecord { record_id: string; fields: Record<string, unknown>; last_modified_by?: { id?: string }; last_modified_time?: number }
 export interface ExternalField { field_id: string; field_name: string; type: number; property?: { multiple?: boolean } }
 export interface UploadedAttachment { fileToken: string; name: string; size: number; type: string }
+export interface FeishuOperatorId { openId?: string; userId?: string; unionId?: string }
+export interface ResolvedFeishuUser extends FeishuOperatorId { name: string | null }
 export class FeishuError extends Error {
-  constructor(message: string, readonly uncertain = false) { super(message); this.name = 'FeishuError' }
+  constructor(message: string, readonly uncertain = false, readonly code?: number) { super(message); this.name = 'FeishuError' }
 }
 
 function object(value: unknown): Record<string, unknown> {
@@ -20,6 +22,11 @@ function object(value: unknown): Record<string, unknown> {
 function identifier(value: unknown, prefix: string) {
   if (typeof value !== 'string' || !new RegExp(`^${prefix}[A-Za-z0-9_-]{3,120}$`).test(value)) throw new FeishuError('飞书连接配置不完整')
   return value
+}
+function optionalUserIdentifier(value: unknown) {
+  if (typeof value !== 'string') return ''
+  const trimmed = value.trim()
+  return /^[A-Za-z0-9_-]{3,160}$/.test(trimmed) ? trimmed : ''
 }
 export function loadFeishuConfig(env: NodeJS.ProcessEnv): FeishuConfig | null {
   if (env.NODE_ENV === 'production') {
@@ -63,11 +70,12 @@ export function createFeishuClient(config: FeishuConfig, fetcher: typeof fetch =
     if (!response.ok || body.code !== 0) {
       if (response.status === 401 || body.code === 99991663 || body.code === 99991664) { token = ''; expiresAt = 0 }
       // Do not expose upstream messages: they can contain record contents or credentials.
-      throw new FeishuError(`飞书请求失败（${response.status}/${typeof body.code === 'number' ? body.code : '无有效响应'}）`, Boolean(writing && (response.status >= 500 || body.code === undefined)))
+      throw new FeishuError(`飞书请求失败（${response.status}/${typeof body.code === 'number' ? body.code : '无有效响应'}）`, Boolean(writing && (response.status >= 500 || body.code === undefined)), typeof body.code === 'number' ? body.code : undefined)
     }
     try { return object(body.data) } catch { throw new FeishuError(writing ? '飞书写入回执不完整，请核对结果' : '飞书读取回执不完整', Boolean(writing)) }
   }
   const tablePath = (kind: FeishuKind) => `bitable/v1/apps/${encodeURIComponent(config.appToken)}/tables/${encodeURIComponent(config.tables[kind].tableId)}`
+  const getRecord = async (kind: FeishuKind, id: string) => object((await request(`${tablePath(kind)}/records/${encodeURIComponent(id)}`)).record) as unknown as ExternalRecord
   async function listAll<T>(path: string): Promise<T[]> {
     const result: T[] = []; const seen = new Set<string>(); let page = ''
     for (let index = 0; index < 100; index++) {
@@ -84,7 +92,14 @@ export function createFeishuClient(config: FeishuConfig, fetcher: typeof fetch =
     config,
     listFields: (kind: FeishuKind) => listAll<ExternalField>(`${tablePath(kind)}/fields`),
     listRecords: (kind: FeishuKind) => listAll<ExternalRecord>(`${tablePath(kind)}/records`),
-    async getRecord(kind: FeishuKind, id: string) { return object((await request(`${tablePath(kind)}/records/${encodeURIComponent(id)}`)).record) as unknown as ExternalRecord },
+    getRecord,
+    async getRecordIfExists(kind: FeishuKind, id: string) {
+      try { return await getRecord(kind, id) }
+      catch (error) {
+        if (error instanceof FeishuError && error.code === 1254043) return null
+        throw error
+      }
+    },
     async createRecord(kind: FeishuKind, fields: Record<string, unknown>, operationId: string) {
       // Official SDK exposes client_token for this endpoint. Reuse the persisted UUID for one logical create.
       const result = await request(`${tablePath(kind)}/records?client_token=${encodeURIComponent(operationId)}`, { method: 'POST', body: JSON.stringify({ fields }) })
@@ -116,6 +131,47 @@ export function createFeishuClient(config: FeishuConfig, fetcher: typeof fetch =
       const reader = response.body?.getReader(); if (!reader) throw new FeishuError('附件内容为空')
       try { for (;;) { const part = await reader.read(); if (part.done) break; size += part.value.length; if (size > max) throw new FeishuError('附件超过下载大小上限'); chunks.push(part.value) } } finally { await reader.cancel() }
       return { data: Buffer.concat(chunks), type: response.headers.get('content-type') || 'application/octet-stream', name: '附件' }
+    },
+    /**
+     * Resolves only an ID supplied by a verified Feishu event.  The caller keeps
+     * the original IDs even when Contact permissions are absent or the user has
+     * since left the tenant.
+     */
+    async resolveUserName(operator: FeishuOperatorId): Promise<ResolvedFeishuUser> {
+      // `open_id` is app-scoped and is sufficient for the name-only endpoint;
+      // prefer it over tenant-wide user_id whenever Feishu provides both.
+      const candidates: Array<[keyof FeishuOperatorId, 'open_id' | 'user_id' | 'union_id']> = [['openId', 'open_id'], ['userId', 'user_id'], ['unionId', 'union_id']]
+      const candidate = candidates.find(([key]) => optionalUserIdentifier(operator[key]))
+      const ids: FeishuOperatorId = {
+        ...(optionalUserIdentifier(operator.openId) ? { openId: optionalUserIdentifier(operator.openId) } : {}),
+        ...(optionalUserIdentifier(operator.userId) ? { userId: optionalUserIdentifier(operator.userId) } : {}),
+        ...(optionalUserIdentifier(operator.unionId) ? { unionId: optionalUserIdentifier(operator.unionId) } : {}),
+      }
+      if (!candidate) return { ...ids, name: null }
+      const [key, userIdType] = candidate
+      try {
+        // BasicBatch is the name-only API. It avoids fetching email, phone,
+        // department, employment, or other Contact fields.
+        const data = await request(`contact/v3/users/basic_batch?user_id_type=${userIdType}`, { method: 'POST', body: JSON.stringify({ user_ids: [optionalUserIdentifier(operator[key])] }) })
+        if (!Array.isArray(data.users) || data.users.length !== 1) throw new Error('unexpected basic user result')
+        const user = object(data.users[0])
+        return {
+          ...ids,
+          name: typeof user.name === 'string' && user.name.trim() ? user.name.trim().slice(0, 200) : null,
+        }
+      } catch { return { ...ids, name: null } }
+    },
+    /**
+     * A file subscription only enables delivery for this Base.  The request URL
+     * and event type remain application-level settings in Feishu's console.
+     */
+    async subscribeDeletionEvents() {
+      await request(`drive/v1/files/${encodeURIComponent(config.appToken)}/subscribe?file_type=bitable`, { method: 'POST' })
+    },
+    async getDeletionEventSubscriptionStatus() {
+      const data = await request(`drive/v1/files/${encodeURIComponent(config.appToken)}/get_subscribe?file_type=bitable`)
+      if (typeof data.is_subscribe !== 'boolean') throw new FeishuError('飞书订阅状态回执不完整')
+      return { subscribed: data.is_subscribe }
     },
   }
 }

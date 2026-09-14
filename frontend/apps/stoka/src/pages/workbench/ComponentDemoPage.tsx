@@ -1,6 +1,7 @@
-import { CircleHelp, Download, Pencil, Plus, SlidersHorizontal, Trash2, Upload } from 'lucide-react'
+import { CircleHelp, Download, Pencil, Plus, Server, SlidersHorizontal, Trash2, Upload } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import { FloatingAction, FloatingPopover, FloatingToolbar } from '@trada/ui/floating'
+import { FeishuMark, SyncStatusBar, SyncStatusReadout } from '@trada/ui/syncStatus'
 import {
   Button,
   Checkbox,
@@ -180,6 +181,16 @@ export function ComponentDemoPage() {
           >
             可用 Tab 聚焦动作；菜单打开后可用方向键切换选项。
           </FloatingPopover>
+        </Panel>
+        <Panel title="同步状态" titleHint="只显示来源与真实状态或最近成功时间；详情在悬停、聚焦或点击后查看。">
+          <FloatingToolbar align="start" bare label="同步状态样例">
+            <SyncStatusBar label="同步状态样例">
+              <SyncStatusReadout icon={<Server aria-hidden="true" size={16} />} label="后端数据最近成功 15:42" value="15:42"
+                detail="后端数据：当前视角最近成功读取的时间（北京时间）。" />
+              <SyncStatusReadout icon={<FeishuMark />} label="飞书资料同步失败" value="失败" tone="danger"
+              detail="飞书资料同步最近一次失败，需在同步状态中核对原因。" />
+            </SyncStatusBar>
+          </FloatingToolbar>
         </Panel>
         <Panel title="表单脚手架" titleHint="FormGrid + FormSummary + FormActions 组合录入区">
           <FormGrid onSubmit={(event) => event.preventDefault()}>

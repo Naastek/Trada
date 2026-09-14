@@ -37,6 +37,14 @@
       "types": "./src/floating.tsx",
       "default": "./src/floating.tsx"
     },
+    "./syncStatus": {
+      "types": "./src/syncStatus.tsx",
+      "default": "./src/syncStatus.tsx"
+    },
+    "./deletionNotices": {
+      "types": "./src/deletionNotices.tsx",
+      "default": "./src/deletionNotices.tsx"
+    },
     "./appSwitch": {
       "types": "./src/appSwitch.ts",
       "default": "./src/appSwitch.ts"

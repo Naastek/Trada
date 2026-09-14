@@ -50,6 +50,37 @@ describe('Folio SQLite repository', () => {
     expect(repository.listSourceMappings()).toEqual(expect.arrayContaining([expect.objectContaining({ recordId: product.id })]))
     expect(repository.listRecordRevisions('products', product.id)[0]).toMatchObject({ source: 'feishu-missing-archive' })
   })
+  it('enriches deletion evidence, confirms it once, and keeps each user read state shared across affected apps', () => {
+    const fields = { 产品名称: '待恢复产品', 品牌: null, 资料状态: '使用中' }
+    const product = repository.upsertSyncRecord({ kind: 'products', externalId: 'rec-deleted', fields, baseline: fields, actorAuthUserId: 'system:feishu' })
+    repository.registerSourceMapping({ kind: 'products', sourceSystem: 'formdesk', sourceTable: 'products', sourceRecordId: 'fd-product', recordId: product.id, externalId: 'rec-deleted' })
+    repository.registerSourceMapping({ kind: 'products', sourceSystem: 'stoka', sourceTable: 'products', sourceRecordId: 'stoka-product', recordId: product.id, externalId: 'rec-deleted' })
+    const initial = repository.recordExternalDeletionEvidence({ recordId: product.id, externalId: 'rec-deleted' })
+    expect(repository.getRecord('products', product.id).availability).toBe('available')
+    expect(repository.listDeletionNotices('reader', 'folio')).toEqual([])
+    const enriched = repository.recordExternalDeletionEvidence({ recordId: product.id, externalId: 'rec-deleted', actorName: '飞书操作者', occurredAt: '2026-09-14T12:00:00.000Z', beforeFields: { 备注: '保留原值' } })
+    expect(enriched).toMatchObject({ id: initial.id, actorName: '飞书操作者', occurredAt: '2026-09-14T12:00:00.000Z' })
+    const confirmed = repository.confirmExternalDeletionEvidence(initial.id)
+    expect(repository.confirmExternalDeletionEvidence(initial.id)).toMatchObject({ id: initial.id })
+    expect(repository.getRecord('products', product.id)).toMatchObject({ availability: 'archived', syncStatus: 'missing' })
+    expect(repository.listDeletionNotices('reader', 'formdesk')).toEqual([expect.objectContaining({ id: initial.id, status: 'deleted', actorName: '飞书操作者' })])
+    repository.ackDeletionNotice(initial.id, 'reader', 'formdesk')
+    expect(repository.listDeletionNotices('reader', 'stoka')[0]).toMatchObject({ id: initial.id, readAt: expect.any(String) })
+    expect(() => repository.createRecord({ kind: 'skus', actorAuthUserId: 'admin', fields: { 所属产品: [product.id], 每包装净含量: 1, 计量单位: 'kg', 包装单位: '箱', 每包装净重: 1, 净重单位: 'kg', 资料状态: '使用中' } })).toThrow('关联目标已不可用')
+    expect(confirmed.affectedApps).toEqual(expect.arrayContaining(['folio', 'formdesk', 'stoka']))
+  })
+  it('turns an interrupted restoring event into a retryable failure after restart', () => {
+    const fields = { 产品名称: '重启恢复产品', 品牌: null, 资料状态: '使用中' }
+    const product = repository.upsertSyncRecord({ kind: 'products', externalId: 'rec-restart', fields, baseline: fields, actorAuthUserId: 'system:feishu' })
+    const event = repository.recordExternalDeletionEvidence({ recordId: product.id, externalId: 'rec-restart' })
+    const deleted = repository.confirmExternalDeletionEvidence(event.id)
+    repository.beginDeletionRestore(event.id, deleted.version, { authUserId: 'admin', displayName: '管理员' })
+    repository.markRestoreCreateStarted(event.id)
+    repository.close(); repository = createRepository(database)
+    const restarted = repository.listDeletionNotices('reader', 'folio').find((notice) => notice.id === event.id)!
+    expect(restarted).toMatchObject({ status: 'restore_failed', error: '恢复进程已重启，可安全继续恢复', needsRestoreBinding: true })
+    expect(() => repository.beginDeletionRestore(event.id, restarted.version, { authUserId: 'admin', displayName: '管理员' })).toThrow('待核对')
+  })
   it('locks Stoka-used SKU packaging facts for local and synchronization writes', () => {
     const product = repository.createRecord({ kind: 'products', actorAuthUserId: 'admin', fields: { '产品名称': 'Stoka 产品', '品牌': null, '资料状态': null } })
     const skuFields = { '所属产品': [product.id], '每包装净含量': 500, '计量单位': 'g', '包装单位': '箱', '每包装净重': 500, '净重单位': 'g', '资料状态': null }

@@ -1,6 +1,6 @@
 import { RefreshCw, Server } from 'lucide-react'
+import { SyncStatusReadout } from '@trada/ui/syncStatus'
 import { dataFreshnessTime } from './dataFreshnessTime'
-import { FreshnessReadout } from './FreshnessReadout'
 
 export function DataSyncStatus({
   loading,
@@ -34,9 +34,9 @@ export function DataSyncStatus({
       ].filter(Boolean).join(' ')}
       role="status"
     >
-      <FreshnessReadout icon={<span className="data-sync-status__icon">{loading ? <RefreshCw size={16} aria-hidden="true" /> : <Server size={16} aria-hidden="true" />}</span>} label={label}
+      <SyncStatusReadout icon={<span className="data-sync-status__icon">{loading ? <RefreshCw size={16} aria-hidden="true" /> : <Server size={16} aria-hidden="true" />}</span>} label={label} tone={failed ? 'danger' : 'default'}
         value={failed ? '失败' : lastSyncedAt ? dataFreshnessTime(lastSyncedAt) : loading ? '读取中' : '—'}
-        description={description ?? `后端数据：当前视角最近成功读取的时间（北京时间）。${label}`} />
+        detail={description ?? `后端数据：当前视角最近成功读取的时间（北京时间）。${label}`} />
       {failed && onRetry ? (
         <button
           aria-label="重新读取当前数据"

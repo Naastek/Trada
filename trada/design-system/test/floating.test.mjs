@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import test, { afterEach, beforeEach } from 'node:test'
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -6,6 +7,7 @@ import { JSDOM } from 'jsdom'
 import { tsImport } from 'tsx/esm/api'
 
 const { FloatingInteractionScope, FloatingPopover } = await tsImport('../src/floating.tsx', import.meta.url)
+const { SyncStatusReadout } = await tsImport('../src/syncStatus.tsx', import.meta.url)
 const { Modal } = await tsImport('../src/surfaces.tsx', import.meta.url)
 let dom, root, anchor, closeCount, reducedMotion
 const h = React.createElement
@@ -70,6 +72,22 @@ test('pointer open does not steal focus; keyboard open focuses content and Escap
   await key('Escape')
   assert.equal(closeCount, 1)
   assert.equal(document.activeElement, anchor.current)
+})
+
+test('sync readout preserves caller status and reveals its caller-owned detail on demand', async () => {
+  await act(async () => root.render(h(SyncStatusReadout, {
+    icon: h('span', null, 'Source'), label: 'Source failed', value: 'Failed', detail: 'Caller-owned failure detail',
+  })))
+  const trigger = document.querySelector('.trada-sync-status-readout')
+  assert.match(trigger.textContent, /Failed/)
+  assert.doesNotMatch(trigger.textContent, /Caller-owned failure detail/)
+  await act(async () => trigger.dispatchEvent(new window.Event('click', { bubbles: true })))
+  assert.equal(document.querySelector('[role="tooltip"]').textContent, 'Caller-owned failure detail')
+})
+
+test('sync readouts keep a touch-sized target on narrow or coarse-pointer screens', async () => {
+  const css = await readFile(new URL('../src/styles/floating.css', import.meta.url), 'utf8')
+  assert.match(css, /@media \(max-width: 1023px\), \(pointer: coarse\) \{\s*\.trada-floating-action, \.trada-sync-status-readout,[\s\S]*?\{ min-height: 44px; \}/)
 })
 
 test('dialog fields support Tab and menu navigation skips disabled items', async () => {

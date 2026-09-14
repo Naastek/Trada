@@ -32,7 +32,7 @@ describe('DataSyncStatus', () => {
     const at = new Date('2026-06-18T06:32:00Z')
     const props = { error: '', lastSyncedAt: at, onRetry: vi.fn() }
     const { rerender } = render(<DataSyncStatus {...props} loading={false} />)
-    const value = document.querySelector('.stoka-freshness-readout > span[aria-hidden="true"]')!
+    const value = document.querySelector('.trada-sync-status-readout > span[aria-hidden="true"]')!
     const text = value.textContent
     rerender(<DataSyncStatus {...props} loading />)
     expect(value.textContent).toBe(text)
