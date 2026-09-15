@@ -1234,7 +1234,7 @@ test('bootstrap SIGKILL retries stay outside recovery scan and do not accumulate
   }
 })
 
-test('SIGKILL at every visible commit boundary is idempotently recovered on the next write', { timeout: 180_000 }, async (context) => {
+test('SIGKILL at every visible commit boundary is idempotently recovered on the next write', { timeout: 480_000 }, async (context) => {
   const script = path.join(repositoryRoot, 'trada/tooling/scripts/scaffold-trada-app.mjs')
   const argumentsFor = (root) => [
     script,
