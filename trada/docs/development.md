@@ -135,7 +135,7 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)"
 当前 `.github/workflows/verify.yml` 的可信边界由实现和 `trada/tooling/scripts/github-actions.test.mjs` 共同锁定：
 
 - 只响应 `pull_request`；不响应 `push`、`workflow_dispatch` 或定时任务；当前没有夜间 `verify:full`；
-- 顶层权限只有 `contents: read`，`actions/checkout` 与 `actions/setup-node` 固定到完整 commit SHA，checkout 设置 `persist-credentials: false`；
+- 顶层权限只有 `contents: read`，`actions/checkout` 与 `actions/setup-node` 固定到完整 commit SHA，checkout 设置 `persist-credentials: false`，并检出 `github.event.pull_request.head.sha`，让前端构建从带中文说明的 PR 提交生成版本记录，而不是 GitHub 合成的合并提交；
 - 使用 Node.js `22.16.0` 和 `npm ci`，完整拉取历史后校验并使用 `github.event.pull_request.base.sha`；
 - job 运行在 GitHub 托管的 `ubuntu-latest` runner；PR 验证不连接生产服务器，也不要求生产服务器主动连接 GitHub；
 - `setup-node` 的 `cache: npm` 只复用 npm 依赖下载缓存，`npm ci` 和验证仍会执行；它不是 Turbo 式任务输出缓存，不会跳过 build、lint 或 test；

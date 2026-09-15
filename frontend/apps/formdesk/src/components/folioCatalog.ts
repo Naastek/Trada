@@ -1,0 +1,113 @@
+import { TRADA_DEPLOY_BASE_PATHS } from '@trada/shared/runtimeTopology'
+import type { MasterDataResourceName } from '../../shared/types'
+
+export type FolioViewResource = Exclude<MasterDataResourceName, 'contracts'>
+
+export type FolioCatalogRecord = {
+  id: string
+  kind: string
+  version: number
+  availability: 'available' | 'archived' | string
+  code?: string | null
+  fields: Record<string, unknown>
+}
+
+export type FolioCatalogBinding = {
+  folioRecordId: string
+  sourceRecordId: string
+}
+
+export type FolioCatalogPayload = {
+  records: FolioCatalogRecord[]
+  boundRecordIds: string[]
+  bindings?: FolioCatalogBinding[]
+}
+
+export const folioCreateKind: Record<FolioViewResource, 'groups' | 'entities' | 'products' | 'locations'> = {
+  customers: 'groups',
+  serviceCompanies: 'entities',
+  upstreamCompanies: 'entities',
+  products: 'products',
+  warehouses: 'locations',
+}
+
+export const folioViewLabels: Record<FolioViewResource, string> = {
+  customers: '客户',
+  serviceCompanies: '主体',
+  upstreamCompanies: '上游',
+  products: '产品',
+  warehouses: '仓库',
+}
+
+export function folioSourceTable(resource: FolioViewResource): string {
+  if (resource === 'serviceCompanies') return 'service_companies'
+  if (resource === 'upstreamCompanies') return 'upstream_companies'
+  return resource
+}
+
+export function folioOrigin(): string {
+  return import.meta.env.DEV ? (import.meta.env.VITE_FOLIO_WEB_ORIGIN || 'http://127.0.0.1:5173') : window.location.origin
+}
+
+export function folioWorkspaceHref(search: URLSearchParams): string {
+  return `${folioOrigin()}${TRADA_DEPLOY_BASE_PATHS.folio}?${search}`
+}
+
+export function folioFieldText(record: FolioCatalogRecord | undefined, name: string): string {
+  if (!record) return ''
+  return folioValueText(record.fields[name])
+}
+
+export function folioValueText(value: unknown): string {
+  if (Array.isArray(value)) {
+    return value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).join('、')
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+export function folioDisplay(value: unknown, fallback = ''): string {
+  return folioValueText(value) || fallback || '/'
+}
+
+export function folioCodeLabel(record: FolioCatalogRecord | undefined): string {
+  if (!record) return '/'
+  return record.code?.trim() || '待编号'
+}
+
+export function folioGroupName(records: FolioCatalogRecord[], ids: unknown): string {
+  if (!Array.isArray(ids) || ids.length === 0) return ''
+  const names = ids.map((id) => {
+    if (typeof id !== 'string') return ''
+    const group = records.find((record) => record.id === id && record.kind === 'groups')
+    return folioFieldText(group, '集团名称') || folioFieldText(group, '简称')
+  }).filter(Boolean)
+  return names.join('、')
+}
+
+export function folioRecordForLocalId(
+  catalog: FolioCatalogPayload | null,
+  localId: string,
+  kind: string,
+): FolioCatalogRecord | undefined {
+  if (!catalog) return undefined
+  const binding = catalog.bindings?.find((item) => item.sourceRecordId === localId)
+  if (binding) {
+    return catalog.records.find((record) => record.id === binding.folioRecordId)
+  }
+  return catalog.records.find((record) => record.id === localId && record.kind === kind)
+}
+
+export function emptyFolioCatalog(): FolioCatalogPayload {
+  return { records: [], boundRecordIds: [], bindings: [] }
+}
+
+export function parseFolioCatalog(value: unknown): FolioCatalogPayload {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return emptyFolioCatalog()
+  const payload = value as Partial<FolioCatalogPayload>
+  return {
+    records: Array.isArray(payload.records) ? payload.records : [],
+    boundRecordIds: Array.isArray(payload.boundRecordIds) ? payload.boundRecordIds : [],
+    bindings: Array.isArray(payload.bindings) ? payload.bindings : [],
+  }
+}

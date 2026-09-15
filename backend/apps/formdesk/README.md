@@ -4,7 +4,7 @@ FormDesk API owns FormDesk server runtime, SQLite access, PDF rendering, module 
 
 PassAuth platform administrators always receive the effective FormDesk `admin` role and full FormDesk permissions. Local profile roles and overrides remain authoritative only for ordinary accounts.
 
-Customers, subjects, upstream companies, products and warehouses are Folio-managed common records. FormDesk accepts them only through the Folio consumer binding flow, preserves the local source ID for existing business references, and retires the old common-record create/update/delete API. Customer default subjects, product alias/unit/contract requirement, warehouse customer assignment, contracts, signing assets and customer permissions remain FormDesk business data. Product visibility assignments are retired: product favourites are stored per FormDesk user and never restrict another user's selectable products.
+Customers, subjects, upstream companies, products and warehouses are Folio-managed common records. FormDesk creates them through a local modal that writes Folio records, then registers the consumer binding and preserves the local source ID for existing business references. Customer default subjects, product alias/unit/contract requirement, warehouse customer assignment, contracts, signing assets and customer permissions remain FormDesk business data. Product visibility assignments are retired: product favourites are stored per FormDesk user and never restrict another user's selectable products.
 
 ## Local Run
 

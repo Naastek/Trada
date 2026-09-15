@@ -41,8 +41,18 @@ export function createConsumerRoutes(repository: Repository, service: Registrati
   router.get('/:app/catalog', (request, response) => {
     const app = request.params.app as ConsumerApp
     // Only fields used by consumers are exposed. Attachments and unrelated credentials/documents never leave Folio.
-    const names = new Set(['集团名称', '简称', '往来角色', '全名', '主体用途', '所属集团', '税号', '产品名称', '品牌', '所属产品', '规格名称', '每包装净含量', '计量单位', '包装单位', '每包装净重', '净重单位', '仓库名称', '所在地区', '详细地址', '联系人', '联系电话', '资料状态'])
-    response.json({ records: repository.listRecords().filter(record => record.kind !== 'memberships').map(record => ({ id: record.id, kind: record.kind, version: record.version, availability: (record as { availability?: string }).availability ?? 'available', fields: Object.fromEntries(Object.entries(record.fields).filter(([name]) => names.has(name))) })), mappings: repository.listSourceMappings().filter(mapping => mapping.sourceSystem === app) })
+    const names = new Set(['集团名称', '集团类型', '简称', '往来角色', '全名', '主体用途', '所属集团', '税号', '登记地址', '产品名称', '品牌', '所属产品', '规格名称', '每包装净含量', '计量单位', '包装单位', '每包装净重', '净重单位', '仓库名称', '所在地区', '详细地址', '联系人', '联系电话', '资料状态'])
+    response.json({
+      records: repository.listRecords().filter((record) => record.kind !== 'memberships').map((record) => ({
+        id: record.id,
+        kind: record.kind,
+        code: record.code,
+        version: record.version,
+        availability: (record as { availability?: string }).availability ?? 'available',
+        fields: Object.fromEntries(Object.entries(record.fields).filter(([name]) => names.has(name))),
+      })),
+      mappings: repository.listSourceMappings().filter((mapping) => mapping.sourceSystem === app),
+    })
   })
   router.post('/:app/bindings', async (request, response, next) => {
     try {

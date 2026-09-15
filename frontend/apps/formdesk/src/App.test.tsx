@@ -317,6 +317,10 @@ describe('App', () => {
         return new Response(JSON.stringify({ message: '来源映射未建立' }), { status: 404 })
       }
 
+      if (url.includes('/api/folio-catalog')) {
+        return new Response(JSON.stringify({ records: [], boundRecordIds: [], bindings: [] }), { status: 200 })
+      }
+
       if (url.endsWith('/api/bootstrap')) {
         return new Response(JSON.stringify(bootstrap), { status: 200 })
       }
@@ -558,6 +562,25 @@ describe('App', () => {
     expect(sharedComponentStyles).toContain('animation: trada-motion-backdrop-enter var(--trada-motion-duration-panel)')
     expect(sharedComponentStyles).toContain('animation: trada-motion-dialog-enter var(--trada-motion-duration-panel)')
     expect(appStyles).not.toContain('.unrecognized-info-backdrop')
+  })
+
+  it('creates Folio master data in FormDesk and keeps the change-notice panel on shared tokens', () => {
+    const folioActions = readFileSync(resolve(__dirname, 'components/FolioMasterDataActions.tsx'), 'utf8')
+    const folioLink = readFileSync(resolve(__dirname, 'components/FolioSourceLink.tsx'), 'utf8')
+    const folioSurface = `${folioActions}\n${folioLink}\n${workspaceSource}`
+    expect(folioActions).toContain('createFolioRecord')
+    expect(folioActions).toContain('<Modal')
+    expect(folioSurface).not.toContain('选用 Folio')
+    expect(folioSurface).not.toContain('在 Folio 新建')
+    expect(folioSurface).not.toContain('制单设置')
+    expect(folioSurface).not.toMatch(/\/trada\/richer/)
+    expect(folioActions).not.toContain('/sync/run')
+    expect(folioLink).toContain('aria-label="在 Folio 打开"')
+    expect(folioLink).toContain('<FolioMark')
+    expect(appStyles).toContain('.trada-deletion-notice {')
+    expect(appStyles).toContain('border-radius: var(--radius)')
+    expect(appStyles).toContain('padding: var(--panel-gap)')
+    expect(appStyles).toContain('.trada-deletion-notice-popover { display: grid; gap: var(--panel-gap); }')
   })
 
   it('renders generic FormDesk action controls through shared control components', () => {
@@ -2068,14 +2091,20 @@ describe('App', () => {
     const { container } = render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
     await userEvent.click(screen.getByRole('button', { name: '产品' }))
-    expect(screen.getByRole('link', { name: '在 Folio 新建产品' })).toHaveAttribute('href', expect.stringContaining('/trada/folio/?kind=products&action=create'))
-    expect(screen.getByRole('button', { name: '选用 Folio 产品' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '新建产品' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '选用 Folio 产品' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '在 Folio 新建产品' })).not.toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '产品名称' })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: '我的常用' })).toBeInTheDocument()
     expect(screen.queryByRole('columnheader', { name: '可见用户' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /删除产品/ })).not.toBeInTheDocument()
     expect(container.querySelector('.settings-form-panel')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '新建产品' }))
+    expect(await screen.findByRole('dialog', { name: '新建产品' })).toBeInTheDocument()
+    expect(screen.getByLabelText('产品名称')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '合同' }))
     expect(screen.getByLabelText('合同编号')).toBeInTheDocument()
+    expect(vi.mocked(fetch).mock.calls.some((call) => String(call[0]).includes('/trada/richer'))).toBe(false)
   })
 
   it('defaults product selection to personal favourites and can show all products', async () => {
@@ -2172,7 +2201,11 @@ describe('App', () => {
     await screen.findByRole('heading', { name: '制单台' })
     await userEvent.click(screen.getByRole('button', { name: '客户' }))
     expect(screen.queryByRole('button', { name: '删除客户 塔斯汀餐饮管理有限公司' })).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '在 Folio 新建客户' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '新建客户' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '选用 Folio 客户' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '在 Folio 新建客户' })).not.toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '集团名称' })).toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: '在 Folio 打开' }).length).toBeGreaterThan(0)
   })
   it('uses the shared confirmation Modal and preserves signing assets when deletion fails', async () => {
     const fetchMock = vi.mocked(fetch)
@@ -2229,13 +2262,15 @@ describe('App', () => {
 
     const warehouseTable = container.querySelector('.settings-data-table--warehouses')
     expect(warehouseTable).toBeInTheDocument()
-    expect(warehouseTable?.querySelectorAll('col')).toHaveLength(6)
+    expect(warehouseTable?.querySelectorAll('col')).toHaveLength(10)
+    expect(screen.getByRole('columnheader', { name: '仓库名称' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '服务客户' })).toBeInTheDocument()
     expect(warehouseTable?.querySelector('.settings-data-table__col--phone')).toBeInTheDocument()
-    expect(screen.getByText('19306220816').closest('td')).toHaveClass('data-table__cell--nowrap')
+    const phoneCell = screen.getByText('19306220816').closest('td')
+    expect(phoneCell).toHaveClass('data-table__cell--nowrap')
+    expect(phoneCell).toHaveAttribute('data-label', '联系电话')
     expect(warehouseTable?.querySelector('.settings-data-table__col--actions')).toBeInTheDocument()
-    expect(screen.getByText('19306220816').closest('td')?.nextElementSibling).not.toHaveClass(
-      'data-table__cell--nowrap',
-    )
+    expect(container.querySelector('td[data-label="详细地址"]')).not.toHaveClass('data-table__cell--nowrap')
 
     expect(warehouseTable?.parentElement).toHaveClass('table-viewport', 'settings-table-viewport')
     expect(sharedComponentStyles).toMatch(/\.table-viewport\s*\{[^}]*overflow:\s*auto/s)
@@ -2245,7 +2280,7 @@ describe('App', () => {
     expect(appStyles).toContain('.data-table__cell--nowrap')
     expect(appStyles).toContain('word-break: keep-all')
     expect(appStyles).toContain('.settings-data-table--warehouses')
-    expect(appStyles).toContain('min-width: 980px')
+    expect(appStyles).toMatch(/\.settings-data-table--warehouses\s*\{[^}]*min-width:\s*1280px/s)
 
     await userEvent.click(screen.getByRole('button', { name: '账号' }))
 
@@ -2431,7 +2466,9 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: '签章设置' }))
     expect(screen.getByRole('checkbox', { name: '提货单使用主体用章' })).toBeChecked()
     await userEvent.click(screen.getByRole('button', { name: '主体' }))
-    expect(screen.getByRole('link', { name: '在 Folio 新建主体' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '新建主体' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '选用 Folio 主体' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '在 Folio 新建主体' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /编辑主体/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '用章图片上传区' })).not.toBeInTheDocument()
   })
@@ -2717,9 +2754,10 @@ describe('App', () => {
     await screen.findByRole('heading', { name: '制单台' })
     await userEvent.click(screen.getByRole('button', { name: '客户' }))
 
-    expect(screen.getByRole('columnheader', { name: '客户全称' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '集团名称' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '编号' })).toBeInTheDocument()
     const emptyCell = container.querySelector('.trada-table-empty-state__cell')
-    expect(emptyCell).toHaveAttribute('colspan', '6')
+    expect(emptyCell).toHaveAttribute('colspan', '10')
     expect(emptyCell).toHaveTextContent('暂无客户')
     expect(emptyCell).toHaveTextContent('新增客户后会显示在这里。')
   })
@@ -2757,7 +2795,7 @@ describe('App', () => {
     selectChoice(screen.getByLabelText('筛选客户'), 'customer-tastient')
     expect(screen.getByText('徐州')).toBeInTheDocument()
     expect(screen.queryByText('上海')).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: '编辑仓库制单设置 徐州' }))
+    await userEvent.click(screen.getByRole('button', { name: '编辑仓库自定义 徐州' }))
     const editor = screen.getByRole('region', { name: '编辑仓库 徐州' })
     selectChoice(within(editor).getByLabelText('服务客户'), 'customer-fresh')
     await userEvent.click(within(editor).getByRole('button', { name: '保存修改' }))
@@ -2767,12 +2805,68 @@ describe('App', () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
     await userEvent.click(screen.getByRole('button', { name: '仓库' }))
-    await userEvent.click(screen.getByRole('button', { name: '编辑仓库制单设置 徐州' }))
+    await userEvent.click(screen.getByRole('button', { name: '编辑仓库自定义 徐州' }))
     const editor = screen.getByRole('region', { name: '编辑仓库 徐州' })
     expect(within(editor).getByLabelText('服务客户')).toBeInTheDocument()
     expect(within(editor).queryByLabelText('收货电话')).not.toBeInTheDocument()
     expect(within(editor).queryByRole('link', { name: '共同资料' })).not.toBeInTheDocument()
   })
+
+  it('overlays Folio warehouse catalog fields after bind, including 编号 and 所属集团', async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/api/bootstrap')) {
+        return new Response(JSON.stringify(bootstrap), { status: 200 })
+      }
+      if (url.includes('/api/folio-catalog?resource=warehouses')) {
+        return new Response(JSON.stringify({
+          records: [
+            {
+              id: 'folio-loc-xuzhou',
+              kind: 'locations',
+              version: 1,
+              availability: 'available',
+              code: 'FL-000061',
+              fields: {
+                仓库名称: '徐州',
+                所属集团: ['folio-group-tastient'],
+                所在地区: '江苏徐州',
+                详细地址: '江苏省徐州市泉山区苏山街道二环北路西延线（万纬冷链物流园）',
+                联系人: '塔斯汀单证室',
+                联系电话: '19306220816',
+                资料状态: '使用中',
+              },
+            },
+            {
+              id: 'folio-group-tastient',
+              kind: 'groups',
+              version: 1,
+              availability: 'available',
+              code: 'G-0001',
+              fields: { 集团名称: '塔斯汀集团', 资料状态: '使用中' },
+            },
+          ],
+          boundRecordIds: ['folio-loc-xuzhou'],
+          bindings: [{ folioRecordId: 'folio-loc-xuzhou', sourceRecordId: 'warehouse-xuzhou' }],
+        }), { status: 200 })
+      }
+      if (url.startsWith('/trada/folio/api/source?')) {
+        return new Response(JSON.stringify({ message: '来源映射未建立' }), { status: 404 })
+      }
+      return new Response('{}', { status: 200 })
+    })
+
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('button', { name: '仓库' }))
+    expect(await screen.findByText('FL-000061')).toBeInTheDocument()
+    expect(screen.getByText('塔斯汀集团')).toBeInTheDocument()
+    expect(screen.getByText('江苏徐州')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '新建仓库' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '选用 Folio 仓库' })).not.toBeInTheDocument()
+    expect(vi.mocked(fetch).mock.calls.some((call) => String(call[0]).includes('/trada/richer'))).toBe(false)
+  })
+
   it('opens the warehouse page for non-admin users with their responsible customer selected by default', async () => {
     vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input)
