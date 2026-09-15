@@ -31,11 +31,23 @@ function fixture() {
 
 it('uses independent consumer credentials and never leaks attachment data in catalogs', async () => {
   const f = fixture()
+  f.repository.createRecord({
+    kind: 'entities',
+    fields: normalizeFields('entities', { 全名: '合成主体', 登记地址: '上海' }),
+    actorAuthUserId: 'test',
+  })
   await request(f.app).get('/internal/consumers/formdesk/catalog').expect(401)
   await request(f.app).get('/internal/consumers/formdesk/catalog').set('x-folio-service-token', f.config.richer.token).expect(401)
   const result = await request(f.app).get('/internal/consumers/formdesk/catalog').set('x-folio-service-token', f.config.formdesk.token).expect(200)
-  expect(result.body.records).toEqual([expect.objectContaining({ id: f.record.id, availability: 'available' })])
+  expect(result.body.records).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: f.record.id, availability: 'available' }),
+  ]))
+  expect(result.body.records[0]).toHaveProperty('code')
   expect(result.body.records[0]).not.toHaveProperty('actorAuthUserId')
+  const entity = result.body.records.find((record: { kind: string }) => record.kind === 'entities')
+  expect(entity.fields).toMatchObject({ 全名: '合成主体', 登记地址: '上海' })
+  expect(entity.fields).not.toHaveProperty('营业执照')
+  expect(JSON.stringify(result.body)).not.toMatch(/营业执照|fileToken|secret-token/)
 })
 
 it('registers stable IDs only after consumer readback and supports retry without duplicate identities', async () => {

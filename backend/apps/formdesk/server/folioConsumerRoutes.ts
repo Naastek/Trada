@@ -4,84 +4,189 @@ import type { Repository } from './repository.js'
 import { HttpError } from './httpError.js'
 
 type Resource = FolioManagedMasterDataResource
-interface CenterRecord { id: string; kind: string; version: number; availability: string; fields: Record<string, unknown> }
+interface CenterRecord {
+  id: string
+  kind: string
+  version: number
+  availability: string
+  code: string | null
+  fields: Record<string, unknown>
+}
 interface Mapping { sourceSystem: string; sourceTable: string; sourceRecordId: string; recordId: string }
 interface Catalog { records: CenterRecord[]; mappings: Mapping[] }
-interface Options { baseUrl?: string; token?: string; fetcher?: typeof fetch; authorize(request: Request, resource: Resource, write: boolean): UserRecord | Promise<UserRecord> }
-const resourceKinds: Record<Resource, string> = { customers: 'entities', serviceCompanies: 'entities', upstreamCompanies: 'entities', products: 'products', warehouses: 'locations' }
+interface Options {
+  baseUrl?: string
+  token?: string
+  fetcher?: typeof fetch
+  authorize(request: Request, resource: Resource, write: boolean): UserRecord | Promise<UserRecord>
+}
+
+const resourceKinds: Record<Resource, string> = {
+  customers: 'groups',
+  serviceCompanies: 'entities',
+  upstreamCompanies: 'entities',
+  products: 'products',
+  warehouses: 'locations',
+}
 const canonicalFieldNames: Record<Resource, Record<string, string>> = {
-  customers: { name: '全名', shortName: '简称' },
+  customers: { name: '集团名称', shortName: '简称' },
   serviceCompanies: { name: '全名', shortName: '简称' },
   upstreamCompanies: { name: '全名', shortName: '简称' },
   products: { officialName: '产品名称', specification: '规格名称' },
   warehouses: { warehouseName: '仓库名称', receiverName: '联系人', receiverPhone: '联系电话', receiverAddress: '详细地址' },
 }
+
 export function folioFieldName(resource: Resource, field: string): string {
   const name = canonicalFieldNames[resource][field]
   if (!name) throw new HttpError(409, 'Folio 字段绑定不匹配')
   return name
 }
-const sourceTable = (resource: Resource) => resource === 'serviceCompanies' ? 'service_companies' : resource === 'upstreamCompanies' ? 'upstream_companies' : resource
-function resource(value: unknown): Resource { if (typeof value !== 'string' || !Object.hasOwn(resourceKinds, value)) throw new HttpError(404, '资料类型不存在'); return value as Resource }
-const plain = (value: unknown): Record<string, unknown> => { if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpError(400, '资料配置格式无效'); return value as Record<string, unknown> }
-function optionalText(value: unknown) { if (value === undefined || value === null) return ''; if (typeof value !== 'string' || value.length > 2000) throw new HttpError(400, '资料配置文本无效'); return value.trim() }
+
+const sourceTable = (resource: Resource) =>
+  resource === 'serviceCompanies' ? 'service_companies' : resource === 'upstreamCompanies' ? 'upstream_companies' : resource
+
+function resource(value: unknown): Resource {
+  if (typeof value !== 'string' || !Object.hasOwn(resourceKinds, value)) throw new HttpError(404, '资料类型不存在')
+  return value as Resource
+}
+
+const plain = (value: unknown): Record<string, unknown> => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpError(400, '资料配置格式无效')
+  return value as Record<string, unknown>
+}
+
+function optionalText(value: unknown) {
+  if (value === undefined || value === null) return ''
+  if (typeof value !== 'string' || value.length > 2000) throw new HttpError(400, '资料配置文本无效')
+  return value.trim()
+}
+
+function optionalCode(value: unknown): string | null {
+  if (value === undefined || value === null) return null
+  if (typeof value !== 'string') throw new HttpError(503, 'Folio 资料返回不完整')
+  const trimmed = value.trim()
+  return trimmed || null
+}
+
 function purposeMatches(type: Resource, record: CenterRecord) {
+  if (record.kind === 'groups') {
+    if (type !== 'customers') return true
+    const roles = record.fields['往来角色']
+    return Array.isArray(roles) && roles.includes('客户')
+  }
   if (record.kind !== 'entities') return true
   const uses = record.fields['主体用途']
   return Array.isArray(uses) && uses.includes(type === 'serviceCompanies' ? '我方主体' : '往来主体')
 }
 
+function includeInCatalog(type: Resource, record: CenterRecord) {
+  if (record.availability !== 'available') return false
+  if (record.kind === 'groups' && (type === 'serviceCompanies' || type === 'upstreamCompanies' || type === 'warehouses')) {
+    return record.fields['资料状态'] !== '停用'
+  }
+  if (type === 'products' && record.kind === 'skus') {
+    return record.fields['资料状态'] !== '停用'
+  }
+  return record.kind === resourceKinds[type] && purposeMatches(type, record) && record.fields['资料状态'] !== '停用'
+}
+
 export function createFolioConsumerRoutes(repository: Repository, options: Options) {
-  const router = Router(); const fetcher = options.fetcher ?? fetch
+  const router = Router()
+  const fetcher = options.fetcher ?? fetch
   async function call(path: string, body?: unknown) {
     if (!options.baseUrl || !options.token) throw new HttpError(503, 'Folio 资料连接尚未配置')
     let url: URL
     try { url = new URL(options.baseUrl) } catch { throw new HttpError(503, 'Folio 资料连接配置无效') }
-    if (url.username || url.password || url.search || url.hash || (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)))) throw new HttpError(503, 'Folio 资料连接配置无效')
+    if (url.username || url.password || url.search || url.hash || (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)))) {
+      throw new HttpError(503, 'Folio 资料连接配置无效')
+    }
     let response: Response
-    try { response = await fetcher(`${url.toString().replace(/\/$/, '')}/internal/consumers/formdesk/${path}`, { method: body ? 'POST' : 'GET', headers: { 'x-folio-service-token': options.token, ...(body ? { 'content-type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}), redirect: 'error', signal: AbortSignal.timeout(15000) }) }
-    catch { throw new HttpError(503, 'Folio 连接失败，请重试') }
+    try {
+      response = await fetcher(`${url.toString().replace(/\/$/, '')}/internal/consumers/formdesk/${path}`, {
+        method: body ? 'POST' : 'GET',
+        headers: { 'x-folio-service-token': options.token, ...(body ? { 'content-type': 'application/json' } : {}) },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+        redirect: 'error',
+        signal: AbortSignal.timeout(15000),
+      })
+    } catch {
+      throw new HttpError(503, 'Folio 连接失败，请重试')
+    }
     if (!response.ok) throw new HttpError(response.status === 409 ? 409 : 503, response.status === 409 ? '资料已变化，请刷新后重试' : 'Folio 资料核对失败，请重试')
     return response.json() as Promise<unknown>
   }
   async function catalog(): Promise<Catalog> {
     const value = plain(await call('catalog'))
     if (!Array.isArray(value.records) || !Array.isArray(value.mappings)) throw new HttpError(503, 'Folio 资料返回不完整')
-    const records = value.records.map(item => {
+    const records = value.records.map((item) => {
       const row = plain(item)
-      if (typeof row.id !== 'string' || typeof row.kind !== 'string' || !Number.isSafeInteger(row.version) || !['available', 'archived'].includes(String(row.availability))) throw new HttpError(503, 'Folio 资料返回不完整')
-      return { id: row.id, kind: row.kind, version: Number(row.version), availability: String(row.availability), fields: plain(row.fields) }
+      if (typeof row.id !== 'string' || typeof row.kind !== 'string' || !Number.isSafeInteger(row.version) || !['available', 'archived'].includes(String(row.availability))) {
+        throw new HttpError(503, 'Folio 资料返回不完整')
+      }
+      return {
+        id: row.id,
+        kind: row.kind,
+        version: Number(row.version),
+        availability: String(row.availability),
+        code: optionalCode(row.code),
+        fields: plain(row.fields),
+      }
     })
     return { records, mappings: value.mappings as Mapping[] }
   }
   router.get('/folio-catalog', async (request, response, next) => {
     try {
-      const type = resource(request.query.resource); await options.authorize(request, type, true)
+      const type = resource(request.query.resource)
+      await options.authorize(request, type, false)
       const data = await catalog()
-      const existing = new Set(data.mappings.filter(item => item.sourceTable === sourceTable(type)).map(item => item.recordId))
-      response.json({ records: data.records.filter(item => (item.kind === resourceKinds[type] || type === 'products' && item.kind === 'skus') && purposeMatches(type, item) && item.availability === 'available' && item.fields['资料状态'] !== '停用'), boundRecordIds: [...existing] })
+      const mappings = data.mappings.filter((item) => item.sourceSystem === 'formdesk' && item.sourceTable === sourceTable(type))
+      response.json({
+        records: data.records.filter((item) => includeInCatalog(type, item)),
+        boundRecordIds: [...new Set(mappings.map((item) => item.recordId))],
+        bindings: mappings.map((item) => ({ folioRecordId: item.recordId, sourceRecordId: item.sourceRecordId })),
+      })
     } catch (error) { next(error) }
   })
   router.post('/folio-bindings/:resource', async (request, response, next) => {
     try {
-      const type = resource(request.params.resource); const user = await options.authorize(request, type, true)
+      const type = resource(request.params.resource)
+      const user = await options.authorize(request, type, true)
       const body = plain(request.body)
-      if (Object.keys(body).some(key => !['folioRecordId', 'skuId', 'recordVersion', 'skuVersion', 'settings'].includes(key))) throw new HttpError(400, '资料配置包含未知字段')
+      if (Object.keys(body).some((key) => !['folioRecordId', 'skuId', 'recordVersion', 'skuVersion', 'settings'].includes(key))) {
+        throw new HttpError(400, '资料配置包含未知字段')
+      }
       const data = await catalog()
-      const selected = data.records.find(item => item.id === body.folioRecordId && item.kind === resourceKinds[type])
-      if (!selected || !purposeMatches(type, selected) || selected.availability !== 'available' || selected.fields['资料状态'] === '停用') throw new HttpError(409, '请选择用途匹配的可用 Folio 资料')
+      const selected = data.records.find((item) => item.id === body.folioRecordId && item.kind === resourceKinds[type])
+      if (!selected || !purposeMatches(type, selected) || selected.availability !== 'available' || selected.fields['资料状态'] === '停用') {
+        throw new HttpError(409, '请选择用途匹配的可用 Folio 资料')
+      }
       if (body.recordVersion !== selected.version) throw new HttpError(409, '共同资料已变化，请刷新后重试')
       const settings = body.settings === undefined ? {} : plain(body.settings)
-      const settingsAllowed = type === 'products' ? ['aliasName', 'unit', 'requiresContract'] : type === 'customers' ? ['pickupServiceCompanyId', 'deliveryServiceCompanyId'] : type === 'warehouses' ? ['customerId'] : []
-      if (Object.keys(settings).some(key => !settingsAllowed.includes(key))) throw new HttpError(400, '请在 Folio 修改共同资料')
-      const fields: Record<string, string> = {}; const fieldBindings: Record<string, { recordId: string; fieldName: string }> = {}; const recordVersions: Record<string, number> = { [selected.id]: selected.version }
-      const bind = (name: string, record = selected) => { const fieldName = folioFieldName(type, name); fields[name] = optionalText(record.fields[fieldName]); fieldBindings[name] = { recordId: record.id, fieldName }; recordVersions[record.id] = record.version }
+      const settingsAllowed = type === 'products'
+        ? ['aliasName', 'unit', 'requiresContract']
+        : type === 'customers'
+          ? ['pickupServiceCompanyId', 'deliveryServiceCompanyId']
+          : type === 'warehouses'
+            ? ['customerId']
+            : []
+      if (Object.keys(settings).some((key) => !settingsAllowed.includes(key))) throw new HttpError(400, '请在 Folio 修改共同资料')
+      const fields: Record<string, string> = {}
+      const fieldBindings: Record<string, { recordId: string; fieldName: string }> = {}
+      const recordVersions: Record<string, number> = { [selected.id]: selected.version }
+      const bind = (name: string, record = selected) => {
+        const fieldName = folioFieldName(type, name)
+        fields[name] = optionalText(record.fields[fieldName])
+        fieldBindings[name] = { recordId: record.id, fieldName }
+        recordVersions[record.id] = record.version
+      }
       let payload: Record<string, unknown> = {}
       if (type === 'products') {
         bind('officialName')
         if (body.skuId !== undefined && body.skuId !== '') {
-          const sku = data.records.find(item => item.id === body.skuId && item.kind === 'skus')
-          if (!sku || sku.availability !== 'available' || sku.fields['资料状态'] === '停用' || sku.version !== body.skuVersion || !Array.isArray(sku.fields['所属产品']) || sku.fields['所属产品'].length !== 1 || sku.fields['所属产品'][0] !== selected.id) throw new HttpError(409, '产品规格已变化，请重新选择')
+          const sku = data.records.find((item) => item.id === body.skuId && item.kind === 'skus')
+          if (!sku || sku.availability !== 'available' || sku.fields['资料状态'] === '停用' || sku.version !== body.skuVersion || !Array.isArray(sku.fields['所属产品']) || sku.fields['所属产品'].length !== 1 || sku.fields['所属产品'][0] !== selected.id) {
+            throw new HttpError(409, '产品规格已变化，请重新选择')
+          }
           bind('specification', sku)
         }
         if (settings.requiresContract !== undefined && typeof settings.requiresContract !== 'boolean') throw new HttpError(400, '合同要求必须为布尔值')
@@ -89,7 +194,7 @@ export function createFolioConsumerRoutes(repository: Repository, options: Optio
       } else if (type === 'warehouses') {
         bind('warehouseName'); bind('receiverName'); bind('receiverPhone'); bind('receiverAddress')
         const customerId = optionalText(settings.customerId)
-        if (!repository.listRecords('customers', user).some(item => item.id === customerId)) throw new HttpError(403, '请选择有权限的服务客户')
+        if (!repository.listRecords('customers', user).some((item) => item.id === customerId)) throw new HttpError(403, '请选择有权限的服务客户')
         payload = { ...fields, destinationName: fields.warehouseName, customerId }
       } else {
         bind('name'); bind('shortName')
@@ -97,20 +202,22 @@ export function createFolioConsumerRoutes(repository: Repository, options: Optio
         if (type === 'customers') {
           for (const name of ['pickupServiceCompanyId', 'deliveryServiceCompanyId']) {
             const id = optionalText(settings[name])
-            if (id && !repository.listRecords('serviceCompanies', user).some(item => item.id === id)) throw new HttpError(403, '请选择有权限的制单主体')
+            if (id && !repository.listRecords('serviceCompanies', user).some((item) => item.id === id)) throw new HttpError(403, '请选择有权限的制单主体')
             payload[name] = id
           }
         }
       }
       const identity = type === 'products' && typeof body.skuId === 'string' && body.skuId ? body.skuId : selected.id
-      const mappings = data.mappings.filter(mapping => mapping.sourceSystem === 'formdesk' && mapping.sourceTable === sourceTable(type) && mapping.recordId === identity)
+      const mappings = data.mappings.filter((mapping) => mapping.sourceSystem === 'formdesk' && mapping.sourceTable === sourceTable(type) && mapping.recordId === identity)
       const localIdentity = repository.findFolioBindingSource(type, identity)
-      if (mappings.some(mapping => mapping.sourceRecordId !== localIdentity)) throw new HttpError(409, '该 Folio 资料已接入，请刷新后核对')
+      if (mappings.some((mapping) => mapping.sourceRecordId !== localIdentity)) throw new HttpError(409, '该 Folio 资料已接入，请刷新后核对')
       const provision = repository.provisionFolioRecord(type, identity, payload as unknown as CreateRecordInputMap[typeof type], Object.fromEntries(Object.entries(fieldBindings).map(([name, binding]) => [name, binding.recordId])), user)
       const receipt = plain(await call('bindings', { sourceTable: sourceTable(type), sourceRecordId: provision.record.id, fields, fieldBindings, recordVersions }))
-      if (receipt.registered !== true || receipt.sourceSystem !== 'formdesk' || receipt.sourceTable !== sourceTable(type) || receipt.sourceRecordId !== provision.record.id) throw new HttpError(503, 'Folio 资料登记结果待核对，请重试')
+      if (receipt.registered !== true || receipt.sourceSystem !== 'formdesk' || receipt.sourceTable !== sourceTable(type) || receipt.sourceRecordId !== provision.record.id) {
+        throw new HttpError(503, 'Folio 资料登记结果待核对，请重试')
+      }
       repository.activateFolioRecord(type, provision.record.id, user)
-      const visible = repository.listRecords(type, user).find(item => item.id === provision.record.id)
+      const visible = repository.listRecords(type, user).find((item) => item.id === provision.record.id)
       if (!visible) throw new HttpError(403, '资料已接入，请联系管理员开通使用权限')
       response.status(provision.created ? 201 : 200).json({ record: visible })
     } catch (error) { next(error) }

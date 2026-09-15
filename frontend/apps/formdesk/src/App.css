@@ -1659,8 +1659,31 @@ button {
   margin-left: 0;
 }
 
+.folio-source-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+}
+
+.folio-source-mark:hover,
+.folio-source-mark:focus-visible {
+  background: var(--color-brand-soft);
+}
+
+.folio-source-mark:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+.folio-source-mark svg {
+  display: block;
+}
+
 .settings-data-table--customers {
-  min-width: 1080px;
+  min-width: 1280px;
 }
 
 .customer-assignment-list {
@@ -1677,11 +1700,11 @@ button {
 
 .settings-data-table--serviceCompanies,
 .settings-data-table--upstreamCompanies {
-  min-width: 620px;
+  min-width: 1080px;
 }
 
 .settings-data-table--products {
-  min-width: 760px;
+  min-width: 920px;
 }
 
 .settings-data-table--contracts {
@@ -1689,7 +1712,13 @@ button {
 }
 
 .settings-data-table--warehouses {
-  min-width: 980px;
+  min-width: 1280px;
+}
+
+.settings-data-table__col--code,
+.settings-data-table__col--status,
+.settings-data-table__col--type {
+  width: 9%;
 }
 
 .settings-data-table__col--actions {

@@ -1,53 +1,194 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ExternalLink } from 'lucide-react'
-import { Button, TextActionLink } from '@trada/ui/controls'
+import { Button } from '@trada/ui/controls'
 import { CheckboxField, SelectField, Field as TextField } from '@trada/ui/form'
 import { Modal, ModalActions } from '@trada/ui/surfaces'
 import type { ToastTone } from '@trada/ui/toast'
 import { requestErrorMessage, requestJson } from '../api/client'
-import type { BootstrapPayload, MasterDataResourceName } from '../../shared/types'
+import type { BootstrapPayload } from '../../shared/types'
 import { formatCustomerName } from '../workspaceModel'
+import { createFolioRecord } from './folioSessionApi'
+import {
+  emptyFolioCatalog,
+  folioCreateKind,
+  folioFieldText,
+  folioViewLabels,
+  parseFolioCatalog,
+  type FolioCatalogPayload,
+  type FolioCatalogRecord,
+  type FolioViewResource,
+} from './folioCatalog'
 
-type Resource = Exclude<MasterDataResourceName, 'contracts'>
-type FolioRecord = {
-  id: string
-  kind: string
-  version: number
-  availability: 'available' | 'archived'
-  fields: Record<string, unknown>
+const CONTENT_UNITS = ['kg', 'g', 'MT', 'mL', 'L'] as const
+const PACKAGE_UNITS = ['箱', '桶', '瓶', '袋', '罐', '托盘', '车'] as const
+const NET_WEIGHT_UNITS = ['g', 'kg', 'MT'] as const
+const GROUP_TYPES = ['集团', '品牌'] as const
+const RECORD_STATUS = ['使用中', '停用'] as const
+
+type Draft = {
+  集团名称: string
+  集团类型: string
+  简称: string
+  往来角色: string[]
+  全名: string
+  主体用途: string[]
+  所属集团: string
+  税号: string
+  登记地址: string
+  产品名称: string
+  品牌: string
+  仓库名称: string
+  所在地区: string
+  详细地址: string
+  联系人: string
+  联系电话: string
+  资料状态: string
+  每包装净含量: string
+  计量单位: string
+  包装单位: string
+  每包装净重: string
+  净重单位: string
+  customerId: string
 }
-type CatalogPayload = { records: FolioRecord[]; boundRecordIds: string[] }
 
-const labels: Record<Resource, string> = {
-  customers: '客户',
-  serviceCompanies: '主体',
-  upstreamCompanies: '上游公司',
-  products: '产品',
-  warehouses: '仓库',
+const emptyDraft: Draft = {
+  集团名称: '',
+  集团类型: '',
+  简称: '',
+  往来角色: [],
+  全名: '',
+  主体用途: [],
+  所属集团: '',
+  税号: '',
+  登记地址: '',
+  产品名称: '',
+  品牌: '',
+  仓库名称: '',
+  所在地区: '',
+  详细地址: '',
+  联系人: '',
+  联系电话: '',
+  资料状态: '使用中',
+  每包装净含量: '',
+  计量单位: '',
+  包装单位: '',
+  每包装净重: '',
+  净重单位: '',
+  customerId: '',
 }
 
-const folioKinds: Record<Resource, string> = {
-  customers: 'entities',
-  serviceCompanies: 'entities',
-  upstreamCompanies: 'entities',
-  products: 'products',
-  warehouses: 'locations',
+function initialDraft(resource: FolioViewResource, bootstrap: BootstrapPayload): Draft {
+  const draft = { ...emptyDraft }
+  if (resource === 'customers') draft.往来角色 = ['客户']
+  if (resource === 'serviceCompanies') draft.主体用途 = ['我方主体']
+  if (resource === 'upstreamCompanies') draft.主体用途 = ['往来主体']
+  if (resource === 'warehouses') draft.customerId = bootstrap.masterData.customers[0]?.id ?? ''
+  return draft
 }
 
-function field(record: FolioRecord | undefined, name: string): string {
-  const value = record?.fields[name]
-  if (Array.isArray(value)) return value.filter((item): item is string => typeof item === 'string').join('、')
-  return typeof value === 'string' ? value : ''
+function optionalText(value: string): string | null {
+  const trimmed = value.trim()
+  return trimmed || null
 }
 
-function recordLabel(resource: Resource, record: FolioRecord): string {
-  if (resource === 'products') return field(record, '产品名称') || '未命名产品'
-  if (resource === 'warehouses') return field(record, '仓库名称') || '未命名仓库'
-  return field(record, '全名') || field(record, '集团名称') || '未命名资料'
+function optionalNumber(value: string, label: string): number | null {
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  if (!/^[+]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(trimmed) || !Number.isFinite(Number(trimmed))) {
+    throw new Error(`${label}必须是非负数字`)
+  }
+  const amount = Number(trimmed)
+  if (amount < 0) throw new Error(`${label}必须是非负数字`)
+  return amount
 }
 
-function folioOrigin() {
-  return import.meta.env.DEV ? (import.meta.env.VITE_FOLIO_WEB_ORIGIN || 'http://127.0.0.1:5173') : window.location.origin
+function toggleValue(values: string[], option: string, checked: boolean) {
+  if (checked) return values.includes(option) ? values : [...values, option]
+  return values.filter((item) => item !== option)
+}
+
+function selectOptions(values: readonly string[]) {
+  return values.map((value) => ({ value, label: value }))
+}
+
+function groupOptions(catalog: FolioCatalogPayload) {
+  return catalog.records
+    .filter((record) => record.kind === 'groups')
+    .map((record) => ({ value: record.id, label: folioFieldText(record, '集团名称') || '未命名集团' }))
+}
+
+function packagingFilled(draft: Draft) {
+  return Boolean(draft.每包装净含量.trim() || draft.计量单位 || draft.包装单位 || draft.每包装净重.trim() || draft.净重单位)
+}
+
+function buildFolioFields(resource: FolioViewResource, draft: Draft): Record<string, unknown> {
+  switch (resource) {
+    case 'customers': {
+      const name = draft.集团名称.trim()
+      if (!name) throw new Error('集团名称为必填项')
+      if (!draft.往来角色.includes('客户')) throw new Error('往来角色必须包含客户')
+      return {
+        集团名称: name,
+        集团类型: optionalText(draft.集团类型),
+        简称: optionalText(draft.简称),
+        往来角色: [...draft.往来角色],
+        资料状态: optionalText(draft.资料状态),
+      }
+    }
+    case 'serviceCompanies':
+    case 'upstreamCompanies': {
+      const name = draft.全名.trim()
+      if (!name) throw new Error('全名为必填项')
+      const expected = resource === 'serviceCompanies' ? '我方主体' : '往来主体'
+      if (!draft.主体用途.includes(expected)) throw new Error(`主体用途必须包含${expected}`)
+      return {
+        全名: name,
+        简称: optionalText(draft.简称),
+        主体用途: [...draft.主体用途],
+        所属集团: draft.所属集团 ? [draft.所属集团] : [],
+        税号: optionalText(draft.税号),
+        登记地址: optionalText(draft.登记地址),
+        资料状态: optionalText(draft.资料状态),
+      }
+    }
+    case 'products': {
+      const name = draft.产品名称.trim()
+      if (!name) throw new Error('产品名称为必填项')
+      return {
+        产品名称: name,
+        品牌: optionalText(draft.品牌),
+        资料状态: optionalText(draft.资料状态),
+      }
+    }
+    case 'warehouses': {
+      const name = draft.仓库名称.trim()
+      if (!name) throw new Error('仓库名称为必填项')
+      return {
+        仓库名称: name,
+        所属集团: draft.所属集团 ? [draft.所属集团] : [],
+        所在地区: optionalText(draft.所在地区),
+        详细地址: optionalText(draft.详细地址),
+        联系人: optionalText(draft.联系人),
+        联系电话: optionalText(draft.联系电话),
+        资料状态: optionalText(draft.资料状态),
+      }
+    }
+    default: {
+      const exhaustive: never = resource
+      return exhaustive
+    }
+  }
+}
+
+function buildSkuFields(productId: string, draft: Draft): Record<string, unknown> {
+  return {
+    所属产品: [productId],
+    每包装净含量: optionalNumber(draft.每包装净含量, '每包装净含量'),
+    计量单位: optionalText(draft.计量单位),
+    包装单位: optionalText(draft.包装单位),
+    每包装净重: optionalNumber(draft.每包装净重, '每包装净重'),
+    净重单位: optionalText(draft.净重单位),
+    资料状态: optionalText(draft.资料状态),
+  }
 }
 
 export function FolioMasterDataActions({
@@ -56,34 +197,26 @@ export function FolioMasterDataActions({
   onBootstrapChange,
   onToast,
 }: {
-  resource: Resource
+  resource: FolioViewResource
   bootstrap: BootstrapPayload
   onBootstrapChange: (bootstrap: BootstrapPayload) => void
   onToast: (text: string, tone?: ToastTone) => void
 }) {
   const [open, setOpen] = useState(false)
-  const [catalog, setCatalog] = useState<CatalogPayload | null>(null)
+  const [catalog, setCatalog] = useState<FolioCatalogPayload>(emptyFolioCatalog())
+  const [draft, setDraft] = useState<Draft>(() => initialDraft(resource, bootstrap))
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [selectedRecordId, setSelectedRecordId] = useState('')
-  const [selectedSkuId, setSelectedSkuId] = useState('')
-  const [aliasName, setAliasName] = useState('')
-  const [unit, setUnit] = useState('')
-  const [requiresContract, setRequiresContract] = useState(true)
-  const [pickupServiceCompanyId, setPickupServiceCompanyId] = useState('')
-  const [deliveryServiceCompanyId, setDeliveryServiceCompanyId] = useState('')
-  const [customerId, setCustomerId] = useState('')
+  const label = folioViewLabels[resource]
 
   useEffect(() => {
     if (!open) return
     let active = true
     setLoading(true)
-    setCatalog(null)
-    setSelectedRecordId('')
-    setSelectedSkuId('')
-    void requestJson<CatalogPayload>(`/api/folio-catalog?resource=${resource}`)
+    setDraft(initialDraft(resource, bootstrap))
+    void requestJson<unknown>(`/api/folio-catalog?resource=${resource}`)
       .then((payload) => {
-        if (active) setCatalog(payload)
+        if (active) setCatalog(parseFolioCatalog(payload))
       })
       .catch((error) => {
         if (active) onToast(requestErrorMessage(error, 'Folio 资料加载失败。'), 'error')
@@ -92,56 +225,51 @@ export function FolioMasterDataActions({
         if (active) setLoading(false)
       })
     return () => { active = false }
-  }, [onToast, open, resource])
+  }, [bootstrap, onToast, open, resource])
 
-  const selectableRecords = useMemo(() => {
-    if (!catalog) return []
-    const bound = new Set(catalog.boundRecordIds)
-    return catalog.records.filter((record) => record.kind === folioKinds[resource] && !bound.has(record.id))
-  }, [catalog, resource])
-  const selectedRecord = selectableRecords.find((record) => record.id === selectedRecordId)
-  const skuOptions = useMemo(() => {
-    if (resource !== 'products' || !catalog || !selectedRecord) return []
-    return catalog.records.filter((record) =>
-      record.kind === 'skus' &&
-      Array.isArray(record.fields['所属产品']) &&
-      record.fields['所属产品'].includes(selectedRecord.id),
-    )
-  }, [catalog, resource, selectedRecord])
+  const groups = useMemo(() => groupOptions(catalog), [catalog])
 
-  const createHref = `${folioOrigin()}/trada/folio/?${new URLSearchParams({ kind: folioKinds[resource], action: 'create' })}`
+  function close() {
+    if (!saving) setOpen(false)
+  }
 
-  async function bind() {
-    if (!selectedRecord) {
-      onToast(`请选择要用于制单的${labels[resource]}。`, 'error')
-      return
-    }
-    const selectedSku = skuOptions.find((record) => record.id === selectedSkuId)
+  async function bindRecord(record: FolioCatalogRecord, sku?: FolioCatalogRecord) {
     const settings = resource === 'products'
-      ? { aliasName, unit, requiresContract }
+      ? { aliasName: '', unit: '', requiresContract: true }
       : resource === 'customers'
-        ? { pickupServiceCompanyId, deliveryServiceCompanyId }
+        ? { pickupServiceCompanyId: '', deliveryServiceCompanyId: '' }
         : resource === 'warehouses'
-          ? { customerId }
+          ? { customerId: draft.customerId }
           : {}
+    if (resource === 'warehouses' && !draft.customerId) {
+      throw new Error('请选择服务客户')
+    }
+    await requestJson(`/api/folio-bindings/${resource}`, {
+      method: 'POST',
+      body: JSON.stringify({
+        folioRecordId: record.id,
+        recordVersion: record.version,
+        ...(sku ? { skuId: sku.id, skuVersion: sku.version } : {}),
+        settings,
+      }),
+    })
+  }
+
+  async function save() {
     setSaving(true)
     try {
-      await requestJson(`/api/folio-bindings/${resource}`, {
-        method: 'POST',
-        body: JSON.stringify({
-          folioRecordId: selectedRecord.id,
-          recordVersion: selectedRecord.version,
-          ...(resource === 'products' && selectedSku
-            ? { skuId: selectedSku.id, skuVersion: selectedSku.version }
-            : {}),
-          settings,
-        }),
-      })
+      const fields = buildFolioFields(resource, draft)
+      const created = await createFolioRecord(folioCreateKind[resource], fields)
+      let sku: FolioCatalogRecord | undefined
+      if (resource === 'products' && packagingFilled(draft)) {
+        sku = await createFolioRecord('skus', buildSkuFields(created.id, draft))
+      }
+      await bindRecord(created, sku)
       onBootstrapChange(await requestJson<BootstrapPayload>('/api/bootstrap'))
       setOpen(false)
-      onToast(`${labels[resource]}已用于制单。`, 'success')
+      onToast(`${label}已保存。`, 'success')
     } catch (error) {
-      onToast(requestErrorMessage(error, '资料接入失败。'), 'error')
+      onToast(requestErrorMessage(error, '保存失败，请检查输入后重试。'), 'error')
     } finally {
       setSaving(false)
     }
@@ -150,51 +278,59 @@ export function FolioMasterDataActions({
   return (
     <>
       <div className="form-actions">
-        <TextActionLink href={createHref} target="_blank" rel="noopener noreferrer" icon={<ExternalLink aria-hidden="true" size={13} />}>
-          在 Folio 新建{labels[resource]}
-        </TextActionLink>
-        <Button onClick={() => setOpen(true)}>选用 Folio {labels[resource]}</Button>
+        <Button variant="primary" onClick={() => setOpen(true)}>新建{label}</Button>
       </div>
-      <Modal open={open} title={`选用 Folio ${labels[resource]}`} onClose={() => !saving && setOpen(false)}>
+      <Modal open={open} title={`新建${label}`} onClose={close}>
         {loading ? <p role="status">正在加载 Folio 资料…</p> : (
           <div className="form-grid settings-inline-grid">
-            <SelectField
-              ariaLabel={`选择${labels[resource]}`}
-              emptyLabel="请选择"
-              label={`选择${labels[resource]}`}
-              options={selectableRecords.map((record) => ({ value: record.id, label: recordLabel(resource, record) }))}
-              sortOptions={false}
-              value={selectedRecordId}
-              onChange={setSelectedRecordId}
-            />
-            {resource === 'products' ? (
-              <>
-                <SelectField
-                  ariaLabel="选择规格"
-                  emptyLabel="不指定规格"
-                  label="选择规格"
-                  options={skuOptions.map((record) => ({ value: record.id, label: field(record, '规格名称') || '未命名规格' }))}
-                  sortOptions={false}
-                  value={selectedSkuId}
-                  onChange={setSelectedSkuId}
-                />
-                <TextField label="内部别称" value={aliasName} onChange={setAliasName} />
-                <TextField label="制单单位" value={unit} onChange={setUnit} />
-                <CheckboxField checked={requiresContract} label="该产品有合同，制单时必须填写" onCheckedChange={setRequiresContract} />
-              </>
-            ) : null}
             {resource === 'customers' ? (
               <>
-                <SelectField ariaLabel="默认提货抬头" emptyLabel="不指定" label="默认提货抬头" options={bootstrap.masterData.serviceCompanies.map((item) => ({ value: item.id, label: item.shortName || item.name }))} sortOptions={false} value={pickupServiceCompanyId} onChange={setPickupServiceCompanyId} />
-                <SelectField ariaLabel="默认送货抬头" emptyLabel="不指定" label="默认送货抬头" options={bootstrap.masterData.serviceCompanies.map((item) => ({ value: item.id, label: item.shortName || item.name }))} sortOptions={false} value={deliveryServiceCompanyId} onChange={setDeliveryServiceCompanyId} />
+                <TextField required label="集团名称" value={draft.集团名称} onChange={(value) => setDraft((current) => ({ ...current, 集团名称: value }))} />
+                <SelectField ariaLabel="集团类型" emptyLabel="不指定" label="集团类型" options={selectOptions(GROUP_TYPES)} sortOptions={false} value={draft.集团类型} onChange={(value) => setDraft((current) => ({ ...current, 集团类型: value }))} />
+                <TextField label="简称" value={draft.简称} onChange={(value) => setDraft((current) => ({ ...current, 简称: value }))} />
+                <CheckboxField checked={draft.往来角色.includes('客户')} label="往来角色：客户" onCheckedChange={(checked) => setDraft((current) => ({ ...current, 往来角色: toggleValue(current.往来角色, '客户', checked) }))} />
+                <CheckboxField checked={draft.往来角色.includes('供应商')} label="往来角色：供应商" onCheckedChange={(checked) => setDraft((current) => ({ ...current, 往来角色: toggleValue(current.往来角色, '供应商', checked) }))} />
               </>
             ) : null}
-            {resource === 'warehouses' ? <SelectField ariaLabel="服务客户" emptyLabel="请选择" label="服务客户" options={bootstrap.masterData.customers.map((item) => ({ value: item.id, label: formatCustomerName(item) }))} sortOptions={false} value={customerId} onChange={setCustomerId} /> : null}
+            {resource === 'serviceCompanies' || resource === 'upstreamCompanies' ? (
+              <>
+                <TextField required label="全名" value={draft.全名} onChange={(value) => setDraft((current) => ({ ...current, 全名: value }))} />
+                <TextField label="简称" value={draft.简称} onChange={(value) => setDraft((current) => ({ ...current, 简称: value }))} />
+                <CheckboxField checked={draft.主体用途.includes('我方主体')} label="主体用途：我方主体" onCheckedChange={(checked) => setDraft((current) => ({ ...current, 主体用途: toggleValue(current.主体用途, '我方主体', checked) }))} />
+                <CheckboxField checked={draft.主体用途.includes('往来主体')} label="主体用途：往来主体" onCheckedChange={(checked) => setDraft((current) => ({ ...current, 主体用途: toggleValue(current.主体用途, '往来主体', checked) }))} />
+                <SelectField ariaLabel="所属集团" emptyLabel="不指定" label="所属集团" options={groups} sortOptions={false} value={draft.所属集团} onChange={(value) => setDraft((current) => ({ ...current, 所属集团: value }))} />
+                <TextField label="税号" value={draft.税号} onChange={(value) => setDraft((current) => ({ ...current, 税号: value }))} />
+                <TextField label="登记地址" value={draft.登记地址} onChange={(value) => setDraft((current) => ({ ...current, 登记地址: value }))} />
+              </>
+            ) : null}
+            {resource === 'products' ? (
+              <>
+                <TextField required label="产品名称" value={draft.产品名称} onChange={(value) => setDraft((current) => ({ ...current, 产品名称: value }))} />
+                <TextField label="品牌" value={draft.品牌} onChange={(value) => setDraft((current) => ({ ...current, 品牌: value }))} />
+                <TextField inputMode="decimal" label="每包装净含量" value={draft.每包装净含量} onChange={(value) => setDraft((current) => ({ ...current, 每包装净含量: value }))} />
+                <SelectField ariaLabel="计量单位" emptyLabel="不指定" label="计量单位" options={selectOptions(CONTENT_UNITS)} sortOptions={false} value={draft.计量单位} onChange={(value) => setDraft((current) => ({ ...current, 计量单位: value }))} />
+                <SelectField ariaLabel="包装单位" emptyLabel="不指定" label="包装单位" options={selectOptions(PACKAGE_UNITS)} sortOptions={false} value={draft.包装单位} onChange={(value) => setDraft((current) => ({ ...current, 包装单位: value }))} />
+                <TextField inputMode="decimal" label="每包装净重" value={draft.每包装净重} onChange={(value) => setDraft((current) => ({ ...current, 每包装净重: value }))} />
+                <SelectField ariaLabel="净重单位" emptyLabel="不指定" label="净重单位" options={selectOptions(NET_WEIGHT_UNITS)} sortOptions={false} value={draft.净重单位} onChange={(value) => setDraft((current) => ({ ...current, 净重单位: value }))} />
+              </>
+            ) : null}
+            {resource === 'warehouses' ? (
+              <>
+                <TextField required label="仓库名称" value={draft.仓库名称} onChange={(value) => setDraft((current) => ({ ...current, 仓库名称: value }))} />
+                <SelectField ariaLabel="所属集团" emptyLabel="不指定" label="所属集团" options={groups} sortOptions={false} value={draft.所属集团} onChange={(value) => setDraft((current) => ({ ...current, 所属集团: value }))} />
+                <TextField label="所在地区" value={draft.所在地区} onChange={(value) => setDraft((current) => ({ ...current, 所在地区: value }))} />
+                <TextField label="详细地址" value={draft.详细地址} onChange={(value) => setDraft((current) => ({ ...current, 详细地址: value }))} />
+                <TextField label="联系人" value={draft.联系人} onChange={(value) => setDraft((current) => ({ ...current, 联系人: value }))} />
+                <TextField label="联系电话" value={draft.联系电话} onChange={(value) => setDraft((current) => ({ ...current, 联系电话: value }))} />
+                <SelectField ariaLabel="服务客户" emptyLabel="请选择" label="服务客户" options={bootstrap.masterData.customers.map((item) => ({ value: item.id, label: formatCustomerName(item) }))} sortOptions={false} value={draft.customerId} onChange={(value) => setDraft((current) => ({ ...current, customerId: value }))} />
+              </>
+            ) : null}
+            <SelectField ariaLabel="资料状态" emptyLabel="待确认" label="资料状态" options={selectOptions(RECORD_STATUS)} sortOptions={false} value={draft.资料状态} onChange={(value) => setDraft((current) => ({ ...current, 资料状态: value }))} />
           </div>
         )}
         <ModalActions>
-          <Button onClick={() => setOpen(false)} disabled={saving}>取消</Button>
-          <Button variant="primary" onClick={() => void bind()} disabled={loading || saving}>{saving ? '正在接入…' : '用于制单'}</Button>
+          <Button disabled={saving} onClick={close}>取消</Button>
+          <Button disabled={loading || saving} variant="primary" onClick={() => void save()}>{saving ? '正在保存…' : '保存'}</Button>
         </ModalActions>
       </Modal>
     </>

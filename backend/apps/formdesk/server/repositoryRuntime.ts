@@ -1331,7 +1331,7 @@ setUserFavoriteProduct(userId: string, productId: string, favorite: boolean): st
 updateCustomerSettings(id: string, input: CustomerSettingsInput, user?: UserRecord): CustomerRecord {
     this.assertExistingRecordAccess('customers', id, user)
     if (typeof input.pickupServiceCompanyId !== 'string' || typeof input.deliveryServiceCompanyId !== 'string') {
-      throw new HttpError(400, '客户制单设置无效')
+      throw new HttpError(400, '客户自定义无效')
     }
 
     const pickupServiceCompanyId = this.normalizeServiceCompanyId(input.pickupServiceCompanyId)
@@ -1381,7 +1381,7 @@ updateProductSettings(id: string, input: ProductSettingsInput, user?: UserRecord
 updateWarehouseSettings(id: string, input: WarehouseSettingsInput, user?: UserRecord): WarehouseRecord {
     this.assertExistingRecordAccess('warehouses', id, user)
     if (typeof input.customerId !== 'string') {
-      throw new HttpError(400, '仓库制单设置无效')
+      throw new HttpError(400, '仓库自定义无效')
     }
     const customerId = validateName(input.customerId, '绑定客户不能为空')
     this.assertCustomerAccess(user, customerId)
