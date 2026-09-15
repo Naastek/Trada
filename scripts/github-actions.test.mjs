@@ -17,6 +17,7 @@ test('PR verification workflow is least-privilege, pinned, and deploy-free', asy
   assert.match(workflow, /^concurrency:\n  group: verify-\$\{\{ github\.workflow \}\}-\$\{\{ github\.event\.pull_request\.number \|\| github\.ref \}\}\n  cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}\n/m)
 
   assert.match(workflow, new RegExp(`actions/checkout@${checkoutSha}`))
+  assert.match(workflow, /ref: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/)
   assert.match(workflow, /fetch-depth: 0/)
   assert.match(workflow, /persist-credentials: false/)
   assert.match(workflow, new RegExp(`actions/setup-node@${setupNodeSha}`))
