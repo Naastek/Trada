@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ToastProvider } from '@trada/ui/toast'
 import App from './App'
@@ -434,8 +434,8 @@ describe('Folio runtime', () => {
     expect(identity).toHaveClass('folio-truncate')
     expect(identity).toHaveTextContent('星双耀集团')
     fireEvent.click(screen.getByText('星双耀贸易'))
-    expect(await screen.findByRole('dialog', { name: '编辑主体' })).toBeInTheDocument()
-    expect(screen.getByText('编号').parentElement).toHaveClass('field--display')
+    const dialog = await screen.findByRole('dialog', { name: '编辑主体' })
+    expect(within(dialog).getByText('编号').parentElement).toHaveClass('field--display')
   })
   it('filters, sorts, and searches every Folio catalog table', async () => {
     const active = { ...record, fields: { ...record.fields, 集团名称: '东海集团' } }
@@ -476,11 +476,12 @@ describe('Folio runtime', () => {
   })
   it('suspends sync details while a catalog editor is open', async () => {
     const projection = { configured: true, running: false, lastRun: { id: 'projection-1', status: 'succeeded', error: null, createdAt: '2026-09-13T01:41:00.000Z', finishedAt: '2026-09-13T01:42:00.000Z' }, conflicts: [] }
-    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json({ ...boot, sync: { ...boot.sync, projection } }) : json({ record }))
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json({ ...boot, actor: { ...boot.actor, isPlatformAdmin: false }, sync: { ...boot.sync, projection } }) : json({ record }))
     renderFolio()
-    fireEvent.click(await screen.findByRole('button', { name: '编辑' }))
+    const readout = await screen.findByRole('button', { name: /应用资料更新最近成功/ })
+    fireEvent.click(screen.getByRole('button', { name: '编辑' }))
     await screen.findByRole('dialog', { name: '编辑往来集团' })
-    fireEvent.click(screen.getByRole('button', { name: /应用资料更新最近成功/ }))
+    fireEvent.click(readout)
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
     expect(document.body.textContent).not.toMatch(/\d{4}-\d{2}-\d{2}T/)
   })
