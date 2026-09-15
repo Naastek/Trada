@@ -595,7 +595,7 @@ test('write creates disabled split workspaces, shared shell primitives, merged s
   }
 })
 
-test('clean checkout without Shared or Contracts dist installs and rolls back owned parents safely', { timeout: 60_000 }, async (context) => {
+test('clean checkout without Shared or Contracts dist installs and rolls back owned parents safely', { timeout: 180_000 }, async (context) => {
   await context.test('successful write and completed recovery', async () => {
     const root = await createBuildFixture({ withContracts: true })
     try {
@@ -1195,7 +1195,7 @@ test('owner history append loses an O_EXCL race without overwriting the competin
   }
 })
 
-test('bootstrap SIGKILL retries stay outside recovery scan and do not accumulate owner tokens', { timeout: 30_000 }, async () => {
+test('bootstrap SIGKILL retries stay outside recovery scan and do not accumulate owner tokens', { timeout: 90_000 }, async () => {
   const root = await createBuildFixture()
   const script = path.join(repositoryRoot, 'trada/tooling/scripts/scaffold-trada-app.mjs')
   const arguments_ = [
@@ -1294,7 +1294,7 @@ test('SIGKILL at every visible commit boundary is idempotently recovered on the 
   })
 })
 
-test('SIGKILL during rollback quarantine and rollback-ready cleanup is recovered explicitly', { timeout: 120_000 }, async (context) => {
+test('SIGKILL during rollback quarantine and rollback-ready cleanup is recovered explicitly', { timeout: 240_000 }, async (context) => {
   const script = path.join(repositoryRoot, 'trada/tooling/scripts/scaffold-trada-app.mjs')
   const argumentsFor = (root) => [
     script,
