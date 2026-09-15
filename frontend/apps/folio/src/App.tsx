@@ -178,7 +178,7 @@ export default function App() {
   })}</nav>
   const deletionNoticeAdapter: DeletionNoticeAdapter = { load: (signal) => folioApi.deletionNotices(signal), markRead: (id) => folioApi.acknowledgeDeletionNotice(id), restore: (id, version) => folioApi.restoreDeletion(id, version), bindRestore: (id, version, externalId) => folioApi.restoreDeletionBinding(id, version, externalId) }
   const editorOpen = Boolean(catalog) && (selected !== null || Object.keys(draft).length > 0)
-  function catalogCell(record: FolioRecord, columnKey: string) {
+  const catalogCell = (record: FolioRecord, columnKey: string) => {
     if (columnKey === 'code') return record.code ?? '待编号'
     if (columnKey === 'sync') return syncStatusLabel(record.syncStatus)
     if (columnKey === 'product') return referenceValue(catalog?.fields.find((field) => field.name === '所属产品') ?? { name: '所属产品', type: 'link', target: 'products' }, record.fields['所属产品'])
