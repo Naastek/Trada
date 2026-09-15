@@ -139,9 +139,13 @@ describe('PassAuth atomic writes', () => {
         resetSettled = true
         return response
       })
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    expect(resetSettled).toBe(true)
-    releaseAuthentication.resolve()
+    try {
+      await vi.waitFor(() => {
+        expect(resetSettled).toBe(true)
+      }, { interval: 10, timeout: 5_000 })
+    } finally {
+      releaseAuthentication.resolve()
+    }
 
     const [ownResponse, resetResponse] = await Promise.all([ownPasswordRequest, resetRequest])
     expect(ownResponse.status).toBe(409)
