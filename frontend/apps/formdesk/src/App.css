@@ -1526,6 +1526,57 @@ button {
   gap: 13px 14px;
 }
 
+.form-checkbox-cluster {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+
+.form-grid > .form-checkbox-cluster,
+.settings-inline-grid > .form-checkbox-cluster {
+  grid-column: 1 / -1;
+  flex: 1 0 100%;
+  max-width: none;
+  width: 100%;
+}
+
+.form-checkbox-cluster > legend {
+  padding: 0;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.form-checkbox-cluster__options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  min-height: var(--trada-control-height, 32px);
+}
+
+.form-field-pair {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.form-grid > .form-field-pair,
+.settings-inline-grid > .form-field-pair {
+  grid-column: 1 / -1;
+  flex: 1 0 100%;
+  max-width: none;
+  width: 100%;
+}
+
+.form-field-pair > .field {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: none;
+}
+
 .settings-create-panel {
   padding-bottom: 18px;
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Button } from '@trada/ui/controls'
 import { CheckboxField, SelectField, Field as TextField } from '@trada/ui/form'
 import { Modal, ModalActions } from '@trada/ui/surfaces'
@@ -104,6 +104,38 @@ function optionalNumber(value: string, label: string): number | null {
 function toggleValue(values: string[], option: string, checked: boolean) {
   if (checked) return values.includes(option) ? values : [...values, option]
   return values.filter((item) => item !== option)
+}
+
+function CheckboxOptionCluster({
+  legend,
+  options,
+  values,
+  onToggle,
+}: {
+  legend: string
+  options: readonly { value: string; label: string }[]
+  values: string[]
+  onToggle: (value: string, checked: boolean) => void
+}) {
+  return (
+    <fieldset className="field form-checkbox-cluster">
+      <legend>{legend}</legend>
+      <div className="form-checkbox-cluster__options">
+        {options.map((option) => (
+          <CheckboxField
+            key={option.value}
+            checked={values.includes(option.value)}
+            label={option.label}
+            onCheckedChange={(checked) => onToggle(option.value, checked)}
+          />
+        ))}
+      </div>
+    </fieldset>
+  )
+}
+
+function FieldPair({ children }: { children: ReactNode }) {
+  return <div className="form-field-pair">{children}</div>
 }
 
 function selectOptions(values: readonly string[]) {
@@ -288,16 +320,24 @@ export function FolioMasterDataActions({
                 <TextField required label="集团名称" value={draft.集团名称} onChange={(value) => setDraft((current) => ({ ...current, 集团名称: value }))} />
                 <SelectField ariaLabel="集团类型" emptyLabel="不指定" label="集团类型" options={selectOptions(GROUP_TYPES)} sortOptions={false} value={draft.集团类型} onChange={(value) => setDraft((current) => ({ ...current, 集团类型: value }))} />
                 <TextField label="简称" value={draft.简称} onChange={(value) => setDraft((current) => ({ ...current, 简称: value }))} />
-                <CheckboxField checked={draft.往来角色.includes('客户')} label="往来角色：客户" onCheckedChange={(checked) => setDraft((current) => ({ ...current, 往来角色: toggleValue(current.往来角色, '客户', checked) }))} />
-                <CheckboxField checked={draft.往来角色.includes('供应商')} label="往来角色：供应商" onCheckedChange={(checked) => setDraft((current) => ({ ...current, 往来角色: toggleValue(current.往来角色, '供应商', checked) }))} />
+                <CheckboxOptionCluster
+                  legend="往来角色"
+                  options={[{ value: '客户', label: '客户' }, { value: '供应商', label: '供应商' }]}
+                  values={draft.往来角色}
+                  onToggle={(option, checked) => setDraft((current) => ({ ...current, 往来角色: toggleValue(current.往来角色, option, checked) }))}
+                />
               </>
             ) : null}
             {resource === 'serviceCompanies' || resource === 'upstreamCompanies' ? (
               <>
                 <TextField required label="全名" value={draft.全名} onChange={(value) => setDraft((current) => ({ ...current, 全名: value }))} />
                 <TextField label="简称" value={draft.简称} onChange={(value) => setDraft((current) => ({ ...current, 简称: value }))} />
-                <CheckboxField checked={draft.主体用途.includes('我方主体')} label="主体用途：我方主体" onCheckedChange={(checked) => setDraft((current) => ({ ...current, 主体用途: toggleValue(current.主体用途, '我方主体', checked) }))} />
-                <CheckboxField checked={draft.主体用途.includes('往来主体')} label="主体用途：往来主体" onCheckedChange={(checked) => setDraft((current) => ({ ...current, 主体用途: toggleValue(current.主体用途, '往来主体', checked) }))} />
+                <CheckboxOptionCluster
+                  legend="主体用途"
+                  options={[{ value: '我方主体', label: '我方主体' }, { value: '往来主体', label: '往来主体' }]}
+                  values={draft.主体用途}
+                  onToggle={(option, checked) => setDraft((current) => ({ ...current, 主体用途: toggleValue(current.主体用途, option, checked) }))}
+                />
                 <SelectField ariaLabel="所属集团" emptyLabel="不指定" label="所属集团" options={groups} sortOptions={false} value={draft.所属集团} onChange={(value) => setDraft((current) => ({ ...current, 所属集团: value }))} />
                 <TextField label="税号" value={draft.税号} onChange={(value) => setDraft((current) => ({ ...current, 税号: value }))} />
                 <TextField label="登记地址" value={draft.登记地址} onChange={(value) => setDraft((current) => ({ ...current, 登记地址: value }))} />
@@ -307,11 +347,15 @@ export function FolioMasterDataActions({
               <>
                 <TextField required label="产品名称" value={draft.产品名称} onChange={(value) => setDraft((current) => ({ ...current, 产品名称: value }))} />
                 <TextField label="品牌" value={draft.品牌} onChange={(value) => setDraft((current) => ({ ...current, 品牌: value }))} />
-                <TextField inputMode="decimal" label="每包装净含量" value={draft.每包装净含量} onChange={(value) => setDraft((current) => ({ ...current, 每包装净含量: value }))} />
-                <SelectField ariaLabel="计量单位" emptyLabel="不指定" label="计量单位" options={selectOptions(CONTENT_UNITS)} sortOptions={false} value={draft.计量单位} onChange={(value) => setDraft((current) => ({ ...current, 计量单位: value }))} />
+                <FieldPair>
+                  <TextField inputMode="decimal" label="每包装净含量" value={draft.每包装净含量} onChange={(value) => setDraft((current) => ({ ...current, 每包装净含量: value }))} />
+                  <SelectField ariaLabel="计量单位" emptyLabel="不指定" label="计量单位" options={selectOptions(CONTENT_UNITS)} sortOptions={false} value={draft.计量单位} onChange={(value) => setDraft((current) => ({ ...current, 计量单位: value }))} />
+                </FieldPair>
                 <SelectField ariaLabel="包装单位" emptyLabel="不指定" label="包装单位" options={selectOptions(PACKAGE_UNITS)} sortOptions={false} value={draft.包装单位} onChange={(value) => setDraft((current) => ({ ...current, 包装单位: value }))} />
-                <TextField inputMode="decimal" label="每包装净重" value={draft.每包装净重} onChange={(value) => setDraft((current) => ({ ...current, 每包装净重: value }))} />
-                <SelectField ariaLabel="净重单位" emptyLabel="不指定" label="净重单位" options={selectOptions(NET_WEIGHT_UNITS)} sortOptions={false} value={draft.净重单位} onChange={(value) => setDraft((current) => ({ ...current, 净重单位: value }))} />
+                <FieldPair>
+                  <TextField inputMode="decimal" label="每包装净重" value={draft.每包装净重} onChange={(value) => setDraft((current) => ({ ...current, 每包装净重: value }))} />
+                  <SelectField ariaLabel="净重单位" emptyLabel="不指定" label="净重单位" options={selectOptions(NET_WEIGHT_UNITS)} sortOptions={false} value={draft.净重单位} onChange={(value) => setDraft((current) => ({ ...current, 净重单位: value }))} />
+                </FieldPair>
               </>
             ) : null}
             {resource === 'warehouses' ? (

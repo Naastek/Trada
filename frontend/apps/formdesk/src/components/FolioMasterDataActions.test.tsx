@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BootstrapPayload } from '../../shared/types'
@@ -125,5 +125,97 @@ describe('FolioMasterDataActions', () => {
     await waitFor(() => expect(onToast).toHaveBeenCalledWith('Folio 暂时无法保存。', 'error'))
     expect(onBootstrapChange).not.toHaveBeenCalled()
     expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/folio-bindings/'))).toBe(false)
+  })
+
+  it('keeps customer counterpart-role checkboxes in one cluster instead of splitting them across the grid', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json({ records: [], boundRecordIds: [], bindings: [] })))
+    render(
+      <FolioMasterDataActions
+        bootstrap={bootstrap}
+        onBootstrapChange={vi.fn()}
+        onToast={vi.fn()}
+        resource="customers"
+      />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: '新建客户' }))
+    const dialog = await screen.findByRole('dialog', { name: '新建客户' })
+    const cluster = await within(dialog).findByRole('group', { name: '往来角色' })
+    expect(cluster).toHaveClass('form-checkbox-cluster')
+    expect(cluster.parentElement).toHaveClass('form-grid')
+    expect(within(cluster).getByRole('checkbox', { name: '客户' })).toBeChecked()
+    expect(within(cluster).getByRole('checkbox', { name: '供应商' })).not.toBeChecked()
+    expect(cluster).not.toContainElement(within(dialog).getByLabelText('简称'))
+    expect(within(dialog).queryByRole('checkbox', { name: '往来角色：客户' })).not.toBeInTheDocument()
+  })
+
+  it('keeps subject-purpose checkboxes clustered for 主体 and 上游 create dialogs', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json({ records: [], boundRecordIds: [], bindings: [] })))
+    const onBootstrapChange = vi.fn()
+    const onToast = vi.fn()
+    const subjectView = render(
+      <FolioMasterDataActions
+        bootstrap={bootstrap}
+        onBootstrapChange={onBootstrapChange}
+        onToast={onToast}
+        resource="serviceCompanies"
+      />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: '新建主体' }))
+    const subjectDialog = await screen.findByRole('dialog', { name: '新建主体' })
+    const subjectCluster = await within(subjectDialog).findByRole('group', { name: '主体用途' })
+    expect(within(subjectCluster).getByRole('checkbox', { name: '我方主体' })).toBeChecked()
+    expect(within(subjectCluster).getByRole('checkbox', { name: '往来主体' })).not.toBeChecked()
+    expect(subjectCluster).not.toContainElement(within(subjectDialog).getByLabelText('简称'))
+    subjectView.unmount()
+
+    render(
+      <FolioMasterDataActions
+        bootstrap={bootstrap}
+        onBootstrapChange={onBootstrapChange}
+        onToast={onToast}
+        resource="upstreamCompanies"
+      />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: '新建上游' }))
+    const upstreamDialog = await screen.findByRole('dialog', { name: '新建上游' })
+    const upstreamCluster = await within(upstreamDialog).findByRole('group', { name: '主体用途' })
+    expect(within(upstreamCluster).getByRole('checkbox', { name: '往来主体' })).toBeChecked()
+    expect(within(upstreamCluster).getByRole('checkbox', { name: '我方主体' })).not.toBeChecked()
+    expect(upstreamCluster).not.toContainElement(within(upstreamDialog).getByLabelText('简称'))
+  })
+
+  it('keeps product amount and unit fields paired and does not split warehouse create fields around checkboxes', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json({ records: [], boundRecordIds: [], bindings: [] })))
+    const onBootstrapChange = vi.fn()
+    const onToast = vi.fn()
+    const productView = render(
+      <FolioMasterDataActions
+        bootstrap={bootstrap}
+        onBootstrapChange={onBootstrapChange}
+        onToast={onToast}
+        resource="products"
+      />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: '新建产品' }))
+    const productDialog = await screen.findByRole('dialog', { name: '新建产品' })
+    expect((await within(productDialog).findByLabelText('每包装净含量')).closest('.form-field-pair')).toHaveTextContent('计量单位')
+    expect(within(productDialog).getByLabelText('每包装净重').closest('.form-field-pair')).toHaveTextContent('净重单位')
+    expect(within(productDialog).queryByRole('group', { name: '往来角色' })).not.toBeInTheDocument()
+    productView.unmount()
+
+    render(
+      <FolioMasterDataActions
+        bootstrap={bootstrap}
+        onBootstrapChange={onBootstrapChange}
+        onToast={onToast}
+        resource="warehouses"
+      />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: '新建仓库' }))
+    const warehouseDialog = await screen.findByRole('dialog', { name: '新建仓库' })
+    expect((await within(warehouseDialog).findByLabelText('联系人')).closest('.form-checkbox-cluster')).toBeNull()
+    expect(within(warehouseDialog).getByLabelText('联系电话').closest('.form-checkbox-cluster')).toBeNull()
+    expect(within(warehouseDialog).queryByRole('group', { name: '往来角色' })).not.toBeInTheDocument()
+    expect(within(warehouseDialog).queryByRole('group', { name: '主体用途' })).not.toBeInTheDocument()
   })
 })
