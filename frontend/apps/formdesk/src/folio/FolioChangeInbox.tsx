@@ -16,7 +16,7 @@ export function FolioChangeInbox({
   onToast: (text: string, tone?: 'info' | 'success' | 'error') => void
   onCatalogChanged?: () => void
 }) {
-  const triggerRef = useRef<HTMLButtonElement | null>(null)
+  const triggerRef = useRef<HTMLDivElement | null>(null)
   const [open, setOpen] = useState(false)
   const [notices, setNotices] = useState<FolioChangeNotice[]>([])
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -98,15 +98,16 @@ export function FolioChangeInbox({
   return (
     <>
       <FloatingToolbar label="资料通知">
-        <IconButton
-          aria-expanded={open}
-          aria-haspopup="dialog"
-          icon={<Bell aria-hidden="true" size={16} />}
-          label="资料变更通知"
-          light
-          ref={triggerRef}
-          onClick={() => setOpen((current) => !current)}
-        />
+        <div ref={triggerRef}>
+          <IconButton
+            aria-expanded={open}
+            aria-haspopup="dialog"
+            icon={<Bell aria-hidden="true" size={16} />}
+            label="资料变更通知"
+            light
+            onClick={() => setOpen((current) => !current)}
+          />
+        </div>
       </FloatingToolbar>
       <FloatingPopover
         anchorRef={triggerRef}

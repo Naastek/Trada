@@ -87,4 +87,17 @@ describe('FormDesk Design Mode', () => {
     expect(pdf.type).toBe('application/pdf')
     expect(await pdf.text()).toContain('%PDF-1.4')
   })
+
+  it('maps design-mode customer and visibility assignments by record id', async () => {
+    const designFetch = createFormDeskDesignModeFetch()
+    const customerAssignments = await (await designFetch('/trada/formdesk/api/customer-assignments')).json() as {
+      assignments: Record<string, string[]>
+    }
+    const productVisibility = await (await designFetch('/trada/formdesk/api/master-data-visibility/products')).json() as {
+      assignments: Record<string, string[]>
+    }
+
+    expect(customerAssignments.assignments['DESIGN-FORMDESK-CUSTOMER']).toEqual(['DESIGN-FORMDESK-USER'])
+    expect(productVisibility.assignments['DESIGN-FORMDESK-PRODUCT']).toEqual(['DESIGN-FORMDESK-USER'])
+  })
 })

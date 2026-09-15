@@ -250,7 +250,17 @@ export function createFormDeskDesignModeFetch(): typeof fetch {
     if (pathname === '/api/customer-assignments') {
       return jsonResponse({
         users: designUsers.map((user) => ({ id: user.id, username: user.username, name: user.name })),
-        assignments: { 'DESIGN-FORMDESK-USER': ['DESIGN-FORMDESK-CUSTOMER'] },
+        assignments: { 'DESIGN-FORMDESK-CUSTOMER': ['DESIGN-FORMDESK-USER'] },
+      })
+    }
+
+    if (pathname === '/api/master-data-visibility/serviceCompanies' || pathname === '/api/master-data-visibility/products') {
+      const resource = pathname.endsWith('products') ? 'products' : 'serviceCompanies'
+      const recordId = resource === 'products' ? 'DESIGN-FORMDESK-PRODUCT' : 'DESIGN-FORMDESK-SERVICE'
+      return jsonResponse({
+        resource,
+        users: designUsers.map((user) => ({ id: user.id, username: user.username, name: user.name })),
+        assignments: { [recordId]: ['DESIGN-FORMDESK-USER'] },
       })
     }
 

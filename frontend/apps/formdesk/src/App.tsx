@@ -1150,7 +1150,9 @@ function isFolioCatalogPanel(
     || panel === 'products'
 }
 
-function usesSettingsModal(panel: SettingsPanel): panel is MasterDataSettingsPanel {
+function usesSettingsModal(
+  panel: SettingsPanel,
+): panel is 'customers' | 'upstreamCompanies' | 'serviceCompanies' | 'products' | 'warehouses' {
   return isFolioCatalogPanel(panel) || panel === 'warehouses'
 }
 
@@ -4108,7 +4110,7 @@ function SettingsWorkspace({
               <Button variant="primary" onClick={() => void saveRecord(resource)}>
                 保存修改
               </Button>
-              <Button onClick={resetForms}>
+              <Button onClick={() => resetForms()}>
                 取消编辑
               </Button>
             </div>
@@ -4702,7 +4704,7 @@ function SettingsWorkspace({
               保存签章
             </Button>
             {isEditingCurrentPanel ? (
-              <Button onClick={resetForms}>
+              <Button onClick={() => resetForms()}>
                 取消编辑
               </Button>
             ) : null}
