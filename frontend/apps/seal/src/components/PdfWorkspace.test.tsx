@@ -356,6 +356,7 @@ describe('PdfWorkspace editor interactions', () => {
 
     expect(await screen.findByText('100%')).toBeInTheDocument()
     const scrollArea = container.querySelector('.pdf-page-scroll') as HTMLElement
+    await waitFor(() => expect(pdfMocks.render).toHaveBeenCalledTimes(2))
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
     scrollArea.scrollLeft = 100
     scrollArea.scrollTop = 80
@@ -367,7 +368,7 @@ describe('PdfWorkspace editor interactions', () => {
     expect(await screen.findByText('116%')).toBeInTheDocument()
     await waitFor(() => expect(scrollArea.scrollLeft).toBeCloseTo(148, 0))
     expect(scrollArea.scrollTop).toBeCloseTo(118.4, 0)
-    expect(pdfMocks.render).toHaveBeenCalledTimes(2)
+    await waitFor(() => expect(pdfMocks.render).toHaveBeenCalledTimes(2))
   })
 
   it('coalesces visual pinch updates into one animation frame while the high-resolution redraw is deferred', async () => {
