@@ -6721,7 +6721,7 @@ args=("$@")
 index=0
 while (( index < \${#args[@]} )); do
   case "\${args[$index]}" in
-    -i|-p) index=$((index + 2)) ;;
+    -i|-p|-l) index=$((index + 2)) ;;
     *) break ;;
   esac
 done
@@ -6811,7 +6811,13 @@ exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} $
     assert.equal(decodedArgs[34], '/var/www/stoka-static')
 
     const rsyncSshArgs = (await readFile(rsyncSshCapturePath)).toString('utf8').split('\0').filter(Boolean)
-    assert.deepEqual(rsyncSshArgs.slice(0, 5), ['-i', keyPath, '-p', '2222', 'deploy@example.invalid'])
+    assert.deepEqual(rsyncSshArgs.slice(0, 4), ['-i', keyPath, '-p', '2222'])
+    const rsyncSshDestination = rsyncSshArgs.slice(4)
+    if (rsyncSshDestination[0] === '-l') {
+      assert.deepEqual(rsyncSshDestination.slice(0, 3), ['-l', 'deploy', 'example.invalid'])
+    } else if (rsyncSshDestination[0] !== 'deploy@example.invalid') {
+      assert.fail(`unexpected rsync ssh destination: ${JSON.stringify(rsyncSshDestination.slice(0, 4))}`)
+    }
     const incomingRoot = path.join(remoteRoot, '.trada-deploy', `incoming-${decodedArgs[16]}`)
     const encodedRemoteRoot = Buffer.from(incomingRoot, 'utf8').toString('base64')
     assert.match(remoteRsyncCommand, /cd --/)
