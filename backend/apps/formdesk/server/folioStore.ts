@@ -191,7 +191,7 @@ function listMirrors(db: DatabaseSync, table: string): MirrorRow[] {
       `select id, ${nameExpr}, folio_id as folioId, folio_payload_json as folioPayloadJson, folio_deleted as folioDeleted
        from ${table}`,
     )
-    .all() as MirrorRow[]
+    .all() as unknown as MirrorRow[]
 }
 
 function insertNotice(

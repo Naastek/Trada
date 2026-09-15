@@ -2096,7 +2096,7 @@ export function createRepository({
          from customers
          order by name asc`,
       )
-      .all() as Array<CustomerRecord & { folioPayloadJson?: string; folioDeleted?: number }>)
+      .all() as unknown as Array<CustomerRecord & { folioPayloadJson?: string; folioDeleted?: number }>)
       .map((row) => attachFolioFieldsToCustomer(row))
   }
 
@@ -2365,7 +2365,7 @@ export function createRepository({
            folio_id as folioId, folio_payload_json as folioPayloadJson, folio_deleted as folioDeleted
          from service_companies order by name asc`,
       )
-      .all() as Array<ServiceCompanyRecord & { folioPayloadJson?: string; folioDeleted?: number }>)
+      .all() as unknown as Array<ServiceCompanyRecord & { folioPayloadJson?: string; folioDeleted?: number }>)
       .map((row) => attachFolioFieldsToEntity(row))
   }
 
@@ -2376,7 +2376,7 @@ export function createRepository({
            folio_id as folioId, folio_payload_json as folioPayloadJson, folio_deleted as folioDeleted
          from upstream_companies order by name asc`,
       )
-      .all() as Array<UpstreamCompanyRecord & { folioPayloadJson?: string; folioDeleted?: number }>)
+      .all() as unknown as Array<UpstreamCompanyRecord & { folioPayloadJson?: string; folioDeleted?: number }>)
       .map((row) => attachFolioFieldsToUpstream(row))
   }
 
@@ -2396,7 +2396,7 @@ export function createRepository({
          from products
          order by official_name asc, alias_name asc`,
       )
-      .all() as Array<Omit<ProductRecord, 'requiresContract'> & {
+      .all() as unknown as Array<Omit<ProductRecord, 'requiresContract'> & {
         requiresContract: number
         folioPayloadJson?: string
         folioDeleted?: number
