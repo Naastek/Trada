@@ -173,13 +173,18 @@ function explicitReleaseBump(message) {
 function highestBump(bumps) {
   return bumps.reduce((highest, bump) => BUMP_RANK[bump] > BUMP_RANK[highest] ? bump : highest, 'patch')
 }
+/** Commits brought onto the first parent by a merge, excluding the merge itself. */
+function introducedCommits(repoRoot, commit) {
+  const commitAndParents = gitText(repoRoot, ['rev-list', '--parents', '-n', '1', commit]).split(/\s+/)
+  if (commitAndParents.length <= 2) return []
+  const introducedText = gitText(repoRoot, ['rev-list', commit, `^${commitAndParents[1]}`])
+  return introducedText ? introducedText.split(/\r?\n/).filter((entry) => entry && entry !== commit) : []
+}
 function mainlineCommitBump(repoRoot, details) {
   const explicit = explicitReleaseBump(details.message)
   if (explicit) return explicit
-  const commitAndParents = gitText(repoRoot, ['rev-list', '--parents', '-n', '1', details.commit]).split(/\s+/)
-  if (commitAndParents.length <= 2) return inferReleaseBump(details.message)
-  const introducedText = gitText(repoRoot, ['rev-list', details.commit, `^${commitAndParents[1]}`])
-  const introduced = introducedText ? introducedText.split(/\r?\n/).filter((commit) => commit && commit !== details.commit) : []
+  const introduced = introducedCommits(repoRoot, details.commit)
+  if (introduced.length === 0) return inferReleaseBump(details.message)
   return highestBump([
     inferReleaseBump(details.message),
     ...introduced.map((commit) => inferReleaseBump(commitDetails(repoRoot, commit).message)),
@@ -193,13 +198,10 @@ function mainlineCommitBump(repoRoot, details) {
 function independentAppBumps(repoRoot, details, context, affectedApps) {
   const explicit = explicitReleaseBump(details.message)
   if (explicit) return Object.fromEntries(affectedApps.map((key) => [key, explicit]))
-  const parents = gitText(repoRoot, ['rev-list', '--parents', '-n', '1', details.commit]).split(/\s+/)
-  const introduced = parents.length > 2
-    ? gitText(repoRoot, ['rev-list', details.commit, `^${parents[1]}`]).split(/\r?\n/).filter((commit) => commit && commit !== details.commit)
-    : []
+  const introduced = introducedCommits(repoRoot, details.commit)
   // A merge title describes the combined delivery, not every App's feature level.
   // Conflict-resolution-only paths still receive the default patch below.
-  const evidence = (parents.length > 2 ? introduced.map((commit) => commitDetails(repoRoot, commit)) : [details]).map((entry) => {
+  const evidence = (introduced.length > 0 ? introduced.map((commit) => commitDetails(repoRoot, commit)) : [details]).map((entry) => {
     const paths = changedPathsForCommit(repoRoot, entry.commit)
     return { entry, affected: classifyReleasePaths(paths, context),
       direct: classifyReleasePaths(paths, { ...context, policy: { ...context.policy, allAppsPaths: [] } }) }
@@ -265,8 +267,7 @@ function workingTreeState(repoRoot) {
   }
   return { dirty: true, paths, workingTreeHash: sha256(hash.digest()) }
 }
-function chineseReleaseSubject(details) {
-  if (!details) return '本地开发修改，尚未提交。'
+function ownChineseReleaseSubject(details) {
   const notes = [...details.message.matchAll(/^Release-Note-Zh:[ \t]*(.+)$/gm)].map((match) => match[1].trim())
   const subject = notes.length > 0 ? notes.join('；') : HISTORICAL_RELEASE_NOTES_ZH[details.commit]
     ?? details.subject.replace(/^\w+(?:\([^)]*\))?!?:\s*/, '')
@@ -275,14 +276,39 @@ function chineseReleaseSubject(details) {
   const prose = subject.replace(/\b(?:Trada|PassAuth|FormDesk|Stoka|Seal|Expenses|Richer|Calculator|PDF|API|URL|ID|Git|JSON|CSV|XLSX|HTTP|HTTPS|MCP|SQL|UI|UTF-8)\b/gi, '')
   const hanCount = (prose.match(/\p{Script=Han}/gu) ?? []).length
   const latinCount = (prose.match(/[A-Za-z]/g) ?? []).length
-  if (hanCount < 2 || hanCount < latinCount) {
-    fail(`commit ${details.commit} requires a Chinese update note (Release-Note-Zh: 中文更新说明)`)
-  }
+  if (hanCount < 2 || hanCount < latinCount) return null
   return subject
 }
-function historyEntry({ kind, details, apps, bump, tradaVersion, appVersions }) {
+function chineseReleaseSubject(details, repoRoot) {
+  if (!details) return '本地开发修改，尚未提交。'
+  const own = ownChineseReleaseSubject(details)
+  if (own) return own
+  // GitHub pull_request checkouts are merge commits whose title is
+  // "Merge <head> into <base>" and have no trailer. Reuse notes from the
+  // commits that merge introduced, same set as independent App bumps.
+  if (repoRoot) {
+    const notes = []
+    for (const commit of introducedCommits(repoRoot, details.commit)) {
+      const introduced = commitDetails(repoRoot, commit)
+      const introducedOwn = ownChineseReleaseSubject(introduced)
+      if (introducedOwn) {
+        notes.push(introducedOwn)
+        continue
+      }
+      if (introducedCommits(repoRoot, commit).length === 0) continue
+      try {
+        notes.push(chineseReleaseSubject(introduced, repoRoot))
+      } catch {
+        // Keep scanning; fail closed only when no introduced commit qualifies.
+      }
+    }
+    if (notes.length > 0) return [...new Set(notes)].join('；')
+  }
+  fail(`commit ${details.commit} requires a Chinese update note (Release-Note-Zh: 中文更新说明)`)
+}
+function historyEntry({ kind, details, apps, bump, tradaVersion, appVersions, repoRoot }) {
   return { kind, commit: details?.commit ?? null, shortCommit: details?.commit?.slice(0, 8) ?? null,
-    committedAt: details?.committedAt ?? null, subject: chineseReleaseSubject(details),
+    committedAt: details?.committedAt ?? null, subject: chineseReleaseSubject(details, repoRoot),
     originalSubject: details?.subject ?? null,
     apps, bump, tradaVersion, appVersions }
 }
@@ -331,7 +357,7 @@ function resolveFromGit({ repoRoot, revision, includeWorkingTree }) {
     const historicalVersion = isBaseline ? targetPolicy.baselineVersion : `0.0.${++legacyOrdinal}`
     const historicalAppVersions = Object.fromEntries(affectedApps.map((key) => [key,
       isBaseline ? targetPolicy.baselineVersion : `0.0.${++legacyAppOrdinals[key]}`]))
-    history.push(historyEntry({ kind: 'numbered', details, apps: affectedApps,
+    history.push(historyEntry({ kind: 'numbered', details, apps: affectedApps, repoRoot,
       bump: null, tradaVersion: historicalVersion, appVersions: historicalAppVersions }))
   }
   let lockedLegacyPolicyCommit
@@ -367,7 +393,7 @@ function resolveFromGit({ repoRoot, revision, includeWorkingTree }) {
       changedVersions[key] = versions[key]
       appMetadata[key] = { version: versions[key], lastChangedCommit: details.commit, lastChangedAt: details.committedAt }
     }
-    history.push(historyEntry({ kind: 'numbered', details, apps: affectedApps, bump,
+    history.push(historyEntry({ kind: 'numbered', details, apps: affectedApps, bump, repoRoot,
       tradaVersion, appVersions: changedVersions }))
   }
   if (lockedLegacyPolicyCommit && targetPolicy.legacyHistoryPolicyCommit !== lockedLegacyPolicyCommit) {
@@ -391,7 +417,7 @@ function resolveFromGit({ repoRoot, revision, includeWorkingTree }) {
         changedVersions[key] = versions[key]
         appMetadata[key] = { ...appMetadata[key], version: versions[key] }
       }
-      history.push(historyEntry({ kind: 'development', details: null, apps: affectedApps, bump: 'patch',
+      history.push(historyEntry({ kind: 'development', details: null, apps: affectedApps, bump: 'patch', repoRoot,
         tradaVersion, appVersions: changedVersions }))
     }
   }
