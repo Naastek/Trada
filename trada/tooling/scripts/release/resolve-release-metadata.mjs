@@ -265,24 +265,55 @@ function workingTreeState(repoRoot) {
   }
   return { dirty: true, paths, workingTreeHash: sha256(hash.digest()) }
 }
-function chineseReleaseSubject(details) {
-  if (!details) return '本地开发修改，尚未提交。'
-  const notes = [...details.message.matchAll(/^Release-Note-Zh:[ \t]*(.+)$/gm)].map((match) => match[1].trim())
-  const subject = notes.length > 0 ? notes.join('；') : HISTORICAL_RELEASE_NOTES_ZH[details.commit]
+function releaseNoteTexts(details) {
+  return [...details.message.matchAll(/^Release-Note-Zh:[ \t]*(.+)$/gm)].map((match) => match[1].trim()).filter(Boolean)
+}
+function fallbackReleaseSubject(details) {
+  return HISTORICAL_RELEASE_NOTES_ZH[details.commit]
     ?? details.subject.replace(/^\w+(?:\([^)]*\))?!?:\s*/, '')
+}
+function isPrimarilyChinese(subject) {
   // Permit product names and common technical abbreviations, but require the
   // explanatory prose to be primarily Chinese, not English with a token Han character.
   const prose = subject.replace(/\b(?:Trada|PassAuth|FormDesk|Stoka|Seal|Expenses|Richer|Calculator|PDF|API|URL|ID|Git|JSON|CSV|XLSX|HTTP|HTTPS|MCP|SQL|UI|UTF-8)\b/gi, '')
   const hanCount = (prose.match(/\p{Script=Han}/gu) ?? []).length
   const latinCount = (prose.match(/[A-Za-z]/g) ?? []).length
-  if (hanCount < 2 || hanCount < latinCount) {
+  return hanCount >= 2 && hanCount >= latinCount
+}
+function inheritedMergeReleaseSubject(repoRoot, details) {
+  const parents = gitText(repoRoot, ['rev-list', '--parents', '-n', '1', details.commit]).split(/\s+/)
+  if (parents.length <= 2) return null
+  const introducedText = gitText(repoRoot, ['rev-list', '--reverse', details.commit, `^${parents[1]}`])
+  const introduced = introducedText ? introducedText.split(/\r?\n/).filter((commit) => commit && commit !== details.commit) : []
+  const notes = []
+  for (const commit of introduced) {
+    const entry = commitDetails(repoRoot, commit)
+    const explicit = releaseNoteTexts(entry)
+    if (explicit.length) notes.push(...explicit)
+    else {
+      const fallback = fallbackReleaseSubject(entry)
+      if (isPrimarilyChinese(fallback)) notes.push(fallback)
+    }
+  }
+  const combined = [...new Set(notes)].join('；')
+  return isPrimarilyChinese(combined) ? combined : null
+}
+function chineseReleaseSubject(details, repoRoot) {
+  if (!details) return '本地开发修改，尚未提交。'
+  const notes = releaseNoteTexts(details)
+  let subject = notes.length > 0 ? notes.join('；') : fallbackReleaseSubject(details)
+  if (!isPrimarilyChinese(subject) && repoRoot && /^Merge\b/.test(details.subject)) {
+    const inherited = inheritedMergeReleaseSubject(repoRoot, details)
+    if (inherited) subject = inherited
+  }
+  if (!isPrimarilyChinese(subject)) {
     fail(`commit ${details.commit} requires a Chinese update note (Release-Note-Zh: 中文更新说明)`)
   }
   return subject
 }
-function historyEntry({ kind, details, apps, bump, tradaVersion, appVersions }) {
+function historyEntry({ kind, details, apps, bump, tradaVersion, appVersions, repoRoot }) {
   return { kind, commit: details?.commit ?? null, shortCommit: details?.commit?.slice(0, 8) ?? null,
-    committedAt: details?.committedAt ?? null, subject: chineseReleaseSubject(details),
+    committedAt: details?.committedAt ?? null, subject: chineseReleaseSubject(details, repoRoot),
     originalSubject: details?.subject ?? null,
     apps, bump, tradaVersion, appVersions }
 }
@@ -332,7 +363,7 @@ function resolveFromGit({ repoRoot, revision, includeWorkingTree }) {
     const historicalAppVersions = Object.fromEntries(affectedApps.map((key) => [key,
       isBaseline ? targetPolicy.baselineVersion : `0.0.${++legacyAppOrdinals[key]}`]))
     history.push(historyEntry({ kind: 'numbered', details, apps: affectedApps,
-      bump: null, tradaVersion: historicalVersion, appVersions: historicalAppVersions }))
+      bump: null, tradaVersion: historicalVersion, appVersions: historicalAppVersions, repoRoot }))
   }
   let lockedLegacyPolicyCommit
   for (const commit of commitsInRange(repoRoot, `${targetPolicy.baselineCommit}..${targetCommit}`)) {
@@ -368,7 +399,7 @@ function resolveFromGit({ repoRoot, revision, includeWorkingTree }) {
       appMetadata[key] = { version: versions[key], lastChangedCommit: details.commit, lastChangedAt: details.committedAt }
     }
     history.push(historyEntry({ kind: 'numbered', details, apps: affectedApps, bump,
-      tradaVersion, appVersions: changedVersions }))
+      tradaVersion, appVersions: changedVersions, repoRoot }))
   }
   if (lockedLegacyPolicyCommit && targetPolicy.legacyHistoryPolicyCommit !== lockedLegacyPolicyCommit) {
     fail('legacy history policy cannot change after it has been pinned')
@@ -392,7 +423,7 @@ function resolveFromGit({ repoRoot, revision, includeWorkingTree }) {
         appMetadata[key] = { ...appMetadata[key], version: versions[key] }
       }
       history.push(historyEntry({ kind: 'development', details: null, apps: affectedApps, bump: 'patch',
-        tradaVersion, appVersions: changedVersions }))
+        tradaVersion, appVersions: changedVersions, repoRoot }))
     }
   }
   return withIntegrity({

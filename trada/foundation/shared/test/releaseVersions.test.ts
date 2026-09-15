@@ -449,6 +449,22 @@ describe('deterministic release metadata engine', () => {
     expect(shared.apps.stoka.version).toBe('3.0.0')
     expect(shared.apps.passauth.version).toBe('2.0.0')
   })
+  it('inherits Chinese notes from introduced commits when a GitHub-style merge has none', () => {
+    const { root } = makeRepo()
+    const mainline = git(root, 'rev-parse', 'HEAD')
+    git(root, 'checkout', '-b', 'feature')
+    write(root, 'backend/apps/stoka/server.ts', 'export const generation = "feature"\n')
+    git(root, 'add', '.')
+    git(root, 'commit', '-m', 'fix(stoka): repair import', '-m', 'Release-Note-Zh: 修复订单导入错误。')
+    const branchTip = git(root, 'rev-parse', 'HEAD')
+    git(root, 'checkout', 'main')
+    git(root, 'merge', '--no-ff', 'feature', '-m', `Merge ${branchTip} into ${mainline}`)
+    const metadata = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: false })
+    expect(metadata.history[0]).toMatchObject({
+      originalSubject: `Merge ${branchTip} into ${mainline}`,
+      subject: '修复订单导入错误。',
+    })
+  })
   it('keeps merge bump evidence local to each App even when another branch change is breaking', () => {
     const { root } = makeRepo(); enableIndependentVersions(root)
     git(root, 'checkout', '-b', 'mixed-feature')
