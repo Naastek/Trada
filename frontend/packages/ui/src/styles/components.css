@@ -904,17 +904,23 @@
   box-shadow: var(--shadow-floating);
 }
 
-.modal-panel > .stack {
-  gap: var(--modal-body-gap);
-}
-
-.modal-panel > .stack.stack--compact {
+.modal-panel .stack,
+.modal-panel .stack.stack--compact {
   gap: var(--modal-body-gap);
 }
 
 .modal-panel .form-grid {
   align-items: start;
-  gap: 12px 16px;
+  gap: var(--modal-body-gap);
+}
+
+.modal-panel .field {
+  gap: 8px;
+}
+
+.modal-panel .field--display {
+  flex: 1 0 100%;
+  max-width: 100%;
 }
 
 .modal-panel .modal-actions {

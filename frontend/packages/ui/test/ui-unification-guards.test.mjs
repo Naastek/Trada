@@ -1042,8 +1042,18 @@ test('shared modal form rhythm keeps field grids top-aligned and separates foote
   )
   assert.match(
     components,
+    /\.modal-panel \.stack,\s*\n\.modal-panel \.stack\.stack--compact\s*\{[^}]*gap:\s*var\(--modal-body-gap\)/s,
+    'Modal stacks must use --modal-body-gap even when nested or marked compact',
+  )
+  assert.match(
+    components,
     /\.modal-panel \.form-grid\s*\{[^}]*align-items:\s*start/s,
     'Modal FormGrid must top-align fields so hints and read-only metadata do not cram adjacent columns',
+  )
+  assert.match(
+    components,
+    /\.modal-panel \.form-grid\s*\{[^}]*gap:\s*var\(--modal-body-gap\)/s,
+    'Modal FormGrid row and column gaps must use --modal-body-gap',
   )
   assert.match(
     components,
@@ -1079,6 +1089,15 @@ test('business apps do not fork custom data-freshness sync chips', async () => {
   }
 
   assert.deepEqual(offenders, [], `Custom sync chip forks are forbidden:\n${offenders.join('\n')}`)
+})
+
+test('richer master-data workflow modal keeps shared modal form rhythm', async () => {
+  const app = await readFile(new URL('frontend/apps/richer/src/App.tsx', repoRoot), 'utf8')
+  assert.match(app, /Stack compact=\{!masterDataModal\}/, 'WorkflowModal outer stack must not stay compact for master-data dialogs')
+  assert.match(app, /masterDataModal \? "richer-master-data-modal"/, 'Master-data workflow modals must use richer-master-data-modal')
+  assert.match(app, /productEdit" \? <Stack>/, 'Product master-data form must not use Stack compact')
+  assert.match(app, /<\/Stack>\s*\n\s*<ModalActions/, 'ModalActions must sit outside the field stack so footer spacing can apply')
+  assert.doesNotMatch(app, /richer-master-data-submodal[\s\S]{0,220}<Stack compact>/, 'Nested master-data submodal must not use Stack compact')
 })
 
 test('folio master data uses shared freshness primitives', async () => {

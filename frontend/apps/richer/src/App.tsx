@@ -5710,7 +5710,7 @@ function WorkflowModal({
       title={addingOwnEntity ? selection.kind === "legalContract" || selection.kind === "contractRevision" ? "新建我方签约主体" : "新建我方主体" : `新建${addingPartyRole === "supplier" ? "供应商" : "客户"}`}
       onClose={addingOwnEntity ? closeInlineOwnEntityEditor : closeInlinePartyEditor}
     >
-      <Stack compact>
+      <Stack>
         {addingOwnEntity ? inlineOwnEntityEditor : inlinePartyEditor}
         {error ? <ErrorState message={error} /> : null}
       </Stack>
