@@ -309,6 +309,18 @@ describe('App', () => {
         return new Response(JSON.stringify(bootstrap), { status: 200 })
       }
 
+      if (url.endsWith('/api/folio/sync') && init?.method === 'POST') {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 })
+      }
+
+      if (url.endsWith('/api/folio/catalog')) {
+        return new Response(JSON.stringify({ categories: [], customerGroups: [] }), { status: 200 })
+      }
+
+      if (url.endsWith('/api/folio/notices') && (!init?.method || init.method === 'GET')) {
+        return new Response(JSON.stringify({ notices: [] }), { status: 200 })
+      }
+
       if (url.endsWith('/api/account/signature') && init?.method === 'PUT') {
         const body = JSON.parse(String(init.body))
 
@@ -548,7 +560,7 @@ describe('App', () => {
   })
 
   it('renders generic FormDesk action controls through shared control components', () => {
-    expect(appSource).toContain("import { Button, IconButton } from '@trada/ui/controls'")
+    expect(appSource).toContain("import { Button, IconButton, TextAction } from '@trada/ui/controls'")
     expect(appSource).toContain('SessionExpiredDialog')
     expect(documentPreviewSource).toContain("import { Button, IconButton } from '@trada/ui/controls'")
 
@@ -614,6 +626,7 @@ describe('App', () => {
     expect(screen.getByRole('heading', { name: '产品' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '保存资料' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /编辑产品/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /自定义产品/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /删除产品/ })).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: '客户' }))
@@ -2069,46 +2082,54 @@ describe('App', () => {
     expect(container.querySelector('.settings-tabs')).not.toBeInTheDocument()
     expect(container.querySelector('.settings-table-panel')).toBeInTheDocument()
     expect(container.querySelector('.settings-form-panel')).not.toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '客户全称' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '客户简称' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '默认提货抬头' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '默认送货抬头' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '单位名称' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '税号' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '往来集团' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '角色' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '联系人' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '联系电话' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '状态' })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: '负责用户' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '删除客户 塔斯汀餐饮管理有限公司' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '编辑客户 塔斯汀餐饮管理有限公司' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '自定义客户 塔斯汀餐饮管理有限公司' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '删除客户 塔斯汀餐饮管理有限公司' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '选用 Folio 客户' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '新建客户' })).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: '上游' }))
 
     expect(screen.getByRole('heading', { name: '上游' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '上游公司全称' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '上游公司简称' })).toBeInTheDocument()
-    expect(screen.getByLabelText('上游公司全称')).toBeInTheDocument()
-    expect(screen.getByLabelText('上游公司简称')).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '单位名称' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '税号' })).toBeInTheDocument()
     expect(container.querySelector('.settings-form-panel')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '删除上游公司 星双耀食品供应链有限公司' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '删除上游公司 星双耀食品供应链有限公司' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '新建上游' }))
+    expect(screen.getByRole('dialog', { name: '新建上游' })).toBeInTheDocument()
+    expect(screen.getByLabelText('单位名称')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '选用 Folio 客户' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '取消' }))
 
     await userEvent.click(screen.getByRole('button', { name: '产品' }))
 
     expect(screen.getByRole('heading', { name: '产品' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '是否有合同' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '编号' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '名称' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '品类' })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: '可见用户' })).toBeInTheDocument()
-    expect(screen.getByText('有合同')).toBeInTheDocument()
-    expect(screen.getByLabelText('该产品有合同，制单时必须填写')).toBeChecked()
+    expect(screen.queryByRole('columnheader', { name: '是否有合同' })).not.toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: '编辑产品 起酥油（维艺起酥油）' }))
-    const productEditor = screen.getByRole('region', { name: '编辑产品 起酥油（维艺起酥油）' })
+    await userEvent.click(screen.getByRole('button', { name: '自定义产品 起酥油（维艺起酥油）' }))
+    const productEditor = screen.getByRole('dialog', { name: '自定义产品' })
     const requiresContractCheckbox = within(productEditor).getByLabelText('该产品有合同，制单时必须填写')
     await userEvent.click(requiresContractCheckbox)
-    await userEvent.click(within(productEditor).getByRole('button', { name: '保存修改' }))
+    await userEvent.click(within(productEditor).getByRole('button', { name: '保存自定义' }))
 
-    await waitFor(() => expect(screen.getByText('无合同')).toBeInTheDocument())
-    expect(fetch).toHaveBeenCalledWith(
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(
       '/trada/formdesk/api/master-data/products/product-butter',
       expect.objectContaining({
         method: 'PUT',
         body: expect.stringContaining('"requiresContract":false'),
       }),
-    )
+    ))
 
     await userEvent.click(screen.getByRole('button', { name: '合同' }))
 
@@ -2126,13 +2147,14 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: '仓库' }))
 
     expect(screen.getByRole('heading', { name: '仓库' })).toBeInTheDocument()
+    expect(screen.getByLabelText('筛选客户')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '新建仓库' }))
     expect(screen.getByLabelText('绑定客户')).toBeInTheDocument()
     expect(screen.getByLabelText('到货仓/目的地')).toBeInTheDocument()
     expect(screen.queryByLabelText('收货仓')).not.toBeInTheDocument()
-    expect(screen.getByLabelText('筛选客户')).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: '收货地址' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '删除仓库 徐州' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '编辑仓库 徐州' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '自定义仓库 徐州' })).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: '签章' }))
 
@@ -2197,25 +2219,25 @@ describe('App', () => {
     const baseImplementation = fetchMock.getMockImplementation()!
     fetchMock.mockImplementation(async (input, init) => {
       if (
-        String(input).endsWith('/api/master-data/customers/customer-tastient') &&
+        String(input).endsWith('/api/master-data/warehouses/warehouse-xuzhou') &&
         init?.method === 'DELETE'
       ) {
-        return new Response(JSON.stringify({ message: '客户删除失败：仍被引用' }), { status: 409 })
+        return new Response(JSON.stringify({ message: '仓库删除失败：仍被引用' }), { status: 409 })
       }
       return baseImplementation(input, init)
     })
 
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
-    await userEvent.click(screen.getByRole('button', { name: '客户' }))
-    await userEvent.click(screen.getByRole('button', { name: '删除客户 塔斯汀餐饮管理有限公司' }))
+    await userEvent.click(screen.getByRole('button', { name: '仓库' }))
+    await userEvent.click(screen.getByRole('button', { name: '删除仓库 徐州' }))
 
-    const dialog = await screen.findByRole('dialog', { name: '确认删除客户' })
+    const dialog = await screen.findByRole('dialog', { name: '确认删除仓库' })
     expect(window.confirm).not.toHaveBeenCalled()
     await userEvent.click(within(dialog).getByRole('button', { name: '删除' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('客户删除失败：仍被引用')
-    expect(screen.getByRole('button', { name: '删除客户 塔斯汀餐饮管理有限公司' })).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent('仓库删除失败：仍被引用')
+    expect(screen.getByRole('button', { name: '删除仓库 徐州' })).toBeInTheDocument()
     expect(screen.queryByText('资料已删除。')).not.toBeInTheDocument()
   })
 
@@ -2487,17 +2509,17 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: '主体' }))
     await userEvent.click(await screen.findByRole('button', { name: '放弃并继续' }))
 
-    expect(await screen.findByRole('button', { name: '用章图片上传区' })).toHaveTextContent('选择、拖拽或粘贴图片')
+    expect(screen.queryByRole('button', { name: '保存资料' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '自定义主体 吉维尼（上海）实业发展有限公司' }))
+
     expect(screen.getByRole('button', { name: '用章图片上传区' }).closest('.settings-inline-grid')).toHaveClass(
       'settings-inline-grid--service-company',
     )
-    expect(screen.getByRole('button', { name: '保存资料' }).closest('.settings-create-form')).toHaveClass(
+    expect(screen.getByRole('button', { name: '保存自定义' }).closest('.settings-create-form')).toHaveClass(
       'settings-create-form--service-company',
     )
     expect(screen.queryByRole('checkbox', { name: '提货单默认用章' })).not.toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: '送货单默认用章' })).not.toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole('button', { name: '编辑主体 吉维尼（上海）实业发展有限公司' }))
 
     expect(screen.getByLabelText('用章名称')).toHaveValue('吉维尼业务章')
     expect(screen.getByRole('img', { name: '主体用章预览' })).toHaveAttribute(
@@ -2790,11 +2812,100 @@ describe('App', () => {
     await screen.findByRole('heading', { name: '制单台' })
     await userEvent.click(screen.getByRole('button', { name: '客户' }))
 
-    expect(screen.getByRole('columnheader', { name: '客户全称' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '单位名称' })).toBeInTheDocument()
     const emptyCell = container.querySelector('.trada-table-empty-state__cell')
-    expect(emptyCell).toHaveAttribute('colspan', '6')
+    expect(emptyCell).toHaveAttribute('colspan', '9')
     expect(emptyCell).toHaveTextContent('暂无客户')
     expect(emptyCell).toHaveTextContent('新增客户后会显示在这里。')
+  })
+
+  it('opens the Folio change inbox, creates a customer in Folio, and links out with the Folio logo', async () => {
+    const fetchMock = vi.mocked(fetch)
+    const baseImplementation = fetchMock.getMockImplementation()!
+    const notices = [
+      {
+        id: 'notice-1',
+        resource: 'products',
+        recordId: 'product-butter',
+        folioId: 'prd-deleted',
+        eventType: 'deleted',
+        title: '资料已删除',
+        subjectLabel: 'FP-000006 · 奥尔良风味鸡腿排',
+        impactLines: ['品类：调理禽肉', '关联应用：2 个'],
+        restorePayload: { kind: 'product', name: '奥尔良风味鸡腿排', categoryId: 'cat-1' },
+        createdAt: '2026-09-15T00:00:00.000Z',
+        acknowledged: false,
+      },
+    ]
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/api/folio/notices') && (!init?.method || init.method === 'GET')) {
+        return new Response(JSON.stringify({ notices }), { status: 200 })
+      }
+      if (url.endsWith('/api/folio/notices/notice-1/ack') && init?.method === 'POST') {
+        notices.splice(0, notices.length)
+        return new Response(JSON.stringify({ ok: true }), { status: 200 })
+      }
+      if (url.endsWith('/api/folio/customers') && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body)) as { name: string; taxId?: string }
+        return new Response(JSON.stringify({
+          id: 'customer-folio-new',
+          name: body.name,
+          shortName: '',
+          folioId: 'party-folio-new',
+          taxId: body.taxId,
+        }), { status: 201 })
+      }
+      if (url.endsWith('/api/bootstrap')) {
+        return new Response(JSON.stringify({
+          ...bootstrap,
+          masterData: {
+            ...bootstrap.masterData,
+            customers: bootstrap.masterData.customers.map((customer) => (
+              customer.id === 'customer-tastient'
+                ? { ...customer, folioId: 'party-tastient', taxId: '91310000TAST' }
+                : customer
+            )),
+          },
+        }), { status: 200 })
+      }
+      return baseImplementation(input, init)
+    })
+
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    await userEvent.click(screen.getByRole('button', { name: '资料变更通知' }))
+    expect(screen.getByRole('dialog', { name: '资料变更通知' })).toBeInTheDocument()
+    expect(screen.getByText('FP-000006 · 奥尔良风味鸡腿排')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '在 Folio 查看' })).toHaveAttribute(
+      'href',
+      '/trada/richer/?view=masterData&subview=products',
+    )
+    expect(screen.getByRole('button', { name: '恢复资料' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '已知晓' }))
+    await waitFor(() => expect(screen.queryByText('FP-000006 · 奥尔良风味鸡腿排')).not.toBeInTheDocument())
+
+    await userEvent.click(screen.getByRole('button', { name: '客户' }))
+    expect(screen.getByRole('link', { name: '在 Folio 查看' })).toHaveAttribute(
+      'href',
+      '/trada/richer/?view=masterData&subview=parties',
+    )
+    expect(screen.queryByRole('button', { name: '选用 Folio 客户' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '新建客户' }))
+    const createDialog = screen.getByRole('dialog', { name: '新建客户' })
+    await userEvent.type(within(createDialog).getByLabelText('单位名称'), 'Folio 弹窗客户')
+    await userEvent.type(within(createDialog).getByLabelText('税号'), '91310000NEW')
+    await userEvent.click(within(createDialog).getByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(screen.getByText('客户已保存。')).toBeInTheDocument())
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/trada/formdesk/api/folio/customers',
+      expect.objectContaining({
+        method: 'POST',
+        body: expect.stringContaining('"name":"Folio 弹窗客户"'),
+      }),
+    )
   })
 
   it('distinguishes empty warehouse filters from an empty warehouse dataset', async () => {
@@ -2836,13 +2947,13 @@ describe('App', () => {
 
     expect(screen.getByText('徐州')).toBeInTheDocument()
     expect(screen.queryByText('上海')).not.toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: '编辑仓库 徐州' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: '自定义仓库' })).not.toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: '编辑仓库 徐州' }))
-    expect(screen.getByRole('region', { name: '编辑仓库 徐州' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '自定义仓库 徐州' }))
+    expect(screen.getByRole('dialog', { name: '自定义仓库' })).toBeInTheDocument()
     await userEvent.clear(screen.getByLabelText('收货电话'))
     await userEvent.type(screen.getByLabelText('收货电话'), '19999999999')
-    await userEvent.click(screen.getByRole('button', { name: '保存修改' }))
+    await userEvent.click(screen.getByRole('button', { name: '保存自定义' }))
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/trada/formdesk/api/master-data/warehouses/warehouse-xuzhou',
@@ -2853,12 +2964,12 @@ describe('App', () => {
     )
 
     await userEvent.click(screen.getByRole('button', { name: '客户' }))
-    expect(screen.queryByRole('region', { name: '编辑客户 塔斯汀餐饮管理有限公司' })).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: '编辑客户 塔斯汀餐饮管理有限公司' }))
-    expect(screen.getByRole('region', { name: '编辑客户 塔斯汀餐饮管理有限公司' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: '自定义客户' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '自定义客户 塔斯汀餐饮管理有限公司' }))
+    expect(screen.getByRole('dialog', { name: '自定义客户' })).toBeInTheDocument()
     await userEvent.clear(screen.getByLabelText('客户简称'))
     await userEvent.type(screen.getByLabelText('客户简称'), '塔斯汀新')
-    await userEvent.click(screen.getByRole('button', { name: '保存修改' }))
+    await userEvent.click(screen.getByRole('button', { name: '保存自定义' }))
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/trada/formdesk/api/master-data/customers/customer-tastient',

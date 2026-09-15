@@ -1,5 +1,6 @@
 import { createApp } from './createApp.js'
 import { closePdfRenderer } from './documentPdfRenderer.js'
+import { createHttpFolioClient, defaultFolioApiBaseUrl } from './folioClient.js'
 import { createRepository } from './repository.js'
 import { ensureRuntimeDirectories, loadRuntimeConfig } from './runtimeConfig.js'
 import { fetchPassAuthFormDeskUsers } from './passauthUsers.js'
@@ -23,6 +24,7 @@ const app = createApp(repository, {
         platformAuthVerifyUrl: config.platformAuthVerifyUrl!,
       })
     : undefined,
+  folioClient: createHttpFolioClient({ baseUrl: defaultFolioApiBaseUrl() }),
 })
 
 const server = app.listen(config.port, config.host, () => {

@@ -25,7 +25,7 @@ import { normalizeBatchText } from '@trada/formdesk-domain/intake'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { ContentRefreshTransition } from '@trada/ui/motion'
-import { Button, IconButton } from '@trada/ui/controls'
+import { Button, IconButton, TextAction } from '@trada/ui/controls'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { FloatingAction, FloatingPopover, FloatingToolbar } from '@trada/ui/floating'
 import { HelpTip, Modal, ModalActions, Page, useConfirmDialog } from '@trada/ui/surfaces'
@@ -33,6 +33,7 @@ import { EmptyState, ErrorState, FullscreenState, LoadingState } from '@trada/ui
 import { Checkbox, CheckboxField } from '@trada/ui/checkbox'
 import { Field as TextField, FileInput, SelectField } from '@trada/ui/form'
 import { AppShell, MobileMenuLogoutAction, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
+import { TableActions } from '@trada/ui/layout'
 import { TableEmptyState } from '@trada/ui/table'
 import {
   AccessDeniedScreen as SharedAccessDeniedScreen,
@@ -87,6 +88,16 @@ import {
   SESSION_EXPIRED_EVENT,
 } from './api/client'
 import { dispatchFormDeskToast } from './components/toastEvents'
+import { FolioChangeInbox } from './folio/FolioChangeInbox'
+import { FolioCreateModal } from './folio/FolioCreateModal'
+import { FolioLogoLink } from './folio/FolioLogoLink'
+import {
+  folioRoleLabel,
+  folioStatusLabel,
+  type FolioCatalogPayload,
+  type FolioCreateKind,
+  type FolioCreateValues,
+} from './folio/types'
 import type {
   BootstrapPayload,
   ContractRecord,
@@ -164,6 +175,12 @@ type DataTableColumnKind =
   | 'signature'
   | 'permissions'
   | 'actions'
+  | 'tax-id'
+  | 'group'
+  | 'contact'
+  | 'status'
+  | 'code'
+  | 'category'
 type DataTableColumn = { label: string; kind: DataTableColumnKind; nowrap?: boolean }
 type RecognitionMode = 'single' | 'multi'
 type DraftVehicleGroup = { key: string; lineIndexes: number[] }
@@ -1124,32 +1141,64 @@ const settingsPanelLabels: Record<SettingsPanel, string> = {
   signingPresets: '签章',
 }
 
+function isFolioCatalogPanel(
+  panel: SettingsPanel,
+): panel is 'customers' | 'upstreamCompanies' | 'serviceCompanies' | 'products' {
+  return panel === 'customers'
+    || panel === 'upstreamCompanies'
+    || panel === 'serviceCompanies'
+    || panel === 'products'
+}
+
+function usesSettingsModal(panel: SettingsPanel): panel is MasterDataSettingsPanel {
+  return isFolioCatalogPanel(panel) || panel === 'warehouses'
+}
+
+function createActionLabel(panel: MasterDataSettingsPanel): string {
+  if (panel === 'customers') return '新建客户'
+  if (panel === 'serviceCompanies') return '新建主体'
+  if (panel === 'upstreamCompanies') return '新建上游'
+  if (panel === 'products') return '新建产品'
+  if (panel === 'warehouses') return '新建仓库'
+  return '新建合同'
+}
+
 const settingsTableColumns: Record<MasterDataSettingsPanel, DataTableColumn[]> = {
   customers: [
-    { label: '客户全称', kind: 'name' },
-    { label: '客户简称', kind: 'short-name' },
-    { label: '默认提货抬头', kind: 'company' },
-    { label: '默认送货抬头', kind: 'company' },
+    { label: '单位名称', kind: 'name' },
+    { label: '税号', kind: 'tax-id' },
+    { label: '往来集团', kind: 'group' },
+    { label: '角色', kind: 'role', nowrap: true },
+    { label: '联系人', kind: 'contact' },
+    { label: '联系电话', kind: 'phone', nowrap: true },
+    { label: '状态', kind: 'status', nowrap: true },
     { label: '负责用户', kind: 'assignees' },
     { label: '操作', kind: 'actions', nowrap: true },
   ],
   serviceCompanies: [
-    { label: '公司名称', kind: 'name' },
+    { label: '单位名称', kind: 'name' },
     { label: '简称', kind: 'short-name' },
+    { label: '税号', kind: 'tax-id' },
+    { label: '状态', kind: 'status', nowrap: true },
     { label: '可见用户', kind: 'assignees' },
     { label: '操作', kind: 'actions', nowrap: true },
   ],
   upstreamCompanies: [
-    { label: '上游公司全称', kind: 'name' },
-    { label: '上游公司简称', kind: 'short-name' },
+    { label: '单位名称', kind: 'name' },
+    { label: '税号', kind: 'tax-id' },
+    { label: '往来集团', kind: 'group' },
+    { label: '角色', kind: 'role', nowrap: true },
+    { label: '联系人', kind: 'contact' },
+    { label: '联系电话', kind: 'phone', nowrap: true },
+    { label: '状态', kind: 'status', nowrap: true },
     { label: '操作', kind: 'actions', nowrap: true },
   ],
   products: [
-    { label: '正式名称', kind: 'name' },
-    { label: '内部别称', kind: 'alias' },
+    { label: '编号', kind: 'code', nowrap: true },
+    { label: '名称', kind: 'name' },
+    { label: '品类', kind: 'category' },
     { label: '规格', kind: 'spec' },
-    { label: '单位', kind: 'unit', nowrap: true },
-    { label: '是否有合同', kind: 'requirement', nowrap: true },
+    { label: '状态', kind: 'status', nowrap: true },
     { label: '可见用户', kind: 'assignees' },
     { label: '操作', kind: 'actions', nowrap: true },
   ],
@@ -3182,6 +3231,9 @@ function SettingsWorkspace({
   onToast: (text: string, tone?: ToastTone) => void
 }) {
   const [editingRecord, setEditingRecord] = useState<{ resource: SettingsPanel; id: string } | null>(null)
+  const [createOpen, setCreateOpen] = useState(false)
+  const [customizeOpen, setCustomizeOpen] = useState(false)
+  const [folioCatalog, setFolioCatalog] = useState<FolioCatalogPayload>({})
   const [warehouseCustomerFilter, setWarehouseCustomerFilter] = useState(() => defaultWarehouseCustomerFilter(bootstrap))
   const [signingFile, setSigningFile] = useState<File | null>(null)
   const [serviceStampFile, setServiceStampFile] = useState<File | null>(null)
@@ -3271,7 +3323,7 @@ function SettingsWorkspace({
         ? { title: '该客户暂无仓库', message: '切换其他客户或新增仓库。' }
         : settingsTableEmptyCopy[activePanel]
 
-  const resetForms = useCallback(() => {
+  const resetForms = useCallback((options?: { keepCreate?: boolean }) => {
     setCustomerForm({ name: '', shortName: '', pickupServiceCompanyId: '', deliveryServiceCompanyId: '' })
     setUpstreamCompanyForm({ name: '', shortName: '' })
     setServiceForm(createEmptyServiceCompanyForm())
@@ -3296,15 +3348,53 @@ function SettingsWorkspace({
     setServiceStampFile(null)
     setSigningPreviewSelection({ side: 'pickup', id: 'signing-default-preview-pickup' })
     setEditingRecord(null)
+    if (!options?.keepCreate) {
+      setCreateOpen(false)
+    }
+    setCustomizeOpen(false)
   }, [bootstrap.currentUser, bootstrap.masterData.customers])
 
   useEffect(() => {
-    resetForms()
-
+    setCreateOpen(false)
+    setCustomizeOpen(false)
+    setEditingRecord(null)
     if (activePanel === 'warehouses') {
-      setWarehouseCustomerFilter(defaultWarehouseCustomerFilter(bootstrap))
+      setWarehouseCustomerFilter((current) => current || defaultWarehouseCustomerFilter(bootstrap))
     }
-  }, [activePanel, bootstrap, resetForms])
+    // Folio catalog refresh must not close an open create/customize modal.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- panel switches are the only close trigger
+  }, [activePanel])
+
+  useEffect(() => {
+    if (!isFolioCatalogPanel(activePanel)) {
+      return
+    }
+
+    let active = true
+    requestJson('/api/folio/sync', { method: 'POST' })
+      .then(async () => {
+        const [nextBootstrap, catalog] = await Promise.all([
+          requestJson<BootstrapPayload>('/api/bootstrap'),
+          requestJson<FolioCatalogPayload>('/api/folio/catalog'),
+        ])
+        if (!active) {
+          return
+        }
+        onBootstrapChange(nextBootstrap)
+        setFolioCatalog(catalog)
+      })
+      .catch(() => {
+        requestJson<FolioCatalogPayload>('/api/folio/catalog')
+          .then((catalog) => {
+            if (active) setFolioCatalog(catalog)
+          })
+          .catch(() => undefined)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [activePanel, onBootstrapChange])
 
   useEffect(() => {
     if (activePanel !== 'signingPresets') {
@@ -3391,6 +3481,10 @@ function SettingsWorkspace({
     }
 
     setEditingRecord({ resource, id: record.id })
+    if (usesSettingsModal(resource)) {
+      setCustomizeOpen(true)
+      setCreateOpen(false)
+    }
 
     if (resource === 'customers') {
       const body = record as BootstrapPayload['masterData']['customers'][number]
@@ -3484,6 +3578,56 @@ function SettingsWorkspace({
       onToast(editing ? '资料已更新。' : '资料已保存。', 'success')
     } catch (error) {
       onToast(requestErrorMessage(error, '资料保存失败。'), 'error')
+    }
+  }
+
+  async function saveFolioCreate(kind: FolioCreateKind, values: FolioCreateValues) {
+    if (!canWriteMasterDataPanel(bootstrap.currentUser, kind)) {
+      return
+    }
+
+    const path =
+      kind === 'customers' ? '/api/folio/customers'
+        : kind === 'upstreamCompanies' ? '/api/folio/upstream'
+          : kind === 'serviceCompanies' ? '/api/folio/entities'
+            : '/api/folio/products'
+    const payload = kind === 'products'
+      ? {
+          name: values.name,
+          categoryId: values.categoryId || undefined,
+          newCategoryName: values.newCategoryName || undefined,
+          specification: values.specification || undefined,
+        }
+      : kind === 'serviceCompanies'
+        ? {
+            name: values.name,
+            shortName: values.shortName || undefined,
+            taxId: values.taxId || undefined,
+          }
+        : {
+            name: values.name,
+            taxId: values.taxId || undefined,
+            customerGroupId: values.customerGroupId || undefined,
+            newCustomerGroupName: values.newCustomerGroupName || undefined,
+            contactName: values.contactName || undefined,
+            contactPhone: values.contactPhone || undefined,
+          }
+
+    try {
+      await requestJson(path, { method: 'POST', body: JSON.stringify(payload) })
+      onBootstrapChange(await requestJson<BootstrapPayload>('/api/bootstrap'))
+      const catalog = await requestJson<FolioCatalogPayload>('/api/folio/catalog').catch(() => folioCatalog)
+      setFolioCatalog(catalog)
+      setCreateOpen(false)
+      const savedLabel =
+        kind === 'customers' ? '客户已保存。'
+          : kind === 'upstreamCompanies' ? '上游已保存。'
+            : kind === 'serviceCompanies' ? '主体已保存。'
+              : '产品已保存。'
+      onToast(savedLabel, 'success')
+    } catch (error) {
+      onToast(requestErrorMessage(error, '资料保存失败。'), 'error')
+      throw error
     }
   }
 
@@ -3689,6 +3833,93 @@ function SettingsWorkspace({
     )
   }
 
+  function renderOverlayFields(resource: MasterDataSettingsPanel) {
+    if (resource === 'customers') {
+      return (
+        <div className="form-grid settings-inline-grid">
+          <TextField label="客户简称" value={customerForm.shortName} onChange={(value) => setCustomerForm((current) => ({ ...current, shortName: value }))} />
+          <SelectField
+            ariaLabel="默认提货抬头"
+            emptyLabel="不指定"
+            label="默认提货抬头"
+            options={bootstrap.masterData.serviceCompanies.map((company) => ({ value: company.id, label: company.shortName || company.name }))}
+            sortOptions={false}
+            value={customerForm.pickupServiceCompanyId ?? ''}
+            onChange={(value) => setCustomerForm((current) => ({ ...current, pickupServiceCompanyId: value }))}
+          />
+          <SelectField
+            ariaLabel="默认送货抬头"
+            emptyLabel="不指定"
+            label="默认送货抬头"
+            options={bootstrap.masterData.serviceCompanies.map((company) => ({ value: company.id, label: company.shortName || company.name }))}
+            sortOptions={false}
+            value={customerForm.deliveryServiceCompanyId ?? ''}
+            onChange={(value) => setCustomerForm((current) => ({ ...current, deliveryServiceCompanyId: value }))}
+          />
+        </div>
+      )
+    }
+
+    if (resource === 'upstreamCompanies') {
+      return (
+        <div className="form-grid settings-inline-grid">
+          <TextField
+            label="上游公司简称"
+            value={upstreamCompanyForm.shortName}
+            onChange={(value) => setUpstreamCompanyForm((current) => ({ ...current, shortName: value }))}
+          />
+        </div>
+      )
+    }
+
+    if (resource === 'serviceCompanies') {
+      const stamp = serviceForm.stamp ?? createEmptyServiceCompanyForm().stamp!
+      return (
+        <div className="form-grid settings-inline-grid settings-inline-grid--service-company">
+          <TextField
+            label="用章名称"
+            value={stamp.name}
+            onChange={(value) => setServiceForm((current) => ({
+              ...current,
+              stamp: { ...(current.stamp ?? stamp), name: value },
+            }))}
+          />
+          <FileInput
+            accept="image/*"
+            file={serviceStampFile}
+            label="用章图片"
+            placeholder="未选择图片"
+            instruction="选择、拖拽或粘贴图片"
+            onFileSelect={(file) => void readServiceStampFile(file)}
+            onReject={(message) => onToast(message, 'error')}
+          />
+          {stamp.imageData ? (
+            <div className="signing-preset-preview">
+              <img alt="主体用章预览" src={stamp.imageData} />
+              <span className="muted">{serviceStampFile?.name || '已配置用章'}</span>
+            </div>
+          ) : null}
+        </div>
+      )
+    }
+
+    if (resource === 'products') {
+      return (
+        <div className="form-grid settings-inline-grid">
+          <TextField label="内部别称" value={productForm.aliasName} onChange={(value) => setProductForm((current) => ({ ...current, aliasName: value }))} />
+          <TextField label="单位" value={productForm.unit} onChange={(value) => setProductForm((current) => ({ ...current, unit: value }))} />
+          <CheckboxField
+            checked={productForm.requiresContract}
+            label="该产品有合同，制单时必须填写"
+            onCheckedChange={(requiresContract) => setProductForm((current) => ({ ...current, requiresContract }))}
+          />
+        </div>
+      )
+    }
+
+    return renderMasterDataFields(resource)
+  }
+
   function recordActionLabel(resource: MasterDataSettingsPanel): string {
     if (resource === 'customers') return '客户'
     if (resource === 'serviceCompanies') return '主体'
@@ -3822,40 +4053,45 @@ function SettingsWorkspace({
     label: string,
   ) {
     const actionLabel = recordActionLabel(resource)
+    const actionName = usesSettingsModal(resource) ? '自定义' : '编辑'
     const actionsColumn = settingsTableColumns[resource][settingsTableColumns[resource].length - 1]
+    const folioResource = isFolioCatalogPanel(resource) ? resource : null
+    const folioId = 'folioId' in record ? record.folioId : undefined
 
-    if (!canWriteMasterDataPanel(bootstrap.currentUser, resource)) {
+    if (!canWriteMasterDataPanel(bootstrap.currentUser, resource) && !folioId) {
       return <td className={tableCellClassName(actionsColumn, 'settings-actions-cell')} data-label="操作" />
     }
 
     return (
       <td className={tableCellClassName(actionsColumn, 'settings-actions-cell')} data-label="操作">
-        <div className="data-table__actions">
-          <button
-            aria-label={`编辑${actionLabel} ${label}`}
-            className="table-action"
-            onClick={() => editRecord(resource, record)}
-            type="button"
-          >
-            <Pencil aria-hidden="true" size={14} />
-            编辑
-          </button>
-          <button
-            aria-label={`删除${actionLabel} ${label}`}
-            className="table-action table-action--danger"
-            onClick={() => void deleteRecord(resource, record.id, label)}
-            type="button"
-          >
-            <Trash2 aria-hidden="true" size={14} />
-            删除
-          </button>
-        </div>
+        <TableActions>
+          {folioResource && folioId ? <FolioLogoLink resource={folioResource} /> : null}
+          {canWriteMasterDataPanel(bootstrap.currentUser, resource) ? (
+            <TextAction
+              aria-label={`${actionName}${actionLabel} ${label}`}
+              icon={<Pencil aria-hidden="true" size={14} />}
+              onClick={() => editRecord(resource, record)}
+            >
+              {actionName}
+            </TextAction>
+          ) : null}
+          {canWriteMasterDataPanel(bootstrap.currentUser, resource) && !isFolioCatalogPanel(resource) ? (
+            <TextAction
+              aria-label={`删除${actionLabel} ${label}`}
+              danger
+              icon={<Trash2 aria-hidden="true" size={14} />}
+              onClick={() => void deleteRecord(resource, record.id, label)}
+            >
+              删除
+            </TextAction>
+          ) : null}
+        </TableActions>
       </td>
     )
   }
 
   function renderInlineEditRow(resource: MasterDataSettingsPanel, id: string, label: string) {
-    if (!canWriteMasterDataPanel(bootstrap.currentUser, resource)) {
+    if (usesSettingsModal(resource) || !canWriteMasterDataPanel(bootstrap.currentUser, resource)) {
       return null
     }
 
@@ -4128,28 +4364,21 @@ function SettingsWorkspace({
     if (activePanel === 'customers') {
       const columns = settingsTableColumns.customers
 
-      return bootstrap.masterData.customers.map((record) => {
-        const pickupServiceCompany = bootstrap.masterData.serviceCompanies.find(
-          (company) => company.id === record.pickupServiceCompanyId,
-        )
-        const deliveryServiceCompany = bootstrap.masterData.serviceCompanies.find(
-          (company) => company.id === record.deliveryServiceCompanyId,
-        )
-
-        return (
-          <Fragment key={record.id}>
-            <tr>
-              <td className={tableCellClassName(columns[0])} data-label="客户全称">{record.name}</td>
-              <td className={tableCellClassName(columns[1])} data-label="客户简称">{record.shortName || '/'}</td>
-              <td className={tableCellClassName(columns[2])} data-label="默认提货抬头">{pickupServiceCompany?.name ?? '/'}</td>
-              <td className={tableCellClassName(columns[3])} data-label="默认送货抬头">{deliveryServiceCompany?.name ?? '/'}</td>
-              <td className={tableCellClassName(columns[4])} data-label="负责用户">{renderCustomerAssignmentCell(record.id)}</td>
-              {renderRecordActions('customers', record, record.name)}
-            </tr>
-            {renderInlineEditRow('customers', record.id, record.name)}
-          </Fragment>
-        )
-      })
+      return bootstrap.masterData.customers.map((record) => (
+        <Fragment key={record.id}>
+          <tr>
+            <td className={tableCellClassName(columns[0])} data-label="单位名称">{record.name}</td>
+            <td className={tableCellClassName(columns[1])} data-label="税号">{record.taxId || '/'}</td>
+            <td className={tableCellClassName(columns[2])} data-label="往来集团">{record.customerGroupName || '/'}</td>
+            <td className={tableCellClassName(columns[3])} data-label="角色">{record.roles?.length ? record.roles.map(folioRoleLabel).join('、') : '/'}</td>
+            <td className={tableCellClassName(columns[4])} data-label="联系人">{record.contactName || '/'}</td>
+            <td className={tableCellClassName(columns[5])} data-label="联系电话">{record.contactPhone || '/'}</td>
+            <td className={tableCellClassName(columns[6])} data-label="状态">{folioStatusLabel(record.folioStatus, record.folioDeleted)}</td>
+            <td className={tableCellClassName(columns[7])} data-label="负责用户">{renderCustomerAssignmentCell(record.id)}</td>
+            {renderRecordActions('customers', record, record.name)}
+          </tr>
+        </Fragment>
+      ))
     }
 
     if (activePanel === 'serviceCompanies') {
@@ -4158,12 +4387,13 @@ function SettingsWorkspace({
       return bootstrap.masterData.serviceCompanies.map((record) => (
         <Fragment key={record.id}>
           <tr>
-            <td className={tableCellClassName(columns[0])} data-label="公司名称">{record.name}</td>
+            <td className={tableCellClassName(columns[0])} data-label="单位名称">{record.name}</td>
             <td className={tableCellClassName(columns[1])} data-label="简称">{record.shortName || '/'}</td>
-            <td className={tableCellClassName(columns[2])} data-label="可见用户">{renderMasterDataVisibilityCell('serviceCompanies', record.id)}</td>
+            <td className={tableCellClassName(columns[2])} data-label="税号">{record.taxId || '/'}</td>
+            <td className={tableCellClassName(columns[3])} data-label="状态">{folioStatusLabel(record.folioStatus, record.folioDeleted)}</td>
+            <td className={tableCellClassName(columns[4])} data-label="可见用户">{renderMasterDataVisibilityCell('serviceCompanies', record.id)}</td>
             {renderRecordActions('serviceCompanies', record, record.name)}
           </tr>
-          {renderInlineEditRow('serviceCompanies', record.id, record.name)}
         </Fragment>
       ))
     }
@@ -4174,11 +4404,15 @@ function SettingsWorkspace({
       return bootstrap.masterData.upstreamCompanies.map((record) => (
         <Fragment key={record.id}>
           <tr>
-            <td className={tableCellClassName(columns[0])} data-label="上游公司全称">{record.name}</td>
-            <td className={tableCellClassName(columns[1])} data-label="上游公司简称">{record.shortName || '/'}</td>
+            <td className={tableCellClassName(columns[0])} data-label="单位名称">{record.name}</td>
+            <td className={tableCellClassName(columns[1])} data-label="税号">{record.taxId || '/'}</td>
+            <td className={tableCellClassName(columns[2])} data-label="往来集团">{record.customerGroupName || '/'}</td>
+            <td className={tableCellClassName(columns[3])} data-label="角色">{record.roles?.length ? record.roles.map(folioRoleLabel).join('、') : '/'}</td>
+            <td className={tableCellClassName(columns[4])} data-label="联系人">{record.contactName || '/'}</td>
+            <td className={tableCellClassName(columns[5])} data-label="联系电话">{record.contactPhone || '/'}</td>
+            <td className={tableCellClassName(columns[6])} data-label="状态">{folioStatusLabel(record.folioStatus, record.folioDeleted)}</td>
             {renderRecordActions('upstreamCompanies', record, record.name)}
           </tr>
-          {renderInlineEditRow('upstreamCompanies', record.id, record.name)}
         </Fragment>
       ))
     }
@@ -4192,15 +4426,14 @@ function SettingsWorkspace({
         return (
           <Fragment key={record.id}>
             <tr>
-              <td className={tableCellClassName(columns[0])} data-label="正式名称">{record.officialName || '/'}</td>
-              <td className={tableCellClassName(columns[1])} data-label="内部别称">{record.aliasName || '/'}</td>
-              <td className={tableCellClassName(columns[2])} data-label="规格">{record.specification || '/'}</td>
-              <td className={tableCellClassName(columns[3])} data-label="单位">{record.unit || '/'}</td>
-              <td className={tableCellClassName(columns[4])} data-label="是否有合同">{record.requiresContract ? '有合同' : '无合同'}</td>
+              <td className={tableCellClassName(columns[0])} data-label="编号">{record.code || '/'}</td>
+              <td className={tableCellClassName(columns[1])} data-label="名称">{record.officialName || '/'}</td>
+              <td className={tableCellClassName(columns[2])} data-label="品类">{record.categoryName || '/'}</td>
+              <td className={tableCellClassName(columns[3])} data-label="规格">{record.specification || '/'}</td>
+              <td className={tableCellClassName(columns[4])} data-label="状态">{folioStatusLabel(record.folioStatus, record.folioDeleted)}</td>
               <td className={tableCellClassName(columns[5])} data-label="可见用户">{renderMasterDataVisibilityCell('products', record.id)}</td>
               {renderRecordActions('products', record, label)}
             </tr>
-            {renderInlineEditRow('products', record.id, label)}
           </Fragment>
         )
       })
@@ -4250,14 +4483,29 @@ function SettingsWorkspace({
   }
 
   return (
-    <Page title={settingsPanelLabels[activePanel]}>
+    <Page
+      action={
+        usesSettingsModal(activePanel) && canWriteActivePanel ? (
+          <Button
+            variant="primary"
+            onClick={() => {
+              resetForms({ keepCreate: true })
+              setCreateOpen(true)
+            }}
+          >
+            {createActionLabel(activePanel)}
+          </Button>
+        ) : undefined
+      }
+      title={settingsPanelLabels[activePanel]}
+    >
       <div className={activePanel === 'signingPresets' ? 'settings-layout settings-layout--signing' : 'settings-layout settings-layout--single'}>
-        {activePanel !== 'signingPresets' && !isEditingCurrentPanel && canWriteActivePanel ? (
-          <section className={`panel settings-create-panel${activePanel === 'serviceCompanies' ? ' settings-create-panel--service-company' : ''}`}>
+        {activePanel !== 'signingPresets' && !usesSettingsModal(activePanel) && !isEditingCurrentPanel && canWriteActivePanel ? (
+          <section className="panel settings-create-panel">
             <div className="panel-heading">
               <h2>新增</h2>
             </div>
-            <div className={activePanel === 'serviceCompanies' ? 'settings-create-form settings-create-form--service-company' : 'settings-create-form'}>
+            <div className="settings-create-form">
               {renderMasterDataFields(activePanel)}
               <div className="form-actions">
                 <Button variant="primary" onClick={() => void saveRecord(activePanel)}>
@@ -4462,6 +4710,56 @@ function SettingsWorkspace({
         </section>
         ) : null}
       </div>
+      {isFolioCatalogPanel(activePanel) ? (
+        <FolioCreateModal
+          categories={folioCatalog.categories ?? []}
+          customerGroups={folioCatalog.customerGroups ?? []}
+          kind={activePanel}
+          open={createOpen}
+          onClose={() => setCreateOpen(false)}
+          onSubmit={(values) => saveFolioCreate(activePanel, values)}
+        />
+      ) : null}
+      {activePanel === 'warehouses' ? (
+        <Modal
+          open={createOpen}
+          title="新建仓库"
+          onClose={() => setCreateOpen(false)}
+        >
+          {renderMasterDataFields('warehouses')}
+          <ModalActions>
+            <Button onClick={() => setCreateOpen(false)}>取消</Button>
+            <Button variant="primary" onClick={() => void saveRecord('warehouses')}>保存</Button>
+          </ModalActions>
+        </Modal>
+      ) : null}
+      {usesSettingsModal(activePanel) && editingRecord?.resource === activePanel ? (
+        <Modal
+          open={customizeOpen}
+          title={`自定义${recordActionLabel(activePanel)}`}
+          onClose={() => {
+            setCustomizeOpen(false)
+            setEditingRecord(null)
+          }}
+        >
+          <div className={activePanel === 'serviceCompanies' ? 'settings-create-form settings-create-form--service-company' : undefined}>
+            {renderOverlayFields(activePanel)}
+            <ModalActions>
+              <Button
+                onClick={() => {
+                  setCustomizeOpen(false)
+                  setEditingRecord(null)
+                }}
+              >
+                取消
+              </Button>
+              <Button variant="primary" onClick={() => void saveRecord(activePanel)}>
+                保存自定义
+              </Button>
+            </ModalActions>
+          </div>
+        </Modal>
+      ) : null}
       {confirmDialog}
     </Page>
   )
@@ -5058,6 +5356,12 @@ export default function App() {
             permissionDebug={bootstrap.permissionDebug}
           />
         ) : null}
+        <FolioChangeInbox
+          onCatalogChanged={() => {
+            void requestJson<BootstrapPayload>('/api/bootstrap').then(setBootstrap)
+          }}
+          onToast={pushToast}
+        />
         <ContentRefreshTransition preserveScroll={false} transitionKey={activeView}>
           {activeView === 'draft' ? (
             <DraftWorkbench

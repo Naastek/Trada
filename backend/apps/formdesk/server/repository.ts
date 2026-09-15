@@ -41,6 +41,19 @@ import {
   type FormDeskPermissionKey,
 } from './formdeskPermissions.js'
 import { HttpError } from './httpError.js'
+import type { FolioCatalog, FolioChangeNotice } from './folioTypes.js'
+import {
+  acknowledgeFolioNotice as acknowledgeFolioNoticeRow,
+  applyFolioCatalog as applyFolioCatalogRows,
+  attachFolioFieldsToCustomer,
+  attachFolioFieldsToEntity,
+  attachFolioFieldsToProduct,
+  attachFolioFieldsToUpstream,
+  getFolioNotice as getFolioNoticeRow,
+  lastFolioSyncAt as readLastFolioSyncAt,
+  listFolioNotices as listFolioNoticeRows,
+  migrateFolioStore,
+} from './folioStore.js'
 
 export interface CustomerPermissionAuditActor {
   actorAuthUserId: string
@@ -132,6 +145,12 @@ export interface Repository {
   createSigningPreset(input: SigningPresetInput, user?: UserRecord): SigningPresetRecord
   updateSigningPreset(id: string, input: SigningPresetInput, user?: UserRecord): SigningPresetRecord
   deleteSigningPreset(id: string, user?: UserRecord): void
+  applyFolioCatalog(catalog: FolioCatalog): void
+  listFolioNotices(userId: string): FolioChangeNotice[]
+  acknowledgeFolioNotice(userId: string, noticeId: string): void
+  getFolioNotice(noticeId: string): FolioChangeNotice | null
+  lastFolioSyncAt(): string | null
+  grantCustomerAccess(customerId: string, user?: UserRecord): void
 }
 
 export type InitialPasswordProvider = (username: string) => string
@@ -591,6 +610,7 @@ function ensureSchema(db: DatabaseSync, initialPasswordForUsername: InitialPassw
     db.exec('alter table products add column requires_contract integer not null default 1')
   }
 
+  migrateFolioStore(db)
   migrateCustomerNameUniqueness(db)
 
   const contractColumns = (
@@ -2062,18 +2082,22 @@ export function createRepository({
   }
 
   function listCustomers(): CustomerRecord[] {
-    return db
+    return (db
       .prepare(
         `select
            id,
            name,
            short_name as shortName,
            pickup_service_company_id as pickupServiceCompanyId,
-           delivery_service_company_id as deliveryServiceCompanyId
+           delivery_service_company_id as deliveryServiceCompanyId,
+           folio_id as folioId,
+           folio_payload_json as folioPayloadJson,
+           folio_deleted as folioDeleted
          from customers
          order by name asc`,
       )
-      .all() as unknown as CustomerRecord[]
+      .all() as Array<CustomerRecord & { folioPayloadJson?: string; folioDeleted?: number }>)
+      .map((row) => attachFolioFieldsToCustomer(row))
   }
 
   function duplicateCustomerMessage(): string {
@@ -2335,15 +2359,25 @@ export function createRepository({
   }
 
   function listServiceCompanies(): ServiceCompanyRecord[] {
-    return db
-      .prepare('select id, name, short_name as shortName from service_companies order by name asc')
-      .all() as unknown as ServiceCompanyRecord[]
+    return (db
+      .prepare(
+        `select id, name, short_name as shortName,
+           folio_id as folioId, folio_payload_json as folioPayloadJson, folio_deleted as folioDeleted
+         from service_companies order by name asc`,
+      )
+      .all() as Array<ServiceCompanyRecord & { folioPayloadJson?: string; folioDeleted?: number }>)
+      .map((row) => attachFolioFieldsToEntity(row))
   }
 
   function listUpstreamCompanies(): UpstreamCompanyRecord[] {
-    return db
-      .prepare('select id, name, short_name as shortName from upstream_companies order by name asc')
-      .all() as unknown as UpstreamCompanyRecord[]
+    return (db
+      .prepare(
+        `select id, name, short_name as shortName,
+           folio_id as folioId, folio_payload_json as folioPayloadJson, folio_deleted as folioDeleted
+         from upstream_companies order by name asc`,
+      )
+      .all() as Array<UpstreamCompanyRecord & { folioPayloadJson?: string; folioDeleted?: number }>)
+      .map((row) => attachFolioFieldsToUpstream(row))
   }
 
   function listProducts(): ProductRecord[] {
@@ -2355,13 +2389,20 @@ export function createRepository({
            alias_name as aliasName,
            specification,
            unit,
-           requires_contract as requiresContract
+           requires_contract as requiresContract,
+           folio_id as folioId,
+           folio_payload_json as folioPayloadJson,
+           folio_deleted as folioDeleted
          from products
          order by official_name asc, alias_name asc`,
       )
-      .all() as Array<Omit<ProductRecord, 'requiresContract'> & { requiresContract: number }>
+      .all() as Array<Omit<ProductRecord, 'requiresContract'> & {
+        requiresContract: number
+        folioPayloadJson?: string
+        folioDeleted?: number
+      }>
 
-    return rows.map((row) => ({
+    return rows.map((row) => attachFolioFieldsToProduct({
       ...row,
       requiresContract: Boolean(row.requiresContract),
     }))
@@ -3510,6 +3551,31 @@ export function createRepository({
       db.prepare('delete from signing_presets where id = ?').run(id)
       ensureDefaultSigningPreset(existing.kind, existing.userId ?? '')
       bumpDataVersion()
+    },
+    applyFolioCatalog(catalog) {
+      applyFolioCatalogRows(db, catalog)
+      bumpDataVersion()
+    },
+    listFolioNotices(userId) {
+      return listFolioNoticeRows(db, userId)
+    },
+    acknowledgeFolioNotice(userId, noticeId) {
+      acknowledgeFolioNoticeRow(db, userId, noticeId)
+    },
+    getFolioNotice(noticeId) {
+      return getFolioNoticeRow(db, noticeId)
+    },
+    lastFolioSyncAt() {
+      return readLastFolioSyncAt(db)
+    },
+    grantCustomerAccess(customerId, user) {
+      if (customerFilterForUser(user) && user) {
+        db.prepare(
+          `insert or ignore into user_customer_permissions(user_id, customer_id)
+           values(?, ?)`,
+        ).run(user.id, customerId)
+        bumpDataVersion()
+      }
     },
   }
 }

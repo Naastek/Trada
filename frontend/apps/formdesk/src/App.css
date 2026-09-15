@@ -2,6 +2,7 @@
 @import '@trada/ui/styles/foundation.css';
 @import '@trada/ui/styles/shell.css';
 @import '@trada/ui/styles/components.css';
+@import './folio/folio.css';
 
 :root {
   --color-brand: #1c4a3f;
@@ -1660,7 +1661,7 @@ button {
 }
 
 .settings-data-table--customers {
-  min-width: 1080px;
+  min-width: 1280px;
 }
 
 .customer-assignment-list {
@@ -1677,11 +1678,11 @@ button {
 
 .settings-data-table--serviceCompanies,
 .settings-data-table--upstreamCompanies {
-  min-width: 620px;
+  min-width: 880px;
 }
 
 .settings-data-table--products {
-  min-width: 760px;
+  min-width: 980px;
 }
 
 .settings-data-table--contracts {

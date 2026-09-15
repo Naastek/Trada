@@ -35,6 +35,8 @@ import { createAuthBridgeToken, verifyAuthBridgeToken } from './authBridge.js'
 import { createBootstrapEtag } from './bootstrapCache.js'
 import type { FormDeskPermissionKey } from './formdeskPermissions.js'
 import { createModuleAdminRoutes } from './moduleAdminRoutes.js'
+import type { FolioClient } from './folioClient.js'
+import { registerFolioRoutes } from './folioRoutes.js'
 
 type AuthenticatedRequest = express.Request & {
   currentUser?: UserRecord | null
@@ -55,6 +57,7 @@ export interface CreateAppOptions {
   verifyPlatformAccess?: VerifyPlatformModuleAccess
   listAssignableUsers?: () => Promise<AssignableUserAccount[]>
   renderPdf?: (input: ReturnType<typeof resolveDocument>, side: ExportDocumentSide) => Promise<Buffer>
+  folioClient?: FolioClient
 }
 
 function parseCookies(cookieHeader: string | undefined): Record<string, string> {
@@ -401,6 +404,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   )
   const renderPdf = options.renderPdf ?? renderDocumentPdf
   const listAssignableUsers = options.listAssignableUsers
+  const folioClient = options.folioClient
 
   app.use('/api', requestTimingMiddleware())
   app.use(express.json({ limit: '12mb' }))
@@ -767,6 +771,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     repository.deleteRecord(resource, request.params.id, repositoryUserForRequest(currentUser))
     response.status(204).send()
   })
+
+  registerFolioRoutes(app, repository, { folioClient, requirePermissions })
 
   app.post('/api/signing-presets', (request, response) => {
     const authRequest = request as AuthenticatedRequest

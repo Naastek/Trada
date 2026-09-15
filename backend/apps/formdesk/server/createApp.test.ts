@@ -2846,4 +2846,179 @@ describe('createApp', () => {
       'pickup',
     )
   })
+
+  it('rejects Folio writes when the Folio client is missing instead of faking success', async () => {
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
+    const agent = request.agent(app)
+    await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
+
+    await agent.post('/api/folio/customers').send({ name: 'Folio 客户' }).expect(503, {
+      message: 'Folio 资料服务暂时不可用。',
+    })
+    await agent.post('/api/folio/sync').expect(503, {
+      message: 'Folio 资料服务暂时不可用。',
+    })
+  })
+
+  it('creates a Folio customer through the proxy, mirrors it, and restores a deleted record', async () => {
+    const parties = [
+      {
+        id: 'party-new',
+        name: 'Folio 新客户',
+        taxId: '91310000NEW',
+        customerGroupId: null,
+        customerGroupName: null,
+        roles: ['customer'] as const,
+        contactName: '王五',
+        contactPhone: '13900000000',
+        status: 'active' as const,
+      },
+    ]
+    let createCount = 0
+    const folioClient = {
+      async listCatalog() {
+        return {
+          parties: [...parties],
+          ownEntities: [],
+          products: [],
+          categories: [],
+          customerGroups: [],
+        }
+      },
+      async createParty(_cookie: string | undefined, input: { name: string }) {
+        createCount += 1
+        const party = {
+          id: createCount === 1 ? 'party-new' : 'party-restored',
+          name: input.name,
+          taxId: '91310000NEW',
+          customerGroupId: null,
+          customerGroupName: null,
+          roles: ['customer'] as const,
+          contactName: '王五',
+          contactPhone: '13900000000',
+          status: 'active' as const,
+        }
+        parties.splice(0, parties.length, party)
+        return party
+      },
+      async createOwnEntity() {
+        throw new Error('unused')
+      },
+      async createProduct() {
+        throw new Error('unused')
+      },
+      async createCategory() {
+        throw new Error('unused')
+      },
+      async createCustomerGroup() {
+        throw new Error('unused')
+      },
+    }
+
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session', folioClient })
+    const agent = request.agent(app)
+    await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
+
+    const created = await agent.post('/api/folio/customers').send({
+      name: 'Folio 新客户',
+      taxId: '91310000NEW',
+      contactName: '王五',
+      contactPhone: '13900000000',
+    }).expect(201)
+    expect(created.body).toMatchObject({
+      name: 'Folio 新客户',
+      folioId: 'party-new',
+      taxId: '91310000NEW',
+      contactName: '王五',
+    })
+
+    parties.splice(0, parties.length)
+    await agent.post('/api/folio/sync').expect(200)
+    const notices = await agent.get('/api/folio/notices').expect(200)
+    expect(notices.body.notices).toEqual([
+      expect.objectContaining({
+        eventType: 'deleted',
+        title: '资料已删除',
+        subjectLabel: expect.stringContaining('Folio 新客户'),
+      }),
+    ])
+
+    const noticeId = notices.body.notices[0].id as string
+    await agent.post(`/api/folio/notices/${noticeId}/restore`).expect(200)
+    const restored = repository.listMasterData().customers.find((row) => row.name === 'Folio 新客户')
+    expect(restored?.folioDeleted).toBe(false)
+    expect(restored?.folioId).toBe('party-restored')
+    expect((await agent.get('/api/folio/notices').expect(200)).body.notices).toEqual([])
+  })
+
+  it('grants the creating operator access to a new Folio customer after mirroring', async () => {
+    const parties = [
+      {
+        id: 'party-operator',
+        name: 'Folio 操作员客户',
+        taxId: null,
+        customerGroupId: null,
+        customerGroupName: null,
+        roles: ['customer'] as const,
+        contactName: null,
+        contactPhone: null,
+        status: 'active' as const,
+      },
+    ]
+    const folioClient = {
+      async listCatalog() {
+        return {
+          parties: [...parties],
+          ownEntities: [],
+          products: [],
+          categories: [],
+          customerGroups: [],
+        }
+      },
+      async createParty(_cookie: string | undefined, input: { name: string }) {
+        const party = { ...parties[0], name: input.name }
+        parties.splice(0, parties.length, party)
+        return party
+      },
+      async createOwnEntity() {
+        throw new Error('unused')
+      },
+      async createProduct() {
+        throw new Error('unused')
+      },
+      async createCategory() {
+        throw new Error('unused')
+      },
+      async createCustomerGroup() {
+        throw new Error('unused')
+      },
+    }
+
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session', folioClient })
+    repository.createUser({
+      username: 'folio-operator',
+      name: 'Folio 操作员',
+      role: 'user',
+      customerIds: [],
+    })
+    const operator = request.agent(app)
+    await operator
+      .post('/api/auth/login')
+      .send({ username: 'folio-operator', password: initialPasswordFor('folio-operator') })
+      .expect(200)
+
+    const created = await operator.post('/api/folio/customers').send({
+      name: 'Folio 操作员客户',
+    }).expect(201)
+    expect(created.body).toMatchObject({
+      name: 'Folio 操作员客户',
+      folioId: 'party-operator',
+    })
+
+    const afterCreate = await operator.get('/api/bootstrap').expect(200)
+    expect(afterCreate.body.currentUser.customerIds).toEqual([created.body.id])
+    expect(afterCreate.body.masterData.customers).toEqual([
+      expect.objectContaining({ id: created.body.id, name: 'Folio 操作员客户', folioId: 'party-operator' }),
+    ])
+  })
 })

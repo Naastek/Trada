@@ -29,6 +29,13 @@ const designBootstrap: BootstrapPayload = {
         shortName: '设计客户',
         pickupServiceCompanyId: 'DESIGN-FORMDESK-SERVICE',
         deliveryServiceCompanyId: 'DESIGN-FORMDESK-SERVICE',
+        folioId: 'DESIGN-FOLIO-PARTY',
+        taxId: '91310000DESIGN',
+        customerGroupName: '设计集团',
+        roles: ['customer'],
+        contactName: '设计联系人',
+        contactPhone: '13800000003',
+        folioStatus: 'active',
       },
     ],
     upstreamCompanies: [
@@ -178,6 +185,58 @@ export function createFormDeskDesignModeFetch(): typeof fetch {
 
     if (pathname === '/api/bootstrap') {
       return jsonResponse(designBootstrap)
+    }
+
+    if (pathname === '/api/folio/sync' && method === 'POST') {
+      return jsonResponse({
+        ok: true,
+        counts: { parties: 1, ownEntities: 1, products: 1 },
+      })
+    }
+
+    if (pathname === '/api/folio/catalog') {
+      return jsonResponse({
+        categories: [{ id: 'DESIGN-FOLIO-CATEGORY', name: '设计品类' }],
+        customerGroups: [{ id: 'DESIGN-FOLIO-GROUP', name: '设计集团' }],
+      })
+    }
+
+    if (pathname === '/api/folio/notices' && method === 'GET') {
+      return jsonResponse({
+        notices: [
+          {
+            id: 'DESIGN-FOLIO-NOTICE',
+            resource: 'products',
+            recordId: 'DESIGN-FORMDESK-PRODUCT',
+            folioId: 'DESIGN-FOLIO-PRODUCT',
+            eventType: 'deleted',
+            title: '资料已删除',
+            subjectLabel: 'FP-DESIGN · 设计模式冷冻鸡排',
+            impactLines: ['品类：设计品类', '删除人待确认 · 时间待确认'],
+            restorePayload: { kind: 'product', name: '设计模式冷冻鸡排', categoryId: 'DESIGN-FOLIO-CATEGORY' },
+            createdAt: now,
+            acknowledged: false,
+          },
+        ],
+      })
+    }
+
+    if (pathname === '/api/folio/notices/DESIGN-FOLIO-NOTICE/ack' && method === 'POST') {
+      return jsonResponse({ ok: true })
+    }
+
+    if (pathname === '/api/folio/notices/DESIGN-FOLIO-NOTICE/restore' && method === 'POST') {
+      return jsonResponse({ ok: true })
+    }
+
+    if (pathname === '/api/folio/customers' && method === 'POST') {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { name?: string }
+      return jsonResponse({
+        id: 'DESIGN-FORMDESK-CUSTOMER-NEW',
+        name: body.name || '设计模式新建客户',
+        shortName: '',
+        folioId: 'DESIGN-FOLIO-PARTY-NEW',
+      }, 201)
     }
 
     if (pathname === '/api/auth/logout' || pathname === '/passauth/api/auth/logout') {

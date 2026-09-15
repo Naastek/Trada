@@ -36,7 +36,25 @@ export interface UserRecord {
   updatedAt: string
 }
 
-export interface CustomerRecord {
+export type FolioRecordStatus = 'active' | 'inactive'
+export type FolioPartyRole = 'customer' | 'supplier' | 'carrier'
+
+export interface FolioMirroredRecord {
+  folioId?: string
+  folioStatus?: FolioRecordStatus
+  folioDeleted?: boolean
+}
+
+export interface FolioPartyFields extends FolioMirroredRecord {
+  taxId?: string
+  customerGroupId?: string
+  customerGroupName?: string
+  roles?: FolioPartyRole[]
+  contactName?: string
+  contactPhone?: string
+}
+
+export interface CustomerRecord extends FolioPartyFields {
   id: string
   name: string
   shortName: string
@@ -67,25 +85,29 @@ export interface MasterDataVisibilityPayload extends CustomerAssignmentsPayload 
   resource: MasterDataVisibilityResource
 }
 
-export interface UpstreamCompanyRecord {
+export interface UpstreamCompanyRecord extends FolioPartyFields {
   id: string
   name: string
   shortName: string
 }
 
-export interface ServiceCompanyRecord {
+export interface ServiceCompanyRecord extends FolioMirroredRecord {
   id: string
   name: string
   shortName: string
+  taxId?: string
 }
 
-export interface ProductRecord {
+export interface ProductRecord extends FolioMirroredRecord {
   id: string
   officialName: string
   aliasName: string
   specification: string
   unit: string
   requiresContract: boolean
+  code?: string
+  categoryId?: string
+  categoryName?: string
 }
 
 export type ContractType = 'upstream' | 'downstream' | 'general'

@@ -44,6 +44,33 @@ describe('FormDesk Design Mode', () => {
     expect(screen.getAllByText('设计模式制单员').length).toBeGreaterThan(0)
   })
 
+  it('shows Folio customer fields, the change inbox, and in-app create without a backend', async () => {
+    vi.stubGlobal('fetch', createFormDeskDesignModeFetch())
+    window.history.replaceState(null, '', '/trada/formdesk/')
+
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    await userEvent.click(screen.getByRole('button', { name: '资料变更通知' }))
+    expect(screen.getByRole('dialog', { name: '资料变更通知' })).toBeInTheDocument()
+    expect(screen.getByText('FP-DESIGN · 设计模式冷冻鸡排')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '恢复资料' })).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: '客户' }))
+    expect(await screen.findByRole('heading', { name: '客户' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '单位名称' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '税号' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '在 Folio 查看' })).toHaveAttribute(
+      'href',
+      '/trada/richer/?view=masterData&subview=parties',
+    )
+    expect(screen.queryByRole('button', { name: '选用 Folio 客户' })).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: '新建客户' }))
+    expect(screen.getByRole('dialog', { name: '新建客户' })).toBeInTheDocument()
+    expect(screen.getByLabelText('单位名称')).toBeInTheDocument()
+  })
+
   it('provides an index-confirmed PDF fixture for multi-vehicle export', async () => {
     const designFetch = createFormDeskDesignModeFetch()
     const response = await designFetch('/trada/formdesk/api/document-export/pdf/delivery', {
