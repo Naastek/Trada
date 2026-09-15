@@ -1,0 +1,127 @@
+import type { KeyboardEvent, ReactNode } from 'react'
+import { Pencil } from 'lucide-react'
+import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
+import { TextAction } from '@trada/ui/controls'
+import { SearchField } from '@trada/ui/form'
+import { TableActions } from '@trada/ui/layout'
+import { DataTableColumnGroup, TableEmptyState } from '@trada/ui/table'
+import type { Catalog, FolioRecord } from './api'
+import {
+  FOLIO_STATUS_FILTER_OPTIONS,
+  folioTableColumns,
+  parseStatusScope,
+  sortIndicator,
+  type FolioSort,
+  type FolioStatusScope,
+} from './folioTable'
+
+const SKU_HEADERS: Record<string, string> = {
+  code: '编号',
+  product: '所属产品',
+  name: '规格名称',
+  net: '每包装净含量',
+  pack: '包装单位',
+  weight: '每包装净重',
+  status: '资料状态',
+  sync: '同步状态',
+}
+
+export function FolioTruncatedText({ value }: { value: string }) {
+  return <span className="folio-truncate" title={value}>{value}</span>
+}
+
+export function FolioCatalogTable({
+  catalog,
+  query,
+  onQueryChange,
+  statusScope,
+  onStatusScopeChange,
+  sort,
+  onSort,
+  rows,
+  emptyKind,
+  disabled,
+  onOpen,
+  renderCell,
+}: {
+  catalog: Catalog
+  query: string
+  onQueryChange: (value: string) => void
+  statusScope: FolioStatusScope
+  onStatusScopeChange: (scope: FolioStatusScope) => void
+  sort: FolioSort | null
+  onSort: (field: string) => void
+  rows: FolioRecord[]
+  emptyKind: 'none' | 'filtered' | null
+  disabled: boolean
+  onOpen: (record: FolioRecord) => void
+  renderCell: (record: FolioRecord, columnKey: string) => ReactNode
+}) {
+  const columns = folioTableColumns(catalog)
+  const dataColumns = columns.filter((column) => column.key !== 'actions')
+  function headerLabel(key: string) {
+    if (catalog.key === 'skus') return SKU_HEADERS[key] ?? key
+    if (key === 'code') return '编号'
+    if (key === 'sync') return '同步状态'
+    return key
+  }
+  function activateRow(event: KeyboardEvent<HTMLTableRowElement>, record: FolioRecord) {
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    event.preventDefault()
+    onOpen(record)
+  }
+
+  return (
+    <>
+      <div className="folio-table-toolbar">
+        <ChoiceSelectControl
+          label="资料状态"
+          ariaLabel="筛选资料状态"
+          allLabel="全部状态"
+          sortOptions={false}
+          selectedValues={statusScope === 'all' ? [] : [statusScope]}
+          options={[...FOLIO_STATUS_FILTER_OPTIONS]}
+          onSelectedValuesChange={(values) => onStatusScopeChange(parseStatusScope(values))}
+        />
+        <SearchField ariaLabel={`搜索${catalog.label}`} placeholder="搜索名称、简称或编号" size="compact" value={query} onValueChange={onQueryChange} />
+      </div>
+      <div className="table-viewport folio-table-wrap">
+        <table className="folio-table">
+          <DataTableColumnGroup columns={columns} />
+          <thead>
+            <tr>
+              {dataColumns.map((column) => (
+                <th key={column.key} aria-sort={sort?.field === column.key ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                  <button className="folio-sort" type="button" onClick={() => onSort(column.key)}>
+                    {headerLabel(column.key)}{sort?.field === column.key ? sortIndicator(sort.direction) : ''}
+                  </button>
+                </th>
+              ))}
+              <th aria-label="操作" />
+            </tr>
+          </thead>
+          <tbody>
+            {emptyKind ? (
+              <TableEmptyState
+                colSpan={columns.length}
+                title={emptyKind === 'none' ? '暂无资料。' : '没有匹配的资料。'}
+                message={emptyKind === 'filtered' ? '请调整搜索或筛选后重试。' : `还没有${catalog.label}。`}
+              />
+            ) : rows.map((record) => (
+              <tr className="folio-table__row" key={record.id} tabIndex={0} onClick={() => onOpen(record)} onKeyDown={(event) => activateRow(event, record)}>
+                {dataColumns.map((column) => (
+                  <td key={column.key}>{renderCell(record, column.key)}</td>
+                ))}
+                <td>
+                  <TableActions>
+                    <TextAction disabled={disabled} onClick={(event) => { event.stopPropagation(); onOpen(record) }} icon={<Pencil size={14} />}>编辑</TextAction>
+                  </TableActions>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  )
+}

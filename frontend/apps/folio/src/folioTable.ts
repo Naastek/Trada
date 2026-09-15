@@ -1,0 +1,86 @@
+import type { DataTableColumnSpec } from '@trada/ui/table'
+import type { Catalog } from './api'
+
+export type FolioStatusScope = 'all' | 'active' | 'inactive'
+export type FolioSortDirection = 'asc' | 'desc'
+export type FolioSort = { field: string; direction: FolioSortDirection }
+
+export const FOLIO_STATUS_FILTER_OPTIONS = [
+  { value: 'active', label: '使用中' },
+  { value: 'inactive', label: '停用' },
+] as const
+
+export function normalizeSearchQuery(value: string) {
+  return value.trim().toLocaleLowerCase()
+}
+
+export function matchesSearchQuery(query: string, ...fields: unknown[]) {
+  const needle = normalizeSearchQuery(query)
+  if (!needle) return true
+  return fields.some((value) => String(value ?? '').toLocaleLowerCase().includes(needle))
+}
+
+export function matchesStatusScope(fields: Record<string, unknown>, scope: FolioStatusScope) {
+  if (scope === 'all') return true
+  if (scope === 'inactive') return fields['资料状态'] === '停用'
+  return fields['资料状态'] !== '停用'
+}
+
+export function nextFolioSort(current: FolioSort | null, field: string): FolioSort {
+  if (current?.field === field) return { field, direction: current.direction === 'asc' ? 'desc' : 'asc' }
+  return { field, direction: 'asc' }
+}
+
+export function compareLocaleStrings(a: string, b: string) {
+  return a.localeCompare(b, 'zh-Hans-CN', { numeric: true, sensitivity: 'base' })
+}
+
+export function sortFolioRows<T>(rows: readonly T[], sort: FolioSort | null, valueOf: (row: T, field: string) => unknown) {
+  if (!sort) return [...rows]
+  return [...rows].sort((left, right) => {
+    const delta = compareLocaleStrings(String(valueOf(left, sort.field) ?? ''), String(valueOf(right, sort.field) ?? ''))
+    return sort.direction === 'asc' ? delta : -delta
+  })
+}
+
+export function sortIndicator(direction: FolioSortDirection | undefined) {
+  if (direction === 'asc') return ' ↑'
+  if (direction === 'desc') return ' ↓'
+  return ''
+}
+
+export function parseStatusScope(values: string[]): FolioStatusScope {
+  const value = values[0]
+  if (value === 'inactive' || value === 'active') return value
+  return 'all'
+}
+
+function fieldWidth(catalog: Catalog, fieldName: string): DataTableColumnSpec['width'] {
+  if (fieldName === '资料状态') return 'status'
+  const field = catalog.fields.find((item) => item.name === fieldName)
+  if (fieldName === catalog.nameField || field?.type === 'link') return 'wide-content'
+  return 'content'
+}
+
+export function folioTableColumns(catalog: Catalog): DataTableColumnSpec[] {
+  if (catalog.key === 'skus') {
+    return [
+      { key: 'code', width: 'content' },
+      { key: 'product', width: 'wide-content' },
+      { key: 'name', width: 'wide-content' },
+      { key: 'net', width: 'quantity' },
+      { key: 'pack', width: 'status' },
+      { key: 'weight', width: 'quantity' },
+      { key: 'status', width: 'status' },
+      { key: 'sync', width: 'status' },
+      { key: 'actions', width: 'actions' },
+    ]
+  }
+  const fields = catalog.fields.filter((field) => field.type !== 'attachment').slice(0, 6)
+  return [
+    { key: 'code', width: 'content' },
+    ...fields.map((field) => ({ key: field.name, width: fieldWidth(catalog, field.name) })),
+    { key: 'sync', width: 'status' },
+    { key: 'actions', width: 'actions' },
+  ]
+}

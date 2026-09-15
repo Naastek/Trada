@@ -233,6 +233,7 @@ Trada 统一只使用松石绿主题。颜色由共享 `:root` 设计 token 提�
 - 表格单元格仍保持中高密度，主要通过表格外的控制条、摘要卡、面板标题和抽屉分段增加呼吸感。
 - 信息密度优先服务于决策：紧凑不等于挤满。业务 KPI 卡只保留一个可解释的主数字及短标签；同一数值不得在卡内以大字和近义小字重复。计划、库存、仓库、客户等判断所必需的数量、名称和口径不得用省略号截断，空间不足时允许自然换行、横向滚动或进入可访问明细。
 - 默认不要用大面积空白、Hero 卡或重复状态按钮替代信息。页面级大摘要只在确有跨面板决策价值时保留；表格、矩阵和紧凑行优先直接呈现关键来源、范围、数量和动作。应用确需更高密度时，只能在本应用根级覆盖 spacing token，并在窄屏验收可读性，不能重写共享布局选择器。
+- **工作区 chrome 密度（硬规则）**：资料清单工作区（Folio 资料中心的往来集团 / 主体 / 产品 / 产品规格 / 仓库资料，以及任何共用同一 AppShell 清单壳的 Folio 列表）必须把数据/飞书时效与主操作放在同一条紧凑工具条上：左侧共享 `SyncStatusBar`（图标 + 短时间），右侧删除通知、同步、新建等主按钮；`flex-wrap: nowrap`，共享 control height，禁止中间再留一整行空白。`Page` 默认仍为 `sr-only` 标题、不展示描述；不得再叠一层摘要 Metric 卡或全宽同步 banner。工作区可以紧凑，但不得把本条密度套用到 Modal 表单。
 - 不使用大面积装饰背景。
 
 ### 操作按钮的语义、位置与分组（硬规则）
@@ -240,6 +241,7 @@ Trada 统一只使用松石绿主题。颜色由共享 `:root` 设计 token 提�
 - 删除、永久移除等破坏性动作，从入口到最终确认都必须声明危险语义：标准操作用 `Button variant="danger"`，表格内紧凑动作用 `TextAction danger`；菜单项使用现有危险项样式。沿用共享红色 token，不能只在确认弹窗变红，也不能用业务 CSS 手写红色。保留“删除 + 对象”文案和删除图标，颜色不能是唯一提示。取消、关闭和退出登录不自动归为删除。
 - 详情头部放当前对象的常用新建、编辑动作；低频的集团/业务组/整条记录删除放详情底部的独立管理操作区，或现有“更多操作”菜单的危险分组。不得把删除插在新建与编辑之间，也不得把整个父对象的删除混进子记录工具条。
 - 同一标准操作区统一使用 `Button`，由共享 `--trada-control-height` 控制高度；不得混用紧凑 `TextAction` 制造一大一小的相邻按钮，不得单独覆盖字号、padding 或高度。表格行内才使用紧凑 `TextAction` / `TableActions`。
+- **表格单元格禁止带「查看」文案的标签按钮**：进入详情/编辑应优先整行点击、`TextAction`/`TextActionLink` 或行尾 `IconButton`（必填 `label`）；操作列只用「编辑 / 删除」等不会折行的紧凑文字动作，同一格不得堆叠多个会换行的标签按钮。历史规范只区分工具条 `Button` 与行内 `TextAction`，没有禁止把「查看」做成独立 CTA，Folio 才出现过窄列里折行的「查看」。Folio 资料中心及同类运营清单必须按本条收紧。修订内容展开等非表格单元格文案（如「查看内容」）不在此禁。
 - 页头、详情和面板的按钮组使用现有 `PageActions`（当前组内间距 `10px`，末端对齐、整项换行）；表格行使用 `TableActions`，确认弹窗使用 `ModalActions`。禁止用只有名字却没有布局定义的业务 class 代替操作组。独立底部管理操作区与内容至少隔开 `16px`，可用分隔线区分；窄屏整组换行，不压缩按钮或拆字。
 - 危险入口仍须遵守权限、关联阻断和确认规则；本规范只规定呈现，不能通过红色样式替代后端鉴权或删除前确认。清除筛选、重置裁剪等可恢复视图操作保持中性；重置账号密码会失效旧凭据，使用危险语义。
 - 护栏 `trada/design-system/test/button-policy.test.mjs` 按 manifest 扫描八应用的共享按钮：检查可静态识别的删除/移除/解除文案、`Trash2` 图标及共享操作组混用标准/紧凑按钮；支持导入别名。动态文案、自定义菜单、位置与实际 CSS 尺寸仍须应用回归和浏览器检查，不能把静态通过等同于整个 UI 无违规。
@@ -343,6 +345,14 @@ Trada 统一只使用松石绿主题。颜色由共享 `:root` 设计 token 提�
 - 工具条/筛选行里的下拉筛选，如果不需要向用户展示可见标签文本（多数纯筛选场景属于这类），必须使用 `@trada/ui/choiceSelect` 的 `ChoiceSelectControl`（只保留 `aria-label`），不要用带可见 `label` 的 `SelectField`——这是“表格单元格、工具条和无可见字段标签的紧凑场景走 `ChoiceSelectControl`”既有规则在对齐场景下的直接应用，不是新规则。只有工具条确实需要给用户展示“产品筛选”“仓库筛选”这类标签文字时才使用 `SelectField`，且此时同一工具条内的其它控件也要接受“底部对齐、顶部不齐”的视觉结果，不能既要可见标签又要求四个控件顶部对齐。
 - 护栏：`ui-unification-guards.test.mjs` 已覆盖原生 `select`/`checkbox` 等硬约束；工具条对齐目前以人工审查 + 共享 `.page-actions` 默认值为准，后续如需要自动化护栏（例如断言工具条内控件顶部/底部差值），补在 `trada/design-system/test/form-primitives.test.mjs`。
 
+### 数据时效与同步状态（硬规则）
+
+后端读取、飞书拉取、资料加载等「数据时效」展示统一走 `@trada/ui/syncStatus`（`SyncStatusBar` / `SyncStatusReadout` / `FeishuMark`）。Stoka 与 Folio 是两个长期 adapter，必须消费同一套触发器与悬停披露，不得再实现第三套 sync pill、自定义 `FolioSyncStatus`、`folio-sync-*` 样式或本地 time formatter 副本。
+
+- **默认收起**：主工作区只显示图标 + 短值（今日仅 `HH:mm`，跨日 `YYYY-MM-DD HH:mm`，时区 `Asia/Shanghai`）。完整诊断、同步计数、失败原因与重试仅在悬停/聚焦的 popover 中。
+- **不得与左上角品牌抢位**：禁止全宽同步 banner、带边框的自定义 sync chip，或把 ISO 时间戳原样铺在主工作区 chrome。打开 `Modal` 时必须传入 `detailsSuspended`，收起时效 popover。
+- 护栏：`sync-status-governance.test.mjs` 锁定 Folio 与 Stoka 都从 `@trada/ui/syncStatus` 导入；`ui-unification-guards.test.mjs` 禁止 Folio 另起 sync 组件，并禁止表格单元格标签化「查看」。
+
 ### 表格系统
 
 所有 App 的普通数据表共用以下空数据规则：
@@ -363,6 +373,8 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
 - 每个可排序数据列都应提供 `sortField`，排序状态由页面业务逻辑持有，表格系统只负责统一呈现和交互；多条件排序使用同一排序栈，并在表格控制摘要中用可拖动排序芯片调整优先级。
 - “计划与订单”的已保存计划、历史计划和客户订单记录均接入列头筛选、多条件排序及筛选结果合计；有效条件写入 URL，刷新后保留，清除时保留其它页面参数与 hash。批量选择以筛选后可见的业务记录 ID 为准，计划多个大仓行仍只算一份计划。计划达成率放在“状态”分组中的独立列，按大仓展示叫货量/完整原始计划；百分比不相加，表底按去重订单总量/可见原始计划总量计算。订单覆盖缺少计算证据时显示待确认，不能因缺口为空而标记正常。
 - Stoka 的运营列表必须逐列声明 `width`，使用共享的纯几何语义：`identity`、`status`、`compact-control`、`date`、`quantity`、`actions`、`wide-actions`、`content`、`wide-content`。这是列空间契约，不承载排序、筛选、状态色、权限或业务渲染；这些行为继续留在 Stoka `TableSystem` 和页面中。不要按列顺序写 `nth-child` 宽度，也不要把 `MatrixTable`、文档预览或二维业务矩阵塞进该契约。
+- 身份列（集团名、主体名、往来单位名、产品名等）在固定语义列宽下必须单行截断并保留 `title`/悬停完整文案，禁止为自适应列宽把名称折成多行。列几何优先走 `@trada/ui/table` 的语义宽度（如 `wide-content`、`identity`），不得在单元格内用换行代替截断。
+- **Folio 清单表能力**：Folio 全部资料表（往来集团、主体、产品、产品规格、仓库资料）必须同时具备搜索、排序与状态筛选，并共享同一套 Folio 表格控制，不得各页各写一套筛选条或遗漏排序入口。搜索走 `@trada/ui/form` `SearchField`，无可见标签的状态筛选走 `@trada/ui/choiceSelect` `ChoiceSelectControl`，列宽走 `@trada/ui/table` `DataTableColumnGroup`。Stoka `TableSystem` 仍只服务 Stoka 运营表；不得为 Folio 单方需求把筛选/排序上移成新的共享表格运行时。
 - PassAuth 的账号/授权/密码矩阵是经登记的例外：它复用 `@trada/ui/table` 的 `DataTableColumnGroup` 仅获得列宽几何，不迁移到 Stoka `DataTable`，更不能把账号授权或密码行为抽进共享表格。新增账号矩阵字段时仍须逐列选择上述语义宽度。
 - 全盘透视矩阵、覆盖率周期矩阵这类非标准二维业务矩阵使用 `MatrixTable` 承载专用 `thead`/`tbody`，不要在页面内手写原生表格外壳；控件密度、圆角、横向滚动和状态色继续遵循本文规范。
 
@@ -396,10 +408,10 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
     - **下拉内新增**：凡选项来自当前 App 可由用户维护的业务资料（例如客户、供应商、物流商、品名、品类、报销分类），下拉弹层底部必须通过共享 `createAction` 显示完整短句 `＋ 新增…`，并打开真实、可保存且有权限校验的新增流程。禁止把新增编码成伪选项值，禁止在字段外侧并排放置“＋”，保存成功后应刷新选项并自动选中新记录。
     - **不提供新增的边界**：固定枚举（状态、方向、币种、含税/不含税、系统角色）、筛选器、只读历史引用、权限目录、外部系统同步选项，以及当前用户无创建权限的数据源，不显示装饰性或不可用的“＋”。如果新增动作属于另一个 App，使用明确的导航动作，不在当前表单伪造本地新增。
   - `@trada/ui/workspaceTabs`：`WorkspaceTabsPage`（顶部吸顶工作区 Tab、横向溢出和键盘导航；URL 与业务生命周期由调用方负责）。
-- `@trada/ui/syncStatus`：`SyncStatusBar` / `SyncStatusReadout`（紧凑共享状态条、图标 + 调用方提供的状态/时间，悬停、聚焦或点击按需展示详情）及共享的真实彩色 `FeishuMark`。Stoka 的后端/飞书读取与 Folio 的飞书资料/应用投影是两个长期 adapter；共享的只是容器、呈现、焦点和披露行为，状态判断、时间来源、错误翻译、API 与权限仍由各应用持有。删除任一 adapter 不改动另一个调用方或共享组件。
+- `@trada/ui/syncStatus`：`SyncStatusBar` / `SyncStatusReadout`（紧凑共享状态条、图标 + 调用方提供的状态/时间，悬停、聚焦或点击按需展示详情）及共享的真实彩色 `FeishuMark`。Stoka 的后端/飞书读取与 Folio 的飞书资料/应用投影是两个长期 adapter；共享的只是容器、呈现、焦点和披露行为，状态判断、时间来源、错误翻译、API 与权限仍由各应用持有。删除任一 adapter 不改动另一个调用方或共享组件。打开 `Modal` 时必须传入 `detailsSuspended`，收起时效 popover，避免详情浮层与弹窗抢位。
 - `@trada/ui/deletionNotices`：`DeletionNoticeCenter` 是顶部非阻断资料变更入口。它只管理列表呈现、当前用户切换后的清空、焦点刷新和 30–60 秒轮询；调用方提供读取、已知晓和恢复回调，并自行保持 API、会话、权限和业务数据边界。打开通知不会自动标记已读，普通用户的“已知晓”不影响其他用户，恢复操作仅在调用方授权后显示并需二次确认。
   - `@trada/ui/layout`：`Stack`（`compact`）、`PageActions`、`RowActions`、`TableActions`、`ChipList` / `Chip`。
-  - `@trada/ui/table`：`TableEmptyState`（保留表头时唯一的空数据表体表达）与 `DataTableColumnGroup`（普通运营表的列宽几何）；不承载业务行、查询、筛选、排序或权限。
+  - `@trada/ui/table`：`TableEmptyState`（保留表头时唯一的空数据表体表达）与 `DataTableColumnGroup`（普通运营表的列宽几何）；不承载业务行、查询、筛选、排序或权限。Folio 清单的搜索/筛选/排序由 Folio 表格控制组合这些几何与 `SearchField` / `ChoiceSelectControl`，不把 Stoka `DataTable` 上移。
   - `@trada/ui/surfaces`：`Page`（**所有应用页头和页面纵向节奏的唯一来源**，见下「页头单一来源与显示规则」）、`Section`（>=2 个相关面板的外部分组标题唯一模式）、`Panel` / `CollapsiblePanel`、`Modal` / `ModalActions` / `ConfirmDialog` / `useConfirmDialog`（通用确认/编辑弹窗一律走共享 Modal，禁止手写 dialog 或调用 `window.confirm`；只有浏览器同步离页/`beforeunload` 契约允许保留原生确认）。共享 Modal 负责初始聚焦、Tab 焦点约束、允许时 Escape 或点击弹窗外遮罩关闭，以及关闭后恢复触发点；隐藏关闭按钮的不可关闭状态默认同时禁用 Escape 与遮罩关闭。业务专用抽屉如 Seal PDF 工作区除外。
   - `@trada/ui/shell`：`AppSwitchMenu`（软件切换菜单）、`SidebarCollapseButton`（统一侧栏折叠按钮）、`PermissionDebugFloatingNotice`（模拟账号提示条）。
   - `@trada/ui/states`：`LoadingState` / `EmptyState` / `ErrorState` / `SuccessState`（加载/空/错误/成功统一状态表达）、`PermissionGate`（`allowed` + `fallback`，统一权限显隐；前端隐藏不替代后端鉴权）。
@@ -493,6 +505,7 @@ try {
 
 - 供应产品等多选列表使用内容自适应的紧凑行或选项，不给每个简单选项设置大面积卡片、固定大高度或多余描述；保留清晰选中态、焦点和可点击区域。
 - 面板内的保存/取消操作区与最后一组字段或选项至少间隔 `16px`，操作按钮之间至少 `8px`；同类表单保持一致，不能以压缩操作间距换取页面密度。业务内容自身维护分组容器间距，不覆盖共享 `Panel` / `Page` 样式。
+- **通用 Modal 表单间距（硬规则）**：编辑/确认 `Modal` 的字段区垂直节奏使用 `.modal-panel` 上的 `--modal-body-gap`（`16px`）。`Modal` 内所有 `Stack`（含嵌套、`stack--compact` 与 `onSubmit` 包装层下的子 stack）必须使用 `--modal-body-gap`，不得继续继承页面级 `--panel-gap`（12px）或 compact 14px；资料维护表单禁止再传 `Stack compact`。`Modal` 内 `FormGrid` 必须 `align-items: start`，行列间距均为 `--modal-body-gap`；禁止为对齐输入框底边而把只读 `DisplayField`、字段 hint 或说明行压进相邻列。只读元数据（如产品编号 + hint）必须独占一行或独立 stack 项，不得与可编辑字段同列底对齐。`ModalActions` 与最后一组字段/说明之间至少 `--modal-body-gap`，并可用顶部分隔线与字段区区分；按钮组内至少 `8px`。工作区可以紧凑（如 Folio 工具条、表格），但不得把页面/表格密度规则套用到 Modal 表单；Folio 新建/编辑弹窗与同类 WorkflowModal 遵循本节。护栏检查 `.modal-panel .stack`、`.modal-panel .form-grid`、`.modal-panel > .modal-actions`。
 - 页面纵向节奏是强制布局契约，不再依赖调用方记得添加 `Stack`：`Page` 强制包裹内容流为 `.workspace-content`，并使用 `--page-content-gap`（默认继承 `--panel-gap`）统一所有直属状态、面板、分栏和分组之间的间距。应用不得用直属兄弟 margin 模拟页面段落间距，也不得移除这一内容流；`Stack` 只用于页面内部需要继续成组的嵌套内容。
 - 内容区 padding/rhythm 只从 foundation token 到共享组件：`.workspace` 使用 `--page-padding-*`，`.workspace-content` 使用 `--page-content-gap`，`.panel` 使用 `--panel-padding` / `--radius`，嵌套 `.stack` 使用 `--panel-gap`。应用不得 shadow `.workspace`、`.workspace-content`、`.workspace-header`、`.panel`、`.panel-heading`、`.stack`、`.main-content`、`.main-area`。
 - 单个数据卡片/面板的标题必须在卡片内部，通过共享 `Panel` 的 `title` 渲染到 `.panel-heading`。一个独立数据面板应该有内部标题；不得同时出现卡片外标题和卡片内标题。
