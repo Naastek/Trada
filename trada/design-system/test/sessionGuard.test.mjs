@@ -3,13 +3,14 @@ import test from 'node:test'
 import { JSDOM } from 'jsdom'
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
+import { tsImport } from 'tsx/esm/api'
 
-import {
+const {
   SESSION_REVOKED_EVENT,
   SESSION_REVOKED_STORAGE_KEY,
   notifySessionRevoked,
   useIdleSessionGuard,
-} from '../src/sessionGuard.ts'
+} = await tsImport('../src/sessionGuard.ts', import.meta.url)
 
 function setupDom() {
   const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'http://127.0.0.1/trada/formdesk/' })

@@ -1047,3 +1047,60 @@ test('shared expired-session dialog uses compact responsive sizing', async () =>
     'SessionExpiredDialog actions should stay centered at compact widths',
   )
 })
+
+test('modal form stacks and grids use a 16px body gap, including nested compact stacks', async () => {
+  const components = await readFile(componentsCssUrl, 'utf8')
+  assert.match(
+    components,
+    /\.modal-panel\s*\{[^}]*--modal-body-gap:\s*16px/s,
+    'Modal panels must define --modal-body-gap: 16px',
+  )
+  assert.match(
+    components,
+    /\.modal-panel \.stack,\s*\.modal-panel \.stack\.stack--compact\s*\{[^}]*gap:\s*var\(--modal-body-gap\)/s,
+    'Every stack inside a Modal, including compact, must use --modal-body-gap rather than --panel-gap',
+  )
+  assert.match(
+    components,
+    /\.modal-panel \.form-grid\s*\{[^}]*align-items:\s*start[^}]*gap:\s*var\(--modal-body-gap\)/s,
+    'Modal FormGrid must start-align and use --modal-body-gap',
+  )
+  assert.match(
+    components,
+    /\.modal-panel > \.modal-actions\s*\{[^}]*margin-top:\s*var\(--modal-body-gap\)/s,
+    'ModalActions must sit at least --modal-body-gap below fields',
+  )
+  assert.match(
+    components,
+    /\.text-action\s*\{[^}]*white-space:\s*nowrap/s,
+    'Row TextAction labels must stay on one line',
+  )
+})
+
+test('Folio consumes shared sync status and does not fork a second freshness pill', async () => {
+  const folioApp = await readFile(new URL('folio/src/App.tsx', appSourceRoot), 'utf8')
+  const folioTable = await readFile(new URL('folio/src/FolioCatalogTable.tsx', appSourceRoot), 'utf8')
+  assert.match(folioApp, /from ['"]@trada\/ui\/syncStatus['"]/)
+  assert.match(folioApp, /detailsSuspended/)
+  assert.doesNotMatch(folioApp, /FolioSyncStatus|folio-sync-/)
+  assert.doesNotMatch(folioApp, /<Stack compact/)
+  assert.doesNotMatch(folioTable, /<(?:Button|TextAction)\b[^>]*>\s*查看\s*</)
+})
+
+test('operational tables do not use labeled wrapping 查看 buttons', async () => {
+  const files = await collectAppSrcFiles((name) => /\.(tsx|jsx)$/.test(name))
+  const violations = []
+  const labeledView = /<(?:Button|TextAction)\b[^>]*>\s*查看\s*</g
+  for (const fileUrl of files) {
+    const source = await readFile(fileUrl, 'utf8')
+    const path = repoPath(fileUrl)
+    for (const match of source.matchAll(labeledView)) {
+      violations.push(`${path}: ${match[0].replace(/\s+/g, ' ')}`)
+    }
+  }
+  assert.deepEqual(
+    violations,
+    [],
+    `Table cells must not use labeled 查看 buttons; use row click, TextAction 编辑/删除, or IconButton:${formatList(violations)}`,
+  )
+})

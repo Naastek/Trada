@@ -24,6 +24,7 @@ test('PR verification workflow is least-privilege, pinned, and deploy-free', asy
   assert.match(workflow, /node-version: 22\.16\.0/)
   assert.match(workflow, /cache: npm/)
   assert.match(workflow, /- run: npm ci/)
+  assert.match(workflow, /apt-get install -y poppler-utils/)
 
   assert.match(workflow, /BASE_SHA: \$\{\{ github\.event\.pull_request\.base\.sha \}\}/)
   assert.match(workflow, /test -n "\$BASE_SHA"/)

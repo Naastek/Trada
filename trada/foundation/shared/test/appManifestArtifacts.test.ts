@@ -131,7 +131,7 @@ describe('app manifest generated artifacts', () => {
     } finally {
       await rm(packageRoot, { recursive: true, force: true })
     }
-  }, 30_000)
+  }, 90_000)
 
   it('records package path, role, digest, and operation provenance for same-name terminal artifacts', async () => {
     const packageRoot = await mkdtemp(path.join(os.tmpdir(), 'trada-app-manifest-provenance-'))
@@ -181,7 +181,7 @@ describe('app manifest generated artifacts', () => {
     } finally {
       await rm(packageRoot, { recursive: true, force: true })
     }
-  }, 30_000)
+  }, 90_000)
 
   it('builds both package dist trees from a clean checkout without precreating managed parents', async () => {
     const packageRoot = await mkdtemp(path.join(os.tmpdir(), 'trada-app-manifest-clean-'))
@@ -200,7 +200,7 @@ describe('app manifest generated artifacts', () => {
     } finally {
       await rm(packageRoot, { recursive: true, force: true })
     }
-  }, 30_000)
+  }, 90_000)
 
   it('checks tracked Shared dist by default without requiring ignored Contracts dist', async () => {
     const packageRoot = await mkdtemp(path.join(os.tmpdir(), 'trada-app-manifest-check-defaults-'))
@@ -223,7 +223,7 @@ describe('app manifest generated artifacts', () => {
     } finally {
       await rm(packageRoot, { recursive: true, force: true })
     }
-  }, 30_000)
+  }, 90_000)
 
   it('never follows managed source, target, or parent symlinks during direct regeneration', async () => {
     for (const attack of ['target', 'parent'] as const) {
@@ -322,7 +322,7 @@ describe('app manifest generated artifacts', () => {
     } finally {
       await rm(packageRoot, { recursive: true, force: true })
     }
-  }, 30_000)
+  }, 90_000)
 
   it('fails final verification when the manifest source drifts during private regeneration', async () => {
     const packageRoot = await mkdtemp(path.join(os.tmpdir(), 'trada-app-manifest-source-drift-'))

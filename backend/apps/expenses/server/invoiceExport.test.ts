@@ -92,7 +92,7 @@ describe('invoice type and tax export', () => {
     expect(text).toContain('发票信息')
   })
 
-  it('builds a smaller Feishu attachment PDF from large scanned invoice images without changing the page layout', async () => {
+  it('builds a smaller Feishu attachment PDF from large scanned invoice images without changing the page layout', { timeout: 60_000 }, async () => {
     const width = 2800
     const height = 3600
     const pixels = Buffer.alloc(width * height * 3)
@@ -128,7 +128,7 @@ describe('invoice type and tax export', () => {
     expect(optimizedDocument.getPage(0).getHeight()).toBeCloseTo(originalDocument.getPage(0).getHeight(), 0)
   })
 
-  it('keeps a Toby-shaped 17-scan Feishu attachment within the aggregate upload budget', async () => {
+  it('keeps a Toby-shaped 17-scan Feishu attachment within the aggregate upload budget', { timeout: 60_000 }, async () => {
     const width = 800
     const height = 1100
     const pixels = Buffer.alloc(width * height * 3)

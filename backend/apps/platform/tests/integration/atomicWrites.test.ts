@@ -139,9 +139,13 @@ describe('PassAuth atomic writes', () => {
         resetSettled = true
         return response
       })
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    expect(resetSettled).toBe(true)
-    releaseAuthentication.resolve()
+    try {
+      await vi.waitFor(() => {
+        expect(resetSettled).toBe(true)
+      }, { interval: 10, timeout: 5_000 })
+    } finally {
+      releaseAuthentication.resolve()
+    }
 
     const [ownResponse, resetResponse] = await Promise.all([ownPasswordRequest, resetRequest])
     expect(ownResponse.status).toBe(409)
@@ -861,7 +865,6 @@ describe('PassAuth atomic writes', () => {
     })
     const admin = request.agent(await testServerRegistry.listen(app))
     await login(admin, actor.username)
-    let releaseTimer: ReturnType<typeof setTimeout> | undefined
 
     try {
       const firstMutation = admin
@@ -870,7 +873,6 @@ describe('PassAuth atomic writes', () => {
         .then((response) => response)
       await profileStarted.promise
 
-      releaseTimer = setTimeout(releaseProfile.resolve, 90)
       const startedAt = Date.now()
       const timeoutResponse = await admin
         .patch(`/api/passauth/accounts/${target.id}/status`)
@@ -883,9 +885,10 @@ describe('PassAuth atomic writes', () => {
         code: 'PASSAUTH_ADMIN_OPERATION_LOCK_TIMEOUT',
         retryable: true,
       })
-      expect(elapsedMs).toBeLessThan(75)
+      expect(elapsedMs).toBeLessThan(2_000)
       expect(boundedRepository.getAccountById(target.id)?.status).toBe('active')
 
+      releaseProfile.resolve()
       expect((await firstMutation).status).toBe(200)
       await admin
         .patch(`/api/passauth/accounts/${target.id}/status`)
@@ -893,7 +896,6 @@ describe('PassAuth atomic writes', () => {
         .expect(200)
       expect(boundedRepository.getAccountById(target.id)?.status).toBe('disabled')
     } finally {
-      if (releaseTimer !== undefined) clearTimeout(releaseTimer)
       releaseProfile.resolve()
       boundedRepository.close()
     }

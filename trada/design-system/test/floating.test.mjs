@@ -85,6 +85,15 @@ test('sync readout preserves caller status and reveals its caller-owned detail o
   assert.equal(document.querySelector('[role="tooltip"]').textContent, 'Caller-owned failure detail')
 })
 
+test('sync readout does not open details while they are suspended', async () => {
+  await act(async () => root.render(h(SyncStatusReadout, {
+    icon: h('span', null, 'Source'), label: 'Source ok', value: '10:40', detail: 'hidden detail', detailsSuspended: true,
+  })))
+  const trigger = document.querySelector('.trada-sync-status-readout')
+  await act(async () => trigger.dispatchEvent(new window.Event('click', { bubbles: true })))
+  assert.equal(document.querySelector('[role="tooltip"]'), null)
+})
+
 test('sync readouts keep a touch-sized target on narrow or coarse-pointer screens', async () => {
   const css = await readFile(new URL('../src/styles/floating.css', import.meta.url), 'utf8')
   assert.match(css, /@media \(max-width: 1023px\), \(pointer: coarse\) \{\s*\.trada-floating-action, \.trada-sync-status-readout,[\s\S]*?\{ min-height: 44px; \}/)

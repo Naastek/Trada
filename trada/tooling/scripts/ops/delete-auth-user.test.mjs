@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { linkSync, mkdirSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { linkSync, mkdirSync, readdirSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { chmod, link, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -74,6 +74,12 @@ async function withTempSqlite(name, setup, assertions) {
 
 function scalar(db, sql, params = []) {
   return db.prepare(sql).get(...params).value
+}
+
+function stableMutationPath(filePath) {
+  return filePath.startsWith('/proc/self/fd/') || filePath.startsWith('/dev/fd/')
+    ? realpathSync(filePath)
+    : filePath
 }
 
 async function regularFilesBelow(directory) {
@@ -2001,8 +2007,25 @@ test('Expenses never follows a replaced upload ancestor during a destructive mov
     const live = new DatabaseSync(sqlitePath, { readOnly: true })
     try {
       if (failure) {
-        assert.match(failure.message, /ancestor was replaced|captured directory inode|restoration failed/i)
-        assert.equal(await readFile(displacedStoredPath, 'utf8'), 'captured managed content')
+        assert.match(
+          failure.message,
+          /ancestor was replaced|captured directory inode|restoration failed|inode identity no longer matches/i,
+        )
+        let retainedOriginal = null
+        try {
+          retainedOriginal = await readFile(displacedStoredPath, 'utf8')
+        } catch (error) {
+          if (!error || typeof error !== 'object' || !('code' in error) || error.code !== 'ENOENT') throw error
+          const quarantineRoot = path.join(storageDir, '.trada-account-erasure-quarantine')
+          for (const filePath of await regularFilesBelow(quarantineRoot)) {
+            const text = await readFile(filePath, 'utf8')
+            if (text === 'captured managed content') {
+              retainedOriginal = text
+              break
+            }
+          }
+        }
+        assert.equal(retainedOriginal, 'captured managed content')
         assert.equal(scalar(live, 'select count(*) as value from expenses_batches'), 1)
         assert.equal(scalar(live, 'select count(*) as value from expenses_batch_items'), 1)
       } else {
@@ -3592,10 +3615,10 @@ test('Expenses never deletes FOREIGN installed after a terminal tombstone captur
         fileBackupPath,
         beforeStorageMutation: ({ filePath, phase }) => {
           if (phase !== 'after-terminal-capture' || terminalPath) return
-          terminalPath = filePath
-          displacedTerminalPath = `${filePath}.expected-displaced`
-          renameSync(filePath, displacedTerminalPath)
-          writeFileSync(filePath, foreignContents)
+          terminalPath = stableMutationPath(filePath)
+          displacedTerminalPath = `${terminalPath}.expected-displaced`
+          renameSync(terminalPath, displacedTerminalPath)
+          writeFileSync(terminalPath, foreignContents)
         },
       })
     } catch (error) {
@@ -3671,14 +3694,14 @@ test('Expenses rejects a declared terminal basename replaced by a managed-upload
       fileBackupPath,
       beforeStorageMutation: ({ filePath, phase }) => {
         if (phase !== 'after-terminal-capture' || terminalPath) return
-        terminalPath = filePath
-        displacedTerminalPath = `${filePath}.expected-displaced`
-        managedAliasPath = readdirSync(path.dirname(filePath))
-          .map((name) => path.join(path.dirname(filePath), name))
+        terminalPath = stableMutationPath(filePath)
+        displacedTerminalPath = `${terminalPath}.expected-displaced`
+        managedAliasPath = readdirSync(path.dirname(terminalPath))
+          .map((name) => path.join(path.dirname(terminalPath), name))
           .find((candidate) => /^\d{4}-/.test(path.basename(candidate)))
         assert.ok(managedAliasPath)
-        renameSync(filePath, displacedTerminalPath)
-        linkSync(managedAliasPath, filePath)
+        renameSync(terminalPath, displacedTerminalPath)
+        linkSync(managedAliasPath, terminalPath)
       },
     })
     assert.equal(interrupted.recoveryRequired, true)
@@ -6698,7 +6721,7 @@ args=("$@")
 index=0
 while (( index < \${#args[@]} )); do
   case "\${args[$index]}" in
-    -i|-p) index=$((index + 2)) ;;
+    -i|-p|-l) index=$((index + 2)) ;;
     *) break ;;
   esac
 done
@@ -6788,7 +6811,13 @@ exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} $
     assert.equal(decodedArgs[34], '/var/www/stoka-static')
 
     const rsyncSshArgs = (await readFile(rsyncSshCapturePath)).toString('utf8').split('\0').filter(Boolean)
-    assert.deepEqual(rsyncSshArgs.slice(0, 5), ['-i', keyPath, '-p', '2222', 'deploy@example.invalid'])
+    assert.deepEqual(rsyncSshArgs.slice(0, 4), ['-i', keyPath, '-p', '2222'])
+    const rsyncSshDestination = rsyncSshArgs.slice(4)
+    if (rsyncSshDestination[0] === '-l') {
+      assert.deepEqual(rsyncSshDestination.slice(0, 3), ['-l', 'deploy', 'example.invalid'])
+    } else if (rsyncSshDestination[0] !== 'deploy@example.invalid') {
+      assert.fail(`unexpected rsync ssh destination: ${JSON.stringify(rsyncSshDestination.slice(0, 4))}`)
+    }
     const incomingRoot = path.join(remoteRoot, '.trada-deploy', `incoming-${decodedArgs[16]}`)
     const encodedRemoteRoot = Buffer.from(incomingRoot, 'utf8').toString('base64')
     assert.match(remoteRsyncCommand, /cd --/)

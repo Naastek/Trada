@@ -640,7 +640,7 @@ describe('Workbench', () => {
     const rendered = renderLoaded({ batch, items: [{ ...autoItem, information_confirmed: false }, { ...autoItem, id: 'item-2', original_filename: '第二张发票.pdf', information_confirmed: false, sort_order: 1 }], exceptions: [] })
     await uploadFile()
 
-    expect(await screen.findByRole('complementary', { name: '发票详情' })).toHaveTextContent('交通发票.pdf')
+    await waitFor(() => expect(screen.getByRole('complementary', { name: '发票详情' })).toHaveTextContent('交通发票.pdf'))
     expect(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: '确认票面信息' }))
 
