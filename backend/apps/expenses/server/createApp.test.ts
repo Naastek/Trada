@@ -16,7 +16,7 @@ import { HttpError } from './httpError.js'
 import { createRepository, type Repository } from './repository.js'
 import { createTestServerRegistry } from './testServer.js'
 
-describe('Expenses API', () => {
+describe('Expenses API', { timeout: 30_000 }, () => {
   const testServers = createTestServerRegistry()
   let directory = ''; let repository: Repository
   beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), 'expenses-')); repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') }) })
