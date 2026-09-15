@@ -1,3 +1,4 @@
+// Both timestamps use the same business timezone; older dates stay visible.
 export function dataFreshnessTime(value: Date): string {
   if (!Number.isFinite(value.getTime())) return '时间待确认'
   const options = { timeZone: 'Asia/Shanghai' } as const

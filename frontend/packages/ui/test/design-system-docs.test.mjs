@@ -44,6 +44,8 @@ test('design-system documentation has one current source of truth', async () => 
   assert.match(designSystem, /顶层页面、业务 Tab、侧栏记录/)
   assert.match(designSystem, /URLSearchParams.*history\.replaceState/)
   assert.match(designSystem, /manifest 驱动.*app-entrypoints\.test\.mjs/)
+  assert.match(designSystem, /数据时效与同步状态（硬规则）/)
+  assert.match(designSystem, /@trada\/ui\/freshness/)
   assert.match(packageReadme, /table inside `ScrollArea` puts `table-viewport` on `viewportClassName`/)
   assert.match(packageReadme, /apps never return a bare state primitive or raw status text at the root/)
 })

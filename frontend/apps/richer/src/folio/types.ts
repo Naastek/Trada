@@ -8,11 +8,3 @@ export type FolioSortState<Field extends string = string> = {
   field: Field
   direction: FolioSortDirection
 }
-
-export type FolioSyncSummary = {
-  loading: boolean
-  error: string
-  lastSuccessAt: Date | null
-  pendingCount: number
-  errorCount: number
-}

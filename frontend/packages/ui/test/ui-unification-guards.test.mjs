@@ -1057,6 +1057,37 @@ test('shared modal form rhythm keeps field grids top-aligned and separates foote
   )
 })
 
+test('business apps do not fork custom data-freshness sync chips', async () => {
+  const files = await collectAppSrcFiles(
+    (name) => (/\.tsx$/.test(name) && !/\.(test|spec)\.tsx$/.test(name)) || /\.css$/.test(name),
+  )
+  const offenders = []
+  const allowedReexports = new Set([
+    'frontend/apps/stoka/src/components/dataFreshnessTime.ts',
+    'frontend/apps/stoka/src/components/DataSyncStatus.tsx',
+    'frontend/apps/stoka/src/components/FreshnessReadout.tsx',
+  ])
+
+  for (const fileUrl of files) {
+    const path = repoPath(fileUrl)
+    const source = await readFile(fileUrl, 'utf8')
+    if (/\bfolio-sync-/.test(source)) offenders.push(`${path}: folio-sync-*`)
+    if (/\bclassName=["'`][^"'`]*sync-trigger/.test(source)) offenders.push(`${path}: custom sync-trigger`)
+    if (/function\s+dataFreshnessTime\s*\(/.test(source) && !allowedReexports.has(path)) {
+      offenders.push(`${path}: local dataFreshnessTime`)
+    }
+  }
+
+  assert.deepEqual(offenders, [], `Custom sync chip forks are forbidden:\n${offenders.join('\n')}`)
+})
+
+test('folio master data uses shared freshness primitives', async () => {
+  const folioShell = await readFile(new URL('frontend/apps/richer/src/folio/FolioShell.tsx', repoRoot), 'utf8')
+  assert.match(folioShell, /@trada\/ui\/freshness/, 'FolioShell must import @trada/ui/freshness')
+  assert.match(folioShell, /DataSyncStatus/, 'FolioShell must render shared DataSyncStatus')
+  assert.doesNotMatch(folioShell, /FolioSyncStatus|folio-sync-/)
+})
+
 test('shared expired-session dialog uses compact responsive sizing', async () => {
   const components = await readFile(componentsCssUrl, 'utf8')
 

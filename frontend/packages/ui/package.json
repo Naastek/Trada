@@ -37,6 +37,10 @@
       "types": "./src/floating.tsx",
       "default": "./src/floating.tsx"
     },
+    "./freshness": {
+      "types": "./src/freshness.tsx",
+      "default": "./src/freshness.tsx"
+    },
     "./appSwitch": {
       "types": "./src/appSwitch.ts",
       "default": "./src/appSwitch.ts"

@@ -118,68 +118,6 @@
   box-shadow: var(--shadow-hairline);
 }
 
-.folio-sync-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: var(--trada-control-height);
-  border: 1px solid var(--color-border-panel);
-  border-radius: 8px;
-  background: var(--color-surface-subtle);
-  color: var(--color-text-secondary);
-  padding: 0 10px;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 650;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.folio-sync-trigger--error {
-  border-color: color-mix(in srgb, var(--color-danger) 42%, var(--color-border-panel));
-  color: var(--color-danger);
-}
-
-.folio-sync-trigger--loading .folio-sync-trigger__icon {
-  animation: folio-sync-spin 900ms linear infinite;
-}
-
-.folio-sync-details {
-  display: grid;
-  gap: 10px;
-  min-width: 220px;
-  max-width: 280px;
-}
-
-.folio-sync-details dl {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-}
-
-.folio-sync-details dl > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: 12px;
-}
-
-.folio-sync-details dt {
-  color: var(--color-text-secondary);
-}
-
-.folio-sync-details dd {
-  margin: 0;
-  color: var(--color-heading);
-  font-weight: 650;
-}
-
-.folio-sync-details__error {
-  margin: 0;
-  color: var(--color-danger);
-  font-size: 12px;
-}
-
 .folio-table-scroll {
   min-width: 0;
 }
@@ -241,11 +179,6 @@
 .folio-status--inactive {
   background: var(--color-surface-muted);
   color: var(--color-text-secondary);
-}
-
-@keyframes folio-sync-spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
 }
 
 @media (max-width: 900px) {

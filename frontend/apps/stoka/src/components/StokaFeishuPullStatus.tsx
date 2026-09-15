@@ -6,8 +6,8 @@ import { subscribeFeishuSyncStatus } from '../feishuSyncEvents'
 import { useAutoDataSync } from '../hooks/useAutoDataSync'
 import { hasStokaPermission } from '../navigation'
 import type { User } from '../types'
-import { dataFreshnessTime } from './dataFreshnessTime'
-import { FeishuMark, FreshnessReadout } from './FreshnessReadout'
+import { dataFreshnessTime, FreshnessReadout } from '@trada/ui/freshness'
+import { FeishuMark } from './FeishuMark'
 
 export function StokaFeishuPullStatus({ user }: { user: User }) {
   const allowed = ['entry.demands.read', 'entry.outbound_registration.read', 'system.parameters.manage']

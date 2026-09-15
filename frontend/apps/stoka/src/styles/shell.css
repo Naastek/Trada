@@ -118,31 +118,6 @@
   box-shadow: var(--shadow-soft);
 }
 
-.stoka-data-freshness {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  min-width: 0;
-  padding: 4px 8px;
-  border-radius: 8px;
-  background: var(--color-surface);
-  color: var(--color-text-secondary);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.stoka-data-freshness .data-sync-status {
-  min-height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  font-size: inherit;
-  font-weight: 400;
-}
-
 .stoka-feishu-pull-status {
   display: inline-flex;
   align-items: center;
@@ -153,30 +128,9 @@
 
 .stoka-feishu-pull-status--error { color: var(--color-danger); }
 
-.stoka-freshness-readout {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-variant-numeric: tabular-nums;
-  cursor: help;
-  white-space: nowrap;
-}
-
-.stoka-freshness-readout > svg,
-.stoka-freshness-readout > img { flex: 0 0 auto; }
-.stoka-freshness-readout:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
-
 @media (min-width: 1024px) {
   .stoka-plan-toolbar--with-status,
   .stoka-plan-toolbar--with-status .stoka-plan-toolbar__actions,
-  .stoka-data-freshness,
   .stoka-feishu-pull-status {
     flex-wrap: nowrap;
   }

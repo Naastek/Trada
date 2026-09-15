@@ -870,7 +870,7 @@ function StokaWorkspace({
       />
       <FloatingToolbar className="stoka-plan-toolbar stoka-plan-toolbar--with-status" label="全局计划工具">
         {(
-          <div className="stoka-data-freshness" role="group" aria-label="数据时效">
+          <div className="trada-data-freshness" role="group" aria-label="数据时效">
             {activeView === 'full_matrix' && workbenchSyncStatus ? workbenchSyncStatus : <StokaBackendReadStatus />}
             <StokaFeishuPullStatus key={user.id} user={user} />
           </div>

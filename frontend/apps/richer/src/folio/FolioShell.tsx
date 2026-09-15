@@ -7,7 +7,7 @@ import type { Bootstrap } from '../api'
 import type { Selection } from '../App' // type-only import avoids runtime cycle with App default export
 import { useDeleteResolution } from '../deleteContext'
 import { FOLIO_SECTIONS, FOLIO_STATUS_SCOPES } from './constants'
-import { FolioSyncStatus } from './FolioSyncStatus'
+import { DataSyncStatus, dataFreshnessTime } from '@trada/ui/freshness'
 import {
   FolioCategoriesTable,
   FolioCustomerGroupsTable,
@@ -16,7 +16,7 @@ import {
   FolioProductsTable,
 } from './FolioSectionTables'
 import { nextFolioSort } from './folioTableControls'
-import type { FolioSection, FolioSortState, FolioStatusScope, FolioSyncSummary } from './types'
+import type { FolioSection, FolioSortState, FolioStatusScope } from './types'
 import './folio.css'
 
 export type { FolioSection }
@@ -72,14 +72,6 @@ export function FolioShell({
       : section === 'products'
         ? boot.capabilities.createProducts
         : boot.capabilities.manageMasterData
-  const syncSummary: FolioSyncSummary = {
-    loading: reloading,
-    error: reloadError,
-    lastSuccessAt: lastLoadedAt,
-    pendingCount: 0,
-    errorCount: reloadError ? 1 : 0,
-  }
-
   const selectSection = (value: FolioSection) => {
     onSectionChange(value)
     setQuery('')
@@ -200,7 +192,20 @@ export function FolioShell({
       >
         <div className="folio-toolbar">
           <div className="folio-toolbar__start">
-            <FolioSyncStatus detailsSuspended={workflowOpen} summary={syncSummary} onSync={onReload} />
+            <DataSyncStatus
+              detailsSuspended={workflowOpen}
+              description={reloadError
+                ? `资料数据：最近加载失败（北京时间）。${reloadError}`
+                : lastLoadedAt
+                  ? `资料数据：Richer 资料中心最近成功加载 ${dataFreshnessTime(lastLoadedAt)}（北京时间）。`
+                  : '资料数据：等待首次加载（北京时间）。'}
+              error={reloadError}
+              lastSyncedAt={lastLoadedAt}
+              loading={reloading}
+              retryLabel="重新加载资料"
+              statusLabel="资料读取状态"
+              onRetry={onReload}
+            />
             <div aria-label="状态筛选" className="folio-scope-pills" role="group">
               {FOLIO_STATUS_SCOPES.map((item) => (
                 <button

@@ -508,9 +508,17 @@ try {
 
 - Folio 指 Richer 内「资料中心」的清单工作区：侧栏切换主体、往来集团、往来单位、品类与产品，主区为单表 + 紧凑工具条。
 - 工作区 chrome 默认单行：`同步状态`、`状态范围 pill`、搜索与「新增」主按钮必须落在同一紧凑工具条（`flex-wrap: nowrap`），共享 `--trada-control-height`；禁止再叠一层摘要 Metric 卡或全宽同步 banner 抢占左上角品牌/状态区。
-- 飞书/应用同步详情默认收起：主工作区只显示左上角同步触发器的短摘要（最近成功时间、待处理/异常计数）；完整诊断、重试与原始时间仅在悬停/聚焦的浮层中展示，主区不得出现 ISO 时间戳或大块同步说明。
+- 飞书/应用同步详情默认收起：主工作区只显示工具条左侧的共享 `FreshnessReadout` / `DataSyncStatus`（图标 + 北京时间短值，如 `14:32`）；完整诊断与重试仅在悬停/聚焦的 `FloatingPopover` 中展示，主区不得出现 ISO 时间戳、带边框的自定义 sync chip 或大块同步说明。Folio 必须消费 `@trada/ui/freshness`，不得 fork `folio-sync-*` 等第二套状态 pill。
 - 所有 Folio 清单表复用同一表格能力（搜索、排序、筛选、截断、行点击打开编辑）；行内仅保留「编辑 / 删除」等紧凑 `TextAction`，不得新增「查看」标签按钮。
 - Folio 新建/编辑弹窗走共享 `Modal` + `FormGrid` / `ModalActions`，遵循上文「通用 Modal 表单间距」；只读编号/元数据放在独立 `DisplayField` 行，不与可编辑字段挤在同一紧凑 `FormGrid` 行。
+
+### 数据时效与同步状态（硬规则）
+
+- 后端读取、飞书拉取、资料加载等「数据时效」展示统一走 `@trada/ui/freshness`：`dataFreshnessTime`、`FreshnessReadout`、`DataSyncStatus`、`DataFreshnessGroup`。业务应用不得再实现第三套 sync pill、自定义 hover 浮层或本地 `dataFreshnessTime` 副本。
+- **默认收起**：主工作区只显示图标 + 短值（今日仅 `HH:mm`，跨日 `YYYY-MM-DD HH:mm`）；完整说明、失败原因与重试放在 `FreshnessReadout` 的 `FloatingPopover` 中。打开 `Modal` 或其它高层浮层时必须传入 `detailsSuspended`，收起时效 popover，避免与弹窗叠层冲突。
+- **布局**：多个读数（如 Stoka「后端数据 + 飞书拉取」、Folio「资料读取」）放在 `DataFreshnessGroup`（`.trada-data-freshness`）内，与侧栏品牌/logo 分离，位于工作区工具条左侧；不得把时效条塞进 AppShell 品牌行或与 `folio-scope-pills` 混用样式。
+- **页内 vs 工具条**：页面级 `DataSyncStatus` 可保留共享圆角 pill 外观；工具条/全局 freshness 组内自动去除 pill 边框，只保留图标 + 数值。飞书图标等业务 mark 留在各 App adapter（如 Stoka `FeishuMark`），通过 `FreshnessReadout` 的 `icon` 传入。
+- 护栏：`frontend/packages/ui/test/ui-unification-guards.test.mjs` 禁止业务应用出现 `folio-sync-` 等分叉类名或未走共享 freshness 的自定义 sync chip。
 
 ### 定制滚动条（硬规则）
 
