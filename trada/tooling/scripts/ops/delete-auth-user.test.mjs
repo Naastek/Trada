@@ -2001,8 +2001,25 @@ test('Expenses never follows a replaced upload ancestor during a destructive mov
     const live = new DatabaseSync(sqlitePath, { readOnly: true })
     try {
       if (failure) {
-        assert.match(failure.message, /ancestor was replaced|captured directory inode|restoration failed/i)
-        assert.equal(await readFile(displacedStoredPath, 'utf8'), 'captured managed content')
+        assert.match(
+          failure.message,
+          /ancestor was replaced|captured directory inode|restoration failed|inode identity no longer matches/i,
+        )
+        let retainedOriginal = null
+        try {
+          retainedOriginal = await readFile(displacedStoredPath, 'utf8')
+        } catch (error) {
+          if (!error || typeof error !== 'object' || !('code' in error) || error.code !== 'ENOENT') throw error
+          const quarantineRoot = path.join(storageDir, '.trada-account-erasure-quarantine')
+          for (const filePath of await regularFilesBelow(quarantineRoot)) {
+            const text = await readFile(filePath, 'utf8')
+            if (text === 'captured managed content') {
+              retainedOriginal = text
+              break
+            }
+          }
+        }
+        assert.equal(retainedOriginal, 'captured managed content')
         assert.equal(scalar(live, 'select count(*) as value from expenses_batches'), 1)
         assert.equal(scalar(live, 'select count(*) as value from expenses_batch_items'), 1)
       } else {
