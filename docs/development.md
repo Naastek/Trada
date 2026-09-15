@@ -134,7 +134,7 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)"
 
 - 只响应 `pull_request`；不响应 `push`、`workflow_dispatch` 或定时任务；当前没有夜间 `verify:full`；
 - 顶层权限只有 `contents: read`，`actions/checkout` 与 `actions/setup-node` 固定到完整 commit SHA，checkout 设置 `persist-credentials: false`；
-- 使用 Node.js `22.16.0` 和 `npm ci`，完整拉取历史后校验并使用 `github.event.pull_request.base.sha`；
+- 使用 Node.js `22.16.0` 和 `npm ci`，完整拉取历史后校验并使用 `github.event.pull_request.base.sha`；GitHub 的 `Merge <head> into <base>` 检出不进入版本记录，发布元数据改走 PR 分支 head，避免合并提交缺少中文更新说明。
 - job 运行在 GitHub 托管的 `ubuntu-latest` runner；PR 验证不连接生产服务器，也不要求生产服务器主动连接 GitHub；
 - `setup-node` 的 `cache: npm` 只复用 npm 依赖下载缓存，`npm ci` 和验证仍会执行；它不是 Turbo 式任务输出缓存，不会跳过 build、lint 或 test；
 - 只运行 `npm run verify:affected -- --base "$BASE_SHA"`；不引用 `secrets.*`，不执行 SSH、rsync、scp、curl、wget 或生产部署命令；

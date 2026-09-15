@@ -221,6 +221,18 @@ function commitsInRange(repoRoot, range) {
   const output = gitText(repoRoot, ['rev-list', '--first-parent', '--reverse', range])
   return output ? output.split(/\r?\n/).filter(Boolean) : []
 }
+
+/** GitHub Actions `pull_request` checkouts use `Merge <head> into <base>` without a Chinese note. */
+function githubActionsPullRequestHead(repoRoot, commit) {
+  const details = commitDetails(repoRoot, commit)
+  const match = /^Merge ([0-9a-f]{40}) into ([0-9a-f]{40})$/.exec(details.subject)
+  if (!match) return null
+  const [, head, base] = match
+  const parts = gitText(repoRoot, ['rev-list', '--parents', '-n', '1', commit]).split(/\s+/)
+  if (parts.length !== 3 || parts[0] !== commit || parts[1] !== base || parts[2] !== head) return null
+  gitText(repoRoot, ['rev-parse', '--verify', `${head}^{commit}`])
+  return head
+}
 function sha256(value) { return createHash('sha256').update(value).digest('hex') }
 function stableValue(value) {
   if (Array.isArray(value)) return value.map(stableValue)
@@ -281,7 +293,9 @@ function validateGitBaseline(repoRoot, policy, targetCommit) {
 }
 
 function resolveFromGit({ repoRoot, revision, includeWorkingTree }) {
-  const targetCommit = gitText(repoRoot, ['rev-parse', '--verify', `${revision}^{commit}`])
+  let targetCommit = gitText(repoRoot, ['rev-parse', '--verify', `${revision}^{commit}`])
+  const pullRequestHead = githubActionsPullRequestHead(repoRoot, targetCommit)
+  if (pullRequestHead) targetCommit = pullRequestHead
   const useWorkingConfiguration = includeWorkingTree && revision === 'HEAD'
   const targetPolicy = useWorkingConfiguration
     ? readPolicy(repoRoot)

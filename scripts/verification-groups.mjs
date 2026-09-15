@@ -52,6 +52,7 @@ export const verificationGroups = {
     'scripts/ops/verify-forward-compatible-schema.mjs',
     'scripts/ops/verify-preserved-nginx-locations.mjs',
     'scripts/ops/verify-seal-production-layout.mjs',
+    'scripts/release/github-actions-pr-merge.test.mjs',
     'scripts/release/resolve-release-metadata.mjs',
     'scripts/release/resolve-release-metadata.d.mts',
   ],
