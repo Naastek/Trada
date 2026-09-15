@@ -264,24 +264,6 @@ describe('deterministic release metadata engine', () => {
     ])
     expect(afterMerge.history.some((entry) => entry.commit === branchTip)).toBe(false)
   })
-  it('inherits Chinese release notes from introduced commits when a merge commit omits Release-Note-Zh', () => {
-    const { root } = makeRepo()
-    git(root, 'checkout', '-b', 'feature')
-    write(root, 'backend/apps/stoka/folio.ts', 'export const folio = true\n')
-    commit(root, 'feat(stoka): add folio workspace')
-    git(root, 'checkout', 'main')
-    git(root, 'merge', '--no-ff', 'feature', '-m', "Merge pull request #1 from Naastek/feature")
-    const mergeCommit = git(root, 'rev-parse', 'HEAD')
-
-    const metadata = resolveReleaseMetadata({ repoRoot: root, revision: mergeCommit, includeWorkingTree: false })
-    expect(metadata.history.filter((entry) => entry.kind === 'numbered' && entry.bump !== null)).toEqual([
-      expect.objectContaining({
-        commit: mergeCommit,
-        subject: '验证版本记录生成。',
-        originalSubject: 'Merge pull request #1 from Naastek/feature',
-      }),
-    ])
-  })
   it('carries a breaking side-branch bump into one ordinary mainline merge event', () => {
     const { root } = makeRepo()
     git(root, 'checkout', '-b', 'breaking-feature')

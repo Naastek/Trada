@@ -250,23 +250,10 @@ function workingTreeState(repoRoot) {
   }
   return { dirty: true, paths, workingTreeHash: sha256(hash.digest()) }
 }
-function mergeIntroducedReleaseNotes(repoRoot, commit) {
-  const parents = gitText(repoRoot, ['rev-list', '--parents', '-n', '1', commit]).split(/\s+/)
-  if (parents.length <= 2) return []
-  const introduced = gitText(repoRoot, ['rev-list', commit, `^${parents[1]}`])
-    .split(/\r?\n/).filter((entry) => entry && entry !== commit)
-  return introduced.flatMap((entry) => {
-    const message = commitDetails(repoRoot, entry).message
-    return [...message.matchAll(/^Release-Note-Zh:[ \t]*(.+)$/gm)].map((match) => match[1].trim())
-  })
-}
-function chineseReleaseSubject(repoRoot, details) {
+function chineseReleaseSubject(details) {
   if (!details) return '本地开发修改，尚未提交。'
   const notes = [...details.message.matchAll(/^Release-Note-Zh:[ \t]*(.+)$/gm)].map((match) => match[1].trim())
-  const introducedNotes = notes.length === 0 ? mergeIntroducedReleaseNotes(repoRoot, details.commit) : []
-  const subject = notes.length > 0 ? notes.join('；')
-    : HISTORICAL_RELEASE_NOTES_ZH[details.commit]
-    ?? (introducedNotes.length > 0 ? introducedNotes.join('；') : null)
+  const subject = notes.length > 0 ? notes.join('；') : HISTORICAL_RELEASE_NOTES_ZH[details.commit]
     ?? details.subject.replace(/^\w+(?:\([^)]*\))?!?:\s*/, '')
   // Permit product names and common technical abbreviations, but require the
   // explanatory prose to be primarily Chinese, not English with a token Han character.
@@ -278,9 +265,9 @@ function chineseReleaseSubject(repoRoot, details) {
   }
   return subject
 }
-function historyEntry({ repoRoot, kind, details, apps, bump, tradaVersion, appVersions }) {
+function historyEntry({ kind, details, apps, bump, tradaVersion, appVersions }) {
   return { kind, commit: details?.commit ?? null, shortCommit: details?.commit?.slice(0, 8) ?? null,
-    committedAt: details?.committedAt ?? null, subject: chineseReleaseSubject(repoRoot, details),
+    committedAt: details?.committedAt ?? null, subject: chineseReleaseSubject(details),
     originalSubject: details?.subject ?? null,
     apps, bump, tradaVersion, appVersions }
 }
@@ -331,7 +318,7 @@ function resolveFromGit({ repoRoot, revision, includeWorkingTree }) {
     const historicalVersion = isBaseline ? targetPolicy.baselineVersion : `0.0.${++legacyOrdinal}`
     const historicalAppVersions = Object.fromEntries(affectedApps.map((key) => [key,
       isBaseline ? targetPolicy.baselineVersion : `0.0.${++legacyAppOrdinals[key]}`]))
-    history.push(historyEntry({ repoRoot, kind: 'numbered', details, apps: affectedApps,
+    history.push(historyEntry({ kind: 'numbered', details, apps: affectedApps,
       bump: null, tradaVersion: historicalVersion, appVersions: historicalAppVersions }))
   }
   let lockedLegacyPolicyCommit
@@ -367,7 +354,7 @@ function resolveFromGit({ repoRoot, revision, includeWorkingTree }) {
       changedVersions[key] = versions[key]
       appMetadata[key] = { version: versions[key], lastChangedCommit: details.commit, lastChangedAt: details.committedAt }
     }
-    history.push(historyEntry({ repoRoot, kind: 'numbered', details, apps: affectedApps, bump,
+    history.push(historyEntry({ kind: 'numbered', details, apps: affectedApps, bump,
       tradaVersion, appVersions: changedVersions }))
   }
   if (lockedLegacyPolicyCommit && targetPolicy.legacyHistoryPolicyCommit !== lockedLegacyPolicyCommit) {
@@ -391,7 +378,7 @@ function resolveFromGit({ repoRoot, revision, includeWorkingTree }) {
         changedVersions[key] = versions[key]
         appMetadata[key] = { ...appMetadata[key], version: versions[key] }
       }
-      history.push(historyEntry({ repoRoot, kind: 'development', details: null, apps: affectedApps, bump: 'patch',
+      history.push(historyEntry({ kind: 'development', details: null, apps: affectedApps, bump: 'patch',
         tradaVersion, appVersions: changedVersions }))
     }
   }
