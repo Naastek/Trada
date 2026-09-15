@@ -32,7 +32,6 @@ const sharedShellStyles = readFileSync(resolve(__dirname, '../../../../trada/des
 const sharedComponentStyles = readFileSync(resolve(__dirname, '../../../../trada/design-system/src/styles/components.css'), 'utf8')
 const sharedFoundationStyles = readFileSync(resolve(__dirname, '../../../../trada/design-system/src/styles/foundation.css'), 'utf8')
 const sharedFloatingStyles = readFileSync(resolve(__dirname, '../../../../trada/design-system/src/styles/floating.css'), 'utf8')
-const sharedDeletionNoticeStyles = readFileSync(resolve(__dirname, '../../../../trada/design-system/src/styles/deletionNotices.css'), 'utf8')
 const CARGO_RAW_INPUT_TEMPLATE_FOR_TEST = `产品：
 装运数量：
 批次：；
@@ -578,9 +577,10 @@ describe('App', () => {
     expect(folioActions).not.toContain('/sync/run')
     expect(folioLink).toContain('aria-label="在 Folio 打开"')
     expect(folioLink).toContain('<FolioMark')
-    expect(sharedDeletionNoticeStyles).toContain('border-radius: var(--radius)')
-    expect(sharedDeletionNoticeStyles).toContain('padding: var(--panel-gap)')
-    expect(sharedDeletionNoticeStyles).toContain('gap: var(--panel-gap)')
+    expect(appStyles).toContain('.trada-deletion-notice {')
+    expect(appStyles).toContain('border-radius: var(--radius)')
+    expect(appStyles).toContain('padding: var(--panel-gap)')
+    expect(appStyles).toContain('.trada-deletion-notice-popover { display: grid; gap: var(--panel-gap); }')
   })
 
   it('renders generic FormDesk action controls through shared control components', () => {

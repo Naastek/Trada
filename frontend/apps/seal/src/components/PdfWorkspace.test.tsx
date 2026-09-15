@@ -356,7 +356,6 @@ describe('PdfWorkspace editor interactions', () => {
 
     expect(await screen.findByText('100%')).toBeInTheDocument()
     const scrollArea = container.querySelector('.pdf-page-scroll') as HTMLElement
-    await waitFor(() => expect(pdfMocks.render).toHaveBeenCalledTimes(2))
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
     scrollArea.scrollLeft = 100
     scrollArea.scrollTop = 80

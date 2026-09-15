@@ -19,6 +19,7 @@ test('PR verification workflow is least-privilege, pinned, and deploy-free', asy
   assert.match(workflow, new RegExp(`actions/checkout@${checkoutSha}`))
   assert.match(workflow, /fetch-depth: 0/)
   assert.match(workflow, /persist-credentials: false/)
+  assert.match(workflow, /ref: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/)
   assert.match(workflow, new RegExp(`actions/setup-node@${setupNodeSha}`))
   assert.match(workflow, /node-version: 22\.16\.0/)
   assert.match(workflow, /cache: npm/)

@@ -131,9 +131,7 @@ describe('app manifest generated artifacts', () => {
     } finally {
       await rm(packageRoot, { recursive: true, force: true })
     }
-    // Four regenerations plus six full evaluations each spawn isolated tsc runs.
-    // GitHub-hosted runners spend ~30s here, which is the previous hard limit.
-  }, 120_000)
+  }, 30_000)
 
   it('records package path, role, digest, and operation provenance for same-name terminal artifacts', async () => {
     const packageRoot = await mkdtemp(path.join(os.tmpdir(), 'trada-app-manifest-provenance-'))

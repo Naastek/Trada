@@ -880,11 +880,8 @@ async function privateRegenerationPlan(packageRoot, contractsRoot) {
           )]
         : []),
     ])
-    // Shared and Contracts write into isolated temp trees; compile them together.
-    await Promise.all([
-      runTypeScriptBuild(temporaryPackageRoot),
-      ...(temporaryContractsRoot ? [runTypeScriptBuild(temporaryContractsRoot)] : []),
-    ])
+    await runTypeScriptBuild(temporaryPackageRoot)
+    if (temporaryContractsRoot) await runTypeScriptBuild(temporaryContractsRoot)
 
     const staged = [
       [packageRoot, path.join(packageRoot, 'src/appManifest.generated.ts'), path.join(temporaryPackageRoot, 'src/appManifest.generated.ts')],

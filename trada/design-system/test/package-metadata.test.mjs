@@ -17,8 +17,4 @@ describe('@trada/ui package metadata', () => {
       assert.equal(typeof packageJson.devDependencies?.[dependencyName], 'string')
     }
   })
-
-  it('strips TypeScript when sessionGuard runtime tests import source files', () => {
-    assert.match(packageJson.scripts.test, /(?:^|\s)--experimental-strip-types(?:\s|$)/)
-  })
 })

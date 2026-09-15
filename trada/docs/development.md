@@ -81,7 +81,7 @@ npm --workspace ./backend/apps/stoka run test:run -- tests/fixtures/testDb.test.
 - 各主线提交使用当时已提交的策略，独立模式只从采用该策略的新提交开始生效。既有发布编号不回退、不重算；`legacyHistoryPolicyCommit` 固定历史补号的分类依据，保留正式归档和已有提交的追溯结果。
 - 同一提交重复构建得到同一编号；同一版本由完整提交号追溯。工作区有未提交的有效变更时，本地页面显示预计修订号和“开发”，记录工作区指纹，不冒充正式发布。修改完成后重启开发服务或重新构建以刷新构建标识。
 - 原版本列表的固定历史区间按主线顺序补号：基线之前的平台记录从 `0.0.1` 递增，各 App 按自身受影响记录从 `0.0.1` 独立递增，基线记录使用既有 `1.0.0`。保留原始日期、提交号、摘要与影响 App，不改变基线之后的已有版本。补号仅用于代码追溯，不表示历史部署成功；未来提交不会改变这些编号。
-- 更新记录统一使用中文。既有记录按完整提交号维护经核对的中文说明；原 Git 标题保留在归档的 `originalSubject` 中。新提交继续使用英文祈使句标题，并在提交正文加入 `Release-Note-Zh: 中文更新说明`（多行同名字段按顺序合并）。已有中文提交标题可直接使用并去掉类型前缀。说明必须以中文为主：排除应用名及 PDF、API 等常用技术缩写后，至少包含两个汉字，汉字数不得少于英文字母数。影响版本的提交缺少中文说明时，生成器拒绝生成并提示补齐，不用笼统文案代替具体更新内容；版本递增仍按原始提交信息判断。GitHub `pull_request` 默认检出的合并提交若自身没有合格中文说明，生成器沿用该合并引入的提交中的中文说明；引入提交仍全部缺少说明时拒绝生成。不得把 GitHub 合并检出 SHA 写入历史中文对照表来跳过检查。
+- 更新记录统一使用中文。既有记录按完整提交号维护经核对的中文说明；原 Git 标题保留在归档的 `originalSubject` 中。新提交继续使用英文祈使句标题，并在提交正文加入 `Release-Note-Zh: 中文更新说明`（多行同名字段按顺序合并）。已有中文提交标题可直接使用并去掉类型前缀。说明必须以中文为主：排除应用名及 PDF、API 等常用技术缩写后，至少包含两个汉字，汉字数不得少于英文字母数。影响版本的提交缺少中文说明时，生成器拒绝生成并提示补齐，不用笼统文案代替具体更新内容；版本递增仍按原始提交信息判断。
 - 点击桌面侧栏分隔线上方的版本号查看当前 App 记录；登录页及应用切换器显示平台版本。每个前端构建输出的 `release-metadata.json` 只包含当前构建和 App 标识，供独立核对；浏览器仅包含当前 App 最近 100 条记录并说明总数，完整历史留在发布归档和本地生成器输出中。
 - 正式发布由已确认提交内的生成器读取该提交的 Git 记录，将 `.trada-release.json` 写入临时归档。服务器的无 Git 构建必须验证归档元数据；缺失、损坏或与确认提交不一致时拒绝构建，禁止静默退回 `1.0.0`。生成后的应用切换器位于 `frontend/apps/platform/dist-selector/`，源模板保持不变。
 
@@ -135,7 +135,7 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)"
 当前 `.github/workflows/verify.yml` 的可信边界由实现和 `trada/tooling/scripts/github-actions.test.mjs` 共同锁定：
 
 - 只响应 `pull_request`；不响应 `push`、`workflow_dispatch` 或定时任务；当前没有夜间 `verify:full`；
-- 顶层权限只有 `contents: read`，`actions/checkout` 与 `actions/setup-node` 固定到完整 commit SHA，checkout 设置 `persist-credentials: false`；
+- 顶层权限只有 `contents: read`，`actions/checkout` 与 `actions/setup-node` 固定到完整 commit SHA，checkout 设置 `persist-credentials: false`，并检出 `github.event.pull_request.head.sha`，让前端构建从带中文说明的 PR 提交生成版本记录，而不是 GitHub 合成的合并提交；
 - 使用 Node.js `22.16.0` 和 `npm ci`，完整拉取历史后校验并使用 `github.event.pull_request.base.sha`；
 - job 运行在 GitHub 托管的 `ubuntu-latest` runner；PR 验证不连接生产服务器，也不要求生产服务器主动连接 GitHub；
 - `setup-node` 的 `cache: npm` 只复用 npm 依赖下载缓存，`npm ci` 和验证仍会执行；它不是 Turbo 式任务输出缓存，不会跳过 build、lint 或 test；

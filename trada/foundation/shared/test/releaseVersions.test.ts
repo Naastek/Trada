@@ -462,55 +462,6 @@ describe('deterministic release metadata engine', () => {
     expect(metadata.apps.stoka.version).toBe('2.0.0')
     expect(metadata.apps.passauth.version).toBe('1.0.1')
     expect(metadata.trada.version).toBe('2.0.0')
-    expect(metadata.history[0].subject).toBe('合并订单与会话更新。')
-  })
-  it('uses introduced-commit Chinese notes for GitHub pull_request merge checkouts', () => {
-    const { root } = makeRepo()
-    const baseSha = git(root, 'rev-parse', 'HEAD')
-    git(root, 'checkout', '-b', 'pr-head')
-    write(root, 'backend/apps/stoka/server.ts', 'export const generation = "pr"\n')
-    const headSha = commit(root, 'feat(stoka): add order preview')
-    git(root, 'checkout', 'main')
-    git(root, 'merge', '--no-ff', 'pr-head', '-m', `Merge ${headSha} into ${baseSha}`)
-    const mergeSha = git(root, 'rev-parse', 'HEAD')
-    git(root, 'checkout', '--detach', mergeSha)
-
-    const metadata = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: true })
-    expect(metadata.source.commit).toBe(mergeSha)
-    expect(metadata.history[0]).toMatchObject({
-      commit: mergeSha,
-      subject: '验证版本记录生成。',
-      originalSubject: `Merge ${headSha} into ${baseSha}`,
-      bump: 'minor',
-    })
-    expect(metadata.apps.stoka.version).toBe('1.1.0')
-  })
-  it('prefers the merge commit Chinese note over introduced-commit notes', () => {
-    const { root } = makeRepo()
-    git(root, 'checkout', '-b', 'feature')
-    write(root, 'backend/apps/stoka/server.ts', 'export const generation = "feature"\n')
-    commit(root, 'feat(stoka): add order preview')
-    git(root, 'checkout', 'main')
-    git(root, 'merge', '--no-ff', 'feature', '-m', "Merge branch 'feature'\n\nRelease-Note-Zh: 合并预览功能。")
-    const metadata = resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: false })
-    expect(metadata.history[0].subject).toBe('合并预览功能。')
-    expect(metadata.history[0].originalSubject).toBe("Merge branch 'feature'")
-  })
-  it('still requires a Chinese note when a GitHub merge checkout introduces none', () => {
-    const { root } = makeRepo()
-    const baseSha = git(root, 'rev-parse', 'HEAD')
-    git(root, 'checkout', '-b', 'pr-head')
-    write(root, 'backend/apps/stoka/server.ts', 'export const generation = "pr"\n')
-    git(root, 'add', '.')
-    git(root, 'commit', '-m', 'feat(stoka): add order preview')
-    const headSha = git(root, 'rev-parse', 'HEAD')
-    git(root, 'checkout', 'main')
-    git(root, 'merge', '--no-ff', 'pr-head', '-m', `Merge ${headSha} into ${baseSha}`)
-    const mergeSha = git(root, 'rev-parse', 'HEAD')
-    git(root, 'checkout', '--detach', mergeSha)
-
-    expect(() => resolveReleaseMetadata({ repoRoot: root, includeWorkingTree: true }))
-      .toThrow(new RegExp(`commit ${mergeSha} requires a Chinese update note`))
   })
   it('computes one prospective patch and fingerprint for dirty development changes', () => {
     const { root } = makeRepo(); write(root, 'frontend/apps/stoka/App.tsx', 'export const state = 1\n')
