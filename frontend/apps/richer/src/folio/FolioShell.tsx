@@ -38,6 +38,7 @@ export function FolioShell({
   lastLoadedAt,
   reloadError,
   reloading,
+  workflowOpen = false,
 }: {
   boot: Bootstrap
   section: FolioSection
@@ -47,6 +48,7 @@ export function FolioShell({
   lastLoadedAt: Date | null
   reloadError: string
   reloading: boolean
+  workflowOpen?: boolean
 }) {
   const [query, setQuery] = useState('')
   const [statusScope, setStatusScope] = useState<FolioStatusScope>('all')
@@ -198,7 +200,7 @@ export function FolioShell({
       >
         <div className="folio-toolbar">
           <div className="folio-toolbar__start">
-            <FolioSyncStatus summary={syncSummary} onSync={onReload} />
+            <FolioSyncStatus detailsSuspended={workflowOpen} summary={syncSummary} onSync={onReload} />
             <div aria-label="状态筛选" className="folio-scope-pills" role="group">
               {FOLIO_STATUS_SCOPES.map((item) => (
                 <button

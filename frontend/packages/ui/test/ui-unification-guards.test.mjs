@@ -1032,6 +1032,31 @@ test('expired-session hard gate sits above every normal popover layer', async ()
   )
 })
 
+test('shared modal form rhythm keeps field grids top-aligned and separates footer actions', async () => {
+  const components = await readFile(componentsCssUrl, 'utf8')
+
+  assert.match(
+    components,
+    /\.modal-panel\s*\{[^}]*--modal-body-gap:\s*16px/s,
+    '.modal-panel must define --modal-body-gap for modal form rhythm',
+  )
+  assert.match(
+    components,
+    /\.modal-panel \.form-grid\s*\{[^}]*align-items:\s*start/s,
+    'Modal FormGrid must top-align fields so hints and read-only metadata do not cram adjacent columns',
+  )
+  assert.match(
+    components,
+    /\.modal-panel \.modal-actions\s*\{[^}]*margin-top:\s*var\(--modal-body-gap\)/s,
+    'ModalActions must separate from the last field group by at least --modal-body-gap',
+  )
+  assert.match(
+    components,
+    /\.modal-panel \.modal-actions\s*\{[^}]*gap:\s*8px/s,
+    'ModalActions buttons must keep at least 8px spacing',
+  )
+})
+
 test('shared expired-session dialog uses compact responsive sizing', async () => {
   const components = await readFile(componentsCssUrl, 'utf8')
 

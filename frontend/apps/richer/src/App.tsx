@@ -116,6 +116,7 @@ import { notify } from "./toast";
 import { DeleteResolutionProvider } from "./DeleteResolution";
 import { useDeleteResolution } from "./deleteContext";
 import { FolioShell, type FolioSection } from "./folio/FolioShell";
+import { isMasterDataModalKind } from "./folio/masterDataModal";
 import type { DeleteReference } from "./deletionPlan";
 import {
   analysisSummaryItems,
@@ -1112,6 +1113,7 @@ export default function App() {
           onOpen={openWorkflow}
           onReload={load}
           onReloadFolio={() => void reloadFolio()}
+          workflowOpen={Boolean(selection.kind)}
         />
       </Page>
       <InputDraftList open={draftsOpen} boot={boot} onClose={() => setDraftsOpen(false)} onResume={(draft) => {
@@ -1590,6 +1592,7 @@ function ViewContent({
   folioLastLoadedAt,
   folioReloadError,
   folioReloading,
+  workflowOpen,
   onBusinessLedgerViewChange,
   onGlobalLedgerTabChange,
   onContractViewModeChange,
@@ -1611,6 +1614,7 @@ function ViewContent({
   folioLastLoadedAt: Date | null;
   folioReloadError: string;
   folioReloading: boolean;
+  workflowOpen: boolean;
   onBusinessLedgerViewChange: (view: BusinessLedgerView) => void;
   onGlobalLedgerTabChange: (tab: GlobalLedgerTab) => void;
   onContractViewModeChange: (view: ContractViewMode) => void;
@@ -1627,7 +1631,7 @@ function ViewContent({
   if (view === "globalLedger") return <GlobalLedgerView boot={boot} tab={globalLedgerTab} contractViewMode={contractViewMode} onTabChange={onGlobalLedgerTabChange} onContractViewModeChange={onContractViewModeChange} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} onReload={onReload} />;
   if (view === "analysis")
     return <ManagementCockpitView boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} />;
-  if (view === "masterData") return <FolioShell boot={boot} lastLoadedAt={folioLastLoadedAt} reloadError={folioReloadError} reloading={folioReloading} section={masterDataSection} onOpen={onOpen} onReload={onReloadFolio} onSectionChange={onMasterDataSectionChange} />;
+  if (view === "masterData") return <FolioShell boot={boot} lastLoadedAt={folioLastLoadedAt} reloadError={folioReloadError} reloading={folioReloading} section={masterDataSection} workflowOpen={workflowOpen} onOpen={onOpen} onReload={onReloadFolio} onSectionChange={onMasterDataSectionChange} />;
   if (view === "settings") return <SettingsView boot={boot} onReload={onReload} />;
   return <AccessView boot={boot} />;
 }
@@ -4993,6 +4997,7 @@ function WorkflowModal({
     contractSaveStatus.sale === "saved_missing_attachment"
   );
   const nestedMasterDataOpen = (selection.kind === "legalContract" || selection.kind === "contractRevision") && (addingOwnEntity || Boolean(addingPartyRole));
+  const masterDataModal = isMasterDataModalKind(selection.kind);
   const closeWorkflow = async () => {
     if (!draftEnabled) { if (hasSavedContract) onSaved(""); else onClose(); return; }
     if (pendingAttachmentCount && !await confirm({ title: "保存字段并离开？", message: "已保存的字段和附件会保留。尚未上传成功的本机文件无法随草稿恢复，下次需要重新选择。", confirmLabel: "保存字段并离开" })) return;
@@ -5013,9 +5018,9 @@ function WorkflowModal({
   };
   return (
     <>
-    <Modal className={draftEnabled ? "richer-input-workspace" : selection.kind === "legalContract" || (selection.kind === "contractRevision" && selection.contract?.status === "draft" && !selection.document) ? "richer-contract-modal" : undefined} open closeOnEscape={!saving && !inlineSaving && !nestedMasterDataOpen} hideCloseButton={saving || inlineSaving || nestedMasterDataOpen} title={selection.kind === "contractRevision" && selection.document ? "更新正式合同文件" : selection.kind === "contractRevision" && selection.contract?.status === "draft" ? "编辑合同草稿" : selection.kind === "contractRevision" ? "编辑正式合同" : selection.kind === "executionBasis" && selection.executionBasis ? "调整执行价格" : title[selection.kind]} onClose={closeWorkflow}>
+    <Modal className={draftEnabled ? "richer-input-workspace" : masterDataModal ? "richer-master-data-modal" : selection.kind === "legalContract" || (selection.kind === "contractRevision" && selection.contract?.status === "draft" && !selection.document) ? "richer-contract-modal" : undefined} open closeOnEscape={!saving && !inlineSaving && !nestedMasterDataOpen} hideCloseButton={saving || inlineSaving || nestedMasterDataOpen} title={selection.kind === "contractRevision" && selection.document ? "更新正式合同文件" : selection.kind === "contractRevision" && selection.contract?.status === "draft" ? "编辑合同草稿" : selection.kind === "contractRevision" ? "编辑正式合同" : selection.kind === "executionBasis" && selection.executionBasis ? "调整执行价格" : title[selection.kind]} onClose={closeWorkflow}>
       <div onSubmit={(event) => event.preventDefault()}>
-      <Stack compact>
+      <Stack compact={!masterDataModal}>
         {draftEnabled ? <div className="richer-input-workspace__summary"><p>可以先上传资料，也可以先填写。未完成的内容会自动保存到“我的草稿”。</p><InputDraftSaveStatus state={inputDraft.saveState} savedAt={inputDraft.draft?.updatedAt} error={inputDraft.error} pendingAttachmentCount={pendingAttachmentCount} /></div> : null}
         <fieldset className={`richer-input-workspace__fields${draftEnabled && ["legalContract", "contractRevision", "executionBasis", "document", "contractFile"].includes(selection.kind) ? " richer-input-workspace__fields--split" : ""}`} disabled={saving || inlineSaving || inputDraft.saveState === "loading"}>
         {draftEnabled ? <aside className="richer-input-workspace__files"><details className="richer-input-workspace__attachments" open={selection.kind !== "deal" && selection.kind !== "dealEdit" && selection.kind !== "settlement" && selection.kind !== "confirm"}>
@@ -5025,7 +5030,7 @@ function WorkflowModal({
         </details>{["legalContract", "contractRevision", "executionBasis", "document", "contractFile"].includes(selection.kind) ? <DraftAttachmentPreview draftId={inputDraft.draft?.id} attachment={selectedDraftAttachment} /> : null}</aside> : null}
         <div className="richer-input-workspace__form">
         {selection.kind === "party" || selection.kind === "partyEdit" ? (
-          <Stack compact>
+          <Stack>
           <FormGrid>
             <Field
               label="单位名称"
@@ -5054,7 +5059,7 @@ function WorkflowModal({
           </Stack>
         ) : null}
         {selection.kind === "customerGroup" || selection.kind === "customerGroupEdit" ? (
-          <Stack compact>
+          <Stack>
             <div className="richer-customer-title-note"><ShieldCheck aria-hidden="true" size={18} /><div><strong>客户集团仅用于归总</strong><span>签约、开票和收付款主体在往来单位维护。</span></div></div>
             <FormGrid>
               <Field label="客户集团名称" required value={form.name} onChange={set("name")} />
@@ -5063,7 +5068,7 @@ function WorkflowModal({
           </Stack>
         ) : null}
         {selection.kind === "businessPortfolio" || selection.kind === "businessPortfolioEdit" ? (
-          <Stack compact>
+          <Stack>
             <p className="richer-guidance">业务组只用于管理聚合；合同、订单、对账和资料必须归属具体业务。</p>
             <FormGrid>
               {selection.businessPortfolio || selection.customerGroup ? <DisplayField label="客户集团" value={selection.customerGroup?.name ?? customerGroups.find((group) => group.id === selection.businessPortfolio?.customerGroupId)?.name ?? "客户集团"} /> : <SelectField label="客户集团" required options={customerGroupOptions} value={form.customerGroupId} onChange={set("customerGroupId")} />}
@@ -5074,7 +5079,7 @@ function WorkflowModal({
         ) : null}
         {selection.kind === "ownEntity" || selection.kind === "ownEntityEdit" ? <FormGrid><Field label="主体名称" required value={form.name} onChange={set("name")} /><Field label="主体简称" value={form.shortName} onChange={set("shortName")} /><Field label="统一社会信用代码 / 税号" value={form.taxId} onChange={set("taxId")} />{selection.kind === "ownEntityEdit" ? <SelectField label="状态" options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} value={form.masterStatus} onChange={set("masterStatus")} sortOptions={false} /> : null}</FormGrid> : null}
         {selection.kind === "category" || selection.kind === "categoryEdit" ? <FormGrid><Field label="品类名称" required value={form.category} onChange={set("category")} />{selection.kind === "categoryEdit" ? <SelectField label="状态" options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} value={form.masterStatus} onChange={set("masterStatus")} sortOptions={false} /> : null}</FormGrid> : null}
-        {selection.kind === "product" || selection.kind === "productEdit" ? <Stack compact>{selection.kind === "productEdit" ? <DisplayField label="产品编号" value={form.productCode} hint="自动生成，不可修改" /> : <p className="richer-guidance">保存后生成产品编号；计量单位在每份合同中维护。</p>}<FormGrid><Field label="品名" required value={form.productName} onChange={set("productName")} /><SelectField label="所属品类" required options={productCategoryOptions} value={form.productCategoryId} onChange={(value) => { set("productCategoryId")(value); setAddingCategory(false); }} sortOptions={false} createAction={boot.capabilities.manageMasterData ? { label: "新增品类", onSelect: () => setAddingCategory(true) } : undefined} /><Field label="规格型号" value={form.specification} onChange={set("specification")} />{selection.kind === "productEdit" ? <SelectField label="状态" options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} value={form.masterStatus} onChange={set("masterStatus")} sortOptions={false} /> : null}</FormGrid></Stack> : null}
+        {selection.kind === "product" || selection.kind === "productEdit" ? <Stack>{selection.kind === "productEdit" ? <DisplayField label="产品编号" value={form.productCode} hint="自动生成，不可修改" /> : <p className="richer-guidance">保存后生成产品编号；计量单位在每份合同中维护。</p>}<FormGrid><Field label="品名" required value={form.productName} onChange={set("productName")} /><SelectField label="所属品类" required options={productCategoryOptions} value={form.productCategoryId} onChange={(value) => { set("productCategoryId")(value); setAddingCategory(false); }} sortOptions={false} createAction={boot.capabilities.manageMasterData ? { label: "新增品类", onSelect: () => setAddingCategory(true) } : undefined} /><Field label="规格型号" value={form.specification} onChange={set("specification")} />{selection.kind === "productEdit" ? <SelectField label="状态" options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} value={form.masterStatus} onChange={set("masterStatus")} sortOptions={false} /> : null}</FormGrid></Stack> : null}
         {(selection.kind === "product" || selection.kind === "productEdit") && addingCategory ? <div className="richer-inline-create"><Field label="新品类名称" required value={newCategory} onChange={setNewCategory} /><Button disabled={!newCategory.trim() || inlineSaving} onClick={() => void createInlineCategory()}>{inlineSaving ? "正在保存…" : "保存品类"}</Button></div> : null}
         {selection.kind === "deal" || selection.kind === "dealEdit" ? (
           <div className="richer-deal-form-sections">
@@ -5672,7 +5677,8 @@ function WorkflowModal({
         ) : null}
         </div></fieldset>
         {error ? <ErrorState message={error} /> : null}
-        <ModalActions align="end" className="richer-input-workspace__footer">
+      </Stack>
+        <ModalActions align="end" className={draftEnabled ? "richer-input-workspace__footer" : undefined}>
           {draftEnabled ? <Button disabled={saving || inlineSaving || inputDraft.saveState === "loading"} onClick={() => {
             setError(""); setSaving(true);
             void inputDraft.save().then(() => notify(pendingAttachmentCount ? "字段已保存，仍有附件需要重试上传。" : "草稿已保存，可以稍后继续填写。", "success")).catch(cause => setError(errorMessage(cause))).finally(() => setSaving(false));
@@ -5693,7 +5699,6 @@ function WorkflowModal({
             {draftEnabled ? "保存并离开" : selection.kind === "legalContract" && (contractSaveStatus.purchase !== "idle" || contractSaveStatus.sale !== "idle") ? "完成" : "取消"}
           </Button>
         </ModalActions>
-      </Stack>
       </div>
     </Modal>
     <Modal

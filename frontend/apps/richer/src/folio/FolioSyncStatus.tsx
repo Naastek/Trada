@@ -15,9 +15,11 @@ function summaryLabel(summary: FolioSyncSummary): string {
 export function FolioSyncStatus({
   summary,
   onSync,
+  detailsSuspended = false,
 }: {
   summary: FolioSyncSummary
   onSync: () => void
+  detailsSuspended?: boolean
 }) {
   const tooltipId = useId()
   const triggerRef = useRef<HTMLButtonElement | null>(null)
@@ -39,6 +41,9 @@ export function FolioSyncStatus({
   }, [clearCloseTimer, close])
 
   useEffect(() => () => clearCloseTimer(), [clearCloseTimer])
+  useEffect(() => {
+    if (detailsSuspended) close()
+  }, [close, detailsSuspended])
 
   return (
     <span className="folio-sync-wrap" onPointerEnter={() => { clearCloseTimer(); setOpen(true) }} onPointerLeave={schedulePointerLeaveClose}>

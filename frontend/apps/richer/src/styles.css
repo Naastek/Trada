@@ -63,6 +63,7 @@
 .richer-contract-file-input--selected .file-input-button, .richer-contract-file-input--selected .file-input-name { color: var(--color-brand-strong); }
 .richer-contract-file-input--selected .file-input-button svg { color: var(--color-brand); }
 .richer-submodal-backdrop { z-index: calc(var(--trada-z-modal) + 1); background: color-mix(in srgb, var(--color-brand-strong) 48%, transparent); }
+.modal-panel.richer-master-data-modal,
 .richer-master-data-submodal { width: min(560px, 100%); }
 .richer-master-data-submodal .richer-inline-create { padding: 0; border: 0; background: transparent; }
 .richer-master-data-submodal .richer-inline-create > strong { display: none; }
