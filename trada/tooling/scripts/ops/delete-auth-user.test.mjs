@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { linkSync, mkdirSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { linkSync, mkdirSync, readdirSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { chmod, link, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -74,6 +74,12 @@ async function withTempSqlite(name, setup, assertions) {
 
 function scalar(db, sql, params = []) {
   return db.prepare(sql).get(...params).value
+}
+
+function stableMutationPath(filePath) {
+  return filePath.startsWith('/proc/self/fd/') || filePath.startsWith('/dev/fd/')
+    ? realpathSync(filePath)
+    : filePath
 }
 
 async function regularFilesBelow(directory) {
@@ -3609,10 +3615,10 @@ test('Expenses never deletes FOREIGN installed after a terminal tombstone captur
         fileBackupPath,
         beforeStorageMutation: ({ filePath, phase }) => {
           if (phase !== 'after-terminal-capture' || terminalPath) return
-          terminalPath = filePath
-          displacedTerminalPath = `${filePath}.expected-displaced`
-          renameSync(filePath, displacedTerminalPath)
-          writeFileSync(filePath, foreignContents)
+          terminalPath = stableMutationPath(filePath)
+          displacedTerminalPath = `${terminalPath}.expected-displaced`
+          renameSync(terminalPath, displacedTerminalPath)
+          writeFileSync(terminalPath, foreignContents)
         },
       })
     } catch (error) {
@@ -3688,14 +3694,14 @@ test('Expenses rejects a declared terminal basename replaced by a managed-upload
       fileBackupPath,
       beforeStorageMutation: ({ filePath, phase }) => {
         if (phase !== 'after-terminal-capture' || terminalPath) return
-        terminalPath = filePath
-        displacedTerminalPath = `${filePath}.expected-displaced`
-        managedAliasPath = readdirSync(path.dirname(filePath))
-          .map((name) => path.join(path.dirname(filePath), name))
+        terminalPath = stableMutationPath(filePath)
+        displacedTerminalPath = `${terminalPath}.expected-displaced`
+        managedAliasPath = readdirSync(path.dirname(terminalPath))
+          .map((name) => path.join(path.dirname(terminalPath), name))
           .find((candidate) => /^\d{4}-/.test(path.basename(candidate)))
         assert.ok(managedAliasPath)
-        renameSync(filePath, displacedTerminalPath)
-        linkSync(managedAliasPath, filePath)
+        renameSync(terminalPath, displacedTerminalPath)
+        linkSync(managedAliasPath, terminalPath)
       },
     })
     assert.equal(interrupted.recoveryRequired, true)
