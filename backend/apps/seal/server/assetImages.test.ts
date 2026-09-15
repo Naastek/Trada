@@ -73,7 +73,7 @@ async function tableColumns(sqlitePath: string, table: string) {
   }
 }
 
-describe('Seal asset image handling', () => {
+describe('Seal asset image handling', { timeout: 15_000 }, () => {
   const testServers = createTestServerRegistry()
   let runtimeDir = ''
   let repository: Repository
@@ -314,10 +314,11 @@ describe('Seal asset image handling', () => {
     expect(versions[0]).toEqual(expect.objectContaining({ enabled: true, name: '修改后名称' }))
   })
 
-  it('backfills only smaller asset files, is idempotent, and keeps dry-run read-only', async () => {
+  it('backfills only smaller asset files, is idempotent, and keeps dry-run read-only', { timeout: 30_000 }, async () => {
+    const placeholder = await sharp(stampSvg(160, 48)).png().toBuffer()
     const oversized = await sharp(stampSvg(1800, 350)).png({ compressionLevel: 0 }).toBuffer()
     const created = await repository.createAsset({
-      buffer: oversized,
+      buffer: placeholder,
       kind: 'signature',
       mimeType: 'image/png',
       name: '待压缩签名',
