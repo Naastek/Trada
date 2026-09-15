@@ -24,9 +24,11 @@ describe('Richer mobile drawer styles', () => {
   })
 })
 
-describe('Richer master-data action layout', () => {
-  it('wraps whole controls instead of shrinking the add action into broken characters', () => {
-    expect(styles).toMatch(/\.richer-master-actions\s*\{[^}]*max-width:\s*100%;[^}]*flex-wrap:\s*wrap;[^}]*justify-content:\s*flex-end;/s)
-    expect(styles).toMatch(/\.richer-master-actions \.trada-search-field\s*\{[^}]*flex:\s*1\s+1\s+260px;/s)
+describe('Richer Folio workspace layout', () => {
+  it('keeps the Folio toolbar on one compact row by default', () => {
+    const folioStyles = readFileSync('src/folio/folio.css', 'utf8')
+    expect(folioStyles).toMatch(/\.folio-toolbar\s*\{[^}]*flex-wrap:\s*nowrap;/s)
+    expect(folioStyles).toMatch(/\.folio-row-actions\s*\{[^}]*flex-wrap:\s*nowrap;/s)
+    expect(folioStyles).toMatch(/\.folio-truncate\s*\{[^}]*white-space:\s*nowrap;/s)
   })
 })
