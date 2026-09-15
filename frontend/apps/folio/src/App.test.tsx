@@ -384,9 +384,11 @@ describe('Folio runtime', () => {
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(skuBoot) : json({ record: sku }))
     renderFolio()
     expect(await screen.findByText('QA Folio 产品名称 · 500ml')).toBeInTheDocument()
-    expect(screen.getByText('SKU-001')).toBeInTheDocument()
+    expect(screen.getByTitle('SKU-001')).toHaveClass('folio-truncate')
     fireEvent.click(screen.getByRole('button', { name: '编辑' }))
-    expect(await screen.findByRole('combobox', { name: '选择所属产品' })).toHaveTextContent('QA Folio 产品名称')
+    const dialog = await screen.findByRole('dialog', { name: '编辑产品规格' })
+    expect(within(dialog).getByText('SKU-001')).toBeInTheDocument()
+    expect(within(dialog).getByRole('combobox', { name: '选择所属产品' })).toHaveTextContent('QA Folio 产品名称')
   })
   it('passes sourceKind to locate the correct SKU when source records share an id', async () => {
     const sku = { id: 'sku-1', kind: 'skus', code: 'SKU-001', fields: { '规格名称': '500ml' }, version: 1, createdAt: '', updatedAt: '', syncStatus: 'synced', readonlyFields: [] }
