@@ -5,6 +5,7 @@ import { requestErrorMessage, requestJson, STOKA_DATA_CHANGED_EVENT } from '../.
 import type { AppData, User } from '../../types'
 import { DrillDrawer } from '../../components/DrillDrawer'
 import { Button, DataSyncStatus, DataTable, Field, FormulaValue, MatrixTable, Page, PageActions, Section, SegmentedControl, Stack, SwitchField } from '../../components/Primitives'
+import { HelpTip } from '@trada/ui/surfaces'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import './FullMatrixPage.css'
 import { FloatingPopover } from '@trada/ui/floating'
@@ -670,6 +671,15 @@ export function FullMatrixPage({
   const [urgencySort, setUrgencySort] = useState(() => new URLSearchParams(window.location.search).get('matrixSort') === 'urgency')
   const [productIds, setProductIds] = useState<string[]>(() => initialInspectionContext.context.productIds ?? [])
   const [warehouseIds, setWarehouseIds] = useState<string[]>(() => initialInspectionContext.context.warehouseIds ?? [])
+  const [compactMatrix, setCompactMatrix] = useState(false)
+  useEffect(() => {
+    const media = window.matchMedia?.('(max-width: 767px)')
+    if (!media) return
+    const update = () => setCompactMatrix(media.matches)
+    update()
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
   const [selected, setSelected] = useState<{ row: FullMatrixRow; cell: FullMatrixCell } | null>(null)
   const [summaryDrawer, setSummaryDrawer] = useState<SummaryDrawerState | null>(null)
   const [detail, setDetail] = useState<FullMatrixDetailResponse | null>(null)
@@ -699,6 +709,11 @@ export function FullMatrixPage({
   const { data: matrix, loading, refreshing, error, reload, lastSyncedAt } = useInspectionData<FullMatrixResponse>(`/api/inspection/full-matrix?${query}`, emptyMatrix)
   const periods = useMemo(() => matrix.periods ?? [], [matrix.periods])
   const rows = useMemo(() => matrix.rows ?? [], [matrix.rows])
+  // Widen the scrollable periods for unusually large quantities instead of splitting digits.
+  const mobilePeriodWidth = useMemo(() => rows.reduce((width, row) => Object.values(row.cells).reduce(
+    (cellWidth, cell) => Math.max(cellWidth, Math.ceil(forecastBalanceLabel(cell.projectedBalanceQtyTon).length * 8.5 + 12)),
+    width,
+  ), 86), [rows])
   const hasRows = rows.length > 0
   const initialMatrixLoading = loading && !hasRows
   const summary = matrix.summary ?? emptyMatrix.summary
@@ -1068,24 +1083,8 @@ export function FullMatrixPage({
         {!loading && !error && !hasRows ? <EmptyState title="暂无可透视组合" /> : null}
 
         {(hasRows || !initialMatrixLoading) ? (
-          <div className="full-matrix-board" id="full-matrix-board" style={{ '--matrix-period-count': periods.length } as CSSProperties}>
-            <div className="full-matrix-legend">
-              <span className="full-matrix-legend__items" role="group" aria-label="颜色说明">
-                <span className="full-matrix-legend__label">状态</span>
-                {LEGEND_DEFINITIONS.map(({ status, standard }) => (
-                  <LegendStatusItem key={status} status={status} standard={standard} />
-                ))}
-              </span>
-            </div>
-            <MatrixTable wrapClassName="full-matrix-scroll" tableClassName="full-matrix-table" ariaLabel="全盘透视矩阵">
-              <colgroup>
-                <col style={{ width: 164 }} />
-                {periods.map((period) => <col key={period.key} />)}
-              </colgroup>
-              <thead>
-                <tr>
-                  <th className="full-matrix-sticky full-matrix-sticky--identity" rowSpan={2} scope="col" aria-label="大仓 · 产品">
-                    <div className="full-matrix-dimension-filters" aria-label="大仓和产品筛选">
+          <div className="full-matrix-board" id="full-matrix-board" style={{ '--matrix-period-count': periods.length, '--matrix-mobile-period-width': `${mobilePeriodWidth}px` } as CSSProperties}>
+                    {compactMatrix ? (<div className="full-matrix-dimension-filters full-matrix-mobile-filters" aria-label="大仓和产品筛选">
                       <ChoiceSelectControl
                         label="大仓"
                         ariaLabel="选择大仓"
@@ -1104,7 +1103,48 @@ export function FullMatrixPage({
                         allowMultiSelect
                         onSelectedValuesChange={setProductIds}
                       />
-                    </div>
+                    </div>) : null}
+            <div className="full-matrix-mobile-caption">
+              <strong>期末余量（吨）</strong>
+              <span className="full-matrix-mobile-help">状态说明<HelpTip label="状态说明" content={<>{LEGEND_DEFINITIONS.map(({ status, standard }) => <p key={status}>{statusLabel(status)}：{standard}</p>)}</>} /></span>
+            </div>
+            <div className="full-matrix-legend">
+              <span className="full-matrix-legend__items" role="group" aria-label="颜色说明">
+                <span className="full-matrix-legend__label">状态</span>
+                {LEGEND_DEFINITIONS.map(({ status, standard }) => (
+                  <LegendStatusItem key={status} status={status} standard={standard} />
+                ))}
+              </span>
+            </div>
+            <MatrixTable wrapClassName="full-matrix-scroll" tableClassName="full-matrix-table" ariaLabel="全盘透视矩阵">
+              <colgroup>
+                <col style={{ width: 164 }} />
+                {periods.map((period) => <col key={period.key} />)}
+              </colgroup>
+              <thead>
+                <tr>
+                  <th className="full-matrix-sticky full-matrix-sticky--identity" rowSpan={2} scope="col" aria-label="大仓 · 产品">
+                    {!compactMatrix ? (<div className="full-matrix-dimension-filters full-matrix-desktop-filters" aria-label="大仓和产品筛选">
+                      <ChoiceSelectControl
+                        label="大仓"
+                        ariaLabel="选择大仓"
+                        selectedValues={warehouseIds}
+                        options={warehouseOptions}
+                        allLabel="全部大仓"
+                        allowMultiSelect
+                        onSelectedValuesChange={setWarehouseIds}
+                      />
+                      <ChoiceSelectControl
+                        label="产品"
+                        ariaLabel="选择产品"
+                        selectedValues={productIds}
+                        options={productOptions}
+                        allLabel="全部产品"
+                        allowMultiSelect
+                        onSelectedValuesChange={setProductIds}
+                      />
+                    </div>) : null}
+                    <span className="full-matrix-mobile-identity-label">仓库 / 产品</span>
                   </th>
                   {periods.map((period) => (
                     <th
@@ -1185,6 +1225,13 @@ export function FullMatrixPage({
                             ].join(' · ')}
                             onClick={() => setSelected({ row, cell })}
                           >
+                            {compactMatrix ? <span className="full-matrix-cell__compact" aria-hidden="true">
+                              <strong>{projectedBalanceLabel}</strong>
+                              {isRecordedInventoryBalance ? <small>日终实绩</small> : null}
+                              <span>{visibleStatus === 'pending' || visibleStatus === 'missing'
+                                ? (visibleStatus === 'pending' && isRecordedInventoryBalance ? '预测待确认' : statusLabel(visibleStatus))
+                                : <>{visibleStatus === 'ok' ? '' : `${statusLabel(visibleStatus)} · `}<span className="full-matrix-cell__compact-runway">可撑 {runwayText(cell.runwayDays, cell.runwayCensored)}</span></>}</span>
+                            </span> : null}
                             <span className="full-matrix-cell__headline">
                               <strong className="full-matrix-cell__value">
                                 <FormulaValue label="期初库存" formula={fullMatrixFormula.opening}>

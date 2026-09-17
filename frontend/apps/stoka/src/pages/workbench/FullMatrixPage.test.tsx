@@ -208,7 +208,52 @@ describe('FullMatrixPage', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
     window.history.replaceState(null, '', '/')
+  })
+
+  it.each([
+    ['covered', '702.968', 32, false, '可撑 32 天'],
+    ['warning', '702.968', 28, false, '风险 · 可撑 28 天'],
+    ['critical', '50.123', 3, false, '高风险 · 可撑 3 天'],
+    ['missing', '-26.2', 0, false, '断供'],
+    ['none', null, null, false, '待确认'],
+    ['none', '50', null, true, '预测待确认'],
+  ])('preserves compact %s quantities, status and a single filter pair', async (status, balance, runway, recorded, expected) => {
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })))
+    const row = matrixResponse.rows[0]
+    const response = {
+      ...matrixResponse,
+      transitSnapshotAvailable: !recorded,
+      rows: [{ ...row, inventoryBalanceDate: recorded ? '2026-06-01' : null, cells: {
+        '2026-06-01': { ...row.cells['2026-06-01'], status, projectedBalanceQtyTon: balance, runwayDays: runway,
+          periodEnd: recorded ? '2026-06-01' : '2026-06-07' },
+      } }],
+    }
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(response))
+    render(<FullMatrixPage data={data} />)
+    const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
+    const compact = table.querySelector('.full-matrix-cell__compact')!
+    expect(compact.querySelector('strong')).toHaveTextContent(balance === null ? '待确认' : String(balance))
+    expect(compact).toHaveTextContent(String(expected))
+    if (recorded) expect(compact).toHaveTextContent('日终实绩')
+    expect(screen.getAllByRole('combobox', { name: '选择大仓' })).toHaveLength(1)
+    expect(screen.getAllByRole('combobox', { name: '选择产品' })).toHaveLength(1)
+  })
+
+  it('opens the original source detail from a compact cell and exposes touch status help', async () => {
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })))
+    const user = userEvent.setup()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => jsonResponse(
+      String(input).includes('full-matrix-detail') ? detailResponse : matrixResponse,
+    ))
+    render(<FullMatrixPage data={data} />)
+    const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
+    await user.click(screen.getByRole('button', { name: '状态说明' }))
+    expect(screen.getByRole('tooltip', { name: '状态说明' })).toHaveTextContent('库存可撑 1-7 天')
+    await user.keyboard('{Escape}')
+    await user.click(within(table).getByRole('button', { name: /起酥油.*南沙仓.*期末余量/ }))
+    expect(await screen.findByText(/门店补货/)).toBeInTheDocument()
   })
 
   it('requests server urgency sorting, restores it on reload and preserves other URL context', async () => {
