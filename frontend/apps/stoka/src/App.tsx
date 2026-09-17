@@ -6,7 +6,7 @@ import { dataReadActivity } from './api/dataReadActivity'
 import { StokaBackendReadStatus } from './components/StokaBackendReadStatus'
 import { displayRemark } from '@trada/ui/displayRemark'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { LogOut } from 'lucide-react'
+import { LogOut, Ellipsis } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { replaceSearchParams } from '@trada/shared/navigationState'
@@ -884,7 +884,7 @@ function StokaWorkspace({
           </SyncStatusBar>
         )}
         <div className="stoka-plan-toolbar__actions">
-        <DeletionNoticeCenter identityKey={user.id} adapter={deletionNoticeAdapter} />
+        <StokaFeishuFloatingSync user={user} />
         {activeView !== 'plan_analysis' && (hasStokaPermission(user, 'entry.demands.read', [...CUSTOMER_OPERATION_ROLES]) || canAccessWorkbenchSubview('matrix', user)) ? (
           <PlanScenarioControl customers={data.customers} products={data.products} warehouses={data.warehouses}
             editorRequest={planEditorRequest}
@@ -892,13 +892,13 @@ function StokaWorkspace({
             loading={loading} loadError={loadError || planLoadError} onReload={() => { void (loadError ? reload() : refreshSharedPlans()) }} />
         ) : null}
         <PlanPublicationNotice notice={planPublication.notice} onAcknowledged={() => planPublication.setNotice(null)} onChanged={() => planPublication.reload(true)} />
-        <StokaFeishuFloatingSync user={user} />
         {PLAN_MODEL_VIEWS.has(activeView) ? (
           <PlanModelSelector
             value={planModel}
             onChange={(nextPlanModel) => void changePlanModel(nextPlanModel)}
           />
         ) : null}
+        <div className="stoka-plan-toolbar__notices"><DeletionNoticeCenter identityKey={user.id} adapter={deletionNoticeAdapter} mobileTrigger={{ label: '更多', icon: <Ellipsis aria-hidden="true" size={16} /> }} /></div>
         </div>
       </FloatingToolbar>
       <ContentRefreshTransition preserveScroll={false} transitionKey={activeView}>

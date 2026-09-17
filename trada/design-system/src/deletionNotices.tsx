@@ -1,5 +1,5 @@
 import { Bell, Check, RotateCcw } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { FloatingPopover } from './floating'
 import { Button } from './controls'
 import { FieldFrame } from './form'
@@ -68,11 +68,14 @@ export function DeletionNoticeCenter({
   identityKey,
   adapter,
   pollIntervalMs = 45_000,
+  mobileTrigger,
 }: {
   /** Stable authenticated-user identity. Changing it clears the previous user's feed. */
   identityKey: string | null | undefined
   adapter: DeletionNoticeAdapter
   pollIntervalMs?: number
+  /** Optional mobile presentation; feed, unread count and actions keep one lifecycle. */
+  mobileTrigger?: { label: string; icon: ReactNode }
 }) {
   const [feed, setFeed] = useState<DeletionNoticeFeed | null>(null)
   const [error, setError] = useState('')
@@ -234,8 +237,8 @@ export function DeletionNoticeCenter({
     <button
       ref={anchorRef}
       type="button"
-      className="trada-deletion-notice-trigger"
-      aria-label={title}
+      className={`trada-deletion-notice-trigger${mobileTrigger ? ' trada-deletion-notice-trigger--mobile-label' : ''}`}
+      aria-label={mobileTrigger ? `${mobileTrigger.label}：${title}` : title}
       aria-expanded={noticePopoverOpen}
       onClick={() => {
         if (noticePopoverOpen) {
@@ -248,7 +251,8 @@ export function DeletionNoticeCenter({
         void refresh()
       }}
     >
-      <Bell aria-hidden="true" size={17} />
+      <Bell aria-hidden="true" size={17} className={mobileTrigger ? 'trada-deletion-notice-trigger__desktop-icon' : undefined} />
+      {mobileTrigger ? <span className="trada-deletion-notice-trigger__mobile" aria-hidden="true">{mobileTrigger.icon}{mobileTrigger.label}</span> : null}
       <span className="sr-only">{title}</span>
       {unread ? <span className="trada-deletion-notice-trigger__count" aria-hidden="true">{unread > 99 ? '99+' : unread}</span> : null}
     </button>

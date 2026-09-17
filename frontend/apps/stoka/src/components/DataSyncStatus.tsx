@@ -34,7 +34,7 @@ export function DataSyncStatus({
       ].filter(Boolean).join(' ')}
       role="status"
     >
-      <SyncStatusReadout icon={<span className="data-sync-status__icon">{loading ? <RefreshCw size={16} aria-hidden="true" /> : <Server size={16} aria-hidden="true" />}</span>} label={label} tone={failed ? 'danger' : 'default'}
+      <SyncStatusReadout icon={<><span className="data-sync-status__icon">{loading ? <RefreshCw size={16} aria-hidden="true" /> : <Server size={16} aria-hidden="true" />}</span><span className="stoka-data-source-label" aria-hidden="true">{loading ? '后端读取中' : '后端读取'}</span></>} label={label} tone={failed ? 'danger' : 'default'}
         value={failed ? '失败' : lastSyncedAt ? dataFreshnessTime(lastSyncedAt) : loading ? '读取中' : '—'}
         detail={description ?? `后端数据：当前视角最近成功读取的时间（北京时间）。${label}`} />
       {failed && onRetry ? (

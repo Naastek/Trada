@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react'
-import { Check, SlidersHorizontal } from 'lucide-react'
+import { Check, ChevronDown, SlidersHorizontal } from 'lucide-react'
 import { FloatingAction, FloatingPopover } from '@trada/ui/floating'
 import { PLAN_MODEL_DESCRIPTIONS, PLAN_MODEL_LABELS, PLAN_MODELS, type PlanModel } from '../planModel'
 
@@ -22,11 +22,13 @@ export function PlanModelSelector({
   return (
     <>
       <FloatingAction
+        className="stoka-plan-model-trigger"
+        aria-label={`计划口径：${PLAN_MODEL_LABELS[value]}`}
         active={open}
         aria-controls={popoverId}
         aria-expanded={open}
         aria-haspopup="menu"
-        icon={<SlidersHorizontal aria-hidden="true" size={16} />}
+        icon={<><SlidersHorizontal aria-hidden="true" size={16} /><span className="stoka-plan-model-trigger__mobile" aria-hidden="true">口径：{PLAN_MODEL_LABELS[value]}<ChevronDown size={14} /></span></>}
         label={`计划口径：${PLAN_MODEL_LABELS[value]}`}
         ref={triggerRef}
         title={`计划口径：${PLAN_MODEL_LABELS[value]}`}

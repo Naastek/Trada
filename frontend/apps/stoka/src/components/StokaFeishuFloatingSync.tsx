@@ -88,6 +88,8 @@ function FeishuSyncControl({ user, onSynced }: SyncProps) {
   const scope = canSyncPlans && canSyncInventory ? '计划与订单、库存与在途' : canSyncInventory ? '库存与在途' : '计划与订单'
   return <>
     <FloatingAction
+      className="stoka-feishu-sync-trigger"
+      aria-label={syncing ? '正在同步飞书' : '同步飞书'}
       disabled={syncing || inventoryOpen}
       icon={<RefreshCw aria-hidden="true" className={syncing ? 'stoka-feishu-floating__icon--spinning' : undefined} size={16} />}
       label={syncing ? '正在同步飞书' : '同步飞书'}

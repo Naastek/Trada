@@ -133,6 +133,79 @@
   flex-wrap: wrap;
 }
 
+.stoka-data-source-label,
+.stoka-plan-model-trigger__mobile {
+  display: none;
+}
+
+.stoka-plan-toolbar__notices { display: flex; }
+
+@media (max-width: 1023px) {
+  .stoka-plan-toolbar.stoka-plan-toolbar--with-status {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 8px;
+    margin-block: 0 8px;
+    background: var(--color-app-bg);
+  }
+
+  .stoka-plan-toolbar--with-status .stoka-plan-toolbar__actions { display: contents; }
+
+  .stoka-plan-toolbar .stoka-data-freshness {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    margin-right: 44px;
+    padding: 0;
+    gap: 0 8px;
+    background: transparent;
+    border-radius: 0;
+  }
+
+  .stoka-data-freshness .trada-sync-status-readout { min-height: 44px; gap: 4px; }
+  .stoka-data-freshness .data-sync-status__icon,
+  .stoka-data-freshness .stoka-feishu-pull-status img { display: none; }
+  .stoka-data-freshness .stoka-data-source-label { display: inline; }
+  .stoka-data-freshness .data-sync-status__retry { min-width: 44px; min-height: 44px; }
+
+  .stoka-plan-toolbar .stoka-feishu-sync-trigger {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+    align-self: start;
+    width: 44px;
+    min-height: 44px;
+    padding: 0;
+  }
+  .stoka-feishu-sync-trigger > span { display: none; }
+  .stoka-feishu-sync-trigger > svg { width: 20px; height: 20px; }
+
+  .stoka-plan-toolbar .stoka-plan-scenario__trigger,
+  .stoka-plan-toolbar .stoka-plan-model-trigger {
+    grid-row: 2;
+    min-height: 44px;
+    padding: 0 10px;
+    border: 1px solid var(--color-border-medium);
+    border-radius: 8px;
+    background: var(--color-surface);
+    font-size: 14px;
+  }
+  .stoka-plan-toolbar .stoka-plan-scenario__trigger {
+    grid-column: 1;
+    background: var(--color-warning-soft);
+    border-color: color-mix(in srgb, var(--color-warning) 45%, var(--color-border));
+  }
+  .stoka-plan-toolbar .stoka-plan-model-trigger { grid-column: 2; }
+  .stoka-plan-model-trigger > svg,
+  .stoka-plan-model-trigger > span:last-child { display: none; }
+  .stoka-plan-model-trigger .stoka-plan-model-trigger__mobile { display: inline-flex; align-items: center; gap: 4px; }
+  .stoka-plan-toolbar__notices { grid-column: 3; grid-row: 2; justify-content: end; }
+}
+
+@media (max-width: 359px) {
+  .stoka-plan-toolbar .stoka-plan-scenario__trigger,
+  .stoka-plan-toolbar .stoka-plan-model-trigger { padding-inline: 6px; font-size: 12px; }
+}
+
 @media (min-width: 1024px) {
   .stoka-plan-toolbar--with-status,
   .stoka-plan-toolbar--with-status .stoka-plan-toolbar__actions,

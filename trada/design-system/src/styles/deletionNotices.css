@@ -15,6 +15,22 @@
 }
 .trada-deletion-notice-trigger:hover { background: var(--color-brand-soft); color: var(--color-brand); }
 .trada-deletion-notice-trigger:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+.trada-deletion-notice-trigger__mobile { display: none; }
+@media (max-width: 1023px) {
+  .trada-deletion-notice-trigger--mobile-label {
+    width: auto;
+    min-width: 44px;
+    height: 44px;
+    padding: 0 10px;
+    border-radius: 8px;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .trada-deletion-notice-trigger__mobile { display: inline-flex; align-items: center; gap: 6px; }
+  .trada-deletion-notice-trigger__desktop-icon { display: none; }
+}
 .trada-deletion-notice-trigger__count {
   position: absolute;
   top: -6px;

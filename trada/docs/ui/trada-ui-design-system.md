@@ -347,6 +347,8 @@ Trada 统一只使用松石绿主题。颜色由共享 `:root` 设计 token 提�
 
 ### 数据时效与同步状态（硬规则）
 
+Stoka 手机端的全局工具区采用轻量状态行与操作行：通过同一 `SyncStatusReadout` 显示「后端读取」「飞书拉取」短来源名和各自时间，保留异常/无权限/模拟状态及按需详情；状态行不加独立卡片背景，同步图标置于右侧。计划放大、口径与「更多」通知入口位于下一行。通知中心可用 `mobileTrigger` 配置同一入口的移动标签与图标，未读标记和原通知流程保留；其它应用未配置时仍用铃铛。此项是经确认的 Stoka 手机端呈现，桌面沿用图标与时间。
+
 后端读取、飞书拉取、资料加载等「数据时效」展示统一走 `@trada/ui/syncStatus`（`SyncStatusBar` / `SyncStatusReadout` / `FeishuMark`）。Stoka 与 Folio 是两个长期 adapter，必须消费同一套触发器与悬停披露，不得再实现第三套 sync pill、自定义 `FolioSyncStatus`、`folio-sync-*` 样式或本地 time formatter 副本。
 
 - **默认收起**：主工作区只显示图标 + 短值（今日仅 `HH:mm`，跨日 `YYYY-MM-DD HH:mm`，时区 `Asia/Shanghai`）。完整诊断、同步计数、失败原因与重试仅在悬停/聚焦的 popover 中。

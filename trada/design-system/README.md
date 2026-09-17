@@ -25,6 +25,8 @@
 
 Consumers import declared package entry points; deep imports from `src/` are not part of the contract.
 
+`DeletionNoticeCenter.mobileTrigger` optionally supplies a mobile label and icon for the same trigger. Stoka uses this for its compact tool row; Folio keeps the default bell. Unread counts, identity isolation, polling, permissions and restore callbacks have a single unchanged lifecycle. Removing either adapter requires no change to the other; the optional presentation carries no app rules.
+
 ## Ownership boundary
 
 Add a primitive here only when at least two long-lived consumers share the same business-agnostic invariant. Keep app pages, domain state, business permissions, workflow rules, API clients, business-specific tables/drawers, and production configuration in the owning app. Similar markup alone is not a shared contract.
