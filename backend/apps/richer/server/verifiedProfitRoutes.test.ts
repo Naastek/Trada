@@ -25,7 +25,8 @@ describe('verified profit routes', () => {
     const response = await request(app).get('/api/reporting/contributions?mode=verified&dimension=business_portfolio&month=2026-08&currency=CNY').expect(200)
     expect(response.body.report).toMatchObject({ mode: 'verified', dimension: 'business_portfolio', month: '2026-08', scope: 'global', buckets: [] })
     await request(app).get('/api/reporting/contributions?mode=actual&dimension=trade_deal&month=2026-08').expect(400)
-    await request(app).get('/api/reporting/contributions?mode=estimated&dimension=trade_deal').expect(400)
+    const estimated = await request(app).get('/api/reporting/contributions?mode=estimated&dimension=trade_deal&month=2026-08').expect(200)
+    expect(estimated.body.report).toMatchObject({ mode: 'estimated', dimension: 'trade_deal', month: '2026-08', scope: 'global', buckets: [] })
   })
 
   it('keeps review and declaration writes behind settlement permission and strict payload validation', async () => {
