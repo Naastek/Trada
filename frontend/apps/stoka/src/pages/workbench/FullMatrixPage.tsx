@@ -1060,6 +1060,8 @@ export function FullMatrixPage({
                   onCheckedChange={setRiskOnly}
                 />
                 <Button
+                  className="full-matrix-sort"
+                  aria-label={compactMatrix ? '紧急优先' : urgencySort ? '恢复默认排序' : '按紧急程度排序'}
                   aria-pressed={urgencySort}
                   icon={<ArrowDownWideNarrow size={15} />}
                   onClick={() => {
@@ -1068,7 +1070,7 @@ export function FullMatrixPage({
                     setUrgencySort(next)
                   }}
                 >
-                  {urgencySort ? '恢复默认排序' : '按紧急程度排序'}
+                  {compactMatrix ? '紧急优先' : urgencySort ? '恢复默认排序' : '按紧急程度排序'}
                 </Button>
               </div>
             </div>

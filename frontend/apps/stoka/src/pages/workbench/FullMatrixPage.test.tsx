@@ -256,6 +256,25 @@ describe('FullMatrixPage', () => {
     expect(await screen.findByText(/门店补货/)).toBeInTheDocument()
   })
 
+  it('keeps compact filter labels, risk and urgency state connected to the matrix query', async () => {
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })))
+    const user = userEvent.setup()
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
+    render(<FullMatrixPage data={data} />)
+    await screen.findByRole('table', { name: '全盘透视矩阵' })
+    const sort = screen.getByRole('button', { name: '紧急优先' })
+    expect(sort).toHaveTextContent('紧急优先')
+    expect(sort).toHaveAttribute('aria-pressed', 'false')
+    await user.click(sort)
+    expect(screen.getByRole('button', { name: '紧急优先' })).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes('sort=urgency'))).toBe(true))
+    await user.click(screen.getByRole('switch', { name: '只看风险' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes('riskOnly=true'))).toBe(true))
+    await user.click(screen.getByRole('button', { name: '紧急优先' }))
+    expect(sort).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('switch', { name: '只看风险' })).toHaveAttribute('aria-checked', 'true')
+  })
+
   it('requests server urgency sorting, restores it on reload and preserves other URL context', async () => {
     const user = userEvent.setup()
     window.history.replaceState(null, '', '/?view=workbench&lens=matrix&unrelated=keep#anchor')
