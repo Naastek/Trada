@@ -3040,9 +3040,10 @@ case "\${1:-}" in
     ;;
   *create-deploy-backups.mjs)
     mode="\${2:-}"
-    destination=""; directory=""
+    destination=""; directory=""; richer_backup=""
     for ((index=3; index<=$#; index+=1)); do
       value="\${!index}"
+      if [[ "$value" == --richer-backup ]]; then next=$((index + 1)); richer_backup="\${!next}"; fi
       if [[ "$value" == --destination || "$value" == --directory ]]; then
         next=$((index + 1))
         if [[ "$value" == --destination ]]; then destination="\${!next}"; else directory="\${!next}"; fi
@@ -3052,6 +3053,9 @@ case "\${1:-}" in
       install -d -m 700 "$(dirname "$destination")"
       (umask 077; printf sqlite-backup > "$destination")
     elif [[ "$mode" == manifest || "$mode" == app-manifest ]]; then
+      if [[ "$mode" == app-manifest && "$*" == *"--apps formdesk,stoka,folio,richer"* ]]; then
+        [[ -n "$richer_backup" && -s "$richer_backup/backup-manifest.json" ]] || { echo "Missing verified Richer backup directory" >&2; exit 83; }
+      fi
       (umask 077; printf '{"schemaVersion":2}\n' > "$directory/backup-manifest.json")
     fi
     if [[ "\${TRADA_TEST_BACKUP_BLOCK:-}" == 1 && ! -e "$state/backup-block-consumed" ]]; then
@@ -3679,6 +3683,8 @@ test('deployment keeps only Trada behind maintenance until every new API is heal
     assert.ok(stokaStop < richerStop && richerStop < folioStop, log)
     assert.ok(folioStop < quiescedBackup && quiescedBackup < firstWebSwap, log)
     assert.match(log, /create-deploy-backups\.mjs app-manifest .*--apps formdesk,stoka,folio,richer .*--richer-backup /)
+    assert.ok(log.includes(`--richer-backup ${path.join(fixture.root, 'richer-data/backups/deploy-test-release')}`), log)
+    assert.match(await readFile(remoteUrl, 'utf8'), /sudo node \"\$release_root\/trada\/tooling\/scripts\/ops\/create-deploy-backups\.mjs\" \"\$\{manifest_args\[@\]\}\"/)
     assert.ok(richerBackup > maintenance && richerBackup < firstWebSwap, log)
     assert.ok(firstWebSwap > maintenance, log)
     assert.ok(serviceRestart > maintenance && serviceRestart < finalNginx, log)

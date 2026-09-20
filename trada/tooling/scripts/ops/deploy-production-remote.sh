@@ -190,7 +190,7 @@ richer_app_stopped=0
 previous_richer_container=""
 previous_richer_image=""
 previous_richer_running=0
-richer_backup_path=""
+richer_backup_path="$richer_backup_dir/deploy-$release_id"
 maintenance_candidate="$rollback_root/nginx.trada-maintenance.conf"
 folio_v2_release_gate="$rollback_root/nginx.folio-v2-release-gate.conf"
 nginx_readable_snapshot="$rollback_root/nginx.site.readable"
@@ -1503,7 +1503,6 @@ NODE
 
 create_richer_deployment_backup() {
   [[ "$previous_richer_running" == 1 ]] || return 0
-  richer_backup_path="$richer_backup_dir/deploy-$release_id"
   [[ ! -e "$richer_backup_path" && ! -L "$richer_backup_path" ]] || {
     echo "Richer deployment backup already exists: $richer_backup_path" >&2
     return 1
@@ -1567,7 +1566,8 @@ create_quiesced_deployment_backup() {
   if [[ "$previous_richer_running" == 1 ]]; then
     manifest_args+=(--richer-backup "$richer_backup_path")
   fi
-  node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" "${manifest_args[@]}"
+  # Richer owns a root-only backup directory; preserve its private modes.
+  sudo node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" "${manifest_args[@]}"
   [[ -s "$quiesced_backup_stage/backup-manifest.json" ]] || {
     echo 'Quiesced deployment backup manifest is missing.' >&2
     return 1
