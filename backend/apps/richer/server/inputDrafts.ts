@@ -88,7 +88,9 @@ const embeddedMasterData: FieldRule = {
   },
 }
 
-const common = { workflowKind: text(60), notes: text(5_000), primaryAttachmentId: id() }
+// Set only by the server after resolving Folio; keeping it in the draft makes
+// an interrupted workflow retain the exact version it originally selected.
+const common = { workflowKind: text(60), notes: text(5_000), primaryAttachmentId: id(), folioReferences: text(120_000) }
 const commercial = {
   ownEntityId: id(), partyId: id(), contractPartyId: id(), customerTitleId: id(), currency: text(10),
   quantity: text(80), quantityUnit: text(40), pricingMode: text(40), unitPrice: text(80), totalAmount: text(80),

@@ -26,6 +26,7 @@ export const backupTables = [
   'pending_product_specifications',
   'folio_source_bindings',
   'folio_source_availability',
+  'folio_business_snapshots',
   'products',
   'customers',
   'product_customer_bindings',

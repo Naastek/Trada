@@ -137,11 +137,21 @@ export function createFolioConsumerRoutes(repository: Repository, options: Optio
   router.get('/folio-catalog', async (request, response, next) => {
     try {
       const type = resource(request.query.resource)
-      await options.authorize(request, type, false)
+      const user = await options.authorize(request, type, false)
       const data = await catalog()
-      const mappings = data.mappings.filter((item) => item.sourceSystem === 'formdesk' && item.sourceTable === sourceTable(type))
+      let mappings = data.mappings.filter((item) => item.sourceSystem === 'formdesk' && item.sourceTable === sourceTable(type))
+      let records = data.records.filter((item) => includeInCatalog(type, item))
+      // A Folio catalogue is not itself a FormDesk permission grant. For
+      // customer and service-company data, a normal user's response may only
+      // include records already bound to a local record they can use.
+      if (user.role !== 'admin' && (type === 'customers' || type === 'serviceCompanies')) {
+        const visibleSourceIds = new Set(repository.listRecords(type, user).map((item) => item.id))
+        mappings = mappings.filter((item) => visibleSourceIds.has(item.sourceRecordId))
+        const visibleFolioRecordIds = new Set(mappings.map((item) => item.recordId))
+        records = records.filter((item) => visibleFolioRecordIds.has(item.id))
+      }
       response.json({
-        records: data.records.filter((item) => includeInCatalog(type, item)),
+        records,
         boundRecordIds: [...new Set(mappings.map((item) => item.recordId))],
         bindings: mappings.map((item) => ({ folioRecordId: item.recordId, sourceRecordId: item.sourceRecordId })),
       })
@@ -151,12 +161,31 @@ export function createFolioConsumerRoutes(repository: Repository, options: Optio
     try {
       const type = resource(request.params.resource)
       const user = await options.authorize(request, type, true)
+      // Activating a newly bound customer also grants its creator access in
+      // FormDesk. Only an administrator may make that permission-bearing
+      // decision; a normal user selecting a Folio record must never grow
+      // their own customer scope as a side effect.
+      if (type === 'customers' && user.role !== 'admin') {
+        throw new HttpError(403, '客户资料需由管理员接入，避免扩大客户使用权限')
+      }
+      // A newly created service company is visible to a normal user only when
+      // an existing customer relation or an explicit visibility rule permits
+      // it. Binding first and checking visibility afterwards leaves an active
+      // Folio mapping behind even though the user cannot use it. Keep that
+      // permission-bearing decision with an administrator before any local or
+      // Folio write occurs. Existing, visible service companies are selected
+      // through the normal FormDesk list and do not need this endpoint.
+      if (type === 'serviceCompanies' && user.role !== 'admin') {
+        throw new HttpError(403, '制单主体需由管理员接入，避免扩大主体使用权限')
+      }
       const body = plain(request.body)
       if (Object.keys(body).some((key) => !['folioRecordId', 'skuId', 'recordVersion', 'skuVersion', 'settings'].includes(key))) {
         throw new HttpError(400, '资料配置包含未知字段')
       }
       const data = await catalog()
-      const selected = data.records.find((item) => item.id === body.folioRecordId && item.kind === resourceKinds[type])
+      const selected = data.records.find((item) => item.id === body.folioRecordId && (
+        item.kind === resourceKinds[type] || (type === 'products' && item.kind === 'skus')
+      ))
       if (!selected || !purposeMatches(type, selected) || selected.availability !== 'available' || selected.fields['资料状态'] === '停用') {
         throw new HttpError(409, '请选择用途匹配的可用 Folio 资料')
       }
@@ -181,14 +210,27 @@ export function createFolioConsumerRoutes(repository: Repository, options: Optio
       }
       let payload: Record<string, unknown> = {}
       if (type === 'products') {
-        bind('officialName')
-        if (body.skuId !== undefined && body.skuId !== '') {
-          const sku = data.records.find((item) => item.id === body.skuId && item.kind === 'skus')
-          if (!sku || sku.availability !== 'available' || sku.fields['资料状态'] === '停用' || sku.version !== body.skuVersion || !Array.isArray(sku.fields['所属产品']) || sku.fields['所属产品'].length !== 1 || sku.fields['所属产品'][0] !== selected.id) {
+        let product = selected
+        let sku: CenterRecord | undefined
+        if (selected.kind === 'skus') {
+          sku = selected
+          const parentIds = sku.fields['所属产品']
+          if (!Array.isArray(parentIds) || parentIds.length !== 1 || typeof parentIds[0] !== 'string') {
             throw new HttpError(409, '产品规格已变化，请重新选择')
           }
-          bind('specification', sku)
+          product = data.records.find((item) => item.id === parentIds[0] && item.kind === 'products') ?? selected
+          if (product.kind !== 'products' || product.availability !== 'available' || product.fields['资料状态'] === '停用') {
+            throw new HttpError(409, '产品规格已变化，请重新选择')
+          }
+        } else if (body.skuId !== undefined && body.skuId !== '') {
+          const legacySku = data.records.find((item) => item.id === body.skuId && item.kind === 'skus')
+          if (!legacySku || legacySku.availability !== 'available' || legacySku.fields['资料状态'] === '停用' || legacySku.version !== body.skuVersion || !Array.isArray(legacySku.fields['所属产品']) || legacySku.fields['所属产品'].length !== 1 || legacySku.fields['所属产品'][0] !== selected.id) {
+            throw new HttpError(409, '产品规格已变化，请重新选择')
+          }
+          sku = legacySku
         }
+        bind('officialName', product)
+        if (sku) bind('specification', sku)
         if (settings.requiresContract !== undefined && typeof settings.requiresContract !== 'boolean') throw new HttpError(400, '合同要求必须为布尔值')
         payload = { ...fields, specification: fields.specification ?? '', aliasName: optionalText(settings.aliasName), unit: optionalText(settings.unit), requiresContract: settings.requiresContract ?? true }
       } else if (type === 'warehouses') {
@@ -207,7 +249,9 @@ export function createFolioConsumerRoutes(repository: Repository, options: Optio
           }
         }
       }
-      const identity = type === 'products' && typeof body.skuId === 'string' && body.skuId ? body.skuId : selected.id
+      const identity = type === 'products' && typeof body.skuId === 'string' && body.skuId
+        ? body.skuId
+        : selected.id
       const mappings = data.mappings.filter((mapping) => mapping.sourceSystem === 'formdesk' && mapping.sourceTable === sourceTable(type) && mapping.recordId === identity)
       const localIdentity = repository.findFolioBindingSource(type, identity)
       if (mappings.some((mapping) => mapping.sourceRecordId !== localIdentity)) throw new HttpError(409, '该 Folio 资料已接入，请刷新后核对')

@@ -1,4 +1,5 @@
 import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
+import { folioReferenceLabel } from './folioReferenceLabel';
 import { Plus } from "lucide-react";
 import { Button, TextAction } from "@trada/ui/controls";
 import { ScrollArea } from "@trada/ui/scrollArea";
@@ -113,12 +114,15 @@ function amount(value?: string | null, currency?: Currency | null) {
   return `${value.startsWith("-") ? "-" : ""}${currency ? symbol[currency] : ""}${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}${fraction ? `.${fraction.slice(0, 2)}` : ""}`;
 }
 
-function partyName(boot: Bootstrap, id: string) {
-  return boot.parties.find((party) => party.id === id)?.name ?? "历史合同未记录相对方";
+function frozenName(contract: LegalContract, table: 'parties' | 'own_entities' | 'products', id: string | null) { return folioReferenceLabel(contract.revisions.find(item => item.revisionNumber === contract.currentRevision)?.folioReferences, table, id); }
+function partyName(boot: Bootstrap, contract: LegalContract) {
+  return frozenName(contract, 'parties', contract.partyId) ?? boot.parties.find((party) => party.id === contract.partyId)?.name ?? "历史合同未记录相对方";
 }
 
-function ownEntityName(boot: Bootstrap, id: string | null) {
-  const entity = boot.ownEntities.find((item) => item.id === id);
+function ownEntityName(boot: Bootstrap, contract: LegalContract) {
+  const frozen = frozenName(contract, 'own_entities', contract.ownEntityId);
+  if (frozen) return frozen;
+  const entity = boot.ownEntities.find((item) => item.id === contract.ownEntityId);
   return entity ? entity.shortName || entity.name : "历史合同未记录抬头";
 }
 
@@ -137,7 +141,7 @@ async function downloadDocument(document: BusinessDocument) {
 }
 
 function productNames(boot: Bootstrap, contract: LegalContract) {
-  const names = contract.productIds.map((id) => boot.products.find((product) => product.id === id)?.name).filter((name): name is string => Boolean(name));
+  const names = contract.productIds.map((id) => frozenName(contract, 'products', id) ?? boot.products.find((product) => product.id === id)?.name).filter((name): name is string => Boolean(name));
   return names.length ? names.join("、") : "待补产品";
 }
 
@@ -283,8 +287,8 @@ function ContractCell({
       <Status tone={executionStatus === "executable" ? "positive" : executionStatus === "stopped" ? "neutral" : "warning"}>{executionStatusLabels[executionStatus]}</Status>
     </div>
     <dl className="richer-contract-pairs__terms">
-      <div><dt>相对方</dt><dd>{partyName(boot, contract.partyId)}</dd></div>
-      <div><dt>我方主体</dt><dd>{ownEntityName(boot, contract.ownEntityId)}</dd></div>
+      <div><dt>相对方</dt><dd>{partyName(boot, contract)}</dd></div>
+      <div><dt>我方主体</dt><dd>{ownEntityName(boot, contract)}</dd></div>
       <div><dt>产品</dt><dd>{productNames(boot, contract)}</dd></div>
       <div><dt>数量与价格</dt><dd>{priceText(contract)}</dd></div>
       <div><dt>币种与税口径</dt><dd>{contract.currency ?? "未定币种"} · {contract.taxBasis === "tax_inclusive" ? "含税" : contract.taxBasis === "tax_exclusive" ? "未税" : "待补税口径"}{contract.taxRate ? ` · 税率 ${contract.taxRate}%` : ""}</dd></div>

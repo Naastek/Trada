@@ -505,6 +505,33 @@ describe('FormDesk repository seed password safety', () => {
     })
   })
 
+  it('lets another authorized user reuse an active Folio identity without changing its local product settings', () => {
+    const opened = openRepository(join(tempDir, 'folio-active-reuse.sqlite'))
+    const firstUser = opened.getUserByUsername('jessie')!
+    const secondUser = opened.getUserByUsername('lizizhao')!
+    const first = opened.provisionFolioRecord(
+      'products',
+      'folio-product-shared-identity',
+      { officialName: '共享产品', aliasName: '首个别名', specification: '12kg/箱', unit: '箱', requiresContract: true },
+      { officialName: 'folio-product-shared-identity', specification: 'folio-sku-shared-identity' },
+      firstUser,
+    )
+    opened.activateFolioRecord('products', first.record.id, firstUser)
+
+    const reused = opened.provisionFolioRecord(
+      'products',
+      'folio-product-shared-identity',
+      { officialName: '不应覆盖', aliasName: '不应覆盖', specification: '', unit: '', requiresContract: false },
+      { specification: 'folio-sku-shared-identity', officialName: 'folio-product-shared-identity' },
+      secondUser,
+    )
+
+    expect(reused).toEqual({ record: first.record, created: false })
+    expect(opened.getFolioSourceRecord('products', first.record.id)).toMatchObject({
+      officialName: '共享产品', aliasName: '首个别名', specification: '12kg/箱', unit: '箱', requiresContract: true,
+    })
+  })
+
   it('stores product favourites per user without making them a product visibility rule', () => {
     const sqlitePath = join(tempDir, 'product-favourites.sqlite')
     const opened = openRepository(sqlitePath)

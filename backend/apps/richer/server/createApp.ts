@@ -23,8 +23,9 @@ import type { InputDraftRepository } from './inputDraftRepository.js'
 import { createDraftRecognitionFileLoader, createInputDraftRouter } from './inputDraftRoutes.js'
 import type { Pool, PoolClient } from 'pg'
 import { createFolioProjectionRoutes } from './folioProjectionRoutes.js'
-import { createFolioManagedSourceGuard } from './folioManagedSources.js'
+import { createFolioManagedSourceGuard, loadFolioManagedSources } from './folioManagedSources.js'
 import { createFolioBindingRoutes } from './folioBindingRoutes.js'
+import { FolioReferenceResolver } from './folioReferenceResolver.js'
 
 const appDefinition = getTradaApp("richer")
 
@@ -131,6 +132,20 @@ export function createApp(options: CreateAppOptions = {}) {
         auth: options.auth ?? {},
       }))
     }
+    const configuredFolioSources = loadFolioManagedSources(options.folioManagedSourcesPath)
+    const folioReferences = options.folioProjectionPool
+      ? new FolioReferenceResolver({
+          token: options.folioServiceToken,
+          baseUrl: options.folioApiBaseUrl,
+          isKnownManaged: async source => {
+            const client = await options.folioProjectionPool!.connect()
+            try {
+              const result = await client.query("select 1 from folio_source_bindings where source_table=$1 and source_id=$2 and status='active'", [source.sourceTable, source.sourceRecordId])
+              return Boolean(result.rowCount) || Boolean(configuredFolioSources.get(source.sourceTable)?.has(source.sourceRecordId))
+            } finally { client.release() }
+          },
+        })
+      : undefined
     const loadDraftRecognitionFile = options.inputDraftRepository
       ? createDraftRecognitionFileLoader({
           repository: options.inputDraftRepository,
@@ -144,9 +159,10 @@ export function createApp(options: CreateAppOptions = {}) {
         businessRepository: options.businessRepository,
         documentStorage: options.documentStorage,
         createBusinessRepositoryForTransaction: options.createBusinessRepositoryForTransaction,
+        folioReferences,
       }))
     }
-    app.use('/api', createBusinessRouter(options.businessRepository, options.documentStorage, options.profileRepository, options.contractRecognizer, options.contractVisionPreparer, options.apiSettingsStore, loadDraftRecognitionFile))
+    app.use('/api', createBusinessRouter(options.businessRepository, options.documentStorage, options.profileRepository, options.contractRecognizer, options.contractVisionPreparer, options.apiSettingsStore, loadDraftRecognitionFile, folioReferences))
   }
 
   if (options.profileRepository && options.internalPlatformToken) {

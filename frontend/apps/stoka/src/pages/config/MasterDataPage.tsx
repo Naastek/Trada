@@ -25,7 +25,7 @@ function readProductFamily(search?: string) {
 }
 
 function productFamily(row: Product) {
-  return row.product_family.trim() || '未分类'
+  return row.product_family.trim() || '待分类'
 }
 
 function resolveProductSelection(products: Product[], id: string, family: string) {
@@ -70,15 +70,15 @@ function MasterDataPage({ data, reload, section, canManage = true }: { data: App
     if (section === 'products') replaceSearchParams({ productId: selectedProductId || null, productFamily: activeProductFamily === 'all' ? null : activeProductFamily, productSection: null })
   }, [activeProductFamily, section, selectedProductId])
 
-  const actions = canManage ? <TableActions><Button icon={<Plus size={15} aria-hidden="true" />} variant="primary" onClick={() => setBindingTable(section)}>配置业务资料</Button><Button onClick={() => goToFolioCreate(section === 'products' ? 'products' : 'warehouses')}>去 Folio 新增</Button></TableActions> : undefined
+  const actions = canManage ? <TableActions><Button icon={<Plus size={15} aria-hidden="true" />} variant="primary" onClick={() => setBindingTable(section)}>选用共同资料</Button><Button onClick={() => goToFolioCreate(section === 'products' ? 'products' : 'warehouses')}>去 Folio 新增</Button></TableActions> : undefined
   const pageContent = <Stack>
-    <FolioBindingDialog sourceTable={bindingTable} open={Boolean(bindingTable)} onClose={() => setBindingTable(null)} onSaved={reload} />
+    <FolioBindingDialog sourceTable={bindingTable} open={Boolean(bindingTable)} onClose={() => setBindingTable(null)} onSaved={reload} onBound={section === 'products' ? setSelectedProductId : undefined} />
     <BusinessSettingsDialog target={businessSettingsTarget} open={Boolean(businessSettingsTarget)} onClose={() => setBusinessSettingsTarget(null)} onSaved={reload} />
     {section === 'products' ? <div className="product-management-workspace">
       {visibleProductRows.length ? <ul className="product-management-cards" aria-label="产品列表">{visibleProductRows.map((row) => {
         const active = row.id === selectedProductId
         return <li key={row.id}><button aria-current={active ? 'true' : undefined} className={active ? 'product-management-card product-management-card--active' : 'product-management-card'} type="button" onClick={() => setSelectedProductId(row.id)}><span className="product-management-card__copy"><strong>{row.product_name}</strong><small>{productSpecification(row)}</small></span>{row.storage_state === 'pending' ? <Badge value="待配置" /> : <SupplyBadge value={row.status} />}</button></li>
-      })}</ul> : <EmptyState title="还没有产品规格" message="请在 Folio 新增资料，再返回配置业务资料。" />}
+      })}</ul> : <EmptyState title="还没有产品规格" message="请在 Folio 新增资料，再返回选用。" />}
       <div className="product-management-detail">{selectedProduct ? <>
         <Panel title={selectedProduct.product_name} titleHint={`${selectedProduct.product_code} · 当前 SKU`} actions={<TableActions><FolioSourceLink table="products" sourceId={selectedProduct.id} kind="products" label="在 Folio 管理" /></TableActions>}>
           <div className="product-management-summary" aria-label={`${selectedProduct.product_name} 摘要`}><span><small>规格</small><strong>{productSpecification(selectedProduct)}</strong></span><span><small>产品系列</small><strong>{selectedProduct.product_family || '待配置'}</strong></span><span><small>供应情况</small><strong>{selectedProduct.storage_state === 'pending' ? '待配置' : selectedProduct.status === 'active' ? '供应中' : '已停供'}</strong></span></div>

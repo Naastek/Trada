@@ -42,6 +42,7 @@ import type { OwnEntity, Party, TradeDeal } from './domain.js'
 import type { ApiSettingsStore } from './apiSettings.js'
 import { deriveContractClosureStatus } from './contractClosureStatus.js'
 import { runPendingDocumentCleanup } from './documentCleanup.js'
+import { FolioReferenceResolver, mergeFolioReferenceSnapshots, type FolioSourceRequest } from './folioReferenceResolver.js'
 
 const MAX_CONTRACT_RECOGNITION_FILE_BYTES = 10 * 1024 * 1024
 
@@ -433,8 +434,23 @@ async function recognitionIsConfigured(contractRecognizer?: ConfigurableContract
   return contractRecognizer.isConfigured ? contractRecognizer.isConfigured() : true
 }
 
-export function createBusinessRouter(repository: RicherBusinessRepository, storage: DocumentStorage, profiles?: ProfileRepository, contractRecognizer?: ConfigurableContractRecognizer, contractVisionPreparer?: ContractVisionPreparer, apiSettingsStore?: ApiSettingsStore, loadDraftRecognitionFile?: DraftRecognitionFileLoader) {
+export function createBusinessRouter(repository: RicherBusinessRepository, storage: DocumentStorage, profiles?: ProfileRepository, contractRecognizer?: ConfigurableContractRecognizer, contractVisionPreparer?: ContractVisionPreparer, apiSettingsStore?: ApiSettingsStore, loadDraftRecognitionFile?: DraftRecognitionFileLoader, folioReferences?: FolioReferenceResolver) {
   const router = express.Router()
+  async function resolveFolioReferences(sources: FolioSourceRequest[], mode: 'initial' | 'reselect') {
+    return folioReferences ? folioReferences.resolve(sources, mode) : []
+  }
+  async function dealReferenceSources(actor: ReturnType<typeof requireRicherActor>, productId: string, portfolioId: string, customerPartyId?: string | null) {
+    const portfolio = (await repository.listBusinessPortfolios(actor)).find(row => row.id === portfolioId)
+    if (!portfolio) throw new HttpError(400, '请选择启用的业务组')
+    return [{ sourceTable: 'products' as const, sourceRecordId: productId }, { sourceTable: 'customer_groups' as const, sourceRecordId: portfolio.customerGroupId }, ...(customerPartyId ? [{ sourceTable: 'parties' as const, sourceRecordId: customerPartyId }] : [])]
+  }
+  function contractReferenceSources(input: { ownEntityId?: string | null; partyId?: string; productIds?: string[] }) {
+    return [
+      ...(input.ownEntityId ? [{ sourceTable: 'own_entities' as const, sourceRecordId: input.ownEntityId }] : []),
+      ...(input.partyId ? [{ sourceTable: 'parties' as const, sourceRecordId: input.partyId }] : []),
+      ...(input.productIds ?? []).map(sourceRecordId => ({ sourceTable: 'products' as const, sourceRecordId })),
+    ]
+  }
   function localSettings(value: unknown, allowed: readonly string[]) {
     const body = objectValue(value)
     if (!Object.keys(body).length) throw new HttpError(400, '请至少提供一项业务配置')
@@ -545,6 +561,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
       const owner = await profiles.getByAuthUserId(input.ownerAuthUserId)
       if (!owner || owner.status !== 'active' || owner.role !== 'sales') throw new HttpError(400, '业务负责人必须是启用的 Richer 业务员')
     }
+    input.folioReferences = await mergeFolioReferenceSnapshots(folioReferences, undefined, await dealReferenceSources(actor, input.productId, input.businessPortfolioId, input.customerPartyId), 'initial')
     response.status(201).json({ tradeDeal: await repository.createDeal(input, actor) })
   })
   router.patch('/trade-deals/:id', async (request: RicherAuthenticatedRequest, response) => {
@@ -557,7 +574,21 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
       const owner = await profiles.getByAuthUserId(input.ownerAuthUserId)
       if (!owner || owner.status !== 'active' || owner.role !== 'sales') throw new HttpError(400, '业务负责人必须是启用的 Richer 业务员')
     }
-    response.json({ tradeDeal: await repository.updateDeal(requiredString(request.params.id, 'id'), input, actor) })
+    const id = requiredString(request.params.id, 'id')
+    const current = await repository.getDeal(id, actor)
+    if (!current) throw new HttpError(404, '业务不存在')
+    const productChanged = input.productId !== undefined && input.productId !== current.productId
+    const nextPortfolio = input.businessPortfolioId === undefined ? undefined : (await repository.listBusinessPortfolios(actor)).find(item => item.id === input.businessPortfolioId)
+    if (nextPortfolio && current.customerGroupId && nextPortfolio.customerGroupId !== current.customerGroupId) throw new HttpError(409, '业务只能移动到同一客户集团的业务组')
+    const customerGroupChanged = Boolean(nextPortfolio && nextPortfolio.customerGroupId !== current.customerGroupId)
+    const partyChanged = input.customerPartyId !== undefined && input.customerPartyId !== current.customerPartyId
+    if (productChanged || customerGroupChanged || partyChanged) {
+      const productId = input.productId ?? current.productId
+      const portfolioId = input.businessPortfolioId ?? current.businessPortfolioId
+      const customerPartyId = input.customerPartyId === undefined ? current.customerPartyId : input.customerPartyId
+      if (productId && portfolioId) input.folioReferences = await mergeFolioReferenceSnapshots(folioReferences, current.folioReferences, await dealReferenceSources(actor, productId, portfolioId, customerPartyId), 'reselect', current.productId && current.businessPortfolioId ? await dealReferenceSources(actor, current.productId, current.businessPortfolioId, current.customerPartyId) : [])
+    }
+    response.json({ tradeDeal: await repository.updateDeal(id, input, actor) })
   })
   router.delete('/trade-deals/:id', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
@@ -573,7 +604,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   router.get('/executions', async (request: RicherAuthenticatedRequest, response) => response.json({ executions: await repository.listExecutions(requireRicherActor(request), typeof request.query.dealId === 'string' ? request.query.dealId : undefined) }))
   router.post('/executions', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'executions.record', '没有 Richer 订单登记权限'); response.status(201).json({ execution: await repository.createExecution(parseExecution(request), actor) }) })
   router.get('/freight-orders', async (request: RicherAuthenticatedRequest, response) => response.json({ freightOrders: await repository.listFreight(requireRicherActor(request)) }))
-  router.post('/freight-orders', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'freight.record', '没有 Richer 运费登记权限'); response.status(201).json({ freightOrder: await repository.createFreight(parseFreight(request), actor) }) })
+  router.post('/freight-orders', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'freight.record', '没有 Richer 运费登记权限'); const input = parseFreight(request); input.folioReferences = await resolveFolioReferences([{ sourceTable: 'parties', sourceRecordId: input.carrierPartyId }], 'initial'); response.status(201).json({ freightOrder: await repository.createFreight(input, actor) }) })
   router.get('/legal-contracts', async (request: RicherAuthenticatedRequest, response) => response.json({ legalContracts: await repository.listLegalContracts(requireRicherActor(request), typeof request.query.dealId === 'string' ? request.query.dealId : undefined) }))
   router.get('/contract-links', async (request: RicherAuthenticatedRequest, response) => response.json({ contractLinks: await repository.listContractLinks(requireRicherActor(request), typeof request.query.dealId === 'string' ? request.query.dealId : undefined) }))
   router.post('/contract-links', async (request: RicherAuthenticatedRequest, response) => {
@@ -691,18 +722,24 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     const matches = recognitionMatchesForDeal(direction, deal, aligned.fields, ownEntities, parties)
     response.json({ recognition: { ...recognition, fields: aligned.fields, dealId, direction, documentType, input, matches: { ownEntityId: matches.ownEntityId, partyId: matches.partyId, partyMatchStatus: matches.partyMatchStatus }, warnings: [...new Set([...recognition.warnings, ...(documentImages ? ['视觉模型证据来自合同页面，回填前请对照原件核对'] : []), ...(aligned.corrected ? ['已根据自有主体资料校正签约双方'] : []), ...matches.warnings])] } })
   })
-  router.post('/legal-contracts', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'contracts.manage', '没有 Richer 合同维护权限'); response.status(201).json({ legalContract: await repository.createLegalContract(parseLegalContract(request.body), actor) }) })
-  router.patch('/legal-contracts/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'contracts.manage', '没有 Richer 合同维护权限'); response.json({ legalContract: await repository.updateDraftLegalContract(requiredString(request.params.id, 'id'), parseDraftLegalContract(request.body), actor) }) })
+  router.post('/legal-contracts', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'contracts.manage', '没有 Richer 合同维护权限'); const input = parseLegalContract(request.body); input.folioReferences = await resolveFolioReferences(contractReferenceSources(input), 'initial'); response.status(201).json({ legalContract: await repository.createLegalContract(input, actor) }) })
+  router.patch('/legal-contracts/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'contracts.manage', '没有 Richer 合同维护权限'); const id = requiredString(request.params.id, 'id'); const input = parseDraftLegalContract(request.body); const current = (await repository.listLegalContracts(actor)).find(row => row.id === id); if (!current) throw new HttpError(404, '法律合同不存在'); const revision = current.revisions.find(row => row.revisionNumber === current.currentRevision); const changed = (input.ownEntityId !== undefined && input.ownEntityId !== current.ownEntityId) || (input.partyId !== undefined && input.partyId !== current.partyId) || (input.productIds !== undefined && JSON.stringify(input.productIds) !== JSON.stringify(current.productIds)); input.folioReferences = changed ? await mergeFolioReferenceSnapshots(folioReferences, revision?.folioReferences, contractReferenceSources({ ownEntityId: input.ownEntityId ?? current.ownEntityId, partyId: input.partyId ?? current.partyId, productIds: input.productIds ?? current.productIds }), 'reselect', contractReferenceSources({ ownEntityId: current.ownEntityId, partyId: current.partyId, productIds: current.productIds })) : revision?.folioReferences; response.json({ legalContract: await repository.updateDraftLegalContract(id, input, actor) }) })
   router.post('/legal-contracts/:id/revisions', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request); requirePermission(actor, 'contracts.manage', '没有 Richer 合同维护权限'); const body = objectValue(request.body); const input = parseContractRevision(body); if (input.amendmentType === 'termination') requireSettlement(actor)
+    const contractId = requiredString(request.params.id, 'id')
+    const current = (await repository.listLegalContracts(actor)).find(row => row.id === contractId)
+    if (!current) throw new HttpError(404, '法律合同不存在')
+    const currentRevision = current.revisions.find(row => row.revisionNumber === current.currentRevision)
+    const changed = (input.ownEntityId !== undefined && input.ownEntityId !== current.ownEntityId) || (input.partyId !== undefined && input.partyId !== current.partyId) || (input.productIds !== undefined && JSON.stringify(input.productIds) !== JSON.stringify(current.productIds))
+    input.folioReferences = changed ? await mergeFolioReferenceSnapshots(folioReferences, currentRevision?.folioReferences, contractReferenceSources({ ownEntityId: input.ownEntityId ?? current.ownEntityId, partyId: input.partyId ?? current.partyId, productIds: input.productIds ?? current.productIds }), 'reselect', contractReferenceSources({ ownEntityId: current.ownEntityId, partyId: current.partyId, productIds: current.productIds })) : currentRevision?.folioReferences
     const base64 = stringValue(body.base64, 'base64', { required: false, max: 14_000_000 })
     const documentKind = body.documentKind === undefined ? 'main_contract' : enumValue(body.documentKind, 'documentKind', ['main_contract', 'quotation', 'addendum'] as const)
     if (input.amendmentType === 'content_update' && !base64) throw new HttpError(400, '内容变更必须上传报价单、补充协议或新版合同主件')
-    if (!base64) { response.status(201).json({ legalContract: await repository.reviseLegalContract(requiredString(request.params.id, 'id'), input, actor) }); return }
+    if (!base64) { response.status(201).json({ legalContract: await repository.reviseLegalContract(contractId, input, actor) }); return }
     const fileName = stringValue(body.fileName, 'fileName', { max: 255 })!; const mimeType = enumValue(body.mimeType, 'mimeType', ['application/pdf', 'image/png', 'image/jpeg'] as const)
     const stored = await storage.save({ base64, mimeType })
     try {
-      response.status(201).json({ legalContract: await repository.reviseLegalContract(requiredString(request.params.id, 'id'), input, actor, { fileName, mimeType, documentKind, ...stored }) })
+      response.status(201).json({ legalContract: await repository.reviseLegalContract(contractId, input, actor, { fileName, mimeType, documentKind, ...stored }) })
     } catch (error) {
       await storage.remove(stored.storageKey).catch(() => undefined)
       throw error

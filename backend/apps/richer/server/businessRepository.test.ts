@@ -28,6 +28,20 @@ async function fixture(committedQuantity = '3.000', directCost = '0.01') {
 }
 
 describe('Richer business invariants', () => {
+  it('uses pinned deal labels in the memory adapter after master data changes, including unknown historical names', async () => {
+    const { repository, createDeal, product } = await fixture()
+    const deal = await createDeal('PINNED', salesA.authUserId)
+    await repository.updateDeal(deal.id, { folioReferences: [{ sourceTable: 'products', sourceRecordId: product.id, fields: { name: '历史产品 A' }, revisions: [], selectedAt: '2026-09-20T00:00:00Z', selectionMode: 'initial' }] }, admin)
+    await repository.updateProduct(product.id, { name: '当前产品 B', categoryId: product.categoryId }, admin)
+    expect(await repository.getDeal(deal.id, admin)).toMatchObject({ productName: '历史产品 A' })
+    expect(await repository.listDeals(admin)).toEqual(expect.arrayContaining([expect.objectContaining({ id: deal.id, productName: '历史产品 A' })]))
+    expect(await repository.updateDeal(deal.id, { productId: product.id }, admin)).toMatchObject({ productName: '历史产品 A' })
+    await repository.updateDeal(deal.id, { folioReferences: [{ sourceTable: 'products', sourceRecordId: product.id, fields: { name: null }, revisions: [], selectedAt: '2026-09-20T00:00:00Z', selectionMode: 'initial' }] }, admin)
+    expect(await repository.getDeal(deal.id, admin)).toMatchObject({ productName: '当时名称未记录' })
+    await repository.updateDeal(deal.id, { folioReferences: [] }, admin)
+    expect(await repository.getDeal(deal.id, admin)).toMatchObject({ productName: '当前产品 B', folioReferences: [] })
+    expect(await repository.listDeals(admin)).toEqual(expect.arrayContaining([expect.objectContaining({ id: deal.id, productName: '当前产品 B', folioReferences: [] })]))
+  })
   it('keeps relationship other costs outside contracts and reconciles estimates with append-only entries', async () => {
     const { repository, createDeal, createEffectiveContract } = await fixture('3.000', '0')
     const deal = await createDeal('OTHER-COST', salesA.authUserId)

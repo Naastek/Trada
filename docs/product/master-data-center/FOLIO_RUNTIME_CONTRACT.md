@@ -17,13 +17,13 @@
 
 ## 来源应用与同步范围
 
-`GET /api/source?app=&table=&id=&kind=` 按稳定来源 ID 定位，返回资料和已绑定的 `managedFields`。同一原产品可分别关联产品与规格；不传 `kind` 时优先产品。原应用共同资料的新建、共同字段编辑和删除入口退役，并提供 Folio 维护入口；客户权限、签章、产品品类、库存单位及历史单据等仍由所属应用管理。新建 Folio 资料会进入飞书同步；新增来源应用身份及字段绑定仍需核对和登记，不按同名自动归并或为所有应用自动建档。
+`GET /api/source?app=&table=&id=&kind=` 按稳定来源 ID 定位，返回资料和已绑定的 `managedFields`。同一原产品可分别关联产品与规格；不传 `kind` 时优先产品。原应用共同资料的新建、共同字段编辑和删除入口退役，并提供 Folio 维护入口；客户权限、签章、产品品类、库存单位及历史单据等仍由所属应用管理。新建 Folio 资料会进入飞书同步；适用业务选择器直接提供可选共同资料，首次选择时按稳定 ID 自动核对和登记应用身份。不会按同名自动归并，也不为尚未使用资料的应用批量建档。实现与证据边界见 [共同资料选用与修改记录](FOLIO_DIRECT_USE_AND_HISTORY.md)。
 
 受控投影通过三应用各自的 `GET/PUT /internal/folio/projections/:collection/:sourceId`，使用独立 `x-folio-service-token`。写入同时核验来源 ID、逐字段 Folio UUID、字段白名单和前值；来源先变化时保留冲突。FormDesk 仓库的两个当前名称字段作为同一显示值同步更新，不改历史草稿与单据。原应用只修改自身字段时保留省略的受管字段。
 
 FormDesk 的可选文本使用空字符串存储。投影仅对已绑定的 `shortName`、产品 `specification` 和仓库 `receiverAddress`、`receiverName`、`receiverPhone` 按表白名单将 Folio 的 `null` 转成 `''`，基线及写后读回使用目标表示，来源前值核对仍使用原值。Folio 自身的必填校验不变，规格名称由包装字段生成，不再接受来源文字反向覆盖；Stoka 不采用此转换。自动投影和人工选择 Folio 值使用同一规则。
 
-管理员可通过 `GET /api/projection` 查看应用同步，通过 `POST /api/projection/conflicts/resolve` 按冲突、基线和资料版本选择 Folio 或来源值。Feishu 创建响应不确定时，通过 `POST /api/sync/uncertain/:id/resolve` 核对远端候选身份后恢复；不盲目重建。`GET /api/records/:kind/:id/history` 提供保存版本，冲突裁决和维护动作保留操作者。
+管理员可通过 `GET /api/projection` 查看应用同步，通过 `POST /api/projection/conflicts/resolve` 按冲突、基线和资料版本选择 Folio 或来源值。Feishu 创建响应不确定时，通过 `POST /api/sync/uncertain/:id/resolve` 核对远端候选身份后恢复；不盲目重建。`GET /api/records/:kind/:id/history` 保留保存版本 `revisions`，新增 `changes` 提供来源、操作者、发生／记录时间、字段前后值与证据类型；旧版本保留为历史快照。冲突裁决和维护动作保留操作者。
 
 ## 首次启用与验证
 
@@ -60,3 +60,24 @@ FormDesk 的可选文本使用空字符串存储。投影仅对已绑定的 `sho
 FormDesk 产品不再由管理员配置可见用户。每个用户维护自己的常用产品，制单默认常用并可切换全部；客户授权和主体权限不随此偏好改变。
 
 文案分类：新建、自定义、常用、在 Folio 打开作为直接操作标签；同步错误、保存失败、缺失确认及引用影响是当前状态/操作后果，在发生处显示；来源 ID、pending 和登记协议只记录于本契约，不作为业务界面教学。
+
+### 历史版本读取与持久事项（2026-09-20 本地实现）
+
+消费者服务接口新增 `GET /internal/consumers/:app/records/:kind/:recordId/revisions/latest` 与 `GET /internal/consumers/:app/records/:kind/:recordId/revisions/:version`。复用既有应用服务令牌和目录字段白名单；不返回附件、操作者身份或额外业务权限。响应包含 `recordId/kind/version/evidenceAt/source/metadataCompleteness/code/availability/fields`。exact 只读对应不可变版本；旧编号/可用状态证据不完整时返回 null 与 `legacy-partial`，禁止从当前记录拼接旧快照。latest 读取当前对应版本并标为 `current`，不等于新业务已获准引用；应用仍须独立校验权限、停用/归档和同步状态。
+
+`GET /api/history` 为已鉴权 Folio 用户提供全局字段变更；`GET /api/tasks` 及 `POST /api/tasks/:id/read|assign|transfer|resolve` 支持持久事项。`GET /api/tasks/counts` 只返回授权后的计数。已读与解决分离。有权查看该事项的账号可分配或转交，服务端实时核验接收人的处理资格；裁决仍要求资料维护权限，应用投影异常仍仅平台管理员可见与处理。历史事项与处理记录不随通知关闭而删除。
+
+用户已确认业务首次保存时固定版本，已保存草稿也不自动升级；新业务默认最新可用版本，旧业务只有明确重新选用才更换并审计。FormDesk、Stoka、Richer 已接入业务引用固定；FormDesk 在首次成功导出时持久化同批次证据，Stoka/Richer 在首次保存时持久化，实际验证范围见对应验收记录。详见 [共同资料选用与修改记录](./FOLIO_DIRECT_USE_AND_HISTORY.md)。
+
+
+### 业务首次保存的来源快照解析
+
+`POST /internal/consumers/:app/source-snapshots` 接受 `{sources:[{sourceTable,sourceRecordId}]}`，一次一至一百条、不允许重复。来源应用只由路由和独立服务令牌决定，不能在请求正文切换应用。服务器按已确认的来源映射和字段绑定取得最新不可变修订，不按名称匹配，不返回附件或操作者身份。
+
+响应 `snapshots` 按请求顺序包含来源身份、`managed/selectable`、`fields`（应用共同字段）、`fieldRefs`（应用字段到 Folio 身份、版本及字段的映射）、`revisions`（包含仅有关联而没有投影字段的 SKU）、`resolvedAt` 和 `selectionIssues`。`fields` 来自对应修订，不用同步基线旧值；FormDesk 可空短文本沿用空串规范。同步基线中的包装迁移兼容文本不冒充最新修订，但应用原有包装计算及历史限制仍然有效。
+
+只有可用、未停用且同步状态为 pending/synced 的全部引用才允许新选用。冲突、错误、缺失、待核对均返回 `selectable:false` 与证据；应用仍独立检查其业务权限及用途。没有映射和基线时明确返回 `managed:false`，消费者若已知本地资料受 Folio 管理必须拒绝降级。映射/基线残缺或不一致、当前修订缺失时整批失败，不以部分资料保存业务。
+
+解析为只读服务能力，无单独业务 UI；各应用在自己的保存事务中持久化引用和字段快照。解析时间表示取得证据的时刻，不冒充原始修改时间，也不是跨应用数据库事务。已经保存的业务直接读取本应用快照；后台同步和普通编辑不能重取 latest 覆盖。非 Folio 的本地资料仍以应用自己的业务事实和权限处理。
+
+既有已核实映射保留原资料身份：FormDesk 客户可引用单一主体，Richer 往来单位可引用单一集团。来源快照读取兼容这两种旧关联，继续校验字段基线、确切版本、可用状态及往来用途，不创建或改写映射，不接受混合类别；新建入口的类别规则不因此改变。

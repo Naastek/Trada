@@ -29,13 +29,19 @@ export function createDeletionEventInbox(sqlitePath: string, repository: Reposit
         const deletion = JSON.parse(row.payload_json) as VerifiedFeishuDeletion
         const local = repository.findRecordByExternalId(deletion.kind, deletion.recordId)
         if (local) {
-          const name = deletion.operator ? await client.resolveUserName(deletion.operator) : null
+          let name: Awaited<ReturnType<FeishuClient['resolveUserName']>> | null = null
+          if (deletion.operator) { try { name = await client.resolveUserName(deletion.operator) } catch { /* Stable verified operator identity remains sufficient evidence. */ } }
           const snapshot = deletion.beforeValue?.length
             ? convertDeletionSnapshot(config, deletion.kind, deletion.beforeValue, await client.listFields(deletion.kind))
             : { beforeFields: null, restoreBlockReason: null }
           repository.recordExternalDeletionEvidence({
             recordId: local.id,
             externalId: deletion.recordId,
+            // This inbox is entered only after callback verification. Keep the
+            // upstream event and stable operator identity through confirmation.
+            eventId: deletion.eventId,
+            actionIndex: deletion.actionIndex,
+            operator: deletion.operator,
             actorName: name?.name ?? null,
             occurredAt: deletion.updateTime ? new Date(deletion.updateTime * 1000).toISOString() : null,
             ...snapshot,

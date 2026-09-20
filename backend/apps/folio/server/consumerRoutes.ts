@@ -6,7 +6,8 @@ import { HttpError } from './httpError.js'
 import { projectionFields, type BaselineInput, type ProjectionConfig } from './projectionService.js'
 import type { Repository } from './repository.js'
 
-type ConsumerApp = BaselineInput['sourceSystem']
+export type ConsumerApp = BaselineInput['sourceSystem']
+export const consumerCatalogFields = ['集团名称', '集团类型', '简称', '往来角色', '全名', '主体用途', '所属集团', '税号', '登记地址', '产品名称', '品牌', '所属产品', '规格名称', '每包装净含量', '计量单位', '包装单位', '每包装净重', '净重单位', '仓库名称', '所在地区', '详细地址', '联系人', '联系电话', '资料状态'] as const
 interface RegistrationService {
   registerBaseline(input: BaselineInput): { created: boolean }
   getBaseline(app: ConsumerApp, table: string, id: string): BaselineInput
@@ -18,6 +19,10 @@ const object = (value: unknown): Record<string, unknown> => {
 const text = (value: unknown): string => {
   if (typeof value !== 'string' || !value.trim() || value.length > 200) throw new HttpError(400, '资料绑定标识无效')
   return value.trim()
+}
+export function assertConsumerRequest(app: string, provided: string | undefined, config: ProjectionConfig | null): asserts app is ConsumerApp {
+  const expected = Object.hasOwn(projectionFields, app) ? config?.[app as ConsumerApp]?.token : undefined
+  if (!matchesToken(provided, expected)) throw new HttpError(401, 'Folio 服务认证失败')
 }
 function matchesToken(provided: string | undefined, expected: string | undefined) {
   if (!provided || !expected) return false
@@ -35,13 +40,13 @@ export function createConsumerRoutes(repository: Repository, service: Registrati
   router.use(jsonBody({ limit: '128kb' }))
   router.use('/:app', (request, _response, next) => {
     const app = request.params.app as ConsumerApp
-    if (!Object.hasOwn(projectionFields, app) || !matchesToken(request.get('x-folio-service-token'), config?.[app]?.token)) { next(new HttpError(401, 'Folio 服务认证失败')); return }
+    try { assertConsumerRequest(app, request.get('x-folio-service-token'), config) } catch (error) { next(error); return }
     next()
   })
   router.get('/:app/catalog', (request, response) => {
     const app = request.params.app as ConsumerApp
     // Only fields used by consumers are exposed. Attachments and unrelated credentials/documents never leave Folio.
-    const names = new Set(['集团名称', '集团类型', '简称', '往来角色', '全名', '主体用途', '所属集团', '税号', '登记地址', '产品名称', '品牌', '所属产品', '规格名称', '每包装净含量', '计量单位', '包装单位', '每包装净重', '净重单位', '仓库名称', '所在地区', '详细地址', '联系人', '联系电话', '资料状态'])
+    const names = new Set<string>(consumerCatalogFields)
     response.json({
       records: repository.listRecords().filter((record) => record.kind !== 'memberships').map((record) => ({
         id: record.id,

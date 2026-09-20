@@ -1,3 +1,4 @@
+@import './FolioTasksPage.css';
 .folio-nav { display: grid; gap: 4px; }
 .folio-nav .nav-item { width: 100%; cursor: pointer; }
 .folio-workspace-toolbar {
@@ -81,6 +82,24 @@
 .folio-conflict { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px; border-bottom: 1px solid var(--color-border, #ddd); }
 .folio-conflict > span:last-child { display: flex; gap: 6px; flex-wrap: wrap; }
 .folio-embedded { min-height: 100%; background: var(--color-canvas, #fff); }
+.folio-history { min-width: 0; }
+.folio-history__list { margin: 8px 0; padding: 0; list-style: none; }
+.folio-history__list > li { padding: 10px 0; border-top: 1px solid var(--color-border, #ddd); }
+.folio-history__summary { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; font-size: 13px; }
+.folio-history__summary > strong { font-weight: 600; }
+.folio-history__summary > span { color: var(--color-text-muted, #666); }
+.folio-history__summary > button { margin-left: auto; }
+.folio-history__details { margin-top: 8px; min-width: 0; }
+.folio-history__meta { display: grid; gap: 4px; font-size: 12px; }
+.folio-history__meta > div { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.folio-history__meta dt { flex: 0 0 auto; color: var(--color-text-muted, #666); }
+.folio-history__meta dd { margin: 0; overflow-wrap: anywhere; }
+.folio-history__evidence { font-size: 12px; color: var(--color-text-muted, #666); }
+.folio-history__table-wrap { max-width: 100%; overflow: auto; }
+.folio-history__table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
+.folio-history__table th, .folio-history__table td { padding: 7px 8px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--color-border, #ddd); white-space: pre-wrap; overflow-wrap: anywhere; }
+.folio-history__table th { font-weight: 600; }
+.folio-history__table th:first-child { width: 25%; }
 @media (max-width: 640px) {
   .folio-workspace-toolbar,
   .folio-workspace-toolbar__actions,
@@ -90,3 +109,9 @@
   .folio-conflict { align-items: flex-start; flex-direction: column; }
   .folio-sku-field-pair { flex-basis: 100%; }
 }
+
+.folio-activity-filters { display: grid; gap: 8px; margin-bottom: 12px; }
+.folio-activity-actions { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
+.folio-nav .nav-item > .trada-pending-count { flex: 0 0 auto; }
+
+.folio-history__summary > .folio-history__record { margin-left: 0; }

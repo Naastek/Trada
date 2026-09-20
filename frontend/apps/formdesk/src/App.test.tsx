@@ -2140,6 +2140,177 @@ describe('App', () => {
     expect(screen.getByRole('combobox', { name: '产品' })).toHaveTextContent('食用油（特级食用油）')
   })
 
+  it('lets a user select an unbound Folio product from the document flow and binds its stable ID once', async () => {
+    const folioProduct = {
+      id: 'folio-product-direct',
+      kind: 'products',
+      version: 7,
+      availability: 'available',
+      fields: { 产品名称: '共同资料起酥油', 资料状态: '使用中' },
+    }
+    const boundProduct = {
+      id: 'product-folio-direct',
+      officialName: '共同资料起酥油',
+      aliasName: '',
+      specification: '',
+      unit: '',
+      requiresContract: true,
+    }
+    const refreshed = {
+      ...bootstrap,
+      masterData: { ...bootstrap.masterData, products: [...bootstrap.masterData.products, boundProduct] },
+    }
+    const fetchMock = vi.mocked(fetch)
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/api/folio-catalog?resource=products')) {
+        return new Response(JSON.stringify({ records: [folioProduct], boundRecordIds: [], bindings: [] }), { status: 200 })
+      }
+      if (url.endsWith('/api/folio-bindings/products') && init?.method === 'POST') {
+        return new Response(JSON.stringify({ record: boundProduct }), { status: 201 })
+      }
+      if (url.endsWith('/api/bootstrap')) {
+        return new Response(JSON.stringify(refreshed), { status: 200 })
+      }
+      if (url.includes('/api/folio-catalog')) {
+        return new Response(JSON.stringify({ records: [], boundRecordIds: [], bindings: [] }), { status: 200 })
+      }
+      return new Response('{}', { status: 200 })
+    })
+
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('combobox', { name: '产品' }))
+    await userEvent.click(await screen.findByRole('option', { name: '共同资料起酥油（共同资料）' }))
+
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '产品' })).toHaveTextContent('共同资料起酥油'))
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/trada/formdesk/api/folio-bindings/products',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ folioRecordId: folioProduct.id, recordVersion: folioProduct.version }),
+      }),
+    )
+  })
+
+  it('does not load or show unbound Folio products when product write permission is absent', async () => {
+    const limitedBootstrap: BootstrapPayload = {
+      ...bootstrap,
+      currentUser: {
+        ...bootstrap.currentUser,
+        modulePermissions: {
+          mode: 'role-defaults-plus-overrides', role: 'admin', locked: false,
+          defaultPermissionKeys: [], overrides: { allow: [], deny: [] },
+          effectivePermissionKeys: ['formdesk.page.draft', 'formdesk.masterData.products.read'],
+        },
+      },
+    }
+    const folioProduct = { id: 'folio-product-read-only', kind: 'products', version: 1, availability: 'available', fields: { 产品名称: '不可接入产品', 资料状态: '使用中' } }
+    const fetchMock = vi.mocked(fetch)
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/api/bootstrap')) return new Response(JSON.stringify(limitedBootstrap), { status: 200 })
+      if (url.includes('/api/folio-catalog?resource=products')) return new Response(JSON.stringify({ records: [folioProduct], boundRecordIds: [], bindings: [] }), { status: 200 })
+      return new Response('{}', { status: 200 })
+    })
+
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('combobox', { name: '产品' }))
+
+    expect(screen.queryByRole('option', { name: '不可接入产品（共同资料）' })).not.toBeInTheDocument()
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/api/folio-catalog?resource=products'))).toBe(false)
+  })
+
+  it('offers an unbound SKU separately from its already-bound sibling', async () => {
+    const product = {
+      id: 'folio-product-sku',
+      kind: 'products',
+      version: 2,
+      availability: 'available',
+      fields: { 产品名称: '共同资料起酥油', 资料状态: '使用中' },
+    }
+    const skuA = {
+      id: 'folio-sku-a',
+      kind: 'skus',
+      version: 3,
+      availability: 'available',
+      fields: { 所属产品: [product.id], 规格名称: '16kg/箱', 资料状态: '使用中' },
+    }
+    const skuB = {
+      id: 'folio-sku-b',
+      kind: 'skus',
+      version: 4,
+      availability: 'available',
+      fields: { 所属产品: [product.id], 规格名称: '8kg/箱', 资料状态: '使用中' },
+    }
+    const boundProduct = { id: 'product-folio-sku-b', officialName: '共同资料起酥油', aliasName: '', specification: '8kg/箱', unit: '', requiresContract: true }
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/api/folio-catalog?resource=products')) {
+        return new Response(JSON.stringify({ records: [product, skuA, skuB], boundRecordIds: [skuA.id], bindings: [] }), { status: 200 })
+      }
+      if (url.includes('/api/folio-catalog?resource=customers')) return new Response('{}', { status: 403 })
+      if (url.endsWith('/api/folio-bindings/products') && init?.method === 'POST') {
+        return new Response(JSON.stringify({ record: boundProduct }), { status: 201 })
+      }
+      if (url.endsWith('/api/bootstrap')) {
+        return new Response(JSON.stringify({ ...bootstrap, masterData: { ...bootstrap.masterData, products: [...bootstrap.masterData.products, boundProduct] } }), { status: 200 })
+      }
+      if (url.includes('/api/folio-catalog')) return new Response(JSON.stringify({ records: [], boundRecordIds: [], bindings: [] }), { status: 200 })
+      return new Response('{}', { status: 200 })
+    })
+
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('combobox', { name: '产品' }))
+    expect(await screen.findByRole('option', { name: '共同资料起酥油（8kg/箱，共同资料）' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: '共同资料起酥油（16kg/箱，共同资料）' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('option', { name: '共同资料起酥油（8kg/箱，共同资料）' }))
+
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '产品' })).toHaveTextContent('共同资料起酥油'))
+    expect(vi.mocked(fetch)).toHaveBeenCalledWith(
+      '/trada/formdesk/api/folio-bindings/products',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ folioRecordId: skuB.id, recordVersion: skuB.version }) }),
+    )
+  })
+
+  it('keeps a later tonnage edit when an in-flight Folio product binding completes', async () => {
+    const folioProduct = {
+      id: 'folio-product-deferred',
+      kind: 'products',
+      version: 1,
+      availability: 'available',
+      fields: { 产品名称: '共同资料延迟产品', 资料状态: '使用中' },
+    }
+    const boundProduct = { id: 'product-folio-deferred', officialName: '共同资料延迟产品', aliasName: '', specification: '', unit: '', requiresContract: true }
+    let resolveBinding: ((response: Response) => void) | undefined
+    const binding = new Promise<Response>((resolve) => { resolveBinding = resolve })
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/api/folio-catalog?resource=products')) return new Response(JSON.stringify({ records: [folioProduct], boundRecordIds: [], bindings: [] }), { status: 200 })
+      if (url.endsWith('/api/folio-bindings/products') && init?.method === 'POST') return binding
+      if (url.endsWith('/api/bootstrap')) return new Response(JSON.stringify({ ...bootstrap, masterData: { ...bootstrap.masterData, products: [...bootstrap.masterData.products, boundProduct] } }), { status: 200 })
+      if (url.includes('/api/folio-catalog')) return new Response(JSON.stringify({ records: [], boundRecordIds: [], bindings: [] }), { status: 200 })
+      return new Response('{}', { status: 200 })
+    })
+
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
+    await userEvent.click(screen.getByLabelText('第1车货物1产品'))
+    await userEvent.click(await screen.findByRole('option', { name: '共同资料延迟产品（共同资料）' }))
+    await waitFor(() => expect(resolveBinding).toBeTypeOf('function'))
+    expect(screen.getByRole('combobox', { name: '客户' })).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('第1车货物1提货吨数'), { target: { value: '12.5吨' } })
+    await waitFor(() => expect(screen.getByLabelText('第1车货物1提货吨数')).toHaveValue('12.5吨'))
+
+    await act(async () => { resolveBinding?.(new Response(JSON.stringify({ record: boundProduct }), { status: 201 })) })
+
+    await waitFor(() => expect(screen.getByLabelText('第1车货物1产品')).toHaveTextContent('共同资料延迟产品'))
+    expect(screen.getByLabelText('第1车货物1提货吨数')).toHaveValue('12.5吨')
+  })
+
   it('keeps the product scope switch available in multi-vehicle mode', async () => {
     vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
       if (String(input).endsWith('/api/bootstrap')) {
@@ -3153,6 +3324,150 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: '制单导出' })).toBeEnabled()
   })
 
+  it('previews captured Folio fields and keeps them until the selected identity changes', async () => {
+    const fetchMock = vi.mocked(fetch)
+    const baseImplementation = fetchMock.getMockImplementation()!
+    let currentName = '版本产品 A'
+    const captures: unknown[] = []
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/api/bootstrap')) {
+        return new Response(JSON.stringify({ ...bootstrap, masterData: { ...bootstrap.masterData, products: [...bootstrap.masterData.products, { ...bootstrap.masterData.products[0], id: 'product-other', officialName: '另一产品', aliasName: '另一产品' }] } }), { status: 200 })
+      }
+      if (String(input).endsWith('/api/folio-document-snapshots')) {
+        const body = JSON.parse(String(init?.body))
+        captures.push(body)
+        return new Response(JSON.stringify({ snapshots: body.sources.map((source: { sourceTable: string; sourceRecordId: string }) => ({
+          ...source,
+          fieldRefs: { officialName: { recordId: 'folio-product-1', kind: 'products', version: currentName.endsWith('A') ? 1 : 2, fieldName: '产品名称' } },
+          fields: { officialName: source.sourceRecordId === 'product-other' ? '另一产品' : currentName },
+        })) }), { status: 200 })
+      }
+      return baseImplementation(input, init)
+    })
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    selectChoice(screen.getByRole('combobox', { name: '产品' }), 'product-butter')
+    await screen.findByRole('button', { name: '提货单第1行产品：版本产品 A' })
+    expect(screen.getByRole('button', { name: '送货单第1行产品：版本产品 A' })).toBeInTheDocument()
+    expect(screen.getAllByText('16kg/箱').length).toBeGreaterThan(0)
+
+    currentName = '版本产品 B'
+    selectChoice(screen.getByRole('combobox', { name: '产品' }), 'product-butter')
+    fireEvent.change(screen.getByPlaceholderText('司机'), { target: { value: '验收司机' } })
+    expect(screen.getByRole('button', { name: '提货单第1行产品：版本产品 A' })).toBeInTheDocument()
+    expect(captures).toHaveLength(1)
+
+    selectChoice(screen.getByRole('combobox', { name: '产品' }), 'product-other')
+    await screen.findByRole('button', { name: '提货单第1行产品：另一产品' })
+    selectChoice(screen.getByRole('combobox', { name: '产品' }), 'product-butter')
+    await screen.findByRole('button', { name: '提货单第1行产品：版本产品 B' })
+    expect(screen.getByRole('button', { name: '送货单第1行产品：版本产品 B' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '提货单第1行产品：版本产品 A' })).not.toBeInTheDocument()
+  })
+
+  it('ignores a late Folio response after the same product is selected again', async () => {
+    const fetchMock = vi.mocked(fetch)
+    const baseImplementation = fetchMock.getMockImplementation()!
+    let finishOld: (response: Response) => void = () => { throw new Error('old capture missing') }
+    let captures = 0
+    const captureResponse = (name: string, version: number) => new Response(JSON.stringify({ snapshots: [{
+      sourceTable: 'products', sourceRecordId: 'product-butter', fields: { officialName: name },
+      fieldRefs: { officialName: { recordId: 'folio-product-1', kind: 'products', version, fieldName: '产品名称' } },
+    }] }), { status: 200 })
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/api/bootstrap')) {
+        return new Response(JSON.stringify({ ...bootstrap, masterData: { ...bootstrap.masterData, products: [...bootstrap.masterData.products, { ...bootstrap.masterData.products[0], id: 'product-other', officialName: '另一产品', aliasName: '另一产品' }] } }), { status: 200 })
+      }
+      if (String(input).endsWith('/api/folio-document-snapshots')) {
+        if (JSON.parse(String(init?.body)).sources[0].sourceRecordId === 'product-other') return new Response(JSON.stringify({ snapshots: [] }), { status: 200 })
+        captures += 1
+        if (captures === 1) return new Promise<Response>(resolve => { finishOld = resolve })
+        return captureResponse('新选择 B', 2)
+      }
+      return baseImplementation(input, init)
+    })
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    selectChoice(screen.getByRole('combobox', { name: '产品' }), 'product-butter')
+    selectChoice(screen.getByRole('combobox', { name: '产品' }), 'product-other')
+    selectChoice(screen.getByRole('combobox', { name: '产品' }), 'product-butter')
+    await screen.findByRole('button', { name: '提货单第1行产品：新选择 B' })
+    await act(async () => { finishOld(captureResponse('旧请求 A', 1)) })
+    expect(screen.getByRole('button', { name: '提货单第1行产品：新选择 B' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '提货单第1行产品：旧请求 A' })).not.toBeInTheDocument()
+  })
+
+  it('ignores a failed Folio capture after its product is deselected', async () => {
+    const fetchMock = vi.mocked(fetch)
+    const baseImplementation = fetchMock.getMockImplementation()!
+    let failOld: (error: Error) => void = () => { throw new Error('old capture missing') }
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/api/bootstrap')) {
+        return new Response(JSON.stringify({ ...bootstrap, masterData: { ...bootstrap.masterData, products: [...bootstrap.masterData.products, { ...bootstrap.masterData.products[0], id: 'product-other', officialName: '另一产品', aliasName: '另一产品' }] } }), { status: 200 })
+      }
+      if (String(input).endsWith('/api/folio-document-snapshots')) {
+        if (JSON.parse(String(init?.body)).sources[0].sourceRecordId === 'product-other') return new Response(JSON.stringify({ snapshots: [] }), { status: 200 })
+        return new Promise<Response>((_resolve, reject) => { failOld = reject })
+      }
+      return baseImplementation(input, init)
+    })
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    selectChoice(screen.getByRole('combobox', { name: '产品' }), 'product-butter')
+    selectChoice(screen.getByRole('combobox', { name: '产品' }), 'product-other')
+    await screen.findByRole('button', { name: '提货单第1行产品：另一产品' })
+    await act(async () => { failOld(new Error('旧请求失败')) })
+    expect(screen.queryByText(/旧请求失败|共同资料版本核对失败/)).not.toBeInTheDocument()
+  })
+
+  it.each([false, true])('keeps each selected Folio source independent across vehicles (first failure: %s)', async (failFirst) => {
+    const fetchMock = vi.mocked(fetch)
+    const baseImplementation = fetchMock.getMockImplementation()!
+    let currentName = '固定产品 A'
+    let fail = failFirst
+    const captures: string[] = []
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/api/bootstrap')) {
+        return new Response(JSON.stringify({ ...bootstrap, masterData: { ...bootstrap.masterData, products: [...bootstrap.masterData.products, { ...bootstrap.masterData.products[0], id: 'product-other', officialName: '另一产品', aliasName: '另一产品' }] } }), { status: 200 })
+      }
+      if (String(input).endsWith('/api/folio-document-snapshots')) {
+        const source = JSON.parse(String(init?.body)).sources[0]
+        if (source.sourceTable !== 'products') return new Response(JSON.stringify({ snapshots: [] }), { status: 200 })
+        captures.push(source.sourceRecordId)
+        if (fail && source.sourceRecordId === 'product-butter') return new Response(JSON.stringify({ message: '资料 A 暂不可用' }), { status: 503 })
+        return new Response(JSON.stringify({ snapshots: [{ ...source, fields: { officialName: source.sourceRecordId === 'product-other' ? '另一产品' : currentName }, fieldRefs: { officialName: { recordId: 'folio-product-1', kind: 'products', version: 1, fieldName: '产品名称' } } }] }), { status: 200 })
+      }
+      return baseImplementation(input, init)
+    })
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
+    await userEvent.click(screen.getByRole('button', { name: '添加车辆' }))
+    selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
+    selectChoice(screen.getByLabelText('合同编号'), 'UP-2026-001')
+    fireEvent.change(screen.getByLabelText('第1车原文识别'), { target: { value: '提货日期：4月2日\n起止地：天津-徐州\n车号：验A12345\n司机姓名：验收司机\n装运数量：100件' } })
+    fireEvent.change(screen.getByLabelText('第2车原文识别'), { target: { value: '提货日期：4月2日\n起止地：天津-苏州\n车号：验A12346\n司机姓名：验收司机乙\n装运数量：100件' } })
+    await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
+    selectChoice(screen.getByLabelText('第1车货物1产品'), 'product-butter')
+    if (failFirst) {
+      await screen.findByText('资料 A 暂不可用')
+      selectChoice(screen.getByLabelText('第2车货物1产品'), 'product-other')
+      await screen.findByRole('button', { name: '提货单第2行产品：另一产品' })
+      expect(screen.getByRole('button', { name: '制单导出' })).toBeDisabled()
+      fail = false
+      selectChoice(screen.getByLabelText('第1车货物1产品'), 'product-butter')
+      await screen.findByRole('button', { name: '提货单第1行产品：固定产品 A' })
+      await waitFor(() => expect(screen.getByRole('button', { name: '制单导出' })).toBeEnabled())
+    } else {
+      await screen.findByRole('button', { name: '提货单第1行产品：固定产品 A' })
+      currentName = '当前产品 B'
+      selectChoice(screen.getByLabelText('第2车货物1产品'), 'product-butter')
+      await screen.findByRole('button', { name: '提货单第2行产品：固定产品 A' })
+      expect(captures).toEqual(['product-butter'])
+      expect(screen.getByRole('button', { name: '提货单第1行产品：固定产品 A' })).toBeInTheDocument()
+    }
+  })
+
   it('clears draft fields and raw input after a successful document export', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
@@ -3191,6 +3506,9 @@ describe('App', () => {
 
     expect(documentExportCalls).toHaveLength(2)
     expect(JSON.parse(String(deliveryCall?.[1]?.body))).not.toHaveProperty('deliveryIndex')
+    const exportIds = documentExportCalls.map(([, init]) => JSON.parse(String(init?.body)).exportId)
+    expect([...new Set(exportIds)]).toHaveLength(1)
+    expect(exportIds[0]).toMatch(/^[a-zA-Z0-9_-]{16,120}$/)
 
     expect(screen.getByLabelText('原文识别')).toHaveValue('')
     expect(screen.getByLabelText('产品')).toHaveValue('')
@@ -3465,7 +3783,7 @@ describe('App', () => {
       .mocked(fetch)
       .mock.calls.filter(([url]) => String(url).endsWith('/api/document-export/pdf/delivery'))
 
-    expect(deliveryCalls).toHaveLength(3)
+    expect(deliveryCalls.map(([, init]) => JSON.parse(String(init?.body)).deliveryIndex)).toEqual([0, 1])
     expect(screen.getByLabelText('客户')).toHaveValue('customer-tastient')
     expect(screen.getByLabelText('第1车货物1产品')).toHaveTextContent('维艺起酥油')
     expect(screen.getByLabelText('提货仓')).toHaveValue('天津')

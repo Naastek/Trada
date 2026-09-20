@@ -4,6 +4,7 @@ import type { Queryable } from '../../shared/types.js'
 import { badRequest } from '../../shared/errors.js'
 import { parseDateOnly, stokaBusinessDate } from '../../shared/dates.js'
 import { logOperation } from '../operationLog/operationLogService.js'
+import { captureFolioBusinessSnapshot } from '../masterData/folioBusinessSnapshotService.js'
 import { assertProductActive, assertWarehouseActive } from '../masterData/masterDataService.js'
 import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
 import { isExplicitUnsupportedAdvisoryLockError } from '../shared/advisoryLocks.js'
@@ -171,6 +172,7 @@ export async function upsertInventory(
         payload.sourceSnapshotId,
       ],
     )
+    await captureFolioBusinessSnapshot(client, { sourceTable: 'inventory_snapshots', sourceRecordId: snapshotId, actorId: userId, productId: payload.productId, warehouseId: payload.warehouseId })
     await client.query(
       `insert into inventory_snapshots
         (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, source, operator_id, reason, source_snapshot_id)

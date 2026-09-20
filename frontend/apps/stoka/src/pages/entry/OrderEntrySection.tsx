@@ -55,9 +55,9 @@ export function OrderEntrySection({ data, customerId }: {
       && Number.isFinite(quantityTon) && quantityTon >= 0 && Number.isFinite(packageQuantity)
     return {
       id: order.id,
-      customer: data.customers.find((row) => row.id === order.customerId)?.customer_name ?? '客户待确认',
-      warehouse: warehouseName(data, order.warehouseId),
-      product: productName(data, order.productId),
+      customer: order.folioSnapshot ? order.folioSnapshot.customerName ?? '当时名称未记录' : data.customers.find((row) => row.id === order.customerId)?.customer_name ?? '客户待确认',
+      warehouse: order.folioSnapshot ? order.folioSnapshot.warehouseName ?? '当时名称未记录' : warehouseName(data, order.warehouseId),
+      product: order.folioSnapshot ? order.folioSnapshot.productName ?? '当时名称未记录' : productName(data, order.productId),
       productId: order.productId,
       specification: !product ? '待确认' : hasWeight ? `${kg(weightKg)} kg/${packageUnit}` : product.specification?.trim() || '待配置',
       packageQuantity: !product ? '待确认' : !hasWeight ? '待配置' : hasQuantity

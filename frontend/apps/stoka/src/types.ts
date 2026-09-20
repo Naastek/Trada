@@ -40,6 +40,7 @@ export type Product = {
   id: string
   product_code: string
   product_name: string
+  folio_snapshot?: FolioBusinessSnapshot | null
   product_family: string
   specification: string
   /** 包装单位；旧产品未返回时按“箱”兼容。 */
@@ -100,9 +101,11 @@ export type CustomerPlanSplitRow = {
   remainingQtyTon?: string
   adjustedQtyTon?: string
   extraQtyTon?: string
+  folioSnapshot?: FolioBusinessSnapshot | null
 }
 
 export type PlanLifecycleStatus = 'not_started' | 'in_progress' | 'superseded' | 'expired'
+export type FolioBusinessSnapshot = { customerName?: string | null; productName?: string | null; warehouseName?: string | null; region?: string | null }
 
 export type CustomerPlanRow = {
   id: string
@@ -125,6 +128,8 @@ export type CustomerPlanRow = {
   createdBy: string | null
   createdAt: string
   updatedAt: string
+  /** Labels frozen with the business fact; absent means legacy evidence is unavailable. */
+  folioSnapshot?: FolioBusinessSnapshot | null
   splits: CustomerPlanSplitRow[]
 }
 
@@ -181,6 +186,7 @@ export type ActualPickupRow = {
   cancelledBy: string | null
   cancelledAt: string | null
   remark: string | null
+  folioSnapshot?: FolioBusinessSnapshot | null
 }
 
 export type InventoryRow = {
@@ -194,6 +200,7 @@ export type InventoryRow = {
   status: string
   warehouse_name: string
   product_name: string
+  folio_snapshot?: FolioBusinessSnapshot | null
 }
 
 export type ShipmentRow = {
@@ -209,6 +216,7 @@ export type ShipmentRow = {
   warehouse_name: string
   /** Per-SKU transit source date; null means this mixed-date snapshot has no source for the SKU. */
   snapshot_date: string | null
+  folio_snapshot?: FolioBusinessSnapshot | null
 }
 
 export type WarehouseInventoryCustomer = {

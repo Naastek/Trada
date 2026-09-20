@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from 'node:crypto'
 import express from 'express'
 
 import { isBrowserHtmlNavigationRequest } from '@trada/shared/httpNavigation'
@@ -20,7 +21,7 @@ import type {
   CustomerSettingsInput,
   ExportDocumentInput,
   ExportDocumentSide,
-  MasterDataSet,
+  FolioDocumentSnapshotReference,
   MasterDataResourceName,
   MasterDataVisibilityResource,
   ProductSettingsInput,
@@ -40,6 +41,8 @@ import type { FormDeskPermissionKey } from './formdeskPermissions.js'
 import { createModuleAdminRoutes } from './moduleAdminRoutes.js'
 import { createFolioProjectionRoutes } from './folioProjectionRoutes.js'
 import { createFolioConsumerRoutes } from './folioConsumerRoutes.js'
+import { createDocumentFolioSnapshotResolver } from './documentFolioSnapshots.js'
+import { createFolioDocumentSnapshotClient } from './folioDocumentSnapshots.js'
 import { createFolioManagedSourceGuard } from './folioManagedSources.js'
 
 type AuthenticatedRequest = express.Request & {
@@ -363,48 +366,59 @@ function filenamePart(value: string | null | undefined, fallback: string, maxLen
   return maxLength === undefined ? part : Array.from(part).slice(0, maxLength).join('')
 }
 
-function buildDocumentExportFilename(
-  draft: ExportDocumentInput['draft'],
-  masterData: Pick<MasterDataSet, 'serviceCompanies'>,
-  side: ExportDocumentSide,
-  deliveryDocument?: ResolvedDeliveryDocument,
-  deliveryIndex?: number | null,
-): string {
-  const documentType = side === 'pickup' ? '提货单' : '送货单'
-  const serviceCompanyId =
-    side === 'pickup'
-      ? draft.pickupServiceCompanyId || draft.serviceCompanyId
-      : draft.deliveryServiceCompanyId || draft.serviceCompanyId
-  const serviceCompany =
-    masterData.serviceCompanies.find((company) => company.id === serviceCompanyId) ?? null
-  const serviceCompanyName = serviceCompany?.shortName || serviceCompany?.name
-  const date = side === 'pickup' ? draft.pickupDate : draft.arrivalDate
-  const destinationName =
-    side === 'delivery' ? deliveryDocument?.destinationName || draft.destinationName : draft.destinationName
-  const locationName = side === 'pickup' ? draft.originName : destinationName
-  const locationFallback = side === 'pickup' ? '未填起点' : '未填终点'
-  const vehicleLabel =
-    side === 'delivery' && deliveryIndex !== null && deliveryIndex !== undefined
-      ? deliveryDocument?.vehicleNumber && deliveryDocument.vehicleNumber !== '/'
-        ? `车${deliveryIndex + 1}-${filenamePart(deliveryDocument.vehicleNumber, `车${deliveryIndex + 1}`, 24)}`
-        : `车${deliveryIndex + 1}`
-      : null
-
-  return [
-    documentType,
-    filenamePart(serviceCompanyName, '未填抬头'),
-    filenamePart(locationName, locationFallback),
-    ...(vehicleLabel ? [vehicleLabel] : []),
-    filenamePart(date, '未填日期'),
-  ].join('-') + '.pdf'
-}
-
 function readDeliveryIndex(value: unknown): number | null {
   if (value === undefined || value === null || value === '') {
     return null
   }
 
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : -1
+}
+
+function documentExportId(value: unknown) {
+  if (value === undefined) return randomUUID()
+  if (typeof value !== 'string' || !/^[a-zA-Z0-9_-]{16,120}$/.test(value)) throw new HttpError(400, '导出批次标识无效')
+  return value
+}
+
+function documentExportFingerprint(payload: ExportDocumentInput) {
+  return createHash('sha256').update(JSON.stringify({
+    draft: payload.draft,
+    signatureLayers: payload.signatureLayers ?? null,
+    folioSnapshots: payload.folioSnapshots ?? [],
+  })).digest('hex')
+}
+
+function frozenDocumentExportFilename(
+  draft: ExportDocumentInput['draft'],
+  resolved: ReturnType<typeof resolveDocument>,
+  serviceCompanyLabels: Record<string, string>,
+  side: ExportDocumentSide,
+  deliveryDocument?: ResolvedDeliveryDocument,
+  deliveryIndex?: number | null,
+) {
+  const serviceCompanyId = side === 'pickup'
+    ? draft.pickupServiceCompanyId || draft.serviceCompanyId
+    : draft.deliveryServiceCompanyId || draft.serviceCompanyId
+  const serviceCompanyName = serviceCompanyLabels[serviceCompanyId] || (side === 'pickup'
+    ? resolved.pickupDocument.serviceCompanyName
+    : (deliveryDocument ?? resolved.deliveryDocument).serviceCompanyName)
+  const date = side === 'pickup' ? draft.pickupDate : draft.arrivalDate
+  const destinationName = side === 'delivery'
+    ? deliveryDocument?.destinationName || draft.destinationName
+    : draft.destinationName
+  const locationName = side === 'pickup' ? draft.originName : destinationName
+  const vehicleLabel = side === 'delivery' && deliveryIndex !== null && deliveryIndex !== undefined
+    ? deliveryDocument?.vehicleNumber && deliveryDocument.vehicleNumber !== '/'
+      ? `车${deliveryIndex + 1}-${filenamePart(deliveryDocument.vehicleNumber, `车${deliveryIndex + 1}`, 24)}`
+      : `车${deliveryIndex + 1}`
+    : null
+  return [
+    side === 'pickup' ? '提货单' : '送货单',
+    filenamePart(serviceCompanyName, '未填抬头'),
+    filenamePart(locationName, side === 'pickup' ? '未填起点' : '未填终点'),
+    ...(vehicleLabel ? [vehicleLabel] : []),
+    filenamePart(date, '未填日期'),
+  ].join('-') + '.pdf'
 }
 
 export function createApp(repository: Repository, options: CreateAppOptions = {}) {
@@ -426,6 +440,14 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   )
   const renderPdf = options.renderPdf ?? renderDocumentPdf
   const listAssignableUsers = options.listAssignableUsers
+  const folioDocumentSnapshots = createDocumentFolioSnapshotResolver(
+    repository,
+    createFolioDocumentSnapshotClient({
+      baseUrl: options.folioApiBaseUrl,
+      token: options.folioServiceToken,
+      fetcher: options.folioFetch,
+    }),
+  )
 
   app.use('/api', requestTimingMiddleware())
   app.use(express.json({ limit: '12mb' }))
@@ -937,15 +959,31 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     response.status(204).send()
   })
 
-  app.post('/api/document/resolve', (request, response) => {
+  app.post('/api/folio-document-snapshots', async (request, response, next) => {
+    try {
+      const authRequest = request as AuthenticatedRequest
+      const currentUser = requirePermissions(repository, authRequest, ['formdesk.page.draft', 'formdesk.document.resolve'])
+      const body = request.body
+      if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !['draft', 'sources'].includes(key))) {
+        throw new HttpError(400, '共同资料版本请求无效')
+      }
+      const value = body as { draft?: ExportDocumentInput['draft']; sources?: Array<{ sourceTable: string; sourceRecordId: string }> }
+      if (!value.draft || !Array.isArray(value.sources)) throw new HttpError(400, '共同资料版本请求无效')
+      const snapshots = await folioDocumentSnapshots.capture(value.draft, repositoryUserForRequest(currentUser), value.sources)
+      response.json({ snapshots })
+    } catch (error) { next(knownRequestError(error)) }
+  })
+
+  app.post('/api/document/resolve', async (request, response, next) => {
     try {
       const authRequest = request as AuthenticatedRequest
       const currentUser = requirePermissions(repository, authRequest, ['formdesk.page.draft', 'formdesk.document.resolve'])
       const dataAccessUser = repositoryUserForRequest(currentUser)
       const payload = request.body as ExportDocumentInput
+      const snapshots = await folioDocumentSnapshots.resolve(payload.draft, dataAccessUser, payload.folioSnapshots)
       const bootstrap = {
         currentUser,
-        masterData: repository.listMasterData(dataAccessUser),
+        masterData: snapshots.masterData,
         documentDefaults: {
           operatorName: currentUser.name,
           operatorPhone: currentUser.phone,
@@ -960,9 +998,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
           applyAutomaticSigningLayers(bootstrap, payload.draft, payload.signatureLayers),
         ),
       )
-    } catch (error) {
-      throw knownRequestError(error)
-    }
+    } catch (error) { next(knownRequestError(error)) }
   })
 
   app.post('/api/document-export/pdf/:side', async (request, response, next) => {
@@ -977,35 +1013,57 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       const dataAccessUser = repositoryUserForRequest(currentUser)
       const side = sideFromParam(request.params.side)
       const payload = request.body as ExportDocumentInput
-      const bootstrap = {
-        currentUser,
-        masterData: repository.listMasterData(dataAccessUser),
-        documentDefaults: {
-          operatorName: currentUser.name,
-          operatorPhone: currentUser.phone,
-        },
-        signingPresets: repository.listSigningPresets(dataAccessUser),
-      }
+      const exportId = documentExportId(payload.exportId)
+      const fingerprint = documentExportFingerprint(payload)
+      let evidence = repository.getDocumentExportEvidence(exportId)
+      let exportDraft = payload.draft
+      let resolved: ReturnType<typeof resolveDocument>
+      let folioSnapshots: FolioDocumentSnapshotReference[]
+      let signatureLayers = payload.signatureLayers ?? { pickup: [], delivery: [] }
+      let serviceCompanyLabels: Record<string, string>
 
-      if (
-        draftRequiresContract(payload.draft, bootstrap.masterData.products) &&
-        !payload.draft.upstreamContractNumber?.trim()
-      ) {
-        throw new HttpError(400, '该产品制单时必须填写合同编号')
+      if (evidence) {
+        if (evidence.actorUserId !== dataAccessUser.id || evidence.requestFingerprint !== fingerprint) {
+          throw new HttpError(409, '导出批次已用于其它制单内容，请重新导出')
+        }
+        folioDocumentSnapshots.assertCurrentAccess(evidence.draft, dataAccessUser)
+        exportDraft = evidence.draft
+        resolved = evidence.resolved
+        folioSnapshots = evidence.folioSnapshots
+        signatureLayers = evidence.signatureLayers
+        serviceCompanyLabels = evidence.serviceCompanyLabels
+      } else {
+        const snapshots = await folioDocumentSnapshots.resolve(payload.draft, dataAccessUser, payload.folioSnapshots)
+        const bootstrap = {
+          currentUser,
+          masterData: snapshots.masterData,
+          documentDefaults: {
+            operatorName: currentUser.name,
+            operatorPhone: currentUser.phone,
+          },
+          signingPresets: repository.listSigningPresets(dataAccessUser),
+        }
+        if (
+          draftRequiresContract(payload.draft, bootstrap.masterData.products) &&
+          !payload.draft.upstreamContractNumber?.trim()
+        ) {
+          throw new HttpError(400, '该产品制单时必须填写合同编号')
+        }
+        resolved = resolveDocument(
+          bootstrap,
+          payload.draft,
+          applyAutomaticSigningLayers(bootstrap, payload.draft, payload.signatureLayers),
+        )
+        folioSnapshots = snapshots.folioSnapshots
+        serviceCompanyLabels = Object.fromEntries(bootstrap.masterData.serviceCompanies.map(company => [company.id, company.shortName || company.name]))
       }
-
-      const resolved = resolveDocument(
-        bootstrap,
-        payload.draft,
-        applyAutomaticSigningLayers(bootstrap, payload.draft, payload.signatureLayers),
-      )
       const deliveryIndex = side === 'delivery' ? readDeliveryIndex(payload.deliveryIndex) : null
 
       if (deliveryIndex === -1) {
         throw new HttpError(400, '送货单序号不正确')
       }
 
-      const deliveryDocument =
+      let deliveryDocument =
         side === 'delivery' && deliveryIndex !== null
           ? resolved.deliveryDocuments[deliveryIndex]
           : resolved.deliveryDocument
@@ -1014,18 +1072,57 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         throw new HttpError(400, '送货单序号超出范围')
       }
 
-      const renderInput =
+      let renderInput =
         side === 'delivery' && deliveryDocument
           ? { ...resolved, deliveryDocument }
           : resolved
-      const buffer = await renderPdf(renderInput, side)
-      const filename = buildDocumentExportFilename(
-        payload.draft,
-        bootstrap.masterData,
+      let buffer = await renderPdf(renderInput, side)
+
+      if (!evidence) {
+        const stored = repository.createDocumentExportEvidence({
+          exportId,
+          actorUserId: dataAccessUser.id,
+          requestFingerprint: fingerprint,
+          draft: exportDraft,
+          signatureLayers,
+          resolved,
+          folioSnapshots,
+          serviceCompanyLabels,
+          createdAt: new Date().toISOString(),
+        })
+        evidence = stored.evidence
+        if (!stored.created) {
+          if (evidence.actorUserId !== dataAccessUser.id || evidence.requestFingerprint !== fingerprint) {
+            throw new HttpError(409, '导出批次已用于其它制单内容，请重新导出')
+          }
+          exportDraft = evidence.draft
+          resolved = evidence.resolved
+          serviceCompanyLabels = evidence.serviceCompanyLabels
+          deliveryDocument = side === 'delivery' && deliveryIndex !== null
+            ? resolved.deliveryDocuments[deliveryIndex]
+            : resolved.deliveryDocument
+          if (side === 'delivery' && deliveryIndex !== null && !deliveryDocument) throw new HttpError(400, '送货单序号超出范围')
+          renderInput = side === 'delivery' && deliveryDocument ? { ...resolved, deliveryDocument } : resolved
+          buffer = await renderPdf(renderInput, side)
+        }
+      }
+      const filename = frozenDocumentExportFilename(
+        exportDraft,
+        resolved,
+        serviceCompanyLabels,
         side,
         side === 'delivery' ? deliveryDocument : undefined,
         deliveryIndex,
       )
+      repository.recordDocumentExportFile({
+        exportId,
+        side,
+        deliveryIndex,
+        filename,
+        byteLength: buffer.length,
+        sha256: createHash('sha256').update(buffer).digest('hex'),
+        createdAt: new Date().toISOString(),
+      })
 
       response.setHeader('Content-Type', 'application/pdf')
       if (deliveryIndex !== null) {

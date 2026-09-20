@@ -1,3 +1,4 @@
+import { folioReferenceLabel } from '../folioReferenceLabel'
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react"
 import { Archive, Trash2 } from "lucide-react"
 import { DynamicSummary } from "@trada/ui/dynamicSummary"
@@ -249,7 +250,7 @@ function BusinessAnalysisPanel({
               >
                 <span>
                   <strong>{contract.direction === "purchase" ? "采购合同" : "销售合同"} · {contract.contractNumber}</strong>
-                  <small>{labelOfParty(boot.parties, contract.partyId)}</small>
+                  <small>{folioReferenceLabel(contract.revisions.find((item) => item.revisionNumber === contract.currentRevision)?.folioReferences, 'parties', contract.partyId) ?? labelOfParty(boot.parties, contract.partyId)}</small>
                 </span>
                 <Status tone={contract.status === "effective" ? "positive" : contract.status === "draft" ? "warning" : "neutral"}>
                   {contract.status === "effective" ? "已生效" : contract.status === "draft" ? "草稿" : contract.status === "expired" ? "已到期" : contract.status === "archived" ? "已归档" : "已终止"}

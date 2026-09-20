@@ -11,6 +11,7 @@ import {
   assertWarehouseActive,
 } from '../masterData/masterDataService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
+import { captureFolioBusinessSnapshot, folioBusinessSnapshotFields, reselectFolioBusinessSnapshot } from '../masterData/folioBusinessSnapshotService.js'
 import { nonNegativeNumeric12Scale3, positiveNumeric12Scale3, requiredCalendarDate } from '../shared/inputValidation.js'
 import { allocateRoundedProductQuantities, resolveProductQuantity } from '../shared/productQuantity.js'
 import { assertExpectedProductPackaging } from '../shared/productPackaging.js'
@@ -324,6 +325,7 @@ export async function createCustomerPlan(pool: Queryable, userId: string | undef
         userId ?? null,
       ],
     )
+    await captureFolioBusinessSnapshot(client, { sourceTable: 'customer_plans', sourceRecordId: payload.id, actorId: userId, customerId: payload.customerId, productId: payload.productId })
     const splitRows: CustomerPlanSplitRow[] = []
     for (const split of splits) {
       const insertedSplit = await client.query<CustomerPlanSplitRow>(
@@ -342,6 +344,7 @@ export async function createCustomerPlan(pool: Queryable, userId: string | undef
         ],
       )
       splitRows.push(insertedSplit.rows[0])
+      await captureFolioBusinessSnapshot(client, { sourceTable: 'customer_plan_splits', sourceRecordId: split.id, actorId: userId, customerId: payload.customerId, productId: payload.productId, warehouseId: split.warehouseId }, { sourceTable: 'customer_plans', sourceRecordId: payload.id })
     }
 
     const dto = planDto(inserted.rows[0], splitRows)
@@ -419,6 +422,21 @@ export async function updateCustomerPlan(pool: Queryable, userId: string | undef
       ],
     )
 
+    await reselectFolioBusinessSnapshot(client, { sourceTable: 'customer_plans', sourceRecordId: id, actorId: userId, customerId: payload.customerId, productId: payload.productId }, { customerId: current.customer_id, productId: current.product_id })
+    // Source refreshes may omit split IDs. Preserve the same warehouse's
+    // identity and evidence when only quantities or dates change.
+    const usedSplitIds = new Set<string>()
+    for (const split of splits) {
+      const previous = currentSplits.rows.find(row => !usedSplitIds.has(row.id) && row.warehouse_id === split.warehouseId)
+        ?? currentSplits.rows.find(row => !usedSplitIds.has(row.id) && row.id === split.id)
+      if (previous) {
+        split.id = previous.id
+        usedSplitIds.add(previous.id)
+        await reselectFolioBusinessSnapshot(client, { sourceTable: 'customer_plan_splits', sourceRecordId: split.id, actorId: userId, customerId: payload.customerId, productId: payload.productId, warehouseId: split.warehouseId }, { customerId: previous.customer_id, productId: previous.product_id, warehouseId: previous.warehouse_id }, { sourceTable: 'customer_plans', sourceRecordId: id })
+      } else {
+        await captureFolioBusinessSnapshot(client, { sourceTable: 'customer_plan_splits', sourceRecordId: split.id, actorId: userId, customerId: payload.customerId, productId: payload.productId, warehouseId: split.warehouseId }, { sourceTable: 'customer_plans', sourceRecordId: id })
+      }
+    }
     await client.query('delete from customer_plan_splits where plan_id = $1', [id])
     const splitRows: CustomerPlanSplitRow[] = []
     for (const split of splits) {
@@ -529,6 +547,8 @@ export async function listCustomerPlans(
     [...planIds, currentOrderSource],
   )
   const orderedByPlan = new Map(orderedTotals.rows.map((row) => [row.plan_id, toNumber(row.ordered_qty)]))
+  const folioSnapshots = await folioBusinessSnapshotFields(pool, 'customer_plans', planIds)
+  const splitSnapshots = await folioBusinessSnapshotFields(pool, 'customer_plan_splits', splitResult.rows.map((row) => row.id))
   return plans.map((row) => {
     const amplificationPct = options.amplificationOverrides?.get(row.id)
       ?? effectivePlanAmplification(row.id, effectiveAmplifications)
@@ -559,6 +579,7 @@ export async function listCustomerPlans(
     const dto = planDto(row, splits)
     return {
       ...dto,
+      folioSnapshot: folioSnapshots.get(row.id) ?? null,
       splits: dto.splits.map((split, index) => {
         const remaining = derivePlanRemainingWindow({
           planStartDate, planEndDate, today: asOf, horizon: splitHorizons[index],
@@ -570,6 +591,7 @@ export async function listCustomerPlans(
         }, remaining.start, remaining.end) : { splitQtyTon: 0, bufferedQtyTon: 0 }
         return {
           ...split,
+          folioSnapshot: splitSnapshots.get(split.id) ?? null,
           remainingStartDate: remaining?.start ?? null,
           remainingEndDate: remaining?.end ?? null,
           remainingQtyTon: toFixedTon(shares.splitQtyTon),

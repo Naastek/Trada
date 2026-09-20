@@ -13,6 +13,25 @@ export type RicherActor = {
 
 export type PartyRole = 'customer' | 'supplier' | 'carrier'
 export type Currency = 'CNY' | 'USD' | 'HKD' | 'EUR'
+/** Immutable Folio evidence captured by Richer at an explicit selection. */
+export type FolioReferenceSnapshot = {
+  sourceTable: 'customer_groups' | 'own_entities' | 'parties' | 'products'
+  sourceRecordId: string
+  selectedAt: string
+  selectionMode: 'initial' | 'reselect'
+  fields: Record<string, string | null>
+  revisions: Array<{
+    recordId: string
+    kind: string
+    version: number
+    evidenceAt: string
+    source: string
+    metadataCompleteness: 'current' | 'full' | 'legacy-partial'
+    code: string | null
+    availability: 'available' | 'archived' | null
+    fields: Record<string, string | number | string[] | null>
+  }>
+}
 export type Category = { id: string; name: string; status: 'active' | 'inactive' }
 export type OwnEntity = { id: string; name: string; shortName: string | null; taxId: string | null; status: 'active' | 'inactive'; createdAt: string; updatedAt: string }
 export type Product = { id: string; code: string; name: string; categoryId: string; specification: string | null; status: 'active' | 'inactive'; createdAt: string; updatedAt: string }
@@ -88,6 +107,7 @@ export type TradeDeal = {
   currency: Currency | null
   status: 'draft' | 'active' | 'closed'
   currentTermsVersion: number
+  folioReferences?: FolioReferenceSnapshot[]
   terms: DealTerms[]
   createdAt: string
   updatedAt: string
@@ -250,6 +270,7 @@ export type LegalContractRevision = {
   status: LegalContract['status']
   createdByAuthUserId: string
   createdAt: string
+  folioReferences?: FolioReferenceSnapshot[]
 }
 
 export type ContractLink = {
@@ -329,6 +350,7 @@ export type FreightOrder = {
   allocations: FreightAllocation[]
   status: 'allocated'
   createdAt: string
+  folioReferences?: FolioReferenceSnapshot[]
 }
 
 export type SettlementDirection = 'receivable' | 'payable'

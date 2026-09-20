@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { check, date, foreignKey, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core'
+import { boolean, check, date, foreignKey, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core'
 
 const timestamps = {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -369,6 +369,25 @@ export const folioSourceAvailability = pgTable('folio_source_availability', {
   sourceTable: text('source_table').notNull(), sourceId: text('source_id').notNull(), availability: text('availability').notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [primaryKey({ columns: [table.sourceTable, table.sourceId] }), check('chk_folio_source_availability', sql`${table.availability} in ('available', 'archived')`)])
+
+// These rows are Richer historical evidence. They intentionally retain the
+// selected Folio revision payload after the source projection moves on.
+export const folioReferenceSnapshots = pgTable('folio_reference_snapshots', {
+  id: text('id').primaryKey(),
+  ownerType: text('owner_type').notNull(),
+  ownerId: text('owner_id').notNull(),
+  sourceTable: text('source_table').notNull(),
+  sourceRecordId: text('source_record_id').notNull(),
+  selectionMode: text('selection_mode').notNull(),
+  snapshot: jsonb('snapshot').notNull(),
+  isCurrent: boolean('is_current').notNull().default(true),
+  selectedAt: timestamp('selected_at', { withTimezone: true }).notNull(),
+}, (table) => [
+  uniqueIndex('uq_folio_reference_snapshot_owner_source_current').on(table.ownerType, table.ownerId, table.sourceTable, table.sourceRecordId).where(sql`${table.isCurrent}`),
+  index('idx_folio_reference_snapshot_owner').on(table.ownerType, table.ownerId),
+  check('chk_folio_reference_snapshot_owner', sql`${table.ownerType} in ('trade_deal', 'legal_contract_revision', 'freight_order', 'input_draft')`),
+  check('chk_folio_reference_snapshot_mode', sql`${table.selectionMode} in ('initial', 'reselect')`),
+])
 
 export const documentCleanupJobs = pgTable('document_cleanup_jobs', {
   id: text('id').primaryKey(), storageKey: text('storage_key').notNull().unique(), attempts: integer('attempts').notNull().default(0), lastError: text('last_error').notNull().default(''), ...timestamps,

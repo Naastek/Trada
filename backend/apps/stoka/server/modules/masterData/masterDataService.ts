@@ -677,10 +677,15 @@ async function assertSubstitutesShareProductFamily(
   if (substituteProductIds.includes(productId)) {
     badRequest('备选产品不能选择主要产品自身')
   }
+  // A product family constrains substitution only. A product without a
+  // classification remains a valid primary SKU, including when first selected
+  // from Folio; it cannot have substitutes until the local classification is
+  // supplied.
+  if (substituteProductIds.length === 0) return
   const families = await productFamilyMap(pool, [productId, ...substituteProductIds])
   const baseFamily = families.get(productId)
-  if (!baseFamily) {
-    badRequest('产品不存在或已停用')
+  if (!baseFamily?.trim()) {
+    badRequest('请先在 Stoka 产品业务资料中设置产品系列，再配置备选产品')
   }
   const crossFamily = substituteProductIds.filter(
     (substituteProductId) => families.get(substituteProductId) !== baseFamily,
@@ -879,7 +884,10 @@ export async function createWarehouse(pool: Queryable, userId: string | undefine
     warehouseName,
     portName,
     region: String(input.region ?? internalUnpartitionedRegion),
-    warehouseType: warehouseText(input.warehouseType ?? ownedWarehouseType, '仓库类型', 50),
+    // Folio selection may establish a stable warehouse identity before a
+    // Stoka-only warehouse type has been decided. An explicit empty value is
+    // preserved; old callers that omit it retain the historical default.
+    warehouseType: input.warehouseType === '' ? '' : warehouseText(input.warehouseType ?? ownedWarehouseType, '仓库类型', 50),
     status: statusValue(input.status),
   }
   await pool.query(

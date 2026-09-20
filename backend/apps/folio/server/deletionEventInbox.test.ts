@@ -33,8 +33,22 @@ describe('durable deletion evidence inbox', () => {
         expect(rows).toHaveLength(1)
         expect(JSON.parse(String(rows[0].payload_json)).operator.openId).toBe('ou-synthetic')
         expect(rows[0].processed_at).toBeTruthy()
-        expect(db.prepare('select actor_name,occurred_at from folio_deletion_events').get()).toMatchObject({ actor_name: '合成删除人', occurred_at: new Date(deletion.updateTime! * 1000).toISOString() })
+        expect(db.prepare('select actor_name,actor_open_id,event_id,action_index,occurred_at from folio_deletion_events').get()).toMatchObject({ actor_name: '合成删除人', actor_open_id: 'ou-synthetic', event_id: deletion.eventId, action_index: deletion.actionIndex, occurred_at: new Date(deletion.updateTime! * 1000).toISOString() })
       } finally { db.close() }
+    } finally { await inbox.close(); repository.close(); rmSync(directory, { recursive: true }) }
+  })
+  it('keeps verified operator identity when optional name lookup fails', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'folio-event-inbox-'))
+    const path = join(directory, 'folio.sqlite')
+    const repository = createRepository(path)
+    const client = { resolveUserName: vi.fn(async () => { throw new Error('directory unavailable') }) } as unknown as FeishuClient
+    const inbox = createDeletionEventInbox(path, repository, client, config)
+    try {
+      const product = repository.upsertSyncRecord({ kind: 'products', externalId: deletion.recordId, fields: { 产品名称: 'QA 身份保留产品', 品牌: null, 资料状态: '使用中' }, actorAuthUserId: 'qa' })
+      inbox.enqueue(deletion); await inbox.process()
+      const db = new DatabaseSync(path, { readOnly: true })
+      try { expect(db.prepare('select actor_name,actor_open_id,event_id,action_index from folio_deletion_events').get()).toMatchObject({ actor_name: null, actor_open_id: 'ou-synthetic', event_id: deletion.eventId, action_index: deletion.actionIndex }) } finally { db.close() }
+      expect(repository.getRecord('products', product.id).availability).toBe('available')
     } finally { await inbox.close(); repository.close(); rmSync(directory, { recursive: true }) }
   })
   it('does not attach an unknown external deletion to an unrelated record', async () => {

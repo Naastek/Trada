@@ -8,7 +8,7 @@ import type {
   RicherBusinessRepository,
 } from './businessRepository.js'
 import { requireRicherActor, type RicherAuthenticatedRequest } from './auth.js'
-import type { RicherActor, RicherDocument } from './domain.js'
+import type { FolioReferenceSnapshot, RicherActor, RicherDocument } from './domain.js'
 import type { DocumentStorage } from './documentStorage.js'
 import { HttpError } from './httpError.js'
 import type { InputDraftRepository } from './inputDraftRepository.js'
@@ -26,6 +26,7 @@ import {
 } from './inputDrafts.js'
 import { hasRicherPermission } from './permissions.js'
 import { dateString, decimalString, enumValue, integerValue, objectValue, stringArray, stringValue } from './validation.js'
+import { FolioReferenceResolver, mergeFolioReferenceSnapshots, type FolioSourceRequest } from './folioReferenceResolver.js'
 
 const attachmentRoles = ['main_contract', 'quotation', 'addendum', 'order', 'supporting', 'reconciliation_statement'] as const
 const mimeTypes = ['application/pdf', 'image/png', 'image/jpeg'] as const
@@ -156,7 +157,7 @@ function draftInput(body: Record<string, unknown>) {
     targetId: nullableId(body.targetId, 'targetId'),
     schemaVersion,
     baseVersion: stringValue(body.baseVersion, 'baseVersion', { required: false, max: 200 }) ?? null,
-    fields: validateInputDraftFields(body.formKind, body.fields ?? {}),
+    fields: (() => { const fields = validateInputDraftFields(body.formKind, body.fields ?? {}); delete fields.folioReferences; return fields })(),
     idempotencyKey: stringValue(body.idempotencyKey, 'idempotencyKey', { max: 200 })!,
   }
 }
@@ -166,10 +167,54 @@ function updateInput(formKind: InputDraftFormKind, body: Record<string, unknown>
     dealId: nullableId(body.dealId, 'dealId'),
     targetId: nullableId(body.targetId, 'targetId'),
     baseVersion: stringValue(body.baseVersion, 'baseVersion', { required: false, max: 200 }) ?? null,
-    fields: validateInputDraftFields(formKind, body.fields ?? {}),
+    fields: (() => { const fields = validateInputDraftFields(formKind, body.fields ?? {}); delete fields.folioReferences; return fields })(),
     expectedVersion: requestInt(body.expectedVersion, 'expectedVersion'),
     idempotencyKey: stringValue(body.idempotencyKey, 'idempotencyKey', { max: 200 })!,
   }
+}
+
+function storedFolioReferences(fields: Record<string, unknown>) {
+  const value = fields.folioReferences
+  if (typeof value !== 'string' || !value) return undefined
+  try {
+    const parsed: unknown = JSON.parse(value)
+    return Array.isArray(parsed) ? parsed as FolioReferenceSnapshot[] : undefined
+  } catch { throw new HttpError(409, '草稿中的 Folio 版本证据损坏，请重新选择共同资料') }
+}
+
+async function draftFolioSources(repository: RicherBusinessRepository, actor: RicherActor, formKind: InputDraftFormKind, fields: Record<string, unknown>): Promise<FolioSourceRequest[]> {
+  const id = (key: string) => typeof fields[key] === 'string' && fields[key] ? fields[key] as string : undefined
+  if (formKind === 'trade_deal') {
+    const productId = id('productId'); const portfolioId = id('businessPortfolioId')
+    if (!productId || !portfolioId) return []
+    const portfolio = (await repository.listBusinessPortfolios(actor)).find(row => row.id === portfolioId)
+    if (!portfolio) throw new HttpError(409, '草稿选择的业务组已不存在')
+    return [{ sourceTable: 'products', sourceRecordId: productId }, { sourceTable: 'customer_groups', sourceRecordId: portfolio.customerGroupId }, ...(id('customerPartyId') ? [{ sourceTable: 'parties' as const, sourceRecordId: id('customerPartyId')! }] : [])]
+  }
+  if (formKind === 'legal_contract') {
+    const productIds = Array.isArray(fields.productIds) ? fields.productIds.filter((value): value is string => typeof value === 'string' && Boolean(value)) : []
+    return [
+      ...(id('ownEntityId') ? [{ sourceTable: 'own_entities' as const, sourceRecordId: id('ownEntityId')! }] : []),
+      ...(id('partyId') ?? id('contractPartyId') ? [{ sourceTable: 'parties' as const, sourceRecordId: (id('partyId') ?? id('contractPartyId'))! }] : []),
+      ...productIds.map(sourceRecordId => ({ sourceTable: 'products' as const, sourceRecordId })),
+    ]
+  }
+  if (formKind === 'freight' && id('carrierPartyId')) return [{ sourceTable: 'parties', sourceRecordId: id('carrierPartyId')! }]
+  return []
+}
+
+async function freezeDraftFolioReferences(resolver: FolioReferenceResolver | undefined, repository: RicherBusinessRepository, actor: RicherActor, formKind: InputDraftFormKind, fields: Record<string, unknown>, previous?: Record<string, unknown>) {
+  const prior = previous ? storedFolioReferences(previous) : undefined
+  const sources = await draftFolioSources(repository, actor, formKind, fields)
+  if (!sources.length || !resolver) return prior
+  const sourceKey = (items: FolioSourceRequest[]) => items.map(item => `${item.sourceTable}:${item.sourceRecordId}`).sort().join('|')
+  const priorKey = prior?.map(item => `${item.sourceTable}:${item.sourceRecordId}`).sort().join('|')
+  if (prior && priorKey === sourceKey(sources)) return prior
+  if (previous && !prior) {
+    const previousSources = await draftFolioSources(repository, actor, formKind, previous)
+    if (sourceKey(previousSources) === sourceKey(sources)) return undefined
+  }
+  return mergeFolioReferenceSnapshots(resolver, prior, sources, prior ? 'reselect' : 'initial', previous ? await draftFolioSources(repository, actor, formKind, previous) : [])
 }
 
 function attachmentBindings(value: unknown): AttachmentBinding[] {
@@ -337,6 +382,7 @@ async function executeSubmit(
   if (!actionsByKind[draft.formKind].includes(action)) throw new HttpError(400, 'action 与草稿类型不匹配')
   await assertSubmissionBaseVersion(action, draft, repository, actor)
   const body = fieldBody(draft)
+  const folioReferences = storedFolioReferences(body)
   const selected = selectedAttachments(attachments, bindings)
   const primary = selected.filter(item => item.usage === 'primary_evidence')
   if (primary.length > 1) throw new HttpError(400, '一个提交动作只能指定一份主凭证')
@@ -352,14 +398,14 @@ async function executeSubmit(
   if (action === 'create_trade_deal') {
     const result = await repository.createDeal({
       productId: stringValue(body.productId, 'productId', { max: 120 })!, businessPortfolioId: stringValue(body.businessPortfolioId, 'businessPortfolioId', { max: 120 })!,
-      customerGroupId: optionalText(body, 'customerGroupId', 120), customerPartyId: optionalText(body, 'customerPartyId', 120), ownerAuthUserId: optionalText(body, 'ownerAuthUserId', 120),
+      customerGroupId: optionalText(body, 'customerGroupId', 120), customerPartyId: optionalText(body, 'customerPartyId', 120), ownerAuthUserId: optionalText(body, 'ownerAuthUserId', 120), folioReferences,
     }, actor)
     resourceType = 'trade_deal'; resourceId = result.id; documentTarget = { linkedType: 'trade_deal', linkedId: result.id }
   } else if (action === 'update_trade_deal') {
     if (!draft.targetId) throw new HttpError(400, '编辑业务草稿缺少 targetId')
     const result = await repository.updateDeal(draft.targetId, {
       productId: optionalText(body, 'productId', 120), businessPortfolioId: optionalText(body, 'businessPortfolioId', 120), customerGroupId: optionalText(body, 'customerGroupId', 120),
-      customerPartyId: optionalText(body, 'customerPartyId', 120), ownerAuthUserId: optionalText(body, 'ownerAuthUserId', 120),
+      customerPartyId: optionalText(body, 'customerPartyId', 120), ownerAuthUserId: optionalText(body, 'ownerAuthUserId', 120), folioReferences,
     }, actor)
     resourceType = 'trade_deal'; resourceId = result.id; documentTarget = { linkedType: 'trade_deal', linkedId: result.id }
   } else if (action === 'create_legal_contract') {
@@ -367,7 +413,7 @@ async function executeSubmit(
       ...requiredContractCommercial(body), dealId: draft.dealId ?? stringValue(body.dealId, 'dealId', { max: 120 })!,
       productIds: optionalStringArray(body, 'productIds'), direction: enumValue(body.direction ?? body.contractDirection, 'direction', ['purchase', 'sale'] as const),
       contractStructure: enumValue(body.contractStructure, 'contractStructure', ['complete', 'framework'] as const),
-      contractNumber: stringValue(body.contractNumber, 'contractNumber', { max: 120 })!, signedDate: optionalDate(body, 'signedDate'), effectiveDate: optionalDate(body, 'effectiveDate'), expiryDate: optionalDate(body, 'expiryDate'),
+      contractNumber: stringValue(body.contractNumber, 'contractNumber', { max: 120 })!, signedDate: optionalDate(body, 'signedDate'), effectiveDate: optionalDate(body, 'effectiveDate'), expiryDate: optionalDate(body, 'expiryDate'), folioReferences,
     }
     const result = await repository.createLegalContract(input, actor)
     resourceType = 'legal_contract'; resourceId = result.id; documentTarget = { linkedType: 'legal_contract', linkedId: result.id }
@@ -384,8 +430,8 @@ async function executeSubmit(
       if (primary[0]?.attachment.role !== 'main_contract') throw new HttpError(400, '合同主件替换必须选择一份新版合同主件')
     }
     const result = action === 'update_legal_contract'
-      ? await repository.updateDraftLegalContract(draft.targetId, { ...requiredContractCommercial(body), productIds: optionalStringArray(body, 'productIds'), contractNumber, signedDate: optionalDate(body, 'signedDate'), effectiveDate: optionalDate(body, 'effectiveDate'), expiryDate: optionalDate(body, 'expiryDate') }, actor)
-      : await repository.reviseLegalContract(draft.targetId, { ...revisionContractCommercial(body), productIds: optionalStringArray(body, 'productIds'), amendmentType: enumValue(body.amendmentType, 'amendmentType', ['administrative', 'content_update', 'renewal', 'termination'] as const), changeReason: stringValue(body.changeReason, 'changeReason', { max: 500 })!, contractNumber, signedDate: optionalDate(body, 'signedDate'), effectiveDate: optionalDate(body, 'effectiveDate'), expiryDate: optionalDate(body, 'expiryDate') }, actor, primary[0] ? revisionDocument(primary[0].attachment) : undefined)
+      ? await repository.updateDraftLegalContract(draft.targetId, { ...requiredContractCommercial(body), productIds: optionalStringArray(body, 'productIds'), contractNumber, signedDate: optionalDate(body, 'signedDate'), effectiveDate: optionalDate(body, 'effectiveDate'), expiryDate: optionalDate(body, 'expiryDate'), folioReferences }, actor)
+      : await repository.reviseLegalContract(draft.targetId, { ...revisionContractCommercial(body), productIds: optionalStringArray(body, 'productIds'), amendmentType: enumValue(body.amendmentType, 'amendmentType', ['administrative', 'content_update', 'renewal', 'termination'] as const), changeReason: stringValue(body.changeReason, 'changeReason', { max: 500 })!, contractNumber, signedDate: optionalDate(body, 'signedDate'), effectiveDate: optionalDate(body, 'effectiveDate'), expiryDate: optionalDate(body, 'expiryDate'), folioReferences }, actor, primary[0] ? revisionDocument(primary[0].attachment) : undefined)
     resourceType = 'legal_contract'; resourceId = result.id; documentTarget = { linkedType: 'legal_contract', linkedId: result.id }
   } else if (action === 'create_execution_basis' || action === 'update_execution_basis') {
     if (!evidence && action === 'create_execution_basis') throw new HttpError(400, '新增执行依据必须选择一份主凭证')
@@ -405,7 +451,7 @@ async function executeSubmit(
   } else if (action === 'create_freight') {
     const result = await repository.createFreight({
       carrierPartyId: stringValue(body.carrierPartyId, 'carrierPartyId', { max: 120 })!, reference: stringValue(body.reference, 'reference', { max: 120 })!,
-      amount: decimalString(body.amount, 'amount', 2, { positive: true }), borneBy: body.borneBy === undefined || body.borneBy === '' ? undefined : enumValue(body.borneBy, 'borneBy', ['company', 'supplier', 'customer'] as const),
+      amount: decimalString(body.amount, 'amount', 2, { positive: true }), borneBy: body.borneBy === undefined || body.borneBy === '' ? undefined : enumValue(body.borneBy, 'borneBy', ['company', 'supplier', 'customer'] as const), folioReferences,
       executionIds: stringArray(body.executionIds ?? body.selectedExecutionIds, 'executionIds'), idempotencyKey,
     }, actor)
     resourceType = 'freight_order'; resourceId = result.id
@@ -465,6 +511,7 @@ export function createInputDraftRouter(options: {
   businessRepository: RicherBusinessRepository
   documentStorage: DocumentStorage
   createBusinessRepositoryForTransaction?: (client: PoolClient) => RicherBusinessRepository
+  folioReferences?: FolioReferenceResolver
 }) {
   const router = express.Router()
 
@@ -505,8 +552,11 @@ export function createInputDraftRouter(options: {
 
   router.post('/input-drafts', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request); const body = objectValue(request.body); const input = draftInput(body)
+    const requestFingerprint = inputDraftFingerprint(input)
+    const folioReferences = await freezeDraftFolioReferences(options.folioReferences, options.businessRepository, actor, input.formKind, input.fields)
+    if (folioReferences) input.fields.folioReferences = JSON.stringify(folioReferences)
     await assertDraftContext(options.businessRepository, actor, input)
-    const result = await options.repository.create({ ...input, requestFingerprint: inputDraftFingerprint(input) }, actor.authUserId)
+    const result = await options.repository.create({ ...input, requestFingerprint }, actor.authUserId)
     response.status(result.replayed ? 200 : 201).json({ draft: publicInputDraft(result.draft), replayed: result.replayed })
   })
 
@@ -516,8 +566,11 @@ export function createInputDraftRouter(options: {
     if (!existing) throw new HttpError(404, '草稿不存在或无权访问')
     await assertDraftContext(options.businessRepository, actor, existing)
     const input = updateInput(existing.formKind, objectValue(request.body))
+    const requestFingerprint = inputDraftFingerprint(input)
+    const folioReferences = await freezeDraftFolioReferences(options.folioReferences, options.businessRepository, actor, existing.formKind, input.fields, existing.fields)
+    if (folioReferences) input.fields.folioReferences = JSON.stringify(folioReferences)
     await assertDraftContext(options.businessRepository, actor, { ...existing, ...input })
-    const result = await options.repository.update(id, { ...input, requestFingerprint: inputDraftFingerprint(input) }, actor.authUserId)
+    const result = await options.repository.update(id, { ...input, requestFingerprint }, actor.authUserId)
     response.json({ draft: publicInputDraft(result.draft), replayed: result.replayed })
   })
 

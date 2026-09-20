@@ -346,6 +346,21 @@ export const customerPlanSplitTemplates = pgTable('customer_plan_split_templates
   ...timestamps,
 })
 
+/** Immutable Stoka-owned evidence of the common-data revision used by a saved
+ * business fact.  It deliberately does not point back to mutable master rows. */
+export const folioBusinessSnapshots = pgTable('folio_business_snapshots', {
+  id: text('id').primaryKey(),
+  sourceTable: text('source_table').notNull(),
+  sourceRecordId: text('source_record_id').notNull(),
+  references: jsonb('references').notNull(),
+  fields: jsonb('fields').notNull(),
+  capturedBy: text('captured_by').references(() => users.id),
+  capturedAt: timestamp('captured_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex('uq_folio_business_snapshots_source').on(table.sourceTable, table.sourceRecordId),
+  index('idx_folio_business_snapshots_source').on(table.sourceTable, table.sourceRecordId),
+])
+
 export const folioSourceAvailability = pgTable('folio_source_availability', {
   sourceTable: text('source_table').notNull(), sourceId: text('source_id').notNull(), availability: text('availability').notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

@@ -20,6 +20,7 @@ import type {
   ExecutionBasis,
   ExecutionBasisPurpose,
   ExecutionBasisSourceType,
+  FolioReferenceSnapshot,
   FreightOrder,
   LegalContract,
   OtherCostItem,
@@ -65,8 +66,10 @@ export type CreateTradeDealInput = {
   customerGroupId?: string
   customerPartyId?: string
   ownerAuthUserId?: string
+  /** Server-resolved Folio evidence; public request parsers never accept it. */
+  folioReferences?: FolioReferenceSnapshot[]
 }
-export type UpdateTradeDealInput = { businessPortfolioId?: string; customerGroupId?: string; customerPartyId?: string; productId?: string; ownerAuthUserId?: string }
+export type UpdateTradeDealInput = { businessPortfolioId?: string; customerGroupId?: string; customerPartyId?: string; productId?: string; ownerAuthUserId?: string; folioReferences?: FolioReferenceSnapshot[] }
 export type CreateExecutionInput = { dealId: string; purchaseContractId?: string; saleContractId?: string; purchaseExecutionBasisId?: string; saleExecutionBasisId?: string; executionDate: string; quantity: string; reference?: string; idempotencyKey: string }
 export type CreateContractLinkInput = { purchaseContractId: string; saleContractId: string }
 export type CreateOtherCostInput = {
@@ -91,6 +94,7 @@ export type CreateFreightInput = {
   borneBy?: 'company' | 'supplier' | 'customer'
   executionIds: string[]
   idempotencyKey: string
+  folioReferences?: FolioReferenceSnapshot[]
 }
 export type CreateSettlementPeriodInput = { dealId: string; contractId: string; direction: SettlementDirection; periodStart: string; periodEnd: string }
 export type ConfirmSettlementInput = { idempotencyKey: string; lines?: Array<{ executionId: string; confirmedAmount: string }> }
@@ -112,9 +116,9 @@ export type ContractCommercialInput = {
   executionEndDate?: string
   directCosts?: Array<{ label: string; amount: string }>
 }
-export type CreateLegalContractInput = ContractCommercialInput & { dealId: string; productIds?: string[]; direction: 'purchase' | 'sale'; contractStructure: LegalContract['contractStructure']; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string }
-export type UpdateDraftLegalContractInput = ContractCommercialInput & { productIds?: string[]; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string }
-export type ReviseLegalContractInput = Partial<ContractCommercialInput> & { productIds?: string[]; amendmentType: Exclude<ContractAmendmentType, 'initial'>; changeReason: string; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string }
+export type CreateLegalContractInput = ContractCommercialInput & { dealId: string; productIds?: string[]; direction: 'purchase' | 'sale'; contractStructure: LegalContract['contractStructure']; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string; folioReferences?: FolioReferenceSnapshot[] }
+export type UpdateDraftLegalContractInput = ContractCommercialInput & { productIds?: string[]; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string; folioReferences?: FolioReferenceSnapshot[] }
+export type ReviseLegalContractInput = Partial<ContractCommercialInput> & { productIds?: string[]; amendmentType: Exclude<ContractAmendmentType, 'initial'>; changeReason: string; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string; folioReferences?: FolioReferenceSnapshot[] }
 export type ContractMainDocumentInput = { fileName: string; mimeType: string; byteSize: number; sha256: string; storageKey: string; documentKind?: 'main_contract' | 'quotation' | 'addendum' }
 export type ContractEvidenceDocumentInput = { fileName: string; mimeType: string; byteSize: number; sha256: string; storageKey: string; documentKind: 'main_contract' | 'quotation' | 'addendum' | 'order' | 'supporting' }
 export type ExecutionBasisInput = {
@@ -862,8 +866,16 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     this.auditEvent('customer_title.deleted', 'customer_title', id, actor)
   }
 
-  async listDeals(actor: RicherActor) { return [...this.deals.values()].filter((deal) => this.visibleDeal(deal, actor)) }
-  async getDeal(id: string, actor: RicherActor) { const deal = this.deals.get(id); return deal && this.visibleDeal(deal, actor) ? deal : null }
+  private presentDeal(deal: TradeDeal): TradeDeal {
+    if (!deal.folioReferences?.length) return deal
+    const name = (table: FolioReferenceSnapshot['sourceTable'], id: string | null, fallback: string | null) => {
+      const reference = deal.folioReferences?.find(item => item.sourceTable === table && item.sourceRecordId === id)
+      return reference ? reference.fields.name?.trim() || '当时名称未记录' : fallback
+    }
+    return { ...deal, productName: name('products', deal.productId, deal.productName), customerGroupName: name('customer_groups', deal.customerGroupId, deal.customerGroupName), customerName: name('parties', deal.customerPartyId, deal.customerName) }
+  }
+  async listDeals(actor: RicherActor) { return [...this.deals.values()].filter((deal) => this.visibleDeal(deal, actor)).map(deal => this.presentDeal(deal)) }
+  async getDeal(id: string, actor: RicherActor) { const deal = this.deals.get(id); return deal && this.visibleDeal(deal, actor) ? this.presentDeal(deal) : null }
 
   async createDeal(input: CreateTradeDealInput, actor: RicherActor) {
     const legacyCustomer = input.customerPartyId ? this.requiredPartyRole(input.customerPartyId, 'customer') : undefined
@@ -882,15 +894,15 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     const ownerAuthUserId = actor.role === 'sales' ? actor.authUserId : cleanText(input.ownerAuthUserId ?? actor.authUserId, '负责人')
     const now = new Date().toISOString()
     const deal: TradeDeal = {
-      id: randomUUID(), code, productId: product.id, productName: product.name, category: category.name, customerGroupId: customerGroup.id, customerGroupName: customerGroup.name, customerPartyId: null, customerName: null, ownerAuthUserId,
+      id: randomUUID(), code, productId: product.id, productName: product.name, category: category.name, customerGroupId: customerGroup.id, customerGroupName: customerGroup.name, customerPartyId: input.customerPartyId ?? null, customerName: input.customerPartyId ? this.parties.get(input.customerPartyId)?.name ?? null : null, ownerAuthUserId,
       businessPortfolioId: portfolio.id, businessPortfolioName: portfolio.name,
       committedQuantity: null, executionStartDate: null, executionEndDate: null,
-      currency: null, status: 'active', currentTermsVersion: 0, terms: [],
+      currency: null, status: 'active', currentTermsVersion: 0, ...(input.folioReferences?.length ? { folioReferences: structuredClone(input.folioReferences) } : {}), terms: [],
       createdAt: now, updatedAt: now,
     }
     this.deals.set(deal.id, deal)
     this.auditEvent('trade_deal.created', 'trade_deal', deal.id, actor)
-    return deal
+    return this.presentDeal(deal)
   }
 
   async updateDeal(id: string, input: UpdateTradeDealInput, actor: RicherActor) {
@@ -903,6 +915,8 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     let ownerAuthUserId = deal.ownerAuthUserId
     let productId = deal.productId
     let productName = deal.productName
+    let customerPartyId = deal.customerPartyId
+    let customerName = deal.customerName
     let category = deal.category
     if (input.businessPortfolioId !== undefined) {
       const portfolio = this.businessPortfolios.get(cleanText(input.businessPortfolioId, '业务组', 120))
@@ -946,9 +960,10 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
       productName = product.name
       category = productCategory.name
     }
-    Object.assign(deal, { customerGroupId, customerGroupName, businessPortfolioId, businessPortfolioName, ownerAuthUserId, productId, productName, category, updatedAt: new Date().toISOString() })
+    if (input.customerPartyId !== undefined) { customerPartyId = input.customerPartyId; customerName = customerPartyId ? this.parties.get(customerPartyId)?.name ?? null : null }
+    Object.assign(deal, { customerGroupId, customerGroupName, businessPortfolioId, businessPortfolioName, customerPartyId, customerName, ownerAuthUserId, productId, productName, category, ...(input.folioReferences !== undefined ? { folioReferences: structuredClone(input.folioReferences) } : {}), updatedAt: new Date().toISOString() })
     this.auditEvent('trade_deal.updated', 'trade_deal', deal.id, actor)
-    return deal
+    return this.presentDeal(deal)
   }
 
   async deleteDeal(id: string, actor: RicherActor) {
@@ -1188,7 +1203,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     if (executions.some((execution) => this.isExecutionLocked(execution))) throw new HttpError(409, '已确认结算期间禁止新增运费分摊')
     const shares = allocateMoneyByWeights(total, executions.map((execution) => ({ key: execution.id, weight: DecimalValue.parse(execution.quantity) })))
     const allocations = executions.map((execution) => ({ id: randomUUID(), executionId: execution.id, amount: shares.get(execution.id)!, basis: 'quantity' as const }))
-    const order: FreightOrder = { id: randomUUID(), carrierPartyId: input.carrierPartyId, reference: cleanText(input.reference, '运费单号', 120), amount: total.toString(2), borneBy: input.borneBy ?? 'company', allocations, status: 'allocated', createdAt: new Date().toISOString() }
+    const order: FreightOrder = { id: randomUUID(), carrierPartyId: input.carrierPartyId, reference: cleanText(input.reference, '运费单号', 120), amount: total.toString(2), borneBy: input.borneBy ?? 'company', allocations, status: 'allocated', createdAt: new Date().toISOString(), ...(input.folioReferences?.length ? { folioReferences: structuredClone(input.folioReferences) } : {}) }
     this.freight.set(order.id, order)
     if (order.borneBy === 'company') {
       for (const execution of executions) this.refreshSnapshot(execution)
@@ -1370,7 +1385,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     if (contractStructure === 'complete' && !completeCommercialTerms) throw new HttpError(400, '完整合同必须填写完整商业条款；如需后补报价或协议，请选择框架合同')
     const productIds = this.contractProductIds(input.productIds, deal)
     const now = new Date().toISOString(); const id = randomUUID(); const signedDate = input.signedDate ? dateValue(input.signedDate, '签署日期') : null
-    const revision = { id: randomUUID(), contractId: id, productIds, revisionNumber: 1, amendmentType: 'initial' as const, changeReason: '初始版本', contractNumber, ...commercial, signedDate, effectiveDate, expiryDate, status: 'draft' as const, createdByAuthUserId: actor.authUserId, createdAt: now }
+    const revision = { id: randomUUID(), contractId: id, productIds, revisionNumber: 1, amendmentType: 'initial' as const, changeReason: '初始版本', contractNumber, ...commercial, signedDate, effectiveDate, expiryDate, status: 'draft' as const, createdByAuthUserId: actor.authUserId, createdAt: now, ...(input.folioReferences?.length ? { folioReferences: structuredClone(input.folioReferences) } : {}) }
     const contract: LegalContract = { id, dealId: deal.id, productIds, direction: input.direction, contractStructure, ...commercial, contractNumber, signedDate, effectiveDate, expiryDate, status: 'draft', currentRevision: 1, revisions: [revision], createdAt: now, updatedAt: now }
     this.legalContracts.set(contract.id, contract); this.auditEvent('legal_contract.created', 'legal_contract', contract.id, actor); return this.legalContractView(contract)
   }
@@ -1398,7 +1413,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     const now = new Date().toISOString()
     Object.assign(contract, commercial, { productIds, contractNumber, signedDate, effectiveDate, expiryDate, updatedAt: now })
     const revision = contract.revisions.find((row) => row.revisionNumber === contract.currentRevision) ?? contract.revisions.at(-1)!
-    Object.assign(revision, commercial, { productIds, contractNumber, signedDate, effectiveDate, expiryDate, status: 'draft' as const })
+    Object.assign(revision, commercial, { productIds, contractNumber, signedDate, effectiveDate, expiryDate, status: 'draft' as const, ...(input.folioReferences !== undefined ? { folioReferences: structuredClone(input.folioReferences) } : {}) })
     this.auditEvent('legal_contract.draft_updated', 'legal_contract', id, actor)
     return this.legalContractView(contract)
   }
@@ -1428,7 +1443,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     const status = input.amendmentType === 'termination' ? 'terminated' : contract.status; const now = new Date().toISOString(); const revisionNumber = contract.currentRevision + 1
     const currentMain = [...this.documents.values()].find((document) => document.linkedType === 'legal_contract' && document.linkedId === id && document.documentKind === 'main_contract' && document.isCurrent)
     const revisionId = randomUUID()
-    contract.revisions.push({ id: revisionId, contractId: id, productIds, revisionNumber, amendmentType: input.amendmentType, changeReason, contractNumber, ...commercial, signedDate, effectiveDate, expiryDate, status, createdByAuthUserId: actor.authUserId, createdAt: now })
+    contract.revisions.push({ id: revisionId, contractId: id, productIds, revisionNumber, amendmentType: input.amendmentType, changeReason, contractNumber, ...commercial, signedDate, effectiveDate, expiryDate, status, createdByAuthUserId: actor.authUserId, createdAt: now, ...(input.folioReferences?.length ? { folioReferences: structuredClone(input.folioReferences) } : {}) })
     Object.assign(contract, { ...commercial, productIds, contractNumber, signedDate, effectiveDate, expiryDate, status, currentRevision: revisionNumber, updatedAt: now })
     if (documentInput) {
       const documentKind = documentInput.documentKind ?? 'main_contract'

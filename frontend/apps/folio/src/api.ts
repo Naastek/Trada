@@ -14,6 +14,20 @@ export type SyncState = { deletionEvents?: { configured: boolean; encrypted: boo
 export type ProjectionConflict = { sourceSystem: 'formdesk' | 'stoka' | 'richer'; sourceTable: string; sourceRecordId: string; fieldName: string; expected: string | null; current: string | null; desired: string | null; reason: string; version: number; baselineVersion: number; recordId: string; recordKind: string; recordVersion: number; createdAt: string }
 export type ProjectionStatus = { configured: boolean; running: boolean; lastRun: { id: string; status: string; error: string | null; createdAt: string; finishedAt: string | null } | null; conflicts: ProjectionConflict[] }
 export type Bootstrap = { actor: Actor; catalogs: Catalog[]; records: FolioRecord[]; sync: SyncState }
+export type RecordRevision = { recordId: string; code?: string | null; availability?: 'available' | 'archived'; version: number; fields: Record<string, unknown>; externalId: string | null; source: string; actorAuthUserId: string; createdAt: string }
+export type HistoryChange = {
+  id: string
+  record: { id: string; kind: string; code: string | null; label: string }
+  version?: number
+  action: 'created' | 'updated' | 'synced_from_feishu' | 'deleted' | 'restored' | 'conflict_resolved'
+  origin: { system: 'folio' | 'feishu' | 'application' | 'system'; app?: string }
+  actor: { authUserId?: string; externalUserId?: { openId?: string; userId?: string; unionId?: string }; displayName: string | null }
+  occurredAt: string | null
+  detectedAt: string
+  fieldChanges: Array<{ field: string; label: string; before: unknown; after: unknown; beforeKnown: boolean; afterKnown: boolean }>
+  evidence: { kind: 'event' | 'snapshot' | 'resolution' | 'local'; eventId?: string; actionIndex?: number; exactFieldEvidence: boolean; note?: string }
+}
+export type RecordHistory = { changes?: HistoryChange[]; revisions: RecordRevision[]; nextCursor?: string }
 
 export class ApiError extends Error { constructor(message: string, readonly status: number) { super(message) } }
 export const FOLIO_SESSION_EXPIRED_EVENT = 'folio:session-expired'
@@ -33,6 +47,8 @@ async function request<T>(path: string, init: RequestInit = {}) {
   return response.status === 204 ? undefined as T : response.json() as Promise<T>
 }
 
+export { request as folioRequest }
+
 export const folioApi = {
   bootstrap: () => request<Bootstrap>('/bootstrap'),
   source: (app: string, table: string, id: string, kind?: string | null) => request<{ record: FolioRecord; managedFields: string[] }>(`/source?${new URLSearchParams({ app, table, id, ...(kind ? { kind } : {}) })}`),
@@ -45,7 +61,9 @@ export const folioApi = {
   resolveProjectionConflict: (conflict: ProjectionConflict, choice: 'folio' | 'source') => request<{ result: { recordId: string; recordVersion: number; choice: 'folio' | 'source' } }>('/projection/conflicts/resolve', { method: 'POST', body: JSON.stringify({ sourceSystem: conflict.sourceSystem, sourceTable: conflict.sourceTable, sourceRecordId: conflict.sourceRecordId, fieldName: conflict.fieldName, version: conflict.version, baselineVersion: conflict.baselineVersion, recordVersion: conflict.recordVersion, choice }) }),
   runSync: () => request<SyncState>('/sync/run', { method: 'POST' }),
   archiveMissing: (id: string, version: number) => request<{ record: FolioRecord; projection?: { status: string; errors: number; conflicts: number } }>(`/sync/missing/${encodeURIComponent(id)}/archive`, { method: 'POST', body: JSON.stringify({ version }) }),
-  history: (kind: string, id: string) => request<{ revisions: Array<{ recordId: string; version: number; fields: Record<string, unknown>; externalId: string | null; source: string; actorAuthUserId: string; createdAt: string }> }>(`/records/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/history`),
+  taskCounts: () => request<{ counts: { pending: number; unread: number } }>('/tasks/counts'),
+  allHistory: (filters: Record<string, string>) => request<{ changes: HistoryChange[]; nextCursor?: string }>(`/history?${new URLSearchParams(Object.entries(filters).filter(([, value]) => value))}`),
+  history: (kind: string, id: string, cursor?: string) => request<RecordHistory>(`/records/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/history${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`),
   deletionNotices: (signal?: AbortSignal) => request<{ notices: DeletionNotice[]; canRestore: boolean }>('/deletion-notices?app=folio', { signal }),
   acknowledgeDeletionNotice: (id: string) => request<void>(`/deletion-notices/${encodeURIComponent(id)}/read?app=folio`, { method: 'POST', body: JSON.stringify({}) }),
   restoreDeletion: (id: string, version: number) => request<void>(`/deletions/${encodeURIComponent(id)}/restore`, { method: 'POST', body: JSON.stringify({ version }) }),

@@ -106,6 +106,8 @@ stoka_lock_heartbeat_seconds="${TRADA_DEPLOY_DB_LOCK_HEARTBEAT_SECONDS:-10}"
 deployment_backups_root="$deploy_root/backups"
 deployment_backup_stage="$deployment_backups_root/.stage-$release_id"
 deployment_backup_root="$deployment_backups_root/$release_id"
+quiesced_backup_stage="$deployment_backups_root/.stage-$release_id-quiesced"
+quiesced_backup_root="$deployment_backups_root/$release_id-quiesced"
 stoka_retirement_pending="$deploy_root/stoka-retirement-pending.json"
 stoka_retirement_backups_root="$deploy_root/stoka-retirement-backups"
 stoka_retirement_backup_stage="$stoka_retirement_backups_root/.stage-$release_id"
@@ -150,6 +152,7 @@ stoka_stable_image="$stoka_project-app:latest"
 stoka_rollback_image="trada-stoka-rollback:$release_id"
 stoka_stable_tag_mutated=0
 stoka_container_switch_attempted=0
+stoka_app_stopped=0
 stoka_rollback_tag_created=0
 previous_active_release="$remote_root"
 previous_current_link_present=0
@@ -756,7 +759,7 @@ restore_stoka_container() {
     [[ -n "$previous_stoka_image" ]] || return 1
     sudo docker image tag "$previous_stoka_image" "$stoka_stable_image" || return 1
   fi
-  [[ "$stoka_container_switch_attempted" == 1 || "$stoka_retirement_app_stopped" == 1 ]] || return 0
+  [[ "$stoka_container_switch_attempted" == 1 || "$stoka_app_stopped" == 1 || "$stoka_retirement_app_stopped" == 1 ]] || return 0
   sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" \
     --env-file "$stoka_env_file" \
     -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" \
@@ -1099,7 +1102,7 @@ cleanup_failed_release() {
     sudo rm -rf -- "$path" || cleanup_status=1
   done
   [[ -z "${systemd_unit_stage_dir:-}" ]] || sudo rm -rf -- "$systemd_unit_stage_dir" || cleanup_status=1
-  rm -rf -- "$deployment_backup_stage" || cleanup_status=1
+  rm -rf -- "$deployment_backup_stage" "$quiesced_backup_stage" || cleanup_status=1
   [[ "$expenses_storage_dir_created" == 1 ]] && sudo rmdir -- "$expenses_storage_dir" 2>/dev/null || true
   [[ "$expenses_data_dir_created" == 1 ]] && sudo rmdir -- "$expenses_data_dir" 2>/dev/null || true
   [[ "$calculator_data_dir_created" == 1 ]] && sudo rmdir -- "$calculator_data_dir" 2>/dev/null || true
@@ -1511,6 +1514,71 @@ create_richer_deployment_backup() {
     echo 'Verified Richer deployment backup manifest is missing.' >&2
     return 1
   }
+}
+
+create_quiesced_deployment_backup() {
+  local folio_backup_created=1
+  local selected_apps=(formdesk stoka)
+  local manifest_args
+  [[ ! -e "$quiesced_backup_root" && ! -L "$quiesced_backup_root" ]] || {
+    echo "Quiesced deployment backup already exists: $quiesced_backup_root" >&2
+    return 1
+  }
+  rm -rf -- "$quiesced_backup_stage"
+  install -d -m 700 -- "$deployment_backups_root" "$quiesced_backup_stage"
+
+  node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" sqlite \
+    --source "$formdesk_sqlite_path" \
+    --destination "$quiesced_backup_stage/formdesk.sqlite" \
+    --database-identity formdesk \
+    --required-table users
+  if [[ -e "$folio_sqlite_path" ]]; then
+    node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" sqlite \
+      --source "$folio_sqlite_path" \
+      --destination "$quiesced_backup_stage/folio.sqlite" \
+      --database-identity folio \
+      --required-table folio_records
+    selected_apps+=(folio)
+  else
+    folio_backup_created=0
+  fi
+
+  if ! (
+    umask 077
+    sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" \
+      --env-file "$stoka_env_file" \
+      -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" \
+      exec -T -e "PGAPPNAME=trada-quiesced-backup-$release_id" postgres pg_dump \
+      --format=p --clean --if-exists --no-owner --no-privileges --serializable-deferrable \
+      -U stoka -d stoka > "$quiesced_backup_stage/stoka.sql"
+  ); then
+    echo 'Quiesced Stoka pg_dump failed; refusing production cutover.' >&2
+    return 1
+  fi
+  chmod 600 "$quiesced_backup_stage/stoka.sql"
+
+  if [[ "$previous_richer_running" == 1 ]]; then
+    selected_apps+=(richer)
+  fi
+  local selected_apps_csv
+  selected_apps_csv="$(IFS=,; printf '%s' "${selected_apps[*]}")"
+  manifest_args=(app-manifest --directory "$quiesced_backup_stage" \
+    --operation "production-deploy-quiesced:$release_id" --apps "$selected_apps_csv")
+  if [[ "$previous_richer_running" == 1 ]]; then
+    manifest_args+=(--richer-backup "$richer_backup_path")
+  fi
+  node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" "${manifest_args[@]}"
+  [[ -s "$quiesced_backup_stage/backup-manifest.json" ]] || {
+    echo 'Quiesced deployment backup manifest is missing.' >&2
+    return 1
+  }
+  if [[ "$folio_backup_created" == 0 ]]; then
+    echo "Quiesced deployment backup omitted uninitialized Folio database: $folio_sqlite_path"
+  fi
+  mv -- "$quiesced_backup_stage" "$quiesced_backup_root"
+  node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" fsync-directory \
+    --directory "$deployment_backups_root"
+  echo "Verified quiesced deployment database backup retained at $quiesced_backup_root"
 }
 
 preflight_passauth_production_env
@@ -1927,26 +1995,57 @@ if ! run_with_stoka_lock_watchdog activate_trada_maintenance "$nginx_site_bak"; 
 fi
 maintenance_active=1
 checkpoint maintenance-active
+run_with_stoka_lock_watchdog sudo systemctl stop formdesk
+if sudo systemctl is-active --quiet formdesk; then
+  echo 'FormDesk remained active after the quiesce stop.' >&2
+  exit 1
+fi
 if [[ "$stoka_release_mode" == controlled-retirement ]]; then
   stoka_retirement_active=1
   retirement_node pending-create --journal "$stoka_retirement_pending"     --release-id "$release_id" --commit "$confirmed_release_head"     --previous-root "$previous_active_release" --candidate-root "$release_root"     --rollback-root "$rollback_root" --backup-root "$stoka_retirement_backup_root"
   assert_stoka_retirement_topology
   stoka_retirement_app_stopped=1
-  sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project"     --env-file "$stoka_env_file" -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" stop app
-  assert_stoka_retirement_stopped_and_quiet
+else
+  stoka_app_stopped=1
+fi
+run_with_stoka_lock_watchdog sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project"     --env-file "$stoka_env_file" -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" stop app
+run_with_stoka_lock_watchdog assert_stoka_retirement_stopped_and_quiet
+if [[ "$stoka_retirement_active" == 1 ]]; then
   retirement_node pending-update --journal "$stoka_retirement_pending" --phase stoka-stopped
+fi
+if [[ "$previous_richer_running" == 1 ]]; then
+  richer_app_stopped=1
+  run_with_stoka_lock_watchdog sudo env RICHER_APP_IMAGE="$previous_richer_image" docker compose -p "$richer_project" \
+    --env-file "$richer_env_file" \
+    -f "$release_root/backend/apps/richer/docker-compose.yml" \
+    stop app
+  if [[ -n "$(sudo env RICHER_APP_IMAGE="$previous_richer_image" docker compose -p "$richer_project" \
+    --env-file "$richer_env_file" \
+    -f "$release_root/backend/apps/richer/docker-compose.yml" \
+    ps --status running -q app)" ]]; then
+    echo 'Richer remained active after the quiesce stop.' >&2
+    exit 1
+  fi
+fi
+if [[ "$folio_v2_cutover" != 1 && "$(sed -n '2p' "$rollback_root/folio.state")" == active ]]; then
+  run_with_stoka_lock_watchdog sudo systemctl stop trada-folio
+fi
+if sudo systemctl is-active --quiet trada-folio; then
+  echo 'Folio remained active after its consumers were stopped.' >&2
+  exit 1
+fi
+checkpoint consumers-quiesced
+if [[ "$stoka_retirement_active" == 1 ]]; then
   run_with_stoka_lock_watchdog create_stoka_retirement_backup
   retirement_node pending-update --journal "$stoka_retirement_pending" --phase backup-verified
 fi
 if [[ "$previous_richer_running" == 1 ]]; then
-  richer_app_stopped=1
-  sudo env RICHER_APP_IMAGE="$previous_richer_image" docker compose -p "$richer_project" \
-    --env-file "$richer_env_file" \
-    -f "$release_root/backend/apps/richer/docker-compose.yml" \
-    stop app
   run_with_stoka_lock_watchdog create_richer_deployment_backup
 fi
 checkpoint after-richer-backup
+run_with_stoka_lock_watchdog create_quiesced_deployment_backup
+assert_stoka_deploy_locks_held
+checkpoint after-quiesced-backup
 swap_web_root "$passauth_web_root" "$passauth_stage" "$passauth_old" passauth_swapped
 checkpoint after-passauth-swap
 swap_web_root "$trada_selector_root" "$selector_stage" "$selector_old" selector_swapped
@@ -1997,19 +2096,17 @@ run_with_stoka_lock_watchdog sudo systemctl enable seal >/dev/null
 run_with_stoka_lock_watchdog sudo systemctl enable expenses >/dev/null
 run_with_stoka_lock_watchdog sudo systemctl enable calculator >/dev/null
 run_with_stoka_lock_watchdog sudo systemctl enable trada-folio >/dev/null
-run_with_stoka_lock_watchdog sudo systemctl restart passauth formdesk seal expenses calculator trada-folio
+run_with_stoka_lock_watchdog sudo systemctl restart passauth formdesk seal expenses calculator
 run_with_stoka_lock_watchdog wait_for_systemd passauth
 run_with_stoka_lock_watchdog wait_for_systemd formdesk
 run_with_stoka_lock_watchdog wait_for_systemd seal
 run_with_stoka_lock_watchdog wait_for_systemd expenses
 run_with_stoka_lock_watchdog wait_for_systemd calculator
-run_with_stoka_lock_watchdog wait_for_systemd trada-folio
 run_with_stoka_lock_watchdog wait_for_http_status passauth http://127.0.0.1:5176/api/auth/me '200'
 run_with_stoka_lock_watchdog wait_for_http_status formdesk http://127.0.0.1:8791/api/bootstrap '401'
 run_with_stoka_lock_watchdog wait_for_http_status seal http://127.0.0.1:8792/api/bootstrap '401'
 run_with_stoka_lock_watchdog wait_for_expenses_health expenses http://127.0.0.1:8794/internal/platform/health
 run_with_stoka_lock_watchdog wait_for_http_status calculator http://127.0.0.1:8796/api/bootstrap '401'
-run_with_stoka_lock_watchdog wait_for_http_status folio http://127.0.0.1:8797/api/bootstrap '401'
 if sudo systemctl is-active --quiet fapiaorule; then
   echo 'Retired Fapiao service became active during deployment.' >&2
   exit 1
@@ -2044,6 +2141,11 @@ fi
 run_with_stoka_lock_watchdog sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" --env-file "$stoka_env_file" -f "$release_root/backend/apps/stoka/docker-compose.yml" up -d --no-build
 run_with_stoka_lock_watchdog wait_for_http_status stoka http://127.0.0.1:3000/api/health '200'
 assert_stoka_deploy_locks_held
+checkpoint consumers-healthy
+run_with_stoka_lock_watchdog sudo systemctl restart trada-folio
+run_with_stoka_lock_watchdog wait_for_systemd trada-folio
+run_with_stoka_lock_watchdog wait_for_http_status folio http://127.0.0.1:8797/api/bootstrap '401'
+checkpoint folio-started
 if [[ "$stoka_retirement_active" == 1 ]]; then
   retirement_node pending-update --journal "$stoka_retirement_pending" --phase candidate-healthy
   checkpoint stoka-retirement-candidate-healthy

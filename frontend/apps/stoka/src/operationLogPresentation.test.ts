@@ -17,6 +17,13 @@ function log(overrides: Partial<OperationLogRow> = {}): OperationLogRow {
 }
 
 describe('operation-log presentation', () => {
+  it('shows reference reselection as a business change without exposing internal revision payloads', () => {
+    const entry = log({ action_type: 'reselect', object_type: 'folio_business_reference', old_value: { fields: { warehouseName: '旧仓' }, references: [{ secret: 'internal' }] }, new_value: { fields: { warehouseName: '新仓' }, references: [] } })
+    expect(operationLogModuleLabel(entry.object_type)).toBe('业务资料引用')
+    expect(operationLogActionLabel(entry.action_type)).toBe('重新选用资料')
+    expect(operationLogChangeSummary(entry)).toContain('旧仓 → 新仓')
+    expect(operationLogChangeSummary(entry)).not.toContain('internal')
+  })
   it('uses known Chinese module and action labels without inventing labels for unknown values', () => {
     expect(operationLogModuleLabel('customer_plan')).toBe('客户计划')
     expect(operationLogModuleLabel('feishu_bitable_settings')).toBe('飞书多维表格设置')

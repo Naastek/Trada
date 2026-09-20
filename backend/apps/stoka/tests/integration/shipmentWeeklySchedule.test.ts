@@ -35,6 +35,15 @@ describe('weekly shipment schedule snapshots', () => {
     expect(await listWeeklyShipmentSnapshots(pool)).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: 'MIXED-DATE-SNAPSHOT', snapshot_date: '2026-09-01', snapshot_date_start: '2026-09-02', snapshot_date_end: '2026-09-04', source_count: 2 }),
     ]))
+    await pool.query(`insert into folio_business_snapshots(id,source_table,source_record_id,"references",fields)
+      values ('PIN-1','shipment_schedule_lines','MIXED-DATE-1','[]'::jsonb,'{"productName":"当时的产品","warehouseName":"当时的仓库"}'::jsonb),
+             ('PIN-2','shipment_schedule_lines','MIXED-DATE-2','[]'::jsonb,'{"productName":null,"warehouseName":null}'::jsonb)`)
+    await pool.query("update products set product_name='当前产品名' where id in ('SKU-001','SKU-002')")
+    await pool.query("update warehouses set warehouse_name='当前仓库名' where id='WH-001'")
+    expect(await listWeeklyShipmentSchedule(pool)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'MIXED-DATE-1', product_name: '当时的产品', warehouse_name: '当时的仓库' }),
+      expect.objectContaining({ id: 'MIXED-DATE-2', product_name: '当时名称未记录', warehouse_name: '当时名称未记录' }),
+    ]))
   })
 
 })

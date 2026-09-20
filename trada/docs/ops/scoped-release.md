@@ -57,6 +57,12 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)" -
 
 此模式会在备份和后端切换期间造成目标 API 短暂不可用，不承诺零停机。与前端静态模式一样，多应用/前后端切换有先后次序；候选必须遵守已登录客户端与应用接口的兼容要求。
 
+## 完整发布的停写备份与启动顺序
+
+完整发布保留维护前的全量在线备份，不覆盖、不改名，也不把它当作停写时点证据。Trada 全局维护门验证为 503 后，发布器依次停止 FormDesk、Stoka、Richer，再停止 Folio，并核对 systemd、Compose 进程及 Stoka 数据库连接已经停稳。随后另建 `<release-id>-quiesced` 私有备份目录：用 Node SQLite 在线备份保存 FormDesk 与已初始化的 Folio，以一致性 `pg_dump` 保存 Stoka，并把 Richer 已验证的数据库与附件备份清单纳入同一 `app-manifest`；目录和清单 fsync 完成后才允许切换代码。维护前与停写后的两份备份都保留，已存在任一目标目录会拒绝覆盖。
+
+候选启动顺序与停写方向相反。先启动并验证 FormDesk 及其余 systemd 消费端，再启动并验证 Richer、Stoka；只有这些消费端全部健康后才启动 Folio 和后台同步，最后才解除维护门。普通向前兼容迁移在代码切换前、备份失败或后续健康检查失败时，恢复已停止的旧 systemd 服务及旧 Stoka/Richer 容器并验证健康，不自动用备份覆盖业务数据库。Stoka controlled-retirement 仍按其专用 journal 和流量边界决定数据库恢复；Folio v2/v3 联合切换仍保持旧 Folio 不重启、候选在四 App 维护门下运行的既有规则。
+
 ## 前端模式执行内容
 
 1. 确认完整 SHA，校验归档内发布工具字节，生成不含源码正文的 Git tree 清单 `.trada-source.json`；使用原有 SSH 传输和部署锁。
@@ -172,6 +178,7 @@ TRADA_RUN_APP_CONTAINER_TEST=1 node --test trada/tooling/scripts/ops/app-release
 # 已有本地 nginx:1.27-alpine 时，验证目标维护、其他路由可用和恢复：
 TRADA_RUN_APP_NGINX_TEST=1 node --test trada/tooling/scripts/ops/app-release-maintenance.test.mjs
 node --test --test-name-pattern='launcher|confirmation' trada/tooling/scripts/ops/deploy-production.test.mjs
+node --test --test-name-pattern='deployment keeps only Trada|quiesced backup failure|controlled Stoka retirement' trada/tooling/scripts/ops/deploy-production.test.mjs
 npm run verify:architecture
 # Docker 已运行且本地已有 node:24-slim 时，验证真实只读父目录挂载：
 TRADA_RUN_DOCKER_STOKA_STATIC_TEST=1 node --test docs/ops/stoka-static-bindmount.test.mjs

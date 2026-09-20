@@ -385,10 +385,24 @@ export interface ResolvedDocumentDraft {
 
 export type ExportDocumentSide = 'pickup' | 'delivery'
 
+/** Stable Folio revision identities selected in the current unsaved workbench. */
+export interface FolioDocumentSnapshotReference {
+  sourceTable: string
+  sourceRecordId: string
+  fieldRefs: Record<string, {
+    recordId: string
+    kind: string
+    version: number
+    fieldName: string
+  }>
+}
+
 export interface ExportDocumentInput {
   draft: DraftFormValues
   signatureLayers?: SignatureLayerState
   deliveryIndex?: number
+  exportId?: string
+  folioSnapshots?: FolioDocumentSnapshotReference[]
 }
 
 export interface CreateUserInput {

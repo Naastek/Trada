@@ -105,7 +105,18 @@ export function createFolioBindingRoutes(options: {
         const existing = await client.query<{ source_id: string; status: string; created_by_auth_user_id: string | null; binding_fingerprint: string | null }>('select source_id, status, created_by_auth_user_id, binding_fingerprint from folio_source_bindings where source_table=$1 and folio_record_id=$2 for update', [sourceTable, binding.folioRecordId])
         const mapped = folioCatalog.mappings.find((mapping) => mapping.sourceTable === sourceTable && mapping.recordId === binding.folioRecordId)
         if (mapped && (!existing.rows[0] || mapped.sourceRecordId !== existing.rows[0].source_id)) throw new HttpError(409, '该 Folio 资料已接入既有 Richer 资料，请先核对原资料，不能重复配置')
-        if (existing.rows[0]) { if (existing.rows[0].created_by_auth_user_id && existing.rows[0].created_by_auth_user_id !== actor.authUserId) throw new HttpError(403, '该 Folio 资料正由另一位用户配置'); if (existing.rows[0].binding_fingerprint && existing.rows[0].binding_fingerprint !== fingerprint) throw new HttpError(409, '该 Folio 资料已有不同的待登记配置，请重新核对'); sourceId = existing.rows[0].source_id; created = existing.rows[0].status !== 'active' }
+        if (existing.rows[0]) {
+          sourceId = existing.rows[0].source_id
+          // An active binding is a shared stable identity. Reusing it must not
+          // depend on the user who first registered it, and it must never
+          // rewrite the original Richer-only configuration.
+          if (existing.rows[0].status === 'active') created = false
+          else {
+            if (existing.rows[0].created_by_auth_user_id && existing.rows[0].created_by_auth_user_id !== actor.authUserId) throw new HttpError(403, '该 Folio 资料正由另一位用户配置')
+            if (existing.rows[0].binding_fingerprint && existing.rows[0].binding_fingerprint !== fingerprint) throw new HttpError(409, '该 Folio 资料已有不同的待登记配置，请重新核对')
+            created = true
+          }
+        }
         else {
           if (sourceTable === 'parties' && partyRoles(binding.configuration.roles).includes('customer')) {
             const customerGroupId = text(binding.configuration.customerGroupId, '客户集团')!

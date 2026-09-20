@@ -1,8 +1,8 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { emptyData, type AppData } from "../../types";
-import { requestJson } from "../../api/client";
+import { postJson, requestJson } from "../../api/client";
 import { ProductPage, WarehousePage } from "./MasterDataPage";
 
 vi.mock("../../api/client", () => ({
@@ -57,9 +57,9 @@ describe("MasterDataPage", () => {
     expect(
       screen.queryByRole("button", { name: "删除" }),
     ).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "配置业务资料" }));
+    await user.click(screen.getByRole("button", { name: "选用共同资料" }));
     expect(
-      screen.getByRole("dialog", { name: "配置 Stoka 产品规格" }),
+      screen.getByRole("dialog", { name: "选用 Folio 产品规格" }),
     ).toBeInTheDocument();
   });
 
@@ -83,7 +83,7 @@ describe("MasterDataPage", () => {
     });
     const user = userEvent.setup();
     render(<ProductPage data={data} reload={vi.fn(async () => undefined)} />);
-    await user.click(screen.getByRole("button", { name: "配置业务资料" }));
+    await user.click(screen.getByRole("button", { name: "选用共同资料" }));
     const source = screen.getByRole("combobox", { name: "选择Folio 资料" });
     await user.click(source);
     expect(
@@ -93,6 +93,32 @@ describe("MasterDataPage", () => {
       screen.queryByRole("option", { name: "停用产品" }),
     ).not.toBeInTheDocument();
   });
+
+  it('selects a Folio SKU without collecting local configuration', async () => {
+    vi.mocked(requestJson).mockResolvedValue({
+      records: [
+        { id: 'folio-product', kind: 'products', availability: 'available', fields: { 产品名称: '共同产品' } },
+        { id: 'folio-sku', kind: 'skus', availability: 'available', fields: { 所属产品: ['folio-product'], 规格名称: '10 kg/箱' } },
+      ],
+      mappings: [],
+    })
+    vi.mocked(postJson).mockResolvedValue({ sourceId: 'SKU-NEW' })
+    const user = userEvent.setup()
+    const reload = vi.fn(async () => undefined)
+    render(<ProductPage data={data} reload={reload} />)
+
+    await user.click(screen.getByRole('button', { name: '选用共同资料' }))
+    await user.click(screen.getByRole('combobox', { name: '选择Folio 资料' }))
+    await user.click(await screen.findByRole('option', { name: '共同产品' }))
+    await user.click(screen.getByRole('combobox', { name: '选择Folio 产品规格' }))
+    await user.click(await screen.findByRole('option', { name: '10 kg/箱' }))
+    await user.click(within(screen.getByRole('dialog', { name: '选用 Folio 产品规格' })).getByRole('button', { name: '选用共同资料' }))
+
+    expect(postJson).toHaveBeenCalledWith('/api/folio-bindings', {
+      sourceTable: 'products', folioRecordId: 'folio-product', folioSkuRecordId: 'folio-sku',
+    })
+    expect(reload).toHaveBeenCalledOnce()
+  })
 
   it("keeps common warehouse data read-only while retaining its local configuration", () => {
     render(<WarehousePage data={data} reload={vi.fn(async () => undefined)} />);

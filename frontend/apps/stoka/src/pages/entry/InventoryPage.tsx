@@ -11,7 +11,10 @@ import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 
 const DynamicInventoryPanel = lazy(() => import('../inventory/DynamicInventoryPanel').then((module) => ({ default: module.DynamicInventoryPanel })))
 
-type InventoryDisplayRow = Pick<InventoryRow, 'id' | 'warehouse_name' | 'product_name' | 'on_hand_qty_ton' | 'balance_date' | 'update_time'>
+type InventoryDisplayRow = Pick<InventoryRow, 'id' | 'warehouse_name' | 'product_name' | 'on_hand_qty_ton' | 'balance_date' | 'update_time' | 'folio_snapshot'>
+
+function frozenWarehouse(row: Pick<InventoryRow, 'warehouse_name' | 'folio_snapshot'>) { return row.folio_snapshot ? row.folio_snapshot.warehouseName ?? '当时名称未记录' : row.warehouse_name }
+function frozenProduct(row: Pick<InventoryRow, 'product_name' | 'folio_snapshot'>) { return row.folio_snapshot ? row.folio_snapshot.productName ?? '当时名称未记录' : row.product_name }
 
 function csvCell(value: string) {
   return `"${value.replaceAll('"', '""')}"`
@@ -19,7 +22,7 @@ function csvCell(value: string) {
 
 function downloadInventory(rows: InventoryDisplayRow[]) {
   const headings = ['仓库', 'SKU', '库存（吨）', '库存有效日期', '更新时间']
-  const body = rows.map((row) => [row.warehouse_name, row.product_name, ton(row.on_hand_qty_ton), displayDate(row.balance_date), row.update_time]
+  const body = rows.map((row) => [frozenWarehouse(row), frozenProduct(row), ton(row.on_hand_qty_ton), displayDate(row.balance_date), row.update_time]
     .map(csvCell).join(',')).join('\n')
   const blob = new Blob([`\ufeff${headings.map(csvCell).join(',')}\n${body}`], { type: 'text/csv;charset=utf-8' })
   const url = URL.createObjectURL(blob)
@@ -66,18 +69,18 @@ export function InventoryPage({
     if (activeView && requestedView !== activeView) setRequestedView(activeView)
   }, [activeView, requestedView])
   const inventoryRows = useMemo(() => data.inventories.filter((row) => row.status !== 'inactive'), [data.inventories])
-  const warehouseOptions = useMemo(() => [...new Map(inventoryRows.map((row) => [row.warehouse_id, row.warehouse_name])).entries()].map(([value, label]) => ({ value, label })), [inventoryRows])
-  const productOptions = useMemo(() => [...new Map(inventoryRows.map((row) => [row.product_id, row.product_name])).entries()].map(([value, label]) => ({ value, label })), [inventoryRows])
+  const warehouseOptions = useMemo(() => [...new Map(inventoryRows.map((row) => [row.warehouse_id, frozenWarehouse(row)])).entries()].map(([value, label]) => ({ value, label })), [inventoryRows])
+  const productOptions = useMemo(() => [...new Map(inventoryRows.map((row) => [row.product_id, frozenProduct(row)])).entries()].map(([value, label]) => ({ value, label })), [inventoryRows])
   const visibleInventoryRows = useMemo(() => {
     const keyword = query.trim().toLocaleLowerCase('zh-CN')
     return inventoryRows.filter((row) => (!warehouseIds.length || warehouseIds.includes(row.warehouse_id))
       && (!productIds.length || productIds.includes(row.product_id))
-      && (!keyword || [row.warehouse_name, row.product_name, row.balance_date].join(' ').toLocaleLowerCase('zh-CN').includes(keyword)))
+      && (!keyword || [frozenWarehouse(row), frozenProduct(row), row.balance_date].join(' ').toLocaleLowerCase('zh-CN').includes(keyword)))
   }, [inventoryRows, productIds, query, warehouseIds])
   const knownInventory = visibleInventoryRows.reduce((sum, row) => sum + n(row.on_hand_qty_ton), 0)
   const columns: Array<DataTableColumn<Record<string, unknown>>> = [
-    { key: 'warehouse', title: '仓库', width: 'identity', filterActive: warehouseIds.length > 0, filterControl: <TableFilterSelect label="筛选仓库" value={warehouseIds} onChange={setWarehouseIds} options={warehouseOptions} allLabel="全部仓库" allowMultiSelect />, render: (raw) => String(raw.warehouse_name) },
-    { key: 'product', title: 'SKU', width: 'identity', filterActive: productIds.length > 0, filterControl: <TableFilterSelect label="筛选 SKU" value={productIds} onChange={setProductIds} options={productOptions} allLabel="全部 SKU" allowMultiSelect />, render: (raw) => String(raw.product_name) },
+    { key: 'warehouse', title: '仓库', width: 'identity', filterActive: warehouseIds.length > 0, filterControl: <TableFilterSelect label="筛选仓库" value={warehouseIds} onChange={setWarehouseIds} options={warehouseOptions} allLabel="全部仓库" allowMultiSelect />, render: (raw) => frozenWarehouse(raw as InventoryRow) },
+    { key: 'product', title: 'SKU', width: 'identity', filterActive: productIds.length > 0, filterControl: <TableFilterSelect label="筛选 SKU" value={productIds} onChange={setProductIds} options={productOptions} allLabel="全部 SKU" allowMultiSelect />, render: (raw) => frozenProduct(raw as InventoryRow) },
     { key: 'onHand', title: '库存（吨）', width: 'quantity', footer: ton(knownInventory), render: (raw) => ton(raw.on_hand_qty_ton) },
     { key: 'balanceDate', title: '库存有效日期', width: 'date', render: (raw) => displayDate(raw.balance_date) },
     { key: 'updated', title: '更新时间', width: 'content', render: (raw) => String(raw.update_time) },

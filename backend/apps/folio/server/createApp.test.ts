@@ -34,6 +34,52 @@ describe('Folio HTTP 边界', () => {
     await request(granted).post('/api/records/groups').set('cookie', 'passauth_session=synthetic').send({ fields: { 集团名称: '授权维护资料' } }).expect(201)
     await request(granted).get('/api/projection').set('cookie', 'passauth_session=synthetic').expect(403)
   })
+  it('exposes global history and validates task assignees before persisting a transfer', async () => {
+    const record = repository.createRecord({ kind: 'groups', fields: { 集团名称: '全局事项资料', 集团类型: null, 简称: null, 资料状态: '使用中' }, actorAuthUserId: 'admin', actorDisplayName: '管理员' })
+    const conflict = repository.createSyncConflict({ recordId: record.id, fieldName: '集团名称', localValue: '全局事项资料', externalValue: '飞书资料', baselineValue: '旧资料', expectedRecordVersion: record.version })
+    const app = createApp(repository, { authOverride: { authUserId: 'editor', username: 'editor', displayName: '编辑者', isPlatformAdmin: false, canEdit: true }, taskAssignees: async () => [{ id: 'editor', displayName: '编辑者' }, { id: 'other', displayName: '另一编辑者' }] })
+    const history = await request(app).get('/api/history').query({ q: '全局事项', actor: '管理' }).expect(200)
+    expect(history.body.changes).toHaveLength(1)
+    const listed = await request(app).get('/api/tasks').expect(200)
+    const task = listed.body.tasks.find((item: { underlying: { conflictId: string } }) => item.underlying.conflictId === conflict.id)
+    await request(app).get(`/api/tasks/${task.id}/assignees`).expect(200, { assignees: [{ id: 'editor', displayName: '编辑者' }, { id: 'other', displayName: '另一编辑者' }] })
+    await request(app).post(`/api/tasks/${task.id}/read`).send({ expectedVersion: task.version }).expect(204)
+    await request(app).post(`/api/tasks/${task.id}/assign`).send({ expectedVersion: task.version, assigneeAuthUserId: 'missing' }).expect(400)
+    const assigned = await request(app).post(`/api/tasks/${task.id}/assign`).send({ expectedVersion: task.version, assigneeAuthUserId: 'other', note: '请处理' }).expect(200)
+    await request(app).post(`/api/tasks/${task.id}/read`).send({ expectedVersion: task.version }).expect(409)
+    expect(assigned.body.task.events).toEqual(expect.arrayContaining([expect.objectContaining({ action: 'assigned', note: '请处理' })]))
+  })
+  it('returns only task counts to read-only users and scopes projection exceptions to administrators', async () => {
+    const projection = {
+      status: () => ({ configured: true, running: false, lastRun: null, conflicts: [{ sourceSystem: 'richer' as const, sourceTable: 'products', sourceRecordId: 'P-1', fieldName: 'name', expected: '旧名称', current: '来源名称', desired: 'Folio名称', reason: '来源资料已变化', version: 1, baselineVersion: 1, recordId: 'folio-product-1', recordKind: 'products' as const, recordVersion: 1, createdAt: '2026-09-20T00:00:00.000Z' }] }),
+      getManagedFields: () => [], resolveConflict: async () => ({ recordId: 'folio-product-1', recordVersion: 1, choice: 'folio' as const }),
+    }
+    const admin = createApp(repository, { authOverride: { authUserId: 'admin', username: 'admin', displayName: '管理员', isPlatformAdmin: true, canEdit: false }, projection })
+    const editor = createApp(repository, { authOverride: { authUserId: 'editor', username: 'editor', displayName: '只读用户', isPlatformAdmin: false, canEdit: false }, projection })
+    const adminCounts = await request(admin).get('/api/tasks/counts').expect(200)
+    expect(adminCounts.body).toEqual({ counts: { pending: 1, unread: 1 } })
+    expect(adminCounts.body).not.toHaveProperty('tasks')
+    await request(editor).get('/api/tasks/counts').expect(200, { counts: { pending: 0, unread: 0 } })
+    const projectionTask = (await request(admin).get('/api/tasks').expect(200)).body.tasks[0]
+    await request(editor).get(`/api/tasks/${projectionTask.id}/assignees`).expect(403)
+    await request(editor).post(`/api/tasks/${projectionTask.id}/assign`).send({ expectedVersion: projectionTask.version, assigneeAuthUserId: 'admin' }).expect(403)
+    await request(editor).post(`/api/tasks/${projectionTask.id}/transfer`).send({ expectedVersion: projectionTask.version, assigneeAuthUserId: 'admin' }).expect(403)
+  })
+  it('lets viewers assign and transfer a visible conflict without granting resolution or record-edit permission', async () => {
+    const record = repository.createRecord({ kind: 'groups', fields: { 集团名称: '分派资料', 资料状态: '使用中' }, actorAuthUserId: 'admin' })
+    repository.createSyncConflict({ recordId: record.id, fieldName: '集团名称', localValue: '分派资料', externalValue: '飞书资料', baselineValue: '旧资料', expectedRecordVersion: record.version })
+    const viewer = createApp(repository, { authOverride: { authUserId: 'viewer', username: 'viewer', displayName: '查看者', isPlatformAdmin: false, canEdit: false }, taskAssignees: async () => [{ id: 'editor-a', displayName: '维护甲' }, { id: 'editor-b', displayName: '维护乙' }] })
+    const task = (await request(viewer).get('/api/tasks').expect(200)).body.tasks[0]
+    await request(viewer).get(`/api/tasks/${task.id}/assignees`).expect(200)
+    await request(viewer).post(`/api/tasks/${task.id}/assign`).send({ expectedVersion: task.version, assigneeAuthUserId: 'viewer' }).expect(400)
+    const assigned = (await request(viewer).post(`/api/tasks/${task.id}/assign`).send({ expectedVersion: task.version, assigneeAuthUserId: 'editor-a' }).expect(200)).body.task
+    const transferred = (await request(viewer).post(`/api/tasks/${task.id}/transfer`).send({ expectedVersion: assigned.version, assigneeAuthUserId: 'editor-b' }).expect(200)).body.task
+    expect(transferred.assignee.id).toBe('editor-b')
+    expect(transferred.events.filter((event: { action: string }) => ['assigned', 'transferred'].includes(event.action))).toEqual(expect.arrayContaining([expect.objectContaining({ actor: expect.objectContaining({ authUserId: 'viewer' }) })]))
+    await request(viewer).post(`/api/tasks/${task.id}/resolve`).send({ expectedVersion: transferred.version, choice: 'external' }).expect(403)
+    await request(viewer).put(`/api/records/groups/${record.id}`).send({ version: record.version, fields: { ...record.fields, 集团名称: '越权修改' } }).expect(403)
+    expect(repository.getRecord('groups', record.id).fields['集团名称']).toBe('分派资料')
+  })
   it('propagates local deactivation and missing archival without requiring Feishu', async () => {
     const run = vi.fn(async () => ({ status: 'unconfigured', errors: 0, conflicts: 0 }))
     const app = createApp(repository, { authOverride: { authUserId: 'editor', username: 'editor', displayName: '维护人', isPlatformAdmin: false, canEdit: true }, projection: { run, status: () => ({ configured: true, running: false, lastRun: null, conflicts: [] }), getManagedFields: () => [], resolveConflict: async () => ({ recordId: '', recordVersion: 1, choice: 'folio' }) } })

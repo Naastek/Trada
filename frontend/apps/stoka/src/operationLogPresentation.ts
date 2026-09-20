@@ -5,6 +5,7 @@ const moduleLabels: Record<string, string> = {
   inventory_import_template: '库存导入模板',
   inventory_snapshot: '库存快照',
   customer_plan: '客户计划',
+  folio_business_reference: '业务资料引用',
   customer_plan_split_template: '客户计划分摊模板',
   customer_order: '客户订单',
   shipment_schedule_snapshot: '船期安排',
@@ -30,6 +31,7 @@ const moduleLabels: Record<string, string> = {
 }
 
 const actionLabels: Record<string, string> = {
+  reselect: '重新选用资料',
   create: '新增',
   update: '修改',
   upsert: '保存',
@@ -239,8 +241,8 @@ export function operationLogActorDisplay(row: OperationLogRow): string {
 }
 
 export function operationLogObjectSummary(row: OperationLogRow): string {
-  const newValue = isObjectRecord(row.new_value) ? row.new_value : null
-  const oldValue = isObjectRecord(row.old_value) ? row.old_value : null
+  const newValue = row.object_type === 'folio_business_reference' && isObjectRecord(row.new_value) && isObjectRecord(row.new_value.fields) ? row.new_value.fields : isObjectRecord(row.new_value) ? row.new_value : null
+  const oldValue = row.object_type === 'folio_business_reference' && isObjectRecord(row.old_value) && isObjectRecord(row.old_value.fields) ? row.old_value.fields : isObjectRecord(row.old_value) ? row.old_value : null
   const identities = [
     { label: '客户', keys: ['customerName', 'customer_name'] },
     { label: '产品', keys: ['productName', 'product_name'] },
@@ -263,8 +265,8 @@ export function operationLogReason(reason: string | null): string {
 }
 
 export function operationLogChangeSummary(row: OperationLogRow): string {
-  const oldValue = isObjectRecord(row.old_value) ? row.old_value : null
-  const newValue = isObjectRecord(row.new_value) ? row.new_value : null
+  const oldValue = row.object_type === 'folio_business_reference' && isObjectRecord(row.old_value) && isObjectRecord(row.old_value.fields) ? row.old_value.fields : isObjectRecord(row.old_value) ? row.old_value : null
+  const newValue = row.object_type === 'folio_business_reference' && isObjectRecord(row.new_value) && isObjectRecord(row.new_value.fields) ? row.new_value.fields : isObjectRecord(row.new_value) ? row.new_value : null
   const fieldSummaries: string[] = []
 
   for (const field of safeFields) {
@@ -287,5 +289,6 @@ export function operationLogChangeSummary(row: OperationLogRow): string {
   if (row.action_type === 'create') return '已新增记录'
   if (row.action_type === 'delete') return '已删除记录'
   if (row.action_type === 'cancel') return '已取消记录'
+  if (row.action_type === 'reselect') return '已更换资料引用，历史记录已保留'
   return '无可展示的字段摘要'
 }

@@ -31,7 +31,7 @@ export function normalizeProductMeasureUnit(value: unknown): string {
   if (typeof value !== 'string') badRequest('计量单位必须是文本')
   const unit = value.normalize('NFKC').trim()
   if (!unit || hasControlCharacter(unit) || Array.from(unit).length > 12) badRequest('计量单位须为 1–12 个字符且不能包含控制字符')
-  const aliases: Record<string, string> = { kg: 'kg', '公斤': 'kg', '千克': 'kg', g: 'g', '克': 'g', t: '吨', ton: '吨', '吨': '吨' }
+  const aliases: Record<string, string> = { kg: 'kg', '公斤': 'kg', '千克': 'kg', g: 'g', '克': 'g', mt: '吨', t: '吨', ton: '吨', '吨': '吨' }
   return aliases[unit.toLowerCase()] ?? unit
 }
 

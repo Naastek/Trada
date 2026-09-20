@@ -15,10 +15,34 @@ export interface SyncConflict { id: string; recordId: string; fieldName: string;
 export interface SyncRun { id: string; status: SyncRunStatus; actorAuthUserId: string; createdAt: string; startedAt: string | null; finishedAt: string | null; error: string | null }
 export interface StoredAttachment extends AttachmentValue { ownerAuthUserId: string; createdAt: string }
 export interface RegisterSourceMappingInput extends Omit<SourceMapping, 'createdAt'> { actorAuthUserId?: string; sourceTaskId?: string }
-export interface RecordRevision { recordId: string; version: number; fields: CatalogFields; externalId: string | null; source: string; actorAuthUserId: string; createdAt: string }
-export interface CreateRecordInput { kind: RecordKind; fields: CatalogFields; actorAuthUserId: string; code?: string | null }
-export interface UpdateRecordInput { kind: RecordKind; id: string; fields: CatalogFields; expectedVersion: number; actorAuthUserId: string; confirmDeactivate?: boolean }
-export interface SyncRecordInput { kind: RecordKind; fields: CatalogFields; actorAuthUserId: string; id?: string; externalId?: string | null; code?: string | null; expectedVersion?: number; baseline?: CatalogFields }
+export interface RecordRevision { recordId: string; version: number; fields: CatalogFields; externalId: string | null; code?: string | null; availability?: Availability; source: string; actorAuthUserId: string; createdAt: string }
+export type RecordChangeAction = 'created' | 'updated' | 'synced_from_feishu' | 'deleted' | 'restored' | 'conflict_resolved'
+export type RecordChangeOrigin = 'folio' | 'feishu' | 'application' | 'system'
+export type RecordChangeEvidence = 'event' | 'snapshot' | 'resolution' | 'local'
+export interface RecordChange {
+  id: string; recordId: string; kind: RecordKind; record: { id: string; kind: RecordKind; code: string | null; label: string }; version?: number; action: RecordChangeAction
+  origin: { system: RecordChangeOrigin; app?: string }
+  actor: { authUserId?: string; externalUserId?: { openId?: string; userId?: string; unionId?: string }; displayName: string | null }
+  occurredAt: string | null; detectedAt: string
+  fieldChanges: Array<{ field: string; label: string; before: unknown; after: unknown; beforeKnown: boolean; afterKnown: boolean }>
+  evidence: { kind: RecordChangeEvidence; eventId?: string; actionIndex?: number; exactFieldEvidence: boolean; note?: string }
+}
+export interface RecordChangePage { changes: RecordChange[]; nextCursor?: string }
+export interface RecordChangeQuery { kind?: RecordKind; recordId?: string; actor?: string; source?: RecordChangeOrigin; from?: string; to?: string; q?: string; cursor?: string; limit?: number }
+export type FolioTaskType = 'feishu_conflict' | 'projection_exception'
+export type FolioTaskStatus = 'unassigned' | 'pending' | 'resolved'
+export interface FolioTaskEvent { id: string; action: 'created' | 'assigned' | 'transferred' | 'resolved'; actor: { authUserId: string; displayName: string | null }; note?: string; details?: { fromAssignee?: { id: string; displayName: string | null } | null; toAssignee?: { id: string; displayName: string | null }; choice?: 'local' | 'external' | 'folio' | 'source' }; createdAt: string }
+export interface FolioTask { id: string; type: FolioTaskType; status: FolioTaskStatus; kind: string; label: string; recordId: string | null; recordKind: RecordKind | null; assignee: { id: string; displayName: string | null } | null; version: number; createdAt: string; updatedAt: string; resolvedAt: string | null; events: FolioTaskEvent[]; readAt: string | null; underlying: Record<string, unknown> }
+export interface FolioTaskPage { tasks: FolioTask[]; counts: { pending: number; unread: number }; nextCursor?: string }
+export interface TaskProjectionInput { sourceSystem: string; sourceTable: string; sourceRecordId: string; fieldName: string; version: number; baselineVersion: number; recordId: string; recordKind: RecordKind; recordVersion: number; reason: string; createdAt: string }
+export interface CreateRecordInput { kind: RecordKind; fields: CatalogFields; actorAuthUserId: string; actorDisplayName?: string | null; code?: string | null }
+export interface UpdateRecordInput { kind: RecordKind; id: string; fields: CatalogFields; expectedVersion: number; actorAuthUserId: string; actorDisplayName?: string | null; confirmDeactivate?: boolean; history?: { action: RecordChangeAction; origin: RecordChangeOrigin; app?: string; evidence: RecordChangeEvidence; note?: string } }
+export interface SyncRecordInput { kind: RecordKind; fields: CatalogFields; actorAuthUserId: string; id?: string; externalId?: string | null; code?: string | null; expectedVersion?: number; baseline?: CatalogFields; history?: { occurredAt?: string | null; detectedAt?: string; beforeFields: Partial<CatalogFields>; afterFields: Partial<CatalogFields>; note?: string } }
+export interface ExternalChangeEvidence {
+  kind: RecordKind; externalId: string; eventId: string; actionIndex: number; action: 'record_added' | 'record_edited'
+  operator: { openId?: string; userId?: string; unionId?: string } | null; actorName: string | null
+  occurredAt: string | null; detectedAt?: string; beforeFields: Partial<CatalogFields>; afterFields: Partial<CatalogFields>; unknownBefore?: string[]; unknownAfter?: string[]; exactFieldEvidence?: boolean; note?: string | null
+}
 export type DeletionNoticeAction = 'deleted' | 'restored'
 export type DeletionStatus = 'deleted' | 'restoring' | 'restore_failed' | 'restored'
 export interface DeletionNotice {
@@ -27,16 +51,27 @@ export interface DeletionNotice {
   affectedApps: string[]; impact: string[]; status: DeletionStatus; version: number; error: string | null; needsRestoreBinding: boolean
 }
 export interface DeletionRestoreClaim { notice: Omit<DeletionNotice, 'readAt'>; record: SyncRecord; dependentRecordIds: string[]; externalFields: Record<string, unknown> | null; restoreBlockReason: string | null; restoredExternalId: string | null; restorationBound: boolean }
-export interface ExternalDeletionEvidence { recordId: string; externalId: string; actorName?: string | null; occurredAt?: string | null; detectedAt?: string; beforeFields?: Record<string, unknown> | null; restoreBlockReason?: string | null }
+export interface ExternalDeletionEvidence {
+  recordId: string; externalId: string; actorName?: string | null;
+  /** Stable identity from an already verified Feishu callback. Null means absent upstream. */
+  operator?: { openId?: string; userId?: string; unionId?: string } | null;
+  eventId?: string | null; actionIndex?: number | null;
+  occurredAt?: string | null; detectedAt?: string; beforeFields?: Record<string, unknown> | null; restoreBlockReason?: string | null
+}
 export interface Repository {
   close(): void
   listRecords(): FolioRecord[]
   getRecord(kind: RecordKind, id: string): FolioRecord
   getSyncRecord(kind: RecordKind, id: string): SyncRecord
   listRecordRevisions(kind: RecordKind, id: string): RecordRevision[]
+  listRecordChanges(kind: RecordKind, id: string): RecordChange[]
+  listHistory(input: RecordChangeQuery): RecordChangePage
   findRecordByExternalId(kind: RecordKind, externalId: string): SyncRecord | null
   createRecord(input: CreateRecordInput): FolioRecord
   updateRecord(input: UpdateRecordInput): FolioRecord
+  recordExternalChangeEvidence(input: ExternalChangeEvidence): void
+  recordFeishuWriteReceipt(input: { kind: RecordKind; externalId: string; fields: Partial<CatalogFields> }): void
+  recordApplicationConflictResolution(input: { recordId: string; fieldName: string; before: unknown; after: unknown; app: string; choice: 'folio' | 'source'; actorAuthUserId: string; actorDisplayName?: string | null }): void
   archiveMissingRecord(input: { id: string; expectedVersion: number; actorAuthUserId: string }): FolioRecord
   recordExternalDeletionEvidence(input: ExternalDeletionEvidence): DeletionNotice
   confirmExternalDeletionEvidence(id: string): DeletionNotice
@@ -50,7 +85,7 @@ export interface Repository {
   recordRestoreExternalReceipt(id: string, externalId: string): void
   markRestoreCreationUncertain(id: string, expectedVersion: number, error: string): DeletionNotice
   bindRestoredExternal(input: { deletionId: string; recordId: string; expectedRecordVersion: number; externalId: string; code: string | null; fields: CatalogFields; actorAuthUserId: string }): SyncRecord
-  restoreDependentRecord(input: { deletionId: string; recordId: string; expectedRecordVersion: number; actorAuthUserId: string }): SyncRecord
+  restoreDependentRecord(input: { deletionId: string; recordId: string; expectedRecordVersion: number; actorAuthUserId: string; actorDisplayName?: string | null }): SyncRecord
   finishDeletionRestore(id: string, expectedVersion: number, actor: { authUserId: string; displayName: string }, error?: string): DeletionNotice
   isKnownDeletedSkuParent(recordId: string): boolean
   upsertSyncRecord(input: SyncRecordInput): SyncRecord
@@ -71,7 +106,14 @@ export interface Repository {
   createSyncConflict(input: { recordId: string; fieldName: string; localValue: unknown; externalValue: unknown; baselineValue: unknown; expectedRecordVersion: number }): SyncConflict
   listSyncConflicts(): SyncConflict[]
   getSyncConflict(id: string): SyncConflict
-  resolveSyncConflict(id: string, input: { expectedVersion: number; choice: 'local' | 'external'; actorAuthUserId: string }): SyncConflict
+  resolveSyncConflict(id: string, input: { expectedVersion: number; choice: 'local' | 'external'; actorAuthUserId: string; actorDisplayName?: string | null }): SyncConflict
+  reconcileProjectionTasks(conflicts: TaskProjectionInput[]): void
+  listTasks(input: { authUserId: string; includeProjection: boolean; status?: FolioTaskStatus; assigneeAuthUserId?: string; cursor?: string; limit?: number }): FolioTaskPage
+  getTask(id: string, authUserId: string): FolioTask
+  assignTask(input: { id: string; expectedVersion: number; assignee: { id: string; displayName: string | null }; actor: { authUserId: string; displayName: string | null }; note?: string }): FolioTask
+  transferTask(input: { id: string; expectedVersion: number; assignee: { id: string; displayName: string | null }; actor: { authUserId: string; displayName: string | null }; note?: string }): FolioTask
+  markTaskRead(id: string, authUserId: string, expectedVersion: number): void
+  resolveProjectionTask(input: { sourceSystem: string; sourceTable: string; sourceRecordId: string; fieldName: string; choice: 'folio' | 'source'; actor: { authUserId: string; displayName: string | null } }): void
 }
 
 type DbRow = Record<string, unknown>
@@ -86,6 +128,15 @@ function parseConflict(row: DbRow): SyncConflict { return { id: String(row.id), 
 function parseRun(row: DbRow): SyncRun { return { id: String(row.id), status: String(row.status) as SyncRunStatus, actorAuthUserId: String(row.actor_auth_user_id), createdAt: String(row.created_at), startedAt: row.started_at === null ? null : String(row.started_at), finishedAt: row.finished_at === null ? null : String(row.finished_at), error: row.error === null ? null : String(row.error) } }
 function parseStringArray(value: unknown): string[] { const parsed = JSON.parse(String(value)); return Array.isArray(parsed) && parsed.every((item) => typeof item === 'string') ? parsed : [] }
 function validNoticeApp(value: string) { return ['folio', 'formdesk', 'stoka', 'richer'].includes(value) }
+function changedFields(before: Partial<CatalogFields>, after: Partial<CatalogFields>) {
+  const result: { before: Partial<CatalogFields>; after: Partial<CatalogFields> } = { before: {}, after: {} }
+  for (const field of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (json(before[field]) === json(after[field])) continue
+    if (Object.hasOwn(before, field)) result.before[field] = before[field]
+    if (Object.hasOwn(after, field)) result.after[field] = after[field]
+  }
+  return result
+}
 
 export function createRepository(sqlitePath: string): Repository {
   const db = new DatabaseSync(sqlitePath)
@@ -108,22 +159,64 @@ export function createRepository(sqlitePath: string): Repository {
     create unique index if not exists idx_folio_one_active_sync_run on folio_sync_runs(status) where status in ('queued','running');
     create table if not exists folio_sync_conflicts (id text primary key, record_id text not null references folio_records(id), field_name text not null, local_value_json text not null, external_value_json text not null, baseline_value_json text not null, version integer not null check(version > 0), status text not null check(status in ('open','resolved')), resolution text check(resolution in ('local','external')), created_at text not null, resolved_at text);
     create unique index if not exists idx_folio_open_sync_conflict on folio_sync_conflicts(record_id, field_name) where status = 'open';
+    create table if not exists folio_tasks (
+      id text primary key, source_key text not null unique, type text not null check(type in ('feishu_conflict','projection_exception')),
+      status text not null check(status in ('unassigned','pending','resolved')), kind text not null, label text not null,
+      record_id text, record_kind text, underlying_json text not null, assignee_auth_user_id text, assignee_display_name text,
+      version integer not null check(version > 0), created_at text not null, updated_at text not null, resolved_at text
+    );
+    create index if not exists idx_folio_tasks_open on folio_tasks(status,updated_at desc,id desc);
+    create table if not exists folio_task_events (id text primary key, task_id text not null references folio_tasks(id), action text not null check(action in ('created','assigned','transferred','resolved')), actor_auth_user_id text not null, actor_display_name text, note text, payload_json text not null default '{}', created_at text not null);
+    create index if not exists idx_folio_task_events_task on folio_task_events(task_id,created_at,id);
+    create table if not exists folio_task_reads (task_id text not null references folio_tasks(id), auth_user_id text not null, task_version integer not null default 0, read_at text not null, primary key(task_id,auth_user_id));
     create table if not exists folio_attachments (file_token text primary key, name text not null, size integer, type text, owner_auth_user_id text not null, created_at text not null);
-    create table if not exists folio_record_revisions (record_id text not null references folio_records(id), version integer not null check(version > 0), fields_json text not null, external_id text, source text not null, actor_auth_user_id text not null, created_at text not null, primary key(record_id, version));
+    create table if not exists folio_record_revisions (record_id text not null references folio_records(id), version integer not null check(version > 0), fields_json text not null, external_id text, code text, availability text check(availability in ('available','archived')), source text not null, actor_auth_user_id text not null, created_at text not null, primary key(record_id, version));
+    create table if not exists folio_record_changes (
+      id text primary key, record_id text references folio_records(id), kind text not null,
+      external_id text, version integer, action text not null check(action in ('created','updated','synced_from_feishu','deleted','restored','conflict_resolved')),
+      origin_system text not null check(origin_system in ('folio','feishu','application','system')), origin_app text,
+      actor_auth_user_id text, actor_open_id text, actor_user_id text, actor_union_id text, actor_display_name text,
+      occurred_at text, detected_at text not null, before_fields_json text not null, after_fields_json text not null, unknown_before_json text not null default '[]', unknown_after_json text not null default '[]',
+      evidence_kind text not null check(evidence_kind in ('event','snapshot','resolution','local')), event_id text, action_index integer,
+      exact_field_evidence integer not null check(exact_field_evidence in (0,1)), note text,
+      created_at text not null,
+      unique(event_id, action_index)
+    );
+    create index if not exists idx_folio_record_changes_record on folio_record_changes(record_id, detected_at desc, id desc);
+    create index if not exists idx_folio_record_changes_external on folio_record_changes(kind, external_id, detected_at desc, id desc) where record_id is null and external_id is not null;
+    create table if not exists folio_feishu_write_receipts (id text primary key, kind text not null, external_id text not null, fields_json text not null, created_at text not null, expires_at text not null);
+    create index if not exists idx_folio_feishu_write_receipts_lookup on folio_feishu_write_receipts(kind,external_id,expires_at desc);
     create table if not exists folio_audit_log (id text primary key, actor_auth_user_id text not null, action text not null, record_id text, metadata_json text not null, created_at text not null);
-    create table if not exists folio_deletion_events (id text primary key, record_id text not null references folio_records(id), kind text not null, external_id text not null, code text, label text not null, action text not null check(action in ('deleted','restored')), status text not null check(status in ('deleted','restoring','restore_failed','restored')), actor_name text, occurred_at text, detected_at text not null, confirmed_at text, before_fields_json text, restore_block_reason text, restore_external_id text, restore_create_uncertain_at text, affected_apps_json text not null, impact_json text not null, error text, version integer not null check(version > 0), created_at text not null, updated_at text not null);
+    create table if not exists folio_deletion_events (id text primary key, record_id text not null references folio_records(id), kind text not null, external_id text not null, code text, label text not null, action text not null check(action in ('deleted','restored')), status text not null check(status in ('deleted','restoring','restore_failed','restored')), actor_name text, actor_open_id text, actor_user_id text, actor_union_id text, event_id text, action_index integer, occurred_at text, detected_at text not null, confirmed_at text, before_fields_json text, restore_block_reason text, restore_external_id text, restore_create_uncertain_at text, history_change_id text, affected_apps_json text not null, impact_json text not null, error text, version integer not null check(version > 0), created_at text not null, updated_at text not null);
     create unique index if not exists idx_folio_active_deletion_event on folio_deletion_events(record_id) where action='deleted' and status in ('deleted','restoring','restore_failed');
     create table if not exists folio_deletion_dependencies (deletion_id text not null references folio_deletion_events(id), record_id text not null references folio_records(id), primary key(deletion_id,record_id));
     create table if not exists folio_deletion_notice_reads (event_id text not null references folio_deletion_events(id), auth_user_id text not null, app text not null, read_at text not null, primary key(event_id,auth_user_id));
   `)
   const recordColumns = new Set((db.prepare('pragma table_info(folio_records)').all() as DbRow[]).map((row) => String(row.name)))
   if (!recordColumns.has('availability')) db.exec("alter table folio_records add column availability text not null default 'available' check(availability in ('available','archived'))")
+  const changeColumns = new Set((db.prepare('pragma table_info(folio_record_changes)').all() as DbRow[]).map((row) => String(row.name)))
+  if (!changeColumns.has('unknown_before_json')) db.exec("alter table folio_record_changes add column unknown_before_json text not null default '[]'")
+  if (!changeColumns.has('unknown_after_json')) db.exec("alter table folio_record_changes add column unknown_after_json text not null default '[]'")
+  const revisionColumns = new Set((db.prepare('pragma table_info(folio_record_revisions)').all() as DbRow[]).map((row) => String(row.name)))
+  if (!revisionColumns.has('code')) db.exec('alter table folio_record_revisions add column code text')
+  if (!revisionColumns.has('availability')) db.exec("alter table folio_record_revisions add column availability text check(availability in ('available','archived'))")
+  const taskEventColumns = new Set((db.prepare('pragma table_info(folio_task_events)').all() as DbRow[]).map((row) => String(row.name)))
+  if (!taskEventColumns.has('note')) db.exec('alter table folio_task_events add column note text')
+  if (!taskEventColumns.has('payload_json')) db.exec("alter table folio_task_events add column payload_json text not null default '{}'")
+  const taskReadColumns = new Set((db.prepare('pragma table_info(folio_task_reads)').all() as DbRow[]).map((row) => String(row.name)))
+  if (!taskReadColumns.has('task_version')) db.exec('alter table folio_task_reads add column task_version integer not null default 0')
   const deletionColumns = new Set((db.prepare("select name from pragma_table_info('folio_deletion_events')").all() as DbRow[]).map((row) => String(row.name)))
+  if (!deletionColumns.has('actor_open_id')) db.exec('alter table folio_deletion_events add column actor_open_id text')
+  if (!deletionColumns.has('actor_user_id')) db.exec('alter table folio_deletion_events add column actor_user_id text')
+  if (!deletionColumns.has('actor_union_id')) db.exec('alter table folio_deletion_events add column actor_union_id text')
+  if (!deletionColumns.has('event_id')) db.exec('alter table folio_deletion_events add column event_id text')
+  if (!deletionColumns.has('action_index')) db.exec('alter table folio_deletion_events add column action_index integer')
   if (!deletionColumns.has('confirmed_at')) db.exec('alter table folio_deletion_events add column confirmed_at text')
   if (!deletionColumns.has('before_fields_json')) db.exec('alter table folio_deletion_events add column before_fields_json text')
   if (!deletionColumns.has('restore_block_reason')) db.exec('alter table folio_deletion_events add column restore_block_reason text')
   if (!deletionColumns.has('restore_external_id')) db.exec('alter table folio_deletion_events add column restore_external_id text')
   if (!deletionColumns.has('restore_create_uncertain_at')) db.exec('alter table folio_deletion_events add column restore_create_uncertain_at text')
+  if (!deletionColumns.has('history_change_id')) db.exec('alter table folio_deletion_events add column history_change_id text')
   const deletionReadPrimaryKey = (db.prepare('pragma table_info(folio_deletion_notice_reads)').all() as DbRow[]).filter((row) => Number(row.pk) > 0).map((row) => String(row.name))
   if (deletionReadPrimaryKey.includes('app')) {
     db.exec(`begin immediate;
@@ -144,6 +237,10 @@ export function createRepository(sqlitePath: string): Repository {
       create index idx_folio_source_mappings_record on folio_source_mappings(record_id);
     commit;`)
   }
+  // Older databases may have a current record version without a matching
+  // revision row. Preserve only the current observable state; never invent
+  // missing historical versions or backdate an actor.
+  db.prepare("insert or ignore into folio_record_revisions(record_id,version,fields_json,external_id,code,availability,source,actor_auth_user_id,created_at) select id,version,fields_json,external_id,code,availability,'legacy-current-snapshot','system:folio',updated_at from folio_records").run()
   db.prepare("update folio_sync_runs set status='failed',finished_at=?,error='同步进程已重启' where status in ('queued','running')").run(now())
   db.prepare("update folio_deletion_events set status='restore_failed',error='恢复进程已重启，可安全继续恢复',version=version+1,updated_at=? where action='deleted' and status='restoring'").run(now())
   const selectRecord = 'select * from folio_records where id = ? and kind = ?'
@@ -154,7 +251,94 @@ export function createRepository(sqlitePath: string): Repository {
     try { const value = callback(); db.exec('commit'); return value } catch (error) { try { db.exec('rollback') } catch { /* Original transaction error remains authoritative. */ } throw error } finally { transactionDepth -= 1 }
   }
   const audit = (actorAuthUserId: string, action: string, recordId: string | null, metadata: Record<string, unknown>) => db.prepare('insert into folio_audit_log(id,actor_auth_user_id,action,record_id,metadata_json,created_at) values(?,?,?,?,?,?)').run(randomUUID(), actorAuthUserId, action, recordId, json(metadata), now())
-  const revision = (recordId: string, recordVersion: number, fields: CatalogFields, externalId: string | null, source: string, actorAuthUserId: string) => db.prepare('insert into folio_record_revisions(record_id,version,fields_json,external_id,source,actor_auth_user_id,created_at) values(?,?,?,?,?,?,?)').run(recordId, recordVersion, json(fields), externalId, source, actorAuthUserId, now())
+  const revision = (recordId: string, recordVersion: number, fields: CatalogFields, externalId: string | null, source: string, actorAuthUserId: string) => { const row = db.prepare('select code,availability from folio_records where id=?').get(recordId) as DbRow | undefined; db.prepare('insert into folio_record_revisions(record_id,version,fields_json,external_id,code,availability,source,actor_auth_user_id,created_at) values(?,?,?,?,?,?,?,?,?)').run(recordId, recordVersion, json(fields), externalId, row?.code === undefined ? null : row.code as string | null, row?.availability === undefined ? null : row.availability as string, source, actorAuthUserId, now()) }
+  const history = (input: {
+    recordId: string | null; kind: RecordKind; externalId?: string | null; version?: number; action: RecordChangeAction; origin: RecordChangeOrigin; app?: string | null
+    actorAuthUserId?: string | null; actorDisplayName?: string | null; operator?: { openId?: string; userId?: string; unionId?: string } | null
+    occurredAt?: string | null; detectedAt?: string; beforeFields: Partial<CatalogFields>; afterFields: Partial<CatalogFields>; unknownBefore?: string[]; unknownAfter?: string[]
+    evidence: RecordChangeEvidence; eventId?: string; actionIndex?: number; exact: boolean; note?: string | null
+  }) => {
+    const id = randomUUID()
+    const result = db.prepare('insert into folio_record_changes(id,record_id,kind,external_id,version,action,origin_system,origin_app,actor_auth_user_id,actor_open_id,actor_user_id,actor_union_id,actor_display_name,occurred_at,detected_at,before_fields_json,after_fields_json,unknown_before_json,unknown_after_json,evidence_kind,event_id,action_index,exact_field_evidence,note,created_at) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) on conflict(event_id,action_index) do nothing')
+      .run(id, input.recordId, input.kind, input.externalId ?? null, input.version ?? null, input.action, input.origin, input.app ?? null, input.actorAuthUserId ?? null, input.operator?.openId ?? null, input.operator?.userId ?? null, input.operator?.unionId ?? null, input.actorDisplayName ?? null, input.occurredAt ?? null, input.detectedAt ?? now(), json(input.beforeFields), json(input.afterFields), json(input.unknownBefore ?? []), json(input.unknownAfter ?? []), input.evidence, input.eventId ?? null, input.actionIndex ?? null, input.exact ? 1 : 0, input.note ?? null, now())
+    return result.changes === 1 ? id : null
+  }
+  const change = (row: DbRow, fallback: SyncRecord): RecordChange => {
+    const before = JSON.parse(String(row.before_fields_json)) as Record<string, unknown>
+    const after = JSON.parse(String(row.after_fields_json)) as Record<string, unknown>
+    const unknownBefore = parseStringArray(row.unknown_before_json ?? '[]')
+    const unknownAfter = parseStringArray(row.unknown_after_json ?? '[]')
+    const fieldNames = [...new Set([...Object.keys(before), ...Object.keys(after), ...unknownBefore, ...unknownAfter])]
+    const catalog = getCatalog(fallback.kind)
+    const order = new Map(catalog.fields.map((field, index) => [field.name, index]))
+    fieldNames.sort((left, right) => (order.get(left) ?? Number.MAX_SAFE_INTEGER) - (order.get(right) ?? Number.MAX_SAFE_INTEGER) || left.localeCompare(right, 'zh-CN'))
+    return {
+      id: String(row.id), recordId: fallback.id, kind: fallback.kind, record: { id: fallback.id, kind: fallback.kind, code: fallback.code, label: typeof fallback.fields[getCatalog(fallback.kind).nameField] === 'string' ? String(fallback.fields[getCatalog(fallback.kind).nameField]) : fallback.code ?? fallback.id }, ...(row.version === null ? {} : { version: Number(row.version) }), action: String(row.action) as RecordChangeAction,
+      origin: { system: String(row.origin_system) as RecordChangeOrigin, ...(row.origin_app === null ? {} : { app: String(row.origin_app) }) },
+      actor: {
+        ...(row.actor_auth_user_id === null ? {} : { authUserId: String(row.actor_auth_user_id) }),
+        ...([row.actor_open_id, row.actor_user_id, row.actor_union_id].some((value) => value !== null) ? { externalUserId: { ...(row.actor_open_id === null ? {} : { openId: String(row.actor_open_id) }), ...(row.actor_user_id === null ? {} : { userId: String(row.actor_user_id) }), ...(row.actor_union_id === null ? {} : { unionId: String(row.actor_union_id) }) } } : {}),
+        displayName: row.actor_display_name === null ? null : String(row.actor_display_name),
+      },
+      occurredAt: row.occurred_at === null ? null : String(row.occurred_at), detectedAt: String(row.detected_at),
+      fieldChanges: fieldNames.map((field) => ({ field, label: field, before: before[field] ?? null, after: after[field] ?? null, beforeKnown: Object.hasOwn(before, field) && !unknownBefore.includes(field), afterKnown: Object.hasOwn(after, field) && !unknownAfter.includes(field) })),
+      evidence: { kind: String(row.evidence_kind) as RecordChangeEvidence, ...(row.event_id === null ? {} : { eventId: String(row.event_id) }), ...(row.action_index === null ? {} : { actionIndex: Number(row.action_index) }), exactFieldEvidence: Number(row.exact_field_evidence) === 1, ...(row.note === null ? {} : { note: String(row.note) }) },
+    }
+  }
+  const possibleWriteEcho = (kind: RecordKind, externalId: string, afterFields: Partial<CatalogFields>) => {
+    const names = Object.keys(afterFields)
+    if (!names.length) return false
+    return (db.prepare('select fields_json from folio_feishu_write_receipts where kind=? and external_id=? and expires_at>=? order by created_at desc limit 20').all(kind, externalId, now()) as DbRow[]).some((row) => {
+      const expected = parseFields(row.fields_json)
+      return names.every((name) => Object.hasOwn(expected, name) && json(expected[name]) === json(afterFields[name]))
+    })
+  }
+  const revisionFallback = (record: SyncRecord, current: RecordRevision, previous: RecordRevision | undefined): RecordChange => {
+    const fields = current.version === 1 ? { before: {}, after: current.fields } : changedFields(previous?.fields ?? {}, current.fields)
+    const local = current.source.startsWith('local-') || current.source === 'conflict-resolution'
+    const feishu = current.source.startsWith('feishu-')
+    const origin: RecordChangeOrigin = local ? 'folio' : feishu ? 'feishu' : 'system'
+    const action: RecordChangeAction = current.source === 'conflict-resolution' ? 'conflict_resolved' : current.version === 1 ? 'created' : 'updated'
+    const actor = current.actorAuthUserId.startsWith('system:') ? { displayName: null } : { authUserId: current.actorAuthUserId, displayName: null }
+    return {
+      id: `revision:${record.id}:${current.version}`, recordId: record.id, kind: record.kind, record: { id: record.id, kind: record.kind, code: record.code, label: typeof record.fields[getCatalog(record.kind).nameField] === 'string' ? String(record.fields[getCatalog(record.kind).nameField]) : record.code ?? record.id }, version: current.version,
+      action, origin: { system: origin }, actor, occurredAt: local ? current.createdAt : null, detectedAt: current.createdAt,
+      fieldChanges: [...new Set([...Object.keys(fields.before), ...Object.keys(fields.after)])].map((field) => ({ field, label: field, before: fields.before[field] ?? null, after: fields.after[field] ?? null, beforeKnown: Object.hasOwn(fields.before, field), afterKnown: Object.hasOwn(fields.after, field) })),
+      evidence: { kind: 'snapshot', exactFieldEvidence: false, note: '历史修订快照；未保存逐次操作者或发生时间' },
+    }
+  }
+  const task = (row: DbRow, authUserId: string): FolioTask => {
+    const events = (db.prepare('select * from folio_task_events where task_id=? order by created_at,rowid').all(String(row.id)) as DbRow[]).map((event) => { const details = JSON.parse(String(event.payload_json ?? '{}')) as Record<string, unknown>; return { id: String(event.id), action: String(event.action) as FolioTaskEvent['action'], actor: { authUserId: String(event.actor_auth_user_id), displayName: event.actor_display_name === null ? null : String(event.actor_display_name) }, ...(event.note === null ? {} : { note: String(event.note) }), ...(Object.keys(details).length ? { details: details as FolioTaskEvent['details'] } : {}), createdAt: String(event.created_at) } })
+    const read = db.prepare('select read_at from folio_task_reads where task_id=? and auth_user_id=? and task_version=?').get(String(row.id), authUserId, Number(row.version)) as DbRow | undefined
+    const underlying = JSON.parse(String(row.underlying_json)) as Record<string, unknown>
+    if (row.type === 'feishu_conflict' && typeof underlying.conflictId === 'string') {
+      const conflict = db.prepare('select field_name,local_value_json,external_value_json,baseline_value_json,version from folio_sync_conflicts where id=?').get(underlying.conflictId) as DbRow | undefined
+      if (conflict) Object.assign(underlying, { fieldName: String(conflict.field_name), conflictVersion: Number(conflict.version), localValue: JSON.parse(String(conflict.local_value_json)), externalValue: JSON.parse(String(conflict.external_value_json)), baselineValue: JSON.parse(String(conflict.baseline_value_json)) })
+    }
+    return { id: String(row.id), type: String(row.type) as FolioTaskType, status: String(row.status) as FolioTaskStatus, kind: String(row.kind), label: String(row.label), recordId: row.record_id === null ? null : String(row.record_id), recordKind: row.record_kind === null ? null : String(row.record_kind) as RecordKind, assignee: row.assignee_auth_user_id === null ? null : { id: String(row.assignee_auth_user_id), displayName: row.assignee_display_name === null ? null : String(row.assignee_display_name) }, version: Number(row.version), createdAt: String(row.created_at), updatedAt: String(row.updated_at), resolvedAt: row.resolved_at === null ? null : String(row.resolved_at), events, readAt: read ? String(read.read_at) : null, underlying }
+  }
+  const taskEvent = (taskId: string, action: FolioTaskEvent['action'], actor: { authUserId: string; displayName: string | null }, note?: string, details?: FolioTaskEvent['details']) => db.prepare('insert into folio_task_events(id,task_id,action,actor_auth_user_id,actor_display_name,note,payload_json,created_at) values(?,?,?,?,?,?,?,?)').run(randomUUID(), taskId, action, actor.authUserId, actor.displayName, note ?? null, json(details ?? {}), now())
+  const closeTask = (sourceKey: string, actor: { authUserId: string; displayName: string | null }, details?: FolioTaskEvent['details']) => {
+    const row = db.prepare("select * from folio_tasks where source_key=? and status!='resolved'").get(sourceKey) as DbRow | undefined
+    if (!row) return
+    const timestamp = now(); const result = db.prepare("update folio_tasks set status='resolved',version=version+1,updated_at=?,resolved_at=? where id=? and version=? and status!='resolved'").run(timestamp, timestamp, String(row.id), Number(row.version))
+    if (result.changes === 1) taskEvent(String(row.id), 'resolved', actor, undefined, details)
+  }
+  const upsertTask = (input: { sourceKey: string; type: FolioTaskType; kind: string; label: string; recordId: string | null; recordKind: RecordKind | null; underlying: Record<string, unknown> }) => {
+    const current = db.prepare('select * from folio_tasks where source_key=?').get(input.sourceKey) as DbRow | undefined
+    if (current && current.status !== 'resolved') return String(current.id)
+    if (current) {
+      const timestamp = now()
+      const result = db.prepare("update folio_tasks set type=?,status='unassigned',kind=?,label=?,record_id=?,record_kind=?,underlying_json=?,assignee_auth_user_id=null,assignee_display_name=null,version=version+1,updated_at=?,resolved_at=null where id=? and version=? and status='resolved'")
+        .run(input.type, input.kind, input.label, input.recordId, input.recordKind, json(input.underlying), timestamp, String(current.id), Number(current.version))
+      if (result.changes !== 1) throw new HttpError(409, '待处理事项已变化，请刷新后重试')
+      taskEvent(String(current.id), 'created', { authUserId: 'system:folio', displayName: null })
+      return String(current.id)
+    }
+    const id = randomUUID(); const timestamp = now()
+    db.prepare("insert into folio_tasks(id,source_key,type,status,kind,label,record_id,record_kind,underlying_json,version,created_at,updated_at) values(?,?,?,?,?,?,?,?,?,?,?,?)").run(id, input.sourceKey, input.type, 'unassigned', input.kind, input.label, input.recordId, input.recordKind, json(input.underlying), 1, timestamp, timestamp)
+    taskEvent(id, 'created', { authUserId: 'system:folio', displayName: null }); return id
+  }
   const requireRecord = (kind: RecordKind, id: string): DbRow => { const row = db.prepare(selectRecord).get(id, kind) as DbRow | undefined; if (!row) throw new HttpError(404, '资料不存在'); return row }
   const skuPackagingFields = ['包装单位', '每包装净含量', '计量单位', '每包装净重', '净重单位'] as const
   const skuPackagingFieldSet = new Set<string>(skuPackagingFields)
@@ -221,12 +405,98 @@ export function createRepository(sqlitePath: string): Repository {
     listRecords: () => (db.prepare('select * from folio_records order by kind, updated_at desc, id desc').all() as DbRow[]).map(presentRecord),
     getRecord: (kind, id) => presentRecord(requireRecord(kind, id)),
     getSyncRecord: (kind, id) => parseRecord(requireRecord(kind, id)),
-    listRecordRevisions: (kind, id) => { requireRecord(kind, id); return (db.prepare('select * from folio_record_revisions where record_id=? order by version desc').all(id) as DbRow[]).map((row) => ({ recordId: String(row.record_id), version: Number(row.version), fields: parseFields(row.fields_json), externalId: row.external_id === null ? null : String(row.external_id), source: String(row.source), actorAuthUserId: String(row.actor_auth_user_id), createdAt: String(row.created_at) })) },
+    listRecordRevisions: (kind, id) => { requireRecord(kind, id); return (db.prepare('select * from folio_record_revisions where record_id=? order by version desc').all(id) as DbRow[]).map((row) => ({ recordId: String(row.record_id), version: Number(row.version), fields: parseFields(row.fields_json), externalId: row.external_id === null ? null : String(row.external_id), ...(row.code === null ? { code: null } : row.code === undefined ? {} : { code: String(row.code) }), ...(row.availability === null || row.availability === undefined ? {} : { availability: String(row.availability) as Availability }), source: String(row.source), actorAuthUserId: String(row.actor_auth_user_id), createdAt: String(row.created_at) })) },
+    listRecordChanges: (kind, id) => {
+      const record = parseRecord(requireRecord(kind, id))
+      const raw = (db.prepare('select * from folio_record_changes where record_id=? or (record_id is null and kind=? and external_id=?) order by detected_at desc,id desc').all(record.id, record.kind, record.externalId) as DbRow[]).map((row) => change(row, record))
+      const changes = [...raw]
+      const rawVersions = new Set(raw.flatMap((item) => item.version === undefined ? [] : [item.version]))
+      const revisions = (db.prepare('select * from folio_record_revisions where record_id=? order by version asc').all(id) as DbRow[]).map((row) => ({ recordId: String(row.record_id), version: Number(row.version), fields: parseFields(row.fields_json), externalId: row.external_id === null ? null : String(row.external_id), source: String(row.source), actorAuthUserId: String(row.actor_auth_user_id), createdAt: String(row.created_at) }))
+      for (const [index, revision] of revisions.entries()) {
+        if (rawVersions.has(revision.version) || revision.source === 'system-sync-status') continue
+        changes.push(revisionFallback(record, revision, revisions[index - 1]))
+      }
+      const events = changes.filter((item) => item.evidence.kind === 'event' && item.evidence.exactFieldEvidence).sort((left, right) => left.detectedAt.localeCompare(right.detectedAt) || left.id.localeCompare(right.id))
+      const snapshots = changes.filter((item) => item.evidence.kind === 'snapshot' && item.origin.system === 'feishu').sort((left, right) => left.detectedAt.localeCompare(right.detectedAt) || left.id.localeCompare(right.id))
+      const sameFieldChange = (left: RecordChange['fieldChanges'][number], right: RecordChange['fieldChanges'][number]) => left.field === right.field && left.beforeKnown === right.beforeKnown && left.afterKnown === right.afterKnown && json(left.before) === json(right.before) && json(left.after) === json(right.after)
+      const eventMatchesSnapshot = (event: RecordChange, snapshot: RecordChange) => snapshot.fieldChanges.length > 0 && snapshot.fieldChanges.every((field) => event.fieldChanges.some((candidate) => sameFieldChange(candidate, field)))
+      const timestamp = (value: string | null) => { const parsed = value === null ? Number.NaN : Date.parse(value); return Number.isFinite(parsed) ? parsed : null }
+      const changedSinceEvent = (event: RecordChange, snapshot: RecordChange) => snapshot.fieldChanges.some((field) => event.fieldChanges.some((candidate) => candidate.field === field.field && !sameFieldChange(candidate, field)))
+      const hiddenSnapshots = new Set<string>()
+      const occurredCandidates = events.flatMap((event) => {
+        const occurred = timestamp(event.occurredAt)
+        if (occurred === null) return []
+        const snapshot = snapshots.find((candidate) => {
+          const observed = timestamp(candidate.detectedAt)
+          if (observed === null || observed < occurred || !eventMatchesSnapshot(event, candidate)) return false
+          // A different observed change to the same field proves this is a later
+          // transition, even if its values happen to repeat the earlier event.
+          return !snapshots.some((middle) => {
+            const middleAt = timestamp(middle.detectedAt)
+            return middle.id !== candidate.id && middleAt !== null && middleAt > occurred && middleAt < observed && changedSinceEvent(event, middle)
+          })
+        })
+        return snapshot ? [{ event, snapshot }] : []
+      })
+      const occurredCounts = new Map<string, number>()
+      for (const candidate of occurredCandidates) occurredCounts.set(candidate.snapshot.id, (occurredCounts.get(candidate.snapshot.id) ?? 0) + 1)
+      for (const candidate of occurredCandidates) if (occurredCounts.get(candidate.snapshot.id) === 1) hiddenSnapshots.add(candidate.snapshot.id)
+
+      // Callback receipt time never proves that an event and a poll observed the
+      // same edit. When Feishu omits occurredAt, retain both explicit evidence.
+      return changes.filter((item) => !hiddenSnapshots.has(item.id)).sort((left, right) => right.detectedAt.localeCompare(left.detectedAt) || right.id.localeCompare(left.id))
+    },
+    listHistory(input) {
+      const limit = input.limit === undefined ? 50 : input.limit
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new HttpError(400, 'limit 无效')
+      const parseTime = (value: string | undefined, label: string) => { if (value === undefined) return undefined; if (!Number.isFinite(Date.parse(value))) throw new HttpError(400, `${label}无效`); return value }
+      const from = parseTime(input.from, 'from'); const to = parseTime(input.to, 'to')
+      if (from && to && Date.parse(from) > Date.parse(to)) throw new HttpError(400, '时间范围无效')
+      let cursor: { detectedAt: string; id: string } | undefined
+      if (input.cursor) { try { const decoded = JSON.parse(Buffer.from(input.cursor, 'base64url').toString('utf8')) as unknown; if (!decoded || typeof decoded !== 'object' || typeof (decoded as { detectedAt?: unknown }).detectedAt !== 'string' || typeof (decoded as { id?: unknown }).id !== 'string') throw new Error('invalid'); cursor = decoded as { detectedAt: string; id: string } } catch { throw new HttpError(400, 'cursor 无效') } }
+      const needle = input.q?.trim().toLocaleLowerCase('zh-CN') ?? ''
+      const actor = input.actor?.trim() ?? ''
+      const records = (db.prepare('select * from folio_records order by id').all() as DbRow[]).map(parseRecord).filter((record) => (!input.kind || record.kind === input.kind) && (!input.recordId || record.id === input.recordId))
+      const all = records.flatMap((record) => this.listRecordChanges(record.kind, record.id)).filter((item) => {
+        if (input.source && item.origin.system !== input.source) return false
+        const detected = Date.parse(item.detectedAt)
+        if (from && detected < Date.parse(from) || to && detected > Date.parse(to)) return false
+        if (actor && ![item.actor.authUserId, item.actor.displayName].some((value) => typeof value === 'string' && value.toLocaleLowerCase('zh-CN').includes(actor.toLocaleLowerCase('zh-CN')))) return false
+        if (!needle) return true
+        return [item.record.label, item.record.code, item.actor.displayName, item.actor.authUserId, item.origin.system, item.origin.app, ...item.fieldChanges.flatMap((field) => [field.label, typeof field.before === 'string' ? field.before : '', typeof field.after === 'string' ? field.after : ''])].some((value) => typeof value === 'string' && value.toLocaleLowerCase('zh-CN').includes(needle))
+      }).sort((left, right) => right.detectedAt.localeCompare(left.detectedAt) || right.id.localeCompare(left.id)).filter((item) => !cursor || item.detectedAt < cursor.detectedAt || item.detectedAt === cursor.detectedAt && item.id < cursor.id)
+      const changes = all.slice(0, limit); const last = changes.at(-1)
+      return { changes, ...(all.length > changes.length && last ? { nextCursor: Buffer.from(json({ detectedAt: last.detectedAt, id: last.id })).toString('base64url') } : {}) }
+    },
     findRecordByExternalId: (kind, externalId) => { const row = db.prepare('select * from folio_records where kind=? and external_id=?').get(kind, externalId) as DbRow | undefined; return row ? parseRecord(row) : null },
-    createRecord(input) { if (input.kind === 'skus') input = { ...input, fields: normalizeFields('skus', input.fields) }; return transactional(() => { const timestamp = now(); const id = randomUUID(); const code = cleanOptionalCode(input.code); ensureRelations(input.kind, input.fields); assertAttachments(input.actorAuthUserId, input.fields); db.prepare("insert into folio_records(id,kind,code,external_id,fields_json,version,sync_status,availability,created_at,updated_at) values(?,?,?,?,?,?,?,?,?,?)").run(id, input.kind, code, null, json(input.fields), 1, 'pending', 'available', timestamp, timestamp); revision(id, 1, input.fields, null, 'local-create', input.actorAuthUserId); audit(input.actorAuthUserId, 'create_record', id, { kind: input.kind }); return presentRecord(requireRecord(input.kind, id)) }) },
-    updateRecord(input) { if (input.kind === 'skus') input = { ...input, fields: normalizeFields('skus', input.fields) }; assertVersion(input.expectedVersion); return transactional(() => { const existing = requireRecord(input.kind, input.id); const old = parseRecord(existing); if (old.version !== input.expectedVersion) throw new HttpError(409, '资料已被其他操作更新，请刷新后重试'); if (old.syncStatus === 'uncertain') throw new HttpError(409, '同步结果待核对，暂不能修改资料'); if (activeDeletion(old.id)?.status === 'restoring') throw new HttpError(409, '资料正在恢复，暂不能修改'); assertBoundSkuFactsUnchanged(old, input.fields); ensureRelations(input.kind, input.fields, old.fields); assertAttachments(input.actorAuthUserId, input.fields, old.fields); const references = deactivationNeedsConfirmation(old.fields, input.fields) ? listReferences(input.id) : []; if (references.length && !input.confirmDeactivate) throw new HttpError(409, '停用前必须确认引用影响'); if (json(old.fields) === json(input.fields)) return presentRecord(existing); const timestamp = now(); const result = db.prepare('update folio_records set fields_json=?, version=version+1, sync_status=?, sync_error=null, updated_at=? where id=? and kind=? and version=?').run(json(input.fields), 'pending', timestamp, input.id, input.kind, input.expectedVersion); if (result.changes !== 1) throw new HttpError(409, '资料已被其他操作更新，请刷新后重试'); revision(input.id, old.version + 1, input.fields, old.externalId, 'local-update', input.actorAuthUserId); audit(input.actorAuthUserId, 'update_record', input.id, { kind: input.kind, deactivated: deactivationNeedsConfirmation(old.fields, input.fields), referenceCount: references.length }); return presentRecord(requireRecord(input.kind, input.id)) }) },
+    createRecord(input) { if (input.kind === 'skus') input = { ...input, fields: normalizeFields('skus', input.fields) }; return transactional(() => { const timestamp = now(); const id = randomUUID(); const code = cleanOptionalCode(input.code); ensureRelations(input.kind, input.fields); assertAttachments(input.actorAuthUserId, input.fields); db.prepare("insert into folio_records(id,kind,code,external_id,fields_json,version,sync_status,availability,created_at,updated_at) values(?,?,?,?,?,?,?,?,?,?)").run(id, input.kind, code, null, json(input.fields), 1, 'pending', 'available', timestamp, timestamp); revision(id, 1, input.fields, null, 'local-create', input.actorAuthUserId); history({ recordId: id, kind: input.kind, version: 1, action: 'created', origin: 'folio', actorAuthUserId: input.actorAuthUserId, actorDisplayName: input.actorDisplayName ?? null, beforeFields: {}, afterFields: input.fields, evidence: 'local', exact: true, detectedAt: timestamp, occurredAt: timestamp }); audit(input.actorAuthUserId, 'create_record', id, { kind: input.kind }); return presentRecord(requireRecord(input.kind, id)) }) },
+    updateRecord(input) { if (input.kind === 'skus') input = { ...input, fields: normalizeFields('skus', input.fields) }; assertVersion(input.expectedVersion); return transactional(() => { const existing = requireRecord(input.kind, input.id); const old = parseRecord(existing); if (old.version !== input.expectedVersion) throw new HttpError(409, '资料已被其他操作更新，请刷新后重试'); if (old.syncStatus === 'uncertain') throw new HttpError(409, '同步结果待核对，暂不能修改资料'); if (activeDeletion(old.id)?.status === 'restoring') throw new HttpError(409, '资料正在恢复，暂不能修改'); assertBoundSkuFactsUnchanged(old, input.fields); ensureRelations(input.kind, input.fields, old.fields); assertAttachments(input.actorAuthUserId, input.fields, old.fields); const references = deactivationNeedsConfirmation(old.fields, input.fields) ? listReferences(input.id) : []; if (references.length && !input.confirmDeactivate) throw new HttpError(409, '停用前必须确认引用影响'); if (json(old.fields) === json(input.fields)) return presentRecord(existing); const timestamp = now(); const result = db.prepare('update folio_records set fields_json=?, version=version+1, sync_status=?, sync_error=null, updated_at=? where id=? and kind=? and version=?').run(json(input.fields), 'pending', timestamp, input.id, input.kind, input.expectedVersion); if (result.changes !== 1) throw new HttpError(409, '资料已被其他操作更新，请刷新后重试'); revision(input.id, old.version + 1, input.fields, old.externalId, 'local-update', input.actorAuthUserId); const fields = changedFields(old.fields, input.fields); history({ recordId: old.id, kind: old.kind, externalId: old.externalId, version: old.version + 1, action: input.history?.action ?? 'updated', origin: input.history?.origin ?? 'folio', app: input.history?.app, actorAuthUserId: input.actorAuthUserId, actorDisplayName: input.actorDisplayName ?? null, beforeFields: fields.before, afterFields: fields.after, evidence: input.history?.evidence ?? 'local', exact: true, note: input.history?.note, detectedAt: timestamp, occurredAt: timestamp }); audit(input.actorAuthUserId, 'update_record', input.id, { kind: input.kind, deactivated: deactivationNeedsConfirmation(old.fields, input.fields), referenceCount: references.length }); return presentRecord(requireRecord(input.kind, input.id)) }) },
+    recordExternalChangeEvidence(input) {
+      if (!input.externalId || !input.eventId || !Number.isSafeInteger(input.actionIndex) || input.actionIndex < 0) throw new HttpError(400, '飞书变更证据无效')
+      const local = this.findRecordByExternalId(input.kind, input.externalId)
+      const fields = input.action === 'record_added' ? { before: input.beforeFields, after: input.afterFields } : changedFields(input.beforeFields, input.afterFields)
+      const echo = input.action === 'record_edited' && possibleWriteEcho(input.kind, input.externalId, fields.after)
+      const note = [input.note, echo ? '与 Folio 飞书写回回执一致，不能证明为独立人工编辑' : null].filter(Boolean).join('；') || null
+      history({ recordId: local?.id ?? null, kind: input.kind, externalId: input.externalId, action: input.action === 'record_added' ? 'created' : 'updated', origin: 'feishu', operator: input.operator, actorDisplayName: input.actorName, occurredAt: input.occurredAt, detectedAt: input.detectedAt, beforeFields: fields.before, afterFields: fields.after, unknownBefore: input.unknownBefore, unknownAfter: input.unknownAfter, evidence: 'event', eventId: input.eventId, actionIndex: input.actionIndex, exact: input.exactFieldEvidence ?? true, note })
+    },
+    recordFeishuWriteReceipt(input) {
+      if (!input.externalId.trim() || !Object.keys(input.fields).length) return
+      const timestamp = now(); const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString()
+      db.prepare('delete from folio_feishu_write_receipts where expires_at<?').run(timestamp)
+      db.prepare('insert into folio_feishu_write_receipts(id,kind,external_id,fields_json,created_at,expires_at) values(?,?,?,?,?,?)').run(randomUUID(), input.kind, input.externalId, json(input.fields), timestamp, expiresAt)
+    },
+    recordApplicationConflictResolution(input) {
+      const row = db.prepare('select * from folio_records where id=?').get(input.recordId) as DbRow | undefined
+      if (!row) throw new HttpError(404, '资料不存在')
+      const record = parseRecord(row)
+      const timestamp = now()
+      history({ recordId: record.id, kind: record.kind, externalId: record.externalId, version: record.version, action: 'conflict_resolved', origin: 'application', app: input.app, actorAuthUserId: input.actorAuthUserId, actorDisplayName: input.actorDisplayName ?? null, occurredAt: timestamp, detectedAt: timestamp, beforeFields: { [input.fieldName]: input.before as CatalogFields[string] }, afterFields: { [input.fieldName]: input.after as CatalogFields[string] }, evidence: 'resolution', exact: true, note: input.choice === 'folio' ? '应用同步冲突裁决：采用 Folio' : '应用同步冲突裁决：采用应用来源' })
+    },
     archiveMissingRecord(input) { assertVersion(input.expectedVersion); return transactional(() => { const row = db.prepare('select * from folio_records where id=?').get(input.id) as DbRow | undefined; if (!row) throw new HttpError(404, '资料不存在'); const record = parseRecord(row); if (record.version !== input.expectedVersion || record.syncStatus !== 'missing' || record.availability !== 'available') throw new HttpError(409, '飞书缺失资料已变化，请刷新后重试'); const timestamp = now(); const result = db.prepare("update folio_records set availability='archived',version=version+1,updated_at=? where id=? and version=? and sync_status='missing' and availability='available'").run(timestamp, record.id, record.version); if (result.changes !== 1) throw new HttpError(409, '飞书缺失资料已变化，请刷新后重试'); revision(record.id, record.version + 1, record.fields, record.externalId, 'feishu-missing-archive', input.actorAuthUserId); audit(input.actorAuthUserId, 'archive_missing_record', record.id, { kind: record.kind }); return presentRecord(requireRecord(record.kind, record.id)) }) },
     recordExternalDeletionEvidence(input) {
+      const hasEventId = input.eventId !== null && input.eventId !== undefined
+      const hasActionIndex = input.actionIndex !== null && input.actionIndex !== undefined
+      if (hasEventId !== hasActionIndex || (hasEventId && (!input.eventId?.trim() || !Number.isSafeInteger(input.actionIndex) || input.actionIndex! < 0))) throw new HttpError(400, '飞书删除事件身份无效')
       return transactional(() => {
         const row = db.prepare('select * from folio_records where id=?').get(input.recordId) as DbRow | undefined
         if (!row) throw new HttpError(404, '资料不存在')
@@ -234,15 +504,33 @@ export function createRepository(sqlitePath: string): Repository {
         if (!record.externalId || record.externalId !== input.externalId) throw new HttpError(409, '飞书缺失证据已变化，请重新同步')
         const existing = activeDeletion(record.id)
         if (existing) {
-          db.prepare('update folio_deletion_events set actor_name=coalesce(actor_name,?),occurred_at=coalesce(occurred_at,?),before_fields_json=coalesce(before_fields_json,?),restore_block_reason=coalesce(restore_block_reason,?),updated_at=? where id=?')
-            .run(input.actorName ?? null, input.occurredAt ?? null, input.beforeFields ? json(input.beforeFields) : null, input.restoreBlockReason ?? null, now(), String(existing.id))
+          const incomingIdentity = hasEventId && hasActionIndex
+          const storedIdentityPart = existing.event_id !== null || existing.action_index !== null
+          const sameIdentity = incomingIdentity && storedIdentityPart && String(existing.event_id) === input.eventId && Number(existing.action_index) === input.actionIndex
+          // Never compose eventId/operator fields from two callbacks. A later
+          // verified event is useful only when this deletion has no source event,
+          // or it is the exact same event/action. A partial legacy identity is
+          // already ambiguous, so it must not be completed from another event.
+          if (incomingIdentity && storedIdentityPart && !sameIdentity) {
+            audit('system:feishu', 'ignore_external_deletion_evidence_identity_conflict', record.id, { deletionId: String(existing.id), eventId: input.eventId, actionIndex: input.actionIndex })
+            return notice(existing)
+          }
+          db.prepare('update folio_deletion_events set actor_name=coalesce(actor_name,?),actor_open_id=coalesce(actor_open_id,?),actor_user_id=coalesce(actor_user_id,?),actor_union_id=coalesce(actor_union_id,?),event_id=coalesce(event_id,?),action_index=coalesce(action_index,?),occurred_at=coalesce(occurred_at,?),before_fields_json=coalesce(before_fields_json,?),restore_block_reason=coalesce(restore_block_reason,?),updated_at=? where id=?')
+            .run(input.actorName ?? null, input.operator?.openId ?? null, input.operator?.userId ?? null, input.operator?.unionId ?? null, input.eventId ?? null, input.actionIndex ?? null, input.occurredAt ?? null, input.beforeFields ? json(input.beforeFields) : null, input.restoreBlockReason ?? null, now(), String(existing.id))
+          // Polling may confirm deletion before its verified callback arrives. Link
+          // this exact deletion event to its already-written history and only fill
+          // evidence that was previously unknown; never overwrite a prior proof.
+          if (existing.confirmed_at !== null && existing.history_change_id !== null && incomingIdentity) {
+            db.prepare(`update folio_record_changes set actor_open_id=coalesce(actor_open_id,?),actor_user_id=coalesce(actor_user_id,?),actor_union_id=coalesce(actor_union_id,?),actor_display_name=coalesce(actor_display_name,?),occurred_at=coalesce(occurred_at,?),event_id=coalesce(event_id,?),action_index=coalesce(action_index,?),evidence_kind='event',note='已验证飞书删除事件经逐条复核后归档；字段快照可能不完整' where id=? and action='deleted' and origin_system='feishu'`)
+              .run(input.operator?.openId ?? null, input.operator?.userId ?? null, input.operator?.unionId ?? null, input.actorName ?? null, input.occurredAt ?? null, input.eventId ?? null, input.actionIndex ?? null, String(existing.history_change_id))
+          }
           return notice(db.prepare('select * from folio_deletion_events where id=?').get(String(existing.id)) as DbRow)
         }
         const id = randomUUID(); const timestamp = input.detectedAt ?? now(); const affected = affectedFor(record.id)
         const label = String(record.fields[getCatalog(record.kind).nameField] ?? record.code ?? record.id)
-        db.prepare('insert into folio_deletion_events(id,record_id,kind,external_id,code,label,action,status,actor_name,occurred_at,detected_at,confirmed_at,before_fields_json,restore_block_reason,restore_external_id,affected_apps_json,impact_json,error,version,created_at,updated_at) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-          .run(id, record.id, record.kind, record.externalId, record.code, label, 'deleted', 'deleted', input.actorName ?? null, input.occurredAt ?? null, timestamp, null, input.beforeFields ? json(input.beforeFields) : null, input.restoreBlockReason ?? null, null, json(affected.apps), json(affected.impact), '等待飞书逐条复核删除结果', 1, timestamp, timestamp)
-        audit('system:feishu', 'record_external_deletion_evidence', record.id, { kind: record.kind, externalId: record.externalId, actorName: input.actorName ?? null, occurredAt: input.occurredAt ?? null, hasBeforeFields: Boolean(input.beforeFields) })
+        db.prepare('insert into folio_deletion_events(id,record_id,kind,external_id,code,label,action,status,actor_name,actor_open_id,actor_user_id,actor_union_id,event_id,action_index,occurred_at,detected_at,confirmed_at,before_fields_json,restore_block_reason,restore_external_id,history_change_id,affected_apps_json,impact_json,error,version,created_at,updated_at) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+          .run(id, record.id, record.kind, record.externalId, record.code, label, 'deleted', 'deleted', input.actorName ?? null, input.operator?.openId ?? null, input.operator?.userId ?? null, input.operator?.unionId ?? null, input.eventId ?? null, input.actionIndex ?? null, input.occurredAt ?? null, timestamp, null, input.beforeFields ? json(input.beforeFields) : null, input.restoreBlockReason ?? null, null, null, json(affected.apps), json(affected.impact), '等待飞书逐条复核删除结果', 1, timestamp, timestamp)
+        audit('system:feishu', 'record_external_deletion_evidence', record.id, { kind: record.kind, externalId: record.externalId, eventId: input.eventId ?? null, actionIndex: input.actionIndex ?? null, actorName: input.actorName ?? null, occurredAt: input.occurredAt ?? null, hasBeforeFields: Boolean(input.beforeFields) })
         return notice(db.prepare('select * from folio_deletion_events where id=?').get(id) as DbRow)
       })
     },
@@ -254,11 +542,24 @@ export function createRepository(sqlitePath: string): Repository {
         const record = parseRecord(db.prepare('select * from folio_records where id=?').get(String(event.record_id)) as DbRow)
         if (!record.externalId || record.externalId !== String(event.external_id)) throw new HttpError(409, '资料来源已变化，不能应用删除')
         const timestamp = now(); const archived = archiveRecord(record, '飞书逐条复核确认来源记录已删除，已退出可用资料', 'system:feishu')
+        const eventBefore = event.before_fields_json === null ? {} : JSON.parse(String(event.before_fields_json)) as Partial<CatalogFields>
+        const operator = [event.actor_open_id, event.actor_user_id, event.actor_union_id].some((value) => value !== null)
+          ? { ...(event.actor_open_id === null ? {} : { openId: String(event.actor_open_id) }), ...(event.actor_user_id === null ? {} : { userId: String(event.actor_user_id) }), ...(event.actor_union_id === null ? {} : { unionId: String(event.actor_union_id) }) }
+          : null
+        const hasVerifiedEvent = event.event_id !== null && event.action_index !== null
+        const historyChangeId = history({ recordId: archived.id, kind: archived.kind, externalId: String(event.external_id), version: archived.version, action: 'deleted', origin: 'feishu', operator, actorDisplayName: event.actor_name === null ? null : String(event.actor_name), occurredAt: event.occurred_at === null ? null : String(event.occurred_at), detectedAt: String(event.detected_at), beforeFields: eventBefore, afterFields: {}, evidence: hasVerifiedEvent ? 'event' : 'snapshot', eventId: hasVerifiedEvent ? String(event.event_id) : undefined, actionIndex: hasVerifiedEvent ? Number(event.action_index) : undefined, exact: false, note: hasVerifiedEvent ? '已验证飞书删除事件经逐条复核后归档；字段快照可能不完整' : '飞书来源删除已逐条复核后归档；未收到已验证删除事件字段证据' })
+        if (!historyChangeId) throw new HttpError(409, '删除历史证据已变化，请重新同步')
+        db.prepare('update folio_deletion_events set history_change_id=? where id=? and history_change_id is null').run(historyChangeId, id)
         const dependentIds: string[] = []
         if (archived.kind === 'products') {
           for (const reference of listReferences(archived.id).filter((item) => item.kind === 'skus')) {
             const dependent = parseRecord(db.prepare('select * from folio_records where id=?').get(reference.id) as DbRow)
-            archiveRecord(dependent, '所属产品已在飞书删除，规格保留历史关联并退出可用资料', 'system:feishu')
+            // A pre-existing archive has an independent lifecycle. Only records
+            // made unavailable by this confirmed parent deletion are eligible for
+            // the matching automatic restore.
+            if (dependent.availability !== 'available') continue
+            const archivedDependent = archiveRecord(dependent, '所属产品已在飞书删除，规格保留历史关联并退出可用资料', 'system:feishu')
+            history({ recordId: archivedDependent.id, kind: archivedDependent.kind, externalId: archivedDependent.externalId, version: archivedDependent.version, action: 'deleted', origin: 'system', occurredAt: timestamp, detectedAt: timestamp, beforeFields: { 可用状态: '使用中' }, afterFields: { 可用状态: '已归档' }, evidence: 'resolution', exact: true, note: '所属产品经飞书删除确认，规格已由系统归档' })
             db.prepare('insert or ignore into folio_deletion_dependencies(deletion_id,record_id) values(?,?)').run(id, dependent.id)
             dependentIds.push(dependent.id)
           }
@@ -329,6 +630,8 @@ export function createRepository(sqlitePath: string): Repository {
         db.prepare("update folio_records set availability='available',sync_status='synced',sync_error=null,version=version+1,updated_at=? where id=? and version=?").run(now(), record.id, record.version)
         const updated = parseRecord(db.prepare('select * from folio_records where id=?').get(record.id) as DbRow)
         revision(updated.id, updated.version, updated.fields, updated.externalId, 'feishu-restore-dependency', input.actorAuthUserId)
+        const timestamp = now()
+        history({ recordId: updated.id, kind: updated.kind, externalId: updated.externalId, version: updated.version, action: 'restored', origin: 'system', actorAuthUserId: input.actorAuthUserId, actorDisplayName: input.actorDisplayName ?? null, occurredAt: timestamp, detectedAt: timestamp, beforeFields: { 可用状态: '已归档' }, afterFields: { 可用状态: '使用中' }, evidence: 'resolution', exact: true, note: '所属产品恢复后，规格已由系统恢复' })
         audit(input.actorAuthUserId, 'restore_dependent_record', updated.id, { deletionId: input.deletionId })
         return updated
       })
@@ -345,6 +648,8 @@ export function createRepository(sqlitePath: string): Repository {
           return notice(db.prepare('select * from folio_deletion_events where id=?').get(id) as DbRow)
         }
         db.prepare("update folio_deletion_events set status='restored',error=null,version=version+1,updated_at=? where id=? and version=? and status='restoring'").run(timestamp, id, expectedVersion)
+        const restoredRecord = parseRecord(db.prepare('select * from folio_records where id=?').get(String(event.record_id)) as DbRow)
+        history({ recordId: restoredRecord.id, kind: restoredRecord.kind, externalId: restoredRecord.externalId, version: restoredRecord.version, action: 'restored', origin: 'folio', actorAuthUserId: actor.authUserId, actorDisplayName: actor.displayName, occurredAt: timestamp, detectedAt: timestamp, beforeFields: {}, afterFields: restoredRecord.fields, evidence: 'resolution', exact: true, note: '已完成飞书删除资料恢复' })
         const restoredId = randomUUID()
         db.prepare("insert into folio_deletion_events(id,record_id,kind,external_id,code,label,action,status,actor_name,occurred_at,detected_at,confirmed_at,before_fields_json,restore_block_reason,restore_external_id,affected_apps_json,impact_json,error,version,created_at,updated_at) values(?,?,?,?,?,?,?,'restored',?,?,?,?,null,null,?,?,?,null,1,?,?)")
           .run(restoredId, String(event.record_id), String(event.kind), String(event.external_id), event.code === null ? null : String(event.code), String(event.label), 'restored', actor.displayName, timestamp, timestamp, timestamp, event.restore_external_id === null ? null : String(event.restore_external_id), String(event.affected_apps_json), String(event.impact_json), timestamp, timestamp)
@@ -358,8 +663,8 @@ export function createRepository(sqlitePath: string): Repository {
       const sku = parseRecord(row)
       return (sku.fields['所属产品'] as string[]).some((productId) => Boolean(activeDeletion(productId)))
     },
-    upsertSyncRecord(input) { if (input.kind === 'skus') input = { ...input, fields: normalizeFields('skus', input.fields), ...(input.baseline ? { baseline: normalizeFields('skus', input.baseline) } : {}) }; assertVersion(input.expectedVersion); return transactional(() => { const timestamp = now(); const externalId = input.externalId ?? null; let existing: DbRow | undefined; if (input.id) existing = requireRecord(input.kind, input.id); else if (externalId) existing = db.prepare('select * from folio_records where kind=? and external_id=?').get(input.kind, externalId) as DbRow | undefined; ensureRelations(input.kind, input.fields, existing ? parseRecord(existing).fields : undefined); if (existing) { const record = parseRecord(existing); if (activeDeletion(record.id)?.status === 'restoring') throw new HttpError(409, '资料正在恢复，暂不能同步写入'); if (input.expectedVersion !== undefined && record.version !== input.expectedVersion) throw new HttpError(409, '同步记录已变化'); assertBoundSkuFactsUnchanged(record, input.fields); const code = cleanOptionalCode(input.code ?? record.code); const nextExternalId = externalId ?? record.externalId; const changed = json(record.fields) !== json(input.fields) || code !== record.code || nextExternalId !== record.externalId || record.syncStatus !== 'synced' || record.availability !== 'available'; if (changed) { db.prepare("update folio_records set code=?, external_id=?, fields_json=?, version=version+1, sync_status=?, availability='available', sync_error=null, updated_at=? where id=?").run(code, nextExternalId, json(input.fields), 'synced', timestamp, record.id); revision(record.id, record.version + 1, input.fields, nextExternalId, 'feishu-sync', input.actorAuthUserId) } if (input.baseline) this.putSyncBaseline({ recordId: record.id, externalId: nextExternalId, fields: input.baseline }); audit(input.actorAuthUserId, 'sync_update_record', record.id, { kind: input.kind }); return parseRecord(requireRecord(input.kind, record.id)) }
-      const id = randomUUID(); db.prepare("insert into folio_records(id,kind,code,external_id,fields_json,version,sync_status,availability,created_at,updated_at) values(?,?,?,?,?,?,?,?,?,?)").run(id, input.kind, cleanOptionalCode(input.code), externalId, json(input.fields), 1, 'synced', 'available', timestamp, timestamp); revision(id, 1, input.fields, externalId, 'feishu-import', input.actorAuthUserId); if (input.baseline) this.putSyncBaseline({ recordId: id, externalId, fields: input.baseline }); audit(input.actorAuthUserId, 'sync_create_record', id, { kind: input.kind }); return parseRecord(requireRecord(input.kind, id)) }) },
+    upsertSyncRecord(input) { if (input.kind === 'skus') input = { ...input, fields: normalizeFields('skus', input.fields), ...(input.baseline ? { baseline: normalizeFields('skus', input.baseline) } : {}) }; assertVersion(input.expectedVersion); return transactional(() => { const timestamp = now(); const externalId = input.externalId ?? null; let existing: DbRow | undefined; if (input.id) existing = requireRecord(input.kind, input.id); else if (externalId) existing = db.prepare('select * from folio_records where kind=? and external_id=?').get(input.kind, externalId) as DbRow | undefined; ensureRelations(input.kind, input.fields, existing ? parseRecord(existing).fields : undefined); if (existing) { const record = parseRecord(existing); if (activeDeletion(record.id)?.status === 'restoring') throw new HttpError(409, '资料正在恢复，暂不能同步写入'); if (input.expectedVersion !== undefined && record.version !== input.expectedVersion) throw new HttpError(409, '同步记录已变化'); assertBoundSkuFactsUnchanged(record, input.fields); const code = cleanOptionalCode(input.code ?? record.code); const nextExternalId = externalId ?? record.externalId; const changed = json(record.fields) !== json(input.fields) || code !== record.code || nextExternalId !== record.externalId || record.syncStatus !== 'synced' || record.availability !== 'available'; if (changed) { db.prepare("update folio_records set code=?, external_id=?, fields_json=?, version=version+1, sync_status=?, availability='available', sync_error=null, updated_at=? where id=?").run(code, nextExternalId, json(input.fields), 'synced', timestamp, record.id); revision(record.id, record.version + 1, input.fields, nextExternalId, 'feishu-sync', input.actorAuthUserId); if (input.history) { const fields = changedFields(input.history.beforeFields, input.history.afterFields); history({ recordId: record.id, kind: record.kind, externalId: nextExternalId, version: record.version + 1, action: 'synced_from_feishu', origin: 'feishu', actorAuthUserId: input.actorAuthUserId, occurredAt: input.history.occurredAt ?? null, detectedAt: input.history.detectedAt ?? timestamp, beforeFields: fields.before, afterFields: fields.after, evidence: 'snapshot', exact: false, note: input.history.note ?? '轮询同步快照；未取得逐次编辑证据' }) } } if (input.baseline) this.putSyncBaseline({ recordId: record.id, externalId: nextExternalId, fields: input.baseline }); audit(input.actorAuthUserId, 'sync_update_record', record.id, { kind: input.kind }); return parseRecord(requireRecord(input.kind, record.id)) }
+      const id = randomUUID(); db.prepare("insert into folio_records(id,kind,code,external_id,fields_json,version,sync_status,availability,created_at,updated_at) values(?,?,?,?,?,?,?,?,?,?)").run(id, input.kind, cleanOptionalCode(input.code), externalId, json(input.fields), 1, 'synced', 'available', timestamp, timestamp); revision(id, 1, input.fields, externalId, 'feishu-import', input.actorAuthUserId); if (input.history) history({ recordId: id, kind: input.kind, externalId, version: 1, action: 'synced_from_feishu', origin: 'feishu', actorAuthUserId: input.actorAuthUserId, occurredAt: input.history.occurredAt ?? null, detectedAt: input.history.detectedAt ?? timestamp, beforeFields: {}, afterFields: input.history.afterFields, evidence: 'snapshot', exact: false, note: input.history.note ?? '轮询同步快照；未取得逐次编辑证据' }); if (input.baseline) this.putSyncBaseline({ recordId: id, externalId, fields: input.baseline }); audit(input.actorAuthUserId, 'sync_create_record', id, { kind: input.kind }); return parseRecord(requireRecord(input.kind, id)) }) },
     listReferences,
     registerAttachment(attachment) { if (!attachment.fileToken || !attachment.name || !attachment.ownerAuthUserId) throw new HttpError(400, '附件登记信息无效'); const existing = db.prepare('select * from folio_attachments where file_token=?').get(attachment.fileToken) as DbRow | undefined; if (existing && String(existing.owner_auth_user_id) !== attachment.ownerAuthUserId) throw new HttpError(409, '附件令牌已归属其他账号'); db.prepare('insert into folio_attachments(file_token,name,size,type,owner_auth_user_id,created_at) values(?,?,?,?,?,?) on conflict(file_token) do update set name=excluded.name,size=excluded.size,type=excluded.type').run(attachment.fileToken, attachment.name, attachment.size ?? null, attachment.type ?? null, attachment.ownerAuthUserId, attachment.createdAt) },
     assertAttachmentsOwned: assertAttachments,
@@ -370,11 +675,11 @@ export function createRepository(sqlitePath: string): Repository {
     findRecordBySource(sourceSystem, sourceTable, sourceRecordId, sourceKind) { const inferredKind = sourceKind ?? (sourceTable === 'products' ? 'products' : undefined); const row = inferredKind ? db.prepare('select r.* from folio_source_mappings m join folio_records r on r.id=m.record_id where m.source_system=? and m.source_table=? and m.source_record_id=? and m.kind=?').get(sourceSystem, sourceTable, sourceRecordId, inferredKind) as DbRow | undefined : db.prepare('select r.* from folio_source_mappings m join folio_records r on r.id=m.record_id where m.source_system=? and m.source_table=? and m.source_record_id=?').get(sourceSystem, sourceTable, sourceRecordId) as DbRow | undefined; return row ? presentRecord(row) : null },
     getSyncBaseline(recordId) { const row = db.prepare('select * from folio_sync_baselines where record_id=?').get(recordId) as DbRow | undefined; return row ? { recordId: String(row.record_id), externalId: row.external_id === null ? null : String(row.external_id), fields: parseFields(row.fields_json), version: Number(row.version), updatedAt: String(row.updated_at) } : null },
     putSyncBaseline(input) { assertVersion(input.expectedVersion); return transactional(() => { const existing = this.getSyncBaseline(input.recordId); if (existing) { if (input.expectedVersion !== undefined && input.expectedVersion !== existing.version) throw new HttpError(409, '同步基线已变化'); if (existing.externalId === input.externalId && json(existing.fields) === json(input.fields)) return existing; const timestamp = now(); db.prepare('update folio_sync_baselines set external_id=?,fields_json=?,version=version+1,updated_at=? where record_id=?').run(input.externalId, json(input.fields), timestamp, input.recordId); return this.getSyncBaseline(input.recordId)! } db.prepare('insert into folio_sync_baselines(record_id,external_id,fields_json,version,updated_at) values(?,?,?,?,?)').run(input.recordId, input.externalId, json(input.fields), 1, now()); return this.getSyncBaseline(input.recordId)! }) },
-    markSyncStatus(recordId, input) { assertVersion(input.expectedVersion); return transactional(() => { const record = db.prepare('select * from folio_records where id=?').get(recordId) as DbRow | undefined; if (!record) throw new HttpError(404, '资料不存在'); if (input.expectedVersion !== undefined && Number(record.version) !== input.expectedVersion) throw new HttpError(409, '同步状态已变化'); if (String(record.sync_status) === input.status && (record.sync_error === null ? null : String(record.sync_error)) === (input.error ?? null)) return parseRecord(record); const result = db.prepare('update folio_records set sync_status=?,sync_error=?,version=version+1,updated_at=? where id=? and version=?').run(input.status, input.error ?? null, now(), recordId, input.expectedVersion ?? Number(record.version)); if (result.changes !== 1) throw new HttpError(409, '同步状态已变化'); return parseRecord(db.prepare('select * from folio_records where id=?').get(recordId) as DbRow) }) },
+    markSyncStatus(recordId, input) { assertVersion(input.expectedVersion); return transactional(() => { const record = db.prepare('select * from folio_records where id=?').get(recordId) as DbRow | undefined; if (!record) throw new HttpError(404, '资料不存在'); if (input.expectedVersion !== undefined && Number(record.version) !== input.expectedVersion) throw new HttpError(409, '同步状态已变化'); if (String(record.sync_status) === input.status && (record.sync_error === null ? null : String(record.sync_error)) === (input.error ?? null)) return parseRecord(record); const result = db.prepare('update folio_records set sync_status=?,sync_error=?,version=version+1,updated_at=? where id=? and version=?').run(input.status, input.error ?? null, now(), recordId, input.expectedVersion ?? Number(record.version)); if (result.changes !== 1) throw new HttpError(409, '同步状态已变化'); const updated = parseRecord(db.prepare('select * from folio_records where id=?').get(recordId) as DbRow); revision(updated.id, updated.version, updated.fields, updated.externalId, 'system-sync-status', 'system:folio'); return updated }) },
     beginSyncRun(actorAuthUserId) { return transactional(() => { const id = randomUUID(); const timestamp = now(); try { db.prepare('insert into folio_sync_runs(id,status,actor_auth_user_id,created_at,started_at) values(?,?,?,?,?)').run(id, 'running', actorAuthUserId, timestamp, timestamp) } catch { throw new HttpError(409, '已有同步任务在运行') } return parseRun(db.prepare('select * from folio_sync_runs where id=?').get(id) as DbRow) }) },
     finishSyncRun(id, input) { const result = db.prepare('update folio_sync_runs set status=?,finished_at=?,error=? where id=? and status in (\'queued\',\'running\')').run(input.status, now(), input.error ?? null, id); if (result.changes !== 1) throw new HttpError(409, '同步任务状态已变化'); return parseRun(db.prepare('select * from folio_sync_runs where id=?').get(id) as DbRow) },
     listSyncRuns: () => (db.prepare('select * from folio_sync_runs order by created_at desc,id desc').all() as DbRow[]).map(parseRun),
-    createSyncConflict(input) { return transactional(() => { const record = db.prepare('select * from folio_records where id=?').get(input.recordId) as DbRow | undefined; if (!record) throw new HttpError(404, '资料不存在'); if (Number(record.version) !== input.expectedRecordVersion) throw new HttpError(409, '资料已变化，不能写入冲突'); const id = randomUUID(); const timestamp = now(); try { db.prepare('insert into folio_sync_conflicts(id,record_id,field_name,local_value_json,external_value_json,baseline_value_json,version,status,created_at) values(?,?,?,?,?,?,?,?,?)').run(id, input.recordId, input.fieldName, json(input.localValue), json(input.externalValue), json(input.baselineValue), 1, 'open', timestamp) } catch { throw new HttpError(409, '该字段已有待处理冲突') } this.markSyncStatus(input.recordId, { status: 'conflict', expectedVersion: input.expectedRecordVersion }); return this.getSyncConflict(id) }) },
+    createSyncConflict(input) { return transactional(() => { const record = db.prepare('select * from folio_records where id=?').get(input.recordId) as DbRow | undefined; if (!record) throw new HttpError(404, '资料不存在'); if (Number(record.version) !== input.expectedRecordVersion) throw new HttpError(409, '资料已变化，不能写入冲突'); const id = randomUUID(); const timestamp = now(); try { db.prepare('insert into folio_sync_conflicts(id,record_id,field_name,local_value_json,external_value_json,baseline_value_json,version,status,created_at) values(?,?,?,?,?,?,?,?,?)').run(id, input.recordId, input.fieldName, json(input.localValue), json(input.externalValue), json(input.baselineValue), 1, 'open', timestamp) } catch { throw new HttpError(409, '该字段已有待处理冲突') } const current = this.markSyncStatus(input.recordId, { status: 'conflict', expectedVersion: input.expectedRecordVersion }); const parsed = this.getSyncConflict(id); upsertTask({ sourceKey: `feishu:${id}`, type: 'feishu_conflict', kind: '飞书同步冲突', label: `${getCatalog(current.kind).label}：${String(current.fields[getCatalog(current.kind).nameField] ?? current.code ?? current.id)}`, recordId: current.id, recordKind: current.kind, underlying: { conflictId: id, conflictVersion: parsed.version, fieldName: parsed.fieldName, recordVersion: current.version, localValue: parsed.localValue, externalValue: parsed.externalValue, baselineValue: parsed.baselineValue } }); return parsed }) },
     listSyncConflicts: () => (db.prepare("select * from folio_sync_conflicts where status='open' order by created_at desc,id desc").all() as DbRow[]).map(parseConflict),
     getSyncConflict(id) { const row = db.prepare('select * from folio_sync_conflicts where id=?').get(id) as DbRow | undefined; if (!row) throw new HttpError(404, '同步冲突不存在'); return parseConflict(row) },
     resolveSyncConflict(id, input) {
@@ -411,6 +716,7 @@ export function createRepository(sqlitePath: string): Repository {
           const result = db.prepare("update folio_sync_conflicts set status='resolved',resolution=?,version=version+1,resolved_at=? where id=? and version=? and status='open'")
             .run(input.choice, timestamp, item.id, item.version)
           if (result.changes !== 1) throw new HttpError(409, '同步冲突已变化')
+          closeTask(`feishu:${item.id}`, { authUserId: input.actorAuthUserId, displayName: input.actorDisplayName ?? null }, { choice: input.choice })
         }
         const baseline = this.getSyncBaseline(conflict.recordId)
         const nextBaseline: CatalogFields = { ...(baseline?.fields ?? current.fields) }
@@ -423,9 +729,28 @@ export function createRepository(sqlitePath: string): Repository {
           .run(json(fields), nextStatus, timestamp, conflict.recordId, current.version)
         if (update.changes !== 1) throw new HttpError(409, '资料已变化，不能解决冲突')
         revision(conflict.recordId, current.version + 1, fields, current.externalId, 'conflict-resolution', input.actorAuthUserId)
+        const historyFields = changedFields(current.fields, fields)
+        history({ recordId: current.id, kind: current.kind, externalId: current.externalId, version: current.version + 1, action: 'conflict_resolved', origin: 'folio', actorAuthUserId: input.actorAuthUserId, actorDisplayName: input.actorDisplayName ?? null, occurredAt: timestamp, detectedAt: timestamp, beforeFields: historyFields.before, afterFields: historyFields.after, evidence: 'resolution', exact: true, note: input.choice === 'local' ? '飞书冲突裁决：保留 Folio' : '飞书冲突裁决：采用飞书' })
         audit(input.actorAuthUserId, 'resolve_sync_conflict', conflict.recordId, { fieldName: conflict.fieldName, fieldNames: conflicts.map((item) => item.fieldName), choice: input.choice })
         return this.getSyncConflict(id)
       })
     },
+    reconcileProjectionTasks(conflicts) { transactional(() => { const active = new Set(conflicts.map((conflict) => `projection:${conflict.sourceSystem}:${conflict.sourceTable}:${conflict.sourceRecordId}:${conflict.fieldName}`)); for (const row of db.prepare("select source_key from folio_tasks where type='projection_exception' and status!='resolved'").all() as DbRow[]) if (!active.has(String(row.source_key))) closeTask(String(row.source_key), { authUserId: 'system:folio', displayName: null }); for (const conflict of conflicts) { const sourceKey = `projection:${conflict.sourceSystem}:${conflict.sourceTable}:${conflict.sourceRecordId}:${conflict.fieldName}`; const label = `${conflict.sourceSystem}：${conflict.reason}`; const existing = db.prepare("select * from folio_tasks where source_key=? and status!='resolved'").get(sourceKey) as DbRow | undefined; if (existing) { if (String(existing.underlying_json) !== json(conflict) || String(existing.label) !== label) db.prepare('update folio_tasks set label=?,record_id=?,record_kind=?,underlying_json=?,version=version+1,updated_at=? where id=? and version=?').run(label, conflict.recordId, conflict.recordKind, json(conflict), now(), String(existing.id), Number(existing.version)) } else upsertTask({ sourceKey, type: 'projection_exception', kind: '应用同步异常', label, recordId: conflict.recordId, recordKind: conflict.recordKind, underlying: { ...conflict } }) } }) },
+    listTasks(input) {
+      const limit = input.limit === undefined ? 50 : input.limit
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new HttpError(400, 'limit 无效')
+      let cursor: { updatedAt: string; id: string } | undefined
+      if (input.cursor) { try { const parsed = JSON.parse(Buffer.from(input.cursor, 'base64url').toString('utf8')) as Record<string, unknown>; if (typeof parsed.updatedAt !== 'string' || typeof parsed.id !== 'string') throw new Error('invalid'); cursor = { updatedAt: parsed.updatedAt, id: parsed.id } } catch { throw new HttpError(400, 'cursor 无效') } }
+      const rows = (db.prepare("select * from folio_tasks where (? is null or status=?) and (? is null or assignee_auth_user_id=?) and (?=1 or type!='projection_exception') order by updated_at desc,id desc").all(input.status ?? null, input.status ?? null, input.assigneeAuthUserId ?? null, input.assigneeAuthUserId ?? null, input.includeProjection ? 1 : 0) as DbRow[]).filter((row) => !cursor || String(row.updated_at) < cursor.updatedAt || String(row.updated_at) === cursor.updatedAt && String(row.id) < cursor.id)
+      const pendingRows = db.prepare("select count(*) as count from folio_tasks where status!='resolved' and (?=1 or type!='projection_exception')").get(input.includeProjection ? 1 : 0) as DbRow
+      const unreadRows = db.prepare("select count(*) as count from folio_tasks t left join folio_task_reads r on r.task_id=t.id and r.auth_user_id=? and r.task_version=t.version where t.status!='resolved' and r.read_at is null and (?=1 or t.type!='projection_exception')").get(input.authUserId, input.includeProjection ? 1 : 0) as DbRow
+      const page = rows.slice(0, limit).map((row) => task(row, input.authUserId)); const last = page.at(-1)
+      return { tasks: page, counts: { pending: Number(pendingRows.count), unread: Number(unreadRows.count) }, ...(rows.length > page.length && last ? { nextCursor: Buffer.from(json({ updatedAt: last.updatedAt, id: last.id })).toString('base64url') } : {}) }
+    },
+    getTask(id, authUserId) { const row = db.prepare('select * from folio_tasks where id=?').get(id) as DbRow | undefined; if (!row) throw new HttpError(404, '待处理事项不存在'); return task(row, authUserId) },
+    assignTask(input) { return transactional(() => { const row = db.prepare('select * from folio_tasks where id=?').get(input.id) as DbRow | undefined; if (!row || row.status === 'resolved' || Number(row.version) !== input.expectedVersion || row.assignee_auth_user_id !== null) throw new HttpError(409, '待处理事项已变化，请刷新后重试'); const timestamp = now(); const result = db.prepare("update folio_tasks set status='pending',assignee_auth_user_id=?,assignee_display_name=?,version=version+1,updated_at=? where id=? and version=? and status='unassigned'").run(input.assignee.id, input.assignee.displayName, timestamp, input.id, input.expectedVersion); if (result.changes !== 1) throw new HttpError(409, '待处理事项已变化，请刷新后重试'); taskEvent(input.id, 'assigned', input.actor, input.note, { fromAssignee: null, toAssignee: input.assignee }); return task(db.prepare('select * from folio_tasks where id=?').get(input.id) as DbRow, input.actor.authUserId) }) },
+    transferTask(input) { return transactional(() => { const row = db.prepare('select * from folio_tasks where id=?').get(input.id) as DbRow | undefined; if (!row || row.status !== 'pending' || Number(row.version) !== input.expectedVersion) throw new HttpError(409, '待处理事项已变化，请刷新后重试'); const fromAssignee = { id: String(row.assignee_auth_user_id), displayName: row.assignee_display_name === null ? null : String(row.assignee_display_name) }; const result = db.prepare("update folio_tasks set assignee_auth_user_id=?,assignee_display_name=?,version=version+1,updated_at=? where id=? and version=? and status='pending'").run(input.assignee.id, input.assignee.displayName, now(), input.id, input.expectedVersion); if (result.changes !== 1) throw new HttpError(409, '待处理事项已变化，请刷新后重试'); taskEvent(input.id, 'transferred', input.actor, input.note, { fromAssignee, toAssignee: input.assignee }); return task(db.prepare('select * from folio_tasks where id=?').get(input.id) as DbRow, input.actor.authUserId) }) },
+    markTaskRead(id, authUserId, expectedVersion) { assertVersion(expectedVersion); transactional(() => { const row = db.prepare('select version from folio_tasks where id=?').get(id) as DbRow | undefined; if (!row) throw new HttpError(404, '待处理事项不存在'); if (Number(row.version) !== expectedVersion) throw new HttpError(409, '待处理事项已变化，请刷新后重试'); db.prepare('insert into folio_task_reads(task_id,auth_user_id,task_version,read_at) values(?,?,?,?) on conflict(task_id,auth_user_id) do update set task_version=excluded.task_version,read_at=excluded.read_at where folio_task_reads.task_version<>excluded.task_version').run(id, authUserId, expectedVersion, now()) }) },
+    resolveProjectionTask(input) { transactional(() => { closeTask(`projection:${input.sourceSystem}:${input.sourceTable}:${input.sourceRecordId}:${input.fieldName}`, input.actor, { choice: input.choice }) }) },
   }
 }

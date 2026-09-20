@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { todayInputValue } from '../shared/draftModel.js'
-import type { SigningPresetKind, CreateRecordInputMap, CreateUserInput, AssignableUserAccount, CustomerAssignmentsPayload, CustomerRecord, CustomerSettingsInput, FolioAvailability, FolioManagedMasterDataResource, FormDeskModulePermissions, FormDeskPermissionOverrides, MasterDataResourceName, MasterDataSet, MasterDataVisibilityPayload, MasterDataVisibilityResource, ProductRecord, ProductSettingsInput, ProvisionPlatformUserProfileInput, SigningPresetInput, SigningPresetRecord, UpdateUserInput, UpdateRecordInputMap, UserRole, UserRecord, WarehouseRecord, WarehouseSettingsInput } from '../shared/types.js'
+import type { DraftFormValues, FolioDocumentSnapshotReference, ResolvedDocumentDraft, SignatureLayerState, SigningPresetKind, CreateRecordInputMap, CreateUserInput, AssignableUserAccount, CustomerAssignmentsPayload, CustomerRecord, CustomerSettingsInput, FolioAvailability, FolioManagedMasterDataResource, FormDeskModulePermissions, FormDeskPermissionOverrides, MasterDataResourceName, MasterDataSet, MasterDataVisibilityPayload, MasterDataVisibilityResource, ProductRecord, ProductSettingsInput, ProvisionPlatformUserProfileInput, SigningPresetInput, SigningPresetRecord, UpdateUserInput, UpdateRecordInputMap, UserRole, UserRecord, WarehouseRecord, WarehouseSettingsInput } from '../shared/types.js'
 import { FormDeskRuntimeRepository } from './repositoryRuntime.js'
 
 export interface CustomerPermissionAuditActor {
@@ -40,6 +40,28 @@ export interface FormDeskPermissionAuditLog {
   targetUserId: string
   oldValue: unknown
   newValue: unknown
+  createdAt: string
+}
+
+export interface DocumentExportEvidence {
+  exportId: string
+  actorUserId: string
+  requestFingerprint: string
+  draft: DraftFormValues
+  signatureLayers: SignatureLayerState
+  resolved: ResolvedDocumentDraft
+  folioSnapshots: FolioDocumentSnapshotReference[]
+  serviceCompanyLabels: Record<string, string>
+  createdAt: string
+}
+
+export interface DocumentExportFileEvidence {
+  exportId: string
+  side: 'pickup' | 'delivery'
+  deliveryIndex: number | null
+  filename: string
+  byteLength: number
+  sha256: string
   createdAt: string
 }
 
@@ -120,6 +142,9 @@ export interface Repository {
   createSigningPreset(input: SigningPresetInput, user?: UserRecord): SigningPresetRecord
   updateSigningPreset(id: string, input: SigningPresetInput, user?: UserRecord): SigningPresetRecord
   deleteSigningPreset(id: string, user?: UserRecord): void
+  getDocumentExportEvidence(exportId: string): DocumentExportEvidence | undefined
+  createDocumentExportEvidence(input: DocumentExportEvidence): { evidence: DocumentExportEvidence; created: boolean }
+  recordDocumentExportFile(input: DocumentExportFileEvidence): void
 }
 
 export type InitialPasswordProvider = (username: string) => string
@@ -453,6 +478,32 @@ function ensureSchema(db: DatabaseSync, initialPasswordForUsername: InitialPassw
       field_records_json text not null check(json_valid(field_records_json)),
       updated_at text not null,
       primary key (resource_type, source_id)
+    );
+
+    -- FormDesk deliberately has no document-history product. These rows are
+    -- limited export evidence: the resolved document and Folio revisions that
+    -- produced a PDF already returned successfully.
+    create table if not exists document_export_evidence (
+      export_id text primary key,
+      actor_user_id text not null references users(id),
+      request_fingerprint text not null,
+      draft_json text not null check(json_valid(draft_json)),
+      signature_layers_json text not null check(json_valid(signature_layers_json)),
+      resolved_json text not null check(json_valid(resolved_json)),
+      folio_snapshots_json text not null check(json_valid(folio_snapshots_json)),
+      service_company_labels_json text not null check(json_valid(service_company_labels_json)),
+      created_at text not null
+    );
+
+    create table if not exists document_export_file_evidence (
+      export_id text not null references document_export_evidence(export_id) on delete cascade,
+      side text not null check(side in ('pickup', 'delivery')),
+      delivery_index integer,
+      filename text not null,
+      byte_length integer not null check(byte_length >= 0),
+      sha256 text not null,
+      created_at text not null,
+      primary key (export_id, side, delivery_index)
     );
 
     create table if not exists customer_permission_audit_logs (
@@ -1180,5 +1231,8 @@ export function createRepository({ sqlitePath, initialPasswordProvider, initialP
     createSigningPreset: runtime.createSigningPreset.bind(runtime),
     updateSigningPreset: runtime.updateSigningPreset.bind(runtime),
     deleteSigningPreset: runtime.deleteSigningPreset.bind(runtime),
+    getDocumentExportEvidence: runtime.getDocumentExportEvidence.bind(runtime),
+    createDocumentExportEvidence: runtime.createDocumentExportEvidence.bind(runtime),
+    recordDocumentExportFile: runtime.recordDocumentExportFile.bind(runtime),
   }
 }

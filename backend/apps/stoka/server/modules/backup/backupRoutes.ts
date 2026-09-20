@@ -88,6 +88,7 @@ const preserveExistingRowsWhenMissingBackupTableSet = new Set<string>([
   // identity mappings or archive state.
   'folio_source_bindings',
   'folio_source_availability',
+  'folio_business_snapshots',
 ])
 const retiredParameterKeys = new Set<string>(RETIRED_PARAMETER_KEYS)
 
@@ -861,6 +862,7 @@ function restoreColumnValue(table: (typeof backupTables)[number], column: string
     ))
     || (table === 'feishu_bitable_sync_runs' && column === 'summary_json')
     || (table === 'plan_analysis_month_baselines' && column === 'rows_json')
+    || (table === 'folio_business_snapshots' && (column === 'references' || column === 'fields'))
   ) {
     return value == null ? value : JSON.stringify(value)
   }
@@ -1278,6 +1280,10 @@ async function restoreBackup(
 
       const calculation = await withRestoreBusinessTransaction(pool, async (client) => {
         phase = 'data_restore'
+        if (payload.tables.folio_business_snapshots === undefined) {
+          const currentEvidence = await client.query('select id from folio_business_snapshots limit 1')
+          if (currentEvidence.rows.length) throw new HttpError(409, '此备份没有业务资料版本记录，不能覆盖已有历史引用')
+        }
         const incomingBindings = payload.tables.folio_source_bindings
         const currentBindings = (await client.query<{ source_table: string; source_id: string; folio_record_id: string }>('select source_table,source_id,folio_record_id from folio_source_bindings order by source_table,source_id for update')).rows
         const incomingIdentity = Array.isArray(incomingBindings) ? incomingBindings.map(row => `${row.source_table}\u0000${row.source_id}\u0000${row.folio_record_id}`).sort() : []

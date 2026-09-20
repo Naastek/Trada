@@ -733,6 +733,7 @@ describe('backup api', () => {
     'pending_product_specifications',
     'folio_source_bindings',
     'folio_source_availability',
+    'folio_business_snapshots',
     'products',
     'customers',
     'product_customer_bindings',
@@ -3879,6 +3880,23 @@ describe('backup api', () => {
     const backup = await agent.post('/api/backups').send({}).expect(201)
     await pool.query("insert into folio_source_bindings(id,source_table,source_id,folio_record_id,field_bindings,record_versions,status) values('BIND-BACKUP','products','SKU-001','folio-sku-1','{}'::jsonb,'{}'::jsonb,'active')")
     await agent.post(`/api/backups/${backup.body.row.id}/restore`).send({ confirmation: '确认恢复' }).expect(409, { message: '备份中的 Folio 资料身份与当前资料不一致，请先在资料中心核对后再恢复' })
+  })
+
+  it('backs up and restores pinned business evidence and refuses older backups that would discard it', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    const refs = [{ sourceTable: 'warehouses', sourceRecordId: 'WH-001', revisions: [{ recordId: 'QA-LOCATION', kind: 'locations', version: 1 }] }]
+    await pool.query('insert into folio_business_snapshots(id,source_table,source_record_id,"references",fields,captured_by) values($1,$2,$3,$4::jsonb,$5::jsonb,$6)', ['QA-PIN-BACKUP', 'inventory_snapshots', 'QA-INVENTORY', JSON.stringify(refs), JSON.stringify({ warehouseId: 'WH-001', warehouseName: 'QA 当时仓库' }), 'USER-ADMIN'])
+    const backup = await agent.post('/api/backups').send({}).expect(201)
+    const payload = JSON.parse(await readFile(backup.body.row.filePath, 'utf8')) as { tables: Record<string, unknown[]> }
+    expect(payload.tables.folio_business_snapshots).toEqual([expect.objectContaining({ references: refs, fields: { warehouseId: 'WH-001', warehouseName: 'QA 当时仓库' } })])
+    await pool.query('update folio_business_snapshots set fields=$1::jsonb where id=$2', [JSON.stringify({ warehouseName: 'QA 后来选用' }), 'QA-PIN-BACKUP'])
+    await agent.post(`/api/backups/${backup.body.row.id}/restore`).send({ confirmation: '确认恢复' }).expect(200)
+    expect((await pool.query('select "references",fields from folio_business_snapshots where id=$1', ['QA-PIN-BACKUP'])).rows[0]).toEqual({ references: refs, fields: { warehouseId: 'WH-001', warehouseName: 'QA 当时仓库' } })
+    delete payload.tables.folio_business_snapshots
+    const legacy = await agent.post('/api/backups/import').attach('file', Buffer.from(JSON.stringify(payload)), 'before-business-versions.json').expect(201)
+    await agent.post(`/api/backups/${legacy.body.row.id}/restore`).send({ confirmation: '确认恢复' }).expect(409, { message: '此备份没有业务资料版本记录，不能覆盖已有历史引用' })
+    expect((await pool.query('select fields from folio_business_snapshots where id=$1', ['QA-PIN-BACKUP'])).rows[0].fields).toMatchObject({ warehouseName: 'QA 当时仓库' })
   })
 
   it('rejects an orphaned Folio availability source and never re-enables an archived source from a backup', async () => {

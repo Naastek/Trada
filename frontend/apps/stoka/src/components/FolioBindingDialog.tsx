@@ -5,7 +5,6 @@ import { goToFolioCreate, type StokaFolioBindingTable as SourceTable } from "./f
 import { postJson, requestErrorStatus, requestJson } from "../api/client";
 import {
   Button,
-  Field,
   FormActions,
   FormGrid,
   Modal,
@@ -20,6 +19,7 @@ type FolioRecord = {
   fields: Record<string, unknown>;
 };
 type Catalog = { records: FolioRecord[] };
+type BindingResponse = { sourceId: string };
 
 const kindLabel: Record<SourceTable, string> = {
   products: "产品规格",
@@ -44,31 +44,25 @@ export function FolioBindingDialog({
   open,
   onClose,
   onSaved,
+  onBound,
 }: {
   sourceTable: SourceTable | null;
   open: boolean;
   onClose: () => void;
   onSaved: () => Promise<void>;
+  onBound?: (sourceId: string) => void;
 }) {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [folioRecordId, setFolioRecordId] = useState("");
   const [folioSkuRecordId, setFolioSkuRecordId] = useState("");
-  const [productFamily, setProductFamily] = useState("");
-  const [portName, setPortName] = useState("");
-  const [region, setRegion] = useState("");
-  const [warehouseType, setWarehouseType] = useState("");
 
   useEffect(() => {
     if (!open || !sourceTable) return;
     setError("");
     setFolioRecordId("");
     setFolioSkuRecordId("");
-    setProductFamily("");
-    setPortName("");
-    setRegion("");
-    setWarehouseType("");
     void requestJson<Catalog>(
       `/api/folio-catalog?${new URLSearchParams({ sourceTable })}`,
     )
@@ -112,19 +106,13 @@ export function FolioBindingDialog({
     setSaving(true);
     setError("");
     try {
-      const configuration =
-        sourceTable === "products"
-          ? { productFamily }
-          : sourceTable === "warehouses"
-          ? { portName, region, warehouseType }
-          : {};
-      await postJson("/api/folio-bindings", {
+      const result = await postJson<BindingResponse>("/api/folio-bindings", {
         sourceTable,
         folioRecordId,
         ...(sourceTable === "products" ? { folioSkuRecordId } : {}),
-        configuration,
       });
       await onSaved();
+      onBound?.(result.sourceId);
       onClose();
     } catch (reason) {
       setError(
@@ -141,13 +129,13 @@ export function FolioBindingDialog({
   if (!sourceTable) return null;
   return (
     <Modal
-      title={`配置 Stoka ${kindLabel[sourceTable]}`}
+      title={`选用 Folio ${kindLabel[sourceTable]}`}
       open={open}
       onClose={onClose}
     >
       <FormGrid onSubmit={(event) => void submit(event)}>
         <p>
-          共同资料由 Folio 管理。选择已有资料后，只填写 Stoka 必需的业务配置。
+          选择后立即建立 Stoka 稳定资料关联。共同字段仍由 Folio 管理。
         </p>
         {error ? <ErrorState message={error} /> : null}
         <SelectField
@@ -172,34 +160,6 @@ export function FolioBindingDialog({
                 label: label(record),
               }))}
             />
-            <Field
-              label="产品系列"
-              required
-              value={productFamily}
-              onChange={setProductFamily}
-            />
-          </>
-        ) : null}
-        {sourceTable === "warehouses" ? (
-          <>
-            <Field
-              label="港口"
-              required
-              value={portName}
-              onChange={setPortName}
-            />
-            <Field
-              label="所在地区"
-              required
-              value={region}
-              onChange={setRegion}
-            />
-            <Field
-              label="仓库类型"
-              required
-              value={warehouseType}
-              onChange={setWarehouseType}
-            />
           </>
         ) : null}
         <FormActions>
@@ -209,13 +169,10 @@ export function FolioBindingDialog({
             disabled={
               saving ||
               !folioRecordId ||
-              (sourceTable === "products" &&
-                (!folioSkuRecordId || !productFamily.trim())) ||
-              (sourceTable === "warehouses" &&
-                (!portName.trim() || !region.trim() || !warehouseType.trim()))
+              (sourceTable === "products" && !folioSkuRecordId)
             }
           >
-            {saving ? "正在配置…" : "配置业务资料"}
+            {saving ? "正在选用…" : "选用共同资料"}
           </Button>
           <Button onClick={onClose}>取消</Button>
           <Button onClick={() => goToFolioCreate(sourceTable)}>

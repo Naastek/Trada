@@ -14,6 +14,7 @@ import {
 } from '../masterData/masterDataService.js'
 import { parsePlanModel } from '../customerPlan/customerPlanService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
+import { captureFolioBusinessSnapshot, folioBusinessSnapshotFields, reselectFolioBusinessSnapshot } from '../masterData/folioBusinessSnapshotService.js'
 import { isExplicitUnsupportedAdvisoryLockError } from '../shared/advisoryLocks.js'
 import { getCalculationFreshness } from '../calculation/calculationFreshness.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
@@ -202,6 +203,7 @@ export async function createCustomerOrder(pool: Queryable, userId: string | unde
       ],
     )
     const dto = pickupDto(row.rows[0])
+    await captureFolioBusinessSnapshot(client, { sourceTable: 'actual_pickups', sourceRecordId: id, actorId: userId, customerId: resolved.customerId, productId: resolved.productId, warehouseId: resolved.warehouseId })
     await logOperation(client, {
       userId,
       actionType: 'create',
@@ -261,6 +263,7 @@ export async function listActualPickups(pool: Queryable, filters: Record<string,
      order by ap.outbound_date desc, ap.created_at desc`,
     params,
   )
+  const snapshots = await folioBusinessSnapshotFields(pool, 'actual_pickups', result.rows.map((row) => row.id))
   return result.rows.map((row) => {
     const daysFromCalculation = calculationDate
       ? daysBetween(calculationDate, dateOnly(row.outbound_date))
@@ -270,7 +273,7 @@ export async function listActualPickups(pool: Queryable, filters: Record<string,
       && row.status === 'posted'
       && daysFromCalculation >= 0
       && daysFromCalculation <= coverageLeadDays
-    return pickupDto(row, coverageKnown)
+    return { ...pickupDto(row, coverageKnown), folioSnapshot: snapshots.get(row.id) ?? null }
   })
 }
 
@@ -453,6 +456,7 @@ export async function updateCustomerOrder(
         optionalFeishuRecordId(input.feishuRecordId !== undefined ? input.feishuRecordId : current.feishu_record_id),
       ],
     )
+    await reselectFolioBusinessSnapshot(client, { sourceTable: 'actual_pickups', sourceRecordId: id, actorId: userId, customerId: resolved.customerId, productId: resolved.productId, warehouseId: resolved.warehouseId }, { customerId: current.customer_id, productId: current.product_id, warehouseId: current.warehouse_id })
     const dto = pickupDto(updated.rows[0])
     await logOperation(client, {
       userId,

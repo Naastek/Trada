@@ -1,4 +1,5 @@
 import { BusinessContractPairs } from "../BusinessContractPairs"
+import { folioReferenceLabel } from '../folioReferenceLabel'
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react"
 import { ArrowRight, Archive, CalendarRange, ChevronDown, ChevronRight, Plus, RefreshCw, List, Paperclip, Trash2 } from "lucide-react"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
@@ -37,11 +38,14 @@ const CONTRACT_ENTRY_STATUS_LABELS: Record<LegalContract["entryStatus"], string>
 const CONTRACT_DATE_STATUS_LABELS: Record<LegalContract["dateStatus"], string> = { pending: "待生效", active: "有效期内", expired: "已到期", terminated: "已终止", rescinded: "已解约" };
 
 const CONTRACT_EXECUTION_STATUS_LABELS: Record<LegalContract["executionStatus"], string> = { no_basis: "无执行依据", no_current_price: "当前无价格", executable: "可执行", quantity_exhausted: "数量已用尽", stopped: "已停止" };
+function frozenContractName(contract: LegalContract, table: 'parties' | 'own_entities' | 'products', id: string | null) { return folioReferenceLabel(contract.revisions.find(item => item.revisionNumber === contract.currentRevision)?.folioReferences, table, id); }
+function contractPartyName(boot: Bootstrap, contract: LegalContract) { return frozenContractName(contract, 'parties', contract.partyId) ?? labelOfParty(boot.parties, contract.partyId); }
+function contractOwnEntityName(boot: Bootstrap, contract: LegalContract) { return frozenContractName(contract, 'own_entities', contract.ownEntityId) ?? labelOfOwnEntity(boot.ownEntities, contract.ownEntityId); }
 
 function labelOfContractProducts(products: Product[], contract: LegalContract, deals: TradeDeal[]) {
   const fallbackProductId = deals.find((deal) => deal.id === contract.dealId)?.productId;
   const productIds = contract.productIds?.length ? contract.productIds : fallbackProductId ? [fallbackProductId] : [];
-  return productIds.map((productId) => products.find((product) => product.id === productId)?.name ?? "产品已不可见").join("、") || "未关联产品";
+  return productIds.map((productId) => frozenContractName(contract, 'products', productId) ?? products.find((product) => product.id === productId)?.name ?? "产品已不可见").join("、") || "未关联产品";
 }
 
 function ContractPriceCalendar({ boot, selectedLinkId, onSelectLink, onOpen }: { boot: Bootstrap; selectedLinkId: string; onSelectLink: (id: string) => void; onOpen: (selection: Selection) => void }) {
@@ -80,7 +84,7 @@ function ContractPriceCalendar({ boot, selectedLinkId, onSelectLink, onOpen }: {
   if (!link || !purchase || !sale) return <EmptyState title="暂无价格时间轴" message="请先将一份采购合同与一份销售合同建立背靠背关系，再补齐执行价格区间。" />;
   return <div className="richer-price-calendar">
     <div className="richer-price-calendar__heading">
-      <div><span className="richer-eyebrow">采购 / 销售价格时间轴</span><h2>{deal?.productName ?? deal?.category ?? "合同价格"} · {purchase.contractNumber} ↔ {sale.contractNumber}</h2><p>{labelOfParty(boot.parties, purchase.partyId)} <ArrowRight aria-hidden="true" size={14} /> {labelOfParty(boot.parties, sale.partyId)}</p><p className="richer-price-calendar__description">横轴为日期，色块表示价格生效区间；这不是订单进度或排期。</p></div>
+      <div><span className="richer-eyebrow">采购 / 销售价格时间轴</span><h2>{deal?.productName ?? deal?.category ?? "合同价格"} · {purchase.contractNumber} ↔ {sale.contractNumber}</h2><p>{contractPartyName(boot, purchase)} <ArrowRight aria-hidden="true" size={14} /> {contractPartyName(boot, sale)}</p><p className="richer-price-calendar__description">横轴为日期，色块表示价格生效区间；这不是订单进度或排期。</p></div>
       <SelectField label="背靠背关系" options={boot.contractLinks.map((item) => { const left = boot.legalContracts.find((contract) => contract.id === item.purchaseContractId); const right = boot.legalContracts.find((contract) => contract.id === item.saleContractId); return { value: item.id, label: `${left?.contractNumber ?? "采购合同"} ↔ ${right?.contractNumber ?? "销售合同"}` }; })} value={link.id} onChange={onSelectLink} sortOptions={false} />
     </div>
     <div className="richer-price-calendar__workspace">
@@ -146,7 +150,7 @@ export function ContractsView({
     if (scopedLinks.some((link) => link.id === selectedLinkId)) return;
     setSelectedLinkId(scopedLinks[0]?.id ?? "");
   }, [scopedLinks, selectedLinkId]);
-  const rows = useMemo(() => scopedContracts.filter((row) => { const rowDeal = boot.deals.find((item) => item.id === row.dealId); return (!deferred || `${row.contractNumber} ${labelOfDeal(boot.deals, row.dealId)} ${labelOfContractProducts(boot.products, row, boot.deals)} ${labelOfParty(boot.parties, row.partyId)} ${labelOfOwnEntity(boot.ownEntities, row.ownEntityId)}`.toLowerCase().includes(deferred)) && (status === "all" || row.status === status) && (direction === "all" || row.direction === direction) && (businessPortfolioFilter === "all" || rowDeal?.businessPortfolioId === businessPortfolioFilter); }), [boot.deals, boot.ownEntities, boot.parties, boot.products, businessPortfolioFilter, deferred, direction, scopedContracts, status]);
+  const rows = useMemo(() => scopedContracts.filter((row) => { const rowDeal = boot.deals.find((item) => item.id === row.dealId); return (!deferred || `${row.contractNumber} ${labelOfDeal(boot.deals, row.dealId)} ${labelOfContractProducts(boot.products, row, boot.deals)} ${contractPartyName(boot, row)} ${contractOwnEntityName(boot, row)}`.toLowerCase().includes(deferred)) && (status === "all" || row.status === status) && (direction === "all" || row.direction === direction) && (businessPortfolioFilter === "all" || rowDeal?.businessPortfolioId === businessPortfolioFilter); }), [boot, businessPortfolioFilter, deferred, direction, scopedContracts, status]);
   const groups = useMemo<ContractLedgerGroup[]>(() => {
     if (groupBy === "none") return [];
     const dealsById = new Map(boot.deals.map((deal) => [deal.id, deal]));
@@ -417,7 +421,7 @@ export function ContractsView({
             >
               <td><strong>{row.contractNumber}</strong><br /><span className="richer-cell-muted">更新于 {formatBusinessDate(row.updatedAt)}</span></td>
               {!deal ? <td>{(() => { const rowDeal = boot.deals.find((item) => item.id === row.dealId); return rowDeal ? <>{dealBusinessPath(boot, rowDeal)}<br /><TextAction onClick={() => onNavigateToBusinessDeal(rowDeal, "contracts")}>进入业务</TextAction><br /><span className="richer-cell-muted">产品：{labelOfContractProducts(boot.products, row, boot.deals)}</span></> : labelOfDeal(boot.deals, row.dealId); })()}</td> : null}
-              <td>{labelOfOwnEntity(boot.ownEntities, row.ownEntityId)}<br /><span className="richer-cell-muted">{labelOfParty(boot.parties, row.partyId)}</span></td>
+              <td>{contractOwnEntityName(boot, row)}<br /><span className="richer-cell-muted">{contractPartyName(boot, row)}</span></td>
               <td>{row.direction === "purchase" ? "采购合同" : "销售合同"}</td>
               <td>{links.length ? <ul className="richer-evidence-list">{links.map((link) => {
                 const counterpartId = row.direction === "purchase" ? link.saleContractId : link.purchaseContractId;

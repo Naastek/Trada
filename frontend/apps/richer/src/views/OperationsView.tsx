@@ -5,6 +5,7 @@ import { SearchField } from "@trada/ui/form"
 import { Stack } from "@trada/ui/layout"
 import { Panel } from "@trada/ui/surfaces"
 import { EmptyState } from "@trada/ui/states"
+import { folioReferenceLabel } from '../folioReferenceLabel';
 import { type Bootstrap, type Execution, type LegalContract, type TradeDeal } from "../api"
 import { type BusinessMapTab, dealBusinessPath, businessPortfolioFilterOptions, labelOfParty, formatAmount, labelOfDeal, formatBusinessDate, formatQuantity } from "../workspaceModel";
 import { Table } from "../components/WorkspacePrimitives";
@@ -57,7 +58,7 @@ function FreightTable({ boot }: { boot: Bootstrap }) {
           return (
           <tr key={row.id}>
             <td>{row.reference}</td>
-            <td>{labelOfParty(boot.parties, row.carrierPartyId)}</td>
+            <td>{folioReferenceLabel(row.folioReferences, 'parties', row.carrierPartyId) ?? labelOfParty(boot.parties, row.carrierPartyId)}</td>
             <td>{BORNE_LABELS[row.borneBy]}</td>
             <td>{formatAmount(row.amount, currency)}</td>
             <td>

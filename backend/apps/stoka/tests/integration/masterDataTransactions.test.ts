@@ -4,6 +4,7 @@ import type { QueryResult, QueryResultRow } from 'pg'
 import type { Queryable, TransactionCapable, TransactionClient } from '../../server/shared/types'
 import {
   deleteProductCustomerBinding,
+  replaceCustomerAcceptedProducts,
   updateProductCustomerBinding,
 } from '../../server/modules/masterData/masterDataService'
 import { createTestPool } from '../fixtures/testDb'
@@ -227,6 +228,22 @@ function createControllableBindingPool(pool: Queryable) {
 }
 
 describe('product customer binding transactions', () => {
+  it('allows an unclassified primary SKU when it has no substitutes', async () => {
+    const pool = await createTestPool(false)
+    await pool.query(`insert into products (id, product_code, product_name, product_family, box_conversion_rate)
+      values ('SKU-TXN-UNCLASSIFIED', 'SKU-TXN-UNCLASSIFIED', '待分类主产品', '', 100)`)
+    await pool.query(`insert into customers (id, customer_code, customer_name)
+      values ('CUST-TXN-UNCLASSIFIED', 'CUST-TXN-UNCLASSIFIED', '待分类客户')`)
+
+    await expect(replaceCustomerAcceptedProducts(pool, undefined, 'CUST-TXN-UNCLASSIFIED', {
+      acceptedProducts: [{ productId: 'SKU-TXN-UNCLASSIFIED', substituteProductIds: [] }],
+    })).resolves.toMatchObject({ customerId: 'CUST-TXN-UNCLASSIFIED' })
+    await expect(pool.query(`select product_id from product_customer_bindings
+      where customer_id = 'CUST-TXN-UNCLASSIFIED'`)).resolves.toMatchObject({
+      rows: [{ product_id: 'SKU-TXN-UNCLASSIFIED' }],
+    })
+  })
+
   it('rolls back the binding, substitutions and audit when substitute replacement fails', async () => {
     const pool = await createTestPool(false)
     await createBindingFixture(pool)

@@ -33,12 +33,110 @@ describe("FolioBindingDialog", () => {
       />,
     );
     await waitFor(() => expect(catalog).toHaveBeenCalledWith("products"));
-    expect(screen.getByRole("button", { name: "配置业务资料" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "选用并继续" })).toBeDisabled();
     expect(
       screen.getByText(
-        "共同字段由 Folio 管理；请选择已有资料，并填写 Richer 必需的业务配置。",
+        "请选择可用资料。首次选用会自动接入 Richer；共同字段仍由 Folio 管理。",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("returns the stable Richer source id after a Folio record is selected", async () => {
+    vi.spyOn(richerApi, "folioCatalog").mockResolvedValue({
+      records: [{
+        id: "folio-group-1",
+        kind: "groups",
+        availability: "available",
+        fields: { 集团名称: "华南客户集团", 往来角色: ["客户"] },
+        version: 1,
+      }],
+      mappings: [],
+    });
+    const bind = vi.spyOn(richerApi, "createFolioBinding").mockResolvedValue({
+      sourceTable: "customer_groups",
+      sourceId: "richer-group-1",
+      status: "active",
+    });
+    const onBound = vi.fn(async () => undefined);
+    render(
+      <FolioBindingDialog
+        boot={boot}
+        table="customer_groups"
+        onClose={vi.fn()}
+        onSaved={vi.fn(async () => undefined)}
+        onBound={onBound}
+      />,
+    );
+    const select = await screen.findByRole("combobox", { name: "选择Folio 资料" });
+    fireEvent.click(select);
+    fireEvent.click(screen.getByRole("option", { name: "华南客户集团" }));
+    fireEvent.click(screen.getByRole("button", { name: "选用并继续" }));
+    await waitFor(() => expect(bind).toHaveBeenCalledWith({
+      sourceTable: "customer_groups",
+      folioRecordId: "folio-group-1",
+      configuration: {},
+    }));
+    expect(onBound).toHaveBeenCalledWith("richer-group-1");
+  });
+
+  it("uses the role fixed by the current business operation when selecting a party", async () => {
+    vi.spyOn(richerApi, "folioCatalog").mockResolvedValue({
+      records: [{
+        id: "folio-party-1",
+        kind: "entities",
+        availability: "available",
+        fields: { 全名: "华东供应商", 主体用途: ["往来主体"] },
+        version: 1,
+      }],
+      mappings: [],
+    });
+    const bind = vi.spyOn(richerApi, "createFolioBinding").mockResolvedValue({
+      sourceTable: "parties",
+      sourceId: "richer-party-1",
+      status: "active",
+    });
+    render(
+      <FolioBindingDialog
+        boot={boot}
+        table="parties"
+        fixedConfiguration={{ roles: ["supplier"] }}
+        onClose={vi.fn()}
+        onSaved={vi.fn(async () => undefined)}
+      />,
+    );
+    const select = await screen.findByRole("combobox", { name: "选择Folio 资料" });
+    fireEvent.click(select);
+    fireEvent.click(screen.getByRole("option", { name: "华东供应商" }));
+    fireEvent.click(screen.getByRole("button", { name: "选用并继续" }));
+    await waitFor(() => expect(bind).toHaveBeenCalledWith({
+      sourceTable: "parties",
+      folioRecordId: "folio-party-1",
+      configuration: { roles: ["supplier"], customerGroupId: undefined, contactName: undefined, contactPhone: undefined },
+    }));
+    expect(screen.queryByRole("combobox", { name: "选择往来角色" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the Folio dialog open and non-dismissible while a binding is pending", async () => {
+    vi.spyOn(richerApi, "folioCatalog").mockResolvedValue({
+      records: [{ id: "folio-group-pending", kind: "groups", availability: "available", fields: { 集团名称: "待登记客户集团", 往来角色: ["客户"] }, version: 1 }],
+      mappings: [],
+    });
+    let resolveBinding!: (value: { sourceTable: string; sourceId: string; status: "active" }) => void;
+    vi.spyOn(richerApi, "createFolioBinding").mockReturnValue(new Promise((resolve) => { resolveBinding = resolve; }));
+    const onClose = vi.fn();
+    render(<FolioBindingDialog boot={boot} table="customer_groups" onClose={onClose} onSaved={vi.fn(async () => undefined)} />);
+
+    fireEvent.click(await screen.findByRole("combobox", { name: "选择Folio 资料" }));
+    fireEvent.click(screen.getByRole("option", { name: "待登记客户集团" }));
+    fireEvent.click(screen.getByRole("button", { name: "选用并继续" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "正在选用…" })).toBeDisabled());
+    expect(screen.queryByRole("button", { name: "关闭弹窗" })).not.toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "从 Folio 选用客户集团" }), { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "从 Folio 选用客户集团" })).toBeInTheDocument();
+
+    resolveBinding({ sourceTable: "customer_groups", sourceId: "richer-group-pending", status: "active" });
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   });
 
   it("excludes Folio records marked as stopped", async () => {

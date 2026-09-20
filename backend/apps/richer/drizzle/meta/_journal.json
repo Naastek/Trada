@@ -225,6 +225,13 @@
       "when": 1789362407777,
       "tag": "0031_hard_goblin_queen",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1789897607453,
+      "tag": "0032_friendly_omega_sentinel",
+      "breakpoints": true
     }
   ]
 }

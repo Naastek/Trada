@@ -2922,6 +2922,8 @@ printf '{"schemaVersion":1,"application":"richer"}\n' > "$destination/backup-man
   await writeFile(path.join(state, 'enabled-expenses'), 'disabled\n')
   await writeFile(path.join(state, 'docker-image'), 'old-image\n')
   await writeFile(path.join(state, 'docker-tag'), 'old-image\n')
+  await writeFile(path.join(state, 'active-stoka-app'), 'active\n')
+  await writeFile(path.join(state, 'active-richer-app'), 'active\n')
   await mkdir(deployRoot, { recursive: true })
   await symlink(remoteRoot, path.join(deployRoot, 'current'))
 
@@ -3137,15 +3139,18 @@ if [[ "$1" == image && "$2" == rm ]]; then
   exit 0
 fi
 if [[ "$1" == compose ]]; then
-  action=""; compose_file=""
+  action=""; compose_file=""; compose_project=""
   for ((index=1; index<=$#; index+=1)); do
     value="\${!index}"
     [[ "$value" == -f ]] && { next=$((index + 1)); compose_file="\${!next}"; }
+    [[ "$value" == -p ]] && { next=$((index + 1)); compose_project="\${!next}"; }
     case "$value" in ps|config|build|up|stop|exec) action="$value"; break ;; esac
   done
   case "$action" in
     ps)
-      if [[ "$*" == *"--services --status running"* ]]; then printf 'postgres
+      if [[ "$*" == *"--status running -q app"* ]]; then
+        [[ ! -e "$state/active-$compose_project-app" ]] || printf old-container
+      elif [[ "$*" == *"--services --status running"* ]]; then printf 'postgres
 '; else printf old-container; fi
       ;;
     config)
@@ -3154,8 +3159,8 @@ postgres
 '; fi
       ;;
     build) printf new-image > "$state/docker-tag" ;;
-    up) cat "$state/docker-tag" > "$state/docker-image" ;;
-    stop) ;;
+    up) cat "$state/docker-tag" > "$state/docker-image"; : > "$state/active-$compose_project-app" ;;
+    stop) [[ "$*" != *" app"* ]] || rm -f "$state/active-$compose_project-app" ;;
     exec)
       if [[ "$*" == *pg_dump* ]]; then
         printf '%s
@@ -3642,11 +3647,20 @@ exit 0
 test('deployment keeps only Trada behind maintenance until every new API is healthy', async () => {
   const fixture = await deployFixture()
   try {
+    await writeFile(path.join(fixture.units, 'trada-folio.service'), 'old-trada-folio-unit\n')
+    await writeFile(path.join(fixture.state, 'enabled-trada-folio'), 'enabled\n')
+    await writeFile(path.join(fixture.state, 'active-trada-folio'), 'active\n')
     const result = runRemote(fixture)
     assert.equal(result.status, 0, result.stderr)
     const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
     const candidateBuild = log.search(/docker:build .*\btrada-stoka-candidate:test-release\b/)
+    const onlineBackup = log.indexOf('--operation production-deploy:test-release')
     const maintenance = log.indexOf('nginx-install:maintenance')
+    const formdeskStop = log.indexOf('systemctl:stop formdesk')
+    const stokaStop = log.search(/docker:compose -p stoka .*\bstop app\b/)
+    const richerStop = log.search(/docker:compose -p richer .*\bstop app\b/)
+    const folioStop = log.indexOf('systemctl:stop trada-folio')
+    const quiescedBackup = log.indexOf('--operation production-deploy-quiesced:test-release')
     const firstWebSwap = log.search(/mv:.*\/web\/(?:passauth|selector|formdesk|seal|expenses|calculator)/)
     const serviceRestart = log.indexOf('systemctl:restart passauth formdesk seal expenses calculator')
     const candidateTag = log.indexOf('docker:image tag trada-stoka-candidate:test-release stoka-app:latest')
@@ -3655,11 +3669,16 @@ test('deployment keeps only Trada behind maintenance until every new API is heal
     const richerCandidateTag = log.indexOf('docker:image tag trada-richer-candidate:test-release trada-richer-app:latest')
     const richerSwitch = log.search(/docker:compose -p richer .*\bup\b.*--no-build/)
     const stokaSwitch = log.search(/docker:compose -p stoka .*\bup\b.*--no-build/)
+    const folioStart = log.indexOf('systemctl:restart trada-folio')
     const finalNginx = log.indexOf('nginx-install:final')
 
-    assert.ok(candidateBuild >= 0 && candidateBuild < maintenance, log)
+    assert.ok(candidateBuild >= 0 && candidateBuild < onlineBackup && onlineBackup < maintenance, log)
     assert.ok(richerCandidateBuild >= 0 && richerCandidateBuild < maintenance, log)
     assert.ok(maintenance >= 0, log)
+    assert.ok(maintenance < formdeskStop && formdeskStop < stokaStop, log)
+    assert.ok(stokaStop < richerStop && richerStop < folioStop, log)
+    assert.ok(folioStop < quiescedBackup && quiescedBackup < firstWebSwap, log)
+    assert.match(log, /create-deploy-backups\.mjs app-manifest .*--apps formdesk,stoka,folio,richer .*--richer-backup /)
     assert.ok(richerBackup > maintenance && richerBackup < firstWebSwap, log)
     assert.ok(firstWebSwap > maintenance, log)
     assert.ok(serviceRestart > maintenance && serviceRestart < finalNginx, log)
@@ -3667,8 +3686,54 @@ test('deployment keeps only Trada behind maintenance until every new API is heal
     assert.ok(stokaSwitch > candidateTag && stokaSwitch < finalNginx, log)
     assert.ok(richerCandidateTag > maintenance && richerCandidateTag < richerSwitch, log)
     assert.ok(richerSwitch > richerCandidateTag && richerSwitch < finalNginx, log)
+    assert.ok(folioStart > richerSwitch && folioStart > stokaSwitch && folioStart < finalNginx, log)
     assert.ok(finalNginx > maintenance, log)
+    assert.doesNotMatch(log, /systemctl:restart passauth formdesk seal expenses calculator trada-folio/)
     assert.doesNotMatch(log, /docker:compose .*\bbuild\b.*\bapp\b/)
+    const backups = path.join(fixture.remoteRoot, '.trada-deploy/backups')
+    await readFile(path.join(backups, 'test-release/backup-manifest.json'), 'utf8')
+    await readFile(path.join(backups, 'test-release-quiesced/backup-manifest.json'), 'utf8')
+    await assert.rejects(readFile(path.join(fixture.state, 'maintenance-active')), /ENOENT/)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('quiesced backup failure restores every stopped old service before any code switch without restoring data', async () => {
+  const fixture = await deployFixture()
+  try {
+    await writeFile(path.join(fixture.units, 'trada-folio.service'), 'old-trada-folio-unit\n')
+    await writeFile(path.join(fixture.state, 'enabled-trada-folio'), 'enabled\n')
+    await writeFile(path.join(fixture.state, 'active-trada-folio'), 'active\n')
+    const before = await liveSnapshot(fixture)
+    const result = runRemote(fixture, 'after-quiesced-backup')
+    assert.notEqual(result.status, 0)
+    assert.deepEqual(await liveSnapshot(fixture), before)
+
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    const maintenance = log.indexOf('nginx-install:maintenance')
+    const formdeskStop = log.indexOf('systemctl:stop formdesk')
+    const stokaStop = log.search(/docker:compose -p stoka .*\bstop app\b/)
+    const richerStop = log.search(/docker:compose -p richer .*\bstop app\b/)
+    const folioStop = log.indexOf('systemctl:stop trada-folio')
+    const quiescedBackup = log.indexOf('--operation production-deploy-quiesced:test-release')
+    const restoredStoka = log.search(/docker:compose -p stoka .*\bup -d --no-build\b/)
+    const restoredRicher = log.search(/docker:compose -p richer .*\bup -d --no-build\b/)
+    const restoredFormdesk = log.lastIndexOf('systemctl:restart formdesk')
+    const restoredFolio = log.lastIndexOf('systemctl:restart trada-folio')
+
+    assert.ok(maintenance < formdeskStop && formdeskStop < stokaStop, log)
+    assert.ok(stokaStop < richerStop && richerStop < folioStop, log)
+    assert.ok(folioStop < quiescedBackup, log)
+    assert.ok(restoredStoka > quiescedBackup && restoredRicher > quiescedBackup, log)
+    assert.ok(restoredFormdesk > quiescedBackup && restoredFolio > quiescedBackup, log)
+    assert.doesNotMatch(log, /mv:.*\/web\/(?:passauth|selector|formdesk|seal|expenses|richer|calculator|folio)/)
+    assert.doesNotMatch(log, /retirement-database-restore|--single-transaction/)
+
+    const backups = path.join(fixture.remoteRoot, '.trada-deploy/backups')
+    await readFile(path.join(backups, 'test-release/backup-manifest.json'), 'utf8')
+    await readFile(path.join(backups, 'test-release-quiesced/backup-manifest.json'), 'utf8')
+    await readFile(path.join(fixture.root, 'richer-data/backups/deploy-test-release/backup-manifest.json'), 'utf8')
     await assert.rejects(readFile(path.join(fixture.state, 'maintenance-active')), /ENOENT/)
   } finally {
     await rm(fixture.root, { recursive: true, force: true })

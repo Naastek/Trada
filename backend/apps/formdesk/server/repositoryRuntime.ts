@@ -4,7 +4,7 @@ import type { CreateRecordInputMap, CreateUserInput, AssignableUserAccount, Cont
 import { allFormDeskPermissionKeys, isFormDeskPermissionKey, resolveFormDeskModulePermissions, type FormDeskPermissionKey } from './formdeskPermissions.js'
 import { HttpError } from './httpError.js'
 import { todayInputValue } from '../shared/draftModel.js'
-import type { Repository, InitialPasswordProvider, CustomerPermissionAuditActor, CustomerPermissionAuditLog, PermissionAuditActor, FormDeskPermissionAuditLog } from './repository.js'
+import type { Repository, InitialPasswordProvider, CustomerPermissionAuditActor, CustomerPermissionAuditLog, DocumentExportEvidence, DocumentExportFileEvidence, PermissionAuditActor, FormDeskPermissionAuditLog } from './repository.js'
 import { nowIso, createId, hashToken, hashPassword, verifyPassword, usesLegacyWeakInitialPassword, DATA_VERSION_METADATA_KEY, BOOTSTRAP_FINGERPRINT_METADATA_KEY, createBootstrapDataFingerprint } from './repository.js'
 
 function mapUser(row: {
@@ -1500,17 +1500,18 @@ provisionFolioRecord<K extends FolioManagedMasterDataResource>(
     const normalizedFieldRecords = this.normalizeFolioFieldRecords(fieldRecords)
     const existing = this.db.prepare(
       `select source_id as sourceId, creator_user_id as creatorUserId,
-              field_records_json as fieldRecords
+              field_records_json as fieldRecords, status
        from folio_source_bindings
        where resource_type = ? and folio_record_id = ?`,
     ).get(resource, normalizedFolioRecordId) as {
       sourceId: string
       creatorUserId: string
       fieldRecords: string
+      status: 'pending' | 'active'
     } | undefined
 
     if (existing) {
-      if (existing.creatorUserId && user && existing.creatorUserId !== user.id) {
+      if (existing.status === 'pending' && existing.creatorUserId && user && existing.creatorUserId !== user.id) {
         throw new HttpError(403, '该 Folio 资料正在由其他用户接入')
       }
       let existingFieldRecords: Record<string, string>
@@ -1525,6 +1526,9 @@ provisionFolioRecord<K extends FolioManagedMasterDataResource>(
       const record = this.rawMasterDataRecord(resource, existing.sourceId)
       if (!record) {
         throw new HttpError(409, 'Folio 资料绑定不完整，请重新绑定')
+      }
+      if (existing.status === 'active' && user && !this.listRecords(resource, user).some((item) => item.id === existing.sourceId)) {
+        throw new HttpError(403, '无权使用该 Folio 资料')
       }
       return { record, created: false }
     }
@@ -2954,5 +2958,98 @@ deleteSigningPreset(id: string, user?: UserRecord): void {
       this.db.prepare('delete from signing_presets where id = ?').run(id)
       this.ensureDefaultSigningPreset(existing.kind, existing.userId ?? '')
       this.bumpDataVersion()
+    }
+
+getDocumentExportEvidence(exportId: string): DocumentExportEvidence | undefined {
+      const row = this.db.prepare(
+        `select export_id as exportId, actor_user_id as actorUserId,
+                request_fingerprint as requestFingerprint, draft_json as draft,
+                signature_layers_json as signatureLayers, resolved_json as resolved,
+                folio_snapshots_json as folioSnapshots,
+                service_company_labels_json as serviceCompanyLabels, created_at as createdAt
+         from document_export_evidence where export_id = ?`,
+      ).get(exportId) as {
+        exportId: string
+        actorUserId: string
+        requestFingerprint: string
+        draft: string
+        signatureLayers: string
+        resolved: string
+        folioSnapshots: string
+        serviceCompanyLabels: string
+        createdAt: string
+      } | undefined
+      if (!row) return undefined
+      try {
+        return {
+          ...row,
+          draft: JSON.parse(row.draft),
+          signatureLayers: JSON.parse(row.signatureLayers),
+          resolved: JSON.parse(row.resolved),
+          folioSnapshots: JSON.parse(row.folioSnapshots),
+          serviceCompanyLabels: JSON.parse(row.serviceCompanyLabels),
+        } as DocumentExportEvidence
+      } catch {
+        throw new HttpError(409, '导出证据不完整，请重新导出')
+      }
+    }
+
+createDocumentExportEvidence(input: DocumentExportEvidence): { evidence: DocumentExportEvidence; created: boolean } {
+      this.db.exec('begin immediate')
+      try {
+        const existing = this.getDocumentExportEvidence(input.exportId)
+        if (existing) {
+          this.db.exec('commit')
+          return { evidence: existing, created: false }
+        }
+        this.db.prepare(
+          `insert into document_export_evidence(
+             export_id, actor_user_id, request_fingerprint, draft_json,
+             signature_layers_json, resolved_json, folio_snapshots_json, service_company_labels_json, created_at
+           ) values(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          input.exportId,
+          input.actorUserId,
+          input.requestFingerprint,
+          JSON.stringify(input.draft),
+          JSON.stringify(input.signatureLayers),
+          JSON.stringify(input.resolved),
+          JSON.stringify(input.folioSnapshots),
+          JSON.stringify(input.serviceCompanyLabels),
+          input.createdAt,
+        )
+        this.db.exec('commit')
+        return { evidence: input, created: true }
+      } catch (error) {
+        this.db.exec('rollback')
+        throw error
+      }
+    }
+
+recordDocumentExportFile(input: DocumentExportFileEvidence): void {
+      this.db.exec('begin immediate')
+      try {
+        const existing = this.db.prepare(
+          `select filename, byte_length as byteLength, sha256
+           from document_export_file_evidence
+           where export_id = ? and side = ? and delivery_index is ?`,
+        ).get(input.exportId, input.side, input.deliveryIndex) as { filename: string; byteLength: number; sha256: string } | undefined
+        if (existing) {
+          if (existing.filename !== input.filename || existing.byteLength !== input.byteLength || existing.sha256 !== input.sha256) {
+            throw new HttpError(409, '同一导出批次的 PDF 证据不一致')
+          }
+          this.db.exec('commit')
+          return
+        }
+        this.db.prepare(
+          `insert into document_export_file_evidence(
+             export_id, side, delivery_index, filename, byte_length, sha256, created_at
+           ) values(?, ?, ?, ?, ?, ?, ?)`,
+        ).run(input.exportId, input.side, input.deliveryIndex, input.filename, input.byteLength, input.sha256, input.createdAt)
+        this.db.exec('commit')
+      } catch (error) {
+        this.db.exec('rollback')
+        throw error
+      }
     }
 }

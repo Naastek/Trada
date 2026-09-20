@@ -11,6 +11,7 @@ import { nonNegativeNumeric12Scale3 } from '../shared/inputValidation.js'
 import { assertProductWeightConfigured } from '../shared/productPackaging.js'
 import { assertProductActive, assertWarehouseActive } from '../masterData/masterDataService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
+import { captureFolioBusinessSnapshot, folioBusinessSnapshotFields } from '../masterData/folioBusinessSnapshotService.js'
 import {
   inventoryImportTemplateRuleSnapshot,
   normalizeWarehouseSourceValue,
@@ -369,10 +370,16 @@ export async function listWeeklyShipmentSchedule(pool: Queryable) {
        join warehouses warehouse on warehouse.id = line.target_warehouse_id
       order by line.available_date, warehouse.warehouse_code, product.product_code, line.id`,
   )
-  return result.rows.map((row) => ({
+  const snapshots = await folioBusinessSnapshotFields(pool, 'shipment_schedule_lines', result.rows.map((row) => String(row.id)))
+  return result.rows.map((row) => {
+    const folioSnapshot = snapshots.get(String(row.id))
+    return ({
     ...row, available_date: dateText(row.available_date), snapshot_date: shipmentSnapshotProductDate(row as unknown as { snapshot_date: unknown; sheet_sources?: unknown }, String(row.product_id)),
     quantity_ton: toFixedTon(Number(row.quantity_ton)),
-  }))
+    product_name: folioSnapshot ? folioSnapshot.productName ?? '当时名称未记录' : row.product_name,
+    warehouse_name: folioSnapshot ? folioSnapshot.warehouseName ?? '当时名称未记录' : row.warehouse_name,
+    folio_snapshot: folioSnapshot ?? null,
+  }) })
 }
 
 export async function listWeeklyShipmentSnapshots(pool: Queryable) {
@@ -435,12 +442,14 @@ export async function persistShipmentWorkbook(client: Queryable, actorId: string
         JSON.stringify(inventoryImportTemplateRuleSnapshot(parsed.template)), provenance.fileSha256, actorId ?? null, JSON.stringify(parsed.sheetSources), JSON.stringify(provenance.sourceDocument ?? null)],
     )
     for (const row of parsed.rows) {
+      const lineId = createId('SHIPLINE')
       await client.query(
         `insert into shipment_schedule_lines
           (id, snapshot_id, product_id, target_warehouse_id, quantity_ton, schedule_year, schedule_week, available_date, sheet_name, row_number, column_name)
          values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-        [createId('SHIPLINE'), snapshotId, row.productId, row.warehouseId, row.quantityTon, row.scheduleYear, row.scheduleWeek, row.availableDate, row.sheetName, row.rowNumber, row.column],
+        [lineId, snapshotId, row.productId, row.warehouseId, row.quantityTon, row.scheduleYear, row.scheduleWeek, row.availableDate, row.sheetName, row.rowNumber, row.column],
       )
+      await captureFolioBusinessSnapshot(client, { sourceTable: 'shipment_schedule_lines', sourceRecordId: lineId, actorId, productId: row.productId, warehouseId: row.warehouseId })
     }
     await logOperation(client, {
       userId: actorId,

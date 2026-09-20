@@ -61,6 +61,20 @@ describe('Feishu deletion event router', () => {
     }))
   })
 
+  it('extracts only signed added and edited record evidence from the configured Base table', () => {
+    const configured = { ...config, tables: { ...config.tables, groups: { ...config.tables.groups, fields: { 集团名称: 'fld_group_name' } } } }
+    const payload = deletionPayload({ event: { ...(deletionPayload().event as object), action_list: [
+      { action: 'record_added', record_id: 'rec_added_001', after_value: [{ field_id: 'fld_group_name', field_value: '["新增集团"]' }] },
+      { action: 'record_edited', record_id: 'rec_edited_001', before_value: [{ field_id: 'fld_group_name', field_value: '["旧集团"]' }], after_value: [{ field_id: 'fld_group_name', field_value: '["新集团"]' }] },
+      { action: 'record_unknown', record_id: 'rec_ignored_001' },
+    ] } })
+    const parsed = parseFeishuDeletionEvent(payload, { config: configured, verificationToken: 'event-token' })
+    expect(parsed.changes).toEqual([
+      expect.objectContaining({ action: 'record_added', actionIndex: 0, recordId: 'rec_added_001', operator: { openId: 'ou_unknown_user' }, afterValue: [{ fieldId: 'fld_group_name', fieldValue: '["新增集团"]' }] }),
+      expect.objectContaining({ action: 'record_edited', actionIndex: 1, recordId: 'rec_edited_001', beforeValue: [{ fieldId: 'fld_group_name', fieldValue: '["旧集团"]' }], afterValue: [{ fieldId: 'fld_group_name', fieldValue: '["新集团"]' }] }),
+    ])
+  })
+
   it('rejects forged, wrong-app, wrong-Base, and wrong-table callbacks', async () => {
     const cases = [
       deletionPayload({ header: { ...(deletionPayload().header as object), token: 'forged-token' } }),

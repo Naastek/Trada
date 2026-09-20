@@ -40,6 +40,10 @@ function createAuditFailingPool() {
     if (['begin', 'commit', 'rollback'].includes(normalized)) {
       return queryResult<T>()
     }
+    if (normalized.startsWith('select * from folio_business_snapshots') ||
+        normalized.startsWith("select 'customers' as source_table") ||
+        normalized.startsWith('select source_table, source_id, folio_record_id, status, field_bindings from folio_source_bindings') ||
+        normalized.startsWith('insert into folio_business_snapshots')) return queryResult<T>()
     if (normalized.startsWith('select pg_advisory_xact_lock')) {
       return queryResult<T>()
     }
@@ -141,6 +145,10 @@ function createConcurrentNewPairPool() {
     events.push(`client${clientId}:${normalized}`)
 
     if (normalized === 'begin') return queryResult<T>()
+    if (normalized.startsWith('select * from folio_business_snapshots') ||
+        normalized.startsWith("select 'customers' as source_table") ||
+        normalized.startsWith('select source_table, source_id, folio_record_id, status, field_bindings from folio_source_bindings') ||
+        normalized.startsWith('insert into folio_business_snapshots')) return queryResult<T>()
     if (normalized === 'commit' || normalized === 'rollback') {
       releaseAdvisoryLock(clientId)
       return queryResult<T>()
@@ -245,6 +253,8 @@ describe('inventory audit transactions', () => {
     expect(events.some((event) => event.startsWith('pool:insert into inventories'))).toBe(false)
     expect(events.some((event) => event.startsWith('pool:insert into inventory_snapshots'))).toBe(false)
     expect(events.some((event) => event.startsWith('pool:insert into operation_logs'))).toBe(false)
+    expect(events.some((event) => event.startsWith('client:insert into folio_business_snapshots'))).toBe(true)
+    expect(events.some((event) => event.startsWith('pool:insert into folio_business_snapshots'))).toBe(false)
   })
 
   it('serializes source updates for a new warehouse and SKU without creating duplicate current balances', async () => {

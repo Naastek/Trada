@@ -151,7 +151,7 @@ export function createSyncService(repository: Repository, client: FeishuClient |
     if (kind === 'skus' && local && repository.isKnownDeletedSkuParent(local.id) && externalLinks(external.fields['所属产品']).length === 0) return
     const remote = decodeExternalFields(kind, external, repository)
     registerAttachments(remote)
-    if (!local) { repository.upsertSyncRecord({ kind, externalId: external.record_id, code: code(external), fields: remote, baseline: remote, actorAuthUserId: SYSTEM_ACTOR }); return }
+    if (!local) { repository.upsertSyncRecord({ kind, externalId: external.record_id, code: code(external), fields: remote, baseline: remote, actorAuthUserId: SYSTEM_ACTOR, history: { beforeFields: {}, afterFields: remote, note: '轮询首次采集到飞书资料；未取得逐字段创建证据' } }); return }
     const localId = local.id
     if (repository.listSyncConflicts().some((conflict) => conflict.recordId === localId)) return
     const baseline = repository.getSyncBaseline(local.id)
@@ -194,13 +194,14 @@ export function createSyncService(repository: Repository, client: FeishuClient |
       const latest = decodeExternalFields(kind, await client.getRecord(kind, external.record_id), repository)
       if (!same(latest, remote)) throw new FeishuError('飞书记录刚刚发生变化，已暂停本次写回')
       if (repository.getSyncRecord(kind, local.id).version !== local.version) throw new FeishuError('资料已被修改，下次同步将重新核对')
+      repository.recordFeishuWriteReceipt({ kind, externalId: external.record_id, fields: Object.fromEntries([...changed].map((name) => [name, candidate[name]])) })
       await client.updateRecord(kind, external.record_id, encodeFields(kind, candidate, repository, changed))
       const rawReadback = await client.getRecord(kind, external.record_id)
       const readback = decodeExternalFields(kind, rawReadback, repository)
       if (kind === 'skus') verifySkuComputedCells(rawReadback, candidate)
       if (!same(candidate, readback)) throw new FeishuError('飞书写回结果与预期不同，已保留基线等待核对', true)
     }
-    if (!same(local.fields, candidate) || local.code !== code(external)) repository.upsertSyncRecord({ kind, id: local.id, externalId: external.record_id, code: code(external), fields: candidate, baseline: candidate, expectedVersion: local.version, actorAuthUserId: SYSTEM_ACTOR })
+    if (!same(local.fields, candidate) || local.code !== code(external)) repository.upsertSyncRecord({ kind, id: local.id, externalId: external.record_id, code: code(external), fields: candidate, baseline: candidate, expectedVersion: local.version, actorAuthUserId: SYSTEM_ACTOR, history: { beforeFields: local.fields, afterFields: candidate } })
     else {
       const current = repository.getSyncRecord(kind, local.id)
       if (current.version !== local.version) throw new FeishuError('资料已被修改，下次同步将重新核对')
@@ -366,7 +367,7 @@ export function createSyncService(repository: Repository, client: FeishuClient |
             const dependentReadback = await client.getRecord('skus', dependent.externalId)
             const decoded = decodeExternalFields('skus', dependentReadback, repository)
             if (!same(decoded['所属产品'], dependent.fields['所属产品'])) throw new FeishuError('规格所属产品恢复结果不一致，请核对后重试', true)
-            repository.restoreDependentRecord({ deletionId: id, recordId: dependent.id, expectedRecordVersion: dependent.version, actorAuthUserId: actor.authUserId })
+            repository.restoreDependentRecord({ deletionId: id, recordId: dependent.id, expectedRecordVersion: dependent.version, actorAuthUserId: actor.authUserId, actorDisplayName: actor.displayName })
           }
           if (!projection) throw new HttpError(503, '应用资料投影尚未配置，不能确认恢复完成')
           const projected = await projection.run()
@@ -407,7 +408,7 @@ export function createSyncService(repository: Repository, client: FeishuClient |
             const dependentReadback = await client.getRecord('skus', dependent.externalId)
             const decoded = decodeExternalFields('skus', dependentReadback, repository)
             if (!same(decoded['所属产品'], dependent.fields['所属产品'])) throw new FeishuError('规格所属产品恢复结果不一致，请核对后重试', true)
-            repository.restoreDependentRecord({ deletionId: id, recordId: dependent.id, expectedRecordVersion: dependent.version, actorAuthUserId: actor.authUserId })
+            repository.restoreDependentRecord({ deletionId: id, recordId: dependent.id, expectedRecordVersion: dependent.version, actorAuthUserId: actor.authUserId, actorDisplayName: actor.displayName })
           }
           if (!projection) throw new HttpError(503, '应用资料投影尚未配置，不能确认恢复完成')
           const projected = await projection.run()

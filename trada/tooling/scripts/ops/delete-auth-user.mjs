@@ -70,6 +70,7 @@ const STOKA_USER_REFERENCE_CONTRACT = Object.freeze([
   'public.feishu_bitable_sync_runs.triggered_by:YES:NO ACTION',
   'public.feishu_inventory_settings.updated_by:YES:NO ACTION',
   'public.feishu_inventory_source_previews.actor_id:NO:CASCADE',
+  'public.folio_business_snapshots.captured_by:YES:NO ACTION',
   'public.inventory_snapshots.operator_id:YES:NO ACTION',
   'public.operation_logs.user_id:YES:NO ACTION',
   'public.plan_amplification_receipts.user_id:NO:NO ACTION',
@@ -98,6 +99,7 @@ const STOKA_ERASURE_SUMMARY_KEYS = Object.freeze([
   'feishu_bitable_sync_runs_triggered_by',
   'feishu_inventory_source_previews',
   'feishu_inventory_settings_updated_by',
+  'folio_business_snapshots_captured_by',
   'inventory_snapshots_operator_id',
   'operation_logs',
   'plan_amplification_receipts',
@@ -5635,6 +5637,7 @@ function stokaTargetSnapshotExpression(authExpr) {
       'feishu_bitable_sync_runs', ${stokaJsonRows('feishu_bitable_sync_runs', 'triggered_by in (select id from target)')},
       'feishu_inventory_source_previews', ${stokaJsonRows('feishu_inventory_source_previews', 'actor_id in (select id from target)', 'token_hash')},
       'feishu_inventory_settings', ${stokaJsonRows('feishu_inventory_settings', 'updated_by in (select id from target)')},
+      'folio_business_snapshots', ${stokaJsonRows('folio_business_snapshots', 'captured_by in (select id from target)')},
       'actual_pickups', ${stokaJsonRows('actual_pickups', 'created_by in (select id from target) or cancelled_by in (select id from target)')},
       'inventory_snapshots', ${stokaJsonRows('inventory_snapshots', 'operator_id in (select id from target)')},
       'shipment_import_mappings', ${stokaJsonRows('shipment_import_mappings', 'updated_by in (select id from target)')},
@@ -5682,6 +5685,7 @@ union all select 'feishu_bitable_settings_updated_by', count(*)::bigint from fei
 union all select 'feishu_bitable_sync_runs_triggered_by', count(*)::bigint from feishu_bitable_sync_runs where triggered_by in (select id from target)
 union all select 'feishu_inventory_source_previews', count(*)::bigint from feishu_inventory_source_previews where actor_id in (select id from target)
 union all select 'feishu_inventory_settings_updated_by', count(*)::bigint from feishu_inventory_settings where updated_by in (select id from target)
+union all select 'folio_business_snapshots_captured_by', count(*)::bigint from folio_business_snapshots where captured_by in (select id from target)
 union all select 'actual_pickups_created_by', count(*)::bigint from actual_pickups where created_by in (select id from target)
 union all select 'actual_pickups_cancelled_by', count(*)::bigint from actual_pickups where cancelled_by in (select id from target)
 union all select 'inventory_snapshots_operator_id', count(*)::bigint from inventory_snapshots where operator_id in (select id from target)
@@ -6083,6 +6087,15 @@ select 'feishu_inventory_settings_updated_by', count(*)::bigint from updated;
 
 with target as (select id from users where auth_user_id = current_setting('trada.auth_user_id')),
 updated as (
+  update folio_business_snapshots
+  set captured_by = null
+  where captured_by in (select id from target)
+  returning 1
+)
+select 'folio_business_snapshots_captured_by', count(*)::bigint from updated;
+
+with target as (select id from users where auth_user_id = current_setting('trada.auth_user_id')),
+updated as (
   update actual_pickups
   set created_by = null,
       cancelled_by = null
@@ -6271,6 +6284,7 @@ begin
     union all select 1 from feishu_bitable_sync_runs where triggered_by in (select id from target)
     union all select 1 from feishu_inventory_source_previews where actor_id in (select id from target)
     union all select 1 from feishu_inventory_settings where updated_by in (select id from target)
+    union all select 1 from folio_business_snapshots where captured_by in (select id from target)
     union all select 1 from actual_pickups where created_by in (select id from target) or cancelled_by in (select id from target)
     union all select 1 from inventory_snapshots where operator_id in (select id from target)
     union all select 1 from shipment_import_mappings where updated_by in (select id from target)

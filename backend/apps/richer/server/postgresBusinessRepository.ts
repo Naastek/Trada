@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import pg, { type Pool, type PoolClient, type QueryResultRow } from 'pg'
 
 import type { BusinessPortfolioInput, ConfirmSettlementInput, ContractEvidenceDocumentInput, ContractMainDocumentInput, CreateContractAmountItemInput, CreateContractLegalEventInput, CreateContractLinkInput, CreateExecutionInput, CreateFreightInput, CreateLegalContractInput, CreateOtherCostInput, CreatePartyInput, CreateProductInput, CreateSettlementPeriodInput, CreateTradeDealInput, CustomerGroupBusinessSettingsInput, CustomerGroupInput, CustomerTitleInput, ExecutionBasisInput, InsertDocumentInput, OwnEntityBusinessSettingsInput, OwnEntityInput, PartyBusinessSettingsInput, ProductBusinessSettingsInput, ReconcileOtherCostInput, ReviseLegalContractInput, RicherBusinessRepository, UpdateBusinessPortfolioInput, UpdateDraftLegalContractInput, UpdatePartyInput, UpdateProductInput, UpdateTradeDealInput } from './businessRepository.js'
-import type { AuditEvent, BusinessPortfolio, Category, ContractAmountItem, ContractLegalEvent, ContractLink, ContributionFilters, ContributionReport, CreateVerifiedProfitDeclarationInput, Currency, CustomerGroup, CustomerTitle, Execution, ExecutionBasis, FreightOrder, LegalContract, OtherCostEntry, OtherCostItem, OwnEntity, Party, PriceInterval, Product, ReportingFilters, ReportingSummary, RicherActor, RicherDocument, SettlementDirection, SettlementPeriod, TradeDeal, VerifiedProfitDeclaration, VerifiedProfitReview } from './domain.js'
+import type { AuditEvent, BusinessPortfolio, Category, ContractAmountItem, ContractLegalEvent, ContractLink, ContributionFilters, ContributionReport, CreateVerifiedProfitDeclarationInput, Currency, CustomerGroup, CustomerTitle, Execution, ExecutionBasis, FolioReferenceSnapshot, FreightOrder, LegalContract, OtherCostEntry, OtherCostItem, OwnEntity, Party, PriceInterval, Product, ReportingFilters, ReportingSummary, RicherActor, RicherDocument, SettlementDirection, SettlementPeriod, TradeDeal, VerifiedProfitDeclaration, VerifiedProfitReview } from './domain.js'
 import { assertContractExecutableOn, deriveContractLifecycle, priceIntervalAppliesOn } from './contractLifecycle.js'
 import { allocateMoneyByWeights, DecimalValue, sumDecimals } from './decimal.js'
 import { HttpError } from './httpError.js'
@@ -34,6 +34,49 @@ type MasterDataRow = QueryResultRow & {
   updated_at: Date
 }
 const nowIso = (value: Date | string) => (value instanceof Date ? value.toISOString() : new Date(value).toISOString())
+type FolioSnapshotRow = QueryResultRow & { owner_type: string; owner_id: string; snapshot: unknown }
+type FolioOwnerType = 'trade_deal' | 'legal_contract_revision' | 'freight_order' | 'input_draft'
+
+function assertFolioReferenceSources(value: FolioReferenceSnapshot[] | undefined, sources: Array<{ sourceTable: FolioReferenceSnapshot['sourceTable']; sourceRecordId: string | null }>) {
+  if (!value) return
+  const allowed = new Set(sources.filter((source): source is { sourceTable: FolioReferenceSnapshot['sourceTable']; sourceRecordId: string } => Boolean(source.sourceRecordId)).map(source => `${source.sourceTable}:${source.sourceRecordId}`))
+  if (value.some(snapshot => !allowed.has(`${snapshot.sourceTable}:${snapshot.sourceRecordId}`))) throw new HttpError(409, '共同资料版本证据与当前业务资料不一致，请重新加载后再保存')
+}
+function normalizeFolioReferences(value: FolioReferenceSnapshot[] | undefined) {
+  if (!value) return []
+  const keys = new Set<string>()
+  return value.map((snapshot) => {
+    if (!snapshot || !['customer_groups', 'own_entities', 'parties', 'products'].includes(snapshot.sourceTable) || !snapshot.sourceRecordId?.trim() || !['initial', 'reselect'].includes(snapshot.selectionMode) || !Array.isArray(snapshot.revisions) || !snapshot.revisions.length) throw new HttpError(400, 'Folio 版本证据无效')
+    const key = `${snapshot.sourceTable}:${snapshot.sourceRecordId}`
+    if (keys.has(key)) throw new HttpError(400, 'Folio 版本证据重复')
+    keys.add(key)
+    return structuredClone(snapshot)
+  })
+}
+async function replaceFolioReferences(client: Queryable, ownerType: FolioOwnerType, ownerId: string, value: FolioReferenceSnapshot[] | undefined) {
+  if (!value) return { changed: false, previous: [] as FolioReferenceSnapshot[] }
+  const snapshots = normalizeFolioReferences(value)
+  const current = await folioReferencesByOwner(client, ownerType, [ownerId])
+  const previous = current.get(ownerId) ?? []
+  if (JSON.stringify(previous) === JSON.stringify(snapshots)) return { changed: false, previous }
+  await client.query('update folio_reference_snapshots set is_current=false where owner_type=$1 and owner_id=$2 and is_current=true', [ownerType, ownerId])
+  for (const snapshot of snapshots) {
+    await client.query('insert into folio_reference_snapshots(id,owner_type,owner_id,source_table,source_record_id,selection_mode,snapshot,is_current,selected_at) values($1,$2,$3,$4,$5,$6,$7::jsonb,true,$8)', [randomUUID(), ownerType, ownerId, snapshot.sourceTable, snapshot.sourceRecordId, snapshot.selectionMode, JSON.stringify(snapshot), snapshot.selectedAt])
+  }
+  return { changed: true, previous }
+}
+async function folioReferencesByOwner(client: Queryable, ownerType: FolioOwnerType, ownerIds: string[]) {
+  if (!ownerIds.length) return new Map<string, FolioReferenceSnapshot[]>()
+  const rows = (await client.query<FolioSnapshotRow>('select owner_type,owner_id,snapshot from folio_reference_snapshots where owner_type=$1 and owner_id=any($2::text[]) and is_current=true order by selected_at,id', [ownerType, ownerIds])).rows
+  const grouped = new Map<string, FolioReferenceSnapshot[]>()
+  for (const row of rows) {
+    if (!row.snapshot || typeof row.snapshot !== 'object' || Array.isArray(row.snapshot)) continue
+    const current = grouped.get(row.owner_id) ?? []
+    current.push(row.snapshot as FolioReferenceSnapshot)
+    grouped.set(row.owner_id, current)
+  }
+  return grouped
+}
 const required = (value: string, field: string, max = 200) => {
   const result = value?.trim()
   if (!result) throw new HttpError(400, `${field} 不能为空`)
@@ -67,6 +110,10 @@ const dec = (value: string, field: string, positive = false, scale = 6) => {
 }
 const visibleSql = (actor: RicherActor, alias = 'td') => (actor.role === 'sales' ? ` and ${alias}.owner_auth_user_id = $2` : '')
 const auditReason = 'Richer business operation'
+function frozenReferenceField(references: FolioReferenceSnapshot[] | undefined, sourceTable: FolioReferenceSnapshot['sourceTable'], sourceRecordId: string | null, field: string) {
+  const reference = references?.find(item => item.sourceTable === sourceTable && item.sourceRecordId === sourceRecordId)
+  return reference ? reference.fields[field] ?? '当时名称未记录' : null
+}
 const ownEntityFrom = (row: MasterDataRow): OwnEntity => ({
   id: row.id,
   name: row.name,
@@ -387,6 +434,7 @@ async function loadContracts(queryable: Queryable, actor: RicherActor, id?: stri
   const rows = (await queryable.query<ContractRow>(`select lc.* from legal_contracts lc join trade_deals td on td.id=lc.deal_id ${where} order by lc.updated_at desc,lc.created_at desc`, params)).rows
   if (!rows.length) return []
   const revisions = (await queryable.query<ContractRevisionRow>('select * from legal_contract_revisions where contract_id=any($1::text[]) order by contract_id,revision_number', [rows.map(row => row.id)])).rows
+  const folioReferences = await folioReferencesByOwner(queryable, 'legal_contract_revision', revisions.map(row => row.id))
   const contractProducts = (await queryable.query<{ contract_id: string; product_id: string }>('select contract_id,product_id from legal_contract_products where contract_id=any($1::text[]) order by contract_id,sort_order', [rows.map(row => row.id)])).rows
   const revisionProducts = revisions.length ? (await queryable.query<{ contract_revision_id: string; product_id: string }>('select contract_revision_id,product_id from legal_contract_revision_products where contract_revision_id=any($1::text[]) order by contract_revision_id,sort_order', [revisions.map(row => row.id)])).rows : []
   const costs = (
@@ -499,7 +547,8 @@ async function loadContracts(queryable: Queryable, actor: RicherActor, id?: stri
         expiryDate: revision.expiry_date,
         status: revision.status,
         createdByAuthUserId: revision.created_by_auth_user_id,
-        createdAt: nowIso(revision.created_at)
+        createdAt: nowIso(revision.created_at),
+        ...(folioReferences.get(revision.id)?.length ? { folioReferences: folioReferences.get(revision.id) } : {}),
       })),
       legalEvents,
       executionBases,
@@ -626,23 +675,26 @@ async function loadDeals(queryable: Queryable, actor: RicherActor, id?: string) 
   const deals = (await queryable.query<DealRow>(`select td.*,c.name category,p.name product_name,cg.name customer_group_name,bp.name business_portfolio_name,customer.name customer_name from trade_deals td join categories c on c.id=td.category_id left join products p on p.id=td.product_id left join customer_groups cg on cg.id=td.customer_group_id left join business_portfolios bp on bp.id=td.business_portfolio_id left join parties customer on customer.id=td.customer_party_id${where} order by td.created_at desc`, params)).rows
   if (deals.length === 0) return []
   const ids = deals.map(deal => deal.id)
+  const folioReferences = await folioReferencesByOwner(queryable, 'trade_deal', ids)
   const terms = (await queryable.query<TermsRow>('select * from deal_terms_versions where deal_id=any($1::text[]) order by deal_id,version', [ids])).rows
   const termIds = terms.map(term => term.id)
   const legs = termIds.length ? (await queryable.query<LegRow>('select * from deal_leg_terms where terms_version_id=any($1::text[]) order by direction', [termIds])).rows : []
   const costs = termIds.length ? (await queryable.query<CostRow>('select * from direct_costs where terms_version_id=any($1::text[]) order by created_at,id', [termIds])).rows : []
   return deals.map(
-    (deal): TradeDeal => ({
+    (deal): TradeDeal => {
+      const references = folioReferences.get(deal.id)
+      return ({
       id: deal.id,
       code: deal.code,
       productId: deal.product_id,
-      productName: deal.product_name,
+      productName: frozenReferenceField(references, 'products', deal.product_id, 'name') ?? deal.product_name,
       category: deal.category,
       customerGroupId: deal.customer_group_id,
-      customerGroupName: deal.customer_group_name,
+      customerGroupName: frozenReferenceField(references, 'customer_groups', deal.customer_group_id, 'name') ?? deal.customer_group_name,
       businessPortfolioId: deal.business_portfolio_id,
       businessPortfolioName: deal.business_portfolio_name,
       customerPartyId: deal.customer_party_id,
-      customerName: deal.customer_name,
+      customerName: frozenReferenceField(references, 'parties', deal.customer_party_id, 'name') ?? deal.customer_name,
       ownerAuthUserId: deal.owner_auth_user_id,
       committedQuantity: deal.committed_quantity,
       executionStartDate: deal.execution_start_date,
@@ -650,6 +702,7 @@ async function loadDeals(queryable: Queryable, actor: RicherActor, id?: string) 
       currency: deal.currency,
       status: deal.status,
       currentTermsVersion: deal.current_terms_version,
+      ...(references?.length ? { folioReferences: references } : {}),
       createdAt: nowIso(deal.created_at),
       updatedAt: nowIso(deal.updated_at),
       terms: terms
@@ -682,6 +735,7 @@ async function loadDeals(queryable: Queryable, actor: RicherActor, id?: string) 
           }
         })
     })
+    }
   )
 }
 
@@ -1329,11 +1383,13 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       await this.assertFolioSourceAvailable(client, 'products', product.id)
       const id = randomUUID()
       try {
-        await client.query('insert into trade_deals(id,code,category_id,product_id,customer_group_id,business_portfolio_id,owner_auth_user_id,committed_quantity,execution_start_date,execution_end_date,currency,current_terms_version) values($1,$2,$3,$4,$5,$6,$7,null,null,null,null,0)', [id, code, product.category_id, product.id, customerGroup.id, portfolio.id, owner])
+        await client.query('insert into trade_deals(id,code,category_id,product_id,customer_group_id,business_portfolio_id,customer_party_id,owner_auth_user_id,committed_quantity,execution_start_date,execution_end_date,currency,current_terms_version) values($1,$2,$3,$4,$5,$6,$7,$8,null,null,null,null,0)', [id, code, product.category_id, product.id, customerGroup.id, portfolio.id, input.customerPartyId ?? null, owner])
       } catch (error) {
         if ((error as { code?: string }).code === '23505') throw new HttpError(409, '业务编号已存在')
         throw error
       }
+      assertFolioReferenceSources(input.folioReferences, [{ sourceTable: 'products', sourceRecordId: product.id }, { sourceTable: 'customer_groups', sourceRecordId: customerGroup.id }, { sourceTable: 'parties', sourceRecordId: input.customerPartyId ?? null }])
+      await replaceFolioReferences(client, 'trade_deal', id, input.folioReferences)
       await audit(client, actor, 'trade_deal.created', 'trade_deal', id)
       return (await loadDeals(client, actor, id))[0]!
     })
@@ -1345,6 +1401,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       if (!deal) throw new HttpError(404, '业务不存在')
       if (deal.status !== 'active') throw new HttpError(409, '只有进行中的业务可以编辑')
       let customerGroupId = deal.customer_group_id
+      let customerPartyId = deal.customer_party_id
       let businessPortfolioId = deal.business_portfolio_id
       if (input.businessPortfolioId !== undefined) {
         const portfolio = (await client.query<{ id: string; customer_group_id: string; status: BusinessPortfolio['status'] }>('select id,customer_group_id,status from business_portfolios where id=$1 for update', [required(input.businessPortfolioId, '业务组', 120)])).rows[0]
@@ -1373,6 +1430,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       }
       if (input.customerGroupId !== undefined && input.customerGroupId !== customerGroupId) throw new HttpError(400, '客户集团必须与业务组归属一致')
       if (input.customerPartyId !== undefined) {
+        customerPartyId = input.customerPartyId
         const legacyCustomer = (await client.query<{ customer_group_id: string | null }>("select p.customer_group_id from parties p join party_roles pr on pr.party_id=p.id and pr.role='customer' where p.id=$1 and p.status='active'", [input.customerPartyId])).rows[0]
         if (!legacyCustomer || legacyCustomer.customer_group_id !== customerGroupId) throw new HttpError(400, '客户往来单位必须属于业务组的客户集团')
         await this.assertFolioSourceAvailable(client, 'parties', input.customerPartyId)
@@ -1388,7 +1446,10 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         productId = product.id
         categoryId = product.category_id
       }
-      await client.query('update trade_deals set customer_group_id=$2,business_portfolio_id=$3,product_id=$4,category_id=$5,owner_auth_user_id=$6,updated_at=now() where id=$1', [id, customerGroupId, businessPortfolioId, productId, categoryId, input.ownerAuthUserId === undefined ? deal.owner_auth_user_id : required(input.ownerAuthUserId, '负责人')])
+      await client.query('update trade_deals set customer_group_id=$2,business_portfolio_id=$3,customer_party_id=$4,product_id=$5,category_id=$6,owner_auth_user_id=$7,updated_at=now() where id=$1', [id, customerGroupId, businessPortfolioId, customerPartyId, productId, categoryId, input.ownerAuthUserId === undefined ? deal.owner_auth_user_id : required(input.ownerAuthUserId, '负责人')])
+      assertFolioReferenceSources(input.folioReferences, [{ sourceTable: 'products', sourceRecordId: productId }, { sourceTable: 'customer_groups', sourceRecordId: customerGroupId }, { sourceTable: 'parties', sourceRecordId: customerPartyId }])
+      const folioTransition = await replaceFolioReferences(client, 'trade_deal', id, input.folioReferences)
+      if (folioTransition.changed && folioTransition.previous.length) await audit(client, actor, 'folio_reference.reselected', 'trade_deal', id)
       await audit(client, actor, 'trade_deal.updated', 'trade_deal', id)
       return (await loadDeals(client, actor, id))[0]!
     })
@@ -1691,6 +1752,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       >(`select distinct fo.* from freight_orders fo join freight_allocations fa on fa.freight_order_id=fo.id join executions e on e.id=fa.execution_id join trade_deals td on td.id=e.deal_id where true${actor.role === 'sales' ? ' and td.owner_auth_user_id=$1' : ''} order by fo.created_at desc`, params)
     ).rows
     if (!rows.length) return []
+    const folioReferences = await folioReferencesByOwner(this.pool, 'freight_order', rows.map(row => row.id))
     const allocationParams: unknown[] = [rows.map(row => row.id)]
     const allocationScope = actor.role === 'sales' ? (allocationParams.push(actor.authUserId), ' and td.owner_auth_user_id=$2') : ''
     const allocations = (
@@ -1713,6 +1775,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         borneBy: row.borne_by,
         status: row.status,
         createdAt: nowIso(row.created_at),
+        ...(folioReferences.get(row.id)?.length ? { folioReferences: folioReferences.get(row.id) } : {}),
         allocations: visibleAllocations.map(allocation => ({
           id: allocation.id,
           executionId: allocation.execution_id,
@@ -1786,6 +1849,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         if ((error as { code?: string }).code === '23505') throw new HttpError(409, 'Idempotency-Key 已被占用')
         throw error
       }
+      await replaceFolioReferences(client, 'freight_order', orderId, input.folioReferences)
       for (const row of executionRows) await client.query('insert into freight_allocations(id,freight_order_id,execution_id,amount) values($1,$2,$3,$4)', [randomUUID(), orderId, row.id, shares.get(row.id)])
       if (borneBy === 'company') for (const row of executionRows) await this.refreshSnapshot(client, row.id, actor)
       await recordIdempotency(client, 'freight', key, actor, fingerprint, orderId)
@@ -1833,6 +1897,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       >(`select distinct fo.* from freight_orders fo join freight_allocations fa on fa.freight_order_id=fo.id join executions e on e.id=fa.execution_id join trade_deals td on td.id=e.deal_id ${where} order by fo.created_at desc`, params)
     ).rows
     if (!rows.length) return []
+    const folioReferences = await folioReferencesByOwner(queryable, 'freight_order', rows.map(row => row.id))
     const allocationParams: unknown[] = [rows.map(row => row.id)]
     const scope = actor.role === 'sales' ? (allocationParams.push(actor.authUserId), ' and td.owner_auth_user_id=$2') : ''
     const allocations = (
@@ -1855,6 +1920,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         borneBy: row.borne_by,
         status: row.status,
         createdAt: nowIso(row.created_at),
+        ...(folioReferences.get(row.id)?.length ? { folioReferences: folioReferences.get(row.id) } : {}),
         allocations: visibleAllocations.map(allocation => ({
           id: allocation.id,
           executionId: allocation.execution_id,
@@ -2136,6 +2202,8 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
           await client.query('insert into legal_contract_revision_products(contract_revision_id,product_id,sort_order) values($1,$2,$3)', [revisionId, productId, sortOrder])
         }
         for (const cost of commercial.directCosts) await client.query('insert into direct_costs(id,contract_revision_id,label,amount) values($1,$2,$3,$4)', [randomUUID(), revisionId, cost.label, cost.amount])
+        assertFolioReferenceSources(input.folioReferences, [{ sourceTable: 'own_entities', sourceRecordId: commercial.ownEntityId }, { sourceTable: 'parties', sourceRecordId: commercial.partyId }, ...productIds.map(sourceRecordId => ({ sourceTable: 'products' as const, sourceRecordId }))])
+        await replaceFolioReferences(client, 'legal_contract_revision', revisionId, input.folioReferences)
       } catch (error) {
         if ((error as { code?: string }).code === '23505') throw new HttpError(409, '法律合同已存在')
         throw error
@@ -2171,6 +2239,9 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         await client.query("update legal_contract_revisions set contract_number=$3,own_entity_id=$4,party_id=$5,customer_title_id=$6,currency=$7,quantity=$8,quantity_unit=$9,pricing_mode=$10,unit_price=$11,total_amount=$12,tax_basis=$13,tax_rate=$14,price_basis=$15,payment_days=$16,execution_start_date=$17,execution_end_date=$18,signed_date=$19,effective_date=$20,expiry_date=$21,status='draft' where contract_id=$1 and revision_number=$2", [id, row.current_revision, contractNumber, ...values, signedDate, effectiveDate, expiryDate])
         const revisionId = currentContract.revisions.find(revision => revision.revisionNumber === row.current_revision)?.id
         if (!revisionId) throw new HttpError(409, '合同当前修订不存在')
+        assertFolioReferenceSources(input.folioReferences, [{ sourceTable: 'own_entities', sourceRecordId: commercial.ownEntityId }, { sourceTable: 'parties', sourceRecordId: commercial.partyId }, ...productIds.map(sourceRecordId => ({ sourceTable: 'products' as const, sourceRecordId }))])
+        const folioTransition = await replaceFolioReferences(client, 'legal_contract_revision', revisionId, input.folioReferences)
+        if (folioTransition.changed && folioTransition.previous.length) await audit(client, actor, 'folio_reference.reselected', 'legal_contract_revision', revisionId)
         await client.query('delete from legal_contract_products where contract_id=$1', [id])
         await client.query('delete from legal_contract_revision_products where contract_revision_id=$1', [revisionId])
         for (const [sortOrder, productId] of productIds.entries()) {
@@ -2234,6 +2305,8 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       const revision = row.current_revision + 1
       const revisionId = randomUUID()
       const status = input.amendmentType === 'termination' ? 'terminated' : row.status
+      const priorFolioReferences = currentContract.revisions.find(item => item.revisionNumber === currentContract.currentRevision)?.folioReferences ?? []
+      const folioReselected = input.folioReferences !== undefined && JSON.stringify(priorFolioReferences) !== JSON.stringify(input.folioReferences)
       const values = [commercial.ownEntityId, commercial.partyId, commercial.customerTitleId, commercial.currency, commercial.quantity, commercial.quantityUnit, commercial.pricingMode, commercial.unitPrice, commercial.totalAmount, commercial.taxBasis, commercial.taxRate, commercial.priceBasis, commercial.paymentDays, commercial.executionStartDate, commercial.executionEndDate]
       try {
         await client.query('update legal_contracts set contract_number=$2,own_entity_id=$3,party_id=$4,customer_title_id=$5,currency=$6,quantity=$7,quantity_unit=$8,pricing_mode=$9,unit_price=$10,total_amount=$11,tax_basis=$12,tax_rate=$13,price_basis=$14,payment_days=$15,execution_start_date=$16,execution_end_date=$17,signed_date=$18,effective_date=$19,expiry_date=$20,status=$21,current_revision=$22,updated_at=now() where id=$1', [id, contractNumber, ...values, signedDate, effectiveDate, expiryDate, status, revision])
@@ -2244,6 +2317,9 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
           await client.query('insert into legal_contract_revision_products(contract_revision_id,product_id,sort_order) values($1,$2,$3)', [revisionId, productId, sortOrder])
         }
         for (const cost of commercial.directCosts) await client.query('insert into direct_costs(id,contract_revision_id,label,amount) values($1,$2,$3,$4)', [randomUUID(), revisionId, cost.label, cost.amount])
+        assertFolioReferenceSources(input.folioReferences, [{ sourceTable: 'own_entities', sourceRecordId: commercial.ownEntityId }, { sourceTable: 'parties', sourceRecordId: commercial.partyId }, ...productIds.map(sourceRecordId => ({ sourceTable: 'products' as const, sourceRecordId }))])
+        await replaceFolioReferences(client, 'legal_contract_revision', revisionId, input.folioReferences)
+        if (folioReselected && priorFolioReferences.length) await audit(client, actor, 'folio_reference.reselected', 'legal_contract_revision', revisionId)
       } catch (error) {
         if ((error as { code?: string }).code === '23505') throw new HttpError(409, '合同编号或修订版本冲突')
         throw error

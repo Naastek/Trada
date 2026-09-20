@@ -731,6 +731,19 @@ CREATE TABLE IF NOT EXISTS folio_source_bindings (
 CREATE INDEX IF NOT EXISTS idx_folio_source_bindings_active_source
   ON folio_source_bindings (status, source_table, source_id);
 
+CREATE TABLE IF NOT EXISTS folio_business_snapshots (
+  id text PRIMARY KEY,
+  source_table text NOT NULL,
+  source_record_id text NOT NULL,
+  "references" jsonb NOT NULL,
+  fields jsonb NOT NULL,
+  captured_by text REFERENCES users(id),
+  captured_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (source_table, source_record_id)
+);
+CREATE INDEX IF NOT EXISTS idx_folio_business_snapshots_source
+  ON folio_business_snapshots (source_table, source_record_id);
+
 CREATE TABLE IF NOT EXISTS folio_source_availability (
   source_table text NOT NULL,
   source_id text NOT NULL,

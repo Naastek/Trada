@@ -89,9 +89,9 @@ export function PlanEntrySection({
         const achievement = reader.forSplit(plan, split)
         return {
           id: `${plan.id}:${split?.id ?? 'unassigned'}`, planId: plan.id, plan, split, isPlanFirstRow: true,
-          customerName: data.customers.find((row) => row.id === plan.customerId)?.customer_name ?? '客户待确认',
-          productName: productName(data, plan.productId),
-          warehouseName: split ? warehouseName(data, split.warehouseId) : '待确认',
+          customerName: plan.folioSnapshot ? plan.folioSnapshot.customerName ?? '当时名称未记录' : data.customers.find((row) => row.id === plan.customerId)?.customer_name ?? '客户待确认',
+          productName: plan.folioSnapshot ? plan.folioSnapshot.productName ?? '当时名称未记录' : productName(data, plan.productId),
+          warehouseName: split?.folioSnapshot ? split.folioSnapshot.warehouseName ?? '当时名称未记录' : split ? warehouseName(data, split.warehouseId) : '待确认',
           lifecycleStatus: !validPeriod(plan) ? 'unknown' : expired(plan, today) ? 'expired' : plan.lifecycleStatus ?? 'unknown',
           originalQtyTon: quantity(split?.splitQtyTon ?? plan.totalQtyTon),
           remainingQtyTon: quantity(split?.remainingQtyTon),

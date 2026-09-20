@@ -1,0 +1,51 @@
+/* Reusable pending-work marker for navigation and standard action controls. */
+.trada-pending-count {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  margin-inline-start: auto;
+}
+
+.trada-pending-count__visual {
+  display: inline-grid;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--color-danger);
+  color: var(--color-surface);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* shell.css visually collapses every navigation span. Keep only this shared
+   marker visible as a compact corner indicator; its sr-only sibling remains
+   hidden and still contributes the complete count to the button name. */
+.app-shell--sidebar-collapsed .nav-item > .trada-pending-count {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: auto;
+  height: auto;
+  margin: 0;
+  overflow: visible;
+  clip: auto;
+  white-space: normal;
+}
+
+.app-shell--sidebar-collapsed .nav-item > .trada-pending-count > .trada-pending-count__visual {
+  position: static;
+  width: auto;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  overflow: visible;
+  clip: auto;
+  font-size: 10px;
+  line-height: 1;
+  white-space: nowrap;
+}

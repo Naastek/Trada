@@ -1,4 +1,4 @@
-import type { BootstrapPayload, DraftFormValues, SignatureLayerState } from '../../shared/types'
+import type { BootstrapPayload, DraftFormValues, FolioDocumentSnapshotReference, SignatureLayerState } from '../../shared/types'
 import { createBrowserTransport, requestErrorStatus as browserRequestErrorStatus } from '@trada/shared/browserTransport'
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 
@@ -215,6 +215,8 @@ export function clearLegacyBridgeBootstrapHandoff() {
 export interface DocumentPdfDownloadRequest {
   deliveryIndex?: number
   draft: DraftFormValues
+  exportId?: string
+  folioSnapshots?: FolioDocumentSnapshotReference[]
   side: DocumentSide
   signatureLayers: SignatureLayerState
 }
@@ -227,6 +229,8 @@ interface PreparedDocumentPdfDownload {
 async function prepareDocumentPdfDownload({
   deliveryIndex,
   draft,
+  exportId,
+  folioSnapshots,
   side,
   signatureLayers,
 }: DocumentPdfDownloadRequest): Promise<PreparedDocumentPdfDownload> {
@@ -234,7 +238,7 @@ async function prepareDocumentPdfDownload({
     method: 'POST',
     credentials: 'include',
     headers: { Accept: 'application/pdf, application/json', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ draft, signatureLayers, deliveryIndex }),
+    body: JSON.stringify({ draft, signatureLayers, deliveryIndex, exportId, folioSnapshots }),
   })
 
   if (!response.ok) {
@@ -273,7 +277,13 @@ export async function downloadDocumentPdf(request: DocumentPdfDownloadRequest) {
 }
 
 export async function downloadDocumentPdfs(requests: DocumentPdfDownloadRequest[]) {
-  const downloads = await Promise.all(requests.map(prepareDocumentPdfDownload))
+  // The first successful PDF establishes the immutable export evidence. Keep
+  // the remaining sheets in this user action behind that response so they all
+  // consume the same frozen Folio revisions.
+  const downloads: PreparedDocumentPdfDownload[] = []
+  for (const request of requests) {
+    downloads.push(await prepareDocumentPdfDownload(request))
+  }
 
   for (const download of downloads) {
     triggerDocumentPdfDownload(download)

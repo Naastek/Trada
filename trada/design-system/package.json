@@ -45,6 +45,10 @@
       "types": "./src/deletionNotices.tsx",
       "default": "./src/deletionNotices.tsx"
     },
+    "./pendingCount": {
+      "types": "./src/pendingCount.tsx",
+      "default": "./src/pendingCount.tsx"
+    },
     "./appSwitch": {
       "types": "./src/appSwitch.ts",
       "default": "./src/appSwitch.ts"

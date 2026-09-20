@@ -393,6 +393,13 @@
       "when": 1789362407253,
       "tag": "0055_married_black_bolt",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1789892584226,
+      "tag": "0056_flat_ben_grimm",
+      "breakpoints": true
     }
   ]
 }

@@ -10,6 +10,19 @@ const MAX_EVENT_BYTES = '256kb'
 type ObjectValue = Record<string, unknown>
 export interface FeishuDeletionEventConfig { verificationToken: string; encryptKey?: string }
 export interface FeishuDeletionSnapshotField { fieldId: string; fieldValue: string }
+export interface VerifiedFeishuRecordChange {
+  eventId: string
+  actionIndex: number
+  appToken: string
+  kind: FeishuKind
+  tableId: string
+  recordId: string
+  action: 'record_added' | 'record_edited'
+  operator: FeishuOperatorId | null
+  updateTime: number | null
+  beforeValue: FeishuDeletionSnapshotField[]
+  afterValue: FeishuDeletionSnapshotField[]
+}
 export interface VerifiedFeishuDeletion {
   eventId: string
   actionIndex: number
@@ -35,6 +48,7 @@ export interface FeishuDeletionEventRouterOptions {
   verificationToken?: string
   encryptKey?: string
   onDeletion: (deletion: VerifiedFeishuDeletion) => Promise<void> | void
+  onRecordChange?: (change: VerifiedFeishuRecordChange) => Promise<void> | void
   onIgnored?: (input: { eventId: string; reason: 'no_deleted_action' }) => void
 }
 export interface FeishuDeletionEventRouter extends express.Router {
@@ -128,7 +142,7 @@ function sourceUpdateTime(value: unknown): number | null {
   const parsed = typeof value === 'number' ? value : typeof value === 'string' && /^\d{1,11}$/.test(value) ? Number(value) : NaN
   return Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= 99_999_999_999 ? parsed : null
 }
-function beforeValue(value: unknown) {
+function snapshotValue(value: unknown) {
   if (!Array.isArray(value)) return []
   const fields: FeishuDeletionSnapshotField[] = []
   for (const item of value) {
@@ -144,7 +158,7 @@ function deletionKind(config: FeishuConfig, tableId: string): FeishuKind {
   if (!entry) throw new HttpError(401, '飞书事件来源不匹配')
   return entry[0]
 }
-export function parseFeishuDeletionEvent(input: unknown, options: Pick<FeishuDeletionEventRouterOptions, 'config' | 'verificationToken' | 'encryptKey'>): { challenge?: string; deletions: VerifiedFeishuDeletion[]; eventId?: string } {
+export function parseFeishuDeletionEvent(input: unknown, options: Pick<FeishuDeletionEventRouterOptions, 'config' | 'verificationToken' | 'encryptKey'>): { challenge?: string; deletions: VerifiedFeishuDeletion[]; changes: VerifiedFeishuRecordChange[]; eventId?: string } {
   const state = configuredState(options.config, options.verificationToken, options.encryptKey)
   if (!state.configured) throw new HttpError(503, '飞书删除事件尚未配置')
   const envelope = record(input)
@@ -153,7 +167,7 @@ export function parseFeishuDeletionEvent(input: unknown, options: Pick<FeishuDel
   const payload = decryptEnvelope(envelope, options.encryptKey)
   const header = assertToken(payload, options.verificationToken!)
   const challenge = text(payload.challenge, 10_000)
-  if (challenge && text(payload.type) === 'url_verification') return { challenge, deletions: [] }
+  if (challenge && text(payload.type) === 'url_verification') return { challenge, deletions: [], changes: [] }
   if (options.encryptKey && !encrypted) throw new HttpError(401, '飞书事件校验失败')
   if (payload.schema !== '2.0' || !header) throw new HttpError(400, '飞书事件格式无效')
   if (text(header.event_type) !== EVENT_TYPE || text(header.app_id) !== options.config!.appId) throw new HttpError(401, '飞书事件来源不匹配')
@@ -166,14 +180,22 @@ export function parseFeishuDeletionEvent(input: unknown, options: Pick<FeishuDel
   if (!Array.isArray(actions) || actions.length > 100) throw new HttpError(400, '飞书事件操作列表无效')
   const id = eventId(header.event_id)
   const sourceOperator = operator(event.operator_id)
+  const validRecordId = (value: unknown) => {
+    const recordId = text(value, 200)
+    if (!/^[A-Za-z0-9_-]{3,200}$/.test(recordId)) throw new HttpError(400, '飞书事件记录无效')
+    return recordId
+  }
   const deletions = actions.flatMap((entry, actionIndex): VerifiedFeishuDeletion[] => {
     const action = record(entry)
     if (!action || text(action.action, 80) !== 'record_deleted') return []
-    const recordId = text(action.record_id, 200)
-    if (!/^[A-Za-z0-9_-]{3,200}$/.test(recordId)) throw new HttpError(400, '飞书事件记录无效')
-    return [{ eventId: id, actionIndex, appToken: options.config!.appToken, kind, tableId, recordId, operator: sourceOperator, updateTime, beforeValue: beforeValue(action.before_value) }]
+    return [{ eventId: id, actionIndex, appToken: options.config!.appToken, kind, tableId, recordId: validRecordId(action.record_id), operator: sourceOperator, updateTime, beforeValue: snapshotValue(action.before_value) }]
   })
-  return { deletions, eventId: id }
+  const changes = actions.flatMap((entry, actionIndex): VerifiedFeishuRecordChange[] => {
+    const action = record(entry); const name = text(action?.action, 80)
+    if (!action || (name !== 'record_added' && name !== 'record_edited')) return []
+    return [{ eventId: id, actionIndex, appToken: options.config!.appToken, kind, tableId, recordId: validRecordId(action.record_id), action: name, operator: sourceOperator, updateTime, beforeValue: snapshotValue(action.before_value), afterValue: snapshotValue(action.after_value) }]
+  })
+  return { deletions, changes, eventId: id }
 }
 export function createFeishuDeletionEventRouter(options: FeishuDeletionEventRouterOptions): FeishuDeletionEventRouter {
   const router = express.Router() as FeishuDeletionEventRouter
@@ -185,7 +207,8 @@ export function createFeishuDeletionEventRouter(options: FeishuDeletionEventRout
       if (parsed.challenge) { response.json({ challenge: parsed.challenge }); return }
       if (options.encryptKey) requestSignature(request, options.encryptKey)
       for (const deletion of parsed.deletions) await options.onDeletion(deletion)
-      if (!parsed.deletions.length && parsed.eventId) options.onIgnored?.({ eventId: parsed.eventId, reason: 'no_deleted_action' })
+      for (const change of parsed.changes) await options.onRecordChange?.(change)
+      if (!parsed.deletions.length && !parsed.changes.length && parsed.eventId) options.onIgnored?.({ eventId: parsed.eventId, reason: 'no_deleted_action' })
       response.json({ code: 0 })
     } catch (error) { next(error) }
   })

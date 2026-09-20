@@ -56,11 +56,17 @@ export function FolioBindingDialog({
   table,
   onClose,
   onSaved,
+  onBound,
+  fixedConfiguration,
+  initialSelection,
 }: {
   boot: Bootstrap;
   table: RicherBindingTable | null;
   onClose: () => void;
   onSaved: () => Promise<void>;
+  onBound?: (sourceId: string) => Promise<void> | void;
+  fixedConfiguration?: { roles?: PartyRole[]; customerGroupId?: string };
+  initialSelection?: { folioRecordId: string; folioSkuRecordId?: string };
 }) {
   const [catalog, setCatalog] = useState<FolioCatalog | null>(null);
   const [error, setError] = useState("");
@@ -75,11 +81,11 @@ export function FolioBindingDialog({
   useEffect(() => {
     if (!table) return;
     setError("");
-    setFolioRecordId("");
-    setFolioSkuRecordId("");
+    setFolioRecordId(initialSelection?.folioRecordId ?? "");
+    setFolioSkuRecordId(initialSelection?.folioSkuRecordId ?? "");
     setCategoryId("");
-    setCustomerGroupId("");
-    setRoles([]);
+    setCustomerGroupId(fixedConfiguration?.customerGroupId ?? "");
+    setRoles(fixedConfiguration?.roles ?? []);
     setContactName("");
     setContactPhone("");
     void richerApi
@@ -88,7 +94,7 @@ export function FolioBindingDialog({
       .catch((reason: unknown) =>
         setError(folioError(reason, "Folio 资料目录加载失败")),
       );
-  }, [table]);
+  }, [table, fixedConfiguration?.customerGroupId, fixedConfiguration?.roles, initialSelection?.folioRecordId, initialSelection?.folioSkuRecordId]);
   const records = useMemo(
     () =>
       (catalog?.records ?? []).filter(
@@ -123,12 +129,13 @@ export function FolioBindingDialog({
               contactPhone: contactPhone || undefined,
             }
           : {};
-      await richerApi.createFolioBinding({
+      const binding = await richerApi.createFolioBinding({
         sourceTable: table,
         folioRecordId,
         ...(table === "products" ? { folioSkuRecordId } : {}),
         configuration,
       });
+      await onBound?.(binding.sourceId);
       await onSaved();
       onClose();
     } catch (reason) {
@@ -139,13 +146,19 @@ export function FolioBindingDialog({
   };
   if (!table) return null;
   return (
-    <Modal open title={`配置 Richer ${labels[table]}`} onClose={onClose}>
+    <Modal
+      open
+      title={`从 Folio 选用${labels[table]}`}
+      closeOnEscape={!saving}
+      hideCloseButton={saving}
+      onClose={() => { if (!saving) onClose(); }}
+    >
       <p>
-        共同字段由 Folio 管理；请选择已有资料，并填写 Richer 必需的业务配置。
+        请选择可用资料。首次选用会自动接入 Richer；共同字段仍由 Folio 管理。
       </p>
       {error ? <ErrorState message={error} /> : null}
       <div className="richer-form-grid">
-        <SelectField
+        {initialSelection ? <p>已从当前业务选择 Folio 资料。</p> : <SelectField
           label="Folio 资料"
           required
           value={folioRecordId}
@@ -154,10 +167,10 @@ export function FolioBindingDialog({
             value: row.id,
             label: recordLabel(row),
           }))}
-        />
+        />}
         {table === "products" ? (
           <>
-            <SelectField
+            {!initialSelection ? <SelectField
               label="Folio 产品规格"
               required
               value={folioSkuRecordId}
@@ -166,7 +179,7 @@ export function FolioBindingDialog({
                 value: row.id,
                 label: recordLabel(row),
               }))}
-            />
+            /> : null}
             <SelectField
               label="Richer 品类"
               required
@@ -178,7 +191,7 @@ export function FolioBindingDialog({
             />
           </>
         ) : null}
-        {table === "parties" ? (
+        {table === "parties" && !fixedConfiguration?.roles ? (
           <>
             <ChoiceSelectControl
               label="往来角色"
@@ -225,7 +238,7 @@ export function FolioBindingDialog({
           variant="primary"
           onClick={() => void save()}
         >
-          {saving ? "正在配置…" : "配置业务资料"}
+          {saving ? "正在选用…" : "选用并继续"}
         </Button>
         <Button disabled={saving} onClick={() => openFolioCreate(table)}>
           去 Folio 新增

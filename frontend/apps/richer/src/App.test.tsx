@@ -216,6 +216,25 @@ afterEach(() => {
 })
 
 describe('Richer management accounting workspace', () => {
+  it('reopens a saved draft with its frozen product label after the current product was renamed', async () => {
+    const saved = {
+      id: 'draft-frozen', formKind: 'trade_deal', dealId: null, targetId: null, schemaVersion: 1, version: 1, baseVersion: null, status: 'editing',
+      fields: { workflowKind: 'deal', productId: 'prod-1', businessPortfolioId: 'bp-1', customerGroupId: 'cg-1', ownerAuthUserId: 'u-1', folioReferences: JSON.stringify([{ sourceTable: 'products', sourceRecordId: 'prod-1', fields: { name: '保存时的产品 A' }, revisions: [], selectedAt: '2026-09-01T00:00:00Z', selectionMode: 'initial' }]) },
+      attachments: [], createdAt: '2026-09-01T00:00:00Z', updatedAt: '2026-09-01T00:00:00Z',
+    }
+    window.history.replaceState({}, '', '/trada/richer/?inputDraftId=draft-frozen')
+    mockApi({
+      [`GET ${API}/input-drafts/draft-frozen`]: { draft: saved },
+      [`${API}/products`]: { products: [{ id: 'prod-1', code: 'P-001', name: '现在的产品 B', categoryId: 'cat-1', status: 'active', specification: '', createdAt: '', updatedAt: '' }] },
+    })
+    render(<App />)
+    const selector = await screen.findByRole('combobox', { name: '选择品名' })
+    await waitFor(() => expect(selector).toHaveTextContent('保存时的产品 A'))
+    expect(selector).not.toHaveTextContent('现在的产品 B')
+    fireEvent.click(selector)
+    expect(screen.getAllByRole('option', { name: '保存时的产品 A' })).toHaveLength(1)
+    expect(screen.queryByRole('option', { name: '现在的产品 B' })).not.toBeInTheDocument()
+  })
   it('recovers a committed draft result after a reload without submitting a second business record', async () => {
     const completedDeal = { ...deal, id: 'd-completed', code: 'TD-RECOVERED' }
     const completedDraft = {
@@ -1646,10 +1665,20 @@ describe('Richer management accounting workspace', () => {
     expect(screen.getByLabelText('识别结果：合同编号')).toHaveValue('PO-OLD-FILE')
   })
 
-  it('opens Folio in a new tab from the contract heading selector and preserves the draft workspace', async () => {
-    const opened = vi.spyOn(window, 'open').mockReturnValue(null); mockApi(); render(<App />); await screen.findByText('预估经营毛利'); openContractEntry()
-    const dialog = screen.getByRole('dialog', { name: '新增一份合同' }); fireEvent.click(within(dialog).getByRole('combobox', { name: '选择我方签约主体' })); fireEvent.click(screen.getByRole('button', { name: '去 Folio 新增主体' }))
-    expect(opened).toHaveBeenCalledWith(expect.stringContaining('/trada/folio/?kind=entities&action=create'), '_blank', 'noopener,noreferrer'); expect(screen.getByRole('dialog', { name: '新增一份合同' })).toBeInTheDocument()
+  it('shows applicable Folio entities in the contract selector and automatically binds the selected entity', async () => {
+    const folioEntity = { id: 'folio-own-1', kind: 'entities', availability: 'available', fields: { 全名: 'Folio 华东贸易有限公司', 主体用途: ['我方主体'] }, version: 1 }
+    const source = { id: 'oe-folio-1', name: 'Folio 华东贸易有限公司', shortName: null, taxId: null, status: 'active', createdAt: '', updatedAt: '' }
+    const fetch = mockApi({
+      [`${API}/folio-catalog?sourceTable=own_entities`]: { records: [folioEntity], mappings: [] },
+      [`POST ${API}/folio-bindings`]: { sourceTable: 'own_entities', sourceId: source.id, status: 'active' },
+      [`${API}/own-entities`]: { ownEntities: [...(responses[`${API}/own-entities`] as { ownEntities: unknown[] }).ownEntities, source] },
+    }); render(<App />); await screen.findByText('预估经营毛利'); openContractEntry()
+    const dialog = screen.getByRole('dialog', { name: '新增一份合同' }); fireEvent.click(within(dialog).getByRole('combobox', { name: '选择我方签约主体' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Folio 华东贸易有限公司（Folio）' }))
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/folio-bindings`, expect.objectContaining({ method: 'POST' })))
+    const request = fetch.mock.calls.find(([url, init]) => String(url) === `${API}/folio-bindings` && init?.method === 'POST')![1]!
+    expect(JSON.parse(String(request.body))).toEqual({ sourceTable: 'own_entities', folioRecordId: folioEntity.id, configuration: {} })
+    await waitFor(() => expect(within(dialog).getByRole('combobox', { name: '选择我方签约主体' })).toHaveTextContent('Folio 华东贸易有限公司'))
   })
 
   it('saves one contract side without forcing the back-to-back peer and refreshes on completion', async () => {
@@ -2155,15 +2184,34 @@ describe('Richer management accounting workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '资料中心' })); fireEvent.click(screen.getByRole('tab', { name: /产品信息/ })); const row = screen.getByRole('row', { name: /未使用产品/ })
     expect(within(row).getByRole('button', { name: '编辑业务资料' })).toBeInTheDocument(); expect(within(row).queryByRole('button', { name: '删除' })).not.toBeInTheDocument(); expect(fetch.mock.calls.some(([input, init]) => String(input).includes('/products/prod-unused') && init?.method === 'DELETE')).toBe(false)
   })
-  it('opens Folio for a customer party under the locked deal group', async () => {
-    const opened = vi.spyOn(window, 'open').mockReturnValue(null); const fetch = mockApi(); render(<App />); await screen.findByText('预估经营毛利'); openContractEntry(); fireEvent.click(screen.getByRole('tab', { name: /销售合同/ }))
-    expect(screen.getByLabelText('客户集团')).toHaveTextContent('广州客户集团'); fireEvent.click(screen.getByRole('combobox', { name: '选择客户往来单位' })); fireEvent.click(screen.getByRole('button', { name: '去 Folio 新增客户' }))
-    expect(opened).toHaveBeenCalledWith(expect.stringContaining('/trada/folio/?kind=entities&action=create'), '_blank', 'noopener,noreferrer'); expect(fetch.mock.calls.some(([input, init]) => String(input) === `${API}/parties` && init?.method === 'POST')).toBe(false)
+  it('binds a Folio customer party directly under the current deal group', async () => {
+    const folioParty = { id: 'folio-customer-1', kind: 'entities', availability: 'available', fields: { 全名: 'Folio 华南客户公司', 主体用途: ['往来主体'] }, version: 1 }
+    const source = { id: 'p-folio-customer-1', name: 'Folio 华南客户公司', taxId: null, customerGroupId: 'cg-1', customerGroupName: '广州客户集团', roles: ['customer'], contactName: null, contactPhone: null, status: 'active', createdAt: '', updatedAt: '' }
+    const fetch = mockApi({
+      [`${API}/folio-catalog?sourceTable=parties`]: { records: [folioParty], mappings: [] },
+      [`POST ${API}/folio-bindings`]: { sourceTable: 'parties', sourceId: source.id, status: 'active' },
+      [`${API}/parties`]: { parties: [...(responses[`${API}/parties`] as { parties: unknown[] }).parties, source] },
+    }); render(<App />); await screen.findByText('预估经营毛利'); openContractEntry(); fireEvent.click(screen.getByRole('tab', { name: /销售合同/ }))
+    expect(screen.getByLabelText('客户集团')).toHaveTextContent('广州客户集团'); fireEvent.click(screen.getByRole('combobox', { name: '选择客户往来单位' })); fireEvent.click(await screen.findByRole('option', { name: 'Folio 华南客户公司（Folio）' }))
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/folio-bindings`, expect.objectContaining({ method: 'POST' })))
+    const request = fetch.mock.calls.find(([url, init]) => String(url) === `${API}/folio-bindings` && init?.method === 'POST')![1]!
+    expect(JSON.parse(String(request.body))).toEqual({ sourceTable: 'parties', folioRecordId: folioParty.id, configuration: { roles: ['customer'], customerGroupId: 'cg-1' } })
   })
-  it('lets a sales user open Folio from the purchase contract party dropdown', async () => {
+  it('does not select an active Folio party whose existing Richer role conflicts with this contract', async () => {
+    const folioParty = { id: 'folio-customer-conflict', kind: 'entities', availability: 'available', fields: { 全名: 'Folio 角色冲突公司', 主体用途: ['往来主体'] }, version: 1 }
+    mockApi({
+      [`${API}/folio-catalog?sourceTable=parties`]: { records: [folioParty], mappings: [] },
+      [`POST ${API}/folio-bindings`]: { sourceTable: 'parties', sourceId: 'p-s', status: 'active' },
+    }); render(<App />); await screen.findByText('预估经营毛利'); openContractEntry(); fireEvent.click(screen.getByRole('tab', { name: /销售合同/ }))
+    fireEvent.click(screen.getByRole('combobox', { name: '选择客户往来单位' })); fireEvent.click(await screen.findByRole('option', { name: 'Folio 角色冲突公司（Folio）' }))
+    expect(await screen.findByText('该 Folio 资料已接入的往来单位不符合当前业务角色或客户集团，请先核对 Richer 业务资料。')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '选择客户往来单位' })).not.toHaveTextContent('上海供应商')
+  })
+  it('shows Folio supplier parties in the sales user’s standard contract selector', async () => {
     const salesActor = { ...actor, authUserId: 'u-sales', displayName: '李子钊', role: 'sales' as const }; const defaultBootstrap = responses[`${API}/bootstrap`] as { capabilities: Record<string, boolean>; [key: string]: unknown }; const salesCapabilities = { ...defaultBootstrap.capabilities, manageMasterData: false, assignDealOwners: false, settle: false, rebuildReporting: false, viewAudit: false, globalReporting: false }
-    const opened = vi.spyOn(window, 'open').mockReturnValue(null); mockApi({ [`${API}/bootstrap`]: { ...defaultBootstrap, actor: salesActor, capabilities: salesCapabilities } }); render(<App />); expect((await screen.findAllByRole('heading', { name: '业务地图' })).length).toBeGreaterThan(0); openGlobalLedger(); openContractEntry(); selectContractBusiness()
-    fireEvent.click(screen.getByRole('combobox', { name: '选择供应商往来单位' })); fireEvent.click(screen.getByRole('button', { name: '去 Folio 新增往来单位' })); expect(opened).toHaveBeenCalledWith(expect.stringContaining('/trada/folio/?kind=entities&action=create'), '_blank', 'noopener,noreferrer')
+    const folioParty = { id: 'folio-supplier-1', kind: 'entities', availability: 'available', fields: { 全名: 'Folio 华东供应商', 主体用途: ['往来主体'] }, version: 1 }
+    mockApi({ [`${API}/bootstrap`]: { ...defaultBootstrap, actor: salesActor, capabilities: salesCapabilities }, [`${API}/folio-catalog?sourceTable=parties`]: { records: [folioParty], mappings: [] } }); render(<App />); expect((await screen.findAllByRole('heading', { name: '业务地图' })).length).toBeGreaterThan(0); openGlobalLedger(); openContractEntry(); selectContractBusiness()
+    fireEvent.click(screen.getByRole('combobox', { name: '选择供应商往来单位' })); expect(await screen.findByRole('option', { name: 'Folio 华东供应商（Folio）' })).toBeInTheDocument()
   })
   it('hides every party-create entry when the user override denies that capability', async () => {
     const salesActor = { ...actor, authUserId: 'u-sales', displayName: '李子钊', role: 'sales' as const }

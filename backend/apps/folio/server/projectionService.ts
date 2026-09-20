@@ -22,7 +22,7 @@ export interface ProjectionConfig { formdesk?: { baseUrl: string; token: string 
 export interface ProjectionConflict { sourceSystem: App; sourceTable: string; sourceRecordId: string; fieldName: string; expected: string | null; current: string | null; desired: string | null; reason: string; version: number; baselineVersion: number; recordId: string; recordKind: RecordKind; recordVersion: number; createdAt: string }
 export interface ProjectionSummary { status: 'succeeded' | 'failed' | 'unconfigured'; checked: number; updated: number; conflicts: number; errors: number }
 export interface ProjectionStatus { configured: boolean; running: boolean; lastRun: { id: string; status: string; error: string | null; createdAt: string; finishedAt: string | null } | null; conflicts: ProjectionConflict[] }
-export interface ResolveProjectionConflictInput { sourceSystem: App; sourceTable: string; sourceRecordId: string; fieldName: string; version: number; baselineVersion: number; recordVersion: number; choice: 'folio' | 'source'; actorAuthUserId: string }
+export interface ResolveProjectionConflictInput { sourceSystem: App; sourceTable: string; sourceRecordId: string; fieldName: string; version: number; baselineVersion: number; recordVersion: number; choice: 'folio' | 'source'; actorAuthUserId: string; actorDisplayName?: string | null }
 export interface ResolveProjectionConflictResult { recordId: string; recordVersion: number; choice: 'folio' | 'source' }
 
 const allowed: Record<App, Record<string, readonly string[]>> = {
@@ -93,11 +93,13 @@ export function prepareProjectionService(sqlitePath: string, repository: Reposit
     );
     create table if not exists folio_projection_conflict_audit (
       id text primary key, source_system text not null, source_table text not null, source_record_id text not null, field_name text not null,
-      actor_auth_user_id text not null, choice text not null check(choice in ('folio','source')), conflict_version integer not null, baseline_version integer not null, record_version integer not null, created_at text not null
+      actor_auth_user_id text not null, actor_display_name text, choice text not null check(choice in ('folio','source')), conflict_version integer not null, baseline_version integer not null, record_version integer not null, created_at text not null
     );
   `)
   const conflictColumns = db.prepare('pragma table_info(folio_projection_conflicts)').all() as Row[]
   if (!conflictColumns.some((column) => String(column.name) === 'version')) db.exec('alter table folio_projection_conflicts add column version integer not null default 1')
+  const conflictAuditColumns = db.prepare('pragma table_info(folio_projection_conflict_audit)').all() as Row[]
+  if (!conflictAuditColumns.some((column) => String(column.name) === 'actor_display_name')) db.exec('alter table folio_projection_conflict_audit add column actor_display_name text')
   db.prepare("update folio_projection_jobs set status='failed',error='投影进程已重启',finished_at=? where status='running'").run(now())
   let inFlight: Promise<ProjectionSummary> | null = null
   let resolutionInFlight: Promise<ResolveProjectionConflictResult> | null = null
@@ -168,7 +170,7 @@ export function prepareProjectionService(sqlitePath: string, repository: Reposit
       if (updated.changes !== 1) throw new HttpError(409, '投影基线已变化，请刷新后重试')
       const removed = db.prepare('delete from folio_projection_conflicts where source_system=? and source_table=? and source_record_id=? and field_name=? and version=?').run(input.sourceSystem, input.sourceTable, input.sourceRecordId, input.fieldName, input.version)
       if (removed.changes !== 1) throw new HttpError(409, '投影冲突已变化，请刷新后重试')
-      db.prepare('insert into folio_projection_conflict_audit(id,source_system,source_table,source_record_id,field_name,actor_auth_user_id,choice,conflict_version,baseline_version,record_version,created_at) values(?,?,?,?,?,?,?,?,?,?,?)').run(randomUUID(), input.sourceSystem, input.sourceTable, input.sourceRecordId, input.fieldName, input.actorAuthUserId, input.choice, input.version, input.baselineVersion, input.recordVersion, now())
+      db.prepare('insert into folio_projection_conflict_audit(id,source_system,source_table,source_record_id,field_name,actor_auth_user_id,actor_display_name,choice,conflict_version,baseline_version,record_version,created_at) values(?,?,?,?,?,?,?,?,?,?,?,?)').run(randomUUID(), input.sourceSystem, input.sourceTable, input.sourceRecordId, input.fieldName, input.actorAuthUserId, input.actorDisplayName ?? null, input.choice, input.version, input.baselineVersion, input.recordVersion, now())
       db.exec('commit')
     } catch (error) { try { db.exec('rollback') } catch { /* Original resolution failure remains authoritative. */ } throw error }
   }
@@ -329,11 +331,12 @@ export function prepareProjectionService(sqlitePath: string, repository: Reposit
       }
       if (repository.getSyncRecord(mapping.kind, binding.recordId).version !== input.recordVersion) throw new HttpError(409, 'Folio 资料已变化，请刷新后重试')
       commitResolution(input, targetValue)
+      repository.recordApplicationConflictResolution({ recordId: record.id, fieldName: binding.fieldName, before: fresh[input.fieldName], after: desiredValue, app: input.sourceSystem, choice: input.choice, actorAuthUserId: input.actorAuthUserId, actorDisplayName: input.actorDisplayName })
       return { recordId: record.id, recordVersion: record.version, choice: input.choice }
     }
     if (getCatalog(mapping.kind).fields.find((field) => field.name === binding.fieldName)?.derived) throw new HttpError(409, '规格名称由净含量和包装生成，请在 Folio 核对结构化字段')
     const nextFields = normalizeFields(mapping.kind, { ...record.fields, [binding.fieldName]: fresh[input.fieldName] })
-    const updated = repository.updateRecord({ kind: mapping.kind, id: record.id, fields: nextFields, expectedVersion: input.recordVersion, actorAuthUserId: input.actorAuthUserId })
+    const updated = repository.updateRecord({ kind: mapping.kind, id: record.id, fields: nextFields, expectedVersion: input.recordVersion, actorAuthUserId: input.actorAuthUserId, actorDisplayName: input.actorDisplayName, history: { action: 'conflict_resolved', origin: 'application', app: input.sourceSystem, evidence: 'resolution', note: '应用同步冲突裁决：采用应用来源' } })
     commitResolution(input, fresh[input.fieldName])
     return { recordId: updated.id, recordVersion: updated.version, choice: input.choice }
   }

@@ -79,6 +79,9 @@ function poolFor(options: {
       if (text.includes('from parameters where key = $1')) {
         return result([{ value_json: options.leadDays ?? 14 }]) as QueryResult<T>
       }
+      if (text.includes('from folio_business_snapshots')) {
+        return result([]) as QueryResult<T>
+      }
       throw new Error(`Unexpected query: ${text}`)
     },
   }

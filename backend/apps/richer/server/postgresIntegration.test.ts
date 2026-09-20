@@ -537,12 +537,15 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`
     const ownerAuthUserId = `integration-owner-${suffix}`
     await profiles.provision({ authUserId: ownerAuthUserId, displayName: '集成测试业务员', defaultRole: 'sales', targetIsPlatformAdmin: false, actor })
-    const supplier = (await request(app).post('/api/parties').send({ name: `集成上游-${suffix}`, roles: ['supplier'] }).expect(201)).body.party
-    const customer = (await request(app).post('/api/parties').send({ name: `集成下游-${suffix}`, roles: ['customer'] }).expect(201)).body.party
+    // Shared master records are now provisioned by Folio. Seed existing app identities
+    // in this persistence fixture; keep the retired public write endpoint closed.
+    await request(app).post('/api/parties').send({ name: `集成上游-${suffix}`, roles: ['supplier'] }).expect(409)
+    const supplier = await firstRepository.createParty({ name: `集成上游-${suffix}`, roles: ['supplier'] }, actor)
+    const customer = await firstRepository.createParty({ name: `集成下游-${suffix}`, roles: ['customer'] }, actor)
     const businessPortfolio = (await request(app).post('/api/business-portfolios').send({ customerGroupId: customer.customerGroupId, name: `集成业务组-${suffix}` }).expect(201)).body.businessPortfolio
     const category = (await request(app).post('/api/categories').send({ name: `集成品类-${suffix}` }).expect(201)).body.category
-    const product = (await request(app).post('/api/products').send({ name: `集成品名-${suffix}`, categoryId: category.id }).expect(201)).body.product
-    const ownEntity = (await request(app).post('/api/own-entities').send({ name: `集成集团主体-${suffix}`, taxId: `INT-ENTITY-${suffix}` }).expect(201)).body.ownEntity
+    const product = await firstRepository.createProduct({ name: `集成品名-${suffix}`, categoryId: category.id }, actor)
+    const ownEntity = await firstRepository.createOwnEntity({ name: `集成集团主体-${suffix}`, taxId: `INT-ENTITY-${suffix}` }, actor)
     const dealResponse = await request(app).post('/api/trade-deals').send({ productId: product.id, businessPortfolioId: businessPortfolio.id, customerPartyId: customer.id, ownerAuthUserId })
     expect(dealResponse.status, dealResponse.body?.message).toBe(201)
     const deal = dealResponse.body.tradeDeal

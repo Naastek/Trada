@@ -113,6 +113,7 @@ describe('structured product measurement and persistent inline unit choices', ()
     expect(businessSettings.body.row).toMatchObject({ id: 'UNIT-BOTTLE', specificationNotes: '本地业务备注' })
     await agent.patch('/api/products/UNIT-BOTTLE').send({ specificationNotes: '不能从旧入口修改' }).expect(409)
     expect(productWeightFromMeasure('0.2', '吨')).toBe('200.000')
+    expect(productWeightFromMeasure('0.2', 'MT')).toBe('200.000')
   })
 
   it('saves custom units without invented weight and rejects business quantities until configured', async () => {

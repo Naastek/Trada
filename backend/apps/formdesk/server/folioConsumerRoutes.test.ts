@@ -9,7 +9,7 @@ import { HttpError } from './httpError.js'
 
 const cleanup: Array<() => void> = []
 afterEach(() => cleanup.splice(0).reverse().forEach(fn => fn()))
-function fixture(granted = true) {
+function fixture(granted = true, isPlatformAdmin = true) {
   const directory = mkdtempSync(join(tmpdir(), 'formdesk-consumer-'))
   const repository = createRepository({ sqlitePath: join(directory, 'formdesk.sqlite') })
   repository.provisionPlatformUserProfile('auth-test', { username: 'consumer-test', name: '合成操作人' })
@@ -24,7 +24,7 @@ function fixture(granted = true) {
   const app = createApp(repository, { platformAuthMode: 'required', folioServiceToken: 'test-only-service', folioApiBaseUrl: 'http://127.0.0.1:8797', folioFetch: fetcher,
     verifyPlatformAccess: async ({ moduleKey }) => {
       if (moduleKey === 'folio' && !granted) throw new HttpError(403, 'no grant')
-      return { moduleKey, accountId: 'auth-test', username: 'consumer-test', isPlatformAdmin: true }
+      return { moduleKey, accountId: 'auth-test', username: 'consumer-test', isPlatformAdmin }
     },
   })
   cleanup.push(() => { repository.close(); rmSync(directory, { recursive: true, force: true }) })
@@ -38,6 +38,68 @@ it('requires a Folio grant even when the caller has FormDesk write permission', 
   await request(f.app).get('/api/folio-catalog?resource=products').set('Cookie', 'passauth_session=test-only').expect(403)
   await f.post().send(f.body).expect(403)
   expect(f.fetcher).not.toHaveBeenCalled()
+})
+
+it('does not let a normal user gain customer access by binding a Folio group', async () => {
+  const f = fixture(true, false)
+  const group = {
+    id: 'folio-group-test',
+    kind: 'groups',
+    version: 1,
+    availability: 'available',
+    fields: { 集团名称: '合成客户集团', 往来角色: ['客户'], 资料状态: '使用中' },
+  }
+  f.fetcher.mockResolvedValue(new Response(JSON.stringify({ records: [group], mappings: [] })))
+
+  await request(f.app)
+    .post('/api/folio-bindings/customers')
+    .set('Cookie', 'passauth_session=test-only')
+    .send({ folioRecordId: group.id, recordVersion: group.version, settings: {} })
+    .expect(403)
+
+  expect(f.repository.findFolioBindingSource('customers', group.id)).toBeUndefined()
+  expect(f.repository.getUserByAuthUserId('auth-test')?.customerIds).toEqual([])
+  expect(f.fetcher).not.toHaveBeenCalled()
+})
+
+it('does not create or register a service company a normal user cannot yet use', async () => {
+  const f = fixture(true, false)
+  const entity = {
+    id: 'folio-service-company-test',
+    kind: 'entities',
+    version: 1,
+    availability: 'available',
+    fields: { 全名: '合成制单主体', 简称: '合成主体', 主体用途: ['我方主体'], 资料状态: '使用中' },
+  }
+  f.fetcher.mockResolvedValue(new Response(JSON.stringify({ records: [entity], mappings: [] })))
+
+  await request(f.app)
+    .post('/api/folio-bindings/serviceCompanies')
+    .set('Cookie', 'passauth_session=test-only')
+    .send({ folioRecordId: entity.id, recordVersion: entity.version })
+    .expect(403)
+
+  expect(f.repository.findFolioBindingSource('serviceCompanies', entity.id)).toBeUndefined()
+  expect(f.fetcher).not.toHaveBeenCalled()
+})
+
+it('does not expose unbound Folio customers or service companies to a normal user', async () => {
+  const f = fixture(true, false)
+  const customer = {
+    id: 'folio-customer-hidden', kind: 'groups', version: 1, availability: 'available',
+    fields: { 集团名称: '不应暴露的客户', 往来角色: ['客户'], 资料状态: '使用中' },
+  }
+  const serviceCompany = {
+    id: 'folio-service-hidden', kind: 'entities', version: 1, availability: 'available',
+    fields: { 全名: '不应暴露的主体', 主体用途: ['我方主体'], 资料状态: '使用中' },
+  }
+  f.fetcher.mockImplementation(async () => new Response(JSON.stringify({ records: [customer, serviceCompany], mappings: [] })))
+
+  const customerCatalog = await request(f.app).get('/api/folio-catalog?resource=customers').set('Cookie', 'passauth_session=test-only').expect(200)
+  const serviceCatalog = await request(f.app).get('/api/folio-catalog?resource=serviceCompanies').set('Cookie', 'passauth_session=test-only').expect(200)
+
+  expect(customerCatalog.body).toMatchObject({ records: [], boundRecordIds: [], bindings: [] })
+  expect(serviceCatalog.body).toMatchObject({ records: [], boundRecordIds: [], bindings: [] })
 })
 
 it('creates an exact Folio identity, keeps local settings, and retries without duplicate records', async () => {
@@ -75,8 +137,41 @@ it('rejects shared-field injection and stale Folio selections before creating a 
 it('does not create a duplicate consumer for a Folio identity already mapped by an earlier migration', async () => {
   const f = fixture()
   f.fetcher.mockResolvedValue(new Response(JSON.stringify({ records: [{ id: 'folio-product-test', kind: 'products', version: 1, availability: 'available', fields: { 产品名称: '合成中心产品' } }], mappings: [{ sourceSystem: 'formdesk', sourceTable: 'products', sourceRecordId: 'legacy-product-id', recordId: 'folio-product-test' }] })))
-  await f.post().send(f.body).expect(409)
+  const retry = await f.post().send(f.body)
+  expect(retry.status, JSON.stringify(retry.body)).toBe(409)
   expect(f.repository.findFolioBindingSource('products', 'folio-product-test')).toBeUndefined()
+})
+
+it('keeps sibling SKUs independently selectable and reuses the exact SKU binding', async () => {
+  const f = fixture()
+  const product = { id: 'folio-product-test', kind: 'products', version: 1, availability: 'available', fields: { 产品名称: '合成中心产品', 资料状态: '使用中' } }
+  const skuA = { id: 'folio-sku-a', kind: 'skus', version: 1, availability: 'available', fields: { 所属产品: [product.id], 规格名称: '16kg/箱', 资料状态: '使用中' } }
+  const skuB = { id: 'folio-sku-b', kind: 'skus', version: 1, availability: 'available', fields: { 所属产品: [product.id], 规格名称: '8kg/箱', 资料状态: '使用中' } }
+  const mappings = [{ sourceSystem: 'formdesk', sourceTable: 'products', sourceRecordId: 'legacy-sku-a', recordId: skuA.id }]
+  f.fetcher.mockImplementation(async (url, init) => {
+    if (String(url).endsWith('/catalog')) {
+      return new Response(JSON.stringify({ records: [product, skuA, skuB], mappings }))
+    }
+    const body = JSON.parse(String(init?.body))
+    mappings.push({ sourceSystem: 'formdesk', sourceTable: body.sourceTable, sourceRecordId: body.sourceRecordId, recordId: skuB.id })
+    return new Response(JSON.stringify({ registered: true, sourceSystem: 'formdesk', sourceTable: body.sourceTable, sourceRecordId: body.sourceRecordId }))
+  })
+
+  const catalog = await request(f.app)
+    .get('/api/folio-catalog?resource=products')
+    .set('Cookie', 'passauth_session=test-only')
+    .expect(200)
+  expect(catalog.body.boundRecordIds).toEqual([skuA.id])
+  expect(catalog.body.boundRecordIds).not.toContain(product.id)
+  expect(catalog.body.boundRecordIds).not.toContain(skuB.id)
+
+  const first = await f.post().send({ folioRecordId: skuB.id, recordVersion: skuB.version }).expect(201)
+  const retry = await f.post().send({ folioRecordId: skuB.id, recordVersion: skuB.version }).expect(200)
+  expect(retry.body.record.id).toBe(first.body.record.id)
+  expect(first.body.record).toMatchObject({ officialName: '合成中心产品', specification: '8kg/箱', requiresContract: true })
+  expect(f.repository.findFolioBindingSource('products', skuA.id)).toBeUndefined()
+  expect(f.repository.findFolioBindingSource('products', skuB.id)).toBe(first.body.record.id)
+  expect(f.repository.getFolioBindings('products', first.body.record.id)).toEqual({ officialName: product.id, specification: skuB.id })
 })
 
 it('binds FormDesk customers to Folio groups named 集团名称 and returns catalog bindings', async () => {

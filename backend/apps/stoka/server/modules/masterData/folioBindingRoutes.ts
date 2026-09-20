@@ -7,6 +7,7 @@ import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletio
 import { getEffectivePermissionKeys, requireAuth } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import { createCustomer, createProduct, createWarehouse } from './masterDataService.js'
+import { productWeightFromMeasure } from '../shared/productPackaging.js'
 import type { CurrentUser, Queryable } from '../../shared/types.js'
 
 const sourceFields = { products: ['productName'], customers: ['customerName'], warehouses: ['warehouseName'] } as const
@@ -16,6 +17,9 @@ type FolioRecord = { id: string; kind: string; fields: Record<string, unknown>; 
 function object(value: unknown, label: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpError(400, `${label}无效`)
   return value as Record<string, unknown>
+}
+function optionalObject(value: unknown, label: string): Record<string, unknown> {
+  return value === undefined ? {} : object(value, label)
 }
 function text(value: unknown, label: string) {
   if (typeof value !== 'string' || !value.trim()) throw new HttpError(400, `${label}不能为空`)
@@ -47,7 +51,10 @@ function record(records: FolioRecord[], id: string, kind: string) {
 }
 function includesOption(value: unknown, option: string) { return Array.isArray(value) && value.includes(option) }
 function bindingFor(table: SourceTable, records: FolioRecord[], body: Record<string, unknown>) {
-  const configuration = object(body.configuration, '业务配置')
+  // Selecting a usable Folio record is enough to establish the Stoka identity.
+  // Optional settings are kept local and may be completed later; they must never
+  // be manufactured from a name or another unverified Folio field.
+  const configuration = optionalObject(body.configuration, '业务配置')
   if (table === 'customers') {
     const group = record(records, text(body.folioRecordId, 'Folio 资料 ID'), 'groups')
     if (!includesOption(group.fields['往来角色'], '客户')) throw new HttpError(409, 'Folio 往来集团未标记为客户，不能配置 Stoka 客户')
@@ -55,19 +62,32 @@ function bindingFor(table: SourceTable, records: FolioRecord[], body: Record<str
   }
   if (table === 'warehouses') {
     const location = record(records, text(body.folioRecordId, 'Folio 资料 ID'), 'locations')
-    return { folioRecordId: location.id, fields: { warehouseName: text(location.fields['仓库名称'], 'Folio 仓库名称') }, fieldBindings: { warehouseName: { recordId: location.id, fieldName: '仓库名称' } }, recordVersions: { [location.id]: location.version }, configuration }
+    const region = typeof location.fields['区域'] === 'string' && location.fields['区域'].trim()
+      ? location.fields['区域'].trim()
+      : undefined
+    return {
+      folioRecordId: location.id,
+      fields: { warehouseName: text(location.fields['仓库名称'], 'Folio 仓库名称'), ...(region ? { region } : {}) },
+      fieldBindings: {
+        warehouseName: { recordId: location.id, fieldName: '仓库名称' },
+        ...(region ? { region: { recordId: location.id, fieldName: '区域' } } : {}),
+      },
+      recordVersions: { [location.id]: location.version },
+      configuration,
+    }
   }
   const product = record(records, text(body.folioRecordId, 'Folio 产品 ID'), 'products')
   const sku = record(records, text(body.folioSkuRecordId, 'Folio 产品规格 ID'), 'skus')
   if (!Array.isArray(sku.fields['所属产品']) || sku.fields['所属产品'].length !== 1 || sku.fields['所属产品'][0] !== product.id) throw new HttpError(409, '所选产品规格不属于该 Folio 产品')
   const netWeight = sku.fields['每包装净重']; const netWeightUnit = sku.fields['净重单位']; const packageUnit = sku.fields['包装单位']
   if (typeof netWeight !== 'number' || !Number.isFinite(netWeight) || typeof packageUnit !== 'string' || !packageUnit || typeof netWeightUnit !== 'string' || !netWeightUnit) throw new HttpError(409, 'Folio 产品规格尚未完成每包装净重和净重单位，不能配置可计算的 Stoka SKU')
+  if (productWeightFromMeasure(String(netWeight), netWeightUnit) === null) throw new HttpError(409, 'Folio 产品规格的净重单位不能换算为 Stoka 吨制库存，不能直接用于业务')
   return { folioRecordId: sku.id, fields: { productName: text(product.fields['产品名称'], 'Folio 产品名称') }, fieldBindings: { productName: { recordId: product.id, fieldName: '产品名称' } }, recordLinks: [{ recordId: sku.id, kind: 'skus' }], recordVersions: { [product.id]: product.version, [sku.id]: sku.version }, configuration: { ...configuration, packageQuantity: String(netWeight), packageUnit, measureUnit: netWeightUnit } }
 }
 function localCreateInput(table: SourceTable, fields: Record<string, string>, configuration: Record<string, unknown>) {
-  if (table === 'products') return { productName: fields.productName, productFamily: text(configuration.productFamily, '产品系列'), packageUnit: text(configuration.packageUnit, '包装单位'), packageQuantity: text(configuration.packageQuantity, '每包装净含量'), measureUnit: text(configuration.measureUnit, '净含量单位'), specificationNotes: typeof configuration.specificationNotes === 'string' ? configuration.specificationNotes : '', shelfLifeDays: configuration.shelfLifeDays, minProductionQty: configuration.minProductionQty, status: 'active' }
+  if (table === 'products') return { productName: fields.productName, productFamily: typeof configuration.productFamily === 'string' && configuration.productFamily.trim() ? text(configuration.productFamily, '产品系列') : '', packageUnit: text(configuration.packageUnit, '包装单位'), packageQuantity: text(configuration.packageQuantity, '每包装净含量'), measureUnit: text(configuration.measureUnit, '净含量单位'), specificationNotes: typeof configuration.specificationNotes === 'string' ? configuration.specificationNotes : '', shelfLifeDays: configuration.shelfLifeDays, minProductionQty: configuration.minProductionQty, status: 'active' }
   if (table === 'customers') return { customerName: fields.customerName }
-  return { warehouseName: fields.warehouseName, portName: text(configuration.portName, '港口'), region: text(configuration.region, '所在地区'), warehouseType: text(configuration.warehouseType, '仓库类型'), status: 'active' }
+  return { warehouseName: fields.warehouseName, portName: typeof configuration.portName === 'string' && configuration.portName.trim() ? text(configuration.portName, '港口') : '', region: typeof configuration.region === 'string' && configuration.region.trim() ? text(configuration.region, '所在地区') : fields.region || '', warehouseType: typeof configuration.warehouseType === 'string' && configuration.warehouseType.trim() ? text(configuration.warehouseType, '仓库类型') : '', status: 'active' }
 }
 async function createSource(client: Parameters<typeof createProduct>[0], table: SourceTable, fields: Record<string, string>, config: Record<string, unknown>, actorAuthUserId: string) {
   const input = localCreateInput(table, fields, config)
@@ -119,7 +139,15 @@ export function createFolioBindingRoutes(options: {
         const existing = await transaction.query<{ source_id: string; status: string; created_by_auth_user_id: string | null; binding_fingerprint: string | null }>('select source_id, status, created_by_auth_user_id, binding_fingerprint from folio_source_bindings where source_table=$1 and folio_record_id=$2 for update', [table, binding.folioRecordId])
         const mapped = folioCatalog.mappings.find((mapping) => mapping.sourceTable === table && mapping.recordId === binding.folioRecordId)
         if (mapped && (!existing.rows[0] || mapped.sourceRecordId !== existing.rows[0].source_id)) throw new HttpError(409, '该 Folio 资料已接入既有 Stoka 资料，请先核对原资料，不能重复配置')
-        if (existing.rows[0]) { if (existing.rows[0].created_by_auth_user_id && existing.rows[0].created_by_auth_user_id !== request.platformAuth!.accountId) throw new HttpError(403, '该 Folio 资料正由另一位用户配置'); if (existing.rows[0].binding_fingerprint && existing.rows[0].binding_fingerprint !== fingerprint) throw new HttpError(409, '该 Folio 资料已有不同的待登记配置，请重新核对'); return existing.rows[0] }
+        if (existing.rows[0]) {
+          // An active binding is the stable identity for this Folio record.
+          // Selecting it again must reuse that identity, not recreate it or
+          // require the selecting user to reproduce earlier local settings.
+          if (existing.rows[0].status === 'active') return existing.rows[0]
+          if (existing.rows[0].created_by_auth_user_id && existing.rows[0].created_by_auth_user_id !== request.platformAuth!.accountId) throw new HttpError(403, '该 Folio 资料正由另一位用户配置')
+          if (existing.rows[0].binding_fingerprint && existing.rows[0].binding_fingerprint !== fingerprint) throw new HttpError(409, '该 Folio 资料已有不同的待登记配置，请重新核对')
+          return existing.rows[0]
+        }
         const source = await createSource(transaction, table, binding.fields as unknown as Record<string, string>, binding.configuration, request.currentUser!.id); const sourceId = String(source.id)
         await transaction.query(`insert into folio_source_bindings(id, source_table, source_id, folio_record_id, field_bindings, record_versions, created_by_auth_user_id, binding_fingerprint, status) values($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7,$8,'pending')`, [createId('FOLIO-BIND'), table, sourceId, binding.folioRecordId, JSON.stringify({ fields: binding.fieldBindings, recordLinks: binding.recordLinks ?? [] }), JSON.stringify(binding.recordVersions), request.platformAuth!.accountId, fingerprint])
         return { source_id: sourceId, status: 'pending' }

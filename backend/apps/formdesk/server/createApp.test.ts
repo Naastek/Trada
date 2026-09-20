@@ -1680,6 +1680,73 @@ describe('createApp', () => {
     expect(history.status).toBe(404)
   })
 
+  it('freezes Folio revisions at the first successful PDF of one export batch', async () => {
+    const provision = repository.provisionFolioRecord(
+      'serviceCompanies',
+      'folio-service-freeze',
+      { name: '当前主体', shortName: '当前' },
+      { name: 'folio-service-freeze', shortName: 'folio-service-freeze' },
+    )
+    repository.activateFolioRecord('serviceCompanies', provision.record.id)
+    const renderPdf = vi.fn(async () => Buffer.from('%PDF-1.4 frozen'))
+    const folioFetch = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input)
+      if (!url.endsWith('/internal/consumers/formdesk/source-snapshots')) throw new Error(`unexpected Folio request: ${url}`)
+      return new Response(JSON.stringify({
+        snapshots: [{
+          sourceTable: 'service_companies',
+          sourceRecordId: provision.record.id,
+          managed: true,
+          selectable: true,
+          fields: { name: '冻结主体', shortName: '冻结' },
+          revisions: [{
+            recordId: 'folio-service-freeze', kind: 'entities', version: 7,
+            evidenceAt: '2026-09-20T00:00:00.000Z', source: 'user', metadataCompleteness: 'current',
+            code: 'ENT-7', availability: 'available', fields: { 全名: '冻结主体', 简称: '冻结' },
+          }],
+          fieldRefs: {
+            name: { recordId: 'folio-service-freeze', kind: 'entities', version: 7, fieldName: '全名' },
+            shortName: { recordId: 'folio-service-freeze', kind: 'entities', version: 7, fieldName: '简称' },
+          },
+          selectionIssues: [], resolvedAt: '2026-09-20T00:00:00.000Z',
+        }],
+      }), { status: 200, headers: { 'content-type': 'application/json' } })
+    })
+    const app = await createTestApp(repository, {
+      renderPdf,
+      sessionCookieName: 'test_session',
+      folioApiBaseUrl: 'http://127.0.0.1:9999',
+      folioServiceToken: 'test-token',
+      folioFetch,
+    })
+    const agent = request.agent(app)
+    await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
+    const exportId = 'export-freeze-batch-0001'
+    const draft = buildExportDraft({ serviceCompanyId: provision.record.id, pickupServiceCompanyId: provision.record.id, deliveryServiceCompanyId: provision.record.id })
+
+    const capture = await agent.post('/api/folio-document-snapshots').send({ draft, sources: [{ sourceTable: 'service_companies', sourceRecordId: provision.record.id }] }).expect(200)
+    expect(capture.body.snapshots).toEqual([expect.objectContaining({
+      sourceRecordId: provision.record.id,
+      fields: { name: '冻结主体', shortName: '冻结' },
+      fieldRefs: expect.objectContaining({ name: expect.objectContaining({ version: 7 }) }),
+    })])
+    folioFetch.mockClear()
+
+    await agent.post('/api/document-export/pdf/pickup').send({ draft, exportId, signatureLayers: { pickup: [], delivery: [] } }).expect(200)
+    await agent.post('/api/document-export/pdf/delivery').send({ draft, exportId, signatureLayers: { pickup: [], delivery: [] } }).expect(200)
+
+    expect(folioFetch).toHaveBeenCalledTimes(1)
+    expect(renderPdf.mock.calls.map(call => call[0].pickupDocument.serviceCompanyName)).toEqual(['冻结主体', '冻结主体'])
+    const db = new DatabaseSync(join(tempDir, 'test.sqlite'))
+    const evidence = db.prepare('select actor_user_id, folio_snapshots_json, resolved_json from document_export_evidence where export_id = ?').get(exportId) as { actor_user_id: string; folio_snapshots_json: string; resolved_json: string }
+    const files = db.prepare('select side from document_export_file_evidence where export_id = ? order by side').all(exportId) as Array<{ side: string }>
+    db.close()
+    expect(evidence.actor_user_id).toBe(repository.getUserByUsername(adminUsername)?.id)
+    expect(JSON.parse(evidence.folio_snapshots_json)).toEqual([expect.objectContaining({ sourceRecordId: provision.record.id, fieldRefs: expect.objectContaining({ name: expect.objectContaining({ version: 7 }) }) })])
+    expect(JSON.parse(evidence.resolved_json).pickupDocument.serviceCompanyName).toBe('冻结主体')
+    expect(files).toEqual([{ side: 'delivery' }, { side: 'pickup' }])
+  })
+
   it('enforces product contract requirements on the PDF export API', async () => {
     const renderPdf = vi.fn(async () => Buffer.from('%PDF-1.4 fake'))
     const app = await createTestApp(repository, { renderPdf, sessionCookieName: 'test_session' })

@@ -1,4 +1,6 @@
+import { folioReferenceLabel } from '../folioReferenceLabel';
 import { MasterDataWorkflowModal } from "../MasterDataWorkflowModal"
+import { FolioBindingDialog } from "../FolioBindingDialog"
 import { folioUrl, openFolioCreate, openFolioDirectory, type RicherBindingTable } from "../folioNavigation"
 import { SettlementWorkflowModal } from "../SettlementWorkflowModal"
 import { useEffect, useRef, useState, type KeyboardEvent } from "react"
@@ -8,7 +10,7 @@ import { CheckboxField, DisplayField, Field, FileInput, FormGrid, SelectField, T
 import { Stack } from "@trada/ui/layout"
 import { Modal, ModalActions, Panel, useConfirmDialog } from "@trada/ui/surfaces"
 import { EmptyState, ErrorState } from "@trada/ui/states"
-import { ApiError, fileToBase64, richerApi, type Bootstrap, type Category, type ContractRecognition, type Currency, type CustomerGroup, type ExecutionBasis, type LinkedType, type OwnEntity, type Party, type Product, type RecognitionDocumentType } from "../api"
+import { ApiError, fileToBase64, richerApi, type Bootstrap, type Category, type ContractRecognition, type Currency, type CustomerGroup, type ExecutionBasis, type FolioCatalog, type FolioCatalogRecord, type LinkedType, type OwnEntity, type Party, type Product, type RecognitionDocumentType, type FolioReferenceSnapshot } from "../api"
 import { DraftAttachments } from "../DraftAttachments"
 import { DraftAttachmentPreview } from "../DraftAttachmentPreview"
 import { InputDraftSaveStatus } from "../InputDraftList"
@@ -136,6 +138,39 @@ const RECOGNITION_DOCUMENT_TYPE_LABELS: Record<RecognitionDocumentType, string> 
 };
 
 const MAX_CONTRACT_RECOGNITION_FILE_BYTES = 10 * 1024 * 1024;
+
+type FolioSelection = { folioRecordId: string; folioSkuRecordId?: string };
+
+function folioOptionValue(selection: FolioSelection) {
+  return `folio:${encodeURIComponent(JSON.stringify(selection))}`;
+}
+
+function folioOptionSelection(value: string): FolioSelection | null {
+  if (!value.startsWith("folio:")) return null;
+  try {
+    const parsed: unknown = JSON.parse(decodeURIComponent(value.slice("folio:".length)));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const record = parsed as Record<string, unknown>;
+    return typeof record.folioRecordId === "string" && record.folioRecordId
+      ? { folioRecordId: record.folioRecordId, ...(typeof record.folioSkuRecordId === "string" && record.folioSkuRecordId ? { folioSkuRecordId: record.folioSkuRecordId } : {}) }
+      : null;
+  } catch { return null; }
+}
+
+function folioAvailableRecords(catalog: FolioCatalog | undefined, kind: string) {
+  return (catalog?.records ?? []).filter((row) => row.kind === kind && row.availability === "available" && row.fields["资料状态"] !== "停用");
+}
+
+function folioRecordMapped(catalog: FolioCatalog | undefined, sourceTable: RicherBindingTable, recordId: string) {
+  return catalog?.mappings.some((mapping) => {
+    const row = mapping as Record<string, unknown>;
+    return row.sourceTable === sourceTable && row.recordId === recordId;
+  }) ?? false;
+}
+
+function folioRecordName(record: FolioCatalogRecord, field: string) {
+  return String(record.fields[field] ?? record.id);
+}
 
 function recognitionDocumentKind(documentType: RecognitionDocumentType): "main_contract" | "addendum" | "supporting" {
   if (documentType === "addendum" || documentType === "quotation") return "addendum";
@@ -378,6 +413,7 @@ function WorkflowModalContent({
   const [recognitionIdentityTargets, setRecognitionIdentityTargets] = useState<Record<"first" | "second", "ownEntity" | "party">>({ first: "ownEntity", second: "party" });
   const [recognitionIdentitySelections, setRecognitionIdentitySelections] = useState<Record<"first" | "second", string>>({ first: "", second: "" });
   const [form, setForm] = useState<Record<string, string>>(emptyWorkflowForm);
+  const [draftFolioReferences, setDraftFolioReferences] = useState<FolioReferenceSnapshot[] | undefined>();
   const [selectedExecutionIds, setSelectedExecutionIds] = useState<string[]>(
     [],
   );
@@ -386,6 +422,16 @@ function WorkflowModalContent({
   const [parties, setParties] = useState<Party[]>(boot.parties);
   const [ownEntities, setOwnEntities] = useState<OwnEntity[]>(boot.ownEntities);
   const [customerGroups, setCustomerGroups] = useState<CustomerGroup[]>(boot.customerGroups);
+  const [folioCatalogs, setFolioCatalogs] = useState<Partial<Record<RicherBindingTable, FolioCatalog>>>({});
+  const [folioBinding, setFolioBinding] = useState<{
+    table: RicherBindingTable;
+    generation: number;
+    fixedConfiguration?: { roles?: Party["roles"]; customerGroupId?: string };
+    initialSelection?: FolioSelection;
+    onBound: (sourceId: string) => Promise<void>;
+  } | null>(null);
+  const folioBindingGeneration = useRef(0);
+  const folioBindingScope = `${selection.kind ?? "none"}:${selection.inputDraftId ?? "new"}:${selection.contractDirection ?? ""}:${selection.contract?.id ?? selection.deal?.id ?? selection.party?.id ?? selection.ownEntity?.id ?? selection.product?.id ?? ""}`;
   const [addingCategory, setAddingCategory] = useState(false);
   const [addingTaxRate, setAddingTaxRate] = useState<"purchase" | "sale" | null>(null);
   const [addingQuantityUnit, setAddingQuantityUnit] = useState(false);
@@ -400,6 +446,32 @@ function WorkflowModalContent({
   useEffect(() => {
     setCustomerGroups(boot.customerGroups);
   }, [boot.customerGroups]);
+  useEffect(() => {
+    // A modal instance may remain mounted while the parent switches to a
+    // different workflow. Do not let an old Folio request populate it.
+    folioBindingGeneration.current += 1;
+    setFolioBinding(null);
+    setInlineSaving(false);
+  }, [folioBindingScope]);
+  useEffect(() => {
+    let cancelled = false;
+    const tables: RicherBindingTable[] = [
+      ...(boot.capabilities.createCustomers ? ["customer_groups" as const] : []),
+      ...(boot.capabilities.manageMasterData ? ["own_entities" as const] : []),
+      ...(boot.capabilities.createParties ? ["parties" as const] : []),
+      ...(boot.capabilities.createProducts ? ["products" as const] : []),
+    ];
+    // A user can be allowed to configure only some kinds of business data.
+    // Keep the successfully authorized catalogs when another kind is denied or
+    // temporarily unavailable; a single 403 must not empty every selector.
+    void Promise.all(tables.map(async (table) => {
+      try { return [table, await richerApi.folioCatalog(table)] as const; }
+      catch { return null; }
+    })).then((entries) => {
+      if (!cancelled) setFolioCatalogs(Object.fromEntries(entries.filter((entry): entry is readonly [RicherBindingTable, FolioCatalog] => entry !== null)));
+    });
+    return () => { cancelled = true; };
+  }, [boot.capabilities.createCustomers, boot.capabilities.createParties, boot.capabilities.createProducts, boot.capabilities.manageMasterData]);
   useEffect(() => {
     autoRecognizeSkipRef.current = 2;
     recognitionRequestId.current += 1;
@@ -444,6 +516,7 @@ function WorkflowModalContent({
     if (selection.kind === "document" && selection.contract) Object.assign(next, { linkedType: "legal_contract", linkedId: selection.contract.id });
     if (selection.kind === "document" && selection.period) Object.assign(next, { linkedType: "settlement_period", linkedId: selection.period.id });
     if (selection.kind === "document" && selection.deal) Object.assign(next, { linkedType: "trade_deal", linkedId: selection.deal.id });
+    setDraftFolioReferences(undefined);
     setForm(next);
     setContractDrafts({ purchase: { ...next, dealId: selection.deal?.id ?? "", contractDirection: "purchase" }, sale: { ...next, dealId: selection.deal?.id ?? "", contractDirection: "sale" } });
     const contractDealProductId = selection.contract
@@ -487,6 +560,7 @@ function WorkflowModalContent({
     onHydrate: (draft) => {
       lastRecognizedDraftAttachment.current = typeof draft.fields.primaryAttachmentId === "string" && draft.fields.primaryAttachmentId ? draft.fields.primaryAttachmentId : draft.attachments.filter(row => row.isCurrent).length === 1 ? draft.attachments.find(row => row.isCurrent)!.id : null;
       setForm(current => restoreWorkflowForm(draft, current));
+      try { const refs = typeof draft.fields.folioReferences === 'string' ? JSON.parse(draft.fields.folioReferences) : undefined; setDraftFolioReferences(Array.isArray(refs) ? refs as FolioReferenceSnapshot[] : undefined); } catch { setDraftFolioReferences(undefined); }
       const direction = draft.fields.contractDirection === "sale" ? "sale" : "purchase";
       if (Array.isArray(draft.fields.productIds)) setContractProductIds(current => ({ ...current, [direction]: draft.fields.productIds as string[] }));
       if (Array.isArray(draft.fields.executionIds)) setSelectedExecutionIds(draft.fields.executionIds as string[]);
@@ -543,9 +617,58 @@ function WorkflowModalContent({
   if (!selection.kind) return null;
   const set = (name: string) => (value: string) =>
     setForm((current) => ({ ...current, [name]: value }));
+  const selectFromFolio = (
+    table: RicherBindingTable,
+    onBound: (sourceId: string) => Promise<void>,
+    fixedConfiguration?: { roles?: Party["roles"]; customerGroupId?: string },
+    initialSelection?: FolioSelection,
+  ) => {
+    const generation = folioBindingGeneration.current;
+    setFolioBinding({
+      table,
+      generation,
+      fixedConfiguration,
+      initialSelection,
+      onBound: async (sourceId) => {
+        if (folioBindingGeneration.current !== generation) return;
+        await onBound(sourceId);
+      },
+    });
+  };
+  const clearFolioBinding = () => {
+    folioBindingGeneration.current += 1;
+    setFolioBinding(null);
+  };
+  const bindFolioDirect = async (
+    table: Exclude<RicherBindingTable, "products">,
+    selected: FolioSelection,
+    fixedConfiguration: Record<string, unknown>,
+    onBound: (sourceId: string) => Promise<void>,
+  ) => {
+    const generation = folioBindingGeneration.current;
+    setInlineSaving(true);
+    setError("");
+    try {
+      const binding = await richerApi.createFolioBinding({ sourceTable: table, folioRecordId: selected.folioRecordId, configuration: fixedConfiguration });
+      if (folioBindingGeneration.current !== generation) return;
+      await onBound(binding.sourceId);
+    } catch (cause) {
+      if (folioBindingGeneration.current === generation) setError(errorMessage(cause));
+    } finally {
+      if (folioBindingGeneration.current === generation) setInlineSaving(false);
+    }
+  };
   const required = (...keys: string[]) =>
     keys.every((key) => form[key]?.trim());
   const missingContractField = (key: string) => showContractValidation && !form[key]?.trim();
+  const frozenOption = (table: FolioReferenceSnapshot['sourceTable'], id: string) => {
+    const label = folioReferenceLabel(draftFolioReferences, table, id);
+    return label === undefined ? [] : [{ value: id, label }];
+  };
+  const prependFrozen = (options: Array<{ value: string; label: string }>, table: FolioReferenceSnapshot['sourceTable'], id: string) => {
+    const frozen = frozenOption(table, id);
+    return frozen.length && !options.some(option => option.value === id && option.label === frozen[0].label) ? [...frozen, ...options.filter(option => option.value !== id)] : options;
+  };
   const partyOptions = parties.map((row) => ({
     value: row.id,
     label: `${row.name}（${row.roles.join("、")}）`,
@@ -553,14 +676,31 @@ function WorkflowModalContent({
   const supplierOptions = parties
     .filter((row) => row.status === "active" && row.roles.includes("supplier"))
     .map((row) => ({ value: row.id, label: row.name }));
-  const customerGroupOptions = customerGroups.filter((row) => row.status === "active" || row.id === selection.customerGroup?.id).map((row) => ({ value: row.id, label: row.name }));
+  const customerGroupFolioOptions = folioAvailableRecords(folioCatalogs.customer_groups, "groups")
+    .filter((row) => Array.isArray(row.fields["往来角色"]) && row.fields["往来角色"].includes("客户") && !folioRecordMapped(folioCatalogs.customer_groups, "customer_groups", row.id))
+    .map((row) => ({ value: folioOptionValue({ folioRecordId: row.id }), label: `${folioRecordName(row, "集团名称")}（Folio）` }));
+  const customerGroupOptions = prependFrozen([
+    ...customerGroups.filter((row) => row.status === "active" || row.id === selection.customerGroup?.id).map((row) => ({ value: row.id, label: row.name })),
+    ...customerGroupFolioOptions,
+  ], 'customer_groups', form.customerGroupId);
   const businessPortfolioOptions = boot.businessPortfolios
     .filter((row) => row.customerGroupId === form.customerGroupId && (row.status === "active" || row.id === selection.deal?.businessPortfolioId))
     .map((row) => ({ value: row.id, label: row.name }));
   const carrierOptions = parties
     .filter((row) => row.status === "active" && row.roles.includes("carrier"))
     .map((row) => ({ value: row.id, label: row.name }));
-  const ownEntityOptions = ownEntities.filter((row) => row.status === "active" || row.id === selection.contract?.ownEntityId).map((row) => ({ value: row.id, label: row.shortName ? `${row.shortName} · ${row.name}` : row.name }));
+  const partyFolioOptions = (role: Party["roles"][number], customerGroupId?: string) => folioAvailableRecords(folioCatalogs.parties, "entities")
+    .filter((row) => Array.isArray(row.fields["主体用途"]) && row.fields["主体用途"].includes("往来主体") && !folioRecordMapped(folioCatalogs.parties, "parties", row.id))
+    .map((row) => ({ value: folioOptionValue({ folioRecordId: row.id }), label: `${folioRecordName(row, "全名")}（Folio）`, fixedConfiguration: { roles: [role] as Party["roles"], ...(customerGroupId ? { customerGroupId } : {}) } }));
+  const supplierOptionsWithFolio = prependFrozen([...supplierOptions, ...partyFolioOptions("supplier")], 'parties', form.contractPartyId);
+  const carrierOptionsWithFolio = prependFrozen([...carrierOptions, ...partyFolioOptions("carrier")], 'parties', form.carrierPartyId);
+  const ownEntityOptions = [
+    ...ownEntities.filter((row) => row.status === "active" || row.id === selection.contract?.ownEntityId).map((row) => ({ value: row.id, label: row.shortName ? `${row.shortName} · ${row.name}` : row.name })),
+    ...folioAvailableRecords(folioCatalogs.own_entities, "entities")
+      .filter((row) => Array.isArray(row.fields["主体用途"]) && row.fields["主体用途"].includes("我方主体") && !folioRecordMapped(folioCatalogs.own_entities, "own_entities", row.id))
+      .map((row) => ({ value: folioOptionValue({ folioRecordId: row.id }), label: `${folioRecordName(row, "全名")}（Folio）` })),
+  ];
+  const ownEntityOptionsWithFrozen = prependFrozen(ownEntityOptions, 'own_entities', form.ownEntityId);
   const dealOptions = boot.deals.map((row) => ({
     value: row.id,
     label: dealDisplayName(row),
@@ -580,7 +720,12 @@ function WorkflowModalContent({
   const activeProducts = products.filter((product) => product.status === "active");
   const selectedProduct = activeProducts.find((product) => product.id === form.productId);
   const selectedProductCategory = categories.find((category) => category.id === selectedProduct?.categoryId);
-  const productOptions = activeProducts.map((product) => ({ value: product.id, label: product.name }));
+  const productOptions = prependFrozen([
+    ...activeProducts.map((product) => ({ value: product.id, label: product.name })),
+    ...folioAvailableRecords(folioCatalogs.products, "products").flatMap((product) => folioAvailableRecords(folioCatalogs.products, "skus")
+      .filter((sku) => (Array.isArray(sku.fields["所属产品"]) ? sku.fields["所属产品"].includes(product.id) : sku.fields["所属产品"] === product.id) && !folioRecordMapped(folioCatalogs.products, "products", sku.id))
+      .map((sku) => ({ value: folioOptionValue({ folioRecordId: product.id, folioSkuRecordId: sku.id }), label: `${folioRecordName(product, "产品名称")} · ${folioRecordName(sku, "规格名称")}（Folio）` }))),
+  ], 'products', form.productId);
   const taxRateOptions = (selected: string) => STANDARD_TAX_RATE_OPTIONS.some((option) => option.value === selected) || !selected
     ? STANDARD_TAX_RATE_OPTIONS
     : [...STANDARD_TAX_RATE_OPTIONS, { value: selected, label: `${selected}%` }];
@@ -649,20 +794,44 @@ function WorkflowModalContent({
     <div className="richer-contract-products__list">
       {selectedContractProductIds.map((productId, index) => {
         const selectedElsewhere = new Set(selectedContractProductIds.filter((_, currentIndex) => currentIndex !== index));
-        const options = products
+        const options = prependFrozen([
+          ...products
           .filter((product) => (product.status === "active" || product.id === productId) && !selectedElsewhere.has(product.id))
-          .map((product) => ({ value: product.id, label: product.specification ? `${product.name} · ${product.specification}` : product.name }));
+          .map((product) => ({ value: product.id, label: product.specification ? `${product.name} · ${product.specification}` : product.name })),
+          ...productOptions.filter((option) => folioOptionSelection(option.value) && !selectedElsewhere.has(option.value)),
+        ], 'products', productId);
         return <div className="richer-contract-products__row" key={`${index}:${productId}`}>
-          <SelectField label={`供应产品 ${index + 1}`} required options={options} value={productId} onChange={(value) => updateContractProduct(index, value)} wrapOptionLabels />
+          <SelectField label={`供应产品 ${index + 1}`} required options={options} value={productId} onChange={(value) => { const selected = folioOptionSelection(value); if (!selected) { updateContractProduct(index, value); return; } selectFromFolio("products", async (sourceId) => { setProducts(await richerApi.products()); updateContractProduct(index, sourceId); }, undefined, selected); }} wrapOptionLabels />
           <Button aria-label={`移除供应产品 ${index + 1}`} disabled={selectedContractProductIds.length === 1} icon={<Trash2 size={15} />} variant="danger" onClick={() => removeContractProduct(index)}>移除</Button>
         </div>;
       })}
     </div>
     <div className="richer-contract-products__actions"><Button disabled={selectedContractProductIds.length >= 50 || selectedContractProductIds.some((productId) => !productId)} icon={<Plus size={15} />} variant="secondary" onClick={addContractProduct}>增加产品</Button></div>
   </fieldset>;
-  const customerPartyOptions = parties
+  const customerPartyOptions = prependFrozen([
+    ...parties
     .filter((row) => row.customerGroupId === selectedContractDeal?.customerGroupId && row.roles.includes("customer") && (row.status === "active" || row.id === selection.contract?.partyId))
-    .map((row) => ({ value: row.id, label: row.taxId ? `${row.name} · ${row.taxId}` : row.name }));
+    .map((row) => ({ value: row.id, label: row.taxId ? `${row.name} · ${row.taxId}` : row.name })),
+    ...(selectedContractDeal?.customerGroupId ? partyFolioOptions("customer", selectedContractDeal.customerGroupId) : []),
+  ], 'parties', form.contractPartyId);
+  const chooseOwnEntity = (value: string) => {
+    const selected = folioOptionSelection(value);
+    if (!selected) { set("ownEntityId")(value); return; }
+    void bindFolioDirect("own_entities", selected, {}, async (sourceId) => { setOwnEntities(await richerApi.ownEntities()); set("ownEntityId")(sourceId); });
+  };
+  const chooseParty = (value: string, roles: Party["roles"], customerGroupId?: string) => {
+    const selected = folioOptionSelection(value);
+    if (!selected) { set("contractPartyId")(value); return; }
+    void bindFolioDirect("parties", selected, { roles, ...(customerGroupId ? { customerGroupId } : {}) }, async (sourceId) => {
+      const refreshed = await richerApi.parties();
+      const party = refreshed.find((row) => row.id === sourceId);
+      if (!party || roles.some((role) => !party.roles.includes(role)) || (customerGroupId && party.customerGroupId !== customerGroupId)) {
+        throw new ApiError("该 Folio 资料已接入的往来单位不符合当前业务角色或客户集团，请先核对 Richer 业务资料。", 409);
+      }
+      setParties(refreshed);
+      set("contractPartyId")(sourceId);
+    });
+  };
   const switchContractDirection = async (direction: "purchase" | "sale") => {
     if (direction === form.contractDirection) return;
     if (pendingAttachmentCount) { setError("请先重试或移除未上传的附件，再切换合同方向。"); return; }
@@ -1256,10 +1425,10 @@ function WorkflowModalContent({
     contractSaveStatus.sale === "saved_missing_attachment"
   );
   const closeWorkflow = async () => {
-    if (!draftEnabled) { if (hasSavedContract) onSaved(""); else onClose(); return; }
+    if (!draftEnabled) { clearFolioBinding(); if (hasSavedContract) onSaved(""); else onClose(); return; }
     if (pendingAttachmentCount && !await confirm({ title: "保存字段并离开？", message: "已保存的字段和附件会保留。尚未上传成功的本机文件无法随草稿恢复，下次需要重新选择。", confirmLabel: "保存字段并离开" })) return;
     setSaving(true);
-    try { if (inputDraft.dirty || inputDraft.draft) await inputDraft.save(); onClose(); }
+    try { if (inputDraft.dirty || inputDraft.draft) await inputDraft.save(); clearFolioBinding(); onClose(); }
     catch (cause) { setError(errorMessage(cause)); }
     finally { setSaving(false); }
   };
@@ -1292,9 +1461,9 @@ function WorkflowModalContent({
               <legend>客户与产品</legend>
               <p className="richer-guidance">{selection.kind === "dealEdit" && !selection.deal?.customerGroupId ? "历史业务未绑定集团；管理员或财务可补绑，编码不变。" : selection.kind === "dealEdit" ? "业务可在同一客户集团的进行中业务组之间调整；销售合同可选择集团内往来单位。" : "保存后生成业务编号；签约主体在销售合同中选择。"}</p>
               <FormGrid>
-                {selection.businessPortfolio ? <DisplayField label="客户集团" value={customerGroups.find((group) => group.id === selection.businessPortfolio?.customerGroupId)?.name ?? "已绑定客户集团"} hint="从业务组内新建，不可修改" /> : selection.deal?.customerGroupId ? <DisplayField label="客户集团" value={selection.deal.customerGroupName ?? "已绑定客户集团"} hint="业务组必须属于该集团" /> : <SelectField label="客户集团" required options={customerGroupOptions} value={form.customerGroupId} onChange={(value) => { set("customerGroupId")(value); set("businessPortfolioId")(""); }} createAction={{ label: "去 Folio 新增客户集团", onSelect: () => openFolioFromWorkflow("customer_groups") }} />}
+                {selection.businessPortfolio ? <DisplayField label="客户集团" value={folioReferenceLabel(draftFolioReferences, 'customer_groups', selection.businessPortfolio?.customerGroupId ?? null) ?? customerGroups.find((group) => group.id === selection.businessPortfolio?.customerGroupId)?.name ?? "已绑定客户集团"} hint="从业务组内新建，不可修改" /> : selection.deal?.customerGroupId ? <DisplayField label="客户集团" value={selection.deal.customerGroupName ?? "已绑定客户集团"} hint="业务组必须属于该集团" /> : <SelectField label="客户集团" required options={customerGroupOptions} value={form.customerGroupId} onChange={(value) => { const selected = folioOptionSelection(value); if (!selected) { set("customerGroupId")(value); set("businessPortfolioId")(""); return; } void bindFolioDirect("customer_groups", selected, {}, async (sourceId) => { setCustomerGroups(await richerApi.customerGroups()); set("customerGroupId")(sourceId); set("businessPortfolioId")(""); }); }} />}
                 {boot.businessPortfoliosSupported ? selection.businessPortfolio ? <DisplayField label="业务组" value={selection.businessPortfolio.name} hint="具体业务将归入当前业务组" /> : <SelectField label="业务组" required options={businessPortfolioOptions} value={form.businessPortfolioId} onChange={set("businessPortfolioId")} sortOptions={false} /> : null}
-                <SelectField label="品名" required options={productOptions} value={form.productId} onChange={set("productId")} sortOptions={false} createAction={{ label: "去 Folio 新增产品", onSelect: () => openFolioFromWorkflow("products") }} />
+                <SelectField label="品名" required options={productOptions} value={form.productId} onChange={(value) => { const selected = folioOptionSelection(value); if (!selected) { set("productId")(value); return; } selectFromFolio("products", async (sourceId) => { setProducts(await richerApi.products()); set("productId")(sourceId); }, undefined, selected); }} sortOptions={false} />
                 <DisplayField label="品类" value={selectedProductCategory?.name ?? "选择品名后自动带出"} />
               </FormGrid>
               {addingCategory ? <div className="richer-inline-create"><Field label="新品类名称" required value={newCategory} onChange={setNewCategory} /><Button disabled={!newCategory.trim() || inlineSaving} onClick={() => void createInlineCategory()}>{inlineSaving ? "正在保存…" : "保存品类"}</Button></div> : null}
@@ -1314,7 +1483,7 @@ function WorkflowModalContent({
             .map((link) => selection.contract!.direction === "purchase" ? link.saleContractId : link.purchaseContractId));
           const options = boot.legalContracts
             .filter((contract) => contract.dealId === selection.contract!.dealId && contract.direction !== selection.contract!.direction && !linkedCounterpartIds.has(contract.id) && (!selection.requireExecutableCounterpart || contract.executionStatus === "executable"))
-            .map((contract) => ({ value: contract.id, label: `${contract.contractNumber} · ${labelOfParty(boot.parties, contract.partyId)}` }));
+            .map((contract) => ({ value: contract.id, label: `${contract.contractNumber} · ${folioReferenceLabel(contract.revisions.find((item) => item.revisionNumber === contract.currentRevision)?.folioReferences, 'parties', contract.partyId) ?? labelOfParty(boot.parties, contract.partyId)}` }));
           return <Stack compact>
             <DisplayField label="当前合同" value={`${selection.contract.direction === "purchase" ? "采购合同" : "销售合同"} · ${selection.contract.contractNumber}`} hint={labelOfDeal(boot.deals, selection.contract.dealId)} />
             {options.length ? <SelectField label={selection.contract.direction === "purchase" ? "关联销售合同" : "关联采购合同"} required options={options} value={form.counterpartContractId} onChange={set("counterpartContractId")} /> : <EmptyState title="没有可关联的对向合同" message="同一业务暂无可关联的对向合同。" />}
@@ -1364,7 +1533,10 @@ function WorkflowModalContent({
                         {recognizedIdentitySuggestions.map((suggestion) => {
                           const target = recognitionIdentityTargets[suggestion.key];
                           const targetLabel = target === "ownEntity" ? "我方签约主体" : recognitionPartyLabel;
-                          const recordOptions = target === "ownEntity" ? ownEntityOptions : form.contractDirection === "purchase" ? supplierOptions : customerPartyOptions;
+                          // 识别建议只接受已经接入 Richer 的稳定 ID。Folio 候选必须由
+                          // 真实业务选择器选中后自动绑定，不能把编码候选写进草稿。
+                          const recordOptions = (target === "ownEntity" ? ownEntityOptions : form.contractDirection === "purchase" ? supplierOptions : customerPartyOptions)
+                            .filter((option) => !folioOptionSelection(option.value));
                           const selectedId = recognitionIdentitySelections[suggestion.key];
                           const confirmedId = target === "ownEntity" ? form.ownEntityId : form.contractPartyId;
                           const name = suggestion.name ?? "未识别公司";
@@ -1410,7 +1582,7 @@ function WorkflowModalContent({
               </div>
             </fieldset>
             <div className="richer-contract-sections">
-            <fieldset className="richer-form-section"><legend>签约信息</legend><div className="richer-contract-subsection"><h3>签约双方</h3><FormGrid><SelectField label="我方签约主体" required highlight={missingContractField("ownEntityId")} options={ownEntityOptions} value={form.ownEntityId} onChange={set("ownEntityId")} createAction={{ label: "去 Folio 新增主体", onSelect: () => openFolioFromWorkflow("own_entities") }} />{form.contractDirection === "purchase" ? <SelectField label="供应商往来单位" required highlight={missingContractField("contractPartyId")} options={supplierOptions} value={form.contractPartyId} onChange={set("contractPartyId")} createAction={{ label: "去 Folio 新增往来单位", onSelect: () => openFolioFromWorkflow("parties") }} /> : <SelectField label="客户往来单位" required highlight={missingContractField("contractPartyId")} emptyLabel={customerPartyOptions.length ? "请选择集团下往来单位" : "集团下暂无可用往来单位"} options={customerPartyOptions} value={form.contractPartyId} onChange={set("contractPartyId")} wrapOptionLabels createAction={{ label: "去 Folio 新增客户", onSelect: () => openFolioFromWorkflow("parties") }} />}</FormGrid>{form.contractDirection === "sale" && selectedContractDeal && customerPartyOptions.length === 0 ? <p className="richer-guidance richer-guidance--action">请在 Folio 中新增集团内客户往来单位。</p> : null}</div>
+            <fieldset className="richer-form-section"><legend>签约信息</legend><div className="richer-contract-subsection"><h3>签约双方</h3><FormGrid><SelectField label="我方签约主体" required highlight={missingContractField("ownEntityId")} options={ownEntityOptionsWithFrozen} value={form.ownEntityId} onChange={chooseOwnEntity} />{form.contractDirection === "purchase" ? <SelectField label="供应商往来单位" required highlight={missingContractField("contractPartyId")} options={supplierOptionsWithFolio} value={form.contractPartyId} onChange={(value) => chooseParty(value, ["supplier"])} /> : <SelectField label="客户往来单位" required highlight={missingContractField("contractPartyId")} emptyLabel={customerPartyOptions.length ? "请选择集团下往来单位" : "集团下暂无可用往来单位"} options={customerPartyOptions} value={form.contractPartyId} onChange={(value) => { if (!selectedContractDeal?.customerGroupId) { setError("当前业务未绑定客户集团，不能为客户往来单位确定归属。"); return; } chooseParty(value, ["customer"], selectedContractDeal.customerGroupId); }} wrapOptionLabels />}</FormGrid></div>
             <div className="richer-contract-subsection"><h3>合同基本信息</h3><FormGrid><Field label="合同编号" required highlight={missingContractField("contractNumber")} value={form.contractNumber} onChange={set("contractNumber")} /><Field label="签署日期" type="date" value={form.signedDate} onChange={set("signedDate")} /><Field label="生效日期" type="date" value={form.effectiveDate} onChange={set("effectiveDate")} /><Field label="到期日期" type="date" value={form.expiryDate} onChange={set("expiryDate")} /></FormGrid></div></fieldset>
             <fieldset className="richer-form-section"><legend>商业条款</legend><SelectField label="合同结构" options={CONTRACT_STRUCTURE_OPTIONS} value={form.commercialTermsMode} onChange={set("commercialTermsMode")} sortOptions={false} wrapOptionLabels />{form.commercialTermsMode === "framework" ? <p className="richer-guidance">补充报价或协议并形成修订后，方可启用和登记订单。</p> : <><FormGrid><SelectField label="币种" required highlight={missingContractField("currency")} options={boot.currencies.map((value) => ({ value, label: value }))} value={form.currency} onChange={set("currency")} sortOptions={false} /><Field label="合同数量" required highlight={missingContractField("quantity")} inputMode="decimal" value={form.quantity} onChange={set("quantity")} /><SelectField label="数量单位" required highlight={missingContractField("quantityUnit")} options={quantityUnitOptions} value={form.quantityUnit} onChange={set("quantityUnit")} sortOptions={false} createAction={{ label: "新增数量单位", onSelect: () => setAddingQuantityUnit(true) }} /><SelectField label="计价方式" required options={[{ value: "unit_price", label: "按单价计价" }, { value: "total_amount", label: "仅约定合同总价" }]} value={form.pricingMode} onChange={set("pricingMode")} sortOptions={false} />{form.pricingMode === "total_amount" ? <Field label="合同总价" required highlight={missingContractField("totalAmount")} inputMode="decimal" value={form.totalAmount} onChange={set("totalAmount")} /> : <Field label="合同单价" required highlight={missingContractField("unitPrice")} inputMode="decimal" value={form.unitPrice} onChange={set("unitPrice")} />}<SelectField label="当前报价是否含税" required highlight={missingContractField("taxBasis")} options={TAX_OPTIONS} value={form.taxBasis} onChange={set("taxBasis")} sortOptions={false} /><SelectField label="增值税率" required highlight={missingContractField("taxRate")} options={taxRateOptions(form.taxRate)} value={form.taxRate} onChange={set("taxRate")} sortOptions={false} createAction={{ label: "新增增值税率", onSelect: () => setAddingTaxRate(form.contractDirection as "purchase" | "sale") }} /><SelectField label="报价交付方式" required highlight={missingContractField("priceBasis")} options={PRICE_OPTIONS} value={form.priceBasis} onChange={set("priceBasis")} sortOptions={false} /></FormGrid>{inlineQuantityUnitEditor}<p className="richer-guidance">总价按履行数量分摊；不反算合同单价。到货价不另计运费；出厂价如由本公司承担运输，应另行登记运费。</p></>}</fieldset>
             {form.commercialTermsMode === "priced" ? <fieldset className="richer-form-section"><legend>履行与账期</legend><div className="richer-contract-subsection"><FormGrid><Field label={paymentTermsLabel(form.contractDirection as "purchase" | "sale")} required highlight={missingContractField("paymentDays")} inputMode="numeric" value={form.paymentDays} onChange={set("paymentDays")} /><Field label="履行开始日期" required highlight={missingContractField("start")} type="date" value={form.start} onChange={set("start")} /><Field label="履行结束日期" required highlight={missingContractField("end")} type="date" value={form.end} onChange={set("end")} /></FormGrid><p className="richer-guidance">{paymentTermsHelp(form.contractDirection as "purchase" | "sale")} 运输、仓储等其他成本请在合同建立背靠背关系后单独追加。</p></div></fieldset> : null}
@@ -1426,8 +1598,8 @@ function WorkflowModalContent({
               <FormGrid>
                 <DisplayField label="合同方向" value={selection.contract.direction === "purchase" ? "采购合同" : "销售合同"} />
                 <DisplayField label="合同结构" value={selection.contract.contractStructure === "framework" ? "框架合同" : "完整合同"} />
-                <SelectField label="我方签约主体" required highlight={missingContractField("ownEntityId")} options={ownEntityOptions} value={form.ownEntityId} onChange={set("ownEntityId")} createAction={{ label: "去 Folio 新增主体", onSelect: () => openFolioFromWorkflow("own_entities") }} />
-                {form.contractDirection === "purchase" ? <SelectField label="供应商往来单位" required highlight={missingContractField("contractPartyId")} options={supplierOptions} value={form.contractPartyId} onChange={set("contractPartyId")} createAction={{ label: "去 Folio 新增往来单位", onSelect: () => openFolioFromWorkflow("parties") }} /> : <SelectField label="客户往来单位" required highlight={missingContractField("contractPartyId")} options={customerPartyOptions} value={form.contractPartyId} onChange={set("contractPartyId")} wrapOptionLabels createAction={{ label: "去 Folio 新增客户", onSelect: () => openFolioFromWorkflow("parties") }} />}
+                <SelectField label="我方签约主体" required highlight={missingContractField("ownEntityId")} options={ownEntityOptionsWithFrozen} value={form.ownEntityId} onChange={chooseOwnEntity} />
+                {form.contractDirection === "purchase" ? <SelectField label="供应商往来单位" required highlight={missingContractField("contractPartyId")} options={supplierOptionsWithFolio} value={form.contractPartyId} onChange={(value) => chooseParty(value, ["supplier"])} /> : <SelectField label="客户往来单位" required highlight={missingContractField("contractPartyId")} options={customerPartyOptions} value={form.contractPartyId} onChange={(value) => { if (!selectedContractDeal?.customerGroupId) { setError("当前业务未绑定客户集团，不能为客户往来单位确定归属。"); return; } chooseParty(value, ["customer"], selectedContractDeal.customerGroupId); }} wrapOptionLabels />}
                 <Field label="合同编号" required highlight={missingContractField("contractNumber")} value={form.contractNumber} onChange={set("contractNumber")} />
                 <Field label="签署日期" type="date" value={form.signedDate} onChange={set("signedDate")} />
                 <Field label="生效日期" type="date" value={form.effectiveDate} onChange={set("effectiveDate")} />
@@ -1678,10 +1850,9 @@ function WorkflowModalContent({
               <SelectField
                 label="物流商"
                 required
-                options={carrierOptions}
+                options={carrierOptionsWithFolio}
                 value={form.carrierPartyId}
-                onChange={set("carrierPartyId")}
-                createAction={{ label: "去 Folio 新增物流商", onSelect: () => openFolioFromWorkflow("parties") }}
+                onChange={(value) => { const selected = folioOptionSelection(value); if (!selected) { set("carrierPartyId")(value); return; } void bindFolioDirect("parties", selected, { roles: ["carrier"] }, async (sourceId) => { const refreshed = await richerApi.parties(); const party = refreshed.find((row) => row.id === sourceId); if (!party?.roles.includes("carrier")) throw new ApiError("该 Folio 资料已接入的往来单位不是物流商，请先核对 Richer 业务资料。", 409); setParties(refreshed); set("carrierPartyId")(sourceId); }); }}
               />
               <Field
                 label="运费单号"
@@ -1793,6 +1964,18 @@ function WorkflowModalContent({
       </Stack>
       </div>
     </Modal>
+    <FolioBindingDialog
+      key={folioBinding?.generation ?? "no-folio-binding"}
+      boot={boot}
+      table={folioBinding?.table ?? null}
+      fixedConfiguration={folioBinding?.fixedConfiguration}
+      initialSelection={folioBinding?.initialSelection}
+      onClose={() => {
+        if (folioBinding && folioBindingGeneration.current === folioBinding.generation) clearFolioBinding();
+      }}
+      onBound={folioBinding?.onBound}
+      onSaved={async () => undefined}
+    />
     {confirmDialog}
     </>
   );

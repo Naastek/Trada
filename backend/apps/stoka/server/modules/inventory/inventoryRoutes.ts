@@ -23,10 +23,14 @@ export function createInventoryRoutes() {
                 i.created_at,
                 i.updated_at,
                 w.warehouse_name,
-                p.product_name
+                p.product_name,
+                fs.fields as folio_snapshot
          from ${feishuInventoriesSql(false)} i
          left join warehouses w on w.id = i.warehouse_id
          left join products p on p.id = i.product_id
+         left join inventory_snapshots isnap on isnap.warehouse_id=i.warehouse_id and isnap.product_id=i.product_id
+           and isnap.source_snapshot_id=i.source_snapshot_id and isnap.superseded_at is null
+         left join folio_business_snapshots fs on fs.source_table='inventory_snapshots' and fs.source_record_id=isnap.id
          order by w.warehouse_code, p.product_code`,
       )
       const lookbackDays = await getParameterNumber(request.pool, 'demand_consumption_lookback_days', 30)
