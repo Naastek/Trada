@@ -8,6 +8,7 @@ import type { ToastTone } from '@trada/ui/toast'
 import { requestErrorMessage, requestJson } from '../../api/client'
 import { readOptimizedSigningImage } from '../../signingImage'
 import type { BootstrapPayload, CustomerRecord, UserRecord } from '../../../shared/types'
+import { useMasterDataPreferences } from '../../components/masterDataPreferences'
 
 function formatCustomerName(customer: CustomerRecord | undefined): string {
   if (!customer) return ''
@@ -29,7 +30,8 @@ export function AccountsWorkspace({
   onBootstrapChange: (bootstrap: BootstrapPayload) => void
   onToast: (text: string, tone?: ToastTone) => void
 }) {
-  const account = bootstrap.authenticatedUser ?? bootstrap.currentUser
+  const { readOnly } = useMasterDataPreferences()
+  const account = readOnly ? bootstrap.currentUser : bootstrap.authenticatedUser ?? bootstrap.currentUser
   const [signatureImage, setSignatureImage] = useState(account.signatureImage ?? '')
   const [signatureFile, setSignatureFile] = useState<File | null>(null)
   const [isSaving, setIsSaving] = useState(false)
@@ -40,7 +42,7 @@ export function AccountsWorkspace({
   }, [account.id, account.signatureImage])
 
   async function readAccountSignatureFile(file: File | null) {
-    if (!file) return
+    if (!file || readOnly) return
 
     setSignatureFile(file)
     try {
@@ -63,6 +65,7 @@ export function AccountsWorkspace({
   }
 
   async function saveSignature() {
+    if (readOnly) return
     setIsSaving(true)
     try {
       const payload = await requestJson<BootstrapPayload>('/api/account/signature', {
@@ -92,9 +95,9 @@ export function AccountsWorkspace({
         </section>
         <section className="panel account-signature-panel" aria-labelledby="account-signature-title">
           <div className="panel-heading"><h2 id="account-signature-title">我的签名</h2></div>
-          <FileInput accept="image/*" file={signatureFile} label="签名图片" placeholder="未选择图片" instruction="选择、拖拽或粘贴图片" onFileSelect={(file) => void readAccountSignatureFile(file)} onReject={(message) => onToast(message, 'error')} />
-          {signatureImage ? <div className="account-signature-preview"><img alt="当前账号签名" src={signatureImage} /><Button variant="danger" onClick={() => setSignatureImage('')}>移除签名</Button></div> : <EmptyState className="muted account-signature-empty" title={null} message="未配置签名图片。" />}
-          <div className="form-actions"><Button variant="primary" disabled={isSaving} onClick={() => void saveSignature()}>保存签名</Button></div>
+          <FileInput disabled={readOnly} accept="image/*" file={signatureFile} label="签名图片" placeholder="未选择图片" instruction="选择、拖拽或粘贴图片" onFileSelect={(file) => void readAccountSignatureFile(file)} onReject={(message) => onToast(message, 'error')} />
+          {signatureImage ? <div className="account-signature-preview"><img alt="当前账号签名" src={signatureImage} /><Button disabled={readOnly} variant="danger" onClick={() => setSignatureImage('')}>移除签名</Button></div> : <EmptyState className="muted account-signature-empty" title={null} message="未配置签名图片。" />}
+          <div className="form-actions"><Button variant="primary" disabled={isSaving || readOnly} onClick={() => void saveSignature()}>保存签名</Button></div>
         </section>
       </div>
     </Page>

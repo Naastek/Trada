@@ -65,6 +65,34 @@ describe('FormDesk repository seed password safety', () => {
     expect(openRepository(sqlitePath).getDataVersion()).toBe(version)
   })
 
+  it('upgrades an intermediate master-data preference audit table without deleting its rows', () => {
+    const sqlitePath = join(tempDir, 'preference-audit-upgrade.sqlite')
+    openRepository(sqlitePath)
+    closeRepository()
+
+    const db = new DatabaseSync(sqlitePath)
+    db.exec('alter table master_data_preference_audit_logs drop column target_auth_user_id')
+    db.prepare(
+      `insert into master_data_preference_audit_logs(
+         id, actor_auth_user_id, actor_username, actor_display_name,
+         target_user_id, resource_type, preference_keys, visible,
+         old_hidden_keys, new_hidden_keys, created_at
+       ) values('MDPA-existing', 'auth-admin', 'admin', '管理员', 'user-jessie', 'products', '["local:product-sample"]', 0, '[]', '["local:product-sample"]', '2026-09-22T00:00:00.000Z')`,
+    ).run()
+    db.close()
+
+    openRepository(sqlitePath)
+    closeRepository()
+    const inspected = new DatabaseSync(sqlitePath, { readOnly: true })
+    const columns = (inspected.prepare('pragma table_info(master_data_preference_audit_logs)').all() as Array<{ name: string }>).map((column) => column.name)
+    expect(columns).toContain('target_auth_user_id')
+    expect(inspected.prepare("select id, target_auth_user_id as targetAuthUserId from master_data_preference_audit_logs where id = 'MDPA-existing'").get()).toEqual({
+      id: 'MDPA-existing',
+      targetAuthUserId: '',
+    })
+    inspected.close()
+  })
+
   it('preserves customized default-admin fields and password across repeated restarts', () => {
     const sqlitePath = join(tempDir, 'admin.sqlite')
     const customPassword = 'Custom-Admin-Password!'

@@ -4,7 +4,7 @@ import type { Repository } from './repository.js'
 import { HttpError } from './httpError.js'
 
 type Resource = FolioManagedMasterDataResource
-interface CenterRecord {
+export interface CenterRecord {
   id: string
   kind: string
   version: number
@@ -12,12 +12,14 @@ interface CenterRecord {
   code: string | null
   fields: Record<string, unknown>
 }
-interface Mapping { sourceSystem: string; sourceTable: string; sourceRecordId: string; recordId: string }
-interface Catalog { records: CenterRecord[]; mappings: Mapping[] }
-interface Options {
+export interface Mapping { sourceSystem: string; sourceTable: string; sourceRecordId: string; recordId: string }
+export interface FolioConsumerCatalog { records: CenterRecord[]; mappings: Mapping[] }
+export interface FolioConsumerConnectionOptions {
   baseUrl?: string
   token?: string
   fetcher?: typeof fetch
+}
+interface Options extends FolioConsumerConnectionOptions {
   authorize(request: Request, resource: Resource, write: boolean): UserRecord | Promise<UserRecord>
 }
 
@@ -53,6 +55,94 @@ function resource(value: unknown): Resource {
 const plain = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpError(400, '资料配置格式无效')
   return value as Record<string, unknown>
+}
+
+async function callFolioConsumer(options: FolioConsumerConnectionOptions, path: string, body?: unknown) {
+  if (!options.baseUrl || !options.token) throw new HttpError(503, 'Folio 资料连接尚未配置')
+  let url: URL
+  try { url = new URL(options.baseUrl) } catch { throw new HttpError(503, 'Folio 资料连接配置无效') }
+  if (url.username || url.password || url.search || url.hash || (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)))) {
+    throw new HttpError(503, 'Folio 资料连接配置无效')
+  }
+  let response: Response
+  try {
+    response = await (options.fetcher ?? fetch)(`${url.toString().replace(/\/$/, '')}/internal/consumers/formdesk/${path}`, {
+      method: body ? 'POST' : 'GET',
+      headers: { 'x-folio-service-token': options.token, ...(body ? { 'content-type': 'application/json' } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+      redirect: 'error',
+      signal: AbortSignal.timeout(15000),
+    })
+  } catch {
+    throw new HttpError(503, 'Folio 连接失败，请重试')
+  }
+  if (!response.ok) throw new HttpError(response.status === 409 ? 409 : 503, response.status === 409 ? '资料已变化，请刷新后重试' : 'Folio 资料核对失败，请重试')
+  return response.json() as Promise<unknown>
+}
+
+export async function fetchFolioConsumerCatalog(options: FolioConsumerConnectionOptions): Promise<FolioConsumerCatalog> {
+  const value = plain(await callFolioConsumer(options, 'catalog'))
+  if (!Array.isArray(value.records) || !Array.isArray(value.mappings)) throw new HttpError(503, 'Folio 资料返回不完整')
+  const records = value.records.map((item) => {
+    const row = plain(item)
+    if (typeof row.id !== 'string' || typeof row.kind !== 'string' || !Number.isSafeInteger(row.version) || !['available', 'archived'].includes(String(row.availability))) {
+      throw new HttpError(503, 'Folio 资料返回不完整')
+    }
+    return {
+      id: row.id,
+      kind: row.kind,
+      version: Number(row.version),
+      availability: String(row.availability),
+      code: optionalCode(row.code),
+      fields: plain(row.fields),
+    }
+  })
+  return { records, mappings: value.mappings as Mapping[] }
+}
+
+export function folioCatalogForUser(
+  repository: Repository,
+  type: Resource,
+  user: UserRecord,
+  data: FolioConsumerCatalog,
+  options: { boundOnly?: boolean } = {},
+) {
+  let mappings = data.mappings.filter((item) => item.sourceSystem === 'formdesk' && item.sourceTable === sourceTable(type))
+  const mappedRecordIds = new Set(mappings.map((item) => item.recordId))
+  // Existing bindings remain readable even after the source is retired or no
+  // longer eligible for new selection. This preserves identity and labels
+  // without allowing a new binding to that record.
+  let records = data.records.filter((item) => includeInCatalog(type, item) || mappedRecordIds.has(item.id))
+  if (options.boundOnly) {
+    const visibleSourceIds = new Set(repository.listRecords(type, user).map((item) => item.id))
+    mappings = mappings.filter((item) => visibleSourceIds.has(item.sourceRecordId))
+    const visibleFolioRecordIds = new Set(mappings.map((item) => item.recordId))
+    if (type === 'products') {
+      const supportingProductIds = new Set<string>()
+      records.forEach((record) => {
+        if (record.kind !== 'skus' || !visibleFolioRecordIds.has(record.id)) return
+        const parents = record.fields['所属产品']
+        if (Array.isArray(parents)) {
+          parents.forEach((parent) => {
+            if (typeof parent === 'string') supportingProductIds.add(parent)
+          })
+        }
+      })
+      records = records.filter((record) => visibleFolioRecordIds.has(record.id) || supportingProductIds.has(record.id))
+    } else {
+      records = records.filter((record) => visibleFolioRecordIds.has(record.id))
+    }
+  } else if (user.role !== 'admin' && (type === 'customers' || type === 'serviceCompanies')) {
+    const visibleSourceIds = new Set(repository.listRecords(type, user).map((item) => item.id))
+    mappings = mappings.filter((item) => visibleSourceIds.has(item.sourceRecordId))
+    const visibleFolioRecordIds = new Set(mappings.map((item) => item.recordId))
+    records = records.filter((item) => visibleFolioRecordIds.has(item.id))
+  }
+  return {
+    records,
+    boundRecordIds: [...new Set(mappings.map((item) => item.recordId))],
+    bindings: mappings.map((item) => ({ folioRecordId: item.recordId, sourceRecordId: item.sourceRecordId })),
+  }
 }
 
 function optionalText(value: unknown) {
@@ -92,69 +182,19 @@ function includeInCatalog(type: Resource, record: CenterRecord) {
 
 export function createFolioConsumerRoutes(repository: Repository, options: Options) {
   const router = Router()
-  const fetcher = options.fetcher ?? fetch
-  async function call(path: string, body?: unknown) {
-    if (!options.baseUrl || !options.token) throw new HttpError(503, 'Folio 资料连接尚未配置')
-    let url: URL
-    try { url = new URL(options.baseUrl) } catch { throw new HttpError(503, 'Folio 资料连接配置无效') }
-    if (url.username || url.password || url.search || url.hash || (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)))) {
-      throw new HttpError(503, 'Folio 资料连接配置无效')
-    }
-    let response: Response
-    try {
-      response = await fetcher(`${url.toString().replace(/\/$/, '')}/internal/consumers/formdesk/${path}`, {
-        method: body ? 'POST' : 'GET',
-        headers: { 'x-folio-service-token': options.token, ...(body ? { 'content-type': 'application/json' } : {}) },
-        ...(body ? { body: JSON.stringify(body) } : {}),
-        redirect: 'error',
-        signal: AbortSignal.timeout(15000),
-      })
-    } catch {
-      throw new HttpError(503, 'Folio 连接失败，请重试')
-    }
-    if (!response.ok) throw new HttpError(response.status === 409 ? 409 : 503, response.status === 409 ? '资料已变化，请刷新后重试' : 'Folio 资料核对失败，请重试')
-    return response.json() as Promise<unknown>
-  }
-  async function catalog(): Promise<Catalog> {
-    const value = plain(await call('catalog'))
-    if (!Array.isArray(value.records) || !Array.isArray(value.mappings)) throw new HttpError(503, 'Folio 资料返回不完整')
-    const records = value.records.map((item) => {
-      const row = plain(item)
-      if (typeof row.id !== 'string' || typeof row.kind !== 'string' || !Number.isSafeInteger(row.version) || !['available', 'archived'].includes(String(row.availability))) {
-        throw new HttpError(503, 'Folio 资料返回不完整')
-      }
-      return {
-        id: row.id,
-        kind: row.kind,
-        version: Number(row.version),
-        availability: String(row.availability),
-        code: optionalCode(row.code),
-        fields: plain(row.fields),
-      }
-    })
-    return { records, mappings: value.mappings as Mapping[] }
-  }
   router.get('/folio-catalog', async (request, response, next) => {
     try {
       const type = resource(request.query.resource)
       const user = await options.authorize(request, type, false)
-      const data = await catalog()
-      let mappings = data.mappings.filter((item) => item.sourceSystem === 'formdesk' && item.sourceTable === sourceTable(type))
-      let records = data.records.filter((item) => includeInCatalog(type, item))
-      // A Folio catalogue is not itself a FormDesk permission grant. For
-      // customer and service-company data, a normal user's response may only
-      // include records already bound to a local record they can use.
-      if (user.role !== 'admin' && (type === 'customers' || type === 'serviceCompanies')) {
-        const visibleSourceIds = new Set(repository.listRecords(type, user).map((item) => item.id))
-        mappings = mappings.filter((item) => visibleSourceIds.has(item.sourceRecordId))
-        const visibleFolioRecordIds = new Set(mappings.map((item) => item.recordId))
-        records = records.filter((item) => visibleFolioRecordIds.has(item.id))
-      }
-      response.json({
-        records,
-        boundRecordIds: [...new Set(mappings.map((item) => item.recordId))],
-        bindings: mappings.map((item) => ({ folioRecordId: item.recordId, sourceRecordId: item.sourceRecordId })),
-      })
+      const data = await fetchFolioConsumerCatalog(options)
+      // In preview the authenticated Folio reader remains the real
+      // administrator, while `user` is the FormDesk target. The ordinary-user
+      // catalogue rules therefore reproduce the target UI: customers and
+      // service companies stay bound/scope-limited; other resources retain
+      // their normal direct-Folio choices. No target identity or write grant
+      // is borrowed.
+      response.setHeader('Cache-Control', 'private, no-store')
+      response.json(folioCatalogForUser(repository, type, user, data))
     } catch (error) { next(error) }
   })
   router.post('/folio-bindings/:resource', async (request, response, next) => {
@@ -182,7 +222,7 @@ export function createFolioConsumerRoutes(repository: Repository, options: Optio
       if (Object.keys(body).some((key) => !['folioRecordId', 'skuId', 'recordVersion', 'skuVersion', 'settings'].includes(key))) {
         throw new HttpError(400, '资料配置包含未知字段')
       }
-      const data = await catalog()
+      const data = await fetchFolioConsumerCatalog(options)
       const selected = data.records.find((item) => item.id === body.folioRecordId && (
         item.kind === resourceKinds[type] || (type === 'products' && item.kind === 'skus')
       ))
@@ -256,7 +296,7 @@ export function createFolioConsumerRoutes(repository: Repository, options: Optio
       const localIdentity = repository.findFolioBindingSource(type, identity)
       if (mappings.some((mapping) => mapping.sourceRecordId !== localIdentity)) throw new HttpError(409, '该 Folio 资料已接入，请刷新后核对')
       const provision = repository.provisionFolioRecord(type, identity, payload as unknown as CreateRecordInputMap[typeof type], Object.fromEntries(Object.entries(fieldBindings).map(([name, binding]) => [name, binding.recordId])), user)
-      const receipt = plain(await call('bindings', { sourceTable: sourceTable(type), sourceRecordId: provision.record.id, fields, fieldBindings, recordVersions }))
+      const receipt = plain(await callFolioConsumer(options, 'bindings', { sourceTable: sourceTable(type), sourceRecordId: provision.record.id, fields, fieldBindings, recordVersions }))
       if (receipt.registered !== true || receipt.sourceSystem !== 'formdesk' || receipt.sourceTable !== sourceTable(type) || receipt.sourceRecordId !== provision.record.id) {
         throw new HttpError(503, 'Folio 资料登记结果待核对，请重试')
       }

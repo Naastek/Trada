@@ -91,10 +91,16 @@ export function folioRecordForLocalId(
   kind: string,
 ): FolioCatalogRecord | undefined {
   if (!catalog) return undefined
-  const binding = catalog.bindings?.find((item) => item.sourceRecordId === localId)
-  if (binding) {
-    return catalog.records.find((record) => record.id === binding.folioRecordId)
-  }
+  const ids = new Set(catalog.bindings?.filter((item) => item.sourceRecordId === localId).map((item) => item.folioRecordId))
+  const bound = catalog.records.filter((record) => ids.has(record.id))
+  // A FormDesk product is a SKU when both product and SKU identities exist.
+  // Never let response ordering silently choose the parent product's code.
+  const preferred = kind === 'products' ? bound.filter((record) => record.kind === 'skus') : []
+  const candidates = preferred.length ? preferred : bound.filter((record) => record.kind === kind)
+  if (candidates.length === 1) return candidates[0]
+  if (candidates.length > 1) return undefined
+  if (bound.length === 1) return bound[0]
+
   return catalog.records.find((record) => record.id === localId && record.kind === kind)
 }
 

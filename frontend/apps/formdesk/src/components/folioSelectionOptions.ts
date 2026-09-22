@@ -34,7 +34,7 @@ export function directFolioLabel(resource: FolioViewResource, record: FolioCatal
 export function directFolioProductOptions(catalog: FolioCatalogPayload) {
   const boundIds = new Set(catalog.boundRecordIds)
   return catalog.records
-    .filter((record) => record.kind === 'products')
+    .filter((record) => record.kind === 'products' && record.availability === 'available' && record.fields['资料状态'] !== '停用')
     .flatMap((product) => {
       const skus = catalog.records.filter((record) => (
         record.kind === 'skus' &&
@@ -48,7 +48,7 @@ export function directFolioProductOptions(catalog: FolioCatalogPayload) {
           : [{ value: directFolioValue('products', product.id), label: directFolioLabel('products', product) }]
       }
       return skus
-        .filter((sku) => !boundIds.has(sku.id))
+        .filter((sku) => !boundIds.has(sku.id) && sku.availability === 'available' && sku.fields['资料状态'] !== '停用')
         .map((sku) => {
           const productName = folioFieldText(product, '产品名称') || '未命名产品'
           const specification = folioFieldText(sku, '规格名称') || '规格未填写'

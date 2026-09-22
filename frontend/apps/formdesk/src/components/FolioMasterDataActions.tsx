@@ -228,11 +228,13 @@ export function FolioMasterDataActions({
   bootstrap,
   onBootstrapChange,
   onToast,
+  disabled = false,
 }: {
   resource: FolioViewResource
   bootstrap: BootstrapPayload
   onBootstrapChange: (bootstrap: BootstrapPayload) => void
   onToast: (text: string, tone?: ToastTone) => void
+  disabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [catalog, setCatalog] = useState<FolioCatalogPayload>(emptyFolioCatalog())
@@ -266,6 +268,7 @@ export function FolioMasterDataActions({
   }
 
   async function bindRecord(record: FolioCatalogRecord, sku?: FolioCatalogRecord) {
+    if (disabled) return
     const settings = resource === 'products'
       ? { aliasName: '', unit: '', requiresContract: true }
       : resource === 'customers'
@@ -288,6 +291,7 @@ export function FolioMasterDataActions({
   }
 
   async function save() {
+    if (disabled) return
     setSaving(true)
     try {
       const fields = buildFolioFields(resource, draft)
@@ -310,7 +314,7 @@ export function FolioMasterDataActions({
   return (
     <>
       <div className="form-actions">
-        <Button variant="primary" onClick={() => setOpen(true)}>新建{label}</Button>
+        <Button disabled={disabled} variant="primary" onClick={() => setOpen(true)}>新建{label}</Button>
       </div>
       <Modal open={open} title={`新建${label}`} onClose={close}>
         {loading ? <p role="status">正在加载 Folio 资料…</p> : (
@@ -373,8 +377,8 @@ export function FolioMasterDataActions({
           </div>
         )}
         <ModalActions>
-          <Button disabled={saving} onClick={close}>取消</Button>
-          <Button disabled={loading || saving} variant="primary" onClick={() => void save()}>{saving ? '正在保存…' : '保存'}</Button>
+          <Button disabled={disabled || saving} onClick={close}>取消</Button>
+          <Button disabled={disabled || loading || saving} variant="primary" onClick={() => void save()}>{saving ? '正在保存…' : '保存'}</Button>
         </ModalActions>
       </Modal>
     </>

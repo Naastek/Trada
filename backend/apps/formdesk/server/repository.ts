@@ -76,6 +76,7 @@ export interface Repository {
   revokeSession(token: string): void
   getUserBySessionToken(token: string): UserRecord | null
   listUsers(): UserRecord[]
+  listAssignableUsers(eligibleAccounts?: AssignableUserAccount[]): Array<{ id: string; username: string; name: string }>
   createUser(input: CreateUserInput): UserRecord
   provisionPlatformUserProfile(authUserId: string, input: ProvisionPlatformUserProfileInput): UserRecord
   updateUser(id: string, input: UpdateUserInput): UserRecord
@@ -110,6 +111,18 @@ export interface Repository {
     key: string,
     visible: boolean,
   ): Record<MasterDataResourceName, string[]>
+  listUserMasterDataPreferenceOptions(
+    userId: string,
+  ): Record<MasterDataResourceName, Array<{ keys: string[]; label: string }>>
+  setUsersMasterDataPreferenceVisibility(
+    userIds: string[],
+    resource: MasterDataResourceName,
+    keys: string[],
+    visible: boolean,
+    actor: PermissionAuditActor,
+    eligibleAccounts?: AssignableUserAccount[],
+    allowedPreferenceKeysByUser?: Record<string, string[]>,
+  ): string[]
   updateCustomerSettings(id: string, input: CustomerSettingsInput, user?: UserRecord): CustomerRecord
   updateProductSettings(id: string, input: ProductSettingsInput, user?: UserRecord): ProductRecord
   updateWarehouseSettings(id: string, input: WarehouseSettingsInput, user?: UserRecord): WarehouseRecord
@@ -434,6 +447,21 @@ function ensureSchema(db: DatabaseSync, initialPasswordForUsername: InitialPassw
       primary key (user_id, resource_type, record_key)
     );
 
+    create table if not exists master_data_preference_audit_logs (
+      id text primary key,
+      actor_auth_user_id text not null,
+      actor_username text not null default '',
+      actor_display_name text not null default '',
+      target_user_id text not null references users(id) on delete cascade,
+      target_auth_user_id text not null default '',
+      resource_type text not null check(resource_type in ('customers', 'serviceCompanies', 'upstreamCompanies', 'products', 'contracts', 'warehouses')),
+      preference_keys text not null check(json_valid(preference_keys)),
+      visible integer not null check(visible in (0, 1)),
+      old_hidden_keys text not null check(json_valid(old_hidden_keys)),
+      new_hidden_keys text not null check(json_valid(new_hidden_keys)),
+      created_at text not null
+    );
+
     create table if not exists master_data_visibility_configurations (
       resource_type text not null check(resource_type in ('serviceCompanies', 'products')),
       record_id text not null,
@@ -622,6 +650,14 @@ function ensureSchema(db: DatabaseSync, initialPasswordForUsername: InitialPassw
       value text not null
     );
   `)
+
+  const masterDataPreferenceAuditColumns = (
+    db.prepare('pragma table_info(master_data_preference_audit_logs)').all() as Array<{ name: string }>
+  ).map((column) => column.name)
+
+  if (!masterDataPreferenceAuditColumns.includes('target_auth_user_id')) {
+    db.exec("alter table master_data_preference_audit_logs add column target_auth_user_id text not null default ''")
+  }
 
   const userColumns = (
     db.prepare('pragma table_info(users)').all() as Array<{ name: string }>
@@ -1212,6 +1248,7 @@ export function createRepository({ sqlitePath, initialPasswordProvider, initialP
     revokeSession: runtime.revokeSession.bind(runtime),
     getUserBySessionToken: runtime.getUserBySessionToken.bind(runtime),
     listUsers: runtime.listUsers.bind(runtime),
+    listAssignableUsers: runtime.listAssignableUsers.bind(runtime),
     createUser: runtime.createUser.bind(runtime),
     provisionPlatformUserProfile: runtime.provisionPlatformUserProfile.bind(runtime),
     updateUser: runtime.updateUser.bind(runtime),
@@ -1231,6 +1268,8 @@ export function createRepository({ sqlitePath, initialPasswordProvider, initialP
     setUserFavoriteProduct: runtime.setUserFavoriteProduct.bind(runtime),
     listUserMasterDataPreferenceHiddenKeys: runtime.listUserMasterDataPreferenceHiddenKeys.bind(runtime),
     setUserMasterDataPreferenceVisibility: runtime.setUserMasterDataPreferenceVisibility.bind(runtime),
+    listUserMasterDataPreferenceOptions: runtime.listUserMasterDataPreferenceOptions.bind(runtime),
+    setUsersMasterDataPreferenceVisibility: runtime.setUsersMasterDataPreferenceVisibility.bind(runtime),
     updateCustomerSettings: runtime.updateCustomerSettings.bind(runtime),
     updateProductSettings: runtime.updateProductSettings.bind(runtime),
     updateWarehouseSettings: runtime.updateWarehouseSettings.bind(runtime),

@@ -33,7 +33,7 @@ it('shows another authenticated editor and the exact before/after values on dema
 it('distinguishes unknown Feishu actor, occurrence time and absent old evidence from explicit empty values', async () => {
   vi.mocked(fetch).mockResolvedValue(json({ changes: [{ ...change, origin: { system: 'feishu' }, actor: { displayName: null, externalUserId: { openId: 'ou-qa' } }, occurredAt: null, evidence: { kind: 'event', exactFieldEvidence: false }, fieldChanges: [{ field: '简称', label: '简称', before: null, after: null, beforeKnown: false, afterKnown: true }] }], revisions: [] }))
   mount(); fireEvent.click(screen.getByRole('button', { name: '修改记录' }))
-  expect(await screen.findByText(/操作者未取得 · 时间未取得/)).toBeInTheDocument()
+  expect(await screen.findByText(/操作者未取得 · 接收时间：.*操作时间未取得/)).toBeInTheDocument()
   expect(screen.getByText('飞书变更记录 · 飞书')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '查看内容' }))
   expect(screen.getByText('ou-qa')).toBeInTheDocument()
@@ -46,9 +46,17 @@ it('keeps a failed history request retryable and labels polling snapshots withou
   mount(); fireEvent.click(screen.getByRole('button', { name: '修改记录' }))
   expect(await screen.findByText('修改记录加载失败，请重试。')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '重试' }))
-  expect(await screen.findByText('同步记录 · 飞书')).toBeInTheDocument()
+  expect(await screen.findByText('资料快照 · 飞书')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '查看内容' }))
-  expect(screen.getByText('同步或历史快照，可能不包含期间的每一次修改。')).toBeInTheDocument()
+  expect(screen.getByText('这是飞书同步快照，记录 Folio 检测到资料状态的时间；不代表一次可确认的资料操作。上游未提供操作者和实际修改时间。')).toBeInTheDocument()
+})
+
+it('labels a same-user fallback as the current account name rather than a recorded historical name', async () => {
+  vi.mocked(fetch).mockResolvedValue(json({ changes: [{ ...change, actor: { authUserId: actor.authUserId, displayName: null } }], revisions: [] }))
+  mount(); fireEvent.click(screen.getByRole('button', { name: '修改记录' }))
+  expect(await screen.findByText(/当前用户（当前账号名称）/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '查看内容' }))
+  expect(screen.getByText('当前账号名称；历史记录未保存当时名称。')).toBeInTheDocument()
 })
 
 

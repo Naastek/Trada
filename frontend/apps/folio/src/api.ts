@@ -21,7 +21,7 @@ export type HistoryChange = {
   version?: number
   action: 'created' | 'updated' | 'synced_from_feishu' | 'deleted' | 'restored' | 'conflict_resolved'
   origin: { system: 'folio' | 'feishu' | 'application' | 'system'; app?: string }
-  actor: { authUserId?: string; externalUserId?: { openId?: string; userId?: string; unionId?: string }; displayName: string | null }
+  actor: { authUserId?: string; externalUserId?: { openId?: string; userId?: string; unionId?: string }; displayName: string | null; displayNameSource?: 'directory' }
   occurredAt: string | null
   detectedAt: string
   fieldChanges: Array<{ field: string; label: string; before: unknown; after: unknown; beforeKnown: boolean; afterKnown: boolean }>

@@ -24,6 +24,8 @@ import { AppSettingsWorkspace } from "./features/settings/AppSettingsWorkspace"
 import type { BootstrapPayload, DraftFormValues, SignatureLayerState, UserRecord } from "../shared/types"
 import { type ViewKey, type FormDeskPagePermissionKey, settingsPanelLabels, type SettingsPanel, canAccessFormDeskPermission, canAccessFormDeskView } from "./workspaceModel"
 import { MasterDataPreferencesProvider } from "./components/MasterDataPreferencesProvider"
+import { UserPreviewControl } from "./components/UserPreviewControl"
+import { previewUserId, setPreviewUserId } from "./api/userPreview"
 import { DraftWorkbench } from "./features/draft/DraftWorkbench"
 import { SettingsWorkspace } from "./features/settings/SettingsWorkspace"
 
@@ -51,6 +53,10 @@ const APP_SWITCH_OPTIONS = appSwitchOptionsFor('formdesk')
 function userRoleLabel(user: UserRecord): string {
   if (user.role === 'admin') return '管理员'
   return '普通用户'
+}
+
+function canManageUserPreferences(user: UserRecord): boolean {
+  return user.modulePermissions ? canAccessFormDeskPermission(user, 'formdesk.customerAssignments.manage') : user.role === 'admin'
 }
 
 function parseViewHash(hash: string): ViewKey | null {
@@ -319,6 +325,7 @@ export default function App() {
   const [needsLogin, setNeedsLogin] = useState(false)
   const [accessDeniedMessage, setAccessDeniedMessage] = useState('')
   const [permissionDebugExiting, setPermissionDebugExiting] = useState(false)
+  const [previewSwitchBusy, setPreviewSwitchBusy] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
   const [logoutError, setLogoutError] = useState('')
   const logoutInFlightRef = useRef(false)
@@ -546,6 +553,7 @@ export default function App() {
       }
 
       clearCachedBootstrap()
+      setPreviewUserId('')
       notifySessionRevoked()
       setBootstrap(null)
       setDraft(null)
@@ -582,11 +590,32 @@ export default function App() {
     }
   }
 
-  if (loading) {
+  async function changeUserPreview(id: string) {
+    if (!(await confirmDraftExit())) return
+    const previousId = previewUserId()
+    setPreviewSwitchBusy(true)
+    setPreviewUserId(id)
+    clearCachedBootstrap()
+    try {
+      const payload = await fetchBootstrapWithCache()
+      replaceBootstrapForActiveUser(payload)
+      setAccessDeniedMessage('')
+    } catch (error) {
+      setPreviewUserId(previousId)
+      pushToast(requestErrorMessage(error, '用户预览切换失败，请重试。'), 'error')
+    } finally {
+      setPreviewSwitchBusy(false)
+    }
+  }
+
+  if (loading || previewSwitchBusy) {
     return <FullscreenState loading><LoadingState message="正在准备制单台。" /></FullscreenState>
   }
 
   if (accessDeniedMessage) {
+    if (previewUserId()) return <FullscreenState><ErrorState message={accessDeniedMessage} action={<Button onClick={() => {
+      setPreviewUserId(''); clearCachedBootstrap(); setAccessDeniedMessage(''); setLoading(true)
+    }}>退出预览</Button>} /></FullscreenState>
     return <AccessDeniedScreen message={accessDeniedMessage} />
   }
 
@@ -594,8 +623,13 @@ export default function App() {
     return <PassAuthRedirectScreen />
   }
 
+  const userPreviewControl = !bootstrap.permissionDebug && canManageUserPreferences(bootstrap.authenticatedUser ?? bootstrap.currentUser)
+    ? <UserPreviewControl currentId={previewUserId()} currentName={bootstrap.currentUser.name || bootstrap.currentUser.username} onChange={changeUserPreview} />
+    : null
+  const workspaceTools = <>{userPreviewControl}{!previewUserId() ? <DeletionNoticeCenter identityKey={bootstrap.currentUser.id} adapter={deletionNoticeAdapter} /> : null}</>
+
   return (
-    <MasterDataPreferencesProvider key={bootstrap.currentUser.id}>
+    <MasterDataPreferencesProvider key={`${bootstrap.currentUser.id}:${previewUserId()}`} canManage={canManageUserPreferences(bootstrap.currentUser) && !previewUserId() && !bootstrap.permissionDebug}>
     <AppShell
       collapsed={sidebarCollapsed}
       onToggleCollapsed={() => setSidebarCollapsed((current) => !current)}
@@ -670,10 +704,11 @@ export default function App() {
             permissionDebug={bootstrap.permissionDebug}
           />
         ) : null}
-        <FloatingToolbar bare label="资料变更通知"><DeletionNoticeCenter identityKey={bootstrap.currentUser.id} adapter={deletionNoticeAdapter} /></FloatingToolbar>
+        {activeView !== 'draft' ? <FloatingToolbar bare label="资料变更通知">{workspaceTools}</FloatingToolbar> : null}
         <ContentRefreshTransition preserveScroll={false} transitionKey={activeView}>
           {activeView === 'draft' ? (
             <DraftWorkbench
+              notices={workspaceTools}
               bootstrap={bootstrap}
               draft={draft}
               resolved={resolved}

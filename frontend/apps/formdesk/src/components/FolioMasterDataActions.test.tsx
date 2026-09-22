@@ -35,6 +35,23 @@ describe('FolioMasterDataActions', () => {
     vi.unstubAllGlobals()
   })
 
+  it('keeps the create entry visible but disabled for a read-only preview', async () => {
+    render(
+      <FolioMasterDataActions
+        bootstrap={bootstrap}
+        disabled
+        onBootstrapChange={vi.fn()}
+        onToast={vi.fn()}
+        resource="customers"
+      />,
+    )
+
+    const create = screen.getByRole('button', { name: '新建客户' })
+    expect(create).toBeDisabled()
+    await userEvent.click(create)
+    expect(screen.queryByRole('dialog', { name: '新建客户' })).not.toBeInTheDocument()
+  })
+
   it('saves a new customer into Folio groups then binds FormDesk, without a parallel Feishu or Richer push', async () => {
     const onBootstrapChange = vi.fn()
     const onToast = vi.fn()

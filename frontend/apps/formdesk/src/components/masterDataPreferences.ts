@@ -27,6 +27,8 @@ export type PreferencesState = {
   loading: boolean
   error: string
   saving: boolean
+  canManage?: boolean
+  readOnly?: boolean
   showAll: boolean
   setShowAll: (value: boolean) => void
   reload: () => void

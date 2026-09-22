@@ -22,13 +22,13 @@ export type RecordChangeEvidence = 'event' | 'snapshot' | 'resolution' | 'local'
 export interface RecordChange {
   id: string; recordId: string; kind: RecordKind; record: { id: string; kind: RecordKind; code: string | null; label: string }; version?: number; action: RecordChangeAction
   origin: { system: RecordChangeOrigin; app?: string }
-  actor: { authUserId?: string; externalUserId?: { openId?: string; userId?: string; unionId?: string }; displayName: string | null }
+  actor: { authUserId?: string; externalUserId?: { openId?: string; userId?: string; unionId?: string }; displayName: string | null; displayNameSource?: 'directory' }
   occurredAt: string | null; detectedAt: string
   fieldChanges: Array<{ field: string; label: string; before: unknown; after: unknown; beforeKnown: boolean; afterKnown: boolean }>
   evidence: { kind: RecordChangeEvidence; eventId?: string; actionIndex?: number; exactFieldEvidence: boolean; note?: string }
 }
 export interface RecordChangePage { changes: RecordChange[]; nextCursor?: string }
-export interface RecordChangeQuery { kind?: RecordKind; recordId?: string; actor?: string; source?: RecordChangeOrigin; from?: string; to?: string; q?: string; cursor?: string; limit?: number }
+export interface RecordChangeQuery { kind?: RecordKind; recordId?: string; actor?: string; actorAuthUserIds?: string[]; source?: RecordChangeOrigin; from?: string; to?: string; q?: string; cursor?: string; limit?: number }
 export type FolioTaskType = 'feishu_conflict' | 'projection_exception'
 export type FolioTaskStatus = 'unassigned' | 'pending' | 'resolved'
 export interface FolioTaskEvent { id: string; action: 'created' | 'assigned' | 'transferred' | 'resolved'; actor: { authUserId: string; displayName: string | null }; note?: string; details?: { fromAssignee?: { id: string; displayName: string | null } | null; toAssignee?: { id: string; displayName: string | null }; choice?: 'local' | 'external' | 'folio' | 'source' }; createdAt: string }
@@ -456,12 +456,15 @@ export function createRepository(sqlitePath: string): Repository {
       if (input.cursor) { try { const decoded = JSON.parse(Buffer.from(input.cursor, 'base64url').toString('utf8')) as unknown; if (!decoded || typeof decoded !== 'object' || typeof (decoded as { detectedAt?: unknown }).detectedAt !== 'string' || typeof (decoded as { id?: unknown }).id !== 'string') throw new Error('invalid'); cursor = decoded as { detectedAt: string; id: string } } catch { throw new HttpError(400, 'cursor 无效') } }
       const needle = input.q?.trim().toLocaleLowerCase('zh-CN') ?? ''
       const actor = input.actor?.trim() ?? ''
+      const actorAuthUserIds = new Set(input.actorAuthUserIds ?? [])
       const records = (db.prepare('select * from folio_records order by id').all() as DbRow[]).map(parseRecord).filter((record) => (!input.kind || record.kind === input.kind) && (!input.recordId || record.id === input.recordId))
       const all = records.flatMap((record) => this.listRecordChanges(record.kind, record.id)).filter((item) => {
         if (input.source && item.origin.system !== input.source) return false
         const detected = Date.parse(item.detectedAt)
         if (from && detected < Date.parse(from) || to && detected > Date.parse(to)) return false
-        if (actor && ![item.actor.authUserId, item.actor.displayName].some((value) => typeof value === 'string' && value.toLocaleLowerCase('zh-CN').includes(actor.toLocaleLowerCase('zh-CN')))) return false
+        const actorMatchesStoredValue = [item.actor.authUserId, item.actor.displayName].some((value) => typeof value === 'string' && value.toLocaleLowerCase('zh-CN').includes(actor.toLocaleLowerCase('zh-CN')))
+        const actorMatchesDirectory = item.actor.authUserId !== undefined && actorAuthUserIds.has(item.actor.authUserId)
+        if (actor && !actorMatchesStoredValue && !actorMatchesDirectory) return false
         if (!needle) return true
         return [item.record.label, item.record.code, item.actor.displayName, item.actor.authUserId, item.origin.system, item.origin.app, ...item.fieldChanges.flatMap((field) => [field.label, typeof field.before === 'string' ? field.before : '', typeof field.after === 'string' ? field.after : ''])].some((value) => typeof value === 'string' && value.toLocaleLowerCase('zh-CN').includes(needle))
       }).sort((left, right) => right.detectedAt.localeCompare(left.detectedAt) || right.id.localeCompare(left.id)).filter((item) => !cursor || item.detectedAt < cursor.detectedAt || item.detectedAt === cursor.detectedAt && item.id < cursor.id)

@@ -49,6 +49,23 @@ describe('Folio HTTP 边界', () => {
     await request(app).post(`/api/tasks/${task.id}/read`).send({ expectedVersion: task.version }).expect(409)
     expect(assigned.body.task.events).toEqual(expect.arrayContaining([expect.objectContaining({ action: 'assigned', note: '请处理' })]))
   })
+  it('resolves an old Folio actor ID through the authorized account directory without claiming it was the recorded historical name', async () => {
+    const record = repository.createRecord({ kind: 'groups', fields: { 集团名称: '待解析操作者', 集团类型: null, 简称: null, 资料状态: '使用中' }, actorAuthUserId: 'former-editor' })
+    const directory = vi.fn(async () => [{ id: 'former-editor', displayName: '原维护人' }])
+    const app = createApp(repository, { authOverride: { authUserId: 'reader', username: 'reader', displayName: '阅读者', isPlatformAdmin: false, canEdit: false }, actorDirectory: directory })
+    const response = await request(app).get(`/api/records/groups/${record.id}/history`).expect(200)
+    const global = await request(app).get('/api/history').query({ actor: '原维护人' }).expect(200)
+    const resolvedActor = expect.objectContaining({ actor: { authUserId: 'former-editor', displayName: '原维护人', displayNameSource: 'directory' } })
+    expect(response.body.changes).toEqual(expect.arrayContaining([resolvedActor]))
+    expect(global.body.changes).toEqual(expect.arrayContaining([resolvedActor]))
+    expect(directory).toHaveBeenCalledTimes(2)
+  })
+  it('keeps history readable when the account directory is unavailable', async () => {
+    const record = repository.createRecord({ kind: 'groups', fields: { 集团名称: '目录不可用资料', 集团类型: null, 简称: null, 资料状态: '使用中' }, actorAuthUserId: 'former-editor' })
+    const app = createApp(repository, { authOverride: { authUserId: 'reader', username: 'reader', displayName: '阅读者', isPlatformAdmin: false, canEdit: false }, actorDirectory: async () => { throw new Error('directory unavailable') } })
+    const response = await request(app).get(`/api/records/groups/${record.id}/history`).expect(200)
+    expect(response.body.changes).toEqual(expect.arrayContaining([expect.objectContaining({ actor: { authUserId: 'former-editor', displayName: null } })]))
+  })
   it('returns only task counts to read-only users and scopes projection exceptions to administrators', async () => {
     const projection = {
       status: () => ({ configured: true, running: false, lastRun: null, conflicts: [{ sourceSystem: 'richer' as const, sourceTable: 'products', sourceRecordId: 'P-1', fieldName: 'name', expected: '旧名称', current: '来源名称', desired: 'Folio名称', reason: '来源资料已变化', version: 1, baselineVersion: 1, recordId: 'folio-product-1', recordKind: 'products' as const, recordVersion: 1, createdAt: '2026-09-20T00:00:00.000Z' }] }),

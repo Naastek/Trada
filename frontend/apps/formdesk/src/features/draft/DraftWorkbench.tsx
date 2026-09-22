@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { observeFolioCatalog } from '../../components/observeFolioCatalog'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { ChevronDown, Copy, Download, FileText, Minus, Plus, Signature, Trash2 } from "lucide-react"
 import { normalizeBatchText } from "@trada/formdesk-domain/intake"
 import { Button } from "@trada/ui/controls"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
 import { FloatingAction, FloatingPopover, FloatingToolbar } from "@trada/ui/floating"
 import { Modal, ModalActions, Page } from "@trada/ui/surfaces"
-import { EmptyState } from "@trada/ui/states"
+import { EmptyState, ErrorState } from "@trada/ui/states"
 import { CheckboxField } from "@trada/ui/checkbox"
 import { Field as TextField, SelectField } from "@trada/ui/form"
 import type { ToastTone } from "@trada/ui/toast"
@@ -16,16 +17,14 @@ import { createSignatureLayerFromPreset, getSigningPresetDefaultLayers } from ".
 import { DocumentPreview, type PreviewEditableField, type PreviewFieldOption, type PreviewFieldValues } from "../../components/DocumentPreview"
 import { resolveDocument } from "../../../shared/documentResolver"
 import { DOCUMENT_DETAIL_LINE_COUNT } from "../../../shared/documentLines"
-import { downloadDocumentPdfs, requestErrorMessage, requestJson } from "../../api/client"
+import { downloadDocumentPdfs, requestErrorMessage, requestErrorStatus, requestJson } from "../../api/client"
 import { ArrivalDateField } from "./ArrivalDateField"
 import type { BootstrapPayload, ContractRecord, CreateRecordInputMap, DraftFormValues, DraftLineItem, FolioDocumentSnapshotReference, ResolvedDocumentDraft, SignatureLayer, SignatureLayerState, SigningPresetKind, SigningPresetRecord, UpstreamCompanyRecord } from "../../../shared/types"
 import { displayDate, sortContractsByAddedDateDesc, type DocumentSide, canAccessFormDeskPermission, formatCustomerName, isSigningPresetVisibleForUser, signingKindLabel, sideLabel } from "../../workspaceModel"
-import { emptyFolioCatalog, folioSourceTable, parseFolioCatalog, type FolioCatalogPayload, type FolioViewResource } from "../../components/folioCatalog"
+import { emptyFolioCatalog, folioSourceTable, type FolioCatalogPayload, type FolioViewResource } from "../../components/folioCatalog"
 
 import { directFolioValue, directFolioId, directFolioKind, isDirectFolioRecord, directFolioLabel, directFolioProductOptions } from "../../components/folioSelectionOptions"
-import { preferenceOptions, type PreferenceOption } from "../../components/preferenceOptions"
-import { MasterDataPreferenceControls } from "../../components/MasterDataPreferenceControls"
-import { isPreferenceVisible, localPreferenceKeys, useMasterDataPreferences, preferenceResources, type PreferenceResource } from "../../components/masterDataPreferences"
+import { isPreferenceVisible, localPreferenceKeys, useMasterDataPreferences } from "../../components/masterDataPreferences"
 
 type FieldHighlight = false | 'required' | 'optional'
 
@@ -584,6 +583,7 @@ function pickSigningPreset(
 }
 
 export function DraftWorkbench({
+  notices,
   bootstrap: liveBootstrap,
   draft,
   resolved: liveResolved,
@@ -595,6 +595,7 @@ export function DraftWorkbench({
   onSignatureLayersChange,
   onToast,
 }: {
+  notices?: ReactNode
   bootstrap: BootstrapPayload
   draft: DraftFormValues
   resolved: ResolvedDocumentDraft
@@ -648,6 +649,7 @@ export function DraftWorkbench({
     products: emptyFolioCatalog(),
     warehouses: emptyFolioCatalog(),
   }))
+  const [folioCatalogErrors, setFolioCatalogErrors] = useState<Partial<Record<FolioViewResource, string>>>({})
   const folioCaptureGenerations = useRef(new Map<string, number>())
   const [pendingFolioSnapshots, setPendingFolioSnapshots] = useState(0)
   const [folioSnapshotErrors, setFolioSnapshotErrors] = useState<Set<string>>(() => new Set())
@@ -664,7 +666,7 @@ export function DraftWorkbench({
   const summaryTriggerRef = useRef<HTMLButtonElement>(null)
   const latestDraftRef = useRef(draft)
   const vehicleKeySequence = useRef(1)
-  const isReadOnly = false
+  const isReadOnly = Boolean(preferences.readOnly)
   const arrivalOffsetDays = readArrivalOffsetDays(draft.pickupDate, draft.arrivalDate)
   const contractRequired = draftRequiresContract(draft, bootstrap.masterData.products)
 
@@ -817,23 +819,18 @@ export function DraftWorkbench({
   }, [draft])
 
   useEffect(() => {
-    let active = true
-    void Promise.all(
-      directFolioResources.map(async (resource) => {
-        try {
-          return [
-            resource,
-            parseFolioCatalog(await requestJson<unknown>(`/api/folio-catalog?resource=${resource}`)),
-          ] as const
-        } catch {
-          return [resource, emptyFolioCatalog()] as const
-        }
-      }),
-    ).then((entries) => {
-      if (!active) return
-      setFolioCatalogs((current) => ({ ...current, ...Object.fromEntries(entries) }))
-    })
-    return () => { active = false }
+    const stop = directFolioResources.map((resource) => observeFolioCatalog(resource,
+      (catalog) => {
+        setFolioCatalogs((current) => ({ ...current, [resource]: catalog }))
+        setFolioCatalogErrors((current) => ({ ...current, [resource]: undefined }))
+      },
+      (error) => {
+        if ([401, 403].includes(requestErrorStatus(error) ?? 0)) setFolioCatalogs((current) => ({ ...current, [resource]: emptyFolioCatalog() }))
+        // Lack of a Folio grant leaves local FormDesk selection available.
+        setFolioCatalogErrors((current) => ({ ...current, [resource]: [401, 403].includes(requestErrorStatus(error) ?? 0) ? undefined : 'Folio 资料加载失败，正在重试。' }))
+      },
+    ))
+    return () => stop.forEach((dispose) => dispose())
   }, [directFolioResources])
 
   useEffect(() => {
@@ -2227,7 +2224,6 @@ export function DraftWorkbench({
       title="制单台"
       className="workspace--draft"
     >
-      <MasterDataPreferenceControls allOptions={Object.fromEntries(preferenceResources.map(resource => [resource, preferenceOptions(resource, bootstrap.masterData, resource === 'contracts' ? null : folioCatalogs[resource])])) as Record<PreferenceResource, PreferenceOption[]>} />
       <Modal
         className="unrecognized-info-dialog"
         open={unrecognizedItems.length > 0}
@@ -2246,7 +2242,9 @@ export function DraftWorkbench({
           </Button>
         </ModalActions>
       </Modal>
+      {directFolioResources.some(resource => folioCatalogErrors[resource]) ? <ErrorState message="Folio 资料加载失败，正在重试。" /> : null}
       <FloatingToolbar label="制单工具">
+        {notices}
         <FloatingAction
           active={isSummaryOpen}
           aria-label="制单检查"

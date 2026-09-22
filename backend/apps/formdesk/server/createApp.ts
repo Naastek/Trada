@@ -22,6 +22,7 @@ import type {
   ExportDocumentInput,
   ExportDocumentSide,
   FolioDocumentSnapshotReference,
+  FolioManagedMasterDataResource,
   MasterDataResourceName,
   MasterDataVisibilityResource,
   ProductSettingsInput,
@@ -40,13 +41,19 @@ import { createBootstrapEtag } from './bootstrapCache.js'
 import type { FormDeskPermissionKey } from './formdeskPermissions.js'
 import { createModuleAdminRoutes } from './moduleAdminRoutes.js'
 import { createFolioProjectionRoutes } from './folioProjectionRoutes.js'
-import { createFolioConsumerRoutes } from './folioConsumerRoutes.js'
+import {
+  createFolioConsumerRoutes,
+  fetchFolioConsumerCatalog,
+  folioCatalogForUser,
+  type FolioConsumerCatalog,
+} from './folioConsumerRoutes.js'
 import { createDocumentFolioSnapshotResolver } from './documentFolioSnapshots.js'
 import { createFolioDocumentSnapshotClient } from './folioDocumentSnapshots.js'
 import { createFolioManagedSourceGuard } from './folioManagedSources.js'
 
 type AuthenticatedRequest = express.Request & {
   currentUser?: UserRecord | null
+  previewUser?: UserRecord | null
   permissionDebug?: PermissionDebugContext | null
   platformAccess?: { accountId: string; isPlatformAdmin: boolean } | null
   sessionToken?: string
@@ -140,15 +147,43 @@ function requireUser(request: AuthenticatedRequest): UserRecord {
 }
 
 function permissionOptions(request: AuthenticatedRequest): { locked?: boolean } {
-  return { locked: request.platformAccess?.isPlatformAdmin === true }
+  return request.previewUser
+    ? {}
+    : { locked: request.platformAccess?.isPlatformAdmin === true }
 }
 
 function effectiveUser(request: AuthenticatedRequest): UserRecord {
-  return requireUser(request)
+  return request.previewUser ?? requireUser(request)
 }
 
 function requireMutableEffectiveUser(request: AuthenticatedRequest): UserRecord {
+  if (request.previewUser) {
+    throw new HttpError(403, '用户预览模式下不能修改数据')
+  }
   return effectiveUser(request)
+}
+
+function requirePreferenceAdministrator(repository: Repository, request: AuthenticatedRequest): UserRecord {
+  const actor = requireUser(request)
+  if (request.permissionDebug) {
+    throw new HttpError(403, '请先退出权限调试再管理用户显示偏好')
+  }
+  if (!repository.hasUserPermission(
+    actor.id,
+    'formdesk.customerAssignments.manage',
+    { locked: request.platformAccess?.isPlatformAdmin === true },
+  )) {
+    throw new HttpError(403, '无权管理用户显示偏好')
+  }
+  return actor
+}
+
+function preferenceAuditActor(request: AuthenticatedRequest, actor: UserRecord) {
+  return {
+    actorAuthUserId: request.platformAccess?.accountId ?? actor.id,
+    actorUsername: actor.username,
+    actorDisplayName: actor.name,
+  }
 }
 
 function withModulePermissions(
@@ -243,17 +278,25 @@ function masterDataPreferenceVisibleValue(value: unknown): boolean {
   return value
 }
 
+function masterDataPreferenceKeysValue(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    throw new HttpError(400, '资料显示偏好 keys 必须是字符串数组')
+  }
+  return value.map((item) => masterDataPreferenceKeyValue(item).key)
+}
+
 function buildBootstrapForUsers(
   repository: Repository,
   authenticatedUser: UserRecord,
   currentUser: UserRecord,
   permissionDebug?: PermissionDebugContext | null,
   modulePermissionOptions: { locked?: boolean } = {},
+  authenticatedPermissionOptions: { locked?: boolean } = modulePermissionOptions,
 ) {
   const currentUserWithPermissions = withModulePermissions(repository, currentUser, modulePermissionOptions)
   const authenticatedUserWithPermissions = authenticatedUser.id === currentUser.id
     ? currentUserWithPermissions
-    : withModulePermissions(repository, authenticatedUser, modulePermissionOptions)
+    : withModulePermissions(repository, authenticatedUser, authenticatedPermissionOptions)
   const dataAccessUser = repositoryAccessUser(currentUser)
   const masterData = repository.listMasterData(dataAccessUser)
   const hasPermission = (key: FormDeskPermissionKey) =>
@@ -302,13 +345,19 @@ function buildBootstrap(repository: Repository, request: AuthenticatedRequest) {
   const authenticatedUser = requireUser(request)
   const currentUser = effectiveUser(request)
 
-  return buildBootstrapForUsers(
+  return {
+    ...buildBootstrapForUsers(
     repository,
     authenticatedUser,
     currentUser,
     request.permissionDebug,
     permissionOptions(request),
-  )
+    { locked: request.platformAccess?.isPlatformAdmin === true },
+    ),
+    ...(request.previewUser
+      ? { preview: { userId: request.previewUser.id, name: request.previewUser.name } }
+      : {}),
+  }
 }
 
 function isRetiredApiPath(path: string): boolean {
@@ -388,6 +437,95 @@ function requireMasterDataPreferenceAccess(
     return user
   }
   throw new HttpError(403, '无权设置资料显示偏好')
+}
+
+function folioPreferenceFieldText(record: { fields: Record<string, unknown> }, field: string): string {
+  const value = record.fields[field]
+  if (Array.isArray(value)) {
+    return value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).join('、')
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function folioPreferenceLabel(
+  resource: FolioManagedMasterDataResource,
+  record: { fields: Record<string, unknown> },
+): string {
+  const name = resource === 'customers'
+    ? folioPreferenceFieldText(record, '集团名称') || folioPreferenceFieldText(record, '简称')
+    : resource === 'products'
+      ? folioPreferenceFieldText(record, '产品名称')
+      : resource === 'warehouses'
+        ? folioPreferenceFieldText(record, '仓库名称')
+        : folioPreferenceFieldText(record, '简称') || folioPreferenceFieldText(record, '全名')
+  return `${name || '未命名资料'}（共同资料）`
+}
+
+function completeUserMasterDataPreferenceOptions(
+  repository: Repository,
+  user: UserRecord,
+  catalog?: FolioConsumerCatalog,
+) {
+  const options = repository.listUserMasterDataPreferenceOptions(user.id)
+  const managedResources: FolioManagedMasterDataResource[] = [
+    'customers', 'serviceCompanies', 'upstreamCompanies', 'products', 'warehouses',
+  ]
+
+  managedResources.forEach((resource) => {
+    if (!catalog) return
+    const view = folioCatalogForUser(repository, resource, user, catalog)
+    const boundIds = new Set(view.boundRecordIds)
+    options[resource] = options[resource].map((option) => {
+      const localId = option.keys.find((key) => key.startsWith('local:'))?.slice('local:'.length)
+      const folioKeys = view.bindings
+        .filter((binding) => binding.sourceRecordId === localId)
+        .map((binding) => `folio:${binding.folioRecordId}`)
+      return { ...option, keys: [...new Set([...option.keys, ...folioKeys])] }
+    })
+
+    if (resource === 'products') {
+      view.records.filter((record) => record.kind === 'products').forEach((product) => {
+        const skus = view.records.filter((record) => record.kind === 'skus' &&
+          Array.isArray(record.fields['所属产品']) && record.fields['所属产品'].length === 1 &&
+          record.fields['所属产品'][0] === product.id)
+        if (skus.length === 0 && !boundIds.has(product.id)) {
+          options.products.push({ keys: [`folio:${product.id}`], label: folioPreferenceLabel('products', product) })
+        } else {
+          skus.filter((sku) => !boundIds.has(sku.id)).forEach((sku) => {
+            const productName = folioPreferenceFieldText(product, '产品名称') || '未命名产品'
+            const specification = folioPreferenceFieldText(sku, '规格名称') || '规格未填写'
+            options.products.push({ keys: [`folio:${sku.id}`], label: `${productName}（${specification}，共同资料）` })
+          })
+        }
+      })
+      return
+    }
+
+    const expectedKind = resource === 'customers'
+      ? 'groups'
+      : resource === 'warehouses'
+        ? 'locations'
+        : 'entities'
+    view.records
+      .filter((record) => record.kind === expectedKind && !boundIds.has(record.id))
+      .forEach((record) => options[resource].push({
+        keys: [`folio:${record.id}`],
+        label: folioPreferenceLabel(resource, record),
+      }))
+  })
+
+  const hiddenKeys = repository.listUserMasterDataPreferenceHiddenKeys(user.id)
+  masterDataPreferenceResources.forEach((resource) => {
+    const knownKeys = new Set(options[resource].flatMap((option) => option.keys))
+    hiddenKeys[resource]
+      .filter((key) => key.startsWith('folio:') && !knownKeys.has(key))
+      .forEach((key) => options[resource].push({
+        keys: [key],
+        label: `已停用或不可用资料（${key.slice('folio:'.length)}）`,
+      }))
+  })
+  return options
 }
 
 function sideFromParam(value: string): ExportDocumentSide {
@@ -488,6 +626,33 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       fetcher: options.folioFetch,
     }),
   )
+  const folioConnection = {
+    baseUrl: options.folioApiBaseUrl,
+    token: options.folioServiceToken,
+    fetcher: options.folioFetch,
+  }
+  async function loadPreferenceFolioCatalog(request: AuthenticatedRequest): Promise<FolioConsumerCatalog | undefined> {
+    if (!options.folioApiBaseUrl || !options.folioServiceToken) return undefined
+    const platformSessionToken = parseCookies(request.headers.cookie)[platformSessionCookieName]
+    if (!verifyPlatformAccess || !platformSessionToken || !request.platformAccess) {
+      return undefined
+    }
+    let access: Awaited<ReturnType<VerifyPlatformModuleAccess>>
+    try {
+      access = await verifyPlatformAccess({ moduleKey: 'folio', sessionToken: platformSessionToken })
+    } catch (error) {
+      const normalized = error instanceof HttpError ? error : normalizePlatformModuleAccessError(error)
+      // A FormDesk administrator without a Folio grant can still manage local
+      // choices and restore already-saved hidden keys. Connectivity and
+      // service failures remain visible and must not look like a complete list.
+      if (normalized.status === 403) return undefined
+      throw new HttpError(normalized.status, normalized.message)
+    }
+    if (request.platformAccess.accountId !== access.accountId) {
+      throw new HttpError(403, 'Folio 登录身份不一致')
+    }
+    return fetchFolioConsumerCatalog(folioConnection)
+  }
 
   app.use('/api', requestTimingMiddleware())
   app.use(express.json({ limit: '12mb' }))
@@ -507,6 +672,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
     authRequest.sessionToken = token
     authRequest.currentUser = repository.getUserBySessionToken(token)
+    authRequest.previewUser = null
     authRequest.permissionDebug = null
     authRequest.platformAccess = null
     next()
@@ -586,6 +752,41 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         return
       }
       next(new HttpError(verifierError.status, verifierError.message))
+    }
+  })
+
+  app.use('/api', async (request, _, next) => {
+    try {
+      const targetUserId = request.get('x-formdesk-preview-user')?.trim()
+      if (!targetUserId) {
+        next()
+        return
+      }
+      if (targetUserId.length > 128) {
+        throw new HttpError(400, '预览用户无效')
+      }
+
+      const authRequest = request as AuthenticatedRequest
+      requirePreferenceAdministrator(repository, authRequest)
+      const eligibleAccounts = await listAssignableUsers?.()
+      const target = repository.listAssignableUsers(eligibleAccounts).find((user) => user.id === targetUserId)
+      const previewUser = target ? repository.listUsers().find((user) => user.id === target.id) : undefined
+      if (!previewUser || previewUser.role !== 'user') {
+        throw new HttpError(404, '预览用户不存在或已无 FormDesk 访问权限')
+      }
+
+      authRequest.previewUser = previewUser
+      if (request.path === '/auth/switch-token') {
+        throw new HttpError(403, '用户预览模式下不能生成跨应用切换凭据')
+      }
+      const isReadRequest = request.method === 'GET' || request.method === 'HEAD'
+      const isPureDocumentResolve = request.method === 'POST' && request.path === '/document/resolve'
+      if (!isReadRequest && !isPureDocumentResolve) {
+        throw new HttpError(403, '用户预览模式下不能修改数据')
+      }
+      next()
+    } catch (error) {
+      next(error)
     }
   })
 
@@ -713,16 +914,20 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   app.get('/api/bootstrap', (request, response) => {
     const authRequest = request as AuthenticatedRequest
     const authenticatedUser = requireUser(authRequest)
+    const currentUser = effectiveUser(authRequest)
     const etag = createBootstrapEtag({
-      userId: authenticatedUser.id,
-      roleLabel: authRequest.currentUser?.roleLabel ?? '',
-      lockedPermissions: authRequest.platformAccess?.isPlatformAdmin === true,
+      userId: authRequest.previewUser ? `${authenticatedUser.id}:${currentUser.id}:preview` : authenticatedUser.id,
+      roleLabel: currentUser.roleLabel ?? '',
+      lockedPermissions: authRequest.previewUser ? false : authRequest.platformAccess?.isPlatformAdmin === true,
       dataVersion: repository.getDataVersion(),
     })
 
     response.setHeader('ETag', etag)
+    if (authRequest.previewUser) {
+      response.setHeader('Cache-Control', 'private, no-store')
+    }
 
-    if (request.headers['if-none-match'] === etag) {
+    if (!authRequest.previewUser && request.headers['if-none-match'] === etag) {
       response.status(304).send()
       return
     }
@@ -802,6 +1007,66 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   app.get('/api/master-data-preferences', (request, response) => {
     const user = requireMasterDataPreferenceAccess(repository, request as AuthenticatedRequest)
     response.json({ hiddenKeys: repository.listUserMasterDataPreferenceHiddenKeys(user.id) })
+  })
+
+  app.get('/api/master-data-preferences/users', async (request, response) => {
+    requirePreferenceAdministrator(repository, request as AuthenticatedRequest)
+    const eligibleAccounts = await listAssignableUsers?.()
+    response.json({ users: repository.listAssignableUsers(eligibleAccounts) })
+  })
+
+  app.get('/api/master-data-preferences/users/:id', async (request, response) => {
+    const authRequest = request as AuthenticatedRequest
+    requirePreferenceAdministrator(repository, authRequest)
+    const eligibleAccounts = await listAssignableUsers?.()
+    const target = repository.listAssignableUsers(eligibleAccounts).find((user) => user.id === request.params.id)
+    if (!target) {
+      throw new HttpError(404, '用户不存在或已无 FormDesk 访问权限')
+    }
+    const targetUser = repository.listUsers().find((user) => user.id === target.id)
+    if (!targetUser) {
+      throw new HttpError(404, '用户不存在或已无 FormDesk 访问权限')
+    }
+    const catalog = await loadPreferenceFolioCatalog(authRequest)
+    response.json({
+      hiddenKeys: repository.listUserMasterDataPreferenceHiddenKeys(target.id),
+      options: completeUserMasterDataPreferenceOptions(repository, targetUser, catalog),
+    })
+  })
+
+  app.put('/api/master-data-preferences/batch', async (request, response) => {
+    const authRequest = request as AuthenticatedRequest
+    const actor = requirePreferenceAdministrator(repository, authRequest)
+    const payload = isPlainObject(request.body) ? request.body : {}
+    if (Object.keys(payload).some((key) => !['userIds', 'resource', 'keys', 'visible'].includes(key))) {
+      throw new HttpError(400, '批量显示偏好格式无效')
+    }
+    const resource = extractResource(typeof payload.resource === 'string' ? payload.resource : '')
+    const eligibleAccounts = await listAssignableUsers?.()
+    const requestedUserIds = userIdsValue(payload.userIds)
+    const assignableUsers = repository.listAssignableUsers(eligibleAccounts)
+    const targetUsers = [...new Set(requestedUserIds)].map((userId) => {
+      if (!assignableUsers.some((user) => user.id === userId)) return undefined
+      return repository.listUsers().find((user) => user.id === userId)
+    })
+    if (targetUsers.some((user) => !user)) {
+      throw new HttpError(400, '只能修改当前已开通 FormDesk 的普通用户')
+    }
+    const catalog = await loadPreferenceFolioCatalog(authRequest)
+    const allowedPreferenceKeysByUser = Object.fromEntries(targetUsers.map((user) => [
+      user!.id,
+      completeUserMasterDataPreferenceOptions(repository, user!, catalog)[resource].flatMap((option) => option.keys),
+    ]))
+    const updatedUserIds = repository.setUsersMasterDataPreferenceVisibility(
+      requestedUserIds,
+      resource,
+      masterDataPreferenceKeysValue(payload.keys),
+      masterDataPreferenceVisibleValue(payload.visible),
+      preferenceAuditActor(authRequest, actor),
+      eligibleAccounts,
+      allowedPreferenceKeysByUser,
+    )
+    response.json({ updatedUserIds })
   })
 
   app.put('/api/master-data-preferences/:resource', (request, response) => {

@@ -8,6 +8,19 @@ import { createRepository } from './repository.js'
 import { HttpError } from './httpError.js'
 
 const cleanup: Array<() => void> = []
+it('retains bound legacy identities and inactive codes without permitting new use or leaking unbound identities', async () => {
+  const f = fixture()
+  const entity = { id: 'legacy-entity', kind: 'entities', code: 'ENT-42', version: 5, availability: 'available', fields: { 全名: '历史客户主体', 主体用途: ['往来主体'], 资料状态: '停用' } }
+  f.fetcher.mockImplementation(async () => new Response(JSON.stringify({
+    records: [entity, { ...entity, id: 'unbound', code: 'ENT-43' }],
+    mappings: [{ sourceSystem: 'formdesk', sourceTable: 'customers', sourceRecordId: 'legacy-customer', recordId: entity.id }],
+  })))
+  const response = await request(f.app).get('/api/folio-catalog?resource=customers').set('Cookie', 'passauth_session=test-only').expect(200)
+  expect(response.body.records).toEqual([entity])
+  expect(response.headers['cache-control']).toBe('private, no-store')
+  await request(f.app).post('/api/folio-bindings/customers').set('Cookie', 'passauth_session=test-only').send({ folioRecordId: entity.id, recordVersion: 5 }).expect(409)
+})
+
 afterEach(() => cleanup.splice(0).reverse().forEach(fn => fn()))
 function fixture(granted = true, isPlatformAdmin = true) {
   const directory = mkdtempSync(join(tmpdir(), 'formdesk-consumer-'))

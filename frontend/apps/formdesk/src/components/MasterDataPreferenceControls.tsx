@@ -7,6 +7,7 @@ import { isPreferenceVisible, useMasterDataPreferences, type PreferenceResource 
 
 import type { PreferenceOption } from './preferenceOptions'
 import { settingsPanelLabels } from '../workspaceModel'
+import { AdminPreferencePanel } from './AdminPreferencePanel'
 export function MasterDataPreferenceControls({ resource: fixedResource, options: fixedOptions, allOptions }: { resource?: PreferenceResource; options?: PreferenceOption[]; allOptions?: Record<PreferenceResource, PreferenceOption[]> }) {
   const [selectedResource, setSelectedResource] = useState<PreferenceResource>('customers')
   const resource = fixedResource ?? (allOptions ? selectedResource : undefined)
@@ -14,6 +15,7 @@ export function MasterDataPreferenceControls({ resource: fixedResource, options:
   const preferences = useMasterDataPreferences()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
+  const [manageUsers, setManageUsers] = useState(false)
   const filteredOptions = (options ?? []).filter(option => option.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
   return <>
     <div className="form-actions">
@@ -23,21 +25,24 @@ export function MasterDataPreferenceControls({ resource: fixedResource, options:
       {preferences.loading ? <span role="status">正在加载显示偏好…</span> : null}
       {preferences.error && !open ? <ErrorState message={preferences.error} action={<Button onClick={preferences.reload}>重试</Button>} /> : null}
     </div>
-    <Modal open={open} title="显示偏好" onClose={() => { if (!preferences.saving) setOpen(false) }}>
-      {preferences.loading ? <LoadingState message="正在加载显示偏好…" /> : <>
+    <Modal className={manageUsers ? 'formdesk-user-preferences-modal' : undefined} open={open} title="显示偏好" onClose={() => { if (!preferences.saving) setOpen(false) }}>
+      {preferences.canManage ? <div className="form-actions"><Button onClick={() => setManageUsers(value => !value)}>{manageUsers ? '查看我的选择' : '管理用户选择'}</Button></div> : null}
+      {preferences.loading && !manageUsers ? <LoadingState message="正在加载显示偏好…" /> : <>
         {preferences.error ? <ErrorState message={preferences.error} action={<Button onClick={preferences.reload}>重新加载</Button>} /> : null}
         {allOptions ? <SelectField label="资料类型" ariaLabel="资料类型" value={selectedResource}
           options={Object.keys(allOptions).map(key => ({ value: key, label: settingsPanelLabels[key as PreferenceResource] }))}
           sortOptions={false} onChange={value => { setSelectedResource(value as PreferenceResource); setQuery('') }} /> : null}
+        {manageUsers && resource ? <AdminPreferencePanel key={resource} resource={resource} onSaved={preferences.reload} /> : <>
         <Field label="搜索资料" value={query} onChange={setQuery} />
         <div className="master-data-preferences-list">
           {filteredOptions.length === 0 ? <EmptyState title={null} message="暂无可选资料。" /> : null}
           {filteredOptions.map(option =>
             <CheckboxField key={option.keys[0]} label={option.label}
               checked={resource ? isPreferenceVisible(preferences.hiddenKeys, resource, option.keys) : true}
-              disabled={preferences.saving || Boolean(preferences.error)}
+              disabled={preferences.saving || Boolean(preferences.error) || preferences.readOnly}
               onCheckedChange={visible => { if (resource) void preferences.setVisible(resource, option.keys, visible) }} />)}
         </div>
+        </>}
       </>}
       <ModalActions><Button disabled={preferences.saving} onClick={() => setOpen(false)}>完成</Button></ModalActions>
     </Modal>

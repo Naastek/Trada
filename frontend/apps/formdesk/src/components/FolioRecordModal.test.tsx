@@ -90,3 +90,25 @@ describe('FolioRecordModal', () => {
     expect(onSaved).toHaveBeenCalledTimes(1)
   })
 })
+
+it('labels a missing status honestly and preserves it when saving other fields', async () => {
+  const emptyStatus = { ...record, fields: { ...record.fields, 资料状态: null } }
+  const mockFetch = vi.fn()
+    .mockResolvedValueOnce(new Response(JSON.stringify({ record: emptyStatus, managedFields: [] })))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ actor: { canEdit: true }, records: [emptyStatus], catalogs: [{
+      key: 'groups', label: '往来集团', nameField: '集团名称', fields: [
+        {name:'集团名称',type:'text',required:true}, {name:'资料状态',type:'select',options:['使用中','停用']},
+        {name:'所属集团',type:'link',target:'groups',single:true},
+      ],
+    }] })))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ record: emptyStatus })))
+  vi.stubGlobal('fetch', mockFetch)
+  render(<FolioRecordModal open sourceMapped sourceId="customer-1" table="customers" onClose={() => {}} />)
+  expect(await screen.findByRole('combobox', {name:'资料状态'})).toHaveTextContent('未填写')
+  expect(screen.getByRole('combobox', {name:'所属集团'})).toHaveTextContent('未关联')
+  await userEvent.click(screen.getByRole('button', {name:'保存'}))
+  await screen.findByText('资料已保存。')
+  const request = mockFetch.mock.calls.at(-1)![1]
+  expect(JSON.parse(request.body).fields.资料状态).toBeNull()
+  expect(JSON.parse(request.body).fields.所属集团).toEqual([])
+})

@@ -8,6 +8,10 @@ Customers, subjects, upstream companies, products and warehouses are Folio-manag
 
 Personal display preferences are stored per FormDesk user for customers, subjects, upstream companies, products, contracts and warehouses. Hidden local or Folio identities affect only selection and presentation; they never grant record access. Existing product favourites remain independent.
 
+Administrators with `formdesk.customerAssignments.manage` can list eligible users and their preference options through `GET /api/master-data-preferences/users` and `GET /api/master-data-preferences/users/:id`. `PUT /api/master-data-preferences/batch` validates every target's accessible records and applies preference changes and audit entries in one transaction.
+
+`X-FormDesk-Preview-User` enables a read-only FormDesk view for an eligible target user while preserving the authenticated administrator and session. Each request revalidates permission and target eligibility. Writes are rejected; the document-resolution calculation is the sole POST exception. Folio catalog access uses the real administrator's verified authorization and applies the target's FormDesk filtering rules. Preview responses are not cached.
+
 ## Local Run
 
 ```bash

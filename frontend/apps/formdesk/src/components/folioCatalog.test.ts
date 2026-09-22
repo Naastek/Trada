@@ -10,6 +10,16 @@ import {
 } from './folioCatalog'
 
 describe('folioCatalog', () => {
+  it('uses the exact SKU code regardless of product/SKU mapping order and never guesses ambiguous bindings', () => {
+    const product = { id: 'p', kind: 'products', version: 2, availability: 'available', code: 'P-1', fields: {} }
+    const sku = { ...product, id: 's', kind: 'skus', code: 'S-1' }
+    const bindings = [product, sku].map(record => ({ sourceRecordId: 'local', folioRecordId: record.id }))
+    for (const ordered of [bindings, [...bindings].reverse()]) {
+      expect(folioRecordForLocalId({ records: [product, sku], bindings: ordered, boundRecordIds: ['p', 's'] }, 'local', 'products')?.code).toBe('S-1')
+    }
+    expect(folioRecordForLocalId({ records: [sku, { ...sku, id: 's2' }], bindings: [...bindings, { sourceRecordId: 'local', folioRecordId: 's2' }], boundRecordIds: [] }, 'local', 'products')).toBeUndefined()
+  })
+
   it('maps FormDesk views onto Folio kinds, not Richer', () => {
     expect(folioCreateKind).toEqual({
       customers: 'groups',

@@ -18,6 +18,30 @@ function origin(change: HistoryChange) {
   if (change.origin.system === 'application') return apps[change.origin.app ?? ''] ?? '业务应用'
   return '系统'
 }
+function actorName(change: HistoryChange, actor: Actor) {
+  if (change.actor.displayName) return change.actor.displayNameSource === 'directory' ? `${change.actor.displayName}（当前账号名称）` : change.actor.displayName
+  if (change.actor.authUserId === actor.authUserId) return `${actor.displayName}（当前账号名称）`
+  if (change.actor.authUserId?.startsWith('system:')) return '系统'
+  if (change.actor.authUserId) return `账号 ${change.actor.authUserId}（姓名未记录）`
+  return change.evidence.kind === 'snapshot' ? '未记录操作者' : '操作者未取得'
+}
+function summaryTime(change: HistoryChange) {
+  if (change.evidence.kind === 'snapshot') return `快照记录时间：${time(change.detectedAt)}`
+  return change.occurredAt ? `操作时间：${time(change.occurredAt)}` : `接收时间：${time(change.detectedAt)}（操作时间未取得）`
+}
+function title(change: HistoryChange) {
+  if (change.evidence.kind === 'event') return '飞书变更记录'
+  if (change.evidence.kind === 'snapshot') return '资料快照'
+  return actions[change.action]
+}
+function snapshotEvidence(change: HistoryChange) {
+  if (change.origin.system === 'folio' && change.actor.authUserId && !change.actor.authUserId.startsWith('system:')) return '这是本地修订快照，保留账号标识和修订记录时间；未保存当时姓名或实际操作时间。'
+  if (change.origin.system === 'feishu') {
+    const missing = [change.actor.displayName || change.actor.externalUserId ? '' : '操作者', change.occurredAt ? '' : '实际修改时间'].filter(Boolean)
+    return `这是飞书同步快照，记录 Folio 检测到资料状态的时间；不代表一次可确认的资料操作。${missing.length ? `上游未提供${missing.join('和')}。` : ''}`
+  }
+  return '这是系统或历史资料快照，保留资料状态和快照记录时间；不代表一次可确认的资料操作。'
+}
 
 
 export function FolioChangeList({ changes, catalogs, records, actor, showRecord = false, onOpenRecord }: { changes: HistoryChange[]; catalogs: Catalog[]; records: FolioRecord[]; actor: Actor; showRecord?: boolean; onOpenRecord?: (id: string) => void }) {
@@ -25,21 +49,22 @@ export function FolioChangeList({ changes, catalogs, records, actor, showRecord 
   return <ol className="folio-history__list">{changes.map(change => {
       const catalog = catalogs.find(item => item.key === change.record.kind) ?? { key: change.record.kind, label: '资料', nameField: '', fields: [] }
       const open = expanded === change.id
-      const name = change.actor.displayName || (change.actor.authUserId === actor.authUserId ? actor.displayName : '操作者未取得')
+      const name = actorName(change, actor)
       return <li key={change.id}>
         <div className="folio-history__summary">
           {showRecord ? <TextAction className="folio-history__record" onClick={() => onOpenRecord?.(change.record.id)}>{change.record.label}</TextAction> : null}
-          <strong>{change.evidence.kind === 'event' ? '飞书变更记录' : actions[change.action]} · {origin(change)}</strong>
-          <span>{change.version ? `版本 ${change.version} · ` : ''}{name} · {time(change.occurredAt)}</span>
+          <strong>{title(change)} · {origin(change)}</strong>
+          <span>{change.version ? `版本 ${change.version} · ` : ''}{name} · {summaryTime(change)}</span>
           <TextAction aria-expanded={open} onClick={() => setExpanded(open ? null : change.id)}>{open ? '收起内容' : '查看内容'}</TextAction>
         </div>
         {open ? <div className="folio-history__details">
           <dl className="folio-history__meta">
             <div><dt>资料</dt><dd>{change.record.code ? `${change.record.code} · ` : ''}{change.record.label}</dd></div>
-            <div><dt>记录时间</dt><dd>{time(change.detectedAt)}</dd></div>
-            {change.actor.externalUserId ? <div><dt>飞书用户标识</dt><dd>{change.actor.externalUserId.openId ?? change.actor.externalUserId.userId ?? change.actor.externalUserId.unionId}</dd></div> : !change.actor.displayName && change.actor.authUserId && change.actor.authUserId !== actor.authUserId ? <div><dt>用户标识</dt><dd>{change.actor.authUserId}</dd></div> : null}
+            {change.evidence.kind === 'snapshot' ? <><div><dt>快照记录时间</dt><dd>{time(change.detectedAt)}</dd></div>{change.origin.system === 'feishu' && change.occurredAt ? <div><dt>上游提供时间</dt><dd>{time(change.occurredAt)}</dd></div> : null}</> : <><div><dt>操作时间</dt><dd>{time(change.occurredAt)}</dd></div><div><dt>接收时间</dt><dd>{time(change.detectedAt)}</dd></div></>}
+            {change.actor.displayNameSource === 'directory' || !change.actor.displayName && change.actor.authUserId === actor.authUserId ? <div><dt>操作者名称</dt><dd>当前账号名称；历史记录未保存当时名称。</dd></div> : null}
+            {change.actor.externalUserId ? <div><dt>飞书用户标识</dt><dd>{change.actor.externalUserId.openId ?? change.actor.externalUserId.userId ?? change.actor.externalUserId.unionId}</dd></div> : change.actor.authUserId && !change.actor.authUserId.startsWith('system:') ? <div><dt>账号标识</dt><dd>{change.actor.authUserId}</dd></div> : null}
           </dl>
-          {change.evidence.kind === 'snapshot' ? <p className="folio-history__evidence">同步或历史快照，可能不包含期间的每一次修改。</p> : null}
+          {change.evidence.kind === 'snapshot' ? <p className="folio-history__evidence">{snapshotEvidence(change)}</p> : null}
           {change.evidence.kind !== 'snapshot' && change.evidence.note ? <p className="folio-history__evidence">{change.evidence.note}</p> : null}
           {change.fieldChanges.length ? <div className="table-viewport folio-history__table-wrap"><table className="folio-history__table" aria-label="字段修改对照"><thead><tr><th scope="col">字段</th><th scope="col">修改前</th><th scope="col">修改后</th></tr></thead><tbody>{change.fieldChanges.map((field, index) => <tr key={`${field.field}:${index}`}><th scope="row">{field.label}</th><td>{valueText(field.before, field.beforeKnown, field.field, catalog, catalogs, records)}</td><td>{valueText(field.after, field.afterKnown, field.field, catalog, catalogs, records)}</td></tr>)}</tbody></table></div> : <p>未取得字段变更明细。</p>}
         </div> : null}

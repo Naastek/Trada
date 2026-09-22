@@ -1528,6 +1528,43 @@ button {
   --trada-table-viewport-max-height: min(72vh, 760px);
 }
 
+.settings-table-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-bottom: 16px;
+}
+
+.settings-table-toolbar__filters,
+.settings-table-toolbar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.settings-table-toolbar__filters .trada-search-field {
+  width: min(280px, 100%);
+}
+
+.settings-table-toolbar__actions {
+  justify-content: flex-end;
+}
+
+.settings-table-toolbar__actions > .form-actions,
+.settings-table-toolbar__actions .form-actions {
+  display: flex;
+  flex: 0 1 auto;
+  width: auto;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin: 0;
+}
+
 .settings-form-panel .form-grid,
 .settings-inline-grid {
   grid-template-columns: repeat(auto-fit, minmax(164px, 1fr));
@@ -1687,10 +1724,24 @@ button {
 
 .settings-inline-editor {
   display: grid;
-  gap: 12px;
-  padding: 14px 0;
+  gap: 8px;
+  padding: 10px 0;
   border-top: 1px solid var(--color-divider);
   background: transparent;
+}
+
+.settings-readonly-fieldset {
+  display: contents;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.settings-inline-editor .settings-inline-grid {
+  grid-template-columns: repeat(auto-fit, minmax(180px, 260px));
+  max-width: 560px;
+  gap: 8px 12px;
 }
 
 .settings-edit-row > td {
@@ -1769,6 +1820,49 @@ button {
   margin-left: 0;
 }
 
+.settings-data-table {
+  width: 100%;
+  table-layout: auto;
+}
+
+.settings-data-table th {
+  white-space: nowrap;
+}
+
+.settings-data-table .settings-actions-cell {
+  min-width: 140px;
+}
+
+.settings-table-sort-button {
+  display: inline-flex;
+  min-height: 24px;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.settings-table-sort-button:hover,
+.settings-table-sort-button:focus-visible {
+  color: var(--color-brand-strong);
+}
+
+.settings-table-sort-button:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+.settings-table-sort-button__indicator {
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
 .folio-source-mark {
   display: inline-flex;
   align-items: center;
@@ -1828,57 +1922,11 @@ button {
 .settings-data-table__col--code,
 .settings-data-table__col--status,
 .settings-data-table__col--type {
-  width: 9%;
+  width: 1%;
 }
 
 .settings-data-table__col--actions {
-  width: 176px;
-}
-
-.settings-data-table__col--phone {
-  width: 13.6%;
-}
-
-.settings-data-table__col--unit {
-  width: 9%;
-}
-
-.settings-data-table__col--contract-type {
-  width: 14%;
-}
-
-.settings-data-table__col--contract-number {
-  width: 19%;
-}
-
-.settings-data-table__col--date {
-  width: 12%;
-}
-
-.settings-data-table__col--customer {
-  width: 21%;
-}
-
-.settings-data-table__col--address,
-.settings-data-table__col--description {
-  width: 25%;
-}
-
-.settings-data-table__col--destination {
-  width: 15%;
-}
-
-.settings-data-table__col--receiver {
-  width: 12%;
-}
-
-.settings-data-table__col--short-name,
-.settings-data-table__col--alias {
-  width: 18%;
-}
-
-.settings-data-table__col--spec {
-  width: 16%;
+  width: 1%;
 }
 
 .table-action {
@@ -3146,6 +3194,38 @@ button {
     max-width: none;
   }
 
+  .settings-table-toolbar,
+  .settings-table-toolbar__filters,
+  .settings-table-toolbar__actions {
+    align-items: stretch;
+  }
+
+  .settings-table-toolbar__filters,
+  .settings-table-toolbar__actions {
+    width: 100%;
+  }
+
+  .settings-table-toolbar__filters .trada-search-field {
+    width: 100%;
+  }
+
+  .settings-table-toolbar__actions > .form-actions,
+  .settings-table-toolbar__actions .form-actions {
+    display: contents;
+    width: auto;
+  }
+
+  .settings-table-toolbar__actions {
+    justify-content: flex-start;
+    align-items: center;
+  }
+
+  .settings-table-toolbar__actions .form-actions .primary-button,
+  .settings-table-toolbar__actions .form-actions .secondary-button {
+    width: auto;
+    flex: 0 0 auto;
+  }
+
   .raw-input {
     min-height: 140px;
   }
@@ -3341,4 +3421,29 @@ button {
   width: min(880px, calc(100vw - 32px));
   max-height: min(820px, calc(100vh - 32px));
   overflow: auto;
+}
+
+.folio-record-modal__code {
+  max-width: 220px;
+  margin-bottom: 16px;
+}
+
+.folio-record-modal__fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.folio-record-modal__field { min-width: 0; }
+.folio-record-modal__field--wide { grid-column: 1 / -1; }
+.folio-record-modal__attachments {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 600px) {
+  .folio-record-modal__fields { grid-template-columns: minmax(0, 1fr); }
 }

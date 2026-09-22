@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Button, TextAction } from '@trada/ui/controls'
 import { ChoiceSelectField } from '@trada/ui/choiceSelect'
-import { DisplayField, Field, FileInput, FormGrid, SelectField } from '@trada/ui/form'
+import { DisplayField, Field, FileInput, SelectField } from '@trada/ui/form'
 import { Modal, ModalActions } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState, PermissionGate, SuccessState } from '@trada/ui/states'
 import { requestErrorMessage, requestErrorStatus } from '../api/client'
@@ -99,7 +99,7 @@ function FolioField({
         <SelectField
           ariaLabel={field.name}
           disabled={disabled}
-          emptyLabel={field.required ? '请选择' : '不指定'}
+          emptyLabel={field.name === '资料状态' ? '未填写' : field.required ? '请选择' : '不指定'}
           highlight={Boolean(error)}
           label={field.name}
           options={options}
@@ -137,6 +137,15 @@ function FolioField({
     const options = bootstrap.records
       .filter((record) => record.kind === field.target && record.availability !== 'archived')
       .map((record) => ({ value: record.id, label: recordLabel(record, targetCatalog) }))
+    if (field.single) return (
+      <div>
+        <SelectField ariaLabel={field.name} label={field.name} disabled={disabled}
+          emptyLabel={field.required ? '请选择' : '未关联'} required={field.required}
+          options={options} sortOptions={false} highlight={Boolean(error)}
+          value={selectedValues(value)[0] ?? ''} onChange={next => onChange(field.name, next ? [next] : [])} />
+        <InlineError message={error} />
+      </div>
+    )
     return (
       <div>
         <ChoiceSelectField
@@ -306,6 +315,27 @@ export function FolioRecordModal({
     }
   }
 
+  function renderField(field: FolioCatalogField) {
+    if (!bootstrap || !catalog || !record) return null
+    return (
+      <div key={field.name} className={[
+        'folio-record-modal__field',
+        field.name === catalog.nameField || ['登记地址', '详细地址'].includes(field.name) ? 'folio-record-modal__field--wide' : '',
+        field.type === 'attachment' ? 'folio-record-modal__field--attachment' : '',
+      ].filter(Boolean).join(' ')}>
+        <FolioField
+          bootstrap={bootstrap}
+          disabled={disabled || Boolean(record.readonlyFields?.includes(field.name))}
+          draft={draft}
+          error={fieldErrors[field.name]}
+          field={field}
+          onChange={changeField}
+          onUpload={(name, files) => void upload(name, files)}
+        />
+      </div>
+    )
+  }
+
   const title = catalog && record ? `Folio · ${catalog.label}` : 'Folio 资料'
   return (
     <Modal className="folio-record-modal" open={open} title={title} onClose={() => { if (!saving && !uploading) onClose() }}>
@@ -315,21 +345,15 @@ export function FolioRecordModal({
       {saveNotice ? <SuccessState message={saveNotice} /> : null}
       {catalog && record && bootstrap ? (
         <>
-          <FormGrid>
-            {record.code ? <DisplayField label="编号" value={record.code} /> : null}
-            {catalog.fields.map((field) => (
-              <FolioField
-                bootstrap={bootstrap}
-                disabled={disabled || Boolean(record.readonlyFields?.includes(field.name))}
-                draft={draft}
-                error={fieldErrors[field.name]}
-                field={field}
-                key={field.name}
-                onChange={changeField}
-                onUpload={(name, files) => void upload(name, files)}
-              />
-            ))}
-          </FormGrid>
+          {record.code ? <div className="folio-record-modal__code"><DisplayField label="编号" value={record.code} /></div> : null}
+          <div className="folio-record-modal__fields">
+            {catalog.fields.filter(field => field.type !== 'attachment').map(renderField)}
+            {catalog.fields.some(field => field.type === 'attachment') ? (
+              <div className="folio-record-modal__attachments">
+                {catalog.fields.filter(field => field.type === 'attachment').map(renderField)}
+              </div>
+            ) : null}
+          </div>
           <PermissionGate allowed={canEdit} fallback={<EmptyState message="当前账号仅可查看资料。" title={null} />}>
             {record.readonlyFields?.length ? <EmptyState message="部分字段受已使用资料保护，不能修改。" title={null} /> : null}
           </PermissionGate>

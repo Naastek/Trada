@@ -1,9 +1,12 @@
+import { ErrorState } from '@trada/ui/states'
+import { observeFolioCatalog } from '../../components/observeFolioCatalog'
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
 import { Pencil, Trash2 } from "lucide-react"
 import { Button } from "@trada/ui/controls"
 import { Page, useConfirmDialog } from "@trada/ui/surfaces"
 import { Checkbox, CheckboxField } from "@trada/ui/checkbox"
-import { Field as TextField, FileInput, SelectField } from "@trada/ui/form"
+import { Field as TextField, FileInput, SearchField, SelectField } from "@trada/ui/form"
+import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
 import { TableEmptyState } from "@trada/ui/table"
 import type { ToastTone } from "@trada/ui/toast"
 import { todayInputValue } from "../../../shared/draftModel"
@@ -12,23 +15,23 @@ import { createEmptySignatureLayers, getSigningPresetDefaultLayers } from "../..
 import { DocumentPreview, type PreviewEditableField, type PreviewFieldValues } from "../../components/DocumentPreview"
 import { DOCUMENT_DETAIL_LINE_COUNT } from "../../../shared/documentLines"
 import { optimizeSigningImageDataUrl, readOptimizedSigningImage } from "../../signingImage"
-import { requestErrorMessage, requestJson } from "../../api/client"
+import { requestErrorMessage, requestErrorStatus, requestJson } from "../../api/client"
 import { MasterDataPreferenceControls } from "../../components/MasterDataPreferenceControls"
 import { isPreferenceVisible, localPreferenceKeys, useMasterDataPreferences } from "../../components/masterDataPreferences"
 import { preferenceOptions } from "../../components/preferenceOptions"
 import { FolioSourceLink } from "../../components/FolioSourceLink"
 import { FolioMasterDataActions } from "../../components/FolioMasterDataActions"
+import { filterAndSortSettingsRecords, type SettingsTableSort } from "./settingsTableControls"
 import {
   folioCodeLabel,
   folioCreateKind,
   folioDisplay,
   folioGroupName,
   folioRecordForLocalId,
-  parseFolioCatalog,
   type FolioCatalogPayload,
   type FolioViewResource,
 } from "../../components/folioCatalog"
-import type { BootstrapPayload, ContractRecord, CustomerAssignmentsPayload, CreateRecordInputMap, MasterDataSet, MasterDataVisibilityPayload, MasterDataVisibilityResource, ResolvedDocumentDraft, ResolvedDocumentLineItem, SignatureLayer, SignatureLayerState, SigningLayerGeometry, SigningPresetDefaultLayers, SigningPresetInput, SigningPresetKind, SigningPresetRecord, UserRecord } from "../../../shared/types"
+import type { BootstrapPayload, ContractRecord, CustomerAssignmentsPayload, CustomerRecord, CreateRecordInputMap, MasterDataSet, MasterDataVisibilityPayload, MasterDataVisibilityResource, ProductRecord, ResolvedDocumentDraft, ResolvedDocumentLineItem, ServiceCompanyRecord, SignatureLayer, SignatureLayerState, SigningLayerGeometry, SigningPresetDefaultLayers, SigningPresetInput, SigningPresetKind, SigningPresetRecord, UpstreamCompanyRecord, UserRecord, WarehouseRecord } from "../../../shared/types"
 import { type DocumentSide, signingKindLabel, type MasterDataSettingsPanel, formDeskEffectivePermissionKeys, canAccessFormDeskView, canAccessFormDeskPermission, type SettingsPanel, isSigningPresetVisibleForUser, sortContractsByAddedDateDesc, formatCustomerName, sideLabel, displayDate, settingsPanelLabels } from "../../workspaceModel"
 
 type DataTableColumnKind =
@@ -492,12 +495,18 @@ export function SettingsWorkspace({
   )
   const [signingUsers, setSigningUsers] = useState<UserRecord[]>(() => [bootstrap.currentUser])
   const [customerAssignments, setCustomerAssignments] = useState<CustomerAssignmentsPayload | null>(null)
+  const [folioCatalogError, setFolioCatalogError] = useState('')
   const [folioCatalog, setFolioCatalog] = useState<FolioCatalogPayload | null>(null)
   const [savingCustomerAssignmentId, setSavingCustomerAssignmentId] = useState<string | null>(null)
   const [masterDataVisibility, setMasterDataVisibility] = useState<MasterDataVisibilityPayload | null>(null)
   const [savingMasterDataVisibilityId, setSavingMasterDataVisibilityId] = useState<string | null>(null)
   const [savingFavoriteProductId, setSavingFavoriteProductId] = useState<string | null>(null)
+  const [tableQuery, setTableQuery] = useState('')
+  const [tableSort, setTableSort] = useState<SettingsTableSort | null>(null)
+  const [signingQuery, setSigningQuery] = useState('')
+  const [signingSort, setSigningSort] = useState<SettingsTableSort | null>(null)
   const { confirm, confirmDialog } = useConfirmDialog()
+  const previewReadOnly = preferences.readOnly === true
   const canWriteActivePanel =
     activePanel !== 'signingPresets' && canWriteMasterDataPanel(bootstrap.currentUser, activePanel)
   const canWriteSigningPresets = canWriteSigningPresetsForUser(bootstrap.currentUser)
@@ -533,36 +542,33 @@ export function SettingsWorkspace({
     activePanel === 'warehouses' && warehouseCustomerFilter
       ? visibleRecords('warehouses').filter((record) => record.customerId === warehouseCustomerFilter)
       : visibleRecords('warehouses')
-  const activeMasterDataRecords =
-    activePanel === 'signingPresets'
-      ? null
-      : activePanel === 'warehouses'
-        ? filteredWarehouses
-        : visibleRecords(activePanel)
-  const activeRecordCount = activeMasterDataRecords?.length ?? 0
+  const activeRecordCount = activePanel === 'signingPresets' ? 0 : recordsForTable(activePanel).length
   const activeTableEmptyCopy =
     activePanel === 'signingPresets'
       ? null
+      : tableQuery.trim()
+        ? { title: `未找到${recordActionLabel(activePanel)}`, message: '调整搜索或筛选条件后重试。' }
       : activePanel === 'warehouses' && warehouseCustomerFilter && bootstrap.masterData.warehouses.length > 0
         ? { title: '该客户暂无仓库', message: '切换其他客户或新增仓库。' }
         : settingsTableEmptyCopy[activePanel]
+
+  useEffect(() => {
+    setTableQuery('')
+    setTableSort(null)
+  }, [activePanel])
 
   useEffect(() => {
     if (activePanel === 'signingPresets' || activePanel === 'contracts') {
       setFolioCatalog(null)
       return
     }
-    let active = true
-    void requestJson<unknown>(`/api/folio-catalog?resource=${activePanel}`)
-      .then((payload) => {
-        if (active) setFolioCatalog(parseFolioCatalog(payload))
-      })
-      .catch((error) => {
-        if (!active) return
-        setFolioCatalog(null)
-        onToast(requestErrorMessage(error, 'Folio 资料加载失败。'), 'error')
-      })
-    return () => { active = false }
+    return observeFolioCatalog(activePanel, (catalog) => {
+      setFolioCatalog(catalog)
+      setFolioCatalogError('')
+    }, (error) => {
+      if ([401, 403].includes(requestErrorStatus(error) ?? 0)) setFolioCatalog(null)
+      setFolioCatalogError(requestErrorMessage(error, 'Folio 资料更新失败，正在重试。'))
+    })
   }, [activePanel, bootstrap, onToast])
 
   function folioOverlay(resource: FolioViewResource, localId: string) {
@@ -655,7 +661,7 @@ export function SettingsWorkspace({
       : resource === 'customers' || resource === 'products' || resource === 'warehouses'
         ? canWriteLocalMasterDataSettings(bootstrap.currentUser, resource)
         : false
-    if (!canEdit) {
+    if (previewReadOnly || !canEdit) {
       return
     }
 
@@ -691,7 +697,7 @@ export function SettingsWorkspace({
       : resource === 'customers' || resource === 'products' || resource === 'warehouses'
         ? canWriteLocalMasterDataSettings(bootstrap.currentUser, resource)
         : false
-    if (!canSave) {
+    if (previewReadOnly || !canSave) {
       return
     }
 
@@ -755,7 +761,7 @@ export function SettingsWorkspace({
   }
 
   async function deleteRecord(resource: MasterDataSettingsPanel, id: string, label: string) {
-    if (!canWriteMasterDataPanel(bootstrap.currentUser, resource)) {
+    if (previewReadOnly || !canWriteMasterDataPanel(bootstrap.currentUser, resource)) {
       return
     }
 
@@ -784,7 +790,7 @@ export function SettingsWorkspace({
     }
   }
 
-  function renderMasterDataFields() {
+  function renderMasterDataFields(disabled = previewReadOnly) {
     return (
       <div className="form-grid settings-inline-grid">
         <SelectField
@@ -794,12 +800,13 @@ export function SettingsWorkspace({
           options={bootstrap.masterData.customers.map((customer) => ({ value: customer.id, label: formatCustomerName(customer) }))}
           sortOptions={false}
           value={contractForm.customerId}
+          disabled={disabled}
           onChange={(value) => setContractForm((current) => ({ ...current, customerId: value }))}
         />
-        <TextField label="合同编号" value={contractForm.contractNumber} onChange={(value) => setContractForm((current) => ({ ...current, contractNumber: value }))} />
-        <SelectField ariaLabel="合同类型" label="合同类型" options={[{ value: 'upstream', label: '上游采购' }, { value: 'downstream', label: '下游销售' }, { value: 'general', label: '通用' }]} sortOptions={false} value={contractForm.contractType} onChange={(value) => setContractForm((current) => ({ ...current, contractType: value as CreateRecordInputMap['contracts']['contractType'] }))} />
-        <TextField label="添加日期" type="date" value={contractForm.addedDate} onChange={(value) => setContractForm((current) => ({ ...current, addedDate: value }))} />
-        <TextField label="说明" value={contractForm.description} onChange={(value) => setContractForm((current) => ({ ...current, description: value }))} />
+        <TextField disabled={disabled} label="合同编号" value={contractForm.contractNumber} onChange={(value) => setContractForm((current) => ({ ...current, contractNumber: value }))} />
+        <SelectField ariaLabel="合同类型" disabled={disabled} label="合同类型" options={[{ value: 'upstream', label: '上游采购' }, { value: 'downstream', label: '下游销售' }, { value: 'general', label: '通用' }]} sortOptions={false} value={contractForm.contractType} onChange={(value) => setContractForm((current) => ({ ...current, contractType: value as CreateRecordInputMap['contracts']['contractType'] }))} />
+        <TextField disabled={disabled} label="添加日期" type="date" value={contractForm.addedDate} onChange={(value) => setContractForm((current) => ({ ...current, addedDate: value }))} />
+        <TextField disabled={disabled} label="说明" value={contractForm.description} onChange={(value) => setContractForm((current) => ({ ...current, description: value }))} />
       </div>
     )
   }
@@ -824,7 +831,7 @@ export function SettingsWorkspace({
   }
 
   async function updateCustomerAssignment(customerId: string, userId: string, checked: boolean) {
-    if (!customerAssignments) {
+    if (previewReadOnly || !customerAssignments) {
       return
     }
 
@@ -858,7 +865,7 @@ export function SettingsWorkspace({
     }
 
     const assignedUserIds = new Set(customerAssignments.assignments[customerId] ?? [])
-    const disabled = savingCustomerAssignmentId === customerId
+    const disabled = previewReadOnly || savingCustomerAssignmentId === customerId
 
     return (
       <div className="customer-assignment-list">
@@ -884,7 +891,7 @@ export function SettingsWorkspace({
     userId: string,
     checked: boolean,
   ) {
-    if (!masterDataVisibility || masterDataVisibility.resource !== resource) return
+    if (previewReadOnly || !masterDataVisibility || masterDataVisibility.resource !== resource) return
     const currentIds = masterDataVisibility.assignments[recordId] ?? []
     const nextUserIds = checked
       ? [...new Set([...currentIds, userId])]
@@ -912,7 +919,7 @@ export function SettingsWorkspace({
     }
 
     const assignedUserIds = new Set(masterDataVisibility.assignments[recordId] ?? [])
-    const disabled = savingMasterDataVisibilityId === recordId
+    const disabled = previewReadOnly || savingMasterDataVisibilityId === recordId
     return (
       <div className="customer-assignment-list">
         {masterDataVisibility.users.length ? masterDataVisibility.users.map((user) => (
@@ -932,6 +939,7 @@ export function SettingsWorkspace({
   }
 
   async function updateFavoriteProduct(recordId: string, favorite: boolean) {
+    if (previewReadOnly) return
     setSavingFavoriteProductId(recordId)
     try {
       const payload = await requestJson<{ favoriteProductIds: string[] }>(`/api/product-preferences/${recordId}`, {
@@ -955,12 +963,150 @@ export function SettingsWorkspace({
       <Checkbox
         ariaLabel="设为常用产品"
         checked={favoriteProductIds.has(recordId)}
-        disabled={savingFavoriteProductId === recordId}
+        disabled={previewReadOnly || savingFavoriteProductId === recordId}
         onCheckedChange={(favorite) => void updateFavoriteProduct(recordId, favorite)}
       >
         常用
       </Checkbox>
     )
+  }
+
+  function tableColumnValue(
+    resource: MasterDataSettingsPanel,
+    record: MasterDataSet[MasterDataSettingsPanel][number],
+    column: DataTableColumn,
+  ): string {
+    if (resource === 'customers') {
+      const customer = record as CustomerRecord
+      const folio = folioOverlay('customers', customer.id)
+      const pickup = bootstrap.masterData.serviceCompanies.find((company) => company.id === customer.pickupServiceCompanyId)
+      const delivery = bootstrap.masterData.serviceCompanies.find((company) => company.id === customer.deliveryServiceCompanyId)
+      const values: Record<string, string> = {
+        '编号': folioCodeLabel(folio),
+        '集团名称': folioDisplay(folio?.fields['集团名称'], customer.name),
+        '集团类型': folioDisplay(folio?.fields['集团类型']),
+        '简称': folioDisplay(folio?.fields['简称'], customer.shortName),
+        '往来角色': folioDisplay(folio?.fields['往来角色']),
+        '资料状态': folioDisplay(folio?.fields['资料状态']),
+        '默认提货抬头': pickup?.name ?? '/',
+        '默认送货抬头': delivery?.name ?? '/',
+        '负责用户': customerAssignmentLabel(customer.id),
+      }
+      return values[column.label] ?? ''
+    }
+
+    if (resource === 'serviceCompanies' || resource === 'upstreamCompanies') {
+      const company = record as ServiceCompanyRecord | UpstreamCompanyRecord
+      const folio = folioOverlay(resource, company.id)
+      const values: Record<string, string> = {
+        '编号': folioCodeLabel(folio),
+        '全名': folioDisplay(folio?.fields['全名'], company.name),
+        '简称': folioDisplay(folio?.fields['简称'], company.shortName),
+        '主体用途': folioDisplay(folio?.fields['主体用途']),
+        '所属集团': folioDisplay(folioGroupName(folioCatalog?.records ?? [], folio?.fields['所属集团'])),
+        '税号': folioDisplay(folio?.fields['税号']),
+        '登记地址': folioDisplay(folio?.fields['登记地址']),
+        '资料状态': folioDisplay(folio?.fields['资料状态']),
+        '可见用户': resource === 'serviceCompanies'
+          ? (masterDataVisibility?.assignments[company.id] ?? [])
+            .map((userId) => masterDataVisibility?.users.find((user) => user.id === userId)?.name || masterDataVisibility?.users.find((user) => user.id === userId)?.username || '')
+            .filter(Boolean)
+            .join('、')
+          : '',
+      }
+      return values[column.label] ?? ''
+    }
+
+    if (resource === 'products') {
+      const productRecord = record as ProductRecord
+      const folio = folioOverlay('products', productRecord.id)
+      const sku = folio?.kind === 'skus' ? folio : undefined
+      const parentIds = sku?.fields['所属产品']
+      const parentId = Array.isArray(parentIds) ? parentIds[0] : undefined
+      const product = sku ? folioCatalog?.records.find((item) => item.id === parentId) : folio
+      const favoriteProductIds = new Set(bootstrap.currentUser.favoriteProductIds ?? [])
+      const values: Record<string, string> = {
+        '编号': folioCodeLabel(sku ?? product),
+        '产品名称': folioDisplay(product?.fields['产品名称'], productRecord.officialName),
+        '品牌': folioDisplay(product?.fields['品牌']),
+        '规格名称': folioDisplay((sku ?? product)?.fields['规格名称'], productRecord.specification),
+        '资料状态': folioDisplay((sku ?? product)?.fields['资料状态']),
+        '我的常用': favoriteProductIds.has(productRecord.id) ? '常用' : '',
+      }
+      return values[column.label] ?? ''
+    }
+
+    if (resource === 'warehouses') {
+      const warehouse = record as WarehouseRecord
+      const customer = bootstrap.masterData.customers.find((item) => item.id === warehouse.customerId)
+      const folio = folioOverlay('warehouses', warehouse.id)
+      const values: Record<string, string> = {
+        '编号': folioCodeLabel(folio),
+        '仓库名称': folioDisplay(folio?.fields['仓库名称'], warehouse.warehouseName || warehouse.destinationName),
+        '所属集团': folioDisplay(folioGroupName(folioCatalog?.records ?? [], folio?.fields['所属集团'])),
+        '所在地区': folioDisplay(folio?.fields['所在地区']),
+        '详细地址': folioDisplay(folio?.fields['详细地址'], warehouse.receiverAddress),
+        '联系人': folioDisplay(folio?.fields['联系人'], warehouse.receiverName),
+        '联系电话': folioDisplay(folio?.fields['联系电话'], warehouse.receiverPhone),
+        '资料状态': folioDisplay(folio?.fields['资料状态']),
+        '服务客户': formatCustomerName(customer),
+      }
+      return values[column.label] ?? ''
+    }
+
+    const contract = record as ContractRecord
+    const customer = bootstrap.masterData.customers.find((item) => item.id === contract.customerId)
+    const values: Record<string, string> = {
+      '绑定客户': formatCustomerName(customer),
+      '合同编号': contract.contractNumber,
+      '合同类型': contractTypeLabel(contract.contractType),
+      '添加日期': displayDate(contract.addedDate),
+      '说明': contract.description,
+    }
+    return values[column.label] ?? ''
+  }
+
+  function recordsForTable<K extends MasterDataSettingsPanel>(resource: K): MasterDataSet[K] {
+    const records = (resource === 'warehouses' ? filteredWarehouses : visibleRecords(resource)) as readonly MasterDataSet[MasterDataSettingsPanel][number][]
+    const columns = settingsTableColumns[resource].filter((column) => column.kind !== 'actions')
+    return filterAndSortSettingsRecords({
+      records,
+      query: tableQuery,
+      sort: tableSort,
+      searchText: (record) => columns.map((column) => tableColumnValue(resource, record, column)).join(' '),
+      sortValue: (record, column) => tableColumnValue(
+        resource,
+        record,
+        settingsTableColumns[resource].find((candidate) => candidate.label === column) ?? settingsTableColumns[resource][0],
+      ),
+    }) as MasterDataSet[K]
+  }
+
+  function toggleTableSort(column: DataTableColumn) {
+    if (column.kind === 'actions') return
+    setTableSort((current) => ({
+      column: column.label,
+      direction: current?.column === column.label && current.direction === 'ascending' ? 'descending' : 'ascending',
+    }))
+  }
+
+  function signingPresetSearchText(record: SigningPresetRecord): string {
+    const owner = signingPresetOwnerLabel(record, signingUsers, bootstrap.currentUser)
+    const company = bootstrap.masterData.serviceCompanies.find((item) => item.id === record.serviceCompanyId)
+    return [record.name, signingKindLabel(record.kind), owner, company?.name, company?.shortName].filter(Boolean).join(' ')
+  }
+
+  function signingPresetSortValue(record: SigningPresetRecord, column: string): string {
+    if (column === '归属') return signingPresetOwnerLabel(record, signingUsers, bootstrap.currentUser)
+    if (column === '类别') return signingKindLabel(record.kind)
+    return record.name
+  }
+
+  function toggleSigningSort(column: string) {
+    setSigningSort((current) => ({
+      column,
+      direction: current?.column === column && current.direction === 'ascending' ? 'descending' : 'ascending',
+    }))
   }
 
   function renderRecordActions(
@@ -982,6 +1128,7 @@ export function SettingsWorkspace({
               <button
                 aria-label={`编辑${actionLabel}自定义 ${label}`}
                 className="table-action"
+                disabled={previewReadOnly}
                 onClick={() => editRecord(resource, record)}
                 type="button"
               >
@@ -1005,6 +1152,7 @@ export function SettingsWorkspace({
           <button
             aria-label={`编辑${actionLabel} ${label}`}
             className="table-action"
+            disabled={previewReadOnly}
             onClick={() => editRecord(resource, record)}
             type="button"
           >
@@ -1014,6 +1162,7 @@ export function SettingsWorkspace({
           <button
             aria-label={`删除${actionLabel} ${label}`}
             className="table-action table-action--danger"
+            disabled={previewReadOnly}
             onClick={() => void deleteRecord(resource, record.id, label)}
             type="button"
           >
@@ -1045,6 +1194,7 @@ export function SettingsWorkspace({
       <tr className="settings-edit-row">
         <td colSpan={settingsTableColumns[resource].length} data-label="编辑">
           <section aria-label={`编辑${recordActionLabel(resource)} ${label}`} className="settings-inline-editor" role="region">
+            <fieldset className="settings-readonly-fieldset" disabled={previewReadOnly}>
             {resource === 'customers' ? (
               <div className="form-grid settings-inline-grid">
                 <SelectField ariaLabel="默认提货抬头" emptyLabel="不指定" label="默认提货抬头" options={bootstrap.masterData.serviceCompanies.map((company) => ({ value: company.id, label: company.shortName || company.name }))} sortOptions={false} value={customerForm.pickupServiceCompanyId ?? ''} onChange={(value) => setCustomerForm((current) => ({ ...current, pickupServiceCompanyId: value }))} />
@@ -1067,6 +1217,7 @@ export function SettingsWorkspace({
                 取消编辑
               </Button>
             </div>
+            </fieldset>
           </section>
         </td>
       </tr>
@@ -1074,6 +1225,7 @@ export function SettingsWorkspace({
   }
 
   async function readSigningFile(file: File | null) {
+    if (previewReadOnly) return
     if (!file) {
       return
     }
@@ -1092,7 +1244,7 @@ export function SettingsWorkspace({
   }
 
   function editSigningPreset(record: SigningPresetRecord) {
-    if (!canManageSigningPreset(record, bootstrap.currentUser)) {
+    if (previewReadOnly || !canManageSigningPreset(record, bootstrap.currentUser)) {
       return
     }
 
@@ -1107,6 +1259,7 @@ export function SettingsWorkspace({
     _id: string,
     patch: Partial<Pick<SignatureLayer, 'x' | 'y' | 'width' | 'height' | 'rotation'>>,
   ) {
+    if (previewReadOnly) return
     setSigningPresetForm((current) => {
       const defaultLayers = current.defaultLayers ?? getSigningPresetDefaultLayers(current)
 
@@ -1124,7 +1277,7 @@ export function SettingsWorkspace({
   }
 
   async function saveSigningPreset() {
-    if (!canWriteSigningPresets) {
+    if (previewReadOnly || !canWriteSigningPresets) {
       return
     }
 
@@ -1167,7 +1320,7 @@ export function SettingsWorkspace({
   }
 
   async function setDefaultSigningPreset(preset: SigningPresetRecord) {
-    if (!canManageSigningPreset(preset, bootstrap.currentUser)) {
+    if (previewReadOnly || !canManageSigningPreset(preset, bootstrap.currentUser)) {
       return
     }
 
@@ -1193,7 +1346,7 @@ export function SettingsWorkspace({
 
   async function deleteSigningPreset(id: string, name: string) {
     const preset = bootstrap.signingPresets.find((item) => item.id === id)
-    if (!preset || !canManageSigningPreset(preset, bootstrap.currentUser)) {
+    if (previewReadOnly || !preset || !canManageSigningPreset(preset, bootstrap.currentUser)) {
       return
     }
 
@@ -1222,9 +1375,17 @@ export function SettingsWorkspace({
   }
 
   function renderSigningPresetCards() {
+    const presets = filterAndSortSettingsRecords({
+      records: visibleSigningPresets,
+      query: signingQuery,
+      sort: signingSort,
+      searchText: signingPresetSearchText,
+      sortValue: signingPresetSortValue,
+    })
+
     return (
       <div aria-label="签章素材列表" className="signing-preset-list" role="list">
-        {visibleSigningPresets.map((record) => {
+        {presets.map((record) => {
           const ownerLabel = signingPresetOwnerLabel(record, signingUsers, bootstrap.currentUser)
           const serviceCompany = bootstrap.masterData.serviceCompanies.find(
             (company) => company.id === record.serviceCompanyId,
@@ -1254,6 +1415,7 @@ export function SettingsWorkspace({
                       <button
                         aria-label={`编辑签章素材 ${record.name}`}
                         className="table-action"
+                        disabled={previewReadOnly}
                         onClick={() => editSigningPreset(record)}
                         type="button"
                       >
@@ -1262,7 +1424,7 @@ export function SettingsWorkspace({
                       </button>
                       <button
                         className="table-action"
-                        disabled={record.isDefault}
+                        disabled={previewReadOnly || record.isDefault}
                         onClick={() => void setDefaultSigningPreset(record)}
                         type="button"
                       >
@@ -1271,6 +1433,7 @@ export function SettingsWorkspace({
                       <button
                         aria-label={`删除签章素材 ${record.name}`}
                         className="table-action table-action--danger"
+                        disabled={previewReadOnly}
                         onClick={() => void deleteSigningPreset(record.id, record.name)}
                         type="button"
                       >
@@ -1298,7 +1461,7 @@ export function SettingsWorkspace({
     if (activePanel === 'customers') {
       const columns = settingsTableColumns.customers
 
-      return visibleRecords('customers').map((record) => {
+      return recordsForTable('customers').map((record) => {
         const pickupServiceCompany = bootstrap.masterData.serviceCompanies.find(
           (company) => company.id === record.pickupServiceCompanyId,
         )
@@ -1330,7 +1493,7 @@ export function SettingsWorkspace({
     if (activePanel === 'serviceCompanies') {
       const columns = settingsTableColumns.serviceCompanies
 
-      return visibleRecords('serviceCompanies').map((record) => {
+      return recordsForTable('serviceCompanies').map((record) => {
         const folio = folioOverlay('serviceCompanies', record.id)
         return (
         <Fragment key={record.id}>
@@ -1355,7 +1518,7 @@ export function SettingsWorkspace({
     if (activePanel === 'upstreamCompanies') {
       const columns = settingsTableColumns.upstreamCompanies
 
-      return visibleRecords('upstreamCompanies').map((record) => {
+      return recordsForTable('upstreamCompanies').map((record) => {
         const folio = folioOverlay('upstreamCompanies', record.id)
         return (
         <Fragment key={record.id}>
@@ -1379,7 +1542,7 @@ export function SettingsWorkspace({
     if (activePanel === 'products') {
       const columns = settingsTableColumns.products
 
-      return visibleRecords('products').map((record) => {
+      return recordsForTable('products').map((record) => {
         const label = getProductInternalName(record)
         const folio = folioOverlay('products', record.id)
         const sku = folio?.kind === 'skus' ? folio : undefined
@@ -1413,7 +1576,7 @@ export function SettingsWorkspace({
     if (activePanel === 'warehouses') {
       const columns = settingsTableColumns.warehouses
 
-      return filteredWarehouses.map((record) => {
+      return recordsForTable('warehouses').map((record) => {
         const customer = bootstrap.masterData.customers.find((item) => item.id === record.customerId)
         const folio = folioOverlay('warehouses', record.id)
         const warehouseName = folioDisplay(folio?.fields['仓库名称'], record.warehouseName || record.destinationName)
@@ -1440,7 +1603,7 @@ export function SettingsWorkspace({
 
     const columns = settingsTableColumns.contracts
 
-    return sortContractsByAddedDateDesc(visibleRecords('contracts')).map((record) => {
+    return recordsForTable('contracts').map((record) => {
       const customer = bootstrap.masterData.customers.find((item) => item.id === record.customerId)
 
       return (
@@ -1461,12 +1624,8 @@ export function SettingsWorkspace({
 
   return (
     <Page title={settingsPanelLabels[activePanel]}>
+      {folioCatalogError ? <ErrorState message={folioCatalogError} /> : null}
       <div className={activePanel === 'signingPresets' ? 'settings-layout settings-layout--signing' : 'settings-layout settings-layout--single'}>
-        {activePanel !== 'signingPresets' && activePanel !== 'contracts' && canWriteActivePanel ? (
-          <section className="panel settings-create-panel">
-            <FolioMasterDataActions resource={activePanel} bootstrap={bootstrap} onBootstrapChange={onBootstrapChange} onToast={onToast} />
-          </section>
-        ) : null}
         {activePanel === 'contracts' && !isEditingCurrentPanel && canWriteActivePanel ? (
           <section className="panel settings-create-panel">
             <div className="panel-heading">
@@ -1475,7 +1634,7 @@ export function SettingsWorkspace({
             <div className="settings-create-form">
               {renderMasterDataFields()}
               <div className="form-actions">
-                <Button variant="primary" onClick={() => void saveRecord(activePanel)}>
+                <Button disabled={previewReadOnly} variant="primary" onClick={() => void saveRecord(activePanel)}>
                   保存资料
                 </Button>
               </div>
@@ -1483,12 +1642,46 @@ export function SettingsWorkspace({
           </section>
         ) : null}
         <section className="panel settings-table-panel">
-          {activePanel !== 'signingPresets' ? <MasterDataPreferenceControls resource={activePanel} options={preferenceOptions(activePanel, bootstrap.masterData, folioCatalog)} /> : null}
-          {activePanel === 'warehouses' ? (
-            <div className="form-grid form-grid--dense form-grid--filter">
-              <SelectField ariaLabel="筛选客户" emptyLabel="全部客户" label="筛选客户" options={bootstrap.masterData.customers.map((customer) => ({ value: customer.id, label: formatCustomerName(customer) }))} sortOptions={false} value={warehouseCustomerFilter} onChange={setWarehouseCustomerFilter} />
+          {activePanel === 'signingPresets' ? (
+            <div className="settings-table-toolbar">
+              <div className="settings-table-toolbar__filters">
+                <SearchField ariaLabel="搜索签章素材" placeholder="搜索签章素材" value={signingQuery} onValueChange={setSigningQuery} />
+                <ChoiceSelectControl
+                  ariaLabel="签章排序字段"
+                  label="排序字段"
+                  options={[{ value: '名称', label: '名称' }, { value: '归属', label: '归属' }, { value: '类别', label: '类别' }]}
+                  selectedValues={signingSort ? [signingSort.column] : []}
+                  sortOptions={false}
+                  onSelectedValuesChange={(values) => setSigningSort((current) => ({ column: values[0] ?? '名称', direction: current?.column === (values[0] ?? '名称') ? current.direction : 'ascending' }))}
+                />
+                <Button disabled={!signingSort} onClick={() => signingSort && toggleSigningSort(signingSort.column)}>
+                  {signingSort?.direction === 'descending' ? '降序' : '升序'}
+                </Button>
+              </div>
             </div>
-          ) : null}
+          ) : (
+            <div className="settings-table-toolbar">
+              <div className="settings-table-toolbar__filters">
+                <SearchField ariaLabel={`搜索${recordActionLabel(activePanel)}`} placeholder={`搜索${recordActionLabel(activePanel)}`} value={tableQuery} onValueChange={setTableQuery} />
+                {activePanel === 'warehouses' ? (
+                  <ChoiceSelectControl
+                    ariaLabel="筛选客户"
+                    label="客户"
+                    options={bootstrap.masterData.customers.map((customer) => ({ value: customer.id, label: formatCustomerName(customer) }))}
+                    selectedValues={warehouseCustomerFilter ? [warehouseCustomerFilter] : []}
+                    sortOptions={false}
+                    onSelectedValuesChange={(values) => setWarehouseCustomerFilter(values[0] ?? '')}
+                  />
+                ) : null}
+              </div>
+              <div className="settings-table-toolbar__actions">
+                {activePanel !== 'contracts' && canWriteActivePanel ? (
+                  <FolioMasterDataActions disabled={previewReadOnly} resource={activePanel} bootstrap={bootstrap} onBootstrapChange={onBootstrapChange} onToast={onToast} />
+                ) : null}
+                <MasterDataPreferenceControls resource={activePanel} options={preferenceOptions(activePanel, bootstrap.masterData, folioCatalog)} />
+              </div>
+            </div>
+          )}
           {activePanel === 'signingPresets' ? (
             renderSigningPresetCards()
           ) : (
@@ -1501,9 +1694,27 @@ export function SettingsWorkspace({
                 </colgroup>
                 <thead>
                   <tr>
-                    {settingsTableColumns[activePanel].map((column) => (
-                      <th key={column.label}>{column.label}</th>
-                    ))}
+                    {settingsTableColumns[activePanel].map((column) => {
+                      const sorted = tableSort?.column === column.label
+                      const direction = sorted ? tableSort.direction : undefined
+                      return (
+                        <th aria-sort={direction} key={column.label}>
+                          {column.kind === 'actions' ? column.label : (
+                            <button
+                              aria-label={`按${column.label}${direction === 'ascending' ? '降序' : '升序'}排列`}
+                              className="settings-table-sort-button"
+                              type="button"
+                              onClick={() => toggleTableSort(column)}
+                            >
+                              <span>{column.label}</span>
+                              <span aria-hidden="true" className="settings-table-sort-button__indicator">
+                                {direction === 'ascending' ? '↑' : direction === 'descending' ? '↓' : '↕'}
+                              </span>
+                            </button>
+                          )}
+                        </th>
+                      )
+                    })}
                   </tr>
                 </thead>
                 <tbody>
@@ -1520,6 +1731,7 @@ export function SettingsWorkspace({
           <div className="panel-heading">
             <h2>{isEditingCurrentPanel ? '编辑' : '新增'}</h2>
           </div>
+          <fieldset className="settings-readonly-fieldset" disabled={previewReadOnly}>
           <div className="form-grid signing-preset-form">
               <SelectField
                 ariaLabel="素材类型"
@@ -1661,10 +1873,11 @@ export function SettingsWorkspace({
               </div>
               {signingFile ? <p className="muted">已选择：{signingFile.name}</p> : null}
           </div>
+          </fieldset>
           <div className="form-actions form-actions--sticky">
             <Button
               variant="primary"
-              disabled={!signingPresetForm.imageData}
+              disabled={previewReadOnly || !signingPresetForm.imageData}
               onClick={() => void saveSigningPreset()}
             >
               保存签章

@@ -499,15 +499,18 @@ describe('App', () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
     selectChoice(screen.getByRole('combobox', { name: '客户' }), 'customer-tastient')
+    await userEvent.click(screen.getByRole('button', { name: '客户' }))
+    await userEvent.click(screen.getByRole('button', { name: '放弃并继续' }))
     await userEvent.click(screen.getByRole('button', { name: '显示偏好' }))
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('checkbox', { name: '塔斯汀餐饮管理有限公司' }))
     await waitFor(() => expect(hiddenKeys.customers).toEqual(['local:customer-tastient']))
     await userEvent.click(screen.getByRole('button', { name: '完成' }))
+    await userEvent.click(screen.getByRole('button', { name: '制单台' }))
     await userEvent.click(screen.getByRole('combobox', { name: '客户' }))
     expect(await screen.findByRole('option', { name: '塔斯汀（塔斯汀餐饮管理有限公司）' })).toBeInTheDocument()
   })
 
-  it('lets a draft-only user choose preferences for all six resource types', async () => {
+  it('keeps draft-only users focused on a single document toolbar without display preference controls', async () => {
     const base = vi.mocked(fetch).getMockImplementation()!
     const limited = { ...bootstrap, currentUser: { ...bootstrap.currentUser, modulePermissions: {
       mode: 'role-defaults-plus-overrides', role: 'user', locked: false, defaultPermissionKeys: [],
@@ -518,12 +521,10 @@ describe('App', () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
     expect(screen.queryByRole('button', { name: '客户' })).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: '显示偏好' }))
-    const picker = screen.getByRole('combobox', { name: '资料类型' })
-    for (const resource of ['customers', 'serviceCompanies', 'upstreamCompanies', 'products', 'contracts', 'warehouses']) {
-      selectChoice(picker, resource)
-      expect(within(screen.getByRole('dialog', { name: '显示偏好' })).getAllByRole('checkbox').length).toBeGreaterThan(0)
-    }
+    expect(screen.queryByRole('button', { name: '显示偏好' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: '显示全部资料' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: '资料变更通知' })).not.toBeInTheDocument()
+    expect(within(screen.getByRole('group', { name: '制单工具' })).getByRole('button', { name: '制单检查' })).toBeInTheDocument()
   })
 
   it('ignores stale bridge bootstrap handoff and refetches bootstrap', async () => {
@@ -2386,7 +2387,9 @@ describe('App', () => {
 
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('button', { name: '产品' }))
     await userEvent.click(screen.getByRole('checkbox', { name: '显示全部资料' }))
+    await userEvent.click(screen.getByRole('button', { name: '制单台' }))
     await userEvent.click(screen.getByRole('combobox', { name: '产品' }))
     expect(await screen.findByRole('option', { name: '共同资料起酥油（8kg/箱，共同资料）' })).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: '共同资料起酥油（16kg/箱，共同资料）' })).not.toBeInTheDocument()
@@ -2397,8 +2400,9 @@ describe('App', () => {
       '/trada/formdesk/api/folio-bindings/products',
       expect.objectContaining({ method: 'POST', body: JSON.stringify({ folioRecordId: skuB.id, recordVersion: skuB.version }) }),
     )
+    await userEvent.click(screen.getByRole('button', { name: '产品' }))
+    await userEvent.click(screen.getByRole('button', { name: '放弃并继续' }))
     await userEvent.click(screen.getByRole('button', { name: '显示偏好' }))
-    selectChoice(screen.getByRole('combobox', { name: '资料类型' }), 'products')
     expect(within(screen.getByRole('dialog', { name: '显示偏好' })).getByRole('checkbox', { name: '共同资料起酥油 · 8kg/箱' })).not.toBeChecked()
   })
 
@@ -3111,12 +3115,14 @@ describe('App', () => {
   })
 
   it('overlays Folio warehouse catalog fields after bind, including 编号 and 所属集团', async () => {
+    let failCatalog = false
     vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url.endsWith('/api/bootstrap')) {
         return new Response(JSON.stringify(bootstrap), { status: 200 })
       }
       if (url.includes('/api/folio-catalog?resource=warehouses')) {
+        if (failCatalog) return new Response(JSON.stringify({ message: 'QA 网络中断，正在重试。' }), { status: 503 })
         return new Response(JSON.stringify({
           records: [
             {
@@ -3163,6 +3169,13 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: '新建仓库' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '选用 Folio 仓库' })).not.toBeInTheDocument()
     expect(vi.mocked(fetch).mock.calls.some((call) => String(call[0]).includes('/trada/richer'))).toBe(false)
+    failCatalog = true
+    window.dispatchEvent(new Event('focus'))
+    expect(await screen.findByText('QA 网络中断，正在重试。')).toBeInTheDocument()
+    expect(screen.getByText('FL-000061')).toBeInTheDocument()
+    failCatalog = false
+    window.dispatchEvent(new Event('focus'))
+    await waitFor(() => expect(screen.queryByText('QA 网络中断，正在重试。')).not.toBeInTheDocument())
   })
 
   it('opens the warehouse page for non-admin users with their responsible customer selected by default', async () => {

@@ -1,6 +1,7 @@
 import type { BootstrapPayload, DraftFormValues, FolioDocumentSnapshotReference, SignatureLayerState } from '../../shared/types'
 import { createBrowserTransport, requestErrorStatus as browserRequestErrorStatus } from '@trada/shared/browserTransport'
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
+import { previewRequest, previewUserId } from './userPreview'
 
 export const SESSION_EXPIRED_EVENT = 'formdesk:session-expired'
 
@@ -71,7 +72,10 @@ export function apiUrl(url: string): string {
 }
 
 export async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  return browserTransport.requestJson<T>(url, init)
+  const identity = previewUserId()
+  const payload = await browserTransport.requestJson<T>(url, previewRequest(url, init))
+  if (identity !== previewUserId()) throw new DOMException('用户视角已切换', 'AbortError')
+  return payload
 }
 
 export async function revokePassAuthSession(): Promise<void> {
@@ -172,6 +176,7 @@ export function clearCachedBootstrap() {
 }
 
 export async function fetchBootstrapWithCache(): Promise<BootstrapPayload> {
+  if (previewUserId()) return requestJson<BootstrapPayload>('/api/bootstrap')
   const cached = readCachedBootstrap()
   const response = await fetch(apiUrl('/api/bootstrap'), {
     credentials: 'include',
@@ -234,6 +239,7 @@ async function prepareDocumentPdfDownload({
   side,
   signatureLayers,
 }: DocumentPdfDownloadRequest): Promise<PreparedDocumentPdfDownload> {
+  if (previewUserId()) throw new Error('当前为只读预览，请退出预览后导出。')
   const response = await fetch(apiUrl(`/api/document-export/pdf/${side}`), {
     method: 'POST',
     credentials: 'include',

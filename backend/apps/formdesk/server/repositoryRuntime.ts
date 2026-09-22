@@ -1407,6 +1407,136 @@ setUserMasterDataPreferenceVisibility(
     return this.listUserMasterDataPreferenceHiddenKeys(userId)
   }
 
+masterDataPreferenceLabel(resource: MasterDataResourceName, record: MasterDataSet[MasterDataResourceName][number]): string {
+    if (resource === 'contracts' && 'contractNumber' in record) {
+      return record.contractNumber || '未命名资料'
+    }
+    if (resource === 'products' && 'officialName' in record) {
+      return [record.aliasName || record.officialName, record.specification].filter(Boolean).join(' · ') || '未命名资料'
+    }
+    if (resource === 'warehouses' && 'warehouseName' in record) {
+      return record.warehouseName || record.destinationName || '未命名资料'
+    }
+    if ('name' in record) {
+      return record.name || '未命名资料'
+    }
+    return '未命名资料'
+  }
+
+listUserMasterDataPreferenceOptions(
+    userId: string,
+  ): Record<MasterDataResourceName, Array<{ keys: string[]; label: string }>> {
+    const user = this.getUserById(userId)
+    if (!user) {
+      throw new HttpError(404, '账号不存在')
+    }
+
+    return Object.fromEntries(masterDataPreferenceResources.map((resource) => {
+      const options = this.listRecords(resource, user).map((record) => {
+        const binding = resource === 'contracts'
+          ? undefined
+          : this.getFolioBindingMetadata(resource, record.id)
+        return {
+          keys: [
+            `local:${record.id}`,
+            ...(binding?.status === 'active' ? [`folio:${binding.folioRecordId}`] : []),
+          ],
+          label: this.masterDataPreferenceLabel(resource, record),
+        }
+      })
+      return [resource, options]
+    })) as Record<MasterDataResourceName, Array<{ keys: string[]; label: string }>>
+  }
+
+setUsersMasterDataPreferenceVisibility(
+    userIds: string[],
+    resource: MasterDataResourceName,
+    keys: string[],
+    visible: boolean,
+    actor: PermissionAuditActor,
+    eligibleAccounts?: AssignableUserAccount[],
+    allowedPreferenceKeysByUser?: Record<string, string[]>,
+  ): string[] {
+    if (!masterDataPreferenceResources.includes(resource)) {
+      throw new HttpError(400, '不支持的资料类型')
+    }
+
+    const normalizedUserIds = [...new Set(userIds.map((userId) => userId.trim()).filter(Boolean))]
+    const normalizedKeys = [...new Set(keys.map((key) => key.trim()).filter(Boolean))]
+    if (normalizedUserIds.length === 0 || normalizedUserIds.length > 100) {
+      throw new HttpError(400, '请选择 1 至 100 个用户')
+    }
+    if (normalizedKeys.length === 0 || normalizedKeys.length > 500) {
+      throw new HttpError(400, '请选择 1 至 500 个资料项')
+    }
+
+    const normalizedActor = this.normalizedPermissionActor(actor)
+    this.db.exec('begin immediate')
+    try {
+      const assignableUserIds = new Set(this.listAssignableUsers(eligibleAccounts).map((user) => user.id))
+      normalizedUserIds.forEach((userId) => {
+        if (!assignableUserIds.has(userId)) {
+          throw new HttpError(400, '只能修改当前已开通 FormDesk 的普通用户')
+        }
+        const allowedKeys = new Set(
+          allowedPreferenceKeysByUser?.[userId] ??
+          this.listUserMasterDataPreferenceOptions(userId)[resource].flatMap((option) => option.keys),
+        )
+        if (normalizedKeys.some((key) => !allowedKeys.has(key))) {
+          throw new HttpError(403, '所选资料不在某个目标用户的可用范围内')
+        }
+      })
+      const insertHidden = this.db.prepare(
+        `insert into user_master_data_preferences(user_id, resource_type, record_key, created_at, updated_at)
+         values(?, ?, ?, ?, ?)
+         on conflict(user_id, resource_type, record_key) do update set updated_at = excluded.updated_at`,
+      )
+      const deleteHidden = this.db.prepare(
+        `delete from user_master_data_preferences
+         where user_id = ? and resource_type = ? and record_key = ?`,
+      )
+      const insertAudit = this.db.prepare(
+        `insert into master_data_preference_audit_logs(
+           id, actor_auth_user_id, actor_username, actor_display_name,
+           target_user_id, target_auth_user_id, resource_type, preference_keys, visible,
+           old_hidden_keys, new_hidden_keys, created_at
+         ) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      normalizedUserIds.forEach((userId) => {
+        const target = this.db.prepare('select auth_user_id as authUserId from users where id = ?')
+          .get(userId) as { authUserId: string | null } | undefined
+        const oldHiddenKeys = this.listUserMasterDataPreferenceHiddenKeys(userId)[resource]
+        const timestamp = nowIso()
+        normalizedKeys.forEach((key) => {
+          if (visible) deleteHidden.run(userId, resource, key)
+          else insertHidden.run(userId, resource, key, timestamp, timestamp)
+        })
+        const newHiddenKeys = this.listUserMasterDataPreferenceHiddenKeys(userId)[resource]
+        insertAudit.run(
+          createId('MDPA'),
+          normalizedActor.actorAuthUserId,
+          normalizedActor.actorUsername,
+          normalizedActor.actorDisplayName,
+          userId,
+          target?.authUserId ?? '',
+          resource,
+          JSON.stringify(normalizedKeys),
+          visible ? 1 : 0,
+          JSON.stringify(oldHiddenKeys),
+          JSON.stringify(newHiddenKeys),
+          timestamp,
+        )
+      })
+      this.db.exec('commit')
+    } catch (error) {
+      this.db.exec('rollback')
+      throw error
+    }
+
+    this.bumpDataVersion()
+    return normalizedUserIds
+  }
+
 updateCustomerSettings(id: string, input: CustomerSettingsInput, user?: UserRecord): CustomerRecord {
     this.assertExistingRecordAccess('customers', id, user)
     if (typeof input.pickupServiceCompanyId !== 'string' || typeof input.deliveryServiceCompanyId !== 'string') {
