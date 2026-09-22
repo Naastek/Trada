@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 
-export const backendApps = ['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio']
+export const backendApps = ['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck']
 export const hash = (bytes) => createHash('sha256').update(bytes).digest('hex')
 const json = (file) => JSON.parse(readFileSync(file, 'utf8'))
 const command = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }).trim()
@@ -67,6 +67,8 @@ function safeConfig(app, config) {
     if (!config.envFile || !config.project || !config.imageName || config.sqlitePath) throw new Error('Invalid compose backend configuration')
     if (app === 'stoka' && (!config.staticParent || config.storageDir || config.backupDir)) throw new Error('Invalid Stoka runtime configuration')
     if (app === 'richer' && (config.staticParent || !config.storageDir || !config.backupDir)) throw new Error('Invalid Richer runtime configuration')
+  } else if (app === 'buttercheck') {
+    if (config.envFile || config.project || config.staticParent || config.imageName || config.sqlitePath || config.storageDir || config.backupDir) throw new Error('Invalid stateless systemd backend configuration')
   } else {
     if (config.project || config.staticParent || config.imageName || config.backupDir || !config.sqlitePath || !config.storageDir) throw new Error('Invalid systemd backend configuration')
     if (app === 'calculator' ? config.envFile : !config.envFile) throw new Error('Invalid systemd env configuration')
@@ -86,6 +88,21 @@ function assertDirective(contents, directive) {
 }
 
 function assertSystemdConfig(contents, app, config) {
+  if (app === 'buttercheck') {
+    assertDirective(contents, 'Environment=NODE_ENV=production')
+    assertDirective(contents, 'Environment=HOST=127.0.0.1')
+    assertDirective(contents, 'Environment=PORT=8798')
+    assertDirective(contents, 'Environment=PLATFORM_AUTH_MODE=required')
+    assertDirective(contents, 'Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176')
+    assertDirective(contents, 'Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session')
+    assertDirective(contents, 'Environment=BUTTERCHECK_MAX_MEMORY_MIB=256')
+    assertDirective(contents, 'ReadWritePaths=/tmp')
+    assertDirective(contents, 'MemoryMax=1024M')
+    assertDirective(contents, 'MemorySwapMax=0')
+    assertDirective(contents, 'LimitCORE=0')
+    if (/^EnvironmentFile=|^Environment="SQLITE_PATH=/m.test(contents)) throw new Error('Backend systemd configuration does not match the recorded controller configuration')
+    return
+  }
   assertDirective(contents, `Environment="SQLITE_PATH=${systemdEscape(config.sqlitePath)}"`)
   if (app === 'calculator') {
     if (/^EnvironmentFile=/m.test(contents)) throw new Error('Backend systemd configuration does not match the recorded controller configuration')
@@ -125,7 +142,7 @@ export function captureBackend(root, app, commit, config, run = command) {
     const configuration = run('sudo', [...args, 'config', '--format', 'json'])
     return { kind: 'compose', root, commit, config, envHash, image: inspected.Image, composeHash: hash(configuration) }
   }
-  const service = app === 'folio' ? 'trada-folio' : app
+  const service = app === 'folio' ? 'trada-folio' : app === 'buttercheck' ? 'trada-buttercheck' : app
   const unit = path.join(config.unitDir, `${service}.service`)
   if (!lstatSync(unit).isFile() || realpathSync(unit) !== unit) throw new Error('Backend unit must be a real regular file')
   const unitContents = readFileSync(unit, 'utf8')

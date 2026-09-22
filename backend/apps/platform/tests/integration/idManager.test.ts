@@ -96,6 +96,7 @@ describe('PassAuth account administration API', () => {
           { accountId: operator.id, moduleKey: 'richer', enabled: false },
           { accountId: operator.id, moduleKey: 'calculator', enabled: false },
           { accountId: operator.id, moduleKey: 'folio', enabled: false },
+          { accountId: operator.id, moduleKey: 'buttercheck', enabled: false },
         ],
       }),
       expect.objectContaining({
@@ -271,6 +272,7 @@ describe('PassAuth account administration API', () => {
           expect.objectContaining({ moduleKey: 'richer', enabled: false }),
           expect.objectContaining({ moduleKey: 'calculator', enabled: false }),
           expect.objectContaining({ moduleKey: 'folio', enabled: false }),
+          expect.objectContaining({ moduleKey: 'buttercheck', enabled: false }),
         ],
       }),
     )
@@ -1621,6 +1623,14 @@ describe('PassAuth account administration API', () => {
         canOpen: false,
         blockingReason: 'Folio 共享访问开关未打开',
       },
+      buttercheck: {
+        moduleKey: 'buttercheck',
+        grantEnabled: false,
+        profileLinked: true,
+        localStatus: 'active',
+        canOpen: false,
+        blockingReason: '为了黄油！ 共享访问开关未打开',
+      },
     })
   })
 
@@ -1838,6 +1848,14 @@ describe('PassAuth account administration API', () => {
         localStatus: 'active',
         canOpen: false,
         blockingReason: 'Folio 共享访问开关未打开',
+      },
+      buttercheck: {
+        moduleKey: 'buttercheck',
+        grantEnabled: false,
+        profileLinked: true,
+        localStatus: 'active',
+        canOpen: false,
+        blockingReason: '为了黄油！ 共享访问开关未打开',
       },
     })
   })

@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 const controller = fileURLToPath(new URL('./deploy-frontend-remote.sh', import.meta.url))
 const artifacts = fileURLToPath(new URL('./frontend-release-artifacts.mjs', import.meta.url))
 const planner = fileURLToPath(new URL('./frontend-release-plan.mjs', import.meta.url))
-const frontendApps = ['passauth', 'formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator']
+const frontendApps = ['passauth', 'formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck']
 const runtimeCommit = 'a'.repeat(40)
 
 function sourceInventory(commit, files, nginxHash) {
@@ -98,7 +98,7 @@ cp -a "$source/." "$destination/"
   await executable(path.join(bin, 'npm'), `#!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "$*" >> "$TRADA_TEST_NPM_LOG"
-for app in passauth formdesk stoka seal expenses richer calculator; do
+for app in passauth formdesk stoka seal expenses richer calculator folio buttercheck; do
   workspace="$app"
   [[ "$app" != passauth ]] || workspace=platform
   if [[ "$*" == *"./frontend/apps/$workspace"* && "$*" == *build:workspace* ]]; then
@@ -131,6 +131,8 @@ case "$app" in
   expenses) root="$TRADA_TEST_EXPENSES_ROOT" ;;
   richer) root="$TRADA_TEST_RICHER_ROOT" ;;
   calculator) root="$TRADA_TEST_CALCULATOR_ROOT" ;;
+  folio) root="$TRADA_TEST_FOLIO_ROOT" ;;
+  buttercheck) root="$TRADA_TEST_BUTTERCHECK_ROOT" ;;
   *) exit 93 ;;
 esac
 if [[ -n "${'$'}{TRADA_TEST_BAD_PUBLIC_AFTER:-}" && -e "${'$'}{TRADA_TEST_BAD_PUBLIC_AFTER}" ]]; then
@@ -231,7 +233,8 @@ try_frontend_release
     expenses_web_root: webRoots.expenses,
     richer_web_root: webRoots.richer,
     calculator_web_root: webRoots.calculator,
-    folio_web_root: path.join(root, 'www', 'folio'),
+    folio_web_root: webRoots.folio,
+    buttercheck_web_root: webRoots.buttercheck,
     TRADA_TEST_PASSAUTH_ROOT: webRoots.passauth,
     TRADA_TEST_FORMDESK_ROOT: webRoots.formdesk,
     TRADA_TEST_STOKA_ROOT: webRoots.stoka,
@@ -239,6 +242,8 @@ try_frontend_release
     TRADA_TEST_EXPENSES_ROOT: webRoots.expenses,
     TRADA_TEST_RICHER_ROOT: webRoots.richer,
     TRADA_TEST_CALCULATOR_ROOT: webRoots.calculator,
+    TRADA_TEST_FOLIO_ROOT: webRoots.folio,
+    TRADA_TEST_BUTTERCHECK_ROOT: webRoots.buttercheck,
   }
   return { architectureMarker, backendCurrent, badPublicAfter, deployRoot, environment, events, nginxHash, npmLog, previous, releaseRoot, rollbackRoot, root, webRoots }
 }
@@ -505,7 +510,7 @@ test('a multi-App release builds once per selected App, swaps the batch, and wri
   }
 })
 
-test('a shared UI source release rebuilds all seven App surfaces while leaving the independent selector alone', async () => {
+test('a shared UI source release rebuilds all nine App surfaces while leaving the independent selector alone', async () => {
   const fixture = await createFixture({ sharedUi: true })
   try {
     const result = runFixture(fixture)
@@ -517,7 +522,7 @@ test('a shared UI source release rebuilds all seven App surfaces while leaving t
     const npmCalls = (await readFile(fixture.npmLog, 'utf8')).trim().split('\n')
     assert.equal(npmCalls.filter((line) => line.startsWith('ci --include=dev --include-workspace-root=false --prefer-offline')).length, 1)
     assert.equal(npmCalls.filter((line) => line.includes('./trada/design-system') && line.includes('build')).length, 1)
-    assert.deepEqual(npmCalls.filter((line) => line.includes('build:workspace')).map((line) => line.match(/\.\/frontend\/apps\/([^ ]+)/)?.[1]).sort(), ['platform', 'formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator'].sort())
+    assert.deepEqual(npmCalls.filter((line) => line.includes('build:workspace')).map((line) => line.match(/\.\/frontend\/apps\/([^ ]+)/)?.[1]).sort(), frontendApps.map((app) => app === 'passauth' ? 'platform' : app).sort())
     const httpChecks = await readFile(fixture.events, 'utf8')
     for (const app of frontendApps) {
       const path = app === 'passauth' ? '/trada/passauth/api/passauth/accounts' : app === 'stoka' ? '/trada/stoka/api/me' : app === 'expenses' ? '/trada/expenses/api/rules/state' : `/trada/${app}/api/bootstrap`

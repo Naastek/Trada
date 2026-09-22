@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { BookOpen, FileText, Search } from 'lucide-react'
+import { BookOpen, FileText } from 'lucide-react'
+import { SearchField } from '@trada/ui/form'
 import { EmptyState } from '@trada/ui/states'
 import { Button, Modal, ModalActions, Panel } from '../../components/Primitives'
 
@@ -500,16 +501,13 @@ function StokaOperationGuideModal({ open, onClose }: { open: boolean; onClose: (
   return (
     <Modal className="stoka-guide-modal" open={open} onClose={onClose} title="Stoka 操作指南" titleIcon={<FileText aria-hidden="true" size={18} />}>
       <div className="stoka-guide-toolbar">
-        <label className="stoka-guide-search">
-          <Search aria-hidden="true" size={15} />
-          <input
-            aria-label="搜索操作指南"
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="搜索页面、计算、备选产品、弹窗、权限"
-          />
-        </label>
+        <SearchField
+          ariaLabel="搜索操作指南"
+          className="stoka-guide-search"
+          placeholder="搜索页面、计算、备选产品、弹窗、权限"
+          value={query}
+          onValueChange={setQuery}
+        />
         <span>更新日期：{GUIDE_UPDATED_AT}</span>
       </div>
       <div className="stoka-guide-shell">

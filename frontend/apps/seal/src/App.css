@@ -93,33 +93,6 @@ button {
   gap: 6px;
 }
 
-.nav-item {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 36px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: color-mix(in srgb, var(--color-sidebar-text) 78%, transparent);
-  text-align: left;
-}
-
-.nav-item:disabled {
-  cursor: not-allowed;
-  background: color-mix(in srgb, var(--color-sidebar-text) 3%, transparent);
-  color: color-mix(in srgb, var(--color-sidebar-text) 28%, transparent);
-  opacity: 1;
-}
-
-.nav-item:disabled:hover,
-.nav-item:disabled:focus-visible {
-  background: color-mix(in srgb, var(--color-sidebar-text) 3%, transparent);
-  color: color-mix(in srgb, var(--color-sidebar-text) 28%, transparent);
-}
-
 .mobile-menu__item:disabled {
   cursor: not-allowed;
   filter: grayscale(1);

@@ -5,7 +5,7 @@ import { Pencil, Trash2 } from "lucide-react"
 import { Button } from "@trada/ui/controls"
 import { Page, useConfirmDialog } from "@trada/ui/surfaces"
 import { Checkbox, CheckboxField } from "@trada/ui/checkbox"
-import { Field as TextField, FileInput, SearchField, SelectField } from "@trada/ui/form"
+import { Field as TextField, FileInput, FilterGrid, SearchField, SelectField } from "@trada/ui/form"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
 import { TableEmptyState } from "@trada/ui/table"
 import type { ToastTone } from "@trada/ui/toast"
@@ -792,7 +792,7 @@ export function SettingsWorkspace({
 
   function renderMasterDataFields(disabled = previewReadOnly) {
     return (
-      <div className="form-grid settings-inline-grid">
+      <div className="settings-inline-grid"><FilterGrid>
         <SelectField
           ariaLabel="绑定客户"
           emptyLabel="请选择"
@@ -807,7 +807,7 @@ export function SettingsWorkspace({
         <SelectField ariaLabel="合同类型" disabled={disabled} label="合同类型" options={[{ value: 'upstream', label: '上游采购' }, { value: 'downstream', label: '下游销售' }, { value: 'general', label: '通用' }]} sortOptions={false} value={contractForm.contractType} onChange={(value) => setContractForm((current) => ({ ...current, contractType: value as CreateRecordInputMap['contracts']['contractType'] }))} />
         <TextField disabled={disabled} label="添加日期" type="date" value={contractForm.addedDate} onChange={(value) => setContractForm((current) => ({ ...current, addedDate: value }))} />
         <TextField disabled={disabled} label="说明" value={contractForm.description} onChange={(value) => setContractForm((current) => ({ ...current, description: value }))} />
-      </div>
+      </FilterGrid></div>
     )
   }
 
@@ -1196,16 +1196,16 @@ export function SettingsWorkspace({
           <section aria-label={`编辑${recordActionLabel(resource)} ${label}`} className="settings-inline-editor" role="region">
             <fieldset className="settings-readonly-fieldset" disabled={previewReadOnly}>
             {resource === 'customers' ? (
-              <div className="form-grid settings-inline-grid">
+              <div className="settings-inline-grid"><FilterGrid>
                 <SelectField ariaLabel="默认提货抬头" emptyLabel="不指定" label="默认提货抬头" options={bootstrap.masterData.serviceCompanies.map((company) => ({ value: company.id, label: company.shortName || company.name }))} sortOptions={false} value={customerForm.pickupServiceCompanyId ?? ''} onChange={(value) => setCustomerForm((current) => ({ ...current, pickupServiceCompanyId: value }))} />
                 <SelectField ariaLabel="默认送货抬头" emptyLabel="不指定" label="默认送货抬头" options={bootstrap.masterData.serviceCompanies.map((company) => ({ value: company.id, label: company.shortName || company.name }))} sortOptions={false} value={customerForm.deliveryServiceCompanyId ?? ''} onChange={(value) => setCustomerForm((current) => ({ ...current, deliveryServiceCompanyId: value }))} />
-              </div>
+              </FilterGrid></div>
             ) : resource === 'products' ? (
-              <div className="form-grid settings-inline-grid">
+              <div className="settings-inline-grid"><FilterGrid>
                 <TextField label="内部别称" value={productForm.aliasName} onChange={(value) => setProductForm((current) => ({ ...current, aliasName: value }))} />
                 <TextField label="制单单位" value={productForm.unit} onChange={(value) => setProductForm((current) => ({ ...current, unit: value }))} />
                 <CheckboxField checked={productForm.requiresContract} label="该产品有合同，制单时必须填写" onCheckedChange={(requiresContract) => setProductForm((current) => ({ ...current, requiresContract }))} />
-              </div>
+              </FilterGrid></div>
             ) : resource === 'warehouses' ? (
               <SelectField ariaLabel="服务客户" emptyLabel="请选择" label="服务客户" options={bootstrap.masterData.customers.map((customer) => ({ value: customer.id, label: formatCustomerName(customer) }))} sortOptions={false} value={warehouseForm.customerId} onChange={(value) => setWarehouseForm((current) => ({ ...current, customerId: value }))} />
             ) : renderMasterDataFields()}
@@ -1732,7 +1732,7 @@ export function SettingsWorkspace({
             <h2>{isEditingCurrentPanel ? '编辑' : '新增'}</h2>
           </div>
           <fieldset className="settings-readonly-fieldset" disabled={previewReadOnly}>
-          <div className="form-grid signing-preset-form">
+          <div className="signing-preset-form"><FilterGrid>
               <SelectField
                 ariaLabel="素材类型"
                 label="素材类型"
@@ -1872,7 +1872,7 @@ export function SettingsWorkspace({
                 ))}
               </div>
               {signingFile ? <p className="muted">已选择：{signingFile.name}</p> : null}
-          </div>
+          </FilterGrid></div>
           </fieldset>
           <div className="form-actions form-actions--sticky">
             <Button

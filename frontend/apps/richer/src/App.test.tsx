@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ToastProvider } from '@trada/ui/toast'
+import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import App from './App'
 import { analysisResultsAreCurrent } from './analysisState'
 import { RICHER_TOAST_EVENT } from './toast'
@@ -254,6 +255,15 @@ describe('Richer management accounting workspace', () => {
     expect(window.location.search).toContain('tab=overview')
     expect(window.location.search).not.toContain('inputDraftId')
     expect(fetch.mock.calls.some(([url, init]) => String(url).endsWith('/submit') && init?.method === 'POST')).toBe(false)
+  })
+
+  it('renders a failed draft-resume notice inside the master-data workspace page', async () => {
+    window.history.replaceState({}, '', '/trada/richer/?view=masterData&subview=customerGroups&inputDraftId=missing-draft')
+    mockApi({ [`GET ${API}/input-drafts/missing-draft`]: () => json({ message: '草稿读取失败' }, 500) })
+    render(<App />)
+
+    const notice = await screen.findByText('草稿读取失败')
+    expect(notice.closest('.trada-workspace-tabs-page')).not.toBeNull()
   })
 
   it('opens both map panes immediately and keeps the same navigation node through group, portfolio and deal selection', async () => {
@@ -873,6 +883,7 @@ describe('Richer management accounting workspace', () => {
     mockApi()
     render(<App />)
     expect(await screen.findByRole('heading', { name: '全局台账', level: 2 })).toBeInTheDocument()
+    expect(screen.getByRole('toolbar', { name: '全局台账分类切换' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '对账' })).toHaveAttribute('aria-selected', 'true')
     expect(window.location.search).toContain('view=globalLedger')
     expect(window.location.search).toContain('subview=reconciliation')
@@ -1075,6 +1086,7 @@ describe('Richer management accounting workspace', () => {
     })
     render(<App />); await screen.findByText('预估经营毛利')
     fireEvent.click(screen.getByRole('button', { name: '资料中心' })); fireEvent.click(screen.getByRole('tab', { name: /往来单位/ }))
+    expect(screen.getByRole('toolbar', { name: '基础资料分类切换' })).toBeInTheDocument()
     expect(window.location.search).toContain('view=masterData'); expect(window.location.search).toContain('subview=parties')
     fireEvent.click(within(screen.getByRole('row', { name: /上海供应商/ })).getByRole('button', { name: '编辑业务资料' }))
     const dialog = await screen.findByRole('dialog', { name: '编辑 Richer 往来单位业务资料' }); fireEvent.click(within(dialog).getByRole('button', { name: '保存业务资料' }))
@@ -1258,6 +1270,9 @@ describe('Richer management accounting workspace', () => {
     const drawer = screen.getByRole('navigation', { name: '手机导航' }); expect(drawer).toHaveClass('mobile-menu')
     const content = drawer.querySelector('.richer-mobile-menu-content'); expect(content).not.toBeNull(); expect(content?.querySelector('nav')).toBeNull()
     expect(content?.querySelector('.richer-mobile-menu__nav')).not.toBeNull(); expect(content?.textContent).toContain('经营分析'); expect(content?.textContent).toContain('经营看板'); expect(content?.textContent).toContain('业务中心'); expect(content?.textContent).toContain('业务地图'); expect(content?.textContent).toContain('全局台账'); expect(content?.textContent).toContain('资料与治理'); expect(content?.textContent).toContain('林可'); expect(screen.getByRole('button', { name: '退出登录' })).toBeInTheDocument()
+    const appSwitchLinks = within(drawer).getAllByRole('link')
+    expect(appSwitchLinks.map((link) => link.getAttribute('href'))).toEqual(appSwitchOptionsFor('richer').map((option) => option.href))
+    for (const option of appSwitchOptionsFor('richer')) expect(within(drawer).getByRole('link', { name: `${option.label} ${option.description}` })).toBeInTheDocument()
   })
   it('keeps backend write failures visible instead of reporting success', async () => {
     const fetch = mockApi({ [`PATCH ${API}/parties/p-s/business-settings`]: new Response(JSON.stringify({ message: '业务资料版本已更新，请刷新后重试' }), { status: 409, headers: { 'content-type': 'application/json' } }) })
@@ -1560,6 +1575,8 @@ describe('Richer management accounting workspace', () => {
 
     expect(await screen.findByText('订单识别结果 · 3 个可填字段')).toBeInTheDocument()
     const referenceResult = screen.getByLabelText('识别结果：订单参考号')
+    expect(referenceResult.tagName).toBe('OUTPUT')
+    expect(screen.queryByRole('textbox', { name: '识别结果：订单参考号' })).not.toBeInTheDocument()
     fireEvent.click(within(referenceResult.closest('.richer-ai-recognition__evidence-item') as HTMLElement).getByRole('button', { name: '填入此字段' }))
     expect(screen.getByLabelText('业务参考号')).toHaveValue('CUS-ORDER-001')
     fireEvent.click(screen.getByRole('button', { name: '全部填入' }))

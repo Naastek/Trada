@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useId, useRef, useState } from 'react'
 import { Maximize2 } from 'lucide-react'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, IconButton } from '@trada/ui/controls'
+import { DateInput } from '@trada/ui/form'
 import { useDialogFocusLifecycle } from '@trada/ui/surfaces'
 import { normalizeBatchText } from '@trada/formdesk-domain/intake'
 
@@ -130,6 +131,60 @@ function renderStaticValue(value: string, className = 'paper-value-text') {
   )
 }
 
+function isPreviewDateValue(value: string) {
+  const normalized = value.trim()
+  if (!normalized) return true
+  const match = normalized.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (!match) return false
+  const year = Number(match[1])
+  const month = Number(match[2]) - 1
+  const day = Number(match[3])
+  const date = new Date(year, month, day)
+  return date.getFullYear() === year && date.getMonth() === month && date.getDate() === day
+}
+
+function InlineDateEditor({
+  field,
+  label,
+  slot,
+  value,
+  onActivateField,
+  onChangeField,
+}: Pick<EditableValueProps, 'field' | 'label' | 'slot' | 'onActivateField' | 'onChangeField'> & { value: string }) {
+  const [draftValue, setDraftValue] = useState(value)
+
+  useEffect(() => {
+    setDraftValue(value)
+  }, [value])
+
+  function updateDraft(value: string) {
+    setDraftValue(value)
+    if (isPreviewDateValue(value)) {
+      void onChangeField(field, value, slot)
+    }
+  }
+
+  function commitDraft(value: string) {
+    if (isPreviewDateValue(value)) {
+      void onChangeField(field, value, slot, 'commit')
+    }
+    onActivateField(null)
+  }
+
+  return (
+    <span onClick={(event) => event.stopPropagation()}>
+      <DateInput
+        ariaLabel={`快速填写-${label}`}
+        autoFocus
+        className="paper-field-input"
+        value={draftValue}
+        onChange={updateDraft}
+        onCommit={commitDraft}
+      />
+    </span>
+  )
+}
+
 function EditablePreviewValue({
   displayValue,
   editableField,
@@ -155,20 +210,13 @@ function EditablePreviewValue({
   if (isEditing) {
     if (editor === 'date') {
       return (
-        <input
-          aria-label={`快速填写-${label}`}
-          autoFocus
-          className="paper-field-input"
-          type="date"
+        <InlineDateEditor
+          field={field}
+          label={label}
+          slot={slot}
           value={resolvedEditorValue}
-          onBlur={(event) => {
-            void onChangeField(field, event.currentTarget.value, slot, 'commit')
-            onActivateField(null)
-          }}
-          onChange={(event) => {
-            void onChangeField(field, event.target.value, slot)
-          }}
-          onClick={(event) => event.stopPropagation()}
+          onActivateField={onActivateField}
+          onChangeField={onChangeField}
         />
       )
     }

@@ -1,10 +1,10 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { ServerCog, ShieldCheck, SlidersHorizontal, UserPlus, X } from "lucide-react"
+import { ServerCog, ShieldCheck, SlidersHorizontal, UserPlus } from "lucide-react"
 import { MODULE_KEYS, type ModuleGrant, type ModuleKey } from "@trada/shared/moduleAccess"
 import { evaluatePassword } from "@trada/shared/passwordPolicy"
 import { replaceSearchParams } from "@trada/shared/navigationState"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
-import { Button, IconButton } from "@trada/ui/controls"
+import { Button } from "@trada/ui/controls"
 import { Checkbox } from "@trada/ui/checkbox"
 import { SearchField, SelectField } from "@trada/ui/form"
 import { HelpTip, Modal, ModalActions, Page, Section, useConfirmDialog } from "@trada/ui/surfaces"
@@ -722,7 +722,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
         onClose={() => setCreateAccountOpen(false)}
       >
         <p className="eyebrow">PassAuth</p>
-        <div className="account-dialog-body create-account-dialog-body">
+        <div className="create-account-dialog-body">
           {createdCredential ? (
             <div className="temporary-password-result create-account-result">
               <SuccessState message={createMessage} />
@@ -1093,46 +1093,14 @@ function AccountDetailPanel({
   const [businessPermissionSaving, setBusinessPermissionSaving] = useState(false)
   const previousAccountIdRef = useRef<string | null>(null)
   const businessSaveHandlerRef = useRef<(() => Promise<boolean>) | null>(null)
-  const accountDialogRef = useRef<HTMLElement | null>(null)
-  const accountDialogOpenerRef = useRef<HTMLElement | null>(null)
   const onCloseRef = useRef(onClose)
   const accountDetailOpen = account !== null
-  const activeAccountId = account?.id ?? null
 
   useEffect(() => {
     onCloseRef.current = () => {
       if (!isSavingShared && !businessPermissionSaving) onClose()
     }
   }, [onClose, isSavingShared, businessPermissionSaving])
-
-  useEffect(() => {
-    if (!activeAccountId || !accountDialogRef.current) return
-    const activeElement = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    if (activeElement && !accountDialogRef.current.contains(activeElement)) {
-      accountDialogOpenerRef.current = activeElement
-    }
-    accountDialogRef.current.querySelector<HTMLButtonElement>('[aria-label="关闭账号详情"]')?.focus()
-  }, [activeAccountId])
-
-  useEffect(() => {
-    if (!accountDetailOpen) return undefined
-
-    const handleEscape = (event: KeyboardEvent) => {
-      const target = event.target instanceof Element ? event.target : null
-      if (event.key !== 'Escape' || event.defaultPrevented || target?.closest('[aria-modal="true"]')) return
-      event.preventDefault()
-      onCloseRef.current()
-    }
-    document.addEventListener('keydown', handleEscape)
-    return () => {
-      document.removeEventListener('keydown', handleEscape)
-      const opener = accountDialogOpenerRef.current
-      accountDialogOpenerRef.current = null
-      if (opener?.isConnected) {
-        opener.focus()
-      }
-    }
-  }, [accountDetailOpen])
 
   useEffect(() => {
     if (!account) {
@@ -1299,25 +1267,17 @@ function AccountDetailPanel({
   }
 
   return (
-    <div className="account-dialog-layer">
-      <aside
-        aria-modal="false"
-        className="account-dialog trada-motion-surface trada-motion-surface--drawer"
-        ref={accountDialogRef}
-        role="dialog"
-        aria-labelledby="account-detail-title"
-      >
-        <div className="detail-header">
-          <div>
-            <p className="eyebrow">账号</p>
-            <h2 id="account-detail-title">
-              账号设置：{activeAccountDisplayName}（{activeAccount.username}）
-            </h2>
-          </div>
-          <IconButton icon={<X aria-hidden="true" size={16} />} label="关闭账号详情" onClick={() => onCloseRef.current()} />
-        </div>
-
-        <div className="account-dialog-body">
+    <Modal
+      className="account-detail-dialog"
+      closeOnBackdrop={!isSavingShared && !businessPermissionSaving}
+      closeOnEscape={!isSavingShared && !businessPermissionSaving}
+      hideCloseButton={isSavingShared || businessPermissionSaving}
+      open={accountDetailOpen}
+      title={`账号设置：${activeAccountDisplayName}（${activeAccount.username}）`}
+      onClose={() => onCloseRef.current()}
+    >
+      <p className="eyebrow">账号</p>
+      <div className="account-detail-dialog-body">
           <section className="detail-section account-overview-section" aria-labelledby="account-summary-title">
             <div className="panel-heading">
               <div className="panel-title-row">
@@ -1452,21 +1412,19 @@ function AccountDetailPanel({
               <ToastMessage value={resetMessage} />
             </section>
           )}
-        </div>
-
-        <footer className="account-dialog-footer account-dialog-footer--sticky">
-          <Button onClick={() => onCloseRef.current()}>
-            关闭
-          </Button>
-          <Button
-            disabled={!canSaveAny}
-            variant="primary"
-            onClick={() => void submitAllChanges()}
-          >
-            确认保存
-          </Button>
-        </footer>
-      </aside>
-    </div>
+      </div>
+      <ModalActions align="end" className="account-detail-dialog-actions">
+        <Button disabled={isSavingShared || businessPermissionSaving} onClick={() => onCloseRef.current()}>
+          关闭
+        </Button>
+        <Button
+          disabled={!canSaveAny}
+          variant="primary"
+          onClick={() => void submitAllChanges()}
+        >
+          确认保存
+        </Button>
+      </ModalActions>
+    </Modal>
   )
 }

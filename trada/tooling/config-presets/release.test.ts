@@ -15,7 +15,11 @@ test('copied selector resolves every typography import and font without another 
     await cp(join(repoRoot, 'frontend/apps/platform/static/styles.css'), join(output, 'styles.css'))
     await copyLauncherTypography(repoRoot, output)
     const css = await readFile(join(output, 'styles.css'), 'utf8')
-    assert.match(css, /@import "\.\/typography.css"/)
+    assert.match(css, /@import "\.\/foundation.css"/)
+    const foundation = await readFile(join(output, 'foundation.css'), 'utf8')
+    assert.equal(foundation, await readFile(join(repoRoot, 'trada/design-system/src/styles/foundation.css'), 'utf8'))
+    assert.match(foundation, /@import "\.\/typography.css"/)
+    assert.match(foundation, /--color-brand: #1c4a3f/)
     assert.doesNotMatch(css, /@trada|packages\/ui|https?:/)
     const typography = await readFile(join(output, 'typography.css'), 'utf8')
     const imports = [...typography.matchAll(/@import "(.+)";/g)]

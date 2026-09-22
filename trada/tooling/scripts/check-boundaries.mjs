@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 const appManifestRelativePath = 'trada/foundation/shared/src/app-manifest.json'
 const appOwnedPackages = [
   { packageName: '@trada/formdesk-domain', root: 'packages/formdesk-domain', role: 'app-domain', consumers: ['frontend/apps/formdesk', 'backend/apps/formdesk'] },
-  { packageName: '@trada/document-text', root: 'packages/document-text', role: 'backend-shared', consumers: ['backend/apps/expenses'] },
+  { packageName: '@trada/document-text', root: 'packages/document-text', role: 'backend-shared', consumers: ['backend/apps/expenses', 'backend/apps/buttercheck'] },
 ]
 const sharedSourceDescriptors = [
   { sourceRoot: 'trada/foundation/contracts/src', role: 'contracts' },

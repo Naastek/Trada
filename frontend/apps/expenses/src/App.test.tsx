@@ -74,7 +74,7 @@ describe('Expenses app', () => {
     expect(await screen.findByRole('button', { name: '规则维护' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '规则维护' }))
     expect(screen.getByRole('group', { name: '规则摘要' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '交通费' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '交通费' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '规则测试' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '变更记录' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'PDF 信息栏设置' })).toBeInTheDocument()
@@ -482,7 +482,7 @@ describe('Expenses app', () => {
   it('surfaces category save validation errors beside the editor form', async () => {
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: '规则维护' }))
-    await screen.findByRole('button', { name: '交通费' })
+    await screen.findByRole('tab', { name: '交通费' })
     fireEvent.click(screen.getByRole('button', { name: '新建分类文件夹' }))
     fireEvent.change(screen.getByLabelText('分类名称'), { target: { value: '测试分类' } })
     fireEvent.click(screen.getByRole('button', { name: '保存规则' }))
@@ -499,7 +499,7 @@ describe('Expenses app', () => {
     expect(screen.getByText('没有符合筛选条件的变更记录。')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '清除筛选' }))
     fireEvent.click(screen.getByRole('button', { name: '交通费' }))
-    expect(screen.getByRole('button', { name: '交通费' })).toHaveClass('rule-category--active')
+    expect(screen.getByRole('tab', { name: '交通费' })).toHaveAttribute('aria-selected', 'true')
   })
 
   it('shows an honest audit error with retry instead of an empty result', async () => {
@@ -522,7 +522,7 @@ describe('Expenses app', () => {
   it('clears an imported file so the same named file can be selected again', async () => {
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: '规则维护' }))
-    await screen.findByRole('button', { name: '交通费' })
+    await screen.findByRole('tab', { name: '交通费' })
     expect(screen.queryByText('导入规则备份')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '备份/导入' }))
     const input = screen.getByLabelText('规则文件') as HTMLInputElement
@@ -548,7 +548,7 @@ describe('Expenses app', () => {
   it('shows automatic downloadable backups without rule sources or restore actions', async () => {
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: '规则维护' }))
-    await screen.findByRole('button', { name: '交通费' })
+    await screen.findByRole('tab', { name: '交通费' })
     expect(screen.queryByText(/制度规则|自定义规则/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /恢复/ })).not.toBeInTheDocument()
 
@@ -606,9 +606,9 @@ describe('Expenses app', () => {
     fireEvent.click(screen.getByRole('button', { name: '使用当前文件重新测试' }))
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([input]) => String(input).includes('/rules/test'))).toHaveLength(2))
     fireEvent.click(await screen.findByRole('button', { name: '调整此分类规则' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: '办公费' })).toHaveClass('rule-category--active'))
+    await waitFor(() => expect(screen.getByRole('tab', { name: '办公费' })).toHaveAttribute('aria-selected', 'true'))
     fireEvent.click(screen.getByRole('button', { name: '新建开票项目' }))
-    fireEvent.change(screen.getByLabelText('开票项目名称 *'), { target: { value: '办公用品' } })
+    fireEvent.change(screen.getByLabelText('开票项目名称'), { target: { value: '办公用品' } })
     fireEvent.change(screen.getByLabelText(/识别关键词/), { target: { value: '办公用品' } })
     fireEvent.click(screen.getByRole('button', { name: '保存开票项目' }))
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([input, init]) => String(input).includes('/rules/item-types') && init?.method === 'PUT')).toBe(true))

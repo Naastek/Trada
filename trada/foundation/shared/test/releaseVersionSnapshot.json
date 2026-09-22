@@ -1,6 +1,7 @@
 {
   "trada": "1.0.0",
   "apps": {
+    "buttercheck": "1.0.0",
     "calculator": "1.0.0",
     "expenses": "1.0.0",
     "folio": "1.0.0",

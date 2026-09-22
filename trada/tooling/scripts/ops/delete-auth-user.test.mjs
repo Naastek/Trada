@@ -6602,7 +6602,7 @@ test('deploy production executes the uploaded controller instead of an inline SS
     await writeFile(keyPath, 'test deploy key\n')
     await writeFile(nginxPath, 'server {}\n')
     await writeFile(path.join(binDir, 'rsync'), '#!/usr/bin/env bash\nexit 0\n')
-    await writeFile(path.join(binDir, 'curl'), '#!/usr/bin/env bash\nprintf "200"\n')
+    await writeFile(path.join(binDir, 'curl'), '#!/usr/bin/env bash\nurl="${!#}"\nif [[ "$url" == */trada/buttercheck/api/bootstrap ]]; then printf "401"; else printf "200"; fi\n')
     await writeFile(
       path.join(binDir, 'ssh'),
       `#!/usr/bin/env bash\nfor arg in "$@"; do printf '%s\\0' "$arg"; done > ${shellSingleQuote(capturePath)}\nprintf 'TRADA_DEPLOY_RESULT full - %s\\n' "$TRADA_TEST_COMMIT"\n`,
@@ -6689,6 +6689,7 @@ test('deploy uses real rsync for special-character paths accepted by the systemd
     "/var/www/Folio O'Hare",
     "/var/lib/Folio O'Hare/folio.sqlite",
   ]
+  const buttercheckWebRoot = "/var/www/ButterCheck O'Hare"
   const activeRemoteValues = [
     ...remoteValues.slice(0, 5),
     ...remoteValues.slice(6, 14),
@@ -6761,7 +6762,7 @@ printf '%s' "$remote_command" > ${shellSingleQuote(remoteRsyncCommandCapturePath
 exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} ${shellSingleQuote(remoteRsyncProtocolCapturePath)} "$remote_command"
 `,
     )
-    await writeFile(path.join(binDir, 'curl'), '#!/usr/bin/env bash\nprintf "200"\n')
+    await writeFile(path.join(binDir, 'curl'), '#!/usr/bin/env bash\nurl="${!#}"\nif [[ "$url" == */trada/buttercheck/api/bootstrap ]]; then printf "401"; else printf "200"; fi\n')
     const committedDeploy = await writeCommittedDeployGitFixture(binDir)
     await Promise.all(['ssh', 'curl'].map((name) => chmod(path.join(binDir, name), 0o755)))
 
@@ -6808,6 +6809,7 @@ exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} $
           TRADA_CALCULATOR_SQLITE_PATH: calculatorValues[1],
           TRADA_FOLIO_WEB_ROOT: folioValues[0],
           TRADA_FOLIO_SQLITE_PATH: folioValues[1],
+          TRADA_BUTTERCHECK_WEB_ROOT: buttercheckWebRoot,
         },
       }),
     })
@@ -6818,7 +6820,7 @@ exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} $
     const remoteCommand = sshArgs.at(-1) ?? ''
     const encodedArgs = remoteCommand.match(/deploy-production-remote\.sh" ([A-Za-z0-9+/= ]+)$/)?.[1].split(' ') ?? []
     const decodedArgs = encodedArgs.map((value) => Buffer.from(value, 'base64').toString('utf8'))
-    assert.equal(decodedArgs.length, 35)
+    assert.equal(decodedArgs.length, 36)
     assert.deepEqual(decodedArgs.slice(0, 16), activeRemoteValues)
     assert.match(decodedArgs[16], /^[a-f0-9]+-[0-9]{8}T[0-9]{6}Z-[0-9]+$/)
     assert.equal(decodedArgs[17], 'https://public.example.invalid')
@@ -6829,6 +6831,7 @@ exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} $
     assert.deepEqual(decodedArgs.slice(31, 33), folioValues)
     assert.equal(decodedArgs[33], committedDeploy.head)
     assert.equal(decodedArgs[34], '/var/www/stoka-static')
+    assert.equal(decodedArgs[35], buttercheckWebRoot)
 
     const rsyncSshArgs = (await readFile(rsyncSshCapturePath)).toString('utf8').split('\0').filter(Boolean)
     assert.deepEqual(rsyncSshArgs.slice(0, 4), ['-i', keyPath, '-p', '2222'])

@@ -61,6 +61,10 @@
       "types": "./src/checkbox.tsx",
       "default": "./src/checkbox.tsx"
     },
+    "./radio": {
+      "types": "./src/radio.tsx",
+      "default": "./src/radio.tsx"
+    },
     "./controls": {
       "types": "./src/controls.tsx",
       "default": "./src/controls.tsx"

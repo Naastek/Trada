@@ -2,7 +2,7 @@
 
 本文登记公共层的边界和验证责任；它不把业务实现上移。设计系统位于 `trada/design-system`，shared、contracts、backend-kit 分别位于 `trada/foundation/shared`、`trada/foundation/contracts`、`trada/foundation/backend-kit`，工具链位于 `trada/tooling/config-presets` 与 `trada/tooling/scripts`。根目录 `scripts/` 只保留面向开发者和 CI 的兼容入口。
 
-业务 App 仍在 `frontend/apps/*` 和 `backend/apps/*`。`packages/formdesk-domain` 是 FormDesk 的领域包，`packages/document-text` 只有 Expenses 一个消费者；两者均不因目录迁移而被认定为公共基础设施。
+业务 App 仍在 `frontend/apps/*` 和 `backend/apps/*`。`packages/formdesk-domain` 是 FormDesk 的领域包；`packages/document-text` 由 Expenses 发票 OCR 和 ButterCheck 即时资料证据两个长期 adapter 使用。两者均不因目录迁移而被认定为公共基础设施。
 
 ## 使用和准入
 
@@ -23,7 +23,7 @@
 | 6 | 公共体验机制 | `trada/design-system/src/sessionGuard.ts`、`trada/design-system/src/toast.tsx`、`trada/design-system/src/states.tsx` 由所有运行中前端接入 | 已共享，位于 `trada/design-system`；会话和业务 API adapter 留 App | `trada/design-system/test/sessionGuard.test.mjs`、`trada/design-system/test/toast.test.mjs`、`trada/design-system/test/states.test.mjs` |
 | 7 | 工程基础与治理 | `trada/tooling/config-presets`、`trada/tooling/scripts/verify-architecture.mjs`、`trada/tooling/scripts/check-boundaries.mjs` | 已共享；App 私有配置和发布范围保留本地 | `trada/tooling/config-presets/config-loading.test.ts`、`trada/tooling/scripts/check-boundaries.test.mjs` |
 | 8 | 文件与附件基础 | `trada/design-system/src/form.tsx` 的 `FileInput`，FormDesk `frontend/apps/formdesk/src/components/SharedFileInput.test.tsx` | UI 输入已共享，位于 `trada/design-system`；验权、存储和对象语义留 App | `trada/design-system/test/form-primitives.test.mjs`、`trada/design-system/test/ui-unification-guards.test.mjs` 与上传 App 回归 |
-| 9 | 文档处理基础 | `packages/document-text/src/index.ts`，Expenses `backend/apps/expenses/server/invoiceRecognition.test.ts` | 单 adapter，保持 App 邻近包；只统一字节、MIME、限额和提取证据，不造第二调用方 | `packages/document-text/src/index.test.ts`、`packages/document-text/src/timeout.test.ts` |
+| 9 | 文档处理基础 | `packages/document-text/src/index.ts`，Expenses `backend/apps/expenses/server/invoiceRecognition.test.ts`，ButterCheck `backend/apps/buttercheck/server/parser.test.ts` | 两个长期 adapter 共享受限字节、MIME、处理限额及原图坐标提取证据；发票分类、资料字段/核对、会话/权限、存储与审计留 App。删除任一 adapter 后须保留该不变量；两个 adapter 都移除时删除本包 | `packages/document-text/src/index.test.ts`、`packages/document-text/src/timeout.test.ts`、`trada/tooling/scripts/check-boundaries.test.mjs` |
 | 10 | 导入导出基础 | Stoka `backend/apps/stoka/server/modules/shared/xlsxImportTransport.ts`、`backend/apps/stoka/server/modules/inspection/supplyDemandExport.ts`，Expenses `backend/apps/expenses/server/invoiceExport.test.ts` | 新规范，传输与结果契约可复用；映射、校验、事务和业务字段留 App | `backend/apps/stoka/server/modules/shared/xlsxImportTransport.test.ts`、`backend/apps/expenses/server/invoiceExport.test.ts` |
 | 11 | 后台任务执行 | Stoka `backend/apps/stoka/server/modules/backup/backupScheduler.ts`、`backend/apps/stoka/server/modules/feishuSync/feishuDailySyncScheduler.ts`；Expenses/Seal 各自集成服务 | App 保持；仅统一任务描述、取消、结果与可观测性契约，不建全局 worker | `backend/apps/stoka/server/modules/feishuSync/feishuDailySyncScheduler.test.ts` |
 | 12 | 请求与缓存管理 | `trada/foundation/shared/src/browserTransport.ts`、Expenses 与 Stoka 各自 API client | 请求基础已共享，位于 `trada/foundation/shared`；缓存键、失效、刷新与重试由 App 决定 | `trada/foundation/shared/test/browserTransport.test.ts` 与调用 App API 测试 |

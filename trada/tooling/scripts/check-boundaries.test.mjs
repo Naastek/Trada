@@ -726,6 +726,7 @@ test('application-owned support packages keep their real consumers after the pub
       }
     }
     await writeFixtureFile(fixtureRoot, 'backend/apps/expenses/server/ocr.ts', "import { recognizeChinesePage } from '@trada/document-text'\n")
+    await writeFixtureFile(fixtureRoot, 'backend/apps/buttercheck/server/evidence.ts', "import { extractDocumentEvidence } from '@trada/document-text'\n")
     await writeFixtureFile(fixtureRoot, 'frontend/apps/formdesk/src/intake.ts', "import { parse } from '@trada/formdesk-domain/intake'\n")
     await writeFixtureFile(fixtureRoot, 'backend/apps/formdesk/server/intake.ts', "import { parse } from '@trada/formdesk-domain/intake'\n")
     const allowed = await evaluateDependencyBoundaries({ repoRoot: fixtureRoot })

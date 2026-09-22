@@ -24,6 +24,7 @@ describe('runtime topology defaults', () => {
       calculator: 8796,
       passauth: 5176,
       folio: 8797,
+      buttercheck: 8798,
     })
     expect(TRADA_PUBLIC_ROOT_PATH).toBe('/trada')
     expect(TRADA_LOGIN_PATH).toBe('/trada/login')
@@ -37,6 +38,7 @@ describe('runtime topology defaults', () => {
       calculator: '/trada/calculator/',
       passauth: '/trada/passauth/',
       folio: '/trada/folio/',
+      buttercheck: '/trada/buttercheck/',
     })
     expect(TRADA_API_BASE_PATHS).toEqual({
       formdesk: '/trada/formdesk/api',
@@ -47,6 +49,7 @@ describe('runtime topology defaults', () => {
       calculator: '/trada/calculator/api',
       passauth: '/trada/passauth/api',
       folio: '/trada/folio/api',
+      buttercheck: '/trada/buttercheck/api',
     })
     expect(defaultViteApiProxyTarget('formdesk')).toBe('http://127.0.0.1:8791')
     expect(defaultViteApiProxyTarget('stoka')).toBe('http://127.0.0.1:3000')
@@ -56,6 +59,7 @@ describe('runtime topology defaults', () => {
     expect(defaultViteApiProxyTarget('calculator')).toBe('http://127.0.0.1:8796')
     expect(defaultViteApiProxyTarget('passauth')).toBe('http://127.0.0.1:5176')
     expect(defaultViteApiProxyTarget('folio')).toBe('http://127.0.0.1:8797')
+    expect(defaultViteApiProxyTarget('buttercheck')).toBe('http://127.0.0.1:8798')
     expect(defaultModuleInternalBaseUrl('formdesk')).toBe('http://127.0.0.1:8791/internal/platform')
     expect(defaultModuleInternalBaseUrl('stoka')).toBe('http://127.0.0.1:3000/internal/platform')
     expect(defaultModuleInternalBaseUrl('seal')).toBe('http://127.0.0.1:8792/internal/platform')

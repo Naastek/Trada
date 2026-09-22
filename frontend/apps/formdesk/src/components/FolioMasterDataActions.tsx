@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Button } from '@trada/ui/controls'
-import { CheckboxField, SelectField, Field as TextField } from '@trada/ui/form'
+import { CheckboxField, FilterGrid, SelectField, Field as TextField } from '@trada/ui/form'
 import { Modal, ModalActions } from '@trada/ui/surfaces'
 import type { ToastTone } from '@trada/ui/toast'
 import { requestErrorMessage, requestJson } from '../api/client'
@@ -318,7 +318,7 @@ export function FolioMasterDataActions({
       </div>
       <Modal open={open} title={`新建${label}`} onClose={close}>
         {loading ? <p role="status">正在加载 Folio 资料…</p> : (
-          <div className="form-grid settings-inline-grid">
+          <div className="settings-inline-grid"><FilterGrid>
             {resource === 'customers' ? (
               <>
                 <TextField required label="集团名称" value={draft.集团名称} onChange={(value) => setDraft((current) => ({ ...current, 集团名称: value }))} />
@@ -374,7 +374,7 @@ export function FolioMasterDataActions({
               </>
             ) : null}
             <SelectField ariaLabel="资料状态" emptyLabel="待确认" label="资料状态" options={selectOptions(RECORD_STATUS)} sortOptions={false} value={draft.资料状态} onChange={(value) => setDraft((current) => ({ ...current, 资料状态: value }))} />
-          </div>
+          </FilterGrid></div>
         )}
         <ModalActions>
           <Button disabled={disabled || saving} onClick={close}>取消</Button>

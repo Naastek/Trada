@@ -64,6 +64,7 @@ function completedDraftDestination(draft: InputDraft, boot: Bootstrap): Complete
 }
 
 const NAV_GROUPS = ["经营分析", "业务中心", "资料与治理"] as const;
+const RICHER_APP_SWITCH_OPTIONS = appSwitchOptionsFor("richer");
 
 type NavGroup = (typeof NAV_GROUPS)[number];
 
@@ -450,11 +451,44 @@ export default function App() {
     if (target.kind === "categories") openWorkflow({ kind: "categoryEdit", category: boot.categories.find(row => row.id === target.id) });
     if (target.kind === "entities") openWorkflow({ kind: "ownEntityEdit", ownEntity: boot.ownEntities.find(row => row.id === target.id) });
   };
+  const usesWorkspaceTabsPage = view === "globalLedger" || view === "masterData";
+  const pageActions = view === "settings" || (view === "business" && (boot.businessPortfoliosSupported || businessMapDealSelected)) ? undefined : (
+    <PageActions>
+      <WorkflowActions view={view} boot={boot} onOpen={openWorkflow} />
+      <Button icon={<RefreshCw size={15} />} onClick={() => void load()}>
+        刷新
+      </Button>
+    </PageActions>
+  );
+  const viewNotices = <>
+    {draftResumeError ? <ErrorState message={draftResumeError} action={<Button onClick={() => { setDraftResumeError(""); setDraftsOpen(true); }}>查看我的草稿</Button>} /> : null}
+    {draftCompletionMessage ? <SuccessState message={draftCompletionMessage} /> : null}
+  </>;
+  const viewContent = <ViewContent
+    boot={boot}
+    view={view}
+    businessLedgerView={businessLedgerView}
+    globalLedgerTab={globalLedgerTab}
+    contractViewMode={contractViewMode}
+    masterDataSection={masterDataSection}
+    onBusinessLedgerViewChange={changeBusinessLedgerView}
+    onGlobalLedgerTabChange={changeGlobalLedgerTab}
+    onContractViewModeChange={changeContractViewMode}
+    onMasterDataSectionChange={changeMasterDataSection}
+    onNavigate={navigateToView}
+    onNavigateToBusinessDeal={navigateToBusinessDeal}
+    onNavigateToGlobalLedger={navigateToGlobalLedger}
+    onBusinessMapDealSelectedChange={setBusinessMapDealSelected}
+    onOpen={openWorkflow}
+    onReload={load}
+    pageActions={usesWorkspaceTabsPage ? pageActions : undefined}
+    pageNotices={usesWorkspaceTabsPage ? viewNotices : undefined}
+  />;
   return (
     <SummaryPreferencesProvider appId="richer" userId={boot.actor.authUserId}>
     <DeleteResolutionProvider boot={boot} onBeforeOpen={closeWorkflow} onInspect={inspectDeletionReference} onRefresh={async () => { const next = await richerApi.bootstrap(); if (next.capabilities.manageMasterData) next.customerTitles = await richerApi.customerTitleReferences(); setBoot(next); return next; }}>
     <AppShell
-      appSwitchOptions={appSwitchOptionsFor("richer")}
+      appSwitchOptions={RICHER_APP_SWITCH_OPTIONS}
       brand={{ title: "Richer", subtitle: "管理会计" }}
       collapsed={collapsed}
       version={getAppReleaseVersion("richer")}
@@ -478,7 +512,22 @@ export default function App() {
         onToggleMenu: () => setMenuOpen((open) => !open),
         menu: (
           <div className="richer-mobile-menu-content">
-            <div className="richer-mobile-menu__nav">{navigationGroups}</div>
+            <div className="richer-mobile-menu__nav">
+              {navigationGroups}
+              {RICHER_APP_SWITCH_OPTIONS.map((option) => (
+                <a
+                  aria-current={option.current ? "page" : undefined}
+                  aria-label={`${option.label} ${option.description}`}
+                  className="mobile-menu__item"
+                  href={option.href}
+                  key={option.key}
+                  onClick={option.current ? (event) => event.preventDefault() : undefined}
+                >
+                  <span>{option.label}</span>
+                  <strong>{option.description}</strong>
+                </a>
+              ))}
+            </div>
             <div className="richer-mobile-menu__footer">
               <div className="richer-mobile-menu__user">
                 <strong>{boot.actor.displayName}</strong>
@@ -509,38 +558,7 @@ export default function App() {
       }
     >
       <FloatingToolbar bare label="资料变更通知"><DeletionNoticeCenter identityKey={boot.actor.authUserId} adapter={deletionNoticeAdapter} /></FloatingToolbar>
-      <Page
-        title={title}
-        action={view === "settings" || (view === "business" && (boot.businessPortfoliosSupported || businessMapDealSelected)) ? undefined : (
-          <PageActions>
-            <WorkflowActions view={view} boot={boot} onOpen={openWorkflow} />
-            <Button icon={<RefreshCw size={15} />} onClick={() => void load()}>
-              刷新
-            </Button>
-          </PageActions>
-        )}
-      >
-        {draftResumeError ? <ErrorState message={draftResumeError} action={<Button onClick={() => { setDraftResumeError(""); setDraftsOpen(true); }}>查看我的草稿</Button>} /> : null}
-        {draftCompletionMessage ? <SuccessState message={draftCompletionMessage} /> : null}
-        <ViewContent
-          boot={boot}
-          view={view}
-          businessLedgerView={businessLedgerView}
-          globalLedgerTab={globalLedgerTab}
-          contractViewMode={contractViewMode}
-          masterDataSection={masterDataSection}
-          onBusinessLedgerViewChange={changeBusinessLedgerView}
-          onGlobalLedgerTabChange={changeGlobalLedgerTab}
-          onContractViewModeChange={changeContractViewMode}
-          onMasterDataSectionChange={changeMasterDataSection}
-          onNavigate={navigateToView}
-          onNavigateToBusinessDeal={navigateToBusinessDeal}
-          onNavigateToGlobalLedger={navigateToGlobalLedger}
-          onBusinessMapDealSelectedChange={setBusinessMapDealSelected}
-          onOpen={openWorkflow}
-          onReload={load}
-        />
-      </Page>
+      {usesWorkspaceTabsPage ? viewContent : <Page title={title} action={pageActions}>{viewNotices}{viewContent}</Page>}
       <InputDraftList open={draftsOpen} boot={boot} onClose={() => setDraftsOpen(false)} onResume={(draft) => {
         try { openWorkflow(selectionFromInputDraft(draft, boot)); setDraftsOpen(false); setDraftResumeError(""); }
         catch (cause) { setDraftResumeError(errorMessage(cause)); }

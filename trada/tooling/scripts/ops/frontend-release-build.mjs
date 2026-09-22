@@ -7,7 +7,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const GiB = 1024 ** 3
-const supportedApps = new Set(['passauth', 'formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio'])
+const supportedApps = new Set(['passauth', 'formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck'])
 
 export function createBuildPlan(manifest, keys) {
   if (!keys.length || new Set(keys).size !== keys.length) throw new Error('Expected unique frontend App keys')

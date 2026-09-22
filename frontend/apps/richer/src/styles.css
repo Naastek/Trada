@@ -72,12 +72,6 @@
 .richer-contract-products__row > button { min-height: 38px; }
 .richer-contract-products__actions { display: flex; justify-content: flex-start; }
 .richer-master-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
-.richer-master-tabs { display: flex; gap: 4px; overflow-x: auto; padding: 3px; border: 1px solid var(--color-divider); border-radius: 8px; background: var(--color-surface-subtle); }
-.richer-master-tabs button { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; gap: 7px; border: 0; border-radius: 6px; background: transparent; color: var(--color-text-secondary); padding: 7px 12px; font: inherit; font-size: 13px; font-weight: 650; white-space: nowrap; cursor: pointer; }
-.richer-master-tabs button:hover { background: var(--color-surface-active); color: var(--color-heading); }
-.richer-master-tabs button:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
-.richer-master-tabs button.is-active { background: var(--color-surface); color: var(--color-heading); box-shadow: var(--shadow-hairline); }
-.richer-master-tabs button span { display: inline-flex; min-width: 22px; justify-content: center; border-radius: 999px; background: var(--color-surface-muted); padding: 2px 6px; color: var(--color-text-secondary); font-size: 11px; }
 .richer-master-actions { min-width: 0; max-width: 100%; display: flex; flex: 1 1 auto; align-items: end; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .richer-master-actions .trada-search-field { flex: 1 1 260px; }
 .richer-master-row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }

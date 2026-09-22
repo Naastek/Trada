@@ -2,7 +2,7 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 
-const businessApps = new Set(['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio'])
+const businessApps = new Set(['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck'])
 
 function tokenize(source) {
   const tokens = []

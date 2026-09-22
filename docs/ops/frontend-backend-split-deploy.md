@@ -15,6 +15,7 @@ frontend/apps/expenses
 frontend/apps/richer
 frontend/apps/calculator
 frontend/apps/folio
+frontend/apps/buttercheck
 trada/design-system
 backend/apps/platform
 backend/apps/formdesk
@@ -24,6 +25,7 @@ backend/apps/expenses
 backend/apps/richer
 backend/apps/calculator
 backend/apps/folio
+backend/apps/buttercheck
 trada/foundation/contracts
 trada/foundation/shared
 ```
@@ -52,6 +54,7 @@ frontend/apps/expenses/dist -> /path/to/trada-web-roots/expenses/
 frontend/apps/richer/dist   -> /path/to/trada-web-roots/richer/
 frontend/apps/calculator/dist -> /path/to/trada-web-roots/calculator/
 frontend/apps/folio/dist -> /path/to/trada-web-roots/folio/
+frontend/apps/buttercheck/dist -> /path/to/trada-web-roots/buttercheck/
 ```
 
 Recommended API services:
@@ -65,6 +68,7 @@ backend/apps/expenses -> Expenses API service
 backend/apps/richer   -> Richer Docker app service
 backend/apps/calculator -> Calculator API service
 backend/apps/folio -> Folio API service
+backend/apps/buttercheck -> ButterCheck API service
 ```
 
 Nginx should serve hashed frontend assets with immutable caching and HTML shells with no-cache headers. API prefixes should continue to route through the existing deployment paths:
@@ -78,6 +82,7 @@ Nginx should serve hashed frontend assets with immutable caching and HTML shells
 /trada/richer/api/*
 /trada/calculator/api/*
 /trada/folio/api/*
+/trada/buttercheck/api/*
 ```
 
 Do not restore root `/api/*` compatibility routes as new deployment defaults.

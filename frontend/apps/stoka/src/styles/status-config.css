@@ -601,26 +601,7 @@ code {
 }
 
 .stoka-guide-search {
-  min-width: min(420px, 100%);
-  min-height: 36px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 10px;
-  border: 1px solid var(--color-border-medium);
-  border-radius: 6px;
-  background: var(--color-surface);
-  color: var(--color-text-muted);
-}
-
-.stoka-guide-search input {
-  width: 100%;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--color-text);
-  font: inherit;
+  width: min(420px, 100%);
 }
 
 .stoka-guide-shell {

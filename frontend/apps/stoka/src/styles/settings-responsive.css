@@ -251,22 +251,4 @@
     flex-basis: 100%;
   }
 
-  .modal-backdrop {
-    padding: 14px;
-  }
-
-  .modal-panel {
-    width: 100%;
-    max-height: calc(100dvh - 28px);
-  }
-
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .modal-backdrop,
-  .modal-panel {
-    animation: none !important;
-    transform: none !important;
-  }
-
 }

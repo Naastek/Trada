@@ -235,6 +235,8 @@ export function DateInput({
   className,
   ariaLabel,
   ariaInvalid,
+  autoFocus = false,
+  onCommit,
 }: {
   value: string
   onChange: (value: string) => void
@@ -245,6 +247,8 @@ export function DateInput({
   className?: string
   ariaLabel?: string
   ariaInvalid?: boolean
+  autoFocus?: boolean
+  onCommit?: (value: string) => void
 }) {
   const selectedDate = useMemo(() => parseDateValue(value), [value])
   const selectedIso = selectedDate ? isoDate(selectedDate) : ''
@@ -252,6 +256,7 @@ export function DateInput({
   const previousMonthButtonRef = useRef<HTMLButtonElement | null>(null)
   const nextMonthButtonRef = useRef<HTMLButtonElement | null>(null)
   const popoverRef = useRef<HTMLDivElement | null>(null)
+  const popoverPointerInteractionRef = useRef(false)
   const focusCalendarOnOpenRef = useRef(false)
   const pendingDayFocusRef = useRef<string | null>(null)
   const suppressFocusOpenRef = useRef(false)
@@ -266,6 +271,11 @@ export function DateInput({
   const monthLabel = `${viewMonth.getFullYear()} 年 ${viewMonth.getMonth() + 1} 月`
   const todayIso = isoDate(new Date())
   const label = ariaLabel ?? '日期'
+
+  const isDateInputFocusTarget = useCallback((target: EventTarget | null) => {
+    return target instanceof HTMLElement
+      && (target === inputRef.current || popoverRef.current?.contains(target) === true)
+  }, [])
 
   const focusInitialCalendarDay = useCallback(() => {
     if (!popoverRef.current) return
@@ -444,7 +454,8 @@ export function DateInput({
         onClose={() => closeCalendar(false)}
         onKeyDown={handleCalendarKeyDown}
       >
-        <div className="date-input-popover__header">
+        <div onPointerDownCapture={() => { popoverPointerInteractionRef.current = true }}>
+          <div className="date-input-popover__header">
           <button
             aria-keyshortcuts="PageUp"
             aria-label="上一月"
@@ -464,11 +475,11 @@ export function DateInput({
           >
             <ChevronRight size={14} aria-hidden="true" />
           </button>
-        </div>
-        <div className="date-input-weekdays" aria-hidden="true">
+          </div>
+          <div className="date-input-weekdays" aria-hidden="true">
           {WEEKDAY_LABELS.map((weekday) => <span key={weekday}>{weekday}</span>)}
-        </div>
-        <div className="date-input-calendar" role="group" aria-label={monthLabel}>
+          </div>
+          <div className="date-input-calendar" role="group" aria-label={monthLabel}>
           {cells.map((cell) => {
             const isSelected = cell.iso === selectedIso
             const isToday = cell.iso === todayIso
@@ -490,6 +501,7 @@ export function DateInput({
                 onFocus={() => setCalendarFocusIso(cell.iso)}
                 onClick={() => {
                   onChange(cell.iso)
+                  onCommit?.(cell.iso)
                   closeCalendar(true)
                 }}
               >
@@ -497,6 +509,7 @@ export function DateInput({
               </button>
             )
           })}
+          </div>
         </div>
       </FloatingPopover>
     : null
@@ -509,6 +522,7 @@ export function DateInput({
         aria-haspopup="dialog"
         aria-label={ariaLabel}
         aria-invalid={ariaInvalid || undefined}
+        autoFocus={autoFocus}
         className={['date-input__field', className].filter(Boolean).join(' ')}
         disabled={disabled}
         inputMode="numeric"
@@ -518,6 +532,13 @@ export function DateInput({
         required={required}
         type="text"
         value={dateInputValue(value)}
+        onBlur={(event) => {
+          const nextTarget = event.relatedTarget
+          const committedValue = normalizeDateInputValue(event.currentTarget.value)
+          const continuesInCalendar = isDateInputFocusTarget(nextTarget) || popoverPointerInteractionRef.current
+          popoverPointerInteractionRef.current = false
+          if (!continuesInCalendar) onCommit?.(committedValue)
+        }}
         onChange={(event) => onChange(normalizeDateInputValue(event.target.value))}
         onClick={() => openCalendar(false)}
         onKeyDown={(event) => {
@@ -548,6 +569,129 @@ export function DateInput({
       {popover}
     </>
   )
+}
+
+/** Month-only counterpart of DateInput. Values remain YYYY-MM, never invented days. */
+export function MonthInput({ value, onChange, required = false, placeholder = 'YYYY-MM', disabled = false, readOnly = false, ariaLabel, ariaInvalid }: {
+  value: string
+  onChange: (value: string) => void
+  required?: boolean
+  placeholder?: string
+  disabled?: boolean
+  readOnly?: boolean
+  ariaLabel?: string
+  ariaInvalid?: boolean
+}) {
+  const valid = /^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(value)
+  const today = new Date()
+  const selectedYear = valid ? Number(value.slice(0, 4)) : today.getFullYear()
+  const selectedMonth = valid ? Number(value.slice(5)) - 1 : today.getMonth()
+  const [open, setOpen] = useState(false)
+  const [year, setYear] = useState(selectedYear)
+  const [focusMonth, setFocusMonth] = useState(selectedMonth)
+  const [draft, setDraft] = useState(value)
+  useEffect(() => { setDraft(value) }, [value])
+  const inputRef = useRef<HTMLInputElement | null>(null)
+  const popoverRef = useRef<HTMLDivElement | null>(null)
+  const pendingFocus = useRef(false)
+  const id = useId()
+  const label = ariaLabel ?? '月份'
+
+  function close(restore = false) {
+    setOpen(false)
+    pendingFocus.current = false
+    if (restore) inputRef.current?.focus({ preventScroll: true })
+  }
+
+  function show(keyboard = false) {
+    if (disabled || readOnly) return
+    setYear(selectedYear)
+    setFocusMonth(selectedMonth)
+    pendingFocus.current = keyboard
+    setOpen(true)
+    if (open && keyboard) popoverRef.current?.querySelector<HTMLButtonElement>(`[data-month="${selectedMonth}"]`)?.focus({ preventScroll: true })
+  }
+
+  useEffect(() => {
+    if (disabled || readOnly) setOpen(false)
+  }, [disabled, readOnly])
+
+  useEffect(() => {
+    if (!open || !pendingFocus.current) return
+    popoverRef.current?.querySelector<HTMLButtonElement>(`[data-month="${focusMonth}"]`)?.focus({ preventScroll: true })
+    pendingFocus.current = false
+  }, [open, year, focusMonth])
+
+  function keyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      close(true)
+      return
+    }
+    if (event.key === 'Tab') {
+      const buttons = Array.from(popoverRef.current?.querySelectorAll<HTMLButtonElement>('button:not([disabled])') ?? [])
+        .filter((button) => button.tabIndex >= 0)
+      const current = buttons.indexOf(event.target as HTMLButtonElement)
+      const next = buttons[current + (event.shiftKey ? -1 : 1)]
+      event.preventDefault()
+      event.stopPropagation()
+      if (next) next.focus({ preventScroll: true })
+      else {
+        if (inputRef.current) focusAdjacentDateControl(inputRef.current, popoverRef.current, event.shiftKey)
+        close()
+      }
+      return
+    }
+    const month = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-month]')
+    if (!month) return
+    const current = Number(month.dataset.month)
+    const delta = ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: -3, ArrowDown: 3, PageUp: -12, PageDown: 12 } as Record<string, number>)[event.key]
+    if (delta === undefined && event.key !== 'Home' && event.key !== 'End') return
+    event.preventDefault()
+    event.stopPropagation()
+    const target = event.key === 'Home' ? 0 : event.key === 'End' ? 11 : current + delta
+    const nextYear = year + Math.floor(target / 12)
+    if (nextYear < 1 || nextYear > 9999) return
+    pendingFocus.current = true
+    setYear(nextYear)
+    setFocusMonth((target + 12) % 12)
+  }
+
+  return <>
+    <input aria-controls={open ? id : undefined} aria-expanded={open} aria-haspopup="dialog" aria-label={ariaLabel} aria-invalid={ariaInvalid || undefined}
+      className="date-input__field" disabled={disabled} inputMode="numeric" pattern="[0-9]{4}-(0[1-9]|1[0-2])" placeholder={placeholder} readOnly={readOnly}
+      ref={inputRef} required={required} type="text" value={draft} onBlur={() => setDraft(value)} onChange={(event) => {
+        const next = event.target.value.replace('/', '-')
+        setDraft(next)
+        if (next === '' || /^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(next)) onChange(next)
+      }}
+      onClick={() => show()} onKeyDown={(event) => {
+        if (event.key === 'ArrowDown') { event.preventDefault(); show(true) }
+        if (event.key === 'Escape' && open) { event.preventDefault(); event.stopPropagation(); close(true) }
+        if (event.key === 'Tab' && open) {
+          event.preventDefault()
+          if (event.shiftKey) { if (inputRef.current) focusAdjacentDateControl(inputRef.current, popoverRef.current, true); close() }
+          else popoverRef.current?.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus({ preventScroll: true })
+        }
+      }} />
+    {!disabled && !readOnly ? <FloatingPopover anchorRef={inputRef} contentRef={popoverRef} id={id} className="date-input-popover month-input-popover"
+      label={`${label}月份选择`} role="dialog" placement="bottom-start" width={276} open={open} onClose={() => close()} onKeyDown={keyDown}>
+      <div className="date-input-popover__header">
+        <button type="button" aria-label="上一年" disabled={year <= 1} onClick={() => setYear((current) => current - 1)}><ChevronLeft size={14} aria-hidden="true" /></button>
+        <strong>{year} 年</strong>
+        <button type="button" aria-label="下一年" disabled={year >= 9999} onClick={() => setYear((current) => current + 1)}><ChevronRight size={14} aria-hidden="true" /></button>
+      </div>
+      <div className="date-input-calendar month-input-calendar" role="group" aria-label={`${year} 年`}>
+        {Array.from({ length: 12 }, (_, month) => {
+          const iso = `${String(year).padStart(4, '0')}-${padDatePart(month + 1)}`
+          return <button type="button" key={month} data-month={month} aria-label={`选择 ${iso}`} aria-pressed={value === iso}
+            className={`date-input-day${value === iso ? ' date-input-day--selected' : ''}`} tabIndex={month === focusMonth ? 0 : -1}
+            onFocus={() => setFocusMonth(month)} onClick={() => { onChange(iso); close(true) }}>{month + 1} 月</button>
+        })}
+      </div>
+    </FloatingPopover> : null}
+  </>
 }
 
 export function Field({
@@ -597,6 +741,8 @@ export function Field({
           value={value}
           onChange={onChange}
         />
+      ) : type === 'month' ? (
+        <MonthInput ariaLabel={label} ariaInvalid={isRequiredHighlight} disabled={disabled} placeholder={placeholder} readOnly={readOnly} required={required} value={value} onChange={onChange} />
       ) : (
         <input
           aria-invalid={isRequiredHighlight || undefined}

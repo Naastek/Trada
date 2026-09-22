@@ -2,7 +2,7 @@
 
 ## 1. Monorepo Overview
 
-Trada is an npm workspaces monorepo with seven runtime-enabled frontend/backend application pairs. The machine-readable source of truth is `trada/foundation/shared/src/app-manifest.json`.
+Trada is an npm workspaces monorepo with nine runtime-enabled frontend/backend application pairs. The machine-readable source of truth is `trada/foundation/shared/src/app-manifest.json`.
 
 | App | Frontend | Backend | Persistence / primary ownership |
 | --- | --- | --- | --- |
@@ -12,8 +12,10 @@ Trada is an npm workspaces monorepo with seven runtime-enabled frontend/backend 
 | Seal | `frontend/apps/seal` | `backend/apps/seal` | SQLite and app-local files; Feishu approval intake, sealing assets, PDF workspace, archives, audit/search |
 | Expenses | `frontend/apps/expenses` | `backend/apps/expenses` | SQLite and app-local files; invoice review, rules, reimbursement batches, Feishu expense approval, exports |
 | Richer | `frontend/apps/richer` | `backend/apps/richer` | Independent PostgreSQL and app-local files; Trade Deals, executions, freight, settlement evidence, profit projections, Richer profiles and audit |
-
 | Calculator | `frontend/apps/calculator` | `backend/apps/calculator` | Independent SQLite; saved profitability calculations scoped to the authenticated account |
+
+| Folio | `frontend/apps/folio` | `backend/apps/folio` | Independent SQLite; shared master data, projections and audit history |
+| ButterCheck | `frontend/apps/buttercheck` | `backend/apps/buttercheck` | Authenticated session memory only; delivery evidence and reconciliation, no persistent archive |
 
 Fapiao is retired. It is not a workspace, manifest entry, technical key, grantable App, runtime service, or public route. Historical references are limited to retired-path guards, audit evidence, and fail-closed checkpoint validation.
 
@@ -131,7 +133,7 @@ Owns only proven backend transport invariants with at least two long-lived adapt
 
 ### `packages/document-text`
 
-Owns the business-neutral server-side seam for Chinese OCR and generic PDF/image text extraction. Expenses currently consumes it; Richer contract recognition does not use this package. It accepts document bytes, MIME type, and processing limits and returns text plus extraction evidence; invoice classification, railway-ticket recovery, contract fields, permissions, persistence, and provider credentials remain app-local.
+Owns the business-neutral server-side seam for Chinese OCR and generic PDF/image text extraction. Its two long-lived adapters are Expenses invoice OCR and ButterCheck immediate evidence; Richer contract recognition does not use this package. It accepts bounded document bytes, MIME type, and processing limits and returns text plus extraction evidence in original-image coordinates. Invoice classification, railway-ticket recovery, ButterCheck field parsing/comparison, sessions/permissions, persistence, audit and provider credentials remain app-local. The byte/MIME/limit/coordinate invariant survives deletion of either adapter; delete this package if both adapters are removed.
 
 ### `packages/formdesk-domain`
 
@@ -147,6 +149,7 @@ frontend/apps/formdesk -> packages/formdesk-domain
 
 backend/apps/* -> trada/foundation/backend-kit (only admitted transport seams)
 backend/apps/expenses -> packages/document-text
+backend/apps/buttercheck -> packages/document-text
 backend/apps/* -> trada/foundation/shared
 backend/apps/* -> trada/foundation/contracts (only established wire contracts)
 backend/apps/formdesk -> packages/formdesk-domain

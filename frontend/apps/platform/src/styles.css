@@ -125,123 +125,10 @@ label {
 
 .login-destination-group legend {
   padding: 0 4px;
+  margin: 0;
   color: var(--color-text-secondary);
   font-size: 12px;
   font-weight: 800;
-}
-
-.login-destination-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.login-destination-option {
-  display: grid;
-  grid-template-columns: 10px minmax(0, 1fr);
-  align-items: center;
-  gap: 9px;
-  min-height: 44px;
-  padding: 8px 9px;
-  border: 1px solid var(--color-border-panel);
-  border-radius: 7px;
-  background: var(--color-surface);
-  color: var(--color-text);
-  cursor: pointer;
-  transition:
-    background-color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
-    border-color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
-    box-shadow var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
-}
-
-.login-destination-option::before {
-  width: 8px;
-  height: 8px;
-  border: 1px solid rgba(28, 42, 37, 0.34);
-  border-radius: 999px;
-  content: "";
-}
-
-.login-destination-option:hover {
-  border-color: var(--color-border-medium);
-  background: #ffffff;
-}
-
-.login-destination-option--disabled {
-  cursor: not-allowed;
-  border-color: #e0e4e1;
-  background: #f5f6f5;
-  color: #9aa39e;
-}
-
-.login-destination-option--disabled::before {
-  border-color: #c9cfcb;
-}
-
-.login-destination-option--disabled:hover {
-  border-color: #e0e4e1;
-  background: #f5f6f5;
-}
-
-.login-destination-option--disabled strong,
-.login-destination-option--disabled small {
-  color: #9aa39e;
-}
-
-.login-destination-option:has(input:checked) {
-  border-color: rgba(28, 74, 63, 0.38);
-  background: var(--color-brand-soft);
-  box-shadow: 0 0 0 1px rgba(28, 74, 63, 0.1);
-}
-
-.login-destination-option:has(input:checked)::before {
-  border-color: var(--color-brand);
-  background: var(--color-brand);
-  box-shadow: inset 0 0 0 2px var(--color-brand-soft);
-}
-
-.login-destination-option:has(input:focus-visible) {
-  outline: 2px solid rgba(28, 74, 63, 0.24);
-  outline-offset: 2px;
-}
-
-.login-destination-option input {
-  position: absolute;
-  width: 1px;
-  min-height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-.login-destination-option span {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-.login-destination-option strong {
-  font-size: 12.5px;
-  font-weight: 800;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-}
-
-.login-destination-option small {
-  color: var(--color-text-muted);
-  font-size: 10.5px;
-  font-weight: 650;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-}
-
-@media (max-width: 720px) {
-  .login-destination-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 .sr-only {
@@ -1120,53 +1007,34 @@ label {
   color: transparent;
 }
 
-.account-dialog-layer {
-  position: fixed;
-  z-index: var(--trada-z-modal);
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: var(--sidebar-width);
-  display: flex;
-  justify-content: flex-end;
-  pointer-events: none;
-  padding: var(--page-padding-y) var(--page-padding-x);
-}
-
-.passauth-layout--sidebar-collapsed .account-dialog-layer {
-  left: var(--sidebar-collapsed-width);
-}
-
-.account-dialog {
+.account-detail-dialog {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   width: min(840px, 100%);
-  max-height: 100%;
+  max-height: calc(100dvh - 40px);
   overflow: hidden;
-  border: 1px solid #cfd8d2;
-  border-radius: 8px;
-  background: #ffffff;
-  box-shadow: 0 18px 48px rgba(23, 32, 28, 0.22);
-  pointer-events: auto;
+  padding: 16px 0 0;
 }
 
-.account-dialog-body {
+.account-detail-dialog .modal-heading {
+  margin-bottom: 10px;
+  padding: 0 16px;
+}
+
+.account-detail-dialog > .eyebrow {
+  margin: 0 16px 10px;
+}
+
+.account-detail-dialog-body {
   overflow: auto;
   display: grid;
-  gap: 18px;
-  background: #f8faf7;
-  padding: 18px;
+  gap: var(--modal-body-gap);
+  padding: 0 16px 16px;
 }
 
-.account-dialog-footer {
-  position: sticky;
-  bottom: 0;
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  border-top: 1px solid #e5e9e5;
-  background: #fbfcfb;
-  padding: 14px 18px;
+.account-detail-dialog > .account-detail-dialog-actions {
+  margin: 0;
+  padding: 12px 16px;
 }
 
 .detail-panel {
@@ -1186,19 +1054,10 @@ label {
   line-height: 1.5;
 }
 
-.detail-header,
 .detail-section,
 .field-list,
 .permission-grid {
   padding: 18px;
-}
-
-.detail-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  border-bottom: 1px solid #e5e9e5;
 }
 
 .field-list {
@@ -1233,7 +1092,7 @@ label {
   border-bottom: 0;
 }
 
-.account-dialog-body > .detail-section {
+.account-detail-dialog-body > .detail-section {
   border: 1px solid #e5e9e5;
   border-radius: 8px;
   background: #ffffff;
@@ -1444,106 +1303,11 @@ label {
   padding: 12px;
 }
 
-.role-checklist legend {
-  padding: 0 4px;
-  color: #23302a;
-  font-size: 12px;
-  font-weight: 800;
-}
-
 .role-checklist-note {
   margin: 0;
   color: #5c6761;
   font-size: 11px;
   line-height: 1.4;
-}
-
-.role-checklist-options {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.role-checklist-option {
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-  min-height: 54px;
-  border: 1px solid #e5e9e5;
-  border-radius: 7px;
-  background: #ffffff;
-  padding: 9px 10px;
-  cursor: pointer;
-}
-
-.role-checklist-option.is-selected {
-  border-color: #8fb9a0;
-  background: #f2f8f4;
-  box-shadow: inset 3px 0 0 var(--accent);
-}
-
-.role-checklist-option:has(input:disabled) {
-  cursor: not-allowed;
-  opacity: 0.72;
-}
-
-.role-checklist-option input {
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  accent-color: var(--accent);
-}
-
-.role-checklist-option input[type='radio'] {
-  appearance: none;
-  display: grid;
-  place-content: center;
-  border: 1.5px solid #87948d;
-  border-radius: 4px;
-  background: #ffffff;
-}
-
-.role-checklist-option input[type='radio']::before {
-  width: 9px;
-  height: 9px;
-  border-radius: 2px;
-  background: var(--accent);
-  content: '';
-  transform: scale(0);
-}
-
-.role-checklist-option input[type='radio']:checked::before {
-  transform: scale(1);
-}
-
-.role-checklist-option:has(input:focus-visible) {
-  outline: 3px solid rgba(31, 91, 61, 0.28);
-  outline-offset: 2px;
-}
-
-.role-checklist-option-copy {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-.role-checklist-option-copy strong,
-.role-checklist-option-copy small {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.role-checklist-option-copy strong {
-  color: #17201c;
-  font-size: 12px;
-}
-
-.role-checklist-option-copy small {
-  color: #66716b;
-  font-size: 10px;
-  line-height: 1.35;
 }
 
 .role-checklist-count,
@@ -2113,19 +1877,11 @@ label {
     animation: trada-motion-popover-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);
   }
 
-  .account-dialog-layer {
-    animation: trada-motion-backdrop-enter var(--trada-motion-duration-panel) var(--trada-motion-ease-standard);
-  }
-
-  .account-dialog.trada-motion-surface--drawer {
-    animation: trada-motion-drawer-enter var(--trada-motion-duration-panel) var(--trada-motion-ease-enter);
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .passauth-layout,
-  .passauth-nav-item,
-  .account-dialog {
+  .passauth-nav-item {
     animation: none !important;
     transform: none !important;
     transition-duration: 1ms !important;
@@ -2192,10 +1948,6 @@ label {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .account-dialog-layer {
-    left: 0;
-    padding: var(--page-padding-y) var(--page-padding-x);
-  }
 }
 
 @media (max-width: 640px) {
@@ -2248,7 +2000,6 @@ label {
   .permission-overview-grid,
   .permission-module-meta,
   .permission-role-grid,
-  .role-checklist-options,
   .stoka-control-grid,
   .permission-save-row,
   .permission-debug-grid {

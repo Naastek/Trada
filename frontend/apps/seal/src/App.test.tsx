@@ -2091,8 +2091,6 @@ describe('Seal workspace', () => {
     expect(within(navigation).getByRole('button', { name: '操作日志' })).toBeEnabled()
     expect(within(navigation).getByRole('button', { name: '印章库' })).toBeDisabled()
     expect(within(navigation).getByRole('button', { name: '飞书集成' })).toBeDisabled()
-    expect(appStyles).toContain('color: color-mix(in srgb, var(--color-sidebar-text) 28%, transparent);')
-    expect(appStyles).toContain('opacity: 1;')
     fireEvent.click(within(navigation).getByRole('button', { name: '印章库' }))
     expect(screen.getByRole('heading', { name: '工作台' })).toBeInTheDocument()
   })

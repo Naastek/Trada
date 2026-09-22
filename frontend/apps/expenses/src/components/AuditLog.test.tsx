@@ -37,8 +37,8 @@ describe('AuditLog', () => {
     const local = new Date(value)
     const pad = (part: number) => String(part).padStart(2, '0')
     const date = `${local.getFullYear()}-${pad(local.getMonth() + 1)}-${pad(local.getDate())}`
-    fireEvent.change(screen.getByLabelText('筛选开始日期'), { target: { value: date } })
-    fireEvent.change(screen.getByLabelText('筛选结束日期'), { target: { value: date } })
+    fireEvent.change(screen.getByLabelText('开始日期'), { target: { value: date } })
+    fireEvent.change(screen.getByLabelText('结束日期'), { target: { value: date } })
 
     expect(within(screen.getByRole('table')).getByText('更新规则分类：交通费')).toBeInTheDocument()
   })

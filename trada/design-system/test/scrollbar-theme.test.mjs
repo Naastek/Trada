@@ -8,7 +8,9 @@ const frontendRootUrl = new URL('../../../frontend/', import.meta.url)
 async function collectCssFiles(dirUrl) {
   const entries = await readdir(dirUrl, { withFileTypes: true })
   const files = await Promise.all(entries.map((entry) => {
-    if (entry.isDirectory() && (entry.name === 'dist' || entry.name === 'node_modules')) return []
+    // Both app bundles and the copied launcher are generated output. The launcher
+    // source remains scanned; its foundation copy is verified by release.test.ts.
+    if (entry.isDirectory() && ['dist', 'dist-selector', 'node_modules'].includes(entry.name)) return []
     const entryUrl = new URL(entry.isDirectory() ? `${entry.name}/` : entry.name, dirUrl)
     if (entry.isDirectory()) return collectCssFiles(entryUrl)
     return entry.isFile() && entry.name.endsWith('.css') ? [entryUrl] : []

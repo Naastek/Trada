@@ -6,6 +6,7 @@ import {
   TRADA_RELEASE_VERSION,
 } from '@trada/shared/releaseVersions'
 import { Button } from '@trada/ui/controls'
+import { RadioGroup } from '@trada/ui/radio'
 
 import { getCurrentAccount, login, logout, SESSION_EXPIRED_EVENT, type CurrentAccount } from '../api'
 import { notifySessionRevoked } from '@trada/ui/sessionGuard'
@@ -164,31 +165,23 @@ export function Login({ initialAccount = null, onAuthenticated, onCredentialsVer
           <p className="login-selector-account">当前账号：{accountLabel(authenticatedAccount)}</p>
           <fieldset className="login-destination-group" disabled={isSubmitting}>
             <legend>软件选择</legend>
-            <div className="login-destination-grid" role="radiogroup" aria-label="软件选择">
-              {destinationOptions.map((destination) => {
+            <RadioGroup
+              ariaLabel="软件选择"
+              className="login-destination-grid"
+              columns={3}
+              disabled={isSubmitting}
+              options={destinationOptions.map((destination) => {
                 const enabled = loginDestinationIsAvailable(authenticatedAccount, destination.path)
-
-                return (
-                  <label
-                    className={`login-destination-option ${enabled ? '' : 'login-destination-option--disabled'}`}
-                    key={destination.id}
-                  >
-                    <input
-                      checked={selectedDestination === destination.path}
-                      disabled={!enabled}
-                      name="destination"
-                      type="radio"
-                      value={destination.path}
-                      onChange={(event) => setSelectedDestination(event.currentTarget.value)}
-                    />
-                    <span>
-                      <strong>{destination.label}</strong>
-                      <small>{enabled ? destination.description : '未开通'}</small>
-                    </span>
-                  </label>
-                )
+                return {
+                  value: destination.path,
+                  label: destination.label,
+                  description: enabled ? destination.description : '未开通',
+                  disabled: !enabled,
+                }
               })}
-            </div>
+              value={selectedDestination}
+              onChange={setSelectedDestination}
+            />
           </fieldset>
           <p aria-live="polite" className={errorMessageClassName}>{error}</p>
           <div className="login-selector-actions">

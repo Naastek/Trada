@@ -99,6 +99,7 @@ test('HTML app shells stay no-cache', () => {
   assert.match(locationBlock('/trada/richer/'), /add_header\s+Cache-Control\s+"no-cache";/)
   assert.match(locationBlock('/trada/calculator/'), /add_header\s+Cache-Control\s+"no-cache";/)
   assert.match(locationBlock('/trada/folio/'), /add_header\s+Cache-Control\s+"no-cache";/)
+  assert.match(locationBlock('/trada/buttercheck/'), /add_header\s+Cache-Control\s+"no-cache";/)
 })
 
 test('selector typography and vendored font files resolve only from its own static root', () => {
@@ -126,6 +127,7 @@ test('static Trada app shells resolve directly to deployed index files', () => {
   assert.match(locationBlock('/trada/seal/'), /try_files\s+\/seal\/index\.html\s+=404;/)
   assert.match(locationBlock('/trada/richer/'), /try_files\s+\/richer\/index\.html\s+=404;/)
   assert.match(locationBlock('/trada/calculator/'), /try_files\s+\/calculator\/index\.html\s+=404;/)
+  assert.match(locationBlock('/trada/buttercheck/'), /try_files\s+\/buttercheck\/index\.html\s+=404;/)
 })
 
 test('PassAuth API routes proxy to the platform service without root /api compatibility', () => {
@@ -144,6 +146,7 @@ test('Trada public routes are isolated under the /trada shared-server prefix', (
   assert.match(locationBlock('/trada/seal'), /return\s+308\s+\/trada\/seal\/\$is_args\$args;/)
   assert.match(locationBlock('/trada/richer'), /return\s+308\s+\/trada\/richer\/\$is_args\$args;/)
   assert.match(locationBlock('/trada/calculator'), /return\s+308\s+\/trada\/calculator\/\$is_args\$args;/)
+  assert.match(locationBlock('/trada/buttercheck'), /return\s+308\s+\/trada\/buttercheck\/\$is_args\$args;/)
   assert.doesNotMatch(config, /location\s+=\s+\/login\s+\{/)
   assert.doesNotMatch(config, /location\s+=\s+\/formdesk\s+\{/)
   assert.doesNotMatch(config, /location\s+=\s+\/stoka\s+\{/)
@@ -318,6 +321,20 @@ test('Folio routes proxy its dedicated API and serve independent static identity
   assert.ok(api.indexOf('proxy_cookie_path /folio /trada/folio;') < api.indexOf('proxy_cookie_path / /trada/folio;'))
   assert.match(locationBlock('/trada/folio/assets/'), /rewrite\s+\^\/trada\/folio\/\(assets\/\.\*\)\$\s+\/folio\/\$1\s+break;/)
   assert.match(locationBlock('/trada/folio/'), /try_files\s+\/folio\/index\.html\s+=404;/)
+})
+
+test('ButterCheck routes bound uploads to its memory-only API and serve independent static identity', () => {
+  assert.match(locationBlock('/trada/buttercheck'), /return\s+308\s+\/trada\/buttercheck\/\$is_args\$args;/)
+  const api = locationBlock('/trada/buttercheck/api/')
+  assert.match(api, /client_max_body_size\s+52m;/)
+  assert.match(api, /proxy_read_timeout\s+180s;/)
+  assert.match(api, /proxy_send_timeout\s+180s;/)
+  assert.match(api, /proxy_request_buffering\s+off;/)
+  assert.match(api, /proxy_buffering\s+off;/)
+  assert.match(api, /proxy_pass\s+http:\/\/127\.0\.0\.1:8798\/api\//)
+  assert.ok(api.indexOf('proxy_cookie_path /buttercheck /trada/buttercheck;') < api.indexOf('proxy_cookie_path / /trada/buttercheck;'))
+  assert.match(locationBlock('/trada/buttercheck/assets/'), /rewrite\s+\^\/trada\/buttercheck\/\(assets\/\.\*\)\$\s+\/buttercheck\/\$1\s+break;/)
+  assert.match(locationBlock('/trada/buttercheck/'), /try_files\s+\/buttercheck\/index\.html\s+=404;/)
 })
 
 test('baseline security headers are present at server scope and on HTML shells', () => {

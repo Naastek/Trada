@@ -197,7 +197,6 @@ textarea {
 }
 
 .login-panel,
-.modal-panel,
 .drill-drawer__panel,
 .coverage-table-wrap,
 .matrix-scroll,
@@ -213,7 +212,6 @@ textarea {
   background: var(--stoka-panel-bg);
 }
 
-.modal-panel,
 .drill-drawer__panel {
   box-shadow: var(--shadow-hairline);
 }
@@ -248,9 +246,6 @@ textarea {
 .table-filter-button,
 .cell-edit-button,
 .mini-button,
-.choice-select-trigger,
-.field input,
-.field textarea,
 .table-input,
 .header-select,
 .segmented-control,
@@ -259,10 +254,7 @@ textarea {
 }
 
 .table-input,
-.header-select,
-.field input,
-.field textarea,
-.choice-select-trigger {
+.header-select {
   border-color: var(--color-border-medium);
   background: var(--color-surface-control);
   color: var(--color-text);
@@ -289,14 +281,6 @@ textarea {
   font-size: 11px;
   letter-spacing: 0;
   text-transform: none;
-}
-
-.nav-item {
-  position: relative;
-  height: 36px;
-  border-radius: 8px;
-  color: color-mix(in srgb, var(--color-sidebar-text) 76%, transparent);
-  font-size: 13.5px;
 }
 
 .sidebar-app-switch__summary,
@@ -1148,15 +1132,6 @@ textarea {
 
 .shortage-quantity--danger {
   color: var(--color-danger);
-}
-
-.modal-backdrop {
-  background: color-mix(in srgb, var(--color-brand-strong) 42%, transparent);
-}
-
-.modal-panel {
-  background: var(--color-surface);
-  box-shadow: var(--shadow-floating);
 }
 
 .drill-drawer__panel {

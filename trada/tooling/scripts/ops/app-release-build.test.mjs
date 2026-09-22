@@ -32,6 +32,14 @@ test('backend-only release does not install or build the UI workspace', () => {
   assert.equal(plan.appBuilds.some((app) => app.surface === 'frontend'), false)
 })
 
+test('ButterCheck scoped build includes its document extraction dependency without unrelated Apps', () => {
+  const plan = createAppBuildPlan(manifest, ['buttercheck'], ['buttercheck'])
+  assert.deepEqual(plan.frontendApps, [{ key: 'buttercheck', workspace: 'frontend/apps/buttercheck', surface: 'frontend' }])
+  assert.deepEqual(plan.backendApps, [{ key: 'buttercheck', workspace: 'backend/apps/buttercheck', surface: 'backend' }])
+  assert.equal(plan.installWorkspaces.includes('packages/document-text'), true)
+  assert.equal(plan.installWorkspaces.includes('backend/apps/expenses'), false)
+})
+
 test('allows PassAuth only as a frontend and rejects it as a backend', () => {
   const plan = createAppBuildPlan(manifest, ['passauth'], [])
   assert.deepEqual(plan.frontendApps, [{ key: 'passauth', workspace: 'frontend/apps/platform', surface: 'frontend' }])

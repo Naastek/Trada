@@ -23,9 +23,9 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)" -
 
 | 条件 | 模式 |
 | --- | --- |
-| 8 个运行 App 中一个或多个 manifest 前端 sourceRoots 变化，可附带文档或测试；PassAuth 与 Folio 同样适用 | `frontend` |
-| 共享 UI 的 `trada/design-system/src/**` 源码变化，可同时包含业务前端或普通业务后端变化；排版 selector 与字体资源除外 | `frontend`，或含后端的 `app`（8 个前端 + 实际业务后端） |
-| 7 个业务 App 的普通后端源码变化，可附带实际前端变化；启动/结构 guard 与运行基线均通过 | `app` |
+| 9 个运行 App 中一个或多个 manifest 前端 sourceRoots 变化，可附带文档或测试；PassAuth、Folio 与 ButterCheck 同样适用 | `frontend` |
+| 共享 UI 的 `trada/design-system/src/**` 源码变化，可同时包含业务前端或普通业务后端变化；排版 selector 与字体资源除外 | `frontend`，或含后端的 `app`（9 个前端 + 实际业务后端） |
+| 8 个业务 App 的普通后端源码变化，可附带实际前端变化；启动/结构 guard 与运行基线均通过 | `app` |
 | 仅发布工具或其受控 wrapper/测试变化 | `tooling`；必须显式 `--tools-only` |
 | 工具与业务源码混合 | `blocked`：先以同一 SHA 显式 `--tools-only`，再运行业务发布 |
 | selector 排版/字体、PassAuth 后端、共享运行时、Nginx/配置/根依赖、迁移/seed、schema guard、符号链接、未知路径、基线或叠加状态无法证明一致 | `blocked`：复核后显式 `--full` 或另行制定迁移/恢复计划 |
@@ -42,7 +42,7 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)" -
 
 ## 按应用前后端模式
 
-七个业务 App（FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio）共用 `app` 模式，Folio 没有范围豁免。计划分别输出 `frontendApps` 与 `backendApps`：Expenses 后端活动类型匹配规则变化只更新 Expenses API；同一候选还改了它的页面才替换对应静态文件。多个业务 App 的变化可组成一批，所有候选构建通过后才开始切换。`--app expenses` 要求整批实际范围恰好为 Expenses；如果存在其他未发布改动、`blocked` 条件或首次基线尚未建立，则明确拒绝，不自动扩大授权范围。任何 App 的首次运行基线、数据库建立或迁移均须专门发布计划。生产 SQLite 使用 Node SQLite 在线备份、验证表身份与备份清单；失败回滚恢复代码和单元，不覆盖可能已有写入的数据库。应用私有环境、来源映射和只读挂载仍须由对应 preflight 验证，缺失的显式挂载路径不能由 Docker 自动创建。
+八个业务 App（FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、ButterCheck）共用 `app` 模式，Folio 与 ButterCheck 没有范围豁免。计划分别输出 `frontendApps` 与 `backendApps`：Expenses 后端活动类型匹配规则变化只更新 Expenses API；同一候选还改了它的页面才替换对应静态文件。多个业务 App 的变化可组成一批，所有候选构建通过后才开始切换。`--app expenses` 要求整批实际范围恰好为 Expenses；如果存在其他未发布改动、`blocked` 条件或首次基线尚未建立，则明确拒绝，不自动扩大授权范围。任何 App 的首次运行基线、数据库建立或迁移均须专门发布计划。生产 SQLite 使用 Node SQLite 在线备份、验证表身份与备份清单；失败回滚恢复代码和单元，不覆盖可能已有写入的数据库。ButterCheck 完全以内存处理文件，没有数据库、上传目录或持久业务文件，因此其备份清单不含数据制品；完整发布仍照常备份其它所有有状态 App。应用私有环境、来源映射和只读挂载仍须由对应 preflight 验证，缺失的显式挂载路径不能由 Docker 自动创建。
 
 后端路径判定之外还比较目标旧版本与候选的启动/结构 AST 指纹，涵盖构造函数、建表、迁移、seed、动态 SQL、模块顶层执行及所解析的本地/namespace/re-export 依赖。同一文件里的普通业务函数、`repository` 或 `index` 可以独立变化，因此 Expenses `feishuIntegration.ts` 的活动类型修复可以走此路径。`db/`、`drizzle/`、迁移和 seed 路径直接输出 `blocked` 并要求迁移计划；新增或删除运行模块、导入或启动指纹无法证明不变时同样输出 `blocked`。它不是数据库兼容性的任意代码证明，不能用新增的动态加载或间接执行绕过迁移门禁。
 

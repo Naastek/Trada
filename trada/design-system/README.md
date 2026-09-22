@@ -16,7 +16,7 @@
 - `scrollArea`: interactive shared scroll surface; scrollbar visual tokens remain owned by `styles/foundation.css`.
 - `states` and `toast`: shared loading, empty, error, success, permission, and transient feedback UI.
 - `authScreens` and `sessionGuard`: shared authentication/session-expiry presentation and client behavior.
-- `styles.css` and `styles/*`: shared design tokens, z-index ladder, shell styles, and component foundations. `styles/typography.css` owns font roles and self-hosted variable fonts for all seven Apps and the independent launcher; see [font provenance](src/styles/fonts/README.md).
+- `styles.css` and `styles/*`: shared design tokens, z-index ladder, shell styles, and component foundations. `styles/typography.css` owns font roles and self-hosted variable fonts for all eight Apps and the independent launcher; see [font provenance](src/styles/fonts/README.md).
 - `motion` and `motion.css`: shared motion tokens, React helpers, and reduced-motion safeguards.
 - `floating`: `FloatingToolbar` / `FloatingAction` group workspace actions in a stable compact location; `FloatingPopover` owns anchored or pointer placement, shared surfaces, nested portals, menu navigation, explicit keyboard entry, focus return, same-group exclusivity and interruptible enter/exit motion. `HelpTip`, date/choice selectors and the software switch consume this layer. Keep a popover mounted and change `open`; closing immediately makes its retained exit frame inert and hidden from assistive technology. Business data, authorization and persistence remain in app adapters.
 - `syncStatus`: `SyncStatusBar` and `SyncStatusReadout` provide the compact shared status surface, including the official colored `FeishuMark`; details appear on hover, focus or tap. Stoka data/Feishu reads and Folio source/projection status are independent long-lived adapters; timestamps, failure states, API reads and business wording remain in each App. Removing either adapter leaves the component and the other App unchanged.
@@ -29,7 +29,7 @@ Consumers import declared package entry points; deep imports from `src/` are not
 
 Add a primitive here only when at least two long-lived consumers share the same business-agnostic invariant. Keep app pages, domain state, business permissions, workflow rules, API clients, business-specific tables/drawers, and production configuration in the owning app. Similar markup alone is not a shared contract.
 
-Changes to an existing shared primitive require explicit scope confirmation, review of all seven runtime-enabled frontends, and focused regression coverage. Prefer extending a narrow semantic prop or slot over exposing app CSS/class internals.
+Changes to an existing shared primitive require explicit scope confirmation, review of all manifest runtime-enabled frontends, and focused regression coverage. Prefer extending a narrow semantic prop or slot over exposing app CSS/class internals.
 
 `HelpTip` supports independent long-lived app adapters through `Panel` / `CollapsiblePanel` `titleHint`; removing an adapter requires no change to the primitive or other adapters. It owns only progressive disclosure mechanics, never business data, workflow links, permissions, or help-page content.
 
@@ -63,3 +63,7 @@ npm run verify:architecture
 ```
 
 Start with focused UI tests while iterating. Shared behavior changes also need the affected app tests and, where behavior is visual or interactive, representative desktop/narrow-screen verification. The full change-to-verification matrix is in [`trada/docs/development.md`](../../../trada/docs/development.md).
+
+`Field type="month"` delegates to `MonthInput`, just as `type="date"` delegates to `DateInput`. Month values stay `YYYY-MM`; the shared year/month grid owns keyboard navigation, disabled/read-only behavior and floating focus. Richer profit periods and Stoka plan ranges remain separate long-lived adapters with their own business rules. Independent DOM fixtures verify the shared contract without either app.
+
+`@trada/ui/radio` exports `RadioGroup` for visible single-choice cards with descriptions. Login destinations and business roles supply their own options and permissions; the shared component owns disabled state, roving focus and keyboard navigation.

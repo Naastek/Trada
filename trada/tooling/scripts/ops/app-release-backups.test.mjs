@@ -89,6 +89,20 @@ test('Expenses-only app manifest requires only its online SQLite backup', async 
   }
 })
 
+test('ButterCheck-only app manifest records no persistent backup artifact', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-app-backup-buttercheck-'))
+  try {
+    const directory = path.join(root, 'backups')
+    await mkdir(directory)
+
+    const result = createAppDeploymentBackupManifest(directory, 'app-release:buttercheck', ['buttercheck'])
+    assert.deepEqual(result.manifest.artifacts, {})
+    assert.deepEqual(JSON.parse(await readFile(result.manifestPath, 'utf8')).artifacts, {})
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('Folio-only backup records its verified SQLite schema identity', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'trada-app-backup-folio-'))
   try {

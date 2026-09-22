@@ -1,0 +1,117 @@
+.trada-radio-group {
+  display: grid;
+  gap: 8px;
+}
+
+.trada-radio-group--columns-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.trada-radio-group--columns-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.trada-radio-option {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  min-height: 44px;
+  border: 1px solid var(--color-border-panel);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-control);
+  color: var(--color-text);
+  padding: 8px 9px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
+    border-color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
+    box-shadow var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
+}
+
+.trada-radio-option:hover:not(:disabled) {
+  border-color: var(--color-border-medium);
+  background: var(--color-surface);
+}
+
+.trada-radio-option--checked {
+  border-color: color-mix(in srgb, var(--color-brand) 48%, var(--color-border-panel));
+  background: var(--color-brand-soft);
+  box-shadow: inset 3px 0 0 var(--color-brand);
+}
+
+.trada-radio-option__indicator {
+  width: 10px;
+  height: 10px;
+  border: 1px solid color-mix(in srgb, var(--color-text) 35%, transparent);
+  border-radius: 999px;
+}
+
+.trada-radio-option--checked .trada-radio-option__indicator {
+  border-color: var(--color-brand);
+  background: var(--color-brand);
+  box-shadow: inset 0 0 0 2px var(--color-brand-soft);
+}
+
+.trada-radio-option__copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.trada-radio-option__copy strong,
+.trada-radio-option__copy small {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.trada-radio-option__copy strong {
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.trada-radio-option__copy small {
+  color: var(--color-text-muted);
+  font-size: 10.5px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.trada-radio-option__meta {
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+  padding: 3px 7px;
+  font-size: 10px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.trada-radio-option--disabled,
+.trada-radio-option:disabled {
+  cursor: not-allowed;
+  border-color: var(--color-border-subtle);
+  background: var(--color-surface-muted);
+  color: var(--color-text-faint);
+  opacity: 0.82;
+}
+
+.trada-radio-option--disabled .trada-radio-option__copy small,
+.trada-radio-option:disabled .trada-radio-option__copy small {
+  color: var(--color-text-faint);
+}
+
+.trada-radio-option:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--color-brand) 28%, transparent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .trada-radio-group--columns-2,
+  .trada-radio-group--columns-3 {
+    grid-template-columns: 1fr;
+  }
+}

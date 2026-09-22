@@ -2,7 +2,8 @@
 
 PassAuth is the shared account authority for Trada. It owns shared usernames,
 password hashes, account status, sessions, module grants, and platform audit
-entries only. FormDesk, Stoka, Seal, Expenses, Richer, and Calculator keep their
+entries only. FormDesk, Stoka, Seal, Expenses, Richer, Calculator, Folio, and
+ButterCheck keep their
 module-owned business data and any module-local profiles, permissions, assets,
 and audit logs. Retired applications have no business-data adapters; account
 erasure retains only fail-closed checks for old checkpoint compatibility.
@@ -47,13 +48,17 @@ The detailed production deployment note that used to live here has been moved to
 /trada/calculator/api/*
 /trada/folio/
 /trada/folio/api/*
+/trada/buttercheck/
+/trada/buttercheck/api/*
 ```
 
 These module-prefixed API routes are the current Trada deployment contract. Root
 `/api/*` is retired and is not present in the Trada template; do not use it for
-PassAuth, FormDesk, Stoka, Seal, Expenses, Richer, Calculator, compatibility routing, or future module APIs.
+PassAuth, FormDesk, Stoka, Seal, Expenses, Richer, Calculator, Folio,
+ButterCheck, compatibility routing, or future module APIs.
 Legacy root-level Trada routes such as `/login`, `/formdesk/`, `/stoka/`,
-`/seal/`, `/expenses/`, `/richer/`, `/calculator/`, and `/passauth/api/*` are
+`/seal/`, `/expenses/`, `/richer/`, `/calculator/`, `/folio/`,
+`/buttercheck/`, and `/passauth/api/*` are
 also not public Trada routes on the shared server.
 
 Retired `/trada/fapiao/*` and `/trada/fapiaorule/*` requests must return 404;
@@ -129,6 +134,25 @@ EXPENSES_FEISHU_SECRET_KEY=<long-random-expenses-only-encryption-secret>
 Expenses has its own SQLite, uploads, grant, Feishu App, encryption key, and
 approval workflow. Do not reuse Seal connection/token/secret or mapping state.
 
+ButterCheck:
+
+```env
+NODE_ENV=production
+HOST=127.0.0.1
+PORT=8798
+PLATFORM_AUTH_MODE=required
+PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176
+PLATFORM_SESSION_COOKIE_NAME=passauth_session
+BUTTERCHECK_MAX_MEMORY_MIB=256
+```
+
+ButterCheck is stateless: the production service has no database, upload
+directory, or application env file to back up. Its systemd unit permits only
+private temporary files, disables swap and core dumps, and caps the service at
+1 GiB. Nginx must disable request and response buffering on its API location so
+uploaded files and generated responses are not written to Nginx temporary
+files. See [ButterCheck first production release](./buttercheck-production-first-release.md).
+
 All production secrets and tokens must be at least 32 UTF-8 bytes and must not
 use repository placeholder values. Every production-like deployment requires
 the explicit `required` authentication mode; `bridge` and `off` are local
@@ -140,7 +164,8 @@ by itself and bootstrap stays disabled. Configuring a non-empty password with a
 missing or blank username is invalid in every production-like environment.
 
 `NODE_ENV` follows one fail-closed rule across PassAuth, FormDesk, Stoka, Seal,
-Expenses, and Richer: an empty value, `development`, and `test` are non-production; every other
+Expenses, Richer, Folio, and ButterCheck: an empty value, `development`, and
+`test` are non-production; every other
 non-empty value is production-like, including `production`, `staging`, and
 `qa`. Production-like environments enforce the existing strong-secret,
 non-placeholder, explicit auth-mode, secure-cookie, and trusted-proxy guards.
@@ -167,8 +192,12 @@ non-retryable and reports `committed: true`.
 3. Build shared code and apps.
 4. Copy frontend build outputs to the host paths recorded in the shared server
    information directory.
-5. Install or update service units for PassAuth, FormDesk, Seal, Expenses, and Calculator. If a retired service is found, stop this deployment and reconcile it separately; deployment must not recreate or manage it.
-6. Restart PassAuth, FormDesk, Seal, Expenses, Calculator, and replace the Stoka and Richer compose services.
+5. Install or update service units for PassAuth, FormDesk, Seal, Expenses,
+   Calculator, Folio, and ButterCheck. If a retired service is found, stop this
+   deployment and reconcile it separately; deployment must not recreate or
+   manage it.
+6. Restart PassAuth, FormDesk, Seal, Expenses, Calculator, Folio, and
+   ButterCheck, and replace the Stoka and Richer compose services.
 7. Install the production Nginx config from the shared server information
    directory, run `nginx -t`, and reload Nginx only after the test succeeds.
 8. Require `TRADA_PUBLIC_ORIGIN=<https-origin>` in the private deployment env;

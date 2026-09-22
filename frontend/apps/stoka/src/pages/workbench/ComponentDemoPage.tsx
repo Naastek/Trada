@@ -1,5 +1,6 @@
 import { CircleHelp, Download, Pencil, Plus, Server, SlidersHorizontal, Trash2, Upload } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
+import { RadioGroup } from '@trada/ui/radio'
 import { FloatingAction, FloatingPopover, FloatingToolbar } from '@trada/ui/floating'
 import { FeishuMark, SyncStatusBar, SyncStatusReadout } from '@trada/ui/syncStatus'
 import {
@@ -29,6 +30,8 @@ import { StatusCell } from '../../components/StatusCell'
 import { MiniTimeline } from '../../components/MiniTimeline'
 
 export function ComponentDemoPage() {
+  const [exampleMonth, setExampleMonth] = useState('2026-09')
+  const [exampleChoice, setExampleChoice] = useState('summary')
   const [checkboxChecked, setCheckboxChecked] = useState(true)
   const [switchChecked, setSwitchChecked] = useState(true)
   const [summaryOpen, setSummaryOpen] = useState(false)
@@ -196,6 +199,8 @@ export function ComponentDemoPage() {
           <FormGrid onSubmit={(event) => event.preventDefault()}>
             <Field label="示例字段" value="" onChange={() => undefined} placeholder="只读样例" disabled />
             <Field label="数量吨" type="number" value="" onChange={() => undefined} disabled />
+            <Field label="示例月份" type="month" value={exampleMonth} onChange={setExampleMonth} />
+            <RadioGroup ariaLabel="示例展示方式" value={exampleChoice} onChange={setExampleChoice} options={[{ value: 'summary', label: '摘要' }, { value: 'detail', label: '明细' }, { value: 'unavailable', label: '未开通', disabled: true }]} />
             <FormSummary>
               汇总条：<strong>12</strong>
               <span>用于显示换算、校验和导入摘要。</span>

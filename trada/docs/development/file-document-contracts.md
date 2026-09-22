@@ -14,7 +14,7 @@
 
 ## 文档处理
 
-`packages/document-text` 的现状只支持 Expenses：它接收受限字节、MIME 和处理限额，返回文字及提取证据。该包不迁为 `trada/foundation`，也不能为满足公共化而制造第二个 adapter。Richer 合同识别、Seal 转档和 FormDesk PDF 生成各留所属 App。
+`packages/document-text` 有两个长期 adapter：Expenses 用于发票 OCR，ButterCheck 用于即时资料证据。两者共享的稳定不变量仅为受限文档字节、MIME 与页数/字符等处理限额，以及按原图坐标返回的文字和提取证据；它不迁为 `trada/foundation`。发票分类、资料字段解析与核对、会话/权限、存储和审计仍由各 App 保留。删除 Expenses 或 ButterCheck 任一 adapter 后，该字节/MIME/限额/坐标证据不变量仍须由 `packages/document-text` 的回归和边界消费者测试证明；两者都删除时删除此包。Richer 合同识别、Seal 转档和 FormDesk PDF 生成各留所属 App。
 
 公共的文档传输结果只能表达：源文件标识、处理状态、提取文本或结构化候选、提取方法/页码等证据、可显示的失败类别和是否可安全重试。它不得解释发票、合同、用印、客户或财务字段，更不得携带授权结论。
 
@@ -25,7 +25,7 @@
 - 保存必要的来源和审计关联，避免将原始机密、token 或全文写入普通错误；
 - 以 App 的超时、队列和资源限制保护本地运行时，不能把这些限制做成跨 App 全局队列。
 
-现有可执行证据为 `packages/document-text/src/index.test.ts`、`packages/document-text/src/timeout.test.ts` 和 `backend/apps/expenses/server/invoiceRecognition.test.ts`。Seal 的转换与渲染回归仍由 `backend/apps/seal/server/documentConverter.test.ts`、`backend/apps/seal/server/previewPdf.test.ts` 负责。
+现有可执行证据为 `packages/document-text/src/index.test.ts`、`packages/document-text/src/timeout.test.ts`、`backend/apps/expenses/server/invoiceRecognition.test.ts`、ButterCheck 的 `backend/apps/buttercheck/server/parser.test.ts` 与 `trada/tooling/scripts/check-boundaries.test.mjs` 的双 adapter/其它消费者拒绝回归。Seal 的转换与渲染回归仍由 `backend/apps/seal/server/documentConverter.test.ts`、`backend/apps/seal/server/previewPdf.test.ts` 负责。
 
 ## 导入与导出
 

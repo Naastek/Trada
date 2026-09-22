@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Button } from '@trada/ui/controls'
-import { SelectField } from '@trada/ui/form'
+import { Field, SearchField, SelectField } from '@trada/ui/form'
 import { EmptyState } from '@trada/ui/states'
 import type { AuditEntry } from '../api/client'
 import { formatDisplayDateTime } from '../formatDisplayDateTime'
@@ -61,11 +61,11 @@ export function AuditLog({ entries, onOpenCategory }: { entries: AuditEntry[]; o
 
   return <div className="audit-log">
     <div className="audit-filters">
-      <label><span>搜索</span><input aria-label="搜索变更记录" placeholder="操作人、分类、项目或摘要" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+      <SearchField ariaLabel="搜索变更记录" placeholder="操作人、分类、项目或摘要" value={query} onValueChange={setQuery} />
       <SelectField ariaLabel="筛选动作" emptyLabel="全部动作" label="动作" options={actions.map((value) => ({ value, label: actionLabel(value) }))} sortOptions={false} value={action} onChange={setAction} />
       <SelectField ariaLabel="筛选分类或项目" emptyLabel="全部分类和项目" label="分类或项目" options={categories.map((value) => ({ value, label: value }))} sortOptions={false} value={category} onChange={setCategory} />
-      <label><span>开始日期</span><input aria-label="筛选开始日期" type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} /></label>
-      <label><span>结束日期</span><input aria-label="筛选结束日期" type="date" value={endDate} onChange={(event) => setEndDate(event.target.value)} /></label>
+      <Field label="开始日期" type="date" value={startDate} onChange={setStartDate} />
+      <Field label="结束日期" type="date" value={endDate} onChange={setEndDate} />
       {(query || action || category || startDate || endDate) ? <Button onClick={() => { setQuery(''); setAction(''); setCategory(''); setStartDate(''); setEndDate('') }}>清除筛选</Button> : null}
     </div>
     {filtered.length ? <div className="table-wrap table-viewport"><table><thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>分类或项目</th><th>摘要</th></tr></thead><tbody>{filtered.map((entry) => <tr key={entry.id}><td>{formatDisplayDateTime(entry.when)}</td><td>{entry.who.displayName || entry.who.authUserId}</td><td>{actionLabel(entry.action)}</td><td>{entry.categoryName && NAVIGABLE_CATEGORY_ACTIONS.has(entry.action) ? <button className="audit-category-link" type="button" onClick={() => onOpenCategory(entry.categoryName!)}>{entry.categoryName}</button> : entry.categoryName ?? '-'}</td><td title={displaySummary(entry)}>{displaySummary(entry)}</td></tr>)}</tbody></table></div> : <EmptyState message={entries.length ? '没有符合筛选条件的变更记录。' : '暂无变更记录。'} />}

@@ -97,6 +97,26 @@ test('Folio backend identity binds trada-folio.service to its SQLite path and im
   assert.throws(() => assertRuntimeConfig('folio', config, { ...config, sqlitePath: f.config.sqlitePath }), /drift/)
 })
 
+test('ButterCheck backend identity binds the stateless trada-buttercheck unit without database paths', (t) => {
+  const f = fixture(t)
+  f.save(path.join(f.root, 'backend/apps/buttercheck/package.json'), JSON.stringify({ dependencies: { '@trada/shared': 'file:../../../trada/foundation/shared' } }))
+  f.save(path.join(f.root, 'backend/apps/buttercheck/dist-server/server/index.js'), 'export const buttercheck = true')
+  const unit = path.join(f.unitDir, 'trada-buttercheck.service')
+  f.save(unit, `[Service]\nWorkingDirectory=${f.root}\nEnvironment=NODE_ENV=production\nEnvironment=HOST=127.0.0.1\nEnvironment=PORT=8798\nEnvironment=PLATFORM_AUTH_MODE=required\nEnvironment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176\nEnvironment=PLATFORM_SESSION_COOKIE_NAME=passauth_session\nEnvironment=BUTTERCHECK_MAX_MEMORY_MIB=256\nExecStart=/usr/bin/npm --workspace ./backend/apps/buttercheck run start\nReadWritePaths=/tmp\nMemoryMax=1024M\nMemorySwapMax=0\nLimitCORE=0\n`)
+  const config = { unitDir: f.unitDir, envFile: '', project: '', staticParent: '', imageName: '', sqlitePath: '', storageDir: '', backupDir: '' }
+  const run = (command, args) => {
+    if (args[0] === 'systemctl') {
+      assert.equal(args[2], 'trada-buttercheck.service')
+      if (args.includes('--property=FragmentPath')) return unit
+    }
+    return f.run(command, args)
+  }
+  const entry = captureBackend(f.root, 'buttercheck', commit, config, run)
+  assert.equal(entry.envHash, null)
+  verifyBackendEntries({ buttercheck: entry }, f.deployRoot, run)
+  assert.throws(() => assertRuntimeConfig('buttercheck', config, { ...config, sqlitePath: f.config.sqlitePath }), /stateless/)
+})
+
 test('reject inactive units, drop-ins, symlink artifacts and source identity mismatches', (t) => {
   const f = fixture(t)
   f.state.active = 'inactive'

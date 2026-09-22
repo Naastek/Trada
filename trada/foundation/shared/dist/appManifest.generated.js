@@ -214,6 +214,32 @@ export const RAW_TRADA_APP_MANIFEST = {
                     "server"
                 ]
             }
+        },
+        {
+            "key": "buttercheck",
+            "technicalKey": "buttercheck",
+            "label": "为了黄油！",
+            "kind": "business-app",
+            "lifecycle": "active",
+            "runtimeEnabled": true,
+            "grantable": true,
+            "localPort": 8798,
+            "publicBasePath": "/trada/buttercheck/",
+            "apiBasePath": "/trada/buttercheck/api",
+            "frontend": {
+                "workspace": "frontend/apps/buttercheck",
+                "packageName": "@trada/buttercheck-web",
+                "sourceRoots": [
+                    "src"
+                ]
+            },
+            "backend": {
+                "workspace": "backend/apps/buttercheck",
+                "packageName": "@trada/buttercheck-api",
+                "sourceRoots": [
+                    "server"
+                ]
+            }
         }
     ]
 };

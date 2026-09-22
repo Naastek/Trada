@@ -65,25 +65,16 @@ test('current UI governance follows the runtime-enabled app manifest', async () 
   const activeLabels = manifest.apps.filter((app) => app.runtimeEnabled && app.frontend).map((app) => app.label)
   const currentDocs = [designSystem, reviewChecklist, regressionChecklist].join('\n')
 
-  assert.equal(activeLabels.length, 8)
-  for (const label of activeLabels) assert.match(designSystem, new RegExp(`\\b${label}\\b`))
+  assert.ok(activeLabels.length > 0)
+  for (const label of activeLabels) assert.ok(designSystem.includes(label), `Missing runtime App ${label}`)
   assert.doesNotMatch(currentDocs, /五应用|五个应用|全部 5 个应用|5 个应用/)
-  assert.match(reviewChecklist, /全部 8 个运行中应用/)
-  assert.match(regressionChecklist, /八应用/)
+  assert.match(reviewChecklist, /manifest 中全部运行应用/)
+  assert.match(regressionChecklist, /全部运行应用/)
 })
 
 test('runtime app roots use the shared fullscreen state contract', async () => {
-  const appKeys = [
-    'platform',
-    'formdesk',
-    'stoka',
-    'seal',
-    'expenses',
-    'richer',
-    'calculator',
-    'folio',
-  ]
-  const appSources = await Promise.all(appKeys.map((app) => readRepoFile(`frontend/apps/${app}/src/App.tsx`)))
+  const manifest = JSON.parse(await readRepoFile('trada/foundation/shared/src/app-manifest.json'))
+  const appSources = await Promise.all(manifest.apps.filter((app) => app.runtimeEnabled).map((app) => readRepoFile(`${app.frontend.workspace}/src/App.tsx`)))
   const appStyles = await Promise.all([
     readRepoFile('frontend/apps/platform/src/styles.css'),
     readRepoFile('frontend/apps/formdesk/src/App.css'),
@@ -93,6 +84,7 @@ test('runtime app roots use the shared fullscreen state contract', async () => {
     readRepoFile('frontend/apps/richer/src/styles.css'),
     readRepoFile('frontend/apps/calculator/src/styles.css'),
     readRepoFile('frontend/apps/folio/src/styles.css'),
+    readRepoFile('frontend/apps/buttercheck/src/styles.css'),
   ])
   const [statesSource, authScreensSource, foundation, motion] = await Promise.all([
     readRepoFile('trada/design-system/src/states.tsx'),

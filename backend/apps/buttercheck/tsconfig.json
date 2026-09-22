@@ -1,0 +1,18 @@
+{
+  "extends": "../../../trada/tooling/config-presets/tsconfig/node-app.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.server.tsbuildinfo",
+    "outDir": "dist-server",
+    "rootDir": ".",
+    "noEmit": false,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true
+  },
+  "include": [
+    "server/**/*.ts",
+    "scripts/**/*.ts"
+  ],
+  "exclude": [
+    "**/*.test.ts"
+  ]
+}

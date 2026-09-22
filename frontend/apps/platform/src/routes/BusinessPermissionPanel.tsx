@@ -3,6 +3,7 @@ import { type ModuleKey } from "@trada/shared/moduleAccess"
 import { Button } from "@trada/ui/controls"
 import { Checkbox } from "@trada/ui/checkbox"
 import { SelectField } from "@trada/ui/form"
+import { RadioGroup } from "@trada/ui/radio"
 import { HelpTip } from "@trada/ui/surfaces"
 import { EmptyState, ErrorState, LoadingState, SuccessState } from "@trada/ui/states"
 import { getBusinessPermissions, getModuleAccessStatus, setFormDeskCustomerPermissions, setFormDeskPagePermissions, setFormDeskRole, setStokaBusinessRole, setStokaCustomerScope, setStokaDefaultManagedCustomers, setStokaPagePermissions, setSealPagePermissions, setSealRole, setSealStatus, setRicherPagePermissions, setRicherRole, type AppPagePermissionState, type AppRolePermissionDefault, type BusinessPermissionCatalogItem, type BusinessPermissionOverride, type AccountWithGrants, type BusinessPermissions, type FormDeskRole, type FormDeskBusinessPermissions, type ModuleAccessStatus, type ModuleAccessStatusResponse, type PublicAccount, type RicherBusinessPermissions, type RicherLocalStatus, type RicherRole, type SealBusinessPermissions, type SealLocalStatus, type StokaBusinessPermissions, type StokaLocalStatus, type StokaRole, type StokaRolePermissionItem } from "../api"
@@ -362,41 +363,27 @@ function RoleChecklist<Role extends string>({
   onChange,
 }: RoleChecklistProps<Role>) {
   const noteId = useId()
-
   return (
-    <fieldset className="role-checklist" aria-describedby={noteId} aria-label={`${moduleLabel} 角色`}>
-      <legend>{moduleLabel} 角色</legend>
+    <section className="role-checklist" aria-describedby={noteId} aria-label={`${moduleLabel} 角色`}>
+      <RadioGroup
+        ariaLabel={`${moduleLabel} 角色`}
+        ariaDescribedBy={noteId}
+        columns={2}
+        disabled={disabled}
+        options={options.map((option) => ({
+          value: option.value,
+          label: rolePermissionDefaults.find((item) => item.role === option.value)?.label || option.label,
+          description: option.description,
+          meta: (() => {
+            const role = rolePermissionDefaults.find((item) => item.role === option.value)
+            return role ? `默认 ${role.defaultPermissionKeys.length} 项` : undefined
+          })(),
+        }))}
+        value={value}
+        onChange={(nextValue) => onChange(nextValue as Role)}
+      />
       <p className="role-checklist-note" id={noteId}>每个 App 只能选择一个角色；勾选新角色会替换当前角色。</p>
-      <div className="role-checklist-options">
-        {options.map((option) => {
-          const authoritativeRole = rolePermissionDefaults.find((item) => item.role === option.value)
-          const permissionCount = authoritativeRole?.defaultPermissionKeys.length
-          const roleLabel = authoritativeRole?.label || option.label
-
-          return (
-            <label className={`role-checklist-option ${value === option.value ? 'is-selected' : ''}`} key={option.value}>
-              <input
-                aria-label={`${moduleLabel} 角色：${roleLabel}`}
-                checked={value === option.value}
-                disabled={disabled}
-                name={`${moduleLabel}-role`}
-                type="radio"
-                onChange={(event) => {
-                  if (event.currentTarget.checked) onChange(option.value)
-                }}
-              />
-              <span className="role-checklist-option-copy">
-                <strong>{roleLabel}</strong>
-                <small>{option.description}</small>
-              </span>
-              {permissionCount === undefined ? null : (
-                <span className="role-checklist-count">默认 {permissionCount} 项</span>
-              )}
-            </label>
-          )
-        })}
-      </div>
-    </fieldset>
+    </section>
   )
 }
 
@@ -1073,6 +1060,7 @@ export function BusinessPermissionPanel({
   const expensesAccessStatus = moduleAccessStatus?.expenses
   const calculatorAccessStatus = moduleAccessStatus?.calculator
   const folioAccessStatus = moduleAccessStatus?.folio
+  const butterCheckAccessStatus = moduleAccessStatus?.buttercheck
   const openModuleCount = moduleAccessStatus
     ? MODULE_OPTIONS.filter((module) => moduleAccessStatus[module.key]?.canOpen).length
     : null
@@ -1631,6 +1619,12 @@ export function BusinessPermissionPanel({
           accessStatus={folioAccessStatus}
           moduleLabel="资料中心"
           roleLabel={account.isPlatformAdmin ? '管理员（由 PassAuth 派生）' : '只读用户（由 PassAuth 派生）'}
+        />
+
+        <DerivedRoleModuleCard
+          accessStatus={butterCheckAccessStatus}
+          moduleLabel="为了黄油！"
+          roleLabel={account.isPlatformAdmin ? '管理员（由 PassAuth 派生）' : '普通用户（由 PassAuth 派生）'}
         />
       </fieldset>
     </section>

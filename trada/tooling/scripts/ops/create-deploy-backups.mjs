@@ -27,7 +27,7 @@ import {
   writePrivateFileAtomic,
 } from './backup-integrity.mjs'
 
-const BUSINESS_APPS = new Set(['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio'])
+const BUSINESS_APPS = new Set(['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck'])
 const RICHER_MANIFEST_FILENAME = 'richer-backup-manifest.json'
 
 const SQLITE_SPECS = Object.freeze({

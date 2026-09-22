@@ -69,6 +69,7 @@ test('@trada/ui/form is exported and exposes the shared primitive set', () => {
     'DisplayField',
     'SearchField',
     'DateInput',
+    'MonthInput',
     'Field',
     'SelectField',
     'TextAreaField',
@@ -270,6 +271,12 @@ test('inputs support readOnly + invalid + native passthrough props', () => {
   assert.match(dateInputBlock, /type="text"/)
   assert.doesNotMatch(dateInputBlock, /type="date"/)
   assert.match(dateInputBlock, /date-input-popover/)
+  assert.match(dateInputBlock, /autoFocus\?: boolean/)
+  assert.match(dateInputBlock, /onCommit\?: \(value: string\) => void/)
+  assert.match(dateInputBlock, /onClick=\{\(\) => \{\s*onChange\(cell\.iso\)\s*onCommit\?\.\(cell\.iso\)/)
+  assert.match(dateInputBlock, /popoverPointerInteractionRef\.current = true/)
+  assert.match(dateInputBlock, /const continuesInCalendar = isDateInputFocusTarget\(nextTarget\) \|\| popoverPointerInteractionRef\.current/)
+  assert.match(dateInputBlock, /if \(!continuesInCalendar\) onCommit\?\.\(committedValue\)/)
   // Field exposes the native passthrough surface required for safe migrations
   for (const prop of ['readOnly', 'name', 'id', 'autoComplete', 'maxLength', 'inputMode', 'highlight']) {
     assert.match(source, new RegExp(`\\b${prop}\\b`), `Field should support ${prop}`)

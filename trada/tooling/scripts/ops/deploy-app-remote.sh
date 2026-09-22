@@ -12,6 +12,7 @@ app_runtime_config() {
     richer) env_file="$richer_env_file"; project="$richer_project"; image_name="$richer_stable_image"; storage_dir="$richer_storage_dir"; backup_dir="$richer_backup_dir" ;;
     calculator) sqlite_path="$calculator_sqlite_path"; storage_dir="$calculator_data_dir" ;;
     folio) env_file="$folio_env_file"; sqlite_path="$folio_sqlite_path"; storage_dir="$folio_data_dir" ;;
+    buttercheck) ;;
     *) echo 'Unsupported backend configuration' >&2; return 1 ;;
   esac
   node -e 'const [file,unitDir,envFile,project,staticParent,imageName,sqlitePath,storageDir,backupDir]=process.argv.slice(1); require("fs").writeFileSync(file,JSON.stringify({unitDir,envFile,project,staticParent,imageName,sqlitePath,storageDir,backupDir}),{mode:0o600})' "$output" "$systemd_unit_dir" "$env_file" "$project" "$static_parent" "$image_name" "$sqlite_path" "$storage_dir" "$backup_dir"
@@ -19,7 +20,7 @@ app_runtime_config() {
 
 record_full_backend_baseline() {
   local app config="$rollback_root/backend-config.json"
-  for app in formdesk stoka seal expenses richer calculator folio; do
+  for app in formdesk stoka seal expenses richer calculator folio buttercheck; do
     app_runtime_config "$app" "$config"
     node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" backend-record "$release_root/.trada-backends.json" "$release_root" "$app" "$confirmed_release_head" "$config"
   done
@@ -42,6 +43,7 @@ app_backend_health() {
     expenses) wait_for_expenses_health app-expenses http://127.0.0.1:8794/internal/platform/health ;;
     calculator) wait_for_http_status app-calculator http://127.0.0.1:8796/api/bootstrap 401 ;;
     folio) wait_for_http_status app-folio http://127.0.0.1:8797/api/bootstrap 401 ;;
+    buttercheck) wait_for_http_status app-buttercheck http://127.0.0.1:8798/api/bootstrap 401 ;;
     stoka) wait_for_http_status app-stoka http://127.0.0.1:3000/api/health 200 ;;
     richer) wait_for_http_status app-richer http://127.0.0.1:8795/api/health 200 ;;
   esac
@@ -118,7 +120,7 @@ try_app_release() {
     app_previous_images[$i]="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1])).expectedBackends[process.argv[2]].image || ""' "$app_plan" "$app")"
     app_backend_changed[$i]=0
     [[ "$app" != stoka ]] || app_has_stoka=1
-    case "$app" in stoka|richer) ;; *) local service="$app"; [[ "$app" != folio ]] || service=trada-folio; sudo cp -p -- "$systemd_unit_dir/$service.service" "$rollback_root/$app.service" ;; esac
+    case "$app" in stoka|richer) ;; *) local service="$app"; [[ "$app" != folio ]] || service=trada-folio; [[ "$app" != buttercheck ]] || service=trada-buttercheck; sudo cp -p -- "$systemd_unit_dir/$service.service" "$rollback_root/$app.service" ;; esac
   done
   for ((i=0; i<${#app_frontend_keys[@]}; i++)); do
     app="${app_frontend_keys[$i]}"; root_variable="${app}_web_root"
@@ -139,7 +141,7 @@ try_app_release() {
   local other other_variable reserved old_commit
   for ((i=0; i<${#app_frontend_keys[@]}; i++)); do
     app="${app_frontend_keys[$i]}"; reserved=("$trada_selector_root")
-    for other in passauth formdesk stoka seal expenses richer calculator folio; do
+    for other in passauth formdesk stoka seal expenses richer calculator folio buttercheck; do
       [[ "$app" == "$other" ]] && continue
       other_variable="${other}_web_root"; reserved+=("${!other_variable:-}")
     done
@@ -192,7 +194,7 @@ try_app_release() {
     app_mutation=1; app_backend_changed[$i]=1
     case "$app" in
       stoka|richer) app_guarded app_compose "$app" "${app_previous_roots[$i]}" "${app_previous_images[$i]}" stop app ;;
-      *) local service="$app"; [[ "$app" != folio ]] || service=trada-folio; app_guarded sudo systemctl stop "$service" ;;
+      *) local service="$app"; [[ "$app" != folio ]] || service=trada-folio; [[ "$app" != buttercheck ]] || service=trada-buttercheck; app_guarded sudo systemctl stop "$service" ;;
     esac
   done
   checkpoint app-stopped
@@ -209,6 +211,10 @@ try_app_release() {
       richer)
         richer_backup="$richer_backup_dir/deploy-$release_id"
         app_guarded sudo bash "$release_root/backend/apps/richer/scripts/backup-production.sh" "$richer_env_file" "$richer_backup"
+        ;;
+      buttercheck)
+        # ButterCheck is intentionally memory-only; stopping the service clears
+        # its active tasks and there is no database or attachment backup.
         ;;
       *)
         source_variable="${app}_sqlite_path"
@@ -236,7 +242,7 @@ try_app_release() {
         app_guarded app_compose "$app" "$release_root" "${!image_variable}" up -d --no-deps --no-build app
         ;;
       *)
-        local service="$app"; [[ "$app" != folio ]] || service=trada-folio
+        local service="$app"; [[ "$app" != folio ]] || service=trada-folio; [[ "$app" != buttercheck ]] || service=trada-buttercheck
         sudo install -m 644 -- "$rollback_root/$app.candidate.service" "$systemd_unit_dir/.$service.app-stage-$release_id"
         sudo mv -f -- "$systemd_unit_dir/.$service.app-stage-$release_id" "$systemd_unit_dir/$service.service"
         app_guarded sudo systemctl daemon-reload
@@ -346,7 +352,7 @@ app_exit() {
           app_compose "$app" "${app_previous_roots[$i]}" "${!image_variable}" up -d --no-deps --no-build app || rollback_status=1
           ;;
         *)
-          local service="$app"; [[ "$app" != folio ]] || service=trada-folio
+          local service="$app"; [[ "$app" != folio ]] || service=trada-folio; [[ "$app" != buttercheck ]] || service=trada-buttercheck
           sudo systemctl stop "$service" || rollback_status=1
           sudo cp -p -- "$rollback_root/$app.service" "$systemd_unit_dir/.$app.app-restore-$release_id" || rollback_status=1
           sudo mv -f -- "$systemd_unit_dir/.$app.app-restore-$release_id" "$systemd_unit_dir/$service.service" || rollback_status=1

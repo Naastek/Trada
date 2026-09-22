@@ -947,6 +947,17 @@ test('app upload flows use shared FileInput instead of native file controls', as
 })
 
 const foundationCssUrl = new URL('../src/styles/foundation.css', import.meta.url)
+test('business date, month and radio controls use shared components', async () => {
+  const files = await collectAppSrcFiles((name) => /\.(tsx|jsx)$/.test(name) && !/\.(test|spec)\./.test(name))
+  const violations = []
+  for (const fileUrl of files) {
+    const source = await readFile(fileUrl, 'utf8')
+    for (const tag of collectJsxOpeningTags(source, 'input')) {
+      if (/\btype\s*=\s*["'](?:date|month|radio)["']/.test(tag.source)) violations.push(`${repoPath(fileUrl)}:${tag.line}`)
+    }
+  }
+  assert.deepEqual(violations, [], `Use shared Field / RadioGroup:${formatList(violations)}`)
+})
 const componentsCssUrl = new URL('../src/styles/components.css', import.meta.url)
 
 function readTokenValue(css, name) {

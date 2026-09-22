@@ -3,7 +3,7 @@ set -euo pipefail
 
 deploy_usage='Usage: npm run deploy:production -- --confirm-production-head <full-current-HEAD-sha> [--full | --tools-only | --app <app>]'
 
-if [[ "${1:-}" != "--confirm-production-head" || !( "$#" -eq 2 || ( "$#" -eq 3 && ( "${3:-}" == --full || "${3:-}" == --tools-only ) ) || ( "$#" -eq 4 && "${3:-}" == --app && "${4:-}" =~ ^(passauth|formdesk|stoka|seal|expenses|richer|calculator|folio)$ ) ) ]]; then
+if [[ "${1:-}" != "--confirm-production-head" || !( "$#" -eq 2 || ( "$#" -eq 3 && ( "${3:-}" == --full || "${3:-}" == --tools-only ) ) || ( "$#" -eq 4 && "${3:-}" == --app && "${4:-}" =~ ^(passauth|formdesk|stoka|seal|expenses|richer|calculator|folio|buttercheck)$ ) ) ]]; then
   echo "Production deployment requires an explicit, exact commit confirmation." >&2
   echo "$deploy_usage" >&2
   exit 2
@@ -123,6 +123,7 @@ expenses_web_root="${TRADA_EXPENSES_WEB_ROOT:-}"
 richer_web_root="${TRADA_RICHER_WEB_ROOT:-}"
 calculator_web_root="${TRADA_CALCULATOR_WEB_ROOT:-/var/www/calculator}"
 folio_web_root="${TRADA_FOLIO_WEB_ROOT:-/var/www/folio}"
+buttercheck_web_root="${TRADA_BUTTERCHECK_WEB_ROOT:-/var/www/buttercheck}"
 stoka_static_parent="${TRADA_STOKA_STATIC_PARENT:-}"
 # Compatibility hints only: the remote preflight refuses surviving retired artifacts.
 fapiaorule_web_root="${TRADA_FAPIAORULE_WEB_ROOT:-}"
@@ -241,6 +242,7 @@ require_value TRADA_EXPENSES_WEB_ROOT "$expenses_web_root"
 require_value TRADA_RICHER_WEB_ROOT "$richer_web_root"
 require_value TRADA_CALCULATOR_WEB_ROOT "$calculator_web_root"
 require_value TRADA_FOLIO_WEB_ROOT "$folio_web_root"
+require_value TRADA_BUTTERCHECK_WEB_ROOT "$buttercheck_web_root"
 require_value TRADA_STOKA_STATIC_PARENT "$stoka_static_parent"
 require_value TRADA_PASSAUTH_ENV_FILE "$passauth_env_file"
 require_value TRADA_PASSAUTH_DATA_DIR "$passauth_data_dir"
@@ -275,6 +277,7 @@ for remote_path_entry in \
   "TRADA_RICHER_WEB_ROOT:$richer_web_root" \
   "TRADA_CALCULATOR_WEB_ROOT:$calculator_web_root" \
   "TRADA_FOLIO_WEB_ROOT:$folio_web_root" \
+  "TRADA_BUTTERCHECK_WEB_ROOT:$buttercheck_web_root" \
   "TRADA_STOKA_STATIC_PARENT:$stoka_static_parent" \
   "TRADA_PASSAUTH_ENV_FILE:$passauth_env_file" \
   "TRADA_PASSAUTH_DATA_DIR:$passauth_data_dir" \
@@ -486,6 +489,7 @@ remote_values=(
   "$folio_sqlite_path"
   "$confirmed_head"
   "$stoka_static_parent"
+  "$buttercheck_web_root"
 )
 encoded_remote_values=()
 for value in "${remote_values[@]}"; do
@@ -574,3 +578,5 @@ wait_for_public_status public-expenses "$public_origin/trada/expenses/"
 wait_for_public_status public-richer "$public_origin/trada/richer/"
 wait_for_public_status public-calculator "$public_origin/trada/calculator/"
 wait_for_public_status public-folio "$public_origin/trada/folio/"
+wait_for_public_status public-buttercheck "$public_origin/trada/buttercheck/"
+wait_for_public_status public-buttercheck-api "$public_origin/trada/buttercheck/api/bootstrap" 401

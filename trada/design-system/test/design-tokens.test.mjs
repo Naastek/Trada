@@ -55,6 +55,13 @@ test('shared UI radii stay on the 8px component scale', async () => {
   assert.deepEqual(violations, [])
 })
 
+test('text fields and choice triggers use the 6px control radius rather than the panel radius', async () => {
+  const css = await readFile(new URL('../src/styles/foundation.css', import.meta.url), 'utf8')
+  assert.match(css, /--radius-sm:\s*6px/)
+  assert.match(css, /\.field textarea\s*\{[^}]*border-radius:\s*var\(--radius-sm\)/s)
+  assert.match(css, /\.choice-select-trigger\s*\{[^}]*border-radius:\s*var\(--radius-sm\)/s)
+})
+
 test('shared app switch links keep readable accessible names', async () => {
   const source = await readFile(shellSourceUrl, 'utf8')
 

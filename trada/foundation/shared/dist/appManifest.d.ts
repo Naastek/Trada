@@ -195,6 +195,27 @@ export declare const TRADA_APP_MANIFEST: readonly [{
         readonly packageName: "@trada/folio-api";
         readonly sourceRoots: readonly ["server"];
     };
+}, {
+    readonly key: "buttercheck";
+    readonly technicalKey: "buttercheck";
+    readonly label: "为了黄油！";
+    readonly kind: "business-app";
+    readonly lifecycle: "active";
+    readonly runtimeEnabled: true;
+    readonly grantable: true;
+    readonly localPort: 8798;
+    readonly publicBasePath: "/trada/buttercheck/";
+    readonly apiBasePath: "/trada/buttercheck/api";
+    readonly frontend: {
+        readonly workspace: "frontend/apps/buttercheck";
+        readonly packageName: "@trada/buttercheck-web";
+        readonly sourceRoots: readonly ["src"];
+    };
+    readonly backend: {
+        readonly workspace: "backend/apps/buttercheck";
+        readonly packageName: "@trada/buttercheck-api";
+        readonly sourceRoots: readonly ["server"];
+    };
 }];
 export type TradaAppEntry = (typeof TRADA_APP_MANIFEST)[number];
 export type AppKey = TradaAppEntry['key'];

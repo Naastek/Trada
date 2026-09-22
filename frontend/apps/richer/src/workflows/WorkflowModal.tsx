@@ -1805,7 +1805,7 @@ function WorkflowModalContent({
                   const field = executionOrderRecognition.fields[fieldName];
                   const formName = ORDER_RECOGNITION_FORM_FIELDS[fieldName];
                   const applied = executionOrderAppliedFields.has(fieldName) && form[formName] === field.value;
-                  return <div key={fieldName} className={`richer-ai-recognition__evidence-item is-${field.confidence}`}><dt><span>{CONTRACT_RECOGNITION_FIELD_LABELS[fieldName]}</span><span className={`richer-ai-recognition__confidence is-${field.confidence}`}>{RECOGNITION_CONFIDENCE_LABELS[field.confidence]}</span></dt><dd><Field label={`识别结果：${CONTRACT_RECOGNITION_FIELD_LABELS[fieldName]}`} type={fieldName === "executionStartDate" ? "date" : "text"} value={field.value ?? ""} onChange={() => {}} />{field.sourceText ? <q>{field.sourceText}</q> : null}<Button disabled={applied} onClick={() => applyExecutionOrderField(fieldName)}>{applied ? "已填入此字段" : "填入此字段"}</Button></dd></div>;
+                  return <div key={fieldName} className={`richer-ai-recognition__evidence-item is-${field.confidence}`}><dt><span>{CONTRACT_RECOGNITION_FIELD_LABELS[fieldName]}</span><span className={`richer-ai-recognition__confidence is-${field.confidence}`}>{RECOGNITION_CONFIDENCE_LABELS[field.confidence]}</span></dt><dd><DisplayField label={`识别结果：${CONTRACT_RECOGNITION_FIELD_LABELS[fieldName]}`} value={field.value} />{field.sourceText ? <q>{field.sourceText}</q> : null}<Button disabled={applied} onClick={() => applyExecutionOrderField(fieldName)}>{applied ? "已填入此字段" : "填入此字段"}</Button></dd></div>;
                 })}</dl>
               </div>;
             })() : null}

@@ -14,6 +14,7 @@ const APP_WORKSPACES = Object.freeze({
   richer: 'backend/apps/richer',
   calculator: 'backend/apps/calculator',
   folio: 'backend/apps/folio',
+  buttercheck: 'backend/apps/buttercheck',
 })
 
 const SCHEMA_NAME = /(?:migrat|seed|schema|ddl|ensure(?:column|table|index)|applyschema|(?:init|initialize|bootstrap).*(?:db|database))/i

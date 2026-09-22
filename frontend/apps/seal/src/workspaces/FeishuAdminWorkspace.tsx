@@ -1,6 +1,6 @@
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, TextAction } from '@trada/ui/controls'
-import { CheckboxField, SelectField } from '@trada/ui/form'
+import { CheckboxField, DisplayField, Field, SelectField } from '@trada/ui/form'
 import { TableActions } from '@trada/ui/layout'
 import { EmptyState, LoadingState } from '@trada/ui/states'
 import { Modal, ModalActions, Panel, useConfirmDialog } from '@trada/ui/surfaces'
@@ -501,14 +501,14 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
                   <Panel title="1. 基础连接" titleHint="填写企业自建应用信息并验证。密钥只会加密保存，不会回显。">
                   <form className="feishu-connection-form" onSubmit={(event) => { event.preventDefault(); void saveCurrentFeishuConnection() }}>
                   <div className="feishu-field-grid feishu-connection-fields">
-                    <label>连接 ID<input disabled={!creatingFeishuConnection && Boolean(selectedFeishuConnectionId)} placeholder="tenant-a" value={feishuConnectionForm.id} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, id: event.target.value }))} /></label>
-                    <label>连接名称<input placeholder="主体 A 飞书" value={feishuConnectionForm.name} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, name: event.target.value }))} /></label>
-                    <label>App ID<input placeholder="cli_xxx" value={feishuConnectionForm.appId} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, appId: event.target.value }))} /></label>
-                    <label>App Secret<input autoComplete="new-password" placeholder={selectedFeishuConnection?.appSecretConfigured || feishuDraftAutosave.secrets.appSecretConfigured ? '已安全保存；留空保持不变' : '必填'} type="password" value={feishuConnectionForm.appSecret} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, appSecret: event.target.value }))} /></label>
-                    <label>Verification Token<input autoComplete="new-password" placeholder={selectedFeishuConnection?.verificationTokenConfigured || feishuDraftAutosave.secrets.verificationTokenConfigured ? '已安全保存；留空保持不变' : '必填'} type="password" value={feishuConnectionForm.verificationToken} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, verificationToken: event.target.value }))} /></label>
-                    <label>Tenant Key（可选）<input value={feishuConnectionForm.tenantKey} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, tenantKey: event.target.value }))} /></label>
-                    <label>审批定义 Code<input value={feishuConnectionForm.approvalCode} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, approvalCode: event.target.value }))} /></label>
-                    <label>OAuth 回调地址<input placeholder="https://.../oauth/callback" value={feishuConnectionForm.oauthRedirectUrl} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, oauthRedirectUrl: event.target.value }))} /></label>
+                    <Field disabled={!creatingFeishuConnection && Boolean(selectedFeishuConnectionId)} label="连接 ID" placeholder="tenant-a" value={feishuConnectionForm.id} onChange={(id) => setFeishuConnectionForm((current) => ({ ...current, id }))} />
+                    <Field label="连接名称" placeholder="主体 A 飞书" value={feishuConnectionForm.name} onChange={(name) => setFeishuConnectionForm((current) => ({ ...current, name }))} />
+                    <Field label="App ID" placeholder="cli_xxx" value={feishuConnectionForm.appId} onChange={(appId) => setFeishuConnectionForm((current) => ({ ...current, appId }))} />
+                    <Field autoComplete="new-password" label="App Secret" placeholder={selectedFeishuConnection?.appSecretConfigured || feishuDraftAutosave.secrets.appSecretConfigured ? '已安全保存；留空保持不变' : '必填'} type="password" value={feishuConnectionForm.appSecret} onChange={(appSecret) => setFeishuConnectionForm((current) => ({ ...current, appSecret }))} />
+                    <Field autoComplete="new-password" label="Verification Token" placeholder={selectedFeishuConnection?.verificationTokenConfigured || feishuDraftAutosave.secrets.verificationTokenConfigured ? '已安全保存；留空保持不变' : '必填'} type="password" value={feishuConnectionForm.verificationToken} onChange={(verificationToken) => setFeishuConnectionForm((current) => ({ ...current, verificationToken }))} />
+                    <Field label="Tenant Key（可选）" value={feishuConnectionForm.tenantKey} onChange={(tenantKey) => setFeishuConnectionForm((current) => ({ ...current, tenantKey }))} />
+                    <Field label="审批定义 Code" value={feishuConnectionForm.approvalCode} onChange={(approvalCode) => setFeishuConnectionForm((current) => ({ ...current, approvalCode }))} />
+                    <Field label="OAuth 回调地址" placeholder="https://.../oauth/callback" value={feishuConnectionForm.oauthRedirectUrl} onChange={(oauthRedirectUrl) => setFeishuConnectionForm((current) => ({ ...current, oauthRedirectUrl }))} />
                     <CheckboxField
                       checked={feishuConnectionForm.enabled}
                       className="feishu-enabled-field"
@@ -673,9 +673,9 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
                     </table>
                   </div>
                   <div className="feishu-identity-form">
-                    <label>当前飞书连接<input disabled value={selectedFeishuConnection?.name ?? selectedFeishuConnectionId} /></label>
-                    <label>飞书用户 ID<input value={feishuIdentityForm.feishuUserId} onChange={(event) => setFeishuIdentityForm((current) => ({ ...current, feishuUserId: event.target.value }))} /></label>
-                    <label>飞书用户名称<input value={feishuIdentityForm.feishuUserName} onChange={(event) => setFeishuIdentityForm((current) => ({ ...current, feishuUserName: event.target.value }))} /></label>
+                    <DisplayField label="当前飞书连接" value={selectedFeishuConnection?.name ?? selectedFeishuConnectionId} />
+                    <Field label="飞书用户 ID" value={feishuIdentityForm.feishuUserId} onChange={(feishuUserId) => setFeishuIdentityForm((current) => ({ ...current, feishuUserId }))} />
+                    <Field label="飞书用户名称" value={feishuIdentityForm.feishuUserName} onChange={(feishuUserName) => setFeishuIdentityForm((current) => ({ ...current, feishuUserName }))} />
                     <SelectField ariaLabel="Trada 用户" emptyLabel="请选择" label="Trada 用户" options={feishuAdmin.profiles.map((profile) => ({ value: profile.authUserId, label: `${profile.displayName}（${profile.username}）${profile.status !== 'active' ? ' · 已停用' : !profile.feishuCaseEligible ? ' · 缺少用印权限' : ''}`, disabled: !profile.feishuCaseEligible }))} sortOptions={false} value={feishuIdentityForm.authUserId} onChange={(authUserId) => setFeishuIdentityForm((current) => ({ ...current, authUserId }))} />
                     <Button disabled={isSaving || !feishuIdentityForm.connectionId || !feishuIdentityForm.feishuUserId || !feishuAdmin.profiles.some((profile) => profile.authUserId === feishuIdentityForm.authUserId && profile.feishuCaseEligible)} icon={<Link2 size={14} />} variant="primary" onClick={() => void saveCurrentFeishuIdentity()}>保存用户匹配</Button>
                   </div>

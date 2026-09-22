@@ -1,4 +1,4 @@
-import { useDeferredValue, useState, type KeyboardEvent } from "react"
+import { useDeferredValue, useState, type ReactNode } from "react"
 import { Plus } from "lucide-react"
 import { Button, TextAction } from "@trada/ui/controls"
 import { FolioSourceLink } from "../FolioSourceLink"
@@ -6,6 +6,7 @@ import { SearchField } from "@trada/ui/form"
 import { Stack } from "@trada/ui/layout"
 import { Panel } from "@trada/ui/surfaces"
 import { EmptyState } from "@trada/ui/states"
+import { WorkspaceTabsPage } from "@trada/ui/workspaceTabs"
 import { type Bootstrap, type Category, type CustomerGroup, type OwnEntity, type Party, type Product } from "../api"
 import { type Selection } from "../workflowTypes"
 import { type MasterDataSection } from "../workspaceModel";
@@ -32,11 +33,15 @@ export function MasterDataView({
   section,
   onSectionChange,
   onOpen,
+  actions,
+  notices,
 }: {
   boot: Bootstrap;
   section: MasterDataSection;
   onSectionChange: (section: MasterDataSection) => void;
   onOpen: (selection: Selection) => void;
+  actions?: ReactNode;
+  notices?: ReactNode;
 }) {
   const [query, setQuery] = useState("");
   const [bindingTable, setBindingTable] = useState<RicherBindingTable | null>(null);
@@ -44,14 +49,14 @@ export function MasterDataView({
   const deferred = useDeferredValue(query.trim().toLowerCase());
   const includes = (...values: Array<string | null | undefined>) => !deferred || values.join(" ").toLowerCase().includes(deferred);
   const counts: Record<MasterDataSection, number> = { entities: boot.ownEntities.length, customerGroups: boot.customerGroups.length, parties: boot.parties.length, categories: boot.categories.length, products: boot.products.length };
-  const actions: Partial<Record<MasterDataSection, { label: string; selection: Selection }>> = {
+  const sectionActions: Partial<Record<MasterDataSection, { label: string; selection: Selection }>> = {
     entities: { label: "从 Folio 选用", selection: { kind: "ownEntity" } },
     customerGroups: { label: "从 Folio 选用", selection: { kind: "customerGroup" } },
     parties: { label: "从 Folio 选用", selection: { kind: "party" } },
     categories: { label: "新增品类", selection: { kind: "category" } },
     products: { label: "从 Folio 选用", selection: { kind: "product" } },
   };
-  const action = actions[section];
+  const action = sectionActions[section];
   const canCreateAction = section === "customerGroups"
     ? boot.capabilities.createCustomers
     : section === "parties"
@@ -61,30 +66,18 @@ export function MasterDataView({
       : boot.capabilities.manageMasterData;
   const sectionLabel = MASTER_DATA_SECTIONS.find((item) => item.value === section)!.label;
   const selectSection = (value: MasterDataSection) => { onSectionChange(value); setQuery(""); };
-  const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, value: MasterDataSection) => {
-    const current = MASTER_DATA_SECTIONS.findIndex((item) => item.value === value);
-    const target = event.key === "Home" ? 0 : event.key === "End" ? MASTER_DATA_SECTIONS.length - 1 : event.key === "ArrowRight" ? (current + 1) % MASTER_DATA_SECTIONS.length : event.key === "ArrowLeft" ? (current - 1 + MASTER_DATA_SECTIONS.length) % MASTER_DATA_SECTIONS.length : -1;
-    if (target < 0) return;
-    event.preventDefault(); const next = MASTER_DATA_SECTIONS[target]!.value; selectSection(next); document.getElementById(`richer-master-tab-${next}`)?.focus();
-  };
   return (
     <>
     <FolioBindingDialog boot={boot} table={bindingTable} onClose={() => setBindingTable(null)} onSaved={async () => { window.location.reload(); }} />
     <RicherBusinessSettingsDialog boot={boot} target={businessSettingsTarget} onClose={() => setBusinessSettingsTarget(null)} onSaved={async () => { window.location.reload(); }} />
+    <WorkspaceTabsPage title="资料中心" label="基础资料分类" options={MASTER_DATA_SECTIONS.map((item) => ({ ...item, label: `${item.label}${counts[item.value]}` }))} value={section} onChange={selectSection} actions={actions}>
     <Stack>
+      {notices}
       <Panel title="资料中心">
         <div className="richer-master-summary">
           {MASTER_DATA_SECTIONS.filter((item) => item.value !== "parties").map((item) => <Metric key={item.value} label={item.label} value={`${counts[item.value]} 条`} />)}
         </div>
-        <div className="richer-master-tabs" role="tablist" aria-label="基础资料分类">
-          {MASTER_DATA_SECTIONS.map((item) => (
-            <button id={`richer-master-tab-${item.value}`} key={item.value} type="button" role="tab" aria-selected={section === item.value} aria-controls={`richer-master-panel-${item.value}`} tabIndex={section === item.value ? 0 : -1} className={section === item.value ? "is-active" : ""} onClick={() => selectSection(item.value)} onKeyDown={(event) => onTabKeyDown(event, item.value)}>
-              {item.label}<span>{counts[item.value]}</span>
-            </button>
-          ))}
-        </div>
       </Panel>
-      <div id={`richer-master-panel-${section}`} role="tabpanel" aria-labelledby={`richer-master-tab-${section}`}>
       <Panel
         title={sectionLabel}
         titleHint={section === "customerGroups" ? "集团仅用于归总；签约主体在往来单位维护。" : undefined}
@@ -96,8 +89,8 @@ export function MasterDataView({
         {section === "categories" ? <CategoriesTable boot={boot} rows={boot.categories.filter((row) => includes(row.name))} onOpen={onOpen} /> : null}
         {section === "products" ? <ProductsTable boot={boot} canManage={canCreateAction} rows={boot.products.filter((row) => includes(row.code, row.name, row.specification, boot.categories.find((category) => category.id === row.categoryId)?.name))} onEdit={(row) => setBusinessSettingsTarget({ table: "products", row })} /> : null}
       </Panel>
-      </div>
     </Stack>
+    </WorkspaceTabsPage>
     </>
   );
 }

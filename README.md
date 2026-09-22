@@ -1,6 +1,6 @@
 # Trada
 
-Trada 是 FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio 和 PassAuth 共享 platform/auth host 的统一工作区。Richer（管理会计）是独立的管理会计前后端应用；Calculator 是按用户隔离保存的盈利测算工具。仓库是 npm workspaces monorepo，要求 Node.js `>=22.16.0`。Fapiao 已退役，其源码、授权、路由和部署单元已从当前系统移除。
+Trada 是 FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio 、为了黄油！（ButterCheck）和 PassAuth 共享 platform/auth host 的统一工作区。Richer（管理会计）是独立的管理会计前后端应用；Calculator 是按用户隔离保存的盈利测算工具。仓库是 npm workspaces monorepo，要求 Node.js `>=22.16.0`。Fapiao 已退役，其源码、授权、路由和部署单元已从当前系统移除。
 
 ## 应用组成
 
@@ -20,6 +20,8 @@ Trada 是 FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio 和 P
 - `trada/design-system/`：跨应用共享的 AppShell、布局、表单、表格、状态、弹窗、会话保护、主题和设计 token。
 
 `trada/foundation/shared/src/app-manifest.json` 是当前 App 技术键、生命周期、工作区、端口、公开路径和 grantability 的机器可读单一来源。新增、退役或调整 App 时必须同步生成产物并通过架构验证。
+
+为了黄油！（ButterCheck）位于 `frontend/apps/buttercheck/` 和 `backend/apps/buttercheck/`，负责临时送货资料核对；原件与结果仅保存在已认证会话内存中，退出或过期清除，不留档。普通账号需单独开通模块授权。
 
 ## 规范与文档入口
 
@@ -136,7 +138,7 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)"
 
 提交、push 和生产部署是独立动作：commit 不会触发或授权生产部署。只有在获得明确生产授权后，才使用上述唯一正式部署命令；它要求确认值与完整当前 `HEAD` 完全一致，并在读取私有环境或发起网络操作前拒绝不匹配的版本。部署会归档确认提交、校验 launcher/controller 字节并在传输前重查 `HEAD`，使发布版本可复现、可审计；既有备份、锁、回滚和健康检查仍会执行。
 
-生产入口先判定发布范围，再按风险确定验证强度，两者互不替代。manifest 中的 8 个运行前端（含 PassAuth 与 Folio）可按前端范围发布；7 个业务后端可与实际变化的前端组成同一 `app` 计划，PassAuth 后端不在此范围。共享 UI 同时更新 8 个前端并保留实际变化的业务后端。基线、配置、共享运行时、PassAuth 后端、迁移/seed、schema 指纹或未知路径无法证明安全时，计划输出 `blocked`，由维护者复核后显式选择 `--full`；不会自动扩大为完整发布。`--app expenses` 只限制范围，不能忽略其它差异；`--tools-only` 只更新已验证的发布工具状态，不触及业务数据库、静态资源或服务，工具与业务混合时须先以同一 SHA 显式完成工具发布，再进行业务发布。首次建立运行基线和任何迁移仍需专门发布计划。范围、版本追溯、回滚和本地验证见 [按范围发布](trada/docs/ops/scoped-release.md)。
+生产入口先判定发布范围，再按风险确定验证强度，两者互不替代。manifest 中的 9 个运行前端（含 PassAuth 与 Folio）可按前端范围发布；7 个业务后端可与实际变化的前端组成同一 `app` 计划，PassAuth 后端不在此范围。共享 UI 同时更新 8 个前端并保留实际变化的业务后端。基线、配置、共享运行时、PassAuth 后端、迁移/seed、schema 指纹或未知路径无法证明安全时，计划输出 `blocked`，由维护者复核后显式选择 `--full`；不会自动扩大为完整发布。`--app expenses` 只限制范围，不能忽略其它差异；`--tools-only` 只更新已验证的发布工具状态，不触及业务数据库、静态资源或服务，工具与业务混合时须先以同一 SHA 显式完成工具发布，再进行业务发布。首次建立运行基线和任何迁移仍需专门发布计划。范围、版本追溯、回滚和本地验证见 [按范围发布](trada/docs/ops/scoped-release.md)。
 
 仓库包含 `.github/workflows/verify.yml`：PR 中以最小权限按精确 PR base 执行 `verify:affected`，从不部署生产。该工作流只有推送到 GitHub 后才会运行；还需在 GitHub 配置分支保护，才会成为强制合并门禁。
 

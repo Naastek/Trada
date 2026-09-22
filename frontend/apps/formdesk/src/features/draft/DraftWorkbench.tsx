@@ -8,7 +8,7 @@ import { FloatingAction, FloatingPopover, FloatingToolbar } from "@trada/ui/floa
 import { Modal, ModalActions, Page } from "@trada/ui/surfaces"
 import { EmptyState, ErrorState } from "@trada/ui/states"
 import { CheckboxField } from "@trada/ui/checkbox"
-import { Field as TextField, SelectField } from "@trada/ui/form"
+import { Field as TextField, FilterGrid, SelectField } from "@trada/ui/form"
 import type { ToastTone } from "@trada/ui/toast"
 import { recognizeDraftFromRawInput } from "../../../shared/autoFill"
 import { applyCustomerServiceCompanyDefaults, calculateArrivalDate, createBlankDraftValues, createEmptyLineItem, DEFAULT_ARRIVAL_OFFSET_DAYS, draftRequiresContract, getDraftAttentionMissingFields, getDraftExportMissingFields, findReceiverWarehouseMatch, readArrivalOffsetDays, syncDraftFromLineItems, syncReceiverWarehouseFromMasterData, todayInputValue } from "../../../shared/draftModel"
@@ -2436,7 +2436,8 @@ export function DraftWorkbench({
                   <span className="muted">建议补充 {attentionMissingFields.length} 项</span>
                 ) : null}
               </div>
-              <div className="form-grid form-grid--dense form-grid--document">
+              <div className="draft-document-grid">
+              <FilterGrid variant="compact">
                 <SelectField ariaLabel="提货抬头" disabled={isReadOnly || Boolean(bindingFolioResource)} label="提货抬头" options={[...visibleLocal('serviceCompanies').map((company) => ({ value: company.id, label: company.shortName || company.name })), ...directFolioOptions('serviceCompanies')]} sortOptions={false} value={draft.pickupServiceCompanyId || draft.serviceCompanyId} onChange={(value) => selectFolioServiceCompany(value, 'pickupServiceCompanyId')} highlight={hasMissingField('提货抬头')} />
                 <SelectField ariaLabel="上游公司" disabled={isReadOnly || Boolean(bindingFolioResource)} label="上游公司" options={[...upstreamCompanyOptions(), ...directFolioOptions('upstreamCompanies')]} sortOptions={false} value={upstreamCompanySelectValue} onChange={selectFolioUpstreamCompany} highlight={hasMissingField('上游公司')} />
                 <SelectField ariaLabel={contractRequired ? '合同编号' : '合同编号（选填）'} disabled={isReadOnly} label={contractRequired ? '合同编号' : '合同编号（选填）'} options={contractOptions(upstreamContracts, draft.upstreamContractNumber)} sortOptions={false} value={draft.upstreamContractNumber} onChange={(value) => updateDraft('upstreamContractNumber', value)} highlight={hasMissingField('合同编号')} />
@@ -2445,6 +2446,7 @@ export function DraftWorkbench({
                 <TextField label="填表日期" type="date" value={draft.fillDate} onChange={(value) => updateDraft('fillDate', value)} highlight={hasMissingField('填表日期')} readOnly={isReadOnly} />
                 <TextField label="负责人签字" value={bootstrap.documentDefaults.operatorName} onChange={() => undefined} readOnly />
                 <TextField label="联系电话" value={bootstrap.documentDefaults.operatorPhone} onChange={() => undefined} readOnly />
+              </FilterGrid>
               </div>
             </section>
 
@@ -2452,7 +2454,8 @@ export function DraftWorkbench({
               <div className="panel-heading">
                 <h2>送货单信息</h2>
               </div>
-              <div className="form-grid form-grid--dense form-grid--document">
+              <div className="draft-document-grid">
+              <FilterGrid variant="compact">
                 <SelectField ariaLabel="送货抬头" disabled={isReadOnly || Boolean(bindingFolioResource)} label="送货抬头" options={[...visibleLocal('serviceCompanies').map((company) => ({ value: company.id, label: company.shortName || company.name })), ...directFolioOptions('serviceCompanies')]} sortOptions={false} value={draft.deliveryServiceCompanyId || draft.serviceCompanyId} onChange={(value) => selectFolioServiceCompany(value, 'deliveryServiceCompanyId')} highlight={hasMissingField('送货抬头')} />
                 <SelectField ariaLabel="客户" disabled={isReadOnly || Boolean(bindingFolioResource)} label="客户" options={[...visibleLocal('customers').map((customer) => ({ value: customer.id, label: formatCustomerName(customer) })), ...directFolioOptions('customers')]} sortOptions={false} value={draft.customerId} onChange={selectFolioCustomer} highlight={hasMissingField('客户')} />
                 <SelectField ariaLabel="共同仓库" disabled={isReadOnly || !draft.customerId || Boolean(bindingFolioResource)} emptyLabel={draft.customerId ? '请选择' : '请先选择客户'} label="共同仓库" options={directFolioOptions('warehouses')} sortOptions={false} value="" onChange={selectFolioWarehouse} />
@@ -2472,6 +2475,7 @@ export function DraftWorkbench({
                 />
                 <TextField label="客户收货时间" value={draft.customerReceivingTime} onChange={(value) => updateDraft('customerReceivingTime', value)} highlight={hasMissingField('客户收货时间')} readOnly={isReadOnly} />
                 <TextField label="收货地址" value={draft.receiverAddress} onChange={(value) => updateDraft('receiverAddress', value)} highlight={hasMissingField('收货地址')} readOnly={isReadOnly} />
+              </FilterGrid>
               </div>
             </section>
 

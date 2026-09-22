@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-if [[ "$#" -ne 35 ]]; then
-  echo "deploy-production-remote.sh expected 35 encoded arguments, received $#" >&2
+if [[ "$#" -ne 36 ]]; then
+  echo "deploy-production-remote.sh expected 36 encoded arguments, received $#" >&2
   exit 2
 fi
 
@@ -51,6 +51,7 @@ folio_web_root="$(decode_arg "${32}")"
 folio_sqlite_path="$(decode_arg "${33}")"
 confirmed_release_head="$(decode_arg "${34}")"
 stoka_static_parent="$(decode_arg "${35}")"
+buttercheck_web_root="$(decode_arg "${36}")"
 stoka_web_root="$stoka_static_parent/live"
 [[ "$confirmed_release_head" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid confirmed release commit' >&2; exit 2; }
 calculator_data_dir="$(dirname "$calculator_sqlite_path")"
@@ -161,6 +162,7 @@ previous_seal_enabled_state="disabled"
 previous_expenses_enabled_state="disabled"
 previous_calculator_enabled_state="disabled"
 previous_folio_enabled_state="disabled"
+previous_buttercheck_enabled_state="disabled"
 passauth_swapped=0
 selector_swapped=0
 formdesk_swapped=0
@@ -169,6 +171,7 @@ expenses_swapped=0
 richer_swapped=0
 calculator_swapped=0
 folio_swapped=0
+buttercheck_swapped=0
 stoka_swapped=0
 passauth_unit_swapped=0
 formdesk_unit_swapped=0
@@ -176,6 +179,7 @@ seal_unit_swapped=0
 expenses_unit_swapped=0
 calculator_unit_swapped=0
 folio_unit_swapped=0
+buttercheck_unit_swapped=0
 stoka_env_had_legacy=0
 stoka_sanitized_env=""
 expenses_data_dir_created=0
@@ -600,6 +604,7 @@ capture_service_state() {
   local service="$1"
   local enabled active unit="$service"
   [[ "$service" != folio ]] || unit=trada-folio
+  [[ "$service" != buttercheck ]] || unit=trada-buttercheck
   enabled="$(sudo systemctl is-enabled "$unit" 2>/dev/null || true)"
   active="$(sudo systemctl is-active "$unit" 2>/dev/null || true)"
   printf '%s\n%s\n' "${enabled:-not-found}" "${active:-inactive}" > "$rollback_root/$service.state"
@@ -608,6 +613,7 @@ capture_service_state() {
 restore_service_state() {
   local service="$1" enabled active unit="$1"
   [[ "$service" != folio ]] || unit=trada-folio
+  [[ "$service" != buttercheck ]] || unit=trada-buttercheck
   local status=0
   enabled="$(sed -n '1p' "$rollback_root/$service.state")"
   active="$(sed -n '2p' "$rollback_root/$service.state")"
@@ -709,6 +715,7 @@ restore_web_roots() {
   [[ "$richer_swapped" != 1 ]] || restore_one_web_root "$richer_web_root" "$richer_old" "${richer_live_present:-1}" || status=1
   [[ "$calculator_swapped" != 1 ]] || restore_one_web_root "$calculator_web_root" "$calculator_old" "${calculator_live_present:-1}" || status=1
   [[ "$folio_swapped" != 1 ]] || restore_one_web_root "$folio_web_root" "$folio_old" "${folio_live_present:-1}" || status=1
+  [[ "$buttercheck_swapped" != 1 ]] || restore_one_web_root "$buttercheck_web_root" "$buttercheck_old" "${buttercheck_live_present:-1}" || status=1
   [[ "$stoka_swapped" != 1 ]] || restore_one_web_root "$stoka_web_root" "$stoka_old" "${stoka_live_present:-1}" || status=1
   return "$status"
 }
@@ -716,10 +723,11 @@ restore_web_roots() {
 restore_systemd_units() {
   local service live old live_was_present_variable live_was_present
   local status=0
-  for service in passauth formdesk seal expenses calculator folio; do
+  for service in passauth formdesk seal expenses calculator folio buttercheck; do
     local flag="${service}_unit_swapped"
     [[ "${!flag}" == 1 ]] || continue
     local unit="$service"; [[ "$service" != folio ]] || unit=trada-folio
+    [[ "$service" != buttercheck ]] || unit=trada-buttercheck
     live="$systemd_unit_dir/$unit.service"
     old="$systemd_unit_dir/.$unit.service.trada-old-$release_id"
     live_was_present_variable="${service}_unit_live_present"
@@ -742,6 +750,9 @@ restore_systemd_units() {
   fi
   if [[ "$(sed -n '1p' "$rollback_root/folio.state")" != not-found ]]; then
     restore_service_state folio || status=1
+  fi
+  if [[ "$(sed -n '1p' "$rollback_root/buttercheck.state")" != not-found ]]; then
+    restore_service_state buttercheck || status=1
   fi
   return "$status"
 }
@@ -1009,10 +1020,11 @@ install_final_nginx() {
 verify_previous_services() {
   local service unit active
   local status=0
-  for service in passauth formdesk seal expenses calculator folio; do
+  for service in passauth formdesk seal expenses calculator folio buttercheck; do
     active="$(sed -n '2p' "$rollback_root/$service.state")"
     unit="$service"
     [[ "$service" != folio ]] || unit=trada-folio
+    [[ "$service" != buttercheck ]] || unit=trada-buttercheck
     if [[ "$active" == active ]]; then sudo systemctl is-active --quiet "$unit" || status=1; fi
   done
   wait_for_http_status rollback-passauth http://127.0.0.1:5176/api/auth/me '200' || status=1
@@ -1029,6 +1041,9 @@ verify_previous_services() {
   fi
   if [[ "$(sed -n '2p' "$rollback_root/folio.state")" == active ]]; then
     wait_for_http_status rollback-folio http://127.0.0.1:8797/api/bootstrap '401' || status=1
+  fi
+  if [[ "$(sed -n '2p' "$rollback_root/buttercheck.state")" == active ]]; then
+    wait_for_http_status rollback-buttercheck http://127.0.0.1:8798/api/bootstrap '401' || status=1
   fi
   if [[ "$previous_richer_running" == 1 ]]; then
     wait_for_http_status rollback-richer http://127.0.0.1:8795/api/health '200' || status=1
@@ -1095,8 +1110,8 @@ rollback_deployment() {
 cleanup_failed_release() {
   local cleanup_status=0 path
   for path in \
-    "${passauth_stage:-}" "${selector_stage:-}" "${formdesk_stage:-}" "${seal_stage:-}" "${expenses_stage:-}" "${richer_stage:-}" "${calculator_stage:-}" "${folio_stage:-}" "${stoka_stage:-}" \
-    "${passauth_unit_stage:-}" "${formdesk_unit_stage:-}" "${seal_unit_stage:-}" "${expenses_unit_stage:-}" "${calculator_unit_stage:-}" "${folio_unit_stage:-}" \
+    "${passauth_stage:-}" "${selector_stage:-}" "${formdesk_stage:-}" "${seal_stage:-}" "${expenses_stage:-}" "${richer_stage:-}" "${calculator_stage:-}" "${folio_stage:-}" "${buttercheck_stage:-}" "${stoka_stage:-}" \
+    "${passauth_unit_stage:-}" "${formdesk_unit_stage:-}" "${seal_unit_stage:-}" "${expenses_unit_stage:-}" "${calculator_unit_stage:-}" "${folio_unit_stage:-}" "${buttercheck_unit_stage:-}" \
     "${stoka_sanitized_env:-}"; do
     [[ -z "$path" ]] && continue
     sudo rm -rf -- "$path" || cleanup_status=1
@@ -1133,12 +1148,13 @@ cleanup_failed_release() {
 
 cleanup_success_artifacts() {
   local cleanup_status=0 path
-  for path in "$passauth_old" "$selector_old" "$formdesk_old" "$seal_old" "$expenses_old" "$richer_old" "$calculator_old" "$folio_old" "$stoka_old" \
+  for path in "$passauth_old" "$selector_old" "$formdesk_old" "$seal_old" "$expenses_old" "$richer_old" "$calculator_old" "$folio_old" "$buttercheck_old" "$stoka_old" \
     "$systemd_unit_dir/.passauth.service.trada-old-$release_id" \
     "$systemd_unit_dir/.formdesk.service.trada-old-$release_id" \
     "$systemd_unit_dir/.seal.service.trada-old-$release_id" \
     "$systemd_unit_dir/.expenses.service.trada-old-$release_id" \
-    "$systemd_unit_dir/.calculator.service.trada-old-$release_id" "$systemd_unit_dir/.trada-folio.service.trada-old-$release_id"; do
+    "$systemd_unit_dir/.calculator.service.trada-old-$release_id" "$systemd_unit_dir/.trada-folio.service.trada-old-$release_id" \
+    "$systemd_unit_dir/.trada-buttercheck.service.trada-old-$release_id"; do
     sudo rm -rf -- "$path" || cleanup_status=1
   done
   [[ -z "${systemd_unit_stage_dir:-}" ]] || sudo rm -rf -- "$systemd_unit_stage_dir" || cleanup_status=1
@@ -1263,7 +1279,7 @@ if sudo test -e "$deploy_root/folio-v2-pending.json" || sudo test -L "$deploy_ro
     "$deploy_root" "$confirmed_release_head" "$nginx_site" "$folio_sqlite_path"
   folio_v2_cutover=1
 fi
-stoka_static_reserved=("$remote_root" "$passauth_web_root" "$trada_selector_root" "$formdesk_web_root" "$seal_web_root" "$expenses_web_root" "$richer_web_root" "$calculator_web_root" "$folio_web_root" "$passauth_data_dir" "$formdesk_data_dir" "$seal_storage_dir" "$expenses_data_dir" "$expenses_storage_dir" "$richer_storage_dir" "$richer_backup_dir" "$calculator_data_dir" "$folio_data_dir" "$formdesk_sqlite_path" "$seal_sqlite_path" "$expenses_sqlite_path" "$calculator_sqlite_path" "$folio_sqlite_path" "$nginx_site")
+stoka_static_reserved=("$remote_root" "$passauth_web_root" "$trada_selector_root" "$formdesk_web_root" "$seal_web_root" "$expenses_web_root" "$richer_web_root" "$calculator_web_root" "$folio_web_root" "$buttercheck_web_root" "$passauth_data_dir" "$formdesk_data_dir" "$seal_storage_dir" "$expenses_data_dir" "$expenses_storage_dir" "$richer_storage_dir" "$richer_backup_dir" "$calculator_data_dir" "$folio_data_dir" "$formdesk_sqlite_path" "$seal_sqlite_path" "$expenses_sqlite_path" "$calculator_sqlite_path" "$folio_sqlite_path" "$nginx_site")
 sudo node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" static-parent "$stoka_static_parent" "$previous_active_release" "${stoka_static_reserved[@]}"
 if [[ -f "$release_root/.trada-tools-only" ]]; then
   [[ ! -f "$release_root/.trada-force-full" && ! -f "$release_root/.trada-app-scope" ]] || { echo 'Tooling approval cannot include application mutation.' >&2; exit 1; }
@@ -1627,6 +1643,7 @@ stage_web_root "$release_root/frontend/apps/expenses/dist" "$expenses_web_root" 
 stage_web_root "$release_root/frontend/apps/richer/dist" "$richer_web_root" richer
 stage_web_root "$release_root/frontend/apps/calculator/dist" "$calculator_web_root" calculator
 stage_web_root "$release_root/frontend/apps/folio/dist" "$folio_web_root" folio
+stage_web_root "$release_root/frontend/apps/buttercheck/dist" "$buttercheck_web_root" buttercheck
 
 release_root_unit="$(systemd_escape "$release_root")"
 passauth_env_file_unit="$(systemd_escape "$passauth_env_file")"
@@ -1652,6 +1669,7 @@ seal_unit_stage="$systemd_unit_stage_dir/seal.service"
 expenses_unit_stage="$systemd_unit_stage_dir/expenses.service"
 calculator_unit_stage="$systemd_unit_stage_dir/calculator.service"
 folio_unit_stage="$systemd_unit_stage_dir/trada-folio.service"
+buttercheck_unit_stage="$systemd_unit_stage_dir/trada-buttercheck.service"
 
 # Final atomic target: sudo tee /etc/systemd/system/passauth.service
 sudo tee "$passauth_unit_stage" >/dev/null <<PASSAUTH_UNIT
@@ -1835,14 +1853,49 @@ WantedBy=multi-user.target
 FOLIO_UNIT
 # FOLIO_UNIT_CONTENT_END
 
-sudo systemd-analyze verify \
-  "$passauth_unit_stage" "$formdesk_unit_stage" "$seal_unit_stage" "$expenses_unit_stage" "$calculator_unit_stage" "$folio_unit_stage"
+# ButterCheck is memory-only. It has no database, upload directory or env file;
+# PrivateTmp and the application memory cap bound its transient evidence.
+sudo tee "$buttercheck_unit_stage" >/dev/null <<BUTTERCHECK_UNIT
+[Unit]
+Description=ButterCheck API
+After=network.target passauth.service
+Wants=passauth.service
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+UMask=0077
+WorkingDirectory=$release_root_unit
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=8798
+Environment=PLATFORM_AUTH_MODE=required
+Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176
+Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session
+Environment=BUTTERCHECK_MAX_MEMORY_MIB=256
+ExecStart=/usr/bin/npm --workspace ./backend/apps/buttercheck run start
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/tmp
+MemoryMax=1024M
+MemorySwapMax=0
+LimitCORE=0
+[Install]
+WantedBy=multi-user.target
+BUTTERCHECK_UNIT
 
-for service in passauth formdesk seal expenses calculator folio; do capture_service_state "$service"; done
+sudo systemd-analyze verify \
+  "$passauth_unit_stage" "$formdesk_unit_stage" "$seal_unit_stage" "$expenses_unit_stage" "$calculator_unit_stage" "$folio_unit_stage" "$buttercheck_unit_stage"
+
+for service in passauth formdesk seal expenses calculator folio buttercheck; do capture_service_state "$service"; done
 previous_seal_enabled_state="$(sed -n '1p' "$rollback_root/seal.state")"
 previous_expenses_enabled_state="$(sed -n '1p' "$rollback_root/expenses.state")"
 previous_calculator_enabled_state="$(sed -n '1p' "$rollback_root/calculator.state")"
 previous_folio_enabled_state="$(sed -n '1p' "$rollback_root/folio.state")"
+previous_buttercheck_enabled_state="$(sed -n '1p' "$rollback_root/buttercheck.state")"
 assert_fapiaorule_retired
 if sudo test -e "$nginx_site"; then
   sudo cp -p -- "$nginx_site" "$rollback_root/nginx.site"
@@ -1901,6 +1954,14 @@ elif sudo systemctl is-active --quiet trada-folio; then
 elif sudo test -e "$systemd_unit_dir/trada-folio.service"; then
   echo 'Existing Folio unit is inactive; refusing deployment.' >&2
   exit 1
+fi
+if sudo systemctl is-active --quiet trada-buttercheck; then
+  wait_for_http_status baseline-buttercheck http://127.0.0.1:8798/api/bootstrap '401'
+elif sudo test -e "$systemd_unit_dir/trada-buttercheck.service"; then
+  echo 'Existing ButterCheck unit is inactive; refusing deployment.' >&2
+  exit 1
+else
+  echo 'ButterCheck is not installed yet; this full release will establish its first service and static baseline.'
 fi
 wait_for_http_status baseline-stoka http://127.0.0.1:3000/api/health '200'
 if [[ "$previous_richer_running" == 1 ]]; then
@@ -2062,12 +2123,15 @@ swap_web_root "$calculator_web_root" "$calculator_stage" "$calculator_old" calcu
 checkpoint after-calculator-swap
 swap_web_root "$folio_web_root" "$folio_stage" "$folio_old" folio_swapped
 checkpoint after-folio-swap
+swap_web_root "$buttercheck_web_root" "$buttercheck_stage" "$buttercheck_old" buttercheck_swapped
+checkpoint after-buttercheck-swap
 checkpoint before-stoka-static-swap
 swap_web_root "$stoka_web_root" "$stoka_stage" "$stoka_old" stoka_swapped
 checkpoint after-stoka-static-swap
 
-for service in passauth formdesk seal expenses calculator folio; do
+for service in passauth formdesk seal expenses calculator folio buttercheck; do
   unit="$service"; [[ "$service" != folio ]] || unit=trada-folio
+  [[ "$service" != buttercheck ]] || unit=trada-buttercheck
   live="$systemd_unit_dir/$unit.service"
   stage_variable="${service}_unit_stage"
   old="$systemd_unit_dir/.$unit.service.trada-old-$release_id"
@@ -2096,17 +2160,20 @@ run_with_stoka_lock_watchdog sudo systemctl enable seal >/dev/null
 run_with_stoka_lock_watchdog sudo systemctl enable expenses >/dev/null
 run_with_stoka_lock_watchdog sudo systemctl enable calculator >/dev/null
 run_with_stoka_lock_watchdog sudo systemctl enable trada-folio >/dev/null
-run_with_stoka_lock_watchdog sudo systemctl restart passauth formdesk seal expenses calculator
+run_with_stoka_lock_watchdog sudo systemctl enable trada-buttercheck >/dev/null
+run_with_stoka_lock_watchdog sudo systemctl restart passauth formdesk seal expenses calculator trada-buttercheck
 run_with_stoka_lock_watchdog wait_for_systemd passauth
 run_with_stoka_lock_watchdog wait_for_systemd formdesk
 run_with_stoka_lock_watchdog wait_for_systemd seal
 run_with_stoka_lock_watchdog wait_for_systemd expenses
 run_with_stoka_lock_watchdog wait_for_systemd calculator
+run_with_stoka_lock_watchdog wait_for_systemd trada-buttercheck
 run_with_stoka_lock_watchdog wait_for_http_status passauth http://127.0.0.1:5176/api/auth/me '200'
 run_with_stoka_lock_watchdog wait_for_http_status formdesk http://127.0.0.1:8791/api/bootstrap '401'
 run_with_stoka_lock_watchdog wait_for_http_status seal http://127.0.0.1:8792/api/bootstrap '401'
 run_with_stoka_lock_watchdog wait_for_expenses_health expenses http://127.0.0.1:8794/internal/platform/health
 run_with_stoka_lock_watchdog wait_for_http_status calculator http://127.0.0.1:8796/api/bootstrap '401'
+run_with_stoka_lock_watchdog wait_for_http_status buttercheck http://127.0.0.1:8798/api/bootstrap '401'
 if sudo systemctl is-active --quiet fapiaorule; then
   echo 'Retired Fapiao service became active during deployment.' >&2
   exit 1
@@ -2179,6 +2246,8 @@ run_with_stoka_lock_watchdog wait_for_http_status calculator-edge https://127.0.
 run_with_stoka_lock_watchdog wait_for_http_status calculator-api-edge https://127.0.0.1/trada/calculator/api/bootstrap '401' insecure
 run_with_stoka_lock_watchdog wait_for_http_status folio-edge https://127.0.0.1/trada/folio/ "$([[ "$folio_v2_cutover" == 1 ]] && echo 503 || echo 200)" insecure
 run_with_stoka_lock_watchdog wait_for_http_status folio-api-edge https://127.0.0.1/trada/folio/api/bootstrap "$([[ "$folio_v2_cutover" == 1 ]] && echo 503 || echo 401)" insecure
+run_with_stoka_lock_watchdog wait_for_http_status buttercheck-edge https://127.0.0.1/trada/buttercheck/ '200' insecure
+run_with_stoka_lock_watchdog wait_for_http_status buttercheck-api-edge https://127.0.0.1/trada/buttercheck/api/bootstrap '401' insecure
 run_with_stoka_lock_watchdog wait_for_http_status public-trada-selector "$public_origin/trada/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-passauth "$public_origin/trada/passauth/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-formdesk "$public_origin/trada/formdesk/" "$([[ "$folio_v2_cutover" == 1 ]] && echo 503 || echo 200)"
@@ -2190,6 +2259,8 @@ run_with_stoka_lock_watchdog wait_for_http_status public-calculator "$public_ori
 run_with_stoka_lock_watchdog wait_for_http_status public-calculator-api "$public_origin/trada/calculator/api/bootstrap" '401'
 run_with_stoka_lock_watchdog wait_for_http_status public-folio "$public_origin/trada/folio/" "$([[ "$folio_v2_cutover" == 1 ]] && echo 503 || echo 200)"
 run_with_stoka_lock_watchdog wait_for_http_status public-folio-api "$public_origin/trada/folio/api/bootstrap" "$([[ "$folio_v2_cutover" == 1 ]] && echo 503 || echo 401)"
+run_with_stoka_lock_watchdog wait_for_http_status public-buttercheck "$public_origin/trada/buttercheck/" '200'
+run_with_stoka_lock_watchdog wait_for_http_status public-buttercheck-api "$public_origin/trada/buttercheck/api/bootstrap" '401'
 run_with_stoka_lock_watchdog wait_for_http_status public-fapiao-retired "$public_origin/trada/fapiao/" '404'
 run_with_stoka_lock_watchdog wait_for_http_status public-fapiaorule-retired "$public_origin/trada/fapiaorule/" '404'
 assert_stoka_deploy_locks_held

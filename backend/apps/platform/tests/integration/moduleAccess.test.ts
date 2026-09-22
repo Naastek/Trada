@@ -227,6 +227,7 @@ describe('PassAuth module grants', () => {
       { accountId: target.id, moduleKey: 'richer', enabled: false },
       { accountId: target.id, moduleKey: 'calculator', enabled: false },
       { accountId: target.id, moduleKey: 'folio', enabled: false },
+      { accountId: target.id, moduleKey: 'buttercheck', enabled: false },
     ])
 
     const auditLog = repository.listAuditLogs().find((log) => log.action === 'update_module_grant')
@@ -314,6 +315,41 @@ describe('PassAuth module grants', () => {
         grant: { accountId: target.id, moduleKey: 'folio', enabled: false },
       })
     await operator.get('/internal/passauth/module-access/folio').expect(403, { message: '模块访问未启用' })
+  })
+
+  it('keeps ButterCheck closed by default and opens only an explicitly granted account without a local profile', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const target = await createAccount('operator')
+    const provisionedModules: ModuleKey[] = []
+    const app = await testServerRegistry.listen(createApp(repository, {
+      moduleAdminClient: createProvisioningModuleAdminClient(provisionedModules),
+    }))
+    const admin = request.agent(app)
+    const operator = request.agent(app)
+    await login(admin, 'admin')
+    await login(operator, 'operator')
+
+    await operator.get('/internal/passauth/module-access/buttercheck').expect(403, { message: '模块访问未启用' })
+    await admin.get(`/api/passauth/accounts/${target.id}/module-access-status`).expect(200)
+      .then(({ body }) => expect(body.buttercheck).toEqual({
+        moduleKey: 'buttercheck', grantEnabled: false, profileLinked: true,
+        localStatus: 'active', canOpen: false, blockingReason: '为了黄油！ 共享访问开关未打开',
+      }))
+
+    await admin.put(`/api/passauth/accounts/${target.id}/module-grants/buttercheck`)
+      .send({ enabled: true }).expect(200, {
+        grant: { accountId: target.id, moduleKey: 'buttercheck', enabled: true },
+      })
+    await operator.get('/internal/passauth/module-access/buttercheck').expect(200, {
+      access: { accountId: target.id, username: 'operator', displayName: 'operator',
+        isPlatformAdmin: false, moduleKey: 'buttercheck' },
+    })
+    await admin.get(`/api/passauth/accounts/${target.id}/module-access-status`).expect(200)
+      .then(({ body }) => expect(body.buttercheck).toEqual({
+        moduleKey: 'buttercheck', grantEnabled: true, profileLinked: true,
+        localStatus: 'active', canOpen: true, blockingReason: null,
+      }))
+    expect(provisionedModules).toEqual([])
   })
 
   it('stores editable module role labels and exposes them to module access checks', async () => {

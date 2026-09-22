@@ -1561,7 +1561,8 @@ describe('App', () => {
     expect(appStyles).toContain('--sidebar-width: 184px;')
     expect(appStyles).toContain('--sidebar-collapsed-width: 72px;')
     expect(sharedShellStyles).toContain('grid-template-columns: var(--sidebar-width) minmax(0, 1fr);')
-    expect(container.querySelector('.draft-info-panel .form-grid')).toHaveClass('form-grid--document')
+    expect(container.querySelector('.draft-info-panel .draft-document-grid .form-grid')).toHaveClass('form-grid--compact')
+    expect(container.querySelector('.arrival-date-fields .date-input__field')).toHaveAttribute('aria-label', '到货日期')
     expect(container.querySelector('.draft-top')).toContainElement(
       screen.getByRole('heading', { name: '自动识别' }),
     )
@@ -1723,13 +1724,9 @@ describe('App', () => {
   })
 
   it('keeps mobile form controls at iOS-safe text size to prevent focus zoom', () => {
-    const mobileRules = appStyles.match(/@media \(max-width: 1023px\) \{(?<body>[\s\S]*)\n\}/)?.groups?.body ?? ''
-    const mobileControlFontRule =
-      mobileRules.match(
-        /\.field input,\s*\.field textarea,\s*\.line-item input,\s*\.line-item textarea,\s*\.choice-select-trigger,\s*\.raw-input,\s*\.paper-field-input,\s*\.paper-field-select\s*\{(?<body>[\s\S]*?)\}/,
-      )?.groups?.body ?? ''
-
-    expect(mobileControlFontRule).toContain('font-size: 16px;')
+    expect(sharedFoundationStyles).toMatch(/@media \(max-width: 1023px\) \{[\s\S]*\.field input,[\s\S]*\.field textarea,[\s\S]*\.trada-search-field__input,[\s\S]*\.date-input__field\s*\{[\s\S]*font-size: 16px;/)
+    expect(appStyles).toMatch(/\.line-item input,[\s\S]*\.line-item textarea,[\s\S]*\.raw-input,[\s\S]*\.paper-field-input,[\s\S]*\.paper-field-select\s*\{[\s\S]*font-size: 16px;/)
+    expect(appStyles).not.toMatch(/\.field input,[\s\S]*\.choice-select-trigger\s*\{[\s\S]*font-size: 16px;/)
   })
 
   it('prefills account-specific service company and customer while allowing manual edits', async () => {
@@ -2113,6 +2110,29 @@ describe('App', () => {
       await waitFor(() => {
         expect(within(deliverySheets[current.sheetIndex] as HTMLElement).queryByLabelText(current.editor)).not.toBeInTheDocument()
       })
+    }
+  })
+
+  it('keeps invalid and partial preview date drafts local without changing linked dates', async () => {
+    const { container } = render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    const delivery = within(container.querySelector('.paper-sheet.delivery-sheet') as HTMLElement)
+    const originalShippingLabel = delivery.getByRole('button', { name: /^发货日期：/ }).getAttribute('aria-label') as string
+    const originalArrivalLabel = delivery.getByRole('button', { name: /^到货日期：/ }).getAttribute('aria-label') as string
+
+    for (const invalidDraft of ['2026-02-31', '2026-']) {
+      await userEvent.click(delivery.getByRole('button', { name: originalShippingLabel }))
+      const editor = delivery.getByLabelText('快速填写-发货日期')
+      fireEvent.change(editor, { target: { value: invalidDraft } })
+      expect(editor).toHaveValue(invalidDraft)
+      fireEvent.blur(editor)
+
+      await waitFor(() => {
+        expect(delivery.queryByLabelText('快速填写-发货日期')).not.toBeInTheDocument()
+      })
+      expect(delivery.getByRole('button', { name: originalShippingLabel })).toBeInTheDocument()
+      expect(delivery.getByRole('button', { name: originalArrivalLabel })).toBeInTheDocument()
     }
   })
 
@@ -4018,8 +4038,8 @@ describe('App', () => {
 
     await userEvent.click(secondDelivery.getByRole('button', { name: '发货日期：2026/06/13' }))
     const secondShippingDate = secondDelivery.getByLabelText('快速填写-发货日期')
-    fireEvent.change(secondShippingDate, { target: { value: '2026-06-20' } })
-    fireEvent.blur(secondShippingDate)
+    await userEvent.click(secondShippingDate)
+    await userEvent.click(screen.getByRole('button', { name: '选择 2026-06-20' }))
 
     await waitFor(() => {
       expect(within(deliverySheets[0] as HTMLElement).getByRole('button', { name: '发货日期：2026/06/20' })).toBeInTheDocument()

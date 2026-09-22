@@ -41,6 +41,16 @@ test('gates every existing Expenses location, including the exact App root, with
   await verifyBothWays(template, candidate)
 })
 
+test('gates every ButterCheck route while preserving its no-buffer upload contract', async () => {
+  const candidate = createAppMaintenanceNginx(template, ['buttercheck'])
+  assert.equal((candidate.match(/TRADA_APP_MAINTENANCE_GATE:buttercheck/g) ?? []).length, 6)
+  assert.match(candidate, /location \/trada\/buttercheck\/api\/ \{\n    # TRADA_APP_MAINTENANCE_GATE:buttercheck\n    return 503;/)
+  assert.match(candidate, /proxy_request_buffering off;/)
+  assert.match(candidate, /proxy_buffering off;/)
+  assert.equal(removeGate(candidate, 'buttercheck'), template)
+  await verifyBothWays(template, candidate)
+})
+
 test('the CLI writes a private candidate and rejects unknown, absent, or duplicate targets', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'trada-app-nginx-cli-'))
   try {

@@ -1,16 +1,6 @@
-@import "@trada/ui/styles/typography.css";
+@import "@trada/ui/styles/foundation.css";
 
-:root {
-  color-scheme: light;
-  --bg: #f4f5f2;
-  --panel: #ffffff;
-  --text: #17201c;
-  --muted: #607069;
-  --line: #cfd6d1;
-  --soft-line: #e2e7e2;
-  --accent: #1f5b3d;
-  --accent-dark: #102f27;
-}
+
 
 * {
   box-sizing: border-box;
@@ -19,8 +9,8 @@
 body {
   margin: 0;
   min-height: 100vh;
-  background: var(--bg);
-  color: var(--text);
+  background: var(--color-app-bg);
+  color: var(--color-text);
   font-family: var(--font-body);
 }
 
@@ -35,15 +25,15 @@ body {
   display: grid;
   gap: 14px;
   width: min(560px, 100%);
-  border: 1px solid var(--line);
+  border: 1px solid var(--color-border-medium);
   border-radius: 8px;
-  background: var(--panel);
+  background: var(--color-surface);
   padding: 22px;
-  box-shadow: 0 20px 60px rgba(16, 47, 39, 0.08);
+  box-shadow: var(--shadow-soft);
 }
 
 .brand {
-  color: var(--accent-dark);
+  color: var(--color-brand-strong);
   font-size: 24px;
   font-weight: 800;
   line-height: 1.15;
@@ -52,7 +42,7 @@ body {
 .eyebrow,
 .intro {
   margin: 0;
-  color: var(--muted);
+  color: var(--color-text-muted);
   font-size: 13px;
   font-weight: 700;
   line-height: 1.5;
@@ -67,7 +57,7 @@ h1 {
 
 .account-summary {
   margin: -4px 0 0;
-  color: var(--accent-dark);
+  color: var(--color-brand-strong);
   font-size: 14px;
   font-weight: 800;
   line-height: 1.4;
@@ -97,18 +87,18 @@ h1 {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  border: 1px solid var(--soft-line);
+  border: 1px solid var(--color-border-panel);
   border-radius: 8px;
-  background: #fbfcfb;
-  color: var(--text);
+  background: var(--color-surface);
+  color: var(--color-text);
   padding: 11px 12px;
   text-decoration: none;
 }
 
 .app-link:hover,
 .app-link:focus-visible {
-  border-color: #8fb3a2;
-  background: #f4faf6;
+  border-color: var(--color-brand);
+  background: var(--color-brand-soft);
   outline: none;
 }
 
@@ -118,7 +108,7 @@ h1 {
 }
 
 .app-link span {
-  color: var(--muted);
+  color: var(--color-text-muted);
   font-size: 13px;
   font-weight: 800;
 }
@@ -126,13 +116,13 @@ h1 {
 .logout-button,
 .fallback-link {
   display: inline-flex;
-  min-height: 38px;
+  min-height: var(--trada-control-height);
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #ffffff;
-  color: var(--accent-dark);
+  border: 1px solid var(--color-border-medium);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-brand-strong);
   cursor: pointer;
   font: inherit;
   font-size: 13px;
@@ -144,7 +134,7 @@ h1 {
 .logout-button:focus-visible,
 .fallback-link:hover,
 .fallback-link:focus-visible {
-  border-color: var(--accent);
+  border-color: var(--color-brand);
   outline: none;
 }
 
@@ -155,7 +145,7 @@ h1 {
 
 .launcher-version {
   margin: -4px 0 0;
-  color: var(--muted);
+  color: var(--color-text-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   font-weight: 700;

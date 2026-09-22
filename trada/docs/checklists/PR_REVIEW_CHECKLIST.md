@@ -10,17 +10,17 @@
 
 ## UI（涉及壳层/页头/侧栏/移动菜单/Modal/状态/权限/表单时必填）
 - [ ] 新增功能和纯文案修改均已按 UI 规范「文案准入与交付门槛」记录新增说明的用途、呈现位置及必要性；文案护栏已执行，未用变量/原生正文绕过；模型改写已核对业务事实。
-- [ ] 按 UI 规范“信息分层与按需说明”检查八应用：补充说明进入共享帮助入口、重复文字删除，当前错误/权限/未保存/操作后果保持可见；Hover、键盘、触屏、Escape 和窄屏已验证。
+- [ ] 按 UI 规范“信息分层与按需说明”检查全部运行应用：补充说明进入共享帮助入口、重复文字删除，当前错误/权限/未保存/操作后果保持可见；Hover、键盘、触屏、Escape 和窄屏已验证。
 - [ ] 同类 UI 优先走共享 `@trada/ui` / Layout / Config，未在应用内重复造同名组件或同名 CSS。
 - [ ] 页头标题/描述只走共享 `@trada/ui/surfaces` `Page`；未手写 `className="workspace-header"` + `<h1>`，未用本地组件覆盖共享 `Page`。
 - [ ] AppHeader/PageHeader 的标题和描述有统一 source of truth；默认紧凑（标题 `sr-only`、无可见 H1、无描述）；未传入没有 `showTitle` 的 `description`。
 - [ ] 内容 padding/rhythm 只来自 foundation token + 共享 `.workspace` / `.panel` / `.stack`；应用未重写 `.workspace`/`.workspace-header`/`.panel`/`.panel-heading`/`.stack`/`.main-content`/`.main-area`，密度差异只改应用 `:root` token。
 - [ ] 卡片标题在共享 `Panel` 内部；卡片外分组标题只走共享 `Section`，且仅用于 >=2 个相关 panel。
 - [ ] 业务例外用显式 prop 声明，并在 [UI 设计系统](../ui/trada-ui-design-system.md) 的例外登记表记录 owner、理由和退出条件。
-- [ ] 涉及统一 UI 的修改**检查了全部 8 个运行中应用**（PassAuth/FormDesk/Stoka/Seal/Expenses/Richer/Calculator）。改共享组件时同步迁移所有调用方。
+- [ ] 涉及统一 UI 的修改**检查了manifest 中全部运行应用**（以 App manifest 为准）。改共享组件时同步迁移所有调用方。
 - [ ] 顶层页面、业务 Tab、侧栏记录和主工作区下钻使用可校验 URL 状态；刷新、保存后 reload、权限回退均保持或规范化到正确位置，并保留无关 query/hash。
 - [ ] 浏览器标签身份完整：运行中 App 有 `public/assets/favicon.svg` 和 `<软件名称> · <短动作>` 标题，入口引用落在 Nginx 显式提供的 `/assets/` 路由，图标遵循共享画布/配色且彼此可区分；覆盖清单从 App manifest 派生，没有手写应用数组。
-- [ ] 瞬时 `info/loading/success/error` 反馈走共享 `@trada/ui/toast`；八个运行中应用入口各只有一个 `ToastProvider`，没有本地队列/视口/CSS、浏览器 alert 或系统 Notification。
+- [ ] 瞬时 `info/loading/success/error` 反馈走共享 `@trada/ui/toast`；manifest 中全部运行应用入口各只有一个 `ToastProvider`，没有本地队列/视口/CSS、浏览器 alert 或系统 Notification。
 - [ ] loading Toast 用同一 id 更新为 success/error 或 dismiss；页面加载、字段校验、可重试错误和持久业务状态仍在共享 states / 表单 / 业务页面内。
 - [ ] 根级冷启动、权限核验、加载失败/重试状态使用共享整页状态壳层；整组内容在动态视口水平/垂直居中，没有裸 `LoadingState` / `ErrorState` / 状态文字，也没有左上角闪现。
 - [ ] 首次 loading 有共享动态指示，`loading -> error/access denied/AppShell` 使用 160–240ms 共享过渡；`prefers-reduced-motion` 下可停用动态但仍保持居中、层级与可达性。

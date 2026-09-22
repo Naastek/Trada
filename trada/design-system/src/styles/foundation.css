@@ -296,7 +296,7 @@ button {
   width: 100%;
   min-height: var(--trada-control-height, 32px);
   border: 1px solid var(--color-border-medium);
-  border-radius: var(--radius);
+  border-radius: var(--radius-sm);
   background: var(--color-surface-control);
   color: var(--color-text);
   padding: 0 11px;
@@ -379,6 +379,14 @@ button {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 3px;
+}
+
+.month-input-calendar {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.month-input-calendar .date-input-day {
+  min-height: var(--trada-control-height);
 }
 
 .date-input-weekdays span {
@@ -569,7 +577,7 @@ button {
   align-items: center;
   gap: 8px;
   border: 1px solid var(--color-border-medium);
-  border-radius: var(--radius);
+  border-radius: var(--radius-sm);
   background: var(--color-surface-control);
   color: var(--color-text);
   padding: 0 11px;
@@ -951,10 +959,13 @@ button {
     --page-padding-x: 14px;
     --page-padding-y: 14px;
   }
+}
 
+@media (max-width: 1023px) {
   .field input,
   .field textarea,
-  .trada-search-field__input {
+  .trada-search-field__input,
+  .date-input__field {
     font-size: 16px;
   }
 }

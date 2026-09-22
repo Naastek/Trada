@@ -93,6 +93,7 @@ test('root page shows an authenticated app switcher and keeps the login fallback
       `${option.key} must appear in the authenticated root switcher`,
     )
   }
+  assert.match(html, /href="\/trada\/buttercheck\/"[\s\S]*?<strong>为了黄油！<\/strong>[\s\S]*?<span>送货核对<\/span>/)
   assert.match(html, /href="\/trada\/login\?next=\/trada\/"/)
   assert.doesNotMatch(html, /window\.location\.replace\('\/trada\/login\?next=\/trada\/'\)/)
   assert.doesNotMatch(html, /id="platform-login-form"/)

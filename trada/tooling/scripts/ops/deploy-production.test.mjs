@@ -308,9 +308,10 @@ test('release metadata is generated from the confirmed archive and the full SHA 
   const remote = await readFile(remoteUrl, 'utf8')
   assert.match(launcher, /node "\$tmpdir\/trada\/tooling\/scripts\/release\/resolve-release-metadata\.mjs"/)
   assert.match(launcher, /--revision "\$confirmed_head" --write "\$tmpdir\/\.trada-release\.json"/)
-  assert.match(launcher, /"\$calculator_sqlite_path"\s+"\$folio_web_root"\s+"\$folio_sqlite_path"\s+"\$confirmed_head"\s+"\$stoka_static_parent"\s*\)/)
+  assert.match(launcher, /"\$calculator_sqlite_path"\s+"\$folio_web_root"\s+"\$folio_sqlite_path"\s+"\$confirmed_head"\s+"\$stoka_static_parent"\s+"\$buttercheck_web_root"\s*\)/)
   assert.match(remote, /confirmed_release_head="\$\(decode_arg "\$\{34\}"\)"/)
   assert.match(remote, /stoka_static_parent="\$\(decode_arg "\$\{35\}"\)"/)
+  assert.match(remote, /buttercheck_web_root="\$\(decode_arg "\$\{36\}"\)"/)
   assert.match(remote, /export TRADA_RELEASE_COMMIT="\$confirmed_release_head"/)
   assert.equal((remote.match(/--build-arg TRADA_RELEASE_COMMIT="\$TRADA_RELEASE_COMMIT"/g) ?? []).length, 2)
   assert.match(remote, /stage_web_root "\$release_root\/frontend\/apps\/platform\/dist-selector"/)
@@ -2746,7 +2747,7 @@ async function deployFixture({ legacyFapiao = false } = {}) {
   const bin = path.join(root, 'bin')
   const state = path.join(root, 'state')
   const units = path.join(root, 'units')
-  const web = Object.fromEntries(['passauth', 'selector', 'formdesk', 'seal', 'expenses', 'richer', 'calculator', 'folio'].map((name) => [name, path.join(root, 'web', name)]))
+  const web = Object.fromEntries(['passauth', 'selector', 'formdesk', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck'].map((name) => [name, path.join(root, 'web', name)]))
   const stokaStaticParent = path.join(root, 'stoka-static')
   web.stoka = path.join(stokaStaticParent, 'live')
   const fapiaoruleWeb = path.join(root, 'web', 'fapiaorule')
@@ -2774,6 +2775,8 @@ async function deployFixture({ legacyFapiao = false } = {}) {
     path.join(incoming, 'frontend/apps/richer/dist'),
     path.join(incoming, 'frontend/apps/calculator/dist'),
     path.join(incoming, 'frontend/apps/folio/dist'),
+    path.join(incoming, 'frontend/apps/buttercheck/dist'),
+    path.join(incoming, 'backend/apps/buttercheck'),
     path.join(incoming, 'backend/apps/stoka'),
     path.join(incoming, 'backend/apps/richer/scripts'),
     path.join(incoming, 'trada/tooling/scripts/ops'),
@@ -2799,7 +2802,7 @@ async function deployFixture({ legacyFapiao = false } = {}) {
   }
   for (const target of [
     'frontend/apps/platform/dist', 'frontend/apps/platform/dist-selector',
-    'frontend/apps/stoka/dist', 'frontend/apps/formdesk/dist', 'frontend/apps/seal/dist', 'frontend/apps/expenses/dist', 'frontend/apps/richer/dist', 'frontend/apps/calculator/dist', 'frontend/apps/folio/dist',
+    'frontend/apps/stoka/dist', 'frontend/apps/formdesk/dist', 'frontend/apps/seal/dist', 'frontend/apps/expenses/dist', 'frontend/apps/richer/dist', 'frontend/apps/calculator/dist', 'frontend/apps/folio/dist', 'frontend/apps/buttercheck/dist',
   ]) {
     await writeFile(path.join(incoming, target, 'index.txt'), `new-${target}\n`)
   }
@@ -3076,10 +3079,11 @@ url="\${!#}"
 case "$url" in
   *\/trada\/calculator\/api\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf 401; fi ;;
   *\/trada\/folio\/api\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" || -e "$TRADA_TEST_STATE/app-maintenance-active" ]]; then printf 503; else printf 401; fi ;;
+  *\/trada\/buttercheck\/api\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf 401; fi ;;
   *\/trada\/fapiao\/*|*\/trada\/fapiaorule\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf '%s' "\${TRADA_TEST_RETIRED_ROUTE_STATUS:-404}"; fi ;;
   *\/trada\/folio\/*|*\/trada\/formdesk\/*|*\/trada\/stoka\/*|*\/trada\/richer\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" || -e "$TRADA_TEST_STATE/app-maintenance-active" ]]; then printf 503; else printf 200; fi ;;
   *\/trada\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf 200; fi ;;
-  *127.0.0.1:8791*|*127.0.0.1:8792*|*127.0.0.1:8796*|*127.0.0.1:8797*) printf 401 ;;
+  *127.0.0.1:8791*|*127.0.0.1:8792*|*127.0.0.1:8796*|*127.0.0.1:8797*|*127.0.0.1:8798*) printf 401 ;;
   *) printf 200 ;;
 esac
 `)
@@ -3284,7 +3288,7 @@ exec /bin/rm "$@"
     ...(legacyFapiao ? [fapiaoruleWeb, fapiaoruleSqlite, fapiaoruleStorage] : ['', '', '']),
     web.richer, richerEnv, path.join(root, 'richer-data/storage'), path.join(root, 'richer-data/backups'),
     web.calculator, path.join(root, 'calculator-data/calculator.sqlite'),
-    web.folio, path.join(root, 'folio-data/folio.sqlite'), productionHead, stokaStaticParent,
+    web.folio, path.join(root, 'folio-data/folio.sqlite'), productionHead, stokaStaticParent, web.buttercheck,
   ]
   const args = values.map((value) => Buffer.from(value).toString('base64'))
   return {
@@ -4570,6 +4574,46 @@ test('mocked successful deployment commits current release and removes only the 
     const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
     assert.match(log, /lock-session-start/)
     assert.match(log, /lock-session-end/)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('explicit full release onboards ButterCheck when the previous eight-App runtime has no service or static root', async () => {
+  const fixture = await deployFixture()
+  try {
+    await rm(fixture.web.buttercheck, { recursive: true, force: true })
+    await rm(path.join(fixture.units, 'trada-buttercheck.service'), { force: true })
+    await rm(path.join(fixture.state, 'active-trada-buttercheck'), { force: true })
+    await rm(path.join(fixture.state, 'enabled-trada-buttercheck'), { force: true })
+
+    const result = runRemote(fixture)
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(await readFile(path.join(fixture.web.buttercheck, 'index.txt'), 'utf8'), /new-frontend\/apps\/buttercheck\/dist/)
+    assert.match(await readFile(path.join(fixture.units, 'trada-buttercheck.service'), 'utf8'), /MemoryMax=1024M/)
+    assert.equal((await readFile(path.join(fixture.state, 'enabled-trada-buttercheck'), 'utf8')).trim(), 'enabled')
+    assert.equal((await readFile(path.join(fixture.state, 'active-trada-buttercheck'), 'utf8')).trim(), 'active')
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.match(log, /systemctl:restart .*trada-buttercheck/)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('failed first ButterCheck full release removes the newly created service and static root', async () => {
+  const fixture = await deployFixture()
+  try {
+    await rm(fixture.web.buttercheck, { recursive: true, force: true })
+    await rm(path.join(fixture.units, 'trada-buttercheck.service'), { force: true })
+    await rm(path.join(fixture.state, 'active-trada-buttercheck'), { force: true })
+    await rm(path.join(fixture.state, 'enabled-trada-buttercheck'), { force: true })
+
+    const result = runRemote(fixture, 'after-buttercheck-unit-swap')
+    assert.equal(result.status, 97, result.stderr)
+    await assert.rejects(readFile(path.join(fixture.web.buttercheck, 'index.txt')), /ENOENT/)
+    await assert.rejects(readFile(path.join(fixture.units, 'trada-buttercheck.service')), /ENOENT/)
+    await assert.rejects(readFile(path.join(fixture.state, 'active-trada-buttercheck')), /ENOENT/)
+    assert.equal((await readFile(path.join(fixture.state, 'enabled-trada-buttercheck'), 'utf8')).trim(), 'disabled')
   } finally {
     await rm(fixture.root, { recursive: true, force: true })
   }

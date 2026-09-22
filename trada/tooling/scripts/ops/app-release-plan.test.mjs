@@ -18,7 +18,7 @@ const inventory = (files = {}) => ({
 })
 const changed = (...paths) => [inventory(Object.fromEntries(paths.map((path) => [path, sha('1')]))), inventory(Object.fromEntries(paths.map((path) => [path, sha('2')]))) ]
 
-test('selects ordinary frontend sources for each of the eight runtime apps', () => {
+test('selects ordinary frontend sources for every runtime app', () => {
   for (const app of runtimeApps) {
     const path = app === 'passauth' ? 'frontend/apps/platform/src/App.tsx' : `frontend/apps/${app}/src/App.tsx`
     const reason = app === 'passauth' ? 'passauth-frontend-source' : 'business-frontend-source'
@@ -27,7 +27,7 @@ test('selects ordinary frontend sources for each of the eight runtime apps', () 
   }
 })
 
-test('shared UI selects all eight frontends and composes with changed business backends', () => {
+test('shared UI selects every runtime frontend and composes with changed business backends', () => {
   const [baseline, candidate] = changed(
     'trada/design-system/src/Button.tsx',
     'backend/apps/expenses/server/repository.ts',

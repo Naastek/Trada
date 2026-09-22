@@ -11,10 +11,12 @@ frontend/apps/*
 
 backend/apps/*
   -> trada/foundation/backend-kit proven backend transport invariants
-  -> packages/document-text for business-neutral PDF/image text extraction where needed
   -> trada/foundation/shared pure utilities
   -> trada/foundation/contracts, if present
   -> app-local shared/contracts
+
+backend/apps/expenses and backend/apps/buttercheck
+  -> packages/document-text for business-neutral PDF/image text extraction
 
 trada/foundation/backend-kit
   -> trada/foundation/shared pure utilities
@@ -28,6 +30,8 @@ packages/document-text
   -> PDF/image parsing, preprocessing, and local OCR runtime libraries only
   -> no frontend/apps/* or backend/apps/* source/package dependency
   -> no invoice classification, contract fields, App permissions, persistence, provider credentials, or workflow policy
+
+Its only permitted App consumers are Expenses invoice OCR and ButterCheck immediate evidence. They share bounded bytes, MIME, processing limits and original-image coordinate evidence; document field interpretation/comparison, sessions/permissions, storage and audit remain App-owned. The boundary test rejects every other consumer; if either permitted adapter is removed, retain this invariant and its deletion regression, and remove the package if both are removed.
 
 trada/design-system
   -> no frontend/apps/* or backend/apps/*

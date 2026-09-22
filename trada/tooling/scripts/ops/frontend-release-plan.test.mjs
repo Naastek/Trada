@@ -26,6 +26,7 @@ const manifest = {
     { key: 'richer', kind: 'business-app', runtimeEnabled: true, frontend: { workspace: 'frontend/apps/richer', sourceRoots: ['src'] } },
     { key: 'calculator', kind: 'business-app', runtimeEnabled: true, frontend: { workspace: 'frontend/apps/calculator', sourceRoots: ['src'] } },
     { key: 'folio', kind: 'business-app', runtimeEnabled: true, frontend: { workspace: 'frontend/apps/folio', sourceRoots: ['src'] } },
+    { key: 'buttercheck', kind: 'business-app', runtimeEnabled: true, frontend: { workspace: 'frontend/apps/buttercheck', sourceRoots: ['src'] } },
   ],
 }
 
@@ -54,6 +55,13 @@ test('Folio frontend source is eligible after the runtime is enabled', () => {
   const [baseline, candidate] = [withChanges({ 'frontend/apps/folio/src/App.tsx': `100644:${'1'.repeat(40)}` }), withChanges({ 'frontend/apps/folio/src/App.tsx': `100644:${'2'.repeat(40)}` })]
   assert.deepEqual(planFrontendRelease(baseline, candidate, manifest), {
     mode: 'frontend', apps: ['folio'], reasons: ['business-frontend-source'],
+  })
+})
+
+test('ButterCheck frontend source is eligible after the runtime is enabled', () => {
+  const [baseline, candidate] = [withChanges({ 'frontend/apps/buttercheck/src/App.tsx': `100644:${'1'.repeat(40)}` }), withChanges({ 'frontend/apps/buttercheck/src/App.tsx': `100644:${'2'.repeat(40)}` })]
+  assert.deepEqual(planFrontendRelease(baseline, candidate, manifest), {
+    mode: 'frontend', apps: ['buttercheck'], reasons: ['business-frontend-source'],
   })
 })
 
@@ -91,7 +99,7 @@ test('planFrontendRelease rebuilds every runtime frontend for shared UI source c
     'trada/design-system/src/styles/foundation.css': `100644:${'3'.repeat(40)}`,
     'frontend/apps/richer/src/App.tsx': `100644:${'2'.repeat(40)}`,
   })
-  const allRuntimeFrontends = ['passauth', 'formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio']
+  const allRuntimeFrontends = ['passauth', 'formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck']
   assert.deepEqual(planFrontendRelease(baseline, uiOnly, manifest), {
     mode: 'frontend', apps: allRuntimeFrontends, reasons: ['shared-ui-frontend-source'],
   })

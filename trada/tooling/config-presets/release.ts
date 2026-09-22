@@ -34,16 +34,17 @@ export function renderReleaseLauncher(template: string, metadata: ReleaseMetadat
   return template.replace(marker, `<p class="launcher-version" aria-label="${escapeHtml(`Trada 版本 v${metadata.trada.version}`)}" title="${escapeHtml(detail)}">${escapeHtml(label)}${metadata.source.dirty ? ' · 开发' : ''}</p>`)
 }
 
-/** The selector is copied, not bundled by Vite; ship the same fonts within its own root. */
+/** The selector is copied, not bundled by Vite; ship shared tokens and fonts in its own root. */
 export async function copyLauncherTypography(repoRoot: string, output: string): Promise<void> {
   const stylesheet = resolve(output, 'styles.css')
   const css = await readFile(stylesheet, 'utf8')
-  const importPattern = /@import ["']@trada\/ui\/styles\/typography\.css["'];/g
-  if ([...css.matchAll(importPattern)].length !== 1) throw new Error('Launcher must import shared typography exactly once')
+  const importPattern = /@import ["']@trada\/ui\/styles\/foundation\.css["'];/g
+  if ([...css.matchAll(importPattern)].length !== 1) throw new Error('Launcher must import shared foundation exactly once')
   const source = resolve(repoRoot, 'trada/design-system/src/styles')
   await cp(resolve(source, 'fonts'), resolve(output, 'fonts'), { recursive: true })
   await cp(resolve(source, 'typography.css'), resolve(output, 'typography.css'))
-  await writeFile(stylesheet, css.replace(importPattern, '@import "./typography.css";'))
+  await cp(resolve(source, 'foundation.css'), resolve(output, 'foundation.css'))
+  await writeFile(stylesheet, css.replace(importPattern, '@import "./foundation.css";'))
 }
 
 /** All frontends receive the same immutable build identity, including backend-only changes. */
