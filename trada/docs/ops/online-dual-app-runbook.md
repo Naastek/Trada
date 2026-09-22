@@ -31,6 +31,7 @@ Trada owns only the `/trada/` prefixed routes on the shared origin:
 /trada/richer/
 /trada/calculator/
 /trada/folio/
+/trada/buttercheck/
 /trada/passauth/api/*
 /trada/formdesk/api/*
 /trada/stoka/api/*
@@ -39,6 +40,7 @@ Trada owns only the `/trada/` prefixed routes on the shared origin:
 /trada/richer/api/*
 /trada/calculator/api/*
 /trada/folio/api/*
+/trada/buttercheck/api/*
 ```
 
 Root `/api/*` is retired and must not be used as a compatibility entry point,

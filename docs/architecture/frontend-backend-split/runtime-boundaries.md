@@ -15,6 +15,7 @@ frontend/apps/expenses
 frontend/apps/richer
 frontend/apps/calculator
 frontend/apps/folio
+frontend/apps/buttercheck
 ```
 
 Frontend `.env.example` files must contain only public Vite variables. The current public API settings use the deployed module API prefixes:
@@ -38,6 +39,7 @@ The browser clients map existing `/api/*` call sites through `VITE_API_BASE_PATH
 | Richer | `frontend/apps/richer/src/api.ts` | Uses `VITE_API_BASE_PATH`, then falls back to `/trada/richer/api`. |
 | Calculator | `frontend/apps/calculator/src/api.ts` | Uses the manifest-derived `/trada/calculator/api` path. |
 | Folio | `frontend/apps/folio/src/api.ts` | Uses the manifest-derived `/trada/folio/api` path. |
+| ButterCheck | `frontend/apps/buttercheck/src/api.ts` | Uses the manifest-derived `/trada/buttercheck/api` path. |
 
 Frontend Vite dev servers proxy the module-prefixed API paths to the matching backend through these optional local-only shell variables:
 
@@ -50,6 +52,7 @@ EXPENSES_DEV_SERVER_URL
 RICHER_DEV_SERVER_URL
 CALCULATOR_DEV_SERVER_URL
 FOLIO_DEV_SERVER_URL
+BUTTERCHECK_DEV_SERVER_URL
 ```
 
 The old deployed root `/api/*` compatibility entry is retired. Dev-only Vite proxy compatibility must not be documented or used as the production API base path.
@@ -71,6 +74,7 @@ backend/apps/expenses
 backend/apps/richer
 backend/apps/calculator
 backend/apps/folio
+backend/apps/buttercheck
 ```
 
 Backend `.env.example` files contain server-only placeholders for ports, persistence paths, cookies, sessions, internal module calls, and bootstrap credentials. Production deployments must provide real values outside the repository.
@@ -85,6 +89,8 @@ Backend `.env.example` files contain server-only placeholders for ports, persist
 | Richer | `backend/apps/richer/.env.example` | Dedicated PostgreSQL/storage/backup identities, Qwen server settings, internal token, and required-mode PassAuth verifier settings. |
 | Calculator | `backend/apps/calculator/.env.example` | SQLite path and required-mode PassAuth verifier settings. |
 | Folio | `backend/apps/folio/.env.example` | Dedicated SQLite path, required-mode PassAuth verifier, and private Feishu/projection configuration paths. |
+
+ButterCheck uses required-mode PassAuth verification and bounded in-memory evidence; it has no database, upload directory, or persistent business backup.
 
 `FRONTEND_DIST_PATH` is a backend-only Stoka override for serving the built frontend from a non-default path. If unset, the Stoka API resolves the split workspace default at `frontend/apps/stoka/dist`.
 
