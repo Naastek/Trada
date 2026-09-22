@@ -313,6 +313,8 @@ describe('App', () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
 
+      if (url.endsWith('/api/master-data-preferences')) return new Response(JSON.stringify({ hiddenKeys: { customers: [], serviceCompanies: [], upstreamCompanies: [], products: [], contracts: [], warehouses: [] } }))
+
       if (url.startsWith('/trada/folio/api/source?')) {
         return new Response(JSON.stringify({ message: '来源映射未建立' }), { status: 404 })
       }
@@ -459,6 +461,71 @@ describe('App', () => {
     }))
   })
 
+  it.each([
+    ['customers', '客户', 'customer-fresh', '鲜生活冷链有限公司'],
+    ['serviceCompanies', '主体', 'service-giverny', '吉维尼（上海）实业发展有限公司'],
+    ['upstreamCompanies', '上游', 'upstream-xingshuangyao', '星双耀食品供应链有限公司'],
+    ['products', '产品', 'product-butter', '维艺起酥油'],
+    ['contracts', '合同', 'contract-upstream', 'UP-2026-001'],
+    ['warehouses', '仓库', 'warehouse-xuzhou', '徐州'],
+  ])('applies %s personal display preferences without deleting records', async (resource, nav, id, label) => {
+    const base = vi.mocked(fetch).getMockImplementation()!
+    const hiddenKeys = { customers: [], serviceCompanies: [], upstreamCompanies: [], products: [], contracts: [], warehouses: [], [resource]: [`local:${id}`] }
+    vi.mocked(fetch).mockImplementation(async (input, init) => String(input).endsWith('/api/master-data-preferences')
+      ? new Response(JSON.stringify({ hiddenKeys })) : base(input, init))
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('button', { name: nav }))
+    await waitFor(() => expect(within(screen.getByRole('table')).queryByText(label, { exact: true })).not.toBeInTheDocument())
+    await userEvent.click(screen.getByRole('checkbox', { name: '显示全部资料' }))
+    expect(within(screen.getByRole('table')).getAllByText(label, { exact: true }).length).toBeGreaterThan(0)
+    await userEvent.click(screen.getByRole('button', { name: '显示偏好' }))
+    expect(within(screen.getByRole('dialog')).getByRole('checkbox', { name: resource === 'products' ? '起酥油（维艺起酥油） · 16kg/箱' : label })).not.toBeChecked()
+  })
+
+  it('persists personal visibility and keeps the currently selected customer in draft choices', async () => {
+    const base = vi.mocked(fetch).getMockImplementation()!
+    const hiddenKeys = { customers: [] as string[], serviceCompanies: [], upstreamCompanies: [], products: [], contracts: [], warehouses: [] }
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/api/master-data-preferences/customers')) {
+        const body = JSON.parse(String(init?.body))
+        hiddenKeys.customers = body.visible ? [] : [body.key]
+        return new Response(JSON.stringify({ hiddenKeys }))
+      }
+      if (url.endsWith('/api/master-data-preferences')) return new Response(JSON.stringify({ hiddenKeys }))
+      return base(input, init)
+    })
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    selectChoice(screen.getByRole('combobox', { name: '客户' }), 'customer-tastient')
+    await userEvent.click(screen.getByRole('button', { name: '显示偏好' }))
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('checkbox', { name: '塔斯汀餐饮管理有限公司' }))
+    await waitFor(() => expect(hiddenKeys.customers).toEqual(['local:customer-tastient']))
+    await userEvent.click(screen.getByRole('button', { name: '完成' }))
+    await userEvent.click(screen.getByRole('combobox', { name: '客户' }))
+    expect(await screen.findByRole('option', { name: '塔斯汀（塔斯汀餐饮管理有限公司）' })).toBeInTheDocument()
+  })
+
+  it('lets a draft-only user choose preferences for all six resource types', async () => {
+    const base = vi.mocked(fetch).getMockImplementation()!
+    const limited = { ...bootstrap, currentUser: { ...bootstrap.currentUser, modulePermissions: {
+      mode: 'role-defaults-plus-overrides', role: 'user', locked: false, defaultPermissionKeys: [],
+      overrides: { allow: [], deny: [] }, effectivePermissionKeys: ['formdesk.page.draft'],
+    } } }
+    vi.mocked(fetch).mockImplementation(async (input, init) => String(input).endsWith('/api/bootstrap')
+      ? new Response(JSON.stringify(limited)) : base(input, init))
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    expect(screen.queryByRole('button', { name: '客户' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '显示偏好' }))
+    const picker = screen.getByRole('combobox', { name: '资料类型' })
+    for (const resource of ['customers', 'serviceCompanies', 'upstreamCompanies', 'products', 'contracts', 'warehouses']) {
+      selectChoice(picker, resource)
+      expect(within(screen.getByRole('dialog', { name: '显示偏好' })).getAllByRole('checkbox').length).toBeGreaterThan(0)
+    }
+  })
+
   it('ignores stale bridge bootstrap handoff and refetches bootstrap', async () => {
     window.sessionStorage.setItem('formdesk:bridge-bootstrap', JSON.stringify(bootstrap))
 
@@ -575,7 +642,7 @@ describe('App', () => {
     expect(folioSurface).not.toContain('制单设置')
     expect(folioSurface).not.toMatch(/\/trada\/richer/)
     expect(folioActions).not.toContain('/sync/run')
-    expect(folioLink).toContain('aria-label="在 Folio 打开"')
+    expect(folioLink).toContain('在 FormDesk 中打开 Folio 资料')
     expect(folioLink).toContain('<FolioMark')
     expect(appStyles).toContain('.trada-deletion-notice {')
     expect(appStyles).toContain('border-radius: var(--radius)')
@@ -664,7 +731,7 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: /删除产品/ })).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: '客户' }))
-    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: '李子钊' })).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: '签章' }))
     expect(screen.getByRole('list', { name: '签章素材列表' })).toBeInTheDocument()
@@ -2275,6 +2342,66 @@ describe('App', () => {
     )
   })
 
+  it('retains a hidden SKU preference when binding creates a local product', async () => {
+    const product = {
+      id: 'folio-product-sku',
+      kind: 'products',
+      version: 2,
+      availability: 'available',
+      fields: { 产品名称: '共同资料起酥油', 资料状态: '使用中' },
+    }
+    const skuA = {
+      id: 'folio-sku-a',
+      kind: 'skus',
+      version: 3,
+      availability: 'available',
+      fields: { 所属产品: [product.id], 规格名称: '16kg/箱', 资料状态: '使用中' },
+    }
+    const skuB = {
+      id: 'folio-sku-b',
+      kind: 'skus',
+      version: 4,
+      availability: 'available',
+      fields: { 所属产品: [product.id], 规格名称: '8kg/箱', 资料状态: '使用中' },
+    }
+    const boundProduct = { id: 'product-folio-sku-b', officialName: '共同资料起酥油', aliasName: '', specification: '8kg/箱', unit: '', requiresContract: true }
+    let newlyBound = false
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/api/master-data-preferences')) return new Response(JSON.stringify({ hiddenKeys: { customers: [], serviceCompanies: [], upstreamCompanies: [], products: ['folio:folio-sku-b'], contracts: [], warehouses: [] } }))
+      if (url.includes('/api/folio-catalog?resource=products')) {
+        return new Response(JSON.stringify({ records: [product, skuA, skuB], boundRecordIds: [skuA.id, ...(newlyBound ? [skuB.id] : [])], bindings: newlyBound ? [{ folioRecordId: skuB.id, sourceRecordId: boundProduct.id }] : [] }), { status: 200 })
+      }
+      if (url.includes('/api/folio-catalog?resource=customers')) return new Response('{}', { status: 403 })
+      if (url.endsWith('/api/folio-bindings/products') && init?.method === 'POST') {
+        newlyBound = true
+        return new Response(JSON.stringify({ record: boundProduct }), { status: 201 })
+      }
+      if (url.endsWith('/api/bootstrap')) {
+        return new Response(JSON.stringify({ ...bootstrap, masterData: { ...bootstrap.masterData, products: [...bootstrap.masterData.products, boundProduct] } }), { status: 200 })
+      }
+      if (url.includes('/api/folio-catalog')) return new Response(JSON.stringify({ records: [], boundRecordIds: [], bindings: [] }), { status: 200 })
+      return new Response('{}', { status: 200 })
+    })
+
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('checkbox', { name: '显示全部资料' }))
+    await userEvent.click(screen.getByRole('combobox', { name: '产品' }))
+    expect(await screen.findByRole('option', { name: '共同资料起酥油（8kg/箱，共同资料）' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: '共同资料起酥油（16kg/箱，共同资料）' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('option', { name: '共同资料起酥油（8kg/箱，共同资料）' }))
+
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '产品' })).toHaveTextContent('共同资料起酥油'))
+    expect(vi.mocked(fetch)).toHaveBeenCalledWith(
+      '/trada/formdesk/api/folio-bindings/products',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ folioRecordId: skuB.id, recordVersion: skuB.version }) }),
+    )
+    await userEvent.click(screen.getByRole('button', { name: '显示偏好' }))
+    selectChoice(screen.getByRole('combobox', { name: '资料类型' }), 'products')
+    expect(within(screen.getByRole('dialog', { name: '显示偏好' })).getByRole('checkbox', { name: '共同资料起酥油 · 8kg/箱' })).not.toBeChecked()
+  })
+
   it('keeps a later tonnage edit when an in-flight Folio product binding completes', async () => {
     const folioProduct = {
       id: 'folio-product-deferred',
@@ -2376,7 +2503,7 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: '选用 Folio 客户' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '在 Folio 新建客户' })).not.toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: '集团名称' })).toBeInTheDocument()
-    expect(screen.getAllByRole('link', { name: '在 Folio 打开' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: '在 FormDesk 中打开 Folio 资料' }).length).toBeGreaterThan(0)
   })
   it('uses the shared confirmation Modal and preserves signing assets when deletion fails', async () => {
     const fetchMock = vi.mocked(fetch)
@@ -4226,7 +4353,7 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: /修改密码/i })).not.toBeInTheDocument()
   })
 
-  it('requires an explicit multi-line mode before cargo rows can be added in single or multi-vehicle mode', async () => {
+  it('exposes manual cargo additions and synchronized multi-line controls in both panels', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
@@ -4234,13 +4361,13 @@ describe('App', () => {
     const cargoPanel = screen.getByRole('region', { name: '产品和运输信息' })
 
     expect(screen.queryByRole('button', { name: '添加车辆' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '开启多行模式' })).toHaveAttribute('aria-pressed', 'false')
+    expect(within(screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement).getByRole('button', { name: '开启多行模式' })).toHaveAttribute('aria-pressed', 'false')
     expect(within(recognitionPanel).queryByRole('button', { name: '添加货物填写框' })).not.toBeInTheDocument()
-    expect(within(cargoPanel).queryByRole('button', { name: '添加货物' })).not.toBeInTheDocument()
+    expect(within(cargoPanel).getByRole('button', { name: '添加货物' })).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: '开启多行模式' }))
+    await userEvent.click(within(screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement).getByRole('button', { name: '开启多行模式' }))
 
-    expect(screen.getByRole('button', { name: '关闭多行模式' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement).getByRole('button', { name: '关闭多行模式' })).toHaveAttribute('aria-pressed', 'true')
     expect(within(recognitionPanel).getByRole('button', { name: '添加货物填写框' })).toBeInTheDocument()
     expect(within(cargoPanel).getByRole('button', { name: '添加货物' })).toBeInTheDocument()
 
@@ -4255,15 +4382,53 @@ describe('App', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
     expect(screen.getByRole('button', { name: '添加车辆' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '开启多行模式' })).toHaveAttribute('aria-pressed', 'false')
+    expect(within(screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement).getByRole('button', { name: '开启多行模式' })).toHaveAttribute('aria-pressed', 'false')
     expect(within(recognitionPanel).queryByRole('button', { name: '添加货物填写框' })).not.toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: '开启多行模式' }))
+    await userEvent.click(within(screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement).getByRole('button', { name: '开启多行模式' }))
     const multiVehicleCargoButtons = within(recognitionPanel).getAllByRole('button', { name: '添加货物填写框' })
     expect(multiVehicleCargoButtons.length).toBeGreaterThan(1)
     await userEvent.click(multiVehicleCargoButtons[1])
     expect(screen.getByLabelText('第2车货物2原文识别')).toHaveValue(CARGO_RAW_INPUT_TEMPLATE_FOR_TEST)
     expect(screen.getByLabelText('第2车货物2产品')).toBeInTheDocument()
+  })
+
+  it('adds a manual second product after partial recognition without losing the first cargo or vehicle', async () => {
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    fireEvent.change(screen.getByLabelText('原文识别'), {
+      target: { value: '车号：沪A10001\n司机姓名：张三\n产品：起酥油\n装运数量：194件\n批次：FIRST-001' },
+    })
+    await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
+    const firstProduct = (screen.getByLabelText('第1车货物1产品') as HTMLElement).textContent
+    fireEvent.change(screen.getByLabelText('第1车货物1提货件数'), { target: { value: '195' } })
+    const cargoPanel = screen.getByRole('region', { name: '产品和运输信息' })
+    await userEvent.click(within(cargoPanel).getByRole('button', { name: '添加货物' }))
+
+    expect(screen.getAllByRole('button', { name: '关闭多行模式' })).toHaveLength(2)
+    expect(screen.getByLabelText('第1车车号')).toHaveValue('沪A10001')
+    expect(screen.getByLabelText('第1车司机')).toHaveValue('张三')
+    expect(screen.getByLabelText('第1车货物1产品')).toHaveTextContent(firstProduct || '')
+    expect(screen.getByLabelText('第1车货物1提货件数')).toHaveValue('195')
+    expect(screen.getByLabelText('第1车货物1批次')).toHaveValue('FIRST-001')
+    expect(screen.getByLabelText('第1车车辆信息原文识别')).toHaveValue('车号：沪A10001\n司机姓名：张三')
+    expect(screen.getByLabelText('第1车货物1原文识别')).toHaveValue('产品：起酥油\n装运数量：194件\n批次：FIRST-001')
+    expect(screen.getByLabelText('第1车货物2提货件数')).toHaveValue('')
+    expect(screen.getByLabelText('第1车货物2原文识别')).toHaveValue(CARGO_RAW_INPUT_TEMPLATE_FOR_TEST)
+    fireEvent.change(screen.getByLabelText('第1车货物2提货件数'), { target: { value: '20' } })
+    expect(screen.getByLabelText('第1车货物2提货件数')).toHaveValue('20')
+    await userEvent.click(within(cargoPanel).getByRole('button', { name: '关闭多行模式' }))
+    expect(screen.getAllByRole('button', { name: '开启多行模式' })).toHaveLength(2)
+    expect(screen.getByLabelText('第1车货物2提货件数')).toHaveValue('20')
+    for (let count = 2; count < 5; count += 1) {
+      await userEvent.click(within(cargoPanel).getByRole('button', { name: '添加货物' }))
+    }
+    expect(screen.getAllByLabelText(/第1车货物\d+提货件数/)).toHaveLength(5)
+    await userEvent.click(within(cargoPanel).getByRole('button', { name: '添加货物' }))
+    expect(screen.getByText('最多可维护 5 条货物，请先删除不需要的货物。')).toBeInTheDocument()
+    expect(screen.getAllByLabelText(/第1车货物\d+提货件数/)).toHaveLength(5)
+    expect(screen.getByLabelText('第1车货物1提货件数')).toHaveValue('195')
+    expect(screen.getByLabelText('第1车货物2提货件数')).toHaveValue('20')
   })
 
   it('puts fill-in templates in multi-line boxes and copies each box separately', async () => {
@@ -4273,7 +4438,7 @@ describe('App', () => {
     const headerCopyButton = screen.getByRole('button', { name: '复制模板' })
     expect(headerCopyButton.parentElement).toHaveClass('recognition-action-stack')
 
-    await userEvent.click(screen.getByRole('button', { name: '开启多行模式' }))
+    await userEvent.click(within(screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement).getByRole('button', { name: '开启多行模式' }))
 
     const recognitionPanel = screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement
     expect(within(recognitionPanel).queryByRole('button', { name: '复制模板' })).not.toBeInTheDocument()
@@ -4306,7 +4471,7 @@ describe('App', () => {
     expect(screen.getByLabelText('第1车货物2原文识别')).toHaveValue(CARGO_RAW_INPUT_TEMPLATE_FOR_TEST)
     expect(screen.getByRole('button', { name: '复制第1车货物2模板' })).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: '关闭多行模式' }))
+    await userEvent.click(within(screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement).getByRole('button', { name: '关闭多行模式' }))
     expect(screen.getByRole('button', { name: '复制模板' }).parentElement).toHaveClass('recognition-action-stack')
     expect(screen.getByLabelText('原文识别')).toHaveValue('车号：沪A10001\n司机姓名：张三')
   })
@@ -4315,14 +4480,14 @@ describe('App', () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
-    await userEvent.click(screen.getByRole('button', { name: '开启多行模式' }))
+    await userEvent.click(within(screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement).getByRole('button', { name: '开启多行模式' }))
     await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
 
     expect(screen.getByText('请先粘贴原始信息。')).toBeInTheDocument()
     expect(screen.getByLabelText('第1车车辆信息原文识别')).toHaveValue(VEHICLE_RAW_INPUT_TEMPLATE_FOR_TEST)
     expect(screen.getByLabelText('第1车货物1原文识别')).toHaveValue(CARGO_RAW_INPUT_TEMPLATE_FOR_TEST)
 
-    await userEvent.click(screen.getByRole('button', { name: '关闭多行模式' }))
+    await userEvent.click(within(screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement).getByRole('button', { name: '关闭多行模式' }))
     expect(screen.getByLabelText('原文识别')).toHaveValue('')
     expect(screen.getByRole('button', { name: '复制模板' })).toBeInTheDocument()
   })
@@ -4342,7 +4507,7 @@ describe('App', () => {
       '提货日期：2026/09/02\n车号：沪A10001\n产品：维艺起酥油\n批次：MANUAL-001',
     )
 
-    await userEvent.click(screen.getByRole('button', { name: '开启多行模式' }))
+    await userEvent.click(within(screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement).getByRole('button', { name: '开启多行模式' }))
     const recognitionPanel = screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement
     await userEvent.click(within(recognitionPanel).getByRole('button', { name: '添加货物填写框' }))
     const secondRawInput = screen.getByLabelText('第1车货物2原文识别')
@@ -4366,7 +4531,7 @@ describe('App', () => {
       },
     })
 
-    await userEvent.click(screen.getByRole('button', { name: '开启多行模式' }))
+    await userEvent.click(within(screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement).getByRole('button', { name: '开启多行模式' }))
     const vehicleRawInput = screen.getByLabelText('第1车车辆信息原文识别')
     const firstCargoRawInput = screen.getByLabelText('第1车货物1原文识别')
 
@@ -4382,7 +4547,7 @@ describe('App', () => {
     expect((vehicleRawInput as HTMLTextAreaElement).value).not.toContain('产品：')
     expect((firstCargoRawInput as HTMLTextAreaElement).value).not.toContain('车号：')
 
-    await userEvent.click(screen.getByRole('button', { name: '关闭多行模式' }))
+    await userEvent.click(within(screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement).getByRole('button', { name: '关闭多行模式' }))
     expect(screen.getByLabelText('原文识别')).toHaveValue(
       `${vehicleText}\n\n产品：维艺起酥油\n装运数量：100件\n批次：MANUAL-001`,
     )
@@ -4393,7 +4558,7 @@ describe('App', () => {
     await screen.findByRole('heading', { name: '制单台' })
 
     await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
-    await userEvent.click(screen.getByRole('button', { name: '开启多行模式' }))
+    await userEvent.click(within(screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement).getByRole('button', { name: '开启多行模式' }))
 
     fireEvent.change(screen.getByLabelText('第1车车辆信息原文识别'), {
       target: { value: '车号：沪A10001\n司机姓名：张三' },
@@ -4424,7 +4589,7 @@ describe('App', () => {
     await screen.findByRole('heading', { name: '制单台' })
 
     await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
-    await userEvent.click(screen.getByRole('button', { name: '开启多行模式' }))
+    await userEvent.click(within(screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement).getByRole('button', { name: '开启多行模式' }))
     const recognitionPanel = screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement
     await userEvent.click(within(recognitionPanel).getAllByRole('button', { name: '添加货物填写框' })[0])
 
@@ -4451,8 +4616,8 @@ describe('App', () => {
       target: { value: expectedRawInputs.vehicle2Cargo1 },
     })
 
-    await userEvent.click(screen.getByRole('button', { name: '关闭多行模式' }))
-    await userEvent.click(screen.getByRole('button', { name: '开启多行模式' }))
+    await userEvent.click(within(screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement).getByRole('button', { name: '关闭多行模式' }))
+    await userEvent.click(within(screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement).getByRole('button', { name: '开启多行模式' }))
 
     expect(screen.getByLabelText('第1车车辆信息原文识别')).toHaveValue(expectedRawInputs.vehicle1)
     expect(screen.getByLabelText('第1车货物1原文识别')).toHaveValue(expectedRawInputs.vehicle1Cargo1)
@@ -4465,7 +4630,7 @@ describe('App', () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
-    await userEvent.click(screen.getByRole('button', { name: '开启多行模式' }))
+    await userEvent.click(within(screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement).getByRole('button', { name: '开启多行模式' }))
     fireEvent.change(screen.getByLabelText('第1车车辆信息原文识别'), {
       target: { value: '车号：沪A10001\n司机姓名：张三' },
     })
@@ -4493,7 +4658,7 @@ describe('App', () => {
     await screen.findByRole('heading', { name: '制单台' })
 
     await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
-    await userEvent.click(screen.getByRole('button', { name: '开启多行模式' }))
+    await userEvent.click(within(screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement).getByRole('button', { name: '开启多行模式' }))
     fireEvent.change(screen.getByLabelText('第2车车辆信息原文识别'), {
       target: { value: '车号：苏B20002\n司机姓名：李四' },
     })
@@ -4517,7 +4682,7 @@ describe('App', () => {
     await userEvent.click(screen.getAllByRole('button', { name: '删除车辆' })[1])
     expect(screen.getByLabelText('第4车车号')).toHaveValue('沪A50005')
 
-    await userEvent.click(screen.getByRole('button', { name: '开启多行模式' }))
+    await userEvent.click(within(screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement).getByRole('button', { name: '开启多行模式' }))
     await userEvent.click(screen.getAllByRole('button', { name: '添加货物' }).at(-1) as HTMLElement)
 
     expect(screen.getByLabelText('第4车车号')).toHaveValue('沪A50005')
@@ -4549,7 +4714,7 @@ describe('App', () => {
     await screen.findByRole('heading', { name: '制单台' })
 
     const recognitionPanel = screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement
-    await userEvent.click(screen.getByRole('button', { name: '开启多行模式' }))
+    await userEvent.click(within(screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement).getByRole('button', { name: '开启多行模式' }))
     await userEvent.click(within(recognitionPanel).getByRole('button', { name: '添加货物填写框' }))
     fireEvent.change(screen.getByLabelText('第1车车辆信息原文识别'), {
       target: {
@@ -4592,7 +4757,7 @@ describe('App', () => {
 
     fireEvent.change(screen.getByLabelText('第1车货物1送货件数'), { target: { value: '77' } })
     const cargoPanel = screen.getByRole('region', { name: '产品和运输信息' })
-    await userEvent.click(screen.getByRole('button', { name: '开启多行模式' }))
+    await userEvent.click(within(screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement).getByRole('button', { name: '开启多行模式' }))
     await userEvent.click(within(cargoPanel).getByRole('button', { name: '添加货物' }))
     fireEvent.change(screen.getByLabelText('第1车货物2原文识别'), {
       target: { value: '产品：起酥油\n装运数量：50件\n批次：ONLY-SECOND' },
@@ -4698,7 +4863,7 @@ describe('App', () => {
     fireEvent.change(screen.getByLabelText('第1车送达仓'), { target: { value: '西安二仓' } })
     fireEvent.change(screen.getByLabelText('第1车收货人'), { target: { value: '李收货' } })
     fireEvent.change(screen.getByLabelText('第1车收货电话'), { target: { value: '13800000008' } })
-    await userEvent.click(screen.getByRole('button', { name: '开启多行模式' }))
+    await userEvent.click(within(screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement).getByRole('button', { name: '开启多行模式' }))
     await userEvent.click(screen.getByRole('button', { name: '添加货物' }))
     await userEvent.click(screen.getAllByRole('button', { name: '删除货物' })[0])
 
@@ -4798,7 +4963,7 @@ describe('App', () => {
       await userEvent.type(screen.getByLabelText(label), value)
     }
 
-    await userEvent.click(screen.getByRole('button', { name: '开启多行模式' }))
+    await userEvent.click(within(screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement).getByRole('button', { name: '开启多行模式' }))
     await userEvent.click(screen.getByRole('button', { name: '添加货物' }))
     selectChoice(screen.getByLabelText('第1车货物2产品'), 'product-butter')
     await waitFor(() => {
@@ -4909,7 +5074,7 @@ describe('App', () => {
       expect(screen.getByLabelText(label)).toHaveValue(value)
     }
 
-    await userEvent.click(screen.getByRole('button', { name: '开启多行模式' }))
+    await userEvent.click(within(screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement).getByRole('button', { name: '开启多行模式' }))
     await userEvent.click(screen.getByRole('button', { name: '添加货物' }))
     selectChoice(screen.getByLabelText('第1车货物2产品'), 'product-butter')
     await waitFor(() => {

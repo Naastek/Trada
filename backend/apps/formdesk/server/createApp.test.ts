@@ -706,6 +706,87 @@ describe('createApp', () => {
     await agent.put('/api/product-preferences/' + product.id).send({ favorite: true }).expect(200)
     await agent.get('/api/bootstrap').set('If-None-Match', initial.headers.etag).expect(200)
   })
+
+  it('stores hidden master-data keys per user and restores the default-visible state', async () => {
+    const product = repository.listRecords('products')[0]!
+    const masterDataBefore = repository.listMasterData()
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
+    const admin = request.agent(app)
+    const jessie = request.agent(app)
+    await admin.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
+    await jessie.post('/api/auth/login').send({ username: 'jessie', password: initialPasswordFor('jessie') }).expect(200)
+
+    const empty = await admin.get('/api/master-data-preferences').expect(200)
+    expect(empty.body).toEqual({
+      hiddenKeys: {
+        customers: [],
+        serviceCompanies: [],
+        upstreamCompanies: [],
+        products: [],
+        contracts: [],
+        warehouses: [],
+      },
+    })
+
+    const hidden = await admin
+      .put('/api/master-data-preferences/products')
+      .send({ key: `local:${product.id}`, visible: false })
+      .expect(200)
+    expect(hidden.body.hiddenKeys.products).toEqual([`local:${product.id}`])
+    expect(repository.listMasterData()).toEqual(masterDataBefore)
+    const withFolioKey = await admin
+      .put('/api/master-data-preferences/products')
+      .send({ key: 'folio:sku-expected-id', visible: false })
+      .expect(200)
+    expect(withFolioKey.body.hiddenKeys.products).toEqual([`local:${product.id}`, 'folio:sku-expected-id'])
+    const jessiePreferences = await jessie.get('/api/master-data-preferences').expect(200)
+    expect(jessiePreferences.body.hiddenKeys.products).toEqual([])
+
+    const visibleAgain = await admin
+      .put('/api/master-data-preferences/products')
+      .send({ key: `local:${product.id}`, visible: true })
+      .expect(200)
+    expect(visibleAgain.body.hiddenKeys.products).toEqual(['folio:sku-expected-id'])
+  })
+
+  it('validates master-data preference keys and does not use them to bypass record access', async () => {
+    const customers = repository.listRecords('customers')
+    const [allowedCustomer, restrictedCustomer] = customers
+    expect(allowedCustomer).toBeDefined()
+    expect(restrictedCustomer).toBeDefined()
+    setFormDeskAuthUserId('jessie', 'auth-user-jessie')
+    repository.setUserCustomerPermissionsByAuthUserId('auth-user-jessie', [allowedCustomer!.id])
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
+    const agent = request.agent(app)
+    await agent.post('/api/auth/login').send({ username: 'jessie', password: initialPasswordFor('jessie') }).expect(200)
+
+    await agent.put('/api/master-data-preferences/customers').send({ key: `local:${restrictedCustomer!.id}`, visible: false }).expect(404)
+    await agent.put('/api/master-data-preferences/customers').send({ key: 'local:../../other-user', visible: false }).expect(400)
+    await agent.put('/api/master-data-preferences/customers').send({ key: `local:${allowedCustomer!.id}`, visible: 'false' }).expect(400)
+    await agent.put('/api/master-data-preferences/unknown').send({ key: 'folio:record', visible: false }).expect(400)
+    await request(app).get('/api/master-data-preferences').expect(401)
+  })
+
+  it('allows personal master-data preferences from the draft page when the resource page is not granted', async () => {
+    const product = repository.listRecords('products')[0]!
+    const user = repository.getUserByUsername('jessie')!
+    setFormDeskAuthUserId(user.username, 'auth-user-jessie')
+    repository.setUserPermissionOverridesByAuthUserId(
+      'auth-user-jessie',
+      { allow: [], deny: ['formdesk.page.products', 'formdesk.masterData.products.read'] },
+      { actorAuthUserId: 'auth-admin' },
+    )
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
+    const agent = request.agent(app)
+    await agent.post('/api/auth/login').send({ username: 'jessie', password: initialPasswordFor('jessie') }).expect(200)
+
+    const result = await agent
+      .put('/api/master-data-preferences/products')
+      .send({ key: `local:${product.id}`, visible: false })
+      .expect(200)
+    expect(result.body.hiddenKeys.products).toEqual([`local:${product.id}`])
+  })
+
   it('changes bootstrap ETag when startup detects externally modified bootstrap data without rewriting it', async () => {
     const sqlitePath = join(tempDir, 'test.sqlite')
     const app = await createTestApp(repository, { sessionCookieName: 'test_session' })

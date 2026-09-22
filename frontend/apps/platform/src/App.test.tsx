@@ -8,7 +8,7 @@ import { act, render as renderWithTestingLibrary, screen, waitFor, within } from
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getAppReleaseVersion, formatAppReleaseVersionLabel, formatTradaReleaseVersionLabel, TRADA_RELEASE_VERSION } from '@trada/shared/releaseVersions'
-import { TRADA_LOGIN_PATH, TRADA_PUBLIC_ROOT_PATH } from '@trada/shared/runtimeTopology'
+import { TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { Modal, useConfirmDialog } from '@trada/ui/surfaces'
 import { AppShell } from '@trada/ui/shell'
 import { ToastProvider } from '@trada/ui/toast'
@@ -1469,61 +1469,228 @@ describe('PassAuth UI', () => {
     expect(stableErrorRow).not.toHaveClass('login-error-message--empty')
   })
 
-  it('lets users choose a single login destination, with next selecting the matching app', async () => {
+  it('shows the software picker only after credentials are verified, and disables unavailable Apps', async () => {
     window.history.replaceState(null, '', '/trada/login?next=/trada/stoka/?view=inventory')
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    let authenticated = false
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       if (String(input) === '/trada/passauth/api/auth/me') {
-        return jsonResponse({ account: null })
+        return jsonResponse({ account: authenticated ? operatorAccount : null })
+      }
+
+      if (String(input) === '/trada/passauth/api/auth/login' && init?.method === 'POST') {
+        authenticated = true
+        return jsonResponse({ account: operatorAccount })
       }
 
       throw new Error(`Unexpected request: ${String(input)}`)
     })
     vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
 
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: /^登录$/i })).toBeInTheDocument()
-    const destinationGroup = screen.getByRole('radiogroup', { name: /登录后打开/i })
-    const stokaOption = within(destinationGroup).getByRole('radio', { name: /Stoka.*计划/i })
+    expect(screen.queryByRole('radiogroup', { name: /软件选择/i })).not.toBeInTheDocument()
+    await user.type(screen.getByLabelText(/^用户名$/i), 'operator')
+    await user.type(screen.getByLabelText(/^密码$/i), 'operator-password')
+    await user.click(screen.getByRole('button', { name: /^登录$/i }))
 
-    expect(stokaOption).toBeChecked()
+    expect(await screen.findByRole('heading', { name: /选择要打开的软件/i })).toBeInTheDocument()
+    expect(screen.getByText('当前账号：运营账号（operator）')).toBeInTheDocument()
+    const destinationGroup = screen.getByRole('radiogroup', { name: /软件选择/i })
+    const stokaOption = within(destinationGroup).getByRole('radio', { name: /Stoka.*未开通/i })
+
+    expect(stokaOption).toBeDisabled()
     expect(stokaOption).toHaveAttribute('value', '/trada/stoka/?view=inventory')
     expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(8)
-    expect(within(destinationGroup).queryByRole('radio', { name: /Trada 平台.*总入口/i })).not.toBeInTheDocument()
-    expect(within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })).toBeInTheDocument()
-    expect(within(destinationGroup).getByRole('radio', { name: /Stoka.*计划/i })).toBeInTheDocument()
-    expect(within(destinationGroup).getByRole('radio', { name: /Seal.*用印/i })).toBeInTheDocument()
-    expect(within(destinationGroup).getByRole('radio', { name: /Expenses.*报销/i })).toBeInTheDocument()
-    expect(within(destinationGroup).getByRole('radio', { name: /管理会计/i })).toBeInTheDocument()
-    expect(within(destinationGroup).getByRole('radio', { name: /Calculator.*盈利测算/i })).toBeInTheDocument()
-    expect(within(destinationGroup).getByRole('radio', { name: /Folio.*资料中心/i })).toBeInTheDocument()
-    expect(within(destinationGroup).getByRole('radio', { name: /PassAuth.*账号/i })).toBeInTheDocument()
-    expect(within(destinationGroup).queryByText(/默认优先回到登录前页面/i)).not.toBeInTheDocument()
+    expect(within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })).toBeChecked()
+    expect(within(destinationGroup).getByRole('radio', { name: /Seal.*未开通/i })).toBeDisabled()
+    expect(within(destinationGroup).getByRole('radio', { name: /Expenses.*报销/i })).toBeEnabled()
+    expect(within(destinationGroup).getByRole('radio', { name: /Richer.*未开通/i })).toBeDisabled()
+    expect(within(destinationGroup).getByRole('radio', { name: /Calculator.*未开通/i })).toBeDisabled()
+    expect(within(destinationGroup).getByRole('radio', { name: /Folio.*未开通/i })).toBeDisabled()
+    expect(within(destinationGroup).getByRole('radio', { name: /PassAuth.*账号/i })).toBeEnabled()
   })
 
-  it('defaults to FormDesk when there is no next path', async () => {
+  it('lets platform administrators choose every App regardless of individual grant rows', async () => {
     window.history.replaceState(null, '', TRADA_LOGIN_PATH)
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    let authenticated = false
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       if (String(input) === '/trada/passauth/api/auth/me') {
-        return jsonResponse({ account: null })
+        return jsonResponse({ account: authenticated ? adminAccount : null })
+      }
+
+      if (String(input) === '/trada/passauth/api/auth/login' && init?.method === 'POST') {
+        authenticated = true
+        return jsonResponse({ account: adminAccount })
       }
 
       throw new Error(`Unexpected request: ${String(input)}`)
     })
     vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
 
     render(<App />)
+    await screen.findByRole('heading', { name: /^登录$/i })
+    await user.type(screen.getByLabelText(/^用户名$/i), 'admin')
+    await user.type(screen.getByLabelText(/^密码$/i), 'admin-password')
+    await user.click(screen.getByRole('button', { name: /^登录$/i }))
 
-    const destinationGroup = await screen.findByRole('radiogroup', { name: /登录后打开/i })
+    const destinationGroup = await screen.findByRole('radiogroup', { name: /软件选择/i })
 
     expect(within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })).toBeChecked()
     expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(8)
-    expect(within(destinationGroup).getByRole('radio', { name: /Expenses.*报销/i })).toBeInTheDocument()
-    expect(within(destinationGroup).getByRole('radio', { name: /管理会计/i })).toBeInTheDocument()
-    expect(within(destinationGroup).getByRole('radio', { name: /Folio.*资料中心/i })).toBeInTheDocument()
+    expect(within(destinationGroup).getAllByRole('radio').filter((radio) => radio.hasAttribute('disabled'))).toHaveLength(0)
   })
 
-  it('shows the Trada platform version on login above the software destination picker', async () => {
+  it('opens a reloadable software picker after credential verification from a non-login route', async () => {
+    window.history.replaceState(null, '', '/trada/passauth/?view=account#security')
+    let authenticated = false
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url === '/trada/passauth/api/auth/me') return jsonResponse({ account: authenticated ? operatorAccount : null })
+      if (url === '/trada/passauth/api/auth/login' && init?.method === 'POST') {
+        authenticated = true
+        return jsonResponse({ account: operatorAccount })
+      }
+
+      throw new Error(`Unexpected request: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+
+    const mounted = render(<App />)
+    await screen.findByRole('heading', { name: /^登录$/i })
+    await user.type(screen.getByLabelText(/^用户名$/i), 'operator')
+    await user.type(screen.getByLabelText(/^密码$/i), 'operator-password')
+    await user.click(screen.getByRole('button', { name: /^登录$/i }))
+
+    const destinationGroup = await screen.findByRole('radiogroup', { name: /软件选择/i })
+    expect(screen.queryByRole('heading', { name: /我的账号/i })).not.toBeInTheDocument()
+    expect(window.location.pathname).toBe(TRADA_LOGIN_PATH)
+    expect(window.location.hash).toBe('#security')
+    expect(new URLSearchParams(window.location.search).get('view')).toBe('account')
+    expect(safeNextPath(new URLSearchParams(window.location.search).get('next'))).toBe('/trada/passauth/?view=account#security')
+    expect(within(destinationGroup).getByRole('radio', { name: /PassAuth.*账号/i })).toBeChecked()
+
+    mounted.unmount()
+    render(<App />)
+
+    const restoredDestinationGroup = await screen.findByRole('radiogroup', { name: /软件选择/i })
+    expect(within(restoredDestinationGroup).getByRole('radio', { name: /PassAuth.*账号/i })).toBeChecked()
+  })
+
+  it('keeps PassAuth available to a zero-grant account and lets it switch accounts safely', async () => {
+    window.history.replaceState(null, '', TRADA_LOGIN_PATH)
+    const zeroGrantAccount = {
+      ...operatorAccount,
+      grants: operatorAccount.grants.map((grant) => ({ ...grant, enabled: false })),
+    }
+    let authenticated = false
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+
+      if (url === '/trada/passauth/api/auth/me') return jsonResponse({ account: authenticated ? zeroGrantAccount : null })
+      if (url === '/trada/passauth/api/auth/login' && init?.method === 'POST') {
+        authenticated = true
+        return jsonResponse({ account: zeroGrantAccount })
+      }
+      if (url === '/trada/passauth/api/auth/logout' && init?.method === 'POST') {
+        authenticated = false
+        return jsonResponse({ ok: true })
+      }
+
+      throw new Error(`Unexpected request: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+
+    render(<App />)
+    await screen.findByRole('heading', { name: /^登录$/i })
+    await user.type(screen.getByLabelText(/^用户名$/i), 'operator')
+    await user.type(screen.getByLabelText(/^密码$/i), 'operator-password')
+    await user.click(screen.getByRole('button', { name: /^登录$/i }))
+
+    const destinationGroup = await screen.findByRole('radiogroup', { name: /软件选择/i })
+    expect(within(destinationGroup).getAllByRole('radio').filter((radio) => radio.hasAttribute('disabled'))).toHaveLength(7)
+    expect(within(destinationGroup).getByRole('radio', { name: /PassAuth.*账号/i })).toBeEnabled()
+
+    await user.click(screen.getByRole('button', { name: /切换账号/i }))
+
+    expect(await screen.findByRole('heading', { name: /^登录$/i })).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledWith('/trada/passauth/api/auth/logout', expect.objectContaining({ method: 'POST' }))
+  })
+
+  it('rechecks the session and grant before opening a selected App', async () => {
+    window.history.replaceState(null, '', TRADA_LOGIN_PATH)
+    let authenticated = false
+    let formDeskEnabled = true
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      const account = {
+        ...operatorAccount,
+        grants: operatorAccount.grants.map((grant) => (
+          grant.moduleKey === 'formdesk' ? { ...grant, enabled: formDeskEnabled } : grant
+        )),
+      }
+
+      if (url === '/trada/passauth/api/auth/me') return jsonResponse({ account: authenticated ? account : null })
+      if (url === '/trada/passauth/api/auth/login' && init?.method === 'POST') {
+        authenticated = true
+        return jsonResponse({ account })
+      }
+
+      throw new Error(`Unexpected request: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+
+    render(<App />)
+    await screen.findByRole('heading', { name: /^登录$/i })
+    await user.type(screen.getByLabelText(/^用户名$/i), 'operator')
+    await user.type(screen.getByLabelText(/^密码$/i), 'operator-password')
+    await user.click(screen.getByRole('button', { name: /^登录$/i }))
+    await screen.findByRole('radiogroup', { name: /软件选择/i })
+
+    formDeskEnabled = false
+    await user.click(screen.getByRole('button', { name: /打开软件/i }))
+
+    expect(await screen.findByText('该软件尚未开通，请选择已开通的软件')).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /FormDesk.*未开通/i })).toBeDisabled()
+  })
+
+  it('requires a fresh choice when the verified session changes to another account', async () => {
+    window.history.replaceState(null, '', TRADA_LOGIN_PATH)
+    let authenticated = false
+    let currentAccount = operatorAccount
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url === '/trada/passauth/api/auth/me') return jsonResponse({ account: authenticated ? currentAccount : null })
+      if (url === '/trada/passauth/api/auth/login' && init?.method === 'POST') {
+        authenticated = true
+        return jsonResponse({ account: operatorAccount })
+      }
+
+      throw new Error(`Unexpected request: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+
+    render(<App />)
+    await screen.findByRole('heading', { name: /^登录$/i })
+    await user.type(screen.getByLabelText(/^用户名$/i), 'operator')
+    await user.type(screen.getByLabelText(/^密码$/i), 'operator-password')
+    await user.click(screen.getByRole('button', { name: /^登录$/i }))
+    await screen.findByRole('radiogroup', { name: /软件选择/i })
+
+    currentAccount = adminAccount
+    await user.click(screen.getByRole('button', { name: /打开软件/i }))
+
+    expect(await screen.findByText('登录身份已变更，请重新选择软件')).toBeInTheDocument()
+    expect(screen.getByText('当前账号：管理员（admin）')).toBeInTheDocument()
+  })
+
+  it('shows the Trada platform version with the credential form', async () => {
     window.history.replaceState(null, '', TRADA_LOGIN_PATH)
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       if (String(input) === '/trada/passauth/api/auth/me') {
@@ -1537,61 +1704,13 @@ describe('PassAuth UI', () => {
 
     expect(await screen.findByRole('heading', { name: /^登录$/i })).toBeInTheDocument()
     const version = screen.getByLabelText(`Trada 版本 ${formatAppReleaseVersionLabel(TRADA_RELEASE_VERSION)}`)
-    const destinationGroup = screen.getByRole('radiogroup', { name: /登录后打开/i })
 
     expect(version).toHaveTextContent(formatTradaReleaseVersionLabel())
-    expect(version.compareDocumentPosition(destinationGroup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeGreaterThan(0)
+    expect(screen.queryByRole('radiogroup', { name: /软件选择/i })).not.toBeInTheDocument()
     expect(screen.queryByLabelText(`版本 ${formatAppReleaseVersionLabel(getAppReleaseVersion('passauth'))}`)).not.toBeInTheDocument()
     expect(loginSource).toContain('TRADA_RELEASE_VERSION')
     expect(loginSource).toContain('formatTradaReleaseVersionLabel')
     expect(loginSource).not.toContain('getAppReleaseVersion')
-  })
-
-  it('keeps every App available when the login entry comes from PassAuth', async () => {
-    window.history.replaceState(null, '', '/trada/login?next=/trada/passauth/')
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input) === '/trada/passauth/api/auth/me') {
-        return jsonResponse({ account: null })
-      }
-
-      throw new Error(`Unexpected request: ${String(input)}`)
-    })
-    vi.stubGlobal('fetch', fetchMock)
-
-    render(<App />)
-
-    const destinationGroup = await screen.findByRole('radiogroup', { name: /登录后打开/i })
-
-    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(8)
-    expect(within(destinationGroup).getByRole('radio', { name: /PassAuth.*账号/i })).toBeChecked()
-    expect(within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })).toBeInTheDocument()
-    expect(within(destinationGroup).getByRole('radio', { name: /Stoka.*计划/i })).toBeInTheDocument()
-    expect(within(destinationGroup).getByRole('radio', { name: /Seal.*用印/i })).toBeInTheDocument()
-    expect(within(destinationGroup).getByRole('radio', { name: /Expenses.*报销/i })).toBeInTheDocument()
-    expect(within(destinationGroup).getByRole('radio', { name: /Richer.*管理会计/i })).toBeInTheDocument()
-    expect(within(destinationGroup).getByRole('radio', { name: /Calculator.*盈利测算/i })).toBeInTheDocument()
-    expect(within(destinationGroup).getByRole('radio', { name: /Folio.*资料中心/i })).toBeInTheDocument()
-  })
-
-  it('uses the matching software shortcut directly instead of a duplicate return option', async () => {
-    window.history.replaceState(null, '', '/trada/login?next=/trada/stoka/')
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input) === '/trada/passauth/api/auth/me') {
-        return jsonResponse({ account: null })
-      }
-
-      throw new Error(`Unexpected request: ${String(input)}`)
-    })
-    vi.stubGlobal('fetch', fetchMock)
-
-    render(<App />)
-
-    const destinationGroup = await screen.findByRole('radiogroup', { name: /登录后打开/i })
-
-    expect(within(destinationGroup).getAllByRole('radio', { checked: true })).toHaveLength(1)
-    expect(within(destinationGroup).queryByRole('radio', { name: /回到登录前页面.*Stoka/i })).not.toBeInTheDocument()
-    expect(within(destinationGroup).getByRole('radio', { name: /Stoka.*计划/i })).toBeChecked()
-    expect(within(destinationGroup).getByRole('radio', { name: /PassAuth.*账号/i })).toBeInTheDocument()
   })
 
   it('admin can inspect another account permission debug view without impersonating it', async () => {
@@ -1770,6 +1889,53 @@ describe('PassAuth UI', () => {
     expect(screen.queryByRole('heading', { name: /我的账号/i })).not.toBeInTheDocument()
   })
 
+  it('returns to the software picker after a required password change and re-login', async () => {
+    window.history.replaceState(null, '', '/trada/passauth/')
+    const temporaryAccount = {
+      ...operatorAccount,
+      mustChangePassword: true,
+    }
+    const readyAccount = {
+      ...temporaryAccount,
+      mustChangePassword: false,
+    }
+    let passwordChanged = false
+    let authenticated = false
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+
+      if (url === '/trada/passauth/api/auth/me') {
+        return jsonResponse({ account: authenticated ? readyAccount : passwordChanged ? readyAccount : temporaryAccount })
+      }
+      if (url === '/trada/passauth/api/auth/password' && init?.method === 'POST') {
+        passwordChanged = true
+        return jsonResponse({ ok: true })
+      }
+      if (url === '/trada/passauth/api/auth/login' && init?.method === 'POST') {
+        authenticated = true
+        return jsonResponse({ account: readyAccount })
+      }
+
+      throw new Error(`Unexpected request: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: /请先修改临时密码/i })).toBeInTheDocument()
+    await user.type(screen.getByLabelText('当前密码'), 'temporary-password')
+    await user.type(screen.getByLabelText('新密码'), 'NewPassword123')
+    await user.click(screen.getByRole('button', { name: '修改密码' }))
+
+    expect(await screen.findByRole('heading', { name: /^登录$/i })).toBeInTheDocument()
+    await user.type(screen.getByLabelText(/^用户名$/i), 'operator')
+    await user.type(screen.getByLabelText(/^密码$/i), 'NewPassword123')
+    await user.click(screen.getByRole('button', { name: /^登录$/i }))
+
+    expect(await screen.findByRole('radiogroup', { name: /软件选择/i })).toBeInTheDocument()
+  })
+
   it('submits browser-autofilled login fields that did not trigger React change events', async () => {
     window.history.replaceState(null, '', '/trada/login?next=/trada/passauth/')
     let isAuthenticated = false
@@ -1803,9 +1969,11 @@ describe('PassAuth UI', () => {
 
     const loginButton = screen.getByRole('button', { name: /^登录$/i })
     expect(loginButton).toBeEnabled()
-    const destinationGroup = screen.getByRole('radiogroup', { name: /登录后打开/i })
-    expect(within(destinationGroup).getByRole('radio', { name: /PassAuth.*账号/i })).toBeChecked()
     await user.click(loginButton)
+
+    const destinationGroup = await screen.findByRole('radiogroup', { name: /软件选择/i })
+    expect(within(destinationGroup).getByRole('radio', { name: /PassAuth.*账号/i })).toBeChecked()
+    await user.click(screen.getByRole('button', { name: /打开软件/i }))
 
     expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledWith(
@@ -1862,7 +2030,7 @@ describe('PassAuth UI', () => {
     expect(safeNextPath('/api/auth/logout')).toBeNull()
   })
 
-  it('existing authenticated sessions follow the login next target without an intermediate launcher', async () => {
+  it('restores the software picker for an existing session on the login route', async () => {
     window.history.replaceState(null, '', '/trada/login?next=/trada/stoka/')
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       if (String(input) === '/trada/passauth/api/auth/me') {
@@ -1878,14 +2046,13 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/trada/passauth/api/auth/me', expect.anything()))
-    expect(screen.queryByRole('heading', { name: /正在打开 Stoka/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /打开 Stoka/i })).not.toBeInTheDocument()
+    const destinationGroup = await screen.findByRole('radiogroup', { name: /软件选择/i })
+    expect(within(destinationGroup).getByRole('radio', { name: /Stoka.*计划/i })).toBeChecked()
     expect(fetchMock).not.toHaveBeenCalledWith('/api/passauth/accounts', expect.anything())
   })
 
-  it('existing authenticated sessions stay on the PassAuth software selector when next is the Trada root', async () => {
-    const user = userEvent.setup()
-    window.history.replaceState(null, '', `${TRADA_LOGIN_PATH}?next=${TRADA_PUBLIC_ROOT_PATH}/`)
+  it('does not auto-open an unavailable requested deep link for an existing session', async () => {
+    window.history.replaceState(null, '', `${TRADA_LOGIN_PATH}?next=/trada/richer/?view=contracts`)
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       if (String(input) === '/trada/passauth/api/auth/me') {
         return jsonResponse({
@@ -1900,14 +2067,9 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/trada/passauth/api/auth/me', expect.anything()))
-    expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '切换软件' }))
-    const switchMenu = await screen.findByRole('menu', { name: '切换软件' })
-    expect(within(switchMenu).getByRole('menuitem', { name: /FormDesk 制单/i })).toHaveAttribute('href', '/trada/formdesk/')
-    expect(within(switchMenu).getByRole('menuitem', { name: /Stoka 计划/i })).toHaveAttribute('href', '/trada/stoka/')
-    expect(within(switchMenu).getByRole('menuitem', { name: /PassAuth 账号/i })).toHaveAttribute('aria-current', 'page')
-    expect(screen.queryByRole('heading', { name: /正在打开 Trada/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /打开 Trada/i })).not.toBeInTheDocument()
+    const destinationGroup = await screen.findByRole('radiogroup', { name: /软件选择/i })
+    expect(within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })).toBeChecked()
+    expect(within(destinationGroup).getByRole('radio', { name: /Richer.*未开通/i })).toBeDisabled()
   })
 
   it('admin can enable App access directly from the account list', async () => {

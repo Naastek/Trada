@@ -1,5 +1,5 @@
 import { FormEvent, useState } from 'react'
-import { LogIn } from 'lucide-react'
+import { ArrowRight, LogIn, LogOut } from 'lucide-react'
 import {
   formatAppReleaseVersionLabel,
   formatTradaReleaseVersionLabel,
@@ -7,28 +7,40 @@ import {
 } from '@trada/shared/releaseVersions'
 import { Button } from '@trada/ui/controls'
 
-import { getCurrentAccount, login, type CurrentAccount } from '../api'
+import { getCurrentAccount, login, logout, SESSION_EXPIRED_EVENT, type CurrentAccount } from '../api'
+import { notifySessionRevoked } from '@trada/ui/sessionGuard'
 import {
-  DEFAULT_LOGIN_DESTINATION_PATH,
   isPassAuthNextPath,
-  loginDefaultDestinationPath,
+  loginDefaultAvailableDestinationPath,
+  loginDestinationIsAvailable,
   loginDestinationsForNextPath,
   loginDestinationLaunchUrl,
+  loginPickerUrlForLocation,
   safeNextPath,
 } from './loginNextPath'
 
 interface LoginProps {
+  initialAccount?: CurrentAccount | null
   onAuthenticated: (account: CurrentAccount) => void
+  onCredentialsVerified: (account: CurrentAccount) => void
+  onSessionCleared: () => void
+  onSessionUpdated: (account: CurrentAccount) => void
 }
 
-export function Login({ onAuthenticated }: LoginProps) {
+function accountLabel(account: CurrentAccount) {
+  const displayName = account.displayName.trim()
+  return displayName && displayName !== account.username ? `${displayName}（${account.username}）` : account.username
+}
+
+export function Login({ initialAccount = null, onAuthenticated, onCredentialsVerified, onSessionCleared, onSessionUpdated }: LoginProps) {
   const requestedNextPath = safeNextPath(new URLSearchParams(window.location.search).get('next'))
   const destinationOptions = loginDestinationsForNextPath(requestedNextPath)
-  const initialDestination = loginDefaultDestinationPath(requestedNextPath)
   const [error, setError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [selectedDestination, setSelectedDestination] = useState(initialDestination)
-  const showDestinationSelector = destinationOptions.some((destination) => destination.path === selectedDestination)
+  const [authenticatedAccount, setAuthenticatedAccount] = useState<CurrentAccount | null>(initialAccount)
+  const [selectedDestination, setSelectedDestination] = useState(() => (
+    initialAccount ? loginDefaultAvailableDestinationPath(initialAccount, requestedNextPath) : ''
+  ))
   const errorMessageClassName = error
     ? 'error-message login-error-message'
     : 'error-message login-error-message login-error-message--empty'
@@ -55,14 +67,17 @@ export function Login({ onAuthenticated }: LoginProps) {
         throw new Error('登录会话未创建')
       }
 
-      const nextPath = safeNextPath(String(formData.get('destination') ?? '')) ?? DEFAULT_LOGIN_DESTINATION_PATH
-
-      if (response.account.mustChangePassword || isPassAuthNextPath(nextPath)) {
+      if (response.account.mustChangePassword) {
         onAuthenticated(response.account)
         return
       }
 
-      window.location.assign(loginDestinationLaunchUrl(nextPath))
+      const pickerUrl = loginPickerUrlForLocation(window.location)
+      window.history.replaceState(null, '', pickerUrl)
+      const pickerNextPath = safeNextPath(new URLSearchParams(window.location.search).get('next'))
+      setAuthenticatedAccount(response.account)
+      setSelectedDestination(loginDefaultAvailableDestinationPath(response.account, pickerNextPath))
+      onCredentialsVerified(response.account)
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : '登录失败')
     } finally {
@@ -70,9 +85,128 @@ export function Login({ onAuthenticated }: LoginProps) {
     }
   }
 
+  async function openDestination() {
+    if (!authenticatedAccount || !selectedDestination) return
+
+    setError('')
+    setIsSubmitting(true)
+
+    try {
+      const response = await getCurrentAccount()
+
+      if (!response.account) {
+        setAuthenticatedAccount(null)
+        setSelectedDestination('')
+        setError('登录状态已失效，请重新登录')
+        onSessionCleared()
+        window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+        return
+      }
+
+      if (response.account.mustChangePassword) {
+        onAuthenticated(response.account)
+        return
+      }
+
+      if (response.account.id !== authenticatedAccount.id) {
+        setAuthenticatedAccount(response.account)
+        setSelectedDestination(loginDefaultAvailableDestinationPath(response.account, requestedNextPath))
+        setError('登录身份已变更，请重新选择软件')
+        onSessionUpdated(response.account)
+        return
+      }
+
+      if (!loginDestinationIsAvailable(response.account, selectedDestination)) {
+        setAuthenticatedAccount(response.account)
+        setSelectedDestination(loginDefaultAvailableDestinationPath(response.account, requestedNextPath))
+        setError('该软件尚未开通，请选择已开通的软件')
+        onSessionUpdated(response.account)
+        return
+      }
+
+      if (isPassAuthNextPath(selectedDestination)) {
+        window.history.replaceState(null, '', selectedDestination)
+        onAuthenticated(response.account)
+        return
+      }
+
+      window.location.assign(loginDestinationLaunchUrl(selectedDestination))
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : '无法确认登录状态')
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  async function switchAccount() {
+    setError('')
+    setIsSubmitting(true)
+
+    try {
+      await logout()
+      notifySessionRevoked()
+      setAuthenticatedAccount(null)
+      setSelectedDestination('')
+      onSessionCleared()
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : '退出失败，请重试')
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  if (authenticatedAccount) {
+    return (
+      <main className="login-shell">
+        <section aria-labelledby="software-picker-title" className="login-panel login-panel--with-destinations">
+          <p className="eyebrow">TRADA</p>
+          <h1 id="software-picker-title">选择要打开的软件</h1>
+          <p className="login-selector-account">当前账号：{accountLabel(authenticatedAccount)}</p>
+          <fieldset className="login-destination-group" disabled={isSubmitting}>
+            <legend>软件选择</legend>
+            <div className="login-destination-grid" role="radiogroup" aria-label="软件选择">
+              {destinationOptions.map((destination) => {
+                const enabled = loginDestinationIsAvailable(authenticatedAccount, destination.path)
+
+                return (
+                  <label
+                    className={`login-destination-option ${enabled ? '' : 'login-destination-option--disabled'}`}
+                    key={destination.id}
+                  >
+                    <input
+                      checked={selectedDestination === destination.path}
+                      disabled={!enabled}
+                      name="destination"
+                      type="radio"
+                      value={destination.path}
+                      onChange={(event) => setSelectedDestination(event.currentTarget.value)}
+                    />
+                    <span>
+                      <strong>{destination.label}</strong>
+                      <small>{enabled ? destination.description : '未开通'}</small>
+                    </span>
+                  </label>
+                )
+              })}
+            </div>
+          </fieldset>
+          <p aria-live="polite" className={errorMessageClassName}>{error}</p>
+          <div className="login-selector-actions">
+            <Button disabled={isSubmitting || !selectedDestination} icon={<ArrowRight aria-hidden="true" size={16} />} type="button" variant="primary" onClick={() => void openDestination()}>
+              <span>{isSubmitting ? '正在确认' : '打开软件'}</span>
+            </Button>
+            <Button disabled={isSubmitting} icon={<LogOut aria-hidden="true" size={16} />} type="button" onClick={() => void switchAccount()}>
+              <span>切换账号</span>
+            </Button>
+          </div>
+        </section>
+      </main>
+    )
+  }
+
   return (
     <main className="login-shell">
-      <form className="login-panel login-panel--with-destinations" onSubmit={(event) => void submit(event)}>
+      <form className="login-panel" onSubmit={(event) => void submit(event)}>
         <p className="eyebrow">TRADA</p>
         <h1>登录</h1>
         <label>
@@ -93,30 +227,6 @@ export function Login({ onAuthenticated }: LoginProps) {
         >
           {formatTradaReleaseVersionLabel()}
         </p>
-        {showDestinationSelector ? (
-          <fieldset className="login-destination-group" role="radiogroup">
-            <legend>登录后打开</legend>
-            <div className="login-destination-grid" aria-label="软件选择">
-              {destinationOptions.map((destination) => (
-                <label className="login-destination-option" key={destination.id}>
-                  <input
-                    checked={selectedDestination === destination.path}
-                    name="destination"
-                    type="radio"
-                    value={destination.path}
-                    onChange={(event) => setSelectedDestination(event.currentTarget.value)}
-                  />
-                  <span>
-                    <strong>{destination.label}</strong>
-                    <small>{destination.description}</small>
-                  </span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
-        ) : (
-          <input name="destination" type="hidden" value={selectedDestination} />
-        )}
         <p
           aria-live="polite"
           className={errorMessageClassName}

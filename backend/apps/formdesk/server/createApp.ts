@@ -225,6 +225,24 @@ function favoriteValue(value: unknown): boolean {
   return value
 }
 
+function masterDataPreferenceKeyValue(value: unknown): { key: string; kind: 'local' | 'folio'; recordId: string } {
+  if (typeof value !== 'string' || value.length > 246) {
+    throw new HttpError(400, '资料显示偏好无效')
+  }
+  const match = /^(local|folio):([A-Za-z0-9][A-Za-z0-9._-]{0,239})$/.exec(value)
+  if (!match) {
+    throw new HttpError(400, '资料显示偏好无效')
+  }
+  return { key: value, kind: match[1] as 'local' | 'folio', recordId: match[2] }
+}
+
+function masterDataPreferenceVisibleValue(value: unknown): boolean {
+  if (typeof value !== 'boolean') {
+    throw new HttpError(400, '资料显示偏好无效')
+  }
+  return value
+}
+
 function buildBootstrapForUsers(
   repository: Repository,
   authenticatedUser: UserRecord,
@@ -348,6 +366,28 @@ const masterDataPermissionKeys: Record<
     read: 'formdesk.masterData.warehouses.read',
     write: 'formdesk.masterData.warehouses.write',
   },
+}
+
+const masterDataPreferenceResources = Object.keys(masterDataPermissionKeys) as MasterDataResourceName[]
+
+function requireMasterDataPreferenceAccess(
+  repository: Repository,
+  request: AuthenticatedRequest,
+  resource?: MasterDataResourceName,
+): UserRecord {
+  const user = effectiveUser(request)
+  const options = permissionOptions(request)
+  const hasPermission = (key: FormDeskPermissionKey) => repository.hasUserPermission(user.id, key, options)
+  const canUseDraft = hasPermission('formdesk.page.draft')
+  const canReadResource = (candidate: MasterDataResourceName) => {
+    const keys = masterDataPermissionKeys[candidate]
+    return hasPermission(keys.page) && hasPermission(keys.read)
+  }
+
+  if (canUseDraft || (resource ? canReadResource(resource) : masterDataPreferenceResources.some(canReadResource))) {
+    return user
+  }
+  throw new HttpError(403, '无权设置资料显示偏好')
 }
 
 function sideFromParam(value: string): ExportDocumentSide {
@@ -757,6 +797,27 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       throw new HttpError(404, '产品不存在')
     }
     response.json({ favoriteProductIds: repository.setUserFavoriteProduct(user.id, productId, favoriteValue(payload.favorite)) })
+  })
+
+  app.get('/api/master-data-preferences', (request, response) => {
+    const user = requireMasterDataPreferenceAccess(repository, request as AuthenticatedRequest)
+    response.json({ hiddenKeys: repository.listUserMasterDataPreferenceHiddenKeys(user.id) })
+  })
+
+  app.put('/api/master-data-preferences/:resource', (request, response) => {
+    const resource = extractResource(request.params.resource)
+    const authRequest = request as AuthenticatedRequest
+    const user = requireMasterDataPreferenceAccess(repository, authRequest, resource)
+    const payload = isPlainObject(request.body) ? request.body : {}
+    if (Object.keys(payload).some((key) => key !== 'key' && key !== 'visible')) {
+      throw new HttpError(400, '资料显示偏好无效')
+    }
+    const preference = masterDataPreferenceKeyValue(payload.key)
+    const visible = masterDataPreferenceVisibleValue(payload.visible)
+    if (preference.kind === 'local' && !repository.listRecords(resource, repositoryUserForRequest(user)).some((record) => record.id === preference.recordId)) {
+      throw new HttpError(404, '资料不存在或无权访问')
+    }
+    response.json({ hiddenKeys: repository.setUserMasterDataPreferenceVisibility(user.id, resource, preference.key, visible) })
   })
 
   app.put('/api/customer-settings/:id', (request, response) => {

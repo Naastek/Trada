@@ -61,6 +61,13 @@ test('shared app switch links keep readable accessible names', async () => {
   assert.match(source, /aria-label=\{`\$\{option\.label\} \$\{option\.description\}`\}/)
 })
 
+test('shared app switch menu keeps compact desktop rows and touch-sized coarse-pointer targets', async () => {
+  const shellStyles = stripComments(await readFile(new URL('../src/styles/shell.css', import.meta.url), 'utf8'))
+
+  assert.match(shellStyles, /@media \(min-width: 1024px\) and \(pointer: fine\)\s*\{[\s\S]*?\.sidebar-app-switch__menu \.sidebar-app-switch__option\[role='menuitem'\]\s*\{\s*min-height:\s*28px;/)
+  assert.match(shellStyles, /@media \(pointer: coarse\)\s*\{[\s\S]*?\.sidebar-app-switch__menu \.sidebar-app-switch__option\[role='menuitem'\]\s*\{\s*min-height:\s*44px;/)
+})
+
 test('shared shell nav items expose one active indicator for every app shell', async () => {
   const shellStyles = await readFile(new URL('../src/styles/shell.css', import.meta.url), 'utf8')
 

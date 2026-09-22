@@ -167,6 +167,27 @@ label {
   background: #ffffff;
 }
 
+.login-destination-option--disabled {
+  cursor: not-allowed;
+  border-color: #e0e4e1;
+  background: #f5f6f5;
+  color: #9aa39e;
+}
+
+.login-destination-option--disabled::before {
+  border-color: #c9cfcb;
+}
+
+.login-destination-option--disabled:hover {
+  border-color: #e0e4e1;
+  background: #f5f6f5;
+}
+
+.login-destination-option--disabled strong,
+.login-destination-option--disabled small {
+  color: #9aa39e;
+}
+
 .login-destination-option:has(input:checked) {
   border-color: rgba(28, 74, 63, 0.38);
   background: var(--color-brand-soft);
@@ -271,6 +292,19 @@ label {
 
 .login-panel.login-panel--with-destinations {
   width: min(680px, calc(100vw - 32px));
+}
+
+.login-selector-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.login-selector-account {
+  margin: -4px 0 0;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 650;
 }
 
 .login-version {

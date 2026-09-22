@@ -46,6 +46,26 @@ function assertResource(resource: string): MasterDataResourceName {
   throw new HttpError(400, '不支持的资料类型')
 }
 
+const masterDataPreferenceResources = [
+  'customers',
+  'serviceCompanies',
+  'upstreamCompanies',
+  'products',
+  'contracts',
+  'warehouses',
+] as const satisfies readonly MasterDataResourceName[]
+
+function emptyMasterDataPreferenceHiddenKeys(): Record<MasterDataResourceName, string[]> {
+  return {
+    customers: [],
+    serviceCompanies: [],
+    upstreamCompanies: [],
+    products: [],
+    contracts: [],
+    warehouses: [],
+  }
+}
+
 function tableForResource(resource: MasterDataResourceName): string {
   switch (resource) {
     case 'customers':
@@ -1326,6 +1346,65 @@ setUserFavoriteProduct(userId: string, productId: string, favorite: boolean): st
 
     this.bumpDataVersion()
     return this.listFavoriteProductIdsForUser(user.id)
+  }
+
+listUserMasterDataPreferenceHiddenKeys(userId: string): Record<MasterDataResourceName, string[]> {
+    if (!this.getUserById(userId)) {
+      throw new HttpError(404, '账号不存在')
+    }
+
+    const hidden = emptyMasterDataPreferenceHiddenKeys()
+    const rows = this.db.prepare(
+      `select resource_type as resource, record_key as key
+       from user_master_data_preferences
+       where user_id = ?
+       order by resource_type asc, updated_at asc, record_key asc`,
+    ).all(userId) as Array<{ resource: string; key: string }>
+
+    rows.forEach((row) => {
+      if (masterDataPreferenceResources.includes(row.resource as MasterDataResourceName)) {
+        hidden[row.resource as MasterDataResourceName].push(row.key)
+      }
+    })
+    return hidden
+  }
+
+setUserMasterDataPreferenceVisibility(
+    userId: string,
+    resource: MasterDataResourceName,
+    key: string,
+    visible: boolean,
+  ): Record<MasterDataResourceName, string[]> {
+    if (!this.getUserById(userId)) {
+      throw new HttpError(404, '账号不存在')
+    }
+    if (!masterDataPreferenceResources.includes(resource)) {
+      throw new HttpError(400, '不支持的资料类型')
+    }
+
+    this.db.exec('begin immediate')
+    try {
+      if (visible) {
+        this.db.prepare(
+          `delete from user_master_data_preferences
+           where user_id = ? and resource_type = ? and record_key = ?`,
+        ).run(userId, resource, key)
+      } else {
+        const timestamp = nowIso()
+        this.db.prepare(
+          `insert into user_master_data_preferences(user_id, resource_type, record_key, created_at, updated_at)
+           values(?, ?, ?, ?, ?)
+           on conflict(user_id, resource_type, record_key) do update set updated_at = excluded.updated_at`,
+        ).run(userId, resource, key, timestamp, timestamp)
+      }
+      this.db.exec('commit')
+    } catch (error) {
+      this.db.exec('rollback')
+      throw error
+    }
+
+    this.bumpDataVersion()
+    return this.listUserMasterDataPreferenceHiddenKeys(userId)
   }
 
 updateCustomerSettings(id: string, input: CustomerSettingsInput, user?: UserRecord): CustomerRecord {

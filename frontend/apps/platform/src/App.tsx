@@ -28,7 +28,7 @@ import { ChangeOwnPasswordPanel } from './components/ChangeOwnPasswordPanel'
 import { IdManager } from './routes/IdManager'
 import { Login } from './routes/Login'
 import { PermissionDebug } from './routes/PermissionDebug'
-import { isTradaRootNextPath, loginDestinationLaunchUrl, safeNextPath } from './routes/loginNextPath'
+import { isPassAuthNextPath, isTradaRootNextPath, loginDestinationIsAvailable, loginDestinationLaunchUrl, safeNextPath } from './routes/loginNextPath'
 
 type PassAuthView = 'account' | 'permissions' | 'permission-debug'
 const PASSAUTH_VIEWS: PassAuthView[] = ['account', 'permissions', 'permission-debug']
@@ -410,6 +410,7 @@ export function App() {
   const [logoutError, setLogoutError] = useState('')
   const logoutInFlightRef = useRef(false)
   const nextPath = safeNextPath(new URLSearchParams(window.location.search).get('next'))
+  const [isLoginFlow, setIsLoginFlow] = useState(() => window.location.pathname === TRADA_LOGIN_PATH)
   const sessionExpired = useIdleSessionGuard({
     enabled: Boolean(account) && !loggingOut,
     keepAlive: async () => {
@@ -430,7 +431,15 @@ export function App() {
       try {
         const response = await getCurrentAccount()
 
-        if (response.account && !response.account.mustChangePassword && nextPath && !isTradaRootNextPath(nextPath)) {
+        if (
+          response.account &&
+          !response.account.mustChangePassword &&
+          !isLoginFlow &&
+          nextPath &&
+          !isTradaRootNextPath(nextPath) &&
+          !isPassAuthNextPath(nextPath) &&
+          loginDestinationIsAvailable(response.account, nextPath)
+        ) {
           setIsRedirecting(true)
           window.location.assign(loginDestinationLaunchUrl(nextPath))
           return
@@ -445,7 +454,7 @@ export function App() {
     }
 
     void loadSession()
-  }, [nextPath])
+  }, [isLoginFlow, nextPath])
 
   async function handleLogout() {
     if (logoutInFlightRef.current) return
@@ -490,11 +499,48 @@ export function App() {
   }
 
   if (!account) {
-    return <Login onAuthenticated={setAccount} />
+    return (
+      <>
+        <Login
+          onAuthenticated={(nextAccount) => {
+            setAccount(nextAccount)
+            setIsLoginFlow(false)
+          }}
+          onCredentialsVerified={(nextAccount) => {
+            setAccount(nextAccount)
+            setIsLoginFlow(true)
+          }}
+          onSessionCleared={() => setAccount(null)}
+          onSessionUpdated={setAccount}
+        />
+        <SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.passauth}`} />
+      </>
+    )
   }
 
   if (account.mustChangePassword) {
     return <RequiredPasswordChange account={account} onPasswordChanged={() => setAccount(null)} />
+  }
+
+  if (isLoginFlow) {
+    return (
+      <>
+        <Login
+          initialAccount={account}
+          onAuthenticated={(nextAccount) => {
+            setAccount(nextAccount)
+            setIsLoginFlow(false)
+          }}
+          onCredentialsVerified={(nextAccount) => {
+            setAccount(nextAccount)
+            setIsLoginFlow(true)
+          }}
+          onSessionCleared={() => setAccount(null)}
+          onSessionUpdated={setAccount}
+        />
+        <SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.passauth}`} />
+      </>
+    )
   }
 
   return (

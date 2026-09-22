@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { requestErrorStatus } from '../api/client'
+import { readFolioSource } from './folioSessionApi'
 
 export type FolioSourceStatus = 'idle' | 'loading' | 'mapped' | 'unknown' | 'forbidden' | 'error'
 export type FolioSourceResolution = { status: FolioSourceStatus; managedFields: readonly string[] }
@@ -9,26 +11,18 @@ export function useFolioSource(table: string, sourceId: string, sourceKind?: str
   useEffect(() => {
     if (!sourceId) return
     const controller = new AbortController()
-    const query = new URLSearchParams({ app: 'formdesk', table, id: sourceId })
-    if (sourceKind) query.set('kind', sourceKind)
-    void fetch(`/trada/folio/api/source?${query}`, { credentials: 'include', signal: controller.signal })
-      .then(async (response) => {
+    void readFolioSource(table, sourceId, sourceKind, controller.signal)
+      .then((source) => {
         if (controller.signal.aborted) return
-        let status: FolioSourceStatus = response.status === 404 ? 'unknown' : response.status === 403 ? 'forbidden' : 'error'
-        let managedFields: string[] = []
-        if (response.ok) {
-          const body: unknown = await response.json().catch(() => null)
-          const record = body && typeof body === 'object' && 'record' in body ? body.record : null
-          const fields = body && typeof body === 'object' && 'managedFields' in body ? body.managedFields : null
-          if (record && typeof record === 'object' && 'id' in record && typeof record.id === 'string' && record.id.trim() &&
-            Array.isArray(fields) && fields.every((field) => typeof field === 'string')) {
-            status = 'mapped'
-            managedFields = fields
-          }
-        }
-        if (!controller.signal.aborted) setResult({ key, status, managedFields })
+        const valid = source.record && typeof source.record.id === 'string' && source.record.id.trim() &&
+          Array.isArray(source.managedFields) && source.managedFields.every((field) => typeof field === 'string')
+        setResult({ key, status: valid ? 'mapped' : 'error', managedFields: valid ? source.managedFields : [] })
       })
-      .catch(() => { if (!controller.signal.aborted) setResult({ key, status: 'error', managedFields: [] }) })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return
+        const status = requestErrorStatus(cause)
+        setResult({ key, status: status === 404 ? 'unknown' : status === 403 ? 'forbidden' : 'error', managedFields: [] })
+      })
     return () => controller.abort()
   }, [key, sourceId, sourceKind, table])
   return sourceId ? result.key === key ? result : { status: 'loading', managedFields: [] } : { status: 'idle', managedFields: [] }

@@ -1057,6 +1057,7 @@ button {
 }
 
 .cargo-list {
+  min-width: 0;
   display: grid;
   gap: 8px;
   padding-top: 2px;
@@ -1064,13 +1065,20 @@ button {
 
 .cargo-row {
   display: grid;
-  grid-template-columns: 58px minmax(150px, 1.25fr) repeat(4, minmax(90px, 0.65fr)) minmax(140px, 1fr) auto;
+  min-width: 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
   gap: 8px;
   align-items: end;
   padding: 9px;
   border: 1px solid var(--color-border-subtle);
   border-radius: 6px;
   background: var(--color-surface-subtle);
+}
+
+.cargo-row > *,
+.line-item__section > input {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .cargo-row > strong {
@@ -3319,4 +3327,18 @@ button {
     margin: 0;
   }
 
+}
+
+.master-data-preferences-list {
+  display: grid;
+  gap: 8px;
+  max-height: 55vh;
+  overflow: auto;
+  margin-top: 12px;
+}
+
+.folio-record-modal {
+  width: min(880px, calc(100vw - 32px));
+  max-height: min(820px, calc(100vh - 32px));
+  overflow: auto;
 }

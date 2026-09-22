@@ -1,7 +1,9 @@
 import { TRADA_APP_SWITCH_OPTIONS } from '@trada/ui/appSwitch'
+import { MODULE_KEYS, type ModuleGrant } from '@trada/shared/moduleAccess'
 import {
   TRADA_ACCOUNT_CENTER_PATH,
   TRADA_DEPLOY_BASE_PATHS,
+  TRADA_LOGIN_PATH,
   TRADA_PUBLIC_ROOT_PATH,
   withoutTrailingSlash,
 } from '@trada/shared/runtimeTopology'
@@ -21,6 +23,12 @@ export type LoginDestinationOption = {
   path: string
 }
 
+export type LoginDestinationAccount = {
+  grants: readonly ModuleGrant[]
+  isPlatformAdmin: boolean
+  status: 'active' | 'disabled'
+}
+
 export const LOGIN_APP_DESTINATIONS: readonly LoginDestinationOption[] = TRADA_APP_SWITCH_OPTIONS
   .map((option) => ({
     id: option.key,
@@ -31,14 +39,40 @@ export const LOGIN_APP_DESTINATIONS: readonly LoginDestinationOption[] = TRADA_A
 
 export const DEFAULT_LOGIN_DESTINATION_PATH = LOGIN_APP_DESTINATIONS[0]?.path ?? TRADA_PUBLIC_ROOT_WITH_SLASH
 
+function nextPathname(nextPath: string): string {
+  try {
+    return new URL(nextPath, NEXT_PATH_BASE_URL).pathname
+  } catch {
+    return nextPath.split(/[?#]/, 1)[0] ?? nextPath
+  }
+}
+
 export function loginDestinationMatchesPath(destinationPath: string, nextPath: string): boolean {
   if (isPassAuthNextPath(destinationPath)) {
     return isPassAuthNextPath(nextPath)
   }
 
   const normalizedDestinationPath = withoutTrailingSlash(destinationPath)
+  const nextPathnameValue = nextPathname(nextPath)
 
-  return nextPath === normalizedDestinationPath || nextPath.startsWith(`${normalizedDestinationPath}/`)
+  return nextPathnameValue === normalizedDestinationPath || nextPathnameValue.startsWith(`${normalizedDestinationPath}/`)
+}
+
+export function loginDestinationForPath(nextPath: string): LoginDestinationOption | null {
+  return LOGIN_APP_DESTINATIONS.find((destination) => loginDestinationMatchesPath(destination.path, nextPath)) ?? null
+}
+
+function isModuleDestination(destination: LoginDestinationOption): destination is LoginDestinationOption & { id: typeof MODULE_KEYS[number] } {
+  return MODULE_KEYS.some((moduleKey) => moduleKey === destination.id)
+}
+
+export function loginDestinationIsAvailable(account: LoginDestinationAccount, destinationPath: string): boolean {
+  const destination = loginDestinationForPath(destinationPath)
+
+  if (!destination || account.status !== 'active') return false
+  if (!isModuleDestination(destination)) return true
+
+  return account.isPlatformAdmin || account.grants.some((grant) => grant.moduleKey === destination.id && grant.enabled)
 }
 
 export function loginDestinationsForNextPath(nextPath: string | null): readonly LoginDestinationOption[] {
@@ -66,17 +100,26 @@ export function loginDefaultDestinationPath(nextPath: string | null): string {
   return DEFAULT_LOGIN_DESTINATION_PATH
 }
 
+export function loginDefaultAvailableDestinationPath(account: LoginDestinationAccount, nextPath: string | null): string {
+  if (nextPath && loginDestinationIsAvailable(account, nextPath)) return nextPath
+
+  return LOGIN_APP_DESTINATIONS.find((destination) => loginDestinationIsAvailable(account, destination.path))?.path ??
+    DEFAULT_LOGIN_DESTINATION_PATH
+}
+
 function pathMatchesPrefix(pathname: string, prefix: string): boolean {
   return pathname === prefix || pathname.startsWith(`${prefix}/`)
 }
 
 export function isTradaRootNextPath(nextPath: string): boolean {
-  return nextPath === TRADA_PUBLIC_ROOT_PATH || nextPath === TRADA_PUBLIC_ROOT_WITH_SLASH
+  const pathname = nextPathname(nextPath)
+  return pathname === TRADA_PUBLIC_ROOT_PATH || pathname === TRADA_PUBLIC_ROOT_WITH_SLASH
 }
 
 export function isPassAuthNextPath(nextPath: string): boolean {
-  return pathMatchesPrefix(nextPath, withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.passauth)) ||
-    pathMatchesPrefix(nextPath, TRADA_ACCOUNT_CENTER_PATH)
+  const pathname = nextPathname(nextPath)
+  return pathMatchesPrefix(pathname, withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.passauth)) ||
+    pathMatchesPrefix(pathname, TRADA_ACCOUNT_CENTER_PATH)
 }
 
 export function safeNextPath(rawNextPath: string | null): string | null {
@@ -104,10 +147,37 @@ export function safeNextPath(rawNextPath: string | null): string | null {
   return allowed ? `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}` : null
 }
 
+/**
+ * Records the selection stage in the URL after a successful credential check.
+ *
+ * A direct visit to PassAuth (or another Trada app) has no `next` parameter.
+ * Once its credentials are verified, carrying that location into `next` makes
+ * the picker reloadable without losing the requested destination.
+ */
+export function loginPickerUrlForLocation(location: Pick<Location, 'hash' | 'pathname' | 'search'>): string {
+  if (location.pathname === TRADA_LOGIN_PATH) {
+    return `${location.pathname}${location.search}${location.hash}`
+  }
+
+  const searchParams = new URLSearchParams(location.search)
+  if (!safeNextPath(searchParams.get('next'))) {
+    const currentPath = safeNextPath(`${location.pathname}${location.search}${location.hash}`)
+    if (currentPath) {
+      searchParams.set('next', currentPath)
+    } else {
+      searchParams.delete('next')
+    }
+  }
+
+  const search = searchParams.toString()
+  return `${TRADA_LOGIN_PATH}${search ? `?${search}` : ''}${location.hash}`
+}
+
 export function nextPathLabel(nextPath: string): string {
   if (isTradaRootNextPath(nextPath)) return 'Trada 平台'
+  const pathname = nextPathname(nextPath)
   const appDestination = TRADA_APP_SWITCH_OPTIONS.find((option) => (
-    pathMatchesPrefix(nextPath, withoutTrailingSlash(option.href))
+    pathMatchesPrefix(pathname, withoutTrailingSlash(option.href))
   ))
 
   if (appDestination) return appDestination.label
@@ -122,31 +192,33 @@ function devModuleOrigin(nextPath: string): string | null {
   }
 
   // These are frontend Vite adapters, intentionally separate from backend localPort manifest metadata.
-  if (pathMatchesPrefix(nextPath, withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.formdesk))) {
+  const pathname = nextPathname(nextPath)
+
+  if (pathMatchesPrefix(pathname, withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.formdesk))) {
     const configuredOrigin = import.meta.env.VITE_FORMDESK_WEB_ORIGIN?.trim().replace(/\/$/, '')
 
     return configuredOrigin || (window.location.port === '5173' ? 'http://127.0.0.1:5174' : null)
   }
 
-  if (pathMatchesPrefix(nextPath, withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.stoka))) {
+  if (pathMatchesPrefix(pathname, withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.stoka))) {
     const configuredOrigin = import.meta.env.VITE_STOKA_WEB_ORIGIN?.trim().replace(/\/$/, '')
 
     return configuredOrigin || (window.location.port === '5173' ? 'http://127.0.0.1:5175' : null)
   }
 
-  if (pathMatchesPrefix(nextPath, withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.seal))) {
+  if (pathMatchesPrefix(pathname, withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.seal))) {
     const configuredOrigin = import.meta.env.VITE_SEAL_WEB_ORIGIN?.trim().replace(/\/$/, '')
 
     return configuredOrigin || (window.location.port === '5173' ? 'http://127.0.0.1:5177' : null)
   }
 
-  if (pathMatchesPrefix(nextPath, withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.expenses))) {
+  if (pathMatchesPrefix(pathname, withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.expenses))) {
     const configuredOrigin = import.meta.env.VITE_EXPENSES_WEB_ORIGIN?.trim().replace(/\/$/, '')
 
     return configuredOrigin || (window.location.port === '5173' ? 'http://127.0.0.1:5179' : null)
   }
 
-  if (pathMatchesPrefix(nextPath, withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.richer))) {
+  if (pathMatchesPrefix(pathname, withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.richer))) {
     const configuredOrigin = import.meta.env.VITE_RICHER_WEB_ORIGIN?.trim().replace(/\/$/, '')
 
     return configuredOrigin || null

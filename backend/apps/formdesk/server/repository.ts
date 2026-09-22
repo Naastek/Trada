@@ -103,6 +103,13 @@ export interface Repository {
   listMasterDataVisibility(resource: MasterDataVisibilityResource, eligibleAccounts?: AssignableUserAccount[]): MasterDataVisibilityPayload
   setMasterDataVisibleUsers(resource: MasterDataVisibilityResource, recordId: string, userIds: string[], actor: PermissionAuditActor, eligibleAccounts?: AssignableUserAccount[]): MasterDataVisibilityPayload
   setUserFavoriteProduct(userId: string, productId: string, favorite: boolean): string[]
+  listUserMasterDataPreferenceHiddenKeys(userId: string): Record<MasterDataResourceName, string[]>
+  setUserMasterDataPreferenceVisibility(
+    userId: string,
+    resource: MasterDataResourceName,
+    key: string,
+    visible: boolean,
+  ): Record<MasterDataResourceName, string[]>
   updateCustomerSettings(id: string, input: CustomerSettingsInput, user?: UserRecord): CustomerRecord
   updateProductSettings(id: string, input: ProductSettingsInput, user?: UserRecord): ProductRecord
   updateWarehouseSettings(id: string, input: WarehouseSettingsInput, user?: UserRecord): WarehouseRecord
@@ -416,6 +423,15 @@ function ensureSchema(db: DatabaseSync, initialPasswordForUsername: InitialPassw
       is_favorite integer not null check(is_favorite in (0, 1)),
       updated_at text not null,
       primary key (user_id, product_id)
+    );
+
+    create table if not exists user_master_data_preferences (
+      user_id text not null references users(id) on delete cascade,
+      resource_type text not null check(resource_type in ('customers', 'serviceCompanies', 'upstreamCompanies', 'products', 'contracts', 'warehouses')),
+      record_key text not null,
+      created_at text not null,
+      updated_at text not null,
+      primary key (user_id, resource_type, record_key)
     );
 
     create table if not exists master_data_visibility_configurations (
@@ -1213,6 +1229,8 @@ export function createRepository({ sqlitePath, initialPasswordProvider, initialP
     listMasterDataVisibility: runtime.listMasterDataVisibility.bind(runtime),
     setMasterDataVisibleUsers: runtime.setMasterDataVisibleUsers.bind(runtime),
     setUserFavoriteProduct: runtime.setUserFavoriteProduct.bind(runtime),
+    listUserMasterDataPreferenceHiddenKeys: runtime.listUserMasterDataPreferenceHiddenKeys.bind(runtime),
+    setUserMasterDataPreferenceVisibility: runtime.setUserMasterDataPreferenceVisibility.bind(runtime),
     updateCustomerSettings: runtime.updateCustomerSettings.bind(runtime),
     updateProductSettings: runtime.updateProductSettings.bind(runtime),
     updateWarehouseSettings: runtime.updateWarehouseSettings.bind(runtime),

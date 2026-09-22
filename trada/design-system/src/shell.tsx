@@ -121,7 +121,7 @@ export function AppSwitchMenu({
         <ChevronDown aria-hidden="true" className="sidebar-app-switch__chevron" size={15} />
       </button>
       <FloatingPopover open={open} onClose={() => setOpen(false)} anchorRef={triggerRef} placement="top-start"
-        width={260} role="menu" label={label} id={menuId} initialFocus={keyboardOpen} exclusiveGroup="app-switch"
+        width={180} role="menu" label={label} id={menuId} initialFocus={keyboardOpen} exclusiveGroup="app-switch"
         className="sidebar-app-switch__menu">
         {options.map((option) => (
           <a aria-current={option.current ? 'page' : undefined} aria-label={`${option.label} ${option.description}`}

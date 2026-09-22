@@ -20,7 +20,12 @@ import { downloadDocumentPdfs, requestErrorMessage, requestJson } from "../../ap
 import { ArrivalDateField } from "./ArrivalDateField"
 import type { BootstrapPayload, ContractRecord, CreateRecordInputMap, DraftFormValues, DraftLineItem, FolioDocumentSnapshotReference, ResolvedDocumentDraft, SignatureLayer, SignatureLayerState, SigningPresetKind, SigningPresetRecord, UpstreamCompanyRecord } from "../../../shared/types"
 import { displayDate, sortContractsByAddedDateDesc, type DocumentSide, canAccessFormDeskPermission, formatCustomerName, isSigningPresetVisibleForUser, signingKindLabel, sideLabel } from "../../workspaceModel"
-import { emptyFolioCatalog, folioFieldText, folioSourceTable, parseFolioCatalog, type FolioCatalogPayload, type FolioCatalogRecord, type FolioViewResource } from "../../components/folioCatalog"
+import { emptyFolioCatalog, folioSourceTable, parseFolioCatalog, type FolioCatalogPayload, type FolioViewResource } from "../../components/folioCatalog"
+
+import { directFolioValue, directFolioId, directFolioKind, isDirectFolioRecord, directFolioLabel, directFolioProductOptions } from "../../components/folioSelectionOptions"
+import { preferenceOptions, type PreferenceOption } from "../../components/preferenceOptions"
+import { MasterDataPreferenceControls } from "../../components/MasterDataPreferenceControls"
+import { isPreferenceVisible, localPreferenceKeys, useMasterDataPreferences, preferenceResources, type PreferenceResource } from "../../components/masterDataPreferences"
 
 type FieldHighlight = false | 'required' | 'optional'
 
@@ -34,70 +39,12 @@ type RecognitionVehicleGroup = DraftVehicleGroup & { isPlaceholder: boolean }
 type BoundFolioRecord = { id: string; name?: string }
 
 const DIRECT_FOLIO_RESOURCES: readonly FolioViewResource[] = ['customers', 'serviceCompanies', 'upstreamCompanies', 'products', 'warehouses']
-const DIRECT_FOLIO_PREFIX = '__folio__:'
 const directFolioWritePermissionKeys: Record<FolioViewResource, string> = {
   customers: 'formdesk.masterData.customers.write',
   serviceCompanies: 'formdesk.masterData.serviceCompanies.write',
   upstreamCompanies: 'formdesk.masterData.upstreamCompanies.write',
   products: 'formdesk.masterData.products.write',
   warehouses: 'formdesk.masterData.warehouses.write',
-}
-
-function directFolioValue(resource: FolioViewResource, id: string): string {
-  return `${DIRECT_FOLIO_PREFIX}${resource}:${id}`
-}
-
-function directFolioId(resource: FolioViewResource, value: string): string | null {
-  const prefix = `${DIRECT_FOLIO_PREFIX}${resource}:`
-  return value.startsWith(prefix) ? value.slice(prefix.length) || null : null
-}
-
-function directFolioKind(resource: FolioViewResource): string {
-  if (resource === 'customers') return 'groups'
-  if (resource === 'products') return 'products'
-  if (resource === 'warehouses') return 'locations'
-  return 'entities'
-}
-
-function isDirectFolioRecord(resource: FolioViewResource, record: FolioCatalogRecord): boolean {
-  return record.kind === directFolioKind(resource) || (resource === 'products' && record.kind === 'skus')
-}
-
-function directFolioLabel(resource: FolioViewResource, record: FolioCatalogRecord): string {
-  const name = resource === 'customers'
-    ? folioFieldText(record, '集团名称') || folioFieldText(record, '简称')
-    : resource === 'products'
-      ? folioFieldText(record, '产品名称')
-      : resource === 'warehouses'
-        ? folioFieldText(record, '仓库名称')
-        : folioFieldText(record, '简称') || folioFieldText(record, '全名')
-  return `${name || '未命名资料'}（共同资料）`
-}
-
-function directFolioProductOptions(catalog: FolioCatalogPayload) {
-  const boundIds = new Set(catalog.boundRecordIds)
-  return catalog.records
-    .filter((record) => record.kind === 'products')
-    .flatMap((product) => {
-      const skus = catalog.records.filter((record) => (
-        record.kind === 'skus' &&
-        Array.isArray(record.fields['所属产品']) &&
-        record.fields['所属产品'].length === 1 &&
-        record.fields['所属产品'][0] === product.id
-      ))
-      if (skus.length === 0) {
-        return boundIds.has(product.id)
-          ? []
-          : [{ value: directFolioValue('products', product.id), label: directFolioLabel('products', product) }]
-      }
-      return skus
-        .filter((sku) => !boundIds.has(sku.id))
-        .map((sku) => {
-          const productName = folioFieldText(product, '产品名称') || '未命名产品'
-          const specification = folioFieldText(sku, '规格名称') || '规格未填写'
-          return { value: directFolioValue('products', sku.id), label: `${productName}（${specification}，共同资料）` }
-        })
-    })
 }
 
 type CapturedFolioSnapshot = FolioDocumentSnapshotReference & { fields: Record<string, string> }
@@ -659,6 +606,7 @@ export function DraftWorkbench({
   onSignatureLayersChange: (layers: SignatureLayerState) => void
   onToast: (text: string, tone?: ToastTone) => void
 }) {
+  const preferences = useMasterDataPreferences()
   const [folioSnapshots, setFolioSnapshots] = useState<CapturedFolioSnapshot[]>([])
   const bootstrap = useMemo(() => {
     let masterData = liveBootstrap.masterData
@@ -776,16 +724,23 @@ export function DraftWorkbench({
   const recognitionVehicleGroups = recognitionMode === 'single'
     ? recognitionSlotGroups.filter((group) => !group.isPlaceholder)
     : recognitionSlotGroups
-  const upstreamContracts = filterContracts(bootstrap.masterData.contracts, 'upstream')
-  const downstreamContracts = filterContracts(bootstrap.masterData.contracts, 'downstream')
-  const selectableProducts = useMemo(() => {
-    const favorites = new Set(bootstrap.currentUser.favoriteProductIds ?? [])
-    if (productSelectionScope === 'all' || favorites.size === 0) {
-      return bootstrap.masterData.products
-    }
-    const selected = new Set([draft.productId, ...draft.lineItems.map((item) => item.productId)])
-    return bootstrap.masterData.products.filter((product) => favorites.has(product.id) || selected.has(product.id))
-  }, [bootstrap.currentUser.favoriteProductIds, bootstrap.masterData.products, productSelectionScope, draft.productId, draft.lineItems])
+  function visibleLocal<K extends keyof BootstrapPayload['masterData']>(resource: K): BootstrapPayload['masterData'][K] {
+    if (preferences.showAll) return bootstrap.masterData[resource]
+    return bootstrap.masterData[resource].filter(record => {
+      const selected = resource === 'customers' ? record.id === draft.customerId
+        : resource === 'serviceCompanies' ? [draft.serviceCompanyId, draft.pickupServiceCompanyId, draft.deliveryServiceCompanyId].includes(record.id)
+        : resource === 'products' ? [draft.productId, ...draft.lineItems.map(item => item.productId)].includes(record.id)
+        : resource === 'upstreamCompanies' ? 'name' in record && record.name === draft.upstreamCompanyName
+        : resource === 'contracts' ? 'contractNumber' in record && [draft.upstreamContractNumber, draft.downstreamContractNumber].includes(record.contractNumber)
+        : false
+      return selected || isPreferenceVisible(preferences.hiddenKeys, resource, localPreferenceKeys(record.id, resource === 'contracts' ? null : folioCatalogs[resource as FolioViewResource]))
+    }) as BootstrapPayload['masterData'][K]
+  }
+  const upstreamContracts = filterContracts(visibleLocal('contracts'), 'upstream')
+  const downstreamContracts = filterContracts(visibleLocal('contracts'), 'downstream')
+  const favoriteProductIds = new Set(bootstrap.currentUser.favoriteProductIds ?? [])
+  const selectedProductIds = new Set([draft.productId, ...draft.lineItems.map(item => item.productId)])
+  const selectableProducts = visibleLocal('products').filter(product => preferences.showAll || productSelectionScope === 'all' || favoriteProductIds.size === 0 || favoriteProductIds.has(product.id) || selectedProductIds.has(product.id))
   const selectedUpstreamCompany =
     bootstrap.masterData.upstreamCompanies.find((company) => company.name === draft.upstreamCompanyName) ??
     null
@@ -956,28 +911,28 @@ export function DraftWorkbench({
     }
     const catalog = folioCatalogs[resource]
     if (resource === 'products') {
-      return directFolioProductOptions(catalog)
+      return directFolioProductOptions(catalog).filter(option => preferences.showAll || isPreferenceVisible(preferences.hiddenKeys, resource, [`folio:${directFolioId(resource, option.value)}`]))
     }
     const boundIds = new Set(catalog.boundRecordIds)
     return catalog.records
-      .filter((record) => record.kind === directFolioKind(resource) && !boundIds.has(record.id))
+      .filter((record) => record.kind === directFolioKind(resource) && !boundIds.has(record.id) && (preferences.showAll || isPreferenceVisible(preferences.hiddenKeys, resource, [`folio:${record.id}`])))
       .map((record) => ({ value: directFolioValue(resource, record.id), label: directFolioLabel(resource, record) }))
   }
 
   const previewFieldOptions: Partial<Record<PreviewEditableField, PreviewFieldOption[]>> = {
     serviceCompanyId: [
       { label: '请选择', value: '' },
-      ...bootstrap.masterData.serviceCompanies.map((company) => ({ label: company.shortName || company.name, value: company.id })),
+      ...visibleLocal('serviceCompanies').map((company) => ({ label: company.shortName || company.name, value: company.id })),
       ...directFolioOptions('serviceCompanies'),
     ],
     customerId: [
       { label: '请选择', value: '' },
-      ...bootstrap.masterData.customers.map((customer) => ({ label: formatCustomerName(customer), value: customer.id })),
+      ...visibleLocal('customers').map((customer) => ({ label: formatCustomerName(customer), value: customer.id })),
       ...directFolioOptions('customers'),
     ],
     productId: [
       { label: '请选择', value: '' },
-      ...bootstrap.masterData.products.map((product) => ({ label: getProductInternalName(product), value: product.id })),
+      ...selectableProducts.map((product) => ({ label: getProductInternalName(product), value: product.id })),
       ...directFolioOptions('products'),
     ],
   }
@@ -1011,6 +966,7 @@ export function DraftWorkbench({
       if (!result.record?.id) {
         throw new Error('共同资料接入失败。')
       }
+      const boundSourceId = result.record.id
       const refreshed = await requestJson<BootstrapPayload>('/api/bootstrap')
       onBootstrapChange(refreshed)
       setFolioCatalogs((current) => ({
@@ -1018,6 +974,7 @@ export function DraftWorkbench({
         [resource]: {
           ...current[resource],
           boundRecordIds: [...new Set([...current[resource].boundRecordIds, selected.id])],
+          bindings: [...(current[resource].bindings ?? []).filter(binding => binding.folioRecordId !== selected.id || binding.sourceRecordId !== boundSourceId), { folioRecordId: selected.id, sourceRecordId: boundSourceId }],
         },
       }))
       return { record: result.record, bootstrap: refreshed }
@@ -1361,6 +1318,7 @@ export function DraftWorkbench({
   }
 
   function addCargoToVehicle(vehicleKey: string, primaryIndexOverride?: number) {
+    if (isReadOnly) return
     const group = vehicleGroups.find((candidate) => candidate.key === vehicleKey)
     const targetSlotGroup = recognitionSlotGroups.find((candidate) => (
       group
@@ -1398,6 +1356,9 @@ export function DraftWorkbench({
       return
     }
 
+    const cargoRawInputs = isMultiLineMode
+      ? { rawInputs, vehicleRawInputs }
+      : separateRawInputsForMultiLine(rawInputs, recognitionVehicleGroups)
     const resolvedVehicleKey = group?.key ?? createVehicleKey()
     const primaryIndex = targetSlotGroup.lineIndexes[0] ?? 0
     const primary = draft.lineItems[primaryIndex] ?? createEmptyLineItem()
@@ -1421,8 +1382,8 @@ export function DraftWorkbench({
     const targetEntries = [
       ...targetSlotGroup.lineIndexes.map((lineIndex) => ({
         item: { ...(draft.lineItems[lineIndex] ?? createEmptyLineItem()), vehicleKey: resolvedVehicleKey },
-        rawInput: rawInputs[lineIndex] ?? '',
-        vehicleRawInput: lineIndex === primaryIndex ? vehicleRawInputs[lineIndex] ?? '' : '',
+        rawInput: cargoRawInputs.rawInputs[lineIndex] ?? '',
+        vehicleRawInput: lineIndex === primaryIndex ? cargoRawInputs.vehicleRawInputs[lineIndex] ?? '' : '',
       })),
       { item: addedCargo, rawInput: CARGO_RAW_INPUT_TEMPLATE, vehicleRawInput: '' },
     ]
@@ -1437,8 +1398,8 @@ export function DraftWorkbench({
 
       return candidate.lineIndexes.map((lineIndex, cargoIndex) => ({
         item: draft.lineItems[lineIndex] ?? createEmptyLineItem(),
-        rawInput: rawInputs[lineIndex] ?? '',
-        vehicleRawInput: cargoIndex === 0 ? vehicleRawInputs[lineIndex] ?? '' : '',
+        rawInput: cargoRawInputs.rawInputs[lineIndex] ?? '',
+        vehicleRawInput: cargoIndex === 0 ? cargoRawInputs.vehicleRawInputs[lineIndex] ?? '' : '',
       }))
     })
     const nextLineItems = nextEntries.map(({ item }) => item)
@@ -1448,6 +1409,7 @@ export function DraftWorkbench({
     onDraftChange(syncDraftFromLineItems({ ...draft, lineItems: nextLineItems }, bootstrap))
     setRawInputs(nextRawInputs)
     setVehicleRawInputs(nextVehicleRawInputs)
+    setIsMultiLineMode(true)
     setExpandedLineItems((current) => {
       const expandedVehicleKeys = new Set(
         vehicleGroups
@@ -1628,7 +1590,7 @@ export function DraftWorkbench({
   function upstreamCompanyOptions() {
     return [
       ...(upstreamCompanySelectValue === '__current__' ? [{ value: '__current__', label: draft.upstreamCompanyName }] : []),
-      ...bootstrap.masterData.upstreamCompanies.map((company) => ({ value: company.name, label: formatUpstreamCompanyName(company) })),
+      ...visibleLocal('upstreamCompanies').map((company) => ({ value: company.name, label: formatUpstreamCompanyName(company) })),
     ]
   }
 
@@ -2157,6 +2119,11 @@ export function DraftWorkbench({
       >
         <div className="panel-heading">
           <h2>产品和运输信息</h2>
+          {!isReadOnly ? (
+            <Button aria-pressed={isMultiLineMode} icon={<Plus aria-hidden="true" size={14} />} onClick={handleMultiLineModeToggle}>
+              {isMultiLineMode ? '关闭多行模式' : '开启多行模式'}
+            </Button>
+          ) : null}
         </div>
         <div className="line-items__global-controls">
           {recognitionMode === 'single' ? <SelectField ariaLabel="产品" disabled={isReadOnly || Boolean(bindingFolioResource)} label="产品" options={[...selectableProducts.map((product) => ({ value: product.id, label: getProductInternalName(product) })), ...directFolioOptions('products')]} sortOptions={false} value={draft.productId} onChange={selectFolioProduct} highlight={hasMissingField('产品')} /> : null}
@@ -2237,7 +2204,7 @@ export function DraftWorkbench({
                           <Button variant="danger" className="cargo-row__remove" disabled={group.lineIndexes.length <= 1} icon={<Trash2 aria-hidden="true" size={14} />} onClick={() => removeCargoFromVehicle(group.key, lineIndex)}>删除货物</Button>
                         </div>
                       })}
-                      {isMultiLineMode ? (
+                      {!isReadOnly ? (
                         <Button icon={<Plus aria-hidden="true" size={14} />} onClick={() => addCargoToVehicle(group.key)}>
                           添加货物
                         </Button>
@@ -2260,6 +2227,7 @@ export function DraftWorkbench({
       title="制单台"
       className="workspace--draft"
     >
+      <MasterDataPreferenceControls allOptions={Object.fromEntries(preferenceResources.map(resource => [resource, preferenceOptions(resource, bootstrap.masterData, resource === 'contracts' ? null : folioCatalogs[resource])])) as Record<PreferenceResource, PreferenceOption[]>} />
       <Modal
         className="unrecognized-info-dialog"
         open={unrecognizedItems.length > 0}
@@ -2471,7 +2439,7 @@ export function DraftWorkbench({
                 ) : null}
               </div>
               <div className="form-grid form-grid--dense form-grid--document">
-                <SelectField ariaLabel="提货抬头" disabled={isReadOnly || Boolean(bindingFolioResource)} label="提货抬头" options={[...bootstrap.masterData.serviceCompanies.map((company) => ({ value: company.id, label: company.shortName || company.name })), ...directFolioOptions('serviceCompanies')]} sortOptions={false} value={draft.pickupServiceCompanyId || draft.serviceCompanyId} onChange={(value) => selectFolioServiceCompany(value, 'pickupServiceCompanyId')} highlight={hasMissingField('提货抬头')} />
+                <SelectField ariaLabel="提货抬头" disabled={isReadOnly || Boolean(bindingFolioResource)} label="提货抬头" options={[...visibleLocal('serviceCompanies').map((company) => ({ value: company.id, label: company.shortName || company.name })), ...directFolioOptions('serviceCompanies')]} sortOptions={false} value={draft.pickupServiceCompanyId || draft.serviceCompanyId} onChange={(value) => selectFolioServiceCompany(value, 'pickupServiceCompanyId')} highlight={hasMissingField('提货抬头')} />
                 <SelectField ariaLabel="上游公司" disabled={isReadOnly || Boolean(bindingFolioResource)} label="上游公司" options={[...upstreamCompanyOptions(), ...directFolioOptions('upstreamCompanies')]} sortOptions={false} value={upstreamCompanySelectValue} onChange={selectFolioUpstreamCompany} highlight={hasMissingField('上游公司')} />
                 <SelectField ariaLabel={contractRequired ? '合同编号' : '合同编号（选填）'} disabled={isReadOnly} label={contractRequired ? '合同编号' : '合同编号（选填）'} options={contractOptions(upstreamContracts, draft.upstreamContractNumber)} sortOptions={false} value={draft.upstreamContractNumber} onChange={(value) => updateDraft('upstreamContractNumber', value)} highlight={hasMissingField('合同编号')} />
                 <TextField label="提货仓" value={draft.pickupWarehouseName} onChange={(value) => updateDraft('pickupWarehouseName', value)} highlight={hasMissingField('提货仓')} readOnly={isReadOnly} />
@@ -2487,8 +2455,8 @@ export function DraftWorkbench({
                 <h2>送货单信息</h2>
               </div>
               <div className="form-grid form-grid--dense form-grid--document">
-                <SelectField ariaLabel="送货抬头" disabled={isReadOnly || Boolean(bindingFolioResource)} label="送货抬头" options={[...bootstrap.masterData.serviceCompanies.map((company) => ({ value: company.id, label: company.shortName || company.name })), ...directFolioOptions('serviceCompanies')]} sortOptions={false} value={draft.deliveryServiceCompanyId || draft.serviceCompanyId} onChange={(value) => selectFolioServiceCompany(value, 'deliveryServiceCompanyId')} highlight={hasMissingField('送货抬头')} />
-                <SelectField ariaLabel="客户" disabled={isReadOnly || Boolean(bindingFolioResource)} label="客户" options={[...bootstrap.masterData.customers.map((customer) => ({ value: customer.id, label: formatCustomerName(customer) })), ...directFolioOptions('customers')]} sortOptions={false} value={draft.customerId} onChange={selectFolioCustomer} highlight={hasMissingField('客户')} />
+                <SelectField ariaLabel="送货抬头" disabled={isReadOnly || Boolean(bindingFolioResource)} label="送货抬头" options={[...visibleLocal('serviceCompanies').map((company) => ({ value: company.id, label: company.shortName || company.name })), ...directFolioOptions('serviceCompanies')]} sortOptions={false} value={draft.deliveryServiceCompanyId || draft.serviceCompanyId} onChange={(value) => selectFolioServiceCompany(value, 'deliveryServiceCompanyId')} highlight={hasMissingField('送货抬头')} />
+                <SelectField ariaLabel="客户" disabled={isReadOnly || Boolean(bindingFolioResource)} label="客户" options={[...visibleLocal('customers').map((customer) => ({ value: customer.id, label: formatCustomerName(customer) })), ...directFolioOptions('customers')]} sortOptions={false} value={draft.customerId} onChange={selectFolioCustomer} highlight={hasMissingField('客户')} />
                 <SelectField ariaLabel="共同仓库" disabled={isReadOnly || !draft.customerId || Boolean(bindingFolioResource)} emptyLabel={draft.customerId ? '请选择' : '请先选择客户'} label="共同仓库" options={directFolioOptions('warehouses')} sortOptions={false} value="" onChange={selectFolioWarehouse} />
                 <SelectField ariaLabel="下游销售合同编号" disabled={isReadOnly} label="下游销售合同编号" options={contractOptions(downstreamContracts, draft.downstreamContractNumber)} sortOptions={false} value={draft.downstreamContractNumber} onChange={(value) => updateDraft('downstreamContractNumber', value)} />
                 <TextField label="发货日期" type="date" value={draft.shippingDate} onChange={(value) => updateDraft('shippingDate', value)} highlight={hasMissingField('提货日期')} readOnly={isReadOnly} />

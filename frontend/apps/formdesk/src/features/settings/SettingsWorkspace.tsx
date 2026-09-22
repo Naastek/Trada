@@ -13,6 +13,9 @@ import { DocumentPreview, type PreviewEditableField, type PreviewFieldValues } f
 import { DOCUMENT_DETAIL_LINE_COUNT } from "../../../shared/documentLines"
 import { optimizeSigningImageDataUrl, readOptimizedSigningImage } from "../../signingImage"
 import { requestErrorMessage, requestJson } from "../../api/client"
+import { MasterDataPreferenceControls } from "../../components/MasterDataPreferenceControls"
+import { isPreferenceVisible, localPreferenceKeys, useMasterDataPreferences } from "../../components/masterDataPreferences"
+import { preferenceOptions } from "../../components/preferenceOptions"
 import { FolioSourceLink } from "../../components/FolioSourceLink"
 import { FolioMasterDataActions } from "../../components/FolioMasterDataActions"
 import {
@@ -468,6 +471,7 @@ export function SettingsWorkspace({
   onBootstrapChange: (bootstrap: BootstrapPayload) => void
   onToast: (text: string, tone?: ToastTone) => void
 }) {
+  const preferences = useMasterDataPreferences()
   const [editingRecord, setEditingRecord] = useState<{ resource: SettingsPanel; id: string } | null>(null)
   const [warehouseCustomerFilter, setWarehouseCustomerFilter] = useState(() => defaultWarehouseCustomerFilter(bootstrap))
   const [signingFile, setSigningFile] = useState<File | null>(null)
@@ -519,16 +523,22 @@ export function SettingsWorkspace({
     () => createBlankSigningPreviewDraft(signingPresetPreviewLayers),
     [signingPresetPreviewLayers],
   )
+  function visibleRecords<K extends MasterDataSettingsPanel>(resource: K): MasterDataSet[K] {
+    if (preferences.showAll) return bootstrap.masterData[resource]
+    return bootstrap.masterData[resource].filter(record =>
+      isPreferenceVisible(preferences.hiddenKeys, resource, localPreferenceKeys(record.id, resource === activePanel ? folioCatalog : null)),
+    ) as MasterDataSet[K]
+  }
   const filteredWarehouses =
     activePanel === 'warehouses' && warehouseCustomerFilter
-      ? bootstrap.masterData.warehouses.filter((record) => record.customerId === warehouseCustomerFilter)
-      : bootstrap.masterData.warehouses
+      ? visibleRecords('warehouses').filter((record) => record.customerId === warehouseCustomerFilter)
+      : visibleRecords('warehouses')
   const activeMasterDataRecords =
     activePanel === 'signingPresets'
       ? null
       : activePanel === 'warehouses'
         ? filteredWarehouses
-        : bootstrap.masterData[activePanel]
+        : visibleRecords(activePanel)
   const activeRecordCount = activeMasterDataRecords?.length ?? 0
   const activeTableEmptyCopy =
     activePanel === 'signingPresets'
@@ -967,7 +977,7 @@ export function SettingsWorkspace({
       return (
         <td className={tableCellClassName(actionsColumn, 'settings-actions-cell')} data-label="操作">
           <div className="data-table__actions">
-            <FolioSourceLink table={resource === 'serviceCompanies' ? 'service_companies' : resource === 'upstreamCompanies' ? 'upstream_companies' : resource} sourceId={record.id} kind={resource === 'products' ? 'products' : undefined} />
+            <FolioSourceLink onSaved={async () => { onBootstrapChange(await requestJson<BootstrapPayload>('/api/bootstrap')) }} table={resource === 'serviceCompanies' ? 'service_companies' : resource === 'upstreamCompanies' ? 'upstream_companies' : resource} sourceId={record.id} kind={resource === 'products' ? 'products' : undefined} />
             {canEditSettings ? (
               <button
                 aria-label={`编辑${actionLabel}自定义 ${label}`}
@@ -991,7 +1001,7 @@ export function SettingsWorkspace({
     return (
       <td className={tableCellClassName(actionsColumn, 'settings-actions-cell')} data-label="操作">
         <div className="data-table__actions">
-          {resource !== 'contracts' ? <FolioSourceLink table={resource === 'serviceCompanies' ? 'service_companies' : resource === 'upstreamCompanies' ? 'upstream_companies' : resource} sourceId={record.id} kind={resource === 'products' ? 'products' : undefined} /> : null}
+          {resource !== 'contracts' ? <FolioSourceLink onSaved={async () => { onBootstrapChange(await requestJson<BootstrapPayload>('/api/bootstrap')) }} table={resource === 'serviceCompanies' ? 'service_companies' : resource === 'upstreamCompanies' ? 'upstream_companies' : resource} sourceId={record.id} kind={resource === 'products' ? 'products' : undefined} /> : null}
           <button
             aria-label={`编辑${actionLabel} ${label}`}
             className="table-action"
@@ -1288,7 +1298,7 @@ export function SettingsWorkspace({
     if (activePanel === 'customers') {
       const columns = settingsTableColumns.customers
 
-      return bootstrap.masterData.customers.map((record) => {
+      return visibleRecords('customers').map((record) => {
         const pickupServiceCompany = bootstrap.masterData.serviceCompanies.find(
           (company) => company.id === record.pickupServiceCompanyId,
         )
@@ -1320,7 +1330,7 @@ export function SettingsWorkspace({
     if (activePanel === 'serviceCompanies') {
       const columns = settingsTableColumns.serviceCompanies
 
-      return bootstrap.masterData.serviceCompanies.map((record) => {
+      return visibleRecords('serviceCompanies').map((record) => {
         const folio = folioOverlay('serviceCompanies', record.id)
         return (
         <Fragment key={record.id}>
@@ -1345,7 +1355,7 @@ export function SettingsWorkspace({
     if (activePanel === 'upstreamCompanies') {
       const columns = settingsTableColumns.upstreamCompanies
 
-      return bootstrap.masterData.upstreamCompanies.map((record) => {
+      return visibleRecords('upstreamCompanies').map((record) => {
         const folio = folioOverlay('upstreamCompanies', record.id)
         return (
         <Fragment key={record.id}>
@@ -1369,7 +1379,7 @@ export function SettingsWorkspace({
     if (activePanel === 'products') {
       const columns = settingsTableColumns.products
 
-      return bootstrap.masterData.products.map((record) => {
+      return visibleRecords('products').map((record) => {
         const label = getProductInternalName(record)
         const folio = folioOverlay('products', record.id)
         const sku = folio?.kind === 'skus' ? folio : undefined
@@ -1430,7 +1440,7 @@ export function SettingsWorkspace({
 
     const columns = settingsTableColumns.contracts
 
-    return sortContractsByAddedDateDesc(bootstrap.masterData.contracts).map((record) => {
+    return sortContractsByAddedDateDesc(visibleRecords('contracts')).map((record) => {
       const customer = bootstrap.masterData.customers.find((item) => item.id === record.customerId)
 
       return (
@@ -1473,6 +1483,7 @@ export function SettingsWorkspace({
           </section>
         ) : null}
         <section className="panel settings-table-panel">
+          {activePanel !== 'signingPresets' ? <MasterDataPreferenceControls resource={activePanel} options={preferenceOptions(activePanel, bootstrap.masterData, folioCatalog)} /> : null}
           {activePanel === 'warehouses' ? (
             <div className="form-grid form-grid--dense form-grid--filter">
               <SelectField ariaLabel="筛选客户" emptyLabel="全部客户" label="筛选客户" options={bootstrap.masterData.customers.map((customer) => ({ value: customer.id, label: formatCustomerName(customer) }))} sortOptions={false} value={warehouseCustomerFilter} onChange={setWarehouseCustomerFilter} />

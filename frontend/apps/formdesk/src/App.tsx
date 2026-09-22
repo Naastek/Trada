@@ -23,6 +23,7 @@ import { AccountsWorkspace } from "./features/accounts/AccountsWorkspace"
 import { AppSettingsWorkspace } from "./features/settings/AppSettingsWorkspace"
 import type { BootstrapPayload, DraftFormValues, SignatureLayerState, UserRecord } from "../shared/types"
 import { type ViewKey, type FormDeskPagePermissionKey, settingsPanelLabels, type SettingsPanel, canAccessFormDeskPermission, canAccessFormDeskView } from "./workspaceModel"
+import { MasterDataPreferencesProvider } from "./components/MasterDataPreferencesProvider"
 import { DraftWorkbench } from "./features/draft/DraftWorkbench"
 import { SettingsWorkspace } from "./features/settings/SettingsWorkspace"
 
@@ -594,6 +595,7 @@ export default function App() {
   }
 
   return (
+    <MasterDataPreferencesProvider key={bootstrap.currentUser.id}>
     <AppShell
       collapsed={sidebarCollapsed}
       onToggleCollapsed={() => setSidebarCollapsed((current) => !current)}
@@ -708,5 +710,6 @@ export default function App() {
         </ContentRefreshTransition>
       </>
     </AppShell>
+    </MasterDataPreferencesProvider>
   )
 }

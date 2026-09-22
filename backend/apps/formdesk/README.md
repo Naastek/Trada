@@ -6,6 +6,8 @@ PassAuth platform administrators always receive the effective FormDesk `admin` r
 
 Customers, subjects, upstream companies, products and warehouses are Folio-managed common records. FormDesk creates them through a local modal that writes Folio records, then registers the consumer binding and preserves the local source ID for existing business references. Customer default subjects, product alias/unit/contract requirement, warehouse customer assignment, contracts, signing assets and customer permissions remain FormDesk business data. Product visibility assignments are retired: product favourites are stored per FormDesk user and never restrict another user's selectable products.
 
+Personal display preferences are stored per FormDesk user for customers, subjects, upstream companies, products, contracts and warehouses. Hidden local or Folio identities affect only selection and presentation; they never grant record access. Existing product favourites remain independent.
+
 ## Local Run
 
 ```bash
