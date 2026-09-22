@@ -1,6 +1,6 @@
 # Trada
 
-Trada 是 FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio 、为了黄油！（ButterCheck）和 PassAuth 共享 platform/auth host 的统一工作区。Richer（管理会计）是独立的管理会计前后端应用；Calculator 是按用户隔离保存的盈利测算工具。仓库是 npm workspaces monorepo，要求 Node.js `>=22.16.0`。Fapiao 已退役，其源码、授权、路由和部署单元已从当前系统移除。
+Trada 是 FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio 、为了黄油！（Buttercheck）和 PassAuth 共享 platform/auth host 的统一工作区。Richer（管理会计）是独立的管理会计前后端应用；Calculator 是按用户隔离保存的盈利测算工具。仓库是 npm workspaces monorepo，要求 Node.js `>=22.16.0`。Fapiao 已退役，其源码、授权、路由和部署单元已从当前系统移除。
 
 ## 应用组成
 
@@ -21,7 +21,7 @@ Trada 是 FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio 、�
 
 `trada/foundation/shared/src/app-manifest.json` 是当前 App 技术键、生命周期、工作区、端口、公开路径和 grantability 的机器可读单一来源。新增、退役或调整 App 时必须同步生成产物并通过架构验证。
 
-为了黄油！（ButterCheck）位于 `frontend/apps/buttercheck/` 和 `backend/apps/buttercheck/`，负责临时送货资料核对；原件与结果仅保存在已认证会话内存中，退出或过期清除，不留档。普通账号需单独开通模块授权。
+为了黄油！（Buttercheck）位于 `frontend/apps/buttercheck/` 和 `backend/apps/buttercheck/`，负责临时送货资料核对；原件与结果仅保存在已认证会话内存中，退出或过期清除，不留档。普通账号需单独开通模块授权。
 
 ## 规范与文档入口
 

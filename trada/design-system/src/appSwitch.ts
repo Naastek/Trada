@@ -14,6 +14,7 @@ export type TradaAppSwitchOption = {
 }
 
 type AppSwitchPresentation = {
+  label?: string
   description: string
   order: number
 }
@@ -26,7 +27,7 @@ const APP_SWITCH_PRESENTATION = {
   richer: { description: '管理会计', order: 50 },
   calculator: { description: '盈利测算', order: 60 },
   folio: { description: '资料中心', order: 65 },
-  buttercheck: { description: '送货核对', order: 66 },
+  buttercheck: { label: 'Buttercheck', description: '为了黄油！', order: 66 },
   passauth: { description: '账号', order: 70 },
 } satisfies Record<RuntimeEnabledAppKey, AppSwitchPresentation>
 
@@ -51,7 +52,7 @@ export function buildTradaAppSwitchOptions(
       return {
         key,
         href: app.publicBasePath,
-        label: app.label,
+        label: 'label' in presentation ? presentation.label : app.label,
         description: presentation.description,
         order: presentation.order,
       }

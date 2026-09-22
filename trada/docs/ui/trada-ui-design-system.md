@@ -1,6 +1,6 @@
 # Trada UI 设计规范与新软件接入规范
 
-本文档约束 Trada 平台下已有 UI 软件和未来新增软件。当前适用范围包括 PassAuth、FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、为了黄油！（ButterCheck），以及未来平行于 `frontend/apps/*` 和 `backend/apps/*` 的新应用。
+本文档约束 Trada 平台下已有 UI 软件和未来新增软件。当前适用范围包括 PassAuth、FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、为了黄油！（Buttercheck），以及未来平行于 `frontend/apps/*` 和 `backend/apps/*` 的新应用。
 
 > **规范状态：Current / Normative。** 本文是 Trada UI 的唯一规则来源。`trada/design-system/README.md` 说明共享包公开接口，`docs/checklists/` 负责执行检查；`UI_UNIFICATION_STRATEGY.md`、审计报告、执行台账和 release handoff 只保留历史决策与证据。规则变更必须先更新本文与实现/护栏，再同步 checklist，不能只改历史报告。
 
@@ -40,7 +40,9 @@ PassAuth 是统一账号和权限入口。
 - `role-only` 等内部结构字段。
 - 任何模块业务权限在 platform/auth 中的持久化副本。
 
-### 为了黄油！（ButterCheck）
+### 为了黄油！（Buttercheck）
+
+英文品牌固定为 `Buttercheck`，中文品牌固定为「为了黄油！」。切换器、首页入口、侧栏品牌与浏览器标题展示这组名称；manifest 的中文模块标签仍用于授权与中文状态提示。
 
 即时送货资料核对工具。上传原件或粘贴文字后，异常优先展示各方原值和真实证据；原件与结果仅存在当前会话内存中，退出、离开或过期清除，不提供留档。使用共享授权、会话门禁、表单和通知；普通账号需明确开通，管理员也不能读取其他会话资料。
 
