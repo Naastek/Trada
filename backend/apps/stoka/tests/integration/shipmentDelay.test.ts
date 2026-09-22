@@ -107,6 +107,8 @@ describe('weekly arrival delay', () => {
       const original = (await pool.query("select * from shipment_schedule_lines where id='PRE-MIGRATION'")).rows[0]
       await applySchema(pool)
       expect((await pool.query("select * from shipment_schedule_lines where id='PRE-MIGRATION'")).rows[0]).toEqual({ ...original, delay_days: 0 })
+      await expect(pool.query("update shipment_schedule_lines set delay_days=-1 where id='PRE-MIGRATION'"))
+        .rejects.toThrow()
       await pool.query("update shipment_schedule_lines set delay_days=3 where id='PRE-MIGRATION'")
       await applySchema(pool)
       await seedDatabase(pool, TEST_ONLY_SEED_OPTIONS)
