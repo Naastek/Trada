@@ -9,6 +9,7 @@ const moduleLabels: Record<string, string> = {
   customer_plan_split_template: '客户计划分摊模板',
   customer_order: '客户订单',
   shipment_schedule_snapshot: '船期安排',
+  shipment_schedule_line: '到港延迟',
   product: '产品管理',
   product_unit: '产品管理',
   customer: '客户管理',
@@ -28,6 +29,8 @@ const moduleLabels: Record<string, string> = {
   business_calendar_day: '业务日历',
   feishu_bitable: '飞书多维表格同步',
   feishu_bitable_settings: '飞书多维表格设置',
+  feishu_inventory: '飞书库存与在途同步',
+  feishu_inventory_settings: '飞书库存与在途设置',
 }
 
 const actionLabels: Record<string, string> = {
@@ -56,7 +59,13 @@ const actionLabels: Record<string, string> = {
   delete_inventory_import_template: '删除库存导入模板',
   customer_plan_split_template_import: '导入客户计划分摊模板',
   import_weekly_shipment_schedule: '导入船期安排',
-  feishu_bitable_sync: '同步飞书多维表格',
+  feishu_bitable_sync: '同步飞书计划与订单',
+  feishu_scheduled_sync: '定时同步飞书',
+  feishu_manual_sync: '手动同步飞书',
+  feishu_inventory_replace: '同步飞书库存与在途',
+  feishu_inventory_sync: '同步飞书库存与在途',
+  create_connection: '新增飞书连接',
+  update_connection: '修改飞书连接',
   shortage_worklist_update: '更新补货处置',
   replace_customer_scope: '更新客户范围',
   set_default_customer: '设置默认客户',
@@ -112,9 +121,13 @@ const safeFields = [
   { label: '计划开始日', keys: ['planStartDate', 'plan_start_date'] },
   { label: '计划结束日', keys: ['planEndDate', 'plan_end_date'] },
   { label: '库存有效日期', keys: ['balanceDate', 'balance_date'] },
+  { label: '延迟天数', keys: ['delayDays', 'delay_days'] },
   { label: '可用日期', keys: ['availableDate', 'available_date'] },
   { label: '计划数量', keys: ['totalQtyTon', 'total_qty_ton'] },
-  { label: '数量', keys: ['quantityTon', 'quantity_ton'] },
+  { label: '数量', keys: ['quantityTon', 'quantity_ton', 'qtyTon', 'qty_ton'] },
+  { label: '出货日期', keys: ['outboundDate', 'outbound_date'] },
+  { label: '包装数量', keys: ['boxQty', 'box_qty'] },
+  { label: '计划包装数量', keys: ['totalBoxQty', 'total_box_qty'] },
   { label: '账面库存', keys: ['onHandQtyTon', 'on_hand_qty_ton'] },
   { label: '在途库存', keys: ['transitQtyTon', 'transit_qty_ton'] },
   { label: '已分配库存', keys: ['allocatedQtyTon', 'allocated_qty_ton'] },
@@ -142,6 +155,7 @@ const countOnlyArrayLabels: Record<string, string> = {
 function valuesEqual(left: unknown, right: unknown) {
   if (typeof left === 'string' || typeof left === 'number') {
     if (typeof right === 'string' || typeof right === 'number') {
+      if (String(left).trim() === '' || String(right).trim() === '') return left === right
       const leftNumber = Number(left)
       const rightNumber = Number(right)
       if (Number.isFinite(leftNumber) && Number.isFinite(rightNumber) && leftNumber === rightNumber) return true
@@ -156,10 +170,14 @@ function safeValue(value: unknown, field: string): string | null {
   const text = String(value).trim()
   if (!text) return '已清空'
   if (field === 'shelfLifeDays') return `${text} 天`
-  if (/(?:QtyTon|_qty_ton)$/.test(field)) return `${text} 吨`
+  if (/(?:quantityTon|qtyTon|QtyTon|_qty_ton)$/.test(field)) return `${text} 吨`
   if (/(?:Pct|_pct)$/.test(field)) return `${text}%`
+  if (field === 'source' || field === 'updateSource') {
+    if (text.startsWith('feishu_bitable')) return '飞书计划与订单';
+    if (text.startsWith('feishu_sheets')) return '飞书库存与在途';
+  }
   if (field === 'status') {
-    return ({ active: '启用', inactive: '停用', normal: '正常', locked: '锁定', deleted: '已删除', pending: '待配置', ready: '已就绪' } as Record<string, string>)[text] ?? text
+    return ({ success: '成功', partial: '部分完成', failed: '失败', posted: '已登记', confirmed: '已确认', cancelled: '已取消', active: '启用', inactive: '停用', normal: '正常', locked: '锁定', deleted: '已删除', pending: '待配置', ready: '已就绪' } as Record<string, string>)[text] ?? text
   }
   return text
 }
@@ -221,7 +239,8 @@ function summarizeArrayChange(field: string, label: string, oldValue: unknown, n
   return changes.length > 0 ? `${label}：${changes.join('；')}` : null
 }
 
-export function operationLogModuleLabel(objectType: string): string {
+export function operationLogModuleLabel(objectType: string, actionType?: string): string {
+  if (actionType === 'feishu_inventory_replace') return '飞书库存与在途同步'
   return moduleLabels[objectType] ?? '其他记录'
 }
 
@@ -254,7 +273,7 @@ export function operationLogObjectSummary(row: OperationLogRow): string {
       return field.present && text && text !== '已清空' ? `${label}：${text}` : null
     })
     .filter((item): item is string => Boolean(item))
-  return identities.length > 0 ? identities.join('；') : `${operationLogModuleLabel(row.object_type)}记录`
+  return identities.length > 0 ? identities.join('；') : `${operationLogModuleLabel(row.object_type, row.action_type)}记录`
 }
 
 export function operationLogReason(reason: string | null): string {
@@ -267,6 +286,8 @@ export function operationLogReason(reason: string | null): string {
 export function operationLogChangeSummary(row: OperationLogRow): string {
   const oldValue = row.object_type === 'folio_business_reference' && isObjectRecord(row.old_value) && isObjectRecord(row.old_value.fields) ? row.old_value.fields : isObjectRecord(row.old_value) ? row.old_value : null
   const newValue = row.object_type === 'folio_business_reference' && isObjectRecord(row.new_value) && isObjectRecord(row.new_value.fields) ? row.new_value.fields : isObjectRecord(row.new_value) ? row.new_value : null
+  const syncSummary = operationLogSyncSummary(row)
+  if (syncSummary) return syncSummary
   const fieldSummaries: string[] = []
 
   for (const field of safeFields) {
@@ -285,10 +306,83 @@ export function operationLogChangeSummary(row: OperationLogRow): string {
     if (summary) fieldSummaries.push(summary)
   }
 
+  if (Array.isArray(oldValue?.splits) && Array.isArray(newValue?.splits)) {
+    for (const field of operationLogDetails(row).filter((field) => field.label.startsWith('仓库拆分：'))) {
+      if (!valuesEqual(field.before, field.after)) fieldSummaries.push(`${field.label}：${field.before} → ${field.after}`)
+    }
+  }
+
   if (fieldSummaries.length > 0) return fieldSummaries.join('；')
   if (row.action_type === 'create') return '已新增记录'
   if (row.action_type === 'delete') return '已删除记录'
   if (row.action_type === 'cancel') return '已取消记录'
   if (row.action_type === 'reselect') return '已更换资料引用，历史记录已保留'
-  return '无可展示的字段摘要'
+  return '未记录可核对的业务字段变更'
+}
+
+
+export function operationLogTime(value: string): string {
+  const date = new Date(value)
+  if (!Number.isFinite(date.getTime())) return '时间不可用'
+  return new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).format(date)
+}
+
+export function operationLogSyncSummary(row: OperationLogRow): string | null {
+  if (!['feishu_manual_sync', 'feishu_bitable_sync', 'feishu_scheduled_sync', 'feishu_inventory_replace', 'feishu_inventory_sync'].includes(row.action_type)) return null
+  const value = isObjectRecord(row.new_value) ? row.new_value : {}
+  const result = value.result ?? value.status
+  const resultLabel = ({ success: '成功', partial: '部分完成', failed: '失败', skipped: '已跳过', unknown: '结果待核实' } as Record<string, string>)[String(result)]
+    ?? (row.action_type === 'feishu_inventory_replace' ? '已写入' : '结果未记录')
+  const trigger = value.trigger === 'scheduled' ? '定时同步' : value.trigger === 'manual' ? '手动同步' : '同步'
+  const parts = [`${trigger}：${resultLabel}`]
+  for (const [key, label] of Object.entries({ plansRead: '读取计划', plansUpserted: '写入计划', plansRemoved: '移除计划', ordersRead: '读取订单', ordersUpserted: '写入订单', ordersRemoved: '移除订单', issueCount: '异常记录', inventoryRows: '库存记录', transitRows: '在途记录' })) {
+    if (typeof value[key] === 'number') parts.push(`${label} ${value[key]} 条`)
+  }
+  const reason = ({ not_configured: '尚未配置来源', source_validation_failed: '来源校验失败', restore_maintenance: '恢复维护中' } as Record<string, string>)[String(value.reason)]
+  if (reason) parts.push(reason)
+  return parts.join('；')
+}
+
+// Only expose explicitly approved business fields, never raw audit JSON.
+export function operationLogDetails(row: OperationLogRow) {
+  const unwrap = (value: unknown) => row.object_type === 'folio_business_reference' && isObjectRecord(value) && isObjectRecord(value.fields)
+    ? value.fields : isObjectRecord(value) ? value : null
+  const before = unwrap(row.old_value)
+  const after = unwrap(row.new_value)
+  const fields = [...safeFields,
+    { label: '客户编号', keys: ['customerId', 'customer_id'] },
+    { label: '产品编号', keys: ['productId', 'product_id'] },
+    { label: '仓库编号', keys: ['warehouseId', 'warehouse_id'] },
+    { label: '飞书记录编号', keys: ['feishuRecordId', 'feishu_record_id'] },
+  ]
+  const details = fields.flatMap((field) => {
+    const oldField = valueFor(before, field.keys)
+    const newField = valueFor(after, field.keys)
+    if (!oldField.present && !newField.present) return []
+    return [{ label: field.label, before: oldField.present ? safeValue(oldField.value, field.keys[0]) ?? '未记录' : '未记录', after: newField.present ? safeValue(newField.value, field.keys[0]) ?? '未记录' : '未记录' }]
+  })
+  const splitMap = (snapshot: Record<string, unknown> | null) => {
+    const map = new Map<string, string>()
+    if (!Array.isArray(snapshot?.splits)) return map
+    for (const split of snapshot.splits) {
+      if (!isObjectRecord(split)) continue
+      const id = split.warehouseId ?? split.warehouse_id ?? split.mappedWarehouseId
+      if (typeof id !== 'string' || !id) continue
+      const quantity = split.splitQtyTon ?? split.split_qty_ton
+      map.set(id, quantity === undefined ? '数量未记录' : safeValue(quantity, 'splitQtyTon') ?? '数量未记录')
+    }
+    return map
+  }
+  const oldSplits = splitMap(before)
+  const newSplits = splitMap(after)
+  for (const id of new Set([...oldSplits.keys(), ...newSplits.keys()])) {
+    details.push({ label: `仓库拆分：${id}`,
+      before: oldSplits.get(id) ?? (Array.isArray(before?.splits) ? '无此拆分' : '未记录'),
+      after: newSplits.get(id) ?? (Array.isArray(after?.splits) ? '无此拆分' : '未记录'),
+    })
+  }
+  return details
 }

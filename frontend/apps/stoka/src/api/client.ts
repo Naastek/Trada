@@ -16,7 +16,7 @@ export const STOKA_DATA_CHANGED_EVENT = 'stoka:data-changed'
 export type StokaDataChangedEventDetail = {
   calculationRunId?: string
   changedAt: string
-  reason?: 'plan-amplification' | 'feishu-sync' | 'personal-plan'
+  reason?: 'plan-amplification' | 'feishu-sync' | 'shipment-delay' | 'personal-plan'
 }
 
 function notifySessionExpired(url: string) {
@@ -71,7 +71,7 @@ function calculationRunIdFromPayload(payload: unknown) {
 }
 
 const deliveredChanges = new Set<string>()
-export function notifyDataChanged(calculationRunId: string, reason: 'plan-amplification' | 'feishu-sync') {
+export function notifyDataChanged(calculationRunId: string, reason: 'plan-amplification' | 'feishu-sync' | 'shipment-delay') {
   if (deliveredChanges.has(calculationRunId)) return
   if (reason === 'plan-amplification') setPlanViewToken(null)
   deliveredChanges.add(calculationRunId)
@@ -245,6 +245,17 @@ export function fetchOperationLogs(filter?: OperationLogFilter, signal?: AbortSi
   if (filter?.actor) params.set('actor', filter.actor)
   const search = params.size > 0 ? `?${params}` : ''
   return rows<OperationLogRow>(`/api/operation-logs${search}`, signal ? { signal } : undefined)
+}
+
+export type OperationLogPage = {
+  rows: OperationLogRow[]
+  pagination: { page: number; pageSize: number; total: number; totalPages: number }
+}
+
+export function fetchOperationLogPage(page: number, actor: string, signal?: AbortSignal): Promise<OperationLogPage> {
+  const params = new URLSearchParams({ page: String(page), pageSize: '50' })
+  if (actor) params.set('actor', actor)
+  return requestJson<OperationLogPage>(`/api/operation-logs?${params}`, { signal })
 }
 
 export function fetchOperationLogActors(signal?: AbortSignal): Promise<OperationLogActor[]> {

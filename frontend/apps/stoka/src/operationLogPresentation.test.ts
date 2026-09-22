@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { operationLogActionLabel, operationLogActorDisplay, operationLogChangeSummary, operationLogModuleLabel, operationLogObjectSummary, operationLogReason } from './operationLogPresentation'
+import { operationLogActionLabel, operationLogActorDisplay, operationLogChangeSummary, operationLogModuleLabel, operationLogObjectSummary, operationLogReason, operationLogTime, operationLogDetails } from './operationLogPresentation'
 import type { OperationLogRow } from './types'
 
 function log(overrides: Partial<OperationLogRow> = {}): OperationLogRow {
@@ -110,4 +110,36 @@ describe('operation-log presentation', () => {
     expect(operationLogReason('PassAuth adapter role update by AUTH-PRIVATE-1')).toBe('由 PassAuth 同步')
     expect(operationLogReason('价格复核')).toBe('原因包含受保护信息，未展示')
   })
+  it('converts UTC into Shanghai time across the day boundary', () => {
+    expect(operationLogTime('2026-09-22T15:07:03Z')).toBe('2026-09-22 23:07:03')
+    expect(operationLogTime('2026-09-22T19:07:03Z')).toBe('2026-09-23 03:07:03')
+  })
+  it('shows actual pickup quantity and date changes with safe full details', () => {
+    const row = log({ old_value: { qtyTon: '1', outboundDate: '2026-09-20', boxQty: 100 }, new_value: { qtyTon: 2, outboundDate: '2026-09-22', boxQty: 200, token: 'private-secret' } })
+    expect(operationLogChangeSummary(row)).toContain('数量：1 吨 → 2 吨')
+    expect(operationLogChangeSummary(row)).toContain('出货日期：2026-09-20 → 2026-09-22')
+    expect(JSON.stringify(operationLogDetails(row))).not.toContain('private-secret')
+  })
+  it('distinguishes sync outcome, trigger and counts without assuming missing results', () => {
+    const summary = operationLogChangeSummary(log({ action_type: 'feishu_bitable_sync', new_value: { status: 'partial', trigger: 'manual', plansRead: 10, plansUpserted: 8, issueCount: 2 } }))
+    expect(summary).toBe('手动同步：部分完成；读取计划 10 条；写入计划 8 条；异常记录 2 条')
+    expect(operationLogChangeSummary(log({ action_type: 'feishu_scheduled_sync', new_value: { result: 'failed', trigger: 'scheduled' } }))).toBe('定时同步：失败')
+    expect(operationLogChangeSummary(log({ action_type: 'feishu_bitable_sync' }))).toBe('同步：结果未记录')
+  })
+
+  it('aligns warehouse splits by identity rather than array position or generated split ids', () => {
+    const row = log({ object_type: 'customer_plan', old_value: { splits: [{ id: 'OLD', warehouseId: 'WH-A', splitQtyTon: 5 }, { warehouseId: 'WH-B', splitQtyTon: 2 }] }, new_value: { splits: [{ warehouseId: 'WH-C', splitQtyTon: 1 }, { id: 'NEW', warehouseId: 'WH-A', splitQtyTon: 6 }] } })
+    expect(operationLogDetails(row)).toEqual([
+      { label: '仓库拆分：WH-A', before: '5 吨', after: '6 吨' },
+      { label: '仓库拆分：WH-B', before: '2 吨', after: '无此拆分' },
+      { label: '仓库拆分：WH-C', before: '无此拆分', after: '1 吨' },
+    ])
+    expect(operationLogChangeSummary(row)).toContain('5 吨 → 6 吨')
+    expect(operationLogModuleLabel('shipment_schedule_snapshot', 'feishu_inventory_replace')).toBe('飞书库存与在途同步')
+  })
+
+  it('does not hide an explicitly entered zero as equivalent to a blank quantity', () => {
+    expect(operationLogChangeSummary(log({ old_value: { totalQtyTon: '' }, new_value: { totalQtyTon: 0 } }))).toContain('已清空 → 0 吨')
+  })
+
 })

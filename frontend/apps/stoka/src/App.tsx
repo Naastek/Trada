@@ -712,7 +712,7 @@ function StokaWorkspace({
           />
         )
       case 'inventory':
-        return <InventoryPage data={data} reload={reload} canEdit={canWriteInventory(user)} canReadInventory={canReadInventory(user)} canReadTransit={canReadTransit(user)} canUploadInventoryTransit={canUploadInventoryTransit(user)} canReadDynamicInventory={canReadInventory(user) && hasStokaPermission(user, 'workbench.sku_timeline.read')} planModel={planModel} />
+        return <InventoryPage data={data} reload={reload} canEditTransit={canWriteTransit(user)} canEdit={canWriteInventory(user)} canReadInventory={canReadInventory(user)} canReadTransit={canReadTransit(user)} canUploadInventoryTransit={canUploadInventoryTransit(user)} canReadDynamicInventory={canReadInventory(user) && hasStokaPermission(user, 'workbench.sku_timeline.read')} planModel={planModel} />
       case 'sku_trend':
         return (
           <InventoryTimelinePage
@@ -725,6 +725,7 @@ function StokaWorkspace({
       case 'shipments':
         return (
           <ShipmentPage
+            canEdit={canWriteTransit(user)}
             data={data}
             reload={reload}
             canReadInventory={canReadInventory(user)}

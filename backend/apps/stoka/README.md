@@ -144,3 +144,26 @@ Add `--verify` to the API command for the fixture's HTTP permission and forecast
 New user-facing messages are limited to blocking invalid package data and failed preview reads; they appear only in the relevant error state. No permanent explanatory text or production seed was added to the business pages.
 
 Production Docker consumers use `FOLIO_API_BASE_URL=http://host.docker.internal/trada/folio`. Nginx restricts `/trada/folio/internal/consumers/` to loopback and the Docker private network, and Folio additionally validates each application's dedicated service token. Public requests are denied.
+
+
+## Isolated operation-log acceptance
+
+Use the management fixture with `--operation-logs` to add 351 synthetic audit records (355 in total) for pagination beyond 300, same-second ordering, manual sync outcomes, quantity/date changes and customer-scoped reads:
+
+```bash
+NODE_ENV=development env -u DATABASE_URL node --import tsx backend/apps/stoka/scripts/preview-management-ui.ts --operation-logs
+STOKA_DEV_SERVER_URL=http://127.0.0.1:3197 VITE_API_BASE_PATH=/api npm --workspace ./frontend/apps/stoka run dev -- --port 5197 --strictPort
+```
+
+Log in at <http://127.0.0.1:5197/api/management-demo/login>, then open `/?view=logs`. The `MGMT-AUDIT-` examples show 8 pages at 50 records per page; all timestamps display in Asia/Shanghai even when the browser uses another timezone. Check last/previous/first page, reload, actor filtering, safe before/after details and current-page CSV. The planner login above retains its customer scope and excludes connector-wide audit events. Stop both task-owned processes with Ctrl+C; all examples disappear with the in-memory API, and restart recreates the same baseline.
+
+
+## Global manual Feishu synchronization
+
+`POST /api/feishu-sync/manual` is available to every authenticated, enabled Stoka user. It accepts no body or query parameters and synchronizes both configured sources globally, preserving the initiating user in the audit. Source edits stay in Feishu; connection/mapping administration and business reads retain their existing permissions. Plans/orders and inventory/transit each retain full validation and a separate transaction including calculation and success audit. The response contains only safe per-source outcomes and committed calculation IDs, never raw source records, credentials or mapping diagnostics.
+
+For local browser acceptance, launch `preview-feishu-inventory-sheets.ts` using the environment and ports documented in [Feishu inventory acceptance](../../../docs/user/stoka-feishu-inventory-sheets.md). The `?role=inventory-only` login can trigger both sources from the global button even though it cannot edit connection settings or read customer plans. Check the two source results and then use the administrator login to inspect the initiating user's audit. Close the two task-owned processes to discard all synthetic in-memory data.
+
+## 周度到港延迟
+
+库存与在途的周度到港表支持按行调整延迟天数，最低为 0；有船期读写权限的用户可保存，未修改时保存禁用。保存以原到港周周日加天数计算可入仓日期，原到港周和数量保持不变，并在同一事务内审计、重新计算。保存后刷新业务数据；每次成功同步新快照后延迟重置为 0，失败同步保留现有调整。迁移 `0057_youthful_silver_centurion.sql` 仅增加默认值为 0 的非负整数列，需先于新版 API 运行。

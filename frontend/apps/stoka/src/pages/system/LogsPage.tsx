@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Download } from 'lucide-react'
+import './logsPage.css'
 import type { OperationLogRow } from '../../types'
-import { fetchOperationLogActors, fetchOperationLogs, requestErrorMessage, type OperationLogActor } from '../../api/client'
+import { fetchOperationLogActors, fetchOperationLogPage, requestErrorMessage, type OperationLogActor } from '../../api/client'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
-import { Button, ChoiceSelectControl, DataTable, Page, Panel, type DataTableColumn } from '../../components/Primitives'
-import { operationLogActionLabel, operationLogActorDisplay, operationLogChangeSummary, operationLogModuleLabel, operationLogObjectSummary, operationLogReason } from '../../operationLogPresentation'
+import { Button, ChoiceSelectControl, DataTable, Page, Panel, Modal, type DataTableColumn } from '../../components/Primitives'
+import { operationLogActionLabel, operationLogActorDisplay, operationLogChangeSummary, operationLogModuleLabel, operationLogObjectSummary, operationLogReason, operationLogTime, operationLogDetails } from '../../operationLogPresentation'
 
 function csvCell(value: unknown) {
   const text = String(value ?? '')
@@ -14,11 +15,11 @@ function csvCell(value: unknown) {
 
 function downloadOperationLogs(logs: OperationLogRow[]) {
   const rows = [
-    ['时间', '操作人', '模块', '动作', '对象', '对象编号', '变更内容', '原因'],
+    ['时间（北京时间）', '操作人', '模块', '动作', '对象', '对象编号', '变更内容', '原因'],
     ...logs.map((row) => [
-      row.created_at.slice(0, 19).replace('T', ' '),
+      operationLogTime(row.created_at),
       operationLogActorDisplay(row),
-      operationLogModuleLabel(row.object_type),
+      operationLogModuleLabel(row.object_type, row.action_type),
       operationLogActionLabel(row.action_type),
       operationLogObjectSummary(row),
       row.object_id,
@@ -39,7 +40,28 @@ function downloadOperationLogs(logs: OperationLogRow[]) {
 export function LogsPage() {
   const [logs, setLogs] = useState<OperationLogRow[]>([])
   const [actors, setActors] = useState<OperationLogActor[]>([])
-  const [actorKey, setActorKey] = useState('')
+  const readNavigation = () => {
+    const params = new URLSearchParams(window.location.search)
+    const page = Number(params.get('logPage') ?? '1')
+    return { page: Number.isSafeInteger(page) && page > 0 ? page : 1, actor: params.get('logActor') ?? '' }
+  }
+  const [navigation, setNavigation] = useState(readNavigation)
+  const { page, actor: actorKey } = navigation
+  const [total, setTotal] = useState(0)
+  const [totalPages, setTotalPages] = useState(1)
+  const [selectedLog, setSelectedLog] = useState<OperationLogRow | null>(null)
+  const navigate = useCallback((page: number, actor: string) => {
+    const url = new URL(window.location.href)
+    if (page > 1) url.searchParams.set('logPage', String(page)); else url.searchParams.delete('logPage')
+    if (actor) url.searchParams.set('logActor', actor); else url.searchParams.delete('logActor')
+    window.history.replaceState(window.history.state, '', url)
+    setNavigation({ page, actor })
+  }, [])
+  useEffect(() => {
+    const onPopState = () => setNavigation(readNavigation())
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const controllerRef = useRef<AbortController | null>(null)
@@ -53,14 +75,19 @@ export function LogsPage() {
     try {
       setLogs([])
       const [nextLogs, nextActors] = await Promise.all([
-        fetchOperationLogs(actorKey ? { actor: actorKey } : undefined, controller.signal),
+        fetchOperationLogPage(page, actorKey, controller.signal),
         fetchOperationLogActors(controller.signal),
       ])
+      if (controller.signal.aborted) return
       if (actorKey && !nextActors.some((actor) => actor.key === actorKey)) {
-        setActorKey('')
+        navigate(1, '')
         return
       }
-      setLogs(nextLogs)
+      const lastPage = Math.max(1, nextLogs.pagination.totalPages)
+      if (page > lastPage) { navigate(lastPage, actorKey); return }
+      setLogs(nextLogs.rows)
+      setTotal(nextLogs.pagination.total)
+      setTotalPages(lastPage)
       setActors(nextActors)
     } catch (loadError) {
       if (!controller.signal.aborted) {
@@ -71,7 +98,7 @@ export function LogsPage() {
         setLoading(false)
       }
     }
-  }, [actorKey])
+  }, [actorKey, page, navigate])
 
   useEffect(() => {
     void load()
@@ -80,23 +107,24 @@ export function LogsPage() {
 
   const actorOptions = actors.map((actor) => ({ value: actor.key, label: actor.label }))
   const columns = [
-    { key: 'time', title: '时间', width: 'date', render: (row) => <span className="operation-time-cell">{String(row.created_at).slice(0, 19).replace('T', ' ')}</span> },
+    { key: 'time', title: '北京时间', width: 'date', render: (row) => <span className="operation-time-cell">{operationLogTime(String(row.created_at))}</span> },
     { key: 'actor', title: '操作人', width: 'identity', render: (row) => <strong>{operationLogActorDisplay(row as unknown as OperationLogRow)}</strong> },
-    { key: 'module', title: '模块', width: 'identity', render: (row) => <strong title={String(row.object_type)}>{operationLogModuleLabel(String(row.object_type))}</strong> },
+    { key: 'module', title: '模块', width: 'identity', render: (row) => <strong title={String(row.object_type)}>{operationLogModuleLabel(String(row.object_type), String(row.action_type))}</strong> },
     { key: 'action', title: '动作', width: 'status', render: (row) => <span className="operation-action-chip" title={String(row.action_type)}>{operationLogActionLabel(String(row.action_type))}</span> },
     { key: 'object', title: '对象', width: 'identity', render: (row) => <span className="operation-object-cell"><strong>{operationLogObjectSummary(row as unknown as OperationLogRow)}</strong><small>{String(row.object_id)}</small></span> },
     { key: 'change', title: '变更内容', width: 'wide-content', render: (row) => <span className="operation-reason-cell">{operationLogChangeSummary(row as unknown as OperationLogRow)}</span> },
+    { key: 'details', title: '详情', width: 'status', render: (row) => <Button onClick={() => setSelectedLog(row as unknown as OperationLogRow)}>查看详情</Button> },
     { key: 'reason', title: '原因', width: 'wide-content', render: (row) => <span className="operation-reason-cell">{operationLogReason((row as unknown as OperationLogRow).reason)}</span> },
   ] satisfies Array<DataTableColumn<Record<string, unknown>>>
 
   return (
     <Page
       title="操作日志"
-      action={<Button disabled={logs.length === 0} variant="primary" icon={<Download size={15} />} onClick={() => downloadOperationLogs(logs)}>导出日志</Button>}
+      action={<Button disabled={logs.length === 0} variant="primary" icon={<Download size={15} />} onClick={() => downloadOperationLogs(logs)}>导出本页</Button>}
     >
       <Panel
-        title="当前账号可访问范围内最近 300 条"
-        titleHint="按操作人筛选，查看所属模块和修改内容。"
+        title="操作记录"
+        titleHint="按操作人筛选权限范围内的历史记录。时间统一为北京时间；详情展示已记录的业务字段，未记录的信息无法追溯。"
         actions={(
           <>
             <span className="muted">操作人</span>
@@ -105,7 +133,7 @@ export function LogsPage() {
               label="操作人"
               allLabel="全部操作人"
               disabled={loading}
-              onSelectedValuesChange={(values) => setActorKey(values[0] ?? '')}
+              onSelectedValuesChange={(values) => navigate(1, values[0] ?? '')}
               options={actorOptions}
               selectedValues={actorKey ? [actorKey] : []}
               sortOptions={false}
@@ -123,7 +151,25 @@ export function LogsPage() {
         ) : null}
         {!loading && !error && logs.length === 0 ? <EmptyState title={actorKey ? '该操作人暂无操作日志' : '暂无操作日志'} /> : null}
         {!loading && !error && logs.length > 0 ? <DataTable ariaLabel="操作日志" rows={logs as unknown as Record<string, unknown>[]} columns={columns} /> : null}
+        {!error ? <div className="logs-pagination" role="navigation" aria-label="日志分页">
+          <Button disabled={loading || page <= 1} onClick={() => navigate(1, actorKey)}>首页</Button>
+          <Button disabled={loading || page <= 1} onClick={() => navigate(page - 1, actorKey)}>上一页</Button>
+          <span aria-live="polite">第 {page} / {totalPages} 页，共 {total} 条</span>
+          <Button disabled={loading || page >= totalPages} onClick={() => navigate(page + 1, actorKey)}>下一页</Button>
+          <Button disabled={loading || page >= totalPages} onClick={() => navigate(totalPages, actorKey)}>末页</Button>
+        </div> : null}
       </Panel>
+      {selectedLog ? <Modal open title="操作记录详情" onClose={() => setSelectedLog(null)}>
+        <p>{operationLogTime(selectedLog.created_at)}（北京时间） · {operationLogActorDisplay(selectedLog)} · {operationLogActionLabel(selectedLog.action_type)}</p>
+        <p>对象编号：{selectedLog.object_id}</p>
+        <p>{operationLogChangeSummary(selectedLog)}</p>
+        <p>原因：{operationLogReason(selectedLog.reason)}</p>
+        <DataTable ariaLabel="记录字段详情" rows={operationLogDetails(selectedLog)} columns={[
+          { key: 'label', title: '字段', width: 'identity', render: (row) => String(row.label) },
+          { key: 'before', title: '变更前', width: 'content', render: (row) => String(row.before) },
+          { key: 'after', title: '变更后', width: 'content', render: (row) => String(row.after) },
+        ]} />
+      </Modal> : null}
     </Page>
   )
 }

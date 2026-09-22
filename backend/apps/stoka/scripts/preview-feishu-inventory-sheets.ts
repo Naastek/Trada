@@ -389,9 +389,9 @@ const listener = server.listen(apiPort, '127.0.0.1', () => {
   console.log(`飞书电子表格本地 API: http://127.0.0.1:${apiPort}/api/health`)
   console.log(`前端由主任务代理后启动：STOKA_DEV_SERVER_URL=http://127.0.0.1:${apiPort} PASSAUTH_DEV_SERVER_URL=http://127.0.0.1:${apiPort} VITE_PASSAUTH_WEB_ORIGIN=http://127.0.0.1:${apiPort} VITE_API_BASE_PATH=/api npm --workspace ./frontend/apps/stoka run dev -- --port ${webPort} --strictPort`)
   console.log(`管理员入口：http://127.0.0.1:${webPort}/api/feishu-inventory-demo/login（账号 feishu-inventory-demo；本地示例密码 ${demoPassword}）`)
-  console.log(`库存更新员入口：http://127.0.0.1:${webPort}/api/feishu-inventory-demo/login?role=inventory-only（账号 feishu-inventory-only；可查看设置状态；因无船期编辑权限，读取/预览/确认相关 POST 将返回 403）`)
+  console.log(`库存更新员入口：http://127.0.0.1:${webPort}/api/feishu-inventory-demo/login?role=inventory-only（账号 feishu-inventory-only；可查看设置状态；可一键同步两类来源；原配置/预览/确认接口仍保留权限限制）`)
   console.log(`数据：黄色油旧库存 80 吨（${yellowOld}）将更新为 100 吨，紫色油旧库存 20 吨（${purpleOld}）将更新为 0 吨；两个工作表都将 SHEKOU + HUANGPU 组合值映射到同一个本地港口仓，并包含后续自然周到港。`)
-  console.log('多维表格：管理员点击右上角“同步飞书”，真实本地路由将导入 1 条 1000 箱计划（100% 上海仓）和 1 条 100 箱订单；同步状态会显示成功。')
+  console.log('多维表格：任一已登录示例用户点击右上角“同步飞书”，真实本地路由将导入 1 条 1000 箱计划（100% 上海仓）和 1 条 100 箱订单；同步状态会显示成功。')
   console.log('无真实飞书、真实凭据、文件或数据库。按 Ctrl+C 停止即销毁 pg-mem；重启会从固定两源示例重新开始。')
 })
 listener.once('error', (error) => {

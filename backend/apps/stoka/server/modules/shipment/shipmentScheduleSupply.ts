@@ -8,8 +8,8 @@ export function weeklyShipmentSupplySql(): string {
   return `(select line.id,
                   line.schedule_year::text || '-W' || line.schedule_week::text as shipment_code,
                   line.product_id, line.target_warehouse_id, line.quantity_ton,
-                  line.available_date as expected_warehouse_date,
-                  line.available_date as expected_available_date,
+                  (line.available_date + line.delay_days) as expected_warehouse_date,
+                  (line.available_date + line.delay_days) as expected_available_date,
                   null::date as eta, 'planned'::text as status, null::text as remark,
                   snapshot.confirmed_at as updated_at
            from shipment_schedule_lines line
@@ -27,5 +27,5 @@ export function weeklyShipmentSupplySql(): string {
              on stock_balance.warehouse_id = line.target_warehouse_id
             and stock_balance.product_id = line.product_id
            where stock_balance.balance_date is null
-              or line.available_date > stock_balance.balance_date)`
+              or (line.available_date + line.delay_days) > stock_balance.balance_date)`
 }

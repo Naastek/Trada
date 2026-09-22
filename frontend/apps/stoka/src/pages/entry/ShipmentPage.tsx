@@ -9,6 +9,7 @@ import { InventoryPage } from './InventoryPage'
 export function ShipmentPage({
   data,
   reload,
+  canEdit = false,
   canReadInventory = false,
   canReadTransit = true,
 }: {
@@ -22,6 +23,7 @@ export function ShipmentPage({
     <InventoryPage
       data={data}
       reload={reload}
+      canEditTransit={canEdit}
       canReadInventory={canReadInventory}
       canReadTransit={canReadTransit}
     />

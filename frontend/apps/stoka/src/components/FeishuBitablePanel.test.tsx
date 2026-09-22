@@ -196,9 +196,18 @@ describe('FeishuBitablePanel settings editors', () => {
     mockStatus(old)
     const fetchMock = vi.mocked(fetch)
     const original = fetchMock.getMockImplementation()!
-    fetchMock.mockImplementation(async (input, init) => String(input) === '/api/feishu-bitable/sync'
-      ? new Response(JSON.stringify({ status: next, summary: next.lastSyncSummary }), { status: 200 })
-      : original(input, init))
+    let synced = false
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input) === '/api/feishu-sync/manual') {
+        synced = true
+        return new Response(JSON.stringify({ sources: {
+          plansOrders: { status: 'success', message: '计划与订单已同步', calculationRunId: 'RUN-PANEL-SYNC' },
+          inventory: { status: 'skipped', message: '库存来源尚未配置' },
+        } }), { status: 200 })
+      }
+      if (synced && String(input) === '/api/feishu-bitable/status') return new Response(JSON.stringify(next), { status: 200 })
+      return original(input, init)
+    })
     render(<><FeishuBitablePanel variant="settings" draftOwnerId={ownerId} /><StokaFeishuFloatingSync user={{ id: ownerId, username: 'mock', displayName: 'Mock', role: 'admin' }} /></>)
     expect(await screen.findByText('25 条记录未能写入')).toBeVisible()
     await userEvent.setup().click(screen.getByRole('button', { name: '同步飞书' }))

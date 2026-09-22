@@ -102,6 +102,16 @@ test('HTML app shells stay no-cache', () => {
   assert.match(locationBlock('/trada/buttercheck/'), /add_header\s+Cache-Control\s+"no-cache";/)
 })
 
+test('selector foundation stylesheet resolves from its own static root', () => {
+  const foundation = locationBlock('/trada/foundation.css')
+  assert.ok(foundation.startsWith('location = /trada/foundation.css {'))
+  assert.match(foundation, /root\s+\/path\/to\/trada-selector;/)
+  assert.match(foundation, /try_files\s+\/foundation\.css\s+=404;/)
+  assert.match(foundation, /add_header\s+Cache-Control\s+"no-cache";/)
+  assert.match(foundation, /add_header\s+X-Content-Type-Options\s+"nosniff"\s+always;/)
+  assert.doesNotMatch(foundation, /proxy_pass|rewrite/)
+})
+
 test('selector typography and vendored font files resolve only from its own static root', () => {
   const typography = locationBlock('/trada/typography.css')
 

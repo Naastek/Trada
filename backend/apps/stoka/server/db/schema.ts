@@ -587,6 +587,7 @@ export const shipmentScheduleLines = pgTable(
     scheduleYear: integer('schedule_year').notNull(),
     scheduleWeek: integer('schedule_week').notNull(),
     availableDate: date('available_date').notNull(),
+    delayDays: integer('delay_days').notNull().default(0),
     sheetName: text('sheet_name').notNull(),
     rowNumber: integer('row_number').notNull(),
     columnName: text('column_name').notNull(),
@@ -594,6 +595,7 @@ export const shipmentScheduleLines = pgTable(
   (table) => [
     unique().on(table.snapshotId, table.productId, table.targetWarehouseId, table.scheduleYear, table.scheduleWeek),
     index('idx_shipment_schedule_lines_available').on(table.snapshotId, table.availableDate, table.productId, table.targetWarehouseId),
+    check('chk_shipment_schedule_line_delay', sql`${table.delayDays} >= 0`),
     check('chk_shipment_schedule_line_quantity', sql`${table.quantityTon} > 0`),
     check('chk_shipment_schedule_line_week', sql`${table.scheduleWeek} between 1 and 53`),
     check('chk_shipment_schedule_line_year', sql`${table.scheduleYear} between 2000 and 2100`),

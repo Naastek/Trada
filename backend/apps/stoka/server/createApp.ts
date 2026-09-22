@@ -78,6 +78,7 @@ import {
   runtimeFromEnv,
 } from './modules/feishuBitable/feishuBitableSettings.js'
 import { createFeishuInventoryRoutes } from './modules/feishuSheets/feishuInventoryRoutes.js'
+import { createFeishuManualSyncRoutes } from './modules/feishuSync/feishuManualSyncRoutes.js'
 import type {
   FeishuInventoryRuntime,
 } from './modules/feishuSheets/feishuInventorySettings.js'
@@ -388,6 +389,7 @@ export function createApp(options: CreateAppOptions = {}) {
   app.use('/api', createOperationLogRoutes())
   app.use('/api', createFeishuBitableRoutes(feishuBitableRuntime))
   app.use('/api', createFeishuInventoryRoutes(feishuInventoryRuntime))
+  app.use('/api', createFeishuManualSyncRoutes(feishuBitableRuntime, feishuInventoryRuntime))
   app.use('/api', async (request, response) => {
     response.status(404).json({ message: '接口不存在' })
     await completeMutationRequest(request)

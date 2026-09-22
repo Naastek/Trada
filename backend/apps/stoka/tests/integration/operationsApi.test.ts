@@ -181,6 +181,90 @@ describe('operations api', () => {
     ]))
   })
 
+  it('keeps the legacy 300-row feed while allowing paged access beyond 300 rows', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const admin = await loginAdmin(app)
+    const values: string[] = []
+    const params: string[] = []
+    for (let index = 1; index <= 305; index += 1) {
+      const offset = params.length
+      values.push(`($${offset + 1}, $${offset + 2}, $${offset + 3}, $${offset + 4}, $${offset + 5}, $${offset + 6})`)
+      params.push(
+        `LOG-PAGE-${String(index).padStart(3, '0')}`,
+        'USER-ADMIN',
+        'update',
+        'user_preference',
+        'USER-ADMIN',
+        '2099-01-01T00:00:00.000Z',
+      )
+    }
+    await pool.query(
+      `insert into operation_logs (id, user_id, action_type, object_type, object_id, created_at)
+       values ${values.join(', ')}`,
+      params,
+    )
+
+    const legacy = await admin.get('/api/operation-logs').query({ actor: 'user:USER-ADMIN' }).expect(200)
+    expect(legacy.body.rows).toHaveLength(300)
+    expect(legacy.body.rows.map((row: { id: string }) => row.id)).not.toContain('LOG-PAGE-005')
+    expect(legacy.body.pagination).toMatchObject({ page: 1, pageSize: 300, totalPages: expect.any(Number) })
+
+    const paged = await admin
+      .get('/api/operation-logs')
+      .query({ actor: 'user:USER-ADMIN', page: 7, pageSize: 50 })
+      .expect(200)
+
+    expect(paged.body.rows.map((row: { id: string }) => row.id)).toEqual(expect.arrayContaining([
+      'LOG-PAGE-005',
+      'LOG-PAGE-004',
+      'LOG-PAGE-003',
+      'LOG-PAGE-002',
+      'LOG-PAGE-001',
+    ]))
+    expect(paged.body.pagination).toMatchObject({
+      page: 7,
+      pageSize: 50,
+      total: expect.any(Number),
+      totalPages: expect.any(Number),
+    })
+    expect(paged.body.pagination.total).toBeGreaterThanOrEqual(305)
+  })
+
+  it('orders equal-timestamp operation logs by descending id and defaults paged requests to 50 rows', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const admin = await loginAdmin(app)
+    await pool.query(
+      `insert into operation_logs (id, user_id, action_type, object_type, object_id, created_at)
+       values
+        ('LOG-TIE-A', 'USER-ADMIN', 'update', 'user_preference', 'USER-ADMIN', '2099-02-01T00:00:00.000Z'),
+        ('LOG-TIE-C', 'USER-ADMIN', 'update', 'user_preference', 'USER-ADMIN', '2099-02-01T00:00:00.000Z'),
+        ('LOG-TIE-B', 'USER-ADMIN', 'update', 'user_preference', 'USER-ADMIN', '2099-02-01T00:00:00.000Z')`,
+    )
+
+    const paged = await admin
+      .get('/api/operation-logs')
+      .query({ actor: 'user:USER-ADMIN', page: 1 })
+      .expect(200)
+
+    expect(paged.body.rows.slice(0, 3).map((row: { id: string }) => row.id)).toEqual([
+      'LOG-TIE-C',
+      'LOG-TIE-B',
+      'LOG-TIE-A',
+    ])
+    expect(paged.body.pagination).toMatchObject({ page: 1, pageSize: 50 })
+  })
+
+  it('rejects invalid operation-log page parameters', async () => {
+    const { app } = await createSeededTestApp()
+    const admin = await loginAdmin(app)
+
+    await admin.get('/api/operation-logs').query({ page: 0 }).expect(400, { message: 'page 必须是正整数' })
+    await admin.get('/api/operation-logs').query({ page: '1.5' }).expect(400, { message: 'page 必须是正整数' })
+    await admin.get('/api/operation-logs').query({ page: ['1', '2'] }).expect(400, { message: 'page 必须是正整数' })
+    await admin.get('/api/operation-logs').query({ pageSize: 0 }).expect(400, { message: 'pageSize 必须是正整数' })
+    await admin.get('/api/operation-logs').query({ pageSize: 101 }).expect(400, { message: 'pageSize 最大为 100' })
+  })
+
   it('allows a scoped planner to read plan and order logs for an allowed customer', async () => {
     const { app, pool } = await createSeededTestApp()
     await seedScopedOperationLogObjects(pool)
@@ -208,12 +292,45 @@ describe('operations api', () => {
     )
     const planner = await login(app, 'liangpan', TEST_ONLY_PASSWORDS.compatibleUser)
 
-    const feed = await planner.get('/api/operation-logs').expect(200)
+    const feed = await planner.get('/api/operation-logs').query({ page: 1, pageSize: 1 }).expect(200)
+
+    expect(feed.body.rows.map((row: { id: string }) => row.id)).toEqual(['LOG-PLAN-IN'])
+    expect(feed.body.pagination).toEqual({ page: 1, pageSize: 1, total: 2, totalPages: 2 })
+  })
+
+  it('adds only a restricted user’s own safe manual-sync summaries to their customer-scoped feed', async () => {
+    const { app, pool } = await createSeededTestApp()
+    await seedScopedOperationLogObjects(pool)
+    await pool.query(
+      `insert into operation_logs (id, user_id, action_type, object_type, object_id, new_value)
+       values
+        ('LOG-MANUAL-SELF', 'USER-LIANGPAN', 'feishu_manual_sync', 'feishu_inventory', 'MANUAL-SELF', '{"trigger":"manual","result":"success"}'),
+        ('LOG-MANUAL-OTHER', 'USER-ADMIN', 'feishu_manual_sync', 'feishu_bitable', 'MANUAL-OTHER', '{"trigger":"manual","result":"success"}'),
+        ('LOG-MANUAL-LEGACY', 'USER-LIANGPAN', 'update', 'feishu_inventory', 'LEGACY-SELF', '{}')`,
+    )
+    const planner = await login(app, 'liangpan', TEST_ONLY_PASSWORDS.compatibleUser)
+
+    const feed = await planner.get('/api/operation-logs').query({ page: 1, pageSize: 10 }).expect(200)
 
     expect(feed.body.rows.map((row: { id: string }) => row.id).sort()).toEqual([
+      'LOG-MANUAL-SELF',
       'LOG-ORDER-IN',
       'LOG-PLAN-IN',
     ])
+    expect(feed.body.pagination).toEqual({ page: 1, pageSize: 10, total: 3, totalPages: 1 })
+
+    const ownActor = await planner
+      .get('/api/operation-logs')
+      .query({ actor: 'user:USER-LIANGPAN', page: 1, pageSize: 10 })
+      .expect(200)
+    expect(ownActor.body.rows.map((row: { id: string }) => row.id)).toEqual(['LOG-MANUAL-SELF'])
+
+    const otherActor = await planner
+      .get('/api/operation-logs')
+      .query({ actor: 'user:USER-ADMIN', page: 1, pageSize: 10 })
+      .expect(200)
+    expect(otherActor.body.rows).toEqual([])
+    expect(otherActor.body.pagination).toEqual({ page: 1, pageSize: 10, total: 0, totalPages: 0 })
   })
 
   it('does not expose out-of-scope actors or their logs to a scoped planner', async () => {
@@ -240,8 +357,11 @@ describe('operations api', () => {
   it('fails closed when a restricted operation-log feed resolves no customer ids', async () => {
     const pool = await createTestPool(true)
     await pool.query(
-      `insert into operation_logs (id, action_type, object_type, object_id)
-       values ('LOG-EMPTY-SCOPE', 'update', 'customer_plan', 'PLAN-EMPTY-SCOPE')`,
+      `insert into operation_logs (id, user_id, action_type, object_type, object_id)
+       values
+        ('LOG-EMPTY-SCOPE', null, 'update', 'customer_plan', 'PLAN-EMPTY-SCOPE'),
+        ('LOG-EMPTY-SCOPE-SELF', 'USER-LIANGPAN', 'feishu_manual_sync', 'feishu_bitable', 'MANUAL-EMPTY-SCOPE'),
+        ('LOG-EMPTY-SCOPE-OTHER', 'USER-ADMIN', 'feishu_manual_sync', 'feishu_inventory', 'MANUAL-OTHER-EMPTY-SCOPE')`,
     )
     const app = express()
     app.use((incoming, _response, next) => {
@@ -261,7 +381,14 @@ describe('operations api', () => {
     const server = await createListeningTestServer(app)
     const feed = await request(server).get('/api/operation-logs').expect(200)
 
-    expect(feed.body.rows).toEqual([])
+    expect(feed.body.rows.map((row: { id: string }) => row.id)).toEqual(['LOG-EMPTY-SCOPE-SELF'])
+    expect(feed.body.pagination).toEqual({ page: 1, pageSize: 300, total: 1, totalPages: 1 })
+    const otherActor = await request(server)
+      .get('/api/operation-logs')
+      .query({ actor: 'user:USER-ADMIN', page: 1, pageSize: 10 })
+      .expect(200)
+    expect(otherActor.body.rows).toEqual([])
+    expect(otherActor.body.pagination).toEqual({ page: 1, pageSize: 10, total: 0, totalPages: 0 })
   })
 
   it('returns the same 403 for out-of-scope and missing objects to scoped planners', async () => {

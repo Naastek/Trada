@@ -1,3 +1,4 @@
+import { ShipmentDelayControl } from './ShipmentDelayControl'
 import { useEffect, useMemo, useState } from 'react'
 import type { AppData, ShipmentRow } from '../../types'
 import { requestJson } from '../../api/client'
@@ -48,7 +49,7 @@ type ShipmentSnapshot = {
   total_quantity_ton: string | number
 }
 
-export function TransitSchedulePanel({ data, canRead }: { data: AppData; canRead: boolean }) {
+export function TransitSchedulePanel({ data, canRead, canEdit = false }: { data: AppData; canRead: boolean; canEdit?: boolean }) {
   const initialState = useMemo(() => readTransitTableState(), [])
   const [snapshots, setSnapshots] = useState<ShipmentSnapshot[]>([])
   const [snapshotError, setSnapshotError] = useState('')
@@ -164,7 +165,7 @@ export function TransitSchedulePanel({ data, canRead }: { data: AppData; canRead
     },
     {
       key: 'available',
-      title: '周日可入仓发货',
+      title: '可入仓日期',
       width: 'content',
       sortField: 'available',
       filterActive: isDateFilterActive(filters.availableDate),
@@ -191,6 +192,16 @@ export function TransitSchedulePanel({ data, canRead }: { data: AppData; canRead
       ),
       footer: ton(totalQuantity),
       render: (row) => ton(row.quantity_ton),
+    },
+    {
+      key: 'delay',
+      title: '延迟天数',
+      width: 'content',
+      footer: dash,
+      render: (raw) => {
+        const row = raw as unknown as ShipmentRow
+        return <ShipmentDelayControl key={`${row.id}:${row.delay_days ?? 0}`} row={row} canEdit={canEdit} />
+      },
     },
     {
       key: 'snapshot',
@@ -243,7 +254,7 @@ export function TransitSchedulePanel({ data, canRead }: { data: AppData; canRead
   return (
     <Panel
       title="周度到港"
-      titleHint="当前快照的周度到港量；该周周日可入仓发货。"
+      titleHint="默认于到港周周日可入仓发货，保存延迟后按调整日期计算。每次同步新快照后延迟归零。"
       actions={(
         <PageActions>
           <SearchField ariaLabel="搜索产品、仓库、周数或快照日期" placeholder="搜索产品 / 仓库 / 周数" size="compact" value={filters.query} onValueChange={(query) => setFilters((current) => ({ ...current, query }))} />

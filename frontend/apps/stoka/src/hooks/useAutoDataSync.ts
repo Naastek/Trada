@@ -28,7 +28,7 @@ export function useAutoDataSync(
     const changed = (event: Event) => {
       const detail = (event as CustomEvent<StokaDataChangedEventDetail>).detail
       // A source sync needs a full refresh even if a plan event follows it.
-      if (pending?.reason !== 'feishu-sync') pending = detail
+      if (pending?.reason !== 'feishu-sync' && pending?.reason !== 'shipment-delay') pending = detail
       dirty = true
       void drain()
     }

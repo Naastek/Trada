@@ -105,6 +105,23 @@ await pool.query(`insert into operation_logs
   JSON.stringify({ substituteProductIds: [] }), JSON.stringify({ substituteProductIds: ['MGMT-SKU-LIGHT'] }),
 ])
 
+// Optional audit acceptance dataset; recreated in memory and never persisted.
+if (process.argv.includes('--operation-logs')) {
+  for (let index = 0; index < 351; index += 1) {
+    const sync = index % 50 === 0
+    await pool.query(`insert into operation_logs
+      (id, user_id, action_type, object_type, object_id, old_value, new_value, created_at)
+      values ($1, 'MGMT-ADMIN', $2, $3, $4, $5::jsonb, $6::jsonb, '2026-09-22T15:07:03Z')`, [
+      `MGMT-AUDIT-${String(index).padStart(4, '0')}`,
+      sync ? 'feishu_bitable_sync' : 'update', sync ? 'feishu_bitable' : 'customer_order',
+      sync ? `MGMT-SYNC-${index}` : 'MGMT-PICKUP-TODAY',
+      sync ? null : JSON.stringify({ qtyTon: 1.6, boxQty: 100, outboundDate: '2026-09-21', source: 'feishu_bitable:demo' }),
+      JSON.stringify(sync ? { trigger: 'manual', status: index === 350 ? 'partial' : 'success', plansRead: 10, plansUpserted: 10, ordersRead: 20, ordersUpserted: 19, issueCount: index === 350 ? 1 : 0 }
+        : { qtyTon: 3.2, boxQty: 200, outboundDate: '2026-09-22', source: 'feishu_bitable:demo', customerName: '北区示范客户', productName: '经典系列 16kg', warehouseName: '上海港示范大仓' }),
+    ])
+  }
+}
+
 const adminToken = randomBytes(32).toString('hex')
 const plannerToken = randomBytes(32).toString('hex')
 const readerToken = randomBytes(32).toString('hex')

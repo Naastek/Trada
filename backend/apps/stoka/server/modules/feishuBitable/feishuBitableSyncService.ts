@@ -229,8 +229,7 @@ export async function syncFeishuBitable(
   const seenOrderIds = new Set<string>()
   const syncPlans = options.syncPlans !== false && Boolean(configured.planTableId)
   const syncOrders = options.syncOrders !== false && Boolean(configured.orderTableId)
-  try {
-    // Read the current schema and records once, before any business writes.
+  // Read the current schema and records once, before any business writes.
     // Only inspect authorized/requested tables so plan and order sync stay independent.
     const discovered = (await getPublicStatus(pool, runtime)).discoveredTables
     const recordsByTable = new Map<string, Awaited<ReturnType<FeishuBitableClient['listRecords']>>>()
@@ -404,18 +403,5 @@ export async function syncFeishuBitable(
         trigger,
       },
     })
-    return summary
-  } catch (error) {
-    const message = error instanceof Error ? error.message : '飞书同步失败'
-    await recordSyncResult(pool, { status: 'failed', error: message, userId })
-    await logOperation(pool, {
-      userId,
-      actionType: 'feishu_bitable_sync',
-      objectType: 'feishu_bitable',
-      objectId: createId('FEISHU-SYNC'),
-      newValue: { status: 'failed', trigger },
-      reason: message,
-    })
-    throw error
-  }
+  return summary
 }

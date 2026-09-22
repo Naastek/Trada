@@ -137,5 +137,17 @@ describe('sync refresh and new customer onboarding', () => {
     expect(listRecords).not.toHaveBeenCalled()
     expect((await pool.query('select id from customer_plans')).rows).toHaveLength(0)
     expect((await pool.query('select id from actual_pickups')).rows).toHaveLength(0)
+    expect((await pool.query<{ user_id: string; new_value: unknown; reason: string | null }>(
+      `select user_id, new_value, reason from operation_logs
+       where action_type = 'feishu_bitable_sync' and object_type = 'feishu_bitable'`,
+    )).rows).toEqual([
+      { user_id: 'USER-ADMIN', new_value: { status: 'failed', trigger: 'manual' }, reason: null },
+    ])
+    expect((await pool.query<{ last_sync_status: string; last_sync_error: string | null }>(
+      'select last_sync_status, last_sync_error from feishu_bitable_settings',
+    )).rows[0]).toEqual({
+      last_sync_status: 'failed',
+      last_sync_error: '本次手动同步未完成，请核对飞书连接、映射和本地资料后重试',
+    })
   })
 })

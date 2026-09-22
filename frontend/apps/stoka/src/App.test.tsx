@@ -79,7 +79,7 @@ const initialUsers = [
 ]
 
 function rowsResponse(rows: unknown[] = []) {
-  return new Response(JSON.stringify({ rows }), {
+  return new Response(JSON.stringify({ rows, pagination: { page: 1, pageSize: 50, total: rows.length, totalPages: 1 } }), {
     status: 200,
     headers: { 'Content-Type': 'application/json' },
   })
@@ -424,12 +424,12 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '库存与在途' })).toBeInTheDocument()
-    expect(requests).not.toContain('/api/operation-logs')
+    expect(requests).not.toContain('/api/operation-logs?page=1&pageSize=50')
     expect(requests).not.toContain('/api/backups')
 
     await userEvent.click(screen.getByRole('button', { name: '操作日志' }))
     expect(await screen.findByRole('heading', { name: '操作日志' })).toBeInTheDocument()
-    await waitFor(() => expect(requests).toContain('/api/operation-logs'))
+    await waitFor(() => expect(requests).toContain('/api/operation-logs?page=1&pageSize=50'))
     expect(requests).not.toContain('/api/backups')
 
     await userEvent.click(screen.getByRole('button', { name: '系统设置' }))
@@ -449,7 +449,7 @@ describe('App account management', () => {
         return jsonResponse({ user: adminUser })
       }
 
-      if (url === '/api/operation-logs') {
+      if (url === '/api/operation-logs?page=1&pageSize=50') {
         logAttempts += 1
         if (logAttempts === 1) throw new Error('网络暂时中断')
         return rowsResponse([{
@@ -1123,7 +1123,7 @@ describe('App account management', () => {
 
     expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '操作日志' })).not.toBeInTheDocument()
-    expect(requests).not.toContain('/api/operation-logs')
+    expect(requests).not.toContain('/api/operation-logs?page=1&pageSize=50')
   })
 
   it('hides the customer-plan switcher from roles without customer-plan responsibility', async () => {
@@ -1163,7 +1163,7 @@ describe('App account management', () => {
         return jsonResponse({ user: plannerUser })
       }
 
-      if (url === '/api/operation-logs') {
+      if (url === '/api/operation-logs?page=1&pageSize=50') {
         return jsonResponse({ message: '仅管理员或计划员可查看操作日志' }, 403)
       }
 
@@ -1188,7 +1188,7 @@ describe('App account management', () => {
         return jsonResponse({ user: plannerUser })
       }
 
-      if (url === '/api/operation-logs') {
+      if (url === '/api/operation-logs?page=1&pageSize=50') {
         return rowsResponse([
           {
             id: 'LOG-PASSAUTH',

@@ -211,6 +211,7 @@ export type ShipmentRow = {
   quantity_ton: string | number
   schedule_year: number
   schedule_week: number
+  delay_days?: number
   available_date: string
   product_name: string
   warehouse_name: string

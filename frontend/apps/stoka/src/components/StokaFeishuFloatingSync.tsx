@@ -1,115 +1,124 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { FloatingAction } from '@trada/ui/floating'
+import { Modal } from '@trada/ui/surfaces'
 import { ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
-import { FeishuInventorySyncModal } from '../pages/entry/FeishuInventorySyncModal'
+import { notifyDataChanged, requestErrorMessage, requestJson } from '../api/client'
 import { publishFeishuInventoryChanged } from '../feishuInventorySyncEvents'
-import { openFeishuBitableSettings } from '../settingsQuery'
-import { requestErrorMessage, requestJson } from '../api/client'
 import { dispatchToast } from './toastEvents'
-import { publishFeishuSyncStatus } from '../feishuSyncEvents'
-import { hasStokaPermission } from '../navigation'
-import { isFeishuBitablePublicStatus, isFeishuBitableSyncSummary } from '../feishuBitable'
 import type { User } from '../types'
+import { hasStokaPermission } from '../navigation'
+import { isFeishuBitablePublicStatus } from '../feishuBitable'
+import { publishFeishuSyncStatus } from '../feishuSyncEvents'
 
-function canSyncFeishu(user: User): boolean {
-  return (
-    hasStokaPermission(user, 'entry.demands.write', ['admin', 'planner']) ||
-    hasStokaPermission(user, 'entry.outbound_registration.write', ['admin', 'sales_assistant'])
-  )
+type SourceResult = { status: 'success' | 'failed' | 'skipped' | 'unknown'; message: string; calculationRunId?: string }
+type SyncResult = { mode?: 'mock' | 'live'; sources: { plansOrders: SourceResult; inventory: SourceResult } }
+type SyncProps = { user: User; onSynced?: () => void | Promise<void> }
+
+function isSourceResult(value: unknown): value is SourceResult {
+  if (!value || typeof value !== 'object') return false
+  const row = value as Record<string, unknown>
+  return ['success', 'failed', 'skipped', 'unknown'].includes(String(row.status))
+    && typeof row.message === 'string'
+    && (row.status === 'success'
+      ? typeof row.calculationRunId === 'string' && row.calculationRunId.trim().length > 0
+      : row.calculationRunId === undefined || typeof row.calculationRunId === 'string')
 }
 
-type SyncProps = { user: User; onSynced?: () => void | Promise<void> }
-type PlanSyncResult = { message: string; error: boolean }
+function isSyncResult(value: unknown): value is SyncResult {
+  if (!value || typeof value !== 'object') return false
+  const row = value as Record<string, unknown>
+  if (!row.sources || typeof row.sources !== 'object') return false
+  const sources = row.sources as Record<string, unknown>
+  return (row.mode === undefined || row.mode === 'mock' || row.mode === 'live')
+    && isSourceResult(sources.plansOrders) && isSourceResult(sources.inventory)
+}
 
 export function StokaFeishuFloatingSync(props: SyncProps) {
   return <FeishuSyncControl key={props.user.id} {...props} />
 }
 
 function FeishuSyncControl({ user, onSynced }: SyncProps) {
+  const [open, setOpen] = useState(false)
   const [syncing, setSyncing] = useState(false)
-  const [inventoryOpen, setInventoryOpen] = useState(false)
-  const [planResult, setPlanResult] = useState<PlanSyncResult | null>(null)
+  const [result, setResult] = useState<SyncResult | null>(null)
+  const [error, setError] = useState('')
   const active = useRef(false)
   const inFlight = useRef(false)
-  const canSyncPlans = canSyncFeishu(user)
-  const canSyncInventory = hasStokaPermission(user, 'entry.inventory.write', ['admin', 'sales_assistant', 'upstream_china'])
-    && hasStokaPermission(user, 'entry.shipments.write', ['admin', 'sales_assistant', 'upstream_singapore'])
-  const canManageSettings = hasStokaPermission(user, 'system.parameters.manage', ['admin'])
-
   useEffect(() => {
     active.current = true
     return () => { active.current = false }
   }, [])
 
-  const handleSync = useCallback(async () => {
+  const handleSync = async () => {
     if (inFlight.current) return
-    setPlanResult(null)
-    if (canSyncInventory) setInventoryOpen(true)
-    if (!canSyncPlans) return
     inFlight.current = true
     setSyncing(true)
+    setOpen(true)
+    setResult(null)
+    setError('')
     try {
-      const response = await requestJson<{ summary?: unknown; status?: unknown }>(
-        '/api/feishu-bitable/sync', { method: 'POST' },
-      )
+      const response = await requestJson<unknown>('/api/feishu-sync/manual', { method: 'POST' })
       if (!active.current) return
-      if (!isFeishuBitablePublicStatus(response?.status) || !isFeishuBitableSyncSummary(response?.summary)) {
-        throw new Error('同步后未返回完整的接入状态与同步结果，请重新读取状态')
+      if (!isSyncResult(response)) throw new Error('未收到完整同步结果，请重新读取状态后核对。')
+      setResult(response)
+      const sources = Object.values(response.sources)
+      for (const source of sources) {
+        if (source.status === 'success' && source.calculationRunId) notifyDataChanged(source.calculationRunId, 'feishu-sync')
       }
-      publishFeishuSyncStatus(response.status, user.id)
-      const summary = response.summary
-      const issuesCount = summary.mappingIssues.length
-      let message = `${response.status.mode === 'mock' ? '本地模拟 · ' : ''}计划与订单：已更新 ${summary.plansUpserted} 条计划、${summary.ordersUpserted} 条订单。`
-      if (issuesCount > 0) message += `另有 ${issuesCount} 项同步问题，请在飞书连接设置中检查。`
-      setPlanResult({ message, error: issuesCount > 0 })
-      dispatchToast(message, issuesCount > 0 ? 'error' : response.status.mode === 'mock' ? 'info' : 'success')
-      try {
-        await onSynced?.()
-      } catch {
-        if (!active.current) return
-        const refreshError = `${message} 页面刷新失败，请刷新页面。`
-        setPlanResult({ message: refreshError, error: true })
-        dispatchToast(refreshError, 'error')
+      publishFeishuInventoryChanged(user.id)
+      const hasError = sources.some((source) => source.status === 'failed' || source.status === 'unknown')
+      dispatchToast(hasError ? '飞书同步存在未完成项，请查看同步结果。' : sources.some((source) => source.status === 'success') ? '飞书同步已完成。' : '尚无可同步的飞书来源。', hasError ? 'error' : 'info')
+      const canReadStatus = ['entry.demands.read', 'entry.outbound_registration.read', 'system.parameters.manage']
+        .some((permission) => hasStokaPermission(user, permission))
+      if (canReadStatus) {
+        try {
+          const status = await requestJson<unknown>('/api/feishu-bitable/status')
+          if (!active.current) return
+          if (!isFeishuBitablePublicStatus(status)) throw new Error('状态不完整')
+          publishFeishuSyncStatus(status, user.id)
+        } catch {
+          if (active.current) setError('同步结果已返回，连接状态读取失败，请重新读取状态。')
+        }
       }
-    } catch (error) {
       if (!active.current) return
-      const message = `计划与订单：${requestErrorMessage(error, '飞书同步失败，请重试。')}`
-      setPlanResult({ message, error: true })
-      dispatchToast(message, 'error')
+      if (sources.some((source) => source.status === 'success')) {
+        try { await onSynced?.() } catch {
+          if (active.current) setError('同步结果已保存，页面刷新失败，请刷新页面。')
+        }
+      }
+    } catch (cause) {
+      if (!active.current) return
+      setError(requestErrorMessage(cause, '未能取得同步结果，请核对操作日志后重试。'))
     } finally {
       inFlight.current = false
       if (active.current) setSyncing(false)
     }
-  }, [onSynced, canSyncInventory, canSyncPlans, user.id])
+  }
 
-  if (!canSyncPlans && !canSyncInventory) return null
-
-  const scope = canSyncPlans && canSyncInventory ? '计划与订单、库存与在途' : canSyncInventory ? '库存与在途' : '计划与订单'
   return <>
     <FloatingAction
       className="stoka-feishu-sync-trigger"
       aria-label={syncing ? '正在同步飞书' : '同步飞书'}
-      disabled={syncing || inventoryOpen}
+      disabled={syncing}
       icon={<RefreshCw aria-hidden="true" className={syncing ? 'stoka-feishu-floating__icon--spinning' : undefined} size={16} />}
       label={syncing ? '正在同步飞书' : '同步飞书'}
-      title={`同步${scope}${canSyncInventory ? '，库存与在途核对后确认更新' : ''}`}
+      title="同步已配置的计划、订单、库存与在途"
       onClick={() => void handleSync()}
     />
-    {canSyncInventory ? <FeishuInventorySyncModal
-      open={inventoryOpen}
-      onClose={() => setInventoryOpen(false)}
-      reload={async () => { await onSynced?.() }}
-      onCompleted={(message) => dispatchToast(message, message.includes('刷新失败') ? 'error' : 'success')}
-      onStatusChanged={() => publishFeishuInventoryChanged(user.id)}
-      onOpenSettings={canManageSettings ? () => { setInventoryOpen(false); openFeishuBitableSettings() } : undefined}
-      syncPending={syncing}
-      headerContent={canSyncPlans ? syncing
-        ? <LoadingState message="计划与订单：正在同步…" />
-        : planResult ? planResult.error
-          ? <ErrorState message={planResult.message} />
-          : <SuccessState message={planResult.message} />
-        : null : undefined}
-    /> : null}
+    <Modal open={open} title="飞书同步结果" onClose={() => setOpen(false)}>
+      {syncing ? <LoadingState message="正在读取并校验飞书数据，通过后自动更新…" /> : null}
+      {error ? <ErrorState message={error} /> : null}
+      {result ? <>
+        {result.mode === 'mock' ? <p>本地模拟</p> : null}
+        {(['plansOrders', 'inventory'] as const).map((key) => {
+          const source = result.sources[key]
+          const title = key === 'plansOrders' ? '计划与订单' : '库存与在途'
+          return source.status === 'success' ? <SuccessState key={key} message={source.message} />
+            : source.status === 'skipped' ? <p key={key}>{title}：{source.message}</p>
+              : <ErrorState key={key} title={title} message={source.message} />
+        })}
+      </> : null}
+    </Modal>
   </>
 }

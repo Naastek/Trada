@@ -31,6 +31,12 @@ type OperationLogQueryContext = {
   params: string[]
 }
 
+type OperationLogPagination = {
+  page: number
+  pageSize: number
+  offset: number
+}
+
 function isDrilldownObjectType(value: string): value is DrilldownObjectType {
   return Object.hasOwn(drilldownTables, value)
 }
@@ -38,7 +44,7 @@ function isDrilldownObjectType(value: string): value is DrilldownObjectType {
 function restrictedCustomerFeedOwnershipJoin(customerIds: string[]) {
   const placeholders = customerIds.map((_, index) => `$${index + 1}`).join(', ')
   return {
-    join: `join (
+    join: `left join (
       select 'customer' as object_type, customer.id as object_id
       from customers customer
       where customer.id in (${placeholders})
@@ -63,6 +69,12 @@ function restrictedCustomerFeedOwnershipJoin(customerIds: string[]) {
      and owned_object.object_id = l.object_id`,
     params: customerIds,
   }
+}
+
+function ownManualSyncSummaryClause(placeholder: string) {
+  return `l.user_id = ${placeholder}
+    and l.action_type = 'feishu_manual_sync'
+    and l.object_type in ('feishu_bitable', 'feishu_inventory')`
 }
 
 async function assertCanAccessDrilldownObject(
@@ -105,6 +117,35 @@ function parseActorFilter(value: unknown): OperationLogActorFilter | null {
     if (authUserId && authUserId.length <= 200) return { kind: 'platform', authUserId }
   }
   badRequest('操作人筛选格式不正确')
+}
+
+function parsePositiveIntegerQueryParam(value: unknown, field: 'page' | 'pageSize', defaultValue: number) {
+  if (value === undefined) return defaultValue
+  if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value)) {
+    badRequest(`${field} 必须是正整数`)
+  }
+  const parsed = Number(value)
+  if (!Number.isSafeInteger(parsed)) {
+    badRequest(`${field} 必须是正整数`)
+  }
+  return parsed
+}
+
+function parseOperationLogPagination(request: Request): OperationLogPagination {
+  if (request.query.page === undefined && request.query.pageSize === undefined) {
+    return { page: 1, pageSize: 300, offset: 0 }
+  }
+
+  const page = parsePositiveIntegerQueryParam(request.query.page, 'page', 1)
+  const pageSize = parsePositiveIntegerQueryParam(request.query.pageSize, 'pageSize', 50)
+  if (pageSize > 100) {
+    badRequest('pageSize 最大为 100')
+  }
+  const offset = (page - 1) * pageSize
+  if (!Number.isSafeInteger(offset)) {
+    badRequest('page 必须是正整数')
+  }
+  return { page, pageSize, offset }
 }
 
 async function resolveOperationLogQueryContext(
@@ -152,12 +193,14 @@ async function resolveOperationLogQueryContext(
     const scope = await resolveCustomerScope(request.pool, request.currentUser)
     if (scope.restricted) {
       if (scope.customerIds.length === 0) {
-        filter = 'where false'
-        params = []
+        filter = `where ${ownManualSyncSummaryClause('$1')}`
+        params = [request.currentUser.id]
       } else {
         const scopedFeed = restrictedCustomerFeedOwnershipJoin(scope.customerIds)
         ownershipJoin = scopedFeed.join
-        params = scopedFeed.params
+        const ownSummaryPlaceholder = `$${scopedFeed.params.length + 1}`
+        filter = `where (owned_object.object_id is not null or (${ownManualSyncSummaryClause(ownSummaryPlaceholder)}))`
+        params = [...scopedFeed.params, request.currentUser.id]
       }
     }
   }
@@ -264,17 +307,35 @@ export function createOperationLogRoutes(options: OperationLogRouteOptions = {})
         await resolveOperationLogQueryContext(request, resolveCustomerScope),
         parseActorFilter(request.query.actor),
       )
+      const pagination = parseOperationLogPagination(request)
+      const countResult = await request.pool.query<{ total: number }>(
+        `select count(*)::int as total
+         from operation_logs l
+         ${context.ownershipJoin}
+         ${context.filter}`,
+        context.params,
+      )
       const result = await request.pool.query(
         `select l.*, u.username, u.display_name
          from operation_logs l
          ${context.ownershipJoin}
          left join users u on u.id = l.user_id
          ${context.filter}
-         order by l.created_at desc
-         limit 300`,
-        context.params,
+         order by l.created_at desc, l.id desc
+         limit $${context.params.length + 1}
+         offset $${context.params.length + 2}`,
+        [...context.params, pagination.pageSize, pagination.offset],
       )
-      response.json({ rows: result.rows })
+      const total = countResult.rows[0]?.total ?? 0
+      response.json({
+        rows: result.rows,
+        pagination: {
+          page: pagination.page,
+          pageSize: pagination.pageSize,
+          total,
+          totalPages: Math.ceil(total / pagination.pageSize),
+        },
+      })
     } catch (error) {
       next(error)
     }

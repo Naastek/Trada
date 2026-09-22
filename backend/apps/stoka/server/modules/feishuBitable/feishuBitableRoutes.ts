@@ -1,5 +1,6 @@
 import type { CurrentUser, Queryable } from '../../shared/types.js'
-import { badRequest, forbidden } from '../../shared/errors.js'
+import { HttpError, badRequest, forbidden } from '../../shared/errors.js'
+import { createId } from '../../shared/ids.js'
 import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
 import {
   getEffectivePermissionKeys,
@@ -10,10 +11,11 @@ import {
 } from '../auth/permissions.js'
 import { runCalculation } from '../calculation/calculationService.js'
 import { withTransaction } from '../calculation/autoCalculation.js'
-import { type FeishuBitableRuntime, getPublicStatus, loadSettingsRow, saveBitableSettings } from './feishuBitableSettings.js'
+import { type FeishuBitableRuntime, getPublicStatus, loadSettingsRow, recordSyncResult, saveBitableSettings } from './feishuBitableSettings.js'
 import { probeFeishuBitable, syncFeishuBitable } from './feishuBitableSyncService.js'
 import { detectFeishuProductMappings } from './feishuBitableDetection.js'
 import { previewFeishuBitable } from './feishuBitablePreview.js'
+import { logOperation } from '../operationLog/operationLogService.js'
 
 // Source values are mapping configuration for administrators, not ordinary readers.
 async function publicStatusForUser(pool: Queryable, runtime: FeishuBitableRuntime, user: CurrentUser | undefined) {
@@ -23,6 +25,36 @@ async function publicStatusForUser(pool: Queryable, runtime: FeishuBitableRuntim
     ...status,
     discoveredTables: status.discoveredTables.map(table => ({ tableId: table.tableId, tableName: table.tableName, fieldNames: table.fieldNames })),
   }
+}
+
+function commitOutcomeUnknown(error: unknown): boolean {
+  return error instanceof HttpError && error.details?.code === 'STOKA_COMMIT_OUTCOME_UNKNOWN'
+}
+
+async function recordManualBitableSyncFailure(
+  pool: Queryable,
+  userId: string,
+  error: unknown,
+) {
+  const unknown = commitOutcomeUnknown(error)
+  await Promise.allSettled([
+    unknown
+      ? Promise.resolve()
+      : recordSyncResult(pool, {
+        status: 'failed',
+        error: '本次手动同步未完成，请核对飞书连接、映射和本地资料后重试',
+        userId,
+      }),
+    logOperation(pool, {
+      userId,
+      actionType: 'feishu_bitable_sync',
+      objectType: 'feishu_bitable',
+      objectId: createId('FEISHU-SYNC'),
+      newValue: unknown
+        ? { status: 'unknown', trigger: 'manual', commitOutcome: 'unknown' }
+        : { status: 'failed', trigger: 'manual' },
+    }),
+  ])
 }
 
 export function createFeishuBitableRoutes(runtime: FeishuBitableRuntime) {
@@ -90,6 +122,7 @@ export function createFeishuBitableRoutes(runtime: FeishuBitableRuntime) {
   })
 
   router.post('/feishu-bitable/sync', requireAuth, async (request, response, next) => {
+    let syncAttempted = false
     try {
       if (!request.currentUser) forbidden()
       const keys = await getEffectivePermissionKeys(request.pool, request.currentUser)
@@ -107,6 +140,7 @@ export function createFeishuBitableRoutes(runtime: FeishuBitableRuntime) {
       const syncOrders = keys.includes('entry.outbound_registration.write') && table !== 'plans'
       if (!syncPlans && !syncOrders) forbidden('无权同步飞书计划或订单')
       response.json(await withTransaction(request.pool, async (client) => {
+        syncAttempted = true
         const summary = await syncFeishuBitable(client, runtime, request.currentUser, {
           syncPlans,
           syncOrders,
@@ -117,6 +151,9 @@ export function createFeishuBitableRoutes(runtime: FeishuBitableRuntime) {
         return { ...result, calculation: { calculationRunId: calculation.calculationRunId } }
       }))
     } catch (error) {
+      if (syncAttempted && request.currentUser) {
+        await recordManualBitableSyncFailure(request.pool, request.currentUser.id, error)
+      }
       next(error)
     }
   })

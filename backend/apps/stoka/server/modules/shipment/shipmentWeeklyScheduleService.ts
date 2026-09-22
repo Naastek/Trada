@@ -354,7 +354,7 @@ export async function listWeeklyShipmentSchedule(pool: Queryable) {
   const result = await queryDateText(
     pool,
     `select line.id, line.snapshot_id, line.product_id, line.target_warehouse_id, line.quantity_ton,
-            line.schedule_year, line.schedule_week, line.available_date::text as available_date,
+            line.schedule_year, line.schedule_week, line.delay_days, (line.available_date + line.delay_days)::text as available_date,
             product.product_name, warehouse.warehouse_name, snapshot.snapshot_date::text as snapshot_date, snapshot.sheet_sources
        from shipment_schedule_lines line
        join ${feishuShipmentSnapshotsSql()} snapshot on snapshot.id = line.snapshot_id and snapshot.is_current = true
@@ -362,7 +362,7 @@ export async function listWeeklyShipmentSchedule(pool: Queryable) {
        join warehouses warehouse on warehouse.id = line.target_warehouse_id
       order by line.available_date, warehouse.warehouse_code, product.product_code, line.id`,
     `select line.id, line.snapshot_id, line.product_id, line.target_warehouse_id, line.quantity_ton,
-            line.schedule_year, line.schedule_week, line.available_date,
+            line.schedule_year, line.schedule_week, line.delay_days, (line.available_date + line.delay_days) as available_date,
             product.product_name, warehouse.warehouse_name, snapshot.snapshot_date, snapshot.sheet_sources
        from shipment_schedule_lines line
        join ${feishuShipmentSnapshotsSql()} snapshot on snapshot.id = line.snapshot_id and snapshot.is_current = true

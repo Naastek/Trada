@@ -62,6 +62,9 @@ function poolFor(options: {
       if (text.includes('from feishu_inventory_settings')) {
         return result([]) as QueryResult<T>
       }
+      if (text.includes('select line.id, line.delay_days from shipment_schedule_lines')) {
+        return { rows: [], rowCount: 0 }
+      }
       if (text.includes('from plan_amplification_publications')) {
         return result([]) as QueryResult<T>
       }

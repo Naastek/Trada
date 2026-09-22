@@ -35,6 +35,7 @@ function downloadInventory(rows: InventoryDisplayRow[]) {
 
 export function InventoryPage({
   data,
+  canEditTransit = false,
   canReadInventory = true,
   canReadTransit = true,
   canReadDynamicInventory = false,
@@ -43,6 +44,7 @@ export function InventoryPage({
   data: AppData
   reload: () => Promise<void>
   canEdit?: boolean
+  canEditTransit?: boolean
   canReadInventory?: boolean
   canReadTransit?: boolean
   canUploadInventoryTransit?: boolean
@@ -94,7 +96,7 @@ export function InventoryPage({
       {canReadInventory ? <Panel title="当前库存" actions={<PageActions><SearchField ariaLabel="搜索库存" placeholder="搜索仓库 / SKU" size="compact" value={query} onValueChange={setQuery} /><Button icon={<Download size={15} />} disabled={!visibleInventoryRows.length} onClick={() => downloadInventory(visibleInventoryRows)}>导出 CSV</Button></PageActions>}>
         <DataTable ariaLabel="库存表" rows={visibleInventoryRows as unknown as Record<string, unknown>[]} columns={columns} empty="当前筛选下没有飞书库存。" />
       </Panel> : null}
-      {canReadTransit ? <TransitSchedulePanel data={data} canRead /> : null}
+      {canReadTransit ? <TransitSchedulePanel data={data} canRead canEdit={canEditTransit} /> : null}
       </>}
     </WorkspaceTabsPage>
   )

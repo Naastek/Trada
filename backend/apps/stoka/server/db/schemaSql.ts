@@ -328,6 +328,7 @@ CREATE TABLE IF NOT EXISTS shipment_schedule_lines (
   schedule_year integer NOT NULL,
   schedule_week integer NOT NULL,
   available_date date NOT NULL,
+  delay_days integer NOT NULL DEFAULT 0 CHECK(delay_days >= 0),
   sheet_name text NOT NULL,
   row_number integer NOT NULL,
   column_name text NOT NULL,

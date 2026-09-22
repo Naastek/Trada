@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express'
 import { HttpError, badRequest, forbidden } from '../../shared/errors.js'
+import { createId } from '../../shared/ids.js'
 import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
 import {
   getEffectivePermissionKeys,
@@ -23,6 +24,7 @@ import {
   type FeishuInventoryRuntime,
 } from './feishuInventorySettings.js'
 import { parseFeishuSheetsLocator } from './feishuSheetsClient.js'
+import { logOperation } from '../operationLog/operationLogService.js'
 
 function commitOutcomeUnknown(error: unknown): boolean {
   return error instanceof HttpError && error.details?.code === 'STOKA_COMMIT_OUTCOME_UNKNOWN'
@@ -111,6 +113,7 @@ export function createFeishuInventoryRoutes(runtime: FeishuInventoryRuntime) {
 
   router.post('/feishu-inventory/confirm', ...useInventorySource, async (request, response, next) => {
     let prepared: Awaited<ReturnType<typeof prepareFeishuInventoryConfirmation>> | null = null
+    let confirmationAttempted = false
     try {
       if (!request.currentUser) forbidden()
       const token = request.get('X-Import-Preview-Token')
@@ -118,15 +121,32 @@ export function createFeishuInventoryRoutes(runtime: FeishuInventoryRuntime) {
       prepared = await prepareFeishuInventoryConfirmation(request.pool, request.currentUser.id, token, runtime)
       response.json(await withAutomaticCalculation(
         request,
-        (client) => confirmFeishuInventory(client, request.currentUser?.id, prepared!),
+        (client) => {
+          confirmationAttempted = true
+          return confirmFeishuInventory(client, request.currentUser?.id, prepared!)
+        },
       ))
     } catch (error) {
-      if (prepared && !commitOutcomeUnknown(error)) {
-        await recordFeishuInventorySyncResult(request.pool, {
-          settingsRevision: prepared.context.settings.revision,
-          status: 'failed',
-          error: '同步未完成，请核对飞书数据、配置和当前库存后重新读取',
-        }).catch(() => false)
+      if (prepared && confirmationAttempted && request.currentUser) {
+        const unknown = commitOutcomeUnknown(error)
+        await Promise.allSettled([
+          unknown
+            ? Promise.resolve()
+            : recordFeishuInventorySyncResult(request.pool, {
+              settingsRevision: prepared.context.settings.revision,
+              status: 'failed',
+              error: '同步未完成，请核对飞书数据、配置和当前库存后重新读取',
+            }),
+          logOperation(request.pool, {
+            userId: request.currentUser.id,
+            actionType: 'feishu_inventory_sync',
+            objectType: 'feishu_inventory',
+            objectId: createId('FEISHU-INVENTORY-SYNC'),
+            newValue: unknown
+              ? { status: 'unknown', trigger: 'manual', commitOutcome: 'unknown' }
+              : { status: 'failed', trigger: 'manual' },
+          }),
+        ])
       }
       next(error)
     }

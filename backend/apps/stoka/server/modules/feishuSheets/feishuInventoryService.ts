@@ -286,6 +286,7 @@ export async function confirmFeishuInventory(client: Queryable, actorId: string 
 export async function confirmScheduledFeishuInventorySync(
   client: Queryable,
   prepared: Awaited<ReturnType<typeof prepareScheduledFeishuInventorySync>>,
+  actorId?: string,
 ) {
   const { context, workbook, readAt, runtime } = prepared
   await lockContext(client, context, runtime)
@@ -293,5 +294,5 @@ export async function confirmScheduledFeishuInventorySync(
   if (parsed.response.errors.length) {
     badRequestWithDetails('飞书数据存在错误，尚未更新库存与在途', { errors: parsed.response.errors })
   }
-  return persistConfirmedFeishuInventory(client, undefined, prepared, parsed)
+  return persistConfirmedFeishuInventory(client, actorId, prepared, parsed)
 }
