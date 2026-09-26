@@ -168,33 +168,24 @@ For local browser acceptance, launch `preview-feishu-inventory-sheets.ts` using 
 
 库存与在途的周度到港表支持按行调整延迟天数，最低为 0；有船期读写权限的用户可保存，未修改时保存禁用。保存以原到港周周日加天数计算可入仓日期，原到港周和数量保持不变，并在同一事务内审计、重新计算。保存后刷新业务数据；每次成功同步新快照后延迟重置为 0，失败同步保留现有调整。迁移 `0057_youthful_silver_centurion.sql` 仅增加默认值为 0 的非负整数列，需先于新版 API 运行。
 
-## 月度计划进度验收
+## 周计划进度验收
 
-全盘透视每个仓库/SKU 左侧展示北京时间当前月份的两条进度。计划落实进度采用当前飞书来源、当前有效个人或全员放大后的完整月度计划及当月已发布订单（含未来出货日期），遵守当前客户范围；不受库存观察区间影响，不代表实际提货。跨月计划复用完整整包装日历归月。时间进度为当天日期 / 当月天数（含当天）。超过 100% 保留数值，条形封顶；无计划、零基数、来源未配置分别显示状态，不触发新异常规则。
+每个仓库/SKU 的周格上方显示完整周期计划与已登记订单的落实情况，浅底将其与下方库存卡片组成一组。分母跟随当前有效放大设置；订单含未来出货日期，不代表实际提货。显示日期、订单、计划或放大设置变动后，各周重新计算。月时间进度在矩阵上方只显示一次，采用北京时间当天日期 / 当月天数（含当天）。
 
-两个终端分别启动（仅临时内存数据，不连接生产或飞书）：
+超过 100% 保留实际数值并列出超出数量，条形封顶；无计划、零基数和来源未配置保持独立状态，不触发新的异常规则。文案分层：订单落实、未下单/超出数量和缺失状态直接显示；完整计划与预测余量的区别、含未来订单及时间含当天等口径放入共享 HelpTip。点击库存卡片可查看本期完整计划、已登记订单及库存增减来源。
 
-```bash
-NODE_ENV=development env -u DATABASE_URL node --import tsx backend/apps/stoka/scripts/preview-order-plan-inventory.ts --monthly-progress
-STOKA_DEV_SERVER_URL=http://127.0.0.1:3231 PASSAUTH_DEV_SERVER_URL=http://127.0.0.1:3231 VITE_API_BASE_PATH=/api npm --workspace ./frontend/apps/stoka run dev -- --port 5231 --strictPort
-```
+### 数量抵扣与周度计划进度本地验收
 
-启动后访问 <http://127.0.0.1:5231/api/order-plan-demo/login>，免密示例账号 `order-plan-demo`；只读入口为 `/api/order-plan-demo/readonly`。`ORDER-PLAN-DEMO` 同仓两客户合计 200 箱计划、50 箱订单，左侧应显示 25%；桶装 SKU 显示 0%。检查窄屏左列及说明按钮，切换日期范围后月度比例保持不变。两个终端 Ctrl+C 停止，内存示例随进程退出清理，重复启动重建。
-
-文案分层：月份、计划/时间百分比及缺失状态是当前事实，直接显示；订单包含未来登记、不代表实际提货、时间含当天等口径放入共享 HelpTip。
-
-### 数量抵扣与计划风险本地验收
-
-库存预测改用完整计划先放大、再抵扣同客户/SKU/大仓/计划周期已发布订单的数量，余量从北京时间业务日均摊至计划结束日；日线性逐日扣除，周线性仍按周提前备货。已过期余量只留在计划复盘，不作历史实盘消耗回放。全盘透视同时比较订单测算与含剩余计划测算：后者缺口且前者可覆盖时增加明黄色“计划风险”，与红色断供并存；黄色不证明客户计划错误。
+库存预测改用完整计划先放大、再抵扣同客户/SKU/大仓/计划周期已发布订单的数量，余量从北京时间业务日均摊至计划结束日；日线性逐日扣除，周线性仍按周提前备货。已过期余量只留在计划复盘，不作历史实盘消耗回放。断供颜色只表示完整计划情景下的库存预测；仅订单情景保留为中性明细，不另设计划风险。
 
 侧栏统计全部授权范围、业务今天起未来30天的连续风险事件，同仓SKU连续跨周缺货在每类角标内只计一次，恢复后再次缺货另计；最多显示3种角标，各类计数不能相加。点击同步矩阵统计日期并定位事件涉及的周卡。计划分析保留原始100%准确度基准，与全盘当前有效备货计划分母不同。
 
 使用纯内存、合成来源的验收入口（不连接已有数据库）：
 
 ```bash
-NODE_ENV=development env -u DATABASE_URL node --import tsx backend/apps/stoka/scripts/preview-order-plan-inventory.ts --plan-risk --verify
-NODE_ENV=development env -u DATABASE_URL node --import tsx backend/apps/stoka/scripts/preview-order-plan-inventory.ts --plan-risk
+NODE_ENV=development env -u DATABASE_URL node --import tsx backend/apps/stoka/scripts/preview-order-plan-inventory.ts --weekly-progress --verify
+NODE_ENV=development env -u DATABASE_URL node --import tsx backend/apps/stoka/scripts/preview-order-plan-inventory.ts --weekly-progress
 STOKA_DEV_SERVER_URL=http://127.0.0.1:3231 PASSAUTH_DEV_SERVER_URL=http://127.0.0.1:3231 VITE_API_BASE_PATH=/api npm --workspace ./frontend/apps/stoka run dev -- --port 5231 --strictPort
 ```
 
-启动后管理员入口为 `http://127.0.0.1:5231/api/order-plan-demo/login`，只读入口为 `/api/order-plan-demo/readonly`，无需密码。`ORDER-PLAN-RISK` 数据覆盖红黄并存、订单断供、超出/正好/不足以及高风险/风险。停止两个本任务进程即可关闭服务，内存数据随进程结束清空；重启可重复生成。
+启动后管理员入口为 `http://127.0.0.1:5231/api/order-plan-demo/login`，只读入口为 `/api/order-plan-demo/readonly`，无需密码。`ORDER-PLAN-RISK` 数据覆盖完整计划断供、订单断供、完整周进度的超出/正好/不足，以及高风险/风险。停止两个本任务进程即可关闭服务，内存数据随进程结束清空；重启可重复生成。

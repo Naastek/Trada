@@ -1,9 +1,9 @@
 /* Keep compact matrix geometry local: coverage cards also use cell class names. */
 .full-matrix-page .full-matrix-table {
   display: grid;
-  grid-template-columns: 164px repeat(var(--matrix-period-count), minmax(0, 1fr));
+  grid-template-columns: 164px repeat(var(--matrix-period-count), minmax(var(--matrix-period-width), 1fr));
   table-layout: fixed;
-  width: max(100%, calc(164px + var(--matrix-period-count) * 160px));
+  width: max(100%, calc(164px + var(--matrix-period-count) * var(--matrix-period-width)));
   min-width: 0;
 }
 
@@ -33,12 +33,12 @@
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
-  grid-template-rows: minmax(32px, auto) repeat(3, minmax(22px, auto)) minmax(28px, auto) minmax(38px, auto);
+  grid-template-rows: 66px 30px repeat(3, 24px) 34px 38px;
   grid-auto-flow: column;
 }
 
 .full-matrix-page .full-matrix-table tbody :is(th, td) {
-  grid-row: 1 / span 6;
+  grid-row: 1 / span 7;
 }
 
 .full-matrix-page .full-matrix-table tbody td {
@@ -95,7 +95,7 @@
   /* Fixed table columns must also constrain the card's intrinsic grid track. */
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: subgrid;
-  grid-row: 1 / span 6;
+  grid-row: 2 / span 6;
   min-width: 0;
   min-height: 0;
   padding: 6px 8px;
@@ -106,8 +106,9 @@
 .full-matrix-page .full-matrix-table .full-matrix-cell__headline {
   min-height: 18px;
   align-items: center;
-  flex-wrap: wrap;
-  padding-bottom: 6px;
+  flex-wrap: nowrap;
+  gap: 4px;
+  padding-bottom: 4px;
 }
 
 .full-matrix-page .full-matrix-table .full-matrix-cell__rows {
@@ -167,8 +168,8 @@
 
 .full-matrix-page .full-matrix-table .full-matrix-cell__ending {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(22px, auto);
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto;
   gap: 2px;
   margin-top: 4px;
   padding-top: 5px;
@@ -525,32 +526,91 @@
   }
 }
 
-.full-matrix-month-progress {
+
+/* Progress and stock share one quiet surface. No extra border or competing severity. */
+.full-matrix-page .full-matrix-period-group {
   display: grid;
-  gap: 4px;
-  margin-top: 8px;
+  grid-template-rows: subgrid;
+  grid-row: 1 / span 7;
+  min-width: 0;
+  padding: 6px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--color-text) 3%, var(--color-surface));
+}
+.full-matrix-page .full-matrix-plan-progress {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  min-width: 0;
+  padding: 2px 4px 8px;
+  color: var(--color-text-secondary);
   font-size: 11px;
-  font-weight: 400;
+  line-height: 1.4;
   font-variant-numeric: tabular-nums;
 }
-.full-matrix-month-progress__heading,
-.full-matrix-month-progress__label {
+.full-matrix-page .full-matrix-plan-progress__heading {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 2px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  color: var(--color-heading);
 }
-.full-matrix-month-progress__track {
-  height: 5px;
+.full-matrix-page .full-matrix-plan-progress__heading strong { font-weight: 600; }
+.full-matrix-page .full-matrix-plan-progress__detail { overflow-wrap: anywhere; }
+.full-matrix-page .full-matrix-progress-track {
+  height: 4px;
+  border-radius: 4px;
+  background: var(--color-border);
   overflow: hidden;
-  border-radius: 8px;
-  background: var(--color-border, #dfe3e8);
 }
-.full-matrix-month-progress__track > span {
+.full-matrix-page .full-matrix-progress-track > span {
   display: block;
   height: 100%;
-  background: var(--color-primary, #2563eb);
+  border-radius: inherit;
+  background: var(--color-brand);
 }
-.full-matrix-month-progress__track--time > span {
-  background: var(--color-text-muted, #64748b);
+.full-matrix-page .full-matrix-progress-track--unavailable { opacity: .45; }
+.full-matrix-page .full-matrix-time-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px 0;
+  color: var(--color-text-secondary);
+  font-size: 12px;
 }
+.full-matrix-page .full-matrix-time-progress .full-matrix-progress-track { width: 120px; }
+.full-matrix-page .full-matrix-time-progress .full-matrix-progress-track > span { background: var(--color-text-muted); }
+.full-matrix-page .full-matrix-table .full-matrix-cell { border-left-width: 1px; border-radius: 6px; }
+.full-matrix-page .full-matrix-table .full-matrix-cell:is(:hover, :focus-visible) { transform: none; box-shadow: none; }
+.full-matrix-page .full-matrix-table .full-matrix-cell__label { white-space: nowrap; flex: 0 0 auto; }
+.full-matrix-page .full-matrix-table .full-matrix-cell__ending .formula-value__content { font-size: 18px; }
+.full-matrix-page .full-matrix-table tbody tr > :is(th, td) { border-bottom: 1px solid var(--color-border); }
+@media (max-width: 767px) {
+  .full-matrix-page .full-matrix-table tbody tr { grid-template-rows: 64px 84px; }
+  .full-matrix-page .full-matrix-table tbody :is(th, td) { grid-row: 1 / span 2; }
+  .full-matrix-page .full-matrix-period-group { grid-row: 1 / span 2; padding: 4px; }
+  .full-matrix-page .full-matrix-table .full-matrix-cell { grid-row: 2; }
+  .full-matrix-page .full-matrix-plan-progress { font-size: 11px; padding: 0 0 6px; gap: 4px; }
+  .full-matrix-page .full-matrix-plan-progress__heading { gap: 2px 4px; }
+  .full-matrix-page .full-matrix-time-progress { padding: 6px 8px; gap: 6px; }
+  .full-matrix-page .full-matrix-time-progress .full-matrix-progress-track { width: 72px; }
+}
+
+/* Stable geometry: never use line wrapping to fit a stock fact into a column. */
+.full-matrix-page .full-matrix-table .full-matrix-cell :is(.formula-value, .formula-value__content, .formula-value__content > span),
+.full-matrix-page .full-matrix-table .full-matrix-cell__stockout,
+.full-matrix-page .full-matrix-plan-progress__detail {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  flex-wrap: nowrap;
+}
+.full-matrix-page .full-matrix-table .full-matrix-cell__row,
+.full-matrix-page .full-matrix-plan-progress__heading { flex-wrap: nowrap; }
+.full-matrix-page .full-matrix-table .full-matrix-dimension__product > span {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.full-matrix-page .full-matrix-cell__compact :is(span, small, strong) { white-space: nowrap; overflow-wrap: normal; }

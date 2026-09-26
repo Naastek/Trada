@@ -6,8 +6,8 @@ type Target = { rowKey: string; productId: string; warehouseId: string; periodKe
 
 /** One count per continuous shortage episode in each matching category.
  * A fixed 30-day window makes navigation counts independent of page filters.
- * Cards retain their colors; repeated weeks referring to the same event do not
- * increase a category's count. Different categories are not additive.
+ * Cards retain their forecast colors; repeated weeks referring to the same
+ * event do not increase a category's count. Different categories are not additive.
  */
 export async function getMatrixRiskBadges(pool: Queryable, query: { customerIds?: string[]; planModel?: unknown }, today = stokaBusinessDate()) {
   const from = today
@@ -26,7 +26,6 @@ export async function getMatrixRiskBadges(pool: Queryable, query: { customerIds?
       const kinds: MatrixAlertKind[] = []
       if (cell.status === 'missing' || cell.status === 'critical') kinds.push(cell.status)
       if (cell.status === 'risk' || cell.status === 'warning') kinds.push('risk')
-      if (cell.planRisk) kinds.push('plan_risk')
       for (const kind of kinds) {
         for (const eventStart of cell.riskEventStarts) {
           const seen = countedEvents.get(kind)!

@@ -796,13 +796,13 @@ function StokaWorkspace({
   }
 
   const showMatrixBadges = canReadMatrix && !riskBadges.loading && !riskBadges.error
-  const badgeKinds: MatrixAlertKind[] = ['missing', 'plan_risk', 'critical', 'risk']
+  const badgeKinds: MatrixAlertKind[] = ['missing', 'critical', 'risk']
   const visibleBadgeKinds = badgeKinds.filter((kind) => riskBadges.data.counts[kind] > 0).slice(0, 3)
   const matrixRiskControls = <>
                       {showMatrixBadges ? <span className="matrix-risk-badges" aria-label={riskBadges.data.incomplete ? '全权限范围未来30天连续风险事件计数，仍有待确认范围' : '全权限范围未来30天连续风险事件计数'}>
                         {visibleBadgeKinds.map((kind) => (
-                          <button aria-label={`${({ missing: '断供', plan_risk: '计划风险', critical: '高风险', risk: '风险' } as const)[kind]} ${riskBadges.data.counts[kind]} 项，查看矩阵`} className={`matrix-risk-badge matrix-risk-badge--${kind}`} key={kind} type="button" onClick={() => openMatrixAlert(kind)}>
-                            <span>{({ missing: '断供', plan_risk: '计划', critical: '高', risk: '风险' } as const)[kind]}</span><strong>{riskBadges.data.counts[kind]}</strong>
+                          <button aria-label={`${({ missing: '断供', critical: '高风险', risk: '风险' } as const)[kind]} ${riskBadges.data.counts[kind]} 项，查看矩阵`} className={`matrix-risk-badge matrix-risk-badge--${kind}`} key={kind} type="button" onClick={() => openMatrixAlert(kind)}>
+                            <span>{({ missing: '断供', critical: '高', risk: '风险' } as const)[kind]}</span><strong>{riskBadges.data.counts[kind]}</strong>
                           </button>
                         ))}
                         {visibleBadgeKinds.length > 0 || riskBadges.data.incomplete ? <HelpTip label="风险角标说明" content="统计全部获准仓库与产品未来30天内的风险事件，不受页面筛选影响。同仓同SKU连续缺货跨周只计一次，库存恢复后再次缺货另计；同一事件在每类角标内只计一次，各类数字不能相加，点击可查看涉及的全部卡片。" /> : null}

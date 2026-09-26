@@ -851,7 +851,7 @@
 }
 
 .full-matrix-table thead th span:not(.full-matrix-week-badge):not(.full-matrix-period-date-label),
-.full-matrix-table tbody th span {
+.full-matrix-table tbody th > span {
   display: block;
   margin-top: 4px;
   color: var(--color-text-muted);

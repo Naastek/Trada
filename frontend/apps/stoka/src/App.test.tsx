@@ -208,10 +208,9 @@ describe('App account management', () => {
       if (url === '/api/me') return jsonResponse({ user: adminUser })
       if (url.startsWith('/api/inspection/risk-badges')) return jsonResponse({
         from: '2026-10-05', to: '2026-10-25', grain: 'week', incomplete: false,
-        counts: { missing: 1, plan_risk: 2, critical: 3, risk: 4 },
+        counts: { missing: 1, critical: 3, risk: 4 },
         firstTargets: {
           missing: { rowKey: 'P::W', productId: 'P', warehouseId: 'W', periodKey: '2026-09-28' },
-          plan_risk: { rowKey: 'P::W', productId: 'P', warehouseId: 'W', periodKey: '2026-09-28' },
           critical: null, risk: null,
         },
       })
@@ -221,20 +220,20 @@ describe('App account management', () => {
     render(<App />)
 
     const missing = await screen.findByRole('button', { name: '断供 1 项，查看矩阵' })
-    const planRisk = screen.getByRole('button', { name: '计划风险 2 项，查看矩阵' })
+    const risk = screen.getByRole('button', { name: '风险 4 项，查看矩阵' })
     const critical = screen.getByRole('button', { name: '高风险 3 项，查看矩阵' })
-    expect(missing.compareDocumentPosition(planRisk) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(planRisk.compareDocumentPosition(critical) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(screen.queryByRole('button', { name: '风险 4 项，查看矩阵' })).not.toBeInTheDocument()
+    expect(missing.compareDocumentPosition(critical) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(critical.compareDocumentPosition(risk) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /计划风险/ })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '风险角标说明' }))
     expect(screen.getByRole('tooltip')).toHaveTextContent('同仓同SKU连续缺货跨周只计一次')
     expect(screen.getByRole('tooltip')).toHaveTextContent('库存恢复后再次缺货另计')
     await userEvent.keyboard('{Escape}')
 
-    await userEvent.click(planRisk)
+    await userEvent.click(missing)
     await waitFor(() => {
       const params = new URLSearchParams(window.location.search)
-      expect(params.get('matrixAlert')).toBe('plan_risk')
+      expect(params.get('matrixAlert')).toBe('missing')
       expect(params.get('matrixAlertFrom')).toBe('2026-10-05')
       expect(params.get('matrixAlertTo')).toBe('2026-10-25')
       expect(params.get('matrixAlertGrain')).toBe('week')
@@ -243,7 +242,7 @@ describe('App account management', () => {
       expect(params.has('warehouseIds')).toBe(false)
       expect(JSON.parse(params.get('matrixTarget')!)).toEqual({ rowKey: 'P::W', productId: 'P', warehouseId: 'W', periodKey: '2026-09-28' })
     })
-    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/api/inspection/full-matrix') && String(input).includes('alertKind=plan_risk') && String(input).includes('from=2026-10-05') && String(input).includes('to=2026-10-25') && String(input).includes('grain=week'))).toBe(true))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/api/inspection/full-matrix') && String(input).includes('alertKind=missing') && String(input).includes('from=2026-10-05') && String(input).includes('to=2026-10-25') && String(input).includes('grain=week'))).toBe(true))
     await userEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
     const mobileNav = screen.getByRole('navigation', { name: '手机导航' })
     expect(within(mobileNav).getAllByRole('button', { name: /项，查看矩阵/ })).toHaveLength(3)
