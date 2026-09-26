@@ -316,38 +316,6 @@ function addCoverageListFilter(
   clauses.push(`${column} in (${placeholders.join(', ')})`)
 }
 
-export function orderCoverageBucketKey(customerId: string, warehouseId: string, productId: string) {
-  return `${customerId}::${warehouseId}::${productId}`
-}
-
-export async function listOrderCoverageHorizons(
-  pool: Queryable,
-  options: OrderCoverageScopeOptions = {},
-): Promise<Map<string, string>> {
-  const { orders: currentOrderSource } = await loadCurrentFeishuSourceKeys(pool)
-  const params: unknown[] = [currentOrderSource]
-  const clauses = ["status = 'posted'", 'source = $1', 'feishu_record_id is not null']
-  addCoverageListFilter(params, clauses, 'customer_id', options.customerIds)
-  addCoverageListFilter(params, clauses, 'warehouse_id', options.warehouseIds)
-  addCoverageListFilter(params, clauses, 'product_id', options.productIds)
-  const result = await pool.query<{
-    customer_id: string
-    warehouse_id: string
-    product_id: string
-    horizon: unknown
-  }>(
-    `select customer_id, warehouse_id, product_id, to_char(max(outbound_date), 'YYYY-MM-DD') as horizon
-     from actual_pickups
-     where ${clauses.join(' and ')}
-     group by customer_id, warehouse_id, product_id`,
-    params,
-  )
-  return new Map(result.rows.map((row) => [
-    orderCoverageBucketKey(row.customer_id, row.warehouse_id, row.product_id),
-    dateOnly(row.horizon),
-  ]))
-}
-
 export async function listOrderCoverageOrders(
   pool: Queryable,
   options: OrderCoverageInputOptions,
@@ -393,8 +361,7 @@ export async function listOrderCoverageOrders(
 
 export async function listOrderCoverageInputs(pool: Queryable, options: OrderCoverageInputOptions) {
   const orders = await listOrderCoverageOrders(pool, options)
-  const horizons = await listOrderCoverageHorizons(pool, options)
-  return { orders, horizons }
+  return { orders }
 }
 
 export async function updateCustomerOrder(

@@ -7,11 +7,57 @@ export type PlanPackageSchedule = {
   splitBoxQty: number
   packageWeightKg: number
   amplificationPct?: number
-  horizon?: string | null
 }
 
-/** Stable calendar shares in whole packages (box_qty also represents barrels).
- * Order takeover removes dates; display/balance windows never redistribute them.
+export type RemainingPlanPackageSchedule = PlanPackageSchedule & {
+  /** Fixed business-day anchor. Inventory and display windows must not change it. */
+  scheduleStartDate: string
+  /** Posted orders in this customer's SKU, warehouse and exact plan cycle. */
+  orderedBoxQty: number
+}
+
+export function amplifiedPlanBoxes(splitBoxQty: number, amplificationPct = 100): number {
+  if (!Number.isSafeInteger(splitBoxQty) || splitBoxQty < 0) badRequest('计划包装数量缺失或无效，无法按整包装分配')
+  const basisPoints = Math.round(amplificationPct * 100)
+  if (!Number.isSafeInteger(basisPoints) || basisPoints < 10000 || basisPoints > 999999) badRequest('计划放大比例无效')
+  const result = (BigInt(splitBoxQty) * BigInt(basisPoints) + 9999n) / 10000n
+  if (result > BigInt(Number.MAX_SAFE_INTEGER)) badRequest('放大后计划包装数量超出安全范围')
+  return Number(result)
+}
+
+/** Remaining demand is based on the complete amplified plan, then posted orders.
+ * Shares are balanced across every remaining day in whole packages. The last
+ * day closes the exact total. `from`/`to` only clip an immutable schedule.
+ */
+export function remainingPlanPackageShareInRange(plan: RemainingPlanPackageSchedule, from: string, to: string) {
+  const empty = { splitBoxQty: 0, bufferedBoxQty: 0, splitQtyTon: 0, bufferedQtyTon: 0 }
+  const start = plan.scheduleStartDate > plan.planStartDate ? plan.scheduleStartDate : plan.planStartDate
+  const days = daysBetween(start, plan.planEndDate) + 1
+  if (days <= 0) return empty
+  if (!Number.isSafeInteger(plan.orderedBoxQty) || plan.orderedBoxQty < 0) badRequest('订单包装数量缺失或无效')
+  const grams = Math.round(plan.packageWeightKg * 1000)
+  if (!Number.isSafeInteger(grams) || grams <= 0) badRequest('计划产品每包装重量缺失或无效')
+  const amplifiedBoxes = amplifiedPlanBoxes(plan.splitBoxQty, plan.amplificationPct)
+  const originalRemaining = BigInt(Math.max(plan.splitBoxQty - plan.orderedBoxQty, 0))
+  const bufferedRemaining = BigInt(Math.max(amplifiedBoxes - plan.orderedBoxQty, 0))
+  const clipStart = from > start ? from : start
+  const clipEnd = to < plan.planEndDate ? to : plan.planEndDate
+  if (clipStart > clipEnd) return empty
+  const prefix = (boxes: bigint, date: string) => boxes * BigInt(daysBetween(start, date)) / BigInt(days)
+  const first = clipStart
+  const afterLast = addDays(clipEnd, 1)
+  const original = prefix(originalRemaining, afterLast) - prefix(originalRemaining, first)
+  const buffered = prefix(bufferedRemaining, afterLast) - prefix(bufferedRemaining, first)
+  return {
+    splitBoxQty: Number(original),
+    bufferedBoxQty: Number(buffered),
+    splitQtyTon: Number(original * BigInt(grams)) / 1_000_000,
+    bufferedQtyTon: Number(buffered * BigInt(grams)) / 1_000_000,
+  }
+}
+
+/** Stable original calendar shares for plan analysis and historical comparisons.
+ * This function does not determine the current supply remainder.
  * Ordinary dates use a whole-package rate; the final two dates close the total.
  */
 export function planPackageShareInRange(plan: PlanPackageSchedule, from: string, to: string) {
@@ -29,7 +75,7 @@ export function planPackageShareInRange(plan: PlanPackageSchedule, from: string,
   if (!Number.isSafeInteger(basisPoints) || basisPoints < 10000 || basisPoints > 999999) {
     badRequest('计划放大比例无效')
   }
-  const start = [plan.planStartDate, from, plan.horizon ? addDays(plan.horizon, 1) : plan.planStartDate].sort().at(-1)!
+  const start = plan.planStartDate > from ? plan.planStartDate : from
   const end = to < plan.planEndDate ? to : plan.planEndDate
   if (start > end) return empty
   const total = BigInt(plan.splitBoxQty)
@@ -48,21 +94,14 @@ export function planPackageShareInRange(plan: PlanPackageSchedule, from: string,
   )
   const original = originalPrefix(addDays(end, 1)) - originalPrefix(start)
 
-  // Round the ordinary daily rate down in whole packages, then split the
-  // remaining packages between the final two plan dates (one date for a one-day
-  // tail). Orders remove original dates; a query/balance window only clips them.
-  const takeoverStart = plan.horizon && plan.horizon >= plan.planStartDate
-    ? addDays(plan.horizon, 1) : plan.planStartDate
-  const tailDays = BigInt(daysBetween(takeoverStart, plan.planEndDate) + 1)
-  const tailClosingDays = tailDays < 2n ? tailDays : 2n
-  const tailOrdinaryDays = tailDays - tailClosingDays
-  const tail = total - originalPrefix(takeoverStart)
+  // Preserve the original full-cycle calendar for plan analysis and progress.
+  // Current supply uses remainingPlanPackageShareInRange after quantity deduction.
   const factor = BigInt(basisPoints)
-  const amplifiedTail = (tail * factor + 9999n) / 10000n
+  const amplifiedTotal = (total * factor + 9999n) / 10000n
   const amplifiedOrdinary = total * factor / (duration * 10000n)
-  const amplifiedRemainder = amplifiedTail - amplifiedOrdinary * tailOrdinaryDays
+  const amplifiedRemainder = amplifiedTotal - amplifiedOrdinary * ordinaryDays
   const amplifiedPrefix = (date: string) => prefix(
-    BigInt(daysBetween(takeoverStart, date)), tailOrdinaryDays, amplifiedOrdinary, tailClosingDays, amplifiedRemainder,
+    BigInt(daysBetween(plan.planStartDate, date)), ordinaryDays, amplifiedOrdinary, closingDays, amplifiedRemainder,
   )
   const amplified = amplifiedPrefix(addDays(end, 1)) - amplifiedPrefix(start)
   return {

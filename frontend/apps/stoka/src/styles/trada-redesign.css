@@ -1765,7 +1765,8 @@ textarea {
   color: var(--coverage-missing-fg);
 }
 
-.full-matrix-page {
+.full-matrix-page,
+.matrix-risk-badges {
   --full-matrix-surface: var(--stoka-panel-bg-solid);
   --full-matrix-surface-soft: var(--color-surface-alt);
   --full-matrix-ink: var(--color-heading);
@@ -3429,8 +3430,37 @@ textarea {
 }
 
 .data-sync-status__icon { display: inline-flex; width: 16px; height: 16px; flex: 0 0 16px; }
+.full-matrix-alert-context { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--stoka-color-plan-risk) 65%, var(--color-border)); border-radius: 8px; background: color-mix(in srgb, var(--stoka-color-plan-risk) 18%, var(--color-surface)); color: var(--color-text); font-size: 13px; }
+.full-matrix-alert-context strong { margin-right: 4px; color: var(--stoka-color-plan-risk-ink); }
+.full-matrix-cell--plan-risk { box-shadow: inset 0 3px 0 var(--stoka-color-plan-risk); }
+.full-matrix-cell__plan-risk-label { display: inline-flex; width: max-content; margin-left: 4px; padding: 1px 4px; border-radius: 3px; background: var(--stoka-color-plan-risk); color: var(--stoka-color-plan-risk-ink); font-size: 10px; font-style: normal; font-weight: 800; line-height: 1.35; }
+.full-matrix-cell--non-alert { opacity: .42; filter: grayscale(.18); }
+.full-matrix-cell--non-alert:hover, .full-matrix-cell--non-alert:focus-visible { opacity: 1; }
+.full-matrix-legend__item--plan-risk { color: var(--stoka-color-plan-risk-ink); }
+.full-matrix-legend__swatch--plan-risk { background: var(--stoka-color-plan-risk); border-color: color-mix(in srgb, var(--stoka-color-plan-risk) 70%, var(--stoka-color-plan-risk-ink)); }
+.full-matrix-plan-risk-detail { display: grid; gap: 4px; padding: 10px 12px; border-left: 4px solid var(--stoka-color-plan-risk); border-radius: 6px; background: color-mix(in srgb, var(--stoka-color-plan-risk) 14%, var(--color-surface)); color: var(--color-text); font-size: 13px; }
+.full-matrix-plan-risk-detail strong { color: var(--stoka-color-plan-risk-ink); }
+@media (max-width: 767px) { .full-matrix-alert-context { align-items: flex-start; flex-direction: column; } .full-matrix-cell--plan-risk { box-shadow: inset 0 2px 0 var(--stoka-color-plan-risk); } }
+.nav-item-with-badges { display: grid; gap: 4px; }
+.nav-item-with-badges > .nav-item { width: 100%; }
+:root { --stoka-color-plan-risk: #f4c542; --stoka-color-plan-risk-ink: #3f2f00; }
+.matrix-risk-badges { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 8px 2px; }
+.matrix-risk-badge { display: inline-flex; align-items: center; gap: 3px; min-height: 22px; padding: 2px 6px; border: 1px solid transparent; border-radius: 5px; color: var(--color-text); font: inherit; font-size: 11px; line-height: 1; cursor: pointer; }
+.matrix-risk-badge strong { font-variant-numeric: tabular-nums; }
+.matrix-risk-badge--missing { background: var(--full-matrix-missing-bg); border-color: var(--full-matrix-missing-line); color: var(--full-matrix-missing-fg); }
+.matrix-risk-badge--plan_risk { background: var(--stoka-color-plan-risk); border-color: color-mix(in srgb, var(--stoka-color-plan-risk) 68%, var(--stoka-color-plan-risk-ink)); color: var(--stoka-color-plan-risk-ink); }
+.matrix-risk-badge--critical { background: var(--full-matrix-critical-bg); border-color: var(--full-matrix-critical-line); color: var(--full-matrix-critical-fg); }
+.matrix-risk-badge--risk { background: var(--full-matrix-risk-bg); border-color: var(--full-matrix-risk-line); color: var(--full-matrix-risk-fg); }
+.matrix-risk-badge:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.app-shell--collapsed .sidebar .matrix-risk-badges { display: none; }
 .data-sync-status .trada-sync-status-readout { font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: no-preference) {
   .data-sync-status--loading .data-sync-status__icon svg { animation: stoka-read-spin 1s linear infinite; }
 }
 @keyframes stoka-read-spin { to { transform: rotate(360deg); } }
+
+.matrix-risk-read-state { color: var(--color-text-muted); font-size: 11px; line-height: 1.4; padding: 2px 6px; }
+
+.mobile-menu__risk-badges { grid-column: 1 / -1; }
+.mobile-menu__risk-badges .matrix-risk-badges { padding: 2px; flex-wrap: nowrap; }
+.mobile-menu__risk-badges .matrix-risk-badge { min-height: 32px; padding: 6px 8px; }

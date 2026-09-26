@@ -357,12 +357,13 @@ describe('warehouse inventory overview', () => {
     const row = overview.body.rows.find((item: { warehouseId: string; productId: string }) =>
       item.warehouseId === 'WH-001' && item.productId === 'SKU-002',
     )
-    // SKU-002 is counted from D=09-04, not from SKU-001's earlier D=09-01.
-    // Its 70-ton ISO-week plan leaves 30 tons after D, so 100 - 30 - 80 = -10.
+    // The plan ended before the observation date and was not fulfilled; it is
+    // not replayed against the physical D-day inventory. Only the 09-08 order
+    // is considered from the 100-ton balance.
     expect(row).toMatchObject({
-      currentShortageQtyTon: '10.000',
-      nearestShortageDate: '2026-09-08',
-      riskLevel: 'critical',
+      currentShortageQtyTon: '0.000',
+      nearestShortageDate: null,
+      riskLevel: 'ok',
     })
   })
 

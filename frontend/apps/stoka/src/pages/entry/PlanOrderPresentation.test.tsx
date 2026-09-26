@@ -37,15 +37,17 @@ describe('plan and order presentation', () => {
     show()
     const headers = screen.getAllByRole('columnheader').map((header) => header.textContent)
     expect(headers[1]).toContain('状态')
-    expect(headers.findIndex((title) => title?.includes('计划达成率'))).toBe(headers.findIndex((title) => title?.includes('原始计划')) + 1)
+    expect(headers.findIndex((title) => title?.includes('计划落实（达成率）'))).toBe(headers.findIndex((title) => title?.includes('原始计划')) + 1)
     expect(bodyRows().map((row) => row.textContent?.match(/[0-9]+月份/)?.[0])).toEqual(['9月份', '10月份', '11月份', '8月份'])
     expect(footer()).toHaveTextContent('600 吨')
-    expect(within(footer()).getByRole('progressbar')).toHaveAttribute('aria-valuetext', '6.7%')
+    expect(within(footer()).getByRole('progressbar')).toHaveAttribute('aria-valuetext', '不足 560 吨，6.7%')
     const ended = within(bodyRows()[3]).getByRole('progressbar')
-    expect(ended).toHaveAttribute('aria-valuetext', '120%')
+    expect(ended).toHaveAttribute('aria-valuetext', '超出 20 吨，120%')
     expect(ended).toHaveAttribute('aria-valuenow', '100')
     expect(ended.parentElement).toHaveClass('plan-achievement--complete')
-    expect(within(bodyRows()[0]).getByRole('progressbar')).toHaveAttribute('aria-valuetext', '40%')
+    expect(within(bodyRows()[0]).getByRole('progressbar')).toHaveAttribute('aria-valuetext', '不足 60 吨，40%')
+    expect(bodyRows()[0]).toHaveTextContent('截至目前 · 不足 60 吨')
+    expect(bodyRows()[3]).toHaveTextContent('全周期 · 超出 20 吨')
   })
 
   it('keeps expired rows last under descending month sorting and restores chronological sorting after clear', () => {
@@ -66,6 +68,13 @@ describe('plan and order presentation', () => {
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
   })
 
+  it('shows an exact plan as 正好 and labels the unfinished period as current registered orders', () => {
+    show({ customerPlans: [plan('matched', '2026-09-01', '2026-09-30', '50')], actualPickups: [order('matched-order', '2026-09-20', '50')] })
+    const row = bodyRows()[0]
+    expect(row).toHaveTextContent('截至目前 · 正好')
+    expect(within(row).getByRole('progressbar')).toHaveAttribute('aria-valuetext', '正好，100%')
+  })
+
   it('filters the totals along with rows and retains unknown quantities', () => {
     const missing = plan('missing', '2026-12-01', '2026-12-31', '5')
     missing.splits[0].remainingQtyTon = undefined
@@ -74,7 +83,7 @@ describe('plan and order presentation', () => {
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索客户计划' }), { target: { value: '9月份' } })
     expect(bodyRows()).toHaveLength(1)
     expect(footer()).toHaveTextContent('100 吨')
-    expect(within(footer()).getByRole('progressbar')).toHaveAttribute('aria-valuetext', '40%')
+    expect(within(footer()).getByRole('progressbar')).toHaveAttribute('aria-valuetext', '不足 60 吨，40%')
   })
 
   it('orders December before next January and leaves completed years last', () => {

@@ -39,6 +39,7 @@ export type FullMatrixContext = {
 
 type MatrixStatus = 'covered' | 'warning' | 'risk' | 'critical' | 'missing' | 'none'
 type MatrixCardStatus = 'ok' | 'risk' | 'critical' | 'missing' | 'pending'
+type MatrixAlertKind = 'missing' | 'plan_risk' | 'critical' | 'risk'
 
 type FullMatrixPeriod = {
   key: string
@@ -76,11 +77,26 @@ type FullMatrixCell = {
   status: MatrixStatus
   netChangeQtyTon: string | null
   projectedBalanceQtyTon: string | null
+  /** Only true when orders alone cover the period while the full plan does not. */
+  planRisk?: boolean | null
+  orderOnlyProjectedBalanceQtyTon?: string | null
+  orderOnlyStockoutDate?: string | null
+  orderOnlyLowestBalanceQtyTon?: string | null
+  riskBasis?: 'orders' | 'plan' | 'none' | null
   runwayDays: number | null
   runwayCensored?: boolean
 }
 
+type MonthlyPlanProgress = {
+  month: string
+  achievementPct: number | null
+  planQtyTon: number | null
+  orderQtyTon: number | null
+  status: string
+}
+
 type FullMatrixRow = {
+  monthlyPlanProgress?: MonthlyPlanProgress
   rowKey: string
   productId: string
   productCode: string
@@ -102,6 +118,7 @@ type FullMatrixRow = {
 }
 
 type FullMatrixResponse = {
+  monthElapsedPct?: number
   isPersonalView?: boolean
   readOnly?: boolean
   from: string
@@ -153,7 +170,6 @@ type FullMatrixDetailPlan = {
   planStartDate: string
   planEndDate: string
   lifecycleStatus: string
-  orderHorizon: string
   remainingStartDate: string
   remainingEndDate: string
   periodStart: string
@@ -257,6 +273,30 @@ function buildQuery(params: Record<string, string | string[] | boolean>) {
   return search.toString()
 }
 
+function readMatrixAlertKind(): MatrixAlertKind | null {
+  const value = new URLSearchParams(window.location.search).get('matrixAlert')
+  return value === 'missing' || value === 'plan_risk' || value === 'critical' || value === 'risk' ? value : null
+}
+
+function readMatrixAlertWindow() {
+  const params = new URLSearchParams(window.location.search)
+  const from = params.get('matrixAlertFrom')
+  const to = params.get('matrixAlertTo')
+  const grain = params.get('matrixAlertGrain')
+  return from && to && grain === 'week' && /^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to) && from <= to
+    ? { from, to, grain: 'week' as const }
+    : null
+}
+
+function readMatrixTarget() {
+  const raw = new URLSearchParams(window.location.search).get('matrixTarget')
+  if (!raw) return null
+  try {
+    const target = JSON.parse(raw) as Partial<{ rowKey: string; productId: string; warehouseId: string; periodKey: string }>
+    return typeof target.rowKey === 'string' && typeof target.productId === 'string' && typeof target.warehouseId === 'string' && typeof target.periodKey === 'string' ? target : null
+  } catch { return null }
+}
+
 function validUrlCustomerIds(customers: Array<{ id: string }>) {
   const requested = new URLSearchParams(window.location.search).get('customerIds')
   if (!requested) return []
@@ -272,6 +312,27 @@ function defaultMatrixCustomerIds(customers: Array<{ id: string }>, user?: User)
 
 function calculationVersionKey({ calculationRunId, asOf }: Pick<FullMatrixResponse, 'calculationRunId' | 'asOf'>) {
   return `${calculationRunId ?? 'none'}:${asOf ?? 'none'}`
+}
+
+function MonthlyProgress({ progress, elapsedPct }: { progress?: MonthlyPlanProgress; elapsedPct?: number }) {
+  if (!progress) return <span className="full-matrix-month-progress">月度进度待确认</span>
+  const value = progress.achievementPct
+  const label = value !== null ? `${value}%` : progress.status === 'no_plan' ? '无计划' : progress.status === 'zero_plan' ? '无计划基数' : '待确认'
+  const month = `${Number(progress.month.slice(5))}月`
+  return <div className="full-matrix-month-progress">
+    <div className="full-matrix-month-progress__heading">
+      <span>{month}</span>
+      <HelpTip label={`${month}计划落实口径`} content="计划落实为本月已登记订单（含未来出货订单）占当前有效完整放大计划的比例，不代表实际提货或实际出货；时间进度按北京时间日期计算，含当天。" />
+    </div>
+    <div className="full-matrix-month-progress__label"><span>落实</span><span>{label}</span></div>
+    <div className="full-matrix-month-progress__track" role={value !== null ? 'progressbar' : undefined} aria-label={`${month}计划落实`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value !== null ? Math.min(100, value) : undefined} aria-valuetext={label}>
+      {value !== null && <span style={{ width: `${Math.min(100, Math.max(0, value))}%` }} />}
+    </div>
+    <div className="full-matrix-month-progress__label"><span>时间</span><span>{elapsedPct === undefined ? '待确认' : `${elapsedPct}%`}</span></div>
+    <div className="full-matrix-month-progress__track full-matrix-month-progress__track--time" role={elapsedPct !== undefined ? 'progressbar' : undefined} aria-label={`${month}时间进度`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={elapsedPct}>
+      {elapsedPct !== undefined && <span style={{ width: `${Math.min(100, Math.max(0, elapsedPct))}%` }} />}
+    </div>
+  </div>
 }
 
 function cardStatus(status: MatrixStatus): MatrixCardStatus {
@@ -296,8 +357,17 @@ const LEGEND_DEFINITIONS: Array<{ status: MatrixCardStatus; standard: string }> 
   { status: 'ok', standard: '观察范围内未预测到断货，或从本列起算的首次断货在 30 天以后。' },
   { status: 'risk', standard: '从本列起算，库存可撑 8-30 天，表示 30 天内可能断货。' },
   { status: 'critical', standard: '从本列起算，库存可撑 1-7 天，表示 7 天内可能断货。' },
-  { status: 'missing', standard: '周期内任一天余量为负、期末余量为负，或库存可撑 0 天及以下，表示已经耗尽或当天断货。' },
+  { status: 'missing', standard: '本列周期内任一天预计余量为负、期末预计余量为负，或从本列起算库存可撑 0 天及以下。未来周期标红表示预计在该周期断货，不代表当前已经断货。' },
 ]
+
+const PLAN_RISK_DEFINITION = '计划风险：只按已登记订单推演时无缺口，纳入当前有效完整放大计划后出现缺口。需核实后续计划是否落实；它不表示计划已被判定不准确。'
+
+function alertMatchesCell(kind: MatrixAlertKind, cell: FullMatrixCell) {
+  if (kind === 'plan_risk') return cell.planRisk === true
+  if (kind === 'missing') return cell.status === 'missing'
+  if (kind === 'critical') return cell.status === 'critical'
+  return cell.status === 'warning' || cell.status === 'risk'
+}
 
 function LegendStatusItem({ status, standard }: { status: MatrixCardStatus; standard: string }) {
   const [open, setOpen] = useState(false)
@@ -425,7 +495,7 @@ const fullMatrixFormula = {
   comboCount: '组合数 = 当前筛选范围内产品 × 港口大仓组合数量。',
   opening: '期初库存 = 上周期期末余量；首周期从各仓 SKU 库存有效日期的日终库存逐日推演，缺少基线时待确认。',
   order: '订单消耗 = 本周期已发布客户订单吨数合计。',
-  plan: '计划消耗 = 当前计划口径下未被订单接管的计划需求吨数。',
+  plan: '计划消耗 = 完整计划先按当前设置放大，再扣除同周期已登记订单后的剩余需求。',
   inbound: '入仓补充 = 本周期预计入仓可发货船期吨数合计。',
   ending: '期末余量 = 期初库存 + 入仓补充 - 订单消耗 - 计划消耗。',
   runway: '可撑天数从本列起算日（首列取筛选开始日）算到后续首次断货，按实际订单、入仓日期及所选周线性或日线性计划口径推演；日／周显示只改变分组。≥ 表示截至观察结束仍未断货，仅为已确认的天数下限；资料缺失显示 —。',
@@ -663,11 +733,14 @@ export function FullMatrixPage({
     warehouseIds: data.warehouses.map((warehouse) => warehouse.id),
     customerIds: data.customers.map((customer) => customer.id),
   })))
-  const [from, setFrom] = useState(() => initialInspectionContext.context.from ?? todayLocalDate())
-  const [to, setTo] = useState(() => initialInspectionContext.context.to ?? addDays(todayLocalDate(), 41))
-  const [grain, setGrain] = useState<'week' | 'day'>(() => initialInspectionContext.context.grain ?? 'week')
+  const [initialAlertWindow] = useState(readMatrixAlertWindow)
+  const [from, setFrom] = useState(() => initialAlertWindow?.from ?? initialInspectionContext.context.from ?? todayLocalDate())
+  const [to, setTo] = useState(() => initialAlertWindow?.to ?? initialInspectionContext.context.to ?? addDays(todayLocalDate(), 41))
+  const [grain, setGrain] = useState<'week' | 'day'>(() => initialAlertWindow?.grain ?? initialInspectionContext.context.grain ?? 'week')
   const [rangeTruncated, setRangeTruncated] = useState(() => initialInspectionContext.truncated)
   const [riskOnly, setRiskOnly] = useState(false)
+  const [alertKind, setAlertKind] = useState<MatrixAlertKind | null>(readMatrixAlertKind)
+  const alertTargetRef = useRef(readMatrixTarget())
   const [urgencySort, setUrgencySort] = useState(() => new URLSearchParams(window.location.search).get('matrixSort') === 'urgency')
   const [productIds, setProductIds] = useState<string[]>(() => initialInspectionContext.context.productIds ?? [])
   const [warehouseIds, setWarehouseIds] = useState<string[]>(() => initialInspectionContext.context.warehouseIds ?? [])
@@ -689,12 +762,35 @@ export function FullMatrixPage({
   const [recalculationError, setRecalculationError] = useState('')
   const calculationVersionRef = useRef<string | null>(null)
   const didWriteSharedInspectionContextRef = useRef(false)
-  const customerIds = useMemo(() => {
+  const [customerIds, setCustomerIds] = useState(() => {
     const explicitCustomerIds = validUrlCustomerIds(data.customers)
     if (explicitCustomerIds.length) return explicitCustomerIds
     if (initialInspectionContext.context.customerIds !== undefined) return initialInspectionContext.context.customerIds
     return defaultMatrixCustomerIds(data.customers, user)
-  }, [data.customers, initialInspectionContext.context.customerIds, user])
+  })
+  useEffect(() => {
+    const readAlertFromUrl = () => {
+      const alertWindow = readMatrixAlertWindow()
+      alertTargetRef.current = readMatrixTarget()
+      setAlertKind(readMatrixAlertKind())
+      if (alertWindow) {
+        setFrom(alertWindow.from)
+        setTo(alertWindow.to)
+        setGrain(alertWindow.grain)
+        setRiskOnly(false)
+        setProductIds([])
+        setWarehouseIds([])
+        setCustomerIds([])
+        setRangeTruncated(false)
+      }
+    }
+    window.addEventListener('stoka:matrix-alert-change', readAlertFromUrl)
+    window.addEventListener('popstate', readAlertFromUrl)
+    return () => {
+      window.removeEventListener('stoka:matrix-alert-change', readAlertFromUrl)
+      window.removeEventListener('popstate', readAlertFromUrl)
+    }
+  }, [])
   const query = useMemo(() => buildQuery({
     from,
     to,
@@ -705,7 +801,8 @@ export function FullMatrixPage({
     customerIds,
     planModel,
     sort: urgencySort ? 'urgency' : '',
-  }), [customerIds, from, grain, planModel, productIds, riskOnly, to, urgencySort, warehouseIds])
+    alertKind: alertKind ?? '',
+  }), [alertKind, customerIds, from, grain, planModel, productIds, riskOnly, to, urgencySort, warehouseIds])
   const { data: matrix, loading, refreshing, error, reload, lastSyncedAt } = useInspectionData<FullMatrixResponse>(`/api/inspection/full-matrix?${query}`, emptyMatrix)
   const periods = useMemo(() => matrix.periods ?? [], [matrix.periods])
   const rows = useMemo(() => matrix.rows ?? [], [matrix.rows])
@@ -715,6 +812,14 @@ export function FullMatrixPage({
     width,
   ), 86), [rows])
   const hasRows = rows.length > 0
+  useEffect(() => {
+    if (!alertKind || !hasRows) return
+    const target = alertTargetRef.current
+    const targetId = target ? `matrix-cell-${target.rowKey}-${target.periodKey}` : undefined
+    const fallback = document.querySelector<HTMLElement>('[data-matrix-alert-match="true"]')
+    const element = targetId ? document.getElementById(targetId) ?? fallback : fallback
+    element?.scrollIntoView?.({ block: 'center', inline: 'center', behavior: 'smooth' })
+  }, [alertKind, hasRows, rows])
   const initialMatrixLoading = loading && !hasRows
   const summary = matrix.summary ?? emptyMatrix.summary
   const unknownProjectionRows = useMemo(
@@ -828,6 +933,13 @@ export function FullMatrixPage({
     setTo(compatible.context.to ?? to)
     setGrain(compatible.context.grain ?? grain)
     setRangeTruncated(compatible.truncated)
+  }
+
+  const clearAlertFilter = () => {
+    replaceSearchParams({ matrixAlert: null, matrixTarget: null, matrixAlertFrom: null, matrixAlertTo: null, matrixAlertGrain: null })
+    alertTargetRef.current = null
+    setAlertKind(null)
+    window.dispatchEvent(new Event('stoka:matrix-alert-change'))
   }
 
   const refreshSharedPlanData = useCallback(async () => {
@@ -962,6 +1074,10 @@ export function FullMatrixPage({
         ) : null}
         {recalculationError ? <ErrorState message={recalculationError} /> : null}
         {matrix.transitSnapshotAvailable === false ? <p className="muted" role="status">缺少当前在途快照，预计到货及预测库存余额待确认。</p> : null}
+        {alertKind ? <div className="full-matrix-alert-context" role="status">
+          <span><strong>{({ missing: '断供', plan_risk: '计划风险', critical: '高风险', risk: '风险' } as const)[alertKind]}</strong>筛选已应用：仅突出匹配卡片；其余卡片保留为弱化背景，便于判断相邻周期。</span>
+          <Button variant="secondary" onClick={clearAlertFilter}>清除风险筛选</Button>
+        </div> : null}
         <DynamicSummary
           preferenceKey="full-matrix"
           title="全盘透视摘要"
@@ -1108,7 +1224,7 @@ export function FullMatrixPage({
                     </div>) : null}
             <div className="full-matrix-mobile-caption">
               <strong>期末余量（吨）</strong>
-              <span className="full-matrix-mobile-help">状态说明<HelpTip label="状态说明" content={<>{LEGEND_DEFINITIONS.map(({ status, standard }) => <p key={status}>{statusLabel(status)}：{standard}</p>)}</>} /></span>
+              <span className="full-matrix-mobile-help">状态说明<HelpTip label="状态说明" content={<>{LEGEND_DEFINITIONS.map(({ status, standard }) => <p key={status}>{statusLabel(status)}：{standard}</p>)}<p>{PLAN_RISK_DEFINITION}</p></>} /></span>
             </div>
             <div className="full-matrix-legend">
               <span className="full-matrix-legend__items" role="group" aria-label="颜色说明">
@@ -1116,6 +1232,9 @@ export function FullMatrixPage({
                 {LEGEND_DEFINITIONS.map(({ status, standard }) => (
                   <LegendStatusItem key={status} status={status} standard={standard} />
                 ))}
+                <span className="full-matrix-legend__item full-matrix-legend__item--plan-risk" aria-label="计划风险状态说明">
+                  <i className="full-matrix-legend__swatch full-matrix-legend__swatch--plan-risk" aria-hidden="true" />计划风险<HelpTip label="计划风险说明" content={PLAN_RISK_DEFINITION} />
+                </span>
               </span>
             </div>
             <MatrixTable wrapClassName="full-matrix-scroll" tableClassName="full-matrix-table" ariaLabel="全盘透视矩阵">
@@ -1193,6 +1312,7 @@ export function FullMatrixPage({
                           {ton(row.currentInventoryQtyTon)}吨
                         </FormulaValue>
                       </span>
+                      <MonthlyProgress progress={row.monthlyPlanProgress} elapsedPct={matrix.monthElapsedPct} />
                     </th>
                     {periods.map((period) => {
                       const cell = row.cells[period.key]
@@ -1207,10 +1327,13 @@ export function FullMatrixPage({
                       const inboundLabel = inboundLabelText(cell)
                       const stockoutLabel = stockoutLabelText(cell, shortDate)
                       const balanceDelta = signedBalanceDelta(cell)
+                      const alertMatch = alertKind ? alertMatchesCell(alertKind, cell) : false
                       return (
                         <td key={period.key}>
                           <button
-                            className={`full-matrix-cell full-matrix-cell--${visibleStatus}`}
+                            className={`full-matrix-cell full-matrix-cell--${visibleStatus}${cell.planRisk ? ' full-matrix-cell--plan-risk' : ''}${alertKind && !alertMatch ? ' full-matrix-cell--non-alert' : ''}`}
+                            data-matrix-alert-match={alertMatch || undefined}
+                            id={`matrix-cell-${row.rowKey}-${cell.periodKey}`}
                             type="button"
                             aria-label={[
                               row.productName,
@@ -1223,6 +1346,7 @@ export function FullMatrixPage({
                               `${inboundLabel} ${signedInbound(cell.inboundQtyTon)} 吨`,
                               `${endingBalanceLabel} ${projectedBalanceLabel} 吨`,
                               `可撑 ${runwayText(cell.runwayDays, cell.runwayCensored)}`,
+                              ...(cell.planRisk ? ['计划风险：订单测算可覆盖，完整计划测算有缺口'] : []),
                               ...(cell.intraPeriodStockoutDate ? [stockoutLabel] : []),
                             ].join(' · ')}
                             onClick={() => setSelected({ row, cell })}
@@ -1230,6 +1354,7 @@ export function FullMatrixPage({
                             {compactMatrix ? <span className="full-matrix-cell__compact" aria-hidden="true">
                               <strong>{projectedBalanceLabel}</strong>
                               {isRecordedInventoryBalance ? <small>日终实绩</small> : null}
+                              {cell.planRisk ? <small className="full-matrix-cell__plan-risk-label">计划风险</small> : null}
                               <span>{visibleStatus === 'pending' || visibleStatus === 'missing'
                                 ? (visibleStatus === 'pending' && isRecordedInventoryBalance ? '预测待确认' : statusLabel(visibleStatus))
                                 : <>{visibleStatus === 'ok' ? '' : `${statusLabel(visibleStatus)} · `}<span className="full-matrix-cell__compact-runway">可撑 {runwayText(cell.runwayDays, cell.runwayCensored)}</span></>}</span>
@@ -1241,7 +1366,7 @@ export function FullMatrixPage({
                                   <span className="full-matrix-cell__unit">吨</span>
                                 </FormulaValue>
                               </strong>
-                              <span className="full-matrix-cell__label">期初</span>
+                              <span className="full-matrix-cell__label">期初{cell.planRisk ? <em className="full-matrix-cell__plan-risk-label">计划风险</em> : null}</span>
                             </span>
                             <span className="full-matrix-cell__rows">
                               <span className="full-matrix-cell__row full-matrix-cell__row--out">
@@ -1344,6 +1469,11 @@ export function FullMatrixPage({
                 <strong className="full-matrix-drawer-summary__runway">{runwayText(selected.cell.runwayDays, selected.cell.runwayCensored)}</strong>
               </span>
             </div>
+            {selected.cell.planRisk ? <div className="full-matrix-plan-risk-detail" role="status">
+              <strong>计划风险</strong>
+              <span>已登记订单测算可覆盖；纳入完整计划后出现缺口。请核实后续计划是否落实，再安排补货。</span>
+              <span>订单测算期末 {forecastBalanceLabel(selected.cell.orderOnlyProjectedBalanceQtyTon)} 吨 · 完整计划期末 {forecastBalanceLabel(selected.cell.projectedBalanceQtyTon)} 吨</span>
+            </div> : null}
             {detailLoading ? <LoadingState message="单元格明细加载中" /> : null}
             {detailError ? <ErrorState message={detailError} /> : null}
             {detail ? (

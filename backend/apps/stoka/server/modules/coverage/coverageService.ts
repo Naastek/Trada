@@ -1,5 +1,5 @@
 import { feishuShipmentSnapshotsSql } from '../feishuSheets/feishuSourceSql.js'
-import { addDays, dateOnly, endOfIsoWeek, getIsoWeek, isDateOnly, startOfIsoWeek, today } from '../../shared/dates.js'
+import { addDays, dateOnly, endOfIsoWeek, getIsoWeek, isDateOnly, startOfIsoWeek, stokaBusinessDate as today } from '../../shared/dates.js'
 import { badRequest, HttpError, notFound } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'

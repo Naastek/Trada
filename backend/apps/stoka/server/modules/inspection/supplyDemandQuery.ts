@@ -120,7 +120,7 @@ const field = (key: string, label: string, kind: SupplyDemandField['kind'], grou
 export const cellFields: SupplyDemandField[] = [
   field('openingBalanceQtyTon', '期初库存', 'number', '供需', { unit: '吨' }),
   field('customerOrderQtyTon', '订单需求', 'number', '供需', { unit: '吨', additive: true }),
-  field('uncoveredPlannedQtyTon', '未接管计划', 'number', '供需', { unit: '吨', additive: true }),
+  field('uncoveredPlannedQtyTon', '剩余计划', 'number', '供需', { unit: '吨', additive: true }),
   field('projectedDemandQtyTon', '合计需求', 'number', '供需', { unit: '吨', additive: true }),
   field('inboundQtyTon', '预计入仓', 'number', '供需', { unit: '吨', additive: true }),
   field('projectedBalanceQtyTon', '期末余量', 'number', '供需', { unit: '吨' }),

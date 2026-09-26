@@ -97,7 +97,7 @@ export type CustomerPlanSplitRow = {
   warehouseId: string
   splitQtyTon: string
   splitBoxQty: number
-  /** Original, unamplified future tail after this warehouse's order takeover. */
+  /** Original plan quantity still unfulfilled by this warehouse's posted orders. */
   remainingQtyTon?: string
   adjustedQtyTon?: string
   extraQtyTon?: string
@@ -122,9 +122,7 @@ export type CustomerPlanRow = {
   status: string
   feishuRecordId?: string | null
   lifecycleStatus?: PlanLifecycleStatus
-  orderHorizon?: string | null
   orderedQtyTon?: string
-  orderFillRatePct?: number | null
   createdBy: string | null
   createdAt: string
   updatedAt: string

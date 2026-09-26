@@ -7,7 +7,7 @@ import { HttpError, notFound } from '../../shared/errors.js'
 import type { Queryable } from '../../shared/types.js'
 
 // Read-model version only: historical rows and snapshots are never rewritten on read.
-export const PLAN_CALCULATION_SEMANTICS = 'published-plan-view-v7'
+export const PLAN_CALCULATION_SEMANTICS = 'published-plan-view-v8'
 export const STALE_CALCULATION_MESSAGE = '数据来源或计算口径已更新，请同步飞书后重新计算。'
 
 export async function currentSourceFingerprint(pool: Queryable): Promise<string> {

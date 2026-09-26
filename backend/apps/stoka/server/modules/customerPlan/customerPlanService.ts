@@ -1,10 +1,9 @@
-import { addDays, dateOnly, daysBetween, endOfIsoWeek, startOfIsoWeek, today as currentDate } from '../../shared/dates.js'
+import { addDays, dateOnly, daysBetween, endOfIsoWeek, startOfIsoWeek, stokaBusinessDate } from '../../shared/dates.js'
 import { badRequest, notFound } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
 import { isTransactionCapablePool } from '../../shared/transactions.js'
 import type { Queryable } from '../../shared/types.js'
-import { listOrderCoverageHorizons, orderCoverageBucketKey } from '../actualPickup/actualPickupService.js'
 import {
   assertCustomerProductBinding,
   assertProductActive,
@@ -16,7 +15,7 @@ import { nonNegativeNumeric12Scale3, positiveNumeric12Scale3, requiredCalendarDa
 import { allocateRoundedProductQuantities, resolveProductQuantity } from '../shared/productQuantity.js'
 import { assertExpectedProductPackaging } from '../shared/productPackaging.js'
 import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
-import { planPackageShareInRange } from './planPackageSchedule.js'
+import { amplifiedPlanBoxes, remainingPlanPackageShareInRange } from './planPackageSchedule.js'
 import { effectivePlanAmplification, loadEffectivePlanAmplifications } from './personalPlanView.js'
 
 const postgresInt32Maximum = 2_147_483_647
@@ -60,6 +59,100 @@ type CustomerPlanSplitRow = {
   product_id: string
   split_qty_ton: string
   split_box_qty: number
+}
+
+type CycleSplit = {
+  splitId: string
+  customerId: string
+  warehouseId: string
+  productId: string
+  planStartDate: string
+  planEndDate: string
+  splitBoxQty: number
+  amplificationPct: number
+}
+
+function cycleKey(row: Pick<CycleSplit, 'customerId' | 'warehouseId' | 'productId' | 'planStartDate' | 'planEndDate'>) {
+  return JSON.stringify([row.customerId, row.warehouseId, row.productId, row.planStartDate, row.planEndDate])
+}
+
+async function loadCycleOrderedBoxes(pool: Queryable, splits: CycleSplit[], orderSource: string | null) {
+  const result = new Map<string, number>()
+  if (splits.length === 0) return result
+  const ids = [...new Set(splits.map((row) => row.splitId))]
+  const placeholders = ids.map((_, index) => `$${index + 1}`).join(', ')
+  const orders = await pool.query<{
+    customer_id: string; warehouse_id: string; product_id: string
+    plan_start_date: unknown; plan_end_date: unknown; ordered_box_qty: string
+  }>(
+    `with cycles as (
+       select distinct s.customer_id, s.warehouse_id, s.product_id,
+              p.plan_start_date, p.plan_end_date
+       from customer_plan_splits s
+       join customer_plans p on p.id = s.plan_id
+       where s.id in (${placeholders})
+     )
+     select cycles.customer_id, cycles.warehouse_id, cycles.product_id,
+            to_char(cycles.plan_start_date, 'YYYY-MM-DD') as plan_start_date,
+            to_char(cycles.plan_end_date, 'YYYY-MM-DD') as plan_end_date,
+            coalesce(sum(ap.box_qty), 0) as ordered_box_qty
+     from cycles
+     left join actual_pickups ap
+       on ap.customer_id = cycles.customer_id
+      and ap.warehouse_id = cycles.warehouse_id
+      and ap.product_id = cycles.product_id
+      and ap.outbound_date >= cycles.plan_start_date
+      and ap.outbound_date <= cycles.plan_end_date
+      and ap.status = 'posted'
+      and ap.source = $${ids.length + 1}
+      and ap.feishu_record_id is not null
+     group by cycles.customer_id, cycles.warehouse_id, cycles.product_id,
+              cycles.plan_start_date, cycles.plan_end_date`,
+    [...ids, orderSource],
+  )
+  for (const row of orders.rows) {
+    const key = cycleKey({
+      customerId: row.customer_id, warehouseId: row.warehouse_id, productId: row.product_id,
+      planStartDate: dateOnly(row.plan_start_date), planEndDate: dateOnly(row.plan_end_date),
+    })
+    const boxes = Number(row.ordered_box_qty)
+    if (!Number.isSafeInteger(boxes) || boxes < 0) badRequest('订单包装数量缺失或无效')
+    result.set(key, boxes)
+  }
+  return result
+}
+
+/** Allocate shared cycle orders once, bounded by each plan's effective capacity. */
+export function allocateCycleOrders(splits: CycleSplit[], orderedByCycle: ReadonlyMap<string, number>) {
+  const groups = new Map<string, CycleSplit[]>()
+  for (const split of splits) {
+    const key = cycleKey(split)
+    groups.set(key, [...(groups.get(key) ?? []), split])
+  }
+  const allocated = new Map<string, number>()
+  for (const [key, group] of groups) {
+    const capacities = group.map((row) => amplifiedPlanBoxes(row.splitBoxQty, row.amplificationPct))
+    const capacity = capacities.reduce((sum, value) => sum + BigInt(value), 0n)
+    const rawOrders = orderedByCycle.get(key) ?? 0
+    if (!Number.isSafeInteger(rawOrders) || rawOrders < 0) badRequest('订单包装数量缺失或无效')
+    const target = BigInt(rawOrders) < capacity ? BigInt(rawOrders) : capacity
+    if (capacity === 0n) {
+      group.forEach((row) => allocated.set(row.splitId, 0))
+      continue
+    }
+    const shares = group.map((row, index) => {
+      const scaled = target * BigInt(capacities[index])
+      return { id: row.splitId, boxes: Number(scaled / capacity), remainder: scaled % capacity }
+    })
+    let extra = Number(target - BigInt(shares.reduce((sum, row) => sum + row.boxes, 0)))
+    for (const share of [...shares].sort((left, right) =>
+      left.remainder === right.remainder ? left.id.localeCompare(right.id) : left.remainder > right.remainder ? -1 : 1)) {
+      if (extra-- <= 0) break
+      share.boxes += 1
+    }
+    shares.forEach((share) => allocated.set(share.id, share.boxes))
+  }
+  return allocated
 }
 
 type PreparedCustomerPlanSplit = {
@@ -527,8 +620,68 @@ export async function listCustomerPlans(
     rows.push(split)
     splitsByPlan.set(split.plan_id, rows)
   }
-  const asOf = currentDate()
-  const horizons = await listOrderCoverageHorizons(pool)
+  const asOf = stokaBusinessDate()
+  const selectedCycleSplits: CycleSplit[] = plans.flatMap((plan) => (splitsByPlan.get(plan.id) ?? []).map((split) => ({
+    splitId: split.id,
+    customerId: split.customer_id,
+    warehouseId: split.warehouse_id,
+    productId: split.product_id,
+    planStartDate: dateOnly(plan.plan_start_date),
+    planEndDate: dateOnly(plan.plan_end_date),
+    splitBoxQty: Number(split.split_box_qty),
+    amplificationPct: Number(options.amplificationOverrides?.get(plan.id)
+      ?? effectivePlanAmplification(plan.id, effectiveAmplifications)),
+  })))
+  // A planId-scoped preview must allocate shared orders against every plan in
+  // the same exact customer/SKU/warehouse/cycle, then return only the target.
+  // Otherwise filtering to one plan assigns all cycle orders to that plan.
+  let cycleSplits = selectedCycleSplits
+  if (Array.isArray(filters.planIds) && selectedCycleSplits.length > 0) {
+    const splitIds = selectedCycleSplits.map((split) => split.splitId)
+    const placeholders = splitIds.map((_, index) => `$${index + 1}`).join(', ')
+    const siblings = await pool.query<{
+      split_id: string; plan_id: string; customer_id: string; warehouse_id: string; product_id: string
+      plan_start_date: unknown; plan_end_date: unknown; split_box_qty: number
+    }>(
+      `with selected_cycles as (
+         select distinct s.customer_id, s.warehouse_id, s.product_id,
+                p.plan_start_date, p.plan_end_date
+         from customer_plan_splits s
+         join customer_plans p on p.id = s.plan_id
+         where s.id in (${placeholders})
+       )
+       select s.id as split_id, s.plan_id, s.customer_id, s.warehouse_id, s.product_id,
+              to_char(p.plan_start_date, 'YYYY-MM-DD') as plan_start_date,
+              to_char(p.plan_end_date, 'YYYY-MM-DD') as plan_end_date,
+              s.split_box_qty
+       from selected_cycles cycle
+       join customer_plan_splits s
+         on s.customer_id = cycle.customer_id
+        and s.warehouse_id = cycle.warehouse_id
+        and s.product_id = cycle.product_id
+       join customer_plans p
+         on p.id = s.plan_id
+        and p.plan_start_date = cycle.plan_start_date
+        and p.plan_end_date = cycle.plan_end_date
+       where p.status <> 'deleted'
+         and p.source = $${splitIds.length + 1}
+         and p.feishu_record_id is not null
+       order by s.id`,
+      [...splitIds, currentPlanSource],
+    )
+    cycleSplits = siblings.rows.map((split) => ({
+      splitId: split.split_id,
+      customerId: split.customer_id,
+      warehouseId: split.warehouse_id,
+      productId: split.product_id,
+      planStartDate: dateOnly(split.plan_start_date),
+      planEndDate: dateOnly(split.plan_end_date),
+      splitBoxQty: Number(split.split_box_qty),
+      amplificationPct: Number(options.amplificationOverrides?.get(split.plan_id)
+        ?? effectivePlanAmplification(split.plan_id, effectiveAmplifications)),
+    }))
+  }
+  const orderedBySplit = allocateCycleOrders(cycleSplits, await loadCycleOrderedBoxes(pool, cycleSplits, currentOrderSource))
   const orderedTotals = await pool.query<{ plan_id: string; ordered_qty: string }>(
     `select p.id as plan_id, coalesce(sum(ap.qty_ton), 0) as ordered_qty
      from customer_plans p
@@ -555,39 +708,20 @@ export async function listCustomerPlans(
     const splits = splitsByPlan.get(row.id) ?? []
     const planStartDate = dateOnly(row.plan_start_date)
     const planEndDate = dateOnly(row.plan_end_date)
-    const totalDays = daysBetween(planStartDate, planEndDate) + 1
-    const splitHorizons = splits.map((split) =>
-      horizons.get(orderCoverageBucketKey(split.customer_id, split.warehouse_id, split.product_id)) ?? null)
-    // 计划级接管日取各大仓拆分的最短覆盖（瓶颈）；任一大仓没有订单则计划整体未接管
-    const orderHorizon = splits.length && splitHorizons.every((value) => value !== null)
-      ? splitHorizons.reduce((left, right) => ((left as string) <= (right as string) ? left : right))
-      : null
-    // 对比段 = 已被订单接管或已成为过去的部分；叫货率以未放大计划份额为基准
-    const elapsedEnd = addDays(asOf, -1)
-    let comparisonBaseline = 0
-    splits.forEach((split, index) => {
-      const horizon = splitHorizons[index]
-      const coveredEnd = horizon && horizon > elapsedEnd ? horizon : elapsedEnd
-      const comparisonEnd = coveredEnd < planEndDate ? coveredEnd : planEndDate
-      if (comparisonEnd < planStartDate || totalDays <= 0) return
-      comparisonBaseline += planPackageShareInRange({
-        planStartDate, planEndDate, splitBoxQty: Number(split.split_box_qty),
-        packageWeightKg: Number(row.package_weight_kg),
-      }, planStartDate, comparisonEnd).splitQtyTon
-    })
     const orderedQty = orderedByPlan.get(row.id) ?? 0
     const dto = planDto(row, splits)
     return {
       ...dto,
       folioSnapshot: folioSnapshots.get(row.id) ?? null,
-      splits: dto.splits.map((split, index) => {
+      splits: dto.splits.map((split) => {
         const remaining = derivePlanRemainingWindow({
-          planStartDate, planEndDate, today: asOf, horizon: splitHorizons[index],
+          planStartDate, planEndDate, today: asOf,
         })
-        const shares = remaining ? planPackageShareInRange({
+        const shares = remaining ? remainingPlanPackageShareInRange({
           planStartDate, planEndDate, splitBoxQty: Number(split.splitBoxQty),
           packageWeightKg: Number(row.package_weight_kg), amplificationPct: Number(amplificationPct),
-          horizon: splitHorizons[index],
+          scheduleStartDate: remaining.start,
+          orderedBoxQty: orderedBySplit.get(split.id) ?? 0,
         }, remaining.start, remaining.end) : { splitQtyTon: 0, bufferedQtyTon: 0 }
         return {
           ...split,
@@ -599,13 +733,15 @@ export async function listCustomerPlans(
           extraQtyTon: toFixedTon(shares.bufferedQtyTon - shares.splitQtyTon),
         }
       }),
-      lifecycleStatus: derivePlanLifecycleStatus({ planStartDate, planEndDate, horizon: orderHorizon, today: asOf }),
+      lifecycleStatus: derivePlanLifecycleStatus({
+        planStartDate, planEndDate, today: asOf,
+        allSplitsFulfilled: splits.length > 0
+          && splits.some((split) => Number(split.split_box_qty) > 0)
+          && splits.every((split) => (orderedBySplit.get(split.id) ?? 0)
+            >= amplifiedPlanBoxes(Number(split.split_box_qty), Number(amplificationPct))),
+      }),
       amplificationPct: Number(amplificationPct).toFixed(2),
-      orderHorizon,
       orderedQtyTon: toFixedTon(orderedQty),
-      orderFillRatePct: comparisonBaseline > 0.0005
-        ? Number(Math.min((orderedQty / comparisonBaseline) * 100, 999).toFixed(1))
-        : null,
     }
   })
 }
@@ -649,7 +785,10 @@ export type PlanSupplyInputRow = {
   packageWeightKg: number
   bufferedQtyTon: number
   amplificationPct?: number
-  horizon: string | null
+  /** Allocated posted orders from the exact plan cycle, counted once across same-cycle plans. */
+  orderedBoxQty: number
+  /** Immutable distribution anchor; display and inventory windows only clip remainingStartDate. */
+  scheduleStartDate: string
   lifecycleStatus: PlanLifecycleStatus
   remainingStartDate: string | null
   remainingEndDate: string | null
@@ -678,11 +817,16 @@ function pointId(row: PlanSupplyInputRow, model: PlanModel, date: string) {
 export function derivePlanLifecycleStatus(input: {
   planStartDate: string
   planEndDate: string
-  horizon: string | null
   today: string
+  orderedBoxQty?: number
+  effectiveBoxQty?: number
+  allSplitsFulfilled?: boolean
 }): PlanLifecycleStatus {
   if (input.planEndDate < input.today) return 'expired'
-  if (input.horizon && input.horizon >= input.planEndDate) return 'superseded'
+  if (input.allSplitsFulfilled === true) return 'superseded'
+  if (input.allSplitsFulfilled === undefined
+    && input.effectiveBoxQty !== undefined && input.effectiveBoxQty > 0 && input.orderedBoxQty !== undefined
+    && input.orderedBoxQty >= input.effectiveBoxQty) return 'superseded'
   if (input.planStartDate <= input.today) return 'in_progress'
   return 'not_started'
 }
@@ -690,12 +834,9 @@ export function derivePlanLifecycleStatus(input: {
 export function derivePlanRemainingWindow(input: {
   planStartDate: string
   planEndDate: string
-  horizon: string | null
   today: string
 }): { start: string; end: string } | null {
-  const candidates = [input.planStartDate, input.today]
-  if (input.horizon) candidates.push(addDays(input.horizon, 1))
-  const start = candidates.reduce((left, right) => (left >= right ? left : right))
+  const start = input.planStartDate >= input.today ? input.planStartDate : input.today
   return start <= input.planEndDate ? { start, end: input.planEndDate } : null
 }
 
@@ -713,7 +854,7 @@ export async function listPlanSupplyInputs(
     validOnly?: boolean
   },
 ): Promise<PlanSupplyInputRow[]> {
-  const { plans: currentPlanSource } = await loadCurrentFeishuSourceKeys(pool)
+  const { plans: currentPlanSource, orders: currentOrderSource } = await loadCurrentFeishuSourceKeys(pool)
   const effectiveAmplifications = await loadEffectivePlanAmplifications(pool, currentPlanSource)
   const params: unknown[] = [options.today, currentPlanSource]
   const clauses = ["p.status = 'active'", 'p.plan_end_date >= $1', 's.split_qty_ton > 0', 'p.source = $2', 'p.feishu_record_id is not null']
@@ -791,17 +932,27 @@ export async function listPlanSupplyInputs(
      order by p.plan_start_date, s.customer_id, s.warehouse_id, s.product_id`,
     params,
   )
-  const horizonScope = {
-    customerIds: [...new Set(result.rows.map((row) => row.customer_id))],
-    warehouseIds: [...new Set(result.rows.map((row) => row.warehouse_id))],
-    productIds: [...new Set(result.rows.map((row) => row.product_id))],
-  }
-  const horizons = result.rows.length ? await listOrderCoverageHorizons(pool, horizonScope) : new Map<string, string>()
+  const cycleSplits: CycleSplit[] = result.rows.map((row) => ({
+    splitId: row.split_id,
+    customerId: row.customer_id,
+    warehouseId: row.warehouse_id,
+    productId: row.product_id,
+    planStartDate: dateOnly(row.plan_start_date),
+    planEndDate: dateOnly(row.plan_end_date),
+    splitBoxQty: Number(row.split_box_qty),
+    amplificationPct: toNumber(effectivePlanAmplification(row.plan_id, effectiveAmplifications)),
+  }))
+  const orderedBySplit = allocateCycleOrders(cycleSplits, await loadCycleOrderedBoxes(pool, cycleSplits, currentOrderSource))
   return result.rows.map((row) => {
     const planStartDate = dateOnly(row.plan_start_date)
     const planEndDate = dateOnly(row.plan_end_date)
-    const horizon = horizons.get(orderCoverageBucketKey(row.customer_id, row.warehouse_id, row.product_id)) ?? null
-    const lifecycle = { planStartDate, planEndDate, horizon, today: options.today }
+    const splitBoxQty = Number(row.split_box_qty)
+    const amplificationPct = toNumber(effectivePlanAmplification(row.plan_id, effectiveAmplifications))
+    const orderedBoxQty = orderedBySplit.get(row.split_id) ?? 0
+    const lifecycle = {
+      planStartDate, planEndDate, today: options.today,
+      orderedBoxQty, effectiveBoxQty: amplifiedPlanBoxes(splitBoxQty, amplificationPct),
+    }
     const remaining = derivePlanRemainingWindow(lifecycle)
     return {
       splitId: row.split_id,
@@ -812,11 +963,12 @@ export async function listPlanSupplyInputs(
       planStartDate,
       planEndDate,
       splitQtyTon: toNumber(row.split_qty_ton),
-      splitBoxQty: Number(row.split_box_qty),
+      splitBoxQty,
       packageWeightKg: Number(row.box_weight_kg),
-      bufferedQtyTon: toNumber(row.split_qty_ton),
-      amplificationPct: toNumber(effectivePlanAmplification(row.plan_id, effectiveAmplifications)),
-      horizon,
+      bufferedQtyTon: amplifiedPlanBoxes(splitBoxQty, amplificationPct) * Number(row.box_weight_kg) / 1000,
+      amplificationPct,
+      orderedBoxQty,
+      scheduleStartDate: remaining?.start ?? (planStartDate > options.today ? planStartDate : options.today),
       lifecycleStatus: derivePlanLifecycleStatus(lifecycle),
       remainingStartDate: remaining?.start ?? null,
       remainingEndDate: remaining?.end ?? null,
@@ -846,7 +998,8 @@ export function expandPlanSupplyDemands(
         ? outputWindow.outputTo
         : row.remainingEndDate
       for (let cursor = outputStart; cursor <= outputEnd; cursor = addDays(cursor, 1)) {
-        const share = planPackageShareInRange(row, cursor, cursor)
+        const share = remainingPlanPackageShareInRange(row, cursor, cursor)
+        if (share.bufferedBoxQty === 0 && share.splitBoxQty === 0) continue
         points.push({
           demandId: pointId(row, planModel, cursor),
           splitId: row.splitId,
@@ -871,7 +1024,11 @@ export function expandPlanSupplyDemands(
         ? outputWindow.outputFrom
         : cursor
       if (segmentStart <= remainingSegmentEnd && (!outputWindow.outputTo || segmentStart <= outputWindow.outputTo)) {
-        const share = planPackageShareInRange(row, segmentStart, remainingSegmentEnd)
+        const share = remainingPlanPackageShareInRange(row, segmentStart, remainingSegmentEnd)
+        if (share.bufferedBoxQty === 0 && share.splitBoxQty === 0) {
+          cursor = addDays(weekEnd, 1)
+          continue
+        }
         points.push({
           demandId: pointId(row, planModel, segmentStart),
           splitId: row.splitId,

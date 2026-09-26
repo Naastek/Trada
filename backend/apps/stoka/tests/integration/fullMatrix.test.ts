@@ -123,7 +123,7 @@ describe('full matrix inspection', () => {
     expect(row.cells['2026-06-15'].projectedBalanceQtyTon).toBe('-10.000')
   })
 
-  it('lets orders take over covered days instead of netting plan quantities', async () => {
+  it('deducts posted order quantities from the full plan before distributing the remainder', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
@@ -167,16 +167,16 @@ describe('full matrix inspection', () => {
       .get('/api/inspection/full-matrix?from=2026-06-01&to=2026-06-07&grain=week&today=2026-06-01')
       .expect(200)
 
-    // 订单接管 6/1，计划尾段从 6/2 起按原计划日速率 10 吨线性归集，历史预留不生效；
-    // 预测出库 = 订单 + 未接管计划尾段，不再做数量抵扣。
+    // SKU每箱16kg，余量(300-50)/0.016=15,625箱；前7天floor(15,625*7/30)=3,645箱=58.32吨。
+    // 历史预留不生效；同一份供给依次覆盖订单50吨和剩余计划58.32吨。
     const row = response.body.rows.find((item: { rowKey: string }) => item.rowKey === 'SKU-001::WH-001')
     const cell = row.cells['2026-06-01']
     expect(cell.customerOrderQtyTon).toBe('50.000')
-    expect(cell.plannedQtyTon).toBe('60.000')
-    expect(cell.bufferedPlannedQtyTon).toBe('60.000')
-    expect(cell.uncoveredPlannedQtyTon).toBe('60.000')
-    expect(cell.projectedDemandQtyTon).toBe('110.000')
-    expect(cell.projectedBalanceQtyTon).toBe('90.000')
+    expect(cell.plannedQtyTon).toBe('58.320')
+    expect(cell.bufferedPlannedQtyTon).toBe('58.320')
+    expect(cell.uncoveredPlannedQtyTon).toBe('58.320')
+    expect(cell.projectedDemandQtyTon).toBe('108.320')
+    expect(cell.projectedBalanceQtyTon).toBe('91.680')
   })
 
   it('returns source details for a full matrix period cell', async () => {
@@ -254,7 +254,7 @@ describe('full matrix inspection', () => {
         splitId: expect.any(String),
         planStartDate: '2026-06-01',
         planEndDate: '2026-06-30',
-        remainingStartDate: '2026-06-03',
+        remainingStartDate: '2026-06-02',
         periodPlannedQtyTon: '50.000',
         periodBufferedQtyTon: '50.000',
       }),

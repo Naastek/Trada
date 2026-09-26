@@ -202,6 +202,57 @@ describe('App account management', () => {
     expect(screen.getByText('Stoka 真实事件通知')).toHaveClass('trada-toast--error')
   })
 
+  it('shows at most three priority-ordered risk badges and opens the selected matrix alert without stale filters', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      if (url === '/api/me') return jsonResponse({ user: adminUser })
+      if (url.startsWith('/api/inspection/risk-badges')) return jsonResponse({
+        from: '2026-10-05', to: '2026-10-25', grain: 'week', incomplete: false,
+        counts: { missing: 1, plan_risk: 2, critical: 3, risk: 4 },
+        firstTargets: {
+          missing: { rowKey: 'P::W', productId: 'P', warehouseId: 'W', periodKey: '2026-09-28' },
+          plan_risk: { rowKey: 'P::W', productId: 'P', warehouseId: 'W', periodKey: '2026-09-28' },
+          critical: null, risk: null,
+        },
+      })
+      return appFetchFallback(url)
+    })
+    window.history.replaceState(null, '', '/trada/stoka/?view=full_matrix&customerIds=CUST-1&productIds=P&warehouseIds=W')
+    render(<App />)
+
+    const missing = await screen.findByRole('button', { name: '断供 1 项，查看矩阵' })
+    const planRisk = screen.getByRole('button', { name: '计划风险 2 项，查看矩阵' })
+    const critical = screen.getByRole('button', { name: '高风险 3 项，查看矩阵' })
+    expect(missing.compareDocumentPosition(planRisk) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(planRisk.compareDocumentPosition(critical) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '风险 4 项，查看矩阵' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '风险角标说明' }))
+    expect(screen.getByRole('tooltip')).toHaveTextContent('同仓同SKU连续缺货跨周只计一次')
+    expect(screen.getByRole('tooltip')).toHaveTextContent('库存恢复后再次缺货另计')
+    await userEvent.keyboard('{Escape}')
+
+    await userEvent.click(planRisk)
+    await waitFor(() => {
+      const params = new URLSearchParams(window.location.search)
+      expect(params.get('matrixAlert')).toBe('plan_risk')
+      expect(params.get('matrixAlertFrom')).toBe('2026-10-05')
+      expect(params.get('matrixAlertTo')).toBe('2026-10-25')
+      expect(params.get('matrixAlertGrain')).toBe('week')
+      expect(params.has('customerIds')).toBe(false)
+      expect(params.has('productIds')).toBe(false)
+      expect(params.has('warehouseIds')).toBe(false)
+      expect(JSON.parse(params.get('matrixTarget')!)).toEqual({ rowKey: 'P::W', productId: 'P', warehouseId: 'W', periodKey: '2026-09-28' })
+    })
+    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/api/inspection/full-matrix') && String(input).includes('alertKind=plan_risk') && String(input).includes('from=2026-10-05') && String(input).includes('to=2026-10-25') && String(input).includes('grain=week'))).toBe(true))
+    await userEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
+    const mobileNav = screen.getByRole('navigation', { name: '手机导航' })
+    expect(within(mobileNav).getAllByRole('button', { name: /项，查看矩阵/ })).toHaveLength(3)
+    await userEvent.click(within(mobileNav).getByRole('button', { name: '断供 1 项，查看矩阵' }))
+    await waitFor(() => expect(screen.queryByRole('navigation', { name: '手机导航' })).not.toBeInTheDocument())
+    expect(new URLSearchParams(window.location.search).get('matrixAlert')).toBe('missing')
+
+  })
+
   it('routes unauthenticated users to PassAuth without local login', async () => {
     const requests: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {

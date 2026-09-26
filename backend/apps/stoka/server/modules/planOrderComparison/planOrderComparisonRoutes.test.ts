@@ -189,6 +189,22 @@ describe('Stoka plan-order comparison routes', () => {
     ])
   })
 
+  it('honors weekly front-loading in daily and partial-week comparison windows', async () => {
+    const { server } = await createTestApp()
+    const query = { customerId: 'CUST-1', from: '2026-05-04', to: '2026-05-06', grain: 'day' }
+    const weekly = await request(server).get('/api/plan-order-comparison')
+      .query({ ...query, planModel: 'iso_week_linear' }).expect(200)
+    const daily = await request(server).get('/api/plan-order-comparison')
+      .query({ ...query, planModel: 'daily_linear' }).expect(200)
+    expect(weekly.body.rows[0].cells['2026-05-04'].plannedQtyTon).toBe('105.000')
+    expect(weekly.body.rows[0].cells['2026-05-05'].plannedQtyTon).toBe('0.000')
+    expect(daily.body.rows[0].cells['2026-05-04'].plannedQtyTon).toBe('15.000')
+    expect(daily.body.rows[0].cells['2026-05-05'].plannedQtyTon).toBe('15.000')
+    const clipped = await request(server).get('/api/plan-order-comparison')
+      .query({ ...query, from: '2026-05-06', planModel: 'iso_week_linear' }).expect(200)
+    expect(clipped.body.rows[0].cells['2026-05-06'].plannedQtyTon).toBe('75.000')
+  })
+
   it('aggregates all accessible customers when no customer is selected', async () => {
     const { server } = await createTestApp()
 

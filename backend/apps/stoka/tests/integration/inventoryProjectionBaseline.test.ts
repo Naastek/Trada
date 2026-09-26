@@ -16,7 +16,7 @@ const query: SupplyDemandQuery = {
 }
 
 describe('end-of-day inventory baseline across forecast entry points', () => {
-  it('keeps the same clipped historical baseline across ISO-week forecast readers', async () => {
+  it('does not consume historical unfulfilled plans across ISO-week forecast readers', async () => {
     const pool = await createTestPool(false)
     await insertInventoryProjectionFixture(pool)
     const reader = { query: pool.query.bind(pool) }
@@ -24,23 +24,23 @@ describe('end-of-day inventory baseline across forecast entry points', () => {
       productId: 'PROJECTION-SKU', days: 30, planModel: 'iso_week_linear', today: '2026-09-07',
     })
     expect(dynamic.warehouses.find((row) => row.warehouseId === 'PROJECTION-EAST')?.points[0])
-      .toMatchObject({ openingQtyTon: 80, planQtyTon: 70, balanceQtyTon: 10 })
+      .toMatchObject({ openingQtyTon: 120, planQtyTon: 0, balanceQtyTon: 120 })
     const weeklyQuery = { ...query, planModel: 'iso_week_linear' as const }
     const dataset = await loadSupplyDemandDataset(reader, weeklyQuery,
       [{ key: 'today', label: '当日', start: query.from, end: query.to }], '2026-09-07')
     expect(dataset.rows.find((row) => row.warehouseId === 'PROJECTION-EAST')?.cells.today)
-      .toMatchObject({ openingBalanceQtyTon: 80, projectedBalanceQtyTon: 10 })
+      .toMatchObject({ openingBalanceQtyTon: 120, projectedBalanceQtyTon: 120 })
     const options = {
       productId: 'PROJECTION-SKU', warehouseId: 'PROJECTION-EAST', from: query.from, to: query.to,
       planModel: 'iso_week_linear', today: '2026-09-07',
     }
     const trend = await getSkuTrend(reader, options)
-    expect(Number(trend.openingInventoryQtyTon)).toBe(80)
-    expect(Number(trend.points[0].inventoryBalanceQtyTon)).toBe(10)
+    expect(Number(trend.openingInventoryQtyTon)).toBe(120)
+    expect(Number(trend.points[0].inventoryBalanceQtyTon)).toBe(120)
     const matrix = await getFullMatrix(reader, { ...options, grain: 'day' })
     const cell = Object.values(matrix.rows.find((row) => row.warehouseId === 'PROJECTION-EAST')!.cells)[0]
-    expect(Number(cell.openingBalanceQtyTon)).toBe(80)
-    expect(Number(cell.projectedBalanceQtyTon)).toBe(10)
+    expect(Number(cell.openingBalanceQtyTon)).toBe(120)
+    expect(Number(cell.projectedBalanceQtyTon)).toBe(120)
   })
 
   it('keeps the effective day as the observed closing balance and starts consumption on the next day', async () => {
@@ -54,24 +54,24 @@ describe('end-of-day inventory baseline across forecast entry points', () => {
     const east = dynamic.warehouses.find((warehouse) => warehouse.warehouseId === 'PROJECTION-EAST')!
     expect(east.projectionStartDate).toBe('2026-09-08')
     expect(east.points[0]).toMatchObject({ orderQtyTon: 0, planQtyTon: 0, inboundQtyTon: 0, balanceQtyTon: 100 })
-    expect(east.points[1]).toMatchObject({ date: '2026-09-08', openingQtyTon: 100, planQtyTon: 10, balanceQtyTon: 90 })
+    expect(east.points[1]).toMatchObject({ date: '2026-09-08', openingQtyTon: 100, planQtyTon: 0, balanceQtyTon: 100 })
     const dataset = await loadSupplyDemandDataset(reader, query,
       [{ key: 'today', label: '当日', start: query.from, end: query.to }], '2026-09-07')
     expect(dataset.rows.find((row) => row.warehouseId === 'PROJECTION-EAST')?.cells.today)
       .toMatchObject({ customerOrderQtyTon: 0, uncoveredPlannedQtyTon: 0, inboundQtyTon: 0, projectedBalanceQtyTon: 100 })
   })
 
-  it('shares future stock between orders and the remaining plan instead of supplying each line twice', async () => {
+  it('does not allocate a plan fully covered by same-cycle orders', async () => {
     const pool = await createTestPool(false)
     await insertInventoryProjectionFixture(pool)
     await runCalculation(pool, { trigger: 'manual', actorId: 'PROJECTION-ADMIN', today: '2026-09-02' })
-    // 100 opening + 40 Sunday arrival - 20 confirmed-order forecast leaves 120 for the plan tail.
+    // The same-cycle orders cover the full amplified East plan, so no plan allocation remains.
     const allocation = await pool.query<{ qty: number }>(`select coalesce(sum(allocated_qty_ton), 0) as qty
       from allocations where plan_model = 'daily_linear' and source_warehouse_id = 'PROJECTION-EAST'`)
-    expect(Number(allocation.rows[0]?.qty)).toBe(120)
+    expect(Number(allocation.rows[0]?.qty)).toBe(0)
   })
 
-  it('replays the same orders, unclaimed plans and Sunday arrivals without mutating the physical balance', async () => {
+  it('replays current orders, remaining plans and Sunday arrivals without mutating the physical balance', async () => {
     const pool = await createTestPool(false)
     await insertInventoryProjectionFixture(pool)
     const before = (await pool.query(`select * from inventories order by id`)).rows
@@ -82,41 +82,39 @@ describe('end-of-day inventory baseline across forecast entry points', () => {
     })
     const east = dynamic.warehouses.find((warehouse) => warehouse.warehouseId === 'PROJECTION-EAST')!
     expect(east.points[0]).toMatchObject({
-      date: '2026-09-07', openingQtyTon: 80, orderQtyTon: 0, planQtyTon: 10, inboundQtyTon: 0, balanceQtyTon: 70,
+      date: '2026-09-07', openingQtyTon: 120, orderQtyTon: 0, planQtyTon: 0, inboundQtyTon: 0, balanceQtyTon: 120,
     })
     const south = dynamic.warehouses.find((warehouse) => warehouse.warehouseId === 'PROJECTION-SOUTH')!
-    expect(south.points[0]).toMatchObject({ openingQtyTon: 50, planQtyTon: 10, balanceQtyTon: 40 })
+    expect(south.points[0]).toMatchObject({ openingQtyTon: 50, planQtyTon: 12.5, balanceQtyTon: 37.5 })
     const dataset = await loadSupplyDemandDataset(reader, query,
       [{ key: 'today', label: '当日', start: query.from, end: query.to }], '2026-09-07')
     expect(dataset.rows.find((row) => row.warehouseId === 'PROJECTION-EAST')?.cells.today)
-      .toMatchObject({ openingBalanceQtyTon: 80, projectedBalanceQtyTon: 70 })
+      .toMatchObject({ openingBalanceQtyTon: 120, projectedBalanceQtyTon: 120 })
     expect(dataset.rows.find((row) => row.warehouseId === 'PROJECTION-SOUTH')?.cells.today)
-      .toMatchObject({ openingBalanceQtyTon: 50, projectedBalanceQtyTon: 40 })
+      .toMatchObject({ openingBalanceQtyTon: 50, projectedBalanceQtyTon: 37.5 })
     const trend = await getSkuTrend(reader, {
       productId: 'PROJECTION-SKU', warehouseId: 'PROJECTION-EAST', from: query.from, to: query.to,
       planModel: 'daily_linear', today: '2026-09-07',
     })
-    expect(Number(trend.openingInventoryQtyTon)).toBe(80)
-    expect(Number(trend.points[0].inventoryBalanceQtyTon)).toBe(70)
+    expect(Number(trend.openingInventoryQtyTon)).toBe(120)
+    expect(Number(trend.points[0].inventoryBalanceQtyTon)).toBe(120)
     const matrix = await getFullMatrix(reader, {
       productId: 'PROJECTION-SKU', warehouseId: 'PROJECTION-EAST', from: query.from, to: query.to,
       grain: 'day', planModel: 'daily_linear', today: '2026-09-07',
     })
     const matrixCell = Object.values(matrix.rows.find((row) => row.warehouseId === 'PROJECTION-EAST')!.cells)[0]
-    expect(Number(matrixCell.openingBalanceQtyTon)).toBe(80)
-    expect(Number(matrixCell.projectedBalanceQtyTon)).toBe(70)
+    expect(Number(matrixCell.openingBalanceQtyTon)).toBe(120)
+    expect(Number(matrixCell.projectedBalanceQtyTon)).toBe(120)
     const overview = await getWarehouseInventoryOverview(reader, {
       today: '2026-09-07', horizonDays: 30, planModel: 'daily_linear',
     })
     const eastOverview = overview.rows.find((row) => row.warehouseId === 'PROJECTION-EAST')!
     expect(eastOverview.currentInventoryQtyTon).toBe('100.000')
-    expect(eastOverview.demandCustomers[0]).toMatchObject({
-      requiredQtyTon: '240.000', allocatedQtyTon: '80.000', shortageQtyTon: '160.000',
-    })
+    expect(eastOverview.demandCustomers).toEqual([])
     await runCalculation(pool, { trigger: 'manual', actorId: 'PROJECTION-ADMIN', today: '2026-09-07' })
     const allocation = await pool.query<{ qty: number }>(`select coalesce(sum(allocated_qty_ton), 0) as qty
       from allocations where plan_model = 'daily_linear' and source_warehouse_id = 'PROJECTION-EAST'`)
-    expect(Number(allocation.rows[0]?.qty)).toBe(80)
+    expect(Number(allocation.rows[0]?.qty)).toBe(0)
     expect((await pool.query(`select * from inventories order by id`)).rows).toEqual(before)
   })
 })

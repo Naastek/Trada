@@ -6,8 +6,8 @@ export type Dimension = typeof dimensions[number]
 export const dimensionLabels: Record<Dimension, string> = { customer: '客户', product: '产品', warehouse: '仓库', month: '月份' }
 export const metrics = ['planQtyTon', 'orderQtyTon', 'varianceQtyTon', 'absoluteErrorQtyTon', 'attainmentRatePct', 'accuracyRatePct'] as const
 export type Metric = typeof metrics[number]
-export const metricLabels: Record<Metric, string> = { planQtyTon: '计划量', orderQtyTon: '订单量', varianceQtyTon: '偏差量', absoluteErrorQtyTon: '绝对偏差', attainmentRatePct: '达成率', accuracyRatePct: '准确率' }
-export const statusLabels: Record<string, string> = { matched: '吻合', under_ordered: '低于计划', over_ordered: '超计划', no_order: '未叫货', unplanned_order: '计划外订单', empty: '无数量' }
+export const metricLabels: Record<Metric, string> = { planQtyTon: '计划量', orderQtyTon: '订单量', varianceQtyTon: '差额量', absoluteErrorQtyTon: '绝对偏差', attainmentRatePct: '达成率', accuracyRatePct: '准确率' }
+export const statusLabels: Record<string, string> = { matched: '正好', under_ordered: '不足计划', over_ordered: '超出计划', no_order: '不足计划（未叫货）', unplanned_order: '计划外订单', empty: '无数量' }
 
 // Transport types are local to Stoka. The backend owns permissions, source identity
 // and monthly baseline selection; display-only regrouping cannot change that basis.

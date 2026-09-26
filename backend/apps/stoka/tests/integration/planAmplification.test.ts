@@ -3,8 +3,8 @@ import request from 'supertest'
 import { describe, expect, it, vi } from 'vitest'
 import { createSeededTestApp } from '../fixtures/testApp'
 import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
-import { listPlanWeeklyDemandRows, updateCustomerPlan } from '../../server/modules/customerPlan/customerPlanService'
-import { addDays, today } from '../../server/shared/dates'
+import { listCustomerPlans, listPlanWeeklyDemandRows, updateCustomerPlan } from '../../server/modules/customerPlan/customerPlanService'
+import { addDays, stokaBusinessDate as today } from '../../server/shared/dates'
 import { applySchema } from '../../server/db/migrate'
 import { PLAN_CALCULATION_SEMANTICS } from '../../server/modules/calculation/calculationFreshness'
 import {
@@ -34,7 +34,39 @@ async function createCustomerOrder(
 }
 
 describe('shared per-plan amplification', () => {
-  it('previews the current unclaimed whole-package tail without writing, and rejects stale or out-of-scope requests', async () => {
+  it('keeps full-list, single-plan and amplification preview quantities consistent for sibling plans', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const admin = request.agent(app)
+    await admin.post('/api/auth/login').send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
+    await pool.query(`insert into products
+      (id, product_code, product_name, product_family, specification, package_unit, package_quantity,
+       measure_unit, box_weight_kg, box_conversion_rate, status)
+      values ('SKU-SIBLING-10KG', 'SKU-SIBLING-10KG', '同周期 10kg SKU', '测试系列', '10kg/箱', '箱', 10, 'kg', 10, 100, 'active')`)
+    await pool.query(`insert into product_customer_bindings (id, product_id, customer_id)
+      values ('PCB-SIBLING', 'SKU-SIBLING-10KG', 'CUST-001')`)
+    const cycle = { customerId: 'CUST-001', productId: 'SKU-SIBLING-10KG',
+      planStartDate: today(), planEndDate: addDays(today(), 9), totalBoxQty: 100,
+      splits: [{ warehouseId: 'WH-001', splitBoxQty: 100 }] }
+    await createCustomerPlan(pool, undefined, { ...cycle, id: 'PLAN-SIBLING-A' })
+    await createCustomerPlan(pool, undefined, { ...cycle, id: 'PLAN-SIBLING-B' })
+    await createCustomerOrder(pool, undefined, { id: 'ORDER-SIBLING', customerId: 'CUST-001',
+      productId: 'SKU-SIBLING-10KG', warehouseId: 'WH-001', outboundDate: addDays(today(), 4), boxQty: 100 })
+
+    const all = await listCustomerPlans(pool, { productId: 'SKU-SIBLING-10KG' })
+    const single = await listCustomerPlans(pool, { planIds: ['PLAN-SIBLING-A'] })
+    expect(all.map((row) => row.splits[0].adjustedQtyTon)).toEqual(['0.500', '0.500'])
+    expect(single[0].splits[0].adjustedQtyTon).toBe(all.find((row) => row.id === 'PLAN-SIBLING-A')?.splits[0].adjustedQtyTon)
+
+    const override = new Map([['PLAN-SIBLING-A', '150.00']])
+    const fullPreview = await listCustomerPlans(pool, { productId: 'SKU-SIBLING-10KG' }, { amplificationOverrides: override })
+    const preview = await admin.get('/api/plan-amplifications/PLAN-SIBLING-A/preview')
+      .query({ amplificationPct: '150.00', expectedRevision: '0' }).expect(200)
+    expect(preview.body.row.splits[0].adjustedQtyTon).toBe('0.900')
+    expect(preview.body.row.splits[0].adjustedQtyTon)
+      .toBe(fullPreview.find((row) => row.id === 'PLAN-SIBLING-A')?.splits[0].adjustedQtyTon)
+  })
+
+  it('previews the amplified full-plan remainder after order quantity without writing', async () => {
     const { app, pool } = await createSeededTestApp()
     const admin = request.agent(app)
     await admin.post('/api/auth/login').send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
@@ -60,13 +92,13 @@ describe('shared per-plan amplification', () => {
       (select count(*)::int from calculation_runs) as runs`)).rows[0]
     const before = await state()
 
-    // 100 boxes across 30 days leaves 79 boxes after today's takeover. At 150%, ceil(79 * 1.5) is 119 boxes.
+    // The complete 100-box plan becomes 150 boxes, then 23 ordered boxes leave 127.
     const preview = await admin.get('/api/plan-amplifications/PLAN-AMP-PREVIEW/preview')
       .query({ amplificationPct: '150.00', expectedRevision: '0' }).expect(200)
     expect(preview.body).toMatchObject({
       row: {
         id: 'PLAN-AMP-PREVIEW', amplificationPct: '150.00', amplificationRevision: 0,
-        splits: [{ remainingQtyTon: '0.790', adjustedQtyTon: '1.190', extraQtyTon: '0.400' }],
+        splits: [{ remainingQtyTon: '0.770', adjustedQtyTon: '1.270', extraQtyTon: '0.500' }],
       },
     })
     expect(await state()).toEqual(before)
@@ -129,7 +161,7 @@ describe('shared per-plan amplification', () => {
     expect((await pool.query('select count(*)::int as count from operation_logs')).rows).toEqual(before)
     expect((await pool.query('select count(*)::int as count from calculation_runs')).rows[0].count).toBe(0)
   })
-  it('shares persisted ratios across viewers, applies once after takeover, preserves source quantities and survives schema/sync updates', async () => {
+  it('shares persisted ratios across viewers, subtracts same-cycle orders once and preserves source quantities', async () => {
     const { app, pool } = await createSeededTestApp()
     const admin = request.agent(app)
     await admin.post('/api/auth/login').send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
@@ -164,9 +196,9 @@ describe('shared per-plan amplification', () => {
     expect((await pool.query('select count(*)::int as count from calculation_runs')).rows[0].count).toBe(before + 1)
     expect((await pool.query('select summary_json from calculation_runs where id = $1', [saved.body.calculation.calculationRunId])).rows[0].summary_json.planCalculationSemantics).toBe(PLAN_CALCULATION_SEMANTICS)
     const rows = await listPlanWeeklyDemandRows(pool, { today: today() })
-    expect(rows.reduce((sum, row) => sum + Number(row.quantity_ton), 0)).toBeCloseTo(20.8, 2)
+    expect(rows.reduce((sum, row) => sum + Number(row.quantity_ton), 0)).toBeCloseTo(40, 2)
     const formal = await pool.query("select sum(required_qty_ton) as qty from warehouse_replenishment_requirements where plan_model='iso_week_linear'")
-    expect(Number(formal.rows[0].qty)).toBeCloseTo(20.8, 2)
+    expect(Number(formal.rows[0].qty)).toBeCloseTo(40, 2)
     const source = await pool.query("select total_qty_ton, amplification_pct from customer_plans where id = 'PLAN-AMP-A'")
     expect(Number(source.rows[0].total_qty_ton)).toBe(16)
     expect(Number(source.rows[0].amplification_pct)).toBe(150)

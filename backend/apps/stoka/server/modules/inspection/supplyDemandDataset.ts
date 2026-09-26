@@ -347,7 +347,7 @@ export async function loadSupplyDemandDataset(
           : inventoryBalanceDate < businessDate
             ? [
                 { label: '历史推演', value: inventoryBalanceDate < addDays(businessDate, -1)
-                  ? `${addDays(inventoryBalanceDate, 1)} 至 ${addDays(businessDate, -1)} 已按订单、未接管计划与可用入仓事件推演`
+                  ? `${addDays(inventoryBalanceDate, 1)} 至 ${addDays(businessDate, -1)} 已按订单与可用入仓事件推演`
                   : '业务日前无额外历史日期需要推演' },
                 { label: '预测起算日', value: businessDate },
                 { label: '实盘可撑天数口径', value: '按飞书日终实盘库存估算' },
@@ -425,7 +425,7 @@ export async function loadSupplyDemandDataset(
   }
 
   const planRows = (await listPlanSupplyInputs(pool, {
-    today: simulationStart,
+    today: businessDate,
     to: query.to,
     customerIds: query.customerIds.length ? query.customerIds : undefined,
     productIds: products.rows.map((product) => product.id),
@@ -477,7 +477,7 @@ export async function loadSupplyDemandDataset(
         { label: '计划结束日', value: plan.planEndDate },
         { label: '原始大仓拆分（吨）', value: roundTon(plan.splitQtyTon) },
         { label: '计划放大比例（%）', value: plan.amplificationPct ?? 100 },
-        { label: '订单接管至', value: plan.horizon },
+        { label: '余量分摊起日', value: plan.scheduleStartDate },
         { label: '生命周期', value: plan.lifecycleStatus },
       ],
     })

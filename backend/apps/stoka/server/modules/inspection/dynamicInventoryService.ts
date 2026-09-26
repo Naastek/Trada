@@ -284,7 +284,7 @@ export async function getDynamicInventory(pool: Queryable, query: DynamicInvento
     const inputFrom = [...projectionStartByWarehouse.values()].sort()[0] ?? today
 
     const planSupply = (await listPlanSupplyInputs(client, {
-      today: inputFrom,
+      today,
       productId,
       validOnly: true,
     })).filter((row) => customerIds.length === 0 || customerIds.includes(row.customerId))
@@ -296,8 +296,9 @@ export async function getDynamicInventory(pool: Queryable, query: DynamicInvento
       planSupplyByWarehouse.set(row.warehouseId, [...(planSupplyByWarehouse.get(row.warehouseId) ?? []), row])
     }
     for (const [warehouseId, rows] of planSupplyByWarehouse) {
-      // Each warehouse starts its own replay from its own inventory effective date.
-      // Keep the original plan interval and quantity so the helper retains the full-period daily rate.
+      // Each warehouse starts after its own physical D-day close. The plan
+      // schedule itself stays anchored to the business day, even when output
+      // begins later or the physical balance is older.
       const outputFrom = projectionStartByWarehouse.get(warehouseId) ?? today
       const outputEnd = planModel === 'iso_week_linear' ? endOfIsoWeek(to) : to
       const boundedRows = rows.filter((row) => row.remainingStartDate && row.remainingEndDate).map((row) => ({
@@ -319,7 +320,7 @@ export async function getDynamicInventory(pool: Queryable, query: DynamicInvento
         addEvent(eventDates, point.demandDate, {
           type: 'plan',
           id: planEventId(row.splitId, point.demandDate, planModel),
-          label: `${row.customerName ?? row.customerId} · ${row.planStartDate}~${row.planEndDate} 未接管计划 · 计划 ${row.planId}`,
+          label: `${row.customerName ?? row.customerId} · ${row.planStartDate}~${row.planEndDate} 剩余计划 · 计划 ${row.planId}`,
           qtyTon: qty,
         })
       }
@@ -429,10 +430,10 @@ export async function getDynamicInventory(pool: Queryable, query: DynamicInvento
       else if (inventoryDateIsFuture) warningParts.push('库存余额日期晚于观察日，预计库存待确认')
       else if (inventoryTooOld) warningParts.push('库存余额日期早于可回放的 366 天上限，预计库存待确认')
       else if (carriedInEstimate) {
-        projectionNote = `库存余额截至 ${inventoryDate}；已按当前计划、订单和在途推演至 ${today}，中间为估算，不是历史事实`
-        warningParts.push(`库存余额截至 ${inventoryDate}；已按当前计划、订单和在途推演至 ${today}，中间为估算，不是历史事实`)
+        projectionNote = `库存余额截至 ${inventoryDate}；已按已登记订单和在途推演至 ${today}，中间为估算，不是历史事实`
+        warningParts.push(projectionNote)
         if (transitSnapshotDate && transitSnapshotDate > inventoryDate!) {
-          warningParts.push('以当前计划/订单/在途重新估算，中间可能有未记录实际变动')
+          warningParts.push('以已登记订单和当前在途重新估算，中间可能有未记录实际变动')
         }
       } else if (hasUsableInventory) {
         projectionNote = '库存余额为今日已确认数量，作为今日参考'

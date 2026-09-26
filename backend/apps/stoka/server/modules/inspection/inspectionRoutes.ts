@@ -4,6 +4,7 @@ import { badRequest } from '../../shared/errors.js'
 import { assertCanAccessCustomer, requireAuth, requirePermission, resolveCustomerIdFilter } from '../auth/permissions.js'
 import { getFullMatrix, getFullMatrixDetail, getSkuTrend } from './inspectionService.js'
 import { createSupplyDemandTableRoutes } from './supplyDemandTableRoutes.js'
+import { getMatrixRiskBadges } from './matrixRiskBadges.js'
 
 async function scopedQuery(request: Request) {
   const query: Record<string, unknown> = { ...request.query }
@@ -23,6 +24,14 @@ export function createInspectionRoutes() {
   const router = createMutationAwareRouter()
   const readWorkbench = requirePermission('workbench.full_matrix.read')
   router.use('/inspection/supply-demand-table', createSupplyDemandTableRoutes())
+
+  router.get('/inspection/risk-badges', requireAuth, readWorkbench, async (request, response, next) => {
+    try {
+      // Page filters are deliberately ignored; the account's permission scope is not.
+      const customerIds = await resolveCustomerIdFilter(request.pool, request.currentUser, undefined)
+      response.json(await getMatrixRiskBadges(request.pool, { customerIds, planModel: request.query.planModel }))
+    } catch (error) { next(error) }
+  })
 
   router.get('/inspection/full-matrix', requireAuth, readWorkbench, async (request, response, next) => {
     try {

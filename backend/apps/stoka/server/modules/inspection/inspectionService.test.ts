@@ -584,10 +584,11 @@ describe('getFullMatrix', () => {
     })
 
     expect(matrix.rows[0]?.cells['2026-09-07']).toMatchObject({
-      plannedQtyTon: '30.000',
-      bufferedPlannedQtyTon: '30.000',
-      projectedDemandQtyTon: '30.000',
-      projectedBalanceQtyTon: '20.000',
+      // 70t / 4 remaining days; D is settled, retain 3 * 17.5t.
+      plannedQtyTon: '52.500',
+      bufferedPlannedQtyTon: '52.500',
+      projectedDemandQtyTon: '52.500',
+      projectedBalanceQtyTon: '-2.500',
     })
   })
 
@@ -889,10 +890,11 @@ describe('getFullMatrix', () => {
     expect(matrix.planScenario).toEqual({})
     expect(cell).toMatchObject({
       customerOrderQtyTon: '10.000',
-      plannedQtyTon: '75.000',
-      bufferedPlannedQtyTon: '75.000',
-      projectedBalanceQtyTon: '-25.000',
-      intraPeriodStockoutDate: '2026-06-03',
+      // Complete amplified plan 70 * 150% - 10 posted = 95t.
+      plannedQtyTon: '95.000',
+      bufferedPlannedQtyTon: '95.000',
+      projectedBalanceQtyTon: '-45.000',
+      intraPeriodStockoutDate: '2026-06-01',
       status: 'missing',
     })
 
@@ -906,15 +908,15 @@ describe('getFullMatrix', () => {
     })
     expect(detail.context.planScenario).toEqual({})
     expect(detail.orders.map((order) => order.qtyTon)).toEqual(['10.000'])
-    expect(detail.plans.reduce((sum, plan) => sum + Number(plan.periodPlannedQtyTon), 0)).toBe(75)
-    expect(detail.plans.reduce((sum, plan) => sum + Number(plan.periodBufferedQtyTon), 0)).toBe(75)
+    expect(detail.plans.reduce((sum, plan) => sum + Number(plan.periodPlannedQtyTon), 0)).toBe(95)
+    expect(detail.plans.reduce((sum, plan) => sum + Number(plan.periodBufferedQtyTon), 0)).toBe(95)
 
     const trend = await getSkuTrend(pool, {
       customerId: 'CUST-1', productId: 'PROD-1', warehouseId: 'WH-SH',
       from: '2026-06-01', to: '2026-06-07', today: '2026-06-01',
     })
     expect(trend.planScenario).toEqual({})
-    expect(trend.points.reduce((sum, point) => sum + Number(point.plannedQtyTon), 0)).toBe(75)
+    expect(trend.points.reduce((sum, point) => sum + Number(point.plannedQtyTon), 0)).toBe(95)
     expect(trend.points.reduce((sum, point) => sum + Number(point.customerOrderQtyTon), 0)).toBe(10)
 
     await pool.query("update customer_plans set amplification_pct = 100 where id = 'PLAN-SCENARIO-SERVICE'")
@@ -922,7 +924,7 @@ describe('getFullMatrix', () => {
     const baseline = await getFullMatrix(pool, {
       from: '2026-06-01', to: '2026-06-07', grain: 'week', today: '2026-06-01',
     })
-    expect(baseline.rows[0].cells['2026-06-01'].bufferedPlannedQtyTon).toBe('50.000')
+    expect(baseline.rows[0].cells['2026-06-01'].bufferedPlannedQtyTon).toBe('60.000')
     expect(await getFullMatrix(pool, {
       from: '2026-06-01', to: '2026-06-07', grain: 'week', today: '2026-06-01',
       planScenario: { 'CUST-1': '100' },
@@ -976,12 +978,13 @@ describe('getSkuTrend', () => {
     const parentQty = Number(matrix.rows.find((row) => row.rowKey === 'PROD-1::WH-SH')!.cells['2026-06-15'].uncoveredPlannedQtyTon)
     const detailQty = detail.plans.reduce((sum, plan) => sum + Number(plan.periodPlannedQtyTon), 0)
 
-    expect(parentQty).toBe(40)
+    // 70t over 6/17..21 = 14t/day; clip settled 6/17.
+    expect(parentQty).toBe(56)
     expect(detailQty).toBe(parentQty)
     expect(detail.plans.map((plan) => plan.periodStart)).toEqual(['2026-06-18'])
   })
 
-  it('replays plans from each warehouse SKU baseline when aggregating a multi-warehouse trend', async () => {
+  it('does not replay expired unfulfilled plans as historical inventory consumption', async () => {
     const pool = await createTestPool()
     await addSecondWarehouseInventory(pool)
     await pool.query("update inventories set on_hand_qty_ton = 100, balance_date = '2026-09-01' where id in ('INV-1', 'INV-2')")
@@ -1004,9 +1007,9 @@ describe('getSkuTrend', () => {
       productId: 'PROD-1', from: '2026-09-07', to: '2026-09-07', today: '2026-09-07', planModel: 'daily_linear',
     })
 
-    expect(trend.openingInventoryQtyTon).toBe('100.000')
+    expect(trend.openingInventoryQtyTon).toBe('200.000')
     expect(trend.points[0]).toMatchObject({
-      openingBalanceQtyTon: '100.000', plannedQtyTon: '0.000', inventoryBalanceQtyTon: '100.000',
+      openingBalanceQtyTon: '200.000', plannedQtyTon: '0.000', inventoryBalanceQtyTon: '200.000',
     })
   })
 

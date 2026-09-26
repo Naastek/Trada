@@ -97,6 +97,7 @@ const allowedPersonalPlanRead = new Set([
   'GET /customer-plans',
   'GET /inventories',
   'GET /inspection/full-matrix',
+  'GET /inspection/risk-badges',
   'GET /inspection/full-matrix-detail',
   'GET /inspection/sku-trend',
   'GET /inspection/dynamic-inventory',

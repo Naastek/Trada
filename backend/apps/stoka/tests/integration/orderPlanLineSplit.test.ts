@@ -67,8 +67,8 @@ describe('order line and plan line split', () => {
 
     await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
 
-    // 订单接管 6/1，计划尾段 6/2 起共 290 吨。订单先使用 50 吨，
-    // 剩余计划只能分配同一库存池余下 50 吨，不能再次使用完整 100 吨。
+    // 整月计划 300 吨扣除同周期订单 50 吨后，剩余计划 250 吨。
+    // 订单先使用库存 50 吨，计划只能分配同一库存池余下 50 吨。
     const allocations = await agent.get('/api/allocations').expect(200)
     const allocatedTotal = allocations.body.rows.reduce(
       (sum: number, row: { allocated_qty_ton: unknown }) => sum + Number(row.allocated_qty_ton),
@@ -82,7 +82,7 @@ describe('order line and plan line split', () => {
       (sum: number, row: { shortage_qty_ton: unknown }) => sum + Number(row.shortage_qty_ton),
       0,
     )
-    expect(shortageTotal).toBe(240)
+    expect(shortageTotal).toBe(200)
 
     // 库存可覆盖订单，订单线不产生覆盖预警
     const alerts = await agent.get('/api/alerts').expect(200)
@@ -199,22 +199,27 @@ describe('order line and plan line split', () => {
     )
   })
 
-  it('removes a fully superseded plan from the supply line', async () => {
+  it('keeps the unfulfilled plan when an order falls on the plan end date', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
     await resetBusinessData(pool)
     const source = await prepareCurrentSources(pool)
 
     await createJunePlan(pool, source, 'PLAN-SPLIT-SUPERSEDED')
+    await createCurrentFeishuInventoryFixture(pool, 'USER-ADMIN', { id: 'INV-SPLIT-END-DATE', warehouseId: 'WH-001',
+      productId: 'SKU-001', onHandQtyTon: 0, balanceDate: '2026-05-31' })
     await createCurrentFeishuOrderFixture(pool, 'USER-ADMIN', source, {
       customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001', outboundDate: '2026-06-30', qtyTon: 200,
     })
 
     await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
 
-    // horizon 到达计划结束日，整个计划退出供应线：库存为 0 也不再生成计划缺口
+    // 月末订单只抵扣 200 吨；未落实的 100 吨仍在计划期内形成缺口。
     const shortages = await agent.get('/api/shortages').expect(200)
-    expect(shortages.body.rows).toHaveLength(0)
+    expect(shortages.body.rows.reduce(
+      (sum: number, row: { shortage_qty_ton: unknown }) => sum + Number(row.shortage_qty_ton),
+      0,
+    )).toBe(100)
 
     // 订单在近两周窗口之外，也不生成订单覆盖预警
     const alerts = await agent.get('/api/alerts').expect(200)
@@ -230,7 +235,7 @@ describe('order line and plan line split', () => {
     expect(row).toBeTruthy()
     const plannedTotal = Object.values(row.cells as Record<string, { plannedQtyTon: string }>)
       .reduce((sum, cell) => sum + Number(cell.plannedQtyTon), 0)
-    expect(plannedTotal).toBe(0)
+    expect(plannedTotal).toBe(100)
     expect(row.cells['2026-06-29'].customerOrderQtyTon).toBe('200.000')
   })
 
@@ -249,14 +254,14 @@ describe('order line and plan line split', () => {
 
     await agent.post('/api/calculation/run').send({ today: '2026-06-01' }).expect(200)
 
-    // 接管线 6/10，剩余计划 200 吨。正式计划缺口与矩阵计划量一致；
-    // 仓库供需汇总还包含 80 吨订单，共享库存池总需求为 280 吨。
+    // 整月计划 300 吨扣除同周期订单 80 吨，余量为 220 吨；
+    // 仓库供需汇总再加上订单 80 吨，共享库存池总需求为 300 吨。
     const shortages = await agent.get('/api/shortages').expect(200)
     const shortageTotal = shortages.body.rows.reduce(
       (sum: number, row: { shortage_qty_ton: unknown }) => sum + Number(row.shortage_qty_ton),
       0,
     )
-    expect(shortageTotal).toBe(200)
+    expect(shortageTotal).toBe(220)
 
     const overview = await agent
       .get('/api/warehouse-inventory/overview?today=2026-06-01')
@@ -268,7 +273,7 @@ describe('order line and plan line split', () => {
     const demandCustomer = skuRow.demandCustomers.find(
       (customer: { customerId: string }) => customer.customerId === 'CUST-001',
     )
-    expect(Number(demandCustomer.requiredQtyTon)).toBe(280)
+    expect(Number(demandCustomer.requiredQtyTon)).toBe(300)
 
     const matrix = await agent
       .get('/api/inspection/full-matrix?from=2026-06-01&to=2026-06-30&grain=week&today=2026-06-01')
@@ -276,6 +281,6 @@ describe('order line and plan line split', () => {
     const matrixRow = matrix.body.rows.find((item: { rowKey: string }) => item.rowKey === 'SKU-001::WH-001')
     const plannedTotal = Object.values(matrixRow.cells as Record<string, { plannedQtyTon: string }>)
       .reduce((sum, cell) => sum + Number(cell.plannedQtyTon), 0)
-    expect(plannedTotal).toBe(200)
+    expect(plannedTotal).toBe(220)
   })
 })

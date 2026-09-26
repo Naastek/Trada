@@ -110,6 +110,11 @@ describe('calculation service inventory baseline state', () => {
     await installProjectionFeishuSources(pool)
     await pool.query('delete from shipment_schedule_lines')
     await pool.query('delete from shipment_schedule_snapshots')
+    // Keep published plan demand after deducting September's posted orders, so
+    // an explicit zero-inbound snapshot can still produce a real shortage.
+    await pool.query(
+      "update actual_pickups set qty_ton = 100, box_qty = 10000 where id = 'PROJECTION-ORDER-BASE'",
+    )
 
     const unknown = await runCalculation(pool, {
       trigger: 'manual', actorId: 'PROJECTION-ADMIN', today: '2026-09-02',

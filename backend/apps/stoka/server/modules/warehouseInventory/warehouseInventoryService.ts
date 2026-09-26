@@ -1,6 +1,6 @@
 import { feishuInventoriesSql, feishuInventorySnapshotsSql, feishuShipmentSnapshotsSql } from '../feishuSheets/feishuSourceSql.js'
 import { weeklyShipmentSupplySql } from '../shipment/shipmentScheduleSupply.js'
-import { addDays, dateOnly, daysBetween, isDateOnly, startOfIsoWeek, today as currentDate } from '../../shared/dates.js'
+import { addDays, dateOnly, daysBetween, isDateOnly, startOfIsoWeek, stokaBusinessDate as currentDate } from '../../shared/dates.js'
 import { badRequest } from '../../shared/errors.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
 import type { Queryable } from '../../shared/types.js'
@@ -459,7 +459,7 @@ export async function getWarehouseInventoryOverview(
     ? await listOrderCoverageOrders(pool, { today: replayStart, to: replayEnd })
     : []
   const historicalPlanRows = replayStart
-    ? await listPlanSupplyInputs(pool, { today: replayStart, to: replayEnd, validOnly: true })
+    ? await listPlanSupplyInputs(pool, { today, to: replayEnd, validOnly: true })
     : []
   const historicalPlanDemands = expandPlanSupplyDemands(
     clipPlanSupplyInputsAfterInventoryBalance(historicalPlanRows, datedInventories, today),

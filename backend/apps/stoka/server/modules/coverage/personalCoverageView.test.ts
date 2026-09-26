@@ -85,19 +85,20 @@ describe('Coverage personal plan view', () => {
     })
     const baseline = await getCoverageOverview(pool, 'warehouse_product', { asOf: runDate })
     const baselineRow = baseline.rows.find((row) => row.rowKey === 'PROJECTION-EAST::PROJECTION-SKU')
-    expect(baselineRow).toBeDefined()
+    // The 908-ton posted September orders exhaust the published 300-ton East plan.
+    expect(baselineRow).toBeUndefined()
     const beforePrivateRead = await persistedCalculationState(pool)
 
     const personal = await runWithPersonalPlanViewForTest(privateView(source.planSource), async () => {
       const overview = await getCoverageOverview(pool, 'warehouse_product', { asOf: runDate })
       const row = overview.rows.find((candidate) => candidate.rowKey === 'PROJECTION-EAST::PROJECTION-SKU')
       expect(row).toBeDefined()
-      const thisWeek = row!.cells.this_week
+      const thisMonth = row!.cells.this_month
       const periodQuery = {
         planModel: 'iso_week_linear',
-        periodKey: 'this_week',
-        from: thisWeek.periodStart,
-        to: thisWeek.periodEnd,
+        periodKey: 'this_month',
+        from: thisMonth.periodStart,
+        to: thisMonth.periodEnd,
         asOf: runDate,
       }
       const periodDetail = await getCoveragePeriodDetail(pool, 'warehouse_product', periodQuery)
@@ -118,10 +119,8 @@ describe('Coverage personal plan view', () => {
     expect(personal.periodDetail).toMatchObject({ isPersonalView: true, readOnly: true })
     expect(personal.drill).toMatchObject({ isPersonalView: true, readOnly: true })
     expect(personal.worklist).toMatchObject({ isPersonalView: true, readOnly: true })
-    expect(Number(personal.row.cells.this_week.requiredQtyTon))
-      .toBeGreaterThan(Number(baselineRow!.cells.this_week.requiredQtyTon))
-    expect(Number(personal.row.cells.this_week.shortageQtyTon))
-      .toBeGreaterThan(Number(baselineRow!.cells.this_week.shortageQtyTon))
+    expect(Number(personal.row.cells.this_month.requiredQtyTon)).toBeGreaterThan(0)
+    expect(Number(personal.row.cells.this_month.shortageQtyTon)).toBeGreaterThan(0)
     expect(personal.periodDetail.demands.length).toBeGreaterThan(0)
     expect(personal.drill.shortages.length).toBeGreaterThan(0)
     expect(personal.worklist.rows.length).toBeGreaterThan(0)

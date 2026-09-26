@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { buildPivot, csvCell, defaultView, filterRows, groupSummaries, loadViews, normalizeResponse, parseView, rangeError, readAnalysisUrl, sortRows, summarize, viewStorageKey, writeAnalysisUrl } from './planAnalysisModel'
+import { buildPivot, csvCell, defaultView, filterRows, groupSummaries, loadViews, metricLabels, normalizeResponse, parseView, rangeError, readAnalysisUrl, sortRows, statusLabels, summarize, viewStorageKey, writeAnalysisUrl } from './planAnalysisModel'
 
 import { analysisPayload, analysisRow } from './planAnalysisTestFixtures'
 
@@ -9,6 +9,11 @@ beforeEach(() => {
 })
 afterEach(() => { localStorage.clear(); window.history.replaceState(null, '', '/'); vi.unstubAllGlobals() })
 describe('plan analysis fixed-grain metrics', () => {
+  it('uses explicit fulfillment labels and a difference quantity without changing the original-plan basis', () => {
+    expect(metricLabels.varianceQtyTon).toBe('差额量')
+    expect(statusLabels).toMatchObject({ over_ordered: '超出计划', matched: '正好', under_ordered: '不足计划' })
+    expect(summarize([analysisRow({ planQtyTon: 100, orderQtyTon: 100, varianceQtyTon: 0, absoluteErrorQtyTon: 0, status: 'matched' })])).toMatchObject({ planQtyTon: 100, orderQtyTon: 100, varianceQtyTon: 0 })
+  })
   it('does not cancel opposite warehouse errors, average percentages, or ignore unplanned orders', () => {
     const rows = normalizeResponse(analysisPayload()).rows
     expect(summarize(rows.slice(0, 2))).toMatchObject({ planQtyTon: 200, orderQtyTon: 200, attainmentRatePct: 100, accuracyRatePct: 50 })

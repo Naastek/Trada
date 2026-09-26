@@ -524,3 +524,33 @@
     border-color: var(--color-brand-strong);
   }
 }
+
+.full-matrix-month-progress {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  font-size: 11px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.full-matrix-month-progress__heading,
+.full-matrix-month-progress__label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+}
+.full-matrix-month-progress__track {
+  height: 5px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--color-border, #dfe3e8);
+}
+.full-matrix-month-progress__track > span {
+  display: block;
+  height: 100%;
+  background: var(--color-primary, #2563eb);
+}
+.full-matrix-month-progress__track--time > span {
+  background: var(--color-text-muted, #64748b);
+}

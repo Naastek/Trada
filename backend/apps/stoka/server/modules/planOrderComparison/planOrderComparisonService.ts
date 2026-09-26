@@ -4,11 +4,10 @@ import { toFixedTon, toNumber } from '../../shared/numbers.js'
 import type { CurrentUser, Queryable } from '../../shared/types.js'
 import { getCustomerScope } from '../auth/permissions.js'
 import {
-  expandPlanSupplyDemands,
   parsePlanModel,
   planModelLabel,
-  type PlanSupplyInputRow,
 } from '../customerPlan/customerPlanService.js'
+import { planPackageShareInRange } from '../customerPlan/planPackageSchedule.js'
 import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
 import { effectivePlanAmplification, loadEffectivePlanAmplifications } from '../customerPlan/personalPlanView.js'
 
@@ -280,49 +279,34 @@ export async function getPlanOrderComparison(pool: Queryable, query: Record<stri
     planParams,
   )
 
-  const planMetaBySplit = new Map<string, PlanComparisonRow>()
-  const supplyRows: PlanSupplyInputRow[] = planResult.rows.map((row) => {
-    const planStartDate = dateOnly(row.plan_start_date)
-    const planEndDate = dateOnly(row.plan_end_date)
-    planMetaBySplit.set(row.split_id, row)
-    return {
-      splitId: row.split_id,
-      planId: row.plan_id,
-      customerId: row.customer_id,
-      warehouseId: row.warehouse_id,
-      productId: row.product_id,
-      planStartDate,
-      planEndDate,
-      splitQtyTon: toNumber(row.split_qty_ton),
-      splitBoxQty: Number(row.split_box_qty),
-      packageWeightKg: Number(row.box_weight_kg),
-      bufferedQtyTon: toNumber(row.split_qty_ton),
-      amplificationPct: toNumber(effectivePlanAmplification(row.plan_id, effectiveAmplifications)),
-      horizon: null,
-      lifecycleStatus: planEndDate < defaultToday ? 'expired' : planStartDate <= defaultToday ? 'in_progress' : 'not_started',
-      remainingStartDate: planStartDate,
-      remainingEndDate: planEndDate,
-      productName: row.product_name,
-      warehouseName: row.warehouse_name,
+  for (const meta of planResult.rows) {
+    const planStartDate = dateOnly(meta.plan_start_date)
+    const planEndDate = dateOnly(meta.plan_end_date)
+    const start = planStartDate > from ? planStartDate : from
+    const end = planEndDate < to ? planEndDate : to
+    for (let date = start; date <= end;) {
+      const segmentEnd = planModel === 'iso_week_linear'
+        ? (endOfIsoWeek(date) < planEndDate ? endOfIsoWeek(date) : planEndDate)
+        : date
+      const demandDate = date
+      date = addDays(segmentEnd, 1)
+      const periodKey = periodKeyForDate(demandDate, periods)
+      if (!periodKey) continue
+      const share = planPackageShareInRange({
+        planStartDate, planEndDate, splitBoxQty: Number(meta.split_box_qty),
+        packageWeightKg: Number(meta.box_weight_kg),
+        amplificationPct: toNumber(effectivePlanAmplification(meta.plan_id, effectiveAmplifications)),
+      }, demandDate, segmentEnd)
+      const resultRow = ensureRow(rows, {
+        productId: meta.product_id,
+        productName: meta.product_name,
+        warehouseId: meta.warehouse_id,
+        warehouseName: meta.warehouse_name,
+      })
+      const cell = ensureCell(resultRow, periodKey)
+      cell.plannedQty += share.bufferedQtyTon
+      cell.planIds.add(meta.split_id)
     }
-  })
-
-  for (const point of expandPlanSupplyDemands(supplyRows, planModel)) {
-    if (point.demandDate < from || point.demandDate > to) continue
-    const periodKey = periodKeyForDate(point.demandDate, periods)
-    if (!periodKey) continue
-    const meta = planMetaBySplit.get(point.splitId)
-    if (!meta) continue
-    const row = ensureRow(rows, {
-      productId: point.productId,
-      productName: meta.product_name,
-      warehouseId: point.warehouseId,
-      warehouseName: meta.warehouse_name,
-    })
-    const cell = ensureCell(row, periodKey)
-    // Runtime demand uses the effective published or personal amplification.
-    cell.plannedQty += point.bufferedQtyTon
-    cell.planIds.add(point.splitId)
   }
 
   const orderParams: unknown[] = [from, to, currentOrderSource]

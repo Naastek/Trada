@@ -130,7 +130,6 @@ export async function buildPlanAnalysisRowsForMonths(
         splitBoxQty: Number(source.split_box_qty),
         packageWeightKg: Number(source.box_weight_kg),
         amplificationPct: 100,
-        horizon: null,
       }, from, to)
       const identity = {
         month,

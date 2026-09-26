@@ -240,18 +240,13 @@ describe('listActualPickups coverage contract', () => {
 })
 
 describe('listOrderCoverageInputs bounded reads', () => {
-  it('limits returned orders without narrowing the complete takeover horizon', async () => {
+  it('limits returned orders to the requested window and dimensions', async () => {
     const calls: Array<{ text: string; params: unknown[] | undefined }> = []
     const pool: Queryable = {
       query: async <T extends QueryResultRow = QueryResultRow>(text: string, params?: unknown[]) => {
         calls.push({ text, params })
         if (text.includes('from feishu_bitable_settings')) {
           return result([{ bitable_app_token: 'app-token', order_table_id: 'order-table' }]) as QueryResult<T>
-        }
-        if (text.includes("to_char(max(outbound_date), 'YYYY-MM-DD') as horizon")) {
-          return result([{
-            customer_id: 'CUST-001', warehouse_id: 'WAREHOUSE-001', product_id: 'PRODUCT-001', horizon: '2099-12-31',
-          }]) as QueryResult<T>
         }
         if (text.includes('from actual_pickups ap')) {
           return result([{
@@ -272,7 +267,7 @@ describe('listOrderCoverageInputs bounded reads', () => {
     })
 
     expect(input.orders).toHaveLength(1)
-    expect(input.horizons.get('CUST-001::WAREHOUSE-001::PRODUCT-001')).toBe('2099-12-31')
+    expect(input).not.toHaveProperty('horizons')
     expect(calls[1]?.text).toContain("to_char(ap.outbound_date, 'YYYY-MM-DD') as outbound_date")
     expect(calls[1]?.text).toContain('ap.source = $2')
     expect(calls[1]?.text).toContain('ap.outbound_date <= $3')
@@ -282,9 +277,7 @@ describe('listOrderCoverageInputs bounded reads', () => {
     expect(calls[1]?.params).toEqual([
       '2099-01-01', currentOrderSource, '2099-01-31', 'CUST-001', 'WAREHOUSE-001', 'PRODUCT-001',
     ])
-    expect(calls[3]?.text).not.toContain('outbound_date <=')
-    expect(calls[3]?.text).toContain("to_char(max(outbound_date), 'YYYY-MM-DD') as horizon")
-    expect(calls[3]?.text).toContain('source = $1')
-    expect(calls[3]?.params).toEqual([currentOrderSource, 'CUST-001', 'WAREHOUSE-001', 'PRODUCT-001'])
+    expect(calls).toHaveLength(2)
+    expect(calls.some((call) => call.text.includes("to_char(max(outbound_date), 'YYYY-MM-DD') as horizon"))).toBe(false)
   })
 })

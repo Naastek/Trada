@@ -197,7 +197,7 @@ describe('effective inventory baseline', () => {
     expect(downstream).toMatchObject({ allocations: [], shortages: [], replenishmentRequirements: [] })
   })
 
-  it('replays ISO-week and daily plan models independently without consuming a substitute arrival', () => {
+  it('keeps past uncommitted plan out of replay and uses only exact-SKU future demand', () => {
     const rows: PlanSupplyInputRow[] = ['fixed', 'flex'].map((customer) => ({
       splitId: `SPLIT-${customer}`,
       planId: `PLAN-${customer}`,
@@ -211,9 +211,10 @@ describe('effective inventory baseline', () => {
       packageWeightKg: 10,
       bufferedQtyTon: 40,
       amplificationPct: 100,
-      horizon: null,
+      orderedBoxQty: 0,
+      scheduleStartDate: '2026-09-10',
       lifecycleStatus: 'in_progress',
-      remainingStartDate: '2026-09-08',
+      remainingStartDate: '2026-09-10',
       remainingEndDate: '2026-09-11',
     }))
     const inventories = [
@@ -244,12 +245,12 @@ describe('effective inventory baseline', () => {
       runDate: '2026-09-10', inventories, shipments: [arrival], historicalOrders: [],
       historicalPlanDemands: dailyTimeline.filter((demand) => demand.demandDate < '2026-09-10'),
     })
+    expect(isoTimeline.every((demand) => demand.demandDate >= '2026-09-10')).toBe(true)
+    expect(dailyTimeline.every((demand) => demand.demandDate >= '2026-09-10')).toBe(true)
     expect(isoBaseline.inventories.map((row) => [row.productId, row.projectedQtyTon])).toEqual([
-      ['SKU-A', -70], ['SKU-B', 20],
+      ['SKU-A', 10], ['SKU-B', 20],
     ])
-    expect(dailyBaseline.inventories.map((row) => [row.productId, row.projectedQtyTon])).toEqual([
-      ['SKU-A', -30], ['SKU-B', 20],
-    ])
+    expect(dailyBaseline.inventories).toEqual(isoBaseline.inventories)
 
     const isoFuture = calculateAllocationPlan({
       today: '2026-09-10', inventories: isoBaseline.inventories, shipments: isoBaseline.shipments,
@@ -259,10 +260,10 @@ describe('effective inventory baseline', () => {
       today: '2026-09-10', inventories: dailyBaseline.inventories, shipments: dailyBaseline.shipments,
       demands: dailyTimeline.filter((demand) => demand.demandDate >= '2026-09-10'),
     })
-    expect(isoFuture.allocations).toEqual([])
-    expect(isoFuture.shortages).toEqual([])
-    expect(dailyFuture.allocations).toEqual([])
-    expect(dailyFuture.shortages).not.toEqual([])
+    expect(isoFuture.shortages.length).toBeGreaterThan(0)
+    expect(dailyFuture.shortages.length).toBeGreaterThan(0)
+    expect(isoFuture.allocations.every((row) => row.productId === 'SKU-A')).toBe(true)
+    expect(dailyFuture.allocations.every((row) => row.productId === 'SKU-A')).toBe(true)
   })
 
   it('clips each bucket to D+1 before creating an ISO-week replay point', () => {
@@ -270,7 +271,8 @@ describe('effective inventory baseline', () => {
       splitId: 'SPLIT-B', planId: 'PLAN-B', customerId: 'CUST-B', warehouseId: 'WH-B', productId: 'SKU-B',
       planStartDate: '2026-09-07', planEndDate: '2026-09-13', splitQtyTon: 70, bufferedQtyTon: 70,
       splitBoxQty: 7000, packageWeightKg: 10,
-      amplificationPct: 100, horizon: null, lifecycleStatus: 'in_progress',
+      amplificationPct: 100, lifecycleStatus: 'in_progress',
+      orderedBoxQty: 0, scheduleStartDate: '2026-09-07',
       remainingStartDate: '2026-09-07', remainingEndDate: '2026-09-13',
     }]
     const clipped = clipPlanSupplyInputsAfterInventoryBalance(rows, [

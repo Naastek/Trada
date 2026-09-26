@@ -1,3 +1,5 @@
+import { createCurrentFeishuOrderFixture, createCurrentFeishuPlanFixture, installCurrentFeishuTestSource, markPlanOrderFixturesAsCurrentFeishu } from '../tests/fixtures/feishuSource.js'
+import { installCurrentFeishuInventorySource } from '../tests/fixtures/feishuInventorySource.js'
 // Disposable local acceptance fixture for the shared order / plan / inventory views.
 // It creates only an in-memory pg-mem database and never opens a configured database.
 import assert from 'node:assert/strict'
@@ -10,9 +12,12 @@ import { createApp } from '../server/createApp.js'
 import { schemaSql } from '../server/db/schemaSql.js'
 import { createCustomerOrder, listOrderCoverageOrders } from '../server/modules/actualPickup/actualPickupService.js'
 import { createCustomerPlan, expandPlanSupplyDemands, listPlanSupplyInputs } from '../server/modules/customerPlan/customerPlanService.js'
+import { loadCurrentFeishuSourceKeys } from '../server/modules/feishuBitable/feishuBitableSettings.js'
 import { getDynamicInventory } from '../server/modules/inspection/dynamicInventoryService.js'
 import { getFullMatrix, getFullMatrixDetail, getSkuTrend } from '../server/modules/inspection/inspectionService.js'
-import { addDays, today } from '../server/shared/dates.js'
+import { monthlyPlanProgress } from '../server/modules/inspection/monthlyPlanProgress.js'
+import { getMatrixRiskBadges } from '../server/modules/inspection/matrixRiskBadges.js'
+import { addDays, stokaBusinessDate } from '../server/shared/dates.js'
 import { HttpError } from '../server/shared/errors.js'
 import type { Queryable, TransactionCapable, TransactionClient } from '../server/shared/types.js'
 
@@ -46,6 +51,10 @@ function createDisposablePool() {
     implementation: (value: Date) => value.toISOString().slice(0, 10),
   })
   db.public.none(schemaSql)
+  // pg-mem does not maintain these partial indexes after source tagging. Match
+  // the integration fixture adapter so detail reads see the same synthetic rows.
+  db.public.none('drop index if exists idx_customer_plans_feishu_record_id')
+  db.public.none('drop index if exists idx_actual_pickups_feishu_record_id')
   const { Pool } = db.adapters.createPg()
   const adapterPool = new Pool()
   let queue: Promise<void> = Promise.resolve()
@@ -104,7 +113,7 @@ function rounded(value: number) {
   return Number(value.toFixed(3))
 }
 
-const observationDate = today()
+const observationDate = stokaBusinessDate()
 const monthStart = `${observationDate.slice(0, 7)}-01`
 const monthLastDay = monthEnd(monthStart)
 const balanceDate = addDays(monthStart, 5)
@@ -164,6 +173,128 @@ async function seed(pool: DisposablePool) {
     productId: 'ORDER-PLAN-DEMO-10KG', outboundDate: orderBDate, boxQty: 30,
     source: 'feishu_bitable', feishuRecordId: 'ORDER-PLAN-DEMO-FEISHU-B', remark: '订单/计划/库存演示：客户乙 30 箱。',
   })
+}
+
+type PlanRiskScenario = {
+  id: string
+  label: string
+  inventoryTon: number
+  planBoxes?: number
+  orderBoxes: number
+  orderOffsetDays: number
+}
+
+const planRiskScenarios: PlanRiskScenario[] = [
+  { id: 'PLAN-GAP', label: '订单可覆盖、完整计划缺口', inventoryTon: 10, planBoxes: 2000, orderBoxes: 200, orderOffsetDays: 2 },
+  { id: 'ORDER-GAP', label: '订单自身缺口、计划正好', inventoryTon: 2, planBoxes: 500, orderBoxes: 500, orderOffsetDays: 2 },
+  { id: 'OVER', label: '计划超出', inventoryTon: 20, planBoxes: 500, orderBoxes: 700, orderOffsetDays: 3 },
+  { id: 'HIGH', label: '高风险卡（1–7天）', inventoryTon: 5, orderBoxes: 600, orderOffsetDays: 5 },
+  { id: 'RISK', label: '风险卡（8–30天）', inventoryTon: 5, orderBoxes: 600, orderOffsetDays: 10 },
+]
+
+/** A separate current-Feishu scenario for the dual demand forecast. It does
+ * not alter the default preview or the --monthly-progress fixture. */
+async function seedPlanRiskFixture(pool: DisposablePool) {
+  const snapshotId = 'ORDER-PLAN-RISK-FEISHU-SNAPSHOT'
+  const balanceDate = addDays(observationDate, -1)
+  await pool.query(`insert into warehouses (id, warehouse_code, warehouse_name, port_name, region, warehouse_type, status)
+    values ('ORDER-PLAN-RISK-WH', 'ORDER-PLAN-RISK-WH', 'ORDER-PLAN-RISK 港口仓', 'ORDER-PLAN-RISK 港', '测试区域', '港口大仓', 'active')`)
+  await pool.query('update shipment_schedule_snapshots set is_current = false where is_current = true')
+  await pool.query(`insert into shipment_schedule_snapshots
+    (id, snapshot_date, schedule_year, template_id, template_name, template_rules, file_sha256, is_current, confirmed_by)
+    values ($1, $2, $3, 'ORDER-PLAN-RISK-TEMPLATE', 'ORDER-PLAN-RISK 空在途快照', '{}'::jsonb, 'ORDER-PLAN-RISK', true, 'ORDER-PLAN-DEMO-ADMIN')`,
+  [snapshotId, balanceDate, Number(observationDate.slice(0, 4))])
+
+  for (const scenario of planRiskScenarios) {
+    const customerId = `ORDER-PLAN-RISK-CUSTOMER-${scenario.id}`
+    const productId = `ORDER-PLAN-RISK-SKU-${scenario.id}`
+    await pool.query(`insert into customers (id, customer_code, customer_name) values ($1, $2, $3)`,
+      [customerId, customerId, `ORDER-PLAN-RISK ${scenario.label}`])
+    await pool.query(`insert into products
+      (id, product_code, product_name, product_family, specification, package_unit, package_quantity, measure_unit, box_weight_kg, box_conversion_rate, status)
+      values ($1, $2, $3, 'ORDER-PLAN-RISK 系列', '10kg/箱', '箱', 10, 'kg', 10, 100, 'active')`,
+    [productId, productId, `ORDER-PLAN-RISK ${scenario.label} SKU`])
+    await pool.query(`insert into product_customer_bindings (id, product_id, customer_id) values ($1, $2, $3)`,
+      [`ORDER-PLAN-RISK-BIND-${scenario.id}`, productId, customerId])
+    await pool.query(`insert into inventories
+      (id, warehouse_id, product_id, on_hand_qty_ton, balance_date, update_source, source_snapshot_id, status)
+      values ($1, 'ORDER-PLAN-RISK-WH', $2, $3, $4, 'feishu_sheets', $5, 'normal')`,
+    [`ORDER-PLAN-RISK-INV-${scenario.id}`, productId, scenario.inventoryTon, balanceDate, snapshotId])
+  }
+  await installCurrentFeishuInventorySource(pool, {
+    snapshotId,
+    snapshotDate: balanceDate,
+    inventoryIds: planRiskScenarios.map((scenario) => `ORDER-PLAN-RISK-INV-${scenario.id}`),
+  })
+  const source = await installCurrentFeishuTestSource(pool)
+  for (const scenario of planRiskScenarios) {
+    const customerId = `ORDER-PLAN-RISK-CUSTOMER-${scenario.id}`
+    const productId = `ORDER-PLAN-RISK-SKU-${scenario.id}`
+    if (scenario.planBoxes !== undefined) {
+      await createCurrentFeishuPlanFixture(pool, 'ORDER-PLAN-DEMO-ADMIN', source, {
+        id: `ORDER-PLAN-RISK-PLAN-${scenario.id}`,
+        customerId,
+        productId,
+        planStartDate: monthStart,
+        planEndDate: monthLastDay,
+        totalBoxQty: scenario.planBoxes,
+        splits: [{ warehouseId: 'ORDER-PLAN-RISK-WH', splitBoxQty: scenario.planBoxes }],
+      }, `ORDER-PLAN-RISK-FEISHU-PLAN-${scenario.id}`)
+    }
+    await createCurrentFeishuOrderFixture(pool, 'ORDER-PLAN-DEMO-ADMIN', source, {
+      id: `ORDER-PLAN-RISK-ORDER-${scenario.id}`,
+      customerId,
+      warehouseId: 'ORDER-PLAN-RISK-WH',
+      productId,
+      outboundDate: addDays(observationDate, scenario.orderOffsetDays),
+      boxQty: scenario.orderBoxes,
+      remark: `ORDER-PLAN-RISK 合成数据：${scenario.label}。`,
+    }, `ORDER-PLAN-RISK-FEISHU-ORDER-${scenario.id}`)
+  }
+}
+
+async function verifyPlanRiskFixture(pool: DisposablePool) {
+  const sources = await loadCurrentFeishuSourceKeys(pool)
+  const sourceRows = await pool.query<{ id: string; source: string; feishu_record_id: string | null; status: string; outbound_date: string }>(
+    "select id, source, feishu_record_id, status, outbound_date from actual_pickups where id like 'ORDER-PLAN-RISK-%' order by id",
+  )
+  assert.equal(sourceRows.rows.length, planRiskScenarios.length, `expected current Feishu order fixtures: ${JSON.stringify(sourceRows.rows)}`)
+  assert.ok(sourceRows.rows.every((entry) => entry.source === sources.orders && entry.feishu_record_id !== null), `order source mismatch: current=${sources.orders}; rows=${JSON.stringify(sourceRows.rows)}`)
+  const to = addDays(observationDate, 29)
+  const matrix = await getFullMatrix(pool, {
+    from: observationDate, to, grain: 'week', today: observationDate, planModel: 'daily_linear',
+  })
+  const row = (scenarioId: string) => {
+    const value = matrix.rows.find((entry) => entry.rowKey === `ORDER-PLAN-RISK-SKU-${scenarioId}::ORDER-PLAN-RISK-WH`)
+    assert.ok(value, `missing ORDER-PLAN-RISK matrix row ${scenarioId}`)
+    return value
+  }
+  const planGap = row('PLAN-GAP')
+  const badges = await getMatrixRiskBadges(pool, { planModel: 'daily_linear' }, observationDate)
+  assert.equal(badges.counts.plan_risk, 1, 'continuous plan-risk shortage counts once across weekly cards')
+  assert.equal(badges.counts.missing, 4, 'four warehouse/SKU shortage episodes, not the number of red weekly cards')
+  assert.ok(Object.values(planGap.cells).some((cell) => cell.planRisk === true && cell.orderOnlyStockoutDate === null && cell.intraPeriodStockoutDate !== null), 'expected a red card with a plan-risk marker')
+  const detail = await getFullMatrixDetail(pool, {
+    productId: 'ORDER-PLAN-RISK-SKU-PLAN-GAP', warehouseId: 'ORDER-PLAN-RISK-WH',
+    from: observationDate, to, today: observationDate, planModel: 'daily_linear',
+  })
+  assert.equal(detail.orders.length, 1, 'matrix detail must contain the posted order source')
+  const orderGap = row('ORDER-GAP')
+  assert.ok(Object.values(orderGap.cells).some((cell) => cell.orderOnlyStockoutDate !== null && cell.planRisk === false), `expected an order-only stockout card without plan risk: ${JSON.stringify(orderGap.cells)}`)
+  assert.ok(Object.values(row('HIGH').cells).some((cell) => cell.status === 'critical'), 'expected a 1–7 day high-risk card')
+  assert.ok(Object.values(row('RISK').cells).some((cell) => cell.status === 'risk'), 'expected an 8–30 day risk card')
+
+  const progress = await monthlyPlanProgress(pool, observationDate, [])
+  assert.deepEqual(progress.forRow('ORDER-PLAN-RISK-SKU-PLAN-GAP::ORDER-PLAN-RISK-WH'), {
+    month: observationDate.slice(0, 7), planQtyTon: 20, orderQtyTon: 2, status: 'ready', achievementPct: 10,
+  })
+  assert.deepEqual(progress.forRow('ORDER-PLAN-RISK-SKU-ORDER-GAP::ORDER-PLAN-RISK-WH'), {
+    month: observationDate.slice(0, 7), planQtyTon: 5, orderQtyTon: 5, status: 'ready', achievementPct: 100,
+  })
+  assert.deepEqual(progress.forRow('ORDER-PLAN-RISK-SKU-OVER::ORDER-PLAN-RISK-WH'), {
+    month: observationDate.slice(0, 7), planQtyTon: 5, orderQtyTon: 7, status: 'ready', achievementPct: 140,
+  })
+  console.log(`ORDER-PLAN-RISK fixture verified: business date ${observationDate}; red+yellow card = PLAN-GAP (orders cover, full plan stocks out), red order card = ORDER-GAP; monthly plan realization = PLAN-GAP不足 18吨、ORDER-GAP正好、OVER超出 2吨; HIGH and RISK provide 1–7 / 8–30 day card states. All inventory and transit facts are marked as current synthetic Feishu sources. No listener started.`)
 }
 
 async function verifyFixture(server: express.Express, pool: DisposablePool, adminCookie: string, readonlyCookie: string) {
@@ -239,6 +370,17 @@ async function verifyFixture(server: express.Express, pool: DisposablePool, admi
 
 const { pool } = createDisposablePool()
 await seed(pool)
+if (args.has('--plan-risk')) {
+  await seedPlanRiskFixture(pool)
+}
+if (args.has('--monthly-progress')) {
+  const source = await installCurrentFeishuTestSource(pool)
+  const plans = await pool.query<{ id: string }>('select id from customer_plans')
+  const orders = await pool.query<{ id: string }>('select id from actual_pickups')
+  await markPlanOrderFixturesAsCurrentFeishu(pool, source, {
+    planIds: plans.rows.map(row => row.id), orderIds: orders.rows.map(row => row.id),
+  })
+}
 const adminToken = randomBytes(32).toString('hex')
 const readonlyToken = randomBytes(32).toString('hex')
 const cookieName = 'stoka_order_plan_demo'
@@ -282,7 +424,10 @@ server.use(createApp({
 const adminCookie = `${cookieName}=${adminToken}`
 const readonlyCookie = `${cookieName}=${readonlyToken}`
 if (args.has('--verify')) {
-  try { await verifyFixture(server, pool, adminCookie, readonlyCookie) } finally { await pool.end() }
+  try {
+    if (args.has('--plan-risk')) await verifyPlanRiskFixture(pool)
+    else await verifyFixture(server, pool, adminCookie, readonlyCookie)
+  } finally { await pool.end() }
   process.exit(0)
 }
 
@@ -291,7 +436,9 @@ const listener = server.listen(apiPort, '127.0.0.1', () => {
   console.log(`启动前端：STOKA_DEV_SERVER_URL=http://127.0.0.1:${apiPort} PASSAUTH_DEV_SERVER_URL=http://127.0.0.1:${apiPort} VITE_API_BASE_PATH=/api npm --workspace ./frontend/apps/stoka run dev -- --port ${webPort} --strictPort`)
   console.log(`管理员入口：http://127.0.0.1:${webPort}/api/order-plan-demo/login`)
   console.log(`只读入口：http://127.0.0.1:${webPort}/api/order-plan-demo/readonly`)
-  console.log(`数据：${monthStart}~${monthLastDay}；同一仓/SKU 两位客户各有 100 箱（10kg/箱）月计划，订单日期 ${orderADate}（20 箱）和 ${orderBDate}（30 箱）；另有独立 20kg/桶 SKU 的 50 桶计划。库存余额截至 ${balanceDate}。停止进程或重启即清空并重建。`)
+  console.log(args.has('--plan-risk')
+    ? `ORDER-PLAN-RISK 数据：业务日期 ${observationDate}；PLAN-GAP 为订单可覆盖但完整计划断货（红卡+计划风险黄标），ORDER-GAP 为订单自身断货红卡；计划落实含不足、正好、超出，另有 1–7 天高风险和 8–30 天风险卡。库存与在途均为当前合成飞书来源。停止进程或重启即清空并重建。`
+    : `数据：${monthStart}~${monthLastDay}；同一仓/SKU 两位客户各有 100 箱（10kg/箱）月计划，订单日期 ${orderADate}（20 箱）和 ${orderBDate}（30 箱）；另有独立 20kg/桶 SKU 的 50 桶计划。库存余额截至 ${balanceDate}。停止进程或重启即清空并重建。`)
 })
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => {
   listener.close(() => { void pool.end().finally(() => process.exit(0)) })

@@ -262,9 +262,8 @@ export async function loadCalculationProjectionInputs(
     .map((value) => addDays(value, 1))
     .sort()[0]
   const replayEnd = addDays(runDate, -1)
-  const planTimelineStart = replayStart ?? runDate
   const planSupplyInputs = await listPlanSupplyInputs(pool, {
-    today: planTimelineStart,
+    today: runDate,
     validOnly: true,
   })
   const effectivePlanSupplyInputs = clipPlanSupplyInputsAfterInventoryBalance(

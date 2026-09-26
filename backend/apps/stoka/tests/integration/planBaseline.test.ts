@@ -2,7 +2,7 @@ import { installCurrentFeishuTestSource, createCurrentFeishuPlanFixture, createC
 // @vitest-environment node
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
-import { addDays, today } from '../../server/shared/dates'
+import { addDays, stokaBusinessDate as today } from '../../server/shared/dates'
 import { listCustomerPlans, listPlanSupplyInputs, listPlanWeeklyDemandRows } from '../../server/modules/customerPlan/customerPlanService'
 import { PLAN_CALCULATION_SEMANTICS, currentSourceFingerprint } from '../../server/modules/calculation/calculationFreshness'
 import { createSeededTestApp } from '../fixtures/testApp'
@@ -85,7 +85,7 @@ describe('original plan baseline', () => {
     const historical = rows.find((row) => row.id === 'PLAN-BASELINE-LEGACY')!
     expect(historical).toMatchObject({ totalQtyTon: '32.000', amplificationPct: '100.00' })
     expect(historical.splits).toEqual(expect.arrayContaining([
-      expect.objectContaining({ warehouseId: 'WH-001', remainingQtyTon: '8.000', remainingStartDate: addDays(start, 5), remainingEndDate: end }),
+      expect.objectContaining({ warehouseId: 'WH-001', remainingQtyTon: '15.200', remainingStartDate: start, remainingEndDate: end }),
       expect.objectContaining({ warehouseId: 'WH-003', remainingQtyTon: '16.000', remainingStartDate: start, remainingEndDate: end }),
     ]))
     const inputs = await listPlanSupplyInputs(pool, { today: start })
@@ -93,12 +93,36 @@ describe('original plan baseline', () => {
       expect(row.bufferedQtyTon).toBe(row.splitQtyTon)
     }
     const demands = await listPlanWeeklyDemandRows(pool, { today: start })
-    expect(demands.reduce((sum, row) => sum + Number(row.quantity_ton), 0)).toBeCloseTo(48, 2)
+    expect(demands.reduce((sum, row) => sum + Number(row.quantity_ton), 0)).toBeCloseTo(62.4, 2)
     const retiredEvidence = await pool.query(
       `select source_record_id from retired_model_audit
        where source_table = 'customer_plans' and source_record_id = 'PLAN-BASELINE-LEGACY'`,
     )
     expect(retiredEvidence.rows).toHaveLength(1)
+  })
+
+  it('keeps a plan in progress when one warehouse has excess orders and another has a remaining split', async () => {
+    const { pool } = await createSeededTestApp()
+    const start = today()
+    const end = addDays(start, 9)
+    await createCurrentFeishuPlanFixture(pool, undefined, await installCurrentFeishuTestSource(pool), {
+      id: 'PLAN-UNEQUAL-WH', customerId: 'CUST-001', productId: 'SKU-001',
+      planStartDate: start, planEndDate: end, totalQtyTon: '32.000',
+      splits: [
+        { warehouseId: 'WH-001', splitQtyTon: '16.000' },
+        { warehouseId: 'WH-003', splitQtyTon: '16.000' },
+      ],
+    })
+    await createCurrentFeishuOrderFixture(pool, undefined, await installCurrentFeishuTestSource(pool), {
+      id: 'ORDER-UNEQUAL-WH', customerId: 'CUST-001', productId: 'SKU-001',
+      warehouseId: 'WH-001', outboundDate: addDays(start, 4), qtyTon: '40.000',
+    })
+    const row = (await listCustomerPlans(pool, { planIds: ['PLAN-UNEQUAL-WH'] }))[0]
+    expect(row.lifecycleStatus).toBe('in_progress')
+    expect(row.splits).toEqual(expect.arrayContaining([
+      expect.objectContaining({ warehouseId: 'WH-001', adjustedQtyTon: '0.000' }),
+      expect.objectContaining({ warehouseId: 'WH-003', adjustedQtyTon: '16.000' }),
+    ]))
   })
 
   it.each([

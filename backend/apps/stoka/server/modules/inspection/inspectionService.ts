@@ -1,9 +1,10 @@
+import { monthlyPlanProgress } from './monthlyPlanProgress.js'
 import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
 import { getCalculationFreshness } from '../calculation/calculationFreshness.js'
 import { calculateReadOnlyProjection } from '../calculation/readOnlyCalculation.js'
 import { feishuInventoriesSql, feishuShipmentSnapshotsSql } from '../feishuSheets/feishuSourceSql.js'
 import { weeklyShipmentSupplySql } from '../shipment/shipmentScheduleSupply.js'
-import { addDays, dateOnly, daysBetween, endOfIsoWeek, getIsoWeek, isDateOnly, startOfIsoWeek, today as currentDate } from '../../shared/dates.js'
+import { addDays, dateOnly, daysBetween, endOfIsoWeek, getIsoWeek, isDateOnly, startOfIsoWeek, stokaBusinessDate as currentDate } from '../../shared/dates.js'
 import { badRequest, HttpError } from '../../shared/errors.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
 import { planAmplificationPercent } from '../shared/inputValidation.js'
@@ -165,6 +166,13 @@ type CellAccumulator = {
   intraPeriodLowestBalanceQty: number
   intraPeriodStockoutDate: string | null
   intraPeriodStockoutGapQty: number
+  orderOnlyProjectedBalanceQty: number
+  orderOnlyLowestBalanceQty: number
+  orderOnlyStockoutDate: string | null
+  planRisk: boolean
+  /** Continuous negative-balance episodes touched by this card, or the next
+   * episode responsible for its runway warning. Dates are scoped to this view. */
+  riskEventStarts: string[]
   openAlertCount: number
   alertRiskLevel: RiskLevel | null
   shortageRiskLevel: RiskLevel | null
@@ -390,8 +398,8 @@ async function canSeeProductForCustomers(pool: Queryable, productId: string, cus
   return scopedProductIds.includes(productId)
 }
 
-// 未接管计划尾段按整周期日速率线性分摊到 [from, to] 内的每一天；
-// 接管段与过去日期不再产生计划需求，由真实订单表达。
+// 数量抵扣后的余量按固定业务日起均摊；from/to 仅裁剪展示区间。
+// 已过期计划不作历史消耗回放，订单按已登记日期表达。
 function accumulatePlanDailyShares(input: {
   rows: PlanSupplyInputRow[]
   planModel: PlanModel
@@ -494,6 +502,11 @@ function emptyCell(): CellAccumulator {
     intraPeriodLowestBalanceQty: 0,
     intraPeriodStockoutDate: null,
     intraPeriodStockoutGapQty: 0,
+    orderOnlyProjectedBalanceQty: 0,
+    orderOnlyLowestBalanceQty: 0,
+    orderOnlyStockoutDate: null,
+    planRisk: false,
+    riskEventStarts: [],
     openAlertCount: 0,
     alertRiskLevel: null,
     shortageRiskLevel: null,
@@ -567,6 +580,12 @@ function publicCell(
     intraPeriodLowestBalanceQtyTon: projectionAvailable ? toFixedTon(cell.intraPeriodLowestBalanceQty) : null,
     intraPeriodStockoutDate: projectionAvailable ? cell.intraPeriodStockoutDate : null,
     intraPeriodStockoutGapQtyTon: projectionAvailable ? toFixedTon(cell.intraPeriodStockoutGapQty) : null,
+    orderOnlyProjectedBalanceQtyTon: projectionAvailable ? toFixedTon(cell.orderOnlyProjectedBalanceQty) : null,
+    orderOnlyLowestBalanceQtyTon: projectionAvailable ? toFixedTon(cell.orderOnlyLowestBalanceQty) : null,
+    orderOnlyStockoutDate: projectionAvailable ? cell.orderOnlyStockoutDate : null,
+    planRisk: projectionAvailable ? cell.planRisk : null,
+    riskEventStarts: projectionAvailable ? cell.riskEventStarts : [],
+    riskBasis: !projectionAvailable ? null : cell.orderOnlyStockoutDate ? 'orders' : cell.planRisk ? 'plan' : 'none',
     customerOrderQtyTon: toFixedTon(cell.customerOrderQty),
     actualPickupQtyTon: toFixedTon(cell.customerOrderQty),
     plannedQtyTon: toFixedTon(cell.plannedQty),
@@ -601,7 +620,7 @@ function requiredText(value: unknown, label: string) {
   return text
 }
 
-// 观察日决定计划生命周期与接管截断；默认取服务端当天，测试与复盘可显式传入。
+// 观察日决定计划生命周期及余量分摊起点；默认北京时间业务日。
 function observationDate(value: unknown) {
   if (value === undefined || value === null || value === '') return currentDate()
   return requiredDate(value, '观察日期')
@@ -668,7 +687,7 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
     // When a physical balance is older than the requested window, replay from
     // the earliest D+1.  Per-bucket clipping below then preserves each
     // warehouse SKU's own remaining plan window.
-    today: forecastStart,
+    today,
     productId: productId ?? undefined,
     warehouseId: warehouseId ?? undefined,
     customerId: customerId ?? undefined,
@@ -988,12 +1007,9 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
   const balanceDate = inventories.rows
     .map((row) => row.balance_date ? dateOnly(row.balance_date) : null)
     .find((date): date is string => hasUsableInventoryBaselineDate(date, today)) ?? null
-  const inventoryBaselineStart = balanceDate ? addDays(balanceDate, 1) : null
-  const sourceFrom = inventoryBaselineStart && inventoryBaselineStart < from ? inventoryBaselineStart : from
   const planRows = clipPlanRowsToInventoryBaselines(await listPlanSupplyInputs(pool, {
-    // Match the parent matrix: derive the remaining window from the earliest
-    // needed replay date, then clip this warehouse/SKU at its physical D+1.
-    today: inventoryBaselineStart ? sourceFrom : today,
+    // Remaining plans start at the business date; physical D+1 only clips output.
+    today,
     customerId: customerId ?? undefined,
     productId,
     warehouseId,
@@ -1017,7 +1033,6 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
       planStartDate: row.planStartDate,
       planEndDate: row.planEndDate,
       lifecycleStatus: row.lifecycleStatus,
-      orderHorizon: row.horizon,
       remainingStartDate: row.remainingStartDate,
       remainingEndDate: row.remainingEndDate,
       periodStart: point.demandDate,
@@ -1094,11 +1109,21 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
   }
 }
 
-export async function getFullMatrix(pool: Queryable, query: Record<string, unknown>) {
+export const MATRIX_ALERT_KINDS = ['missing', 'plan_risk', 'critical', 'risk'] as const
+export type MatrixAlertKind = typeof MATRIX_ALERT_KINDS[number]
+
+function matchesMatrixAlert(cell: Pick<CellAccumulator, 'status' | 'planRisk'>, kind: MatrixAlertKind) {
+  return kind === 'plan_risk' ? cell.planRisk : kind === 'risk'
+    ? cell.status === 'risk' || cell.status === 'warning' : cell.status === kind
+}
+
+export async function getFullMatrix(pool: Queryable, query: Record<string, unknown>, options: { uncapped?: boolean } = {}) {
   const planModel = parsePlanModel(query.planModel)
   const from = requiredDate(query.from, '开始日期')
   const to = requiredDate(query.to, '结束日期')
   const sort = parseFullMatrixSort(query.sort)
+  const alertKind = query.alertKind === undefined || query.alertKind === '' ? null : String(query.alertKind) as MatrixAlertKind
+  if (alertKind && !MATRIX_ALERT_KINDS.includes(alertKind)) badRequest('预警类别不正确')
   const grainText = String(query.grain ?? 'week')
   if (grainText !== 'week' && grainText !== 'day') {
     badRequest('检视颗粒度只能是 week 或 day')
@@ -1177,7 +1202,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
   )
 
   const planSupply = clipPlanRowsToInventoryBaselines(await listPlanSupplyInputs(pool, {
-    today: earliestForecastStart ? sourceFrom : today,
+    today,
     validOnly: true,
   }), baselineDatesByBucket, today).filter((row) => (
     (!customerIds.length || customerIds.includes(row.customerId)) &&
@@ -1526,6 +1551,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
   for (const row of rows.values()) {
     row.dailyConsumptionQty = dailyConsumptionByWarehouseProduct.get(`${row.warehouseId}::${row.productId}`) ?? 0
     let balance = row.currentInventoryQty
+    let orderOnlyBalance = row.currentInventoryQty
     const hasUsableCurrentBaseline = Boolean(
       row.inventoryBalanceDate
         && row.inventoryBalanceDate <= today
@@ -1536,9 +1562,12 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
       for (let day = forecastStart; day < from; day = addDays(day, 1)) {
         balance += row.dailyInboundQty.get(day) ?? 0
         balance -= row.dailyDemandQty.get(day) ?? 0
+        orderOnlyBalance += row.dailyInboundQty.get(day) ?? 0
+        orderOnlyBalance -= row.dailyOrderQty.get(day) ?? 0
       }
     }
     row.lowestProjectedBalanceQty = periods.length ? Number.POSITIVE_INFINITY : balance
+    let activeStockoutStart: string | null = null
     for (const period of periods) {
       const cell = row.cells[period.key]
       if (hasUsableCurrentBaseline && row.inventoryBalanceDate! >= from && row.inventoryBalanceDate! >= period.start) {
@@ -1561,6 +1590,8 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
 
       // 周期内逐日走余额：同一周先出库后到货时，整周轧差为正也可能在某天透支
       let intraBalance = balance
+      let orderOnlyLowest = orderOnlyBalance
+      let orderOnlyStockoutDate: string | null = null
       let intraLowestBalance = balance
       let intraStockoutDate: string | null = null
       let intraStockoutGapQty = 0
@@ -1571,12 +1602,27 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
         if (hasUsableCurrentBaseline && day <= row.inventoryBalanceDate!) continue
         intraBalance += row.dailyInboundQty.get(day) ?? 0
         intraBalance -= row.dailyDemandQty.get(day) ?? 0
+        orderOnlyBalance += row.dailyInboundQty.get(day) ?? 0
+        orderOnlyBalance -= row.dailyOrderQty.get(day) ?? 0
+        if (intraBalance < -INTRA_PERIOD_STOCKOUT_EPSILON) {
+          activeStockoutStart ??= day
+          if (!cell.riskEventStarts.includes(activeStockoutStart)) cell.riskEventStarts.push(activeStockoutStart)
+        } else {
+          // Only an actual recovery ends an episode; a new week does not.
+          activeStockoutStart = null
+        }
+        orderOnlyLowest = Math.min(orderOnlyLowest, orderOnlyBalance)
+        if (orderOnlyBalance < -INTRA_PERIOD_STOCKOUT_EPSILON && !orderOnlyStockoutDate) orderOnlyStockoutDate = day
         if (intraBalance < intraLowestBalance) intraLowestBalance = intraBalance
         if (intraBalance < -INTRA_PERIOD_STOCKOUT_EPSILON && !intraStockoutDate) {
           intraStockoutDate = day
           intraStockoutGapQty = Math.abs(intraBalance)
         }
       }
+      cell.orderOnlyProjectedBalanceQty = Math.abs(orderOnlyBalance) < INTRA_PERIOD_STOCKOUT_EPSILON ? 0 : orderOnlyBalance
+      cell.orderOnlyLowestBalanceQty = orderOnlyLowest
+      cell.orderOnlyStockoutDate = orderOnlyStockoutDate
+      cell.planRisk = intraStockoutDate !== null && orderOnlyStockoutDate === null
       cell.intraPeriodLowestBalanceQty = intraLowestBalance
       cell.intraPeriodStockoutDate = intraStockoutDate
       cell.intraPeriodStockoutGapQty = intraStockoutGapQty
@@ -1594,13 +1640,18 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
     // daily projections, rather than dividing an ending balance by past demand.
     // Without a stockout, the finite observation window proves only a lower bound.
     let nextStockoutDate: string | null = null
+    let nextStockoutEventStart: string | null = null
     for (const period of [...periods].reverse()) {
       const cell = row.cells[period.key]
       nextStockoutDate = cell.intraPeriodStockoutDate ?? nextStockoutDate
+      nextStockoutEventStart = cell.riskEventStarts[0] ?? nextStockoutEventStart
       const runwayStart = period.start < from ? from : period.start
       cell.runwayCensored = nextStockoutDate === null
       cell.runwayDays = Math.max(0, daysBetween(runwayStart, nextStockoutDate ?? addDays(to, 1)))
       cell.status = statusFromCell(cell)
+      if (cell.status !== 'missing' && nextStockoutEventStart && !cell.runwayCensored) {
+        cell.riskEventStarts = [nextStockoutEventStart]
+      }
       cell.riskLevel = row.projectionAvailable ? forecastRiskLevel(cell.status) : null
     }
 
@@ -1620,7 +1671,8 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
     }
   }
 
-  const filteredRows = [...rows.values()].filter((row) => !riskOnly || row.hasRisk)
+  const filteredRows = [...rows.values()].filter((row) => (!riskOnly || row.hasRisk)
+    && (!alertKind || (row.projectionAvailable && periods.some(period => matchesMatrixAlert(row.cells[period.key], alertKind)))))
   filteredRows.sort((left, right) => {
     const leftRank = left.nearestRiskLevel ? riskRank[left.nearestRiskLevel] : 4
     const rightRank = right.nearestRiskLevel ? riskRank[right.nearestRiskLevel] : 4
@@ -1637,7 +1689,9 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
     : filteredRows
 
   const dimensionFiltered = productIds.length > 0 || warehouseIds.length > 0
-  const visibleRows = dimensionFiltered ? sortedRows : sortedRows.slice(0, 300)
+  const uncapped = options.uncapped || Boolean(alertKind) || dimensionFiltered
+  const visibleRows = uncapped ? sortedRows : sortedRows.slice(0, 300)
+  const monthlyProgress = await monthlyPlanProgress(pool, query.today === undefined || query.today === null || query.today === '' ? undefined : today, customerIds)
   const openAlertCount = countedAlertIds.size
   const lowestProjected = visibleRows.reduce<number | null>((lowest, row) => {
     if (!row.projectionAvailable) return lowest
@@ -1667,6 +1721,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
     asOf: responseCalculationFreshness.asOf,
     calculationFreshness: responseCalculationFreshness,
     transitSnapshotAvailable: hasCurrentShipmentSnapshot,
+    monthElapsedPct: monthlyProgress.elapsedPct,
     filters: { customerIds, productIds, warehouseIds, riskOnly },
     periods,
     summary: {
@@ -1685,6 +1740,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
         .sort()[0] ?? null,
     },
     rows: visibleRows.map((row) => ({
+      monthlyPlanProgress: monthlyProgress.forRow(row.rowKey),
       rowKey: row.rowKey,
       productId: row.productId,
       productCode: row.productCode,
@@ -1712,7 +1768,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
         row.inventoryBalanceDate,
       )])),
     })),
-    truncated: !dimensionFiltered && sortedRows.length > visibleRows.length,
+    truncated: !uncapped && sortedRows.length > visibleRows.length,
     totalRowCount: sortedRows.length,
   }
 }

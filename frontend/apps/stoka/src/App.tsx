@@ -35,6 +35,7 @@ import { Button } from './components/Primitives'
 import { StokaFeishuPullStatus } from './components/StokaFeishuPullStatus'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import { IconButton } from '@trada/ui/controls'
+import { HelpTip } from '@trada/ui/surfaces'
 import { FloatingToolbar } from '@trada/ui/floating'
 import { SyncStatusBar } from '@trada/ui/syncStatus'
 import { DeletionNoticeCenter, type DeletionNoticeAdapter } from '@trada/ui/deletionNotices'
@@ -45,6 +46,7 @@ import { AppShell, MobileMenuLogoutAction, PermissionDebugFloatingNotice as Perm
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { DEFAULT_PLAN_MODEL, normalizePlanModel, type PlanModel } from './planModel'
 import { CUSTOMER_OPERATION_ROLES } from './demandOrderWorkspace'
+import { useRiskBadges, type MatrixAlertKind } from './hooks/useRiskBadges'
 
 const CoverageBoardPage = lazy(() =>
   import('./pages/workbench/CoverageBoardPage').then((module) => ({ default: module.CoverageBoardPage })),
@@ -267,6 +269,8 @@ function StokaWorkspace({
   const defaultPlanModel = normalizePlanModel(user.defaultPlanModel ?? DEFAULT_PLAN_MODEL)
   const [sessionPlanModelOverride, setSessionPlanModelOverride] = useState<PlanModel | null>(null)
   const planModel = sessionPlanModelOverride ?? defaultPlanModel
+  const canReadMatrix = canAccessWorkbenchSubview('matrix', user)
+  const riskBadges = useRiskBadges(canReadMatrix, planModel)
   const [planEditorRequest, setPlanEditorRequest] = useState<{ planId?: string; customerId?: string; requestId: number }>()
 
   const openPlanAmplification = useCallback((target: { planId?: string; customerId?: string }) => {
@@ -282,8 +286,32 @@ function StokaWorkspace({
     setActiveView(view)
   }
 
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('stoka:sidebar') === 'collapsed')
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+
+  const openMatrixAlert = useCallback((kind: MatrixAlertKind) => {
+    const target = riskBadges.data.firstTargets[kind]
+    const alertWindow = /^\d{4}-\d{2}-\d{2}$/.test(riskBadges.data.from)
+      && /^\d{4}-\d{2}-\d{2}$/.test(riskBadges.data.to)
+      && riskBadges.data.from <= riskBadges.data.to
+      ? { from: riskBadges.data.from, to: riskBadges.data.to } : null
+    replaceSearchParams({
+      view: 'full_matrix', subview: 'matrix', section: null, panel: null, sdtContext: null,
+      customerIds: null, productIds: null, warehouseIds: null, inspectionContext: null,
+      matrixAlert: kind,
+      matrixTarget: target ? JSON.stringify(target) : null,
+      matrixAlertFrom: alertWindow?.from ?? null,
+      matrixAlertTo: alertWindow?.to ?? null,
+      matrixAlertGrain: alertWindow ? 'week' : null,
+    })
+    window.dispatchEvent(new Event('stoka:matrix-alert-change'))
+    setAnalysisContext({})
+    setWorkbenchSyncStatus(null)
+    setWorkbenchSubview('matrix')
+    setMobileMenuOpen(false)
+    setActiveView('full_matrix')
+  }, [riskBadges.data.firstTargets, riskBadges.data.from, riskBadges.data.to, setActiveView])
+
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('stoka:sidebar') === 'collapsed')
   const [permissionDebugExiting, setPermissionDebugExiting] = useState(false)
   const [initialRestoreReloginMarker] = useState(() => readStoredRestoreReloginMarker(user.id))
   const [loggingOut, setLoggingOut] = useState(false)
@@ -767,6 +795,22 @@ function StokaWorkspace({
     )
   }
 
+  const showMatrixBadges = canReadMatrix && !riskBadges.loading && !riskBadges.error
+  const badgeKinds: MatrixAlertKind[] = ['missing', 'plan_risk', 'critical', 'risk']
+  const visibleBadgeKinds = badgeKinds.filter((kind) => riskBadges.data.counts[kind] > 0).slice(0, 3)
+  const matrixRiskControls = <>
+                      {showMatrixBadges ? <span className="matrix-risk-badges" aria-label={riskBadges.data.incomplete ? '全权限范围未来30天连续风险事件计数，仍有待确认范围' : '全权限范围未来30天连续风险事件计数'}>
+                        {visibleBadgeKinds.map((kind) => (
+                          <button aria-label={`${({ missing: '断供', plan_risk: '计划风险', critical: '高风险', risk: '风险' } as const)[kind]} ${riskBadges.data.counts[kind]} 项，查看矩阵`} className={`matrix-risk-badge matrix-risk-badge--${kind}`} key={kind} type="button" onClick={() => openMatrixAlert(kind)}>
+                            <span>{({ missing: '断供', plan_risk: '计划', critical: '高', risk: '风险' } as const)[kind]}</span><strong>{riskBadges.data.counts[kind]}</strong>
+                          </button>
+                        ))}
+                        {visibleBadgeKinds.length > 0 || riskBadges.data.incomplete ? <HelpTip label="风险角标说明" content="统计全部获准仓库与产品未来30天内的风险事件，不受页面筛选影响。同仓同SKU连续缺货跨周只计一次，库存恢复后再次缺货另计；同一事件在每类角标内只计一次，各类数字不能相加，点击可查看涉及的全部卡片。" /> : null}
+                        {riskBadges.data.incomplete ? <span className="matrix-risk-read-state">预警未完整</span> : null}
+                      </span> : null}
+                      {canReadMatrix && riskBadges.error ? <button className="matrix-risk-read-state" onClick={() => void riskBadges.reload()} type="button">预警读取失败 · 重试</button> : null}
+  </>
+
   return (
     <AppShell
       collapsed={sidebarCollapsed}
@@ -786,15 +830,13 @@ function StokaWorkspace({
                 {group.items.map((item) => {
                   const Icon = item.icon
                   return (
-                    <button
-                      key={item.id}
-                      className={activeNavView === item.id ? 'nav-item nav-item--active' : 'nav-item'}
-                      onClick={() => openViewFromNav(item.id)}
-                      type="button"
-                    >
-                      <Icon size={17} />
-                      <span>{item.label}</span>
-                    </button>
+                    <div className={item.id === 'full_matrix' && showMatrixBadges ? 'nav-item-with-badges' : undefined} key={item.id}>
+                      <button className={activeNavView === item.id ? 'nav-item nav-item--active' : 'nav-item'} onClick={() => openViewFromNav(item.id)} type="button">
+                        <Icon size={17} />
+                        <span>{item.label}</span>
+                      </button>
+                      {item.id === 'full_matrix' ? matrixRiskControls : null}
+                    </div>
                   )
                 })}
               </div>
@@ -823,6 +865,7 @@ function StokaWorkspace({
         subtitle: activeViewLabel,
         menu: (
           <>
+            {canReadMatrix ? <div className="mobile-menu__risk-badges" aria-label="全盘透视预警">{matrixRiskControls}</div> : null}
             {visibleNavGroups.flatMap((group) =>
               group.items.map((item) => {
                 const Icon = item.icon

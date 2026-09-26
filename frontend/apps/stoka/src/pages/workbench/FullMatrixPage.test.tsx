@@ -172,7 +172,6 @@ const detailResponse = {
     planStartDate: '2026-06-01',
     planEndDate: '2026-06-30',
     lifecycleStatus: 'in_progress',
-    orderHorizon: 'current',
     remainingStartDate: '2026-06-03',
     remainingEndDate: '2026-06-30',
     periodStart: '2026-06-03',
@@ -205,6 +204,48 @@ const detailResponse = {
 }
 
 describe('FullMatrixPage', () => {
+  it('shows monthly plan and elapsed progress in the identity cell without hiding overachievement', async () => {
+    const response = { ...matrixResponse, monthElapsedPct: 76.7, rows: matrixResponse.rows.map(row => ({ ...row, monthlyPlanProgress: { month: '2026-09', planQtyTon: 4000, orderQtyTon: 5000, achievementPct: 125, status: 'ready' } })) }
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(response))
+    render(<FullMatrixPage data={data} />)
+    const bar = await screen.findByRole('progressbar', { name: '9月计划落实' })
+    expect(bar).toHaveAttribute('aria-valuetext', '125%')
+    expect(bar).toHaveAttribute('aria-valuenow', '100')
+    expect(bar.closest('th')).toHaveTextContent('125%')
+    expect(screen.getByRole('progressbar', { name: '9月时间进度' })).toHaveAttribute('aria-valuenow', '76.7')
+  })
+
+  it('keeps full-plan stockout red while exposing the independent plan-risk basis and URL filter', async () => {
+    const alertParams = new URLSearchParams({
+      matrixAlert: 'plan_risk', matrixAlertFrom: '2026-10-05', matrixAlertTo: '2026-10-25', matrixAlertGrain: 'week',
+      matrixTarget: JSON.stringify({ rowKey: 'SKU-001::WH-001', productId: 'SKU-001', warehouseId: 'WH-001', periodKey: '2026-06-01' }),
+      sdtInspection: JSON.stringify({ from: '2026-09-26', to: '2026-11-06', grain: 'day', productIds: ['SKU-001'], warehouseIds: ['WH-001'], customerIds: ['CUST-001'] }),
+    })
+    window.history.replaceState(null, '', `/?${alertParams}`)
+    const response = {
+      ...matrixResponse,
+      rows: [{ ...matrixResponse.rows[0], cells: {
+        '2026-06-01': {
+          ...matrixResponse.rows[0].cells['2026-06-01'], planRisk: true, riskBasis: 'plan',
+          orderOnlyProjectedBalanceQtyTon: '120.000', orderOnlyLowestBalanceQtyTon: '120.000', orderOnlyStockoutDate: null,
+        },
+      } }],
+    }
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => jsonResponse(String(input).includes('full-matrix-detail') ? detailResponse : response))
+    const user = userEvent.setup()
+    render(<FullMatrixPage data={data} />)
+    const cell = await screen.findByRole('button', { name: /计划风险：订单测算可覆盖/ })
+    expect(cell).toHaveClass('full-matrix-cell--missing')
+    expect(cell).toHaveClass('full-matrix-cell--plan-risk')
+    expect(cell).toHaveAttribute('data-matrix-alert-match', 'true')
+    expect(screen.getAllByText('计划风险', { exact: false }).map((node) => node.closest('[role="status"]')).find(Boolean)).toHaveTextContent('计划风险筛选已应用')
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('alertKind=plan_risk') && String(input).includes('from=2026-10-05') && String(input).includes('to=2026-10-25') && String(input).includes('grain=week'))).toBe(true)
+    await user.click(cell)
+    expect(await screen.findByText('已登记订单测算可覆盖；纳入完整计划后出现缺口。请核实后续计划是否落实，再安排补货。')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '清除风险筛选' }))
+    expect(new URLSearchParams(window.location.search).has('matrixAlert')).toBe(false)
+  })
+
   afterEach(() => {
     vi.useRealTimers()
     vi.restoreAllMocks()
@@ -251,6 +292,7 @@ describe('FullMatrixPage', () => {
     const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
     await user.click(screen.getByRole('button', { name: '状态说明' }))
     expect(screen.getByRole('tooltip', { name: '状态说明' })).toHaveTextContent('库存可撑 1-7 天')
+    expect(screen.getByRole('tooltip', { name: '状态说明' })).toHaveTextContent('计划风险：只按已登记订单推演时无缺口')
     await user.keyboard('{Escape}')
     await user.click(within(table).getByRole('button', { name: /起酥油.*南沙仓.*期末余量/ }))
     expect(await screen.findByText(/门店补货/)).toBeInTheDocument()
@@ -863,7 +905,7 @@ describe('FullMatrixPage', () => {
   })
 
   it('renders legend swatches with the same state treatment as matrix cards', () => {
-    const overviewRule = firstCssRule('.full-matrix-page')
+    const overviewRule = redesignStyles.match(/\.full-matrix-page,\s*\.matrix-risk-badges\s*\{[^}]+\}/)?.[0] ?? ''
     const swatchRule = lastCssRule('.full-matrix-legend__swatch')
     const okRule = lastCssRule('.full-matrix-legend__swatch--ok')
     const riskRule = lastCssRule('.full-matrix-legend__swatch--risk')
@@ -874,8 +916,12 @@ describe('FullMatrixPage', () => {
     const missingTextRule = lastCssRule('.full-matrix-cell--missing .full-matrix-cell__label,\n.full-matrix-cell--missing .full-matrix-cell__row,\n.full-matrix-cell--missing .full-matrix-cell__row span:last-child,\n.full-matrix-cell--missing .full-matrix-cell__unit,\n.full-matrix-cell--missing .full-matrix-cell__value,\n.full-matrix-cell--missing .full-matrix-cell__num--in,\n.full-matrix-cell--missing .full-matrix-cell__row:nth-child(4) span:last-child,\n.full-matrix-cell--missing .full-matrix-cell__row .full-matrix-cell__num--neg,\n.full-matrix-cell--missing .full-matrix-cell__runway')
     const finalMissingTextRule = lastCssRule('.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__headline,\n.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__headline > *,\n.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__label,\n.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__row,\n.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__row > span,\n.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__unit,\n.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__value,\n.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__num--in,\n.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__row .full-matrix-cell__num--neg,\n.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__footer,\n.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__runway,\n.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__runway > *,\n.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__stockout')
     const finalMissingInboundRule = lastCssRule('.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__num--in')
+    const sidebarMissingRule = lastCssRule('.matrix-risk-badge--missing')
+    const sidebarCriticalRule = lastCssRule('.matrix-risk-badge--critical')
+    const sidebarRiskRule = lastCssRule('.matrix-risk-badge--risk')
 
     expect(overviewRule).toContain('--full-matrix-risk-line: color-mix(in srgb, var(--coverage-warning-fg) 30%, var(--coverage-warning-bg));')
+    expect(overviewRule).toContain('.matrix-risk-badges')
     expect(overviewRule).not.toContain('padding:')
     expect(appStyles).not.toContain('.workspace:has(.full-matrix-overview)')
     expect(swatchRule).toContain('width: 28px;')
@@ -894,6 +940,15 @@ describe('FullMatrixPage', () => {
     expect(missingTextRule).toContain('color: var(--full-matrix-missing-fg);')
     expect(finalMissingTextRule).toContain('color: var(--full-matrix-missing-fg);')
     expect(finalMissingInboundRule).toContain('color: var(--full-matrix-missing-fg) !important;')
+    expect(sidebarMissingRule).toContain('background: var(--full-matrix-missing-bg);')
+    expect(sidebarMissingRule).toContain('border-color: var(--full-matrix-missing-line);')
+    expect(sidebarMissingRule).toContain('color: var(--full-matrix-missing-fg);')
+    expect(sidebarCriticalRule).toContain('background: var(--full-matrix-critical-bg);')
+    expect(sidebarCriticalRule).toContain('border-color: var(--full-matrix-critical-line);')
+    expect(sidebarCriticalRule).toContain('color: var(--full-matrix-critical-fg);')
+    expect(sidebarRiskRule).toContain('background: var(--full-matrix-risk-bg);')
+    expect(sidebarRiskRule).toContain('border-color: var(--full-matrix-risk-line);')
+    expect(sidebarRiskRule).toContain('color: var(--full-matrix-risk-fg);')
   })
 
   it('distinguishes a forecast lower bound and keeps ending values prominent on red cards', async () => {
@@ -1120,6 +1175,9 @@ describe('FullMatrixPage', () => {
     expect(within(matrixCell).getByText('− 80')).toBeInTheDocument()
     expect(within(matrixCell).getByText('计划')).toBeInTheDocument()
     expect(within(matrixCell).getByText('− 220')).toBeInTheDocument()
+    await user.hover(within(matrixCell).getByText('− 220'))
+    expect(screen.getByRole('tooltip', { name: /计划消耗/ })).toHaveTextContent('完整计划先按当前设置放大，再扣除同周期已登记订单后的剩余需求')
+    await user.unhover(within(matrixCell).getByText('− 220'))
     expect(within(matrixCell).getByText('可撑 0 天')).toBeInTheDocument()
     expect(within(matrixCell).getByText('期末')).toBeInTheDocument()
     expect(within(matrixCell).getByText('-100')).toBeInTheDocument()
@@ -1131,11 +1189,12 @@ describe('FullMatrixPage', () => {
     expect(matrixCell).not.toHaveTextContent('预警')
 
     const legend = screen.getByRole('group', { name: '颜色说明' })
-    expect(within(legend).getAllByText(/没问题|风险|高风险|断供/)).toHaveLength(4)
+    expect(within(legend).getAllByText(/没问题|风险|高风险|断供/)).toHaveLength(5)
     expect(legend).toHaveTextContent('没问题')
     expect(legend).toHaveTextContent('风险')
     expect(legend).toHaveTextContent('高风险')
     expect(legend).toHaveTextContent('断供')
+    expect(legend).toHaveTextContent('计划风险')
     expect(legend).not.toHaveTextContent('读数')
     expect(legend).not.toHaveTextContent('订单 / 计划')
     expect(legend).not.toHaveTextContent('入仓 到货')

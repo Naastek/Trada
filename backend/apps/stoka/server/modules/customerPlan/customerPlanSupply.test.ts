@@ -10,6 +10,7 @@ import {
   expandPlanSupplyDemands,
   expandPlanSupplyWeeklyDemands,
   listPlanSupplyInputs,
+  allocateCycleOrders,
   type PlanSupplyInputRow,
 } from './customerPlanService'
 import type { Queryable } from '../../shared/types'
@@ -28,7 +29,8 @@ function supplyRow(overrides: Partial<PlanSupplyInputRow> = {}): PlanSupplyInput
     splitBoxQty: (overrides.splitQtyTon ?? 1000) * 100,
     packageWeightKg: 10,
     bufferedQtyTon: 1200,
-    horizon: null,
+    orderedBoxQty: 0,
+    scheduleStartDate: '2026-06-01',
     lifecycleStatus: 'not_started',
     remainingStartDate: '2026-06-01',
     remainingEndDate: '2026-06-30',
@@ -42,21 +44,26 @@ describe('derivePlanLifecycleStatus', () => {
       derivePlanLifecycleStatus({
         planStartDate: '2026-05-01',
         planEndDate: '2026-05-31',
-        horizon: '2026-05-31',
         today: '2026-06-11',
       }),
     ).toBe('expired')
   })
 
-  it('marks plans as superseded when the order horizon reaches the plan end', () => {
+  it('marks plans as superseded only when orders cover the effective plan quantity', () => {
     expect(
       derivePlanLifecycleStatus({
         planStartDate: '2026-06-01',
         planEndDate: '2026-06-30',
-        horizon: '2026-06-30',
         today: '2026-05-20',
+        orderedBoxQty: 100,
+        effectiveBoxQty: 100,
       }),
     ).toBe('superseded')
+    expect(derivePlanLifecycleStatus({
+      planStartDate: '2026-06-01', planEndDate: '2026-06-30', today: '2026-06-11',
+      orderedBoxQty: 300, effectiveBoxQty: 200,
+      allSplitsFulfilled: false,
+    })).toBe('in_progress')
   })
 
   it('marks started plans as in_progress and future plans as not_started', () => {
@@ -64,7 +71,6 @@ describe('derivePlanLifecycleStatus', () => {
       derivePlanLifecycleStatus({
         planStartDate: '2026-06-01',
         planEndDate: '2026-06-30',
-        horizon: '2026-06-10',
         today: '2026-06-11',
       }),
     ).toBe('in_progress')
@@ -72,7 +78,6 @@ describe('derivePlanLifecycleStatus', () => {
       derivePlanLifecycleStatus({
         planStartDate: '2026-07-01',
         planEndDate: '2026-07-31',
-        horizon: null,
         today: '2026-06-11',
       }),
     ).toBe('not_started')
@@ -80,53 +85,31 @@ describe('derivePlanLifecycleStatus', () => {
 })
 
 describe('derivePlanRemainingWindow', () => {
-  it('keeps the full window for future plans without orders', () => {
+  it('keeps the full window for future plans', () => {
     expect(
       derivePlanRemainingWindow({
         planStartDate: '2026-07-01',
         planEndDate: '2026-07-31',
-        horizon: null,
         today: '2026-06-11',
       }),
     ).toEqual({ start: '2026-07-01', end: '2026-07-31' })
   })
 
-  it('starts at today for in-progress plans without orders', () => {
+  it('starts at today for in-progress plans', () => {
     expect(
       derivePlanRemainingWindow({
         planStartDate: '2026-06-01',
         planEndDate: '2026-06-30',
-        horizon: null,
         today: '2026-06-11',
       }),
     ).toEqual({ start: '2026-06-11', end: '2026-06-30' })
   })
 
-  it('starts the day after the order horizon when orders take over a leading segment', () => {
-    expect(
-      derivePlanRemainingWindow({
-        planStartDate: '2026-06-01',
-        planEndDate: '2026-06-30',
-        horizon: '2026-06-10',
-        today: '2026-05-20',
-      }),
-    ).toEqual({ start: '2026-06-11', end: '2026-06-30' })
-  })
-
-  it('returns null when the plan is fully superseded or expired', () => {
-    expect(
-      derivePlanRemainingWindow({
-        planStartDate: '2026-06-01',
-        planEndDate: '2026-06-30',
-        horizon: '2026-06-30',
-        today: '2026-05-20',
-      }),
-    ).toBeNull()
+  it('expires after the cycle end', () => {
     expect(
       derivePlanRemainingWindow({
         planStartDate: '2026-05-01',
         planEndDate: '2026-05-31',
-        horizon: null,
         today: '2026-06-11',
       }),
     ).toBeNull()
@@ -134,7 +117,7 @@ describe('derivePlanRemainingWindow', () => {
 })
 
 describe('expandPlanSupplyWeeklyDemands', () => {
-  it('splits a full-month window into ISO week shares using the whole-period daily rate', () => {
+  it('splits a full-month window into ISO week shares without losing packages', () => {
     const points = expandPlanSupplyWeeklyDemands([supplyRow()])
     expect(points.map((point) => point.demandDate)).toEqual([
       '2026-06-01',
@@ -150,9 +133,9 @@ describe('expandPlanSupplyWeeklyDemands', () => {
     expect(splitTotal).toBeCloseTo(1000, 6)
   })
 
-  it('keeps the whole-period rate for the remaining tail after order takeover', () => {
+  it('redistributes the full-plan remainder across days left in the cycle', () => {
     const points = expandPlanSupplyWeeklyDemands([
-      supplyRow({ horizon: '2026-06-10', remainingStartDate: '2026-06-11' }),
+      supplyRow({ orderedBoxQty: 33330, scheduleStartDate: '2026-06-11', remainingStartDate: '2026-06-11' }),
     ])
     expect(points.map((point) => point.demandDate)).toEqual([
       '2026-06-11',
@@ -172,17 +155,17 @@ describe('expandPlanSupplyWeeklyDemands', () => {
     expect(expandPlanSupplyDemands([superseded], 'daily_linear', {
       outputFrom: '2026-06-10', outputTo: '2026-06-20',
     })).toEqual([])
-    const rows = [supplyRow({ horizon: '2026-06-10', remainingStartDate: '2026-06-11' })]
+    const rows = [supplyRow({ orderedBoxQty: 33330, scheduleStartDate: '2026-06-11', remainingStartDate: '2026-06-11' })]
     expect(expandPlanSupplyWeeklyDemands(rows)).toEqual(expandPlanSupplyWeeklyDemands(rows))
   })
 })
 
 describe('expandPlanSupplyDemands', () => {
-  it.each(PLAN_MODELS)('applies a saved per-plan ratio once only to the future unclaimed tail for %s', (model) => {
+  it.each(PLAN_MODELS)('amplifies the full plan once before subtracting orders for %s', (model) => {
     const points = expandPlanSupplyDemands([supplyRow({ amplificationPct: 150, bufferedQtyTon: 1200,
-      horizon: '2026-06-10', remainingStartDate: '2026-06-11' })], model)
+      orderedBoxQty: 33330, scheduleStartDate: '2026-06-11', remainingStartDate: '2026-06-11' })], model)
     expect(points.reduce((sum, point) => sum + point.splitQtyTon, 0)).toBeCloseTo(666.7)
-    expect(points.reduce((sum, point) => sum + point.bufferedQtyTon, 0)).toBeCloseTo(1000.05)
+    expect(points.reduce((sum, point) => sum + point.bufferedQtyTon, 0)).toBeCloseTo(1166.7)
   })
   it.each(PLAN_MODELS)('ignores legacy reserve values for the %s baseline', (model) => {
     expect(expandPlanSupplyDemands([supplyRow({ bufferedQtyTon: 1200 })], model))
@@ -276,8 +259,27 @@ describe('expandPlanSupplyDemands', () => {
   })
 })
 
+describe('same-cycle order allocation', () => {
+  it('counts orders once across plans and leaves no phantom remainder when effective capacities differ', () => {
+    const first = { splitId: 'A', customerId: 'C', warehouseId: 'W', productId: 'SKU',
+      planStartDate: '2026-06-01', planEndDate: '2026-06-30', splitBoxQty: 100, amplificationPct: 100 }
+    const second = { ...first, splitId: 'B', amplificationPct: 150 }
+    const nextCycle = { ...first, splitId: 'C', planStartDate: '2026-07-01', planEndDate: '2026-07-31' }
+    const orders = new Map([
+      [JSON.stringify(['C', 'W', 'SKU', '2026-06-01', '2026-06-30']), 220],
+      [JSON.stringify(['C', 'W', 'SKU', '2026-07-01', '2026-07-31']), 10],
+    ])
+    const allocated = allocateCycleOrders([first, second, nextCycle], orders)
+    expect((allocated.get('A') ?? 0) + (allocated.get('B') ?? 0)).toBe(220)
+    expect(250 - (allocated.get('A') ?? 0) - (allocated.get('B') ?? 0)).toBe(30)
+    expect(allocated.get('C')).toBe(10)
+    expect(allocateCycleOrders([first, second], new Map([[JSON.stringify(['C', 'W', 'SKU', '2026-06-01', '2026-06-30']), 999]])))
+      .toEqual(new Map([['A', 100], ['B', 150]]))
+  })
+})
+
 describe('listPlanSupplyInputs bounded reads', () => {
-  it('limits plan rows while deriving takeover from complete scoped order history', async () => {
+  it('limits plan rows while allocating only exact-cycle orders by quantity', async () => {
     const calls: Array<{ text: string; params: unknown[] | undefined }> = []
     const pool: Queryable = {
       query: async <T extends QueryResultRow = QueryResultRow>(text: string, params?: unknown[]) => {
@@ -293,6 +295,13 @@ describe('listPlanSupplyInputs bounded reads', () => {
             rows: [], rowCount: 0, command: 'SELECT', oid: 0, fields: [],
           } as QueryResult<T>
         }
+        if (text.includes('with cycles as')) {
+          return {
+            rows: [{ customer_id: 'CUST-001', warehouse_id: 'WH-001', product_id: 'SKU-001',
+              plan_start_date: '2026-06-01', plan_end_date: '2026-06-30', ordered_box_qty: '20000' }],
+            rowCount: 1, command: 'SELECT', oid: 0, fields: [],
+          } as QueryResult<T>
+        }
         if (text.includes('from customer_plan_splits s')) {
           return {
             rows: [{
@@ -301,12 +310,6 @@ describe('listPlanSupplyInputs bounded reads', () => {
               plan_end_date: '2026-06-30', split_qty_ton: '300',
               split_box_qty: 30000, box_weight_kg: '10', customer_name: '客户', warehouse_name: '仓库', product_name: '产品',
             }],
-            rowCount: 1, command: 'SELECT', oid: 0, fields: [],
-          } as QueryResult<T>
-        }
-        if (text.includes("to_char(max(outbound_date), 'YYYY-MM-DD') as horizon")) {
-          return {
-            rows: [{ customer_id: 'CUST-001', warehouse_id: 'WH-001', product_id: 'SKU-001', horizon: '2026-06-20' }],
             rowCount: 1, command: 'SELECT', oid: 0, fields: [],
           } as QueryResult<T>
         }
@@ -323,7 +326,11 @@ describe('listPlanSupplyInputs bounded reads', () => {
       validOnly: true,
     })
 
-    expect(rows[0]).toMatchObject({ horizon: '2026-06-20', remainingStartDate: '2026-06-21' })
+    expect(rows[0]).toMatchObject({
+      remainingStartDate: '2026-06-10',
+      scheduleStartDate: '2026-06-10', orderedBoxQty: 20000,
+    })
+    expect(rows[0]).not.toHaveProperty('horizon')
     expect(calls[2]?.text).toContain("to_char(p.plan_start_date, 'YYYY-MM-DD') as plan_start_date")
     expect(calls[2]?.text).toContain("to_char(p.plan_end_date, 'YYYY-MM-DD') as plan_end_date")
     expect(calls[2]?.text).toContain('p.source = $2')
@@ -332,9 +339,9 @@ describe('listPlanSupplyInputs bounded reads', () => {
       '2026-06-10', feishuBitableSourceKey('app-token', 'plan-table', parseFieldMapping(null).plans),
       '2026-06-21', 'CUST-001', 'WH-001', 'SKU-001',
     ])
-    expect(calls[4]?.text).not.toContain('outbound_date <=')
-    expect(calls[4]?.params).toEqual([
-      feishuBitableSourceKey('app-token', 'order-table', parseFieldMapping(null).orders), 'CUST-001', 'WH-001', 'SKU-001',
-    ])
+    expect(calls).toHaveLength(4)
+    expect(calls.some((call) => call.text.includes("to_char(max(outbound_date), 'YYYY-MM-DD') as horizon"))).toBe(false)
+    expect(calls[3]?.text).toContain('ap.outbound_date >= cycles.plan_start_date')
+    expect(calls[3]?.text).toContain('ap.outbound_date <= cycles.plan_end_date')
   })
 })

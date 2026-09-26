@@ -4,7 +4,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { createTestPool } from '../fixtures/testDb.js'
 import { insertInventoryProjectionFixture } from '../fixtures/inventoryProjection.js'
 import { listCustomerPlans } from '../../server/modules/customerPlan/customerPlanService.js'
+import { getWarehouseInventoryOverview } from '../../server/modules/warehouseInventory/warehouseInventoryService.js'
 import { getDynamicInventory } from '../../server/modules/inspection/dynamicInventoryService.js'
+import { getMatrixRiskBadges } from '../../server/modules/inspection/matrixRiskBadges.js'
+import { runWithPersonalPlanViewForTest } from '../../server/modules/customerPlan/personalPlanView.js'
+import { monthlyPlanProgress } from '../../server/modules/inspection/monthlyPlanProgress.js'
 import { getFullMatrix, getSkuTrend } from '../../server/modules/inspection/inspectionService.js'
 import { loadSupplyDemandDataset } from '../../server/modules/inspection/supplyDemandDataset.js'
 import type { SupplyDemandQuery } from '../../server/modules/inspection/supplyDemandTypes.js'
@@ -54,14 +58,49 @@ async function installWholePackageBaseline(pool: Awaited<ReturnType<typeof creat
 }
 
 describe('whole-package plan forecast contract', () => {
-  it('keeps a 9/6 physical closing balance, its order takeover, and package remainder identical at all four forecast entrances', async () => {
+  it('compares the effective full month with registered orders and preserves scope and missing-base semantics', async () => {
+    const pool = await createTestPool(false)
+    try {
+      await installWholePackageBaseline(pool)
+      await pool.query(`update customer_plans set amplification_pct = 200 where id = 'PROJECTION-PLAN'`)
+      const reader = queryOnlyReader(pool)
+      const result = await monthlyPlanProgress(reader, '2026-09-23', [])
+      expect(result.elapsedPct).toBe(76.7)
+      expect(result.forRow(`${productId}::${warehouseId}`)).toMatchObject({ month: '2026-09', planQtyTon: 100, orderQtyTon: 19.98, achievementPct: 20, status: 'ready' })
+      const source = await installCurrentFeishuTestSource(pool)
+      const amplified = await runWithPersonalPlanViewForTest({
+        identity: 'test-monthly', ownerId: 'test', sessionFingerprint: 'test', planSource: source.planSource,
+        expectedRevisions: new Map(), amplificationOverrides: new Map([['PROJECTION-PLAN', '200.00']]),
+      }, () => monthlyPlanProgress(reader, '2026-09-23', []))
+      expect(amplified.forRow(`${productId}::${warehouseId}`)).toMatchObject({ planQtyTon: 200, orderQtyTon: 19.98, achievementPct: 10 })
+      const excluded = await monthlyPlanProgress(reader, '2026-09-23', ['NO-ACCESS'])
+      expect(excluded.forRow(`${productId}::${warehouseId}`)).toMatchObject({ planQtyTon: 0, orderQtyTon: 0, achievementPct: null, status: 'no_plan' })
+      await pool.query(`update actual_pickups set qty_ton = 125, box_qty = 12500 where id = 'PROJECTION-ORDER-BASE'`)
+      expect((await monthlyPlanProgress(reader, '2026-09-30', [])).forRow(`${productId}::${warehouseId}`).achievementPct).toBe(125)
+      await pool.query(`update customer_plan_splits set split_box_qty = 0, split_qty_ton = 0 where id = 'PROJECTION-SPLIT-EAST'`)
+      expect((await monthlyPlanProgress(reader, '2026-09-30', [])).forRow(`${productId}::${warehouseId}`)).toMatchObject({ status: 'zero_plan', achievementPct: null })
+      expect((await monthlyPlanProgress(reader, '2028-02-29', [])).elapsedPct).toBe(100)
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date('2026-09-30T16:30:00Z'))
+      const october = await monthlyPlanProgress(reader, undefined, [])
+      expect(october.month).toBe('2026-10')
+      expect(october.elapsedPct).toBe(3.2)
+      expect((await getWarehouseInventoryOverview(reader, {})).today).toBe('2026-10-01')
+      const matrix = await getFullMatrix(reader, { from: businessDate, to: monthEnd, today: '', grain: 'week' })
+      expect(matrix.monthElapsedPct).toBe(3.2)
+      expect(matrix.rows.length).toBeGreaterThan(0)
+      expect(matrix.rows.every(row => row.monthlyPlanProgress.month === '2026-10')).toBe(true)
+      vi.useRealTimers()
+    } finally { vi.useRealTimers(); await pool.end() }
+  })
+
+  it('keeps the physical closing balance and quantity remainder identical at all four forecast entrances', async () => {
     const pool = await createTestPool(false)
     await installWholePackageBaseline(pool)
     const reader = queryOnlyReader(pool)
 
-    // Hand calculation: 10,000 boxes / 30 days = 333 boxes/day, leaving 338 on each of 9/29 and 9/30.
-    // The posted 1,998-box order is already inside the 9/6 closing balance and takes over through 9/6.
-    // Thus only 9/7..9/30 remains: 22 * 333 + 2 * 338 = 8,002 boxes = 80.02t; 100 - 80.02 = 19.98t.
+    // 10,000 - 1,998 = 8,002 remaining boxes over 24 days. Balanced integer
+    // shares start at 333 and end at 334; the full 80.02t remains in this month.
     const dynamic = await getDynamicInventory(reader, {
       productId, days: 30, planModel: 'daily_linear', today: businessDate,
     })
@@ -70,7 +109,7 @@ describe('whole-package plan forecast contract', () => {
       orderQtyTon: 0, inboundQtyTon: 0, planQtyTon: 3.33, balanceQtyTon: 96.67,
     })
     expect(dynamicRow.points.find((point) => point.date === monthEnd)).toMatchObject({
-      planQtyTon: 3.38, balanceQtyTon: 19.98,
+      planQtyTon: 3.34, balanceQtyTon: 19.98,
     })
     expect(dynamicRow.points.filter((point) => point.date >= businessDate && point.date <= monthEnd)
       .reduce((sum, point) => sum + point.planQtyTon, 0)).toBeCloseTo(80.02, 8)
@@ -78,7 +117,7 @@ describe('whole-package plan forecast contract', () => {
     const trend = await getSkuTrend(reader, {
       productId, warehouseId, from: businessDate, to: monthEnd, today: businessDate, planModel: 'daily_linear',
     })
-    expect(trend.points.at(-1)).toMatchObject({ plannedQtyTon: '3.380', inventoryBalanceQtyTon: '19.980' })
+    expect(trend.points.at(-1)).toMatchObject({ plannedQtyTon: '3.340', inventoryBalanceQtyTon: '19.980' })
 
     const matrix = await getFullMatrix(reader, {
       productIds: productId, warehouseIds: warehouseId, from: businessDate, to: monthEnd,
@@ -86,7 +125,7 @@ describe('whole-package plan forecast contract', () => {
     })
     const matrixRow = matrix.rows.find((row) => row.rowKey === `${productId}::${warehouseId}`)!
     expect(matrixRow.cells[monthEnd]).toMatchObject({
-      customerOrderQtyTon: '0.000', uncoveredPlannedQtyTon: '3.380', inboundQtyTon: '0.000', projectedBalanceQtyTon: '19.980',
+      customerOrderQtyTon: '0.000', uncoveredPlannedQtyTon: '3.340', inboundQtyTon: '0.000', projectedBalanceQtyTon: '19.980',
     })
 
     const dataset = await loadSupplyDemandDataset(reader, supplyDemandQuery(), [
@@ -100,7 +139,7 @@ describe('whole-package plan forecast contract', () => {
     expect(dataset.sources.find((source) => source.kind === 'inbound' && source.id === 'PROJECTION-ARRIVAL-NEXT')).toBeUndefined()
   })
 
-  it('keeps customer horizons independent and applies a 150% package amplification with the final-day remainder once', async () => {
+  it('subtracts customer orders independently after amplifying each complete plan', async () => {
     const pool = await createTestPool(false)
     await installWholePackageBaseline(pool)
     await pool.query(`update inventories set on_hand_qty_ton = 500 where id = 'PROJECTION-INV-EAST'`)
@@ -125,10 +164,9 @@ describe('whole-package plan forecast contract', () => {
     [source.planSource, JSON.stringify({'PROJECTION-PLAN-B': '150.00'})])
     const reader = queryOnlyReader(pool)
 
-    // Customer A remains at 8,002 boxes after its own 9/6 takeover. Customer B has no order horizon.
-    // Its 10,001 boxes at 150% are ceil(10,001 * 1.5) = 15,002 boxes: 500 boxes on days 1..28, then 501 on both final days.
-    // From the 9/6 closing fact, B contributes 22 * 500 + 2 * 501 = 12,002 boxes, so the shared tail is
-    // 8,002 + 12,002 = 20,004 boxes = 200.04t and 500 - 200.04 = 299.96t.
+    // A has 8,002 boxes left. B has no orders: ceil(10,001 * 150%) =
+    // 15,002 boxes left. Total demand is 230.04t, ending balance 269.96t.
+    // Changing the business day redistributes the same remaining quantity.
     const dynamicAtSeven = await getDynamicInventory(reader, {
       productId, days: 30, planModel: 'daily_linear', today: '2026-09-07',
     })
@@ -137,9 +175,9 @@ describe('whole-package plan forecast contract', () => {
     })
     const atSeven = dynamicAtSeven.warehouses.find((row) => row.warehouseId === warehouseId)!
     const atTen = dynamicAtTen.warehouses.find((row) => row.warehouseId === warehouseId)!
-    expect(atSeven.points.find((point) => point.date === monthEnd)).toMatchObject({ planQtyTon: 8.39, balanceQtyTon: 299.96 })
-    expect(atSeven.points.at(-1)?.balanceQtyTon).toBe(299.96)
-    expect(atTen.points.at(-1)?.balanceQtyTon).toBe(299.96)
+    expect(atSeven.points.find((point) => point.date === monthEnd)).toMatchObject({ planQtyTon: 9.6, balanceQtyTon: 269.96 })
+    expect(atSeven.points.at(-1)?.balanceQtyTon).toBe(269.96)
+    expect(atTen.points.at(-1)?.balanceQtyTon).toBe(269.96)
 
     // Unlike the forecast readers above, the plan list uses the current date.
     // Keep its remaining-window comparison on this fixture's business day.
@@ -150,9 +188,59 @@ describe('whole-package plan forecast contract', () => {
       const customerA = plans.find((plan) => plan.id === 'PROJECTION-PLAN')!
       const customerB = plans.find((plan) => plan.id === 'PROJECTION-PLAN-B')!
       expect(customerA.splits[0]).toMatchObject({ remainingStartDate: '2026-09-07', remainingQtyTon: '80.020', adjustedQtyTon: '80.020', extraQtyTon: '0.000' })
-      expect(customerB.splits[0]).toMatchObject({ remainingStartDate: '2026-09-07', remainingQtyTon: '80.030', adjustedQtyTon: '120.020', extraQtyTon: '39.990' })
+      expect(customerB.splits[0]).toMatchObject({ remainingStartDate: '2026-09-07', remainingQtyTon: '100.010', adjustedQtyTon: '150.020', extraQtyTon: '50.010' })
     } finally {
       vi.useRealTimers()
     }
   })
+  it('separates plan-driven shortage from order shortage using identical arrivals and physical inventory', async () => {
+    const pool = await createTestPool(false)
+    try {
+      await installWholePackageBaseline(pool)
+      const reader = queryOnlyReader(pool)
+      await pool.query(`update inventories set on_hand_qty_ton = 10 where id = 'PROJECTION-INV-EAST'`)
+      const query = { productIds: productId, warehouseIds: warehouseId, from: businessDate, to: monthEnd, today: businessDate, grain: 'week', planModel: 'daily_linear' }
+      const planned = await getFullMatrix(reader, query)
+      const row = planned.rows[0]
+      expect(row.cells['2026-09-07']).toMatchObject({ status: 'missing', planRisk: true, riskBasis: 'plan', orderOnlyProjectedBalanceQtyTon: '10.000', orderOnlyStockoutDate: null })
+      const badges = await getMatrixRiskBadges(reader, { planModel: 'daily_linear' }, businessDate)
+      expect(badges.counts.missing).toBeGreaterThan(0)
+      expect(badges.counts.plan_risk).toBe(badges.counts.missing)
+      expect(badges.firstTargets.plan_risk?.rowKey).toBe(row.rowKey)
+      const excluded = await getMatrixRiskBadges(reader, { customerIds: ['NO-ACCESS'] }, businessDate)
+      expect(excluded.counts).toEqual({ missing: 0, plan_risk: 0, critical: 0, risk: 0 })
+      // The future order also reduces the complete plan before redistribution.
+      await pool.query(`update actual_pickups set status = 'posted', outbound_date = '2026-09-08', qty_ton = 20, box_qty = 2000 where id = 'PROJECTION-ORDER-NEXT'`)
+      // Late arrival fixes the period-end balance but cannot erase the earlier gap.
+      await pool.query(`update shipment_schedule_lines set available_date = '2026-09-13', quantity_ton = 40 where id = 'PROJECTION-ARRIVAL-NEXT'`)
+      const ordered = await getFullMatrix(reader, query)
+      expect(ordered.rows[0].cells['2026-09-07']).toMatchObject({ status: 'missing', planRisk: false, riskBasis: 'orders', orderOnlyProjectedBalanceQtyTon: '30.000', orderOnlyStockoutDate: '2026-09-08', orderOnlyLowestBalanceQtyTon: '-10.000' })
+      const future = await getFullMatrix(reader, { ...query, from: '2026-09-14', grain: 'day' })
+      const allDays = await getFullMatrix(reader, { ...query, grain: 'day' })
+      expect(future.rows[0].cells['2026-09-14']).toEqual(allDays.rows[0].cells['2026-09-14'])
+      await pool.query(`update shipment_schedule_snapshots set is_current = false`)
+      const unknown = await getFullMatrix(reader, query)
+      expect(unknown.rows[0].projectionAvailable).toBe(false)
+      expect(unknown.rows[0].cells['2026-09-07']).toMatchObject({ planRisk: null, riskBasis: null, orderOnlyProjectedBalanceQtyTon: null })
+    } finally { await pool.end() }
+  })
+
+  it('replays real orders since the last physical balance without consuming unfulfilled historical plans', async () => {
+    const pool = await createTestPool(false)
+    try {
+      await installWholePackageBaseline(pool)
+      await pool.query(`update inventories set balance_date = '2026-09-04' where id = 'PROJECTION-INV-EAST'`)
+      await pool.query(`delete from shipment_schedule_lines where id = 'PROJECTION-ARRIVAL-NEXT'`)
+      const reader = queryOnlyReader(pool)
+      // 100t at D, then the 19.98t order before today. No historical plan deduction.
+      const matrix = await getFullMatrix(reader, { productIds: productId, warehouseIds: warehouseId, from: businessDate, to: monthEnd, today: businessDate, grain: 'day', planModel: 'daily_linear' })
+      expect(matrix.rows[0].cells[businessDate].openingBalanceQtyTon).toBe('80.020')
+      expect(matrix.rows[0].cells[monthEnd].projectedBalanceQtyTon).toBe('0.000')
+      const dataset = await loadSupplyDemandDataset(reader, supplyDemandQuery(), [{ key: 'month', label: '9月剩余', start: businessDate, end: monthEnd }], businessDate)
+      const row = dataset.rows.find(row => row.rowKey === `${productId}::${warehouseId}`)!
+      expect(row.projectedCurrentInventoryQtyTon).toBe(80.02)
+      expect(row.cells.month).toMatchObject({ openingBalanceQtyTon: 80.02, uncoveredPlannedQtyTon: 80.02, projectedBalanceQtyTon: 0 })
+    } finally { await pool.end() }
+  })
+
 })

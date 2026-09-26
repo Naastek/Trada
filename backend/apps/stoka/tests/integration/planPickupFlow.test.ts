@@ -515,27 +515,19 @@ describe('customer plan and customer order flow', () => {
       .get('/api/inspection/sku-trend?productId=SKU-001&from=2026-06-01&to=2026-06-02&today=2026-06-01')
       .expect(200)
 
-    // 订单接管 6/1：当日预测出库只剩真实订单；计划尾段 6/2 按原始日速率 8 吨归集
+    // 16吨完整计划扣8吨订单，剩余8吨；所选周线性在6/1归集本周计划，订单也在6/1。
     expect(trend.body.openingInventoryWarning).toContain('D+1')
     expect(trend.body.openingInventoryQtyTon).toBe('16.000')
     expect(trend.body.points).toEqual([
       expect.objectContaining({
-        date: '2026-06-01',
-        plannedQtyTon: '0.000',
-        bufferedPlannedQtyTon: '0.000',
-        customerOrderQtyTon: '8.000',
-        uncoveredPlannedQtyTon: '0.000',
-        projectedDemandQtyTon: '8.000',
-        inventoryBalanceQtyTon: '8.000',
+        date: '2026-06-01', plannedQtyTon: '8.000', bufferedPlannedQtyTon: '8.000',
+        customerOrderQtyTon: '8.000', uncoveredPlannedQtyTon: '8.000',
+        projectedDemandQtyTon: '16.000', inventoryBalanceQtyTon: '0.000',
       }),
       expect.objectContaining({
-        date: '2026-06-02',
-        plannedQtyTon: '8.000',
-        bufferedPlannedQtyTon: '8.000',
-        customerOrderQtyTon: '0.000',
-        uncoveredPlannedQtyTon: '8.000',
-        projectedDemandQtyTon: '8.000',
-        inventoryBalanceQtyTon: '0.000',
+        date: '2026-06-02', plannedQtyTon: '0.000', bufferedPlannedQtyTon: '0.000',
+        customerOrderQtyTon: '0.000', uncoveredPlannedQtyTon: '0.000',
+        projectedDemandQtyTon: '0.000', inventoryBalanceQtyTon: '0.000',
       }),
     ])
 
@@ -545,7 +537,7 @@ describe('customer plan and customer order flow', () => {
 
     expect(aggregateTrend.body.productId).toBeNull()
     expect(aggregateTrend.body.points[1]).toEqual(expect.objectContaining({
-      projectedDemandQtyTon: '8.000',
+      projectedDemandQtyTon: '0.000',
       inventoryBalanceQtyTon: '0.000',
     }))
   })

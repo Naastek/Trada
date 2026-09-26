@@ -203,27 +203,27 @@ describe('loadSupplyDemandDataset', () => {
       currentProjectedRunwayDays: null,
       dataStatus: 'complete',
       earliestStockoutDate: null,
-      lowestProjectedBalanceQtyTon: 35,
+      lowestProjectedBalanceQtyTon: 26.43,
       hasDemand: true,
       hasInbound: true,
     })
     expect(row.cells.near).toMatchObject({
-      openingBalanceQtyTon: 100,
+      openingBalanceQtyTon: 89.29,
       customerOrderQtyTon: 20,
-      uncoveredPlannedQtyTon: 15,
-      projectedDemandQtyTon: 35,
+      uncoveredPlannedQtyTon: 21.43,
+      projectedDemandQtyTon: 41.43,
       inboundQtyTon: 0,
-      projectedBalanceQtyTon: 65,
-      intraPeriodLowestBalanceQtyTon: 65,
+      projectedBalanceQtyTon: 47.86,
+      intraPeriodLowestBalanceQtyTon: 47.86,
       intraPeriodStockoutDate: null,
     })
     expect(row.cells.far).toMatchObject({
-      openingBalanceQtyTon: 65,
+      openingBalanceQtyTon: 47.86,
       customerOrderQtyTon: 0,
-      uncoveredPlannedQtyTon: 45,
+      uncoveredPlannedQtyTon: 32.15,
       inboundQtyTon: 30,
-      projectedBalanceQtyTon: 50,
-      intraPeriodLowestBalanceQtyTon: 35,
+      projectedBalanceQtyTon: 45.71,
+      intraPeriodLowestBalanceQtyTon: 26.43,
       intraPeriodStockoutDate: null,
       intraPeriodStockoutGapQtyTon: null,
       status: 'covered',
@@ -232,12 +232,14 @@ describe('loadSupplyDemandDataset', () => {
     expect(dataset.sources.filter((source) => source.rowKey === row.rowKey).map((source) => source.kind))
       .toEqual(['inventory', 'order', 'plan', 'inbound'])
     const planSource = dataset.sources.find((source) => source.kind === 'plan')!
-    expect(planSource.qtyTon).toBe(60)
+    expect(planSource.qtyTon).toBe(64.29)
     expect(planSource.contributions).toEqual([
-      { date: '2026-06-18', qtyTon: 15 },
-      { date: '2026-06-19', qtyTon: 15 },
-      { date: '2026-06-20', qtyTon: 15 },
-      { date: '2026-06-21', qtyTon: 15 },
+      { date: '2026-06-16', qtyTon: 10.71 },
+      { date: '2026-06-17', qtyTon: 10.72 },
+      { date: '2026-06-18', qtyTon: 10.71 },
+      { date: '2026-06-19', qtyTon: 10.72 },
+      { date: '2026-06-20', qtyTon: 10.71 },
+      { date: '2026-06-21', qtyTon: 10.72 },
     ])
     expect(dataset.sources.some((source) => source.id === 'ORDER-OTHER')).toBe(false)
     expect(dataset.alerts.some((alert) => alert.id === 'ALERT-OTHER-CUSTOMER')).toBe(false)
@@ -269,15 +271,15 @@ describe('loadSupplyDemandDataset', () => {
       currentProjectedRunwayDays: 315,
       hasRisk: false,
     })
-    // The 2026-06-15 order is applied once from D; events are not replayed from the older report date.
+    // The 2026-06-15 order and today's plan share are each applied once after the older D.
     expect(row.cells.near).toMatchObject({
-      openingBalanceQtyTon: 95,
-      projectedBalanceQtyTon: 60,
+      openingBalanceQtyTon: 73.58,
+      projectedBalanceQtyTon: 32.15,
       status: 'covered',
     })
     expect(inventorySource.facts).toEqual(expect.arrayContaining([
       { label: '库存截止日', value: '2026-06-13' },
-      { label: '历史推演', value: '2026-06-14 至 2026-06-14 已按订单、未接管计划与可用入仓事件推演' },
+      { label: '历史推演', value: '2026-06-14 至 2026-06-14 已按订单与可用入仓事件推演' },
       { label: '预测起算日', value: '2026-06-15' },
       { label: '实盘可撑天数口径', value: '按飞书日终实盘库存估算' },
     ]))
@@ -316,7 +318,7 @@ describe('loadSupplyDemandDataset', () => {
     expect(row.cells.next).toMatchObject({
       isInventoryBaseline: undefined,
       openingBalanceQtyTon: 100,
-      projectedBalanceQtyTon: 100,
+      projectedBalanceQtyTon: 89.29,
     })
     expect(dataset.sources.some((source) => source.id === 'ORDER-PRE')).toBe(false)
   })
@@ -579,10 +581,10 @@ describe('loadSupplyDemandDataset', () => {
     const row = dataset.rows.find((candidate) => candidate.rowKey === 'PROD-1::WH-1')!
     const planSource = dataset.sources.find((source) => source.kind === 'plan')!
 
-    expect(row.cells.near.uncoveredPlannedQtyTon).toBe(60)
+    expect(row.cells.near.uncoveredPlannedQtyTon).toBe(0)
     expect(row.cells.far.uncoveredPlannedQtyTon).toBe(0)
-    expect(planSource.qtyTon).toBe(60)
-    expect(planSource.contributions).toEqual([{ date: '2026-06-18', qtyTon: 60 }])
+    expect(planSource.qtyTon).toBe(64.29)
+    expect(planSource.contributions).toEqual([{ date: '2026-06-16', qtyTon: 64.29 }])
   })
 
   it('keeps a weekly plan point stable when the query ends midweek', async () => {
@@ -597,11 +599,11 @@ describe('loadSupplyDemandDataset', () => {
     const row = dataset.rows.find((candidate) => candidate.rowKey === 'PROD-1::WH-1')!
     const planSource = dataset.sources.find((source) => source.kind === 'plan')!
 
-    expect(row.cells.near.uncoveredPlannedQtyTon).toBe(60)
+    expect(row.cells.near.uncoveredPlannedQtyTon).toBe(0)
     expect(row.cells.far.uncoveredPlannedQtyTon).toBe(0)
-    expect(planSource.qtyTon).toBe(60)
-    expect(planSource.endDate).toBe('2026-06-18')
-    expect(planSource.contributions).toEqual([{ date: '2026-06-18', qtyTon: 60 }])
+    expect(planSource.qtyTon).toBe(64.29)
+    expect(planSource.endDate).toBe('2026-06-16')
+    expect(planSource.contributions).toEqual([{ date: '2026-06-16', qtyTon: 64.29 }])
   })
 
   it('keeps the same ISO-week balance for a date in one-day and longer queries', async () => {
@@ -620,9 +622,9 @@ describe('loadSupplyDemandDataset', () => {
     const longCell = longDataset.rows.find((row) => row.rowKey === 'PROD-1::WH-1')!.cells.day
 
     expect(shortCell).toMatchObject({
-      openingBalanceQtyTon: 80,
-      uncoveredPlannedQtyTon: 60,
-      projectedBalanceQtyTon: 20,
+      openingBalanceQtyTon: 15.71,
+      uncoveredPlannedQtyTon: 0,
+      projectedBalanceQtyTon: 15.71,
     })
     expect(shortCell).toEqual(longCell)
   })

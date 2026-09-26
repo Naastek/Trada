@@ -32,9 +32,14 @@ describe('calculation freshness', () => {
     })
   })
 
-  it('accepts only the current exact-SKU calculation semantics', () => {
+  it('invalidates the old order-horizon result and accepts the current quantity-deduction semantics', () => {
     expect(calculationRunFreshness({
-      id: 'RUN-EXACT-SKU-V5',
+      id: 'RUN-HORIZON-V7',
+      created_at: '2026-09-07T00:00:00.000Z',
+      summary_json: { planCalculationSemantics: 'published-plan-view-v7' },
+    }).status).toBe('stale')
+    expect(calculationRunFreshness({
+      id: 'RUN-QUANTITY-V8',
       created_at: '2026-09-07T00:00:00.000Z',
       summary_json: { planCalculationSemantics: PLAN_CALCULATION_SEMANTICS },
     }).status).toBe('current')

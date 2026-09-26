@@ -20,7 +20,7 @@ function displayQuantity(value: number | null) {
 }
 
 function lifecycleLabel(status: string) {
-  return ({ not_started: '未开始', in_progress: '进行中', superseded: '已接管', expired: '已过期' } as Record<string, string>)[status] ?? '待确认'
+  return ({ not_started: '未开始', in_progress: '进行中', superseded: '已落实', expired: '已过期' } as Record<string, string>)[status] ?? '待确认'
 }
 
 function validPeriod(plan: CustomerPlanRow) {
@@ -46,17 +46,27 @@ function achievementLabel(value: PlanAchievement) {
   return value.ratePct === null ? '待确认' : `${value.ratePct}%`
 }
 
+function fulfillmentLabel(value: PlanAchievement) {
+  if (value.reason === 'orders_permission') return '需要订单查看权限'
+  if (value.reason || value.originalQtyTon === null || value.orderedQtyTon === null) return '待确认'
+  if (value.originalQtyTon === 0) return '无计划基数'
+  const variance = Number((value.orderedQtyTon - value.originalQtyTon).toFixed(6))
+  if (variance === 0) return '正好'
+  return `${variance > 0 ? '超出' : '不足'} ${ton(Math.abs(variance))} 吨`
+}
+
 function Achievement({ value, ended = false }: { value: PlanAchievement; ended?: boolean }) {
   const label = achievementLabel(value)
+  const fulfillment = fulfillmentLabel(value)
   const tone = ended ? value.ratePct !== null && value.ratePct >= 100 ? 'complete' : 'ended' : 'current'
   return <div className={`plan-achievement plan-achievement--${tone}`}>
     {value.ratePct === null ? <span className="plan-achievement__unknown">{label}</span> : (
-      <div className="plan-achievement__bar" role="progressbar" aria-label="计划达成率" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, value.ratePct)} aria-valuetext={label}>
+      <div className="plan-achievement__bar" role="progressbar" aria-label="计划落实达成率" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, value.ratePct)} aria-valuetext={`${fulfillment}，${label}`}>
         <span className="plan-achievement__fill" style={{ width: `${Math.min(100, value.ratePct)}%` }} />
         <strong>{label}</strong>
       </div>
     )}
-    {ended ? <small>全周期</small> : null}
+    <small>{ended ? '全周期' : '截至目前'} · {fulfillment}</small>
   </div>
 }
 
@@ -130,7 +140,7 @@ export function PlanEntrySection({
     { key: 'product', title: 'SKU', width: 'identity', filterActive: controls.filters.productIds.length > 0, filterControl: <TableFilterSelect label="筛选 SKU" value={controls.filters.productIds} onChange={(productIds) => setControls((state) => ({ ...state, filters: { ...state.filters, productIds } }))} options={options('product')} allLabel="全部 SKU" allowMultiSelect />, render: (row) => row.productName },
     { key: 'warehouse', title: '港口大仓', width: 'identity', sortField: 'warehouse', filterActive: controls.filters.warehouseIds.length > 0, filterControl: <TableFilterSelect label="筛选港口大仓" value={controls.filters.warehouseIds} onChange={(warehouseIds) => setControls((state) => ({ ...state, filters: { ...state.filters, warehouseIds } }))} options={options('warehouse')} allLabel="全部港口大仓" allowMultiSelect />, render: (row) => row.warehouseName },
     { key: 'original', title: '原始计划（吨）', width: 'quantity', sortField: 'original', footer: sum('originalQtyTon'), render: (row) => displayQuantity(row.originalQtyTon) },
-    { key: 'achievement', title: '计划达成率', width: 'content', sortField: 'achievement', footer: currentRows.length ? <Achievement value={totals} /> : '—', render: (row) => <Achievement value={reader.forSplit(row.plan, row.split)} ended={expired(row.plan, today)} /> },
+    { key: 'achievement', title: '计划落实（达成率）', width: 'content', sortField: 'achievement', footer: currentRows.length ? <Achievement value={totals} /> : '—', render: (row) => <Achievement value={reader.forSplit(row.plan, row.split)} ended={expired(row.plan, today)} /> },
     { key: 'remaining', title: '剩余计划（吨）', width: 'quantity', sortField: 'remaining', footer: sum('remainingQtyTon'), render: (row) => displayQuantity(row.remainingQtyTon) },
     { key: 'amplification', title: '放大比例', width: 'quantity', sortField: 'amplification', render: (row) => row.amplificationPct === null ? '待确认' : `${row.amplificationPct}%` },
     { key: 'adjusted', title: '调整后剩余（吨）', width: 'quantity', sortField: 'adjusted', footer: sum('adjustedQtyTon'), render: (row) => displayQuantity(row.adjustedQtyTon) },
@@ -183,7 +193,7 @@ export function PlanEntrySection({
   }
 
   return <div id={PLAN_TABLE_PANEL_ID} className="plan-saved-records">
-    <Panel title="已保存计划" titleHint="达成率为计划周期内同客户、SKU、大仓的有效订单量除以原始计划量，与计划放大无关。包含已登记的未来订单，不代表实际发货；结束周期高亮，百分比可超过 100%。" actions={<PageActions><SearchField ariaLabel="搜索客户计划" placeholder="搜索客户 / SKU / 港口大仓" size="compact" value={query} onValueChange={setQuery} /><Button onClick={() => { setQuery(''); setControls(readPlanTableState('')) }}>清除筛选和排序</Button><Button icon={<Download size={15} />} disabled={!visibleRows.length} onClick={downloadPlans}>导出 CSV</Button></PageActions>}>
+    <Panel title="已保存计划" titleHint="计划落实按同客户、SKU、港口大仓比较已登记订单与原始计划：超出、正好或不足会列出差额。未结束周期显示截至目前，已结束周期显示全周期；订单按预计出货登记，不代表实际发货，与计划放大无关。" actions={<PageActions><SearchField ariaLabel="搜索客户计划" placeholder="搜索客户 / SKU / 港口大仓" size="compact" value={query} onValueChange={setQuery} /><Button onClick={() => { setQuery(''); setControls(readPlanTableState('')) }}>清除筛选和排序</Button><Button icon={<Download size={15} />} disabled={!visibleRows.length} onClick={downloadPlans}>导出 CSV</Button></PageActions>}>
       <DataTable ariaLabel="已保存计划" rows={visibleRows} columns={columns as unknown as DataTableColumn<Record<string, unknown>>[]} sort={effectiveSort} controlsPosition="bottom" controlSummary={<TableControlSummary sortLabel={tableSortLabelFromColumns(effectiveSort, columns)} sortChips={createTableSortChips(effectiveSort, columns, (field) => setControls((state) => ({ ...state, sort: removeTableSort(effectiveSort, field) })))} onSortReorder={(from, to) => setControls((state) => ({ ...state, sort: moveTableSort(effectiveSort, from, to) }))} filters={filterChips} />} onSort={(field) => setControls((state) => ({ ...state, sort: nextTableSort(effectiveSort, field as PlanTableSortField) }))} rowClassName={(row) => expired((row as PlanTableRow).plan, today) ? 'plan-record--expired' : undefined} empty="当前筛选下没有飞书计划。" />
     </Panel>
   </div>

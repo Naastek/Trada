@@ -120,22 +120,35 @@ async function markCurrentPlanOrder(
 }
 
 describe('getDynamicInventory', () => {
-  it('does not revive a fully order-claimed plan when bounding the forecast window', async () => {
+  it('does not revive a plan fully covered by order quantity when bounding the forecast window', async () => {
     const pool = await createTestPool()
     await pool.query("update inventories set balance_date = '2026-09-06' where id = 'INV-1'")
     await pool.query("update customer_plans set plan_start_date = '2026-09-01', plan_end_date = '2026-09-30' where id = 'PLAN-1'")
     await pool.query('delete from actual_pickups')
     await pool.query(`insert into actual_pickups
       (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
-      values ('ORDER-HORIZON', 'CUST-1', 'WH-1', 'PROD-1', '2026-09-30', 20, 2000, 'posted', 'manual')`)
+      values ('ORDER-HORIZON', 'CUST-1', 'WH-1', 'PROD-1', '2026-09-30', 30, 3000, 'posted', 'manual')`)
     await markCurrentPlanOrder(pool, { orderIds: ['ORDER-HORIZON'] })
     for (const planModel of ['daily_linear', 'iso_week_linear'] as const) {
       const result = await getDynamicInventory(pool, { productId: 'PROD-1', today: '2026-09-07', planModel })
       const east = result.warehouses.find((warehouse) => warehouse.warehouseId === 'WH-1')!
       expect(east.points.every((point) => point.planQtyTon === 0)).toBe(true)
       expect(east.points.flatMap((point) => point.events).filter((event) => event.type === 'plan')).toEqual([])
-      expect(east.points.find((point) => point.date === '2026-09-30')?.orderQtyTon).toBe(20)
+      expect(east.points.find((point) => point.date === '2026-09-30')?.orderQtyTon).toBe(30)
     }
+  })
+  it('does not let an order outside the plan cycle reduce its remaining quantity', async () => {
+    const pool = await createTestPool()
+    await pool.query(`insert into actual_pickups
+      (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
+      values ('ORDER-NEXT-CYCLE', 'CUST-1', 'WH-1', 'PROD-1', '2026-06-17', 20, 2000, 'posted', 'manual')`)
+    await markCurrentPlanOrder(pool, { orderIds: ['ORDER-NEXT-CYCLE'] })
+    const result = await getDynamicInventory(pool, {
+      productId: 'PROD-1', today: '2026-06-15', planModel: 'daily_linear',
+    })
+    const east = result.warehouses.find((warehouse) => warehouse.warehouseId === 'WH-1')!
+    expect(east.points.find((point) => point.date === '2026-06-16')).toMatchObject({ planQtyTon: 4 })
+    expect(east.points.find((point) => point.date === '2026-06-17')).toMatchObject({ planQtyTon: 0, orderQtyTon: 20 })
   })
   it('preserves DATE columns when the driver returns unformatted dates at Shanghai midnight', async () => {
     const pool = await createTestPool()
@@ -187,15 +200,15 @@ describe('getDynamicInventory', () => {
       }),
       expect.objectContaining({
         date: '2026-06-16', isInventoryBaseline: false,
-        openingQtyTon: 100, inboundQtyTon: 0, orderQtyTon: 5, planQtyTon: 15, balanceQtyTon: 80,
+        openingQtyTon: 100, inboundQtyTon: 0, orderQtyTon: 5, planQtyTon: 4, balanceQtyTon: 91,
         events: [
           expect.objectContaining({ type: 'order', id: 'ORDER-2', qtyTon: 5 }),
-          expect.objectContaining({ type: 'plan', id: 'SPLIT-1:daily_linear:2026-06-16', label: expect.stringContaining('2026-06-15~2026-06-16'), qtyTon: 15 }),
+          expect.objectContaining({ type: 'plan', id: 'SPLIT-1:daily_linear:2026-06-16', label: expect.stringContaining('2026-06-15~2026-06-16'), qtyTon: 4 }),
         ],
       }),
     ])
     const inboundPoint = shanghai.points.find((point) => point.date === '2026-06-21')!
-    expect(inboundPoint).toMatchObject({ inboundQtyTon: 30, balanceQtyTon: 110 })
+    expect(inboundPoint).toMatchObject({ inboundQtyTon: 30, balanceQtyTon: 121 })
     expect(inboundPoint.events).toEqual([expect.objectContaining({ type: 'inbound', id: 'LINE-1', qtyTon: 30 })])
 
     const qingdao = result.warehouses.find((warehouse) => warehouse.warehouseId === 'WH-2')!
@@ -231,7 +244,8 @@ describe('getDynamicInventory', () => {
       warning: expect.stringContaining('库存余额日期晚于观察日'),
     })
     expect(shanghai.points[0]).toMatchObject({ openingQtyTon: null, balanceQtyTon: null, orderQtyTon: 0 })
-    expect(shanghai.points[1]).toMatchObject({ orderQtyTon: 0, planQtyTon: 15 })
+    expect(shanghai.points[0]).toMatchObject({ planQtyTon: 8 })
+    expect(shanghai.points[1]).toMatchObject({ orderQtyTon: 0, planQtyTon: 0 })
   })
 
   it('suppresses same-day inbound, orders and plans on the inventory end-of-day baseline', async () => {
@@ -289,12 +303,13 @@ describe('getDynamicInventory', () => {
       openingQtyTon: null,
       inboundQtyTon: null,
       orderQtyTon: 22,
-      planQtyTon: 0,
+      planQtyTon: 4,
       balanceQtyTon: null,
     })
     expect(shanghai.points[0].events).toEqual([
       expect.objectContaining({ type: 'order', id: 'ORDER-1', qtyTon: 20 }),
       expect.objectContaining({ type: 'order', id: 'ORDER-1B', qtyTon: 2 }),
+      expect.objectContaining({ type: 'plan', qtyTon: 4 }),
     ])
     expect(shanghai.points[1]).toMatchObject({ openingQtyTon: null, inboundQtyTon: null, balanceQtyTon: null })
 
@@ -336,7 +351,7 @@ describe('getDynamicInventory', () => {
     const result = await getDynamicInventory(pool, { productId: 'PROD-1', days: 30, today: '2026-06-15' })
     const shanghai = result.warehouses.find((warehouse) => warehouse.warehouseId === 'WH-1')!
     expect(result.transitSnapshot).toMatchObject({ id: 'SNAPSHOT-1', snapshotDate: '2026-06-15' })
-    expect(shanghai.points.find((point) => point.date === '2026-06-16')).toMatchObject({ inboundQtyTon: 0, balanceQtyTon: 80 })
+    expect(shanghai.points.find((point) => point.date === '2026-06-16')).toMatchObject({ inboundQtyTon: 0, balanceQtyTon: 91 })
   })
 
   it('uses Asia/Shanghai as the dynamic inventory business-day boundary', () => {
@@ -393,7 +408,7 @@ describe('getDynamicInventory', () => {
     })
   })
 
-  it('includes the unclaimed plan tail in the stale-balance rollforward but refuses bases older than 366 days', async () => {
+  it('keeps uncommitted past plan out of balance replay and schedules the remainder today', async () => {
     const pool = await createTestPool()
     await pool.query('delete from customer_plan_splits')
     await pool.query('delete from customer_plans')
@@ -414,8 +429,8 @@ describe('getDynamicInventory', () => {
 
     const estimated = await getDynamicInventory(pool, { productId: 'PROD-1', days: 30, today: '2026-09-07' })
     const shanghai = estimated.warehouses.find((warehouse) => warehouse.warehouseId === 'WH-1')!
-    expect(shanghai).toMatchObject({ rollforwardPlanQtyTon: 40, openingQtyTon: 60 })
-    expect(shanghai.points[0]).toMatchObject({ planQtyTon: 10, balanceQtyTon: 50 })
+    expect(shanghai).toMatchObject({ rollforwardPlanQtyTon: 0, openingQtyTon: 100 })
+    expect(shanghai.points[0]).toMatchObject({ planQtyTon: 50, balanceQtyTon: 50 })
 
     await pool.query("update inventories set balance_date = '2025-09-05' where id = 'INV-1'")
     const tooOld = await getDynamicInventory(pool, { productId: 'PROD-1', days: 30, today: '2026-09-07' })
@@ -428,6 +443,7 @@ describe('getDynamicInventory', () => {
 
   it('allocates rounding tail to the final source event so displayed sources add up to the displayed daily plan', async () => {
     const pool = await createTestPool()
+    await pool.query("delete from actual_pickups where id = 'ORDER-2'")
     // Three 333 g packages over three days: one whole package per day.
     await pool.query("update products set box_weight_kg = 0.333 where id = 'PROD-1'")
     await pool.query(
@@ -459,7 +475,7 @@ describe('getDynamicInventory', () => {
     expect(planEvents.map((event) => event.qtyTon)).toEqual([0, 0, 0.001])
   })
 
-  it('re-expands weekly plans from each warehouse effective-date anchor instead of the earliest warehouse anchor', async () => {
+  it('replays each warehouse from its own balance while keeping the plan anchored to today', async () => {
     const pool = await createTestPool()
     await pool.query('delete from customer_plan_splits')
     await pool.query('delete from customer_plans')
@@ -483,9 +499,9 @@ describe('getDynamicInventory', () => {
 
     expect(qingdao).toMatchObject({
       projectionStartDate: '2026-09-04', carriedInEstimate: true,
-      rollforwardPlanQtyTon: 30, openingQtyTon: 70,
+      rollforwardPlanQtyTon: 0, openingQtyTon: 100,
     })
-    expect(qingdao.points[0]).toMatchObject({ date: '2026-09-07', planQtyTon: 10, balanceQtyTon: 60 })
+    expect(qingdao.points[0]).toMatchObject({ date: '2026-09-07', planQtyTon: 60, balanceQtyTon: 40 })
   })
 
   it('keeps the common prefix of 30-day and 60-day weekly projections unchanged at a partial final week', async () => {
@@ -519,7 +535,7 @@ describe('getDynamicInventory', () => {
     const shanghai = result.warehouses.find((warehouse) => warehouse.warehouseId === 'WH-1')!
     expect(result).toMatchObject({ planModel: 'iso_week_linear', planModelLabel: '周线性', to: '2026-09-12' })
     expect(shanghai.points).toHaveLength(90)
-    expect(shanghai.points[1]).toMatchObject({ date: '2026-06-16', planQtyTon: 15 })
+    expect(shanghai.points[1]).toMatchObject({ date: '2026-06-16', planQtyTon: 4 })
   })
 
   it('rejects a customer-scoped read for an unbound SKU even when configured as a substitute', async () => {

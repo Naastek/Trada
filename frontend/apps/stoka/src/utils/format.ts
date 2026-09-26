@@ -122,7 +122,7 @@ export const activeStatusOptions = [
 export const planLifecycleOptions = [
   { value: 'not_started', label: '未开始' },
   { value: 'in_progress', label: '进行中' },
-  { value: 'superseded', label: '已接管' },
+  { value: 'superseded', label: '已落实' },
   { value: 'expired', label: '已过期' },
 ]
 
