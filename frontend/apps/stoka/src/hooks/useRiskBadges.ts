@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { requestJson, STOKA_DATA_CHANGED_EVENT } from '../api/client'
 import type { PlanModel } from '../planModel'
 
-export type MatrixAlertKind = 'missing' | 'plan_risk' | 'critical' | 'risk'
+export type MatrixAlertKind = 'missing' | 'critical' | 'risk'
 
 export type RiskBadgeTarget = { rowKey: string; productId: string; warehouseId: string; periodKey: string }
 
@@ -17,8 +17,8 @@ export type RiskBadges = {
 
 const emptyBadges: RiskBadges = {
   from: '', to: '', grain: 'week',
-  counts: { missing: 0, plan_risk: 0, critical: 0, risk: 0 },
-  firstTargets: { missing: null, plan_risk: null, critical: null, risk: null },
+  counts: { missing: 0, critical: 0, risk: 0 },
+  firstTargets: { missing: null, critical: null, risk: null },
   incomplete: true,
 }
 
@@ -27,12 +27,12 @@ function normalizeRiskBadges(value: unknown): RiskBadges {
   const payload = value as Partial<RiskBadges>
   const counts = payload.counts
   const firstTargets = payload.firstTargets
-  if (!counts || !firstTargets || !['missing', 'plan_risk', 'critical', 'risk'].every((key) => Number.isFinite(counts[key as MatrixAlertKind]))) throw new Error('风险计数响应无效')
+  if (!counts || !firstTargets || !['missing', 'critical', 'risk'].every((key) => Number.isFinite(counts[key as MatrixAlertKind]))) throw new Error('风险计数响应无效')
   return {
     from: typeof payload.from === 'string' ? payload.from : '', to: typeof payload.to === 'string' ? payload.to : '', grain: 'week',
-    counts: { missing: Number(counts.missing), plan_risk: Number(counts.plan_risk), critical: Number(counts.critical), risk: Number(counts.risk) },
+    counts: { missing: Number(counts.missing), critical: Number(counts.critical), risk: Number(counts.risk) },
     firstTargets: {
-      missing: firstTargets.missing ?? null, plan_risk: firstTargets.plan_risk ?? null,
+      missing: firstTargets.missing ?? null,
       critical: firstTargets.critical ?? null, risk: firstTargets.risk ?? null,
     },
     incomplete: payload.incomplete === true,

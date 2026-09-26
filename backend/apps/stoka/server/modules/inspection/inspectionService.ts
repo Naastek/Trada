@@ -1,4 +1,4 @@
-import { monthlyPlanProgress } from './monthlyPlanProgress.js'
+import { planProgressForPeriods } from './monthlyPlanProgress.js'
 import { loadCurrentFeishuSourceKeys } from '../feishuBitable/feishuBitableSettings.js'
 import { getCalculationFreshness } from '../calculation/calculationFreshness.js'
 import { calculateReadOnlyProjection } from '../calculation/readOnlyCalculation.js'
@@ -169,7 +169,6 @@ type CellAccumulator = {
   orderOnlyProjectedBalanceQty: number
   orderOnlyLowestBalanceQty: number
   orderOnlyStockoutDate: string | null
-  planRisk: boolean
   /** Continuous negative-balance episodes touched by this card, or the next
    * episode responsible for its runway warning. Dates are scoped to this view. */
   riskEventStarts: string[]
@@ -505,7 +504,6 @@ function emptyCell(): CellAccumulator {
     orderOnlyProjectedBalanceQty: 0,
     orderOnlyLowestBalanceQty: 0,
     orderOnlyStockoutDate: null,
-    planRisk: false,
     riskEventStarts: [],
     openAlertCount: 0,
     alertRiskLevel: null,
@@ -583,9 +581,7 @@ function publicCell(
     orderOnlyProjectedBalanceQtyTon: projectionAvailable ? toFixedTon(cell.orderOnlyProjectedBalanceQty) : null,
     orderOnlyLowestBalanceQtyTon: projectionAvailable ? toFixedTon(cell.orderOnlyLowestBalanceQty) : null,
     orderOnlyStockoutDate: projectionAvailable ? cell.orderOnlyStockoutDate : null,
-    planRisk: projectionAvailable ? cell.planRisk : null,
     riskEventStarts: projectionAvailable ? cell.riskEventStarts : [],
-    riskBasis: !projectionAvailable ? null : cell.orderOnlyStockoutDate ? 'orders' : cell.planRisk ? 'plan' : 'none',
     customerOrderQtyTon: toFixedTon(cell.customerOrderQty),
     actualPickupQtyTon: toFixedTon(cell.customerOrderQty),
     plannedQtyTon: toFixedTon(cell.plannedQty),
@@ -1109,11 +1105,11 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
   }
 }
 
-export const MATRIX_ALERT_KINDS = ['missing', 'plan_risk', 'critical', 'risk'] as const
+export const MATRIX_ALERT_KINDS = ['missing', 'critical', 'risk'] as const
 export type MatrixAlertKind = typeof MATRIX_ALERT_KINDS[number]
 
-function matchesMatrixAlert(cell: Pick<CellAccumulator, 'status' | 'planRisk'>, kind: MatrixAlertKind) {
-  return kind === 'plan_risk' ? cell.planRisk : kind === 'risk'
+function matchesMatrixAlert(cell: Pick<CellAccumulator, 'status'>, kind: MatrixAlertKind) {
+  return kind === 'risk'
     ? cell.status === 'risk' || cell.status === 'warning' : cell.status === kind
 }
 
@@ -1622,7 +1618,6 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
       cell.orderOnlyProjectedBalanceQty = Math.abs(orderOnlyBalance) < INTRA_PERIOD_STOCKOUT_EPSILON ? 0 : orderOnlyBalance
       cell.orderOnlyLowestBalanceQty = orderOnlyLowest
       cell.orderOnlyStockoutDate = orderOnlyStockoutDate
-      cell.planRisk = intraStockoutDate !== null && orderOnlyStockoutDate === null
       cell.intraPeriodLowestBalanceQty = intraLowestBalance
       cell.intraPeriodStockoutDate = intraStockoutDate
       cell.intraPeriodStockoutGapQty = intraStockoutGapQty
@@ -1691,7 +1686,14 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
   const dimensionFiltered = productIds.length > 0 || warehouseIds.length > 0
   const uncapped = options.uncapped || Boolean(alertKind) || dimensionFiltered
   const visibleRows = uncapped ? sortedRows : sortedRows.slice(0, 300)
-  const monthlyProgress = await monthlyPlanProgress(pool, query.today === undefined || query.today === null || query.today === '' ? undefined : today, customerIds)
+  const planProgress = await planProgressForPeriods(pool, {
+    observationDate: query.today === undefined || query.today === null || query.today === '' ? undefined : today,
+    customerIds,
+    // Week labels deliberately retain their full ISO span, including an edge
+    // week that extends beyond the requested forecast window. Progress follows
+    // those displayed dates rather than the inventory forecast clipping.
+    periods,
+  })
   const openAlertCount = countedAlertIds.size
   const lowestProjected = visibleRows.reduce<number | null>((lowest, row) => {
     if (!row.projectionAvailable) return lowest
@@ -1721,7 +1723,8 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
     asOf: responseCalculationFreshness.asOf,
     calculationFreshness: responseCalculationFreshness,
     transitSnapshotAvailable: hasCurrentShipmentSnapshot,
-    monthElapsedPct: monthlyProgress.elapsedPct,
+    progressMonth: planProgress.progressMonth.month,
+    monthElapsedPct: planProgress.progressMonth.elapsedPct,
     filters: { customerIds, productIds, warehouseIds, riskOnly },
     periods,
     summary: {
@@ -1740,7 +1743,6 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
         .sort()[0] ?? null,
     },
     rows: visibleRows.map((row) => ({
-      monthlyPlanProgress: monthlyProgress.forRow(row.rowKey),
       rowKey: row.rowKey,
       productId: row.productId,
       productCode: row.productCode,
@@ -1760,13 +1762,16 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
         : null,
       nearestRiskLevel: row.nearestRiskLevel,
       hasRisk: row.hasRisk,
-      cells: Object.fromEntries(periods.map((period) => [period.key, publicCell(
-        row.cells[period.key],
-        period,
-        row.projectionAvailable,
-        hasCurrentShipmentSnapshot,
-        row.inventoryBalanceDate,
-      )])),
+      cells: Object.fromEntries(periods.map((period) => [period.key, {
+        ...publicCell(
+          row.cells[period.key],
+          period,
+          row.projectionAvailable,
+          hasCurrentShipmentSnapshot,
+          row.inventoryBalanceDate,
+        ),
+        planProgress: planProgress.forCell(row.rowKey, period.key),
+      }])),
     })),
     truncated: !uncapped && sortedRows.length > visibleRows.length,
     totalRowCount: sortedRows.length,

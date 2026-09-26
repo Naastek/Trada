@@ -204,46 +204,33 @@ const detailResponse = {
 }
 
 describe('FullMatrixPage', () => {
-  it('shows monthly plan and elapsed progress in the identity cell without hiding overachievement', async () => {
-    const response = { ...matrixResponse, monthElapsedPct: 76.7, rows: matrixResponse.rows.map(row => ({ ...row, monthlyPlanProgress: { month: '2026-09', planQtyTon: 4000, orderQtyTon: 5000, achievementPct: 125, status: 'ready' } })) }
+  it('groups each period progress with its own card and keeps elapsed time global', async () => {
+    const response = { ...matrixResponse, progressMonth: '2026-09', monthElapsedPct: 76.7,
+      rows: matrixResponse.rows.map(row => ({ ...row, cells: Object.fromEntries(Object.entries(row.cells).map(([key, cell]) => [key, { ...cell, planProgress: { planQtyTon: 4000, orderQtyTon: 5000, achievementPct: 125, status: 'ready' } }])) })) }
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(response))
     render(<FullMatrixPage data={data} />)
-    const bar = await screen.findByRole('progressbar', { name: '9月计划落实' })
-    expect(bar).toHaveAttribute('aria-valuetext', '125%')
-    expect(bar).toHaveAttribute('aria-valuenow', '100')
-    expect(bar.closest('th')).toHaveTextContent('125%')
-    expect(screen.getByRole('progressbar', { name: '9月时间进度' })).toHaveAttribute('aria-valuenow', '76.7')
+    const bars = await screen.findAllByRole('progressbar', { name: /订单落实/ })
+    expect(bars[0]).toHaveAttribute('aria-valuenow', '100')
+    expect(bars[0]).toHaveAttribute('aria-valuetext', '125%，超出 1,000 吨 · 25%')
+    expect(bars[0].closest('td')).toHaveTextContent('超出 1,000 吨')
+    expect(bars[0].closest('button')).toBeNull()
+    expect(bars[0].closest('.full-matrix-period-group')?.querySelector('.full-matrix-cell')).not.toBeNull()
+    expect(screen.getByRole('progressbar', { name: '9月时间进度' }).closest('th')).toBeNull()
   })
 
-  it('keeps full-plan stockout red while exposing the independent plan-risk basis and URL filter', async () => {
-    const alertParams = new URLSearchParams({
-      matrixAlert: 'plan_risk', matrixAlertFrom: '2026-10-05', matrixAlertTo: '2026-10-25', matrixAlertGrain: 'week',
-      matrixTarget: JSON.stringify({ rowKey: 'SKU-001::WH-001', productId: 'SKU-001', warehouseId: 'WH-001', periodKey: '2026-06-01' }),
-      sdtInspection: JSON.stringify({ from: '2026-09-26', to: '2026-11-06', grain: 'day', productIds: ['SKU-001'], warehouseIds: ['WH-001'], customerIds: ['CUST-001'] }),
-    })
-    window.history.replaceState(null, '', `/?${alertParams}`)
-    const response = {
-      ...matrixResponse,
-      rows: [{ ...matrixResponse.rows[0], cells: {
-        '2026-06-01': {
-          ...matrixResponse.rows[0].cells['2026-06-01'], planRisk: true, riskBasis: 'plan',
-          orderOnlyProjectedBalanceQtyTon: '120.000', orderOnlyLowestBalanceQtyTon: '120.000', orderOnlyStockoutDate: null,
-        },
-      } }],
-    }
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => jsonResponse(String(input).includes('full-matrix-detail') ? detailResponse : response))
-    const user = userEvent.setup()
+  it('keeps stockout red without inventing plan inaccuracy and ignores retired alert links', async () => {
+    window.history.replaceState(null, '', '/?matrixAlert=plan_risk')
+    const response = { ...matrixResponse, rows: [{ ...matrixResponse.rows[0], cells: {
+      '2026-06-01': { ...matrixResponse.rows[0].cells['2026-06-01'], planRisk: true,
+        planProgress: { planQtyTon: 100, orderQtyTon: 40, achievementPct: 40, status: 'ready' } },
+    } }] }
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(response))
     render(<FullMatrixPage data={data} />)
-    const cell = await screen.findByRole('button', { name: /计划风险：订单测算可覆盖/ })
-    expect(cell).toHaveClass('full-matrix-cell--missing')
-    expect(cell).toHaveClass('full-matrix-cell--plan-risk')
-    expect(cell).toHaveAttribute('data-matrix-alert-match', 'true')
-    expect(screen.getAllByText('计划风险', { exact: false }).map((node) => node.closest('[role="status"]')).find(Boolean)).toHaveTextContent('计划风险筛选已应用')
-    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('alertKind=plan_risk') && String(input).includes('from=2026-10-05') && String(input).includes('to=2026-10-25') && String(input).includes('grain=week'))).toBe(true)
-    await user.click(cell)
-    expect(await screen.findByText('已登记订单测算可覆盖；纳入完整计划后出现缺口。请核实后续计划是否落实，再安排补货。')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '清除风险筛选' }))
-    expect(new URLSearchParams(window.location.search).has('matrixAlert')).toBe(false)
+    const bar = await screen.findByRole('progressbar', { name: /订单落实/ })
+    expect(bar.closest('td')?.querySelector('.full-matrix-cell')).toHaveClass('full-matrix-cell--missing')
+    expect(screen.queryByText('计划风险')).not.toBeInTheDocument()
+    expect(screen.getByText('未下单 60 吨 · 60%')).toBeInTheDocument()
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('alertKind=plan_risk'))).toBe(false)
   })
 
   afterEach(() => {
@@ -292,7 +279,7 @@ describe('FullMatrixPage', () => {
     const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
     await user.click(screen.getByRole('button', { name: '状态说明' }))
     expect(screen.getByRole('tooltip', { name: '状态说明' })).toHaveTextContent('库存可撑 1-7 天')
-    expect(screen.getByRole('tooltip', { name: '状态说明' })).toHaveTextContent('计划风险：只按已登记订单推演时无缺口')
+    expect(screen.getByRole('tooltip', { name: '状态说明' })).not.toHaveTextContent('计划风险')
     await user.keyboard('{Escape}')
     await user.click(within(table).getByRole('button', { name: /起酥油.*南沙仓.*期末余量/ }))
     expect(await screen.findByText(/门店补货/)).toBeInTheDocument()
@@ -987,7 +974,7 @@ describe('FullMatrixPage', () => {
     const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
     const card = table.querySelector('.full-matrix-cell')!
     expect(card.querySelectorAll('.full-matrix-cell__flow')).toHaveLength(0)
-    for (const label of ['订单', '计划', '入仓']) {
+    for (const label of ['订单', '计划余量', '入仓']) {
       expect(within(card as HTMLElement).getByText(label).parentElement).toHaveTextContent(new RegExp(`^${label}$`))
     }
   })
@@ -1021,7 +1008,7 @@ describe('FullMatrixPage', () => {
     }
   })
 
-  it('constrains card tracks and wraps long balances and stockout details through the full CSS cascade', async () => {
+  it('keeps long balances and stockout details on one line with uniform card tracks', async () => {
     const response = structuredClone(matrixResponse)
     Object.assign(response.rows[0].cells['2026-06-01'], {
       projectedBalanceQtyTon: '-1777.766',
@@ -1042,16 +1029,16 @@ describe('FullMatrixPage', () => {
         const ending = card.querySelector('.full-matrix-cell__ending')!
         expect(getComputedStyle(ending).display, status).toBe('grid')
         expect(getComputedStyle(ending).alignSelf, status).toBe('stretch')
-        expect(getComputedStyle(ending).gridTemplateRows, status).toBe('auto minmax(22px, auto)')
+        expect(getComputedStyle(ending).gridTemplateRows, status).toBe('auto')
         expect(ending.querySelector('.full-matrix-cell__ending-label > i')).not.toBeNull()
         expect(ending.querySelector('.formula-value__content > i')).toBeNull()
         expect(getComputedStyle(ending.firstElementChild!).whiteSpace, status).toBe('nowrap')
         const number = ending.querySelector('.formula-value__content > span')!
         expect(number).toHaveTextContent('-1,777.766')
-        expect(getComputedStyle(number).whiteSpace, status).toBe('normal')
-        expect(getComputedStyle(number).overflowWrap, status).toBe('anywhere')
+        expect(getComputedStyle(number).whiteSpace, status).toBe('nowrap')
+        expect(getComputedStyle(number).overflowWrap, status).toBe('normal')
         const stockout = card.querySelector('.full-matrix-cell__stockout')!
-        expect(getComputedStyle(stockout).whiteSpace, status).toBe('normal')
+        expect(getComputedStyle(stockout).whiteSpace, status).toBe('nowrap')
         expect(getComputedStyle(stockout).overflow, status).toBe('visible')
       }
     } finally {
@@ -1173,7 +1160,7 @@ describe('FullMatrixPage', () => {
     expect(screen.queryByText('大数字：期初 · 明细：订单 / 计划 / 期末')).not.toBeInTheDocument()
     expect(within(matrixCell).getByText('订单')).toBeInTheDocument()
     expect(within(matrixCell).getByText('− 80')).toBeInTheDocument()
-    expect(within(matrixCell).getByText('计划')).toBeInTheDocument()
+    expect(within(matrixCell).getByText('计划余量')).toBeInTheDocument()
     expect(within(matrixCell).getByText('− 220')).toBeInTheDocument()
     await user.hover(within(matrixCell).getByText('− 220'))
     expect(screen.getByRole('tooltip', { name: /计划消耗/ })).toHaveTextContent('完整计划先按当前设置放大，再扣除同周期已登记订单后的剩余需求')
@@ -1189,12 +1176,12 @@ describe('FullMatrixPage', () => {
     expect(matrixCell).not.toHaveTextContent('预警')
 
     const legend = screen.getByRole('group', { name: '颜色说明' })
-    expect(within(legend).getAllByText(/没问题|风险|高风险|断供/)).toHaveLength(5)
+    expect(within(legend).getAllByText(/没问题|风险|高风险|断供/)).toHaveLength(4)
     expect(legend).toHaveTextContent('没问题')
     expect(legend).toHaveTextContent('风险')
     expect(legend).toHaveTextContent('高风险')
     expect(legend).toHaveTextContent('断供')
-    expect(legend).toHaveTextContent('计划风险')
+    expect(legend).not.toHaveTextContent('计划风险')
     expect(legend).not.toHaveTextContent('读数')
     expect(legend).not.toHaveTextContent('订单 / 计划')
     expect(legend).not.toHaveTextContent('入仓 到货')
