@@ -16,6 +16,7 @@ import { createFeishuDeletionEventRouter, loadFeishuDeletionEventConfig } from '
 import { createDeletionEventInbox } from './deletionEventInbox.js'
 import { createFeishuChangeInbox } from './feishuChangeInbox.js'
 import { createDeletionSubscription } from './deletionSubscription.js'
+import { loadLabelToken } from './labelToken.js'
 
 const host = process.env.HOST?.trim() || '127.0.0.1'
 const port = Number(process.env.PORT ?? 8797)
@@ -25,6 +26,8 @@ mkdirSync(dirname(sqlitePath), { recursive: true })
 const platformAuthMode = parsePlatformAuthMode(process.env.PLATFORM_AUTH_MODE, 'required')
 if (platformAuthMode !== 'required') throw new Error('Folio 仅支持 PassAuth required 模式')
 const platformAuthVerifyUrl = parsePlatformAuthVerifyUrl(process.env.PLATFORM_AUTH_VERIFY_URL ?? localHttpOrigin(5176), platformAuthMode)
+// Validate the Label boundary before opening or migrating Folio's SQLite store.
+const labelToken = loadLabelToken(process.env)
 const repository = createRepository(sqlitePath)
 const feishuConfig = loadFeishuConfig(process.env)
 const feishuClient = feishuConfig ? createFeishuClient(feishuConfig) : null
@@ -57,7 +60,7 @@ void Promise.all([eventInbox?.process(), changeInbox?.process()]).catch(() => co
 const projectionTimer = setInterval(() => { void projection.run().catch((error: unknown) => console.error('Folio application sync failed', error instanceof Error ? error.message : 'unknown error')) }, 60_000)
 projectionTimer.unref()
 const accountDirectory = platformAuthVerifyUrl ? createTaskAssigneeDirectory({ platformBaseUrl: platformAuthVerifyUrl, internalToken: process.env.TRADA_INTERNAL_TOKEN }) : undefined
-const server = createApp(repository, { feishuEventRouter: eventRouter, consumerRouter, versionRouter: createVersionRoutes(repository, projectionConfig), platformAuthMode, platformAuthVerifyUrl, platformSessionCookieName: process.env.PLATFORM_SESSION_COOKIE_NAME?.trim() || 'passauth_session', ...(accountDirectory ? { taskAssignees: accountDirectory, actorDirectory: accountDirectory } : {}), sync: { getStatus: () => ({ ...service.status(), deletionEvents: { ...eventRouter.state, ...deletionSubscription.status() } }), run: service.run, restoreDeletion: service.restoreDeletion, resolveUncertainDeletionRestore: service.resolveUncertainDeletionRestore, resolveUncertain: service.resolveUncertain, uploadAttachment: service.uploadAttachment, downloadAttachment: service.downloadAttachment }, projection: { run: projection.runAfterChanges, status: projection.status, getManagedFields: projection.getManagedFields, resolveConflict: projection.resolveConflict } })
+const server = createApp(repository, { feishuEventRouter: eventRouter, consumerRouter, versionRouter: createVersionRoutes(repository, projectionConfig), labelToken, platformAuthMode, platformAuthVerifyUrl, platformSessionCookieName: process.env.PLATFORM_SESSION_COOKIE_NAME?.trim() || 'passauth_session', ...(accountDirectory ? { taskAssignees: accountDirectory, actorDirectory: accountDirectory } : {}), sync: { getStatus: () => ({ ...service.status(), deletionEvents: { ...eventRouter.state, ...deletionSubscription.status() } }), run: service.run, restoreDeletion: service.restoreDeletion, resolveUncertainDeletionRestore: service.resolveUncertainDeletionRestore, resolveUncertain: service.resolveUncertain, uploadAttachment: service.uploadAttachment, downloadAttachment: service.downloadAttachment }, projection: { run: projection.runAfterChanges, status: projection.status, getManagedFields: projection.getManagedFields, resolveConflict: projection.resolveConflict } })
   .listen(port, host, () => console.log(`Folio API listening on http://${host}:${port}`))
 function shutdown() { clearInterval(subscriptionTimer); clearInterval(projectionTimer); clearInterval(eventTimer); server.close(() => { void Promise.all([eventInbox?.close(), changeInbox?.close()]).then(() => stopSync()).then(() => projection.run()).finally(() => { projection.close(); repository.close(); process.exit(0) }) }) }
 process.on('SIGTERM', shutdown)

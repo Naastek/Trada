@@ -21,6 +21,7 @@ FormDesk、Stoka、Seal、Expenses、Richer、Calculator 和 platform host 共�
 | Richer | 管理员 / 财务 / 业务员 | 业务员只看本人业务；财务/管理员看全局；治理权限仍仅管理员 |
 | Expenses | 无独立业务角色 | 普通账号使用本人报销；平台管理员另可维护共享规则 |
 | Calculator | 无独立业务角色 | 所有账号（含平台管理员）只管理本人测算记录 |
+| Label | 无独立业务角色 | 所有账号（含平台管理员）只读写本人标签模板；主体与联系人通过 Folio 服务端接口读取 |
 
 上述角色键保持兼容；整理展示与管理入口不迁移或重写历史角色、授权、归属。平台管理员的有效 App 角色固定为管理员，账号停用、改密与会话门禁仍适用；普通账号被授予某一个 App 的管理员角色不会成为平台管理员。
 
@@ -135,6 +136,8 @@ Expenses 不创建模块本地 profile 或角色表；有效角色直接由 Pass
 Expenses 不需要模块本地 profile 或角色表，必须通过 PassAuth 对应的 module-access 接口校验有效会话；普通账号还必须具有 enabled grant，平台管理员免 App grant。Expenses 只展示由 PassAuth 派生的“管理员/普通用户”角色。禁用账号、失效会话和临时密码会话始终必须被拒绝；普通账号未开通 grant 也必须被拒绝。账号中心应把“App 开通”和“需用户修改密码”分开展示。
 
 Calculator 同样不创建模块本地 profile 或角色表，使用独立生产路由、服务、SQLite 存储和在线部署备份。普通账号必须具有 enabled Calculator grant，平台管理员免 App grant；保存记录始终按当前已验证的 `authUserId` 隔离，平台管理员也不能浏览或修改其他用户的记录。
+
+Label 使用相同的账号、会话及显式模块开通检查，不创建模块本地 profile。标签模板始终按已验证的 `authUserId` 隔离，保存使用版本冲突校验；平台管理员不能读取其他用户的模板。Label 仅在服务端使用独立 `FOLIO_LABEL_TOKEN` 读取 Folio 在用主体与联系人，不与其它模块共用内部管理令牌，也不向浏览器返回令牌。联系人维护和修订记录属于 Folio，模板及打印布局属于 Label。
 
 Richer 需要独立的模块本地 profile。普通账号必须同时具有 enabled grant、active Richer profile 和本地业务角色；平台管理员按 Richer `admin` 生效，但仍需通过账号、会话和密码门禁。PassAuth 只负责开通并转发 profile、角色和功能权限覆盖管理，不持久化 Richer 业务权限或财务数据。
 

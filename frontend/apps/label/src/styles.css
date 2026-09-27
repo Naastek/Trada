@@ -1,0 +1,30 @@
+.label-nav { display:flex; align-items:center; gap:8px; width:100%; border:0; padding:10px; border-radius:8px; color:var(--color-sidebar-active-text); background:var(--color-sidebar-hover); font:inherit; cursor:pointer; }
+.label-workspace { display:grid; grid-template-columns:minmax(340px, 430px) minmax(0, 1fr); gap:var(--panel-gap); align-items:start; }
+.label-editors { display:grid; gap:var(--panel-gap); min-width:0; }
+.label-fields { display:grid; gap:12px; }
+.label-field { border-bottom:1px solid var(--color-divider); padding-bottom:12px; min-width:0; }
+.label-field-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; flex-wrap:wrap; }
+.label-field-actions { display:flex; gap:4px; align-items:center; }
+.label-default, .label-add { display:flex; gap:8px; align-items:end; margin-top:8px; flex-wrap:wrap; }
+.label-default > .field, .label-add > .field { flex:1; min-width:120px; }
+.label-field-summary { margin-top:8px; color:var(--color-text-secondary); }
+.label-preview { min-width:0; position:sticky; top:0; }
+.label-preview-scroll { overflow:auto; max-height:85vh; background:var(--color-surface-muted); padding:12px; }
+.label-preview-pages { display:grid; gap:16px; width:max-content; zoom:0.7; }
+.label-paper { display:grid; box-sizing:border-box; align-content:start; justify-content:start; background:white; color:black; flex:none; }
+.label-card { box-sizing:border-box; border-style:solid; border-color:black; min-width:0; min-height:0; line-height:1.5; }
+.label-card-content { height:100%; overflow:hidden; }
+.label-card-title { text-align:center; font-size:1.35em; font-weight:700; line-height:1.5; margin-bottom:0.4em; white-space:pre-wrap; overflow-wrap:anywhere; }
+.label-card-line { white-space:pre-wrap; overflow-wrap:anywhere; }
+.label-card-line strong { font-weight:600; }
+.label-print-root { display:none; }
+@media (max-width:1150px) { .label-workspace { grid-template-columns:1fr; } .label-preview { position:static; } .label-preview-scroll { max-height:70vh; } }
+@media print {
+  html,body { height:auto !important; overflow:visible !important; margin:0 !important; padding:0 !important; background:white !important; }
+  body > * { display:none !important; }
+  body > .label-print-root[data-print-authorized="true"] { display:block !important; }
+  .label-print-document { display:block; }
+  .label-paper { break-after:page; break-inside:avoid; print-color-adjust:exact; }
+  .label-paper:last-child { break-after:auto; }
+  .label-card { break-inside:avoid; }
+}

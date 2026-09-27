@@ -64,8 +64,29 @@ function kindOf(pages:PageEvidence[],isImage:boolean):DocumentKind {
  if(/入境货物检验检疫证明|检验检疫证明/.test(text))return 'quarantine'
  if(/CertificateofAnalysis/i.test(text))return 'coa'
  if(/进口货物报关单/.test(text))return 'customs'
- if(isImage&&/(?:铅封|签封|封签|seal|ROKIN)/i.test(text)&&pages.some(p=>lines(p).filter(l=>/^.*?\d{6,12}.*?$/.test(l.text)).length>=2))return 'seals'
+ if(isImage&&/(?:铅封|签封|封签|seal|ROKIN)/i.test(text)&&pages.some(p=>sealNumberRegions(p).length>=1))return 'seals'
  return 'other'
+}
+// Preserve OCR word boundaries: adjacent strips may share one visual row.
+export function sealNumberRegions(page:PageEvidence):Region[] {
+ const anchors=page.regions.flatMap(region=>[...region.text.normalize('NFKC').matchAll(/铅封(?:号(?:码)?)?|签封(?:号)?|封签(?:号)?|\bseal\b|\bROKIN\b/giu)].map(match=>({...region,x:region.x+region.width*match.index/region.text.normalize('NFKC').length,width:region.width*match[0].length/region.text.normalize('NFKC').length})))
+ const numbers=page.regions.flatMap(region=>[...region.text.normalize('NFKC').matchAll(/(?<![\p{L}\d])\d{6,12}(?![\p{L}\d])/gu)].map(match=>({...region,text:match[0],x:region.x+region.width*match.index/region.text.normalize('NFKC').length,width:region.width*match[0].length/region.text.normalize('NFKC').length})))
+ const selected=new Set<Region>()
+ for(const anchor of anchors){
+  const nearby=numbers.filter(number=>{
+   const lineHeight=Math.max(anchor.height,number.height)
+   const sameLine=Math.abs(number.y+number.height/2-anchor.y-anchor.height/2)<=lineHeight*.6
+   if(sameLine)return number.x>=anchor.x&&number.x<=anchor.x+anchor.width+lineHeight*6
+   return number.y>=anchor.y&&number.y<=anchor.y+anchor.height+lineHeight*3
+    &&number.x+number.width>anchor.x-lineHeight&&number.x<anchor.x+anchor.width+lineHeight
+  })
+  const distance=(number:Region)=>Math.hypot(Math.max(0,number.x-anchor.x-anchor.width,anchor.x-number.x-number.width),Math.max(0,number.y-anchor.y-anchor.height,anchor.y-number.y-number.height))
+  nearby.sort((a,b)=>distance(a)-distance(b))
+  // One printed seal marker identifies one number, not every numeric watermark nearby.
+  if(nearby[0]&&(!nearby[1]||distance(nearby[1])-distance(nearby[0])>Math.max(anchor.height,nearby[0].height)*.25))selected.add(nearby[0])
+ }
+ return [...selected]
+
 }
 export function parseDocument(pages:PageEvidence[],isImage=false):ParsedDocument {
  const kind=kindOf(pages,isImage);const rows:ParsedRow[]=[];const observations:LocatedValue[]=[];const driverObservations:LocatedValue[]=[]
@@ -141,7 +162,7 @@ export function parseDocument(pages:PageEvidence[],isImage=false):ParsedDocument
    }
   }
   if(kind==='seals'){
-   const rs=ls.flatMap(l=>[...l.text.matchAll(/(?<!\d)\d{6,12}(?!\d)/g)].map(m=>({raw:m[0],box:span(l,m.index,m.index+m[0].length)})))
+   const rs=sealNumberRegions(page).map(box=>({raw:box.text,box}))
    if(rs.length)observations.push(locate(page,'seals',rs.map(r=>r.raw).join(' '),union(rs.map(r=>r.box))))
   }
  }

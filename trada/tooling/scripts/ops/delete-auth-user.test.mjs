@@ -28,6 +28,7 @@ import {
   purgeExpensesSqlite as purgeExpensesSqliteWithDirfd,
   purgePlatformSqlite,
   purgeCalculatorSqlite,
+  purgeLabelSqlite,
   purgeSealSqlite,
   readExpensesQuarantineJournal,
   runCli,
@@ -969,6 +970,7 @@ test('accepts a dedicated Fapiao SQLite path for account-deletion dry runs', () 
   const options = parseArgs([
     'dry-run',
     '--auth-user-id', targetAuthUserId,
+    '--label-sqlite', '/private/label.sqlite',
     '--fapiaorule-sqlite', '/private/fapiaorule.sqlite',
     '--skip-stoka',
   ])
@@ -979,6 +981,7 @@ test('accepts a dedicated Fapiao SQLite path for account-deletion dry runs', () 
   const customStorage = parseArgs([
     'dry-run',
     '--auth-user-id', targetAuthUserId,
+    '--label-sqlite', '/private/label.sqlite',
     '--fapiaorule-sqlite', '/private/fapiaorule.sqlite',
     '--fapiaorule-storage-dir', '/mnt/fapiaorule-files',
     '--skip-stoka',
@@ -988,6 +991,7 @@ test('accepts a dedicated Fapiao SQLite path for account-deletion dry runs', () 
   const expenses = parseArgs([
     'dry-run',
     '--auth-user-id', targetAuthUserId,
+    '--label-sqlite', '/private/label.sqlite',
     '--expenses-sqlite', '/private/expenses.sqlite',
     '--skip-stoka',
   ])
@@ -997,10 +1001,14 @@ test('accepts a dedicated Fapiao SQLite path for account-deletion dry runs', () 
   const calculator = parseArgs([
     'dry-run',
     '--auth-user-id', targetAuthUserId,
+    '--label-sqlite', '/private/label.sqlite',
     '--calculator-sqlite', '/private/calculator.sqlite',
     '--skip-stoka',
   ])
   assert.equal(calculator.calculatorSqlite, '/private/calculator.sqlite')
+  assert.throws(() => parseArgs([
+    'apply', '--auth-user-id', targetAuthUserId, '--confirmation', '完全删除', '--skip-stoka',
+  ]), /Label account erasure requires an absolute/)
 })
 
 test('Calculator account erasure deletes only the target owner after a verified backup', async () => {
@@ -1040,6 +1048,88 @@ test('Calculator account erasure deletes only the target owner after a verified 
     )
   } finally {
     try { db.close() } catch { /* already closed */ }
+    await rm(tmpdir, { recursive: true, force: true })
+  }
+})
+
+test('Label account erasure removes only the target template and resumes from the original backup', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-delete-auth-label-'))
+  const sqlitePath = path.join(tmpdir, 'label.sqlite')
+  const backupPath = path.join(tmpdir, 'label-backup.sqlite')
+  const db = new DatabaseSync(sqlitePath)
+  try {
+    db.exec('create table label_user_templates (owner_auth_user_id text primary key, template_json text not null, version integer not null, updated_at text not null)')
+    const insert = db.prepare('insert into label_user_templates values (?, ?, 1, ?)')
+    insert.run(targetAuthUserId, '{"target":true}', 'now')
+    insert.run('auth-user-keep', '{"keep":true}', 'now')
+    db.close()
+    backupSqliteDatabase(sqlitePath, backupPath, {
+      databaseIdentity: 'label', requiredTable: 'label_user_templates',
+    })
+    assert.deepEqual(
+      purgeLabelSqlite({ sqlitePath, authUserId: targetAuthUserId, apply: true, metadataBackupPath: backupPath }),
+      { skipped: false, templates: 1 },
+    )
+    const verified = new DatabaseSync(sqlitePath, { readOnly: true })
+    try {
+      assert.deepEqual(verified.prepare('select owner_auth_user_id, template_json from label_user_templates').all().map((row) => ({ ...row })), [
+        { owner_auth_user_id: 'auth-user-keep', template_json: '{"keep":true}' },
+      ])
+    } finally {
+      verified.close()
+    }
+    assert.deepEqual(
+      purgeLabelSqlite({ sqlitePath, authUserId: targetAuthUserId, apply: true, metadataBackupPath: backupPath }),
+      { skipped: false, templates: 0 },
+    )
+  } finally {
+    try { db.close() } catch { /* already closed */ }
+    await rm(tmpdir, { recursive: true, force: true })
+  }
+})
+
+test('Label deletion rejects missing, changed, and unknown-layout databases before writing', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-delete-auth-label-guard-'))
+  const sqlitePath = path.join(tmpdir, 'label.sqlite')
+  const backupPath = path.join(tmpdir, 'label-backup.sqlite')
+  try {
+    assert.throws(() => purgeLabelSqlite({ sqlitePath, authUserId: targetAuthUserId }), /Label database does not exist/)
+    const db = new DatabaseSync(sqlitePath)
+    db.exec('create table label_user_templates (owner_auth_user_id text primary key, template_json text not null, version integer not null, updated_at text not null)')
+    db.prepare('insert into label_user_templates values (?, ?, 1, ?)').run(targetAuthUserId, '{}', 'now')
+    db.close()
+    backupSqliteDatabase(sqlitePath, backupPath, {
+      databaseIdentity: 'label', requiredTable: 'label_user_templates',
+    })
+    const changed = new DatabaseSync(sqlitePath)
+    changed.prepare('update label_user_templates set version = 2 where owner_auth_user_id = ?').run(targetAuthUserId)
+    changed.close()
+    assert.throws(() => purgeLabelSqlite({ sqlitePath, authUserId: targetAuthUserId, apply: true, metadataBackupPath: backupPath }), /Label target changed/)
+    const hardlinkPath = path.join(tmpdir, 'label-hardlink.sqlite')
+    linkSync(sqlitePath, hardlinkPath)
+    assert.throws(() => purgeLabelSqlite({ sqlitePath, authUserId: targetAuthUserId }), /single-link regular file/)
+    unlinkSync(hardlinkPath)
+    const unknown = new DatabaseSync(sqlitePath)
+    unknown.exec('create table unexpected_owner_data (owner_auth_user_id text)')
+    unknown.close()
+    assert.throws(() => purgeLabelSqlite({ sqlitePath, authUserId: targetAuthUserId }), /unknown table layout/)
+    const cleanup = new DatabaseSync(sqlitePath)
+    cleanup.exec('drop table unexpected_owner_data')
+    cleanup.close()
+    const originalSource = await stat(sqlitePath)
+    await rename(sqlitePath, path.join(tmpdir, 'held-label.sqlite'))
+    const replacement = new DatabaseSync(sqlitePath)
+    replacement.exec('create table label_user_templates (owner_auth_user_id text primary key, template_json text not null, version integer not null, updated_at text not null)')
+    replacement.close()
+    assert.throws(() => purgeLabelSqlite({
+      sqlitePath, authUserId: targetAuthUserId, apply: true, metadataBackupPath: backupPath,
+      sourceIdentity: {
+        sourcePath: path.resolve(sqlitePath),
+        sourceDevice: String(originalSource.dev),
+        sourceInode: String(originalSource.ino),
+      },
+    }), /source identity changed/)
+  } finally {
     await rm(tmpdir, { recursive: true, force: true })
   }
 })
@@ -3761,6 +3851,7 @@ test('account deletion orchestrator includes Expenses inspection and a verified 
     seal: path.join(tmpdir, 'seal.sqlite'),
     fapiaorule: path.join(tmpdir, 'fapiaorule.sqlite'),
     expenses: path.join(tmpdir, 'expenses.sqlite'),
+    label: path.join(tmpdir, 'label.sqlite'),
     expensesStorage: path.join(tmpdir, 'expenses-uploads'),
     backupDir: path.join(tmpdir, 'backups'),
   }
@@ -3775,10 +3866,14 @@ test('account deletion orchestrator includes Expenses inspection and a verified 
     const formdesk = new DatabaseSync(paths.formdesk)
     const seal = new DatabaseSync(paths.seal)
     const expenses = new DatabaseSync(paths.expenses)
+    const label = new DatabaseSync(paths.label)
     try {
       createPlatformErasureSchema(platform)
       createFormdeskErasureSchema(formdesk)
       createSealErasureSchema(seal)
+      label.exec('create table label_user_templates (owner_auth_user_id text primary key, template_json text not null, version integer not null, updated_at text not null)')
+      label.prepare('insert into label_user_templates values (?, ?, 1, ?)').run(targetAuthUserId, '{"target":true}', 'now')
+      label.prepare('insert into label_user_templates values (?, ?, 1, ?)').run('auth-user-keep', '{"keep":true}', 'now')
 
       platform.prepare(`insert into shared_accounts (
         id, username, display_name, password_hash, status, updated_at
@@ -3833,6 +3928,7 @@ test('account deletion orchestrator includes Expenses inspection and a verified 
       formdesk.close()
       seal.close()
       expenses.close()
+      label.close()
     }
 
     const options = {
@@ -3841,9 +3937,21 @@ test('account deletion orchestrator includes Expenses inspection and a verified 
       platformSqlite: paths.platform, formdeskSqlite: paths.formdesk, sealSqlite: paths.seal,
       fapiaoruleSqlite: paths.fapiaorule, fapiaoruleStorageDir: path.join(tmpdir, 'fapiaorule-uploads'),
       expensesSqlite: paths.expenses, expensesStorageDir: paths.expensesStorage,
+      labelSqlite: paths.label, labelRequired: true,
       backupDir: paths.backupDir, stokaMode: 'none',
     }
+    assert.throws(
+      () => runCli({ ...options, mode: 'apply', labelSqlite: path.join(tmpdir, 'missing-label.sqlite') }),
+      /Label database does not exist/,
+    )
+    const platformBefore = new DatabaseSync(paths.platform, { readOnly: true })
+    try {
+      assert.equal(platformBefore.prepare('select status from shared_accounts where id = ?').get(targetAuthUserId).status, 'active')
+    } finally {
+      platformBefore.close()
+    }
     const dryRun = runCli(options)
+    assert.deepEqual(dryRun.label, { skipped: false, templates: 1 })
     assert.deepEqual(dryRun.expenses, {
       auditLogs: 1, ruleBackups: 1, settings: 1, batches: 1, batchItems: 1, batchAttachments: 1,
       batchFiles: 2, removableBatchFiles: 2, skippedBatchFiles: 0, unsafeBatchFiles: 0,
@@ -3874,16 +3982,52 @@ test('account deletion orchestrator includes Expenses inspection and a verified 
     assert.equal(interrupted.signal, 'SIGKILL')
     await assert.rejects(stat(storedPath), /ENOENT/)
 
+    assert.throws(() => runCli({
+      ...options,
+      mode: 'apply',
+      afterAccountErasurePhase: ({ phase }) => {
+        if (phase === 'label') throw new Error('synthetic Label checkpoint interruption')
+      },
+    }), /synthetic Label checkpoint interruption/)
+    assert.throws(() => runCli({
+      ...options,
+      mode: 'apply',
+      beforeAccountErasurePhase: ({ phase }) => {
+        if (phase === 'fapiaorule') throw new Error('synthetic post-Label checkpoint interruption')
+      },
+    }), /synthetic post-Label checkpoint interruption/)
+    const labelDrift = new DatabaseSync(paths.label)
+    labelDrift.prepare('insert into label_user_templates values (?, ?, 1, ?)')
+      .run(targetAuthUserId, '{"new":true}', 'later')
+    labelDrift.close()
+    assert.throws(() => runCli({ ...options, mode: 'apply' }), /residual target templates/)
+    const frozenPlatform = new DatabaseSync(paths.platform, { readOnly: true })
+    try {
+      assert.ok(frozenPlatform.prepare('select id from shared_accounts where id = ?').get(targetAuthUserId))
+    } finally {
+      frozenPlatform.close()
+    }
+    const labelRepair = new DatabaseSync(paths.label)
+    labelRepair.prepare('delete from label_user_templates where owner_auth_user_id = ?').run(targetAuthUserId)
+    labelRepair.close()
     const applied = runCli({ ...options, mode: 'apply' })
     assert.equal(applied.expenses.batches, 1)
     assert.deepEqual(applied.expenses.warnings, [])
     assert.equal(applied.backups.artifacts.expenses.databaseIdentity, 'expenses')
     assert.equal(applied.backups.artifacts.expenses.schemaIdentity, 'expenses_audit_logs')
+    assert.equal(applied.backups.artifacts.label.schemaIdentity, 'label_user_templates')
+    assert.deepEqual(applied.label, { skipped: false, templates: 1 })
     assert.equal(applied.backups.artifacts.expensesFiles.databaseIdentity, 'expenses-files')
     assert.equal(applied.backups.artifacts.expensesFiles.schemaIdentity, 'expenses_deleted_batch_files')
     assert.equal(await readFile(applied.backups.manifestPath, 'utf8').then((manifest) => manifest.includes('expenses-files')), true)
     await assert.rejects(readFile(storedPath), /ENOENT/)
     await assert.rejects(readFile(itineraryPath), /ENOENT/)
+    const labelAfter = new DatabaseSync(paths.label, { readOnly: true })
+    try {
+      assert.deepEqual(labelAfter.prepare('select owner_auth_user_id from label_user_templates').all().map((row) => row.owner_auth_user_id), ['auth-user-keep'])
+    } finally {
+      labelAfter.close()
+    }
 
     const live = new DatabaseSync(paths.expenses, { readOnly: true })
     try {
@@ -6602,7 +6746,7 @@ test('deploy production executes the uploaded controller instead of an inline SS
     await writeFile(keyPath, 'test deploy key\n')
     await writeFile(nginxPath, 'server {}\n')
     await writeFile(path.join(binDir, 'rsync'), '#!/usr/bin/env bash\nexit 0\n')
-    await writeFile(path.join(binDir, 'curl'), '#!/usr/bin/env bash\nurl="${!#}"\nif [[ "$url" == */trada/buttercheck/api/bootstrap ]]; then printf "401"; else printf "200"; fi\n')
+    await writeFile(path.join(binDir, 'curl'), '#!/usr/bin/env bash\nurl="${!#}"\ncase "$url" in\n  */trada/buttercheck/api/bootstrap|*/trada/label/api/bootstrap) printf "401" ;;\n  *) printf "200" ;;\nesac\n')
     await writeFile(
       path.join(binDir, 'ssh'),
       `#!/usr/bin/env bash\nfor arg in "$@"; do printf '%s\\0' "$arg"; done > ${shellSingleQuote(capturePath)}\nprintf 'TRADA_DEPLOY_RESULT full - %s\\n' "$TRADA_TEST_COMMIT"\n`,
@@ -6690,6 +6834,10 @@ test('deploy uses real rsync for special-character paths accepted by the systemd
     "/var/lib/Folio O'Hare/folio.sqlite",
   ]
   const buttercheckWebRoot = "/var/www/ButterCheck O'Hare"
+  const labelValues = [
+    "/var/www/Label O'Hare",
+    "/var/lib/Label O'Hare/label.sqlite",
+  ]
   const activeRemoteValues = [
     ...remoteValues.slice(0, 5),
     ...remoteValues.slice(6, 14),
@@ -6762,7 +6910,7 @@ printf '%s' "$remote_command" > ${shellSingleQuote(remoteRsyncCommandCapturePath
 exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} ${shellSingleQuote(remoteRsyncProtocolCapturePath)} "$remote_command"
 `,
     )
-    await writeFile(path.join(binDir, 'curl'), '#!/usr/bin/env bash\nurl="${!#}"\nif [[ "$url" == */trada/buttercheck/api/bootstrap ]]; then printf "401"; else printf "200"; fi\n')
+    await writeFile(path.join(binDir, 'curl'), '#!/usr/bin/env bash\nurl="${!#}"\ncase "$url" in\n  */trada/buttercheck/api/bootstrap|*/trada/label/api/bootstrap) printf "401" ;;\n  *) printf "200" ;;\nesac\n')
     const committedDeploy = await writeCommittedDeployGitFixture(binDir)
     await Promise.all(['ssh', 'curl'].map((name) => chmod(path.join(binDir, name), 0o755)))
 
@@ -6810,6 +6958,8 @@ exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} $
           TRADA_FOLIO_WEB_ROOT: folioValues[0],
           TRADA_FOLIO_SQLITE_PATH: folioValues[1],
           TRADA_BUTTERCHECK_WEB_ROOT: buttercheckWebRoot,
+          TRADA_LABEL_WEB_ROOT: labelValues[0],
+          TRADA_LABEL_SQLITE_PATH: labelValues[1],
         },
       }),
     })
@@ -6820,7 +6970,7 @@ exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} $
     const remoteCommand = sshArgs.at(-1) ?? ''
     const encodedArgs = remoteCommand.match(/deploy-production-remote\.sh" ([A-Za-z0-9+/= ]+)$/)?.[1].split(' ') ?? []
     const decodedArgs = encodedArgs.map((value) => Buffer.from(value, 'base64').toString('utf8'))
-    assert.equal(decodedArgs.length, 36)
+    assert.equal(decodedArgs.length, 38)
     assert.deepEqual(decodedArgs.slice(0, 16), activeRemoteValues)
     assert.match(decodedArgs[16], /^[a-f0-9]+-[0-9]{8}T[0-9]{6}Z-[0-9]+$/)
     assert.equal(decodedArgs[17], 'https://public.example.invalid')
@@ -6832,6 +6982,7 @@ exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} $
     assert.equal(decodedArgs[33], committedDeploy.head)
     assert.equal(decodedArgs[34], '/var/www/stoka-static')
     assert.equal(decodedArgs[35], buttercheckWebRoot)
+    assert.deepEqual(decodedArgs.slice(36, 38), labelValues)
 
     const rsyncSshArgs = (await readFile(rsyncSshCapturePath)).toString('utf8').split('\0').filter(Boolean)
     assert.deepEqual(rsyncSshArgs.slice(0, 4), ['-i', keyPath, '-p', '2222'])

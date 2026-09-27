@@ -308,10 +308,12 @@ test('release metadata is generated from the confirmed archive and the full SHA 
   const remote = await readFile(remoteUrl, 'utf8')
   assert.match(launcher, /node "\$tmpdir\/trada\/tooling\/scripts\/release\/resolve-release-metadata\.mjs"/)
   assert.match(launcher, /--revision "\$confirmed_head" --write "\$tmpdir\/\.trada-release\.json"/)
-  assert.match(launcher, /"\$calculator_sqlite_path"\s+"\$folio_web_root"\s+"\$folio_sqlite_path"\s+"\$confirmed_head"\s+"\$stoka_static_parent"\s+"\$buttercheck_web_root"\s*\)/)
+  assert.match(launcher, /"\$calculator_sqlite_path"\s+"\$folio_web_root"\s+"\$folio_sqlite_path"\s+"\$confirmed_head"\s+"\$stoka_static_parent"\s+"\$buttercheck_web_root"\s+"\$label_web_root"\s+"\$label_sqlite_path"\s*\)/)
   assert.match(remote, /confirmed_release_head="\$\(decode_arg "\$\{34\}"\)"/)
   assert.match(remote, /stoka_static_parent="\$\(decode_arg "\$\{35\}"\)"/)
   assert.match(remote, /buttercheck_web_root="\$\(decode_arg "\$\{36\}"\)"/)
+  assert.match(remote, /label_web_root="\$\(decode_arg "\$\{37\}"\)"/)
+  assert.match(remote, /label_sqlite_path="\$\(decode_arg "\$\{38\}"\)"/)
   assert.match(remote, /export TRADA_RELEASE_COMMIT="\$confirmed_release_head"/)
   assert.equal((remote.match(/--build-arg TRADA_RELEASE_COMMIT="\$TRADA_RELEASE_COMMIT"/g) ?? []).length, 2)
   assert.match(remote, /stage_web_root "\$release_root\/frontend\/apps\/platform\/dist-selector"/)
@@ -645,6 +647,7 @@ test('deployment backup manifest verifies all database identities and keeps ever
       ['expenses', 'custom_rule_categories'],
       ['calculator', 'calculator_saved_calculations'],
       ['folio', 'folio_records'],
+      ['label', 'label_user_templates'],
     ]
     for (const [identity, table] of specs) {
       const source = path.join(sourceRoot, `${identity}.sqlite`)
@@ -675,14 +678,14 @@ test('deployment backup manifest verifies all database identities and keeps ever
     const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
     assert.equal(manifest.schemaVersion, 2)
     assert.equal(manifest.operation, 'production-deploy:test-release')
-    assert.deepEqual(Object.keys(manifest.artifacts).sort(), ['calculator', 'expenses', 'folio', 'formdesk', 'passauth', 'seal', 'stoka'])
+    assert.deepEqual(Object.keys(manifest.artifacts).sort(), ['calculator', 'expenses', 'folio', 'formdesk', 'label', 'passauth', 'seal', 'stoka'])
     assert.equal((await stat(backupRoot)).mode & 0o777, 0o700)
-    for (const file of ['passauth.sqlite', 'formdesk.sqlite', 'seal.sqlite', 'expenses.sqlite', 'calculator.sqlite', 'folio.sqlite', 'stoka.sql', 'backup-manifest.json']) {
+    for (const file of ['passauth.sqlite', 'formdesk.sqlite', 'seal.sqlite', 'expenses.sqlite', 'calculator.sqlite', 'folio.sqlite', 'label.sqlite', 'stoka.sql', 'backup-manifest.json']) {
       assert.equal((await stat(path.join(backupRoot, file))).mode & 0o777, 0o600, file)
     }
     assert.deepEqual(
       (await readdir(backupRoot)).sort(),
-      ['backup-manifest.json', 'calculator.sqlite', 'expenses.sqlite', 'folio.sqlite', 'formdesk.sqlite', 'passauth.sqlite', 'seal.sqlite', 'stoka.sql'],
+      ['backup-manifest.json', 'calculator.sqlite', 'expenses.sqlite', 'folio.sqlite', 'formdesk.sqlite', 'label.sqlite', 'passauth.sqlite', 'seal.sqlite', 'stoka.sql'],
     )
     const directorySync = spawnSync(process.execPath, [
       deployBackupScript,
@@ -739,7 +742,7 @@ test('deployment backup manifest omits only explicitly optional uninitialized ap
       'manifest',
       '--directory', backupRoot,
       '--operation', 'production-deploy:first-apps',
-      '--optional-database-identities', 'expenses,calculator,folio',
+      '--optional-database-identities', 'expenses,calculator,folio,label',
     ], { cwd: process.cwd(), encoding: 'utf8' })
 
     assert.equal(manifest.status, 0, manifest.stderr)
@@ -2747,7 +2750,7 @@ async function deployFixture({ legacyFapiao = false } = {}) {
   const bin = path.join(root, 'bin')
   const state = path.join(root, 'state')
   const units = path.join(root, 'units')
-  const web = Object.fromEntries(['passauth', 'selector', 'formdesk', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck'].map((name) => [name, path.join(root, 'web', name)]))
+  const web = Object.fromEntries(['passauth', 'selector', 'formdesk', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label'].map((name) => [name, path.join(root, 'web', name)]))
   const stokaStaticParent = path.join(root, 'stoka-static')
   web.stoka = path.join(stokaStaticParent, 'live')
   const fapiaoruleWeb = path.join(root, 'web', 'fapiaorule')
@@ -2760,6 +2763,7 @@ async function deployFixture({ legacyFapiao = false } = {}) {
   const sealBridge = path.join(root, 'seal-bridge.env')
   const expensesEnv = path.join(root, 'expenses.env')
   const folioEnv = path.join(root, 'folio.env')
+  const labelEnv = path.join(root, 'label.env')
   const folioSqlite = path.join(root, 'folio-data/folio.sqlite')
   const richerEnv = path.join(root, 'richer.env')
   const paths = [
@@ -2776,12 +2780,13 @@ async function deployFixture({ legacyFapiao = false } = {}) {
     path.join(incoming, 'frontend/apps/calculator/dist'),
     path.join(incoming, 'frontend/apps/folio/dist'),
     path.join(incoming, 'frontend/apps/buttercheck/dist'),
+    path.join(incoming, 'frontend/apps/label/dist'),
     path.join(incoming, 'backend/apps/buttercheck'),
     path.join(incoming, 'backend/apps/stoka'),
     path.join(incoming, 'backend/apps/richer/scripts'),
     path.join(incoming, 'trada/tooling/scripts/ops'),
     path.join(incoming, 'docs/ops'),
-    path.join(root, 'passauth-data'), path.join(root, 'formdesk-data'), path.join(root, 'seal-data'), path.join(root, 'expenses-data'), path.join(root, 'calculator-data'), path.join(root, 'folio-data'),
+    path.join(root, 'passauth-data'), path.join(root, 'formdesk-data'), path.join(root, 'seal-data'), path.join(root, 'expenses-data'), path.join(root, 'calculator-data'), path.join(root, 'folio-data'), path.join(root, 'label-data'),
     path.join(root, 'richer-data', 'storage'), path.join(root, 'richer-data', 'backups'),
     ...Object.values(web),
     ...(legacyFapiao ? [fapiaoruleWeb, path.join(fapiaoruleStorage, 'nested')] : []),
@@ -2802,7 +2807,7 @@ async function deployFixture({ legacyFapiao = false } = {}) {
   }
   for (const target of [
     'frontend/apps/platform/dist', 'frontend/apps/platform/dist-selector',
-    'frontend/apps/stoka/dist', 'frontend/apps/formdesk/dist', 'frontend/apps/seal/dist', 'frontend/apps/expenses/dist', 'frontend/apps/richer/dist', 'frontend/apps/calculator/dist', 'frontend/apps/folio/dist', 'frontend/apps/buttercheck/dist',
+    'frontend/apps/stoka/dist', 'frontend/apps/formdesk/dist', 'frontend/apps/seal/dist', 'frontend/apps/expenses/dist', 'frontend/apps/richer/dist', 'frontend/apps/calculator/dist', 'frontend/apps/folio/dist', 'frontend/apps/buttercheck/dist', 'frontend/apps/label/dist',
   ]) {
     await writeFile(path.join(incoming, target, 'index.txt'), `new-${target}\n`)
   }
@@ -2876,6 +2881,15 @@ async function deployFixture({ legacyFapiao = false } = {}) {
     'FOLIO_FEISHU_APP_SECRET=test-only-app-secret',
     `FOLIO_PROJECTION_CONFIG_PATH=${folioProjections}`,
     'FOLIO_SYNC_INTERVAL_MS=60000',
+    'FOLIO_LABEL_TOKEN=synthetic-label-folio-token-0123456789',
+    '',
+  ].join('\n'), { mode: 0o600 })
+  await writeFile(labelEnv, [
+    'FOLIO_BASE_URL=http://127.0.0.1:8797',
+    'PLATFORM_AUTH_MODE=required',
+    'PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176',
+    'PLATFORM_SESSION_COOKIE_NAME=passauth_session',
+    'FOLIO_LABEL_TOKEN=synthetic-label-folio-token-0123456789',
     '',
   ].join('\n'), { mode: 0o600 })
   await writeFile(nginx, 'old nginx\n')
@@ -3080,10 +3094,14 @@ case "$url" in
   *\/trada\/calculator\/api\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf 401; fi ;;
   *\/trada\/folio\/api\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" || -e "$TRADA_TEST_STATE/app-maintenance-active" ]]; then printf 503; else printf 401; fi ;;
   *\/trada\/buttercheck\/api\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf 401; fi ;;
+  *\/trada\/label\/api\/health) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf 200; fi ;;
+  *\/trada\/label\/api\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf 401; fi ;;
+  *\/trada\/label\/internal\/*) printf 404 ;;
   *\/trada\/fapiao\/*|*\/trada\/fapiaorule\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf '%s' "\${TRADA_TEST_RETIRED_ROUTE_STATUS:-404}"; fi ;;
   *\/trada\/folio\/*|*\/trada\/formdesk\/*|*\/trada\/stoka\/*|*\/trada\/richer\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" || -e "$TRADA_TEST_STATE/app-maintenance-active" ]]; then printf 503; else printf 200; fi ;;
   *\/trada\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf 200; fi ;;
-  *127.0.0.1:8791*|*127.0.0.1:8792*|*127.0.0.1:8796*|*127.0.0.1:8797*|*127.0.0.1:8798*) printf 401 ;;
+  *127.0.0.1:8799\/api\/health) printf 200 ;;
+  *127.0.0.1:8791*|*127.0.0.1:8792*|*127.0.0.1:8796*|*127.0.0.1:8797*|*127.0.0.1:8798*|*127.0.0.1:8799*) printf 401 ;;
   *) printf 200 ;;
 esac
 `)
@@ -3288,11 +3306,11 @@ exec /bin/rm "$@"
     ...(legacyFapiao ? [fapiaoruleWeb, fapiaoruleSqlite, fapiaoruleStorage] : ['', '', '']),
     web.richer, richerEnv, path.join(root, 'richer-data/storage'), path.join(root, 'richer-data/backups'),
     web.calculator, path.join(root, 'calculator-data/calculator.sqlite'),
-    web.folio, path.join(root, 'folio-data/folio.sqlite'), productionHead, stokaStaticParent, web.buttercheck,
+    web.folio, path.join(root, 'folio-data/folio.sqlite'), productionHead, stokaStaticParent, web.buttercheck, web.label, path.join(root, 'label-data/label.sqlite'),
   ]
   const args = values.map((value) => Buffer.from(value).toString('base64'))
   return {
-    root, remoteRoot, bin, state, units, web, nginx, formdeskBridge, folioEnv, args,
+    root, remoteRoot, bin, state, units, web, nginx, formdeskBridge, folioEnv, labelEnv, args,
     fapiaoruleWeb, fapiaoruleSqlite, fapiaoruleStorage, richerEnv,
   }
 }
@@ -3307,6 +3325,7 @@ function runRemote(fixture, failAt = '', extraEnv = {}, script = 'trada/tooling/
       TRADA_DEPLOY_TEST_FAIL_AT: failAt,
       TRADA_SYSTEMD_UNIT_DIR: fixture.units,
       TRADA_FOLIO_ENV_FILE: fixture.folioEnv,
+      TRADA_LABEL_ENV_FILE: fixture.labelEnv,
       TRADA_TEST_STATE: fixture.state,
       ...extraEnv,
     },
@@ -3321,6 +3340,7 @@ function runRemoteAsync(fixture, extraEnv = {}) {
       PATH: `${fixture.bin}:${process.env.PATH ?? ''}`,
       TRADA_SYSTEMD_UNIT_DIR: fixture.units,
       TRADA_FOLIO_ENV_FILE: fixture.folioEnv,
+      TRADA_LABEL_ENV_FILE: fixture.labelEnv,
       TRADA_TEST_STATE: fixture.state,
       ...extraEnv,
     },
@@ -4619,6 +4639,96 @@ test('failed first ButterCheck full release removes the newly created service an
   }
 })
 
+test('first Label full release creates an isolated unit and static root', async () => {
+  const fixture = await deployFixture()
+  try {
+    await rm(fixture.web.label, { recursive: true, force: true })
+    const result = runRemote(fixture)
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(await readFile(path.join(fixture.web.label, 'index.txt'), 'utf8'), /new-frontend\/apps\/label\/dist/)
+    const unit = await readFile(path.join(fixture.units, 'trada-label.service'), 'utf8')
+    assert.match(unit, /Environment=PORT=8799/)
+    assert.match(unit, /EnvironmentFile=/)
+    assert.match(unit, /backend\/apps\/label run start/)
+    assert.equal((await readFile(path.join(fixture.state, 'enabled-trada-label'), 'utf8')).trim(), 'enabled')
+    assert.equal((await readFile(path.join(fixture.state, 'active-trada-label'), 'utf8')).trim(), 'active')
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.match(log, /frontend-release-artifacts\.mjs candidate-paths/)
+    assert.match(log, /--database-identity label --required-table label_user_templates|--optional-database-identities label/)
+    assert.match(log, /systemctl:restart .*trada-label/)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('missing private Label configuration blocks full release before live mutation', async () => {
+  const fixture = await deployFixture()
+  try {
+    await rm(fixture.labelEnv)
+    const result = runRemote(fixture)
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /Label production env, runtime paths, and matching Folio service token are required/)
+    assert.equal(await readFile(path.join(fixture.web.label, 'index.txt'), 'utf8'), 'old-label\n')
+    await assert.rejects(readFile(path.join(fixture.units, 'trada-label.service')), /ENOENT/)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('Label env cannot redirect the service to an unbacked SQLite path', async () => {
+  const fixture = await deployFixture()
+  try {
+    await writeFile(fixture.labelEnv, 'SQLITE_PATH=/tmp/unbacked-label.sqlite\nFOLIO_BASE_URL=http://127.0.0.1:8797\nPLATFORM_AUTH_MODE=required\nPLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176\nPLATFORM_SESSION_COOKIE_NAME=passauth_session\nFOLIO_LABEL_TOKEN=synthetic-label-folio-token-0123456789\n', { mode: 0o600 })
+    const result = runRemote(fixture)
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /Label production env, runtime paths, and matching Folio service token are required/)
+    assert.equal(await readFile(path.join(fixture.web.label, 'index.txt'), 'utf8'), 'old-label\n')
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('missing Folio-side Label token blocks full release before live mutation', async () => {
+  const fixture = await deployFixture()
+  try {
+    const folioEnv = await readFile(fixture.folioEnv, 'utf8')
+    await writeFile(fixture.folioEnv, folioEnv.replace(/^FOLIO_LABEL_TOKEN=.*\n/m, ''), { mode: 0o600 })
+    const result = runRemote(fixture)
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /Label production env, runtime paths, and matching Folio service token are required/)
+    assert.equal(await readFile(path.join(fixture.web.label, 'index.txt'), 'utf8'), 'old-label\n')
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('first Label release refuses a dangling SQLite symlink before live mutation', async () => {
+  const fixture = await deployFixture()
+  try {
+    await symlink(path.join(fixture.root, 'missing-label.sqlite'), path.join(fixture.root, 'label-data/label.sqlite'))
+    const result = runRemote(fixture)
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /Label SQLite database path must not be a symbolic link/)
+    assert.equal(await readFile(path.join(fixture.web.label, 'index.txt'), 'utf8'), 'old-label\n')
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('failed first Label full release removes its new unit and static root', async () => {
+  const fixture = await deployFixture()
+  try {
+    await rm(fixture.web.label, { recursive: true, force: true })
+    const result = runRemote(fixture, 'after-label-unit-swap')
+    assert.equal(result.status, 97, result.stderr)
+    await assert.rejects(readFile(path.join(fixture.web.label, 'index.txt')), /ENOENT/)
+    await assert.rejects(readFile(path.join(fixture.units, 'trada-label.service')), /ENOENT/)
+    await assert.rejects(readFile(path.join(fixture.state, 'active-trada-label')), /ENOENT/)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
 test('successful deployment retains only the current and previous releases regardless of SHA ordering', async () => {
   const fixture = await deployFixture()
   const releases = path.join(fixture.remoteRoot, '.trada-deploy', 'releases')
@@ -4756,6 +4866,7 @@ test('tools-only controller commits tooling identity without touching any live a
     assert.equal(state.runtimeCommit, oldCommit)
     const log = await readFile(path.join(fixture.state, 'log'), 'utf8').catch(() => '')
     assert.doesNotMatch(log, /npm:|nginx-install:|systemctl:(?:stop|start|restart)|pg_dump|docker:.*(?:build|up)/)
+    assert.doesNotMatch(log, /frontend-release-artifacts\.mjs candidate-paths/)
   } finally { await rm(fixture.root, { recursive: true, force: true }) }
 })
 
@@ -4774,6 +4885,7 @@ test('controller refuses unavailable automatic baseline before build or live mut
     assert.deepEqual(await liveSnapshot(fixture), before)
     const log = await readFile(path.join(fixture.state, 'log'), 'utf8').catch(() => '')
     assert.doesNotMatch(log, /npm:|nginx-install:|systemctl:(?:stop|start|restart)|pg_dump/)
+    assert.doesNotMatch(log, /frontend-release-artifacts\.mjs candidate-paths/)
   } finally { await rm(fixture.root, { recursive: true, force: true }) }
 })
 

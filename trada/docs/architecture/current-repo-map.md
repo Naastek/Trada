@@ -2,7 +2,7 @@
 
 ## 1. Monorepo Overview
 
-Trada is an npm workspaces monorepo with nine runtime-enabled frontend/backend application pairs. The machine-readable source of truth is `trada/foundation/shared/src/app-manifest.json`.
+Trada is an npm workspaces monorepo with ten runtime-enabled frontend/backend application pairs. The machine-readable source of truth is `trada/foundation/shared/src/app-manifest.json`.
 
 | App | Frontend | Backend | Persistence / primary ownership |
 | --- | --- | --- | --- |
@@ -16,6 +16,7 @@ Trada is an npm workspaces monorepo with nine runtime-enabled frontend/backend a
 
 | Folio | `frontend/apps/folio` | `backend/apps/folio` | Independent SQLite; shared master data, projections and audit history |
 | ButterCheck | `frontend/apps/buttercheck` | `backend/apps/buttercheck` | Authenticated session memory only; delivery evidence and reconciliation, no persistent archive |
+| Label | `frontend/apps/label` | `backend/apps/label` | Independent SQLite; account-isolated food sample-label templates and server-side Folio catalog reads |
 
 Fapiao is retired. It is not a workspace, manifest entry, technical key, grantable App, runtime service, or public route. Historical references are limited to retired-path guards, audit evidence, and fail-closed checkpoint validation.
 

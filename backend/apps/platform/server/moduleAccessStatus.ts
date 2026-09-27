@@ -148,7 +148,7 @@ export function createModuleAccessStatusResolver(input: {
   }
 
   return async function moduleAccessStatusForModule(moduleKey: ModuleKey, account: Account, actor: Account): Promise<ModuleAccessStatus> {
-    if (moduleKey === 'expenses' || moduleKey === 'calculator' || moduleKey === 'folio' || moduleKey === 'buttercheck') {
+    if (moduleKey === 'expenses' || moduleKey === 'calculator' || moduleKey === 'folio' || moduleKey === 'buttercheck' || moduleKey === 'label') {
       return accessStatus({
         accountStatus: account.status,
         moduleKey,

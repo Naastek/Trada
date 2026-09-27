@@ -2,7 +2,7 @@
 
 Platform API owns shared PassAuth login, sessions, shared account state, module access grants, account-center API routes, and internal module-admin forwarding.
 
-It must not persist FormDesk, Stoka, Seal or Richer business roles or permissions. Business permissions remain in each app and are accessed only through each app's internal management API. Expenses, Calculator, Folio and ButterCheck derive their roles from the verified shared account and do not create local profiles.
+It must not persist FormDesk, Stoka, Seal or Richer business roles or permissions. Business permissions remain in each app and are accessed only through each app's internal management API. Expenses, Calculator, Folio, ButterCheck and Label derive their roles from the verified shared account and do not create local profiles. Label templates remain owned by the authenticated user, including platform administrators.
 
 Module display notes use `PUT /api/passauth/accounts/:id/module-grants/:moduleKey/role-label` with only `roleLabel`. The existing administrator serialization and transactional audit preserve the latest stored grant; note editing never provisions a profile or changes App access. The legacy `roleLabel` wire name is a display note, not an authorization role.
 

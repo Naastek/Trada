@@ -95,7 +95,7 @@ test('HelpTip exposes a business-neutral body-ported disclosure contract', () =>
     types: './src/surfaces.tsx',
     default: './src/surfaces.tsx',
   })
-  assert.match(surfacesSource, /export function HelpTip\(\{ content, label \}/)
+  assert.match(surfacesSource, /export function HelpTip\(\{ content, label, triggerText \}/)
   assert.match(surfacesSource, /content: ReactNode; label: string/)
   assert.match(surfacesSource, /<FloatingPopover open=\{open\} onClose=\{close\} anchorRef=\{triggerRef\} role="tooltip"/)
   assert.match(surfacesSource, /onPointerLeave=\{schedulePointerLeaveClose\}/)
@@ -435,7 +435,7 @@ test('Stoka weekly-arrival toolbar uses label-less ChoiceSelectControl and stays
   // TransitSchedulePanel has no data-entry form, so the whole file must stay label-less/jargon-free.
   assert.doesNotMatch(transitPanel, /<SelectField\b/, 'Stoka weekly-arrival toolbar must use ChoiceSelectControl, not a labeled SelectField, next to SearchField/Button')
   assert.doesNotMatch(transitPanel, jargonPattern, 'Stoka weekly-arrival panel must not expose Excel sheet/column/ISO implementation detail in the main workspace')
-  assert.match(transitPanel, /titleHint="当前快照的周度到港量/, 'Stoka weekly-arrival panel hint must stay business language, not Excel-implementation language')
+  assert.match(transitPanel, /titleHint="默认于到港周周日可入仓发货，保存延迟后按调整日期计算。每次同步新快照后延迟归零。"/, 'Stoka weekly-arrival panel hint must preserve the approved business explanation')
 
   // The Feishu-only inventory page is read-only; its retired import modal no longer
   // needs an exception for labeled fields or source-column implementation details.

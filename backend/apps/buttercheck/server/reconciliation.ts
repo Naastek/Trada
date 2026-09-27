@@ -51,7 +51,7 @@ export function reconcileTask(input:Task):Task {
     const canonical=(items:string[])=>[...new Set(items)].sort().join(',')
     const target=canonical(list(expected[0]));const found=canonical(actual.flatMap(list))
     const duplicates=check.sources.some(s=>list(s).length!==new Set(list(s)).size)
-    check.status=target&&expected.every(s=>canonical(list(s))===target)&&found===target&&!duplicates?'consistent':'conflict'
+    check.status=target&&expected.every(s=>canonical(list(s))===target)&&found===target&&!duplicates&&actual.every(s=>Boolean(s.value&&s.evidence?.imageUrl))?'consistent':'conflict'
     const missing=list(expected[0]).filter(n=>!actual.flatMap(list).includes(n));const extra=actual.flatMap(list).filter(n=>!list(expected[0]).includes(n))
     const photoValues=actual.flatMap(list);const repeatedAcrossPhotos=photoValues.length!==new Set(photoValues).size
     check.message=check.status==='consistent'?(repeatedAcrossPhotos?'铅封号码一致；部分号码在多张照片重复出现，请逐张核对':'铅封号码一致'):duplicates?'同一来源中有重复铅封号码':`铅封号码不一致${missing.length?'；缺少 '+missing.join('、'):''}${extra.length?'；多出 '+extra.join('、'):''}`

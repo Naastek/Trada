@@ -51,6 +51,7 @@ const ACCOUNT_ERASURE_CHECKPOINT_LEGACY_SCHEMA_VERSION = 1
 const ACCOUNT_ERASURE_CHECKPOINT_SCHEMA_VERSION = 2
 const ACCOUNT_ERASURE_PHASES = Object.freeze([
   'expenses',
+  'label',
   // Persisted schema v1/v2 compatibility slot: retired-state validation only.
   'fapiaorule',
   'seal',
@@ -598,6 +599,10 @@ const SEAL_ERASURE_SCHEMA = Object.freeze({
     'id', 'connection_id', 'instance_code', 'applicant_feishu_user_id', 'operator_auth_user_id',
   ],
   seal_feishu_events: ['id', 'connection_id', 'instance_code', 'applicant_feishu_user_id'],
+})
+
+const LABEL_ERASURE_SCHEMA = Object.freeze({
+  label_user_templates: ['owner_auth_user_id', 'template_json', 'version', 'updated_at'],
 })
 
 function assertSqliteErasureSchema(db, databaseIdentity, contract) {
@@ -5332,6 +5337,112 @@ function calculatorTargetRows(db, authUserId) {
   ).all(normalizeAuthUserId(authUserId))
 }
 
+function openLabelErasureSqlite(sqlitePath, { readOnly = false, databaseIdentity = 'Label account erasure' } = {}) {
+  const source = lstatSync(sqlitePath)
+  if (!source.isFile() || source.isSymbolicLink() || source.nlink !== 1) {
+    throw new Error(`${databaseIdentity} database must be a single-link regular file`)
+  }
+  const db = openSqlite(sqlitePath, { databaseIdentity, readOnly, schema: LABEL_ERASURE_SCHEMA })
+  try {
+    const tables = db.prepare("select name from sqlite_master where type = 'table' and name not like 'sqlite_%' order by name")
+      .all().map((row) => row.name)
+    if (JSON.stringify(tables) !== JSON.stringify(['label_user_templates'])) {
+      throw new Error(`${databaseIdentity} has an unknown table layout`)
+    }
+    return db
+  } catch (error) {
+    db.close()
+    throw error
+  }
+}
+
+function labelTargetRows(db, authUserId) {
+  return db.prepare('select * from label_user_templates where owner_auth_user_id = ?')
+    .all(normalizeAuthUserId(authUserId))
+}
+
+function labelTargetFingerprint(db, authUserId) {
+  return targetSnapshotFingerprint('label-target-v1', labelTargetRows(db, authUserId))
+}
+
+function inspectLabelDeletion(sqlitePath, authUserId, { required = false } = {}) {
+  if (typeof sqlitePath !== 'string' || sqlitePath.length === 0 || !pathEntryExistsNoFollow(sqlitePath)) {
+    if (required) throw new Error(`Label database does not exist: ${sqlitePath || '<unset>'}`)
+    return { skipped: true, templates: 0 }
+  }
+  const db = openLabelErasureSqlite(sqlitePath, { readOnly: true })
+  try {
+    return { skipped: false, templates: labelTargetRows(db, authUserId).length }
+  } finally {
+    db.close()
+  }
+}
+
+function backupLabelErasureAdapter({ options, paths }) {
+  if (inspectLabelDeletion(options.labelSqlite, options.authUserId, {
+    required: options.labelRequired,
+  }).skipped) return { label: null }
+  const sourceBefore = lstatSync(options.labelSqlite, { bigint: true })
+  if (!sourceBefore.isFile() || sourceBefore.isSymbolicLink() || sourceBefore.nlink !== 1n) {
+    throw new Error('Label database source must be a single-link regular file before backup')
+  }
+  const backup = backupSqliteDatabase(options.labelSqlite, paths.label, {
+    databaseIdentity: 'label', requiredTable: 'label_user_templates',
+  })
+  const sourceAfter = lstatSync(options.labelSqlite, { bigint: true })
+  if (sourceBefore.dev !== sourceAfter.dev || sourceBefore.ino !== sourceAfter.ino ||
+      !sourceAfter.isFile() || sourceAfter.isSymbolicLink() || sourceAfter.nlink !== 1n) {
+    throw new Error('Label database source changed while its deletion backup was captured')
+  }
+  const verified = openLabelErasureSqlite(backup.path, { readOnly: true, databaseIdentity: 'Label account erasure backup' })
+  verified.close()
+  return {
+    label: {
+      ...backup,
+      databaseIdentity: 'label', format: 'sqlite3',
+      schemaIdentity: 'label_user_templates', source: 'label-sqlite',
+      sourcePath: path.resolve(options.labelSqlite),
+      sourceDevice: String(sourceAfter.dev),
+      sourceInode: String(sourceAfter.ino),
+    },
+  }
+}
+
+export function purgeLabelSqlite({ sqlitePath, authUserId, apply, metadataBackupPath, sourceIdentity }) {
+  const inspection = inspectLabelDeletion(sqlitePath, authUserId, { required: true })
+  if (!apply) return inspection
+  if (!metadataBackupPath) throw new Error('Label deletion requires its verified SQLite backup')
+  const currentSource = lstatSync(sqlitePath, { bigint: true })
+  if (sourceIdentity && (
+    path.resolve(sqlitePath) !== sourceIdentity.sourcePath ||
+    String(currentSource.dev) !== sourceIdentity.sourceDevice ||
+    String(currentSource.ino) !== sourceIdentity.sourceInode
+  )) throw new Error('Label database source identity changed after its deletion backup')
+  const backup = openLabelErasureSqlite(metadataBackupPath, {
+    readOnly: true, databaseIdentity: 'Label account erasure backup',
+  })
+  const db = openLabelErasureSqlite(sqlitePath)
+  try {
+    const expectedFingerprint = labelTargetFingerprint(backup, authUserId)
+    return runTransaction(db, () => {
+      const currentRows = labelTargetRows(db, authUserId)
+      if (currentRows.length === 0) return { skipped: false, templates: 0 }
+      if (targetSnapshotFingerprint('label-target-v1', currentRows) !== expectedFingerprint) {
+        throw new Error('Label target changed after its deletion backup was captured')
+      }
+      db.prepare('delete from label_user_templates where owner_auth_user_id = ?')
+        .run(normalizeAuthUserId(authUserId))
+      if (labelTargetRows(db, authUserId).length !== 0) {
+        throw new Error('Label account erasure postcondition failed')
+      }
+      return inspection
+    })
+  } finally {
+    db.close()
+    backup.close()
+  }
+}
+
 function calculatorTargetFingerprint(db, authUserId) {
   return targetSnapshotFingerprint('calculator-target-v1', calculatorTargetRows(db, authUserId))
 }
@@ -5458,6 +5569,10 @@ function backupExpensesErasureAdapter({ options, paths }) {
 // The orchestrator owns only deletion invariants. Each App adapter owns its local
 // tables, files, and retention semantics; no App business code is shared here.
 const ACCOUNT_ERASURE_ADAPTERS = Object.freeze([
+  {
+    key: 'label',
+    backup: backupLabelErasureAdapter,
+  },
   {
     key: 'calculator',
     backup: backupCalculatorErasureAdapter,
@@ -6463,7 +6578,7 @@ export function backupSqliteDatabase(sqlitePath, backupPath, identity = undefine
 export function parseArgs(argv) {
   const [mode, ...rest] = argv
   if (!['dry-run', 'apply'].includes(mode)) {
-    throw new Error('Usage: node trada/tooling/scripts/ops/delete-auth-user.mjs <dry-run|apply> --auth-user-id <auth-user-id> [--platform-sqlite path] [--formdesk-sqlite path] [--seal-sqlite path] [--fapiaorule-sqlite path] [--fapiaorule-storage-dir path] [--expenses-sqlite path] [--expenses-storage-dir path] [--calculator-sqlite path]')
+    throw new Error('Usage: node trada/tooling/scripts/ops/delete-auth-user.mjs <dry-run|apply> --auth-user-id <auth-user-id> --label-sqlite path [--platform-sqlite path] [--formdesk-sqlite path] [--seal-sqlite path] [--fapiaorule-sqlite path] [--fapiaorule-storage-dir path] [--expenses-sqlite path] [--expenses-storage-dir path] [--calculator-sqlite path]')
   }
 
   // Legacy CLI/env paths are read-only absence checks, never mutation targets.
@@ -6500,6 +6615,8 @@ export function parseArgs(argv) {
       || process.env.TRADA_CALCULATOR_SQLITE_PATH
       || path.join(repoRoot, 'backend/apps/calculator/data/calculator.sqlite'),
     calculatorRequired: Boolean(process.env.CALCULATOR_SQLITE_PATH || process.env.TRADA_CALCULATOR_SQLITE_PATH),
+    labelSqlite: process.env.TRADA_LABEL_SQLITE_PATH || process.env.LABEL_SQLITE_PATH || '',
+    labelRequired: true,
     expensesStorageDir: process.env.EXPENSES_STORAGE_DIR || path.join(
       path.dirname(defaultExpensesSqlite),
       'uploads',
@@ -6545,6 +6662,9 @@ export function parseArgs(argv) {
     } else if (arg === '--calculator-sqlite') {
       options.calculatorSqlite = next()
       options.calculatorRequired = true
+    } else if (arg === '--label-sqlite') {
+      options.labelSqlite = next()
+      options.labelRequired = true
     } else if (arg === '--backup-dir') options.backupDir = next()
     else if (arg === '--skip-stoka') options.stokaMode = 'none'
     else if (arg === '--stoka-compose-dir') options.stokaComposeDir = next()
@@ -6563,6 +6683,9 @@ export function parseArgs(argv) {
     options.expensesStorageDir = path.join(path.dirname(options.expensesSqlite), 'uploads')
   }
   options.authUserId = normalizeAuthUserId(options.authUserId)
+  if (!options.labelSqlite || !path.isAbsolute(options.labelSqlite)) {
+    throw new Error('Label account erasure requires an absolute --label-sqlite path or private TRADA_LABEL_SQLITE_PATH')
+  }
   if (options.mode === 'apply' && options.confirmation !== APPLY_CONFIRMATION) {
     throw new Error(`apply requires --confirmation ${APPLY_CONFIRMATION}`)
   }
@@ -6653,6 +6776,7 @@ export function backupBeforeApply(
     expenses: path.join(options.backupDir, `expenses-${stamp}.sqlite`),
     expensesFiles: path.join(options.backupDir, `expenses-batch-files-${stamp}.sqlite`),
     calculator: path.join(options.backupDir, `calculator-${stamp}.sqlite`),
+    label: path.join(options.backupDir, `label-${stamp}.sqlite`),
     stoka: options.stokaMode === 'docker' ? path.join(options.backupDir, `stoka-${stamp}.sql`) : null,
   }
 
@@ -6692,6 +6816,7 @@ export function backupBeforeApply(
     expenses: null,
     expensesFiles: null,
     calculator: null,
+    label: null,
     stoka: null,
   }
   for (const adapter of ACCOUNT_ERASURE_ADAPTERS) {
@@ -6747,6 +6872,7 @@ const ACCOUNT_ERASURE_ARTIFACT_IDENTITIES = Object.freeze({
   expenses: ['expenses', 'sqlite3', 'expenses_audit_logs', 'expenses-sqlite'],
   expensesFiles: ['expenses-files', 'sqlite3', 'expenses_deleted_batch_files', 'expenses-storage'],
   calculator: ['calculator', 'sqlite3', 'calculator_saved_calculations', 'calculator-sqlite'],
+  label: ['label', 'sqlite3', 'label_user_templates', 'label-sqlite'],
   stoka: ['stoka', 'postgresql-plain', 'stoka-critical-v1', 'stoka-postgres'],
 })
 
@@ -7173,15 +7299,16 @@ function assertAccountErasureCheckpoint(checkpoint, options) {
     }
     exactObjectKeys(
       checkpoint.targetFingerprints,
-      ['platform', 'formdesk', 'seal', 'fapiaorule', 'expenses', 'stoka'],
+      ['platform', 'formdesk', 'seal', 'fapiaorule', 'expenses', 'label', 'stoka'],
       'Account erasure target fingerprints',
     )
     exactObjectKeys(
       checkpoint.initialSummaries,
-      ['platform', 'formdesk', 'seal', 'fapiaorule', 'expenses', 'stoka'],
+      ['platform', 'formdesk', 'seal', 'fapiaorule', 'expenses', 'label', 'stoka'],
       'Account erasure initial summaries',
     )
-    for (const key of ['platform', 'formdesk', 'seal', 'fapiaorule', 'expenses']) {
+    for (const key of ['platform', 'formdesk', 'seal', 'fapiaorule', 'expenses', 'label']) {
+      if (key === 'label' && checkpoint.targetFingerprints[key] === null) continue
       if (key === 'fapiaorule' && checkpoint.targetFingerprints[key] === null) {
         continue
       }
@@ -7254,6 +7381,10 @@ function validateAccountErasureBackupSet(options) {
     && options.calculatorSqlite.length > 0
     && pathEntryExistsNoFollow(options.calculatorSqlite)
   ) requiredKeys.push('calculator')
+  if (options.labelRequired || (typeof options.labelSqlite === 'string' &&
+      options.labelSqlite.length > 0 && pathEntryExistsNoFollow(options.labelSqlite))) {
+    requiredKeys.push('label')
+  }
   inspectFapiaoRetirementState(options)
   if (options.stokaMode === 'docker') requiredKeys.push('stoka')
   for (const key of requiredKeys) {
@@ -7277,6 +7408,15 @@ function validateAccountErasureBackupSet(options) {
     }
     if (typeof entry.filename !== 'string' || path.basename(entry.filename) !== entry.filename) {
       throw new Error(`Account erasure backup artifact filename is unsafe for ${key}`)
+    }
+    if (key === 'label') {
+      const sourceStat = lstatSync(options.labelSqlite, { bigint: true })
+      if (!sourceStat.isFile() || sourceStat.isSymbolicLink() || sourceStat.nlink !== 1n ||
+          entry.sourcePath !== path.resolve(options.labelSqlite) ||
+          entry.sourceDevice !== String(sourceStat.dev) ||
+          entry.sourceInode !== String(sourceStat.ino)) {
+        throw new Error('Label account erasure backup source identity mismatch')
+      }
     }
     const artifactPath = path.join(options.backupDir, entry.filename)
     const contents = readPrivateRegularFileStable(
@@ -7304,7 +7444,7 @@ function validateAccountErasureBackupSet(options) {
     }
     artifacts[key] = { ...entry, path: artifactPath }
   }
-  for (const optionalKey of ['fapiaoruleFiles', 'expensesFiles', 'calculator', 'stoka']) {
+  for (const optionalKey of ['fapiaoruleFiles', 'expensesFiles', 'calculator', 'label', 'stoka']) {
     if (!Object.hasOwn(artifacts, optionalKey)) artifacts[optionalKey] = null
   }
   return {
@@ -7340,6 +7480,20 @@ function sqliteBackupTargetIdentity(backups, options) {
   }
   targetFingerprints.fapiaorule = null
   initialSummaries.fapiaorule = { retired: true, skipped: true }
+  if (backups.artifacts.label) {
+    const label = openLabelErasureSqlite(backups.artifacts.label.path, {
+      readOnly: true, databaseIdentity: 'Label initial backup',
+    })
+    try {
+      targetFingerprints.label = labelTargetFingerprint(label, normalized)
+      initialSummaries.label = { skipped: false, templates: labelTargetRows(label, normalized).length }
+    } finally {
+      label.close()
+    }
+  } else {
+    targetFingerprints.label = null
+    initialSummaries.label = { skipped: true, templates: 0 }
+  }
   const expenses = openExpensesSqlite(backups.artifacts.expenses.path, { readOnly: true })
   try {
     targetFingerprints.expenses = expensesTargetFingerprint(expenses, normalized)
@@ -7389,6 +7543,9 @@ function inspectAccountErasureTargets(options) {
     }),
     calculator: inspectCalculatorDeletion(options.calculatorSqlite, options.authUserId, {
       required: options.calculatorRequired,
+    }),
+    label: inspectLabelDeletion(options.labelSqlite, options.authUserId, {
+      required: options.labelRequired,
     }),
     stoka: null,
     stokaTargetSnapshot: null,
@@ -7457,7 +7614,7 @@ function assertActiveBackupBinding(checkpoint, backups, options) {
     throw new Error('Account erasure checkpoint artifact set does not match the original backup set')
   }
   const identity = sqliteBackupTargetIdentity(backups, options)
-  for (const key of ['platform', 'formdesk', 'seal', 'fapiaorule', 'expenses']) {
+  for (const key of ['platform', 'formdesk', 'seal', 'fapiaorule', 'expenses', 'label']) {
     if (identity.targetFingerprints[key] !== checkpoint.targetFingerprints[key]) {
       throw new Error(`Account erasure initial target fingerprint mismatch for ${key}`)
     }
@@ -7478,7 +7635,26 @@ function markAccountErasurePhase(options, checkpoint, phase, result) {
   }, { beforeStorageMutation: options.beforeCheckpointStorageMutation })
 }
 
+function assertCompletedLabelPhase(checkpoint, backups, options) {
+  if (!checkpoint.phases.label || !backups.artifacts.label) return
+  const residual = inspectLabelDeletion(options.labelSqlite, options.authUserId, { required: true })
+  if (residual.templates !== 0) {
+    throw new Error('Label account erasure has residual target templates after its completed checkpoint phase')
+  }
+}
+
 function runAccountErasurePhase(phase, { backups, checkpoint, options }) {
+  if (phase === 'label') {
+    if (!backups.artifacts.label) return inspectLabelDeletion(options.labelSqlite, options.authUserId)
+    const result = purgeLabelSqlite({
+      sqlitePath: options.labelSqlite,
+      authUserId: options.authUserId,
+      apply: true,
+      metadataBackupPath: backups.artifacts.label.path,
+      sourceIdentity: backups.artifacts.label,
+    })
+    return result.templates === 0 ? checkpoint.initialSummaries.label : result
+  }
   if (phase === 'expenses') {
     return ACCOUNT_ERASURE_ADAPTERS.find((adapter) => adapter.key === phase).purge({
       options, apply: true, backups, checkpoint,
@@ -7647,7 +7823,9 @@ export function runCli(options) {
     }
   }
 
+  assertCompletedLabelPhase(checkpoint, backups, options)
   for (const phase of ACCOUNT_ERASURE_PHASES) {
+    if (phase === 'platform') assertCompletedLabelPhase(checkpoint, backups, options)
     if (checkpoint.phases[phase]) continue
     options.beforeAccountErasurePhase?.({ phase, checkpoint, backups })
     const phaseResult = runAccountErasurePhase(phase, { backups, checkpoint, options })
@@ -7660,6 +7838,8 @@ export function runCli(options) {
     options.afterAccountErasurePhase?.({ phase, result: phaseResult, checkpoint, backups })
     checkpoint = markAccountErasurePhase(options, checkpoint, phase, phaseResult)
   }
+
+  assertCompletedLabelPhase(checkpoint, backups, options)
 
   return {
     authUserId: options.authUserId,
@@ -7674,6 +7854,7 @@ export function runCli(options) {
     calculator: inspectCalculatorDeletion(options.calculatorSqlite, options.authUserId, {
       required: options.calculatorRequired,
     }),
+    label: checkpoint.results.label,
     stoka: checkpoint.stokaEnabled ? checkpoint.results.stoka : null,
   }
 }

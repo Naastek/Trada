@@ -28,6 +28,7 @@ const APP_SWITCH_PRESENTATION = {
   calculator: { description: '盈利测算', order: 60 },
   folio: { description: '资料中心', order: 65 },
   buttercheck: { label: 'Buttercheck', description: '为了黄油！', order: 66 },
+  label: { description: '食品样品标签', order: 67 },
   passauth: { description: '账号', order: 70 },
 } satisfies Record<RuntimeEnabledAppKey, AppSwitchPresentation>
 

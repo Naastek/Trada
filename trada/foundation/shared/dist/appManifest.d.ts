@@ -216,6 +216,27 @@ export declare const TRADA_APP_MANIFEST: readonly [{
         readonly packageName: "@trada/buttercheck-api";
         readonly sourceRoots: readonly ["server"];
     };
+}, {
+    readonly key: "label";
+    readonly technicalKey: "label";
+    readonly label: "Label";
+    readonly kind: "business-app";
+    readonly lifecycle: "active";
+    readonly runtimeEnabled: true;
+    readonly grantable: true;
+    readonly localPort: 8799;
+    readonly publicBasePath: "/trada/label/";
+    readonly apiBasePath: "/trada/label/api";
+    readonly frontend: {
+        readonly workspace: "frontend/apps/label";
+        readonly packageName: "@trada/label-web";
+        readonly sourceRoots: readonly ["src"];
+    };
+    readonly backend: {
+        readonly workspace: "backend/apps/label";
+        readonly packageName: "@trada/label-api";
+        readonly sourceRoots: readonly ["server"];
+    };
 }];
 export type TradaAppEntry = (typeof TRADA_APP_MANIFEST)[number];
 export type AppKey = TradaAppEntry['key'];

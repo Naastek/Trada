@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import test from 'node:test'
-import { artifactInventory, assertAppScope, atomicJson, parseReleaseResult, selectPlan, validateWebRoot, validateStaticParent } from './frontend-release-artifacts.mjs'
+import { artifactInventory, assertAppScope, atomicJson, parseReleaseResult, selectPlan, validateWebRoot, validateCandidateWebRoot, validateStaticParent } from './frontend-release-artifacts.mjs'
 
 const script = new URL('./frontend-release-artifacts.mjs', import.meta.url).pathname
 const manifest = JSON.parse(readFileSync(new URL('../../../foundation/shared/src/app-manifest.json', import.meta.url)))
@@ -83,6 +83,19 @@ test('static validation rejects overlapping resources and symlinked roots or ass
     assert.throws(() => validateWebRoot(path.join(f.root, 'linked'), []), /Unsafe/)
     symlinkSync(path.join(f.runtime, '.trada-source.json'), path.join(f.live, 'linked.json'))
     assert.throws(() => artifactInventory(f.live), /Unsupported/)
+  } finally { rmSync(f.root, { recursive: true, force: true }) }
+})
+
+test('first App static root rejects overlapping paths and symlinked ancestors before staging', () => {
+  const f = fixture()
+  try {
+    const label = path.join(f.root, 'label')
+    validateCandidateWebRoot(label, [f.live, f.runtime])
+    assert.throws(() => validateCandidateWebRoot(f.live, [f.live]), /overlaps/)
+    assert.throws(() => validateCandidateWebRoot(f.root, [f.live]), /overlaps/)
+    assert.throws(() => validateCandidateWebRoot(path.join(f.live, 'nested'), [f.live]), /overlaps/)
+    symlinkSync(f.live, path.join(f.root, 'linked-label-parent'))
+    assert.throws(() => validateCandidateWebRoot(path.join(f.root, 'linked-label-parent', 'label'), []), /symlink|unsafe/)
   } finally { rmSync(f.root, { recursive: true, force: true }) }
 })
 

@@ -27,7 +27,7 @@ import {
   writePrivateFileAtomic,
 } from './backup-integrity.mjs'
 
-const BUSINESS_APPS = new Set(['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck'])
+const BUSINESS_APPS = new Set(['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label'])
 const RICHER_MANIFEST_FILENAME = 'richer-backup-manifest.json'
 
 const SQLITE_SPECS = Object.freeze({
@@ -37,6 +37,7 @@ const SQLITE_SPECS = Object.freeze({
   expenses: Object.freeze({ filename: 'expenses.sqlite', requiredTable: 'custom_rule_categories', source: 'expenses-sqlite' }),
   calculator: Object.freeze({ filename: 'calculator.sqlite', requiredTable: 'calculator_saved_calculations', source: 'calculator-sqlite' }),
   folio: Object.freeze({ filename: 'folio.sqlite', requiredTable: 'folio_records', source: 'folio-sqlite' }),
+  label: Object.freeze({ filename: 'label.sqlite', requiredTable: 'label_user_templates', source: 'label-sqlite' }),
 })
 
 function secureDirectory(directory) {

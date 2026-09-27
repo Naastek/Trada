@@ -3,7 +3,7 @@ set -euo pipefail
 
 deploy_usage='Usage: npm run deploy:production -- --confirm-production-head <full-current-HEAD-sha> [--full | --tools-only | --app <app>]'
 
-if [[ "${1:-}" != "--confirm-production-head" || !( "$#" -eq 2 || ( "$#" -eq 3 && ( "${3:-}" == --full || "${3:-}" == --tools-only ) ) || ( "$#" -eq 4 && "${3:-}" == --app && "${4:-}" =~ ^(passauth|formdesk|stoka|seal|expenses|richer|calculator|folio|buttercheck)$ ) ) ]]; then
+if [[ "${1:-}" != "--confirm-production-head" || !( "$#" -eq 2 || ( "$#" -eq 3 && ( "${3:-}" == --full || "${3:-}" == --tools-only ) ) || ( "$#" -eq 4 && "${3:-}" == --app && "${4:-}" =~ ^(passauth|formdesk|stoka|seal|expenses|richer|calculator|folio|buttercheck|label)$ ) ) ]]; then
   echo "Production deployment requires an explicit, exact commit confirmation." >&2
   echo "$deploy_usage" >&2
   exit 2
@@ -124,6 +124,7 @@ richer_web_root="${TRADA_RICHER_WEB_ROOT:-}"
 calculator_web_root="${TRADA_CALCULATOR_WEB_ROOT:-/var/www/calculator}"
 folio_web_root="${TRADA_FOLIO_WEB_ROOT:-/var/www/folio}"
 buttercheck_web_root="${TRADA_BUTTERCHECK_WEB_ROOT:-/var/www/buttercheck}"
+label_web_root="${TRADA_LABEL_WEB_ROOT:-/var/www/label}"
 stoka_static_parent="${TRADA_STOKA_STATIC_PARENT:-}"
 # Compatibility hints only: the remote preflight refuses surviving retired artifacts.
 fapiaorule_web_root="${TRADA_FAPIAORULE_WEB_ROOT:-}"
@@ -143,6 +144,7 @@ richer_storage_dir="${TRADA_RICHER_STORAGE_DIR:-}"
 richer_backup_dir="${TRADA_RICHER_BACKUP_DIR:-}"
 calculator_sqlite_path="${TRADA_CALCULATOR_SQLITE_PATH:-/var/lib/calculator/calculator.sqlite}"
 folio_sqlite_path="${TRADA_FOLIO_SQLITE_PATH:-/var/lib/folio/folio.sqlite}"
+label_sqlite_path="${TRADA_LABEL_SQLITE_PATH:-/var/lib/label/label.sqlite}"
 fapiaorule_sqlite_path="${TRADA_FAPIAORULE_SQLITE_PATH:-}"
 fapiaorule_storage_dir="${TRADA_FAPIAORULE_STORAGE_DIR:-}"
 if [[ -z "$fapiaorule_storage_dir" && -n "$fapiaorule_sqlite_path" ]]; then
@@ -243,6 +245,7 @@ require_value TRADA_RICHER_WEB_ROOT "$richer_web_root"
 require_value TRADA_CALCULATOR_WEB_ROOT "$calculator_web_root"
 require_value TRADA_FOLIO_WEB_ROOT "$folio_web_root"
 require_value TRADA_BUTTERCHECK_WEB_ROOT "$buttercheck_web_root"
+require_value TRADA_LABEL_WEB_ROOT "$label_web_root"
 require_value TRADA_STOKA_STATIC_PARENT "$stoka_static_parent"
 require_value TRADA_PASSAUTH_ENV_FILE "$passauth_env_file"
 require_value TRADA_PASSAUTH_DATA_DIR "$passauth_data_dir"
@@ -259,6 +262,7 @@ require_value TRADA_RICHER_STORAGE_DIR "$richer_storage_dir"
 require_value TRADA_RICHER_BACKUP_DIR "$richer_backup_dir"
 require_value TRADA_CALCULATOR_SQLITE_PATH "$calculator_sqlite_path"
 require_value TRADA_FOLIO_SQLITE_PATH "$folio_sqlite_path"
+require_value TRADA_LABEL_SQLITE_PATH "$label_sqlite_path"
 require_value TRADA_NGINX_SITE "$nginx_site"
 require_value TRADA_PUBLIC_ORIGIN "$public_origin"
 
@@ -278,6 +282,7 @@ for remote_path_entry in \
   "TRADA_CALCULATOR_WEB_ROOT:$calculator_web_root" \
   "TRADA_FOLIO_WEB_ROOT:$folio_web_root" \
   "TRADA_BUTTERCHECK_WEB_ROOT:$buttercheck_web_root" \
+  "TRADA_LABEL_WEB_ROOT:$label_web_root" \
   "TRADA_STOKA_STATIC_PARENT:$stoka_static_parent" \
   "TRADA_PASSAUTH_ENV_FILE:$passauth_env_file" \
   "TRADA_PASSAUTH_DATA_DIR:$passauth_data_dir" \
@@ -295,6 +300,7 @@ for remote_path_entry in \
   "TRADA_RICHER_BACKUP_DIR:$richer_backup_dir" \
   "TRADA_CALCULATOR_SQLITE_PATH:$calculator_sqlite_path" \
   "TRADA_FOLIO_SQLITE_PATH:$folio_sqlite_path" \
+  "TRADA_LABEL_SQLITE_PATH:$label_sqlite_path" \
   "TRADA_NGINX_SITE:$nginx_site"; do
   require_absolute_remote_path "${remote_path_entry%%:*}" "${remote_path_entry#*:}"
 done
@@ -490,6 +496,8 @@ remote_values=(
   "$confirmed_head"
   "$stoka_static_parent"
   "$buttercheck_web_root"
+  "$label_web_root"
+  "$label_sqlite_path"
 )
 encoded_remote_values=()
 for value in "${remote_values[@]}"; do
@@ -580,3 +588,6 @@ wait_for_public_status public-calculator "$public_origin/trada/calculator/"
 wait_for_public_status public-folio "$public_origin/trada/folio/"
 wait_for_public_status public-buttercheck "$public_origin/trada/buttercheck/"
 wait_for_public_status public-buttercheck-api "$public_origin/trada/buttercheck/api/bootstrap" 401
+wait_for_public_status public-label "$public_origin/trada/label/"
+wait_for_public_status public-label-api "$public_origin/trada/label/api/bootstrap" 401
+wait_for_public_status public-label-health "$public_origin/trada/label/api/health"

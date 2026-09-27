@@ -240,6 +240,32 @@ export const RAW_TRADA_APP_MANIFEST = {
                     "server"
                 ]
             }
+        },
+        {
+            "key": "label",
+            "technicalKey": "label",
+            "label": "Label",
+            "kind": "business-app",
+            "lifecycle": "active",
+            "runtimeEnabled": true,
+            "grantable": true,
+            "localPort": 8799,
+            "publicBasePath": "/trada/label/",
+            "apiBasePath": "/trada/label/api",
+            "frontend": {
+                "workspace": "frontend/apps/label",
+                "packageName": "@trada/label-web",
+                "sourceRoots": [
+                    "src"
+                ]
+            },
+            "backend": {
+                "workspace": "backend/apps/label",
+                "packageName": "@trada/label-api",
+                "sourceRoots": [
+                    "server"
+                ]
+            }
         }
     ]
 };

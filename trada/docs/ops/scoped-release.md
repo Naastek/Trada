@@ -23,7 +23,7 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)" -
 
 | 条件 | 模式 |
 | --- | --- |
-| 9 个运行 App 中一个或多个 manifest 前端 sourceRoots 变化，可附带文档或测试；PassAuth、Folio 与 ButterCheck 同样适用 | `frontend` |
+| 10 个运行 App 中一个或多个 manifest 前端 sourceRoots 变化，可附带文档或测试；PassAuth、Folio、ButterCheck 与 Label 同样适用 | `frontend` |
 | 共享 UI 的 `trada/design-system/src/**` 源码变化，可同时包含业务前端或普通业务后端变化；排版 selector 与字体资源除外 | `frontend`，或含后端的 `app`（9 个前端 + 实际业务后端） |
 | 8 个业务 App 的普通后端源码变化，可附带实际前端变化；启动/结构 guard 与运行基线均通过 | `app` |
 | 仅发布工具或其受控 wrapper/测试变化 | `tooling`；必须显式 `--tools-only` |
@@ -42,7 +42,7 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)" -
 
 ## 按应用前后端模式
 
-八个业务 App（FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、ButterCheck）共用 `app` 模式，Folio 与 ButterCheck 没有范围豁免。计划分别输出 `frontendApps` 与 `backendApps`：Expenses 后端活动类型匹配规则变化只更新 Expenses API；同一候选还改了它的页面才替换对应静态文件。多个业务 App 的变化可组成一批，所有候选构建通过后才开始切换。`--app expenses` 要求整批实际范围恰好为 Expenses；如果存在其他未发布改动、`blocked` 条件或首次基线尚未建立，则明确拒绝，不自动扩大授权范围。任何 App 的首次运行基线、数据库建立或迁移均须专门发布计划。生产 SQLite 使用 Node SQLite 在线备份、验证表身份与备份清单；失败回滚恢复代码和单元，不覆盖可能已有写入的数据库。ButterCheck 完全以内存处理文件，没有数据库、上传目录或持久业务文件，因此其备份清单不含数据制品；完整发布仍照常备份其它所有有状态 App。应用私有环境、来源映射和只读挂载仍须由对应 preflight 验证，缺失的显式挂载路径不能由 Docker 自动创建。
+九个业务 App（FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、ButterCheck、Label）共用 `app` 模式，Folio、ButterCheck 与 Label 没有范围豁免。计划分别输出 `frontendApps` 与 `backendApps`：Expenses 后端活动类型匹配规则变化只更新 Expenses API；同一候选还改了它的页面才替换对应静态文件。多个业务 App 的变化可组成一批，所有候选构建通过后才开始切换。`--app expenses` 要求整批实际范围恰好为 Expenses；如果存在其他未发布改动、`blocked` 条件或首次基线尚未建立，则明确拒绝，不自动扩大授权范围。任何 App 的首次运行基线、数据库建立或迁移均须专门发布计划。生产 SQLite 使用 Node SQLite 在线备份、验证表身份与备份清单；失败回滚恢复代码和单元，不覆盖可能已有写入的数据库。ButterCheck 完全以内存处理文件，没有数据库、上传目录或持久业务文件，因此其备份清单不含数据制品；完整发布仍照常备份其它所有有状态 App。应用私有环境、来源映射和只读挂载仍须由对应 preflight 验证，缺失的显式挂载路径不能由 Docker 自动创建。
 
 后端路径判定之外还比较目标旧版本与候选的启动/结构 AST 指纹，涵盖构造函数、建表、迁移、seed、动态 SQL、模块顶层执行及所解析的本地/namespace/re-export 依赖。同一文件里的普通业务函数、`repository` 或 `index` 可以独立变化，因此 Expenses `feishuIntegration.ts` 的活动类型修复可以走此路径。`db/`、`drizzle/`、迁移和 seed 路径直接输出 `blocked` 并要求迁移计划；新增或删除运行模块、导入或启动指纹无法证明不变时同样输出 `blocked`。它不是数据库兼容性的任意代码证明，不能用新增的动态加载或间接执行绕过迁移门禁。
 
@@ -166,6 +166,14 @@ v3 沿用上述 `folio-catalog-v2-release.mjs` 的 `prepare`、正式完整部�
 先封闭四 App、停 Folio 与同步并核对已停用，再备份 v2 数据库。逐条核定计划的 8 条 SKU、101 条其他资料、118 条来源映射、105 份投影基线及 315 个绑定；执行飞书字段与八条 SKU 记录改动并逐条读回。`feishuReceipt` 必须含计划 JSON 的 SHA-256、`verified:true`、八条 `{recordId,externalId,fields}` 读回及 `configSha256`，字段逐项等于计划的 `baselineFields`，配置摘要等于已安装的 Folio 飞书配置。显式迁移 SQLite 后用最终候选提交的工具创建标记；它逐条核对 v2 备份的记录版本、字段摘要、同步基线和来源投影摘要，以及 v3 库应有的版本递增、字段、同步基线、投影绑定，保留全部 109 条原记录 ID 与类别、8 条 SKU、118 映射、105 份基线、315 个绑定、5 条历史关系、8 份旧 SKU 和 105 份旧投影快照，并核对 v3 迁移标记与计划哈希。创建后仍从上述正式发布入口部署，部署成功仅保持维护门，不代表业务恢复。
 
 独立核验收据沿用 v2 字段，v3 的 `oldRecordIdsVerified` 为 109、`newGroupIdsVerified` 为 0，并增加 `skuRecordsVerified:8`；其余字段与上述 v2 核验收据一致。`complete` 再确认运行版本、配置、库、维护门和收据，通过公网四 App 页面 200 与 Folio 匿名 API 401 探针后才解除 503。探针或安装失败恢复维护门并保留待切换标记；每次完成尝试另存不可覆盖的门禁与 Nginx 备份证据，可核对后重试。整体回退须同时处理 v2 数据库、旧飞书字段与记录、旧配置和旧服务，不得只换回代码。
+
+## Label 首次生产接入
+
+Label 首次接入须使用单独审阅过的完整发布计划；没有既有服务、静态目录和数据库时不能假设 `--app label` 已有可核验基线。预先在服务器上准备由 root 持有、权限为 0600 的 `/etc/trada/label.env`（systemd 以管理权限读取）。至少配置 `FOLIO_BASE_URL=http://127.0.0.1:8797`、`PLATFORM_AUTH_MODE=required`、`PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176`、`PLATFORM_SESSION_COOKIE_NAME=passauth_session`，并配置与 Folio 私有环境一致的强 `FOLIO_LABEL_TOKEN`；不得在发布日志或仓库中记录凭据值。发布预检会核对这些条件和两端令牌一致性，也会拒绝私有环境中与控制器不一致的 SQLite 路径、监听地址、端口或运行模式；失败时不切换业务。
+
+默认独占资源为 `/var/www/label`、`/var/lib/label/label.sqlite`、`/etc/systemd/system/trada-label.service`、`127.0.0.1:8799` 和 `/trada/label/`。首次发布前控制器校验静态目录与所有已保留 Web、数据、发布和 Nginx 路径互不重叠，并拒绝符号链接路径。首次发布时由控制器创建数据目录、静态目录和服务单元；数据库由 Label 启动初始化。若数据库已存在，发布前使用 SQLite 在线备份，验证 `label_user_templates` 表与清单；若服务已存在但数据库缺失，则拒绝发布。切换失败恢复原代码、静态目录和单元状态，保留备份，不用旧数据库覆盖可能已产生的新写入。切换后分别验证服务、`/api/health`、匿名 `/api/bootstrap` 的 401、页面 200、私有路径 404 与发布身份；有登录态的 Folio 目录读取和模板保存仍须独立业务验收。
+
+首次接入成功并记录 Label 后端/静态基线后，后续无 schema 或启动变化的 Label 修改可进入按范围发布。发布工具本身的变更仍按工具发布前置规则处理；不能把 `--full` 当作自动扩大范围。
 
 ## 本地验收
 

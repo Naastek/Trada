@@ -28,6 +28,19 @@ function locationBlock(path) {
   return match[0]
 }
 
+function serverSegment(listen) {
+  const header = `server {\n    listen ${listen}`
+  const start = config.indexOf(header)
+  assert.ok(start >= 0, `expected ${listen} server`)
+  const nextServer = config.indexOf('\nserver {', start + header.length)
+  return config.slice(start, nextServer < 0 ? undefined : nextServer)
+}
+
+function locationBlocksIn(source, path) {
+  const escapedPath = path.replaceAll('/', '\\/')
+  return [...source.matchAll(new RegExp(`location\\s+(?:=\\s+)?${escapedPath}\\s+\\{[\\s\\S]*?\\n    \\}`, 'gm'))].map((match) => match[0])
+}
+
 test('Folio consumer gateway is reachable internally without HTTP redirect and denied externally', () => {
   const blocks = [...config.matchAll(/location \/trada\/folio\/internal\/consumers\/ \{([\s\S]*?)\n    \}/g)]
   assert.equal(blocks.length, 2)
@@ -99,6 +112,7 @@ test('HTML app shells stay no-cache', () => {
   assert.match(locationBlock('/trada/richer/'), /add_header\s+Cache-Control\s+"no-cache";/)
   assert.match(locationBlock('/trada/calculator/'), /add_header\s+Cache-Control\s+"no-cache";/)
   assert.match(locationBlock('/trada/folio/'), /add_header\s+Cache-Control\s+"no-cache";/)
+  assert.match(locationBlock('/trada/label/'), /add_header\s+Cache-Control\s+"no-cache";/)
   assert.match(locationBlock('/trada/buttercheck/'), /add_header\s+Cache-Control\s+"no-cache";/)
 })
 
@@ -137,6 +151,7 @@ test('static Trada app shells resolve directly to deployed index files', () => {
   assert.match(locationBlock('/trada/seal/'), /try_files\s+\/seal\/index\.html\s+=404;/)
   assert.match(locationBlock('/trada/richer/'), /try_files\s+\/richer\/index\.html\s+=404;/)
   assert.match(locationBlock('/trada/calculator/'), /try_files\s+\/calculator\/index\.html\s+=404;/)
+  assert.match(locationBlock('/trada/label/'), /try_files\s+\/label\/index\.html\s+=404;/)
   assert.match(locationBlock('/trada/buttercheck/'), /try_files\s+\/buttercheck\/index\.html\s+=404;/)
 })
 
@@ -156,6 +171,7 @@ test('Trada public routes are isolated under the /trada shared-server prefix', (
   assert.match(locationBlock('/trada/seal'), /return\s+308\s+\/trada\/seal\/\$is_args\$args;/)
   assert.match(locationBlock('/trada/richer'), /return\s+308\s+\/trada\/richer\/\$is_args\$args;/)
   assert.match(locationBlock('/trada/calculator'), /return\s+308\s+\/trada\/calculator\/\$is_args\$args;/)
+  assert.match(locationBlock('/trada/label'), /return\s+308\s+\/trada\/label\/\$is_args\$args;/)
   assert.match(locationBlock('/trada/buttercheck'), /return\s+308\s+\/trada\/buttercheck\/\$is_args\$args;/)
   assert.doesNotMatch(config, /location\s+=\s+\/login\s+\{/)
   assert.doesNotMatch(config, /location\s+=\s+\/formdesk\s+\{/)
@@ -333,6 +349,24 @@ test('Folio routes proxy its dedicated API and serve independent static identity
   assert.match(locationBlock('/trada/folio/'), /try_files\s+\/folio\/index\.html\s+=404;/)
 })
 
+test('Label routes proxy only its public API and reject internal paths', () => {
+  assert.match(locationBlock('/trada/label'), /return\s+308\s+\/trada\/label\/\$is_args\$args;/)
+  const api = locationBlock('/trada/label/api/')
+  assert.match(api, /proxy_pass\s+http:\/\/127\.0\.0\.1:8799\/api\//)
+  assert.ok(api.indexOf('proxy_cookie_path /label /trada/label;') < api.indexOf('proxy_cookie_path / /trada/label;'))
+  assert.match(locationBlock('/trada/label/assets/'), /rewrite\s+\^\/trada\/label\/\(assets\/\.\*\)\$\s+\/label\/\$1\s+break;/)
+  assert.match(locationBlock('/trada/label/'), /try_files\s+\/label\/index\.html\s+=404;/)
+  const nestedInternal = locationBlock('/trada/label/internal/')
+  assert.match(nestedInternal, /return\s+404;/)
+  assert.doesNotMatch(nestedInternal, /proxy_pass|try_files|rewrite/)
+  for (const [protocol, source] of [['HTTP', serverSegment('80 default_server;')], ['HTTPS', serverSegment('443 ssl default_server;')]]) {
+    const blocks = locationBlocksIn(source, '/internal/label/')
+    assert.equal(blocks.length, 1, `expected one ${protocol} Label internal rejection gate`)
+    assert.match(blocks[0], /return\s+404;/)
+    assert.doesNotMatch(blocks[0], /proxy_pass|try_files|rewrite/)
+  }
+})
+
 test('ButterCheck routes bound uploads to its memory-only API and serve independent static identity', () => {
   assert.match(locationBlock('/trada/buttercheck'), /return\s+308\s+\/trada\/buttercheck\/\$is_args\$args;/)
   const api = locationBlock('/trada/buttercheck/api/')
@@ -359,7 +393,7 @@ test('baseline security headers are present at server scope and on HTML shells',
 
   // Nginx does not merge add_header across levels, so HTML shells that set their
   // own Cache-Control header must also repeat the clickjacking/sniffing headers.
-  for (const shell of ['/trada/login', '/trada/formdesk/', '/trada/stoka/', '/trada/seal/', '/trada/expenses/', '/trada/richer/', '/trada/calculator/', '/trada/folio/']) {
+  for (const shell of ['/trada/login', '/trada/formdesk/', '/trada/stoka/', '/trada/seal/', '/trada/expenses/', '/trada/richer/', '/trada/calculator/', '/trada/folio/', '/trada/label/']) {
     const block = locationBlock(shell)
     assert.match(block, /add_header\s+X-Frame-Options\s+"SAMEORIGIN"\s+always;/, `expected X-Frame-Options in ${shell}`)
     assert.match(block, /add_header\s+X-Content-Type-Options\s+"nosniff"\s+always;/, `expected nosniff in ${shell}`)

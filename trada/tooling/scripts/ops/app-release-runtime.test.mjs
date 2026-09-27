@@ -97,6 +97,28 @@ test('Folio backend identity binds trada-folio.service to its SQLite path and im
   assert.throws(() => assertRuntimeConfig('folio', config, { ...config, sqlitePath: f.config.sqlitePath }), /drift/)
 })
 
+test('Label backend identity binds its private env and SQLite path to trada-label.service', (t) => {
+  const f = fixture(t)
+  f.save(path.join(f.root, 'backend/apps/label/package.json'), JSON.stringify({ dependencies: { '@trada/shared': 'file:../../../trada/foundation/shared' } }))
+  f.save(path.join(f.root, 'backend/apps/label/dist-server/server/index.js'), 'export const label = true')
+  const sqlitePath = path.join(f.temporary, 'label-data', 'label.sqlite')
+  const storageDir = path.dirname(sqlitePath)
+  const envFile = path.join(f.temporary, 'label.env')
+  const unit = path.join(f.unitDir, 'trada-label.service')
+  f.save(unit, `[Service]\nWorkingDirectory=${f.root}\nEnvironment="SQLITE_PATH=${sqlitePath}"\nEnvironmentFile=${envFile}\nExecStart=/usr/bin/npm --workspace ./backend/apps/label run start\nReadWritePaths="${storageDir}" /tmp\n`)
+  const config = { ...f.config, envFile, sqlitePath, storageDir }
+  const run = (command, args) => {
+    if (args[0] === 'systemctl') {
+      assert.equal(args[2], 'trada-label.service')
+      if (args.includes('--property=FragmentPath')) return unit
+    }
+    return f.run(command, args)
+  }
+  const entry = captureBackend(f.root, 'label', commit, config, run)
+  verifyBackendEntries({ label: entry }, f.deployRoot, run)
+  assert.throws(() => assertRuntimeConfig('label', config, { ...config, envFile: f.config.envFile }), /drift/)
+})
+
 test('ButterCheck backend identity binds the stateless trada-buttercheck unit without database paths', (t) => {
   const f = fixture(t)
   f.save(path.join(f.root, 'backend/apps/buttercheck/package.json'), JSON.stringify({ dependencies: { '@trada/shared': 'file:../../../trada/foundation/shared' } }))

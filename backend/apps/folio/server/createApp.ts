@@ -1,4 +1,5 @@
 import express from 'express'
+import { timingSafeEqual } from 'node:crypto'
 import { getTradaApp } from '@trada/shared/appManifest'
 
 import { attachActor, requireActor, requireEditor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
@@ -23,7 +24,7 @@ export interface FolioSyncService {
 }
 export interface FolioProjectionService { run?(): Promise<unknown>; status(): ProjectionStatus; getManagedFields(sourceSystem: string, sourceTable: string, sourceRecordId: string): string[]; resolveConflict(input: ResolveProjectionConflictInput): Promise<ResolveProjectionConflictResult> }
 export interface FolioAccountDirectoryEntry { id: string; displayName: string; isPlatformAdmin?: boolean }
-export interface CreateAppOptions extends AuthOptions { sync?: FolioSyncService; projection?: FolioProjectionService; consumerRouter?: express.Router; versionRouter?: express.Router; feishuEventRouter?: express.Router; taskAssignees?: () => Promise<FolioAccountDirectoryEntry[]>; actorDirectory?: () => Promise<FolioAccountDirectoryEntry[]> }
+export interface CreateAppOptions extends AuthOptions { sync?: FolioSyncService; projection?: FolioProjectionService; consumerRouter?: express.Router; versionRouter?: express.Router; feishuEventRouter?: express.Router; labelToken?: string; taskAssignees?: () => Promise<FolioAccountDirectoryEntry[]>; actorDirectory?: () => Promise<FolioAccountDirectoryEntry[]> }
 function version(value: unknown, label = '版本号') { if (!Number.isInteger(value) || Number(value) < 1) throw new HttpError(400, `${label}无效`); return Number(value) }
 function kind(value: string) { if (!isRecordKind(value)) throw new HttpError(404, '资料类别不存在'); return value }
 function editableKind(value: string) { if (!isActiveRecordKind(value)) throw new HttpError(404, '资料类别不存在'); return value }
@@ -35,6 +36,18 @@ function requireProjectionAdmin(request: AuthenticatedRequest) { const actor = r
 export function createApp(repository: Repository, options: CreateAppOptions = {}) {
   const app = express(); app.disable('x-powered-by')
   app.get('/api/health', (_request, response) => response.json({ status: 'ok', app: appDefinition.key, runtimeEnabled: appDefinition.runtimeEnabled }))
+  app.get('/internal/label/catalog', (request, response, next) => {
+    try {
+      const provided = request.get('x-folio-service-token')
+      const expected = options.labelToken
+      const a = Buffer.from(provided ?? ''); const b = Buffer.from(expected ?? '')
+      if (!a.length || !b.length || a.length !== b.length || !timingSafeEqual(a, b)) throw new HttpError(401, 'Folio 服务认证失败')
+      const entities = repository.listRecords().filter((record) => record.kind === 'entities' && record.availability === 'available' && record.fields['资料状态'] === '使用中' && typeof record.fields['全名'] === 'string' && record.fields['全名'].trim()).map((record) => ({ id: record.id, version: record.version, name: String(record.fields['全名']), usage: Array.isArray(record.fields['主体用途']) ? record.fields['主体用途'] : [] }))
+      const available = new Map(entities.map((entity) => [entity.id, entity.version]))
+      const contacts = repository.listContacts().filter((contact) => contact.status === '使用中' && available.has(contact.entityId)).map((contact) => ({ id: contact.id, version: contact.version, name: contact.name, phone: contact.phone, entityId: contact.entityId, entityVersion: available.get(contact.entityId)! }))
+      response.json({ entities, contacts })
+    } catch (error) { next(error) }
+  })
   if (options.consumerRouter) app.use('/internal/consumers', options.consumerRouter)
   if (options.versionRouter) app.use('/internal/consumers', options.versionRouter)
   if (options.feishuEventRouter) app.use('/api/integrations/feishu/events', options.feishuEventRouter)
@@ -73,7 +86,11 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   const taskStatus = (value: unknown): FolioTaskStatus | undefined => { if (value === undefined) return undefined; if (value === 'unassigned' || value === 'pending' || value === 'resolved') return value; throw new HttpError(400, '事项状态无效') }
   const assignee = async (request: AuthenticatedRequest, id: string) => { const { actor, task } = viewTaskFor(request, id); if (!options.taskAssignees) throw new HttpError(503, '处理人目录尚未配置'); const accountId = requiredText(request.body?.assigneeAuthUserId, '处理人'); const candidates = await options.taskAssignees(); const selected = candidates.find((item) => item.id === accountId); if (!selected || task.type === 'projection_exception' && !selected.isPlatformAdmin) throw new HttpError(400, '处理人当前不具备处理权限'); return { actor, selected } }
   app.get('/api/bootstrap', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); response.json({ actor: { authUserId: actor.authUserId, displayName: actor.displayName, isPlatformAdmin: actor.isPlatformAdmin, canEdit: actor.canEdit }, catalogs: CATALOGS, records: repository.listRecords(), sync: options.sync?.getStatus() ?? { configured: false, running: false, conflicts: [], counts: {} } }) })
-  app.get('/api/records/:kind/:id/impact', (request, response) => { requireActor(request as AuthenticatedRequest); kind(String(request.params.kind)); const id = String(request.params.id); response.json({ references: repository.listReferences(id), sourceMappings: repository.listSourceMappings().filter((mapping) => mapping.recordId === id) }) })
+  app.get('/api/contacts', (request, response) => { requireActor(request as AuthenticatedRequest); response.json({ contacts: repository.listContacts() }) })
+  app.get('/api/contacts/:id/revisions', (request, response, next) => { try { requireActor(request as AuthenticatedRequest); response.json({ revisions: repository.listContactRevisions(String(request.params.id)) }) } catch (error) { next(error) } })
+  app.post('/api/contacts', (request, response, next) => { try { const actor = requireEditor(request as AuthenticatedRequest); const input = request.body ?? {}; const contact = repository.createContact({ entityId: input.entityId, name: input.name, phone: input.phone, status: input.status ?? '使用中', actorAuthUserId: actor.authUserId, actorDisplayName: actor.displayName }); response.status(201).json({ contact }) } catch (error) { next(error) } })
+  app.put('/api/contacts/:id', (request, response, next) => { try { const actor = requireEditor(request as AuthenticatedRequest); const input = request.body ?? {}; const contact = repository.updateContact(String(request.params.id), version(input.version), { entityId: input.entityId, name: input.name, phone: input.phone, status: input.status, actorAuthUserId: actor.authUserId, actorDisplayName: actor.displayName, confirmDeactivate: input.confirmDeactivate === true }); response.json({ contact }) } catch (error) { next(error) } })
+  app.get('/api/records/:kind/:id/impact', (request, response) => { requireActor(request as AuthenticatedRequest); const recordKind = kind(String(request.params.kind)); const id = String(request.params.id); const contacts = recordKind === 'entities' ? repository.listContactReferences(id).map((item) => ({ id: item.id, kind: 'contacts', code: null, label: item.name })) : []; response.json({ references: [...repository.listReferences(id), ...contacts], sourceMappings: repository.listSourceMappings().filter((mapping) => mapping.recordId === id) }) })
   app.get('/api/records/:kind/:id', (request, response) => { requireActor(request as AuthenticatedRequest); const recordKind = kind(String(request.params.kind)); response.json({ record: repository.getRecord(recordKind, String(request.params.id)) }) })
   app.get('/api/records/:kind/:id/history', async (request, response, next) => { try { requireActor(request as AuthenticatedRequest); const recordKind = kind(String(request.params.kind)); response.json({ revisions: repository.listRecordRevisions(recordKind, String(request.params.id)), changes: await hydrateHistoryActors(repository.listRecordChanges(recordKind, String(request.params.id))) }) } catch (error) { next(error) } })
   app.get('/api/history', async (request, response, next) => { try { requireActor(request as AuthenticatedRequest); const query = request.query; const text = (value: unknown) => typeof value === 'string' ? value : undefined; const source = text(query.source); const actor = text(query.actor); if (source !== undefined && !['folio', 'feishu', 'application', 'system'].includes(source)) throw new HttpError(400, '来源无效'); const directory = actor?.trim() ? await readActorDirectory() : undefined; const normalizedActor = actor?.trim().toLocaleLowerCase('zh-CN'); const actorAuthUserIds = directory && normalizedActor ? [...directory.entries()].flatMap(([id, displayName]) => displayName.toLocaleLowerCase('zh-CN').includes(normalizedActor) ? [id] : []) : undefined; const page = repository.listHistory({ kind: text(query.kind) === undefined ? undefined : kind(text(query.kind)!), recordId: text(query.recordId), actor, actorAuthUserIds, source: source as 'folio' | 'feishu' | 'application' | 'system' | undefined, from: text(query.from), to: text(query.to), q: text(query.q), cursor: text(query.cursor), limit: text(query.limit) === undefined ? undefined : Number(text(query.limit)) }); response.json({ ...page, changes: await hydrateHistoryActors(page.changes, directory) }) } catch (error) { next(error) } })

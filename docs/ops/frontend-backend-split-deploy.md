@@ -16,6 +16,7 @@ frontend/apps/richer
 frontend/apps/calculator
 frontend/apps/folio
 frontend/apps/buttercheck
+frontend/apps/label
 trada/design-system
 backend/apps/platform
 backend/apps/formdesk
@@ -26,11 +27,17 @@ backend/apps/richer
 backend/apps/calculator
 backend/apps/folio
 backend/apps/buttercheck
+backend/apps/label
 trada/foundation/contracts
 trada/foundation/shared
 ```
 
 The old combined app roots under `apps/*` are no longer workspace package roots. They may still contain untracked local env/data/generated files during migration, but they must not contain tracked source, server, Vite config, or package manifest files.
+
+Label is implemented locally at `/trada/label/` with `/trada/label/api/*`.
+Its repository Nginx routes are prepared, but the current production release
+controller has not onboarded its service or SQLite persistence. First deployment
+requires a separate authorized service, backup, Folio credential, and release plan.
 
 ## Preferred Production Model
 

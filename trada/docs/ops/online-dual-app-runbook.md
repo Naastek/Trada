@@ -32,6 +32,7 @@ Trada owns only the `/trada/` prefixed routes on the shared origin:
 /trada/calculator/
 /trada/folio/
 /trada/buttercheck/
+/trada/label/
 /trada/passauth/api/*
 /trada/formdesk/api/*
 /trada/stoka/api/*
@@ -41,7 +42,12 @@ Trada owns only the `/trada/` prefixed routes on the shared origin:
 /trada/calculator/api/*
 /trada/folio/api/*
 /trada/buttercheck/api/*
+/trada/label/api/*
 ```
+
+Label routes are prepared in the repository template, not yet deployed. Its first
+production release requires a separately authorized service, persistence/backup,
+Folio token, and release integration plan.
 
 Root `/api/*` is retired and must not be used as a compatibility entry point,
 new module entry point, or new platform API path. Legacy root-level Trada routes

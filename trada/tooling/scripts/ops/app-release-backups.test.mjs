@@ -124,6 +124,27 @@ test('Folio-only backup records its verified SQLite schema identity', async () =
   }
 })
 
+test('Label backup preserves its templates in a verified SQLite snapshot', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-app-backup-label-'))
+  try {
+    const source = path.join(root, 'source.sqlite')
+    const directory = path.join(root, 'backups')
+    createSqlite(source, 'label_user_templates')
+    await backupSqliteDatabaseOnline({
+      source,
+      destination: path.join(directory, 'label.sqlite'),
+      databaseIdentity: 'label',
+      requiredTable: 'label_user_templates',
+    })
+    const result = createAppDeploymentBackupManifest(directory, 'app-release:label', ['label'])
+    assert.deepEqual(Object.keys(result.manifest.artifacts), ['label'])
+    assert.equal(result.manifest.artifacts.label.schemaIdentity, 'label_user_templates')
+    assert.equal(JSON.parse(await readFile(result.manifestPath, 'utf8')).artifacts.label.sha256, result.manifest.artifacts.label.sha256)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('Stoka dump and Richer verified-manifest evidence are independently recorded', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'trada-app-backup-stoka-richer-'))
   try {

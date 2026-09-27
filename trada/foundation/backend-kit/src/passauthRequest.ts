@@ -7,14 +7,14 @@ import {
   type PlatformAuthMode,
   type VerifyPlatformModuleAccess,
 } from '@trada/shared/moduleAccess'
-import type { AppKey } from '@trada/shared/appManifest'
+import type { ModuleKey } from '@trada/shared/appManifest'
 import type { PlatformModuleAccessDto } from '@trada/contracts/passauth'
 
 export type CreateHttpError = (status: number, message: string) => Error
 
 export interface AuthenticatePassAuthModuleRequestOptions {
   cookieHeader: string | undefined
-  moduleKey: Extract<AppKey, 'seal' | 'expenses' | 'richer' | 'calculator' | 'folio' | 'buttercheck'>
+  moduleKey: Extract<ModuleKey, 'seal' | 'expenses' | 'richer' | 'calculator' | 'folio' | 'buttercheck' | 'label'>
   appLabel: string
   platformAuthMode?: PlatformAuthMode
   platformAuthVerifyUrl?: string

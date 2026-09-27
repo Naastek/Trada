@@ -8,7 +8,9 @@ import { act, render as renderWithTestingLibrary, screen, waitFor, within } from
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getAppReleaseVersion, formatAppReleaseVersionLabel, formatTradaReleaseVersionLabel, TRADA_RELEASE_VERSION } from '@trada/shared/releaseVersions'
+import { MODULE_KEYS } from '@trada/shared/moduleAccess'
 import { TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
+import { TRADA_APP_SWITCH_OPTIONS } from '@trada/ui/appSwitch'
 import { Modal, useConfirmDialog } from '@trada/ui/surfaces'
 import { AppShell } from '@trada/ui/shell'
 import { ToastProvider } from '@trada/ui/toast'
@@ -1204,8 +1206,8 @@ describe('PassAuth UI', () => {
     await user.click(screen.getByRole('button', { name: /用户与权限/i }))
     const summary = await screen.findByRole('group', { name: '账号与访问摘要' })
     expect(summary).toBeInTheDocument()
-    await waitFor(() => expect(within(summary).getByText('10 项')).toBeInTheDocument())
-    expect(within(summary).queryByText('9 项')).not.toBeInTheDocument()
+    await waitFor(() => expect(within(summary).getByText(`${MODULE_KEYS.length + 2} 项`)).toBeInTheDocument())
+    expect(within(summary).queryByText(`${MODULE_KEYS.length + 1} 项`)).not.toBeInTheDocument()
   })
 
   it('receives the App-owned toast event through the real workspace listener', async () => {
@@ -1237,16 +1239,17 @@ describe('PassAuth UI', () => {
     const operatorRow = getAccountRow('operator')
 
     expect(table).toHaveClass('trada-data-table')
-    expect(columns).toHaveLength(15)
+    expect(columns).toHaveLength(MODULE_KEYS.length + 7)
     expect(columns[0]).toHaveClass('trada-data-table__column--identity')
     expect(columns[2]).toHaveClass('trada-data-table__column--status')
-    expect([...columns].filter((column) => column.classList.contains('trada-data-table__column--compact-control'))).toHaveLength(8)
-    expect(columns[12]).toHaveClass('trada-data-table__column--date')
-    expect(columns[13]).toHaveClass('trada-data-table__column--wide-actions')
-    expect(columns[14]).toHaveClass('trada-data-table__column--wide-actions')
+    expect([...columns].filter((column) => column.classList.contains('trada-data-table__column--compact-control'))).toHaveLength(MODULE_KEYS.length)
+    expect(columns[MODULE_KEYS.length + 4]).toHaveClass('trada-data-table__column--date')
+    expect(columns[MODULE_KEYS.length + 5]).toHaveClass('trada-data-table__column--wide-actions')
+    expect(columns[MODULE_KEYS.length + 6]).toHaveClass('trada-data-table__column--wide-actions')
     expect(table).toHaveStyle({ '--trada-data-table-min-width': '84rem' })
-    expect(within(operatorRow).getAllByRole('checkbox')).toHaveLength(8)
+    expect(within(operatorRow).getAllByRole('checkbox')).toHaveLength(MODULE_KEYS.length)
     expect(within(operatorRow).getByRole('checkbox', { name: /Folio/ })).not.toBeChecked()
+    expect(within(operatorRow).getByRole('checkbox', { name: /Label/ })).not.toBeChecked()
     const resetPasswordAction = within(operatorRow).getByRole('button', { name: /重置 operator 密码/i })
     expect(resetPasswordAction).toHaveClass('text-action--danger')
     expect(resetPasswordAction.closest('.table-actions')).not.toBeNull()
@@ -1530,7 +1533,7 @@ describe('PassAuth UI', () => {
 
     expect(stokaOption).toBeDisabled()
     expect(stokaOption).toHaveAttribute('data-radio-value', '/trada/stoka/?view=inventory')
-    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(9)
+    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(TRADA_APP_SWITCH_OPTIONS.length)
     expect(within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })).toBeChecked()
     expect(within(destinationGroup).getByRole('radio', { name: /Seal.*未开通/i })).toBeDisabled()
     expect(within(destinationGroup).getByRole('radio', { name: /Expenses.*报销/i })).toBeEnabled()
@@ -1538,6 +1541,7 @@ describe('PassAuth UI', () => {
     expect(within(destinationGroup).getByRole('radio', { name: /Calculator.*未开通/i })).toBeDisabled()
     expect(within(destinationGroup).getByRole('radio', { name: /Folio.*未开通/i })).toBeDisabled()
     expect(within(destinationGroup).getByRole('radio', { name: /Buttercheck.*未开通/i })).toBeDisabled()
+    expect(within(destinationGroup).getByRole('radio', { name: /Label.*未开通/i })).toBeDisabled()
     expect(within(destinationGroup).getByRole('radio', { name: /PassAuth.*账号/i })).toBeEnabled()
   })
 
@@ -1568,7 +1572,7 @@ describe('PassAuth UI', () => {
     const destinationGroup = await screen.findByRole('radiogroup', { name: /软件选择/i })
 
     expect(within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })).toBeChecked()
-    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(9)
+    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(TRADA_APP_SWITCH_OPTIONS.length)
     expect(within(destinationGroup).getAllByRole('radio').filter((radio) => radio.hasAttribute('disabled'))).toHaveLength(0)
   })
 
@@ -1641,7 +1645,7 @@ describe('PassAuth UI', () => {
     await user.click(screen.getByRole('button', { name: /^登录$/i }))
 
     const destinationGroup = await screen.findByRole('radiogroup', { name: /软件选择/i })
-    expect(within(destinationGroup).getAllByRole('radio').filter((radio) => radio.hasAttribute('disabled'))).toHaveLength(8)
+    expect(within(destinationGroup).getAllByRole('radio').filter((radio) => radio.hasAttribute('disabled'))).toHaveLength(TRADA_APP_SWITCH_OPTIONS.length - 1)
     expect(within(destinationGroup).getByRole('radio', { name: /PassAuth.*账号/i })).toBeEnabled()
 
     await user.click(screen.getByRole('button', { name: /切换账号/i }))
@@ -3631,8 +3635,9 @@ describe('PassAuth UI', () => {
     const calculatorModule = within(businessRegion).getByRole('region', { name: /^Calculator 模块$/i })
     const folioModule = within(businessRegion).getByRole('region', { name: /^资料中心 模块$/i })
     const butterCheckModule = within(businessRegion).getByRole('region', { name: /^为了黄油！ 模块$/i })
+    const labelModule = within(businessRegion).getByRole('region', { name: /^Label 模块$/i })
 
-    expect(summaryRegion).toHaveTextContent('可进入模块2/8')
+    expect(summaryRegion).toHaveTextContent(`可进入模块2/${MODULE_KEYS.length}`)
     expect(summaryRegion).toHaveTextContent('FormDesk 客户1/2')
     expect(summaryRegion).toHaveTextContent('Stoka计划员 · 启用')
     expect(summaryRegion).toHaveTextContent('Seal用印员 · 启用')
@@ -3645,6 +3650,7 @@ describe('PassAuth UI', () => {
     expect(expensesModule.compareDocumentPosition(calculatorModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(calculatorModule.compareDocumentPosition(folioModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(folioModule.compareDocumentPosition(butterCheckModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(butterCheckModule.compareDocumentPosition(labelModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(within(formDeskModule).getByRole('heading', { name: /^FormDesk 客户权限$/i })).toBeInTheDocument()
     expect(within(stokaModule).getByRole('heading', { name: /^Stoka 角色权限$/i })).toBeInTheDocument()
     expect(within(sealModule).getByRole('heading', { name: /^Seal 角色与页面权限$/i })).toBeInTheDocument()
@@ -3653,8 +3659,10 @@ describe('PassAuth UI', () => {
     expect(within(calculatorModule).getByText(/普通用户（由 PassAuth 派生）/i)).toBeInTheDocument()
     expect(within(folioModule).getByText(/只读用户（由 PassAuth 派生）/i)).toBeInTheDocument()
     expect(within(butterCheckModule).getByText(/普通用户（由 PassAuth 派生）/i)).toBeInTheDocument()
+    expect(within(labelModule).getByText(/普通用户（由 PassAuth 派生）/i)).toBeInTheDocument()
     expect(folioModule).toHaveTextContent('Folio 共享访问开关未打开')
     expect(butterCheckModule).toHaveTextContent('为了黄油！ 共享访问开关未打开')
+    expect(labelModule).toHaveTextContent('进入状态暂未返回')
   })
 
   it('saves Richer user function overrides through the account center', async () => {

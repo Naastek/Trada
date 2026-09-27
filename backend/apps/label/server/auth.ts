@@ -1,0 +1,41 @@
+import type express from 'express'
+import { authenticatePassAuthModuleRequest } from '@trada/backend-kit/passauthRequest'
+import type { PlatformAuthMode, VerifyPlatformModuleAccess } from '@trada/shared/moduleAccess'
+
+import { HttpError } from './httpError.js'
+
+export interface LabelActor { authUserId: string; username: string; displayName: string; isPlatformAdmin: boolean }
+export interface AuthenticatedRequest extends express.Request { actor?: LabelActor }
+export interface AuthOptions {
+  /** Tests inject a verified identity; runtime never reads an override from environment. */
+  authOverride?: LabelActor
+  platformAuthMode?: PlatformAuthMode
+  platformAuthVerifyUrl?: string
+  platformSessionCookieName?: string
+  verifyPlatformAccess?: VerifyPlatformModuleAccess
+}
+
+export async function attachActor(request: AuthenticatedRequest, options: AuthOptions) {
+  if (options.authOverride) { request.actor = options.authOverride; return }
+  const access = await authenticatePassAuthModuleRequest({
+    cookieHeader: request.headers.cookie,
+    moduleKey: 'label',
+    appLabel: 'Label 标签',
+    platformAuthMode: options.platformAuthMode,
+    platformAuthVerifyUrl: options.platformAuthVerifyUrl,
+    platformSessionCookieName: options.platformSessionCookieName,
+    verifyPlatformAccess: options.verifyPlatformAccess,
+    createHttpError: (status, message) => new HttpError(status, message),
+  })
+  request.actor = {
+    authUserId: access.accountId,
+    username: access.username,
+    displayName: access.displayName?.trim() || access.username,
+    isPlatformAdmin: access.isPlatformAdmin === true,
+  }
+}
+
+export function requireActor(request: AuthenticatedRequest) {
+  if (!request.actor) throw new HttpError(401, '请先登录 PassAuth')
+  return request.actor
+}

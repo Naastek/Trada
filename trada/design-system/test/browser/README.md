@@ -36,3 +36,15 @@ last-item reachability, and footer stability while scrolling.
 `?app=folio&baseline=1` removes the new navigation container in the fixture only;
 it must fail desktop bottom alignment, proving the original regression is caught.
 The data is synthetic and in memory; no account or cleanup script is needed.
+
+## HelpTip compatibility
+
+Using the same Vite command, open `http://127.0.0.1:5199/help-tip.html?app=stoka`.
+The `app` parameter accepts every runtime frontend key from the app manifest,
+including `passauth`. Each page loads that app's real stylesheet and renders the
+shared icon and text help triggers with synthetic explanations. Check hover,
+keyboard focus, click/touch, Escape, pointer movement into the bubble, and narrow
+viewport containment. The text button must have a dotted underline and no icon;
+the existing icon button must remain 24 by 24 CSS pixels. This fixture checks
+shared control compatibility, not app authentication or business flows. It uses
+no API, account, database or persisted data; stop Vite to clean up.

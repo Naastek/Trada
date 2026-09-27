@@ -45,6 +45,68 @@ describe('Folio runtime', () => {
     }
     expect(mobileNavigation?.querySelector('[aria-current="page"]')).toHaveClass('mobile-menu__item--active')
   })
+  it('keeps a Folio contact deep link and shows its linked entity and version history', async () => {
+    const entity = { ...record, id: 'entity-1', kind: 'entities', availability: 'available', fields: { 全名: '主体甲', 资料状态: '使用中' } }
+    const contact = { id: 'contact-1', entityId: 'entity-1', name: '张三', phone: '13800000000', status: '使用中', version: 1, createdAt: '2026-09-23T00:00:00Z', updatedAt: '2026-09-23T00:00:00Z' }
+    window.history.replaceState(null, '', '/trada/folio/?view=contacts&record=contact-1#detail')
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json({ ...boot, records: [record, entity] }) : String(url).endsWith('/contacts') ? json({ contacts: [contact] }) : json({ revisions: [{ contact, actorAuthUserId: 'u1', actorDisplayName: '管理员', recordedAt: '2026-09-23T00:00:00Z' }, { contact: { ...contact, version: 0 }, actorAuthUserId: 'internal-only-id', actorDisplayName: null, recordedAt: '2026-09-22T00:00:00Z' }] }))
+    renderFolio()
+    expect(await screen.findByRole('dialog', { name: '联系人' })).toBeInTheDocument()
+    expect(window.location.search).toContain('record=contact-1')
+    expect(within(screen.getByRole('dialog', { name: '联系人' })).getByRole('combobox', { name: '选择所属主体' })).toHaveTextContent('主体甲')
+    fireEvent.click(screen.getByRole('button', { name: '资料版本' }))
+    expect(await screen.findByText(/版本 1 · 张三 · 13800000000 · 主体甲/)).toBeInTheDocument()
+    expect(screen.getByText(/未记录操作人/)).toBeInTheDocument()
+    expect(screen.queryByText(/internal-only-id/)).not.toBeInTheDocument()
+    window.history.replaceState(null, '', '/trada/folio/?view=contacts#detail')
+    fireEvent.popState(window)
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '联系人' })).not.toBeInTheDocument())
+    window.history.replaceState(null, '', '/trada/folio/?view=contacts&record=contact-1#detail')
+    fireEvent.popState(window)
+    expect(await screen.findByRole('dialog', { name: '联系人' })).toBeInTheDocument()
+  })
+  it('keeps contact creation inside the contact workspace and opens a row without a 查看 action', async () => {
+    const entity = { ...record, id: 'entity-1', kind: 'entities', availability: 'available', fields: { 全名: '主体甲', 资料状态: '使用中' } }
+    const contact = { id: 'contact-1', entityId: 'entity-1', name: '张三', phone: '13800000000', status: '使用中', version: 1, createdAt: '', updatedAt: '' }
+    window.history.replaceState(null, '', '/trada/folio/?view=contacts')
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json({ ...boot, records: [record, entity] }) : String(url).endsWith('/contacts') ? json({ contacts: [contact] }) : json({ revisions: [] }))
+    renderFolio()
+    expect(await screen.findByText('张三')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: '新建联系人' })).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: '新建undefined' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '查看' })).not.toBeInTheDocument()
+    fireEvent.keyDown(screen.getByText('张三').closest('tr')!, { key: 'Enter' })
+    expect(await screen.findByRole('dialog', { name: '联系人' })).toBeInTheDocument()
+  })
+  it('asks before leaving an unsaved contact edit from the sidebar', async () => {
+    const entity = { ...record, id: 'entity-1', kind: 'entities', availability: 'available', fields: { 全名: '主体甲', 资料状态: '使用中' } }
+    const contact = { id: 'contact-1', entityId: 'entity-1', name: '张三', phone: '13800000000', status: '使用中', version: 1, createdAt: '', updatedAt: '' }
+    window.history.replaceState(null, '', '/trada/folio/?view=contacts&record=contact-1')
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json({ ...boot, records: [record, entity] }) : String(url).endsWith('/contacts') ? json({ contacts: [contact] }) : json({ revisions: [] }))
+    renderFolio()
+    await screen.findByRole('dialog', { name: '联系人' })
+    fireEvent.change(screen.getByLabelText('姓名'), { target: { value: '李四' } })
+    fireEvent.click(screen.getByRole('button', { name: '往来集团' }))
+    expect(await screen.findByRole('dialog', { name: '放弃未保存修改' })).toBeInTheDocument()
+  })
+  it('requires an explicit impact confirmation before deactivating a contact', async () => {
+    const entity = { ...record, id: 'entity-1', kind: 'entities', availability: 'available', fields: { 全名: '主体甲', 资料状态: '使用中' } }
+    const contact = { id: 'contact-1', entityId: 'entity-1', name: '张三', phone: '13800000000', status: '使用中', version: 1, createdAt: '', updatedAt: '' }
+    window.history.replaceState(null, '', '/trada/folio/?view=contacts&record=contact-1')
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => String(url).includes('/bootstrap') ? json({ ...boot, records: [record, entity] }) : String(url).endsWith('/contacts') ? json({ contacts: [contact] }) : init?.method === 'PUT' ? json({ contact: { ...contact, status: '停用', version: 2 } }) : json({ revisions: [] }))
+    renderFolio()
+    await screen.findByRole('dialog', { name: '联系人' })
+    fireEvent.click(screen.getByRole('combobox', { name: '选择资料状态' }))
+    fireEvent.click(await screen.findByRole('option', { name: '停用' }))
+    fireEvent.click(screen.getByRole('button', { name: '保存资料' }))
+    expect(await screen.findByRole('dialog', { name: '确认停用联系人' })).toHaveTextContent('将不再供 Label 选择')
+    expect(vi.mocked(fetch).mock.calls.some(([url, init]) => String(url).endsWith('/contacts/contact-1') && init?.method === 'PUT')).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: '确认停用' }))
+    await waitFor(() => {
+      const call = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith('/contacts/contact-1') && init?.method === 'PUT')
+      expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({ status: '停用', version: 1, confirmDeactivate: true })
+    })
+  })
   it.each(['failed', 'unconfigured'])('reports saved center data and incomplete %s application sync separately', async (status) => {
     window.history.replaceState(null, '', '/trada/folio/?view=groups&record=group-1')
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => String(url).includes('/bootstrap') ? json(boot) : init?.method === 'PUT' ? json({ record: { ...record, version: 2, fields: { ...record.fields, 集团名称: '已保存集团' } }, projection: { status, errors: status === 'failed' ? 1 : 0, conflicts: 0 } }) : json({ record }))

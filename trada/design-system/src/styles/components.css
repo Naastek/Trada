@@ -708,6 +708,25 @@
   outline: none;
 }
 
+.panel-title-help--text {
+  width: auto;
+  height: auto;
+  min-height: 24px;
+  flex: 0 0 auto;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-decoration-color: var(--color-text-muted);
+  text-underline-offset: 3px;
+}
+
+.panel-title-help--text:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
 
 
 .collapse-title {

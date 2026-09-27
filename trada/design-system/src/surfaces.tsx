@@ -172,7 +172,8 @@ function PanelTitleHelp({ titleHint, title }: { titleHint?: string; title: strin
 }
 
 /** Short, noninteractive explanations share the same anchored layer as other disclosures. */
-export function HelpTip({ content, label }: { content: ReactNode; label: string }) {
+export function HelpTip({ content, label, triggerText }: { content: ReactNode; label: string; triggerText?: string }) {
+  const text = triggerText?.trim()
   const tooltipId = useId()
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const closeTimerRef = useRef<number | null>(null)
@@ -192,11 +193,11 @@ export function HelpTip({ content, label }: { content: ReactNode; label: string 
   return (
     <span className="panel-title-help-wrap" onPointerEnter={() => { clearCloseTimer(); setOpen(true) }} onPointerLeave={schedulePointerLeaveClose}>
       <button aria-controls={open ? tooltipId : undefined} aria-describedby={open ? tooltipId : undefined}
-        aria-expanded={open} aria-label={label} className="panel-title-help" ref={triggerRef} type="button"
+        aria-expanded={open} aria-label={label} className={text ? 'panel-title-help panel-title-help--text' : 'panel-title-help'} ref={triggerRef} type="button"
         onBlur={() => { triggerFocusedRef.current = false; close() }}
         onClick={() => setOpen(true)}
         onFocus={() => { triggerFocusedRef.current = true; clearCloseTimer(); setOpen(true) }}>
-        <Info aria-hidden="true" size={14} />
+        {text || <Info aria-hidden="true" size={14} />}
       </button>
       <FloatingPopover open={open} onClose={close} anchorRef={triggerRef} role="tooltip" label={label} id={tooltipId}
         placement="bottom" width={280} onPointerEnter={clearCloseTimer} onPointerLeave={schedulePointerLeaveClose}>

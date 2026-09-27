@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 const controller = fileURLToPath(new URL('./deploy-frontend-remote.sh', import.meta.url))
 const artifacts = fileURLToPath(new URL('./frontend-release-artifacts.mjs', import.meta.url))
 const planner = fileURLToPath(new URL('./frontend-release-plan.mjs', import.meta.url))
-const frontendApps = ['passauth', 'formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck']
+const frontendApps = ['passauth', 'formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label']
 const runtimeCommit = 'a'.repeat(40)
 
 function sourceInventory(commit, files, nginxHash) {
@@ -98,7 +98,7 @@ cp -a "$source/." "$destination/"
   await executable(path.join(bin, 'npm'), `#!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "$*" >> "$TRADA_TEST_NPM_LOG"
-for app in passauth formdesk stoka seal expenses richer calculator folio buttercheck; do
+for app in passauth formdesk stoka seal expenses richer calculator folio buttercheck label; do
   workspace="$app"
   [[ "$app" != passauth ]] || workspace=platform
   if [[ "$*" == *"./frontend/apps/$workspace"* && "$*" == *build:workspace* ]]; then
@@ -133,6 +133,7 @@ case "$app" in
   calculator) root="$TRADA_TEST_CALCULATOR_ROOT" ;;
   folio) root="$TRADA_TEST_FOLIO_ROOT" ;;
   buttercheck) root="$TRADA_TEST_BUTTERCHECK_ROOT" ;;
+  label) root="$TRADA_TEST_LABEL_ROOT" ;;
   *) exit 93 ;;
 esac
 if [[ -n "${'$'}{TRADA_TEST_BAD_PUBLIC_AFTER:-}" && -e "${'$'}{TRADA_TEST_BAD_PUBLIC_AFTER}" ]]; then
@@ -219,11 +220,13 @@ try_frontend_release
     richer_backup_dir: path.join(root, 'data', 'richer-backups'),
     calculator_data_dir: path.join(root, 'data', 'calculator'),
     folio_data_dir: path.join(root, 'data', 'folio'),
+    label_data_dir: path.join(root, 'data', 'label'),
     formdesk_sqlite_path: path.join(root, 'data', 'formdesk.sqlite'),
     seal_sqlite_path: path.join(root, 'data', 'seal.sqlite'),
     expenses_sqlite_path: path.join(root, 'data', 'expenses.sqlite'),
     calculator_sqlite_path: path.join(root, 'data', 'calculator.sqlite'),
     folio_sqlite_path: path.join(root, 'data', 'folio.sqlite'),
+    label_sqlite_path: path.join(root, 'data', 'label.sqlite'),
     nginx_site: nginxSite,
     passauth_web_root: path.join(root, 'www', 'passauth'),
     trada_selector_root: path.join(root, 'www', 'selector'),
@@ -235,6 +238,7 @@ try_frontend_release
     calculator_web_root: webRoots.calculator,
     folio_web_root: webRoots.folio,
     buttercheck_web_root: webRoots.buttercheck,
+    label_web_root: webRoots.label,
     TRADA_TEST_PASSAUTH_ROOT: webRoots.passauth,
     TRADA_TEST_FORMDESK_ROOT: webRoots.formdesk,
     TRADA_TEST_STOKA_ROOT: webRoots.stoka,
@@ -244,6 +248,7 @@ try_frontend_release
     TRADA_TEST_CALCULATOR_ROOT: webRoots.calculator,
     TRADA_TEST_FOLIO_ROOT: webRoots.folio,
     TRADA_TEST_BUTTERCHECK_ROOT: webRoots.buttercheck,
+    TRADA_TEST_LABEL_ROOT: webRoots.label,
   }
   return { architectureMarker, backendCurrent, badPublicAfter, deployRoot, environment, events, nginxHash, npmLog, previous, releaseRoot, rollbackRoot, root, webRoots }
 }
@@ -510,7 +515,7 @@ test('a multi-App release builds once per selected App, swaps the batch, and wri
   }
 })
 
-test('a shared UI source release rebuilds all nine App surfaces while leaving the independent selector alone', async () => {
+test('a shared UI source release rebuilds all ten App surfaces while leaving the independent selector alone', async () => {
   const fixture = await createFixture({ sharedUi: true })
   try {
     const result = runFixture(fixture)

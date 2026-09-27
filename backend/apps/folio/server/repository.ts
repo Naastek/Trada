@@ -8,6 +8,9 @@ export type SyncStatus = 'pending' | 'synced' | 'conflict' | 'error' | 'missing'
 export type Availability = 'available' | 'archived'
 export type SyncRunStatus = 'queued' | 'running' | 'succeeded' | 'failed'
 export interface FolioRecord { id: string; kind: RecordKind; code: string | null; fields: CatalogFields; version: number; createdAt: string; updatedAt: string; syncStatus: SyncStatus; availability: Availability; readonlyFields: string[] }
+export interface FolioContact { id: string; entityId: string; name: string; phone: string; status: '使用中' | '停用'; version: number; createdAt: string; updatedAt: string }
+export interface ContactRevision { contact: FolioContact; actorAuthUserId: string; actorDisplayName: string | null; recordedAt: string }
+export interface ContactInput { entityId: string; name: string; phone: string; status: '使用中' | '停用'; actorAuthUserId: string; actorDisplayName: string | null; confirmDeactivate?: boolean }
 export interface SyncRecord extends FolioRecord { externalId: string | null }
 export interface SyncBaseline { recordId: string; externalId: string | null; version: number; fields: CatalogFields; updatedAt: string }
 export interface SourceMapping { kind: RecordKind; sourceSystem: string; sourceTable: string; sourceRecordId: string; recordId: string; externalId: string | null; createdAt: string }
@@ -60,6 +63,12 @@ export interface ExternalDeletionEvidence {
 }
 export interface Repository {
   close(): void
+  listContacts(): FolioContact[]
+  listContactReferences(entityId: string): Array<{ id: string; name: string }>
+  getContact(id: string): FolioContact
+  listContactRevisions(id: string): ContactRevision[]
+  createContact(input: ContactInput): FolioContact
+  updateContact(id: string, expectedVersion: number, input: ContactInput): FolioContact
   listRecords(): FolioRecord[]
   getRecord(kind: RecordKind, id: string): FolioRecord
   getSyncRecord(kind: RecordKind, id: string): SyncRecord
@@ -120,6 +129,14 @@ type DbRow = Record<string, unknown>
 const now = () => new Date().toISOString()
 const json = (value: unknown) => JSON.stringify(value)
 function parseFields(value: unknown): CatalogFields { return JSON.parse(String(value)) as CatalogFields }
+function parseContact(row: DbRow): FolioContact { return { id: String(row.id), entityId: String(row.entity_id), name: String(row.name), phone: String(row.phone), status: String(row.status) as FolioContact['status'], version: Number(row.version), createdAt: String(row.created_at), updatedAt: String(row.updated_at) } }
+function validateContact(input: ContactInput) {
+  if (typeof input.entityId !== 'string' || !input.entityId.trim()) throw new HttpError(400, '所属主体为必填项')
+  if (typeof input.name !== 'string' || !input.name.trim() || input.name.trim().length > 200) throw new HttpError(400, '联系人姓名无效')
+  if (typeof input.phone !== 'string' || !/^\+?[0-9][0-9\s-]{5,29}$/.test(input.phone.trim())) throw new HttpError(400, '联系电话无效')
+  if (input.status !== '使用中' && input.status !== '停用') throw new HttpError(400, '资料状态无效')
+  return { entityId: input.entityId.trim(), name: input.name.trim(), phone: input.phone.trim(), status: input.status }
+}
 function assertVersion(value: number | undefined) { if (value !== undefined && (!Number.isInteger(value) || value < 1)) throw new HttpError(400, 'version 无效') }
 function cleanOptionalCode(value: string | null | undefined) { if (value === undefined || value === null) return null; if (typeof value !== 'string' || !value.trim() || value.trim().length > 100) throw new HttpError(400, '编号无效'); return value.trim() }
 function parseRecord(row: DbRow): SyncRecord { return { id: String(row.id), kind: String(row.kind) as RecordKind, code: row.code === null ? null : String(row.code), externalId: row.external_id === null ? null : String(row.external_id), fields: parseFields(row.fields_json), version: Number(row.version), createdAt: String(row.created_at), updatedAt: String(row.updated_at), syncStatus: String(row.sync_status) as SyncStatus, availability: row.availability === 'archived' ? 'archived' : 'available', readonlyFields: [] } }
@@ -150,6 +167,9 @@ export function createRepository(sqlitePath: string): Repository {
   db.exec(`
     pragma journal_mode = WAL; pragma foreign_keys = on;
     create table if not exists folio_records (id text primary key, kind text not null check(kind in ('groups','entities','memberships','products','skus','locations')), code text, external_id text unique, fields_json text not null, version integer not null check(version > 0), sync_status text not null check(sync_status in ('pending','synced','conflict','error','missing','uncertain')), availability text not null default 'available' check(availability in ('available','archived')), sync_error text, created_at text not null, updated_at text not null);
+    create table if not exists folio_contacts (id text primary key, entity_id text not null references folio_records(id), name text not null, phone text not null, status text not null check(status in ('使用中','停用')), version integer not null check(version > 0), created_at text not null, updated_at text not null);
+    create index if not exists idx_folio_contacts_entity on folio_contacts(entity_id, status);
+    create table if not exists folio_contact_revisions (contact_id text not null references folio_contacts(id), version integer not null check(version > 0), snapshot_json text not null, actor_auth_user_id text not null, actor_display_name text, recorded_at text not null, primary key(contact_id,version));
     create unique index if not exists idx_folio_records_kind_code on folio_records(kind, code) where code is not null;
     create index if not exists idx_folio_records_kind_updated on folio_records(kind, updated_at desc, id desc);
     create table if not exists folio_source_mappings (source_system text not null, source_table text not null, source_record_id text not null, record_id text not null references folio_records(id), kind text not null, external_id text, created_at text not null, primary key(source_system, source_table, source_record_id, kind));
@@ -340,6 +360,16 @@ export function createRepository(sqlitePath: string): Repository {
     taskEvent(id, 'created', { authUserId: 'system:folio', displayName: null }); return id
   }
   const requireRecord = (kind: RecordKind, id: string): DbRow => { const row = db.prepare(selectRecord).get(id, kind) as DbRow | undefined; if (!row) throw new HttpError(404, '资料不存在'); return row }
+  const requireContact = (id: string) => { const row = db.prepare('select * from folio_contacts where id=?').get(id) as DbRow | undefined; if (!row) throw new HttpError(404, '联系人不存在'); return row }
+  const listContactReferences = (entityId: string) => (db.prepare('select id,name from folio_contacts where entity_id=? order by id').all(entityId) as DbRow[]).map((row) => ({ id: String(row.id), name: String(row.name) }))
+  const requireContactEntity = (entityId: string, priorEntityId?: string) => {
+    const row = db.prepare("select * from folio_records where id=? and kind='entities'").get(entityId) as DbRow | undefined
+    if (!row) throw new HttpError(400, '所属主体不存在')
+    const entity = parseRecord(row)
+    if (entity.availability === 'archived' || entity.fields['资料状态'] !== '使用中') {
+      if (entityId !== priorEntityId) throw new HttpError(409, '所属主体已不可用')
+    }
+  }
   const skuPackagingFields = ['包装单位', '每包装净含量', '计量单位', '每包装净重', '净重单位'] as const
   const skuPackagingFieldSet = new Set<string>(skuPackagingFields)
   const stokaLockedSkuFields = skuPackagingFields
@@ -401,6 +431,12 @@ export function createRepository(sqlitePath: string): Repository {
     })
   }
   return {
+    listContacts() { return (db.prepare('select * from folio_contacts order by updated_at desc,id desc').all() as DbRow[]).map(parseContact) },
+    listContactReferences,
+    getContact(id) { return parseContact(requireContact(id)) },
+    listContactRevisions(id) { requireContact(id); return (db.prepare('select * from folio_contact_revisions where contact_id=? order by version desc').all(id) as DbRow[]).map((row) => ({ contact: JSON.parse(String(row.snapshot_json)) as FolioContact, actorAuthUserId: String(row.actor_auth_user_id), actorDisplayName: row.actor_display_name === null ? null : String(row.actor_display_name), recordedAt: String(row.recorded_at) })) },
+    createContact(input) { const fields = validateContact(input); return transactional(() => { requireContactEntity(fields.entityId); const id = randomUUID(); const timestamp = now(); db.prepare('insert into folio_contacts(id,entity_id,name,phone,status,version,created_at,updated_at) values(?,?,?,?,?,1,?,?)').run(id, fields.entityId, fields.name, fields.phone, fields.status, timestamp, timestamp); const contact = parseContact(requireContact(id)); db.prepare('insert into folio_contact_revisions(contact_id,version,snapshot_json,actor_auth_user_id,actor_display_name,recorded_at) values(?,?,?,?,?,?)').run(id, 1, json(contact), input.actorAuthUserId, input.actorDisplayName, timestamp); audit(input.actorAuthUserId, 'create_contact', id, { entityId: fields.entityId }); return contact }) },
+    updateContact(id, expectedVersion, input) { assertVersion(expectedVersion); const fields = validateContact(input); return transactional(() => { const current = parseContact(requireContact(id)); if (current.version !== expectedVersion) throw new HttpError(409, '联系人已变化，请刷新后重试'); requireContactEntity(fields.entityId, current.entityId); if (current.status === '使用中' && fields.status === '停用' && input.confirmDeactivate !== true) throw new HttpError(409, '停用联系人前必须确认影响'); if (fields.entityId === current.entityId && fields.name === current.name && fields.phone === current.phone && fields.status === current.status) return current; const timestamp = now(); const result = db.prepare('update folio_contacts set entity_id=?,name=?,phone=?,status=?,version=version+1,updated_at=? where id=? and version=?').run(fields.entityId, fields.name, fields.phone, fields.status, timestamp, id, expectedVersion); if (result.changes !== 1) throw new HttpError(409, '联系人已变化，请刷新后重试'); const contact = parseContact(requireContact(id)); db.prepare('insert into folio_contact_revisions(contact_id,version,snapshot_json,actor_auth_user_id,actor_display_name,recorded_at) values(?,?,?,?,?,?)').run(id, contact.version, json(contact), input.actorAuthUserId, input.actorDisplayName, timestamp); audit(input.actorAuthUserId, 'update_contact', id, { entityId: fields.entityId, version: contact.version, deactivated: current.status === '使用中' && fields.status === '停用' }); return contact }) },
     close: () => db.close(),
     listRecords: () => (db.prepare('select * from folio_records order by kind, updated_at desc, id desc').all() as DbRow[]).map(presentRecord),
     getRecord: (kind, id) => presentRecord(requireRecord(kind, id)),
@@ -473,7 +509,7 @@ export function createRepository(sqlitePath: string): Repository {
     },
     findRecordByExternalId: (kind, externalId) => { const row = db.prepare('select * from folio_records where kind=? and external_id=?').get(kind, externalId) as DbRow | undefined; return row ? parseRecord(row) : null },
     createRecord(input) { if (input.kind === 'skus') input = { ...input, fields: normalizeFields('skus', input.fields) }; return transactional(() => { const timestamp = now(); const id = randomUUID(); const code = cleanOptionalCode(input.code); ensureRelations(input.kind, input.fields); assertAttachments(input.actorAuthUserId, input.fields); db.prepare("insert into folio_records(id,kind,code,external_id,fields_json,version,sync_status,availability,created_at,updated_at) values(?,?,?,?,?,?,?,?,?,?)").run(id, input.kind, code, null, json(input.fields), 1, 'pending', 'available', timestamp, timestamp); revision(id, 1, input.fields, null, 'local-create', input.actorAuthUserId); history({ recordId: id, kind: input.kind, version: 1, action: 'created', origin: 'folio', actorAuthUserId: input.actorAuthUserId, actorDisplayName: input.actorDisplayName ?? null, beforeFields: {}, afterFields: input.fields, evidence: 'local', exact: true, detectedAt: timestamp, occurredAt: timestamp }); audit(input.actorAuthUserId, 'create_record', id, { kind: input.kind }); return presentRecord(requireRecord(input.kind, id)) }) },
-    updateRecord(input) { if (input.kind === 'skus') input = { ...input, fields: normalizeFields('skus', input.fields) }; assertVersion(input.expectedVersion); return transactional(() => { const existing = requireRecord(input.kind, input.id); const old = parseRecord(existing); if (old.version !== input.expectedVersion) throw new HttpError(409, '资料已被其他操作更新，请刷新后重试'); if (old.syncStatus === 'uncertain') throw new HttpError(409, '同步结果待核对，暂不能修改资料'); if (activeDeletion(old.id)?.status === 'restoring') throw new HttpError(409, '资料正在恢复，暂不能修改'); assertBoundSkuFactsUnchanged(old, input.fields); ensureRelations(input.kind, input.fields, old.fields); assertAttachments(input.actorAuthUserId, input.fields, old.fields); const references = deactivationNeedsConfirmation(old.fields, input.fields) ? listReferences(input.id) : []; if (references.length && !input.confirmDeactivate) throw new HttpError(409, '停用前必须确认引用影响'); if (json(old.fields) === json(input.fields)) return presentRecord(existing); const timestamp = now(); const result = db.prepare('update folio_records set fields_json=?, version=version+1, sync_status=?, sync_error=null, updated_at=? where id=? and kind=? and version=?').run(json(input.fields), 'pending', timestamp, input.id, input.kind, input.expectedVersion); if (result.changes !== 1) throw new HttpError(409, '资料已被其他操作更新，请刷新后重试'); revision(input.id, old.version + 1, input.fields, old.externalId, 'local-update', input.actorAuthUserId); const fields = changedFields(old.fields, input.fields); history({ recordId: old.id, kind: old.kind, externalId: old.externalId, version: old.version + 1, action: input.history?.action ?? 'updated', origin: input.history?.origin ?? 'folio', app: input.history?.app, actorAuthUserId: input.actorAuthUserId, actorDisplayName: input.actorDisplayName ?? null, beforeFields: fields.before, afterFields: fields.after, evidence: input.history?.evidence ?? 'local', exact: true, note: input.history?.note, detectedAt: timestamp, occurredAt: timestamp }); audit(input.actorAuthUserId, 'update_record', input.id, { kind: input.kind, deactivated: deactivationNeedsConfirmation(old.fields, input.fields), referenceCount: references.length }); return presentRecord(requireRecord(input.kind, input.id)) }) },
+    updateRecord(input) { if (input.kind === 'skus') input = { ...input, fields: normalizeFields('skus', input.fields) }; assertVersion(input.expectedVersion); return transactional(() => { const existing = requireRecord(input.kind, input.id); const old = parseRecord(existing); if (old.version !== input.expectedVersion) throw new HttpError(409, '资料已被其他操作更新，请刷新后重试'); if (old.syncStatus === 'uncertain') throw new HttpError(409, '同步结果待核对，暂不能修改资料'); if (activeDeletion(old.id)?.status === 'restoring') throw new HttpError(409, '资料正在恢复，暂不能修改'); assertBoundSkuFactsUnchanged(old, input.fields); ensureRelations(input.kind, input.fields, old.fields); assertAttachments(input.actorAuthUserId, input.fields, old.fields); const references = deactivationNeedsConfirmation(old.fields, input.fields) ? listReferences(input.id) : []; const contactReferences = input.kind === 'entities' && deactivationNeedsConfirmation(old.fields, input.fields) ? listContactReferences(input.id) : []; if ((references.length || contactReferences.length) && !input.confirmDeactivate) throw new HttpError(409, '停用前必须确认引用影响'); if (json(old.fields) === json(input.fields)) return presentRecord(existing); const timestamp = now(); const result = db.prepare('update folio_records set fields_json=?, version=version+1, sync_status=?, sync_error=null, updated_at=? where id=? and kind=? and version=?').run(json(input.fields), 'pending', timestamp, input.id, input.kind, input.expectedVersion); if (result.changes !== 1) throw new HttpError(409, '资料已被其他操作更新，请刷新后重试'); revision(input.id, old.version + 1, input.fields, old.externalId, 'local-update', input.actorAuthUserId); const fields = changedFields(old.fields, input.fields); history({ recordId: old.id, kind: old.kind, externalId: old.externalId, version: old.version + 1, action: input.history?.action ?? 'updated', origin: input.history?.origin ?? 'folio', app: input.history?.app, actorAuthUserId: input.actorAuthUserId, actorDisplayName: input.actorDisplayName ?? null, beforeFields: fields.before, afterFields: fields.after, evidence: input.history?.evidence ?? 'local', exact: true, note: input.history?.note, detectedAt: timestamp, occurredAt: timestamp }); audit(input.actorAuthUserId, 'update_record', input.id, { kind: input.kind, deactivated: deactivationNeedsConfirmation(old.fields, input.fields), referenceCount: references.length + contactReferences.length }); return presentRecord(requireRecord(input.kind, input.id)) }) },
     recordExternalChangeEvidence(input) {
       if (!input.externalId || !input.eventId || !Number.isSafeInteger(input.actionIndex) || input.actionIndex < 0) throw new HttpError(400, '飞书变更证据无效')
       const local = this.findRecordByExternalId(input.kind, input.externalId)

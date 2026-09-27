@@ -14,6 +14,7 @@ const APP_WORKSPACES = Object.freeze({
   richer: 'backend/apps/richer',
   calculator: 'backend/apps/calculator',
   folio: 'backend/apps/folio',
+  label: 'backend/apps/label',
   buttercheck: 'backend/apps/buttercheck',
 })
 

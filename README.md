@@ -1,6 +1,6 @@
 # Trada
 
-Trada 是 FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio 、为了黄油！（Buttercheck）和 PassAuth 共享 platform/auth host 的统一工作区。Richer（管理会计）是独立的管理会计前后端应用；Calculator 是按用户隔离保存的盈利测算工具。仓库是 npm workspaces monorepo，要求 Node.js `>=22.16.0`。Fapiao 已退役，其源码、授权、路由和部署单元已从当前系统移除。
+Trada 是 FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、为了黄油！（Buttercheck）、Label 和 PassAuth 共享 platform/auth host 的统一工作区。Richer（管理会计）是独立的管理会计前后端应用；Calculator 是按用户隔离保存的盈利测算工具。仓库是 npm workspaces monorepo，要求 Node.js `>=22.16.0`。Fapiao 已退役，其源码、授权、路由和部署单元已从当前系统移除。
 
 ## 应用组成
 
@@ -11,6 +11,7 @@ Trada 是 FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio 、�
 - `frontend/apps/richer/`、`backend/apps/richer/`：Richer 管理会计 App。独立拥有业务中心、采购与销售条款、执行、运费、结算、利润投影、PostgreSQL、文件、权限、审计和备份，并通过统一软件切换器进入。
 - `frontend/apps/calculator/`、`backend/apps/calculator/`：Calculator 盈利测算 App。按明确计价单位计算采购、销售、采购预付款资金成本、销售回款资金成本、运费、仓储费和其他成本，并用独立 SQLite 按 PassAuth 用户保存命名记录。
 - `frontend/apps/folio/`、`backend/apps/folio/`：Folio 资料中心。独立保存客户集团、主体、关系、产品、规格与地点，通过稳定来源身份向业务应用投影共同字段，并与飞书多维表格同步；普通资料编辑不需要审批。
+- `frontend/apps/label/`、`backend/apps/label/`：Label 食品样品标签工具。模板按 PassAuth 用户隔离保存，主体和联系人仅从 Folio 读取，支持 A4 标签编辑与打印。
 - `frontend/apps/platform/`、`backend/apps/platform/`：PassAuth 共享登录、会话加载、模块切换和账号中心壳层。
 - `trada/foundation/shared/`：App manifest、模块授权模型、运行时端口拓扑、浏览器导航与传输等跨应用安全共享代码。
 - `trada/foundation/contracts/`：跨包稳定的纯 TypeScript 请求/响应 DTO 与 schema。
@@ -117,7 +118,16 @@ npm run dev:calculator
 - 前端：http://127.0.0.1:5181
 - 后端：http://127.0.0.1:8796
 
-`frontend/apps/platform/static/` 保留线上 `/trada/` 应用切换器；它会检查 PassAuth 会话，已登录时展示 FormDesk、Stoka、Seal、Expenses、Richer、Calculator 和 PassAuth 入口，未登录时进入统一登录页。普通账号的所有 App 都通过 PassAuth `module_grants` 显式开通；新普通账号和新接入 App 默认不开通，由平台管理员逐账号勾选。平台管理员始终可访问全部 App，并在每个 App 内按管理员生效，不受单个 App grant、模块本地普通角色或权限覆盖影响。Expenses 和 Calculator 不创建模块本地 profile，角色直接由 PassAuth 派生；Richer 的业务角色和启停状态由 Richer 本地 profile 管理。普通用户实际进入时仍需持有有效会话和对应 App grant；使用一次性重置密码登录时，PassAuth 必须先显示强制修改密码页面，并在修改完成、重新登录前阻止访问全部现有和未来 Trada 软件。PassAuth 登录、账号中心和模块授权管理分别位于 `frontend/apps/platform/src/` 与 `backend/apps/platform/server/`。
+运行 Label：
+
+```bash
+npm run dev:label
+```
+
+- 前端：http://127.0.0.1:5184/trada/label/
+- 后端：http://127.0.0.1:8799/api/health
+
+`frontend/apps/platform/static/` 保留 `/trada/` 应用切换器；它会检查 PassAuth 会话，已登录时展示 FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、Buttercheck、Label 和 PassAuth 入口，未登录时进入统一登录页。普通账号的所有 App 都通过 PassAuth `module_grants` 显式开通；新普通账号和新接入 App 默认不开通，由平台管理员逐账号勾选。平台管理员始终可访问全部 App，并在每个 App 内按管理员生效，不受单个 App grant、模块本地普通角色或权限覆盖影响。Expenses、Calculator、Buttercheck 和 Label 不创建模块本地 profile，角色直接由 PassAuth 派生；Richer 的业务角色和启停状态由 Richer 本地 profile 管理。普通用户实际进入时仍需持有有效会话和对应 App grant；使用一次性重置密码登录时，PassAuth 必须先显示强制修改密码页面，并在修改完成、重新登录前阻止访问全部现有和未来 Trada 软件。PassAuth 登录、账号中心和模块授权管理分别位于 `frontend/apps/platform/src/` 与 `backend/apps/platform/server/`。
 
 ## 常用命令
 
@@ -138,7 +148,7 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)"
 
 提交、push 和生产部署是独立动作：commit 不会触发或授权生产部署。只有在获得明确生产授权后，才使用上述唯一正式部署命令；它要求确认值与完整当前 `HEAD` 完全一致，并在读取私有环境或发起网络操作前拒绝不匹配的版本。部署会归档确认提交、校验 launcher/controller 字节并在传输前重查 `HEAD`，使发布版本可复现、可审计；既有备份、锁、回滚和健康检查仍会执行。
 
-生产入口先判定发布范围，再按风险确定验证强度，两者互不替代。manifest 中的 9 个运行前端（含 PassAuth 与 Folio）可按前端范围发布；7 个业务后端可与实际变化的前端组成同一 `app` 计划，PassAuth 后端不在此范围。共享 UI 同时更新 8 个前端并保留实际变化的业务后端。基线、配置、共享运行时、PassAuth 后端、迁移/seed、schema 指纹或未知路径无法证明安全时，计划输出 `blocked`，由维护者复核后显式选择 `--full`；不会自动扩大为完整发布。`--app expenses` 只限制范围，不能忽略其它差异；`--tools-only` 只更新已验证的发布工具状态，不触及业务数据库、静态资源或服务，工具与业务混合时须先以同一 SHA 显式完成工具发布，再进行业务发布。首次建立运行基线和任何迁移仍需专门发布计划。范围、版本追溯、回滚和本地验证见 [按范围发布](trada/docs/ops/scoped-release.md)。
+生产入口先判定发布范围，再按风险确定验证强度，两者互不替代。manifest 中的 10 个运行前端（含 PassAuth、Folio、Buttercheck 与 Label）可按前端范围发布；9 个业务后端可与实际变化的前端组成同一 `app` 计划，PassAuth 后端不在此范围。共享 UI 同时更新全部 10 个前端并保留实际变化的业务后端。基线、配置、共享运行时、PassAuth 后端、迁移/seed、schema 指纹或未知路径无法证明安全时，计划输出 `blocked`，由维护者复核后显式选择 `--full`；不会自动扩大为完整发布。`--app expenses` 只限制范围，不能忽略其它差异；`--tools-only` 只更新已验证的发布工具状态，不触及业务数据库、静态资源或服务，工具与业务混合时须先以同一 SHA 显式完成工具发布，再进行业务发布。首次建立运行基线和任何迁移仍需专门发布计划。范围、版本追溯、回滚和本地验证见 [按范围发布](trada/docs/ops/scoped-release.md)。
 
 仓库包含 `.github/workflows/verify.yml`：PR 中以最小权限按精确 PR base 执行 `verify:affected`，从不部署生产。该工作流只有推送到 GitHub 后才会运行；还需在 GitHub 配置分支保护，才会成为强制合并门禁。
 
@@ -163,7 +173,7 @@ npm run db:seed
 
 ## 边界规则
 
-FormDesk、Stoka、Seal、Expenses、Richer 和 Calculator 的业务数据必须隔离。客户、产品、仓库、单据、库存、发运、操作日志、签章、用印记录、合同文件、印章库、签名库、归档 PDF、发票、采销业务、执行、结算、利润、保存的测算、审计记录、备份和应用内权限都属于各自应用，不能混进共享 platform 或 `trada/foundation/shared/`。
+FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、Buttercheck 和 Label 的业务数据必须隔离。客户、产品、仓库、单据、库存、发运、操作日志、签章、用印记录、合同文件、印章库、签名库、归档 PDF、发票、采销业务、执行、结算、利润、保存的测算、Folio 资料、Label 模板、审计记录、备份和应用内权限都属于各自应用，不能混进共享 platform 或 `trada/foundation/shared/`。
 
 共享 platform/auth 只能持久化账号用户名、显示名、密码哈希、账号状态、平台管理员标记、模块访问授权和登录会话状态。账号创建、显示名、账号类型、账号状态、密码修改或重置统一在 PassAuth 完成。PassAuth 可以作为管理员统一入口调用 FormDesk/Stoka/Seal 的内部管理 API 来查询和初始化模块 profile；FormDesk/Stoka 的业务权限转发仍由各自应用存储、校验和审计，Seal 的用印权限、资产、归档和搜索也只属于 Seal。
 

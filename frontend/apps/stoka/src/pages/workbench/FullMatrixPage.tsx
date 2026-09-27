@@ -1212,11 +1212,10 @@ export function FullMatrixPage({
                       />
                     </div>) : null}
             {matrix.progressMonth && matrix.monthElapsedPct !== undefined ? <div className="full-matrix-time-progress">
-              <span>{Number(matrix.progressMonth.slice(5))}月已过 {matrix.monthElapsedPct}%</span>
+              <HelpTip triggerText={`${Number(matrix.progressMonth.slice(5))}月已过 ${matrix.monthElapsedPct}%`} label={`${Number(matrix.progressMonth.slice(5))}月已过 ${matrix.monthElapsedPct}%：时间与计划进度说明`} content="时间进度按北京时间计算，含今天；订单进度比较该列完整日期内的有效计划份额与已登记订单，含未来出货订单，不代表实际提货。未下单不是计划偏高的判断；卡片内计划余量另按剩余量重分配。" />
               <div role="progressbar" aria-label={`${Number(matrix.progressMonth.slice(5))}月时间进度`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={matrix.monthElapsedPct} className="full-matrix-progress-track">
                 <span style={{ width: `${matrix.monthElapsedPct}%` }} />
               </div>
-              <HelpTip label="时间与计划进度说明" content="时间进度按北京时间计算，含今天；订单进度比较该列完整日期内的有效计划份额与已登记订单，含未来出货订单，不代表实际提货。未下单不是计划偏高的判断；卡片内计划余量另按剩余量重分配。" />
             </div> : null}
             <div className="full-matrix-mobile-caption">
               <strong>期末余量（吨）</strong>

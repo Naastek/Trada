@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { HttpError } from './httpError.js'
@@ -15,6 +16,24 @@ describe('Folio SQLite repository', () => {
   it('persists independently after reopening the SQLite file', () => {
     const created = repository.createRecord({ kind: 'groups', fields: group(), actorAuthUserId: 'admin' }); repository.close(); repository = createRepository(database)
     expect(repository.getRecord('groups', created.id)).toMatchObject({ id: created.id, fields: group(), syncStatus: 'pending' })
+  })
+  it('adds contact tables to an existing v3 database without rewriting records or contact revisions on restart', () => {
+    const fields = { 全名: '既有主体', 简称: null, 主体用途: ['我方主体'], 所属集团: [], 税号: null, 登记地址: null, 营业执照: [], 其他资质: [], 资料状态: '使用中' }
+    const entity = repository.createRecord({ kind: 'entities', fields, actorAuthUserId: 'admin' })
+    repository.close()
+    const beforeContactMigration = new DatabaseSync(database)
+    beforeContactMigration.exec('drop table folio_contact_revisions; drop table folio_contacts;')
+    beforeContactMigration.close()
+
+    repository = createRepository(database)
+    expect(repository.getRecord('entities', entity.id)).toEqual(entity)
+    const contact = repository.createContact({ entityId: entity.id, name: '既有联系人', phone: '13800000000', status: '使用中', actorAuthUserId: 'editor', actorDisplayName: '编辑者' })
+    repository.close()
+
+    repository = createRepository(database)
+    expect(repository.getRecord('entities', entity.id)).toEqual(entity)
+    expect(repository.getContact(contact.id)).toEqual(contact)
+    expect(repository.listContactRevisions(contact.id)).toEqual([expect.objectContaining({ contact, actorAuthUserId: 'editor', actorDisplayName: '编辑者' })])
   })
   it('rejects concurrent optimistic writes and source remapping', () => {
     const created = repository.createRecord({ kind: 'groups', fields: group(), actorAuthUserId: 'admin' })

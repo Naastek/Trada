@@ -41,6 +41,12 @@ describe('PassAuth module-access request seam', () => {
     expect(verifyPlatformAccess).toHaveBeenCalledWith({ moduleKey: 'buttercheck', sessionToken: 'butter-session', debugToken: undefined })
   })
 
+  it('forwards Label through the same authenticated module boundary', async () => {
+    const verifyPlatformAccess = vi.fn(async () => ({ accountId: 'auth-label', username: 'operator', displayName: '标签操作员', isPlatformAdmin: false, moduleKey: 'label' as const }))
+    await authenticatePassAuthModuleRequest({ cookieHeader: 'passauth_session=label-session', moduleKey: 'label', appLabel: 'Label 标签', platformAuthMode: 'required', verifyPlatformAccess, createHttpError: (status, message) => new HttpError(status, message) })
+    expect(verifyPlatformAccess).toHaveBeenCalledWith({ moduleKey: 'label', sessionToken: 'label-session', debugToken: undefined })
+  })
+
   it('fails closed before calling the verifier when PassAuth required mode or session is absent', async () => {
     const verifyPlatformAccess = vi.fn()
     const createHttpError = (status: number, message: string) => new HttpError(status, message)

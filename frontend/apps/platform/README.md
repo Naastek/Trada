@@ -6,7 +6,7 @@ Platform/PassAuth 只能持久化共享账号用户名、显示名、密码哈�
 
 平台管理员标记同时是全局管理员身份：平台管理员可进入全部 App，并在业务应用内按管理员生效，账号停用、改密和会话门禁仍有效。Calculator 的记录归属仍只限本人。普通账号按 App grant 和各模块自己的业务权限控制。
 
-管理员通过「用户与权限」统一管理账号、App 开通、FormDesk/Stoka/Seal/Richer 业务角色与权限。Seal、Stoka 和 Richer 的本地启停状态也在对应 App 卡片中维护；这些数据通过内部 API 交给各自应用保存与审计。Expenses、Calculator、Folio 和为了黄油！不提供独立业务角色配置。
+管理员通过「用户与权限」统一管理账号、App 开通、FormDesk/Stoka/Seal/Richer 业务角色与权限。Seal、Stoka 和 Richer 的本地启停状态也在对应 App 卡片中维护；这些数据通过内部 API 交给各自应用保存与审计。Expenses、Calculator、Folio、为了黄油！和 Label 不提供独立业务角色配置。Label 模板仅本人可读写，平台管理员也不例外。
 
 账号详情列出已保存角色、进入条件和数据范围；角色与功能勾选的变更显示「待保存」。保存一个 App 不清空其它 App 的草稿；回读失败保留草稿并提供重新读取入口。恢复角色默认只修改草稿，仍需确认保存。账户类型或账号状态与业务权限同时修改时，先逐 App 保存业务权限，再调整共享账号。URL 的 `account` 参数保持选中的账号，刷新可继续核对。
 

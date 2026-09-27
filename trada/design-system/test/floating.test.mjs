@@ -8,7 +8,7 @@ import { tsImport } from 'tsx/esm/api'
 
 const { FloatingInteractionScope, FloatingPopover } = await tsImport('../src/floating.tsx', import.meta.url)
 const { SyncStatusReadout } = await tsImport('../src/syncStatus.tsx', import.meta.url)
-const { Modal } = await tsImport('../src/surfaces.tsx', import.meta.url)
+const { HelpTip, Modal } = await tsImport('../src/surfaces.tsx', import.meta.url)
 let dom, root, anchor, closeCount, reducedMotion
 const h = React.createElement
 beforeEach(() => {
@@ -37,6 +37,46 @@ async function render(props = {}) {
 async function key(keyName, target = document) {
   await act(async () => target.dispatchEvent(new window.KeyboardEvent('keydown', { key: keyName, bubbles: true, cancelable: true })))
 }
+
+for (const triggerText of [undefined, 'Monthly progress']) {
+  test(`HelpTip ${triggerText ? 'text' : 'icon'} trigger supports pointer, keyboard and click disclosure`, async () => {
+    await act(async () => root.render(h(HelpTip, { label: 'Monthly progress explanation', triggerText, content: 'Caller-owned explanation' })))
+    const button = document.querySelector('.panel-title-help')
+    assert.equal(button.tagName, 'BUTTON')
+    assert.equal(button.type, 'button')
+    assert.equal(button.textContent, triggerText ?? '')
+    assert.equal(Boolean(button.querySelector('svg')), !triggerText)
+    assert.equal(button.getAttribute('aria-expanded'), 'false')
+    assert.equal(button.hasAttribute('aria-describedby'), false)
+
+    await act(async () => button.dispatchEvent(new window.Event('pointerover', { bubbles: true })))
+    let tooltip = document.querySelector('[role="tooltip"]')
+    assert.equal(tooltip.textContent, 'Caller-owned explanation')
+    assert.equal(button.getAttribute('aria-describedby'), tooltip.id)
+    assert.equal(document.getElementById('root').contains(tooltip), false)
+    await key('Escape')
+    assert.equal(button.getAttribute('aria-expanded'), 'false')
+
+    await act(async () => button.focus())
+    assert.equal(button.getAttribute('aria-expanded'), 'true')
+    assert.equal(document.activeElement, button)
+    await key('Escape')
+    assert.equal(button.getAttribute('aria-expanded'), 'false')
+    assert.equal(document.activeElement, button)
+
+    await act(async () => button.click())
+    assert.equal(button.getAttribute('aria-expanded'), 'true')
+    await act(async () => document.getElementById('outside').focus())
+    assert.equal(button.getAttribute('aria-expanded'), 'false')
+  })
+}
+
+test('blank HelpTip trigger text retains the discoverable icon', async () => {
+  await act(async () => root.render(h(HelpTip, { label: 'Explanation', triggerText: '  ', content: 'Details' })))
+  const button = document.querySelector('.panel-title-help')
+  assert.ok(button.querySelector('svg'))
+  assert.equal(button.classList.contains('panel-title-help--text'), false)
+})
 
 test('first visible placement flips at the bottom edge and uses untransformed dimensions', async () => {
   await render()

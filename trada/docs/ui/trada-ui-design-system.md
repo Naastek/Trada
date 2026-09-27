@@ -1,6 +1,6 @@
 # Trada UI 设计规范与新软件接入规范
 
-本文档约束 Trada 平台下已有 UI 软件和未来新增软件。当前适用范围包括 PassAuth、FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、为了黄油！（Buttercheck），以及未来平行于 `frontend/apps/*` 和 `backend/apps/*` 的新应用。
+本文档约束 Trada 平台下已有 UI 软件和未来新增软件。当前适用范围包括 PassAuth、FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、为了黄油！（Buttercheck）、Label，以及未来平行于 `frontend/apps/*` 和 `backend/apps/*` 的新应用。
 
 > **规范状态：Current / Normative。** 本文是 Trada UI 的唯一规则来源。`trada/design-system/README.md` 说明共享包公开接口，`docs/checklists/` 负责执行检查；`UI_UNIFICATION_STRATEGY.md`、审计报告、执行台账和 release handoff 只保留历史决策与证据。规则变更必须先更新本文与实现/护栏，再同步 checklist，不能只改历史报告。
 
@@ -25,7 +25,7 @@ PassAuth 是统一账号和权限入口。
 
 - 账号用户名、显示名、账号状态、账户类型。
 - 新增账号入口；初始密码由 PassAuth 服务端随机生成，只在创建成功结果中一次性展示，并提供一键复制；不得接受管理员自填初始密码，也不得在后续列表、日志或审计记录中回显。
-- 全部八个业务 App 的模块访问授权，开通状态与账号停用、待改密、模块可进入状态分别展示。
+- 全部九个业务 App 的模块访问授权，开通状态与账号停用、待改密、模块可进入状态分别展示。
 - 通过模块内部 API 查询到的业务权限摘要。
 - FormDesk 客户权限选择。
 - Stoka 角色、Stoka 本地状态，以及角色对应权限明细。
@@ -221,7 +221,7 @@ Trada 统一只使用松石绿主题。颜色由共享 `:root` 设计 token 提�
 
 ### 字体与跨系统一致性
 
-- 八个运行中 App 和独立应用切换器统一使用 `@trada/ui/styles/typography.css`，字体角色和回退顺序只在此处定义，业务样式消费 `--font-body`、`--font-display`、`--font-mono` 和 `--font-numeric`，不得重复定义字体栈。
+- manifest 中全部运行 App 和独立应用切换器统一使用 `@trada/ui/styles/typography.css`，字体角色和回退顺序只在此处定义，业务样式消费 `--font-body`、`--font-display`、`--font-mono` 和 `--font-numeric`，不得重复定义字体栈。
 - 正文：Hanken Grotesk + Noto Sans SC；少量衬线标题：Newsreader + Noto Serif SC；等宽内容：Spline Sans Mono + Noto Sans SC；数字：Space Grotesk。中文网页不依赖用户是否安装苹方、微软雅黑或宋体。
 - 六款字体的 WOFF2 可变字体和原始 SIL OFL 授权随代码保存，通过 `unicode-range` 按页面实际字符加载分片；字体版本、来源和校验值见共享 UI 的 `src/styles/fonts/sources.json`。不使用外部字体服务或 `local()` 抢先加载本机版本。
 - Vite 将字体打包到各 App 自己的静态资源中；独立切换器也携带同一份字体源。字体更新必须覆盖八应用及切换器，不允许只更新部分入口。正常加载完成后保持字形和字宽一致；首次加载、加载失败及字库未覆盖字符仍会使用回退字体，系统抗锯齿和缩放也可能保留细微差异。
@@ -254,7 +254,7 @@ Trada 统一只使用松石绿主题。颜色由共享 `:root` 设计 token 提�
 - **表格单元格禁止带「查看」文案的标签按钮**：进入详情/编辑应优先整行点击、`TextAction`/`TextActionLink` 或行尾 `IconButton`（必填 `label`）；操作列只用「编辑 / 删除」等不会折行的紧凑文字动作，同一格不得堆叠多个会换行的标签按钮。历史规范只区分工具条 `Button` 与行内 `TextAction`，没有禁止把「查看」做成独立 CTA，Folio 才出现过窄列里折行的「查看」。Folio 资料中心及同类运营清单必须按本条收紧。修订内容展开等非表格单元格文案（如「查看内容」）不在此禁。
 - 页头、详情和面板的按钮组使用现有 `PageActions`（当前组内间距 `10px`，末端对齐、整项换行）；表格行使用 `TableActions`，确认弹窗使用 `ModalActions`。禁止用只有名字却没有布局定义的业务 class 代替操作组。独立底部管理操作区与内容至少隔开 `16px`，可用分隔线区分；窄屏整组换行，不压缩按钮或拆字。
 - 危险入口仍须遵守权限、关联阻断和确认规则；本规范只规定呈现，不能通过红色样式替代后端鉴权或删除前确认。清除筛选、重置裁剪等可恢复视图操作保持中性；重置账号密码会失效旧凭据，使用危险语义。
-- 护栏 `trada/design-system/test/button-policy.test.mjs` 按 manifest 扫描八应用的共享按钮：检查可静态识别的删除/移除/解除文案、`Trash2` 图标及共享操作组混用标准/紧凑按钮；支持导入别名。动态文案、自定义菜单、位置与实际 CSS 尺寸仍须应用回归和浏览器检查，不能把静态通过等同于整个 UI 无违规。
+- 护栏 `trada/design-system/test/button-policy.test.mjs` 按 manifest 扫描全部运行应用的共享按钮：检查可静态识别的删除/移除/解除文案、`Trash2` 图标及共享操作组混用标准/紧凑按钮；支持导入别名。动态文案、自定义菜单、位置与实际 CSS 尺寸仍须应用回归和浏览器检查，不能把静态通过等同于整个 UI 无违规。
 - 验收必须同时检查危险语义、操作位置、同组高度、间距和窄屏换行。仅验证“能点击、请求成功”不构成视觉验收；涉及这些规则时覆盖系统现行松石绿主题、桌面和窄屏；不得为验收新增主题分支。
 
 ### 顶部工作区 Tab
@@ -279,7 +279,7 @@ Trada 统一只使用松石绿主题。颜色由共享 `:root` 设计 token 提�
 ### 浏览器标签与应用标识（硬规则）
 
 - 浏览器标签是 App 壳层的一部分，不是各应用可省略的装饰。所有 `runtimeEnabled` 前端和 `/trada/` 静态应用切换器必须在 HTML `<head>` 中显式声明一个 SVG favicon 和一个非空 `<title>`；不得依赖浏览器隐式请求 `/favicon.ico`。
-- 八个运行中 App 的入口统一使用 `<link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />`，资源位于各自 `public/assets/favicon.svg`。应用切换器使用 `<link rel="icon" type="image/svg+xml" href="./assets/trada-favicon.svg" />`，资源位于 `frontend/apps/platform/public/assets/trada-favicon.svg`。浏览器身份资源必须落在部署配置显式提供的 `/assets/` 静态资源路由内，禁止放在会被 SPA fallback 接管的入口根路径；不使用内联 data URI，确保标识可检查、可缓存且构建/部署遗漏能被测试发现。
+- manifest 中全部运行 App 的入口统一使用 `<link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />`，资源位于各自 `public/assets/favicon.svg`。应用切换器使用 `<link rel="icon" type="image/svg+xml" href="./assets/trada-favicon.svg" />`，资源位于 `frontend/apps/platform/public/assets/trada-favicon.svg`。浏览器身份资源必须落在部署配置显式提供的 `/assets/` 静态资源路由内，禁止放在会被 SPA fallback 接管的入口根路径；不使用内联 data URI，确保标识可检查、可缓存且构建/部署遗漏能被测试发现。
 - favicon 视觉语法统一为 `32 × 32` SVG、`7px` 圆角、`#15241f` 背景和 `#f1f5ec` 主图形；每个运行中 App 使用可区分的无字体路径图形，不得用 `<text>` 依赖本机字体。业务图形可以不同，但不能另建配色、画布或圆角体系。
 - App 标签标题与软件切换器共用身份来源，格式为 `<软件名称> · <短动作>`，例如 `Richer · 管理会计`。名称取自 App manifest，短动作取自共享 App switch presentation；不得在 HTML 中另造不同的软件名或业务口径。根应用切换器固定为 `Trada · 应用切换器`。
 - 新 App 脚手架先生成符合画布和配色的 Trada 占位图标；申请 `runtimeEnabled=true` 前必须替换为可区分的 App 图形、补齐共享 App switch presentation，并通过浏览器身份护栏。
@@ -314,7 +314,7 @@ Trada 统一只使用松石绿主题。颜色由共享 `:root` 设计 token 提�
 写入 JSX 前，每条新增或修改的说明必须按下一节的信息分类表确定位置：重复内容删除；当前事实、必需输入约束和操作后果直接显示；填写示例、术语解释、默认值来源等补充说明放在对应字段或分组旁的共享帮助入口；完整教学进入帮助页。不得先把说明堆进正文，再等用户要求收起。
 
 - **先核事实，再压缩表达**：日期截止口径、默认时区、数量/金额单位、是否覆盖旧数据、权限及成功条件必须来自当前业务契约与实现；未知信息保持待确认。模型辅助改写后仍由实施者核对，不能为句子流畅新增承诺或业务规则。
-- **就近且可发现**：字段说明紧邻字段标签；分组说明用 `titleHint`。帮助入口与标签对齐，使用共享视觉和可见信息图标，不能把孤立图标放在弹窗顶部让用户猜它解释哪个字段。交互遵循下一节，hover、focus、点击/触屏均可查看。
+- **就近且可发现**：字段说明紧邻字段标签；分组说明用 `titleHint`。独立短标签本身需要解释时，可用共享 `HelpTip` 的 `triggerText` 让文字直接触发说明，以共享虚线下划线提示可交互，不再另放信息图标。标签已经承担选择、排序、跳转等操作或用于关联输入框时，保留标签旁的信息图标。帮助入口与标签对齐，不能把孤立图标放在弹窗顶部让用户猜它解释哪个字段。两种形式均使用共享视觉和交互，hover、focus、点击/触屏均可查看。
 - **简短且不重复**：标签只命名对象，按钮只描述动作，说明只补充标签没有表达的信息。默认一至三句，必要时用一个具体例子；不添加“在这里可以…”、“系统支持…”之类复述界面的文字，不把技术术语搬进 tooltip 当作合规处理。
 - **交付必须审查新增文案**：在实现说明或评审记录中列出受影响说明的「用途 → 呈现位置 → 为什么需要」，相同用途可以合并记录。检查默认视图、帮助打开状态以及相关错误/阻断状态；纯改文案也不能跳过。评审者应退回未分类的新增常驻说明，现有页面写法不是新增例外依据。
 
@@ -322,7 +322,7 @@ Trada 统一只使用松石绿主题。颜色由共享 `:root` 设计 token 提�
 
 ### 信息分层与按需说明（硬规则）
 
-适用于全部九个运行中应用及以后新增应用。主工作区默认展示完成当前任务所需的信息；背景说明、操作教学和规则解释按需展开，不常驻堆叠。
+适用于manifest 中全部运行应用及以后新增应用。主工作区默认展示完成当前任务所需的信息；背景说明、操作教学和规则解释按需展开，不常驻堆叠。
 
 | 信息类型 | 默认呈现 | 示例 |
 | --- | --- | --- |
@@ -334,7 +334,7 @@ Trada 统一只使用松石绿主题。颜色由共享 `:root` 设计 token 提�
 执行要求：
 
 - 删除标题和按钮已能表达的重复文字，例如“在这里设置…”、“勾选多个后…”的常驻段落；不要在 Tab 下、Panel 标题旁和字段下重复讲同一个功能。复选框已表达选择情况时，不另加“已选择 0 个”；没有修改时，不常驻“当前修改已保存”来填空。
-- 有用的补充说明优先使用 `Panel` / `CollapsiblePanel` 的 `titleHint`；非面板标题使用 `@trada/ui/surfaces` 的 `HelpTip`，传入简短可访问名称和 `content`。`hint` 保留给当前状态、计数、时效和需要立即处理的信息，不能用来放静态教学段落。
+- 有用的补充说明优先使用 `Panel` / `CollapsiblePanel` 的 `titleHint`；非面板标题使用 `@trada/ui/surfaces` 的 `HelpTip`，传入简短可访问名称和 `content`。独立文字入口传入 `triggerText`，可访问名称 `label` 必须包含完整可见文字（如“9月进度”对应“9月进度说明”）；文字由共享组件渲染为原生按钮，不能把交互元素嵌入其中。省略 `triggerText` 时保留信息图标入口；禁止在业务侧另造悬停组件或用 CSS 隐藏图标。`hint` 保留给当前状态、计数、时效和需要立即处理的信息，不能用来放静态教学段落。
 - 每个语义分组最多一个说明入口，优先合并相邻字段的共同说明；能删掉的重复文字直接删除，不机械地把每一句改成一个信息图标。提示内容保持一至三句；需要列表、链接或多步操作时进入明确的帮助区，不塞进不可交互的 tooltip。
 - 说明默认不占正文高度；鼠标悬停、键盘聚焦、点击/触屏均可查看，Escape 可关闭且不误关父弹窗。提示可被鼠标进入阅读，不能被滚动容器裁切或超出窄屏；关闭后保持焦点合理。只使用浏览器原生 `title`、只支持 hover、把帮助按钮放进另一个按钮或字段标签内，均不满足要求。
 - 当前阻断原因、输入必需单位/范围、财务证据缺口、权限限制、未保存内容、上传/同步进度、提交目标和不可逆后果不藏进 Hover。可压缩文案，但用户作决定时必须看得到。成功反馈仍按瞬时通知与持久状态规范处理，不能用隐藏提示替代真实结果。
@@ -408,7 +408,7 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
 
 ### 共享组件库 `@trada/ui`
 
-平台 UI 基元统一收口到 `@trada/ui`，**PassAuth、FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio 八个应用都必须共用同一份实现**，未来新软件也从这里取用，不在各应用内重复造同名组件或同名 CSS。当前采用情况和允许例外以本节及下方「例外治理」为准；历史分叉见 [UI 文档索引](../../../docs/ui/README.md)，不得据此恢复旧实现。
+平台 UI 基元统一收口到 `@trada/ui`，**PassAuth、FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、Buttercheck、Label 十个应用都必须共用同一份实现**，未来新软件也从这里取用，不在各应用内重复造同名组件或同名 CSS。当前采用情况和允许例外以本节及下方「例外治理」为准；历史分叉见 [UI 文档索引](../../../docs/ui/README.md)，不得据此恢复旧实现。
 
 边界：
 
@@ -433,7 +433,7 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
   - 基础 CSS：`@trada/ui/styles.css`（聚合 `styles/foundation.css` 松石绿设计 token/控件/字段/登录、`styles/components.css` 面板/表单/弹窗/文字动作、`styles/shell.css` 侧栏/导航/软件切换/移动菜单/模拟提示）。各应用入口先引入 `@trada/ui/motion.css`，再 `@import '@trada/ui/styles.css'`，最后叠加本应用样式。
 - **保留各应用本地（业务相关）**：Stoka 的 `TableSystem`/`DataTable`、覆盖率组件、`ImportFlow`、状态色与表格/工作台 CSS、业务页面；FormDesk 的 `DraftWorkbench`、`DocumentPreview`、签章系统、制单/设置业务 CSS。各应用的侧栏折叠修饰类与导航分组结构因导航模型不同而各自保留（Stoka 按业务域 `nav-group`，FormDesk 主导航+账号导航 `nav-separator`），但软件切换菜单、品牌折叠、底部用户区、移动菜单、模拟提示这些一致的壳层 chrome 走共享组件。
 
-页面层不在自己代码里手写 `primary-button`、`form-grid`、`row-actions` 等控件 class，统一用上述共享组件。全库 `ui-unification-guards.test.mjs` 按 manifest 动态扫描九个运行中应用及共享 UI，并锁定不使用原生 `select`、native select 兼容组件或 native checkbox；Stoka 的 `ControlSystemUsage`、`ChoiceSelectUsage` 继续覆盖应用内采用。Stoka 通过 `frontend/apps/stoka/src/components/Primitives.ts` 统一 re-export 共享基元；其余应用直接从 `@trada/ui/*` 取用。
+页面层不在自己代码里手写 `primary-button`、`form-grid`、`row-actions` 等控件 class，统一用上述共享组件。全库 `ui-unification-guards.test.mjs` 按 manifest 动态扫描全部运行应用及共享 UI，并锁定不使用原生 `select`、native select 兼容组件或 native checkbox；Stoka 的 `ControlSystemUsage`、`ChoiceSelectUsage` 继续覆盖应用内采用。Stoka 通过 `frontend/apps/stoka/src/components/Primitives.ts` 统一 re-export 共享基元；其余应用直接从 `@trada/ui/*` 取用。
 
 ### 日期与月份选择
 
@@ -502,7 +502,7 @@ try {
 
 ### 会话过期、退出与跨标签页同步（硬规则）
 
-- PassAuth、FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio 八个 `runtimeEnabled` App 必须同时接入 `@trada/ui/sessionGuard` 的 `useIdleSessionGuard`（允许应用薄封装）和 `@trada/ui/authScreens` 的 `SessionExpiredDialog`。不可用或已过期的会话必须进入最高层、不可关闭的硬门禁；旧页面不得继续接受点击、键盘或 portal 浮层交互。
+- PassAuth、FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、Buttercheck、Label 十个 `runtimeEnabled` App 必须同时接入 `@trada/ui/sessionGuard` 的 `useIdleSessionGuard`（允许应用薄封装）和 `@trada/ui/authScreens` 的 `SessionExpiredDialog`。不可用或已过期的会话必须进入最高层、不可关闭的硬门禁；旧页面不得继续接受点击、键盘或 portal 浮层交互。
 - 每个 App 的认证 API adapter 都必须把任一已认证业务请求的 401（包括文件下载）转换为本 App 的 session-expired 事件。共享 guard 收到事件后调用统一的 `notifySessionRevoked()`，在当前标签页立即锁定，并通过只含时间戳/随机 nonce 的 `trada:session-revoked-at` 信号通知同源其它标签页；该信号不得包含账号、token、权限或业务数据。
 - 用户主动退出必须先等待 `POST /trada/passauth/api/auth/logout` 成功。存在模块本地会话的 App 还要按各自既有顺序完成本地撤销；任一步失败都保留当前工作区、显示真实错误并提供重试。全部必要撤销成功后才能调用 `notifySessionRevoked()` 并跳转登录页；禁止用 `window.location.assign(TRADA_LOGIN_PATH)` 代替退出请求。
 - 客户端连续 1 小时没有真实用户操作时进入本标签页硬门禁。keepalive 只允许在页面可见且自上次刷新后发生过真实用户操作时执行；禁止无条件轮询 `/auth/me`，否则会把无人操作的服务端 idle session 永久续期。401 和成功退出需要跨标签页同步，单个标签页的纯客户端 idle 判定不广播为服务端已撤销。
@@ -511,13 +511,13 @@ try {
 
 ### 页头单一来源与显示规则（硬规则）
 
-页头标题/描述（左上角标题 + 描述）**只有一个 source of truth：`@trada/ui/surfaces` 的 `Page`**。九个运行中应用一律消费它，禁止在应用内手写 `className="workspace-header"` + `<h1>` 的页头，也禁止用本地组件覆盖（shadow）共享 `Page`。
+页头标题/描述（左上角标题 + 描述）**只有一个 source of truth：`@trada/ui/surfaces` 的 `Page`**。manifest 中全部运行应用一律消费它，禁止在应用内手写 `className="workspace-header"` + `<h1>` 的页头，也禁止用本地组件覆盖（shadow）共享 `Page`。
 
 - 默认显示规则：内部运营工具紧凑优先，**页面没有可见 H1**；`Page` 的 `title` 渲染为 `sr-only`（保留可访问性），不展示描述。左侧侧栏已经标识当前页面，可见页头标题会重复。
 - 业务例外必须显式声明：只有侧栏没有命名的下钻页/详情页，才允许用 `showTitle` 展示可见标题；该例外必须在 本文「例外治理」表登记，不得各写各的 JSX。
 - `description` 只能跟随 `showTitle` 使用；不允许传入无可见标题的描述。默认紧凑页不展示描述，也不保留隐藏描述。
 - 为什么有这条规则：历史上「Stoka 移除页头标题/描述」的改动落在 Stoka 私有的 `Page` 覆盖里，而 FormDesk/Seal/PassAuth 各自硬编码页头，结构上无法同步，导致只有 Stoka 生效（根因见 [STOKA_HEADER_DESCRIPTION_RCA.md](../../../docs/ui/STOKA_HEADER_DESCRIPTION_RCA.md)）。
-- 防回归：跨应用页头一致性测试 + 护栏测试（禁止 `frontend/apps/*/src` 新增内联页头 class）。涉及页头/AppShell/侧栏/Modal/状态/权限的统一 UI 改动，必须检查全部 8 个运行中应用（见 [PR_REVIEW_CHECKLIST.md](../checklists/PR_REVIEW_CHECKLIST.md)）。
+- 防回归：跨应用页头一致性测试 + 护栏测试（禁止 `frontend/apps/*/src` 新增内联页头 class）。涉及页头/AppShell/侧栏/Modal/状态/权限的统一 UI 改动，必须检查 manifest 中全部运行应用（见 [PR_REVIEW_CHECKLIST.md](../checklists/PR_REVIEW_CHECKLIST.md)）。
 
 ### 内容 spacing、卡片标题与分组标题（硬规则）
 
@@ -739,8 +739,8 @@ Stoka 用户客户范围属于 Stoka 本地业务权限。它可以显示在 Sto
 - 桌面默认侧栏是 `184px`，折叠是 `72px`，且有可访问的折叠/展开按钮。
 - 小屏 `1023px` 以下隐藏桌面侧栏，并显示顶部移动菜单。
 - 小屏移动菜单中仍可切换 `FormDesk / 制单`、`Stoka / 计划`、`Seal / 用印`、`Expenses / 报销`、`Richer / 管理会计`、`PassAuth / 账号`。
-- 八个运行中 App 和 Trada 应用切换器都有显式 SVG favicon 与规范标题；八 App 图形可区分，颜色、画布和圆角一致，覆盖清单从 manifest 自动派生。
-- 八个运行中 App 的桌面侧栏在「切换软件」上方显示子版本号；登录页和 Trada 应用切换器显示平台大版本。覆盖清单从 `@trada/shared/releaseVersions` 派生。
+- manifest 中全部运行 App 和 Trada 应用切换器都有显式 SVG favicon 与规范标题；各 App 图形可区分，颜色、画布和圆角一致，覆盖清单从 manifest 自动派生。
+- manifest 中全部运行 App 的桌面侧栏在「切换软件」上方显示子版本号；登录页和 Trada 应用切换器显示平台大版本。覆盖清单从 `@trada/shared/releaseVersions` 派生。
 - 页面没有重复入口、主题切换或无必要页脚控件。
 - 非关键说明默认收起到共享标题提示/帮助入口；Hover、聚焦、触屏和 Escape 可用，错误、权限、未保存和操作后果仍直接可见。
 - 所有应用只使用共享松石绿主题，不存在 `data-theme` 分支或账号级主题存储。

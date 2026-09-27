@@ -228,6 +228,7 @@ describe('PassAuth module grants', () => {
       { accountId: target.id, moduleKey: 'calculator', enabled: false },
       { accountId: target.id, moduleKey: 'folio', enabled: false },
       { accountId: target.id, moduleKey: 'buttercheck', enabled: false },
+      { accountId: target.id, moduleKey: 'label', enabled: false },
     ])
 
     const auditLog = repository.listAuditLogs().find((log) => log.action === 'update_module_grant')
@@ -350,6 +351,47 @@ describe('PassAuth module grants', () => {
         localStatus: 'active', canOpen: true, blockingReason: null,
       }))
     expect(provisionedModules).toEqual([])
+  })
+
+  it('keeps Label closed by default and opens only an explicitly granted account without a local profile', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const target = await createAccount('operator')
+    const provisionedModules: ModuleKey[] = []
+    const app = await testServerRegistry.listen(createApp(repository, {
+      moduleAdminClient: createProvisioningModuleAdminClient(provisionedModules),
+    }))
+    const admin = request.agent(app)
+    const operator = request.agent(app)
+    await login(admin, 'admin')
+    await login(operator, 'operator')
+
+    await operator.get('/internal/passauth/module-access/label').expect(403, { message: '模块访问未启用' })
+    await admin.get(`/api/passauth/accounts/${target.id}/module-access-status`).expect(200)
+      .then(({ body }) => expect(body.label).toEqual({
+        moduleKey: 'label', grantEnabled: false, profileLinked: true,
+        localStatus: 'active', canOpen: false, blockingReason: 'Label 共享访问开关未打开',
+      }))
+
+    await admin.put(`/api/passauth/accounts/${target.id}/module-grants/label`)
+      .send({ enabled: true }).expect(200, {
+        grant: { accountId: target.id, moduleKey: 'label', enabled: true },
+      })
+    await operator.get('/internal/passauth/module-access/label').expect(200, {
+      access: { accountId: target.id, username: 'operator', displayName: 'operator',
+        isPlatformAdmin: false, moduleKey: 'label' },
+    })
+    await admin.get(`/api/passauth/accounts/${target.id}/module-access-status`).expect(200)
+      .then(({ body }) => expect(body.label).toEqual({
+        moduleKey: 'label', grantEnabled: true, profileLinked: true,
+        localStatus: 'active', canOpen: true, blockingReason: null,
+      }))
+    expect(provisionedModules).toEqual([])
+
+    await admin.put(`/api/passauth/accounts/${target.id}/module-grants/label`)
+      .send({ enabled: false, confirmation: 'operator' }).expect(200, {
+        grant: { accountId: target.id, moduleKey: 'label', enabled: false },
+      })
+    await operator.get('/internal/passauth/module-access/label').expect(403, { message: '模块访问未启用' })
   })
 
   it('stores editable module role labels and exposes them to module access checks', async () => {

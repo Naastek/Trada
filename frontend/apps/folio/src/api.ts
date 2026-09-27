@@ -5,6 +5,8 @@ export type CatalogField = { name: string; type: FieldType; required?: boolean; 
 export type Catalog = { key: string; label: string; nameField: string; fields: CatalogField[] }
 export type Attachment = { fileToken: string; name: string; size?: number; type?: string }
 export type FolioRecord = { id: string; kind: string; code: string | null; fields: Record<string, unknown>; version: number; createdAt: string; updatedAt: string; syncStatus: 'pending' | 'synced' | 'conflict' | 'error' | 'missing' | 'uncertain'; availability: 'available' | 'archived'; readonlyFields: string[] }
+export type FolioContact = { id: string; entityId: string; name: string; phone: string; status: '使用中' | '停用'; version: number; createdAt: string; updatedAt: string }
+export type ContactRevision = { contact: FolioContact; actorAuthUserId: string; actorDisplayName: string | null; recordedAt: string }
 export type Actor = { authUserId: string; displayName: string; isPlatformAdmin: boolean; canEdit: boolean }
 export type DeletionNotice = { id: string; recordId: string; kind: string; code: string | null; label: string; action: 'deleted' | 'restored'; actorName: string | null; occurredAt: string | null; detectedAt: string; readAt: string | null; affectedApps: string[]; impact: string[]; status: 'deleted' | 'restoring' | 'restore_failed' | 'restored'; needsRestoreBinding: boolean; version: number; error: string | null }
 export type SyncConflict = { id: string; recordId: string; fieldName: string; localValue: unknown; externalValue: unknown; baselineValue: unknown; version: number; status: 'open' | 'resolved' }
@@ -51,10 +53,14 @@ export { request as folioRequest }
 
 export const folioApi = {
   bootstrap: () => request<Bootstrap>('/bootstrap'),
+  contacts: () => request<{ contacts: FolioContact[] }>('/contacts'),
+  contactRevisions: (id: string) => request<{ revisions: ContactRevision[] }>(`/contacts/${encodeURIComponent(id)}/revisions`),
+  createContact: (input: Pick<FolioContact, 'entityId' | 'name' | 'phone' | 'status'>) => request<{ contact: FolioContact }>('/contacts', { method: 'POST', body: JSON.stringify(input) }),
+  updateContact: (id: string, version: number, input: Pick<FolioContact, 'entityId' | 'name' | 'phone' | 'status'>, confirmDeactivate = false) => request<{ contact: FolioContact }>(`/contacts/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ ...input, version, ...(confirmDeactivate ? { confirmDeactivate: true } : {}) }) }),
   source: (app: string, table: string, id: string, kind?: string | null) => request<{ record: FolioRecord; managedFields: string[] }>(`/source?${new URLSearchParams({ app, table, id, ...(kind ? { kind } : {}) })}`),
   create: (kind: string, fields: Record<string, unknown>) => request<{ record: FolioRecord; projection?: { status: string; errors: number; conflicts: number } }>(`/records/${encodeURIComponent(kind)}`, { method: 'POST', body: JSON.stringify({ fields }) }),
   update: (kind: string, id: string, fields: Record<string, unknown>, version: number, confirmDeactivate = false) => request<{ record: FolioRecord; projection?: { status: string; errors: number; conflicts: number } }>(`/records/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ fields, version, ...(confirmDeactivate ? { confirmDeactivate: true } : {}) }) }),
-  impact: (kind: string, id: string) => request<{ references: Array<{ id: string; kind: string; code: string; label: string }> }>(`/records/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/impact`),
+  impact: (kind: string, id: string) => request<{ references: Array<{ id: string; kind: string; code: string | null; label: string }> }>(`/records/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/impact`),
   sync: () => request<SyncState>('/sync'),
   projection: () => request<ProjectionStatus>('/projection'),
   projectionConflicts: () => request<{ conflicts: ProjectionConflict[] }>('/projection/conflicts'),

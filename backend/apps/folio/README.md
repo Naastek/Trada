@@ -6,6 +6,8 @@ Folio 在自己的 SQLite 中保存五类日常共同资料、历史集团主体
 
 日常资料类别是 `groups`（往来集团）、`entities`（主体）、`products`、`skus` 和 `locations`（仓库资料）。`memberships` 只保留历史记录、来源映射和修订供读取，不再新增、编辑或同步。维护字段由 `server/catalog.ts` 定义；自动编号、飞书记录 ID、旧仓库客户/收货主体关联和来源证据仍独立保存，不用名称合并，也不把客户关联推断为仓库所属。空标量值是 `null`，可选单条关联是 `[]`，资料状态可为 `null`（待确认），新建记录默认明确写入“使用中”。
 
+联系人使用独立的 `folio_contacts` 与不可变版本表，按稳定主体 ID 关联姓名、联系电话和使用状态，由 Folio 授权账号在“联系人”页维护。该资料当前只存在 Folio SQLite，未加入原五表飞书同步，也不进入 FormDesk/Stoka/Richer 旧 consumer 目录。停用联系人或主体会立即退出 Label 新标签候选，已保存的标签应保留所选 ID、版本和文字快照。`GET /internal/label/catalog` 使用独立 `FOLIO_LABEL_TOKEN` 的 `x-folio-service-token` 头，仅返回可用主体 `{id,version,name,usage}` 与联系人 `{id,version,name,phone,entityId,entityVersion}`；未配置令牌时路由拒绝所有请求，既有 Folio 服务仍可运行。预发和生产环境配置非空令牌时必须满足共享强密钥校验。此路由只能经内网调用，公网反代不得开放 `/internal/*`。
+
 旧资料库必须先在停止 Folio 写入与同步、完成 SQLite 在线备份和飞书字段核对后，使用显式迁移计划升级。新服务对尚未迁移的非空旧库拒绝启动，不在启动时改写业务数据。计划中的每条资料和来源基线都带版本及内容摘要；人工逐条核对新集团角色、主体归属、仓库所属和联系人后才将 `reviewed` 设为 `true`。计划文件包含真实资料，应存放在私有目录、权限 0600，不能提交。
 
 ```bash

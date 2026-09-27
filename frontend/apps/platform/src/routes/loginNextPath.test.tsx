@@ -26,6 +26,7 @@ describe('login destination paths', () => {
       'calculator',
       'folio',
       'buttercheck',
+      'label',
       'passauth',
     ])
     expect([...TRADA_APP_SWITCH_OPTIONS.map((option) => option.key)].sort()).toEqual(

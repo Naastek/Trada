@@ -50,7 +50,14 @@ The detailed production deployment note that used to live here has been moved to
 /trada/folio/api/*
 /trada/buttercheck/
 /trada/buttercheck/api/*
+/trada/label/
+/trada/label/api/*
 ```
+
+Label uses required-mode PassAuth verification and an explicit module grant,
+without a local profile. Its repository routes and local runtime are implemented;
+production onboarding and its independent SQLite backup plan remain a separate
+authorized release step.
 
 These module-prefixed API routes are the current Trada deployment contract. Root
 `/api/*` is retired and is not present in the Trada template; do not use it for
@@ -314,6 +321,21 @@ The current ownership coverage is deliberately App-local:
   Calculator is active, a missing production database path is an operator
   error; do not accept a `skipped` Calculator inspection before deleting the
   PassAuth account.
+- Label deletes only the target `label_user_templates.owner_auth_user_id` row.
+  Run both `dry-run` and `apply` with `--label-sqlite` or load
+  `TRADA_LABEL_SQLITE_PATH` from the private deploy environment; the path must
+  be absolute and the database must already exist. Missing configuration,
+  or unexpected schema fails before the account is frozen. Source identity
+  drift after backup fails before deletion and may leave the account frozen.
+  The online SQLite backup and manifest bind the original
+  source device/inode and target-row fingerprint; a retry uses the same backup
+  and accepts an already empty target while preserving every other owner's row.
+  A completed Label checkpoint phase still rechecks zero target rows before
+  subsequent phases and final success; renewed target data stops the operation
+  before PassAuth deletion and requires investigation.
+  A checkpoint created before Label was added has no Label phase and is rejected
+  on resume. Keep its backup set intact and coordinate an offline recovery plan;
+  do not start a fresh deletion attempt to bypass that checkpoint.
 - Stoka covers the local profile, scopes, permission overrides, preferences,
   default managed customers, all current nullable creator/operator/trigger/
   adjustment/backup/restore references, inventory snapshot/entry references,
@@ -336,7 +358,7 @@ before and after `pg_dump`; the two values must match, and the exact snapshot is
 checked again inside the Stoka deletion transaction. A target row added or
 changed after backup is a hard stop and is never absorbed into a new backup or
 silently deleted.
-If Calculator already committed its local transaction before the PassAuth phase
+If Calculator or Label already committed its local transaction before its phase
 checkpoint was published, a retry recognizes the zero-row live postcondition
 as completed and continues with the same verified backup set.
 

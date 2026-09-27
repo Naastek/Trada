@@ -216,6 +216,11 @@ describe('FullMatrixPage', () => {
     expect(bars[0].closest('button')).toBeNull()
     expect(bars[0].closest('.full-matrix-period-group')?.querySelector('.full-matrix-cell')).not.toBeNull()
     expect(screen.getByRole('progressbar', { name: '9月时间进度' }).closest('th')).toBeNull()
+    const progressHelp = screen.getByRole('button', { name: '9月已过 76.7%：时间与计划进度说明' })
+    expect(progressHelp).toHaveTextContent('9月已过 76.7%')
+    expect(progressHelp.querySelector('svg')).toBeNull()
+    await userEvent.click(progressHelp)
+    expect(screen.getByRole('tooltip')).toHaveTextContent('不代表实际提货')
   })
 
   it('keeps stockout red without inventing plan inaccuracy and ignores retired alert links', async () => {

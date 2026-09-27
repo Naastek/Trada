@@ -73,7 +73,7 @@ npm --workspace ./backend/apps/stoka run test:run -- tests/fixtures/testDb.test.
 
 ## 版本追溯
 
-界面版本由 `trada/tooling/scripts/release/resolve-release-metadata.mjs` 根据 Git 提交生成，8 个运行前端通过共享 Vite 插件注入同一份构建标识。无需逐个修改 `package.json`、版本常量或快照；npm 包版本不是界面发布版本。
+界面版本由 `trada/tooling/scripts/release/resolve-release-metadata.mjs` 根据 Git 提交生成，10 个运行前端通过共享 Vite 插件注入同一份构建标识。无需逐个修改 `package.json`、版本常量或快照；npm 包版本不是界面发布版本。
 
 - 从 `trada/foundation/shared/releaseVersionPolicy.json` 的固定基线开始，逐个处理主线提交，按实际文件与共享依赖识别受影响 App；未受影响 App 保留原版本及最近修改提交。`appBumpMode: independent` 生效后，测试、Markdown 文档和策略中排除的发布/运维/工具文件不触发 App 升级；真正交付给 App 的共享 UI、共享运行时代码及依赖变更仍覆盖受影响 App。
 - 独立模式按每个 App 自己的改动决定升级级别：默认 patch；`feat:` 命中本 App 代码时增加 minor；`feat(app):` 仅给对应 App 增加 minor，同次共享支持改动给其他 App 增加 patch，避免把其它 App 的修订号清零。`!` 或 `BREAKING CHANGE:` 的重大升级同样按 App 范围处理；App scope 明确表示该 App 的破坏性变更，同提交的共享修复仍为 patch；共享接口真正破坏兼容性时，使用 `feat(shared)!` 或显式 `Release-Bump: major` 覆盖所有消费者。明确的 `Release-Bump: minor` / `major` / `patch` 可统一指定本提交受影响 App 的等级。合并提交按各 App 实际引入的提交分别取最高等级，只计算一个主线事件；平台版本按本次各 App 的最高等级递增。
@@ -112,7 +112,7 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)"
 
 该 launcher 在读取私有部署环境或发起网络操作前，要求确认值与完整当前 `HEAD` 完全一致；它会归档确认提交、校验 launcher/controller 字节，并在传输前再次检查 `HEAD`。这既避免意外部署，也使实际发布版本可复现、可审计。既有的备份、锁、回滚、schema 预检和健康检查继续生效，不能用 commit 或 CI 成功替代。
 
-入口以 manifest 判定发布范围，再按变更风险选择验证，不能用小范围构建代替 schema、备份、权限或线上验证。8 个运行前端（PassAuth、FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio）可按实际前端范围发布；7 个业务后端可与实际变化的前端组成 `app` 计划，PassAuth 后端不在该模式。共享 UI 会选择全部 8 个前端，同时保留实际变化的业务后端。每批只构建目标 workspace 与必要依赖；前端模式不读写业务数据库、不迁移、不重启服务或容器。按应用后端发布只对目标应用执行维护、备份、切换和独立健康/授权验证，开放流量后的失败保留新版本供核对，回滚不覆盖业务数据库。
+入口以 manifest 判定发布范围，再按变更风险选择验证，不能用小范围构建代替 schema、备份、权限或线上验证。10 个运行前端（PassAuth、FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、Buttercheck、Label）可按实际前端范围发布；9 个业务后端可与实际变化的前端组成 `app` 计划，PassAuth 后端不在该模式。共享 UI 会选择全部 10 个前端，同时保留实际变化的业务后端。每批只构建目标 workspace 与必要依赖；前端模式不读写业务数据库、不迁移、不重启服务或容器。按应用后端发布只对目标应用执行维护、备份、切换和独立健康/授权验证，开放流量后的失败保留新版本供核对，回滚不覆盖业务数据库。
 
 基线或叠加状态漂移、Nginx/配置/根依赖、共享运行时、PassAuth 后端、符号链接、schema 指纹、迁移/seed 或未知路径会得到 `blocked`，必须复核原因后显式选择 `--full` 或准备专门发布计划；规划器不会自动扩大。`--full` 只接受显式完整发布，`--app <business-app>` 只是范围上限。`--tools-only` 仅发布已验证的工具状态，不改业务数据库、静态资源或服务；工具与业务变更混合时，必须先以同一 SHA 显式完成工具发布，再运行业务发布。工具状态的 proof 与回滚接口仍在收敛，运行命令以正式入口的帮助和 [按范围发布](ops/scoped-release.md) 为准。Folio 没有范围豁免，和其它运行 App 使用同一判定与验证规则。Stoka 使用专用宿主机静态父目录的只读挂载；首次建立可信运行/静态基线或执行迁移仍须专门计划，不能由普通按应用发布替代。
 

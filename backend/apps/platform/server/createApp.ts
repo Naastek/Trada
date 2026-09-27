@@ -755,6 +755,7 @@ const MODULE_PROFILE_STRATEGIES = {
   calculator: 'profileless',
   folio: 'profileless',
   buttercheck: 'profileless',
+  label: 'profileless',
 } as const satisfies Record<ModuleKey, ModuleProfileStrategy>
 
 async function ensureModuleProfile(

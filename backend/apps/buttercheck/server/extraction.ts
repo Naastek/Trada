@@ -1,3 +1,4 @@
+import {recognizeSealPhoto} from './sealPhoto.js'
 import {parseSupplementalText} from './supplementalText.js'
 import {createHash} from 'node:crypto'
 import sharp from 'sharp'
@@ -22,24 +23,9 @@ export async function extractMaterial(input:{id:string;name:string;mimeType:stri
  const pages=result.pages as PageEvidence[];material.pages=pages.length
  for(const p of pages){input.signal?.throwIfAborted();input.store.put(input.taskId,input.id,`page-${p.page}.png`,p.image)}
  let parsed=parseDocument(pages,input.mimeType.startsWith('image/'))
- // The supplied seal template has four fixed horizontal strips. The template only
- // selects pixels to recognize; candidate values never come from the delivery note.
  if(input.mimeType.startsWith('image/')&&(parsed.kind==='other'||parsed.kind==='seals')){
-  const p=pages[0]
-  if(p&&/ROKIN/i.test(p.text)&&Math.abs(p.width/p.height-568/288)<.08){
-   const regions=[];let completeTemplate=true
-   for(const top of [25,83,141,199]){
-    input.signal?.throwIfAborted()
-    const result=await recognizeDocumentRegion(p.image,{region:{x:180*p.width/568,y:top*p.height/288,width:115*p.width/568,height:36*p.height/288},mode:'numeric',signal:input.signal})
-    const candidates=result.regions.filter(r=>/^\d{6}$/.test(r.text.trim()))
-    if(candidates.length!==1)completeTemplate=false
-    regions.push(...candidates)
-   }
-   if(completeTemplate&&regions.length===4){
-    parsed=parseDocument([{...p,text:'ROKIN '+regions.map(r=>r.text).join('\n'),regions}],true)
-    for(const o of parsed.observations)o.sourceRegions=regions
-   }
-  }
+  const result=await recognizeSealPhoto(pages[0],input.signal)
+  if(result){parsed=result.parsed;pages[0]=result.page}
  }
  // A recognised quarantine template has a fixed bill cell and a wrapped
  // date/batch column. Sparse OCR can omit Chinese field labels; bounded pixel

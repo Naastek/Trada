@@ -10,8 +10,8 @@ import { assertRuntimeConfig, captureBackend, verifyBackendEntries, readBackends
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex')
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'))
-export const frontendApps = ['passauth', 'formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck']
-const backendApps = ['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck']
+export const frontendApps = ['passauth', 'formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label']
+const backendApps = ['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label']
 const isFrontendApp = (app) => frontendApps.includes(app)
 
 export function atomicJson(file, value) {
@@ -103,6 +103,33 @@ export function validateWebRoot(live, reserved) {
   artifactInventory(live)
 }
 
+// A first full release has no Label static root yet. Resolve its existing
+// ancestor before any staging or swap so an absent path cannot hide a symlink
+// or overlap a different application's static/data resource.
+export function validateCandidateWebRoot(live, reserved) {
+  if (!path.isAbsolute(live) || path.normalize(live) !== live || live === '/') throw new Error('Unsafe candidate static root')
+  let ancestor = live
+  while (true) {
+    try {
+      const identity = lstatSync(ancestor)
+      if (identity.isSymbolicLink() || (ancestor !== live && !identity.isDirectory())) throw new Error('Candidate static root has an unsafe ancestor')
+      break
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw error
+      const parent = path.dirname(ancestor)
+      if (parent === ancestor) throw new Error('Candidate static root has no existing ancestor')
+      ancestor = parent
+    }
+  }
+  const actual = path.join(realpathSync(ancestor), path.relative(ancestor, live))
+  if (actual !== live) throw new Error('Candidate static root or parent is a symlink')
+  for (const item of reserved.filter(Boolean)) {
+    const other = existsSync(item) ? realpathSync(item) : path.resolve(item)
+    if (actual === other || actual.startsWith(`${other}/`) || other.startsWith(`${actual}/`)) throw new Error('Candidate static root overlaps another reserved resource')
+  }
+  if (existsSync(live)) validateWebRoot(live, reserved)
+}
+
 export function validateStaticParent(parent, runtimeRoot, reserved) {
   if (!path.isAbsolute(parent) || path.normalize(parent) !== parent || parent === '/' || realpathSync(path.dirname(parent)) !== path.dirname(parent)) throw new Error('Stoka static parent must have a real, existing, non-symlink parent directory')
   for (const resource of reserved.filter(Boolean)) {
@@ -186,6 +213,7 @@ function main(args) {
   else if (command === 'scope') assertAppScope(readJson(values[0]), readFileSync(values[1], 'utf8').trim())
   else if (command === 'inspect-pending') console.log(JSON.stringify(inspectPending(values[0]), null, 2))
   else if (command === 'paths') validateWebRoot(values[0], values.slice(1))
+  else if (command === 'candidate-paths') validateCandidateWebRoot(values[0], values.slice(1))
   else if (command === 'static-parent' || command === 'init-static-parent') {
     validateStaticParent(values[0], values[1], values.slice(2))
     if (command === 'init-static-parent') {
@@ -245,7 +273,7 @@ function main(args) {
   } else if (command === 'backend-unit') {
     const [planFile, app, candidateRoot, output] = values
     const entry = readJson(planFile).expectedBackends[app]
-    const service = app === 'folio' ? 'trada-folio' : app === 'buttercheck' ? 'trada-buttercheck' : app
+    const service = ['folio', 'buttercheck', 'label'].includes(app) ? `trada-${app}` : app
     const contents = readFileSync(path.join(entry.config.unitDir, `${service}.service`), 'utf8')
     writeFileSync(output, rewriteBackendUnit(contents, app, entry.root, candidateRoot), { flag: 'wx', mode: 0o600 })
   } else if (command === 'backend-proof') {

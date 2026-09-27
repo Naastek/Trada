@@ -33,6 +33,8 @@ Changes to an existing shared primitive require explicit scope confirmation, rev
 
 `HelpTip` supports independent long-lived app adapters through `Panel` / `CollapsiblePanel` `titleHint`; removing an adapter requires no change to the primitive or other adapters. It owns only progressive disclosure mechanics, never business data, workflow links, permissions, or help-page content.
 
+`HelpTip` also accepts optional `triggerText` for a standalone short label that opens its own explanation. It renders one text button with a dotted underline; `label` must include the visible text. Omitting or passing blank `triggerText` retains the information icon. Both forms use the same hover, focus, click/touch, Escape and floating-layer behavior. Keep the icon beside labels that already select, sort, navigate or label a form input. Text triggers cannot contain interactive children. Existing icon consumers require no migration.
+
 `floating` has independent long-lived adapters in FormDesk and Stoka action groups, and Expenses and Richer pointer menus. Their common invariant is presentation and interaction, not business actions. Deleting either adapter requires no change in another consumer; the shared module imports no app source. A supplied `returnFocusRef` may be cleared when a menu launches a subsequent dialog so exit cannot steal its focus. Same-level interactive panels opt into an `exclusiveGroup`; children retain their own lifecycle. Specialized PDF previews, transient Toasts and the session hard gate retain their dedicated shared contracts.
 
 ## Non-negotiable invariants

@@ -76,6 +76,7 @@ function stokaRoleDescription(role: StokaRole | undefined) {
 function moduleDataScopeSummary(account: PublicAccount, moduleKey: ModuleKey, permissions: BusinessPermissions | null) {
   if (moduleKey === 'calculator') return '仅本人保存的测算，平台管理员也不例外'
   if (moduleKey === 'folio') return '共享资料；普通账号只读，平台管理员可维护'
+  if (moduleKey === 'label') return '仅本人保存的标签模板，平台管理员也不例外'
   if (moduleKey === 'expenses') return '本人报销；平台管理员另可维护共享规则'
   if (moduleKey === 'seal') return '按用印记录归属和授权；印章、签名另行授权'
   if (moduleKey === 'formdesk') return account.isPlatformAdmin ? '全部客户与资料' : '按客户授权；主体与产品另有可见范围'
@@ -1061,6 +1062,7 @@ export function BusinessPermissionPanel({
   const calculatorAccessStatus = moduleAccessStatus?.calculator
   const folioAccessStatus = moduleAccessStatus?.folio
   const butterCheckAccessStatus = moduleAccessStatus?.buttercheck
+  const labelAccessStatus = moduleAccessStatus?.label
   const openModuleCount = moduleAccessStatus
     ? MODULE_OPTIONS.filter((module) => moduleAccessStatus[module.key]?.canOpen).length
     : null
@@ -1624,6 +1626,12 @@ export function BusinessPermissionPanel({
         <DerivedRoleModuleCard
           accessStatus={butterCheckAccessStatus}
           moduleLabel="为了黄油！"
+          roleLabel={account.isPlatformAdmin ? '管理员（由 PassAuth 派生）' : '普通用户（由 PassAuth 派生）'}
+        />
+
+        <DerivedRoleModuleCard
+          accessStatus={labelAccessStatus}
+          moduleLabel="Label"
           roleLabel={account.isPlatformAdmin ? '管理员（由 PassAuth 派生）' : '普通用户（由 PassAuth 派生）'}
         />
       </fieldset>

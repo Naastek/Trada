@@ -288,6 +288,8 @@ const shortageWorklist = {
 
 const matrixPeriod = { key: '2026-06-15', label: 'W25 06-15~06-21', start: '2026-06-15', end: '2026-06-21' }
 const fullMatrix = {
+  progressMonth: '2026-06',
+  monthElapsedPct: 86.7,
   from: '2026-06-15',
   to: '2026-06-21',
   grain: 'week',
@@ -328,6 +330,7 @@ const fullMatrix = {
           periodLabel: matrixPeriod.label,
           periodStart: matrixPeriod.start,
           periodEnd: matrixPeriod.end,
+          planProgress: { planQtyTon: 256, orderQtyTon: 80, achievementPct: 31.3, status: 'ready' },
           openingBalanceQtyTon: '180.000',
           inboundQtyTon: '0.000',
           inboundEvents: [],

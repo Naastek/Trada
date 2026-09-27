@@ -186,9 +186,18 @@ test('explicitly allows adding a new Trada-managed location while preserving the
 test('adds exact release identity routes while preserving unrelated shared locations', async () => {
   const template = await readFile('docs/ops/nginx-trada-dual-app.conf', 'utf8')
   const blocks = [...template.matchAll(/^    location = \/trada\/[^/]+\/release-metadata\.json \{[\s\S]*?^    \}/gm)].map((match) => match[0])
-  assert.equal(blocks.length, 8)
+  const manifest = JSON.parse(await readFile('trada/foundation/shared/src/app-manifest.json', 'utf8'))
+  const expectedApps = manifest.apps
+    .filter((app) => app.runtimeEnabled && app.key !== 'stoka')
+    .map((app) => app.key)
+    .sort()
+  const routedApps = blocks
+    .map((block) => block.match(/^    location = \/trada\/([^/]+)\/release-metadata\.json \{/m)?.[1])
+    .sort()
+  assert.deepEqual(routedApps, expectedApps)
   assert.ok(blocks.some((block) => block.includes('/trada/folio/release-metadata.json')))
   assert.ok(blocks.some((block) => block.includes('/trada/buttercheck/release-metadata.json')))
+  assert.ok(blocks.some((block) => block.includes('/trada/label/release-metadata.json')))
   const liveConfig = sharedServerConfig()
   const candidateConfig = sharedServerConfig({ extraLocationBlocks: blocks.join('\n').replaceAll('/path/to/trada-web-roots', '/var/www') })
   const fixture = await runInstaller({ candidateConfig, liveConfig, allowManagedLocationAdditions: true })
