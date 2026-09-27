@@ -1,66 +1,417 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import App from './App'
-import { api, ApiError } from './api'
-vi.mock('./api', async importOriginal => ({...await importOriginal<typeof import('./api')>(),api:{bootstrap:vi.fn(),template:vi.fn(),catalog:vi.fn(),save:vi.fn(),refreshPassAuthSession:vi.fn(),logout:vi.fn()},toast:vi.fn()}))
-beforeEach(() => { vi.clearAllMocks(); window.history.replaceState(null,'','/trada/label/?filter=mine#latest'); vi.mocked(api.bootstrap).mockResolvedValue({actor:{displayName:'QA',isPlatformAdmin:false}}); vi.mocked(api.template).mockResolvedValue({template:null,version:0}); vi.mocked(api.catalog).mockResolvedValue({entities:[],contacts:[]}) })
-it('keeps the current navigation value in the URL while editing custom fields', async () => {
-  render(<App />); await screen.findByText('标签字段')
-  expect(window.location.search).toBe('?filter=mine&view=editor'); expect(window.location.hash).toBe('#latest')
-  fireEvent.click(screen.getByRole('button',{name:'添加字段'}))
-  const group=screen.getByRole('region',{name:'自定义输入框字段'})
-  fireEvent.change(within(group).getByLabelText('自定义'),{target:{value:'请勿销售'}})
-  expect(screen.getAllByText('请勿销售').length).toBeGreaterThan(0)
-  fireEvent.click(within(group).getByRole('button',{name:'上移自定义'}))
-  fireEvent.click(within(group).getByRole('button',{name:'删除字段'}))
-  expect(screen.queryByRole('region',{name:'自定义输入框字段'})).not.toBeInTheDocument()
+import { api, ApiError, SESSION_EXPIRED_EVENT } from './api'
+import { makeTemplate, type Catalog, type Template } from './model'
+
+vi.mock('./api', async importOriginal => ({
+  ...await importOriginal<typeof import('./api')>(),
+  api: { bootstrap: vi.fn(), template: vi.fn(), catalog: vi.fn(), save: vi.fn(), refreshPassAuthSession: vi.fn(), logout: vi.fn() },
+  toast: vi.fn(),
+}))
+
+const emptyCatalog: Catalog = { entities: [], contacts: [] }
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => { resolve = done })
+  return { promise, resolve }
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  window.history.replaceState(null, '', '/trada/label/?filter=mine#latest')
+  vi.mocked(api.bootstrap).mockResolvedValue({ actor: { displayName: 'QA', isPlatformAdmin: false } })
+  vi.mocked(api.template).mockResolvedValue({ template: null, version: 0 })
+  vi.mocked(api.catalog).mockResolvedValue(emptyCatalog)
 })
-it('uses date control and persists versioned defaults, surfacing save failures', async () => {
-  render(<App />); await screen.findByText('标签字段')
-  fireEvent.click(screen.getByLabelText('生产日期',{exact:true})); expect(screen.getByRole('button',{name:'上一月'})).toBeInTheDocument(); fireEvent.keyDown(screen.getByLabelText('生产日期',{exact:true}),{key:'Escape'})
-  vi.mocked(api.save).mockRejectedValue(new ApiError('模板已在其他页面修改',409))
-  fireEvent.click(screen.getByRole('button',{name:'保存默认模板'}))
-  await screen.findByText('模板已在其他页面修改')
-  expect(api.save).toHaveBeenCalledWith(expect.objectContaining({fields:expect.any(Array)}),0)
+
+async function renderEditor(template: Template | null = null) {
+  vi.mocked(api.template).mockResolvedValue({ template, version: template ? 2 : 0 })
+  render(<App />)
+  await screen.findByRole('button', { name: '编辑字段' })
+}
+
+function changeSampleName(value: string) {
+  fireEvent.change(screen.getByLabelText('样品名称'), { target: { value } })
+}
+
+function selectSample(name: string) {
+  fireEvent.click(screen.getByRole('combobox', { name: '选择当前样品' }))
+  fireEvent.click(screen.getByRole('option', { name }))
+}
+
+async function openOutput() {
+  fireEvent.click(screen.getByRole('button', { name: '打印 / PDF' }))
+  return screen.findByRole('dialog', { name: '打印 / PDF' })
+}
+
+it('keeps the current navigation value in the URL while editing daily sample fields and saving the current template', async () => {
+  vi.mocked(api.save).mockResolvedValue({ template: makeTemplate(), version: 1 })
+  await renderEditor()
+  expect(window.location.search).toBe('?filter=mine&view=editor')
+  expect(window.location.hash).toBe('#latest')
+
+  changeSampleName('桂花乌龙')
+  fireEvent.change(screen.getByLabelText('储存方式'), { target: { value: '阴凉干燥处保存' } })
+  fireEvent.click(screen.getByRole('button', { name: '编辑字段' }))
+  const dialog = await screen.findByRole('dialog', { name: '编辑字段' })
+  fireEvent.click(within(dialog).getByRole('combobox', { name: '选择添加字段' }))
+  fireEvent.click(screen.getByRole('option', { name: '自定义输入框' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: '添加字段' }))
+  expect(within(dialog).getByRole('region', { name: '自定义输入框设置' })).toBeInTheDocument()
+  fireEvent.click(within(dialog).getByRole('button', { name: '完成' }))
+
+  fireEvent.click(screen.getByRole('button', { name: '保存' }))
+  await waitFor(() => expect(api.save).toHaveBeenCalledWith(expect.objectContaining({
+    fields: expect.arrayContaining([
+      expect.objectContaining({ kind: 'title', value: '桂花乌龙' }),
+      expect.objectContaining({ kind: 'storage', value: '阴凉干燥处保存' }),
+      expect.objectContaining({ kind: 'custom' }),
+    ]),
+  }), 0))
 })
+
+it('opens the print/PDF dialog and only invokes native printing from its final action', async () => {
+  const print = vi.spyOn(window, 'print').mockImplementation(() => undefined)
+  await renderEditor()
+  expect(print).not.toHaveBeenCalled()
+  const dialog = await openOutput()
+  expect(within(dialog).getByText('输出确认')).toBeInTheDocument()
+  expect(within(dialog).getByRole('button', { name: '打印 / 另存 PDF' })).toBeEnabled()
+  expect(print).not.toHaveBeenCalled()
+
+  fireEvent.click(within(dialog).getByRole('button', { name: '打印 / 另存 PDF' }))
+  await waitFor(() => expect(print).toHaveBeenCalledTimes(1))
+  print.mockRestore()
+})
+
+it('keeps independently edited and cloned samples isolated', async () => {
+  await renderEditor()
+  changeSampleName('样品 A')
+  fireEvent.click(screen.getByRole('button', { name: '新增样品' }))
+  changeSampleName('样品 B')
+  fireEvent.click(screen.getByRole('button', { name: '复制当前样品' }))
+  changeSampleName('样品 C')
+
+  selectSample('2. 样品 B')
+  expect(screen.getByLabelText('样品名称')).toHaveValue('样品 B')
+  selectSample('1. 样品 A')
+  expect(screen.getByLabelText('样品名称')).toHaveValue('样品 A')
+  selectSample('3. 样品 C')
+  expect(screen.getByLabelText('样品名称')).toHaveValue('样品 C')
+})
+
+it('retains independently entered samples when changing modes and repeats the first sample in same-content mode', async () => {
+  await renderEditor()
+  changeSampleName('样品 A')
+  fireEvent.click(screen.getByRole('button', { name: '新增样品' }))
+  changeSampleName('样品 B')
+  fireEvent.click(screen.getByRole('button', { name: '相同内容密铺' }))
+  expect(screen.getByText('所有标签使用以下内容')).toBeInTheDocument()
+  expect(Array.from(document.querySelectorAll('.label-card-title')).map((card) => card.textContent)).toEqual(Array(8).fill('样品 A'))
+
+  fireEvent.click(screen.getByRole('button', { name: '每张不同' }))
+  selectSample('2. 样品 B')
+  expect(screen.getByLabelText('样品名称')).toHaveValue('样品 B')
+})
+
+it('blocks the final print action when an additional sample has invalid dates', async () => {
+  const template = makeTemplate()
+  template.additionalLabels = [{
+    id: 'invalid-second',
+    fields: template.fields.map((field) => field.kind === 'productionDate' ? { ...field, value: '2026-02-30' } : { ...field }),
+    expiry: { ...template.expiry },
+  }]
+  await renderEditor(template)
+  const dialog = await openOutput()
+  expect(within(dialog).getByText('请填写有效的生产日期。')).toBeInTheDocument()
+  expect(within(dialog).getByRole('button', { name: '打印 / 另存 PDF' })).toBeDisabled()
+})
+
 it('does not expose the editor to an account lacking module access', async () => {
-  vi.mocked(api.bootstrap).mockRejectedValue(new ApiError('未授权',403))
-  render(<App />); await screen.findByText('尚未开通 Label'); expect(screen.queryByText('标签字段')).not.toBeInTheDocument(); expect(api.catalog).not.toHaveBeenCalled()
+  vi.mocked(api.bootstrap).mockRejectedValue(new ApiError('未授权', 403))
+  render(<App />)
+  await screen.findByText('尚未开通 Label')
+  expect(screen.queryByRole('button', { name: '编辑字段' })).not.toBeInTheDocument()
+  expect(api.catalog).not.toHaveBeenCalled()
 })
-it('blocks printing if referenced catalog records are unavailable', async () => {
-  const {makeTemplate}=await import('./model'); const template=makeTemplate(); template.fields[1]={...template.fields[1],value:'旧主体',sourceId:'missing',sourceVersion:1}
-  vi.mocked(api.template).mockResolvedValue({template,version:2}); render(<App />)
-  await waitFor(()=>expect(screen.getByRole('button',{name:'打印 A4'})).toBeDisabled())
-  expect(screen.getAllByText('已选资料不再可用或未能加载，请重新选择后打印。').length).toBeGreaterThan(0)
+
+it('blocks printing when a catalog source is unavailable', async () => {
+  const template = makeTemplate()
+  template.fields[1] = { ...template.fields[1], value: '旧主体', sourceId: 'missing', sourceVersion: 1 }
+  await renderEditor(template)
+  expect(screen.getByText('已选资料不再可用或未能加载，请重新选择后打印。')).toBeInTheDocument()
+  const dialog = await openOutput()
+  expect(within(dialog).getByRole('button', { name: '打印 / 另存 PDF' })).toBeDisabled()
 })
-it('requires explicit refresh when a Folio source version has changed', async () => {
-  const {makeTemplate}=await import('./model'); const template=makeTemplate(); template.fields[1]={...template.fields[1],value:'旧主体',sourceId:'entity',sourceVersion:1}
-  vi.mocked(api.template).mockResolvedValue({template,version:2}); vi.mocked(api.catalog).mockResolvedValue({entities:[{id:'entity',version:2,name:'新主体',usage:['我方主体']}],contacts:[]})
-  render(<App />); await screen.findAllByText('Folio 资料已更新，请重新选择对应资料后打印。')
-  expect(screen.getByRole('button',{name:'打印 A4'})).toBeDisabled()
-  fireEvent.click(screen.getByRole('button',{name:'更新所选资料'}))
-  expect(screen.getByRole('button',{name:'打印 A4'})).toBeEnabled()
+
+it('requires refreshing a stale source in an additional sample before printing', async () => {
+  const template = makeTemplate()
+  template.additionalLabels = [{
+    id: 'second',
+    fields: template.fields.map((field) => field.kind === 'company' ? { ...field, value: '旧主体', sourceId: 'entity', sourceVersion: 1 } : { ...field }),
+    expiry: { ...template.expiry },
+  }]
+  vi.mocked(api.catalog).mockResolvedValue({ entities: [{ id: 'entity', version: 2, name: '新主体', usage: ['我方主体'] }], contacts: [] })
+  await renderEditor(template)
+  expect(screen.getByText('Folio 资料已更新，请重新选择对应资料后打印。')).toBeInTheDocument()
+  selectSample('2. 样品')
+  fireEvent.click(screen.getByRole('button', { name: '更新所选资料' }))
+  expect(screen.queryByText('Folio 资料已更新，请重新选择对应资料后打印。')).not.toBeInTheDocument()
+  expect(within(await openOutput()).getByRole('button', { name: '打印 / 另存 PDF' })).toBeEnabled()
 })
-it('refreshes referenced data immediately before printing and blocks a concurrent source edit', async () => {
-  const {makeTemplate}=await import('./model'); const template=makeTemplate(); template.fields[1]={...template.fields[1],value:'原主体',sourceId:'entity',sourceVersion:1}
-  vi.mocked(api.template).mockResolvedValue({template,version:2}); vi.mocked(api.catalog).mockResolvedValueOnce({entities:[{id:'entity',version:1,name:'原主体',usage:['我方主体']}],contacts:[]}).mockResolvedValue({entities:[{id:'entity',version:2,name:'新主体',usage:['我方主体']}],contacts:[]})
-  const print=vi.spyOn(window,'print').mockImplementation(()=>undefined)
-  render(<App />); await waitFor(()=>expect(screen.getByRole('button',{name:'打印 A4'})).toBeEnabled())
-  fireEvent.click(screen.getByRole('button',{name:'打印 A4'})); await screen.findByText('Folio 资料已变化，请更新所选资料后打印。')
-  expect(print).not.toHaveBeenCalled(); print.mockRestore()
+
+it('validates catalog sources in samples after the first one', async () => {
+  const template = makeTemplate()
+  template.additionalLabels = [{
+    id: 'second',
+    fields: template.fields.map((field) => field.kind === 'company' ? { ...field, value: '失效主体', sourceId: 'missing-second', sourceVersion: 1 } : { ...field }),
+    expiry: { ...template.expiry },
+  }]
+  await renderEditor(template)
+  expect(screen.getByText('已选资料不再可用或未能加载，请重新选择后打印。')).toBeInTheDocument()
+  expect(within(await openOutput()).getByRole('button', { name: '打印 / 另存 PDF' })).toBeDisabled()
 })
-it('only mounts printable labels for an explicit, current-catalog print and revokes them after printing', async () => {
+
+it('refreshes catalog data immediately before printing and rejects a concurrent source edit', async () => {
+  const template = makeTemplate()
+  template.fields[1] = { ...template.fields[1], value: '原主体', sourceId: 'entity', sourceVersion: 1 }
+  vi.mocked(api.catalog)
+    .mockResolvedValueOnce({ entities: [{ id: 'entity', version: 1, name: '原主体', usage: ['我方主体'] }], contacts: [] })
+    .mockResolvedValue({ entities: [{ id: 'entity', version: 2, name: '新主体', usage: ['我方主体'] }], contacts: [] })
+  const print = vi.spyOn(window, 'print').mockImplementation(() => undefined)
+  await renderEditor(template)
+  const dialog = await openOutput()
+  fireEvent.click(within(dialog).getByRole('button', { name: '打印 / 另存 PDF' }))
+  await screen.findByText('Folio 资料已变化，请更新所选资料后打印。')
+  expect(print).not.toHaveBeenCalled()
+  print.mockRestore()
+})
+
+it('cancels a pending print preflight when the session expires before its catalog response', async () => {
+  const pendingCatalog = deferred<Catalog>()
+  const print = vi.spyOn(window, 'print').mockImplementation(() => undefined)
+  await renderEditor()
+  await waitFor(() => expect(api.catalog).toHaveBeenCalledTimes(1))
+  vi.mocked(api.catalog).mockImplementationOnce(() => pendingCatalog.promise)
+
+  const dialog = await openOutput()
+  fireEvent.click(within(dialog).getByRole('button', { name: '打印 / 另存 PDF' }))
+  window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+  pendingCatalog.resolve(emptyCatalog)
+
+  await waitFor(() => expect(print).not.toHaveBeenCalled())
+  expect(document.body.querySelector('.label-print-root')).toBeNull()
+  print.mockRestore()
+})
+
+it('cancels a pending print preflight when returning to the editor', async () => {
+  const pendingCatalog = deferred<Catalog>()
+  const print = vi.spyOn(window, 'print').mockImplementation(() => undefined)
+  await renderEditor()
+  await waitFor(() => expect(api.catalog).toHaveBeenCalledTimes(1))
+  vi.mocked(api.catalog).mockImplementationOnce(() => pendingCatalog.promise)
+
+  const dialog = await openOutput()
+  fireEvent.click(within(dialog).getByRole('button', { name: '打印 / 另存 PDF' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: '返回编辑' }))
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '打印 / PDF' })).not.toBeInTheDocument())
+  pendingCatalog.resolve(emptyCatalog)
+
+  await waitFor(() => expect(print).not.toHaveBeenCalled())
+  expect(document.body.querySelector('.label-print-root')).toBeNull()
+  print.mockRestore()
+})
+
+it('does not let an older cancelled preflight revoke a later print attempt', async () => {
+  const firstCatalog = deferred<Catalog>()
+  const secondCatalog = deferred<Catalog>()
+  const print = vi.spyOn(window, 'print').mockImplementation(() => undefined)
+  await renderEditor()
+  await waitFor(() => expect(api.catalog).toHaveBeenCalledTimes(1))
+  vi.mocked(api.catalog)
+    .mockImplementationOnce(() => firstCatalog.promise)
+    .mockImplementationOnce(() => secondCatalog.promise)
+
+  const firstDialog = await openOutput()
+  fireEvent.click(within(firstDialog).getByRole('button', { name: '打印 / 另存 PDF' }))
+  fireEvent.click(within(firstDialog).getByRole('button', { name: '返回编辑' }))
+  const secondDialog = await openOutput()
+  fireEvent.click(within(secondDialog).getByRole('button', { name: '打印 / 另存 PDF' }))
+  firstCatalog.resolve(emptyCatalog)
+  await waitFor(() => expect(print).not.toHaveBeenCalled())
+
+  secondCatalog.resolve(emptyCatalog)
+  await waitFor(() => expect(print).toHaveBeenCalledTimes(1))
+  print.mockRestore()
+})
+
+it('mounts printable labels only during an authorized native print', async () => {
   const print = vi.spyOn(window, 'print').mockImplementation(() => {
     window.dispatchEvent(new Event('beforeprint'))
     expect(document.body.querySelector('.label-print-root')).toHaveAttribute('data-print-authorized', 'true')
     window.dispatchEvent(new Event('afterprint'))
   })
-  render(<App />); await screen.findByText('标签字段')
+  await renderEditor()
   expect(document.body.querySelector('.label-print-root')).toBeNull()
   window.dispatchEvent(new Event('beforeprint'))
   expect(document.body.querySelector('.label-print-root')).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: '打印 A4' }))
+
+  const dialog = await openOutput()
+  fireEvent.click(within(dialog).getByRole('button', { name: '打印 / 另存 PDF' }))
   await waitFor(() => expect(print).toHaveBeenCalledTimes(1))
   await waitFor(() => expect(document.body.querySelector('.label-print-root')).toBeNull())
+  print.mockRestore()
+})
+
+it('recovers from an unfinished copy count when switching to independent samples', async () => {
+  await renderEditor()
+  fireEvent.click(screen.getByRole('button', { name: '相同内容密铺' }))
+  fireEvent.click(screen.getByRole('checkbox', { name: '密铺一页' }))
+  fireEvent.change(screen.getByLabelText('打印数量'), { target: { value: '' } })
+  expect(screen.getByText('打印数量须为 1–500 的整数。')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '每张不同' }))
+  expect(screen.getByRole('button', { name: '保存' })).toBeEnabled()
+  const next = await openOutput()
+  expect(within(next).getByRole('button', { name: '打印 / 另存 PDF' })).toBeEnabled()
+})
+
+it('recovers from an unfinished copy count when returning to full-page tiling', async () => {
+  await renderEditor()
+  fireEvent.click(screen.getByRole('button', { name: '相同内容密铺' }))
+  fireEvent.click(screen.getByRole('checkbox', { name: '密铺一页' }))
+  fireEvent.change(screen.getByLabelText('打印数量'), { target: { value: '' } })
+  fireEvent.click(screen.getByRole('checkbox', { name: '密铺一页' }))
+  expect(screen.queryByLabelText('打印数量')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '保存' })).toBeEnabled()
+  const dialog = await openOutput()
+  expect(within(dialog).getByRole('button', { name: '打印 / 另存 PDF' })).toBeEnabled()
+})
+
+it('sets margins, grid and visible border styles before preview and prints that exact layout', async () => {
+  await renderEditor()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'A4 版式' })).toBeInTheDocument()
+  fireEvent.change(screen.getByLabelText('四边留白（mm）'), { target: { value: '20' } })
+  fireEvent.change(screen.getByLabelText('行数'), { target: { value: '3' } })
+  fireEvent.click(screen.getByRole('button', { name: '虚线框' }))
+  const preview = screen.getByRole('region', { name: 'A4 第 1 页' })
+  expect(preview).toHaveStyle({ padding: '20mm' })
+  expect(preview.querySelector('.label-card')).toHaveStyle({ borderStyle: 'dashed' })
+  expect(screen.getByRole('button', { name: '虚线框' })).toHaveAttribute('aria-pressed', 'true')
+  fireEvent.click(screen.getByRole('button', { name: '无边框' }))
+  expect(preview.querySelector('.label-card')).toHaveStyle({ borderStyle: 'none' })
+  const print = vi.spyOn(window, 'print').mockImplementation(() => {
+    expect(document.querySelector('.label-print-root .label-paper')).toHaveStyle({ padding: '20mm' })
+    expect(document.querySelector('.label-print-root .label-card')).toHaveStyle({ borderStyle: 'none' })
+  })
+  const dialog = await openOutput()
+  expect(within(dialog).queryByRole('spinbutton')).not.toBeInTheDocument()
+  expect(within(dialog).getByText('A4 纵向 · 2 列 × 3 行 · 1 张 · 1 页')).toBeInTheDocument()
+  fireEvent.click(within(dialog).getByRole('button', { name: '打印 / 另存 PDF' }))
+  await waitFor(() => expect(print).toHaveBeenCalledTimes(1))
+  print.mockRestore()
+})
+
+it('loads saved page settings and border selection before opening any output dialog', async () => {
+  const template = makeTemplate()
+  template.layout = { ...template.layout, margin: 12, gap: 2, rows: 3, border: 'dashed', cropMarks: undefined }
+  await renderEditor(template)
+  expect(screen.getByLabelText('四边留白（mm）')).toHaveValue(12)
+  expect(screen.getByLabelText('标签间距（mm）')).toHaveValue(2)
+  expect(screen.getByRole('button', { name: '虚线框' })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByRole('region', { name: 'A4 第 1 页' })).toHaveStyle({ padding: '12mm', gap: '2mm' })
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+
+it('combines double and rounded borders with cutting marks in preview and print', async () => {
+  await renderEditor()
+  fireEvent.click(screen.getByRole('button', { name: '双线框' }))
+  fireEvent.click(screen.getByRole('checkbox', { name: '圆角边框' }))
+  const preview = screen.getByRole('region', { name: 'A4 第 1 页' })
+  expect(preview).toHaveStyle({ gap: '3mm' })
+  expect(preview.querySelector('.label-card')).toHaveStyle({ borderStyle: 'double', borderWidth: '0.8mm', borderRadius: '2mm' })
+  expect(preview.querySelector('.label-crop-marks path')).toHaveAttribute('d')
+  fireEvent.change(screen.getByLabelText('文字大小（%）'), { target: { value: '50' } })
+  expect(preview.querySelector('.label-card')).toHaveStyle({ borderWidth: '0.8mm', borderRadius: '2mm' })
+  const print = vi.spyOn(window, 'print').mockImplementation(() => {
+    expect(document.querySelector('.label-print-root .label-card')).toHaveStyle({ borderStyle: 'double', borderWidth: '0.8mm', borderRadius: '2mm' })
+    expect(document.querySelector('.label-print-root .label-crop-marks path')?.getAttribute('d')).toBe(preview.querySelector('.label-crop-marks path')?.getAttribute('d'))
+  })
+  const dialog = await openOutput()
+  fireEvent.click(within(dialog).getByRole('button', { name: '打印 / 另存 PDF' }))
+  await waitFor(() => expect(print).toHaveBeenCalledTimes(1))
+  print.mockRestore()
+})
+
+it('keeps cutting marks for borderless labels and makes insufficient gutters actionable', async () => {
+  await renderEditor()
+  fireEvent.click(screen.getByRole('button', { name: '无边框' }))
+  expect(screen.getByRole('checkbox', { name: '圆角边框' })).toBeDisabled()
+  expect(document.querySelector('.label-crop-marks')).toBeInTheDocument()
+  fireEvent.change(screen.getByLabelText('标签间距（mm）'), { target: { value: '0' } })
+  expect(screen.getByText('显示裁切标记时，标签间距和四边留白均须至少 3 mm。')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '留出裁切空间' }))
+  expect(screen.getByLabelText('标签间距（mm）')).toHaveValue(3)
+  expect(document.querySelector('.label-crop-marks')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('checkbox', { name: '打印裁切标记' }))
+  expect(document.querySelector('.label-crop-marks')).not.toBeInTheDocument()
+})
+
+
+it('preserves legacy physical dimensions when changing borders, gutters and margins until rows or columns change', async () => {
+  const template = makeTemplate()
+  template.layout = { ...template.layout, width: 80, height: 50, columns: undefined, rows: undefined, cropMarks: undefined, gap: 0 }
+  await renderEditor(template)
+  fireEvent.click(screen.getByRole('button', { name: '留出裁切空间' }))
+  fireEvent.change(screen.getByLabelText('四边留白（mm）'), { target: { value: '12' } })
+  fireEvent.click(screen.getByRole('button', { name: '双线框' }))
+  expect(screen.getByRole('region', { name: 'A4 第 1 页' })).toHaveStyle({ gridTemplateColumns: 'repeat(2, 80mm)', gridAutoRows: '50mm', gap: '3mm' })
+  fireEvent.change(screen.getByLabelText('标签缩放（%）'), { target: { value: '50' } })
+  expect(screen.getByRole('region', { name: 'A4 第 1 页' })).toHaveStyle({ gridTemplateColumns: 'repeat(4, 40mm)', gridAutoRows: '25mm' })
+  fireEvent.change(screen.getByLabelText('列数'), { target: { value: '2' } })
+  expect(screen.getByLabelText('文字大小（%）')).toBeInTheDocument()
+  expect(screen.queryByLabelText('标签缩放（%）')).not.toBeInTheDocument()
+})
+
+
+it('updates every preview page, cell size and crop mark immediately while spacing is edited', async () => {
+  const template = makeTemplate()
+  template.contentMode = 'same'
+  template.layout = { ...template.layout, fillPage: false, copies: 17 }
+  await renderEditor(template)
+  const oldPaths = Array.from(document.querySelectorAll('.label-preview .label-crop-marks path'), el => el.getAttribute('d'))
+  expect(oldPaths).toHaveLength(3)
+  fireEvent.change(screen.getByLabelText('标签间距（mm）'), { target: { value: '5' } })
+  const pages = screen.getAllByRole('region', { name: /A4 第/ })
+  expect(pages).toHaveLength(3)
+  for (const page of pages) expect(page).toHaveStyle({ gap: '5mm', gridTemplateColumns: 'repeat(2, 92.5mm)', gridAutoRows: '65.5mm' })
+  expect(pages.map(el => el.querySelectorAll('.label-card').length)).toEqual([8,8,1])
+  const newPaths = pages.map(el => el.querySelector('.label-crop-marks path')?.getAttribute('d'))
+  newPaths.forEach((path,i) => expect(path).not.toBe(oldPaths[i]))
+  expect(api.save).not.toHaveBeenCalled()
+  fireEvent.change(screen.getByLabelText('标签间距（mm）'), { target: { value: '2' } })
+  expect(screen.getAllByRole('region', { name: /A4 第/ })).toHaveLength(3)
+  for (const page of pages) expect(page).toHaveStyle({ gap: '2mm', gridTemplateColumns: 'repeat(2, 94mm)', gridAutoRows: '67.75mm' })
+  expect(document.querySelector('.label-crop-marks')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
+  const dialog = await openOutput()
+  expect(within(dialog).getByRole('button', { name: '打印 / 另存 PDF' })).toBeDisabled()
+  fireEvent.click(within(dialog).getByRole('button', { name: '返回编辑' }))
+  fireEvent.change(screen.getByLabelText('标签间距（mm）'), { target: { value: '3.5' } })
+  for (const page of pages) expect(page).toHaveStyle({ gap: '3.5mm', gridTemplateColumns: 'repeat(2, 93.25mm)', gridAutoRows: '66.625mm' })
+  expect(document.querySelectorAll('.label-crop-marks')).toHaveLength(3)
+  const print = vi.spyOn(window, 'print').mockImplementation(() => {
+    const output = document.querySelectorAll('.label-print-root .label-paper')
+    expect(output).toHaveLength(3)
+    output.forEach((page,i) => {
+      expect(page).toHaveStyle({ gap: '3.5mm' })
+      expect(page.querySelector('.label-crop-marks path')?.getAttribute('d')).toBe(pages[i].querySelector('.label-crop-marks path')?.getAttribute('d'))
+    })
+  })
+  fireEvent.click(within(await openOutput()).getByRole('button', { name: '打印 / 另存 PDF' }))
+  await waitFor(() => expect(print).toHaveBeenCalledTimes(1))
   print.mockRestore()
 })

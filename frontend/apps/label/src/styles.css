@@ -1,5 +1,5 @@
 .label-nav { display:flex; align-items:center; gap:8px; width:100%; border:0; padding:10px; border-radius:8px; color:var(--color-sidebar-active-text); background:var(--color-sidebar-hover); font:inherit; cursor:pointer; }
-.label-workspace { display:grid; grid-template-columns:minmax(340px, 430px) minmax(0, 1fr); gap:var(--panel-gap); align-items:start; }
+.label-workspace { display:grid; grid-template-columns:minmax(280px, 360px) minmax(0, 1fr); gap:var(--panel-gap); align-items:start; }
 .label-editors { display:grid; gap:var(--panel-gap); min-width:0; }
 .label-fields { display:grid; gap:12px; }
 .label-field { border-bottom:1px solid var(--color-divider); padding-bottom:12px; min-width:0; }
@@ -9,16 +9,16 @@
 .label-default > .field, .label-add > .field { flex:1; min-width:120px; }
 .label-field-summary { margin-top:8px; color:var(--color-text-secondary); }
 .label-preview { min-width:0; position:sticky; top:0; }
-.label-preview-scroll { overflow:auto; max-height:85vh; background:var(--color-surface-muted); padding:12px; }
-.label-preview-pages { display:grid; gap:16px; width:max-content; zoom:0.7; }
-.label-paper { display:grid; box-sizing:border-box; align-content:start; justify-content:start; background:white; color:black; flex:none; }
+.label-preview-scroll { overflow:auto; height:calc(100dvh - 160px); min-height:440px; background:var(--color-surface-muted); padding:16px; display:flex; justify-content:center; align-items:flex-start; }
+.label-preview-pages { display:grid; gap:16px; width:max-content;  }
+.label-paper { position:relative; display:grid; box-sizing:border-box; align-content:start; justify-content:start; background:white; color:black; flex:none; }
 .label-card { box-sizing:border-box; border-style:solid; border-color:black; min-width:0; min-height:0; line-height:1.5; }
 .label-card-content { height:100%; overflow:hidden; }
 .label-card-title { text-align:center; font-size:1.35em; font-weight:700; line-height:1.5; margin-bottom:0.4em; white-space:pre-wrap; overflow-wrap:anywhere; }
 .label-card-line { white-space:pre-wrap; overflow-wrap:anywhere; }
 .label-card-line strong { font-weight:600; }
 .label-print-root { display:none; }
-@media (max-width:1150px) { .label-workspace { grid-template-columns:1fr; } .label-preview { position:static; } .label-preview-scroll { max-height:70vh; } }
+@media (max-width:850px) { .label-workspace { grid-template-columns:1fr; } .label-preview { position:static; } .label-preview-scroll { height:70dvh; min-height:360px; } }
 @media print {
   html,body { height:auto !important; overflow:visible !important; margin:0 !important; padding:0 !important; background:white !important; }
   body > * { display:none !important; }
@@ -28,3 +28,31 @@
   .label-paper:last-child { break-after:auto; }
   .label-card { break-inside:avoid; }
 }
+
+.label-modes { display:flex; gap:8px; margin-bottom:16px; flex-wrap:wrap; }
+.label-modes > button { flex:1; white-space:nowrap; }
+.label-samples { display:grid; gap:8px; padding-bottom:12px; border-bottom:1px solid var(--color-divider); margin-bottom:12px; }
+.label-sample-actions { display:flex; gap:8px; }
+.label-editor-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px; }
+.label-fields .form-grid { display:grid; grid-template-columns:minmax(0, 1fr); }
+.label-fields .form-grid > .field { width:100%; min-width:0; max-width:none; }
+.label-editors { max-height:calc(100dvh - 110px); overflow:auto; }
+@media (max-width:850px) { .label-editors { max-height:none; overflow:visible; } }
+.label-field > button { margin-top:6px; }
+.label-field-settings { max-height:50dvh; overflow:auto; }
+.label-field-settings .label-field-head { flex-wrap:nowrap; }
+.label-field-settings .label-field-head > :first-child { flex:1; min-width:0; }
+.label-card[role="button"] { cursor:pointer; }
+.label-card-selected { outline:2px solid var(--color-accent); outline-offset:-2px; }
+.label-card[role="button"]:focus-visible { outline:3px solid var(--color-accent); outline-offset:-3px; }
+
+.label-layout-grid .form-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); }
+.label-layout-grid .form-grid > .field { min-width:0; max-width:none; width:100%; }
+.label-border-settings { display:grid; gap:8px; margin:12px 0; }
+.label-border-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.label-border-options > button { width:100%; min-width:0; white-space:nowrap; }
+.label-border-options > button:last-child { grid-column:1 / -1; }
+.label-border-swatch { display:inline-block; width:18px; height:14px; border-width:1px; border-color:currentColor; flex:none; }
+
+.label-crop-marks { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+.label-cutting-settings { display:grid; gap:8px; margin:12px 0; }

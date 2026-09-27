@@ -11,7 +11,7 @@ Trada 是 FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、为
 - `frontend/apps/richer/`、`backend/apps/richer/`：Richer 管理会计 App。独立拥有业务中心、采购与销售条款、执行、运费、结算、利润投影、PostgreSQL、文件、权限、审计和备份，并通过统一软件切换器进入。
 - `frontend/apps/calculator/`、`backend/apps/calculator/`：Calculator 盈利测算 App。按明确计价单位计算采购、销售、采购预付款资金成本、销售回款资金成本、运费、仓储费和其他成本，并用独立 SQLite 按 PassAuth 用户保存命名记录。
 - `frontend/apps/folio/`、`backend/apps/folio/`：Folio 资料中心。独立保存客户集团、主体、关系、产品、规格与地点，通过稳定来源身份向业务应用投影共同字段，并与飞书多维表格同步；普通资料编辑不需要审批。
-- `frontend/apps/label/`、`backend/apps/label/`：Label 食品样品标签工具。模板按 PassAuth 用户隔离保存，主体和联系人仅从 Folio 读取，支持 A4 标签编辑与打印。
+- `frontend/apps/label/`、`backend/apps/label/`：Label 样品标签工具。模板按 PassAuth 用户隔离保存，主体和联系人仅从 Folio 读取，支持 A4 标签编辑与打印。
 - `frontend/apps/platform/`、`backend/apps/platform/`：PassAuth 共享登录、会话加载、模块切换和账号中心壳层。
 - `trada/foundation/shared/`：App manifest、模块授权模型、运行时端口拓扑、浏览器导航与传输等跨应用安全共享代码。
 - `trada/foundation/contracts/`：跨包稳定的纯 TypeScript 请求/响应 DTO 与 schema。

@@ -55,6 +55,40 @@ describe('Label API', () => {
     await request(first).get('/api/template').expect(200, saved.body)
   })
 
+  it('keeps legacy templates byte-compatible when optional multi-label fields are absent', async () => {
+    const app = createApp(repository(), { authOverride: actor })
+    const saved = await request(app).put('/api/template').send({ template, version: 0 }).expect(200)
+    expect(saved.body).toEqual({ template, version: 1 })
+    expect(Object.keys(saved.body.template.layout)).toEqual(Object.keys(template.layout))
+  })
+
+  it('accepts the explicit same-content mode without additional labels', async () => {
+    const app = createApp(repository(), { authOverride: actor })
+    await request(app).put('/api/template').send({ template: { ...template, contentMode: 'same' }, version: 0 }).expect(200)
+  })
+
+  it('saves distinct labels with independently validated Folio fields and expiry dates', async () => {
+    const app = createApp(repository(), { authOverride: actor })
+    const mixed = {
+      ...template,
+      contentMode: 'different',
+      layout: { ...template.layout, columns: 2, rows: 4, border: 'dashed' },
+      additionalLabels: [
+        {
+          id: 'second',
+          fields: [
+            { id: 'production', kind: 'productionDate', label: '生产日期', value: '2026-09-23', defaultValue: '' },
+            { id: 'manufacturer', kind: 'manufacturer', label: '生产商', value: '示例工厂', defaultValue: '示例工厂', sourceId: 'manufacturer-1', sourceVersion: 3, defaultSourceId: 'manufacturer-1', defaultSourceVersion: 3 },
+          ],
+          expiry: { mode: 'date', amount: 1, unit: 'days', date: '2026-09-24' },
+        },
+        { id: 'third', fields: [{ id: 'custom', kind: 'custom', label: '备注', value: '冷藏', defaultValue: '' }], expiry: { mode: 'duration', amount: 7, unit: 'days', date: '' } },
+      ],
+    }
+    const saved = await request(app).put('/api/template').send({ template: mixed, version: 0 }).expect(200)
+    expect(saved.body.template).toEqual(mixed)
+  })
+
   it('rejects stale writes and invalid payloads without changing the saved template', async () => {
     const app = createApp(repository(), { authOverride: actor })
     const saved = await request(app).put('/api/template').send({ template, version: 0 })
@@ -67,6 +101,17 @@ describe('Label API', () => {
     await request(app).put('/api/template').send({ template: { ...template, expiry: { ...template.expiry, amount: 0 } }, version: 1 }).expect(400)
     await request(app).put('/api/template').send({ template: { ...template, fields: [...template.fields, { ...template.fields[0], id: 'new-title' }] }, version: 1 }).expect(400)
     await request(app).put('/api/template').send({ template: { ...template, fields: [...template.fields, { id: 'date', kind: 'productionDate', label: '生产日期', value: '2026-09-23', defaultValue: '' }], expiry: { mode: 'date', amount: 12, unit: 'days', date: '2026-09-22' } }, version: 1 }).expect(400)
+    await request(app).put('/api/template').send({ template: { ...template, contentMode: 'mixed' }, version: 1 }).expect(400)
+    await request(app).put('/api/template').send({ template: { ...template, layout: { ...template.layout, columns: 2 } }, version: 1 }).expect(400)
+    await request(app).put('/api/template').send({ template: { ...template, layout: { ...template.layout, columns: 2.5, rows: 2 } }, version: 1 }).expect(400)
+    await request(app).put('/api/template').send({ template: { ...template, layout: { ...template.layout, columns: 10, rows: 10, gap: 20, margin: 30 } }, version: 1 }).expect(400)
+    await request(app).put('/api/template').send({ template: { ...template, layout: { ...template.layout, border: 'groove' } }, version: 1 }).expect(400)
+    await request(app).put('/api/template').send({ template: { ...template, additionalLabels: [{ id: 'second', fields: [], expiry: { mode: 'date', amount: 1, unit: 'days', date: '2026-02-30' } }] }, version: 1 }).expect(400)
+    await request(app).put('/api/template').send({ template: { ...template, additionalLabels: [{ id: 'second', fields: [{ ...template.fields[0], sourceId: 'folio-1', sourceVersion: 1 }], expiry: template.expiry }] }, version: 1 }).expect(400)
+    await request(app).put('/api/template').send({ template: { ...template, additionalLabels: [{ id: 'second', fields: [], expiry: template.expiry }, { id: 'second', fields: [], expiry: template.expiry }] }, version: 1 }).expect(400)
+    await request(app).put('/api/template').send({ template: { ...template, additionalLabels: [{ id: '', fields: [], expiry: template.expiry }] }, version: 1 }).expect(400)
+    await request(app).put('/api/template').send({ template: { ...template, additionalLabels: [{ id: 'nested', fields: [], layout: template.layout, expiry: template.expiry }] }, version: 1 }).expect(400)
+    await request(app).put('/api/template').send({ template: { ...template, additionalLabels: Array.from({ length: 50 }, (_, index) => ({ id: `label-${index}`, fields: [], expiry: template.expiry })) }, version: 1 }).expect(400)
     const current = await request(app).get('/api/template').expect(200)
     expect(current.body).toEqual({ template, version: 1 })
   })
@@ -94,4 +139,19 @@ describe('Label API', () => {
     await request(app).put('/api/template').send({ template: { ...template, fields }, version: 0 }).expect(200)
     await request(app).put('/api/template').send({ template: { ...template, fields: [...fields, { ...fields[0], id: 'extra' }] }, version: 1 }).expect(400)
   })
+
+it.each(['solid', 'dashed', 'dotted', 'double', 'none'])('persists %s borders, rounded corners and cutting marks', async border => {
+  const app = createApp(repository(), { authOverride: actor })
+  const updated = { ...template, layout: { ...template.layout, gap: 3, border, rounded: true, cropMarks: true } }
+  await request(app).put('/api/template').send({ template: updated, version: 0 }).expect(200)
+  const saved = await request(app).get('/api/template').expect(200)
+  expect(saved.body.template).toEqual(updated)
+})
+
+it.each([{ rounded: 'yes' }, { cropMarks: 1 }, { cropMarks: true, gap: 2 }, { cropMarks: true, gap: 3, margin: 2 }])('rejects invalid cutting settings %j without saving', async patch => {
+  const app = createApp(repository(), { authOverride: actor })
+  await request(app).put('/api/template').send({ template: { ...template, layout: { ...template.layout, ...patch } }, version: 0 }).expect(400)
+  expect((await request(app).get('/api/template')).body.template).toBeNull()
+})
+
 })

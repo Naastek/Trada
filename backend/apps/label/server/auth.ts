@@ -20,7 +20,7 @@ export async function attachActor(request: AuthenticatedRequest, options: AuthOp
   const access = await authenticatePassAuthModuleRequest({
     cookieHeader: request.headers.cookie,
     moduleKey: 'label',
-    appLabel: 'Label 标签',
+    appLabel: '样品标签',
     platformAuthMode: options.platformAuthMode,
     platformAuthVerifyUrl: options.platformAuthVerifyUrl,
     platformSessionCookieName: options.platformSessionCookieName,

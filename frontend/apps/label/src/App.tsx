@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
-import { ArrowDown, ArrowUp, LogOut, Plus, Printer, Save, Tag, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Copy, LogOut, Plus, Printer, Save, Tag, Trash2 } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
@@ -9,14 +9,15 @@ import { Button, IconButton } from '@trada/ui/controls'
 import { CheckboxField, Field, FormGrid, SelectField, TextAreaField } from '@trada/ui/form'
 import { PageActions } from '@trada/ui/layout'
 import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
-import { Page, Panel } from '@trada/ui/surfaces'
+import { Modal, ModalActions, Page, Panel } from '@trada/ui/surfaces'
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
 import { api, ApiError, SESSION_EXPIRED_EVENT, toast } from './api'
-import { fieldText, kindNames, makeField, makeTemplate, pagePlan, validDate, type Catalog, type Kind, type LabelField, type Template } from './model'
+import { contentDateError, fieldText, kindNames, labelContents, makeField, makeTemplate, templatePlan, type Catalog, type Kind, type LabelContent, type LabelField, type Template } from './model'
 import { LabelPreview } from './LabelPreview'
 const loginHref = `${TRADA_LOGIN_PATH}?next=${encodeURIComponent('/trada/label/')}`
 const switches = appSwitchOptionsFor('label')
+const borderOptions = [['solid','实线框'],['dashed','虚线框'],['dotted','点线框'],['double','双线框'],['none','无边框']] as const
 const emptyCatalog: Catalog = { entities: [], contacts: [] }
 export default function App() {
   const [template, setTemplate] = useState<Template>(makeTemplate), [version, setVersion] = useState(0)
@@ -28,13 +29,18 @@ export default function App() {
   const [printing, setPrinting] = useState(false)
   const [printAuthorized, setPrintAuthorized] = useState(false)
   const printAuthorizationRef = useRef(false)
+  const printAttempt = useRef(0), printSessionAllowed = useRef(false)
   const [addKind, setAddKind] = useState<Kind>('custom'), [overflow, setOverflow] = useState(false)
+  const [activeIndex, setActiveIndex] = useState(0), [fieldsOpen, setFieldsOpen] = useState(false), [outputOpen, setOutputOpen] = useState(false)
+  const [removeOpen, setRemoveOpen] = useState(false)
   const sessionExpired = useIdleSessionGuard({ enabled: Boolean(actor) && !loggingOut, passAuthKeepAlive: api.refreshPassAuthSession, sessionExpiredEventName: SESSION_EXPIRED_EVENT })
+  useLayoutEffect(() => { printSessionAllowed.current = Boolean(actor) && !sessionExpired && !loggingOut; return () => { printSessionAllowed.current = false } }, [actor, sessionExpired, loggingOut])
+  useEffect(() => () => { printAttempt.current += 1 }, [])
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     if (params.get('view') !== 'editor') { params.set('view', 'editor'); window.history.replaceState(window.history.state, '', `${window.location.pathname}?${params}${window.location.hash}`) }
     let active = true
-    void api.bootstrap().then(async data => { if (!active) return; setActor(data.actor.displayName); const saved = await api.template(); if (!active) return; if (saved.template) setTemplate(saved.template); setVersion(saved.version) }).catch((cause: unknown) => { if (!active) return; if (cause instanceof ApiError && [401,403].includes(cause.status)) setAuthStatus(cause.status); else setError(cause instanceof Error ? cause.message : '加载失败') }).finally(() => { if (active) setLoading(false) })
+    void api.bootstrap().then(async data => { if (!active) return; setActor(data.actor.displayName); const saved = await api.template(); if (!active) return; if (saved.template) setTemplate({...saved.template, fields:saved.template.fields.map(f => f.kind === 'title' && f.label === '标题' ? {...f,label:'样品名称'} : f)}); setVersion(saved.version) }).catch((cause: unknown) => { if (!active) return; if (cause instanceof ApiError && [401,403].includes(cause.status)) setAuthStatus(cause.status); else setError(cause instanceof Error ? cause.message : '加载失败') }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [])
   useEffect(() => { if (!actor) return; let active = true; void api.catalog().then(c => { if (active) setCatalog(c) }).catch((e: unknown) => { if (active) setCatalogError(e instanceof Error ? e.message : '资料加载失败') }); return () => { active = false } }, [actor])
@@ -47,33 +53,64 @@ export default function App() {
     return () => { window.removeEventListener('beforeprint', beforePrint); window.removeEventListener('afterprint', afterPrint) }
   }, [])
   const change = (next: Template) => { editRevision.current += 1; setTemplate(next); setDirty(true) }
-  const updateField = (id: string, patch: Partial<LabelField>) => change({ ...template, fields: template.fields.map(f => f.id === id ? { ...f, ...patch } : f) })
-  const plan = pagePlan(template.layout)
-  const production = template.fields.find(f => f.kind === 'productionDate')?.value ?? ''
-  const dateError = production && !validDate(production) ? '请填写有效的生产日期。' : template.fields.some(f => f.kind === 'expiry') && (template.expiry.mode === 'date' ? !validDate(template.expiry.date) || Boolean(production && template.expiry.date < production) : !Number.isInteger(template.expiry.amount) || template.expiry.amount < 1 || template.expiry.amount > 36500) ? '请检查有效期：到期日期不得早于生产日期，保质期须为 1–36500 的整数。' : ''
-  const sourceError = template.fields.some(f => f.sourceId && !(f.kind === 'contact' ? catalog.contacts : catalog.entities).some(r => r.id === f.sourceId)) ? '已选资料不再可用或未能加载，请重新选择后打印。' : ''
-  const staleSource = template.fields.some(f => f.sourceId && (f.kind === 'contact' ? catalog.contacts : catalog.entities).some(r => r.id === f.sourceId && r.version !== f.sourceVersion))
-  const printError = !template.fields.length ? '请至少添加一个字段。' : !plan.valid ? '尺寸或数量无效，当前标签无法放入 A4。' : dateError || sourceError || (staleSource ? 'Folio 资料已更新，请重新选择对应资料后打印。' : '') || (overflow ? '文字超出标签边框，请增大标签尺寸或减少内容。' : '')
+  const allContents = [template, ...(template.additionalLabels ?? [])]
+  const current = allContents[activeIndex] ?? template
+  const printedContents = labelContents(template)
+  const printedFields = printedContents.flatMap(c => c.fields)
+  const changeCurrent = (next: LabelContent) => {
+    if (activeIndex === 0) change({ ...template, fields: next.fields, expiry: next.expiry })
+    else change({ ...template, additionalLabels: template.additionalLabels?.map((c, i) => i === activeIndex - 1 ? { ...c, fields: next.fields, expiry: next.expiry } : c) })
+  }
+  const updateField = (id: string, patch: Partial<LabelField>) => changeCurrent({ ...current, fields: current.fields.map(f => f.id === id ? { ...f, ...patch } : f) })
+  const plan = templatePlan(template)
+  const dateError = printedContents.map(contentDateError).find(Boolean) ?? ''
+  const saveDateError = allContents.some(c => contentDateError(c))
+  const sourceError = printedFields.some(f => f.sourceId && !(f.kind === 'contact' ? catalog.contacts : catalog.entities).some(r => r.id === f.sourceId)) ? '已选资料不再可用或未能加载，请重新选择后打印。' : ''
+  const staleSource = printedFields.some(f => f.sourceId && (f.kind === 'contact' ? catalog.contacts : catalog.entities).some(r => r.id === f.sourceId && r.version !== f.sourceVersion))
+  const quantityError = !Number.isInteger(template.layout.copies) || template.layout.copies < 1 || template.layout.copies > 500 ? '打印数量须为 1–500 的整数。' : ''
+  const printError = printedContents.some(c => !c.fields.length) ? '每份样品至少需要一个字段。' : quantityError || (template.layout.cropMarks && (template.layout.gap < 3 || template.layout.margin < 3) ? '显示裁切标记时，标签间距和四边留白均须至少 3 mm。' : '') || (!plan.valid ? '当前排版无法放入 A4，请减少行列或间距。' : dateError || sourceError || (staleSource ? 'Folio 资料已更新，请重新选择对应资料后打印。' : '') || (overflow ? '有标签文字超出边框，请在 A4 版式中减少行列、调小文字或精简内容。' : ''))
+  function addSample(copy: boolean) {
+    const fields = current.fields.map(f => copy ? { ...f } : { ...f, value: '', sourceId: undefined, sourceVersion: undefined })
+    change({ ...template, additionalLabels: [...(template.additionalLabels ?? []), { id: crypto.randomUUID(), fields, expiry: copy ? { ...current.expiry } : makeTemplate().expiry }] })
+    setActiveIndex(allContents.length)
+  }
+  function removeSample() {
+    if (activeIndex === 0) {
+      const [first, ...rest] = template.additionalLabels ?? []
+      if (!first) return
+      change({ ...template, fields: first.fields, expiry: first.expiry, additionalLabels: rest })
+    } else change({ ...template, additionalLabels: template.additionalLabels?.filter((_, i) => i !== activeIndex - 1) })
+    setActiveIndex(Math.max(0, activeIndex - 1)); setRemoveOpen(false)
+  }
+  function closeOutput() {
+    printAttempt.current += 1
+    printAuthorizationRef.current = false
+    setPrintAuthorized(false); setPrinting(false); setOutputOpen(false)
+  }
   async function printLabels() {
-    if (printError || printing) return
+    if (printError || printing || !printSessionAllowed.current) return
+    const attempt = ++printAttempt.current
     const revision = editRevision.current
     printAuthorizationRef.current = false; setPrintAuthorized(false); setPrinting(true); setError('')
     try {
       const latest = await api.catalog()
+      if (attempt !== printAttempt.current) return
       flushSync(() => setCatalog(latest))
+      if (!printSessionAllowed.current) throw new Error('登录已失效，请重新登录后打印。')
       if (revision !== editRevision.current) throw new Error('内容已修改，请重新打印。')
-      const invalid = template.fields.some(f => f.sourceId && !(f.kind === 'contact' ? latest.contacts : latest.entities).some(r => r.id === f.sourceId && r.version === f.sourceVersion))
+      const invalid = printedFields.some(f => f.sourceId && !(f.kind === 'contact' ? latest.contacts : latest.entities).some(r => r.id === f.sourceId && r.version === f.sourceVersion))
       if (invalid) throw new Error('Folio 资料已变化，请更新所选资料后打印。')
       printAuthorizationRef.current = true
       flushSync(() => setPrintAuthorized(true))
+      if (!printSessionAllowed.current || attempt !== printAttempt.current) return
       window.print()
-    } catch (cause) { setError(cause instanceof Error ? cause.message : '打印检查失败，请重试。') }
-    finally { printAuthorizationRef.current = false; setPrintAuthorized(false); setPrinting(false) }
+    } catch (cause) { if (attempt === printAttempt.current) setError(cause instanceof Error ? cause.message : '打印检查失败，请重试。') }
+    finally { if (attempt === printAttempt.current) { printAuthorizationRef.current = false; setPrintAuthorized(false); setPrinting(false) } }
   }
-  async function save() { const revision = editRevision.current; setBusy(true); setError(''); try { const result = await api.save(template, version); setVersion(result.version); if (revision === editRevision.current) setDirty(false); toast('默认模板已保存', 'success') } catch (e) { setError(e instanceof Error ? e.message : '保存失败') } finally { setBusy(false) } }
+  async function save() { const revision = editRevision.current; setBusy(true); setError(''); try { const result = await api.save(template, version); setVersion(result.version); if (revision === editRevision.current) setDirty(false); toast('标签内容已保存', 'success') } catch (e) { setError(e instanceof Error ? e.message : '保存失败') } finally { setBusy(false) } }
   async function logout() { setLoggingOut(true); try { await api.logout(); notifySessionRevoked(); window.location.assign(loginHref) } catch(e) { setError(e instanceof Error ? e.message : '退出失败') } finally { setLoggingOut(false) } }
   async function refreshCatalog() { try { setCatalog(await api.catalog()); setCatalogError('') } catch(e) { setCatalogError(e instanceof Error ? e.message : '资料加载失败') } }
-  function move(index: number, direction: number) { const fields = [...template.fields]; [fields[index], fields[index + direction]] = [fields[index + direction], fields[index]]; change({ ...template, fields }) }
+  function move(index: number, direction: number) { const fields = [...current.fields]; [fields[index], fields[index + direction]] = [fields[index + direction], fields[index]]; changeCurrent({ ...current, fields }) }
   function selectSource(field: LabelField, sourceId: string) { const record = (field.kind === 'contact' ? catalog.contacts : catalog.entities).find(r => r.id === sourceId); updateField(field.id, { sourceId: record?.id, sourceVersion: record?.version, value: record ? 'phone' in record ? `${record.name} ${record.phone}`.trim() : record.name : '' }) }
   if (loading) return <FullscreenState loading><LoadingState message="Label 正在加载" /></FullscreenState>
   if (authStatus === 403) return <AccessDeniedScreen eyebrow="样品标签" heading="尚未开通 Label" message="请联系平台管理员开通 Label 访问权限。" />
@@ -82,27 +119,62 @@ export default function App() {
   const nav = <button type="button" className="label-nav" aria-current="page" onClick={() => setMenuOpen(false)}><Tag size={16} />样品标签</button>
   return <AppShell brand={{ title: 'Label', subtitle: '样品标签' }} collapsed={collapsed} onToggleCollapsed={() => setCollapsed(!collapsed)} appSwitchOptions={switches} version={getAppReleaseVersion('label')} nav={nav} footer={<><strong>{actor}</strong><IconButton label="退出登录" icon={<LogOut size={15} />} onClick={() => void logout()} disabled={loggingOut} /></>} mobile={{ menuOpen, onToggleMenu: () => setMenuOpen(!menuOpen), menu: <>{nav}<MobileMenuLogoutAction onLogout={() => void logout()} disabled={loggingOut} /></> }} overlay={<SessionExpiredDialog open={sessionExpired} loginHref={loginHref} />}>
     <Page title="样品标签">
-      <PageActions><span>{dirty ? '模板未保存' : ''}</span><Button icon={<Save size={15} />} disabled={busy || Boolean(dateError) || !plan.valid} onClick={() => void save()}>保存默认模板</Button><Button icon={<Printer size={15} />} variant="primary" disabled={Boolean(printError) || sessionExpired || printing} onClick={() => void printLabels()}>打印 A4</Button></PageActions>
+      <PageActions><span>{dirty ? '未保存' : ''}</span><Button icon={<Save size={15} />} disabled={busy || saveDateError || !plan.valid} onClick={() => void save()}>保存</Button><Button icon={<Printer size={15} />} variant="primary" disabled={sessionExpired || printing} onClick={() => setOutputOpen(true)}>打印 / PDF</Button></PageActions>
       {error && <ErrorState message={error} />}
       <div className="label-workspace"><div className="label-editors">
-        <Panel title="标签字段" titleHint="各字段可自由增删和排序。空白默认值保留空白；保存默认模板会保存当前内容、默认值和排版，下次打开自动载入。">
+        <Panel title="A4 版式" titleHint="先确定纸张方向、行列和留白，再填写样品。所有设置即时作用于右侧预览，打印使用同一份版式。裁切标记在标签外侧，开启时标签间距和四边留白均须至少 3 mm；圆角只改变框线，纸张圆角需另行裁切。">
+          {template.layout.columns === undefined && <p>{`旧版固定尺寸：${(template.layout.width * template.layout.scale / 100).toFixed(1)} × ${(template.layout.height * template.layout.scale / 100).toFixed(1)} mm；修改行列后按 A4 等分。`}</p>}
+          <div className="label-layout-grid"><FormGrid onSubmit={e => e.preventDefault()}>
+            <SelectField label="方向" value={template.layout.landscape ? 'landscape' : 'portrait'} sortOptions={false} options={[{value:'portrait',label:'纵向'},{value:'landscape',label:'横向'}]} onChange={value => change({...template,layout:{...template.layout,landscape:value === 'landscape'}})} />
+            <Field label={template.layout.columns === undefined ? "标签缩放（%）" : "文字大小（%）"} type="number" value={String(template.layout.scale)} onChange={value => change({...template,layout:{...template.layout,scale:Number(value)}})} />
+
+            {([['columns','列数'],['rows','行数']] as const).map(([key,label]) => <Field key={key} label={label} type="number" value={String(template.layout[key] ?? plan[key])} onChange={value => change({...template,layout:{...template.layout,columns:template.layout.columns ?? plan.columns,rows:template.layout.rows ?? plan.rows,[key]:Number(value)}})} />)}
+            {([['margin','四边留白（mm）'],['gap','标签间距（mm）']] as const).map(([key,label]) => <Field key={key} label={label} type="number" value={String(template.layout[key])} onChange={value => change({...template,layout:{...template.layout,[key]:Number(value)}})} />)}
+          </FormGrid></div>
+          <div className="label-border-settings"><strong id="label-border-heading">标签边框</strong><div className="label-border-options" role="group" aria-labelledby="label-border-heading">{borderOptions.map(([border,label]) => <Button key={border} aria-pressed={(template.layout.border ?? 'solid') === border} variant={(template.layout.border ?? 'solid') === border ? 'primary' : 'secondary'} icon={border === 'none' ? undefined : <span aria-hidden="true" className="label-border-swatch" style={{borderStyle:border,borderWidth:border === 'double' ? 3 : 1,borderRadius:template.layout.rounded ? 4 : 0}} />} onClick={() => change({...template,layout:{...template.layout,border}})}>{label}</Button>)}</div></div>
+          <div className="label-cutting-settings">
+            <CheckboxField label="圆角边框" checked={template.layout.rounded ?? false} disabled={template.layout.border === 'none'} onCheckedChange={rounded => change({...template,layout:{...template.layout,rounded}})} />
+            <CheckboxField label="打印裁切标记" checked={template.layout.cropMarks ?? false} onCheckedChange={cropMarks => change({...template,layout:{...template.layout,cropMarks}})} />
+            {template.layout.gap < 3 && <p>当前间距不足 3 mm，裁切空间较窄。</p>}
+            {(template.layout.gap < 3 || template.layout.margin < 3) && <Button onClick={() => change({...template,layout:{...template.layout,gap:Math.max(3,template.layout.gap),margin:Math.max(3,template.layout.margin)}})}>留出裁切空间</Button>}
+          </div>
+          <Button onClick={() => change({...template,layout:{...template.layout,margin:10,gap:3,scale:100}})}>恢复默认留白与文字</Button>
+
+        </Panel>
+        <Panel title="样品信息">
+          <div className="label-modes" role="group" aria-label="标签内容模式">{([['different','每张不同'],['same','相同内容密铺']] as const).map(([mode,label]) => <Button key={mode} variant={(template.contentMode ?? 'same') === mode ? 'primary' : 'secondary'} aria-pressed={(template.contentMode ?? 'same') === mode} onClick={() => { change({...template,contentMode:mode,layout:mode === 'different' && quantityError ? {...template.layout,copies:1} : template.layout}); setActiveIndex(0) }}>{label}</Button>)}</div>
+          {(template.contentMode ?? 'same') === 'same' ? <><CheckboxField label="密铺一页" checked={template.layout.fillPage} onCheckedChange={fillPage => change({...template,layout:{...template.layout,fillPage,copies:fillPage && quantityError ? 1 : template.layout.copies}})} />{!template.layout.fillPage && <Field label="打印数量" type="number" value={String(template.layout.copies)} onChange={value => change({...template,layout:{...template.layout,copies:Number(value)}})} />}</> : null}
+          {template.contentMode === 'different' && <div className="label-samples">
+            <SelectField label="当前样品" value={String(activeIndex)} sortOptions={false} options={allContents.map((c,i) => ({value:String(i),label:`${i + 1}. ${c.fields.find(f => f.kind === 'title')?.value || '未命名样品'}`}))} onChange={value => setActiveIndex(Number(value))} />
+            <div className="label-sample-actions"><Button icon={<Plus size={14} />} disabled={allContents.length >= 50} onClick={() => addSample(false)}>新增样品</Button><IconButton label="复制当前样品" icon={<Copy size={14} />} disabled={allContents.length >= 50} onClick={() => addSample(true)} /><Button variant="danger" aria-label="删除当前样品" icon={<Trash2 size={14} />} disabled={allContents.length <= 1} onClick={() => setRemoveOpen(true)}>删除</Button></div>
+          </div>}
+          <div className="label-editor-heading"><strong>{template.contentMode === 'different' ? `样品 ${activeIndex + 1} / ${allContents.length}` : '所有标签使用以下内容'}</strong><Button onClick={() => setFieldsOpen(true)}>编辑字段</Button></div>
           {catalogError && <ErrorState message={catalogError} action={<Button onClick={() => void refreshCatalog()}>重试资料</Button>} />}
-          <div className="label-fields">{template.fields.map((field, index) => <section className="label-field" key={field.id} aria-label={`${kindNames[field.kind]}字段`}>
-            <div className="label-field-head"><strong>{kindNames[field.kind]}</strong><div className="label-field-actions"><IconButton label={`上移${field.label}`} icon={<ArrowUp size={14} />} disabled={index === 0} onClick={() => move(index,-1)} /><IconButton label={`下移${field.label}`} icon={<ArrowDown size={14} />} disabled={index === template.fields.length - 1} onClick={() => move(index,1)} /><Button variant="danger" icon={<Trash2 size={14} />} onClick={() => change({ ...template, fields: template.fields.filter(f => f.id !== field.id), expiry: field.kind === 'expiry' ? makeTemplate().expiry : template.expiry })}>删除字段</Button></div></div>
+          <div className="label-fields">{current.fields.map(field => <section className="label-field" key={field.id} aria-label={`${kindNames[field.kind]}字段`}>
             <FormGrid onSubmit={e => e.preventDefault()}>
-              <Field label="字段名称" value={field.label} maxLength={80} onChange={label => updateField(field.id,{label})} />
-              {['company','manufacturer','contact'].includes(field.kind) ? <SelectField label={field.label} value={field.sourceId ?? ''} options={(field.kind === 'contact' ? catalog.contacts.map(r => ({ value: r.id, label: `${r.name} ${r.phone} · ${catalog.entities.find(e => e.id === r.entityId)?.name ?? ''}` })) : catalog.entities.filter(r => field.kind !== 'company' || r.usage.includes('我方主体')).map(r => ({value:r.id,label:r.name}))).concat(field.sourceId && !(field.kind === 'contact' ? catalog.contacts : catalog.entities).some(r => r.id === field.sourceId) ? [{value:field.sourceId,label:`${field.value}（不可用）`}] : [])} onChange={value => selectSource(field,value)} emptyLabel="留空" /> : field.kind === 'expiry' ? <><SelectField label="有效期方式" value={template.expiry.mode} sortOptions={false} options={[{value:'duration',label:'按保质期计算'},{value:'date',label:'直接填写到期日期'}]} onChange={mode => change({...template,expiry:{...template.expiry,mode:mode as 'duration'|'date'}})} />{template.expiry.mode === 'date' ? <Field label="到期日期" type="date" value={template.expiry.date} onChange={date => change({...template,expiry:{...template.expiry,date}})} /> : <><Field label="保质期" type="number" value={String(template.expiry.amount)} onChange={value => change({...template,expiry:{...template.expiry,amount:Number(value)}})} /><SelectField label="保质期单位" value={template.expiry.unit} sortOptions={false} options={[{value:'days',label:'天'},{value:'months',label:'个月'},{value:'years',label:'年'}]} onChange={unit => change({...template,expiry:{...template.expiry,unit:unit as Template['expiry']['unit']}})} /></>}</> : ['notes','custom'].includes(field.kind) ? <TextAreaField label={field.label} value={field.value} rows={2} maxLength={2000} onChange={value => updateField(field.id,{value})} /> : <Field label={field.label} value={field.value} type={field.kind === 'productionDate' ? 'date' : 'text'} maxLength={2000} onChange={value => updateField(field.id,{value})} />}
+              {['company','manufacturer','contact'].includes(field.kind) ? <SelectField label={field.label} value={field.sourceId ?? ''} options={(field.kind === 'contact' ? catalog.contacts.map(r => ({ value: r.id, label: `${r.name} ${r.phone} · ${catalog.entities.find(e => e.id === r.entityId)?.name ?? ''}` })) : catalog.entities.filter(r => field.kind !== 'company' || r.usage.includes('我方主体')).map(r => ({value:r.id,label:r.name}))).concat(field.sourceId && !(field.kind === 'contact' ? catalog.contacts : catalog.entities).some(r => r.id === field.sourceId) ? [{value:field.sourceId,label:`${field.value}（不可用）`}] : [])} onChange={value => selectSource(field,value)} emptyLabel="留空" /> : field.kind === 'expiry' ? <><SelectField label="有效期方式" value={current.expiry.mode} sortOptions={false} options={[{value:'duration',label:'按保质期计算'},{value:'date',label:'直接填写到期日期'}]} onChange={mode => changeCurrent({...current,expiry:{...current.expiry,mode:mode as 'duration'|'date'}})} />{current.expiry.mode === 'date' ? <Field label="到期日期" type="date" value={current.expiry.date} onChange={date => changeCurrent({...current,expiry:{...current.expiry,date}})} /> : <><Field label="保质期" type="number" value={String(current.expiry.amount)} onChange={value => changeCurrent({...current,expiry:{...current.expiry,amount:Number(value)}})} /><SelectField label="保质期单位" value={current.expiry.unit} sortOptions={false} options={[{value:'days',label:'天'},{value:'months',label:'个月'},{value:'years',label:'年'}]} onChange={unit => changeCurrent({...current,expiry:{...current.expiry,unit:unit as Template['expiry']['unit']}})} /></>}</> : ['notes','custom'].includes(field.kind) ? <TextAreaField label={field.label} value={field.value} rows={2} maxLength={2000} onChange={value => updateField(field.id,{value})} /> : <Field label={field.label} value={field.value} type={field.kind === 'productionDate' ? 'date' : 'text'} maxLength={2000} onChange={value => updateField(field.id,{value})} />}
             </FormGrid>
-            {['company','manufacturer','contact'].includes(field.kind) && field.sourceId && <Button onClick={() => selectSource(field,field.sourceId!)}>更新所选资料</Button>}
-            {field.kind === 'expiry' ? <div className="label-field-summary">{fieldText(field,template)}</div> : <div className="label-default"><Field label={`${field.label}默认值`} value={field.defaultValue} type={field.kind === 'productionDate' ? 'date' : 'text'} maxLength={2000} readOnly={['company','manufacturer','contact'].includes(field.kind)} onChange={defaultValue => updateField(field.id,{defaultValue})} /><Button onClick={() => updateField(field.id,{defaultValue:field.value,defaultSourceId:field.sourceId,defaultSourceVersion:field.sourceVersion})}>设为默认</Button><Button onClick={() => updateField(field.id,{value:field.defaultValue,sourceId:field.defaultSourceId,sourceVersion:field.defaultSourceVersion})}>使用默认</Button></div>}
+            {['company','manufacturer','contact'].includes(field.kind) && field.sourceId && (field.kind === 'contact' ? catalog.contacts : catalog.entities).some(r => r.id === field.sourceId && r.version !== field.sourceVersion) && <Button onClick={() => selectSource(field,field.sourceId!)}>更新所选资料</Button>}
+            {field.kind === 'expiry' && current.expiry.mode === 'duration' && <div className="label-field-summary">{fieldText(field,current)}</div>}
           </section>)}</div>
-          <div className="label-add"><SelectField label="添加字段" value={addKind} options={(Object.keys(kindNames) as Kind[]).filter(k => k === 'custom' || !template.fields.some(f => f.kind === k)).map(k => ({value:k,label:kindNames[k]}))} onChange={value => setAddKind(value as Kind)} /><Button icon={<Plus size={15} />} disabled={template.fields.length >= 40 || !addKind || (addKind !== 'custom' && template.fields.some(f => f.kind === addKind))} onClick={() => change({...template,fields:[...template.fields,makeField(addKind)]})}>添加字段</Button></div>
         </Panel>
-        <Panel title="A4 排版" titleHint="尺寸和边距单位为毫米。缩放会同时改变标签尺寸、文字及边框。按月或年计算有效期时，月底取目标月最后一天；打印时选择实际大小（100%）并关闭页眉页脚。">
-          <FormGrid onSubmit={e => e.preventDefault()}>{([['width','标签宽度（mm）'],['height','标签高度（mm）'],['scale','整体缩放（%）'],['margin','纸张边距（mm）'],['gap','标签间距（mm）'],['copies','打印数量']] as const).map(([key,label]) => <Field key={key} label={label} type="number" value={String(template.layout[key])} disabled={key === 'copies' && template.layout.fillPage} onChange={value => change({...template,layout:{...template.layout,[key]:Number(value)}})} />)}</FormGrid>
-          <CheckboxField label="密铺一页" checked={template.layout.fillPage} onCheckedChange={fillPage => change({...template,layout:{...template.layout,fillPage}})} /><CheckboxField label="A4 横向" checked={template.layout.landscape} onCheckedChange={landscape => change({...template,layout:{...template.layout,landscape}})} />
+      </div><div className="label-preview"><Panel title="打印预览" hint={plan.previewValid ? `A4 · ${plan.columns} 列 × ${plan.rows} 行 · ${plan.total} 张 · ${plan.pages} 页` : undefined}>{printError && <ErrorState message={printError} />}<LabelPreview template={template} onOverflow={setOverflow} activeIndex={activeIndex} onSelect={setActiveIndex} /></Panel></div></div>
+      <Modal title="编辑字段" open={fieldsOpen} onClose={() => setFieldsOpen(false)}>
+        <p className="label-field-summary">调整当前样品的字段；复制样品会同时复制这些设置。</p>
+        <div className="label-field-settings">{current.fields.map((field,index) => <section key={field.id} aria-label={`${kindNames[field.kind]}设置`} className="label-field-head"><Field label={`${kindNames[field.kind]}字段名称`} value={field.label} maxLength={80} onChange={label => updateField(field.id,{label})} /><div className="label-field-actions"><IconButton label={`上移${field.label}`} icon={<ArrowUp size={14} />} disabled={index === 0} onClick={() => move(index,-1)} /><IconButton label={`下移${field.label}`} icon={<ArrowDown size={14} />} disabled={index === current.fields.length - 1} onClick={() => move(index,1)} /><Button variant="danger" aria-label={`删除${field.label}字段`} icon={<Trash2 size={14} />} onClick={() => changeCurrent({...current,fields:current.fields.filter(f => f.id !== field.id),expiry:field.kind === 'expiry' ? makeTemplate().expiry : current.expiry})}>删除</Button></div></section>)}</div>
+        <div className="label-add"><SelectField label="添加字段" value={addKind} options={(Object.keys(kindNames) as Kind[]).filter(k => k === 'custom' || !current.fields.some(f => f.kind === k)).map(k => ({value:k,label:kindNames[k]}))} onChange={value => setAddKind(value as Kind)} /><Button icon={<Plus size={15} />} disabled={current.fields.length >= 40 || !addKind || (addKind !== 'custom' && current.fields.some(f => f.kind === addKind))} onClick={() => changeCurrent({...current,fields:[...current.fields,makeField(addKind)]})}>添加字段</Button></div>
+        <ModalActions><Button variant="primary" onClick={() => setFieldsOpen(false)}>完成</Button></ModalActions>
+      </Modal>
+      <Modal title="打印 / PDF" open={outputOpen} onClose={closeOutput}>
+        <Panel title="输出确认">
+          <p>{`A4 ${template.layout.landscape ? '横向' : '纵向'} · ${plan.columns} 列 × ${plan.rows} 行 · ${plan.total} 张 · ${plan.pages} 页`}</p>
+          <p>{`四边留白 ${template.layout.margin} mm · 间距 ${template.layout.gap} mm · ${borderOptions.find(([value]) => value === (template.layout.border ?? 'solid'))?.[1]}${template.layout.border !== 'none' && template.layout.rounded ? ' · 圆角' : ''} · ${template.layout.cropMarks ? '含裁切标记' : '无裁切标记'}`}</p>
+          <p>系统打印请选择 A4、实际大小（100%），不叠加页边距，并关闭页眉页脚。选择“另存为 PDF”可保存文件。</p>
         </Panel>
-      </div><div className="label-preview"><Panel title="打印预览" hint={plan.valid ? `${plan.columns} 列 × ${plan.rows} 行 · ${plan.total} 张 · ${plan.pages} 页` : undefined}>{printError && <ErrorState message={printError} />}<div className="label-preview-scroll"><LabelPreview template={template} onOverflow={setOverflow} /></div></Panel></div></div>
+        {printError && <ErrorState message={printError} />}
+        <ModalActions><Button onClick={closeOutput}>返回编辑</Button><Button variant="primary" icon={<Printer size={15} />} disabled={Boolean(printError) || printing || sessionExpired} onClick={() => void printLabels()}>打印 / 另存 PDF</Button></ModalActions>
+      </Modal>
+      <Modal title="删除当前样品" open={removeOpen} onClose={() => setRemoveOpen(false)}><p>将移除样品 {activeIndex + 1} 的内容，其余样品保留。</p><ModalActions><Button onClick={() => setRemoveOpen(false)}>取消</Button><Button variant="danger" onClick={removeSample}>删除样品</Button></ModalActions></Modal>
     </Page>
     {printAuthorized && !sessionExpired ? createPortal(<div className="label-print-root" data-print-authorized="true"><style>{`@page { size: A4 ${template.layout.landscape ? 'landscape' : 'portrait'}; margin: 0; }`}</style><LabelPreview template={template} print /></div>, document.body) : null}
   </AppShell>
