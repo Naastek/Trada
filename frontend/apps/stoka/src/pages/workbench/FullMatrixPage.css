@@ -33,7 +33,7 @@
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
-  grid-template-rows: 66px 30px repeat(3, 24px) 34px 38px;
+  grid-template-rows: 66px 30px repeat(3, 24px) 34px minmax(46px, auto);
   grid-auto-flow: column;
 }
 
