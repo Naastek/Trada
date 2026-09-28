@@ -1,8 +1,8 @@
 .label-nav { display:flex; align-items:center; gap:8px; width:100%; border:0; padding:10px; border-radius:8px; color:var(--color-sidebar-active-text); background:var(--color-sidebar-hover); font:inherit; cursor:pointer; }
-.label-workspace { display:grid; grid-template-columns:minmax(280px, 360px) minmax(0, 1fr); gap:var(--panel-gap); align-items:start; }
-.label-editors { display:grid; gap:var(--panel-gap); min-width:0; }
-.label-fields { display:grid; gap:12px; }
-.label-field { border-bottom:1px solid var(--color-divider); padding-bottom:12px; min-width:0; }
+.label-workspace { display:grid; grid-template-columns:minmax(360px, 480px) minmax(0, 1fr); gap:8px; align-items:start; }
+.label-editors { display:grid; gap:8px; min-width:0; }
+.label-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.label-field { border-bottom:1px solid var(--color-divider); padding-bottom:8px; min-width:0; }
 .label-field-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; flex-wrap:wrap; }
 .label-field-actions { display:flex; gap:4px; align-items:center; }
 .label-default, .label-add { display:flex; gap:8px; align-items:end; margin-top:8px; flex-wrap:wrap; }
@@ -29,11 +29,11 @@
   .label-card { break-inside:avoid; }
 }
 
-.label-modes { display:flex; gap:8px; margin-bottom:16px; flex-wrap:wrap; }
+.label-modes { display:flex; gap:8px; margin-bottom:8px; flex-wrap:wrap; }
 .label-modes > button { flex:1; white-space:nowrap; }
-.label-samples { display:grid; gap:8px; padding-bottom:12px; border-bottom:1px solid var(--color-divider); margin-bottom:12px; }
+.label-samples { display:grid; gap:8px; padding-bottom:8px; border-bottom:1px solid var(--color-divider); margin-bottom:8px; }
 .label-sample-actions { display:flex; gap:8px; }
-.label-editor-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px; }
+.label-editor-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
 .label-fields .form-grid { display:grid; grid-template-columns:minmax(0, 1fr); }
 .label-fields .form-grid > .field { width:100%; min-width:0; max-width:none; }
 .label-editors { max-height:calc(100dvh - 110px); overflow:auto; }
@@ -46,13 +46,31 @@
 .label-card-selected { outline:2px solid var(--color-accent); outline-offset:-2px; }
 .label-card[role="button"]:focus-visible { outline:3px solid var(--color-accent); outline-offset:-3px; }
 
-.label-layout-grid .form-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); }
+.label-layout-grid .form-grid { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); }
 .label-layout-grid .form-grid > .field { min-width:0; max-width:none; width:100%; }
-.label-border-settings { display:grid; gap:8px; margin:12px 0; }
-.label-border-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.label-border-settings { display:grid; gap:8px; margin:8px 0; }
+.label-border-options { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; }
 .label-border-options > button { width:100%; min-width:0; white-space:nowrap; }
-.label-border-options > button:last-child { grid-column:1 / -1; }
+
 .label-border-swatch { display:inline-block; width:18px; height:14px; border-width:1px; border-color:currentColor; flex:none; }
 
 .label-crop-marks { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
-.label-cutting-settings { display:grid; gap:8px; margin:12px 0; }
+.label-cutting-settings { display:grid; gap:8px; margin:8px 0; }
+
+.label-field-head { flex-wrap:nowrap; gap:4px; margin-bottom:4px; }
+.label-field-head > .field { min-width:0; flex:1; }
+.label-field-actions { gap:0; }
+.label-field-actions .icon-button { width:26px; height:28px; }
+.label-fields .form-grid { gap:6px; }
+.label-layout-grid .form-grid { gap:8px; }
+.label-batch { display:flex; gap:8px; align-items:flex-end; }
+.label-batch > .field { flex:1; min-width:0; }
+.label-cutting-settings { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.label-cutting-settings > p, .label-cutting-settings > .secondary-button { grid-column:1 / -1; }
+@media (max-width:1100px) and (min-width:851px), (max-width:480px) { .label-fields { grid-template-columns:1fr; } }
+@media (max-width:480px) { .label-workspace { grid-template-columns:minmax(0,1fr); } }
+@media print { .label-crop-marks { display:none !important; } }
+
+.label-field-head > .field > span, .label-field--simple > .form-grid > .field > span { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+
+@media (max-width:480px) { .label-layout-grid .form-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }

@@ -29,7 +29,7 @@ beforeEach(() => {
 async function renderEditor(template: Template | null = null) {
   vi.mocked(api.template).mockResolvedValue({ template, version: template ? 2 : 0 })
   render(<App />)
-  await screen.findByRole('button', { name: '编辑字段' })
+  await screen.findByRole('button', { name: '添加字段' })
 }
 
 function changeSampleName(value: string) {
@@ -54,13 +54,13 @@ it('keeps the current navigation value in the URL while editing daily sample fie
 
   changeSampleName('桂花乌龙')
   fireEvent.change(screen.getByLabelText('储存方式'), { target: { value: '阴凉干燥处保存' } })
-  fireEvent.click(screen.getByRole('button', { name: '编辑字段' }))
-  const dialog = await screen.findByRole('dialog', { name: '编辑字段' })
-  fireEvent.click(within(dialog).getByRole('combobox', { name: '选择添加字段' }))
+  expect(screen.queryByRole('button', { name: '编辑字段' })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('combobox', { name: '选择添加字段' }))
   fireEvent.click(screen.getByRole('option', { name: '自定义输入框' }))
-  fireEvent.click(within(dialog).getByRole('button', { name: '添加字段' }))
-  expect(within(dialog).getByRole('region', { name: '自定义输入框设置' })).toBeInTheDocument()
-  fireEvent.click(within(dialog).getByRole('button', { name: '完成' }))
+  fireEvent.click(screen.getByRole('button', { name: '添加字段' }))
+  expect(screen.getByRole('region', { name: '自定义输入框字段' })).toBeInTheDocument()
+  fireEvent.change(screen.getByLabelText('自定义输入框字段名称'), { target: { value: '口味' } })
+  fireEvent.change(screen.getByLabelText('口味'), { target: { value: '原味' } })
 
   fireEvent.click(screen.getByRole('button', { name: '保存' }))
   await waitFor(() => expect(api.save).toHaveBeenCalledWith(expect.objectContaining({
@@ -326,7 +326,7 @@ it('loads saved page settings and border selection before opening any output dia
 })
 
 
-it('combines double and rounded borders with cutting marks in preview and print', async () => {
+it('preserves double and rounded borders in print without preview cutting marks', async () => {
   await renderEditor()
   fireEvent.click(screen.getByRole('button', { name: '双线框' }))
   fireEvent.click(screen.getByRole('checkbox', { name: '圆角边框' }))
@@ -336,13 +336,15 @@ it('combines double and rounded borders with cutting marks in preview and print'
   expect(preview.querySelector('.label-crop-marks path')).toHaveAttribute('d')
   fireEvent.change(screen.getByLabelText('文字大小（%）'), { target: { value: '50' } })
   expect(preview.querySelector('.label-card')).toHaveStyle({ borderWidth: '0.8mm', borderRadius: '2mm' })
+  let printed: Element | null = null
   const print = vi.spyOn(window, 'print').mockImplementation(() => {
-    expect(document.querySelector('.label-print-root .label-card')).toHaveStyle({ borderStyle: 'double', borderWidth: '0.8mm', borderRadius: '2mm' })
-    expect(document.querySelector('.label-print-root .label-crop-marks path')?.getAttribute('d')).toBe(preview.querySelector('.label-crop-marks path')?.getAttribute('d'))
+    printed = document.querySelector('.label-print-root')!.cloneNode(true) as Element
   })
   const dialog = await openOutput()
   fireEvent.click(within(dialog).getByRole('button', { name: '打印 / 另存 PDF' }))
   await waitFor(() => expect(print).toHaveBeenCalledTimes(1))
+  expect(printed!.querySelector('.label-card')).toHaveStyle({ borderStyle: 'double', borderWidth: '0.8mm', borderRadius: '2mm' })
+  expect(printed!.querySelector('.label-crop-marks')).toBeNull()
   print.mockRestore()
 })
 
@@ -356,7 +358,7 @@ it('keeps cutting marks for borderless labels and makes insufficient gutters act
   fireEvent.click(screen.getByRole('button', { name: '留出裁切空间' }))
   expect(screen.getByLabelText('标签间距（mm）')).toHaveValue(3)
   expect(document.querySelector('.label-crop-marks')).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('checkbox', { name: '打印裁切标记' }))
+  fireEvent.click(screen.getByRole('checkbox', { name: '显示裁切参考线' }))
   expect(document.querySelector('.label-crop-marks')).not.toBeInTheDocument()
 })
 
@@ -403,15 +405,66 @@ it('updates every preview page, cell size and crop mark immediately while spacin
   fireEvent.change(screen.getByLabelText('标签间距（mm）'), { target: { value: '3.5' } })
   for (const page of pages) expect(page).toHaveStyle({ gap: '3.5mm', gridTemplateColumns: 'repeat(2, 93.25mm)', gridAutoRows: '66.625mm' })
   expect(document.querySelectorAll('.label-crop-marks')).toHaveLength(3)
+  let printed: Element | null = null
   const print = vi.spyOn(window, 'print').mockImplementation(() => {
-    const output = document.querySelectorAll('.label-print-root .label-paper')
-    expect(output).toHaveLength(3)
-    output.forEach((page,i) => {
-      expect(page).toHaveStyle({ gap: '3.5mm' })
-      expect(page.querySelector('.label-crop-marks path')?.getAttribute('d')).toBe(pages[i].querySelector('.label-crop-marks path')?.getAttribute('d'))
-    })
+    printed = document.querySelector('.label-print-root')!.cloneNode(true) as Element
   })
   fireEvent.click(within(await openOutput()).getByRole('button', { name: '打印 / 另存 PDF' }))
   await waitFor(() => expect(print).toHaveBeenCalledTimes(1))
+  const output = printed!.querySelectorAll('.label-paper')
+  expect(output).toHaveLength(3)
+  output.forEach(page => {
+    expect(page).toHaveStyle({ gap: '3.5mm' })
+    expect(page.querySelector('.label-crop-marks')).toBeNull()
+  })
+  print.mockRestore()
+})
+
+
+it('copies common content in a batch and keeps each sample independently editable', async () => {
+  const template = makeTemplate()
+  template.fields.find(f => f.kind === 'company')!.sourceId = 'entity-qa'
+  template.fields.find(f => f.kind === 'company')!.sourceVersion = 3
+  template.fields.find(f => f.kind === 'company')!.value = '样品公司'
+  template.expiry = { mode: 'date', date: '2027-09-28', amount: 12, unit: 'months' }
+  await renderEditor(template)
+  changeSampleName('共同样品')
+  fireEvent.change(screen.getByLabelText('新增份数'), { target: { value: '2' } })
+  fireEvent.click(screen.getByRole('button', { name: '批量复制当前样品' }))
+  expect(screen.getByLabelText('样品名称')).toHaveValue('共同样品')
+  changeSampleName('独立样品')
+  selectSample('3. 共同样品')
+  expect(screen.getByLabelText('样品名称')).toHaveValue('共同样品')
+  selectSample('1. 共同样品')
+  expect(screen.getByLabelText('样品名称')).toHaveValue('共同样品')
+  vi.mocked(api.save).mockResolvedValue({ template, version: 3 })
+  fireEvent.click(screen.getByRole('button', { name: '保存' }))
+  await waitFor(() => expect(api.save).toHaveBeenCalled())
+  const saved = vi.mocked(api.save).mock.calls[0][0]
+  expect(saved.additionalLabels).toHaveLength(2)
+  expect(new Set(saved.additionalLabels!.map(c => c.id)).size).toBe(2)
+  for (const content of saved.additionalLabels!) {
+    expect(content.expiry).toEqual(template.expiry)
+    expect(content.fields.find(f => f.kind === 'company')).toMatchObject({ sourceId: 'entity-qa', sourceVersion: 3, value: '样品公司' })
+  }
+  fireEvent.change(screen.getByLabelText('新增份数'), { target: { value: '48' } })
+  expect(screen.getByRole('button', { name: '批量复制当前样品' })).toBeDisabled()
+  fireEvent.change(screen.getByLabelText('新增份数'), { target: { value: '1.5' } })
+  expect(screen.getByRole('button', { name: '批量复制当前样品' })).toBeDisabled()
+})
+
+it('shows crop guides in the editor but excludes them and selection outlines from print output', async () => {
+  let printed: Element | null = null
+  const print = vi.spyOn(window, 'print').mockImplementation(() => {
+    printed = document.querySelector('.label-print-root')!.cloneNode(true) as Element
+  })
+  await renderEditor()
+  expect(document.querySelector('.label-crop-marks')).not.toBeNull()
+  const dialog = await openOutput()
+  fireEvent.click(within(dialog).getByRole('button', { name: '打印 / 另存 PDF' }))
+  await waitFor(() => expect(print).toHaveBeenCalledOnce())
+  expect(printed!.querySelector('.label-card')).not.toBeNull()
+  expect(printed!.querySelector('.label-crop-marks')).toBeNull()
+  expect(printed!.querySelector('.label-card-selected')).toBeNull()
   print.mockRestore()
 })

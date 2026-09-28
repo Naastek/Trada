@@ -34,7 +34,7 @@ export function LabelPreview({ template, onOverflow, print = false, activeIndex 
           <div className="label-card-content">{content.fields.map(field => field.kind === 'title' ? <div className="label-card-title" key={field.id}>{fieldText(field, content) || '\u00a0'}</div> : <div className="label-card-line" key={field.id}><strong>{field.label}：</strong><span>{fieldText(field, content) || '\u00a0'}</span></div>)}</div>
         </article>
       })}
-      {template.layout.cropMarks && plan.valid && <svg className="label-crop-marks" aria-label="裁切标记" viewBox={`0 0 ${plan.paperWidth} ${plan.paperHeight}`}><path d={cropMarkPath(plan, template.layout, Math.min(plan.capacity, plan.total - page * plan.capacity))} fill="none" stroke="black" strokeWidth="0.15" /></svg>}
+      {!print && template.layout.cropMarks && plan.valid && <svg className="label-crop-marks" aria-label="裁切标记" viewBox={`0 0 ${plan.paperWidth} ${plan.paperHeight}`}><path d={cropMarkPath(plan, template.layout, Math.min(plan.capacity, plan.total - page * plan.capacity))} fill="none" stroke="black" strokeWidth="0.15" /></svg>}
     </section>)}
   </div></div>
 }
