@@ -32,6 +32,11 @@ async function renderEditor(template: Template | null = null) {
   await screen.findByRole('button', { name: '添加字段' })
 }
 
+function selectBorder(name: string) {
+  fireEvent.click(screen.getByRole('combobox', { name: '选择标签边框' }))
+  fireEvent.click(screen.getByRole('option', { name }))
+}
+
 function changeSampleName(value: string) {
   fireEvent.change(screen.getByLabelText('样品名称'), { target: { value } })
 }
@@ -292,15 +297,15 @@ it('recovers from an unfinished copy count when returning to full-page tiling', 
 it('sets margins, grid and visible border styles before preview and prints that exact layout', async () => {
   await renderEditor()
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  expect(screen.getByRole('heading', { name: 'A4 版式' })).toBeInTheDocument()
+  expect(screen.getByRole('region', { name: 'A4 版式' })).toBeInTheDocument()
   fireEvent.change(screen.getByLabelText('四边留白（mm）'), { target: { value: '20' } })
   fireEvent.change(screen.getByLabelText('行数'), { target: { value: '3' } })
-  fireEvent.click(screen.getByRole('button', { name: '虚线框' }))
+  selectBorder('虚线框')
   const preview = screen.getByRole('region', { name: 'A4 第 1 页' })
   expect(preview).toHaveStyle({ padding: '20mm' })
   expect(preview.querySelector('.label-card')).toHaveStyle({ borderStyle: 'dashed' })
-  expect(screen.getByRole('button', { name: '虚线框' })).toHaveAttribute('aria-pressed', 'true')
-  fireEvent.click(screen.getByRole('button', { name: '无边框' }))
+  expect(screen.getByRole('combobox', { name: '选择标签边框' })).toHaveTextContent('虚线框')
+  selectBorder('无边框')
   expect(preview.querySelector('.label-card')).toHaveStyle({ borderStyle: 'none' })
   const print = vi.spyOn(window, 'print').mockImplementation(() => {
     expect(document.querySelector('.label-print-root .label-paper')).toHaveStyle({ padding: '20mm' })
@@ -320,7 +325,7 @@ it('loads saved page settings and border selection before opening any output dia
   await renderEditor(template)
   expect(screen.getByLabelText('四边留白（mm）')).toHaveValue(12)
   expect(screen.getByLabelText('标签间距（mm）')).toHaveValue(2)
-  expect(screen.getByRole('button', { name: '虚线框' })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByRole('combobox', { name: '选择标签边框' })).toHaveTextContent('虚线框')
   expect(screen.getByRole('region', { name: 'A4 第 1 页' })).toHaveStyle({ padding: '12mm', gap: '2mm' })
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
@@ -328,7 +333,7 @@ it('loads saved page settings and border selection before opening any output dia
 
 it('preserves double and rounded borders in print without preview cutting marks', async () => {
   await renderEditor()
-  fireEvent.click(screen.getByRole('button', { name: '双线框' }))
+  selectBorder('双线框')
   fireEvent.click(screen.getByRole('checkbox', { name: '圆角边框' }))
   const preview = screen.getByRole('region', { name: 'A4 第 1 页' })
   expect(preview).toHaveStyle({ gap: '3mm' })
@@ -350,7 +355,7 @@ it('preserves double and rounded borders in print without preview cutting marks'
 
 it('keeps cutting marks for borderless labels and makes insufficient gutters actionable', async () => {
   await renderEditor()
-  fireEvent.click(screen.getByRole('button', { name: '无边框' }))
+  selectBorder('无边框')
   expect(screen.getByRole('checkbox', { name: '圆角边框' })).toBeDisabled()
   expect(document.querySelector('.label-crop-marks')).toBeInTheDocument()
   fireEvent.change(screen.getByLabelText('标签间距（mm）'), { target: { value: '0' } })
@@ -369,7 +374,7 @@ it('preserves legacy physical dimensions when changing borders, gutters and marg
   await renderEditor(template)
   fireEvent.click(screen.getByRole('button', { name: '留出裁切空间' }))
   fireEvent.change(screen.getByLabelText('四边留白（mm）'), { target: { value: '12' } })
-  fireEvent.click(screen.getByRole('button', { name: '双线框' }))
+  selectBorder('双线框')
   expect(screen.getByRole('region', { name: 'A4 第 1 页' })).toHaveStyle({ gridTemplateColumns: 'repeat(2, 80mm)', gridAutoRows: '50mm', gap: '3mm' })
   fireEvent.change(screen.getByLabelText('标签缩放（%）'), { target: { value: '50' } })
   expect(screen.getByRole('region', { name: 'A4 第 1 页' })).toHaveStyle({ gridTemplateColumns: 'repeat(4, 40mm)', gridAutoRows: '25mm' })
@@ -467,4 +472,83 @@ it('shows crop guides in the editor but excludes them and selection outlines fro
   expect(printed!.querySelector('.label-crop-marks')).toBeNull()
   expect(printed!.querySelector('.label-card-selected')).toBeNull()
   print.mockRestore()
+})
+
+
+it('switches samples from the canvas strip and restores the saved URL selection', async () => {
+  const template = makeTemplate()
+  template.additionalLabels = [{ id: 'second', fields: template.fields.map(f => ({...f, value: f.kind === 'title' ? '第二份样品' : f.value})), expiry: {...template.expiry} }]
+  window.history.replaceState(null, '', '/trada/label/?view=editor&sample=2&filter=mine#latest')
+  await renderEditor(template)
+  expect(screen.getByLabelText('样品名称')).toHaveValue('第二份样品')
+  expect(screen.getByRole('button', {name:'切换到样品 2'})).toHaveAttribute('aria-pressed','true')
+  fireEvent.click(screen.getByRole('button', {name:'切换到样品 1'}))
+  expect(screen.getByLabelText('样品名称')).toHaveValue('样品')
+  expect(window.location.search).toBe('?view=editor&filter=mine')
+  fireEvent.click(screen.getByRole('button', {name:'编辑样品 2'}))
+  expect(new URLSearchParams(window.location.search).get('sample')).toBe('2')
+  expect(window.location.hash).toBe('#latest')
+})
+
+it('exposes field names inline while keeping reorder and removal in a small row menu', async () => {
+  await renderEditor()
+  const name = screen.getByLabelText('储存方式字段名称')
+  fireEvent.change(name, {target:{value:'保存方式'}})
+  fireEvent.click(screen.getByRole('button', {name:'保存方式字段操作'}))
+  let menu = screen.getByRole('menu', {name:'保存方式字段操作'})
+  fireEvent.click(within(menu).getByRole('menuitem', {name:'上移'}))
+  const fields = Array.from(document.querySelectorAll('.label-field')).map(el => el.getAttribute('aria-label'))
+  expect(fields.indexOf('储存方式字段')).toBeLessThan(fields.indexOf('有效期字段'))
+  fireEvent.click(screen.getByRole('button', {name:'保存方式字段操作'}))
+  menu = screen.getByRole('menu', {name:'保存方式字段操作'})
+  fireEvent.click(within(menu).getByRole('menuitem', {name:'删除字段'}))
+  expect(screen.queryByLabelText('储存方式字段名称')).not.toBeInTheDocument()
+})
+
+it('saves and prints temporary source text without retaining the previous Folio identity', async () => {
+  const template = makeTemplate()
+  template.fields = template.fields.map(field => field.kind === 'company' ? {...field,value:'旧公司',sourceId:'missing',sourceVersion:1} : field)
+  vi.mocked(api.catalog).mockResolvedValue({entities:[{id:'entity',version:3,name:'资料公司',usage:['我方主体']}],contacts:[]})
+  vi.mocked(api.save).mockImplementation(async value => ({template:value,version:3}))
+  const print = vi.spyOn(window,'print').mockImplementation(() => undefined)
+  await renderEditor(template)
+  fireEvent.change(screen.getByLabelText('公司'), {target:{value:'临时公司'}})
+  fireEvent.change(screen.getByLabelText('联系人'), {target:{value:'临时联系人 123'}})
+  fireEvent.change(screen.getByLabelText('生产商'), {target:{value:'临时生产商'}})
+  fireEvent.click(screen.getByRole('button',{name:'复制当前样品'}))
+  fireEvent.change(screen.getByLabelText('公司'), {target:{value:'另一临时公司'}})
+  fireEvent.click(screen.getByRole('button',{name:'保存'}))
+  await waitFor(() => expect(api.save).toHaveBeenCalled())
+  const saved = vi.mocked(api.save).mock.calls[0][0]
+  expect(saved.fields.find(f => f.kind === 'company')).toMatchObject({value:'临时公司',sourceId:undefined,sourceVersion:undefined})
+  expect(saved.additionalLabels?.[0].fields.find(f => f.kind === 'company')).toMatchObject({value:'另一临时公司',sourceId:undefined,sourceVersion:undefined})
+  const dialog = await openOutput()
+  fireEvent.click(within(dialog).getByRole('button',{name:'打印 / 另存 PDF'}))
+  await waitFor(() => expect(print).toHaveBeenCalledTimes(1))
+  print.mockRestore()
+})
+
+it('can bind a Folio selection again after temporary typing', async () => {
+  vi.mocked(api.catalog).mockResolvedValue({entities:[{id:'entity',version:3,name:'资料公司',usage:['我方主体']}],contacts:[]})
+  vi.mocked(api.save).mockImplementation(async value => ({template:value,version:1}))
+  await renderEditor()
+  fireEvent.change(screen.getByLabelText('公司'), {target:{value:'临时公司'}})
+  fireEvent.click(screen.getByRole('combobox',{name:'选择公司资料'}))
+  fireEvent.click(await screen.findByRole('option',{name:'资料公司'}))
+  expect(screen.getByRole('textbox', {name:'公司'})).toHaveValue('资料公司')
+  fireEvent.click(screen.getByRole('button',{name:'保存'}))
+  await waitFor(() => expect(api.save).toHaveBeenCalled())
+  expect(vi.mocked(api.save).mock.calls[0][0].fields.find(f => f.kind === 'company')).toMatchObject({value:'资料公司',sourceId:'entity',sourceVersion:3})
+})
+
+it('supports arrow navigation and returns focus when closing the field menu', async () => {
+  await renderEditor()
+  const trigger = screen.getByRole('button', {name:'公司字段操作'})
+  fireEvent.click(trigger)
+  const up = await screen.findByRole('menuitem', {name:'上移'})
+  await waitFor(() => expect(up).toHaveFocus())
+  fireEvent.keyDown(up, {key:'ArrowDown'})
+  expect(screen.getByRole('menuitem', {name:'下移'})).toHaveFocus()
+  fireEvent.keyDown(document.activeElement!, {key:'Escape'})
+  await waitFor(() => expect(trigger).toHaveFocus())
 })
