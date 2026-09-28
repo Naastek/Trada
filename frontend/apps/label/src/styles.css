@@ -1,5 +1,5 @@
 .label-nav { display:flex; align-items:center; gap:8px; width:100%; border:0; padding:10px; border-radius:8px; color:var(--color-sidebar-active-text); background:var(--color-sidebar-hover); font:inherit; cursor:pointer; }
-.label-page { --font-display:var(--font-body); --page-padding-x:12px; --page-padding-y:8px; --panel-gap:8px; --panel-padding:12px; }
+.label-page { --page-padding-x:12px; --page-padding-y:8px; --panel-gap:8px; --panel-padding:12px; }
 .label-layout-toolbar { display:flex; flex-wrap:wrap; gap:8px; align-items:end; padding:8px 12px; background:var(--color-surface); border:1px solid var(--color-divider); border-radius:8px; }
 .label-layout-grid { flex:1 1 720px; min-width:0; }
 .label-layout-grid .form-grid { display:grid; grid-template-columns:1.15fr 1.1fr .6fr .6fr 1fr 1fr 1.1fr; gap:8px; }

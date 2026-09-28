@@ -12,6 +12,25 @@ vi.mock('./api', async importOriginal => ({
 
 const emptyCatalog: Catalog = { entities: [], contacts: [] }
 
+it('opens the shared login redirect when bootstrap reports an unauthenticated session', async () => {
+  vi.mocked(api.bootstrap).mockRejectedValue(new ApiError('请先登录 PassAuth', 401))
+  render(<App />)
+  expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: '使用 PassAuth 登录' })).toHaveAttribute('href', '/trada/login?next=/trada/label/')
+  expect(screen.queryByText('请先登录 PassAuth。')).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: '前往登录' })).not.toBeInTheDocument()
+  expect(api.template).not.toHaveBeenCalled()
+  expect(api.catalog).not.toHaveBeenCalled()
+})
+
+it('keeps service errors visible instead of redirecting to login', async () => {
+  vi.mocked(api.bootstrap).mockRejectedValue(new ApiError('服务暂不可用', 503))
+  render(<App />)
+  expect(await screen.findByText('服务暂不可用')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '重新加载' })).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'PassAuth 登录' })).not.toBeInTheDocument()
+})
+
 function deferred<T>() {
   let resolve!: (value: T) => void
   const promise = new Promise<T>((done) => { resolve = done })

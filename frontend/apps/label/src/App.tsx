@@ -4,7 +4,7 @@ import { Copy, LogOut, Plus, Printer, Save, Tag, Trash2 } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
-import { AccessDeniedScreen, SessionExpiredDialog } from '@trada/ui/authScreens'
+import { AccessDeniedScreen, PassAuthRedirectScreen, SessionExpiredDialog } from '@trada/ui/authScreens'
 import { Button, IconButton } from '@trada/ui/controls'
 import { CheckboxField, Field, FormGrid, SelectField, TextAreaField } from '@trada/ui/form'
 import { PageActions } from '@trada/ui/layout'
@@ -141,7 +141,7 @@ export default function App() {
   function selectSource(field: LabelField, sourceId: string) { const record = (field.kind === 'contact' ? catalog.contacts : catalog.entities).find(r => r.id === sourceId); updateField(field.id, { sourceId: record?.id, sourceVersion: record?.version, value: record ? 'phone' in record ? `${record.name} ${record.phone}`.trim() : record.name : '' }) }
   if (loading) return <FullscreenState loading><LoadingState message="Label 正在加载" /></FullscreenState>
   if (authStatus === 403) return <AccessDeniedScreen eyebrow="样品标签" heading="尚未开通 Label" message="请联系平台管理员开通 Label 访问权限。" />
-  if (authStatus === 401) return <FullscreenState><ErrorState message="请先登录 PassAuth。" action={<a href={loginHref}>前往登录</a>} /></FullscreenState>
+  if (authStatus === 401) return <PassAuthRedirectScreen eyebrow="样品标签" module="label" />
   if (!actor) return <FullscreenState><ErrorState message={error || 'Label 加载失败'} action={<Button onClick={() => window.location.reload()}>重新加载</Button>} /></FullscreenState>
   const nav = <button type="button" className="label-nav" aria-label="样品标签" aria-current="page" onClick={() => setMenuOpen(false)}><Tag size={16} /><span className={collapsed && !menuOpen ? 'sr-only' : undefined}>样品标签</span></button>
   return <AppShell brand={{ title: 'Label', subtitle: '样品标签' }} collapsed={collapsed} onToggleCollapsed={() => setCollapsed(!collapsed)} appSwitchOptions={switches} version={getAppReleaseVersion('label')} nav={nav} footer={<><div><strong>{actor}</strong></div><IconButton label="退出登录" icon={<LogOut size={15} />} onClick={() => void logout()} disabled={loggingOut} /></>} mobile={{ menuOpen, onToggleMenu: () => setMenuOpen(!menuOpen), menu: <>{nav}<MobileMenuLogoutAction onLogout={() => void logout()} disabled={loggingOut} /></> }} overlay={<SessionExpiredDialog open={sessionExpired} loginHref={loginHref} />}>
