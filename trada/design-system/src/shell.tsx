@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, LogOut, Menu, X } from 'lucide-react'
 import { formatAppReleaseVersionLabel, RELEASE_METADATA, getReleaseHistory } from '@trada/shared/releaseVersions'
-import type { TradaAppSwitchOption } from './appSwitch'
+import { groupAppSwitchOptions, type TradaAppSwitchOption } from './appSwitch'
 import { Button, IconButton } from './controls'
 import { FloatingPopover } from './floating'
 import { Modal } from './surfaces'
@@ -107,6 +107,7 @@ export function AppSwitchMenu({
   const menuId = useId()
   useEffect(() => { if (collapsed) setOpen(false) }, [collapsed])
   if (collapsed) return null
+  const groups = groupAppSwitchOptions(options)
   return (
     <div className="sidebar-app-switch">
       <button className="sidebar-app-switch__summary" type="button" ref={triggerRef}
@@ -121,15 +122,23 @@ export function AppSwitchMenu({
         <ChevronDown aria-hidden="true" className="sidebar-app-switch__chevron" size={15} />
       </button>
       <FloatingPopover open={open} onClose={() => setOpen(false)} anchorRef={triggerRef} placement="top-start"
-        width={180} role="menu" label={label} id={menuId} initialFocus={keyboardOpen} exclusiveGroup="app-switch"
+        width={208} role="menu" label={label} id={menuId} initialFocus={keyboardOpen} exclusiveGroup="app-switch"
         className="sidebar-app-switch__menu">
-        {options.map((option) => (
-          <a aria-current={option.current ? 'page' : undefined} aria-label={`${option.label} ${option.description}`}
-            className="sidebar-app-switch__option" role="menuitem" href={option.href} key={option.key}
-            onClick={option.current ? (event) => { event.preventDefault(); setOpen(false) } : undefined}>
-            <span className="sidebar-app-switch__option-name">{option.label}</span>
-            <span className="sidebar-app-switch__action">{option.description}</span>
-          </a>
+        {groups.map((group) => (
+          <div aria-label={group.label} className="sidebar-app-switch__group" key={group.key} role="group">
+            <div aria-hidden="true" className="sidebar-app-switch__group-title">
+              <span>{group.label}</span>
+              <span lang="en">{group.englishLabel}</span>
+            </div>
+            {group.options.map((option) => (
+              <a aria-current={option.current ? 'page' : undefined} aria-label={`${option.label} ${option.description}`}
+                className="sidebar-app-switch__option" role="menuitem" href={option.href} key={option.key}
+                onClick={option.current ? (event) => { event.preventDefault(); setOpen(false) } : undefined}>
+                <span className="sidebar-app-switch__option-name">{option.label}</span>
+                <span className="sidebar-app-switch__action">{option.description}</span>
+              </a>
+            ))}
+          </div>
         ))}
       </FloatingPopover>
     </div>

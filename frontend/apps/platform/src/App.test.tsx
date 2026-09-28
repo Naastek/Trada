@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getAppReleaseVersion, formatAppReleaseVersionLabel, formatTradaReleaseVersionLabel, TRADA_RELEASE_VERSION } from '@trada/shared/releaseVersions'
 import { MODULE_KEYS } from '@trada/shared/moduleAccess'
 import { TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
-import { TRADA_APP_SWITCH_OPTIONS } from '@trada/ui/appSwitch'
+import { groupAppSwitchOptions, TRADA_APP_SWITCH_OPTIONS } from '@trada/ui/appSwitch'
 import { Modal, useConfirmDialog } from '@trada/ui/surfaces'
 import { AppShell } from '@trada/ui/shell'
 import { ToastProvider } from '@trada/ui/toast'
@@ -1543,6 +1543,44 @@ describe('PassAuth UI', () => {
     expect(within(destinationGroup).getByRole('radio', { name: /Buttercheck.*未开通/i })).toBeDisabled()
     expect(within(destinationGroup).getByRole('radio', { name: /Label.*未开通/i })).toBeDisabled()
     expect(within(destinationGroup).getByRole('radio', { name: /PassAuth.*账号/i })).toBeEnabled()
+
+    const categorySections = within(destinationGroup).getAllByRole('group')
+    expect(categorySections.map((section) => section.getAttribute('aria-labelledby'))).toHaveLength(4)
+    expect(categorySections.map((section) => section.textContent)).toEqual([
+      expect.stringMatching(/^效率工具Tools/),
+      expect.stringMatching(/^流程办理Workflows/),
+      expect.stringMatching(/^业务管理Management/),
+      expect.stringMatching(/^基础服务Foundation/),
+    ])
+    expect(within(categorySections[0]).getAllByRole('radio').map((radio) => radio.getAttribute('data-radio-value'))).toEqual([
+      '/trada/formdesk/',
+      '/trada/calculator/',
+      '/trada/buttercheck/',
+      '/trada/label/',
+    ])
+
+    const formDeskRadio = within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })
+    const expensesRadio = within(destinationGroup).getByRole('radio', { name: /Expenses.*报销/i })
+    formDeskRadio.focus()
+    await user.keyboard('{ArrowDown}')
+
+    expect(expensesRadio).toHaveFocus()
+    expect(expensesRadio).toBeChecked()
+    expect(within(destinationGroup).getAllByRole('radio').filter((radio) => radio.tabIndex === 0)).toEqual([expensesRadio])
+  })
+
+  it('groups an authorized App subset in presentation order and omits empty categories', () => {
+    const authorizedSubset = TRADA_APP_SWITCH_OPTIONS.filter(({ key }) => (
+      key === 'formdesk' || key === 'expenses' || key === 'passauth'
+    ))
+    const groups = groupAppSwitchOptions(authorizedSubset)
+
+    expect(groups.map((group) => group.key)).toEqual(['tools', 'workflows', 'foundation'])
+    expect(groups.flatMap((group) => group.options.map((option) => option.key))).toEqual([
+      'formdesk',
+      'expenses',
+      'passauth',
+    ])
   })
 
   it('lets platform administrators choose every App regardless of individual grant rows', async () => {

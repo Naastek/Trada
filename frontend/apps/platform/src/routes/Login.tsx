@@ -6,6 +6,7 @@ import {
   TRADA_RELEASE_VERSION,
 } from '@trada/shared/releaseVersions'
 import { Button } from '@trada/ui/controls'
+import { groupAppSwitchOptions, type TradaAppKey } from '@trada/ui/appSwitch'
 import { RadioGroup } from '@trada/ui/radio'
 
 import { getCurrentAccount, login, logout, SESSION_EXPIRED_EVENT, type CurrentAccount } from '../api'
@@ -157,6 +158,11 @@ export function Login({ initialAccount = null, onAuthenticated, onCredentialsVer
   }
 
   if (authenticatedAccount) {
+    const destinationGroups = groupAppSwitchOptions(destinationOptions.map((destination) => ({
+      ...destination,
+      key: destination.id as TradaAppKey,
+    })))
+
     return (
       <main className="login-shell">
         <section aria-labelledby="software-picker-title" className="login-panel login-panel--with-destinations">
@@ -164,12 +170,20 @@ export function Login({ initialAccount = null, onAuthenticated, onCredentialsVer
           <h1 id="software-picker-title">选择要打开的软件</h1>
           <p className="login-selector-account">当前账号：{accountLabel(authenticatedAccount)}</p>
           <fieldset className="login-destination-group" disabled={isSubmitting}>
-            <legend>软件选择</legend>
+            <legend className="sr-only">软件选择</legend>
             <RadioGroup
               ariaLabel="软件选择"
               className="login-destination-grid"
-              columns={3}
+              columns={2}
               disabled={isSubmitting}
+              groups={destinationGroups.map((group) => ({
+                key: group.key,
+                label: <>
+                  <span className="login-destination-category-name">{group.label}</span>
+                  <span className="login-destination-category-english" lang="en">{group.englishLabel}</span>
+                </>,
+                values: group.options.map((destination) => destination.path),
+              }))}
               options={destinationOptions.map((destination) => {
                 const enabled = loginDestinationIsAvailable(authenticatedAccount, destination.path)
                 return {

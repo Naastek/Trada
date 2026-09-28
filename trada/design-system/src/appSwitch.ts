@@ -6,6 +6,15 @@ import {
 
 export type TradaAppKey = RuntimeEnabledAppKey
 
+export const TRADA_APP_CATEGORIES = [
+  { key: 'tools', label: '效率工具', englishLabel: 'Tools' },
+  { key: 'workflows', label: '流程办理', englishLabel: 'Workflows' },
+  { key: 'management', label: '业务管理', englishLabel: 'Management' },
+  { key: 'foundation', label: '基础服务', englishLabel: 'Foundation' },
+] as const
+
+type AppCategoryKey = typeof TRADA_APP_CATEGORIES[number]['key']
+
 export type TradaAppSwitchOption = {
   key: TradaAppKey
   href: string
@@ -16,21 +25,32 @@ export type TradaAppSwitchOption = {
 type AppSwitchPresentation = {
   label?: string
   description: string
+  category: AppCategoryKey
   order: number
 }
 
 const APP_SWITCH_PRESENTATION = {
-  formdesk: { description: '制单', order: 10 },
-  stoka: { description: '计划', order: 20 },
-  seal: { description: '用印', order: 30 },
-  expenses: { description: '报销', order: 40 },
-  richer: { description: '管理会计', order: 50 },
-  calculator: { description: '盈利测算', order: 60 },
-  folio: { description: '资料中心', order: 65 },
-  buttercheck: { label: 'Buttercheck', description: '为了黄油！', order: 66 },
-  label: { description: '样品标签', order: 67 },
-  passauth: { description: '账号', order: 70 },
+  formdesk: { description: '制单', category: 'tools', order: 10 },
+  calculator: { description: '盈利测算', category: 'tools', order: 20 },
+  buttercheck: { label: 'Buttercheck', description: '为了黄油！', category: 'tools', order: 30 },
+  label: { description: '样品标签', category: 'tools', order: 40 },
+  expenses: { description: '报销', category: 'workflows', order: 50 },
+  seal: { description: '用印', category: 'workflows', order: 60 },
+  stoka: { description: '计划', category: 'management', order: 70 },
+  richer: { description: '管理会计', category: 'management', order: 80 },
+  folio: { description: '资料中心', category: 'foundation', order: 90 },
+  passauth: { description: '账号', category: 'foundation', order: 100 },
 } satisfies Record<RuntimeEnabledAppKey, AppSwitchPresentation>
+
+/** Presentation only: preserve the caller's authorized subset and omit empty groups. */
+export function groupAppSwitchOptions<T extends { key: TradaAppKey }>(options: readonly T[]) {
+  return TRADA_APP_CATEGORIES.map((category) => ({
+    ...category,
+    options: options
+      .filter((option) => APP_SWITCH_PRESENTATION[option.key].category === category.key)
+      .sort((left, right) => APP_SWITCH_PRESENTATION[left.key].order - APP_SWITCH_PRESENTATION[right.key].order),
+  })).filter((category) => category.options.length > 0)
+}
 
 type AppSwitchManifestEntry = {
   key: string

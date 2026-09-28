@@ -759,6 +759,10 @@ Stoka 用户客户范围属于 Stoka 本地业务权限。它可以显示在 Sto
 
 ### 可见单选选项
 
-`@trada/ui/radio` 的 `RadioGroup` 用于需同时展示说明的少量单选卡片；长业务列表仍使用 SelectField。options 提供 value、label、description、meta 和 disabled；整体提交中传 disabled。方向键、Home/End 与单一 Tab 停靠点由共享层负责。
+`@trada/ui/radio` 的 `RadioGroup` 用于需同时展示说明的少量单选卡片；长业务列表仍使用 SelectField。options 提供 value、label、description、meta 和 disabled；整体提交中传 disabled。可选 groups 通过 key、label 和 values 对选项分组，空组不显示，遗漏的选项仍保留；整个控件仍是一个单选组。方向键、Home/End 与单一 Tab 停靠点由共享层负责，并可跨分类移动。
+
+软件选择页与侧栏切换菜单统一使用 `@trada/ui/appSwitch` 的分类和顺序：效率工具 Tools（FormDesk、Calculator、Buttercheck、Label）、流程办理 Workflows（Expenses、Seal）、业务管理 Management（Stoka、Richer）、基础服务 Foundation（Folio、PassAuth）。分类只组织当前选项，不决定访问权限；保留调用方的授权子集、未开通禁用状态、身份复核和当前项语义。静态选择页的分类模板通过回归与同一元数据逐项核对。
+
+分类标题帮助定位软件，直接显示：选择页桌面为左侧中英文标题、右侧两列选项，窄屏标题上移；侧栏菜单中英同行、低对比标题和轻分隔线，应用名及功能说明左右对齐。选项名称、说明与权限状态保持原语义，不加入演示账号或额外操作说明。
 
 共享准入：长期调用方为登录软件选择与账号业务角色选择；共同不变量是单选、禁用和键盘交互，不承载授权判断或角色业务规则。Owner 为 Design System；删除任一调用方不应改变另一调用方行为，若仅剩单一用途则重新评估共享归属。组件样例在 Stoka ComponentDemoPage。新增示例文案仅用于组件演示，不加入业务页面说明。

@@ -32,9 +32,11 @@ const uiFoundationStyles = await readFile(new URL('../../../../trada/design-syst
 const uiShellStyles = await readFile(new URL('../../../../trada/design-system/src/styles/shell.css', import.meta.url), 'utf8')
 const designSystem = await readFile(new URL('../../../../trada/docs/ui/trada-ui-design-system.md', import.meta.url), 'utf8')
 const {
+  TRADA_APP_CATEGORIES,
   TRADA_APP_SWITCH_OPTIONS,
   appSwitchOptionsFor,
   buildTradaAppSwitchOptions,
+  groupAppSwitchOptions,
 } = await tsImport('../../../../trada/design-system/src/appSwitch.ts', import.meta.url)
 const appManifest = JSON.parse(await readFile(
   new URL('../../../../trada/foundation/shared/src/app-manifest.json', import.meta.url),
@@ -80,6 +82,15 @@ function rulesTargetingClass(source, classSelector) {
   )
 }
 
+function staticLauncherGroups(source) {
+  return [...source.matchAll(/<section class="launcher-group" data-category="([^"]+)"[\s\S]*?<\/section>/g)].map(
+    ([markup, key]) => ({
+      key,
+      hrefs: [...markup.matchAll(/<a class="app-link" href="([^"]+)">/g)].map(([, href]) => href),
+    }),
+  )
+}
+
 test('root page shows an authenticated app switcher and keeps the login fallback for guests', () => {
   assert.match(html, /Trada/)
   assert.match(html, /应用切换器/)
@@ -103,6 +114,33 @@ test('root page shows an authenticated app switcher and keeps the login fallback
   assert.doesNotMatch(html, /\/seal\/api\/auth\/login/)
   assert.doesNotMatch(html, /Promise\.allSettled/)
   assert.doesNotMatch(html, /password/i)
+})
+
+test('root launcher groups direct app links in the shared category order', () => {
+  const staticGroups = staticLauncherGroups(html)
+  const sharedGroups = groupAppSwitchOptions(TRADA_APP_SWITCH_OPTIONS)
+
+  assert.deepEqual(staticGroups.map((group) => group.key), TRADA_APP_CATEGORIES.map((category) => category.key))
+  assert.deepEqual(
+    staticGroups,
+    sharedGroups.map((group) => ({
+      key: group.key,
+      hrefs: group.options.map((option) => option.href),
+    })),
+  )
+
+  for (const category of TRADA_APP_CATEGORIES) {
+    assert.match(
+      html,
+      new RegExp(`data-category="${escapeRegExp(category.key)}"[\\s\\S]*?<h2[^>]*>${escapeRegExp(category.label)}<\\/h2>[\\s\\S]*?<p lang="en">${escapeRegExp(category.englishLabel)}<\\/p>`),
+      `${category.key} must expose the shared bilingual category label`,
+    )
+  }
+})
+
+test('shared category grouping keeps only non-empty authorized subsets', () => {
+  const filteredOptions = TRADA_APP_SWITCH_OPTIONS.filter((option) => option.key === 'seal')
+  assert.deepEqual(groupAppSwitchOptions(filteredOptions).map((group) => group.key), ['workflows'])
 })
 
 test('Trada launcher is a build template and never silently falls back to a stale version', () => {
