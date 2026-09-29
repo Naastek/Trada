@@ -633,6 +633,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
           fields: (isPlainObject(body.fields) ? body.fields : {}) as unknown as FeishuApprovalFieldMapping,
           companyOptions: (isPlainObject(body.companyOptions) ? body.companyOptions : {}) as Record<string, FeishuCompanyOptionMapping>,
           stampMappings: (isPlainObject(body.stampMappings) ? body.stampMappings : {}) as Record<string, Record<string, FeishuStampOptionMapping>>,
+          ignoredStampOptionIds: Array.isArray(body.ignoredStampOptionIds) ? body.ignoredStampOptionIds.filter((id): id is string => typeof id === 'string') : [],
         }, actor),
       })
     } catch (error) {

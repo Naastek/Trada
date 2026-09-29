@@ -2160,6 +2160,9 @@ export default function App() {
                     <div><dt>公司主体</dt><dd>{activeCase.companyName || '-'}</dd></div>
                     <div><dt>审批附件</dt><dd>{activeCase.sourceFileName || '-'}</dd></div>
                     <div><dt>审批编号</dt><dd>{activeCase.feishuInstanceCode || '-'}</dd></div>
+                    {Array.isArray(activeCase.summaryJson?.offlineStampOptionIds) && activeCase.summaryJson.offlineStampOptionIds.length > 0 ? (
+                      <div><dt>线下用章</dt><dd>另有 {activeCase.summaryJson.offlineStampOptionIds.length} 项未进入 Seal，仍需按飞书审批在线下办理，不代表已完成。</dd></div>
+                    ) : null}
                   </dl>
                   {activeFeishuBatch ? (
                     <div className="feishu-batch-summary">

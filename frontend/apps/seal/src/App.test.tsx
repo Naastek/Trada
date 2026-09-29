@@ -2187,7 +2187,12 @@ describe('Seal workspace', () => {
       enabled: true, updatedAt: '', connectionUpdatedAt: '2026-01-01T00:00:00.000Z',
       fields: { company: 'company-widget', stampTypes: 'stamp-widget', reason: 'reason-widget', attachments: 'files-widget', title: 'title-widget' },
       companyOptions: { company_a: { companyName: '万汇公司', folderId: 'folder-wanhui' } },
-      stampMappings: { company_a: { contract: { assetId: 'asset-stamp', stampName: '合同专用章' } } },
+      stampMappings: {
+        company_a: {
+          contract: { assetId: 'asset-stamp', stampName: '合同专用章' },
+          finance: { assetId: 'asset-stamp', stampName: '财务专用章' },
+        },
+      },
     }
     const secondConnection = {
       ...connection,
@@ -2222,6 +2227,9 @@ describe('Seal workspace', () => {
             options: [
               { id: 'contract', label: '合同专用章' },
               { id: 'company', label: '公章' },
+              { id: 'finance', label: '财务专用章' },
+              { id: 'legal', label: '法定代表人章' },
+              { id: 'invoice', label: '发票专用章' },
             ],
           },
           { id: 'reason-widget', name: '用印事由', type: 'textarea', options: [] },
@@ -2262,10 +2270,10 @@ describe('Seal workspace', () => {
     expect(screen.getByLabelText('飞书公司主体')).toHaveTextContent('万汇公司')
     expect(screen.queryByLabelText('飞书公司选项 ID')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('公司名称')).not.toBeInTheDocument()
-    expect(await screen.findByText('已读取“印章类型”的 2 个选项')).toBeInTheDocument()
+    expect(await screen.findByText('已读取“印章类型”的 5 个选项')).toBeInTheDocument()
     expect(screen.queryByLabelText('飞书印章选项 ID')).not.toBeInTheDocument()
-    expect(screen.getByLabelText('飞书印章选项')).toHaveValue('contract')
-    expect(screen.getByLabelText('Seal 印章')).toHaveValue('asset-stamp')
+    expect(screen.getAllByLabelText('飞书印章选项')[0]).toHaveValue('contract')
+    expect(screen.getAllByLabelText('Seal 印章')[0]).toHaveValue('asset-stamp')
     expect(screen.getByText('飞书经办人')).toBeInTheDocument()
     expect(screen.queryByText('第二租户用户')).not.toBeInTheDocument()
     expect(screen.getAllByText('Junyu（junyu）').length).toBeGreaterThan(0)
@@ -2278,12 +2286,24 @@ describe('Seal workspace', () => {
 
     fireEvent.click(screen.getByLabelText('附件控件'))
     fireEvent.click(await screen.findByRole('option', { name: '新版附件' }))
+    fireEvent.click(screen.getByLabelText('财务专用章'))
+    fireEvent.click(screen.getByLabelText('法定代表人章'))
+    fireEvent.click(screen.getByLabelText('发票专用章'))
     const saveMappingButton = screen.getByRole('button', { name: '保存字段及印章映射' })
     fireEvent.click(saveMappingButton)
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       '/trada/seal/api/feishu/admin/connections/tenant-a/mapping',
       expect.objectContaining({ method: 'PUT', body: expect.stringContaining('new-files-widget') }),
     ))
+    const mappingRequest = fetchMock.mock.calls.find(([input, init]) =>
+      String(input).includes('/api/feishu/admin/connections/tenant-a/mapping') && init?.method === 'PUT',
+    )
+    const mappingPayload = JSON.parse(String(mappingRequest?.[1]?.body)) as {
+      ignoredStampOptionIds: string[]
+      stampMappings: Record<string, Record<string, unknown>>
+    }
+    expect(mappingPayload.ignoredStampOptionIds).toEqual(['finance', 'legal', 'invoice'])
+    expect(Object.keys(mappingPayload.stampMappings.company_a ?? {})).toEqual(['contract'])
     await waitFor(() => expect(toastEvents).toContainEqual(expect.objectContaining({ message: '飞书审批字段及印章映射已保存。', tone: 'success' })))
     await waitFor(() => expect(saveMappingButton).toBeEnabled())
 
@@ -2364,7 +2384,7 @@ describe('Seal workspace', () => {
     await waitFor(() => expect(toastEvents).toContainEqual(expect.objectContaining({ message: '飞书连接已验证并保存。', tone: 'success' })))
     expect(await screen.findByLabelText('公司主体控件')).toBeInTheDocument()
     expect(screen.getByLabelText('附件控件')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '5. 账号绑定纠错（管理员）' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '6. 账号绑定纠错（管理员）' })).toBeInTheDocument()
     expect(screen.getByText(/飞书事件回调地址：.*tenant-b\/events/)).toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('飞书用户 ID'), { target: { value: 'user-tenant-b' } })

@@ -183,6 +183,10 @@ export interface FeishuConnectionMapping {
   fields: FeishuApprovalFieldMapping
   companyOptions: Record<string, FeishuCompanyOptionMapping>
   stampMappings: Record<string, Record<string, FeishuStampOptionMapping>>
+  /** Stamp option IDs that this connection handles outside Seal. */
+  ignoredStampOptionIds: string[]
+  /** Server-validated display labels keyed by ignored stamp option ID. */
+  ignoredStampOptionLabels: Record<string, string>
   updatedByAuthUserId: string
   updatedAt: string
 }

@@ -44,7 +44,7 @@ function mappingRowId() {
   return `mapping-${Date.now()}-${Math.random().toString(16).slice(2)}`
 }
 
-function feishuMappingSignature(fields: FeishuApprovalFieldMapping, companies: FeishuCompanyRow[], stamps: FeishuStampRow[]) {
+function feishuMappingSignature(fields: FeishuApprovalFieldMapping, companies: FeishuCompanyRow[], stamps: FeishuStampRow[], ignoredStampOptionIds: string[] | undefined) {
   return JSON.stringify({
     fields: {
       company: fields.company?.trim() ?? '', stampTypes: fields.stampTypes?.trim() ?? '', reason: fields.reason?.trim() ?? '',
@@ -56,6 +56,7 @@ function feishuMappingSignature(fields: FeishuApprovalFieldMapping, companies: F
     stamps: stamps.map(({ companyOptionId, optionId, stampName, assetId }) => ({
       companyOptionId: companyOptionId.trim(), optionId: optionId.trim(), stampName: stampName.trim(), assetId,
     })).sort((left, right) => `${left.companyOptionId}:${left.optionId}`.localeCompare(`${right.companyOptionId}:${right.optionId}`)),
+    ignoredStampOptionIds: [...(ignoredStampOptionIds ?? [])].map((optionId) => optionId.trim()).filter(Boolean).sort(),
   })
 }
 function formatDraftSavedTime(value: string) {
@@ -87,6 +88,7 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
   const [feishuFields, setFeishuFields] = useState<FeishuApprovalFieldMapping>(EMPTY_FEISHU_FIELDS)
   const [feishuCompanyRows, setFeishuCompanyRows] = useState<FeishuCompanyRow[]>([])
   const [feishuStampRows, setFeishuStampRows] = useState<FeishuStampRow[]>([])
+  const [ignoredStampOptionIds, setIgnoredStampOptionIds] = useState<string[]>([])
   const [feishuApprovalControls, setFeishuApprovalControls] = useState<FeishuApprovalOptionControl[]>([])
   const [feishuApprovalOptionsLoading, setFeishuApprovalOptionsLoading] = useState(false)
   const [selectedFeishuConnectionId, setSelectedFeishuConnectionId] = useState('')
@@ -111,6 +113,7 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
   const feishuCompanyOptions = feishuCompanyControl?.options ?? []
   const feishuStampControl = feishuApprovalControls.find((control) => control.id === feishuFields.stampTypes)
   const feishuStampOptions = feishuStampControl?.options ?? []
+  const electronicStampOptions = feishuStampOptions.filter((option) => !ignoredStampOptionIds.includes(option.id))
   const feishuConnectionDirty = useMemo(() => {
     if (creatingFeishuConnection) {
       return hasFeishuConnectionDraftContent(feishuConnectionForm)
@@ -138,9 +141,9 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
         stampName: mapping.stampName ?? '', assetId: mapping.assetId,
       })),
     )
-    return feishuMappingSignature(feishuFields, feishuCompanyRows, feishuStampRows) !==
-      feishuMappingSignature(selectedFeishuConnection.fields, persistedCompanies, persistedStamps)
-  }, [feishuCompanyRows, feishuFields, feishuStampRows, selectedFeishuConnection])
+    return feishuMappingSignature(feishuFields, feishuCompanyRows, feishuStampRows, ignoredStampOptionIds) !==
+      feishuMappingSignature(selectedFeishuConnection.fields, persistedCompanies, persistedStamps, selectedFeishuConnection.ignoredStampOptionIds)
+  }, [feishuCompanyRows, feishuFields, feishuStampRows, ignoredStampOptionIds, selectedFeishuConnection])
 
   const loadFeishuAdmin = useCallback(async () => {
     setIsSaving(true)
@@ -195,6 +198,7 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
       setFeishuFields({ ...EMPTY_FEISHU_FIELDS })
       setFeishuCompanyRows([])
       setFeishuStampRows([])
+      setIgnoredStampOptionIds([])
       return
     }
     setCreatingFeishuConnection(false)
@@ -219,6 +223,7 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
         rowId: mappingRowId(), companyOptionId, optionId, stampName: mapping.stampName ?? '', assetId: mapping.assetId,
       })),
     ))
+    setIgnoredStampOptionIds(connection.ignoredStampOptionIds ?? [])
   }, [])
 
   useEffect(() => {
@@ -250,7 +255,7 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
     setError('')
     try {
       const response = await saveFeishuConnectionMapping(selectedFeishuConnectionId, {
-        expectedUpdatedAt: selectedFeishuConnection?.updatedAt ?? '', fields: feishuFields, companyOptions, stampMappings,
+        expectedUpdatedAt: selectedFeishuConnection?.updatedAt ?? '', fields: feishuFields, companyOptions, stampMappings, ignoredStampOptionIds,
       })
       setFeishuAdmin((current) => current ? {
         ...current,
@@ -294,6 +299,7 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
     setFeishuFields({ ...EMPTY_FEISHU_FIELDS })
     setFeishuCompanyRows([])
     setFeishuStampRows([])
+    setIgnoredStampOptionIds([])
     setFeishuApprovalControls([])
     setFeishuIdentityForm((current) => ({ ...current, connectionId: '', feishuUserId: '', feishuUserName: '' }))
     setFeishuConfigModalOpen(true)
@@ -621,15 +627,15 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
                         {feishuStampRows.map((row) => {
                           const company = feishuCompanyRows.find((item) => item.optionId === row.companyOptionId)
                           const availableStamps = stampLibraryAssets.filter((asset) => asset.enabled && asset.folderId === company?.folderId)
-                          const currentOption = feishuStampOptions.find((option) => option.id === row.optionId)
+                          const currentOption = electronicStampOptions.find((option) => option.id === row.optionId)
                           const optionChoices = currentOption || !row.optionId
-                            ? feishuStampOptions
-                            : [...feishuStampOptions, { id: row.optionId, label: `${row.stampName || row.optionId}（飞书已移除）` }]
+                            ? electronicStampOptions
+                            : [...electronicStampOptions, { id: row.optionId, label: `${row.stampName || row.optionId}（飞书已移除）` }]
                           return <tr key={row.rowId}>
                             <td><ChoiceSelectControl ariaLabel="印章所属公司" label="印章所属公司" selectedValues={row.companyOptionId ? [row.companyOptionId] : []} onSelectedValuesChange={(values) => setFeishuStampRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, companyOptionId: values[0] ?? '', assetId: '' } : item))} options={feishuCompanyRows.filter((item) => item.optionId.trim()).map((item) => ({ value: item.optionId, label: item.companyName || item.optionId }))} allLabel="请选择" sortOptions={false} /></td>
                             <td><ChoiceSelectControl ariaLabel="飞书印章选项" label="飞书印章选项" selectedValues={row.optionId ? [row.optionId] : []} onSelectedValuesChange={(values) => {
                               const optionId = values[0] ?? ''
-                              const stampName = feishuStampOptions.find((option) => option.id === optionId)?.label ?? ''
+                              const stampName = electronicStampOptions.find((option) => option.id === optionId)?.label ?? ''
                               setFeishuStampRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, optionId, stampName } : item))
                             }} options={optionChoices.map((option) => ({ value: option.id, label: option.label }))} allLabel="请选择" sortOptions={false} /></td>
                             <td><ChoiceSelectControl ariaLabel="Seal 印章" label="Seal 印章" selectedValues={row.assetId ? [row.assetId] : []} onSelectedValuesChange={(values) => setFeishuStampRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, assetId: values[0] ?? '' } : item))} options={availableStamps.map((asset) => ({ value: asset.assetId, label: asset.name }))} allLabel="请选择" sortOptions={false} /></td>
@@ -639,16 +645,35 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
                       </tbody>
                     </table>
                   </div>
-                  <Button disabled={isSaving || feishuCompanyRows.length === 0 || feishuStampOptions.length === 0} icon={<Plus size={14} />} onClick={() => setFeishuStampRows((current) => {
+                  <Button disabled={isSaving || feishuCompanyRows.length === 0 || electronicStampOptions.length === 0} icon={<Plus size={14} />} onClick={() => setFeishuStampRows((current) => {
                     const companyOptionId = feishuCompanyRows[0]?.optionId ?? ''
-                    const option = feishuStampOptions.find((candidate) => !current.some((item) => item.companyOptionId === companyOptionId && item.optionId === candidate.id)) ?? feishuStampOptions[0]
+                    const option = electronicStampOptions.find((candidate) => !current.some((item) => item.companyOptionId === companyOptionId && item.optionId === candidate.id)) ?? electronicStampOptions[0]
                     return [...current, {
                       rowId: mappingRowId(), companyOptionId, optionId: option?.id ?? '', stampName: option?.label ?? '', assetId: '',
                     }]
                   })}>添加公司印章</Button>
                 </Panel>
 
-                <Panel title="5. 账号绑定纠错（管理员）" titleHint="用户默认通过飞书授权页面自助绑定；这里只用于管理员纠错或特殊情况兜底。">
+                <Panel title="5. 线下用章选项" titleHint="勾选后该连接的选项不会进入 Seal。混选时 Seal 仅处理其余电子用章；线下事项不代表已完成。">
+                  {feishuStampControl ? <div className="feishu-field-grid">
+                    {feishuStampOptions.map((option) => <CheckboxField
+                      checked={ignoredStampOptionIds.includes(option.id)}
+                      disabled={isSaving}
+                      key={option.id}
+                      label={option.label}
+                      onCheckedChange={(checked) => {
+                        setIgnoredStampOptionIds((current) => checked
+                          ? Array.from(new Set([...current, option.id]))
+                          : current.filter((optionId) => optionId !== option.id))
+                        if (checked) {
+                          setFeishuStampRows((current) => current.filter((row) => row.optionId !== option.id))
+                        }
+                      }}
+                    />)}
+                  </div> : <p className="muted">请先在第 2 步选择印章类型控件并刷新飞书选项。</p>}
+                </Panel>
+
+                <Panel title="6. 账号绑定纠错（管理员）" titleHint="用户默认通过飞书授权页面自助绑定；这里只用于管理员纠错或特殊情况兜底。">
                   <div className="archive-table-wrap table-viewport">
                     <table className="archive-table feishu-mapping-table">
                       <thead><tr><th>飞书连接</th><th>飞书用户</th><th>飞书用户 ID</th><th>Trada 用户</th><th>操作</th></tr></thead>

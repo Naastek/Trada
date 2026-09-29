@@ -194,6 +194,7 @@ export function saveFeishuConnectionMapping(connectionId: string, input: {
   fields: FeishuApprovalFieldMapping
   companyOptions: Record<string, FeishuCompanyOptionMapping>
   stampMappings: Record<string, Record<string, FeishuStampOptionMapping>>
+  ignoredStampOptionIds?: string[]
 }) {
   return requestJson<{ connection: FeishuAdminConnection }>(`/api/feishu/admin/connections/${encodeURIComponent(connectionId)}/mapping`, {
     method: 'PUT',

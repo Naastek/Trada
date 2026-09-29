@@ -53,6 +53,16 @@ function textAccountDefinition() {
   return definition
 }
 
+function conditionalTextAccountDefinition() {
+  const definition = textAccountDefinition()
+  const account = definition.form.find((widget) => widget.id === config().fields.account)!
+  account.name = '收款账户'
+  account.required = true
+  account.display_condition = { conditional: 'OR', conditions: [{ conditional: 'AND', conditions: null, expressions: [{ source_widget: { id: 'reimbursement-method', custom_id: '' }, compare_type: 'is', standard_value: 'bank-transfer' }] }], expressions: null }
+  definition.form.unshift({ id: 'reimbursement-method', name: '报销方式', type: 'radioV2', required: true, option: [{ value: 'bank-transfer', text: '银行转账' }, { value: 'advance-offset', text: '冲备用金' }] })
+  return definition
+}
+
 function choiceAccountDefinition() {
   const definition = nativeAccountDefinition()
   const account = definition.form.find((widget) => widget.id === config().fields.account)!
@@ -848,7 +858,7 @@ describe('Expenses Feishu integration', () => {
     const changedCompany = changedDefinition.form.find((widget) => widget.id === 'company')!
     changedCompany.option = [{ value: 'company-3', text: '上海实创新主体' }]
     api.getApprovalDefinition.mockResolvedValue(changedDefinition)
-    await expect(integration.submit('batch-1', actor, { ...initialPreview, companyOptionId: 'company-1' })).rejects.toThrow('所属公司的可选项已变化')
+    await expect(integration.submit('batch-1', actor, { ...initialPreview, companyOptionId: 'company-1' })).rejects.toThrow('飞书审批定义已变化，请重新预览后提交')
 
     const refreshedPreview = await integration.preview('batch-1', actor)
     await integration.submit('batch-1', actor, { ...refreshedPreview, companyOptionId: 'company-3' })
@@ -1052,6 +1062,29 @@ describe('Expenses Feishu integration', () => {
     integration.close()
   })
 
+  it('does not associate Guanghui “其他（请说明）” activity funding with entertainment reimbursement', async () => {
+    const { api, integration, repository } = await fixture()
+    const detail = repository.getBatchExportDetail('batch-1', actor.authUserId)!
+    const entertainmentDetail = { ...detail, items: [{ ...detail.items[0]!, classification_category: '招待费' }] }
+    vi.mocked(repository.effectiveRules).mockReturnValue({ categories: [{ name: '招待费' }] } as never)
+    vi.mocked(repository.getBatchExportDetail).mockReturnValue(entertainmentDetail as never)
+    integration.saveConnection({ ...config(), id: 'guanghui', name: '广荟食品', appId: 'cli_guanghui', appSecret: 'guanghui-secret', categoryOptions: { 招待费: 'entertainment-option' } }, admin)
+    api.getApprovalDefinition.mockResolvedValue(mixedExpenseConnectDefinition())
+    api.queryApprovalInstances.mockResolvedValue([
+      { approval: { approval_id: 'activity-definition', code: 'activity-approval', name: '活动经费申请' }, instance: { code: 'other-activity', user_id: 'guanghui-user', status: 'approved', serial_id: '202609290001', start_time: '1784937600000' } },
+    ])
+    api.getApprovalInstance.mockResolvedValue(activityInstance('其他（请说明）', '独立活动'))
+    await integration.upsertIdentityLink({ connectionId: 'guanghui', authUserId: actor.authUserId, feishuUserId: 'guanghui-user', feishuUserName: '广荟用户', accountOptionId: 'bank-option-1' }, admin)
+
+    const preview = await integration.preview('batch-1', actor, 'guanghui')
+
+    expect(preview.connectFields).toContainEqual(expect.objectContaining({
+      selectionKey: 'activity-connect:entertainment-option',
+      options: [],
+    }))
+    integration.close()
+  })
+
   it('returns approval candidates with a warning when Feishu metadata exceeds the preview budget', async () => {
     const { api, integration } = await fixture(undefined, { connectMetadataBudgetMs: 10 })
     integration.saveConnection(config(), admin)
@@ -1163,6 +1196,96 @@ describe('Expenses Feishu integration', () => {
     }))
     expect(submittedForm).toContainEqual(expect.objectContaining({ id: config().fields.attachments, type: 'attachmentV2' }))
     expect(submittedForm).not.toEqual(expect.arrayContaining([expect.objectContaining({ type: 'account' })]))
+    integration.close()
+  })
+
+  it('only requires and sends Guanghui text receipt accounts when the selected reimbursement method makes the field visible', async () => {
+    const { api, integration } = await fixture()
+    integration.saveConnection({ ...config(), id: 'guanghui', name: '广荟食品', appId: 'cli_guanghui', appSecret: 'guanghui-secret' }, admin)
+    api.getApprovalDefinition.mockResolvedValue(conditionalTextAccountDefinition())
+    await integration.upsertIdentityLink({ connectionId: 'guanghui', authUserId: actor.authUserId, feishuUserId: 'guanghui-user', feishuUserName: '广荟用户', accountOptionId: '' }, admin)
+
+    const preview = await integration.preview('batch-1', actor, 'guanghui')
+    expect(preview.receiptAccount).toEqual({
+      name: '收款账户', required: true, configured: false,
+      visibleWhen: { selectionKey: 'reimbursement-method', values: ['bank-transfer'] },
+    })
+    await expect(integration.submit('batch-1', actor, { ...preview, workflowValues: { 'reimbursement-method': 'bank-transfer' } })).rejects.toThrow('收款账户设置')
+    expect(api.uploadFile).not.toHaveBeenCalled()
+
+    integration.updateReceiptAccountSetting('户名：广荟用户\n收款人账号：622200\n收款人账号开户行：中国工商银行', actor)
+    const configuredPreview = await integration.preview('batch-1', actor, 'guanghui')
+    expect(configuredPreview.receiptAccount).toEqual(expect.objectContaining({ configured: true }))
+    expect(configuredPreview.receiptAccount).not.toHaveProperty('value')
+    await integration.submit('batch-1', actor, { ...configuredPreview, workflowValues: { 'reimbursement-method': 'advance-offset' } })
+    const form = api.createInstance.mock.calls[0]?.[1].form as Array<{ id: string; value: unknown }>
+    expect(form).toContainEqual({ id: 'reimbursement-method', type: 'radioV2', value: 'advance-offset' })
+    expect(form).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: config().fields.account })]))
+    integration.close()
+  })
+
+  it('rejects an unsupported conditional receipt account instead of guessing whether it is visible', async () => {
+    const { api, integration } = await fixture()
+    integration.saveConnection({ ...config(), id: 'guanghui', name: '广荟食品', appId: 'cli_guanghui', appSecret: 'guanghui-secret' }, admin)
+    const definition = conditionalTextAccountDefinition()
+    definition.form.find((widget) => widget.id === config().fields.account)!.display_condition = { conditional: 'OR', conditions: [{ conditional: 'AND', conditions: null, expressions: [{ source_widget: { id: 'reimbursement-method', custom_id: '' }, compare_type: 'contains', standard_value: 'bank-transfer' }] }], expressions: null }
+    api.getApprovalDefinition.mockResolvedValue(definition)
+    await integration.upsertIdentityLink({ connectionId: 'guanghui', authUserId: actor.authUserId, feishuUserId: 'guanghui-user', feishuUserName: '广荟用户', accountOptionId: '' }, admin)
+
+    await expect(integration.preview('batch-1', actor, 'guanghui')).rejects.toThrow('收款账户的显示条件不受支持')
+    integration.close()
+  })
+
+  it('rejects a negated receipt-account condition instead of treating it as an equality condition', async () => {
+    const { api, integration } = await fixture()
+    integration.saveConnection({ ...config(), id: 'guanghui', name: '广荟食品', appId: 'cli_guanghui', appSecret: 'guanghui-secret' }, admin)
+    const definition = conditionalTextAccountDefinition()
+    definition.form.find((widget) => widget.id === config().fields.account)!.display_condition = { conditional: 'NOT', conditions: [{ conditional: 'AND', conditions: null, expressions: [{ source_widget: { id: 'reimbursement-method', custom_id: '' }, compare_type: 'is', standard_value: 'bank-transfer' }] }], expressions: null }
+    api.getApprovalDefinition.mockResolvedValue(definition)
+    await integration.upsertIdentityLink({ connectionId: 'guanghui', authUserId: actor.authUserId, feishuUserId: 'guanghui-user', feishuUserName: '广荟用户', accountOptionId: '' }, admin)
+
+    await expect(integration.preview('batch-1', actor, 'guanghui')).rejects.toThrow('收款账户的显示条件不受支持')
+    integration.close()
+  })
+
+  it('rejects a receipt-account condition whose equality expression contains another subtree', async () => {
+    const { api, integration } = await fixture()
+    integration.saveConnection({ ...config(), id: 'guanghui', name: '广荟食品', appId: 'cli_guanghui', appSecret: 'guanghui-secret' }, admin)
+    const definition = conditionalTextAccountDefinition()
+    definition.form.find((widget) => widget.id === config().fields.account)!.display_condition = { conditional: 'OR', conditions: [{ conditional: 'AND', conditions: null, expressions: [{ source_widget: { id: 'reimbursement-method', custom_id: '' }, compare_type: 'is', standard_value: 'bank-transfer', expressions: [{ source_widget: { id: 'another-method', custom_id: '' }, compare_type: 'is', standard_value: 'other' }] }] }], expressions: null }
+    api.getApprovalDefinition.mockResolvedValue(definition)
+    await integration.upsertIdentityLink({ connectionId: 'guanghui', authUserId: actor.authUserId, feishuUserId: 'guanghui-user', feishuUserName: '广荟用户', accountOptionId: '' }, admin)
+
+    await expect(integration.preview('batch-1', actor, 'guanghui')).rejects.toThrow('收款账户的显示条件不受支持')
+    integration.close()
+  })
+
+  it('rejects a receipt-account source field with any display condition', async () => {
+    const { api, integration } = await fixture()
+    integration.saveConnection({ ...config(), id: 'guanghui', name: '广荟食品', appId: 'cli_guanghui', appSecret: 'guanghui-secret' }, admin)
+    const definition = conditionalTextAccountDefinition()
+    definition.form.find((widget) => widget.id === 'reimbursement-method')!.display_condition = { conditional: 'NOT', conditions: null, expressions: null }
+    api.getApprovalDefinition.mockResolvedValue(definition)
+    await integration.upsertIdentityLink({ connectionId: 'guanghui', authUserId: actor.authUserId, feishuUserId: 'guanghui-user', feishuUserName: '广荟用户', accountOptionId: '' }, admin)
+
+    await expect(integration.preview('batch-1', actor, 'guanghui')).rejects.toThrow('条件来源必须是当前窗口可填写的顶层单选字段')
+    integration.close()
+  })
+
+  it('requires a new preview before a remote receipt-account condition can change submission behavior', async () => {
+    const { api, integration } = await fixture()
+    integration.saveConnection({ ...config(), id: 'guanghui', name: '广荟食品', appId: 'cli_guanghui', appSecret: 'guanghui-secret' }, admin)
+    const definition = conditionalTextAccountDefinition()
+    api.getApprovalDefinition.mockResolvedValue(definition)
+    await integration.upsertIdentityLink({ connectionId: 'guanghui', authUserId: actor.authUserId, feishuUserId: 'guanghui-user', feishuUserName: '广荟用户', accountOptionId: '' }, admin)
+    integration.updateReceiptAccountSetting('户名：广荟用户\n收款人账号：622200\n收款人账号开户行：中国工商银行', actor)
+
+    const preview = await integration.preview('batch-1', actor, 'guanghui')
+    delete definition.form.find((widget) => widget.id === config().fields.account)!.display_condition
+
+    await expect(integration.submit('batch-1', actor, { ...preview, workflowValues: { 'reimbursement-method': 'advance-offset' } })).rejects.toThrow('飞书审批定义已变化，请重新预览后提交')
+    expect(api.uploadFile).not.toHaveBeenCalled()
+    expect(api.createInstance).not.toHaveBeenCalled()
     integration.close()
   })
 

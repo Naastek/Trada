@@ -256,6 +256,25 @@ describe('SubmissionReviewModal', () => {
     expect(screen.getByLabelText('交通费 · 税额')).toBeInTheDocument()
   })
 
+  it('only asks for a receipt account when the selected reimbursement method makes it visible', () => {
+    const conditionalAccountPreview: FeishuPreview = {
+      ...preview,
+      connectionName: '广荟食品',
+      workflowFields: [
+        { widgetId: 'reimbursement-method', selectionKey: 'reimbursement-method', name: '报销方式', type: 'radioV2', required: true, placement: 'topLevel', categories: [], options: [{ value: 'bank-transfer', label: '银行转账' }, { value: 'advance-offset', label: '冲备用金' }] },
+      ],
+      receiptAccount: { name: '收款账户', required: true, configured: false, visibleWhen: { selectionKey: 'reimbursement-method', values: ['bank-transfer'] } },
+    }
+    const { rerender, props } = renderModal({ items: [firstItem], preview: conditionalAccountPreview, workflowValues: { 'reimbursement-method': 'advance-offset' } })
+
+    expect(screen.getByRole('status', { name: '提交条件' })).not.toHaveTextContent('设置收款账户')
+    expect(screen.queryByText('当前报销方式需要收款账户。请关闭本窗口后，在工作台右上角“收款账户设置”完成填写，再重新预览提交。')).not.toBeInTheDocument()
+
+    rerender(<SubmissionReviewModal {...props} workflowValues={{ 'reimbursement-method': 'bank-transfer' }} />)
+    expect(screen.getByRole('status', { name: '提交条件' })).toHaveTextContent('设置收款账户')
+    expect(screen.getByText('当前报销方式需要收款账户。请关闭本窗口后，在工作台右上角“收款账户设置”完成填写，再重新预览提交。')).toBeInTheDocument()
+  })
+
   it('explains every remaining requirement beside the disabled final submit action', () => {
     const blockedPreview = {
       ...preview,

@@ -151,6 +151,8 @@ export function SubmissionReviewModal({
   const visibleWorkflowFields = preview?.workflowFields?.filter((field) => !field.visibleWhen || field.visibleWhen.values.includes(workflowValues[field.visibleWhen.selectionKey] ?? '')) ?? []
   const missingRequiredWorkflowFields = visibleWorkflowFields.filter((field) => field.required && !workflowValues[field.selectionKey])
   const requiredWorkflowMissing = missingRequiredWorkflowFields.length > 0
+  const receiptAccountVisible = Boolean(preview?.receiptAccount && (!preview.receiptAccount.visibleWhen || preview.receiptAccount.visibleWhen.values.includes(workflowValues[preview.receiptAccount.visibleWhen.selectionKey] ?? '')))
+  const receiptAccountMissing = Boolean(receiptAccountVisible && preview?.receiptAccount?.required && !preview.receiptAccount.configured)
   const missingRequiredConnectFields = preview?.connectFields.filter((field) => field.required && !connectSelections[field.selectionKey]) ?? []
   const requiredConnectMissing = missingRequiredConnectFields.length > 0
   const canSelectLatestConnectFields = missingRequiredConnectFields.length > 0 && missingRequiredConnectFields.every((field) => field.options.length > 0)
@@ -160,6 +162,7 @@ export function SubmissionReviewModal({
     !connectionId ? '选择本次飞书主体' : '',
     requiredCompanyMissing ? `选择${preview?.companyField?.name ?? '所属公司'}` : '',
     ...missingRequiredWorkflowFields.map((field) => `${field.options.length ? '选择' : '填写'}${field.categories.length ? `${field.categories.join('、')}的` : ''}${field.name}`),
+    receiptAccountMissing ? `设置${preview?.receiptAccount?.name ?? '收款账户'}` : '',
     ...missingRequiredConnectFields.map((field) => `选择${field.name}`),
     dirty ? '保存或撤销当前发票修改' : '',
     saving ? '等待当前发票保存完成' : '',
@@ -430,6 +433,8 @@ export function SubmissionReviewModal({
             ? <TextAreaField disabled={mutationsDisabled} label={label} maxLength={2000} required={field.required} rows={3} value={workflowValues[field.selectionKey] ?? ''} onChange={(value) => onWorkflowValueChange(field.selectionKey, value)} />
           : <Field disabled={mutationsDisabled} inputMode={field.type === 'number' || field.type === 'amount' ? 'decimal' : undefined} label={label} required={field.required} type={field.type === 'date' ? 'date' : field.type === 'number' || field.type === 'amount' ? 'number' : 'text'} value={workflowValues[field.selectionKey] ?? ''} onChange={(value) => onWorkflowValueChange(field.selectionKey, value)} />}</div>
       })}</section> : null}
+
+      {receiptAccountVisible && receiptAccountMissing ? <section className="submission-review__connect-fields"><strong>{preview.receiptAccount?.name}</strong><small>当前报销方式需要收款账户。请关闭本窗口后，在工作台右上角“收款账户设置”完成填写，再重新预览提交。</small></section> : null}
 
       {preview.connectFields.length ? <section className="submission-review__connect-fields"><header><div><strong>关联审批</strong><small>已通过的关联审批可以重复使用，不会因之前提交过报销而失效。</small></div>{canSelectLatestConnectFields ? <Button disabled={mutationsDisabled} onClick={selectLatestConnectFields}>选择每项最新一条</Button> : null}</header>{preview.connectFields.map((field) => <div key={field.selectionKey}><SelectField disabled={mutationsDisabled} emptyLabel={field.options.length ? `请选择${field.name}` : `暂无已通过的${field.name}`} label={field.name} options={field.options.map((option) => ({ value: option.instanceCode, label: connectOptionLabel(option) }))} required={field.required} sortOptions={false} value={connectSelections[field.selectionKey] ?? ''} wrapOptionLabels onChange={(value) => onConnectSelectionChange(field.selectionKey, value)} />{field.options.length === 0 ? <small>请先在飞书提交并通过对应审批，然后重新打开本窗口。</small> : field.loadWarning ? <small>{field.loadWarning}</small> : null}</div>)}</section> : null}
 

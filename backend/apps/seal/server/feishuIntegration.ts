@@ -32,6 +32,8 @@ export interface FeishuConnectionConfig {
   companyOptions: Record<string, { companyName: string; folderId?: string }>
   stampOptions?: Record<string, { assetId: string; stampName?: string }>
   stampMappings?: Record<string, Record<string, { assetId: string; stampName?: string }>>
+  ignoredStampOptionIds?: string[]
+  ignoredStampOptionLabels?: Record<string, string>
 }
 
 interface FeishuFormWidget {
@@ -65,6 +67,12 @@ interface FeishuUserInfo {
 class UnboundFeishuApplicantError extends HttpError {
   constructor() {
     super(409, '飞书申请人尚未绑定 Trada 用户；未接收附件，仅保留审批文字记录')
+  }
+}
+
+class OfflineStampOnlyApproval extends Error {
+  constructor(readonly stampOptionIds: string[]) {
+    super('审批仅包含线下用章，不导入 Seal')
   }
 }
 
@@ -409,6 +417,8 @@ export class FeishuApprovalImporter {
         companyOptions: bootstrapped?.companyOptions ?? {},
         stampMappings: bootstrapped?.stampMappings,
         stampOptions: bootstrapped?.stampOptions,
+        ignoredStampOptionIds: bootstrapped?.ignoredStampOptionIds,
+        ignoredStampOptionLabels: bootstrapped?.ignoredStampOptionLabels,
       })
     }
     this.connections = Array.from(configuredById.values()).map((connection) => {
@@ -418,6 +428,8 @@ export class FeishuApprovalImporter {
         fields: saved.fields,
         companyOptions: saved.companyOptions,
         stampMappings: saved.stampMappings,
+        ignoredStampOptionIds: saved.ignoredStampOptionIds,
+        ignoredStampOptionLabels: saved.ignoredStampOptionLabels,
       } : connection
     })
   }
@@ -506,6 +518,7 @@ export class FeishuApprovalImporter {
       stampMappings: connection.stampMappings ?? Object.fromEntries(
         Object.keys(connection.companyOptions).map((companyOptionId) => [companyOptionId, connection.stampOptions ?? {}]),
       ),
+      ignoredStampOptionIds: connection.ignoredStampOptionIds ?? [],
       updatedAt: this.store.getConnectionMapping(connection.id)?.updatedAt ?? '',
       connectionUpdatedAt: this.store.getConnectionConfig(connection.id)?.updatedAt ?? '',
     }))
@@ -573,6 +586,8 @@ export class FeishuApprovalImporter {
       fields: existing?.fields ?? { company: '', stampTypes: '', reason: '', attachments: '' },
       companyOptions: existing?.companyOptions ?? {},
       stampMappings: existing?.stampMappings ?? {},
+      ignoredStampOptionIds: existing?.ignoredStampOptionIds ?? [],
+      ignoredStampOptionLabels: existing?.ignoredStampOptionLabels ?? {},
     }
     if (!candidate.name || !candidate.appId || !candidate.appSecret || !candidate.verificationToken || !candidate.approvalCode || !candidate.oauthRedirectUrl) {
       throw new HttpError(400, '请完整填写飞书连接信息')
@@ -612,6 +627,7 @@ export class FeishuApprovalImporter {
     fields: FeishuApprovalFieldMapping
     companyOptions: Record<string, FeishuCompanyOptionMapping>
     stampMappings: Record<string, Record<string, FeishuStampOptionMapping>>
+    ignoredStampOptionIds?: string[]
   }, actor: SealActor) {
     const connection = this.connection(connectionId)
     const fields = {
@@ -650,6 +666,18 @@ export class FeishuApprovalImporter {
     if (liveStampOptions.size === 0) {
       throw new HttpError(409, '当前印章类型控件没有可用飞书选项，请重新选择控件')
     }
+    const ignoredStampOptionIds = Array.from(new Set(
+      (Array.isArray(input.ignoredStampOptionIds) ? input.ignoredStampOptionIds : []).map(textValue).filter(Boolean),
+    ))
+    for (const optionId of ignoredStampOptionIds) {
+      if (!liveStampOptions.has(optionId)) {
+        throw new HttpError(400, '线下用章选项必须选择当前飞书印章类型控件中的选项')
+      }
+    }
+    const ignoredStampOptionLabels = Object.fromEntries(
+      ignoredStampOptionIds.map((optionId) => [optionId, liveStampOptions.get(optionId)!]),
+    )
+    const ignoredStampOptionIdSet = new Set(ignoredStampOptionIds)
     const folders = new Map(this.repository.listAssetFolders(actor).map((folder) => [folder.id, folder]))
     const assets = this.repository.listAssets(actor)
     const companyOptions: Record<string, FeishuCompanyOptionMapping> = {}
@@ -670,6 +698,9 @@ export class FeishuApprovalImporter {
         const stampOptionId = rawStampOptionId.trim()
         const assetId = textValue(rawMapping?.assetId)
         const liveStampName = liveStampOptions.get(stampOptionId)
+        if (ignoredStampOptionIdSet.has(stampOptionId)) {
+          throw new HttpError(400, `公司 ${company.companyName} 的线下用章选项不能同时映射到 Seal 印章`)
+        }
         const matchingAsset = assets.find((asset) =>
           asset.kind === 'stamp' && asset.enabled && asset.assetId === assetId && asset.folderId === company.folderId,
         )
@@ -678,14 +709,22 @@ export class FeishuApprovalImporter {
         }
         normalized[stampOptionId] = { assetId, stampName: liveStampName }
       }
-      if (Object.keys(normalized).length === 0) throw new HttpError(400, `公司 ${company.companyName} 至少配置一个印章映射`)
+      if (Object.keys(normalized).length === 0 && liveStampOptions.size !== ignoredStampOptionIds.length) {
+        throw new HttpError(400, `公司 ${company.companyName} 至少配置一个电子用章印章映射`)
+      }
       stampMappings[companyOptionId] = normalized
     }
 
     const saved = this.store.saveConnectionMapping({
-      connectionId, expectedUpdatedAt: textValue(input.expectedUpdatedAt), fields, companyOptions, stampMappings,
+      connectionId, expectedUpdatedAt: textValue(input.expectedUpdatedAt), fields, companyOptions, stampMappings, ignoredStampOptionIds, ignoredStampOptionLabels,
     }, actor)
-    Object.assign(connection, { fields: saved.fields, companyOptions: saved.companyOptions, stampMappings: saved.stampMappings })
+    Object.assign(connection, {
+      fields: saved.fields,
+      companyOptions: saved.companyOptions,
+      stampMappings: saved.stampMappings,
+      ignoredStampOptionIds: saved.ignoredStampOptionIds,
+      ignoredStampOptionLabels: saved.ignoredStampOptionLabels,
+    })
     return this.adminConnections().find((item) => item.id === connectionId)!
   }
 
@@ -750,6 +789,14 @@ export class FeishuApprovalImporter {
       this.store.markEventResult(event.id)
       return result
     } catch (error) {
+      if (error instanceof OfflineStampOnlyApproval) {
+        this.store.markEventSkipped(event.id, {
+          connectionId: event.connectionId,
+          instanceCode: event.instanceCode,
+          stampOptionIds: error.stampOptionIds,
+        })
+        return null
+      }
       const terminal = error instanceof UnsupportedContractFormatError || error instanceof UnboundFeishuApplicantError
       this.store.markEventResult(event.id, error, { retryable: !terminal })
       throw error
@@ -766,27 +813,86 @@ export class FeishuApprovalImporter {
     if (companyOptionIds.length !== 1) throw new HttpError(409, '每个飞书用印审批必须且只能选择一个公司主体')
     const resolvedCompany = namedMapping(connection.companyOptions, companyOptionIds[0], (mapping) => mapping.companyName)
     const sealReason = textValue(widgetValue(widgets, connection.fields.reason)) || '飞书用印审批已通过'
+    const rawStampOptionIds = optionIds(widgetValue(widgets, connection.fields.stampTypes))
+    const ignoredStampOptionIds = new Set(connection.ignoredStampOptionIds ?? [])
+    let stampOptionIds = rawStampOptionIds
+    let currentStampOptionLabels = new Map<string, string>()
+    const configuredStampOptionIds = new Set([
+      ...ignoredStampOptionIds,
+      ...Object.keys(connection.stampOptions ?? {}),
+      ...Object.values(connection.stampMappings ?? {}).flatMap((mappings) => Object.keys(mappings)),
+    ])
+    if (ignoredStampOptionIds.size > 0) {
+      const controls = await this.api.getApprovalDefinitionOptions(connection)
+      const stampControl = controls.find((control) => control.id === connection.fields.stampTypes)
+      if (!stampControl) throw new HttpError(409, '无法核验当前飞书审批中的印章类型选项，请重新保存映射')
+      stampOptionIds = rawStampOptionIds.map((optionId) => {
+        const idMatches = stampControl.options.filter((option) => option.id === optionId)
+        if (idMatches.length === 1) {
+          if (!configuredStampOptionIds.has(optionId)) {
+            throw new HttpError(409, '飞书审批中的印章类型选项尚未配置映射')
+          }
+          return idMatches[0]!.id
+        }
+        if (idMatches.length > 1) {
+          throw new HttpError(409, '飞书审批中的印章类型选项无法唯一识别，请重新保存映射')
+        }
+        const matchingOptions = stampControl.options.filter((option) => option.label === optionId)
+        if (matchingOptions.length !== 1) {
+          throw new HttpError(409, '飞书审批中的印章类型选项无法唯一识别，请重新保存映射')
+        }
+        const resolvedOptionId = matchingOptions[0]!.id
+        if (!configuredStampOptionIds.has(resolvedOptionId)) {
+          throw new HttpError(409, '飞书审批中的印章类型选项尚未配置映射')
+        }
+        return resolvedOptionId
+      })
+      currentStampOptionLabels = new Map(stampControl.options.map((option) => [option.id, option.label]))
+      for (const optionId of stampOptionIds) {
+        const liveLabel = currentStampOptionLabels.get(optionId)
+        if (!liveLabel) throw new HttpError(409, '飞书审批中的印章类型选项无法唯一识别，请重新保存映射')
+        if (ignoredStampOptionIds.has(optionId) && connection.ignoredStampOptionLabels?.[optionId] !== liveLabel) {
+          throw new HttpError(409, '飞书审批中的线下用章选项已变更，请重新保存映射')
+        }
+      }
+    }
+    const offlineStampOptionIds = stampOptionIds.filter((id) => ignoredStampOptionIds.has(id))
+    const electronicStampOptionIds = stampOptionIds.filter((id) => !ignoredStampOptionIds.has(id))
+    if (offlineStampOptionIds.length > 0 && electronicStampOptionIds.length === 0) {
+      throw new OfflineStampOnlyApproval(offlineStampOptionIds)
+    }
+    if (!resolvedCompany) throw new HttpError(409, '飞书审批中的公司主体尚未配置映射')
+    const { optionId: companyOption, mapping: company } = resolvedCompany
+    const companyStampMappings = connection.stampMappings?.[companyOption]
+    const electronicStampMappings = electronicStampOptionIds.map((optionId) => ({
+      optionId,
+      mapping: connection.stampMappings
+        ? namedMapping(companyStampMappings ?? {}, optionId, (mapping) => mapping.stampName)?.mapping
+        : namedMapping(connection.stampOptions ?? {}, optionId, (mapping) => mapping.stampName)?.mapping,
+    }))
+    if (ignoredStampOptionIds.size > 0) {
+      for (const { optionId, mapping } of electronicStampMappings) {
+        if (!mapping?.stampName || currentStampOptionLabels.get(optionId) !== mapping.stampName) {
+          throw new HttpError(409, '飞书审批中的电子用章选项已变更，请重新保存映射')
+        }
+      }
+    }
+    const allowedStampAssetIds = electronicStampMappings
+      .map(({ mapping }) => mapping?.assetId)
+      .filter((id): id is string => Boolean(id))
+    if (allowedStampAssetIds.length !== electronicStampOptionIds.length) {
+      throw new HttpError(409, '飞书审批中的印章类型尚未完整配置映射')
+    }
+    if (allowedStampAssetIds.length === 0) throw new HttpError(409, '飞书审批中的印章类型尚未完整配置映射')
     if (this.store.recordUnboundApprovalIfNeeded({
       connectionId: connection.id,
       approvalCode: connection.approvalCode,
       instanceCode,
       applicantFeishuUserId,
-      companyName: resolvedCompany?.mapping.companyName ?? '',
+      companyName: company.companyName,
       sealReason,
     })) {
       throw new UnboundFeishuApplicantError()
-    }
-    if (!resolvedCompany) throw new HttpError(409, '飞书审批中的公司主体尚未配置映射')
-    const { optionId: companyOption, mapping: company } = resolvedCompany
-    const stampOptionIds = optionIds(widgetValue(widgets, connection.fields.stampTypes))
-    const companyStampMappings = connection.stampMappings?.[companyOption]
-    const allowedStampAssetIds = stampOptionIds
-      .map((id) => connection.stampMappings
-        ? namedMapping(companyStampMappings ?? {}, id, (mapping) => mapping.stampName)?.mapping.assetId
-        : namedMapping(connection.stampOptions ?? {}, id, (mapping) => mapping.stampName)?.mapping.assetId)
-      .filter((id): id is string => Boolean(id))
-    if (allowedStampAssetIds.length !== stampOptionIds.length || allowedStampAssetIds.length === 0) {
-      throw new HttpError(409, '飞书审批中的印章类型尚未完整配置映射')
     }
     const attachmentInputs = await Promise.all(
       namedAttachmentValues(widgets.find((widget) => widget.id === connection.fields.attachments))
@@ -802,6 +908,7 @@ export class FeishuApprovalImporter {
       title: connection.fields.title ? textValue(widgetValue(widgets, connection.fields.title)) : `飞书用印审批 ${instanceCode}`,
       sealReason,
       allowedStampAssetIds,
+      offlineStampOptionIds,
       attachments: attachmentInputs,
       pdfConverter: this.pdfConverter,
       previewPdfRenderer: this.previewPdfRenderer,

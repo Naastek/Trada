@@ -71,6 +71,7 @@ export interface SealCaseRecord {
   pageCount: number
   layers: SealLayer[]
   oaExternalRef: string
+  summaryJson?: Record<string, unknown>
   createdAt: string
   updatedAt: string
   archivedAt: string
@@ -171,6 +172,7 @@ export interface FeishuAdminConnection {
   fields: FeishuApprovalFieldMapping
   companyOptions: Record<string, FeishuCompanyOptionMapping>
   stampMappings: Record<string, Record<string, FeishuStampOptionMapping>>
+  ignoredStampOptionIds?: string[]
   updatedAt: string
   connectionUpdatedAt: string
 }

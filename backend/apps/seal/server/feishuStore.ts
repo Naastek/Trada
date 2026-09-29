@@ -80,6 +80,7 @@ export interface ImportFeishuApprovalInput {
   title: string
   sealReason: string
   allowedStampAssetIds: string[]
+  offlineStampOptionIds?: string[]
   attachments: StoredFileInput[]
   pdfConverter: (buffer: Buffer, fileName: string, mimeType?: string) => Promise<Buffer>
   previewPdfRenderer: (pdfBytes: Buffer) => Promise<Buffer>
@@ -114,6 +115,8 @@ export interface FeishuStore {
     fields: FeishuApprovalFieldMapping
     companyOptions: Record<string, FeishuCompanyOptionMapping>
     stampMappings: Record<string, Record<string, FeishuStampOptionMapping>>
+    ignoredStampOptionIds?: string[]
+    ignoredStampOptionLabels?: Record<string, string>
   }, actor: SealActor): FeishuConnectionMapping
   recordUnboundApprovalIfNeeded(input: RecordUnboundFeishuApprovalInput): boolean
   importApproval(input: ImportFeishuApprovalInput): Promise<{ batch: FeishuApprovalBatch; cases: SealCaseRecord[] }>
@@ -123,6 +126,7 @@ export interface FeishuStore {
   listRetryableEvents(): QueuedFeishuEvent[]
   claimEvent(id: string): boolean
   markEventResult(id: string, error?: unknown, options?: { retryable?: boolean }): void
+  markEventSkipped(id: string, input: { connectionId: string; instanceCode: string; stampOptionIds: string[] }): void
 }
 
 export interface QueueFeishuEventInput {
@@ -255,11 +259,32 @@ function mapLink(row: LinkRow): FeishuIdentityLink {
 }
 
 function mapConnectionMapping(row: ConnectionMappingRow): FeishuConnectionMapping {
+  const serializedFields = JSON.parse(row.fields_json) as FeishuApprovalFieldMapping & {
+    ignoredStampOptionIds?: unknown
+    ignoredStampOptionLabels?: unknown
+  }
+  const ignoredStampOptionIds = Array.isArray(serializedFields.ignoredStampOptionIds)
+    ? serializedFields.ignoredStampOptionIds.filter((optionId): optionId is string => typeof optionId === 'string' && Boolean(optionId.trim()))
+    : []
+  const rawLabels = serializedFields.ignoredStampOptionLabels
+  const ignoredStampOptionLabels = rawLabels && typeof rawLabels === 'object' && !Array.isArray(rawLabels)
+    ? Object.fromEntries(Object.entries(rawLabels).flatMap(([optionId, label]) =>
+      ignoredStampOptionIds.includes(optionId) && typeof label === 'string' && label.trim() ? [[optionId, label.trim()]] : [],
+    ))
+    : {}
   return {
     connectionId: row.connection_id,
-    fields: JSON.parse(row.fields_json) as FeishuApprovalFieldMapping,
+    fields: {
+      company: serializedFields.company,
+      stampTypes: serializedFields.stampTypes,
+      reason: serializedFields.reason,
+      attachments: serializedFields.attachments,
+      title: serializedFields.title,
+    },
     companyOptions: JSON.parse(row.company_options_json) as Record<string, FeishuCompanyOptionMapping>,
     stampMappings: JSON.parse(row.stamp_mappings_json) as Record<string, Record<string, FeishuStampOptionMapping>>,
+    ignoredStampOptionIds,
+    ignoredStampOptionLabels,
     updatedByAuthUserId: row.updated_by_auth_user_id,
     updatedAt: row.updated_at,
   }
@@ -708,7 +733,11 @@ export function createFeishuStore(
              updated_at = excluded.updated_at`,
         ).run(
           input.connectionId,
-          JSON.stringify(input.fields),
+          JSON.stringify({
+            ...input.fields,
+            ignoredStampOptionIds: input.ignoredStampOptionIds ?? [],
+            ignoredStampOptionLabels: input.ignoredStampOptionLabels ?? {},
+          }),
           JSON.stringify(input.companyOptions),
           JSON.stringify(input.stampMappings),
           actor.authUserId,
@@ -718,6 +747,7 @@ export function createFeishuStore(
           connectionId: input.connectionId,
           companyOptionCount: Object.keys(input.companyOptions).length,
           stampMappingCount: Object.values(input.stampMappings).reduce((count, mappings) => count + Object.keys(mappings).length, 0),
+          ignoredStampOptionIds: input.ignoredStampOptionIds,
         })
         db.exec('commit')
       } catch (error) {
@@ -899,6 +929,40 @@ export function createFeishuStore(
         id,
       )
     },
+    markEventSkipped(id, input) {
+      const event = db.prepare('select connection_id, instance_code from seal_feishu_events where id = ?').get(id) as { connection_id: string; instance_code: string } | undefined
+      if (!event || event.connection_id !== input.connectionId || event.instance_code !== input.instanceCode) {
+        throw new HttpError(404, '飞书事件不存在')
+      }
+      const detail = {
+        connectionId: input.connectionId,
+        instanceCode: input.instanceCode,
+        stampOptionIds: [...input.stampOptionIds].sort(),
+        reason: '审批仅包含线下用章，不导入 Seal',
+      }
+      const detailJson = JSON.stringify(detail)
+      db.exec('begin immediate')
+      try {
+        db.prepare(
+          `update seal_feishu_events
+           set status = 'complete', error_message = '已跳过：审批仅包含线下用章，不导入 Seal', updated_at = ?
+           where id = ?`,
+        ).run(nowIso(), id)
+        const existingAudit = db.prepare(
+          `select id from seal_audit_logs
+           where case_id = '' and action = 'feishu_offline_stamp_skipped' and detail_json = ?`,
+        ).get(detailJson) as { id: string } | undefined
+        if (!existingAudit) {
+          recordAudit('', {
+            authUserId: 'seal-system', username: 'seal-system', displayName: 'Seal 系统', role: 'admin',
+          }, 'feishu_offline_stamp_skipped', detail)
+        }
+        db.exec('commit')
+      } catch (error) {
+        db.exec('rollback')
+        throw error
+      }
+    },
     recordUnboundApprovalIfNeeded(input) {
       const applicantFeishuUserId = input.applicantFeishuUserId.trim()
       if (applicantFeishuUserId && findLink(input.connectionId, applicantFeishuUserId)) return false
@@ -1054,15 +1118,17 @@ export function createFeishuStore(
                id, title, seal_reason, status, operator_auth_user_id, operator_username, operator_display_name,
                source_file_path, source_file_name, normalized_pdf_path, preview_pdf_path, page_count, oa_external_ref,
                source, company_name, company_folder_id, feishu_connection_id, feishu_instance_code, feishu_batch_id,
-               allowed_stamp_asset_ids_json, created_at, updated_at
-             ) values(?, ?, ?, 'ready', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'feishu', ?, ?, ?, ?, ?, ?, ?, ?)`,
+               allowed_stamp_asset_ids_json, summary_json, created_at, updated_at
+             ) values(?, ?, ?, 'ready', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'feishu', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           for (const [attachmentOffset, item] of prepared.entries()) {
             insert.run(
               item.caseId, input.title.trim() || item.file.originalName, input.sealReason.trim(),
               profile.authUserId, profile.username, profile.displayName, item.originalPath, safeFileName(item.file.originalName),
               item.normalizedPath, item.previewPath, item.pageCount, input.instanceCode, input.companyName.trim(), companyFolderId,
-              input.connectionId, input.instanceCode, batchId, JSON.stringify(allowedAssetIds), timestamp, timestamp,
+              input.connectionId, input.instanceCode, batchId, JSON.stringify(allowedAssetIds), JSON.stringify({
+                offlineStampOptionIds: input.offlineStampOptionIds ?? [],
+              }), timestamp, timestamp,
             )
             db.prepare(
               `insert into seal_cases_fts(case_id, title, seal_reason, operator, source_file_name, asset_names, content)
@@ -1081,6 +1147,7 @@ export function createFeishuStore(
             recordAudit(item.caseId, profile, 'feishu_case_imported', {
               connectionId: input.connectionId, instanceCode: input.instanceCode,
               companyName: input.companyName, allowedStampAssetIds: allowedAssetIds,
+              offlineStampOptionIds: input.offlineStampOptionIds ?? [],
               assignment: 'identity_link',
               applicantFeishuUserId: input.applicantFeishuUserId,
             })

@@ -105,6 +105,13 @@ export interface FeishuWorkflowField {
   visibleWhen?: { selectionKey: string; values: string[] }
 }
 
+export interface FeishuReceiptAccountRequirement {
+  name: string
+  required: boolean
+  configured: boolean
+  visibleWhen?: { selectionKey: string; values: string[] }
+}
+
 interface FeishuApi {
   getApprovalDefinition(connection: FeishuConnection): Promise<Record<string, unknown>>
   getApprovalInstance(connection: FeishuConnection, instanceCode: string): Promise<Record<string, unknown>>
@@ -320,6 +327,78 @@ function widgetDisplayCondition(widget: Record<string, unknown>) {
     if (values.length) return { sourceWidgetId, values }
   }
   return undefined
+}
+
+function supportedReceiptAccountDisplayCondition(widget: Record<string, unknown>): { sourceWidgetId: string; values: string[] } | undefined {
+  if (widget.display_condition == null) return undefined
+  if (!object(widget.display_condition)) throw new HttpError(409, '收款账户的显示条件不受支持，请在飞书审批中使用单个“等于”条件后重新预览')
+  const unsupported = (): never => { throw new HttpError(409, '收款账户的显示条件不受支持，请在飞书审批中使用单个“等于”条件后重新预览') }
+  const assertNoUnsupportedOperator = (node: Record<string, unknown>) => {
+    if (['type', 'operator', 'condition_type'].some((key) => text(node[key]))) unsupported()
+  }
+  const onlyExpression = (node: Record<string, unknown>, key: 'conditions' | 'expressions'): Record<string, unknown> => {
+    const value = node[key]
+    if (!Array.isArray(value)) unsupported()
+    const entries = value as unknown[]
+    if (entries.length !== 1 || !object(entries[0])) unsupported()
+    return entries[0] as Record<string, unknown>
+  }
+  const expressionFromActualShape = (root: Record<string, unknown>) => {
+    assertNoUnsupportedOperator(root)
+    if (text(root.conditional) !== 'OR' || root.expressions != null) unsupported()
+    const group = onlyExpression(root, 'conditions')
+    assertNoUnsupportedOperator(group)
+    if (text(group.conditional) !== 'AND' || group.conditions != null) unsupported()
+    return onlyExpression(group, 'expressions')
+  }
+  const expressionFromLegacyWrapper = (root: Record<string, unknown>) => {
+    assertNoUnsupportedOperator(root)
+    if (root.conditional != null || root.conditions != null) unsupported()
+    return onlyExpression(root, 'expressions')
+  }
+  const root = widget.display_condition
+  const expression = text(root.conditional) === 'OR'
+    ? expressionFromActualShape(root)
+    : expressionFromLegacyWrapper(root)
+  assertNoUnsupportedOperator(expression)
+  if (!object(expression.source_widget) || (expression.conditional != null && text(expression.conditional)) || expression.conditions != null || expression.expressions != null) unsupported()
+  const sourceWidget = object(expression.source_widget) ? expression.source_widget : undefined
+  const sourceWidgetId = text(sourceWidget?.id)
+  const rawValues = Array.isArray(expression.standard_value) ? expression.standard_value : [expression.standard_value]
+  const values = rawValues.map(text).filter(Boolean)
+  if (!sourceWidgetId || text(expression.compare_type) !== 'is' || !values.length) {
+    throw new HttpError(409, '收款账户的显示条件不受支持，请在飞书审批中使用单个“等于”条件后重新预览')
+  }
+  return { sourceWidgetId, values }
+}
+
+function receiptAccountRequirement(accountWidget: Record<string, unknown> | undefined, workflow: FeishuWorkflowField[], topLevelWidgets: Record<string, unknown>[]): Omit<FeishuReceiptAccountRequirement, 'configured'> {
+  if (!accountWidget) throw new HttpError(409, '审批定义中找不到收款账户控件')
+  const condition = supportedReceiptAccountDisplayCondition(accountWidget)
+  if (!condition) return { name: widgetLabel(accountWidget) || '收款账户', required: accountWidget.required === true }
+  const source = workflow.find((field) => field.placement === 'topLevel' && field.selectionKey === condition.sourceWidgetId)
+  const sourceWidget = topLevelWidgets.find((candidate) => text(candidate.id) === condition.sourceWidgetId)
+  if (!source || !sourceWidget || sourceWidget.display_condition != null || !['radio', 'radioV2'].includes(source.type) || !condition.values.every((value) => source.options.some((option) => option.value === value))) {
+    throw new HttpError(409, '收款账户的显示条件不受支持：条件来源必须是当前窗口可填写的顶层单选字段')
+  }
+  return {
+    name: widgetLabel(accountWidget) || '收款账户',
+    required: accountWidget.required === true,
+    visibleWhen: { selectionKey: source.selectionKey, values: condition.values },
+  }
+}
+
+function receiptAccountIsVisible(requirement: Pick<FeishuReceiptAccountRequirement, 'visibleWhen'> | undefined, workflowValues: Record<string, string>) {
+  return !requirement?.visibleWhen || requirement.visibleWhen.values.includes(text(workflowValues[requirement.visibleWhen.selectionKey]))
+}
+
+function approvalDefinitionFingerprint(definition: unknown) {
+  const canonical = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(canonical)
+    if (object(value)) return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonical(value[key])]))
+    return value == null || ['string', 'number', 'boolean'].includes(typeof value) ? value : null
+  }
+  return createHash('sha256').update(JSON.stringify(canonical(definitionFormWidgets(definition)))).digest('hex')
 }
 
 function assertSupportedAccountWidget(widget: Record<string, unknown> | undefined) {
@@ -1452,6 +1531,12 @@ export class ExpensesFeishuIntegration {
     try { return { value: this.decrypt(row.encrypted_value), bindingKey: row.updated_at } }
     catch { throw new HttpError(409, '已保存的收款账户无法解密，请重新填写') }
   }
+  private receiptAccountState(authUserId: string) {
+    const row = this.db.prepare('select encrypted_value, updated_at from expenses_feishu_receipt_accounts where auth_user_id = ?').get(authUserId) as { encrypted_value: string; updated_at: string } | undefined
+    if (!row) return { configured: false, bindingKey: '' }
+    try { return { configured: Boolean(this.decrypt(row.encrypted_value).trim()), bindingKey: row.updated_at } }
+    catch { return { configured: false, bindingKey: row.updated_at } }
+  }
   verifyEvent(body: unknown, connectionIdInput: unknown = CONNECTION_ID) {
     const connection = this.connection(stableConnectionId(connectionIdInput))!
     if (!connection.verificationToken) throw new HttpError(409, '飞书事件 Verification Token 尚未配置')
@@ -1713,8 +1798,6 @@ export class ExpensesFeishuIntegration {
       required: true,
       options: widgetOptionChoices(companyWidget),
     } : undefined
-    const receiptAccount = ['textarea', 'input'].includes(definition.widgetTypes.account) ? this.receiptAccountSnapshot(actor.authUserId) : null
-    if (!receiptAccount && !identity.accountOptionId) throw new HttpError(409, '请先配置飞书收款账户选项')
     assertNoOpenBatchExceptions(detail.exceptions); assertNoDuplicateInvoices(detail.items); assertBatchInformationConfirmed(detail.items)
     const preview = this.previewFromItems(detail.items, actor)
     const unmapped = preview.details.filter((row) => !connection.categoryOptions[row.category]).map((row) => row.category)
@@ -1806,9 +1889,20 @@ export class ExpensesFeishuIntegration {
       stored_size_bytes: attachment.stored_size_bytes,
     }))
     const normalizedDetails = preview.details.map((row) => ({ ...row, reimbursementType: definition.categoryOptionLabels[row.category] }))
-    return { ...preview, details: normalizedDetails, batchId, batchUpdatedAt: detail.batch.updated_at, connectionId: connection.id, connectionName: connection.name, connectionRevision: connection.revision, submitMode: connection.submitMode, accountOptionId: identity.accountOptionId, accountBindingKey: receiptAccount?.bindingKey ?? identity.updatedAt, feishuUserId: identity.feishuUserId, feishuUserName: identity.feishuUserName, attachments: ['报销明细.xlsx', '报销附件.pdf', ...itineraryAttachments.map((attachment) => attachment.original_filename)], itineraryAttachments, fields: definition.fields, widgetTypes: definition.widgetTypes, companyField, workflowFields: workflowFields(approvalDefinition, definition.fields, normalizedDetails, connection.categoryOptions), connectFields, exportDate: reimbursementDate(this.options.now?.() ?? new Date()) }
+    const workflow = workflowFields(approvalDefinition, definition.fields, normalizedDetails, connection.categoryOptions)
+    const accountWidget = widgetById(approvalDefinition, definition.fields.account)
+    const topLevelWidgets = definitionFormWidgets(approvalDefinition)
+    const accountRequirement = ['textarea', 'input'].includes(definition.widgetTypes.account)
+      ? receiptAccountRequirement(accountWidget, workflow, topLevelWidgets)
+      : undefined
+    const receiptAccountState = accountRequirement ? this.receiptAccountState(actor.authUserId) : null
+    const receiptAccount = accountRequirement && !accountRequirement.visibleWhen
+      ? this.receiptAccountSnapshot(actor.authUserId)
+      : null
+    if (!accountRequirement && !identity.accountOptionId) throw new HttpError(409, '请先配置飞书收款账户选项')
+    return { ...preview, details: normalizedDetails, batchId, batchUpdatedAt: detail.batch.updated_at, connectionId: connection.id, connectionName: connection.name, connectionRevision: connection.revision, definitionFingerprint: approvalDefinitionFingerprint(approvalDefinition), submitMode: connection.submitMode, accountOptionId: identity.accountOptionId, accountBindingKey: receiptAccount?.bindingKey ?? receiptAccountState?.bindingKey ?? identity.updatedAt, ...(accountRequirement ? { receiptAccount: { ...accountRequirement, configured: receiptAccountState!.configured } } : {}), feishuUserId: identity.feishuUserId, feishuUserName: identity.feishuUserName, attachments: ['报销明细.xlsx', '报销附件.pdf', ...itineraryAttachments.map((attachment) => attachment.original_filename)], itineraryAttachments, fields: definition.fields, widgetTypes: definition.widgetTypes, companyField, workflowFields: workflow, connectFields, exportDate: reimbursementDate(this.options.now?.() ?? new Date()) }
   }
-  async submit(batchId: string, actor: ExpensesActor, expected: { connectionId: string; batchUpdatedAt: string; connectionRevision: number; feishuUserId: string; accountOptionId: string; accountBindingKey: string; reimbursementPurpose?: string; companyOptionId?: string; exportDate: string; pdfExportSettings?: PdfExportSettings; connectSelections?: Record<string, string>; workflowValues?: Record<string, string> }) {
+  async submit(batchId: string, actor: ExpensesActor, expected: { connectionId: string; batchUpdatedAt: string; connectionRevision: number; definitionFingerprint: string; feishuUserId: string; accountOptionId: string; accountBindingKey: string; reimbursementPurpose?: string; companyOptionId?: string; exportDate: string; pdfExportSettings?: PdfExportSettings; connectSelections?: Record<string, string>; workflowValues?: Record<string, string> }) {
     const connectionId = stableConnectionId(expected.connectionId, false)
     const pinned = expected.batchUpdatedAt
       ? this.db.prepare('select * from expenses_feishu_submissions where batch_id = ? and batch_updated_at = ? and owner_auth_user_id = ?').get(batchId, expected.batchUpdatedAt, actor.authUserId) as unknown as SubmissionRow | undefined
@@ -1816,12 +1910,11 @@ export class ExpensesFeishuIntegration {
     if (pinned && pinned.connection_id !== connectionId) throw new HttpError(409, '该批次提交已锁定到另一飞书连接，请使用原连接重试')
     const preview = await this.preview(batchId, actor, connectionId); const connection = this.connection(connectionId)!; const identity = this.identity(actor.authUserId, connectionId)!
     if (!expected.batchUpdatedAt || !Number.isInteger(expected.connectionRevision)) throw new HttpError(400, '缺少飞书审批预览版本，请重新预览后提交')
+    if (!expected.definitionFingerprint || expected.definitionFingerprint !== preview.definitionFingerprint) throw new HttpError(409, '飞书审批定义已变化，请重新预览后提交')
     if (expected.batchUpdatedAt !== preview.batchUpdatedAt) throw new HttpError(409, '报销批次已变化，请重新预览后提交')
     if (expected.connectionRevision !== preview.connectionRevision) throw new HttpError(409, '飞书审批配置已变化，请重新预览后提交')
     if (expected.feishuUserId !== preview.feishuUserId || expected.accountOptionId !== preview.accountOptionId || expected.accountBindingKey !== preview.accountBindingKey) throw new HttpError(409, '飞书审批身份或收款账户已变化，请重新预览后提交')
     if (connection.revision !== preview.connectionRevision) throw new HttpError(409, '飞书审批配置已变化，请重新预览后提交')
-    const receiptAccount = ['textarea', 'input'].includes(preview.widgetTypes.account) ? this.receiptAccountSnapshot(actor.authUserId) : null
-    if (receiptAccount && receiptAccount.bindingKey !== preview.accountBindingKey) throw new HttpError(409, '收款账户设置已变化，请重新预览后提交')
     const companyOptionId = text(expected.companyOptionId)
     if (preview.companyField) {
       if (!companyOptionId) throw new HttpError(400, `请选择${preview.companyField.name}`)
@@ -1835,6 +1928,11 @@ export class ExpensesFeishuIntegration {
       if (field.required && !value) throw new HttpError(400, `${field.options.length ? '请选择' : '请填写'}${field.name}`)
       return value ? { field, value: workflowFieldValue(field, value) } : null
     }).filter((entry): entry is { field: FeishuWorkflowField; value: string | number } => Boolean(entry))
+    const receiptAccountVisible = receiptAccountIsVisible(preview.receiptAccount, workflowValues)
+    const receiptAccount = ['textarea', 'input'].includes(preview.widgetTypes.account) && receiptAccountVisible && (!preview.receiptAccount?.visibleWhen || preview.receiptAccount.required || preview.receiptAccount.configured)
+      ? this.receiptAccountSnapshot(actor.authUserId)
+      : null
+    if (receiptAccount && receiptAccount.bindingKey !== preview.accountBindingKey) throw new HttpError(409, '收款账户设置已变化，请重新预览后提交')
     const connectSelections = expected.connectSelections ?? {}
     const selectedConnectFields: Array<{ widgetId: string; instanceCode: string; placement: 'topLevel' | 'detailRow'; categories: string[] }> = []
     for (const field of preview.connectFields) {
@@ -1967,7 +2065,7 @@ export class ExpensesFeishuIntegration {
           ...selectedWorkflowFields.filter(({ field }) => field.placement === 'detailRow' && field.categories.includes(row.category)).map(({ field, value }) => ({ id: field.widgetId, type: field.type, value })),
           ...selectedConnectFields.filter((field) => field.placement === 'detailRow' && field.categories.includes(row.category)).map(({ widgetId, instanceCode }) => ({ id: widgetId, type: 'connect', value: [instanceCode] })),
         ]) },
-        { id: f.account, type: preview.widgetTypes.account, value: receiptAccount?.value ?? identity.accountOptionId },
+        ...(receiptAccount || !['textarea', 'input'].includes(preview.widgetTypes.account) ? [{ id: f.account, type: preview.widgetTypes.account, value: receiptAccount?.value ?? identity.accountOptionId }] : []),
         { id: f.attachments, type: preview.widgetTypes.attachments, value: [xlsxCode, pdfCode, ...itineraryCodes] },
         ...selectedConnectFields.filter((field) => field.placement === 'topLevel').map(({ widgetId, instanceCode }) => ({ id: widgetId, type: 'connect', value: [instanceCode] })),
       ]

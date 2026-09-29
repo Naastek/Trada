@@ -740,6 +740,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         connectionId: typeof payload.connectionId === 'string' ? payload.connectionId : '',
         batchUpdatedAt: typeof payload.batchUpdatedAt === 'string' ? payload.batchUpdatedAt : '',
         connectionRevision: typeof payload.connectionRevision === 'number' ? payload.connectionRevision : Number.NaN,
+        definitionFingerprint: typeof payload.definitionFingerprint === 'string' && /^[a-f0-9]{64}$/u.test(payload.definitionFingerprint) ? payload.definitionFingerprint : '',
         feishuUserId: typeof payload.feishuUserId === 'string' ? payload.feishuUserId : '',
         accountOptionId: typeof payload.accountOptionId === 'string' ? payload.accountOptionId : '',
         accountBindingKey: typeof payload.accountBindingKey === 'string' ? payload.accountBindingKey : '',
