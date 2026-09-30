@@ -42,6 +42,37 @@ export function resizeLayerDimensions(layer: SealLayer, scale: number, limits = 
   }
 }
 
+export function pageLayerScaleLimits(layer: SealLayer, pageSize: PageSizeMillimeters) {
+  const width = layer.widthRatio * pageSize.widthMm
+  const height = layer.heightRatio * pageSize.heightMm
+  const radians = layer.rotation * Math.PI / 180
+  const cos = Math.abs(Math.cos(radians))
+  const sin = Math.abs(Math.sin(radians))
+  const limits = layerScaleLimits(layer)
+  const max = Math.min(limits.max,
+    pageSize.widthMm / (cos * width + sin * height),
+    pageSize.heightMm / (sin * width + cos * height))
+  return { min: Math.min(limits.min, max), max }
+}
+
+/** Toolbar resizing may reposition a layer to keep the requested size on-page. */
+export function resizeLayerWithinPage(layer: SealLayer, pageSize: PageSizeMillimeters, scale: number) {
+  const dimensions = resizeLayerDimensions(layer, scale, pageLayerScaleLimits(layer, pageSize))
+  const width = dimensions.widthRatio * pageSize.widthMm
+  const height = dimensions.heightRatio * pageSize.heightMm
+  const radians = layer.rotation * Math.PI / 180
+  const cos = Math.abs(Math.cos(radians))
+  const sin = Math.abs(Math.sin(radians))
+  const halfWidth = Math.max(width, cos * width + sin * height) / 2
+  const halfHeight = Math.max(height, sin * width + cos * height) / 2
+  const centerX = Math.max(halfWidth, Math.min(pageSize.widthMm - halfWidth, layer.xRatio * pageSize.widthMm + width / 2))
+  const centerY = Math.max(halfHeight, Math.min(pageSize.heightMm - halfHeight, layer.yRatio * pageSize.heightMm + height / 2))
+  return { ...dimensions,
+    xRatio: Math.max(0, (centerX - width / 2) / pageSize.widthMm),
+    yRatio: Math.max(0, (centerY - height / 2) / pageSize.heightMm),
+  }
+}
+
 export function cornerLayerScaleLimits(layer: SealLayer, pageSize: PageSizeMillimeters, corner: LayerResizeCorner) {
   const width = layer.widthRatio * pageSize.widthMm
   const height = layer.heightRatio * pageSize.heightMm

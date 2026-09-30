@@ -19,7 +19,7 @@ import { Button } from '@trada/ui/controls'
 
 import type { SealAssetVersion, SealLayer } from '../../shared/types'
 import { assetImageUrl } from '../api/client'
-import { cornerLayerScaleLimits, groupLayerScaleLimits, resizeLayerAtCorner, resizeLayerDimensions, resizeLayerFromCorner, type LayerResizeCorner, type PageSizeMillimeters } from '../layerGeometry'
+import { pageLayerScaleLimits, resizeLayerWithinPage, groupLayerScaleLimits, resizeLayerAtCorner, resizeLayerDimensions, resizeLayerFromCorner, type LayerResizeCorner, type PageSizeMillimeters } from '../layerGeometry'
 
 const PDF_WORKER_CACHE_VERSION = 'seal-pdf-worker-20260618-reset'
 pdfjsLib.GlobalWorkerOptions.workerSrc = `${pdfWorkerUrl}?v=${PDF_WORKER_CACHE_VERSION}`
@@ -384,6 +384,7 @@ function LayerView({
   onChangeLayer,
   onSelectLayer,
   registerGesture,
+  revealLayer,
 }: {
   layer: SealLayer
   page: RenderedPage
@@ -391,6 +392,7 @@ function LayerView({
   onChangeLayer: PdfWorkspaceProps['onChangeLayer']
   onSelectLayer: (id: string) => void
   registerGesture: (cleanup: (() => void) | null) => void
+  revealLayer: () => void
 }) {
   const layerName = layerLabel(layer)
   // Keep date layout in physical PDF points so zoom cannot change its placement
@@ -485,6 +487,7 @@ function LayerView({
       if (endEvent.pointerId !== pointerId) return
       cleanup()
       registerGesture(null)
+      revealLayer()
     }
     registerGesture(cleanup)
     window.addEventListener('pointermove', move)
@@ -615,6 +618,15 @@ export function PdfWorkspace({
   const scrollAreaRef = useRef<HTMLDivElement | null>(null)
   const stageRef = useRef<HTMLDivElement | null>(null)
   const stageContentRef = useRef<HTMLDivElement | null>(null)
+  const revealAfterResizeRef = useRef(false)
+  const revealSelectedLayer = useCallback(() => {
+    overlayRef.current?.querySelector<HTMLElement>('.seal-layer--selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [])
+  useEffect(() => {
+    if (!revealAfterResizeRef.current) return
+    revealAfterResizeRef.current = false
+    revealSelectedLayer()
+  }, [layers, revealSelectedLayer])
   const pendingZoomAnchorRef = useRef<{
     contentX: number
     contentY: number
@@ -1088,16 +1100,17 @@ export function PdfWorkspace({
 
   const selectedPageSize = pages.find((page) => page.pageIndex === selectedLayer?.pageIndex)?.sizeMm ?? { widthMm: 210, heightMm: 297 }
   const selectedScaleLimits = selectedLayer
-    ? selectedConsecutiveLayers.length > 0 ? groupLayerScaleLimits(selectedConsecutiveLayers) : cornerLayerScaleLimits(selectedLayer, selectedPageSize, 'se')
+    ? selectedConsecutiveLayers.length > 0 ? groupLayerScaleLimits(selectedConsecutiveLayers) : pageLayerScaleLimits(selectedLayer, selectedPageSize)
     : { min: 1, max: 1 }
 
   function resizeSelectedLayer(scale: number) {
     if (!selectedLayer) return
+    revealAfterResizeRef.current = true
     onChangeLayer(
       selectedLayer.id,
       selectedLayer.placement === 'consecutive'
         ? resizeLayerDimensions(selectedLayer, scale, selectedScaleLimits)
-        : resizeLayerAtCorner(selectedLayer, selectedPageSize, 'se', scale),
+        : resizeLayerWithinPage(selectedLayer, selectedPageSize, scale),
       selectedLayer.placement === 'consecutive',
     )
   }
@@ -1236,6 +1249,7 @@ export function PdfWorkspace({
                           onChangeLayer={onChangeLayer}
                           onSelectLayer={onSelectLayer}
                           registerGesture={registerLayerGesture}
+                          revealLayer={revealSelectedLayer}
                         />
                       ))}
                   </section>

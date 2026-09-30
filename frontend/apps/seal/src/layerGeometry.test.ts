@@ -8,6 +8,7 @@ import {
   groupLayerScaleLimits,
   cornerLayerScaleLimits,
   resizeLayerAtCorner,
+  resizeLayerWithinPage,
   resizeLayerDimensions,
   resizeLayerFromCorner,
   synchronizeConsecutiveSealLayers,
@@ -65,6 +66,40 @@ describe('Seal layer geometry', () => {
     expect(resized.xRatio).toBeCloseTo(layer.xRatio, 5)
     expect(resized.yRatio).toBeCloseTo(layer.yRatio, 5)
     expect(layer.pageIndex).toBe(7)
+  })
+
+  it.each([0, 45, 90, -45])('allows toolbar enlargement at the bottom-right edge at %s degrees', (rotation) => {
+    const layer = { ...normal(), xRatio: 1 - 40 / 210, yRatio: 1 - 40 / 297, rotation }
+    const resized = resizeLayerWithinPage(layer, a4, 2)
+    const width = resized.widthRatio * 210
+    const height = resized.heightRatio * 297
+    const radians = rotation * Math.PI / 180
+    const halfWidth = (Math.abs(Math.cos(radians)) * width + Math.abs(Math.sin(radians)) * height) / 2
+    const halfHeight = (Math.abs(Math.sin(radians)) * width + Math.abs(Math.cos(radians)) * height) / 2
+    expect(width).toBeCloseTo(80, 6)
+    expect(height).toBeCloseTo(80, 6)
+    expect(resized.xRatio * 210 + width / 2 + halfWidth).toBeLessThanOrEqual(210 + 1e-8)
+    expect(resized.yRatio * 297 + height / 2 + halfHeight).toBeLessThanOrEqual(297 + 1e-8)
+  })
+
+  it('allows a 140mm toolbar width on the oversized source page even when the stamp touches the bottom', () => {
+    const pageSize = { widthMm: 2092 / 72 * 25.4, heightMm: 3358 / 72 * 25.4 }
+    const layer = { ...createNormalStampLayer({ assetId: 'stamp', assetVersionId: 'v1', assetName: 'stamp', pageIndex: 7, pageSize }), yRatio: 1 - 40 / pageSize.heightMm }
+    expect(resizeLayerAtCorner(layer, pageSize, 'se', 1.08).heightRatio).toBeCloseTo(layer.heightRatio, 6)
+    const resized = resizeLayerWithinPage(layer, pageSize, 3.5)
+    expect(resized.widthRatio * pageSize.widthMm).toBeCloseTo(140, 6)
+    expect(resized.heightRatio * pageSize.heightMm).toBeCloseTo(140, 6)
+    expect(resized.yRatio + resized.heightRatio).toBeCloseTo(1, 6)
+  })
+
+  it('bounds an extreme rotated toolbar resize by the rotated outline', () => {
+    const layer = { ...normal(), xRatio: 0, yRatio: 0, rotation: 45 }
+    const resized = resizeLayerWithinPage(layer, a4, 100)
+    const width = resized.widthRatio * 210
+    const height = resized.heightRatio * 297
+    const halfWidth = (width + height) / Math.sqrt(2) / 2
+    expect(resized.xRatio * 210 + width / 2 - halfWidth).toBeGreaterThanOrEqual(-1e-8)
+    expect(resized.xRatio * 210 + width / 2 + halfWidth).toBeLessThanOrEqual(210 + 1e-8)
   })
 
   it('stops at the page edge without moving the fixed corner', () => {

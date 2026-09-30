@@ -172,6 +172,7 @@ describe('PdfWorkspace editor interactions', () => {
   })
 
   beforeEach(() => {
+    HTMLElement.prototype.scrollIntoView = vi.fn()
     pdfMocks.getDocument.mockClear()
     pdfMocks.getViewport.mockClear()
     pdfMocks.getViewport.mockImplementation(({ scale }: { scale: number }) => ({
@@ -606,17 +607,36 @@ describe('PdfWorkspace editor interactions', () => {
     }, false)
   })
 
-  it('limits exact input and keyboard scaling at the page edge', async () => {
+  it('repositions exact input within the page while corner keyboard scaling remains anchored', async () => {
     const layer = { ...stampLayer, xRatio: 0.7 }
     const { onChangeLayer } = renderWorkspace({ layers: [layer], selectedLayer: layer })
     await screen.findByLabelText('第 1 页')
     fireEvent.click(screen.getByRole('button', { name: '设置图层尺寸' }))
     fireEvent.change(await screen.findByLabelText('宽度（mm）'), { target: { value: '80' } })
     fireEvent.click(screen.getByRole('button', { name: '应用尺寸' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('63mm')
-    expect(onChangeLayer).not.toHaveBeenCalled()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(onChangeLayer).toHaveBeenLastCalledWith(layer.id, expect.objectContaining({ xRatio: expect.closeTo(1 - 80 / 210, 6), widthRatio: expect.closeTo(80 / 210, 6) }), false)
     fireEvent.keyDown(screen.getByRole('button', { name: '从右下角缩放 合同专用章' }), { key: 'ArrowRight' })
     expect(onChangeLayer).toHaveBeenLastCalledWith(layer.id, expect.objectContaining({ xRatio: expect.closeTo(0.7, 6), widthRatio: expect.closeTo(43.2 / 210, 6) }))
+  })
+
+  it('continues enlarging a bottom-right stamp across successive toolbar clicks', async () => {
+    let layer = { ...stampLayer, xRatio: 1 - stampLayer.widthRatio, yRatio: 1 - stampLayer.heightRatio }
+    const { container, onChangeLayer, rerenderWorkspace } = renderWorkspace({ layers: [layer], selectedLayer: layer })
+    await screen.findByLabelText('第 1 页')
+    const reveal = vi.fn()
+    const frame = container.querySelector('.seal-layer--selected') as HTMLElement
+    frame.scrollIntoView = reveal
+    for (let index = 1; index <= 5; index++) {
+      fireEvent.click(screen.getByRole('button', { name: '放大图层' }))
+      layer = { ...layer, ...onChangeLayer.mock.calls.at(-1)![1] }
+      expect(layer.widthRatio * 210).toBeCloseTo(40 * 1.08 ** index, 5)
+      expect(layer.xRatio + layer.widthRatio).toBeCloseTo(1, 5)
+      expect(layer.yRatio + layer.heightRatio).toBeCloseTo(1, 5)
+      rerenderWorkspace({ layers: [layer], selectedLayer: layer, selectedLayerWidth: layer.widthRatio * 210 })
+    }
+    expect(reveal).toHaveBeenCalledTimes(5)
+    expect(reveal).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' })
   })
 
   it('inputs the complete consecutive stamp width and preserves its group update', async () => {
