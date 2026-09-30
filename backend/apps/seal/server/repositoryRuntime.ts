@@ -135,15 +135,15 @@ function stringArray(value: string): string[] {
 
 const CASE_BATCH_METADATA_COLUMNS = 'batch_summary.batch_attachment_count, batch_summary.batch_has_split_owners'
 
-function caseBatchMetadataJoinSql(alias: 'c' | 'seal_cases') {
-  return `left join (
+const CASE_BATCH_METADATA_JOIN = `left join (
             select feishu_batch_id, count(*) as batch_attachment_count,
                    count(distinct operator_auth_user_id) > 1 as batch_has_split_owners
             from seal_cases batch_case
             where feishu_batch_id <> ''
             group by feishu_batch_id
-          ) batch_summary on batch_summary.feishu_batch_id = ${alias}.feishu_batch_id`
-}
+          ) batch_summary on batch_summary.feishu_batch_id = `
+const CASE_BATCH_METADATA_JOIN_C = `${CASE_BATCH_METADATA_JOIN}c.feishu_batch_id`
+const CASE_BATCH_METADATA_JOIN_CASES = `${CASE_BATCH_METADATA_JOIN}seal_cases.feishu_batch_id`
 
 function mapCase(row: CaseRow): SealCaseRecord {
   return {
@@ -621,7 +621,7 @@ requireAnyPermission(actor: SealActor, keys: SealPermissionKey[]): void {
 getCase(caseId: string): SealCaseRecord | null {
     const row = this.db.prepare(`select c.*, ${CASE_BATCH_METADATA_COLUMNS}, i.attachment_index, i.completion_status, i.completed_layers_revision
       from seal_cases c left join seal_feishu_batch_items i on i.case_id = c.id and i.batch_id = c.feishu_batch_id
-      ${caseBatchMetadataJoinSql('c')}
+      ${CASE_BATCH_METADATA_JOIN_C}
       where c.id = ?`).get(caseId) as CaseRow | undefined
 
     return row ? mapCase(row) : null
@@ -1001,7 +1001,7 @@ batchRows(batchId: string) {
        from seal_feishu_approval_batches b
        join seal_feishu_batch_items i on i.batch_id = b.id
        join seal_cases c on c.id = i.case_id
-       ${caseBatchMetadataJoinSql('c')}
+       ${CASE_BATCH_METADATA_JOIN_C}
        where b.id = ?
        order by i.attachment_index asc`,
     ).all(batchId) as unknown as Array<CaseRow & { attachment_index: number; completion_status: string; completed_layers_revision: number; completed_at: string; item_archived_at: string; archive_status: string; finalization_attempt_id: string; finalized_at: string }>
@@ -1435,7 +1435,7 @@ listCases(input: { query?: string; status?: string } = {}, actor?: SealActor): S
                from seal_cases_fts
                join seal_cases on seal_cases.id = seal_cases_fts.case_id
                left join seal_feishu_batch_items i on i.case_id = seal_cases.id and i.batch_id = seal_cases.feishu_batch_id
-               ${caseBatchMetadataJoinSql('seal_cases')}
+               ${CASE_BATCH_METADATA_JOIN_CASES}
                where seal_cases_fts match ?
                  and (? = '' or seal_cases.status = ?)
                order by seal_cases.updated_at desc`,
@@ -1451,7 +1451,7 @@ listCases(input: { query?: string; status?: string } = {}, actor?: SealActor): S
              from seal_cases_fts
              join seal_cases on seal_cases.id = seal_cases_fts.case_id
              left join seal_feishu_batch_items i on i.case_id = seal_cases.id and i.batch_id = seal_cases.feishu_batch_id
-             ${caseBatchMetadataJoinSql('seal_cases')}
+             ${CASE_BATCH_METADATA_JOIN_CASES}
              where seal_cases_fts match ?
                and (? = '' or seal_cases.status = ?)
                and (
@@ -1477,7 +1477,7 @@ listCases(input: { query?: string; status?: string } = {}, actor?: SealActor): S
             `select seal_cases.*, ${CASE_BATCH_METADATA_COLUMNS}, i.attachment_index, i.completion_status, i.completed_layers_revision
              from seal_cases
              left join seal_feishu_batch_items i on i.case_id = seal_cases.id and i.batch_id = seal_cases.feishu_batch_id
-             ${caseBatchMetadataJoinSql('seal_cases')}
+             ${CASE_BATCH_METADATA_JOIN_CASES}
              where (? = '' or status = ?)
              order by updated_at desc`,
           )
@@ -1491,7 +1491,7 @@ listCases(input: { query?: string; status?: string } = {}, actor?: SealActor): S
           `select seal_cases.*, ${CASE_BATCH_METADATA_COLUMNS}, i.attachment_index, i.completion_status, i.completed_layers_revision
            from seal_cases
            left join seal_feishu_batch_items i on i.case_id = seal_cases.id and i.batch_id = seal_cases.feishu_batch_id
-           ${caseBatchMetadataJoinSql('seal_cases')}
+           ${CASE_BATCH_METADATA_JOIN_CASES}
            where (? = '' or status = ?)
              and (
                operator_auth_user_id = ?
