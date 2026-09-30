@@ -1167,6 +1167,46 @@ textarea {
   outline-offset: 2px;
 }
 
+.seal-layer__resize-handle {
+  position: absolute;
+  z-index: 4;
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  border: 1px solid #0369a1;
+  border-radius: 2px;
+  background: #fff;
+  touch-action: none;
+}
+
+.seal-layer__resize-handle--nw { top: -6px; left: -6px; cursor: nwse-resize; }
+.seal-layer__resize-handle--ne { top: -6px; right: -6px; cursor: nesw-resize; }
+.seal-layer__resize-handle--sw { bottom: -6px; left: -6px; cursor: nesw-resize; }
+.seal-layer__resize-handle--se { bottom: -6px; right: -6px; cursor: nwse-resize; }
+
+.seal-layer-size-popover form {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+}
+
+.seal-layer-size-error {
+  margin: 0;
+  color: #b42318;
+  font-size: 12px;
+}
+
+@media (pointer: coarse) {
+  .seal-layer__resize-handle {
+    width: 20px;
+    height: 20px;
+  }
+  .seal-layer__resize-handle--nw, .seal-layer__resize-handle--ne { top: -10px; }
+  .seal-layer__resize-handle--sw, .seal-layer__resize-handle--se { bottom: -10px; }
+  .seal-layer__resize-handle--nw, .seal-layer__resize-handle--sw { left: -10px; }
+  .seal-layer__resize-handle--ne, .seal-layer__resize-handle--se { right: -10px; }
+}
+
 .seal-layer__surface {
   position: relative;
   z-index: 2;

@@ -16,6 +16,107 @@ export function layerWidthMillimeters(layer: Pick<SealLayer, 'widthRatio'>, page
   return layer.widthRatio * pageSize.widthMm
 }
 
+export type LayerResizeCorner = 'nw' | 'ne' | 'sw' | 'se'
+
+export function layerScaleLimits(layer: SealLayer) {
+  // Bounds apply to the complete image, not each narrow consecutive slice.
+  const clipWidth = layer.placement === 'consecutive' ? layer.clip?.widthRatio ?? 1 : 1
+  const width = layer.widthRatio / clipWidth
+  const height = layer.heightRatio
+  if (!(width > 0) || !(height > 0)) return { min: 1, max: 1 }
+  const max = Math.min(0.72 / width, 0.72 / height)
+  return { min: Math.min(max, Math.max(0.012 / width, 0.012 / height)), max }
+}
+
+export function groupLayerScaleLimits(layers: SealLayer[]) {
+  const limits = layers.map(layerScaleLimits)
+  const max = Math.min(...limits.map((limit) => limit.max))
+  return { min: Math.min(max, Math.max(...limits.map((limit) => limit.min))), max }
+}
+
+export function resizeLayerDimensions(layer: SealLayer, scale: number, limits = layerScaleLimits(layer)) {
+  const boundedScale = Number.isFinite(scale) ? Math.max(limits.min, Math.min(limits.max, scale)) : 1
+  return {
+    widthRatio: layer.widthRatio * boundedScale,
+    heightRatio: layer.heightRatio * boundedScale,
+  }
+}
+
+export function cornerLayerScaleLimits(layer: SealLayer, pageSize: PageSizeMillimeters, corner: LayerResizeCorner) {
+  const width = layer.widthRatio * pageSize.widthMm
+  const height = layer.heightRatio * pageSize.heightMm
+  const sx = corner.endsWith('w') ? -1 : 1
+  const sy = corner.startsWith('n') ? -1 : 1
+  const radians = layer.rotation * Math.PI / 180
+  const cos = Math.cos(radians)
+  const sin = Math.sin(radians)
+  const offsetX = cos * sx * width / 2 - sin * sy * height / 2
+  const offsetY = sin * sx * width / 2 + cos * sy * height / 2
+  const anchorX = layer.xRatio * pageSize.widthMm + width / 2 - offsetX
+  const anchorY = layer.yRatio * pageSize.heightMm + height / 2 - offsetY
+  if (anchorX < 0 || anchorY < 0 || anchorX > pageSize.widthMm || anchorY > pageSize.heightMm) {
+    return { min: 0, max: 0 }
+  }
+  // Keep both the rotated outline and the stored unrotated frame within the
+  // page, while keeping the opposite corner fixed throughout the gesture.
+  const halfWidth = Math.max(width / 2, (Math.abs(cos) * width + Math.abs(sin) * height) / 2)
+  const halfHeight = Math.max(height / 2, (Math.abs(sin) * width + Math.abs(cos) * height) / 2)
+  const limits = layerScaleLimits(layer)
+  const edgeLimit = (distance: number, extent: number) => extent > 1e-9 ? distance / extent : Infinity
+  const max = Math.min(limits.max,
+    edgeLimit(anchorX, halfWidth - offsetX), edgeLimit(pageSize.widthMm - anchorX, halfWidth + offsetX),
+    edgeLimit(anchorY, halfHeight - offsetY), edgeLimit(pageSize.heightMm - anchorY, halfHeight + offsetY))
+  return { min: Math.min(limits.min, Math.max(0, max)), max: Math.max(0, max) }
+}
+
+export function resizeLayerFromCorner({ layer, pageSize, corner, deltaXRatio, deltaYRatio }: {
+  layer: SealLayer
+  pageSize: PageSizeMillimeters
+  corner: LayerResizeCorner
+  deltaXRatio: number
+  deltaYRatio: number
+}): Pick<SealLayer, 'xRatio' | 'yRatio' | 'widthRatio' | 'heightRatio'> {
+  const width = layer.widthRatio * pageSize.widthMm
+  const height = layer.heightRatio * pageSize.heightMm
+  const sx = corner.endsWith('w') ? -1 : 1
+  const sy = corner.startsWith('n') ? -1 : 1
+  const radians = layer.rotation * Math.PI / 180
+  const cos = Math.cos(radians)
+  const sin = Math.sin(radians)
+  const dx = deltaXRatio * pageSize.widthMm
+  const dy = deltaYRatio * pageSize.heightMm
+  const localX = cos * dx + sin * dy
+  const localY = -sin * dx + cos * dy
+  const scale = 1 + (sx * width * localX + sy * height * localY) / (width * width + height * height)
+  const offsetX = cos * sx * width / 2 - sin * sy * height / 2
+  const offsetY = sin * sx * width / 2 + cos * sy * height / 2
+  const limits = cornerLayerScaleLimits(layer, pageSize, corner)
+  if (!(limits.max > 0)) {
+    return { xRatio: layer.xRatio, yRatio: layer.yRatio, widthRatio: layer.widthRatio, heightRatio: layer.heightRatio }
+  }
+  const dimensions = resizeLayerDimensions(layer, scale, limits)
+  const actualScale = dimensions.widthRatio / layer.widthRatio
+  const x = layer.xRatio * pageSize.widthMm + width / 2 + offsetX * (actualScale - 1) - width * actualScale / 2
+  const y = layer.yRatio * pageSize.heightMm + height / 2 + offsetY * (actualScale - 1) - height * actualScale / 2
+  return {
+    ...dimensions,
+    xRatio: Math.max(0, Math.min(1 - dimensions.widthRatio, x / pageSize.widthMm)),
+    yRatio: Math.max(0, Math.min(1 - dimensions.heightRatio, y / pageSize.heightMm)),
+  }
+}
+
+export function resizeLayerAtCorner(layer: SealLayer, pageSize: PageSizeMillimeters, corner: LayerResizeCorner, scale: number) {
+  const sx = corner.endsWith('w') ? -1 : 1
+  const sy = corner.startsWith('n') ? -1 : 1
+  const radians = layer.rotation * Math.PI / 180
+  const dx = sx * layer.widthRatio * pageSize.widthMm * (scale - 1)
+  const dy = sy * layer.heightRatio * pageSize.heightMm * (scale - 1)
+  return resizeLayerFromCorner({ layer, pageSize, corner,
+    deltaXRatio: (Math.cos(radians) * dx - Math.sin(radians) * dy) / pageSize.widthMm,
+    deltaYRatio: (Math.sin(radians) * dx + Math.cos(radians) * dy) / pageSize.heightMm,
+  })
+}
+
 export function widthRatioForMillimeters(widthMm: number, pageSize: PageSizeMillimeters): number {
   return Math.max(0.005, widthMm / pageSize.widthMm)
 }

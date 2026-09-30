@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -7,15 +8,18 @@ import {
   type DragEvent as ReactDragEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
-import { GripVertical, Minus, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
+import { GripVertical, Minus, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, RotateCw, Scaling, Trash2 } from 'lucide-react'
 import * as pdfjsLib from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { EmptyState, ErrorState } from '@trada/ui/states'
+import { Field } from '@trada/ui/form'
+import { FloatingPopover } from '@trada/ui/floating'
+import { Button } from '@trada/ui/controls'
 
 import type { SealAssetVersion, SealLayer } from '../../shared/types'
 import { assetImageUrl } from '../api/client'
-import { type PageSizeMillimeters } from '../layerGeometry'
+import { cornerLayerScaleLimits, groupLayerScaleLimits, resizeLayerAtCorner, resizeLayerDimensions, resizeLayerFromCorner, type LayerResizeCorner, type PageSizeMillimeters } from '../layerGeometry'
 
 const PDF_WORKER_CACHE_VERSION = 'seal-pdf-worker-20260618-reset'
 pdfjsLib.GlobalWorkerOptions.workerSrc = `${pdfWorkerUrl}?v=${PDF_WORKER_CACHE_VERSION}`
@@ -379,12 +383,14 @@ function LayerView({
   selected,
   onChangeLayer,
   onSelectLayer,
+  registerGesture,
 }: {
   layer: SealLayer
   page: RenderedPage
   selected: boolean
   onChangeLayer: PdfWorkspaceProps['onChangeLayer']
   onSelectLayer: (id: string) => void
+  registerGesture: (cleanup: (() => void) | null) => void
 }) {
   const layerName = layerLabel(layer)
   // Keep date layout in physical PDF points so zoom cannot change its placement
@@ -393,6 +399,7 @@ function LayerView({
   const dateHeight = layer.heightRatio * page.sizeMm.heightMm * 72 / 25.4
 
   function startDrag(event: ReactPointerEvent<HTMLButtonElement>) {
+    if (event.button !== 0) return
     const pageElement = event.currentTarget.closest('.pdf-page') as HTMLElement | null
     if (!pageElement) return
     event.preventDefault()
@@ -402,12 +409,14 @@ function LayerView({
     const rect = pageElement.getBoundingClientRect()
     const startX = event.clientX
     const startY = event.clientY
+    const pointerId = event.pointerId
     const originX = layer.xRatio
     const originY = layer.yRatio
     const pointerOffsetX = startX - (rect.left + originX * rect.width)
     const pointerOffsetY = startY - (rect.top + originY * rect.height)
     let currentPageElement = pageElement
     const move = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== pointerId) return
       const targetPageElement = findPageElementAtPoint(moveEvent.clientX, moveEvent.clientY, currentPageElement)
       const targetPageIndex = pageIndexFromElement(targetPageElement)
       const targetRect = targetPageElement.getBoundingClientRect()
@@ -428,13 +437,59 @@ function LayerView({
         layer.placement === 'consecutive',
       )
     }
-    const end = () => {
+    const cleanup = () => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', end)
+      window.removeEventListener('pointercancel', end)
+    }
+    const end = (endEvent: PointerEvent) => {
+      if (endEvent.pointerId !== pointerId) return
+      cleanup()
+      registerGesture(null)
     }
 
+    registerGesture(cleanup)
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', end)
+    window.addEventListener('pointercancel', end)
+  }
+
+  function startResize(event: ReactPointerEvent<HTMLButtonElement>) {
+    if (event.button !== 0) return
+    const corner = event.currentTarget.dataset.resizeCorner as LayerResizeCorner
+    const pageElement = event.currentTarget.closest('.pdf-page') as HTMLElement | null
+    if (!pageElement) return
+    const rect = pageElement.getBoundingClientRect()
+    if (!rect.width || !rect.height) return
+    event.preventDefault()
+    event.stopPropagation()
+    const startX = event.clientX
+    const startY = event.clientY
+    const pointerId = event.pointerId
+    const move = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== pointerId) return
+      onChangeLayer(layer.id, resizeLayerFromCorner({
+        layer,
+        pageSize: page.sizeMm,
+        corner,
+        deltaXRatio: (moveEvent.clientX - startX) / rect.width,
+        deltaYRatio: (moveEvent.clientY - startY) / rect.height,
+      }))
+    }
+    const cleanup = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', end)
+      window.removeEventListener('pointercancel', end)
+    }
+    const end = (endEvent: PointerEvent) => {
+      if (endEvent.pointerId !== pointerId) return
+      cleanup()
+      registerGesture(null)
+    }
+    registerGesture(cleanup)
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', end)
+    window.addEventListener('pointercancel', end)
   }
 
   return (
@@ -483,8 +538,62 @@ function LayerView({
       >
         <GripVertical size={14} strokeWidth={2.4} />
       </button>
+      {selected && layer.placement !== 'consecutive' ? (['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
+        <button
+          key={corner}
+          type="button"
+          className={`seal-layer__resize-handle seal-layer__resize-handle--${corner}`}
+          data-resize-corner={corner}
+          aria-label={`从${({ nw: '左上角', ne: '右上角', sw: '左下角', se: '右下角' })[corner]}缩放 ${layerName}`}
+          onPointerDown={startResize}
+          onKeyDown={(event) => {
+            const scale = event.key === 'ArrowUp' || event.key === 'ArrowRight' ? 1.08
+              : event.key === 'ArrowDown' || event.key === 'ArrowLeft' ? 0.92 : null
+            if (scale === null) return
+            event.preventDefault()
+            event.stopPropagation()
+            onChangeLayer(layer.id, resizeLayerAtCorner(layer, page.sizeMm, corner, scale))
+          }}
+        />
+      )) : null}
     </div>
   )
+}
+
+function LayerSizeControl({ layer, widthMm, limits, onResize }: { layer: SealLayer; widthMm: number; limits: { min: number; max: number }; onResize: (scale: number) => void }) {
+  const anchorRef = useRef<HTMLButtonElement | null>(null)
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [error, setError] = useState('')
+  return <>
+    <button
+      ref={anchorRef}
+      type="button"
+      aria-label="设置图层尺寸"
+      aria-expanded={open}
+      onClick={() => {
+        setDraft(formatMillimeters(widthMm))
+        setError('')
+        setOpen((value) => !value)
+      }}
+    ><Scaling size={14} /></button>
+    <FloatingPopover open={open} onClose={() => setOpen(false)} anchorRef={anchorRef} placement="left-start" width={210} label="图层尺寸" initialFocus className="seal-layer-size-popover">
+      <form onSubmit={(event) => {
+        event.preventDefault()
+        const width = Number(draft.trim())
+        if (!draft.trim() || !Number.isFinite(width) || width <= 0 || width < widthMm * limits.min || width > widthMm * limits.max) {
+          setError(`宽度须在 ${formatMillimeters(widthMm * limits.min)}–${formatMillimeters(widthMm * limits.max)}mm 之间`)
+          return
+        }
+        onResize(width / widthMm)
+        setOpen(false)
+      }}>
+        <Field label={layer.placement === 'consecutive' ? '整章宽度（mm）' : '宽度（mm）'} inputMode="decimal" value={draft} onChange={(value) => { setDraft(value); setError('') }} />
+        {error ? <p className="seal-layer-size-error" role="alert">{error}</p> : null}
+        <Button type="submit" variant="primary">应用尺寸</Button>
+      </form>
+    </FloatingPopover>
+  </>
 }
 
 export function PdfWorkspace({
@@ -521,6 +630,12 @@ export function PdfWorkspace({
   const previewStageSizeRef = useRef<PreviewStageSize | null>(null)
   const safariGestureStartZoomRef = useRef<number | null>(null)
   const pagePanCleanupRef = useRef<(() => void) | null>(null)
+  const layerGestureCleanupRef = useRef<(() => void) | null>(null)
+  const registerLayerGesture = useCallback((cleanup: (() => void) | null) => {
+    layerGestureCleanupRef.current?.()
+    layerGestureCleanupRef.current = cleanup
+  }, [])
+  useEffect(() => () => registerLayerGesture(null), [pdfUrl, registerLayerGesture])
   const [activePageIndex, setActivePageIndex] = useState(0)
   const [pdfDocument, setPdfDocument] = useState<PdfDocumentLike | null>(null)
   const [pages, setPages] = useState<RenderedPage[]>([])
@@ -971,14 +1086,18 @@ export function PdfWorkspace({
     })
   }
 
+  const selectedPageSize = pages.find((page) => page.pageIndex === selectedLayer?.pageIndex)?.sizeMm ?? { widthMm: 210, heightMm: 297 }
+  const selectedScaleLimits = selectedLayer
+    ? selectedConsecutiveLayers.length > 0 ? groupLayerScaleLimits(selectedConsecutiveLayers) : cornerLayerScaleLimits(selectedLayer, selectedPageSize, 'se')
+    : { min: 1, max: 1 }
+
   function resizeSelectedLayer(scale: number) {
     if (!selectedLayer) return
     onChangeLayer(
       selectedLayer.id,
-      {
-        widthRatio: clampRatio(selectedLayer.widthRatio * scale, 0.012, 0.72),
-        heightRatio: clampRatio(selectedLayer.heightRatio * scale, 0.012, 0.72),
-      },
+      selectedLayer.placement === 'consecutive'
+        ? resizeLayerDimensions(selectedLayer, scale, selectedScaleLimits)
+        : resizeLayerAtCorner(selectedLayer, selectedPageSize, 'se', scale),
       selectedLayer.placement === 'consecutive',
     )
   }
@@ -1116,6 +1235,7 @@ export function PdfWorkspace({
                           selected={selectedLayerId === layer.id}
                           onChangeLayer={onChangeLayer}
                           onSelectLayer={onSelectLayer}
+                          registerGesture={registerLayerGesture}
                         />
                       ))}
                   </section>
@@ -1168,6 +1288,7 @@ export function PdfWorkspace({
             <button type="button" aria-label="放大图层" title="放大图层" onClick={() => resizeSelectedLayer(1.08)}>
               <Plus size={14} />
             </button>
+            {selectedLayer.type !== 'date' ? <LayerSizeControl key={selectedLayer.id} layer={selectedLayer} widthMm={selectedLayerWidth} limits={selectedScaleLimits} onResize={resizeSelectedLayer} /> : null}
             <button type="button" aria-label="逆时针旋转图层" title="逆时针旋转" onClick={() => rotateSelectedLayer(-5)}>
               <RotateCcw size={14} />
             </button>

@@ -555,6 +555,7 @@ describe('PdfWorkspace editor interactions', () => {
     expect(onChangeLayer).toHaveBeenCalledWith(
       stampLayer.id,
       {
+        xRatio: expect.closeTo(stampLayer.xRatio, 5), yRatio: expect.closeTo(stampLayer.yRatio, 5),
         widthRatio: expect.closeTo(stampLayer.widthRatio * 1.08, 5),
         heightRatio: expect.closeTo(stampLayer.heightRatio * 1.08, 5),
       },
@@ -563,6 +564,80 @@ describe('PdfWorkspace editor interactions', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '顺时针旋转图层' }))
     expect(onChangeLayer).toHaveBeenCalledWith(stampLayer.id, { rotation: 5 }, false)
+  })
+
+  it('resizes a selected stamp using its corner handle and stops on pointer cancellation', async () => {
+    const { onChangeLayer, unmount } = renderWorkspace()
+    const page = await screen.findByLabelText('第 1 页')
+    vi.spyOn(page, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, right: 630, bottom: 891, width: 630, height: 891, x: 0, y: 0, toJSON: () => ({}) })
+    const handle = screen.getByRole('button', { name: '从右下角缩放 合同专用章' })
+    fireEvent.pointerDown(handle, { clientX: 300, clientY: 300, pointerId: 1, button: 0 })
+    fireEvent.pointerMove(window, { clientX: 360, clientY: 360, pointerId: 2 })
+    expect(onChangeLayer).not.toHaveBeenCalled()
+    fireEvent.pointerMove(window, { clientX: 360, clientY: 360, pointerId: 1 })
+    expect(onChangeLayer).toHaveBeenCalledWith(stampLayer.id, {
+      xRatio: expect.closeTo(stampLayer.xRatio, 5), yRatio: expect.closeTo(stampLayer.yRatio, 5),
+      widthRatio: expect.closeTo(60 / 210, 5), heightRatio: expect.closeTo(60 / 297, 5),
+    })
+    onChangeLayer.mockClear()
+    fireEvent.pointerCancel(window, { pointerId: 1 })
+    fireEvent.pointerMove(window, { clientX: 390, clientY: 390, pointerId: 1 })
+    expect(onChangeLayer).not.toHaveBeenCalled()
+    fireEvent.pointerDown(handle, { clientX: 300, clientY: 300, pointerId: 1, button: 0 })
+    unmount()
+    fireEvent.pointerMove(window, { clientX: 390, clientY: 390, pointerId: 1 })
+    expect(onChangeLayer).not.toHaveBeenCalled()
+  })
+
+  it('offers exact width input, rejects invalid widths, and applies a proportional resize', async () => {
+    const { onChangeLayer } = renderWorkspace()
+    fireEvent.click(screen.getByRole('button', { name: '设置图层尺寸' }))
+    const field = await screen.findByLabelText('宽度（mm）')
+    expect(field).toHaveValue('40')
+    fireEvent.change(field, { target: { value: '-1' } })
+    fireEvent.click(screen.getByRole('button', { name: '应用尺寸' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('宽度须在')
+    expect(onChangeLayer).not.toHaveBeenCalled()
+    fireEvent.change(field, { target: { value: '80' } })
+    fireEvent.click(screen.getByRole('button', { name: '应用尺寸' }))
+    expect(onChangeLayer).toHaveBeenCalledWith(stampLayer.id, {
+      xRatio: expect.closeTo(stampLayer.xRatio, 5), yRatio: expect.closeTo(stampLayer.yRatio, 5),
+      widthRatio: expect.closeTo(80 / 210, 5), heightRatio: expect.closeTo(80 / 297, 5),
+    }, false)
+  })
+
+  it('limits exact input and keyboard scaling at the page edge', async () => {
+    const layer = { ...stampLayer, xRatio: 0.7 }
+    const { onChangeLayer } = renderWorkspace({ layers: [layer], selectedLayer: layer })
+    await screen.findByLabelText('第 1 页')
+    fireEvent.click(screen.getByRole('button', { name: '设置图层尺寸' }))
+    fireEvent.change(await screen.findByLabelText('宽度（mm）'), { target: { value: '80' } })
+    fireEvent.click(screen.getByRole('button', { name: '应用尺寸' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('63mm')
+    expect(onChangeLayer).not.toHaveBeenCalled()
+    fireEvent.keyDown(screen.getByRole('button', { name: '从右下角缩放 合同专用章' }), { key: 'ArrowRight' })
+    expect(onChangeLayer).toHaveBeenLastCalledWith(layer.id, expect.objectContaining({ xRatio: expect.closeTo(0.7, 6), widthRatio: expect.closeTo(43.2 / 210, 6) }))
+  })
+
+  it('inputs the complete consecutive stamp width and preserves its group update', async () => {
+    const { onChangeLayer } = renderWorkspace({ layers: consecutiveLayers, selectedLayer: consecutiveLayers[0], selectedLayerId: consecutiveLayers[0].id })
+    fireEvent.click(screen.getByRole('button', { name: '设置图层尺寸' }))
+    fireEvent.change(await screen.findByLabelText('整章宽度（mm）'), { target: { value: '60' } })
+    fireEvent.click(screen.getByRole('button', { name: '应用尺寸' }))
+    expect(onChangeLayer).toHaveBeenCalledWith(consecutiveLayers[0].id, {
+      widthRatio: expect.closeTo(30 / 210, 5), heightRatio: expect.closeTo(60 / 297, 5),
+    }, true)
+    expect(screen.queryByRole('button', { name: '从右下角缩放 合同专用章' })).not.toBeInTheDocument()
+  })
+
+  it('rejects a consecutive width that would overflow a smaller page in the group', async () => {
+    const layers = consecutiveLayers.map((layer, index) => index === 0 ? { ...layer, widthRatio: 20 / 738, heightRatio: 40 / 1185 } : layer)
+    const { onChangeLayer } = renderWorkspace({ layers, selectedLayer: layers[0], selectedLayerId: layers[0].id, selectedLayerWidth: 40 })
+    fireEvent.click(screen.getByRole('button', { name: '设置图层尺寸' }))
+    fireEvent.change(await screen.findByLabelText('整章宽度（mm）'), { target: { value: '400' } })
+    fireEvent.click(screen.getByRole('button', { name: '应用尺寸' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('151.2mm')
+    expect(onChangeLayer).not.toHaveBeenCalled()
   })
 
   it('uses the thumbnail strip controls to hide and show the page thumbnails', async () => {
@@ -718,7 +793,7 @@ describe('PdfWorkspace editor interactions', () => {
   })
 
   it('moves an overflowing layer to the geometrically targeted page under the drag pointer', async () => {
-    const { onChangeLayer } = renderWorkspace()
+    const { onChangeLayer, rerenderWorkspace } = renderWorkspace()
     const firstPage = await screen.findByLabelText('第 1 页')
     const secondPage = await screen.findByLabelText('第 2 页')
     const surface = screen.getByRole('button', { name: '调整 合同专用章' })
@@ -752,6 +827,12 @@ describe('PdfWorkspace editor interactions', () => {
 
     fireEvent.pointerDown(surface, { clientX: 400, clientY: 500 })
     fireEvent.pointerMove(window, { clientX: 400, clientY: 1200 })
+    const movedLayer = { ...stampLayer, ...onChangeLayer.mock.calls.at(-1)![1] }
+    rerenderWorkspace({ layers: [movedLayer], selectedLayer: movedLayer })
+    fireEvent.pointerMove(window, { clientX: 460, clientY: 1280 })
+    expect(onChangeLayer).toHaveBeenLastCalledWith(stampLayer.id, {
+      pageIndex: 1, xRatio: expect.closeTo(stampLayer.xRatio + 0.1, 2), yRatio: expect.closeTo(0.25, 2),
+    }, false)
     fireEvent.pointerUp(window)
 
     expect(onChangeLayer).toHaveBeenCalledWith(

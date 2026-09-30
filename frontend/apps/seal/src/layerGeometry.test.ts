@@ -5,10 +5,106 @@ import {
   createNormalStampLayer,
   fortyMillimeterReferenceRatio,
   layerWidthMillimeters,
+  groupLayerScaleLimits,
+  cornerLayerScaleLimits,
+  resizeLayerAtCorner,
+  resizeLayerDimensions,
+  resizeLayerFromCorner,
   synchronizeConsecutiveSealLayers,
 } from './layerGeometry'
 
 describe('Seal layer geometry', () => {
+  const a4 = { widthMm: 210, heightMm: 297 }
+  const normal = () => createNormalStampLayer({ assetId: 'stamp', assetVersionId: 'v1', assetName: 'stamp', pageIndex: 0, pageSize: a4 })
+
+  it.each(['nw', 'ne', 'sw', 'se'] as const)('scales from the %s corner while keeping the opposite corner anchored', (corner) => {
+    const layer = { ...normal(), xRatio: 0.3, yRatio: 0.3 }
+    const sx = corner.endsWith('w') ? -1 : 1
+    const sy = corner.startsWith('n') ? -1 : 1
+    const resized = resizeLayerFromCorner({ layer, pageSize: a4, corner, deltaXRatio: sx * 20 / 210, deltaYRatio: sy * 20 / 297 })
+    expect(resized.widthRatio * 210).toBeCloseTo(60, 5)
+    expect(resized.heightRatio * 297).toBeCloseTo(60, 5)
+    expect(resized.xRatio + (sx < 0 ? resized.widthRatio : 0)).toBeCloseTo(layer.xRatio + (sx < 0 ? layer.widthRatio : 0), 5)
+    expect(resized.yRatio + (sy < 0 ? resized.heightRatio : 0)).toBeCloseTo(layer.yRatio + (sy < 0 ? layer.heightRatio : 0), 5)
+  })
+
+  it('resizes a rotated rectangular layer along its rotated diagonal without changing its physical shape', () => {
+    const layer = { ...normal(), xRatio: 0.3, yRatio: 0.3, heightRatio: 20 / 297, rotation: 90 }
+    const resized = resizeLayerFromCorner({ layer, pageSize: a4, corner: 'se', deltaXRatio: -10 / 210, deltaYRatio: 20 / 297 })
+    expect(resized.widthRatio * 210).toBeCloseTo(60, 5)
+    expect(resized.heightRatio * 297).toBeCloseTo(30, 5)
+    const oldAnchorX = layer.xRatio * 210 + 20 + 10
+    const oldAnchorY = layer.yRatio * 297 + 10 - 20
+    expect(resized.xRatio * 210 + 30 + 15).toBeCloseTo(oldAnchorX, 5)
+    expect(resized.yRatio * 297 + 15 - 30).toBeCloseTo(oldAnchorY, 5)
+  })
+
+  it('keeps the aspect ratio when a dimension reaches a scaling limit', () => {
+    const layer = { ...normal(), widthRatio: 0.7, heightRatio: 0.35 }
+    const resized = resizeLayerDimensions(layer, 2)
+    expect(resized.widthRatio).toBeCloseTo(0.72, 6)
+    expect(resized.widthRatio / resized.heightRatio).toBeCloseTo(2, 6)
+    const smallest = resizeLayerDimensions(layer, 0.001)
+    expect(smallest.heightRatio).toBeCloseTo(0.012, 6)
+    expect(smallest.widthRatio / smallest.heightRatio).toBeCloseTo(2, 6)
+  })
+
+  it('does not inflate a thin consecutive slice when resizing a forty-page seal', () => {
+    const layer = { ...normal(), placement: 'consecutive' as const, widthRatio: 40 / 210 / 40, clip: { xRatio: 0, widthRatio: 1 / 40 } }
+    const resized = resizeLayerDimensions(layer, 1.08)
+    expect(resized.widthRatio * 210 * 40).toBeCloseTo(43.2, 5)
+    expect(resized.heightRatio * 297).toBeCloseTo(43.2, 5)
+  })
+
+  it('resizes a default stamp on the oversized scanned PDF without changing its position or page', () => {
+    const pageSize = { widthMm: 2092 / 72 * 25.4, heightMm: 3358 / 72 * 25.4 }
+    const layer = createNormalStampLayer({ assetId: 'stamp', assetVersionId: 'v1', assetName: 'stamp', pageIndex: 7, pageSize })
+    const resized = resizeLayerFromCorner({ layer, pageSize, corner: 'se', deltaXRatio: 80 / pageSize.widthMm, deltaYRatio: 80 / pageSize.heightMm })
+    expect(resized.widthRatio * pageSize.widthMm).toBeCloseTo(120, 5)
+    expect(resized.heightRatio * pageSize.heightMm).toBeCloseTo(120, 5)
+    expect(resized.xRatio).toBeCloseTo(layer.xRatio, 5)
+    expect(resized.yRatio).toBeCloseTo(layer.yRatio, 5)
+    expect(layer.pageIndex).toBe(7)
+  })
+
+  it('stops at the page edge without moving the fixed corner', () => {
+    const layer = { ...normal(), xRatio: 0.7, yRatio: 0.3 }
+    const resized = resizeLayerFromCorner({ layer, pageSize: a4, corner: 'se', deltaXRatio: 100 / 210, deltaYRatio: 100 / 297 })
+    expect(resized.xRatio).toBeCloseTo(0.7, 6)
+    expect(resized.yRatio).toBeCloseTo(0.3, 6)
+    expect(resized.widthRatio * 210).toBeCloseTo(63, 6)
+  })
+
+  it('contains a rotated stamp outline when resizing towards the page edge', () => {
+    const layer = { ...normal(), xRatio: 0.08, yRatio: 0.3, rotation: 45 }
+    const resized = resizeLayerFromCorner({ layer, pageSize: a4, corner: 'se', deltaXRatio: 0, deltaYRatio: 100 / 297 })
+    const width = resized.widthRatio * 210
+    const height = resized.heightRatio * 297
+    const halfExtent = (width + height) / Math.sqrt(2) / 2
+    expect(resized.xRatio * 210 + width / 2 - halfExtent).toBeGreaterThanOrEqual(-1e-8)
+    expect(resized.xRatio * 210 + width / 2 + halfExtent).toBeLessThanOrEqual(210 + 1e-8)
+    expect(resized.xRatio * 210 + width / 2).toBeCloseTo(layer.xRatio * 210 + 20, 6)
+    expect(resized.yRatio * 297 + height / 2 - height / Math.sqrt(2)).toBeCloseTo(layer.yRatio * 297 + 20 - 40 / Math.sqrt(2), 6)
+  })
+
+  it('keeps a previously out-of-page fixed corner unchanged', () => {
+    const layer = { ...normal(), xRatio: 0.02, yRatio: 0.3, rotation: -45 }
+    expect(cornerLayerScaleLimits(layer, a4, 'se')).toEqual({ min: 0, max: 0 })
+    expect(resizeLayerAtCorner(layer, a4, 'se', 2)).toEqual({
+      xRatio: layer.xRatio, yRatio: layer.yRatio, widthRatio: layer.widthRatio, heightRatio: layer.heightRatio,
+    })
+  })
+
+  it('limits a consecutive group using every page size', () => {
+    const pageSizes = [{ widthMm: 738, heightMm: 1185 }, a4]
+    const layers = createConsecutiveSealLayers({ assetId: 'stamp', assetVersionId: 'v1', assetName: 'stamp', pageCount: 2, pageSizes, yRatio: 0.1 })
+    const limits = groupLayerScaleLimits(layers)
+    const dimensions = resizeLayerDimensions(layers[0], 10, limits)
+    const linked = synchronizeConsecutiveSealLayers({ layers, pageSizes, sourceLayer: layers[0], patch: dimensions })
+    expect(dimensions.widthRatio * 738 * 2).toBeCloseTo(151.2, 5)
+    linked.forEach((layer) => expect(layer.heightRatio).toBeLessThanOrEqual(0.72))
+  })
+
   it('calculates the 40mm reference ratio for an A4 page', () => {
     expect(fortyMillimeterReferenceRatio({ widthMm: 210, heightMm: 297 })).toEqual({
       heightRatio: expect.closeTo(40 / 297, 4),
