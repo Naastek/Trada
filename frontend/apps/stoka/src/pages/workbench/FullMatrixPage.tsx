@@ -40,7 +40,7 @@ export type FullMatrixContext = {
 
 type MatrixStatus = 'covered' | 'warning' | 'risk' | 'critical' | 'missing' | 'none'
 type MatrixCardStatus = 'ok' | 'risk' | 'critical' | 'missing' | 'pending'
-type MatrixAlertKind = 'missing' | 'critical' | 'risk'
+type MatrixAlertKind = 'missing' | 'plan_risk' | 'critical' | 'risk'
 
 type FullMatrixPeriod = {
   key: string
@@ -79,6 +79,7 @@ type FullMatrixCell = {
   netChangeQtyTon: string | null
   projectedBalanceQtyTon: string | null
   planProgress?: PlanProgress
+  planRisk?: boolean | null
   orderOnlyProjectedBalanceQtyTon?: string | null
   orderOnlyStockoutDate?: string | null
   orderOnlyLowestBalanceQtyTon?: string | null
@@ -266,7 +267,7 @@ function buildQuery(params: Record<string, string | string[] | boolean>) {
 
 function readMatrixAlertKind(): MatrixAlertKind | null {
   const value = new URLSearchParams(window.location.search).get('matrixAlert')
-  return value === 'missing' || value === 'critical' || value === 'risk' ? value : null
+  return value === 'missing' || value === 'plan_risk' || value === 'critical' || value === 'risk' ? value : null
 }
 
 function readMatrixAlertWindow() {
@@ -330,7 +331,10 @@ const LEGEND_DEFINITIONS: Array<{ status: MatrixCardStatus; standard: string }> 
   { status: 'missing', standard: '本列周期内任一天预计余量为负、期末预计余量为负，或从本列起算库存可撑 0 天及以下。未来周期标红表示预计在该周期断货，不代表当前已经断货。' },
 ]
 
+const PLAN_RISK_DEFINITION = '只按已登记订单测算时无缺口，加入剩余计划后出现缺口。请核实后续需求是否落实；不表示计划已被判定不准确。'
+
 function alertMatchesCell(kind: MatrixAlertKind, cell: FullMatrixCell) {
+  if (kind === 'plan_risk') return cell.planRisk === true
   if (kind === 'missing') return cell.status === 'missing'
   if (kind === 'critical') return cell.status === 'critical'
   return cell.status === 'warning' || cell.status === 'risk'
@@ -1064,7 +1068,7 @@ export function FullMatrixPage({
         {recalculationError ? <ErrorState message={recalculationError} /> : null}
         {matrix.transitSnapshotAvailable === false ? <p className="muted" role="status">缺少当前在途快照，预计到货及预测库存余额待确认。</p> : null}
         {alertKind ? <div className="full-matrix-alert-context" role="status">
-          <span><strong>{({ missing: '断供', critical: '高风险', risk: '风险' } as const)[alertKind]}</strong>筛选已应用：仅突出匹配卡片；其余卡片保留为弱化背景，便于判断相邻周期。</span>
+          <span><strong>{({ missing: '断供', plan_risk: '计划风险', critical: '高风险', risk: '风险' } as const)[alertKind]}</strong>筛选已应用：仅突出匹配卡片；其余卡片保留为弱化背景，便于判断相邻周期。</span>
           <Button variant="secondary" onClick={clearAlertFilter}>清除风险筛选</Button>
         </div> : null}
         <DynamicSummary
@@ -1219,7 +1223,7 @@ export function FullMatrixPage({
             </div> : null}
             <div className="full-matrix-mobile-caption">
               <strong>期末余量（吨）</strong>
-              <span className="full-matrix-mobile-help">状态说明<HelpTip label="状态说明" content={<>{LEGEND_DEFINITIONS.map(({ status, standard }) => <p key={status}>{statusLabel(status)}：{standard}</p>)}</>} /></span>
+              <span className="full-matrix-mobile-help">状态说明<HelpTip label="状态说明" content={<>{LEGEND_DEFINITIONS.map(({ status, standard }) => <p key={status}>{statusLabel(status)}：{standard}</p>)}<p>计划风险：{PLAN_RISK_DEFINITION}</p></>} /></span>
             </div>
             <div className="full-matrix-legend">
               <span className="full-matrix-legend__items" role="group" aria-label="颜色说明">
@@ -1227,6 +1231,7 @@ export function FullMatrixPage({
                 {LEGEND_DEFINITIONS.map(({ status, standard }) => (
                   <LegendStatusItem key={status} status={status} standard={standard} />
                 ))}
+                <HelpTip triggerText="计划风险" label="计划风险说明" content={PLAN_RISK_DEFINITION} />
                 <HelpTip label="周计划落实口径" content="按本列日期，将已登记订单与完整计划的周份额比较，随计划放大设置更新。未下单不代表计划偏高；计划和订单变动后各周重新计算，不是历史快照。库存卡片中的计划余量另按剩余量重分配，可能与上方未下单量不同。" />
               </span>
             </div>
@@ -1325,7 +1330,7 @@ export function FullMatrixPage({
                           <div className="full-matrix-period-group">
                             <PeriodPlanProgress progress={cell.planProgress} label={`${row.warehouseName} ${row.productName} ${periodDateLabel(period, matrix.grain)}`} />
                           <button
-                            className={`full-matrix-cell full-matrix-cell--${visibleStatus}${alertKind && !alertMatch ? ' full-matrix-cell--non-alert' : ''}`}
+                            className={`full-matrix-cell full-matrix-cell--${visibleStatus}${cell.planRisk === true && visibleStatus !== 'pending' ? ' full-matrix-cell--plan-risk' : ''}${alertKind && !alertMatch ? ' full-matrix-cell--non-alert' : ''}`}
                             data-matrix-alert-match={alertMatch || undefined}
                             id={`matrix-cell-${row.rowKey}-${cell.periodKey}`}
                             type="button"
@@ -1340,6 +1345,7 @@ export function FullMatrixPage({
                               `${inboundLabel} ${signedInbound(cell.inboundQtyTon)} 吨`,
                               `${endingBalanceLabel} ${projectedBalanceLabel} 吨`,
                               `可撑 ${runwayText(cell.runwayDays, cell.runwayCensored)}`,
+                              ...(cell.planRisk === true && visibleStatus !== 'pending' ? ['计划风险：仅订单可覆盖，加入剩余计划后有缺口'] : []),
                               ...(cell.intraPeriodStockoutDate ? [stockoutLabel] : []),
                             ].join(' · ')}
                             onClick={() => setSelected({ row, cell })}
@@ -1347,6 +1353,7 @@ export function FullMatrixPage({
                             {compactMatrix ? <span className="full-matrix-cell__compact" aria-hidden="true">
                               <strong>{projectedBalanceLabel}</strong>
                               {isRecordedInventoryBalance ? <small>日终实绩</small> : null}
+                              {cell.planRisk === true && visibleStatus !== 'pending' ? <small className="full-matrix-cell__plan-risk-label">计划风险</small> : null}
                               <span>{visibleStatus === 'pending' || visibleStatus === 'missing'
                                 ? (visibleStatus === 'pending' && isRecordedInventoryBalance ? '预测待确认' : statusLabel(visibleStatus))
                                 : <>{visibleStatus === 'ok' ? '' : `${statusLabel(visibleStatus)} · `}<span className="full-matrix-cell__compact-runway">可撑 {runwayText(cell.runwayDays, cell.runwayCensored)}</span></>}</span>
@@ -1381,6 +1388,7 @@ export function FullMatrixPage({
                               </span>
                             </span>
                             <span className="full-matrix-cell__footer">
+                              {cell.planRisk === true && visibleStatus !== 'pending' ? <span className="full-matrix-cell__plan-risk-label">计划风险</span> : null}
                               {stockoutLabel ? (
                                 <span className="full-matrix-cell__stockout">{stockoutLabel}</span>
                               ) : (
@@ -1462,6 +1470,11 @@ export function FullMatrixPage({
                 <strong className="full-matrix-drawer-summary__runway">{runwayText(selected.cell.runwayDays, selected.cell.runwayCensored)}</strong>
               </span>
             </div>
+            {selected.cell.planRisk === true && matrix.transitSnapshotAvailable !== false && selected.row.projectionAvailable !== false ? <div className="full-matrix-plan-risk-detail" role="status">
+              <strong>计划风险</strong>
+              <span>仅订单可覆盖，加入剩余计划后有缺口。请核实后续需求是否落实，再安排补货。</span>
+              <span>仅订单期末 {forecastBalanceLabel(selected.cell.orderOnlyProjectedBalanceQtyTon)} 吨 · 含计划期末 {forecastBalanceLabel(selected.cell.projectedBalanceQtyTon)} 吨</span>
+            </div> : null}
             <PeriodPlanProgress progress={selected.cell.planProgress} label="本期" details />
             {detailLoading ? <LoadingState message="单元格明细加载中" /> : null}
             {detailError ? <ErrorState message={detailError} /> : null}

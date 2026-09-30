@@ -1,4 +1,27 @@
 /* Keep compact matrix geometry local: coverage cards also use cell class names. */
+/* Plan dependence is an extra signal; urgency keeps its existing stock colors. */
+.full-matrix-page .full-matrix-cell__plan-risk-label {
+  display: inline-flex;
+  flex: 0 0 auto;
+  width: max-content;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--stoka-color-plan-risk);
+  color: var(--stoka-color-plan-risk-ink);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.full-matrix-page .full-matrix-cell__footer { gap: 6px; }
+.full-matrix-plan-risk-detail {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border-left: 4px solid var(--stoka-color-plan-risk);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--stoka-color-plan-risk) 14%, var(--color-surface));
+  font-size: 13px;
+}
 .full-matrix-page .full-matrix-table {
   display: grid;
   grid-template-columns: 164px repeat(var(--matrix-period-count), minmax(var(--matrix-period-width), 1fr));
@@ -614,3 +637,8 @@
 }
 
 .full-matrix-page .full-matrix-cell__compact :is(span, small, strong) { white-space: nowrap; overflow-wrap: normal; }
+
+/* Keep the yellow rail after the stock-card and hover shadow resets. */
+.full-matrix-page .full-matrix-table .full-matrix-cell.full-matrix-cell--plan-risk {
+  box-shadow: inset 0 3px 0 var(--stoka-color-plan-risk);
+}

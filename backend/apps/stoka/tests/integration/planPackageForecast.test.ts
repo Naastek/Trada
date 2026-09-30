@@ -234,7 +234,7 @@ describe('whole-package plan forecast contract', () => {
       vi.useRealTimers()
     }
   })
-  it('keeps plan-driven shortage in the stock forecast without creating a separate plan-risk category', async () => {
+  it('marks plan-driven shortage separately without replacing stockout urgency', async () => {
     const pool = await createTestPool(false)
     try {
       await installWholePackageBaseline(pool)
@@ -244,18 +244,22 @@ describe('whole-package plan forecast contract', () => {
       const planned = await getFullMatrix(reader, query)
       const row = planned.rows[0]
       expect(row.cells['2026-09-07']).toMatchObject({ status: 'missing', orderOnlyProjectedBalanceQtyTon: '10.000', orderOnlyStockoutDate: null })
-      expect(row.cells['2026-09-07']).not.toHaveProperty('planRisk')
+      expect(row.cells['2026-09-07'].planRisk).toBe(true)
       expect(row.cells['2026-09-07']).not.toHaveProperty('riskBasis')
       const badges = await getMatrixRiskBadges(reader, { planModel: 'daily_linear' }, businessDate)
       expect(badges.counts.missing).toBeGreaterThan(0)
+      expect(badges.counts.plan_risk).toBe(1)
+      const highlighted = await getFullMatrix(reader, { ...query, alertKind: 'plan_risk' })
+      expect(highlighted.rows.map(row => row.rowKey)).toEqual([row.rowKey])
+      expect(highlighted.rows[0].cells['2026-09-07'].planProgress).toEqual(row.cells['2026-09-07'].planProgress)
       const excluded = await getMatrixRiskBadges(reader, { customerIds: ['NO-ACCESS'] }, businessDate)
-      expect(excluded.counts).toEqual({ missing: 0, critical: 0, risk: 0 })
+      expect(excluded.counts).toEqual({ missing: 0, plan_risk: 0, critical: 0, risk: 0 })
       // The future order also reduces the complete plan before redistribution.
       await pool.query(`update actual_pickups set status = 'posted', outbound_date = '2026-09-08', qty_ton = 20, box_qty = 2000 where id = 'PROJECTION-ORDER-NEXT'`)
       // Late arrival fixes the period-end balance but cannot erase the earlier gap.
       await pool.query(`update shipment_schedule_lines set available_date = '2026-09-13', quantity_ton = 40 where id = 'PROJECTION-ARRIVAL-NEXT'`)
       const ordered = await getFullMatrix(reader, query)
-      expect(ordered.rows[0].cells['2026-09-07']).toMatchObject({ status: 'missing', orderOnlyProjectedBalanceQtyTon: '30.000', orderOnlyStockoutDate: '2026-09-08', orderOnlyLowestBalanceQtyTon: '-10.000' })
+      expect(ordered.rows[0].cells['2026-09-07']).toMatchObject({ status: 'missing', orderOnlyProjectedBalanceQtyTon: '30.000', orderOnlyStockoutDate: '2026-09-08', orderOnlyLowestBalanceQtyTon: '-10.000', planRisk: false })
       const future = await getFullMatrix(reader, { ...query, from: '2026-09-14', grain: 'day' })
       const allDays = await getFullMatrix(reader, { ...query, grain: 'day' })
       expect(future.rows[0].cells['2026-09-14']).toEqual(allDays.rows[0].cells['2026-09-14'])
@@ -263,7 +267,7 @@ describe('whole-package plan forecast contract', () => {
       const unknown = await getFullMatrix(reader, query)
       expect(unknown.rows[0].projectionAvailable).toBe(false)
       expect(unknown.rows[0].cells['2026-09-07']).toMatchObject({ orderOnlyProjectedBalanceQtyTon: null })
-      expect(unknown.rows[0].cells['2026-09-07']).not.toHaveProperty('planRisk')
+      expect(unknown.rows[0].cells['2026-09-07'].planRisk).toBeNull()
       expect(unknown.rows[0].cells['2026-09-07']).not.toHaveProperty('riskBasis')
     } finally { await pool.end() }
   })

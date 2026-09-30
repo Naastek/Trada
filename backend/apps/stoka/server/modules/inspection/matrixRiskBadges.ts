@@ -26,6 +26,7 @@ export async function getMatrixRiskBadges(pool: Queryable, query: { customerIds?
       const kinds: MatrixAlertKind[] = []
       if (cell.status === 'missing' || cell.status === 'critical') kinds.push(cell.status)
       if (cell.status === 'risk' || cell.status === 'warning') kinds.push('risk')
+      if (cell.planRisk) kinds.push('plan_risk')
       for (const kind of kinds) {
         for (const eventStart of cell.riskEventStarts) {
           const seen = countedEvents.get(kind)!

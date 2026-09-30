@@ -274,14 +274,17 @@ async function verifyWeeklyProgressFixture(pool: DisposablePool) {
   assert.ok(orderPeriod, 'expected a displayed full week for the synthetic orders')
   const badges = await getMatrixRiskBadges(pool, { planModel: 'daily_linear' }, observationDate)
   assert.equal(badges.counts.missing, 4, 'four warehouse/SKU shortage episodes, not the number of red weekly cards')
-  assert.ok(Object.values(row('PLAN-GAP').cells).some((cell) => cell.orderOnlyStockoutDate === null && cell.intraPeriodStockoutDate !== null), 'expected a plan-driven stockout card')
+  assert.ok(Object.values(row('PLAN-GAP').cells).some((cell) => cell.planRisk === true && cell.status === 'missing'), 'expected yellow plan dependence alongside red stockout')
+  assert.equal(badges.counts.plan_risk, 1, 'one continuous plan-dependent shortage, even across weekly cards')
+  const planAlerts = await getFullMatrix(pool, { from: observationDate, to, grain: 'week', today: observationDate, planModel: 'daily_linear', alertKind: 'plan_risk' })
+  assert.deepEqual(planAlerts.rows.map(row => row.rowKey), [row('PLAN-GAP').rowKey])
   const detail = await getFullMatrixDetail(pool, {
     productId: 'ORDER-PLAN-RISK-SKU-PLAN-GAP', warehouseId: 'ORDER-PLAN-RISK-WH',
     from: observationDate, to, today: observationDate, planModel: 'daily_linear',
   })
   assert.equal(detail.orders.length, 1, 'matrix detail must contain the posted order source')
   const orderGap = row('ORDER-GAP')
-  assert.ok(Object.values(orderGap.cells).some((cell) => cell.orderOnlyStockoutDate !== null), `expected an order-only stockout card: ${JSON.stringify(orderGap.cells)}`)
+  assert.ok(Object.values(orderGap.cells).some((cell) => cell.orderOnlyStockoutDate !== null && cell.planRisk === false), `expected an order-only stockout card: ${JSON.stringify(orderGap.cells)}`)
   assert.ok(Object.values(row('HIGH').cells).some((cell) => cell.status === 'critical'), 'expected a 1–7 day high-risk card')
   assert.ok(Object.values(row('RISK').cells).some((cell) => cell.status === 'risk'), 'expected an 8–30 day risk card')
   const planGapProgress = row('PLAN-GAP').cells[orderPeriod.key].planProgress
@@ -295,15 +298,17 @@ async function verifyWeeklyProgressFixture(pool: DisposablePool) {
   assert.equal(row('HIGH').cells[orderPeriod.key].planProgress.status, 'no_plan')
 
   const progress = await monthlyPlanProgress(pool, observationDate, [])
-  assert.deepEqual(progress.forRow('ORDER-PLAN-RISK-SKU-PLAN-GAP::ORDER-PLAN-RISK-WH'), {
-    month: observationDate.slice(0, 7), planQtyTon: 20, orderQtyTon: 2, status: 'ready', achievementPct: 10,
-  })
-  assert.deepEqual(progress.forRow('ORDER-PLAN-RISK-SKU-ORDER-GAP::ORDER-PLAN-RISK-WH'), {
-    month: observationDate.slice(0, 7), planQtyTon: 5, orderQtyTon: 5, status: 'ready', achievementPct: 100,
-  })
-  assert.deepEqual(progress.forRow('ORDER-PLAN-RISK-SKU-OVER::ORDER-PLAN-RISK-WH'), {
-    month: observationDate.slice(0, 7), planQtyTon: 5, orderQtyTon: 7, status: 'ready', achievementPct: 140,
-  })
+  // At month end, future orders may belong to the next month; they still
+  // participate in their displayed week, but not this month's progress.
+  for (const scenario of weeklyProgressScenarios.filter(value => value.planBoxes !== undefined)) {
+    const planTon = scenario.planBoxes! / 100
+    const orderTon = addDays(observationDate, scenario.orderOffsetDays).slice(0, 7) === observationDate.slice(0, 7)
+      ? scenario.orderBoxes / 100 : 0
+    assert.deepEqual(progress.forRow(`ORDER-PLAN-RISK-SKU-${scenario.id}::ORDER-PLAN-RISK-WH`), {
+      month: observationDate.slice(0, 7), planQtyTon: planTon, orderQtyTon: orderTon,
+      status: 'ready', achievementPct: orderTon / planTon * 100,
+    })
+  }
   console.log(`ORDER-PLAN-RISK fixture verified: business date ${observationDate}; PLAN-GAP is a complete-plan stockout while orders remain covered, ORDER-GAP is an order stockout; weekly plan progress includes insufficient, exact and exceeded orders; HIGH and RISK provide 1–7 / 8–30 day card states. All inventory and transit facts are marked as current synthetic Feishu sources. No listener started.`)
 }
 

@@ -169,6 +169,7 @@ type CellAccumulator = {
   orderOnlyProjectedBalanceQty: number
   orderOnlyLowestBalanceQty: number
   orderOnlyStockoutDate: string | null
+  planRisk: boolean
   /** Continuous negative-balance episodes touched by this card, or the next
    * episode responsible for its runway warning. Dates are scoped to this view. */
   riskEventStarts: string[]
@@ -504,6 +505,7 @@ function emptyCell(): CellAccumulator {
     orderOnlyProjectedBalanceQty: 0,
     orderOnlyLowestBalanceQty: 0,
     orderOnlyStockoutDate: null,
+    planRisk: false,
     riskEventStarts: [],
     openAlertCount: 0,
     alertRiskLevel: null,
@@ -581,6 +583,7 @@ function publicCell(
     orderOnlyProjectedBalanceQtyTon: projectionAvailable ? toFixedTon(cell.orderOnlyProjectedBalanceQty) : null,
     orderOnlyLowestBalanceQtyTon: projectionAvailable ? toFixedTon(cell.orderOnlyLowestBalanceQty) : null,
     orderOnlyStockoutDate: projectionAvailable ? cell.orderOnlyStockoutDate : null,
+    planRisk: projectionAvailable ? cell.planRisk : null,
     riskEventStarts: projectionAvailable ? cell.riskEventStarts : [],
     customerOrderQtyTon: toFixedTon(cell.customerOrderQty),
     actualPickupQtyTon: toFixedTon(cell.customerOrderQty),
@@ -1105,11 +1108,11 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
   }
 }
 
-export const MATRIX_ALERT_KINDS = ['missing', 'critical', 'risk'] as const
+export const MATRIX_ALERT_KINDS = ['missing', 'plan_risk', 'critical', 'risk'] as const
 export type MatrixAlertKind = typeof MATRIX_ALERT_KINDS[number]
 
-function matchesMatrixAlert(cell: Pick<CellAccumulator, 'status'>, kind: MatrixAlertKind) {
-  return kind === 'risk'
+function matchesMatrixAlert(cell: Pick<CellAccumulator, 'status' | 'planRisk'>, kind: MatrixAlertKind) {
+  return kind === 'plan_risk' ? cell.planRisk : kind === 'risk'
     ? cell.status === 'risk' || cell.status === 'warning' : cell.status === kind
 }
 
@@ -1618,6 +1621,9 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
       cell.orderOnlyProjectedBalanceQty = Math.abs(orderOnlyBalance) < INTRA_PERIOD_STOCKOUT_EPSILON ? 0 : orderOnlyBalance
       cell.orderOnlyLowestBalanceQty = orderOnlyLowest
       cell.orderOnlyStockoutDate = orderOnlyStockoutDate
+      // Separate plan dependence from urgency: keep the full-plan stock color.
+      // Check every day, since a later arrival may hide an earlier order gap.
+      cell.planRisk = intraStockoutDate !== null && orderOnlyStockoutDate === null
       cell.intraPeriodLowestBalanceQty = intraLowestBalance
       cell.intraPeriodStockoutDate = intraStockoutDate
       cell.intraPeriodStockoutGapQty = intraStockoutGapQty

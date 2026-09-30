@@ -29,10 +29,10 @@ describe('matrix risk badge authorization and independent scope', () => {
     const restricted = request.agent(app)
     await restricted.post('/api/auth/login').send({ username: 'jessie', password: TEST_ONLY_PASSWORDS.compatibleUser }).expect(200)
     const scoped = await restricted.get('/api/inspection/risk-badges').query({ customerIds: 'PROJECTION-CUSTOMER', planModel: 'daily_linear' }).expect(200)
-    expect(scoped.body.counts).toEqual({ missing: 0, critical: 0, risk: 0 })
+    expect(scoped.body.counts).toEqual({ missing: 0, plan_risk: 0, critical: 0, risk: 0 })
     expect(Object.values(scoped.body.firstTargets).every(target => target === null)).toBe(true)
     await admin.get('/api/inspection/full-matrix').query({ from: '2026-09-07', to: '2026-10-06', alertKind: 'invalid' }).expect(400)
-    await admin.get('/api/inspection/full-matrix').query({ from: '2026-09-07', to: '2026-10-06', today: '2026-09-07', alertKind: 'plan_risk', planModel: 'daily_linear' }).expect(400)
+    await admin.get('/api/inspection/full-matrix').query({ from: '2026-09-07', to: '2026-10-06', today: '2026-09-07', alertKind: 'plan_risk', planModel: 'daily_linear' }).expect(200)
   })
 
   it('counts recovered then recurring shortages separately, including two within one week', async () => {
@@ -68,7 +68,7 @@ describe('matrix risk badge authorization and independent scope', () => {
     await pool.query(`update actual_pickups set status = 'cancelled'`)
     await pool.query(`update actual_pickups set status = 'posted', outbound_date = '2026-10-05', qty_ton = 200, box_qty = 20000 where id = 'PROJECTION-ORDER-NEXT'`)
     const upcoming = await getMatrixRiskBadges(pool, { planModel: 'daily_linear' }, '2026-09-07')
-    expect(upcoming.counts).toEqual({ missing: 1, critical: 1, risk: 1 })
+    expect(upcoming.counts).toEqual({ missing: 1, plan_risk: 0, critical: 1, risk: 1 })
     expect(upcoming.firstTargets.risk?.periodKey).toBe('2026-09-07')
     expect(upcoming.firstTargets.critical?.periodKey).toBe('2026-09-28')
   })

@@ -223,7 +223,7 @@ describe('FullMatrixPage', () => {
     expect(screen.getByRole('tooltip')).toHaveTextContent('不代表实际提货')
   })
 
-  it('keeps stockout red without inventing plan inaccuracy and ignores retired alert links', async () => {
+  it('keeps stockout red alongside yellow plan dependence and preserves weekly progress', async () => {
     window.history.replaceState(null, '', '/?matrixAlert=plan_risk')
     const response = { ...matrixResponse, rows: [{ ...matrixResponse.rows[0], cells: {
       '2026-06-01': { ...matrixResponse.rows[0].cells['2026-06-01'], planRisk: true,
@@ -233,9 +233,28 @@ describe('FullMatrixPage', () => {
     render(<FullMatrixPage data={data} />)
     const bar = await screen.findByRole('progressbar', { name: /订单落实/ })
     expect(bar.closest('td')?.querySelector('.full-matrix-cell')).toHaveClass('full-matrix-cell--missing')
-    expect(screen.queryByText('计划风险')).not.toBeInTheDocument()
+    expect(bar.closest('td')?.querySelector('.full-matrix-cell')).toHaveClass('full-matrix-cell--plan-risk')
+    expect(bar.closest('td')?.querySelector('.full-matrix-cell')).toHaveAttribute('data-matrix-alert-match', 'true')
+    expect(screen.getByRole('button', { name: '计划风险说明' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '计划风险说明' }))
+    expect(screen.getByRole('tooltip')).toHaveTextContent('不表示计划已被判定不准确')
     expect(screen.getByText('未下单 60 吨 · 60%')).toBeInTheDocument()
-    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('alertKind=plan_risk'))).toBe(false)
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('alertKind=plan_risk'))).toBe(true)
+  })
+
+  it('does not present plan dependence as confirmed when the forecast baseline is unavailable', async () => {
+    const response = { ...matrixResponse, transitSnapshotAvailable: false, rows: [{
+      ...matrixResponse.rows[0], projectionAvailable: false, cells: {
+        '2026-06-01': { ...matrixResponse.rows[0].cells['2026-06-01'], planRisk: true, projectedBalanceQtyTon: null },
+      },
+    }] }
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(response))
+    render(<FullMatrixPage data={data} />)
+    await screen.findByRole('table', { name: '全盘透视矩阵' })
+    const card = document.querySelector('.full-matrix-cell')!
+    expect(card).toHaveClass('full-matrix-cell--pending')
+    expect(card).not.toHaveClass('full-matrix-cell--plan-risk')
+    expect(card).not.toHaveTextContent('计划风险')
   })
 
   afterEach(() => {
@@ -284,7 +303,7 @@ describe('FullMatrixPage', () => {
     const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
     await user.click(screen.getByRole('button', { name: '状态说明' }))
     expect(screen.getByRole('tooltip', { name: '状态说明' })).toHaveTextContent('库存可撑 1-7 天')
-    expect(screen.getByRole('tooltip', { name: '状态说明' })).not.toHaveTextContent('计划风险')
+    expect(screen.getByRole('tooltip', { name: '状态说明' })).toHaveTextContent('计划风险')
     await user.keyboard('{Escape}')
     await user.click(within(table).getByRole('button', { name: /起酥油.*南沙仓.*期末余量/ }))
     expect(await screen.findByText(/门店补货/)).toBeInTheDocument()
@@ -1181,12 +1200,12 @@ describe('FullMatrixPage', () => {
     expect(matrixCell).not.toHaveTextContent('预警')
 
     const legend = screen.getByRole('group', { name: '颜色说明' })
-    expect(within(legend).getAllByText(/没问题|风险|高风险|断供/)).toHaveLength(4)
+    expect(within(legend).getAllByText(/没问题|风险|高风险|断供/)).toHaveLength(5)
     expect(legend).toHaveTextContent('没问题')
     expect(legend).toHaveTextContent('风险')
     expect(legend).toHaveTextContent('高风险')
     expect(legend).toHaveTextContent('断供')
-    expect(legend).not.toHaveTextContent('计划风险')
+    expect(legend).toHaveTextContent('计划风险')
     expect(legend).not.toHaveTextContent('读数')
     expect(legend).not.toHaveTextContent('订单 / 计划')
     expect(legend).not.toHaveTextContent('入仓 到货')
