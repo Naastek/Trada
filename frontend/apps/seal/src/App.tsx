@@ -25,6 +25,9 @@ import { PdfWorkspace, type PdfWorkspaceDropInput, type PdfWorkspaceDropTool } f
 import { dispatchToast } from './components/toastEvents'
 import { createConsecutiveSealLayers, createDateLayer, createNormalStampLayer, layerWidthMillimeters, synchronizeConsecutiveSealLayers, type PageSizeMillimeters, } from './layerGeometry'
 import { AssetImageSettingsDialog } from './workspaces/AssetImageSettingsDialog'
+import { prepareCaseWorkspace } from './api/client'
+
+const WORKING_PAPER_VERSION = 'Trada Seal A4 working paper v1'
 
 type ViewKey = 'workbench' | 'drafts' | 'archive' | 'assets' | 'feishu'
 type SealPermissionKey =
@@ -410,6 +413,8 @@ export default function App() {
   const [selectedLibraryAssetId, setSelectedLibraryAssetId] = useState('')
   const [selectedStampFolderId, setSelectedStampFolderId] = useState(ALL_STAMP_FOLDER_ID)
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null)
+  const [paperPreparationError, setPaperPreparationError] = useState('')
+  const [paperPreparationAttempt, setPaperPreparationAttempt] = useState(0)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
@@ -547,7 +552,10 @@ export default function App() {
   const selectedLayer = layers.find((layer) => layer.id === selectedLayerId) ?? null
   const selectedAsset = enabledAssets.find((asset) => asset.id === selectedAssetId && asset.kind === assetKind) ?? selectPreferredAsset(enabledAssets, assetKind)
   const selectedLibraryAsset = libraryAssets.find((asset) => asset.id === selectedLibraryAssetId) ?? null
-  const pdfUrl = localDraftFiles.sourcePreviewUrl || (activeCase?.sourceFileName && !localDraftFiles.sourceRemoved ? casePdfUrl(activeCase.id, activeCase.updatedAt) : '')
+  const paperReady = !activeCase?.sourceFileName || activeCase.summaryJson?.workingPaperVersion === WORKING_PAPER_VERSION
+  const pdfUrl = localDraftFiles.sourcePreviewUrl || (paperReady && activeCase?.sourceFileName && !localDraftFiles.sourceRemoved ? casePdfUrl(activeCase.id, activeCase.updatedAt) : '')
+  const paperGeometryReady = Boolean(pdfUrl) && pageSizes.length > 0
+  const canPlaceTools = paperGeometryReady || (manualCaseCreationEnabled && !hasEffectiveSourceFile)
   const documentPageCount = Math.max(1, pageSizes.length || (localDraftFiles.sourcePreviewUrl ? 1 : activeCase?.pageCount) || 1)
   const approvalProofUrl =
     localDraftFiles.approvalProofPreviewUrl ||
@@ -671,6 +679,7 @@ export default function App() {
   useEffect(() => {
     if (!bootstrap) return
     if (!manualCaseCreationEnabled && activeView === 'workbench' && activeCase) return
+    if (!manualCaseCreationEnabled && activeView === 'workbench' && bootstrap.cases.some((record) => record.id === readCaseIdFromUrl() && record.source === 'feishu' && record.status !== 'archived' && record.status !== 'closed')) return
     if (visibleNavItems.some((item) => item.view === activeView && canOpenView(item.view))) return
 
     setActiveView(visibleNavItems.find((item) => canOpenView(item.view))?.view ?? 'drafts')
@@ -694,6 +703,25 @@ export default function App() {
   }, [activeCaseId, activeCase?.layers])
 
   useEffect(() => {
+    if (activeView !== 'workbench' || !activeCase || !activeCase.sourceFileName || paperReady) return
+    let cancelled = false
+    setPaperPreparationError('')
+    void prepareCaseWorkspace(activeCase.id).then(({ case: prepared }) => {
+      if (cancelled) return
+      setBootstrap((current) => current ? { ...current,
+        cases: current.cases.map((record) => record.id === prepared.id ? prepared : record),
+      } : current)
+      setLayers(prepared.layers)
+      setLayersDirty(false)
+      setPageSizes([])
+      setSelectedLayerId(null)
+    }).catch((prepareError) => {
+      if (!cancelled) setPaperPreparationError(requestErrorMessage(prepareError, '纸张尺寸校准失败，请重新打开附件'))
+    })
+    return () => { cancelled = true }
+  }, [activeCase, activeView, paperReady, paperPreparationAttempt])
+
+  useEffect(() => {
     const batchId = activeCase?.source === 'feishu' ? activeCase.feishuBatchId : ''
     setFeishuBatch(null)
     if (!batchId) {
@@ -706,7 +734,7 @@ export default function App() {
       if (!cancelled) setError(requestErrorMessage(loadError, '飞书附件批次加载失败'))
     })
     return () => { cancelled = true }
-  }, [activeCase?.feishuBatchId, activeCase?.id, activeCase?.source])
+  }, [activeCase?.feishuBatchId, activeCase?.id, activeCase?.source, activeCase?.summaryJson?.workingPaperVersion])
 
   useEffect(() => {
     setCaseForm({ sealReason: activeCase ? caseFormText(activeCase) : '' })
@@ -949,6 +977,7 @@ export default function App() {
   }
 
   async function persistCurrentDraft(options: { requireCaseInfo?: boolean } = {}) {
+    if (!paperReady && !localDraftFiles.sourcePreviewUrl) throw new Error('纸张尺寸尚未校准，请重新打开附件')
     const input = caseInfoInputFromReason(caseForm.sealReason)
     if (options.requireCaseInfo && !input) {
       throw new Error('请先填写用印标题与事由')
@@ -1007,7 +1036,7 @@ export default function App() {
       return targetCase
     }
 
-    const response = await saveLayers(targetCase.id, layers)
+    const response = await saveLayers(targetCase.id, layers, targetCase.layersRevision ?? 0)
     pendingCreatedCaseRef.current = null
     setHasPendingCreatedCase(false)
     replaceCase(response.case)
@@ -1102,7 +1131,11 @@ export default function App() {
           sourceRemoved: false,
         }
       })
+      setLayers([])
+      setLayersDirty(true)
+      setSelectedLayerId(null)
       setPageSizes([])
+      if (layers.length > 0) dispatchToast('已更换合同，请重新放置印章。', 'info')
     } catch (uploadError) {
       setError(requestErrorMessage(uploadError, '合同预览生成失败'))
     } finally {
@@ -1726,7 +1759,7 @@ export default function App() {
     placement: SealLayer['placement'] = 'normal',
     placementTarget?: { pageIndex: number; xRatio: number; yRatio: number },
   ) {
-    if (!asset) return
+    if (!asset || !canPlaceTools) return
     const pageIndex = placementTarget?.pageIndex ?? (
       placement === 'final-page'
         ? Math.max(0, documentPageCount - 1)
@@ -1767,7 +1800,7 @@ export default function App() {
 
   function addConsecutiveLayerGroup(approvedAsset?: SealAssetVersion) {
     const stampAsset = approvedAsset ?? (selectedAsset?.kind === 'stamp' ? selectedAsset : selectPreferredAsset(enabledAssets, 'stamp'))
-    if (!stampAsset || !pdfUrl) return
+    if (!stampAsset || !canPlaceTools) return
     const next = createConsecutiveSealLayers({
       assetId: stampAsset.assetId,
       assetVersionId: stampAsset.id,
@@ -1788,6 +1821,7 @@ export default function App() {
   }
 
   function addDate() {
+    if (!canPlaceTools) return
     const pageIndex = Math.max(0, documentPageCount - 1)
     const layer = createDateLayer({ pageIndex, text: todayText() })
     setLayers((current) => [...current, layer])
@@ -1796,6 +1830,7 @@ export default function App() {
   }
 
   function addDateAt(target: { pageIndex: number; xRatio: number; yRatio: number }) {
+    if (!canPlaceTools) return
     const layer = createDateLayer({ pageIndex: target.pageIndex, text: todayText() })
     const nextLayer = {
       ...layer,
@@ -2096,6 +2131,9 @@ export default function App() {
                 <div>
                   <h2>PDF 预览用印</h2>
                 </div>
+                {paperGeometryReady && pageSizes[activePreviewPageIndex] ? (
+                  <span aria-label="当前纸张尺寸" className="muted">A4 · {Math.round(pageSizes[activePreviewPageIndex].widthMm)} × {Math.round(pageSizes[activePreviewPageIndex].heightMm)}mm</span>
+                ) : null}
               </div>
               {activeCase?.source === 'feishu' ? (
                 <div className="upload-strip">
@@ -2131,7 +2169,12 @@ export default function App() {
                 ) : null}
               </div>
               ) : null}
-              <PdfWorkspace
+              {Array.isArray(activeCase?.summaryJson?.workingPaperResizedLayerIds) && activeCase.summaryJson.workingPaperResizedLayerIds.length > 0 ? (
+                <p role="status">超出 A4 的旧印章已缩小，请确认尺寸与位置。</p>
+              ) : null}
+              {!paperReady && !localDraftFiles.sourcePreviewUrl ? paperPreparationError
+                ? <ErrorState title="纸张尺寸校准失败" message={paperPreparationError} action={<Button onClick={() => setPaperPreparationAttempt((value) => value + 1)}>重试</Button>} />
+                : <LoadingState message="正在校准纸张尺寸" /> : <PdfWorkspace
                 assets={enabledAssets}
                 layers={layers}
                 pdfUrl={pdfUrl}
@@ -2147,7 +2190,7 @@ export default function App() {
                 onActivePageChange={setActivePreviewPageIndex}
                 onPageSizesChange={setPageSizes}
                 onSelectLayer={setSelectedLayerId}
-              />
+              />}
             </section>
 
             <aside aria-label="操作细节" className="workspace-side-panel panel">
@@ -2248,7 +2291,7 @@ export default function App() {
                         <div className="button-grid">
                           <Button
                             aria-label={`添加普通章 ${asset.name}`}
-                            disabled={!pdfUrl}
+                            disabled={!paperGeometryReady}
                             icon={<Stamp size={14} />}
                             onClick={() => addNormalLayer(asset)}
                           >
@@ -2256,7 +2299,7 @@ export default function App() {
                           </Button>
                           <Button
                             aria-label={`添加骑缝章 ${asset.name}`}
-                            disabled={!pdfUrl}
+                            disabled={!paperGeometryReady}
                             icon={<PanelLeft size={14} />}
                             onClick={() => addConsecutiveLayerGroup(asset)}
                           >
@@ -2273,7 +2316,7 @@ export default function App() {
                   <div className="button-grid">
                     <Button
                       draggable
-                      disabled={!selectPreferredAsset(enabledAssets, 'stamp')}
+                      disabled={!canPlaceTools || !selectPreferredAsset(enabledAssets, 'stamp')}
                       icon={<Stamp size={14} />}
                       title="拖到 PDF 或点击放置"
                       onClick={() => addNormalLayer()}
@@ -2281,12 +2324,12 @@ export default function App() {
                     >
                       普通盖章
                     </Button>
-                    <Button disabled={!selectPreferredAsset(enabledAssets, 'stamp')} icon={<PanelLeft size={14} />} onClick={() => addConsecutiveLayerGroup()}>
+                    <Button disabled={!canPlaceTools || !selectPreferredAsset(enabledAssets, 'stamp')} icon={<PanelLeft size={14} />} onClick={() => addConsecutiveLayerGroup()}>
                       骑缝章
                     </Button>
                     <Button
                       draggable
-                      disabled={!selectPreferredAsset(enabledAssets, 'signature')}
+                      disabled={!canPlaceTools || !selectPreferredAsset(enabledAssets, 'signature')}
                       icon={<PenLine size={14} />}
                       title="拖到 PDF 或点击放置"
                       onClick={addSignatureLayer}
@@ -2294,7 +2337,7 @@ export default function App() {
                     >
                       放置签名
                     </Button>
-                    <Button draggable icon={<FileText size={14} />} title="拖到 PDF 或点击放置" onClick={addDate} onDragStart={(event) => dragTool('date', event)}>
+                    <Button disabled={!canPlaceTools} draggable icon={<FileText size={14} />} title="拖到 PDF 或点击放置" onClick={addDate} onDragStart={(event) => dragTool('date', event)}>
                       日期
                     </Button>
                   </div>

@@ -30,6 +30,10 @@ describe('Feishu approval imports', () => {
     return testServers.listen(createApp(...args))
   }
 
+  function setTestLayers(caseId: string, layers: Parameters<Repository['setLayers']>[1], actor: SealActor) {
+    return repository.setLayers(caseId, layers, actor, repository.getCase(caseId)?.layersRevision)
+  }
+
   beforeEach(async () => {
     runtimeDir = await mkdtemp(join(tmpdir(), 'seal-feishu-'))
     repository = createRepository({
@@ -112,7 +116,7 @@ describe('Feishu approval imports', () => {
     }))
     expect((await repository.casePdfBytes(first.cases[0].id, operator)).toString()).toBe('%PDF-1.4 raster-preview')
 
-    expect(() => repository.setLayers(first.cases[0].id, [{
+    expect(() => setTestLayers(first.cases[0].id, [{
       id: 'wrong-stamp',
       type: 'stamp',
       pageIndex: 0,
@@ -124,7 +128,7 @@ describe('Feishu approval imports', () => {
       rotation: 0,
     }], operator)).toThrow('只能使用飞书审批流程指定的印章')
 
-    expect(() => repository.setLayers(first.cases[0].id, [{
+    expect(() => setTestLayers(first.cases[0].id, [{
       id: 'requested-stamp',
       type: 'stamp',
       placement: 'consecutive',
@@ -139,7 +143,7 @@ describe('Feishu approval imports', () => {
 
     const otherFolder = repository.createAssetFolder({ name: '乙公司' }, admin)
     repository.updateAsset(requestedStamp.id, { folderId: otherFolder.id }, admin)
-    expect(() => repository.setLayers(first.cases[0].id, [{
+    expect(() => setTestLayers(first.cases[0].id, [{
       id: 'moved-stamp', type: 'stamp', pageIndex: 0, assetVersionId: requestedStamp.id,
       xRatio: 0.5, yRatio: 0.5, widthRatio: 0.2, heightRatio: 0.2, rotation: 0,
     }], operator)).toThrow('已不在对应公司文件夹')
@@ -195,14 +199,14 @@ describe('Feishu approval imports', () => {
     repository.transferInboxCase(first.id, 'operator-2', admin)
     expect(imported.cases.map((item) => repository.getCase(item.id)?.operatorAuthUserId)).toEqual(['operator-2', 'operator-2'])
     repository.transferInboxCase(second.id, 'operator-1', otherOperator)
-    const withLayers = [repository.setLayers(second.id, [layer('s')], operator), repository.setLayers(first.id, [layer('f')], operator)]
+    const withLayers = [setTestLayers(second.id, [layer('s')], operator), setTestLayers(first.id, [layer('f')], operator)]
     const initial = repository.getFeishuBatchWorkbench(imported.batch.id, operator, 'finalize')
     expect(initial.attachments.map((item) => item.case.sourceFileName)).toEqual(['第二份.pdf', '第一份.pdf'])
     expect(() => repository.claimFeishuBatchForFinalization(imported.batch.id, operator)).toThrow('请先完成全部附件')
     repository.completeFeishuBatchItem(imported.batch.id, second.id, withLayers[0].layersRevision, operator)
     repository.completeFeishuBatchItem(imported.batch.id, first.id, withLayers[1].layersRevision, operator)
-    expect(repository.setLayers(second.id, [layer('s')], operator).layersRevision).toBe(withLayers[0].layersRevision)
-    const changed = repository.setLayers(second.id, [layer('s'), { ...layer('s2'), xRatio: 0.5 }], operator)
+    expect(setTestLayers(second.id, [layer('s')], operator).layersRevision).toBe(withLayers[0].layersRevision)
+    const changed = setTestLayers(second.id, [layer('s'), { ...layer('s2'), xRatio: 0.5 }], operator)
     expect(repository.getFeishuBatchWorkbench(imported.batch.id, operator, 'finalize').completedCount).toBe(1)
     repository.completeFeishuBatchItem(imported.batch.id, second.id, changed.layersRevision, operator)
     const failedClaim = repository.claimFeishuBatchForFinalization(imported.batch.id, operator)
@@ -267,7 +271,7 @@ describe('Feishu approval imports', () => {
       attachments: [{ buffer: pdfBytes, originalName: '敏感合同.pdf', mimeType: 'application/pdf' }],
       pdfConverter: async (buffer: Buffer) => buffer, previewPdfRenderer: async () => Buffer.from('%PDF-1.4 preview'),
     })
-    const record = repository.setLayers(imported.cases[0].id, [{ id: 'recovery-layer', type: 'stamp', pageIndex: 0, assetVersionId: stamp.id, xRatio: 0.4, yRatio: 0.4, widthRatio: 0.2, heightRatio: 0.2, rotation: 0 }], operator)
+    const record = setTestLayers(imported.cases[0].id, [{ id: 'recovery-layer', type: 'stamp', pageIndex: 0, assetVersionId: stamp.id, xRatio: 0.4, yRatio: 0.4, widthRatio: 0.2, heightRatio: 0.2, rotation: 0 }], operator)
     repository.completeFeishuBatchItem(imported.batch.id, record.id, record.layersRevision, operator)
     const claimed = repository.claimFeishuBatchForFinalization(imported.batch.id, operator)
     const pendingDirectory = repository.storagePath('archive', '.pending', imported.batch.id, claimed.attemptId)
@@ -604,7 +608,7 @@ describe('Feishu approval imports', () => {
     ]))
 
     const archivedId = imported.cases[1].id
-    repository.setLayers(archivedId, [{
+    setTestLayers(archivedId, [{
       id: 'stamp-layer', type: 'stamp', pageIndex: 0, assetVersionId: requestedStamp.id,
       xRatio: 0.5, yRatio: 0.5, widthRatio: 0.2, heightRatio: 0.2, rotation: 0,
     }], operator)
@@ -709,7 +713,7 @@ describe('Feishu approval imports', () => {
       pdfConverter: async (buffer) => buffer,
       previewPdfRenderer: async () => Buffer.from('%PDF-1.4 raster-preview'),
     })
-    const record = repository.setLayers(imported.cases[0].id, [{
+    const record = setTestLayers(imported.cases[0].id, [{
       id: 'finalizing-close-layer', type: 'stamp', pageIndex: 0, assetVersionId: requestedStamp.id,
       xRatio: 0.4, yRatio: 0.4, widthRatio: 0.2, heightRatio: 0.2, rotation: 0,
     }], operator)

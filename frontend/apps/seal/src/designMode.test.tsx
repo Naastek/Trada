@@ -1,9 +1,18 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { useEffect } from 'react'
 
 vi.mock('./components/PdfWorkspace', () => ({
-  PdfWorkspace: () => <div aria-label="PDF 用印预览" />,
+  PdfWorkspace: (props: { pdfUrl: string; onPageSizesChange: (sizes: Array<{ widthMm: number; heightMm: number }>) => void }) => {
+    const { pdfUrl, onPageSizesChange } = props
+    useEffect(() => {
+      let cancelled = false
+      if (pdfUrl) void Promise.resolve().then(() => { if (!cancelled) onPageSizesChange([{ widthMm: 210, heightMm: 297 }]) })
+      return () => { cancelled = true }
+    }, [pdfUrl, onPageSizesChange])
+    return <div aria-label="PDF 用印预览" />
+  },
 }))
 
 import App from './App'

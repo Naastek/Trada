@@ -8,6 +8,7 @@ import { PDFDocument } from 'pdf-lib'
 import sharp from 'sharp'
 
 import { HttpError } from './httpError.js'
+import { normalizeA4WorkingPaper } from './workingPaper.js'
 
 const execFileAsync = promisify(execFile)
 const WORD_EXTENSIONS = new Set(['.doc', '.docx'])
@@ -109,11 +110,11 @@ async function imageToPdf(input: Buffer, fileName: string): Promise<Buffer> {
 export function createPdfConverter(libreOfficeBin = process.env.LIBREOFFICE_BIN?.trim() || 'soffice'): PdfConverter {
   return async (input, fileName, mimeType = '') => {
     if (isImageFile(fileName, mimeType)) {
-      return imageToPdf(input, fileName)
+      return (await normalizeA4WorkingPaper(await imageToPdf(input, fileName))).bytes
     }
 
     if (isPdfFile(fileName, mimeType)) {
-      return input
+      return (await normalizeA4WorkingPaper(input)).bytes
     }
 
     if (!isWordFile(fileName)) {
@@ -133,7 +134,7 @@ export function createPdfConverter(libreOfficeBin = process.env.LIBREOFFICE_BIN?
       )
       const convertedPath = join(tempDir, `${safeName.slice(0, -extname(safeName).length)}.pdf`)
 
-      return await readFile(convertedPath)
+      return (await normalizeA4WorkingPaper(await readFile(convertedPath))).bytes
     } catch (error) {
       const code = error instanceof Error && 'code' in error ? String((error as NodeJS.ErrnoException).code) : ''
       if (code === 'ENOENT') {

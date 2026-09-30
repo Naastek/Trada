@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useEffect } from 'react'
 import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -15,7 +16,16 @@ vi.mock('./components/PdfWorkspace', () => ({
     pdfUrl: string
     selectedLayer?: { id: string } | null
     selectedLayerWidth?: number
-  }) => props.pdfUrl || props.layers.length > 0 ? (
+  }) => {
+    const { pdfUrl, onPageSizesChange } = props
+    useEffect(() => {
+      let cancelled = false
+      if (pdfUrl) void Promise.resolve().then(() => {
+        if (!cancelled) onPageSizesChange([{ widthMm: 210, heightMm: 297 }, { widthMm: 210, heightMm: 297 }])
+      })
+      return () => { cancelled = true }
+    }, [pdfUrl, onPageSizesChange])
+    return props.pdfUrl || props.layers.length > 0 ? (
     <div aria-label="PDF 用印预览">
       <span aria-label="图层数量">{props.layers.length}</span>
       <span aria-label="图层旋转角度">{props.layers.map((layer) => layer.rotation).join(',')}</span>
@@ -44,7 +54,7 @@ vi.mock('./components/PdfWorkspace', () => ({
     <div aria-label="PDF 用印预览">
       <strong>上传合同后开始预览</strong>
     </div>
-  ),
+  )},
 }))
 
 vi.mock('@trada/ui/authScreens', async () => {
@@ -178,7 +188,16 @@ const bootstrap: BootstrapPayload = {
 }
 
 function jsonResponse(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), {
+  // Most existing fixtures describe current prepared working documents. A
+  // legacy-paper test explicitly sets workingPaperVersion to another value.
+  const fixtureBody = JSON.parse(JSON.stringify(body), (_key, value) => {
+    if (value && typeof value === 'object' && 'sourceFileName' in value && value.sourceFileName
+      && !value.summaryJson?.workingPaperVersion) {
+      return { ...value, summaryJson: { ...value.summaryJson, workingPaperVersion: 'Trada Seal A4 working paper v1' } }
+    }
+    return value
+  })
+  return new Response(JSON.stringify(fixtureBody), {
     headers: { 'content-type': 'application/json' },
     status,
   })
@@ -213,6 +232,77 @@ describe('Seal workspace', () => {
     toastEventCleanups.splice(0).forEach((cleanup) => cleanup())
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+  })
+
+  it('waits for A4 preparation before rendering legacy layers and saves the returned revision', async () => {
+    const legacy = { ...bootstrap.cases[0], sourceFileName: 'scanner.pdf', source: 'feishu', status: 'ready',
+      allowedStampAssetIds: ['asset-stamp'], companyFolderId: 'folder-wanhui', feishuBatchId: '',
+      summaryJson: { workingPaperVersion: 'legacy' }, layersRevision: 2 }
+    const prepared = { ...legacy, summaryJson: { workingPaperVersion: 'Trada Seal A4 working paper v1' }, layersRevision: 3,
+      layers: legacy.layers.map((layer) => ({ ...layer, widthRatio: 40 / 210, heightRatio: 40 / 297 })) }
+    let finishPreparation: ((response: Response) => void) | undefined
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.endsWith('/workspace')) return new Promise<Response>((resolveResponse) => { finishPreparation = resolveResponse })
+      if (path.endsWith('/layers')) return jsonResponse({ case: { ...prepared, layers: JSON.parse(String(init?.body)).layers, layersRevision: 4 } })
+      if (path.endsWith('/finalize')) return jsonResponse({ case: { ...prepared, status: 'archived', archivedPdfPath: 'archive.pdf' } })
+      return jsonResponse({ ...bootstrap, manualCaseCreationEnabled: false, cases: [legacy] })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: `开始用印 ${legacy.title}` }))
+    await screen.findByText('正在校准纸张尺寸')
+    expect(screen.queryByLabelText('PDF 用印预览')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '添加普通章 合同专用章' })).toBeDisabled()
+    await act(async () => { finishPreparation!(jsonResponse({ case: prepared })) })
+    await waitFor(() => expect(screen.getByRole('button', { name: '添加普通章 合同专用章' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: '选择第一个图层' }))
+    expect(screen.getByLabelText('选中图层宽度')).toHaveTextContent('40mm')
+    fireEvent.click(screen.getByRole('button', { name: '添加普通章 合同专用章' }))
+    fireEvent.click(screen.getByRole('button', { name: /正式提交并归档/ }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([input, init]) => String(input).endsWith('/layers')
+      && JSON.parse(String(init?.body)).expectedLayersRevision === 3)).toBe(true))
+  })
+
+  it('reopens the Feishu case from its URL before applying the inbox fallback', async () => {
+    const record = { ...bootstrap.cases[0], sourceFileName: 'contract.pdf', source: 'feishu', status: 'ready', allowedStampAssetIds: ['asset-stamp'], feishuBatchId: '' }
+    window.history.replaceState(null, '', `/trada/seal/?view=workbench&case=${record.id}&source=bookmark`)
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ ...bootstrap, manualCaseCreationEnabled: false, cases: [record] })))
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: '报告两页预览' }))
+    await waitFor(() => expect(screen.getByLabelText('当前纸张尺寸')).toHaveTextContent('A4 · 210 × 297mm'))
+    expect(screen.getByRole('heading', { name: '工作台' })).toBeInTheDocument()
+    expect(window.location.search).toContain('view=workbench')
+    expect(window.location.search).toContain(`case=${record.id}`)
+    expect(window.location.search).toContain('source=bookmark')
+  })
+
+  it('clears old placements when replacing a contract and saves with the upload revision', async () => {
+    const toastEvents = collectToastEvents()
+    const old = { ...bootstrap.cases[0], sourceFileName: 'portrait.pdf', layersRevision: 4 }
+    const replaced = { ...old, sourceFileName: 'landscape.pdf', pageCount: 1, layers: [], layersRevision: 5 }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.endsWith('/pdf-preview')) return new Response('%PDF-preview', { headers: { 'content-type': 'application/pdf' } })
+      if (path.endsWith('/source-file')) return jsonResponse({ case: replaced })
+      if (path.endsWith('/layers')) return jsonResponse({ case: { ...replaced, layers: JSON.parse(String(init?.body)).layers, layersRevision: 6 } })
+      return jsonResponse({ ...bootstrap, cases: [old] })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    vi.stubGlobal('URL', { ...URL, createObjectURL: vi.fn(() => 'blob:replacement'), revokeObjectURL: vi.fn() })
+    render(<App />)
+    await openDraft()
+    expect(screen.getByRole('button', { name: '选择第一个图层' })).toBeInTheDocument()
+    fireEvent.drop(screen.getByRole('button', { name: '合同文件上传区' }), {
+      dataTransfer: { files: [new File(['pdf'], 'landscape.pdf', { type: 'application/pdf' })] },
+    })
+    await waitFor(() => expect(screen.queryByRole('button', { name: '选择第一个图层' })).not.toBeInTheDocument())
+    expect(toastEvents.some((event) => event.message === '已更换合同，请重新放置印章。')).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: '草稿箱' }))
+    fireEvent.click(await screen.findByRole('button', { name: '保存并离开' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([input, init]) => String(input).endsWith('/layers')
+      && JSON.parse(String(init?.body)).expectedLayersRevision === 5
+      && JSON.parse(String(init?.body)).layers.length === 0)).toBe(true))
   })
 
   it('renders archive download text links through shared controls', () => {
@@ -1572,7 +1662,7 @@ describe('Seal workspace', () => {
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
         '/trada/seal/api/cases/case-1/layers',
-        expect.objectContaining({ method: 'PUT', body: JSON.stringify({ layers: bootstrap.cases[0].layers }) }),
+        expect.objectContaining({ method: 'PUT', body: JSON.stringify({ layers: bootstrap.cases[0].layers, expectedLayersRevision: 0 }) }),
       ),
     )
     expect(await screen.findByRole('heading', { name: '草稿箱' })).toBeInTheDocument()
@@ -1735,7 +1825,7 @@ describe('Seal workspace', () => {
     )
     expect(fetchMock).toHaveBeenCalledWith(
       '/trada/seal/api/cases/case-1/layers',
-      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ layers: [] }) }),
+      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ layers: [], expectedLayersRevision: 0 }) }),
     )
   })
 

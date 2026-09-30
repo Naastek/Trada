@@ -139,6 +139,7 @@ const draftCase: SealCaseRecord = {
   feishuBatchId: '',
   allowedStampAssetIds: [],
   layersRevision: 0,
+  summaryJson: { workingPaperVersion: 'Trada Seal A4 working paper v1' },
 }
 
 const archivedCase: SealCaseRecord = {

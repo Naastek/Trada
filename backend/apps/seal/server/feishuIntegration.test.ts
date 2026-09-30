@@ -419,7 +419,7 @@ describe('Feishu approval importer', () => {
     const mixed = await importer.importInstance(importer.connection('guanghui'), 'mixed')
     expect(mixed.cases[0]).toEqual(expect.objectContaining({
       sealReason: '原始飞书事由', allowedStampAssetIds: [guanghuiStamp.assetId],
-      summaryJson: { offlineStampOptionIds: ['finance'] },
+      summaryJson: { offlineStampOptionIds: ['finance'], workingPaperVersion: 'Trada Seal A4 working paper v1' },
     }))
     const mixedId = await importer.importInstance(importer.connection('guanghui'), 'mixed-id')
     expect(mixedId.cases[0]).toEqual(expect.objectContaining({ allowedStampAssetIds: [guanghuiStamp.assetId] }))

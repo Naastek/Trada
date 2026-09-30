@@ -162,6 +162,7 @@ describe('Seal API', () => {
     await agent
       .put(`/api/cases/${created.body.case.id}/layers`)
       .send({
+        expectedLayersRevision: repository.getCase(created.body.case.id)?.layersRevision,
         layers: [
           {
             id: 'layer-stamp',
@@ -303,7 +304,7 @@ describe('Seal API', () => {
         if (object.dict.get(PDFName.of('Subtype'))?.toString() !== '/Image') return []
         return [Number(object.dict.get(PDFName.of('Width'))?.toString())]
       })
-      expect(imageWidths).toContain(200)
+      expect(imageWidths).toContain(1654)
 
       await request(app).get(`/api/cases/${caseId}/pdf`).expect(200)
       expect(previewPdfRenderer).toHaveBeenCalledTimes(1)
@@ -343,7 +344,7 @@ describe('Seal API', () => {
           .expect(400, { message: '图层版本无效' })
       }
       for (const record of imported.cases) {
-        const updated = repository.setLayers(record.id, [{ id: `stamp-${record.id}`, type: 'stamp', pageIndex: 0, assetVersionId: stamp.id, xRatio: 0.4, yRatio: 0.4, widthRatio: 0.2, heightRatio: 0.2, rotation: 0 }], actor)
+        const updated = repository.setLayers(record.id, [{ id: `stamp-${record.id}`, type: 'stamp', pageIndex: 0, assetVersionId: stamp.id, xRatio: 0.4, yRatio: 0.4, widthRatio: 0.2, heightRatio: 0.2, rotation: 0 }], actor, repository.getCase(record.id)?.layersRevision)
         await request(app).put(`/api/feishu/batches/${imported.batch.id}/items/${record.id}/completion`).send({ expectedLayersRevision: updated.layersRevision }).expect(200)
       }
       const finalized = await request(app).post(`/api/feishu/batches/${imported.batch.id}/finalize`).expect(200)
@@ -609,6 +610,7 @@ describe('Seal API', () => {
     await agent
       .put(`/api/cases/${created.body.case.id}/layers`)
       .send({
+        expectedLayersRevision: repository.getCase(created.body.case.id)?.layersRevision,
         layers: [
           {
             id: 'layer-date',
@@ -718,8 +720,8 @@ describe('Seal API', () => {
       .expect(200)
 
     expect(uploaded.body.case).toEqual(expect.objectContaining({ sourceFileName: '扫描合同.png', pageCount: 1 }))
-    await expect(access(join(runtimeDir, 'files', 'source', `${created.body.case.id}-扫描合同.png`))).resolves.toBeUndefined()
-    await expect(access(join(runtimeDir, 'files', 'normalized', `${created.body.case.id}.pdf`))).resolves.toBeUndefined()
+    await expect(access(repository.getCase(created.body.case.id)!.sourceFilePath)).resolves.toBeUndefined()
+    await expect(access(repository.getCase(created.body.case.id)!.normalizedPdfPath)).resolves.toBeUndefined()
   })
 
   it('updates draft case title and reason before archive', async () => {
@@ -788,6 +790,7 @@ describe('Seal API', () => {
     await agent
       .put(`/api/cases/${caseId}/layers`)
       .send({
+        expectedLayersRevision: repository.getCase(caseId)?.layersRevision,
         layers: [
           {
             id: 'layer-date',
@@ -909,6 +912,7 @@ describe('Seal API', () => {
     await other
       .put(`/api/cases/${caseId}/layers`)
       .send({
+        expectedLayersRevision: repository.getCase(caseId)?.layersRevision,
         layers: [
           {
             id: 'other-layer',
@@ -937,6 +941,7 @@ describe('Seal API', () => {
     await owner
       .put(`/api/cases/${caseId}/layers`)
       .send({
+        expectedLayersRevision: repository.getCase(caseId)?.layersRevision,
         layers: [
           {
             id: 'owner-layer',
@@ -1047,6 +1052,7 @@ describe('Seal API', () => {
     await owner
       .put(`/api/cases/${archived.body.case.id}/layers`)
       .send({
+        expectedLayersRevision: repository.getCase(archived.body.case.id)?.layersRevision,
         layers: [{
           id: 'archive-date',
           type: 'date',
@@ -1146,6 +1152,7 @@ describe('Seal API', () => {
     await owner
       .put(`/api/cases/${caseId}/layers`)
       .send({
+        expectedLayersRevision: repository.getCase(caseId)?.layersRevision,
         layers: [
           {
             id: 'missing-layer',
@@ -1166,6 +1173,7 @@ describe('Seal API', () => {
     await owner
       .put(`/api/cases/${caseId}/layers`)
       .send({
+        expectedLayersRevision: repository.getCase(caseId)?.layersRevision,
         layers: [
           {
             id: 'other-signature-layer',
@@ -1186,6 +1194,7 @@ describe('Seal API', () => {
     await owner
       .put(`/api/cases/${caseId}/layers`)
       .send({
+        expectedLayersRevision: repository.getCase(caseId)?.layersRevision,
         layers: [
           {
             id: 'mismatched-layer',
@@ -1207,6 +1216,7 @@ describe('Seal API', () => {
     await owner
       .put(`/api/cases/${caseId}/layers`)
       .send({
+        expectedLayersRevision: repository.getCase(caseId)?.layersRevision,
         layers: [
           {
             id: 'owner-layer',

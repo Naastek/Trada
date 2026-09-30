@@ -102,6 +102,7 @@ describe('Seal case deletion', () => {
     await agent
       .put(`/api/cases/${archivedId}/layers`)
       .send({
+        expectedLayersRevision: repository.getCase(archivedId)?.layersRevision,
         layers: [
           {
             id: 'layer-date',

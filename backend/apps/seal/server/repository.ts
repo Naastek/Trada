@@ -5,6 +5,8 @@ import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { SealAssetFolder, ProvisionPlatformUserProfileInput, SealAssetKind, SealAssetVersion, SealAuditLog, SealCaseInput, SealCaseRecord, FeishuBatchFinalizeFile, FeishuBatchWorkbench, SealLayer, SealProfile } from '../shared/types.js'
 import { readPdfPageCount } from './sealPdf.js'
+import { isA4WorkingPaper, normalizeA4WorkingPaper } from './workingPaper.js'
+import type { PreviewPdfRenderer } from './previewPdf.js'
 import { SEAL_PERMISSION_CATALOG, type SealPermissionKey, type SealPermissionOverride, type SealRole } from './permissions.js'
 import { SealRuntimeRepository, normalizeAssetImage, ASSET_IMAGE_MAX_SIDE_PX } from './repositoryRuntime.js'
 export { normalizeAssetImage, ASSET_IMAGE_MAX_SIDE_PX }
@@ -32,10 +34,11 @@ export interface Repository {
   requireCaseForActor(caseId: string, actor: SealActor, action: SealCaseAction): SealCaseRecord
   setApprovalProof(caseId: string, file: StoredFileInput, actor: SealActor): SealCaseRecord
   clearApprovalProof(caseId: string, actor: SealActor): SealCaseRecord
-  setSourceFile(caseId: string, file: StoredFileInput, normalizedPdfPath: string, pageCount: number, actor: SealActor): SealCaseRecord
+  setSourceFile(caseId: string, file: StoredFileInput, normalizedPdfPath: string, pageCount: number, actor: SealActor, preparedWorkingPaper?: boolean, expectedLayersRevision?: number, expectedNormalizedPdfPath?: string): SealCaseRecord
   clearSourceFile(caseId: string, actor: SealActor): SealCaseRecord
-  setLayers(caseId: string, layers: SealLayer[], actor: SealActor): SealCaseRecord
-  finalizeCase(caseId: string, archivedPdfPath: string, actor: SealActor): SealCaseRecord
+  prepareA4WorkingPaper(caseId: string, actor: SealActor, previewRenderer?: PreviewPdfRenderer): Promise<SealCaseRecord>
+  setLayers(caseId: string, layers: SealLayer[], actor: SealActor, expectedLayersRevision?: number): SealCaseRecord
+  finalizeCase(caseId: string, archivedPdfPath: string, actor: SealActor, expectedLayersRevision?: number, expectedNormalizedPdfPath?: string): SealCaseRecord
   getFeishuBatchWorkbench(batchId: string, actor: SealActor, action?: SealCaseAction): FeishuBatchWorkbench
   completeFeishuBatchItem(batchId: string, caseId: string, expectedLayersRevision: number, actor: SealActor): FeishuBatchWorkbench
   claimFeishuBatchForFinalization(batchId: string, actor: SealActor): { attemptId: string; cases: Array<{ record: SealCaseRecord; attachmentIndex: number }> }
@@ -485,6 +488,7 @@ export function createRepository(options: CreateRepositoryOptions): Repository {
     setSourceFile: runtime.setSourceFile.bind(runtime),
     clearSourceFile: runtime.clearSourceFile.bind(runtime),
     setLayers: runtime.setLayers.bind(runtime),
+    prepareA4WorkingPaper: runtime.prepareA4WorkingPaper.bind(runtime),
     finalizeCase: runtime.finalizeCase.bind(runtime),
     getFeishuBatchWorkbench: runtime.getFeishuBatchWorkbench.bind(runtime),
     completeFeishuBatchItem: runtime.completeFeishuBatchItem.bind(runtime),
@@ -520,10 +524,11 @@ export async function saveNormalizedPdf({
   caseId: string
   pdfBytes: Buffer
 }): Promise<{ pageCount: number; path: string }> {
-  const pageCount = await readPdfPageCount(pdfBytes)
+  const workingBytes = await isA4WorkingPaper(pdfBytes) ? pdfBytes : (await normalizeA4WorkingPaper(pdfBytes)).bytes
+  const pageCount = await readPdfPageCount(workingBytes)
   const path = repository.storagePath('normalized', `.pending-${caseId}-${randomUUID()}.pdf`)
   await mkdir(dirname(path), { recursive: true })
-  await writeFile(path, pdfBytes)
+  await writeFile(path, workingBytes)
 
   return { pageCount, path }
 }

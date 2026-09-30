@@ -104,6 +104,7 @@ const bootstrap: BootstrapPayload = {
       operatorDisplayName: 'Junyu',
       approvalProofFileName: '',
       sourceFileName: 'contract.pdf',
+      summaryJson: { workingPaperVersion: 'Trada Seal A4 working paper v1' },
       archivedPdfPath: '',
       pageCount: 2,
       layers: [],

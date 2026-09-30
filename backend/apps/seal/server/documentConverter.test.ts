@@ -3,8 +3,17 @@ import sharp from 'sharp'
 import { describe, expect, it } from 'vitest'
 
 import { createPdfConverter, isImageFile } from './documentConverter.js'
+import { isA4WorkingPaper } from './workingPaper.js'
 
 describe('Seal document converter', () => {
+  it('normalizes oversized scan PDFs to A4 before preview and stores the original buffer unchanged', async () => {
+    const source = await PDFDocument.create()
+    source.addPage([2092, 3358])
+    const original = Buffer.from(await source.save()), before = Buffer.from(original)
+    const result = await createPdfConverter()(original, 'scan.pdf')
+    expect(await isA4WorkingPaper(result)).toBe(true)
+    expect(original).toEqual(before)
+  })
   it.each([
     { fileName: 'scan.png', mimeType: 'image/png', format: 'png' as const },
     { fileName: 'scan.jpg', mimeType: 'image/jpeg', format: 'jpeg' as const },

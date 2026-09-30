@@ -18,6 +18,7 @@ import type { PassAuthSealUser } from './passauthUsers.js'
 import { saveNormalizedPdf, type PermissionAuditActor, type Repository, type SealActor } from './repository.js'
 import { renderSealedPdf } from './sealPdf.js'
 import { assertSealLayerGeometry } from './pdfPageGeometry.js'
+import { isA4WorkingPaper, WORKING_PAPER_VERSION } from './workingPaper.js'
 import type {
   FeishuApprovalFieldMapping,
   FeishuBatchFinalizeResponse,
@@ -332,7 +333,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   async function refreshFeishuPreview(record: SealCaseRecord) {
     if (!options.previewPdfRenderer || record.source !== 'feishu' || !record.normalizedPdfPath || !record.previewPdfPath) return null
-    const inFlight = previewRefreshes.get(record.id)
+    const refreshKey = JSON.stringify([record.id, record.normalizedPdfPath, record.previewPdfPath])
+    const inFlight = previewRefreshes.get(refreshKey)
     if (inFlight) return inFlight
 
     const refresh = (async () => {
@@ -356,9 +358,9 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         return currentPreview
       }
     })().finally(() => {
-      previewRefreshes.delete(record.id)
+      previewRefreshes.delete(refreshKey)
     })
-    previewRefreshes.set(record.id, refresh)
+    previewRefreshes.set(refreshKey, refresh)
     return refresh
   }
 
@@ -777,7 +779,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       })
       pendingNormalizedPath = path
 
-      response.json({ case: repository.setSourceFile(caseId, file, path, pageCount, actor) })
+      response.json({ case: repository.setSourceFile(caseId, file, path, pageCount, actor, true, record.layersRevision, record.normalizedPdfPath) })
       pendingNormalizedPath = ''
     } catch (error) {
       if (pendingNormalizedPath) {
@@ -809,13 +811,26 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     }
   })
 
+  app.post('/api/cases/:id/workspace', async (request, response, next) => {
+    try {
+      const actor = actorWithPermission(request, repository, 'case.layers.manage')
+      const record = repository.requireCaseForActor(stringParam(request, 'id'), actor, 'edit')
+      if (options.allowManualCases === false && record.source !== 'feishu') throw new HttpError(409, '只能从收件箱开始待办用印任务')
+      response.json({ case: await repository.prepareA4WorkingPaper(record.id, actor, options.previewPdfRenderer) })
+    } catch (error) {
+      next(error)
+    }
+  })
+
   app.put('/api/cases/:id/layers', (request, response) => {
     const actor = actorWithPermission(request, repository, 'case.layers.manage')
     const record = repository.requireCaseForActor(stringParam(request, 'id'), actor, 'edit')
     if (options.allowManualCases === false && (record.source !== 'feishu' || record.status === 'archived')) {
       throw new HttpError(409, '只能从收件箱开始待办用印任务')
     }
-    response.json({ case: repository.setLayers(stringParam(request, 'id'), layersFromPayload(request.body), actor) })
+    const revision = request.body?.expectedLayersRevision
+    if (revision !== undefined && (!Number.isInteger(revision) || revision < 0)) throw new HttpError(400, '图层版本无效')
+    response.json({ case: repository.setLayers(stringParam(request, 'id'), layersFromPayload(request.body), actor, revision) })
   })
 
   app.get('/api/feishu/batches/:batchId', (request, response) => {
@@ -859,6 +874,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       for (const item of claimed.cases) {
         if (item.record.status === 'archived') continue
         const pdfBytes = await readFile(item.record.normalizedPdfPath)
+        if (!await isA4WorkingPaper(pdfBytes)) throw new HttpError(409, '请重新打开工作台，完成 A4 工作文档准备后再归档')
         const validatedLayers = repository.requireLayerAssetsForActor(item.record.layers, actor, item.record.id)
         const sealed = await pdfRenderer({ pdfBytes, layers: validatedLayers.layers, assetVersions: validatedLayers.assetVersions, coordinateBox: 'media' })
         const path = join(pendingDirectory, `${item.record.id}.pdf`)
@@ -899,11 +915,13 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       if (!record.normalizedPdfPath) {
         throw new HttpError(400, '请先上传合同文件')
       }
+      if (record.summaryJson.workingPaperVersion !== WORKING_PAPER_VERSION) throw new HttpError(409, '请重新打开工作台，完成 A4 工作文档准备后再归档')
       if (record.layers.length === 0) {
         throw new HttpError(400, '请先放置至少一个印章、签名或日期')
       }
 
       const pdfBytes = await readFile(record.normalizedPdfPath)
+      if (!await isA4WorkingPaper(pdfBytes)) throw new HttpError(409, '请重新打开工作台，完成 A4 工作文档准备后再归档')
       const validatedLayers = repository.requireLayerAssetsForActor(record.layers, actor, record.id)
       const sealed = await pdfRenderer({
         pdfBytes,
@@ -911,11 +929,15 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         assetVersions: validatedLayers.assetVersions,
         coordinateBox: record.source === 'feishu' ? 'media' : 'crop',
       })
-      const archivedPath = repository.storagePath('archive', `${record.id}.pdf`)
-
-      await mkdir(dirname(archivedPath), { recursive: true })
-      await writeFile(archivedPath, sealed)
-      response.json({ case: repository.finalizeCase(record.id, archivedPath, actor) })
+      const archivedPath = repository.storagePath('archive', `${record.id}-${randomUUID()}.pdf`)
+      try {
+        await mkdir(dirname(archivedPath), { recursive: true })
+        await writeFile(archivedPath, sealed, { flag: 'wx' })
+        response.json({ case: repository.finalizeCase(record.id, archivedPath, actor, record.layersRevision, record.normalizedPdfPath) })
+      } catch (error) {
+        await rm(archivedPath, { force: true })
+        throw error
+      }
     } catch (error) {
       next(error)
     }

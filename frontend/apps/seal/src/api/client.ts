@@ -357,10 +357,14 @@ export function deleteCaseFile(caseId: string, endpoint: 'approval-proof' | 'sou
   })
 }
 
-export function saveLayers(caseId: string, layers: SealLayer[]) {
+export function prepareCaseWorkspace(caseId: string) {
+  return requestJson<{ case: SealCaseRecord }>(`/api/cases/${encodeURIComponent(caseId)}/workspace`, { method: 'POST' })
+}
+
+export function saveLayers(caseId: string, layers: SealLayer[], expectedLayersRevision: number) {
   return requestJson<{ case: SealCaseRecord }>(`/api/cases/${caseId}/layers`, {
     method: 'PUT',
-    body: JSON.stringify({ layers }),
+    body: JSON.stringify({ layers, expectedLayersRevision }),
   })
 }
 

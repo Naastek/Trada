@@ -1,11 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import sharp from 'sharp'
 import type { SealAssetFolder, ProvisionPlatformUserProfileInput, SealAssetKind, SealAssetVersion, SealAuditLog, SealCaseInput, SealCaseRecord, FeishuBatchFinalizeFile, FeishuBatchWorkbench, SealLayer, SealProfile } from '../shared/types.js'
 import { HttpError } from './httpError.js'
+import { isA4WorkingPaper, normalizeA4WorkingPaper, layersOnA4Paper, WORKING_PAPER_VERSION } from './workingPaper.js'
+import type { PreviewPdfRenderer } from './previewPdf.js'
 import { SEAL_PERMISSION_CATALOG, SEAL_ROLE_CATALOG, effectivePermissionsForRole, normalizePermissionOverrides, permissionLabel, roleFromDatabase, type SealPermissionKey, type SealPermissionOverride, type SealRole } from './permissions.js'
 import type { Repository, SealActor, PermissionAuditActor, GetPermissionStateInput, SetSealRoleInput, SetProfileStatusInput, SetPermissionOverridesInput, SealPermissionState, SealCaseAction, LayerAssetValidationResult, StoredFileInput, CreateAssetInput, CreateAssetFolderInput, UpdateAssetFolderInput, UpdateAssetInput, AssetImageCropInput, UpdateAssetImageSettingsInput, DeleteAssetResult } from './repository.js'
 
@@ -248,6 +250,12 @@ function assertDraft(record: SealCaseRecord) {
   }
 }
 
+function assertWorkingPaperPrepared(record: SealCaseRecord) {
+  if (record.summaryJson.workingPaperVersion !== WORKING_PAPER_VERSION) {
+    throw new HttpError(409, '请重新打开工作台，完成 A4 工作文档准备后再继续')
+  }
+}
+
 function assertManualCase(record: SealCaseRecord) {
   if (record.source === 'feishu') {
     throw new HttpError(409, '飞书审批导入的用印任务不能修改申请信息或附件')
@@ -468,6 +476,7 @@ function indexCase(db: DatabaseSync, record: SealCaseRecord) {
 
 
 export class SealRuntimeRepository implements Repository {
+private readonly workingPaperPreparations = new Map<string, Promise<SealCaseRecord>>()
 getPermissionState(authUserId: string, input?: GetPermissionStateInput): SealPermissionState {
   return this.permissionState(authUserId, input)
 }
@@ -1000,6 +1009,7 @@ assertBatchFinalizable(records: ReturnType<typeof this.requireBatchRecords>, act
     for (const { row, record } of records) {
       if (record.status === 'archived') continue
       assertDraft(record)
+      assertWorkingPaperPrepared(record)
       if (row.completion_status !== 'completed' || row.completed_layers_revision !== record.layersRevision) {
         throw new HttpError(409, '请先完成全部附件后再批量归档')
       }
@@ -1533,58 +1543,58 @@ clearApprovalProof(caseId: string, actor: SealActor): SealCaseRecord {
       return updated
     }
 
-setSourceFile(caseId: string, file: StoredFileInput, normalizedPdfPath: string, pageCount: number, actor: SealActor): SealCaseRecord {
+setSourceFile(caseId: string, file: StoredFileInput, normalizedPdfPath: string, pageCount: number, actor: SealActor, preparedWorkingPaper = false, expectedLayersRevision?: number, expectedNormalizedPdfPath?: string): SealCaseRecord {
       const record = this.requireCaseForActor(caseId, actor, 'edit')
       assertDraft(record)
       assertManualCase(record)
-      const sourcePath = this.storagePath('source', `${record.id}-${safeFileName(file.originalName)}`)
-      const sourceTempPath = this.storagePath('source', `.pending-${record.id}-${randomUUID()}${extname(file.originalName) || ''}`)
-      const normalizedTargetPath = this.storagePath('normalized', `${record.id}.pdf`)
-      let committedNormalizedPath = ''
-      let committedSourcePath = ''
-
+      const identifier = randomUUID()
+      const sourcePath = this.storagePath('source', `${record.id}-${identifier}-${safeFileName(file.originalName)}`)
+      const normalizedTargetPath = this.storagePath('normalized', `${record.id}-${identifier}.pdf`)
+      let sourceCreated = false
+      let normalizedCreated = false
+      let committed = false
       try {
         mkdirSync(dirname(sourcePath), { recursive: true })
         mkdirSync(dirname(normalizedTargetPath), { recursive: true })
-        if (normalizedPdfPath !== normalizedTargetPath) {
-          renameSync(normalizedPdfPath, normalizedTargetPath)
-          committedNormalizedPath = normalizedTargetPath
+        copyFileSync(normalizedPdfPath, normalizedTargetPath, constants.COPYFILE_EXCL)
+        normalizedCreated = true
+        writeFileSync(sourcePath, file.buffer, { flag: 'wx' })
+        sourceCreated = true
+        this.db.exec('begin immediate')
+        try {
+          const current = this.requireCaseForActor(caseId, actor, 'edit')
+          assertDraft(current)
+          assertManualCase(current)
+          if ((expectedLayersRevision !== undefined && current.layersRevision !== expectedLayersRevision) || (expectedNormalizedPdfPath !== undefined && current.normalizedPdfPath !== expectedNormalizedPdfPath) || current.layersRevision !== record.layersRevision || current.normalizedPdfPath !== record.normalizedPdfPath) throw new HttpError(409, '工作文档或图层已变更，请刷新后重新上传')
+          if (current.feishuBatchId) {
+            const batch = this.db.prepare('select archive_status from seal_feishu_approval_batches where id = ?').get(current.feishuBatchId) as { archive_status: string } | undefined
+            if (batch?.archive_status === 'finalizing' || batch?.archive_status === 'archived') throw new HttpError(409, '该批次正在归档或已归档，不能替换附件')
+          }
+          const replacing = Boolean(current.sourceFilePath || current.normalizedPdfPath)
+          const summary = { ...current.summaryJson, workingPaperVersion: preparedWorkingPaper ? WORKING_PAPER_VERSION : undefined, workingPaperResizedLayerIds: [] }
+          const result = this.db.prepare(
+            `update seal_cases set source_file_path = ?, source_file_name = ?, normalized_pdf_path = ?, preview_pdf_path = '', page_count = ?, layers_json = ?, layers_revision = layers_revision + 1, summary_json = ?, updated_at = ? where id = ? and layers_revision = ? and normalized_pdf_path = ? and status = ?`,
+          ).run(sourcePath, safeFileName(file.originalName), normalizedTargetPath, Math.max(1, pageCount), JSON.stringify(replacing ? [] : current.layers), JSON.stringify(summary), nowIso(), current.id, current.layersRevision, current.normalizedPdfPath, current.status)
+          if (result.changes !== 1) throw new HttpError(409, '工作文档已变更，请刷新后重新上传')
+          if (current.feishuBatchId) this.db.prepare(`update seal_feishu_batch_items set completion_status = 'pending', completed_layers_revision = 0, completed_at = '' where batch_id = ? and case_id = ?`).run(current.feishuBatchId, current.id)
+          const updated = this.updateCaseStatus(this.requireCase(current.id))
+          indexCase(this.db, updated)
+          this.recordAuditLog(current.id, actor, 'source_file_uploaded', { fileName: file.originalName, pageCount, replaced: replacing })
+          this.db.exec('commit')
+          committed = true
+        } catch (error) {
+          this.db.exec('rollback')
+          throw error
         }
-        writeFileSync(sourceTempPath, file.buffer)
-        renameSync(sourceTempPath, sourcePath)
-        committedSourcePath = sourcePath
-        this.db.prepare(
-          `update seal_cases
-           set source_file_path = ?,
-               source_file_name = ?,
-               normalized_pdf_path = ?,
-               page_count = ?,
-               updated_at = ?
-           where id = ?`,
-        ).run(sourcePath, safeFileName(file.originalName), normalizedTargetPath, Math.max(1, pageCount), nowIso(), record.id)
-      } catch (error) {
-        this.removeStoredPath(sourceTempPath)
-        if (committedSourcePath && committedSourcePath !== record.sourceFilePath) {
-          this.removeStoredPath(committedSourcePath)
+      } finally {
+        if (!committed) {
+          if (sourceCreated) this.removeStoredPath(sourcePath)
+          if (normalizedCreated) this.removeStoredPath(normalizedTargetPath)
         }
-        if (committedNormalizedPath && committedNormalizedPath !== record.normalizedPdfPath) {
-          this.removeStoredPath(committedNormalizedPath)
-        }
-        throw error
       }
-
-      if (record.sourceFilePath !== sourcePath) {
-        this.removeStoredPath(record.sourceFilePath)
-      }
-      if (record.normalizedPdfPath && record.normalizedPdfPath !== normalizedTargetPath) {
-        this.removeStoredPath(record.normalizedPdfPath)
-      }
-
-      const updated = this.updateCaseStatus(this.requireCase(record.id))
-      indexCase(this.db, updated)
-      this.recordAuditLog(record.id, actor, 'source_file_uploaded', { fileName: file.originalName, pageCount })
-
-      return updated
+      // Only consume a task-created pending input; historical files remain immutable.
+      if (normalizedPdfPath !== record.normalizedPdfPath && normalizedPdfPath.startsWith(this.storagePath('normalized', '.pending-'))) this.removeStoredPath(normalizedPdfPath)
+      return this.requireCase(record.id)
     }
 
 clearSourceFile(caseId: string, actor: SealActor): SealCaseRecord {
@@ -1611,9 +1621,103 @@ clearSourceFile(caseId: string, actor: SealActor): SealCaseRecord {
       return updated
     }
 
-setLayers(caseId: string, layers: SealLayer[], actor: SealActor): SealCaseRecord {
+prepareA4WorkingPaper(caseId: string, actor: SealActor, previewRenderer?: PreviewPdfRenderer): Promise<SealCaseRecord> {
+      this.requirePermission(actor, 'case.layers.manage')
+      this.requireCaseForActor(caseId, actor, 'edit')
+      const previous = this.workingPaperPreparations.get(caseId)
+      const queued = (previous ? previous.catch(() => undefined) : Promise.resolve()).then(() => this.prepareA4WorkingPaperOnce(caseId, actor, previewRenderer)).finally(() => {
+        if (this.workingPaperPreparations.get(caseId) === queued) this.workingPaperPreparations.delete(caseId)
+      })
+      this.workingPaperPreparations.set(caseId, queued)
+      return queued
+    }
+
+private async prepareA4WorkingPaperOnce(caseId: string, actor: SealActor, previewRenderer?: PreviewPdfRenderer): Promise<SealCaseRecord> {
       const record = this.requireCaseForActor(caseId, actor, 'edit')
       assertDraft(record)
+      if (!record.normalizedPdfPath) throw new HttpError(409, '请先上传合同文件')
+      const assertBatchActive = (current: SealCaseRecord) => {
+        if (!current.feishuBatchId) return
+        const batch = this.db.prepare('select archive_status from seal_feishu_approval_batches where id = ?').get(current.feishuBatchId) as { archive_status: string } | undefined
+        if (batch?.archive_status === 'finalizing' || batch?.archive_status === 'archived') throw new HttpError(409, '该飞书批次正在归档或已归档，不能修改工作文档')
+      }
+      assertBatchActive(record)
+      const sourceBytes = await readFile(record.normalizedPdfPath)
+      const prepared = await isA4WorkingPaper(sourceBytes)
+      if (prepared && record.summaryJson.workingPaperVersion === WORKING_PAPER_VERSION) {
+        const current = this.requireCaseForActor(caseId, actor, 'edit')
+        assertDraft(current)
+        assertBatchActive(current)
+        if (current.normalizedPdfPath !== record.normalizedPdfPath || current.previewPdfPath !== record.previewPdfPath) throw new HttpError(409, '工作文档已变更，请刷新后重新打开')
+        return current
+      }
+      if (record.source === 'feishu' && !previewRenderer) throw new HttpError(503, 'A4 工作文档预览服务未配置')
+      const converted = prepared ? null : await normalizeA4WorkingPaper(sourceBytes, record.source === 'feishu' ? 'media' : 'crop')
+      const workingBytes = converted?.bytes ?? sourceBytes
+      let layers: SealLayer[]
+      try {
+        layers = converted ? layersOnA4Paper(record.layers, converted.frames) : record.layers
+      } catch (error) {
+        throw new HttpError(409, error instanceof Error ? error.message : '已有图层无法换算到 A4 页面')
+      }
+      const workingPaperResizedLayerIds = converted ? layers.filter((layer, index) => {
+        const frame = converted.frames[layer.pageIndex]
+        const previous = record.layers[index]
+        return Math.abs(previous.widthRatio * frame.sourceWidth - layer.widthRatio * frame.width) > 0.01
+          || Math.abs(previous.heightRatio * frame.sourceHeight - layer.heightRatio * frame.height) > 0.01
+      }).map((layer) => layer.id) : []
+      const identifier = randomUUID()
+      const normalizedPath = this.storagePath('normalized', `${caseId}-a4-${identifier}.pdf`)
+      const previewPath = record.source === 'feishu' ? this.storagePath('preview', `${caseId}-a4-${identifier}.pdf`) : ''
+      let committed = false
+      try {
+        await mkdir(dirname(normalizedPath), { recursive: true })
+        await writeFile(normalizedPath, workingBytes, { flag: 'wx' })
+        if (previewPath) {
+          const preview = await previewRenderer!(workingBytes)
+          await mkdir(dirname(previewPath), { recursive: true })
+          await writeFile(previewPath, preview, { flag: 'wx' })
+        }
+        this.db.exec('begin immediate')
+        try {
+          const current = this.requireCaseForActor(caseId, actor, 'edit')
+          assertDraft(current)
+          assertBatchActive(current)
+          if (current.layersRevision !== record.layersRevision || current.normalizedPdfPath !== record.normalizedPdfPath || current.previewPdfPath !== record.previewPdfPath || current.status !== record.status) {
+            throw new HttpError(409, '工作文档或图层已变更，请刷新后重新打开')
+          }
+          const timestamp = nowIso()
+          const summary = { ...current.summaryJson, workingPaperVersion: WORKING_PAPER_VERSION, workingPaperResizedLayerIds }
+          const result = this.db.prepare(`update seal_cases set normalized_pdf_path = ?, preview_pdf_path = ?, layers_json = ?, layers_revision = layers_revision + 1, summary_json = ?, updated_at = ? where id = ? and normalized_pdf_path = ? and layers_revision = ? and status = ?`).run(normalizedPath, previewPath, JSON.stringify(layers), JSON.stringify(summary), timestamp, caseId, record.normalizedPdfPath, record.layersRevision, record.status)
+          if (result.changes !== 1) throw new HttpError(409, '工作文档已变更，请刷新后重新打开')
+          if (current.feishuBatchId) {
+            this.db.prepare(`update seal_feishu_batch_items set completion_status = 'pending', completed_layers_revision = 0, completed_at = '' where batch_id = ? and case_id = ?`).run(current.feishuBatchId, caseId)
+          }
+          this.recordAuditLog(caseId, actor, 'a4_working_paper_prepared', { previousLayersRevision: record.layersRevision, layerCount: layers.length, workingPaperResizedLayerIds })
+          this.db.exec('commit')
+          committed = true
+        } catch (error) {
+          this.db.exec('rollback')
+          throw error
+        }
+        return this.requireCase(caseId)
+      } finally {
+        if (!committed) {
+          await rm(normalizedPath, { force: true })
+          if (previewPath) await rm(previewPath, { force: true })
+        }
+      }
+    }
+
+setLayers(caseId: string, layers: SealLayer[], actor: SealActor, expectedLayersRevision?: number): SealCaseRecord {
+      const record = this.requireCaseForActor(caseId, actor, 'edit')
+      assertDraft(record)
+      const checkRevision = (current: SealCaseRecord) => {
+        if (current.summaryJson.workingPaperVersion === WORKING_PAPER_VERSION && expectedLayersRevision === undefined) throw new HttpError(409, '工作文档版本已更新，请刷新工作台后再保存')
+        if (expectedLayersRevision !== undefined && (!Number.isInteger(expectedLayersRevision) || expectedLayersRevision < 0)) throw new HttpError(400, '图层版本无效')
+        if (expectedLayersRevision !== undefined && current.layersRevision !== expectedLayersRevision) throw new HttpError(409, '图层已变更，请刷新工作台后再保存')
+      }
+      checkRevision(record)
       const validated = this.requireLayerAssetsForActor(layers, actor, record.id)
       const nextLayersJson = JSON.stringify(validated.layers)
       if (nextLayersJson === JSON.stringify(record.layers)) return record
@@ -1624,6 +1728,9 @@ setLayers(caseId: string, layers: SealLayer[], actor: SealActor): SealCaseRecord
       const timestamp = nowIso()
       this.db.exec('begin immediate')
       try {
+        const current = this.requireCaseForActor(caseId, actor, 'edit')
+        assertDraft(current)
+        checkRevision(current)
         if (record.source === 'feishu' && record.feishuBatchId) {
           const batch = this.db.prepare('select archive_status from seal_feishu_approval_batches where id = ?').get(record.feishuBatchId) as { archive_status: string } | undefined
           if (batch?.archive_status === 'finalizing') throw new HttpError(409, '该飞书批次正在批量归档，暂不能修改附件')
@@ -1648,36 +1755,34 @@ setLayers(caseId: string, layers: SealLayer[], actor: SealActor): SealCaseRecord
       return updated
     }
 
-finalizeCase(caseId: string, archivedPdfPath: string, actor: SealActor): SealCaseRecord {
+finalizeCase(caseId: string, archivedPdfPath: string, actor: SealActor, expectedLayersRevision?: number, expectedNormalizedPdfPath?: string): SealCaseRecord {
       const record = this.requireCaseForActor(caseId, actor, 'finalize')
-      assertDraft(record)
-
-      if (record.source === 'manual' && !record.approvalProofPath) {
-        throw new HttpError(400, '请先上传 OA 审批截图')
+      this.db.exec('begin immediate')
+      try {
+        this.requirePermission(actor, 'case.finalize')
+        const current = this.requireCaseForActor(caseId, actor, 'finalize')
+        assertDraft(current)
+        assertWorkingPaperPrepared(current)
+        if (current.status !== record.status || current.sourceFilePath !== record.sourceFilePath || current.source !== record.source || current.layersRevision !== record.layersRevision || current.normalizedPdfPath !== record.normalizedPdfPath
+          || (expectedLayersRevision !== undefined && expectedLayersRevision !== current.layersRevision) || (expectedNormalizedPdfPath !== undefined && expectedNormalizedPdfPath !== current.normalizedPdfPath)) throw new HttpError(409, '工作文档或图层已变更，请保存后重新归档')
+        if (current.source === 'manual' && !current.approvalProofPath) throw new HttpError(400, '请先上传 OA 审批截图')
+        if (!current.normalizedPdfPath) throw new HttpError(400, '请先上传合同文件')
+        if (current.layers.length === 0) throw new HttpError(400, '请先放置至少一个印章、签名或日期')
+        const validated = this.requireLayerAssetsForActor(current.layers, actor, current.id)
+        const timestamp = nowIso()
+        const result = this.db.prepare(
+          `update seal_cases set archived_pdf_path = ?, status = 'archived', archived_at = ?, updated_at = ? where id = ? and status = ? and layers_revision = ? and normalized_pdf_path = ? and source_file_path = ?`,
+        ).run(archivedPdfPath, timestamp, timestamp, current.id, current.status, current.layersRevision, current.normalizedPdfPath, current.sourceFilePath)
+        if (result.changes !== 1) throw new HttpError(409, '工作文档或图层已变更，请保存后重新归档')
+        const updated = this.requireCase(current.id)
+        indexCase(this.db, updated)
+        this.recordAuditLog(current.id, actor, 'case_finalized', { archivedPdfPath, usedAssets: usedAssetDetails(validated.layers) })
+        this.db.exec('commit')
+        return updated
+      } catch (error) {
+        this.db.exec('rollback')
+        throw error
       }
-      if (!record.normalizedPdfPath) {
-        throw new HttpError(400, '请先上传合同文件')
-      }
-      if (record.layers.length === 0) {
-        throw new HttpError(400, '请先放置至少一个印章、签名或日期')
-      }
-      const validated = this.requireLayerAssetsForActor(record.layers, actor, record.id)
-
-      const timestamp = nowIso()
-      this.db.prepare(
-        `update seal_cases
-         set archived_pdf_path = ?, status = 'archived', archived_at = ?, updated_at = ?
-         where id = ?`,
-      ).run(archivedPdfPath, timestamp, timestamp, record.id)
-
-      const updated = this.requireCase(record.id)
-      indexCase(this.db, updated)
-      this.recordAuditLog(record.id, actor, 'case_finalized', {
-        archivedPdfPath,
-        usedAssets: usedAssetDetails(validated.layers),
-      })
-
-      return updated
     }
 
 getFeishuBatchWorkbench(batchId: string, actor: SealActor, action: SealCaseAction = 'read'): FeishuBatchWorkbench {
@@ -1692,6 +1797,7 @@ completeFeishuBatchItem(batchId: string, caseId: string, expectedLayersRevision:
       if (!target || target.record.source !== 'feishu' || target.record.feishuBatchId !== batchId) throw new HttpError(404, '飞书批次附件不存在')
       if (target.row.archive_status === 'finalizing') throw new HttpError(409, '该飞书批次正在批量归档')
       assertDraft(target.record)
+      assertWorkingPaperPrepared(target.record)
       if (!target.record.normalizedPdfPath || target.record.layers.length === 0) throw new HttpError(409, '请先放置至少一个印章、签名或日期')
       if (target.record.layersRevision !== expectedLayersRevision) throw new HttpError(409, '附件图层已变更，请保存后重新完成')
       this.requireLayerAssetsForActor(target.record.layers, actor, target.record.id)

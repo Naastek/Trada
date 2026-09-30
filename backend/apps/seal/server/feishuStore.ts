@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto'
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
@@ -16,6 +16,7 @@ import type {
 } from '../shared/types.js'
 import { HttpError } from './httpError.js'
 import { saveNormalizedPdf, type Repository, type SealActor, type StoredFileInput } from './repository.js'
+import { WORKING_PAPER_VERSION } from './workingPaper.js'
 
 export interface UpsertFeishuIdentityLinkInput {
   connectionId: string
@@ -1108,7 +1109,7 @@ export function createFeishuStore(
           pending.pageCount = normalized.pageCount
           pending.previewPath = repository.storagePath('preview', `${caseId}.pdf`)
           await mkdir(dirname(pending.previewPath), { recursive: true })
-          await writeFile(pending.previewPath, await input.previewPdfRenderer(pdfBytes))
+          await writeFile(pending.previewPath, await input.previewPdfRenderer(await readFile(normalized.path)))
         }
         const timestamp = nowIso()
         db.exec('begin')
@@ -1128,6 +1129,7 @@ export function createFeishuStore(
               item.normalizedPath, item.previewPath, item.pageCount, input.instanceCode, input.companyName.trim(), companyFolderId,
               input.connectionId, input.instanceCode, batchId, JSON.stringify(allowedAssetIds), JSON.stringify({
                 offlineStampOptionIds: input.offlineStampOptionIds ?? [],
+                workingPaperVersion: WORKING_PAPER_VERSION,
               }), timestamp, timestamp,
             )
             db.prepare(
