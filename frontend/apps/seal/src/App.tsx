@@ -6,7 +6,7 @@ import { SessionExpiredDialog, AccessDeniedScreen as SharedAccessDeniedScreen, P
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, ButtonLink, IconButton, TextAction, TextActionLink } from '@trada/ui/controls'
 import { displayRemark } from '@trada/ui/displayRemark'
-import { FileInput, SearchField, SelectField, TextAreaField } from '@trada/ui/form'
+import { FileInput, SearchField, SelectField } from '@trada/ui/form'
 import { TableActions } from '@trada/ui/layout'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
 import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
@@ -29,6 +29,11 @@ import { AssetImageSettingsDialog } from './workspaces/AssetImageSettingsDialog'
 import { prepareCaseWorkspace } from './api/client'
 
 const WORKING_PAPER_VERSION = 'Trada Seal A4 working paper v1'
+const CLOSE_TASK_REASON_OPTIONS = [
+  { value: '实体印章已用印', label: '实体印章已用印' },
+  { value: '不需要了', label: '不需要了' },
+  { value: '文件上传错误，重新走流程', label: '文件上传错误，重新走流程' },
+]
 
 type ViewKey = 'workbench' | 'drafts' | 'archive' | 'assets' | 'feishu'
 type SealPermissionKey =
@@ -1248,7 +1253,7 @@ export default function App() {
   async function closeFeishuTask() {
     if (!closingTask) return
     if (!closeReason.trim()) {
-      setCloseTaskError('请填写关闭原因')
+      setCloseTaskError('请选择关闭原因')
       return
     }
     setIsSaving(true)
@@ -3068,7 +3073,7 @@ export default function App() {
             <TaskAttachmentNames attachments={taskAttachments(closingTask)} />
             <p>关闭后整个任务移出收件箱，附件和已保存的用印内容继续保留。可在操作日志查看任务记录和附件，此操作不生成归档 PDF。</p>
             {closingTask.id === activeCaseId && layersDirty ? <p>当前未保存的用印内容会先保存，再关闭任务。</p> : null}
-            <TextAreaField label="关闭原因" value={closeReason} onChange={setCloseReason} disabled={isSaving} required rows={3} />
+            <SelectField label="关闭原因" ariaLabel="关闭原因" emptyLabel="请选择关闭原因" options={CLOSE_TASK_REASON_OPTIONS} sortOptions={false} wrapOptionLabels value={closeReason} onChange={setCloseReason} disabled={isSaving} required />
             {closeTaskError ? <ErrorState title="任务未关闭" message={closeTaskError} /> : null}
             <ModalActions align="end">
               <Button disabled={isSaving} onClick={() => setClosingTask(null)}>取消</Button>

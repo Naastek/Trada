@@ -164,10 +164,10 @@ describe('Seal draft workflow', () => {
           case: {
             ...feishuTask,
             status: 'closed',
-            summaryJson: { closeReason: '已线下用印' },
+            summaryJson: { closeReason: '实体印章已用印' },
             updatedAt: '2026-08-05T10:00:00.000Z',
           },
-          cases: [{ ...feishuTask, status: 'closed', summaryJson: { closeReason: '已线下用印' } }],
+          cases: [{ ...feishuTask, status: 'closed', summaryJson: { closeReason: '实体印章已用印' } }],
         })
       }
       return jsonResponse({ message: 'unexpected request' }, 500)
@@ -180,12 +180,13 @@ describe('Seal draft workflow', () => {
     const closeDialog = await screen.findByRole('dialog', { name: '关闭任务' })
     expect(within(closeDialog).getByText(/附件和已保存的用印内容继续保留/)).toBeInTheDocument()
     expect(within(closeDialog).getByRole('button', { name: '关闭任务' })).toBeDisabled()
-    fireEvent.change(within(closeDialog).getByRole('textbox', { name: '关闭原因' }), { target: { value: '已线下用印' } })
+    fireEvent.click(within(closeDialog).getByRole('combobox', { name: '关闭原因' }))
+    fireEvent.click(await screen.findByRole('option', { name: '实体印章已用印' }))
     fireEvent.click(within(closeDialog).getByRole('button', { name: '关闭任务' }))
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       '/trada/seal/api/cases/case-1/close',
-      expect.objectContaining({ method: 'POST', body: JSON.stringify({ reason: '已线下用印' }) }),
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ reason: '实体印章已用印' }) }),
     ))
     await waitFor(() => expect(within(inbox).queryByRole('article', { name: '待办 6.8批次，鹰嘴豆奶(1)' })).not.toBeInTheDocument())
 
@@ -194,7 +195,7 @@ describe('Seal draft workflow', () => {
     expect(within(operationLog).getByText('客户审批完成后用印')).toBeInTheDocument()
     expect(within(operationLog).getByText('上海测试公司 · 审批编号 instance-close')).toBeInTheDocument()
     expect(within(operationLog).getByText('已关闭')).toBeInTheDocument()
-    expect(within(operationLog).getByText('关闭原因：已线下用印')).toBeInTheDocument()
+    expect(within(operationLog).getByText('关闭原因：实体印章已用印')).toBeInTheDocument()
     expect(within(operationLog).getByText('采购合同.pdf')).toBeInTheDocument()
   })
 

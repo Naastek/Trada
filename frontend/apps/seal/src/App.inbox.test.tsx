@@ -117,9 +117,11 @@ describe('Seal inbox task presentation and cleanup', () => {
     }
   })
 
-  it.each([true,false])('closes a whole pending batch and retains the dialog on failure: %s',async(fails)=>{
+  it.each(['实体印章已用印', '不需要了', '文件上传错误，重新走流程'].flatMap((reason) => [
+    { reason, fails: true }, { reason, fails: false },
+  ]))('closes a whole batch with $reason and retains the selection on failure: $fails',async({reason,fails})=>{
     const records=[{...base,feishuCompletionStatus:'completed' as const},second]
-    const closed=records.map((item)=>({...item,status:'closed' as const,summaryJson:{closeReason:'已使用线下印章'}}))
+    const closed=records.map((item)=>({...item,status:'closed' as const,summaryJson:{closeReason:reason}}))
     const fetchMock=vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>String(input).endsWith('/close')&&init?.method==='POST'
       ? fails?json({message:'任务正在归档，请稍后重试'},409):json({case:closed[0],cases:closed})
       :json(payload(records)))
@@ -132,11 +134,18 @@ describe('Seal inbox task presentation and cleanup', () => {
     expect(within(dialog).getByText('合同一.pdf')).toBeInTheDocument()
     expect(within(dialog).getByText('补充协议二.pdf')).toBeInTheDocument()
     expect(within(dialog).getByRole('button',{name:'关闭任务'})).toBeDisabled()
-    fireEvent.change(within(dialog).getByRole('textbox',{name:'关闭原因'}),{target:{value:'已使用线下印章'}})
+    expect(within(dialog).queryByRole('textbox',{name:'关闭原因'})).not.toBeInTheDocument()
+    expect(within(dialog).getByRole('combobox',{name:'关闭原因'})).toHaveTextContent('请选择关闭原因')
+    fireEvent.click(within(dialog).getByRole('combobox',{name:'关闭原因'}))
+    const options=await screen.findAllByRole('option')
+    expect(options.map((option)=>option.textContent)).toEqual(['实体印章已用印', '不需要了', '文件上传错误，重新走流程'])
+    fireEvent.click(screen.getByRole('option',{name:reason}))
+    expect(within(dialog).getByRole('button',{name:'关闭任务'})).toBeEnabled()
     fireEvent.click(within(dialog).getByRole('button',{name:'关闭任务'}))
-    await waitFor(()=>expect(fetchMock).toHaveBeenCalledWith('/trada/seal/api/cases/attachment-1/close',expect.objectContaining({method:'POST',body:JSON.stringify({reason:'已使用线下印章'})})))
+    await waitFor(()=>expect(fetchMock).toHaveBeenCalledWith('/trada/seal/api/cases/attachment-1/close',expect.objectContaining({method:'POST',body:JSON.stringify({reason})})))
     if(fails){
       expect(await within(dialog).findByText('任务正在归档，请稍后重试')).toBeInTheDocument()
+      expect(within(dialog).getByRole('combobox',{name:'关闭原因'})).toHaveTextContent(reason)
       expect(within(inbox).getByText('合同一.pdf')).toBeInTheDocument()
       expect(within(inbox).getByText('补充协议二.pdf')).toBeInTheDocument()
     }else{
@@ -145,6 +154,7 @@ describe('Seal inbox task presentation and cleanup', () => {
       const history=await screen.findByRole('region',{name:'操作日志'})
       expect(within(history).getByText('合同一.pdf')).toBeInTheDocument()
       expect(within(history).getByText('补充协议二.pdf')).toBeInTheDocument()
+      expect(within(history).getAllByText(`关闭原因：${reason}`)).toHaveLength(2)
     }
   })
 })
