@@ -39,9 +39,9 @@ export function FeishuBatchAttachmentSelector({
 
   function onKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     const targetIndex = event.key === 'ArrowDown' || event.key === 'ArrowRight'
-      ? Math.min(ordered.length - 1, index + 1)
+      ? (index + 1) % ordered.length
       : event.key === 'ArrowUp' || event.key === 'ArrowLeft'
-        ? Math.max(0, index - 1)
+        ? (index - 1 + ordered.length) % ordered.length
         : event.key === 'Home'
           ? 0
           : event.key === 'End'

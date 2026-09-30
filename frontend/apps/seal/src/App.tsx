@@ -2259,7 +2259,7 @@ export default function App() {
                   <dl className="feishu-approval-summary">
                     <div><dt>用印事由</dt><dd>{activeCase.sealReason || '-'}</dd></div>
                     <div><dt>公司主体</dt><dd>{activeCase.companyName || '-'}</dd></div>
-                    <div><dt>审批附件</dt><dd><TaskAttachmentNames attachments={taskAttachments(activeCase)} /></dd></div>
+                    {!activeFeishuBatch ? <div><dt>审批附件</dt><dd><TaskAttachmentNames attachments={taskAttachments(activeCase)} /></dd></div> : null}
                     <div><dt>审批编号</dt><dd>{activeCase.feishuInstanceCode || '-'}</dd></div>
                     {Array.isArray(activeCase.summaryJson?.offlineStampOptionIds) && activeCase.summaryJson.offlineStampOptionIds.length > 0 ? (
                       <div><dt>线下用章</dt><dd>另有 {activeCase.summaryJson.offlineStampOptionIds.length} 项未进入 Seal，仍需按飞书审批在线下办理，不代表已完成。</dd></div>
@@ -2410,7 +2410,7 @@ export default function App() {
                   <span>{activeFeishuBatch.allCompleted ? '全部确认后统一归档' : '请逐份确认用印位置'}</span>
                 </div>
                 <div className="feishu-batch-footer__actions">
-                  {canCloseTask(activeCase) ? <TextAction danger disabled={isSaving} icon={<CircleX size={14} />} onClick={() => startClosingTask(activeCase)}>关闭任务</TextAction> : null}
+                  {canCloseTask(activeCase) ? <Button variant="danger" disabled={isSaving} icon={<CircleX size={14} />} onClick={() => startClosingTask(activeCase)}>关闭任务</Button> : null}
                   <Button disabled={isSaving || !layersDirty} icon={<Save size={15} />} onClick={() => void saveCurrentFeishuAttachmentFromFooter()}>
                     保存当前附件
                   </Button>

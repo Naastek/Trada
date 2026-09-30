@@ -407,7 +407,7 @@ button {
   padding: 0 14px 12px;
 }
 
-.feishu-approval-summary div {
+.feishu-approval-summary > div {
   display: grid;
   grid-template-columns: 72px minmax(0, 1fr);
   gap: 10px;

@@ -88,6 +88,19 @@ describe('Seal inbox task presentation and cleanup', () => {
     expect(screen.queryByRole('button', {name:'关闭任务'})).not.toBeInTheDocument()
   })
 
+  it('keeps batch files in one selector and uses a standard close button in the workbench', async () => {
+    const records = [base, second].map((record) => ({...record, summaryJson:{workingPaperVersion:'Trada Seal A4 working paper v1'}}))
+    const batch = {batchId:'batch', archiveStatus:'active', totalCount:2, completedCount:0, allCompleted:false, canFinalize:false,
+      attachments:records.map((record) => ({case:record, attachmentIndex:record.feishuAttachmentIndex, completionStatus:'pending', completedAt:'', completedLayersRevision:0}))}
+    vi.stubGlobal('fetch', vi.fn(async (input:RequestInfo|URL) => json(String(input).endsWith('/api/feishu/batches/batch') ? {batch} : payload(records))))
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', {name:/开始用印 /}))
+    const selector = await screen.findByRole('tablist', {name:'飞书审批附件列表'})
+    expect(within(selector).getAllByRole('tab')).toHaveLength(2)
+    expect(within(screen.getByRole('complementary', {name:'操作细节'})).queryByText('审批附件')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', {name:'关闭任务'})).toHaveClass('danger-button')
+  })
+
   it('keeps a split batch represented in each administrator owner column', async () => {
     const data = payload([base, {...second, operatorAuthUserId:'operator-two', operatorDisplayName:'第二位经办人'}])
     data.currentUser = {...data.currentUser, role:'admin'}
