@@ -1,0 +1,137 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { SealCaseRecord } from '../shared/types'
+import type { BootstrapPayload } from './api/client'
+import App from './App'
+
+vi.mock('./components/PdfWorkspace', () => ({ PdfWorkspace: () => <div aria-label="PDF 用印预览" /> }))
+
+const base: SealCaseRecord = {
+  id: 'attachment-1', title: '合同一.pdf、合同二.pdf', sealReason: '采购合同用印\n盖章后寄回', status: 'ready',
+  operatorAuthUserId: 'operator-inbox', operatorUsername: 'operator', operatorDisplayName: '经办人',
+  approvalProofFileName: '', sourceFileName: '合同一.pdf', archivedPdfPath: '',
+  pageCount: 1, layers: [], oaExternalRef: '', summaryJson: {},
+  createdAt: '2026-09-30T00:00:00Z', updatedAt: '2026-09-30T00:00:00Z', archivedAt: '', source: 'feishu',
+  companyName: '验收公司', companyFolderId: 'folder', feishuConnectionId: 'tenant', feishuInstanceCode: 'approval',
+  feishuBatchId: 'batch', allowedStampAssetIds: [], layersRevision: 1, feishuAttachmentIndex: 1,
+  feishuCompletionStatus: 'pending',
+}
+const second: SealCaseRecord = { ...base, id: 'attachment-2', sourceFileName: '补充协议二.pdf', feishuAttachmentIndex: 2 }
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {status, headers: {'content-type':'application/json'}})
+const payload = (cases: SealCaseRecord[]): BootstrapPayload => ({
+  currentUser: {authUserId:'operator-inbox', username:'operator', displayName:'经办人', role:'operator', effectivePermissionKeys:['page.drafts','page.workbench','page.archive','case.read','case.delete_draft']},
+  manualCaseCreationEnabled:false, assets:[], assetFolders:[], cases,
+})
+
+beforeEach(() => { window.history.replaceState({}, '', '/') })
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
+
+describe('Seal inbox task presentation and cleanup', () => {
+  it('uses the reason and lists every file in attachment order, including search hits on the second file', async () => {
+    vi.stubGlobal('fetch',vi.fn(async () => json(payload([second,base]))))
+    render(<App />)
+    const inbox=await screen.findByRole('region',{name:'收件箱'})
+    expect(within(inbox).getByRole('columnheader',{name:'用印事由'})).toBeInTheDocument()
+    expect(within(inbox).queryByRole('columnheader',{name:'标题'})).not.toBeInTheDocument()
+    const row=within(inbox).getByRole('row',{name:/采购合同用印/})
+    expect(row.querySelector('.inbox-task-reason')?.textContent).toBe(base.sealReason)
+    const names=row.querySelectorAll('.task-attachment-names > span')
+    expect(Array.from(names).map((node)=>node.textContent)).toEqual(['合同一.pdf','补充协议二.pdf'])
+    expect(row.querySelector('.task-attachment-names')?.children).toHaveLength(2)
+    fireEvent.change(within(inbox).getByRole('searchbox'),{target:{value:'补充协议二'}})
+    expect(within(inbox).getByText('合同一.pdf')).toBeInTheDocument()
+    expect(within(inbox).getByText('补充协议二.pdf')).toBeInTheDocument()
+  })
+
+  it('removes all completed attachments from the inbox while retaining every file in history', async () => {
+    const records=[base,second].map((item)=>({...item,feishuCompletionStatus:'completed' as const}))
+    const closed=records.map((item)=>({...item,status:'closed' as const,summaryJson:{closeReason:'已完成，移出收件箱'}}))
+    const fetchMock=vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>String(input).endsWith('/dismiss')&&init?.method==='POST'
+      ? json({case:closed[0],cases:closed}) : json(payload(records)))
+    vi.stubGlobal('fetch',fetchMock)
+    render(<App />)
+    const inbox=await screen.findByRole('region',{name:'收件箱'})
+    expect(within(inbox).getByText('已完成')).toBeInTheDocument()
+    fireEvent.click(within(inbox).getByRole('button',{name:/移出收件箱 /}))
+    const dialog=await screen.findByRole('dialog',{name:'移出收件箱'})
+    fireEvent.click(within(dialog).getByRole('button',{name:'移出收件箱'}))
+    await within(inbox).findByText('暂无待办用印任务')
+    expect(fetchMock).toHaveBeenCalledWith('/trada/seal/api/cases/attachment-1/dismiss',expect.objectContaining({method:'POST'}))
+    fireEvent.click(screen.getByRole('button',{name:'操作日志'}))
+    const history=await screen.findByRole('region',{name:'操作日志'})
+    expect(within(history).getByText('合同一.pdf')).toBeInTheDocument()
+    expect(within(history).getByText('补充协议二.pdf')).toBeInTheDocument()
+    expect(within(history).getAllByText('关闭原因：已完成，移出收件箱')).toHaveLength(2)
+    expect(within(history).getAllByRole('link', {name:'查看附件'})).toHaveLength(2)
+    expect(fetchMock.mock.calls.some(([,init])=>init?.method==='DELETE')).toBe(false)
+  })
+
+  it('does not present a partially visible batch as completed or removable', async () => {
+    const data = payload([{...base, feishuCompletionStatus:'completed', feishuBatchAttachmentCount:2, feishuBatchHasSplitOwners:true}])
+    data.currentUser.effectivePermissionKeys?.push('case.update')
+    vi.stubGlobal('fetch', vi.fn(async () => json(data)))
+    render(<App />)
+    const inbox = await screen.findByRole('region', {name:'收件箱'})
+    expect(within(inbox).getByText('需管理员统一负责人')).toBeInTheDocument()
+    expect(within(inbox).queryByRole('button', {name:/移出收件箱 /})).not.toBeInTheDocument()
+    expect(within(inbox).queryByRole('button', {name:/关闭任务 /})).not.toBeInTheDocument()
+    expect(within(inbox).queryByRole('group', {name:/转交/})).not.toBeInTheDocument()
+  })
+
+  it('hides workbench close when inbox permission is denied', async () => {
+    window.history.replaceState({}, '', '/?view=workbench&case=attachment-1')
+    const data = payload([{...base, feishuBatchId:undefined, summaryJson:{workingPaperVersion:'Trada Seal A4 working paper v1'}}])
+    data.currentUser.effectivePermissionKeys = ['page.workbench', 'page.archive', 'case.read', 'case.delete_draft']
+    vi.stubGlobal('fetch', vi.fn(async () => json(data)))
+    render(<App />)
+    await screen.findByRole('region', {name:'Seal 工作台'})
+    expect(screen.queryByRole('button', {name:'关闭任务'})).not.toBeInTheDocument()
+  })
+
+  it('keeps a split batch represented in each administrator owner column', async () => {
+    const data = payload([base, {...second, operatorAuthUserId:'operator-two', operatorDisplayName:'第二位经办人'}])
+    data.currentUser = {...data.currentUser, role:'admin'}
+    data.sealUsers = [
+      {authUserId:'operator-inbox', displayName:'经办人'},
+      {authUserId:'operator-two', displayName:'第二位经办人'},
+    ]
+    vi.stubGlobal('fetch', vi.fn(async () => json(data)))
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', {name:'查看其他人的收件箱'}))
+    for (const name of ['经办人的收件箱', '第二位经办人的收件箱']) {
+      const column = screen.getByRole('region', {name})
+      expect(within(column).getByRole('button', {name:/关闭任务 /})).toBeInTheDocument()
+    }
+  })
+
+  it.each([true,false])('closes a whole pending batch and retains the dialog on failure: %s',async(fails)=>{
+    const records=[{...base,feishuCompletionStatus:'completed' as const},second]
+    const closed=records.map((item)=>({...item,status:'closed' as const,summaryJson:{closeReason:'已使用线下印章'}}))
+    const fetchMock=vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>String(input).endsWith('/close')&&init?.method==='POST'
+      ? fails?json({message:'任务正在归档，请稍后重试'},409):json({case:closed[0],cases:closed})
+      :json(payload(records)))
+    vi.stubGlobal('fetch',fetchMock)
+    render(<App />)
+    const inbox=await screen.findByRole('region',{name:'收件箱'})
+    expect(within(inbox).queryByRole('button',{name:/移出收件箱 /})).not.toBeInTheDocument()
+    fireEvent.click(within(inbox).getByRole('button',{name:/关闭任务 /}))
+    const dialog=await screen.findByRole('dialog',{name:'关闭任务'})
+    expect(within(dialog).getByText('合同一.pdf')).toBeInTheDocument()
+    expect(within(dialog).getByText('补充协议二.pdf')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button',{name:'关闭任务'})).toBeDisabled()
+    fireEvent.change(within(dialog).getByRole('textbox',{name:'关闭原因'}),{target:{value:'已使用线下印章'}})
+    fireEvent.click(within(dialog).getByRole('button',{name:'关闭任务'}))
+    await waitFor(()=>expect(fetchMock).toHaveBeenCalledWith('/trada/seal/api/cases/attachment-1/close',expect.objectContaining({method:'POST',body:JSON.stringify({reason:'已使用线下印章'})})))
+    if(fails){
+      expect(await within(dialog).findByText('任务正在归档，请稍后重试')).toBeInTheDocument()
+      expect(within(inbox).getByText('合同一.pdf')).toBeInTheDocument()
+      expect(within(inbox).getByText('补充协议二.pdf')).toBeInTheDocument()
+    }else{
+      await within(inbox).findByText('暂无待办用印任务')
+      fireEvent.click(screen.getByRole('button',{name:'操作日志'}))
+      const history=await screen.findByRole('region',{name:'操作日志'})
+      expect(within(history).getByText('合同一.pdf')).toBeInTheDocument()
+      expect(within(history).getByText('补充协议二.pdf')).toBeInTheDocument()
+    }
+  })
+})

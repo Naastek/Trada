@@ -137,16 +137,33 @@ Each viewer acknowledges the alert independently.
 
 The production entry point disables manual case creation. Only the current
 user's unarchived and unclosed Feishu tasks appear in 收件箱 and may enter the workbench.
-The assigned user may close a single-attachment inbox task after explicit confirmation. Closing
-removes every stored attachment, normalized/preview PDF and placed layer while
-retaining the approval title, reason, company, instance code and owner as a
-read-only text record in 操作日志.
-Multi-attachment batches cannot be closed one item at a time. Their transfer
-operation moves every active attachment in one transaction; mixed historical
-batches that already contain archived or closed items reject transfer rather
-than splitting access to the batch.
-Feishu inbox tasks cannot be permanently deleted. The close action is their only
-removal path from 收件箱; manual drafts retain their separate delete behavior.
+The assigned user or an active Seal administrator may close a whole inbox task,
+including every attachment in its batch, by providing a reason. Closing removes the
+task from 收件箱 while preserving original files, normalized/preview PDFs, placed
+layers, attachment names, approval details, ownership and audit history. The reason,
+closing time and actor are retained in the case summary. A batch whose every
+attachment is completed at the current layer revision can instead be moved out of
+收件箱 with the fixed reason `已完成，移出收件箱`.
+
+`POST /api/cases/:id/close` accepts `{ reason }`; `POST /api/cases/:id/dismiss`
+removes only a completed task. Both return `{ case, cases }`, where `cases` contains
+all affected attachments in their original order. They require `case.delete_draft`
+and `page.drafts`, plus ownership of every attachment or an active administrator.
+All status, summary, index and audit writes occur in one SQLite transaction.
+No file removal or historical rewrite occurs. Finalizing batches and mixed batches
+containing an archived or closed attachment reject both operations. Closed tasks
+cannot be edited, completed or archived.
+
+Multi-attachment transfer also moves every active attachment in one transaction;
+mixed historical batches containing archived or closed items reject transfer
+rather than splitting access to the batch. Feishu inbox tasks cannot be permanently
+deleted; manual drafts retain their separate delete behavior. Case responses expose
+`feishuAttachmentIndex` and `feishuCompletionStatus` for imported batch items,
+with completion derived from the current layer revision rather than stale flags.
+`feishuBatchAttachmentCount` and `feishuBatchHasSplitOwners` describe the whole
+batch without exposing another owner's files or identity when only part of the
+batch is visible. Closed and archived PDF preview reads return the preserved
+preview bytes without regenerating or editing the historical document.
 Archived cases and other users' tasks remain protected.
 Existing manual records and completed records remain read-only in 操作日志;
 they are not migrated or deleted. Each operator can list and download only their

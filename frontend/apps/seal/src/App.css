@@ -198,19 +198,20 @@ button {
 }
 
 .feishu-batch-selector__tabs {
-  display: flex;
-  gap: 8px;
+  display: grid;
+  gap: 6px;
   min-width: 0;
-  overflow-x: auto;
-  overscroll-behavior-inline: contain;
+  max-height: 228px;
+  overflow-y: auto;
+  overscroll-behavior-block: contain;
   padding: 1px;
 }
 
 .feishu-batch-attachment {
-  flex: 0 0 min(244px, 74vw);
+  width: 100%;
   min-width: 0;
   gap: 8px;
-  min-height: 58px;
+  min-height: 44px;
   padding: 8px;
   border: 1px solid var(--color-border-panel);
   border-radius: 8px;
@@ -270,11 +271,10 @@ button {
 }
 
 .feishu-batch-attachment__file {
-  overflow: hidden;
   color: var(--color-text-secondary);
   font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .feishu-batch-attachment__status {
@@ -425,6 +425,7 @@ button {
   font-size: 13px;
   line-height: 1.45;
   overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .feishu-approval-hint {
@@ -1400,6 +1401,31 @@ textarea {
 .archive-record-summary span,
 .archive-record-summary small {
   color: var(--color-text-muted);
+}
+
+.inbox-task-reason,
+.task-file-name,
+.task-attachment-names > span {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.archive-table .inbox-task-reason {
+  min-width: 160px;
+  max-width: 320px;
+}
+
+.task-attachment-names {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.archive-table .task-attachment-names {
+  min-width: 160px;
+  max-width: 300px;
 }
 
 .inbox-transfer-controls {

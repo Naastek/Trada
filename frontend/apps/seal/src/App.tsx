@@ -6,7 +6,7 @@ import { SessionExpiredDialog, AccessDeniedScreen as SharedAccessDeniedScreen, P
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, ButtonLink, IconButton, TextAction, TextActionLink } from '@trada/ui/controls'
 import { displayRemark } from '@trada/ui/displayRemark'
-import { FileInput, SearchField, SelectField } from '@trada/ui/form'
+import { FileInput, SearchField, SelectField, TextAreaField } from '@trada/ui/form'
 import { TableActions } from '@trada/ui/layout'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
 import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
@@ -19,8 +19,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, } fr
 import { FeishuAdminWorkspace, type FeishuAdminWorkspaceHandle } from './workspaces/FeishuAdminWorkspace'
 
 import type { FeishuBatchFinalizeFile, FeishuBatchWorkbench, FeishuImportFailure, SealAssetFolder, SealAssetVersion, SealCaseRecord, SealLayer } from '../shared/types'
-import { acknowledgeFeishuImportFailure, assetImageUrl, caseApprovalProofUrl, casePdfUrl, closeInboxCase, completeFeishuBatchItem, createAssetFolder, createCase, deleteAsset, deleteCase, deleteCaseFile, fetchBootstrap, fetchFeishuBatch, fetchFeishuBindUrl, finalizeCase, finalizeFeishuBatch, previewContractPdf, refreshPassAuthSession, replaceAssetImage, requestErrorMessage, revokePassAuthSession, saveLayers, sealedPdfUrl, SESSION_EXPIRED_EVENT, skipFeishuBinding, transferInboxCase, updateAsset, updateAssetFolder, updateCaseInfo, uploadAsset, uploadCaseFile, type BootstrapPayload } from './api/client'
+import { acknowledgeFeishuImportFailure, assetImageUrl, caseApprovalProofUrl, casePdfUrl, closeInboxCase, completeFeishuBatchItem, createAssetFolder, createCase, deleteAsset, deleteCase, deleteCaseFile, dismissCompletedInboxCase, fetchBootstrap, fetchFeishuBatch, fetchFeishuBindUrl, finalizeCase, finalizeFeishuBatch, previewContractPdf, refreshPassAuthSession, replaceAssetImage, requestErrorMessage, revokePassAuthSession, saveLayers, sealedPdfUrl, SESSION_EXPIRED_EVENT, skipFeishuBinding, transferInboxCase, updateAsset, updateAssetFolder, updateCaseInfo, uploadAsset, uploadCaseFile, type BootstrapPayload } from './api/client'
 import { FeishuBatchAttachmentSelector } from './components/FeishuBatchAttachmentSelector'
+import { TaskAttachmentNames } from './components/TaskAttachmentNames'
 import { PdfWorkspace, type PdfWorkspaceDropInput, type PdfWorkspaceDropTool } from './components/PdfWorkspace'
 import { dispatchToast } from './components/toastEvents'
 import { createConsecutiveSealLayers, createDateLayer, createNormalStampLayer, layerWidthMillimeters, synchronizeConsecutiveSealLayers, type PageSizeMillimeters, } from './layerGeometry'
@@ -36,6 +37,7 @@ type SealPermissionKey =
   | 'page.archive'
   | 'page.assets'
   | 'page.feishu.manage'
+  | 'case.read'
   | 'case.create'
   | 'case.update'
   | 'case.delete_draft'
@@ -140,7 +142,7 @@ function todayText() {
 
 function statusLabel(status: SealCaseRecord['status']) {
   if (status === 'archived') return '已归档'
-  if (status === 'closed') return '已关闭（仅文字）'
+  if (status === 'closed') return '已关闭'
   if (status === 'ready') return '待盖章'
   return '草稿'
 }
@@ -312,8 +314,8 @@ function caseAssetUsage(record: SealCaseRecord) {
 }
 
 const SEAL_ROLE_PERMISSION_FALLBACKS: Record<NonNullable<BootstrapPayload['currentUser']['role']>, SealPermissionKey[]> = {
-  admin: ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'page.feishu.manage', 'case.create', 'case.update', 'case.finalize', 'case.download_pdf', 'asset.read', 'asset.stamp.manage', 'asset.folder.manage', 'asset.signature.manage'],
-  operator: ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'case.create', 'case.update', 'case.finalize', 'case.download_pdf', 'asset.read', 'asset.signature.manage'],
+  admin: ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'page.feishu.manage', 'case.read', 'case.create', 'case.update', 'case.delete_draft', 'case.finalize', 'case.download_pdf', 'asset.read', 'asset.stamp.manage', 'asset.folder.manage', 'asset.signature.manage'],
+  operator: ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'case.read', 'case.create', 'case.update', 'case.delete_draft', 'case.finalize', 'case.download_pdf', 'asset.read', 'asset.signature.manage'],
 }
 
 function hasSealPermission(currentUser: BootstrapPayload['currentUser'], permissionKey: SealPermissionKey) {
@@ -409,6 +411,9 @@ export default function App() {
   const [showAllAdminInboxes, setShowAllAdminInboxes] = useState(false)
   const [draggedInboxCaseId, setDraggedInboxCaseId] = useState('')
   const [transferTargets, setTransferTargets] = useState<Record<string, string>>({})
+  const [closingTask, setClosingTask] = useState<SealCaseRecord | null>(null)
+  const [closeReason, setCloseReason] = useState('')
+  const [closeTaskError, setCloseTaskError] = useState('')
   const [selectedAssetId, setSelectedAssetId] = useState('')
   const [selectedLibraryAssetId, setSelectedLibraryAssetId] = useState('')
   const [selectedStampFolderId, setSelectedStampFolderId] = useState(ALL_STAMP_FOLDER_ID)
@@ -470,6 +475,23 @@ export default function App() {
     const batchId = record.feishuBatchId
     return record.source === 'feishu' && Boolean(batchId) && (feishuBatchAttachmentCounts.get(batchId ?? '') ?? 0) > 1
   }, [feishuBatchAttachmentCounts])
+  const taskAttachments = useCallback((record: SealCaseRecord) => {
+    const attachments = record.source === 'feishu' && record.feishuBatchId
+      ? cases.filter((item) => item.source === 'feishu' && item.feishuBatchId === record.feishuBatchId)
+      : [record]
+    return [...attachments].sort((left, right) => (left.feishuAttachmentIndex ?? 0) - (right.feishuAttachmentIndex ?? 0))
+  }, [cases])
+  const taskHasPartialOwnership = useCallback((record: SealCaseRecord) => {
+    const attachments = taskAttachments(record)
+    return record.feishuBatchHasSplitOwners === true
+      || attachments.length < (record.feishuBatchAttachmentCount ?? attachments.length)
+      || new Set(attachments.map((item) => item.operatorAuthUserId)).size > 1
+  }, [taskAttachments])
+  const taskIsCompleted = useCallback((record: SealCaseRecord) => {
+    const attachments = taskAttachments(record)
+    return attachments.length === (record.feishuBatchAttachmentCount ?? attachments.length)
+      && attachments.every((item) => item.feishuCompletionStatus === 'completed')
+  }, [taskAttachments])
   const inboxCases = useMemo(() => {
     const visible = cases.filter((record) => manualCaseCreationEnabled
       ? record.status !== 'archived' && record.status !== 'closed'
@@ -480,10 +502,11 @@ export default function App() {
     )
     if (manualCaseCreationEnabled) return visible
     const representedBatchIds = new Set<string>()
-    return visible.filter((record) => {
+    return [...visible].sort((left, right) => (left.feishuAttachmentIndex ?? 0) - (right.feishuAttachmentIndex ?? 0)).filter((record) => {
       if (!record.feishuBatchId) return true
-      if (representedBatchIds.has(record.feishuBatchId)) return false
-      representedBatchIds.add(record.feishuBatchId)
+      const ownerBatchKey = `${record.feishuBatchId}:${record.operatorAuthUserId}`
+      if (representedBatchIds.has(ownerBatchKey)) return false
+      representedBatchIds.add(ownerBatchKey)
       return true
     })
   }, [cases, currentAuthUserId, isSealAdmin, manualCaseCreationEnabled])
@@ -565,7 +588,7 @@ export default function App() {
     const value = `${caseDisplayTitle(record)} ${caseDisplayReason(record)} ${record.operatorDisplayName} ${record.sourceFileName} ${usedAssets}`.toLowerCase()
     return value.includes(query.trim().toLowerCase())
   }, [query])
-  const filteredDraftCases = inboxCases.filter(recordMatchesQuery)
+  const filteredDraftCases = inboxCases.filter((record) => taskAttachments(record).some(recordMatchesQuery))
   const visibleDraftCases = isSealAdmin && !showAllAdminInboxes
     ? filteredDraftCases.filter((record) => record.operatorAuthUserId === currentAuthUserId)
     : filteredDraftCases
@@ -614,6 +637,11 @@ export default function App() {
   const canDeleteCases = bootstrap
     ? hasSealPermission(bootstrap.currentUser, 'case.delete_draft')
     : false
+  const canCloseInboxTasks = Boolean(canDeleteCases && bootstrap && hasSealPermission(bootstrap.currentUser, 'page.drafts'))
+  const canCloseTask = (record: SealCaseRecord) => canCloseInboxTasks
+    && (isSealAdmin || (record.operatorAuthUserId === currentAuthUserId && !taskHasPartialOwnership(record)))
+  const inboxTaskStatus = (record: SealCaseRecord) => taskHasPartialOwnership(record) && !isSealAdmin
+    ? '需管理员统一负责人' : taskIsCompleted(record) ? '已完成' : statusLabel(record.status)
   const canTransferCases = bootstrap
     ? hasSealPermission(bootstrap.currentUser, 'case.update')
     : false
@@ -1198,32 +1226,62 @@ export default function App() {
     }
   }
 
-  async function closeFeishuTask(record: SealCaseRecord) {
-    if (isMultiAttachmentFeishuBatch(record)) {
-      setError('多附件飞书批次不能单独关闭，请完成或转交整个附件批次。')
+  function startClosingTask(record: SealCaseRecord) {
+    setClosingTask(record)
+    setCloseReason('')
+    setCloseTaskError('')
+  }
+
+  function applyClosedCases(records: SealCaseRecord[]) {
+    const updated = new Map(records.map((record) => [record.id, record]))
+    setBootstrap((current) => current ? {
+      ...current,
+      cases: current.cases.map((item) => updated.get(item.id) ?? item),
+    } : current)
+    if (updated.has(activeCaseId)) {
+      setActiveCaseId('')
+      resetWorkbenchLocalState()
+      setActiveView('drafts')
+    }
+  }
+
+  async function closeFeishuTask() {
+    if (!closingTask) return
+    if (!closeReason.trim()) {
+      setCloseTaskError('请填写关闭原因')
       return
     }
+    setIsSaving(true)
+    setCloseTaskError('')
+    try {
+      if (closingTask.id === activeCaseId && layersDirty) await persistCurrentDraft()
+      const response = await closeInboxCase(closingTask.id, closeReason.trim())
+      applyClosedCases(response.cases)
+      setClosingTask(null)
+      dispatchToast('任务已关闭。', 'success')
+    } catch (closeError) {
+      setCloseTaskError(requestErrorMessage(closeError, '任务关闭失败'))
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  async function dismissCompletedTask(record: SealCaseRecord) {
     const confirmed = await confirm({
-      title: '关闭待办并仅保留文字',
-      message: `确认关闭待办「${caseDisplayTitle(record)}」？`,
-      impact: [
-        '该待办会从收件箱移除，原附件、PDF 预览和已放置的用印图层都会被删除。',
-        '标题、用印事由、公司主体、审批编号和负责人会作为文字记录保留在操作日志中。',
-      ],
-      confirmLabel: '关闭待办',
+      title: '移出收件箱',
+      message: caseDisplayReason(record) || caseDisplayTitle(record),
+      impact: ['整个任务将从收件箱移除，全部附件和用印记录保留在操作日志中。此操作不生成归档 PDF。'],
+      confirmLabel: '移出收件箱',
     })
     if (!confirmed) return
     setIsSaving(true)
     setError('')
     try {
-      const response = await closeInboxCase(record.id)
-      setBootstrap((current) => current ? {
-        ...current,
-        cases: current.cases.map((item) => item.id === response.case.id ? response.case : item),
-      } : current)
-      dispatchToast('待办已关闭，仅保留审批文字记录。', 'success')
-    } catch (closeError) {
-      setError(requestErrorMessage(closeError, '待办关闭失败'))
+      const response = await dismissCompletedInboxCase(record.id)
+      applyClosedCases(response.cases)
+      dispatchToast('已移出收件箱。', 'success')
+    } catch (dismissError) {
+      setError(requestErrorMessage(dismissError, '移出收件箱失败'))
     } finally {
       setIsSaving(false)
     }
@@ -1286,6 +1344,7 @@ export default function App() {
 
   function transferControls(record: SealCaseRecord) {
     if (!canTransferCases) return null
+    if (!isSealAdmin && taskHasPartialOwnership(record)) return null
     const options = activeSealUsers
       .filter((user) => user.authUserId !== record.operatorAuthUserId)
       .map((user) => ({ value: user.authUserId, label: user.displayName }))
@@ -2198,10 +2257,9 @@ export default function App() {
                 <section className="side-panel-section">
                   <div className="panel-heading"><h2>飞书审批信息</h2><HelpTip content="申请信息和附件来自已通过的飞书审批，仅供核对。" label="飞书审批信息说明" /></div>
                   <dl className="feishu-approval-summary">
-                    <div><dt>用印标题</dt><dd>{activeCase.title || '-'}</dd></div>
                     <div><dt>用印事由</dt><dd>{activeCase.sealReason || '-'}</dd></div>
                     <div><dt>公司主体</dt><dd>{activeCase.companyName || '-'}</dd></div>
-                    <div><dt>审批附件</dt><dd>{activeCase.sourceFileName || '-'}</dd></div>
+                    <div><dt>审批附件</dt><dd><TaskAttachmentNames attachments={taskAttachments(activeCase)} /></dd></div>
                     <div><dt>审批编号</dt><dd>{activeCase.feishuInstanceCode || '-'}</dd></div>
                     {Array.isArray(activeCase.summaryJson?.offlineStampOptionIds) && activeCase.summaryJson.offlineStampOptionIds.length > 0 ? (
                       <div><dt>线下用章</dt><dd>另有 {activeCase.summaryJson.offlineStampOptionIds.length} 项未进入 Seal，仍需按飞书审批在线下办理，不代表已完成。</dd></div>
@@ -2352,6 +2410,7 @@ export default function App() {
                   <span>{activeFeishuBatch.allCompleted ? '全部确认后统一归档' : '请逐份确认用印位置'}</span>
                 </div>
                 <div className="feishu-batch-footer__actions">
+                  {canCloseTask(activeCase) ? <TextAction danger disabled={isSaving} icon={<CircleX size={14} />} onClick={() => startClosingTask(activeCase)}>关闭任务</TextAction> : null}
                   <Button disabled={isSaving || !layersDirty} icon={<Save size={15} />} onClick={() => void saveCurrentFeishuAttachmentFromFooter()}>
                     保存当前附件
                   </Button>
@@ -2497,17 +2556,19 @@ export default function App() {
                             }}
                           >
                             <div className="inbox-task-card__content">
-                              <strong>{caseDisplayTitle(record)}</strong>
-                              <span>{caseDisplayReason(record)}</span>
-                              <span>{record.sourceFileName || '无附件名'} · {formatSealDateTime(record.updatedAt)}</span>
+                              <strong className="inbox-task-reason">{caseDisplayReason(record) || caseDisplayTitle(record)}</strong>
+                              <TaskAttachmentNames attachments={taskAttachments(record)} />
+                              <span>{inboxTaskStatus(record)} · {formatSealDateTime(record.updatedAt)}</span>
                             </div>
                             <div className="inbox-task-card__actions">
                               {record.operatorAuthUserId === currentAuthUserId ? (
                                 <TextAction aria-label={`开始用印 ${caseDisplayTitle(record)}`} disabled={isSaving} onClick={() => openCaseInWorkbench(record)}>开始用印</TextAction>
                               ) : null}
                               {transferControls(record)}
-                              {canDeleteCases && !isMultiAttachmentFeishuBatch(record) && (isSealAdmin || record.operatorAuthUserId === currentAuthUserId) ? (
-                                <TextAction danger aria-label={`关闭待办 ${caseDisplayTitle(record)}`} disabled={isSaving} icon={<CircleX size={12} />} onClick={() => void closeFeishuTask(record)}>关闭</TextAction>
+                              {canCloseTask(record) ? (
+                                taskIsCompleted(record)
+                                  ? <TextAction aria-label={`移出收件箱 ${caseDisplayTitle(record)}`} disabled={isSaving} onClick={() => void dismissCompletedTask(record)}>移出收件箱</TextAction>
+                                  : <TextAction danger aria-label={`关闭任务 ${caseDisplayTitle(record)}`} disabled={isSaving} icon={<CircleX size={12} />} onClick={() => startClosingTask(record)}>关闭任务</TextAction>
                               ) : null}
                             </div>
                           </article>
@@ -2521,10 +2582,10 @@ export default function App() {
                 <table className="archive-table">
                   <thead>
                     <tr>
-                      <th>标题</th>
+                      <th>{feishuOnly ? '用印事由' : '标题'}</th>
                       <th>状态</th>
                       <th>操作人</th>
-                      <th>用印事由</th>
+                      {feishuOnly ? null : <th>用印事由</th>}
                       <th>文件</th>
                       <th>更新时间</th>
                       <th>操作</th>
@@ -2534,11 +2595,11 @@ export default function App() {
                     {visibleDraftCases.length > 0 ? (
                       visibleDraftCases.map((record) => (
                         <tr key={record.id}>
-                          <td>{caseDisplayTitle(record)}</td>
-                          <td>{statusLabel(record.status)}</td>
+                          <td className="inbox-task-reason">{feishuOnly ? caseDisplayReason(record) || caseDisplayTitle(record) : caseDisplayTitle(record)}</td>
+                          <td>{inboxTaskStatus(record)}</td>
                           <td>{record.operatorDisplayName}</td>
-                          <td>{caseDisplayReason(record)}</td>
-                          <td>{record.sourceFileName || '-'}</td>
+                          {feishuOnly ? null : <td>{caseDisplayReason(record)}</td>}
+                          <td><TaskAttachmentNames attachments={taskAttachments(record)} /></td>
                           <td>{formatSealDateTime(record.updatedAt)}</td>
                           <td>
                             <TableActions>
@@ -2546,14 +2607,16 @@ export default function App() {
                                 {feishuOnly || record.source === 'feishu' ? '开始用印' : '继续编辑'}
                               </TextAction>
                               {record.source === 'feishu' ? transferControls(record) : null}
-                              {canDeleteCases && record.source === 'feishu' && !isMultiAttachmentFeishuBatch(record) && (isSealAdmin || record.operatorAuthUserId === currentAuthUserId) ? <TextAction danger aria-label={`关闭待办 ${caseDisplayTitle(record)}`} disabled={isSaving} icon={<CircleX size={12} />} onClick={() => void closeFeishuTask(record)}>关闭</TextAction> : null}
+                              {record.source === 'feishu' && canCloseTask(record) ? taskIsCompleted(record)
+                                ? <TextAction aria-label={`移出收件箱 ${caseDisplayTitle(record)}`} disabled={isSaving} onClick={() => void dismissCompletedTask(record)}>移出收件箱</TextAction>
+                                : <TextAction danger aria-label={`关闭任务 ${caseDisplayTitle(record)}`} disabled={isSaving} icon={<CircleX size={12} />} onClick={() => startClosingTask(record)}>关闭任务</TextAction> : null}
                               {canDeleteCases && record.source !== 'feishu' ? <TextAction aria-label={`删除草稿 ${caseDisplayTitle(record)}`} danger disabled={isSaving} icon={<Trash2 size={12} />} onClick={() => void deleteDraftCase(record)}>删除</TextAction> : null}
                             </TableActions>
                           </td>
                         </tr>
                       ))
                     ) : (
-                      <TableEmptyState colSpan={7} title={feishuOnly ? '暂无待办用印任务' : '暂无草稿'} />
+                      <TableEmptyState colSpan={feishuOnly ? 6 : 7} title={feishuOnly ? '暂无待办用印任务' : '暂无草稿'} />
                     )}
                   </tbody>
                 </table>
@@ -2585,7 +2648,7 @@ export default function App() {
                       <th>调用资产</th>
                       <th>文件</th>
                       <th>OA 截图</th>
-                      <th>归档时间</th>
+                      <th>处理时间</th>
                       <th>操作</th>
                     </tr>
                   </thead>
@@ -2596,9 +2659,9 @@ export default function App() {
                           <td>
                             {record.status === 'closed' ? (
                               <div className="archive-record-summary">
-                                <strong>{caseDisplayTitle(record)}</strong>
-                                <span>{caseDisplayReason(record)}</span>
+                                <strong>{caseDisplayReason(record) || caseDisplayTitle(record)}</strong>
                                 <small>{record.companyName || '未记录公司主体'} · 审批编号 {record.feishuInstanceCode || '-'}</small>
+                                {typeof record.summaryJson?.closeReason === 'string' ? <small>关闭原因：{record.summaryJson.closeReason}</small> : null}
                               </div>
                             ) : caseDisplayReason(record)}
                           </td>
@@ -2617,7 +2680,7 @@ export default function App() {
                               '-'
                             )}
                           </td>
-                          <td>{record.sourceFileName || '-'}</td>
+                          <td className="task-file-name">{record.sourceFileName || '-'}</td>
                           <td>
                             {record.approvalProofFileName ? (
                               <a
@@ -2636,7 +2699,9 @@ export default function App() {
                           <td>
                             {record.status === 'archived' && canDownloadArchivedPdfs
                               ? <TextActionLink href={sealedPdfUrl(record.id)}>下载 PDF</TextActionLink>
-                              : <span className="muted">{record.status === 'archived' ? '无下载权限' : record.status === 'closed' ? '仅文字记录' : '仅供查阅'}</span>}
+                              : record.status === 'closed' && record.sourceFileName && bootstrap && hasSealPermission(bootstrap.currentUser, 'case.read')
+                                ? <TextActionLink href={casePdfUrl(record.id, record.updatedAt)} target="_blank" rel="noreferrer">查看附件</TextActionLink>
+                                : <span className="muted">{record.status === 'archived' ? '无下载权限' : record.status === 'closed' && !record.sourceFileName ? '仅文字记录' : '仅供查阅'}</span>}
                           </td>
                         </tr>
                       ))
@@ -2992,6 +3057,24 @@ export default function App() {
               <Button disabled={isSaving} onClick={() => setFeishuBindingModalOpen(false)}>关闭</Button>
             </ModalActions>
           ) : null}
+        </Modal>
+        <Modal
+          open={Boolean(closingTask)}
+          title="关闭任务"
+          onClose={() => { if (!isSaving) setClosingTask(null) }}
+        >
+          {closingTask ? <>
+            <p className="inbox-task-reason">{caseDisplayReason(closingTask) || caseDisplayTitle(closingTask)}</p>
+            <TaskAttachmentNames attachments={taskAttachments(closingTask)} />
+            <p>关闭后整个任务移出收件箱，附件和已保存的用印内容继续保留。可在操作日志查看任务记录和附件，此操作不生成归档 PDF。</p>
+            {closingTask.id === activeCaseId && layersDirty ? <p>当前未保存的用印内容会先保存，再关闭任务。</p> : null}
+            <TextAreaField label="关闭原因" value={closeReason} onChange={setCloseReason} disabled={isSaving} required rows={3} />
+            {closeTaskError ? <ErrorState title="任务未关闭" message={closeTaskError} /> : null}
+            <ModalActions align="end">
+              <Button disabled={isSaving} onClick={() => setClosingTask(null)}>取消</Button>
+              <Button disabled={isSaving || !closeReason.trim()} variant="danger" onClick={() => void closeFeishuTask()}>关闭任务</Button>
+            </ModalActions>
+          </> : null}
         </Modal>
         <Modal
           open={Boolean(finalizedCase)}

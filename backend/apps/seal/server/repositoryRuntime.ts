@@ -42,6 +42,11 @@ interface CaseRow {
   feishu_batch_id: string
   allowed_stamp_asset_ids_json: string
   layers_revision: number
+  attachment_index?: number
+  completion_status?: string
+  completed_layers_revision?: number
+  batch_attachment_count?: number
+  batch_has_split_owners?: number
 }
 
 
@@ -128,6 +133,18 @@ function stringArray(value: string): string[] {
   }
 }
 
+const CASE_BATCH_METADATA_COLUMNS = 'batch_summary.batch_attachment_count, batch_summary.batch_has_split_owners'
+
+function caseBatchMetadataJoinSql(alias: 'c' | 'seal_cases') {
+  return `left join (
+            select feishu_batch_id, count(*) as batch_attachment_count,
+                   count(distinct operator_auth_user_id) > 1 as batch_has_split_owners
+            from seal_cases batch_case
+            where feishu_batch_id <> ''
+            group by feishu_batch_id
+          ) batch_summary on batch_summary.feishu_batch_id = ${alias}.feishu_batch_id`
+}
+
 function mapCase(row: CaseRow): SealCaseRecord {
   return {
     id: row.id,
@@ -158,6 +175,15 @@ function mapCase(row: CaseRow): SealCaseRecord {
     feishuConnectionId: row.feishu_connection_id,
     feishuInstanceCode: row.feishu_instance_code,
     feishuBatchId: row.feishu_batch_id,
+    ...(row.source === 'feishu' && row.feishu_batch_id && row.batch_attachment_count !== undefined ? {
+      feishuBatchAttachmentCount: row.batch_attachment_count,
+      feishuBatchHasSplitOwners: row.batch_has_split_owners === 1,
+    } : {}),
+    ...(row.source === 'feishu' && row.attachment_index !== undefined ? {
+      feishuAttachmentIndex: row.attachment_index,
+      feishuCompletionStatus: row.status === 'archived' || row.completion_status === 'archived' ? 'archived' as const
+        : row.completion_status === 'completed' && row.completed_layers_revision === (row.layers_revision ?? 0) ? 'completed' as const : 'pending' as const,
+    } : {}),
     allowedStampAssetIds: stringArray(row.allowed_stamp_asset_ids_json),
     layersRevision: row.layers_revision ?? 0,
   }
@@ -246,7 +272,7 @@ function mapProfile(row: Omit<SealProfile, 'role' | 'status'> & { role: string; 
 
 function assertDraft(record: SealCaseRecord) {
   if (record.status === 'archived' || record.status === 'closed') {
-    throw new HttpError(409, record.status === 'closed' ? '已关闭的文字记录不能修改' : '正式归档后不能修改')
+    throw new HttpError(409, record.status === 'closed' ? '已关闭的任务不能修改' : '正式归档后不能修改')
   }
 }
 
@@ -593,7 +619,10 @@ requireAnyPermission(actor: SealActor, keys: SealPermissionKey[]): void {
   }
 
 getCase(caseId: string): SealCaseRecord | null {
-    const row = this.db.prepare('select * from seal_cases where id = ?').get(caseId) as CaseRow | undefined
+    const row = this.db.prepare(`select c.*, ${CASE_BATCH_METADATA_COLUMNS}, i.attachment_index, i.completion_status, i.completed_layers_revision
+      from seal_cases c left join seal_feishu_batch_items i on i.case_id = c.id and i.batch_id = c.feishu_batch_id
+      ${caseBatchMetadataJoinSql('c')}
+      where c.id = ?`).get(caseId) as CaseRow | undefined
 
     return row ? mapCase(row) : null
   }
@@ -967,11 +996,12 @@ recoverInterruptedFeishuBatchFinalizations() {
 
 batchRows(batchId: string) {
     return this.db.prepare(
-      `select c.*, i.attachment_index, i.completion_status, i.completed_layers_revision, i.completed_at, i.archived_at as item_archived_at,
+      `select c.*, ${CASE_BATCH_METADATA_COLUMNS}, i.attachment_index, i.completion_status, i.completed_layers_revision, i.completed_at, i.archived_at as item_archived_at,
               b.archive_status, b.finalization_attempt_id, b.finalized_at
        from seal_feishu_approval_batches b
        join seal_feishu_batch_items i on i.batch_id = b.id
        join seal_cases c on c.id = i.case_id
+       ${caseBatchMetadataJoinSql('c')}
        where b.id = ?
        order by i.attachment_index asc`,
     ).all(batchId) as unknown as Array<CaseRow & { attachment_index: number; completion_status: string; completed_layers_revision: number; completed_at: string; item_archived_at: string; archive_status: string; finalization_attempt_id: string; finalized_at: string }>
@@ -993,13 +1023,13 @@ workbenchFromRecords(batchId: string, records: ReturnType<typeof this.requireBat
     const attachments: FeishuBatchWorkbench['attachments'] = records.map(({ row, record }) => ({
       case: record,
       attachmentIndex: row.attachment_index,
-      completionStatus: (record.status === 'archived' || row.completion_status === 'archived' ? 'archived' : row.completion_status === 'completed' ? 'completed' : 'pending') as 'pending' | 'completed' | 'archived',
+      completionStatus: record.feishuCompletionStatus ?? 'pending',
       completedAt: row.completed_at,
       completedLayersRevision: row.completed_layers_revision,
     }))
     const completedCount = attachments.filter((item) => item.completionStatus !== 'pending').length
     const allCompleted = attachments.length > 0 && completedCount === attachments.length
-    const canFinalize = archiveStatus === 'active' && allCompleted && records.every(({ record }) => (
+    const canFinalize = archiveStatus === 'active' && allCompleted && records.every(({ record }) => record.status !== 'closed') && records.every(({ record }) => (
       record.status === 'archived' ? this.canAccessCase(record, actor, 'download') : this.canAccessCase(record, actor, 'finalize')
     ))
     return { batchId, archiveStatus, totalCount: attachments.length, completedCount, allCompleted, canFinalize, attachments }
@@ -1285,88 +1315,75 @@ transferInboxCase(caseId: string, targetAuthUserId: string, actor: SealActor): S
       }
     }
 
-closeInboxCase(caseId: string, actor: SealActor): SealCaseRecord {
+closeInboxCase(caseId: string, actor: SealActor, reason: string): { case: SealCaseRecord; cases: SealCaseRecord[] } {
+      return this.removeInboxTask(caseId, actor, reason, false)
+    }
+
+dismissInboxCase(caseId: string, actor: SealActor): { case: SealCaseRecord; cases: SealCaseRecord[] } {
+      return this.removeInboxTask(caseId, actor, '已完成，移出收件箱', true)
+    }
+
+removeInboxTask(caseId: string, actor: SealActor, reason: string, requireCompleted: boolean): { case: SealCaseRecord; cases: SealCaseRecord[] } {
+      this.requirePermission(actor, 'case.delete_draft')
+      this.requirePermission(actor, 'page.drafts')
       const record = this.requireCase(caseId)
-      const canClose = record.operatorAuthUserId === actor.authUserId || this.hasGlobalCaseReadAccess(actor)
-      if (!canClose) {
+      const isAdmin = this.hasGlobalCaseReadAccess(actor)
+      if (record.operatorAuthUserId !== actor.authUserId && !isAdmin) {
         throw new HttpError(403, '只有待办当前负责人或 Seal 管理员可以关闭该用印任务')
       }
-      if (record.source !== 'feishu' || record.status === 'archived' || record.status === 'closed') {
-        throw new HttpError(409, '只有收件箱内未归档的飞书待办可以关闭')
-      }
-      if (record.feishuBatchId) {
-        const batchSize = this.db.prepare('select count(*) as count from seal_feishu_batch_items where batch_id = ?').get(record.feishuBatchId) as { count: number }
-        if (batchSize.count > 1) throw new HttpError(409, '多附件飞书批次不能单独关闭，请先完成并批量归档')
-        const batch = this.db.prepare('select archive_status from seal_feishu_approval_batches where id = ?').get(record.feishuBatchId) as { archive_status: string } | undefined
-        if (batch?.archive_status === 'finalizing') throw new HttpError(409, '该飞书批次正在批量归档，暂不能关闭')
-      }
-      let quarantined: ReturnType<SealRuntimeRepository['quarantineStoredPaths']> | null = null
-      let transactionStarted = false
+      if (typeof reason !== 'string' || !reason.trim()) throw new HttpError(400, '请填写关闭原因')
+      this.db.exec('begin immediate')
       try {
-        this.db.exec('begin immediate')
-        transactionStarted = true
-        const current = this.requireCase(record.id)
-        const canStillClose = current.operatorAuthUserId === actor.authUserId || this.hasGlobalCaseReadAccess(actor)
-        if (!canStillClose) {
+        this.requirePermission(actor, 'case.delete_draft')
+        this.requirePermission(actor, 'page.drafts')
+        const current = this.requireCase(caseId)
+        if (current.operatorAuthUserId !== actor.authUserId && !this.hasGlobalCaseReadAccess(actor)) {
           throw new HttpError(409, '待办负责人已变更，请刷新收件箱后重试')
         }
         if (current.source !== 'feishu' || current.status === 'archived' || current.status === 'closed') {
-          throw new HttpError(409, '待办状态已变更，请刷新收件箱后重试')
+          throw new HttpError(409, '只有收件箱内未归档的飞书待办可以关闭')
         }
+        const rows = current.feishuBatchId ? this.batchRows(current.feishuBatchId) : []
         if (current.feishuBatchId) {
-          const batchSize = this.db.prepare('select count(*) as count from seal_feishu_batch_items where batch_id = ?').get(current.feishuBatchId) as { count: number }
-          if (batchSize.count > 1) throw new HttpError(409, '多附件飞书批次不能单独关闭，请先完成并批量归档')
-          const batch = this.db.prepare('select archive_status from seal_feishu_approval_batches where id = ?').get(current.feishuBatchId) as { archive_status: string } | undefined
-          if (batch?.archive_status === 'finalizing') throw new HttpError(409, '该飞书批次正在批量归档，暂不能关闭')
+          const caseCount = this.db.prepare('select count(*) as count from seal_cases where feishu_batch_id = ?').get(current.feishuBatchId) as { count: number }
+          if (rows.length !== caseCount.count || !rows.some((row) => row.id === current.id)) throw new HttpError(409, '待办附件已变更，请刷新收件箱后重试')
         }
-        quarantined = this.quarantineStoredPaths([
-          current.approvalProofPath,
-          current.sourceFilePath,
-          current.normalizedPdfPath,
-          current.previewPdfPath,
-          current.archivedPdfPath,
-        ], current.id, 'closed')
-        this.db.prepare(
-          `update seal_cases
-           set status = 'closed',
-               approval_proof_path = '',
-               approval_proof_file_name = '',
-               source_file_path = '',
-               source_file_name = '',
-               normalized_pdf_path = '',
-               preview_pdf_path = '',
-               archived_pdf_path = '',
-               page_count = 0,
-               layers_json = '[]',
-               allowed_stamp_asset_ids_json = '[]',
-               updated_at = ?
-           where id = ?`,
-        ).run(nowIso(), record.id)
-        const updated = this.requireCase(record.id)
-        indexCase(this.db, updated)
-        this.recordAuditLog(record.id, actor, 'case_closed_text_only', {
-          feishuInstanceCode: record.feishuInstanceCode,
-          previousStatus: record.status,
-        })
+        if (rows.some((row) => row.archive_status === 'finalizing')) throw new HttpError(409, '该飞书批次正在批量归档，暂不能关闭')
+        const records = current.feishuBatchId ? rows.map(mapCase) : [current]
+        if (rows.some((row) => row.archive_status === 'archived' || row.completion_status === 'archived') || records.some((item) => item.status === 'archived' || item.status === 'closed' || item.source !== 'feishu')) {
+          throw new HttpError(409, '该飞书批次包含已归档或已关闭附件，不能关闭剩余待办')
+        }
+        if (!this.hasGlobalCaseReadAccess(actor) && records.some((item) => item.operatorAuthUserId !== actor.authUserId)) {
+          throw new HttpError(403, '该批次待办已被拆分，请联系 Seal 管理员统一关闭')
+        }
+        if (requireCompleted && (!current.feishuBatchId || records.some((item) => item.feishuCompletionStatus !== 'completed'))) {
+          throw new HttpError(409, '请先完成全部附件后再移出收件箱')
+        }
+        const timestamp = nowIso()
+        for (const item of records) {
+          const summary = { ...item.summaryJson, closeReason: reason.trim(), closedAt: timestamp, closedBy: actor.authUserId }
+          this.db.prepare(`update seal_cases set status = 'closed', summary_json = ?, updated_at = ? where id = ?`)
+            .run(JSON.stringify(summary), timestamp, item.id)
+          const updated = this.requireCase(item.id)
+          indexCase(this.db, updated)
+          this.recordAuditLog(item.id, actor, requireCompleted ? 'case_dismissed' : 'case_closed', {
+            batchId: current.feishuBatchId, feishuInstanceCode: item.feishuInstanceCode, previousStatus: item.status, closeReason: reason.trim(),
+          })
+        }
+        const cases = records.map((item) => this.requireCase(item.id))
+        const updated = cases.find((item) => item.id === caseId)!
         this.db.exec('commit')
+        return { case: updated, cases }
       } catch (error) {
-        if (transactionStarted) this.db.exec('rollback')
-        quarantined?.restore()
+        this.db.exec('rollback')
         throw error
       }
-      try {
-        quarantined?.purge()
-      } catch {
-        // The manifest remains on disk and startup cleanup will retry.
-      }
-
-      return this.requireCase(record.id)
     }
 
 deleteCase(caseId: string, actor: SealActor): { deletedCaseId: string } {
       const record = this.requireCaseForActor(caseId, actor, 'delete')
       if (record.source === 'feishu') {
-        throw new HttpError(409, '飞书待办不能彻底删除，请使用关闭并保留文字记录')
+        throw new HttpError(409, '飞书待办不能彻底删除，请关闭任务或将已完成任务移出收件箱')
       }
       if (record.status === 'archived') {
         throw new HttpError(409, '正式归档记录不能删除')
@@ -1414,9 +1431,11 @@ listCases(input: { query?: string; status?: string } = {}, actor?: SealActor): S
         if (unrestricted) {
           const rows = this.db
             .prepare(
-              `select seal_cases.*
+              `select seal_cases.*, ${CASE_BATCH_METADATA_COLUMNS}, i.attachment_index, i.completion_status, i.completed_layers_revision
                from seal_cases_fts
                join seal_cases on seal_cases.id = seal_cases_fts.case_id
+               left join seal_feishu_batch_items i on i.case_id = seal_cases.id and i.batch_id = seal_cases.feishu_batch_id
+               ${caseBatchMetadataJoinSql('seal_cases')}
                where seal_cases_fts match ?
                  and (? = '' or seal_cases.status = ?)
                order by seal_cases.updated_at desc`,
@@ -1428,9 +1447,11 @@ listCases(input: { query?: string; status?: string } = {}, actor?: SealActor): S
 
         const rows = this.db
           .prepare(
-            `select seal_cases.*
+            `select seal_cases.*, ${CASE_BATCH_METADATA_COLUMNS}, i.attachment_index, i.completion_status, i.completed_layers_revision
              from seal_cases_fts
              join seal_cases on seal_cases.id = seal_cases_fts.case_id
+             left join seal_feishu_batch_items i on i.case_id = seal_cases.id and i.batch_id = seal_cases.feishu_batch_id
+             ${caseBatchMetadataJoinSql('seal_cases')}
              where seal_cases_fts match ?
                and (? = '' or seal_cases.status = ?)
                and (
@@ -1453,8 +1474,10 @@ listCases(input: { query?: string; status?: string } = {}, actor?: SealActor): S
       if (unrestricted) {
         const rows = this.db
           .prepare(
-            `select *
+            `select seal_cases.*, ${CASE_BATCH_METADATA_COLUMNS}, i.attachment_index, i.completion_status, i.completed_layers_revision
              from seal_cases
+             left join seal_feishu_batch_items i on i.case_id = seal_cases.id and i.batch_id = seal_cases.feishu_batch_id
+             ${caseBatchMetadataJoinSql('seal_cases')}
              where (? = '' or status = ?)
              order by updated_at desc`,
           )
@@ -1465,8 +1488,10 @@ listCases(input: { query?: string; status?: string } = {}, actor?: SealActor): S
 
       const rows = this.db
         .prepare(
-          `select *
+          `select seal_cases.*, ${CASE_BATCH_METADATA_COLUMNS}, i.attachment_index, i.completion_status, i.completed_layers_revision
            from seal_cases
+           left join seal_feishu_batch_items i on i.case_id = seal_cases.id and i.batch_id = seal_cases.feishu_batch_id
+           ${caseBatchMetadataJoinSql('seal_cases')}
            where (? = '' or status = ?)
              and (
                operator_auth_user_id = ?
@@ -1804,8 +1829,16 @@ completeFeishuBatchItem(batchId: string, caseId: string, expectedLayersRevision:
       const timestamp = nowIso()
       this.db.exec('begin immediate')
       try {
-        const current = this.requireCase(caseId)
+        const currentRecords = this.requireBatchRecords(batchId, actor, 'finalize')
+        const currentItem = currentRecords.find((item) => item.record.id === caseId)
+        if (!currentItem) throw new HttpError(404, '飞书批次附件不存在')
+        if (currentItem.row.archive_status !== 'active') throw new HttpError(409, '该飞书批次正在归档或已归档，不能完成附件')
+        const current = currentItem.record
+        assertDraft(current)
+        assertWorkingPaperPrepared(current)
+        if (!current.normalizedPdfPath || current.layers.length === 0) throw new HttpError(409, '请先放置至少一个印章、签名或日期')
         if (current.layersRevision !== expectedLayersRevision) throw new HttpError(409, '附件图层已变更，请保存后重新完成')
+        this.requireLayerAssetsForActor(current.layers, actor, current.id)
         this.db.prepare(
           `update seal_feishu_batch_items
            set completion_status = 'completed', completed_layers_revision = ?, completed_at = ?

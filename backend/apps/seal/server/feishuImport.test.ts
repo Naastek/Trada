@@ -1,11 +1,11 @@
-import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 import { PDFDocument } from 'pdf-lib'
 import request from 'supertest'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createApp } from './createApp.js'
 import { createPdfConverter } from './documentConverter.js'
@@ -597,7 +597,7 @@ describe('Feishu approval imports', () => {
     await request(otherApp).delete(`/api/cases/${caseId}`).expect(403, { message: '无权访问该用印记录' })
     const ownerApp = await createTestApp(repository, { allowManualCases: false, authOverride: operator })
     await request(ownerApp).delete(`/api/cases/${caseId}`).expect(409, {
-      message: '飞书待办不能彻底删除，请使用关闭并保留文字记录',
+      message: '飞书待办不能彻底删除，请关闭任务或将已完成任务移出收件箱',
     })
     expect(repository.getCase(caseId)).not.toBeNull()
     await expect(access(importedRecord!.sourceFilePath)).resolves.toBeUndefined()
@@ -617,7 +617,7 @@ describe('Feishu approval imports', () => {
     expect(repository.getCase(archivedId)?.status).toBe('archived')
   })
 
-  it('rejects closing one attachment in a multi-attachment batch without changing files or state', async () => {
+  it('closes every batch attachment through HTTP and retains files, layers and owner history', async () => {
     const companyFolder = repository.createAssetFolder({ name: '关闭测试公司' }, admin)
     const requestedStamp = await repository.createAsset({
       buffer: pngBytes,
@@ -642,8 +642,8 @@ describe('Feishu approval imports', () => {
       applicantFeishuUserId: 'close-user',
       companyName: '关闭测试公司',
       companyFolderId: companyFolder.id,
-      title: '仅保留文字的审批',
-      sealReason: '附件无需继续存档',
+      title: '线下完成的审批',
+      sealReason: '文件已线下用印',
       allowedStampAssetIds: [requestedStamp.assetId],
       attachments: [
         { buffer: Buffer.from(await pdf.save()), originalName: '管理员关闭.pdf', mimeType: 'application/pdf' },
@@ -671,19 +671,217 @@ describe('Feishu approval imports', () => {
       message: '只有待办当前负责人或 Seal 管理员可以关闭该用印任务',
     })
 
-    const adminApp = await createTestApp(repository, { allowManualCases: false, authOverride: admin })
-    await request(adminApp).post(`/api/cases/${record.id}/close`).expect(409, {
-      message: '多附件飞书批次不能单独关闭，请先完成并批量归档',
-    })
-
     const ownerApp = await createTestApp(repository, { allowManualCases: false, authOverride: operator })
-    await request(ownerApp).post(`/api/cases/${imported.cases[1].id}/close`).expect(409)
-    expect(repository.getCase(record.id)).toEqual(expect.objectContaining({ status: 'ready', sourceFilePath: record.sourceFilePath }))
-    expect(repository.getCase(imported.cases[1].id)).toEqual(expect.objectContaining({ status: 'ready' }))
-    await expect(access(record.sourceFilePath)).resolves.toBeUndefined()
-    await expect(access(record.normalizedPdfPath)).resolves.toBeUndefined()
-    await expect(access(record.previewPdfPath)).resolves.toBeUndefined()
-    expect(repository.listAuditLogs().filter((item) => item.action === 'case_closed_text_only')).toHaveLength(0)
+    await request(ownerApp).post(`/api/cases/${record.id}/close`).expect(400, { message: '请填写关闭原因' })
+    await request(ownerApp).post(`/api/cases/${record.id}/close`).send({ reason: 123 }).expect(400)
+    const layered = setTestLayers(record.id, [{ id: 'close-stamp', type: 'stamp', assetVersionId: requestedStamp.id, pageIndex: 0, xRatio: 0.2, yRatio: 0.2, widthRatio: 0.2, heightRatio: 0.1, rotation: 0 }], operator)
+    const historicalArchive = repository.storagePath('archive', 'historical-evidence.pdf')
+    const proof = repository.storagePath('approval', 'historical-proof.png')
+    await mkdir(join(runtimeDir, 'files', 'archive'), { recursive: true })
+    await mkdir(join(runtimeDir, 'files', 'approval'), { recursive: true })
+    await writeFile(historicalArchive, 'historical archive evidence')
+    await writeFile(proof, pngBytes)
+    const evidenceDb = new DatabaseSync(join(runtimeDir, 'seal.sqlite'))
+    evidenceDb.prepare('update seal_cases set archived_pdf_path = ?, approval_proof_path = ?, approval_proof_file_name = ? where id = ?').run(historicalArchive, proof, 'historical-proof.png', record.id)
+    evidenceDb.close()
+    const before = imported.cases.map((item) => repository.getCase(item.id)!)
+    const fileSnapshots = await Promise.all(before.flatMap((item) => [item.sourceFilePath, item.normalizedPdfPath, item.previewPdfPath, item.archivedPdfPath, item.approvalProofPath]).filter(Boolean).map(async (path) => ({ path, bytes: await readFile(path) })))
+    const response = await request(ownerApp).post(`/api/cases/${record.id}/close`).send({ reason: ' 已在线下用印 ' }).expect(200)
+    expect(response.body.case.id).toBe(record.id)
+    expect(response.body.cases.map((item: { id: string }) => item.id)).toEqual(imported.cases.map((item) => item.id))
+    for (const original of before) {
+      const updated = repository.getCase(original.id)!
+      expect(updated).toEqual({ ...original, status: 'closed', updatedAt: expect.any(String), summaryJson: { ...original.summaryJson, closeReason: '已在线下用印', closedAt: expect.any(String), closedBy: operator.authUserId } })
+      for (const path of [original.sourceFilePath, original.normalizedPdfPath, original.previewPdfPath]) await expect(access(path)).resolves.toBeUndefined()
+    }
+    for (const file of fileSnapshots) expect(await readFile(file.path)).toEqual(file.bytes)
+    expect(repository.getCase(record.id)?.layers).toEqual(layered.layers)
+    expect(repository.listCases({}, operator).filter((item) => item.status !== 'closed')).toHaveLength(0)
+    const logs = repository.listAuditLogs().filter((item) => item.action === 'case_closed')
+    expect(logs).toHaveLength(2)
+    expect(logs.every((item) => item.actorAuthUserId === operator.authUserId && item.detail.closeReason === '已在线下用印')).toBe(true)
+    await request(ownerApp).post(`/api/cases/${record.id}/close`).send({ reason: '再次关闭' }).expect(409)
+    expect(() => setTestLayers(record.id, [], operator)).toThrow()
+    expect(() => repository.completeFeishuBatchItem(imported.batch.id, record.id, layered.layersRevision, operator)).toThrow()
+    expect(() => repository.claimFeishuBatchForFinalization(imported.batch.id, operator)).toThrow()
+    const readOnly = repository.getFeishuBatchWorkbench(imported.batch.id, operator)
+    expect(readOnly.canFinalize).toBe(false)
+  })
+
+  async function inboxLifecycleFixture() {
+    const folder = repository.createAssetFolder({ name: '生命周期测试公司' }, admin)
+    const stamp = await repository.createAsset({ buffer: pngBytes, originalName: 'lifecycle-stamp.png', mimeType: 'image/png', kind: 'stamp', name: '生命周期章', folderId: folder.id }, admin)
+    store.upsertIdentityLink({ connectionId: 'tenant-lifecycle', feishuUserId: 'lifecycle-user', authUserId: operator.authUserId }, admin)
+    const pdf = await PDFDocument.create()
+    pdf.addPage([595, 842])
+    const bytes = Buffer.from(await pdf.save())
+    const imported = await store.importApproval({
+      connectionId: 'tenant-lifecycle', approvalCode: 'approval-lifecycle', instanceCode: 'instance-lifecycle', applicantFeishuUserId: 'lifecycle-user',
+      companyName: folder.name, companyFolderId: folder.id, title: '生命周期审批', sealReason: '生命周期验收', allowedStampAssetIds: [stamp.assetId],
+      attachments: [{ buffer: bytes, originalName: '附件一.pdf', mimeType: 'application/pdf' }, { buffer: bytes, originalName: '附件二.pdf', mimeType: 'application/pdf' }],
+      pdfConverter: async (buffer) => buffer, previewPdfRenderer: async (buffer) => buffer,
+    })
+    const records = imported.cases.map((item, index) => setTestLayers(item.id, [{
+      id: `lifecycle-${index}`, type: 'stamp', pageIndex: 0, assetVersionId: stamp.id, xRatio: 0.4, yRatio: 0.4, widthRatio: 0.2, heightRatio: 0.2, rotation: 0,
+    }], operator))
+    return { imported, records }
+  }
+
+  it('dismisses only an entire completed batch and exposes revision-aware completion in bootstrap, search and case DTOs', async () => {
+    const { imported, records } = await inboxLifecycleFixture()
+    const app = await createTestApp(repository, { allowManualCases: false, authOverride: operator })
+    const id = records[0].id
+    await request(app).post(`/api/cases/${id}/dismiss`).expect(409)
+    repository.completeFeishuBatchItem(imported.batch.id, id, records[0].layersRevision, operator)
+    await request(app).post(`/api/cases/${id}/dismiss`).expect(409)
+    const firstBootstrap = await request(app).get('/api/bootstrap').expect(200)
+    expect(firstBootstrap.body.cases.find((item: { id: string }) => item.id === id)).toEqual(expect.objectContaining({ feishuAttachmentIndex: 1, feishuCompletionStatus: 'completed', feishuBatchAttachmentCount: 2, feishuBatchHasSplitOwners: false }))
+    expect(firstBootstrap.body.cases.find((item: { id: string }) => item.id === records[1].id)).toEqual(expect.objectContaining({ feishuAttachmentIndex: 2, feishuCompletionStatus: 'pending' }))
+    repository.completeFeishuBatchItem(imported.batch.id, records[1].id, records[1].layersRevision, operator)
+    const db = new DatabaseSync(join(runtimeDir, 'seal.sqlite'))
+    db.prepare('update seal_feishu_batch_items set completed_layers_revision = completed_layers_revision - 1 where case_id = ?').run(id)
+    expect(repository.getCase(id)?.feishuCompletionStatus).toBe('pending')
+    expect(repository.getFeishuBatchWorkbench(imported.batch.id, operator).allCompleted).toBe(false)
+    expect(repository.listCases({ query: '生命周期' }, operator).find((item) => item.id === id)?.feishuCompletionStatus).toBe('pending')
+    await request(app).post(`/api/cases/${id}/dismiss`).expect(409)
+    expect(records.map((item) => repository.getCase(item.id)?.status)).toEqual(['ready', 'ready'])
+    db.close()
+    repository.completeFeishuBatchItem(imported.batch.id, id, records[0].layersRevision, operator)
+    const before = records.map((item) => repository.getCase(item.id)!)
+    const dismissed = await request(app).post(`/api/cases/${records[1].id}/dismiss`).send({ reason: '忽略客户端原因' }).expect(200)
+    expect(dismissed.body.cases).toHaveLength(2)
+    expect(dismissed.body.case.id).toBe(records[1].id)
+    for (const original of before) {
+      expect(repository.getCase(original.id)).toEqual({ ...original, status: 'closed', updatedAt: expect.any(String), summaryJson: { ...original.summaryJson, closeReason: '已完成，移出收件箱', closedAt: expect.any(String), closedBy: operator.authUserId } })
+      await expect(access(original.sourceFilePath)).resolves.toBeUndefined()
+    }
+    expect(repository.listAuditLogs().filter((item) => item.action === 'case_dismissed')).toHaveLength(2)
+    await request(app).post(`/api/cases/${id}/dismiss`).expect(409)
+  })
+
+  it('aggregates batch metadata once for a large list instead of rescanning cases per record', () => {
+    const db = new DatabaseSync(join(runtimeDir, 'seal.sqlite'))
+    const insert = db.prepare(`insert into seal_cases(id, title, seal_reason, status, operator_auth_user_id, operator_username, operator_display_name, source, feishu_batch_id, created_at, updated_at)
+      values(?, '合成批次', '查询计划验收', 'ready', ?, 'synthetic', '合成账号', 'feishu', ?, '2026-09-30', '2026-09-30')`)
+    db.exec('begin')
+    for (let index = 0; index < 2000; index += 1) insert.run(`synthetic-${index}`, index % 2 === 0 ? operator.authUserId : 'hidden-owner', `synthetic-batch-${Math.floor(index / 5)}`)
+    db.exec('commit')
+    const prepareSpy = vi.spyOn(DatabaseSync.prototype, 'prepare')
+    let sql = ''
+    try {
+      const cases = repository.listCases({}, admin)
+      expect(cases).toHaveLength(2000)
+      expect(cases.every((record) => record.feishuBatchAttachmentCount === 5 && record.feishuBatchHasSplitOwners === true)).toBe(true)
+      sql = prepareSpy.mock.calls.find(([statement]) => statement.includes('batch_summary'))?.[0] ?? ''
+    } finally {
+      prepareSpy.mockRestore()
+    }
+    expect(sql).not.toBe('')
+    const plan = db.prepare(`explain query plan ${sql}`).all('', '') as Array<{ detail: string }>
+    const details = plan.map((step) => step.detail)
+    expect(details.filter((detail) => detail.includes('MATERIALIZE batch_summary'))).toHaveLength(1)
+    expect(details.filter((detail) => detail === 'SCAN batch_case')).toHaveLength(1)
+    expect(details.some((detail) => detail.includes('CORRELATED'))).toBe(false)
+    const visible = repository.listCases({}, operator)
+    expect(visible).toHaveLength(1000)
+    expect(visible.every((record) => record.operatorAuthUserId === operator.authUserId && record.feishuBatchAttachmentCount === 5 && record.feishuBatchHasSplitOwners === true)).toBe(true)
+    db.close()
+  })
+
+  it.each(['close', 'dismiss'])('serves preserved PDF bytes after %s without refreshing or editing the closed document', async (action) => {
+    const { imported, records } = await inboxLifecycleFixture()
+    if (action === 'dismiss') for (const record of records) repository.completeFeishuBatchItem(imported.batch.id, record.id, record.layersRevision, operator)
+    const previewPdfRenderer = vi.fn(async () => Buffer.from('%PDF-1.4 unintended-refresh'))
+    const app = await createTestApp(repository, { allowManualCases: false, authOverride: operator, previewPdfRenderer })
+    await request(app).post(`/api/cases/${records[0].id}/${action}`).send({ reason: '线下用印' }).expect(200)
+    const before = records.map((record) => repository.getCase(record.id))
+    const auditsBefore = repository.listAuditLogs()
+    for (const record of records) {
+      const expected = await readFile(record.previewPdfPath)
+      const response = await request(app).get(`/api/cases/${record.id}/pdf`).expect(200).expect('content-type', /application\/pdf/)
+      expect(response.body).toEqual(expected)
+      expect(await readFile(record.previewPdfPath)).toEqual(expected)
+      await request(app).post(`/api/cases/${record.id}/workspace`).expect(403)
+    }
+    expect(previewPdfRenderer).not.toHaveBeenCalled()
+    expect(records.map((record) => repository.getCase(record.id))).toEqual(before)
+    expect(repository.listAuditLogs()).toEqual(auditsBefore)
+  })
+
+  it('protects split owners and permission overrides while letting an active administrator close the entire batch', async () => {
+    const { imported, records } = await inboxLifecycleFixture()
+    repository.provisionPlatformUserProfile('other-owner', { username: 'other', displayName: '其他负责人' })
+    const db = new DatabaseSync(join(runtimeDir, 'seal.sqlite'))
+    db.prepare('update seal_cases set operator_auth_user_id = ? where id = ?').run('other-owner', records[1].id)
+    db.close()
+    const app = await createTestApp(repository, { allowManualCases: false, authOverride: operator })
+    const bootstrap = await request(app).get('/api/bootstrap').expect(200)
+    expect(bootstrap.body.cases).toHaveLength(1)
+    expect(bootstrap.body.cases[0]).toEqual(expect.objectContaining({ id: records[0].id, feishuBatchAttachmentCount: 2, feishuBatchHasSplitOwners: true }))
+    const privateCases = JSON.stringify(bootstrap.body.cases)
+    for (const hidden of [records[1].id, records[1].sourceFileName, 'other-owner']) expect(privateCases).not.toContain(hidden)
+    const listed = await request(app).get('/api/cases').expect(200)
+    expect(listed.body.cases).toHaveLength(1)
+    expect(listed.body.cases[0].feishuBatchAttachmentCount).toBe(2)
+    expect(listed.body.cases[0].feishuBatchHasSplitOwners).toBe(true)
+    expect(repository.listCases({ query: '生命周期' }, operator)).toEqual([expect.objectContaining({ id: records[0].id, feishuBatchAttachmentCount: 2, feishuBatchHasSplitOwners: true })])
+    expect(repository.getCase(records[0].id)).toEqual(expect.objectContaining({ feishuBatchAttachmentCount: 2, feishuBatchHasSplitOwners: true }))
+    await request(app).get(`/api/feishu/batches/${imported.batch.id}`).expect(403)
+    await request(app).get(`/api/cases/${records[1].id}/pdf`).expect(403)
+    await request(app).post(`/api/cases/${records[0].id}/close`).send({ reason: '线下用印' }).expect(403)
+    await request(app).post(`/api/cases/${records[0].id}/dismiss`).expect(403)
+    expect(imported.cases.map((item) => repository.getCase(item.id)?.status)).toEqual(['ready', 'ready'])
+    repository.setPermissionOverrides(operator.authUserId, { actor: admin, overrides: [{ key: 'page.drafts', effect: 'deny' }] })
+    await request(app).post(`/api/cases/${records[0].id}/close`).send({ reason: '线下用印' }).expect(403)
+    repository.setPermissionOverrides(operator.authUserId, { actor: admin, overrides: [{ key: 'case.delete_draft', effect: 'deny' }] })
+    await request(app).post(`/api/cases/${records[0].id}/close`).send({ reason: '线下用印' }).expect(403)
+    const adminApp = await createTestApp(repository, { allowManualCases: false, authOverride: admin })
+    repository.setProfileStatus(admin.authUserId, { actor: admin, status: 'inactive' })
+    await request(adminApp).post(`/api/cases/${records[0].id}/close`).send({ reason: '线下用印' }).expect(403)
+    repository.setProfileStatus(admin.authUserId, { actor: admin, status: 'active' })
+    await request(adminApp).post(`/api/cases/${records[0].id}/close`).send({ reason: '统一线下用印' }).expect(200)
+    expect(repository.listAuditLogs().filter((item) => item.action === 'case_closed').every((item) => item.actorAuthUserId === admin.authUserId)).toBe(true)
+    expect(repository.getCase(records[1].id)?.operatorAuthUserId).toBe('other-owner')
+  })
+
+  it.each(['archived', 'closed', 'item-archived'])('rejects closing a mixed historical batch containing a %s attachment', async (status) => {
+    const { records } = await inboxLifecycleFixture()
+    const db = new DatabaseSync(join(runtimeDir, 'seal.sqlite'))
+    if (status === 'item-archived') db.prepare("update seal_feishu_batch_items set completion_status = 'archived' where case_id = ?").run(records[1].id)
+    else db.prepare('update seal_cases set status = ? where id = ?').run(status, records[1].id)
+    db.close()
+    const app = await createTestApp(repository, { allowManualCases: false, authOverride: operator })
+    await request(app).post(`/api/cases/${records[0].id}/close`).send({ reason: '线下用印' }).expect(409)
+    await request(app).post(`/api/cases/${records[0].id}/dismiss`).expect(409)
+    expect(repository.getCase(records[0].id)?.status).toBe('ready')
+    expect(repository.getCase(records[1].id)?.status).toBe(status === 'item-archived' ? 'ready' : status)
+    expect(repository.listAuditLogs().filter((item) => item.action === 'case_closed' || item.action === 'case_dismissed')).toHaveLength(0)
+  })
+
+  it('refuses an incomplete batch-item projection rather than leaving an attachment in the inbox', async () => {
+    const { imported, records } = await inboxLifecycleFixture()
+    const db = new DatabaseSync(join(runtimeDir, 'seal.sqlite'))
+    db.prepare('delete from seal_feishu_batch_items where batch_id = ? and case_id = ?').run(imported.batch.id, records[1].id)
+    db.close()
+    const app = await createTestApp(repository, { allowManualCases: false, authOverride: operator })
+    await request(app).post(`/api/cases/${records[0].id}/close`).send({ reason: '线下用印' }).expect(409)
+    expect(records.map((item) => repository.getCase(item.id)?.status)).toEqual(['ready', 'ready'])
+    expect(repository.listAuditLogs().filter((item) => item.action === 'case_closed')).toHaveLength(0)
+  })
+
+  it('rolls back the entire close, search index and audit when a later batch item cannot be written', async () => {
+    const { records } = await inboxLifecycleFixture()
+    const db = new DatabaseSync(join(runtimeDir, 'seal.sqlite'))
+    db.exec(`create trigger block_second_close before update of status on seal_cases when old.source_file_name = '附件二.pdf' and new.status = 'closed' begin select raise(abort, 'injected write failure'); end`)
+    db.close()
+    const before = records.map((item) => repository.getCase(item.id))
+    const audits = repository.listAuditLogs()
+    const app = await createTestApp(repository, { allowManualCases: false, authOverride: operator })
+    await request(app).post(`/api/cases/${records[0].id}/close`).send({ reason: '线下用印' }).expect(500)
+    expect(records.map((item) => repository.getCase(item.id))).toEqual(before)
+    expect(repository.listAuditLogs()).toEqual(audits)
+    expect(repository.listCases({ query: '生命周期' }, operator).map((item) => item.status)).toEqual(['ready', 'ready'])
+    for (const item of records) for (const path of [item.sourceFilePath, item.normalizedPdfPath, item.previewPdfPath]) await expect(access(path)).resolves.toBeUndefined()
   })
 
   it('rejects closing a single attachment after its batch has been claimed for finalization', async () => {
@@ -723,7 +921,11 @@ describe('Feishu approval imports', () => {
     await expect(access(record.sourceFilePath)).resolves.toBeUndefined()
     await expect(access(record.normalizedPdfPath)).resolves.toBeUndefined()
     await expect(access(record.previewPdfPath)).resolves.toBeUndefined()
-    expect(() => repository.closeInboxCase(record.id, operator)).toThrow('该飞书批次正在批量归档，暂不能关闭')
+    expect(() => repository.closeInboxCase(record.id, operator, '线下用印')).toThrow('该飞书批次正在批量归档，暂不能关闭')
+    expect(() => repository.dismissInboxCase(record.id, operator)).toThrow('该飞书批次正在批量归档，暂不能关闭')
+    const finalizingApp = await createTestApp(repository, { allowManualCases: false, authOverride: operator })
+    await request(finalizingApp).post(`/api/cases/${record.id}/close`).send({ reason: '线下用印' }).expect(409)
+    await request(finalizingApp).post(`/api/cases/${record.id}/dismiss`).expect(409)
     expect(repository.getCase(record.id)).toEqual(expect.objectContaining({
       status: 'ready',
       operatorAuthUserId: operator.authUserId,
@@ -735,7 +937,7 @@ describe('Feishu approval imports', () => {
     await expect(access(record.sourceFilePath)).resolves.toBeUndefined()
     await expect(access(record.normalizedPdfPath)).resolves.toBeUndefined()
     await expect(access(record.previewPdfPath)).resolves.toBeUndefined()
-    expect(repository.listAuditLogs().filter((item) => item.caseId === record.id && item.action === 'case_closed_text_only')).toHaveLength(0)
+    expect(repository.listAuditLogs().filter((item) => item.caseId === record.id && item.action === 'case_closed')).toHaveLength(0)
   })
 
   it('lets the current owner transfer an inbox task and lets an admin reassign any inbox', async () => {

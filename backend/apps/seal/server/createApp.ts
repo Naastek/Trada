@@ -332,6 +332,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   }
 
   async function refreshFeishuPreview(record: SealCaseRecord) {
+    if (record.status === 'closed' || record.status === 'archived') return null
     if (!options.previewPdfRenderer || record.source !== 'feishu' || !record.normalizedPdfPath || !record.previewPdfPath) return null
     const refreshKey = JSON.stringify([record.id, record.normalizedPdfPath, record.previewPdfPath])
     const inFlight = previewRefreshes.get(refreshKey)
@@ -703,7 +704,12 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.post('/api/cases/:id/close', (request, response) => {
     const actor = actorWithPermission(request, repository, 'case.delete_draft')
-    response.json({ case: repository.closeInboxCase(stringParam(request, 'id'), actor) })
+    response.json(repository.closeInboxCase(stringParam(request, 'id'), actor, trimmedString(request.body?.reason)))
+  })
+
+  app.post('/api/cases/:id/dismiss', (request, response) => {
+    const actor = actorWithPermission(request, repository, 'case.delete_draft')
+    response.json(repository.dismissInboxCase(stringParam(request, 'id'), actor))
   })
 
   app.delete('/api/cases/:id', (request, response) => {

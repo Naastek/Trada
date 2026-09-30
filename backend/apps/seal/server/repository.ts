@@ -27,7 +27,8 @@ export interface Repository {
   createCase(input: SealCaseInput, actor: SealActor): SealCaseRecord
   updateCaseInfo(caseId: string, input: SealCaseInput, actor: SealActor): SealCaseRecord
   transferInboxCase(caseId: string, targetAuthUserId: string, actor: SealActor): SealCaseRecord
-  closeInboxCase(caseId: string, actor: SealActor): SealCaseRecord
+  closeInboxCase(caseId: string, actor: SealActor, reason: string): { case: SealCaseRecord; cases: SealCaseRecord[] }
+  dismissInboxCase(caseId: string, actor: SealActor): { case: SealCaseRecord; cases: SealCaseRecord[] }
   deleteCase(caseId: string, actor: SealActor): { deletedCaseId: string }
   listCases(input?: { query?: string; status?: string }, actor?: SealActor): SealCaseRecord[]
   getCase(caseId: string): SealCaseRecord | null
@@ -478,6 +479,7 @@ export function createRepository(options: CreateRepositoryOptions): Repository {
     updateCaseInfo: runtime.updateCaseInfo.bind(runtime),
     transferInboxCase: runtime.transferInboxCase.bind(runtime),
     closeInboxCase: runtime.closeInboxCase.bind(runtime),
+    dismissInboxCase: runtime.dismissInboxCase.bind(runtime),
     deleteCase: runtime.deleteCase.bind(runtime),
     listCases: runtime.listCases.bind(runtime),
     getCase: runtime.getCase.bind(runtime),

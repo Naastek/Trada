@@ -301,8 +301,15 @@ export function deleteCase(caseId: string) {
   })
 }
 
-export function closeInboxCase(caseId: string) {
-  return requestJson<{ case: SealCaseRecord }>(`/api/cases/${encodeURIComponent(caseId)}/close`, {
+export function closeInboxCase(caseId: string, reason: string) {
+  return requestJson<{ case: SealCaseRecord; cases: SealCaseRecord[] }>(`/api/cases/${encodeURIComponent(caseId)}/close`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  })
+}
+
+export function dismissCompletedInboxCase(caseId: string) {
+  return requestJson<{ case: SealCaseRecord; cases: SealCaseRecord[] }>(`/api/cases/${encodeURIComponent(caseId)}/dismiss`, {
     method: 'POST',
   })
 }

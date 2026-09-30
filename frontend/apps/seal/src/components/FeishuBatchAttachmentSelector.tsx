@@ -38,9 +38,9 @@ export function FeishuBatchAttachmentSelector({
   }, [activeCaseId])
 
   function onKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    const targetIndex = event.key === 'ArrowRight'
+    const targetIndex = event.key === 'ArrowDown' || event.key === 'ArrowRight'
       ? Math.min(ordered.length - 1, index + 1)
-      : event.key === 'ArrowLeft'
+      : event.key === 'ArrowUp' || event.key === 'ArrowLeft'
         ? Math.max(0, index - 1)
         : event.key === 'Home'
           ? 0
@@ -61,7 +61,7 @@ export function FeishuBatchAttachmentSelector({
         <strong>审批附件</strong>
         <span>{ordered.length} 个文件</span>
       </div>
-      <div aria-label="飞书审批附件列表" className="feishu-batch-selector__tabs" role="tablist">
+      <div aria-label="飞书审批附件列表" aria-orientation="vertical" className="feishu-batch-selector__tabs" role="tablist">
         {ordered.map((attachment, index) => {
           const active = attachment.case.id === activeCaseId
           const status = statusFor(attachment, activeCaseId, dirty)

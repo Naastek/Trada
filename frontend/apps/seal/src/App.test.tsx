@@ -320,7 +320,7 @@ describe('Seal workspace', () => {
   it('uses the shared table empty state for every empty Seal data table', () => {
     expect(appSource).toContain("import { TableEmptyState } from '@trada/ui/table'")
     expect((appSource.match(/<TableEmptyState/g) ?? [])).toHaveLength(3)
-    expect(appSource).toContain("<TableEmptyState colSpan={7} title={feishuOnly ? '暂无待办用印任务' : '暂无草稿'} />")
+    expect(appSource).toContain("<TableEmptyState colSpan={feishuOnly ? 6 : 7} title={feishuOnly ? '暂无待办用印任务' : '暂无草稿'} />")
     expect(appSource).toContain('<TableEmptyState colSpan={feishuOnly ? 8 : 7} title="暂无历史用印记录" />')
     expect(appSource).toContain('colSpan={5}')
     expect(appSource).toContain('title="当前连接暂无绑定"')
@@ -524,7 +524,8 @@ describe('Seal workspace', () => {
     const sidePanel = await screen.findByRole('complementary', { name: '操作细节' })
 
     expect(within(sidePanel).queryByRole('textbox', { name: '用印标题与事由' })).not.toBeInTheDocument()
-    expect(within(sidePanel).getByText('采购合同用印')).toBeInTheDocument()
+    expect(within(sidePanel).getByText('用印事由')).toBeInTheDocument()
+    expect(within(sidePanel).queryByText('用印标题')).not.toBeInTheDocument()
     expect(within(sidePanel).getByText('年度采购合同已经审批通过')).toBeInTheDocument()
     expect(within(sidePanel).getByText('万汇公司')).toBeInTheDocument()
     expect(within(sidePanel).getByText('采购合同.pdf')).toBeInTheDocument()
@@ -1190,7 +1191,7 @@ describe('Seal workspace', () => {
       '调用资产',
       '文件',
       'OA 截图',
-      '归档时间',
+      '处理时间',
       '操作',
     ])
     expect(screen.getByRole('img', { name: 'OA 审批截图：正式归档合同用印' })).toHaveAttribute(

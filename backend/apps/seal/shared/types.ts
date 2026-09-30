@@ -100,6 +100,10 @@ export interface SealCaseRecord {
   feishuConnectionId: string
   feishuInstanceCode: string
   feishuBatchId: string
+  feishuAttachmentIndex?: number
+  feishuBatchAttachmentCount?: number
+  feishuBatchHasSplitOwners?: boolean
+  feishuCompletionStatus?: 'pending' | 'completed' | 'archived'
   allowedStampAssetIds: string[]
   layersRevision: number
 }
