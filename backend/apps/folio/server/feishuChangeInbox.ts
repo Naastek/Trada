@@ -1,11 +1,12 @@
 import { DatabaseSync } from 'node:sqlite'
+import { HttpError } from './httpError.js'
 
 import { getCatalog, type CatalogFields } from './catalog.js'
 import type { FeishuClient, FeishuConfig } from './feishuClient.js'
 import type { VerifiedFeishuRecordChange } from './feishuDeletionEvents.js'
 import type { Repository } from './repository.js'
 
-type InboxRow = { event_id: string; action_index: number; payload_json: string; received_at: string }
+type InboxRow = { event_id: string; action_index: number; payload_json: string; received_at: string; attempts: number }
 type SnapshotField = { fieldId: string; fieldValue: string }
 
 function asObject(value: unknown): Record<string, unknown> | null { return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null }
@@ -55,7 +56,8 @@ function managedFields(config: FeishuConfig, change: VerifiedFeishuRecordChange,
 }
 
 /** Stores only verified callbacks, then resolves names and managed values asynchronously. */
-export function createFeishuChangeInbox(sqlitePath: string, repository: Repository, client: FeishuClient, config: FeishuConfig) {
+export function createFeishuChangeInbox(sqlitePath: string, repository: Repository, client: FeishuClient, config: FeishuConfig, options: { now?: () => Date } = {}) {
+  const now = options.now ?? (() => new Date())
   const db = new DatabaseSync(sqlitePath)
   db.exec(`pragma busy_timeout=5000;
     create table if not exists folio_feishu_change_inbox (
@@ -63,14 +65,37 @@ export function createFeishuChangeInbox(sqlitePath: string, repository: Reposito
       received_at text not null, processed_at text, attempts integer not null default 0, error text,
       primary key(event_id, action_index)
     );`)
+  // Additive operational metadata only; event payloads and evidence are retained.
+  const columns = new Set((db.prepare('pragma table_info(folio_feishu_change_inbox)').all() as Array<{ name: string }>).map(column => column.name))
+  for (const [name, definition] of [['next_attempt_at', "text not null default ''"], ['quarantined_at', 'text']] as const) {
+    if (!columns.has(name)) db.exec(`alter table folio_feishu_change_inbox add column ${name} ${definition}`)
+  }
+  db.exec(`create index if not exists folio_change_due on folio_feishu_change_inbox(processed_at,quarantined_at,next_attempt_at,received_at);
+    create index if not exists folio_change_record_order on folio_feishu_change_inbox(
+      json_extract(payload_json,'$.appToken'),json_extract(payload_json,'$.tableId'),json_extract(payload_json,'$.recordId'),processed_at,received_at,event_id,action_index);
+    create table if not exists folio_feishu_change_retries (
+      id integer primary key, event_id text not null, action_index integer not null,
+      actor_auth_user_id text not null, retried_at text not null
+    );`)
+  const nextRow = db.prepare(`select q.event_id,q.action_index,q.payload_json,q.received_at,q.attempts
+    from folio_feishu_change_inbox q
+    where q.processed_at is null and q.quarantined_at is null and q.next_attempt_at<=?
+      and not exists (select 1 from folio_feishu_change_inbox previous
+        where previous.processed_at is null
+          and json_extract(previous.payload_json,'$.appToken')=json_extract(q.payload_json,'$.appToken')
+          and json_extract(previous.payload_json,'$.tableId')=json_extract(q.payload_json,'$.tableId')
+          and json_extract(previous.payload_json,'$.recordId')=json_extract(q.payload_json,'$.recordId')
+          and (previous.received_at,previous.event_id,previous.action_index)<(q.received_at,q.event_id,q.action_index))
+    order by q.received_at,q.event_id,q.action_index limit 1`)
   let running: Promise<void> | null = null
   function enqueue(change: VerifiedFeishuRecordChange) {
     db.prepare('insert into folio_feishu_change_inbox(event_id,action_index,payload_json,received_at) values(?,?,?,?) on conflict(event_id,action_index) do nothing')
-      .run(change.eventId, change.actionIndex, JSON.stringify(change), new Date().toISOString())
+      .run(change.eventId, change.actionIndex, JSON.stringify(change), now().toISOString())
   }
   async function processRows() {
-    const rows = db.prepare('select event_id,action_index,payload_json,received_at from folio_feishu_change_inbox where processed_at is null order by received_at,event_id,action_index limit 100').all() as InboxRow[]
-    for (const row of rows) {
+    for (let processed = 0; processed < 100; processed++) {
+      const row = nextRow.get(now().toISOString()) as InboxRow | undefined
+      if (!row) break
       try {
         const change = JSON.parse(row.payload_json) as VerifiedFeishuRecordChange
         let resolved: { name: string | null } | null = null
@@ -86,14 +111,39 @@ export function createFeishuChangeInbox(sqlitePath: string, repository: Reposito
           exactFieldEvidence: hasSnapshot && before.unknown.length === 0 && after.unknown.length === 0 && !before.attachmentSummary && !after.attachmentSummary,
           note: !hasSnapshot ? '已验证飞书事件未提供可映射的受管字段快照' : before.unknown.length || after.unknown.length ? '部分飞书字段快照无法安全转换为 Folio 稳定身份或附件摘要' : before.attachmentSummary || after.attachmentSummary ? '附件仅保留名称摘要，不能作为精确字段证据' : null,
         })
-        db.prepare('update folio_feishu_change_inbox set processed_at=?,attempts=attempts+1,error=null where event_id=? and action_index=?').run(new Date().toISOString(), row.event_id, row.action_index)
+        db.prepare('update folio_feishu_change_inbox set processed_at=?,attempts=attempts+1,error=null where event_id=? and action_index=?').run(now().toISOString(), row.event_id, row.action_index)
       } catch {
-        db.prepare('update folio_feishu_change_inbox set attempts=attempts+1,error=? where event_id=? and action_index=?').run('资料变更事件处理未完成，将自动重试', row.event_id, row.action_index)
+        const failedAt = now()
+        const quarantinedAt = row.attempts + 1 >= 8 ? failedAt.toISOString() : null
+        const retryAt = new Date(failedAt.getTime() + Math.min(3_600_000, 30_000 * 2 ** Math.min(row.attempts, 7))).toISOString()
+        db.prepare('update folio_feishu_change_inbox set attempts=attempts+1,error=?,next_attempt_at=?,quarantined_at=? where event_id=? and action_index=?')
+          .run(quarantinedAt ? '资料变更事件处理失败，已暂停自动重试' : '资料变更事件处理未完成，将自动重试', retryAt, quarantinedAt, row.event_id, row.action_index)
       }
     }
   }
   return {
     enqueue,
+    failures() {
+      return db.prepare(`select event_id eventId,action_index actionIndex,attempts,next_attempt_at nextAttemptAt,
+        quarantined_at quarantinedAt,error from folio_feishu_change_inbox
+        where processed_at is null and attempts>0 order by received_at,event_id,action_index limit 100`).all() as Array<{
+          eventId: string; actionIndex: number; attempts: number; nextAttemptAt: string; quarantinedAt: string | null; error: string
+        }>
+    },
+    retry(eventId: string, actionIndex: number, actorAuthUserId: string) {
+      if (!eventId.trim() || eventId.length > 500 || !Number.isSafeInteger(actionIndex) || actionIndex < 0 || !actorAuthUserId.trim()) throw new HttpError(400, '重试事件参数无效')
+      if (running) throw new HttpError(409, '事件正在处理，请稍后重试')
+      db.exec('begin immediate')
+      try {
+        const row = db.prepare('select attempts,processed_at from folio_feishu_change_inbox where event_id=? and action_index=?').get(eventId, actionIndex) as { attempts: number; processed_at: string | null } | undefined
+        if (!row || row.processed_at) throw new HttpError(404, '待重试事件不存在')
+        if (!row.attempts) { db.exec('commit'); return { retried: false } }
+        db.prepare("update folio_feishu_change_inbox set attempts=0,next_attempt_at='',quarantined_at=null,error=null where event_id=? and action_index=?").run(eventId, actionIndex)
+        db.prepare('insert into folio_feishu_change_retries(event_id,action_index,actor_auth_user_id,retried_at) values(?,?,?,?)').run(eventId, actionIndex, actorAuthUserId, now().toISOString())
+        db.exec('commit')
+        return { retried: true }
+      } catch (error) { db.exec('rollback'); throw error }
+    },
     process() { if (!running) running = processRows().finally(() => { running = null }); return running },
     async close() { if (running) await running; db.close() },
   }

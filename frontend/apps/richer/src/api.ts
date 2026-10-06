@@ -152,51 +152,65 @@ export async function fileToBase64(file: File, maxBytes = MAX_RICHER_DOCUMENT_BY
 }
 
 export const richerApi = {
-  async bootstrap(): Promise<Bootstrap> {
-    const raw = requiredRecord(await request<unknown>('/bootstrap'), 'bootstrap')
-    const actor = requiredValue<Actor>(raw.actor, 'actor')
-    const capabilities = requiredValue<Capabilities>(raw.capabilities, 'capabilities')
-    const contractRecognitionRaw = raw.contractRecognition == null ? null : requiredRecord(raw.contractRecognition, 'contractRecognition')
-    const contractRecognition = contractRecognitionRaw
-      ? { provider: requiredValue<'qwen'>(contractRecognitionRaw.provider, 'contractRecognition.provider'), model: requiredValue<string>(contractRecognitionRaw.model, 'contractRecognition.model') }
-      : null
-    const [profiles, customerGroups, businessPortfolios, parties, categories, ownEntities, products, deals, legalContracts, contractLinks, otherCosts, executions, freightOrders, settlementPeriods, documents, reporting, audit] = await Promise.all([
-      capabilities.assignDealOwners ? this.profiles() : Promise.resolve([]), this.customerGroups(), Array.isArray(raw.businessPortfolios) ? Promise.resolve(raw.businessPortfolios as BusinessPortfolio[]) : this.businessPortfolios().catch(() => []), this.parties(), this.categories(), this.ownEntities(), this.products(), this.deals(), this.legalContracts(), this.contractLinks(), this.otherCosts(), this.executions(), this.freightOrders(), this.settlementPeriods(), this.documents(), this.reporting(),
-      capabilities.viewAudit ? this.audit() : Promise.resolve([]),
-    ])
-    return { actor, capabilities: { ...capabilities, createBusinessPortfolios: capabilities.createBusinessPortfolios ?? false, manageBusinessPortfolios: capabilities.manageBusinessPortfolios ?? false }, contractRecognition, currencies: requiredArray<Currency>(raw.currencies, 'currencies'), taxBasisRequired: requiredValue<true>(raw.taxBasisRequired, 'taxBasisRequired'), profiles, customerGroups, businessPortfolios, businessPortfoliosSupported: Array.isArray(raw.businessPortfolios), parties, categories, ownEntities, products, deals, legalContracts, contractLinks, otherCosts, executions, freightOrders, settlementPeriods, documents, reporting, audit }
+  async bootstrap(callerSignal?: AbortSignal): Promise<Bootstrap> {
+    callerSignal?.throwIfAborted()
+    const controller = new AbortController()
+    const signal = controller.signal
+    const abort = () => controller.abort()
+    callerSignal?.addEventListener('abort', abort, { once: true })
+    try {
+      const raw = requiredRecord(await request<unknown>('/bootstrap', { signal }), 'bootstrap')
+      signal.throwIfAborted()
+      const actor = requiredValue<Actor>(raw.actor, 'actor')
+      const capabilities = requiredValue<Capabilities>(raw.capabilities, 'capabilities')
+      const contractRecognitionRaw = raw.contractRecognition == null ? null : requiredRecord(raw.contractRecognition, 'contractRecognition')
+      const contractRecognition = contractRecognitionRaw
+        ? { provider: requiredValue<'qwen'>(contractRecognitionRaw.provider, 'contractRecognition.provider'), model: requiredValue<string>(contractRecognitionRaw.model, 'contractRecognition.model') }
+        : null
+      const [profiles, customerGroups, businessPortfolios, parties, categories, ownEntities, products, deals, legalContracts, contractLinks, otherCosts, executions, freightOrders, settlementPeriods, documents, reporting, audit] = await Promise.all([
+        capabilities.assignDealOwners ? this.profiles(signal) : Promise.resolve([]), this.customerGroups(signal), Array.isArray(raw.businessPortfolios) ? Promise.resolve(raw.businessPortfolios as BusinessPortfolio[]) : this.businessPortfolios(signal).catch(error => { if (signal.aborted || error instanceof ApiError && error.status === 401) throw error; return [] }), this.parties(signal), this.categories(signal), this.ownEntities(signal), this.products(signal), this.deals(signal), this.legalContracts(signal), this.contractLinks(signal), this.otherCosts(signal), this.executions(signal), this.freightOrders(signal), this.settlementPeriods(signal), this.documents(signal), this.reporting({}, signal),
+        capabilities.viewAudit ? this.audit(signal) : Promise.resolve([]),
+      ])
+      signal.throwIfAborted()
+      return { actor, capabilities: { ...capabilities, createBusinessPortfolios: capabilities.createBusinessPortfolios ?? false, manageBusinessPortfolios: capabilities.manageBusinessPortfolios ?? false }, contractRecognition, currencies: requiredArray<Currency>(raw.currencies, 'currencies'), taxBasisRequired: requiredValue<true>(raw.taxBasisRequired, 'taxBasisRequired'), profiles, customerGroups, businessPortfolios, businessPortfoliosSupported: Array.isArray(raw.businessPortfolios), parties, categories, ownEntities, products, deals, legalContracts, contractLinks, otherCosts, executions, freightOrders, settlementPeriods, documents, reporting, audit }
+    } catch (error) {
+      controller.abort()
+      throw error
+    } finally {
+      callerSignal?.removeEventListener('abort', abort)
+    }
   },
-  profiles: async () => listEnvelope<OwnerProfile>(await request<unknown>('/profiles'), 'profiles'),
+  profiles: async (signal?: AbortSignal) => listEnvelope<OwnerProfile>(await request<unknown>('/profiles', { signal }), 'profiles'),
   folioCatalog: async (sourceTable: 'customer_groups' | 'own_entities' | 'parties' | 'products') => request<FolioCatalog>(`/folio-catalog?${new URLSearchParams({ sourceTable })}`),
   createFolioBinding: async (payload: { sourceTable: 'customer_groups' | 'own_entities' | 'parties' | 'products'; folioRecordId: string; folioSkuRecordId?: string; configuration: Record<string, unknown> }) => request<{ sourceTable: string; sourceId: string; status: 'active' }>('/folio-bindings', { method: 'POST', body: JSON.stringify(payload) }),
-  parties: async () => listEnvelope<Party>(await request<unknown>('/parties'), 'parties'),
-  customerGroups: async () => listEnvelope<CustomerGroup>(await request<unknown>('/customer-groups'), 'customerGroups'),
-  businessPortfolios: async () => listEnvelope<BusinessPortfolio>(await request<unknown>('/business-portfolios'), 'businessPortfolios'),
-  customerTitleReferences: async () => listEnvelope<CustomerTitleReference>(await request<unknown>('/customer-titles'), 'customerTitles'),
+  parties: async (signal?: AbortSignal) => listEnvelope<Party>(await request<unknown>('/parties', { signal }), 'parties'),
+  customerGroups: async (signal?: AbortSignal) => listEnvelope<CustomerGroup>(await request<unknown>('/customer-groups', { signal }), 'customerGroups'),
+  businessPortfolios: async (signal?: AbortSignal) => listEnvelope<BusinessPortfolio>(await request<unknown>('/business-portfolios', { signal }), 'businessPortfolios'),
+  customerTitleReferences: async (signal?: AbortSignal) => listEnvelope<CustomerTitleReference>(await request<unknown>('/customer-titles', { signal }), 'customerTitles'),
   deleteCustomerTitle: async (id: string) => request<void>(`/customer-titles/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   deleteBusinessPortfolio: async (id: string) => request<void>(`/business-portfolios/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   createBusinessPortfolio: async (payload: { customerGroupId: string; name: string }) => unwrap<BusinessPortfolio>(await request<unknown>('/business-portfolios', { method: 'POST', body: JSON.stringify(payload) }), 'businessPortfolio'),
   updateBusinessPortfolio: async (id: string, payload: { name: string; status: BusinessPortfolio['status'] }) => unwrap<BusinessPortfolio>(await request<unknown>(`/business-portfolios/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }), 'businessPortfolio'),
   updateCustomerGroupBusinessSettings: async (id: string, payload: { status: CustomerGroup['status'] }) => unwrap<CustomerGroup>(await request<unknown>(`/customer-groups/${encodeURIComponent(id)}/business-settings`, { method: 'PATCH', body: JSON.stringify(payload) }), 'customerGroup'),
-  categories: async () => listEnvelope<Category>(await request<unknown>('/categories'), 'categories'),
+  categories: async (signal?: AbortSignal) => listEnvelope<Category>(await request<unknown>('/categories', { signal }), 'categories'),
   createCategory: async (name: string) => unwrap<Category>(await request<unknown>('/categories', { method: 'POST', body: JSON.stringify({ name }) }), 'category'),
   updateCategory: async (id: string, payload: { name: string; status: Category['status'] }) => unwrap<Category>(await request<unknown>(`/categories/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }), 'category'),
   deleteCategory: async (id: string) => request<void>(`/categories/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  ownEntities: async () => listEnvelope<OwnEntity>(await request<unknown>('/own-entities'), 'ownEntities'),
+  ownEntities: async (signal?: AbortSignal) => listEnvelope<OwnEntity>(await request<unknown>('/own-entities', { signal }), 'ownEntities'),
   updateOwnEntityBusinessSettings: async (id: string, payload: { status: OwnEntity['status'] }) => unwrap<OwnEntity>(await request<unknown>(`/own-entities/${encodeURIComponent(id)}/business-settings`, { method: 'PATCH', body: JSON.stringify(payload) }), 'ownEntity'),
-  products: async () => listEnvelope<Product>(await request<unknown>('/products'), 'products'),
+  products: async (signal?: AbortSignal) => listEnvelope<Product>(await request<unknown>('/products', { signal }), 'products'),
   updateProductBusinessSettings: async (id: string, payload: { categoryId: string; status: Product['status'] }) => unwrap<Product>(await request<unknown>(`/products/${encodeURIComponent(id)}/business-settings`, { method: 'PATCH', body: JSON.stringify(payload) }), 'product'),
   updatePartyBusinessSettings: async (id: string, payload: { roles: PartyRole[]; customerGroupId?: string | null; contactName?: string | null; contactPhone?: string | null; status: Party['status'] }) => unwrap<Party>(await request<unknown>(`/parties/${encodeURIComponent(id)}/business-settings`, { method: 'PATCH', body: JSON.stringify(payload) }), 'party'),
-  deals: async () => listEnvelope<TradeDeal>(await request<unknown>('/trade-deals'), 'tradeDeals'),
+  deals: async (signal?: AbortSignal) => listEnvelope<TradeDeal>(await request<unknown>('/trade-deals', { signal }), 'tradeDeals'),
   createDeal: async (payload: { customerGroupId: string; businessPortfolioId?: string; productId: string; ownerAuthUserId?: string }) => unwrap<TradeDeal>(await request<unknown>('/trade-deals', { method: 'POST', body: JSON.stringify(payload) }), 'tradeDeal'),
   updateDeal: async (id: string, payload: { customerGroupId?: string; businessPortfolioId?: string; productId?: string; ownerAuthUserId?: string }) => unwrap<TradeDeal>(await request<unknown>(`/trade-deals/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }), 'tradeDeal'),
   archiveDeal: async (id: string) => unwrap<TradeDeal>(await request<unknown>(`/trade-deals/${encodeURIComponent(id)}/archive`, { method: 'POST' }), 'tradeDeal'),
   deleteDeal: async (id: string) => request<void>(`/trade-deals/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  legalContracts: async () => listEnvelope<LegalContract>(await request<unknown>('/legal-contracts'), 'legalContracts'),
-  contractLinks: async () => listEnvelope<ContractLink>(await request<unknown>('/contract-links'), 'contractLinks'),
+  legalContracts: async (signal?: AbortSignal) => listEnvelope<LegalContract>(await request<unknown>('/legal-contracts', { signal }), 'legalContracts'),
+  contractLinks: async (signal?: AbortSignal) => listEnvelope<ContractLink>(await request<unknown>('/contract-links', { signal }), 'contractLinks'),
   createContractLink: async (payload: { purchaseContractId: string; saleContractId: string }) => unwrap<ContractLink>(await request<unknown>('/contract-links', { method: 'POST', body: JSON.stringify(payload) }), 'contractLink'),
   deleteContractLink: async (id: string) => request<void>(`/contract-links/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  otherCosts: async () => listEnvelope<OtherCostItem>(await request<unknown>('/other-costs'), 'otherCosts'),
+  otherCosts: async (signal?: AbortSignal) => listEnvelope<OtherCostItem>(await request<unknown>('/other-costs', { signal }), 'otherCosts'),
   createOtherCost: async (contractLinkId: string, payload: { costType: OtherCostType; label: string; currency: Currency; entryType: 'estimate' | 'actual'; amount: string; occurredOn: string; periodStart?: string; periodEnd?: string; expectedPaymentDate?: string; notes?: string } & Partial<EvidenceFilePayload>, idempotencyKey?: string) => unwrap<OtherCostItem>(await request<unknown>(`/contract-links/${encodeURIComponent(contractLinkId)}/other-costs`, { method: 'POST', ...idempotent(payload, idempotencyKey) }), 'otherCost'),
   reconcileOtherCost: async (id: string, payload: { actualAmount: string; occurredOn: string; expectedPaymentDate?: string; notes?: string } & EvidenceFilePayload, idempotencyKey?: string) => unwrap<OtherCostItem>(await request<unknown>(`/other-costs/${encodeURIComponent(id)}/reconcile`, { method: 'POST', ...idempotent(payload, idempotencyKey) }), 'otherCost'),
   recognizeContract: async (payload: { dealId: string; direction: 'purchase' | 'sale'; documentType: RecognitionDocumentType; contractText?: string; file?: File; draftId?: string; attachmentId?: string }) => {
@@ -218,37 +232,37 @@ export const richerApi = {
   createContractLegalEvent: async (contractId: string, payload: { eventType: ContractLegalEvent['eventType']; lastExecutableDate: string; reason: string } & EvidenceFilePayload) => unwrap<ContractLegalEvent>(await request<unknown>(`/legal-contracts/${encodeURIComponent(contractId)}/legal-events`, { method: 'POST', body: JSON.stringify(payload) }), 'legalEvent'),
   createContractAmountItem: async (contractId: string, payload: { legalEventId?: string; executionId?: string; settlementPeriodId?: string; amountType: ContractAmountItem['amountType']; financialEffect: ContractAmountItem['financialEffect']; amount: string; currency: Currency; occurredOn: string; expectedPaymentDate?: string; status: ContractAmountItem['status']; reason: string; notes?: string } & Partial<EvidenceFilePayload>) => unwrap<ContractAmountItem>(await request<unknown>(`/legal-contracts/${encodeURIComponent(contractId)}/amount-items`, { method: 'POST', body: JSON.stringify(payload) }), 'amountItem'),
   deleteLegalContract: async (id: string) => request<void>(`/legal-contracts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  executions: async () => listEnvelope<Execution>(await request<unknown>('/executions'), 'executions'),
+  executions: async (signal?: AbortSignal) => listEnvelope<Execution>(await request<unknown>('/executions', { signal }), 'executions'),
   createExecution: async (payload: { dealId: string; purchaseContractId?: string; saleContractId?: string; purchaseExecutionBasisId?: string; saleExecutionBasisId?: string; executionDate: string; quantity: string; reference?: string }, idempotencyKey?: string) => unwrap<Execution>(await request<unknown>('/executions', { method: 'POST', ...idempotent(payload, idempotencyKey) }), 'execution'),
-  freightOrders: async () => listEnvelope<FreightOrder>(await request<unknown>('/freight-orders'), 'freightOrders'),
+  freightOrders: async (signal?: AbortSignal) => listEnvelope<FreightOrder>(await request<unknown>('/freight-orders', { signal }), 'freightOrders'),
   createFreightOrder: async (payload: { carrierPartyId: string; reference: string; amount: string; borneBy?: 'company' | 'supplier' | 'customer'; executionIds: string[] }, idempotencyKey?: string) => unwrap<FreightOrder>(await request<unknown>('/freight-orders', { method: 'POST', ...idempotent(payload, idempotencyKey) }), 'freightOrder'),
-  settlementPeriods: async () => listEnvelope<SettlementPeriod>(await request<unknown>('/settlement-periods'), 'settlementPeriods'),
+  settlementPeriods: async (signal?: AbortSignal) => listEnvelope<SettlementPeriod>(await request<unknown>('/settlement-periods', { signal }), 'settlementPeriods'),
   createSettlementPeriod: async (payload: { dealId: string; contractId: string; direction: 'receivable' | 'payable'; periodStart: string; periodEnd: string }) => unwrap<SettlementPeriod>(await request<unknown>('/settlement-periods', { method: 'POST', body: JSON.stringify(payload) }), 'settlementPeriod'),
   markSettlementUnderReview: async (periodId: string) => unwrap<SettlementPeriod>(await request<unknown>(`/settlement-periods/${encodeURIComponent(periodId)}/review`, { method: 'POST' }), 'settlementPeriod'),
   confirmSettlement: async (periodId: string, lines: Array<{ executionId: string; confirmedAmount: string }>, idempotencyKey?: string) => unwrap<SettlementPeriod>(await request<unknown>(`/settlement-periods/${encodeURIComponent(periodId)}/confirm`, { method: 'POST', ...idempotent({ lines }, idempotencyKey) }), 'settlementPeriod'),
   reopenSettlement: async (periodId: string, reason: string) => unwrap<SettlementPeriod>(await request<unknown>(`/settlement-periods/${encodeURIComponent(periodId)}/reopen`, { method: 'POST', body: JSON.stringify({ reason }) }), 'settlementPeriod'),
   addAdjustment: async (periodId: string, payload: { executionId: string; amount: string; reason: string }) => unwrap<SettlementPeriod>(await request<unknown>(`/settlement-periods/${encodeURIComponent(periodId)}/adjustments`, { method: 'POST', body: JSON.stringify(payload) }), 'settlementPeriod'),
-  documents: async () => listEnvelope<BusinessDocument>(await request<unknown>('/documents'), 'documents'),
+  documents: async (signal?: AbortSignal) => listEnvelope<BusinessDocument>(await request<unknown>('/documents', { signal }), 'documents'),
   uploadDocument: async (payload: { fileName: string; mimeType: string; base64: string; linkedType: LinkedType; linkedId: string; documentKind?: DocumentKind; replacesDocumentId?: string; changeReason?: string }) => unwrap<BusinessDocument>(await request<unknown>('/documents', { method: 'POST', body: JSON.stringify(payload) }), 'document'),
   downloadDocument: async (id: string) => {
     const response = await fetch(`${RICHER_API_ROOT}/documents/${encodeURIComponent(id)}/download`, { credentials: 'include' })
     if (!response.ok) { if (response.status === 401) notifySessionExpired(); const body = await response.json().catch(() => null); throw new ApiError(isRecord(body) && typeof body.message === 'string' ? body.message : '文件下载失败', response.status) }
     return response.blob()
   },
-  reporting: async (filters: { customerGroupId?: string; customerPartyId?: string; productId?: string; month?: string } = {}) => {
+  reporting: async (filters: { customerGroupId?: string; customerPartyId?: string; productId?: string; month?: string } = {}, signal?: AbortSignal) => {
     const params = new URLSearchParams()
     if (filters.customerGroupId) params.set('customerGroupId', filters.customerGroupId)
     if (filters.customerPartyId) params.set('customerPartyId', filters.customerPartyId)
     if (filters.productId) params.set('productId', filters.productId)
     if (filters.month) params.set('month', filters.month)
     const query = params.size ? `?${params}` : ''
-    return unwrap<ReportingSummary>(await request<unknown>(`/reporting/summary${query}`), 'summary')
+    return unwrap<ReportingSummary>(await request<unknown>(`/reporting/summary${query}`, { signal }), 'summary')
   },
   rebuildReporting: async () => unwrap<ReportingSummary>(await request<unknown>('/reporting/rebuild', { method: 'POST' }), 'summary'),
   apiSettings: async () => unwrap<ApiSettingsStatus>(await request<unknown>('/settings/api'), 'apiSettings'),
   updateQwenSettings: async (payload: ApiSettingsUpdate) => unwrap<ApiSettingsStatus>(await request<unknown>('/settings/api/qwen', { method: 'PATCH', body: JSON.stringify(payload) }), 'apiSettings'),
   testQwenSettings: async (payload: ApiSettingsUpdate) => unwrap<ApiSettingsConnection>(await request<unknown>('/settings/api/qwen/test', { method: 'POST', body: JSON.stringify(payload) }), 'connection'),
-  audit: async () => listEnvelope<AuditEvent>(await request<unknown>('/audit'), 'auditEvents'),
+  audit: async (signal?: AbortSignal) => listEnvelope<AuditEvent>(await request<unknown>('/audit', { signal }), 'auditEvents'),
   async refreshPassAuthSession(signal: AbortSignal) {
     const response = await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/me`, { credentials: 'include', headers: { accept: 'application/json' }, signal })
     if (response.status === 401) { notifySessionExpired(); return }

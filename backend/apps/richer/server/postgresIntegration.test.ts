@@ -82,6 +82,32 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
   })
   afterAll(async () => { await pool.end() })
 
+  it('lists all historical terms in order while enforcing owner visibility after indexed assembly', async () => {
+    const repository = new PostgresRicherBusinessRepository(pool)
+    const suffix = randomUUID()
+    const owner: RicherActor = { ...actor, authUserId: `list-owner-${suffix}`, role: 'sales', isPlatformAdmin: false }
+    const other: RicherActor = { ...owner, authUserId: `list-other-${suffix}` }
+    const customer = await repository.createParty({ name: `List customer ${suffix}`, roles: ['customer'] }, actor)
+    const supplier = await repository.createParty({ name: `List supplier ${suffix}`, roles: ['supplier'] }, actor)
+    const category = await repository.createCategory(`List category ${suffix}`, actor)
+    const product = await repository.createProduct({ name: `List product ${suffix}`, categoryId: category.id }, actor)
+    const terms: LegacyDealFixtureInput['terms'] = { taxBasis: 'tax_inclusive', purchasePartyId: supplier.id, salePartyId: customer.id, purchaseUnitPrice: '10', saleUnitPrice: '20', purchaseTaxRate: '13', saleTaxRate: '13', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered', directCosts: [{ label: 'First cost', amount: '3' }, { label: 'Second cost', amount: '4' }] }
+    const options = { legacyFixture: createPostgresLegacyFixture(pool) }
+    const deal = await createTestDeal(repository, { productId: product.id, customerPartyId: customer.id, ownerAuthUserId: owner.authUserId, committedQuantity: '10', executionStartDate: '2026-01-01', executionEndDate: '2026-12-31', currency: 'CNY', terms }, actor, options)
+    await appendLegacyTestTerms(repository, deal.id, { ...terms, saleUnitPrice: '25', directCosts: [] }, actor, options)
+    const rows = await repository.listDeals(owner)
+    expect(rows).toHaveLength(1)
+    expect(rows[0].terms.map(term => [term.version, term.saleUnitPrice])).toEqual([[1, '20.000000'], [2, '25.000000']])
+    expect(rows[0].terms[0].directCosts.map(cost => cost.label).sort()).toEqual(['First cost', 'Second cost'])
+    expect(rows[0].terms[1].directCosts).toEqual([])
+    expect(await repository.listDeals(other)).toEqual([])
+    expect(await repository.getDeal(deal.id, other)).toBeNull()
+    const app = createApp({ profileRepository: new PostgresProfileRepository(pool), businessRepository: repository, documentStorage: new MemoryDocumentStorage(), auth: { authOverride: owner } })
+    const response = await request(app).get('/api/trade-deals').expect(200)
+    expect(response.body.tradeDeals.map((row: { id: string }) => row.id)).toEqual([deal.id])
+    expect(response.body.tradeDeals[0].contractClosureStatus.relationship).toBe('missing_direction')
+  })
+
   it('rejects implicit customer assignment when a same-name customer group is inactive', async () => {
     const repository = new PostgresRicherBusinessRepository(pool)
     const name = `停用客户集团-${Date.now()}-${Math.random().toString(16).slice(2)}`

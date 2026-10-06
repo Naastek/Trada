@@ -1,3 +1,4 @@
+import { useBootstrapRefresh } from "./useBootstrapRefresh"
 import { getAppReleaseVersion } from "@trada/shared/releaseVersions"
 import { TRADA_DEPLOY_BASE_PATHS,TRADA_LOGIN_PATH } from "@trada/shared/runtimeTopology"
 import { appSwitchOptionsFor } from "@trada/ui/appSwitch"
@@ -182,9 +183,7 @@ function apiStatus(cause: unknown) {
 
 export default function App() {
   const [initialNavigation] = useState(readNavigationState);
-  const [boot, setBoot] = useState<Bootstrap | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [failure, setFailure] = useState<unknown>(null);
+  const { boot, setBoot, loading, failure, refresh } = useBootstrapRefresh();
   const [view, setView] = useState<View>(initialNavigation.requestedView ?? "analysis");
   const [businessLedgerView, setBusinessLedgerView] = useState<BusinessLedgerView>(initialNavigation.subviews.business);
   const [globalLedgerTab, setGlobalLedgerTab] = useState<GlobalLedgerTab>(initialNavigation.subviews.globalLedger);
@@ -214,10 +213,8 @@ export default function App() {
   const initialViewApplied = useRef(false);
   const workflowReturnFocusRef = useRef<HTMLElement | null>(null);
   const load = useCallback(async () => {
-    setLoading(true);
-    setFailure(null);
     try {
-      const nextBoot = await richerApi.bootstrap();
+      const nextBoot = await refresh();
       if (!initialViewApplied.current) {
         initialViewApplied.current = true;
         const initialNav = NAV.filter((item) => allowed(nextBoot, item));
@@ -235,15 +232,11 @@ export default function App() {
         }
         replaceNavigationState(initialView, initialNavigation.subviews);
       }
-      setBoot(nextBoot);
       return nextBoot;
-    } catch (cause) {
-      setFailure(cause);
+    } catch {
       return undefined;
-    } finally {
-      setLoading(false);
     }
-  }, [initialNavigation]);
+  }, [initialNavigation, refresh]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -486,7 +479,7 @@ export default function App() {
   />;
   return (
     <SummaryPreferencesProvider appId="richer" userId={boot.actor.authUserId}>
-    <DeleteResolutionProvider boot={boot} onBeforeOpen={closeWorkflow} onInspect={inspectDeletionReference} onRefresh={async () => { const next = await richerApi.bootstrap(); if (next.capabilities.manageMasterData) next.customerTitles = await richerApi.customerTitleReferences(); setBoot(next); return next; }}>
+    <DeleteResolutionProvider boot={boot} onBeforeOpen={closeWorkflow} onInspect={inspectDeletionReference} onRefresh={() => refresh({ quiet: true, customerTitles: true })}>
     <AppShell
       appSwitchOptions={RICHER_APP_SWITCH_OPTIONS}
       brand={{ title: "Richer", subtitle: "管理会计" }}

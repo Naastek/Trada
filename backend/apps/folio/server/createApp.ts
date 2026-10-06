@@ -24,7 +24,8 @@ export interface FolioSyncService {
 }
 export interface FolioProjectionService { run?(): Promise<unknown>; status(): ProjectionStatus; getManagedFields(sourceSystem: string, sourceTable: string, sourceRecordId: string): string[]; resolveConflict(input: ResolveProjectionConflictInput): Promise<ResolveProjectionConflictResult> }
 export interface FolioAccountDirectoryEntry { id: string; displayName: string; isPlatformAdmin?: boolean }
-export interface CreateAppOptions extends AuthOptions { sync?: FolioSyncService; projection?: FolioProjectionService; consumerRouter?: express.Router; versionRouter?: express.Router; feishuEventRouter?: express.Router; labelToken?: string; taskAssignees?: () => Promise<FolioAccountDirectoryEntry[]>; actorDirectory?: () => Promise<FolioAccountDirectoryEntry[]> }
+export interface ChangeInboxRecovery { failures(): unknown; retry(eventId: string, actionIndex: number, actorAuthUserId: string): { retried: boolean } }
+export interface CreateAppOptions extends AuthOptions { changeInbox?: ChangeInboxRecovery; sync?: FolioSyncService; projection?: FolioProjectionService; consumerRouter?: express.Router; versionRouter?: express.Router; feishuEventRouter?: express.Router; labelToken?: string; taskAssignees?: () => Promise<FolioAccountDirectoryEntry[]>; actorDirectory?: () => Promise<FolioAccountDirectoryEntry[]> }
 function version(value: unknown, label = '版本号') { if (!Number.isInteger(value) || Number(value) < 1) throw new HttpError(400, `${label}无效`); return Number(value) }
 function kind(value: string) { if (!isRecordKind(value)) throw new HttpError(404, '资料类别不存在'); return value }
 function editableKind(value: string) { if (!isActiveRecordKind(value)) throw new HttpError(404, '资料类别不存在'); return value }
@@ -104,6 +105,23 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   app.post('/api/records/:kind', (request, response, next) => { try { const actor = requireEditor(request as AuthenticatedRequest); const recordKind = editableKind(String(request.params.kind)); response.status(201).json({ record: repository.createRecord({ kind: recordKind, fields: fieldsForCreate(recordKind, request.body?.fields), actorAuthUserId: actor.authUserId, actorDisplayName: actor.displayName }) }) } catch (error) { next(error) } })
   app.put('/api/records/:kind/:id', async (request, response, next) => { try { const actor = requireEditor(request as AuthenticatedRequest); const recordKind = editableKind(String(request.params.kind)); const record = repository.updateRecord({ kind: recordKind, id: String(request.params.id), fields: normalizeFields(recordKind, request.body?.fields), expectedVersion: version(request.body?.version), actorAuthUserId: actor.authUserId, actorDisplayName: actor.displayName, confirmDeactivate: request.body?.confirmDeactivate === true }); const projection = await propagateChanges(); response.json({ record, projection }) } catch (error) { next(error) } })
   app.get('/api/source', (request, response, next) => { try { requireActor(request as AuthenticatedRequest); const appKey = typeof request.query.app === 'string' ? request.query.app.trim() : ''; const table = typeof request.query.table === 'string' ? request.query.table.trim() : ''; const sourceId = typeof request.query.id === 'string' ? request.query.id.trim() : ''; const sourceKind = typeof request.query.kind === 'string' ? kind(request.query.kind) : undefined; if (!appKey || !table || !sourceId) throw new HttpError(400, 'app、table、id 均为必填项'); const record = repository.findRecordBySource(appKey, table, sourceId, sourceKind); if (!record) throw new HttpError(404, '来源尚未映射到共同资料'); response.json({ record, managedFields: options.projection?.getManagedFields(appKey, table, sourceId) ?? [] }) } catch (error) { next(error) } })
+  const recoveryFor = (request: AuthenticatedRequest) => {
+    const actor = requireEditor(request)
+    if (!actor.isPlatformAdmin) throw new HttpError(403, '仅平台管理员可处理资料变更事件')
+    if (!options.changeInbox) throw new HttpError(503, '资料变更事件处理尚未配置')
+    return { actor, inbox: options.changeInbox }
+  }
+  app.get('/api/sync/change-events', (request, response, next) => {
+    try { response.json({ failures: recoveryFor(request as AuthenticatedRequest).inbox.failures() }) } catch (error) { next(error) }
+  })
+  app.post('/api/sync/change-events/:eventId/retry', (request, response, next) => {
+    try {
+      const { actor, inbox } = recoveryFor(request as AuthenticatedRequest)
+      const actionIndex = request.body?.actionIndex
+      if (!Number.isSafeInteger(actionIndex) || actionIndex < 0) throw new HttpError(400, '事件动作序号无效')
+      response.json(inbox.retry(String(request.params.eventId), actionIndex, actor.authUserId))
+    } catch (error) { next(error) }
+  })
   app.get('/api/sync', (request, response) => { requireActor(request as AuthenticatedRequest); response.json(options.sync?.getStatus() ?? { configured: false, running: false, conflicts: repository.listSyncConflicts(), counts: {} }) })
   app.get('/api/projection', (request, response, next) => { try { requireProjectionAdmin(request as AuthenticatedRequest); if (!options.projection) throw new HttpError(503, '来源投影尚未配置'); response.json(options.projection.status()) } catch (error) { next(error) } })
   app.get('/api/projection/conflicts', (request, response, next) => { try { requireProjectionAdmin(request as AuthenticatedRequest); if (!options.projection) throw new HttpError(503, '来源投影尚未配置'); response.json({ conflicts: options.projection.status().conflicts }) } catch (error) { next(error) } })

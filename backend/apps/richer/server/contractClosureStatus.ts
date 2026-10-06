@@ -78,3 +78,20 @@ export function deriveContractClosureStatus(dealId: string, contracts: ClosureCo
     reasonCodes,
   }
 }
+
+/** Group once for list responses; single-deal semantics and source order stay unchanged. */
+export function deriveContractClosureStatuses(dealIds: readonly string[], contracts: ClosureContract[], links: ClosureLink[]): Map<string, ContractClosureStatus> {
+  const contractsByDeal = new Map<string, ClosureContract[]>()
+  const linksByDeal = new Map<string, ClosureLink[]>()
+  for (const contract of contracts) {
+    const group = contractsByDeal.get(contract.dealId) ?? []
+    group.push(contract)
+    contractsByDeal.set(contract.dealId, group)
+  }
+  for (const link of links) {
+    const group = linksByDeal.get(link.dealId) ?? []
+    group.push(link)
+    linksByDeal.set(link.dealId, group)
+  }
+  return new Map(dealIds.map(id => [id, deriveContractClosureStatus(id, contractsByDeal.get(id) ?? [], linksByDeal.get(id) ?? [])]))
+}

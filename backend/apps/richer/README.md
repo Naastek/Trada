@@ -160,3 +160,7 @@ npm run build
 PostgreSQL migration checks are operational contract tests. A production release must also apply the migration to the isolated Richer database, run the repository smoke workflow, verify backup/restore artifacts, and prove protected routes return `401` without a PassAuth session.
 
 Production Docker consumers use `FOLIO_API_BASE_URL=http://host.docker.internal/trada/folio`. Nginx restricts `/trada/folio/internal/consumers/` to loopback and the Docker private network, and Folio additionally validates each application's dedicated service token. Public requests are denied.
+
+## List assembly
+
+Trade-deal lists retain all historical terms, cost order, frozen Folio references and actor visibility. Terms, legs, costs and contract closure inputs are grouped once per response; this does not change SQL, pagination, reporting scope or the public DTO. Deterministic row-work regression coverage is in `dealListPerformance.test.ts` and `contractClosureStatus.test.ts`; `postgresIntegration.test.ts` additionally covers ordered historical terms and owner-scoped HTTP lists against an explicitly named `richer_test` database.

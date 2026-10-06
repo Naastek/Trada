@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { ContractLink, LegalContract } from './domain.js'
-import { deriveContractClosureStatus } from './contractClosureStatus.js'
+import { deriveContractClosureStatus, deriveContractClosureStatuses } from './contractClosureStatus.js'
 
 const dealId = 'deal-1'
 
@@ -110,4 +110,19 @@ describe('deriveContractClosureStatus', () => {
       reasonCodes: [],
     })
   })
+})
+
+
+it('groups a list without allowing contracts from another deal to satisfy its links', () => {
+  let reads = 0
+  const contracts = Array.from({ length: 120 }, (_, index) => [
+    { id: `p${index}`, get dealId() { reads++; return `d${index}` }, direction: 'purchase' as const, executionStatus: 'executable' as const },
+    { id: `s${index}`, get dealId() { reads++; return `d${index}` }, direction: 'sale' as const, executionStatus: 'executable' as const },
+  ]).flat()
+  const links = Array.from({ length: 120 }, (_, index) => ({ get dealId() { reads++; return `d${index}` }, purchaseContractId: `p${index}`, saleContractId: index === 0 ? 's1' : `s${index}` }))
+  const statuses = deriveContractClosureStatuses(['missing', ...Array.from({ length: 120 }, (_, i) => `d${i}`)], contracts, links)
+  expect(statuses.get('missing')?.relationship).toBe('missing_direction')
+  expect(statuses.get('d0')?.relationship).toBe('linked_not_ready')
+  expect(statuses.get('d1')?.relationship).toBe('linked_currently_executable')
+  expect(reads).toBeLessThan(10 * (contracts.length + links.length))
 })

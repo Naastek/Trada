@@ -40,7 +40,7 @@ import type { ContractRecognitionDocumentType } from './contractRecognition.js'
 import type { ContractVisionPreparer } from './contractVision.js'
 import type { OwnEntity, Party, TradeDeal } from './domain.js'
 import type { ApiSettingsStore } from './apiSettings.js'
-import { deriveContractClosureStatus } from './contractClosureStatus.js'
+import { deriveContractClosureStatus, deriveContractClosureStatuses } from './contractClosureStatus.js'
 import { runPendingDocumentCleanup } from './documentCleanup.js'
 import { FolioReferenceResolver, mergeFolioReferenceSnapshots, type FolioSourceRequest } from './folioReferenceResolver.js'
 
@@ -533,10 +533,11 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
       repository.listLegalContracts(actor),
       repository.listContractLinks(actor),
     ])
+    const closureStatuses = deriveContractClosureStatuses(tradeDeals.map(deal => deal.id), legalContracts, contractLinks)
     response.json({
       tradeDeals: tradeDeals.map((tradeDeal) => ({
         ...tradeDeal,
-        contractClosureStatus: deriveContractClosureStatus(tradeDeal.id, legalContracts, contractLinks),
+        contractClosureStatus: closureStatuses.get(tradeDeal.id)!,
       })),
     })
   })

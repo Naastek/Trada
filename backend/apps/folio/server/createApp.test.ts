@@ -16,6 +16,18 @@ describe('Folio HTTP 边界', () => {
   beforeEach(async () => { auxiliaryServers = []; directory = await mkdtemp(join(tmpdir(), 'folio-api-')); repository = createRepository(join(directory, 'folio.sqlite')); server = createApp(repository, { authOverride: { authUserId: 'admin', username: 'admin', displayName: '管理员', isPlatformAdmin: true, canEdit: true } }).listen(0, '127.0.0.1'); await once(server, 'listening') })
   afterEach(async () => { for (const value of auxiliaryServers) await closeServer(value); await closeServer(server); repository.close(); await rm(directory, { recursive: true, force: true }) })
 
+  it('restricts change-event recovery to platform administrators and validates the event action', async () => {
+    const retry = vi.fn(() => ({ retried: true }))
+    const changeInbox = { failures: () => [{ eventId: 'event-1', actionIndex: 0, attempts: 8 }], retry }
+    const admin = await startServer(createApp(repository, { authOverride: { authUserId: 'admin', username: 'admin', displayName: '管理员', isPlatformAdmin: true, canEdit: true }, changeInbox }))
+    const editor = await startServer(createApp(repository, { authOverride: { authUserId: 'editor', username: 'editor', displayName: '编辑', isPlatformAdmin: false, canEdit: true }, changeInbox }))
+    await request(editor).get('/api/sync/change-events').expect(403)
+    await request(editor).post('/api/sync/change-events/event-1/retry').send({ actionIndex: 0 }).expect(403)
+    await request(admin).get('/api/sync/change-events').expect(200)
+    await request(admin).post('/api/sync/change-events/event-1/retry').send({ actionIndex: -1 }).expect(400)
+    await request(admin).post('/api/sync/change-events/event-1/retry').send({ actionIndex: 0 }).expect(200, { retried: true })
+    expect(retry).toHaveBeenCalledExactlyOnceWith('event-1', 0, 'admin')
+  })
   it('keeps health public while bootstrap requires PassAuth', async () => {
     const publicServer = await startServer(createApp(repository))
     await request(publicServer).get('/api/health').expect(200, { status: 'ok', app: 'folio', runtimeEnabled: true })

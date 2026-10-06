@@ -54,3 +54,7 @@ Base64 文件上传、往来单位多角色维护、合同草稿/主件/启用/�
 ## 业务地图与查询分工
 
 集团和业务组详情包含当前权限范围内的业务清单、负责人、生命周期、合同/订单/对账数量，以及合同准备缺口、订单预计经营风险和待补证据分析。订单预计与合同全周期预计逐业务、币种、单位分别列示，不猜算父级金额；缺失利润明确待核对。窄屏保留逐级下钻，同时显示相同的范围分析。经营汇总用于比较具体业务，业务名称可直接回到地图详情；全局台账用于跨业务检索合同、履行订单和对账原始记录。旧全局价格 URL 回退到合同清单，价格仍通过所属业务查看。
+
+## Workspace refresh lifecycle
+
+`useBootstrapRefresh` owns initial loading, post-save refresh, master-data refresh and deletion-resolution refresh. Replacing or unmounting a read cancels its bootstrap requests; late successes and failures cannot replace newer workspace state. A failed bootstrap cancels its sibling reads. Business writes retain their own lifecycle. Authenticated 401 responses still trigger the shared session gate; initial unauthorized loading still redirects through PassAuth. Quiet dialog refresh errors remain available to the calling dialog instead of reporting success.

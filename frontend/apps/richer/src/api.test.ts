@@ -163,3 +163,22 @@ it('uses the exact freight, settlement and base64 document contracts', async () 
     await expect(richerApi.parties()).rejects.toBeInstanceOf(ApiError)
   })
 })
+
+it('cancels sibling bootstrap reads on failure and propagates caller cancellation', async () => {
+  const signals: AbortSignal[] = []
+  const fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith('/bootstrap')) return json({ actor: {}, capabilities: {}, businessPortfolios: [], currencies: [], taxBasisRequired: true })
+    if (init?.signal) signals.push(init.signal)
+    if (String(input).endsWith('/reporting/summary')) return json({ message: 'Unavailable' }, 503)
+    return new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true }))
+  })
+  vi.stubGlobal('fetch', fetch)
+  const { richerApi } = await import('./api')
+  await expect(richerApi.bootstrap()).rejects.toMatchObject({ status: 503 })
+  expect(signals.length).toBeGreaterThan(10)
+  expect(signals.every(signal => signal.aborted)).toBe(true)
+  const controller = new AbortController(); controller.abort()
+  const count = fetch.mock.calls.length
+  await expect(richerApi.bootstrap(controller.signal)).rejects.toMatchObject({ name: 'AbortError' })
+  expect(fetch).toHaveBeenCalledTimes(count)
+})

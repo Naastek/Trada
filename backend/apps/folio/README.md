@@ -44,3 +44,11 @@ node --import tsx backend/apps/folio/scripts/migrateSkuPackaging.ts --db /absolu
 ```
 
 回执包含计划 SHA-256、`verified: true` 和逐条实际飞书读回映射得到的 `{recordId, externalId, fields}`；其字段必须与审核计划的飞书基线完全一致。真实计划、回执和备份不提交。迁移保留 ID、来源映射、旧规格审计快照及修订；首次同步不发布新的派生规格文本，只有后续包装事实发生变化才向原绑定应用投影。修改资料状态不会解除这个保护。SKU 的净含量、单位、包装和净重同步冲突按整组裁决，避免混用两端数值及单位。
+
+## Change-event recovery
+
+The verified Feishu change inbox keeps each record's events in its existing `(received_at, event_id, action_index)` order. A failed head blocks only that record; unrelated records can progress. Retry delays start at 30 seconds and double to at most one hour. After eight failed attempts the event remains quarantined until an administrator explicitly retries it. Restarting the service preserves the delay, quarantine, payload and event identity; successful events are never replayed by recovery.
+
+Startup adds only retry metadata, indexes and a recovery audit table to this app's SQLite database. It does not rewrite event payloads or business records. Deploying this change requires a separately approved migration/release review; local tests are not production migration approval.
+
+Administrator-only recovery uses `GET /api/sync/change-events` (at most 100 failed pending events) and `POST /api/sync/change-events/:eventId/retry` with `{ "actionIndex": 0 }`. The latter releases the retry delay; the normal worker processes the event on its next cycle. A repeated recovery request before processing is a no-op. Recovery records the actor, event identity and time and cannot bypass an earlier event for the same record. These are operational administrator endpoints; no ordinary business UI is added. See [recovery and validation](../../../docs/ops/folio-change-event-recovery.md).

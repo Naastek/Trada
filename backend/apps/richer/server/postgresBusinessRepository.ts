@@ -680,6 +680,24 @@ async function loadDeals(queryable: Queryable, actor: RicherActor, id?: string) 
   const termIds = terms.map(term => term.id)
   const legs = termIds.length ? (await queryable.query<LegRow>('select * from deal_leg_terms where terms_version_id=any($1::text[]) order by direction', [termIds])).rows : []
   const costs = termIds.length ? (await queryable.query<CostRow>('select * from direct_costs where terms_version_id=any($1::text[]) order by created_at,id', [termIds])).rows : []
+  const termsByDeal = new Map<string, TermsRow[]>()
+  const legsByTerm = new Map<string, Partial<Record<LegRow['direction'], LegRow>>>()
+  const costsByTerm = new Map<string, CostRow[]>()
+  for (const term of terms) {
+    const group = termsByDeal.get(term.deal_id) ?? []
+    group.push(term)
+    termsByDeal.set(term.deal_id, group)
+  }
+  for (const leg of legs) {
+    const group = legsByTerm.get(leg.terms_version_id) ?? {}
+    group[leg.direction] ??= leg
+    legsByTerm.set(leg.terms_version_id, group)
+  }
+  for (const cost of costs) {
+    const group = costsByTerm.get(cost.terms_version_id) ?? []
+    group.push(cost)
+    costsByTerm.set(cost.terms_version_id, group)
+  }
   return deals.map(
     (deal): TradeDeal => {
       const references = folioReferences.get(deal.id)
@@ -705,11 +723,10 @@ async function loadDeals(queryable: Queryable, actor: RicherActor, id?: string) 
       ...(references?.length ? { folioReferences: references } : {}),
       createdAt: nowIso(deal.created_at),
       updatedAt: nowIso(deal.updated_at),
-      terms: terms
-        .filter(term => term.deal_id === deal.id)
+      terms: (termsByDeal.get(deal.id) ?? [])
         .map(term => {
-          const purchase = legs.find(leg => leg.terms_version_id === term.id && leg.direction === 'purchase')!
-          const sale = legs.find(leg => leg.terms_version_id === term.id && leg.direction === 'sale')!
+          const purchase = legsByTerm.get(term.id)!.purchase!
+          const sale = legsByTerm.get(term.id)!.sale!
           return {
             version: term.version,
             taxBasis: term.tax_basis,
@@ -723,8 +740,7 @@ async function loadDeals(queryable: Queryable, actor: RicherActor, id?: string) 
             salePriceBasis: sale.price_basis,
             purchasePaymentDays: purchase.payment_days,
             salePaymentDays: sale.payment_days,
-            directCosts: costs
-              .filter(cost => cost.terms_version_id === term.id)
+            directCosts: (costsByTerm.get(term.id) ?? [])
               .map(cost => ({
                 id: cost.id,
                 label: cost.label,
