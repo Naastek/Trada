@@ -180,6 +180,8 @@ try_app_release() {
     node "$app_helper" inventory "${app_lives[$i]}" "$rollback_root/frontend-previous-$app.json"
     sudo mkdir -- "${app_stages[$i]}"
     sudo rsync -a --delete "$release_root/$workspace/dist/" "${app_stages[$i]}/"
+    sudo node "$release_root/trada/tooling/scripts/ops/public-static-files.mjs" prepare "${app_stages[$i]}"
+    sudo -u www-data node --input-type=module - "${app_stages[$i]}" < <(cat "$release_root/trada/tooling/scripts/ops/public-static-files.mjs"; printf '\nverifyPublicStatic(process.argv[2]);\n')
     node "$app_helper" compare "${app_stages[$i]}" "$rollback_root/frontend-candidate-$app.json"
   done
   node "$release_root/trada/tooling/scripts/ops/create-app-maintenance-nginx.mjs" "$rollback_root/app-nginx.conf" "$rollback_root/app-maintenance.conf" "${app_backend_keys[@]}"

@@ -114,6 +114,8 @@ try_frontend_release() {
     sudo mkdir -- "${frontend_stages[$i]}"
     frontend_stage_owned[$i]=1
     sudo rsync -a --delete "$release_root/frontend/apps/$workspace/dist/" "${frontend_stages[$i]}/"
+    sudo node "$release_root/trada/tooling/scripts/ops/public-static-files.mjs" prepare "${frontend_stages[$i]}"
+    sudo -u www-data node --input-type=module - "${frontend_stages[$i]}" < <(cat "$release_root/trada/tooling/scripts/ops/public-static-files.mjs"; printf '\nverifyPublicStatic(process.argv[2]);\n')
     node "$helper" compare "${frontend_stages[$i]}" "$rollback_root/frontend-candidate-$app.json"
     node "$helper" inventory "${frontend_lives[$i]}" "$rollback_root/frontend-previous-$app.json"
   done

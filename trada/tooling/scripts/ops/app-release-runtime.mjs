@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
+import { captureFolioFence, capturePrivilegedFolioFence, configuredSourceIdentity, recoveryCompatibility } from './folio-runtime-fence.mjs'
 
 export const backendApps = ['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label']
 export const hash = (bytes) => createHash('sha256').update(bytes).digest('hex')
@@ -126,7 +127,7 @@ export function composeArgs(root, app, config) {
   return ['env', `TRADA_RELEASE_COMMIT=${commit}`, ...env, 'docker', 'compose', '-p', config.project, '--env-file', config.envFile, '-f', path.join(root, `backend/apps/${app}/docker-compose.yml`)]
 }
 
-export function captureBackend(root, app, commit, config, run = command) {
+export function captureBackend(root, app, commit, config, run = command, { fenceUid } = {}) {
   if (!backendApps.includes(app)) throw new Error('Unknown backend')
   assertReleaseRoot(root, commit)
   safeConfig(app, config)
@@ -148,19 +149,26 @@ export function captureBackend(root, app, commit, config, run = command) {
   const unitContents = readFileSync(unit, 'utf8')
   assertSystemdConfig(unitContents, app, config)
   const property = (name) => run('sudo', ['systemctl', 'show', `${service}.service`, `--property=${name}`, '--value'])
-  if (property('FragmentPath') !== unit || property('DropInPaths') !== '' || property('WorkingDirectory') !== root) throw new Error('Backend systemd topology drift; full release required')
+  if (property('FragmentPath') !== unit || property('WorkingDirectory') !== root) throw new Error('Backend systemd topology drift; full release required')
+  const dropIns = property('DropInPaths')
+  if (dropIns && app !== 'folio') throw new Error('Backend systemd topology drift: unknown drop-in')
+  const readModelFence = !dropIns ? null : fenceUid === undefined
+    ? capturePrivilegedFolioFence(root, commit, config, run)
+    : captureFolioFence(root, commit, config, unitContents, property, {
+      expectedUid: fenceUid, readSourceIdentity: () => configuredSourceIdentity(root, config.envFile, run),
+    })
   if (property('ActiveState') !== 'active') throw new Error('Backend service is not active')
   const pid = property('MainPID')
   if (!/^[1-9][0-9]*$/.test(pid) || run('sudo', ['readlink', '-f', `/proc/${pid}/cwd`]) !== root) throw new Error('Running backend process does not use the recorded release')
-  return { kind: 'systemd', root, commit, config, envHash, unitHash: hash(unitContents), artifacts: backendArtifacts(root, app) }
+  return { kind: 'systemd', root, commit, config, envHash, unitHash: hash(unitContents), artifacts: backendArtifacts(root, app), ...(readModelFence ? { readModelFence } : {}) }
 }
 
-export function verifyBackendEntries(entries, deployRoot, run = command) {
+export function verifyBackendEntries(entries, deployRoot, run = command, options = {}) {
   if (!entries || typeof entries !== 'object' || Array.isArray(entries)) throw new Error('Invalid backend state')
   for (const [app, expected] of Object.entries(entries)) {
     if (!backendApps.includes(app) || !expected || typeof expected.root !== 'string'
       || path.dirname(expected.root) !== path.join(deployRoot, 'releases')) throw new Error('Backend state points outside release storage')
-    const actual = captureBackend(expected.root, app, expected.commit, expected.config, run)
+    const actual = captureBackend(expected.root, app, expected.commit, expected.config, run, options)
     if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`Backend runtime drift: ${app}`)
   }
 }
@@ -180,6 +188,7 @@ export function readBackends(runtimeRoot, state) {
   if (existsSync(filename)) {
     const base = json(filename)
     if (base.schemaVersion !== 1 || !base.backends) throw new Error('Invalid backend baseline')
+    if (base.recoveryCompatibility && (JSON.stringify(base.recoveryCompatibility) !== JSON.stringify(recoveryCompatibility) || !base.backends.folio?.readModelFence)) throw new Error('Unknown recovery backend compatibility')
     entries = base.backends
   }
   return { ...entries, ...(state?.backends ?? {}) }

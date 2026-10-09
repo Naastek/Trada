@@ -28,6 +28,34 @@ folio_read_model_preflight() {
   fi
 }
 
+# Run before maintenance: validate actual file definitions without inheriting a
+# token from another sourced env. No credential creation, copying or logging.
+folio_read_model_probe_preflight() {
+  [[ "$folio_read_model_requested" == 1 ]] || return 0
+  sudo node "$release_root/trada/tooling/scripts/ops/folio-read-model-probe.mjs" preflight "$passauth_env_file" "$folio_env_file"
+}
+
+verify_stoka_projection_locks() {
+  local operation="$1" marker
+  [[ "$stoka_lock_input_fd" == 8 ]] || return 1
+  stoka_projection_ack=$(( ${stoka_projection_ack:-0} + 1 ))
+  marker="TRADA_DEPLOY_PROJECTION_LOCK_$$_$stoka_projection_ack"
+  python3 "$release_root/trada/tooling/scripts/ops/stoka-projection-lock.py" "$operation" "$marker" || return 1
+  wait_for_lock_marker "$marker"
+}
+
+# Called in the controller shell only, after all consumer swaps and identity
+# checks. Shared mutation access permits projections but still excludes restore.
+folio_read_model_allow_projections() {
+  [[ "$folio_read_model_requested" == 1 ]] || return 0
+  [[ "$folio_read_model_fenced" == 1 && "$maintenance_active" == 1 && "${stoka_projection_phase:-0}" == 0 ]] || return 1
+  assert_stoka_deploy_locks_held || return 1
+  stoka_projection_phase_attempted=1
+  verify_stoka_projection_locks transition || return 1
+  stoka_projection_phase=1
+  assert_stoka_deploy_locks_held
+}
+
 folio_read_model_prepare() {
   [[ "$folio_read_model_requested" == 1 ]] || return 0
   [[ "$maintenance_active" == 1 ]] || return 1
@@ -66,22 +94,13 @@ folio_read_model_prepare() {
 folio_read_model_verify_ready() {
   [[ "$folio_read_model_requested" == 1 ]] || return 0
   sudo node "$folio_read_model_guard" advance --journal "$folio_read_model_journal" --expected initializing --phase validating
-  # Credentials stay in the remote shell; only the sanitized readiness JSON is read.
-  local attempt
-  for ((attempt = 1; attempt <= health_attempts; attempt += 1)); do
-    if sudo bash -c 'set -euo pipefail
-      set -a; source "$1"; set +a
-      [[ -n "${TRADA_INTERNAL_TOKEN:-}" ]]
-      curl --fail --silent --show-error --connect-timeout 2 --max-time 5 \
-        -H "x-trada-internal-token: $TRADA_INTERNAL_TOKEN" http://127.0.0.1:8797/internal/read-model/status |
-        node --input-type=module -e '\''let raw="";for await(const c of process.stdin)raw+=c;const s=JSON.parse(raw);if(s.ready!==true)process.exit(1)'\''
-    ' bash "$folio_env_file"; then
-      sudo node "$folio_read_model_guard" advance --journal "$folio_read_model_journal" --expected validating --phase active
-      checkpoint folio-read-model-ready
-      return 0
-    fi
-    ((attempt >= health_attempts)) || sleep 1
-  done
+  # Independent wall-clock budget; ordinary HTTP health retries remain unchanged.
+  # The helper keeps credentials in process memory, not argv or curl diagnostics.
+  if sudo node "$release_root/trada/tooling/scripts/ops/folio-read-model-probe.mjs" wait "$folio_env_file" 180; then
+    sudo node "$folio_read_model_guard" advance --journal "$folio_read_model_journal" --expected validating --phase active
+    checkpoint folio-read-model-ready
+    return 0
+  fi
   echo 'Folio read-model publication/consumer readiness did not pass; maintenance must remain.' >&2
   return 1
 }

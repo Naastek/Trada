@@ -43,6 +43,11 @@ const deploymentHelpers = [
   'folio-catalog-v2-release.mjs',
   'folio-read-model-cutover.mjs',
   'folio-read-model-deploy.sh',
+  'stoka-projection-lock.py',
+  'folio-read-model-probe.mjs',
+  'public-static-files.mjs',
+  'folio-runtime-fence.mjs',
+
 ]
 
 async function copyDeploymentHelpers(destination) {

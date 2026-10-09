@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFile, mkdtemp, cp, rm, writeFile } from 'node:fs/promises'
+import { readFile, mkdtemp, cp, rm, writeFile, mkdir, chmod, stat, readdir, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -91,4 +91,27 @@ test('build refuses a release identity from a different confirmed production com
     if (previous === undefined) delete process.env.TRADA_RELEASE_COMMIT
     else process.env.TRADA_RELEASE_COMMIT = previous
   }
+})
+
+
+test('real Vite build makes restrictive copied public assets readable and excludes selector test sources', async () => {
+  const { build } = await import('vite')
+  const temporary = await realpath(await mkdtemp(join(tmpdir(), 'trada-public-build-')))
+  try {
+    const appRoot = join(temporary, 'app')
+    await mkdir(join(appRoot, 'public'), { recursive: true })
+    await writeFile(join(appRoot, 'index.html'), '<html><body>Public fixture</body></html>')
+    await writeFile(join(appRoot, 'public', 'favicon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>', { mode: 0o600 })
+    await cp(join(repoRoot, 'frontend/apps/platform/static'), join(appRoot, 'static'), { recursive: true })
+    await chmod(join(appRoot, 'static/styles.css'), 0o600)
+    await build({ configFile: false, root: appRoot, logLevel: 'silent', build: { outDir: 'dist' },
+      plugins: [createTradaReleasePlugin({ repoRoot, launcher: true })] })
+    for (const relative of ['dist/favicon.svg', 'dist-selector/styles.css', 'dist-selector/index.html', 'dist-selector/typography.css']) {
+      assert.equal((await stat(join(appRoot, relative))).mode & 0o777, 0o644, relative)
+    }
+    assert.equal((await stat(join(appRoot, 'dist-selector/fonts'))).mode & 0o777, 0o755)
+    assert.ok(!(await readdir(join(appRoot, 'dist-selector'))).some(name => name.endsWith('.test.mjs')))
+    assert.equal((await stat(join(appRoot, 'public/favicon.svg'))).mode & 0o777, 0o600)
+    assert.equal((await stat(join(appRoot, 'static/styles.css'))).mode & 0o777, 0o600)
+  } finally { await rm(temporary, { recursive: true, force: true }) }
 })

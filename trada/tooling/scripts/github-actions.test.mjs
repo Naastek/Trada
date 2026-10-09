@@ -53,3 +53,17 @@ test('prebuilt rehearsal uses separate cold consumer, trusted same-run digest an
   assert.match(script, /Consumer daemon must start with no images/)
   assert.match(script, /Source|sourceAllocatedBytes/)
 })
+
+
+test('deployment protocol uses only disposable PostgreSQL and never production credentials', async () => {
+  const workflow = await readFile(new URL('../../../.github/workflows/deploy-protocol.yml', import.meta.url), 'utf8')
+  assert.match(workflow, /^on:\n  pull_request:/m)
+  assert.match(workflow, /^permissions:\n  contents: read/m)
+  assert.match(workflow, /image: postgres:16/)
+  assert.match(workflow, /127\.0\.0\.1:5432:5432/)
+  assert.match(workflow, /timeout-minutes: 5/)
+  assert.match(workflow, /TRADA_PROTOCOL_POSTGRES_FIXTURE: '1'/)
+  assert.match(workflow, /persist-credentials: false/)
+  assert.match(workflow, new RegExp(`actions/checkout@${checkoutSha}`))
+  assert.doesNotMatch(workflow, /secrets\.|pull_request_target|workflow_dispatch|\b(?:ssh|rsync|scp)\b/)
+})

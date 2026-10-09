@@ -73,6 +73,7 @@ async function writeRelease(root, releaseCommit) {
     writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'app-release-schema.mjs'), "process.exit(process.env.TRADA_TEST_SCHEMA_FAIL === '1' ? 1 : 0)\n"),
     readFile(artifacts).then((contents) => writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'frontend-release-artifacts.mjs'), contents)),
     readFile('trada/tooling/scripts/ops/tooling-release-state.mjs').then((contents) => writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'tooling-release-state.mjs'), contents)),
+    ...['folio-runtime-fence.mjs', 'folio-read-model-cutover.mjs', 'public-static-files.mjs'].map(file => readFile(path.join('trada/tooling/scripts/ops', file)).then(contents => writeFile(path.join(root, 'trada/tooling/scripts/ops', file), contents))),
     readFile(runtime).then((contents) => writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'app-release-runtime.mjs'), contents)),
     readFile(appPlan).then((contents) => writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'app-release-plan.mjs'), contents)),
     readFile(frontendPlan).then((contents) => writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'frontend-release-plan.mjs'), contents)),
@@ -115,7 +116,7 @@ if (command === 'app-manifest') { const directory = args[args.indexOf('--directo
 }
 
 async function installMocks(bin) {
-  await executable(path.join(bin, 'sudo'), '#!/usr/bin/env bash\nexec "$@"\n')
+  await executable(path.join(bin, 'sudo'), '#!/usr/bin/env bash\nif [[ "${1:-}" == -u && "${2:-}" == www-data ]]; then shift 2; fi\nexec "$@"\n')
   await executable(path.join(bin, 'nginx'), '#!/usr/bin/env bash\nexit 0\n')
   await executable(path.join(bin, 'systemd-analyze'), '#!/usr/bin/env bash\nexit 0\n')
   await executable(path.join(bin, 'systemctl'), `#!/usr/bin/env bash

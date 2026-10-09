@@ -539,7 +539,8 @@ assert_stoka_deploy_locks_held() {
     echo 'Stoka deployment lock heartbeat could not be sent; refusing to continue.' >&2
     return 1
   fi
-  wait_for_lock_marker "$marker"
+  wait_for_lock_marker "$marker" || return 1
+  if [[ "${stoka_projection_phase:-0}" == 1 ]]; then verify_stoka_projection_locks assert; fi
 }
 
 wait_for_systemd() {
@@ -666,6 +667,8 @@ stage_web_root() {
   sudo rm -rf -- "$stage" "$old"
   sudo install -d -- "$stage"
   sudo rsync -a --delete "$source/" "$stage/"
+  sudo node "$release_root/trada/tooling/scripts/ops/public-static-files.mjs" prepare "$stage"
+  sudo -u www-data node --input-type=module - "$stage" < <(cat "$release_root/trada/tooling/scripts/ops/public-static-files.mjs"; printf '\nverifyPublicStatic(process.argv[2]);\n')
   if sudo test -e "$live"; then live_present=1; fi
   printf -v "${variable_prefix}_stage" '%s' "$stage"
   printf -v "${variable_prefix}_old" '%s' "$old"
@@ -1115,6 +1118,7 @@ verify_previous_services() {
 }
 
 rollback_deployment() {
+  [[ "${stoka_projection_phase_attempted:-0}" == 0 ]] || { echo "Projection phase entered; preserve candidate and database for recovery." >&2; return 1; }
   [[ "$rollback_running" == 1 ]] && return 1
   rollback_running=1
   set +e
@@ -1268,6 +1272,8 @@ handle_exit() {
   trap - ERR EXIT
   trap '' HUP INT TERM USR1
   terminate_stoka_guard_child
+  # Atomic current is authoritative if a signal arrived just after rename.
+  if [[ -L "$current_release_link" && "$(readlink -f "$current_release_link")" == "$release_root" ]]; then deployment_committed=1; fi
   if [[ "$status" != 0 && "$folio_v2_marker_seen" == 1 ]]; then
     # Verification itself can fail because the old timer restarted. Only the
     # exact committed cutover marker plus its migrated DB permits stopping it.
@@ -1279,7 +1285,7 @@ handle_exit() {
       status=1
     fi
   fi
-  if [[ "$status" != 0 && "$folio_read_model_fenced" == 1 ]]; then
+  if [[ "$status" != 0 && "$folio_read_model_fenced" == 1 && "$deployment_committed" != 1 ]]; then
     folio_read_model_preserve_failure || status=1
   elif [[ "$status" != 0 && "$stoka_retirement_active" == 1 && "$stoka_retirement_traffic_may_open" == 1 && "$deployment_committed" != 1 ]]; then
     preserve_post_traffic_retirement_failure || status=1
@@ -1300,7 +1306,7 @@ handle_exit() {
       status=1
     fi
   fi
-  if [[ "$status" != 0 && "$folio_read_model_fenced" == 1 ]]; then
+  if [[ "$status" != 0 && "$folio_read_model_fenced" == 1 && "$deployment_committed" != 1 ]]; then
     echo "Read-model candidate and rollback evidence retained at $release_root and $rollback_root" >&2
   elif [[ "$status" != 0 && "$deployment_interrupted" == 1 && "$mutation_started" == 1 && "$deployment_committed" != 1 ]]; then
     echo "Interruption evidence retained for ${termination_signal:-unknown-signal} at $rollback_root; release retained at $release_root" >&2
@@ -1745,6 +1751,7 @@ create_quiesced_deployment_backup() {
 }
 
 preflight_passauth_production_env
+folio_read_model_probe_preflight
 preflight_expenses_production_env
 preflight_richer_production_env
 sudo test -s "$formdesk_auth_bridge_env_file" || { echo 'FormDesk auth bridge env must exist before deployment' >&2; exit 1; }
@@ -2462,11 +2469,13 @@ run_with_stoka_lock_watchdog wait_for_http_status stoka http://127.0.0.1:3000/ap
 run_with_stoka_lock_watchdog verify_postgres_runtime
 assert_stoka_deploy_locks_held
 checkpoint consumers-healthy
+folio_read_model_allow_projections
 run_with_stoka_lock_watchdog sudo systemctl restart trada-folio
 run_with_stoka_lock_watchdog wait_for_systemd trada-folio
 run_with_stoka_lock_watchdog wait_for_http_status folio http://127.0.0.1:8797/api/bootstrap '401'
 checkpoint folio-started
 run_with_stoka_lock_watchdog folio_read_model_verify_ready
+run_with_stoka_lock_watchdog record_full_backend_baseline
 if [[ "$stoka_retirement_active" == 1 ]]; then
   retirement_node pending-update --journal "$stoka_retirement_pending" --phase candidate-healthy
   checkpoint stoka-retirement-candidate-healthy
@@ -2527,7 +2536,7 @@ run_with_stoka_lock_watchdog wait_for_http_status public-fapiao-retired "$public
 run_with_stoka_lock_watchdog wait_for_http_status public-fapiaorule-retired "$public_origin/trada/fapiaorule/" '404'
 assert_stoka_deploy_locks_held
 checkpoint late-health
-record_full_backend_baseline
+run_with_stoka_lock_watchdog node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" backend-verify "$release_root/.trada-backends.json" "$deploy_root"
 
 commit_current_release() {
   local stage="$deploy_root/.current.trada-stage-$release_id"

@@ -1,7 +1,8 @@
-import { cp, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readFile, writeFile, rm } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Plugin } from 'vite'
+import { preparePublicStatic } from '../scripts/ops/public-static-files.mjs'
 import { resolveReleaseMetadata } from '../scripts/release/resolve-release-metadata.mjs'
 
 const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url))
@@ -51,6 +52,7 @@ export async function copyLauncherTypography(repoRoot: string, output: string): 
 export function createTradaReleasePlugin({ appKey = 'passauth', launcher = false, repoRoot = repositoryRoot } = {}): Plugin {
   let metadata: ReleaseMetadata
   let appRoot = ''
+  let appOutput = ''
   let building = false
   return {
     name: 'trada-release-metadata',
@@ -65,20 +67,25 @@ export function createTradaReleasePlugin({ appKey = 'passauth', launcher = false
     },
     configResolved(config) {
       appRoot = config.root
+      appOutput = resolve(config.root, config.build.outDir)
     },
     generateBundle() {
       const identity = publicReleaseIdentity(metadata, appKey)
       this.emitFile({ type: 'asset', fileName: 'release-metadata.json', source: `${JSON.stringify(identity, null, 2)}\n` })
     },
     async closeBundle() {
-      if (!building || !launcher) return
+      if (!building) return
+      preparePublicStatic(appOutput)
+      if (!launcher) return
       const output = resolve(appRoot, 'dist-selector')
       const source = resolve(appRoot, 'static')
       const template = await readFile(resolve(source, 'index.html'), 'utf8')
+      await rm(output, { recursive: true, force: true })
       await mkdir(output, { recursive: true })
-      await cp(source, output, { recursive: true })
+      await cp(source, output, { recursive: true, filter: filename => !/\.test\.[cm]?[jt]sx?$/.test(filename) })
       await copyLauncherTypography(repoRoot, output)
       await writeFile(resolve(output, 'index.html'), renderReleaseLauncher(template, metadata))
+      preparePublicStatic(output)
     },
   }
 }

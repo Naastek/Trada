@@ -110,6 +110,10 @@ deployment_helpers=(
   folio-catalog-v2-release.mjs
   folio-read-model-cutover.mjs
   folio-read-model-deploy.sh
+  stoka-projection-lock.py
+  folio-read-model-probe.mjs
+  public-static-files.mjs
+  folio-runtime-fence.mjs
 )
 for deployment_helper in "${deployment_helpers[@]}"; do
   verify_archived_deploy_file \

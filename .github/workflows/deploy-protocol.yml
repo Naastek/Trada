@@ -1,0 +1,43 @@
+name: Deployment protocol
+on:
+  pull_request:
+    paths:
+      - 'trada/tooling/scripts/ops/**'
+      - '.github/workflows/deploy-protocol.yml'
+permissions:
+  contents: read
+concurrency:
+  group: deploy-protocol-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  postgres-lock-protocol:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: protocol_fixture
+          POSTGRES_DB: protocol_fixture
+          POSTGRES_PASSWORD: protocol-fixture-only
+        ports:
+          - '127.0.0.1:5432:5432'
+        options: >-
+          --health-cmd "pg_isready -U protocol_fixture -d protocol_fixture"
+          --health-interval 1s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.16.0
+      - name: Verify non-owner runtime fence capture
+        env:
+          TRADA_PROTOCOL_PRIVILEGE_FIXTURE: '1'
+        run: node --test trada/tooling/scripts/ops/folio-runtime-fence.test.mjs
+      - name: Verify exact session lock transitions
+        env:
+          TRADA_PROTOCOL_POSTGRES_FIXTURE: '1'
+        run: python3 trada/tooling/scripts/ops/stoka-projection-lock.test.py

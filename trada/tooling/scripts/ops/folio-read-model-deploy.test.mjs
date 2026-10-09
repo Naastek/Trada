@@ -43,7 +43,11 @@ health_attempts=1
 folio_v2_cutover=0
 systemctl() { printf '%s\\n' "systemctl:$*" >> ${quote(path.join(root, 'events'))}; if [[ "$1" == is-active ]]; then return 1; fi; if [[ "$1" == stop && "\${TEST_STOP_FAIL:-}" == 1 ]]; then return 92; fi; }
 sudo() {
- if [[ "$1" == node && ( "\${3:-}" == secure-directory || "\${3:-}" == install-fence ) ]]; then
+ if [[ "$1" == node && "$2" == */folio-read-model-probe.mjs ]]; then
+  [[ "\${3:-}" != wait || "\${5:-}" == 180 ]] || return 93
+  [[ "\${TEST_READY:-true}" == true ]] || return 1
+  printf '{"ready":true}\\n'
+ elif [[ "$1" == node && ( "\${3:-}" == secure-directory || "\${3:-}" == install-fence ) ]]; then
   shift 2; ${quote(process.execPath)} ${quote(installer)} "$@"
  else "$@"; fi
 }
@@ -101,7 +105,7 @@ for (const env of [{ TEST_STOP_FAIL: '1' }, { TEST_MAINTENANCE_FAIL: '1' }]) tes
 test('full controller arms persistent-cutover failure handling outside its guarded child and retains evidence', () => {
   const source = readFileSync(path.join(here, 'deploy-production-remote.sh'), 'utf8')
   assert.match(source, /folio_read_model_fenced=1; fi\nrun_with_stoka_lock_watchdog folio_read_model_prepare/)
-  assert.match(source, /if \[\[ "\$status" != 0 && "\$folio_read_model_fenced" == 1 \]\]; then\n    folio_read_model_preserve_failure/)
+  assert.match(source, /if \[\[ "\$status" != 0 && "\$folio_read_model_fenced" == 1 && "\$deployment_committed" != 1 \]\]; then\n    folio_read_model_preserve_failure/)
   assert.match(source, /Read-model candidate and rollback evidence retained/)
   assert.ok(source.indexOf('run_with_stoka_lock_watchdog folio_read_model_verify_ready') < source.lastIndexOf('run_with_stoka_lock_watchdog install_final_nginx'))
 })
