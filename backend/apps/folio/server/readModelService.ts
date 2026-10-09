@@ -90,6 +90,30 @@ export function createReadModelService(repository: Repository, client: FeishuRea
         raw.set(key(kind, record.record_id), { kind, record, prior, id: prior?.id ?? `candidate:${kind}:${record.record_id}` })
       }
       const guardById = new Map<string, Guard>()
+      const legacy = store!.legacyStatusEvidence()
+      const legacyBaseline = new Map(legacy?.baseline.map(record => [record.id, record]) ?? [])
+      const mappings = repository.listSourceMappings()
+      const legacyEmptyStatus = (kind: FeishuKind, prior: SyncRecord | undefined): boolean => {
+        if (!legacy || !prior || !prior.externalId) return false
+        const baseline = legacyBaseline.get(prior.id)
+        if (!baseline || baseline.kind !== kind || baseline.externalId !== prior.externalId || baseline.stateVersion !== 0) return false
+        if (legacy.explicitStatusKeys.has(JSON.stringify([kind, prior.externalId]))) return false
+        const state = store!.getState(prior.id)
+        if ((state?.baseAvailability ?? prior.availability) !== 'available') return false
+        const revisions = repository.listRecordRevisions(kind, prior.id)
+        const original = revisions.find(revision => revision.version === baseline.version)
+        if (!original || original.fields['资料状态'] != null || original.availability === 'archived') return false
+        // Only the read-model's derived unavailable overlays may be repaired.
+        // Real retirement, any explicit status decision, or identity replacement
+        // permanently removes the historical-empty exception.
+        if (revisions.some(revision => revision.externalId !== prior.externalId
+          || revision.fields['资料状态'] != null || revision.source === 'read-model:deleted'
+          || revision.availability === 'archived' && !['read-model:disabled', 'read-model:rejected'].includes(revision.source))) return false
+        const cutoff = Date.parse(legacy.createdAt)
+        return original.availability === 'available' || mappings.some(mapping =>
+          mapping.recordId === prior.id && mapping.kind === kind && mapping.externalId === prior.externalId
+          && Number.isFinite(Date.parse(mapping.createdAt)) && Date.parse(mapping.createdAt) < cutoff)
+      }
       const block = (recordId: string, status: Guard['status'], reason: string) => {
         // A dependent's own confirmed deletion outranks parent unavailability.
         if (guardById.get(recordId)?.status !== 'deleted') guardById.set(recordId, { recordId, status, reason })
@@ -98,7 +122,8 @@ export function createReadModelService(repository: Repository, client: FeishuRea
       for (const item of raw.values()) {
         const priorState = item.prior && store!.getState(item.prior.id)
         if (priorState?.status === 'deleted' || priorState?.baseAvailability === 'archived' || item.prior?.availability === 'archived' && !priorState) block(item.id, 'deleted', '保留归档身份，恢复须另行核对')
-        else if (item.record.fields['资料状态'] !== '使用中') block(item.id, 'disabled', '来源已停用或状态尚未确认')
+        else if (item.record.fields['资料状态'] !== '使用中'
+          && !(item.record.fields['资料状态'] == null && legacyEmptyStatus(item.kind, item.prior))) block(item.id, 'disabled', '来源已停用或状态尚未确认')
       }
       // Required parent dependencies only. An optional group association is not
       // a business rule that automatically deactivates an entity or warehouse.
@@ -162,6 +187,12 @@ export function createReadModelService(repository: Repository, client: FeishuRea
           }
           const rawCode = textCell(item.record.fields['编号'])
           const code = typeof rawCode === 'string' && rawCode ? rawCode : null
+          // Record changed legacy fields against their proven base availability,
+          // not an old derived overlay. The final guard is reapplied below in the
+          // same transaction, so a disabled parent never exposes an active child.
+          if (item.prior && item.record.fields['资料状态'] == null
+            && (!isDeepStrictEqual(item.prior.fields, fields) || item.prior.code !== code)
+            && legacyEmptyStatus(item.kind, item.prior)) context.setState(item.prior.id, { status: 'available' })
           const previous = item.prior && repository.getSyncRecord(item.kind, item.prior.id)
           const saved = previous && isDeepStrictEqual(previous.fields, fields) && previous.code === code
             ? previous

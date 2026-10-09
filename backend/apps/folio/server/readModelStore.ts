@@ -15,6 +15,7 @@ export interface ReadModelBatch {
 }
 export interface ReadModelPublishContext { setState(recordId: string, input: { status: ReadModelStatus; reason?: string }): void }
 export interface ReadModelStore {
+  legacyStatusEvidence(): { baseline: ReadModelBaseline[]; createdAt: string; explicitStatusKeys: Set<string> } | null
   storageStatus(): ReadModelStorageStatus
   stage(snapshot: FeishuReadSnapshot, sourceKey?: string): ReadModelBatch
   setSnapshot(id: string, snapshot: FeishuReadSnapshot): ReadModelBatch
@@ -91,6 +92,21 @@ export function createReadModelStore(db: DatabaseSync, transactional: Transactio
   }
   return {
     get, getState, storageStatus: payloads.status,
+    legacyStatusEvidence() {
+      const first = db.prepare('select baseline_json,created_at from folio_read_model_batches order by sequence limit 1').get() as Row | undefined
+      if (!first) return null
+      const explicitStatusKeys = new Set<string>()
+      // Failed publications can still contain a confirmed stop. Consult durable
+      // observations, not only committed revisions, and decode shared payloads once.
+      const snapshots = db.prepare('select distinct snapshot_json from folio_read_model_batches where snapshot_ready=1').all() as Row[]
+      for (const row of snapshots) {
+        const snapshot = payloads.decode(String(row.snapshot_json)) as FeishuReadSnapshot
+        for (const kind of FOLIO_KINDS) for (const record of snapshot.tables[kind].records) {
+          if (record.fields['资料状态'] != null) explicitStatusKeys.add(JSON.stringify([kind, record.record_id]))
+        }
+      }
+      return { baseline: payloads.decode(String(first.baseline_json)) as ReadModelBaseline[], createdAt: String(first.created_at), explicitStatusKeys }
+    },
     latest() { const row = db.prepare('select id from folio_read_model_batches order by sequence desc limit 1').get() as Row | undefined; return row ? get(String(row.id)) : null },
     setSnapshot(id, snapshot) {
       idle(); validateSnapshot(snapshot)
