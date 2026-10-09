@@ -33,7 +33,7 @@ describe('ButterCheck protected resources', () => {
   })
 
   it('sends the active generation when loading protected evidence', async () => {
-    const fetchMock = vi.fn(async () => new Response(new Blob(['image'], { type: 'image/png' }), { status: 200 }))
+    const fetchMock = vi.fn(async () => new Response('image', { status: 200, headers: { 'Content-Type': 'image/png' } }))
     vi.stubGlobal('fetch', fetchMock)
     await protectedBlob('/api/tasks/task-1/files/file-1/evidence/e1', 12)
     expect(fetchMock).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ headers: { 'X-Buttercheck-Generation': '12' } }))

@@ -3319,7 +3319,15 @@ schema_migrations
         if [[ "\${TRADA_TEST_LOCK_READY_DELAY:-}" == 1 ]]; then sleep 0.5; fi
         printf 'TRADA_DEPLOY_LOCK_READY\n'
         while IFS= read -r line; do
-          if [[ "$line" == *trada_deploy_lock_heartbeat* ]]; then
+          if [[ "$line" == *'shared deployment lock unavailable'* ]]; then
+            [[ "\${TRADA_TEST_PROJECTION_PHASE_FAIL:-}" != 1 && ! -e "$state/projection-lock-phase" ]] || exit 94
+            : > "$state/projection-lock-phase"
+            printf 'projection-lock-transition\n' >> "$state/log"
+          elif [[ "$line" == *'unexpected projection deployment locks'* ]]; then
+            [[ -e "$state/projection-lock-phase" ]] || exit 95
+          elif [[ "$line" == *TRADA_DEPLOY_PROJECTION_LOCK_* ]]; then
+            printf '%s\n' "\${line##* }"
+          elif [[ "$line" == *trada_deploy_lock_heartbeat* ]]; then
             printf 'lock-heartbeat-query\n' >> "$state/log"
           elif [[ "$line" == *TRADA_DEPLOY_STALE_RECONCILED* ]]; then
             printf 'TRADA_DEPLOY_STALE_RECONCILED\n'
@@ -3398,7 +3406,7 @@ exec /bin/rm "$@"
   ]
   const args = values.map((value) => Buffer.from(value).toString('base64'))
   return {
-    root, remoteRoot, bin, state, units, web, nginx, formdeskBridge, folioEnv, labelEnv, args,
+    root, remoteRoot, bin, state, units, web, nginx, passauthEnv, formdeskBridge, folioEnv, labelEnv, args,
     fapiaoruleWeb, fapiaoruleSqlite, fapiaoruleStorage, richerEnv,
   }
 }
@@ -5097,7 +5105,10 @@ async function readModelControllerFixture() {
   const cutover = path.join(fixture.root, 'cutover')
   await writeFile(path.join(incoming, '.trada-folio-read-model'), '')
   await writeFile(path.join(incoming, '.trada-release.json'), JSON.stringify({ source: { commit: productionHead, dirty: false } }))
-  await writeFile(fixture.folioEnv, `${await readFile(fixture.folioEnv, 'utf8')}\nTRADA_INTERNAL_TOKEN=synthetic-read-model-controller-token\n`)
+  for (const envFile of [fixture.folioEnv, fixture.passauthEnv]) {
+    const contents = (await readFile(envFile, 'utf8')).replace(/^TRADA_INTERNAL_TOKEN=.*\n?/gm, '')
+    await writeFile(envFile, `${contents}\nTRADA_INTERNAL_TOKEN=${'a'.repeat(64)}\n`)
+  }
   await writeFile(path.join(fixture.units, 'trada-folio.service'), 'old-trada-folio-unit\n')
   await writeFile(path.join(fixture.state, 'active-trada-folio'), 'active\n')
   await writeFile(path.join(fixture.state, 'enabled-trada-folio'), 'enabled\n')
@@ -5112,10 +5123,34 @@ if (command === 'secure-directory') api.secureDirectory(options.directory, trust
 else if (command === 'install-fence') api.installFence({ journal: options.journal, guard: options.guard, dropIn: options['drop-in'], runtimeEnv: options['runtime-env'], database: options.database, source: options.source }, trust)
 else throw Error('Unexpected privileged fixture command')
 `)
+  // This is a simulated Linux controller. Darwin reports a 512-byte minimum;
+  // the production helper's Linux PIPE_BUF and real SQL are exercised in CI.
+  const realPython = spawnSync('which', ['python3'], { encoding: 'utf8' }).stdout.trim()
+  const phaseAdapter = path.join(fixture.root, 'phase-adapter.py')
+  await writeFile(phaseAdapter, `import sys, os, importlib.util
+sys.dont_write_bytecode=True
+helper=sys.argv.pop(1)
+spec=importlib.util.spec_from_file_location('phase',helper)
+phase=importlib.util.module_from_spec(spec);spec.loader.exec_module(phase)
+if sys.platform == 'darwin': phase.os.fpathconf=lambda fd,key:4096
+phase.main()
+`)
+  await executable(path.join(fixture.bin, 'python3'), `#!/usr/bin/env bash
+if [[ "\${1:-}" == *stoka-projection-lock.py ]]; then exec ${JSON.stringify(realPython)} ${JSON.stringify(phaseAdapter)} "$@"; fi
+exec ${JSON.stringify(realPython)} "$@"
+`)
   await executable(path.join(fixture.bin, 'node-fixture'), await readFile(path.join(fixture.bin, 'node'), 'utf8'))
   await executable(path.join(fixture.bin, 'node'), `#!/usr/bin/env bash
 set -euo pipefail
 case "\${1:-}" in
+  *folio-read-model-probe.mjs)
+    if [[ "\${2:-}" == preflight ]]; then exec ${JSON.stringify(process.execPath)} "$@"; fi
+    [[ "\${2:-}" == wait && "\${4:-}" == 180 && -e "$TRADA_TEST_STATE/projection-lock-phase" && -e "$TRADA_TEST_STATE/active-trada-folio" ]] || exit 95
+    printf 'read-model:readiness\\n' >> "$TRADA_TEST_STATE/log"
+    : > "$TRADA_TEST_STATE/read-model-ready-probed"
+    [[ "\${TRADA_TEST_READ_MODEL_READY:-true}" == true ]] || exit 1
+    printf '{"ready":true}\\n'; exit 0 ;;
+
   *folio-read-model-cutover.mjs|*/cutover/guard.mjs)
     printf 'read-model-guard:%s\\n' "$*" >> "$TRADA_TEST_STATE/log"
     case "\${2:-}" in
@@ -5180,9 +5215,35 @@ test('read-model controller completes full cutover only after readiness and pres
     const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
     assert.ok(log.indexOf('systemctl:stop trada-folio') < log.indexOf('secure-directory'), log)
     assert.ok(log.indexOf('install-fence') < log.indexOf('systemctl:restart trada-folio'), log)
+    assert.ok(log.indexOf('projection-lock-transition') > log.indexOf('install-fence'), log)
+    assert.ok(log.indexOf('projection-lock-transition') < log.indexOf('systemctl:restart trada-folio'), log)
+    assert.ok(log.indexOf('read-model:readiness') > log.indexOf('projection-lock-transition'), log)
     assert.ok(log.indexOf('read-model:readiness') < log.lastIndexOf('nginx-install:final'), log)
     assert.doesNotMatch(await readFile(fixture.nginx, 'utf8'), /TRADA_MAINTENANCE_GATE/)
     assert.match(await readFile(path.join(fixture.cutover, 'runtime.env'), 'utf8'), /FOLIO_RUNTIME_MODE=read-model/)
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
+})
+
+test('read-model controller refuses missing probe configuration before maintenance', async () => {
+  const fixture = await readModelControllerFixture()
+  try {
+    await writeFile(fixture.folioEnv, (await readFile(fixture.folioEnv, 'utf8')).replace(/^TRADA_INTERNAL_TOKEN=.*\n?/gm, ''))
+    const result = runRemote(fixture, '', fixture.readModelEnv)
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /Folio internal probe failed/)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.doesNotMatch(log, /nginx-install:maintenance|systemctl:stop|projection-lock-transition/)
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
+})
+
+test('read-model controller preserves maintenance if lock transition loses its session', async () => {
+  const fixture = await readModelControllerFixture()
+  try {
+    const result = runRemote(fixture, '', { ...fixture.readModelEnv, TRADA_TEST_PROJECTION_PHASE_FAIL: '1' })
+    assert.notEqual(result.status, 0)
+    await assertReadModelRecovery(fixture)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.doesNotMatch(log, /read-model:readiness|retirement-database-restore/)
   } finally { await rm(fixture.root, { recursive: true, force: true }) }
 })
 

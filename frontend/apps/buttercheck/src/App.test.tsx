@@ -38,8 +38,8 @@ describe('为了黄油！单工作台', () => {
       if (init?.method === 'POST' && url.endsWith('/tasks')) return new Response(JSON.stringify({ task: draft }), { status: 200 })
       if (init?.method === 'POST' && url.endsWith('/files')) { if (uploadFailures-- > 0) return new Response(JSON.stringify({ message: '上传失败，请重试。' }), { status: 500 }); return new Response(JSON.stringify({ task }), { status: 200 }) }
       if (url.endsWith('/tasks/task-1')) return new Response(JSON.stringify({ task: bootstrapTasks.find((item) => item.id === 'task-1') ?? task }), { status: 200 })
-      if (url.includes('/evidence/')) { if (imageFails) { imageFails = false; return new Response('missing', { status: 500 }) }; return new Response(new Blob(['image'], { type: 'image/png' }), { status: 200 }) }
-      if (url.includes('/page/') || url.includes('/original')) return new Response(new Blob(['page'], { type: 'image/png' }), { status: 200 })
+      if (url.includes('/evidence/')) { if (imageFails) { imageFails = false; return new Response('missing', { status: 500 }) }; return new Response('image', { status: 200, headers: { 'Content-Type': 'image/png' } }) }
+      if (url.includes('/page/') || url.includes('/original')) return new Response('page', { status: 200, headers: { 'Content-Type': 'image/png' } })
       return new Response(JSON.stringify({ message: '未知请求' }), { status: 404 })
     }))
     vi.stubGlobal('URL', { ...URL, createObjectURL: vi.fn(() => 'blob:evidence'), revokeObjectURL: vi.fn() })
