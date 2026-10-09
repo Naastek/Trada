@@ -66,6 +66,22 @@ test('tooling state overlays only verified tool paths and retains its immutable 
   } finally { rmSync(f.root, { recursive: true, force: true }) }
 })
 
+test('prebuilt Python verifier is approved by content while unrelated Python remains outside tooling', () => {
+  const f = fixture()
+  try {
+    const helper = 'trada/tooling/scripts/ops/prebuilt-container-bundle.py'
+    f.candidateFiles[helper] = write(f.candidate, helper, 'print("validated bundle")\n')
+    release(f.candidate, sha('b'), f.candidateFiles)
+    const state = commitToolingState(f.deploy, f.runtime, f.candidate, sha('b'))
+    assert.equal(state.files[helper], f.candidateFiles[helper])
+    assert.deepEqual(proveToolingState(f.deploy, f.runtime, sha('b')), state)
+    writeFileSync(path.join(f.candidate, helper), 'print("tampered")\n')
+    assert.throws(() => proveToolingState(f.deploy, f.runtime, sha('b')), /content differs/)
+    assert.equal(isToolingPath('trada/tooling/scripts/ops/unreviewed.py'), false)
+    assert.equal(isToolingPath('backend/apps/stoka/server/tool.py'), false)
+  } finally { rmSync(f.root, { recursive: true, force: true }) }
+})
+
 test('tooling state records deletions and rejects missing, symlinked, tampered or mismatched source files', () => {
   const f = fixture()
   try {

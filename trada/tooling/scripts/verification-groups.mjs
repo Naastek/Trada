@@ -15,6 +15,8 @@ export const verificationGroups = {
     '.github/workflows/prebuilt-release.yml',
   ],
   ops: [
+    'trada/tooling/scripts/ops/tooling-release-state.mjs',
+    'trada/tooling/scripts/ops/tooling-release-state.test.mjs',
     'trada/tooling/scripts/diagnostics/prebuilt-rehearsal.py',
     'trada/tooling/scripts/diagnostics/prebuilt-runtime.py',
     'trada/tooling/scripts/ops/prebuilt-container-bundle.py',

@@ -27,7 +27,9 @@ def allocated(path):
 
 
 def save(path, data):
-    path.write_text(json.dumps(data, indent=2) + '\n')
+    temporary = path.with_name(path.name + '.tmp')
+    temporary.write_text(json.dumps(data, indent=2) + '\n')
+    os.replace(temporary, path)
 
 
 def sample(root, out, phase):
@@ -81,6 +83,18 @@ def main():
         child = subprocess.Popen([sys.executable, '-B', HERE, 'sample', '--output', out], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         (out / 'sampler.pid').write_text(str(child.pid))
         sample(root, out, 'before-artifact-transfer')
+        # Mixed tool/business releases first retain a same-SHA tools-only source
+        # directory. The later full release has a second source directory.
+        (out / 'phase').write_text('tools-only-retained-source')
+        tools_source = out.parent / 'prebuilt-tooling-source'
+        shutil.copytree(root, tools_source, ignore=shutil.ignore_patterns('.git', 'node_modules'))
+        with (tools_source / '.synthetic-tooling-receipt-budget').open('xb') as f:
+            os.posix_fallocate(f.fileno(), 0, 1024 ** 2)
+        baseline = json.loads((out / 'baseline.json').read_text())
+        baseline['toolsOnlySourceAllocatedBytes'] = allocated(tools_source)
+        save(out / 'baseline.json', baseline)
+        sample(root, out, 'tools-only-retained-source')
+        (out / 'phase').write_text('artifact-transfer')
         return
     if args.mode == 'finish':
         (out / 'stop').touch()

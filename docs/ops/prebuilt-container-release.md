@@ -20,6 +20,7 @@ Docker classic 的 inspect ID 与 containerd 的 manifest/index ID 含义不同�
 - producer/consumer/Verify 对同一个 H 全部成功；artifact 可下载且 manifest digest 与可信 producer 输出一致。
 - 新鲜生产 `df` 按实际涉及的文件系统计算可用量，始终保留 6 GiB 运行储备及额外 1 GiB 余量；不得以删除既有缓存、备份、镜像或恢复点换取通过。
 - 对比从下载开始的采样峰值，以及宿主/静态/导入镜像持续占用加本次完整备份、附件和发布期间增长。消费者实际分配 0.9 GiB 备份预算和 0.75 GiB 增长预算；它们是容量假设，发布者需以新鲜生产数据确认仍覆盖。100 ms 采样不是严格瞬时上界，另评估导入的未观测暂存与环境差异；不能仅比较最终 `docker images Size`。
+- 混合工具/业务变更按原门禁先做同 SHA 的 tools-only 批准，再做完整发布。测量额外保留一份源码目录及 1 MiB 工具收据预算，覆盖这两个阶段的源码持续共存；工具批准清单精确包含本 Python 验证器，不能只批准 shell 调用方。
 - 既有 schema 门禁仍判断 ordinary/controlled-retirement。如果模式或备份范围变化，重新计算，不复用普通发布预算。
 - 首次 Folio 采集/发布和长期数据增长不包含在本次镜像导入测量中，需要独立预算和原有准入。
 
