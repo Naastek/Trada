@@ -162,3 +162,20 @@ GitHub Actions 提供 PR 上可追溯、可复现的范围验证。当前约定�
 - Richer 规则：[Richer Rules](../../docs/domain/richer-rules.md)
 - PR Review：[PR Review Checklist](checklists/PR_REVIEW_CHECKLIST.md)
 - 回归：[Regression Checklist](checklists/REGRESSION_CHECKLIST.md)
+
+
+### 原生发布诊断 CI
+
+现有 Verify PR 工作流额外提供受限的 `native-release-diagnostics` job：仅同仓库
+`codex/native-release-*` 分支向 `codex/platform-integration` 的 PR 触发。
+当前诊断候选固定为 `f586ea9527d55e9e64970502eaa99d46c43520a1`；base SHA 不匹配会拒绝执行。
+诊断 head 与候选源码 SHA 分别记录，源归档、metadata 和官方容器构建均来自候选。
+原 verification job 保持原验证范围，诊断 job 不恢复 npm 或 Docker 构建缓存。
+
+诊断验证真实 Linux amd64 主机、Docker daemon 与镜像，依次运行干净安装、manifest
+provenance 最小复现、完整根构建、Seal 布局和 native 模块检查，然后保留安装树及
+11 份静态目录暂存并构建 Stoka、Richer 官方镜像。日志及结构化结果保留 7 天，
+单个文本日志超过 2 MiB 时仅保留尾部，结构化结果保持完整；失败或取消不代表门禁通过。两秒采样的磁盘增量是
+该 runner 条件下的观测值，同一设备的多个路径不得相加，也不是生产峰值上界。
+此 job 不配置生产凭据、不读取业务数据、不执行部署或备份；生产备份、附件、WAL、
+首次采集和环境差异仍需独立核实。`--plan` 仅检查候选身份并输出执行阶段，不创建资源。

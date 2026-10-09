@@ -12,6 +12,9 @@ export const verificationGroups = {
     'trada/tooling/scripts/verification-prototypes.test.mjs',
     'trada/tooling/scripts/github-actions.test.mjs',
     '.github/workflows/verify.yml',
+    'trada/tooling/scripts/diagnostics/native-release.py',
+    'trada/tooling/scripts/diagnostics/manifest-provenance.mjs',
+    'trada/tooling/scripts/diagnostics/release-size-scan.py',
   ],
   ops: [
     'trada/tooling/scripts/ops/app-release-backups.test.mjs',
