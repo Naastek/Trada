@@ -353,6 +353,11 @@ test('dry-run returns a complete plan without writing files', async () => {
     assert.match(escaped.files.get('frontend/apps/escaped-label/index.html'), /Ledger&#39;s &quot;\$\{draft\}&quot; &lt;safe&gt;/)
     assert.match(escaped.files.get('frontend/apps/escaped-label/index.html'), /<link rel="icon" type="image\/svg\+xml" href="\.\/assets\/favicon\.svg" \/>/)
     assert.match(escaped.files.get('frontend/apps/escaped-label/public/assets/favicon.svg'), /viewBox="0 0 32 32"/)
+    const operationsGuide = escaped.files.get('backend/apps/escaped-label/README.md')
+    assert.match(operationsGuide, /maintenance, deployment\/daily backup, retention verification and recovery coverage/)
+    assert.match(operationsGuide, /Explicitly declare ephemeral storage/)
+    assert.match(operationsGuide, /scaffold remains disabled and never installs production maintenance tools/)
+
 
     const routeAlias = await planTradaAppScaffold({
       root,

@@ -224,8 +224,8 @@ Trada 统一只使用松石绿主题。颜色由共享 `:root` 设计 token 提�
 - manifest 中全部运行 App 和独立应用切换器统一使用 `@trada/ui/styles/typography.css`，字体角色和回退顺序只在此处定义，业务样式消费 `--font-body`、`--font-display`、`--font-mono` 和 `--font-numeric`，不得重复定义字体栈。
 - 正文：Hanken Grotesk + Noto Sans SC；少量衬线标题：Newsreader + Noto Serif SC；等宽内容：Spline Sans Mono + Noto Sans SC；数字：Space Grotesk。中文网页不依赖用户是否安装苹方、微软雅黑或宋体。
 - 六款字体的 WOFF2 可变字体和原始 SIL OFL 授权随代码保存，通过 `unicode-range` 按页面实际字符加载分片；字体版本、来源和校验值见共享 UI 的 `src/styles/fonts/sources.json`。不使用外部字体服务或 `local()` 抢先加载本机版本。
-- Vite 将字体打包到各 App 自己的静态资源中；独立切换器也携带同一份字体源。字体更新必须覆盖八应用及切换器，不允许只更新部分入口。正常加载完成后保持字形和字宽一致；首次加载、加载失败及字库未覆盖字符仍会使用回退字体，系统抗锯齿和缩放也可能保留细微差异。
-- 修改字体后运行 `trada/design-system/test/typography.test.mjs`、切换器构建/路由回归和八应用前端验证，并检查中文、英文、数字、按钮及窄屏。此规则仅针对网页 UI，不改业务 PDF 原件或后端文档字体。
+- Vite 将字体打包到各 App 自己的静态资源中；独立切换器也携带同一份字体源。字体更新必须覆盖 manifest 中全部 `runtimeEnabled` 应用及切换器，不允许只更新部分入口。正常加载完成后保持字形和字宽一致；首次加载、加载失败及字库未覆盖字符仍会使用回退字体，系统抗锯齿和缩放也可能保留细微差异。
+- 修改字体后运行 `trada/design-system/test/typography.test.mjs`、切换器构建/路由回归和 manifest 中全部运行前端验证，并检查中文、英文、数字、按钮及窄屏。此规则仅针对网页 UI，不改业务 PDF 原件或后端文档字体。
 
 ### 圆角、间距、密度
 
@@ -427,7 +427,7 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
   - `@trada/ui/surfaces`：`Page`（**所有应用页头和页面纵向节奏的唯一来源**，见下「页头单一来源与显示规则」）、`Section`（>=2 个相关面板的外部分组标题唯一模式）、`Panel` / `CollapsiblePanel`、`Modal` / `ModalActions` / `ConfirmDialog` / `useConfirmDialog`（通用确认/编辑弹窗一律走共享 Modal，禁止手写 dialog 或调用 `window.confirm`；只有浏览器同步离页/`beforeunload` 契约允许保留原生确认）。共享 Modal 负责初始聚焦、Tab 焦点约束、允许时 Escape 或点击弹窗外遮罩关闭，以及关闭后恢复触发点；隐藏关闭按钮的不可关闭状态默认同时禁用 Escape 与遮罩关闭。业务专用抽屉如 Seal PDF 工作区除外。
   - `@trada/ui/shell`：`AppSwitchMenu`（软件切换菜单）、`SidebarCollapseButton`（统一侧栏折叠按钮）、`PermissionDebugFloatingNotice`（模拟账号提示条）。
   - `@trada/ui/states`：`LoadingState` / `EmptyState` / `ErrorState` / `SuccessState`（加载/空/错误/成功统一状态表达）、`PermissionGate`（`allowed` + `fallback`，统一权限显隐；前端隐藏不替代后端鉴权）。
-  - `@trada/ui/toast`：`ToastProvider` / `createToastDispatcher`（八应用唯一的瞬时通知队列、视口、层级、动效和生命周期实现；调用边界见下「瞬时通知与持久状态」）。
+  - `@trada/ui/toast`：`ToastProvider` / `createToastDispatcher`（manifest 中全部 `runtimeEnabled` 应用唯一的瞬时通知队列、视口、层级、动效和生命周期实现；调用边界见下「瞬时通知与持久状态」）。
   - `@trada/ui/authScreens`：`PassAuthRedirectScreen` / `AccessDeniedScreen`。
   - `@trada/ui/choiceSelect`、`@trada/ui/motion`、`@trada/ui/appSwitch`：既有共享实现。
   - 基础 CSS：`@trada/ui/styles.css`（聚合 `styles/foundation.css` 松石绿设计 token/控件/字段/登录、`styles/components.css` 面板/表单/弹窗/文字动作、`styles/shell.css` 侧栏/导航/软件切换/移动菜单/模拟提示）。各应用入口先引入 `@trada/ui/motion.css`，再 `@import '@trada/ui/styles.css'`，最后叠加本应用样式。
@@ -494,7 +494,7 @@ try {
 应用首次启动时的会话检查、模块授权核验、bootstrap 请求，以及这些请求失败或拒绝访问后的状态，会在 AppShell 建立前独占视口。共享 `LoadingState` / `ErrorState` 只提供状态内容和可访问性语义，不负责整页几何；调用方不得把它们作为根级裸节点直接返回。
 
 - **整页状态必须占满并居中**：根级启动、授权、失败和重试状态必须使用 `@trada/ui/states` 的 `FullscreenState`；共享认证页面使用同一 `.trada-fullscreen-state` 契约。壳层至少占满当前动态视口，在可用区域内同时水平、垂直居中；状态内容按“指示器 / 标题 / 说明 / 动作”纵向成组，并设置窄屏安全边距和可读最大宽度。禁止依赖浏览器默认块布局贴在左上角，也禁止只给文字或按钮单独居中。
-- **根级状态禁止裸返回**：八应用的根组件不得直接 `return <LoadingState ... />`、`return <ErrorState ... />`、返回裸文本，或用无布局的 fragment 承载启动/授权状态。`PassAuthRedirectScreen`、`AccessDeniedScreen` 等认证状态同样必须满足整页壳层的居中与视口约束。
+- **根级状态禁止裸返回**：manifest 中全部 `runtimeEnabled` 应用的根组件不得直接 `return <LoadingState ... />`、`return <ErrorState ... />`、返回裸文本，或用无布局的 fragment 承载启动/授权状态。`PassAuthRedirectScreen`、`AccessDeniedScreen` 等认证状态同样必须满足整页壳层的居中与视口约束。
 - **启动反馈必须可感知地运动**：首次加载不能只显示一行静态文字；必须使用共享 loading 视觉提示及其轻量循环动效。整页状态首次进入、`loading -> error/access denied` 和 `loading -> AppShell` 的可见内容替换必须使用共享 motion token，在 160–240ms 内完成淡入或小幅上浮过渡，不能无过渡地瞬间出现。失败与无权限状态本身不做循环动画。
 - **局部刷新不得伪装成整页启动**：AppShell 已建立后的页面、表格或面板刷新保留现有壳层和空间，在发生位置使用 `LoadingState` / `ErrorState`、骨架或 busy 状态；不得再次使用 `100vh` 整页壳层遮掉导航，也不得因请求切换让内容先跳到左上角。
 - **减少动态偏好仍保持几何正确**：`prefers-reduced-motion: reduce` 可以关闭位移、循环和长过渡，但不得取消居中、状态层级、进度文案、错误动作或焦点可达性。减少动态模式下允许静态指示器，不视为“无反馈”。
@@ -751,9 +751,9 @@ Stoka 用户客户范围属于 Stoka 本地业务权限。它可以显示在 Sto
 - 新软件的业务数据和权限校验留在本应用。
 - 页头标题/描述只走共享 `@trada/ui/surfaces` `Page`，默认紧凑（标题 `sr-only`、无装饰描述），可见标题用 `showTitle` 显式声明并登记。
 - 通用确认/编辑弹窗走共享 `Modal`，未手写 dialog（业务专用抽屉除外）。
-- 加载/空/错误/成功/无权限状态走共享状态组件，八应用一致。
-- 八应用入口各有且只有一个共享 `ToastProvider`；瞬时 `info/loading/success/error` 走共享 dispatcher，loading 会原位结束，不存在本地 toast 或系统通知。
-- 八应用都在后续 401、1 小时 idle 和其它标签页成功退出时显示不可关闭的会话硬门禁；退出失败可重试且不会假跳转，退出成功会同步锁定其它标签页；应用切换器点击卡片前会再次验证 PassAuth 会话。
+- 加载/空/错误/成功/无权限状态走共享状态组件，manifest 中全部运行应用一致。
+- manifest 中全部 `runtimeEnabled` 应用入口各有且只有一个共享 `ToastProvider`；瞬时 `info/loading/success/error` 走共享 dispatcher，loading 会原位结束，不存在本地 toast 或系统通知。
+- manifest 中全部 `runtimeEnabled` 应用都在后续 401、1 小时 idle 和其它标签页成功退出时显示不可关闭的会话硬门禁；退出失败可重试且不会假跳转，退出成功会同步锁定其它标签页；应用切换器点击卡片前会再次验证 PassAuth 会话。
 - 未在 `frontend/apps/*/src` 新增手写壳层/页头/控件 class（护栏测试通过）。
 - 新增后端能力已判断是否需要前端入口；不需要的标注豁免原因（见 [API_TO_UI_COVERAGE_CHECKLIST.md](../checklists/API_TO_UI_COVERAGE_CHECKLIST.md)）。
 

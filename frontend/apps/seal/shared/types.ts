@@ -86,6 +86,8 @@ export interface SealCaseRecord {
   feishuBatchHasSplitOwners?: boolean
   feishuCompletionStatus?: 'pending' | 'completed' | 'archived'
   allowedStampAssetIds?: string[]
+  requiredStampAssetIds?: string[]
+  stampRequirementStatus?: 'verified' | 'legacy_single' | 'needs_review'
   layersRevision?: number
 }
 
@@ -181,7 +183,12 @@ export interface FeishuAdminConnection {
   connectionUpdatedAt: string
 }
 
+export type FeishuImportStatus = 'queued' | 'processing' | 'complete' | 'failed' | 'terminal'
+
 export interface FeishuImportFailure {
+  canRetry?: boolean
+  retryCount?: number
+  status?: FeishuImportStatus
   id: string
   instanceCode: string
   applicantFeishuUserId: string

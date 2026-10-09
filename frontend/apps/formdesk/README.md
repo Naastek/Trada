@@ -47,3 +47,5 @@ npm --workspace ./frontend/apps/formdesk run build
 ## 前端 UI 约束
 
 统一界面规范见 `../../../trada/docs/ui/trada-ui-design-system.md`。业务选择字段使用 `@trada/ui/form` 的 `SelectField`；文档快速编辑等紧凑场景使用 `@trada/ui/choiceSelect` 的 `ChoiceSelectControl`，不得直接渲染原生 `<select>` 或建立本地兼容包装。
+
+Folio 资料弹窗有未保存修改时，关闭按钮、Escape 和遮罩关闭均先确认，选择“继续编辑”保留草稿；刷新或离开页面使用浏览器原生离页提示。保存或上传期间不能关闭。这是当前兼容编辑流程的保护，飞书原生录入与 Folio 单向采集的目标尚未替换现有编辑入口，见 [单向主档契约](../../../docs/product/master-data-center/FOLIO_READ_MODEL_CONTRACT.md)。

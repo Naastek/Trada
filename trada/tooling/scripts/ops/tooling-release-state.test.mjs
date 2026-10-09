@@ -151,3 +151,11 @@ test('the previous verified tooling state is retained and rollback swaps it with
     assert.deepEqual(retainedToolingRoots(path.join(f.deploy, 'tooling-source.json'), f.runtime).sort(), [f.candidate, next].sort())
   } finally { rmSync(f.root, { recursive: true, force: true }) }
 })
+
+
+test('coverage profile is the only additional JSON file allowed in a tooling release', () => {
+  assert.equal(isToolingPath('trada/tooling/scripts/ops/release-coverage.json'), true)
+  for (const file of ['trada/tooling/scripts/ops/private.json', 'scripts/ops/release-coverage.json', 'trada/foundation/shared/src/app-manifest.json']) {
+    assert.equal(isToolingPath(file), false)
+  }
+})

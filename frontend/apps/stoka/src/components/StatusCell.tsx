@@ -1,4 +1,3 @@
-import { CoverageBadge } from './CoverageBadge'
 import { coverageStatus, type CoverageStatus } from '../utils/coverageStatus'
 
 export function StatusCell({
@@ -26,8 +25,4 @@ export function StatusCell({
       {content}
     </span>
   )
-}
-
-export function CompactStatusCell({ percent }: { percent: number }) {
-  return <CoverageBadge percent={percent} />
 }

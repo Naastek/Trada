@@ -75,7 +75,7 @@ function stokaRoleDescription(role: StokaRole | undefined) {
 
 function moduleDataScopeSummary(account: PublicAccount, moduleKey: ModuleKey, permissions: BusinessPermissions | null) {
   if (moduleKey === 'calculator') return '仅本人保存的测算，平台管理员也不例外'
-  if (moduleKey === 'folio') return '共享资料；普通账号只读，平台管理员可维护'
+  if (moduleKey === 'folio') return '共享资料；已开通账号可维护联系人'
   if (moduleKey === 'label') return '仅本人保存的标签模板，平台管理员也不例外'
   if (moduleKey === 'expenses') return '本人报销；平台管理员另可维护共享规则'
   if (moduleKey === 'seal') return '按用印记录归属和授权；印章、签名另行授权'
@@ -1620,7 +1620,7 @@ export function BusinessPermissionPanel({
         <DerivedRoleModuleCard
           accessStatus={folioAccessStatus}
           moduleLabel="资料中心"
-          roleLabel={account.isPlatformAdmin ? '管理员（由 PassAuth 派生）' : '只读用户（由 PassAuth 派生）'}
+          roleLabel={account.isPlatformAdmin ? '管理员（由 PassAuth 派生）' : '普通用户（由 PassAuth 派生）'}
         />
 
         <DerivedRoleModuleCard

@@ -9,6 +9,24 @@ describe('Expenses rule repository', () => {
   let directory = ''; let repository: Repository | undefined
   afterEach(async () => { repository?.close(); repository = undefined; if (directory) await rm(directory, { force: true, recursive: true }); directory = '' })
 
+  it.each(['processing', 'unknown', 'submitted'])('preserves exporting reservations for durable %s submissions before integration startup', async (status) => {
+    directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
+    const sqlitePath = join(directory, 'rules.sqlite')
+    repository = createRepository({ sqlitePath })
+    const actor = { authUserId: 'owner', displayName: 'Owner' }
+    const batch = repository.createBatch('reserved', actor)
+    const db = new DatabaseSync(sqlitePath)
+    db.exec('create table expenses_feishu_submissions (batch_id text, status text)')
+    db.prepare('insert into expenses_feishu_submissions values (?,?)').run(batch.id, status)
+    db.prepare("update expenses_batches set status='exporting' where id=?").run(batch.id)
+    db.close(); repository.close()
+    repository = createRepository({ sqlitePath })
+    repository.releaseBatchExport(batch.id, actor.authUserId)
+    expect(repository.getBatch(batch.id, actor.authUserId)?.status).toBe('exporting')
+    expect(() => repository.checkMutableBatch(batch.id, actor.authUserId)).toThrow('正在导出')
+    expect(() => repository.beginBatchDeletion(batch.id, actor)).toThrow()
+  })
+
   it('copies the production rule snapshot once without restoring later user edits', async () => {
     directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
     const sqlitePath = join(directory, 'rules.sqlite')

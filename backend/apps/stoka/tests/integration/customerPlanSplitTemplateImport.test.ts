@@ -51,6 +51,11 @@ describe('retired customer plan split template namespace', () => {
 
   it('returns 410 before parsing imports and keeps historical templates unchanged', async () => {
     const { app, pool } = await createSeededTestApp()
+    // Retired defaults are no longer seeded; explicitly model retained history.
+    await pool.query(`insert into customer_plan_split_templates (id, customer_id, template_name, status)
+      values ('TPL-CUST-001-DEFAULT', 'CUST-001', '历史测试模板', 'inactive')`)
+    await pool.query(`insert into customer_plan_split_template_lines (id, template_id, customer_id, warehouse_id, split_ratio_pct)
+      values ('HISTORICAL-LINE', 'TPL-CUST-001-DEFAULT', 'CUST-001', 'WH-001', 100)`)
     const admin = await login(app, 'admin', TEST_ONLY_PASSWORDS.admin)
     const before = await storedTemplateState(pool)
 

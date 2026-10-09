@@ -222,6 +222,17 @@ export function fetchBootstrap(signal?: AbortSignal) {
   return requestJson<BootstrapPayload>('/api/bootstrap', { signal })
 }
 
+export function fetchFeishuImportFailures(includeAcknowledged = false) {
+  return requestJson<{ failures: FeishuImportFailure[] }>(`/api/feishu/import-failures${includeAcknowledged ? '?includeAcknowledged=true' : ''}`)
+}
+
+export function retryFeishuImportFailure(batchId: string, expectedUpdatedAt: string) {
+  return requestJson<{ failureId: string; status: NonNullable<FeishuImportFailure['status']>; attempts: number; retryCount: number; updatedAt: string }>(
+    `/api/feishu/import-failures/${encodeURIComponent(batchId)}/retry`,
+    { method: 'POST', body: JSON.stringify({ expectedUpdatedAt }) },
+  )
+}
+
 export function acknowledgeFeishuImportFailure(batchId: string) {
   return requestJson<{ acknowledgedFailureId: string }>(
     `/api/feishu/import-failures/${encodeURIComponent(batchId)}/acknowledge`,
@@ -286,6 +297,10 @@ export function createCase(input: { title: string; sealReason: string; oaExterna
     method: 'POST',
     body: JSON.stringify(input),
   })
+}
+
+export function verifyCaseStampRequirements(caseId: string) {
+  return requestJson<{ case: SealCaseRecord; cases: SealCaseRecord[] }>(`/api/cases/${encodeURIComponent(caseId)}/verify-stamp-requirements`, { method: 'POST' })
 }
 
 export function updateCaseInfo(caseId: string, input: { title: string; sealReason: string; oaExternalRef?: string }) {

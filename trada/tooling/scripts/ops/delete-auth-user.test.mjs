@@ -611,6 +611,8 @@ function deployTestEnv({ binDir, committedDeploy, keyPath, nginxPath, tmpdir, ov
 async function writeCommittedDeployGitFixture(binDir) {
   const repository = path.join(path.dirname(binDir), 'deploy-repository')
   await mkdir(path.join(repository, 'trada', 'tooling', 'scripts', 'ops'), { recursive: true })
+  await mkdir(path.join(repository, 'trada/foundation/shared/src'), { recursive: true })
+  await writeFile(path.join(repository, 'trada/foundation/shared/src/app-manifest.json'), await readFile(new URL('../../../foundation/shared/src/app-manifest.json', import.meta.url)))
   await mkdir(path.join(repository, 'docs', 'ops'), { recursive: true })
   await mkdir(path.join(repository, 'scripts', 'ops'), { recursive: true })
   await writeFile(path.join(repository, 'scripts', 'ops', 'deploy-production.sh'), await readFile('scripts/ops/deploy-production.sh'))
@@ -634,11 +636,14 @@ async function writeCommittedDeployGitFixture(binDir) {
     ...[
       'frontend-release-plan.mjs', 'frontend-release-artifacts.mjs', 'frontend-release-build.mjs', 'deploy-frontend-remote.sh',
       'app-release-plan.mjs', 'app-release-build.mjs', 'app-release-runtime.mjs', 'app-release-schema.mjs', 'tooling-release-state.mjs',
+      'container-runtime-proof.mjs',
       'create-app-maintenance-nginx.mjs', 'deploy-app-remote.sh', 'stoka-retirement-release.mjs',
+      'verify-release-coverage.mjs', 'release-coverage.json',
       'create-deploy-backups.mjs', 'backup-integrity.mjs', 'verify-forward-compatible-schema.mjs',
       'create-trada-maintenance-nginx.mjs', 'verify-preserved-nginx-locations.mjs', 'install-nginx-config.sh',
       'passauth-production-preflight.mjs', 'expenses-production-preflight.mjs',
       'folio-production-preflight.mjs', 'folio-catalog-v2-release.mjs',
+      'folio-read-model-cutover.mjs', 'folio-read-model-deploy.sh',
     ].map(async (name) => (
       writeFile(path.join(repository, 'trada', 'tooling', 'scripts', 'ops', name), await readFile(new URL(name, import.meta.url)))
     )),

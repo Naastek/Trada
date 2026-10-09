@@ -170,7 +170,7 @@ Cross-App imports at the frontend or backend App layer are forbidden. The strict
 - Frontend env templates contain only public `VITE_*` keys; backend env templates contain server-only placeholders.
 - `.env.production`, databases, backups, uploads, generated exports, and credentials must not be committed.
 - Public production routes live under `/trada/`; root `/api/*` and old site-root App routes are retired.
-- Commit、push 和生产部署是独立动作；commit 不会触发或授权生产部署。唯一正式发布入口为 `npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)"`，它在读取私有环境或网络操作前校验完整当前 `HEAD`，归档确认提交、校验 launcher/controller 字节并在传输前重查 `HEAD`。这消除意外部署，并使发布版本可复现、可审计；既有备份、锁、回滚和健康检查仍然适用。
+- 环境、阶段授权和交付终点见 [AGENTS](../../../AGENTS.md#git--提交约定)；实际发布、版本核对与恢复见 [按范围发布](../ops/scoped-release.md)。源码/manifest 接入不代表已完成生产上线。
 - `.github/workflows/verify.yml` 为 PR 定义了最小权限的 `verify:affected` 检查（精确 PR base，永不部署）。它须先推送到 GitHub 才会运行，且仍需在 GitHub 配置分支保护后才是强制合并门禁。
 - Server addresses, credentials, occupied shared resources, and production env values live only in the external shared server-information directory referenced by `AGENTS.md`.
 

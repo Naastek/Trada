@@ -47,6 +47,7 @@ import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { DEFAULT_PLAN_MODEL, normalizePlanModel, type PlanModel } from './planModel'
 import { CUSTOMER_OPERATION_ROLES } from './demandOrderWorkspace'
 import { useRiskBadges, type MatrixAlertKind } from './hooks/useRiskBadges'
+import { usePlanToolbarStack } from './hooks/usePlanToolbarStack'
 
 const CoverageBoardPage = lazy(() =>
   import('./pages/workbench/CoverageBoardPage').then((module) => ({ default: module.CoverageBoardPage })),
@@ -259,6 +260,7 @@ function StokaWorkspace({
   onPermissionDebugExit: () => Promise<void>
   onUserPreferencesChange: (preferences: UserPreferenceUpdate) => void
 }) {
+  usePlanToolbarStack()
   const [activeView, setActiveView] = useViewState(readStoredActiveView(user))
   const [workbenchSubview, setWorkbenchSubview] = useState<WorkbenchSubview>(() => readWorkbenchSubview(user))
   useLayoutEffect(() => {

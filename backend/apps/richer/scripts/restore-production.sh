@@ -49,7 +49,7 @@ expected_confirmation="RESTORE_RICHER:$backup_id"
   exit 2
 }
 
-compose=(docker compose -p "$compose_project" --env-file "$env_file" -f "$app_root/docker-compose.yml")
+compose=(docker compose -p "$compose_project" --env-file "$env_file" -f "$app_root/docker-compose.yml" -f "$app_root/../../../docs/ops/postgres-logging.override.yml")
 "${compose[@]}" config --quiet
 "${compose[@]}" ps --status running postgres | grep -q postgres || {
   echo 'Richer PostgreSQL container is not running.' >&2

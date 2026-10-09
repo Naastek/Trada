@@ -101,10 +101,51 @@ describe('SubmissionReviewModal', () => {
   it('shows a read-only flow summary without technical ids when only one flow is available', () => {
     renderModal({ items: [firstItem] })
 
-    expect(screen.queryByRole('button', { name: '选择本次飞书主体' })).not.toBeInTheDocument()
-    expect(screen.getByText('飞书主体：飞书费用报销')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '选择审批连接' })).not.toBeInTheDocument()
+    expect(screen.getByText('审批连接：飞书费用报销')).toBeInTheDocument()
     expect(screen.getByText('申请人：飞书用户')).toBeInTheDocument()
     expect(screen.queryByText('feishu-1')).not.toBeInTheDocument()
+  })
+
+  it('makes the alternative configured connection visible and resets invoice review after switching', () => {
+    const connections = [
+      { id: 'connection-1', name: '上海实创', enabled: true, submitMode: 'review' as const },
+      { id: 'configured-alternative', name: '广荟食品', enabled: true, submitMode: 'review' as const },
+    ]
+    const { props, rerender } = renderModal({ items: [firstItem], connections, preview: { ...preview, connectionName: '上海实创' } })
+    expect(screen.getByText('审批连接：上海实创')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
+    expect(screen.getByRole('button', { name: '确认并提交' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('combobox', { name: '选择审批连接' }))
+    fireEvent.click(screen.getByRole('option', { name: '广荟食品' }))
+    expect(props.onConnectionChange).toHaveBeenCalledWith('configured-alternative')
+    expect(screen.getByText('可切换至：广荟食品。切换后需重新填写审批信息并核对发票。')).toBeInTheDocument()
+    rerender(<SubmissionReviewModal {...props} connectionId="configured-alternative" preview={{ ...preview, connectionId: 'configured-alternative', connectionName: '广荟食品' }} />)
+    expect(screen.getByText('审批连接：广荟食品')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '请先核对全部 1 张发票' })).toBeDisabled()
+    expect(screen.getByRole('combobox', { name: '选择审批连接' })).toBeInTheDocument()
+  })
+
+  it('distinguishes the selected legal company from the approval connection', () => {
+    const companyField = { widgetId: 'configured-company', name: '所属公司', required: true, options: [{ value: 'legal-company', label: '合成公司甲' }] }
+    const { props, rerender } = renderModal({ companyOptionId: 'legal-company', preview: { ...preview, connectionName: '广荟食品', companyField } })
+    expect(screen.getByText('审批连接：广荟食品')).toBeInTheDocument()
+    expect(screen.getByText('所属公司：合成公司甲')).toBeInTheDocument()
+    rerender(<SubmissionReviewModal {...props} companyOptionId="" />)
+    expect(screen.getByText('所属公司：待选择')).toBeInTheDocument()
+    rerender(<SubmissionReviewModal {...props} preview={{ ...preview, connectionName: '广荟食品', workflowFields: [{ widgetId: 'company-workflow', selectionKey: 'company-choice', name: '公司名称', type: 'radioV2', required: true, placement: 'topLevel', categories: [], options: [{ value: 'company-b', label: '合成公司乙' }] }] }} workflowValues={{ 'company-choice': 'company-b' }} />)
+    expect(screen.getByText('公司名称：合成公司乙')).toBeInTheDocument()
+  })
+
+  it('shows the original connection on a revision without offering a company switch', () => {
+    renderModal({ isRevision: true, items: [firstItem], connections: [
+      { id: 'connection-1', name: '上海实创', enabled: true, submitMode: 'review' },
+      { id: 'configured-alternative', name: '广荟食品', enabled: true, submitMode: 'review' },
+    ], preview: { ...preview, connectionName: '上海实创' } })
+    expect(screen.getByText('审批连接：上海实创')).toBeInTheDocument()
+    expect(screen.getByText('沿原审批重新提交，审批连接和审批流程保持不变。')).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: '选择审批连接' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/可切换至/)).not.toBeInTheDocument()
   })
 
   it('collects an optional purpose description for the top of the reimbursement reason', () => {
@@ -273,6 +314,15 @@ describe('SubmissionReviewModal', () => {
     rerender(<SubmissionReviewModal {...props} workflowValues={{ 'reimbursement-method': 'bank-transfer' }} />)
     expect(screen.getByRole('status', { name: '提交条件' })).toHaveTextContent('设置收款账户')
     expect(screen.getByText('当前报销方式需要收款账户。请关闭本窗口后，在工作台右上角“收款账户设置”完成填写，再重新预览提交。')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
+    const submit = screen.getByRole('button', { name: '确认并提交' })
+    expect(submit).toBeDisabled()
+    fireEvent.click(submit)
+    expect(props.onSubmit).not.toHaveBeenCalled()
+    rerender(<SubmissionReviewModal {...props} workflowValues={{ 'reimbursement-method': 'advance-offset' }} />)
+    expect(submit).toBeEnabled()
+    fireEvent.click(submit)
+    expect(props.onSubmit).toHaveBeenCalledWith([firstItem.id])
   })
 
   it('explains every remaining requirement beside the disabled final submit action', () => {
@@ -421,15 +471,15 @@ describe('SubmissionReviewModal', () => {
     fireEvent.change(screen.getByLabelText('修改金额'), { target: { value: '52.30' } })
     fireEvent.click(screen.getByRole('button', { name: '保存本张修改' }))
 
-    expect(screen.getByRole('combobox', { name: '选择本次飞书主体' })).toBeDisabled()
+    expect(screen.getByRole('combobox', { name: '选择审批连接' })).toBeDisabled()
     resolveSave?.({ ...firstItem, amount_cents: 5230 })
-    await waitFor(() => expect(screen.getByRole('combobox', { name: '选择本次飞书主体' })).toBeEnabled())
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '选择审批连接' })).toBeEnabled())
   })
 
   it('disables modal mutations while a replacement connection preview is loading', () => {
     renderModal({ connections: [{ id: 'connection-1', name: '飞书费用报销', enabled: true, submitMode: 'review' }, { id: 'connection-2', name: '备用飞书', enabled: true, submitMode: 'review' }], loadingConnection: true })
 
-    expect(screen.getByRole('combobox', { name: '选择本次飞书主体' })).toBeDisabled()
+    expect(screen.getByRole('combobox', { name: '选择审批连接' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '¥48.00' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '按指定类目重新识别' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '确认本张并查看下一张' })).toBeDisabled()

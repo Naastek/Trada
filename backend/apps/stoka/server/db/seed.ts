@@ -28,7 +28,6 @@ const productCustomerBindings = [
 ] as const
 
 const productBindingSeedMigration = 'initial_customer_product_bindings_warehouse_first_2026_05_07'
-const splitTemplateSeedMigration = 'initial_customer_plan_split_templates_warehouse_first_2026_05_07'
 const operatorManagedMasterDataSeedMigration = 'initial_operator_managed_master_data_2026_09_02'
 
 const warehouses = [
@@ -40,38 +39,6 @@ const warehouses = [
   ['WH-005', '06-QD', '山东青岛仓', '山东青岛', '未分区', '星双耀港口大仓'],
   ['WH-003', '07-GZHP', '广州黄埔/深圳蛇口仓', '广州黄埔/深圳蛇口', '未分区', '星双耀港口大仓'],
   ['WH-009', '09-DL', '辽宁大连仓', '辽宁大连', '未分区', '星双耀港口大仓'],
-] as const
-
-const defaultSplitTemplates = [
-  {
-    id: 'SPLIT-TPL-CUST-001-DEFAULT',
-    customerId: 'CUST-001',
-    templateName: '默认模板',
-    seasonLabel: null,
-    lines: [
-      ['WH-001', '19.05'],
-      ['WH-007', '4.76'],
-      ['WH-002', '23.81'],
-      ['WH-004', '33.33'],
-      ['WH-005', '14.29'],
-      ['WH-003', '4.76'],
-    ],
-  },
-  {
-    id: 'SPLIT-TPL-CUST-002-DEFAULT',
-    customerId: 'CUST-002',
-    templateName: '正新默认模板',
-    seasonLabel: null,
-    lines: [
-      ['WH-006', '3.03'],
-      ['WH-001', '24.24'],
-      ['WH-007', '18.18'],
-      ['WH-002', '15.15'],
-      ['WH-004', '18.18'],
-      ['WH-005', '9.09'],
-      ['WH-003', '12.13'],
-    ],
-  },
 ] as const
 
 const managedStokaUsers = [
@@ -278,33 +245,6 @@ async function seedParameters(pool: Queryable): Promise<void> {
   }
 }
 
-async function seedDefaultSplitTemplates(pool: Queryable): Promise<void> {
-  if (await hasSeedDataMigration(pool, splitTemplateSeedMigration)) return
-  const existing = await pool.query('select 1 from customer_plan_split_templates limit 1')
-  if (existing.rowCount && existing.rowCount > 0) {
-    await markSeedDataMigration(pool, splitTemplateSeedMigration)
-    return
-  }
-  for (const template of defaultSplitTemplates) {
-    await pool.query(
-      `insert into customer_plan_split_templates (id, customer_id, template_name, season_label, status)
-       values ($1, $2, $3, $4, 'active')
-       on conflict (id) do nothing`,
-      [template.id, template.customerId, template.templateName, template.seasonLabel],
-    )
-    for (const [warehouseId, ratioPct] of template.lines) {
-      await pool.query(
-        `insert into customer_plan_split_template_lines
-          (id, template_id, customer_id, warehouse_id, split_ratio_pct)
-         values ($1, $2, $3, $4, $5)
-         on conflict (template_id, warehouse_id) do nothing`,
-        [`SPLIT-TPL-LINE-${template.customerId}-${warehouseId}`, template.id, template.customerId, warehouseId, ratioPct],
-      )
-    }
-  }
-  await markSeedDataMigration(pool, splitTemplateSeedMigration)
-}
-
 export async function seedDatabase(pool: Queryable & TransactionCapable = createPool(), options: SeedOptions = {}): Promise<void> {
   await applySchema(pool)
   const platformAuthMode = parsePlatformAuthMode(options.platformAuthMode ?? env.PLATFORM_AUTH_MODE)
@@ -331,7 +271,6 @@ export async function seedDatabase(pool: Queryable & TransactionCapable = create
   await markManagedStokaUserRolesMigrationComplete(pool)
   await seedProductCustomerBindings(pool)
   await seedParameters(pool)
-  await seedDefaultSplitTemplates(pool)
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

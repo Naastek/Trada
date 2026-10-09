@@ -92,6 +92,13 @@
   --shadow-panel: var(--shadow-soft);
 }
 
+/* Workspace tabs follow this toolbar in the scroll container. Reserve its measured
+   height so the tabs cannot paint over the tools while either bar is sticky. */
+.main-area:has(> .stoka-plan-toolbar) .trada-workspace-tabs__bar {
+  top: calc(var(--trada-workspace-tabs-offset, 0px) + var(--stoka-plan-toolbar-height, 0px) + 16px);
+  z-index: calc(var(--trada-z-mobile-header) - 2);
+}
+
 .stoka-plan-toolbar__actions {
   display: flex;
   align-items: center;

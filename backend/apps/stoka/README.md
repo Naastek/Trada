@@ -56,7 +56,19 @@ npm --workspace ./backend/apps/stoka run lint
 npm --workspace ./backend/apps/stoka run build
 ```
 
-Full business rules are in `../../../docs/domain/stoka-rules.md`.
+Full business rules are in [Stoka rules](../../../docs/domain/stoka-rules.md).
+
+## Current allocation and retired runtime paths
+
+The production allocation path is `exactSkuAllocation`: it consumes supply only from the same port warehouse and physical SKU, in deterministic date/source order. Customer substitute preferences remain reference configuration and do not participate in automatic allocation, shortage calculation, or historical replay.
+
+Plans already carry their port warehouse from the current Feishu source. The retired local split-template service and its Excel import path have no live caller; their old API boundary remains a 410 response. Seeding no longer creates default split templates. It preserves existing template tables, records, seed markers, and other historical evidence without reading them into current planning.
+
+The retired standalone inventory-sync modal has likewise been removed. The current authenticated manual path is the global “同步飞书” action; it remains responsible for reporting the independent plan/order and inventory/transit source outcomes.
+
+## Backup test isolation
+
+Test servers create a distinct operating-system temporary backup directory for each fixture or backup integration case and remove it in `afterEach`. This is test-only filesystem isolation: it does not alter the configured production backup directory, its retention policy, or backup contents.
 
 ## Feishu-only source retirement acceptance
 
@@ -189,3 +201,7 @@ STOKA_DEV_SERVER_URL=http://127.0.0.1:3231 PASSAUTH_DEV_SERVER_URL=http://127.0.
 ```
 
 启动后管理员入口为 `http://127.0.0.1:5231/api/order-plan-demo/login`，只读入口为 `/api/order-plan-demo/readonly`，无需密码。`ORDER-PLAN-RISK` 数据覆盖完整计划断供、订单断供、完整周进度的超出/正好/不足，以及高风险/风险。停止两个本任务进程即可关闭服务，内存数据随进程结束清空；重启可重复生成。
+
+### Pending binding recovery
+
+A retry reuses the original source ID and must preserve the creator, common fields, field bindings, record links and local business settings. It may advance versions for exactly the same Folio IDs, after checking the current catalog and obtaining a new matching registration receipt. Missing/corrupt fingerprints, version rollback or changed fields/settings return 409; another creator returns 403. Activation compares the original pending fingerprint, so a late concurrent request cannot overwrite an already changed binding. An active replay returns the existing source rather than creating another identity.

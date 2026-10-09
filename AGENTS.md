@@ -4,9 +4,15 @@
 
 ## 项目概览
 
-Trada 是 FormDesk（制单台）、Stoka（进销存/调度）、Seal（用印归档）、Expenses（报销）、Richer（管理会计）、Calculator（盈利测算）、Folio（资料中心）和 PassAuth（共享登录壳层）共用 platform/auth host 的统一工作区，npm workspaces monorepo。业务应用之间必须保持数据和权限边界清晰。Fapiao 已退役，源码、运行时入口和生产历史业务数据均已删除；只保留旧 URL 的 404 门禁、必要审计和负向回归边界。
+Trada 是统一平台，以 `trada/foundation/shared/src/app-manifest.json` 为应用清单，当前运行 App 为 PassAuth（共享登录壳层）及 FormDesk（制单台）、Stoka（进销存/调度）、Seal（用印归档）、Expenses（报销）、Richer（管理会计）、Calculator（盈利测算）、Folio（资料中心）、Buttercheck（资料核对）和 Label（样品标签）。它们共用 platform/auth host，并通过 npm workspaces 管理；业务应用之间必须保持数据和权限边界清晰。Fapiao 已退役，源码、运行时入口和生产历史业务数据均已删除；只保留旧 URL 的 404 门禁、必要审计和负向回归边界。
 
-技术栈：Node >= 22.16.0、TypeScript ~5.9、React 19 + Vite 8（前端）、Express + Drizzle ORM（后端）、Vitest 4（测试）、lucide-react（图标）。数据库：Stoka / Richer 用 Postgres，FormDesk / Seal / Expenses / PassAuth 用 SQLite。
+技术栈：Node >= 22.16.0、TypeScript ~5.9、React 19 + Vite 8（前端）、Express + Drizzle ORM（后端）、Vitest 4（测试）、lucide-react（图标）。数据库：Stoka / Richer 用 Postgres，FormDesk / Seal / Expenses / PassAuth / Calculator / Folio / Label 用 SQLite；Buttercheck 的任务资料仅存会话内存。
+
+## 环境与任务隔离
+
+- 默认在 Mac 对应项目目录的独立 worktree 开发；用户明确指定云端，或任务经核实适合云端时才选择云端，并说明依据。一个任务固定执行环境，记录主机、工作树、分支、HEAD 和资源归属。
+- 动手前只读盘点 `git worktree list`、本地/远端跟踪分支及各工作树 dirty 状态；远端跟踪引用未刷新时注明只是本地缓存。新任务通常从 `main` 建 `codex/<主题>`；继续或整合已授权候选时明确记录实际基线，不重置其他任务的工作树。
+- 转移环境用已提交版本或可审查补丁，附未提交改动与验证记录；断连后先核对原任务、进程、部署锁和实际版本，不重复启动工作或发布。不覆盖、提交或清理其他任务的改动与资源；路径重叠先报告，在隔离工作树准备增量。
 
 ## 边界分级
 
@@ -15,12 +21,12 @@ Trada 是 FormDesk（制单台）、Stoka（进销存/调度）、Seal（用印�
 - 改动前先读「先读上下文」列出的文档；完成后按「完成前检查」运行验证。
 - 每次有可运行入口的改动完成后，必须复用或启动受影响的本地服务，准备可重复、非破坏的本地示例数据并完成验收；验收后默认清理本次临时服务，交付复现方式与验证证据，用户明确需要继续预览时才保留；详细要求见「本地可验收交付」。
 - 涉及迁移、seed、备份、财务/月结写入、敏感字段、令牌、生产配置时，逐条遵守「工程与数据安全硬约束」。
-- 统一 UI（页头/AppShell/侧栏/Modal/状态/权限展示）改动必须检查全部 8 个运行中应用；页头只走共享 `Page`（见「UI 一致性与前端入口覆盖」）。
+- 统一 UI（页头/AppShell/侧栏/Modal/状态/权限展示）改动必须检查 manifest 中全部 `runtimeEnabled` 应用；页头只走共享 `Page`（见「UI 一致性与前端入口覆盖」）。
 - Critical / High / Medium 级别修复必须补可重复的回归测试。
 
 **先问再做：**
 
-- 提交代码、push 和生产部署是三个独立动作。提交不会授权或触发生产部署；生产部署必须得到用户明确授权，并按「Git / 提交约定」使用确认当前提交的正式命令。
+- 提交、生产发布和 push 按「Git / 提交约定」逐阶段核对授权；已获授权的阶段自动继续，范围扩大或缺少授权时说明原因并一次询问。
 - 修改可复用/共享组件本体（相对于只改调用处）：先确认是否连组件一起改（见「变更原则」）。
 - 删除列/表、`delete`、`truncate`、重写历史数据的迁移：默认迁移非破坏，例外条件见「工程与数据安全硬约束」。
 - 修改 Nginx、部署脚本或共享服务器资源：先读仓库外服务器信息目录（见「认证和账号中心」），不得动其它项目占用的资源。
@@ -53,11 +59,23 @@ Trada 是 FormDesk（制单台）、Stoka（进销存/调度）、Seal（用印�
 
 ## 目录边界
 
+### 共同资料单向化（实施目标与迁移边界）
+
+- 新的共同基础资料能力以「飞书原生录入 → Folio 只读采集、校验、发布 → 各 App 消费」为目标。Trada 的录入入口可打开经配置的飞书原生页面；不能用 Trada 自建表单调用飞书写 API 冒充只读。
+- 现有双向 `sync.run` 尚未退役，不能作为只读刷新入口；任何新采集路径必须证明不含远端创建、更新、附件上传或反向采纳 App 值。只读采集快照不等于已经校验业务关联并发布。
+- 保留稳定 Folio ID、来源映射、版本审计、业务单据历史快照及 App 自有配置。App 本地选用登记、幂等恢复、投影和任务状态是允许的本地写入，不因主档只读而删除。
+- 联系人尚无飞书来源，不擅自删除联系人。用户已确认允许 Expenses 报销审批（含重提）与相关业务附件继续写入飞书；此例外不允许共同基础资料回写，也不向 Folio 只读采集器开放上传或写能力。凭据/scope、存量对账、数据库迁移与生产切换均需单独核对授权。当前实现与分阶段门槛见 [单向主档契约](docs/product/master-data-center/FOLIO_READ_MODEL_CONTRACT.md)。
+
+
 - `frontend/apps/formdesk/`、`backend/apps/formdesk/`：FormDesk 制单台，拥有自己的服务、资料库、签章、客户权限、SQLite 数据、日志和备份。
 - `frontend/apps/stoka/`、`backend/apps/stoka/`：Stoka 进销存/调度应用，拥有自己的服务、Postgres 数据、操作日志、备份和业务规则。
 - `frontend/apps/seal/`、`backend/apps/seal/`：Seal 用印归档系统，拥有自己的服务、SQLite 数据、上传原件、OA 截图、规范 PDF、归档 PDF、印章/签名资产版本、搜索索引、审计日志和用印权限。
 - `frontend/apps/expenses/`、`backend/apps/expenses/`：Expenses 独立报销工具，拥有独立 SQLite、上传目录、路由和 `module_grants` 授权；发票规则、报销工作台和飞书费用流程均只在此模块演进。
 - `frontend/apps/richer/`、`backend/apps/richer/`：Richer 管理会计应用，拥有自己的采销业务、执行、运费、结算、利润证据、PostgreSQL 数据和审计边界。
+- `frontend/apps/calculator/`、`backend/apps/calculator/`：Calculator 盈利测算应用，拥有按 PassAuth 用户隔离的计算记录和 SQLite 数据，不承载其他应用的业务事实或权限。
+- `frontend/apps/folio/`、`backend/apps/folio/`：Folio 资料中心，独立拥有共同资料、来源映射、同步、投影、通知与审计；业务应用只保留各自业务事实和权限。
+- `frontend/apps/buttercheck/`、`backend/apps/buttercheck/`：Buttercheck 临时资料核对工具，原件和结果仅在已认证会话内存中处理，退出或过期后清除，不归档到其他应用。
+- `frontend/apps/label/`、`backend/apps/label/`：Label 样品标签工具，模板按 PassAuth 用户隔离；主体和联系人从 Folio 只读获取，标签版式与打印边界由本模块维护。
 - `frontend/apps/platform/`、`backend/apps/platform/`：PassAuth 共享登录、会话加载、模块切换和账号中心壳层。
 - `trada/foundation/shared/`：仅放跨应用安全共享的代码（模块授权模型、运行时端口拓扑等）。
 - `trada/foundation/contracts/`：跨包共享且已经稳定下来的 TypeScript 请求/响应 DTO 与 schema，不放组件、路由、数据库客户端或业务运行时逻辑。
@@ -70,50 +88,18 @@ Trada 是 FormDesk（制单台）、Stoka（进销存/调度）、Seal（用印�
 
 自动生成的内容不要手改：`dist/`、`dist-server/` 是构建产物（已被 gitignore）；`backend/apps/stoka/drizzle/` 下的迁移 SQL 用 `npm run db:generate` 生成，已应用的迁移文件不要改写。
 
-## 常用命令
+## 命令入口
 
-根目录：
-
-```bash
-npm install                # Node >= 22.16.0
-npm run dev:formdesk       # 同理 dev:stoka / dev:seal / dev:expenses / dev:platform，前后端并发启动
-npm run lint
-npm run test               # = test:web + test:api + test:ops
-npm run build              # = build:packages + build:web + build:api
-npm run check:boundaries   # 目录边界守卫（--strict）
-```
-
-应用目录：
-
-```bash
-npm run dev
-npm run lint
-npm run test:run                          # 整个套件（vitest run --fileParallelism=false）
-npm run test:run -- src/path/to/x.test.ts # 单个测试文件
-npm run build
-```
-
-Stoka 后端（`backend/apps/stoka/`）数据库脚本：
-
-```bash
-npm run db:generate   # drizzle-kit 生成迁移
-npm run db:migrate
-npm run db:seed       # 必须幂等：容器每次启动都会重跑 migrate + seed（见硬约束）
-```
+启动、测试和构建命令见 [根 README](README.md#快速开始)，验证范围与完成标准见 [开发规范](trada/docs/development.md)。数据库命令以目标后端 README 与 `package.json` 为准；执行迁移和 seed 前仍须满足下文数据安全约束。
 
 ## Git / 提交约定
 
-- 分支从 `main` 切出，命名 `codex/<主题>`；当前工作分支可能领先 `main`，动手前用 `git branch` 和 `git log` 确认。
-- 提交信息用英文祈使句一行说清改动，可带 `type(scope):` 前缀（如 `docs(ui):`、`refactor(ui):`）。
-- **提交不部署**：commit、push、生产部署必须分别得到授权；commit 不会触发或授权生产部署。经明确生产授权后，唯一正式入口是：
-
-  ```bash
-  npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)"
-  ```
-
-  该入口在读取私有环境或发起网络操作前校验传入值与完整当前 `HEAD` 完全一致；发布过程归档该确认提交、校验 launcher/controller 字节，并在传输前再次校验 `HEAD`。这样可杜绝意外部署，并让实际发布的版本可复现、可审计。既有备份、锁、回滚和健康检查仍是部署前提，不能以提交或 CI 结果替代。
-- 正式入口按生产源码基线选择范围：8 个运行前端（含 PassAuth、Folio）可按前端发布；7 个业务后端可与实际前端变化组成 `app` 计划，PassAuth 后端不在此模式；共享 UI 会选择 8 个前端并保留实际变化的业务后端。普通业务后端仍须通过启动/数据库结构指纹检查，只备份和切换目标应用。基线/叠加状态漂移、共享运行时、PassAuth 后端、配置/根依赖、迁移/seed、schema 指纹、符号链接或未知路径必须输出 `blocked` 并人工复核，不能自动变成完整发布。`--full` 只能显式选择；`--app <business-app>` 只限制范围，无法满足时拒绝扩大。`--tools-only` 仅更新经 proof 的工具状态，不接触业务数据库、静态资源或服务；工具与业务混合时先以同一 SHA 显式完成工具发布，再运行业务发布。首次基线和任何迁移须另作发布计划。发布前读取 [按范围发布与中断恢复](trada/docs/ops/scoped-release.md)，保留对应范围的备份、部署锁、架构门禁、回滚和独立在线证明。
-- 仓库当前配置了 `origin`，但不要自行执行 push / pull、创建 PR 或同步远端；只有用户明确要求时才进行远端操作，并在操作前复核目标分支和提交范围。
+- 用户指定交付终点时，补齐该终点必需且已授权的前置步骤。当前约定的交付链为：整合已完成且相关的改动 → 自动测试 → 必要人工/业务验收 → 本地提交 → 部署同一提交 → 线上验证 → GitHub 推送。整合只纳入已核实完成、归属明确且获授权的改动，不把其他任务的 dirty 文件一并提交。
+- 用户说“push 到 GitHub”时，按上述已约定链条核对并补齐前置阶段；明确“只推分支备份、不部署”等较小范围时，以该限定为准。只要求文档、审查或本地修改不授权提交/发布/推送；只要求 commit 不授权部署。纯文档或测试没有可发布运行差异时，记录发布阶段不适用，不为走完链条调用部署器。
+- 已授权阶段满足门槛后自动继续，不重复询问。缺少业务验收、生产范围/版本未确认、迁移或凭据操作超出授权、工具报告 `blocked` 时，先完成独立准备，推荐具体下一步并就缺口询问一次；审批与安全限制始终有效。本文描述流程，不授予无限生产操作权限，也不代替当前任务的用户授权。
+- 本地提交前核对差异及敏感文件；提交信息用英文祈使句，影响 App 版本时按 [开发规范](trada/docs/development.md#版本追溯)补中文更新说明。有效的同版本、同输入、同环境检查可以复用；整合、修复或配置/依赖变化后补受影响验证，保留命令、SHA/工作区指纹、环境和结果。
+- 生产发布始终使用 [按范围发布与中断恢复](trada/docs/ops/scoped-release.md) 中校验完整当前 HEAD 的正式入口。commit 不自动触发部署；生产、线上验证与最终推送须对应同一候选提交。若部署后又修代码，重新验证和提交，再核对发布/推送版本；范围扩大不得借 `--full` 自动放行。
+- 推送前复核 `origin`、目标分支、提交范围和该终点的证据。远端操作仅在用户授权范围内执行；不得自行 pull、创建 PR、强推或删除分支。中途失败保留已完成阶段与证据，报告阻塞，不把部分完成称为交付成功。
 
 ## 数据和权限规则
 
@@ -126,7 +112,7 @@ npm run db:seed       # 必须幂等：容器每次启动都会重跑 migrate + 
 
 ## 认证和账号中心
 
-- 当前 Trada 共享路由统一位于 `/trada/` 前缀下：`/trada/`、`/trada/login`、`/trada/formdesk`、`/trada/stoka`、`/trada/seal`、`/trada/expenses`、`/trada/richer`、`/trada/calculator`、`/trada/account-center`、`/trada/passauth/api/auth/*`、`/trada/passauth/api/passauth/*`、`/trada/formdesk/api/*`、`/trada/stoka/api/*`、`/trada/seal/api/*`、`/trada/expenses/api/*`、`/trada/richer/api/*`、`/trada/calculator/api/*`。已退役的 `/trada/fapiao/*` 与 `/trada/fapiaorule/*` 必须返回 404，不得重定向到 Expenses。
+- 当前 Trada 共享路由统一位于 `/trada/` 前缀下：`/trada/`、`/trada/login`、`/trada/account-center`，以及 manifest 中每个 `runtimeEnabled` App 的 `publicBasePath` 和 `apiBasePath`；技术键和路径以 manifest 为准。已退役的 `/trada/fapiao/*` 与 `/trada/fapiaorule/*` 必须返回 404，不得重定向到 Expenses。
 - 共享服务器上的非 Trada 项目、保留公网前缀、本机端口、部署目录、证书路径和 SSH 信息只记录在 `/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/server-access.md` 及同目录相关文件中。Trada 代码、部署脚本、Nginx 改动和新模块规划必须先读取该目录，不得复用、删除或改写其中标记为其它项目占用的资源。
 - 账号中心直接管理共享账号用户名、显示名、账号类型、账号状态、密码修改或重置、模块访问授权，以及必要的创建/更新时间。
 - 账号中心可以通过模块内部 API 管理 FormDesk 客户权限和 Stoka 角色/业务权限，但不能管理 FormDesk 电话、签章，不能管理 Seal 印章库、签名库、用印记录或归档，也不能把 Stoka/Seal 备份权限、操作日志权限或业务权限持久化到 platform/auth。
@@ -142,7 +128,7 @@ npm run db:seed       # 必须幂等：容器每次启动都会重跑 migrate + 
 - SKU 必须独立计算；库存预测、历史回放和正式需求覆盖仅使用同仓同 SKU 的供给，既有备选产品配置仅保留为参考，不参与自动替代。详细口径见 `docs/domain/stoka-rules.md`。
 - 产品不是默认对所有客户开放，需求必须校验启用的产品客户绑定。
 - 客户计划和客户订单直接拆到港口大仓，不再维护客户 DC 或 DC 到仓库映射。
-- 分摊模板按客户归属，模板内大仓比例必须合计 100%，并用于生成整箱大仓拆分。
+- 计划的大仓拆分直接取自飞书源记录；本地分摊模板与导入接口已退役，历史模板和审计保留，不参与当前计算。
 - 计算引擎必须确定、可测试、可重复执行。
 - 关键业务修改、人工调整、账号角色状态修改、备份恢复操作必须记录操作日志。
 
@@ -157,7 +143,7 @@ npm run db:seed       # 必须幂等：容器每次启动都会重跑 migrate + 
 - 组件修改完成后，应检查并同步调整其他调用该组件的模块；必要时补充对应测试或验证，确保调用方展示、交互和权限行为一致。
 - 前端改动要遵循现有视觉风格和交互密度，避免把业务工具做成营销页。
 - 内部运营 UI 保持紧凑、表格优先、8px 圆角、lucide-react 图标；不要做营销页、大 Hero 或装饰性强的页面。
-- PassAuth、FormDesk、Stoka、Seal、Expenses、Richer 和新软件的 UI 壳层、侧栏、主题、权限展示必须遵循 `trada/docs/ui/trada-ui-design-system.md`。
+- manifest 中全部 `runtimeEnabled` App 的 UI 壳层、侧栏、主题、权限展示必须遵循 `trada/docs/ui/trada-ui-design-system.md`。
 - 后端改动要明确输入校验、错误返回、会话权限和数据持久化边界。
 - 文档要写当前真实状态；不确定的规划内容标明是未来目标。
 
@@ -168,6 +154,7 @@ npm run db:seed       # 必须幂等：容器每次启动都会重跑 migrate + 
 - 不同外部 App、租户、权限范围或业务流程默认保持独立。例如 Seal 与 Expenses 使用不同飞书 App 和流程，不共享飞书连接、token、secret、映射、审批状态或业务实现。
 - App 身份、源码根、路径、端口与生命周期以 `trada/foundation/shared/src/app-manifest.json` 为机器可读来源；新增、退役或改名 App 时必须同步通过 manifest 完整性测试，禁止只改手写列表。
 - 新建 App 必须先运行 `npm run scaffold:app -- ...` 的默认 dry-run 并审查计划，再显式追加 `--write`；生成结果保持 `runtimeEnabled=false`、`grantable=false`，不得由 scaffold 自动接入 App switch、Nginx、systemd 或生产部署。
+- 每次发布和新 App 启用必须核对维护、发布备份、每日备份、保留校验和恢复验证；数据库/附件等持久化范围变化同步更新覆盖，不得遗漏新应用或新增存储。规则与自动门禁见 [备份维护与保留](trada/docs/ops/backup-maintenance.md)。无持久数据应用必须显式声明及说明；脚手架保持停用，不能自动扩大生产范围。
 - 完成跨 App、共享 package、目录边界、AppShell 或基础设施改动前，必须运行 `npm run verify:architecture`；该命令通过不替代对应应用的 lint/test/build。
 - 架构例外必须有可搜索的原因、owner 和退出条件；不得用无期限 allowlist 掩盖未纳管的新 App 或跨 App import。
 
@@ -177,10 +164,10 @@ npm run db:seed       # 必须幂等：容器每次启动都会重跑 migrate + 
 
 1. **页头单一来源**：标题/描述只走 `@trada/ui/surfaces` `Page`，默认紧凑（标题 `sr-only`、无装饰描述）；禁止手写 `className="workspace-header"` + `<h1>` 或本地覆盖共享 `Page`。
 2. **AppHeader/PageHeader 标题和描述必须有统一 source of truth**；业务例外用显式 prop 声明并在 `trada-ui-design-system.md` 的例外登记表中登记。
-3. **涉及统一 UI（页头/AppShell/侧栏/移动菜单/Modal/状态/通知/权限/上传）的修改必须检查全部 8 个运行中应用**；改共享组件时同步迁移所有调用方并补测试。
+3. **涉及统一 UI（页头/AppShell/侧栏/移动菜单/Modal/状态/通知/权限/上传）的修改必须检查 manifest 中全部 `runtimeEnabled` 应用**；改共享组件时同步迁移所有调用方并补测试。
    - **导航刷新定位是平台硬约束**：顶层页面、业务 Tab、侧栏记录及改变主工作区语义的下钻必须使用可校验的 URL 状态，刷新、保存后 reload 和权限 bootstrap 后保持原位置；无权限/失效位置回退到角色默认或首个可访问位置，并保留无关 query/hash。新 App 必须继承 scaffold 生成的导航状态与回归测试，禁止只把页面状态放在 React 内存。
    - 通用确认/编辑弹窗一律走 `@trada/ui/surfaces` `Modal`（业务专用抽屉如 Seal PDF 工作区、FormDesk 文档预览除外，不得误迁移）。加载/空/错误/成功/无权限走 `@trada/ui/states`（`LoadingState`/`EmptyState`/`ErrorState`/`SuccessState`/`PermissionGate`；前端显隐不替代后端鉴权）。
-   - 瞬时 `info/loading/success/error` 通知一律走 `@trada/ui/toast`：八应用入口各挂载一个共享 `ToastProvider`，应用只保留自己的事件 adapter 和业务文案，不得自建队列、定时器、视口或通知 CSS，不得使用浏览器 `alert` 或系统 `Notification`。loading Toast 必须用同一 id 更新为终态或 dismiss；页面加载、字段校验、可重试错误和持久业务状态仍留在 `@trada/ui/states` / 表单 / 业务页面。完整调用边界见 `trada/docs/ui/trada-ui-design-system.md`。
+   - 瞬时 `info/loading/success/error` 通知一律走 `@trada/ui/toast`：manifest 中全部 `runtimeEnabled` 应用入口各挂载一个共享 `ToastProvider`，应用只保留自己的事件 adapter 和业务文案，不得自建队列、定时器、视口或通知 CSS，不得使用浏览器 `alert` 或系统 `Notification`。loading Toast 必须用同一 id 更新为终态或 dismiss；页面加载、字段校验、可重试错误和持久业务状态仍留在 `@trada/ui/states` / 表单 / 业务页面。完整调用边界见 `trada/docs/ui/trada-ui-design-system.md`。
    - **z-index 阶梯不可破坏**：`mobile-header(120) < modal(1000) < popover(2147483000) < session-gate(2147483600)`，token 唯一定义在 `@trada/ui/styles/foundation.css`；普通 `.modal-backdrop` 使用 `--trada-z-modal`，不可关闭的 `.session-expired-backdrop` 使用最高层 `--trada-z-session-gate`。护栏 `ui-unification-guards.test.mjs`。
    - **会话生命周期必须统一且 fail-closed**：所有 `runtimeEnabled` App 都必须接入 `@trada/ui/sessionGuard` 和不可关闭的 `SessionExpiredDialog`；任一已认证业务请求（含下载）返回 401、客户端连续闲置达到共享阈值、或其它标签页成功退出时，当前工作区必须立即进入硬门禁，不能继续点击或只保留陈旧 UI。退出动作必须先真实 `POST /trada/passauth/api/auth/logout`，失败时保留工作区并提供重试，成功且必要的模块本地退出完成后调用共享 `notifySessionRevoked()` 再跳转；禁止只导航到登录页。`/trada/` 应用切换器必须监听同一非敏感跨标签页撤销信号，并在每次 launcher 点击前重新校验 `/auth/me`，校验失败不得进入 App。覆盖清单由 manifest 驱动的 `app-entrypoints.test.mjs` 与静态切换器测试锁定。
    - **滚动条只能走共享定制视觉**：横向、纵向、双向和 `html/body` 根滚动统一由 `@trada/ui/styles/foundation.css` 的 `--trada-scrollbar-*` token 与全局规则接管。业务应用及其它共享样式不得声明 `scrollbar-width`、`scrollbar-color`、`::-webkit-scrollbar`，不得隐藏或复制滚动条视觉；只在业务布局处维护 `overflow*`、高度、overscroll 和 gutter。护栏 `scrollbar-theme.test.mjs`。
@@ -261,7 +248,7 @@ npm run db:seed       # 必须幂等：容器每次启动都会重跑 migrate + 
 
 - 启动前检查现有进程、端口归属、配置和健康状态，优先复用适用的本地服务，不因新 Session 重复启动。新建服务须记录任务归属、PID、工作目录、端口及停止方式；复用不转移服务归属。
 - 按实际影响范围启动前端和后端：单 App 使用根目录对应的 `npm run dev:<app-key>`；共享 UI、认证、共享 package 或跨 App 改动要覆盖全部受影响 App，可分批启动、验收和清理，避免全部长期并行驻留。启动后检查进程未退出、健康接口可访问，并实际走通本次改动涉及的关键页面或 API。
-- 只修改发布、验证或回滚工具时，本地验收以真实 CLI 计划、隔离 fixture、故障退出、proof 与回滚路径为准；未改业务时不强制启动 8 个业务 App，也不准备业务示例数据。
+- 只修改发布、验证或回滚工具时，本地验收以真实 CLI 计划、隔离 fixture、故障退出、proof 与回滚路径为准；未改业务时不强制启动全部业务 App，也不准备业务示例数据。
 - 为本次验收准备足以覆盖主要路径、关键状态与权限差异的示例数据。示例数据必须可识别、可重复执行且幂等，重复准备不得产生无界重复记录，也不得覆盖用户维护的数据。
 - 示例数据只允许写入明确的本地开发环境。优先使用专用的 development/临时数据库与存储；禁止连接生产、预发、共享服务器或复用不明确归属的本地业务数据库。若无法确认数据源为可安全写入的本地开发环境，先停止写入并向用户确认。
 - 本地验收数据与产品基础 seed 分离：不得为了方便演示而修改生产启动 seed、迁移或默认业务数据。新增 fixture/demo-data 脚本时必须带环境守卫，在非 development/test 环境拒绝运行，并提供清理或重置方式；脚本本身不得包含真实密码、token、客户资料或其它敏感信息。

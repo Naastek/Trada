@@ -107,6 +107,14 @@ describe('Expenses API', { timeout: 30_000 }, () => {
     expect(integration.listInbox).toHaveBeenCalledWith(expect.objectContaining({ authUserId: 'unused' }))
   })
 
+
+  it('routes receipt reconciliation through the authenticated actor without a new submit payload', async () => {
+    const reconcileSubmission = vi.fn(async () => ({ status: 'unknown', duplicate: true }))
+    const receiptApp = createApp(repository, { storageDir: join(directory, 'uploads'), feishuIntegration: { reconcileSubmission } as never, authOverride: { authUserId: 'owner', username: 'owner', displayName: 'Owner', isPlatformAdmin: false } })
+    await request(await testServers.listen(receiptApp)).post('/api/batches/pending/feishu/reconcile').send({ authUserId: 'foreign' }).expect(200, { status: 'unknown', duplicate: true })
+    expect(reconcileSubmission).toHaveBeenCalledWith('pending', expect.objectContaining({ authUserId: 'owner' }))
+  })
+
   it('creates an editable revision only through the authenticated approval route', async () => {
     const createRevision = vi.fn(async () => ({ batchId: 'revision-batch-1' }))
     const revisionApp = createApp(repository, {

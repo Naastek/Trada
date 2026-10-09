@@ -60,6 +60,8 @@ export interface Repository {
   finalizeBatchRevision(batchId: string, actor: AuditActor): Batch
   abortBatchRevision(batchId: string, actor: AuditActor): void
   recordBatchFeishuResubmission(batchId: string, ownerAuthUserId: string, sourceSubmissionId: string, instanceCode: string, taskId: string, actor: AuditActor, connectionId: string): void
+  markBatchSubmissionUnknown(batchId: string, ownerAuthUserId: string): void
+  releaseBatchSubmissionUnknown(batchId: string, ownerAuthUserId: string): void
   markBatchResubmissionUnknown(batchId: string, ownerAuthUserId: string, actor: AuditActor): void
 }
 
@@ -203,12 +205,16 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
     }
     db.exec('commit')
   } catch (error) { db.exec('rollback'); throw error }
-  // Ordinary interrupted exports are safe to release. A returned approval may have
-  // reached Feishu before the process stopped, so its reservation must stay locked
-  // until the integration reconciles the original task.
+  // Ordinary interrupted exports are safe to release. Initial or returned approvals
+  // may have reached Feishu before the process stopped; retain their reservations
+  // until the integration reconciles the original submission.
   const hasRevisionTable = Boolean(db.prepare("select 1 from sqlite_master where type='table' and name='expenses_feishu_revisions'").get())
-  if (hasRevisionTable) db.prepare("update expenses_batches set status = 'draft' where status = 'exporting' and id not in (select batch_id from expenses_feishu_revisions where status in ('processing','unknown','submitted'))").run()
-  else db.prepare("update expenses_batches set status = 'draft' where status = 'exporting'").run()
+  const hasSubmissionTable = Boolean(db.prepare("select 1 from sqlite_master where type='table' and name='expenses_feishu_submissions'").get())
+  const protectedBatches = [
+    ...(hasRevisionTable ? ["select batch_id from expenses_feishu_revisions where status in ('processing','unknown','submitted')"] : []),
+    ...(hasSubmissionTable ? ["select batch_id from expenses_feishu_submissions where status in ('processing','unknown','submitted')"] : []),
+  ]
+  db.prepare(`update expenses_batches set status='draft' where status='exporting' ${protectedBatches.length ? `and id not in (${protectedBatches.join(' union ')})` : ''}`).run()
   db.exec('begin immediate')
   try {
     const historicalItineraries = db.prepare(`
@@ -481,6 +487,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
   function requireMutableBatch(batchId: string, ownerAuthUserId: string): BatchRow {
     const batch = requireOwnedBatch(batchId, ownerAuthUserId)
     if (batch.status === 'deleting') throw new HttpError(409, '该报销批次正在删除，请稍后重试。')
+    if (batch.status === 'submit_unknown') throw new HttpError(409, '飞书提交结果待确认，请核对回执。')
     if (batch.status === 'exporting') throw new HttpError(409, '该报销批次正在导出，请稍后重试。')
     if (batch.status === 'submitted') throw new HttpError(409, '该报销审批已提交，只能从审批进展中查看。')
     if (batch.status === 'copying') throw new HttpError(409, '退回审批修订正在准备，请稍后重试。')
@@ -976,10 +983,19 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       return detail
     },
     releaseBatchExport(batchId, ownerAuthUserId) {
+      const submissionsExist = Boolean(db.prepare("select 1 from sqlite_master where type='table' and name='expenses_feishu_submissions'").get())
+      if (submissionsExist && db.prepare("select 1 from expenses_feishu_submissions where batch_id=? and status in ('processing','unknown','submitted') limit 1").get(batchId)) return
       db.prepare("update expenses_batches set status = 'draft' where id = ? and owner_auth_user_id = ? and status = 'exporting'").run(batchId, ownerAuthUserId)
     },
+    markBatchSubmissionUnknown(batchId, ownerAuthUserId) {
+      const result = db.prepare("update expenses_batches set status='submit_unknown' where id=? and owner_auth_user_id=? and status in ('draft','exporting','submit_unknown')").run(batchId, ownerAuthUserId)
+      if (result.changes !== 1) throw new HttpError(409, '该报销批次未处于飞书提交状态。')
+    },
+    releaseBatchSubmissionUnknown(batchId, ownerAuthUserId) {
+      db.prepare("update expenses_batches set status='draft' where id=? and owner_auth_user_id=? and status='submit_unknown'").run(batchId, ownerAuthUserId)
+    },
     markBatchSubmitted(batchId, ownerAuthUserId) {
-      const result = db.prepare("update expenses_batches set status='submitted', updated_at=? where id=? and owner_auth_user_id=? and status in ('exporting','submitted')").run(now(), batchId, ownerAuthUserId)
+      const result = db.prepare("update expenses_batches set status='submitted', updated_at=? where id=? and owner_auth_user_id=? and status in ('exporting','submit_unknown','submitted')").run(now(), batchId, ownerAuthUserId)
       if (result.changes !== 1) throw new HttpError(409, '该报销批次未处于飞书提交状态。')
     },
     beginWorkbenchDeletion(actor) {
@@ -1069,6 +1085,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       try {
         const batch = requireOwnedBatch(batchId, actor.authUserId)
         if (batch.status === 'deleting') throw new HttpError(409, '该报销批次正在删除，请稍后重试。')
+        if (batch.status === 'submit_unknown') throw new HttpError(409, '飞书提交结果待确认，请核对回执。')
         if (batch.status === 'exporting') throw new HttpError(409, '该报销批次正在导出，请稍后重试。')
         if (batch.status === 'submitted') throw new HttpError(409, '该报销审批已提交，只能从审批进展中查看。')
         if (batch.status === 'copying' || batch.status === 'resubmit_unknown') throw new HttpError(409, '该报销批次正在准备或等待重提确认，不能删除发票。')
@@ -1199,6 +1216,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       try {
         const batch = requireOwnedBatch(batchId, actor.authUserId)
         if (batch.status === 'deleting') throw new HttpError(409, '该报销批次正在删除，请稍后重试。')
+        if (batch.status === 'submit_unknown') throw new HttpError(409, '飞书提交结果待确认，请核对回执。')
         if (batch.status === 'exporting') throw new HttpError(409, '该报销批次正在导出，请稍后重试。')
         if (batch.status === 'submitted') throw new HttpError(409, '该报销审批已提交，只能从审批进展中查看。')
         if (batch.status === 'copying' || batch.status === 'resubmit_unknown') throw new HttpError(409, '该报销批次正在准备或等待重提确认，不能删除行程单。')
@@ -1420,7 +1438,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       db.exec('begin immediate')
       try {
         const batch = requireOwnedBatch(batchId, ownerAuthUserId)
-        if (batch.status !== 'exporting' && batch.status !== 'submitted') throw new HttpError(409, '该报销批次未处于飞书提交状态。')
+        if (!['exporting', 'submit_unknown', 'submitted'].includes(batch.status)) throw new HttpError(409, '该报销批次未处于飞书提交状态。')
         const auditKey = `${connectionId}:${instanceCode}`
         const existing = db.prepare("select 1 from expenses_audit_logs where action = 'batch_feishu_submitted' and category_name = ? limit 1").get(auditKey)
         if (!existing) writeAudit(actor, 'batch_feishu_submitted', auditKey, `提交飞书费用报销：${batchId}；连接：${connectionId}；附件：XLSX、PDF、行程单`)

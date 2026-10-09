@@ -698,6 +698,12 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       })
     } catch (error) { next(error) }
   })
+  app.post('/api/batches/:id/feishu/reconcile', async (request, response, next) => {
+    try {
+      if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+      response.json(await options.feishuIntegration.reconcileSubmission(stringParam(request, 'id'), requireActor(request as AuthenticatedRequest)))
+    } catch (error) { next(error) }
+  })
   app.post('/api/batches/:id/feishu/submit', async (request, response, next) => {
     try {
       const actor = requireActor(request as AuthenticatedRequest)

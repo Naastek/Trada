@@ -525,6 +525,20 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     })
   })
 
+  app.get('/api/feishu/import-failures', (request, response) => {
+    const actor = actorWithAnyPermission(request, repository, ['page.drafts', 'page.feishu.manage'])
+    if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
+    response.json({ failures: options.feishuImporter.listTerminalImportFailures(actor, { includeAcknowledged: request.query.includeAcknowledged === 'true' }) })
+  })
+
+  app.post('/api/feishu/import-failures/:batchId/retry', (request, response) => {
+    const actor = actorWithAnyPermission(request, repository, ['page.drafts', 'page.feishu.manage'])
+    if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
+    const body = isPlainObject(request.body) ? request.body : {}
+    const result = options.feishuImporter.retryImportFailure(stringParam(request, 'batchId'), trimmedString(body.expectedUpdatedAt), actor)
+    response.status(result.status === 'queued' || result.status === 'processing' ? 202 : 200).json(result)
+  })
+
   app.post('/api/feishu/import-failures/:batchId/acknowledge', (request, response) => {
     const actor = actorWithAnyPermission(request, repository, ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'page.feishu.manage'])
     if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
@@ -676,6 +690,16 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       throw new HttpError(409, '只能从收件箱开始待办用印任务')
     }
     response.json({ case: repository.updateCaseInfo(stringParam(request, 'id'), request.body, actor) })
+  })
+
+  app.post('/api/cases/:id/verify-stamp-requirements', async (request, response, next) => {
+    try {
+      const actor = actorWithPermission(request, repository, 'case.update')
+      if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
+      response.json(await options.feishuImporter.verifyStampRequirements(stringParam(request, 'id'), actor))
+    } catch (error) {
+      next(error)
+    }
   })
 
   app.patch('/api/cases/:id/assignee', async (request, response) => {

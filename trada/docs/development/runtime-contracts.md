@@ -26,6 +26,9 @@
 | Expenses | `backend/apps/expenses/server/index.ts`：取消飞书刷新 timer → 停止 HTTP 接收 → 尝试终止 OCR worker → finally 关闭集成与仓储 → 退出 | OCR 终止错误目前被入口忽略；不能将零退出码当成该步骤成功证据 |
 | Richer | `backend/apps/richer/server/index.ts`：停止 HTTP 接收 → pool.end → finally 退出 | 当前 finally 退出不能证明 pool.end 成功 |
 | Calculator | `backend/apps/calculator/server/index.ts`：停止 HTTP 接收 → 关闭 SQLite 仓储 → 退出 | 无跨 App 后台任务 |
+| Folio | `backend/apps/folio/server/index.ts` 清除订阅/事件/投影 timer，停止 HTTP，关闭 inbox，再停止同步并运行投影，finally 关闭仓储 | finally 零退出码不证明前序步骤全部成功；不能据此声明全部在途任务已排空 |
+| Buttercheck | `backend/apps/buttercheck/server/index.ts` 停止 HTTP 后关闭内存仓储、清空证据并退出 | 入口未显式等待识别队列排空；会话资料不进入持久化备份 |
+| Label | `backend/apps/label/server/index.ts` 停止 HTTP 后关闭本地 SQLite 仓储并退出 | 模板属于 Label，Folio 资料仍由 Folio 管理 |
 
 这些差异保留在 App；以后修改任一退出行为时，应由该 App 补充连接排空、任务终态和失败传播测试，而不是在公共层猜测资源生命周期。
 
@@ -39,6 +42,8 @@
 4. 保留、销毁、异地复制、上传目录和业务可读性验证因 App 与数据类型而异，保持 App 配置；公共层只接受已脱敏的结果和校验状态。
 
 Stoka 的实现和回归在 `backend/apps/stoka/server/modules/backup/backupService.ts`、`backend/apps/stoka/server/modules/backup/transactionProtocol.ts`、`backend/apps/stoka/server/modules/backup/backupService.test.ts`、`backend/apps/stoka/server/modules/backup/transactionProtocol.test.ts`；Richer 的备份清单在 `backend/apps/richer/scripts/backup-manifest.mjs`。其它 App 的存储与恢复测试不得因本契约而合并。
+
+共享主机日备份与发布 checkpoint 的覆盖、配对、额外证据保留和失败退出规则见[备份维护与保留](../ops/backup-maintenance.md)。共享工具安装与业务代码发布分别记录；数据恢复仍由 App 自己的授权与事务契约约束。
 
 ## 环境与能力声明
 

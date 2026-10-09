@@ -58,3 +58,5 @@ Base64 文件上传、往来单位多角色维护、合同草稿/主件/启用/�
 ## Workspace refresh lifecycle
 
 `useBootstrapRefresh` owns initial loading, post-save refresh, master-data refresh and deletion-resolution refresh. Replacing or unmounting a read cancels its bootstrap requests; late successes and failures cannot replace newer workspace state. A failed bootstrap cancels its sibling reads. Business writes retain their own lifecycle. Authenticated 401 responses still trigger the shared session gate; initial unauthorized loading still redirects through PassAuth. Quiet dialog refresh errors remain available to the calling dialog instead of reporting success.
+
+资料中心按分类将关键词保存在 URL 的 `masterSearch.<section>` 参数中，切换分类、返回 Folio 前的页面及刷新后均保留各自筛选。Folio 选用和本地业务配置保存后重新读取 bootstrap，不整页刷新；刷新失败留在当前弹窗显示错误，筛选继续保留。当前“去 Folio 新增”仍为兼容入口，尚未切换飞书原生录入，见 [单向主档契约](../../../docs/product/master-data-center/FOLIO_READ_MODEL_CONTRACT.md)。

@@ -1,22 +1,17 @@
+import { decodeExternalFields, externalLinks, textCell } from './feishuCodec.js'
+export { decodeExternalFields } from './feishuCodec.js'
 import { isDeepStrictEqual } from 'node:util'
 import { getCatalog, isActiveRecordKind, normalizeFields, type ActiveRecordKind, type AttachmentValue, type CatalogFields, type CatalogField, type RecordKind } from './catalog.js'
 import { reconcileFields } from './domain/fieldReconciliation.js'
 import { FeishuError, FOLIO_KINDS, type ExternalRecord, type FeishuClient } from './feishuClient.js'
 import type { Repository, SyncRecord, SyncRun, SyncConflict, FolioRecord, SourceMapping } from './repository.js'
 import { HttpError } from './httpError.js'
+import { validateFeishuTableSchema } from './feishuSnapshot.js'
 import type { ProjectionStatus, ProjectionSummary } from './projectionService.js'
 
 const SYSTEM_ACTOR = 'system:feishu'
 const same = (left: unknown, right: unknown) => isDeepStrictEqual(JSON.parse(JSON.stringify(left)), JSON.parse(JSON.stringify(right)))
-const object = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
 
-function textCell(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    if (value.every((part) => typeof object(part).text === 'string')) return value.map((part) => object(part).text).join('')
-    throw new FeishuError('飞书文本字段格式已变化')
-  }
-  return value
-}
 function skuComputedCell(record: ExternalRecord, name: string): unknown {
   let raw = record.fields[name] === undefined ? null : textCell(record.fields[name])
   if (name === '每包装净重' && typeof raw === 'string' && /^\d+(?:\.\d+)?$/.test(raw)) raw = Number(raw)
@@ -26,62 +21,6 @@ function verifySkuComputedCells(record: ExternalRecord, fields: CatalogFields) {
   for (const name of ['规格名称', '每包装净重', '净重单位']) {
     if (!same(skuComputedCell(record, name), fields[name])) throw new FeishuError('飞书规格字段写回结果待核对', true)
   }
-}
-
-function externalLinks(value: unknown): string[] {
-  if (value === undefined || value === null) return []
-  if (!Array.isArray(value)) throw new FeishuError('飞书关联字段格式已变化')
-  const ids: string[] = []
-  for (const part of value) {
-    const cell = object(part)
-    if (typeof part === 'string') ids.push(part)
-    else if (Array.isArray(object(part).record_ids)) {
-      for (const id of object(part).record_ids as unknown[]) { if (typeof id !== 'string') throw new FeishuError('飞书关联编号无效'); ids.push(id) }
-    } else if (typeof object(part).id === 'string') ids.push(object(part).id as string)
-    // Native empty links can include explicit null IDs and text. Only accept
-    // this exact empty shape; missing IDs alongside display text remain unsafe.
-    else if (cell.record_ids === null && cell.text === null && cell.type === 'text' && Array.isArray(cell.text_arr) && cell.text_arr.length === 0
-      && typeof cell.table_id === 'string' && cell.table_id.trim().length > 0
-      && Object.keys(cell).every((key) => ['record_ids', 'table_id', 'text', 'text_arr', 'type'].includes(key))) continue
-    else if (!Object.hasOwn(object(part), 'record_ids') && object(part).type === 'text' && Array.isArray(object(part).text_arr) && (object(part).text_arr as unknown[]).length === 0) continue
-    else throw new FeishuError('飞书关联字段缺少记录编号')
-  }
-  return [...new Set(ids)].sort()
-}
-
-export function decodeExternalFields(kind: RecordKind, record: ExternalRecord, repository: Repository): CatalogFields {
-  const fields: Record<string, unknown> = {}
-  for (const definition of getCatalog(kind).fields) {
-    const value = record.fields[definition.name]
-    if (definition.type === 'link') {
-      fields[definition.name] = externalLinks(value).map((id) => {
-        const target = repository.findRecordByExternalId(definition.target!, id)
-        if (!target) throw new FeishuError('关联资料尚未同步，请先核对关联记录')
-        return target.id
-      }).sort()
-    } else if (definition.type === 'attachment') {
-      if (value !== undefined && value !== null && !Array.isArray(value)) throw new FeishuError('飞书附件字段格式已变化')
-      fields[definition.name] = ((value ?? []) as unknown[]).map((item) => {
-        const attachment = object(item)
-        if (typeof attachment.file_token !== 'string' || typeof attachment.name !== 'string') throw new FeishuError('飞书附件信息不完整')
-        return { fileToken: attachment.file_token, name: attachment.name, ...(typeof attachment.size === 'number' ? { size: attachment.size } : {}), ...(typeof attachment.type === 'string' ? { type: attachment.type } : {}) }
-      }).sort((a, b) => a.fileToken.localeCompare(b.fileToken))
-    } else if (definition.type === 'multiSelect') {
-      if (value !== undefined && value !== null && !Array.isArray(value)) throw new FeishuError('飞书多选字段格式已变化')
-      fields[definition.name] = [...(value ?? []) as string[]].sort()
-    } else if (definition.type === 'number') {
-      // Native Bitable responses may serialize a decimal cell as a string.
-      if (value === undefined || value === null) fields[definition.name] = null
-      else if (typeof value === 'number') fields[definition.name] = value
-      else if (typeof value === 'string' && /^-?\d+(?:\.\d+)?$/.test(value)) fields[definition.name] = Number(value)
-      else throw new FeishuError('飞书数值字段格式已变化')
-    } else if (definition.type === 'date') {
-      if (value === undefined || value === null) fields[definition.name] = null
-      else if (typeof value === 'number' && Number.isFinite(value)) fields[definition.name] = new Date(value + 8 * 3600_000).toISOString().slice(0, 10)
-      else throw new FeishuError('飞书日期字段格式已变化')
-    } else fields[definition.name] = value === undefined ? null : textCell(value)
-  }
-  return normalizeFields(kind, fields)
 }
 
 function encodeValue(field: CatalogField, value: CatalogFields[string], repository: Repository): unknown {
@@ -236,14 +175,7 @@ export function createSyncService(repository: Repository, client: FeishuClient |
       // A partial page/schema failure must never turn unseen records into deletions.
       for (const kind of FOLIO_KINDS) {
         const fields = await client.listFields(kind)
-        for (const field of getCatalog(kind).fields) {
-          const configuredId = client.config.tables[kind].fields[field.name]
-          const live = fields.find((item) => item.field_id === configuredId)
-          const types: Record<CatalogField['type'], number[]> = { text: [1], number: [2], select: [3], multiSelect: [4], date: [5], link: [18, 21], attachment: [17] }
-          if (!live || live.field_name !== field.name || !types[field.type].includes(live.type)) throw new FeishuError(`${getCatalog(kind).label}的字段配置已变化，请核对后重试`)
-        }
-        const numbered = fields.find((item) => item.field_id === client.config.tables[kind].codeFieldId)
-        if (!numbered || numbered.type !== 1005 || numbered.field_name !== '编号') throw new FeishuError('飞书自动编号字段配置已变化')
+        validateFeishuTableSchema(kind, client.config.tables[kind], fields)
         const records = await client.listRecords(kind)
         if (records.some((record) => !record.record_id || !record.fields) || new Set(records.map((record) => record.record_id)).size !== records.length) throw new FeishuError('飞书记录分页存在重复或缺失')
         snapshots.set(kind, records)

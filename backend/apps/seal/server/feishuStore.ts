@@ -12,9 +12,11 @@ import type {
   FeishuIdentityLink,
   FeishuImportFailure,
   FeishuStampOptionMapping,
+  FeishuStampApprovalProof,
   SealCaseRecord,
 } from '../shared/types.js'
 import { HttpError } from './httpError.js'
+import { stampRequirements } from './stampRequirements.js'
 import { saveNormalizedPdf, type Repository, type SealActor, type StoredFileInput } from './repository.js'
 import { WORKING_PAPER_VERSION } from './workingPaper.js'
 
@@ -81,10 +83,12 @@ export interface ImportFeishuApprovalInput {
   title: string
   sealReason: string
   allowedStampAssetIds: string[]
+  stampApprovalProof?: FeishuStampApprovalProof
   offlineStampOptionIds?: string[]
   attachments: StoredFileInput[]
   pdfConverter: (buffer: Buffer, fileName: string, mimeType?: string) => Promise<Buffer>
   previewPdfRenderer: (pdfBytes: Buffer) => Promise<Buffer>
+  validateCurrentSource?: () => void
 }
 
 export interface RecordUnboundFeishuApprovalInput {
@@ -96,8 +100,22 @@ export interface RecordUnboundFeishuApprovalInput {
   sealReason: string
 }
 
+export interface StampVerificationContext {
+  caseId: string
+  connectionId: string
+  approvalCode: string
+  instanceCode: string
+  applicantFeishuUserId: string
+  bindingAuthUserId: string
+  records: SealCaseRecord[]
+}
+
+type StampVerificationSelection = Pick<ImportFeishuApprovalInput, 'connectionId' | 'approvalCode' | 'instanceCode' | 'applicantFeishuUserId' | 'companyName' | 'companyFolderId' | 'allowedStampAssetIds' | 'stampApprovalProof' | 'validateCurrentSource'>
+
 export interface FeishuStore {
   close(): void
+  stampVerificationContext(caseId: string, actor: SealActor): StampVerificationContext
+  confirmStampRequirements(context: StampVerificationContext, selection: StampVerificationSelection, actor: SealActor): { case: SealCaseRecord; cases: SealCaseRecord[] }
   listConnectionConfigs(): StoredFeishuConnection[]
   getConnectionConfig(id: string): StoredFeishuConnection | null
   saveConnectionConfig(input: SaveFeishuConnectionInput, actor: SealActor): StoredFeishuConnection
@@ -121,8 +139,10 @@ export interface FeishuStore {
   }, actor: SealActor): FeishuConnectionMapping
   recordUnboundApprovalIfNeeded(input: RecordUnboundFeishuApprovalInput): boolean
   importApproval(input: ImportFeishuApprovalInput): Promise<{ batch: FeishuApprovalBatch; cases: SealCaseRecord[] }>
-  listTerminalImportFailures(actor: SealActor): FeishuImportFailure[]
+  listTerminalImportFailures(actor: SealActor, options?: { includeAcknowledged?: boolean }): FeishuImportFailure[]
   acknowledgeImportFailure(batchId: string, actor: SealActor): { acknowledgedFailureId: string }
+  retryImportFailure(failureId: string, expectedUpdatedAt: string, actor: SealActor): QueuedFeishuEvent & { retryCount: number }
+  rememberApplicant(connectionId: string, instanceCode: string, applicantFeishuUserId: string): void
   queueEvent(input: QueueFeishuEventInput): QueuedFeishuEvent
   listRetryableEvents(): QueuedFeishuEvent[]
   claimEvent(id: string): boolean
@@ -185,6 +205,8 @@ interface EventRow {
 }
 
 interface ImportFailureRow {
+  event_id: string
+  status: QueuedFeishuEvent['status']
   failure_id: string
   instance_code: string
   applicant_feishu_user_id: string
@@ -380,12 +402,43 @@ export function createFeishuStore(
     return required.every((permission) => effective.has(permission))
   }
 
+  function retryCount(eventId: string) {
+    return (db.prepare("select count(*) as count from seal_audit_logs where action = 'feishu_import_retry_requested' and json_extract(detail_json, '$.eventId') = ?").get(eventId) as { count: number }).count
+  }
+
+  function eligibleRecipient(authUserId: string) {
+    return repository.getProfileByAuthUserId(authUserId)?.status === 'active' && canReceiveFeishuCases(authUserId)
+  }
+
+  function activeActor(actor: SealActor) {
+    return actor.isPlatformAdmin === true || repository.getProfileByAuthUserId(actor.authUserId)?.status === 'active'
+  }
+
   function findLink(connectionId: string, feishuUserId: string) {
     const row = db.prepare(
       `select * from seal_feishu_identity_links
        where connection_id = ? and feishu_user_id = ?`,
     ).get(connectionId.trim(), feishuUserId.trim()) as LinkRow | undefined
     return row ? mapLink(row) : null
+  }
+
+  function stampVerificationContext(caseId: string, actor: SealActor): StampVerificationContext {
+    if (!activeActor(actor)) throw new HttpError(403, 'Seal 用户已停用')
+    repository.requirePermission(actor, 'case.update')
+    const record = repository.requireCaseForActor(caseId, actor, 'edit')
+    if (record.source !== 'feishu' || !record.feishuBatchId || !['ready', 'draft'].includes(record.status)) throw new HttpError(409, '只能核验收件箱中的飞书用章任务')
+    const batch = findBatch(record.feishuConnectionId, record.feishuInstanceCode)
+    const archive = db.prepare('select archive_status from seal_feishu_approval_batches where id = ?').get(record.feishuBatchId) as { archive_status: string } | undefined
+    if (!batch || batch.id !== record.feishuBatchId || batch.status !== 'imported' || archive?.archive_status !== 'active') throw new HttpError(409, '任务已进入归档或无法核验原审批')
+    const link = findLink(record.feishuConnectionId, batch.applicantFeishuUserId)
+    if (!batch.applicantFeishuUserId || !link || !eligibleRecipient(link.authUserId)) throw new HttpError(409, '无法核验原申请人的有效绑定')
+    const ids = db.prepare('select id from seal_cases where feishu_batch_id = ? order by id').all(batch.id) as Array<{ id: string }>
+    const records = ids.map(({ id }) => {
+      const item = repository.requireCaseForActor(id, actor, 'read')
+      return item.status === 'archived' ? item : repository.requireCaseForActor(id, actor, 'edit')
+    })
+    if (!records.length || records.some((item) => item.source !== 'feishu' || !['ready', 'draft', 'archived'].includes(item.status) || item.feishuConnectionId !== record.feishuConnectionId || item.feishuInstanceCode !== record.feishuInstanceCode)) throw new HttpError(409, '该批次含有历史附件，无法核验用章')
+    return { caseId, connectionId: record.feishuConnectionId, approvalCode: batch.approvalCode, instanceCode: record.feishuInstanceCode, applicantFeishuUserId: batch.applicantFeishuUserId, bindingAuthUserId: link.authUserId, records }
   }
 
   function encryptSecret(value: string) {
@@ -757,6 +810,86 @@ export function createFeishuStore(
       }
       return this.getConnectionMapping(input.connectionId)!
     },
+    stampVerificationContext,
+    confirmStampRequirements(context, selection, actor) {
+      db.exec('begin immediate')
+      try {
+        selection.validateCurrentSource?.()
+        const current = stampVerificationContext(context.caseId, actor)
+        if (JSON.stringify(current) !== JSON.stringify(context)) throw new HttpError(409, '任务或申请人绑定已变更，请重新核验')
+        if (selection.connectionId !== current.connectionId || selection.approvalCode !== current.approvalCode || selection.instanceCode !== current.instanceCode || selection.applicantFeishuUserId !== current.applicantFeishuUserId) throw new HttpError(409, '原审批身份不匹配，无法核验用章')
+        if (!selection.stampApprovalProof || stampRequirements({ feishuStampApproval: selection.stampApprovalProof }, selection.allowedStampAssetIds).stampRequirementStatus !== 'verified') throw new HttpError(409, '无法核验审批用章映射，请检查所选印章配置')
+        const selectedIds = JSON.stringify([...new Set(selection.allowedStampAssetIds)].sort())
+        for (const record of current.records) {
+          if (record.status === 'archived') continue
+          if (record.companyFolderId !== selection.companyFolderId || record.companyName !== selection.companyName || JSON.stringify([...new Set(record.allowedStampAssetIds)].sort()) !== selectedIds) throw new HttpError(409, '当前审批用章或公司与历史任务不一致，未修改任务')
+          for (const assetId of record.allowedStampAssetIds) {
+            const asset = db.prepare('select kind, enabled, folder_id from seal_asset_versions where asset_id = ? order by rowid desc limit 1').get(assetId) as { kind: string; enabled: number; folder_id: string } | undefined
+            if (!asset || asset.kind !== 'stamp' || asset.enabled !== 1 || asset.folder_id !== record.companyFolderId) throw new HttpError(409, '审批印章已停用或不属于原公司，请检查映射')
+          }
+          const previousProof = record.summaryJson.feishuStampApproval ?? null
+          const summary = { ...record.summaryJson, feishuStampApproval: selection.stampApprovalProof }
+          db.prepare('update seal_cases set summary_json = ? where id = ?').run(JSON.stringify(summary), record.id)
+          recordAudit(record.id, actor, 'feishu_stamp_requirements_verified', { connectionId: current.connectionId, instanceCode: current.instanceCode, previousProof, proof: selection.stampApprovalProof })
+        }
+        db.exec('commit')
+        const cases = current.records.map((record) => repository.getCase(record.id)!)
+        return { case: cases.find((record) => record.id === context.caseId)!, cases }
+      } catch (error) {
+        db.exec('rollback')
+        throw error
+      }
+    },
+    rememberApplicant(connectionId, instanceCode, applicantFeishuUserId) {
+      const event = findEvent(connectionId, instanceCode)
+      if (event?.applicantFeishuUserId && event.applicantFeishuUserId !== applicantFeishuUserId) {
+        throw new HttpError(409, '飞书审批申请人已变更，无法重新导入')
+      }
+      db.prepare("update seal_feishu_events set applicant_feishu_user_id = ? where connection_id = ? and instance_code = ? and applicant_feishu_user_id = ''")
+        .run(applicantFeishuUserId, connectionId, instanceCode)
+    },
+    retryImportFailure(failureId, expectedUpdatedAt, actor) {
+      if (!expectedUpdatedAt.trim()) throw new HttpError(400, '请刷新失败通知后重试')
+      db.exec('begin immediate')
+      try {
+        const row = db.prepare(`select events.* from seal_feishu_events events
+          left join seal_feishu_approval_batches batches on batches.connection_id = events.connection_id and batches.instance_code = events.instance_code
+          where events.id = ? or batches.id = ?`).get(failureId, failureId) as EventRow | undefined
+        if (!row || !activeActor(actor)) throw new HttpError(404, '未找到可重试的飞书导入失败通知')
+        const batch = findBatch(row.connection_id, row.instance_code)
+        const applicant = row.applicant_feishu_user_id || batch?.applicantFeishuUserId || ''
+        const link = applicant ? findLink(row.connection_id, applicant) : null
+        if (!isAdmin(actor) && (!link || link.authUserId !== actor.authUserId || !repository.hasPermission(actor, 'page.drafts'))) {
+          throw new HttpError(404, '未找到可重试的飞书导入失败通知')
+        }
+        const count = retryCount(row.id)
+        const alreadyImported = batch?.status === 'imported' || !!db.prepare('select 1 from seal_cases where feishu_connection_id = ? and feishu_instance_code = ? limit 1').get(row.connection_id, row.instance_code)
+        if (alreadyImported || row.status === 'complete' || row.updated_at !== expectedUpdatedAt || !['terminal', 'failed'].includes(row.status)) {
+          db.exec('commit')
+          return { ...mapEvent(row), status: alreadyImported ? 'complete' : mapEvent(row).status, retryCount: count }
+        }
+        if (row.status !== 'terminal' && row.error_message !== '合同文件仅支持 PDF、Word 文档') {
+          db.exec('commit')
+          return { ...mapEvent(row), retryCount: count }
+        }
+        if (!link || !eligibleRecipient(link.authUserId)) throw new HttpError(409, '请先绑定有用印权限的有效用户，再重新导入')
+        const config = getConnectionConfig(row.connection_id)
+        if (config && !config.enabled) throw new HttpError(409, '飞书连接已停用')
+        recordAudit('', actor, 'feishu_import_retry_requested', {
+          eventId: row.id, failureId, connectionId: row.connection_id, instanceCode: row.instance_code,
+          applicantFeishuUserId: applicant, operatorAuthUserId: link.authUserId,
+          previousStatus: row.status, previousAttempts: row.attempts, previousError: row.error_message,
+          previousUpdatedAt: row.updated_at, previousBatch: batch, retryCount: count + 1,
+        })
+        const timestamp = new Date(Math.max(Date.now(), Date.parse(row.updated_at) + 1)).toISOString()
+        db.prepare("update seal_feishu_events set status = 'pending', attempts = 0, updated_at = ? where id = ?").run(timestamp, row.id)
+        db.exec('commit')
+        return { ...findEvent(row.connection_id, row.instance_code)!, retryCount: count + 1 }
+      } catch (error) {
+        db.exec('rollback')
+        throw error
+      }
+    },
     queueEvent(input) {
       const timestamp = nowIso()
       db.prepare(
@@ -765,8 +898,7 @@ export function createFeishuStore(
            status, attempts, error_message, created_at, updated_at
          ) values(?, ?, ?, ?, ?, 'pending', 0, '', ?, ?)
          on conflict(connection_id, instance_code) do update set
-           approval_code = excluded.approval_code,
-           applicant_feishu_user_id = excluded.applicant_feishu_user_id,
+           applicant_feishu_user_id = case when seal_feishu_events.applicant_feishu_user_id = '' then excluded.applicant_feishu_user_id else seal_feishu_events.applicant_feishu_user_id end,
            status = case
              when seal_feishu_events.status in ('processing', 'complete', 'terminal')
                or (seal_feishu_events.status = 'failed' and seal_feishu_events.error_message = '合同文件仅支持 PDF、Word 文档')
@@ -803,11 +935,12 @@ export function createFeishuStore(
       for (const row of rows) events.push(mapEvent(row))
       return events
     },
-    listTerminalImportFailures(actor) {
+    listTerminalImportFailures(actor, options) {
       const admin = isAdmin(actor) ? 1 : 0
       const rows = db.prepare(
         `select
            coalesce(batches.id, events.id) as failure_id,
+           events.id as event_id, events.status,
            events.instance_code,
            coalesce(nullif(batches.applicant_feishu_user_id, ''), events.applicant_feishu_user_id, '') as applicant_feishu_user_id,
            case
@@ -833,6 +966,7 @@ export function createFeishuStore(
            on profiles.auth_user_id = links.auth_user_id
          where (
              events.status = 'terminal'
+             or (events.status in ('pending', 'processing', 'failed') and exists (select 1 from seal_audit_logs a where a.action = 'feishu_import_retry_requested' and json_extract(a.detail_json, '$.eventId') = events.id))
              or (events.status = 'failed' and events.error_message = '合同文件仅支持 PDF、Word 文档')
            )
            and (
@@ -843,13 +977,15 @@ export function createFeishuStore(
                else coalesce(nullif(batches.operator_auth_user_id, ''), '')
              end = ?
            )
-           and not exists (
+           and not exists (select 1 from seal_cases c where c.feishu_connection_id = events.connection_id and c.feishu_instance_code = events.instance_code)
+           and (? = 1 or (events.status <> 'terminal' and not (events.status = 'failed' and events.error_message = '合同文件仅支持 PDF、Word 文档')) or not exists (
              select 1 from seal_feishu_import_failure_acknowledgements acknowledgements
              where acknowledgements.batch_id = coalesce(batches.id, events.id)
                and acknowledgements.auth_user_id = ?
-           )
+               and acknowledgements.acknowledged_at >= events.updated_at
+           ))
          order by events.updated_at desc`,
-      ).all(admin, actor.authUserId, actor.authUserId) as unknown as ImportFailureRow[]
+      ).all(admin, actor.authUserId, options?.includeAcknowledged === true ? 1 : 0, actor.authUserId) as unknown as ImportFailureRow[]
       return rows.map((row): FeishuImportFailure => ({
         id: row.failure_id,
         instanceCode: row.instance_code,
@@ -862,12 +998,15 @@ export function createFeishuStore(
         attempts: row.attempts,
         errorMessage: row.error_message,
         updatedAt: row.updated_at,
+        status: row.status === 'pending' ? 'queued' : row.status,
+        retryCount: retryCount(row.event_id),
+        canRetry: activeActor(actor) && (isAdmin(actor) || repository.hasPermission(actor, 'page.drafts')) && (row.status === 'terminal' || (row.status === 'failed' && row.error_message === '合同文件仅支持 PDF、Word 文档')) && eligibleRecipient(row.operator_auth_user_id),
       }))
     },
     acknowledgeImportFailure(failureId, actor) {
       const admin = isAdmin(actor) ? 1 : 0
       const failure = db.prepare(
-        `select coalesce(batches.id, events.id) as id
+        `select coalesce(batches.id, events.id) as id, events.updated_at
          from seal_feishu_events events
          left join seal_feishu_approval_batches batches
            on batches.connection_id = events.connection_id
@@ -888,20 +1027,20 @@ export function createFeishuStore(
                else coalesce(nullif(batches.operator_auth_user_id, ''), '')
              end = ?
            )`,
-      ).get(failureId, admin, actor.authUserId) as { id: string } | undefined
+      ).get(failureId, admin, actor.authUserId) as { id: string; updated_at: string } | undefined
       if (!failure) throw new HttpError(404, '未找到可确认的飞书导入失败通知')
 
       db.prepare(
         `insert into seal_feishu_import_failure_acknowledgements(batch_id, auth_user_id, acknowledged_at)
          values(?, ?, ?)
-         on conflict(batch_id, auth_user_id) do nothing`,
-      ).run(failureId, actor.authUserId, nowIso())
+         on conflict(batch_id, auth_user_id) do update set acknowledged_at = excluded.acknowledged_at`,
+      ).run(failureId, actor.authUserId, new Date(Math.max(Date.now(), Date.parse(failure.updated_at))).toISOString())
       return { acknowledgedFailureId: failureId }
     },
     claimEvent(id) {
       const result = db.prepare(
          `update seal_feishu_events
-         set status = 'processing', attempts = attempts + 1, updated_at = ?
+         set status = 'processing', attempts = attempts + 1, updated_at = max(?, strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds'))
          where id = ?
            and status in ('pending', 'failed')
            and attempts < 10
@@ -913,7 +1052,7 @@ export function createFeishuStore(
       if (error === undefined) {
         db.prepare(
           `update seal_feishu_events
-           set status = 'complete', error_message = '', updated_at = ?
+           set status = 'complete', error_message = '', updated_at = max(?, strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds'))
            where id = ?`,
         ).run(nowIso(), id)
         return
@@ -921,7 +1060,7 @@ export function createFeishuStore(
       db.prepare(
         `update seal_feishu_events
          set status = case when ? = 0 or attempts >= 10 then 'terminal' else 'failed' end,
-             error_message = ?, updated_at = ?
+             error_message = ?, updated_at = max(?, strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds'))
          where id = ?`,
       ).run(
         options?.retryable === false ? 0 : 1,
@@ -1034,15 +1173,22 @@ export function createFeishuStore(
       if (input.attachments.length === 0) throw new HttpError(400, '飞书审批没有可导入的附件')
       const allowedAssetIds = Array.from(new Set(input.allowedStampAssetIds.map((id) => id.trim()).filter(Boolean)))
       if (allowedAssetIds.length === 0) throw new HttpError(400, '飞书审批没有映射到可用印章')
+      if (input.stampApprovalProof && stampRequirements({ feishuStampApproval: input.stampApprovalProof }, allowedAssetIds).stampRequirementStatus !== 'verified') throw new HttpError(409, '无法核验审批用章映射，请检查所选印章配置')
       const companyFolderId = input.companyFolderId.trim()
       if (!companyFolderId) throw new HttpError(400, '飞书审批公司主体尚未映射到 Seal 印章文件夹')
-      for (const assetId of allowedAssetIds) {
-        const row = db.prepare(
-          `select 1 from seal_asset_versions
-           where asset_id = ? and kind = 'stamp' and enabled = 1 and folder_id = ? limit 1`,
-        ).get(assetId, companyFolderId)
-        if (!row) throw new HttpError(409, `流程指定的印章不属于对应公司文件夹、已停用或不存在: ${assetId}`)
+      const validateImport = () => {
+        input.validateCurrentSource?.()
+        if (findLink(input.connectionId, input.applicantFeishuUserId)?.authUserId !== profile.authUserId || !eligibleRecipient(profile.authUserId)) throw new HttpError(409, '飞书申请人的绑定或用印权限已变更，请重试')
+        for (const assetId of allowedAssetIds) {
+          const row = db.prepare(
+            `select 1 from seal_asset_versions
+             where asset_id = ? and kind = 'stamp' and enabled = 1 and folder_id = ?
+               and rowid = (select max(v.rowid) from seal_asset_versions v where v.asset_id = seal_asset_versions.asset_id) limit 1`,
+          ).get(assetId, companyFolderId)
+          if (!row) throw new HttpError(409, `流程指定的印章不属于对应公司文件夹、已停用或不存在: ${assetId}`)
+        }
       }
+      validateImport()
 
       let batchId = existingBatch?.id ?? createId('feishu-batch')
       db.exec('begin immediate')
@@ -1112,8 +1258,9 @@ export function createFeishuStore(
           await writeFile(pending.previewPath, await input.previewPdfRenderer(await readFile(normalized.path)))
         }
         const timestamp = nowIso()
-        db.exec('begin')
+        db.exec('begin immediate')
         try {
+          validateImport()
           const insert = db.prepare(
             `insert into seal_cases(
                id, title, seal_reason, status, operator_auth_user_id, operator_username, operator_display_name,
@@ -1128,6 +1275,7 @@ export function createFeishuStore(
               profile.authUserId, profile.username, profile.displayName, item.originalPath, safeFileName(item.file.originalName),
               item.normalizedPath, item.previewPath, item.pageCount, input.instanceCode, input.companyName.trim(), companyFolderId,
               input.connectionId, input.instanceCode, batchId, JSON.stringify(allowedAssetIds), JSON.stringify({
+                ...(input.stampApprovalProof ? { feishuStampApproval: input.stampApprovalProof } : {}),
                 offlineStampOptionIds: input.offlineStampOptionIds ?? [],
                 workingPaperVersion: WORKING_PAPER_VERSION,
               }), timestamp, timestamp,
@@ -1149,6 +1297,7 @@ export function createFeishuStore(
             recordAudit(item.caseId, profile, 'feishu_case_imported', {
               connectionId: input.connectionId, instanceCode: input.instanceCode,
               companyName: input.companyName, allowedStampAssetIds: allowedAssetIds,
+              ...(input.stampApprovalProof ? { feishuStampApproval: input.stampApprovalProof } : {}),
               offlineStampOptionIds: input.offlineStampOptionIds ?? [],
               assignment: 'identity_link',
               applicantFeishuUserId: input.applicantFeishuUserId,

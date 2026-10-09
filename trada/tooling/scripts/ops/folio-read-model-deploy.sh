@@ -1,0 +1,101 @@
+# Sourced only by the confirmed full-release controller. No action on source.
+folio_read_model_requested=0
+folio_read_model_fenced=0
+folio_read_model_state_dir="${TRADA_FOLIO_CUTOVER_DIR:-/var/lib/trada-folio-cutover}"
+folio_read_model_journal="$folio_read_model_state_dir/pending.json"
+folio_read_model_guard="$folio_read_model_state_dir/guard.mjs"
+folio_read_model_source=""
+
+folio_read_model_preflight() {
+  [[ "$folio_read_model_state_dir" == /* ]] || return 1
+  require_systemd_unquoted_path TRADA_FOLIO_CUTOVER_DIR "$folio_read_model_state_dir"
+  if [[ -f "$release_root/.trada-folio-read-model" ]]; then
+    [[ -f "$release_root/.trada-force-full" && "$folio_v2_cutover" != 1 ]] || {
+      echo 'Read-model cutover requires an explicit full release, separate from catalog-v2 cutover.' >&2; return 1;
+    }
+    folio_read_model_requested=1
+  fi
+  if sudo test -e "$folio_read_model_journal" || sudo test -L "$folio_read_model_journal"; then
+    sudo node "$release_root/trada/tooling/scripts/ops/folio-read-model-cutover.mjs" verify --journal "$folio_read_model_journal" || return 1
+    if [[ "$folio_read_model_requested" == 1 ]]; then
+      sudo node "$release_root/trada/tooling/scripts/ops/folio-read-model-cutover.mjs" inspect --journal "$folio_read_model_journal" |
+        node --input-type=module -e 'let raw="";for await(const c of process.stdin)raw+=c;if(JSON.parse(raw).phase!=="active")throw Error("Pending read-model recovery must be reconciled before a new release")' || return 1
+    fi
+    # A tooling-only receipt does not change any application unit or database.
+    [[ "$folio_read_model_requested" == 1 || -f "$release_root/.trada-tools-only" ]] || {
+      echo 'Folio is persistently fenced; application releases require explicit read-model handling.' >&2; return 1;
+    }
+  fi
+}
+
+folio_read_model_prepare() {
+  [[ "$folio_read_model_requested" == 1 ]] || return 0
+  [[ "$maintenance_active" == 1 ]] || return 1
+  ! sudo systemctl is-active --quiet trada-folio || { echo 'Old Folio writer is still active.' >&2; return 1; }
+  sudo test -s "$quiesced_backup_root/folio.sqlite" || return 1
+  sudo test -s "$quiesced_backup_root/backup-manifest.json" || return 1
+  local candidate_guard="$release_root/trada/tooling/scripts/ops/folio-read-model-cutover.mjs"
+  sudo node "$candidate_guard" secure-directory --directory "$folio_read_model_state_dir"
+  folio_read_model_source="$(sudo bash -c 'set -euo pipefail
+    set -a; source "$1"; set +a
+    cd "$2"
+    node --input-type=module -e '\''import {loadFeishuConfig} from "./backend/apps/folio/dist-server/server/feishuClient.js"; import {createFeishuReadClient} from "./backend/apps/folio/dist-server/server/feishuReadClient.js"; const c=loadFeishuConfig(process.env); if(!c)throw Error("Folio source missing"); console.log(createFeishuReadClient(c).sourceIdentity)'\''
+  ' bash "$folio_env_file" "$release_root")"
+  [[ "$folio_read_model_source" =~ ^[0-9a-f]{64}$ ]] || return 1
+  local backup_digest
+  backup_digest="$(sudo node --input-type=module -e 'import {readFileSync} from "node:fs"; import {createHash} from "node:crypto"; console.log(createHash("sha256").update(readFileSync(process.argv[1])).digest("hex"))' "$quiesced_backup_root/backup-manifest.json")"
+  local prepare_command=prepare existing_commit=""
+  local prepare_args=(--journal "$folio_read_model_journal" --release "$release_root" --previous "$previous_active_release" --commit "$confirmed_release_head" --database "$folio_sqlite_path" --source "$folio_read_model_source" --backup "$backup_digest")
+  if sudo test -e "$folio_read_model_journal"; then
+    existing_commit="$(sudo node "$candidate_guard" inspect --journal "$folio_read_model_journal" | node --input-type=module -e 'let raw="";for await(const c of process.stdin)raw+=c;const s=JSON.parse(raw);if(s.phase!=="active")process.exit(1);console.log(s.commit)')"
+    [[ "$existing_commit" =~ ^[0-9a-f]{40}$ ]] || return 1
+    prepare_command=prepare-next
+    prepare_args+=(--expected-commit "$existing_commit")
+  fi
+  sudo node "$candidate_guard" "$prepare_command" "${prepare_args[@]}"
+  # Prepared denies all read-model startup until the independent fence is durable.
+  sudo node "$candidate_guard" install-fence --journal "$folio_read_model_journal" \
+    --guard "$folio_read_model_guard" --runtime-env "$folio_read_model_state_dir/runtime.env" \
+    --drop-in "$systemd_unit_dir/trada-folio.service.d/90-read-model-fence.conf" \
+    --database "$folio_sqlite_path" --source "$folio_read_model_source"
+  sudo systemctl daemon-reload
+  sudo node "$folio_read_model_guard" advance --journal "$folio_read_model_journal" --expected prepared --phase initializing
+  checkpoint folio-read-model-fenced
+}
+
+folio_read_model_verify_ready() {
+  [[ "$folio_read_model_requested" == 1 ]] || return 0
+  sudo node "$folio_read_model_guard" advance --journal "$folio_read_model_journal" --expected initializing --phase validating
+  # Credentials stay in the remote shell; only the sanitized readiness JSON is read.
+  local attempt
+  for ((attempt = 1; attempt <= health_attempts; attempt += 1)); do
+    if sudo bash -c 'set -euo pipefail
+      set -a; source "$1"; set +a
+      [[ -n "${TRADA_INTERNAL_TOKEN:-}" ]]
+      curl --fail --silent --show-error --connect-timeout 2 --max-time 5 \
+        -H "x-trada-internal-token: $TRADA_INTERNAL_TOKEN" http://127.0.0.1:8797/internal/read-model/status |
+        node --input-type=module -e '\''let raw="";for await(const c of process.stdin)raw+=c;const s=JSON.parse(raw);if(s.ready!==true)process.exit(1)'\''
+    ' bash "$folio_env_file"; then
+      sudo node "$folio_read_model_guard" advance --journal "$folio_read_model_journal" --expected validating --phase active
+      checkpoint folio-read-model-ready
+      return 0
+    fi
+    ((attempt >= health_attempts)) || sleep 1
+  done
+  echo 'Folio read-model publication/consumer readiness did not pass; maintenance must remain.' >&2
+  return 1
+}
+
+folio_read_model_preserve_failure() {
+  # Attempt every protection even if another fails. Never restore old units.
+  local status=0
+  if [[ "$maintenance_active" != 1 ]]; then
+    if activate_trada_maintenance "$maintenance_rollback_backup"; then maintenance_active=1; else status=1; fi
+  fi
+  if sudo test -e "$folio_read_model_journal" || sudo test -L "$folio_read_model_journal"; then
+    sudo node "$release_root/trada/tooling/scripts/ops/folio-read-model-cutover.mjs" recovery --journal "$folio_read_model_journal" || status=1
+  fi
+  sudo systemctl stop trada-folio || status=1
+  echo "Folio read-model recovery required; keep maintenance, candidate, backups and journal at $folio_read_model_journal" >&2
+  return "$status"
+}

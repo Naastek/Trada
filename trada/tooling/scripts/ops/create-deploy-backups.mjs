@@ -40,6 +40,15 @@ const SQLITE_SPECS = Object.freeze({
   label: Object.freeze({ filename: 'label.sqlite', requiredTable: 'label_user_templates', source: 'label-sqlite' }),
 })
 
+// Describe the actual backup implementations; activating an App alone does not
+// create a backup adapter. The release coverage gate rejects missing adapters.
+export const deploymentBackupCapabilities = Object.freeze({
+  ...Object.fromEntries(Object.entries(SQLITE_SPECS).map(([app, spec]) => [app, Object.freeze({ kind: 'sqlite', requiredTable: spec.requiredTable })])),
+  stoka: Object.freeze({ kind: 'postgresql' }),
+  richer: Object.freeze({ kind: 'postgresql' }),
+  buttercheck: Object.freeze({ kind: 'ephemeral' }),
+})
+
 function secureDirectory(directory) {
   return securePrivateDirectory(directory, {
     create: true,

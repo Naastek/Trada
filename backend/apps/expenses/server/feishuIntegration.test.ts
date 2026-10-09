@@ -9,7 +9,7 @@ import sharp from 'sharp'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { ExpensesActor } from './auth.js'
-import { createExpensesFeishuApi, createFeishuStateRefresher, ExpensesFeishuIntegration, type FeishuConnection } from './feishuIntegration.js'
+import { FeishuCreateRejected, createExpensesFeishuApi, createFeishuStateRefresher, ExpensesFeishuIntegration, type FeishuConnection } from './feishuIntegration.js'
 import { HttpError } from './httpError.js'
 import { createRepository, type Repository } from './repository.js'
 
@@ -233,7 +233,7 @@ async function fixture(
   ] as never[]
   const detail = { batch, items, attachments: [], exceptions: [] }
   const repository = {
-    getBatch: vi.fn(() => batch), getBatchExportDetail: vi.fn(() => detail), beginBatchExport: vi.fn(() => detail), releaseBatchExport: vi.fn(), markBatchSubmitted: vi.fn(),
+    getBatch: vi.fn(() => batch), getBatchExportDetail: vi.fn(() => detail), beginBatchExport: vi.fn(() => detail), releaseBatchExport: vi.fn(), markBatchSubmitted: vi.fn(), markBatchSubmissionUnknown: vi.fn(), releaseBatchSubmissionUnknown: vi.fn(),
     effectiveRules: vi.fn(() => ({ categories: [{ name: '差旅费' }, { name: '交通费' }] })),
     getPdfExportSettings: vi.fn(() => ({ separator: '/', fields: ['sequence', 'filename', 'category', 'amount'] })),
     recordBatchExport: vi.fn(), recordBatchFeishuSubmission: vi.fn(), recordBatchFeishuResubmission: vi.fn(), markBatchResubmissionUnknown: vi.fn(),
@@ -247,7 +247,7 @@ async function fixture(
     ] },
     { id: f.account, name: '收款账户', type: 'radioV2', option: [{ value: 'bank-option-1', text: '工资卡' }] },
     { id: f.attachments, name: '附件', type: 'attachmentV2' },
-  ] })), getApprovalInstance: vi.fn(), queryApprovalInstances: vi.fn(async () => []), subscribeApproval: vi.fn(), exchangeOauthCode: vi.fn(), getUserInfo: vi.fn(), uploadFile: vi.fn(async (_c, name) => `${name}-code`), createInstance: vi.fn(async () => 'instance-1'), resubmitTask: vi.fn(async () => undefined) }
+  ] })), getApprovalInstance: vi.fn(), queryApprovalInstances: vi.fn(async () => []), subscribeApproval: vi.fn(), exchangeOauthCode: vi.fn(), getUserInfo: vi.fn(), uploadFile: vi.fn(async (_c, name) => `${name}-code`), recoverInstance: vi.fn(async () => ''), createInstance: vi.fn(async () => 'instance-1'), resubmitTask: vi.fn(async () => undefined) }
   const sqlitePath = join(directory, 'expenses.sqlite')
   const setupDb = new DatabaseSync(sqlitePath)
   setupDb.exec('create table expenses_audit_logs (id text primary key, actor_auth_user_id text not null, actor_display_name text not null, action text not null, category_name text, summary text not null, created_at text not null)')
@@ -301,6 +301,220 @@ function seedDraftRevision(integration: ExpensesFeishuIntegration, repository: R
 }
 
 describe('Expenses Feishu integration', () => {
+  it.each(['network', 'local-receipt-write'])('preserves initial submission locks across a real repository restart after %s failure', async (failure) => {
+    const mock = await fixture()
+    mock.integration.close()
+    const sqlitePath = join(mock.directory, 'durable.sqlite')
+    let repository = createRepository({ sqlitePath })
+    vi.spyOn(repository, 'effectiveRules').mockReturnValue({ categories: [{ name: '差旅费' }, { name: '交通费' }] } as never)
+    const batch = repository.createBatch('持久提交', actor)
+    repository.addBatchItems(batch.id, actor.authUserId, [{
+      id: 'durable-item', kind: 'invoice', originalFilename: 'invoice.pdf', storedPath: mock.sourcePath,
+      storedSizeBytes: 100, mediaType: 'application/pdf', recognitionMethod: 'pdf_text', contentSha256: 'durable-hash', invoiceIdentity: null,
+      extractedText: '价税合计 ¥12.34', extractedTextExcerpt: '价税合计 ¥12.34', classificationCategory: '差旅费', classificationStatus: 'confirmed', amountCents: 1234, amountVerificationStatus: 'manual',
+    }], actor)
+    let integration = new ExpensesFeishuIntegration(sqlitePath, repository, 'test-encryption-key', mock.api, { pdfFontPath: resolve('server/assets/NotoSansCJKsc-Regular.otf') })
+    integration.saveConnection(config(), admin)
+    await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
+    const preview = await integration.preview(batch.id, actor)
+    const db = (integration as unknown as { db: DatabaseSync }).db
+    if (failure === 'network') mock.api.createInstance.mockRejectedValueOnce(new Error('network disconnected'))
+    else db.exec("create trigger receipt_write_failure before update of status on expenses_feishu_submissions when new.status='submitted' begin select raise(abort,'receipt disk failure'); end")
+    await expect(integration.submit(batch.id, actor, preview)).rejects.toMatchObject({ status: 504 })
+    const before = db.prepare('select uuid,batch_updated_at from expenses_feishu_submissions').get()
+    expect(repository.getBatch(batch.id, actor.authUserId)?.status).toBe('submit_unknown')
+    if (failure === 'local-receipt-write') db.exec('drop trigger receipt_write_failure')
+    integration.close(); repository.close()
+    repository = createRepository({ sqlitePath })
+    expect(repository.getBatch(batch.id, actor.authUserId)?.status).toBe('submit_unknown')
+    expect(() => repository.updateBatchItem(batch.id, 'durable-item', { amount: 99 }, actor)).toThrow('核对回执')
+    expect(() => repository.beginBatchItemDeletion(batch.id, 'durable-item', actor)).toThrow('核对回执')
+    expect(() => repository.beginBatchAttachmentDeletion(batch.id, 'attachment', actor)).toThrow('核对回执')
+    expect(() => repository.beginBatchDeletion(batch.id, actor)).toThrow()
+    expect(() => repository.beginWorkbenchDeletion(actor)).toThrow()
+    expect(() => repository.beginBatchExport(batch.id, actor.authUserId)).toThrow('核对回执')
+    repository.releaseBatchExport(batch.id, actor.authUserId)
+    expect(repository.getBatch(batch.id, actor.authUserId)?.status).toBe('submit_unknown')
+    integration = new ExpensesFeishuIntegration(sqlitePath, repository, 'test-encryption-key', mock.api)
+    await expect(integration.submit(batch.id, actor, { ...preview, batchUpdatedAt: 'changed', connectionId: 'north' })).rejects.toThrow('核对回执')
+    mock.api.recoverInstance.mockResolvedValueOnce('')
+    await expect(integration.reconcileSubmission(batch.id, actor)).resolves.toMatchObject({ status: 'unknown' })
+    mock.api.recoverInstance.mockResolvedValueOnce('durable-receipt')
+    await expect(integration.reconcileSubmission(batch.id, actor)).resolves.toMatchObject({ status: 'submitted', localAuditPending: false })
+    await integration.reconcileSubmission(batch.id, actor)
+    expect(repository.getBatch(batch.id, actor.authUserId)?.status).toBe('submitted')
+    expect(repository.listAudit().filter((entry) => entry.action === 'batch_feishu_submitted')).toHaveLength(1)
+    expect((integration as unknown as { db: DatabaseSync }).db.prepare('select uuid,batch_updated_at from expenses_feishu_submissions').get()).toEqual(before)
+    expect(mock.api.createInstance).toHaveBeenCalledTimes(1)
+    integration.close(); repository.close()
+  })
+
+  it('recovers an interrupted processing row conservatively and refuses a changed tenant/app', async () => {
+    const { api, integration, repository, sqlitePath } = await fixture()
+    integration.saveConnection(config(), admin)
+    await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
+    const preview = await integration.preview('batch-1', actor)
+    api.createInstance.mockRejectedValueOnce(new Error('network'))
+    await expect(integration.submit('batch-1', actor, preview)).rejects.toThrow()
+    const db = (integration as unknown as { db: DatabaseSync }).db
+    db.prepare("update expenses_feishu_submissions set status='processing'").run()
+    integration.close()
+    const restarted = new ExpensesFeishuIntegration(sqlitePath, repository, 'test-encryption-key', api)
+    expect((restarted as unknown as { db: DatabaseSync }).db.prepare('select status from expenses_feishu_submissions').get()).toEqual({ status: 'unknown' })
+    expect(repository.markBatchSubmissionUnknown).toHaveBeenCalled()
+    restarted.saveConnection({ ...config(), appId: 'other-app', tenantKey: 'other-tenant' }, admin)
+    await expect(restarted.reconcileSubmission('batch-1', actor)).rejects.toThrow('连接身份已变化')
+    expect(api.recoverInstance).not.toHaveBeenCalled()
+    restarted.close()
+  })
+
+  it('releases a crashed pre-create preparation while retaining its UUID', async () => {
+    const { api, integration, repository, sqlitePath } = await fixture()
+    integration.saveConnection(config(), admin)
+    await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
+    const preview = await integration.preview('batch-1', actor)
+    api.uploadFile.mockRejectedValueOnce(new Error('pre-create upload interruption'))
+    await expect(integration.submit('batch-1', actor, preview)).rejects.toThrow()
+    const db = (integration as unknown as { db: DatabaseSync }).db
+    db.prepare("update expenses_feishu_submissions set status='preparing'").run()
+    const uuid = db.prepare('select uuid from expenses_feishu_submissions').get()
+    integration.close()
+    const restarted = new ExpensesFeishuIntegration(sqlitePath, repository, 'test-encryption-key', api)
+    expect((restarted as unknown as { db: DatabaseSync }).db.prepare('select status from expenses_feishu_submissions').get()).toEqual({ status: 'failed' })
+    expect((restarted as unknown as { db: DatabaseSync }).db.prepare('select uuid from expenses_feishu_submissions').get()).toEqual(uuid)
+    expect(repository.releaseBatchSubmissionUnknown).toHaveBeenCalled()
+    expect(api.createInstance).not.toHaveBeenCalled()
+    restarted.close()
+  })
+
+  it.each(['upload', 'rejection'])('allows retry only after a definite %s failure', async (failure) => {
+    const { api, integration, repository } = await fixture()
+    integration.saveConnection(config(), admin)
+    await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
+    const preview = await integration.preview('batch-1', actor)
+    if (failure === 'upload') api.uploadFile.mockRejectedValueOnce(new Error('upload failed'))
+    else api.createInstance.mockRejectedValueOnce(new FeishuCreateRejected(409, 'rejected input'))
+    await expect(integration.submit('batch-1', actor, preview)).rejects.toThrow()
+    expect((integration as unknown as { db: DatabaseSync }).db.prepare('select status from expenses_feishu_submissions').get()).toEqual({ status: 'failed' })
+    expect(repository.releaseBatchExport).toHaveBeenCalled()
+    await expect(integration.submit('batch-1', actor, preview)).resolves.toMatchObject({ status: 'submitted' })
+    integration.close()
+  })
+
+  it('offers unrestricted optional connect candidates with metadata only for current-user approved approvals', async () => {
+    const { api, integration } = await fixture()
+    integration.saveConnection(config(), admin)
+    await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
+    const definition = connectDefinition()
+    const details = definition.form.find((widget) => widget.id === 'details')!
+    const widget = details.children!.find((entry) => entry.id === 'travel-connect')!
+    Object.assign(widget, { required: false, option: { definitionIds: [], notLimitScope: true } })
+    api.getApprovalDefinition.mockResolvedValue(definition)
+    api.queryApprovalInstances.mockResolvedValue([
+      ...['first', 'second'].map((id) => ({ approval: { approval_id: id, code: 'travel-approval' }, instance: { code: id, user_id: 'feishu-user-1', status: 'APPROVED' } })),
+      { approval: { approval_id: 'other' }, instance: { code: 'foreign', user_id: 'other-user', status: 'APPROVED' } },
+      { approval: { approval_id: 'first' }, instance: { code: 'pending', user_id: 'feishu-user-1', status: 'PENDING' } },
+    ] as never)
+    api.getApprovalInstance.mockResolvedValue(travelInstance('客户拜访'))
+    const preview = await integration.preview('batch-1', actor)
+    expect(preview.connectFields[0]).toMatchObject({ required: false, options: [expect.objectContaining({ instanceCode: 'first', travelReason: '客户拜访' }), expect.objectContaining({ instanceCode: 'second', travelReason: '客户拜访' })] })
+    expect(api.getApprovalInstance.mock.calls.map((call) => call[1])).toEqual(['first', 'second'])
+    const transport = details.children!.find((entry) => entry.id === 'transport-connect')!
+    transport.required = false
+    const current = await integration.preview('batch-1', actor)
+    for (const invalid of [{ ...travelInstance('客户拜访'), user_id: 'other' }, { ...travelInstance('客户拜访'), status: 'PENDING' }, { ...travelInstance('客户拜访'), approval_code: 'other-flow' }]) {
+      api.getApprovalInstance.mockResolvedValue(invalid)
+      await expect(integration.submit('batch-1', actor, { ...current, connectSelections: { 'travel-connect:travel-option': 'first' } })).rejects.toMatchObject({ status: 409 })
+    }
+    expect(api.createInstance).not.toHaveBeenCalled()
+    api.getApprovalInstance.mockResolvedValue(travelInstance('客户拜访'))
+    await expect(integration.submit('batch-1', actor, { ...current, connectSelections: { 'travel-connect:travel-option': 'second' } })).resolves.toMatchObject({ status: 'submitted' })
+    integration.close()
+  })
+
+  it.each([false, undefined])('keeps empty explicit definition scope closed when notLimitScope is %s and optional selection blank is allowed', async (notLimitScope) => {
+    const { api, integration } = await fixture()
+    integration.saveConnection(config(), admin)
+    await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
+    const definition = connectDefinition()
+    const details = definition.form.find((widget) => widget.id === 'details')!
+    for (const widget of details.children!.filter((entry) => entry.type === 'connect')) Object.assign(widget, { required: false, option: { definitionIds: [], notLimitScope } })
+    api.getApprovalDefinition.mockResolvedValue(definition)
+    api.queryApprovalInstances.mockResolvedValue([{ approval: { approval_id: 'unlisted', code: 'other-flow' }, instance: { code: 'other', user_id: 'feishu-user-1', status: 'APPROVED' } }] as never)
+    const preview = await integration.preview('batch-1', actor)
+    expect(preview.connectFields.every((field) => field.options.length === 0)).toBe(true)
+    await expect(integration.submit('batch-1', actor, { ...preview })).resolves.toMatchObject({ status: 'submitted' })
+    integration.close()
+  })
+
+  it('durably locks ambiguous initial creation and reconciles the original uuid without another create', async () => {
+    const { api, integration, repository } = await fixture()
+    integration.saveConnection(config(), admin)
+    await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
+    const preview = await integration.preview('batch-1', actor)
+    api.createInstance.mockRejectedValueOnce(new TypeError('socket disconnected'))
+    await expect(integration.submit('batch-1', actor, preview)).rejects.toThrow()
+    const db = (integration as unknown as { db: DatabaseSync }).db
+    expect(db.prepare('select status from expenses_feishu_submissions').get()).toEqual({ status: 'unknown' })
+    expect(repository.releaseBatchExport).not.toHaveBeenCalled()
+    await expect(integration.submit('batch-1', actor, { ...preview, batchUpdatedAt: 'another-version' })).rejects.toThrow('核对回执')
+    api.recoverInstance.mockResolvedValueOnce('')
+    await expect(integration.reconcileSubmission('batch-1', actor)).resolves.toMatchObject({ status: 'unknown' })
+    await expect(integration.reconcileSubmission('batch-1', { ...admin, authUserId: 'other' })).rejects.toMatchObject({ status: 404 })
+    const row = db.prepare('select uuid from expenses_feishu_submissions').get() as { uuid: string }
+    integration.saveConnection({ ...config(), approvalCode: 'changed-flow' }, admin)
+    await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'changed-user', feishuUserName: '新绑定', accountOptionId: 'bank-option-1' }, admin)
+    api.recoverInstance.mockResolvedValueOnce('receipt-1')
+    await expect(integration.reconcileSubmission('batch-1', actor)).resolves.toMatchObject({ status: 'submitted', instanceCode: 'receipt-1' })
+    await expect(integration.reconcileSubmission('batch-1', actor)).resolves.toMatchObject({ status: 'submitted' })
+    expect(api.recoverInstance).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'primary', approvalCode: 'approval-1' }), expect.objectContaining({ uuid: row.uuid, userId: 'feishu-user-1' }))
+    expect(api.createInstance).toHaveBeenCalledTimes(1)
+    integration.close()
+  })
+
+  it.each(['primary', 'guanghui'])('allows a new transition submission through explicitly selected %s while both connections stay enabled', async (selectedConnectionId) => {
+    const { api, integration } = await fixture()
+    integration.saveConnection({ ...config(), name: '上海实创' }, admin)
+    integration.saveConnection({ ...config(), id: 'guanghui', name: '广荟食品', appId: 'cli_guanghui', approvalCode: 'guanghui-approval' }, admin)
+    for (const id of ['primary', 'guanghui']) {
+      await integration.upsertIdentityLink({ connectionId: id, authUserId: actor.authUserId, feishuUserId: `${id}-applicant`, feishuUserName: id, accountOptionId: 'bank-option-1' }, admin)
+    }
+    integration.setDefaultConnection('primary', actor)
+    expect(integration.setupStatus(actor).eligibleConnections).toEqual([
+      expect.objectContaining({ id: 'primary', name: '上海实创' }),
+      expect.objectContaining({ id: 'guanghui', name: '广荟食品' }),
+    ])
+    const otherConnectionId = selectedConnectionId === 'primary' ? 'guanghui' : 'primary'
+    const previousPreview = await integration.preview('batch-1', actor, otherConnectionId)
+    await expect(integration.submit('batch-1', actor, { ...previousPreview, connectionId: selectedConnectionId })).rejects.toThrow('飞书审批身份或收款账户已变化')
+    const selectedPreview = await integration.preview('batch-1', actor, selectedConnectionId)
+    expect(selectedPreview).toMatchObject({ connectionId: selectedConnectionId, connectionName: selectedConnectionId === 'primary' ? '上海实创' : '广荟食品', feishuUserId: `${selectedConnectionId}-applicant` })
+    await expect(integration.submit('batch-1', actor, selectedPreview)).resolves.toMatchObject({ status: 'submitted' })
+    expect(api.createInstance).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: selectedConnectionId, enabled: true, approvalCode: selectedConnectionId === 'primary' ? 'approval-1' : 'guanghui-approval' }), expect.objectContaining({ userId: `${selectedConnectionId}-applicant` }))
+    expect(integration.getStatus(actor)).toMatchObject({ defaultConnectionId: 'primary', connections: [expect.objectContaining({ enabled: true }), expect.objectContaining({ enabled: true })] })
+    integration.close()
+  })
+
+  it('keeps a returned transition approval on its original connection even when Guanghui is enabled and selected as default', async () => {
+    const { api, integration, repository } = await fixture()
+    integration.saveConnection({ ...config(), name: '上海实创' }, admin)
+    integration.saveConnection({ ...config(), id: 'guanghui', name: '广荟食品', appId: 'cli_guanghui', approvalCode: 'guanghui-approval' }, admin)
+    await integration.upsertIdentityLink({ connectionId: 'primary', authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
+    await integration.upsertIdentityLink({ connectionId: 'guanghui', authUserId: actor.authUserId, feishuUserId: 'guanghui-user', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
+    seedDraftRevision(integration, repository)
+    integration.setDefaultConnection('guanghui', actor)
+    api.getApprovalInstance.mockResolvedValue(returnedApproval())
+    await expect(integration.preview('batch-1', actor, 'guanghui')).rejects.toThrow('退回修订必须使用原飞书连接和审批流程')
+    const originalPreview = await integration.preview('batch-1', actor, 'primary')
+    await expect(integration.submit('batch-1', actor, { ...originalPreview, connectionId: 'guanghui' })).rejects.toThrow('退回修订必须使用原飞书连接和审批流程')
+    expect(api.createInstance).not.toHaveBeenCalled()
+    expect(api.resubmitTask).not.toHaveBeenCalled()
+    await expect(integration.submit('batch-1', actor, originalPreview)).resolves.toMatchObject({ status: 'submitted', instanceCode: 'instance-returned' })
+    expect(api.resubmitTask).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'primary', approvalCode: 'approval-1' }), expect.objectContaining({ instanceCode: 'instance-returned', taskId: 'returned-task-1', userId: 'feishu-user-1' }))
+    expect(api.createInstance).not.toHaveBeenCalled()
+    integration.close()
+  })
+
   it('keeps connections, identities, defaults, and safe status separate per Feishu app', async () => {
     const { integration } = await fixture()
     integration.saveConnection(config(), admin)
@@ -1876,7 +2090,8 @@ describe('Expenses Feishu integration', () => {
       ...returnedApproval(JSON.stringify(sentForm)),
       task_list: [{ id: 'next-approver-task', status: 'PENDING', user_id: 'approver-1', node_name: '部门审批' }],
     })
-    await expect(integration.submit('batch-1', actor, preview)).resolves.toMatchObject({ instanceCode: 'instance-returned', duplicate: true })
+    api.getApprovalDefinition.mockRejectedValue(new Error('definition unavailable'))
+    await expect(integration.reconcileSubmission('batch-1', actor)).resolves.toMatchObject({ instanceCode: 'instance-returned', duplicate: true })
     expect(api.resubmitTask).toHaveBeenCalledTimes(1)
     expect(db.prepare('select status from expenses_feishu_revisions where id=?').get('revision-1')).toEqual({ status: 'submitted' })
     integration.close()
@@ -2004,7 +2219,7 @@ describe('Expenses Feishu integration', () => {
     const preview = await integration.preview('batch-1', actor)
     const first = integration.submit('batch-1', actor, preview)
     await vi.waitFor(() => expect(api.createInstance).toHaveBeenCalledTimes(1))
-    await expect(integration.submit('batch-1', actor, preview)).rejects.toThrow('正在提交飞书')
+    await expect(integration.submit('batch-1', actor, preview)).rejects.toThrow('核对回执')
     finish('instance-1')
     await expect(first).resolves.toMatchObject({ instanceCode: 'instance-1' })
     integration.close()
@@ -2063,6 +2278,38 @@ describe('Expenses Feishu integration', () => {
 })
 
 describe('Feishu API client', () => {
+  it.each([99999999, '0', undefined, 60012])('keeps unproven create response code %s ambiguous after an empty receipt lookup', async (code) => {
+    const fetchMock = vi.fn(async (url: string | URL | Request) => {
+      const target = String(url)
+      if (target.includes('tenant_access_token')) return new Response(JSON.stringify({ code: 0, tenant_access_token: 'token', expire: 3600 }))
+      if (target.includes('/instances/query')) return new Response(JSON.stringify({ code: 0, data: { instance_list: [] } }))
+      return new Response(JSON.stringify({ code, msg: 'internal error', data: { instance_code: 'untrusted' } }))
+    })
+    const connection = { id: 'primary', ...config(), appSecret: 'secret', hasAppSecret: true, revision: 1, updatedAt: 'now' } satisfies FeishuConnection
+    await expect(createExpensesFeishuApi(fetchMock).createInstance(connection, { userId: 'u1', uuid: 'original-uuid', form: [] })).rejects.toMatchObject({ status: 504 })
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/instances?'))).toHaveLength(1)
+  })
+
+  it('recognizes tenant-token failure as definitely before the create boundary', async () => {
+    const fetchMock = vi.fn(async () => { throw new Error('credential endpoint unavailable') })
+    const connection = { id: 'primary', ...config(), appSecret: 'secret', hasAppSecret: true, revision: 1, updatedAt: 'now' } satisfies FeishuConnection
+    await expect(createExpensesFeishuApi(fetchMock).createInstance(connection, { userId: 'u1', uuid: 'original-uuid', form: [] })).rejects.toBeInstanceOf(FeishuCreateRejected)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['user', 'approval', 'missing'])('rejects matching UUID receipts with %s scope mismatch without creating', async (mismatch) => {
+    const fetchMock = vi.fn(async (url: string | URL | Request) => {
+      const target = String(url)
+      if (target.includes('tenant_access_token')) return new Response(JSON.stringify({ code: 0, tenant_access_token: 'token', expire: 3600 }))
+      if (target.includes('/instances/query')) return new Response(JSON.stringify({ code: 0, data: { instance_list: [{ approval: { code: 'approval-1' }, instance: { code: 'candidate', user_id: 'u1' } }] } }))
+      const detail = { uuid: 'original-uuid', user_id: mismatch === 'user' ? 'foreign' : 'u1', approval_code: mismatch === 'approval' ? 'foreign' : 'approval-1' }
+      return new Response(JSON.stringify({ code: 0, data: mismatch === 'missing' ? { uuid: 'original-uuid' } : detail }))
+    })
+    const connection = { id: 'primary', ...config(), appSecret: 'secret', hasAppSecret: true, revision: 1, updatedAt: 'now' } satisfies FeishuConnection
+    await expect(createExpensesFeishuApi(fetchMock).recoverInstance(connection, { userId: 'u1', uuid: 'original-uuid' })).resolves.toBe('')
+    expect(fetchMock.mock.calls.every(([url]) => !String(url).includes('/instances?'))).toBe(true)
+  })
+
   it('queries approved instances for the current Feishu user with pagination', async () => {
     const fetchMock = vi.fn(async (...args: [url: string | URL | Request, init?: RequestInit]) => {
       const [url] = args
@@ -2195,7 +2442,7 @@ describe('Feishu API client', () => {
       if (target.includes('tenant_access_token')) return new Response(JSON.stringify({ code: 0, tenant_access_token: 'tenant-token', expire: 3600 }), { status: 200 })
       if (target.includes('/instances/query')) return new Response(JSON.stringify({ code: 0, data: { instance_list: [{ approval: { code: 'approval-1' }, instance: { code: 'real-instance-code', start_time: '1784509200000', user_id: 'u1' } }], has_more: false } }), { status: 200 })
       if (init?.method === 'POST') return new Response(JSON.stringify({ code: 60012, msg: 'uuid conflict' }), { status: 200 })
-      if (target.includes('/instances/real-instance-code?')) return new Response(JSON.stringify({ code: 0, data: { instance_code: 'real-instance-code', uuid: 'uuid-1' } }), { status: 200 })
+      if (target.includes('/instances/real-instance-code?')) return new Response(JSON.stringify({ code: 0, data: { instance_code: 'real-instance-code', uuid: 'uuid-1', approval_code: 'approval-1', user_id: 'u1' } }), { status: 200 })
       return new Response(JSON.stringify({ code: 1390003, msg: 'instance code not found' }), { status: 400 })
     })
     const api = createExpensesFeishuApi(fetchMock as typeof fetch)
@@ -2221,6 +2468,6 @@ describe('Feishu API client', () => {
     const connection = { id: 'primary', ...config(), appSecret: 'app-secret', hasAppSecret: true, revision: 1, updatedAt: 'now' } satisfies FeishuConnection
 
     await expect(api.createInstance(connection, { userId: 'u1', uuid: 'uuid-timeout', createdAt: '2026-07-19T01:00:00.000Z', form: [] }))
-      .rejects.toMatchObject({ status: 504, message: '飞书创建审批超时，未发现已创建的审批，请稍后重试' })
+      .rejects.toMatchObject({ status: 504, message: '飞书提交结果待确认，请核对回执' })
   })
 })

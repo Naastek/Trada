@@ -41,6 +41,7 @@ function safePath(value) {
 /** The only source files a tools-only release may overlay. */
 export function isToolingPath(sourcePath) {
   if (!safePath(sourcePath)) return false
+  if (sourcePath === 'trada/tooling/scripts/ops/release-coverage.json') return true
   return /^(?:trada\/tooling\/scripts\/ops|scripts\/ops)\/[A-Za-z0-9][A-Za-z0-9._-]*\.(?:mjs|sh)$/.test(sourcePath)
     || /^(?:trada\/tooling\/scripts\/release|scripts\/release)\/[A-Za-z0-9][A-Za-z0-9._-]*\.mjs$/.test(sourcePath)
 }

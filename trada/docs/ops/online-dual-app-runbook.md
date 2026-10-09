@@ -45,9 +45,10 @@ Trada owns only the `/trada/` prefixed routes on the shared origin:
 /trada/label/api/*
 ```
 
-Label routes are prepared in the repository template, not yet deployed. Its first
-production release requires a separately authorized service, persistence/backup,
-Folio token, and release integration plan.
+As verified on 2026-09-29, Label is running with its own service and SQLite templates.
+Folio and Label are included in the installed v3 daily backup. Current host
+identities and installation receipts belong in the shared server information
+directory; this statement does not imply deployment of unrelated local changes.
 
 Root `/api/*` is retired and must not be used as a compatibility entry point,
 new module entry point, or new platform API path. Legacy root-level Trada routes
@@ -81,6 +82,8 @@ curl -sS -o /tmp/verify-expenses.html -w 'expenses:%{http_code}\n' "$TRADA_PUBLI
 curl -sS -o /tmp/verify-richer.html -w 'richer:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/richer/"
 curl -sS -o /tmp/verify-calculator.html -w 'calculator:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/calculator/"
 curl -sS -o /tmp/verify-folio.html -w 'folio:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/folio/"
+curl -sS -o /tmp/verify-buttercheck.html -w 'buttercheck:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/buttercheck/"
+curl -sS -o /tmp/verify-label.html -w 'label:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/label/"
 curl -sS -o /tmp/verify-retired-fapiao.html -w 'fapiao_retired:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/fapiao/"
 curl -sS -o /tmp/verify-passauth-me.json -w 'passauth_me:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/passauth/api/auth/me"
 curl -sS -o /tmp/verify-formdesk-bootstrap.json -w 'formdesk_api:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/formdesk/api/bootstrap"
@@ -91,6 +94,8 @@ curl -sS -o /tmp/verify-expenses-rules.json -w 'expenses_api:%{http_code}\n' "$T
 curl -sS -o /tmp/verify-richer-health.json -w 'richer_health:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/richer/api/health"
 curl -sS -o /tmp/verify-calculator-bootstrap.json -w 'calculator_api:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/calculator/api/bootstrap"
 curl -sS -o /tmp/verify-folio-bootstrap.json -w 'folio_api:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/folio/api/bootstrap"
+curl -sS -o /tmp/verify-buttercheck-bootstrap.json -w 'buttercheck_api:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/buttercheck/api/bootstrap"
+curl -sS -o /tmp/verify-label-bootstrap.json -w 'label_api:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/label/api/bootstrap"
 ```
 
 Expected status codes for Trada routes:
@@ -107,6 +112,8 @@ expenses:200
 richer:200
 calculator:200
 folio:200
+buttercheck:200
+label:200
 fapiao_retired:404
 passauth_me:200
 formdesk_api:401
@@ -117,7 +124,13 @@ expenses_api:401
 richer_health:200
 calculator_api:401
 folio_api:401
+buttercheck_api:401
+label_api:401
 ```
+
+## Backup Maintenance
+
+Read [backup coverage and retention](backup-maintenance.md) before changing backup tools, reviewing cleanup candidates, or planning recovery. Exact installed hashes, timer and lock details, rollback originals, and the 2026-09-29 completion receipt are maintained in `docs/shared-backup-maintenance.md` under the shared server information directory.
 
 ## Deployment Notes
 

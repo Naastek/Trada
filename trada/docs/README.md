@@ -10,3 +10,12 @@
 - [信息与编辑契约](ui/information-and-editing-contracts.md)：数据可信度、刷新、dirty 与会话硬门禁。
 
 领域规则仍由各 App 的 README 和领域文档定义；架构、工具或 UI 规则有冲突时，以 [开发规范](development.md) 的层级处理。
+
+## 运维与执行证据
+
+- [线上运维入口](ops/online-dual-app-runbook.md)：公开路由验证与私有服务器资料入口。
+- [按范围发布](ops/scoped-release.md)：业务发布范围、版本追溯及中断恢复。
+- [备份维护与保留](ops/backup-maintenance.md)：每日覆盖、发布清单、保留条件与安装验收。
+- [Stoka 冗余清理与性能记录](../../docs/development/2026-09-29-stoka-cleanup-performance.md)：2026-09-29 的本地实现、实测结果、已安装运维工具和未实施建议。
+
+执行记录有明确日期和状态，不替代上面的当前规范。服务器地址、脚本安装哈希与回滚位置在仓库外服务器信息目录维护。

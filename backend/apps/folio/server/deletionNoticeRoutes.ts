@@ -7,6 +7,7 @@ import { HttpError } from './httpError.js'
 export const DELETION_NOTICE_APPS = ['folio', 'formdesk', 'stoka', 'richer'] as const
 export type DeletionNoticeApp = typeof DELETION_NOTICE_APPS[number]
 export interface DeletionNoticeActions {
+  canRestore?: boolean
   list(authUserId: string, app: DeletionNoticeApp): unknown[]
   read(id: string, authUserId: string, app: DeletionNoticeApp): unknown
   restore?(id: string, version: number, actor: Pick<FolioActor, 'authUserId' | 'displayName'>): Promise<unknown>
@@ -46,7 +47,7 @@ export function createDeletionNoticeRoutes(actions: DeletionNoticeActions, optio
     try {
       const app = noticeApp(request.query.app)
       const actor = await authenticate(request, app, options)
-      response.json({ notices: actions.list(actor.authUserId, app), canRestore: actor.isPlatformAdmin })
+      response.json({ notices: actions.list(actor.authUserId, app), canRestore: actor.isPlatformAdmin && actions.canRestore !== false })
     } catch (error) { next(error) }
   })
   router.post('/deletion-notices/:id/read', async (request, response, next) => {

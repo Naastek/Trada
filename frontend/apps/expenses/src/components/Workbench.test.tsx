@@ -9,10 +9,10 @@ import type { Batch, BatchItem, Exception } from '../api/client'
 import { selectChoice } from '../testChoice'
 import { EXPENSES_TOAST_EVENT } from './toastEvents'
 
-const api = vi.hoisted(() => ({ batchAttachmentFileUrl: vi.fn(() => '/itinerary.pdf'), batchItemFileUrl: vi.fn(() => '/preview.pdf'), batchItemReadablePreviewUrl: vi.fn(() => '/readable-preview.png'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchAttachment: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), fetchFeishuStatus: vi.fn(), fetchReceiptAccountSetting: vi.fn(), isRuleWritePartialFailure: vi.fn((value: unknown) => typeof value === 'object' && value !== null && 'status' in value && value.status === 503), previewFeishuSubmission: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), reorderItems: vi.fn(), rerecognizeBatchItem: vi.fn(), resolveException: vi.fn(), saveReceiptAccountSetting: vi.fn(), submitFeishuApproval: vi.fn(), updateBatchItem: vi.fn(), uploadBatchAttachments: vi.fn(), uploadBatchItems: vi.fn() }))
+const api = vi.hoisted(() => ({ batchAttachmentFileUrl: vi.fn(() => '/itinerary.pdf'), batchItemFileUrl: vi.fn(() => '/preview.pdf'), batchItemReadablePreviewUrl: vi.fn(() => '/readable-preview.png'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchAttachment: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), fetchFeishuStatus: vi.fn(), fetchReceiptAccountSetting: vi.fn(), isRuleWritePartialFailure: vi.fn((value: unknown) => typeof value === 'object' && value !== null && 'status' in value && value.status === 503), previewFeishuSubmission: vi.fn(), reconcileFeishuSubmission: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), reorderItems: vi.fn(), rerecognizeBatchItem: vi.fn(), resolveException: vi.fn(), saveReceiptAccountSetting: vi.fn(), submitFeishuApproval: vi.fn(), updateBatchItem: vi.fn(), uploadBatchAttachments: vi.fn(), uploadBatchItems: vi.fn() }))
 vi.mock('../api/client', () => api)
 
-const batch: Batch = { id: 'batch-1', owner_auth_user_id: 'user-1', title: '', status: 'open', pdf_corner_config: { top_left: 'sequence', top_right: 'reimbursement_person', bottom_left: 'category', bottom_right: 'amount' }, created_at: '2026-07-13T00:00:00.000Z', updated_at: '2026-07-13T00:00:00.000Z' }
+const batch: Batch = { id: 'batch-1', owner_auth_user_id: 'user-1', title: '', status: 'draft', pdf_corner_config: { top_left: 'sequence', top_right: 'reimbursement_person', bottom_left: 'category', bottom_right: 'amount' }, created_at: '2026-07-13T00:00:00.000Z', updated_at: '2026-07-13T00:00:00.000Z' }
 const autoItem: BatchItem = { id: 'item-auto', batch_id: batch.id, kind: 'invoice', original_filename: '交通发票.pdf', media_type: 'image/jpeg', recognition_method: 'ocr', requires_manual_review: true, extracted_text_excerpt: '出租车', classification_category: '交通费', classification_status: 'auto', amount_cents: 4800, amount_verification_status: 'verified', information_confirmed: true, note: '', paired_item_id: null, sort_order: 0, created_at: batch.created_at, updated_at: batch.updated_at }
 const exceptionItem: BatchItem = { id: 'item-exception', batch_id: batch.id, kind: 'invoice', original_filename: '未知发票.pdf', media_type: 'image/jpeg', recognition_method: 'ocr', requires_manual_review: true, extracted_text_excerpt: '待确认', classification_category: '待人工确认', classification_status: 'exception', amount_cents: null, amount_verification_status: 'missing', information_confirmed: true, note: '', paired_item_id: null, sort_order: 1, created_at: batch.created_at, updated_at: batch.updated_at }
 const itinerary: BatchItem = { id: 'item-itinerary', batch_id: batch.id, kind: 'itinerary', original_filename: '行程单.pdf', media_type: 'application/pdf', recognition_method: 'pdf_text', requires_manual_review: false, extracted_text_excerpt: '', classification_category: '交通费', classification_status: 'confirmed', amount_cents: null, amount_verification_status: 'missing', information_confirmed: true, note: '', paired_item_id: autoItem.id, sort_order: 2, created_at: batch.created_at, updated_at: batch.updated_at }
@@ -231,8 +231,10 @@ describe('Workbench', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
     expect(await screen.findByRole('heading', { name: '提交前核对发票' })).toBeInTheDocument()
+    expect(screen.queryByText('正在加载飞书提交信息…')).not.toBeInTheDocument()
+    expect(screen.queryByText('飞书提交信息已加载，请完成提交前核对。')).not.toBeInTheDocument()
     expect(screen.getByText('飞书操作员')).toBeInTheDocument()
-    expect(screen.getByText('飞书主体：主飞书')).toBeInTheDocument()
+    expect(screen.getByText('审批连接：主飞书')).toBeInTheDocument()
     expect(screen.getByText('申请人：飞书操作员')).toBeInTheDocument()
     expect(screen.queryByText('feishu-operator')).not.toBeInTheDocument()
     expect(screen.getByText('报销明细.xlsx、报销附件.pdf')).toBeInTheDocument()
@@ -251,6 +253,7 @@ describe('Workbench', () => {
     resolveSubmission({ instanceCode: 'instance-1', status: 'submitted', duplicate: false, localAuditPending: false })
     expect(await screen.findByText('已提交飞书审批，工作台已清空。可在“审批进展”查看后续状态。')).toBeInTheDocument()
     expect(document.querySelector(`[data-toast-id="${toastId}"]`)).toHaveTextContent('已提交飞书审批，工作台已清空。可在“审批进展”查看后续状态。')
+    expect(screen.queryByText('飞书提交信息已加载，请完成提交前核对。')).not.toBeInTheDocument()
     expect(document.querySelector('.workbench-success')).not.toBeInTheDocument()
   })
 
@@ -292,7 +295,7 @@ describe('Workbench', () => {
       feishuUserName: '备用操作员',
     }
     api.fetchFeishuStatus.mockResolvedValue({
-      connections: [{ id: 'primary', name: '主飞书', enabled: true, submitMode: 'review' }, { id: 'backup', name: '备用飞书', enabled: true, submitMode: 'review' }],
+      connections: [{ id: 'primary', name: '上海实创', enabled: true, submitMode: 'review' }, { id: 'backup', name: '广荟食品', enabled: true, submitMode: 'review' }],
       identities: [{ connectionId: 'primary', authUserId: 'user-1' }, { connectionId: 'backup', authUserId: 'user-1' }], defaultConnectionId: 'primary',
     })
     api.previewFeishuSubmission.mockImplementation(async (_batchId: string, connectionId: string) => connectionId === 'backup' ? backupPreview : primaryPreview)
@@ -302,10 +305,17 @@ describe('Workbench', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
     await screen.findByRole('heading', { name: '提交前核对发票' })
-    fireEvent.click(screen.getByRole('combobox', { name: '选择本次飞书主体' }))
-    fireEvent.click(screen.getByRole('option', { name: '备用飞书' }))
+    fireEvent.click(screen.getByRole('combobox', { name: '选择所属公司' }))
+    fireEvent.click(screen.getByRole('option', { name: '上海实创食品科技有限公司' }))
+    loadReviewPreview()
+    fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
+    expect(screen.getByRole('button', { name: '确认并提交' })).toBeEnabled()
+    expect(screen.getByText('所属公司：上海实创食品科技有限公司')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('combobox', { name: '选择审批连接' }))
+    fireEvent.click(screen.getByRole('option', { name: '广荟食品' }))
     await waitFor(() => expect(api.previewFeishuSubmission).toHaveBeenLastCalledWith(batch.id, 'backup'))
-    expect(await screen.findByText('飞书主体：广荟食品')).toBeInTheDocument()
+    expect(await screen.findByText('审批连接：广荟食品')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '请先核对全部 1 张发票' })).toBeDisabled()
     expect(screen.getByText('申请人：备用操作员')).toBeInTheDocument()
     expect(screen.queryByText('所属公司')).not.toBeInTheDocument()
     expect(screen.getByText('业务类型')).toBeInTheDocument()
@@ -356,13 +366,13 @@ describe('Workbench', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
     await screen.findByRole('heading', { name: '提交前核对发票' })
-    fireEvent.click(screen.getByRole('combobox', { name: '选择本次飞书主体' }))
+    fireEvent.click(screen.getByRole('combobox', { name: '选择审批连接' }))
     fireEvent.click(screen.getByRole('option', { name: '备用飞书' }))
 
     expect(await screen.findByText('审批预览与所选飞书主体不一致，请重新选择主体后重试。')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '提交前核对发票' })).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: '选择本次飞书主体' })).toBeEnabled()
-    expect(screen.queryByText('飞书主体：上海实创')).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '选择审批连接' })).toBeEnabled()
+    expect(screen.queryByText('审批连接：上海实创')).not.toBeInTheDocument()
     expect(screen.queryByText('所属公司')).not.toBeInTheDocument()
   })
 
@@ -378,7 +388,7 @@ describe('Workbench', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
     await screen.findByRole('heading', { name: '提交前核对发票' })
-    fireEvent.click(screen.getByRole('combobox', { name: '选择本次飞书主体' }))
+    fireEvent.click(screen.getByRole('combobox', { name: '选择审批连接' }))
     fireEvent.click(screen.getByRole('option', { name: '广荟食品' }))
 
     expect(await screen.findByText('尚未同步飞书原生收款账户。请填写本人已通过的费用报销审批编号完成同步。')).toBeInTheDocument()
@@ -411,6 +421,70 @@ describe('Workbench', () => {
     expect(failureToast).toHaveAttribute('role', 'alert')
     expect(screen.getByRole('heading', { name: '提交前核对发票' })).toBeInTheDocument()
     expect(screen.queryByText(/已提交飞书审批/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '核对回执' })).not.toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: '关闭提示' }))
+    expect(screen.getByRole('button', { name: '确认并提交' })).toBeEnabled()
+  })
+
+  it('restores an unknown submission locked and reconciles without creating another approval', async () => {
+    const unknownBatch = { ...batch, status: 'submit_unknown' }
+    api.fetchBatches.mockResolvedValue({ batches: [{ ...unknownBatch, item_count: 1 }] })
+    const onActiveBatchChange = vi.fn()
+    renderLoaded({ batch: unknownBatch, items: [autoItem], exceptions: [] }, { activeBatchId: batch.id, onActiveBatchChange })
+    const check = await screen.findByRole('button', { name: '核对回执' })
+    expect(screen.getByRole('button', { name: '新建批次' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '发票上传区' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.queryByRole('button', { name: '提交飞书费用报销' })).not.toBeInTheDocument()
+    openDetail(autoItem.original_filename)
+    expect(screen.getByLabelText('金额（元）*')).toBeDisabled()
+    expect(screen.getByRole('button', { name: `删除文件：${autoItem.original_filename}` })).toBeDisabled()
+    let finishCheck!: (value: { status: string; instanceCode: string; duplicate: boolean }) => void
+    api.reconcileFeishuSubmission.mockImplementationOnce(() => new Promise((resolve) => { finishCheck = resolve }))
+    fireEvent.click(check)
+    fireEvent.click(check)
+    expect(api.reconcileFeishuSubmission).toHaveBeenCalledTimes(1)
+    finishCheck({ status: 'unknown', instanceCode: '', duplicate: true })
+    expect(await screen.findByText('暂未查到审批回执，当前批次仍锁定。请稍后再次核对。')).toBeInTheDocument()
+    api.reconcileFeishuSubmission.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    fireEvent.click(screen.getByRole('button', { name: '核对回执' }))
+    expect(await screen.findByText('未能核对审批回执，请检查网络后重试。当前批次仍锁定。')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '新建批次' })).toBeDisabled()
+    api.reconcileFeishuSubmission.mockResolvedValueOnce({ status: 'submitted', instanceCode: 'same-instance', duplicate: true })
+    fireEvent.click(screen.getByRole('button', { name: '核对回执' }))
+    await waitFor(() => expect(onActiveBatchChange).toHaveBeenCalledWith(null))
+    expect(api.reconcileFeishuSubmission).toHaveBeenLastCalledWith(batch.id)
+    expect(api.submitFeishuApproval).not.toHaveBeenCalled()
+    expect(api.previewFeishuSubmission).not.toHaveBeenCalled()
+  })
+
+  it('checks a returned revision receipt through reconciliation without resubmitting', async () => {
+    const revisionBatch = { ...batch, status: 'resubmit_unknown', feishuRevision: { sourceSubmissionId: 'original', connectionId: 'original-connection', serialNumber: 'SYNTHETIC', returnReason: '' } }
+    api.fetchBatches.mockResolvedValue({ batches: [{ ...revisionBatch, item_count: 1 }] })
+    renderLoaded({ batch: revisionBatch, items: [autoItem], exceptions: [] }, { activeBatchId: batch.id })
+    api.reconcileFeishuSubmission.mockResolvedValueOnce({ status: 'submitted', instanceCode: 'original-instance', duplicate: true })
+    fireEvent.click(await screen.findByRole('button', { name: '核对回执' }))
+    expect(await screen.findByText('已重新提交原飞书审批，工作台已清空。可在“审批进展”查看后续状态。')).toBeInTheDocument()
+    expect(api.reconcileFeishuSubmission).toHaveBeenCalledWith(batch.id)
+    expect(api.submitFeishuApproval).not.toHaveBeenCalled()
+    expect(api.previewFeishuSubmission).not.toHaveBeenCalled()
+  })
+
+  it('keeps the batch locked when both submission and authoritative refresh disconnect', async () => {
+    api.previewFeishuSubmission.mockResolvedValue({ batchId: batch.id, batchUpdatedAt: batch.updated_at, connectionId: 'primary', connectionName: '主飞书', connectionRevision: 2, totalAmountCents: 4800, invoiceCount: 1, details: [], connectFields: [], attachments: [] })
+    renderLoaded({ batch, items: [autoItem], exceptions: [] })
+    await uploadFile()
+    fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
+    await screen.findByRole('heading', { name: '提交前核对发票' })
+    loadReviewPreview()
+    fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
+    api.submitFeishuApproval.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    api.fetchBatch.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    fireEvent.click(screen.getByRole('button', { name: '确认并提交' }))
+    await screen.findByRole('button', { name: '核对回执' })
+    expect(screen.getByRole('button', { name: '新建批次' })).toBeDisabled()
+    expect(screen.queryByText('Failed to fetch')).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(api.submitFeishuApproval).toHaveBeenCalledTimes(1)
   })
 
   it('requires visual review even when the Feishu connection is in automatic mode', async () => {
@@ -446,8 +520,8 @@ describe('Workbench', () => {
     expect(await screen.findByRole('heading', { name: '重新提交前核对发票' })).toBeInTheDocument()
     expect(api.previewFeishuSubmission).toHaveBeenCalledWith(revisionBatch.id, 'original-connection')
     expect(api.fetchFeishuStatus).not.toHaveBeenCalled()
-    expect(screen.getAllByRole('status').some((element) => element.textContent?.includes('沿原审批重新提交，飞书主体和审批流程保持不变。'))).toBe(true)
-    expect(screen.queryByRole('combobox', { name: '选择本次飞书主体' })).not.toBeInTheDocument()
+    expect(screen.getAllByRole('status').some((element) => element.textContent?.includes('沿原审批重新提交，审批连接和审批流程保持不变。'))).toBe(true)
+    expect(screen.queryByRole('combobox', { name: '选择审批连接' })).not.toBeInTheDocument()
     loadReviewPreview()
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
     fireEvent.click(screen.getByRole('button', { name: '确认并重新提交原审批' }))

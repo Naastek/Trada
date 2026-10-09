@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-deploy_usage='Usage: npm run deploy:production -- --confirm-production-head <full-current-HEAD-sha> [--full | --tools-only | --app <app>]'
+deploy_usage='Usage: npm run deploy:production -- --confirm-production-head <full-current-HEAD-sha> [--full | --folio-read-model | --tools-only | --app <app>]'
 
-if [[ "${1:-}" != "--confirm-production-head" || !( "$#" -eq 2 || ( "$#" -eq 3 && ( "${3:-}" == --full || "${3:-}" == --tools-only ) ) || ( "$#" -eq 4 && "${3:-}" == --app && "${4:-}" =~ ^(passauth|formdesk|stoka|seal|expenses|richer|calculator|folio|buttercheck|label)$ ) ) ]]; then
+if [[ "${1:-}" != "--confirm-production-head" || !( "$#" -eq 2 || ( "$#" -eq 3 && ( "${3:-}" == --full || "${3:-}" == --folio-read-model || "${3:-}" == --tools-only ) ) || ( "$#" -eq 4 && "${3:-}" == --app && "${4:-}" =~ ^(passauth|formdesk|stoka|seal|expenses|richer|calculator|folio|buttercheck|label)$ ) ) ]]; then
   echo "Production deployment requires an explicit, exact commit confirmation." >&2
   echo "$deploy_usage" >&2
   exit 2
@@ -73,12 +73,15 @@ deployment_helpers=(
   app-release-plan.mjs
   app-release-build.mjs
   app-release-runtime.mjs
+  container-runtime-proof.mjs
   app-release-schema.mjs
   tooling-release-state.mjs
   create-app-maintenance-nginx.mjs
   deploy-app-remote.sh
   stoka-retirement-release.mjs
   create-deploy-backups.mjs
+  verify-release-coverage.mjs
+  release-coverage.json
   backup-integrity.mjs
   verify-forward-compatible-schema.mjs
   create-trada-maintenance-nginx.mjs
@@ -88,6 +91,8 @@ deployment_helpers=(
   expenses-production-preflight.mjs
   folio-production-preflight.mjs
   folio-catalog-v2-release.mjs
+  folio-read-model-cutover.mjs
+  folio-read-model-deploy.sh
 )
 for deployment_helper in "${deployment_helpers[@]}"; do
   verify_archived_deploy_file \
@@ -99,6 +104,9 @@ verify_archived_deploy_file \
   "$archive_release_root/resolve-release-metadata.mjs" \
   "trada/tooling/scripts/release/resolve-release-metadata.mjs" \
   "release metadata helper resolve-release-metadata.mjs"
+
+# Check the confirmed source snapshot before reading credentials or contacting a host.
+node "$archive_ops_root/verify-release-coverage.mjs" "$tmpdir"
 
 server_info_dir="${TRADA_SERVER_INFO_DIR:-/Users/junyu/DevProjects/SC Server Info/tencent cloud 1}"
 deploy_env="${TRADA_DEPLOY_ENV_FILE:-$server_info_dir/trada/trada-deploy.env}"
@@ -356,7 +364,8 @@ cp "$nginx_config" "$tmpdir/docs/ops/nginx-trada-dual-app.conf"
 node "$tmpdir/trada/tooling/scripts/ops/frontend-release-plan.mjs" inventory \
   "$repo_root" "$confirmed_head" "$nginx_config" "$tmpdir/.trada-source.json"
 [[ -s "$tmpdir/.trada-source.json" ]] || { echo 'Source inventory was not generated.' >&2; exit 1; }
-if [[ "$requested_release_mode" == --full ]]; then : > "$tmpdir/.trada-force-full"; fi
+if [[ "$requested_release_mode" == --full || "$requested_release_mode" == --folio-read-model ]]; then : > "$tmpdir/.trada-force-full"; fi
+if [[ "$requested_release_mode" == --folio-read-model ]]; then : > "$tmpdir/.trada-folio-read-model"; fi
 if [[ "$requested_release_mode" == --tools-only ]]; then : > "$tmpdir/.trada-tools-only"; fi
 if [[ -n "$requested_app_scope" ]]; then printf '%s\n' "$requested_app_scope" > "$tmpdir/.trada-app-scope"; fi
 # Resolve from the confirmed archive's generator and Git objects, never local edits.

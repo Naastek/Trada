@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import { Router } from 'express'
 import { authenticatePassAuthModuleRequest } from '@trada/backend-kit/passauthRequest'
@@ -19,6 +20,24 @@ type FolioRecord = { id: string; kind: string; fields: Record<string, unknown>; 
 function object(value: unknown, label: string): Record<string, unknown> { if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpError(400, `${label}无效`); return value as Record<string, unknown> }
 function text(value: unknown, label: string, required = true) { if (value === undefined || value === null || value === '') { if (!required) return undefined; throw new HttpError(400, `${label}不能为空`) }; if (typeof value !== 'string' || !value.trim()) throw new HttpError(400, `${label}格式无效`); return value.trim() }
 function table(value: unknown): SourceTable { if (!Object.hasOwn(sourceFields, String(value))) throw new HttpError(400, '资料类型无效'); return String(value) as SourceTable }
+// A retry may refresh evidence versions, never the pending source's fields,
+// identity links or local business settings. Folio revalidates these versions
+// and reads the existing source back before acknowledging registration.
+function canResumePendingBinding(savedFingerprint: string | null, fingerprint: string): boolean {
+  if (!savedFingerprint) return false
+  try {
+    const saved = object(JSON.parse(savedFingerprint), '待登记配置')
+    const current = object(JSON.parse(fingerprint), '待登记配置')
+    const previousVersions = object(saved.recordVersions, '资料版本')
+    const currentVersions = object(current.recordVersions, '资料版本')
+    const ids = Object.keys(previousVersions)
+    if (!ids.length || !isDeepStrictEqual(ids.sort(), Object.keys(currentVersions).sort())) return false
+    if (ids.some(id => !Number.isSafeInteger(previousVersions[id]) || Number(previousVersions[id]) < 1
+      || !Number.isSafeInteger(currentVersions[id]) || Number(currentVersions[id]) < Number(previousVersions[id]))) return false
+    return isDeepStrictEqual({ ...saved, recordVersions: currentVersions }, current)
+  } catch { return false }
+}
+
 function folioBaseUrl(value: string | undefined) {
   if (!value?.trim()) return null
   let url: URL; try { url = new URL(value) } catch { throw new Error('FOLIO_API_BASE_URL 无效') }
@@ -99,7 +118,7 @@ export function createFolioBindingRoutes(options: {
       const folioCatalog = await catalog(); const binding = fieldsFor(sourceTable, folioCatalog.records, object(request.body, '绑定请求'))
       const fingerprint = JSON.stringify({ fields: binding.fields, fieldBindings: binding.fieldBindings, recordLinks: binding.recordLinks ?? [], configuration: binding.configuration, recordVersions: binding.recordVersions })
       const client = await options.pool.connect()
-      let sourceId: string; let created = false
+      let sourceId: string; let created = false; let expectedFingerprint = fingerprint
       try {
         await client.query('begin'); await client.query("set local statement_timeout='10s'")
         const existing = await client.query<{ source_id: string; status: string; created_by_auth_user_id: string | null; binding_fingerprint: string | null }>('select source_id, status, created_by_auth_user_id, binding_fingerprint from folio_source_bindings where source_table=$1 and folio_record_id=$2 for update', [sourceTable, binding.folioRecordId])
@@ -113,7 +132,8 @@ export function createFolioBindingRoutes(options: {
           if (existing.rows[0].status === 'active') created = false
           else {
             if (existing.rows[0].created_by_auth_user_id && existing.rows[0].created_by_auth_user_id !== actor.authUserId) throw new HttpError(403, '该 Folio 资料正由另一位用户配置')
-            if (existing.rows[0].binding_fingerprint && existing.rows[0].binding_fingerprint !== fingerprint) throw new HttpError(409, '该 Folio 资料已有不同的待登记配置，请重新核对')
+            if (!canResumePendingBinding(existing.rows[0].binding_fingerprint, fingerprint)) throw new HttpError(409, '该 Folio 资料已有不同的待登记配置，请重新核对')
+            expectedFingerprint = existing.rows[0].binding_fingerprint!
             created = true
           }
         }
@@ -131,7 +151,7 @@ export function createFolioBindingRoutes(options: {
       if (!created) { response.json({ sourceTable, sourceId, status: 'active', registration: { registered: true, replayed: true } }); return }
       const registration = object(await folioRequest(baseUrl, options.token, '/internal/consumers/richer/bindings', { method: 'POST', body: JSON.stringify({ sourceTable, sourceRecordId: sourceId!, fields: binding.fields, fieldBindings: binding.fieldBindings, recordLinks: binding.recordLinks ?? [], recordVersions: binding.recordVersions }) }), 'Folio 绑定回执')
       if (registration.registered !== true || registration.sourceSystem !== 'richer' || registration.sourceTable !== sourceTable || registration.sourceRecordId !== sourceId) throw new HttpError(503, 'Folio 绑定回执无效，本地资料仍待登记')
-      await options.pool.connect().then(async client => { try { const activated = await client.query<{ source_id: string }>("update folio_source_bindings set status='active',updated_at=now() where source_table=$1 and source_id=$2 and status='pending' returning source_id", [sourceTable, sourceId!]); if (!activated.rows[0]) throw new HttpError(409, '本地待登记资料状态已变化，请重新核对') } finally { client.release() } })
+      await options.pool.connect().then(async client => { try { const activated = await client.query<{ source_id: string }>("update folio_source_bindings set status='active',record_versions=$3::jsonb,binding_fingerprint=$4,updated_at=now() where source_table=$1 and source_id=$2 and status='pending' and binding_fingerprint=$5 returning source_id", [sourceTable, sourceId!, JSON.stringify(binding.recordVersions), fingerprint, expectedFingerprint]); if (!activated.rows[0]) throw new HttpError(409, '本地待登记资料状态已变化，请重新核对') } finally { client.release() } })
       response.status(created ? 201 : 200).json({ sourceTable, sourceId, status: 'active', registration })
     } catch (error) { next(error) }
   })

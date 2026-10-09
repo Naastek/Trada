@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FolioRecordModal } from './FolioRecordModal'
@@ -111,4 +111,63 @@ it('labels a missing status honestly and preserves it when saving other fields',
   const request = mockFetch.mock.calls.at(-1)![1]
   expect(JSON.parse(request.body).fields.资料状态).toBeNull()
   expect(JSON.parse(request.body).fields.所属集团).toEqual([])
+})
+
+
+describe('Folio draft close protection', () => {
+  function setup(saveFails = false) {
+    const onClose = vi.fn()
+    vi.stubGlobal('fetch', vi.fn(async (input, init) => {
+      if (init?.method === 'PUT') return new Response(JSON.stringify(saveFails ? { message: '保存失败' } : { record: { ...record, fields: { ...record.fields, 集团名称: '待保存集团' }, version: 3 } }), { status: saveFails ? 500 : 200 })
+      return new Response(JSON.stringify(String(input).includes('/bootstrap') ? {
+        actor: { canEdit: true }, records: [record],
+        catalogs: [{ key: 'groups', label: '往来集团', nameField: '集团名称', fields: [{ name: '集团名称', type: 'text' }] }],
+      } : { record, managedFields: [] }))
+    }))
+    render(<FolioRecordModal open sourceMapped sourceId="customer-1" table="customers" onClose={onClose} />)
+    return onClose
+  }
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it.each(['close', 'escape', 'backdrop'])('asks before discarding edits via %s and preserves them when cancelled', async (action) => {
+    const onClose = setup()
+    const field = await screen.findByRole('textbox', { name: '集团名称' })
+    fireEvent.change(field, { target: { value: '待保存集团' } })
+    if (action === 'close') await userEvent.click(screen.getByRole('button', { name: '关闭' }))
+    if (action === 'escape') { field.focus(); await userEvent.keyboard('{Escape}') }
+    if (action === 'backdrop') fireEvent.click(screen.getByRole('dialog').closest('.modal-backdrop')!)
+    expect(await screen.findByRole('dialog', { name: '放弃未保存修改' })).toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: '继续编辑' }))
+    expect(field).toHaveValue('待保存集团')
+    expect(onClose).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: '关闭' }))
+    await userEvent.click(await screen.findByRole('button', { name: '放弃修改' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes without confirmation after a successful save', async () => {
+    const onClose = setup()
+    fireEvent.change(await screen.findByRole('textbox', { name: '集团名称' }), { target: { value: '待保存集团' } })
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await screen.findByText('资料已保存。')
+    await userEvent.click(screen.getByRole('button', { name: '关闭' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('dialog', { name: '放弃未保存修改' })).not.toBeInTheDocument()
+  })
+
+  it('keeps close protection after a failed save and warns before leaving the document', async () => {
+    const onClose = setup(true)
+    fireEvent.change(await screen.findByRole('textbox', { name: '集团名称' }), { target: { value: '待保存集团' } })
+    const leaving = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(leaving)
+    expect(leaving.defaultPrevented).toBe(true)
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await screen.findByRole('alert')
+    await waitFor(() => expect(screen.getByRole('button', { name: '关闭' })).toBeEnabled())
+    await userEvent.click(screen.getByRole('button', { name: '关闭' }))
+    expect(await screen.findByRole('dialog', { name: '放弃未保存修改' })).toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+  })
 })

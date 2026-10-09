@@ -22,12 +22,15 @@ const deploymentHelpers = [
   'app-release-plan.mjs',
   'app-release-build.mjs',
   'app-release-runtime.mjs',
+  'container-runtime-proof.mjs',
   'app-release-schema.mjs',
   'tooling-release-state.mjs',
   'create-app-maintenance-nginx.mjs',
   'deploy-app-remote.sh',
   'stoka-retirement-release.mjs',
   'create-deploy-backups.mjs',
+  'verify-release-coverage.mjs',
+  'release-coverage.json',
   'backup-integrity.mjs',
   'verify-forward-compatible-schema.mjs',
   'create-trada-maintenance-nginx.mjs',
@@ -37,6 +40,8 @@ const deploymentHelpers = [
   'expenses-production-preflight.mjs',
   'folio-production-preflight.mjs',
   'folio-catalog-v2-release.mjs',
+  'folio-read-model-cutover.mjs',
+  'folio-read-model-deploy.sh',
 ]
 
 async function copyDeploymentHelpers(destination) {
@@ -71,6 +76,8 @@ async function createCommittedDeployRepository(root) {
     writeFile(path.join(repository, 'docs', 'ops', 'fixture.md'), 'committed deploy fixture\n'),
   ])
   await copyDeploymentHelpers(path.join(repository, 'trada', 'tooling', 'scripts', 'ops'))
+  await mkdir(path.join(repository, 'trada/foundation/shared/src'), { recursive: true })
+  await writeFile(path.join(repository, 'trada/foundation/shared/src/app-manifest.json'), await readFile(new URL('../../../foundation/shared/src/app-manifest.json', import.meta.url)))
 
   for (const args of [
     ['init', '--quiet'],
@@ -178,6 +185,32 @@ test('production launcher rejects implicit or stale confirmation before loading 
   } finally {
     await rm(root, { recursive: true, force: true })
   }
+})
+
+test('launcher refuses a newly enabled App without maintenance and backup coverage before reading production config', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-release-coverage-launcher-'))
+  try {
+    const fixture = await createCommittedDeployRepository(root)
+    const manifestPath = path.join(fixture.repository, 'trada/foundation/shared/src/app-manifest.json')
+    const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+    manifest.apps.push({ ...manifest.apps.find((app) => app.key === 'label'), key: 'future-app' })
+    await writeFile(manifestPath, JSON.stringify(manifest))
+    execFileSync(realGit, ['add', '.'], { cwd: fixture.repository })
+    execFileSync(realGit, ['-c', 'user.name=Trada Test', '-c', 'user.email=trada-test@example.invalid', 'commit', '--quiet', '-m', 'synthetic incomplete activation'], { cwd: fixture.repository })
+    const head = execFileSync(realGit, ['rev-parse', 'HEAD'], { cwd: fixture.repository, encoding: 'utf8' }).trim()
+    const marker = path.join(root, 'env-read')
+    const envFile = path.join(root, 'production.env')
+    await writeFile(envFile, 'printf sourced > "$TRADA_TEST_COVERAGE_ENV_MARKER"\n')
+    for (const mode of [[], ['--full'], ['--tools-only'], ['--app', 'label']]) {
+      const result = spawnSync('bash', [...productionDeployArgs(head), ...mode], {
+        cwd: fixture.repository, encoding: 'utf8',
+        env: { ...process.env, TRADA_DEPLOY_ENV_FILE: envFile, TRADA_TEST_COVERAGE_ENV_MARKER: marker },
+      })
+      assert.notEqual(result.status, 0, mode.join(' '))
+      assert.match(result.stderr, /Release coverage failed/)
+      await assert.rejects(readFile(marker), /ENOENT/)
+    }
+  } finally { await rm(root, { recursive: true, force: true }) }
 })
 
 test('launcher checks only the published frontend and accepts its protected API 401', async () => {
@@ -2986,6 +3019,18 @@ state="$TRADA_TEST_STATE"
 printf 'node:%s\n' "$*" >> "$state/log"
 if [[ "\${1:-}" == --input-type=module ]]; then exit 0; fi
 case "\${1:-}" in
+  *verify-release-coverage.mjs)
+    [[ "\${3:-}" == --installed ]] || exit 90
+    [[ "\${TRADA_TEST_COVERAGE_CONFLICT:-}" != 1 ]] || { echo 'release coverage mismatch' >&2; exit 90; }
+    ;;
+  *container-runtime-proof.mjs)
+    if [[ "$2" == capture && "\${TRADA_TEST_DUPLICATE_POSTGRES:-}" == 1 ]]; then
+      echo 'expected one PostgreSQL container, including stopped containers' >&2; exit 1
+    fi
+    if [[ "$2" == verify && "\${TRADA_TEST_POSTGRES_DRIFT_ON_SWITCH:-}" == 1 && -e "$state/richer-candidate-tag" ]]; then
+      echo 'PostgreSQL identity changed' >&2; exit 1
+    fi
+    ;;
   *folio-production-preflight.mjs)
     exec "${process.execPath}" "$@"
     ;;
@@ -3077,8 +3122,17 @@ case "\${1:-}" in
     fi
     if [[ "\${TRADA_TEST_BACKUP_BLOCK:-}" == 1 && ! -e "$state/backup-block-consumed" ]]; then
       : > "$state/backup-block-consumed"
+      printf 'backup-block-started\n' >> "$state/log"
       : > "$state/backup-blocked"
-      sleep "\${TRADA_TEST_BACKUP_BLOCK_SECONDS:-30}"
+      if [[ "\${TRADA_TEST_BACKUP_WAIT_FOR_HEARTBEAT:-}" == 1 ]]; then
+        for ((attempt = 0; attempt < 200; attempt += 1)); do
+          [[ ! -e "$state/backup-watchdog-ack" ]] || break
+          sleep 0.1
+        done
+        [[ -e "$state/backup-watchdog-ack" ]] || exit 89
+      else
+        sleep "\${TRADA_TEST_BACKUP_BLOCK_SECONDS:-30}"
+      fi
       printf 'backup-block-completed\n' >> "$state/log"
     fi
     ;;
@@ -3100,6 +3154,9 @@ case "$url" in
   *\/trada\/fapiao\/*|*\/trada\/fapiaorule\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf '%s' "\${TRADA_TEST_RETIRED_ROUTE_STATUS:-404}"; fi ;;
   *\/trada\/folio\/*|*\/trada\/formdesk\/*|*\/trada\/stoka\/*|*\/trada\/richer\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" || -e "$TRADA_TEST_STATE/app-maintenance-active" ]]; then printf 503; else printf 200; fi ;;
   *\/trada\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf 200; fi ;;
+  *127.0.0.1:8795\/api\/health)
+    if [[ "\${TRADA_TEST_RICHER_CANDIDATE_HEALTH_FAIL:-}" == 1 && -e "$TRADA_TEST_STATE/richer-candidate-tag" ]]; then printf 000; exit 7; fi
+    printf 200 ;;
   *127.0.0.1:8799\/api\/health) printf 200 ;;
   *127.0.0.1:8791*|*127.0.0.1:8792*|*127.0.0.1:8796*|*127.0.0.1:8797*|*127.0.0.1:8798*|*127.0.0.1:8799*) printf 401 ;;
   *) printf 200 ;;
@@ -3139,11 +3196,26 @@ esac
 set -euo pipefail
 state="$TRADA_TEST_STATE"; printf 'docker:%s\n' "$*" >> "$state/log"
 if [[ "$1" == inspect ]]; then printf old-image; exit 0; fi
+if [[ "$1" == ps ]]; then
+  [[ "$*" != *'label=com.docker.compose.service=app'* ]] || exit 0
+  original="\${!#}"; original="\${original#id=}"
+  project="\${original#old-}"; project="\${project%-container}"
+  [[ -e "$state/original-$project-replaced" ]] || printf '%s' "$original"
+  exit 0
+fi
+if [[ "$1" == start ]]; then
+  project="\${2#old-}"; project="\${project%-container}"
+  : > "$state/active-$project-app"
+  exit 0
+fi
 if [[ "$1" == build ]]; then
   printf new-image > "$state/candidate-image"
   exit 0
 fi
 if [[ "$1" == image && "$2" == tag ]]; then
+  if [[ "$4" == trada-richer-app:latest ]]; then
+    if [[ "$3" == old-image ]]; then rm -f "$state/richer-candidate-tag"; else : > "$state/richer-candidate-tag"; fi
+  fi
   if [[ "\${TRADA_TEST_BLOCK_STABLE_TAG:-}" == 1 && "$3" == trada-stoka-candidate:* && "$4" == stoka-app:latest ]]; then
     : > "$state/stable-tag-blocked"
     trap 'printf "stable-tag-child-terminated\n" >> "$state/log"; exit 143' TERM INT HUP
@@ -3175,9 +3247,9 @@ if [[ "$1" == compose ]]; then
   case "$action" in
     ps)
       if [[ "$*" == *"--status running -q app"* ]]; then
-        [[ ! -e "$state/active-$compose_project-app" ]] || printf old-container
+        [[ ! -e "$state/active-$compose_project-app" ]] || printf 'old-%s-container' "$compose_project"
       elif [[ "$*" == *"--services --status running"* ]]; then printf 'postgres
-'; else printf old-container; fi
+'; else printf 'old-%s-container' "$compose_project"; fi
       ;;
     config)
       if [[ "$*" == *"--services"* ]]; then printf 'app
@@ -3185,7 +3257,11 @@ postgres
 '; fi
       ;;
     build) printf new-image > "$state/docker-tag" ;;
-    up) cat "$state/docker-tag" > "$state/docker-image"; : > "$state/active-$compose_project-app" ;;
+    up)
+      cat "$state/docker-tag" > "$state/docker-image"
+      : > "$state/active-$compose_project-app"
+      : > "$state/original-$compose_project-replaced"
+      ;;
     stop) [[ "$*" != *" app"* ]] || rm -f "$state/active-$compose_project-app" ;;
     exec)
       if [[ "$*" == *pg_dump* ]]; then
@@ -3247,6 +3323,10 @@ schema_migrations
               exit 90
             fi
             printf '%s\n' "$marker"
+            if [[ "$marker" == *WATCHDOG* && -e "$state/backup-blocked" ]]; then
+              printf 'backup-watchdog-ack:%s\n' "$marker" >> "$state/log"
+              : > "$state/backup-watchdog-ack"
+            fi
           fi
         done
         printf 'lock-session-end\n' >> "$state/log"
@@ -3477,7 +3557,7 @@ test('deployment uploads into an isolated incoming tree and validates the full r
   assert.match(remote, /node trada\/tooling\/scripts\/ops\/expenses-production-preflight\.mjs/)
   assert.match(remote, /command -v pdftoppm/)
   assert.ok(candidateBuild < acquireDatabaseLocks, 'database locks must start only after release-scoped candidate build')
-  assert.doesNotMatch(remote, /docker compose[^\n]*build app/)
+  assert.doesNotMatch(remote, /docker compose[^\n]*\sbuild\s+app/)
   assert.ok(acquireDatabaseLocks < createDatabaseBackups, 'database locks must cover every deployment backup')
   assert.ok(createDatabaseBackups < mutation, 'verified database backups must finish before live mutation')
   assert.match(remote, /821074001/)
@@ -3719,7 +3799,7 @@ test('deployment keeps only Trada behind maintenance until every new API is heal
     assert.ok(folioStart > richerSwitch && folioStart > stokaSwitch && folioStart < finalNginx, log)
     assert.ok(finalNginx > maintenance, log)
     assert.doesNotMatch(log, /systemctl:restart passauth formdesk seal expenses calculator trada-folio/)
-    assert.doesNotMatch(log, /docker:compose .*\bbuild\b.*\bapp\b/)
+    assert.doesNotMatch(log, /docker:compose .*\sbuild\s.*\bapp\b/)
     const backups = path.join(fixture.remoteRoot, '.trada-deploy/backups')
     await readFile(path.join(backups, 'test-release/backup-manifest.json'), 'utf8')
     await readFile(path.join(backups, 'test-release-quiesced/backup-manifest.json'), 'utf8')
@@ -3727,6 +3807,53 @@ test('deployment keeps only Trada behind maintenance until every new API is heal
   } finally {
     await rm(fixture.root, { recursive: true, force: true })
   }
+})
+
+test('duplicate PostgreSQL identity blocks full release before maintenance or service stops', async () => {
+  const fixture = await deployFixture()
+  try {
+    const result = runRemote(fixture, '', { TRADA_TEST_DUPLICATE_POSTGRES: '1' })
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /including stopped containers/)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.doesNotMatch(log, /nginx-install:maintenance|systemctl:stop|docker:compose .* stop app/)
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
+})
+
+test('PostgreSQL identity drift during full release blocks application replacement and reopening traffic', async () => {
+  const fixture = await deployFixture()
+  try {
+    const result = runRemote(fixture, '', { TRADA_TEST_POSTGRES_DRIFT_ON_SWITCH: '1' })
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /PostgreSQL identity changed/)
+    assert.match(result.stderr, /maintenance remains active/)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.doesNotMatch(log, /docker:compose .*\bup\b|docker:start /)
+    assert.doesNotMatch(log, /nginx-install:final|nginx-install:rollback/)
+    await readFile(path.join(fixture.state, 'maintenance-active'))
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
+})
+
+test('Richer candidate failure diagnoses before rollback and restores stopped Stoka by exact container', async () => {
+  const fixture = await deployFixture()
+  try {
+    const before = await liveSnapshot(fixture)
+    const result = runRemote(fixture, '', { TRADA_TEST_RICHER_CANDIDATE_HEALTH_FAIL: '1' })
+    assert.notEqual(result.status, 0)
+    assert.deepEqual(await liveSnapshot(fixture), before)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    const diagnosis = log.indexOf('container-runtime-proof.mjs diagnose richer')
+    const restore = log.indexOf('docker:start old-stoka-container')
+    assert.ok(diagnosis >= 0 && restore > diagnosis, log)
+    assert.match(log, /diagnostics\/test-release\/richer.startup.json/)
+    assert.match(log, /docker:compose -p richer .*up -d --no-deps --no-build app/)
+    assert.doesNotMatch(log, /docker:compose -p stoka .*\bup\b/)
+    for (const command of log.split('\n').filter(line => /^docker:compose /.test(line) && /\bup\b/.test(line))) {
+      assert.match(command, /up -d --no-deps --no-build app$/)
+    }
+    assert.doesNotMatch(log, /stop app postgres|retirement-database-restore/)
+    await assert.rejects(readFile(path.join(fixture.state, 'maintenance-active')), /ENOENT/)
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
 })
 
 test('quiesced backup failure restores every stopped old service before any code switch without restoring data', async () => {
@@ -3747,8 +3874,8 @@ test('quiesced backup failure restores every stopped old service before any code
     const richerStop = log.search(/docker:compose -p richer .*\bstop app\b/)
     const folioStop = log.indexOf('systemctl:stop trada-folio')
     const quiescedBackup = log.indexOf('--operation production-deploy-quiesced:test-release')
-    const restoredStoka = log.search(/docker:compose -p stoka .*\bup -d --no-build\b/)
-    const restoredRicher = log.search(/docker:compose -p richer .*\bup -d --no-build\b/)
+    const restoredStoka = log.indexOf('docker:start old-stoka-container')
+    const restoredRicher = log.indexOf('docker:start old-richer-container')
     const restoredFormdesk = log.lastIndexOf('systemctl:restart formdesk')
     const restoredFolio = log.lastIndexOf('systemctl:restart trada-folio')
 
@@ -3955,18 +4082,40 @@ test('TERM waits for the guarded stable-tag child before rollback and retains in
   }
 })
 
-test('deployment lock watchdog heartbeats throughout a long backup phase', async () => {
+test('lock process-state probe accepts live Darwin waits and rejects absent or dead processes', async () => {
+  const source = await readFile(remoteUrl, 'utf8')
+  const probe = source.match(/^stoka_lock_session_alive\(\) \{[\s\S]*?^\}/m)?.[0]
+  assert.ok(probe)
+  const run = (state, body = probe, psStatus = '0') => spawnSync('bash', ['-c', `ps() { printf '%s\\n' "$TRADA_TEST_PS_STATE"; return "$TRADA_TEST_PS_STATUS"; }\n${body}\nstoka_lock_session_alive 123`], {
+    encoding: 'utf8', env: { ...process.env, TRADA_TEST_PS_STATE: state, TRADA_TEST_PS_STATUS: psStatus },
+  }).status
+  assert.equal(run('U', probe.replace('[RSDTtIWU]', '[RSDTtIW]')), 1, 'legacy probe falsely rejected a live Darwin wait')
+  for (const state of ['R', 'S', 'D', 'T', 't', 'I', 'W', 'U', ' U+', 'Ss']) assert.equal(run(state), 0, state)
+  for (const state of ['', 'Z', 'X', '?', 'S\nZ']) assert.equal(run(state), 1, state)
+  assert.equal(run('S', probe, '1'), 1)
+})
+
+test('deployment lock watchdog heartbeats throughout a long backup phase', async (t) => {
   const fixture = await deployFixture()
   try {
     const result = runRemote(fixture, '', {
       TRADA_DEPLOY_DB_LOCK_HEARTBEAT_SECONDS: '1',
       TRADA_TEST_BACKUP_BLOCK: '1',
-      TRADA_TEST_BACKUP_BLOCK_SECONDS: '2',
+      TRADA_TEST_BACKUP_WAIT_FOR_HEARTBEAT: '1',
     })
+    if (result.status !== 0) {
+      for (const file of [path.join(fixture.state, 'log'), ...['psql.stdout', 'psql.stderr', 'watchdog.failed'].map(name => path.join(fixture.remoteRoot, '.trada-deploy/locks/test-release', name))]) {
+        t.diagnostic(`${path.basename(file)}: ${(await readFile(file, 'utf8').catch(() => '<missing>')).split('\n').slice(-100).join('\n')}`)
+      }
+    }
     assert.equal(result.status, 0, result.stderr)
     const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
     assert.match(log, /lock-heartbeat-query/, result.stderr || result.stdout)
     assert.match(log, /lock-heartbeat:TRADA_DEPLOY_LOCK_HEARTBEAT_WATCHDOG_/, result.stderr || result.stdout)
+    const blocked = log.indexOf('backup-block-started')
+    const acknowledged = log.indexOf('backup-watchdog-ack:TRADA_DEPLOY_LOCK_HEARTBEAT_WATCHDOG_', blocked)
+    const completed = log.indexOf('backup-block-completed')
+    assert.ok(blocked >= 0 && acknowledged > blocked && completed > acknowledged, log)
   } finally {
     await rm(fixture.root, { recursive: true, force: true })
   }
@@ -4474,7 +4623,7 @@ test('controlled Stoka retirement stops writes, retains a dedicated verified bac
     const stop = log.search(/docker:compose -p stoka .*stop app/)
     const backup = log.indexOf('PGAPPNAME=trada-retirement-backup-test-release')
     const migration = log.indexOf('--phase migration-started')
-    const candidate = log.search(/docker:compose -p stoka .*up -d --no-build/)
+    const candidate = log.search(/docker:compose -p stoka .*up -d --no-deps --no-build app/)
     const traffic = log.lastIndexOf('--phase traffic-may-open')
     const finalNginx = log.indexOf('nginx-install:final')
     assert.ok(maintenance >= 0 && stop > maintenance && backup > stop, log)
@@ -4497,7 +4646,7 @@ test('controlled Stoka retirement restarts old code when stop-write admission fa
     await assert.rejects(readFile(path.join(deployRoot, 'stoka-retirement-pending.json')), /ENOENT/)
     await readFile(path.join(deployRoot, 'stoka-retirement-backups/test-release/release-journal.json'), 'utf8')
     const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
-    assert.match(log, /docker:compose -p stoka .*up -d --no-build/)
+    assert.match(log, /docker:start old-stoka-container/)
     assert.doesNotMatch(log, /--phase migration-started/)
     await assert.rejects(readFile(path.join(fixture.state, 'maintenance-active')), /ENOENT/)
   } finally {
@@ -4833,7 +4982,7 @@ test('lock-release failure after healthy commit preserves the committed release 
 
 test('tools-only controller commits tooling identity without touching any live application surface', async () => {
   const fixture = await deployFixture()
-  await executable(path.join(fixture.bin, 'node'), `#!/usr/bin/env bash\nexec '${process.execPath}' \"$@\"\n`)
+  await executable(path.join(fixture.bin, 'node'), `#!/usr/bin/env bash\nif [[ \"$1\" == *verify-release-coverage.mjs ]]; then [[ \"\${3:-}\" == --installed ]]; exit $?; fi\nexec '${process.execPath}' \"$@\"\n`)
   try {
     const deployRoot = path.join(fixture.remoteRoot, '.trada-deploy')
     const incoming = path.join(deployRoot, 'incoming-test-release')
@@ -4872,7 +5021,7 @@ test('tools-only controller commits tooling identity without touching any live a
 
 test('controller refuses unavailable automatic baseline before build or live mutation', async () => {
   const fixture = await deployFixture()
-  await executable(path.join(fixture.bin, 'node'), `#!/usr/bin/env bash\nexec '${process.execPath}' \"$@\"\n`)
+  await executable(path.join(fixture.bin, 'node'), `#!/usr/bin/env bash\nif [[ \"$1\" == *verify-release-coverage.mjs ]]; then [[ \"\${3:-}\" == --installed ]]; exit $?; fi\nexec '${process.execPath}' \"$@\"\n`)
   try {
     const incoming = path.join(fixture.remoteRoot, '.trada-deploy/incoming-test-release')
     await rm(path.join(incoming, '.trada-force-full'))
@@ -4916,3 +5065,152 @@ printf 'TRADA_DEPLOY_RESULT tooling - %s\\n' "$TRADA_TEST_COMMIT"
     } finally { await rm(root, { recursive: true, force: true }) }
   })
 }
+
+
+test('installed maintenance coverage failure blocks the controller before build, backup or live mutation', async () => {
+  const fixture = await deployFixture()
+  try {
+    const before = await liveSnapshot(fixture)
+    const result = runRemote(fixture, '', { TRADA_TEST_COVERAGE_CONFLICT: '1' })
+    assert.notEqual(result.status, 0)
+    assert.match(result.stdout + result.stderr, /release coverage mismatch/)
+    assert.deepEqual(await liveSnapshot(fixture), before)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.match(log, /verify-release-coverage\.mjs .* --installed/)
+    assert.doesNotMatch(log, /npm:|nginx-install:|systemctl:(?:stop|start|restart)|pg_dump|docker:.*(?:build|up)/)
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
+})
+
+// Only controller fixtures opt into the real cutover journal and fence functions.
+// The injected installation trust root is private temporary storage, never /etc.
+async function readModelControllerFixture() {
+  const fixture = await deployFixture()
+  const incoming = path.join(fixture.remoteRoot, '.trada-deploy/incoming-test-release')
+  const cutover = path.join(fixture.root, 'cutover')
+  await writeFile(path.join(incoming, '.trada-folio-read-model'), '')
+  await writeFile(path.join(incoming, '.trada-release.json'), JSON.stringify({ source: { commit: productionHead, dirty: false } }))
+  await writeFile(fixture.folioEnv, `${await readFile(fixture.folioEnv, 'utf8')}\nTRADA_INTERNAL_TOKEN=synthetic-read-model-controller-token\n`)
+  await writeFile(path.join(fixture.units, 'trada-folio.service'), 'old-trada-folio-unit\n')
+  await writeFile(path.join(fixture.state, 'active-trada-folio'), 'active\n')
+  await writeFile(path.join(fixture.state, 'enabled-trada-folio'), 'enabled\n')
+  const adapter = path.join(fixture.root, 'cutover-adapter.mjs')
+  await writeFile(adapter, `
+import { pathToFileURL } from 'node:url'
+const [guard, command, ...args] = process.argv.slice(2)
+const options = Object.fromEntries(Array.from({ length: args.length / 2 }, (_, i) => [args[i * 2].slice(2), args[i * 2 + 1]]))
+const api = await import(pathToFileURL(guard).href)
+const trust = { root: ${JSON.stringify(fixture.root)}, uid: process.getuid(), gid: process.getgid() }
+if (command === 'secure-directory') api.secureDirectory(options.directory, trust)
+else if (command === 'install-fence') api.installFence({ journal: options.journal, guard: options.guard, dropIn: options['drop-in'], runtimeEnv: options['runtime-env'], database: options.database, source: options.source }, trust)
+else throw Error('Unexpected privileged fixture command')
+`)
+  await executable(path.join(fixture.bin, 'node-fixture'), await readFile(path.join(fixture.bin, 'node'), 'utf8'))
+  await executable(path.join(fixture.bin, 'node'), `#!/usr/bin/env bash
+set -euo pipefail
+case "\${1:-}" in
+  *folio-read-model-cutover.mjs|*/cutover/guard.mjs)
+    printf 'read-model-guard:%s\\n' "$*" >> "$TRADA_TEST_STATE/log"
+    case "\${2:-}" in
+      secure-directory|install-fence) exec ${JSON.stringify(process.execPath)} ${JSON.stringify(adapter)} "$@" ;;
+      *) exec ${JSON.stringify(process.execPath)} "$@" ;;
+    esac ;;
+  --input-type=module)
+    if [[ "$*" == *createFeishuReadClient* ]]; then printf '%s\\n' '${'b'.repeat(64)}'; exit 0; fi
+    if [[ "$*" == *readFileSync* || "$*" == *process.stdin* ]]; then exec ${JSON.stringify(process.execPath)} "$@"; fi ;;
+esac
+exec ${JSON.stringify(path.join(fixture.bin, 'node-fixture'))} "$@"
+`)
+  await executable(path.join(fixture.bin, 'curl-fixture'), await readFile(path.join(fixture.bin, 'curl'), 'utf8'))
+  await executable(path.join(fixture.bin, 'curl'), `#!/usr/bin/env bash
+set -euo pipefail
+url="\${!#}"
+if [[ "$url" == http://127.0.0.1:8797/internal/read-model/status ]]; then
+  printf 'read-model:readiness\\n' >> "$TRADA_TEST_STATE/log"
+  : > "$TRADA_TEST_STATE/read-model-ready-probed"
+  printf '{"ready":%s}\\n' "\${TRADA_TEST_READ_MODEL_READY:-true}"
+  exit 0
+fi
+if [[ "\${TRADA_TEST_READ_MODEL_BLOCK_AFTER_OPEN:-}" == 1 && -e "$TRADA_TEST_STATE/read-model-ready-probed" && ! -e "$TRADA_TEST_STATE/maintenance-active" ]]; then
+  : > "$TRADA_TEST_STATE/read-model-traffic-open-blocked"
+  trap 'exit 143' TERM
+  sleep 30 & wait $!
+fi
+exec ${JSON.stringify(path.join(fixture.bin, 'curl-fixture'))} "$@"
+`)
+  return { ...fixture, cutover, readModelEnv: { TRADA_FOLIO_CUTOVER_DIR: cutover } }
+}
+
+async function assertReadModelRecovery(fixture, { afterStart = false, afterOpen = false } = {}) {
+  const journal = JSON.parse(await readFile(path.join(fixture.cutover, 'pending.json'), 'utf8'))
+  assert.equal(journal.phase, 'recovery-required')
+  assert.equal(journal.sourceIdentity, 'b'.repeat(64))
+  assert.equal(journal.commit, productionHead)
+  assert.match(await readFile(fixture.nginx, 'utf8'), /TRADA_MAINTENANCE_GATE/)
+  await assert.rejects(readFile(path.join(fixture.state, 'active-trada-folio')), /ENOENT/)
+  const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+  const restarts = log.match(/systemctl:restart trada-folio\n/g) ?? []
+  assert.equal(restarts.length, afterStart ? 1 : 0, log)
+  assert.doesNotMatch(log, /systemctl:restart passauth formdesk seal expenses calculator trada-folio/)
+  assert.doesNotMatch(log, /docker:image tag old-image stoka-app:latest/)
+  if (afterOpen) assert.ok(log.lastIndexOf('nginx-install:maintenance') > log.indexOf('nginx-install:final'), log)
+  await readFile(path.join(journal.releasePath, '.trada-release.json'))
+  await readFile(path.join(fixture.remoteRoot, '.trada-deploy/backups/test-release-quiesced/folio.sqlite'))
+  const manifest = await readFile(path.join(fixture.remoteRoot, '.trada-deploy/backups/test-release-quiesced/backup-manifest.json'))
+  assert.equal(journal.backupDigest, createHash('sha256').update(manifest).digest('hex'))
+  await readFile(path.join(fixture.remoteRoot, '.trada-deploy/rollbacks/test-release/stoka.env'))
+  assert.match(await readFile(path.join(fixture.units, 'trada-folio.service.d/90-read-model-fence.conf'), 'utf8'), /ExecStartPre=.*guard.mjs assert-start/)
+}
+
+test('read-model controller completes full cutover only after readiness and preserves a durable fence', async () => {
+  const fixture = await readModelControllerFixture()
+  try {
+    const result = runRemote(fixture, '', fixture.readModelEnv)
+    assert.equal(result.status, 0, result.stderr)
+    const journal = JSON.parse(await readFile(path.join(fixture.cutover, 'pending.json'), 'utf8'))
+    assert.equal(journal.phase, 'active')
+    assert.deepEqual(journal.history.map(item => item.phase), ['prepared', 'initializing', 'validating', 'active'])
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.ok(log.indexOf('systemctl:stop trada-folio') < log.indexOf('secure-directory'), log)
+    assert.ok(log.indexOf('install-fence') < log.indexOf('systemctl:restart trada-folio'), log)
+    assert.ok(log.indexOf('read-model:readiness') < log.lastIndexOf('nginx-install:final'), log)
+    assert.doesNotMatch(await readFile(fixture.nginx, 'utf8'), /TRADA_MAINTENANCE_GATE/)
+    assert.match(await readFile(path.join(fixture.cutover, 'runtime.env'), 'utf8'), /FOLIO_RUNTIME_MODE=read-model/)
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
+})
+
+for (const scenario of [
+  { name: 'failure after fencing', failAt: 'folio-read-model-fenced', afterStart: false },
+  { name: 'readiness false', ready: 'false', afterStart: true },
+  { name: 'failure after maintenance release', failAt: 'maintenance-released', afterStart: true, afterOpen: true },
+]) test(`read-model controller retains maintenance and recovery evidence on ${scenario.name}`, async () => {
+  const fixture = await readModelControllerFixture()
+  try {
+    const result = runRemote(fixture, scenario.failAt ?? '', { ...fixture.readModelEnv, TRADA_TEST_READ_MODEL_READY: scenario.ready ?? 'true' })
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /read-model recovery required/)
+    if (scenario.failAt) assert.match(result.stderr, new RegExp(`Injected deploy failure at ${scenario.failAt}`))
+    else assert.match(result.stderr, /publication\/consumer readiness did not pass/)
+    await assertReadModelRecovery(fixture, scenario)
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
+})
+
+test('read-model controller TERM after traffic opens reinstates maintenance without restarting old writer', async () => {
+  const fixture = await readModelControllerFixture()
+  let running
+  try {
+    running = runRemoteAsync(fixture, { ...fixture.readModelEnv, TRADA_TEST_READ_MODEL_BLOCK_AFTER_OPEN: '1' })
+    await waitForPath(path.join(fixture.state, 'read-model-traffic-open-blocked'), 30_000)
+    running.child.kill('SIGTERM')
+    const result = await Promise.race([
+      running.completion,
+      new Promise((_, reject) => { const timer = setTimeout(() => reject(new Error('Read-model TERM controller did not exit')), 15_000); timer.unref() }),
+    ])
+    assert.notEqual(result.code, 0)
+    assert.match(result.stderr, /SIGTERM|interrupted|termination/i)
+    assert.match(result.stderr, /read-model recovery required/)
+    await assertReadModelRecovery(fixture, { afterStart: true, afterOpen: true })
+  } finally {
+    if (running?.child && running.child.exitCode === null) running.child.kill('SIGKILL')
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})

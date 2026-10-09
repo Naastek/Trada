@@ -55,6 +55,119 @@ describe('Feishu approval imports', () => {
     await rm(runtimeDir, { force: true, recursive: true })
   })
 
+  async function coverageFixture(controlType?: string, selectedCount = 2) {
+    const folder = repository.createAssetFolder({ name: 'Coverage company' }, admin)
+    const stamps = await Promise.all(['Contract', 'Company'].map((name) => repository.createAsset({ buffer: pngBytes, originalName: `${name}.png`, mimeType: 'image/png', kind: 'stamp', name, folderId: folder.id }, admin)))
+    store.upsertIdentityLink({ connectionId: 'coverage', feishuUserId: 'coverage-user', authUserId: operator.authUserId }, admin)
+    const pdf = await PDFDocument.create()
+    pdf.addPage([595, 842])
+    const bytes = Buffer.from(await pdf.save())
+    const selected = stamps.slice(0, selectedCount)
+    const stampApprovalProof = controlType ? {
+      version: 1 as const, source: 'approval_definition' as const, widgetId: 'stamps', controlType,
+      selectedElectronicOptions: selected.map((stamp, index) => ({ optionId: `option-${index}`, assetId: stamp.assetId })),
+    } : undefined
+    const input = {
+      connectionId: 'coverage', approvalCode: 'approval', instanceCode: `coverage-${controlType ?? 'legacy'}-${selectedCount}`, applicantFeishuUserId: 'coverage-user',
+      companyName: folder.name, companyFolderId: folder.id, title: 'Coverage task', sealReason: 'Synthetic test',
+      allowedStampAssetIds: selected.map((stamp) => stamp.assetId), stampApprovalProof,
+      attachments: ['one.pdf', 'two.pdf'].map((originalName) => ({ buffer: bytes, originalName, mimeType: 'application/pdf' })),
+      pdfConverter: async (buffer: Buffer) => buffer, previewPdfRenderer: async (buffer: Buffer) => buffer,
+    }
+    const result = await store.importApproval(input)
+    const layers = stamps.map((stamp, index) => ({ id: `stamp-${index}`, type: 'stamp' as const, pageIndex: 0, assetVersionId: stamp.id, xRatio: 0.2 + index * 0.2, yRatio: 0.2, widthRatio: 0.15, heightRatio: 0.15, rotation: 0 }))
+    return { ...result, stamps, layers }
+  }
+
+  it('requires every proven electronic stamp on each attachment before completion and archive, while allowing partial saves', async () => {
+    const { batch, cases, stamps, layers } = await coverageFixture('checkboxV2')
+    const first = setTestLayers(cases[0]!.id, [layers[0]!, { ...layers[0]!, id: 'same-stamp-again' }], operator)
+    const second = setTestLayers(cases[1]!.id, [layers[0]!], operator)
+    expect(() => repository.completeFeishuBatchItem(batch.id, first.id, first.layersRevision, operator)).toThrow('盖齐')
+    expect(first.requiredStampAssetIds).toEqual(stamps.map((stamp) => stamp.assetId))
+    const app = await createTestApp(repository, { authOverride: operator, allowManualCases: false })
+    await request(app).put(`/api/feishu/batches/${batch.id}/items/${first.id}/completion`).send({ expectedLayersRevision: first.layersRevision }).expect(409)
+    const db = new DatabaseSync(join(runtimeDir, 'seal.sqlite'))
+    try {
+      db.prepare("update seal_feishu_batch_items set completion_status = 'completed', completed_layers_revision = (select layers_revision from seal_cases where id = case_id) where batch_id = ?").run(batch.id)
+      await request(app).post(`/api/feishu/batches/${batch.id}/finalize`).expect(409)
+      expect(repository.getFeishuBatchWorkbench(batch.id, operator).canFinalize).toBe(false)
+      expect(repository.getCase(first.id)?.feishuCompletionStatus).toBe('pending')
+      const firstComplete = setTestLayers(first.id, layers, operator)
+      repository.completeFeishuBatchItem(batch.id, first.id, firstComplete.layersRevision, operator)
+      expect(() => repository.completeFeishuBatchItem(batch.id, second.id, second.layersRevision, operator)).toThrow('盖齐')
+      const secondComplete = setTestLayers(second.id, layers, operator)
+      expect(repository.completeFeishuBatchItem(batch.id, second.id, secondComplete.layersRevision, operator).allCompleted).toBe(true)
+      const claimed = repository.claimFeishuBatchForFinalization(batch.id, operator)
+      db.prepare('update seal_cases set layers_json = ? where id = ?').run(JSON.stringify([firstComplete.layers[0]]), first.id)
+      expect(() => repository.finalizeFeishuBatch(batch.id, claimed.attemptId, [], operator)).toThrow('盖齐')
+      repository.releaseFeishuBatchFinalization(batch.id, claimed.attemptId)
+    } finally {
+      db.close()
+    }
+  })
+
+  it('blocks unproven legacy multiple allowances without inventing required stamps', async () => {
+    const { batch, cases, layers } = await coverageFixture()
+    const saved = setTestLayers(cases[0]!.id, [layers[0]!], operator)
+    expect(() => repository.completeFeishuBatchItem(batch.id, saved.id, saved.layersRevision, operator)).toThrow('核验')
+    expect(saved.stampRequirementStatus).toBe('needs_review')
+    expect(saved.requiredStampAssetIds).toEqual([])
+  })
+
+  it.each(['checkboxV2', 'radioV2', undefined])('keeps a single selected electronic stamp compatible for %s', async (type) => {
+    const { batch, cases, layers } = await coverageFixture(type, 1)
+    const saved = setTestLayers(cases[0]!.id, [layers[0]!], operator)
+    expect(repository.completeFeishuBatchItem(batch.id, saved.id, saved.layersRevision, operator).completedCount).toBe(1)
+    expect(saved.requiredStampAssetIds).toEqual([])
+  })
+
+  it('validates historical task allowlists, rejects revived old versions and rechecks completion and archive publication', async () => {
+    const folder = repository.createAssetFolder({ name: 'Strict stamp company' }, admin)
+    const stamp = await repository.createAsset({ buffer: pngBytes, originalName: 'contract.png', mimeType: 'image/png', kind: 'stamp', name: 'Contract', folderId: folder.id }, admin)
+    const other = await repository.createAsset({ buffer: pngBytes, originalName: 'company.png', mimeType: 'image/png', kind: 'stamp', name: 'Company', folderId: folder.id }, admin)
+    store.upsertIdentityLink({ connectionId: 'strict', feishuUserId: 'u-strict', authUserId: operator.authUserId }, admin)
+    const pdf = await PDFDocument.create()
+    pdf.addPage([595, 842])
+    const bytes = Buffer.from(await pdf.save())
+    const input = {
+      connectionId: 'strict', approvalCode: 'approval', instanceCode: 'strict-task', applicantFeishuUserId: 'u-strict',
+      companyName: 'Strict stamp company', companyFolderId: folder.id, title: 'Strict task', sealReason: 'Synthetic test',
+      allowedStampAssetIds: [stamp.assetId], attachments: [{ buffer: bytes, originalName: 'contract.pdf', mimeType: 'application/pdf' }],
+      pdfConverter: async (buffer: Buffer) => buffer, previewPdfRenderer: async (buffer: Buffer) => buffer,
+    }
+    const { cases: [record], batch } = await store.importApproval(input)
+    const layer = { id: 'stamp', type: 'stamp' as const, pageIndex: 0, assetVersionId: stamp.id, xRatio: 0.2, yRatio: 0.2, widthRatio: 0.2, heightRatio: 0.2, rotation: 0 }
+    const db = new DatabaseSync(join(runtimeDir, 'seal.sqlite'))
+    try {
+      // Historical server-generated allowlists are sufficient; no new metadata migration required.
+      const saved = setTestLayers(record!.id, [layer], operator)
+      expect(repository.completeFeishuBatchItem(batch.id, record!.id, saved.layersRevision, operator).allCompleted).toBe(true)
+      // A single approved stamp remains compatible with historical tasks.
+      const claimed = repository.claimFeishuBatchForFinalization(batch.id, operator)
+      repository.setAssetEnabled(stamp.id, false, admin)
+      expect(() => repository.finalizeFeishuBatch(batch.id, claimed.attemptId, [], operator)).toThrow('已停用')
+      repository.releaseFeishuBatchFinalization(batch.id, claimed.attemptId)
+      repository.setAssetEnabled(stamp.id, true, admin)
+      const next = await repository.replaceAssetImage(stamp.id, { buffer: pngBytes, originalName: 'revised.png', mimeType: 'image/png' }, admin)
+      // An administrator reviving a superseded row must not make a historical ID usable.
+      repository.setAssetEnabled(stamp.id, true, admin)
+      expect(() => setTestLayers(record!.id, [layer], operator)).toThrow('版本已失效')
+      expect(() => repository.completeFeishuBatchItem(batch.id, record!.id, saved.layersRevision, operator)).toThrow('版本已失效')
+      setTestLayers(record!.id, [{ ...layer, assetVersionId: next.id }], operator)
+      db.prepare("update seal_cases set allowed_stamp_asset_ids_json = '[]' where id = ?").run(record!.id)
+      expect(() => setTestLayers(record!.id, [], operator)).toThrow('无法核验该任务获批')
+      expect(() => repository.completeFeishuBatchItem(batch.id, record!.id, repository.getCase(record!.id)!.layersRevision, operator)).toThrow('无法核验该任务获批')
+      db.prepare('update seal_cases set allowed_stamp_asset_ids_json = ? where id = ?').run(JSON.stringify([stamp.assetId]), record!.id)
+      const anotherTask = await store.importApproval({ ...input, instanceCode: 'other-task', allowedStampAssetIds: [other.assetId] })
+      expect(() => setTestLayers(anotherTask.cases[0]!.id, [{ ...layer, assetVersionId: next.id }], operator)).toThrow('只能使用飞书审批流程指定')
+      const ownerApp = await createTestApp(repository, { authOverride: operator, allowManualCases: false })
+      await request(ownerApp).put(`/api/cases/${record!.id}/layers`).send({ layers: [{ ...layer, assetVersionId: other.id, assetId: stamp.assetId }], expectedLayersRevision: repository.getCase(record!.id)!.layersRevision }).expect(403)
+    } finally {
+      db.close()
+    }
+  })
+
   it('imports all attachments once into the bound user inbox and restricts stamps', async () => {
     const companyFolder = repository.createAssetFolder({ name: '甲公司' }, admin)
     const requestedStamp = await repository.createAsset({

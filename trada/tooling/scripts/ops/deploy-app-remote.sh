@@ -30,9 +30,9 @@ record_full_backend_baseline() {
 app_compose() {
   local app="$1" root="$2" image="$3"; shift 3
   if [[ "$app" == stoka ]]; then
-    sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" --env-file "$stoka_env_file" -f "$root/backend/apps/stoka/docker-compose.yml" "$@"
+    sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" --env-file "$stoka_env_file" -f "$root/backend/apps/stoka/docker-compose.yml" -f "$release_root/docs/ops/postgres-logging.override.yml" "$@"
   else
-    sudo env RICHER_APP_IMAGE="$image" docker compose -p "$richer_project" --env-file "$richer_env_file" -f "$root/backend/apps/richer/docker-compose.yml" "$@"
+    sudo env RICHER_APP_IMAGE="$image" docker compose -p "$richer_project" --env-file "$richer_env_file" -f "$root/backend/apps/richer/docker-compose.yml" -f "$release_root/docs/ops/postgres-logging.override.yml" "$@"
   fi
 }
 

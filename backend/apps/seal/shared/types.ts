@@ -105,6 +105,8 @@ export interface SealCaseRecord {
   feishuBatchHasSplitOwners?: boolean
   feishuCompletionStatus?: 'pending' | 'completed' | 'archived'
   allowedStampAssetIds: string[]
+  requiredStampAssetIds?: string[]
+  stampRequirementStatus?: 'verified' | 'legacy_single' | 'needs_review'
   layersRevision: number
 }
 
@@ -175,6 +177,14 @@ export interface FeishuStampOptionMapping {
   stampName?: string
 }
 
+export interface FeishuStampApprovalProof {
+  version: 1
+  source: 'approval_definition'
+  widgetId: string
+  controlType: string
+  selectedElectronicOptions: Array<{ optionId: string; assetId: string }>
+}
+
 export interface FeishuApprovalOptionControl {
   id: string
   name: string
@@ -211,6 +221,9 @@ export interface FeishuApprovalBatch {
 }
 
 export interface FeishuImportFailure {
+  canRetry: boolean
+  retryCount: number
+  status: 'queued' | 'processing' | 'complete' | 'failed' | 'terminal'
   id: string
   instanceCode: string
   applicantFeishuUserId: string

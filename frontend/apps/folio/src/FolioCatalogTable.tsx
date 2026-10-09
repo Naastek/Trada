@@ -1,5 +1,5 @@
 import type { KeyboardEvent, ReactNode } from 'react'
-import { Pencil } from 'lucide-react'
+import { Eye, Pencil } from 'lucide-react'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { TextAction } from '@trada/ui/controls'
 import { SearchField } from '@trada/ui/form'
@@ -32,6 +32,7 @@ export function FolioTruncatedText({ value }: { value: string }) {
 
 export function FolioCatalogTable({
   catalog,
+  canEdit = true,
   query,
   onQueryChange,
   statusScope,
@@ -45,6 +46,7 @@ export function FolioCatalogTable({
   renderCell,
 }: {
   catalog: Catalog
+  canEdit?: boolean
   query: string
   onQueryChange: (value: string) => void
   statusScope: FolioStatusScope
@@ -114,7 +116,7 @@ export function FolioCatalogTable({
                 ))}
                 <td>
                   <TableActions>
-                    <TextAction disabled={disabled} onClick={(event) => { event.stopPropagation(); onOpen(record) }} icon={<Pencil size={14} />}>编辑</TextAction>
+                    <TextAction disabled={disabled} onClick={(event) => { event.stopPropagation(); onOpen(record) }} icon={canEdit ? <Pencil size={14} /> : <Eye size={14} />}>{canEdit ? '编辑' : '查看'}</TextAction>
                   </TableActions>
                 </td>
               </tr>

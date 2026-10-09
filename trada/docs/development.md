@@ -6,7 +6,7 @@
 
 发生表述冲突时，按以下顺序判断：
 
-1. `AGENTS.md`：仓库硬约束、数据安全、权限边界、提交与部署授权。
+1. `AGENTS.md`：仓库硬约束、数据安全、权限边界、执行环境与交付终点；当前用户明确约定优先。
 2. 目标应用 README 与领域文档：应用行为和领域不变量。
 3. `trada/docs/ui/trada-ui-design-system.md`：所有当前和未来 Trada 前端的 UI 唯一规范。
 4. `trada/design-system/README.md`：`@trada/ui` 的包边界、公开入口和维护方式。
@@ -16,12 +16,12 @@
 
 ## 标准工作流
 
-1. **Grounding**：读取根 README、目标应用 README/package.json、相关领域文档、测试和当前实现；用 `git status --short` 保留用户已有改动。
+1. **Grounding**：先按 `AGENTS.md` 的环境与任务隔离规则固定工作树，再读取根 README、目标应用 README/package.json、相关领域文档、测试和当前实现；用 `git status --short` 保留用户已有改动。
 2. **Scope**：明确目标应用、共享层、数据边界、权限边界以及是否需要前端入口。不要因文件相似就上移共享模块。
 3. **Implement**：保持改动小而聚焦；复用现有目录、命名、错误处理和测试方式。共享 UI 变更先确认授权，并检查全部 runtime-enabled 前端。
 4. **Verify**：先跑聚焦测试，再按影响范围跑 lint、build、架构与边界门禁。环境限制与产品回归要分开记录。
 5. **Run locally**：按 `AGENTS.md` 的「本地可验收交付」启动受影响服务，在安全隔离的本地开发数据源中准备幂等示例数据，并实际检查本次改动的关键流程。
-6. **Deliver**：按 `AGENTS.md` 的「本地可验收交付」完成临时服务清理或明确保留，报告服务状态、复现命令及启动后的访问地址、示例数据/账号、准备与清理方式、验证证据和未覆盖风险。提交、push、部署是三个不同授权动作；commit 不会触发或授权生产部署。
+6. **Deliver**：按 `AGENTS.md` 的「本地可验收交付」完成临时服务清理或明确保留，报告服务状态、复现命令及启动后的访问地址、示例数据/账号、准备与清理方式、验证证据和未覆盖风险。按 `AGENTS.md` 的「Git / 提交约定」继续到用户指定且已授权的交付终点，逐阶段记录完成或阻塞。
 
 ## 变更范围与最小验证
 
@@ -67,6 +67,8 @@ Stoka 后端的内存数据库 fixture 会在当前测试 worker 内复用已完
 npm --workspace ./backend/apps/stoka run test:run -- tests/fixtures/testDb.test.ts tests/integration/schema.test.ts tests/integration/seed.test.ts
 ```
 
+备份测试除数据库隔离外，还必须显式注入任务专属的系统临时目录。关闭测试 HTTP 服务后再清理该目录；不得让内存数据库测试落到 App 默认 `backups/`。Stoka 当前 helper 与回归入口见 [后端 README](../../backend/apps/stoka/README.md)。既有历史测试备份的删除需要单独核实所有权，不由新 fixture 顺带清理。
+
 脚手架恢复回归仅对拥有不同临时仓库的两组故障矩阵启用有限并行：可用 CPU 和内存满足条件时最多两个，否则串行。每个故障点仍执行原有恢复与真实构建检查；首个失败停止新增任务并等待已启动任务清理，测试取消会终止整个子进程组。部署与备份操作不使用这一测试调度方式。
 
 仅修改验证工具或测试 fixture 时，验收对象是实际 CLI 计划、故障退出与隔离测试，不需要为未修改的业务 App 新建示例数据或启动服务。业务服务、数据库、上传目录与生产环境不属于这些测试的清理范围。
@@ -104,23 +106,13 @@ node trada/tooling/scripts/release/build-container-release.mjs --app stoka
 
 ## 提交、CI 与生产发布
 
-commit、push、部署彼此独立，commit 不会触发或授权生产部署。只有用户明确授权生产发布时，才可运行唯一正式入口：
-
-```bash
-npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)"
-```
-
-该 launcher 在读取私有部署环境或发起网络操作前，要求确认值与完整当前 `HEAD` 完全一致；它会归档确认提交、校验 launcher/controller 字节，并在传输前再次检查 `HEAD`。这既避免意外部署，也使实际发布版本可复现、可审计。既有的备份、锁、回滚、schema 预检和健康检查继续生效，不能用 commit 或 CI 成功替代。
-
-入口以 manifest 判定发布范围，再按变更风险选择验证，不能用小范围构建代替 schema、备份、权限或线上验证。10 个运行前端（PassAuth、FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、Buttercheck、Label）可按实际前端范围发布；9 个业务后端可与实际变化的前端组成 `app` 计划，PassAuth 后端不在该模式。共享 UI 会选择全部 10 个前端，同时保留实际变化的业务后端。每批只构建目标 workspace 与必要依赖；前端模式不读写业务数据库、不迁移、不重启服务或容器。按应用后端发布只对目标应用执行维护、备份、切换和独立健康/授权验证，开放流量后的失败保留新版本供核对，回滚不覆盖业务数据库。
-
-基线或叠加状态漂移、Nginx/配置/根依赖、共享运行时、PassAuth 后端、符号链接、schema 指纹、迁移/seed 或未知路径会得到 `blocked`，必须复核原因后显式选择 `--full` 或准备专门发布计划；规划器不会自动扩大。`--full` 只接受显式完整发布，`--app <business-app>` 只是范围上限。`--tools-only` 仅发布已验证的工具状态，不改业务数据库、静态资源或服务；工具与业务变更混合时，必须先以同一 SHA 显式完成工具发布，再运行业务发布。工具状态的 proof 与回滚接口仍在收敛，运行命令以正式入口的帮助和 [按范围发布](ops/scoped-release.md) 为准。Folio 没有范围豁免，和其它运行 App 使用同一判定与验证规则。Stoka 使用专用宿主机静态父目录的只读挂载；首次建立可信运行/静态基线或执行迁移仍须专门计划，不能由普通按应用发布替代。
+授权、前置阶段及继续条件统一见 [AGENTS](../../AGENTS.md#git--提交约定)。实际发布入口、工具前置、空间、版本证明和故障恢复统一见 [按范围发布](ops/scoped-release.md)。本地检查可按前述输入一致性条件复用，CI 成功不能替代生产备份、迁移门禁、线上版本与业务验收。
 
 `.github/workflows/verify.yml` 定义 PR 验证：它以最小权限，针对精确 PR base 执行 `verify:affected`，且从不部署。该定义必须推送到 GitHub 后才会运行；在 GitHub 配置对应分支保护之前，它不是强制合并门禁。
 
 ### 为什么先引入 GitHub Actions
 
-引入前的核心问题不是缺少另一个构建工具，而是验证顺序不可信：当 commit 会直接触发生产部署时，随后才运行的云端 CI 已经太晚，无法成为发布前门禁。本阶段先把 commit、push、验证和生产部署解耦，再复用仓库现有、按风险扩大范围的 `verify:affected`，把“操作者记得运行验证”改成 PR 上可追溯、可复现的检查。
+GitHub Actions 提供 PR 上可追溯、可复现的范围验证。当前约定的交付链在推送前完成本地验证、必要业务验收和已授权发布；推送后才运行的 CI 是额外回归证据，不能倒算为此前生产发布的前置门禁。工作流本身从不部署。
 
 这项改造能够：
 

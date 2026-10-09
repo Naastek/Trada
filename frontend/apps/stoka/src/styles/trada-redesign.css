@@ -1557,7 +1557,7 @@ textarea {
   font-weight: 700;
 }
 
-.full-matrix-dimension span,
+.full-matrix-dimension > span,
 .full-matrix-warehouse-inventory span {
   color: var(--color-text-secondary);
   font-size: 13px;

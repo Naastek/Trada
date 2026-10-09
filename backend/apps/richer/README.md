@@ -164,3 +164,7 @@ Production Docker consumers use `FOLIO_API_BASE_URL=http://host.docker.internal/
 ## List assembly
 
 Trade-deal lists retain all historical terms, cost order, frozen Folio references and actor visibility. Terms, legs, costs and contract closure inputs are grouped once per response; this does not change SQL, pagination, reporting scope or the public DTO. Deterministic row-work regression coverage is in `dealListPerformance.test.ts` and `contractClosureStatus.test.ts`; `postgresIntegration.test.ts` additionally covers ordered historical terms and owner-scoped HTTP lists against an explicitly named `richer_test` database.
+
+### Pending binding recovery
+
+A retry reuses the original source ID and must preserve the creator, common fields, field bindings, record links and local business settings. It may advance versions for exactly the same Folio IDs, after checking the current catalog and obtaining a new matching registration receipt. Missing/corrupt fingerprints, version rollback or changed fields/settings return 409; another creator returns 403. Activation compares the original pending fingerprint, so a late concurrent request cannot overwrite an already changed binding. An active replay returns the existing source rather than creating another identity.

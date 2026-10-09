@@ -492,7 +492,7 @@ describe('Seal workspace', () => {
     fireEvent.focus(await screen.findByRole('button', { name: '用印工具说明' }))
     expect(await screen.findByRole('tooltip')).toHaveTextContent('选择普通章或骑缝章后，可在文件中移动并调整大小、角度。')
     expect(screen.queryByRole('option', { name: '合同专用章' })).not.toBeInTheDocument()
-    expect(screen.getByText('审批指定的印章当前不可用，请联系管理员检查印章映射。')).toBeInTheDocument()
+    expect(screen.getByText('当前任务没有可用的审批印章，无法继续用印。请联系管理员检查公司与印章映射。')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /添加普通章/ })).not.toBeInTheDocument()
   })
 

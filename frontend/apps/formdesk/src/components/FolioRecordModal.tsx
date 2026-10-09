@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Button, TextAction } from '@trada/ui/controls'
 import { ChoiceSelectField } from '@trada/ui/choiceSelect'
 import { DisplayField, Field, FileInput, SelectField } from '@trada/ui/form'
-import { Modal, ModalActions } from '@trada/ui/surfaces'
+import { Modal, ModalActions, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState, PermissionGate, SuccessState } from '@trada/ui/states'
 import { requestErrorMessage, requestErrorStatus } from '../api/client'
 import {
@@ -235,6 +235,27 @@ export function FolioRecordModal({
   const [error, setError] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [saveNotice, setSaveNotice] = useState('')
+  const { confirm, confirmDialog } = useConfirmDialog()
+  const dirty = Boolean(record && JSON.stringify(draft) !== JSON.stringify(record.fields))
+
+  useEffect(() => {
+    if (!open || !dirty) return
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [open, dirty])
+
+  async function requestClose() {
+    if (saving || uploading) return
+    if (dirty && !(await confirm({
+      title: '放弃未保存修改',
+      message: '当前修改尚未保存。',
+      impact: ['放弃后，本次修改不会保留。'],
+      confirmLabel: '放弃修改',
+      cancelLabel: '继续编辑',
+    }))) return
+    onClose()
+  }
 
   useEffect(() => {
     if (!open) return
@@ -338,7 +359,8 @@ export function FolioRecordModal({
 
   const title = catalog && record ? `Folio · ${catalog.label}` : 'Folio 资料'
   return (
-    <Modal className="folio-record-modal" open={open} title={title} onClose={() => { if (!saving && !uploading) onClose() }}>
+    <>
+    <Modal className="folio-record-modal" open={open} title={title} onClose={() => void requestClose()}>
       {!sourceMapped ? <EmptyState message="完成资料同步后可在这里查看和编辑。" title="当前资料尚未映射到 Folio" /> : null}
       {loading ? <LoadingState message="正在加载 Folio 资料…" /> : null}
       {error ? <ErrorState message={error} /> : null}
@@ -360,9 +382,11 @@ export function FolioRecordModal({
         </>
       ) : null}
       <ModalActions align="end">
-        <Button disabled={saving || uploading} onClick={onClose}>关闭</Button>
+        <Button disabled={saving || uploading} onClick={() => void requestClose()}>关闭</Button>
         {catalog && record && canEdit ? <Button disabled={disabled} variant="primary" onClick={() => void save()}>{saving ? '正在保存…' : '保存'}</Button> : null}
       </ModalActions>
     </Modal>
+    {confirmDialog}
+    </>
   )
 }

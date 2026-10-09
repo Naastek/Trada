@@ -481,6 +481,12 @@ test('Platform and FormDesk reserve native confirmation for FormDesk beforeunloa
       if (path === formDeskAppPath && line.trim() === allowedBeforeUnloadAssignment) {
         continue
       }
+      if (path === 'frontend/apps/formdesk/src/components/FolioRecordModal.tsx' && line.trim() === "const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }") {
+        assert.ok(source.includes("window.addEventListener('beforeunload', warn)"))
+        assert.ok(source.includes("window.removeEventListener('beforeunload', warn)"))
+        assert.ok(source.includes('if (!open || !dirty) return'))
+        continue
+      }
       violations.push(`${path}:${index + 1} returnValue`)
     }
   }

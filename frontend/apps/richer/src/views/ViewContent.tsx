@@ -26,6 +26,7 @@ export function ViewContent({
   onBusinessMapDealSelectedChange,
   onOpen,
   onReload,
+  onMasterDataReload,
   pageActions,
   pageNotices,
 }: {
@@ -45,6 +46,7 @@ export function ViewContent({
   onBusinessMapDealSelectedChange: (selected: boolean) => void;
   onOpen: (selection: Selection) => void;
   onReload: () => void;
+  onMasterDataReload: () => Promise<void>;
   pageActions?: ReactNode;
   pageNotices?: ReactNode;
 }) {
@@ -52,7 +54,7 @@ export function ViewContent({
   if (view === "globalLedger") return <GlobalLedgerView boot={boot} tab={globalLedgerTab} contractViewMode={contractViewMode} onTabChange={onGlobalLedgerTabChange} onContractViewModeChange={onContractViewModeChange} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} onReload={onReload} actions={pageActions} notices={pageNotices} />;
   if (view === "analysis")
     return <ManagementCockpitView boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} />;
-  if (view === "masterData") return <MasterDataView boot={boot} section={masterDataSection} onSectionChange={onMasterDataSectionChange} onOpen={onOpen} actions={pageActions} notices={pageNotices} />;
+  if (view === "masterData") return <MasterDataView onReload={onMasterDataReload} boot={boot} section={masterDataSection} onSectionChange={onMasterDataSectionChange} onOpen={onOpen} actions={pageActions} notices={pageNotices} />;
   if (view === "settings") return <SettingsView boot={boot} onReload={onReload} />;
   return <AccessView boot={boot} />;
 }

@@ -158,3 +158,17 @@ describe('Seal inbox task presentation and cleanup', () => {
     }
   })
 })
+
+it.each(['subset', 'empty', 'missing-folder', 'disabled-latest'])('restricts the approved tools to this task and company: %s', async (scenario) => {
+  window.history.replaceState({}, '', '/?view=workbench&case=attachment-1')
+  const asset = (assetId: string, folderId = 'folder') => ({id:`v-${assetId}`,assetId,kind:'stamp' as const,name:assetId,folderId,ownerAuthUserId:'',imageHash:'test',widthPx:200,heightPx:200,defaultRotation:0,enabled:true,createdAt:'2026-10-01T00:00:00Z'})
+  const data=payload([{...base,feishuBatchId:undefined,companyFolderId:scenario==='missing-folder'?'': 'folder',allowedStampAssetIds:scenario==='empty'?[]:['本任务章','跨公司章'],summaryJson:{workingPaperVersion:'Trada Seal A4 working paper v1'}}])
+  data.assets=[asset('本任务章',scenario==='missing-folder'?'':'folder'),asset('另一任务章'),asset('跨公司章','other')]
+  if(scenario==='disabled-latest') data.assets.push({...asset('本任务章'),id:'v-new',createdAt:'2026-10-08T00:00:00Z',enabled:false})
+  vi.stubGlobal('fetch',vi.fn(async()=>json(data)));render(<App />)
+  await screen.findByRole('region',{name:'Seal 工作台'})
+  expect(screen.queryByRole('button',{name:'添加普通章 另一任务章'})).not.toBeInTheDocument()
+  expect(screen.queryByRole('button',{name:'添加普通章 跨公司章'})).not.toBeInTheDocument()
+  if(scenario==='subset') expect(await screen.findByRole('button',{name:'添加普通章 本任务章'})).toBeInTheDocument()
+  else {expect(screen.queryByRole('button',{name:'添加普通章 本任务章'})).not.toBeInTheDocument();expect(await screen.findByText('当前任务没有可用的审批印章，无法继续用印。请联系管理员检查公司与印章映射。')).toBeInTheDocument()}
+})

@@ -135,6 +135,8 @@ export const fetchFeishuMappingAccounts = () => requestJson<{ accounts: FeishuMa
 export const previewFeishuSubmission = (batchId: string, connectionId: string) => requestJson<FeishuPreview>(`/api/batches/${encodeURIComponent(batchId)}/feishu/preview${connectionQuery(connectionId)}`)
 export const submitFeishuApproval = (batchId: string, preview: Pick<FeishuPreview, 'connectionId' | 'batchUpdatedAt' | 'connectionRevision' | 'definitionFingerprint' | 'feishuUserId' | 'accountOptionId' | 'accountBindingKey' | 'pdfExportSettingsRevision' | 'exportDate'> & { reimbursementPurpose?: string; companyOptionId?: string; workflowValues?: Record<string, string>; connectSelections?: Record<string, string>; reviewedItemIds: string[] }) => requestJson<{ instanceCode: string; status: string; duplicate: boolean; localAuditPending: boolean }>(`/api/batches/${encodeURIComponent(batchId)}/feishu/submit`, { method: 'POST', body: JSON.stringify(preview) })
 
+export const reconcileFeishuSubmission = (batchId: string) => requestJson<{ status: 'unknown' | 'submitted'; duplicate: true; localAuditPending?: boolean; instanceCode?: string }>(`/api/batches/${encodeURIComponent(batchId)}/feishu/reconcile`, { method: 'POST' })
+
 export async function downloadCurrentRules() {
   const path = '/api/rules/export/current'
   const response = await fetch(apiUrl(path), { credentials: 'include', headers: { Accept: 'application/json' } })

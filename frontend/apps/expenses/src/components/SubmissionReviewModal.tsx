@@ -313,14 +313,20 @@ export function SubmissionReviewModal({
   const reviewTitle = isRevision ? '重新提交前核对发票' : '提交前核对发票'
   const submitLabel = isRevision ? '确认并重新提交原审批' : '确认并提交'
   const loadingSubmitLabel = isRevision ? '正在重新提交…' : '正在提交…'
+  const alternativeConnectionNames = connections.filter((connection) => connection.id !== connectionId).map((connection) => connection.name)
+  const companyWorkflowField = preview?.workflowFields?.find((field) => field.placement === 'topLevel' && ['所属公司', '公司名称'].includes(field.name))
+  const companyLabel = preview?.companyField?.name ?? companyWorkflowField?.name
+  const selectedCompany = preview?.companyField
+    ? preview.companyField.options.find((option) => option.value === companyOptionId)?.label
+    : companyWorkflowField?.options.find((option) => option.value === workflowValues[companyWorkflowField.selectionKey])?.label
   const previewMatchesConnection = Boolean(preview && connectionId && preview.connectionId === connectionId)
   if (open && preview && currentItem && !previewMatchesConnection) {
     const selectedConnectionName = connections.find((connection) => connection.id === connectionId)?.name ?? '所选飞书主体'
     return <Modal className="submission-review-modal" open title={reviewTitle} onClose={onClose}>
       <div className="submission-review">
-        <section className="submission-review__connection" aria-label="本次飞书主体">
-          {!isRevision && connections.length > 1 ? <SelectField disabled={mutationsDisabled} emptyLabel="请选择本次飞书主体" label="本次飞书主体" options={connections.map((connection) => ({ value: connection.id, label: connection.name }))} required sortOptions={false} value={connectionId} onChange={onConnectionChange} /> : null}
-          <small role="status">{isRevision ? '沿原审批重新提交，飞书主体和审批流程保持不变。' : `当前选择：${selectedConnectionName}。正在读取对应审批流程。`}</small>
+        <section className="submission-review__connection" aria-label="本次审批连接">
+          {!isRevision && connections.length > 1 ? <SelectField disabled={mutationsDisabled} emptyLabel="请选择审批连接" label="审批连接" options={connections.map((connection) => ({ value: connection.id, label: connection.name }))} required sortOptions={false} value={connectionId} onChange={onConnectionChange} /> : null}
+          <small role="status">{isRevision ? '沿原审批重新提交，审批连接和审批流程保持不变。' : `当前选择：${selectedConnectionName}。正在读取对应审批流程。`}</small>
         </section>
         {error
           ? <ErrorState message={error} action={<Button onClick={onClearError}>关闭提示</Button>} />
@@ -331,10 +337,11 @@ export function SubmissionReviewModal({
 
   return <Modal className="submission-review-modal" open={open && Boolean(preview)} title={reviewTitle} onClose={onClose}>
     {preview && currentItem ? <div className="submission-review">
-      <section className="submission-review__connection" aria-label="本次飞书主体">
-        {!isRevision && connections.length > 1 ? <SelectField disabled={mutationsDisabled} emptyLabel="请选择本次飞书主体" label="本次飞书主体" options={connections.map((connection) => ({ value: connection.id, label: connection.name }))} required sortOptions={false} value={connectionId} onChange={onConnectionChange} /> : null}
-        {loadingConnection ? <small role="status">正在加载所选飞书主体…</small> : <div className="submission-review__connection-summary"><span>飞书主体：{preview.connectionName}</span><span>申请人：{preview.feishuUserName || '飞书账号名称未配置'}</span>{isRevision ? <span>重新提交原审批{revision?.serialNumber ? ` · 编号 ${revision.serialNumber}` : ''}</span> : null}</div>}
-        {isRevision ? <div className="submission-review__revision-note" role="status"><small>沿原审批重新提交，飞书主体和审批流程保持不变。</small>{revision?.returnReason ? <small>退回意见：{revision.returnReason}</small> : null}</div> : null}
+      <section className="submission-review__connection" aria-label="本次审批连接">
+        {!isRevision && connections.length > 1 ? <SelectField disabled={mutationsDisabled} emptyLabel="请选择审批连接" label="审批连接" options={connections.map((connection) => ({ value: connection.id, label: connection.name }))} required sortOptions={false} value={connectionId} onChange={onConnectionChange} /> : null}
+        {!isRevision && alternativeConnectionNames.length ? <small>{`可切换至：${alternativeConnectionNames.join('、')}。切换后需重新填写审批信息并核对发票。`}</small> : null}
+        {loadingConnection ? <small role="status">正在加载所选飞书主体…</small> : <div className="submission-review__connection-summary"><span>审批连接：{preview.connectionName}</span>{companyLabel ? <span>{companyLabel}：{selectedCompany || '待选择'}</span> : null}<span>申请人：{preview.feishuUserName || '飞书账号名称未配置'}</span>{isRevision ? <span>重新提交原审批{revision?.serialNumber ? ` · 编号 ${revision.serialNumber}` : ''}</span> : null}</div>}
+        {isRevision ? <div className="submission-review__revision-note" role="status"><small>沿原审批重新提交，审批连接和审批流程保持不变。</small>{revision?.returnReason ? <small>退回意见：{revision.returnReason}</small> : null}</div> : null}
       </section>
       <section aria-label="预览与提交操作" className="submission-review__preview-controls">
         <header className="submission-review__toolbar">
@@ -352,7 +359,7 @@ export function SubmissionReviewModal({
           <div className="submission-review__invoice-dots" aria-label="发票复核进度">{orderedItems.map((item, index) => <button aria-label={`查看第 ${index + 1} 张发票：${item.original_filename}`} className={index === currentIndex ? 'is-current' : reviewedIds.has(item.id) ? 'is-reviewed' : ''} key={item.id} type="button" onClick={() => { if (!dirty) setCurrentIndex(index); else setLocalError('请先保存或撤销当前字段修改，再切换发票。') }}>{reviewedIds.has(item.id) ? <Check aria-hidden="true" size={12} /> : index + 1}</button>)}</div>
           <div>
             <Button disabled={dirty || mutationsDisabled || previewStatus !== 'ready' || currentTaxMissing || reviewedIds.has(currentItem.id)} icon={<Check size={14} />} onClick={confirmCurrent}>{reviewedIds.has(currentItem.id) ? '本张已核对' : currentTaxMissing ? '请先补充税额' : previewStatus === 'loading' ? '正在加载票面…' : previewStatus === 'error' ? '票面预览失败' : currentIndex === orderedItems.length - 1 ? '确认本张无误' : '确认本张并查看下一张'}</Button>
-            <Button disabled={!allReviewed || requiredCompanyMissing || requiredWorkflowMissing || requiredConnectMissing || submitting || dirty || saving || Boolean(error) || loadingConnection || !connectionId} variant="primary" onClick={() => onSubmit([...reviewedIds])}>{submitting ? loadingSubmitLabel : loadingConnection ? '正在切换飞书主体…' : allReviewed ? submitLabel : `请先核对全部 ${orderedItems.length} 张发票`}</Button>
+            <Button disabled={!allReviewed || receiptAccountMissing || requiredCompanyMissing || requiredWorkflowMissing || requiredConnectMissing || submitting || dirty || saving || Boolean(error) || loadingConnection || !connectionId} variant="primary" onClick={() => onSubmit([...reviewedIds])}>{submitting ? loadingSubmitLabel : loadingConnection ? '正在切换飞书主体…' : allReviewed ? submitLabel : `请先核对全部 ${orderedItems.length} 张发票`}</Button>
           </div>
         </div>
       </section>

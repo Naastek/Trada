@@ -27,7 +27,7 @@ async function listTypeScriptFiles(directoryUrl: URL): Promise<string[]> {
 }
 
 describe('seed data', () => {
-  it('creates warehouse-first master data, split templates and admin user without DC tables', async () => {
+  it('creates warehouse-first master data and admin user without retired split templates or DC tables', async () => {
     const pool = await createTestPool()
 
     const products = await pool.query(
@@ -40,13 +40,7 @@ describe('seed data', () => {
     const warehouses = await pool.query(
       'select warehouse_code, warehouse_name, port_name, warehouse_type from warehouses order by warehouse_code',
     )
-    const templates = await pool.query(
-      `select tpl.customer_id, tpl.template_name, sum(line.split_ratio_pct)::numeric as ratio_sum
-       from customer_plan_split_templates tpl
-       join customer_plan_split_template_lines line on line.template_id = tpl.id
-       group by tpl.customer_id, tpl.template_name
-       order by tpl.customer_id`,
-    )
+    const templates = await pool.query('select id from customer_plan_split_templates')
     const legacyTables = await pool.query(
       `select table_name
        from information_schema.tables
@@ -99,16 +93,7 @@ describe('seed data', () => {
     expect(warehouses.rows.map((row) => row.warehouse_name)).toContain('广州黄埔/深圳蛇口仓')
     expect(warehouses.rows.map((row) => row.port_name)).not.toContain('深圳蛇口')
     expect(new Set(warehouses.rows.map((row) => row.warehouse_type))).toEqual(new Set(['星双耀港口大仓']))
-    expect(
-      templates.rows.map((row) => ({
-        customer_id: row.customer_id,
-        template_name: row.template_name,
-        ratio_sum: Number(Number(row.ratio_sum).toFixed(2)),
-      })),
-    ).toEqual([
-      { customer_id: 'CUST-001', template_name: '默认模板', ratio_sum: 100 },
-      { customer_id: 'CUST-002', template_name: '正新默认模板', ratio_sum: 100 },
-    ])
+    expect(templates.rows).toEqual([])
     expect(legacyTables.rows).toEqual([])
     expect(parameterLabels.rows).toEqual([{ key: 'demand_consumption_lookback_days', label: '消耗速率回看天数', value_json: 30 }])
     expect(users.rows[0].count).toBe(1)
@@ -173,7 +158,6 @@ describe('seed data', () => {
       "delete from seed_data_migrations where migration_name = 'initial_operator_managed_master_data_2026_09_02'",
     )
     await pool.query("delete from product_customer_bindings where id = 'PCB-SKU-002-CUST-002'")
-    await pool.query("delete from customer_plan_split_templates where customer_id = 'CUST-002'")
     await pool.query("delete from products where id = 'SKU-002'")
     await pool.query("delete from customers where id = 'CUST-002'")
     await pool.query("delete from warehouses where id = 'WH-009'")
@@ -296,19 +280,44 @@ describe('seed data', () => {
     expect(retired.rows).toEqual([])
   })
 
-  it('does not recreate deleted seeded bindings or split templates when seed runs again', async () => {
+  it('does not recreate deleted seeded bindings when seed runs again', async () => {
     const pool = await createTestPool()
 
     await pool.query("delete from product_customer_bindings where id = 'PCB-SKU-001-CUST-001'")
-    await pool.query("delete from customer_plan_split_templates where id = 'SPLIT-TPL-CUST-001-DEFAULT'")
-
     await seedDatabase(pool)
 
     const binding = await pool.query("select 1 from product_customer_bindings where id = 'PCB-SKU-001-CUST-001'")
-    const template = await pool.query("select 1 from customer_plan_split_templates where id = 'SPLIT-TPL-CUST-001-DEFAULT'")
 
     expect(binding.rowCount).toBe(0)
-    expect(template.rowCount).toBe(0)
+  })
+
+  it('preserves historical split templates without recreating retired defaults', async () => {
+    const pool = await createTestPool()
+    await pool.query(
+      `insert into customer_plan_split_templates (id, customer_id, template_name, status)
+       values ('HISTORICAL-SPLIT-TEMPLATE', 'CUST-001', '历史分摊模板', 'inactive')`,
+    )
+    await pool.query(
+      `insert into seed_data_migrations (migration_name)
+       values ('initial_customer_plan_split_templates_warehouse_first_2026_05_07')`,
+    )
+
+    await seedDatabase(pool)
+
+    const templates = await pool.query(
+      `select id, customer_id, template_name, status
+       from customer_plan_split_templates
+       order by id`,
+    )
+    expect(templates.rows).toEqual([{
+      id: 'HISTORICAL-SPLIT-TEMPLATE',
+      customer_id: 'CUST-001',
+      template_name: '历史分摊模板',
+      status: 'inactive',
+    }])
+    expect(await pool.query(
+      "select migration_name from seed_data_migrations where migration_name = 'initial_customer_plan_split_templates_warehouse_first_2026_05_07'",
+    )).toMatchObject({ rows: [{ migration_name: 'initial_customer_plan_split_templates_warehouse_first_2026_05_07' }] })
   })
 
   it('does not overwrite existing compatible account passwords when seed runs again', async () => {

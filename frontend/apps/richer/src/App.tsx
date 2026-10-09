@@ -474,6 +474,7 @@ export default function App() {
     onBusinessMapDealSelectedChange={setBusinessMapDealSelected}
     onOpen={openWorkflow}
     onReload={load}
+    onMasterDataReload={async () => { setBoot(await richerApi.bootstrap()); }}
     pageActions={usesWorkspaceTabsPage ? pageActions : undefined}
     pageNotices={usesWorkspaceTabsPage ? viewNotices : undefined}
   />;

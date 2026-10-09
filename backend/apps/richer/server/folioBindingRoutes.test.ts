@@ -89,3 +89,87 @@ it('replays an active party binding for another authorized user without applying
 it.each(['http://example.invalid', 'http://host.docker.internal.example.invalid', 'http://user:pass@host.docker.internal'])('rejects untrusted cleartext Folio address %s', (baseUrl) => {
   expect(() => createFolioBindingRoutes({ baseUrl } as Parameters<typeof createFolioBindingRoutes>[0])).toThrow('FOLIO_API_BASE_URL')
 })
+
+it.each([
+  ['version only', 201],
+  ['lost receipt', 201],
+  ['changed field', 409],
+  ['changed configuration', 409],
+  ['another user', 403],
+  ['older version', 409],
+  ['missing fingerprint', 409],
+  ['invalid fingerprint', 409],
+  ['version changed during registration', 409],
+  ['concurrent activation', 409],
+] as const)('recovers pending registration safely: %s', async (scenario, expectedStatus) => {
+  const repository = new MemoryRicherBusinessRepository()
+  let binding: { source_id: string; status: string; created_by_auth_user_id: string; binding_fingerprint: string | null; record_versions: Record<string, number> } | undefined
+  const client = {
+    query: async (sql: string, args: unknown[] = []) => {
+      if (sql.startsWith('select source_id')) return { rows: binding ? [{ ...binding }] : [] }
+      if (sql.startsWith('insert into folio_source_bindings')) {
+        binding = { source_id: String(args[2]), status: 'pending', created_by_auth_user_id: actor.authUserId, binding_fingerprint: String(args[7]), record_versions: JSON.parse(String(args[5])) }
+      }
+      if (sql.startsWith('update folio_source_bindings')) {
+        if (!binding || binding.status !== 'pending' || binding.binding_fingerprint !== args[4]) return { rows: [] }
+        binding.status = 'active'; binding.record_versions = JSON.parse(String(args[2])); binding.binding_fingerprint = String(args[3])
+        return { rows: [{ source_id: binding.source_id }] }
+      }
+      return { rows: [] }
+    }, release: () => undefined,
+  } as unknown as PoolClient
+  const group = { id: 'retry-group', kind: 'groups', availability: 'available', version: 3, fields: { 集团名称: '隔离重试客户', 往来角色: ['客户'] } }
+  const mappings: Array<{ recordId: string; sourceTable: string; sourceRecordId: string }> = []
+  const registrationBodies: Array<{ sourceRecordId: string; recordVersions: Record<string, number> }> = []
+  let firstRegistration = true
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/catalog')) return new Response(JSON.stringify({ records: [group], mappings }))
+    const body = JSON.parse(String(init?.body)); registrationBodies.push(body)
+    if (firstRegistration) {
+      firstRegistration = false
+      if (scenario === 'lost receipt') mappings.push({ recordId: group.id, sourceTable: 'customer_groups', sourceRecordId: binding!.source_id })
+      throw new Error('synthetic connection loss')
+    }
+    if (scenario === 'version changed during registration') return new Response(JSON.stringify({ message: '共同资料已变化，请刷新后重试' }), { status: 409 })
+    if (scenario === 'concurrent activation') {
+      binding!.status = 'active'; binding!.record_versions = { [group.id]: 5 }
+      binding!.binding_fingerprint = JSON.stringify({ ...JSON.parse(binding!.binding_fingerprint!), recordVersions: binding!.record_versions })
+    }
+    return new Response(JSON.stringify({ registered: true, sourceSystem: 'richer', sourceTable: 'customer_groups', sourceRecordId: binding!.source_id }))
+  }))
+  let currentActor = actor
+  const app = express(); app.use(express.json())
+  app.use((req: RicherAuthenticatedRequest, _res, next) => { req.actor = currentActor; next() })
+  app.use('/api', createFolioBindingRoutes({ token: 'synthetic-only', baseUrl: 'http://127.0.0.1:1', pool: { connect: async () => client }, repositoryForTransaction: () => repository, auth: { platformAuthMode: 'required', verifyPlatformAccess: async () => ({ accountId: currentActor.authUserId, username: currentActor.username, moduleKey: 'folio', isPlatformAdmin: false }) } }))
+  app.use((error: { status?: number; message?: string }, _req: express.Request, res: express.Response, next: express.NextFunction) => { void next; res.status(error.status ?? 500).json({ message: error.message }) })
+  const body = { sourceTable: 'customer_groups', folioRecordId: group.id, configuration: {} as Record<string, unknown> }
+  await request(app).post('/api/folio-bindings').set('Cookie', 'passauth_session=qa').send(body).expect(503)
+  const originalId = binding!.source_id
+  const originalFingerprint = binding!.binding_fingerprint
+  group.version = scenario === 'older version' ? 2 : 4
+  if (scenario === 'changed field') group.fields.集团名称 = '变更后的共同字段'
+  if (scenario === 'changed configuration') body.configuration = { localSetting: 'changed' }
+  if (scenario === 'another user') currentActor = { ...actor, authUserId: 'other-account' }
+  if (scenario === 'missing fingerprint') binding!.binding_fingerprint = null
+  if (scenario === 'invalid fingerprint') binding!.binding_fingerprint = '{invalid'
+  const retry = await request(app).post('/api/folio-bindings').set('Cookie', 'passauth_session=qa').send(body)
+  expect(retry.status, JSON.stringify(retry.body)).toBe(expectedStatus)
+  expect(binding!.source_id).toBe(originalId)
+  expect(await repository.listCustomerGroups(actor)).toMatchObject([{ id: originalId, name: '隔离重试客户' }])
+  if (expectedStatus === 201) {
+    expect(binding!.status).toBe('active')
+    expect(binding!.record_versions).toEqual({ [group.id]: 4 })
+    expect(registrationBodies).toHaveLength(2)
+    expect(registrationBodies[1]).toMatchObject({ sourceRecordId: originalId, recordVersions: { [group.id]: 4 } })
+    await request(app).post('/api/folio-bindings').set('Cookie', 'passauth_session=qa').send(body).expect(200)
+    expect(registrationBodies).toHaveLength(2)
+  } else if (scenario === 'concurrent activation') {
+    expect(binding!.status).toBe('active')
+    expect(binding!.record_versions).toEqual({ [group.id]: 5 })
+  } else {
+    expect(binding!.status).toBe('pending')
+    expect(binding!.record_versions).toEqual({ [group.id]: 3 })
+    if (!scenario.includes('fingerprint')) expect(binding!.binding_fingerprint).toBe(originalFingerprint)
+    expect(registrationBodies).toHaveLength(scenario === 'version changed during registration' ? 2 : 1)
+  }
+})

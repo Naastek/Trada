@@ -3,6 +3,11 @@ name: ${RICHER_COMPOSE_PROJECT:-richer}
 services:
   postgres:
     image: postgres:16
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     environment:
       POSTGRES_DB: ${RICHER_DATABASE_NAME:-richer}
       POSTGRES_USER: ${RICHER_DATABASE_USER:-richer_app}

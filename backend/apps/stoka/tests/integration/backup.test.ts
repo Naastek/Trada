@@ -5,8 +5,8 @@ import { access, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from '
 import os from 'node:os'
 import path from 'node:path'
 import request from 'supertest'
-import { describe, expect, it, vi } from 'vitest'
-import { createApp } from '../../server/createApp'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createApp as createStokaApp } from '../../server/createApp'
 import {
   cleanupExpiredAutomaticBackups,
   createPostgresAutomaticBackupLock,
@@ -21,6 +21,36 @@ import { createListeningTestServer, createSeededTestApp } from '../fixtures/test
 import { createSnapshotCapableTestPool, createTestPool } from '../fixtures/testDb'
 import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import { createProduct, updateProduct } from '../../server/modules/masterData/masterDataService'
+
+type CreateAppOptions = Parameters<typeof createStokaApp>[0]
+
+let testBackupDirectory = ''
+
+beforeEach(async () => {
+  testBackupDirectory = await mkdtemp(path.join(os.tmpdir(), 'trada-stoka-backup-test-'))
+})
+
+async function cleanupBackupTestDirectory() {
+  const directory = testBackupDirectory
+  if (!directory) return
+  try {
+    await rm(directory, { force: true, recursive: true })
+    testBackupDirectory = ''
+  } catch (error) {
+    throw new Error(`Failed to remove Stoka backup test directory: ${directory}`, { cause: error })
+  }
+}
+
+afterEach(async () => {
+  await cleanupBackupTestDirectory()
+})
+
+function createApp(options: CreateAppOptions = {}) {
+  return createStokaApp({
+    ...options,
+    ...(options.backupDirectory ? {} : { backupDirectory: testBackupDirectory }),
+  })
+}
 
 async function createBackupFixtureProduct(pool: Queryable, input: Record<string, unknown>) {
   return createProduct(pool, 'USER-ADMIN', input)
@@ -765,6 +795,21 @@ describe('backup api', () => {
     'alerts',
     'warehouse_replenishment_requirements',
   ].sort()
+
+  it('keeps real backup artifacts in an isolated temporary directory and removes it during cleanup', async () => {
+    const pool = await createTestPool(true)
+    const agent = await loginAdmin(createApp({ pool, useMemorySession: true }))
+
+    const backup = await agent.post('/api/backups').send({}).expect(201)
+
+    expect(path.dirname(backup.body.row.filePath)).toBe(testBackupDirectory)
+    expect(backup.body.row.filePath).not.toContain(`${path.sep}backend${path.sep}apps${path.sep}stoka${path.sep}backups`)
+
+    const directory = testBackupDirectory
+    await cleanupBackupTestDirectory()
+
+    await expect(access(directory)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
 
   it('registers exactly one daily automatic backup job at app startup', async () => {
     const pool = await createTestPool(true)

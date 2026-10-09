@@ -1,6 +1,6 @@
 # 按范围发布与中断恢复
 
-本页定义 Trada 现有正式发布入口的自动分流。提交、push、生产部署各自需要授权；改变验证脚本或部署脚本不等于已上线。服务器地址、目录和凭据仍只从仓库外服务器信息目录读取。
+本页定义 Trada 现有正式发布入口的自动分流。交付终点与阶段授权统一见 [AGENTS](../../../AGENTS.md#git--提交约定)；改变验证脚本或部署脚本不等于已上线。服务器地址、目录和凭据仍只从仓库外服务器信息目录读取。
 
 ## 使用方式
 
@@ -19,13 +19,23 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)" -
 
 `--full` 只接受显式完整发布，`--app` 只限制范围，两者不能同时使用；不存在跳过门禁的参数。`--tools-only` 是独立的工具状态发布，不与 `--app` 或 `--full` 组合。源码、环境、依赖等输入未变且已通过的本轮验证可以复用；当前未实现跨环境的测试结果缓存。验证入口显示每条命令和总耗时，部署 controller 在阶段切换和退出时显示耗时。使用这些实测数据评估收益，不把 fixture 耗时当作生产发布速度。
 
+所有模式均执行[维护与备份覆盖门禁](backup-maintenance.md)：本地核对确认提交的 manifest/实现/覆盖声明，远端在模式分流前核对已安装维护工具。缺项或版本漂移会阻止发布，`--full` 和 `--tools-only` 均不豁免。新增持久化范围还必须有实际备份与恢复验收。
+
+## 发布前空间与任务归属
+
+先读取仓库外服务器信息目录，核对当前提交、已有发布进程、锁、pending journal 和实际线上组合。断连后的重试先走下文对应恢复检查，不在另一环境重复启动发布。候选工作树只纳入本次已完成、已验收的相关改动。
+
+在已授权的目标主机上，用 `df -h`、`df -i` 及针对已确认发布/备份目录的 `du -sh <目录>` 只读核对磁盘、inode 和占用；容器发布可用 `docker system df` 查看构建/镜像占用。估算必须同时容纳候选源码、依赖、构建产物、目标备份及旧版本回滚资料。当前 launcher/controller 未提供统一磁盘余量阈值门禁，不能把构建并发的内存预算当作磁盘预检。
+
+空间不足时停在切换前。只按 [备份维护与保留](backup-maintenance.md) 审查归属和保留策略；不自动删除业务备份、未终结 journal、其他项目或任务的资源，不执行全局 prune。成功发布的有界制品清理与业务备份保留是两套规则，失败证据按对应恢复章节处理。
+
 ## 模式选择
 
 | 条件 | 模式 |
 | --- | --- |
-| 10 个运行 App 中一个或多个 manifest 前端 sourceRoots 变化，可附带文档或测试；PassAuth、Folio、ButterCheck 与 Label 同样适用 | `frontend` |
-| 共享 UI 的 `trada/design-system/src/**` 源码变化，可同时包含业务前端或普通业务后端变化；排版 selector 与字体资源除外 | `frontend`，或含后端的 `app`（9 个前端 + 实际业务后端） |
-| 8 个业务 App 的普通后端源码变化，可附带实际前端变化；启动/结构 guard 与运行基线均通过 | `app` |
+| manifest 中一个或多个 `runtimeEnabled` App 的前端 sourceRoots 变化，可附带文档或测试 | `frontend` |
+| 共享 UI 的 `trada/design-system/src/**` 源码变化，可同时包含业务前端或普通业务后端变化；排版 selector 与字体资源除外 | `frontend`，或含后端的 `app`（manifest 中全部运行前端 + 实际业务后端） |
+| 当前按应用发布链路支持的业务 App 的普通后端源码变化，可附带实际前端变化；启动/结构 guard 与运行基线均通过 | `app` |
 | 仅发布工具或其受控 wrapper/测试变化 | `tooling`；必须显式 `--tools-only` |
 | 工具与业务源码混合 | `blocked`：先以同一 SHA 显式 `--tools-only`，再运行业务发布 |
 | selector 排版/字体、PassAuth 后端、共享运行时、Nginx/配置/根依赖、迁移/seed、schema guard、符号链接、未知路径、基线或叠加状态无法证明一致 | `blocked`：复核后显式 `--full` 或另行制定迁移/恢复计划 |
@@ -42,7 +52,7 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)" -
 
 ## 按应用前后端模式
 
-九个业务 App（FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、ButterCheck、Label）共用 `app` 模式，Folio、ButterCheck 与 Label 没有范围豁免。计划分别输出 `frontendApps` 与 `backendApps`：Expenses 后端活动类型匹配规则变化只更新 Expenses API；同一候选还改了它的页面才替换对应静态文件。多个业务 App 的变化可组成一批，所有候选构建通过后才开始切换。`--app expenses` 要求整批实际范围恰好为 Expenses；如果存在其他未发布改动、`blocked` 条件或首次基线尚未建立，则明确拒绝，不自动扩大授权范围。任何 App 的首次运行基线、数据库建立或迁移均须专门发布计划。生产 SQLite 使用 Node SQLite 在线备份、验证表身份与备份清单；失败回滚恢复代码和单元，不覆盖可能已有写入的数据库。ButterCheck 完全以内存处理文件，没有数据库、上传目录或持久业务文件，因此其备份清单不含数据制品；完整发布仍照常备份其它所有有状态 App。应用私有环境、来源映射和只读挂载仍须由对应 preflight 验证，缺失的显式挂载路径不能由 Docker 自动创建。
+`app` 模式仅处理当前发布工具链支持的业务 App 后端；前端和后端候选工作区、技术键与路径从 manifest 读取，维护门禁是额外准入条件。本轮已在本地补齐 Label 维护适配，并用 manifest 全部运行中业务 App 的回归检查覆盖；上线须先完成相应工具发布。PassAuth 后端同样不在 `app` 模式。计划分别输出 `frontendApps` 与 `backendApps`：Expenses 后端活动类型匹配规则变化只更新 Expenses API；同一候选还改了它的页面才替换对应静态文件。多个业务 App 的变化可组成一批，所有候选构建通过后才开始切换。`--app expenses` 要求整批实际范围恰好为 Expenses；如果存在其他未发布改动、`blocked` 条件或首次基线尚未建立，则明确拒绝，不自动扩大授权范围。任何 App 的首次运行基线、数据库建立或迁移均须专门发布计划。生产 SQLite 使用 Node SQLite 在线备份、验证表身份与备份清单；失败回滚恢复代码和单元，不覆盖可能已有写入的数据库。ButterCheck 完全以内存处理文件，没有数据库、上传目录或持久业务文件，因此其备份清单不含数据制品；完整发布仍照常备份其它所有有状态 App。应用私有环境、来源映射和只读挂载仍须由对应 preflight 验证，缺失的显式挂载路径不能由 Docker 自动创建。
 
 后端路径判定之外还比较目标旧版本与候选的启动/结构 AST 指纹，涵盖构造函数、建表、迁移、seed、动态 SQL、模块顶层执行及所解析的本地/namespace/re-export 依赖。同一文件里的普通业务函数、`repository` 或 `index` 可以独立变化，因此 Expenses `feishuIntegration.ts` 的活动类型修复可以走此路径。`db/`、`drizzle/`、迁移和 seed 路径直接输出 `blocked` 并要求迁移计划；新增或删除运行模块、导入或启动指纹无法证明不变时同样输出 `blocked`。它不是数据库兼容性的任意代码证明，不能用新增的动态加载或间接执行绕过迁移门禁。
 
@@ -175,6 +185,14 @@ Label 首次接入须使用单独审阅过的完整发布计划；没有既有�
 
 首次接入成功并记录 Label 后端/静态基线后，后续无 schema 或启动变化的 Label 修改可进入按范围发布。发布工具本身的变更仍按工具发布前置规则处理；不能把 `--full` 当作自动扩大范围。
 
+## 完整发布的 PostgreSQL 身份保护
+
+完整发布要求 Stoka、Richer 各已有唯一、运行且健康的 PostgreSQL 容器，使用具名数据卷，并在运行网络中具有 `postgres` 别名。停止或改名的同项目、同 service 容器也计入身份检查；存在重复容器或竞争数据卷消费者时，在进入维护前拒绝继续。首次数据库建立、数据库容器更换和日志轮转调整须使用单独计划，不由普通完整发布隐式完成。
+
+应用切换和回滚仅执行 `up -d --no-deps --no-build app`；旧应用容器仍存在且镜像符合快照时，优先启动该原容器。数据库的 ID、镜像、启动时间、具名卷、网络、别名及日志配置在切换前后和解除维护前必须一致。检测到漂移时保留维护门及恢复证据，不能通过删除旧容器或重新运行全项目 `compose up` 绕过检查。
+
+容器健康检查失败时，在替换失败容器之前，将固定错误码、启动阶段和运行身份写入 `.trada-deploy/diagnostics/<release-id>/<app>.startup.json`。目录权限 0700、文件 0600；不持久化原始日志、环境变量或业务 SQL。此目录独立于回滚快照，成功回滚后仍保留，后续清理必须单独评估诊断留存需要。
+
 ## 本地验收
 
 ```bash
@@ -183,6 +201,9 @@ npm run test:ops:app
 node --test trada/tooling/scripts/ops/stoka-retirement-release.test.mjs
 # 已有本地 node:24-slim、postgres:16 与可用 Docker 时，运行真实目标容器切换：
 TRADA_RUN_APP_CONTAINER_TEST=1 node --test trada/tooling/scripts/ops/app-release-containers.test.mjs
+# 本地已有实际 Richer 候选镜像及 postgres:16 时，验证真实 CMD 和完整发布恢复函数：
+TRADA_RUN_FULL_CONTAINER_TEST=1 TRADA_RICHER_TEST_IMAGE=sha256:<本地候选镜像完整ID> \
+  node --test trada/tooling/scripts/ops/full-release-containers.test.mjs
 # 已有本地 nginx:1.27-alpine 时，验证目标维护、其他路由可用和恢复：
 TRADA_RUN_APP_NGINX_TEST=1 node --test trada/tooling/scripts/ops/app-release-maintenance.test.mjs
 node --test --test-name-pattern='launcher|confirmation' trada/tooling/scripts/ops/deploy-production.test.mjs
@@ -194,4 +215,6 @@ TRADA_RUN_DOCKER_STOKA_STATIC_TEST=1 node --test docs/ops/stoka-static-bindmount
 
 fixture 在系统临时目录构造合成静态文件、版本清单和命令替身，执行真实 controller/planner/artifact helper；不连接服务器、不启动业务数据库。覆盖范围包括连续发布、路径/身份校验、失败和信号回滚、源码状态恢复与独立 launcher 检查。fixture 结束自动清理，不留示例账号或业务数据。Docker 验收使用任务独占容器和随机本机端口，验证 A→B→A 静态切换时容器 ID/PID 不变、只读挂载拒绝写入，结束后清理容器和样例。默认不启用 Docker 用例时明确 skip，显式启用后 Docker 或本地镜像不可用即失败，不自动拉取镜像。此发布工具改造不更改业务 API、页面或数据库规则；本地业务 App 无需另建示例数据，使用上述脚本和静态容器验收。自动化检查复用本轮输入未变的通过结果，改动后的工具和 Docker 拓扑须重新验证。
 
-按应用测试同样仅使用系统临时目录、合成 SQLite/备份与命令替身，执行真实 controller、范围/结构/版本 helper，覆盖后端-only、前后端整批、切换/状态提交失败、信号退出与恢复。不会连接生产或真实飞书，也不会创建业务示例账号；这证明本地编排行为，不等于已经生产部署。无受影响的业务本地服务，无需启动七应用或准备业务示例数据。
+按应用测试同样仅使用系统临时目录、合成 SQLite/备份与命令替身，执行真实 controller、范围/结构/版本 helper，覆盖后端-only、前后端整批、切换/状态提交失败、信号退出与恢复。不会连接生产或真实飞书，也不会创建业务示例账号；这证明本地编排行为，不等于已经生产部署。无受影响的业务本地服务，无需启动其他业务应用或准备业务示例数据。
+
+完整发布容器验收拒绝远程 Docker endpoint，只用本地缓存镜像、独占 internal 网络、合成强配置和新具名卷，不挂载宿主业务文件或开放主机端口。它实际执行 Richer 镜像的迁移与启动，检查健康、匿名门禁、重复启动、失败诊断，以及持有 PostgreSQL advisory lock 时的应用失败和原容器恢复；也验证重复数据库身份被拒绝。应使用与生产一致的 Compose 版本运行，并保留版本及镜像 ID。`TRADA_CONTAINER_PROOF_OUTPUT=<绝对路径>` 可保存运行证明；结束后自动删除任务拥有的容器、网络、数据卷和临时配置，不创建示例账号或保留访问地址。它覆盖真实 Richer CMD 与控制器恢复函数，完整主流程的故障编排仍由上述 fixture 测试覆盖。

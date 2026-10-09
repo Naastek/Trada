@@ -61,13 +61,21 @@ export function planExactSkuAllocation(input: {
   supplies: ExactSkuSupplyInput[]
   demands: ExactSkuDemandInput[]
 }) {
-  const suppliesByBucket = new Map<string, MutableSupply[]>()
+  const suppliesByBucket = new Map<string, { supplies: MutableSupply[]; cursor: number }>()
   for (const supply of input.supplies) {
     const key = bucketKey(supply.warehouseId, supply.productId)
-    suppliesByBucket.set(key, [
-      ...(suppliesByBucket.get(key) ?? []),
-      { ...supply, remainingQtyTon: roundQty(supply.qtyTon) },
-    ])
+    let bucket = suppliesByBucket.get(key)
+    if (!bucket) {
+      bucket = { supplies: [], cursor: 0 }
+      suppliesByBucket.set(key, bucket)
+    }
+    bucket.supplies.push({ ...supply, remainingQtyTon: roundQty(supply.qtyTon) })
+  }
+  for (const bucket of suppliesByBucket.values()) {
+    bucket.supplies.sort((left, right) => {
+      if (left.availableDate !== right.availableDate) return left.availableDate.localeCompare(right.availableDate)
+      return left.sourceId.localeCompare(right.sourceId)
+    })
   }
 
   const allocations: ExactSkuAllocationLine[] = []
@@ -83,31 +91,36 @@ export function planExactSkuAllocation(input: {
   for (const demand of demands) {
     let remainingQtyTon = roundQty(Math.max(demand.qtyTon, 0))
     let allocatedQtyTon = 0
-    const supplies = [...(suppliesByBucket.get(bucketKey(demand.warehouseId, demand.productId)) ?? [])]
-      .filter((supply) => supply.availableDate <= demand.demandDate && supply.remainingQtyTon > 0.000001)
-      .sort((left, right) => {
-        if (left.availableDate !== right.availableDate) return left.availableDate.localeCompare(right.availableDate)
-        return left.sourceId.localeCompare(right.sourceId)
-      })
-
-    for (const supply of supplies) {
-      if (remainingQtyTon <= 0.000001) break
-      const quantity = Math.min(remainingQtyTon, supply.remainingQtyTon)
-      if (quantity <= 0) continue
-      supply.remainingQtyTon = roundQty(supply.remainingQtyTon - quantity)
-      remainingQtyTon = roundQty(remainingQtyTon - quantity)
-      allocatedQtyTon = roundQty(allocatedQtyTon + quantity)
-      allocations.push({
-        demandId: demand.id,
-        customerId: demand.customerId,
-        warehouseId: demand.warehouseId,
-        requestedProductId: demand.productId,
-        productId: supply.productId,
-        sourceType: supply.sourceType,
-        sourceId: supply.sourceId,
-        availableDate: supply.availableDate,
-        allocatedQtyTon: roundQty(quantity),
-      })
+    const bucket = suppliesByBucket.get(bucketKey(demand.warehouseId, demand.productId))
+    if (bucket) {
+      const { supplies } = bucket
+      while (bucket.cursor < supplies.length && !(supplies[bucket.cursor].remainingQtyTon > 0.000001)) {
+        bucket.cursor++
+      }
+      for (let index = bucket.cursor; index < supplies.length; index++) {
+        const supply = supplies[index]
+        if (supply.availableDate > demand.demandDate || remainingQtyTon <= 0.000001) break
+        if (!(supply.remainingQtyTon > 0.000001)) continue
+        const quantity = Math.min(remainingQtyTon, supply.remainingQtyTon)
+        if (quantity <= 0) continue
+        supply.remainingQtyTon = roundQty(supply.remainingQtyTon - quantity)
+        remainingQtyTon = roundQty(remainingQtyTon - quantity)
+        allocatedQtyTon = roundQty(allocatedQtyTon + quantity)
+        allocations.push({
+          demandId: demand.id,
+          customerId: demand.customerId,
+          warehouseId: demand.warehouseId,
+          requestedProductId: demand.productId,
+          productId: supply.productId,
+          sourceType: supply.sourceType,
+          sourceId: supply.sourceId,
+          availableDate: supply.availableDate,
+          allocatedQtyTon: roundQty(quantity),
+        })
+      }
+      while (bucket.cursor < supplies.length && !(supplies[bucket.cursor].remainingQtyTon > 0.000001)) {
+        bucket.cursor++
+      }
     }
 
     const result: ExactSkuDemandResult = {

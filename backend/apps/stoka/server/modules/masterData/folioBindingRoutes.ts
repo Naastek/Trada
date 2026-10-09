@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { createId } from '../../shared/ids.js'
 import { HttpError } from '../../shared/errors.js'
 import { authenticatePassAuthModuleRequest } from '@trada/backend-kit/passauthRequest'
@@ -30,6 +31,24 @@ function sourceTable(value: unknown): SourceTable {
   if (!Object.hasOwn(sourceFields, table)) throw new HttpError(400, '资料类型无效')
   return table
 }
+// A retry may refresh evidence versions, never the pending source's fields,
+// identity links or local business settings. Folio revalidates these versions
+// and reads the existing source back before acknowledging registration.
+function canResumePendingBinding(savedFingerprint: string | null, fingerprint: string): boolean {
+  if (!savedFingerprint) return false
+  try {
+    const saved = object(JSON.parse(savedFingerprint), '待登记配置')
+    const current = object(JSON.parse(fingerprint), '待登记配置')
+    const previousVersions = object(saved.recordVersions, '资料版本')
+    const currentVersions = object(current.recordVersions, '资料版本')
+    const ids = Object.keys(previousVersions)
+    if (!ids.length || !isDeepStrictEqual(ids.sort(), Object.keys(currentVersions).sort())) return false
+    if (ids.some(id => !Number.isSafeInteger(previousVersions[id]) || Number(previousVersions[id]) < 1
+      || !Number.isSafeInteger(currentVersions[id]) || Number(currentVersions[id]) < Number(previousVersions[id]))) return false
+    return isDeepStrictEqual({ ...saved, recordVersions: currentVersions }, current)
+  } catch { return false }
+}
+
 function folioBaseUrl(value: string | undefined) {
   if (!value?.trim()) return null
   let url: URL
@@ -145,17 +164,17 @@ export function createFolioBindingRoutes(options: {
           // require the selecting user to reproduce earlier local settings.
           if (existing.rows[0].status === 'active') return existing.rows[0]
           if (existing.rows[0].created_by_auth_user_id && existing.rows[0].created_by_auth_user_id !== request.platformAuth!.accountId) throw new HttpError(403, '该 Folio 资料正由另一位用户配置')
-          if (existing.rows[0].binding_fingerprint && existing.rows[0].binding_fingerprint !== fingerprint) throw new HttpError(409, '该 Folio 资料已有不同的待登记配置，请重新核对')
+          if (!canResumePendingBinding(existing.rows[0].binding_fingerprint, fingerprint)) throw new HttpError(409, '该 Folio 资料已有不同的待登记配置，请重新核对')
           return existing.rows[0]
         }
         const source = await createSource(transaction, table, binding.fields as unknown as Record<string, string>, binding.configuration, request.currentUser!.id); const sourceId = String(source.id)
         await transaction.query(`insert into folio_source_bindings(id, source_table, source_id, folio_record_id, field_bindings, record_versions, created_by_auth_user_id, binding_fingerprint, status) values($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7,$8,'pending')`, [createId('FOLIO-BIND'), table, sourceId, binding.folioRecordId, JSON.stringify({ fields: binding.fieldBindings, recordLinks: binding.recordLinks ?? [] }), JSON.stringify(binding.recordVersions), request.platformAuth!.accountId, fingerprint])
-        return { source_id: sourceId, status: 'pending' }
+        return { source_id: sourceId, status: 'pending', binding_fingerprint: fingerprint }
       })
       if (created.status === 'active') { response.json({ sourceTable: table, sourceId: created.source_id, status: 'active', registration: { registered: true, replayed: true } }); return }
       const registration = object(await folioRequest(baseUrl, options.token, '/internal/consumers/stoka/bindings', { method: 'POST', body: JSON.stringify({ sourceTable: table, sourceRecordId: created.source_id, fields: binding.fields, fieldBindings: binding.fieldBindings, recordLinks: binding.recordLinks ?? [], recordVersions: binding.recordVersions }) }), 'Folio 绑定回执')
       if (registration.registered !== true || registration.sourceSystem !== 'stoka' || registration.sourceTable !== table || registration.sourceRecordId !== created.source_id) throw new HttpError(503, 'Folio 绑定回执无效，本地资料仍待登记')
-      const activated = await request.pool.query("update folio_source_bindings set status='active', updated_at=now() where source_table=$1 and source_id=$2 and status='pending' returning source_id", [table, created.source_id])
+      const activated = await request.pool.query("update folio_source_bindings set status='active', record_versions=$3::jsonb, binding_fingerprint=$4, updated_at=now() where source_table=$1 and source_id=$2 and status='pending' and binding_fingerprint=$5 returning source_id", [table, created.source_id, JSON.stringify(binding.recordVersions), fingerprint, created.binding_fingerprint])
       if (!activated.rows[0]) throw new HttpError(409, '本地待登记资料状态已变化，请重新核对')
       response.status(created.status === 'pending' ? 201 : 200).json({ sourceTable: table, sourceId: created.source_id, status: 'active', registration })
     } catch (error) { next(error) }

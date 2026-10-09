@@ -1,3 +1,5 @@
+import { fileURLToPath } from 'node:url'
+import { verifyReleaseCoverage } from './ops/verify-release-coverage.mjs'
 import { evaluateDependencyBoundaries } from './check-boundaries.mjs'
 import { evaluateAppManifestArtifacts } from '../../foundation/shared/scripts/generate-app-manifest.mjs'
 
@@ -30,5 +32,14 @@ if (!artifacts.ok) {
     console.log(`- ${displayPath}`)
   }
   console.log('\nRun npm run generate:app-manifest, then rerun npm run verify:architecture.')
+  process.exitCode = 1
+}
+
+// Disabled scaffold Apps remain unexposed; activation requires operational adapters.
+try {
+  await verifyReleaseCoverage(fileURLToPath(new URL('../../../', import.meta.url)))
+  console.log('Release maintenance/backup coverage: ok')
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error))
   process.exitCode = 1
 }

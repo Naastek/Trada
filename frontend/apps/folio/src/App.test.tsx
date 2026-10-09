@@ -590,3 +590,148 @@ describe('Folio activity navigation', () => {
     expect(within(screen.getByRole('navigation', { name: '资料类别' })).getByRole('button', { name: '修改记录' })).toHaveAttribute('aria-current', 'page')
   })
 })
+
+describe.each(['read-model-preview', 'read-model'] as const)('Folio %s mode', (masterDataMode) => {
+  function setup(failed = false) {
+    window.history.replaceState(null, '', '/trada/folio/?view=groups')
+    vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request) => {
+      const path = String(url)
+      if (path.includes('/bootstrap')) return json({ ...boot, masterDataMode })
+      if (path.endsWith('/read-model/run')) return failed ? json({ message: '采集失败' }, 503) : json(boot.sync)
+      if (path.includes('/contacts')) return json({ contacts: [], revisions: [] })
+      if (path.includes('/history')) return json({ changes: [], revisions: [] })
+      if (path.includes('/deletion-notices')) return json({ notices: [], canRestore: true })
+      if (path.includes('/tasks/counts')) return json({ counts: { pending: 0, unread: 0 } })
+      return json({})
+    }))
+  }
+  it('blocks create deep links and opens master records read-only while keeping contacts editable', async () => {
+    setup()
+    window.history.replaceState(null, '', '/trada/folio/?view=groups&action=create')
+    renderFolio()
+    await screen.findByText('共同资料仅供查看。')
+    expect(screen.queryByText(/预览/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新建往来集团' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '编辑' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '查看' }))
+    const dialog = await screen.findByRole('dialog', { name: '查看往来集团' })
+    expect(within(dialog).getByRole('textbox', { name: '集团名称' })).toBeDisabled()
+    expect(within(dialog).queryByRole('button', { name: '保存资料' })).not.toBeInTheDocument()
+    expect(dialog.querySelector('input[type=file]')).toBeDisabled()
+    fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }))
+    fireEvent.click(within(screen.getByRole('navigation', { name: '资料类别' })).getByRole('button', { name: '联系人' }))
+    expect(await screen.findByRole('button', { name: '新建联系人' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: '新建联系人' }))
+    expect(await screen.findByRole('button', { name: '保存资料' })).toBeEnabled()
+    expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method && init.method !== 'GET')).toBe(false)
+  })
+  it('refreshes through the read-only collection endpoint, never legacy sync', async () => {
+    setup()
+    renderFolio()
+    fireEvent.click(await screen.findByRole('button', { name: '刷新主档' }))
+    await screen.findByText('主档已刷新')
+    expect(vi.mocked(fetch).mock.calls.some(([url, init]) => String(url).endsWith('/read-model/run') && init?.method === 'POST')).toBe(true)
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/sync/run'))).toBe(false)
+  })
+  it('shows collection failures without reporting success', async () => {
+    setup(true)
+    renderFolio()
+    fireEvent.click(await screen.findByRole('button', { name: '刷新主档' }))
+    expect(await screen.findByText('主档刷新失败，请重试。')).toBeInTheDocument()
+    expect(screen.queryByText('主档已刷新')).not.toBeInTheDocument()
+  })
+  it('keeps task assignment available but removes master-data decisions and linked editor writes', async () => {
+    setup()
+    const baseFetch = vi.mocked(fetch).getMockImplementation()!
+    const task = { id: 'task-1', type: 'feishu_conflict', status: 'unassigned', kind: '飞书同步冲突', label: '集团冲突', recordId: record.id, recordKind: 'groups', assignee: null, version: 1, createdAt: '', updatedAt: '', resolvedAt: null, events: [], readAt: 'read', underlying: { fieldName: '集团名称', baselineValue: '旧名称', localValue: '本地名称', externalValue: '飞书名称' } }
+    vi.mocked(fetch).mockImplementation(async (url, init) => (/\/tasks(?:\?|$)/).test(String(url)) ? json({ tasks: [task], counts: { pending: 1, unread: 0 } }) : baseFetch(url, init))
+    window.history.replaceState(null, '', '/trada/folio/?view=tasks')
+    renderFolio()
+    fireEvent.click(await screen.findByRole('button', { name: /飞书同步冲突/ }))
+    expect(await screen.findByRole('button', { name: '分配处理人' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: '保留 Folio' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '采用飞书' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '查看关联资料' }))
+    const dialog = await screen.findByRole('dialog', { name: '查看往来集团' })
+    expect(within(dialog).queryByRole('button', { name: '保存资料' })).not.toBeInTheDocument()
+  })
+  it('removes legacy conflict choices and retries failed projection using the read-model endpoint', async () => {
+    setup()
+    const baseFetch = vi.mocked(fetch).getMockImplementation()!
+    const projection = { configured: true, running: false, lastRun: { id: 'p1', status: 'failed', error: '消费者暂不可用', createdAt: '', finishedAt: '' }, conflicts: [] }
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      const path = String(url)
+      if (path.endsWith('/bootstrap')) return json({ ...boot, masterDataMode, sync: { ...boot.sync, projection, conflicts: [{ id: 'c1', recordId: record.id, fieldName: '集团名称', localValue: '本地名称', externalValue: '飞书名称', version: 1 }] } })
+      if (path.endsWith('/projection/conflicts')) return json({ conflicts: [] })
+      if (path.endsWith('/projection')) return json(projection)
+      if (path.endsWith('/read-model/projection/retry')) return json({ message: '消费者暂不可用' }, 503)
+      return baseFetch(url, init)
+    })
+    renderFolio()
+    const retry = await screen.findByRole('button', { name: '重试应用同步' })
+    expect(screen.queryByRole('button', { name: '保留 Folio' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '采用飞书' })).not.toBeInTheDocument()
+    fireEvent.click(retry)
+    expect(await screen.findByText('应用同步重试失败，请重试。')).toBeInTheDocument()
+    expect(vi.mocked(fetch).mock.calls.some(([url, init]) => String(url).endsWith('/read-model/projection/retry') && init?.method === 'POST')).toBe(true)
+  })
+
+  it('keeps deletion notices readable without exposing restore even when the feed grants it', async () => {
+    setup()
+    const baseFetch = vi.mocked(fetch).getMockImplementation()!
+    const notice = { id: 'n1', recordId: record.id, kind: 'groups', code: 'GRP-001', label: '被删除的集团', action: 'deleted', actorName: null, occurredAt: null, detectedAt: '2026-10-04T00:00:00Z', readAt: 'read', affectedApps: [], impact: [], status: 'deleted', needsRestoreBinding: true, version: 1, error: null }
+    vi.mocked(fetch).mockImplementation(async (url, init) => String(url).includes('/deletion-notices') ? json({ notices: [notice], canRestore: true }) : baseFetch(url, init))
+    renderFolio()
+    fireEvent.click(await screen.findByRole('button', { name: /资料变更通知/ }))
+    expect(await screen.findByText(/GRP-001 · 被删除的集团/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /恢复|核对并绑定飞书记录/ })).not.toBeInTheDocument()
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/restore'))).toBe(false)
+  })
+
+})
+
+describe('Folio catalog navigation state', () => {
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/trada/folio/?view=groups&keep=qa#list')
+    vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(boot) : String(url).includes('/history') ? json({ revisions: [] }) : json({ counts: { pending: 0, unread: 0 }, notices: [], canRestore: false })))
+  })
+  it('persists search, status and sort across a remount while preserving unrelated URL context', async () => {
+    const first = renderFolio()
+    fireEvent.change(await screen.findByRole('searchbox', { name: '搜索往来集团' }), { target: { value: '华东' } })
+    fireEvent.click(screen.getByRole('combobox', { name: '筛选资料状态' }))
+    fireEvent.click(await screen.findByRole('option', { name: '使用中' }))
+    fireEvent.click(screen.getByRole('button', { name: '集团名称' }))
+    expect(new URLSearchParams(window.location.search).get('q')).toBe('华东')
+    first.unmount(); renderFolio()
+    await waitFor(() => expect(screen.getByRole('searchbox', { name: '搜索往来集团' })).toHaveValue('华东'))
+    expect(screen.getByRole('combobox', { name: '筛选资料状态' })).toHaveTextContent('使用中')
+    expect(screen.getByRole('columnheader', { name: /集团名称/ })).toHaveAttribute('aria-sort', 'ascending')
+    expect(window.location.search).toContain('keep=qa'); expect(window.location.hash).toBe('#list')
+  })
+  it('pushes detail once and restores filtered list and detail through browser Back and Forward', async () => {
+    renderFolio()
+    fireEvent.change(await screen.findByRole('searchbox', { name: '搜索往来集团' }), { target: { value: '华东' } })
+    const before = window.history.length
+    fireEvent.click(screen.getByText('华东集团'))
+    await screen.findByRole('dialog', { name: '编辑往来集团' })
+    expect(window.history.length).toBe(before + 1)
+    window.history.back()
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.getByRole('searchbox', { name: '搜索往来集团' })).toHaveValue('华东')
+    expect(window.location.pathname).toBe('/trada/folio/')
+    window.history.forward()
+    await screen.findByRole('dialog', { name: '编辑往来集团' })
+    expect(window.location.search).toContain('record=group-1')
+  })
+  it('normalizes invalid filters without adding history or deleting deep-link context', async () => {
+    window.history.replaceState(null, '', '/trada/folio/?view=groups&record=group-1&q=华东&status=invalid&sort=secret&order=sideways&keep=qa#list')
+    const before = window.history.length
+    renderFolio()
+    await screen.findByRole('dialog', { name: '编辑往来集团' })
+    expect(window.history.length).toBe(before)
+    const params = new URLSearchParams(window.location.search)
+    expect(params.has('status')).toBe(false); expect(params.has('sort')).toBe(false); expect(params.has('order')).toBe(false)
+    expect(params.get('record')).toBe('group-1'); expect(params.get('q')).toBe('华东'); expect(params.get('keep')).toBe('qa')
+  })
+})

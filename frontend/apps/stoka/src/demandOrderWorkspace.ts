@@ -1,6 +1,6 @@
-import type { ActualPickupRow, AppData, Product, User } from './types'
+import type { ActualPickupRow, AppData, User } from './types'
 import { hasStokaPermission } from './navigation'
-import { customerProducts, n } from './utils/format'
+import { n } from './utils/format'
 import { ALL_CUSTOMERS_VALUE, DEFAULT_CUSTOMERS_VALUE } from './demandOrderQuery'
 
 export function orderedWorkspaceCustomers<T extends { id: string }>(customers: T[], user?: Pick<User, 'defaultCustomerIds' | 'defaultCustomerId' | 'responsibleCustomerIds'>) {
@@ -96,26 +96,6 @@ export function formatPlanPeriod(planStartDate: string, planEndDate: string, cur
   }
   const month = start.getUTCMonth() + 1
   return start.getUTCFullYear() === currentYear ? `${month}月份` : `${start.getUTCFullYear()}年${month}月份`
-}
-
-export function bulkOrderProductOptions(
-  data: AppData,
-  orders: Array<Pick<ActualPickupRow, 'customerId'>>,
-) {
-  const customerIds = [...new Set(orders.map((order) => order.customerId))]
-  const firstCustomerId = customerIds[0]
-  if (!firstCustomerId) return { customerIds, products: [] as Product[] }
-  const sharedProductIds = new Set(customerProducts(data, firstCustomerId).map((product) => product.id))
-  for (const customerId of customerIds.slice(1)) {
-    const allowed = new Set(customerProducts(data, customerId).map((product) => product.id))
-    for (const productId of sharedProductIds) {
-      if (!allowed.has(productId)) sharedProductIds.delete(productId)
-    }
-  }
-  return {
-    customerIds,
-    products: customerProducts(data, firstCustomerId).filter((product) => sharedProductIds.has(product.id)),
-  }
 }
 
 export function addDays(date: string, days: number) {

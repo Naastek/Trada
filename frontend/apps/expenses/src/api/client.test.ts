@@ -3,6 +3,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.resetModules() })
 
 describe('Expenses API client', () => {
+  it('checks a receipt without sending another submission payload', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ status: 'unknown', duplicate: true }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { reconcileFeishuSubmission } = await import('./client')
+    await expect(reconcileFeishuSubmission('batch/1')).resolves.toEqual({ status: 'unknown', duplicate: true })
+    expect(fetchMock).toHaveBeenCalledWith('/trada/expenses/api/batches/batch%2F1/feishu/reconcile', expect.objectContaining({ method: 'POST', credentials: 'include' }))
+    expect(fetchMock.mock.calls[0]?.[1]).not.toHaveProperty('body')
+  })
+
   it('maps /api requests to the Trada Expenses API base', async () => {
     vi.stubEnv('VITE_API_BASE_PATH', '')
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }))

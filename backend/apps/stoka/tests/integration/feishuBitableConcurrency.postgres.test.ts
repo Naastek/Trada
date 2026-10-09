@@ -12,7 +12,9 @@ import {
   MOCK_BITABLE_APP_TOKEN,
   MOCK_FIELD_MAPPING,
   MOCK_ORDER_TABLE_ID,
+  MOCK_ORDER_RECORD_ID,
 } from '../../server/modules/feishuBitable/feishuBitableMockFixture'
+import { feishuBitableSourceKey } from '../../server/modules/feishuBitable/feishuBitableContract'
 import type { Queryable, TransactionCapable, TransactionClient } from '../../server/shared/types'
 import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 
@@ -159,15 +161,25 @@ describe.skipIf(!databaseUrl)('Feishu Bitable sync real PostgreSQL concurrency b
         mapping: MOCK_FIELD_MAPPING,
       }).expect(200)
 
-      const firstSync = first.post('/api/feishu-bitable/sync').send({ table: 'orders' }).expect(200).then(() => undefined)
+      const firstSync = first.post('/api/feishu-bitable/sync').send({ table: 'orders' }).expect(200).then(response => {
+        expect(response.body.summary.mappingIssues).toEqual([])
+        expect(response.body.summary.ordersUpserted).toBe(1)
+      })
       await waitForFirstIdentityRead(firstSync, race.firstReadReached)
-      const secondSync = second.post('/api/feishu-bitable/sync').send({ table: 'orders' }).expect(200).then(() => undefined)
+      const secondSync = second.post('/api/feishu-bitable/sync').send({ table: 'orders' }).expect(200).then(response => {
+        expect(response.body.summary.mappingIssues).toEqual([])
+        expect(response.body.summary.ordersUpserted).toBe(1)
+      })
       await Promise.all([firstSync, secondSync])
 
-      const synced = await pool.query<{ id: string }>(
-        "select id from actual_pickups where source = 'feishu_bitable' and status = 'posted'",
+      const synced = await pool.query<{ id: string; source: string; feishu_record_id: string }>(
+        "select id, source, feishu_record_id from actual_pickups where status = 'posted'",
       )
       expect(synced.rows).toHaveLength(1)
+      expect(synced.rows[0]).toMatchObject({
+        source: feishuBitableSourceKey(MOCK_BITABLE_APP_TOKEN, MOCK_ORDER_TABLE_ID, MOCK_FIELD_MAPPING.orders),
+        feishu_record_id: MOCK_ORDER_RECORD_ID,
+      })
     } finally {
       await close(server)
     }

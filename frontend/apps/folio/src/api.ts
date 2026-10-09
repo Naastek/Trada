@@ -15,7 +15,7 @@ export type MissingRecord = { record: FolioRecord; references: Array<{ id: strin
 export type SyncState = { deletionEvents?: { configured: boolean; encrypted: boolean; subscribed: boolean; checkedAt: string | null; error: string | null }; configured: boolean; running: boolean; lastRun: { status: string; finishedAt: string; error?: string | null } | null; counts: { pending?: number; synced?: number; conflict?: number; error?: number; missing?: number; uncertain?: number }; conflicts: SyncConflict[]; projection?: ProjectionStatus; uncertainRecords?: UncertainRecord[]; missingRecords?: MissingRecord[] }
 export type ProjectionConflict = { sourceSystem: 'formdesk' | 'stoka' | 'richer'; sourceTable: string; sourceRecordId: string; fieldName: string; expected: string | null; current: string | null; desired: string | null; reason: string; version: number; baselineVersion: number; recordId: string; recordKind: string; recordVersion: number; createdAt: string }
 export type ProjectionStatus = { configured: boolean; running: boolean; lastRun: { id: string; status: string; error: string | null; createdAt: string; finishedAt: string | null } | null; conflicts: ProjectionConflict[] }
-export type Bootstrap = { actor: Actor; catalogs: Catalog[]; records: FolioRecord[]; sync: SyncState }
+export type Bootstrap = { masterDataMode?: 'read-model' | 'read-model-preview'; actor: Actor; catalogs: Catalog[]; records: FolioRecord[]; sync: SyncState }
 export type RecordRevision = { recordId: string; code?: string | null; availability?: 'available' | 'archived'; version: number; fields: Record<string, unknown>; externalId: string | null; source: string; actorAuthUserId: string; createdAt: string }
 export type HistoryChange = {
   id: string
@@ -65,6 +65,8 @@ export const folioApi = {
   projection: () => request<ProjectionStatus>('/projection'),
   projectionConflicts: () => request<{ conflicts: ProjectionConflict[] }>('/projection/conflicts'),
   resolveProjectionConflict: (conflict: ProjectionConflict, choice: 'folio' | 'source') => request<{ result: { recordId: string; recordVersion: number; choice: 'folio' | 'source' } }>('/projection/conflicts/resolve', { method: 'POST', body: JSON.stringify({ sourceSystem: conflict.sourceSystem, sourceTable: conflict.sourceTable, sourceRecordId: conflict.sourceRecordId, fieldName: conflict.fieldName, version: conflict.version, baselineVersion: conflict.baselineVersion, recordVersion: conflict.recordVersion, choice }) }),
+  runReadModel: () => request<SyncState>('/read-model/run', { method: 'POST' }),
+  retryReadModelProjection: () => request<unknown>('/read-model/projection/retry', { method: 'POST' }),
   runSync: () => request<SyncState>('/sync/run', { method: 'POST' }),
   archiveMissing: (id: string, version: number) => request<{ record: FolioRecord; projection?: { status: string; errors: number; conflicts: number } }>(`/sync/missing/${encodeURIComponent(id)}/archive`, { method: 'POST', body: JSON.stringify({ version }) }),
   taskCounts: () => request<{ counts: { pending: number; unread: number } }>('/tasks/counts'),

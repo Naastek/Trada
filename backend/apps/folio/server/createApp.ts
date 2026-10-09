@@ -25,7 +25,9 @@ export interface FolioSyncService {
 export interface FolioProjectionService { run?(): Promise<unknown>; status(): ProjectionStatus; getManagedFields(sourceSystem: string, sourceTable: string, sourceRecordId: string): string[]; resolveConflict(input: ResolveProjectionConflictInput): Promise<ResolveProjectionConflictResult> }
 export interface FolioAccountDirectoryEntry { id: string; displayName: string; isPlatformAdmin?: boolean }
 export interface ChangeInboxRecovery { failures(): unknown; retry(eventId: string, actionIndex: number, actorAuthUserId: string): { retried: boolean } }
-export interface CreateAppOptions extends AuthOptions { changeInbox?: ChangeInboxRecovery; sync?: FolioSyncService; projection?: FolioProjectionService; consumerRouter?: express.Router; versionRouter?: express.Router; feishuEventRouter?: express.Router; labelToken?: string; taskAssignees?: () => Promise<FolioAccountDirectoryEntry[]>; actorDirectory?: () => Promise<FolioAccountDirectoryEntry[]> }
+
+export interface FolioReadModelService { mode?: 'isolated' | 'production'; getStatus(): unknown; run(): Promise<unknown>; retryProjection(): Promise<unknown> }
+export interface CreateAppOptions extends AuthOptions { maintenancePaused?: boolean; changeInbox?: ChangeInboxRecovery; readModel?: FolioReadModelService; sync?: FolioSyncService; projection?: FolioProjectionService; consumerRouter?: express.Router; versionRouter?: express.Router; feishuEventRouter?: express.Router; labelToken?: string; taskAssignees?: () => Promise<FolioAccountDirectoryEntry[]>; actorDirectory?: () => Promise<FolioAccountDirectoryEntry[]> }
 function version(value: unknown, label = '版本号') { if (!Number.isInteger(value) || Number(value) < 1) throw new HttpError(400, `${label}无效`); return Number(value) }
 function kind(value: string) { if (!isRecordKind(value)) throw new HttpError(404, '资料类别不存在'); return value }
 function editableKind(value: string) { if (!isActiveRecordKind(value)) throw new HttpError(404, '资料类别不存在'); return value }
@@ -35,8 +37,14 @@ function optionalNote(value: unknown) { if (value === undefined || value === nul
 function requireProjectionAdmin(request: AuthenticatedRequest) { const actor = requireEditor(request); if (!actor.isPlatformAdmin) throw new HttpError(403, '仅平台管理员可处理来源投影冲突'); return actor }
 
 export function createApp(repository: Repository, options: CreateAppOptions = {}) {
+  if (Boolean(repository.readModel) !== Boolean(options.readModel)) throw new Error('隔离读取资料库与 HTTP 模式必须一致')
+  if (options.readModel && (options.sync || options.feishuEventRouter || options.changeInbox)) throw new Error('只读预览禁止接入旧同步或飞书事件写入器')
   const app = express(); app.disable('x-powered-by')
-  app.get('/api/health', (_request, response) => response.json({ status: 'ok', app: appDefinition.key, runtimeEnabled: appDefinition.runtimeEnabled }))
+  app.get('/api/health', (_request, response) => response.json({ status: 'ok', app: appDefinition.key, runtimeEnabled: appDefinition.runtimeEnabled, ...(options.maintenancePaused ? { maintenancePaused: true } : {}) }))
+  if (options.maintenancePaused) app.use((request, response, next) => {
+    if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) { next(); return }
+    response.status(503).json({ message: '资料中心维护中，请稍后重试' })
+  })
   app.get('/internal/label/catalog', (request, response, next) => {
     try {
       const provided = request.get('x-folio-service-token')
@@ -53,9 +61,18 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   if (options.versionRouter) app.use('/internal/consumers', options.versionRouter)
   if (options.feishuEventRouter) app.use('/api/integrations/feishu/events', options.feishuEventRouter)
   app.use('/api', express.json({ limit: '256kb' }))
+  if (options.readModel) app.use('/api', async (request, _response, next) => {
+    if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) { next(); return }
+    const path = request.path.replace(/\/+$/, '')
+    const allowed = request.method === 'POST' && (path === '/read-model/run' || path === '/read-model/projection/retry' || path === '/contacts' || /^\/tasks\/[^/]+\/(assign|transfer|read)$/.test(path) || /^\/deletion-notices\/[^/]+\/read$/.test(path))
+      || request.method === 'PUT' && /^\/contacts\/[^/]+$/.test(path)
+    if (allowed) { next(); return }
+    try { await attachActor(request as AuthenticatedRequest, options); requireActor(request as AuthenticatedRequest); throw new HttpError(409, '共同资料为只读，请在来源中维护') } catch (error) { next(error) }
+  })
   app.use('/api', createDeletionNoticeRoutes({
     list: (authUserId, appKey) => repository.listDeletionNotices(authUserId, appKey),
     read: (id, authUserId, appKey) => repository.ackDeletionNotice(id, authUserId, appKey),
+    canRestore: !options.readModel,
     restore: options.sync?.restoreDeletion,
     bindRestore: options.sync?.resolveUncertainDeletionRestore,
   }, options))
@@ -86,7 +103,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   const taskFor = (request: AuthenticatedRequest, id: string) => { const viewed = viewTaskFor(request, id); if (!viewed.actor.canEdit) throw new HttpError(403, '当前账号仅可查看资料'); return viewed }
   const taskStatus = (value: unknown): FolioTaskStatus | undefined => { if (value === undefined) return undefined; if (value === 'unassigned' || value === 'pending' || value === 'resolved') return value; throw new HttpError(400, '事项状态无效') }
   const assignee = async (request: AuthenticatedRequest, id: string) => { const { actor, task } = viewTaskFor(request, id); if (!options.taskAssignees) throw new HttpError(503, '处理人目录尚未配置'); const accountId = requiredText(request.body?.assigneeAuthUserId, '处理人'); const candidates = await options.taskAssignees(); const selected = candidates.find((item) => item.id === accountId); if (!selected || task.type === 'projection_exception' && !selected.isPlatformAdmin) throw new HttpError(400, '处理人当前不具备处理权限'); return { actor, selected } }
-  app.get('/api/bootstrap', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); response.json({ actor: { authUserId: actor.authUserId, displayName: actor.displayName, isPlatformAdmin: actor.isPlatformAdmin, canEdit: actor.canEdit }, catalogs: CATALOGS, records: repository.listRecords(), sync: options.sync?.getStatus() ?? { configured: false, running: false, conflicts: [], counts: {} } }) })
+  app.get('/api/bootstrap', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); response.json({ ...(options.readModel ? { masterDataMode: options.readModel.mode === 'production' ? 'read-model' : 'read-model-preview' } : {}), actor: { authUserId: actor.authUserId, displayName: actor.displayName, isPlatformAdmin: actor.isPlatformAdmin, canEdit: actor.canEdit }, catalogs: CATALOGS, records: repository.listRecords(), sync: options.readModel?.getStatus() ?? options.sync?.getStatus() ?? { configured: false, running: false, conflicts: [], counts: {} } }) })
   app.get('/api/contacts', (request, response) => { requireActor(request as AuthenticatedRequest); response.json({ contacts: repository.listContacts() }) })
   app.get('/api/contacts/:id/revisions', (request, response, next) => { try { requireActor(request as AuthenticatedRequest); response.json({ revisions: repository.listContactRevisions(String(request.params.id)) }) } catch (error) { next(error) } })
   app.post('/api/contacts', (request, response, next) => { try { const actor = requireEditor(request as AuthenticatedRequest); const input = request.body ?? {}; const contact = repository.createContact({ entityId: input.entityId, name: input.name, phone: input.phone, status: input.status ?? '使用中', actorAuthUserId: actor.authUserId, actorDisplayName: actor.displayName }); response.status(201).json({ contact }) } catch (error) { next(error) } })
@@ -122,7 +139,10 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       response.json(inbox.retry(String(request.params.eventId), actionIndex, actor.authUserId))
     } catch (error) { next(error) }
   })
-  app.get('/api/sync', (request, response) => { requireActor(request as AuthenticatedRequest); response.json(options.sync?.getStatus() ?? { configured: false, running: false, conflicts: repository.listSyncConflicts(), counts: {} }) })
+
+  app.get('/api/sync', (request, response) => { requireActor(request as AuthenticatedRequest); response.json(options.readModel?.getStatus() ?? options.sync?.getStatus() ?? { configured: false, running: false, conflicts: repository.listSyncConflicts(), counts: {} }) })
+  app.post('/api/read-model/run', async (request, response, next) => { try { requireEditor(request as AuthenticatedRequest); if (!options.readModel) throw new HttpError(503, '只读采集尚未启用'); response.json(await options.readModel.run()) } catch (error) { next(error) } })
+  app.post('/api/read-model/projection/retry', async (request, response, next) => { try { requireProjectionAdmin(request as AuthenticatedRequest); if (!options.readModel) throw new HttpError(503, '只读采集尚未启用'); response.json(await options.readModel.retryProjection()) } catch (error) { next(error) } })
   app.get('/api/projection', (request, response, next) => { try { requireProjectionAdmin(request as AuthenticatedRequest); if (!options.projection) throw new HttpError(503, '来源投影尚未配置'); response.json(options.projection.status()) } catch (error) { next(error) } })
   app.get('/api/projection/conflicts', (request, response, next) => { try { requireProjectionAdmin(request as AuthenticatedRequest); if (!options.projection) throw new HttpError(503, '来源投影尚未配置'); response.json({ conflicts: options.projection.status().conflicts }) } catch (error) { next(error) } })
   app.post('/api/projection/conflicts/resolve', async (request, response, next) => { try { const actor = requireProjectionAdmin(request as AuthenticatedRequest); if (!options.projection) throw new HttpError(503, '来源投影尚未配置'); const payload = request.body ?? {}; const choice = payload.choice; if (choice !== 'folio' && choice !== 'source') throw new HttpError(400, '处理方式必须为保留 Folio 或采用来源'); const sourceSystem = requiredText(payload.sourceSystem, '来源应用') as ResolveProjectionConflictInput['sourceSystem']; const sourceTable = requiredText(payload.sourceTable, '来源表'); const sourceRecordId = requiredText(payload.sourceRecordId, '来源记录'); const fieldName = requiredText(payload.fieldName, '来源字段'); const result = await options.projection.resolveConflict({ sourceSystem, sourceTable, sourceRecordId, fieldName, version: version(payload.version, '冲突版本'), baselineVersion: version(payload.baselineVersion, '基线版本'), recordVersion: version(payload.recordVersion, '资料版本'), choice, actorAuthUserId: actor.authUserId, actorDisplayName: actor.displayName }); repository.resolveProjectionTask({ sourceSystem, sourceTable, sourceRecordId, fieldName, choice, actor }); response.json({ result }) } catch (error) { next(error) } })

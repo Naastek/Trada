@@ -117,8 +117,8 @@ isolated data. Start it again to recreate the examples.
    If the applicant is not bound, Seal does not download attachments or create
    an inbox case. It stores only the approval text and a failure notification
    keyed by the Feishu user ID. If that ID is bound later, the corresponding
-   Trada user sees the historical text notification without receiving the old
-   attachment or inbox task.
+   Trada user sees the historical text notification. Binding alone never imports
+   old attachments; the user or an administrator must explicitly request retry.
 6. Imported cases cannot replace attachments or change application data. The
    server accepts only stamp assets allowed by the flow and belonging to the
    mapped company folder. Normal repeated stamps and consecutive stamp groups
@@ -133,7 +133,48 @@ persisted as terminal and is removed from the retry queue. The currently bound
 user sees the failure in their inbox, while Seal administrators see terminal
 failures across users. Failure ownership is resolved from the current Feishu-ID
 binding, so an unbound notification follows that ID when it is bound later.
-Each viewer acknowledges the alert independently.
+Each viewer acknowledges the alert independently. Hidden failures remain available
+through the explicit failure-history view; revealing history does not queue imports.
+`GET /api/feishu/import-failures?includeAcknowledged=true` includes those notices
+within the same current-identity owner or administrator boundary.
+`POST /api/feishu/import-failures/:id/retry` requires the notice's
+`{ expectedUpdatedAt }`. An atomic claim records the previous error, attempts,
+identity and batch snapshot in the audit log before opening a new bounded
+10-attempt cycle. Stale requests return current state. A `202` queued/processing
+response is not an import-success response. Retry reloads the current connection,
+source APPROVED status, original approval definition/applicant, binding and stamp
+mapping; changes during preparation abort publication. Existing imported, closed
+or archived tasks cannot be duplicated or reopened by retry.
+
+Imported task stamp choices remain restricted to the persisted approval allowlist
+and company folder. Saving, completing and publishing an archive revalidate the
+selected current, enabled asset versions; superseded or forged version IDs fail.
+Historical tasks with a valid saved allowlist remain usable, while an empty or
+unprovable company/allowlist fails closed. There is no company-wide fallback and
+no requirement based solely on a company-wide asset list. For approvals whose
+source stamp control is verified as multiselect, each attachment must contain
+all selected electronic stamps before completion or archive. Repeating one stamp
+does not satisfy a different selected stamp. Offline options do not participate,
+and partially stamped attachments can still be saved.
+
+The import stores a small approval-control and selected-option mapping proof in
+the task summary. Task responses expose `requiredStampAssetIds` and
+`stampRequirementStatus`. A single electronic stamp retains its existing behavior;
+an older task with multiple allowed assets but no proof is `needs_review`.
+The assigned user or a Seal administrator may explicitly call
+`POST /api/cases/:id/verify-stamp-requirements` to read the current approved source
+and definition and verify the original identity, company and exact existing stamp
+set. Only proof and audit records are written for active attachments. No attachment
+is downloaded, no task is reimported or reassigned, and no layers, files or archived
+attachments are changed. Source or mapping differences leave the task unchanged.
+Manual workflows retain their own permissions; historical archived PDFs are unchanged.
+
+Inbox entry remains the existing flow: an approved Feishu event is matched to the
+applicant's current binding, company and electronic stamp mappings, then each
+attachment becomes one task item. Unbound or failed events retain their failure
+notice; after correcting the binding/mapping, the user explicitly retries that
+notice (including through the hidden-failure history view). Merely binding or
+viewing history does not import a task.
 
 The production entry point disables manual case creation. Only the current
 user's unarchived and unclosed Feishu tasks appear in 收件箱 and may enter the workbench.

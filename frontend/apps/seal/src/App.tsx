@@ -19,7 +19,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, } fr
 import { FeishuAdminWorkspace, type FeishuAdminWorkspaceHandle } from './workspaces/FeishuAdminWorkspace'
 
 import type { FeishuBatchFinalizeFile, FeishuBatchWorkbench, FeishuImportFailure, SealAssetFolder, SealAssetVersion, SealCaseRecord, SealLayer } from '../shared/types'
-import { acknowledgeFeishuImportFailure, assetImageUrl, caseApprovalProofUrl, casePdfUrl, closeInboxCase, completeFeishuBatchItem, createAssetFolder, createCase, deleteAsset, deleteCase, deleteCaseFile, dismissCompletedInboxCase, fetchBootstrap, fetchFeishuBatch, fetchFeishuBindUrl, finalizeCase, finalizeFeishuBatch, previewContractPdf, refreshPassAuthSession, replaceAssetImage, requestErrorMessage, revokePassAuthSession, saveLayers, sealedPdfUrl, SESSION_EXPIRED_EVENT, skipFeishuBinding, transferInboxCase, updateAsset, updateAssetFolder, updateCaseInfo, uploadAsset, uploadCaseFile, type BootstrapPayload } from './api/client'
+import { acknowledgeFeishuImportFailure, assetImageUrl, caseApprovalProofUrl, casePdfUrl, closeInboxCase, completeFeishuBatchItem, createAssetFolder, createCase, deleteAsset, deleteCase, deleteCaseFile, dismissCompletedInboxCase, fetchBootstrap, fetchFeishuBatch, fetchFeishuBindUrl, fetchFeishuImportFailures, finalizeCase, finalizeFeishuBatch, previewContractPdf, refreshPassAuthSession, retryFeishuImportFailure, replaceAssetImage, requestErrorMessage, revokePassAuthSession, saveLayers, sealedPdfUrl, SESSION_EXPIRED_EVENT, skipFeishuBinding, transferInboxCase, updateAsset, updateAssetFolder, updateCaseInfo, uploadAsset, uploadCaseFile, verifyCaseStampRequirements, type BootstrapPayload } from './api/client'
 import { FeishuBatchAttachmentSelector } from './components/FeishuBatchAttachmentSelector'
 import { TaskAttachmentNames } from './components/TaskAttachmentNames'
 import { PdfWorkspace, type PdfWorkspaceDropInput, type PdfWorkspaceDropTool } from './components/PdfWorkspace'
@@ -235,6 +235,31 @@ function assetVersionTime(asset: SealAssetVersion) {
   return new Date(asset.createdAt).getTime() || 0
 }
 
+function approvedTaskStampAssets(record: SealCaseRecord, assets: SealAssetVersion[]) {
+  if (!record.companyFolderId?.trim()) return []
+  const allowed = new Set(record.allowedStampAssetIds ?? [])
+  const latest = new Map<string, SealAssetVersion>()
+  for (const asset of assets) {
+    const current = latest.get(asset.assetId)
+    if (!current || assetVersionTime(asset) > assetVersionTime(current)) latest.set(asset.assetId, asset)
+  }
+  return Array.from(latest.values()).filter((asset) => asset.enabled && asset.kind === 'stamp'
+    && allowed.has(asset.assetId) && asset.folderId === record.companyFolderId)
+}
+
+function taskStampRequirementsNeedReview(record: SealCaseRecord) {
+  return record.source === 'feishu' && (record.stampRequirementStatus === 'needs_review'
+    || (!record.stampRequirementStatus && new Set(record.allowedStampAssetIds ?? []).size > 1))
+}
+
+function missingRequiredStampAssetIds(record: SealCaseRecord, layers: SealLayer[], assets: SealAssetVersion[]) {
+  if (record.source !== 'feishu' || taskStampRequirementsNeedReview(record)) return []
+  const approved = new Map(approvedTaskStampAssets(record, assets).map((asset) => [asset.id, asset.assetId]))
+  const covered = new Set(layers.filter((layer) => layer.type === 'stamp'
+    && layer.assetVersionId && approved.get(layer.assetVersionId) === layer.assetId).map((layer) => layer.assetId))
+  return [...new Set(record.requiredStampAssetIds ?? [])].filter((id) => !covered.has(id))
+}
+
 function latestAssetRecords(assets: SealAssetVersion[]) {
   const byAssetId = new Map<string, SealAssetVersion>()
 
@@ -395,11 +420,19 @@ export default function App() {
   const [editingAssetName, setEditingAssetName] = useState('')
   const [editingFolderId, setEditingFolderId] = useState('')
   const [error, setError] = useState('')
+  const [showHiddenImportFailures, setShowHiddenImportFailures] = useState(false)
+  const [importFailureHistoryError, setImportFailureHistoryError] = useState('')
+  const importFailureActionRef = useRef(false)
+  const [importFailureAction, setImportFailureAction] = useState<{ id: string; kind: 'retry' | 'check' } | null>(null)
+  const [importFailureErrors, setImportFailureErrors] = useState<Record<string, string>>({})
   const [failureAcknowledgeError, setFailureAcknowledgeError] = useState('')
   const [acknowledgingImportFailureId, setAcknowledgingImportFailureId] = useState('')
   const [isLoading, setIsLoading] = useState(true)
   const [needsLogin, setNeedsLogin] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
+  const stampVerificationRef = useRef(false)
+  const [verifyingStampCaseId, setVerifyingStampCaseId] = useState('')
+  const [stampVerificationError, setStampVerificationError] = useState<{ caseId: string; message: string } | null>(null)
   const [localDraftFiles, setLocalDraftFiles] = useState<LocalDraftFiles>(EMPTY_LOCAL_DRAFT_FILES)
   const [layers, setLayers] = useState<SealLayer[]>([])
   const [layersDirty, setLayersDirty] = useState(false)
@@ -548,16 +581,16 @@ export default function App() {
   const activeFeishuBatch = activeCase?.source === 'feishu' && activeCase.feishuBatchId && feishuBatch?.batchId === activeCase.feishuBatchId
     ? feishuBatch
     : null
-  const enabledAssets = useMemo(() => {
-    const enabled = assets.filter((asset) => asset.enabled)
-    if (activeCase?.source !== 'feishu') return enabled
-    const allowed = new Set(activeCase.allowedStampAssetIds ?? [])
-    return enabled.filter((asset) =>
-      asset.kind === 'stamp' &&
-      allowed.has(asset.assetId) &&
-      asset.folderId === activeCase.companyFolderId,
-    )
-  }, [activeCase, assets])
+  const enabledAssets = useMemo(() => activeCase?.source === 'feishu'
+    ? approvedTaskStampAssets(activeCase, assets)
+    : assets.filter((asset) => asset.enabled), [activeCase, assets])
+  const missingRequiredStamps = activeCase ? missingRequiredStampAssetIds(activeCase, layers, assets) : []
+  const stampRequirementsNeedReview = Boolean(activeCase && taskStampRequirementsNeedReview(activeCase))
+  const requiredStampNames = missingRequiredStamps.map((id) => assets.find((asset) => asset.assetId === id)?.name || '审批指定印章')
+  const approvedStampsBlocked = activeCase?.source === 'feishu' && (enabledAssets.length === 0 || stampRequirementsNeedReview || missingRequiredStamps.length > 0)
+  const batchStampRequirementsBlocked = Boolean(activeFeishuBatch?.attachments.some(({ case: record }) =>
+    record.status !== 'archived' && (taskStampRequirementsNeedReview(record) || missingRequiredStampAssetIds(record, record.id === activeCase?.id ? layers : record.layers, assets).length > 0),
+  ))
   const activeSourceFileName = localDraftFiles.sourceFileName || (localDraftFiles.sourceRemoved ? '' : activeCase?.sourceFileName ?? '')
   const activeApprovalProofFileName = localDraftFiles.approvalProofFileName || (localDraftFiles.approvalProofRemoved ? '' : activeCase?.approvalProofFileName ?? '')
   const hasEffectiveSourceFile = Boolean(activeSourceFileName)
@@ -650,6 +683,9 @@ export default function App() {
   const canTransferCases = bootstrap
     ? hasSealPermission(bootstrap.currentUser, 'case.update')
     : false
+  const canVerifyStampRequirements = Boolean(activeCase && stampRequirementsNeedReview && canTransferCases
+    && (isSealAdmin || activeCase.operatorAuthUserId === currentAuthUserId)
+    && activeCase.status !== 'archived' && activeCase.status !== 'closed')
   const canDownloadArchivedPdfs = bootstrap
     ? hasSealPermission(bootstrap.currentUser, 'case.download_pdf')
     : false
@@ -871,6 +907,53 @@ export default function App() {
     setLayersDirty(false)
     setPageSizes([])
     setSelectedLayerId(null)
+  }
+
+  async function toggleHiddenImportFailures() {
+    if (importFailureActionRef.current) return
+    importFailureActionRef.current = true
+    setImportFailureAction({ id: 'history', kind: 'check' })
+    setImportFailureHistoryError('')
+    const includeAcknowledged = !showHiddenImportFailures
+    try {
+      const result = await fetchFeishuImportFailures(includeAcknowledged)
+      setBootstrap((current) => current ? { ...current, feishuImportFailures: result.failures } : current)
+      setShowHiddenImportFailures(includeAcknowledged)
+    } catch (historyError) {
+      setImportFailureHistoryError(requestErrorMessage(historyError, '读取失败记录失败'))
+    } finally {
+      importFailureActionRef.current = false
+      setImportFailureAction(null)
+    }
+  }
+
+  async function actOnImportFailure(failure: FeishuImportFailure, kind: 'retry' | 'check') {
+    if (importFailureActionRef.current || (kind === 'retry' && !failure.canRetry)) return
+    importFailureActionRef.current = true
+    setImportFailureAction({ id: failure.id, kind })
+    setImportFailureErrors((current) => ({ ...current, [failure.id]: '' }))
+    try {
+      if (kind === 'check') {
+        const [next, history] = await Promise.all([fetchBootstrap(), showHiddenImportFailures ? fetchFeishuImportFailures(true) : Promise.resolve(null)])
+        setBootstrap(history ? { ...next, feishuImportFailures: history.failures } : next)
+      } else {
+        const result = await retryFeishuImportFailure(failure.id, failure.updatedAt)
+        setBootstrap((current) => current ? {
+          ...current,
+          feishuImportFailures: (current.feishuImportFailures ?? []).map((item) => item.id === failure.id
+            ? { ...item, status: result.status, attempts: result.attempts, retryCount: result.retryCount, updatedAt: result.updatedAt, canRetry: false }
+            : item),
+        } : current)
+      }
+    } catch (failureError) {
+      if (kind === 'retry') setBootstrap((current) => current ? {
+        ...current, feishuImportFailures: (current.feishuImportFailures ?? []).map((item) => item.id === failure.id ? { ...item, canRetry: false } : item),
+      } : current)
+      setImportFailureErrors((current) => ({ ...current, [failure.id]: requestErrorMessage(failureError, kind === 'retry' ? '重新导入失败' : '检查状态失败') }))
+    } finally {
+      importFailureActionRef.current = false
+      setImportFailureAction(null)
+    }
   }
 
   async function acknowledgeImportFailure(failureId: string) {
@@ -1385,6 +1468,7 @@ export default function App() {
   }
 
   async function finalizeCurrentCase() {
+    if (approvedStampsBlocked) return
     if (!canFinalizeCases) {
       setError('无权正式提交归档')
       return
@@ -1505,8 +1589,46 @@ export default function App() {
     }
   }
 
+  async function verifyCurrentStampRequirements() {
+    if (stampVerificationRef.current || isSaving || !activeCase || !stampRequirementsNeedReview || !canTransferCases
+      || (!isSealAdmin && activeCase.operatorAuthUserId !== currentAuthUserId)
+      || activeCase.status === 'archived' || activeCase.status === 'closed') return
+    const caseId = activeCase.id
+    const batchId = activeCase.feishuBatchId
+    stampVerificationRef.current = true
+    setVerifyingStampCaseId(caseId)
+    setStampVerificationError(null)
+    setIsSaving(true)
+    try {
+      const response = await verifyCaseStampRequirements(caseId)
+      const records = new Map(response.cases.map((record) => [record.id, record]))
+      setBootstrap((current) => current ? {
+        ...current,
+        cases: current.cases.map((record) => {
+          const verified = records.get(record.id)
+          // The verification endpoint changes approval evidence only. Keep local unsaved layers intact.
+          return verified ? { ...verified, layers: record.layers } : record
+        }),
+      } : current)
+      if (batchId) {
+        try {
+          const { batch } = await fetchFeishuBatch(batchId)
+          setFeishuBatch(batch)
+        } catch (refreshError) {
+          setStampVerificationError({ caseId, message: requestErrorMessage(refreshError, '审批用章已核验，附件状态刷新失败，请重新打开任务。') })
+        }
+      }
+    } catch (verifyError) {
+      setStampVerificationError({ caseId, message: requestErrorMessage(verifyError, '核验审批用章失败') })
+    } finally {
+      stampVerificationRef.current = false
+      setVerifyingStampCaseId('')
+      setIsSaving(false)
+    }
+  }
+
   async function completeCurrentFeishuAttachment() {
-    if (!activeCase?.feishuBatchId || !activeFeishuBatch || !canFinalizeCases) return
+    if (approvedStampsBlocked || !activeCase?.feishuBatchId || !activeFeishuBatch || !canFinalizeCases) return
     if (layers.length === 0) {
       setError('请先放置至少一个印章、签名或日期')
       return
@@ -1538,7 +1660,7 @@ export default function App() {
   }
 
   async function finalizeCurrentFeishuBatch() {
-    if (!activeCase?.feishuBatchId || !activeFeishuBatch || layersDirty || !activeFeishuBatch.allCompleted || !activeFeishuBatch.canFinalize || !canFinalizeCases) return
+    if (batchStampRequirementsBlocked || !activeCase?.feishuBatchId || !activeFeishuBatch || layersDirty || !activeFeishuBatch.allCompleted || !activeFeishuBatch.canFinalize || !canFinalizeCases) return
     setIsSaving(true)
     setError('')
     try {
@@ -1823,7 +1945,7 @@ export default function App() {
     placement: SealLayer['placement'] = 'normal',
     placementTarget?: { pageIndex: number; xRatio: number; yRatio: number },
   ) {
-    if (!asset || !canPlaceTools) return
+    if (!asset || !canPlaceTools || (activeCase?.source === 'feishu' && !enabledAssets.some((candidate) => candidate.id === asset.id))) return
     const pageIndex = placementTarget?.pageIndex ?? (
       placement === 'final-page'
         ? Math.max(0, documentPageCount - 1)
@@ -1864,7 +1986,7 @@ export default function App() {
 
   function addConsecutiveLayerGroup(approvedAsset?: SealAssetVersion) {
     const stampAsset = approvedAsset ?? (selectedAsset?.kind === 'stamp' ? selectedAsset : selectPreferredAsset(enabledAssets, 'stamp'))
-    if (!stampAsset || !canPlaceTools) return
+    if (!stampAsset || !canPlaceTools || (activeCase?.source === 'feishu' && !enabledAssets.some((candidate) => candidate.id === stampAsset.id))) return
     const next = createConsecutiveSealLayers({
       assetId: stampAsset.assetId,
       assetVersionId: stampAsset.id,
@@ -2161,7 +2283,7 @@ export default function App() {
               ) : null}
               {canFinalizeCases && !(activeCase?.source === 'feishu' && activeCase.feishuBatchId) ? (
                 <Button
-                  disabled={activeView !== 'workbench' || !hasDraftWorkbenchContent || isSaving}
+                  disabled={activeView !== 'workbench' || !hasDraftWorkbenchContent || isSaving || approvedStampsBlocked}
                   icon={<CheckCircle2 size={15} />}
                   variant="primary"
                   onClick={() => void finalizeCurrentCase()}
@@ -2348,6 +2470,14 @@ export default function App() {
                 {activeCase?.source === 'feishu' ? (
                   <div className="tool-section approved-stamp-tools">
                     <p className="field-hint">审批指定印章只能用于本任务。</p>
+                    {stampRequirementsNeedReview ? <p role="alert">此任务的审批用章要求待核验，暂不能完成或归档。</p>
+                      : missingRequiredStamps.length > 0 ? <p role="status">当前附件待盖：{requiredStampNames.join('、')}</p>
+                      : (activeCase.requiredStampAssetIds?.length ?? 0) > 0 ? <p role="status">当前附件已盖齐审批要求的电子印章。</p> : null}
+                    {canVerifyStampRequirements ? <Button
+                      disabled={isSaving || Boolean(verifyingStampCaseId)} onClick={() => void verifyCurrentStampRequirements()}
+                    >{verifyingStampCaseId === activeCase.id ? '正在核验…' : '核验审批用章'}</Button> : null}
+                    {stampRequirementsNeedReview && !canVerifyStampRequirements ? <p>请联系管理员核验审批用章。</p> : null}
+                    {stampVerificationError?.caseId === activeCase.id ? <p role="alert">{stampVerificationError.message}</p> : null}
                     {enabledAssets.length > 0 ? enabledAssets.map((asset) => (
                       <div className="approved-stamp-tool" key={asset.id}>
                         <strong>{asset.name}</strong>
@@ -2370,7 +2500,7 @@ export default function App() {
                           </Button>
                         </div>
                       </div>
-                    )) : <p className="muted">审批指定的印章当前不可用，请联系管理员检查印章映射。</p>}
+                    )) : <p role="alert" className="muted">当前任务没有可用的审批印章，无法继续用印。请联系管理员检查公司与印章映射。</p>}
                   </div>
                 ) : (
                 <div className="tool-section">
@@ -2412,7 +2542,7 @@ export default function App() {
               <section className="feishu-batch-footer" aria-label="飞书附件批量操作">
                 <div>
                   <strong>已完成 {activeFeishuBatch.completedCount} / {activeFeishuBatch.totalCount} 个附件</strong>
-                  <span>{activeFeishuBatch.allCompleted ? '全部确认后统一归档' : '请逐份确认用印位置'}</span>
+                  <span>{batchStampRequirementsBlocked ? '仍有附件未满足审批用章要求' : activeFeishuBatch.allCompleted ? '全部确认后统一归档' : '请逐份确认用印位置'}</span>
                 </div>
                 <div className="feishu-batch-footer__actions">
                   {canCloseTask(activeCase) ? <Button variant="danger" disabled={isSaving} icon={<CircleX size={14} />} onClick={() => startClosingTask(activeCase)}>关闭任务</Button> : null}
@@ -2420,14 +2550,14 @@ export default function App() {
                     保存当前附件
                   </Button>
                   <Button
-                    disabled={isSaving || activeCase.status === 'archived' || layers.length === 0 || !canFinalizeCases}
+                    disabled={isSaving || activeCase.status === 'archived' || layers.length === 0 || !canFinalizeCases || approvedStampsBlocked}
                     icon={<CheckCircle2 size={15} />}
                     onClick={() => void completeCurrentFeishuAttachment()}
                   >
                     完成当前附件并继续
                   </Button>
                   <Button
-                    disabled={isSaving || layersDirty || !activeFeishuBatch.allCompleted || !activeFeishuBatch.canFinalize || !canFinalizeCases}
+                    disabled={isSaving || batchStampRequirementsBlocked || layersDirty || !activeFeishuBatch.allCompleted || !activeFeishuBatch.canFinalize || !canFinalizeCases}
                     icon={<Archive size={15} />}
                     variant="primary"
                     onClick={() => void finalizeCurrentFeishuBatch()}
@@ -2452,11 +2582,17 @@ export default function App() {
                 </Button>
               </div>
             ) : null}
+            {feishuOnly ? <div className="inbox-scope-toolbar">
+              <Button disabled={Boolean(importFailureAction)} onClick={() => void toggleHiddenImportFailures()}>
+                {importFailureAction?.id === 'history' ? '正在读取…' : showHiddenImportFailures ? '只看未隐藏失败' : '查看已隐藏失败'}
+              </Button>
+              {importFailureHistoryError ? <p role="alert">{importFailureHistoryError}</p> : null}
+            </div> : null}
             {feishuOnly && visibleFeishuImportFailures.length > 0 ? (
               <div className="feishu-import-failures">
                 <Panel
                   title={`失败推送（${visibleFeishuImportFailures.length}）`}
-                  hint={isSealAdmin && showAllAdminInboxes ? '当前显示全员终止导入任务；确认只会隐藏你自己的这条提醒。' : '这些飞书审批在连续导入失败后已停止重试。'}
+                  hint={isSealAdmin && showAllAdminInboxes ? '当前显示全员导入异常。' : undefined}
                 >
                 <div className="feishu-import-failure-list">
                   {visibleFeishuImportFailures.map((failure) => {
@@ -2466,20 +2602,28 @@ export default function App() {
                         <div className="feishu-import-failure-card__heading">
                           <span><CircleAlert aria-hidden="true" size={17} /></span>
                           <div>
-                            <strong>飞书审批导入失败</strong>
+                            <strong>{failure.status === 'queued' ? '已排队，等待导入' : failure.status === 'processing' ? '正在重新导入' : failure.status === 'complete' ? '导入已完成，请检查收件箱' : failure.status === 'failed' && !failure.canRetry ? '导入失败，等待自动重试' : '飞书审批导入失败'}</strong>
                             <small>审批编号 {failure.instanceCode}</small>
                           </div>
                         </div>
-                        <p>{failure.errorMessage}</p>
+                        {!failure.status || failure.status === 'terminal' || failure.status === 'failed' ? <p>{failure.errorMessage}</p> : null}
                         <dl className="feishu-import-failure-details">
                           {isSealAdmin ? <div><dt>对应用户</dt><dd>{formatFeishuFailureIdentity(failure)}</dd></div> : null}
                           <div><dt>公司主体</dt><dd>{failure.companyName || '未识别'}</dd></div>
                           <div><dt>用印事由</dt><dd>{failure.sealReason || '未读取'}</dd></div>
-                          <div><dt>尝试次数</dt><dd>{failure.attempts || 1} 次</dd></div>
-                          <div><dt>失败时间</dt><dd>{formatSealDateTime(failure.updatedAt)}</dd></div>
+                          <div><dt>尝试次数</dt><dd>{failure.attempts ?? 0} 次</dd></div>
+                          <div><dt>更新时间</dt><dd>{formatSealDateTime(failure.updatedAt)}</dd></div>
                         </dl>
+                        {importFailureErrors[failure.id] ? <p role="alert">{importFailureErrors[failure.id]}</p> : null}
                         <div className="feishu-import-failure-card__actions">
-                          <Button disabled={Boolean(acknowledgingImportFailureId)} onClick={() => void acknowledgeImportFailure(failure.id)}>
+                          {failure.canRetry ? <Button
+                            disabled={Boolean(importFailureAction)}
+                            onClick={() => void actOnImportFailure(failure, 'retry')}
+                          >{importFailureAction?.id === failure.id && importFailureAction.kind === 'retry' ? '正在提交…' : '重新导入'}</Button> : null}
+                          <Button disabled={Boolean(importFailureAction)} onClick={() => void actOnImportFailure(failure, 'check')}>
+                            {importFailureAction?.id === failure.id && importFailureAction.kind === 'check' ? '正在检查…' : '检查状态'}
+                          </Button>
+                          <Button disabled={Boolean(acknowledgingImportFailureId) || Boolean(importFailureAction)} onClick={() => void acknowledgeImportFailure(failure.id)}>
                             {acknowledging ? '正在确认…' : '我知道了，隐藏提醒'}
                           </Button>
                         </div>

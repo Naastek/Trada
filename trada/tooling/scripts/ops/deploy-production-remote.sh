@@ -149,10 +149,13 @@ nginx_mutated=0
 maintenance_active=0
 folio_v2_cutover=0
 folio_v2_marker_seen=0
+# This helper only defines guarded cutover functions; sourcing does not mutate state.
+source "$incoming_release/trada/tooling/scripts/ops/folio-read-model-deploy.sh"
 maintenance_activation_failed=0
 stoka_env_mutated=0
 previous_stoka_container=""
 previous_stoka_image=""
+postgres_runtime_captured=0
 stoka_candidate_image="trada-stoka-candidate:$release_id"
 stoka_candidate_image_built=0
 stoka_stable_image="$stoka_project-app:latest"
@@ -231,7 +234,8 @@ stoka_lock_session_alive() {
   local pid="$1" state
   [[ "$pid" =~ ^[1-9][0-9]*$ ]] || return 1
   state="$(ps -o stat= -p "$pid" 2>/dev/null)" || return 1
-  [[ "$state" != *$'\n'* && "$state" =~ ^[[:space:]]*[RSDTtIW] ]]
+  # Darwin reports a live uninterruptible wait as U (Linux uses D).
+  [[ "$state" != *$'\n'* && "$state" =~ ^[[:space:]]*[RSDTtIWU] ]]
 }
 
 wait_for_lock_marker() {
@@ -566,6 +570,15 @@ wait_for_http_status() {
     if ((attempt < health_attempts)); then sleep 1; fi
   done
   echo "Health check failed for $name at $url; expected [$accepted], got ${status:-request-error} (curl exit $curl_status)" >&2
+  case "$name" in
+    richer|rollback-richer|stoka|rollback-stoka)
+      local project="$richer_project"
+      [[ "$name" != *stoka ]] || project="$stoka_project"
+      sudo install -d -m 700 -- "$deploy_root/diagnostics/$release_id" || true
+      sudo node "$release_root/trada/tooling/scripts/ops/container-runtime-proof.mjs" diagnose \
+        "$project" "$deploy_root/diagnostics/$release_id/$name.startup.json" || true
+      ;;
+  esac
   return 1
 }
 
@@ -788,10 +801,33 @@ restore_stoka_container() {
     sudo docker image tag "$previous_stoka_image" "$stoka_stable_image" || return 1
   fi
   [[ "$stoka_container_switch_attempted" == 1 || "$stoka_app_stopped" == 1 || "$stoka_retirement_app_stopped" == 1 ]] || return 0
+  verify_postgres_runtime || return 1
+  local preserved_status=0
+  start_preserved_app_container "$previous_stoka_container" "$previous_stoka_image" "$stoka_project" || preserved_status=$?
+  [[ "$preserved_status" != 0 ]] || return 0
+  [[ "$preserved_status" == 2 && "$stoka_container_switch_attempted" == 1 ]] || return 1
   sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" \
     --env-file "$stoka_env_file" \
-    -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" \
-    up -d --no-build
+    -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" -f "$release_root/docs/ops/postgres-logging.override.yml" \
+    up -d --no-deps --no-build app
+}
+
+start_preserved_app_container() {
+  local original_id="$1" original_image="$2" project="$3" actual_id actual_image running_app_ids
+  actual_id="$(sudo docker ps -aq --no-trunc --filter "id=$original_id")" || return 1
+  [[ -n "$actual_id" ]] || return 2
+  [[ "$actual_id" == "$original_id" ]] || return 1
+  actual_image="$(sudo docker inspect --format '{{.Image}}' "$original_id")" || return 1
+  [[ "$actual_image" == "$original_image" ]] || return 1
+  running_app_ids="$(sudo docker ps -q --no-trunc --filter "label=com.docker.compose.project=$project" --filter 'label=com.docker.compose.service=app')" || return 1
+  [[ -z "$running_app_ids" || "$running_app_ids" == "$original_id" ]] || return 1
+  sudo docker start "$original_id"
+}
+
+verify_postgres_runtime() {
+  [[ "$postgres_runtime_captured" == 1 ]] || return 1
+  sudo node "$release_root/trada/tooling/scripts/ops/container-runtime-proof.mjs" verify "$rollback_root/stoka.postgres.json" || return 1
+  sudo node "$release_root/trada/tooling/scripts/ops/container-runtime-proof.mjs" verify "$rollback_root/richer.postgres.json"
 }
 
 retirement_node() {
@@ -956,21 +992,27 @@ preserve_post_traffic_retirement_failure() {
 }
 
 restore_richer_container() {
+  [[ "$richer_container_switch_attempted" == 1 || "$richer_app_stopped" == 1 ]] || return 0
+  verify_postgres_runtime || return 1
   if [[ "$previous_richer_running" == 1 ]]; then
     [[ -n "$previous_richer_image" ]] || return 1
     if [[ "$richer_stable_tag_mutated" == 1 ]]; then
       sudo docker image tag "$previous_richer_image" "$richer_stable_image" || return 1
     fi
     [[ "$richer_container_switch_attempted" == 1 || "$richer_app_stopped" == 1 ]] || return 0
+    local preserved_status=0
+    start_preserved_app_container "$previous_richer_container" "$previous_richer_image" "$richer_project" || preserved_status=$?
+    [[ "$preserved_status" != 0 ]] || return 0
+    [[ "$preserved_status" == 2 && "$richer_container_switch_attempted" == 1 ]] || return 1
     sudo env RICHER_APP_IMAGE="${previous_richer_image}" docker compose -p "$richer_project" \
       --env-file "$richer_env_file" \
-      -f "$previous_active_release/backend/apps/richer/docker-compose.yml" \
-      up -d --no-build || return 1
+      -f "$previous_active_release/backend/apps/richer/docker-compose.yml" -f "$release_root/docs/ops/postgres-logging.override.yml" \
+      up -d --no-deps --no-build app || return 1
   elif [[ "$richer_container_switch_attempted" == 1 ]]; then
     sudo env RICHER_APP_IMAGE="$richer_stable_image" docker compose -p "$richer_project" \
       --env-file "$richer_env_file" \
       -f "$release_root/backend/apps/richer/docker-compose.yml" \
-      stop app postgres || return 1
+      stop app || return 1
   fi
 }
 
@@ -1104,6 +1146,7 @@ rollback_deployment() {
   restore_web_roots || rollback_status=1
   restore_systemd_units || rollback_status=1
   verify_previous_services || rollback_status=1
+  verify_postgres_runtime || rollback_status=1
   if [[ "$rollback_status" == 0 ]]; then
     restore_nginx || rollback_status=1
   else
@@ -1236,7 +1279,9 @@ handle_exit() {
       status=1
     fi
   fi
-  if [[ "$status" != 0 && "$stoka_retirement_active" == 1 && "$stoka_retirement_traffic_may_open" == 1 && "$deployment_committed" != 1 ]]; then
+  if [[ "$status" != 0 && "$folio_read_model_fenced" == 1 ]]; then
+    folio_read_model_preserve_failure || status=1
+  elif [[ "$status" != 0 && "$stoka_retirement_active" == 1 && "$stoka_retirement_traffic_may_open" == 1 && "$deployment_committed" != 1 ]]; then
     preserve_post_traffic_retirement_failure || status=1
   elif [[ "$status" != 0 && "$maintenance_activation_failed" == 1 && "$deployment_committed" != 1 ]]; then
     echo 'Maintenance activation failed before application mutation; refusing rollback mutations and retaining evidence.' >&2
@@ -1255,7 +1300,9 @@ handle_exit() {
       status=1
     fi
   fi
-  if [[ "$status" != 0 && "$deployment_interrupted" == 1 && "$mutation_started" == 1 && "$deployment_committed" != 1 ]]; then
+  if [[ "$status" != 0 && "$folio_read_model_fenced" == 1 ]]; then
+    echo "Read-model candidate and rollback evidence retained at $release_root and $rollback_root" >&2
+  elif [[ "$status" != 0 && "$deployment_interrupted" == 1 && "$mutation_started" == 1 && "$deployment_committed" != 1 ]]; then
     echo "Interruption evidence retained for ${termination_signal:-unknown-signal} at $rollback_root; release retained at $release_root" >&2
   elif [[ "$status" != 0 && "$maintenance_activation_failed" == 1 && "$deployment_committed" != 1 ]]; then
     echo "Maintenance activation evidence retained at $rollback_root; release retained at $release_root" >&2
@@ -1301,6 +1348,11 @@ if sudo test -e "$deploy_root/folio-v2-pending.json" || sudo test -L "$deploy_ro
     "$deploy_root" "$confirmed_release_head" "$nginx_site" "$folio_sqlite_path"
   folio_v2_cutover=1
 fi
+folio_read_model_preflight
+# All release modes require current maintenance/backup coverage, including tools-only.
+# This is read-only: it neither runs retention nor creates/restores a backup.
+sudo node "$release_root/trada/tooling/scripts/ops/verify-release-coverage.mjs" "$release_root" --installed
+
 stoka_static_reserved=("$remote_root" "$passauth_web_root" "$trada_selector_root" "$formdesk_web_root" "$seal_web_root" "$expenses_web_root" "$richer_web_root" "$calculator_web_root" "$folio_web_root" "$buttercheck_web_root" "$label_web_root" "$passauth_data_dir" "$formdesk_data_dir" "$seal_storage_dir" "$expenses_data_dir" "$expenses_storage_dir" "$richer_storage_dir" "$richer_backup_dir" "$calculator_data_dir" "$folio_data_dir" "$label_data_dir" "$formdesk_sqlite_path" "$seal_sqlite_path" "$expenses_sqlite_path" "$calculator_sqlite_path" "$folio_sqlite_path" "$label_sqlite_path" "$nginx_site")
 sudo node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" static-parent "$stoka_static_parent" "$previous_active_release" "${stoka_static_reserved[@]}"
 if [[ -f "$release_root/.trada-tools-only" ]]; then
@@ -2017,7 +2069,7 @@ previous_stoka_image="$(sudo docker inspect --format '{{.Image}}' "$previous_sto
 
 sudo env RICHER_APP_IMAGE="$richer_stable_image" docker compose -p "$richer_project" \
   --env-file "$richer_env_file" \
-  -f "$release_root/backend/apps/richer/docker-compose.yml" \
+  -f "$release_root/backend/apps/richer/docker-compose.yml" -f "$release_root/docs/ops/postgres-logging.override.yml" \
   config --quiet
 previous_richer_container="$(sudo env RICHER_APP_IMAGE="$richer_stable_image" docker compose -p "$richer_project" \
   --env-file "$richer_env_file" \
@@ -2028,6 +2080,12 @@ if [[ -n "$previous_richer_container" ]]; then
   previous_richer_image="$(sudo docker inspect --format '{{.Image}}' "$previous_richer_container")"
   [[ -n "$previous_richer_image" ]] || { echo 'Running Richer app image was not found' >&2; exit 1; }
 fi
+
+# Database provisioning and logging changes have a separate lifecycle. Capture
+# the exact existing containers, including stopped duplicates, before maintenance.
+sudo node "$release_root/trada/tooling/scripts/ops/container-runtime-proof.mjs" capture "$stoka_project" "$rollback_root/stoka.postgres.json"
+sudo node "$release_root/trada/tooling/scripts/ops/container-runtime-proof.mjs" capture "$richer_project" "$rollback_root/richer.postgres.json"
+postgres_runtime_captured=1
 
 stoka_sanitized_env="$stoka_env_file.trada-sanitized-$release_id"
 sudo install -m 600 /dev/null "$stoka_sanitized_env"
@@ -2084,7 +2142,7 @@ if [[ "$previous_richer_running" == 1 ]]; then
   wait_for_http_status baseline-richer http://127.0.0.1:8795/api/health '200'
 fi
 
-sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" --env-file "$stoka_sanitized_env" -f "$release_root/backend/apps/stoka/docker-compose.yml" config --quiet
+sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" --env-file "$stoka_sanitized_env" -f "$release_root/backend/apps/stoka/docker-compose.yml" -f "$release_root/docs/ops/postgres-logging.override.yml" config --quiet
 checkpoint stoka-image
 sudo docker build \
   --build-arg TRADA_RELEASE_COMMIT="$TRADA_RELEASE_COMMIT" \
@@ -2237,6 +2295,8 @@ checkpoint after-richer-backup
 run_with_stoka_lock_watchdog create_quiesced_deployment_backup
 assert_stoka_deploy_locks_held
 checkpoint after-quiesced-backup
+if [[ "$folio_read_model_requested" == 1 ]]; then folio_read_model_fenced=1; fi
+run_with_stoka_lock_watchdog folio_read_model_prepare
 swap_web_root "$passauth_web_root" "$passauth_stage" "$passauth_old" passauth_swapped
 checkpoint after-passauth-swap
 swap_web_root "$trada_selector_root" "$selector_stage" "$selector_old" selector_swapped
@@ -2324,32 +2384,37 @@ if [[ "$previous_richer_running" == 1 ]]; then
 fi
 richer_stable_tag_mutated=1
 run_with_stoka_lock_watchdog sudo docker image tag "$richer_candidate_image" "$richer_stable_image"
+run_with_stoka_lock_watchdog verify_postgres_runtime
 richer_container_switch_attempted=1
 run_with_stoka_lock_watchdog sudo env RICHER_APP_IMAGE="$richer_stable_image" docker compose -p "$richer_project" \
   --env-file "$richer_env_file" \
-  -f "$release_root/backend/apps/richer/docker-compose.yml" \
-  up -d --no-build
+  -f "$release_root/backend/apps/richer/docker-compose.yml" -f "$release_root/docs/ops/postgres-logging.override.yml" \
+  up -d --no-deps --no-build app
 run_with_stoka_lock_watchdog wait_for_http_status richer http://127.0.0.1:8795/api/health '200'
+run_with_stoka_lock_watchdog verify_postgres_runtime
 assert_stoka_deploy_locks_held
 
-run_with_stoka_lock_watchdog sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" --env-file "$stoka_env_file" -f "$release_root/backend/apps/stoka/docker-compose.yml" config --quiet
+run_with_stoka_lock_watchdog sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" --env-file "$stoka_env_file" -f "$release_root/backend/apps/stoka/docker-compose.yml" -f "$release_root/docs/ops/postgres-logging.override.yml" config --quiet
 stoka_rollback_tag_created=1
 run_with_stoka_lock_watchdog sudo docker image tag "$previous_stoka_image" "$stoka_rollback_image"
 stoka_stable_tag_mutated=1
 run_with_stoka_lock_watchdog sudo docker image tag "$stoka_candidate_image" "$stoka_stable_image"
-stoka_container_switch_attempted=1
 if [[ "$stoka_retirement_active" == 1 ]]; then
   retirement_node pending-update --journal "$stoka_retirement_pending" --phase migration-started
   stoka_retirement_migration_started=1
 fi
-run_with_stoka_lock_watchdog sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" --env-file "$stoka_env_file" -f "$release_root/backend/apps/stoka/docker-compose.yml" up -d --no-build
+run_with_stoka_lock_watchdog verify_postgres_runtime
+stoka_container_switch_attempted=1
+run_with_stoka_lock_watchdog sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" --env-file "$stoka_env_file" -f "$release_root/backend/apps/stoka/docker-compose.yml" -f "$release_root/docs/ops/postgres-logging.override.yml" up -d --no-deps --no-build app
 run_with_stoka_lock_watchdog wait_for_http_status stoka http://127.0.0.1:3000/api/health '200'
+run_with_stoka_lock_watchdog verify_postgres_runtime
 assert_stoka_deploy_locks_held
 checkpoint consumers-healthy
 run_with_stoka_lock_watchdog sudo systemctl restart trada-folio
 run_with_stoka_lock_watchdog wait_for_systemd trada-folio
 run_with_stoka_lock_watchdog wait_for_http_status folio http://127.0.0.1:8797/api/bootstrap '401'
 checkpoint folio-started
+run_with_stoka_lock_watchdog folio_read_model_verify_ready
 if [[ "$stoka_retirement_active" == 1 ]]; then
   retirement_node pending-update --journal "$stoka_retirement_pending" --phase candidate-healthy
   checkpoint stoka-retirement-candidate-healthy
@@ -2440,6 +2505,8 @@ if ! release_stoka_deploy_locks; then
 fi
 if [[ "$folio_v2_cutover" == 1 ]]; then
   echo "Folio v2 candidate committed under maintenance; keep recovery evidence at $rollback_root until explicit completion."
+elif [[ "$folio_read_model_requested" == 1 ]]; then
+  echo "Read-model release committed; durable startup fence and recovery evidence retained."
 elif ! cleanup_success_artifacts; then
   echo 'Release committed, but bounded rollback artifact cleanup needs operator attention.' >&2
   exit 1

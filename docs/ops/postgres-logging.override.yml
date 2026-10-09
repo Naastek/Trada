@@ -1,0 +1,8 @@
+# Merge after the selected release Compose, including rollback to older releases.
+services:
+  postgres:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

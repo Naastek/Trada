@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import sharp from 'sharp'
 import type { SealAssetFolder, ProvisionPlatformUserProfileInput, SealAssetKind, SealAssetVersion, SealAuditLog, SealCaseInput, SealCaseRecord, FeishuBatchFinalizeFile, FeishuBatchWorkbench, SealLayer, SealProfile } from '../shared/types.js'
 import { HttpError } from './httpError.js'
+import { assertStampCoverage, stampRequirements } from './stampRequirements.js'
 import { isA4WorkingPaper, normalizeA4WorkingPaper, layersOnA4Paper, WORKING_PAPER_VERSION } from './workingPaper.js'
 import type { PreviewPdfRenderer } from './previewPdf.js'
 import { SEAL_PERMISSION_CATALOG, SEAL_ROLE_CATALOG, effectivePermissionsForRole, normalizePermissionOverrides, permissionLabel, roleFromDatabase, type SealPermissionKey, type SealPermissionOverride, type SealRole } from './permissions.js'
@@ -146,7 +147,7 @@ const CASE_BATCH_METADATA_JOIN_C = `${CASE_BATCH_METADATA_JOIN}c.feishu_batch_id
 const CASE_BATCH_METADATA_JOIN_CASES = `${CASE_BATCH_METADATA_JOIN}seal_cases.feishu_batch_id`
 
 function mapCase(row: CaseRow): SealCaseRecord {
-  return {
+  const record: SealCaseRecord = {
     id: row.id,
     title: row.title,
     sealReason: row.seal_reason,
@@ -185,8 +186,17 @@ function mapCase(row: CaseRow): SealCaseRecord {
         : row.completion_status === 'completed' && row.completed_layers_revision === (row.layers_revision ?? 0) ? 'completed' as const : 'pending' as const,
     } : {}),
     allowedStampAssetIds: stringArray(row.allowed_stamp_asset_ids_json),
+    ...(row.source === 'feishu' ? stampRequirements(jsonObject(row.summary_json), stringArray(row.allowed_stamp_asset_ids_json)) : {}),
     layersRevision: row.layers_revision ?? 0,
   }
+  if (record.feishuCompletionStatus === 'completed') {
+    try {
+      assertStampCoverage(record, record.layers)
+    } catch {
+      record.feishuCompletionStatus = 'pending'
+    }
+  }
+  return record
 }
 
 function mapCases(rows: CaseRow[]): SealCaseRecord[] {
@@ -904,6 +914,9 @@ assertCanReadAssetImage(asset: SealAssetVersion, actor: SealActor) {
 requireLayerAssetsForActor(layers: SealLayer[], actor: SealActor, caseId?: string): LayerAssetValidationResult {
     const record = caseId ? this.requireCaseForActor(caseId, actor, 'edit') : null
     const allowedAssetIds = new Set(record?.allowedStampAssetIds ?? [])
+    if (record?.source === 'feishu' && (!record.companyFolderId || allowedAssetIds.size === 0)) {
+      throw new HttpError(409, '无法核验该任务获批的电子印章，请联系管理员检查历史映射')
+    }
     const assetsById = new Map<string, SealAssetVersion>()
     const assetVersions: SealAssetVersion[] = []
     const normalizedLayers: SealLayer[] = layers.map((layer): SealLayer => {
@@ -960,6 +973,10 @@ requireLayerAssetsForActor(layers: SealLayer[], actor: SealActor, caseId?: strin
       }
       if (record?.source === 'feishu' && (asset.kind !== 'stamp' || !allowedAssetIds.has(asset.assetId))) {
         throw new HttpError(403, '只能使用飞书审批流程指定的印章')
+      }
+      if (record?.source === 'feishu') {
+        const latest = this.db.prepare('select id, enabled, folder_id from seal_asset_versions where asset_id = ? order by rowid desc limit 1').get(asset.assetId) as { id: string; enabled: number; folder_id: string } | undefined
+        if (!latest || latest.id !== asset.id || latest.enabled !== 1) throw new HttpError(409, '流程指定的印章版本已失效，请重新选择有效印章')
       }
       if (record?.source === 'feishu' && asset.folderId !== record.companyFolderId) {
         throw new HttpError(409, '流程指定的印章已不在对应公司文件夹，请联系管理员检查映射')
@@ -1046,7 +1063,8 @@ assertBatchFinalizable(records: ReturnType<typeof this.requireBatchRecords>, act
       if (!record.normalizedPdfPath || record.layers.length === 0) {
         throw new HttpError(409, '请先完成全部附件后再批量归档')
       }
-      this.requireLayerAssetsForActor(record.layers, actor, record.id)
+      const validated = this.requireLayerAssetsForActor(record.layers, actor, record.id)
+      assertStampCoverage(record, validated.layers)
     }
     if (!records.some(({ record }) => record.status !== 'archived')) {
       throw new HttpError(409, '飞书批次没有可归档附件')
@@ -1756,6 +1774,7 @@ setLayers(caseId: string, layers: SealLayer[], actor: SealActor, expectedLayersR
         const current = this.requireCaseForActor(caseId, actor, 'edit')
         assertDraft(current)
         checkRevision(current)
+        this.requireLayerAssetsForActor(layers, actor, current.id)
         if (record.source === 'feishu' && record.feishuBatchId) {
           const batch = this.db.prepare('select archive_status from seal_feishu_approval_batches where id = ?').get(record.feishuBatchId) as { archive_status: string } | undefined
           if (batch?.archive_status === 'finalizing') throw new HttpError(409, '该飞书批次正在批量归档，暂不能修改附件')
@@ -1794,6 +1813,7 @@ finalizeCase(caseId: string, archivedPdfPath: string, actor: SealActor, expected
         if (!current.normalizedPdfPath) throw new HttpError(400, '请先上传合同文件')
         if (current.layers.length === 0) throw new HttpError(400, '请先放置至少一个印章、签名或日期')
         const validated = this.requireLayerAssetsForActor(current.layers, actor, current.id)
+        assertStampCoverage(current, validated.layers)
         const timestamp = nowIso()
         const result = this.db.prepare(
           `update seal_cases set archived_pdf_path = ?, status = 'archived', archived_at = ?, updated_at = ? where id = ? and status = ? and layers_revision = ? and normalized_pdf_path = ? and source_file_path = ?`,
@@ -1825,7 +1845,8 @@ completeFeishuBatchItem(batchId: string, caseId: string, expectedLayersRevision:
       assertWorkingPaperPrepared(target.record)
       if (!target.record.normalizedPdfPath || target.record.layers.length === 0) throw new HttpError(409, '请先放置至少一个印章、签名或日期')
       if (target.record.layersRevision !== expectedLayersRevision) throw new HttpError(409, '附件图层已变更，请保存后重新完成')
-      this.requireLayerAssetsForActor(target.record.layers, actor, target.record.id)
+      const validated = this.requireLayerAssetsForActor(target.record.layers, actor, target.record.id)
+      assertStampCoverage(target.record, validated.layers)
       const timestamp = nowIso()
       this.db.exec('begin immediate')
       try {
@@ -1838,7 +1859,8 @@ completeFeishuBatchItem(batchId: string, caseId: string, expectedLayersRevision:
         assertWorkingPaperPrepared(current)
         if (!current.normalizedPdfPath || current.layers.length === 0) throw new HttpError(409, '请先放置至少一个印章、签名或日期')
         if (current.layersRevision !== expectedLayersRevision) throw new HttpError(409, '附件图层已变更，请保存后重新完成')
-        this.requireLayerAssetsForActor(current.layers, actor, current.id)
+        const currentValidated = this.requireLayerAssetsForActor(current.layers, actor, current.id)
+        assertStampCoverage(current, currentValidated.layers)
         this.db.prepare(
           `update seal_feishu_batch_items
            set completion_status = 'completed', completed_layers_revision = ?, completed_at = ?
@@ -1858,7 +1880,6 @@ claimFeishuBatchForFinalization(batchId: string, actor: SealActor): { attemptId:
       const workbench = this.workbenchFromRecords(batchId, initial, actor)
       if (workbench.archiveStatus === 'archived') return { attemptId: '', cases: initial.map(({ row, record }) => ({ record, attachmentIndex: row.attachment_index })) }
       if (workbench.archiveStatus === 'finalizing') throw new HttpError(409, '该飞书批次正在批量归档')
-      if (!workbench.allCompleted) throw new HttpError(409, '请先完成全部附件后再批量归档')
       this.assertBatchFinalizable(initial, actor)
       const attemptId = createId('feishu-finalize')
       this.db.exec('begin immediate')
@@ -1866,7 +1887,6 @@ claimFeishuBatchForFinalization(batchId: string, actor: SealActor): { attemptId:
         const active = this.requireBatchRecords(batchId, actor, 'finalize')
         const current = this.workbenchFromRecords(batchId, active, actor)
         if (current.archiveStatus !== 'active') throw new HttpError(409, '该飞书批次状态已变更，请刷新后重试')
-        if (!current.allCompleted) throw new HttpError(409, '请先完成全部附件后再批量归档')
         this.assertBatchFinalizable(active, actor)
         this.db.prepare(
           `update seal_feishu_approval_batches

@@ -1,4 +1,4 @@
-import { useDeferredValue, useState, type ReactNode } from "react"
+import { useDeferredValue, useEffect, useState, type ReactNode } from "react"
 import { Plus } from "lucide-react"
 import { Button, TextAction } from "@trada/ui/controls"
 import { FolioSourceLink } from "../FolioSourceLink"
@@ -28,11 +28,17 @@ const MASTER_DATA_SECTIONS: Array<{ value: MasterDataSection; label: string }> =
   { value: "products", label: "产品信息" },
 ];
 
+function readSearches(): Partial<Record<MasterDataSection, string>> {
+  const params = new URLSearchParams(window.location.search);
+  return Object.fromEntries(MASTER_DATA_SECTIONS.map(({ value }) => [value, params.get(`masterSearch.${value}`) ?? ""]));
+}
+
 export function MasterDataView({
   boot,
   section,
   onSectionChange,
   onOpen,
+  onReload,
   actions,
   notices,
 }: {
@@ -40,10 +46,24 @@ export function MasterDataView({
   section: MasterDataSection;
   onSectionChange: (section: MasterDataSection) => void;
   onOpen: (selection: Selection) => void;
+  onReload: () => Promise<void>;
   actions?: ReactNode;
   notices?: ReactNode;
 }) {
-  const [query, setQuery] = useState("");
+  const [searches, setSearches] = useState(readSearches);
+  const query = searches[section] ?? "";
+  useEffect(() => {
+    const restore = () => setSearches(readSearches());
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, []);
+  const setQuery = (value: string) => {
+    setSearches(current => ({ ...current, [section]: value }));
+    const url = new URL(window.location.href);
+    const key = `masterSearch.${section}`;
+    if (value) url.searchParams.set(key, value); else url.searchParams.delete(key);
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  };
   const [bindingTable, setBindingTable] = useState<RicherBindingTable | null>(null);
   const [businessSettingsTarget, setBusinessSettingsTarget] = useState<RicherBusinessSettingsTarget | null>(null);
   const deferred = useDeferredValue(query.trim().toLowerCase());
@@ -65,11 +85,11 @@ export function MasterDataView({
       ? boot.capabilities.createProducts
       : boot.capabilities.manageMasterData;
   const sectionLabel = MASTER_DATA_SECTIONS.find((item) => item.value === section)!.label;
-  const selectSection = (value: MasterDataSection) => { onSectionChange(value); setQuery(""); };
+  const selectSection = (value: MasterDataSection) => { onSectionChange(value); };
   return (
     <>
-    <FolioBindingDialog boot={boot} table={bindingTable} onClose={() => setBindingTable(null)} onSaved={async () => { window.location.reload(); }} />
-    <RicherBusinessSettingsDialog boot={boot} target={businessSettingsTarget} onClose={() => setBusinessSettingsTarget(null)} onSaved={async () => { window.location.reload(); }} />
+    <FolioBindingDialog boot={boot} table={bindingTable} onClose={() => setBindingTable(null)} onSaved={onReload} />
+    <RicherBusinessSettingsDialog boot={boot} target={businessSettingsTarget} onClose={() => setBusinessSettingsTarget(null)} onSaved={onReload} />
     <WorkspaceTabsPage title="资料中心" label="基础资料分类" options={MASTER_DATA_SECTIONS.map((item) => ({ ...item, label: `${item.label}${counts[item.value]}` }))} value={section} onChange={selectSection} actions={actions}>
     <Stack>
       {notices}

@@ -2,7 +2,14 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 
-const businessApps = new Set(['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck'])
+// Keep this list explicit so this standalone script can be staged on a server
+// without requiring a repository checkout. Repository tests keep it aligned
+// with the runtime-enabled business Apps in the manifest.
+export const maintenanceApps = Object.freeze([
+  'formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label',
+])
+
+const businessApps = new Set(maintenanceApps)
 
 function tokenize(source) {
   const tokens = []

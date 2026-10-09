@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 
 import { UnsupportedContractFormatError, type PdfConverter } from './documentConverter.js'
 import { HttpError } from './httpError.js'
+import { stampRequirements } from './stampRequirements.js'
 import type { Repository, SealActor, StoredFileInput } from './repository.js'
 import type { FeishuStore, QueuedFeishuEvent } from './feishuStore.js'
 import type { PreviewPdfRenderer } from './previewPdf.js'
@@ -10,6 +11,7 @@ import type {
   FeishuApprovalFieldMapping,
   FeishuCompanyOptionMapping,
   FeishuStampOptionMapping,
+  FeishuStampApprovalProof,
 } from '../shared/types.js'
 
 export interface FeishuConnectionConfig {
@@ -465,8 +467,16 @@ export class FeishuApprovalImporter {
     }
   }
 
-  listTerminalImportFailures(actor: SealActor) {
-    return this.store.listTerminalImportFailures(actor)
+  listTerminalImportFailures(actor: SealActor, options?: { includeAcknowledged?: boolean }) {
+    return this.store.listTerminalImportFailures(actor, options)
+  }
+
+  retryImportFailure(failureId: string, expectedUpdatedAt: string, actor: SealActor) {
+    const event = this.store.retryImportFailure(failureId, expectedUpdatedAt, actor)
+    if (event.status === 'pending') {
+      void this.processQueuedEvent(event).catch(() => { /* Failure is persisted for the inbox. */ })
+    }
+    return { failureId, status: event.status === 'pending' ? 'queued' : event.status, attempts: event.attempts, retryCount: event.retryCount, updatedAt: event.updatedAt }
   }
 
   approvalDefinitionOptions(connectionId: string) {
@@ -739,8 +749,11 @@ export class FeishuApprovalImporter {
   }
 
   connection(id: string) {
-    const connection = this.connections.find((item) => item.id === id)
-    if (!connection) throw new HttpError(404, '飞书连接不存在')
+    const configured = this.connections.find((item) => item.id === id)
+    if (!configured) throw new HttpError(404, '飞书连接不存在')
+    const saved = this.store.getConnectionConfig(id)
+    const mapping = this.store.getConnectionMapping(id)
+    const connection = Object.assign(configured, saved, mapping ? { fields: mapping.fields, companyOptions: mapping.companyOptions, stampMappings: mapping.stampMappings, ignoredStampOptionIds: mapping.ignoredStampOptionIds, ignoredStampOptionLabels: mapping.ignoredStampOptionLabels } : {})
     if (connection.enabled === false) throw new HttpError(409, '飞书连接已停用')
     return connection
   }
@@ -782,7 +795,9 @@ export class FeishuApprovalImporter {
   async processQueuedEvent(event: QueuedFeishuEvent) {
     if (!this.store.claimEvent(event.id)) return null
     try {
-      const result = await this.importInstance(this.connection(event.connectionId), event.instanceCode, event.applicantFeishuUserId)
+      const connection = this.connection(event.connectionId)
+      if (connection.approvalCode !== event.approvalCode) throw new HttpError(409, '飞书审批定义已变更，无法重新导入原审批')
+      const result = await this.importInstance(connection, event.instanceCode, event.applicantFeishuUserId)
       if (result.batch.status !== 'imported') {
         throw new HttpError(409, '飞书审批任务正在由其他请求导入，稍后重试')
       }
@@ -803,11 +818,20 @@ export class FeishuApprovalImporter {
     }
   }
 
-  async importInstance(connection: FeishuConnectionConfig, instanceCode: string, fallbackApplicant = '') {
+  private async approvalSelection(connection: FeishuConnectionConfig, instanceCode: string, fallbackApplicant = '', requireDefinition = false) {
+    const connectionSnapshot = JSON.stringify(connection)
+    const storedConfigSnapshot = JSON.stringify(this.store.getConnectionConfig(connection.id))
+    const storedMappingSnapshot = JSON.stringify(this.store.getConnectionMapping(connection.id))
+    const validateCurrentSource = () => {
+      if (JSON.stringify(this.connection(connection.id)) !== connectionSnapshot || JSON.stringify(this.store.getConnectionConfig(connection.id)) !== storedConfigSnapshot || JSON.stringify(this.store.getConnectionMapping(connection.id)) !== storedMappingSnapshot) throw new HttpError(409, '飞书连接或映射已变更，请重新导入')
+    }
     const instance = await this.api.getApprovalInstance(connection, instanceCode)
+    validateCurrentSource()
     if (textValue(instance.status).toUpperCase() !== 'APPROVED') throw new HttpError(409, '飞书审批尚未通过')
-    if (instance.approval_code && instance.approval_code !== connection.approvalCode) throw new HttpError(409, '飞书审批定义不匹配')
-    const applicantFeishuUserId = textValue(instance.user_id || instance.open_id) || fallbackApplicant
+    if (instance.approval_code !== connection.approvalCode) throw new HttpError(409, '飞书审批定义不匹配')
+    const applicantFeishuUserId = textValue(instance.user_id || instance.open_id)
+    if (fallbackApplicant && applicantFeishuUserId !== fallbackApplicant) throw new HttpError(409, '飞书审批申请人已变更，无法重新导入')
+    if (!requireDefinition) this.store.rememberApplicant(connection.id, instanceCode, applicantFeishuUserId)
     const widgets = formWidgets(instance)
     const companyOptionIds = optionIds(widgetValue(widgets, connection.fields.company))
     if (companyOptionIds.length !== 1) throw new HttpError(409, '每个飞书用印审批必须且只能选择一个公司主体')
@@ -817,17 +841,22 @@ export class FeishuApprovalImporter {
     const ignoredStampOptionIds = new Set(connection.ignoredStampOptionIds ?? [])
     let stampOptionIds = rawStampOptionIds
     let currentStampOptionLabels = new Map<string, string>()
+    let stampControl: FeishuApprovalOptionControl | undefined
     const configuredStampOptionIds = new Set([
       ...ignoredStampOptionIds,
       ...Object.keys(connection.stampOptions ?? {}),
       ...Object.values(connection.stampMappings ?? {}).flatMap((mappings) => Object.keys(mappings)),
     ])
-    if (ignoredStampOptionIds.size > 0) {
+    if (requireDefinition || ignoredStampOptionIds.size > 0 || rawStampOptionIds.length > 1) {
       const controls = await this.api.getApprovalDefinitionOptions(connection)
-      const stampControl = controls.find((control) => control.id === connection.fields.stampTypes)
+      validateCurrentSource()
+      stampControl = controls.find((control) => control.id === connection.fields.stampTypes)
       if (!stampControl) throw new HttpError(409, '无法核验当前飞书审批中的印章类型选项，请重新保存映射')
+      const originalType = textValue(widgets.find((widget) => widget.id === connection.fields.stampTypes)?.type)
+      if (originalType && (!['checkbox', 'checkboxV2', 'radio', 'radioV2'].includes(originalType) || originalType.startsWith('checkbox') !== stampControl.type.startsWith('checkbox'))) throw new HttpError(409, '审批用章控件类型已变更，无法核验原选项')
+      const currentStampControl = stampControl
       stampOptionIds = rawStampOptionIds.map((optionId) => {
-        const idMatches = stampControl.options.filter((option) => option.id === optionId)
+        const idMatches = currentStampControl.options.filter((option) => option.id === optionId)
         if (idMatches.length === 1) {
           if (!configuredStampOptionIds.has(optionId)) {
             throw new HttpError(409, '飞书审批中的印章类型选项尚未配置映射')
@@ -837,7 +866,7 @@ export class FeishuApprovalImporter {
         if (idMatches.length > 1) {
           throw new HttpError(409, '飞书审批中的印章类型选项无法唯一识别，请重新保存映射')
         }
-        const matchingOptions = stampControl.options.filter((option) => option.label === optionId)
+        const matchingOptions = currentStampControl.options.filter((option) => option.label === optionId)
         if (matchingOptions.length !== 1) {
           throw new HttpError(409, '飞书审批中的印章类型选项无法唯一识别，请重新保存映射')
         }
@@ -856,9 +885,11 @@ export class FeishuApprovalImporter {
         }
       }
     }
+    stampOptionIds = [...new Set(stampOptionIds)]
     const offlineStampOptionIds = stampOptionIds.filter((id) => ignoredStampOptionIds.has(id))
     const electronicStampOptionIds = stampOptionIds.filter((id) => !ignoredStampOptionIds.has(id))
     if (offlineStampOptionIds.length > 0 && electronicStampOptionIds.length === 0) {
+      if (requireDefinition) throw new HttpError(409, '当前审批仅含线下用章，无法核验原电子用章任务')
       throw new OfflineStampOnlyApproval(offlineStampOptionIds)
     }
     if (!resolvedCompany) throw new HttpError(409, '飞书审批中的公司主体尚未配置映射')
@@ -884,35 +915,37 @@ export class FeishuApprovalImporter {
       throw new HttpError(409, '飞书审批中的印章类型尚未完整配置映射')
     }
     if (allowedStampAssetIds.length === 0) throw new HttpError(409, '飞书审批中的印章类型尚未完整配置映射')
-    if (this.store.recordUnboundApprovalIfNeeded({
-      connectionId: connection.id,
-      approvalCode: connection.approvalCode,
-      instanceCode,
-      applicantFeishuUserId,
-      companyName: company.companyName,
-      sealReason,
-    })) {
-      throw new UnboundFeishuApplicantError()
-    }
-    const attachmentInputs = await Promise.all(
-      namedAttachmentValues(widgets.find((widget) => widget.id === connection.fields.attachments))
-        .map((value) => this.api.downloadAttachment(connection, value)),
-    )
-    return this.store.importApproval({
-      connectionId: connection.id,
-      approvalCode: connection.approvalCode,
-      instanceCode,
-      applicantFeishuUserId,
-      companyName: company.companyName,
-      companyFolderId: company.folderId ?? '',
+    validateCurrentSource()
+    const stampApprovalProof: FeishuStampApprovalProof | undefined = stampControl ? {
+      version: 1, source: 'approval_definition', widgetId: stampControl.id, controlType: stampControl.type,
+      selectedElectronicOptions: electronicStampMappings.map(({ optionId, mapping }) => ({ optionId, assetId: mapping!.assetId })),
+    } : undefined
+    if (stampApprovalProof && stampRequirements({ feishuStampApproval: stampApprovalProof }, allowedStampAssetIds).stampRequirementStatus !== 'verified') throw new HttpError(409, '无法核验审批用章映射，请检查所选印章配置')
+    return {
+      connectionId: connection.id, approvalCode: connection.approvalCode, instanceCode, applicantFeishuUserId,
+      companyName: company.companyName, companyFolderId: company.folderId ?? '',
       title: connection.fields.title ? textValue(widgetValue(widgets, connection.fields.title)) : `飞书用印审批 ${instanceCode}`,
-      sealReason,
-      allowedStampAssetIds,
-      offlineStampOptionIds,
-      attachments: attachmentInputs,
-      pdfConverter: this.pdfConverter,
-      previewPdfRenderer: this.previewPdfRenderer,
+      sealReason, allowedStampAssetIds, offlineStampOptionIds, stampApprovalProof, validateCurrentSource,
+      attachmentValues: namedAttachmentValues(widgets.find((widget) => widget.id === connection.fields.attachments)),
+    }
+  }
+
+  async importInstance(connection: FeishuConnectionConfig, instanceCode: string, fallbackApplicant = '') {
+    const { attachmentValues, ...selection } = await this.approvalSelection(connection, instanceCode, fallbackApplicant)
+    if (this.store.recordUnboundApprovalIfNeeded(selection)) throw new UnboundFeishuApplicantError()
+    const attachments = await Promise.all(attachmentValues.map((value) => this.api.downloadAttachment(connection, value)))
+    return this.store.importApproval({
+      ...selection, attachments, pdfConverter: this.pdfConverter, previewPdfRenderer: this.previewPdfRenderer,
     })
+  }
+
+  async verifyStampRequirements(caseId: string, actor: SealActor) {
+    const context = this.store.stampVerificationContext(caseId, actor)
+    const connection = this.connection(context.connectionId)
+    if (connection.approvalCode !== context.approvalCode) throw new HttpError(409, '审批流程已变更，无法核验历史用章任务')
+    const selection = await this.approvalSelection(connection, context.instanceCode, context.applicantFeishuUserId, true)
+    selection.validateCurrentSource()
+    return this.store.confirmStampRequirements(context, selection, actor)
   }
 
   authorizeUrl(connectionId: string, actor: SealActor) {
