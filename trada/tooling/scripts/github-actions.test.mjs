@@ -52,6 +52,8 @@ test('native diagnosis is same-repository opt-in and preserves immutable candida
   assert.match(diagnostic, /if: always\(\)/)
   const root = new URL('../../../', import.meta.url)
   const script = fileURLToPath(new URL('trada/tooling/scripts/diagnostics/native-release.py', root))
+  const harness = await readFile(script, 'utf8')
+  assert.match(harness, /'--cpus', str\(min\(3, info\['NCPU'\]\)\)/)
   const target = 'f586ea9527d55e9e64970502eaa99d46c43520a1'
   const head = 'a'.repeat(40)
   const args = ['--base-sha', target, '--diagnostic-sha', head, '--output', '/unused-plan-only', '--plan']

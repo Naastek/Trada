@@ -83,7 +83,8 @@ def main():
               'startedAt': datetime.datetime.now(datetime.timezone.utc).isoformat(),
               'host': {'machine': platform.machine(), 'kernel': platform.release(),
                        'imageOS': os.getenv('ImageOS'), 'imageVersion': os.getenv('ImageVersion'),
-                       'dockerVersion': info['ServerVersion'], 'dockerRoot': info['DockerRootDir']},
+                       'dockerVersion': info['ServerVersion'], 'dockerRoot': info['DockerRootDir'],
+                       'dockerCPUs': info['NCPU'], 'containerCPUs': min(3, info['NCPU'])},
               'limitations': ['Sampled observation, not a continuous peak upper bound.',
                               'No production backups, attachments, WAL or Folio collection measured.',
                               'Official Dockerfiles resolve their existing mutable base tags; inspect recorded IDs.']}
@@ -161,7 +162,7 @@ def main():
         record['imageId'] = image['Id']
         run(['docker', 'network', 'create', '--label', 'trada.diagnostic.owner=' + name, name]); created.append('network')
         run(['docker', 'run', '-d', '--pull=never', '--platform', 'linux/amd64', '--name', name,
-             '--network', name, '--cpus', '3', '--memory', '3g', '--memory-swap', '3g',
+             '--network', name, '--cpus', str(min(3, info['NCPU'])), '--memory', '3g', '--memory-swap', '3g',
              '--mount', f'type=bind,src={measure},dst=/measure',
              '--mount', f'type=bind,src={HERE},dst=/diagnostics,readonly',
              '--env', 'TRADA_RELEASE_COMMIT=' + TARGET, '--env', 'NPM_CONFIG_CACHE=/measure/npm-cache',
