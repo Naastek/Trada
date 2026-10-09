@@ -159,6 +159,14 @@ def main():
             imported = json.loads((out / (app + '-import.log')).read_text())
             save(out / (app + '-receipt.json'), imported)
             result['imports'][app] = imported['loaded']
+            # A successful load/inspect alone does not prove containerd finished
+            # unpacking. Execute each imported image while capacity sampling and
+            # both transport archives are still retained; open no database.
+            smoke = ('require("bcrypt").hashSync("fixture-only",4);' if app == 'stoka' else
+                'await require("sharp")({create:{width:1,height:1,channels:3,background:"#fff"}}).png().toBuffer();')
+            smoke = '(async()=>{' + smoke + 'console.log(JSON.stringify({node:process.version,arch:process.arch,abi:process.versions.modules}));})().catch(e=>{console.error(e);process.exitCode=1;});'
+            phase(app + '-unpacked-runtime', ['docker', 'run', '--rm', '--pull', 'never', '--network', 'none',
+                '--entrypoint', 'node', imported['loaded']['daemonImageId'], '-e', smoke])
         for app in ('stoka', 'richer'):
             (args.bundle / (app + '.image.tar.gz')).unlink() # Only this run's transport copies.
         for app in ('stoka', 'richer'):
