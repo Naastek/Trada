@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
-import { dirname, resolve } from 'node:path'
+import { readFile, mkdtemp, mkdir, cp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { basename, dirname, resolve, join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { ESLint } from 'eslint'
@@ -396,5 +397,31 @@ test('active backend TypeScript configs retain effective strict Node emit semant
     assert.deepEqual(config.options.types, ['node'])
     assert.ok(config.options.lib?.includes('lib.es2022.d.ts'))
     assert.equal(config.options.lib?.includes('lib.dom.d.ts'), false)
+  }
+})
+
+
+test('container COPY inputs include the complete executable and typed release preset dependencies', async () => {
+  for (const app of ['stoka', 'richer']) {
+    const stage = await mkdtemp(join(tmpdir(), `trada-${app}-tooling-copy-`))
+    try {
+      await writeFile(join(stage, 'package.json'), '{"type":"module"}')
+      const dockerfile = await readFile(join(repositoryRoot, 'backend/apps', app, 'Dockerfile'), 'utf8')
+      for (const line of dockerfile.split('\n').filter(line => line.startsWith('COPY trada/tooling/'))) {
+        const fields = line.split(/\s+/).slice(1)
+        const destination = fields.pop()!
+        for (const source of fields) {
+          const target = resolve(stage, destination, ...(destination.endsWith('/') ? [basename(source)] : []))
+          await mkdir(dirname(target), { recursive: true })
+          await cp(resolve(repositoryRoot, source), target, { recursive: true })
+        }
+      }
+      const preset = join(stage, 'trada/tooling/config-presets/release.ts')
+      const loaded = await import(pathToFileURL(preset).href)
+      assert.equal(typeof loaded.createTradaReleasePlugin, 'function')
+      const resolution = ts.resolveModuleName('../scripts/ops/public-static-files.mjs', preset,
+        { moduleResolution: ts.ModuleResolutionKind.Bundler }, ts.sys)
+      assert.ok(resolution.resolvedModule?.resolvedFileName.endsWith('.d.mts'), `${app}: public asset helper type declaration is missing`)
+    } finally { await rm(stage, { recursive: true, force: true }) }
   }
 })

@@ -20,6 +20,7 @@ COPY trada/foundation/shared ./trada/foundation/shared
 COPY trada/foundation/backend-kit ./trada/foundation/backend-kit
 COPY trada/tooling/config-presets ./trada/tooling/config-presets
 COPY trada/tooling/scripts/release ./trada/tooling/scripts/release
+COPY trada/tooling/scripts/ops/public-static-files.mjs trada/tooling/scripts/ops/public-static-files.d.mts ./trada/tooling/scripts/ops/
 COPY .trada-release.json ./.trada-release.json
 COPY trada/design-system ./trada/design-system
 COPY frontend/apps/richer ./frontend/apps/richer
