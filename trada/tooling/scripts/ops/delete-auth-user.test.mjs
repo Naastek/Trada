@@ -634,6 +634,7 @@ async function writeCommittedDeployGitFixture(binDir) {
       writeFile(path.join(repository, 'trada', 'tooling', 'scripts', 'ops', 'deploy-production-remote.sh'), contents)
     )),
     ...[
+      'prebuilt-container-bundle.py',
       'frontend-release-plan.mjs', 'frontend-release-artifacts.mjs', 'frontend-release-build.mjs', 'deploy-frontend-remote.sh',
       'app-release-plan.mjs', 'app-release-build.mjs', 'app-release-runtime.mjs', 'app-release-schema.mjs', 'tooling-release-state.mjs',
       'container-runtime-proof.mjs',

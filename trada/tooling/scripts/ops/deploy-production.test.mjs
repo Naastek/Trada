@@ -15,6 +15,7 @@ const forwardSchemaScript = path.join('trada', 'tooling', 'scripts', 'ops', 'ver
 const realGit = execFileSync('bash', ['-lc', 'command -v git'], { encoding: 'utf8' }).trim()
 const productionHead = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
 const deploymentHelpers = [
+  'prebuilt-container-bundle.py',
   'frontend-release-plan.mjs',
   'frontend-release-artifacts.mjs',
   'frontend-release-build.mjs',
@@ -160,6 +161,8 @@ test('production launcher rejects implicit or stale confirmation before loading 
       productionDeployArgs(committedDeploy.head.slice(0, 12)),
       productionDeployArgs('0'.repeat(40)),
       [...productionDeployArgs(committedDeploy.head), '--skip-checks'],
+      [...productionDeployArgs(committedDeploy.head), '--full', '--prebuilt-images', '', '--prebuilt-manifest-sha256', 'f'.repeat(64)],
+      [...productionDeployArgs(committedDeploy.head), '--full', '--prebuilt-images', root, '--prebuilt-manifest-sha256', ''],
       [...productionDeployArgs(committedDeploy.head), '--app'],
       [...productionDeployArgs(committedDeploy.head), '--app', 'unknown'],
       [...productionDeployArgs(committedDeploy.head), '--app', 'unknown'],
@@ -167,7 +170,7 @@ test('production launcher rejects implicit or stale confirmation before loading 
     ]) {
       const rejected = spawnSync('bash', args, { cwd: process.cwd(), encoding: 'utf8', env })
       assert.equal(rejected.status, 2, rejected.stderr)
-      assert.match(rejected.stderr, /explicit|40-character|does not match/i)
+      assert.match(rejected.stderr, /explicit|40-character|does not match|Invalid prebuilt/i)
       await assert.rejects(readFile(sourcedMarker), /ENOENT/)
     }
 
@@ -5213,4 +5216,68 @@ test('read-model controller TERM after traffic opens reinstates maintenance with
     if (running?.child && running.child.exitCode === null) running.child.kill('SIGKILL')
     await rm(fixture.root, { recursive: true, force: true })
   }
+})
+
+async function addPrebuiltControllerFixture(fixture) {
+  const incoming = path.join(fixture.remoteRoot, '.trada-deploy/incoming-test-release')
+  await mkdir(path.join(incoming, '.trada-images'))
+  await writeFile(path.join(incoming, '.trada-images-request.json'), JSON.stringify({
+    schemaVersion: 1, sourceCommit: productionHead, manifestSha256: 'a'.repeat(64),
+  }))
+  await writeFile(path.join(incoming, '.trada-images/manifest.json'), '{}')
+  for (const app of ['stoka', 'richer']) await writeFile(path.join(incoming, '.trada-images', `${app}.image.tar.gz`), 'owned-transport')
+  // Archive and daemon equivalence have separate real Python fixture tests.
+  // This controller fixture isolates ordering, propagation and rollback gates.
+  await writeFile(path.join(incoming, 'trada/tooling/scripts/ops/prebuilt-container-bundle.py'), `
+import json, os, sys
+from pathlib import Path
+args=sys.argv[1:]
+def get(name): return args[args.index(name)+1] if name in args else None
+assert get('--commit') == '${productionHead}'
+assert get('--manifest-sha256') == '${'a'.repeat(64)}'
+app=get('--load-app') or get('--verify-app') or 'bundle'
+phase='load' if get('--load-app') else 'verify'
+with (Path(os.environ['TRADA_TEST_STATE'])/'log').open('a') as log: log.write('prebuilt:'+phase+':'+app+'\\n')
+if get('--journal'): Path(get('--journal')).write_text('{}')
+if os.environ.get('TRADA_TEST_PREBUILT_FAIL') == app and phase == 'load': raise SystemExit(85)
+if get('--verify-app'): assert Path(get('--receipt')).is_file()
+print(json.dumps({'verified':True}))
+`)
+}
+
+test('prebuilt full release imports and rechecks both candidates while preserving normal backup and rollback gates', async () => {
+  const fixture = await deployFixture()
+  try {
+    await addPrebuiltControllerFixture(fixture)
+    const result = runRemote(fixture)
+    assert.equal(result.status, 0, result.stderr)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.doesNotMatch(log, /docker:build /)
+    assert.ok(log.indexOf('prebuilt:verify:bundle') < log.indexOf('npm:ci'))
+    for (const app of ['stoka', 'richer']) {
+      assert.ok(log.includes(`prebuilt:load:${app}`))
+      const stable = log.indexOf(`docker:image tag trada-${app}-candidate:test-release`)
+      assert.ok(stable > log.indexOf(`prebuilt:verify:${app}`))
+    }
+    assert.match(log, /backup|create-deploy-backups/)
+    assert.match(log, /--no-deps --no-build app/)
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
+})
+
+test('explicit prebuilt import failure never falls back to a production image build or live switch', async () => {
+  const fixture = await deployFixture()
+  try {
+    await addPrebuiltControllerFixture(fixture)
+    const result = runRemote(fixture, '', { TRADA_TEST_PREBUILT_FAIL: 'richer' })
+    assert.notEqual(result.status, 0)
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.match(log, /prebuilt:load:stoka/)
+    assert.match(log, /prebuilt:load:richer/)
+    assert.doesNotMatch(log, /docker:build |docker:image tag trada-.*-candidate/)
+    assert.match(log, /docker:image rm trada-stoka-candidate:test-release/)
+    const audit = path.join(fixture.remoteRoot, '.trada-deploy/prebuilt-imports/test-release')
+    assert.equal(await readFile(path.join(audit, 'richer-attempt.json'), 'utf8'), '{}')
+    assert.equal(await readFile(path.join(audit, 'manifest.json'), 'utf8'), '{}')
+    assert.equal(await readFile(path.join(fixture.web.stoka, 'index.txt'), 'utf8'), 'old-stoka\n')
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
 })

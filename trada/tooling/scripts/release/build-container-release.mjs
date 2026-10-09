@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -66,7 +68,8 @@ async function main(argv) {
   }
   await withContainerReleaseContext(options, async ({ context, metadata, dockerfile, signal }) => {
     const tag = options.tag || `trada-${options.appKey}:${metadata.source.commit.slice(0, 12)}`
-    const args = ['build', '--file', dockerfile, '--tag', tag, '--build-arg', `TRADA_RELEASE_COMMIT=${metadata.source.commit}`]
+    const lockSha = createHash('sha256').update(readFileSync(join(context, 'package-lock.json'))).digest('hex')
+    const args = ['build', '--label', `org.opencontainers.image.revision=${metadata.source.commit}`, '--label', `io.trada.app=${options.appKey}`, '--label', `io.trada.lock.sha256=${lockSha}`, '--file', dockerfile, '--tag', tag, '--build-arg', `TRADA_RELEASE_COMMIT=${metadata.source.commit}`]
     if (options.target) args.push('--target', options.target)
     args.push(context)
     await runCommand('docker', args, signal)

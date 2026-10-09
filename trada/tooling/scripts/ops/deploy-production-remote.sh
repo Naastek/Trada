@@ -1438,6 +1438,28 @@ verify_private_richer_env
 
 cd "$release_root"
 export TRADA_RELEASE_COMMIT="$confirmed_release_head"
+prebuilt_manifest_sha=""
+prebuilt_audit_root="$deploy_root/prebuilt-imports/$release_id"
+if [[ -e "$release_root/.trada-images-request.json" || -L "$release_root/.trada-images-request.json" ]]; then
+  [[ -f "$release_root/.trada-force-full" && ! -e "$release_root/.trada-app-scope" ]] || { echo 'Prebuilt images require full release.' >&2; exit 1; }
+  prebuilt_manifest_sha="$(python3 - "$release_root/.trada-images-request.json" "$confirmed_release_head" <<'PREBUILT_REQUEST'
+import json,pathlib,re,sys
+p=pathlib.Path(sys.argv[1])
+assert p.is_file() and not p.is_symlink() and p.stat().st_size <= 1024
+v=json.loads(p.read_text())
+assert set(v)=={'schemaVersion','sourceCommit','manifestSha256'} and v['schemaVersion']==1
+assert v['sourceCommit']==sys.argv[2] and re.fullmatch('[0-9a-f]{64}',v['manifestSha256'])
+print(v['manifestSha256'])
+PREBUILT_REQUEST
+)"
+  python3 "$release_root/trada/tooling/scripts/ops/prebuilt-container-bundle.py" \
+    --bundle "$release_root/.trada-images" --source-root "$release_root" \
+    --commit "$confirmed_release_head" --manifest-sha256 "$prebuilt_manifest_sha"
+  install -d -m 700 -- "$deploy_root/prebuilt-imports"
+  mkdir -m 700 -- "$prebuilt_audit_root"
+  cp -- "$release_root/.trada-images/manifest.json" "$prebuilt_audit_root/manifest.json"
+  cp -- "$release_root/.trada-images-request.json" "$prebuilt_audit_root/request.json"
+fi
 checkpoint install
 npm ci
 checkpoint build
@@ -2143,6 +2165,23 @@ if [[ "$previous_richer_running" == 1 ]]; then
 fi
 
 sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" --env-file "$stoka_sanitized_env" -f "$release_root/backend/apps/stoka/docker-compose.yml" -f "$release_root/docs/ops/postgres-logging.override.yml" config --quiet
+if [[ -n "$prebuilt_manifest_sha" ]]; then
+  checkpoint prebuilt-stoka-image
+  sudo python3 "$release_root/trada/tooling/scripts/ops/prebuilt-container-bundle.py" \
+    --bundle "$release_root/.trada-images" --source-root "$release_root" \
+    --commit "$confirmed_release_head" --manifest-sha256 "$prebuilt_manifest_sha" \
+    --load-app stoka --candidate-tag "$stoka_candidate_image" --journal "$prebuilt_audit_root/stoka-attempt.json" > "$prebuilt_audit_root/stoka-receipt.json"
+  stoka_candidate_image_built=1
+  checkpoint prebuilt-richer-image
+  sudo python3 "$release_root/trada/tooling/scripts/ops/prebuilt-container-bundle.py" \
+    --bundle "$release_root/.trada-images" --source-root "$release_root" \
+    --commit "$confirmed_release_head" --manifest-sha256 "$prebuilt_manifest_sha" \
+    --load-app richer --candidate-tag "$richer_candidate_image" --journal "$prebuilt_audit_root/richer-attempt.json" > "$prebuilt_audit_root/richer-receipt.json"
+  richer_candidate_image_built=1
+  # Only new transport copies are removed. Import audit lives outside release
+  # cleanup; preserve imported images, preexisting caches/backups/recovery points.
+  rm -- "$release_root/.trada-images/stoka.image.tar.gz" "$release_root/.trada-images/richer.image.tar.gz"
+else
 checkpoint stoka-image
 sudo docker build \
   --build-arg TRADA_RELEASE_COMMIT="$TRADA_RELEASE_COMMIT" \
@@ -2160,6 +2199,7 @@ sudo docker build \
   --tag "$richer_candidate_image" \
   "$release_root"
 richer_candidate_image_built=1
+fi
 checkpoint schema-and-backup
 stoka_release_mode="$(node "$release_root/trada/tooling/scripts/ops/stoka-retirement-release.mjs" mode   "$previous_active_release" "$release_root")"
 [[ "$stoka_release_mode" == ordinary || "$stoka_release_mode" == controlled-retirement ]] || {
@@ -2383,6 +2423,12 @@ if [[ "$previous_richer_running" == 1 ]]; then
   run_with_stoka_lock_watchdog sudo docker image tag "$previous_richer_image" "$richer_rollback_image"
 fi
 richer_stable_tag_mutated=1
+if [[ -n "$prebuilt_manifest_sha" ]]; then
+  run_with_stoka_lock_watchdog sudo python3 "$release_root/trada/tooling/scripts/ops/prebuilt-container-bundle.py" \
+    --bundle "$release_root/.trada-images" --source-root "$release_root" \
+    --commit "$confirmed_release_head" --manifest-sha256 "$prebuilt_manifest_sha" \
+    --verify-app richer --candidate-tag "$richer_candidate_image" --receipt "$prebuilt_audit_root/richer-receipt.json"
+fi
 run_with_stoka_lock_watchdog sudo docker image tag "$richer_candidate_image" "$richer_stable_image"
 run_with_stoka_lock_watchdog verify_postgres_runtime
 richer_container_switch_attempted=1
@@ -2398,6 +2444,12 @@ run_with_stoka_lock_watchdog sudo env STOKA_STATIC_PARENT="$stoka_static_parent"
 stoka_rollback_tag_created=1
 run_with_stoka_lock_watchdog sudo docker image tag "$previous_stoka_image" "$stoka_rollback_image"
 stoka_stable_tag_mutated=1
+if [[ -n "$prebuilt_manifest_sha" ]]; then
+  run_with_stoka_lock_watchdog sudo python3 "$release_root/trada/tooling/scripts/ops/prebuilt-container-bundle.py" \
+    --bundle "$release_root/.trada-images" --source-root "$release_root" \
+    --commit "$confirmed_release_head" --manifest-sha256 "$prebuilt_manifest_sha" \
+    --verify-app stoka --candidate-tag "$stoka_candidate_image" --receipt "$prebuilt_audit_root/stoka-receipt.json"
+fi
 run_with_stoka_lock_watchdog sudo docker image tag "$stoka_candidate_image" "$stoka_stable_image"
 if [[ "$stoka_retirement_active" == 1 ]]; then
   retirement_node pending-update --journal "$stoka_retirement_pending" --phase migration-started
